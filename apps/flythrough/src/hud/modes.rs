@@ -623,6 +623,11 @@ impl Modes {
         }
     }
 
+    /// Updates the probe volume's spacing displayed on the lighting row (`settings reset`).
+    pub fn set_probe_spacing(&mut self, spacing: u32) {
+        self.probe_spacing = spacing;
+    }
+
     /// The auto exposure `Q` returns to and its preset's name; the current exposure too while
     /// it is auto.
     pub fn set_auto(&mut self, adaptation: Adaptation, auto: svet_render::exposure::AutoExposure) {

@@ -167,14 +167,16 @@ fn settings_and_tree_share_meters_and_source_annotations() {
         Some("1024 m far limit")
     );
 
-    // `entry_row_with_layers` keeps the 8/9-column editor format and surfaces `[source]`/`[metres]`.
+    // `entry_row_with_layers` keeps `col[0..=8]` untouched (exact `words` for editor widget
+    // classification) and emits `[metres]` / `[source]` in the optional 10th column.
     let args = parse_args_from(Vec::<String>::new()).expect("parses");
     let (m, v) = start_state(&args);
     let bloom = entries().find(|e| e.label == "bloom").expect("bloom entry");
     let bloom_row = tree::entry_row_with_layers(&bloom, &m, &v, &s, &layers);
     let cols: Vec<&str> = bloom_row.split('\t').collect();
-    assert!(cols.len() == 8 || cols.len() == 9, "{bloom_row}");
-    assert!(cols[4].contains("[file]"), "{bloom_row}");
+    assert_eq!(cols.len(), 10, "{bloom_row}");
+    assert_eq!(cols[4], bloom.words(&m, &v), "{bloom_row}");
+    assert_eq!(cols[9], "[file]", "{bloom_row}");
 
     let full_first = entries()
         .find(|e| e.label == "full-first")
@@ -188,7 +190,9 @@ fn settings_and_tree_share_meters_and_source_annotations() {
             vs
         )
     );
-    assert!(ff_cols[4].contains(&expected_ff), "{ff_row}");
+    assert_eq!(ff_cols.len(), 10, "{ff_row}");
+    assert_eq!(ff_cols[4], full_first.words(&m, &v), "{ff_row}");
+    assert!(ff_cols[9].contains(&expected_ff), "{ff_row}");
 }
 
 /// Phase 2: Linux (`XDG_CONFIG_HOME` / `~/.config`), Windows (`APPDATA`) and macOS
@@ -528,4 +532,478 @@ fn atomic_save_writes_only_profile_file_window_deltas_and_round_trips_all_profil
     assert!(!reset_file(&path).expect("second reset is a no-op"));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pre-close audit Finding #1: `parse_args_with_env` produces zero phantom `[flag]` overrides on
+/// unflagged `settings.toml` leaves, and all 62 file-layer leaves (including the 15 non-CLI
+/// leaves and custom `AutoExposure` curves) flow through `start_modes`, `start_lighting`,
+/// `upscaler_settings`, `live_settings`, and `gfx_plan`.
+#[test]
+fn unflagged_toml_leaves_flow_to_runtime_as_file_layer_without_phantom_flags() {
+    use flythrough::cli::parse_args_with_env;
+    use flythrough::hud::UpscalerMode;
+    use flythrough::settings_file::{ENV_CONFIG, Os};
+    use flythrough::test_support::settings::SettingsRun;
+    use svet_render::exposure::{Exposure, Metering};
+    use svet_render::settings::{EntitySunShadow, ToneMap, UpscalerKind};
+
+    let dir = std::env::temp_dir().join(format!("svet-p0073-all62-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("settings.toml");
+    std::fs::write(
+        &cfg,
+        r#"
+profile = "floor"
+
+[render]
+mark_colors = "0.9,0.2,0.1;0.1,0.8,0.3"
+
+[render.lighting]
+exposure = "auto:key=0.25,comp=0.5,min=0.002,max=6,tau=0.4,1.2,2.5,0.08,metering=average,rate=3.5,strength=0.75"
+tone_map = "identity"
+atrous_iterations = 2
+probe_freeze = 64
+lamp_reach = 96.0
+probe_move_blend = 0.25
+bake_pool_bytes = 33554432
+entity_sun_shadow = "off"
+
+[render.lod]
+r_full = 12
+
+[render.fsr2]
+reactive_translucent = 2.5
+
+[render.build]
+record_chunks = 777
+light_samples = 12345
+light_chunk_cap = 99
+light_sync_samples = 321
+sync_budget_bytes = 4194304
+"#,
+    )
+    .unwrap();
+
+    let cfg_str = cfg.to_string_lossy().into_owned();
+    let args = parse_args_with_env(Vec::<String>::new(), Os::Linux, |k| {
+        (k == ENV_CONFIG).then(|| cfg_str.clone())
+    })
+    .expect("parses");
+    assert!(
+        args.config_warnings.is_empty(),
+        "{:?}",
+        args.config_warnings
+    );
+    assert!(
+        args.settings_layers.edits[Layer::Flag as usize].is_empty(),
+        "zero CLI flags were passed, got phantom flag edits: {:?}",
+        args.settings_layers.edits[Layer::Flag as usize]
+    );
+
+    let checked_leaves = [
+        "lighting.exposure",
+        "lighting.tone_map",
+        "lighting.atrous_iterations",
+        "lighting.probe_freeze",
+        "lighting.lamp_reach",
+        "lighting.probe_move_blend",
+        "lighting.bake_pool_bytes",
+        "lighting.entity_sun_shadow",
+        "lod.r_full",
+        "fsr2.reactive_translucent",
+        "build.record_chunks",
+        "build.light_samples",
+        "build.light_chunk_cap",
+        "build.light_sync_samples",
+        "build.sync_budget_bytes",
+        "mark_colors",
+    ];
+    for leaf in checked_leaves {
+        assert_eq!(
+            args.settings_layers.source_of(leaf),
+            Source::File,
+            "{leaf} must stay Source::File"
+        );
+    }
+
+    // Check `start_lighting()`, `upscaler_settings()`, `start_modes()`, `live_settings()`, and `gfx_plan()`.
+    let lighting = args.start_lighting();
+    assert_eq!(lighting.tone_map, ToneMap::Identity);
+    assert_eq!(lighting.atrous_iterations, 2);
+    assert_eq!(lighting.probe_freeze, 64);
+    assert_eq!(lighting.lamp_reach, 96.0);
+    assert_eq!(lighting.probe_move_blend, 0.25);
+    assert_eq!(lighting.bake_pool_bytes, 33_554_432);
+    assert_eq!(lighting.entity_sun_shadow, EntitySunShadow::Off);
+    let Exposure::Auto(auto) = lighting.exposure else {
+        panic!("expected custom AutoExposure, got {:?}", lighting.exposure);
+    };
+    assert_eq!(auto.key, 0.25);
+    assert_eq!(auto.compensation_ev, 0.5);
+    assert_eq!(auto.min, 0.002);
+    assert_eq!(auto.max, 6.0);
+    assert_eq!(
+        (auto.tau_light, auto.tau_cone, auto.tau_rod, auto.cone_floor),
+        (0.4, 1.2, 2.5, 0.08)
+    );
+    assert_eq!(auto.metering, Metering::Average);
+    assert_eq!(auto.rate_ev_s, 3.5);
+    assert_eq!(auto.strength, 0.75);
+
+    let (UpscalerKind::Fsr2(fsr2), _) = args.upscaler_settings(UpscalerMode::Fsr2) else {
+        panic!("expected Fsr2");
+    };
+    assert_eq!(fsr2.reactive_translucent, 2.5);
+
+    let modes = args.start_modes(0.0);
+    assert_eq!(modes.lighting, lighting);
+
+    let run = SettingsRun::new(args);
+    let live = run.live_settings();
+    assert_eq!(live.lighting, lighting);
+    assert_eq!(live.lod.r_full, 12);
+    assert_eq!(live.fsr2.reactive_translucent, 2.5);
+    assert_eq!(live.build.record_chunks, Some(777));
+    assert_eq!(live.build.light_samples, 12_345);
+    assert_eq!(live.build.light_chunk_cap, 99);
+    assert_eq!(live.build.light_sync_samples, 321);
+    assert_eq!(live.build.sync_budget_bytes, 4_194_304);
+    assert_eq!(live.mark_colors, [[0.9, 0.2, 0.1], [0.1, 0.8, 0.3]]);
+
+    let plan = run.gfx_plan();
+    assert_eq!(plan.lighting, lighting);
+    assert_eq!(plan.mark_colors, [[0.9, 0.2, 0.1], [0.1, 0.8, 0.3]]);
+    assert_eq!(plan.mirror.light_samples, 12_345);
+    assert_eq!(plan.mirror.light_chunk_cap, 99);
+    assert_eq!(plan.mirror.light_sync_samples, 321);
+    assert_eq!(plan.mirror.sync_budget_bytes, 4_194_304);
+    let UpscalerKind::Fsr2(plan_fsr2) = plan.kind else {
+        panic!("expected Fsr2 plan");
+    };
+    assert_eq!(plan_fsr2.reactive_translucent, 2.5);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pre-close audit Finding #2: live `Session::handle("tree", &mut run, &mut out)` emits the 10th
+/// metadata column carrying `[metres]` and `[source]` while keeping `col[4]` (`words`) clean.
+#[test]
+fn live_run_tree_emits_tenth_column_meters_and_source_without_corrupting_words() {
+    use flythrough::cli::parse_args_with_env;
+    use flythrough::settings_file::{ENV_CONFIG, Os};
+    use flythrough::test_support::settings::SettingsRun;
+
+    let dir = std::env::temp_dir().join(format!("svet-p0073-tree-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("settings.toml");
+    std::fs::write(&cfg, "[render]\nbloom_levels = 5\n").unwrap();
+    let cfg_str = cfg.to_string_lossy().into_owned();
+
+    let args = parse_args_with_env(["--aerial".to_owned(), "off".to_owned()], Os::Linux, |k| {
+        (k == ENV_CONFIG).then(|| cfg_str.clone())
+    })
+    .unwrap();
+    let mut run = SettingsRun::new(args);
+    let rows = run.inspect("tree");
+    assert_eq!(rows.last().map(String::as_str), Some("end"));
+
+    let find = |label: &str| {
+        rows.iter()
+            .find(|r| r.split('\t').nth(2) == Some(label))
+            .unwrap_or_else(|| panic!("missing {label}"))
+            .split('\t')
+            .collect::<Vec<_>>()
+    };
+
+    let bloom = find("bloom");
+    assert_eq!(bloom.len(), 10, "{bloom:?}");
+    assert_eq!(bloom[4], "bloom: 5");
+    assert_eq!(bloom[9], "[file]");
+
+    let aerial = find("aerial");
+    assert_eq!(aerial.len(), 10, "{aerial:?}");
+    assert_eq!(aerial[4], "aerial off");
+    assert_eq!(aerial[9], "[flag]");
+
+    let full_first = find("full-first");
+    assert_eq!(full_first.len(), 10, "{full_first:?}");
+    assert!(!full_first[4].contains('['), "{full_first:?}");
+    assert!(full_first[9].contains(" m]"), "{full_first:?}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pre-close audit Finding #3: in-window edits over file overrides record into `Layer::Window` and
+/// persist on `settings save`; `settings_reset` resets all `Live`/`Settle` leaves without
+/// clobbering CLI `Layer::Flag`; `cycle_profile` syncs `Layer::Window` so `save_snapshot()`
+/// matches `live_settings()`; and in-process switches preserve `config_target` + `File`/`Window`.
+#[test]
+fn window_edits_reset_profile_cycle_and_switches_preserve_layering() {
+    use flythrough::cli::parse_args_with_env;
+    use flythrough::settings_file::{ENV_CONFIG, Os, load_file};
+    use flythrough::test_support::settings::SettingsRun;
+    use svet_render::bake::ReachMode;
+    use svet_render::settings::MissingLight;
+
+    let dir = std::env::temp_dir().join(format!("svet-p0073-layers-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("settings.toml");
+    std::fs::write(
+        &cfg,
+        r#"
+profile = "floor"
+
+[render]
+bloom_levels = 5
+missing_light = "black"
+mark_colors = "1,0,0;0,1,0"
+
+[render.lighting]
+tone_map = "identity"
+atrous_iterations = 2
+
+[render.look]
+cutaway = true
+
+[render.fsr2]
+sharpness = 0.5
+
+[render.bake]
+reach = "partial"
+full_first = 4
+"#,
+    )
+    .unwrap();
+    let cfg_str = cfg.to_string_lossy().into_owned();
+    let env = |k: &str| (k == ENV_CONFIG).then(|| cfg_str.clone());
+
+    // 3a: in-window flips over file-overridden fields record into Layer::Window and persist.
+    let args = parse_args_with_env(
+        [
+            "--bloom".to_owned(),
+            "2".to_owned(),
+            "--aerial".to_owned(),
+            "off".to_owned(),
+        ],
+        Os::Linux,
+        env,
+    )
+    .unwrap();
+    let mut run = SettingsRun::new(args);
+    run.inspect("flip\tsharpen");
+    run.inspect("flip\treach");
+    run.inspect("flip\tfull-first");
+    run.inspect("flip\tmissing light");
+    run.inspect("flip\tcutaway");
+    let live = run.live_settings();
+    assert_eq!(live.fsr2.sharpness, 0.25);
+    assert_eq!(live.bake.reach, ReachMode::Full);
+    assert_eq!(live.bake.full_first, None);
+    assert_eq!(live.missing_light, MissingLight::Neighbor);
+    assert!(!live.look.cutaway);
+    for leaf in [
+        "fsr2.sharpness",
+        "bake.reach",
+        "bake.full_first",
+        "missing_light",
+        "look.cutaway",
+    ] {
+        assert_eq!(
+            run.args().settings_layers.source_of(leaf),
+            Source::Window,
+            "{leaf} must record into Layer::Window"
+        );
+    }
+    run.settings_save();
+    let saved = load_file(&cfg);
+    assert!(saved.warnings.is_empty(), "{:?}", saved.warnings);
+    assert_eq!(
+        saved.edits.get("fsr2.sharpness").map(String::as_str),
+        Some("0.25")
+    );
+    assert_eq!(
+        saved.edits.get("bake.full_first").map(String::as_str),
+        Some("off")
+    );
+    assert_eq!(
+        saved.edits.get("missing_light").map(String::as_str),
+        Some("neighbor")
+    );
+    assert!(
+        !saved.edits.contains_key("aerial"),
+        "CLI --aerial off must not be saved"
+    );
+
+    // 3b: `settings_reset` clears File + Window, resets ALL Live/Settle leaves (including
+    // tone_map, atrous_iterations, mark_colors, reach, missing_light), and preserves CLI flags
+    // (`--bloom 2`, `--aerial off`).
+    run.settings_reset();
+    assert!(!cfg.exists(), "reset removes settings.toml");
+    let after_reset = run.live_settings();
+    let floor = RenderSettings::profile(Profile::Floor);
+    assert_eq!(after_reset.bloom_levels, 2, "CLI --bloom 2 preserved");
+    assert!(!after_reset.aerial, "CLI --aerial off preserved");
+    assert_eq!(
+        after_reset.lighting.tone_map, floor.lighting.tone_map,
+        "non-profile Live leaf reset"
+    );
+    assert_eq!(
+        after_reset.lighting.atrous_iterations, floor.lighting.atrous_iterations,
+        "atrous_iterations reset"
+    );
+    assert_eq!(
+        after_reset.mark_colors, floor.mark_colors,
+        "mark_colors reset"
+    );
+    assert_eq!(after_reset.bake.reach, floor.bake.reach);
+    assert_eq!(after_reset.missing_light, floor.missing_light);
+    assert!(!after_reset.lighting.lamp, "source-settled lamp off kept");
+    assert_eq!(
+        run.args().settings_layers.source_of("bloom_levels"),
+        Source::Flag
+    );
+    assert_eq!(run.args().settings_layers.source_of("aerial"), Source::Flag);
+    assert_eq!(
+        run.args().settings_layers.source_of("lighting.tone_map"),
+        Source::Profile
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pre-close audit Finding #3c–#3d: `cycle_profile` syncs `Layer::Window` with the profile switch
+/// so `save_snapshot()` matches `live_settings()` even over `Layer::File` overrides, and
+/// in-process switches (`switched_args`, `retreed_args`, `open_source`) preserve `config_target`
+/// plus `File` and `Window` layers.
+#[test]
+fn cycle_profile_and_in_process_switches_preserve_layers_and_config_target() {
+    use flythrough::cli::parse_args_with_env;
+    use flythrough::settings_file::{ConfigTarget, ENV_CONFIG, Os};
+    use flythrough::test_support::settings::SettingsRun;
+    use svet_render::settings::ToneMap;
+
+    let dir = std::env::temp_dir().join(format!("svet-p0073-switch-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let cfg = dir.join("settings.toml");
+    std::fs::write(
+        &cfg,
+        "profile = \"floor\"\n[render]\nbloom_levels = 5\n[render.lighting]\ntone_map = \"identity\"\n",
+    )
+    .unwrap();
+    let cfg_str = cfg.to_string_lossy().into_owned();
+    let env = |k: &str| (k == ENV_CONFIG).then(|| cfg_str.clone());
+
+    // 3c: `cycle_profile` clears overwritten Window edits and shadows conflicting File edits.
+    let args_c = parse_args_with_env(Vec::<String>::new(), Os::Linux, env).unwrap();
+    let mut run_c = SettingsRun::new(args_c);
+    run_c.inspect("flip\taerial");
+    run_c.cycle_profile(); // Floor -> Portable (bloom_levels=0, aerial=true)
+    let live_c = run_c.live_settings();
+    let (save_prof, save_s, _) = run_c.args().settings_layers.save_snapshot();
+    assert_eq!(save_prof, Profile::Portable);
+    assert_eq!(live_c.bloom_levels, 0);
+    assert_eq!(save_s.bloom_levels, live_c.bloom_levels);
+    assert!(live_c.aerial);
+    assert_eq!(save_s.aerial, live_c.aerial);
+
+    // 3d: `switched_args`, `retreed_args`, and `open_source` preserve `config_target` + layers.
+    let switched = run_c.switched_args().expect("switched_args succeeds");
+    assert_eq!(switched.config_target, ConfigTarget::Explicit(cfg.clone()));
+    assert_eq!(
+        switched.settings_layers.effective_profile(),
+        Profile::Portable
+    );
+    assert_eq!(switched.render_settings().bloom_levels, 0);
+    assert_eq!(
+        switched.render_settings().lighting.tone_map,
+        ToneMap::Identity
+    );
+
+    let out_args = parse_args_with_env(
+        ["--source".to_owned(), "outdoor".to_owned()],
+        Os::Linux,
+        env,
+    )
+    .unwrap();
+    let mut out_run = SettingsRun::new(out_args);
+    out_run.inspect("flip\tbloom"); // 5 -> 0
+    let retreed = out_run.retreed_args().expect("retreed_args succeeds");
+    assert_eq!(retreed.config_target, ConfigTarget::Explicit(cfg.clone()));
+    assert_eq!(retreed.render_settings().bloom_levels, 0);
+    assert_eq!(
+        retreed.settings_layers.source_of("bloom_levels"),
+        Source::Window
+    );
+
+    out_run.inspect("set\tsource\tcave");
+    let opened = out_run.opened_args().expect("open_source queued args");
+    assert_eq!(opened.config_target, ConfigTarget::Explicit(cfg.clone()));
+    assert_eq!(opened.render_settings().bloom_levels, 0);
+    assert_eq!(
+        opened.settings_layers.source_of("lighting.tone_map"),
+        Source::File
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Pre-close audit Finding #4: `lighting.probe_freeze` caps at `MAX_AGE` (127), `auto:bogus`
+/// emits a line-numbered warning, and every `row.flag` / `row.menu_label` in `FIELDS` matches a
+/// real `cli::help()` flag / `hud::menu::entries()` label.
+#[test]
+fn field_metadata_bounds_and_exposure_parser_reject_bogus_values() {
+    let help = flythrough::cli::help();
+    let menu_labels: Vec<&str> = entries().map(|e| e.label).collect();
+    for row in FIELDS {
+        if let Some(flag) = row.flag {
+            assert!(
+                help.contains(flag),
+                "{} names non-existent CLI flag {flag:?}",
+                row.name
+            );
+        }
+        if let Some(label) = row.menu_label {
+            assert!(
+                menu_labels.contains(&label),
+                "{} names non-existent menu label {label:?}",
+                row.name
+            );
+        }
+    }
+    assert_eq!(
+        field("lighting.entity_sun_shadow").and_then(|r| r.flag),
+        Some("--entity-sun-shadow")
+    );
+    assert_eq!(
+        field("lighting.filter").and_then(|r| r.menu_label),
+        Some("filter")
+    );
+    assert_eq!(field("missing_light").and_then(|r| r.flag), None);
+    assert_eq!(field("bake.dig_reach").and_then(|r| r.flag), None);
+
+    // `lighting.probe_freeze` max bound is `svet_render::internals::MAX_AGE` (127).
+    assert_eq!(svet_render::internals::MAX_AGE, 127);
+    let loaded = load_str("[render.lighting]\nprobe_freeze = 128\nexposure = \"auto:bogus\"\n");
+    assert!(!loaded.edits.contains_key("lighting.probe_freeze"));
+    assert!(!loaded.edits.contains_key("lighting.exposure"));
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.key == "render.lighting.probe_freeze" && w.line == 2),
+        "{:?}",
+        loaded.warnings
+    );
+    assert!(
+        loaded
+            .warnings
+            .iter()
+            .any(|w| w.key == "render.lighting.exposure" && w.line == 3),
+        "{:?}",
+        loaded.warnings
+    );
 }

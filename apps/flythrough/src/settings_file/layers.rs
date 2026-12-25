@@ -151,10 +151,13 @@ impl Layers {
         (settings, sources)
     }
 
-    /// Applies the file-layer edits that were not superseded by CLI flags onto `settings`.
+    /// Applies the file-layer edits that were not superseded by CLI flags or in-window edits onto
+    /// `settings`.
     pub fn apply_file_under_flags(&self, settings: &mut RenderSettings) {
         for (&name, val) in &self.edits[Layer::File as usize] {
-            if self.edits[Layer::Flag as usize].contains_key(name) {
+            if self.edits[Layer::Flag as usize].contains_key(name)
+                || self.edits[Layer::Window as usize].contains_key(name)
+            {
                 continue;
             }
             if let Some(row) = field(name) {

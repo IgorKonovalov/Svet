@@ -63,18 +63,61 @@ pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
     layers.set_profile(Layer::Flag, flag_profile);
     layers.edits[Layer::File as usize] = loaded.edits;
 
+    parse_args_with_layers(argv, config_target, loaded.warnings, layers)
+}
+
+/// Parses `argv` for an in-process scene/source/file switch while preserving `prev`'s resolved
+/// `config_target`, `config_warnings`, and `File`/`Window` setting layers (ADR-0058).
+pub fn parse_args_preserving(argv: Vec<String>, prev: &Args) -> Result<Args, String> {
+    use crate::settings_file::{Layer, Layers};
+
+    let flag_profile = super::settings::profile_in(&argv)?;
+    let mut layers = Layers::default();
+    layers.set_profile(
+        Layer::File,
+        prev.settings_layers.profile[Layer::File as usize],
+    );
+    layers.set_profile(Layer::Flag, flag_profile);
+    layers.set_profile(
+        Layer::Window,
+        prev.settings_layers.profile[Layer::Window as usize],
+    );
+    layers.edits[Layer::File as usize] = prev.settings_layers.edits[Layer::File as usize].clone();
+    layers.edits[Layer::Window as usize] =
+        prev.settings_layers.edits[Layer::Window as usize].clone();
+
+    parse_args_with_layers(
+        argv,
+        prev.config_target.clone(),
+        prev.config_warnings.clone(),
+        layers,
+    )
+}
+
+fn parse_args_with_layers(
+    argv: Vec<String>,
+    config_target: crate::settings_file::ConfigTarget,
+    config_warnings: Vec<crate::settings_file::LoadWarning>,
+    mut layers: crate::settings_file::Layers,
+) -> Result<Args, String> {
+    use crate::settings_file::Layer;
+
     let mut args = Args::defaults();
     args.argv = argv.clone();
     args.config_target = config_target;
-    args.config_warnings = loaded.warnings;
+    args.config_warnings = config_warnings;
     let effective_profile = layers.effective_profile();
-    if flag_profile.is_some() || layers.profile[Layer::File as usize].is_some() {
+    let has_explicit_profile = layers.profile.iter().any(Option::is_some);
+    if has_explicit_profile {
         args.seed_profile(effective_profile);
     }
 
     let mut given = Given::default();
     if !layers.edits[Layer::File as usize].is_empty() {
-        let (file_resolved, _) = layers.resolve();
+        let mut file_only = crate::settings_file::Layers::default();
+        file_only.set_profile(Layer::File, Some(effective_profile));
+        file_only.edits[Layer::File as usize] = layers.edits[Layer::File as usize].clone();
+        let (file_resolved, _) = file_only.resolve();
         args.apply_file_settings(
             &file_resolved,
             &layers.edits[Layer::File as usize],
@@ -90,7 +133,8 @@ pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
     settle(&mut p.args, &p.given)?;
 
     // Record CLI flag overrides relative to the pre-CLI (profile + file) baseline so flags win
-    // over file edits even when a flag resets a setting back to the profile's default.
+    // over file edits even when a flag resets a setting back to the profile's default, without
+    // fabricating phantom `[flag]` edits on leaves that have no CLI flag.
     let mut base = pre_cli_args;
     base.headless = p.args.headless;
     base.mode = p.args.mode;
@@ -106,7 +150,6 @@ pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
             && base.coarse_path()
     });
     base.output_hint = p.args.output_hint;
-    base.settings_layers = layers.clone();
     let before_settings = base.render_settings();
     let after_settings = p.args.render_settings();
     for row in crate::settings_file::FIELDS {
@@ -118,6 +161,27 @@ pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
             layers.edits[Layer::Flag as usize].insert(row.name, after_val);
         }
     }
+
+    // Re-apply preserved `Layer::Window` overrides on top of CLI flags (`profile < file < flags < window`).
+    if !layers.edits[Layer::Window as usize].is_empty() {
+        let (window_resolved, _) = layers.resolve();
+        let mut window_given = Given::default();
+        p.args.apply_file_settings(
+            &window_resolved,
+            &layers.edits[Layer::Window as usize],
+            &mut window_given,
+        );
+        if let Some(fnm) = window_given.far_normal {
+            p.args.look.preset.far_normal = fnm;
+        }
+        if let Some(ff) = window_given.far_field {
+            p.args.far_draw = ff;
+        }
+        if window_given.exposure {
+            p.args.outdoor.auto = false;
+        }
+    }
+
     p.args.settings_layers = layers;
     Ok(p.args)
 }
@@ -260,6 +324,7 @@ impl Args {
                 pre_roll: None,
             },
             loading: LoadingArgs::default(),
+            extra: super::ExtraSettings::default(),
             #[cfg(feature = "flight-trace")]
             flight: super::FlightArgs::default(),
             argv: Vec::new(),

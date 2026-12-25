@@ -305,8 +305,17 @@ impl Run {
         );
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
+        let streamed = self.stream.is_some();
+        let lod_r_full = self.args.lod_r_full();
+        let probe_spacing = self.args.light.probe_spacing;
+        let mark_colors = self.args.extra.mark_colors;
         gfx.apply(|s| {
             (s.look, s.color) = (m.look, m.color);
+            if streamed {
+                s.lod.r_full = lod_r_full;
+            }
+            s.probe_spacing = probe_spacing;
+            s.mark_colors = mark_colors;
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;

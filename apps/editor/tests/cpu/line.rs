@@ -31,6 +31,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 range: String::new(),
                 needs: None,
                 choices: Vec::new(),
+                meta: String::new(),
             },
             EntryRow {
                 group: "g one".into(),
@@ -41,6 +42,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 range: "0.1 m..4 m".into(),
                 needs: None,
                 choices: Vec::new(),
+                meta: String::new(),
             },
             EntryRow {
                 group: "g two".into(),
@@ -51,6 +53,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 range: String::new(),
                 needs: Some("needs --x".into()),
                 choices: Vec::new(),
+                meta: String::new(),
             },
         ]
     );
@@ -138,4 +141,59 @@ fn entry_parses_optional_pipe_separated_choices() {
         panic!("expected Entry");
     };
     assert!(dash_choices.choices.is_empty());
+    assert!(dash_choices.meta.is_empty());
+}
+
+/// Plan 0073: `entry` lines accept an optional 10th tab field of `[metres]` / `[source]`
+/// metadata without altering `words`, so widget classification (checkboxes, sliders, combos)
+/// stays intact and `settings::draw` renders the metadata cleanly.
+#[test]
+fn entry_parses_optional_tenth_metadata_column_and_keeps_widget_kind() {
+    use svet_editor::ui::settings::{Widget, draw, panels, widget};
+
+    let Line::Entry(flag_check) =
+        parse("entry\tlighting\tlamp\tflip\tlamp on\tF7\t-\t-\t-\t[flag]")
+    else {
+        panic!("expected Entry");
+    };
+    assert_eq!(flag_check.words, "lamp on");
+    assert!(flag_check.choices.is_empty());
+    assert_eq!(flag_check.meta, "[flag]");
+    assert_eq!(widget(&flag_check), Widget::Check { on: true });
+
+    let Line::Entry(with_choices_and_meta) = parse(
+        "entry\tlook\twater reflection\tflip\twater reflection full\t-\t-\t-\toff|sky|coarse|full\t[file]",
+    ) else {
+        panic!("expected Entry");
+    };
+    assert_eq!(with_choices_and_meta.words, "water reflection full");
+    assert_eq!(
+        with_choices_and_meta.choices,
+        ["off", "sky", "coarse", "full"]
+    );
+    assert_eq!(with_choices_and_meta.meta, "[file]");
+    assert_eq!(widget(&with_choices_and_meta), Widget::Cycle);
+
+    let Line::Entry(meters_row) =
+        parse("entry\tbake\tfull-first\tflip\tfull-first 2\t-\t-\t-\t-\t[13 m] [file]")
+    else {
+        panic!("expected Entry");
+    };
+    assert_eq!(meters_row.meta, "[13 m] [file]");
+
+    // Drawing panels with metadata rows completes cleanly in headless egui.
+    let entries = vec![flag_check, with_choices_and_meta, meters_row];
+    let ps = panels(&entries, "");
+    let ctx = egui::Context::default();
+    let mut edit = None;
+    let mut send = Vec::new();
+    let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            for p in &ps {
+                draw(ui, p, &mut edit, &mut send);
+            }
+        });
+    });
+    full.textures_delta.clear();
+    assert!(send.is_empty());
 }

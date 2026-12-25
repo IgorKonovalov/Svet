@@ -186,9 +186,11 @@ pub fn entry_row(e: &Entry, m: &Modes, v: &RunView) -> String {
     cols.join("\t")
 }
 
-/// `entry_row` enriched with `[source]` (when overridden above `profile`) and `[metres]`
-/// (when backed by a distance leaf not already showing metres in `words`), while keeping the
-/// 8/9-column wire format expected by `svet-editor`.
+/// `entry_row` enriched with an optional 10th tab-separated metadata column carrying `[metres]`
+/// (when backed by a distance leaf not already showing metres in `words`) and `[source]` (when
+/// overridden above `profile`). Columns `0..=8` stay identical to [`entry_row`] (`col[8]` is `-`
+/// when choices are absent and column 9 is emitted) so widget classification and existing tests
+/// keep exact `words` text.
 pub fn entry_row_with_layers(
     e: &Entry,
     m: &Modes,
@@ -198,17 +200,19 @@ pub fn entry_row_with_layers(
 ) -> String {
     let needs = e.available(m, v).err().unwrap_or("");
     let opts = choices(e, m, v);
-    let mut words = e.words(m, v);
+    let words = e.words(m, v);
+    let mut meta_parts = Vec::new();
     if let Some(meters) = entry_meters(e.label, settings, layers.effective_profile(), m.voxel_size)
         && !words.contains(" m")
     {
-        words.push_str(&format!(" [{meters}]"));
+        meta_parts.push(format!("[{meters}]"));
     }
     if let Some(src) = entry_source(e.label, layers)
         && src != Source::Profile
     {
-        words.push_str(&format!(" [{}]", src.name()));
+        meta_parts.push(format!("[{}]", src.name()));
     }
+    let meta = meta_parts.join(" ");
     let mut cols = vec![
         "entry".to_owned(),
         field(e.group.name()),
@@ -219,7 +223,14 @@ pub fn entry_row_with_layers(
         field(&e.range(m, v).unwrap_or_default()),
         field(needs),
     ];
-    if !opts.is_empty() {
+    if !meta.is_empty() {
+        cols.push(if opts.is_empty() {
+            "-".to_owned()
+        } else {
+            field(&opts.join("|"))
+        });
+        cols.push(field(&meta));
+    } else if !opts.is_empty() {
         cols.push(field(&opts.join("|")));
     }
     cols.join("\t")

@@ -260,10 +260,28 @@ impl Args {
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
         self.output_hint = s.output_hint;
+        self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
+        self.extra = super::ExtraSettings {
+            auto_base: None,
+            tone_map: s.lighting.tone_map,
+            atrous_iterations: s.lighting.atrous_iterations,
+            probe_freeze: s.lighting.probe_freeze,
+            lamp_reach: s.lighting.lamp_reach,
+            probe_move_blend: s.lighting.probe_move_blend,
+            bake_pool_bytes: s.lighting.bake_pool_bytes,
+            lod_r_full: None,
+            reactive_translucent: s.fsr2.reactive_translucent,
+            record_chunks: None,
+            light_samples: s.build.light_samples,
+            light_chunk_cap: s.build.light_chunk_cap,
+            light_sync_samples: s.build.light_sync_samples,
+            sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
+            mark_colors: s.mark_colors,
+        };
     }
 
-    /// Seeds `Args`'s CLI-mirrored fields from `resolved` for each leaf named in `edits` (the
-    /// `settings.toml` file layer, applied under CLI flags so flags override file values).
+    /// Seeds `Args` from `resolved` for every leaf named in `edits` (all 62 `RenderSettings::FIELDS`
+    /// leaves, applied under CLI flags for `Layer::File` or above CLI flags for `Layer::Window`).
     pub(crate) fn apply_file_settings(
         &mut self,
         s: &RenderSettings,
@@ -271,26 +289,52 @@ impl Args {
         given: &mut super::flags::Given,
     ) {
         use crate::fly::CutawayMode;
-        use crate::hud::UpscalerMode;
-        use svet_render::exposure::Exposure;
+        use crate::hud::{Adaptation, UpscalerMode};
+        use svet_render::exposure::{AutoExposure, Exposure};
         for &name in edits.keys() {
             match name {
                 "lighting.exposure" => {
                     given.exposure = true;
                     match s.lighting.exposure {
-                        Exposure::Manual(e) => self.light.exposure = Some(e),
+                        Exposure::Manual(e) => {
+                            self.light.exposure = Some(e);
+                            self.extra.auto_base = None;
+                        }
                         Exposure::Auto(a) => {
                             self.light.exposure = None;
+                            self.extra.auto_base = Some(a);
+                            self.light.adaptation = if a == AutoExposure::symmetric(1.5) {
+                                Adaptation::Symmetric
+                            } else if a == AutoExposure::instant() {
+                                Adaptation::Instant
+                            } else {
+                                Adaptation::Eye
+                            };
                             self.light.metering = a.metering;
                             self.light.exposure_comp =
                                 (a.compensation_ev != 0.0).then_some(a.compensation_ev);
                         }
                     }
                 }
+                "lighting.tone_map" => self.extra.tone_map = s.lighting.tone_map,
                 "lighting.lamp" => self.light.lamp = Some(s.lighting.lamp),
                 "lighting.filter" => self.light.filter = s.lighting.filter,
+                "lighting.atrous_iterations" => {
+                    self.extra.atrous_iterations = s.lighting.atrous_iterations;
+                }
                 "lighting.lamp_bounce" => self.light.lamp_bounce = s.lighting.lamp_bounce,
+                "lighting.probe_freeze" => self.extra.probe_freeze = s.lighting.probe_freeze,
+                "lighting.lamp_reach" => self.extra.lamp_reach = s.lighting.lamp_reach,
+                "lighting.probe_move_blend" => {
+                    self.extra.probe_move_blend = s.lighting.probe_move_blend;
+                }
+                "lighting.bake_pool_bytes" => {
+                    self.extra.bake_pool_bytes = s.lighting.bake_pool_bytes;
+                }
                 "lighting.light_floor" => self.light.light_floor = s.lighting.light_floor,
+                "lighting.entity_sun_shadow" => {
+                    self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
+                }
                 "look.normal_mode" => self.look.preset.normal_mode = s.look.normal_mode,
                 "look.view" => self.look.view = s.look.view,
                 "look.translucent_layers" => {
@@ -312,6 +356,7 @@ impl Args {
                 "color.grain" => self.look.color.layers.grain = s.color.grain,
                 "color.grain_px" => self.look.color.layers.grain_px = s.color.grain_px,
                 "color.grain_cells" => self.look.color.layers.grain_cells = s.color.grain_cells,
+                "lod.r_full" => self.extra.lod_r_full = Some(s.lod.r_full),
                 "scale" => self.look.internal_scale = s.scale,
                 "upscaler" => {
                     self.look.upscaler = Some(match s.upscaler {
@@ -320,6 +365,9 @@ impl Args {
                     });
                 }
                 "fsr2.sharpness" => self.look.sharpen = s.fsr2.sharpness,
+                "fsr2.reactive_translucent" => {
+                    self.extra.reactive_translucent = s.fsr2.reactive_translucent;
+                }
                 "fsr2.jitter_phases" => self.look.jitter_phases = s.fsr2.jitter_phases,
                 "fsr2.dither" => self.look.dither = s.fsr2.dither,
                 "light_cap" => self.light_cap = s.light_cap,
@@ -336,12 +384,22 @@ impl Args {
                 "build.mirror_budget_bytes" => {
                     self.mirror_budget = Some(s.build.mirror_budget_bytes);
                 }
+                "build.record_chunks" => self.extra.record_chunks = Some(s.build.record_chunks),
+                "build.light_samples" => self.extra.light_samples = s.build.light_samples,
+                "build.light_chunk_cap" => self.extra.light_chunk_cap = s.build.light_chunk_cap,
                 "build.light_radius" => self.light.radius = Some(s.build.light_radius),
+                "build.light_sync_samples" => {
+                    self.extra.light_sync_samples = s.build.light_sync_samples;
+                }
+                "build.sync_budget_bytes" => {
+                    self.extra.sync_budget_bytes = s.build.sync_budget_bytes;
+                }
                 "build.sync_budget_time" => self.sync_time = s.build.sync_budget_time,
                 "build.residency" => self.residency = s.build.residency,
                 "build.workers" => self.workers = s.build.workers,
                 "build.far_draw" => given.far_field = Some(s.build.far_draw),
                 "output_hint" => self.output_hint = s.output_hint,
+                "mark_colors" => self.extra.mark_colors = s.mark_colors,
                 "bloom_levels" => self.look.bloom.levels = s.bloom_levels,
                 "bloom_threshold" => self.look.bloom.threshold = s.bloom_threshold,
                 "bloom_knee" => self.look.bloom.knee = s.bloom_knee,
@@ -401,12 +459,12 @@ impl Args {
         self.profile_base().render_settings().changed_fields(now)
     }
 
-    /// The arguments the profile alone gives this run (`--profile NAME`, its source and
-    /// session, no other flag): what [`Self::profile_edits`] counts against, and the modes a
-    /// notice names the profile's value from.
-    pub(crate) fn profile_base(&self) -> super::Args {
+    /// The arguments `profile` alone gives this run (`--profile NAME`, its source and session,
+    /// no other flag): what [`Self::profile_edits`] counts against and what `settings reset`
+    /// restores before re-applying CLI `Layer::Flag` overrides.
+    pub(crate) fn profile_base_for(&self, profile: Profile) -> super::Args {
         let mut base = super::Args::defaults();
-        base.seed_profile(self.profile);
+        base.seed_profile(profile);
         // The bake thread's mode unset is the session's (a window's or a headless run's), not
         // an edit.
         base.headless = self.headless;
@@ -419,7 +477,15 @@ impl Args {
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
         base.settle_source(false, false);
-        base.far_draw = RenderSettings::profile(self.profile).build.far_draw && base.coarse_path();
+        base.far_draw = RenderSettings::profile(profile).build.far_draw && base.coarse_path();
+        base
+    }
+
+    /// The arguments the profile alone gives this run (`--profile NAME`, its source and
+    /// session, no other flag): what [`Self::profile_edits`] counts against, and the modes a
+    /// notice names the profile's value from.
+    pub(crate) fn profile_base(&self) -> super::Args {
+        let mut base = self.profile_base_for(self.profile);
         // The hint is the profile's only under an explicit `--profile`; not an edit.
         base.output_hint = self.output_hint;
         base
@@ -480,7 +546,7 @@ impl Args {
             look: self.start_look(),
             color: self.color_layers(),
             lod: svet_render::settings::LodSettings {
-                r_full: self.residency.r_full,
+                r_full: self.lod_r_full(),
             },
             scale,
             upscaler: UpscalerChoice::of(&kind),
@@ -502,17 +568,22 @@ impl Args {
                 mirror_budget_bytes: self
                     .mirror_budget
                     .unwrap_or_else(|| self.stream_mirror_budget()),
-                record_chunks: Some(crate::stream_record_chunks(self.residency)),
+                record_chunks: self
+                    .extra
+                    .record_chunks
+                    .unwrap_or_else(|| Some(crate::stream_record_chunks(self.residency))),
+                light_samples: self.extra.light_samples,
+                light_chunk_cap: self.extra.light_chunk_cap,
                 light_radius: self.light.radius(),
-                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
+                light_sync_samples: self.extra.light_sync_samples,
+                sync_budget_bytes: self.extra.sync_budget_bytes,
                 sync_budget_time: self.sync_time,
                 residency: self.residency,
                 workers: self.workers,
                 far_draw: self.far_draw,
-                ..BuildSettings::default()
             },
             output_hint: self.render_fixed().or(self.output_hint),
-            mark_colors: svet_render::entities::MARK_COLORS,
+            mark_colors: self.extra.mark_colors,
             bloom_levels: self.look.bloom.levels,
             bloom_threshold: self.look.bloom.threshold,
             bloom_knee: self.look.bloom.knee,

@@ -15,6 +15,7 @@ fn row(group: &str, label: &str, kind: Kind, words: &str, range: &str, needs: &s
         range: range.into(),
         needs: (!needs.is_empty()).then(|| needs.into()),
         choices: Vec::new(),
+        meta: String::new(),
     }
 }
 
@@ -1448,6 +1449,7 @@ fn slider_drag_and_combobox_pick_send_set_commands() {
             range: "0.1 m..4 m".into(),
             needs: None,
             choices: Vec::new(),
+            meta: String::new(),
         },
         EntryRow {
             group: "g0".into(),
@@ -1458,6 +1460,7 @@ fn slider_drag_and_combobox_pick_send_set_commands() {
             range: String::new(),
             needs: None,
             choices: vec!["alpha".into(), "beta".into(), "gamma".into()],
+            meta: String::new(),
         },
     ];
     model.group = Some("g0".into());

@@ -21,6 +21,7 @@ const U32_MAX: i64 = u32::MAX as i64;
 const MAX_BLOOM: i64 = MAX_BLOOM_LEVELS as i64;
 const MAX_LIGHTS: i64 = svet_render::MAX_LIGHTS as i64;
 const MAX_COARSE: i64 = svet_render::bake::QUEUE_BRICK_SAMPLES as i64;
+const MAX_PROBE_FREEZE: i64 = svet_render::internals::MAX_AGE as i64;
 const DRIFT_MIN: f64 = DRIFT_CELL_RANGE_M[0] as f64;
 const DRIFT_MAX: f64 = DRIFT_CELL_RANGE_M[1] as f64;
 const GRAIN_MIN: i64 = GRAIN_CELLS_RANGE[0] as i64;
@@ -228,10 +229,14 @@ fn parse_exposure_val(s: &str) -> Result<Exposure, String> {
         _ => {}
     }
     if let Some(rest) = t.strip_prefix("auto:") {
+        if rest.is_empty() {
+            return Err(format!("empty auto exposure specification {t:?}"));
+        }
         let mut a = AutoExposure::eye();
-        for part in rest.split(',') {
+        let mut parts = rest.split(',');
+        while let Some(part) = parts.next() {
             let Some((k, v)) = part.split_once('=') else {
-                continue;
+                return Err(format!("invalid auto exposure token {part:?} in {t:?}"));
             };
             match k {
                 "key" => a.key = parse_float_str(v, 1e-4, 1e4)?,
@@ -248,15 +253,19 @@ fn parse_exposure_val(s: &str) -> Result<Exposure, String> {
                     };
                 }
                 "tau" => {
-                    let tail = &rest[rest.find("tau=").expect("tau") + 4..];
-                    let nums: Vec<&str> = tail.split(',').take(4).collect();
-                    if nums.len() != 4 {
-                        return Err(format!("auto exposure tau needs 4 numbers, got {t:?}"));
-                    }
-                    a.tau_light = parse_float_str(nums[0], 0.0, 1e4)?;
-                    a.tau_cone = parse_float_str(nums[1], 0.0, 1e4)?;
-                    a.tau_rod = parse_float_str(nums[2], 0.0, 1e4)?;
-                    a.cone_floor = parse_float_str(nums[3], 0.0, 1e4)?;
+                    let n1 = parts
+                        .next()
+                        .ok_or_else(|| format!("auto exposure tau needs 4 numbers, got {t:?}"))?;
+                    let n2 = parts
+                        .next()
+                        .ok_or_else(|| format!("auto exposure tau needs 4 numbers, got {t:?}"))?;
+                    let n3 = parts
+                        .next()
+                        .ok_or_else(|| format!("auto exposure tau needs 4 numbers, got {t:?}"))?;
+                    a.tau_light = parse_float_str(v, 0.0, 1e4)?;
+                    a.tau_cone = parse_float_str(n1, 0.0, 1e4)?;
+                    a.tau_rod = parse_float_str(n2, 0.0, 1e4)?;
+                    a.cone_floor = parse_float_str(n3, 0.0, 1e4)?;
                 }
                 _ => return Err(format!("unknown auto exposure field {k:?}")),
             }
@@ -692,7 +701,9 @@ pub static FIELDS: &[FieldRow] = &[
     bool_row!("lighting.lamp", Live, lighting.lamp)
         .with_flag("--lamp")
         .with_menu("lamp"),
-    bool_row!("lighting.filter", Live, lighting.filter).with_flag("--filter"),
+    bool_row!("lighting.filter", Live, lighting.filter)
+        .with_flag("--filter")
+        .with_menu("filter"),
     int_row!(
         "lighting.atrous_iterations",
         Live,
@@ -710,7 +721,7 @@ pub static FIELDS: &[FieldRow] = &[
         Live,
         u32,
         1,
-        65535,
+        MAX_PROBE_FREEZE,
         lighting.probe_freeze
     ),
     float_row!(
@@ -752,6 +763,7 @@ pub static FIELDS: &[FieldRow] = &[
         EntitySunShadow::from_name,
         lighting.entity_sun_shadow
     )
+    .with_flag("--entity-sun-shadow")
     .with_menu("entity sun shadow"),
     choice_row!(
         "look.normal_mode",
@@ -887,7 +899,6 @@ pub static FIELDS: &[FieldRow] = &[
         MissingLight::from_name,
         missing_light
     )
-    .with_flag("--missing-light")
     .with_menu("missing light"),
     text_row!(
         "bake.slice",
@@ -933,7 +944,7 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--reach")
     .with_menu("reach"),
-    bool_row!("bake.dig_reach", Live, bake.dig_reach).with_flag("--dig-reach"),
+    bool_row!("bake.dig_reach", Live, bake.dig_reach),
     text_row!(
         "bake.tiers",
         Live,

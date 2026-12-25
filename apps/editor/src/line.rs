@@ -29,6 +29,9 @@ pub struct EntryRow {
     /// Pipe-separated enum choices from the optional 9th `entry` field (Plan 0169 Phase 4);
     /// empty when omitted or for non-choice entries.
     pub choices: Vec<String>,
+    /// Optional trailing metadata from the 10th `entry` field (metric `[metres]` and `[source]`
+    /// layer tags, ADR-0058); empty when omitted.
+    pub meta: String,
 }
 
 /// One `node` row of `scene`: a thing of the run and the groups of `tree` that are its
@@ -132,7 +135,7 @@ pub fn parse(line: &str) -> Line {
             field: f[1].parse().unwrap_or(0),
             why: f[2..].join("\t"),
         },
-        "entry" if f.len() == 8 || f.len() == 9 => {
+        "entry" if (8..=10).contains(&f.len()) => {
             let kind = match f[3] {
                 "flip" => Kind::Flip,
                 "number" => Kind::Number,
@@ -150,6 +153,7 @@ pub fn parse(line: &str) -> Line {
                         .collect()
                 })
                 .unwrap_or_default();
+            let meta = f.get(9).copied().map(dash).unwrap_or_default();
             Line::Entry(EntryRow {
                 group: f[1].to_owned(),
                 label: f[2].to_owned(),
@@ -159,6 +163,7 @@ pub fn parse(line: &str) -> Line {
                 range: dash(f[6]),
                 needs: Some(dash(f[7])).filter(|n| !n.is_empty()),
                 choices,
+                meta,
             })
         }
         "node" if f.len() == 6 => Line::Node(NodeRow {

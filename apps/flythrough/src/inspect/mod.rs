@@ -132,6 +132,12 @@ impl MenuHost for Run {
         self.embedded
     }
 
+    fn settings_layers(
+        &self,
+    ) -> Option<(svet_render::RenderSettings, &crate::settings_file::Layers)> {
+        Some((self.live_settings(), &self.args.settings_layers))
+    }
+
     /// The menu's activation, through [`Run::menu_act`]: what the menu's `Enter` does.
     fn activate(&mut self, a: Activated) {
         self.menu_act(a);
@@ -168,10 +174,11 @@ impl MenuHost for Run {
     }
 
     /// The run restarted on `kind`'s flag set to `value`, through the source switch: the
-    /// run's own flags with that one replaced, parsed as at the start.
+    /// run's own flags with that one replaced, parsed while preserving active `settings.toml`
+    /// and in-window layers.
     fn open(&mut self, kind: files::Kind, value: &str) -> Result<(), String> {
         let argv = files::argv_with(&self.args.argv, kind, value);
-        let args = crate::cli::parse_args_from(argv)?;
+        let args = crate::cli::parse_args_preserving(argv, &self.args)?;
         self.opened = Some(args);
         self.switch = true;
         self.bump_state_gen();
@@ -194,7 +201,7 @@ impl MenuHost for Run {
             .find(|m| m.source_name() == Some(name))
             .ok_or_else(|| format!("unknown source \"{name}\""))?;
         let argv = crate::run::switch::argv_for(&self.args.argv, mode);
-        let mut args = crate::cli::parse_args_from(argv)?;
+        let mut args = crate::cli::parse_args_preserving(argv, &self.args)?;
         args.eye = None;
         self.opened = Some(args);
         self.switch = true;

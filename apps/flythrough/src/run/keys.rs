@@ -90,6 +90,9 @@ impl Run {
             self.say(format!("render settings: {}", self.modes.bloom.words()));
         }
         let m = &self.modes;
+        if m.cutaway != before.cutaway {
+            self.args.look.cutaway = m.cutaway;
+        }
         self.upscaler_changed |= m.upscaler.mode != before.upscaler.mode;
         if m.upscaler.sharpen != before.upscaler.sharpen {
             self.args.look.sharpen = m.upscaler.sharpen;

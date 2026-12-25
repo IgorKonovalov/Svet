@@ -209,25 +209,26 @@ pub(crate) fn device_request_for(
 /// What [`build_gfx`] builds the run's GPU objects from: read from the run on the main thread,
 /// so the build itself needs only the device and the queue.
 pub(crate) struct GfxPlan {
-    format: wgpu::TextureFormat,
-    output: [u32; 2],
-    internal: [u32; 2],
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) output: [u32; 2],
+    pub(crate) internal: [u32; 2],
     /// The scale `internal` is of `output`.
-    scale: RenderScale,
-    kind: UpscalerKind,
-    probe_spacing: u32,
-    lighting: Lighting,
+    pub(crate) scale: RenderScale,
+    pub(crate) kind: UpscalerKind,
+    pub(crate) probe_spacing: u32,
+    pub(crate) lighting: Lighting,
+    pub(crate) mark_colors: [[f32; 3]; 2],
     /// The streamed world's LOD rule; `None` on a level.
-    lod: Option<LodSettings>,
-    mirror: GpuWorldConfig,
+    pub(crate) lod: Option<LodSettings>,
+    pub(crate) mirror: GpuWorldConfig,
     /// The level's mirror focus (the spawn); `None` on the streamed world.
-    focus: Option<VoxelCoord>,
+    pub(crate) focus: Option<VoxelCoord>,
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
     /// worker builds the arms' light pipelines too.
-    arms: bool,
+    pub(crate) arms: bool,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
-    threads: svet_render::ThreadPlan,
+    pub(crate) threads: svet_render::ThreadPlan,
 }
 
 /// A belt placement's notice before its tick: its words (`placed chapel 4.8 x 3.2 x 4.0 m`) and
@@ -358,6 +359,7 @@ fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
         s.lod = plan.lod.unwrap_or_default();
+        s.mark_colors = plan.mark_colors;
     });
 }
 
@@ -479,32 +481,47 @@ impl Run {
 
     /// What [`build_gfx`] builds the run's GPU objects from, read from the run and the device.
     fn gfx_plan(&self, gpu: &Gpu) -> GfxPlan {
-        let output = self.args.output_size(gpu.size);
+        self.gfx_plan_for(gpu.surface_format, gpu.size)
+    }
+
+    /// Pure-CPU [`GfxPlan`] construction for `(format, surface_size)` from the run's live
+    /// [`svet_render::RenderSettings`], shared by [`Run::gfx_plan`] and CPU tests.
+    pub(crate) fn gfx_plan_for(&self, format: wgpu::TextureFormat, size: [u32; 2]) -> GfxPlan {
+        let settings = self.live_settings();
+        let output = self.args.output_size(size);
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         let streamed = self.stream.is_some();
         let mirror = if streamed {
             GpuWorldConfig {
-                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-                sync_budget_time: self.args.sync_time,
-                record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
+                sync_budget_bytes: settings.build.sync_budget_bytes,
+                sync_budget_time: settings.build.sync_budget_time,
+                record_chunks: settings.build.record_chunks,
+                light_samples: settings.build.light_samples,
+                light_chunk_cap: settings.build.light_chunk_cap,
+                light_sync_samples: settings.build.light_sync_samples,
                 ..GpuWorldConfig::new(MirrorWindow::Follow {
                     side: crate::window_side(self.args.residency),
                 })
             }
         } else {
-            GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
+            GpuWorldConfig {
+                sync_budget_bytes: settings.build.sync_budget_bytes,
+                light_samples: settings.build.light_samples,
+                light_chunk_cap: settings.build.light_chunk_cap,
+                light_sync_samples: settings.build.light_sync_samples,
+                ..GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
+            }
         };
         GfxPlan {
-            format: gpu.surface_format,
+            format,
             output,
             internal: scale.internal(output),
             scale,
             kind,
-            probe_spacing: self.args.light.probe_spacing,
-            lighting: self.modes.lighting,
-            lod: streamed.then_some(LodSettings {
-                r_full: self.args.residency.r_full,
-            }),
+            probe_spacing: settings.probe_spacing,
+            lighting: settings.lighting,
+            mark_colors: settings.mark_colors,
+            lod: streamed.then_some(settings.lod),
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),

@@ -100,6 +100,9 @@ pub fn draw_cached(
             ui.add_enabled_ui(item.enabled, |ui| draw_item(ui, &item, edit, send))
                 .response
                 .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+            if !e.meta.is_empty() {
+                ui.weak(&e.meta);
+            }
             if !e.keys.is_empty() {
                 ui.weak(&e.keys);
             }
@@ -323,6 +326,9 @@ pub fn draw(
             ui.add_enabled_ui(item.enabled, |ui| draw_item(ui, item, edit, send))
                 .response
                 .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+            if !e.meta.is_empty() {
+                ui.weak(&e.meta);
+            }
             if !e.keys.is_empty() {
                 ui.weak(&e.keys);
             }
