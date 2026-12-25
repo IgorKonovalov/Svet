@@ -1,6 +1,6 @@
 # 0192: Posed entity baked and stamped into world
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress
 > **Created:** 2026-12-25
 > **Milestone:** M6 and M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0069 (proposed), ADR-0014, ADR-0064, ADR-0067, ADR-0068, ADR-0127
@@ -72,7 +72,7 @@ pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Res
 
 | phase | owner | state |
 |---|---|---|
-| 1: Deterministic integer `svet_entity::bake_pose` (`svet-entity`) | dev | not started |
+| 1: Deterministic integer `svet_entity::bake_pose` (`svet-entity`) | dev | done (same-crate deviation: touched `crates/svet-entity/tests/cpu.rs` to wire `mod bake;`) |
 | 2: `IntoAir` world-stamp handoff, sync-gated despawn & replay | dev | not started |
 | 3: Owner Linux window on `death` -> world stamp & digging | human | not started |
 
