@@ -84,7 +84,7 @@ struct FullBrick {
 | 1: `Prefab` palette bit-planes (`-80 MB`), `Turned` crowns & `change_generation` | dev | done |
 | 2: `LogFile` format 5 physics materials, unified replay & `LIQUID` pass-through | dev | done |
 | 3: 64-spider `< 1.5 ms` CPU speedup & `O(active)` `svet-physics` scaling | dev | done |
-| 4: Harden `.vox`, Wasm fuel/table caps, `svet-audio` callback & `svet-net` | dev | not started |
+| 4: Harden `.vox`, Wasm fuel/table caps, `svet-audio` callback & `svet-net` | dev | done |
 
 ### Notes
 

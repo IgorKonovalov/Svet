@@ -46,21 +46,51 @@ pub fn palette_row(file: &VoxFile, index: u8, k: f32) -> Material {
     match file.materials[usize::from(index)].kind {
         VoxMaterialKind::Diffuse => {}
         VoxMaterialKind::Metal { rough } => {
+            let rough = if rough.is_finite() {
+                rough.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
             name += &format!(" metal {rough:?}");
             m.roughness = rough;
         }
         VoxMaterialKind::Glass { trans, rough } => {
+            let trans = if trans.is_finite() {
+                trans.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let rough = if rough.is_finite() {
+                rough.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
             name += &format!(" glass {trans:?} {rough:?}");
             m.roughness = rough;
             m.flags = MaterialFlags::TRANSLUCENT;
             m.opacity = (1.0 - trans).clamp(0.0, 1.0);
         }
         VoxMaterialKind::Emit { emit, flux } => {
+            let emit = if emit.is_finite() {
+                emit.clamp(0.0, 1e6)
+            } else {
+                0.0
+            };
+            let flux = flux.min(4);
+            let k = if k.is_finite() && k > 0.0 { k } else { 0.0 };
             name += &format!(" emit {emit:?} {flux}");
             let s = emit * 10f32.powi(i32::from(flux)) * k;
-            m.emission = albedo.map(|a| a * s);
+            m.emission = albedo.map(|a| {
+                let v = a * s;
+                if v.is_finite() { v } else { 0.0 }
+            });
         }
         VoxMaterialKind::Media { trans } => {
+            let trans = if trans.is_finite() {
+                trans.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             name += &format!(" media {trans:?}");
             m.flags = MaterialFlags::TRANSLUCENT;
             m.opacity = (1.0 - trans).clamp(0.0, 1.0);
@@ -105,16 +135,40 @@ impl<'t> PaletteRows<'t> {
         }
     }
 
-    /// Every palette entry of `file` (indices 1 to 255) as a row, adding the rows not yet in
-    /// the table, and the map: `explicit`'s entries where it decides one (a `material` line),
-    /// the entry's row elsewhere. Index 0 is `explicit`'s.
+    /// Palette indices referenced by `file.models` (indices 1 to 255) as rows, adding only
+    /// used rows not yet in the table, and the map: `explicit`'s entries where it decides one
+    /// (a `material` line), the entry's row for used indices elsewhere. Index 0 is `explicit`'s.
     ///
     /// # Panics
     /// When the table would pass `u16::MAX + 1` rows.
     pub fn resolve(&mut self, file: &VoxFile, explicit: &VoxMap) -> VoxMap {
+        let mut used = [false; 256];
+        for model in &file.models {
+            for &[_, _, _, idx] in &model.voxels {
+                used[usize::from(idx)] = true;
+            }
+        }
+        self.resolve_filtered(file, explicit, |idx| used[usize::from(idx)])
+    }
+
+    /// Registers every palette entry of `file` (indices 1 to 255), including entries unused by
+    /// `file.models`, for callers that recolour voxels post-load without adding rows later.
+    ///
+    /// # Panics
+    /// When the table would pass `u16::MAX + 1` rows.
+    pub fn resolve_all(&mut self, file: &VoxFile, explicit: &VoxMap) -> VoxMap {
+        self.resolve_filtered(file, explicit, |_| true)
+    }
+
+    fn resolve_filtered(
+        &mut self,
+        file: &VoxFile,
+        explicit: &VoxMap,
+        include: impl Fn(u8) -> bool,
+    ) -> VoxMap {
         let mut map = explicit.clone();
         for index in 1..=255u8 {
-            if explicit.get(index) != Slot::Unset {
+            if explicit.get(index) != Slot::Unset || !include(index) {
                 continue;
             }
             let row = palette_row(file, index, self.emission_factor);

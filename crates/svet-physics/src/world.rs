@@ -35,6 +35,10 @@ use crate::{BodyId, BodyKind};
 /// debris is queued for `Settle` back into `svet-world` (ADR-0127).
 pub const MAX_SLEEPING_DEBRIS: usize = 128;
 
+/// Maximum physics ticks accepted in a single `Op::BodyStep` call so untrusted callers cannot
+/// stall a tick with `u16::MAX` steps.
+const MAX_BODY_STEP_TICKS: u16 = 64;
+
 /// Maximum per-axis voxel span of a spawned or detached rigid body (matching `.vox`
 /// `MAX_MODEL_EDGE` and bounded below `WorldLimits::edit_axis_max`).
 const MAX_BODY_AXIS: u32 = 256;
@@ -1185,6 +1189,9 @@ impl Dynamics for BodyWorld {
         writer: &mut WorldWriter,
         ticks: u16,
     ) -> Result<BodyStepResult, EditError> {
+        if ticks > MAX_BODY_STEP_TICKS {
+            return Err(EditError::OutOfRange { what: Field::Coord });
+        }
         let mut last = SolverStats::default();
         for _ in 0..ticks.max(1) {
             last = self.step(writer.world());

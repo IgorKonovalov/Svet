@@ -23,7 +23,7 @@
 
 use std::fmt::Write as _;
 
-use svet_world::{LiquidOptics, Material, MaterialFlags, MaterialTable};
+use svet_world::{LiquidOptics, MAX_MATERIALS, Material, MaterialFlags, MaterialTable};
 
 use crate::rows::srgb_to_linear;
 
@@ -148,10 +148,10 @@ impl MaterialFile {
                 if !seen.insert(name.clone()) {
                     return Err(err(line, format!("material `{name}` named twice")));
                 }
-                if rows.len() >= usize::from(u16::MAX) {
+                if rows.len() >= MAX_MATERIALS - 1 {
                     return Err(err(
                         line,
-                        format!("more than {} materials in a file", u16::MAX),
+                        format!("more than {} materials in a file", MAX_MATERIALS - 1),
                     ));
                 }
                 rows.push(Material::named(name));

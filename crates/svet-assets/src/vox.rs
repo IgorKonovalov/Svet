@@ -641,18 +641,21 @@ fn matl(c: &mut Reader<'_>) -> Result<(usize, VoxMaterial), VoxError> {
     let trans = get(b"_trans").or_else(|| get(b"_alpha"));
     let kind = match ty {
         b"_metal" => VoxMaterialKind::Metal {
-            rough: get(b"_rough").unwrap_or(DEFAULT_ROUGH),
+            rough: get(b"_rough").unwrap_or(DEFAULT_ROUGH).clamp(0.0, 1.0),
         },
         b"_glass" => VoxMaterialKind::Glass {
-            trans: trans.unwrap_or(0.0),
-            rough: get(b"_rough").unwrap_or(DEFAULT_ROUGH),
+            trans: trans.unwrap_or(0.0).clamp(0.0, 1.0),
+            rough: get(b"_rough").unwrap_or(DEFAULT_ROUGH).clamp(0.0, 1.0),
         },
         b"_emit" => VoxMaterialKind::Emit {
-            emit: get(b"_emit").or_else(|| get(b"_weight")).unwrap_or(0.0),
-            flux: get(b"_flux").map_or(0, |f| f.round().clamp(0.0, 255.0) as u8),
+            emit: get(b"_emit")
+                .or_else(|| get(b"_weight"))
+                .unwrap_or(0.0)
+                .clamp(0.0, 1e6),
+            flux: get(b"_flux").map_or(0, |f| f.round().clamp(0.0, 4.0) as u8),
         },
         b"_media" | b"_cloud" => VoxMaterialKind::Media {
-            trans: trans.unwrap_or(0.0),
+            trans: trans.unwrap_or(0.0).clamp(0.0, 1.0),
         },
         _ => VoxMaterialKind::Diffuse,
     };

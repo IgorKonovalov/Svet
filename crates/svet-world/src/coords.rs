@@ -198,6 +198,9 @@ impl ChunkExtent {
 
     /// Every chunk in the extent, in ascending coordinate order.
     pub fn coords(&self) -> Vec<ChunkCoord> {
+        if self.is_empty() {
+            return Vec::new();
+        }
         let mut out = Vec::with_capacity(self.len());
         for x in self.min.0[0]..self.max.0[0] {
             for y in self.min.0[1]..self.max.0[1] {

@@ -1033,6 +1033,12 @@ impl Prefab {
             .try_fold(1usize, |n, &g| n.checked_mul(g as usize))
             .filter(|&n| n <= r.remaining())
             .ok_or(WireError::Truncated { at: r.entry() })?;
+        /// Cap decoded brick grid count (`64^3 = 262,144` bricks = `512^3` voxels) so a compact
+        /// malicious record of `Uniform` bricks cannot trigger billion-step FNV hashing in `id()`.
+        const MAX_DECODE_BRICKS: usize = 262_144;
+        if n > MAX_DECODE_BRICKS {
+            return Err(WireError::PrefabSize { at: r.entry() });
+        }
         let e = PREFAB_BRICK_EDGE;
         let g0 = grid[0] as usize;
         let g1 = grid[1] as usize;

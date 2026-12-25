@@ -202,7 +202,7 @@ impl TickHost<'_> {
         let result = op.apply_with_dynamics(self.writer, self.prefabs, dyn_ref);
         match &result {
             Ok(r) => {
-                self.coarse.update_aabb(self.writer.world(), r.aabb());
+                self.coarse.update(self.writer.world(), &r.edit_result());
                 self.applied += 1;
             }
             Err(_) => self.refused += 1,
@@ -311,10 +311,26 @@ impl Server {
     /// [`Server::new`] with `prefabs` registered before `logic.init` runs, so stamps from
     /// `init` resolve. Builds the coarse grid of the world's resident chunks first.
     pub fn with_prefabs(
+        writer: WorldWriter,
+        prefabs: PrefabRegistry,
+        logic: Box<dyn Logic>,
+        seed: u64,
+    ) -> Self {
+        Self::with_prefabs_and_support(
+            writer,
+            prefabs,
+            logic,
+            seed,
+            (SupportSettings::default(), &[]),
+        )
+    }
+
+    fn with_prefabs_and_support(
         mut writer: WorldWriter,
         prefabs: PrefabRegistry,
         mut logic: Box<dyn Logic>,
         seed: u64,
+        (params, anchors): (SupportSettings, &[CellCoord]),
     ) -> Self {
         let mut ops = OpLog::new();
         let next_seq = AtomicU32::new(0);
@@ -326,7 +342,10 @@ impl Server {
                 break;
             }
         }
-        let support = Support::default();
+        let mut anchors = anchors.to_vec();
+        anchors.sort_unstable();
+        anchors.dedup();
+        let support = Support { params, anchors };
         let seq_spent = {
             let mut host = TickHost {
                 writer: &mut writer,
@@ -664,6 +683,33 @@ impl Server {
         max_tick: u64,
         dynamics: Option<Box<dyn Dynamics>>,
     ) -> Result<OpLog, ResimError> {
+        Self::resimulate_with_support(
+            writer,
+            logic,
+            seed,
+            prefabs,
+            ops,
+            inputs,
+            max_tick,
+            (SupportSettings::default(), &[]),
+            dynamics,
+        )
+    }
+
+    /// [`Server::resimulate_with_dynamics`] preserving custom [`SupportSettings`] and explicit
+    /// anchor cells configured via [`Server::set_support`] on the live session.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resimulate_with_support(
+        writer: WorldWriter,
+        logic: Box<dyn Logic>,
+        seed: u64,
+        prefabs: &PrefabRegistry,
+        ops: &OpLog,
+        inputs: &InputLog,
+        max_tick: u64,
+        support: (SupportSettings, &[CellCoord]),
+        dynamics: Option<Box<dyn Dynamics>>,
+    ) -> Result<OpLog, ResimError> {
         let logged = ops.entries();
         let entries = inputs.entries();
         // Each tick below takes the run of entries at its own tick from where the last one
@@ -686,7 +732,8 @@ impl Server {
         if let Some(tick) = last.filter(|&t| t > limit) {
             return Err(ResimError::TickLimit { tick, limit });
         }
-        let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
+        let mut server =
+            Self::with_prefabs_and_support(writer, prefabs.clone(), logic, seed, support);
         if let Some(d) = dynamics {
             server = server.with_dynamics(d);
         }
