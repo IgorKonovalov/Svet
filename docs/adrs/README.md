@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0137.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0140.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -82,7 +82,7 @@ the status.
 | [0061](0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md) | The apps' input is menu-first: a minimal fixed key set, one overlay menu with a palette, one key table driving menu, help and shortcuts; apps only, no UI library | accepted, Outcome (Plan 0080) |
 | [0062](0062-surface-locomotion-is-a-kinematic-sphere-attached-to-a-contact-normal-in-vxe-sim.md) | Surface locomotion is a kinematic sphere attached to a contact normal in `vxe-sim`, with the smoothed normal a world query; ground locomotion keeps the cylinder controller | accepted (Plan 0079), Outcome |
 | [0063](0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md) | Surface detail is a procedural shell marched at the hit, described per material on the render side, cosmetic and client-only | superseded by ADR-0129 (proposed); never accepted (Plan 0081) |
-| [0064](0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md) | A part's scale is per axis in its own frame, about its pivot; it moves its children's pivots and never changes their shapes | proposed (Plan 0082) |
+| [0064](0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md) | A part's scale is per axis in its own frame, about its pivot; it moves its children's pivots and never changes their shapes | accepted 2026-12-25 (Plan 0082), Outcome |
 | [0065](0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md) | Materials are data: a table file in the `.rig` line grammar, and every `.vox` palette entry becomes a row | accepted (Plan 0083, 2026-11-19), Outcome |
 | [0066](0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md) | A large prefab is stored as bricks, and its stamp is a placement the world finishes as chunks arrive | accepted (Plan 0083, 2026-11-19), Outcome |
 | [0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md) | A staged structure is a sequence of logged stamps over the map with a write policy, not an entity | proposed (Plan 0084) |
@@ -155,6 +155,9 @@ the status.
 | [0134](0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md) | Moving storm fronts, 5-stage forked lightning, subterranean weather zones and procedural storm audio | proposed (Plan 0182) |
 | [0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) | Rigid bodies take fixed-point sub-box Archimedes buoyancy and drag in svet-physics and drive a lazy toroidal GPU shallow-water heightfield | proposed (Plan 0184) |
 | [0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) | Discrete GPU frame budget without an iGPU gate, and Portable as a data preset | accepted 2026-12-25 (Plan 0190); amends ADR-0122 |
+| [0137](0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md) | Off-grid body carving uses wire op 12 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files | proposed (Plans 0195, 0196) |
+| [0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md) | Tier 3 micro-rubble steps a sleeping GPU LRU ring against mirror bitmasks and draws instanced 3D boxes post-FSR 2 | proposed (Plan 0196) |
+| [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | proposed (Plan 0197) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

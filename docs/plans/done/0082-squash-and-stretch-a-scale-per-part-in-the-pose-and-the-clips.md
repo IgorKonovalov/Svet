@@ -1,18 +1,18 @@
 # 0082: Non-uniform per-axis entity part scale
 
-> **Status:** in-progress
+> **Status:** done 2026-12-25 (per-axis PartPose::s fixed-point scale, DisplayPose affine columns, .rig scale keys and slime.rig shipped; +0 B EntityMirror, +0 knobs)
 > **Created:** 2026-11-16
 > **Milestone:** M6 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0064 (proposed), ADR-0050, ADR-0051, ADR-0078, ADR-0117, ADR-0123, ADR-0127
+> **Related ADRs:** ADR-0064 (accepted), ADR-0050, ADR-0051, ADR-0078, ADR-0117, ADR-0123, ADR-0127
 > **Runs:** Entities track, ahead of Plan 0192 (`svet_entity::bake`)
 
 ## TL;DR
 
-Add deterministic fixed-point non-uniform scale `PartPose::s: [u16; 3]` (`SCALE_ONE = 256`, `64..=1024` = `0.25x..=4.0x`) per entity part ([ADR-0064](../adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md)), scaling each part's voxel volume about its pivot (`Part.coarse` included), its children's pivot offsets, `ComposedPose::part_aabb_of`, and `Socket` attachment offsets without shearing child shapes or growing `128 B` GPU instances, and ship `slime.rig` (`bounce` and `idle` squash-and-stretch clips, `+0` knobs).
+Add deterministic fixed-point non-uniform scale `PartPose::s: [u16; 3]` (`SCALE_ONE = 256`, `64..=1024` = `0.25x..=4.0x`) per entity part ([ADR-0064](../../adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md)), scaling each part's voxel volume about its pivot (`Part.coarse` included), its children's pivot offsets, `ComposedPose::part_aabb_of`, and `Socket` attachment offsets without shearing child shapes or growing `128 B` GPU instances, and ship `slime.rig` (`bounce` and `idle` squash-and-stretch clips, `+0` knobs).
 
 ## Context & decision
 
-Rigid-part rigs read stiff on soft creatures like slimes, chests or breathing monsters. Per [ADR-0064](../adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md), a part's scale acts in its own frame before rotation and translates child/socket pivots without inheriting into child volumes, keeping every part's transform a rotation times a diagonal (`Part.coarse * s / (256 * detail)`), preserving exact integer slab raycasts and `INSTANCE_WORDS = 32` (`EntityMirror` pool bytes unchanged).
+Rigid-part rigs read stiff on soft creatures like slimes, chests or breathing monsters. Per [ADR-0064](../../adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md), a part's scale acts in its own frame before rotation and translates child/socket pivots without inheriting into child volumes, keeping every part's transform a rotation times a diagonal (`Part.coarse * s / (256 * detail)`), preserving exact integer slab raycasts and `INSTANCE_WORDS = 32` (`EntityMirror` pool bytes unchanged).
 
 ## Implementation phases
 
@@ -38,7 +38,7 @@ Rigid-part rigs read stiff on soft creatures like slimes, chests or breathing mo
 - **Owner skill:** human
 - **What:** Inspect `slime.rig` (`bounce` and `idle`) in `--source showcase --shot hall` and `--source outdoor` on Linux across `Floor` and `Rich`, judging squash-and-stretch volume feel, linear key interpolation, eye pivot inheritance, and entity sun shadows.
 - **Files touched:** `docs/plans/logs/0082.md`
-- **Done when:** The owner approves the squash-and-stretch motion, [ADR-0064](../adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md) pivot-only child inheritance, and shadow cleanliness in `docs/plans/logs/0082.md` (accepting `ADR-0064` at close).
+- **Done when:** The owner approves the squash-and-stretch motion, [ADR-0064](../../adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md) pivot-only child inheritance, and shadow cleanliness in `docs/plans/logs/0082.md` (accepting `ADR-0064` at close).
 
 ## Data shapes
 
@@ -81,9 +81,11 @@ pub struct PartPose { pub t: [i32; 3], pub q: Quat, pub s: [u16; 3] }
 | 1: Fixed-point `PartPose::s`, `Part.coarse` AABBs, sockets & CPU raycast | dev | done |
 | 2: GPU `DisplayPose` affine columns, normals & sun shadows | dev | done |
 | 3: `.rig` `key ... scale` grammar & `slime.rig` | dev | done |
-| 4: Owner Linux window on `slime` bounce & shadows | human | not started |
+| 4: Owner Linux window on `slime` bounce & shadows | human | done |
 
 ### Notes
+
+- **Phase 4 owner Linux window (`2026-12-25`, live session 1 Run 7):** Owner inspected `slime.rig` (`bounce` and `idle`) across `Floor` and `Rich` in `--source showcase --shot hall` and `--source outdoor` and approved the squash-and-stretch motion, ADR-0064 pivot-only child eye inheritance, and entity sun shadows (`"slime is fine i guess"`).
 
 - **Pre-close audit polish & post-gaming GPU verification:** Folded in all 5 pre-close audit items (`Mover::parts_after` stride-clip fallback for wandering slimes, tightened `gpu_entities` `SCALE_ONE` / `coarse = 2` child / directional normal / `+Z` top-face shadow checks, 3-axis child orthogonality check in `raycast.rs`, `Model::reach` doc note, and `5e-4` GPU AABB quantize pad), ran Phase 2 `gpu_entities` on both RTX (`30/30`) and lavapipe (`5/5`), blessed and verified `slime_bounce_golden` on lavapipe (`0.0000 %` diff, `30/30` `flythrough::gpu_entities` passing), and logged RTX 3080 Laptop 1080p 64-slime `--profiler-dump` timings (`Floor` `gpu:hit 1.176 ms` / `gpu:light 0.075 ms` / `march GPU 3.406 ms`; `Rich` `gpu:hit 1.249 ms` / `gpu:light 0.082 ms` / `march GPU 3.725 ms`) in `docs/plans/logs/0082.md`.
 - **Same-crate deviations logged (Step 3.2):**
@@ -97,6 +99,6 @@ pub struct PartPose { pub t: [i32; 3], pub q: Quat, pub s: [u16; 3] }
 - **Public API changed:** `svet_entity::{SCALE_ONE, SCALE_MIN, SCALE_MAX, PartPose::s, Key::s, PoseError::ScaleOutOfRange, ClipError::ScaleOutOfRange}`, `.rig` `key ... scale`
 - **Budget readings:** RTX 3080 Laptop 1080p 64-slime `Floor` `gpu:hit 1.176 ms` / `gpu:light 0.075 ms` / `march GPU 3.406 ms`, `Rich` `gpu:hit 1.249 ms` / `gpu:light 0.082 ms` / `march GPU 3.725 ms` (`exclusive` lock, `1740 MHz`); `EntityMirror::bytes() = 33,849,344 B` (`+0 B`)
 - **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole lavapipe tests + `22/22` `ci-cheap.mjs`)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-25, live session 1 Run 7)
 
 ## Followups
