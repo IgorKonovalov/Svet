@@ -1454,6 +1454,54 @@ fn migrated_conifers_have_open_whorls_and_broadleaves_have_collars_and_birch_eye
     }
 }
 
+/// Every grown species variant across `ROWS[0..12]` keeps its footing columns strictly on the
+/// trunk (`row.bark` only, zero leaf/scar columns) and within trunk/lean radius of the anchor,
+/// so `drape::fill_columns` never extrudes low drooping boughs or needle pads to the ground.
+#[test]
+fn species_footing_columns_are_trunk_bark_only() {
+    use flythrough::trees::species::{Class, rows_of};
+
+    let all = grown_set::classes(1, true);
+    let mut tall_it = all.tall.iter();
+    let mut giant_it = all.giants.iter();
+    for (class, it) in [(Class::Giant, &mut giant_it), (Class::Tall, &mut tall_it)] {
+        for (idx, row) in rows_of(class) {
+            let max_r =
+                row.cap.1 as i32 + (i32::from(row.footing) * row.lean as i32 * 18 / 1000) + 4;
+            for v in 0..row.variants {
+                let item = it.next().expect("variant present in grown_set::classes");
+                let cols = item
+                    .fill_columns()
+                    .unwrap_or_else(|| panic!("row {idx} ({}) v{v} missing footing", row.name));
+                assert!(
+                    !cols.is_empty(),
+                    "row {idx} ({}) v{v} footing empty",
+                    row.name
+                );
+                for col in cols {
+                    assert_eq!(
+                        col.material, row.bark,
+                        "row {idx} ({}) v{v} footing col {:?} z={} has non-bark material {} (expected {})",
+                        row.name, col.xy, col.z, col.material, row.bark
+                    );
+                    for k in 0..2 {
+                        let d = (col.xy[k] as i32 - item.anchor[k]).abs();
+                        assert!(
+                            d <= max_r,
+                            "row {idx} ({}) v{v} footing col {:?} (anchor {:?}, z={}) exceeds trunk radius {max_r}",
+                            row.name,
+                            col.xy,
+                            item.anchor,
+                            col.z
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(tall_it.next().is_none() && giant_it.next().is_none());
+}
+
 #[allow(clippy::disallowed_methods, reason = "reading measures wall time")]
 mod reading {
     /// Measures `build_classes(1, 4, true)` wall time across 3 runs and total grown-item

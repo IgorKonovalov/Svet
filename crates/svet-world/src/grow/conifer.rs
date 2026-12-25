@@ -131,25 +131,28 @@ fn grow_leader(
     nodes: &mut Vec<Node>,
 ) -> (Vec<i64>, Vec<u32>) {
     let h = i64::from(settings.height);
-    let whorls = settings.whorls;
-    let apical_margin = if whorls == 0 {
+    let max_span_whorls = (h - crown_start + 1).max(1);
+    let raw_whorls = i64::from(settings.whorls).min(max_span_whorls);
+    let apical_margin = if raw_whorls == 0 {
         0
     } else {
-        (crown_span / i64::from(whorls + 2))
+        (crown_span / (raw_whorls + 2))
             .clamp(2, 8)
             .min(crown_span / 2)
     };
     let crown_top = (h - apical_margin).max(crown_start);
+    let eff_whorls = raw_whorls.min((crown_top - crown_start + 1).max(0)) as u32;
 
-    let mut whorl_zs: Vec<i64> = Vec::with_capacity(whorls as usize);
-    if whorls == 1 {
+    let mut whorl_zs: Vec<i64> = Vec::with_capacity(eff_whorls as usize);
+    if eff_whorls == 1 {
         whorl_zs.push((crown_start + crown_top) / 2);
-    } else if whorls > 1 {
+    } else if eff_whorls > 1 {
         let span = crown_top - crown_start;
-        for w in 0..whorls {
-            whorl_zs.push(crown_start + span * i64::from(w) / i64::from(whorls - 1));
+        for w in 0..eff_whorls {
+            whorl_zs.push(crown_start + span * i64::from(w) / i64::from(eff_whorls - 1));
         }
     }
+    whorl_zs.dedup();
 
     let leader_step = (h / 24).clamp(4, 10);
     let mut leader_zs: Vec<i64> = Vec::new();
@@ -322,22 +325,28 @@ pub fn grow_conifer(seed: u64, settings: ConiferSettings) -> Skeleton {
         radius: 0,
     }];
     if settings.height == 0 {
-        nodes[0].radius = settings.pipe_tip.max(FIXED_ONE);
-        return Skeleton {
+        let mut skel = Skeleton {
             nodes,
             end: GrowEnd::Exhausted,
             rounds: 0,
         };
+        skel.radii(Pipe {
+            tip: settings.pipe_tip.max(1),
+        });
+        if settings.trunk_cap > 0 {
+            skel.cap_root(settings.trunk_cap);
+        }
+        return skel;
     }
 
     let s = mix64(seed ^ CONIFER_SALT);
     let h = i64::from(settings.height);
-    let crown_start = i64::from(settings.crown_start).min((h - 2).max(0));
+    let crown_start = i64::from(settings.crown_start).clamp(1, (h - 1).max(1));
     let crown_span = (h - crown_start).max(1);
     let (whorl_zs, whorl_leader_nodes) =
         grow_leader(s, settings, root_fp, crown_start, crown_span, &mut nodes);
 
-    let whorls = settings.whorls;
+    let whorls = whorl_zs.len() as u32;
     let base_az = (hash3(s, [0, 1, 0]) & 0xFF) as i32;
     let b_lo = settings.branches_per_whorl.0.max(1);
     let b_hi = settings.branches_per_whorl.1.max(b_lo);

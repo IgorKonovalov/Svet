@@ -1,12 +1,12 @@
 //! Integration tests for Plan 0188 Phase 1: `svet_world::grow::conifer`, `Tips::Pads` and
 //! `WoodDetail` branch collars and exposed outer trunk scars.
 
-use svet_world::MaterialId;
 use svet_world::fixed::{FIXED_HALF, FIXED_ONE, Fixed3};
 use svet_world::grow::{
     ConiferSettings, GrowEnd, NeedlePads, Node, Pipe, Skeleton, TipBlobs, Tips, WoodDetail,
     conifer, rasterize_tips, rasterize_with,
 };
+use svet_world::{AIR, MaterialId};
 
 const WOOD: MaterialId = 2;
 const SCAR: MaterialId = 3;
@@ -261,6 +261,46 @@ fn spruce_preset_has_open_whorl_gaps_and_flat_needle_pads() {
     );
 }
 
+fn assert_scars_keep_leaves_and_guard_noop(skel: &Skeleton, base_id: u64, scar_detail: WoodDetail) {
+    let tip_cases = [
+        Tips::Blobs(TipBlobs {
+            seed: 5,
+            radii: [3, 3, 2],
+            roughness: 48,
+            material: LEAF_A,
+        }),
+        spruce_pads(5),
+    ];
+    for tips in &tip_cases {
+        let plain = rasterize_tips(skel, WOOD, tips);
+        let scarred = rasterize_with(skel, WOOD, tips, scar_detail);
+        assert_eq!(plain.root, scarred.root);
+        assert_eq!(plain.prefab.size(), scarred.prefab.size());
+        let mut leaves = 0usize;
+        plain.prefab.for_each_written(|l, m| {
+            if [LEAF_A, LEAF_B, LEAF_C].contains(&m) {
+                leaves += 1;
+                assert_eq!(
+                    scarred.prefab.get(l.map(|v| v as i32)),
+                    Some(m),
+                    "scar overwrote leaf voxel at {l:?}"
+                );
+            }
+        });
+        assert!(leaves > 0, "expected leaf voxels in tip pass");
+    }
+    for noop_mat in [Some(AIR), Some(WOOD)] {
+        let noop = WoodDetail {
+            scar_material: noop_mat,
+            ..scar_detail
+        };
+        assert_eq!(
+            rasterize_with(skel, WOOD, &Tips::None, noop).prefab.id(),
+            base_id
+        );
+    }
+}
+
 /// `WoodDetail` adds branch-collar voxels strictly around parent-child junctions with
 /// `angle > 30 deg` (and zero voxels along straight trunk or `<= 30 deg` bends), and writes
 /// deterministic scar/eye voxels strictly on exposed outer trunk faces.
@@ -405,6 +445,12 @@ fn wood_detail_collars_and_scars_hit_only_junctions_and_exposed_trunk_faces() {
                         "scar voxel at {:?} is not on an exposed outer face",
                         [x, y, z]
                     );
+                    // Must never sit on a bottom overhang voxel (`z - 1` unwritten).
+                    assert!(
+                        z > 0 && s1.prefab.get([x, y, z - 1]).is_some(),
+                        "scar voxel at {:?} sits on a bottom overhang voxel",
+                        [x, y, z]
+                    );
                     // Must sit near the trunk (never out on the -x wide branch).
                     let w = [x - s1.root[0], y - s1.root[1], z - s1.root[2]];
                     assert!(
@@ -419,6 +465,99 @@ fn wood_detail_collars_and_scars_hit_only_junctions_and_exposed_trunk_faces() {
         scars >= 5,
         "expected exposed outer trunk scars, got {scars}"
     );
+    assert_scars_keep_leaves_and_guard_noop(&skel, base.prefab.id(), scar_detail);
+}
+
+/// Edge-case inputs to `grow_conifer` and `Tips::Pads` never panic, overflow, or silently
+/// drop all whorls when `crown_start == 0`.
+#[test]
+fn conifer_and_needle_pads_handle_edge_cases() {
+    let base = spruce_preset();
+
+    // 1. `crown_start = 0` with `height >= 10, whorls >= 3` must grow whorls (never drop them).
+    let low_start = conifer::grow_conifer(
+        1,
+        ConiferSettings {
+            height: 24,
+            crown_start: 0,
+            whorls: 4,
+            base_radius: 10,
+            ..base
+        },
+    );
+    let kids = low_start.children();
+    let branching = kids.iter().filter(|&&k| k >= 2).count();
+    assert!(
+        branching >= 3,
+        "crown_start=0 dropped whorls: only {branching} branching leader nodes"
+    );
+
+    // 2. `crown_start >= height`, `height = 0..=2`, `whorls = 0`, `whorls = u32::MAX`,
+    // `base_radius = 0`, and degenerate needle pad sizes (`radius_xy = 0`, `thickness_z = 0`).
+    let configs = [
+        ConiferSettings { height: 0, ..base },
+        ConiferSettings {
+            height: 1,
+            crown_start: 0,
+            whorls: 3,
+            ..base
+        },
+        ConiferSettings {
+            height: 2,
+            crown_start: 0,
+            whorls: 5,
+            ..base
+        },
+        ConiferSettings {
+            height: 20,
+            crown_start: 20,
+            whorls: 3,
+            ..base
+        },
+        ConiferSettings {
+            height: 20,
+            crown_start: 50,
+            whorls: 3,
+            ..base
+        },
+        ConiferSettings {
+            height: 30,
+            whorls: 0,
+            ..base
+        },
+        ConiferSettings {
+            height: 20,
+            crown_start: 4,
+            whorls: u32::MAX,
+            base_radius: 8,
+            ..base
+        },
+        ConiferSettings {
+            height: 20,
+            crown_start: 4,
+            whorls: 3,
+            base_radius: 0,
+            ..base
+        },
+    ];
+    let deg_pads = Tips::Pads(NeedlePads {
+        seed: 1,
+        radius_xy: 0,
+        thickness_z: 0,
+        droop_outer: 1,
+        roughness: 48,
+        palette: [LEAF_A, LEAF_B, LEAF_C],
+    });
+    for (idx, cfg) in configs.into_iter().enumerate() {
+        let skel = conifer::grow_conifer(3, cfg);
+        assert!(!skel.nodes.is_empty(), "case {idx}: empty skeleton");
+        let g = rasterize_tips(&skel, WOOD, &deg_pads);
+        assert_eq!(
+            g.prefab.get(g.root),
+            Some(WOOD),
+            "case {idx}: root voxel must be wood"
+        );
+    }
 }
 
 /// `rasterize_with` with `WoodDetail::default()` is byte-identical to `rasterize_tips` across

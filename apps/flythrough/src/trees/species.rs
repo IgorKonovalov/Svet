@@ -252,7 +252,7 @@ pub const TALL_CONIFER: Row = Row {
         scar_density_q8: 0,
     },
     roots: None,
-    footing: 12,
+    footing: 6,
     variants: 6,
     weight: 4,
 };
@@ -695,7 +695,7 @@ pub const BLUE_SPRUCE: Row = Row {
         scar_density_q8: 0,
     },
     roots: None,
-    footing: 10,
+    footing: 5,
     variants: 4,
     weight: 4,
 };
@@ -891,7 +891,19 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> (
     let row = &ROWS[index];
     let d = draw(seed, index, v);
     if let Form::Whorled(spec) = row.form {
-        let crown_start = (d.height * row.crown_from / 256).max(u32::from(row.footing) + 4);
+        // Keep the lowest whorl's drooping boughs and needle pads strictly above the trunk
+        // footing (`z >= anchor[2] + row.footing`): peak bough droop `f_droop <= 144 / 256`
+        // over max branch length (`108 %` of `d.radius`), plus outer pad drop and bough girth.
+        let max_len = ((i64::from(d.radius) * 108 + 99) / 100).max(2);
+        let max_droop = if spec.droop_q8 > 0 {
+            (i64::from(spec.droop_q8) * max_len * 144 + 65_535) / 65_536
+        } else {
+            0
+        };
+        let bough_r = (spec.pipe_tip.max(FIXED_ONE) / FIXED_ONE + 1).max(2);
+        let pad_drop = i64::from(spec.pad_droop_outer.max(0));
+        let floor = (i64::from(row.footing) + max_droop + pad_drop + bough_r + 1) as u32;
+        let crown_start = (d.height * row.crown_from / 256).max(floor);
         let cfg = ConiferSettings {
             root: [0, 0, 0],
             height: d.height.saturating_sub(spec.pad_thickness_z),

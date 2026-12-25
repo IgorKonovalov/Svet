@@ -1,11 +1,13 @@
 //! The grown trees (ADR-0091): species rows for `svet_world::grow`, built per seed into item
 //! tables on the fly-through's own threads, and the three layers the hills plant them in.
 //!
-//! **A species** is an envelope, the colonisation's parameters, the tip blobs (or none) and a
-//! root drape (or none). Broadleaf is an ellipsoid crown with tip blobs and roots; conifer a
-//! cone with small blobs; shrub a small ellipsoid near the ground; bare the broadleaf's crown
-//! with no blobs, with roots. A log is grown in a capsule along x, rests on the ground and has
-//! no blobs. Every row's numbers are a first guess the owner's window picks among.
+//! **A species** is a crown (an ellipsoid envelope with colonisation parameters and tip blobs,
+//! or a whorled [`Crown::Conifer`] skeleton with flat [`Tips::Pads`] needle sprays) and an
+//! optional root drape. Broadleaf is an ellipsoid crown with tip blobs and roots; conifer uses
+//! [`Crown::Conifer`] (`conifer::grow_conifer`) with [`Tips::Pads`] flat needle pads; shrub a
+//! small ellipsoid near the ground; bare the broadleaf's crown with no blobs, with roots. A log
+//! is grown in a capsule along x, rests on the ground and has no blobs. Every row's numbers are
+//! a first guess the owner's window picks among.
 //!
 //! **The layers**: 0 the trees (broadleaf, conifer, bare), 1 the shrubs (the shrub rows and
 //! Plan 0115's clump and patch, [`crate::outdoor::vines::items`]) kept off the trees by a

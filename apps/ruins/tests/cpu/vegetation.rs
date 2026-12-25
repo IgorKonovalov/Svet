@@ -248,6 +248,91 @@ fn no_clump_or_patch_floats() {
     assert_eq!(floats, 0, "a footing column over no ground");
 }
 
+fn assert_pinyon_silhouette(
+    idx: usize,
+    item: &svet_world::plant::Item,
+    rows: &ruins::Rows,
+    h: i32,
+) {
+    let s = item.prefab.size();
+    assert!(
+        (43..=62).contains(&h),
+        "pinyon {idx} written height {h} outside 43..=62"
+    );
+    // Verify leaning trunk (highest bark voxel shifts horizontally from anchor), open
+    // multi-whorl silhouette (vertical air gaps >= 2 voxels) and flat needle pads (median
+    // vertical `rows.pine` run <= 4 voxels) in outer crown columns.
+    let mut top_bark = [item.anchor[0], item.anchor[1], 0];
+    for z in 0..s[2] as i32 {
+        for y in 0..s[1] as i32 {
+            for x in 0..s[0] as i32 {
+                if item.prefab.get([x, y, z]) == Some(rows.bark) && z >= top_bark[2] {
+                    top_bark = [x, y, z];
+                }
+            }
+        }
+    }
+    let lean2 = (top_bark[0] - item.anchor[0]).pow(2) + (top_bark[1] - item.anchor[1]).pow(2);
+    assert!(
+        lean2 >= 4,
+        "pinyon {idx} trunk did not lean: anchor={:?} top_bark={top_bark:?}",
+        item.anchor
+    );
+    let mut open_cols = 0usize;
+    let mut pine_runs = Vec::new();
+    for y in 0..s[1] as i32 {
+        for x in 0..s[0] as i32 {
+            let r2 = (x - item.anchor[0]).pow(2) + (y - item.anchor[1]).pow(2);
+            if !(6 * 6..=18 * 18).contains(&r2) {
+                continue;
+            }
+            let (mut in_solid, mut seen_solid, mut air_run, mut gaps) =
+                (false, false, 0i32, 0usize);
+            let mut pine_run = 0i32;
+            for z in 0..s[2] as i32 {
+                let m = item.prefab.get([x, y, z]);
+                if m.is_some() {
+                    if !in_solid && seen_solid && air_run >= 2 {
+                        gaps += 1;
+                    }
+                    in_solid = true;
+                    seen_solid = true;
+                    air_run = 0;
+                } else {
+                    in_solid = false;
+                    air_run += 1;
+                }
+                if m == Some(rows.pine) {
+                    pine_run += 1;
+                } else if pine_run > 0 {
+                    pine_runs.push(pine_run);
+                    pine_run = 0;
+                }
+            }
+            if pine_run > 0 {
+                pine_runs.push(pine_run);
+            }
+            if gaps >= 1 {
+                open_cols += 1;
+            }
+        }
+    }
+    assert!(
+        open_cols >= 15,
+        "pinyon {idx} expected open multi-whorl silhouette, got {open_cols} gapped cols"
+    );
+    assert!(
+        !pine_runs.is_empty(),
+        "pinyon {idx} had no outer-crown pine runs"
+    );
+    pine_runs.sort_unstable();
+    let median_run = pine_runs[pine_runs.len() / 2];
+    assert!(
+        median_run <= 4,
+        "pinyon {idx} outer-crown median vertical pine run {median_run} > 4"
+    );
+}
+
 #[test]
 fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
     let table = ruins::materials();
@@ -305,60 +390,7 @@ fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
             "tree {idx} written height {h} outside 30..=65"
         );
         if idx < 4 {
-            assert!(
-                (43..=62).contains(&h),
-                "pinyon {idx} written height {h} outside 43..=62"
-            );
-            // Verify leaning trunk (highest bark voxel shifts horizontally from anchor) and open
-            // multi-whorl silhouette (vertical air gaps >= 2 voxels in outer crown columns).
-            let mut top_bark = [item.anchor[0], item.anchor[1], 0];
-            for z in 0..s[2] as i32 {
-                for y in 0..s[1] as i32 {
-                    for x in 0..s[0] as i32 {
-                        if item.prefab.get([x, y, z]) == Some(rows.bark) && z >= top_bark[2] {
-                            top_bark = [x, y, z];
-                        }
-                    }
-                }
-            }
-            let lean2 =
-                (top_bark[0] - item.anchor[0]).pow(2) + (top_bark[1] - item.anchor[1]).pow(2);
-            assert!(
-                lean2 >= 4,
-                "pinyon {idx} trunk did not lean: anchor={:?} top_bark={top_bark:?}",
-                item.anchor
-            );
-            let mut open_cols = 0usize;
-            for y in 0..s[1] as i32 {
-                for x in 0..s[0] as i32 {
-                    let r2 = (x - item.anchor[0]).pow(2) + (y - item.anchor[1]).pow(2);
-                    if !(6 * 6..=18 * 18).contains(&r2) {
-                        continue;
-                    }
-                    let (mut in_solid, mut seen_solid, mut air_run, mut gaps) =
-                        (false, false, 0i32, 0usize);
-                    for z in 0..s[2] as i32 {
-                        if item.prefab.get([x, y, z]).is_some() {
-                            if !in_solid && seen_solid && air_run >= 2 {
-                                gaps += 1;
-                            }
-                            in_solid = true;
-                            seen_solid = true;
-                            air_run = 0;
-                        } else {
-                            in_solid = false;
-                            air_run += 1;
-                        }
-                    }
-                    if gaps >= 1 {
-                        open_cols += 1;
-                    }
-                }
-            }
-            assert!(
-                open_cols >= 15,
-                "pinyon {idx} expected open multi-whorl silhouette, got {open_cols} gapped cols"
-            );
+            assert_pinyon_silhouette(idx, item, &rows, h);
         }
         assert!(has_bark && has_leaf, "tree {idx} missing bark or foliage");
         let fill = item.fill_columns().expect("tree has footing");
