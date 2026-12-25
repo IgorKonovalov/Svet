@@ -150,12 +150,66 @@ impl MaterialFlags {
     }
 }
 
-/// Which of `len` bricks an upload writes: all when `every`, else the changed ones.
-pub(super) fn upload_set(len: usize, every: bool, is_dirty: impl Fn(usize) -> bool) -> Vec<bool> {
-    if every {
-        return vec![true; len];
+/// Stack bitset of bricks an upload writes (at most [`CHUNK_BRICKS`] = 512 bits).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct UploadSet([u64; CHUNK_BRICKS / 64]);
+
+impl UploadSet {
+    /// Builds the bitset directly from `bricks` and `every` with zero heap allocation.
+    pub(super) fn from_bricks(bricks: &Bricks<'_>, every: bool) -> Self {
+        match bricks {
+            Bricks::Chunk(_, mask) => {
+                if every {
+                    Self([u64::MAX; CHUNK_BRICKS / 64])
+                } else {
+                    Self(*mask)
+                }
+            }
+            Bricks::Mips(_) => Self::all_n(bricks.len()),
+        }
     }
-    (0..len).map(&is_dirty).collect()
+
+    fn all_n(len: usize) -> Self {
+        debug_assert!(len <= CHUNK_BRICKS);
+        let mut mask = [0u64; CHUNK_BRICKS / 64];
+        let full = len / 64;
+        for w in &mut mask[..full] {
+            *w = u64::MAX;
+        }
+        let rem = len % 64;
+        if rem > 0 {
+            mask[full] = (1u64 << rem) - 1;
+        }
+        Self(mask)
+    }
+
+    /// The brick indices set, ascending.
+    pub(super) fn iter(self) -> impl Iterator<Item = usize> {
+        self.0.into_iter().enumerate().flat_map(|(w, mut bits)| {
+            std::iter::from_fn(move || {
+                (bits != 0).then(|| {
+                    let b = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    w * 64 + b
+                })
+            })
+        })
+    }
+}
+
+/// Which of `len` bricks an upload writes: all when `every`, else the changed ones.
+#[cfg(test)]
+pub(super) fn upload_set(len: usize, every: bool, is_dirty: impl Fn(usize) -> bool) -> UploadSet {
+    if every {
+        return UploadSet::all_n(len);
+    }
+    let mut mask = [0u64; CHUNK_BRICKS / 64];
+    for i in 0..len {
+        if is_dirty(i) {
+            mask[i / 64] |= 1u64 << (i % 64);
+        }
+    }
+    UploadSet(mask)
 }
 
 /// The bricks one record is written from, read in place.
@@ -247,16 +301,13 @@ pub(super) fn materials_of(p: &Packed, f: impl Fn(MaterialId) -> bool) -> bool {
 pub(super) fn need_of(
     mats: &MaterialFlags,
     bricks: &Bricks<'_>,
-    set: &[bool],
+    set: UploadSet,
     old: impl Fn(usize) -> u32,
     bin_of_unit: impl Fn(u32) -> Option<usize>,
 ) -> ([u64; BIN_COUNT], u64) {
     let mut new = [0u64; BIN_COUNT];
     let mut bytes = 0;
-    for (i, &up) in set.iter().enumerate() {
-        if !up {
-            continue;
-        }
+    for i in set.iter() {
         let old = old(i);
         let units = match bricks.get(i) {
             Brick::Full(p) => mats.slot_units(p),
@@ -274,14 +325,14 @@ pub(super) fn need_of(
 impl GpuWorld {
     /// What uploading `bricks` into record `rec` (`None`: a new record) takes: the new slots
     /// of each bin (a brick keeps its slot only when its bin is unchanged) and the slot bytes
-    /// written, over the bricks [`upload_set`] names. Reads only; `sync` calls it to select a
-    /// chunk and again, under the chunk's read lock, as the upload's backstop.
+    /// written, over the bricks [`UploadSet::from_bricks`] names. Reads only; `sync` calls it
+    /// to select a chunk and again, under the chunk's read lock, as the upload's backstop.
     pub(super) fn need(&self, bricks: &Bricks<'_>, rec: Option<u32>) -> ([u64; BIN_COUNT], u64) {
-        let set = upload_set(bricks.len(), rec.is_none(), |i| bricks.is_dirty(i));
+        let set = UploadSet::from_bricks(bricks, rec.is_none());
         need_of(
             &self.mats,
             bricks,
-            &set,
+            set,
             |i| {
                 rec.map_or(0, |r| {
                     self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + i]
@@ -351,16 +402,13 @@ impl GpuWorld {
         let mut result = Ok(());
         let set = {
             profiling::scope!("mirror sync: upload set");
-            upload_set(bricks.len(), every, |i| bricks.is_dirty(i))
+            UploadSet::from_bricks(&bricks, every)
         };
         debug_assert!(image.is_none() || (every && !lod));
         let mut image_at = 0;
         {
             profiling::scope!("mirror sync: write bricks");
-            for (i, &up) in set.iter().enumerate() {
-                if !up {
-                    continue;
-                }
+            for i in set.iter() {
                 let at = base + ENTRY_WORD + i;
                 result = match image.as_deref() {
                     Some(img) => {

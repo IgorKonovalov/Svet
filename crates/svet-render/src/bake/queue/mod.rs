@@ -76,14 +76,6 @@ pub(super) const QUEUE_QUIET: u64 = 8;
 /// the view or the candidates keep changing.
 pub(crate) const WAITING_EVERY: u64 = 8;
 
-/// A set of chunk coordinates under [`svet_world::hash::ChunkHasher`]: a flight hashes about a
-/// thousand mirror changes a step, and no set's iteration order is read.
-pub(super) type ChunkSet = std::collections::HashSet<[i32; 3], svet_world::hash::ChunkBuildHasher>;
-
-/// A map from chunk coordinates under [`svet_world::hash::ChunkHasher`].
-pub(super) type ChunkMap<V> =
-    std::collections::HashMap<[i32; 3], V, svet_world::hash::ChunkBuildHasher>;
-
 /// Bytes of prepared masks the queue holds at most; the farthest from the camera go first.
 pub(super) const PREPARED_BYTES_MAX: usize = 64 << 20;
 
@@ -276,15 +268,15 @@ pub struct BakeQueue {
     /// Chunks with dig bricks to re-bake, not yet in a job; and those in a job, with the bricks
     /// the job re-bakes.
     pub(super) digs: BTreeMap<[i32; 3], DigChunk>,
-    pub(super) dig_open: std::collections::HashMap<[i32; 3], DigChunk>,
+    pub(super) dig_open: ChunkMap<DigChunk>,
     /// Chunks with a block that re-bake whole (ring 3, or a job thrown away by an edit).
     pub(super) reach: std::collections::BTreeSet<[i32; 3]>,
     /// Dug chunks' faces, listed at the edit for their provisional block, for their dig job.
-    pub(super) listed: std::collections::HashMap<[i32; 3], ChunkFaces>,
+    pub(super) listed: ChunkMap<ChunkFaces>,
     /// The jobs pending or open, and whether each is a coarse pass.
-    pub(super) job_coarse: std::collections::HashMap<[i32; 3], bool>,
+    pub(super) job_coarse: ChunkMap<bool>,
     pub(super) lp: JobLoop,
-    pub(super) prepared: std::collections::HashMap<[i32; 3], Arc<PreparedMasks>>,
+    pub(super) prepared: ChunkMap<Arc<PreparedMasks>>,
     pub(super) prepared_bytes: usize,
     /// The newest message's frame the books have read ([`FrameMessage::frame`]): a job's stamp,
     /// an edit's stale mark, the clock of the fade counts ([`fade_clock::FadeLinks`]) and a write
@@ -297,14 +289,14 @@ pub struct BakeQueue {
     /// Each listed job's [`BakeQueue::eye_moves`] when it opened: a job is withdrawn only once
     /// the camera's chunk has changed since (ADR-0048's Outcome), so a still camera withdraws
     /// nothing and the queue drains.
-    pub(super) job_eye: std::collections::HashMap<[i32; 3], u64>,
-    pub(super) faceless: std::collections::HashSet<[i32; 3]>,
+    pub(super) job_eye: ChunkMap<u64>,
+    pub(super) faceless: ChunkSet,
     /// The stream workers' no-face verdicts ([`crate::bake::seal`]), each with its point of the
     /// shells' order, and their handle once a result brought it ([`sealed::Sealed`]).
     pub(super) sealed: sealed::Sealed,
     /// Chunks an edit touched while their job ran, each with the frame message that carried
     /// the edit: a job stamped before it ([`JobLoop::stamps`]) throws its block away.
-    pub(super) stale: std::collections::HashMap<[i32; 3], u64>,
+    pub(super) stale: ChunkMap<u64>,
     /// Candidates not ready at a check, the step that checked them and what refused them.
     pub(super) blocked: BlockedMarks,
     /// The fades running by chunk, for the counts of [`QueueStats::fade_links`].
@@ -324,7 +316,7 @@ pub struct BakeQueue {
     /// entered at, and whether a block has landed since. It can hold most of the mirror's full
     /// chunks, so it is pruned to the chunks the mirror holds full at each census, not at every
     /// step: an entry whose chunk left and came back between two censuses keeps its old step.
-    pub(super) entered: std::collections::HashMap<[i32; 3], (u64, bool)>,
+    pub(super) entered: ChunkMap<(u64, bool)>,
     /// Steps from entering to the first block and to the full block, since the queue started.
     pub(super) ages_first: Vec<u32>,
     pub(super) ages_full: Vec<u32>,
@@ -361,7 +353,7 @@ pub struct BakeQueue {
     /// (`list.rs`, `open.rs`, `digs.rs`; Plan 0168 Phase 3).
     pub(in crate::bake) list_pool: batch_pool::BatchPool,
     /// The candidates in the listing pool's hands, by chunk.
-    pub(in crate::bake) listing: std::collections::HashMap<[i32; 3], lister::Listing>,
+    pub(in crate::bake) listing: ChunkMap<lister::Listing>,
     /// The last listing sent's number.
     pub(in crate::bake) listing_seq: u64,
     /// The listings' measured fill of their bounds ([`lister::Fill`]).
@@ -379,7 +371,7 @@ pub struct BakeQueue {
     /// coarse one or a whole re-bake waiting (ring 3), not known faceless, not in a job and
     /// not a dig's, with its class (1 when it holds a block) and whether its block is coarse.
     /// Re-read for the chunks the mirror, the store or the queue changed ([`BakeQueue::touched`]).
-    pub(super) pool: std::collections::HashMap<[i32; 3], (u8, bool)>,
+    pub(super) pool: ChunkMap<(u8, bool)>,
     /// Chunks whose candidacy is read again at the next opening.
     pub(super) touched: ChunkSet,
     /// The pool is read again whole at the next opening: at the start, and when the mirror's
@@ -387,7 +379,7 @@ pub struct BakeQueue {
     pub(super) pool_stale: bool,
     /// The jobs' chunks and the ruled chunks awaiting their blocks at the last reading of the
     /// pool: a chunk joining or leaving that set is read again.
-    pub(super) pool_jobs: std::collections::HashSet<[i32; 3]>,
+    pub(super) pool_jobs: ChunkSet,
     /// The pool's candidates in their order, walked from the camera outward and kept in step
     /// with the pool ([`BakeQueue::pool_insert`], [`BakeQueue::pool_remove`]).
     pub(super) ordered: Ordered,
@@ -412,8 +404,6 @@ pub struct BakeQueue {
     /// Whether the queue waits for every column over a chunk's reach to turn final before
     /// baking (off by default; tests may toggle via `set_bake_queue`).
     pub column_wait: bool,
-    /// Retired ADR-0079 key re-bake step in degrees (no-op under ADR-0122 / ADR-0131).
-    pub key_step: f32,
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
@@ -430,7 +420,7 @@ pub struct BakeQueue {
     /// Of the zeroed chunks, those whose record was written with a neighbour the shadow did not
     /// hold full (its listing read it as rock): bit `f` for the neighbour across face `f`.
     /// Listed again when one of them is held full ([`BakeQueue::relist_zeroed`]).
-    pub(super) zeroed_open: std::collections::HashMap<[i32; 3], u8>,
+    pub(super) zeroed_open: ChunkMap<u8>,
     /// The newest request for [`RuleHashes`] ([`BakeQueue::ask_rule_hashes`]), and the newest
     /// answer read after a bake thread's step, which its books carry.
     pub(super) rule_hash_asked: u64,
@@ -446,7 +436,7 @@ pub struct BakeQueue {
     pub tiers: [u32; 3],
     /// Each block's samples a brick direction ([`BakeQueue::tiers`]), and each job's.
     pub(super) block_count: books::BlockCounts,
-    pub(super) job_count: std::collections::HashMap<[i32; 3], u32>,
+    pub(super) job_count: ChunkMap<u32>,
     /// The books' `lesser` set kept across snapshots ([`books::BooksKeep`]).
     pub(super) books_keep: books::BooksKeep,
     /// The bands the last step read ([`tiers`]), `None` without a focal length, and the centre
@@ -700,7 +690,6 @@ impl BakeQueue {
             reach_cache: Default::default(),
             columns_final: Default::default(),
             column_wait: false,
-            key_step: crate::frame::DEFAULT_KEY_STEP,
             dig_store_hold: true,
             trace_held: false,
             held_trace: Vec::new(),
@@ -747,7 +736,7 @@ impl BakeQueue {
         &self,
         store: &Store,
         gpu: &Shadow,
-        in_job: &std::collections::HashSet<[i32; 3]>,
+        in_job: &ChunkSet,
         c: [i32; 3],
     ) -> Option<(u8, bool)> {
         let cc = ChunkCoord(c);
@@ -794,7 +783,7 @@ impl BakeQueue {
         // A ruled chunk pushed this step ([`BakeQueue::ruled`]) has no block, no job and no
         // flag until the submit places its zero block: it counts as in a job, as a job's chunk
         // does until its block lands, and the pool reads it again once it leaves the set.
-        let in_job: std::collections::HashSet<[i32; 3]> = self
+        let in_job: ChunkSet = self
             .lp
             .chunks()
             .chain(self.ruled.iter().map(|r| r.0))
@@ -805,7 +794,7 @@ impl BakeQueue {
             None => self.pool_stale = true,
         }
         if self.pool_stale {
-            let pool: std::collections::HashMap<[i32; 3], (u8, bool)> = gpu
+            let pool: ChunkMap<(u8, bool)> = gpu
                 .full_chunks()
                 .filter_map(|c| self.candidacy(store, gpu, &in_job, c.0).map(|v| (c.0, v)))
                 .collect();
@@ -846,7 +835,7 @@ impl BakeQueue {
         #[cfg(debug_assertions)]
         {
             let jobs = &self.pool_jobs;
-            let whole: std::collections::HashMap<[i32; 3], (u8, bool)> = gpu
+            let whole: ChunkMap<(u8, bool)> = gpu
                 .full_chunks()
                 .filter_map(|c| self.candidacy(store, gpu, jobs, c.0).map(|v| (c.0, v)))
                 .collect();

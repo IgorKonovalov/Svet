@@ -82,7 +82,7 @@ fn wrap_rel(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
 | 1: Retire `sun_half.wgsl`, widen `PassTimer` & fix `night`/`exposure` `NaN`s | dev | done |
 | 2: Recover `composite`, add `atrous`/`shade`/`liquid` early-outs & parallel `Fsr2` | dev | done |
 | 3: Speed up `EntityMirror` DDA/BVH, division-free modulo & WGSL/export dedup | dev | done |
-| 4: Cut render-thread `alloc_us`/`far_us` spikes & `BakeQueue` linear scans | dev | not started |
+| 4: Cut render-thread `alloc_us`/`far_us` spikes & `BakeQueue` linear scans | dev | done |
 
 ### Notes
 
@@ -91,6 +91,8 @@ fn wrap_rel(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
 - Phase 2: Added lossless mip-5 max-height fast-accept (`footprint_all_above_mip5`) in `composite.wgsl` and pulled `window_min_mod`/`clip_min_mod` (`wrap_rel2`/`wrap_rel3`) forward into `mirror.wgsl` because `wide_open_air` early exits alone left `composite` at `1.826 ms` on `ruins --shot lake`; together they cut `composite` to `0.779 ms` (`Post = 2.19 ms <= 3.0 ms`) with bit-exact agreement on lavapipe `gpu_aerial` and `gpu_frame::composite_precomputed_open_cam_and_flag_any_marks`.
 
 - Phase 3: Left `apps/flythrough/tests/gpu_entities/sky_lighting.rs` untouched for Wave-2 disjointness with Plan 0189 and added `crates/svet-render/tests/gpu_entities.rs` (`0.78 s` lavapipe). Pruned 35 unused `svet_render::{internals, debug}` re-exports (8 kept for `#![deny(unnameable_types)]` reachability; `WaterReflection::Off`, `far_mesh_alone_cost`, `RuleHashes` kept). On RTX 3080, `entity.wgsl` micro-opts alone (`& -4`, `4^3` block cache, front-to-back BVH push) gave `< 1 %` on cave 36/256 spiders (`4.46 -> 4.43 ms`, `17.17 -> 17.26 ms`); adding cooperative `8x8` tile-frustum culling + front-to-back lockstep part tracing in `hit.wgsl` cut 36-spider `gpu:hit` by `-28.5 %` (`4.431 -> 3.169 ms`, `-32.3 %` of entity cost over `0.521 ms` base) and 256-spider `gpu:hit` by `-4.9 %` (`16.759 -> 15.939 ms`, ring tiles overflow `TILE_MAX_PARTS = 128`), short of the `>= 35 %` target without changing `EntityMirror::bytes()` (`33,849,344 B` pinned in `apps/flythrough/tests/gpu_entities.rs`).
+
+- Phase 4: Moved `GpuWorld::{liquid_visible_in, column_top_cpu, open_cam_for}` to `gpu_world/readings.rs` to keep `gpu_world/mod.rs` under the 1,200-line cap; batched `Images::defer_drop` into `Images::flush_drops` (once per sync) after per-image channel wakeups regressed `drop image`. On RTX 3080 1080p `Floor`, `far scroll` dropped `-69..-77%`, `far upload` `-35%`, `note columns` `-26..-39%`, steady `copy_us` p50 `-75..-83%`, `outdoor` `alloc_us`/`far_us` p99 `5,044 -> 4,658 us` / `15,241 -> 9,438 us`, and `ruins` `BakeQueue` p50 `3.54 -> 2.87 ms` (`-18.9%`).
 
 ### Close triggers
 

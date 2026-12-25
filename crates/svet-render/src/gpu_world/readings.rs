@@ -4,6 +4,131 @@
 
 use super::*;
 
+impl GpuWorld {
+    /// Whether any mirrored liquid chunk (near or far) intersects any view frustum in `views`
+    /// (Plan 0190 Phase 2): dry views of liquid-capable worlds skip `LIGHTING2_LIQUID` and the
+    /// full-screen `liquid` pass completely.
+    pub(crate) fn liquid_visible_in(&self, views: &[crate::View]) -> bool {
+        if !self.mats.has_liquid {
+            return false;
+        }
+        let far_empty = self.far.as_ref().is_none_or(|f| f.liquid_chunks.is_empty());
+        if self.liquid_near.is_empty() && far_empty {
+            return false;
+        }
+        let aabb_in_view = |v: &crate::View, bmin: [f32; 3], bmax: [f32; 3]| -> bool {
+            let dot_p = |n: [f32; 3]| -> f32 {
+                let px = if n[0] >= 0.0 { bmax[0] } else { bmin[0] };
+                let py = if n[1] >= 0.0 { bmax[1] } else { bmin[1] };
+                let pz = if n[2] >= 0.0 { bmax[2] } else { bmin[2] };
+                (px - v.origin[0]) * n[0] + (py - v.origin[1]) * n[1] + (pz - v.origin[2]) * n[2]
+            };
+            let fwd = v.fwd;
+            if dot_p(fwd) < -2.0 {
+                return false;
+            }
+            let n_left = [
+                fwd[0] * v.tan_left + v.right[0],
+                fwd[1] * v.tan_left + v.right[1],
+                fwd[2] * v.tan_left + v.right[2],
+            ];
+            let n_right = [
+                fwd[0] * v.tan_right - v.right[0],
+                fwd[1] * v.tan_right - v.right[1],
+                fwd[2] * v.tan_right - v.right[2],
+            ];
+            let n_top = [
+                fwd[0] * v.tan_up - v.up[0],
+                fwd[1] * v.tan_up - v.up[1],
+                fwd[2] * v.tan_up - v.up[2],
+            ];
+            let n_bot = [
+                fwd[0] * v.tan_down + v.up[0],
+                fwd[1] * v.tan_down + v.up[1],
+                fwd[2] * v.tan_down + v.up[2],
+            ];
+            dot_p(n_left) >= 0.0
+                && dot_p(n_right) >= 0.0
+                && dot_p(n_top) >= 0.0
+                && dot_p(n_bot) >= 0.0
+        };
+        let margin = 2.0_f32;
+        for &c in &self.liquid_near {
+            let bmin = [
+                (c.0[0] * 64) as f32 - margin,
+                (c.0[1] * 64) as f32 - margin,
+                (c.0[2] * 64) as f32 - margin,
+            ];
+            let bmax = [
+                ((c.0[0] + 1) * 64) as f32 + margin,
+                ((c.0[1] + 1) * 64) as f32 + margin,
+                ((c.0[2] + 1) * 64) as f32 + margin,
+            ];
+            if views.iter().any(|v| aabb_in_view(v, bmin, bmax)) {
+                return true;
+            }
+        }
+        if let Some(far) = &self.far {
+            for &at in &far.liquid_chunks {
+                let lo = at.min_voxel();
+                let span = at.span() as f32;
+                let m = (1u32 << at.level) as f32 + margin;
+                let bmin = [lo[0] as f32 - m, lo[1] as f32 - m, lo[2] as f32 - m];
+                let bmax = [
+                    lo[0] as f32 + span + m,
+                    lo[1] as f32 + span + m,
+                    lo[2] as f32 + span + m,
+                ];
+                if views.iter().any(|v| aabb_in_view(v, bmin, bmax)) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// CPU evaluation of `mirror.wgsl::column_top(p)` (with `far_levels` active clip levels),
+    /// bit-identical to the GPU `column_map` / `level_columns` query.
+    fn column_top_cpu(&self, p: [f32; 3], far_levels: u32) -> i32 {
+        let min = self.window.min;
+        let size = self.window.size;
+        let lo = [min[0] * 64, min[1] * 64];
+        let hi = [(min[0] + size[0]) * 64 - 1, (min[1] + size[1]) * 64 - 1];
+        let raw = [p[0].floor() as i32, p[1].floor() as i32];
+        if (raw[0] < lo[0] || raw[0] > hi[0] || raw[1] < lo[1] || raw[1] > hi[1]) && far_levels > 0
+        {
+            return self.far.as_ref().map_or(COLUMN_NONE, |f| {
+                f.level_cell_top(raw, far_levels, far::clip_edge(&self.cfg))
+            });
+        }
+        let x = [raw[0].clamp(lo[0], hi[0]), raw[1].clamp(lo[1], hi[1])];
+        let c = [x[0] >> 6, x[1] >> 6];
+        let local = [
+            (x[0] - c[0] * 64) / COLUMN_CELL,
+            (x[1] - c[1] * 64) / COLUMN_CELL,
+        ];
+        let z_range = min[2]..min[2] + size[2].max(1);
+        self.columns.cell_top(c, local, z_range)
+    }
+
+    /// Precomputes `composite.wgsl`'s 16-tap `open_cam` fraction for `eye` once per view on
+    /// the CPU (Plan 0190 Phase 2), matching the WGSL 16-tap ring bit-identically.
+    pub(crate) fn open_cam_for(&self, eye: [f32; 3], far_levels: u32) -> f32 {
+        let mut open = 0.0_f32;
+        for i in 0..16u32 {
+            let a = (i % 8) as f32 * (std::f32::consts::PI / 4.0)
+                + (i / 8) as f32 * (std::f32::consts::PI / 8.0);
+            let r = if i >= 8 { 32.0 } else { 16.0 };
+            let q = [eye[0] + a.cos() * r, eye[1] + a.sin() * r, eye[2]];
+            let top = self.column_top_cpu(q, far_levels);
+            if q[2] >= top.wrapping_add(1) as f32 {
+                open += 1.0;
+            }
+        }
+        open / 16.0
+    }
+}
+
 /// Each chunk's light lists, by chunk and then brick slot: a test's view of what the
 /// mirror scanned or took from slot images.
 pub fn emitter_lists(gpu: &GpuWorld) -> Vec<(ChunkCoord, u16, Vec<LightSample>)> {

@@ -137,7 +137,7 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         let need = need_of(
             &flags,
             &bricks,
-            &upload_set(CHUNK_BRICKS, true, |_| false),
+            upload_set(CHUNK_BRICKS, true, |_| false),
             |_| 0,
             |_| None,
         );

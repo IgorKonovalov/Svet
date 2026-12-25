@@ -573,9 +573,6 @@ pub struct Lighting {
     pub entity_sun_shadow: EntitySunShadow,
 }
 
-/// Default key re-bake step in degrees for the internal bake-queue test harness.
-pub(crate) const DEFAULT_KEY_STEP: f32 = 3.0;
-
 /// Emissive candidates a live frame's fallback hit resamples per pixel (Plan 0158 Phase 2).
 pub(crate) const DEFAULT_CANDIDATES: u32 = 8;
 

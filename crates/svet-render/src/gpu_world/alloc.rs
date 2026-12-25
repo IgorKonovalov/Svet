@@ -123,6 +123,8 @@ pub(super) struct PoolAlloc {
     pub(super) free_pages: BTreeSet<u32>,
     /// The next page never handed out: the pool's high-water mark in pages.
     pub(super) next_page: u32,
+    /// Reusable [`Fit`] scratch state kept across syncs to avoid per-chunk `HashMap` churn.
+    pub(super) fit: Fit,
 }
 
 impl PoolAlloc {
@@ -135,6 +137,7 @@ impl PoolAlloc {
             page_free: Vec::new(),
             free_pages: BTreeSet::new(),
             next_page: 0,
+            fit: Fit::default(),
         }
     }
 }
@@ -223,6 +226,7 @@ pub(super) struct Mirrored {
 /// as a slot, never as an emptied page: the allocator hands just-freed slots back first, so an
 /// earlier allocation may sit on the page. A brick that moves bins inside a record frees its
 /// old slot after taking its new one; that free is never credited.
+#[derive(Default)]
 pub(super) struct Fit {
     /// Spare slots of each bin.
     pub(super) avail: [u64; BIN_COUNT],
@@ -232,24 +236,29 @@ pub(super) struct Fit {
     pub(super) records: u64,
     /// Slots the placed chunks free, per page.
     pub(super) freed: HashMap<u32, u32>,
+    /// Reusable per-call scratch map for `frees` in [`Fit::place_in`].
+    local: HashMap<u32, u32>,
     /// Whether each bin has taken spare slots.
     pub(super) took: [bool; BIN_COUNT],
 }
 
 impl Fit {
-    pub(super) fn new(gw: &GpuWorld) -> Self {
-        Self::from_parts(&gw.pool, &gw.recs)
+    #[cfg(test)]
+    pub(super) fn from_parts(pool: &PoolAlloc, recs: &Records) -> Self {
+        let mut fit = Self::default();
+        fit.reset(pool, recs);
+        fit
     }
 
-    pub(super) fn from_parts(pool: &PoolAlloc, recs: &Records) -> Self {
-        Self {
-            avail: std::array::from_fn(|k| pool.bins[k].available(k)),
-            free_pages: pool.free_pages.len() as u64,
-            fresh: 0,
-            records: recs.mirrored.len() as u64,
-            freed: HashMap::new(),
-            took: [false; BIN_COUNT],
-        }
+    /// Resets the fit state to match `pool` and `recs`, retaining `freed`/`local` capacities.
+    pub(super) fn reset(&mut self, pool: &PoolAlloc, recs: &Records) {
+        self.avail = std::array::from_fn(|k| pool.bins[k].available(k));
+        self.free_pages = pool.free_pages.len() as u64;
+        self.fresh = 0;
+        self.records = recs.mirrored.len() as u64;
+        self.freed.clear();
+        self.local.clear();
+        self.took = [false; BIN_COUNT];
     }
 
     /// Places one chunk: `frees` (the record of a tier change's old record), `new` slots of
@@ -282,8 +291,8 @@ impl Fit {
         }
         let (mut avail, mut free_pages, mut fresh) = (self.avail, self.free_pages, self.fresh);
         let mut took = self.took;
-        let mut local: HashMap<u32, u32> = HashMap::new();
         if let Some(rec) = frees {
+            self.local.clear();
             let base = rec as usize * RECORD_WORDS;
             for &e in &recs.entries[base + ENTRY_WORD..base + RECORD_WORDS] {
                 if e & FULL_BIT == 0 {
@@ -291,7 +300,7 @@ impl Fit {
                 }
                 let p = (e & UNIT_MASK) / PAGE_UNITS;
                 let k = pool.page_bin[p as usize].expect("a live slot's page has a bin") as usize;
-                let f = local.entry(p).or_insert(0);
+                let f = self.local.entry(p).or_insert(0);
                 *f += 1;
                 let total = *f + self.freed.get(&p).copied().unwrap_or(0);
                 if !self.took[k] && u32::from(pool.page_live[p as usize]) == total {
@@ -332,8 +341,10 @@ impl Fit {
             });
         }
         (self.avail, self.free_pages, self.fresh, self.took) = (avail, free_pages, fresh, took);
-        for (p, n) in local {
-            *self.freed.entry(p).or_insert(0) += n;
+        if frees.is_some() {
+            for (p, n) in self.local.drain() {
+                *self.freed.entry(p).or_insert(0) += n;
+            }
         }
         self.records += u64::from(new_record);
         Ok(())
