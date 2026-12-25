@@ -28,7 +28,7 @@ We add a pure integer/fixed-point whorled conifer skeleton generator (`svet_worl
 - **Owner skill:** dev
 - **What:** Switch all conifer rows in `apps/flythrough/src/trees/{species,grown}.rs` (`TALL_CONIFER`, `GIANT_CONIFER`, `TALL_PINE`, `SLIM_PINE`, `SCRUB_PINE`, `BLUE_SPRUCE`, `TREES[1]`) and `apps/ruins/src/vegetation/plants.rs` (`grow_pinyon`) onto `grow_conifer` + `Tips::Pads`, wire `WoodDetail` collars and birch-eye scars across grown broadleaves, birches and conifers, and delete unused broadleaf-style conifer envelope helpers (`Form::Conical`, `Form::Tiered` if unreferenced).
 - **Files touched:** `apps/flythrough/src/trees/{grown.rs,species.rs}`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/vegetation/plants.rs`, `apps/flythrough/tests/cpu/planted.rs`, `apps/ruins/tests/cpu/vegetation.rs`
-- **Done when:** Headless CPU tests (`< 3 s`) verify every migrated conifer species builds deterministically with open multi-whorl silhouettes (`ruins` pinyons keep `43–62` voxel height, leaning trunk and flat needle pads; `outdoor` spruces/pines/giant conifers keep target height bands and multi-shade leaf palettes); `BIRCH` carries dark birch-eye bark accents on exposed trunk faces and broadleaves carry flared branch collars; and release `build_classes(1, 4, true)` builds in `<= 1.0 s` with `<= 95 MB` grown-item RAM (`ruins::shared_layers` `<= 150 ms`).
+- **Done when:** Headless CPU tests (`< 3 s`) verify every migrated conifer species builds deterministically with open multi-whorl silhouettes (`ruins` pinyons keep `43–62` voxel height, leaning trunk and flat needle pads; `outdoor` spruces/pines/giant conifers keep target height bands and multi-shade leaf palettes); `BIRCH` carries dark birch-eye bark accents on exposed trunk faces and broadleaves carry flared branch collars; and release `build_classes(1, 4, true)` builds in `<= 1.0 s` with `<= 25 MB` grown-item RAM post-[Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) (`8.98 MB` baseline; `ruins::shared_layers` `<= 150 ms`).
 
 ### Phase 3: Owner Linux look window across `outdoor`, `castle` and `ruins`
 - **Owner skill:** human
@@ -87,7 +87,7 @@ pub struct WoodDetail {
 ## Budgets
 
 - **`docs/nfr.md` §7 Startup (`< 3.0 s` warm start / `< 1.5 s` grown library):** Procedural whorl growth skips the `2,400`-point spatial hash grid used by space-colonised spruces, keeping `build_classes(1, 4, true)` `<= 1.0 s` (currently `678 ms` median) and `ruins::shared_layers` `<= 150 ms` (currently `146 ms`). Measured on Ryzen 9 5900HS release build.
-- **`docs/nfr.md` §3 Memory (`<= 4 GB` World RAM, grown-item table `~90 MB`):** Open inter-whorl gaps reduce dense interior leaf voxels per conifer, keeping the 80-item `sizes`/`biomes` table `<= 95 MB` (target `<= 90 MB`).
+- **`docs/nfr.md` §3 Memory (`<= 4 GB` World RAM, grown-item table `8.98 MB` post-[Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)):** Open inter-whorl gaps reduce dense interior leaf voxels per conifer, keeping the 80-item `sizes`/`biomes` bit-plane `Prefab` table `<= 25 MB` (`~8–12 MB` target).
 - **`docs/nfr.md` §2 Frame (`hit + far raster <= 3.0 ms` RTX `Floor` 1080p):** Flat needle pads keep porous far-copy quad counts near or below Plan 0159's `2.182 ms`; verified at Phase 4 on RTX 3080 Laptop `Floor` and `Rich` 1080p.
 - **`docs/nfr.md` §6 Determinism:** 100% integer/fixed-point arithmetic (`i64`/`i128` + `isqrt`, no floats, `check-determinism.mjs` clean); Linux/Windows bit-identical hashes pinned in Phase 4.
 
