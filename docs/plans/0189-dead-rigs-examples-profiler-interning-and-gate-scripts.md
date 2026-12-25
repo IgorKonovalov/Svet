@@ -92,7 +92,7 @@ pub struct ScopeMeta {
 
 ### Close triggers
 
-- **Public API changed:** `svet_runtime::tester` metadata (`check-surface.mjs` pin updated `9 -> 10`) & `svet_runtime::profiler::{ScopeMeta, ScopeInterner}` (`Arc<str>` scope names/locations); `apps/flythrough` `-8` default flags (`156 / 160`, `base 151, cap 160`)
+- **Public API changed:** `svet_runtime::tester` metadata (`check-surface.mjs` pin updated `9 -> 10`) & `svet_runtime::profiler::{ScopeMeta, ScopeInterner}` (`Arc<str>` scope names/locations); `apps/flythrough` `-6` scanned + `2` behind `flight-trace` (`156 / 162`, `base 153, cap 162`)
 - **Budget readings:** `ci-cheap` Node gate block (20 `node scripts/*` steps, `jobs=8`, ASUS ROG Zephyrus G15) `2.20 s` (`< 2.5 s`); `node --test "scripts/*.test.mjs"` `0.82 s` (`< 3 s`); `loc.mjs` `flythrough` `38,859` Rust code / `67,200` test / `4,426` examples; branch delta `-9,408` net LOC (`+2,483 / -11,891` across 109 files vs `a7923d9f`)
 - **Tip check:** exit 0 at `054c9a2c` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler -- -D warnings`, `cargo check -p flythrough --features flight-trace`, `check-{budgets,comment-hygiene,determinism,doc-links,file-size,guide-examples,images,nfr-words,plan-size,spelling,surface,test-clocks,test-tiers}.mjs` all exit 0; see `docs/plans/logs/0189.md`)
 - **Outstanding `human` phases:** none

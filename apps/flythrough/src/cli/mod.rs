@@ -51,7 +51,7 @@
 //! and `Esc` and turns every other key off, the stats HUD among them. `--check-args` parses the
 //! arguments, prints `flythrough: arguments ok` and exits 0, opening nothing.
 //! `--help` prints every flag the parser reads, one row each from the flag table ([`flags`]),
-//! and exits 0; the removed flags are rows too, each refused with its own message.
+//! and exits 0.
 //! `--exposure auto` (the default) adapts like an eye (ADR-0033), `--exposure E` fixes it
 //! (`--exposure 1` is the old look); `--adaptation` picks the auto preset (`eye`: 0.15 s toward
 //! bright, 2 s then 10 s below a cone floor of 2^-6 toward dark, at most 16; `symmetric`: 0.67 s
@@ -67,8 +67,7 @@
 //! `--upscaler off|fsr2` picks the upscaler: `off` renders at the output size, unjittered,
 //! `fsr2` FSR 2 (ADR-0034) at `--internal-scale` with its own jitter; without it the upscaler
 //! is `off` at `--internal-scale 1`, else `fsr2`, so no flag starts in `fsr2` at 2.
-//! `--upscaler own` and `--jitter` are refused: the engine's own upscaler is removed. The
-//! quality setting is FSR 2 at scale 1 with the far normal scaled to the same voxels,
+//! The quality setting is FSR 2 at scale 1 with the far normal scaled to the same voxels,
 //! `--upscaler fsr2 --internal-scale 1 --far-normal 3,9` (about twice the default's march). In
 //! a window `F10` cycles off and fsr2, printing the mode and showing it in a banner, the
 //! menu's `sharpen` cycles the sharpening (0.5, 0.25, 0; the upscaler keeps its history), its `far normal` the far normal
@@ -148,13 +147,9 @@
 //! lit bricks); `--bake-thread on|off` runs the live queue's sliced steps on the bake thread or in
 //! lockstep (default `on` in a window, `off` under `--headless`; the banner's queue row and the
 //! HUD's queue row name it); a `dig settled:` line when a dig's rings are baked (rings 1 and 2's
-//! names `digs whole N`, the chunks it reached that held no light block); `--light`, `--cut`, `--show`,
-//! `--reference`, `--bake-file`, `--queue-file`, `--bake-radius`, `--blend`, `--preload` and
-//! `--preload-claim` are refused, naming Plan 0059; `--glide V` moves the
+//! names `digs whole N`, the chunks it reached that held no light block); `--glide V` moves the
 //! camera along its heading at `V` voxels a second (`--pose vein-flight` starts the settle rig's
-//! flight to the vein);
-//! `--steady`, `--cache-read`, `--sampler`, `--emissive-history`, `--emissive-guard` and
-//! `--reuse-m-cap` are refused, naming Plan 0057; `--lamp-bounce off` turns the lamp's bounce
+//! flight to the vein); `--lamp-bounce off` turns the lamp's bounce
 //! from the probe volume off (on by default, ADR-0043's lamp channel; `--indirect on|off` is its
 //! alias); `--probe-spacing N` sets the voxels between its probes
 //! (default 16, 1.6 m; 4 to 64). In a window

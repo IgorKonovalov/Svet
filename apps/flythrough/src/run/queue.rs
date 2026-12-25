@@ -621,7 +621,7 @@ impl Run {
                     ),
                 )
             } else {
-                "store reads not counted (the HUD or --read-missing counts them)".to_owned()
+                "store reads not counted (the HUD or --pre-roll-drain counts them)".to_owned()
             };
             let secs = if self.args.headless {
                 f64::from(self.frame - self.queue.line_frame) / 60.0
