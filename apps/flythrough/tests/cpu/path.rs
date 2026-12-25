@@ -207,11 +207,12 @@ fn the_castle_sun_path_flies_in_air() {
     let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(lo, hi));
     let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
     let (clo, chi) = site.clear_box();
-    let forest = ForestSource::woods_excluding(
+    let built = flythrough::test_support::grown_set::classes(PATH_SEED, true);
+    let forest = ForestSource::woods_built_excluding(
         hills,
         TreeDensity::Sparse,
         Woods::default(),
-        4,
+        built,
         Vec::new(),
         Some(([clo[0], clo[1]], [chi[0], chi[1]])),
     );

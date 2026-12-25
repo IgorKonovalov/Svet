@@ -79,10 +79,12 @@ filter = """
 test(=determinism::castle_vector) | test(=determinism::showcase_vector)
 | test(=far_field_source::far_copies_match_the_downsample)
 | test(=path::the_castle_path_flies_in_air) | test(=path::the_ruins_path_flies_in_air)
+| test(=path::the_castle_sun_path_flies_in_air) | test(=path::every_take_flies_in_air)
 | test(=castle::the_castle_loads_through_the_scene)
 | test(=castle::the_castle_encodes_to_the_same_bytes_on_any_thread_count)
 | test(=run::structure_tests::the_ghost_is_a_coarse_copy_in_its_frame)
 | test(=run::structure_tests::the_built_castle_has_an_icon)
+| test(=tests::castle_avenue_level_walk)
 | test(=storm::a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file)
 """
 test-group = 'heavy-cpu'

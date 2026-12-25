@@ -591,7 +591,10 @@ fn assert_spider_builds(flags: &[&str], own: bool) {
 #[test]
 fn the_spider_builds_on_every_source_cave_and_outdoor() {
     assert_spider_builds(&[], false);
-    assert_spider_builds(&["--source", "outdoor"], false);
+    // `outdoor_world` builds `World::new(&table)` from `world_table` identically regardless of
+    // `--trees`; skipping trees avoids building the 80-item `Woods::Sizes` library on 1 worker
+    // thread in debug (`tests/cpu/planted.rs` tests `Woods::Sizes` directly).
+    assert_spider_builds(&["--source", "outdoor", "--trees", "none"], false);
 }
 
 /// [`assert_spider_builds`] on `--castle`.
