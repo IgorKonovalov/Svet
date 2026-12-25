@@ -21,13 +21,13 @@ We add a pure integer/fixed-point whorled conifer skeleton generator (`svet_worl
 ### Phase 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars
 - **Owner skill:** dev
 - **What:** Add pure integer/fixed-point `conifer::grow_conifer` in `crates/svet-world/src/grow/conifer.rs` (monopodial/wind-bent leader, tiered radial whorls with droop + upturned tips, open inter-whorl gaps, lateral twiglets, pipe radii), flat/terraced needle pads (`Tips::Pads`), and `WoodDetail` (branch-collar junction flare and deterministic bark-scar / birch-eye accent material) in `raster_writes` (`rasterize_with`).
-- **Files touched:** `crates/svet-world/src/grow.rs`, `crates/svet-world/src/grow/{conifer.rs,crowns.rs,tests.rs}`, `crates/svet-world/tests/grow.rs`
+- **Files touched:** `crates/svet-world/src/grow.rs`, `crates/svet-world/src/grow/{conifer.rs,crowns.rs,tests.rs}`, `crates/svet-world/tests/cpu.rs`, `crates/svet-world/tests/cpu/grow.rs`
 - **Done when:** Headless CPU tests (`< 2 s`, `check-determinism.mjs` clean) verify: identical `Skeleton::hash` and `Prefab::id` across repeated runs on the same seed; a spruce preset (`height = 180`) has a continuous monopodial leader to the apex, `>= 5` distinct whorl tiers with open air gaps (`>= 2` voxels) between outer bough shelves, drooping mid-boughs with upturned tips, and flat needle pads (`z` thickness `<= 3` voxels, horizontal span `>= 5`); `WoodDetail` adds collar voxels strictly around parent-child junctions (`angle > 30 deg`) and deterministic scar/eye voxels strictly on exposed outer trunk faces; and `rasterize_with` with `WoodDetail::default()` is byte-identical to `rasterize_tips`.
 
 ### Phase 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars
 - **Owner skill:** dev
 - **What:** Switch all conifer rows in `apps/flythrough/src/trees/{species,grown}.rs` (`TALL_CONIFER`, `GIANT_CONIFER`, `TALL_PINE`, `SLIM_PINE`, `SCRUB_PINE`, `BLUE_SPRUCE`, `TREES[1]`) and `apps/ruins/src/vegetation/plants.rs` (`grow_pinyon`) onto `grow_conifer` + `Tips::Pads`, wire `WoodDetail` collars and birch-eye scars across grown broadleaves, birches and conifers, and delete unused broadleaf-style conifer envelope helpers (`Form::Conical`, `Form::Tiered` if unreferenced).
-- **Files touched:** `apps/flythrough/src/trees/{grown.rs,species.rs}`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/vegetation/plants.rs`, `apps/flythrough/tests/trees.rs`, `apps/ruins/tests/vegetation.rs`
+- **Files touched:** `apps/flythrough/src/trees/{grown.rs,species.rs}`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/vegetation/plants.rs`, `apps/flythrough/tests/cpu/planted.rs`, `apps/ruins/tests/cpu/vegetation.rs`
 - **Done when:** Headless CPU tests (`< 3 s`) verify every migrated conifer species builds deterministically with open multi-whorl silhouettes (`ruins` pinyons keep `43–62` voxel height, leaning trunk and flat needle pads; `outdoor` spruces/pines/giant conifers keep target height bands and multi-shade leaf palettes); `BIRCH` carries dark birch-eye bark accents on exposed trunk faces and broadleaves carry flared branch collars; and release `build_classes(1, 4, true)` builds in `<= 1.0 s` with `<= 95 MB` grown-item RAM (`ruins::shared_layers` `<= 150 ms`).
 
 ### Phase 3: Owner Linux look window across `outdoor`, `castle` and `ruins`
@@ -39,8 +39,8 @@ We add a pure integer/fixed-point whorled conifer skeleton generator (`svet_worl
 ### Phase 4: Tuning, determinism/golden refresh and NFR §2/§3/§7 readings
 - **Owner skill:** dev
 - **What:** Apply Phase 3 tuning, re-bless moved determinism vectors (`apps/flythrough/tests/determinism.rs`, `apps/ruins`) and shifted outdoor/castle/ruins lavapipe goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, record release `build_classes` / `ruins::shared_layers` timings, grown-table RAM and `hit + far raster` RTX 3080 (`Floor`/`Rich`) readings in `docs/nfr.md` & `docs/nfr/{02,03,07}`, and flag stale README stills.
-- **Files touched:** `apps/flythrough/tests/{determinism.rs,goldens/}`, `apps/ruins/tests/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0188.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace gate and `ci-cheap.mjs` exit `0`; `build_classes(1, 4, true)` stays `<= 1.0 s` (`< 3.0 s` NFR line), `ruins::shared_layers` stays `<= 150 ms`, grown-table RAM stays `<= 95 MB`, and RTX 3080 `Floor` 1080p `hit + far raster` on `outdoor` stays `<= 3.0 ms` (met).
+- **Files touched:** `apps/flythrough/tests/cpu/determinism.rs`, `apps/flythrough/tests/golden/`, `apps/ruins/tests/cpu/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0188.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; `build_classes(1, 4, true)` stays `<= 1.0 s` (`< 3.0 s` NFR line), `ruins::shared_layers` stays `<= 150 ms`, grown-table RAM stays within `Plan 0191`'s bit-plane budget (`<= 25 MB` post-`0191`, `<= 95 MB` pre-`0191`), and RTX 3080 `Floor` 1080p `hit + far raster` on `outdoor` stays `<= 3.0 ms` (met).
 
 ## Data shapes
 

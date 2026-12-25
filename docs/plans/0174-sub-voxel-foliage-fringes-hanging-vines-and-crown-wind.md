@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0129, ADR-0076, ADR-0090, ADR-0101
+> **Related ADRs:** ADR-0129, ADR-0076, ADR-0090, ADR-0101, ADR-0136
 > **Runs:** after Plan 0127 and Plan 0159
 
 ## TL;DR
@@ -18,21 +18,21 @@ World-voxel vines (`--vines`, `Plan 0115`) stayed off by default because anchor 
 
 ### Phase 1: 3D sub-voxel canopy leaf fringes and hanging vine/moss strands
 - **Owner skill:** dev
-- **What:** Extend `subvoxel_fill.wgsl` to emit 6-face 3D leaf tufts on exposed foliage-row faces (pine needles, birch/oak clusters, willow droops) and downward hanging vine/moss strands under ruin and cliff overhangs behind `--foliage-detail off|on`, logging pool occupancy and RTX/RENOIR timings in `docs/plans/logs/0174.md`.
-- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/settings/`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/`, `apps/flythrough/src/cli/`, `docs/plans/logs/0174.md`
-- **Done when:** CPU reference tests (`< 1 s`) verify 6-face tuft/strand coordinate invariance and immediate strand removal when an overhang voxel is carved; HUD banner shows `--foliage-detail`; and `docs/plans/logs/0174.md` logs pool slot utilization (within `ADR-0129`'s `<= 24 MiB` cap) and RTX/RENOIR `gpu:hit` tables on `outdoor` woods and `ruins` (exploration).
+- **What:** Extend `subvoxel_fill.wgsl` to emit 6-face 3D leaf tufts on exposed foliage-row faces (pine needles, birch/oak clusters, willow droops) and downward hanging vine/moss strands under ruin and cliff overhangs behind `--foliage-detail off|on`, logging pool occupancy and RTX 3080 timings in `docs/plans/logs/0174.md`.
+- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/`, `apps/flythrough/src/{cli/,toggles/,hud/modes/}`, `docs/plans/logs/0174.md`
+- **Done when:** CPU reference tests (`< 1 s`) verify 6-face tuft/strand coordinate invariance and immediate strand removal when an overhang voxel is carved; HUD banner shows `--foliage-detail`; and `docs/plans/logs/0174.md` logs pool slot utilization (within `ADR-0129`'s `<= 24 MiB` cap) and RTX 3080 `gpu:hit` tables on `outdoor` woods and `ruins` (exploration).
 
 ### Phase 2: Coherent tree-crown and hanging-vine wind sway
 - **Owner skill:** dev
-- **What:** Drive sub-voxel leaf tufts, pendulum-sheared hanging vine strands (zero displacement at ceiling anchor) and mid-range `10 cm` foliage hit-shear from `Plan 0127`'s `settings::Wind` field with matching previous-frame world positions for FSR 2 reprojection.
+- **What:** Drive sub-voxel leaf tufts, pendulum-sheared hanging vine strands (zero displacement at ceiling anchor) and mid-range `10 cm` foliage hit-shear from `Plan 0127`'s `settings::Wind` field with matching previous-frame world positions for FSR 2 reprojection (keeping shared sub-voxel helpers in `subvoxel_walk.wgsl` so `walk.wgsl` stays `< 1,200` lines).
 - **Files touched:** `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/shaders/walk.wgsl`, `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/shaders/fsr2/`, `docs/plans/logs/0174.md`
-- **Done when:** CPU unit tests (`< 1 s`) assert zero crown and vine offset at `wind.strength == 0.0` and zero offset at a hanging strand's ceiling anchor for all strengths; and `docs/plans/logs/0174.md` logs motion/stillness and `gpu:hit` readings across strengths `0, 3, 8` in `outdoor` woods and `ruins` (exploration).
+- **Done when:** CPU unit tests (`< 1 s`) assert zero crown and vine offset at `wind.strength == 0.0` and zero offset at a hanging strand's ceiling anchor for all strengths; `check-file-size.mjs` passes; and `docs/plans/logs/0174.md` logs motion/stillness and `gpu:hit` readings across strengths `0, 3, 8` in `outdoor` woods and `ruins` (exploration).
 
 ### Phase 3: `Rich` sub-brick sun dapple shadows and profile wiring
 - **Owner skill:** dev
-- **What:** Gate near sun/list-light shadow walks on `Profile::Rich` (`ADR-0090`) to test the sub-brick `4^3` macro-occupancy mask inside `R` for dappled leaf and vine shadows while keeping `Floor` and `Portable` shadow rays on `10 cm` world masks, logging ABBA pass costs.
+- **What:** Gate near sun/list-light shadow walks on `Profile::Rich` (`ADR-0090`) to test the sub-brick `4^3` macro-occupancy mask inside `R` for dappled leaf and vine shadows while keeping `Floor` and `Portable` shadow rays on `10 cm` world masks, logging RTX ABBA pass costs.
 - **Files touched:** `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/shaders/light.wgsl`, `crates/svet-render/src/shaders/sky_light.wgsl`, `crates/svet-render/src/frame/settings.rs`, `docs/plans/logs/0174.md`
-- **Done when:** `the_rich_profile_differs_from_floor_only_in_its_listed_fields` passes (`< 1 s`), `Floor` shadow walks execute `0` sub-brick reads in `VIEW_STEPS`, and `docs/plans/logs/0174.md` records RTX (`Floor`/`Rich` 1080p) and RENOIR (`Portable` 720p) ABBA tables across grown woods and `ruins` (exploration).
+- **Done when:** `the_rich_profile_differs_from_floor_only_in_its_listed_fields` passes (`< 1 s`), `Floor` shadow walks execute `0` sub-brick reads in `VIEW_STEPS`, and `docs/plans/logs/0174.md` records RTX 3080 (`Floor`/`Rich` 1080p) ABBA tables across grown woods and `ruins` (exploration).
 
 ### Phase 4: Owner window on grown woods and overgrown canyon ruins
 - **Owner skill:** human
@@ -43,8 +43,8 @@ World-voxel vines (`--vines`, `Plan 0115`) stayed off by default because anchor 
 ### Phase 5: Lavapipe goldens, stillness gates and NFR §2/§3 readings
 - **Owner skill:** dev
 - **What:** Apply Phase 4 defaults, bless `woods_subvoxel_rich.png` and `ruins_vines_subvoxel.png` on lavapipe, add `gpu_subvoxel_foliage` stillness and overhang-carve tests, update `flythrough.md`, and file NFR §2/§3 readings in `docs/nfr.md` and `docs/nfr/02-frame-budget.md`.
-- **Files touched:** `crates/svet-render/tests/gpu_subvoxel_foliage.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/backlog/look-and-light.md`, `docs/plans/logs/0174.md`
-- **Done when:** In `gpu_subvoxel_foliage` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), `wind = 0` with `FSR 2` off yields `0` pixel changes over 16 frames, carving an overhang brick clears its hanging vine sub-voxels on the dig frame, and `Rich` casts non-zero dapple shadow under a leaf fringe; both goldens pass on lavapipe; NFR §2/§3 figures are filed; and `gate` + `ci-cheap.mjs` exit 0.
+- **Files touched:** `crates/svet-render/tests/gpu_subvoxel_foliage.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/golden/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/backlog/look-and-light.md`, `docs/plans/logs/0174.md`
+- **Done when:** In `gpu_subvoxel_foliage` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), `wind = 0` with `FSR 2` off yields `0` pixel changes over 16 frames, carving an overhang brick clears its hanging vine sub-voxels on the dig frame, and `Rich` casts non-zero dapple shadow under a leaf fringe; both goldens pass on lavapipe; NFR §2/§3 figures are filed; and `gate` + `ci-cheap.mjs` (`22/22`) exit 0.
 
 ## Data shapes
 
@@ -59,7 +59,7 @@ pub enum FoliageDetail {
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` Floor), Lighting (`<= 4.0 ms` Floor) & Rich forms (`<= 6.0 ms` Rich):** Measured via 2-pair RTX 3080 ABBA (`Floor` & `Rich` 1080p) and RADV RENOIR (`Portable` 720p) on `outdoor` grown woods and `ruins`.
+- **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` Floor), Lighting (`<= 4.0 ms` Floor) & Rich forms (`<= 6.0 ms` Rich):** Measured via 2-pair RTX 3080 ABBA (`Floor` & `Rich` 1080p under `ADR-0136`) on `outdoor` grown woods and `ruins`.
 - **`docs/nfr.md` §3 Memory (`+0 B` over Plan 0127's `<= 26 MiB` reservation):** Shares `ADR-0129`'s fixed toroidal directory and sub-brick pool; Phase 1 verifies combined meadow + canopy + vine brick occupancy fits inside the reserved pool without thrashing.
 - **`docs/nfr.md` §5 Streaming:** `0.00 ms` CPU chunk generation overhead (bypasses `Plan 0115`'s `4.4x–6.5x` CPU `--vines` halo search for near-camera detail).
 
@@ -99,7 +99,7 @@ pub enum FoliageDetail {
 ### Close triggers
 
 - **Public API changed:** `svet_render::settings::FoliageDetail` on `RenderSettings`
-- **Budget readings:** `docs/nfr.md` §2 `gpu:hit`, `gpu:light` and Rich forms + §3 sub-brick pool occupancy on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 `gpu:hit`, `gpu:light` and Rich forms + §3 sub-brick pool occupancy on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 
