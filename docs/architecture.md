@@ -1,6 +1,6 @@
 # Architecture
 
-Svet is a **library workspace, not a framework** ([ADR-0001](adrs/0001-rust-library-workspace-wgpu-compute-ray-marching.md)): a game depends on the crates it needs, owns its loop and entity model, and calls in. The architecture enforces a hard boundary between a **headless, deterministic integer core** (`svet-world`, `svet-sim`, `svet-entity`, `svet-net`, `svet-assets`, `svet-script-wasm`) and **perceptual, non-deterministic layers** (`svet-render`, `svet-runtime`, `svet-audio`, `svet-app`).
+Svet is a **library workspace, not a framework** ([ADR-0001](adrs/0001-rust-library-workspace-wgpu-compute-ray-marching.md)): a game depends on the crates it needs, owns its loop and entity model, and calls in. The architecture enforces a hard boundary between a **headless, deterministic integer core** (`svet-world`, `svet-sim`, `svet-entity`, `svet-physics`, `svet-net`, `svet-assets`, `svet-script-wasm`) and **perceptual, non-deterministic layers** (`svet-render`, `svet-runtime`, `svet-audio`, `svet-app`).
 
 This page is the living visual reference for the engine, organized from high-level crate boundaries down to individual GPU passes and runtime message flows.
 
@@ -28,6 +28,7 @@ flowchart TB
         WORLD["svet-world\nBrick map · integer edits · streaming\nfar clipmap · prefabs · op log"]
         SIM["svet-sim\nCylinder sweep · character\ncontroller · surface crawler"]
         ENTITY["svet-entity\nRigid voxel parts · fixed-point\nposes · clips · sockets"]
+        PHYSICS["svet-physics\nFixed-point rigid bodies · SAT\nProp/Debris · proxy occupancy"]
         ASSETS["svet-assets\n.vox · .rig · .voxtext\nmaterial tables"]
         NET["svet-net\nServer tick · OpLog · InputLog\nChannel · shared/owned clients"]
         WASM["svet-script-wasm\nwasmtime host · WASI clocks\nfuel & memory caps"]
@@ -35,6 +36,9 @@ flowchart TB
 
         SIM --> WORLD
         ENTITY --> WORLD
+        PHYSICS --> WORLD
+        PHYSICS --> ENTITY
+        PHYSICS --> SIM
         ASSETS --> WORLD
         ASSETS --> ENTITY
         NET --> WORLD
@@ -43,6 +47,7 @@ flowchart TB
         DST --> WORLD
         DST --> NET
         DST --> SIM
+        DST --> PHYSICS
     end
 
     subgraph PERCEPTUAL["GPU, Audio, Runtime & Shell — perceptual / hardware-facing"]
@@ -240,13 +245,10 @@ flowchart TB
     end
 
     subgraph S3["3. Direct, Baked & Indirect Light"]
-        GRAD["gradient\nStrata lambda"]
-        SUNHALF["sun_half (Portable only)\nHalf-res 3D sun visibility"]
         LIGHT["light (shade.wgsl)\nUnified 3D sun walk L0..L3\nglass Beer-Lambert · direct\nLightStore baked GI read"]
         TEMP["temporal + atrous\nHistory · sky rays · fades\noptional variance & spatial filter"]
         PROBES["probes & gather\nScrolling irradiance volume\nfor dynamic lamp bounce"]
 
-        SUNHALF -.-> LIGHT
         LIGHT --> TEMP
         TEMP --> PROBES
     end
@@ -274,17 +276,15 @@ flowchart TB
     SKYLUT --> LIGHT
     FARSUN --> LIGHT
     FARRAST --> HIT
-    HIT --> GRAD
-    HIT --> SUNHALF
     HIT --> LIGHT
     HIT --> LIQUID
+    HIT --> TEMP
     AERIAL --> COMP
-    GRAD --> TEMP
     PROBES --> COMP
     COMP --> FSR
 ```
 
-- **Unified 3D direct sun across near and far:** `light` (`shade.wgsl`) walks the already-resident 3D brick and clip-level hierarchy (`L0` near bricks → `L1..L3` clip chunks) with translucent glass absorption (`STYLE_ABSORB`), paired with sun-invariant prefiltered far normals from `far_sun` and an automatic half-res `sun_half` prepass on `Profile::Portable` ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md), [ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)).
+- **Unified 3D direct sun across near and far:** `light` (`shade.wgsl`) walks the already-resident 3D brick and clip-level hierarchy (`L0` near bricks → `L1..L3` clip chunks) with translucent glass absorption (`STYLE_ABSORB`), paired with sun-invariant prefiltered far normals from `far_sun` across all profiles ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md), [ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), [ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)).
 - **Zero-cost lazy liquids & pass coalescing:** Dry worlds allocate zero full-resolution liquid buffers (`liquid` is skipped); wet worlds activate `liquid_rec` + Gerstner wave reflection/refraction/underwater shading ([ADR-0029](adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)). Untimed frames coalesce consecutive compute dispatches into one `wgpu::ComputePass`, splitting only for texture copies (`crates/svet-render/src/frame/encode.rs`).
 - **One upscaler, named profiles:** Lighting runs at internal render resolution, FSR 2 is the sole upscaler with dual-filter bloom between accumulate and RCAS/tone, and all quality knobs live in one `RenderSettings` struct with named profiles (`Floor`, `Portable`, `Performance`, `High`, `Rich`) ([ADR-0055](adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md), [ADR-0086](adrs/0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0096](adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md), [ADR-0113](adrs/0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md)).
 

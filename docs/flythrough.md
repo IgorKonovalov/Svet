@@ -26,8 +26,8 @@ In a window, the default view shows the crosshair, one glance row at the top
 frame meter (`62 fps  max 21.4 ms  avg 58 fps`: 1 s fps, 5 s max frame, 30 s average). A
 `--headless` run draws no frame meter so stills, goldens and README images stay clean.
 
-Any toggle prints to stdout and displays a single notice row for 3 s (`shadow walk: full
-(profile: coarse)` when off profile). The first 3 s show `profile floor, source cave  Tab menu,
+Any toggle prints to stdout and displays a single notice row for 3 s (`bloom: off (profile: 3)`
+when off profile). The first 3 s show `profile floor, source cave  Tab menu,
 F1 keys`. `F2` cycles stats pages (`off`, `place`, `perf`, `light`, `memory`, `off`): `perf` ranks
 the five costliest GPU passes (`+N others` for the rest) and `memory` shows pool usage against
 capacity.
@@ -88,6 +88,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | lights | `6` | Fire a point light along the view ray at 20 m/s; stops 2 voxels before a surface or at 40 m |
 | entities | `` ` `` | Open the entity chooser (`Enter`/click/`` ` `` assigns to selected slot and enters placement mode; `1`..`9` assigns to that slot; letters search) |
 | entities | `R` | Turn the ghost 22.5 degrees about up (90 degrees for structures) |
+| entities | `P` | Drop an interactive rigid-body prop (`crate` / `boulder`, ADR-0127) |
 | entities | `Delete` | Remove the placed entity under the crosshair |
 | entities | `Left`, `Right` | Previous / next clip on the aimed (or newest) placed entity, or on the ghost in placement mode |
 | entities | `Down` | Pause or play that entity's or ghost's clip |
@@ -101,13 +102,14 @@ pause); movement keys still move, the mouse still looks, and function keys still
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
-`wander` and eye lights, audio mix, structures (`choose a structure`, `clear box`, `structure
-scale`, `snap`), world/sky (`time of day`, day cycle, live `--source` and `--trees`
+`place a light` (`analytic` or `voxel lamp`), `wander` and eye lights, audio mix, structures
+(`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `structure scale`,
+`snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
 switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
 `key jitter`, `stair rules`, `queue freeze`). Run `flythrough --keys` to see the complete live tree.
 
-The HUD's entities row reads `entities <n>/64 parts <m>/512 over <k> pool <used>/<total> KB`
-(plus `tick <us>` and `wander` when active). Library rigs with a `body` line tick at 60 Hz (at
+The HUD's entities row reads `entities <n>/512 parts <m>/2048 over <k> pool <used>/<total> KB`
+(`total` = `32768 KB`, plus `tick <us>` and `wander` when active). Library rigs with a `body` line tick at 60 Hz (at
 most 8 ticks/frame): ground bodies (`walker`) stand and fall on floors; surface bodies (`spider`)
 cling to floors, walls or ceilings. With `wander` on, placed bodies pick new headings every 5 to
 15 s and sync their `walk`/`idle` clips; `--model` hot-reloads in place on save, resetting the
@@ -124,13 +126,13 @@ digits assign or swap slots. Enter placement mode via wheel, pad D-pad left/righ
 - **Entity ghost:** a lit live entity at the crosshair's first hit within 30 m (at least 3 m or
   1.5x longest extent), facing the camera and turned by `R`. Ground bodies drop to the floor;
   surface bodies attach to the aimed face and rotate around its normal. Left click, `E` or `R2`
-  places it while keeping the mode active (up to 64 entities).
+  places it while keeping the mode active (up to 512 entities).
 - **Structure ghost:** a coarse voxel copy inside a bounding-box frame (voxel-for-voxel up to 64
   voxels/side, downsampled beyond that), placed away from the camera. `snap ground` drops the base
   to the lowest ground hit across an up-to-8x8 column lattice; `snap free` (`F`) places directly at
-  the aim hit or 30 m out. `R` turns 90 degrees. Left click or `E` stamps through the server
-  (clearing the box plus 1 m margin first when `clear box` is on; nonresident chunks stamp as they
-  arrive). The castle builds asynchronously on first selection; boxes exceeding the 1024-voxel
+  the aim hit or 30 m out. `R` turns 90 degrees. Left click or `E` either stamps through the server
+  (`place as stamp`, clearing the box plus 1 m margin first when `clear box` is on; nonresident
+  chunks stamp as they arrive) or places a ray-pickable entity copy (`place as prop`). The castle builds asynchronously on first selection; boxes exceeding the 1024-voxel
   edit limit (including the 1 m margin) are refused with a red notice. Judge large structures on
   `--source outdoor --time 12:00`.
 
@@ -171,29 +173,33 @@ executable; dev builds fall back to `apps/flythrough/assets`. `--materials`, `--
 ## Flags
 
 Run `flythrough --help` for the complete list of flags, valid values and defaults (generated from
-`apps/flythrough/src/cli/table.rs`). Flags are grouped into eleven sections:
+`apps/flythrough/src/cli/table.rs`). Flags are grouped into thirteen sections:
 
 | Group | What it controls | Representative flags |
 |-------|------------------|----------------------|
-| Run | Execution, output size, frame cap, headless stills, offline takes, paths, reports, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--headless`, `--still-at`, `--take`, `--path`, `--path-mode`, `--report`, `--profile`, `--adapter`, `--profiler-dump` |
-| Session | Save/replay logs and native vs Wasm logic host | `--save`, `--replay`, `--logic` |
-| World | Scene source, spawns, terrain, trees, woods, far field, castle | `--source`, `--level`, `--spawn`, `--shot`, `--trees`, `--woods`, `--far-field`, `--castle`, `--sky`, `--time`, `--moon-phase`, `--day-length` |
-| Look | Upscaler, render scale, look preset, bloom, water reflections, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--water-reflection`, `--aerial`, `--mist`, `--voxel-color` |
-| Lighting | Headlamp, shadows, entities, `.rig`/`.vox`/materials reload, exposure | `--lamp`, `--entity-sun-shadow`, `--entities`, `--model`, `--clip`, `--materials`, `--vox`, `--watch-shaders`, `--exposure` |
-| Light store and queue | Bake slice, bake thread, store capacity, pre-roll, settled start | `--bake-slice`, `--bake-thread`, `--settled-start`, `--pre-roll`, `--mirror-pack` |
-| Audio | Sound device, acoustic profile, room mix | `--audio`, `--acoustics`, `--audio-mix` |
-| Loading | Loading screen and initial wait | `--loading-screen` |
-| Render settings | Direct overrides of `RenderSettings` fields | `--profile`, `--filter` |
+| Run | Help/key/library queries, seed, output size, frame cap, pacing, stills, offline takes, streaming budgets, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--pace`, `--dig-at`, `--sync-ms`, `--workers`, `--mirror-pack`, `--residency`, `--still`, `--still-at`, `--still-dir`, `--settled-start`, `--settle-far`, `--take`, `--profiler-dump` |
+| Session | Headless mode, adapter pick, HUD, save/replay logs, logic host, camera paths, reports, tester mode, gamepad | `--headless`, `--adapter`, `--hud`, `--save`, `--replay`, `--logic`, `--path`, `--path-mode`, `--report`, `--tester`, `--pad` |
+| World | Scene source, bounded level/room, named shots/poses, walk/glide start, vault and castle | `--source`, `--level`, `--room`, `--shot`, `--pose`, `--walk`, `--glide`, `--vault`, `--castle`, `--castle-shot` |
+| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, aerial haze, mist, water reflections, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--aerial`, `--mist`, `--water-reflection`, `--entity-sun-shadow` |
+| Look | Look preset, debug views, cutaway, internal scale, upscaler, jitter and voxel colour layers | `--look`, `--far-normal`, `--view`, `--translucent-layers`, `--cutaway`, `--internal-scale`, `--upscaler`, `--sharpen`, `--jitter-phases`, `--color-speckle`, `--color-drift`, `--color-ramp`, `--color-grain` |
+| Lighting | Headlamp, probe bounce, spatial filter, dynamic lights, placed entities/wander and exposure | `--lamp`, `--lamp-bounce`, `--filter`, `--light-floor`, `--lights`, `--entities`, `--entities-walk`, `--exposure` |
+| Light store and queue | Bake slice, bake thread, store capacity, pre-roll mode and pre-roll drain | `--bake-slice`, `--bake-thread`, `--pre-roll`, `--pre-roll-drain` |
+| Model viewer and assets | `.rig` viewer, live WGSL shader watch, material file, `.vox` startup stamps and asset folders | `--model`, `--clip`, `--watch-shaders`, `--materials`, `--vox`, `--vox-clear`, `--library-dir`, `--structures-dir` |
+| Audio | Sound device, acoustic profile and room mix | `--audio`, `--acoustics`, `--flat-mix`, `--direct-delay` |
+| Loading | Loading screen toggle during startup and in-process rebuilds | `--loading-screen` |
+| Diagnostics | Stepped pre-roll, loading slice and targeted flight/far-field readings | `--load-slice`, `--pre-roll-stepped`, `--far-read`, `--mode-text` |
+| Render settings | Named quality profiles, `--settings` dump, bake tiers and dual-filter bloom | `--settings`, `--profile`, `--bake-tiers`, `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength` |
 | Inspector | Loopback control socket for agents and `svet-editor` | `--inspect [ADDR]` |
-| Diagnostics | Targeted headless readings and debug overlays | `--view`, `--cutaway`, `--far-read`, `--mode-text` |
 
 Common invocations:
 
 ```sh
-# Headless still after loading and baking settle
+# Headless still after loading and baking settle (writes PNGs under target/stills/)
 cargo run --release -p flythrough -- --source outdoor --time 15:00 \
-  --headless --settled-start --still-at 60 --still-out out.png
+  --headless --settled-start --still-at 60 --still-dir target/stills
+```
 
+```sh
 # Inspect a .rig model with live hot-reload
 cargo run --release -p flythrough -- --source showcase \
   --model apps/flythrough/assets/entities/spider/spider.rig --clip walk
@@ -364,6 +370,7 @@ Arguments after `--` pass through to `cargo run --release -p flythrough --exampl
 | `--exposure auto\|E` | Exposure [manual 10] |
 | `--size WxH` | Render size [1280x720] |
 | `--loops N`, `--seconds S` | Clip passes or duration [1 loop] |
+| `--walk` | Advance the entity along the floor by the clip's `stride` instead of marching in place |
 | `--settle N`, `--warmup N` | Settle frames per pose and initial warmup [16, 64] |
 
 A loop is seamless when `ticks * fps / rate` is an integer; the example warns otherwise.
@@ -371,8 +378,9 @@ A loop is seamless when `ticks * fps / rate` is an integer; the example warns ot
 `scripts/record-screen.sh` captures a live windowed session with `gpu-screen-recorder` and hands
 the video to `record-clip.sh --input`. It counts down via expiring notifications (`--countdown 6`,
 `--quiet 3`), dismisses pending notifications with `makoctl`, records `--seconds` (10) from
-`--monitor NAME`, never moves or focuses windows, and forwards `--format`, `--width`, `--fps`,
-`--crop`, `--colors`, `--crf` (plus `--keep-raw` and `--dry-run`).
+`--monitor NAME` (pass `--audio` to capture the default output device's sound as AAC), never moves
+or focuses windows, and forwards `--format`, `--width`, `--fps`, `--crop`, `--colors`, `--crf`
+(plus `--keep-raw` and `--dry-run`).
 
 ## Shooting the README's images
 
@@ -396,6 +404,8 @@ node scripts/shoot-images.mjs --check             # re-render and compare agains
 | Option | Does |
 |--------|------|
 | `--only ID,..` | Shoot selected rows only |
+| `--candidates` | Render each row's `candidates` flag sets into `target/shots/candidates/` and tile labelled comparison sheets |
+| `--takes` | Render `kind: "take"` offline 60 fps path showcase entries via `--take` into `~/Work/svet-showcase/<date>/<id>.mp4` (ADR-0120; combine with `--only ID`) |
 | `--print ID` | Print the clear, render and encode commands and exit |
 | `--check` | Re-render into `target/shots/check/`, compare 8 x 8 cell means (> 4/255 channel diff) against each row's `tolerance`, and exit 1 if any judged row exceeds it |
 | `--no-build` | Reuse existing release binaries |

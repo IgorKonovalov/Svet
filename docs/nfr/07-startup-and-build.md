@@ -579,6 +579,8 @@ The whole log is `~/Work/svet-soak-logs/<date>.log`; the ranking is `<date>-time
 |---|---|---|---|---|
 | 2026-12-06 | 4efd63bb | 148, 141, 7 | 3922 s | 0.00, 2.86 |
 | 2026-12-13 | 2a9c6c4c | 185, 167, 18 | 7394 s | 8.01, 1.99 |
+| 2026-12-16 | 9bf69819 | 163, 150, 13 (3 timed out) | 7105 s | — |
+| 2026-12-20 | 02ce173b | 174, 171, 3 | 6196 s | — |
 
 Failed on 2026-12-06: `gpu_outdoor`'s `a_source_switch_leaves_nothing_behind`,
 `a_source_switch_leaves_nothing_behind_in_60_frames`,
@@ -597,6 +599,17 @@ Failed on 2026-12-13: the goldens `bloom_floor_hall`, `bloom_rich_hall`, `castle
 `the_underground_eye_reads_no_sky`; `gpu_wobble`'s `the_far_moves_no_worse_than_the_before`;
 `svet-render`'s `gpu_sun::a_dig_at_depth_holds_no_light_over_its_landing`. The soak chore that
 takes them is in `docs/backlog.md` ("Soak tests red on main").
+
+Failed on 2026-12-20 (`02ce173b`, `171/174` passed in `6195.8 s`, `409.0 min` serial):
+`flythrough::gpu_castle_golden::castle_sun_nave_golden` (`59.1042 %` pixels differ, `45.98 s`),
+`flythrough::gpu_outdoor::flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (`1.19 %`
+vs `1.15 %` on `A dig 1`, `402.82 s`), and
+`flythrough::gpu_wobble::the_defaults_hold_still_at_rest_and_the_far_holds` (`fly 180`/`fly 20`
+`far +30` rest margin, `841.52 s`). **Re-verified on 2026-12-25 (`main` @ `fdafa4f8`, lavapipe
+`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock, Ryzen 9 5900HS uncapped):** all **3/3
+PASS** (`castle_sun_nave_golden` **`14.928 s`**, `flicker::a_fresh_hole_holds_its_value_until_its_light_lands`
+**`452.940 s`**, `gpu_wobble::the_defaults_hold_still_at_rest_and_the_far_holds` **`590.706 s`**,
+`0` failures remaining).
 
 ## The grown items' build at load (Plan 0122)
 
@@ -618,6 +631,16 @@ encode/parse **0 ms** (skipped), map **1 138 ms** (1 126–1 158), place **9 ms*
 **1 535 ms** total, vs **1 758 ms** with `--castle-out` (generate 397, encode 128 for 191.9 MB
 `.vox`, parse 136, map 1 092, place 5 — eliminating 264 ms and 192 MB on default `--castle`
 startup). Full figures: [Plan 0150's readings log](../plans/logs/0150.md).
+
+**Plan 0159 (`d5c6971b`, 2026-12-21, Ryzen 9 5900HS uncapped, release, zero GPU lock;
+[Plan 0159's readings log](../plans/logs/0159.md)):** expanded 80-item multi-species library
+(`build_classes(1, 4, true)`) builds in **`678.1 ms` median** (`677.6-680.1 ms`, **met** `< 1.5 s`
+plan bar and `< 3.0 s` §7 line).
+
+**Plan 0185 (`980dc187`, 2026-12-22, Ryzen 9 5900HS uncapped, release, exclusive perf lock;
+[Plan 0185's readings log](../plans/logs/0185.md)):** `ruins::shared_layers` (27 canyon flora
+items) builds in **`146.17 ms`** parallel across up to 8 workers (`285.90 ms` 1-thread; warm cache
+hit **`0.008 µs`**, **met** `< 150 ms`).
 
 ## The far field's start and fill (Plan 0139)
 
@@ -732,3 +755,14 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
   each), `gpu_night` 11/11 passed (heavier 72-frame FSR 2 spread check marked
   `#[ignore = "soak"]`; warm tests `5.930–9.680 s <= 10 s`), `gpu_shader_portability` 3/3 passed
   (`0.613–1.287 s`, MSL 2.4 `47` entry points).
+
+## macOS Metal Naga MSL 2.4 portability check (Plan 0175) and ADR-0136 note
+
+- **Offline Naga MSL 2.4 portability (`afeb881a`, 2026-12-21, Ryzen 9 5900HS, exclusive lavapipe;
+  [`docs/plans/logs/0175.md`](../plans/logs/0175.md)):** translating every shader entry point to
+  MSL 2.4 and verifying Metal's 31-buffer-slot cap adds **`0.534 s`** (`gpu_shader_portability`
+  **`1.207 s`** total, **met** `< 1.5 s`). Live `macos-latest` GitHub Actions wall time remains
+  pending verification in `docs/backlog/tooling-and-process.md`.
+- **Discrete GPU gate ([ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md),
+  2026-12-25):** RADV RENOIR startup/jump timing gates are retired alongside §2's iGPU frame-time
+  gate; historical RENOIR numbers above remain preserved for reference.
