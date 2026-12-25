@@ -411,7 +411,7 @@ fn frame_flags() -> Vec<Flag<Args>> {
             "fsr2 (default) at --scale with sharpening --sharpen, or off at scale 1 with no jitter",
             |a: &mut Args, v| {
                 if v.text == "own" {
-                    return Err(flythrough::cli::gone_since_0102("--upscaler own"));
+                    return Err("--upscaler takes off or fsr2, not own".to_owned());
                 }
                 a.upscaler = v.word(&[("fsr2", "fsr2"), ("off", "off")], "fsr2 or off")?;
                 Ok(())
@@ -534,10 +534,6 @@ fn light_flags() -> Vec<Flag<Args>> {
                 });
                 Ok(())
             },
-        ),
-        Flag::refused(
-            flythrough::cli::GONE_SINCE_0136,
-            flythrough::cli::gone_since_0136,
         ),
     ]
 }

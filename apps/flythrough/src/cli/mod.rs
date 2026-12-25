@@ -30,8 +30,8 @@
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
 //! [--audio] [--audio-debug] [--room METRES] [--room-line] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
-//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off] [--lamp-toggle N]
-//! [--lamp-kelvin K|white] [--fade-reading]
+//! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off]
+//! [--lamp-kelvin K|white]
 //! [--filter on|off] [--light-radius N]
 //! [--lamp-bounce on|off] [--probe-spacing N]
 //! [--internal-scale 1|1.5|2] [--sharpen S] [--upscaler off|fsr2] [--pan DEG_PER_S]
@@ -119,9 +119,7 @@
 //! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
 //! samples); `--ore-kinds one` keeps the cave's ore in one row (by default its veins are dim,
 //! ore or beacon, `cave::OreKinds`); the menu's `ore pulse` pulses its emission scale (the probe volume sees the ore at the pulse's
-//! average); `--lamp on` turns the headlamp on (off by default); `--fade-reading` (headless) digs five times
-//! along the camera ray, lets the light settle with the lamp off and then on, switches it off
-//! and prints how the screen centre's light fades, by source (see [`FadeSample`]);
+//! average); `--lamp on` turns the headlamp on (off by default);
 //! with `--view steps` and `--frames`, the exit prints the lamp shadow rays' cost too;
 //! `--filter off` shows the temporal pass's accumulation unfiltered;
 //! `--light-radius N` sets the chunks around the camera whose emitters light the frame
@@ -278,6 +276,7 @@ use svet_world::stream::Residency;
 
 mod color;
 pub mod flags;
+#[cfg(feature = "flight-trace")]
 mod flight;
 mod light;
 mod loading;
@@ -290,10 +289,8 @@ pub(crate) mod settings;
 mod still;
 pub mod table;
 
-pub use flags::{
-    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, gone_since_0057, gone_since_0102,
-    gone_since_0136, help, lighting_flags,
-};
+pub use flags::{help, lighting_flags};
+#[cfg(feature = "flight-trace")]
 pub(crate) use flight::FlightArgs;
 pub(crate) use light::beacon_share_draw;
 pub use light::{DEFAULT_LAMP_KELVIN, LampColor};
@@ -353,16 +350,9 @@ pub struct LightingArgs {
     /// `--beacon-share P`: the percent of veins drawing the beacon kind under three kinds; 5 by
     /// default (`crate::cave::OreKinds::THREE_SHARES`).
     pub(crate) beacon_share: f32,
-    /// `--lamp-toggle N`: switch the lamp every `N` frames, as `F7` does, timing the probe
-    /// passes inside and outside the light-change windows the switches open.
-    pub(crate) lamp_toggle: Option<u32>,
     /// `--lights N`: start with `N` white list lights on a ring around the spawn's eye
     /// (`lights::TestLights::ring`); 0 by default.
     pub(crate) lights: u32,
-    /// `--fade-reading`: dig into the rock ahead, settle the ore light with the lamp off,
-    /// then the lamp light with it on, switch it off and print how each light source at the
-    /// screen centre fades (see `run::fade::FadeSample`).
-    pub(crate) fade_reading: bool,
     /// `--exposure auto|E`: a manual exposure, or `None` for auto (the default).
     pub(crate) exposure: Option<f32>,
     /// `--adaptation eye|symmetric|instant`: the auto exposure's preset (eye by default).
@@ -457,10 +447,6 @@ pub struct BakeArgs {
     /// the HUD's queue row, and no angle weights), and at its first live step the census of
     /// its listing (`svet_render::bake::BakeQueue::listing_census`, the `bake queue census:` line).
     pub(crate) queue_census: bool,
-    /// `--queue-rule-reading`: the live queue counts the GPU jobs it opens for chunks its zero
-    /// rule would answer at that opening, by what kept the rule from them
-    /// (`svet_render::bake::RuleMissed`), on the `bake queue:` line and in `run.json`'s `queue`.
-    pub(crate) queue_rule_reading: bool,
     /// `--dig-reach on|off`: whether a dig that touched lit bricks re-bakes the chunks within the
     /// light radius (ring 3; on by default).
     pub(crate) dig_reach: bool,
@@ -472,9 +458,6 @@ pub struct BakeArgs {
     /// `--apply-mib N`: the MiB a frame applies of the bake thread's write lists at most, 1 to
     /// 16 (`svet_render::LightStoreMut::set_apply_cap`; default `svet_render::bake::DEFAULT_APPLY_CAP`).
     pub(crate) apply_mib: usize,
-    /// `--read-missing`: while a dig's rings 1 and 2 wait, the store's no-value count is read back
-    /// each frame (blocking) for the `dig settled:` line.
-    pub(crate) read_missing: bool,
     /// `--pre-roll-drain SECONDS`: from the first drawn frame the camera is held still and the
     /// live queue bakes at `PRE_ROLL_DRAIN_MS` a frame until it is idle (no job, no coarse chunk) or
     /// `SECONDS` have passed, then the budget returns to `budget` (a testbed lever for a look at
@@ -638,9 +621,6 @@ pub struct Args {
     pub(crate) far_draw: bool,
     /// `--settle-far`: `--settled-start` that also waits for every clip level's ball.
     pub(crate) settle_far: bool,
-    /// `--far-read`: the far field's reading and its first frame.
-    #[cfg(feature = "far-read")]
-    pub(crate) far_read: Option<crate::run::far_read::FarRead>,
     /// `--hud`: start with the stats HUD shown.
     pub(crate) hud: bool,
     /// `--census`: print the brick census on exit.
@@ -722,6 +702,7 @@ pub struct Args {
     pub(crate) bake: BakeArgs,
     pub(crate) loading: LoadingArgs,
     /// `--flight-trace` and `--exit-after` (`run::flight_trace`).
+    #[cfg(feature = "flight-trace")]
     pub(crate) flight: FlightArgs,
 }
 
@@ -893,7 +874,6 @@ impl Args {
         m.leaf_shadow = self.outdoor.leaf_shadow;
         m.media = self.media();
         self.color_modes(&mut m);
-        m.dump_black = self.outdoor.dump_black;
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
         m.light_cap = self.light_cap;
         // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and

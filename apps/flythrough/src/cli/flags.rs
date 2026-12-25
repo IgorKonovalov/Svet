@@ -43,65 +43,6 @@ pub(crate) struct Given {
     pub(crate) far_field: Option<bool>,
 }
 
-/// Refuses a flag that chose the per-face table, the reference or a cut: the binary has no such
-/// light, the live queue's store is the only one (ADR-0046), so the flag is an error rather than
-/// ignored, and an old runner script fails loudly instead of measuring the wrong light.
-pub(crate) fn gone_since_0059(flag: &str) -> String {
-    format!(
-        "{flag} is gone since Plan 0059: the per-face table, the reference and the cuts were \
-         deleted, and the light is the live queue's store (ADR-0046)"
-    )
-}
-
-/// The refusal of the steady spike's flags and the screen path's: emissive light is read from
-/// the store.
-pub fn gone_since_0057(flag: &str) -> String {
-    format!("{flag} is gone since Plan 0057: emissive light is read from the store (ADR-0046)")
-}
-
-/// The flags Plan 0057 removed, refused by the fly-through and its examples alike.
-pub const GONE_SINCE_0057: &[&str] = &[
-    "--steady",
-    "--cache-read",
-    "--sampler",
-    "--emissive-history",
-    "--emissive-guard",
-    "--reuse-m-cap",
-];
-
-/// The flags Plan 0059 removed.
-const GONE_SINCE_0059: &[&str] = &[
-    "--light",
-    "--cut",
-    "--show",
-    "--reference",
-    "--bake-file",
-    "--queue-file",
-    "--bake-radius",
-    "--blend",
-    "--preload",
-    "--preload-claim",
-];
-
-/// The refusal of the engine's own upscaler's flags (`--jitter`, `--upscaler own`).
-pub fn gone_since_0102(flag: &str) -> String {
-    format!(
-        "{flag} is gone since Plan 0102: the engine's own upscaler is removed (ADR-0086); \
-         --upscaler takes off or fsr2"
-    )
-}
-
-/// The flags Plan 0102 removed, refused by the fly-through and its examples alike.
-pub const GONE_SINCE_0102: &[&str] = &["--jitter"];
-
-/// The refusal of `--lighting`, the flag Plan 0136 removed, in the fly-through and its examples.
-pub fn gone_since_0136(flag: &str) -> String {
-    format!(
-        "{flag} is gone since Plan 0136: the lighting runs at the render resolution (ADR-0113); --internal-scale lowers both"
-    )
-}
-pub const GONE_SINCE_0136: &[&str] = &["--lighting"];
-
 /// The lighting rows the fly-through and its examples share, writing the [`LightingArgs`]
 /// that `part` reaches in `T`.
 pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<Flag<T>> {
@@ -385,7 +326,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--report"],
             "DIR",
-            "write DIR/run.json at exit (with --path or --queue-rule-reading)",
+            "write DIR/run.json at exit (with --path)",
             |p: &mut Parsing, v| {
                 p.args.report = Some(v.text.into());
                 Ok(())
@@ -580,9 +521,6 @@ fn look_flags() -> Vec<Flag<Parsing>> {
             "off|fsr2",
             "the upscaler",
             |p: &mut Parsing, v| {
-                if v.text == "own" {
-                    return Err(gone_since_0102("--upscaler own"));
-                }
                 p.args.look.upscaler = Some(v.named(hud::UpscalerMode::from_name, "off or fsr2")?);
                 Ok(())
             },
@@ -633,15 +571,6 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         ),
         super::light::ore_kinds_flag(),
         Flag::value(
-            &["--lamp-toggle"],
-            "N",
-            "switch the lamp every N frames",
-            |p: &mut Parsing, v| {
-                p.args.light.lamp_toggle = Some(v.parse_if(|n: &u32| *n > 0, "a frame count")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--lights"],
             "N",
             "start with N list lights on a 3 m ring around the spawn",
@@ -662,17 +591,10 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--entities-walk"],
             "on|off",
-            "the wander starts, as the menu's wander sets it: every body wanders, the built-in walkers walk their circle (off)",
+            "the wander starts, as the menu's wander sets it: every body wanders (off)",
             |p: &mut Parsing, v| {
                 p.args.entities_walk = v.on_off()?;
                 Ok(())
-            },
-        ),
-        Flag::switch(
-            &["--fade-reading"],
-            "dig, settle, switch the lamp off and print the fade",
-            |p: &mut Parsing| {
-                p.args.light.fade_reading = true;
             },
         ),
         Flag::value(
@@ -769,27 +691,6 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-    ]
-}
-
-/// The light store's and the live queue's rows after the queue's own.
-fn bake_tail_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::switch(
-        &["--read-missing"],
-        "read the store's no-value count while a dig waits",
-        |p: &mut Parsing| {
-            p.args.bake.read_missing = true;
-        },
-    )]
-}
-
-/// The removed flags, each refused with its message; `--help` lists none.
-fn removed_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::refused(GONE_SINCE_0057, gone_since_0057),
-        Flag::refused(GONE_SINCE_0059, gone_since_0059),
-        Flag::refused(GONE_SINCE_0102, gone_since_0102),
-        Flag::refused(GONE_SINCE_0136, gone_since_0136),
     ]
 }
 
@@ -925,7 +826,6 @@ pub(crate) fn table() -> Table<Parsing> {
                 bake_flags()
                     .into_iter()
                     .chain(super::queue_flags::queue_flags())
-                    .chain(bake_tail_flags())
                     .collect(),
             ),
         },
@@ -940,10 +840,6 @@ pub(crate) fn table() -> Table<Parsing> {
     ];
     sections.splice(3..3, super::outdoor::sections());
     sections.extend(super::settings::late_sections());
-    sections.push(Section {
-        title: "Removed",
-        flags: removed_flags(),
-    });
     Table {
         usage: "flythrough [FLAGS]: the engine's testbed (the flags and keys are documented on \
                 `flythrough::cli`)",

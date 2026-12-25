@@ -219,48 +219,49 @@ fn a_consumer_prefab_has_far_copies() {
     }
     let [lo, hi] = flythrough::trees::tree_box();
     let plants = source.planted().plants(lo, hi);
-    let plant = plants
-        .iter()
-        .find(|p| p.item as usize == fi)
-        .expect("a fir is planted");
-    let copy = f.far_copy(2, plant.rot).expect("a level-2 copy");
-    let [clo, chi] = copy.cell_box(2, plant.at.0);
-    let at = ClipCoord::of_chunk(2, plant.at.chunk());
-    let mut out = Chunk::default();
-    assert_eq!(
-        source.coarse_chunk(at, svet_world::lod::MipRule::Half, &mut out),
-        ClipFill::Cells
-    );
-    let others: Vec<[[i32; 3]; 2]> = plants
-        .iter()
-        .filter(|p| *p != plant)
-        .filter_map(|p| {
-            Some(
-                items[p.item as usize]
-                    .far_copy(2, p.rot)?
-                    .cell_box(2, p.at.0),
-            )
-        })
-        .collect();
-    let base = at.chunk.0.map(|v| v * 64);
     let mut checked = 0;
-    for z in clo[2]..=chi[2] {
-        for y in clo[1]..=chi[1] {
-            for x in clo[0]..=chi[0] {
-                let c = [x, y, z];
-                let Some(m) = copy.view().get([0, 1, 2].map(|k| c[k] - clo[k])) else {
-                    continue;
-                };
-                let l = [0, 1, 2].map(|k| c[k] - base[k]);
-                let shared = others
-                    .iter()
-                    .any(|[a, b]| (0..3).all(|k| a[k] <= c[k] && c[k] <= b[k]));
-                if shared || l.iter().any(|v| !(0..64).contains(v)) {
-                    continue;
+    for plant in plants.iter().filter(|p| p.item as usize == fi) {
+        let copy = f.far_copy(2, plant.rot).expect("a level-2 copy");
+        let [clo, chi] = copy.cell_box(2, plant.at.0);
+        let at = ClipCoord::of_chunk(2, plant.at.chunk());
+        let mut out = Chunk::default();
+        assert_eq!(
+            source.coarse_chunk(at, svet_world::lod::MipRule::Half, &mut out),
+            ClipFill::Cells
+        );
+        let others: Vec<[[i32; 3]; 2]> = plants
+            .iter()
+            .filter(|p| *p != plant)
+            .filter_map(|p| {
+                Some(
+                    items[p.item as usize]
+                        .far_copy(2, p.rot)?
+                        .cell_box(2, p.at.0),
+                )
+            })
+            .collect();
+        let base = at.chunk.0.map(|v| v * 64);
+        for z in clo[2]..=chi[2] {
+            for y in clo[1]..=chi[1] {
+                for x in clo[0]..=chi[0] {
+                    let c = [x, y, z];
+                    let Some(m) = copy.view().get([0, 1, 2].map(|k| c[k] - clo[k])) else {
+                        continue;
+                    };
+                    let l = [0, 1, 2].map(|k| c[k] - base[k]);
+                    let shared = others
+                        .iter()
+                        .any(|[a, b]| (0..3).all(|k| a[k] <= c[k] && c[k] <= b[k]));
+                    if shared || l.iter().any(|v| !(0..64).contains(v)) {
+                        continue;
+                    }
+                    checked += 1;
+                    assert_eq!(at_cell(&out, l), m, "cell {c:?}");
                 }
-                checked += 1;
-                assert_eq!(at_cell(&out, l), m, "cell {c:?}");
             }
+        }
+        if checked > 10 {
+            break;
         }
     }
     assert!(checked > 10, "{checked} cells of the fir's copy checked");
@@ -345,64 +346,6 @@ fn hill_roots_never_float() {
     }
     assert!(columns > 10_000, "{columns} root columns");
     assert_eq!(violations, 0);
-}
-
-/// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under `--woods first`:
-/// Plan 0116's small-tree planting, re-pinned for the ground clump at roughness 0 (Plan 0115
-/// Phase 4) and for the conical spruce sapling tuning and blue-spruce palette remaps (Plan
-/// 0159 Phase 4).
-const FIRST_WOODS: [([i32; 3], u64); 32] = [
-    ([-2, 8, 8], 0x62d3_a66e_2727_9e25),
-    ([-2, 8, 9], 0x288b_410c_8888_50c5),
-    ([-2, 9, 8], 0xaaaa_208f_52db_b703),
-    ([-2, 9, 9], 0x0796_5c42_d203_33ee),
-    ([-2, 10, 8], 0x7053_b0ff_bf25_62b8),
-    ([-2, 10, 9], 0xda4c_c559_e0e6_ab25),
-    ([-2, 11, 8], 0x0d41_c56a_23e3_057e),
-    ([-2, 11, 9], 0x4494_c31d_0eec_524b),
-    ([-1, 8, 8], 0xca79_ea2e_aa94_67fc),
-    ([-1, 8, 9], 0x292b_d74c_8c7d_d134),
-    ([-1, 9, 8], 0x0936_15dd_4136_e616),
-    ([-1, 9, 9], 0x3649_5350_a9bf_e2df),
-    ([-1, 10, 8], 0xf59f_26e9_5687_25a1),
-    ([-1, 10, 9], 0x3708_6e35_2933_042d),
-    ([-1, 11, 8], 0x78fb_5a7d_f187_6a67),
-    ([-1, 11, 9], 0xe3d8_c2b3_e980_1662),
-    ([0, 8, 8], 0x7365_a441_4ff0_585d),
-    ([0, 8, 9], 0xb2be_bf0c_a573_7073),
-    ([0, 9, 8], 0x8d95_8e9c_2f93_fe22),
-    ([0, 9, 9], 0x36cd_3b91_408d_9335),
-    ([0, 10, 8], 0xe610_ffb7_a084_ad0b),
-    ([0, 10, 9], 0x829a_ca11_7cfd_d913),
-    ([0, 11, 8], 0xe2b8_838c_6ce0_2b4c),
-    ([0, 11, 9], 0xd200_8815_21ae_c680),
-    ([1, 8, 8], 0xf1ba_171d_79fd_5b8d),
-    ([1, 8, 9], 0xe196_47ab_7360_5f2b),
-    ([1, 9, 8], 0x68d9_4ff9_5a51_621b),
-    ([1, 9, 9], 0x81b6_cd1f_e829_ec74),
-    ([1, 10, 8], 0xfb6b_7360_1cc7_30ba),
-    ([1, 10, 9], 0x6e26_3ebd_bf5b_7a46),
-    ([1, 11, 8], 0x823d_91f9_86a5_9595),
-    ([1, 11, 9], 0x856e_a0c7_0ee7_6f60),
-];
-
-/// `--woods first` is deterministic byte for byte: every chunk of the block over the forest
-/// spawn hashes to its pinned value.
-#[test]
-fn the_first_woods_are_plan_0116s() {
-    let source = ForestSource::woods(
-        OutdoorSource::new(1),
-        TreeDensity::Forest,
-        Woods::First,
-        4,
-        Vec::new(),
-    );
-    let ext = forest_block(&source);
-    let got = generate(&source, &ext.coords());
-    assert_eq!(got.len(), FIRST_WOODS.len());
-    for (c, h) in FIRST_WOODS {
-        assert_eq!(got[&ChunkCoord(c)], h, "chunk {c:?}");
-    }
 }
 
 /// The grown items' skeletons, rasterised sparse and dense, give equal prefabs: Plan 0116's

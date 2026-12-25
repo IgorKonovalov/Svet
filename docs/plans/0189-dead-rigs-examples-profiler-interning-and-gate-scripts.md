@@ -1,6 +1,6 @@
 # 0189: Dead rigs, examples, profiler interning and gate scripts
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0054, ADR-0077, ADR-0126
@@ -80,7 +80,7 @@ pub struct ScopeMeta {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Gate `flight-trace`, cut expired rigs & fix `F9` / `gpu_far_field` | dev | not started |
+| 1: Gate `flight-trace`, cut expired rigs & fix `F9` / `gpu_far_field` | dev | done |
 | 2: Delete dead `examples/`, `aliasing.rs`, `gpu_strip.rs` & `mod reading` | dev | not started |
 | 3: Intern puffin scopes, cut editor allocs, split `app.rs` & slim `tester` | dev | not started |
 | 4: Fix `loc.mjs`, `test-changed.mjs` `crossReads` & `ci-cheap.mjs` speed | dev | not started |

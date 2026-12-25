@@ -147,7 +147,7 @@ pub enum Act {
     Turn,
     /// Removes the placed entity under the crosshair.
     RemoveAimed,
-    /// The wander on or off: the bodies wander, the built-in walkers walk their circle.
+    /// The wander on or off: every body wanders.
     WalkersWalk,
     /// The walkers' eye lights on or off.
     EyeLights,

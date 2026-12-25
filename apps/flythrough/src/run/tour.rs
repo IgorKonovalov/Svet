@@ -42,8 +42,6 @@ impl Run {
 
     /// Writes `--report`'s `run.json`: what ran, on which adapter, and the recorder's frame
     /// times; `failed` when the session ended on an error.
-    /// With no path (`--report` under `--queue-rule-reading`) the scene, path and mode read
-    /// `none` and the frame times are not recorded: the report carries the queue's object.
     pub(crate) fn write_report(&self) {
         let Some(dir) = &self.args.report else {
             return;

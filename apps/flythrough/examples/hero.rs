@@ -41,10 +41,7 @@
 use std::path::PathBuf;
 
 use flythrough::cli::table::{Flag, Section, Table};
-use flythrough::cli::{
-    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, LightingArgs, gone_since_0057,
-    gone_since_0102, gone_since_0136, lighting_flags,
-};
+use flythrough::cli::{LightingArgs, lighting_flags};
 use flythrough::showcase::{SHOTS, Shot};
 use svet_render::{
     Camera, GpuWorld, LightSettings,
@@ -223,13 +220,10 @@ fn camera_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The hero's flag table: its own rows, the fly-through's shared lighting rows and its
-/// refusals (`flythrough::cli::table`).
+/// The hero's flag table: its own rows and the fly-through's shared lighting rows
+/// (`flythrough::cli::table`).
 fn table() -> Table<Parsing> {
-    let mut light = lighting_flags(|p: &mut Parsing| &mut p.args.light);
-    light.push(Flag::refused(GONE_SINCE_0057, gone_since_0057));
-    light.push(Flag::refused(GONE_SINCE_0102, gone_since_0102));
-    light.push(Flag::refused(GONE_SINCE_0136, gone_since_0136));
+    let light = lighting_flags(|p: &mut Parsing| &mut p.args.light);
     Table {
         usage: "hero [FLAGS]: renders the README's still (see the example's doc comment)",
         sections: vec![
@@ -629,11 +623,7 @@ mod tests {
         assert_eq!(d.look, flythrough::LookPreset::DEFAULT);
         let native = parse(&["--internal-scale", "1"]).unwrap();
         assert!(!native.fsr2());
-        assert!(
-            parse(&["--jitter", "off"])
-                .err()
-                .is_some_and(|e| e.contains("Plan 0102"))
-        );
+        assert!(parse(&["--jitter", "off"]).is_err());
         // Each shot keeps its manual exposure; `--exposure auto` is the eye.
         for s in SHOTS {
             let one = parse(&["--shot", s.name]).unwrap();

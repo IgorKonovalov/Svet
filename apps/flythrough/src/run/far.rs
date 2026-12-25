@@ -1,9 +1,8 @@
 //! The far field in the fly-through (ADR-0028, ADR-0095): the clip levels streamed around the
 //! eye with the near chunks (`ClipResidency` on the streamer, meshed on its workers), filling
 //! behind the first frame (`run::loading`), waited for under `--settle-far` by the settle
-//! (`run::settle`), rasterised under `--far-field on` and then the menu's `far field` cycle (on,
-//! the `levels` view, off), and the readings `--far-read` takes from the frames it names
-//! (`run::far_read`, feature `far-read`).
+//! (`run::settle`), and rasterised under `--far-field on` and then the menu's `far field`
+//! cycle (on, the `levels` view, off).
 //!
 //! The mirror's level windows scroll with the eye, so each level holds its ball wherever the
 //! eye flies; the switch distances follow the streamer's live `r_full` and `r_clip`.
@@ -20,10 +19,9 @@ pub(crate) use svet_runtime::far::{
 #[cfg(test)]
 use svet_world::lod::CLIP_LEVELS;
 
-/// `--far-field`, `--settle-far`, and `--far-read` under the feature `far-read`.
+/// `--far-field` and `--settle-far`.
 pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
-    #[allow(unused_mut, reason = "pushed to under the feature far-read")]
-    let mut flags = vec![
+    vec![
         Flag::value(
             &["--far-field"],
             "on|off",
@@ -50,10 +48,7 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
                 p.args.still.settled = true;
             },
         ),
-    ];
-    #[cfg(feature = "far-read")]
-    flags.push(super::far_read::far_read_flag());
-    flags
+    ]
 }
 
 /// The banner's far row at the start of a run under `args`: on, its levels and far limit at
@@ -260,15 +255,6 @@ impl Run {
             "far sun term: drained {} tiles, {} walks",
             sun.tiles, sun.walks
         );
-        #[cfg(feature = "far-read")]
-        if self.args.far_read.is_some() {
-            let causes = svet_render::debug::sun_term_causes(&gfx.mirror);
-            let none = svet_render::debug::SunTermCauses::default();
-            println!(
-                "far read sun drain: {}",
-                super::far_read::cause_delta(&none, &causes)
-            );
-        }
         println!(
             "far field: on, switch {switch:?}, {:?}, frame bytes {}",
             gfx.mirror.far_stats(),

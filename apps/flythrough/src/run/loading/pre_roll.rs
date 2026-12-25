@@ -105,15 +105,11 @@ impl Run {
         println!("{}", frame.threads());
         if frame.light().bake_queue().is_some() {
             let (order, withdraw) = (self.args.queue_order(), self.args.bake.queue_withdraw);
-            let (census, rule) = (
-                self.args.bake.queue_census,
-                self.args.bake.queue_rule_reading,
-            );
+            let census = self.args.bake.queue_census;
             frame.light_mut().set_bake_queue(move |q| {
                 q.order = order;
                 q.withdraw = withdraw;
                 q.census_every_opening = census;
-                q.rule_reading = rule;
             });
             self.queue.listing_due = self.args.bake.queue_census;
         }

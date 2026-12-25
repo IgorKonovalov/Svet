@@ -33,7 +33,7 @@ test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
     "clippy", "-p", "castle", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-editor", "-p", "svet-physics", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
-    "--all-targets", "--features", "flythrough/profiler,flythrough/far-read", "--", "-D", "warnings",
+    "--all-targets", "--features", "flythrough/profiler", "--", "-D", "warnings",
   ]);
 });
 
@@ -44,14 +44,14 @@ test("a_root_manifest_change_selects_the_workspace", () => {
   assert.equal(tests.indexOf("-p"), -1);
   assert.equal(tests.indexOf("-E"), -1);
   const lint = buildCommand({ metadata, files, clippy: true }).args;
-  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--features", "flythrough/wasm,flythrough/profiler,flythrough/far-read", "--", "-D", "warnings"]);
+  assert.deepEqual(lint, ["clippy", "--workspace", "--all-targets", "--features", "flythrough/wasm,flythrough/profiler", "--", "-D", "warnings"]);
 });
 
 // CI lints the fly-through's `required-features` targets (tests/profiler.rs, tests/component.rs)
 // by turning the features on; `--clippy` reads the same list, and passes only the features of
 // packages in its set (cargo refuses a `pkg/feature` of an unselected package).
 test("clippy_turns_on_ci_features_of_the_packages_in_the_set", () => {
-  assert.deepEqual(ciClippyFeatures(), ["flythrough/wasm", "flythrough/profiler", "flythrough/far-read"]);
+  assert.deepEqual(ciClippyFeatures(), ["flythrough/wasm", "flythrough/profiler"]);
   const files = new Set(["apps/tester/src/menu.rs"]);
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(pFlags(lint), ["svet-tester"]);
@@ -117,8 +117,8 @@ test("clippy_omits_flythrough_wasm_unless_wasm_logic_component_or_root_changed",
     const i = args.indexOf("--features");
     return i === -1 ? [] : args[i + 1].split(",");
   };
-  assert.deepEqual(feats(["apps/flythrough/src/main.rs"]), ["flythrough/profiler", "flythrough/far-read"]);
-  assert.deepEqual(feats(["crates/svet-render/src/lib.rs"]), ["flythrough/profiler", "flythrough/far-read"]);
+  assert.deepEqual(feats(["apps/flythrough/src/main.rs"]), ["flythrough/profiler"]);
+  assert.deepEqual(feats(["crates/svet-render/src/lib.rs"]), ["flythrough/profiler"]);
   assert.ok(feats(["crates/svet-script-wasm/src/lib.rs"]).includes("flythrough/wasm"));
   assert.ok(feats(["apps/flythrough/logic/src/lib.rs"]).includes("flythrough/wasm"));
   assert.ok(feats(["apps/flythrough/tests/component.rs"]).includes("flythrough/wasm"));

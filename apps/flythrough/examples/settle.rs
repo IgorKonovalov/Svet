@@ -427,8 +427,7 @@ impl Args {
         let up = list(&self.upscaler, &["up"]);
         assert!(
             up.iter().all(|u| u != "bridge"),
-            "{}",
-            flythrough::cli::gone_since_0102("--upscaler bridge")
+            "--upscaler bridge is removed"
         );
         let mut out = Vec::new();
         for probe_freeze in self.freezes() {

@@ -405,10 +405,100 @@ fn held_report(
     }
 }
 
-/// [`Hold`]'s report of the hit chunks with no block at the last frame: the fly-through's
-/// `--dump-black` lines ([`crate::black_dump_lines`], frame 0 on them), then per chunk the
-/// lighting pixels that hit it, its queue tracks, its streamer tier, whether the mirror holds it
-/// full, and the chunks that hold its columns from final.
+/// Which record a lighting pixel's hit reads in the store: `None` where its voxel's brick has a
+/// record, else whether its chunk holds a block (the brick then lacks a record).
+fn hit_without_record(
+    store: &svet_render::bake::Store,
+    hit: [f32; 4],
+) -> Option<(svet_world::ChunkCoord, bool)> {
+    let v = [0, 1, 2].map(|k| hit[k].floor() as i32);
+    let c = svet_world::ChunkCoord(v.map(|x| x.div_euclid(64)));
+    let Some(words) = store.block_words(c) else {
+        return Some((c, false));
+    };
+    let slot = svet_world::layout::brick_slot(v.map(|x| x.rem_euclid(64) / 8));
+    (words.get(slot).is_none_or(|&d| d == 0)).then_some((c, true))
+}
+
+/// The lighting pixels whose hit (`hits`, the frame's `light_hit_positions` read back) reads no
+/// record value in `frame`'s store (the store's `missing`, of which the chain leaves `black`
+/// unlit), grouped by the chunk they hit, nearest the eye (`view.eye`) first.
+pub fn black_dump_lines(
+    mirror: &svet_render::GpuWorld,
+    frame: &svet_render::Frame,
+    hits: &[[f32; 4]],
+    view: &svet_render::bake::QueueView,
+    at_frame: u32,
+    black: u32,
+) -> Vec<String> {
+    let store = frame.light().store();
+    let mut by = std::collections::BTreeMap::<[i32; 3], (u32, bool)>::new();
+    for h in hits.iter().filter(|h| h[3] < 1.0e30) {
+        if let Some((c, block)) = hit_without_record(store, *h) {
+            by.entry(c.0).or_insert((0, block)).0 += 1;
+        }
+    }
+    let p = view.eye;
+    let e = p.map(|v| (v.floor() as i32).div_euclid(64));
+    let lr = mirror.light_radius();
+    let mut rows: Vec<_> = by
+        .into_iter()
+        .map(|(c, (n, block))| {
+            let d = (0..3)
+                .map(|k| f64::from(c[k] - e[k]).powi(2))
+                .sum::<f64>()
+                .sqrt();
+            (d, c, n, block)
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = vec![format!(
+        "dump black: frame {at_frame}, eye x {:.1} y {:.1} z {:.1} (chunk {} {} {}), black {black}, {} pixels with no record value over {} chunks",
+        p[0],
+        p[1],
+        p[2],
+        e[0],
+        e[1],
+        e[2],
+        rows.iter().map(|r| r.2).sum::<u32>(),
+        rows.len()
+    )];
+    let q = frame.light().bake_queue();
+    for (d, c, n, block) in rows {
+        let cc = svet_world::ChunkCoord(c);
+        let blockers = svet_render::bake::finality_blockers(mirror, cc, lr, view);
+        let crosses = view.full_radius.map_or("no streamer".to_owned(), |r| {
+            svet_render::bake::reach_crosses(cc, e, lr, r).to_string()
+        });
+        out.push(format!(
+            "dump black: chunk {} {} {}: {n} px, {d:.1} chunks out, block {}, tracks {:?}, mirrored {} lod {} pending {}, reach crosses the full radius (the queue's test) {crosses}, {} blockers {:?}",
+            c[0],
+            c[1],
+            c[2],
+            if block {
+                "yes (brick without a record)"
+            } else {
+                "no"
+            },
+            q.map(|q| q.tracks(cc)).unwrap_or_default(),
+            mirror.is_mirrored(cc),
+            mirror.is_lod(cc),
+            mirror.is_pending(cc),
+            blockers.len(),
+            blockers
+                .iter()
+                .take(4)
+                .map(|(b, pending)| (b.0, *pending))
+                .collect::<Vec<_>>(),
+        ));
+    }
+    out
+}
+
+/// [`Hold`]'s report of the hit chunks with no block at the last frame: [`black_dump_lines`]
+/// (frame 0 on them), then per chunk the lighting pixels that hit it, its queue tracks, its
+/// streamer tier, whether the mirror holds it full, and the chunks that hold its columns from
+/// final.
 fn held_hits(
     device: &svet_render::wgpu::Device,
     queue: &svet_render::wgpu::Queue,
@@ -463,9 +553,8 @@ fn held_hits(
             g.height(),
         );
     }
-    // The fly-through's `--dump-black` lines on the same read-back.
     let black = frame.light().read_store_stats().still_black;
-    for l in crate::black_dump_lines(gpu, frame, &hits, view, 0, black) {
+    for l in black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
     }
     let q = frame.light().bake_queue().expect("the queue runs");

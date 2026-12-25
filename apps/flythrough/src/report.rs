@@ -15,7 +15,7 @@ use crate::path::WARMUP_S;
 
 mod queue;
 mod take;
-pub use queue::{QueueDrain, drain_words, rule_hash_text};
+pub use queue::{QueueDrain, drain_words};
 pub use take::{TakeLine, residency_hash};
 
 /// The `schema` field: bumped when a field changes meaning or goes away.
