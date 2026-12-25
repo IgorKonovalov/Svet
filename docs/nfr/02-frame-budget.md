@@ -2414,11 +2414,11 @@ indicative; [`docs/plans/logs/0082.md`](../plans/logs/0082.md)):
 | `Floor` (`960x540 -> 1080p`) | **1.176** / 1.289 | **0.075** / 0.077 | **3.406** / 3.646 (met) | 0.399 | 0.246 |
 | `Rich` (`960x540 -> 1080p`) | **1.249** / 1.322 | **0.082** / 0.084 | **3.725** / 3.897 (met) | 0.252 | 0.151 |
 
-## Floating GPU and CPU Timing HUD ([Plan 0186](../plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md), 2026-12-25)
+## Floating GPU and CPU Timing HUD ([Plan 0186](../plans/done/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md), 2026-12-25)
 
 2-pair interleaved RTX 3080 Laptop ABBA (`off-a1`, `on-b1`, `on-b2`, `off-a2`; ROG Zephyrus G15
 GA503QS, AMD Ryzen 9 5900HS uncapped `2800-3911 MHz` thermal, NVIDIA RTX 3080 Laptop 8 GB P0
-`1740-1755 MHz`, `1920x1080` `Profile::Floor`, `--source ruins --shot lake --frames 300`,
+`1740-1755 MHz`, commit `220b082e`, `1920x1080` `Profile::Floor`, `--source ruins --shot lake --frames 300`,
 exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/logs/0186.md`](../plans/logs/0186.md)):
 
 - **Hidden (`off-a1` / `off-a2`, default):** `0` `editor: timing hud poll` calls, `0` `editor:
