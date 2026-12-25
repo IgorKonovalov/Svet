@@ -232,6 +232,16 @@ re-read against before its lane.
   <https://odr.chalmers.se/items/3ee9fb4e-1880-46c2-802a-a660e38dc9ee>. Overlapping probe
   cascades with exponentially growing spacing and ray length; cost independent of the number
   of lights; weak on small penumbrae. Worth a look for the far field. M2 alternative.
+- **Müller, Rousselle, Novák, Keller, "Real-time Neural Radiance Caching for Path Tracing"
+  (NRC), SIGGRAPH 2021** <https://arxiv.org/abs/2106.12372>, and **NVIDIA RTXGI SHARC (Spatial
+  Hash Radiance Cache), 2023–2025** <https://github.com/NVIDIA-RTX/SHARC>. Short 1–2 bounce
+  paths terminate into an online world-space radiance cache bootstrapped from self-referential
+  path suffixes (`direct + albedo * prev_cache`), giving multi-bounce colour bleeding across
+  dynamic rigid bodies without static lightmaps. NRC's inline FP16 MLP (`tiny-cuda-nn` /
+  `coop-vec`) needs Tensor Cores and jitters weights continuously under online SGD; SHARC
+  drops the neural network and accumulates directly in a compact 64-bit `(quantized_pos,
+  normal)` GPU spatial hash table, which ports cleanly to plain WGSL and can freeze converged
+  cells at rest (`ADR-0082`). M2 / M10 multi-bounce GI alternative.
 - **frozein, "DoonEngine", GitHub.** <https://github.com/frozein/DoonEngine>. Lighting
   computed per voxel rather than per pixel and accumulated over frames, with direct and specular
   from a fixed ray count so edits and camera moves update instantly; 8³ chunks so an edit

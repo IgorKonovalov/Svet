@@ -96,6 +96,8 @@ pub struct Material {
 
 ### Notes
 
+- Owner interior-reflection reference (`2026-12-25`, `@FrostPunchDev` Neushade `https://x.com/FrostPunchDev/status/2136277906972172299`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-neushade-frostpunchdev-2026-12-25-f2.jpg`): (1) gate Phase 2's `Rich` short glossy reflection march on effective Schlick `F_view` above threshold (`roughness <= 0.35`) so smooth non-metals (`metallic == 0.0`, e.g. polished sanctuary/nave floor stone in Phase 3) catch grazing doorway/window bounce, not only `metallic > 0.0` conductors (`ADR-0128`); and (2) include cheap column/coarse key sun/moon visibility (`liquid.wgsl::liquid_key_vis_coarse` pattern) alongside `light_store` and `sky_e` at the reflected hit `(p_r, n_r)` so sunlit floor patches reflect warm direct key irradiance rather than `E_sky`-only shadow.
+
 ### Close triggers
 
 - **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets`
