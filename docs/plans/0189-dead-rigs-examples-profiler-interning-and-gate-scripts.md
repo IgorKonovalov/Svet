@@ -87,11 +87,14 @@ pub struct ScopeMeta {
 
 ### Notes
 
+- `apps/editor/src/app.rs` split to `811` lines (`app_viewport.rs`: `408` lines); `svet-tester` depends on `svet-runtime` only (no `flythrough`, `svet-audio`, or `gilrs`).
+- Pre-existing base-commit (`a7923d9f`) `docs/plans/README.md` rows 40-42 (`0189`/`0190`/`0191`) exceed the 320-byte index-row cap (`330`/`321`/`340` B), causing `check-index-rows.mjs` and `close-plan.test.mjs` to fail outside this lane's file boundary.
+
 ### Close triggers
 
-- **Public API changed:** `svet_runtime` tester metadata & `ScopeMeta` interning; `apps/flythrough` `-8` default flags
-- **Budget readings:** `ci-cheap` Node gate wall time, `editor` alloc count per frame, `loc.mjs` delta
-- **Tip check:** pending
+- **Public API changed:** `svet_runtime::tester` metadata (`check-surface.mjs` pin updated `9 -> 10`) & `svet_runtime::profiler::{ScopeMeta, ScopeInterner}` (`Arc<str>` scope names/locations); `apps/flythrough` `-8` default flags (`156 / 160`, `base 151, cap 160`)
+- **Budget readings:** `ci-cheap` Node gate block (20 `node scripts/*` steps, `jobs=8`, ASUS ROG Zephyrus G15) `2.20 s` (`< 2.5 s`); `node --test "scripts/*.test.mjs"` `0.82 s` (`< 3 s`); `loc.mjs` `flythrough` `38,859` Rust code / `67,200` test / `4,426` examples; branch delta `-9,408` net LOC (`+2,483 / -11,891` across 109 files vs `a7923d9f`)
+- **Tip check:** exit 0 at `054c9a2c` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler -- -D warnings`, `cargo check -p flythrough --features flight-trace`, `check-{budgets,comment-hygiene,determinism,doc-links,file-size,guide-examples,images,nfr-words,plan-size,spelling,surface,test-clocks,test-tiers}.mjs` all exit 0; see `docs/plans/logs/0189.md`)
 - **Outstanding `human` phases:** none
 
 ## Followups
