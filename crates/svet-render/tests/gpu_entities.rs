@@ -7,7 +7,10 @@ use support::device;
 use svet_entity::{EntitySet, Model, Part, Pose, Quat};
 use svet_render::glam::Vec3;
 use svet_render::internals::shader_sources;
-use svet_render::{EntityMirror, SHADER_MODULES, wgpu};
+use svet_render::{
+    Camera, EntityMirror, Frame, GpuWorld, LightSettings, SHADER_MODULES, View, wgpu,
+};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
 
 fn materials() -> MaterialTable {
@@ -343,4 +346,267 @@ fn walks_entities_is_false_when_only_ghost_instances_exist() {
         mirror.walks_entities(),
         "opaque entity must set walks_entities() == true"
     );
+}
+
+const HIT_FOUND: u16 = 1;
+const HIT_ENTITY: u16 = 32;
+
+/// 1-chunk world `[0, 64)^3` with rock (material 1) below z = 32 and air above.
+fn half_rock_world(table: &MaterialTable) -> World {
+    struct HalfRock;
+    impl WorldSource for HalfRock {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            let base = coord.min_voxel().0;
+            for slot in 0..CHUNK_BRICKS {
+                let b = brick_of_slot(slot);
+                out.set_brick(
+                    slot,
+                    Brick::from_fn(|l| u16::from(base[2] + b[2] * BRICK_EDGE + l[2] < 32)),
+                );
+            }
+        }
+    }
+    World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &HalfRock, table)
+}
+
+fn render_hit_views(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    frame: &mut Frame,
+    views: &[View],
+    cam: &Camera,
+) -> (Vec<[u16; 4]>, Vec<[f32; 4]>) {
+    let light = LightSettings::default();
+    frame.advance();
+    let input = frame.params_for(gpu, views, cam, &light);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    frame.encode(&mut enc, gpu, &input, None);
+    queue.submit([enc.finish()]);
+    let info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+    let pos =
+        svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(frame));
+    (info, pos)
+}
+
+fn place_single_cube(
+    frame: &mut Frame,
+    cube_model: &Arc<Model>,
+    handle: svet_render::ModelHandle,
+    center: [i64; 3],
+) {
+    let mut set = EntitySet::new();
+    let mut pose = Pose::rest(cube_model);
+    pose.root = Fixed3(center.map(|c| c * FIXED_ONE));
+    pose.root_q = Quat::IDENTITY;
+    let id = set.insert(Arc::clone(cube_model), pose).expect("pose fits");
+    frame.set_entities(&set, &[(id, handle)]);
+}
+
+fn assert_narrow_inset_and_zero_fov(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    frame: &mut Frame,
+    w: u32,
+    h: u32,
+) {
+    let cam_hit = Camera {
+        position: Vec3::new(28.0, 32.0, 44.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 0.6,
+    };
+    let cam_away = Camera {
+        position: Vec3::new(28.0, 32.0, 44.0),
+        yaw: std::f32::consts::PI,
+        pitch: 0.0,
+        vfov: 0.6,
+    };
+
+    // Reference single-view `[2, 2, 4, 4]` vs two 2-view layouts where `[2, 2, 4, 4]` lies
+    // strictly inside tile (0, 0) while all 4 corners (0,0),(7,0),(0,7),(7,7) belong to `cam_away`.
+    let inset = View::of_camera(&cam_hit, [2, 2, 4, 4]);
+    let (ref_info, ref_pos) = render_hit_views(device, queue, gpu, frame, &[inset], &cam_hit);
+    for py in 2..6usize {
+        for px in 2..6usize {
+            let idx = py * w as usize + px;
+            assert_eq!(
+                ref_info[idx][3] & (HIT_FOUND | HIT_ENTITY),
+                HIT_FOUND | HIT_ENTITY,
+                "reference inset pixel ({px},{py}) must hit entity"
+            );
+            assert_eq!(ref_info[idx][2], 2, "entity material 2");
+        }
+    }
+
+    // Layout 1: narrow inset is view 0, full-screen background (owning all 4 corners) is view 1.
+    let (info_a1, pos_a1) = render_hit_views(
+        device,
+        queue,
+        gpu,
+        frame,
+        &[inset, View::of_camera(&cam_away, [0, 0, w, h])],
+        &cam_away,
+    );
+    // Layout 2: disjoint view 0 `[8, 0, 8, 16]` owns all 4 corners of tile (0,0) via fallback 0,
+    // while narrow inset is view 1 `[2, 2, 4, 4]`.
+    let (info_a2, pos_a2) = render_hit_views(
+        device,
+        queue,
+        gpu,
+        frame,
+        &[View::of_camera(&cam_away, [8, 0, 8, h]), inset],
+        &cam_away,
+    );
+    for (label, info, pos) in [
+        ("inset=v0", &info_a1, &pos_a1),
+        ("inset=v1", &info_a2, &pos_a2),
+    ] {
+        for py in 2..6usize {
+            for px in 2..6usize {
+                let idx = py * w as usize + px;
+                assert_eq!(
+                    info[idx], ref_info[idx],
+                    "{label}: inset pixel ({px},{py}) hit_info must match single-view reference"
+                );
+                assert_eq!(
+                    pos[idx], ref_pos[idx],
+                    "{label}: inset pixel ({px},{py}) hit_pos must match single-view reference"
+                );
+            }
+        }
+        for (px, py) in [(0usize, 0usize), (7, 0), (0, 7), (7, 7)] {
+            let idx = py * w as usize + px;
+            assert_eq!(
+                info[idx][3] & HIT_ENTITY,
+                0,
+                "{label}: corner ({px},{py}) looks away from entity"
+            );
+        }
+    }
+
+    // Degenerate zero-FOV view: all 4 tile corner rays coincide so cross products are zero;
+    // `safe_unit` must keep the box conservatively with zero NaNs.
+    let (fwd, right, up) = cam_hit.basis();
+    let zero_fov = View {
+        origin: cam_hit.position.to_array(),
+        right: right.to_array(),
+        up: up.to_array(),
+        fwd: fwd.to_array(),
+        rect: [0, 0, w, h],
+        aspect: 1.0,
+        ..View::default()
+    };
+    let (z_info, z_pos) = render_hit_views(device, queue, gpu, frame, &[zero_fov], &cam_hit);
+    assert!(
+        z_pos.iter().flatten().all(|v| v.is_finite()),
+        "zero-FOV view must produce finite hit_pos"
+    );
+    assert_eq!(
+        z_info[0][3] & (HIT_FOUND | HIT_ENTITY),
+        HIT_FOUND | HIT_ENTITY,
+        "zero-FOV ray straight at cube must hit entity"
+    );
+}
+
+/// Plan 0190 close-review regression: the `8x8` cooperative tile-frustum entity culler in
+/// `hit.wgsl` must (a) preserve entity hits inside a narrow `< 7 px` inset `View` whose enclosing
+/// `8x8` tile's 4 corners all belong to another view looking away, (b) avoid `NaN` on a
+/// degenerate zero-FOV view, and (c) keep entity hits in an `8x8` tile when sibling pixels in
+/// that tile start on an integer window plane with `d < 0.0` (`t0 == -0.0`) and immediately hit
+/// solid rock.
+#[test]
+fn tile_entity_culler_handles_narrow_inset_views_and_window_plane_origin() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = materials();
+    let world = half_rock_world(&table);
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    support::sync_now(&mut gpu, &world).expect("sync world");
+
+    let one = FIXED_ONE as i32;
+    let cube_model = Arc::new(
+        Model::new(vec![Part {
+            volume: Arc::new(Prefab::new([8, 8, 8], vec![2; 512], None)),
+            parent: None,
+            pivot: [4 * one, 4 * one, 4 * one],
+            detail: 1,
+            coarse: 1,
+        }])
+        .expect("valid cube model"),
+    );
+
+    let (w, h) = (16u32, 16u32);
+    let mut frame = Frame::new(&device, &queue, w, h);
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&cube_model, &table)
+        .expect("upload cube");
+
+    place_single_cube(&mut frame, &cube_model, handle, [40, 32, 44]);
+    assert_narrow_inset_and_zero_fov(&device, &queue, &gpu, &mut frame, w, h);
+
+    // Camera on an integer window boundary plane (`x = 64.0` window-max and `x = 0.0`
+    // window-min) with negative ray direction `d.x < 0.0` (`enter_window` `t0 == -0.0`), tilted
+    // so tile `wgid.y = 0` (`y in 0..8`) mixes rock hits at `t = 0.0 / -0.0` (lower rows) with
+    // entity hits (upper rows).
+    for (label, cam_pos, cube_center) in [
+        (
+            "window_max_neg_d",
+            Vec3::new(64.0, 32.0, 32.0),
+            [40, 32, 37],
+        ),
+        (
+            "window_min_neg_d",
+            Vec3::new(0.0, 32.0, 32.0),
+            [-24, 32, 37],
+        ),
+    ] {
+        place_single_cube(&mut frame, &cube_model, handle, cube_center);
+        let cam = Camera {
+            position: cam_pos,
+            yaw: std::f32::consts::PI,
+            pitch: -0.25,
+            vfov: 1.2,
+        };
+        let (info, pos) = render_hit_views(
+            &device,
+            &queue,
+            &gpu,
+            &mut frame,
+            &[View::of_camera(&cam, [0, 0, w, h])],
+            &cam,
+        );
+        let mut tile0_zero_rock = 0usize;
+        let mut tile0_entity = 0usize;
+        for py in 0..8usize {
+            for px in 0..w as usize {
+                let idx = py * w as usize + px;
+                let flags = info[idx][3];
+                let mat = info[idx][2];
+                let t = pos[idx][3];
+                if (flags & HIT_FOUND) != 0 && (flags & HIT_ENTITY) == 0 && mat == 1 && t == 0.0 {
+                    tile0_zero_rock += 1;
+                }
+                if (flags & (HIT_FOUND | HIT_ENTITY)) == (HIT_FOUND | HIT_ENTITY) && mat == 2 {
+                    assert!(
+                        t.is_finite() && t > 0.0,
+                        "{label}: finite positive entity t"
+                    );
+                    tile0_entity += 1;
+                }
+            }
+        }
+        assert!(
+            tile0_zero_rock > 0,
+            "{label}: top tile row must include t == 0 world rock hits (got {tile0_zero_rock})"
+        );
+        assert!(
+            tile0_entity > 0,
+            "{label}: top tile row must still hit entity alongside t == -0.0 rock pixels (got {tile0_entity})"
+        );
+    }
 }

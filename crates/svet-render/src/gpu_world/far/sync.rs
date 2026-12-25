@@ -366,16 +366,24 @@ impl GpuWorld {
         };
         self.mats.sync_flags(&world.materials());
         let prepared = match &*chunk {
-            ClipChunk::Cells(_) => far.prepared.get(&at).cloned(),
+            ClipChunk::Cells(_) => match far.prepared.get(&at) {
+                Some(m) if m.flags_key == self.mats.key => Some(std::sync::Arc::clone(m)),
+                Some(_) => {
+                    far.prepared.remove(&at);
+                    None
+                }
+                None => None,
+            },
             ClipChunk::Uniform(_) => None,
         };
-        let usable_prep = prepared.as_deref().filter(|m| m.flags_key == self.mats.key);
         let entry = match &*chunk {
             ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
-            ClipChunk::Cells(ch) => match self.upload_clip_record(ch, usable_prep, enc, st) {
-                Ok(e) => e,
-                Err(_) => return Err(Refusal::Records),
-            },
+            ClipChunk::Cells(ch) => {
+                match self.upload_clip_record(ch, prepared.as_deref(), enc, st) {
+                    Ok(e) => e,
+                    Err(_) => return Err(Refusal::Records),
+                }
+            }
         };
         enum ClipQuads {
             Prepared(std::sync::Arc<ClipMesh>),
@@ -385,10 +393,7 @@ impl GpuWorld {
         }
         let quads_holder = match &*chunk {
             ClipChunk::Cells(_) => match prepared {
-                Some(m) => {
-                    far.stats.worker_meshes += 1;
-                    ClipQuads::Prepared(m)
-                }
+                Some(m) => ClipQuads::Prepared(m),
                 None => {
                     far.stats.meshed += 1;
                     ClipQuads::Owned(mesh_alone(world, &chunk))
@@ -419,14 +424,13 @@ impl GpuWorld {
         let prep_entry = match quads_holder {
             ClipQuads::Prepared(m) => {
                 far.prepared.remove(&at);
-                (m.flags_key == self.mats.key).then(|| {
-                    let has_liquid = m.has_liquid;
-                    let sheet = match std::sync::Arc::try_unwrap(m) {
-                        Ok(owned) => owned.sheet,
-                        Err(shared) => shared.sheet.clone(),
-                    };
-                    (sheet, has_liquid)
-                })
+                far.stats.worker_meshes += 1;
+                let has_liquid = m.has_liquid;
+                let sheet = match std::sync::Arc::try_unwrap(m) {
+                    Ok(owned) => owned.sheet,
+                    Err(shared) => shared.sheet.clone(),
+                };
+                Some((sheet, has_liquid))
             }
             _ => None,
         };

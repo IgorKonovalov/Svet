@@ -442,10 +442,42 @@ var<workgroup> wg_sorted_k: array<u32, 128>;
 var<workgroup> wg_sorted_leaf: array<u32, 128>;
 var<workgroup> wg_sorted_t: array<f32, 128>;
 
+// Safe unit vector for tile-frustum construction: returns `vec3(0.0)` when `v` is near zero
+// (such as a degenerate zero-FOV view where adjacent corner rays coincide), so `tile_box_tmin`
+// conservatively keeps the box instead of producing `NaN`.
+fn safe_unit(v: vec3<f32>) -> vec3<f32> {
+    let l2 = dot(v, v);
+    return select(vec3<f32>(0.0), v * inverseSqrt(max(l2, 1.0e-20)), l2 > 1.0e-20);
+}
+
+// True when every in-bounds pixel in tile `[x0, x1] x [y0, y1]` resolves to `v0 = view_of((x0, y0))`
+// and lies inside `v0`'s rectangle (so `pixel_ray` never subtracts below `rect.xy`): higher-priority
+// views `i < v0` must be disjoint from the tile and `v0`'s rectangle must contain the whole tile.
+fn tile_single_view(x0: u32, y0: u32, x1: u32, y1: u32, v0: u32) -> bool {
+    let n = min(params.view_count, MAX_VIEWS);
+    if (v0 >= n) {
+        return false;
+    }
+    for (var i = 0u; i < v0; i++) {
+        let r = params.views[i].rect;
+        let disjoint = r.z == 0u || r.w == 0u
+            || x1 < r.x || x0 >= r.x + r.z
+            || y1 < r.y || y0 >= r.y + r.w;
+        if (!disjoint) {
+            return false;
+        }
+    }
+    let rv = params.views[v0].rect;
+    return rv.z > 0u && rv.w > 0u
+        && x0 >= rv.x && x1 < rv.x + rv.z
+        && y0 >= rv.y && y1 < rv.y + rv.w;
+}
+
 // Conservative test of world AABB `[lo, hi]` against an 8x8 tile frustum pyramid from origin `o`
 // with inward unit plane normals `n0..n3`, unit center axis `fwd`, and `max_t`. Returns a
-// mathematical lower bound `t_min >= 0.0` on any ray hit inside the tile, or `-1.0` when no ray
-// in the tile can intersect `[lo, hi]` before `max_t`.
+// mathematical lower bound `t_min >= 0.0` (including relative and absolute rounding slack for
+// normalized ray dots and u16 AABB quantization) on any ray hit inside the tile, or `-1.0`
+// when no ray in the tile can intersect `[lo, hi]` before `max_t`.
 fn tile_box_tmin(
     o: vec3<f32>,
     fwd: vec3<f32>,
@@ -464,8 +496,9 @@ fn tile_box_tmin(
         return -1.0;
     }
     let p_min = select(b, a, fwd >= vec3<f32>(0.0));
-    let t_min = max(dot(fwd, p_min), 0.0);
-    if (t_min >= max_t + 1e-3) {
+    let raw_t = dot(fwd, p_min);
+    let t_min = max(raw_t * (1.0 - 1.0e-5) - 1.0e-3, 0.0);
+    if (t_min >= max_t) {
         return -1.0;
     }
     if (dot(n0, select(a, b, n0 >= vec3<f32>(0.0))) < -1e-3) { return -1.0; }
@@ -654,11 +687,7 @@ fn main(
             let x1 = min(x0 + 7u, params.size.x - 1u);
             let y1 = min(y0 + 7u, params.size.y - 1u);
             let v0 = view_of(vec2<u32>(x0, y0));
-            let tile_ok = x0 < x1
-                && y0 < y1
-                && view_of(vec2<u32>(x1, y0)) == v0
-                && view_of(vec2<u32>(x0, y1)) == v0
-                && view_of(vec2<u32>(x1, y1)) == v0;
+            let tile_ok = x0 < x1 && y0 < y1 && tile_single_view(x0, y0, x1, y1, v0);
             if (tile_ok) {
                 if (lid == 0u) {
                     atomicStore(&wg_max_t_u, 0u);
@@ -667,7 +696,7 @@ fn main(
                     atomicStore(&wg_overflow, 0u);
                 }
                 workgroupBarrier();
-                if (!skip_march && !submerged_exit) {
+                if (!skip_march && !submerged_exit && world_t > 0.0) {
                     atomicMax(&wg_max_t_u, bitcast<u32>(world_t));
                 }
                 workgroupBarrier();
@@ -678,19 +707,19 @@ fn main(
                 let d10 = pixel_ray(vec2<u32>(x1, y0)).d;
                 let d01 = pixel_ray(vec2<u32>(x0, y1)).d;
                 let d11 = pixel_ray(vec2<u32>(x1, y1)).d;
-                let tile_fwd = normalize(d00 + d10 + d01 + d11);
+                let tile_fwd = safe_unit(d00 + d10 + d01 + d11);
                 var n0 = cross(d01, d00);
                 if (dot(n0, tile_fwd) < 0.0) { n0 = -n0; }
-                n0 = normalize(n0);
+                n0 = safe_unit(n0);
                 var n1 = cross(d10, d11);
                 if (dot(n1, tile_fwd) < 0.0) { n1 = -n1; }
-                n1 = normalize(n1);
+                n1 = safe_unit(n1);
                 var n2 = cross(d00, d10);
                 if (dot(n2, tile_fwd) < 0.0) { n2 = -n2; }
-                n2 = normalize(n2);
+                n2 = safe_unit(n2);
                 var n3 = cross(d11, d01);
                 if (dot(n3, tile_fwd) < 0.0) { n3 = -n3; }
-                n3 = normalize(n3);
+                n3 = safe_unit(n3);
 
                 if (tile_max_t > 0.0) {
                     let root_lo = vec3<f32>(entity_f(0u), entity_f(1u), entity_f(2u));
