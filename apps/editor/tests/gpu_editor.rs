@@ -299,12 +299,25 @@ impl Host for SolidHost {
 struct SolidApp {
     color: wgpu::Color,
     host: SolidHost,
+    frame_counter: std::sync::atomic::AtomicU64,
+}
+
+impl SolidApp {
+    fn new(color: wgpu::Color) -> Self {
+        Self {
+            color,
+            host: SolidHost,
+            frame_counter: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
 }
 
 impl App for SolidApp {
     fn init(&mut self, _gpu: &Gpu) {}
 
     fn frame(&mut self, gpu: &Gpu, _input: &Input, _dt: f32, surface: &wgpu::TextureView) -> Flow {
+        self.frame_counter
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -375,7 +388,9 @@ impl InspectApp for SolidApp {
             gpu_passes.push(svet_runtime::profiler::GpuPassSample::new("egui", ms));
         }
         Some(svet_runtime::profiler::TimingSample {
-            index: 1,
+            index: self
+                .frame_counter
+                .load(std::sync::atomic::Ordering::Relaxed),
             wall_ms: 16.6,
             main_ms: 3.2,
             bake_ms: Some(0.8),
@@ -404,15 +419,12 @@ fn egui_gpu_timer_reads_nonzero_ms() {
     let Some(adapter) = svet_render::test_support::software_adapter() else {
         return;
     };
-    let mut editor = Editor::new(SolidApp {
-        color: wgpu::Color {
-            r: 0.1,
-            g: 0.3,
-            b: 0.6,
-            a: 1.0,
-        },
-        host: SolidHost,
-    });
+    let mut editor = Editor::new(SolidApp::new(wgpu::Color {
+        r: 0.1,
+        g: 0.3,
+        b: 0.6,
+        a: 1.0,
+    }));
     let (features, limits) = editor.device_request(&adapter);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: features,
@@ -491,13 +503,7 @@ fn overlays_pin_ab_split_and_top_down_contour_on_lavapipe() {
         right: 200.0,
         resizable: false,
     };
-    let mut editor = Editor::with_layout(
-        SolidApp {
-            color: blue,
-            host: SolidHost,
-        },
-        layout,
-    );
+    let mut editor = Editor::with_layout(SolidApp::new(blue), layout);
     let (features, limits) = editor.device_request(&adapter);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: features,
@@ -1202,13 +1208,7 @@ fn timing_hud_renders_on_lavapipe() {
         right: 160.0,
         resizable: false,
     };
-    let mut editor = Editor::with_layout(
-        SolidApp {
-            color: solid,
-            host: SolidHost,
-        },
-        layout,
-    );
+    let mut editor = Editor::with_layout(SolidApp::new(solid), layout);
     editor.set_timing_hud_visible(true);
     editor.timing_hud_mut().expand_all();
 
@@ -1245,19 +1245,18 @@ fn timing_hud_renders_on_lavapipe() {
     let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
     let input = Input::default();
 
-    for frame in 0..4u64 {
-        let mut s = editor
-            .app()
-            .latest_timing(Some(0.35))
-            .expect("synthetic timing sample");
-        s.index = 10 + frame;
-        editor.timing_hud_mut().push(s);
+    for _ in 0..4u64 {
         assert_eq!(
             editor.frame(&gpu, &input, 1.0 / 60.0, &view),
             Flow::Continue
         );
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
     }
+    assert_eq!(
+        editor.timing_hud().len(),
+        4,
+        "Editor::frame -> poll_timing_hud() must populate the Timing HUD ring naturally"
+    );
 
     let gpu_rect = editor
         .timing_hud()

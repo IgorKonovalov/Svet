@@ -53,6 +53,7 @@ pub(crate) mod loading;
 pub(crate) mod pilot;
 pub(crate) mod placement;
 pub(crate) mod profile;
+pub(crate) mod profiler_ctl;
 pub(crate) mod queue;
 pub(crate) mod settle;
 #[cfg(feature = "flight-trace")]

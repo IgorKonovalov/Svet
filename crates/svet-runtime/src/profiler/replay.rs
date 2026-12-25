@@ -77,20 +77,55 @@ impl ThumbnailRing {
         self.frames.shrink_to_fit();
     }
 
-    /// Appends one `320x180` RGBA8 thumbnail for `frame_index`, evicting the oldest thumbnail at
-    /// [`THUMB_RING_CAP`] and reusing its buffer when uniquely owned. Ignores slices whose length
-    /// does not match [`THUMB_RGBA_BYTES`].
+    /// Appends one `320x180` RGBA8 thumbnail for `frame_index`, evicting any thumbnail outside
+    /// the `480`-frame index window or past [`THUMB_RING_CAP`] and reusing an evicted buffer when
+    /// uniquely owned. Ignores slices whose length does not match [`THUMB_RGBA_BYTES`] or frames
+    /// already older than the retained `480`-frame window.
     pub fn push(&mut self, frame_index: u64, rgba: &[u8]) {
         if rgba.len() != THUMB_RGBA_BYTES {
             return;
         }
-        let recycled = if self.frames.len() >= THUMB_RING_CAP {
-            self.frames
-                .pop_front()
-                .and_then(|old| Arc::try_unwrap(old.rgba).ok())
-        } else {
+        let newest_idx = self
+            .frames
+            .back()
+            .map_or(frame_index, |last| last.frame_index.max(frame_index));
+        if newest_idx.saturating_sub(frame_index) >= THUMB_RING_CAP as u64 {
+            return;
+        }
+        let mut recycled = None;
+        while self
+            .frames
+            .front()
+            .is_some_and(|f| newest_idx.saturating_sub(f.frame_index) >= THUMB_RING_CAP as u64)
+        {
+            if let Some(old) = self.frames.pop_front()
+                && recycled.is_none()
+            {
+                recycled = Arc::try_unwrap(old.rgba).ok();
+            }
+        }
+        let is_new_back = self
+            .frames
+            .back()
+            .is_none_or(|last| frame_index > last.frame_index);
+        let replace_pos = if is_new_back {
             None
+        } else {
+            let pos = self.frames.partition_point(|t| t.frame_index < frame_index);
+            self.frames
+                .get(pos)
+                .filter(|existing| existing.frame_index == frame_index)
+                .map(|_| pos)
         };
+        if replace_pos.is_none() {
+            while self.frames.len() >= THUMB_RING_CAP {
+                if let Some(old) = self.frames.pop_front()
+                    && recycled.is_none()
+                {
+                    recycled = Arc::try_unwrap(old.rgba).ok();
+                }
+            }
+        }
         let mut buf = recycled.unwrap_or_else(|| Vec::with_capacity(THUMB_RGBA_BYTES));
         buf.clear();
         buf.extend_from_slice(rgba);
@@ -100,56 +135,60 @@ impl ThumbnailRing {
             height: THUMB_HEIGHT,
             rgba: Arc::new(buf),
         };
+        if is_new_back {
+            self.frames.push_back(thumb);
+        } else if let Some(pos) = replace_pos {
+            self.frames[pos] = thumb;
+        } else {
+            // Keep ascending frame_index order if an async slot arrives slightly out of sequence.
+            let pos = self.frames.partition_point(|t| t.frame_index < frame_index);
+            self.frames.insert(pos, thumb);
+        }
+    }
+
+    /// Inserts an already-wrapped [`FrameThumbnail`] (used when merging snapshots in `svet-editor`),
+    /// enforcing both the [`THUMB_RING_CAP`] count ceiling and the `480`-frame index window
+    /// without copying pixel bytes.
+    pub fn push_shared(&mut self, thumb: FrameThumbnail) {
+        if thumb.rgba.len() != (thumb.width as usize) * (thumb.height as usize) * 4 {
+            return;
+        }
+        let frame_index = thumb.frame_index;
+        let newest_idx = self
+            .frames
+            .back()
+            .map_or(frame_index, |last| last.frame_index.max(frame_index));
+        if newest_idx.saturating_sub(frame_index) >= THUMB_RING_CAP as u64 {
+            return;
+        }
+        while self
+            .frames
+            .front()
+            .is_some_and(|f| newest_idx.saturating_sub(f.frame_index) >= THUMB_RING_CAP as u64)
+        {
+            self.frames.pop_front();
+        }
         if self
             .frames
             .back()
             .is_none_or(|last| frame_index > last.frame_index)
         {
+            while self.frames.len() >= THUMB_RING_CAP {
+                self.frames.pop_front();
+            }
             self.frames.push_back(thumb);
         } else {
-            // Keep ascending frame_index order if an async slot arrives slightly out of sequence.
             let pos = self.frames.partition_point(|t| t.frame_index < frame_index);
             if let Some(existing) = self.frames.get_mut(pos)
                 && existing.frame_index == frame_index
             {
                 *existing = thumb;
             } else {
-                self.frames.insert(pos, thumb);
-            }
-        }
-    }
-
-    /// Inserts an already-wrapped [`FrameThumbnail`] (used when merging snapshots in `svet-editor`),
-    /// enforcing the [`THUMB_RING_CAP`] ceiling without copying pixel bytes.
-    pub fn push_shared(&mut self, thumb: FrameThumbnail) {
-        if thumb.rgba.len() != (thumb.width as usize) * (thumb.height as usize) * 4 {
-            return;
-        }
-        if self
-            .frames
-            .back()
-            .is_none_or(|last| thumb.frame_index > last.frame_index)
-        {
-            if self.frames.len() >= THUMB_RING_CAP {
-                self.frames.pop_front();
-            }
-            self.frames.push_back(thumb);
-        } else {
-            let pos = self
-                .frames
-                .partition_point(|t| t.frame_index < thumb.frame_index);
-            if let Some(existing) = self.frames.get_mut(pos)
-                && existing.frame_index == thumb.frame_index
-            {
-                *existing = thumb;
-            } else {
-                if self.frames.len() >= THUMB_RING_CAP {
+                while self.frames.len() >= THUMB_RING_CAP {
                     self.frames.pop_front();
-                    let adj = pos.saturating_sub(1).min(self.frames.len());
-                    self.frames.insert(adj, thumb);
-                } else {
-                    self.frames.insert(pos, thumb);
                 }
+                let pos = self.frames.partition_point(|t| t.frame_index < frame_index);
+                self.frames.insert(pos, thumb);
             }
         }
     }
@@ -162,9 +201,8 @@ impl ThumbnailRing {
             .filter(|t| t.frame_index == frame_index)
     }
 
-    /// Most recent thumbnail with `t.frame_index <= frame_index`, falling back to the oldest
-    /// available thumbnail only when `frame_index` is older than nothing? Returns `None` if all
-    /// retained thumbnails are strictly newer than `frame_index`.
+    /// Most recent thumbnail with `t.frame_index <= frame_index`, or `None` if the ring is empty
+    /// or all retained thumbnails are strictly newer than `frame_index`.
     pub fn latest_at_or_before(&self, frame_index: u64) -> Option<&FrameThumbnail> {
         let pos = self
             .frames

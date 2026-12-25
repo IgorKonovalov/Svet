@@ -468,13 +468,28 @@ impl ProfilerUi {
         if incoming_thumb_ms.is_some() {
             session.thumb_gpu_ms = incoming_thumb_ms;
         }
-        for thumb in incoming_thumbs {
-            if let Some(after) = min_after
-                && thumb.frame_index <= after
-            {
-                continue;
+        if incoming_frozen {
+            for thumb in incoming_thumbs {
+                if let Some(after) = min_after
+                    && thumb.frame_index <= after
+                {
+                    continue;
+                }
+                self.thumbnails.push_shared(thumb);
             }
-            self.thumbnails.push_shared(thumb);
+        } else if let Some(newest) = incoming_thumbs
+            .into_iter()
+            .filter(|t| min_after.is_none_or(|after| t.frame_index > after))
+            .max_by_key(|t| t.frame_index)
+        {
+            self.thumbnails.clear();
+            self.thumbnails.push_shared(newest);
+        } else if self.thumbnails.len() > 1 {
+            let latest = self.thumbnails.latest().cloned();
+            self.thumbnails.clear();
+            if let Some(t) = latest {
+                self.thumbnails.push_shared(t);
+            }
         }
 
         for frame in snap.frames {
@@ -611,11 +626,6 @@ impl ProfilerUi {
             if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
                 self.step_selected(1);
             }
-            if ui.input(|i| i.key_pressed(egui::Key::J))
-                && let Some(pose) = self.active_frame().and_then(|f| f.pose)
-            {
-                self.pending_jump_pose = Some(pose);
-            }
         }
 
         self.draw_toolbar(ui);
@@ -661,6 +671,35 @@ impl ProfilerUi {
         self.hovered_pos = out.hovered_pos;
         if let Some(clicked) = out.clicked_pos {
             self.freeze_at(Some(clicked));
+        }
+        if self.frozen
+            && !ui.ctx().egui_wants_keyboard_input()
+            && ui.input(|i| {
+                !i.modifiers.any()
+                    && i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key {
+                                key: egui::Key::J,
+                                pressed: true,
+                                modifiers,
+                                ..
+                            } if !modifiers.any()
+                        )
+                    })
+            })
+        {
+            let active_pos = self
+                .selected_pos
+                .map(|p| p.min(frame_count.saturating_sub(1)))
+                .or_else(|| frame_count.checked_sub(1));
+            let jump_pos = self.hovered_pos.filter(|&p| p < frame_count).or(active_pos);
+            if let Some(pose) = jump_pos
+                .and_then(|p| self.snapshot.as_ref()?.frames.get(p))
+                .and_then(|f| f.pose)
+            {
+                self.pending_jump_pose = Some(pose);
+            }
         }
 
         if !cpu_scopes_built {

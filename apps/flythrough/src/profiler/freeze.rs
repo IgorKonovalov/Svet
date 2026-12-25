@@ -48,8 +48,8 @@ pub const FREEZE: Action = Action {
     range: None,
 };
 
-/// The debug page's `profiler dump` entry: writes the ring as it stands at once
-/// ([`dump_now`]).
+/// The debug page's `profiler dump` entry: writes a timestamped profile bundle under
+/// `live/profiles/profile-<secs>/` and atomically refreshes `live/profiles/latest/`.
 pub const DUMP: Action = Action {
     binds: &[],
     label: "profiler dump",
@@ -309,26 +309,6 @@ pub fn clear_and_skip(skip_frames: u8) {
     super::with_active(|a| a.collector.clear_and_skip(skip_frames));
     #[cfg(not(feature = "profiler"))]
     let _ = skip_frames;
-}
-
-/// Writes the session's ring as it stands (the frozen frames while frozen) to
-/// [`dump_dir`] at `secs`, and gives the trace's path; the reason in words otherwise.
-pub fn dump_now(secs: u64) -> Result<PathBuf, String> {
-    #[cfg(feature = "profiler")]
-    {
-        let (dump, dir, export) = super::with_active(|a| {
-            let dir = dump_dir(a.dir.as_deref(), secs);
-            (a.collector.snapshot(), dir, a.export)
-        })
-        .ok_or_else(|| "profiler: no collector".to_owned())?;
-        dump.write(&dir, export)
-            .map_err(|e| format!("profiler: writing {}: {e}", dir.display()))
-    }
-    #[cfg(not(feature = "profiler"))]
-    {
-        let _ = secs;
-        Err(super::NOT_BUILT.to_owned())
-    }
 }
 
 #[cfg(test)]

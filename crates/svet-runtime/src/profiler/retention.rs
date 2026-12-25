@@ -388,7 +388,7 @@ pub fn write_latest_bundle_atomic(
         return Err(e);
     }
 
-    let had_existing = latest.exists();
+    let had_existing = std::fs::symlink_metadata(&latest).is_ok();
     if had_existing && let Err(e) = std::fs::rename(&latest, &old) {
         let _ = std::fs::remove_dir_all(&tmp);
         return Err(e);

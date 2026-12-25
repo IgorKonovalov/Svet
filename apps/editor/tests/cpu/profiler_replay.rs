@@ -534,6 +534,104 @@ fn timeline_scrub_uploads_texture_only_on_change_shows_outside_note_and_jumps_po
     );
 }
 
+/// Plan 0193 pre-close polish: `J` while frozen resolves from the hovered bar (matching the
+/// preview card) before falling back to `selected_pos`, and ignores modified `Ctrl+J`.
+#[test]
+fn j_shortcut_jumps_hovered_preview_frame_and_ignores_modifiers() {
+    use svet_editor::app::Editor;
+
+    let snap = build_replay_snapshot(600);
+    let mut editor = Editor::new(ReplayMockApp {
+        snapshot: snap.clone(),
+        jumped_poses: Vec::new(),
+    });
+    editor.set_profiler_active(true);
+    editor.model_mut().profiler.ingest_snapshot(snap);
+    editor.model_mut().profiler.freeze_at(Some(550));
+    editor.model_mut().profiler.pending_controls.clear();
+
+    let surface = [1280, 720];
+    let mut t = 1.0;
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+
+    // Modified `Ctrl+J` must NOT trigger a viewport jump.
+    step_editor(
+        &mut editor,
+        surface,
+        &mut t,
+        vec![egui::Event::Key {
+            key: egui::Key::J,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        }],
+    );
+    step_editor(
+        &mut editor,
+        surface,
+        &mut t,
+        vec![egui::Event::Key {
+            key: egui::Key::J,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::CTRL,
+        }],
+    );
+    assert!(
+        editor.app().jumped_poses.is_empty(),
+        "Ctrl+J must not trigger Jump viewport to frame"
+    );
+
+    // Hovering bar 580 while 550 is selected and pressing plain `J` jumps to hovered frame 580.
+    let bar_580 = editor
+        .model()
+        .profiler
+        .bar_center(580)
+        .expect("bar 580 visible in graph");
+    step_editor(
+        &mut editor,
+        surface,
+        &mut t,
+        vec![egui::Event::PointerMoved(bar_580)],
+    );
+    assert_eq!(editor.model().profiler.hovered_pos, Some(580));
+    step_editor(
+        &mut editor,
+        surface,
+        &mut t,
+        vec![
+            egui::Event::PointerMoved(bar_580),
+            egui::Event::Key {
+                key: egui::Key::J,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    step_editor(
+        &mut editor,
+        surface,
+        &mut t,
+        vec![egui::Event::Key {
+            key: egui::Key::J,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    assert_eq!(
+        editor.app().jumped_poses.last(),
+        Some(&test_pose_of(580)),
+        "J while hovering bar 580 must jump to hovered frame 580 matching the preview card"
+    );
+    assert_eq!(editor.model().profiler.selected_pos, Some(550));
+}
+
 #[cfg(feature = "flythrough")]
 #[test]
 fn flythrough_inspect_app_jump_viewport_to_pose_restores_camera_and_time_while_frozen() {
@@ -588,4 +686,242 @@ fn flythrough_inspect_app_jump_viewport_to_pose_restores_camera_and_time_while_f
         notice.contains("24.5, -11.2, 19.0") && notice.contains("18:15"),
         "notice reflects jumped pose and time of day: {notice}"
     );
+}
+
+/// Plan 0193 pre-close fix: across `2,000` live-recorded frames (`60 Hz` host `ThumbnailRing` +
+/// `15 Hz` editor `ProfilerUi::ingest_snapshot` polling), total unique live `Arc<Vec<u8>>`
+/// allocations across both rings stay `<= 481` (`<= 110 MiB`), a sparse `15 Hz` `ThumbnailRing`
+/// alone enforces the `480`-frame index window, and freezing copies the full `480`-frame window
+/// cleanly via shared `Arc` handles.
+#[test]
+fn dual_ring_60hz_and_15hz_bounds_live_arcs_under_110_mib_and_freezes_480_frames() {
+    use std::collections::HashSet;
+    use std::sync::Arc;
+    use svet_runtime::profiler::{
+        GpuPassSample, ProfilerFrame, ProfilerSnapshot, THUMB_RGBA_BYTES, THUMB_RING_CAP,
+        ThumbnailRing,
+    };
+
+    let mut host_ring = ThumbnailRing::new();
+    let mut sparse_ring = ThumbnailRing::new();
+    let mut ui = ProfilerUi::default();
+    ui.start_recording();
+
+    let mut px = vec![0u8; THUMB_RGBA_BYTES];
+    let mut max_unique_dual = 0usize;
+    let mut max_unique_sparse = 0usize;
+
+    for frame in 0..2_000u64 {
+        px[0] = (frame % 251) as u8;
+        px[1] = ((frame / 251) % 251) as u8;
+        px[2] = 0x55;
+        px[3] = 0xff;
+        host_ring.push(frame, &px);
+
+        if frame % 4 == 0 {
+            let latest_thumbs = host_ring.snapshot_latest();
+            for t in &latest_thumbs {
+                sparse_ring.push_shared(t.clone());
+            }
+            let snap = ProfilerSnapshot {
+                frames: vec![ProfilerFrame {
+                    index: frame,
+                    start_ns: 0,
+                    end_ns: 8_000_000,
+                    wall_ms: 8.0,
+                    main_ms: 4.0,
+                    bake_ms: None,
+                    gpu_passes: vec![GpuPassSample::new("hit", 3.0)],
+                    bake_gpu_ms: None,
+                    allocs: None,
+                    scopes: Vec::new(),
+                    pose: Some(test_pose_of(frame as usize)),
+                }],
+                threads: vec!["main".to_owned()],
+                frozen: false,
+                armed_threshold_ms: None,
+                cpu_scopes_built: true,
+                thumbnails: latest_thumbs,
+                thumb_gpu_ms: Some(0.02),
+            };
+            ui.ingest_snapshot(snap);
+            assert!(
+                ui.thumbnails.len() <= 1,
+                "live ProfilerUi must retain at most 1 thumbnail, got {} at frame {frame}",
+                ui.thumbnails.len()
+            );
+        }
+
+        let mut dual_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
+        for t in host_ring.snapshot_all() {
+            dual_ptrs.insert(Arc::as_ptr(&t.rgba));
+        }
+        for t in ui.thumbnails.snapshot_all() {
+            dual_ptrs.insert(Arc::as_ptr(&t.rgba));
+        }
+        max_unique_dual = max_unique_dual.max(dual_ptrs.len());
+        assert!(
+            dual_ptrs.len() <= THUMB_RING_CAP + 1,
+            "dual-ring live Arc count {} exceeded 481 at frame {frame}",
+            dual_ptrs.len()
+        );
+        assert!(
+            dual_ptrs.len() * THUMB_RGBA_BYTES <= 110 * 1024 * 1024,
+            "dual-ring RAM {} B exceeded 110 MiB at frame {frame}",
+            dual_ptrs.len() * THUMB_RGBA_BYTES
+        );
+
+        let mut sparse_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
+        for t in host_ring.snapshot_all() {
+            sparse_ptrs.insert(Arc::as_ptr(&t.rgba));
+        }
+        for t in sparse_ring.snapshot_all() {
+            sparse_ptrs.insert(Arc::as_ptr(&t.rgba));
+        }
+        max_unique_sparse = max_unique_sparse.max(sparse_ptrs.len());
+        assert!(
+            sparse_ptrs.len() <= THUMB_RING_CAP + 1,
+            "sparse 15 Hz ring must enforce 480-frame index window (unique Arcs={} at frame {frame})",
+            sparse_ptrs.len()
+        );
+    }
+
+    assert!(max_unique_dual <= THUMB_RING_CAP + 1);
+    assert!(max_unique_sparse <= THUMB_RING_CAP + 1);
+
+    // Freezing delivers the full 480-frame `snapshot_all()` window via shared `Arc` handles.
+    let frozen_snap = ProfilerSnapshot {
+        frames: Vec::new(),
+        threads: vec!["main".to_owned()],
+        frozen: true,
+        armed_threshold_ms: None,
+        cpu_scopes_built: true,
+        thumbnails: host_ring.snapshot_all(),
+        thumb_gpu_ms: Some(0.02),
+    };
+    ui.ingest_snapshot(frozen_snap);
+    assert!(ui.frozen);
+    assert_eq!(ui.thumbnails.len(), THUMB_RING_CAP);
+    assert!(ui.thumbnails.get(1_519).is_none());
+    for idx in 1_520..2_000u64 {
+        let a = host_ring.get(idx).expect("host thumb");
+        let b = ui.thumbnails.get(idx).expect("frozen ui thumb");
+        assert!(
+            Arc::ptr_eq(&a.rgba, &b.rgba),
+            "frozen thumbnail {idx} must share Arc without copying pixels"
+        );
+    }
+    let mut frozen_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
+    for t in host_ring.snapshot_all() {
+        frozen_ptrs.insert(Arc::as_ptr(&t.rgba));
+    }
+    for t in ui.thumbnails.snapshot_all() {
+        frozen_ptrs.insert(Arc::as_ptr(&t.rgba));
+    }
+    assert_eq!(frozen_ptrs.len(), THUMB_RING_CAP);
+}
+
+/// Plan 0193 pre-close fix: when `<= 3` unpinned exports are all `> 7` days old
+/// (`prunable_count == 0`), `[Purge old]` must stay hidden (never stuck in a no-op loop), and
+/// when a 4th old export is added, purging deletes the oldest 1 and hides the chip immediately.
+#[test]
+fn retention_chip_hides_when_prunable_count_is_zero_even_if_all_exports_are_old() {
+    let root = temp_profiles_root("no-op-guard");
+    let now = unix_now_secs();
+    let old_time =
+        UNIX_EPOCH + Duration::from_secs(now.saturating_sub(RETENTION_MAX_AGE_SECS + 7200));
+
+    // Create 3 unpinned exports all older than 7 days: `exceeds_retention()` is true,
+    // `prunable_count == 0` -> chip must NOT show.
+    for secs in [1_000u64, 2_000, 3_000] {
+        let d = root.join(format!("profile-{secs}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("trace.json");
+        std::fs::write(&f, vec![b'a'; 2048]).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&f)
+            .unwrap()
+            .set_modified(old_time)
+            .unwrap();
+    }
+
+    let ctx = egui::Context::default();
+    let mut profiler = ProfilerUi::default();
+    profiler.retention.root = root.clone();
+    profiler.retention.now_secs_override = Some(now);
+    run_profiler_frame(&ctx, &mut profiler, 1.0, Vec::new());
+
+    assert!(profiler.retention.usage.exceeds_retention());
+    assert_eq!(profiler.retention.usage.prunable_count, 0);
+    assert!(
+        !profiler.retention.should_show_chip(),
+        "chip must not show when prunable_count == 0"
+    );
+    assert!(profiler.retention.last_chip_rect.is_none());
+    assert!(profiler.retention.last_purge_button_rect.is_none());
+
+    // Add a 4th older unpinned export (profile-500): now `prunable_count == 1` -> chip shows.
+    let d4 = root.join("profile-500");
+    std::fs::create_dir_all(&d4).unwrap();
+    let f4 = d4.join("trace.json");
+    std::fs::write(&f4, vec![b'b'; 2048]).unwrap();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&f4)
+        .unwrap()
+        .set_modified(old_time)
+        .unwrap();
+
+    profiler.retention.invalidate();
+    run_profiler_frame(&ctx, &mut profiler, 2.0, Vec::new());
+    assert_eq!(profiler.retention.usage.prunable_count, 1);
+    assert!(profiler.retention.should_show_chip());
+    let btn_rect = profiler
+        .retention
+        .last_purge_button_rect
+        .expect("[Purge old] button must show when prunable_count == 1");
+
+    // Click `[Purge old]`: removes `profile-500`, leaves the 3 remaining old exports with
+    // `prunable_count == 0`, and hides the chip immediately.
+    let center = btn_rect.center();
+    run_profiler_frame(
+        &ctx,
+        &mut profiler,
+        2.1,
+        vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    run_profiler_frame(
+        &ctx,
+        &mut profiler,
+        2.2,
+        vec![
+            egui::Event::PointerMoved(center),
+            egui::Event::PointerButton {
+                pos: center,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+
+    assert!(!root.join("profile-500").exists());
+    assert_eq!(profiler.retention.usage.prunable_count, 0);
+    assert!(
+        !profiler.retention.should_show_chip(),
+        "chip must hide right after purging older siblings down to newest 3"
+    );
+    run_profiler_frame(&ctx, &mut profiler, 2.3, Vec::new());
+    assert!(profiler.retention.last_chip_rect.is_none());
+
+    let _ = std::fs::remove_dir_all(&root);
 }

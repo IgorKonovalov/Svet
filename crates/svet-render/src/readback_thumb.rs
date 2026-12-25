@@ -315,24 +315,47 @@ impl ThumbnailTap {
         }
     }
 
+    /// Resets every staging slot back to idle, unmapping any pending or completed mapped buffer so
+    /// `0` buffers remain mapped while idle and stale pre-session slots cannot leak into the next
+    /// capture session.
+    pub fn reset(&mut self) {
+        for slot in &mut self.slots {
+            if let SlotPhase::Mapping { done, .. } = &slot.phase
+                && done.load(Ordering::Acquire) != 2
+            {
+                slot.buffer.unmap();
+            }
+            slot.phase = SlotPhase::Idle;
+        }
+    }
+
     /// Drains every staging slot whose `map_async` callback has completed, invoking
     /// `on_frame(frame_index, rgba_bytes)` in ascending `frame_index` order, unmapping each slot,
     /// and updating [`Self::last_gpu_ms`] without blocking. Returns the count drained.
     pub fn collect_mapped(&mut self, mut on_frame: impl FnMut(u64, &[u8])) -> usize {
-        let mut ready: Vec<(u64, usize)> = Vec::new();
+        let mut ready = [(0u64, 0usize); THUMB_RING_SLOTS];
+        let mut ready_len = 0usize;
         for (i, slot) in self.slots.iter_mut().enumerate() {
             let SlotPhase::Mapping { frame_index, done } = &slot.phase else {
                 continue;
             };
             match done.load(Ordering::Acquire) {
-                0 => {}
-                1 => ready.push((*frame_index, i)),
+                0 => {
+                    if Arc::strong_count(done) == 1 {
+                        slot.phase = SlotPhase::Idle;
+                    }
+                }
+                1 => {
+                    ready[ready_len] = (*frame_index, i);
+                    ready_len += 1;
+                }
                 _ => slot.phase = SlotPhase::Idle,
             }
         }
-        ready.sort_unstable_by_key(|&(idx, _)| idx);
+        let ready_slice = &mut ready[..ready_len];
+        ready_slice.sort_unstable_by_key(|&(idx, _)| idx);
         let mut count = 0usize;
-        for (frame_index, slot_idx) in ready {
+        for &(frame_index, slot_idx) in ready_slice.iter() {
             let slot = &mut self.slots[slot_idx];
             if let Ok(view) = slot.buffer.get_mapped_range(..) {
                 on_frame(frame_index, &view);

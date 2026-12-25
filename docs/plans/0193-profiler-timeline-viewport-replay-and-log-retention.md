@@ -96,9 +96,10 @@ pub struct FramePose {
 ### Notes
 
 - File-size & sibling-disjointness deviations (no bar/API/ADR loosened):
-  - Split Phase 1/3 toolbar retention chip & replay preview card into `apps/editor/src/ui/profiler/replay.rs` (keeping `apps/editor/src/ui/profiler/mod.rs` at `1,105 / 1,200` lines) and new CPU tests into `apps/editor/tests/cpu/profiler_replay.rs` (keeping `apps/editor/tests/cpu/profiler.rs` at `1,986 / 2,000` lines).
+  - Split Phase 1/3 toolbar retention chip & replay preview card into `apps/editor/src/ui/profiler/replay.rs` (keeping `apps/editor/src/ui/profiler/mod.rs` under `1,200` lines), new CPU tests into `apps/editor/tests/cpu/profiler_replay.rs` (keeping `apps/editor/tests/cpu/profiler.rs` under `2,000` lines), and `Run` profiler control/freeze/replay helpers into `apps/flythrough/src/run/profiler_ctl.rs` (keeping `apps/flythrough/src/run/keys.rs` well under `1,200` lines).
   - Placed the self-contained `320x180` `Rgba8UnormSrgb` downsample + triple-buffered `Buffer::map_async` tap in `crates/svet-render/src/readback_thumb.rs` (re-exported via `svet_render::debug::*`), leaving `crates/svet-render/src/{device.rs, gpu_world/*, frame/*, shaders/*}` untouched for sibling disjointness with Plan 0173.
-  - Added `ProfilerControl::Clear` so the editor `Clear` button frees the lazy `480`-frame thumbnail ring (`105.5 MiB`) and `3,600`-frame pose ring on demand per `## Budgets`.
+  - Added `ProfilerControl::Clear` so the editor `Clear` button frees the lazy `480`-frame thumbnail ring (`105.5 MiB`), `3,600`-frame pose ring, and `ThumbnailTap` on demand per `## Budgets`.
+- Pre-close audit fixes: enforced `480`-frame index window in `ThumbnailRing::{push, push_shared}` and single-newest live retention in `ProfilerUi::ingest_snapshot` (dual-ring `<= 481` live `Arc`s / `<= 110 MiB` across `2,000` frames); added `ThumbnailTap::reset()`, stack-allocated `collect_mapped`, and idle-safe `profiler_capturing` / tap resets across freeze/arm/resume/clear; gated `[Purge old]` chip on `prunable_count > 0`; detached walk/tour and guarded non-finite poses in `jump_viewport_to_pose`; aligned `J` shortcut with hovered preview + no modifiers, removed dead `dump_now`, and tightened `gpu_frame`/`timing_hud`/`gpu_editor` tests.
 
 ### Close triggers
 
