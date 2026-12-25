@@ -42,6 +42,7 @@ mod replay;
 pub mod report;
 mod run;
 mod scene;
+pub mod settings_file;
 pub mod setup;
 pub mod shaders;
 pub mod showcase;

@@ -432,16 +432,49 @@ impl Args {
     }
 }
 
-/// `--settings`' text: one line per field of `s`, its name, its apply class and its value.
+/// `--settings`' text: one line per field of `s`, its name, its apply class, its `[source]`
+/// layer tag, its value, and optional metric `[metres]` annotation (ADR-0058, Plan 0073).
 pub fn settings_lines(s: &RenderSettings) -> String {
-    let width = RenderSettings::FIELDS
+    settings_lines_with(
+        s,
+        &crate::settings_file::Layers::default(),
+        svet_world::World::DEFAULT_VOXEL_SIZE,
+    )
+}
+
+/// `--settings`' text driven from [`crate::settings_file::FIELDS`], printing `[source]` from
+/// `layers` and metric `[metres]` annotations at `voxel_size`.
+pub fn settings_lines_with(
+    s: &RenderSettings,
+    layers: &crate::settings_file::Layers,
+    voxel_size: f32,
+) -> String {
+    let width = crate::settings_file::FIELDS
         .iter()
-        .map(|(n, _)| n.len())
+        .map(|r| r.name.len())
         .max()
         .unwrap_or(0);
-    s.table()
-        .into_iter()
-        .map(|(name, class, value)| format!("{name:width$}  {:7}  {value}\n", class.name()))
+    let profile = layers.effective_profile();
+    crate::settings_file::FIELDS
+        .iter()
+        .zip(s.table())
+        .map(|(row, (_, class, value))| {
+            let src = format!("[{}]", layers.source_of(row.name).name());
+            match row.metres_text(s, profile, voxel_size) {
+                Some(m) => format!(
+                    "{:<width$}  {:7}  {:9}  {value}  [{m}]\n",
+                    row.name,
+                    class.name(),
+                    src
+                ),
+                None => format!(
+                    "{:<width$}  {:7}  {:9}  {value}\n",
+                    row.name,
+                    class.name(),
+                    src
+                ),
+            }
+        })
         .collect()
 }
 
@@ -454,7 +487,7 @@ mod tests {
         a.iter().copied().map(String::from).collect()
     }
 
-    /// `--settings` prints one line per field: its name, its class and its value.
+    /// `--settings` prints one line per field: its name, its class, `[source]` and its value.
     #[test]
     fn the_settings_flag_prints_a_line_per_field() {
         let a = parse_args_from(argv(&["--settings"])).expect("--settings parses");
@@ -463,8 +496,12 @@ mod tests {
         assert_eq!(text.lines().count(), RenderSettings::FIELDS.len());
         for (line, (name, class)) in text.lines().zip(RenderSettings::FIELDS) {
             let words: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!((words[0], words[1]), (*name, class.name()), "{line}");
-            assert!(words.len() > 2, "{line} has no value");
+            assert_eq!(
+                (words[0], words[1], words[2]),
+                (*name, class.name(), "[profile]"),
+                "{line}"
+            );
+            assert!(words.len() > 3, "{line} has no value");
         }
     }
 
@@ -558,10 +595,14 @@ mod tests {
             let text = settings_lines(&a.render_settings());
             for (line, floor_line) in text.lines().zip(floor.lines()) {
                 let name = line.split_whitespace().next().expect("a name");
-                let value = line
-                    .split_once(name)
-                    .and_then(|(_, rest)| rest.trim_start().split_once(' '))
-                    .map(|(_, v)| v.trim());
+                let after_src = line
+                    .split_once(']')
+                    .map(|(_, rest)| rest.trim())
+                    .unwrap_or("");
+                let value = match after_src.rsplit_once("  [") {
+                    Some((v, _)) => Some(v.trim()),
+                    None => Some(after_src),
+                };
                 match RenderSettings::PROFILE_PICKS
                     .iter()
                     .find(|(n, _)| *n == name)

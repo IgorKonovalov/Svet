@@ -293,7 +293,7 @@ pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
 pub use run_mode::RunMode;
-pub use settings::settings_lines;
+pub use settings::{settings_lines, settings_lines_with};
 pub(crate) use still::StillArgs;
 
 /// The audio's flags.

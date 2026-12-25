@@ -1,9 +1,12 @@
 //! The protocol's rows over the menu's entries: `tree`'s `entry` rows, an entry found by its
-//! label, and the nearest labels a miss names.
+//! label, the nearest labels a miss names, and the shared join to [`crate::settings_file::FIELDS`]
+//! (`Layers` source tags and metric `[metres]` distance annotations, ADR-0058, Plan 0073).
 
 use crate::hud::Modes;
 use crate::hud::menu::{Entry, EntryKind, RunView, entries};
+use crate::settings_file::{FIELDS, FieldKind, FieldRow, Layers, Source, field_by_menu_label};
 use crate::toggles::Act;
+use svet_render::{Profile, RenderSettings};
 
 /// An entry's kind as the protocol names it: `flip` (a switch or a cycle `Enter` flips),
 /// `number` (stepped up or down in its range) or `action` (run once).
@@ -22,6 +25,56 @@ pub fn kind(e: &Entry) -> &'static str {
 /// line; an empty field is `-`.
 pub use svet_runtime::inspect::field;
 
+/// Shared [`FieldRow`] backing a menu / inspector entry `label`, if it maps to a
+/// [`RenderSettings::FIELDS`] leaf.
+pub fn field_row(label: &str) -> Option<&'static FieldRow> {
+    field_by_menu_label(label)
+}
+
+/// Effective [`Source`] (`profile < file < flag < window`) for a menu / inspector entry `label`,
+/// or `None` when `label` does not map to a `RenderSettings::FIELDS` leaf.
+pub fn entry_source(label: &str, layers: &Layers) -> Option<Source> {
+    if label == "profile" {
+        return Some(layers.profile_source());
+    }
+    field_row(label).map(|row| layers.source_of(row.name))
+}
+
+/// Metric distance annotation (`[metres]`) for a menu / inspector entry `label`, using the same
+/// shared [`FieldRow`] formatter as `--settings`.
+pub fn entry_metres(
+    label: &str,
+    settings: &RenderSettings,
+    profile: Profile,
+    voxel_size: f32,
+) -> Option<String> {
+    field_row(label).and_then(|row| row.metres_text(settings, profile, voxel_size))
+}
+
+/// One inspector row per [`RenderSettings::FIELDS`] leaf driven by [`crate::settings_file::FIELDS`],
+/// carrying `setting\tNAME\tAPPLY\t[SOURCE]\tVALUE[\t[METRES]]`.
+pub fn setting_rows(settings: &RenderSettings, layers: &Layers, voxel_size: f32) -> Vec<String> {
+    let profile = layers.effective_profile();
+    FIELDS
+        .iter()
+        .map(|row| {
+            let src = format!("[{}]", layers.source_of(row.name).name());
+            let val = (row.get)(settings);
+            let mut cols = vec![
+                "setting".to_owned(),
+                field(row.name),
+                field(row.apply.name()),
+                src,
+                field(&val),
+            ];
+            if let Some(m) = row.metres_text(settings, profile, voxel_size) {
+                cols.push(field(&format!("[{m}]")));
+            }
+            cols.join("\t")
+        })
+        .collect()
+}
+
 /// Choice text for one state of `e`, stripping any leading `:` left when `e.words` formats as
 /// `<label>: <value>` so choices match `settings::current_choice` and `verbs::reads`.
 fn choice_word(e: &Entry, m: &Modes, v: &RunView) -> String {
@@ -32,11 +85,18 @@ fn choice_word(e: &Entry, m: &Modes, v: &RunView) -> String {
 }
 
 /// Pipe-separated enum choices for cycle and picker entries (`ComboBox` options in `svet-editor`,
-/// Plan 0169 Phases 4 & 4b). Returns an empty list for boolean `on`/`off` switches, numbers, and
-/// plain actions.
+/// Plan 0169 Phases 4 & 4b). Driven from [`crate::settings_file::FIELDS`] where the entry maps to
+/// a `Choice` leaf; returns an empty list for boolean `on`/`off` switches, numbers, and plain
+/// actions.
 pub fn choices(e: &Entry, m: &Modes, v: &RunView) -> Vec<String> {
     match e.kind {
         EntryKind::Toggle(t) if t.number.is_none() => {
+            if let Some(row) = field_row(e.label)
+                && let FieldKind::Choice(opts) = row.kind
+                && opts.len() >= 2
+            {
+                return opts.iter().map(|s| (*s).to_owned()).collect();
+            }
             let start = e.words(m, v);
             let mut probe = m.clone();
             let mut out = vec![choice_word(e, &probe, v)];
@@ -116,6 +176,45 @@ pub fn entry_row(e: &Entry, m: &Modes, v: &RunView) -> String {
         field(e.label),
         kind(e).to_owned(),
         field(&e.words(m, v)),
+        field(&e.keys()),
+        field(&e.range(m, v).unwrap_or_default()),
+        field(needs),
+    ];
+    if !opts.is_empty() {
+        cols.push(field(&opts.join("|")));
+    }
+    cols.join("\t")
+}
+
+/// `entry_row` enriched with `[source]` (when overridden above `profile`) and `[metres]`
+/// (when backed by a distance leaf not already showing metres in `words`), while keeping the
+/// 8/9-column wire format expected by `svet-editor`.
+pub fn entry_row_with_layers(
+    e: &Entry,
+    m: &Modes,
+    v: &RunView,
+    settings: &RenderSettings,
+    layers: &Layers,
+) -> String {
+    let needs = e.available(m, v).err().unwrap_or("");
+    let opts = choices(e, m, v);
+    let mut words = e.words(m, v);
+    if let Some(metres) = entry_metres(e.label, settings, layers.effective_profile(), m.voxel_size)
+        && !words.contains(" m")
+    {
+        words.push_str(&format!(" [{metres}]"));
+    }
+    if let Some(src) = entry_source(e.label, layers)
+        && src != Source::Profile
+    {
+        words.push_str(&format!(" [{}]", src.name()));
+    }
+    let mut cols = vec![
+        "entry".to_owned(),
+        field(e.group.name()),
+        field(e.label),
+        kind(e).to_owned(),
+        field(&words),
         field(&e.keys()),
         field(&e.range(m, v).unwrap_or_default()),
         field(needs),

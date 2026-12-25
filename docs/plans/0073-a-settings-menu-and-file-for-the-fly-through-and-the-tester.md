@@ -1,6 +1,6 @@
 # 0073: TOML settings file and inspector field table
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-11-12
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0058, ADR-0055, ADR-0115
@@ -75,7 +75,7 @@ pub struct Layers {
 
 | phase | owner | state |
 |---|---|---|
-| 1: App-side `FIELDS` table, `Layers`, `inspect/tree.rs` join & `--settings` metres | dev | not started |
+| 1: App-side `FIELDS` table, `Layers`, `inspect/tree.rs` join & `--settings` metres | dev | done |
 | 2: Per-OS `settings.toml` path, `SVET_CONFIG`, warnings & `save`/`reset` | dev | not started |
 | 3: Consumer guide note, `flythrough.md` sync & gates | dev | not started |
 
