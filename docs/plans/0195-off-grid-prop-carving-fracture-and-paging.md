@@ -1,6 +1,6 @@
 # 0195: Off-grid prop carving, fracture and paging
 
-> **Status:** draft 2026-12-25
+> **Status:** approved 2026-12-25
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0137 (proposed), ADR-0127, ADR-0003, ADR-0007, ADR-0010

@@ -1,6 +1,6 @@
 # 0194: Interior material anatomy in trees and masonry
 
-> **Status:** draft 2026-12-25
+> **Status:** approved 2026-12-25
 > **Created:** 2026-12-25
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0065, ADR-0091, ADR-0101, ADR-0127

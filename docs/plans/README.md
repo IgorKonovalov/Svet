@@ -38,9 +38,9 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0188](0188-whorled-conifer-grammar-and-trunk-collars.md) | Whorled conifer grammar and trunk collars | approved 12-24 | M10, ADR-0091. Headless CPU lane: whorled `grow::conifer`, flat `Tips::Pads`, `WoodDetail` collars/scars across outdoor & ruins. +0 knobs. |
 | [0192](0192-posed-entity-baked-and-stamped-into-world.md) | Posed entity baked and stamped into world | approved 12-25 | M6/M7, ADR-0069 (proposed). After 0082, 0084 & 0085: integer `svet_entity::bake` stamped via `0084` `StampPolicy::IntoAir`. +0 knobs. |
 | [0193](0193-profiler-timeline-viewport-replay-and-log-retention.md) | Profiler timeline viewport replay and log retention | approved 12-25 | M7, ADR-0115, 0124, 0126. After 0186: `320x180` thumb ring, `FramePose` jump, `live/profiles/latest/` & purge chip. +0 knobs. |
-| [0194](0194-interior-material-anatomy-in-trees-and-masonry.md) | Interior material anatomy in trees and masonry | draft 12-25 | M8/M10, ADR-0065, 0091, 0127. After 0188: concentric wood rings, rubble-core walls, ragged carve teeth & `debris`. +0 knobs. |
-| [0195](0195-off-grid-prop-carving-fracture-and-paging.md) | Off-grid prop carving, fracture and paging | draft 12-25 | M8, ADR-0137 (proposed). Wire kind `12` `CarveBody`, WIT `raycast-body`, seeded fracture, crumbs & `.vxp` paging. +0 knobs. |
-| [0196](0196-gpu-micro-rubble-litter-and-contact-events.md) | GPU micro-rubble litter and contact events | draft 12-25 | M8, ADR-0138 (proposed). After 0195: `64K` sleeping GPU chip ring (`5`/`10 cm`), `mirror.wgsl` bounce & post-FSR 2 boxes. +0 knobs. |
+| [0194](0194-interior-material-anatomy-in-trees-and-masonry.md) | Interior material anatomy in trees and masonry | approved 12-25 | M8/M10, ADR-0065, 0091, 0127. After 0188: concentric wood rings, rubble-core walls, ragged carve teeth & `debris`. +0 knobs. |
+| [0195](0195-off-grid-prop-carving-fracture-and-paging.md) | Off-grid prop carving, fracture and paging | approved 12-25 | M8, ADR-0137 (proposed). Wire kind `12` `CarveBody`, WIT `raycast-body`, seeded fracture, crumbs & `.vxp` paging. +0 knobs. |
+| [0196](0196-gpu-micro-rubble-litter-and-contact-events.md) | GPU micro-rubble litter and contact events | approved 12-25 | M8, ADR-0138 (proposed). After 0195: `64K` sleeping GPU chip ring (`5`/`10 cm`), `mirror.wgsl` bounce & post-FSR 2 boxes. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
