@@ -282,16 +282,59 @@ pub fn extent(model: &Model, pose: &Pose) -> [f32; 3] {
     std::array::from_fn(|a| (hi[a] - lo[a]) as f32 / 256.0)
 }
 
-/// The mirror's pool bytes `model`'s distinct volumes take
-/// ([`svet_render::EntityMirror::volume_bytes`]).
+/// The mirror's pool bytes `model`'s distinct part and alternate volumes take, including any
+/// deduplicated `256`-word variant palettes appended to remapped volumes (ADR-0068).
 pub fn pool_bytes(model: &Model) -> u64 {
-    let mut seen = Vec::new();
-    let mut bytes = 0;
+    let mut seen: Vec<&svet_world::Prefab> = Vec::new();
     for p in model.parts() {
-        if !seen.contains(&p.volume.id()) {
-            seen.push(p.volume.id());
-            bytes += svet_render::EntityMirror::volume_bytes(&p.volume);
+        if !seen.iter().any(|u| u.id() == p.volume.id()) {
+            seen.push(&p.volume);
         }
+    }
+    for a in model.alternates() {
+        if !seen.iter().any(|u| u.id() == a.volume.id()) {
+            seen.push(&a.volume);
+        }
+    }
+    let has_remap = model.variants().iter().any(|v| !v.remap.is_empty());
+    let mut bytes = 0u64;
+    for prefab in seen {
+        bytes += svet_render::EntityMirror::volume_bytes(prefab);
+        if !has_remap {
+            continue;
+        }
+        let size = prefab.size();
+        let mut base_mats = Vec::new();
+        for z in 0..size[2] {
+            for y in 0..size[1] {
+                for x in 0..size[0] {
+                    let m = prefab
+                        .get([x as i32, y as i32, z as i32])
+                        .unwrap_or(svet_world::AIR);
+                    if m != svet_world::AIR && !base_mats.contains(&m) {
+                        base_mats.push(m);
+                    }
+                }
+            }
+        }
+        let mut extra: Vec<Vec<svet_world::MaterialId>> = Vec::new();
+        for v in 1..model.variant_count() {
+            let v_u8 = v as u8;
+            if !base_mats
+                .iter()
+                .any(|&m| model.remap_material(v_u8, m) != m)
+            {
+                continue;
+            }
+            let pal: Vec<svet_world::MaterialId> = base_mats
+                .iter()
+                .map(|&m| model.remap_material(v_u8, m))
+                .collect();
+            if !extra.contains(&pal) {
+                extra.push(pal);
+            }
+        }
+        bytes += extra.len() as u64 * 256 * 4;
     }
     bytes
 }

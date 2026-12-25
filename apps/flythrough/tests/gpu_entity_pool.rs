@@ -290,6 +290,7 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
     viewer.loaded = Some(Loaded {
         model: cube.clone(),
         part_names: vec!["cube".into()],
+        variant_names: Vec::new(),
         rest: Pose::rest(&cube),
         clips: Vec::new(),
         rate: built.rate,

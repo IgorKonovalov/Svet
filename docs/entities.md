@@ -21,7 +21,7 @@ entry in it.
 |-------|-------|-------|------------------------|-|
 | `walker` | torso, head, legs, arms | `idle`, `walk`, `turn` | `walker`, `walker_eye` | ![The walker striding in place in the showcase hall, cyan crystals behind it](images/walker-walk.webp) |
 | `slime` | gelatinous body dome and two child eyes | `bounce`, `idle` | `jade`, `crystal`, `walker`, `shell` | squash-and-stretch per-axis scale showcase (ADR-0064) |
-| `spider` | body, abdomen, eight legs on their own phases, palps, fangs | `walk`, `idle`, `rear` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
+| `spider` | body, abdomen, eight legs on their own phases, palps, fangs (`leg_broken` alternate) | `walk`, `idle`, `rear`, `death` (one-shot); variants `damaged`, `dead` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
 
 The rows `crystal`, `amethyst` and `ember` are the showcase's, so the spider builds against the
 showcase's table (`--source showcase`) and not the streamed cave's. The `walker` rows are in

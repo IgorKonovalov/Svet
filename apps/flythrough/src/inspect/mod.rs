@@ -280,6 +280,11 @@ impl MenuHost for Run {
         self.modes.walkers.select_clip(name)
     }
 
+    fn set_variant(&mut self, name: &str) -> Result<String, String> {
+        self.bump_state_gen();
+        self.modes.walkers.select_variant(name)
+    }
+
     /// Top-down elevation sample grid around the camera by casting vertical DDA rays through the
     /// loaded world (Plan 0164 Phase 3).
     fn contour(&self, size: u32, step: u32) -> Option<session::ElevationGrid> {

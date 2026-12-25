@@ -280,6 +280,7 @@ pub fn feed(
     walkers.refresh_displays();
     frame.entity_mirror_mut().set_marks(walkers.marks());
     frame.entity_mirror_mut().set_ghosts(walkers.ghosts());
+    frame.entity_mirror_mut().set_variants(walkers.variants());
     frame.set_entity_displays(walkers.displays().iter().map(|(id, h, d)| (*id, *h, d)));
     let m = frame.entity_mirror();
     (walkers.drawn, walkers.parts, walkers.over) =

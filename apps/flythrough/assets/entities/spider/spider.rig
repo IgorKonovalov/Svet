@@ -35,6 +35,24 @@ part fang_r node fang_r parent body at 2 -13 -2 pivot 2 4 8 detail 2
 # the surface it crawls, reaching 1.5 voxels for it.
 body surface radius 12 reach 3
 
+# Visual and raycast variants (ADR-0068): battle-scarred stump + charred shell (`damaged`) and
+# extinguished pale-stone eyes/shell (`dead`).
+variant damaged
+hide leg_l2
+swap leg_r2 node leg_broken pivot 1 3 2
+remap shell rubble
+remap amethyst ember
+
+variant dead
+hide leg_l2
+swap leg_r2 node leg_broken pivot 1 3 2
+remap shell rock
+remap walker_eye rubble
+remap crystal rubble
+remap amethyst rubble
+remap ember rubble
+remap ore rubble
+
 # A wave gait: each leg on its own phase, swinging 18 degrees, lifting on the forward swing;
 # one cycle carries the body 12 world voxels.
 clip walk ticks 48 loop stride 24
@@ -512,3 +530,77 @@ key 60 fang_l rot y 18
 key 60 fang_r rot y -18
 key 60 palp_l rot x 30
 key 60 palp_r rot x 30
+
+# One-shot holding clip (36 ticks = 1.2 s at 30 Hz): recoils, slumps to the floor, and curls
+# its legs inward, holding the final pose (`Playback::ended(36) == true`).
+clip death ticks 36
+key 0 body move 0 0 0 rot x 0 rot y 0
+key 8 body move 0 0 2 rot x -14 rot y 4
+key 16 body move 0 0 -10 rot x 12 rot y 10
+key 26 body move 0 0 -18 rot x 10 rot y 16
+key 36 body move 0 0 -20 rot x 8 rot y 18
+key 0 abdomen rot x 0 rot z 0
+key 8 abdomen rot x 8 rot z -4
+key 16 abdomen rot x -10 rot z 6
+key 26 abdomen rot x -16 rot z 8
+key 36 abdomen rot x -18 rot z 8
+key 0 leg_l1 rot z 50 rot y 0
+key 8 leg_l1 rot z 56 rot y 35
+key 16 leg_l1 rot z 42 rot y 52
+key 26 leg_l1 rot z 32 rot y 64
+key 36 leg_l1 rot z 30 rot y 68
+key 0 leg_r1 rot z -50 rot y 0
+key 8 leg_r1 rot z -56 rot y -35
+key 16 leg_r1 rot z -42 rot y -52
+key 26 leg_r1 rot z -32 rot y -64
+key 36 leg_r1 rot z -30 rot y -68
+key 0 leg_l2 rot z 18 rot y 0
+key 8 leg_l2 rot z 22 rot y 28
+key 16 leg_l2 rot z 14 rot y 48
+key 26 leg_l2 rot z 8 rot y 62
+key 36 leg_l2 rot z 6 rot y 66
+key 0 leg_r2 rot z -18 rot y 0
+key 8 leg_r2 rot z -22 rot y -28
+key 16 leg_r2 rot z -14 rot y -48
+key 26 leg_r2 rot z -8 rot y -62
+key 36 leg_r2 rot z -6 rot y -66
+key 0 leg_l3 rot z -16 rot y 0
+key 8 leg_l3 rot z -20 rot y 25
+key 16 leg_l3 rot z -12 rot y 48
+key 26 leg_l3 rot z -6 rot y 62
+key 36 leg_l3 rot z -4 rot y 66
+key 0 leg_r3 rot z 16 rot y 0
+key 8 leg_r3 rot z 20 rot y -25
+key 16 leg_r3 rot z 12 rot y -48
+key 26 leg_r3 rot z 6 rot y -62
+key 36 leg_r3 rot z 4 rot y -66
+key 0 leg_l4 rot z -48 rot y 0
+key 8 leg_l4 rot z -52 rot y 22
+key 16 leg_l4 rot z -40 rot y 46
+key 26 leg_l4 rot z -30 rot y 60
+key 36 leg_l4 rot z -28 rot y 64
+key 0 leg_r4 rot z 48 rot y 0
+key 8 leg_r4 rot z 52 rot y -22
+key 16 leg_r4 rot z 40 rot y -46
+key 26 leg_r4 rot z 30 rot y -60
+key 36 leg_r4 rot z 28 rot y -64
+key 0 palp_l rot x 0
+key 8 palp_l rot x 25
+key 16 palp_l rot x -20
+key 26 palp_l rot x -42
+key 36 palp_l rot x -48
+key 0 palp_r rot x 0
+key 8 palp_r rot x 25
+key 16 palp_r rot x -20
+key 26 palp_r rot x -42
+key 36 palp_r rot x -48
+key 0 fang_l rot y 0
+key 8 fang_l rot y 20
+key 16 fang_l rot y -8
+key 26 fang_l rot y -14
+key 36 fang_l rot y -16
+key 0 fang_r rot y 0
+key 8 fang_r rot y -20
+key 16 fang_r rot y 8
+key 26 fang_r rot y 14
+key 36 fang_r rot y 16
