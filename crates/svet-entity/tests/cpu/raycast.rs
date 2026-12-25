@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use svet_entity::{
-    EntityId, EntitySet, MAX_PARTS, Model, ModelError, Part, PartPose, Pose, PoseError, Quat,
-    SCALE_MAX, SCALE_MIN, SCALE_ONE, Socket,
+    Alternate, EntityId, EntitySet, MAX_ALTERNATES, MAX_PARTS, MAX_VARIANTS, Model, ModelError,
+    Part, PartPose, Pose, PoseError, Quat, SCALE_MAX, SCALE_MIN, SCALE_ONE, Socket, Variant,
 };
 use svet_world::{Face, Fixed3, MaterialId, Prefab};
 
@@ -1019,4 +1019,284 @@ fn scaled_raycast_at_domain_corners_never_overflows_i128() {
             "expected hit at domain corner for scale {scale:?}"
         );
     }
+}
+
+/// Plan 0085 Phase 1: `Model::with_variants` validation, base variant `0` id preservation, hidden
+/// parts across `0..32` (including parts 16..31), alternate volume swaps with larger/smaller
+/// dimensions and distinct pivots (updating per-part and entity AABBs), and sorted material remaps
+/// in `EntitySet::raycast`.
+#[test]
+fn variants_hide_swap_different_sizes_and_remap_materials_in_raycast() {
+    // 1. Base model with 32 parts: parts 0..32 along +x spaced 10 voxels apart so each is hit
+    // independently, including parts >= 16 (testing u32 hidden mask).
+    let mut parts = Vec::with_capacity(MAX_PARTS);
+    for i in 0..MAX_PARTS {
+        parts.push(Part {
+            volume: Arc::new(Prefab::new(
+                [4, 4, 4],
+                vec![if i % 2 == 0 { STONE } else { STONE + 1 }; 64],
+                None,
+            )),
+            parent: if i == 0 { None } else { Some(0) },
+            pivot: [2 * 256; 3],
+            detail: 1,
+            coarse: 1,
+        });
+    }
+    let base_only = Model::new(parts.clone()).unwrap();
+    let base_id = base_only.id();
+    // Empty variants leave Model::id() bit-identical.
+    let empty_var = base_only.clone().with_variants(vec![], vec![]).unwrap();
+    assert_eq!(empty_var.id(), base_id);
+
+    // Larger alternate volume (12 x 4 x 4, pivot at [6*256, 2*256, 2*256]) and smaller stump
+    // (2 x 2 x 2, pivot at [256, 256, 256]), with distinct materials.
+    const ALT_MAT: MaterialId = 9;
+    const CHARRED: MaterialId = 12;
+    const DULL: MaterialId = 15;
+    let wide_alt = Alternate {
+        volume: Arc::new(Prefab::new([12, 4, 4], vec![ALT_MAT; 12 * 4 * 4], None)),
+        pivot: [6 * 256, 2 * 256, 2 * 256],
+    };
+    let stump_alt = Alternate {
+        volume: Arc::new(Prefab::new([2, 2, 2], vec![STONE; 8], None)),
+        pivot: [256, 256, 256],
+    };
+
+    let mut v1 = Variant {
+        hidden: (1u32 << 1) | (1u32 << 25) | (1u32 << 31),
+        ..Variant::default()
+    };
+    v1.volume[2] = 1; // swap part 2 (4^3) to wide_alt (12x4x4) -> extends outside base AABB!
+    v1.volume[3] = 2; // swap part 3 (4^3) to stump_alt (2x2x2) -> shrinks inside base AABB!
+    v1.remap = vec![(STONE, CHARRED), (ALT_MAT, DULL)];
+
+    let model = Arc::new(
+        base_only
+            .with_variants(vec![wide_alt, stump_alt], vec![v1])
+            .unwrap(),
+    );
+    assert_ne!(model.id(), base_id);
+    assert_eq!(model.variant_count(), 2);
+
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([100 * 256, 50 * 256, 50 * 256]);
+    for i in 1..MAX_PARTS {
+        pose.parts[i].t = [0, i as i32 * 10 * 256, 0];
+    }
+    let mut set = EntitySet::new();
+    let id = set.insert(model.clone(), pose).unwrap();
+    assert_eq!(set.variant(id), Some(0));
+
+    // Helper: cast +X ray into part `k`'s center along Y/Z from x = 80.
+    let cast_part = |set: &EntitySet, k: usize| {
+        let y = (50 + k as i64 * 10) * 256 + 64;
+        set.raycast(Fixed3([80 * 256, y, 50 * 256 + 64]), PLUS_X, 40 * 256)
+    };
+
+    // Variant 0 (base): every part 0..32 hits at x = 98 (t = 18 voxels).
+    for k in [0, 1, 2, 3, 25, 31] {
+        let h = cast_part(&set, k).unwrap();
+        assert_eq!((h.part, h.t), (k as u8, 18 * 256), "base part {k}");
+    }
+
+    // Switch to variant 1:
+    set.set_variant(id, 1).unwrap();
+    assert_eq!(set.variant(id), Some(1));
+
+    // Hidden parts (1, 25, 31) vanish from raycast (including high bits >= 16!).
+    for k in [1, 25, 31] {
+        assert_eq!(cast_part(&set, k), None, "part {k} should be hidden");
+    }
+    // Part 0 is visible and remapped from STONE -> CHARRED.
+    let h0 = cast_part(&set, 0).unwrap();
+    assert_eq!((h0.part, h0.t, h0.material), (0, 18 * 256, CHARRED));
+
+    // Part 2 swapped to wide_alt (12x4x4, half-extent 6 -> near face at x = 94, t = 14 voxels!),
+    // which is OUTSIDE the base 4^3 part's AABB [98, 102)! Verifies part_aabb_of uses alt size.
+    let h2 = cast_part(&set, 2).unwrap();
+    assert_eq!((h2.part, h2.t, h2.material), (2, 14 * 256, DULL));
+    // Also verify a ray grazing the extended wing of wide_alt (at x = 95) along +Z hits part 2!
+    let wing = set
+        .raycast(
+            Fixed3([95 * 256, 70 * 256 + 64, 40 * 256]),
+            [0, 0, 256],
+            20 * 256,
+        )
+        .unwrap();
+    assert_eq!((wing.part, wing.material), (2, DULL));
+
+    // Part 3 swapped to stump_alt (2x2x2, half-extent 1 -> near face at x = 99, t = 19 voxels),
+    // remapped STONE -> CHARRED.
+    let h3 = cast_part(&set, 3).unwrap();
+    assert_eq!((h3.part, h3.t, h3.material), (3, 19 * 256, CHARRED));
+
+    // Entity bounds shrank when part 31 (topmost at y = 50 + 310 = 360) was hidden!
+    let (_, hi_v1) = set.bounds(id).unwrap();
+    assert!(
+        hi_v1.0[1] < (50 + 305) * 256,
+        "hidden part 31 should leave entity bounds: {hi_v1:?}"
+    );
+
+    // Out-of-range variant and unknown entity are refused cleanly without mutating state.
+    assert_eq!(
+        set.set_variant(id, 2),
+        Err(PoseError::UnknownVariant {
+            variant: 2,
+            count: 2
+        })
+    );
+    assert_eq!(set.variant(id), Some(1));
+    assert_eq!(
+        set.set_variant(EntityId(99), 0),
+        Err(PoseError::UnknownEntity {
+            entity: EntityId(99)
+        })
+    );
+
+    // Switching back to variant 0 restores base hits and bounds.
+    set.set_variant(id, 0).unwrap();
+    assert_eq!(cast_part(&set, 31).unwrap().part, 31);
+    assert_eq!(cast_part(&set, 2).unwrap().t, 18 * 256);
+    assert_eq!(cast_part(&set, 0).unwrap().material, STONE);
+
+    // All-hidden variant produces no hits and finite empty bounds at root.
+    let single = Arc::new(
+        Model::new(vec![cube_part(4, 1, None)])
+            .unwrap()
+            .with_variants(
+                vec![],
+                vec![Variant {
+                    hidden: 1,
+                    ..Variant::default()
+                }],
+            )
+            .unwrap(),
+    );
+    let mut s2 = EntitySet::new();
+    let e2 = s2.insert(single.clone(), Pose::rest(&single)).unwrap();
+    s2.set_variant(e2, 1).unwrap();
+    assert!(
+        s2.raycast(Fixed3([-10 * 256, 0, 0]), PLUS_X, 32 * 256)
+            .is_none()
+    );
+    assert_eq!(s2.bounds(e2), Some((Fixed3([0; 3]), Fixed3([0; 3]))));
+}
+
+/// Plan 0085 Phase 1: `Model::with_variants` refuses cap overflows, oversized alternates,
+/// out-of-range parts/alternates, unsorted/duplicate remaps, and air remaps.
+#[test]
+fn model_with_variants_validates_caps_and_recipes() {
+    let base = || Model::new(vec![cube_part(4, 1, None), cube_part(4, 1, Some(0))]).unwrap();
+    let alt = || Alternate {
+        volume: solid(2),
+        pivot: [256; 3],
+    };
+
+    assert_eq!(
+        base().with_variants(vec![alt(); MAX_ALTERNATES + 1], vec![]),
+        Err(ModelError::TooManyAlternates {
+            count: MAX_ALTERNATES + 1
+        })
+    );
+    assert_eq!(
+        base().with_variants(
+            vec![Alternate {
+                volume: Arc::new(Prefab::new([65, 1, 1], vec![STONE; 65], None)),
+                pivot: [0; 3],
+            }],
+            vec![]
+        ),
+        Err(ModelError::OversizedAlternate {
+            alternate: 0,
+            size: [65, 1, 1]
+        })
+    );
+    assert_eq!(
+        base().with_variants(vec![], vec![Variant::default(); MAX_VARIANTS]),
+        Err(ModelError::TooManyVariants {
+            count: MAX_VARIANTS
+        })
+    );
+    // Max allowed (15 non-base variants, 16 alternates) succeeds.
+    assert!(
+        base()
+            .with_variants(
+                vec![alt(); MAX_ALTERNATES],
+                vec![Variant::default(); MAX_VARIANTS - 1]
+            )
+            .is_ok()
+    );
+    assert_eq!(
+        base().with_variants(
+            vec![],
+            vec![Variant {
+                hidden: 1 << 2,
+                ..Variant::default()
+            }]
+        ),
+        Err(ModelError::VariantUnknownPart {
+            variant: 1,
+            part: 2
+        })
+    );
+    let mut bad_swap_part = Variant::default();
+    bad_swap_part.volume[2] = 1;
+    assert_eq!(
+        base().with_variants(vec![alt()], vec![bad_swap_part]),
+        Err(ModelError::VariantUnknownPart {
+            variant: 1,
+            part: 2
+        })
+    );
+    let mut bad_swap_alt = Variant::default();
+    bad_swap_alt.volume[1] = 2;
+    assert_eq!(
+        base().with_variants(vec![alt()], vec![bad_swap_alt]),
+        Err(ModelError::VariantUnknownAlternate {
+            variant: 1,
+            part: 1,
+            alternate: 2
+        })
+    );
+    assert_eq!(
+        base().with_variants(
+            vec![],
+            vec![Variant {
+                remap: vec![(5, 6), (3, 4)],
+                ..Variant::default()
+            }]
+        ),
+        Err(ModelError::UnsortedRemap { variant: 1 })
+    );
+    assert_eq!(
+        base().with_variants(
+            vec![],
+            vec![Variant {
+                remap: vec![(3, 4), (3, 5)],
+                ..Variant::default()
+            }]
+        ),
+        Err(ModelError::UnsortedRemap { variant: 1 })
+    );
+    assert_eq!(
+        base().with_variants(
+            vec![],
+            vec![Variant {
+                remap: vec![(0, 3)],
+                ..Variant::default()
+            }]
+        ),
+        Err(ModelError::AirRemap { variant: 1 })
+    );
+    assert_eq!(
+        base().with_variants(
+            vec![],
+            vec![Variant {
+                remap: vec![(3, 0)],
+                ..Variant::default()
+            }]
+        ),
+        Err(ModelError::AirRemap { variant: 1 })
+    );
 }

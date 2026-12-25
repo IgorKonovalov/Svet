@@ -18,9 +18,8 @@
 //! (for `coarse <= 16`, `s <= 1024`), voxel edges `size * one_k` stay under 2^34, crossing
 //! numerators under 2^66, cross-products under 2^123, and `voxel_at` sums under 2^124.
 
-use svet_world::{AIR, Face, MaterialId};
+use svet_world::{AIR, Face, MaterialId, Prefab};
 
-use crate::model::Part;
 use crate::pose::{PartFrame, SCALE_ONE};
 use crate::quat::{Q14_ONE, rotate_back_q14};
 
@@ -139,9 +138,14 @@ pub(crate) struct PartHit {
     pub material: MaterialId,
 }
 
-/// Walks part `part`, placed at `frame`, along the world ray `origin + dir * t / 256`.
+/// Walks `volume` (with `local_pivot`, `detail`, `coarse`), placed at `frame`, along the world
+/// ray `origin + dir * t / 256`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn part_raycast(
-    part: &Part,
+    volume: &Prefab,
+    local_pivot: [i32; 3],
+    detail: u8,
+    coarse: u8,
     frame: &PartFrame,
     origin: [i64; 3],
     dir: [i64; 3],
@@ -150,17 +154,18 @@ pub(crate) fn part_raycast(
     if !in_origin_domain(origin) || !in_origin_domain(frame.pivot) || !in_dir_domain(dir) {
         return None;
     }
-    let detail = i128::from(part.detail);
-    let coarse = i128::from(part.coarse);
+    let detail = i128::from(detail);
+    let coarse = i128::from(coarse);
     let scale = frame.s.map(i128::from);
     // Local units per model voxel along each axis: `16384 * coarse * s_k`.
     let one = [0, 1, 2].map(|k| i128::from(Q14_ONE) * coarse * scale[k]);
     let rel = [0, 1, 2].map(|k| i128::from(origin[k]) - i128::from(frame.pivot[k]));
     let back = rotate_back_q14(&frame.m, rel);
-    let l0 = [0, 1, 2]
-        .map(|k| i128::from(part.pivot[k]) * Q14_OVER_SCALE * coarse * scale[k] + detail * back[k]);
+    let l0 = [0, 1, 2].map(|k| {
+        i128::from(local_pivot[k]) * Q14_OVER_SCALE * coarse * scale[k] + detail * back[k]
+    });
     let d = rotate_back_q14(&frame.m, dir.map(i128::from)).map(|c| c * detail);
-    let size = part.volume.size();
+    let size = volume.size();
     let hi = [0, 1, 2].map(|k| i128::from(size[k]) * one[k]);
     let (enter, _exit, axis) = box_span(l0, d, [0; 3], hi)?;
     let mut t = enter;
@@ -174,7 +179,7 @@ pub(crate) fn part_raycast(
             return None;
         }
         let local = v.map(|c| c as i32);
-        if let Some(material) = part.volume.get(local)
+        if let Some(material) = volume.get(local)
             && material != AIR
         {
             return Some(PartHit {

@@ -1,6 +1,6 @@
 # 0085: Entity variants, holding clips and pool cleanup
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-11-16
 > **Milestone:** M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0068 (proposed), ADR-0050, ADR-0051, ADR-0060, ADR-0123, ADR-0125, ADR-0127
@@ -81,7 +81,7 @@ pub struct Variant {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `Variant` (`u32` hidden), `Playback::ended` & `.rig` grammar | dev | not started |
+| 1: `Variant` (`u32` hidden), `Playback::ended` & `.rig` grammar | dev | done (same-crate deviation: touched `svet-entity/src/pose.rs` for `PoseError::UnknownVariant` and variant-sized `part_aabb_of`, plus `scripts/check-surface.mjs` pins) |
 | 2: Sparse `EntityMirror` variant palettes, word-`28` packing & `MirrorPool` cleanup | dev | not started |
 | 3: `spider.rig` `damaged`/`dead`/`death` & Inspector controls | dev | not started |
 | 4: Owner Linux window on `spider` variants & `death` hold | human | not started |

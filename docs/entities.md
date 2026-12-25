@@ -96,6 +96,17 @@ key 30 head rot x 10
   `svet_sim::SurfaceMover`, which crawls walls and ceilings; ADR-0062). Lengths are in the root
   part's model voxels, like `stride`; the build gives them in world units on
   `RigModel::body` and `Clip::stride`. Which mover runs is the consumer's call.
+- **`variant <name>`** (up to 15 non-base variants; `base` is reserved for variant `0`,
+  ADR-0068), followed by any combination of:
+  - `hide <part>`: hides a part from primary, shadow and CPU raycast walks while keeping its
+    index, pose and GPU instance slot;
+  - `swap <part> (node <name> | model <index>) [pivot x y z]`: substitutes an alternate volume
+    from the `.vox` file at the part's detail/coarse grain (inheriting the part's pivot when
+    omitted);
+  - `remap <from> <to>`: replaces material row `<from>` with `<to>` across every voxel in
+    both CPU `EntitySet::raycast` and GPU variant palettes.
+  Switch variants at runtime via `EntitySet::set_variant(entity, variant)`. One-shot clips
+  (without `loop`) hold their last pose and report completion via `Playback::ended(now)`.
 
 ### Poses in fixed point, drawn between ticks
 

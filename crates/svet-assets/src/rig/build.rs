@@ -1,16 +1,19 @@
 //! Building a parsed [`Rig`] against its `.vox` file into a [`RigModel`].
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use svet_entity::{Clip, Key, Model, Part, Pose, Track};
-use svet_world::MaterialId;
+use svet_entity::{
+    Alternate, Clip, Key, MAX_ALTERNATES, MAX_PARTS, Model, Part, Pose, Track, Variant,
+};
+use svet_world::{AIR, MaterialId};
 
 use crate::map::{Slot, VoxMap};
 use crate::rows::PaletteRows;
 use crate::vox::{Node, VoxFile};
 
 use super::{
-    Rig, RigBody, RigBodyLine, RigError, RigModel, RigPart, VoxSource, err, key_rotation, to_world,
+    Rig, RigBody, RigBodyLine, RigError, RigModel, VoxSource, err, key_rotation, to_world,
 };
 
 impl Rig {
@@ -81,7 +84,7 @@ impl Rig {
         for &i in &order {
             let p = &self.parts[i];
             let line = p.line.0;
-            let model = self.model_of(vox, p)?;
+            let model = self.model_of_source(vox, &p.source, line)?;
             let prefab = map.to_prefab(&vox.models[model]).map_err(|u| {
                 err(
                     line,
@@ -98,7 +101,7 @@ impl Rig {
             });
             let parent_detail = parent.map_or(p.detail, |(fi, _)| self.parts[fi].detail);
             parts.push(Part {
-                volume: std::sync::Arc::new(prefab),
+                volume: Arc::new(prefab),
                 parent: parent.map(|(_, ni)| ni),
                 pivot: p.pivot,
                 detail: p.detail,
@@ -106,10 +109,21 @@ impl Rig {
             });
             rest.push(to_world(p.at, parent_detail));
         }
-        let model = Model::new(parts).map_err(|e| RigError {
+        let mut model = Model::new(parts).map_err(|e| RigError {
             line: None,
             message: format!("the model refuses its parts: {e}"),
         })?;
+        let mut variant_names = Vec::with_capacity(self.variants.len());
+        if !self.variants.is_empty() {
+            let (alternates, built_variants) =
+                self.build_variants(vox, &map, materials, &order, &mut variant_names)?;
+            model = model
+                .with_variants(alternates, built_variants)
+                .map_err(|e| RigError {
+                    line: None,
+                    message: format!("the model refuses its variants: {e}"),
+                })?;
+        }
         let mut pose = Pose::rest(&model);
         for (pp, t) in pose.parts.iter_mut().zip(rest) {
             pp.t = t;
@@ -151,6 +165,7 @@ impl Rig {
         Ok(RigModel {
             model,
             part_names: order.iter().map(|&i| self.parts[i].name.clone()).collect(),
+            variant_names,
             rest: pose,
             clips,
             body: self.body.as_ref().map(|b| match *b {
@@ -178,10 +193,116 @@ impl Rig {
         })
     }
 
-    /// The index of the model a part takes its voxels from.
-    fn model_of(&self, vox: &VoxFile, p: &RigPart) -> Result<usize, RigError> {
-        let line = p.line.0;
-        match &p.source {
+    /// Builds declared `variant` blocks into deduplicated `Alternate` volumes and `Variant`
+    /// recipes in part-order indices.
+    fn build_variants(
+        &self,
+        vox: &VoxFile,
+        map: &VoxMap,
+        materials: &dyn Fn(&str) -> Option<MaterialId>,
+        order: &[usize],
+        variant_names: &mut Vec<String>,
+    ) -> Result<(Vec<Alternate>, Vec<Variant>), RigError> {
+        let new_index = |file_index: usize| order.iter().position(|&j| j == file_index);
+        let mut alternates: Vec<Alternate> = Vec::new();
+        let mut alt_keys: Vec<(usize, [i32; 3])> = Vec::new();
+        let mut built_variants: Vec<Variant> = Vec::with_capacity(self.variants.len());
+        for v in &self.variants {
+            let mut hidden = 0u32;
+            for h in &v.hides {
+                let fi = self.part_index(&h.part).expect("checked");
+                let ni = new_index(fi).expect("ordered");
+                hidden |= 1u32 << ni;
+            }
+            let mut volume = [0u8; MAX_PARTS];
+            for s in &v.swaps {
+                let fi = self.part_index(&s.part).expect("checked");
+                let ni = new_index(fi).expect("ordered");
+                let m_idx = self.model_of_source(vox, &s.source, s.line.0)?;
+                let pivot = s.pivot.unwrap_or(self.parts[fi].pivot);
+                let alt_slot = if let Some(ai) = alt_keys.iter().position(|&k| k == (m_idx, pivot))
+                {
+                    (ai + 1) as u8
+                } else {
+                    if alternates.len() >= MAX_ALTERNATES {
+                        return Err(err(
+                            s.line.0,
+                            format!("more than {MAX_ALTERNATES} alternate volumes in a rig"),
+                        ));
+                    }
+                    let prefab = map.to_prefab(&vox.models[m_idx]).map_err(|u| {
+                        err(
+                            s.line.0,
+                            format!(
+                                "swap `{}` uses palette indices {:?} with no material row \
+                                     (a colour new since the table was built takes a restart)",
+                                s.part, u.0
+                            ),
+                        )
+                    })?;
+                    alternates.push(Alternate {
+                        volume: Arc::new(prefab),
+                        pivot,
+                    });
+                    alt_keys.push((m_idx, pivot));
+                    alternates.len() as u8
+                };
+                volume[ni] = alt_slot;
+            }
+            let mut remap: Vec<(MaterialId, MaterialId)> = Vec::with_capacity(v.remaps.len());
+            for r in &v.remaps {
+                let resolve = |mname: &str| -> Result<MaterialId, RigError> {
+                    let id = materials(mname)
+                        .ok_or_else(|| err(r.line.0, format!("unknown material `{mname}`")))?;
+                    if id == AIR {
+                        return Err(err(
+                            r.line.0,
+                            format!("material `{mname}` resolves to air and cannot be remapped"),
+                        ));
+                    }
+                    Ok(id)
+                };
+                let from_id = resolve(&r.from)?;
+                let to_id = resolve(&r.to)?;
+                if from_id == to_id {
+                    return Err(err(
+                        r.line.0,
+                        format!(
+                            "materials `{}` and `{}` resolve to the same material id",
+                            r.from, r.to
+                        ),
+                    ));
+                }
+                if remap.iter().any(|&(f, _)| f == from_id) {
+                    return Err(err(
+                        r.line.0,
+                        format!(
+                            "material `{}` remapped twice in variant `{}`",
+                            r.from, v.name
+                        ),
+                    ));
+                }
+                remap.push((from_id, to_id));
+            }
+            remap.sort_by_key(|&(from, _)| from);
+            built_variants.push(Variant {
+                hidden,
+                volume,
+                remap,
+            });
+            variant_names.push(v.name.clone());
+        }
+        Ok((alternates, built_variants))
+    }
+
+    /// The index of the model a part or swap source takes its voxels from.
+    fn model_of_source(
+        &self,
+        vox: &VoxFile,
+        source: &VoxSource,
+        line: usize,
+    ) -> Result<usize, RigError> {
+        match source {
             VoxSource::Model(i) => {
                 let i = *i as usize;
                 if i < vox.models.len() {

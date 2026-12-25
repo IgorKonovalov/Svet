@@ -52,7 +52,10 @@ mod raycast;
 mod set;
 
 pub use clip::{Clip, ClipError, Fade, Key, Playback, Player, Track, blend, sample};
-pub use model::{MAX_COARSE, MAX_EDGE, MAX_PARTS, Model, ModelError, Part};
+pub use model::{
+    Alternate, MAX_ALTERNATES, MAX_COARSE, MAX_EDGE, MAX_PARTS, MAX_VARIANTS, Model, ModelError,
+    Part, Variant,
+};
 pub use pose::{
     ComposeScratch, ComposedPose, PartPose, Pose, PoseError, SCALE_MAX, SCALE_MIN, SCALE_ONE,
 };

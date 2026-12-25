@@ -406,6 +406,10 @@ const WORDS: &[&str] = &[
     "step",
     "reach",
     "stride",
+    "variant",
+    "hide",
+    "swap",
+    "remap",
 ];
 
 #[test]
@@ -704,4 +708,146 @@ key 20 torso move 0 0 0.5 scale 1.25 1.25 0.625 rot x -10
             "{bad_key}: expected {want_tok} in `{e}`"
         );
     }
+}
+
+/// Plan 0085 Phase 1: `.rig` `variant` blocks (`hide`, `swap` with/without `pivot`, `remap`)
+/// parse, build into `Model` variants, round-trip canonically through `Rig::write`, and report
+/// line-accurate errors on every invalid form.
+#[test]
+fn variant_blocks_parse_build_round_trip_and_diagnose_errors() {
+    const CHARRED: MaterialId = 11;
+    const DULL: MaterialId = 12;
+    let lookup_v = |name: &str| match name {
+        "glow_amber" => Some(GLOW),
+        "charred" => Some(CHARRED),
+        "dull" => Some(DULL),
+        _ => None,
+    };
+    let text = "\
+vox walker.vox
+rate 30
+material 9 glow_amber
+part torso node torso pivot 4 0 3 detail 2
+part head node head parent torso at 0 12 0 pivot 3 0 3 detail 2
+part leg_l node leg parent torso at -2 0 0 pivot 1.5 8 1.5 detail 2
+variant damaged
+hide head
+swap leg_l node head pivot 3 4 3
+remap glow_amber charred
+variant dead
+swap leg_l node head pivot 3 4 3
+remap glow_amber dull
+clip walk ticks 40 loop
+key 0 leg_l rot x 30
+";
+    let rig = Rig::parse(text).unwrap();
+    assert_eq!(rig.variants.len(), 2);
+    assert_eq!(rig.variants[0].name, "damaged");
+    assert_eq!(rig.variants[0].hides.len(), 1);
+    assert_eq!(rig.variants[0].swaps.len(), 1);
+    assert_eq!(rig.variants[0].swaps[0].pivot, Some([768, 1024, 768]));
+    assert_eq!(rig.variants[0].remaps.len(), 1);
+
+    // Canonical write round-trips cleanly.
+    let written = rig.write();
+    assert!(written.contains("variant damaged\n"), "{written}");
+    assert!(written.contains("hide head\n"), "{written}");
+    assert!(
+        written.contains("swap leg_l node head pivot 3 4 3\n"),
+        "{written}"
+    );
+    assert!(written.contains("remap glow_amber charred\n"), "{written}");
+    assert_eq!(Rig::parse(&written).unwrap(), rig);
+    assert_eq!(Rig::parse(&written).unwrap().write(), written);
+
+    // Build against three_node_vox: identical swaps across damaged & dead share one Alternate.
+    let built = rig
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap();
+    assert_eq!(built.variant_names, ["damaged", "dead"]);
+    assert_eq!(built.variant_index("base"), Some(0));
+    assert_eq!(built.variant_index("damaged"), Some(1));
+    assert_eq!(built.variant_index("dead"), Some(2));
+    assert_eq!(built.variant_name(0), Some("base"));
+    assert_eq!(built.variant_name(1), Some("damaged"));
+    assert_eq!(built.variant_name(2), Some("dead"));
+    assert_eq!(built.model.alternates().len(), 1, "deduped identical swap");
+    assert_eq!(built.model.variants().len(), 2);
+    assert!(built.model.part_hidden(1, 1), "head hidden in damaged");
+    assert!(!built.model.part_hidden(1, 2), "head visible in dead");
+    assert_eq!(built.model.part_alternate(2, 1), Some(1));
+    assert_eq!(built.model.part_alternate(2, 2), Some(1));
+    assert_eq!(built.model.remap_material(1, GLOW), CHARRED);
+    assert_eq!(built.model.remap_material(2, GLOW), DULL);
+
+    // Swap without explicit `pivot` inherits the part's own pivot.
+    let no_piv = "\
+vox walker.vox
+material 9 glow_amber
+part torso node torso pivot 4 0 3 detail 2
+part leg_l node leg parent torso at -2 0 0 pivot 1.5 8 1.5 detail 2
+variant v1
+swap leg_l node head
+";
+    let r_np = Rig::parse(no_piv).unwrap();
+    assert_eq!(r_np.variants[0].swaps[0].pivot, None);
+    let b_np = r_np
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap();
+    assert_eq!(b_np.model.alternates()[0].pivot, [384, 2048, 384]);
+
+    // Line-accurate parse error diagnostics.
+    let head = "vox a.vox\npart torso model 0 pivot 0 0 0\n";
+    for (body, line, want_tok) in [
+        ("variant base\n", 3, "`base`"),
+        ("variant v1\nvariant v1\n", 4, "`v1`"),
+        ("hide torso\n", 3, "`hide`"),
+        ("swap torso model 0\n", 3, "`swap`"),
+        ("remap glow_amber charred\n", 3, "`remap`"),
+        ("variant v1\nhide missing\n", 4, "`missing`"),
+        ("variant v1\nhide torso\nhide torso\n", 5, "`torso`"),
+        ("variant v1\nhide torso\nswap torso model 0\n", 5, "`torso`"),
+        ("variant v1\nswap torso model 0\nhide torso\n", 5, "`torso`"),
+        ("variant v1\nswap torso\n", 4, "`torso`"),
+        ("variant v1\nswap torso bogus 1\n", 4, "`bogus`"),
+        ("variant v1\nswap torso model 0 pivot 0 0.3 0\n", 4, "`0.3`"),
+        (
+            "variant v1\nremap glow_amber glow_amber\n",
+            4,
+            "`glow_amber`",
+        ),
+        (
+            "variant v1\nremap glow_amber charred\nremap glow_amber dull\n",
+            5,
+            "`glow_amber`",
+        ),
+    ] {
+        let e = fails(&format!("{head}{body}"));
+        assert_eq!(e.line, Some(line), "{body} -> {e}");
+        assert!(
+            e.message.contains(want_tok),
+            "{body}: expected {want_tok} in `{e}`"
+        );
+    }
+
+    // Build-time line-accurate errors: unknown material in remap, missing node in swap.
+    let bad_remap = Rig::parse(
+        "vox walker.vox\nmaterial 9 glow_amber\npart torso node torso pivot 0 0 0\nvariant v1\nremap glow_amber nope\n",
+    )
+    .unwrap();
+    let e = bad_remap
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap_err();
+    assert_eq!(e.line, Some(5));
+    assert!(e.message.contains("`nope`"), "{e}");
+
+    let bad_swap = Rig::parse(
+        "vox walker.vox\nmaterial 9 glow_amber\npart torso node torso pivot 0 0 0\nvariant v1\nswap torso node phantom\n",
+    )
+    .unwrap();
+    let e = bad_swap
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap_err();
+    assert_eq!(e.line, Some(5));
+    assert!(e.message.contains("`phantom`"), "{e}");
 }
