@@ -67,6 +67,17 @@ impl MaterialFlags {
         })
     }
 
+    /// Whether brick `b` holds any `LIQUID` voxel.
+    pub(super) fn brick_has_liquid(&self, b: &Brick) -> bool {
+        if !self.has_liquid {
+            return false;
+        }
+        match b {
+            Brick::Uniform(m) => self.liquid[usize::from(*m)],
+            Brick::Full(p) => materials_of(p, |m| self.liquid[usize::from(m)]),
+        }
+    }
+
     pub(crate) fn new() -> Self {
         Self {
             translucent: vec![false; 1 << 16],
@@ -405,6 +416,13 @@ impl GpuWorld {
             if self.lights.chunks.contains_key(&coord) {
                 self.lights.dirty.insert(coord);
                 self.lights.touch(coord);
+            }
+        }
+        if self.mats.has_liquid {
+            if (0..bricks.len()).any(|i| self.mats.brick_has_liquid(bricks.get(i))) {
+                self.liquid_near.insert(coord);
+            } else {
+                self.liquid_near.remove(&coord);
             }
         }
         self.record_entries(coord, rec, lod, emits, new, enc, st);

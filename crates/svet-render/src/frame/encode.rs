@@ -256,12 +256,19 @@ impl Frame {
             window_min: e.min.0,
             voxel_size: world.voxel_size(),
             far_normal: self.state.look.far_normal,
-            _pad_sky_bounce: 0.0,
-            _pad_key: 0.0,
+            open_cam_1: 0.0,
+            open_cam_0: 0.0,
             lighting2: self.state.lighting.flags2()
                 | self.state.hooks.bits2()
                 | ((self.state.water_reflection as u32) << LIGHTING2_WATER_REFL_SHIFT),
             window_size: e.size(),
+            window_min_mod: {
+                let sz = e.size();
+                let m0 = e.min.0[0].rem_euclid(sz[0].max(1)) as u32;
+                let m1 = e.min.0[1].rem_euclid(sz[1].max(1)) as u32;
+                let m2 = e.min.0[2].rem_euclid(sz[2].max(1)) as u32;
+                m0 | (m1 << 10) | (m2 << 20)
+            },
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
             size: [self.targets.width, self.targets.height],
@@ -355,7 +362,8 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
-        let binds = self.bind_groups(encoder, world);
+        let views = &uni.p.views[..(uni.p.view_count as usize).min(MAX_VIEWS)];
+        let binds = self.bind_groups(encoder, world, views);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
         let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
@@ -371,6 +379,21 @@ impl Frame {
         self.record(encoder, &uni, &binds, timer);
     }
 
+    fn fill_open_cam(&self, world: &GpuWorld, p: &mut Params) {
+        if !(self.sky.sky.is_some() && self.sky.aerial) {
+            return;
+        }
+        let far_levels = if self.far.on {
+            world.far().map_or(0, |f| u32::from(f.levels))
+        } else {
+            0
+        };
+        p.open_cam_0 = world.open_cam_for(p.views[0].origin, far_levels);
+        if p.view_count > 1 {
+            p.open_cam_1 = world.open_cam_for(p.views[1].origin, far_levels);
+        }
+    }
+
     /// The encode's uniform stage: the frame's parameters with the history's fields (with
     /// [`Keep::History`]), the probe channel's state, and the edit boxes, the upscaler's
     /// tuning, the light table and the blue noise written.
@@ -378,6 +401,7 @@ impl Frame {
         let queue = &self.queue;
         let mut p = *params;
         p.far_seam = self.far.seam_words(world);
+        self.fill_open_cam(world, &mut p);
         (p.store_origin, p.store_size) = self.baked.pool_head.params_words();
         p.store_size[3] = world.shard_layout().shard_magic() as i32;
         p.far_key = match self.sky.sky.as_ref().and_then(crate::sky::Sky::key_light) {

@@ -102,16 +102,8 @@ fn glass_store_sky_from(block: u32, rec: u32, face: u32, vis_fade: bool) -> vec2
 fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32, want_sky: bool) -> GlassStoreSample {
     let per = 3u - shift;
     let b = vec3<i32>(c.x >> per, c.y >> per, c.z >> per);
-    let origin = vec3<i32>(
-        i32(glass_store[STORE_ORIGIN]),
-        i32(glass_store[STORE_ORIGIN + 1u]),
-        i32(glass_store[STORE_ORIGIN + 2u]),
-    );
-    let size = vec3<i32>(
-        i32(glass_store[STORE_SIZE]),
-        i32(glass_store[STORE_SIZE + 1u]),
-        i32(glass_store[STORE_SIZE + 2u]),
-    );
+    let origin = params.store_origin.xyz;
+    let size = params.store_size.xyz;
     let w = vec3<i32>(b.x >> 3u, b.y >> 3u, b.z >> 3u) - origin;
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return GlassStoreSample(vec4<f32>(0.0), vec2<f32>(0.0));
@@ -188,9 +180,10 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32, want_sky: bool) -> Glas
 }
 
 // temporal.wgsl's `store_brick_value_and_sky` over `glass_store`: face `face` of voxel `v`,
-// bilinear over the 2 x 2 cells that have the direction, else its own cell's, else 0.
+// bilinear over the 2 x 2 cells that have the direction, else 0 (`store_tap` always covers
+// `v`'s own cell with strictly positive weight).
 fn glass_store_value_and_sky(v: vec3<i32>, face: u32, want_sky: bool) -> GlassStoreSample {
-    let shift = select(3u, 2u, (glass_store[STORE_FLAGS] & 2u) != 0u);
+    let shift = u32(params.store_origin.w);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
     var sky_sum = 0.0;
@@ -203,12 +196,11 @@ fn glass_store_value_and_sky(v: vec3<i32>, face: u32, want_sky: bool) -> GlassSt
         sky_sum += r.sky.x * (tap.w * r.sky.y);
         sky_w += tap.w * r.sky.y;
     }
-    let own_cell = vec3<i32>(v.x >> shift, v.y >> shift, v.z >> shift);
     if (weight > 0.0) {
         let sky_val = select(vec2<f32>(0.0), vec2<f32>(sky_sum / sky_w, 1.0), sky_w > 0.0);
         return GlassStoreSample(vec4<f32>(sum / weight, 1.0), sky_val);
     }
-    return glass_store_cell(own_cell, face, shift, want_sky);
+    return GlassStoreSample(vec4<f32>(0.0), vec2<f32>(0.0));
 }
 
 // What a translucent solid in front of a hit leaves to the composite (ADR-0047): the pixel is

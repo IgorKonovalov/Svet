@@ -1,7 +1,7 @@
 // The voxels' colour in layers (color.rs, ADR-0090): functions of the voxel key, the hit's
 // face and the material's colour row alone, with no frame index and no random stream, so the
 // pattern is fixed in the world. Compiled after common.wgsl (`hash_u32`, `emission_scale`,
-// `params`), mirror.wgsl and walk.wgsl (`solid_at`, the AO ramp's reads) and before
+// `params`), mirror.wgsl (`mirror_solid_at`, the AO ramp's reads) and before
 // composite.wgsl, which calls `colored_albedo` at a hit. No bindings of its own: the rows are
 // words of group 0's `emission_scale` past its three blocks of EMISSION_ROWS words, the
 // prelude's COLOR_WORDS a material id (`svet_render::MaterialColor::pack`):
@@ -174,7 +174,7 @@ fn face_axes(axis: u32) -> vec2<u32> {
 }
 
 // The solid bits `face_openness` reads for the face of voxel `v` with outward normal `nf`:
-// the 8 voxels around `v + n` in the face plane, through the opaque walk's `solid_at`.
+// the 8 voxels around `v + n` in the face plane, through `mirror_solid_at`.
 fn face_solid_bits(v: vec3<i32>, axis: u32, n: vec3<i32>) -> u32 {
     let ax = face_axes(axis);
     let out = v + n;
@@ -189,7 +189,7 @@ fn face_solid_bits(v: vec3<i32>, axis: u32, n: vec3<i32>) -> u32 {
             }
             let o = select(vec3<i32>(0), vec3<i32>(du), k == vec3<u32>(ax.x))
                 + select(vec3<i32>(0), vec3<i32>(dv), k == vec3<u32>(ax.y));
-            if (solid_at(out + o)) {
+            if (mirror_solid_at(out + o)) {
                 bits |= 1u << u32(4 + du + 3 * dv);
             }
         }

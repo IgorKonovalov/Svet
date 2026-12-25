@@ -230,10 +230,46 @@ pub(crate) struct FarState {
     /// Per level, whether every column's mark is read again at the next flush: the window
     /// moved or the ball changed.
     marks_stale: [bool; 3],
+    /// Resident far clip chunks holding at least one `LIQUID` material (Plan 0190 Phase 2).
+    pub(crate) liquid_chunks: HashSet<ClipCoord>,
     stats: FarStats,
 }
 
 impl FarState {
+    /// CPU evaluation of `mirror.wgsl::level_column_top(x)` over levels `1..=levels`.
+    pub(crate) fn level_cell_top(&self, x: [i32; 2], levels: u32, w: i32) -> i32 {
+        if levels == 0 || w <= 0 {
+            return columns::COLUMN_NONE;
+        }
+        for k in 1..=levels {
+            let l = (k - 1) as usize;
+            let s = 6 + k;
+            let chunk = [x[0] >> s, x[1] >> s];
+            let rel = [chunk[0] - self.min[l][0], chunk[1] - self.min[l][1]];
+            if rel[0] < 0 || rel[1] < 0 || rel[0] >= w || rel[1] >= w {
+                continue;
+            }
+            let base = [chunk[0] << s, chunk[1] << s];
+            let cs = k + 1;
+            let local = [(x[0] - base[0]) >> cs, (x[1] - base[1]) >> cs];
+            let idx = (local[0] + columns::COLUMN_CELLS * local[1]) as usize;
+            if let Some(col_sheets) = self.sheets[l].get(&chunk) {
+                for sheet in col_sheets.values().rev() {
+                    match sheet {
+                        columns::ClipSheet::Uniform(top, _) => return *top,
+                        columns::ClipSheet::Cells(tops, _) => {
+                            if tops[idx] != columns::COLUMN_NONE {
+                                return tops[idx];
+                            }
+                        }
+                    }
+                }
+            }
+            return columns::COLUMN_NONE;
+        }
+        columns::COLUMN_NONE
+    }
+
     /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
     fn pend(&mut self, at: ClipCoord) {
         if self.pending.insert(at) {

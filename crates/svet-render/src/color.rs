@@ -272,7 +272,7 @@ impl ColorTable {
 /// `color.wgsl`: the colour layers' functions, with no binding of their own.
 pub const COLOR_WGSL: &str = include_str!("shaders/color.wgsl");
 
-/// A probe's source: the prelude, `common.wgsl`, `mirror.wgsl`, `walk.wgsl`, `hitrec.wgsl`
+/// A probe's source: the prelude, `common.wgsl`, `mirror.wgsl`, `hitrec.wgsl`
 /// and `color.wgsl` (as the composite joins them), then `entry`, a compute entry point that calls the layers'
 /// functions. A test compiles it with an automatic layout, which binds only what `entry` uses.
 pub fn color_probe_source(entry: &str) -> String {
@@ -280,7 +280,6 @@ pub fn color_probe_source(entry: &str) -> String {
         crate::frame::COMMON_WGSL,
         crate::frame::MIRROR_WGSL,
         crate::frame::LOD_ORIGIN_CAMERA_WGSL,
-        crate::frame::WALK_WGSL,
         crate::frame::HITREC_WGSL,
         COLOR_WGSL,
         entry,

@@ -2,7 +2,7 @@
 // (`layer` in `1..=3`), computes footprint-filtered geometric normals (up + 4 walls) from the
 // clip occupancy mirror (`store_geometry`) and packs them into `rg32uint` (`store_levels_out`).
 // Purely geometric and sun-invariant: never reads sky/sun uniforms and never runs on sun turns.
-// Composed after common.wgsl, mirror.wgsl, walk.wgsl, hitrec.wgsl and sun_term.wgsl.
+// Composed after common.wgsl, mirror.wgsl, hitrec.wgsl and sun_term.wgsl.
 //
 // Group 0 (`frame/far_sun.rs`):
 //   0   uniform  params

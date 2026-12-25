@@ -324,7 +324,11 @@ impl FarField {
             u.table_base = world.clip_table_base();
             u.absent = u32::from(world.far_absent());
             for (k, m) in f.min.iter().enumerate() {
-                u.min[k] = [m[0], m[1], m[2], 0];
+                let w = u.window.max(1);
+                let mm = (m[0].rem_euclid(w) as u32)
+                    | ((m[1].rem_euclid(w) as u32) << 10)
+                    | ((m[2].rem_euclid(w) as u32) << 20);
+                u.min[k] = [m[0], m[1], m[2], mm as i32];
             }
         }
         u

@@ -494,10 +494,6 @@ fn voxel_material(entry: u32, i: u32) -> u32 {
     return (pair >> ((index & 1u) * 16u)) & 0xFFFFu;
 }
 
-fn is_translucent(m: u32) -> bool {
-    return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_TRANSLUCENT) != 0u;
-}
-
 // The material of solid cell `c`: a uniform brick's from its entry, a Full brick's voxel's
 // read from the pool.
 fn cell_material(c: Cell) -> u32 {

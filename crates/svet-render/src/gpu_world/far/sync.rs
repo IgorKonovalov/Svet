@@ -72,6 +72,7 @@ impl GpuWorld {
             marks_dirty: Vec::new(),
             marks_all: true,
             marks_stale: [true; 3],
+            liquid_chunks: HashSet::new(),
             stats: FarStats::default(),
         });
     }
@@ -150,6 +151,7 @@ impl GpuWorld {
         let Some(h) = far.held.remove(&at) else {
             return;
         };
+        far.liquid_chunks.remove(&at);
         self.free_clip_record(h.entry);
         let w = clip_edge(&self.cfg);
         let slot = slot_of(at, w);
@@ -390,6 +392,19 @@ impl GpuWorld {
     ) {
         let slot = slot_of(at, clip_edge(&self.cfg));
         far.held.insert(at, Held { entry, draws });
+        if self.mats.has_liquid {
+            let has_liq = match chunk {
+                ClipChunk::Uniform(m) => self.mats.liquid[usize::from(*m)],
+                ClipChunk::Cells(ch) => {
+                    (0..CHUNK_BRICKS).any(|i| self.mats.brick_has_liquid(ch.brick(i)))
+                }
+            };
+            if has_liq {
+                far.liquid_chunks.insert(at);
+            } else {
+                far.liquid_chunks.remove(&at);
+            }
+        }
         far.table[slot as usize] = entry;
         far.table_dirty.push(slot);
         let col = [at.chunk.0[0], at.chunk.0[1]];

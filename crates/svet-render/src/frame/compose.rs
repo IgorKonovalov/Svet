@@ -885,4 +885,21 @@ mod tests {
             );
         }
     }
+
+    /// Plan 0190 Phase 2: `composite`, `composite hdr`, and `far_sun` link no `WALK_WGSL`
+    /// (`var<private> walk: Walk`), and `fsr2 input` links no `ENTITY_WGSL` or `SKY*`.
+    #[test]
+    fn composite_far_sun_and_fsr2_input_drop_dead_modules() {
+        use super::super::far_sun::FAR_SUN_MODULES;
+        use super::super::pass_specs::P_COMPOSITE;
+        use super::super::upscale::COMPOSITE_HDR_MODULES;
+        assert!(!PASSES[P_COMPOSITE].modules.contains(&WALK_WGSL));
+        assert!(!COMPOSITE_HDR_MODULES.contains(&WALK_WGSL));
+        assert!(!FAR_SUN_MODULES.contains(&WALK_WGSL));
+        let fsr_in = &crate::fsr2::FSR2_PIPES[0];
+        assert_eq!(fsr_in.label, "fsr2 input");
+        assert!(!fsr_in.modules.contains(&ENTITY_WGSL));
+        assert!(!fsr_in.modules.contains(&SKY_ATMOSPHERE_WGSL));
+        assert!(!fsr_in.modules.contains(&SKY_WGSL));
+    }
 }

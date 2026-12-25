@@ -260,7 +260,6 @@ pub(crate) const PASSES: [PassSpec; 19] = [
             COMMON_WGSL,
             MIRROR_WGSL,
             LOD_ORIGIN_CAMERA_WGSL,
-            WALK_WGSL,
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,

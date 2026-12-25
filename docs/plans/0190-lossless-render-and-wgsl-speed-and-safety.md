@@ -80,13 +80,15 @@ fn wrap_rel(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
 | phase | owner | state |
 |---|---|---|
 | 1: Retire `sun_half.wgsl`, widen `PassTimer` & fix `night`/`exposure` `NaN`s | dev | done |
-| 2: Recover `composite`, add `atrous`/`shade`/`liquid` early-outs & parallel `Fsr2` | dev | not started |
+| 2: Recover `composite`, add `atrous`/`shade`/`liquid` early-outs & parallel `Fsr2` | dev | done |
 | 3: Speed up `EntityMirror` DDA/BVH, division-free modulo & WGSL/export dedup | dev | not started |
 | 4: Cut render-thread `alloc_us`/`far_us` spikes & `BakeQueue` linear scans | dev | not started |
 
 ### Notes
 
 - Phase 1: `sun_half` was dispatched inside `FRAME_PASSES`'s `"light"` slot rather than its own `FRAME_PASSES` entry, so retiring `sun_half.wgsl` reduces `PASSES.len()` (`23 -> 19`) and removes the second dispatch from `"light"` while `FRAME_PASSES.len()` stays `26` (all 26 entries are live passes). All 16 `pow(..., 2.0)` calls in `night.wgsl` (13 in the audit plus the second `pow` on lines 421-425) were replaced with `night_sq`.
+
+- Phase 2: Added lossless mip-5 max-height fast-accept (`footprint_all_above_mip5`) in `composite.wgsl` and pulled `window_min_mod`/`clip_min_mod` (`wrap_rel2`/`wrap_rel3`) forward into `mirror.wgsl` because `wide_open_air` early exits alone left `composite` at `1.826 ms` on `ruins --shot lake`; together they cut `composite` to `0.779 ms` (`Post = 2.19 ms <= 3.0 ms`) with bit-exact agreement on lavapipe `gpu_aerial` and `gpu_frame::composite_precomputed_open_cam_and_flag_any_marks`.
 
 ### Close triggers
 

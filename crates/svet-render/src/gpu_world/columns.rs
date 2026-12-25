@@ -177,6 +177,26 @@ impl ColumnSheets {
         }
     }
 
+    /// The top opaque voxel `z` at local map cell `local` inside chunk column `col` over
+    /// `z_range`, or [`COLUMN_NONE`] when empty. Matches `column_map` texel `(col, local)`.
+    pub(super) fn cell_top(
+        &self,
+        col: [i32; 2],
+        local: [i32; 2],
+        z_range: std::ops::Range<i32>,
+    ) -> i32 {
+        let idx = (local[0] + COLUMN_CELLS * local[1]) as usize;
+        for z in z_range.rev() {
+            if let Some(sheet) = self.sheets.get(&ChunkCoord([col[0], col[1], z])) {
+                let t = sheet[idx];
+                if t != SHEET_NONE {
+                    return z * 64 + i32::from(t);
+                }
+            }
+        }
+        COLUMN_NONE
+    }
+
     /// The sheets held for chunks outside the window `min`, `size` (in chunks).
     pub(super) fn sheets_outside(&self, min: [i32; 3], size: [i32; 3]) -> usize {
         self.sheets

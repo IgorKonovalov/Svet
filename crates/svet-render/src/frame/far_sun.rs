@@ -5,8 +5,7 @@
 //! never triggers dispatches when the sun moves.
 
 use super::compose::{
-    COMMON_WGSL, HITREC_WGSL, LOD_ORIGIN_CAMERA_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, WALK_WGSL,
-    compose,
+    COMMON_WGSL, HITREC_WGSL, LOD_ORIGIN_CAMERA_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, compose,
 };
 use super::*;
 use crate::gpu_world::sun_term::{FAR_SUN_TILES, SunTile};
@@ -18,7 +17,6 @@ pub(super) const FAR_SUN_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
-    WALK_WGSL,
     HITREC_WGSL,
     SUN_TERM_WGSL,
     FAR_SUN_WGSL,

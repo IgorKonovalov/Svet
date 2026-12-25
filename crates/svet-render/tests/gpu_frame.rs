@@ -1144,7 +1144,8 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
         .find(|(n, _)| *n == "composite.wgsl")
         .expect("composite.wgsl is listed")
         .1;
-    let fast_open = "let cam_w = smoothstep(0.5, 0.9, open_cam_view[vi]);";
+    let fast_open =
+        "let cam_w = smoothstep(0.5, 0.9, select(params.open_cam_0, params.open_cam_1, vi != 0u));";
     assert_eq!(builtin.matches(fast_open).count(), 1);
     let per_pixel_open = r#"let eye = params.views[vi].origin;
     var open = 0.0;

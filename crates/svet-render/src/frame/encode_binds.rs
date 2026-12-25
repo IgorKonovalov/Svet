@@ -10,13 +10,14 @@ impl Frame {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
+        views: &[View],
     ) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
         let world_bind = self.world_bind(world);
         let (c, q) = (self.cur, self.cur ^ 1);
         let rec = &t.hit_info[c];
-        let liquid_active = world.has_liquid();
+        let liquid_active = world.liquid_visible_in(views);
         let liquid_targets = liquid_active.then(|| self.liquid.ensure(device, [t.width, t.height]));
         let hit_bind = self.binds.io_at(
             device,

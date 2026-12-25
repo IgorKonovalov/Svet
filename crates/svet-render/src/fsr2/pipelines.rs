@@ -3,8 +3,8 @@
 use super::*;
 use crate::ModuleOverrides;
 use crate::frame::{
-    COMMON_WGSL, Composed, EDITS_WGSL, ENTITY_WGSL, HITREC_WGSL, NO_OVERRIDES, SKY_ATMOSPHERE_WGSL,
-    SKY_WGSL, checked_pipeline, compose_over, join_with_header, joins, touches,
+    COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES, checked_pipeline, compose_over,
+    join_with_header, joins, touches,
 };
 
 /// One FSR pass: its group-1 layout (group 2 for ours) and pipeline.
@@ -149,15 +149,7 @@ const RGBA16F: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
 pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     FsrPassSpec {
         label: "fsr2 input",
-        modules: &[
-            COMMON_WGSL,
-            HITREC_WGSL,
-            ENTITY_WGSL,
-            EDITS_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            FSR2_INPUT_WGSL,
-        ],
+        modules: &[COMMON_WGSL, HITREC_WGSL, EDITS_WGSL, FSR2_INPUT_WGSL],
         entry: "fsr2_input",
         side: Side::Ours,
         io: &[
@@ -269,6 +261,8 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
 impl Fsr2 {
     /// FSR 2's pipelines and its resources for `render`-sized frames shown at `display`;
     /// `world_layout` is the frame's group 0, which our input and tone passes read.
+    /// Builds all 8 compute pipelines across `threads` scoped threads (`crate::threads::run_jobs`,
+    /// Plan 0190 Phase 2).
     pub(crate) fn new(
         device: &wgpu::Device,
         world_layout: &wgpu::BindGroupLayout,
@@ -276,22 +270,19 @@ impl Fsr2 {
         display: [u32; 2],
         settings: Fsr2Settings,
         overrides: &ModuleOverrides,
+        threads: usize,
     ) -> Self {
         let cb_layout = io_layout(device, "fsr2 constants", &[Io::Uniform]);
-        let [
-            input,
-            tone,
-            spd_mips,
-            reconstruct,
-            depth_clip,
-            lock,
-            accumulate,
-            rcas,
-        ] = FSR2_PIPES.each_ref().map(|spec| {
-            let layout = io_layout_at(device, spec.label, spec.io);
+        let layouts: [wgpu::BindGroupLayout; 8] = FSR2_PIPES
+            .each_ref()
+            .map(|spec| io_layout_at(device, spec.label, spec.io));
+        let built: [std::sync::OnceLock<wgpu::ComputePipeline>; 8] =
+            std::array::from_fn(|_| std::sync::OnceLock::new());
+        crate::frame::run_jobs(threads.max(1), FSR2_PIPES.len(), |i| {
+            let spec = &FSR2_PIPES[i];
             let groups = match spec.side {
-                Side::Ours => vec![Some(world_layout), None, Some(&layout)],
-                Side::Amd => vec![Some(&cb_layout), Some(&layout)],
+                Side::Ours => vec![Some(world_layout), None, Some(&layouts[i])],
+                Side::Amd => vec![Some(&cb_layout), Some(&layouts[i])],
             };
             let pipeline = if touches(spec.modules, overrides)
                 && let Ok(p) = checked_pipeline(
@@ -306,8 +297,22 @@ impl Fsr2 {
             } else {
                 compute_pipeline(device, spec.label, spec.composed(), &groups, spec.entry)
             };
-            Pass { layout, pipeline }
+            let _ = built[i].set(pipeline);
         });
+        let mut iter = layouts.into_iter().zip(built).map(|(layout, pipe)| Pass {
+            layout,
+            pipeline: pipe.into_inner().expect("every FSR 2 pipeline job ran"),
+        });
+        let [
+            input,
+            tone,
+            spd_mips,
+            reconstruct,
+            depth_clip,
+            lock,
+            accumulate,
+            rcas,
+        ] = std::array::from_fn(|_| iter.next().expect("8 FSR 2 passes"));
         // COPY_SRC: `debug::encoded_voxel_size` reads the constants back.
         let buffer = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {

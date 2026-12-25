@@ -64,7 +64,7 @@ fn level_column_top(x: vec2<i32>) -> i32 {
         if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
             continue;
         }
-        let tile = ((chunk % w) + w) % w;
+        let tile = wrap_rel2(rel, clip_min_mod(k).xy, vec2<i32>(w));
         let base = vec2<i32>(chunk.x << s, chunk.y << s);
         let cs = k + 1u;
         let local = vec2<i32>((x.x - base.x) >> cs, (x.y - base.y) >> cs);
@@ -82,8 +82,7 @@ fn column_top_if_loaded(p: vec3<f32>) -> i32 {
     let raw = vec2<i32>(floor(p.xy));
     if (all(raw >= lo) && all(raw <= hi)) {
         let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
-        let w = params.window_size.xy;
-        let tile = ((c % w) + w) % w;
+        let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
         let local = (raw - c * 64) / COLUMN_CELL;
         return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
     }
@@ -102,8 +101,7 @@ fn column_top(p: vec3<f32>) -> i32 {
     }
     let x = clamp(raw, lo, hi);
     let c = vec2<i32>(x.x >> 6u, x.y >> 6u);
-    let w = params.window_size.xy;
-    let tile = ((c % w) + w) % w;
+    let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
     let local = (x - c * 64) / COLUMN_CELL;
     return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
 }
@@ -188,7 +186,7 @@ fn chunk_table_at(chunk: vec3<i32>) -> u32 {
     if (any(rel < vec3<i32>(0)) || any(rel >= w)) {
         return ABSENT;
     }
-    let wr = ((chunk % w) + w) % w;
+    let wr = wrap_rel3(rel, window_min_mod(), w);
     return chunk_table[u32(wr.x + w.x * (wr.y + w.y * wr.z))];
 }
 
@@ -226,6 +224,10 @@ fn gradient27_from_mask(m: u32, fallback: vec3<f32>) -> vec3<f32> {
     let gy = i32(countOneBits(m & 0x070381c0u)) - i32(countOneBits(m & 0x001c0e07u));
     let gz = i32(countOneBits(m & 0x07fc0000u)) - i32(countOneBits(m & 0x000001ffu));
     return normal_from_gradient(vec3<f32>(f32(gx), f32(gy), f32(gz)), fallback);
+}
+
+fn is_translucent(m: u32) -> bool {
+    return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_TRANSLUCENT) != 0u;
 }
 
 // Whether voxel `v` is solid to the opaque walk, read without the walk's state: a full chunk's

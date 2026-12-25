@@ -28,7 +28,6 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
-    WALK_WGSL,
     HITREC_WGSL,
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
@@ -148,6 +147,7 @@ impl Frame {
                         self.output,
                         s,
                         self.pipes.overrides(),
+                        self.pipes.threads,
                     ));
                 }
                 if self.up.composite_hdr.is_none() {

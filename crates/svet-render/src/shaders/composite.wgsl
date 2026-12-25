@@ -1,8 +1,8 @@
 // The composite pass: turns the hit buffer, the translucent layers and the irradiance into
 // the `rgba8unorm` target the presenter draws. Compiled after common.wgsl, mirror.wgsl,
-// walk.wgsl, hitrec.wgsl, sky_atmosphere.wgsl, sky.wgsl and color.wgsl, whose bindings
+// hitrec.wgsl, sky_atmosphere.wgsl, sky.wgsl and color.wgsl, whose bindings
 // (group 0: the material rows, the mirror, the sky), hit-record helpers, sky lookups and colour
-// layers it uses (the walk only for the colour ramp's `solid_at`).
+// layers it uses.
 //
 // Bindings, group 2:
 //   0  texture_2d<f32>   hit_pos_in      the hit pass's rgba32float position + t
@@ -98,10 +98,6 @@ const MARK_SLOT_MASK: u32 = 2047u;
 
 // The workgroup's meter partial sums: log2 luminance, pixel count, sky pixel count, 0.
 var<workgroup> meter_sum: array<vec4<f32>, 64>;
-// Per-view `open_cam` precomputed once per workgroup (Plan 0149 Phase 3): 16 taps per view
-// evaluated in parallel by lanes `0 .. 16 * params.view_count`, then reduced into `open_cam_view`.
-var<workgroup> open_cam_taps: array<f32, 32>;
-var<workgroup> open_cam_view: array<f32, MAX_VIEWS>;
 
 // The prelude's LIGHTING_INDIRECT, a `Params::lighting` bit: the probe gather ran and its
 // irradiance adds to the direct one.
@@ -150,40 +146,22 @@ fn composite(
     if (far.levels > 3u) {
         return;
     }
-    if (sky_on() && (sky.flags & SKY_AERIAL) != 0u) {
-        let vi = lane >> 4u;
-        let ti = lane & 15u;
-        if (vi < params.view_count) {
-            let eye = params.views[vi].origin;
-            let a = f32(ti % 8u) * (PI / 4.0) + f32(ti / 8u) * (PI / 8.0);
-            let r = select(16.0, 32.0, ti >= 8u);
-            open_cam_taps[lane] = select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
-        }
-        workgroupBarrier();
-        if (lane < params.view_count) {
-            var open = 0.0;
-            let base = lane * 16u;
-            for (var i = 0u; i < 16u; i++) {
-                open += open_cam_taps[base + i];
-            }
-            open_cam_view[lane] = open / 16.0;
-        }
-        workgroupBarrier();
-    }
     var m = vec4<f32>(0.0, 0.0, 0.0, -16.0);
     if (gid.x < params.size.x && gid.y < params.size.y) {
         m = composite_px(vec2<i32>(gid.xy));
     }
-    meter_sum[lane] = m;
-    workgroupBarrier();
-    for (var stride = 32u; stride > 0u; stride >>= 1u) {
-        if (lane < stride) {
-            meter_sum[lane] += meter_sum[lane + stride];
-        }
+    if (view_mode() == VIEW_SHADED) {
+        meter_sum[lane] = m;
         workgroupBarrier();
-    }
-    if (lane == 0u && view_mode() == VIEW_SHADED) {
-        meter_tiles[wid.y * groups.x + wid.x] = meter_sum[0];
+        for (var stride = 32u; stride > 0u; stride >>= 1u) {
+            if (lane < stride) {
+                meter_sum[lane] += meter_sum[lane + stride];
+            }
+            workgroupBarrier();
+        }
+        if (lane == 0u) {
+            meter_tiles[wid.y * groups.x + wid.x] = meter_sum[0];
+        }
     }
 }
 
@@ -388,6 +366,61 @@ fn shaft_at(px: vec2<i32>, t_vox: f32) -> vec3<f32> {
 // takes no medium of its own; an open wall (about 0.5) reaches the top, 4 OPEN_X0.
 const OPEN_X0: f32 = 0.125;
 
+// Exact mip-5 max-height fast-accept over the 23-voxel padded footprint `[raw - 23, raw + 23]`
+// around `q.xy`: returns `true` only when every `column_top` texel in the footprint is
+// mathematically guaranteed `<= q.z - 1` (100% bit-identical to testing every mip-0 tap in
+// `hit_open_weight` / `wide_open_air`, Plan 0190 Phase 2).
+fn footprint_all_above_mip5(q: vec3<f32>) -> bool {
+    let raw = vec2<i32>(floor(q.xy));
+    let q_min = raw - vec2<i32>(23);
+    let q_max = raw + vec2<i32>(23);
+    let lo = params.window_min.xy * 64;
+    let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
+    if (all(q_min >= lo) && all(q_max <= hi)) {
+        let c_lo = vec2<i32>(q_min.x >> 6u, q_min.y >> 6u);
+        let c_hi = vec2<i32>(q_max.x >> 6u, q_max.y >> 6u);
+        let w = params.window_size.xy;
+        let m = window_min_mod().xy;
+        var mx = COLUMN_NONE_I;
+        for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
+            for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
+                let tile = wrap_rel2(vec2<i32>(cx, cy) - params.window_min.xy, m, w);
+                mx = max(mx, textureLoad(column_map, tile, 5).x);
+            }
+        }
+        return q.z >= f32(mx + 1);
+    }
+    if ((q_max.x < lo.x || q_min.x > hi.x || q_max.y < lo.y || q_min.y > hi.y)
+        && far.levels > 0u && far.window > 0) {
+        let fw = far.window;
+        let fw2 = vec2<i32>(fw);
+        for (var k = 1u; k <= far.levels; k++) {
+            let s = 6u + k;
+            let cmin = clip_min(k).xy;
+            let k_lo = vec2<i32>(cmin.x << s, cmin.y << s);
+            let k_hi = vec2<i32>((cmin.x + fw) << s, (cmin.y + fw) << s) - vec2<i32>(1);
+            if (all(q_min >= k_lo) && all(q_max <= k_hi)) {
+                let c_lo = vec2<i32>(q_min.x >> s, q_min.y >> s);
+                let c_hi = vec2<i32>(q_max.x >> s, q_max.y >> s);
+                let m = clip_min_mod(k).xy;
+                var mx = COLUMN_NONE_I;
+                for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
+                    for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
+                        let tile = wrap_rel2(vec2<i32>(cx, cy) - cmin, m, fw2);
+                        mx = max(mx, textureLoad(level_columns, tile, i32(k - 1u), 5).x);
+                    }
+                }
+                return q.z >= f32(mx + 1);
+            }
+            if (q_max.x >= k_lo.x && q_min.x <= k_hi.x && q_max.y >= k_lo.y && q_min.y <= k_hi.y) {
+                return false;
+            }
+        }
+        return q.z >= f32(COLUMN_NONE_I + 1);
+    }
+    return false;
+}
+
 // Whether hit `rec` sits in genuinely open outdoor air rather than under a closed roof or at
 // the bottom of a narrow skylight/oculus shaft (Plan 0155 Phase 4c). Checking four upward
 // 45-degree surrounding columns (`+-22, +22`) with a `0.5..0.75` ramp preserves outdoor slopes,
@@ -399,16 +432,19 @@ fn hit_open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     }
     let lift = max(f32(COLUMN_CELL) + 0.5, f32(1u << rec.level) + 0.5);
     let hit_air = rec.p + rec.n * lift;
-    if (!above_column(hit_air)) {
-        return 0.0;
-    }
-    let s0 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(22.0, 0.0, 22.0)));
-    let s1 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(-22.0, 0.0, 22.0)));
-    let s2 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(0.0, 22.0, 22.0)));
-    let s3 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(0.0, -22.0, 22.0)));
-    let surround = smoothstep(0.5, 0.75, 0.25 * (s0 + s1 + s2 + s3));
-    if (surround <= 0.0) {
-        return 0.0;
+    var surround = 1.0;
+    if (!footprint_all_above_mip5(hit_air)) {
+        if (!above_column(hit_air)) {
+            return 0.0;
+        }
+        let s0 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(22.0, 0.0, 22.0)));
+        let s1 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(-22.0, 0.0, 22.0)));
+        let s2 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(0.0, 22.0, 22.0)));
+        let s3 = select(0.0, 1.0, above_column(hit_air + vec3<f32>(0.0, -22.0, 22.0)));
+        surround = smoothstep(0.5, 0.75, 0.25 * (s0 + s1 + s2 + s3));
+        if (surround <= 0.0) {
+            return 0.0;
+        }
     }
     var x = 1.0;
     let pair = textureLoad(pair_in, px, 0);
@@ -423,6 +459,9 @@ fn hit_open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
 // curtain wall while preserving full open air up to walls and rejecting narrow roof oculi
 // (radius <= 20).
 fn wide_open_air(q: vec3<f32>) -> bool {
+    if (footprint_all_above_mip5(q)) {
+        return true;
+    }
     if (!above_column(q)) {
         return false;
     }
@@ -433,6 +472,11 @@ fn wide_open_air(q: vec3<f32>) -> bool {
         if (above_column(q + vec3<f32>(d * 11.0, 11.0))
             && above_column(q + vec3<f32>(d * 22.0, 22.0))) {
             open += 1u;
+            if (open >= 3u) {
+                return true;
+            }
+        } else if (open + (3u - i) < 3u) {
+            return false;
         }
     }
     return open >= 3u;
@@ -519,15 +563,14 @@ fn wide_open_span(o: vec3<f32>, d: vec3<f32>, t_max: f32) -> f32 {
 // `max(hit_open, cam_w)` (clamped to the integrated wide-open outdoor air span along `0 .. rec.t`
 // when either endpoint lies under cover), plus near 3D-shadowed volumetric shafts (`shaft_in`,
 // active wherever a real sunbeam enters an opening).
-fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
+fn media_at(px: vec2<i32>, rec: HitRecord, r: Ray, c: vec3<f32>, ex: f32) -> vec3<f32> {
     if (!sky_on() || (sky.flags & SKY_AERIAL) == 0u) {
         return c;
     }
     let vi = view_of(vec2<u32>(px));
-    let cam_w = smoothstep(0.5, 0.9, open_cam_view[vi]);
+    let cam_w = smoothstep(0.5, 0.9, select(params.open_cam_0, params.open_cam_1, vi != 0u));
     let hit_open = hit_open_weight(px, rec);
     var w = select(1.0, max(hit_open, cam_w), rec.found);
-    let r = pixel_ray(vec2<u32>(px));
     let h = sky_altitude(r.o);
     var t_ap = rec.t * sky.voxel_size;
     var t = t_ap;
@@ -595,7 +638,8 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
 // sky at the horizon on the pixel's azimuth, as far as the far limit (`Params::far_seam`'s w)
 // through the media there (`media`, the open air's weight), the aerial term read from the volume
 // at the pixel's own direction plus near shafts. Distance where the coarsest level has not yet arrived.
-fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
+fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
+    let d = r.d;
     let flat = vec2<f32>(d.x, d.y);
     let flat_len2 = dot(flat, flat);
     let hz = select(
@@ -603,8 +647,7 @@ fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
         vec3<f32>(flat * inverseSqrt(max(flat_len2, 1e-12)), 0.0),
         flat_len2 > 1e-12,
     );
-    let o = pixel_ray(vec2<u32>(px)).o;
-    let h_m = sky_altitude(o);
+    let h_m = sky_altitude(r.o);
     let t_m = params.far_seam.w * sky.voxel_size;
     var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
@@ -642,10 +685,11 @@ fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
-    let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
-    let layer = textureLoad(layer_in, px, 0);
+    let hit_info = textureLoad(hit_info_in, px, 0);
+    let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), hit_info);
     let view = view_mode();
     if (view == VIEW_STEPS) {
+        let layer = textureLoad(layer_in, px, 0);
         textureStore(target_tex, px, vec4<f32>(layer.xyz / 255.0, 1.0));
         return vec4<f32>(0.0);
     }
@@ -659,6 +703,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             a = hit_albedo(rec, px);
         }
         if (rec.translucent) {
+            let layer = textureLoad(layer_in, px, 0);
             a = layer.xyz + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * a;
         }
         if ((params.flags & FLAG_ANY_MARKS) != 0u) {
@@ -670,28 +715,27 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     }
     let ex = exposure_now();
     let use_liquid = (params.lighting2 & LIGHTING2_LIQUID) != 0u && view == VIEW_SHADED;
-    var l_add = vec4<f32>(0.0);
     var l_mul = vec4<f32>(1.0, 1.0, 1.0, -1.0);
     if (use_liquid) {
-        l_add = textureLoad(liquid_add_in, px, 0);
         l_mul = textureLoad(liquid_mul_in, px, 0);
     }
     let is_liq = use_liquid && l_mul.a >= 0.0;
+    let ray = pixel_ray(vec2<u32>(px));
     var c = vec3<f32>(0.0);
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && !is_liq && (sky_on() || night_on())) {
-        let d = pixel_ray(vec2<u32>(px)).d;
+        let d = ray.d;
         if (sky_on()
-            && ((textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u || far.levels > 0u)
+            && ((hit_info.w & HIT_HAZE) != 0u || far.levels > 0u)
             && d.z < 0.0) {
-            c = far_haze(px, d, ex);
+            c = far_haze(px, ray, ex);
         } else {
             var sky_l = sky_radiance(d) + night_body_disc(d);
             if (night_on()) {
                 sky_l += night_sky_at(vec2<u32>(px), d);
             }
-            c = media_at(px, rec, sky_l * ex, ex);
+            c = media_at(px, rec, ray, sky_l * ex, ex);
         }
     }
     if (rec.found) {
@@ -706,7 +750,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             c += e * ex;
         }
         if (!is_liq) {
-            c = media_at(px, rec, c, ex);
+            c = media_at(px, rec, ray, c, ex);
         }
         // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
         if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
@@ -714,18 +758,19 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         }
     }
     if (is_liq) {
+        let l_add = textureLoad(liquid_add_in, px, 0);
         c = l_add.xyz + l_mul.xyz * c;
-        let r_liq = pixel_ray(vec2<u32>(px));
         let t_s = l_mul.a;
         var srec = HitRecord();
         srec.found = true;
         srec.axis = 2;
-        srec.p = r_liq.o + r_liq.d * t_s;
+        srec.p = ray.o + ray.d * t_s;
         srec.t = t_s;
         srec.n = vec3<f32>(0.0, 0.0, 1.0);
-        c = media_at(px, srec, c, ex);
+        c = media_at(px, srec, ray, c, ex);
     }
     if (rec.translucent) {
+        let layer = textureLoad(layer_in, px, 0);
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);
