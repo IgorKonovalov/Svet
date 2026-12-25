@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0193.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0194.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -40,6 +40,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0190](0190-lossless-render-and-wgsl-speed-and-safety.md) | Lossless render and WGSL speed and safety | approved 12-25 | M2, ADR-0122, 0136. Retire `sun_half.wgsl`, `PassTimer` 64, `night` `NaN` fix, `composite` `-1 ms`, `EntityMirror` `-50%`, `BakeQueue`. +0 knobs. |
 | [0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) | Prefab bit-planes, physics scaling and replay safety | approved 12-25 | M8, ADR-0012, 0125, 0127. `Prefab` bit-planes (`-80 MB`), `LogFile` v5, `LIQUID` pass, 64 spiders `<1.5 ms`, `O(active)` physics. +0 knobs. |
 | [0192](0192-posed-entity-baked-and-stamped-into-world.md) | Posed entity baked and stamped into world | approved 12-25 | M6/M7, ADR-0069 (proposed). After 0082, 0084 & 0085: integer `svet_entity::bake` stamped via `0084` `StampPolicy::IntoAir`. +0 knobs. |
+| [0193](0193-profiler-timeline-viewport-replay-and-log-retention.md) | Profiler timeline viewport replay and log retention | approved 12-25 | M7, ADR-0115, 0124, 0126. After 0189, 0190 & 0186: `320x180` thumb ring, `FramePose` jump, `live/profiles/latest/` & purge chip. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -63,7 +64,7 @@ Current post-`v0.100.0` order as of 2026-12-25 (following [the 2026-12-25 weekly
 5. **Notre-Dame `5 cm` Flagship (`apps/notre-dame`):**
    - [`0177`](0177-notre-dame-5-cm-site-and-gothic-masonry.md) (Slice 1: Île de la Cité site & Gothic stone shell) → [`0178`](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (Slice 2: *"La Forêt"* oak trusses, `metallic` lead roof & `96 m` *flèche*; requires `0177` + `0173`) → [`0179`](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (Slice 3: CC0 stained glass, `.vox` sculptures & `--path notre-dame`).
 6. **Tools, Editor & Config (after `0189`):**
-   - [`0186`](0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD & tabular readouts) → [`0073`](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` joined to `inspect/tree.rs`).
+   - [`0186`](0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD & tabular readouts) → [`0193`](0193-profiler-timeline-viewport-replay-and-log-retention.md) (after `0189`, `0190` & `0186`: `Profiler` `320x180` thumbnail ring, `Jump viewport to frame`, `live/profiles/latest/` & purge chip) → [`0073`](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` joined to `inspect/tree.rs`).
 
 ## Conventions
 

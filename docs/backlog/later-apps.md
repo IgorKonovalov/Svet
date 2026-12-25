@@ -1,16 +1,11 @@
 # Backlog: Later apps
 
-Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by approved [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
+Editor sculpting tools, asset pipelines and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by approved [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Layered integer-SDF and noise brushes with surface-paint mode (owner, 2026-12-19)
+## Editor sculpting: material belt, integer-SDF/noise brushes, surface-paint and op-log undo (owner, 2026-12-01, updated 2026-12-19)
 
-From the 2026-12-19 teardown of `scallyw4g/bonsai` (`docs/editor.md`, `shaders/terrain/world_edit.fragmentshader`, `src/engine/world.cpp` `InitOctreeNode`): composable pure-integer CSG primitives (hollow, rounded, torus, cylinder) + integer-noise masks with a surface-only `replace-material` mode (paint moss, scorch or ore onto existing surfaces without altering geometry), attached by AABB to streaming chunks so large authored edits apply lazily without forcing non-resident chunks to load.
-**Pick up:** with the hand-building editor tools below.
-
-## Building by hand: material belt, ghost brush preview, brushes and undo (Archreon, 2026-12-01)
-
-Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gameplay in `crates/`): a material-slot belt, additive/subtractive/paint brushes (sphere, box, cylinder, slab, line, wall, flatten), a depth-tested ghost preview rendered by `svet-render`, and per-session undo driven by `svet-world`'s op log (`ADR-0007`).
-**Pick up:** ready now ([Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) closed) as the first dedicated sculpting-tools plan for `svet-editor`.
+Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gameplay in `crates/`, building on [Plan 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)'s 3D ghost and red carve silhouette previews): a material-slot belt, composable pure-integer CSG/SDF primitives (sphere, box, cylinder, slab, line, wall, flatten, hollow, rounded, torus) + integer-noise masks, a surface-only `replace-material` mode (`scallyw4g/bonsai` teardown: paint moss, scorch or ore onto existing surfaces without altering geometry, attached lazily by AABB to streaming chunks), and per-session undo driven by `svet-world`'s op log (`ADR-0007`).
+**Pick up:** ready now as the first dedicated sculpting-tools plan for `svet-editor`.
 
 ## Full editor placing interface and asset browser (owner, 2026-11-18, 2026-12-11)
 
@@ -27,46 +22,25 @@ Every setting, toggle, slider and action in `svet-editor`'s Inspector and top ba
 Placement and editing modes (entity placement, structure stamping, light placement, carve/dig, and camera flight) grew incrementally and need one coherent, intuitive tool state machine across both `svet-editor` and bare `flythrough`: an explicit active-tool indicator, one consistent unambiguous cancel/exit key inside the viewport, predictable transitions between tools and flight, and clean mode handoffs.
 **Pick up:** ready now — dedicated `/architect` interview + focused editor-UX plan ([Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) closed).
 
-## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
+## Heightmap and glTF/OBJ mesh import and export in svet-assets (owner, 2026-12-19)
 
-`svet-assets` imports `.vox`, `.rig`, `.materials` and `.voxtext` only (`backlog-archive.md` holds mesh-to-prefab voxelization), whereas peer tools (Avoyd, GVOX, `godot_voxel`) also ingest 16-bit heightfields and export carved structures as polygon meshes for DCC round-tripping. Add a deterministic 16-bit PNG/raw heightmap loader feeding `WorldSource` / `Curve` and an offline binary-greedy-meshed `.obj` / minimal `.gltf` exporter over any `Prefab` or `ChunkExtent`.
-**Pick up:** when `svet-editor` or external art/trailer workflows need DCC mesh export or authored heightmap relief.
+`svet-assets` currently imports `.vox`, `.rig`, `.materials` and `.voxtext` only. Add three deterministic offline DCC round-tripping paths (new crate dependency requires an ADR): (1) a 16-bit PNG/raw heightmap loader feeding `WorldSource` / `Curve`; (2) an offline deterministic `glTF`/`OBJ` mesh-to-`Prefab` voxelizer (exterior flood fill or winding-number fill, colours quantized to the material palette, promoted from [`../backlog-archive.md`](../backlog-archive.md)); and (3) a binary-greedy-meshed `.obj` / minimal `.gltf` exporter over any `Prefab` or `ChunkExtent`.
+**Pick up:** when `svet-editor` or external art/trailer workflows need DCC mesh import/export or authored heightmap relief.
 
-## Multiplayer replication patterns for `svet-net` M9 (owner, 2026-12-19)
+## Multiplayer replication patterns and wire coverage for `svet-net` M9 (owner, 2026-12-01, updated 2026-12-25)
 
-From the 2026-12-19 teardown of `voxelize/voxelize` (`server/world/replication/{motion,interest}.rs`, `held-server-updates.ts`, `lag_comp.rs`): quantized `Eq`-checked binary motion lane (matching `svet-entity` fixed-point + Q14 poses to suppress sub-precision chatter), hysteresis-banded enter/leave interest management, client-side `HeldServerUpdates` buffer for edits arriving before a streaming chunk lands, and game-agnostic tick-anchored lag compensation (`resolve_ray_at_tick` / `resolve_volume_at_tick`), all directly testable in `svet-dst`.
+Consolidates M9 networking, `ADR-0007` wire messages, and `Plan 0089` `svet-dst` extensions: (1) from `voxelize/voxelize` (`2026-12-19` teardown), quantized `Eq`-checked binary motion lane (matching `svet-entity` fixed-point + Q14 poses), hysteresis-banded enter/leave interest management, client-side `HeldServerUpdates` buffer for edits arriving before streaming chunks land, and tick-anchored lag compensation (`resolve_ray_at_tick`); (2) record an Outcome or companion M9 wire ADR covering `Message::Boundary` / `Message::Start` (`Plan 0089`), `LOG_FORMAT = 5` runtime material/physics rows (`Plans 0170/0191`), and wire op kinds `7..=11` (`Plans 0172/0084`); (3) extend `svet-dst` with a byte-level wire `Channel` seam beside `SimNet` (`ADR-0073` Alternative A), `SurfaceMover` crawlers in `net`, and a `loom`/`shuttle` pass over `ChunkStore` eviction races.
 **Pick up:** when `svet-net` M9 QUIC / replication planning begins.
-
-## ADR-0007 does not name Plan 0089's two wire messages (2026-12-01)
-
-Plan 0089 added `Message::Boundary` and `Message::Start` to `svet-net`, which accepted `ADR-0007` does not mention. Record an Outcome or companion M9 wire ADR at the start of the `svet-net` M9 pass.
 
 ## Playable minimal starter game example with ECS and game HUD (owner, 2026-12-19)
 
 `apps/` holds visual testbeds and `svet-editor`, while `docs/consumer-guide.md` shows single-crate snippets rather than one cohesive playable loop. Add a compact (`~500–800` LOC) standalone starter game template wiring `svet-world`, `svet-render`, `svet-sim`, `svet-audio` and `svet-runtime` with a lightweight external ECS (`hecs` or `bevy_ecs`), an `egui` HUD composited over `Presenter`, entity encounters, win/lose flow and save/restart.
 **Pick up:** ready now ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and `v0.100.0` closed), or alongside the first `crates.io` release.
 
-## Browser WebGPU demo app and public documentation site (owner, 2026-12-19)
-
-Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("A documentation site and project page / WebGPU demo"): a clickable browser URL converts far more GitHub and devlog visitors than native release archives or a local toolchain build. Keep `apps/flythrough` native-first (`AGENTS.md`), and ship a separate bounded-world WebGPU/Wasm showcase app beside a static `rustdoc` + project showcase page once domain and hosting exist.
-**Pick up:** when public video devlogs and `crates.io` outreach start driving external traffic.
-
 ## Technical video devlog series and short-form showcase clips (owner, 2026-12-19)
 
-Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, deterministic integer edits + `svet-dst` shrinking, HRTF voxel acoustics and fixed-point rigid-body destruction) make strong 6–12 min technical YouTube devlogs and 15–30 s interactive clips. Use [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md)'s deterministic `--take` captures, `scripts/record-clip.sh`, `scripts/record-screen.sh`, [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) overlays and `F9` step views for clean A/B comparisons and live destruction footage.
-
-**X/Twitter promotion (owner, 2026-12-20):** Run the dedicated Svet engine account [`@svet_voxel`](https://x.com/svet_voxel) completely separate from the owner's personal profile, posted **manually** (no bot/API auto-posting). Pair a lightweight local helper (X-safe `H.264` `yuv420p` 15–30 s MP4 export + milestone draft copy from closed plans/`CHANGELOG.md`) with manual posting in first-person builder voice, native video in the root post, and GitHub/`svet-tester` links in a self-reply (warm up the fresh account in Rust/gamedev replies before major launches; optionally mirror the same MP4s to Bluesky).
-
-**Background music beds & live commentary (owner, 2026-12-21, updated 2026-12-22):** Curate additional CC0 / Public Domain ambient tracks or recorded Moog Matriarch / electronic piano takes in `~/Work/svet-media/audio/` (with `SOURCES.txt` for any third-party CC0 URLs/licenses) alongside a minimal slow-pad + simple triadic/sus chords + sparse felt-keys bed. For future episodes, also trial live OBS free-flight commentary devlogs alongside offline `--take` clips.
-
-**Animated "How a Svet Pixel Is Made" explainer & interactive blog visuals (owner, 2026-12-21):** After the short pass-wipe clip, produce (a) a 60–120 s technical explainer interleaving real engine pass wipes with programmatic Manim/Canvas animations of `64^3` `EMPTY_BIT` chunk skips, `8^3` brick bitmask traversal, `far raster` depth bounding, `L0..L3` 3D sun shadow escalation and `BakeThread` GI convergence, and (b) interactive scrubbable SVG/Canvas visuals for future engineering blog posts.
-
-**Pick up:** ongoing (Plans `0157`, `0146`, `0034` and `0172` closed).
-
-## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
-
-Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("Sculptures: props voxelised from meshes"): `svet-assets` imports `.vox`, `.rig`, `.materials` and `.voxtext` only, forcing teams with existing 3D art to recreate assets from scratch. Add an offline deterministic mesh-to-`Prefab` voxelizer (`glTF`/`OBJ` via exterior flood fill or winding-number fill, colours quantized to the material palette; new dep requires an ADR).
-**Pick up:** alongside DCC export (`Heightmap import and greedy-meshed glTF and OBJ export`) or when `svet-editor` asset import expands past `.vox`.
+With [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md)'s offline `--take` renderer and the manual `@svet_voxel` X export workflow shipped, ongoing media items are: (1) curating additional CC0/Public Domain ambient tracks or recorded Moog Matriarch / felt-keys beds in `~/Work/svet-media/audio/` (with `SOURCES.txt`); (2) trialling live OBS free-flight commentary devlogs alongside offline `--take` episodes; and (3) producing a 60–120 s `"How a Svet Pixel Is Made"` explainer interleaving real pass wipes with programmatic `EMPTY_BIT` / brick-mask / `far raster` / 3D sun-walk / `BakeThread` animations plus interactive blog visuals.
+**Pick up:** ongoing across M10 showcase milestones.
 
 ## Hot-reloaded client scripting with `svet-script-lua` (`mlua`) (owner, 2026-12-19)
 
