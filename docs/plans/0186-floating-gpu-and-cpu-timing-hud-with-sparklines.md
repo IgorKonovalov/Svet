@@ -1,6 +1,6 @@
 # 0186: Floating GPU and CPU timing HUD with sparklines
 
-> **Status:** approved, 2026-12-22
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-12-22
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0126, ADR-0124, ADR-0115, ADR-0099
@@ -121,12 +121,14 @@ CPU card collapsible stage groups (from `CpuStages` + `bake_ms`):
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `CpuStages`, `InspectApp::latest_timing` and fixed-width readouts | dev | not started |
+| 1: Walking skeleton — `CpuStages`, `InspectApp::latest_timing` and fixed-width readouts | dev | done (deviation: touched `apps/flythrough/src/run/frame_prepare.rs` for bounded `sync_ms` and `bake_queue_ms`) |
 | 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor` | dev | not started |
 | 3: Owner Linux window on the floating Timing HUD and tabular readouts | human | not started |
 | 4: Tuning, RTX ABBA overhead reading and NFR §2 update | dev | not started |
 
 ### Notes
+
+- **Phase 1 deviation (same crate `flythrough`):** also touched `apps/flythrough/src/run/frame_prepare.rs` so bounded-level `sync_ms` and `bake_queue_ms` populate `RunTimes::cpu_stages` unconditionally in every build.
 
 ### Close triggers
 

@@ -614,6 +614,16 @@ impl Run {
         self.hud.profiler_ring.to_snapshot(egui_gpu_ms, armed)
     }
 
+    /// Single newest frame's lightweight timing sample (`CpuStages` + `FRAME_PASSES` + optional
+    /// `"egui"` GPU ms), read from `ClockRing` in every build without cloning or folding the
+    /// 240-frame puffin ring (Plan 0186).
+    pub(crate) fn latest_timing(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::TimingSample> {
+        self.hud.profiler_ring.latest_timing(egui_gpu_ms)
+    }
+
     /// Applies one in-process [`svet_runtime::profiler::ProfilerControl`] command from an
     /// embedding editor without touching the ASCII protocol (ADR-0126).
     pub(crate) fn profiler_control(

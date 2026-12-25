@@ -1,8 +1,8 @@
 //! Frame profiler data shapes, collector and allocation counter (ADR-0077, ADR-0126):
-//! [`ProfilerFrame`], [`ProfilerSnapshot`], [`GpuPassSample`], [`ProfilerControl`] and
-//! [`Allocs`] compile in every build so an editor or inspector can read typed frame timings and
-//! GPU pass breakdowns without serializing ASCII rows; [`Counting`] and [`PuffinCollector`]
-//! compile under `feature = "profiler"`.
+//! [`ProfilerFrame`], [`ProfilerSnapshot`], [`GpuPassSample`], [`CpuStages`], [`TimingSample`],
+//! [`ProfilerControl`] and [`Allocs`] compile in every build so an editor or inspector can read
+//! typed frame timings and GPU pass breakdowns without serializing ASCII rows; [`Counting`] and
+//! [`PuffinCollector`] compile under `feature = "profiler"`.
 
 pub mod alloc;
 
@@ -203,6 +203,86 @@ impl GpuPassSample {
             name: name.into(),
             ms,
         }
+    }
+}
+
+/// Per-frame render-thread CPU stage breakdown in milliseconds (Plan 0186).
+///
+/// Populated unconditionally on every frame without heap allocations or `--features profiler`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CpuStages {
+    /// Streamer update (`Streamer::update`).
+    pub update_ms: f32,
+    /// Streamer poll (`Streamer::poll`).
+    pub poll_ms: f32,
+    /// Applying stream events to the GPU mirror and frame.
+    pub events_ms: f32,
+    /// GPU mirror sync (`GpuWorld::sync`).
+    pub sync_ms: f32,
+    /// Live light bake queue step on the render thread.
+    pub bake_queue_ms: f32,
+    /// Pre-encode preparation (input, tick, HUD, settings, entities).
+    pub prepare_ms: f32,
+    /// Encoding frame compute/render passes and finishing the command buffer.
+    pub encode_ms: f32,
+    /// Submitting command buffers to `wgpu::Queue`.
+    pub submit_ms: f32,
+    /// Post-submit readbacks, bookkeeping and stills.
+    pub after_ms: f32,
+    /// `(wall_ms - main_ms).max(0.0)`: surface acquire, present and pacing sleep.
+    pub waiting_ms: f32,
+}
+
+impl CpuStages {
+    /// Returns `self` with [`Self::waiting_ms`] set to `(wall_ms - main_ms).max(0.0)`.
+    pub fn with_waiting(mut self, wall_ms: f32, main_ms: f32) -> Self {
+        self.waiting_ms = (wall_ms - main_ms).max(0.0);
+        self
+    }
+
+    /// Total `Stream & Sync` duration (`update + poll + events + sync`) in milliseconds.
+    pub fn stream_sync_ms(&self) -> f32 {
+        self.update_ms + self.poll_ms + self.events_ms + self.sync_ms
+    }
+
+    /// Total `Submit & Readback` duration (`submit + after`) in milliseconds.
+    pub fn submit_readback_ms(&self) -> f32 {
+        self.submit_ms + self.after_ms
+    }
+}
+
+/// Single newest frame's live timing sample for lightweight floating HUDs without cloning or
+/// folding the 240-frame profiler ring (Plan 0186).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimingSample {
+    /// Monotonic frame index.
+    pub index: u64,
+    /// Frame wall time in milliseconds.
+    pub wall_ms: f32,
+    /// Main-thread active CPU time in milliseconds.
+    pub main_ms: f32,
+    /// Background bake thread step time in milliseconds, if active.
+    pub bake_ms: Option<f32>,
+    /// Render-thread CPU stage breakdown in milliseconds.
+    pub cpu: CpuStages,
+    /// Named GPU pass durations in encode order (`FRAME_PASSES` + optional `"egui"`).
+    pub gpu_passes: Vec<GpuPassSample>,
+    /// GPU bake submit duration in milliseconds, if timed.
+    pub bake_gpu_ms: Option<f32>,
+}
+
+impl TimingSample {
+    /// Sum of all timed GPU pass durations in [`Self::gpu_passes`], in milliseconds.
+    pub fn gpu_total_ms(&self) -> f32 {
+        self.gpu_passes.iter().map(|p| p.ms).sum()
+    }
+
+    /// Duration in milliseconds of the named GPU pass, if present in [`Self::gpu_passes`].
+    pub fn gpu_pass_ms(&self, name: &str) -> Option<f32> {
+        self.gpu_passes
+            .iter()
+            .find(|p| p.name.as_ref() == name)
+            .map(|p| p.ms)
     }
 }
 
@@ -554,6 +634,43 @@ mod tests {
         assert!((frame.gpu_total_ms() - 6.5).abs() < 1e-6);
         assert_eq!(frame.gpu_pass_ms("egui"), Some(0.5));
         assert_eq!(frame.gpu_pass_ms("missing"), None);
+    }
+
+    #[test]
+    fn cpu_stages_and_timing_sample_helpers() {
+        let cpu = CpuStages {
+            update_ms: 0.2,
+            poll_ms: 0.3,
+            events_ms: 0.1,
+            sync_ms: 0.4,
+            bake_queue_ms: 0.5,
+            prepare_ms: 0.6,
+            encode_ms: 0.7,
+            submit_ms: 0.15,
+            after_ms: 0.05,
+            waiting_ms: 0.0,
+        }
+        .with_waiting(16.5, 3.0);
+        assert!((cpu.stream_sync_ms() - 1.0).abs() < 1e-6);
+        assert!((cpu.submit_readback_ms() - 0.2).abs() < 1e-6);
+        assert!((cpu.waiting_ms - 13.5).abs() < 1e-6);
+        assert_eq!(cpu.with_waiting(2.0, 5.0).waiting_ms, 0.0);
+
+        let sample = TimingSample {
+            index: 9,
+            wall_ms: 16.5,
+            main_ms: 3.0,
+            bake_ms: Some(0.8),
+            cpu,
+            gpu_passes: vec![
+                GpuPassSample::new("hit", 4.0),
+                GpuPassSample::new("egui", 0.3),
+            ],
+            bake_gpu_ms: Some(0.4),
+        };
+        assert!((sample.gpu_total_ms() - 4.3).abs() < 1e-6);
+        assert_eq!(sample.gpu_pass_ms("egui"), Some(0.3));
+        assert_eq!(sample.gpu_pass_ms("missing"), None);
     }
 
     #[cfg(feature = "profiler")]

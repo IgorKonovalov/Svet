@@ -145,16 +145,18 @@ pub struct Chrome {
     pub placement_bar_rect: Option<egui::Rect>,
 }
 
-/// Compact glance timing pill words: FPS, main-thread CPU, bake step and GPU in milliseconds.
+/// Compact fixed-width right-aligned glance timing pill words: FPS, main-thread CPU, bake step
+/// and GPU in milliseconds (constant column positions across `0..999` fps and `0.1..999.9` ms,
+/// Plan 0186).
 pub fn glance_words(g: &Glance) -> String {
-    let opt = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.1}"));
+    let opt = |v: Option<f32>| v.map_or_else(|| "    -".to_owned(), |v| format!("{v:>5.1}"));
     let fps = if g.frame_ms > 0.0 {
         1000.0 / g.frame_ms
     } else {
         0.0
     };
     format!(
-        "{fps:.0} fps | CPU {:.1} | Bake {} | GPU {} ms",
+        "{fps:>3.0} fps | CPU {:>5.1} | Bake {} | GPU {} ms",
         g.main_ms,
         opt(g.bake_ms),
         opt(g.gpu_ms)

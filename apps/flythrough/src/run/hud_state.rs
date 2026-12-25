@@ -73,6 +73,9 @@ pub(crate) struct RunTimes {
     pub(crate) blocking_reads: Option<u64>,
     /// The mirror sync's stages per streaming frame.
     pub(crate) sync: SyncSeries,
+    /// Unconditional zero-alloc render-thread CPU stage timings for the frame in progress
+    /// (Plan 0186).
+    pub(crate) cpu_stages: svet_runtime::profiler::CpuStages,
     /// Each frame's stages, for the `slow frame:` block at exit.
     #[cfg(feature = "flight-trace")]
     pub(crate) slow: crate::run::slow_frames::SlowFrames,
@@ -95,6 +98,7 @@ impl Default for RunTimes {
             gpu_frames: 0,
             blocking_reads: None,
             sync: SyncSeries::with_capacity(RUN_SERIES_FRAMES),
+            cpu_stages: svet_runtime::profiler::CpuStages::default(),
             #[cfg(feature = "flight-trace")]
             slow: crate::run::slow_frames::SlowFrames::default(),
         }
