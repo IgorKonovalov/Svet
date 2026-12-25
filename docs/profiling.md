@@ -46,8 +46,8 @@ it as a `.tracy` file.
   - `Main thread`: the frame loop: `frame`, under it the world's sync (`mirror sync`, the slot
     stages), the light queue, the encode and the submit.
   - `svet bake`: the light bake's thread (`bake thread: step`, `light queue: ...`).
-  - `svet-bake-list-<n>`, `bake list <n>`, `bake open <n>`, `bake digs <n>`: the bake's listing
-    pool and its short-lived helpers.
+  - `svet-bake-list-<n>`, `bake open <n>`, `bake digs <n>`: the bake's standing `BatchPool`
+    face-listing workers and short-lived helpers.
   - `stream <n>`: the world's stream workers (no zones of their own: the world crate is not
     instrumented; with sampling on, their samples show).
   - `gen <n>`, `world gen <n>`, `clip gen <n>`, `start-up build`, `pipelines <n>`,

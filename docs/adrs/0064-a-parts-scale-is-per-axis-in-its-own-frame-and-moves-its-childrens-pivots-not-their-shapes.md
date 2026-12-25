@@ -26,12 +26,12 @@ axes, and the renderer's cheap inverse (the transpose over the detail) stops bei
 A `PartPose` gains a scale per axis, `s: [u16; 3]` in 1/256 (256 is one; 64 to 1024, a quarter
 to four times), applied in the part's own frame about its pivot, before the part's rotation.
 The scale changes two things and nothing else: the part's own volume (voxel `(i, j, k)` spans
-`[i s_x, (i + 1) s_x)` model voxels along x, and so on), and the rest place of each child (a
+`[i s_x, (i + 1) s_x)` model voxels along x, and so on, composed with `Part.coarse` under [ADR-0078](0078-an-entity-part-has-a-grain-a-detail-finer-than-a-world-voxel-or-a-coarse-factor-of-world-voxels-per-model-voxel.md) and reflected in `ComposedPose::part_aabb_of` and [ADR-0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) `Socket` attachment offsets), and the rest place of each child (a
 child's `t` is multiplied by its parent's scale componentwise, in the parent's frame where `t`
 already lives). A child's own volume, its rotation and its scale are its own: a squashed body
 carries its eyes down with it, and the eyes keep their shape unless their own key squashes them.
-Every part's model-to-world map is therefore a rotation times a diagonal over the detail, with
-no shear anywhere in the tree. A key's scale replaces the rest scale, as a key's rotation does
+Every part's model-to-world map is therefore a rotation times a diagonal over the detail/coarse factor, with
+no shear anywhere in the tree, keeping `INSTANCE_WORDS = 32` (`128 B`) and the [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) sparse `EntityMirror` pool budget unchanged. A key's scale replaces the rest scale, as a key's rotation does
 (Plan 0063's amendment of 2026-11-11); the rest scale is one on every part, and the `.rig`
 grammar states a scale on a `key` only.
 

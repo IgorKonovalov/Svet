@@ -3,8 +3,8 @@
 > **Status:** approved, 2026-12-24
 > **Created:** 2026-12-24
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
-> **Related ADRs:** ADR-0030 (proposed), ADR-0026, ADR-0029, ADR-0031, ADR-0032, ADR-0055, ADR-0070, ADR-0086, ADR-0090, ADR-0122, ADR-0133
-> **Runs:** Look lane, after Plan 0174 (or standalone on `main`); ahead of Plan 0036 (Weather 1), Plan 0182 (Weather 2) and Night Sky Part 2 (Aurora)
+> **Related ADRs:** ADR-0030 (proposed), ADR-0026, ADR-0029, ADR-0031, ADR-0032, ADR-0055, ADR-0070, ADR-0086, ADR-0090, ADR-0122, ADR-0133, ADR-0136
+> **Runs:** Look lane, after Plan 0190 (`PassTimer` 64 & `sun_half` retirement); ahead of Plan 0036 (Weather 1), Plan 0182 (Weather 2) and Night Sky Part 2 (Aurora)
 
 ## TL;DR
 
@@ -22,12 +22,12 @@ flowchart LR
     CFG["Clouds config\n(coverage, density, base/top,\nwind, cirrus, style, seed)"]
   end
   subgraph svet_render["svet-render (@group(1) Group::Clouds)"]
-    NOISE[("3D noise bake once\n128^3 base + 32^3 detail")] --> MARCH["cloud_march +\ncloud_reconstruct\n(quarter-res 2x2 / 4x4)"]
+    NOISE[("3D noise bake once\n128^3 base + 32^3 detail")] --> MARCH["cloud_march +\ncloud_reconstruct\n(quarter-res 2x2)"]
     NOISE --> CSKY["cloud_sky\n(192x64 hemisphere)"]
     NOISE --> BSM["cloud_bsm\n(512^2 rgba16float\nfront, ext, opt_d, T)"]
     CSKY --> ESKY["sky_irradiance -> E_sky"]
     CSKY --> LIQ["liquid.wgsl\n(lake reflections)"]
-    BSM --> LIGHT["sky_light / sun_half\n(altitude-aware sun T)"]
+    BSM --> LIGHT["sky_light\n(altitude-aware sun T)"]
     BSM --> AER["sky_aerial (+ 0180 hook)\n(crepuscular shafts)"]
     MARCH --> COMP["composite.wgsl\n(depth-gated blend)"]
     BSM --> FSR["fsr2/input.wgsl\n(shadow-edge reactive)"]
@@ -47,27 +47,27 @@ flowchart LR
 
 ### Phase 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration)
 - **Owner skill:** dev
-- **What:** Add `cloud_march.wgsl` and `cloud_reconstruct.wgsl` (quarter-res `2x2` Floor/Rich, `4x4` Portable, `1x1` inside shell or `every` test mode; `1.5–9 km` archetypes, 3-octave Hillaire/Wrenninge multi-scatter with front-lit backscatter floor and sunset clamp, transmittance-weighted aerial haze, plus `CloudStyle::Voxel` arm), composite blending, and `192 x 64` `cloud_sky.wgsl` feeding `E_sky` and `liquid.wgsl` reflections.
-- **Files touched:** `crates/svet-render/src/frame/{clouds,sky,liquid,pass_specs,pipelines,encode}.rs`, `crates/svet-render/src/shaders/{clouds_common,cloud_march,cloud_reconstruct,cloud_sky,sky_irradiance,liquid,composite}.wgsl`, `crates/svet-render/tests/gpu_clouds.rs`
+- **What:** Add `cloud_march.wgsl` and `cloud_reconstruct.wgsl` (uniform quarter-res `2x2` across `Low`/`Medium`/`High` with zero `Portable` `4x4` branch per `ADR-0136`, `1x1` inside shell or `every` test mode; `1.5–9 km` archetypes, 3-octave multi-scatter with front-lit backscatter floor and sunset clamp, plus `CloudStyle::Voxel` arm), composite blending, and `192 x 64` `cloud_sky.wgsl` feeding `E_sky` and `liquid.wgsl`.
+- **Files touched:** `crates/svet-render/src/frame/{clouds,sky,liquid,timer,pass_specs,pipelines,encode}.rs`, `crates/svet-render/src/shaders/{clouds_common,cloud_march,cloud_reconstruct,cloud_sky,sky_irradiance,liquid,composite}.wgsl`, `crates/svet-render/tests/gpu_clouds.rs`
 - **Done when:** Exploration phase (both `Smooth` and `Voxel` arms built behind `CloudStyle`, shown in the window notice, reading table including a `0 / 90 / 180 deg` sun-azimuth luminance sweep logged in `docs/plans/logs/0187.md` per [`volumetric-cloud-multiple-scattering.md`](../references/volumetric-cloud-multiple-scattering.md)); in `gpu_clouds` (`< 9 s` on lavapipe; RTX per-phase), `coverage = 0.6` renders finite (`0` `NaN`/`Inf`) lit cumulus over sky misses in both `Smooth` and `Voxel` modes, deterministic across repeated frames at fixed `(seed, time)`, `cloud_sky` shifts `E_sky[+z]` under overcast (`coverage = 0.95`) relative to clear sky (`coverage = 0.0`), and a flat `LIQUID` water tile reflects cloud luminance modulation when `coverage = 0.7`.
 
 ### Phase 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults
 - **Owner skill:** dev
-- **What:** Add `cloud_bsm.wgsl` (`512^2` `rgba16float` world-snapped `8 km` Beer Shadow Map storing front depth, extinction, optical-depth depth and total transmittance, plus previous-frame BSM), wire altitude-aware cloud transmittance into `sky_light.wgsl`/`sun_half.wgsl`, sky-scale crepuscular rays into `sky_aerial.wgsl` (and BSM helper ready for Plan 0180), shadow-edge reactive masks into `fsr2/input.wgsl`, and enable partly-cloudy (`~0.45`) defaults on `outdoor`, `ruins` and `castle`.
-- **Files touched:** `crates/svet-render/src/frame/{clouds,encode,pass_specs,pipelines}.rs`, `crates/svet-render/src/shaders/{cloud_bsm,clouds_common,sky_light,sun_half,sky_aerial,fsr2/input}.wgsl`, `crates/svet-render/tests/gpu_clouds.rs`, `apps/flythrough/src/{run/frame.rs,hud/stats/}`, `docs/flythrough.md`
+- **What:** Add `cloud_bsm.wgsl` (`512^2` `rgba16float` world-snapped `8 km` Beer Shadow Map storing front depth, extinction, optical-depth depth and total transmittance, plus previous-frame BSM), wire altitude-aware cloud transmittance into `sky_light.wgsl`, sky-scale crepuscular rays into `sky_aerial.wgsl` (and BSM helper ready for Plan 0180), shadow-edge reactive masks into `fsr2/input.wgsl`, and partly-cloudy (`~0.45`) outdoor defaults.
+- **Files touched:** `crates/svet-render/src/frame/{clouds,encode,pass_specs,pipelines}.rs`, `crates/svet-render/src/shaders/{cloud_bsm,clouds_common,sky_light,sky_aerial,fsr2/input}.wgsl`, `crates/svet-render/tests/gpu_clouds.rs`, `apps/flythrough/src/{run/frame.rs,hud/stats/}`, `docs/flythrough.md`
 - **Done when:** In `gpu_clouds` (`< 9 s` on lavapipe; RTX per-phase), an overhead cloud patch (`coverage = 0.85`) attenuates ground direct sun luminance while keeping shadowed ground softly lit by `E_sky` (`> 0`), a high-altitude receiver above the BSM `front_depth` receives higher sun transmittance than ground below it (altitude-accurate peak shading), `sky_aerial` under low sun (`10 deg`) shows spatial crepuscular luminance variation across cloud gaps (`max / min > 1.25`), and shifting cloud wind marks only moving shadow-edge pixels reactive in `fsr2/input.wgsl`.
 
 ### Phase 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts
 - **Owner skill:** human
-- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source ruins --shot lake` (morning cumulus + cirrus reflected in the lake, `17:15` sunset crepuscular shafts & scatter clamp), `--source outdoor --castle` (moving ground cloud shadows, anvil towers at high coverage, live `Tab` sliders) comparing `CloudStyle::Smooth` vs `CloudStyle::Voxel` across `Floor`, `Rich` and `Portable`.
+- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source ruins --shot lake` (morning cumulus + cirrus reflected in the lake, `17:15` sunset crepuscular shafts & scatter clamp) and `--source outdoor --castle` (moving ground cloud shadows, anvil towers, live `Tab` sliders) comparing `CloudStyle::Smooth` vs `CloudStyle::Voxel` across `Floor` and `Rich`.
 - **Files touched:** `docs/plans/logs/0187.md`
-- **Done when:** The owner picks the default cloud style (and whether the unpicked arm stays or leaves) and confirms front-lit (`0 deg`) vs backlit (`180 deg`) cumulus brightness balance, silhouette/shading, cirrus mares'-tails, lake cloud reflections, BSM ground shadow softness, crepuscular rays, sunset colour balance and `Portable` temporal stability in `docs/plans/logs/0187.md`.
+- **Done when:** The owner picks the default cloud style (and whether the unpicked arm stays or leaves) and confirms front-lit (`0 deg`) vs backlit (`180 deg`) cumulus brightness balance, silhouette/shading, cirrus mares'-tails, lake cloud reflections, BSM ground shadow softness, crepuscular rays, and sunset colour balance in `docs/plans/logs/0187.md`.
 
-### Phase 5: Apply picks, lavapipe goldens, RTX/RENOIR NFR readings and docs
+### Phase 5: Apply picks, lavapipe goldens, RTX 3080 NFR readings and docs
 - **Owner skill:** dev
-- **What:** Apply Phase 4 tuning, retire the unpicked `CloudStyle` arm (or date it in `docs/backlog.md` if owner keeps both), bless `gpu_clouds` and `apps/flythrough/tests/gpu_clouds_golden.rs` goldens (`clouds_ruins_lake`, `clouds_sunset_shafts`, `clouds_overcast_shadows`) plus any shifted default outdoor/ruins goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, file RTX 3080 (`Floor`/`Rich`) and RADV RENOIR (`Portable`) ABBA timings and VRAM in `docs/nfr.md` & `docs/nfr/{02,03}`, and flag stale README stills.
-- **Files touched:** `crates/svet-render/tests/gpu_clouds.rs`, `apps/flythrough/tests/gpu_clouds_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/backlog.md`, `docs/plans/logs/0187.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe (full 16-frame temporal convergence tests marked `#[ignore = "soak"]`) and all goldens pass at `0.0000 %` while `CloudQuality::Off` goldens stay byte-identical; workspace gate and `ci-cheap.mjs` exit `0`; RTX 3080 `Floor` 1080p cloud passes (`cloud_march + cloud_reconstruct + cloud_sky + cloud_bsm`) read `<= 1.10 ms` (total frame `<= 16.6 ms`, `Rich <= 16.6 ms`); and RADV RENOIR `Portable` 720p (`Low`) holds settled wall p50 `<= 33.3 ms`.
+- **What:** Apply Phase 4 tuning, retire the unpicked `CloudStyle` arm (or date it in `docs/backlog.md` if owner keeps both), bless `gpu_clouds` and `apps/flythrough/tests/gpu_clouds_golden.rs` goldens plus shifted default outdoor/ruins goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, file RTX 3080 (`Floor`/`Rich`) ABBA timings and VRAM in `docs/nfr.md` & `docs/nfr/{02,03}`, and flag stale README stills.
+- **Files touched:** `crates/svet-render/tests/gpu_clouds.rs`, `apps/flythrough/tests/gpu_clouds_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/backlog.md`, `docs/plans/logs/0187.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe (full 16-frame temporal convergence tests marked `#[ignore = "soak"]`) and all goldens pass at `0.0000 %` while `CloudQuality::Off` goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 `Floor` 1080p cloud passes (`cloud_march + cloud_reconstruct + cloud_sky + cloud_bsm`) read `<= 1.10 ms` (total frame `<= 16.6 ms`, `Rich <= 16.6 ms`).
 
 ## Data shapes
 
@@ -75,7 +75,8 @@ flowchart LR
 // illustrative: crates/svet-render/src/clouds.rs (Z-up, metres, no wgpu types)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CloudQuality { Off, Low, Medium, High } // RenderSettings::clouds (ApplyClass::Live)
-// Profile defaults: Portable => Low (4x4 amortised, 32 steps),
+// Profile defaults (all use 2x2 quarter-res amortisation; zero 4x4 Portable branch per ADR-0136):
+//   Portable => Low (2x2 amortised, 32 steps),
 //   Floor | Performance | High => Medium (2x2 amortised, 48 steps),
 //   Rich => High (2x2 amortised, 64 steps, finer detail erosion).
 
@@ -105,17 +106,16 @@ pub struct Clouds {
   - `CloudQuality::Off` or `set_clouds(None)` (e.g. caves): **`+0 B`** (`1 x 1` placeholder textures + `256 B` uniform).
   - Active `Floor` 1080p (internal `1280 x 720`, quarter-res `640 x 360`): `128^3` mipped base (`10.67 MiB`) + `32^3` mipped detail (`0.17 MiB`) + `2 x 512^2` `Rgba16Float` BSM (`4.00 MiB`) + `192 x 64` `Rgba16Float` `cloud_sky` (`0.09 MiB`) + quarter-res colour/depth ping-pong (`2 x (1.76 + 0.88) = 5.28 MiB`) = **`~20.2 MiB`** (`~21.2 MB`, `< 1.5 %` of `1.5 GB`).
   - `Rich` 1080p / `High` 1440p: **`~20–30 MiB`**.
-- **`docs/nfr.md` §2 Frame (verified at Phase 5 via 2-pair ABBA `PassTimer` timestamps on RTX 3080 Laptop `Floor`/`Rich` 1080p and one RADV RENOIR `Portable` 720p batch):**
+- **`docs/nfr.md` §2 Frame (verified at Phase 5 via 2-pair ABBA `PassTimer` timestamps on RTX 3080 Laptop `Floor`/`Rich` 1080p under `ADR-0136`):**
   - RTX 3080 `Floor` 1080p: `cloud_march` `0.35–0.60 ms` + `cloud_reconstruct` `0.08–0.15 ms` + `cloud_bsm` `0.15–0.25 ms` + `cloud_sky` `0.04–0.08 ms` = **`<= 1.10 ms`** (inside §2's `2.6 ms` headroom; total `<= 16.6 ms`).
   - RTX 3080 `Rich` 1080p: `0.9–1.6 ms` (inside `Rich` `6.0 ms` forms budget; total `<= 16.6 ms`).
-  - RADV RENOIR `Portable` 720p (`Low`, `4x4` amortised, `256^2` BSM): `1.2–2.2 ms` estimate, holding settled wall p50 `<= 33.3 ms`.
 
 ## Risks & open questions
 
-- **Sampled-texture ceiling (`device.rs`):** Binding `Group::Clouds` (`@group(1)`) adds `2` sampled textures in `composite.wgsl` (`cloud_frame`, `cloud_sky`), `1` in `sky_light`/`sun_half`/`sky_aerial` (`cloud_bsm`), and `1` in `liquid.wgsl` (`cloud_sky`). Update `SAMPLED_TEXTURES_NEEDED` from `20` to `22` (`device.rs` limit tests updated in Phase 1; desktop Vulkan, Metal, DX12 and lavapipe all offer `>= 128`, `+0` storage buffers).
+- **Sampled-texture & `PassTimer` limits (`device.rs`, `frame/timer.rs`):** Binding `Group::Clouds` (`@group(1)`) adds `2` sampled textures in `composite.wgsl` (`cloud_frame`, `cloud_sky`), `1` in `sky_light`/`sky_aerial` (`cloud_bsm`), and `1` in `liquid.wgsl` (`cloud_sky`). Bump `SAMPLED_TEXTURES_NEEDED` additively by `+2` over pre-plan `device.rs` (`<= 24` cumulative with `0173` `+1` and `0036` `+1`, `+0` storage buffers) and ensure `PassTimer` uses `64` passes (`AtomicU64`, widened in `Plan 0190`).
 - **Default-on outdoor goldens:** Enabling partly-cloudy (`~0.45`) skies by default on `outdoor`, `ruins` and `castle` will shift existing outdoor sky/lake goldens; Phase 5 re-blesses them cleanly while keeping `CloudQuality::Off` (`--clouds off`) bit-identical to pre-0187 clear skies.
 - **10x sun-azimuth brightness swing (front-lit grey drop & sunset blow-out):** Standard 3-octave Wrenninge/HG multi-scattering drops to `~0.21x` true brightness when front-lit (`0 deg`, sun behind camera) and overshoots to `~2.17x` looking straight into low sun (`180 deg`) ([`volumetric-cloud-multiple-scattering.md`](../references/volumetric-cloud-multiple-scattering.md)); pair a front-lit multi-scatter backscatter floor with the forward phase peak clamp, couple `cloud_sky` into `sky_irradiance`, and check `0 / 90 / 180 deg` azimuths in Phases 2 and 4.
-- **Temporal disocclusion on fast camera cuts:** Reprojection failure falls back to spatial neighbour fill inside the `2x2`/`4x4` block and resets history cleanly on large view jumps or `coverage`/`seed` discontinuities (`0` `NaN`/`Inf`).
+- **Temporal disocclusion on fast camera cuts:** Reprojection failure falls back to spatial neighbour fill inside the `2x2` block and resets history cleanly on large view jumps or `coverage`/`seed` discontinuities (`0` `NaN`/`Inf`).
 
 ## What this plan does NOT do
 
@@ -144,14 +144,14 @@ pub struct Clouds {
 | 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration) | dev | not started |
 | 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults | dev | not started |
 | 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts | human | not started |
-| 5: Apply picks, lavapipe goldens, RTX/RENOIR NFR readings and docs | dev | not started |
+| 5: Apply picks, lavapipe goldens, RTX 3080 NFR readings and docs | dev | not started |
 
 ### Notes
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::{Clouds, CloudQuality, CloudStyle}`, `Frame::set_clouds`, `RenderSettings::clouds`
-- **Budget readings:** `docs/nfr.md` §2 (`cloud_march`, `cloud_reconstruct`, `cloud_bsm`, `cloud_sky`, frame wall p50) and §3 (lazy cloud VRAM) on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 (`cloud_march`, `cloud_reconstruct`, `cloud_bsm`, `cloud_sky`, frame wall p50) and §3 (lazy cloud VRAM) on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 

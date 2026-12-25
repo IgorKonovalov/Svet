@@ -1,13 +1,13 @@
 # 0090: The pop counter: fixed scenes on lavapipe count the pixels that break each light-stability rule, by source; a baseline that only falls
 
-> **Status:** approved 2026-11-18 (owner, "all recommended, go ahead"); starts after Plan 0086 closes
+> **Status:** abandoned 2026-12-25
 > **Created:** 2026-11-18
 > **Milestone:** cross-cutting (M2's lighting base and M10's outdoor light) in `docs/roadmap.md`
-> **Related ADRs:** [ADR-0076](../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
+> **Related ADRs:** [ADR-0076](../../adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)
 > (proposed: the five rules, the counter and the ratchet); builds on
-> [ADR-0046](../adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md),
-> [ADR-0070](../adrs/0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md),
-> [ADR-0033](../adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md)
+> [ADR-0046](../../adrs/0046-static-emissive-light-is-baked-per-chunk-when-a-chunk-loads-or-changes.md),
+> [ADR-0070](../../adrs/0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md),
+> [ADR-0033](../../adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md)
 
 ## TL;DR
 
@@ -407,9 +407,7 @@ stillness tests at Phase 6; an exact ratchet; `FLICKERS` reserved now; Plan 0090
 
 ### Notes
 
-_(Deviations from the plan, with the commit, stated without justification. Done-whens not
-satisfiable as stated, and what was done instead. Followups noticed and not acted on. One line
-each. Empty is fine.)_
+- Retired unbuilt on 2026-12-25 (owner decision Q2): zero-screen-history lighting in Plans 0131, 0133, 0156 and 0165 eliminated the screen-space switches `PopProbe` was drafted to attribute, while `gpu_outdoor` and `gpu_still` enforce stillness, turn-return and dig-landing invariants in CI and weekly soak without adding `+2` CLI flags or `composite.wgsl` probe branches. ADR-0076 Rules 1-6 stand accepted.
 
 ### Close triggers
 

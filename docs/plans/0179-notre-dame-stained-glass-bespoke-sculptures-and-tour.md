@@ -30,9 +30,9 @@ Slices 1–2 ([Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0
 
 ### Phase 3: Grown Île de la Cité trees, `--path notre-dame` tour and NFR §2/§3/§5/§7 batch
 - **Owner skill:** dev
-- **What:** Plant grown broadleaf/willow trees (`Plan 0159`) in Square Jean-XXIII and along Seine quays, wire deterministic `--path notre-dame` (`bench` and `tour` from Parvis through Nave, Roses, *"La Forêt"* and *Flèche* to Quai), add `gpu_notre_dame_golden.rs`, and log RTX 3080 and RADV RENOIR NFR readings.
-- **Files touched:** `apps/notre-dame/src/island.rs`, `apps/flythrough/src/paths.rs`, `apps/flythrough/src/cli/`, `apps/flythrough/tests/gpu_notre_dame_golden.rs`, `docs/flythrough.md`, `docs/plans/logs/0179.md`
-- **Done when:** `--path notre-dame` passes air-clearance and determinism checks (`< 3 s`), `gpu_notre_dame_golden` renders deterministic lavapipe stills (`< 9 s` gate test for `north-rose` bounded rig; full streamed `parvis`/`nave` marked `#[ignore = "soak"]` if `> 10 s` on lavapipe), and `docs/plans/logs/0179.md` logs full RTX 3080 (`Floor`, `High`, `Rich`) and RADV RENOIR (`Portable`) frame, VRAM, RAM and flight-sync p99 tables.
+- **What:** Plant grown broadleaf/willow trees (`Plan 0159`) in Square Jean-XXIII and along Seine quays, wire deterministic `--path notre-dame` (`bench` and `tour` from Parvis through Nave, Roses, *"La Forêt"* and *Flèche* to Quai), add `gpu_notre_dame_golden.rs`, and log RTX 3080 NFR readings.
+- **Files touched:** `apps/notre-dame/src/island.rs`, `apps/flythrough/src/path/`, `apps/flythrough/src/cli/`, `apps/flythrough/tests/gpu_notre_dame_golden.rs`, `docs/flythrough.md`, `docs/plans/logs/0179.md`
+- **Done when:** `--path notre-dame` passes air-clearance and determinism checks (`< 3 s`), `gpu_notre_dame_golden` renders deterministic lavapipe stills (`< 9 s` gate test for `north-rose` bounded rig; full streamed `parvis`/`nave` marked `#[ignore = "soak"]` if `> 10 s` on lavapipe), and `docs/plans/logs/0179.md` logs full RTX 3080 (`Floor`, `High`, `Rich`) frame, VRAM, RAM and flight-sync p99 tables.
 
 ### Phase 4: Owner flagship showcase window across day, golden hour and candlelit night
 - **Owner skill:** human
@@ -43,8 +43,8 @@ Slices 1–2 ([Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0
 ### Phase 5: Apply window polish, accept `ADR-0132`, bless goldens and file `nfr.md` standings
 - **Owner skill:** dev
 - **What:** Apply any Phase 4 palette/glass/candle tuning, accept `ADR-0132`, bless `gpu_notre_dame_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record `notre-dame` gallery stills under `docs/backlog.md` ("The README's images"), and update `docs/nfr.md` and `docs/nfr/02-frame-budget.md` / `03-memory.md`.
-- **Files touched:** `apps/notre-dame/`, `apps/flythrough/tests/goldens/`, `docs/adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0179.md`
-- **Done when:** `gpu_notre_dame` and `gpu_notre_dame_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `docs/nfr.md` §2/§3/§5/§7 record the `5 cm` Notre-Dame flagship standings on RTX 3080 Laptop and RADV RENOIR.
+- **Files touched:** `apps/notre-dame/`, `apps/flythrough/tests/golden/`, `docs/adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0179.md`
+- **Done when:** `gpu_notre_dame` and `gpu_notre_dame_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `docs/nfr.md` §2/§3/§5/§7 record the `5 cm` Notre-Dame flagship standings on RTX 3080 Laptop and Ryzen 9 5900HS.
 
 ## Data shapes
 
@@ -59,7 +59,7 @@ pub struct RosePlate {
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Frame (`<= 16.6 ms` RTX `Floor` & `Rich`, `<= 33.3 ms` RENOIR `Portable`):** `PackedClass::Wide` bricks (`18` units = `1,152 B`) occur only inside the thin stained-glass window planes (`< 3 %` of cathedral `Full` bricks), while `walk.saw_translucent` gates `tlookup` to glazed rays (`<= 40 cm` metric cap, `ADR-0131`). Chandeliers use baked `bake::Store` wax-flame emitters rather than exceeding `MAX_LIGHTS = 16` analytic shadow rays.
+- **`docs/nfr.md` §2 Frame (`<= 16.6 ms` RTX `Floor` & `Rich` under `ADR-0136`):** `PackedClass::Wide` bricks (`18` units = `1,152 B`) occur only inside the thin stained-glass window planes (`< 3 %` of cathedral `Full` bricks), while `walk.saw_translucent` gates `tlookup` to glazed rays (`<= 40 cm` metric cap, `ADR-0131`). Chandeliers use baked `bake::Store` wax-flame emitters rather than exceeding `MAX_LIGHTS = 16` analytic shadow rays.
 - **`docs/nfr.md` §3 Memory & Repo size:** Committed `.vox` + RLE glass assets stay `< 5 MiB` total in git; shared `(Arc<Prefab>, Rot)` placements add `< 16 MiB` RAM; total `r_full = 32` world mirror stays `< 1.1 GB <= 3.0 GB` VRAM and `< 2.1 GB <= 4.0 GB` RAM.
 
 ## Risks & open questions
@@ -98,7 +98,7 @@ pub struct RosePlate {
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`--path notre-dame` and new `--shot` names in `apps/flythrough` / `apps/notre-dame`)
-- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `High`, `Rich`, `Portable`), §3 (`r_full = 32` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `High`, `Rich`), §3 (`r_full = 32` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop and Ryzen 9 5900HS
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 

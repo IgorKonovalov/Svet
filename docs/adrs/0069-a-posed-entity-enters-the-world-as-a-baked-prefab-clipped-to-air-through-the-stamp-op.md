@@ -2,7 +2,7 @@
 
 > **Status:** proposed
 > **Date:** 2026-11-16
-> **Related plan(s):** [Plan 0085](../plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)
+> **Related plan(s):** [Plan 0192](../plans/0192-posed-entity-baked-and-stamped-into-world.md) (split from [Plan 0085](../plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)); pairs with [ADR-0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md) ([Plan 0084](../plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)) and complements [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) (`Op::Settle` for single-volume rigid bodies)
 
 ## Context
 
@@ -25,18 +25,13 @@ so the resampled prefab must carry a mask of its own.
 
 ## Decision
 
-`svet-entity` gains a pure, deterministic **bake**: given a model, a pose and a variant it
+`svet-entity` gains a pure, deterministic **bake**: given a model, a composed pose (respecting `Part.coarse` and [ADR-0064](0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md) per-part scale) and a [ADR-0068](0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md) variant it
 returns a `Prefab` on the world grid and its origin, with a mask set only where the posed
 model is solid, built by integer sampling of each drawn part's chosen volume at the sub-centres
 of every world voxel in the part's world box (one sample at detail 1, eight at 2, sixty-four
-at 4; the rule for how many make a voxel solid is a parameter the owner's window picks).
+at 4; `Coverage::Half` default).
 Overlapping parts resolve by part order, materials pass through the variant's remap, and a
-hidden part bakes nothing. On the server, before registration, the consumer **clips the bake
-to air**: `Baked::clip_to_air(&World)` drops every voxel whose world cell is solid, so a
-corpse lies on the floor instead of replacing it. The consumer then registers the prefab (its
-content id) and submits an ordinary **stamp op** (kind 2) at the bake's origin with the
-identity rotation, through the server, the log and the host as every stamp goes, and removes
-the entity. No wire format, op kind or save format changes.
+hidden part bakes nothing. Instead of adding a second server-side air-clipping helper, the consumer registers the baked prefab (its content id), submits `Op::Stamp` at the bake's origin with `Rot::IDENTITY` and [ADR-0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)'s **`StampPolicy::IntoAir`** (wire kind `11`, [Plan 0084](../plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)) so a corpse or opened chest lies on the floor instead of overwriting rock, and removes the entity in the same tick. (Single-volume rigid debris bodies use [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)'s `Op::Settle`; `svet_entity::bake` covers multi-part articulated `.rig` poses.)
 
 ## Consequences
 

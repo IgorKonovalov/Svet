@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0133, ADR-0026, ADR-0030, ADR-0044, ADR-0055, ADR-0076, ADR-0090, ADR-0121, ADR-0122, ADR-0131
+> **Related ADRs:** ADR-0133, ADR-0026, ADR-0030, ADR-0044, ADR-0055, ADR-0076, ADR-0090, ADR-0121, ADR-0122, ADR-0131, ADR-0136
 > **Runs:** after Plan 0155 and Plan 0176 (Look / Volumetrics lane)
 
 ## TL;DR
@@ -35,32 +35,32 @@ flowchart LR
 ### Phase 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality`
 - **Owner skill:** dev
 - **What:** Add `MediaVolume` (`MAX_MEDIA_VOLUMES = 32`), `Frame::set_media`, `RenderSettings::volumetrics: VolumetricQuality` (`Off | Low | Medium | High`, `Settle`), `froxel_depth`, `froxel_scatter` (direct sun + `ADR-0121` glass `T(L)` + `MediaVolume` density/emission, zero-density skip) and `froxel_integrate`, wired into `composite.wgsl` binding `16` and `--volumetrics`.
-- **Files touched:** `crates/svet-render/src/media.rs`, `crates/svet-render/src/frame/media.rs`, `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/frame/pass_specs.rs`, `crates/svet-render/src/frame/settings.rs`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/lib.rs`, `crates/svet-render/tests/gpu_media.rs`, `apps/flythrough/src/cli/`, `apps/flythrough/src/hud/modes.rs`
+- **Files touched:** `crates/svet-render/src/media.rs`, `crates/svet-render/src/frame/{media,timer,pass_specs,settings}.rs`, `crates/svet-render/src/shaders/{froxel,composite}.wgsl`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/`, `crates/svet-render/src/lib.rs`, `crates/svet-render/tests/gpu_media.rs`, `apps/flythrough/src/{cli/,toggles/,hud/modes/}`
 - **Done when:** CPU unit tests in `crates/svet-render/src/media.rs` (`< 1 s`) assert `MediaVolume` `bytemuck` size/alignment (`96 B`), exponential Z-slice invertibility (`|z(slice(d)) - d| < 1e-4` over `[0.5 m, 96.0 m]`), and `RenderSettings::FIELDS` / `NOT_SETTINGS` coverage (`--volumetrics` shows its active tier in the window notice); in `gpu_media` (`< 8 s` on lavapipe; RTX per-phase), a bounded smoke box in a `sky`-off dark room attenuates a background lit wall (`T < 0.70`) and a sunlit window beam through a red `TRANSLUCENT` pane scatters red shaft light (`R > 2.2 * G`) identically at `0.10 m` and `0.05 m` `voxel_size` (within `2/255`).
 
 ### Phase 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup
 - **Owner skill:** dev
-- **What:** Add `prev_views[0]` temporal reprojection with IGN slice jitter, frustum/depth/`sky_changed` rejection and `Portable` (`Low`) checkerboard updates to `froxel_scatter`, evaluate in-reach [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights with coarse shadow walks, and add `2 x 2` relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral `froxel_at` in `composite.wgsl` (referencing `https://gpu.krupitskas.com/volumetric-fog/`).
+- **What:** Add `prev_views[0]` temporal reprojection with IGN slice jitter and frustum/depth/`sky_changed` rejection to `froxel_scatter`, evaluate in-reach `ADR-0044` analytic lights with coarse shadow walks, and add `2 x 2` relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral `froxel_at` in `composite.wgsl` (`gpu.krupitskas.com/volumetric-fog/`).
 - **Files touched:** `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/frame/media.rs`, `crates/svet-render/src/frame/encode.rs`, `crates/svet-render/tests/gpu_media.rs`
 - **Done when:** In `gpu_media` (`< 9 s` on lavapipe; RTX per-phase), a point light in a foggy cave produces a smooth radial volumetric halo that stops crisply behind an intervening `10 cm` stone pillar (shadowed air `< 15 %` of lit air beside it); a `5 cm`-thick (`1`-voxel at `0.05 m`) wall separating sunlit foggy air from a dark chamber shows `< 2/255` light bleed onto the dark wall face; and 16 static frames converge with frame-to-frame p99 delta `< 1/255` while a `90`-degree sun jump resets history in `1` frame with zero ghost shaft.
 
 ### Phase 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement
 - **Owner skill:** dev
-- **What:** Add animated 3D indoor dust wisps, terrain-hollow valley fog (`column_map`/`level_columns`), Rayleigh/Mie scattering tint and ranged `Tab`/Inspector sliders (`fog density`, `fog height falloff`, `fog mie g`, `+0` CLI flags) to `froxel.wgsl`, move shadowed far mist (`> 96 m`) into `sky_aerial.wgsl`, and delete `SkyLuts::shaft`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and `composite.wgsl`'s doorway bisection loop.
+- **What:** Add animated 3D indoor dust wisps, terrain-hollow valley fog, Rayleigh/Mie tint and `Tab`/Inspector fog sliders (`+0` CLI flags) to `froxel.wgsl`, move shadowed far mist (`> 96 m`) into `sky_aerial.wgsl`, and delete `SkyLuts::shaft`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and `wide_open_air`/`wide_open_span`.
 - **Files touched:** `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/sky_aerial.wgsl`, `crates/svet-render/src/shaders/sky.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/frame/sky.rs`, `crates/svet-render/src/frame/pass_specs.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_castle_golden.rs`
-- **Done when:** `rg "sky_shaft|shaft_at|far_mist_sun_gate|P_SKY_SHAFT|SHAFT_PACK_SCALE"` returns `0` matches in `crates/`; in `gpu_aerial` (`< 9 s` on lavapipe; RTX per-phase), looking at a `10`-degree sunset behind a solid wall keeps shadowed wall luminance within `2/255` of `--aerial off` at both `30 m` and `150 m` (retiring sunset mist wall bloom) and rotating the camera `2` degrees across a canyon cliff shadow edge (`> 96 m`) produces no `32 x 32` `sky_aerial` block jump (`p99` haze shift `<= 2/255`), a valley floor enclosed by `20 m` ridges scatters `> 1.8x` the mist luminance of an exposed hilltop at equal altitude, and roofed indoor air shows spatially varying dust wisps inside sunbeams with zero fog leak through closed roofs.
+- **Done when:** `rg "sky_shaft|shaft_at|far_mist_sun_gate|P_SKY_SHAFT|SHAFT_PACK_SCALE|wide_open_air|wide_open_span"` returns `0` matches in `crates/`; in `gpu_aerial` (`< 9 s` on lavapipe; RTX per-phase), looking at a `10`-degree sunset behind a solid wall keeps shadowed wall luminance within `2/255` of `--aerial off` at both `30 m` and `150 m` (retiring sunset mist wall bloom) and rotating the camera `2` degrees across a canyon cliff shadow edge (`> 96 m`) produces no `32 x 32` `sky_aerial` block jump (`p99` haze shift `<= 2/255`), a valley floor enclosed by `20 m` ridges scatters `> 1.8x` the mist luminance of an exposed hilltop at equal altitude, and roofed indoor air shows spatially varying dust wisps inside sunbeams with zero fog leak through closed roofs.
 
 ### Phase 4: Owner look window across castle shafts, canyon valley fog and dark caves
 - **Owner skill:** human
-- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source outdoor --castle` (`nave`, `apse`, `approach` at dawn/noon/sunset), `--source ruins --time 07:30` and `--shot lake --time 17:15` (valley fog + sunset canyon sun-haze stability under camera rotation) and `--source cave` (torch/headlamp volumetric cones & smoke box) on `Floor`, `Rich` and `Portable`.
+- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source outdoor --castle` (`nave`, `apse`, `approach` at dawn/noon/sunset), `--source ruins --time 07:30` and `--shot lake --time 17:15` (valley fog + sunset canyon sun-haze stability) and `--source cave` (torch/headlamp cones & smoke box) on `Floor` and `Rich`.
 - **Files touched:** `docs/plans/logs/0180.md`
-- **Done when:** The owner confirms cathedral stained-glass shafts read crisply with drifting dust and zero wall/mullion leak, valley fog pools naturally in canyon hollows without sunset wall bloom, cave light cones look clean without flicker or ghosting, and `Portable` stays smooth.
+- **Done when:** The owner confirms cathedral stained-glass shafts read crisply with drifting dust and zero wall/mullion leak, valley fog pools naturally in canyon hollows without sunset wall bloom, and cave light cones look clean without flicker or ghosting.
 
-### Phase 5: Re-bless goldens, record RTX and RENOIR NFR budgets and tidy docs
+### Phase 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 tuning, re-bless moved `gpu_aerial`, `gpu_castle_golden` and `gpu_media` goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, log RTX 3080 (`Floor`, `Rich`) and RADV RENOIR (`Portable`) ABBA timings and VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag any stale README stills in `docs/backlog.md`.
-- **Files touched:** `apps/flythrough/tests/goldens/`, `crates/svet-render/tests/goldens/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0180.md`
-- **Done when:** `gpu_media`, `gpu_aerial` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe; workspace gate and `ci-cheap.mjs` (`22/22`) exit 0; RTX 3080 `Floor` 1080p froxel passes (`froxel_depth + froxel_scatter + froxel_integrate`) read `<= 0.85 ms` (`Rich <= 1.65 ms`) keeping total frame `<= 16.6 ms`; and RADV RENOIR `Portable` 720p holds settled wall p50 `<= 33.3 ms`.
+- **What:** Apply any Phase 4 tuning, re-bless moved `gpu_aerial`, `gpu_castle_golden` and `gpu_media` goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, log RTX 3080 (`Floor`, `Rich`) ABBA timings and VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag any stale README stills in `docs/backlog.md`.
+- **Files touched:** `apps/flythrough/tests/golden/`, `crates/svet-render/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0180.md`
+- **Done when:** `gpu_media`, `gpu_aerial` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe; workspace gate and `ci-cheap.mjs` (`22/22`) exit 0; and RTX 3080 `Floor` 1080p froxel passes (`froxel_depth + froxel_scatter + froxel_integrate`) read `<= 0.85 ms` (`Rich <= 1.65 ms`) keeping total frame `<= 16.6 ms`.
 
 ## Data shapes
 
@@ -95,16 +95,15 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
   - `Low` (`Portable`, `96 x 54 x 48`): **`5.70 MiB`** (`5.97 MB`) + `40.5 KiB` depth.
   - `Medium` (`Floor`/`High`, `128 x 72 x 64`): **`13.50 MiB`** (`14.16 MB`) + `72.0 KiB` depth.
   - `High` (`Rich`, `192 x 108 x 64`, exact `10:1` at 1080p): **`30.38 MiB`** (`31.85 MB`) + `162.0 KiB` depth.
-- **`docs/nfr.md` §2 Frame (estimates, verified at close via `PassTimer` timestamp queries in 2-pair ABBA on RTX 3080 Laptop `Floor`/`Rich` 1080p across `castle`, `ruins`, `forest`, `cave` and one RADV RENOIR `Portable` 720p batch):**
-  - RTX 3080 `Floor` (`Medium`): `0.40–0.75 ms` total froxel passes (net `+0.25–0.60 ms` after retiring `sky_shaft`; cap `<= 0.85 ms`, inside §2's `2.6 ms` headroom).
+- **`docs/nfr.md` §2 Frame (estimates, verified at close via `PassTimer` timestamp queries in 2-pair ABBA on RTX 3080 Laptop `Floor`/`Rich` 1080p across `castle`, `ruins`, `forest`, `cave` under `ADR-0136`):**
+  - RTX 3080 `Floor` (`Medium`): `0.40–0.75 ms` total froxel passes (net `+0.25–0.60 ms` after retiring `sky_shaft` and `wide_open_air`; cap `<= 0.85 ms`, inside §2's `2.6 ms` headroom).
   - RTX 3080 `Rich` (`High`): `0.90–1.50 ms` (cap `<= 1.65 ms`, inside `Rich`'s `6.0 ms` rich-forms budget).
-  - RADV RENOIR `Portable` (`Low`, checkerboard half-rate): `1.2–2.2 ms` estimate, holding settled `Portable` 720p `<= 33.3 ms`.
 
 ## Risks & open questions
 
-- **RADV RENOIR `Portable` bandwidth & shadow-walk cost:** If `96 x 54 x 48` half-rate scatter exceeds `2.5 ms` on RENOIR in Phase 5, `Low` skips coarse analytic-light shadow rays (keeping unshadowed distance-windowed light halos) while preserving shadowed sun shafts.
+- **`PassTimer` 64-pass bitmask:** Adding 3 froxel passes pushes `FRAME_PASSES` past `32` once combined with `0187`/`0036`; relies on `Plan 0190`'s 64-pass `AtomicU64` `PassTimer` (or widens `frame/timer.rs` in Phase 1 if `0180` runs before `0190`).
 - **Temporal disocclusion flicker and `NaN` safety (`ADR-0076`):** Clamping `sigma_t >= 0.0`, guarding `one_minus_exp` for `sigma_t * dz < 1e-4` with the Taylor series `dz * (1.0 - 0.5 * sigma_t * dz)`, and clamping history inputs to `[0.0, HDR_MAX]` prevents `0.0 / 0.0` `NaN` poisoning across `scatter_hist`.
-- **Sampling limit ceiling:** Reusing binding `16` in `composite.wgsl` keeps `SAMPLED_TEXTURES_NEEDED == 20` unchanged; `froxel_depth` shares or replaces no extra slot past `20` ONLY IF `froxel_at` reads `hit_pos_in` directly (already binding `0`!) rather than binding `froxel_depth` in `composite.wgsl`—Phase 2 uses `hit_pos_in` (4-tap at froxel column centers) in `composite.wgsl` so `composite.wgsl` adds **`+0` texture bindings**!
+- **Sampling limit ceiling:** Reusing binding `16` in `composite.wgsl` adds `+0` to pre-plan `SAMPLED_TEXTURES_NEEDED`; `froxel_at` reads `hit_pos_in` directly (already binding `0`, 4-tap at froxel column centers) rather than binding `froxel_depth` in `composite.wgsl`.
 - **`32^3` `sky_aerial` block swimming beyond `96 m` (`owner-stills/plan-0034/0034-p4-recheck-{4,5,6}-sunset-sun-shaft-bloom-{a,b,c}.jpg`):** Under `ruins` `HAZE_PEAK = 50` looking into the `17:15` sun, single-point `far_sun_vis_column` inside the untemporal `32 x 32` (`~80 x 44 px` at `1440p`) `sky_aerial` grid hops across canyon cliff shadow edges as the camera turns; Phase 3 either stretches the temporal froxel far plane to `256 m` or filters/multisamples `far_sun_vis_column` across each `1/32` `sky_aerial` cell footprint so distant sunset haze stays rock-steady under camera rotation.
 
 ## What this plan does NOT do
@@ -115,7 +114,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 ## What this removes
 
-- Retires `Plan 0155`'s screen-space shaft pass and heuristics: `SkyLuts::shaft`, `shaft_size`, `bound_shaft`, `resize_shaft`, `shaft_pass`, `P_SKY_SHAFT_PORTABLE`, `P_SKY_SHAFT_FLOOR`, `P_SKY_SHAFT_RICH`, `sky_shaft` in `sky_aerial.wgsl`, `SHAFT_STEPS`, `SHAFT_MAX_M`, `SHAFT_PACK_SCALE`, `shaft_max_vox` in `sky.wgsl`, plus `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and the `8 + 4` doorway `above_column` bisection loop in `composite.wgsl`.
+- Retires `Plan 0155`'s screen-space shaft pass and heuristics: `SkyLuts::shaft`, `shaft_size`, `bound_shaft`, `resize_shaft`, `shaft_pass`, `P_SKY_SHAFT_PORTABLE`, `P_SKY_SHAFT_FLOOR`, `P_SKY_SHAFT_RICH`, `sky_shaft` in `sky_aerial.wgsl`, `SHAFT_STEPS`, `SHAFT_MAX_M`, `SHAFT_PACK_SCALE`, `shaft_max_vox` in `sky.wgsl`, plus `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and the `wide_open_air` / `wide_open_span` doorway bisection loop in `composite.wgsl`.
 
 **Knob growth:** `+1` render settings row (`RenderSettings::volumetrics: VolumetricQuality`, `Settle`), `+1` flythrough CLI flag (`--volumetrics`), `+0` `Lighting` fields, `+0` `AutoExposure` fields.
 
@@ -134,14 +133,14 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 | 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | not started |
 | 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | not started |
 | 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | not started |
-| 5: Re-bless goldens, record RTX and RENOIR NFR budgets and tidy docs | dev | not started |
+| 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs | dev | not started |
 
 ### Notes
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::{MediaVolume, MAX_MEDIA_VOLUMES, VolumetricQuality}`, `Frame::set_media`, `RenderSettings::volumetrics`
-- **Budget readings:** `docs/nfr.md` §2 (`froxel_depth`, `froxel_scatter`, `froxel_integrate`, `composite`, frame wall p50) and §3 (froxel 3D target VRAM) on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 (`froxel_depth`, `froxel_scatter`, `froxel_integrate`, `composite`, frame wall p50) and §3 (froxel 3D target VRAM) on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 

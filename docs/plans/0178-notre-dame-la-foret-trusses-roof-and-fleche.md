@@ -36,9 +36,9 @@ The defining architectural feature of pre-2019 Notre-Dame is the vertical cut fr
 
 ### Phase 4: Determinism update and `Floor`/`Rich` metallic roof and attic readings
 - **Owner skill:** dev
-- **What:** Update `apps/notre-dame` determinism hashes for the full roofed cathedral and log RTX 3080 (`Floor`, `Rich` 1080p) and RADV RENOIR (`Portable` 720p) frame, specular and chunk-generation timings across `forest`, `fleche` and `skyline` in `docs/plans/logs/0178.md`.
+- **What:** Update `apps/notre-dame` determinism hashes for the full roofed cathedral and log RTX 3080 (`Floor`, `Rich` 1080p) frame, specular and chunk-generation timings across `forest`, `fleche` and `skyline` in `docs/plans/logs/0178.md`.
 - **Files touched:** `apps/notre-dame/tests/cpu/determinism.rs`, `docs/plans/logs/0178.md`
-- **Done when:** `determinism.rs` (`< 3 s`) pins identical 1-thread and 4-thread hashes across carpentry, roof and *flèche* chunks, and `docs/plans/logs/0178.md` records settled GPU frame totals (`<= 16.6 ms` RTX `Floor` and `Rich`, `<= 33.3 ms` RENOIR `Portable`) and mirror brick delta (`<= 3.0 GB` VRAM).
+- **Done when:** `determinism.rs` (`< 3 s`) pins identical 1-thread and 4-thread hashes across carpentry, roof and *flèche* chunks, and `docs/plans/logs/0178.md` records settled GPU frame totals (`<= 16.6 ms` RTX `Floor` and `Rich`) and mirror brick delta (`<= 3.0 GB` VRAM, `ci-cheap.mjs` `22/22`).
 
 ### Phase 5: Owner window inside *"La Forêt"* and around the `96 m` *flèche*
 - **Owner skill:** human
@@ -61,7 +61,7 @@ pub struct TrussFrame {
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Frame (`<= 16.6 ms` RTX `Floor` & `Rich`, `<= 33.3 ms` RENOIR `Portable`):** Dense `2–6`-voxel attic trusses sit inside an enclosed lead roof (culling sky/far work when indoors and hidden from exterior primary rays), while exterior lead plates shade via `Plan 0173`'s `spec` target. Measured on RTX 3080 and RADV RENOIR in Phase 4.
+- **`docs/nfr.md` §2 Frame (`<= 16.6 ms` RTX `Floor` & `Rich` under `ADR-0136`):** Dense `2–6`-voxel attic trusses sit inside an enclosed lead roof (culling sky/far work when indoors and hidden from exterior primary rays), while exterior lead plates shade via `Plan 0173`'s `spec` target. Measured on RTX 3080 Laptop in Phase 4.
 - **`docs/nfr.md` §3 Memory & §5 Streaming:** Attic trusses add `~60–90 MB` of `PackedClass::Plane1`/`Plane2` bricks inside `r_full = 32` (`<= 3.0 GB` mirror budget) and early-out via roof-prism AABB checks on non-attic chunks.
 
 ## Risks & open questions
@@ -100,7 +100,7 @@ pub struct TrussFrame {
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/notre-dame` adds carpentry, roof, *flèche* and `forest`/`fleche` shots)
-- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `Rich`, `Portable` frame time), §3 world mirror VRAM and §5 chunk generation time on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `Rich` frame time), §3 world mirror VRAM and §5 chunk generation time on RTX 3080 Laptop and Ryzen 9 5900HS
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 5
 

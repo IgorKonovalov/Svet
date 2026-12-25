@@ -1,11 +1,11 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0186`, `0189`, `0190`, `0193`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
+## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 
-Plan 0152 decoupled `svet-editor` from `flythrough` and renamed/split `svet-render` frame internals. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic, removing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` (using a minimal guest fixture), and narrowing `svet-tester` so it does not link the entire `flythrough` rlib just for scene metadata.
-**Pick up:** ready now ([Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) and [Plan 0168](../plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md) closed).
+Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) decouples `svet-tester` from `flythrough`. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic below `900` lines and replacing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` with a minimal standalone guest fixture under `crates/svet-script-wasm/guests/`.
+**Pick up:** after [Plan 0189](../plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
@@ -22,39 +22,19 @@ Plan 0152 decoupled `svet-editor` from `flythrough` and renamed/split `svet-rend
 Headless unit tests cover `gilrs` pad routing (`Plan 0080`, `ADR-0019`); one live Linux window sanity check with a physical controller (`Start`, `South`, D-pad repeat, `East`, `Select`) remains unrun.
 **Pick up:** next window session with a gamepad plugged in.
 
-## The `F9` steps view drops the window to ~14 fps (2026-11-21)
-
-Enabling the `COUNT_STEPS` (`F9`) debug view on RTX dropped frame rate to ~14 fps (`logs/0098.md`), triggering Wayland compositor unresponsiveness warnings.
-**Pick up:** profile `Marcher`'s `COUNT_STEPS` atomic/counter overhead when working on M7 debug views.
-
-## Forest dig at depth checked on RTX alone (2026-11-27)
-
-Full-res streamed forest dig-at-depth (`Plan 0105`) was too heavy for debug lavapipe (`25.5 min`), leaving synthetic shaft/hole tests on CI lavapipe and full forest depth digs as manual RTX checks.
-**Pick up:** ready now ([Plan 0165](../plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md) closed) — check whether post-0147 `PipelineCache` + quarter-res (`160x90`) lets a compact forest depth-dig test run inside `soak` (`< 60 s`).
-
 ## `svet-dst`'s storm shrink fails under heavy parallel load (Plan 0129 close, 2026-12-05)
 
 `storm::a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file` passed 3/3 standalone but failed 2/3 times under load 16–19 (`pull` vs `shadow` mismatch on shrunk replay), implying a thread-timing read inside the storm scenario's step driver.
 **Pick up:** before the next `svet-dst` or `svet-net` M9 plan.
-
-## Per-job reserve-to-retire profiler spans (2026-11-19)
-
-Record `job_id`, `reserve_frame` and `retire_frame` spans across streaming and bake workers in `svet_runtime::profiler` (plus a late-retired jobs/s HUD counter) to separate queue wait time from worker execution time.
-**Pick up:** when diagnosing streaming or bake tail latency.
 
 ## World-space debug lines, boxes and voxel highlights (2026-11-19)
 
 A post-composite depth-tested line-segment pass in `svet-render` fed an app-owned segment list each frame to visualize chunk AABBs, cylinder sweeps, `CoarseGrid` / `WalkableMap` cells, light reaches and bake jobs (`M7` debug views).
 **Pick up:** first M7 spatial debug-view plan.
 
-## Typed protocol command line in the bare `flythrough` window (2026-12-02, 2026-12-12)
-
-`svet-editor` already provides the `svet-inspect` console (`Plan 0138`); bare `flythrough` kept its `Tab` overlay palette (`window 0138a`) without `winit` `KeyEvent::text` argument entry (`set time 21:00`).
-**Pick up:** if the owner wants slash/protocol typing inside bare `flythrough` without opening `svet-editor`.
-
 ## Publish core crates to `crates.io` and `docs.rs` (owner, 2026-12-19)
 
-Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the `v0.99.0` API stabilizes.
+Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the post-`v0.100.0` API stabilizes.
 **Pick up:** ready now ([Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) closed).
 
 ## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
@@ -82,32 +62,15 @@ Production `unsafe` is concentrated in a handful of audited sites (`bake/queue/b
 Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` string. Enable `allow_attributes_without_reason = "deny"` under `[workspace.lints.clippy]` in `Cargo.toml` and annotate or remove existing suppressions so stale lint overrides stay visible.
 **Pick up:** quick zero-knob code-hygiene chore.
 
-## Deduplicate `CLIP_UNIFORM_BIT` and prune unused `svet_render::internals` exports (owner, 2026-12-20)
-
-`CLIP_UNIFORM_BIT` is defined separately across four shaders (`far_field.wgsl`, `far_raster.wgsl`, `sky_light.wgsl` as `SUN_CLIP_UNIFORM_BIT`, and `liquid.wgsl` as `LIQ_CLIP_UNIFORM_BIT`) instead of coming from the shared prelude, and `svet_render::internals` carries a broad set of white-box re-exports whose external callers have shrunk after recent cleanups. Move `CLIP_UNIFORM_BIT` into the shared prelude and sweep unreferenced `internals` re-exports.
-**Pick up:** ready now ([Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) closed) on the next lean-review or hygiene chore.
-
 ## Verify first green macOS CI and release archive run on main (Plan 0175 close, 2026-12-21)
 
-[Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md) closed with Phase 4 deferred by the owner; still unchecked live as of `2026-12-24` (`v0.99.0`/`v0.100.0` tagged). Verify the `ci.yml` (`macos-latest`) and `release.yml` (`macos-aarch64` + `macos-x86_64`) GitHub Actions runs (`cargo-about` notices across all four targets, `otool -l` `minos 13.0`, Rosetta `x86_64` smoke check, populated macOS `system.json`), record job wall times in [`docs/plans/logs/0175.md`](../plans/logs/0175.md) and `docs/nfr.md` §7, and log any physical-Mac report zip when received.
+[Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md) closed with Phase 4 deferred by the owner; still unchecked live as of `2026-12-25` (`v0.99.0`/`v0.100.0` tagged). Verify the `ci.yml` (`macos-latest`) and `release.yml` (`macos-aarch64` + `macos-x86_64`) GitHub Actions runs (`cargo-about` notices across all four targets, `otool -l` `minos 13.0`, Rosetta `x86_64` smoke check, populated macOS `system.json`), record job wall times in [`docs/plans/logs/0175.md`](../plans/logs/0175.md) and `docs/nfr.md` §7, and log any physical-Mac report zip when received.
 **Pick up:** next live macOS CI / physical-Mac verification pass.
 
 ## Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop in `svet-editor` (owner, 2026-12-21, updated 2026-12-22)
 
-`svet-editor` currently writes `Export trace.json` into a fixed `profile-<secs>/` directory, builds `egui-winit` with `default-features = false` without its `"clipboard"` feature (so `Ctrl+V` cannot paste external paths into `Import .vox...` or Inspector fields on Wayland without switching windows), and misses Wayland/Hyprland file-manager `.vox` drops (`WindowEvent::DroppedFile` only fires on X11/XWayland). Enable Wayland/X11 clipboard paste in `egui-winit` (checking `cargo deny` for any new sub-crates), wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS), and support Wayland `text/uri-list` `.vox` drops.
+`svet-editor` builds `egui-winit` with `default-features = false` without its `"clipboard"` feature (so `Ctrl+V` cannot paste external paths into `Import .vox...` or Inspector fields on Wayland without switching windows), uses typed path inputs instead of OS file pickers (`Export trace.json` directory layout moves to `live/profiles/` in [Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)), and misses Wayland/Hyprland file-manager `.vox` drops (`WindowEvent::DroppedFile` only fires on X11/XWayland). Enable Wayland/X11 clipboard paste in `egui-winit` (checking `cargo deny` for any new sub-crates), wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS), and support Wayland `text/uri-list` `.vox` drops.
 **Pick up:** ready now ([Plan 0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) closed) on the next `svet-editor` UX polish plan.
-
-## Profiler timeline viewport replay (owner, 2026-12-21)
-
-Scrubbing across a recorded `Profiler` session currently inspects CPU/GPU timings and scopes without showing what the 3D viewport rendered on that frame. Evaluate two approaches and plan the winner: (a) low-res per-frame filmstrip thumbnails captured into a bounded ring while recording, versus (b) deterministic camera pose + op-log replay into the live viewport when scrubbing frozen frames.
-**Pick up:** next `svet-editor` profiler / inspection plan when frame-to-visual spike attribution is needed.
-
-## Two remaining `2026-12-20` weekly soak failures on lavapipe (`02ce173b`, 2026-12-21)
-
-The `2026-12-20` Sunday weekly soak (`02ce173b` in `~/Work/svet-soak-logs/2026-12-20.log`, `171/174` passed; `castle_sun_nave_golden` since refreshed by Plans 0155/0176) left two red lavapipe tests:
-- `flythrough::gpu_outdoor flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (`apps/flythrough/tests/gpu_outdoor/flicker.rs:137`): `A dig 1` ring black-over-4-levels at `D+0` read `1.19 %` against `1.15 %` (`+0.04` pp; digs 2 and 3 read `0.00 %` and `0.01 %`).
-- `flythrough::gpu_wobble the_defaults_hold_still_at_rest_and_the_far_holds` (`apps/flythrough/tests/gpu_wobble.rs:1589`): near pairs held (`0.01 % <= 2.5 %`), while `far +30` at rest read `20.91 %` vs `15.05 % + 2` (`fly 180`) and `18.66 %` vs `15.79 % + 2` (`fly 20`) after Plans 0156/0159 moved far shading.
-**Pick up:** next light-stability or soak-hygiene pass (or alongside [Plan 0090](../plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)).
 
 ## Headless asset, rig and op-log project doctor (`check` subcommand, owner, 2026-12-22)
 

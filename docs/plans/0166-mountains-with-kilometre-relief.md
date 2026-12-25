@@ -4,7 +4,7 @@
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0095, ADR-0097, ADR-0102, ADR-0122
-> **Runs:** World lane #3, after Plans 0156, 0159 and 0160 close
+> **Runs:** World lane #3, after Plans 0156, 0159, 0160 and 0188 (whorled conifers) close
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ Plan 0123 closed cleanly at Part A on `2026-12-15` (owner question 5a), deferrin
 ### Phase 1: Deterministic integer mountain source, snowline dithering and column-height check
 - **Owner skill:** dev
 - **What:** Build `MountainSource` in `apps/terrain` (wired as `--source mountains` or `--terrain mountains` in `flythrough` without exceeding flag budgets by extending `--source`) using `GradientNoise`, `Curve`, spatial-hash dithered slope/altitude snow-scree-rock transitions, and verify `level_columns` `i32`/`u32` packing up to `15,000` voxels (`1.5 km`) of relief.
-- **Files touched:** `apps/terrain/src/`, `apps/terrain/tests/cpu.rs`, `crates/svet-render/src/gpu_world/columns.rs` (if column height clamping assumes `< 15,000` voxels), `apps/flythrough/src/scene.rs`, `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/tests/far_field_source.rs`
+- **Files touched:** `apps/terrain/src/`, `apps/terrain/tests/cpu.rs`, `crates/svet-render/src/gpu_world/columns.rs` (if column height clamping assumes `< 15,000` voxels), `apps/flythrough/src/{scene.rs,setup.rs}`, `apps/flythrough/src/cli/{run_mode,outdoor,parse}.rs`, `apps/flythrough/tests/cpu/far_field_source.rs`
 - **Done when:** `MountainSource::fill` and `coarse_chunk` match across levels `1..3` with pinned cross-platform hashes and `>= 12,000` voxels of peak-to-valley relief (`apps/terrain/tests/cpu.rs`, `< 3 s`), `check-determinism.mjs` exits 0, `level_columns` and `gpu_far_field` (`< 9 s` on lavapipe) preserve exact heights at `z = 15,000` without overflow or wrap, and `+0` CLI flags are added (`--source mountains` is an enum variant of existing `--source`).
 
 ### Phase 2: Rehearsal sheet and owner mountain window
@@ -34,8 +34,8 @@ Plan 0123 closed cleanly at Part A on `2026-12-15` (owner question 5a), deferrin
 ### Phase 3: Lock mountain defaults, settle `erosion.rs`/`bound.rs` and record NFR readings
 - **Owner skill:** dev
 - **What:** Lock the Phase 2 picks, delete `apps/terrain/src/erosion.rs` and `bound.rs` if unused by `Basin` and `MountainSource` (or document and test them if used), bless one lavapipe `mountains_golden.png`, and record NFR §2, §3 and §5 readings.
-- **Files touched:** `apps/terrain/src/lib.rs`, `apps/terrain/src/erosion.rs`, `apps/terrain/src/bound.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/goldens/mountains_golden.png`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0166.md`
-- **Done when:** Zero uncalled modules remain in `apps/terrain/src/`; `mountains_golden` passes in `< 8 s` on lavapipe; RTX 3080 and RADV RENOIR mountain generation, VRAM and frame timings are logged in `docs/nfr.md`; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
+- **Files touched:** `apps/terrain/src/lib.rs`, `apps/terrain/src/erosion.rs`, `apps/terrain/src/bound.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/golden/mountains_golden.png`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0166.md`
+- **Done when:** Zero uncalled modules remain in `apps/terrain/src/`; `mountains_golden` passes in `< 8 s` on lavapipe; RTX 3080 mountain generation, VRAM and frame timings are logged in `docs/nfr.md`; and workspace gate + `ci-cheap.mjs` (`22/22`) exit 0.
 
 ## Data shapes
 
@@ -84,7 +84,7 @@ let is_snow = snow_weight_q8 > h;
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `flythrough --source mountains`)
-- **Budget readings:** `docs/nfr.md` §2, §3 and §5 mountain scene readings on RTX 3080 and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2, §3 and §5 mountain scene readings on RTX 3080 Laptop and Ryzen 9 5900HS
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 2
 
