@@ -180,6 +180,16 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  
   locations and `% Parent` share, plus inline `[cp]` and right-click Copy actions (`Copy scope
   name`, `Copy full path`, `Copy location`). Clicking a span in the mini-timeline expands its
   ancestors and highlights/scrolls to its row in the table (and vice versa).
+- **Timeline viewport replay (`320x180` filmstrip & `Jump viewport to frame`):** while
+  recording or armed, a non-blocking triple-buffered `320x180` GPU thumbnail tap populates a
+  `480`-frame RAM ring (`<= 105.5 MiB`, allocated lazily on first capture and freed on `Clear`,
+  `0` blits while idle) alongside a `3,600`-frame `FramePose` ring. Hovering or stepping
+  (`Left`/`Right`, `Prev Spike`/`Next Spike`) across frozen frames updates a single reusable
+  preview texture only on frame-index change and shows coordinates, time of day, tick/op
+  sequence and spike tags; frames older than `480` show their `FramePose` with an
+  `"outside 480-frame filmstrip — click Jump viewport to frame"` note. Click **`Jump viewport
+  to frame`** (or press **`J`** while frozen) to snap the live 3D camera and sun time of day to
+  that frame while keeping the `Profiler` session frozen.
 - **One-click export, `latest/` spike bundle & retention:** `Export trace.json` writes a
   Chrome Trace Event file (`trace.json`, Perfetto-compatible), text summary (`tree.txt`),
   `frame.png`, and `pose.json` (with exact CLI reproduction flags) into

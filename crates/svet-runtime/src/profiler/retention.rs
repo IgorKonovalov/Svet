@@ -540,7 +540,7 @@ mod tests {
         let usage = scan_profiles_dir(&root, now);
         assert_eq!(usage.export_count, 6);
         assert_eq!(usage.prunable_count, 2); // profile-100 and profile-300 (200 is pinned; 400,500,600 newest 3)
-        assert!(usage.prunable_bytes >= 4096);
+        assert_eq!(usage.prunable_bytes, 4096);
 
         let report = purge_old_profiles(&root, RETENTION_KEEP_NEWEST).expect("purge");
         assert_eq!(report.removed_dirs, 2);

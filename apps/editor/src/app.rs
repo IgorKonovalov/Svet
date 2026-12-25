@@ -501,7 +501,17 @@ impl<A: InspectApp> Editor<A> {
                 }
             } else if matches!(cmd, ProfilerControl::ExportDump) {
                 self.chrome.model.profiler.set_export_status(&res);
+            } else if matches!(cmd, ProfilerControl::Clear) {
+                self.chrome
+                    .model
+                    .profiler
+                    .apply_control_result(cmd, &res, None);
             }
+        }
+        if let Some(pose) = self.chrome.model.profiler.pending_jump_pose.take() {
+            let res = self.app.jump_viewport_to_pose(pose);
+            self.chrome.model.profiler.replay.set_jump_status(&res);
+            self.input_dirty = true;
         }
     }
 

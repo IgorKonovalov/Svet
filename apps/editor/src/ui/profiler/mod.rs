@@ -14,13 +14,15 @@ pub use graph::{
     GRAPH_SLOTS, GraphMode, GraphViewState, IDLE_SLEEP_MIN_WALL_MS, MIN_GRAPH_SLOTS,
     detect_abnormal_frames, effective_frame_ms, is_idle_sleep_frame,
 };
-pub use replay::RetentionChipState;
+pub use replay::{
+    OUTSIDE_FILMSTRIP_NOTE, PREVIEW_CARD_WIDTH, ReplayPreviewState, RetentionChipState,
+};
 pub use table::{ScopeKey, ScopeRowSummary, ScopeTableState, SortColumn, TableMode};
 pub use timeline::{TIMELINE_SHORTCUT_HINT, TimelineSpanRect, TimelineState};
 
 use std::path::PathBuf;
 use svet_runtime::profiler::{
-    FrameThumbnail, ProfilerControl, ProfilerFrame, ProfilerSnapshot, ThumbnailRing,
+    FramePose, FrameThumbnail, ProfilerControl, ProfilerFrame, ProfilerSnapshot, ThumbnailRing,
 };
 
 /// Maximum frames retained sequentially in one recorded session (~60 s @ 60 fps).
@@ -112,6 +114,12 @@ pub struct ProfilerUi {
     pub retention: RetentionChipState,
     /// Bounded `480`-frame `320x180` thumbnail ring accumulated from host snapshots (Plan 0193).
     pub thumbnails: ThumbnailRing,
+    /// Single reusable thumbnail preview texture + `FramePose` card state (Plan 0193 Phase 3).
+    pub replay: ReplayPreviewState,
+    /// Frame bar currently hovered in the top chart (`None` falls back to selected/newest).
+    pub hovered_pos: Option<usize>,
+    /// Queued `Jump viewport to frame` pose drained by [`crate::app::Editor`] after UI pass.
+    pub pending_jump_pose: Option<FramePose>,
 }
 
 impl Default for ProfilerUi {
@@ -151,6 +159,9 @@ impl Default for ProfilerUi {
             capture_after_index: None,
             retention: RetentionChipState::default(),
             thumbnails: ThumbnailRing::new(),
+            replay: ReplayPreviewState::default(),
+            hovered_pos: None,
+            pending_jump_pose: None,
         }
     }
 }
@@ -191,6 +202,9 @@ impl ProfilerUi {
         }
         self.snapshot = None;
         self.thumbnails.clear();
+        self.replay.reset();
+        self.hovered_pos = None;
+        self.pending_jump_pose = None;
         self.abnormal = AbnormalSummary::default();
         self.selected_pos = None;
         self.session_elapsed_s = 0.0;
@@ -394,6 +408,9 @@ impl ProfilerUi {
                 self.armed = false;
                 self.snapshot = None;
                 self.thumbnails.clear();
+                self.replay.reset();
+                self.hovered_pos = None;
+                self.pending_jump_pose = None;
                 self.abnormal = AbnormalSummary::default();
                 self.selected_pos = None;
                 self.session_elapsed_s = 0.0;
@@ -594,6 +611,11 @@ impl ProfilerUi {
             if ui.input(|i| i.key_pressed(egui::Key::ArrowRight)) {
                 self.step_selected(1);
             }
+            if ui.input(|i| i.key_pressed(egui::Key::J))
+                && let Some(pose) = self.active_frame().and_then(|f| f.pose)
+            {
+                self.pending_jump_pose = Some(pose);
+            }
         }
 
         self.draw_toolbar(ui);
@@ -636,6 +658,7 @@ impl ProfilerUi {
             )
         };
         self.last_graph_rect = out.rect;
+        self.hovered_pos = out.hovered_pos;
         if let Some(clicked) = out.clicked_pos {
             self.freeze_at(Some(clicked));
         }
@@ -653,6 +676,9 @@ impl ProfilerUi {
             self.timeline.last_spans.clear();
             self.table.last_visible_rows.clear();
             self.last_splitter_rect = None;
+            self.replay.last_card_rect = None;
+            self.replay.last_jump_button_rect = None;
+            self.replay.last_outside_filmstrip_shown = false;
             if self.recording || self.armed {
                 ui.weak("Waiting for frames...");
             } else {
@@ -665,28 +691,69 @@ impl ProfilerUi {
     }
 
     fn draw_split_pane(&mut self, ui: &mut egui::Ui) {
-        let total_w = ui.available_width().max(360.0);
+        let full_w = ui.available_width().max(360.0);
         let total_h = ui.available_height().max(48.0);
+
+        let snap_ref = self.snapshot.as_ref();
+        let frame_count = snap_ref.map_or(0, |s| s.frames.len());
+        let active_pos = if frame_count == 0 {
+            None
+        } else {
+            Some(
+                self.selected_pos
+                    .map_or(frame_count - 1, |p| p.min(frame_count - 1)),
+            )
+        };
+        let preview_pos = self.hovered_pos.filter(|&p| p < frame_count).or(active_pos);
+        let active = active_pos.and_then(|p| snap_ref?.frames.get(p));
+        let preview = preview_pos.and_then(|p| snap_ref?.frames.get(p));
+        let show_preview = full_w >= 580.0
+            && preview.is_some_and(|f| f.pose.is_some() || !self.thumbnails.is_empty());
+        let preview_reserve = if show_preview {
+            PREVIEW_CARD_WIDTH + 6.0
+        } else {
+            0.0
+        };
+        let total_w = (full_w - preview_reserve).max(360.0);
         let (left_w, right_w) = self.clamped_pane_widths(total_w);
         let timeline_h = (total_h * 0.62).clamp(44.0, (total_h - 32.0).max(44.0));
 
-        let snap_ref = self.snapshot.as_ref();
-        let active = snap_ref.and_then(|s| {
-            if s.frames.is_empty() {
-                None
-            } else {
-                let pos = self
-                    .selected_pos
-                    .map_or(s.frames.len() - 1, |p| p.min(s.frames.len() - 1));
-                s.frames.get(pos)
-            }
-        });
         let threads: &[String] = snap_ref.map_or(&[], |s| s.threads.as_slice());
         let mut copied_event: Option<(String, String)> = None;
         let mut new_split_fraction: Option<f32> = None;
+        let mut jumped_pose: Option<FramePose> = None;
+        if !show_preview {
+            self.replay.last_card_rect = None;
+            self.replay.last_jump_button_rect = None;
+            self.replay.last_outside_filmstrip_shown = false;
+        }
 
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
+            if show_preview && let (Some(pf), Some(ppos)) = (preview, preview_pos) {
+                let anomaly = self.abnormal.flags.get(ppos).copied().unwrap_or_default();
+                let thumb = self.thumbnails.get(pf.index);
+                let has_any = !self.thumbnails.is_empty();
+                let frozen = self.frozen;
+                ui.allocate_ui_with_layout(
+                    egui::vec2(PREVIEW_CARD_WIDTH, total_h),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.set_max_height(total_h);
+                        jumped_pose = self.replay.draw_card(
+                            ui,
+                            pf,
+                            ppos,
+                            frame_count,
+                            anomaly,
+                            thumb,
+                            has_any,
+                            frozen,
+                        );
+                    },
+                );
+                ui.add_space(6.0);
+            }
             ui.allocate_ui_with_layout(
                 egui::vec2(left_w, total_h),
                 egui::Layout::top_down(egui::Align::LEFT),
@@ -709,45 +776,11 @@ impl ProfilerUi {
                 },
             );
 
-            let (split_rect, split_resp) = ui.allocate_exact_size(
-                egui::vec2(SPLITTER_WIDTH, total_h),
-                egui::Sense::click_and_drag(),
-            );
+            let (split_rect, dragged_frac) = draw_splitter_handle(ui, total_w, total_h, left_w);
             self.last_splitter_rect = Some(split_rect);
-            let split_resp = split_resp
-                .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
-                .on_hover_text("Drag to resize Timeline / Scope Table (double-click to reset)");
-            if split_resp.double_clicked() {
-                new_split_fraction = Some(DEFAULT_SPLIT_FRACTION);
-            } else if split_resp.dragged() {
-                let usable = (total_w - SPLITTER_WIDTH).max(1.0);
-                let min_w = MIN_PANE_WIDTH.min(usable * 0.45);
-                let new_left =
-                    (left_w + split_resp.drag_delta().x).clamp(min_w, (usable - min_w).max(min_w));
-                new_split_fraction = Some((new_left / usable).clamp(0.1, 0.9));
+            if dragged_frac.is_some() {
+                new_split_fraction = dragged_frac;
             }
-            let line_color = if split_resp.dragged() {
-                egui::Color32::from_rgb(138, 196, 255)
-            } else if split_resp.hovered() {
-                egui::Color32::from_rgb(112, 130, 162)
-            } else {
-                egui::Color32::from_rgb(56, 62, 74)
-            };
-            let cx = split_rect.center().x;
-            ui.painter().line_segment(
-                [
-                    egui::pos2(cx, split_rect.min.y + 2.0),
-                    egui::pos2(cx, split_rect.max.y - 2.0),
-                ],
-                egui::Stroke::new(
-                    if split_resp.hovered() || split_resp.dragged() {
-                        2.0
-                    } else {
-                        1.0
-                    },
-                    line_color,
-                ),
-            );
 
             ui.allocate_ui_with_layout(
                 egui::vec2(right_w, total_h),
@@ -776,6 +809,9 @@ impl ProfilerUi {
 
         if let Some(frac) = new_split_fraction {
             self.split_fraction = frac;
+        }
+        if let Some(pose) = jumped_pose {
+            self.pending_jump_pose = Some(pose);
         }
         if let Some((text, status)) = copied_event {
             self.last_copied_text = Some(text);
@@ -853,6 +889,14 @@ impl ProfilerUi {
                 self.last_export_button_rect = Some(export_resp.rect);
                 if export_resp.clicked() {
                     self.pending_controls.push(ProfilerControl::ExportDump);
+                }
+                if self.snapshot.is_some()
+                    && ui
+                        .small_button("Clear")
+                        .on_hover_text("Clear recorded session and free thumbnail ring RAM")
+                        .clicked()
+                {
+                    self.pending_controls.push(ProfilerControl::Clear);
                 }
                 self.retention.draw_toolbar_chip(ui);
 
@@ -1015,4 +1059,52 @@ impl ProfilerUi {
         ui.add(egui::Label::new(egui::RichText::new(&text).monospace().size(11.0)).truncate())
             .on_hover_text(&text);
     }
+}
+
+fn draw_splitter_handle(
+    ui: &mut egui::Ui,
+    total_w: f32,
+    total_h: f32,
+    left_w: f32,
+) -> (egui::Rect, Option<f32>) {
+    let (split_rect, split_resp) = ui.allocate_exact_size(
+        egui::vec2(SPLITTER_WIDTH, total_h),
+        egui::Sense::click_and_drag(),
+    );
+    let split_resp = split_resp
+        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal)
+        .on_hover_text("Drag to resize Timeline / Scope Table (double-click to reset)");
+    let mut new_split_fraction = None;
+    if split_resp.double_clicked() {
+        new_split_fraction = Some(DEFAULT_SPLIT_FRACTION);
+    } else if split_resp.dragged() {
+        let usable = (total_w - SPLITTER_WIDTH).max(1.0);
+        let min_w = MIN_PANE_WIDTH.min(usable * 0.45);
+        let new_left =
+            (left_w + split_resp.drag_delta().x).clamp(min_w, (usable - min_w).max(min_w));
+        new_split_fraction = Some((new_left / usable).clamp(0.1, 0.9));
+    }
+    let line_color = if split_resp.dragged() {
+        egui::Color32::from_rgb(138, 196, 255)
+    } else if split_resp.hovered() {
+        egui::Color32::from_rgb(112, 130, 162)
+    } else {
+        egui::Color32::from_rgb(56, 62, 74)
+    };
+    let cx = split_rect.center().x;
+    ui.painter().line_segment(
+        [
+            egui::pos2(cx, split_rect.min.y + 2.0),
+            egui::pos2(cx, split_rect.max.y - 2.0),
+        ],
+        egui::Stroke::new(
+            if split_resp.hovered() || split_resp.dragged() {
+                2.0
+            } else {
+                1.0
+            },
+            line_color,
+        ),
+    );
+    (split_rect, new_split_fraction)
 }

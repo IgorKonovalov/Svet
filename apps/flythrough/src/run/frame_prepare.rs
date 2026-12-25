@@ -372,6 +372,20 @@ impl Run {
         }
         if let Some(gfx) = &self.gfx {
             println!("mirror: {}", belt_line(&gfx.mirror));
+            if let Some(tap) = &gfx.thumb_tap {
+                let gpu_ms = tap
+                    .last_gpu_ms()
+                    .map_or_else(|| "n/a".to_owned(), |v| format!("{v:.4} ms"));
+                println!(
+                    "profiler thumb: blits {}, mapped {}, dropped {}, blocking {}, gpu:thumb {gpu_ms}, ring {} frames ({} B)",
+                    tap.blits_recorded(),
+                    tap.mapped_frames(),
+                    tap.dropped_frames(),
+                    tap.blocking_reads(),
+                    self.hud.thumb_ring.len(),
+                    self.hud.thumb_ring.pixel_bytes()
+                );
+            }
         }
         self.sample_world();
         self.sample_probes(gpu);

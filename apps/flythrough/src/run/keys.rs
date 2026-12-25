@@ -779,6 +779,34 @@ impl Run {
         }
     }
 
+    /// Snaps the live 3D camera and time of day to `pose` without modifying frozen profiler state
+    /// (Plan 0193 Phase 3).
+    pub(crate) fn jump_viewport_to_pose(&mut self, pose: svet_runtime::profiler::FramePose) {
+        self.fly.camera.position = svet_render::glam::Vec3::from_array(pose.position);
+        if pose.yaw.is_finite() {
+            self.fly.camera.yaw = pose.yaw;
+        }
+        if pose.pitch.is_finite() {
+            self.fly.camera.pitch = pose.pitch.clamp(-1.55, 1.55);
+        }
+        if pose.vfov.is_finite() && pose.vfov > 0.1 && pose.vfov < std::f32::consts::PI {
+            self.fly.camera.vfov = pose.vfov;
+        }
+        if pose.time_of_day_s.is_finite() {
+            self.modes.clock.minutes = (f64::from(pose.time_of_day_s) / 60.0).rem_euclid(1440.0);
+            self.modes.clock.fixed_sun = None;
+        }
+        self.still_frames = 0;
+        self.bump_state_gen();
+        self.say(format!(
+            "profiler: jumped viewport to ({:.1}, {:.1}, {:.1}) {}",
+            pose.position[0],
+            pose.position[1],
+            pose.position[2],
+            pose.time_hh_mm()
+        ));
+    }
+
     fn resolved_profiles_root(
         &self,
         root_override: Option<&std::path::Path>,

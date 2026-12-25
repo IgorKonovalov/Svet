@@ -383,6 +383,21 @@ impl Flythrough {
         }
     }
 
+    /// Snaps the live 3D camera and time of day to a recorded profiler
+    /// [`svet_runtime::profiler::FramePose`] without unfreezing the profiler (Plan 0193 Phase 3).
+    pub fn jump_viewport_to_pose(
+        &mut self,
+        pose: svet_runtime::profiler::FramePose,
+    ) -> Result<(), String> {
+        match self.run.as_mut() {
+            Some(run) => {
+                run.jump_viewport_to_pose(pose);
+                Ok(())
+            }
+            None => Err("no run yet".to_owned()),
+        }
+    }
+
     /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI
     /// (ADR-0124: `svet-editor` defaults active frames to `Pacing::Compositor`).
     pub fn set_default_pace(&mut self, pace: svet_app::Pacing) {

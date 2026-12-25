@@ -90,16 +90,23 @@ pub struct FramePose {
 |---|---|---|
 | 1: `live/profiles/`, `latest/` spike bundle, `dump-profile` & purge chip | dev | done (new `replay.rs` + `profiler_replay.rs` for file-size caps) |
 | 2: Non-blocking `320x180` GPU thumbnail ring & `3,600`-frame `FramePose` ring | dev | done (self-contained `readback_thumb.rs` for sibling disjointness; `gpu_frame` lavapipe pass `5.84 s`) |
-| 3: Timeline thumbnail preview card & `Jump viewport to frame` | dev | not started |
+| 3: Timeline thumbnail preview card & `Jump viewport to frame` | dev | done (`editor::cpu` 58/58, lavapipe `gpu_editor` 5/5, RTX 3080 ABBA measured) |
 | 4: Windowed timeline scrub, spike bundle & purge check | human | not started |
 
 ### Notes
 
+- File-size & sibling-disjointness deviations (no bar/API/ADR loosened):
+  - Split Phase 1/3 toolbar retention chip & replay preview card into `apps/editor/src/ui/profiler/replay.rs` (keeping `apps/editor/src/ui/profiler/mod.rs` at `1,105 / 1,200` lines) and new CPU tests into `apps/editor/tests/cpu/profiler_replay.rs` (keeping `apps/editor/tests/cpu/profiler.rs` at `1,986 / 2,000` lines).
+  - Placed the self-contained `320x180` `Rgba8UnormSrgb` downsample + triple-buffered `Buffer::map_async` tap in `crates/svet-render/src/readback_thumb.rs` (re-exported via `svet_render::debug::*`), leaving `crates/svet-render/src/{device.rs, gpu_world/*, frame/*, shaders/*}` untouched for sibling disjointness with Plan 0173.
+  - Added `ProfilerControl::Clear` so the editor `Clear` button frees the lazy `480`-frame thumbnail ring (`105.5 MiB`) and `3,600`-frame pose ring on demand per `## Budgets`.
+
 ### Close triggers
 
-- **Public API changed:** `svet_runtime::profiler::FramePose`, `InspectApp` pose-jump & `dump-profile` verb
-- **Budget readings:** RTX 3080 ABBA `svet-editor --features profiler` idle vs recording CPU/GPU ms and RSS delta
-- **Tip check:** pending
+- **Public API changed:** `svet_runtime::profiler::{FramePose, FramePoseEntry, FramePoseRing, FrameThumbnail, ThumbnailRing, ProfilesUsage, PurgeReport, ProfilerControl::Clear}`, `svet_runtime::inspect::Host::dump_profile` (`dump-profile` verb), `svet_render::debug::ThumbnailTap`, `svet_editor::app::InspectApp::jump_viewport_to_pose` (zero crate-root surface additions; `check-surface.mjs` exit 0)
+- **Budget readings:** RTX 3080 Laptop GPU (Vulkan 615.78.08, headless `ruins --shot lake`, 180 frames, `exclusive` lock, 1-min load 10.9–11.6, GPU 1410–1740 MHz, `live/p3-abba/*/run.log`):
+  - Idle (`idle-a1`/`idle-a2`): `0` thumbnail blits (`thumb_tap: None`), `0` `thumb encode`/`thumb drain`/`editor: profiler poll`/`editor: profiler ui` scopes, `egui GPU pass` p50 `0.048` / `0.068 ms`, steady RSS `3,520` / `3,454 MB`.
+  - Recording (`rec-b1`/`rec-b2`, `SVET_EDITOR_PROFILER=1`): `blits 180, mapped 179, dropped 0, blocking 0`, `gpu:thumb` **`0.0061` / `0.0041 ms`** (`< 0.06 ms` budget), `thumb encode` p50 `0.006` / `0.006 ms`, `thumb drain` p50 `0.028` / `0.025 ms` (combined **`0.031–0.034 ms`** `< 0.10 ms` budget), `egui GPU pass` p50 `0.091` / `0.057 ms` (mean `+0.016 ms` vs idle, `+0.021 ms` incl. `gpu:thumb` `< +0.3 ms` budget), thumbnail ring `41,241,600 B` at 179 frames (`110,592,000 B = 105.5 MiB <= 110 MiB` cap verified across `1,200` frames in `svet-runtime` tests), steady RSS `3,704` / `3,753 MB` (`+242 MB` incl. puffin snapshots + egui + 179 thumbnails).
+- **Tip check:** pending Phase 4 human check (Phase 1–3 `lane.sh phase`, lavapipe `gpu_frame` 22/22, lavapipe `gpu_editor` 5/5, `svet-editor::cpu` 58/58, and `ci-cheap.mjs` 22/22 exit 0)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups

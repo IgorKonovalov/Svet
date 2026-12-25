@@ -193,11 +193,12 @@ impl GraphMode {
     }
 }
 
-/// Output of one [`draw_frame_graph`] pass: the plot rect and any frame position clicked.
+/// Output of one [`draw_frame_graph`] pass: the plot rect and any frame position clicked or hovered.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GraphOutput {
     pub rect: Option<Rect>,
     pub clicked_pos: Option<usize>,
+    pub hovered_pos: Option<usize>,
 }
 
 /// Per-frame anomaly flags computed across the captured 240-frame ring.
@@ -455,6 +456,7 @@ pub fn draw_frame_graph(
         return GraphOutput {
             rect: Some(rect),
             clicked_pos: None,
+            hovered_pos: None,
         };
     }
 
@@ -540,17 +542,20 @@ pub fn draw_frame_graph(
         None
     };
 
-    if let Some(hover) = response.hover_pos()
-        && plot_rect.contains(hover)
-        && let Some(pos) =
+    let hovered_pos = response
+        .hover_pos()
+        .filter(|hover| plot_rect.contains(*hover))
+        .and_then(|hover| {
             pos_x_to_frame(plot_rect, start, visible.len(), view.visible_slots, hover.x)
-    {
+        });
+    if let Some(pos) = hovered_pos {
         response.on_hover_text(format_bar_tooltip(frames, abnormal, pos));
     }
 
     GraphOutput {
         rect: Some(rect),
         clicked_pos,
+        hovered_pos,
     }
 }
 

@@ -191,3 +191,401 @@ fn retention_chip_appears_above_threshold_and_prunes_older_unpinned_exports() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+struct ReplayMockApp {
+    snapshot: svet_runtime::profiler::ProfilerSnapshot,
+    jumped_poses: Vec<svet_runtime::profiler::FramePose>,
+}
+
+impl svet_app::App for ReplayMockApp {
+    fn init(&mut self, _: &svet_app::Gpu) {}
+
+    fn frame(
+        &mut self,
+        _: &svet_app::Gpu,
+        _: &svet_app::Input,
+        _: f32,
+        _: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl svet_editor::app::InspectApp for ReplayMockApp {
+    fn inspect_line(
+        &mut self,
+        _: &mut svet_runtime::inspect::Session,
+        _: &str,
+        out: &mut Vec<String>,
+    ) {
+        out.push("end".to_owned());
+    }
+
+    fn glance(&self, _: f32) -> Option<svet_runtime::inspect::Glance> {
+        None
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((false, 0))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+
+    fn profiler_snapshot(
+        &self,
+        _: Option<f32>,
+    ) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+        Some(self.snapshot.clone())
+    }
+
+    fn profiler_control(
+        &mut self,
+        cmd: svet_runtime::profiler::ProfilerControl,
+    ) -> Result<Option<PathBuf>, String> {
+        match cmd {
+            svet_runtime::profiler::ProfilerControl::Freeze => self.snapshot.frozen = true,
+            svet_runtime::profiler::ProfilerControl::Resume => self.snapshot.frozen = false,
+            _ => {}
+        }
+        Ok(None)
+    }
+
+    fn jump_viewport_to_pose(
+        &mut self,
+        pose: svet_runtime::profiler::FramePose,
+    ) -> Result<(), String> {
+        self.jumped_poses.push(pose);
+        Ok(())
+    }
+}
+
+fn step_editor(
+    editor: &mut svet_editor::app::Editor<ReplayMockApp>,
+    surface: [u32; 2],
+    time: &mut f64,
+    events: Vec<egui::Event>,
+) {
+    *time += 0.016;
+    let raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(surface[0] as f32, surface[1] as f32),
+        )),
+        time: Some(*time),
+        events,
+        ..Default::default()
+    };
+    editor.step_ui_cpu(raw, surface, 1.0 / 60.0);
+}
+
+fn click_editor_at(
+    editor: &mut svet_editor::app::Editor<ReplayMockApp>,
+    surface: [u32; 2],
+    time: &mut f64,
+    pos: egui::Pos2,
+) {
+    step_editor(editor, surface, time, vec![egui::Event::PointerMoved(pos)]);
+    step_editor(
+        editor,
+        surface,
+        time,
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    step_editor(
+        editor,
+        surface,
+        time,
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+}
+
+fn press_key_editor(
+    editor: &mut svet_editor::app::Editor<ReplayMockApp>,
+    surface: [u32; 2],
+    time: &mut f64,
+    key: egui::Key,
+) {
+    step_editor(
+        editor,
+        surface,
+        time,
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+    step_editor(
+        editor,
+        surface,
+        time,
+        vec![egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    );
+}
+
+fn test_pose_of(i: usize) -> svet_runtime::profiler::FramePose {
+    svet_runtime::profiler::FramePose {
+        position: [10.0 + i as f32 * 0.5, -2.0, 6.0],
+        yaw: 0.25 + (i as f32) * 0.001,
+        pitch: -0.15,
+        vfov: 1.0,
+        time_of_day_s: 36_000.0 + (i as f32) * 10.0,
+        entity_tick: i as u64 * 3,
+        op_seq: i as u32,
+    }
+}
+
+fn build_replay_snapshot(total: usize) -> svet_runtime::profiler::ProfilerSnapshot {
+    use std::sync::Arc;
+    use svet_runtime::profiler::{
+        FrameThumbnail, GpuPassSample, ProfilerFrame, ProfilerSnapshot, THUMB_HEIGHT,
+        THUMB_RGBA_BYTES, THUMB_RING_CAP, THUMB_WIDTH,
+    };
+    let first_thumb = total.saturating_sub(THUMB_RING_CAP);
+    let mut frames = Vec::with_capacity(total);
+    let mut thumbnails = Vec::with_capacity(THUMB_RING_CAP);
+    let shared_px = Arc::new(vec![128u8; THUMB_RGBA_BYTES]);
+    for i in 0..total {
+        let is_spike = i == 550 || i == 580;
+        let wall_ms = if is_spike { 32.0 } else { 8.0 };
+        frames.push(ProfilerFrame {
+            index: i as u64,
+            start_ns: 0,
+            end_ns: (f64::from(wall_ms) * 1e6) as i64,
+            wall_ms,
+            main_ms: 4.0,
+            bake_ms: None,
+            gpu_passes: vec![GpuPassSample::new("hit", 3.0)],
+            bake_gpu_ms: None,
+            allocs: None,
+            scopes: Vec::new(),
+            pose: Some(test_pose_of(i)),
+        });
+        if i >= first_thumb {
+            thumbnails.push(FrameThumbnail {
+                frame_index: i as u64,
+                width: THUMB_WIDTH,
+                height: THUMB_HEIGHT,
+                rgba: Arc::clone(&shared_px),
+            });
+        }
+    }
+    ProfilerSnapshot {
+        frames,
+        threads: vec!["main".to_owned()],
+        frozen: true,
+        armed_threshold_ms: None,
+        cpu_scopes_built: true,
+        thumbnails,
+        thumb_gpu_ms: Some(0.03),
+    }
+}
+
+/// Plan 0193 Phase 3 done-when:
+/// 1. Scrubbing/stepping (`Left`/`Right`, `Prev Spike`/`Next Spike`, hover) updates the single
+///    `320x180` preview texture only on frame-index change (`0` re-uploads while stationary);
+/// 2. Frames older than the `480`-thumbnail window show their `FramePose` metadata with
+///    `"outside 480-frame filmstrip — click Jump viewport to frame"`;
+/// 3. Clicking `Jump viewport to frame` and pressing `J` while frozen apply the recorded pose
+///    and `time_of_day` to `InspectApp` while keeping the `Profiler` session frozen.
+#[test]
+fn timeline_scrub_uploads_texture_only_on_change_shows_outside_note_and_jumps_pose_frozen() {
+    use svet_editor::app::Editor;
+    use svet_editor::ui::profiler::OUTSIDE_FILMSTRIP_NOTE;
+
+    assert_eq!(
+        OUTSIDE_FILMSTRIP_NOTE,
+        "outside 480-frame filmstrip — click Jump viewport to frame"
+    );
+
+    let snap = build_replay_snapshot(600);
+    let mut editor = Editor::new(ReplayMockApp {
+        snapshot: snap.clone(),
+        jumped_poses: Vec::new(),
+    });
+    editor.set_profiler_active(true);
+    editor.model_mut().profiler.ingest_snapshot(snap);
+    editor.model_mut().profiler.freeze_at(Some(599));
+    editor.model_mut().profiler.pending_controls.clear();
+
+    let surface = [1280, 720];
+    let mut t = 1.0;
+
+    // Draw frame 599 stationary 5 times: exactly 1 texture upload, 0 re-uploads while stationary.
+    for _ in 0..5 {
+        step_editor(&mut editor, surface, &mut t, Vec::new());
+    }
+    assert_eq!(
+        editor.model().profiler.replay.uploaded_frame_index(),
+        Some(599)
+    );
+    assert_eq!(editor.model().profiler.replay.texture_upload_count, 1);
+    assert!(!editor.model().profiler.replay.last_outside_filmstrip_shown);
+
+    // Step Left -> frame 598: uploads once; 3 more stationary frames -> 0 re-uploads.
+    press_key_editor(&mut editor, surface, &mut t, egui::Key::ArrowLeft);
+    for _ in 0..3 {
+        step_editor(&mut editor, surface, &mut t, Vec::new());
+    }
+    assert_eq!(
+        editor.model().profiler.replay.uploaded_frame_index(),
+        Some(598)
+    );
+    assert_eq!(editor.model().profiler.replay.texture_upload_count, 2);
+
+    // Step Right -> back to frame 599: uploads once.
+    press_key_editor(&mut editor, surface, &mut t, egui::Key::ArrowRight);
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert_eq!(
+        editor.model().profiler.replay.uploaded_frame_index(),
+        Some(599)
+    );
+    assert_eq!(editor.model().profiler.replay.texture_upload_count, 3);
+
+    // Click Prev Spike twice -> 580 then 550, uploading once per distinct frame.
+    let prev_rect = editor
+        .model()
+        .profiler
+        .last_prev_spike_rect
+        .expect("Prev Spike button");
+    click_editor_at(&mut editor, surface, &mut t, prev_rect.center());
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert_eq!(
+        editor.model().profiler.replay.uploaded_frame_index(),
+        Some(580)
+    );
+    assert_eq!(editor.model().profiler.replay.texture_upload_count, 4);
+
+    let prev_rect = editor
+        .model()
+        .profiler
+        .last_prev_spike_rect
+        .expect("Prev Spike button");
+    click_editor_at(&mut editor, surface, &mut t, prev_rect.center());
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert_eq!(
+        editor.model().profiler.replay.uploaded_frame_index(),
+        Some(550)
+    );
+    assert_eq!(editor.model().profiler.replay.texture_upload_count, 5);
+
+    // Press `J` while frozen on spike frame 550 -> jumps viewport while keeping Profiler frozen.
+    press_key_editor(&mut editor, surface, &mut t, egui::Key::J);
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert_eq!(editor.app().jumped_poses.last(), Some(&test_pose_of(550)));
+    assert!(
+        editor.model().profiler.frozen,
+        "J shortcut must keep Profiler frozen"
+    );
+
+    // Move to frame 10 (outside the 480-frame thumbnail ring): shows outside-filmstrip note,
+    // does NOT upload a texture, and clicking `Jump viewport to frame` applies pose 10 while
+    // keeping Profiler frozen.
+    let uploads_before_old = editor.model().profiler.replay.texture_upload_count;
+    editor.model_mut().profiler.freeze_at(Some(10));
+    editor.model_mut().profiler.pending_controls.clear();
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert!(
+        editor.model().profiler.replay.last_outside_filmstrip_shown,
+        "frame 10 is outside 480-frame filmstrip and must show the fallback note"
+    );
+    assert_eq!(
+        editor.model().profiler.replay.texture_upload_count,
+        uploads_before_old,
+        "missing thumbnail must perform 0 texture uploads"
+    );
+
+    let jump_rect = editor
+        .model()
+        .profiler
+        .replay
+        .last_jump_button_rect
+        .expect("Jump viewport to frame button");
+    click_editor_at(&mut editor, surface, &mut t, jump_rect.center());
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert_eq!(editor.app().jumped_poses.last(), Some(&test_pose_of(10)));
+    assert!(
+        editor.model().profiler.frozen,
+        "clicking Jump viewport to frame must keep Profiler frozen"
+    );
+}
+
+#[cfg(feature = "flythrough")]
+#[test]
+fn flythrough_inspect_app_jump_viewport_to_pose_restores_camera_and_time_while_frozen() {
+    use svet_editor::app::Editor;
+    use svet_runtime::profiler::{FramePose, ProfilerControl};
+
+    let args = flythrough::cli::parse_args_from(vec!["--source".to_owned(), "level".to_owned()])
+        .expect("parse level args");
+    let mut app = flythrough::setup::flythrough(flythrough::app::start_clock(), args)
+        .expect("build flythrough");
+    app.start_cpu_run().expect("start cpu run");
+
+    let mut editor = Editor::new(app);
+    editor
+        .send_profiler_control(ProfilerControl::Freeze)
+        .expect("freeze");
+    assert!(editor.model().profiler.frozen);
+
+    let target = FramePose {
+        position: [24.5, -11.25, 19.0],
+        yaw: 1.2,
+        pitch: -0.35,
+        vfov: 1.0,
+        time_of_day_s: 18.0 * 3600.0 + 15.0 * 60.0,
+        entity_tick: 12,
+        op_seq: 4,
+    };
+    editor
+        .app_mut()
+        .jump_viewport_to_pose(target)
+        .expect("jump pose");
+    assert!(
+        editor.model().profiler.frozen,
+        "Profiler must remain frozen after pose jump"
+    );
+    let basis = editor.app().camera_basis().expect("camera basis");
+    let expected_fwd = [
+        target.yaw.cos() * target.pitch.cos(),
+        target.yaw.sin() * target.pitch.cos(),
+        target.pitch.sin(),
+    ];
+    for c in 0..3 {
+        assert!(
+            (basis[0][c] - expected_fwd[c]).abs() < 1e-4,
+            "camera forward[{c}] mismatch: got {}, expected {}",
+            basis[0][c],
+            expected_fwd[c]
+        );
+    }
+    let notice = editor.app().notice().unwrap_or("");
+    assert!(
+        notice.contains("24.5, -11.2, 19.0") && notice.contains("18:15"),
+        "notice reflects jumped pose and time of day: {notice}"
+    );
+}
