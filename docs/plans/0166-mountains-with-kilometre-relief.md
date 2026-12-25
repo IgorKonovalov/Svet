@@ -1,6 +1,6 @@
 # 0166: Mountains with kilometre relief
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0095, ADR-0097, ADR-0102, ADR-0122
@@ -72,7 +72,7 @@ let is_snow = snow_weight_q8 > h;
 
 | phase | owner | state |
 |---|---|---|
-| 1: Deterministic integer mountain source, snowline dithering and column-height check | dev | not started |
+| 1: Deterministic integer mountain source, snowline dithering and column-height check | dev | done (2026-12-25; see `docs/plans/logs/0166.md`) |
 | 2: Rehearsal sheet and owner mountain window | human | not started |
 | 3: Lock mountain defaults, settle `erosion.rs`/`bound.rs` and record NFR readings | dev | not started |
 
@@ -80,6 +80,7 @@ let is_snow = snow_weight_q8 > h;
 
 - Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — alpine snow-capped ridges above a continuous conifer-carpeted valley; scatter dense far-field conifer canopy height into the clip map so distant valley forests seamlessly meet near-camera grown pines from Plan `0159`.
 - Owner visual reference (2026-12-22): external-engine alpine glacial lake & valley view (`~/Work/svet-live-archive/owner-stills/references/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`, mirrored in `docs/references/local/mountains/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`) — U-shaped glacial valley walls rising directly from a calm valley-floor lake, snow pockets held selectively in upper concave couloirs/chutes and ridge crests, sharp subalpine conifer timberline clothing lower talus aprons and thinning up steep faces, and cobble-strewn shallow gravelly shoreline grading into dark deep water.
+- Phase 1 deviations (2026-12-25): touched unlisted files inside named crate `apps/flythrough` (`Cargo.toml` to depend on `terrain`, `src/cli/{flags,mod,settings,tests}.rs`, `src/materials.rs`, `src/run/{loading,still,switch,tables}.rs`, `tests/gpu_far_field.rs`) required to wire `RunMode::Mountains` across exhaustive matches and prove `z = 15,000` on lavapipe; `crates/svet-render/src/gpu_world/columns.rs` needed zero edits (`r32sint` already holds exact `z = 15,000` without overflow or wrap). `MountainSource` calls `crate::erosion::Erosion` directly for downhill alpine couloirs/chutes, informing Phase 3's keep-or-delete decision on `erosion.rs`/`bound.rs`.
 
 ### Close triggers
 

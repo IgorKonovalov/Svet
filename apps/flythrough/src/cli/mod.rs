@@ -548,6 +548,7 @@ pub struct Args {
     /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
     /// (`ruins::SHOT_NAMES`).
     pub(crate) ruins_shot: &'static str,
+    pub(crate) mountain_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,

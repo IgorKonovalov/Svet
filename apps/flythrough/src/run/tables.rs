@@ -71,7 +71,7 @@ pub(crate) fn styles_for(
     profile: svet_render::Profile,
 ) -> Vec<u32> {
     let smooth = profile == svet_render::Profile::Rich;
-    if mode.is_outdoor() {
+    if mode.is_outdoor() || mode.is_mountains() {
         match castle_stone {
             Some(stone) => crate::outdoor_castle_styles_for(leaf, smooth, stone),
             None => crate::outdoor_styles_for(leaf, smooth),
@@ -118,7 +118,7 @@ pub(crate) fn set_sky_and_styles(
         [0.866, 0.5],
         3.5,
     ));
-    let outdoor = mode.is_outdoor();
+    let outdoor = mode.is_outdoor() || mode.is_mountains();
     if let Some(k) = tables.as_mut()
         && k.matches(modes, outdoor, castle_stone, profile)
     {

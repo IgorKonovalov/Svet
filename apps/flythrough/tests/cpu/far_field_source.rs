@@ -1292,3 +1292,96 @@ fn stamped_fortress_coarse_chunk_zero_base_chunks_and_intact_battlements() {
         );
     }
 }
+
+/// Plan 0166 Phase 1: `MountainForest` (Plan 0188 whorled conifers planted over
+/// `terrain::MountainSource`) preserves far-field conifer canopy height continuity across clip
+/// levels `1..=3`, matches bare terrain occupancy outside the timberline, and returns uniform
+/// air/bedrock early-outs above peaks and below bedrock.
+#[test]
+fn mountain_forest_coarse_matches_full_and_keeps_conifer_canopy() {
+    let (_, mats) = flythrough::mountain_materials();
+    let base = terrain::MountainSource::new(1, mats);
+    let forest = flythrough::MountainForest::new(base.clone(), TreeDensity::Forest);
+
+    // 1. Air and deep-rock uniform early-outs at every clip level.
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let sky = ClipCoord::new(level, [0, 0, 16_000 / span]);
+        let deep = ClipCoord::new(level, [0, 0, -2]);
+        assert_eq!(
+            forest.coarse_chunk(sky, MipRule::Half, &mut Chunk::default()),
+            ClipFill::Uniform(AIR),
+            "level {level}: sky clip chunk must be uniform air"
+        );
+        assert_eq!(
+            forest.coarse_chunk(deep, MipRule::Half, &mut Chunk::default()),
+            ClipFill::Uniform(mats.bedrock),
+            "level {level}: deep clip chunk must be uniform bedrock"
+        );
+    }
+
+    // 2. Forestand lower valley apron (x ~ 1800, y ~ 2000) carries grown conifer leaf/bark
+    //    voxels in both full chunks and clip levels 1..=3 (matching canopy height continuity).
+    let (apron_x, apron_y) = (base.valley_x(2_000) + 1_800, 2_000);
+    let apron_z = base.height(apron_x, apron_y);
+    let is_tree = |m: MaterialId| {
+        flythrough::outdoor::is_leaf(m)
+            || m == flythrough::outdoor::BARK
+            || m == flythrough::outdoor::BARK_DARK
+            || m == flythrough::outdoor::BARK_GRAY
+            || m == flythrough::outdoor::BARK_RED
+    };
+    let mut full_tree_voxels = 0usize;
+    let c0 = [
+        apron_x.div_euclid(64),
+        apron_y.div_euclid(64),
+        apron_z.div_euclid(64),
+    ];
+    for dz in 0..=2 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let mut ch = Chunk::default();
+                forest.chunk(ChunkCoord([c0[0] + dx, c0[1] + dy, c0[2] + dz]), &mut ch);
+                for b in ch.bricks() {
+                    for i in 0..512 {
+                        if is_tree(b.get(i)) {
+                            full_tree_voxels += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        full_tree_voxels > 500,
+        "expected grown whorled conifers on lower valley apron ({apron_x}, {apron_y}, z={apron_z}), got {full_tree_voxels}"
+    );
+
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let cc = [
+            apron_x.div_euclid(span),
+            apron_y.div_euclid(span),
+            apron_z.div_euclid(span),
+        ];
+        let mut far_tree_cells = 0usize;
+        for dz in 0..=1 {
+            let at = ClipCoord::new(level, [cc[0], cc[1], cc[2] + dz]);
+            let mut ch = Chunk::default();
+            if forest.coarse_chunk(at, MipRule::Half, &mut ch) == ClipFill::Cells {
+                for b in ch.bricks() {
+                    for i in 0..512 {
+                        if is_tree(b.get(i)) {
+                            far_tree_cells += 1;
+                        }
+                    }
+                }
+            }
+        }
+        println!("mountain forest level {level}: {far_tree_cells} far conifer cells near apron");
+        assert!(
+            far_tree_cells > 0,
+            "level {level}: far-field clip map must carry conifer canopy over forested valley apron"
+        );
+    }
+}

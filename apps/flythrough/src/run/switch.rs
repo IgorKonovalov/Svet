@@ -423,6 +423,7 @@ mod tests {
                 "source showcase",
                 "source outdoor",
                 "source ruins",
+                "source mountains",
                 "source cave"
             ]
         );

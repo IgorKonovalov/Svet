@@ -84,6 +84,7 @@ pub(crate) fn still_stem(args: &Args) -> String {
             .map_or_else(|| "level".to_owned(), |p| format!("level-{}", p.name)),
         RunMode::Cave => "cave".to_owned(),
         RunMode::Ruins => format!("ruins-{}", args.ruins_shot),
+        RunMode::Mountains => format!("mountains-{}", args.mountain_shot),
         RunMode::Room(edge) => format!("room-{edge}"),
     }
 }

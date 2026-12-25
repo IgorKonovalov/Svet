@@ -13,6 +13,7 @@ pub mod basin;
 pub mod bound;
 pub mod erosion;
 pub mod fbm;
+pub mod mountains;
 #[cfg(any(test, feature = "test-support"))]
 pub mod relief;
 pub mod warp;
@@ -22,6 +23,12 @@ pub use bound::ColumnBound;
 pub use erosion::{Eroder, Erosion, ErosionOctave, Pivots};
 pub use fbm::{
     CANYON, CANYON_ROTATED, HILLS, HILLS_SHIFT, Height2, Octave, fbm2, fbm2_damped, hills_seed,
+};
+pub use mountains::{
+    LAKE_LEVEL as MOUNTAIN_LAKE_LEVEL, MAX_PEAK_Z as MOUNTAIN_MAX_PEAK_Z, MOUNTAIN_SHOT_NAMES,
+    MountainColumn, MountainMaterials, MountainShot, MountainSource,
+    SNOWLINE_BASE_Z as MOUNTAIN_SNOWLINE_Z, TIMBERLINE_BASE_Z as MOUNTAIN_TIMBERLINE_Z,
+    TIMBERLINE_MAX_Z as MOUNTAIN_TIMBERLINE_MAX_Z,
 };
 #[cfg(any(test, feature = "test-support"))]
 pub use relief::{Relief, Shape, parse_curve, plot};

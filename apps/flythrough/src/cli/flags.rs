@@ -31,6 +31,7 @@ pub(crate) struct Given {
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,
     pub(crate) ruins: bool,
+    pub(crate) mountains: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
     /// `--shot NAME`, resolved once the source is known.

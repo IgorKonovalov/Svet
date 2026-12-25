@@ -1181,6 +1181,7 @@ dependencies = [
  "svet-script-wasm",
  "svet-sim",
  "svet-world",
+ "terrain",
  "tracy-client",
  "tracy-client-sys",
  "windows-sys 0.61.2",

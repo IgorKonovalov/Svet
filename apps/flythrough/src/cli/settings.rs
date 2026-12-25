@@ -669,6 +669,7 @@ mod tests {
             match m {
                 crate::cli::RunMode::Showcase => crate::showcase::SHOTS.map(|s| s.name).to_vec(),
                 crate::cli::RunMode::Ruins => ruins::SHOT_NAMES.to_vec(),
+                crate::cli::RunMode::Mountains => terrain::MOUNTAIN_SHOT_NAMES.to_vec(),
                 _ => vec![],
             }
         };
