@@ -773,7 +773,7 @@ fn a_save_with_a_stamp_carries_its_prefab_in_the_header() {
     assert_eq!(Prefab::vault(16, 4).encoded_len(), 8_724);
     let bytes = f.encode();
     assert_eq!(&bytes[4..8], &LOG_FORMAT.to_le_bytes());
-    assert_eq!(LOG_FORMAT, 4);
+    assert_eq!(LOG_FORMAT, 5);
     assert_eq!(f.header_len(), 60 + 4 + 8 + 8_724 + 4);
     assert_eq!(bytes.len(), 60 + 4 + 8 + 8_724 + 4 + 47 + 34);
     assert_eq!(&bytes[60..64], &1u32.to_le_bytes());
@@ -867,7 +867,7 @@ fn a_log_file_with_a_wrong_header_is_refused() {
     bytes[0] = b'X';
     assert_eq!(LogFile::decode(&bytes), Err(WireError::BadMagic));
 
-    for format in [0u32, 5] {
+    for format in [0u32, LOG_FORMAT + 1] {
         let mut bytes = file().encode();
         bytes[4..8].copy_from_slice(&format.to_le_bytes());
         assert_eq!(
@@ -1177,4 +1177,104 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
         Op::BodyStep { ticks: 1 }.apply(&mut w, &PrefabRegistry::new()),
         Err(EditError::NoDynamics)
     );
+}
+
+/// Plan 0191 Phase 2: format 5 preserves `Material::{density, friction, restitution, strength,
+/// debris}`, format 4 bytes decode cleanly with `Material::named` defaults, and `LogFile::replay`
+/// appends `self.materials` before replaying ops.
+#[test]
+fn format_5_round_trips_physics_materials_and_format_4_decodes_with_defaults() {
+    let lead = Material {
+        albedo: [0.3, 0.3, 0.35],
+        density: 11_340,
+        friction: 210,
+        restitution: 5,
+        strength: 4_500,
+        debris: 2,
+        ..Material::named("lead")
+    };
+    let brine = Material {
+        density: 1_025,
+        friction: 10,
+        restitution: 0,
+        strength: 0,
+        debris: AIR,
+        ..Material::liquid("brine", LiquidOptics::default())
+    };
+    let mut ops = OpLog::new();
+    // Fill a voxel with the appended material id (table starts with 4 rows: 0..4, so `lead` is 4).
+    ops.push(
+        0,
+        Op::Edit(EditOp::box_(
+            Fixed3([10 * FIXED_ONE, 10 * FIXED_ONE, 10 * FIXED_ONE]),
+            Fixed3([12 * FIXED_ONE, 12 * FIXED_ONE, 12 * FIXED_ONE]),
+            Mode::Fill(4),
+        )),
+    );
+    let f5 = LogFile {
+        seed: 7,
+        source_version: 1,
+        extent: ChunkExtent::new([0; 3], [1; 3]),
+        ops,
+        inputs: InputLog::new(),
+        prefabs: PrefabRegistry::new(),
+        materials: vec![lead.clone(), brine.clone()],
+    };
+    let bytes5 = f5.encode();
+    assert_eq!(&bytes5[4..8], &5u32.to_le_bytes());
+    let decoded5 = LogFile::decode(&bytes5).expect("format 5 decodes");
+    assert_eq!(decoded5, f5);
+    assert_eq!(decoded5.materials[0].density, 11_340);
+    assert_eq!(decoded5.materials[0].friction, 210);
+    assert_eq!(decoded5.materials[0].restitution, 5);
+    assert_eq!(decoded5.materials[0].strength, 4_500);
+    assert_eq!(decoded5.materials[0].debris, 2);
+    assert_eq!(decoded5.materials[1].density, 1_025);
+
+    // Construct an authentic format-4 buffer by stripping the 8-byte physics tail from each
+    // material row and setting the header format field to 4.
+    let f4_source = LogFile {
+        seed: 7,
+        source_version: 1,
+        extent: ChunkExtent::new([0; 3], [1; 3]),
+        ops: OpLog::new(),
+        inputs: InputLog::new(),
+        prefabs: PrefabRegistry::new(),
+        materials: vec![lead.clone()],
+    };
+    let mut bytes4 = f4_source.encode();
+    bytes4[4..8].copy_from_slice(&4u32.to_le_bytes());
+    let len_v5 = bytes4.len();
+    bytes4.truncate(len_v5 - 8);
+    let decoded4 = LogFile::decode(&bytes4).expect("format 4 still decodes");
+    assert_eq!(decoded4.materials.len(), 1);
+    let m4 = &decoded4.materials[0];
+    assert_eq!(m4.name, "lead");
+    assert_eq!(m4.albedo, [0.3, 0.3, 0.35]);
+    let defaults = Material::named("lead");
+    assert_eq!(m4.density, defaults.density);
+    assert_eq!(m4.friction, defaults.friction);
+    assert_eq!(m4.restitution, defaults.restitution);
+    assert_eq!(m4.strength, defaults.strength);
+    assert_eq!(m4.debris, defaults.debris);
+
+    // `LogFile::replay` appends `self.materials` onto the writer's world before applying ops.
+    let mut base_table = MaterialTable::new();
+    for name in ["dirt", "stone", "rock"] {
+        base_table.push(Material::named(name));
+    }
+    let (mut writer, _r) = World::generate(
+        ChunkExtent::new([0; 3], [1; 3]),
+        &UniformSource(AIR),
+        &base_table,
+    )
+    .into_writer();
+    assert_eq!(writer.world().materials().len(), 4);
+    let results = decoded5.replay(&mut writer, None);
+    assert_eq!(results.len(), 1);
+    assert!(results[0].is_ok());
+    assert_eq!(writer.world().materials().len(), 6);
+    assert_eq!(writer.world().materials().get(4), Some(&lead));
+    assert_eq!(writer.world().materials().get(5), Some(&brine));
+    assert_eq!(writer.world().material_at([10, 10, 10]), Some(4));
 }

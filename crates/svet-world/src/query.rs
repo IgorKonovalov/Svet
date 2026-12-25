@@ -130,6 +130,8 @@ impl World {
         self.limits().check_query_i64(lo, hi)?;
         let mut g = [0i64; 3];
         let mut stats = QueryStats::default();
+        let materials = self.materials();
+        let has_liquid = materials.has_liquid();
         let ce = i64::from(CHUNK_EDGE);
         let be = i64::from(BRICK_EDGE);
         let clo = lo.map(|x| x.div_euclid(ce));
@@ -153,11 +155,41 @@ impl World {
                                 let slot = brick_slot([0, 1, 2].map(|k| (b[k] - cc[k] * 8) as i32));
                                 let brick = chunk.brick(slot);
                                 let mask = match brick {
-                                    Brick::Uniform(AIR) => continue,
+                                    Brick::Uniform(m)
+                                        if *m == AIR || (has_liquid && materials.is_liquid(*m)) =>
+                                    {
+                                        continue;
+                                    }
                                     Brick::Uniform(_) => None,
                                     Brick::Full(p) => {
                                         stats.voxel_arrays_read += 1;
-                                        Some(p.mask())
+                                        let mut m = p.mask();
+                                        if has_liquid {
+                                            if let Some(entries) = p.entry_matches() {
+                                                for (mat, emask) in entries {
+                                                    if materials.is_liquid(mat) {
+                                                        for z in 0..8 {
+                                                            m[z] &= !emask[z];
+                                                        }
+                                                    }
+                                                }
+                                            } else if let Some(ids) = p.wide_ids() {
+                                                for (z, word) in m.iter_mut().enumerate() {
+                                                    let mut bits = *word;
+                                                    while bits != 0 {
+                                                        let bit = bits.trailing_zeros() as usize;
+                                                        bits &= bits - 1;
+                                                        if materials.is_liquid(ids[64 * z + bit]) {
+                                                            *word &= !(1u64 << bit);
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            if m == [0; 8] {
+                                                continue;
+                                            }
+                                        }
+                                        Some(m)
                                     }
                                 };
                                 // The solid voxels of the brick's part of `slo..=shi`.

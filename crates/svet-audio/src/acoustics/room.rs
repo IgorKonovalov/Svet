@@ -176,7 +176,9 @@ impl Acoustics {
             });
             // From inside a solid every ray hits at once: no room to measure.
             let voxel = listener.map(|c| c.floor() as i32);
-            let solid = world.material_at(voxel).is_some_and(|m| m != AIR);
+            let solid = world
+                .material_at(voxel)
+                .is_some_and(|m| m != AIR && !table.is_liquid(m));
             if due && solid {
                 self.discarded += 1;
             } else if due {

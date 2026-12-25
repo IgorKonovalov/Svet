@@ -428,6 +428,8 @@ fn collect_into(
     if resident == 0 {
         return;
     }
+    let materials = world.materials();
+    let has_liquid = materials.has_liquid();
     let one = FIXED_ONE;
     let (ce, be) = (i64::from(CHUNK_EDGE), i64::from(BRICK_EDGE));
     let vlo = lo.map(|v| v.div_euclid(one));
@@ -453,7 +455,8 @@ fn collect_into(
                     let slot = brick_slot(b.map(|v| v as i32));
                     let bv = [0, 1, 2].map(|k| cv[k] + b[k] * be);
                     match chunk.brick(slot) {
-                        Brick::Uniform(AIR) => {}
+                        Brick::Uniform(m)
+                            if *m == AIR || (has_liquid && materials.is_liquid(*m)) => {}
                         Brick::Uniform(m) => out.push(SolidBox {
                             min: bv.map(|v| v * one),
                             max: bv.map(|v| (v + be) * one),
@@ -468,6 +471,9 @@ fn collect_into(
                                 elo.map(|v| v as u8),
                                 ehi.map(|v| v as u8),
                                 |i, m| {
+                                    if has_liquid && materials.is_liquid(m) {
+                                        return;
+                                    }
                                     let l = [i % 8, i / 8 % 8, i / 64].map(|v| v as i64);
                                     let v = [0, 1, 2].map(|k| bv[k] + l[k]);
                                     out.push(SolidBox {

@@ -320,3 +320,52 @@ fn a_three_axis_extreme_delta_finishes_in_o1_without_overflow() {
     assert_eq!(s.moved, Fixed3([top, -top, top]));
     assert_eq!(s.contact, None);
 }
+
+/// Plan 0191 Phase 2: `svet-sim` sweeps and overlap checks pass through `MaterialFlags::LIQUID`
+/// in both `Brick::Uniform` and `Brick::Full` bricks without colliding on water surfaces, and
+/// still stop on the solid bed beneath.
+#[test]
+fn sweep_and_overlaps_pass_through_liquid_uniform_and_full_bricks() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material::named("stone"));
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+    let w = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| {
+            if z < 10 {
+                stone
+            } else if z < 34 {
+                // Covers mixed Brick::Full at z=8..16 and Brick::Uniform(water) at z=16..32.
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    // Capsule starting above water sweeps all the way through water down to the stone bed z = 10.
+    let start_z = 36 * FIXED_ONE;
+    let b = body_at([24 * FIXED_ONE, 24 * FIXED_ONE, start_z]);
+    assert!(!overlaps(&w, &b));
+    let submerged = body_at([24 * FIXED_ONE, 24 * FIXED_ONE, 20 * FIXED_ONE]);
+    assert!(
+        !overlaps(&w, &submerged),
+        "submerged body must not overlap liquid"
+    );
+    let res = sweep(&w, &b, Fixed3([0, 0, -30 * FIXED_ONE]));
+    assert_eq!(res.moved, Fixed3([0, 0, -26 * FIXED_ONE]));
+    let hit = res.contact.expect("must stop on solid stone bed");
+    assert_eq!(hit.material, stone);
+    assert!(hit.normal[0] == 0 && hit.normal[1] == 0 && hit.normal[2] > 0);
+
+    // Sphere sweep behaves identically through liquid.
+    let ball = Sphere {
+        center: Fixed3([24 * FIXED_ONE, 24 * FIXED_ONE, 36 * FIXED_ONE]),
+        radius: RADIUS,
+    };
+    let sres = sweep_sphere(&w, &ball, Fixed3([0, 0, -30 * FIXED_ONE]));
+    let shit = sres.contact.expect("sphere stops on stone bed");
+    assert_eq!(shit.material, stone);
+    assert_eq!(ball.center.0[2] + sres.moved.0[2], 10 * FIXED_ONE + RADIUS);
+}

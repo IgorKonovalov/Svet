@@ -234,3 +234,36 @@ fn a_100_m_cube_reads_its_volume_and_the_capped_decay() {
     assert_eq!(r.t60_s, MAX_T60_SECONDS);
     within(r.energy, energy, 0.04, "energy");
 }
+
+/// Plan 0191 Phase 2: `Acoustics::step_room` does not discard the room fan when the listener is
+/// submerged in `MaterialFlags::LIQUID`; rays trace past liquid to the enclosing solid walls.
+#[test]
+fn room_fan_runs_when_listener_is_submerged_in_liquid() {
+    let mut table = MaterialTable::new();
+    let mut rock = Material::named("rock");
+    rock.acoustic = [0.3, 0.0, 0.0];
+    let rock_id = table.push(rock);
+    let water_id = table.push(Material::liquid("water", LiquidOptics::default()));
+    let edge = 120;
+    let flooded = World::generate(
+        ChunkExtent::new([-1, -1, -1], [3, 3, 3]),
+        &FnSource(move |v: [i32; 3]| {
+            if v.iter().any(|&c| !(0..edge).contains(&c)) {
+                rock_id
+            } else if v[2] < 80 {
+                water_id
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    // Listener at z = 40 is submerged inside `water_id`.
+    assert_eq!(flooded.material_at([60, 60, 40]), Some(water_id));
+    let (acoustics, rooms) = fan(&flooded, [60.0, 60.0, 40.0], 8);
+    assert_eq!(acoustics.discarded_fans(), 0);
+    assert_eq!(rooms.len(), 1);
+    let r = acoustics.room().expect("submerged room fan completes");
+    within(r.volume_m3, 1728.0, 0.04, "submerged volume");
+    within(r.surface_m2, 864.0, 0.04, "submerged surface");
+}
