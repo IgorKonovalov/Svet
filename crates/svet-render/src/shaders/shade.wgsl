@@ -139,8 +139,30 @@ fn shade_store_locate(v: vec3<i32>) -> StoreLoc {
     return StoreLoc(word, block, cell, block + STORE_SUMMARY_AT);
 }
 
+// Cardinal axis + normal for `bake::Store` lookups when `axis < 0` (entity hits or rays
+// starting inside rock, matching `temporal.wgsl`): snaps to the normal's dominant cardinal
+// axis so `store_face` always stays in `0u..6u`.
+struct StoreAxis {
+    axis: i32,
+    nf: vec3<f32>,
+};
+
+fn store_cardinal(axis: i32, n: vec3<f32>, fallback_nf: vec3<f32>) -> StoreAxis {
+    if (axis >= 0) {
+        return StoreAxis(axis, fallback_nf);
+    }
+    let an = abs(n);
+    let ax = select(select(2, 1, an.y >= an.z), 0, an.x >= an.y && an.x >= an.z);
+    let nf = select(
+        vec3<f32>(0.0),
+        vec3<f32>(select(-1.0, 1.0, n[ax] >= 0.0)),
+        axis_mask(ax),
+    );
+    return StoreAxis(ax, nf);
+}
+
 fn shade_store_face(loc: StoreLoc, face: u32, want_sky: bool) -> ShadeStoreFace {
-    if (loc.block == 0u) {
+    if (face >= 6u || loc.block == 0u) {
         return ShadeStoreFace(vec3<f32>(0.0), 0.0, vec3<f32>(1.0), false, false);
     }
     var rec = 0u;
@@ -275,25 +297,18 @@ fn shade_env_radiance(
 // voxels at `0.10 m`).
 const GLOSSY_REACH_M: f32 = 16.0;
 
-// Direct single-voxel material lookup for a `Rich` glossy reflection hit without inlining
-// `descend` or `lookup_walk` into `shade.wgsl` (Plan 0173 Phase 2).
+// Direct single-voxel material lookup for a `Rich` glossy reflection hit directly from the
+// `walk` state left by `trace_walk` (handles both level-0 and `LOD_BIT` mip-brick hits
+// without repeating chunk-table reads or inlining `descend`, Plan 0173 Phase 5).
 fn shade_voxel_material(v: vec3<i32>) -> u32 {
-    let chunk = vec3<i32>(v.x >> 6u, v.y >> 6u, v.z >> 6u);
-    let entry_c = chunk_table_at(chunk);
-    if (entry_c == ABSENT || (entry_c & (EMPTY_BIT | LOD_BIT)) != 0u) {
-        return 0u;
-    }
-    let lc = v - chunk * 64;
-    let b = vec3<i32>(lc.x >> 3u, lc.y >> 3u, lc.z >> 3u);
-    let rec_base = (entry_c & RECORD_MASK) * RECORD_WORDS;
-    let be = chunk_records[rec_base + ENTRY_WORD + u32(b.x + 8 * (b.y + 8 * b.z))];
+    let be = walk.brick_entry;
     if (be == 0u) {
         return 0u;
     }
     if ((be & FULL_BIT) == 0u) {
         return be & MATERIAL_MASK;
     }
-    let l = vec3<u32>(lc - b * 8);
+    let l = vec3<u32>((v >> vec3<u32>(walk.level)) & vec3<i32>(7));
     return voxel_material(be, l.x + 8u * (l.y + 8u * l.z));
 }
 
@@ -330,8 +345,9 @@ fn shade_glossy_hit(p_r: vec3<f32>, n_r: vec3<f32>, axis_r: i32, mat_r: u32) -> 
     var sky_vis = 0.0;
     var sky_tint = vec3<f32>(1.0);
     var got_sky = false;
-    let v_r = store_voxel(p_r, n_r);
-    let f_r = store_face(axis_r, n_r);
+    let sa_r = store_cardinal(axis_r, n_r, n_r);
+    let v_r = store_voxel(p_r, sa_r.nf);
+    let f_r = store_face(sa_r.axis, sa_r.nf);
     let st = shade_store_face(shade_store_locate(v_r), f_r, has_sky);
     if (st.valid) {
         e_tot += st.emissive;
@@ -627,8 +643,9 @@ fn shade_px(gid: vec3<u32>) {
             // stained glass tinted the beam (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins
             // `direct_out` directly (and its tinted GGX joins `spec_out`) without changing
             // untinted hits.
-            let sv = store_voxel(rec.p, ns);
-            let sf = store_face(rec.axis, ns);
+            let sa = store_cardinal(rec.axis, n, ns);
+            let sv = store_voxel(rec.p, sa.nf);
+            let sf = store_face(sa.axis, sa.nf);
             let kv3 = sun_visibility_3d(rec, ns);
             if (kv3.x >= 0.0) {
                 if (kv3.w > 0.5) {
@@ -692,5 +709,5 @@ fn shade_px(gid: vec3<u32>) {
     textureStore(irradiance_out, px, vec4<f32>(min(emissive * ex, vec3<f32>(HDR_MAX)), select(0.0, 1.0, fresh)));
     textureStore(direct_out, px, min(e * ex, vec4<f32>(HDR_MAX)));
     textureStore(vis_out, px, vis);
-    textureStore(spec_out, px, vec4<f32>(min(spec * ex, vec3<f32>(HDR_MAX)), 0.0));
+    textureStore(spec_out, px, vec4<f32>(clamp(spec * ex, vec3<f32>(0.0), vec3<f32>(HDR_MAX)), 0.0));
 }

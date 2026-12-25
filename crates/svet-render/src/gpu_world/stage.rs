@@ -144,16 +144,26 @@ pub(super) fn material_rows_slice(rows: &[svet_world::Material]) -> Vec<[f32; MA
             } else {
                 (0.0, 0.0, [0.0; 3], 0.0)
             };
+            let roughness = if m.roughness.is_finite() {
+                m.roughness.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            let metallic = if m.metallic.is_finite() {
+                m.metallic.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             [
                 m.albedo[0],
                 m.albedo[1],
                 m.albedo[2],
-                m.roughness,
+                roughness,
                 m.emission[0],
                 m.emission[1],
                 m.emission[2],
                 f32::from_bits(m.flags.0),
-                m.metallic.clamp(0.0, 1.0),
+                metallic,
                 ior,
                 m.opacity,
                 wave_scale,

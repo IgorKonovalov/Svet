@@ -169,7 +169,7 @@ impl MaterialFile {
                     if !(0.0..=1.0).contains(&v) {
                         return Err(err(line, "`metallic` must be in 0..=1"));
                     }
-                    m.metallic = v;
+                    m.metallic = if v == 0.0 { 0.0 } else { v };
                 }
                 "emission" => m.emission = floats(line, kw, args)?,
                 "opacity" => [m.opacity] = floats(line, kw, args)?,

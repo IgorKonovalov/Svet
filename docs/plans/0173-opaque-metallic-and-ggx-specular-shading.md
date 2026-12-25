@@ -91,8 +91,8 @@ pub struct Material {
 | 1: `Material::metallic`, `.materials`, `.vox` `_metal` and analytic GGX skeleton | dev | done (deviations in Notes) |
 | 2: Directional `bake::Store` / sky reflection and `Rich` glossy march | dev | done (deviations in Notes) |
 | 3: Castle gold/iron and showcase/crystals material tuning and readings | dev | done (deviations in Notes) |
-| 4: Owner window on castle mosaics, ironwork and showcase crystals | human | not started |
-| 5: Re-bless affected goldens and file NFR §2/§3 readings | dev | not started |
+| 4: Owner window on castle mosaics, ironwork and showcase crystals | human | done (approved 2026-12-25; Rich startup pre-warm fix in Phase 5) |
+| 5: Re-bless affected goldens and file NFR §2/§3 readings | dev | done (deviations in Notes) |
 
 ### Notes
 
@@ -100,12 +100,13 @@ pub struct Material {
 - Phase 1 deviation (`dev`, `2026-12-25`, inside named crate `svet-render`): also updated `crates/svet-render/src/frame/{output_binds,upscale}.rs` to bind render-res `spec_in` on `composite` / `composite_hdr` and `crates/svet-render/tests/gpu_frame.rs` for the `+8 B/px` `spec` target inventory (`188_925_864 -> 196_298_664 B` at 1280x720).
 - Phase 2 deviation (`dev`, `2026-12-25`, inside named crate `svet-render`): bound `sky_e` (`self.sky.irradiance`) at `P_LIGHT` binding 7 (`pass_specs.rs`, `encode_binds.rs`) for `sky_open_by_normal_in` on directional sky reflections and `Rich` reflected hits, and specialized `Profile::Rich` via `override GLOSSY_REFLECT: bool = false` (`P_LIGHT_RICH*` lazy variants in `pass_specs.rs` / `encode.rs` driven by `WaterReflection::FullTrace`, `+0` knobs) so non-Rich light pipelines fold out the reflection march cleanly (`frame/settings.rs` unchanged).
 - Phase 3 deviation (`dev`, `2026-12-25`, inside named crates `flythrough` and `svet-assets` material-table sync): updated `apps/flythrough/assets/materials.txt`, `apps/flythrough/src/scene.rs`, and `crates/svet-assets/tests/cpu/materials.rs` (`showcase_rows()`) rather than `apps/flythrough/src/showcase/` geometry so showcase ore and crystal rows stay in sync with `the_material_file_reproduces_the_rust_tables` and `a_table_file_round_trips`.
+- Phase 5 deviation (`dev`, `2026-12-25`, inside named crates `svet-render`, `svet-world`, `svet-assets`, `flythrough`): landed owner Run 4's `--profile rich` `P_LIGHT_RICH*` background startup pre-warm inside `Frame::prepare_entities` / `prepare_light_arms` + `GfxPlan` (`+0` `Frame` pub fns, `FRAME_PUB_FNS == 66`) and pre-close audit fixes (`shade.wgsl` cardinal axis snap + `face >= 6u` guard + `LOD_BIT` `shade_voxel_material` + `[0, HDR_MAX]` clamp, `common.wgsl` `f0` clamp, `material.rs` / `materials.rs` / `stage.rs` finite + `-0.0` validation, `device.rs` doc fix); `ADR-0128` acceptance left to fresh-session `architect` close ceremony.
 
 ### Close triggers
 
-- **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets`
-- **Budget readings:** `docs/nfr.md` §2 Lighting, Post and Rich forms + §3 frame-target VRAM on RTX 3080 Laptop
+- **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets` (`+0` `Frame` pub fns, `+0` knobs)
+- **Budget readings:** `docs/nfr.md` §2 Lighting (`0.697–3.250 ms <= 4.0 ms` Floor), Post (`1.569–2.043 ms <= 3.0 ms` on `hall`/`nave`/`crossing`, `approach` `-0.002 ms` vs base), Rich forms (`+0.025..+1.396 ms <= 6.0 ms`) and §3 frame-target VRAM (`+4.15 MB` `540p` internal `Targets::spec`, `+0 B` material/mirror) filed on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 approved `2026-12-25`)
 
 ## Followups

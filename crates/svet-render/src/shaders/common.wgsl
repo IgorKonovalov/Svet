@@ -637,14 +637,16 @@ fn fresnel_schlick_rough(f0: vec3<f32>, cos_theta: f32, roughness: f32) -> vec3<
 }
 
 fn ggx_fresnel_micro(albedo: vec3<f32>, metallic: f32, roughness: f32, vdh: f32) -> vec3<f32> {
+    let f0 = clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0));
     let w_d = dielectric_spec_weight(roughness);
-    return metallic * fresnel_schlick(albedo, vdh)
+    return metallic * fresnel_schlick(f0, vdh)
         + (1.0 - metallic) * w_d * fresnel_schlick(vec3<f32>(0.04), vdh);
 }
 
 fn ggx_fresnel_view(albedo: vec3<f32>, metallic: f32, roughness: f32, ndv: f32) -> vec3<f32> {
+    let f0 = clamp(albedo, vec3<f32>(0.0), vec3<f32>(1.0));
     let w_d = dielectric_spec_weight(roughness);
-    return metallic * fresnel_schlick_rough(albedo, ndv, roughness)
+    return metallic * fresnel_schlick_rough(f0, ndv, roughness)
         + (1.0 - metallic) * w_d * fresnel_schlick_rough(vec3<f32>(0.04), ndv, roughness);
 }
 

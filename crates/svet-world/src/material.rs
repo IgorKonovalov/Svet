@@ -308,7 +308,11 @@ impl Material {
             )
         };
         let metallic = if format >= 6 {
-            f32::from_bits(r.u32()?)
+            let v = f32::from_bits(r.u32()?);
+            if !v.is_finite() || !(0.0..=1.0).contains(&v) {
+                return Err(crate::wire::WireError::InvalidMaterial { at });
+            }
+            if v == 0.0 { 0.0 } else { v }
         } else {
             0.0
         };

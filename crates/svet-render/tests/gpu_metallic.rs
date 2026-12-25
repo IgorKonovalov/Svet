@@ -3,9 +3,13 @@
 mod support;
 
 use std::f32::consts::FRAC_PI_4;
+use std::sync::Arc;
 
 use support::device;
-use svet_render::debug::{direct, irradiance, read_rgba8, read_rgba16f};
+use svet_entity::{EntitySet, Model, Part, Pose, Quat};
+use svet_render::debug::{
+    compute_pipelines_created, direct, irradiance, pipeline_build_times, read_rgba8, read_rgba16f,
+};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     BakeSettings, Camera, Frame, GpuWorld, Light, LightSettings, Profile, RenderSettings,
@@ -211,9 +215,9 @@ fn matte_invariance_gold_ggx_highlight_and_occlusion() {
 
 /// Closed 1-chunk room (air in `x: 4..60, y: 4..60, z: 8..32`), gold floor (`z == 7`,
 /// `y: 16..48`), polished stone strip (`z == 7`, `y: 48..56`), and warm ore emitter high on the
-/// `-X` wall. Returns `(world, cyan_id)` so the cyan emitter column can be stamped after the
-/// Floor ore-only check.
-fn closed_room_world() -> (World, MaterialId) {
+/// `-X` wall. Returns `(world, cyan_id, white_id)` so the cyan emitter column and indoor white
+/// entity pillar can be placed after the Floor ore-only check.
+fn closed_room_world() -> (World, MaterialId, MaterialId) {
     let mut table = MaterialTable::new();
     let rock = table.push(Material {
         albedo: [0.18, 0.18, 0.20],
@@ -247,6 +251,12 @@ fn closed_room_world() -> (World, MaterialId) {
         metallic: 0.0,
         ..Material::named("polished_stone")
     });
+    let white = table.push(Material {
+        albedo: [0.95, 0.95, 0.95],
+        roughness: 1.0,
+        metallic: 0.0,
+        ..Material::named("white_entity")
+    });
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
         &FnSource(move |[x, y, z]: [i32; 3]| {
@@ -267,7 +277,57 @@ fn closed_room_world() -> (World, MaterialId) {
         }),
         &table,
     );
-    (world, cyan)
+    (world, cyan, white)
+}
+
+/// Places a non-emissive matte white entity pillar on the `-Y` mirror half lit solely by
+/// indoor `bake::Store` (zero sky, zero list lights, zero emission) and verifies `Rich`
+/// reflects it as non-black warm radiance brighter than the dark 0.18 rock back wall while
+/// creating only lazy `hit (entities)` (`P_LIGHT_RICH` was already pre-warmed).
+fn assert_indoor_entity_reflection(
+    dev: (&wgpu::Device, &wgpu::Queue),
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    world: &World,
+    cam: &Camera,
+    white: MaterialId,
+    dark_half: [u8; 4],
+) {
+    let (device, queue) = dev;
+    let w = frame.target().width();
+    let pillar = Part {
+        volume: Arc::new(Prefab::new([6, 16, 20], vec![white; 6 * 16 * 20], None)),
+        parent: None,
+        pivot: [0, 0, 0],
+        detail: 1,
+        coarse: 1,
+    };
+    let model = Arc::new(Model::new(vec![pillar]).expect("one part"));
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&model, &world.materials())
+        .expect("upload entity pillar");
+    let mut set = EntitySet::new();
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([40 * FIXED_ONE, 14 * FIXED_ONE, 8 * FIXED_ONE]);
+    pose.root_q = Quat::IDENTITY;
+    let eid = set.insert(model, pose).expect("pose fits");
+    frame.set_entities(&set, &[(eid, handle)]);
+
+    let before_rich_ent = compute_pipelines_created();
+    frame.render(gpu, cam, &LightSettings::at_eye());
+    assert_eq!(
+        compute_pipelines_created(),
+        before_rich_ent,
+        "Rich entity frame after prepare_entities must build 0 pipelines"
+    );
+    let ent_img = read_rgba8(device, queue, frame.target());
+    let i = (11 * w + 12) as usize * 4;
+    let ent_refl = [ent_img[i], ent_img[i + 1], ent_img[i + 2], ent_img[i + 3]];
+    assert!(
+        ent_refl[0] > 20 && ent_refl[0] > dark_half[0].saturating_add(8),
+        "Rich reflected indoor entity lit by bake::Store must be non-black and brighter than rock wall: ent={ent_refl:?} vs rock={dark_half:?}"
+    );
 }
 
 /// Plan 0173 Phase 2:
@@ -283,10 +343,19 @@ fn baked_indoor_reflection_and_rich_glossy_march() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let (world, cyan) = closed_room_world();
+    let (world, cyan, white) = closed_room_world();
     let mut gpu = sync_world(&device, &queue, &world);
     let (w, h) = (16u32, 16u32);
-    let mut frame = Frame::new(&device, &queue, w, h);
+    let mut frame = Frame::with_threads(
+        &device,
+        &queue,
+        [w, h],
+        [w, h],
+        svet_render::ThreadPlan {
+            pipelines: 4,
+            ..svet_render::ThreadPlan::here(None)
+        },
+    );
 
     let mut floor_settings = RenderSettings::profile(Profile::Floor);
     floor_settings.upscaler = UpscalerChoice::Off;
@@ -371,7 +440,27 @@ fn baked_indoor_reflection_and_rich_glossy_march() {
     rich_settings.lighting = floor_settings.lighting;
     frame.apply_settings(&rich_settings);
 
+    // Pre-warming via `prepare_entities` under `WaterReflection::FullTrace` (`Profile::Rich`)
+    // compiles `P_LIGHT_RICH` and `P_LIGHT_RICH_BARE` in parallel with entity pipelines ahead
+    // of Frame 0 so rendering under `Profile::Rich` creates 0 pipelines synchronously on the
+    // UI thread (Plan 0173 Phase 5).
+    frame.prepare_entities();
+    let built_labels: Vec<&str> = pipeline_build_times(&frame)
+        .into_iter()
+        .map(|(label, _)| label)
+        .collect();
+    assert!(
+        built_labels.contains(&"light (rich)")
+            && built_labels.contains(&"light (rich, no entities)"),
+        "prepare_entities under Profile::Rich must pre-warm both rich light variants, got {built_labels:?}"
+    );
+    let before_rich_bare = compute_pipelines_created();
     frame.render(&gpu, &cam, &LightSettings::at_eye());
+    assert_eq!(
+        compute_pipelines_created(),
+        before_rich_bare,
+        "Rich bare frame after prepare_light_rich must build 0 pipelines"
+    );
     let rich_a = read_rgba8(&device, &queue, frame.target());
     frame.render(&gpu, &cam, &LightSettings::at_eye());
     let rich_b = read_rgba8(&device, &queue, frame.target());
@@ -408,5 +497,15 @@ fn baked_indoor_reflection_and_rich_glossy_march() {
         stone_rich[2] > stone_floor[2].saturating_add(20)
             && stone_rich[1] > stone_floor[1].saturating_add(20),
         "Rich grazing polished stone must reflect cyan column: rich={stone_rich:?} vs floor={stone_floor:?}"
+    );
+
+    assert_indoor_entity_reflection(
+        (&device, &queue),
+        &mut frame,
+        &gpu,
+        writer.world(),
+        &cam,
+        white,
+        dark_half,
     );
 }

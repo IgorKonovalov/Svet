@@ -733,3 +733,15 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   far, `-81.10 MB` / `-90.0%`)** with bit-identical `Prefab::id()` content hashes. Runtime `.vox`
   `PaletteRows::resolve` (`e2eec436`) allocates slab rows only for referenced palette indices
   (`chapel.vox` `+510 -> +6` rows across 2 structures).
+
+## Dedicated render-res `spec` target ([Plan 0173](../plans/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))
+
+- **Render-resolution `rgba16float` (`8 B/px`) `Targets::spec` (`9d2f3c66` / `497c8bc6`, RTX 3080
+  Laptop 8 GB & lavapipe, 2026-12-25; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):**
+  - `Floor` / `Rich` (`960 x 540` internal, `1920 x 1080` output, measured across `castle` cells):
+    `527,376,148 -> 531,523,348 B` (**`+4,147,200 B` / `+4.15 MB`**, `35.4%` of §3's `1.5 GB`).
+  - Bare `1280 x 720` (`svet-render::gpu_frame`, lavapipe): `188,925,864 -> 196,298,664 B`
+    (**`+7,372,800 B`**).
+  - Arithmetic scales: `+1.84 MB` `Portable` (`640 x 360`), `+16.59 MB` `High` (`1920 x 1080`).
+  - **`+0 B`** `GpuWorld` material slab or mirror buffers (`Material::metallic` packs into
+    `materials[id][2].x`).

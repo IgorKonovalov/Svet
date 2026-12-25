@@ -247,6 +247,8 @@ fn metallic_validation_and_vox_metal_mapping() {
     assert!(hi.message.contains("0..=1"), "{hi}");
     let lo = MaterialFile::parse("material g\n  metallic -0.1\n").unwrap_err();
     assert_eq!(lo.line, 2);
+    let nz = MaterialFile::parse("material g\n  metallic -0.0\n").expect("-0.0 parses");
+    assert_eq!(nz.row("g").unwrap().1.metallic.to_bits(), 0.0_f32.to_bits());
 
     let mut vox = VoxFile::default();
     vox.palette[1] = [240, 195, 70, 255];

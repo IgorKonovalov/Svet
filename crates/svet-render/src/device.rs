@@ -157,7 +157,7 @@ const STORAGE_BUFFERS_NEEDED: u32 = crate::gpu_world::MAX_SHARDS
 
 /// Sampled textures one shader stage of the frame binds at most: the world group's (the
 /// blue noise, the sky's two LUTs, the near column map, the clip levels' column tiles and the
-/// prefiltered store's three, `frame::pipelines`'s `world_layout`) beside the composite pass's
+/// prefiltered store's two, `frame::pipelines`'s `world_layout`) beside the composite pass's
 /// own (including `spec_in`, ADR-0128); 21, five past `wgpu::Limits::default()`'s 16.
 const SAMPLED_TEXTURES_NEEDED: u32 = 21;
 

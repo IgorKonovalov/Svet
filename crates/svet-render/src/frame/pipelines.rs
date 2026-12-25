@@ -102,21 +102,24 @@ impl Pipelines {
         }
     }
 
-    /// Builds the hit pass's `ENTITIES`-true pipeline and both light pipelines (`P_LIGHT` and
+    /// Builds the hit pass's `ENTITIES`-true pipeline and the active light pipelines
+    /// (`P_LIGHT_RICH` and `P_LIGHT_RICH_BARE` when `rich` is true, else `P_LIGHT` and
     /// `P_LIGHT_BARE`) unless they are built, on [`Pipelines::threads`] threads, so no later
-    /// frame, with entities or without, builds a pipeline outside the steps view and the
-    /// store counters.
-    pub(super) fn prepare_entities(&self, device: &wgpu::Device) {
+    /// frame at the active profile, with entities or without, builds a pipeline outside the
+    /// steps view and the store counters.
+    pub(super) fn prepare_entities(&self, device: &wgpu::Device, rich: bool) {
         let ent: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
         let hits = if self.hit.entities_built() {
             Vec::new()
         } else {
             vec![Job::Hit(true)]
         };
-        let jobs: Vec<Job> = hits
-            .into_iter()
-            .chain(self.unbuilt([P_LIGHT, P_LIGHT_BARE]))
-            .collect();
+        let light_pair = if rich {
+            [P_LIGHT_RICH, P_LIGHT_RICH_BARE]
+        } else {
+            [P_LIGHT, P_LIGHT_BARE]
+        };
+        let jobs: Vec<Job> = hits.into_iter().chain(self.unbuilt(light_pair)).collect();
         let ms = run_jobs(self.threads, jobs.len(), |j| match jobs[j] {
             Job::Hit(entities) => {
                 let pipe = Marcher::build_one(
@@ -140,10 +143,16 @@ impl Pipelines {
     }
 
     /// Builds the light pass's variants with the default-off arms compiled in
-    /// (`P_LIGHT_ARMS` and `P_LIGHT_BARE_ARMS`) unless they are built, on
+    /// (`P_LIGHT_RICH_ARMS` and `P_LIGHT_RICH_BARE_ARMS` when `rich` is true, else
+    /// `P_LIGHT_ARMS` and `P_LIGHT_BARE_ARMS`) unless they are built, on
     /// [`Pipelines::threads`] threads.
-    pub(super) fn prepare_light_arms(&self, device: &wgpu::Device) {
-        let jobs: Vec<Job> = self.unbuilt([P_LIGHT_ARMS, P_LIGHT_BARE_ARMS]).collect();
+    pub(super) fn prepare_light_arms(&self, device: &wgpu::Device, rich: bool) {
+        let pair = if rich {
+            [P_LIGHT_RICH_ARMS, P_LIGHT_RICH_BARE_ARMS]
+        } else {
+            [P_LIGHT_ARMS, P_LIGHT_BARE_ARMS]
+        };
+        let jobs: Vec<Job> = self.unbuilt(pair).collect();
         let ms = run_jobs(self.threads, jobs.len(), |j| {
             if let Job::Pass(p) = jobs[j] {
                 self.pipeline(device, p);

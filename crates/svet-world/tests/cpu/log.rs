@@ -1299,4 +1299,26 @@ fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
     assert_eq!(writer.world().materials().get(4), Some(&lead));
     assert_eq!(writer.world().materials().get(5), Some(&brine));
     assert_eq!(writer.world().material_at([10, 10, 10]), Some(4));
+
+    // Format-6 decode rejects non-finite or out-of-range `metallic` values and normalizes -0.0.
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
+        let mut corrupt = bytes_single.clone();
+        let n = corrupt.len();
+        corrupt[n - 4..n].copy_from_slice(&bad.to_bits().to_le_bytes());
+        assert!(
+            matches!(
+                LogFile::decode(&corrupt),
+                Err(WireError::InvalidMaterial { .. })
+            ),
+            "expected InvalidMaterial for metallic={bad:?}"
+        );
+    }
+    let mut neg_zero = bytes_single.clone();
+    let n = neg_zero.len();
+    neg_zero[n - 4..n].copy_from_slice(&(-0.0_f32).to_bits().to_le_bytes());
+    let decoded_nz = LogFile::decode(&neg_zero).expect("-0.0 metallic normalizes to +0.0");
+    assert_eq!(
+        decoded_nz.materials[0].metallic.to_bits(),
+        0.0_f32.to_bits()
+    );
 }
