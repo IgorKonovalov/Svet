@@ -1,0 +1,149 @@
+# 0197: Structural cantilever shear and cascading world crush
+
+> **Status:** draft 2026-12-25
+> **Created:** 2026-12-25
+> **Milestone:** M8 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0139 (proposed), ADR-0137 (proposed), ADR-0138 (proposed), ADR-0127, ADR-0008
+> **Runs:** Headless CPU Physics lane after Plans 0194 and 0195 (pairs visually with Plan 0196 GPU micro-rubble)
+
+## TL;DR
+
+Build Physics Slice 3 across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)): add an edit-triggered `45 deg`-corbel-cone integer cantilever-shear and partial-brick voxel-hinge solver (`svet_world::stress`) so blowing out a bridge-linked tower's base snaps the overloaded bridge abutment and chopping a felling wedge two-thirds through a tree trunk snaps only the thin wood hinge (leaving the stump and `0.8 m` floor bricks intact while sparing untouched Gothic vaults and arches), and add momentum-conserving `RigidBody`-into-world impact crushing in `Dynamics::body_step` so heavy falling towers plow through weaker static roofs and lower bridges into cascading secondary collapses (`+0` new wire op kinds, `+0` knobs).
+
+## Context & decision
+
+Boolean 6-connectivity (`find_unsupported`) leaves a `1,000`-ton stone tower floating horizontally from a narrow bridge once its base pier is destroyed and lets a `3`-voxel wood sliver hold up a `25 m` tree, while `inv_mass = 0` terrain contacts stop a falling `500`-ton tower dead on a `2`-voxel wooden roof. Per [ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), `svet_world::stress` evaluates `45 deg`-arch-safe cantilever moments around edited cells (yielding `ShearFailure { seam, cells }` executed via existing `Op::Edit` + `Op::Detach`), and `Dynamics::body_step` crushes overloaded static world bricks while refunding post-fracture momentum and reporting `BodyStepResult::edit_result()` for automatic `CoarseGrid` updates and cascading `collapse` checks (draft guesses: `45 deg` corbel cone, `MAX_SHEARS_PER_QUERY = 4`, `MAX_CRUSHES_PER_TICK = 4`).
+
+```mermaid
+flowchart LR
+  subgraph world["svet-world (stress.rs)"]
+    CONE["Edit-seeded 45-deg corbel DAG\nlever L_h = 0 in arch cone"]
+    NECK["Subtree W & moment M vs\nneck/voxel-hinge strength"]
+  end
+  subgraph logic["Logic (native / Wasm)"]
+    SEAM["Op::Edit(ragged seam)\n-> Op::Detach(cells)"]
+    CASCADE["step.aabb -> collapse()\nsecondary detachment"]
+  end
+  subgraph phys["svet-physics (crush.rs)"]
+    CRUSH["World normal_impulse > strength*area\ncarve crater + refund (J_stop - J_break)\n+ RubbleBurst + BodyStepResult::edit_result()"]
+  end
+  CONE --> NECK
+  NECK --> SEAM
+  SEAM --> CRUSH
+  CRUSH --> CASCADE
+  CASCADE --> CONE
+```
+
+## Implementation phases
+
+### Phase 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world`
+- **Owner skill:** dev
+- **What:** Add `crates/svet-world/src/stress.rs` (`StressSettings`, `ShearFailure { seam: EditOp, cells: Vec<CellCoord> }`, `find_overstressed_with_stats`) implementing edit-seeded `45 deg` compressive corbel-cone lever-arm routing, coarse bottleneck neck shear/moment checks, and exact partial-brick voxel-hinge cross-section failure (`0 < solid < 512`).
+- **Files touched:** `crates/svet-world/src/{lib,stress,support}.rs`, `crates/svet-world/tests/cpu.rs`, `crates/svet-world/tests/cpu/stress.rs`, `crates/svet-world/benches/collapse.rs`, `scripts/surface/svet-world.txt`
+- **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`support.rs` & `stress.rs` `< 1,200` lines) exit `0`; in `crates/svet-world/tests/cpu/stress.rs` (`< 2 s`), (1) a two-pier stone bridge + right-hand tower (`40` voxels tall) connected sideways to a left cliff castle stands intact (`0` failures) on nearby non-structural edits, but carving out the right tower's base pier produces a `ShearFailure` whose `seam` snaps the left bridge abutment and whose `cells` detach the bridge + tower once `seam` applies; (2) a two-pier `45 deg` Gothic arch/vault (`24`-voxel span) and an untouched `apps/castle` church chunk report `0` false shear failures; and (3) carving a `2/3`-diameter felling wedge at `z = 4..6` in a `6`-voxel-radius `30 m` tree trunk snaps only the `z = 5` wood hinge, leaving the rooted stump `z = 0..4` and ground bricks `100 %` untouched after `seam + Detach`.
+
+### Phase 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics`
+- **Owner skill:** dev
+- **What:** Add `crates/svet-physics/src/crush.rs` inside `Dynamics::body_step`: when a body-vs-world contact's `normal_impulse` exceeds static voxel `Material::strength` * contact area (`!INDESTRUCTIBLE`, `<= 4` crushes/tick), carve a ragged impact crater in `WorldWriter`, refund `(J_stop - J_break)` velocity onto the body, emit `RubbleBurst`s, and populate `BodyStepResult::edit_result()`.
+- **Files touched:** `crates/svet-world/src/{log,wire}.rs`, `crates/svet-world/tests/cpu/log.rs`, `crates/svet-physics/src/{lib,crush,dynamics,world}.rs`, `crates/svet-physics/tests/crush.rs`, `crates/svet-script-wasm/src/host.rs`
+- **Done when:** `check-determinism.mjs` and `check-file-size.mjs` exit `0`; non-crushing `BodyStepResult` wire round-trips stay compact (`+1 B` zero count) while crushing `BodyStepResult` round-trips `(crushed, touched, aabb)` and returns them from `OpResult::edit_result()`; in `crates/svet-physics/tests/crush.rs` (`< 3 s`), a heavy `16^3` stone tower block (`density = 2_600`, `strength = 1_800`) dropped `10 m` onto a `2`-voxel wooden roof (`strength = 220`) or weak `4`-voxel lower bridge (`strength = 350`) smashes straight through the roof/bridge while retaining `>= 55 %` of its pre-impact downward speed and conserving `100 %` of removed roof voxels in `BodyStepResult::crushed` (`== drain_rubble_bursts` counts), whereas dropping onto `INDESTRUCTIBLE` bedrock or thick `strength = 2_600` foundation stone crushes `0` voxels.
+
+### Phase 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants
+- **Owner skill:** dev
+- **What:** Expose `Host::overstressed` across `svet-net` and `svet-script-wasm` (`logic.wit` + `scripts/build-guests.sh`), wire `seam + Detach` shear failure and post-`BodyStep` `step.aabb -> collapse` cascading demolition in `apps/flythrough/logic` (felling trees as `BodyKind::Prop` logs and masonry as `Debris`), and extend `svet-dst`.
+- **Files touched:** `crates/svet-net/src/{logic,server,world_host}.rs`, `crates/svet-script-wasm/{wit/logic.wit,src/host.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/edits.rs`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`, `scripts/surface/svet-net.txt`
+- **Done when:** `crates/svet-net/src/server.rs` stays `< 1,200` lines (`TickHost::apply_seq` updates `self.coarse` automatically via `BodyStepResult::edit_result()`); native vs Wasm `equality.rs` (`cargo test -p svet-script-wasm`) passes bit-identical two-tier bridge/roof cascade and tree-felling scenarios (an upper stone block detached by pier shear falls onto a lower wooden span, crushes its middle, and triggers secondary `Op::Detach` of the lower span's broken halves!); and `crates/svet-dst/tests/physics.rs` (`< 5 s`) passes `8` seeded shear + crush + replay runs with `0` `Desync` errors and `CoarseGrid::build(&world) == *server.coarse()`.
+
+### Phase 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration
+- **Owner skill:** human
+- **What:** Run `flythrough` on Linux across `--source outdoor --woods sizes` (chopping felling wedges into giant/tall trees so trunks snap at the hinge and topple off-grid), `--source outdoor --castle` (undercutting gatehouse/buttress piers and dropping upper towers onto lower roofs/courtyards), and `--source ruins` (collapsing multi-story ruin arches onto lower floors).
+- **Files touched:** `docs/plans/logs/0197.md`
+- **Done when:** The owner confirms untouched castle vaults, flying buttresses and canyon arches stand `100 %` stable until undercut, notched trees snap cleanly at the cut leaving rooted stumps without ripping ground bricks, cantilevered masonry spans shear and tip with natural torque instead of floating, and heavy falling towers smash through weaker roofs below into multi-scale rubble in `docs/plans/logs/0197.md`.
+
+### Phase 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings
+- **Owner skill:** dev
+- **What:** Apply Phase 4 shear/crush threshold tuning, accept `ADR-0139`, pin cross-platform replay hashes in `crates/svet-physics/tests/replay.rs` and `crates/svet-dst/tests/physics.rs`, and record Ryzen 9 5900HS `find_overstressed` (`collapse` bench) and crushing `step` CPU timings in `docs/nfr.md` and `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`.
+- **Files touched:** `docs/adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md`, `docs/adrs/README.md`, `crates/svet-physics/{benches/step.rs,tests/replay.rs}`, `crates/svet-dst/tests/physics.rs`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0197.md`
+- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` on Ryzen 9 5900HS under exclusive perf lock runs `find_overstressed` after an `r = 1 m` castle-wall carve in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.5 ms` combined); and non-crushing `64`-body `step` stays `<= 1.50 ms` median.
+
+## Data shapes
+
+```rust
+// illustrative: crates/svet-world/src/stress.rs (100 % integer, deterministic)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StressSettings {
+    pub support: SupportSettings, // solid_min = 64, max_region = 4096, boundary_anchors
+    pub shear_scale: u32,         // calibrated dead-weight vs (voxels * strength) factor
+    pub bend_scale: u32,          // calibrated cantilever moment vs (depth * voxels * strength)
+    pub max_shears: u8,           // cap per query (default 4)
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShearFailure {
+    pub seam: EditOp,             // 1..=2-voxel ragged fracture cut across over-stressed neck/hinge
+    pub cells: Vec<CellCoord>,    // cantilevered region detached once seam severs 6-connectivity
+    pub wood_prop: bool,          // true when dominant material is timber/wood (-> BodyKind::Prop log)
+}
+
+// illustrative: crates/svet-world/src/log.rs (extended BodyStepResult; +1 zero byte when no crush)
+pub struct BodyStepResult {
+    pub active_bodies: u32,
+    pub active_islands: u32,
+    pub contacts_solved: u32,
+    pub state_hash: u64,
+    pub pending_settle: Vec<u32>,
+    pub crushed: Vec<(MaterialId, u32)>,          // static world voxels smashed by heavy impacts
+    pub touched: Vec<ChunkCoord>,                 // fed into OpResult::edit_result() -> CoarseGrid
+    pub aabb: Option<(VoxelCoord, VoxelCoord)>,   // triggers secondary collapse() in Logic
+}
+```
+
+## Budgets
+
+- **`docs/nfr.md` §4 Collapse (`find_unsupported < 1.0 ms`):** `find_overstressed` runs only over the edit-seeded `<= 4,096`-cell coarse neighbourhood (`337–395 us` today for `find_unsupported`) and inspects voxel masks only on partial edit-adjacent hinge bricks (`<= 27` bricks), targeting `< 1.0 ms` standalone and `< 1.5 ms` combined on Ryzen 9 5900HS (`cargo bench -p svet-world --bench collapse`).
+- **`docs/nfr.md` §8 Physics (`64` active bodies `<= 1.50 ms`):** World-crush checks inspect only `body_a == None` manifolds whose `normal_impulse` exceeds a fast coarse pre-filter (`> min_strength * FIXED_ONE`), adding `~0 us` on ordinary resting/bouncing ticks and capping world carves to `MAX_CRUSHES_PER_TICK = 4` during tower collapses.
+- **`docs/nfr.md` §6 Determinism:** Integer BFS topological accumulation (`CellCoord` ascending tie-breaks, zero `HashMap` iteration order) and `i128` momentum-refund math pinned across native and Wasm in `svet-dst`.
+
+## Risks & open questions
+
+- **Generated arches, flying buttresses and wide tree boughs self-shearing on minor edits:** Phase 1 tests `apps/castle` church rib vaults + flying buttresses, `apps/ruins` canyon arches, and `apps/flythrough` giant broadleaf boughs explicitly before Phase 3 enables `overstressed` in `DigLogic`, calibrating `shear_scale` and `bend_scale` so intact spans carry `>= 3x` safety margin until a primary pier or trunk cross-section is >50 % severed.
+- **Runaway multi-story crush cascades in a single tick:** Capping `MAX_CRUSHES_PER_TICK = 4` and `MAX_SHEARS_PER_QUERY = 4` spreads a 40 m tower's plow-through naturally across consecutive 60 Hz ticks (matching real gravity fall speed `~0.15–0.30 m/tick`!) instead of spiking a single frame.
+- **File-size caps (`support.rs` `1,068` lines, `server.rs` `1,189` lines):** Keep all cantilever DAG and hinge math in `crates/svet-world/src/stress.rs` and world-crush math in `crates/svet-physics/src/crush.rs`; `BodyStepResult::edit_result()` updates `Server::coarse` with `0` extra lines in `server.rs`.
+
+## What this plan does NOT do
+
+- **Background/spontaneous collapse on unedited generated chunks:** Stress is strictly edit- and impact-driven; world generators remain free to author dramatic fantasy overhangs until carved or struck.
+- **Two-way `svet-sim` character pushing/riding, swept CCD projectiles, joints/ragdolls or cellular fluids:** Tracked as Physics Slices 4–6 in `docs/backlog/world-and-streaming.md`.
+
+## What this removes
+
+- Retires the artificial infinite-strength `inv_mass = 0` wall behaviour on destructible static bricks struck by high-momentum `RigidBody` collapses, and eliminates floating sideways-cantilevered towers and un-fellable notched trees.
+
+**Knob growth:** none (`+0` `flythrough flags`, `+0` `render settings rows`, `+0` `Lighting fields`, `+0` `AutoExposure fields`).
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | not started |
+| 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | not started |
+| 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | not started |
+| 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | not started |
+| 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_world::{StressSettings, ShearFailure, find_overstressed, find_overstressed_with_stats, BodyStepResult}` (`crushed`, `touched`, `aabb`), `svet_net::Host::overstressed` (`logic.wit`)
+- **Budget readings:** `docs/nfr.md` §4 (`collapse` bench `find_overstressed < 1.0 ms`), §6 (native/Wasm `equality.rs` & `svet-dst` cascade hashes), §8 (`64`-body step `<= 1.50 ms` on Ryzen 9 5900HS)
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups
+
+- Physics Slices 4–6 (`svet-sim` character coupling + CCD projectiles, joints/ragdolls, and `ADR-0094` cellular fluids) in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
