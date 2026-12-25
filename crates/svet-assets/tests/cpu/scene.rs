@@ -397,6 +397,7 @@ fn a_quarter_turn_turns_the_scene() {
                 .map(|(i, (_, o, r))| (i, *o, *r))
                 .collect(),
             layers: Vec::new(),
+            stages: Vec::new(),
             bounds,
         };
         at = s.placed_at([0; 3], 1);
@@ -493,5 +494,156 @@ fn scene_refuses_translations_overflowing_i32() {
     assert!(
         matches!(err, SceneError::Vox(VoxError::Malformed { .. })),
         "{err:?}"
+    );
+}
+
+/// Plan 0084 Phase 2: `VoxScene::stages` orders visible `LAYR` layers in ascending layer-id
+/// order (skipping hidden layers), falls back to numerically ordered `stage <n>` groups when
+/// only one layer is used, and falls back to a single stage when neither is present.
+#[test]
+fn vox_scene_extracts_stages_from_layers_stage_groups_or_single_fallback() {
+    // 1. Multiple visible LAYR layers + a hidden layer in between.
+    let mut nodes = BTreeMap::new();
+    nodes.insert(0, trn(1, [0; 3]));
+    nodes.insert(
+        1,
+        Node::Group {
+            children: vec![2, 4, 6, 8],
+        },
+    );
+    nodes.insert(2, trn(3, [0, 0, 0]));
+    nodes.insert(3, shp(0));
+    nodes.insert(4, trn(5, [10, 0, 0]));
+    nodes.insert(5, shp(1));
+    nodes.insert(6, trn(7, [20, 0, 0]));
+    nodes.insert(7, shp(2));
+    nodes.insert(8, trn(9, [30, 0, 0]));
+    nodes.insert(9, shp(3));
+    let mut file = VoxFile {
+        models: vec![dot(), dot(), dot(), dot()],
+        nodes,
+        ..VoxFile::default()
+    };
+    file.node_layers.insert(2, 0);
+    file.node_layers.insert(4, 2);
+    file.node_layers.insert(6, 1); // hidden scaffold
+    file.node_layers.insert(8, 3);
+    file.layers.insert(
+        0,
+        VoxLayer {
+            name: "foundation".into(),
+            hidden: false,
+        },
+    );
+    file.layers.insert(
+        1,
+        VoxLayer {
+            name: "scaffold".into(),
+            hidden: true,
+        },
+    );
+    file.layers.insert(
+        2,
+        VoxLayer {
+            name: "walls".into(),
+            hidden: false,
+        },
+    );
+    file.layers.insert(
+        3,
+        VoxLayer {
+            name: "roof".into(),
+            hidden: false,
+        },
+    );
+    let file = VoxFile::parse(&encode(&file)).expect("round-trips");
+    let scene = VoxScene::load(&file, &map(), SceneOptions::default()).unwrap();
+    assert_eq!(
+        scene.stages,
+        vec![
+            Stage {
+                name: "foundation".into(),
+                placements: vec![0],
+            },
+            Stage {
+                name: "walls".into(),
+                placements: vec![1],
+            },
+            Stage {
+                name: "roof".into(),
+                placements: vec![2],
+            },
+        ]
+    );
+    // `stage_placed_at` across all stages reproduces `placed_at` at every quarter turn.
+    for q in 0..4u8 {
+        let all = scene.placed_at([5, -3, 7], q);
+        let staged: Vec<_> = (0..scene.stages.len())
+            .flat_map(|s| scene.stage_placed_at(s, [5, -3, 7], q))
+            .collect();
+        let key = |v: &[(Arc<svet_world::Prefab>, VoxelCoord, Rot)]| -> Vec<_> {
+            v.iter().map(|(p, o, r)| (p.id(), *o, *r)).collect()
+        };
+        assert_eq!(key(&staged), key(&all), "quarters={q}");
+    }
+
+    // 2. Single layer with `stage <n>` groups orders numerically (`2` before `10`).
+    let mut gnodes = BTreeMap::new();
+    gnodes.insert(0, trn(1, [0; 3]));
+    gnodes.insert(
+        1,
+        Node::Group {
+            children: vec![2, 5, 8],
+        },
+    );
+    gnodes.insert(2, trn(3, [10, 0, 0]));
+    gnodes.insert(3, Node::Group { children: vec![4] });
+    gnodes.insert(4, shp(0));
+    gnodes.insert(5, trn(6, [20, 0, 0]));
+    gnodes.insert(6, Node::Group { children: vec![7] });
+    gnodes.insert(7, shp(1));
+    gnodes.insert(8, trn(9, [30, 0, 0]));
+    gnodes.insert(9, Node::Group { children: vec![10] });
+    gnodes.insert(10, shp(2));
+    let mut gfile = VoxFile {
+        models: vec![dot(), dot(), dot()],
+        nodes: gnodes,
+        ..VoxFile::default()
+    };
+    gfile.names.insert(2, "stage 10 spire".into());
+    gfile.names.insert(5, "Stage 0 base".into());
+    gfile.names.insert(8, "stage 2 walls".into());
+    let gfile = VoxFile::parse(&encode(&gfile)).expect("round-trips");
+    let gscene = VoxScene::load(&gfile, &map(), SceneOptions::default()).unwrap();
+    assert_eq!(
+        gscene.stages,
+        vec![
+            Stage {
+                name: "Stage 0 base".into(),
+                placements: vec![1],
+            },
+            Stage {
+                name: "stage 2 walls".into(),
+                placements: vec![2],
+            },
+            Stage {
+                name: "stage 10 spire".into(),
+                placements: vec![0],
+            },
+        ]
+    );
+
+    // 3. Single-stage fallback when there is no scene graph (no LAYR, no stage groups).
+    let flat = VoxFile {
+        models: vec![dot(), dot()],
+        ..VoxFile::default()
+    };
+    let fscene = VoxScene::load(&flat, &map(), SceneOptions::default()).unwrap();
+    assert_eq!(
+        fscene.stages,
+        vec![Stage {
+            name: "stage 0".into(),
+            placements: vec![0, 1],
+        }]
     );
 }

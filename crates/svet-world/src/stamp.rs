@@ -23,6 +23,7 @@ use crate::coords::{
 use crate::edit::{EditError, EditResult};
 use crate::fixed::{FIXED_ONE, Fixed3};
 use crate::limits::Field;
+use crate::log::Op;
 use crate::material::{AIR, MaterialId};
 use crate::prefab::{BrickRef, PREFAB_BRICK_EDGE, Prefab, Rot, Turned};
 use crate::store::{World, read, write};
@@ -40,6 +41,99 @@ pub enum StampPolicy {
     /// Sets a masked voxel to [`AIR`] only where the world holds the prefab's material there;
     /// non-matching voxels are preserved and counted in [`EditResult::skipped`].
     Erase,
+}
+
+/// Slab progression axis for [`reveal`] and [`demolish`] (ADR-0067).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Axis {
+    /// Step slabs along world +X.
+    X,
+    /// Step slabs along world +Y.
+    Y,
+    /// Step slabs along world +Z.
+    Z,
+}
+
+impl Axis {
+    #[inline]
+    fn index(self) -> usize {
+        match self {
+            Self::X => 0,
+            Self::Y => 1,
+            Self::Z => 2,
+        }
+    }
+}
+
+/// Pure slab planner (ADR-0067): splits `placements` into ordered [`Op::Stamp`] ops whose
+/// rotated-local `region` boxes advance by `slab` voxels along `axis` (from the stage's
+/// minimum world coordinate along `axis` to its maximum), using `policy`.
+///
+/// Within each slab, ops follow `placements` order so overlapping placements resolve
+/// identically to stamping the whole stage at once. `slab == 0` is clamped to `1`.
+pub fn reveal(
+    placements: &[(Arc<Prefab>, VoxelCoord, Rot)],
+    slab: u32,
+    axis: Axis,
+    policy: StampPolicy,
+) -> Vec<Op> {
+    let a = axis.index();
+    let step = i64::from(slab.max(1));
+    let mut stage_lo = i64::MAX;
+    let mut stage_hi = i64::MIN;
+    for (prefab, origin, rot) in placements {
+        let ts = rot.apply_size(prefab.size());
+        if ts.contains(&0) {
+            continue;
+        }
+        let p_lo = i64::from(origin.0[a]);
+        let p_hi = p_lo + i64::from(ts[a]) - 1;
+        stage_lo = stage_lo.min(p_lo);
+        stage_hi = stage_hi.max(p_hi);
+    }
+    if stage_lo > stage_hi {
+        return Vec::new();
+    }
+    let mut ops = Vec::new();
+    let mut w = stage_lo;
+    while w <= stage_hi {
+        let s_lo = w;
+        let s_hi = (w + step - 1).min(stage_hi);
+        for (prefab, origin, rot) in placements {
+            let ts = rot.apply_size(prefab.size());
+            if ts.contains(&0) {
+                continue;
+            }
+            let p_lo = i64::from(origin.0[a]);
+            let p_hi = p_lo + i64::from(ts[a]) - 1;
+            let i_lo = p_lo.max(s_lo);
+            let i_hi = p_hi.min(s_hi);
+            if i_lo > i_hi {
+                continue;
+            }
+            let mut rlo = [0i32; 3];
+            let mut rhi = [0, 1, 2].map(|k| (ts[k] - 1) as i32);
+            rlo[a] = (i_lo - p_lo) as i32;
+            rhi[a] = (i_hi - p_lo) as i32;
+            ops.push(Op::Stamp {
+                prefab: prefab.id(),
+                origin: *origin,
+                rot: *rot,
+                policy,
+                region: Some((rlo, rhi)),
+            });
+        }
+        w += step;
+    }
+    ops
+}
+
+/// Pure demolition planner (ADR-0067): the reverse of [`reveal`] with [`StampPolicy::Erase`],
+/// erasing from the far end of `axis` back to the base in reverse placement order.
+pub fn demolish(placements: &[(Arc<Prefab>, VoxelCoord, Rot)], slab: u32, axis: Axis) -> Vec<Op> {
+    let mut ops = reveal(placements, slab, axis, StampPolicy::Erase);
+    ops.reverse();
+    ops
 }
 
 /// The inclusive voxel box `lo..=hi` a prefab of `size` covers with its minimum corner at

@@ -61,7 +61,7 @@ pub mod regions;
 pub mod scatter;
 mod shape;
 mod source;
-mod stamp;
+pub mod stamp;
 mod store;
 pub mod stream;
 mod support;
@@ -128,7 +128,7 @@ pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
 pub use shape::Shape;
 pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
-pub use stamp::StampPolicy;
+pub use stamp::{StampPolicy, demolish, reveal};
 pub use store::{World, WorldStats};
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]

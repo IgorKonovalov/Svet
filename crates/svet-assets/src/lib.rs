@@ -47,7 +47,7 @@ pub use rig::{Rig, RigError};
 pub use rows::{
     DEFAULT_EMISSION_FACTOR, PaletteRows, palette_row, resolve_existing, srgb_to_linear,
 };
-pub use scene::{SceneError, SceneOptions, VoxScene};
+pub use scene::{SceneError, SceneOptions, Stage, VoxScene};
 pub use vox::{VoxError, VoxFile, VoxModel};
 pub use voxtext::{VoxText, VoxTextError};
 pub use write::encode;

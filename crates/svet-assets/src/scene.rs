@@ -155,6 +155,17 @@ impl Frame {
     }
 }
 
+/// One ordered construction stage of a [`VoxScene`] (ADR-0067): its display name (from a
+/// `LAYR` chunk, a `stage <n>` group node, or `"stage 0"` for a single-stage fallback) and the
+/// indices into [`VoxScene::placements`] belonging to it, in walk order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Stage {
+    /// Display name of this stage.
+    pub name: String,
+    /// Indices into [`VoxScene::placements`] belonging to this stage.
+    pub placements: Vec<usize>,
+}
+
 /// A `.vox` scene for the world: one prefab per placed model (and per mirrored model), and the
 /// placements, each the prefab's index, the minimum corner of its turned box and the turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +177,10 @@ pub struct VoxScene {
     /// Each layer that holds a placement, by ascending layer id: its name (`layer <id>` when
     /// it has none) and the indices into `placements` of the placements under it.
     pub layers: Vec<(String, Vec<usize>)>,
+    /// Ordered construction stages (ADR-0067): visible `LAYR` layers in ascending layer-id
+    /// order when placements span multiple visible layers, else `stage <n>` groups in
+    /// ascending numeric order, else a single stage containing all placements.
+    pub stages: Vec<Stage>,
     /// The inclusive voxel box every placement fits in; `([0; 3], [-1; 3])` with none.
     pub bounds: ([i32; 3], [i32; 3]),
 }
@@ -176,6 +191,23 @@ struct Found {
     translation: [i32; 3],
     frame: Frame,
     layer: Option<i32>,
+    stage_group: Option<(u32, String)>,
+}
+
+/// Parses a node `_name` of the form `stage <n>` or `stage <n> ...` (case-insensitive prefix,
+/// unsigned decimal stage number).
+fn parse_stage_group(name: &str) -> Option<(u32, String)> {
+    let trimmed = name.trim();
+    let prefix = trimmed.get(..5)?;
+    if !prefix.eq_ignore_ascii_case("stage") {
+        return None;
+    }
+    let after = trimmed.get(5..)?;
+    if !after.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let num: u32 = after.split_whitespace().next()?.parse().ok()?;
+    Some((num, trimmed.to_owned()))
 }
 
 impl VoxScene {
@@ -192,6 +224,8 @@ impl VoxScene {
         let mut by_model: BTreeMap<(usize, bool), usize> = BTreeMap::new();
         let mut placements = Vec::with_capacity(found.len());
         let mut layers: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+        let mut stage_groups: BTreeMap<u32, (String, Vec<usize>)> = BTreeMap::new();
+        let mut ungrouped: Vec<usize> = Vec::new();
         let mut bounds: Option<([i32; 3], [i32; 3])> = None;
         let mut total_non_skip = 0u64;
         for f in found {
@@ -238,6 +272,15 @@ impl VoxScene {
             if let Some(l) = f.layer {
                 layers.entry(l).or_default().push(placements.len());
             }
+            if let Some((n, name)) = f.stage_group {
+                stage_groups
+                    .entry(n)
+                    .or_insert_with(|| (name, Vec::new()))
+                    .1
+                    .push(placements.len());
+            } else {
+                ungrouped.push(placements.len());
+            }
             if !turned.contains(&0) {
                 bounds = Some(match bounds {
                     None => (origin, hi),
@@ -257,7 +300,7 @@ impl VoxScene {
                 what: "scene bounds span overflows i32",
             }));
         }
-        let layers = layers
+        let layers: Vec<(String, Vec<usize>)> = layers
             .into_iter()
             .map(|(l, v)| {
                 let name = file
@@ -269,10 +312,46 @@ impl VoxScene {
                 (name, v)
             })
             .collect();
+        let stages = if layers.len() > 1 {
+            layers
+                .iter()
+                .map(|(name, idxs)| Stage {
+                    name: name.clone(),
+                    placements: idxs.clone(),
+                })
+                .collect()
+        } else if !stage_groups.is_empty() {
+            let mut out: Vec<Stage> = stage_groups
+                .into_values()
+                .map(|(name, idxs)| Stage {
+                    name,
+                    placements: idxs,
+                })
+                .collect();
+            if !ungrouped.is_empty() {
+                out.push(Stage {
+                    name: "other".to_owned(),
+                    placements: ungrouped,
+                });
+            }
+            out
+        } else if !placements.is_empty() {
+            let name = layers
+                .first()
+                .map(|(n, _)| n.clone())
+                .unwrap_or_else(|| "stage 0".to_owned());
+            vec![Stage {
+                name,
+                placements: (0..placements.len()).collect(),
+            }]
+        } else {
+            Vec::new()
+        };
         Ok(Self {
             prefabs,
             placements,
             layers,
+            stages,
             bounds: bounds.unwrap_or(([0; 3], [-1; 3])),
         })
     }
@@ -289,6 +368,30 @@ impl VoxScene {
     /// its own then the turn; its origin is the minimum corner of its turned box. Integer
     /// arithmetic throughout; four quarter turns are none.
     pub fn placed_at(&self, by: [i32; 3], quarters: u8) -> Vec<(Arc<Prefab>, VoxelCoord, Rot)> {
+        self.placed_indices(0..self.placements.len(), by, quarters)
+    }
+
+    /// The placements of stage `stage_idx` turned `quarters` quarter turns about +z about
+    /// the whole scene's minimum corner and moved by `by` voxels, aligning with
+    /// [`VoxScene::placed_at`]. Returns an empty list if `stage_idx` is out of range.
+    pub fn stage_placed_at(
+        &self,
+        stage_idx: usize,
+        by: [i32; 3],
+        quarters: u8,
+    ) -> Vec<(Arc<Prefab>, VoxelCoord, Rot)> {
+        let Some(stage) = self.stages.get(stage_idx) else {
+            return Vec::new();
+        };
+        self.placed_indices(stage.placements.iter().copied(), by, quarters)
+    }
+
+    fn placed_indices(
+        &self,
+        indices: impl IntoIterator<Item = usize>,
+        by: [i32; 3],
+        quarters: u8,
+    ) -> Vec<(Arc<Prefab>, VoxelCoord, Rot)> {
         let mut turn = Rot::IDENTITY;
         for _ in 0..quarters % 4 {
             turn = turn.then(Rot::Z90);
@@ -296,9 +399,10 @@ impl VoxScene {
         let (lo, hi) = (self.bounds.0.map(i64::from), self.bounds.1.map(i64::from));
         // The turned box's minimum relative to the minimum corner, so it comes back to it.
         let back = turn_min_i64(turn, [0; 3], [0, 1, 2].map(|k| hi[k] - lo[k]));
-        self.placements
-            .iter()
-            .map(|&(i, o, r)| {
+        indices
+            .into_iter()
+            .map(|idx| {
+                let (i, o, r) = self.placements[idx];
                 let size = r.apply_size(self.prefabs[i].size());
                 let a = [0, 1, 2].map(|k| i64::from(o.0[k]) - lo[k]);
                 let b = [0, 1, 2].map(|k| a[k] + i64::from(size[k]) - 1);
@@ -512,6 +616,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                 translation: [0; 3],
                 frame: Frame::IDENTITY,
                 layer: None,
+                stage_group: None,
             });
         }
         return Ok(out);
@@ -521,11 +626,19 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
     let counts = file.check_graph()?;
     let places = |c: &u32| counts.get(c).is_some_and(|&n| n > 0);
     let hidden_layer = |l: i32| file.layers.get(&l).is_some_and(|x| x.hidden);
-    let mut stack = vec![(0u32, [0i64; 3], Frame::IDENTITY, None::<i32>)];
-    while let Some((id, t, frame, layer)) = stack.pop() {
+    let mut stack = vec![(
+        0u32,
+        [0i64; 3],
+        Frame::IDENTITY,
+        None::<i32>,
+        None::<(u32, String)>,
+    )];
+    while let Some((id, t, frame, layer, stage_group)) = stack.pop() {
         if honor_hidden && file.hidden.contains(&id) {
             continue;
         }
+        let stage_group =
+            stage_group.or_else(|| file.names.get(&id).and_then(|n| parse_stage_group(n)));
         match &file.nodes[&id] {
             Node::Transform {
                 child,
@@ -557,7 +670,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                     }
                 }
                 let own = Frame::of_node(file, id, *rot);
-                stack.push((*child, sum, own.then(frame), layer));
+                stack.push((*child, sum, own.then(frame), layer, stage_group));
             }
             Node::Group { children } => {
                 stack.extend(
@@ -565,7 +678,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                         .iter()
                         .rev()
                         .filter(|c| places(c))
-                        .map(|&c| (c, t, frame, layer)),
+                        .map(|&c| (c, t, frame, layer, stage_group.clone())),
                 );
             }
             Node::Shape { models } => {
@@ -583,6 +696,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                         translation,
                         frame,
                         layer,
+                        stage_group: stage_group.clone(),
                     });
                 }
             }

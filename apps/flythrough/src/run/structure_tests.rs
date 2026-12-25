@@ -251,6 +251,7 @@ fn scene_of(prefabs: Vec<Prefab>, placements: Vec<(usize, [i32; 3], Rot)>) -> Vo
             .map(|(i, o, r)| (i, VoxelCoord(o), r))
             .collect(),
         layers: Vec::new(),
+        stages: Vec::new(),
         bounds: ([0; 3], hi),
     }
 }

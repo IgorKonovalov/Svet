@@ -47,6 +47,7 @@ fn empty_scene(size: [i32; 3]) -> VoxScene {
         prefabs: Vec::new(),
         placements: Vec::new(),
         layers: Vec::new(),
+        stages: Vec::new(),
         bounds: ([0; 3], size.map(|v| v - 1)),
     }
 }

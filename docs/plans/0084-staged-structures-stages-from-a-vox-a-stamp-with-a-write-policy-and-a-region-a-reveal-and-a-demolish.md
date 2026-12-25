@@ -79,13 +79,14 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 | phase | owner | state |
 |---|---|---|
 | 1: `StampPolicy`, `region`, wire kind `11` & `StampedSource` fixes | dev | done (`cargo bench` deferred for gaming mode) |
-| 2: `.vox` `LAYR` stages & pure `reveal`/`demolish` planners | dev | not started |
+| 2: `.vox` `LAYR` stages & pure `reveal`/`demolish` planners | dev | done |
 | 3: Staged structures, `foundation`, `reveal` & `demolish` in `flythrough` | dev | not started |
 | 4: Owner Linux window on hillside `reveal` & `demolish` | human | not started |
 
 ### Notes
 
 - Phase 1: extracted `crates/svet-world/src/edit_rows.rs` (`OpRows`/`Slab`) so `edit.rs` sits at `1,032` lines (`< 1,150`); added `Prefab::with_id_for_test` behind `bench-internals`/`test-support` (plus `svet-world/test-support` dev-dep in `crates/svet-net/Cargo.toml`) to test colliding-ID rejection across `PrefabRegistry`, `Server` and `Client`; updated workspace `Op::Stamp` / `EditResult` callers across `svet-net`, `svet-dst`, `svet-script-wasm` and `apps/flythrough`; `cargo bench -p svet-world --bench stamp` (`prefab64_mixed_into_air`) compiled and queued until post-gaming lock release.
+- Phase 2: exposed `pub mod stamp` (`svet_world::stamp::Axis` avoids root collision with `svet_app::Axis`) with root re-exports `svet_world::{StampPolicy, reveal, demolish}`, plus `svet_assets::{Stage, VoxScene::stages, VoxScene::stage_placed_at}`; updated `scripts/check-surface.mjs` pins (`svet-world` +3, `svet-assets` +1) and two `VoxScene` struct literals in `apps/flythrough/src/run/`.
 
 ### Close triggers
 

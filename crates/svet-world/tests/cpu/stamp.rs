@@ -1576,3 +1576,138 @@ fn stamp_rotated_region_writes_exact_slab_slices() {
         assert_eq!(empty, EditResult::default());
     }
 }
+
+/// Plan 0084 Phase 2: `reveal(..., slab: 1, Axis::Z, IntoAir)` matches a single whole-stage
+/// `IntoAir` stamp to a pinned cross-platform world hash, and `demolish` restores pre-build
+/// world hashes while preserving player-placed rock columns.
+#[test]
+fn reveal_matches_whole_stage_pinned_hash_and_demolish_preserves_player_rock() {
+    use svet_world::stamp::Axis;
+
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Terrain: z < 6 is rock (material 3), z >= 6 is AIR.
+    let terrain = FnSource(|[_, _, z]: [i32; 3]| if z < 6 { 3 } else { AIR });
+    let make_world = || World::generate(extent, &terrain, &test_table()).into_writer();
+
+    // Two-part stage: a stone nave (8x6x10) and a rotated side tower (4x6x14) slightly
+    // embedded into z=4..6 so `IntoAir` skips the buried rock base while building above it.
+    let nave = Arc::new(Prefab::from_fn([8, 6, 10], |[x, y, z]| {
+        if z == 0 || z == 9 || x == 0 || x == 7 || y == 0 || y == 5 {
+            Some(2)
+        } else {
+            None
+        }
+    }));
+    let tower = Arc::new(Prefab::from_fn([4, 6, 14], |[x, y, z]| {
+        if z == 13 {
+            Some(4)
+        } else if x == 0 || x == 3 || y == 0 || y == 5 {
+            Some(5)
+        } else {
+            None
+        }
+    }));
+    let placements = vec![
+        (Arc::clone(&nave), VoxelCoord([10, 10, 4]), Rot::IDENTITY),
+        (Arc::clone(&tower), VoxelCoord([18, 11, 4]), Rot::Z90),
+    ];
+
+    let mut reg = PrefabRegistry::new();
+    reg.register(Arc::clone(&nave)).unwrap();
+    reg.register(Arc::clone(&tower)).unwrap();
+
+    // Reference: single whole-stage `IntoAir` stamps.
+    let (mut w_ref, _r_ref) = make_world();
+    let world_ref = Arc::clone(w_ref.world());
+    let pre_build_hash = world_ref.voxel_hash();
+    for (p, o, r) in &placements {
+        w_ref
+            .stamp_with(p, *o, *r, StampPolicy::IntoAir, None)
+            .unwrap();
+    }
+    let built_hash = world_ref.voxel_hash();
+    assert_ne!(built_hash, pre_build_hash);
+
+    // Reveal slab by slab (`slab = 1`, `Axis::Z`, `IntoAir`): 14 Z slabs total (z=4..=17).
+    let ops = reveal(&placements, 1, Axis::Z, StampPolicy::IntoAir);
+    assert_eq!(ops.len(), 10 + 14, "nave spans 10 Z slabs, tower spans 14");
+
+    let (mut w_rev, _r_rev) = make_world();
+    let world_rev = Arc::clone(w_rev.world());
+    for op in &ops {
+        op.apply(&mut w_rev, &reg).unwrap();
+    }
+    assert_eq!(world_rev.voxel_hash(), built_hash);
+    // Pinned cross-platform world hashes (FNV-1a over canonical chunks).
+    const PINNED_PRE_BUILD: u64 = 0x2db1_7fb1_2ff7_e495;
+    const PINNED_BUILT: u64 = 0xf2fc_2aac_d8c1_ee95;
+    assert_eq!(pre_build_hash, PINNED_PRE_BUILD);
+    assert_eq!(built_hash, PINNED_BUILT);
+
+    // Also verify `Axis::X` and `Axis::Y` with thicker slabs match `built_hash`.
+    for (axis, slab) in [(Axis::X, 2), (Axis::Y, 3), (Axis::Z, 4)] {
+        let (mut w_ax, _r_ax) = make_world();
+        for op in reveal(&placements, slab, axis, StampPolicy::IntoAir) {
+            op.apply(&mut w_ax, &reg).unwrap();
+        }
+        assert_eq!(
+            w_ax.world().voxel_hash(),
+            built_hash,
+            "{axis:?} slab={slab}"
+        );
+    }
+
+    // Demolish clean build restores exact pre-build world hash.
+    let demo_ops = demolish(&placements, 1, Axis::Z);
+    assert_eq!(demo_ops.len(), ops.len());
+    for op in &demo_ops {
+        op.apply(&mut w_rev, &reg).unwrap();
+    }
+    assert_eq!(world_rev.voxel_hash(), pre_build_hash);
+
+    // Build again, then have a player place a rock (material 3) column right through the nave
+    // wall and interior; `demolish` clears the structure while preserving the player column
+    // and the original terrain beneath it.
+    let (mut w_col, _r_col) = make_world();
+    let world_col = Arc::clone(w_col.world());
+    for op in &ops {
+        op.apply(&mut w_col, &reg).unwrap();
+    }
+    // Player replaces a column at [10, 12, 6..18] (cutting through nave wall at x=10, z=6..14
+    // and rising above it) with rock (material 3).
+    w_col
+        .apply(&EditOp::box_(
+            Fixed3([10 * FIXED_ONE, 12 * FIXED_ONE, 6 * FIXED_ONE]),
+            Fixed3([11 * FIXED_ONE, 13 * FIXED_ONE, 18 * FIXED_ONE]),
+            Mode::Replace { from: 2, to: 3 },
+        ))
+        .unwrap();
+    w_col
+        .apply(&EditOp::box_(
+            Fixed3([10 * FIXED_ONE, 12 * FIXED_ONE, 6 * FIXED_ONE]),
+            Fixed3([11 * FIXED_ONE, 13 * FIXED_ONE, 18 * FIXED_ONE]),
+            Mode::Fill(3),
+        ))
+        .unwrap();
+
+    // Reference world: terrain + only the player rock column (no structure).
+    let (mut w_expect, _r_expect) = make_world();
+    w_expect
+        .apply(&EditOp::box_(
+            Fixed3([10 * FIXED_ONE, 12 * FIXED_ONE, 6 * FIXED_ONE]),
+            Fixed3([11 * FIXED_ONE, 13 * FIXED_ONE, 18 * FIXED_ONE]),
+            Mode::Fill(3),
+        ))
+        .unwrap();
+    let expect_with_column = w_expect.world().voxel_hash();
+
+    for op in &demo_ops {
+        op.apply(&mut w_col, &reg).unwrap();
+    }
+    assert_eq!(world_col.voxel_hash(), expect_with_column);
+    for z in 6..18 {
+        assert_eq!(world_col.material_at([10, 12, z]), Some(3));
+    }
+    assert_eq!(world_col.material_at([10, 10, 7]), Some(AIR));
+    assert_eq!(world_col.material_at([10, 10, 5]), Some(3));
+}
