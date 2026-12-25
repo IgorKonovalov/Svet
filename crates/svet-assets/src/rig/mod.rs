@@ -25,10 +25,12 @@
 //!   part's model voxels); `parent <part>` and `at x y z` (the pivot's rest place from the
 //!   parent's pivot, in the parent's model voxels, or from the root in the part's own for a part
 //!   with no parent); `detail 1|2|4` (default 1). A parent may be declared later in the file.
-//! - **`key <tick> <part>`** then any of `rot <x|y|z> <whole degrees>` and `move x y z` (an
-//!   offset from the rest place, in the parent's model voxels as `at`). Several `rot` compose in
-//!   the order written: the product `r1 * r2 * ...`, each later turn about the axes the earlier
-//!   ones turned. A key belongs to the clip above it; one part's keys rise in tick.
+//! - **`key <tick> <part>`** then any of `rot <x|y|z> <whole degrees>`, `move x y z` (an
+//!   offset from the rest place, in the parent's model voxels as `at`), and `scale u` or
+//!   `scale x y z` (per-axis scale in `[0.25, 4]`, replacing the rest scale of 1, ADR-0064).
+//!   Several `rot` compose in the order written: the product `r1 * r2 * ...`, each later turn
+//!   about the axes the earlier ones turned. A key belongs to the clip above it; one part's keys
+//!   rise in tick.
 //! - **`body ground radius R height H [step S]`** or **`body surface radius R [reach A]`**, at
 //!   most one: the body a mover gives the model (a ground body for the character controller,
 //!   a surface body for the surface mover, ADR-0062), in the root part's model voxels.
@@ -37,6 +39,12 @@
 //! - **`clip <name> ticks <n> [loop] [stride D]`**: `stride` is the distance one cycle of the
 //!   clip carries the body, in the root part's model voxels, at least 0 (0, the default, is
 //!   in place).
+//! - **`variant <name>`** (up to `MAX_VARIANTS - 1` = 15 non-base variants; `base` is reserved
+//!   for variant `0`, ADR-0068), followed by any of:
+//!   - **`hide <part>`**: hides `part` while keeping its pose and GPU slot;
+//!   - **`swap <part> (node <name> | model <index>) [pivot x y z]`**: replaces `part`'s volume
+//!     with an alternate from the `.vox` (inheriting `part`'s pivot when `pivot` is omitted);
+//!   - **`remap <from> <to>`**: remaps material row `<from>` to `<to>` across every part.
 //! - **Lengths** are decimals that are whole multiples of 1/256 (`1.5`, `-0.25`, `0.00390625`).
 //!   At build a length in model voxels becomes 1/256 world voxel by dividing by the detail,
 //!   rounded half away from zero.
@@ -170,6 +178,8 @@ pub struct RigKey {
     pub rots: Vec<(Axis, i32)>,
     /// The offset from the rest place, in 1/256 of the parent's model voxel as [`RigPart::at`].
     pub moved: [i32; 3],
+    /// Per-axis scale in 1/256 (`SCALE_ONE` = 256, `64..=1024`; ADR-0064).
+    pub scale: [u16; 3],
     /// Where the line was written.
     pub line: Line,
 }
@@ -238,6 +248,55 @@ pub enum RigBody {
     },
 }
 
+/// A `hide` line inside a `variant` block.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RigHide {
+    /// The part name to hide.
+    pub part: String,
+    /// Where the line was written.
+    pub line: Line,
+}
+
+/// A `swap` line inside a `variant` block: replaces a part's volume with an alternate from the
+/// `.vox` file, optionally overriding its local pivot.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RigSwap {
+    /// The part name to swap.
+    pub part: String,
+    /// Where the alternate's voxels come from.
+    pub source: VoxSource,
+    /// Alternate local pivot in 1/256 model voxel; `None` inherits the part's own pivot.
+    pub pivot: Option<[i32; 3]>,
+    /// Where the line was written.
+    pub line: Line,
+}
+
+/// A `remap` line inside a `variant` block: replaces one material row with another.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RigRemap {
+    /// The source material name.
+    pub from: String,
+    /// The replacement material name.
+    pub to: String,
+    /// Where the line was written.
+    pub line: Line,
+}
+
+/// A `variant` block (ADR-0068): hidden parts, volume swaps and material remaps.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RigVariant {
+    /// The variant's name (never `"base"`).
+    pub name: String,
+    /// Parts hidden in this variant, in file order.
+    pub hides: Vec<RigHide>,
+    /// Part volume swaps in this variant, in file order.
+    pub swaps: Vec<RigSwap>,
+    /// Material remaps in this variant, in file order.
+    pub remaps: Vec<RigRemap>,
+    /// Where the `variant` line was written.
+    pub line: Line,
+}
+
 /// A parsed rig: every statement as written, checked for names and order but not yet against
 /// the `.vox` file.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -252,6 +311,8 @@ pub struct Rig {
     pub parts: Vec<RigPart>,
     /// The `body` line, if any.
     pub body: Option<RigBodyLine>,
+    /// The non-base variants (`1..=variants.len()`), in file order.
+    pub variants: Vec<RigVariant>,
     /// The clips, in file order.
     pub clips: Vec<RigClip>,
 }
@@ -259,10 +320,13 @@ pub struct Rig {
 /// A rig built against its `.vox` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RigModel {
-    /// The parts, parents before children (file order otherwise).
+    /// The parts, parents before children (file order otherwise), with any declared variants.
     pub model: Model,
     /// The part names in the model's order.
     pub part_names: Vec<String>,
+    /// The non-base variant names in variant order (`variant_names[i]` is variant `(i + 1) as u8`;
+    /// variant `0` is always `"base"`).
+    pub variant_names: Vec<String>,
     /// The rest layout: each part's rest place from its parent in [`svet_entity::PartPose::t`],
     /// rotations the identity, the root at the origin. The `rest` argument of
     /// [`svet_entity::sample`].
@@ -271,6 +335,30 @@ pub struct RigModel {
     pub clips: Vec<(String, Clip)>,
     /// The `body` line in 1/256 world voxel, by the root part's detail.
     pub body: Option<RigBody>,
+}
+
+impl RigModel {
+    /// Variant index for `name`: `"base"` returns `Some(0)`, declared variants return
+    /// `Some(1..=variant_names.len())`.
+    pub fn variant_index(&self, name: &str) -> Option<u8> {
+        if name == "base" {
+            return Some(0);
+        }
+        self.variant_names
+            .iter()
+            .position(|v| v == name)
+            .map(|i| (i + 1) as u8)
+    }
+
+    /// Variant name for `index`: `0` returns `Some("base")`, declared variants return their name.
+    pub fn variant_name(&self, index: u8) -> Option<&str> {
+        if index == 0 {
+            return Some("base");
+        }
+        self.variant_names
+            .get(usize::from(index - 1))
+            .map(String::as_str)
+    }
 }
 
 /// Ticks per second when the rig names no `rate`.

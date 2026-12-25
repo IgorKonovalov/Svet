@@ -159,6 +159,8 @@ pub enum Act {
     ClipPause,
     /// Selects a named clip on the active entity (Plan 0170 Phase 3 / 0169 UX tweak).
     ClipSelect,
+    /// Cycles or selects a named variant on the active entity (ADR-0068).
+    VariantSelect,
     /// Plays a knock at the dig point.
     Knock,
     /// Plays a looping pulse.
@@ -519,6 +521,15 @@ pub static ACTIONS: &[Action] = &[
             current.unwrap_or("none").to_owned()
         }),
         act: Act::ClipSelect,
+        needs: Some(Needs::Placed),
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "variant",
+        group: Group::Entities,
+        mode: Some(|m, _| m.walkers.active_variant_name().unwrap_or("base").to_owned()),
+        act: Act::VariantSelect,
         needs: Some(Needs::Placed),
         range: None,
     },

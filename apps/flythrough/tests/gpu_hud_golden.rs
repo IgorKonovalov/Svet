@@ -384,8 +384,8 @@ fn menu_over_the_carved_view() {
 }
 
 /// Plan 0077 Phase 7 done-when 6: `chooser.png`, the chooser (the menu's entities page) over
-/// the carved view at scale 1 with both library entries' icons (the showcase's table with
-/// the walker's rows, so the spider builds), placed at the window's top-left; and `belt.png`,
+/// the carved view at scale 1 with every library entry's icon (the showcase's table with the
+/// walker's rows, so all default rigs build), placed at the window's top-left; and `belt.png`,
 /// the belt in placement mode at slot 1 with its icons in the slots and slot 1's frame
 /// yellow, the grid's 40 x 22 cells (the belt cut at the window's right edge). Pixel exact
 /// against goldens blessed on lavapipe.
@@ -398,13 +398,15 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     m.walkers = entities::Walkers::default().with_library(lib);
-    assert_eq!(m.walkers.poll_viewer(0.0, &table), None, "both build");
+    let expected = m.walkers.library.entries.len();
+    assert!(expected >= 2, "the default library is populated");
+    assert_eq!(m.walkers.poll_viewer(0.0, &table), None, "all build");
     m.walkers.refresh_icons(&table);
     m.walkers.icons.wait();
     let order = m.walkers.library.order();
     m.walkers.belt.fill(&order, &[]);
     let pixels: Vec<(u32, Vec<u8>)> = m.walkers.icons.uploads().collect();
-    assert_eq!(pixels.len(), 2, "both icons");
+    assert_eq!(pixels.len(), expected, "an icon per library entry");
     let grid = ((WIDTH / CELL) as usize, (HEIGHT / CELL) as usize);
 
     let mut menu = Menu::default();
@@ -419,7 +421,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
         &mut page_colors,
         &mut page_paint,
     );
-    assert_eq!(page_paint.tiles.len(), 2, "a tile per entry");
+    assert_eq!(page_paint.tiles.len(), expected, "a tile per entry");
     let panel = Panel {
         scale: 1,
         col: 0,
@@ -452,8 +454,8 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     );
     assert_eq!(
         paint.tiles.len(),
-        2,
-        "the two filled slots show their icons"
+        expected,
+        "every filled slot shows its icon"
     );
     let belt = MenuText {
         text: &belt_text,

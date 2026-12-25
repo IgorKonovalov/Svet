@@ -27,6 +27,13 @@ fn the_belt_holds_a_structure() {
         .entries
         .iter()
         .position(|e| e.name == "walker");
+    let slime = run
+        .modes
+        .walkers
+        .library
+        .entries
+        .iter()
+        .position(|e| e.name == "slime");
     let spider = run
         .modes
         .walkers
@@ -38,9 +45,10 @@ fn the_belt_holds_a_structure() {
     run.fill_belt();
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        b.slots[..5],
+        b.slots[..6],
         [
             walker.map(Item::Entity),
+            slime.map(Item::Entity),
             spider.map(Item::Entity),
             Some(Item::Structure(chapel)),
             Some(Item::Structure(castle)),
@@ -49,12 +57,12 @@ fn the_belt_holds_a_structure() {
     );
 
     look(&mut run, EYE, -40.0);
-    for _ in 0..3 {
+    for _ in 0..4 {
         frame_keys(&mut run, &wheel_down());
     }
     let w = &mut run.modes.walkers;
     assert!(w.belt.on);
-    assert_eq!((w.belt.selected, w.belt.structure()), (2, Some(chapel)));
+    assert_eq!((w.belt.selected, w.belt.structure()), (3, Some(chapel)));
     let f = w.frame.as_ref().expect("the chapel's frame");
     assert_eq!(f.model.parts().len(), 13);
     let id = f.id;
@@ -105,7 +113,7 @@ fn the_belt_holds_a_structure() {
     frame_keys(&mut run, &pressed(KeyCode::Digit7));
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        (b.slots[3], b.slots[6]),
+        (b.slots[4], b.slots[6]),
         (None, Some(Item::Structure(castle)))
     );
     assert_eq!(run.menu.page(), Some(PageId::Structures));
@@ -118,7 +126,7 @@ fn the_belt_holds_a_structure() {
     assert!(!run.menu.is_open());
     let b = &run.modes.walkers.belt;
     assert!(b.on);
-    assert_eq!((b.selected, b.structure()), (2, Some(chapel)));
+    assert_eq!((b.selected, b.structure()), (3, Some(chapel)));
     assert!(run.modes.walkers.frame.is_some());
 
     run.act(crate::toggles::Act::StructurePicker);
@@ -149,7 +157,7 @@ fn a_structure_stands_by_the_box_rule() {
     let mut run = structure_run();
     let chapel = structure(&run, "chapel");
     look(&mut run, EYE, -40.0);
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     assert_eq!(run.modes.walkers.belt.structure(), Some(chapel));
     let hit = floor_hit_x().floor() as i32;
     let corner = |run: &Run| run.modes.walkers.frame.as_ref().expect("a frame").corner;
@@ -260,7 +268,7 @@ fn the_snap_key_frees_the_ghost() {
     use crate::hud::HudRow;
     let mut run = structure_run();
     look(&mut run, EYE, 20.0);
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     let corner = |run: &Run| run.modes.walkers.frame.as_ref().expect("a frame").corner;
     let ground = chapel_corner(&run, belt::Snap::Ground);
     let free = chapel_corner(&run, belt::Snap::Free);
@@ -317,7 +325,7 @@ fn a_key_places_as_the_click_does() {
     let place = |input: &Input| {
         let mut run = structure_run();
         look(&mut run, EYE, -40.0);
-        enter_slot(&mut run, 2);
+        enter_slot(&mut run, 3);
         frame_keys(&mut run, input);
         run.tick_server();
         assert!(run.modes.walkers.belt.on && run.modes.walkers.frame.is_some());
@@ -395,7 +403,7 @@ fn a_placed_structure_is_logged_stamps() {
     let mut run = structure_run();
     let chapel = structure(&run, "chapel");
     look(&mut run, EYE, -40.0);
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     let c = run.modes.walkers.frame.as_ref().expect("a frame").corner;
     frame_keys(&mut run, &click());
     run.tick_server();
@@ -462,7 +470,7 @@ fn a_placed_structure_is_logged_stamps() {
     let mut off = structure_run();
     off.modes.clear_box = false;
     look(&mut off, EYE, -40.0);
-    enter_slot(&mut off, 2);
+    enter_slot(&mut off, 3);
     frame_keys(&mut off, &click());
     off.tick_server();
     assert_eq!(stamps(&off), want[1..]);
@@ -495,7 +503,7 @@ fn the_belt_names_a_structure() {
             colors,
         )
     };
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     let (name, slots, _) = draw(&run);
     assert_eq!(name, "chapel  4.8 x 3.2 x 4.0 m");
     let x0 = (80 - belt::BELT_COLS) / 2;
@@ -505,10 +513,10 @@ fn the_belt_names_a_structure() {
             .to_owned()
     };
     assert_eq!(
-        (cell(2), cell(3)),
+        (cell(3), cell(4)),
         ("chapel".to_owned(), "castle".to_owned())
     );
-    // The chapel's icon, once made, in slot 3's tile after the entities'.
+    // The chapel's icon, once made, in slot 4's tile after the entities'.
     run.modes.walkers.icons.wait();
     let tile = belt::tile_of(&run.modes, Item::Structure(structure(&run, "chapel")));
     assert!(run.modes.walkers.icons.ready(tile));
@@ -522,7 +530,7 @@ fn the_belt_names_a_structure() {
         crate::hud::BANNER_MS,
         &mut paint,
     );
-    let col = (x0 + 2 * belt::SLOT_COLS + 2) as u32;
+    let col = (x0 + 3 * belt::SLOT_COLS + 2) as u32;
     assert!(
         paint
             .tiles
@@ -533,7 +541,7 @@ fn the_belt_names_a_structure() {
     );
     run.modes.structure_scale = 2;
     assert_eq!(draw(&run).0, "chapel  9.6 x 6.4 x 8.0 m  x2");
-    frame_keys(&mut run, &pressed(KeyCode::Digit4));
+    frame_keys(&mut run, &pressed(KeyCode::Digit5));
     let (name, _, colors) = draw(&run);
     assert_eq!(name, "castle: building");
     assert_eq!(colors[45 - BELT_ROWS], svet_render::hud::HudColor::Gray);
@@ -544,7 +552,7 @@ fn the_belt_names_a_structure() {
 #[test]
 fn escape_leaves_a_structure_slot() {
     let mut run = structure_run();
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     let id = run.modes.walkers.frame.as_ref().expect("a frame").id;
     let (_, exit) = run.key_step(&pressed(KeyCode::Escape));
     assert_eq!(exit, None);

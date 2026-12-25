@@ -431,6 +431,7 @@ fn twenty_eight_part_and_socket_match_unculled_hits_outlines_and_sun_shadows() {
             local: PartPose {
                 t: [0, 0, 5 * 256],
                 q: Quat::IDENTITY,
+                ..PartPose::default()
             },
         }),
     )
