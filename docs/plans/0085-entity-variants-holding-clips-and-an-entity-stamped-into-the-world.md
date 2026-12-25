@@ -95,7 +95,7 @@ pub struct Variant {
 
 - **Public API changed:** `svet_entity::{Alternate, Variant, MAX_ALTERNATES, MAX_VARIANTS, Model::with_variants, EntitySet::set_variant, Playback::ended}`, `svet_runtime::MirrorPool::new` (`queue` arg dropped)
 - **Budget readings:** RTX 3080 1080p 64-spider ABBA `gpu:hit` p50 `damaged 1.533 ms` vs `base 1.574 ms` (`-0.041 ms` / `-2.6 %`, `march GPU 4.254 vs 4.303 ms`, `gpu:light 0.075 vs 0.075 ms`, `perf-lock.sh exclusive`, loaded indicative, 2026-12-25); `spider` pool variant overhead `+29,280 B` (`+28.6 KiB`); `EntityMirror::bytes()` `+0 B` (`33,849,344 B`)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `153f2d7d` (`7/7` sole tests in reach + `22/22` `ci-cheap.mjs`; post-merge `130/130` entity CPU + `7/7` RTX `svet-render::gpu_entities` + lavapipe `spider_damaged_golden` pass; release `flythrough` and `svet-editor` built carrying `0082` + `0085`)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups
