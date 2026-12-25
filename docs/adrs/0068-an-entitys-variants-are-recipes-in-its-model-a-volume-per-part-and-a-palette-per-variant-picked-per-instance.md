@@ -1,8 +1,8 @@
 # ADR-0068: An entity's variants are recipes in its model: a volume per part and a palette per variant, picked per instance by one index
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-11-16
-> **Related plan(s):** [Plan 0085](../plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)
+> **Related plan(s):** [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)
 
 ## Context
 
@@ -97,4 +97,4 @@ the flag keeps for free.
 
 ## Outcome
 
-_(Added at acceptance if Plan 0085 falsifies something above.)_
+- **2026-12-25 (Plan 0085 close):** Accepted. `EntityMirror::bytes()` stayed `33,849,344 B` (`+0 B`, `INSTANCE_WORDS = 32`, `variant_slot` in word `28` bits `24..28` and `INSTANCE_HIDDEN` in bit `31`). Adding `leg_broken`, `damaged` and `dead` variants to the 14-part `spider.rig` raised its sparse pool footprint from `101,144 B` to `130,424 B` (`+29,280 B` / `+28.6 KiB`, deduplicated across volumes whose base palette a remap touches), and 64 walking `damaged` spiders read `1.533 ms` `gpu:hit` p50 vs `1.574 ms` `base` (`-2.6%`, `march GPU` `4.254 vs 4.303 ms`) at Floor 1080p on RTX 3080 Laptop (`ec88822b`).
