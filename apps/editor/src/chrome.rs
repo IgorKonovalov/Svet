@@ -307,8 +307,11 @@ impl Chrome {
                     overlay_changed |= self.draw_viewport_pills(ui, r, &mut send);
                 } else {
                     self.overlay.last_bar_rect = None;
+                    if self.full && self.timing_hud.visible {
+                        let _ = self.draw_timing_pill(ui, r, r.min.y + 6.0);
+                    }
                 }
-                if !self.full && self.timing_hud.visible {
+                if self.timing_hud.visible {
                     let cards =
                         self.timing_hud
                             .draw(ui, r, self.placement_bar_rect, self.gizmo_rect);
@@ -331,30 +334,15 @@ impl Chrome {
         (send, px, overlay_changed)
     }
 
-    /// Draws the toggleable `egui` viewport pills over `r` (ADR-0124, Plan 0169 Phase 4b):
-    /// top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis gizmo, and bottom placement
-    /// belt bar from `roles.wheel`. (`source / profile / view` live exclusively in the top bar.)
-    fn draw_viewport_pills(
-        &mut self,
-        ui: &mut egui::Ui,
-        r: egui::Rect,
-        send: &mut Vec<String>,
-    ) -> bool {
+    /// Draws the unified top-right timing pill (`FPS | CPU | Bake | GPU | HUD`) inside `r` at
+    /// `right_top_y`, returning the next vertical anchor below it. Clicking the main readout
+    /// toggles the Timing HUD (and opens the Profiler tab outside `F11`); clicking the right-edge
+    /// `HUD` segment toggles only the floating Timing HUD.
+    fn draw_timing_pill(&mut self, ui: &mut egui::Ui, r: egui::Rect, mut right_top_y: f32) -> f32 {
         const PILL_PAD: f32 = 6.0;
         let pill_bg = egui::Color32::from_rgba_unmultiplied(16, 18, 24, 210);
         let pill_stroke =
             egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(90, 98, 115, 140));
-        let pill_frame = egui::Frame::NONE
-            .fill(pill_bg)
-            .stroke(pill_stroke)
-            .corner_radius(6.0)
-            .inner_margin(egui::Margin::symmetric(6, 2));
-
-        // 1. Unified top-right timing pill (`FPS | CPU | Bake | GPU | HUD`):
-        //    clicking the main timing readout opens the Profiler tab and toggles the Timing HUD;
-        //    clicking the right-edge `HUD` segment toggles only the floating Timing HUD without
-        //    switching bottom dock tabs. Painted as a single pill rect in `pill_rects`.
-        let mut right_top_y = r.min.y + PILL_PAD;
         if let Some(g) = &self.glance {
             let font = egui::FontId::monospace(12.0);
             let hud_font = egui::FontId::monospace(11.0);
@@ -435,9 +423,11 @@ impl Chrome {
             );
             if main_resp.clicked() {
                 self.timing_hud.visible = !self.timing_hud.visible;
-                self.model.bottom.tab = Tab::Profiler;
-                if self.layout.dock <= 0.0 {
-                    self.layout.dock = Layout::default().dock;
+                if !self.full {
+                    self.model.bottom.tab = Tab::Profiler;
+                    if self.layout.dock <= 0.0 {
+                        self.layout.dock = Layout::default().dock;
+                    }
                 }
             }
             if hud_resp.clicked() {
@@ -449,6 +439,30 @@ impl Chrome {
             self.pill_rects.push(pill_rect);
             right_top_y = pill_rect.max.y + 4.0;
         }
+        right_top_y
+    }
+
+    /// Draws the toggleable `egui` viewport pills over `r` (ADR-0124, Plan 0169 Phase 4b):
+    /// top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis gizmo, and bottom placement
+    /// belt bar from `roles.wheel`. (`source / profile / view` live exclusively in the top bar.)
+    fn draw_viewport_pills(
+        &mut self,
+        ui: &mut egui::Ui,
+        r: egui::Rect,
+        send: &mut Vec<String>,
+    ) -> bool {
+        const PILL_PAD: f32 = 6.0;
+        let pill_bg = egui::Color32::from_rgba_unmultiplied(16, 18, 24, 210);
+        let pill_stroke =
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(90, 98, 115, 140));
+        let pill_frame = egui::Frame::NONE
+            .fill(pill_bg)
+            .stroke(pill_stroke)
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(6, 2));
+
+        // 1. Unified top-right timing pill (`FPS | CPU | Bake | GPU | HUD`).
+        let mut right_top_y = self.draw_timing_pill(ui, r, r.min.y + PILL_PAD);
 
         // 3. Top-right overlay controls (Pin A, A/B Split, Top-down) right below timing pill.
         let bar_rect = egui::Rect::from_min_max(

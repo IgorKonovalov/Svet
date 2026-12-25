@@ -191,8 +191,9 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  
 
 For a lightweight live glance while flying or tweaking settings without opening the bottom dock,
 `svet-editor` includes an opt-in floating **Timing HUD** (off by default; zero polling and zero
-overhead when hidden, hidden in `F11` pure view, and respecting the `1 Hz` idle throttle when
-settled):
+overhead when hidden, persists on screen in `F11` fullscreen when enabled while keeping `F11` pure
+when hidden, draggable cards with double-click header corner reset, and respecting the `1 Hz` idle
+throttle when settled):
 
 - **Toggle:** enable via `View -> Timing HUD`, the top-right `HUD` chip beside the FPS pill, or
   the top-right FPS/CPU/Bake/GPU timing pill itself.
