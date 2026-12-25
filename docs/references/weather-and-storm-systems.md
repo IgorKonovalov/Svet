@@ -71,6 +71,14 @@ gitignored `docs/references/local/AllWeatherJS`). Numbers are the sources' own u
   `local = phase - along + 0.61 sin(0.68 cross + twist) + 0.24 sin(2.08 cross - twist)`.
   Integrating smoothstep ramps analytically (`area(a, b, phase)`) keeps global cloud advection
   independent of observer motion and tick subdivision.
+- **Stateless wind-lattice storm scheduling for multiplayer parity** (`rornic/ochre`, Apache-2.0,
+  via Blueprint Bin guide `weather-effects--rornic-ochre`, [`blueprintbin-survey-2026-12.md`](blueprintbin-survey-2026-12.md)).
+  Instead of stepping mutable storm objects, cells are keyed on a 2D `(cell, time_slot)` lattice
+  fixed in the wind-drifting frame `p_wind = p - W * t` (while terrain climate `moisture, warmth`
+  is evaluated at world `p`), overlapping cells combine by order-independent per-channel `max`, and
+  lightning strikes draw from a `4 s`-slotted stream seeded by `(world_seed, quantized_core_wind_pos, slot)`.
+  No draw depends on camera position (viewer reach only culls candidate cores), so every client and
+  any `svet-net` late joiner reconstructs identical storm fronts and bolt timestamps from `(seed, tick)`.
 - **Pre-rain gust front:** Cold-pool outflow arrives ahead of precipitation: a leading `gust` band
   (`local in [3.1, 7.45]`) and squall band (`[8.35, 23.0]`) precede the `rain` core (`[9.0, 22.4]`),
   driving turbulent lateral wind shear into grass and tree crowns before the first drops hit.
