@@ -10,6 +10,7 @@
 #![deny(clippy::iter_over_hash_type)]
 
 mod broadphase;
+mod dynamics;
 mod island;
 mod manifold;
 mod proxy;
