@@ -122,13 +122,14 @@ CPU card collapsible stage groups (from `CpuStages` + `bake_ms`):
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `CpuStages`, `InspectApp::latest_timing` and fixed-width readouts | dev | done (deviation: touched `apps/flythrough/src/run/frame_prepare.rs` for bounded `sync_ms` and `bake_queue_ms`) |
-| 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor` | dev | not started |
+| 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor` | dev | done (deviation: `GpuPassGroup` classifier in `svet_runtime::profiler`; `app_viewport.rs` needed no edit) |
 | 3: Owner Linux window on the floating Timing HUD and tabular readouts | human | not started |
 | 4: Tuning, RTX ABBA overhead reading and NFR §2 update | dev | not started |
 
 ### Notes
 
 - **Phase 1 deviation (same crate `flythrough`):** also touched `apps/flythrough/src/run/frame_prepare.rs` so bounded-level `sync_ms` and `bake_queue_ms` populate `RunTimes::cpu_stages` unconditionally in every build.
+- **Phase 2 deviation (named crate `svet-runtime`):** placed `GpuPassGroup` + `GpuPassGroup::of_pass` under `svet_runtime::profiler` (`+0` root exports; `check-surface.mjs` 0 findings) so `apps/editor/src/ui/timing_hud.rs` contains zero pass-name literals matching `flythrough` inspect entry labels (`source::the_editors_source_names_no_entry`). `apps/editor/src/app_viewport.rs` needed no edit because `Chrome::pill_rects` already enforces viewport hit protection via `pointer_in_viewport_ui`.
 
 ### Close triggers
 

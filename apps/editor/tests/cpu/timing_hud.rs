@@ -2,10 +2,13 @@
 //! timing readouts, and the floating collapsible Timing HUD (Plan 0186).
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use svet_editor::app::{Editor, InspectApp};
-use svet_editor::chrome::glance_words;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use svet_app::winit::event::{ElementState, MouseButton};
+use svet_editor::app::{Editor, InspectApp, ViewportEvent};
+use svet_editor::chrome::{ViewInput, glance_words};
 use svet_editor::ui::profiler::table::format_scope_numbers;
+use svet_editor::ui::timing_hud::{CpuGroup, GpuGroup, TIMING_HUD_CAPACITY, classify_gpu_pass};
+use svet_render::FRAME_PASSES;
 use svet_runtime::inspect::Glance;
 use svet_runtime::profiler::{CpuStages, GpuPassSample, TimingSample};
 
@@ -23,7 +26,9 @@ fn raw_input(screen_px: [u32; 2], time: f64, events: Vec<egui::Event>) -> egui::
 
 struct CountingTimingApp {
     timing_calls: Arc<AtomicUsize>,
+    next_index: Arc<AtomicU64>,
     sample: TimingSample,
+    settled: bool,
 }
 
 impl svet_app::App for CountingTimingApp {
@@ -70,13 +75,76 @@ impl InspectApp for CountingTimingApp {
         None
     }
 
+    fn is_settled(&self) -> bool {
+        self.settled
+    }
+
     fn latest_timing(&self, egui_gpu_ms: Option<f32>) -> Option<TimingSample> {
         self.timing_calls.fetch_add(1, Ordering::Relaxed);
+        let idx = self.next_index.fetch_add(1, Ordering::Relaxed);
         let mut s = self.sample.clone();
+        s.index = idx;
         if let Some(ms) = egui_gpu_ms {
             s.gpu_passes.push(GpuPassSample::new("egui", ms));
         }
         Some(s)
+    }
+}
+
+fn click_ui<A: InspectApp>(
+    editor: &mut Editor<A>,
+    surface: [u32; 2],
+    time: &mut f64,
+    pos: egui::Pos2,
+) {
+    for events in [
+        vec![egui::Event::PointerMoved(pos)],
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    ] {
+        *time += 0.016;
+        editor.step_ui_cpu(raw_input(surface, *time, events), surface, 1.0 / 60.0);
+    }
+}
+
+fn full_synthetic_sample() -> TimingSample {
+    let mut gpu_passes: Vec<GpuPassSample> = FRAME_PASSES
+        .iter()
+        .enumerate()
+        .map(|(i, &name)| GpuPassSample::new(name, 0.1 + i as f32 * 0.02))
+        .collect();
+    gpu_passes.push(GpuPassSample::new("egui", 0.35));
+    let cpu = CpuStages {
+        update_ms: 0.12,
+        poll_ms: 0.18,
+        events_ms: 0.05,
+        sync_ms: 0.45,
+        bake_queue_ms: 0.60,
+        prepare_ms: 0.70,
+        encode_ms: 1.10,
+        submit_ms: 0.25,
+        after_ms: 0.15,
+        waiting_ms: 0.0,
+    }
+    .with_waiting(16.6, 3.60);
+    TimingSample {
+        index: 0,
+        wall_ms: 16.6,
+        main_ms: 3.60,
+        bake_ms: Some(0.95),
+        cpu,
+        gpu_passes,
+        bake_gpu_ms: Some(0.55),
     }
 }
 
@@ -87,6 +155,7 @@ fn latest_timing_zero_calls_when_hud_hidden() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut editor = Editor::new(CountingTimingApp {
         timing_calls: Arc::clone(&calls),
+        next_index: Arc::new(AtomicU64::new(1)),
         sample: TimingSample {
             index: 1,
             wall_ms: 16.0,
@@ -107,6 +176,7 @@ fn latest_timing_zero_calls_when_hud_hidden() {
             gpu_passes: vec![GpuPassSample::new("hit", 4.0)],
             bake_gpu_ms: Some(0.3),
         },
+        settled: true,
     });
     let surface = [1280, 720];
     editor.init_layout_for(surface);
@@ -226,8 +296,8 @@ fn clock_ring_zero_alloc_push_and_exact_latest_timing() {
     assert_eq!(timing.gpu_pass_ms("egui"), Some(0.37));
 
     // Default `Flythrough` CPU run exposes `InspectApp::latest_timing` without profiler/flight-trace.
-    let args = flythrough::cli::parse_args_from(["--level"].map(String::from).to_vec())
-        .expect("--level parses");
+    let args = flythrough::cli::parse_args_from(["--room", "16"].map(String::from).to_vec())
+        .expect("--room 16 parses");
     let mut fly =
         flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
     fly.start_cpu_run().expect("cpu run starts");
@@ -330,4 +400,270 @@ fn tabular_readouts_are_fixed_width_across_digit_boundaries() {
             }
         }
     }
+}
+
+/// Plan 0186 Phase 2: enabling `Timing HUD` accumulates up to `120` synthetic `TimingSample`s,
+/// renders bottom-left `GPU time` and bottom-right `CPU time` corner cards with exact group sums
+/// matching `FRAME_PASSES` + `"egui"` and `CpuStages`, and preserves `1 Hz` idle throttling when
+/// settled.
+#[test]
+fn timing_hud_accumulates_120_samples_and_sums_gpu_and_cpu_groups() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sample = full_synthetic_sample();
+    let mut editor = Editor::new(CountingTimingApp {
+        timing_calls: Arc::clone(&calls),
+        next_index: Arc::new(AtomicU64::new(1)),
+        sample: sample.clone(),
+        settled: true,
+    });
+    let surface = [1280, 720];
+    editor.init_layout_for(surface);
+    let mut t = 0.0;
+
+    // Default off: 0 polls, no cards painted.
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(!editor.timing_hud_visible());
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert!(editor.timing_hud().last_gpu_card_rect.is_none());
+    assert!(editor.timing_hud().last_cpu_card_rect.is_none());
+
+    // Toggle on via the top-right `HUD` chip next to the FPS pill.
+    let hud_chip = editor
+        .timing_hud_pill_rect()
+        .expect("top-right HUD toggle chip painted");
+    click_ui(&mut editor, surface, &mut t, hud_chip.center());
+    assert!(editor.timing_hud_visible());
+
+    // Accumulate 140 frames: ring caps at exactly 120 samples.
+    for _ in 0..140 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    assert_eq!(editor.timing_hud().len(), TIMING_HUD_CAPACITY);
+
+    // Idle throttle stays active (`true`) when settled with the Timing HUD visible.
+    assert!(
+        editor.is_idle_throttled(),
+        "settled editor must remain 1 Hz idle-throttled while Timing HUD is visible"
+    );
+
+    // Verify exact GPU group sums matching FRAME_PASSES + "egui" + Bake GPU.
+    let expected_gpu = |grp: GpuGroup| -> f32 {
+        sample
+            .gpu_passes
+            .iter()
+            .filter(|p| classify_gpu_pass(&p.name) == grp)
+            .map(|p| p.ms)
+            .sum()
+    };
+    let gpu_rows = &editor.timing_hud().last_gpu_rows;
+    let gpu_val = |label: &str| {
+        gpu_rows
+            .iter()
+            .find(|r| r.label == label)
+            .unwrap_or_else(|| panic!("missing GPU row {label:?} in {gpu_rows:?}"))
+            .ms
+    };
+    let expected_gpu_total: f32 = sample.gpu_passes.iter().map(|p| p.ms).sum();
+    assert!((gpu_val("Frame") - expected_gpu_total).abs() < 1e-4);
+    for grp in GpuGroup::EXPLICIT {
+        assert!(
+            (gpu_val(grp.label()) - expected_gpu(grp)).abs() < 1e-4,
+            "mismatch on GPU group {}",
+            grp.label()
+        );
+    }
+    assert!((gpu_val("Bake GPU") - 0.55).abs() < 1e-4);
+    let visible_group_sum: f32 = GpuGroup::EXPLICIT.iter().map(|g| gpu_val(g.label())).sum();
+    assert!((gpu_val("Frame") - visible_group_sum).abs() < 1e-4);
+
+    // Verify exact CPU group sums matching CpuStages.
+    let cpu_rows = &editor.timing_hud().last_cpu_rows;
+    let cpu_val = |label: &str| {
+        cpu_rows
+            .iter()
+            .find(|r| r.label == label)
+            .unwrap_or_else(|| panic!("missing CPU row {label:?} in {cpu_rows:?}"))
+            .ms
+    };
+    assert!((cpu_val("Frame") - 3.60).abs() < 1e-4);
+    assert!((cpu_val("Stream & Sync") - sample.cpu.stream_sync_ms()).abs() < 1e-4);
+    assert!((cpu_val("Bake Queue") - 0.60).abs() < 1e-4);
+    assert!((cpu_val("Prepare") - 0.70).abs() < 1e-4);
+    assert!((cpu_val("Encode") - 1.10).abs() < 1e-4);
+    assert!((cpu_val("Submit & Readback") - sample.cpu.submit_readback_ms()).abs() < 1e-4);
+    assert!((cpu_val("Waiting") - 13.0).abs() < 1e-4);
+}
+
+/// Plan 0186 Phase 2: clicking either corner card never triggers viewport focus grab, clicking
+/// `>` reveals GPU and CPU child rows, and disabling drops `latest_timing` calls to `0`.
+#[test]
+fn timing_hud_expands_children_blocks_viewport_grab_and_disables() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut editor = Editor::new(CountingTimingApp {
+        timing_calls: Arc::clone(&calls),
+        next_index: Arc::new(AtomicU64::new(1)),
+        sample: full_synthetic_sample(),
+        settled: true,
+    });
+    let surface = [1280, 720];
+    editor.init_layout_for(surface);
+    editor.set_timing_hud_visible(true);
+    let mut t = 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+
+    // Clicking either card never triggers viewport focus grab (LMB or RMB).
+    let gpu_rect = editor
+        .timing_hud()
+        .last_gpu_card_rect
+        .expect("bottom-left GPU card rect");
+    let cpu_rect = editor
+        .timing_hud()
+        .last_cpu_card_rect
+        .expect("bottom-right CPU card rect");
+    assert!(
+        gpu_rect.center().x < cpu_rect.center().x,
+        "GPU card must sit bottom-left and CPU card bottom-right"
+    );
+    for card_pt in [gpu_rect.center(), cpu_rect.center()] {
+        editor.handle_viewport_event(ViewportEvent::CursorMoved(card_pt));
+        assert_eq!(
+            editor.handle_viewport_event(ViewportEvent::MouseButton {
+                button: MouseButton::Left,
+                state: ElementState::Pressed,
+            }),
+            None,
+            "LMB click on Timing HUD card must not be intercepted by viewport focus"
+        );
+        assert_eq!(editor.view_input(), ViewInput::Free);
+        assert!(!editor.view_has_input());
+        assert_eq!(
+            editor.handle_viewport_event(ViewportEvent::MouseButton {
+                button: MouseButton::Right,
+                state: ElementState::Pressed,
+            }),
+            None,
+            "RMB click on Timing HUD card must not enter RmbFly"
+        );
+        assert_eq!(editor.view_input(), ViewInput::Free);
+    }
+
+    // Expanding `>` on GPU (`Sky & Atmosphere`) and CPU (`Stream & Sync`) reveals child rows.
+    let sky_toggle = editor
+        .timing_hud()
+        .last_gpu_rows
+        .iter()
+        .find(|r| r.label == "Sky & Atmosphere")
+        .and_then(|r| r.toggle_rect)
+        .expect("Sky & Atmosphere toggle rect");
+    click_ui(&mut editor, surface, &mut t, sky_toggle.center());
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(
+        editor
+            .timing_hud()
+            .is_gpu_group_expanded(GpuGroup::SkyAtmosphere)
+    );
+    assert!(
+        editor
+            .timing_hud()
+            .last_gpu_rows
+            .iter()
+            .any(|r| r.is_child && r.label == "sky transmittance")
+    );
+    assert!(
+        editor
+            .timing_hud()
+            .last_gpu_rows
+            .iter()
+            .any(|r| r.is_child && r.label == "sky aerial")
+    );
+
+    let stream_toggle = editor
+        .timing_hud()
+        .last_cpu_rows
+        .iter()
+        .find(|r| r.label == "Stream & Sync")
+        .and_then(|r| r.toggle_rect)
+        .expect("Stream & Sync toggle rect");
+    click_ui(&mut editor, surface, &mut t, stream_toggle.center());
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(
+        editor
+            .timing_hud()
+            .is_cpu_group_expanded(CpuGroup::StreamSync)
+    );
+    for child in ["update", "poll", "events", "sync"] {
+        assert!(
+            editor
+                .timing_hud()
+                .last_cpu_rows
+                .iter()
+                .any(|r| r.is_child && r.label == child),
+            "expected child CPU row {child}"
+        );
+    }
+
+    // Disabling drops `latest_timing` calls to 0 and hides both cards.
+    editor.set_timing_hud_visible(false);
+    let calls_at_disable = calls.load(Ordering::Relaxed);
+    for _ in 0..8 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        calls_at_disable,
+        "disabling Timing HUD must drop latest_timing calls to 0"
+    );
+    assert!(editor.timing_hud().last_gpu_card_rect.is_none());
+    assert!(editor.timing_hud().last_cpu_card_rect.is_none());
+}
+
+/// Plan 0186 Phase 2: unassigned future `FRAME_PASSES` names land in `Other` so `Frame` always
+/// equals the sum of visible groups, and empty `gpu_passes` (no `TIMESTAMP_QUERY`) degrades
+/// gracefully while `CPU time` still renders all live stages.
+#[test]
+fn timing_hud_handles_unassigned_pass_and_missing_gpu_timestamps() {
+    let mut sample = full_synthetic_sample();
+    sample
+        .gpu_passes
+        .push(GpuPassSample::new("future_pass", 1.25));
+    assert_eq!(classify_gpu_pass("future_pass"), GpuGroup::Other);
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(CountingTimingApp {
+        timing_calls: Arc::new(AtomicUsize::new(0)),
+        next_index: Arc::new(AtomicU64::new(1)),
+        sample,
+        settled: true,
+    });
+    editor.init_layout_for(surface);
+    editor.set_timing_hud_visible(true);
+    editor.step_ui_cpu(raw_input(surface, 0.016, Vec::new()), surface, 1.0 / 60.0);
+    let gpu_rows = &editor.timing_hud().last_gpu_rows;
+    let other = gpu_rows
+        .iter()
+        .find(|r| r.label == "Other")
+        .expect("unassigned pass appears in Other");
+    assert!((other.ms - 1.25).abs() < 1e-4);
+
+    // Hardware without TIMESTAMP_QUERY (`gpu_passes` empty, `bake_gpu_ms` None): CPU card renders
+    // cleanly while GPU card shows the unavailable state without empty zero rows.
+    let mut no_gpu = full_synthetic_sample();
+    no_gpu.gpu_passes.clear();
+    no_gpu.bake_gpu_ms = None;
+    let mut editor2 = Editor::new(CountingTimingApp {
+        timing_calls: Arc::new(AtomicUsize::new(0)),
+        next_index: Arc::new(AtomicU64::new(1)),
+        sample: no_gpu,
+        settled: true,
+    });
+    editor2.init_layout_for(surface);
+    editor2.set_timing_hud_visible(true);
+    editor2.step_ui_cpu(raw_input(surface, 0.016, Vec::new()), surface, 1.0 / 60.0);
+    assert!(editor2.timing_hud().last_gpu_card_rect.is_some());
+    assert!(editor2.timing_hud().last_gpu_rows.is_empty());
+    assert!(!editor2.timing_hud().last_cpu_rows.is_empty());
 }

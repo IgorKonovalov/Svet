@@ -186,3 +186,24 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  
 - **Without `--features profiler`:** the `Profiler` tab still displays live frame/CPU/bake
   clocks and all GPU `PassTimer` bars (including `gpu:egui`), alongside a banner noting that
   CPU scope trees and `allocs/frame` require `--features profiler`.
+
+## Floating Timing HUD (`svet-editor`)
+
+For a lightweight live glance while flying or tweaking settings without opening the bottom dock,
+`svet-editor` includes an opt-in floating **Timing HUD** (off by default; zero polling and zero
+overhead when hidden, hidden in `F11` pure view, and respecting the `1 Hz` idle throttle when
+settled):
+
+- **Toggle:** enable via `View -> Timing HUD`, the top-right `HUD` chip beside the FPS pill, or
+  the top-right FPS/CPU/Bake/GPU timing pill itself.
+- **Two translucent corner cards (`120`-frame filled area sparklines):**
+  - **Bottom-left (`GPU time`):** `Frame` total and collapsible `>` stage groups summed from
+    `FRAME_PASSES` + `"egui"` (`Sky & Atmosphere`, `March & Far`, `Lighting & GI`, `FSR 2`,
+    `Post & UI`, plus `Other` for unassigned passes and `Bake GPU` when non-zero). Shows
+    `GPU timestamps unavailable` cleanly on devices without `TIMESTAMP_QUERY`.
+  - **Bottom-right (`CPU time`):** `Frame` (`main_ms`) and collapsible `>` render-thread CPU
+    stage groups populated unconditionally in every build (`Stream & Sync`, `Bake Queue` +
+    background bake thread, `Prepare`, `Encode`, `Submit & Readback`, and dimmed `Waiting`).
+- **Zero-jitter tabular readouts:** numeric timing columns in `svet-editor`'s top-right pill,
+  Timing HUD cards, `Profiler` scope table, and bare `flythrough`'s corner `fps_meter` are
+  fixed-width and right-aligned across digit boundaries.

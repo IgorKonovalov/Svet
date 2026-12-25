@@ -206,6 +206,85 @@ impl GpuPassSample {
     }
 }
 
+/// Coarse visual stage group for a named GPU pass (Plan 0186).
+///
+/// Classifies any `FRAME_PASSES` entry (plus `"egui"` and future passes) by resilient
+/// prefix/name rules so a HUD's `Frame` total always equals the sum of its visible groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GpuPassGroup {
+    /// Sky LUTs, aerial perspective, clouds, froxels and weather passes.
+    SkyAtmosphere,
+    /// Far field raster, primary ray march, water waves, subvoxel and liquid passes.
+    MarchFar,
+    /// Direct/indirect lighting, temporal accumulation, a-trous denoising, probes and composite.
+    LightingGi,
+    /// FSR 2 temporal upscaling, sharpening and tone mapping passes.
+    Fsr2,
+    /// Bloom, auto-exposure and `egui` UI compositing.
+    PostUi,
+    /// Any future or custom pass name not matched by an explicit group.
+    Other,
+}
+
+impl GpuPassGroup {
+    /// Explicit pass groups in card display order (excluding conditional [`Self::Other`]).
+    pub const EXPLICIT: [Self; 5] = [
+        Self::SkyAtmosphere,
+        Self::MarchFar,
+        Self::LightingGi,
+        Self::Fsr2,
+        Self::PostUi,
+    ];
+
+    /// All pass groups in card display order.
+    pub const ALL: [Self; 6] = [
+        Self::SkyAtmosphere,
+        Self::MarchFar,
+        Self::LightingGi,
+        Self::Fsr2,
+        Self::PostUi,
+        Self::Other,
+    ];
+
+    /// Human-readable group title.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::SkyAtmosphere => "Sky & Atmosphere",
+            Self::MarchFar => "March & Far",
+            Self::LightingGi => "Lighting & GI",
+            Self::Fsr2 => "FSR 2",
+            Self::PostUi => "Post & UI",
+            Self::Other => "Other",
+        }
+    }
+
+    /// Classifies a GPU pass name into its [`GpuPassGroup`].
+    pub fn of_pass(name: &str) -> Self {
+        if name.starts_with("sky ")
+            || name.starts_with("cloud ")
+            || name.starts_with("froxel ")
+            || matches!(name, "fall map" | "precip" | "lightning")
+        {
+            Self::SkyAtmosphere
+        } else if name.starts_with("subvoxel ")
+            || matches!(name, "far raster" | "hit" | "water wave" | "liquid")
+        {
+            Self::MarchFar
+        } else if matches!(
+            name,
+            "light" | "temporal" | "atrous" | "probes" | "gather" | "composite"
+        ) {
+            Self::LightingGi
+        } else if name.starts_with("fsr2 ") {
+            Self::Fsr2
+        } else if name.starts_with("bloom ") || matches!(name, "exposure" | "egui") {
+            Self::PostUi
+        } else {
+            Self::Other
+        }
+    }
+}
+
 /// Per-frame render-thread CPU stage breakdown in milliseconds (Plan 0186).
 ///
 /// Populated unconditionally on every frame without heap allocations or `--features profiler`.

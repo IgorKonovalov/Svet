@@ -298,6 +298,11 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins #
   table (`file:line` source locations, `% Parent`, inline `[cp]` and right-click `Copy scope
   name` / `Copy full path` / `Copy location`) on the right, with one-click `Export trace.json`
   (`trace.json` + `tree.txt`). See [profiling.md](profiling.md#the-in-editor-profiler-tab-svet-editor).
+- **Floating Timing HUD:** toggle via `View -> Timing HUD` or the top-right FPS pill / `HUD`
+  chip (off by default, hidden in `F11`, zero cost when hidden, respects the `1 Hz` idle
+  throttle). Displays translucent bottom-left `GPU time` and bottom-right `CPU time` corner cards
+  with collapsible `>` stage groups and `120`-frame filled sparklines in every build (no
+  `--features profiler` required). See [profiling.md](profiling.md#floating-timing-hud-svet-editor).
 
 `--inspect [ADDR]` exposes the same UTF-8 tab-separated (`\t`) line protocol on loopback
 (`127.0.0.1:8586` by default) in both `flythrough` and `svet-editor`. Replies start with a verb;

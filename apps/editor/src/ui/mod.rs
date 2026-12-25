@@ -13,6 +13,7 @@ pub mod profiler;
 pub mod readings;
 pub mod search;
 pub mod settings;
+pub mod timing_hud;
 
 use crate::line::{EntryRow, Line, hello_pages, parse};
 use crate::link::Link;

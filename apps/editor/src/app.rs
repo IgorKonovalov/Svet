@@ -265,6 +265,33 @@ impl<A: InspectApp> Editor<A> {
         self.chrome.timing_pill_rect
     }
 
+    /// Top-right `HUD` toggle chip rect painted beside the timing pill, if visible (in logical points).
+    pub fn timing_hud_pill_rect(&self) -> Option<egui::Rect> {
+        self.chrome.timing_hud_pill_rect
+    }
+
+    /// Whether the floating `GPU time` / `CPU time` Timing HUD is enabled (Plan 0186).
+    pub fn timing_hud_visible(&self) -> bool {
+        self.chrome.timing_hud.visible
+    }
+
+    /// Enables or disables the floating `GPU time` / `CPU time` Timing HUD (Plan 0186).
+    pub fn set_timing_hud_visible(&mut self, visible: bool) {
+        self.chrome.timing_hud.visible = visible;
+        self.input_dirty = true;
+    }
+
+    /// Floating Timing HUD state (Plan 0186).
+    pub fn timing_hud(&self) -> &crate::ui::timing_hud::TimingHudUi {
+        &self.chrome.timing_hud
+    }
+
+    /// Mutably borrow the floating Timing HUD state (marks input dirty).
+    pub fn timing_hud_mut(&mut self) -> &mut crate::ui::timing_hud::TimingHudUi {
+        self.input_dirty = true;
+        &mut self.chrome.timing_hud
+    }
+
     /// Top-right axis gizmo bounding rect painted on the last frame, if visible (in logical points).
     pub fn gizmo_rect(&self) -> Option<egui::Rect> {
         self.chrome.gizmo_rect
@@ -424,6 +451,19 @@ impl<A: InspectApp> Editor<A> {
         res
     }
 
+    /// Pulls a single newest [`svet_runtime::profiler::TimingSample`] from the hosted app only
+    /// while the floating Timing HUD is enabled and visible (never when hidden or in `F11` pure
+    /// view, Plan 0186).
+    fn poll_timing_hud(&mut self) {
+        if !self.chrome.timing_hud.visible || self.chrome.full {
+            return;
+        }
+        let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
+        if let Some(sample) = self.app.latest_timing(egui_ms) {
+            self.chrome.timing_hud.push(sample);
+        }
+    }
+
     /// Pulls a typed [`ProfilerSnapshot`] from the hosted app only when the `Profiler` tab is
     /// open and actively recording (or spike auto-freeze is armed): zero calls when closed OR
     /// open-and-idle (ADR-0126).
@@ -550,6 +590,7 @@ impl<A: InspectApp> Editor<A> {
         dt: f32,
     ) -> (egui::FullOutput, Vec<String>, bool, bool) {
         self.poll_profiler();
+        self.poll_timing_hud();
         let ctx = self.ctx.clone();
         let mut send = Vec::new();
         let mut overlay_changed = false;

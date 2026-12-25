@@ -359,6 +359,42 @@ impl InspectApp for SolidApp {
     fn is_settled(&self) -> bool {
         true
     }
+
+    fn latest_timing(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::TimingSample> {
+        let mut gpu_passes: Vec<svet_runtime::profiler::GpuPassSample> = svet_render::FRAME_PASSES
+            .iter()
+            .enumerate()
+            .map(|(i, &name)| {
+                svet_runtime::profiler::GpuPassSample::new(name, 0.1 + i as f32 * 0.02)
+            })
+            .collect();
+        if let Some(ms) = egui_gpu_ms {
+            gpu_passes.push(svet_runtime::profiler::GpuPassSample::new("egui", ms));
+        }
+        Some(svet_runtime::profiler::TimingSample {
+            index: 1,
+            wall_ms: 16.6,
+            main_ms: 3.2,
+            bake_ms: Some(0.8),
+            cpu: svet_runtime::profiler::CpuStages {
+                update_ms: 0.1,
+                poll_ms: 0.2,
+                events_ms: 0.1,
+                sync_ms: 0.4,
+                bake_queue_ms: 0.5,
+                prepare_ms: 0.6,
+                encode_ms: 0.9,
+                submit_ms: 0.25,
+                after_ms: 0.15,
+                waiting_ms: 13.4,
+            },
+            gpu_passes,
+            bake_gpu_ms: Some(0.45),
+        })
+    }
 }
 
 /// Plan 0164 Phase 1: `Editor` instruments the `egui-wgpu` render pass with `PassTimer` and
@@ -1140,5 +1176,131 @@ fn profiler_tab_open_renders_live_world_and_gpu_passes() {
     assert_eq!(
         editor.frame(&gpu, &input, 1.0 / 60.0, &view),
         Flow::Continue
+    );
+}
+
+/// Plan 0186 Phase 2 (`< 8 s` on lavapipe): renders frames with the floating `GPU time` and
+/// `CPU time` Timing HUD enabled and expanded on lavapipe with zero validation errors, visible
+/// card pixels over the viewport, and finite surface output.
+#[test]
+fn timing_hud_renders_on_lavapipe() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let solid = wgpu::Color {
+        r: 0.12,
+        g: 0.22,
+        b: 0.36,
+        a: 1.0,
+    };
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 24.0,
+        dock: 0.0,
+        left: 0.0,
+        right: 160.0,
+        resizable: false,
+    };
+    let mut editor = Editor::with_layout(
+        SolidApp {
+            color: solid,
+            host: SolidHost,
+        },
+        layout,
+    );
+    editor.set_timing_hud_visible(true);
+    editor.timing_hud_mut().expand_all();
+
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+
+    for frame in 0..4u64 {
+        let mut s = editor
+            .app()
+            .latest_timing(Some(0.35))
+            .expect("synthetic timing sample");
+        s.index = 10 + frame;
+        editor.timing_hud_mut().push(s);
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    let gpu_rect = editor
+        .timing_hud()
+        .last_gpu_card_rect
+        .expect("GPU time card painted");
+    let cpu_rect = editor
+        .timing_hud()
+        .last_cpu_card_rect
+        .expect("CPU time card painted");
+    assert!(!editor.timing_hud().last_gpu_rows.is_empty());
+    assert!(!editor.timing_hud().last_cpu_rows.is_empty());
+
+    let composed = read(&gpu, &surface, SIZE);
+    assert_eq!(composed.len(), (SIZE[0] * SIZE[1] * 4) as usize);
+    let scene_px = read(
+        &gpu,
+        editor.scene_texture().expect("scene target"),
+        [editor.scene_rect()[2], editor.scene_rect()[3]],
+    );
+    let bg_px = [scene_px[0], scene_px[1], scene_px[2], scene_px[3]];
+
+    let sample_diff = |rect: egui::Rect| -> usize {
+        let x0 = (rect.min.x.max(0.0) as u32).min(SIZE[0]);
+        let y0 = (rect.min.y.max(0.0) as u32).min(SIZE[1]);
+        let x1 = (rect.max.x.ceil().max(0.0) as u32).min(SIZE[0]);
+        let y1 = (rect.max.y.ceil().max(0.0) as u32).min(SIZE[1]);
+        let mut changed = 0usize;
+        for py in y0..y1 {
+            for px in x0..x1 {
+                let i = ((py * SIZE[0] + px) * 4) as usize;
+                if composed[i..i + 4] != bg_px {
+                    changed += 1;
+                }
+            }
+        }
+        changed
+    };
+    assert!(
+        sample_diff(gpu_rect) > 50,
+        "GPU time card must paint visible pixels over the scene"
+    );
+    assert!(
+        sample_diff(cpu_rect) > 50,
+        "CPU time card must paint visible pixels over the scene"
     );
 }

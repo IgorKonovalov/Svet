@@ -10,6 +10,7 @@ use crate::line::{EntryRow, Kind};
 use crate::ui::bottom::Tab;
 use crate::ui::import::{ImportModal, import_command, is_vox_path};
 use crate::ui::overlay::{OVERLAY_BAR_HEIGHT, OverlayState, ViewportTextures};
+use crate::ui::timing_hud::TimingHudUi;
 use crate::ui::{ActivePlacement, Model, settings};
 use std::path::{Path, PathBuf};
 use svet_runtime::inspect::{Glance, Roles, VERSION};
@@ -132,6 +133,10 @@ pub struct Chrome {
     pub pill_rects: Vec<egui::Rect>,
     /// Top-right FPS/CPU/Bake/GPU timing pill rect painted this frame, if visible.
     pub timing_pill_rect: Option<egui::Rect>,
+    /// Top-right `HUD` toggle badge rect next to the timing pill, if visible.
+    pub timing_hud_pill_rect: Option<egui::Rect>,
+    /// Floating collapsible `GPU time` and `CPU time` sparkline HUD state (Plan 0186).
+    pub timing_hud: TimingHudUi,
     /// Axis gizmo bounding rect painted this frame, if visible.
     pub gizmo_rect: Option<egui::Rect>,
     /// Whether any resizable panel splitter (`dock`, `scene`, `inspector`) is currently being
@@ -272,6 +277,7 @@ impl Chrome {
         self.splitter_dragging = false;
         self.pill_rects.clear();
         self.timing_pill_rect = None;
+        self.timing_hud_pill_rect = None;
         self.gizmo_rect = None;
         self.placement_bar_rect = None;
         if !self.full {
@@ -301,6 +307,14 @@ impl Chrome {
                     overlay_changed |= self.draw_viewport_pills(ui, r, &mut send);
                 } else {
                     self.overlay.last_bar_rect = None;
+                }
+                if !self.full && self.timing_hud.visible {
+                    let cards =
+                        self.timing_hud
+                            .draw(ui, r, self.placement_bar_rect, self.gizmo_rect);
+                    self.pill_rects.extend(cards);
+                } else {
+                    self.timing_hud.clear_painted();
                 }
                 if let Some(hovered) = self.hovered_file.as_deref() {
                     draw_drop_overlay(ui.painter(), r, hovered);
@@ -336,43 +350,102 @@ impl Chrome {
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(6, 2));
 
-        // 1. Top-right timing pill (FPS | CPU | Bake | GPU); clicking opens the Profiler tab.
+        // 1. Unified top-right timing pill (`FPS | CPU | Bake | GPU | HUD`):
+        //    clicking the main timing readout opens the Profiler tab and toggles the Timing HUD;
+        //    clicking the right-edge `HUD` segment toggles only the floating Timing HUD without
+        //    switching bottom dock tabs. Painted as a single pill rect in `pill_rects`.
         let mut right_top_y = r.min.y + PILL_PAD;
         if let Some(g) = &self.glance {
             let font = egui::FontId::monospace(12.0);
+            let hud_font = egui::FontId::monospace(11.0);
+            let pad = egui::vec2(7.0, 3.0);
             let galley = ui
                 .painter()
                 .layout_no_wrap(g.clone(), font, egui::Color32::WHITE);
-            let pad = egui::vec2(7.0, 3.0);
-            let pill_size = galley.size() + pad * 2.0;
+            let hud_color = if self.timing_hud.visible {
+                egui::Color32::from_rgb(138, 196, 255)
+            } else {
+                egui::Color32::from_rgb(168, 176, 192)
+            };
+            let hud_galley = ui
+                .painter()
+                .layout_no_wrap("HUD".to_owned(), hud_font, hud_color);
+            let hud_seg_w = hud_galley.size().x + 12.0;
+            let main_w = galley.size().x + pad.x * 2.0;
+            let total_w = main_w + hud_seg_w;
+            let row_h = galley.size().y.max(hud_galley.size().y) + pad.y * 2.0;
             let pill_rect = egui::Rect::from_min_size(
-                egui::pos2((r.max.x - PILL_PAD - pill_size.x).max(r.min.x), right_top_y),
-                pill_size,
+                egui::pos2((r.max.x - PILL_PAD - total_w).max(r.min.x), right_top_y),
+                egui::vec2(total_w, row_h),
             );
-            let resp = ui
+            let main_rect = egui::Rect::from_min_max(
+                pill_rect.min,
+                egui::pos2(
+                    (pill_rect.max.x - hud_seg_w).max(pill_rect.min.x),
+                    pill_rect.max.y,
+                ),
+            );
+            let hud_rect = egui::Rect::from_min_max(
+                egui::pos2(main_rect.max.x, pill_rect.min.y),
+                pill_rect.max,
+            );
+            let main_resp = ui
                 .interact(
-                    pill_rect,
+                    main_rect,
                     ui.make_persistent_id("viewport_timing_pill"),
                     egui::Sense::click(),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text("Open Profiler tab");
-            let stroke = if resp.hovered() {
+                .on_hover_text("Toggle Timing HUD and open Profiler tab");
+            let hud_resp = ui
+                .interact(
+                    hud_rect,
+                    ui.make_persistent_id("viewport_timing_hud_chip"),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Toggle floating GPU/CPU Timing HUD");
+            let stroke = if main_resp.hovered() || hud_resp.hovered() || self.timing_hud.visible {
                 egui::Stroke::new(1.0, egui::Color32::from_rgb(130, 178, 250))
             } else {
                 pill_stroke
             };
             ui.painter()
                 .rect(pill_rect, 6.0, pill_bg, stroke, egui::StrokeKind::Inside);
+            if self.timing_hud.visible {
+                ui.painter().rect_filled(
+                    hud_rect.shrink(1.0),
+                    4.0,
+                    egui::Color32::from_rgba_unmultiplied(36, 62, 102, 210),
+                );
+            }
+            ui.painter().line_segment(
+                [
+                    egui::pos2(main_rect.max.x, pill_rect.min.y + 3.0),
+                    egui::pos2(main_rect.max.x, pill_rect.max.y - 3.0),
+                ],
+                egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(90, 98, 115, 140)),
+            );
             ui.painter()
-                .galley(pill_rect.min + pad, galley, egui::Color32::WHITE);
-            if resp.clicked() {
+                .galley(main_rect.min + pad, galley, egui::Color32::WHITE);
+            ui.painter().galley(
+                hud_rect.center() - hud_galley.size() * 0.5,
+                hud_galley,
+                egui::Color32::WHITE,
+            );
+            if main_resp.clicked() {
+                self.timing_hud.visible = !self.timing_hud.visible;
                 self.model.bottom.tab = Tab::Profiler;
                 if self.layout.dock <= 0.0 {
                     self.layout.dock = Layout::default().dock;
                 }
             }
+            if hud_resp.clicked() {
+                self.timing_hud.visible = !self.timing_hud.visible;
+            }
+
             self.timing_pill_rect = Some(pill_rect);
+            self.timing_hud_pill_rect = Some(hud_rect);
             self.pill_rects.push(pill_rect);
             right_top_y = pill_rect.max.y + 4.0;
         }
@@ -619,7 +692,7 @@ impl Chrome {
         });
     }
 
-    /// The View menu's own rows: maximised pure view and viewport pills toggle.
+    /// The View menu's own rows: maximised pure view, viewport pills and floating Timing HUD.
     fn view_items(&mut self, ui: &mut egui::Ui) {
         let mut full = self.full;
         if ui.checkbox(&mut full, "the view maximised (F11)").changed() {
@@ -629,6 +702,7 @@ impl Chrome {
         if ui.checkbox(&mut show_pills, "viewport pills").changed() {
             self.hide_pills = !show_pills;
         }
+        ui.checkbox(&mut self.timing_hud.visible, "Timing HUD");
         ui.separator();
     }
 
