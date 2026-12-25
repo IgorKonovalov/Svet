@@ -1,6 +1,6 @@
 # 0191: Prefab bit-planes, physics scaling and replay safety
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0012, ADR-0106, ADR-0125, ADR-0127
@@ -81,7 +81,7 @@ struct FullBrick {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `Prefab` palette bit-planes (`-80 MB`), `Turned` crowns & `change_generation` | dev | not started |
+| 1: `Prefab` palette bit-planes (`-80 MB`), `Turned` crowns & `change_generation` | dev | done |
 | 2: `LogFile` format 5 physics materials, unified replay & `LIQUID` pass-through | dev | not started |
 | 3: 64-spider `< 1.5 ms` CPU speedup & `O(active)` `svet-physics` scaling | dev | not started |
 | 4: Harden `.vox`, Wasm fuel/table caps, `svet-audio` callback & `svet-net` | dev | not started |

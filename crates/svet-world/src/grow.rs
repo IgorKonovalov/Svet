@@ -598,7 +598,7 @@ pub struct Grown {
 
 /// The box [`rasterize`] covers, minimum corner and size: the nodes' box grown by the widest
 /// radius and two voxels, and every tip blob's box.
-fn raster_box(skel: &Skeleton, stamps: &Stamps<'_>) -> ([i32; 3], [u32; 3]) {
+fn raster_box(skel: &Skeleton, stamps: &Stamps) -> ([i32; 3], [u32; 3]) {
     let rmax = skel
         .nodes
         .iter()
@@ -609,8 +609,8 @@ fn raster_box(skel: &Skeleton, stamps: &Stamps<'_>) -> ([i32; 3], [u32; 3]) {
     let (mut lo, mut hi) = skel.node_bounds();
     lo = lo.map(|v| v - pad);
     hi = hi.map(|v| v + pad);
-    for (o, b) in stamps.iter() {
-        let s = b.size().map(|v| v as i32);
+    for (o, size) in stamps.boxes() {
+        let s = size.map(|v| v as i32);
         for k in 0..3 {
             lo[k] = lo[k].min(o[k]);
             hi[k] = hi[k].max(o[k] + s[k] - 1);
@@ -623,28 +623,29 @@ fn voxel_of(p: Fixed3) -> [i32; 3] {
     p.0.map(|c| c.div_euclid(FIXED_ONE) as i32)
 }
 
-/// What a skeleton's tips stamp before the wood: each stamp's prefab and its minimum corner.
-struct Stamps<'a> {
+/// What a skeleton's tips stamp before the wood: each stamp's prefab (or turned view) and its
+/// minimum corner.
+struct Stamps {
     owned: Vec<([i32; 3], Prefab)>,
-    shared: Vec<([i32; 3], &'a Prefab)>,
+    turned: Vec<([i32; 3], crate::prefab::Turned)>,
 }
 
-impl Stamps<'_> {
-    fn iter(&self) -> impl Iterator<Item = ([i32; 3], &Prefab)> {
+impl Stamps {
+    fn boxes(&self) -> impl Iterator<Item = ([i32; 3], [u32; 3])> + '_ {
         self.owned
             .iter()
-            .map(|(o, p)| (*o, p))
-            .chain(self.shared.iter().map(|(o, p)| (*o, *p)))
+            .map(|(o, p)| (*o, p.size()))
+            .chain(self.turned.iter().map(|(o, t)| (*o, t.size())))
     }
 }
 
 /// The stamps of `skel`'s tips under `tips`, by node index: a blob centred on each tip, or a
-/// cluster's turned prefab with its root on each tip.
-fn tip_stamps<'a>(skel: &Skeleton, tips: &'a Tips) -> Stamps<'a> {
+/// cluster's turned view with its root on each tip.
+fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
     let kids = skel.children();
     let mut out = Stamps {
         owned: Vec::new(),
-        shared: Vec::new(),
+        turned: Vec::new(),
     };
     match tips {
         Tips::None => {}
@@ -661,8 +662,8 @@ fn tip_stamps<'a>(skel: &Skeleton, tips: &'a Tips) -> Stamps<'a> {
         }
         Tips::Crowns(c) => {
             for st in c.stamps(skel) {
-                let (p, _) = c.turned(st.variant, st.turn);
-                out.shared.push((st.at, p.as_ref()));
+                let (t, _) = c.turned(st.variant, st.turn);
+                out.turned.push((st.at, t));
             }
         }
     }
@@ -674,20 +675,24 @@ fn tip_stamps<'a>(skel: &Skeleton, tips: &'a Tips) -> Stamps<'a> {
 fn raster_writes(
     skel: &Skeleton,
     wood: MaterialId,
-    stamps: &Stamps<'_>,
+    stamps: &Stamps,
     mut put: impl FnMut([i32; 3], MaterialId),
 ) {
-    for (o, b) in stamps.iter() {
-        let s = b.size().map(|v| v as i32);
-        for z in 0..s[2] {
-            for y in 0..s[1] {
-                for x in 0..s[0] {
-                    if let Some(m) = b.get([x, y, z]) {
-                        put([o[0] + x, o[1] + y, o[2] + z], m);
-                    }
-                }
-            }
-        }
+    for (o, b) in &stamps.owned {
+        b.for_each_written(|l, m| {
+            put(
+                [o[0] + l[0] as i32, o[1] + l[1] as i32, o[2] + l[2] as i32],
+                m,
+            );
+        });
+    }
+    for (o, t) in &stamps.turned {
+        t.for_each_written(|l, m| {
+            put(
+                [o[0] + l[0] as i32, o[1] + l[1] as i32, o[2] + l[2] as i32],
+                m,
+            );
+        });
     }
     for node in &skel.nodes {
         let Some(p) = node.parent else {

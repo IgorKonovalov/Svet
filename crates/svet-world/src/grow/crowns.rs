@@ -8,7 +8,7 @@ use std::sync::Arc;
 use super::{Grown, Skeleton, TipBlobs, voxel_of};
 use crate::hash::{hash3, mix64};
 use crate::plant::{rotate_local, z_turn};
-use crate::prefab::Prefab;
+use crate::prefab::{Prefab, Turned};
 
 /// A cluster: a small grown crown and its root node's radius (fixed point).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,15 +19,15 @@ pub struct Cluster {
     pub radius: i64,
 }
 
-/// One variant's four z turns: the prefab and its root voxel in it.
-type Turns = [(Arc<Prefab>, [i32; 3]); 4];
+/// One cluster variant: its shared base prefab and its root voxel in the unrotated frame.
+type Variant = (Arc<Prefab>, [i32; 3]);
 
 /// Cluster variants for a scaffold's tips (module docs).
 #[derive(Clone, Debug)]
 pub struct Crowns {
     /// The seed a tip's hash picks its variant and z turn from.
     pub seed: u64,
-    turns: Arc<[Turns]>,
+    variants: Arc<[Variant]>,
     radii: Arc<[i64]>,
 }
 
@@ -48,7 +48,7 @@ pub struct CrownStamp {
 const CROWN_SALT: u64 = 0xC209_0000_0000_0001;
 
 impl Crowns {
-    /// The variants `clusters`, their four z turns built now.
+    /// The variants `clusters`, held once and read through [`Turned`] views for each z turn.
     ///
     /// # Panics
     ///
@@ -56,23 +56,15 @@ impl Crowns {
     pub fn new(seed: u64, clusters: Vec<Cluster>) -> Self {
         assert!(!clusters.is_empty(), "crowns need a cluster");
         let radii = clusters.iter().map(|c| c.radius).collect();
-        let turns = clusters
+        let variants = clusters
             .into_iter()
-            .map(|c| {
-                let base = Arc::new(c.grown.prefab);
-                let size = base.size();
-                [0u8, 1, 2, 3].map(|k| {
-                    let r = z_turn(k);
-                    let p = if k == 0 {
-                        Arc::clone(&base)
-                    } else {
-                        Arc::new(base.rotated(r))
-                    };
-                    (p, rotate_local(r, size, c.grown.root))
-                })
-            })
+            .map(|c| (Arc::new(c.grown.prefab), c.grown.root))
             .collect();
-        Self { seed, turns, radii }
+        Self {
+            seed,
+            variants,
+            radii,
+        }
     }
 
     /// The variants held.
@@ -96,10 +88,14 @@ impl Crowns {
         self.radii[self.pick(i).0 as usize]
     }
 
-    /// Variant `v` under `turn`: the prefab and its root voxel.
-    pub fn turned(&self, v: u32, turn: u8) -> (&Arc<Prefab>, [i32; 3]) {
-        let (p, r) = &self.turns[v as usize][usize::from(turn & 3)];
-        (p, *r)
+    /// Variant `v` under `turn`: a zero-copy [`Turned`] view and its root voxel.
+    pub fn turned(&self, v: u32, turn: u8) -> (Turned, [i32; 3]) {
+        let (base, root) = &self.variants[v as usize];
+        let r = z_turn(turn & 3);
+        (
+            Turned::new(Arc::clone(base), r),
+            rotate_local(r, base.size(), *root),
+        )
     }
 
     /// Every tip of `skel` (a node with no child, other than the root) with its cluster
