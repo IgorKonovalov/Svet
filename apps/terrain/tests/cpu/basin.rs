@@ -134,27 +134,3 @@ fn sharpen_is_monotone_and_bounded_per_bed() {
         }
     }
 }
-
-mod reading {
-    use super::*;
-
-    #[test]
-    #[ignore = "a reading: 1024-cell basin build time"]
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "a reading times the basin build wall clock"
-    )]
-    fn build_1024() {
-        let mut s = spec(1);
-        s.cells = 1024;
-        s.origin = [-10_230, -10_230];
-        let t = std::time::Instant::now();
-        let b = Basin::build(&s, 6);
-        let ms = t.elapsed().as_secs_f64() * 1e3;
-        println!(
-            "basin 1024 (seed 1): {ms:.1} ms, bytes {}, hash {:#018x}",
-            b.bytes(),
-            b.hash()
-        );
-    }
-}

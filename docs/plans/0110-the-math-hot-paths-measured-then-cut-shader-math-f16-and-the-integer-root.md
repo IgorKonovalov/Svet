@@ -12,7 +12,7 @@ Run a measurement-gated shader optimization pass once all M10 Look shaders settl
 
 ## Context & decision
 
-Deferred after M10 Look per owner decision (`2026-11-27`, reconfirmed Q2 `2026-12-25`), while [Plan 0190](0190-lossless-render-and-wgsl-speed-and-safety.md) and [Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) already take the lossless WGSL/spider fixes on today's tree and [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires RADV RENOIR sysfs clock sweeps and RENOIR timing bars. Gating `hf` purely on `device.features().contains(Features::SHADER_F16)` keeps knob growth at `+0` and requires every `hf` module to pass `gpu_shader_portability` (offline Naga WGSL -> MSL 2.4 under [ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
+Deferred after M10 Look per owner decision (`2026-11-27`, reconfirmed Q2 `2026-12-25`), while [Plan 0190](done/0190-lossless-render-and-wgsl-speed-and-safety.md) and [Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) already take the lossless WGSL/spider fixes on today's tree and [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires RADV RENOIR sysfs clock sweeps and RENOIR timing bars. Gating `hf` purely on `device.features().contains(Features::SHADER_F16)` keeps knob growth at `+0` and requires every `hf` module to pass `gpu_shader_portability` (offline Naga WGSL -> MSL 2.4 under [ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
 
 ## Implementation phases
 

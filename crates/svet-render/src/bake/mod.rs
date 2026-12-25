@@ -55,6 +55,13 @@ use crate::frame::{LIGHT_TABLE_ENTRIES, LightTableUniform, Params};
 use crate::gpu_util::{Io, compute_pipeline_with, io_layout};
 use crate::gpu_world::{CHANGES_MAX, GpuWorld};
 
+/// A set of chunk coordinates under [`svet_world::hash::ChunkHasher`].
+pub(crate) type ChunkSet = std::collections::HashSet<[i32; 3], svet_world::hash::ChunkBuildHasher>;
+
+/// A map from chunk coordinates under [`svet_world::hash::ChunkHasher`].
+pub(crate) type ChunkMap<V> =
+    std::collections::HashMap<[i32; 3], V, svet_world::hash::ChunkBuildHasher>;
+
 mod budget;
 pub(crate) mod faces;
 mod footprint;

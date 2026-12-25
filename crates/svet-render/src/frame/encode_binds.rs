@@ -10,13 +10,14 @@ impl Frame {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
+        views: &[View],
     ) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
         let world_bind = self.world_bind(world);
         let (c, q) = (self.cur, self.cur ^ 1);
         let rec = &t.hit_info[c];
-        let liquid_active = world.has_liquid();
+        let liquid_active = world.liquid_visible_in(views);
         let liquid_targets = liquid_active.then(|| self.liquid.ensure(device, [t.width, t.height]));
         let hit_bind = self.binds.io_at(
             device,
@@ -58,16 +59,6 @@ impl Frame {
                 Res::Tex(&t.direct),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(&t.vis),
-                Res::Tex(&t.sun_half),
-            ],
-        );
-        let sun_half_bind = self.binds.io(
-            device,
-            self.pipes.layout(P_SUN_HALF),
-            &[
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
-                Res::Tex(&t.sun_half),
             ],
         );
         let temporal_bind = self.binds.io(
@@ -138,7 +129,6 @@ impl Frame {
             world_bind,
             voxel_size: world.voxel_size(),
             hit_bind,
-            sun_half_bind,
             light_bind,
             temporal_bind,
             filtering,

@@ -187,7 +187,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Model viewer and assets | `.rig` viewer, live WGSL shader watch, material file, `.vox` startup stamps and asset folders | `--model`, `--clip`, `--watch-shaders`, `--materials`, `--vox`, `--vox-clear`, `--library-dir`, `--structures-dir` |
 | Audio | Sound device, acoustic profile and room mix | `--audio`, `--acoustics`, `--flat-mix`, `--direct-delay` |
 | Loading | Loading screen toggle during startup and in-process rebuilds | `--loading-screen` |
-| Diagnostics | Stepped pre-roll, loading slice and targeted flight/far-field readings | `--load-slice`, `--pre-roll-stepped`, `--far-read`, `--mode-text` |
+| Diagnostics | Stepped pre-roll, loading slice and mode text | `--load-slice`, `--pre-roll-stepped`, `--mode-text` |
 | Render settings | Named quality profiles, `--settings` dump, bake tiers and dual-filter bloom | `--settings`, `--profile`, `--bake-tiers`, `--bloom`, `--bloom-threshold`, `--bloom-knee`, `--bloom-strength` |
 | Inspector | Loopback control socket for agents and `svet-editor` | `--inspect [ADDR]` |
 
@@ -231,11 +231,6 @@ Key lighting defaults (run `flythrough --help` for every lighting and light-queu
   entities instead of panicking.
 - `--watch-shaders [DIR]` hot-reloads edited WGSL modules under `crates/svet-render/src/shaders`
   four times a second; `--materials PATH` hot-reloads colour, roughness, opacity and emission.
-
-### Removed flags
-
-Retired flags are kept in `apps/flythrough/src/cli/flags.rs` so passing one prints the plan that
-removed it instead of an unknown-flag error. `--help` lists only active flags.
 
 ## The editor and its protocol
 

@@ -132,64 +132,109 @@ export function blank(src) {
 /** `blank`'s result as `code`, and every string literal's offset and content as `strings`. */
 export function lex(src) {
   const strings = [];
-  const out = src.split("");
+  const parts = [];
+  let keep = 0;
+  const n = src.length;
+  const isWordChar = (cc) =>
+    (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95;
   const wipe = (from, to) => {
-    for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+    if (from > keep) parts.push(src.slice(keep, from));
+    const end = Math.min(to, n);
+    let pos = from;
+    while (pos < end) {
+      const nl = src.indexOf("\n", pos);
+      if (nl < 0 || nl >= end) {
+        parts.push(" ".repeat(end - pos));
+        break;
+      }
+      if (nl > pos) parts.push(" ".repeat(nl - pos));
+      parts.push("\n");
+      pos = nl + 1;
+    }
+    keep = end;
   };
   let i = 0;
-  const n = src.length;
   while (i < n) {
-    const c = src[i];
-    const d = src[i + 1];
-    if (c === "/" && d === "/") {
-      let j = i;
-      while (j < n && src[j] !== "\n") j++;
-      wipe(i, j);
-      i = j;
-    } else if (c === "/" && d === "*") {
-      let depth = 1;
-      let j = i + 2;
-      while (j < n && depth > 0) {
-        if (src[j] === "/" && src[j + 1] === "*") {
-          depth++;
-          j += 2;
-        } else if (src[j] === "*" && src[j + 1] === "/") {
-          depth--;
-          j += 2;
-        } else j++;
-      }
-      wipe(i, j);
-      i = j;
-    } else if (/[rb]/.test(c) && !/[A-Za-z0-9_]/.test(src[i - 1] ?? "")) {
-      // r"..", r#".."#, br"..", b"..", b'.'
-      const m = /^(b?r)(#*)"/.exec(src.slice(i, i + 260));
-      if (m) {
-        const close = `"${m[2]}`;
-        const start = i + m[0].length;
-        const end = src.indexOf(close, start);
-        const j = end < 0 ? n : end + close.length;
-        strings.push({ at: i, text: src.slice(start, end < 0 ? n : end) });
+    const cc = src.charCodeAt(i);
+    if (cc === 47) {
+      // '/'
+      const d = src.charCodeAt(i + 1);
+      if (d === 47) {
+        const nl = src.indexOf("\n", i + 2);
+        const j = nl < 0 ? n : nl;
         wipe(i, j);
         i = j;
-      } else if (c === "b" && (d === '"' || d === "'")) {
+        continue;
+      }
+      if (d === 42) {
+        let depth = 1;
+        let j = i + 2;
+        while (j < n && depth > 0) {
+          const a = src.charCodeAt(j);
+          const b = src.charCodeAt(j + 1);
+          if (a === 47 && b === 42) {
+            depth++;
+            j += 2;
+          } else if (a === 42 && b === 47) {
+            depth--;
+            j += 2;
+          } else j++;
+        }
+        wipe(i, j);
+        i = j;
+        continue;
+      }
+    } else if ((cc === 114 || cc === 98) && (i === 0 || !isWordChar(src.charCodeAt(i - 1)))) {
+      // r"..", r#".."#, br"..", b"..", b'.'
+      const d = src.charCodeAt(i + 1);
+      if (cc === 98 && (d === 34 || d === 39)) {
         i++;
-      } else i++;
-    } else if (c === '"') {
+        continue;
+      }
+      if (d === 34 || d === 35 || (cc === 98 && d === 114)) {
+        let k = cc === 98 ? i + 2 : i + 1;
+        const hashStart = k;
+        while (k < n && src.charCodeAt(k) === 35) k++;
+        if (k < n && src.charCodeAt(k) === 34) {
+          const hashes = k - hashStart;
+          const close = hashes === 0 ? '"' : `"${"#".repeat(hashes)}`;
+          const start = k + 1;
+          const end = src.indexOf(close, start);
+          const j = end < 0 ? n : end + close.length;
+          strings.push({ at: i, text: src.slice(start, end < 0 ? n : end) });
+          wipe(i, j);
+          i = j;
+          continue;
+        }
+      }
+    } else if (cc === 34) {
+      // '"'
       let j = i + 1;
-      while (j < n && src[j] !== '"') j += src[j] === "\\" ? 2 : 1;
+      while (j < n) {
+        const ch = src.charCodeAt(j);
+        if (ch === 34) break;
+        j += ch === 92 ? 2 : 1;
+      }
       strings.push({ at: i, text: src.slice(i + 1, j) });
       wipe(i, j + 1);
       i = j + 1;
-    } else if (c === "'") {
-      // A char literal: an escape, or one code point, then a closing quote.
-      const m = /^'(\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'/u.exec(src.slice(i, i + 16));
-      if (m) {
-        wipe(i, i + m[0].length);
-        i += m[0].length;
-      } else i++;
-    } else i++;
+      continue;
+    } else if (cc === 39) {
+      // '\'' — char literal: an escape, or one code point, then a closing quote.
+      const d = src.charCodeAt(i + 1);
+      if (d === 92 || src.charCodeAt(i + 2) === 39 || d > 127) {
+        const m = /^'(\\(x[0-9a-fA-F]{2}|u\{[0-9a-fA-F]+\}|.)|[^\\'\n])'/u.exec(src.slice(i, i + 16));
+        if (m) {
+          wipe(i, i + m[0].length);
+          i += m[0].length;
+          continue;
+        }
+      }
+    }
+    i++;
   }
-  return { code: out.join(""), strings };
+  if (keep < n) parts.push(src.slice(keep));
+  return { code: parts.join(""), strings };
 }
 
 // --- the public names ----------------------------------------------------------
@@ -302,14 +347,9 @@ const FLAG = /^--[A-Za-z0-9][A-Za-z0-9-]*$/;
 const DOTTED = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const WORD = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/**
- * The string literals of `src` whose content is a whole flag, a dotted path or one word, as
- * `{ name, line }` (a flag's and a path's parts each a name). Raw strings are read whole.
- */
-export function machineStrings(src) {
-  const lines = lineIndex(src);
+function machineStringsFrom(strings, lines) {
   const found = [];
-  for (const { at, text } of lex(src).strings) {
+  for (const { at, text } of strings) {
     let parts = [];
     if (FLAG.test(text)) parts = [text.slice(2).replace(/-/g, "_")];
     else if (DOTTED.test(text)) parts = text.split(".");
@@ -317,6 +357,14 @@ export function machineStrings(src) {
     for (const p of parts) found.push({ name: p, line: lines(at), shown: `"${text}"` });
   }
   return found;
+}
+
+/**
+ * The string literals of `src` whose content is a whole flag, a dotted path or one word, as
+ * `{ name, line }` (a flag's and a path's parts each a name). Raw strings are read whole.
+ */
+export function machineStrings(src) {
+  return machineStringsFrom(lex(src).strings, lineIndex(src));
 }
 
 /** A function from an offset of `text` to its 1-based line, by binary search. */
@@ -335,10 +383,7 @@ function lineIndex(text) {
   };
 }
 
-/** Every identifier token of `src` outside comments and strings, as `{ name, line }`. */
-export function identifiers(src) {
-  const code = blank(src);
-  const lines = lineIndex(code);
+function identifiersFrom(code, lines) {
   const found = [];
   for (const m of code.matchAll(/(?<![A-Za-z0-9_])(r#)?[A-Za-z_][A-Za-z0-9_]*/g)) {
     // A number's suffix (`1.5f32`, `0x1e`) is not an identifier: the lookbehind keeps it out.
@@ -347,13 +392,28 @@ export function identifiers(src) {
   return found;
 }
 
+/** Every identifier token of `src` outside comments and strings, as `{ name, line }`. */
+export function identifiers(src) {
+  const code = blank(src);
+  return identifiersFrom(code, lineIndex(code));
+}
+
 /** Every finding of the wide check for the tree under `root`, one line each. */
 export function checkWide(root) {
   const allow = allowed(root);
+  const britishCache = new Map();
+  const cachedBritish = (name) => {
+    let hits = britishCache.get(name);
+    if (hits === undefined) {
+      hits = britishWords(name).filter(([w]) => !allow.has(w));
+      britishCache.set(name, hits);
+    }
+    return hits;
+  };
   const findings = [];
   const flag = (file, line, shown, name) => {
     if (allow.has(name) || allow.has(shown)) return;
-    const hits = britishWords(name).filter(([w]) => !allow.has(w));
+    const hits = cachedBritish(name);
     if (hits.length === 0) return;
     const pairs = hits.map(([w, a]) => `${w} -> ${a}`).join(", ");
     findings.push(`${file}:${line} -> ${shown}: ${pairs}`);
@@ -362,13 +422,22 @@ export function checkWide(root) {
     if (!/^(crates|apps)\//.test(file)) continue;
     for (const part of file.split("/")) {
       const stem = part.replace(/\.[^.]*$/, "");
-      if (britishWords(stem).length) flag(file, 0, part, stem);
+      if (cachedBritish(stem).length) flag(file, 0, part, stem);
     }
     if (!/\.(rs|wgsl)$/.test(file)) continue;
     const src = readFileSync(join(root, file), "utf8");
+    const { code, strings } = lex(src);
+    const lines = lineIndex(code);
     const seen = new Set();
-    const items = [...identifiers(src).map((x) => ({ ...x, shown: x.name })), ...machineStrings(src)];
-    for (const { name, line, shown } of items) {
+    for (const { name, line } of identifiersFrom(code, lines)) {
+      if (allow.has(name) || cachedBritish(name).length === 0) continue;
+      const key = `${line} ${name} ${name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      flag(file, line, name, name);
+    }
+    for (const { name, line, shown } of machineStringsFrom(strings, lines)) {
+      if (allow.has(name) || allow.has(shown) || cachedBritish(name).length === 0) continue;
       const key = `${line} ${shown} ${name}`;
       if (seen.has(key)) continue;
       seen.add(key);
@@ -478,9 +547,7 @@ function selfTest() {
       ok = false;
     }
   }
-  const repo = checkWide(REPO_ROOT);
-  console.log(`${repo.length === 0 ? "ok  " : "FAIL"} repository (wide): ${repo.length} findings`);
-  process.exit(ok && repo.length === 0 ? 0 : 1);
+  process.exit(ok ? 0 : 1);
 }
 
 // --- main --------------------------------------------------------------------

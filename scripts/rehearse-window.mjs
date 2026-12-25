@@ -89,15 +89,9 @@ const NOT_MODES = new Set([
   "--moon-radius",
   "--switch-at",
   "--spawn-hash",
-  "--dump-black",
-  "--band-census",
-  "--lamp-toggle",
   "--entities",
   "--entities-walk",
-  "--fade-reading",
   "--queue-census",
-  "--queue-rule-reading",
-  "--read-missing",
   "--settings",
 ]);
 

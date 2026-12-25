@@ -151,7 +151,8 @@ pub(crate) fn pack_direction(d: [f32; 3]) -> u32 {
 }
 
 /// The unit direction of a `pack_direction` word; `None` for 0.
-pub fn unpack_direction(w: u32) -> Option<[f32; 3]> {
+#[cfg(test)]
+pub(crate) fn unpack_direction(w: u32) -> Option<[f32; 3]> {
     if w == 0 {
         return None;
     }
@@ -169,7 +170,7 @@ pub fn unpack_direction(w: u32) -> Option<[f32; 3]> {
 
 /// Sky rays a brick direction draws at most in the bake (ADR-0070's `SKY_BAKE_RAYS`, a guess:
 /// the binomial standard deviation at a half open sky is 1/32).
-pub const SKY_BAKE_RAYS: u32 = 256;
+pub(crate) const SKY_BAKE_RAYS: u32 = 256;
 
 /// Sky rays a brick direction draws at most in a far-tier record ([`TIER_FAR`], ADR-0080 rule
 /// 2): the sky channel follows the tier where a voxel spans under the far-normal band's bottom

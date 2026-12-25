@@ -2,7 +2,7 @@
 
 > **Status:** accepted 2026-12-25
 > **Date:** 2026-12-25
-> **Related plan(s):** [Plan 0190](../plans/0190-lossless-render-and-wgsl-speed-and-safety.md)
+> **Related plan(s):** [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md)
 
 ## Context
 

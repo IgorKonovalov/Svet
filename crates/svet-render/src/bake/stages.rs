@@ -86,7 +86,7 @@ pub(crate) const S_APPLY: usize = 21;
 /// table word, a removal's zero, the header and table a window move rewrites), the summaries'
 /// parent records, and the job's inputs (the job uniform, the faces, the candidate tables, the
 /// parameters).
-pub const WRITE_KINDS: [&str; 4] = ["pool", "table", "summary", "job"];
+pub(crate) const WRITE_KINDS: [&str; 4] = ["pool", "table", "summary", "job"];
 
 pub(crate) const W_POOL: usize = 0;
 
@@ -175,7 +175,7 @@ pub struct StepStages {
     /// Of each stage's milliseconds, those spent in `wgpu` calls: what stays on the render
     /// thread (ADR-0083). At most the stage's own.
     pub render_ms: [f64; STEP_STAGES.len()],
-    /// The bytes the step wrote, by [`WRITE_KINDS`].
+    /// The bytes the step wrote, by `WRITE_KINDS`.
     pub bytes: [u64; WRITE_KINDS.len()],
     /// The step's own milliseconds, from the frame's call to its last lap: the span the
     /// stages split, so [`StepStages::sum`] equals it to rounding. With the bake thread on,

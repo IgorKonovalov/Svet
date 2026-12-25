@@ -111,42 +111,85 @@ function code(path) {
 /** Rust source with comments and string and char literals turned to spaces, offsets and
  * newlines kept, so braces and attributes are read from code alone. */
 function blanked(text) {
-  const out = text.split("");
-  const blank = (from, to) => {
-    for (let k = from; k < to && k < out.length; k++) if (out[k] !== "\n") out[k] = " ";
+  const parts = [];
+  let keep = 0;
+  const n = text.length;
+  const isWordChar = (cc) =>
+    (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95;
+  const wipe = (from, to) => {
+    if (from > keep) parts.push(text.slice(keep, from));
+    const end = Math.min(to, n);
+    let pos = from;
+    while (pos < end) {
+      const nl = text.indexOf("\n", pos);
+      if (nl < 0 || nl >= end) {
+        parts.push(" ".repeat(end - pos));
+        break;
+      }
+      if (nl > pos) parts.push(" ".repeat(nl - pos));
+      parts.push("\n");
+      pos = nl + 1;
+    }
+    keep = end;
   };
   let i = 0;
-  while (i < text.length) {
-    const two = text.slice(i, i + 2);
-    const raw = /^r(#*)"/.exec(text.slice(i, i + 12));
-    if (two === "//") {
-      const e = text.indexOf("\n", i);
-      const end = e < 0 ? text.length : e;
-      blank(i, end);
-      i = end;
-    } else if (two === "/*") {
-      const e = text.indexOf("*/", i + 2);
-      const end = e < 0 ? text.length : e + 2;
-      blank(i, end);
-      i = end;
-    } else if (raw && !/\w/.test(text[i - 1] ?? "")) {
-      const close = `"${raw[1]}`;
-      const e = text.indexOf(close, i + raw[0].length);
-      const end = e < 0 ? text.length : e + close.length;
-      blank(i, end);
-      i = end;
-    } else if (text[i] === '"') {
+  while (i < n) {
+    const cc = text.charCodeAt(i);
+    if (cc === 47) {
+      const d = text.charCodeAt(i + 1);
+      if (d === 47) {
+        const e = text.indexOf("\n", i + 2);
+        const end = e < 0 ? n : e;
+        wipe(i, end);
+        i = end;
+        continue;
+      }
+      if (d === 42) {
+        const e = text.indexOf("*/", i + 2);
+        const end = e < 0 ? n : e + 2;
+        wipe(i, end);
+        i = end;
+        continue;
+      }
+    } else if (cc === 114 && (i === 0 || !isWordChar(text.charCodeAt(i - 1)))) {
+      const d = text.charCodeAt(i + 1);
+      if (d === 34 || d === 35) {
+        let k = i + 1;
+        while (k < n && text.charCodeAt(k) === 35) k++;
+        if (k < n && text.charCodeAt(k) === 34) {
+          const close = `"${"#".repeat(k - (i + 1))}`;
+          const e = text.indexOf(close, k + 1);
+          const end = e < 0 ? n : e + close.length;
+          wipe(i, end);
+          i = end;
+          continue;
+        }
+      }
+    } else if (cc === 34) {
       let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      blank(i, j + 1);
+      while (j < n) {
+        const ch = text.charCodeAt(j);
+        if (ch === 34) break;
+        j += ch === 92 ? 2 : 1;
+      }
+      wipe(i, j + 1);
       i = j + 1;
-    } else if (/^'(\\.|[^\\'])'/.test(text.slice(i, i + 4))) {
-      const len = /^'(\\.|[^\\'])'/.exec(text.slice(i, i + 4))[0].length;
-      blank(i, i + len);
-      i += len;
-    } else i++;
+      continue;
+    } else if (cc === 39) {
+      const d = text.charCodeAt(i + 1);
+      if (d === 92 || text.charCodeAt(i + 2) === 39) {
+        const m = /^'(\\.|[^\\'])'/.exec(text.slice(i, i + 4));
+        if (m) {
+          wipe(i, i + m[0].length);
+          i += m[0].length;
+          continue;
+        }
+      }
+    }
+    i++;
   }
-  return out.join("");
+  if (keep < n) parts.push(text.slice(keep));
+  return parts.join("");
 }
 
 const reachesDevice = (src) => ENTRY_POINTS.some((re) => re.test(src));
@@ -405,6 +448,7 @@ for (const file of files.filter((p) => /^(crates|apps)\/[^/]+\/Cargo\.toml$/.tes
 let ignores = 0;
 for (const file of files.filter((p) => /^(crates|apps)\/.*\.rs$/.test(p)).sort()) {
   const text = readFileSync(join(ROOT, file), "utf8");
+  if (!text.includes("ignore")) continue;
   const src = blanked(text);
   const readings = [];
   for (const m of src.matchAll(/\bmod\s+reading\s*\{/g)) {

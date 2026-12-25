@@ -31,11 +31,9 @@
 //                                        sky, `LIGHTING_HOOK_SKY_RAYS_OFF`, a miss, the cutaway, the steps
 //                                        view, or a face with a fresh baked visibility,
 //                                        `sky_baked`). The unified 3D sun visibility sample
-//                                        (`sun_visibility_3d`, or `sun_visibility_bilateral` when
-//                                        `LIGHTING2_SUN_HALF_RES` is active, ADR-0122) in g and
+//                                        (`sun_visibility_3d`, ADR-0122) in g and
 //                                        `KEY_COVER` in b where the key light falls on the face,
 //                                        else 0 in both; the key light is not in `direct_out`
-//   6  texture_2d<f32>   sun_half_in     Portable half-res 3D sun visibility (sun_half.wgsl)
 //
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 
@@ -49,112 +47,35 @@
 
 @group(2) @binding(5) var vis_out: texture_storage_2d<rgba8unorm, write>;
 
-@group(2) @binding(6) var sun_half_in: texture_2d<f32>;
+// Single-walk probe of `light_store` for voxel `v` and face `face` (`params.store_origin` /
+// `params.store_size`, Plan 0190 Phase 2): returns the chunk's block pointer (0 if absent),
+// whether the cell's face holds a fresh (`VIS_BAKED && !SKY_STALE`) baked sky visibility, and
+// whether the cell itself is `SKY_STALE`.
+struct SkyStoreProbe {
+    block: u32,
+    face_baked: bool,
+    cell_stale: bool,
+};
 
-// Depth-and-normal bilateral upsample of `sun_half.wgsl`'s half-resolution 3D sun visibility
-// for `Profile::Portable` (ADR-0122, Plan 0156 Phase 2, ADR-0121). Even-even pixels read their
-// traced texel directly; odd pixels blend the four surrounding half-res corners weighted by
-// plane distance, depth and normal alignment, falling back to an exact 3D sun ray on isolated
-// silhouette pixels where no corner shares the surface.
-fn sun_visibility_bilateral(px: vec2<i32>, rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
-    if (all(key_light_at(rec.p, rec.n) <= vec3<f32>(0.0))
-        || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
-        return vec4<f32>(-1.0, 0.0, 0.0, 0.0);
-    }
-    if (rec.level > 0u && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
-        return vec4<f32>(1.0, 1.0, 1.0, 0.0);
-    }
-    let hx = px.x >> 1u;
-    let hy = px.y >> 1u;
-    if ((px.x & 1) == 0 && (px.y & 1) == 0) {
-        let s = textureLoad(sun_half_in, vec2<i32>(hx, hy), 0);
-        if (s.a > 0.5) {
-            let spread = max(s.x, max(s.y, s.z)) - min(s.x, min(s.y, s.z));
-            return vec4<f32>(s.xyz, select(0.0, 1.0, spread > 1.0e-4));
-        }
-        return sun_visibility_3d(rec, ns);
-    }
-    let half_max = vec2<i32>(
-        i32((params.size.x + 1u) >> 1u) - 1,
-        i32((params.size.y + 1u) >> 1u) - 1,
-    );
-    let h0 = vec2<i32>(hx, hy);
-    let h1 = min(h0 + vec2<i32>(1), half_max);
-    let fx = select(0.0, 0.5, (px.x & 1) != 0);
-    let fy = select(0.0, 0.5, (px.y & 1) != 0);
-    let coords = array<vec2<i32>, 4>(
-        h0,
-        vec2<i32>(h1.x, h0.y),
-        vec2<i32>(h0.x, h1.y),
-        h1,
-    );
-    let sp = array<f32, 4>(
-        max((1.0 - fx) * (1.0 - fy), 0.15),
-        max(fx * (1.0 - fy), 0.15),
-        max((1.0 - fx) * fy, 0.15),
-        max(fx * fy, 0.15),
-    );
-    var v_sum = vec3<f32>(0.0);
-    var w_sum = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let hc = coords[i];
-        let s = textureLoad(sun_half_in, hc, 0);
-        if (s.a <= 0.5) {
-            continue;
-        }
-        let qp = vec2<i32>(hc.x * 2, hc.y * 2);
-        let qr = unpack_hit(textureLoad(hit_pos_in, qp, 0), textureLoad(hit_info_in, qp, 0));
-        if (!qr.found) {
-            continue;
-        }
-        let cell_vox = f32(1u << max(rec.level, qr.level));
-        let plane_d = abs(dot(qr.p - rec.p, rec.n)) / max(cell_vox, 0.012 * rec.t);
-        let depth_d = abs(qr.t - rec.t) / max(2.0 * cell_vox, 0.04 * rec.t);
-        let nd = max(dot(rec.n, qr.n), 0.0);
-        let wn = nd * nd * nd * nd;
-        let w = sp[i] * exp(-plane_d * plane_d - 0.5 * depth_d * depth_d) * (wn * wn);
-        v_sum += w * s.xyz;
-        w_sum += w;
-    }
-    if (w_sum > 1.0e-3) {
-        let rgb = v_sum / w_sum;
-        let spread = max(rgb.x, max(rgb.y, rgb.z)) - min(rgb.x, min(rgb.y, rgb.z));
-        return vec4<f32>(rgb, select(0.0, 1.0, spread > 1.0e-4));
-    }
-    return sun_visibility_3d(rec, ns);
-}
-
-// Whether the store holds a fresh sky visibility for face `face` of voxel `v` (ADR-0070): its
-// cell's record has the direction and VIS_BAKED, and no SKY_STALE (a dig's ring before its
-// re-bake lands). The sky rays are cast everywhere else; the temporal pass reads `vis_out`'s
-// a to take the visibility pair's mean where they were and the baked term where not.
-fn sky_baked(v: vec3<i32>, face: u32) -> bool {
-    let shift = select(3u, 2u, (light_store[STORE_FLAGS] & 2u) != 0u);
+fn sky_store_probe(v: vec3<i32>, face: u32) -> SkyStoreProbe {
+    let shift = u32(params.store_origin.w);
     let per = 3u - shift;
-    let c = v >> vec3<u32>(shift);
-    let b = c >> vec3<u32>(per);
-    let origin = vec3<i32>(
-        i32(light_store[STORE_ORIGIN]),
-        i32(light_store[STORE_ORIGIN + 1u]),
-        i32(light_store[STORE_ORIGIN + 2u]),
-    );
-    let size = vec3<i32>(
-        i32(light_store[STORE_SIZE]),
-        i32(light_store[STORE_SIZE + 1u]),
-        i32(light_store[STORE_SIZE + 2u]),
-    );
-    let w = (b >> vec3<u32>(3u)) - origin;
+    let c = vec3<i32>(v.x >> shift, v.y >> shift, v.z >> shift);
+    let b = vec3<i32>(c.x >> per, c.y >> per, c.z >> per);
+    let origin = params.store_origin.xyz;
+    let size = params.store_size.xyz;
+    let w = vec3<i32>(b.x >> 3u, b.y >> 3u, b.z >> 3u) - origin;
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
-        return false;
+        return SkyStoreProbe(0u, false, false);
     }
     let block = light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
     if (block == 0u) {
-        return false;
+        return SkyStoreProbe(0u, false, false);
     }
     let s = b & vec3<i32>(7);
     let dir = light_store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
     if (dir == 0u) {
-        return false;
+        return SkyStoreProbe(block, false, false);
     }
     let n = 1 << per;
     let l = c & vec3<i32>(n - 1);
@@ -162,8 +83,11 @@ fn sky_baked(v: vec3<i32>, face: u32) -> bool {
     let cells = u32(n * n * n);
     let rec = block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub;
     let vis = light_store[rec + VIS_WORD + 1u];
-    return ((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u
-        && (vis & VIS_BAKED) != 0u && (vis & SKY_STALE) == 0u;
+    let stale = (vis & SKY_STALE) != 0u;
+    let baked = !stale
+        && ((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u
+        && (vis & VIS_BAKED) != 0u;
+    return SkyStoreProbe(block, baked, stale);
 }
 
 // Whether the temporal pass reads this frame's sky sample (`vis_out`'s r) at hit `rec` in
@@ -176,28 +100,24 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
         && (rec.entity || far_normal_weight(view, rec.t) >= 1.0);
 }
 
-// Whether face `face` of voxel `v`, whose own cell holds no fresh baked visibility, takes the
-// no-record prior's sky visibility instead of the sky rays: its cell holds no record of the
-// direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
-// chunk's own summary holds the direction baked under a sky and not SKY_STALE (no dig job is
-// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or the
-// no-record prior holds its value where the summary is not SKY_STALE and
-// the hit `p` lifted SEED_LIFT along the face normal `nf` is not under its own column's top
-// (ADR-0118; a covered face takes the sky rays) or the pass draws no sky ray at the face
-// (`drawn` false, walk.wgsl's `sky_ray_drawn`).
-// A face neighbour's summary does not answer the sky for the default arm. store_read.wgsl's
-// `store_sky_fallback` reads the value by the same test (`no_record_holds`).
-fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
+// Whether face `face` of a voxel whose cell holds no fresh baked visibility (`probe`) takes the
+// no-record prior's sky visibility instead of the sky rays: its cell is not stale, under the
+// `neighbor` or `chain` mode, and its chunk's own summary holds the direction baked under a sky
+// and not SKY_STALE (no dig job is queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds
+// the column's answer, or the no-record prior holds its value where the summary is not
+// SKY_STALE and the hit `p` lifted SEED_LIFT along the face normal `nf` is not under its own
+// column's top (ADR-0118; a covered face takes the sky rays) or the pass draws no sky ray at
+// the face (`drawn` false, walk.wgsl's `sky_ray_drawn`).
+fn sky_chained(probe: SkyStoreProbe, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
     let mode = (light_store[STORE_FLAGS] >> 2u) & 3u;
-    if (mode == 0u || mode == 2u || sky_stale(v)) {
+    if (mode == 0u || mode == 2u || probe.cell_stale) {
         return false;
     }
     if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
         return true;
     }
-    let block = light_block(v >> vec3<u32>(6u));
-    if (block != 0u) {
-        let rec = block + STORE_SUMMARY_AT;
+    if (probe.block != 0u) {
+        let rec = probe.block + STORE_SUMMARY_AT;
         let vis = light_store[rec + VIS_WORD + 1u];
         if ((vis & SKY_STALE) != 0u) {
             return false;
@@ -207,49 +127,6 @@ fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool
         }
     }
     return !drawn || !under_own_column(p + nf * SEED_LIFT);
-}
-
-// Chunk `c`'s block in the light pass's store binding; 0 for none or outside the table.
-fn light_block(c: vec3<i32>) -> u32 {
-    let origin = vec3<i32>(
-        i32(light_store[STORE_ORIGIN]),
-        i32(light_store[STORE_ORIGIN + 1u]),
-        i32(light_store[STORE_ORIGIN + 2u]),
-    );
-    let size = vec3<i32>(
-        i32(light_store[STORE_SIZE]),
-        i32(light_store[STORE_SIZE + 1u]),
-        i32(light_store[STORE_SIZE + 2u]),
-    );
-    let w = c - origin;
-    if (any(w < vec3<i32>(0)) || any(w >= size)) {
-        return 0u;
-    }
-    return light_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
-}
-
-// Whether voxel `v`'s cell's record holds a visibility marked SKY_STALE (a dig's ring, whose
-// sky rays run until it is baked again).
-fn sky_stale(v: vec3<i32>) -> bool {
-    let shift = select(3u, 2u, (light_store[STORE_FLAGS] & 2u) != 0u);
-    let per = 3u - shift;
-    let c = v >> vec3<u32>(shift);
-    let b = c >> vec3<u32>(per);
-    let block = light_block(b >> vec3<u32>(3u));
-    if (block == 0u) {
-        return false;
-    }
-    let s = b & vec3<i32>(7);
-    let dir = light_store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
-    if (dir == 0u) {
-        return false;
-    }
-    let n = 1 << per;
-    let l = c & vec3<i32>(n - 1);
-    let sub = u32(l.x + n * (l.y + n * l.z));
-    let cells = u32(n * n * n);
-    let rec = block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub;
-    return (light_store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u;
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -333,19 +210,14 @@ fn shade_px(gid: vec3<u32>) {
             e = PI * lights_lit_rgb(rec.p, n, ns);
             let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
-            // The unified 3D key-light visibility sample (`sun_visibility_3d` or
-            // `sun_visibility_bilateral`, ADR-0122) goes to the temporal pass in `vis.y` (with
-            // `KEY_COVER` in `vis.z`) when untinted; when stained glass tinted the beam
-            // (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins `direct_out` directly so
-            // projected sun patches carry full colour without changing untinted hits.
+            // The unified 3D key-light visibility sample (`sun_visibility_3d`, ADR-0122) goes to
+            // the temporal pass in `vis.y` (with `KEY_COVER` in `vis.z`) when untinted; when
+            // stained glass tinted the beam (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins
+            // `direct_out` directly so projected sun patches carry full colour without changing
+            // untinted hits.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
-            var kv3 = vec4<f32>(-1.0, 0.0, 0.0, 0.0);
-            if ((params.lighting2 & LIGHTING2_SUN_HALF_RES) != 0u) {
-                kv3 = sun_visibility_bilateral(px, rec, ns);
-            } else {
-                kv3 = sun_visibility_3d(rec, ns);
-            }
+            let kv3 = sun_visibility_3d(rec, ns);
             if (kv3.x >= 0.0) {
                 if (kv3.w > 0.5) {
                     let tk = key_light_at(rec.p, n) * kv3.xyz;
@@ -355,19 +227,25 @@ fn shade_px(gid: vec3<u32>) {
                     vis = vec4<f32>(0.0, kv3.x, KEY_COVER, 0.0);
                 }
             }
-            let drawn = sky_ray_drawn();
-            let face_baked = reads_store(rec) && sky_baked(sv, sf);
-            let baked = reads_store(rec)
-                && (face_baked || sky_chained(sv, sf, rec.p, ns, drawn))
-                && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             let far_rec = rec.level > 0u && !reads_store(rec);
-            if (!baked && !far_rec && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u) {
-                var open = 0.0;
-                if (sky_sample_read(rec, view_here)
-                    || (reads_store(rec) && !face_baked && !sky_stale(sv) && (params.history & 1u) != 0u)) {
-                    open = sky_visibility_sample(rec, ns, gid.xy);
+            if (sky_on() && !far_rec && (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u) {
+                let use_store = reads_store(rec);
+                var probe = SkyStoreProbe(0u, false, false);
+                if (use_store) {
+                    probe = sky_store_probe(sv, sf);
                 }
-                vis = vec4<f32>(open, vis.y, vis.z, 1.0);
+                let drawn = sky_ray_drawn();
+                let baked = use_store
+                    && (probe.face_baked || sky_chained(probe, sf, rec.p, ns, drawn))
+                    && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
+                if (!baked) {
+                    var open = 0.0;
+                    if (sky_sample_read(rec, view_here)
+                        || (use_store && !probe.face_baked && !probe.cell_stale && (params.history & 1u) != 0u)) {
+                        open = sky_visibility_sample(rec, ns, gid.xy);
+                    }
+                    vis = vec4<f32>(open, vis.y, vis.z, 1.0);
+                }
             }
             shading_entity = false;
             shadow_under_liquid = false;

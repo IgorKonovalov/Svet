@@ -134,10 +134,6 @@ pub(crate) struct QueueRun {
     /// While `--settled-start` steps the queue before frame 0 (`run::settle`): the frame
     /// counter stands at 0, so the per-60-frames line is not printed.
     pub(crate) settling: bool,
-    /// Under `--queue-rule-reading`: the newest request for the rule hashes (made when the
-    /// queue is first empty) and the newest hashes read (`QueueDrain::rule_hashes`).
-    pub(crate) hash_asked: u64,
-    pub(crate) rule_hashes: Option<std::sync::Arc<svet_render::bake::RuleHashes>>,
     /// The queue's openings when the pre-roll ended, until the `first frame light:` line is
     /// printed: the first stats past them carry the census the pre-roll's end asked for.
     pub(crate) first_light: Option<u64>,
@@ -281,14 +277,6 @@ impl QueueRun {
     }
 }
 
-/// The share of `frame`'s lighting pixels that read no value from the store, its counters
-/// read back blocking.
-fn missing_share(frame: &svet_render::Frame) -> f64 {
-    let light = frame.light();
-    let missing = light.read_store_stats().missing;
-    f64::from(missing) / f64::from(light.light_pixels().max(1))
-}
-
 /// Prints `--queue-census`'s listing census of the live queue under `view` when `q` has one
 /// due ([`QueueRun::listing_due`]), once.
 fn print_listing_census(
@@ -324,9 +312,6 @@ impl QueueRun {
             depth: st.depth,
             waiting: st.in_view,
             samples_per_s: self.line_rate,
-            rule_missed: (st.rule_missed != svet_render::bake::RuleMissed::default())
-                .then_some(st.rule_missed),
-            rule_hashes: self.rule_hashes.clone(),
         }
     }
 }
@@ -339,9 +324,6 @@ pub(crate) struct DigWatch {
     pub(crate) longest_ms: f64,
     pub(crate) over_33: u32,
     pub(crate) reach_max: u64,
-    /// The largest share of the lighting pixels reading no value, read back each frame until
-    /// rings 1 and 2 are baked (`--read-missing` only).
-    pub(crate) missing_max: f64,
     pub(crate) rings_ms: Option<(f64, u32)>,
     pub(crate) from: svet_render::bake::QueueStats,
 }
@@ -410,7 +392,6 @@ impl Run {
                 longest_ms: 0.0,
                 over_33: 0,
                 reach_max: 0,
-                missing_max: 0.0,
                 rings_ms: None,
                 from,
             });
@@ -452,15 +433,10 @@ impl Run {
                         w.over_33 += u32::from(dt > 33.0);
                     }
                     w.reach_max = w.reach_max.max(st.reach);
-                    if w.rings_ms.is_none() && self.args.bake.read_missing {
-                        // The store's counters, read back blocking: the wait it adds to each
-                        // frame is in the frames this line reads.
-                        w.missing_max = w.missing_max.max(missing_share(&gfx.frame));
-                    }
                     if w.rings_ms.is_none() && st.digs == 0 && box_answered {
                         w.rings_ms = Some((t_step - w.start_ms, w.frames));
                         println!(
-                            "dig settled: rings 1 and 2 in {} frames, {:.0} ms ({} dig jobs, {} bricks, {:.3e} samples, {}); frames from the dig: longest {:.1} ms, {} over 33 ms; no value at most {}; ring 3 {} chunks waiting",
+                            "dig settled: rings 1 and 2 in {} frames, {:.0} ms ({} dig jobs, {} bricks, {:.3e} samples, {}); frames from the dig: longest {:.1} ms, {} over 33 ms; ring 3 {} chunks waiting",
                             w.frames,
                             t_step - w.start_ms,
                             st.digs_baked - w.from.digs_baked,
@@ -469,11 +445,6 @@ impl Run {
                             crate::edits::digs_whole_text(&w.from, &st),
                             w.longest_ms,
                             w.over_33,
-                            if self.args.bake.read_missing {
-                                format!("{:.4} of the pixels", w.missing_max)
-                            } else {
-                                "not read (--read-missing)".to_owned()
-                            },
                             st.reach,
                         );
                     }
@@ -505,7 +476,7 @@ impl Run {
             None => {}
         }
         self.drain_check(gpu);
-        self.print_queue_line(gpu);
+        self.print_queue_line();
         gpu.device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
     }
@@ -608,7 +579,7 @@ impl Run {
     /// The live queue's lines, once a second of wall time in a window or once every 60 frames
     /// headless: the step line with the store's counters read without waiting, the view line
     /// and the stage line; then the next line's starting counts.
-    fn print_queue_line(&mut self, gpu: &Gpu) {
+    fn print_queue_line(&mut self) {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
@@ -650,7 +621,7 @@ impl Run {
                     ),
                 )
             } else {
-                "store reads not counted (the HUD or --read-missing counts them)".to_owned()
+                "store reads not counted (the HUD or --pre-roll-drain counts them)".to_owned()
             };
             let secs = if self.args.headless {
                 f64::from(self.frame - self.queue.line_frame) / 60.0
@@ -762,14 +733,10 @@ impl Run {
             self.queue.line_baked = st.baked;
             self.queue.line_samples = st.total_samples;
             self.queue.line_prepared = st.prepared;
-            if self.args.outdoor.dump_black && store_stats.still_black > 0 {
-                self.dump_black(gpu, store_stats.still_black);
-            }
         }
     }
 
-    /// The queue's first emptiness: its line, and under `--queue-rule-reading` the request for
-    /// the rule hashes; then the hashes answering the newest request, once.
+    /// The queue's first emptiness: prints its line once.
     fn note_empty(&mut self, st: &svet_render::bake::QueueStats) {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
@@ -782,46 +749,6 @@ impl Run {
                 st.baked,
                 st.total_samples as f64
             );
-            if self.args.bake.queue_rule_reading {
-                self.queue.hash_asked += 1;
-                let n = self.queue.hash_asked;
-                gfx.frame
-                    .light_mut()
-                    .set_bake_queue(move |q| q.ask_rule_hashes(n));
-            }
-        }
-        self.take_rule_hashes("the queue first empty", false);
-    }
-
-    /// Under `--queue-rule-reading`, takes the rule hashes answering the newest request and
-    /// prints them as `bake queue: rule hashes ... (when)`: in lockstep read now, with the bake
-    /// thread on the newest its books carry once they answer the request. `end` reads them at
-    /// the run's end: lockstep reads them again; the bake thread's are its newest answer.
-    pub(crate) fn take_rule_hashes(&mut self, when: &str, end: bool) {
-        let asked = self.queue.hash_asked;
-        let held = self.queue.rule_hashes.as_ref().map_or(0, |h| h.asked);
-        let Some(q) = self.gfx.as_ref().and_then(|g| g.frame.light().bake_queue()) else {
-            return;
-        };
-        if !self.args.bake.queue_rule_reading || (!end && (asked == 0 || held >= asked)) {
-            return;
-        }
-        let h = if q.threaded() && end {
-            self.queue.rule_hashes.clone()
-        } else {
-            q.rule_hashes().filter(|h| h.asked >= asked)
-        };
-        if let Some(h) = h {
-            println!(
-                "bake queue: {} ({when}, {})",
-                crate::report::rule_hash_text(&h),
-                if q.threaded() {
-                    "bake thread"
-                } else {
-                    "lockstep"
-                }
-            );
-            self.queue.rule_hashes = Some(h);
         }
     }
 

@@ -231,6 +231,7 @@ impl GpuWorld {
         };
         self.note_change(coord);
         self.columns.remove(coord);
+        self.liquid_near.remove(&coord);
         self.drop_lights(coord);
         self.free_record(rec);
         if self.in_window(coord) {

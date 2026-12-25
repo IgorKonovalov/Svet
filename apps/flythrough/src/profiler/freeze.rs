@@ -247,7 +247,7 @@ mod tests {
     fn frame(index: u64, ms: i64) -> FrameRecord {
         let s = |tid, name: &str, start: i64, end: i64, depth| ScopeRecord {
             tid,
-            name: name.to_owned(),
+            name: name.into(),
             cat: Category::Engine,
             start_ns: start * 1_000_000,
             end_ns: end * 1_000_000,

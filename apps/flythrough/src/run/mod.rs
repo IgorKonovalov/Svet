@@ -19,7 +19,6 @@ use crate::hud::{self};
 use crate::now;
 use crate::path::PathPlayer;
 use crate::report::Recorder;
-use crate::run::fade::FadeSample;
 use crate::run::hud_feed::{HUD_SCALE, Hud, Samples};
 use crate::run::queue::QueueRun;
 use crate::setup::Gfx;
@@ -38,14 +37,9 @@ use svet_render::{
 };
 use svet_world::{MaterialTable, VoxelCoord, World};
 
-pub(crate) mod dump_black;
 pub(crate) mod edit;
-pub(crate) mod fade;
 pub(crate) mod far;
-#[cfg(feature = "far-read")]
-pub(crate) mod far_read;
-#[cfg(feature = "far-read")]
-pub(crate) mod far_shadow;
+#[cfg(feature = "flight-trace")]
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
 pub(crate) mod frame_prepare;
@@ -61,6 +55,7 @@ pub(crate) mod placement;
 pub(crate) mod profile;
 pub(crate) mod queue;
 pub(crate) mod settle;
+#[cfg(feature = "flight-trace")]
 pub(crate) mod slow_frames;
 pub(crate) mod still;
 pub(crate) mod switch;
@@ -120,18 +115,10 @@ pub(crate) struct Run {
     pub(crate) frame: u32,
     pub(crate) gfx: Option<Gfx>,
     pub(crate) samples: Option<Samples>,
-    /// Under `--lamp-toggle`, the probes plus gather GPU time of each frame outside and
-    /// inside a light-change window.
-    pub(crate) window_ms: [Vec<f64>; 2],
-    /// Under `--fade-reading`, a sample a frame from the end of the digs on.
-    pub(crate) fade: Vec<FadeSample>,
     /// Whether the far field is placed in the mirror (`--far-field`).
     pub(crate) far_placed: bool,
     /// Per-frame far-field state: applied on/off flag, live switch distances and first fill.
     pub(crate) far_step: svet_runtime::far::FarStep,
-    /// `--far-read`'s running sums.
-    #[cfg(feature = "far-read")]
-    pub(crate) far_reading: far_read::FarReading,
     pub(crate) stream: Option<Stream>,
     pub(crate) pilot: Option<Autopilot>,
     /// Walk mode's body, `None` in fly mode.
@@ -187,6 +174,7 @@ pub(crate) struct Run {
     /// draw.
     pub(crate) loading: Option<loading::Loading>,
     /// `--flight-trace` or `--exit-after`'s state, from the first drawn frame.
+    #[cfg(feature = "flight-trace")]
     pub(crate) flight: Option<flight_trace::FlightTrace>,
     /// Previous frame's camera pose and consecutive still frames, for idle settle checks.
     pub(crate) prev_camera: Option<Camera>,
@@ -599,6 +587,7 @@ impl Drop for Run {
         if let Some(line) = self.queue.split_line() {
             println!("frames: {line}");
         }
+        #[cfg(feature = "flight-trace")]
         for line in self.flight_lines() {
             println!("{line}");
         }
@@ -639,6 +628,7 @@ impl Drop for Run {
         if let Some(line) = self.hud.run.line() {
             println!("{line}");
         }
+        #[cfg(feature = "flight-trace")]
         for line in self.hud.run.slow.lines() {
             println!("{line}");
         }
@@ -664,7 +654,6 @@ impl Drop for Run {
                 "first frame light: not read (no opening after the pre-roll by the run's end)"
             );
         }
-        self.take_rule_hashes("the run's end", true);
         self.write_report();
         if self.args.spawn_hash || !self.args.switch_at.is_empty() {
             if self.args.spawn_hash_wait {

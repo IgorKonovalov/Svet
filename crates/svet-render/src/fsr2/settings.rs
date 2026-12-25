@@ -8,7 +8,7 @@ pub struct Fsr2Settings {
     pub sharpness: f32,
     /// The reactive mask's weight on a translucent layer's `1 - transmittance`.
     pub reactive_translucent: f32,
-    /// The jitter sequence's phase count; `None` is [`DEFAULT_JITTER_PHASES`] at every scale
+    /// The jitter sequence's phase count; `None` is `DEFAULT_JITTER_PHASES` at every scale
     /// (FSR's own, [`jitter_phases`], is 8 at scale 1 and 32 at 2).
     pub jitter_phases: Option<u32>,
     /// The tone pass adds a static blue-noise dither of one 8-bit level to the shaded view: the
@@ -18,8 +18,7 @@ pub struct Fsr2Settings {
 }
 
 impl Fsr2Settings {
-    /// The phase count for any image: the setting's, at least 1, else
-    /// [`DEFAULT_JITTER_PHASES`].
+    /// The phase count for any image: the setting's, at least 1, else `DEFAULT_JITTER_PHASES`.
     pub fn phases(&self) -> u32 {
         self.jitter_phases
             .map_or(DEFAULT_JITTER_PHASES, |n| n.max(1))
@@ -64,7 +63,7 @@ impl UpscalerKind {
 
 /// The jitter sequence's default phase count at every scale: FSR's own at scale 1, and at
 /// scale 2 (FSR's 32) a settled hold that moves less (Plan 0142's readings and pick).
-pub const DEFAULT_JITTER_PHASES: u32 = 8;
+pub(crate) const DEFAULT_JITTER_PHASES: u32 = 8;
 
 /// FSR's jitter phase count for a `render_width` image shown `display_width` wide
 /// (`ffxFsr2GetJitterPhaseCount`): `int(8 (display / render)^2)`.
@@ -77,7 +76,8 @@ pub fn jitter_phases(render_width: u32, display_width: u32) -> u32 {
 /// (`ffxFsr2GetJitterOffset`): Halton (2, 3) at `index % phases + 1`, minus 0.5. FSR's sample
 /// of render pixel `p` lies at `p + 0.5 - offset` in the same y-down pixel space our rays use,
 /// so a view's [`crate::View::jitter`] is the offset negated on both axes.
-pub fn jitter_offset(index: u32, phases: u32) -> [f32; 2] {
+#[cfg(test)]
+pub(crate) fn jitter_offset(index: u32, phases: u32) -> [f32; 2] {
     crate::frame::jitter_at(index, phases)
 }
 

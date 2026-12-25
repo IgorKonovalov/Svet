@@ -4,7 +4,7 @@ GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entri
 
 ## 300+ rigid-body / entity scaling: partitioned SAH BVH, per-brick `WorldBox` cache and off-thread solver (owner, 2026-12-21, updated 2026-12-25)
 
-[Plan 0190](../plans/0190-lossless-render-and-wgsl-speed-and-safety.md) adds front-to-back `EntityMirror` BVH traversal and block-occupancy caching, and [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) narrows `BodyWorld::step` to `O(active)` bodies alongside sleeping props. Remaining levers for dense `300+`-body active piles (`MAX_ENTITIES = 512`): (1) switch CPU `EntityMirror` BVH build from full-tree centroid median-split to a **dirty-sector / static-vs-awake partitioned binned SAH BVH** (compute analog of HPG 2026 PTLAS, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)), cap `entity_march` reach on secondary `sky_ray`s, frustum/distance-cull sleeping distant props, add swept sun-shadow caster culling (`corporateshark/lightweightvk_ai` `cd825b6`), and fold Plan `0140`'s entity sun-walk micro-levers (skipping `entity_sun_walk` where terrain sun visibility is `0`, low-sun entity shadow ray length cap, and first-hit early exit on list-light shadow rays / `sky_shadowed`); (2) cache greedy-merged `svet-physics::collect_world_boxes` per `(ChunkCoord, slot, gen)`; (3) move `Server::tick`, Wasm logic and entity movers to a dedicated tick thread (`TICK_CAP = 4`).
+[Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) adds front-to-back `EntityMirror` BVH traversal and block-occupancy caching, and [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) narrows `BodyWorld::step` to `O(active)` bodies alongside sleeping props. Remaining levers for dense `300+`-body active piles (`MAX_ENTITIES = 512`): (1) switch CPU `EntityMirror` BVH build from full-tree centroid median-split to a **dirty-sector / static-vs-awake partitioned binned SAH BVH** (compute analog of HPG 2026 PTLAS, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)), cap `entity_march` reach on secondary `sky_ray`s, frustum/distance-cull sleeping distant props, add swept sun-shadow caster culling (`corporateshark/lightweightvk_ai` `cd825b6`), and fold Plan `0140`'s entity sun-walk micro-levers (skipping `entity_sun_walk` where terrain sun visibility is `0`, low-sun entity shadow ray length cap, and first-hit early exit on list-light shadow rays / `sky_shadowed`); (2) cache greedy-merged `svet-physics::collect_world_boxes` per `(ChunkCoord, slot, gen)`; (3) move `Server::tick`, Wasm logic and entity movers to a dedicated tick thread (`TICK_CAP = 4`).
 **Pick up:** dedicated physics/entity scaling pass alongside or right after [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) / Physics Slice 2.
 
 ## Release `overflow-checks` in the headless crates: one reading of its cost (owner, 2026-12-15)
@@ -29,7 +29,7 @@ When the mirror workers' pre-packed slot-image buffer hits its `64 MiB` cap duri
 
 ## The bake thread's feed on the RTX: the step against the frame (2026-11-26)
 
-RTX Floor feeds `0.58–0.61` of the drain slice per frame (target `>= 0.85`, forest settled in `17.9–19.0 s` vs `10 s` line in `docs/nfr.md` §2). Candidate levers after [Plan 0190](../plans/0190-lossless-render-and-wgsl-speed-and-safety.md) Phase 4's `BakeQueue` linear-scan cuts: multi-frame planned submits per bake step, persistent snapshot sets across steps, and march-touched chunk priority bits.
+RTX Floor feeds `0.58–0.61` of the drain slice per frame (target `>= 0.85`, forest settled in `17.9–19.0 s` vs `10 s` line in `docs/nfr.md` §2). Candidate levers after [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) Phase 4's `BakeQueue` linear-scan cuts: multi-frame planned submits per bake step, persistent snapshot sets across steps, and march-touched chunk priority bits.
 **Pick up:** next dedicated `BakeQueue` throughput plan.
 
 ## Work off the render thread (2026-11-26)
@@ -40,7 +40,7 @@ Two remaining render-thread offloading items from `2026-11-26-work-off-the-rende
 
 ## Start-up: cold first start, warm cave pre-roll and loading stutter (2026-11-16 to 2026-12-19)
 
-Plan 0147 cut startup compute pipelines from `13` to `6` via `OnceLock`, and [Plan 0190](../plans/0190-lossless-render-and-wgsl-speed-and-safety.md) parallelizes `Fsr2::new`'s 8 pipeline compiles. Still open in `docs/nfr.md` §7: cold NVIDIA driver first-compile (`light` pipeline ~19 s cold), warm `--source cave` under `near` (`4.5 s` vs `3.0 s` line), `70–140 ms` bake-step frame intervals during the loading screen, and the `0154` window first-move stagger right after window open (capture a headless `--profiler-dump` with `--pan 4` at frame 10 without `--settle-far` to pinpoint the spike scope).
+Plan 0147 cut startup compute pipelines from `13` to `6` via `OnceLock`, and [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) parallelizes `Fsr2::new`'s 8 pipeline compiles. Still open in `docs/nfr.md` §7: cold NVIDIA driver first-compile (`light` pipeline ~19 s cold), warm `--source cave` under `near` (`4.5 s` vs `3.0 s` line), `70–140 ms` bake-step frame intervals during the loading screen, and the `0154` window first-move stagger right after window open (capture a headless `--profiler-dump` with `--pan 4` at frame 10 without `--settle-far` to pinpoint the spike scope).
 **Pick up:** before packaging the next public `svet-tester` release archive or on the next streaming/startup pass.
 
 ## Small residencies: `--residency 3,4` hang and `2,3` / `4,6` pre-roll cap (2026-11-20)
@@ -51,7 +51,7 @@ Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`)
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
-- **Expires `2026-12-28` (Plan 0034):** `WaterReflection::Off` (`--water-reflection off` CLI token drops in [Plan 0189](../plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), and the `svet-render` enum variant drops right after Plans `0189` and `0190` merge).
+- **Expires `2026-12-28` (Plan 0034):** `WaterReflection::Off` (`--water-reflection off` CLI token drops in [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), and the `svet-render` enum variant drops right after Plans `0189` and `0190` merge).
 - **Never expires:** `EntitySunShadow::Off` (explicit shadow-off preset, Plan 0140 answer 4a).
 
 ## GPU device-lost and uncaptured-error handling (owner, 2026-12-20)

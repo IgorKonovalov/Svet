@@ -141,12 +141,8 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         frame: 0,
         gfx: None,
         samples: None,
-        window_ms: [Vec::new(), Vec::new()],
-        fade: Vec::new(),
         far_placed: false,
         far_step: Default::default(),
-        #[cfg(feature = "far-read")]
-        far_reading: Default::default(),
         stream: None,
         pilot: None,
         walk: None,
@@ -173,6 +169,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         switch: false,
         opened: None,
         retree: false,
+        #[cfg(feature = "flight-trace")]
         flight: None,
         prev_camera: None,
         still_frames: 0,

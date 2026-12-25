@@ -59,7 +59,7 @@ pub const TRANSLUCENT_BIT: u32 = 1 << 29;
 /// bricks were crossed.
 pub(crate) const LIQUID_ONLY_BIT: u32 = 1 << 30;
 /// The material of a uniform brick's entry.
-pub const MATERIAL_MASK: u32 = 0xFFFF;
+pub(crate) const MATERIAL_MASK: u32 = 0xFFFF;
 /// Where a `Full` entry's class lies: bits 26..29, [`class_code`].
 pub const CLASS_SHIFT: u32 = 26;
 /// The mask of a `Full` entry's class after [`CLASS_SHIFT`].

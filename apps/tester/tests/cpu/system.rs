@@ -1,7 +1,7 @@
 //! `system.json` from this machine's OS readers and a fixed fake adapter list: its fields, and
 //! nothing in it that names the person or the machine.
 
-use flythrough::report::json::{Value, parse};
+use svet_runtime::tester::json::{Value, parse};
 use svet_tester::system::{AdapterRow, STREAM_POOL_BYTES, SystemInfo, folder_opener_for};
 
 fn fake_adapters() -> Vec<AdapterRow> {

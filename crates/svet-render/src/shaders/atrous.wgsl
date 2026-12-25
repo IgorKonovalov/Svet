@@ -213,6 +213,11 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let px = vec2<i32>(gid.xy);
+    let info = textureLoad(hit_info_in, px, 0);
+    if ((info.w & HIT_FOUND) == 0u) {
+        textureStore(filter_out, px, vec4<f32>(0.0));
+        return;
+    }
     // The accumulated direct rgb, plus the emissive rgb where that is a fallback's: the
     // filter's irradiance.
     let acc = textureLoad(src_in, px, 0);
@@ -222,7 +227,7 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let direct = textureLoad(direct_acc_in, px, 0);
-    let rec = load_hit(px);
+    let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), info);
     // The pair's sky term where the ray was cast (temporal.wgsl keeps it out of the direct
     // part): filtered with the rest.
     // A pixel whose moments' w is 2 carries its pair's term in the stored part instead.
@@ -345,11 +350,11 @@ fn atrous(
         var rec_n = vec3<f32>(0.0);
         var rec_axis = -1;
         if (in_bounds) {
-            center = textureLoad(src_in, px, 0);
             let info = textureLoad(hit_info_in, px, 0);
             if ((info.w & HIT_FOUND) == 0u) {
-                textureStore(filter_out_atrous, px, center);
+                textureStore(filter_out_atrous, px, vec4<f32>(0.0));
             } else {
+                center = textureLoad(src_in, px, 0);
                 mp = textureLoad(moments_pass_in, px, 0);
                 if (passes(mp.w)) {
                     textureStore(filter_out_atrous, px, center);
@@ -378,15 +383,18 @@ fn atrous(
             var tap = vec4<f32>(0.0);
             if (in_frame(q)) {
                 flags = TILE_IN_FRAME;
-                let mp_w = textureLoad(moments_pass_in, q, 0).w;
-                let not_pass = !passes(mp_w);
-                if (not_pass) {
-                    flags |= TILE_NOT_PASSES;
-                    tap = textureLoad(src_in, q, 0);
-                }
                 let info = textureLoad(hit_info_in, q, 0);
-                if ((info.w & HIT_FOUND) != 0u) {
+                if ((info.w & HIT_FOUND) == 0u) {
+                    // Sky misses write 0 to `moments` (`!passes(0)`) and 0 to `src_in`.
+                    flags |= TILE_NOT_PASSES;
+                } else {
                     flags |= TILE_FOUND;
+                    let mp_w = textureLoad(moments_pass_in, q, 0).w;
+                    let not_pass = !passes(mp_w);
+                    if (not_pass) {
+                        flags |= TILE_NOT_PASSES;
+                        tap = textureLoad(src_in, q, 0);
+                    }
                     let axis = hit_axis(info.w);
                     flags |= (u32(axis + 1) & 3u) << TILE_AXIS_SHIFT;
                     p = textureLoad(hit_pos_in, q, 0).xyz;
@@ -477,12 +485,12 @@ fn atrous(
     if (!in_bounds) {
         return;
     }
-    let center = textureLoad(src_in, px, 0);
     let info = textureLoad(hit_info_in, px, 0);
     if ((info.w & HIT_FOUND) == 0u) {
-        textureStore(filter_out_atrous, px, center);
+        textureStore(filter_out_atrous, px, vec4<f32>(0.0));
         return;
     }
+    let center = textureLoad(src_in, px, 0);
     let mp = textureLoad(moments_pass_in, px, 0);
     if (passes(mp.w)) {
         textureStore(filter_out_atrous, px, center);

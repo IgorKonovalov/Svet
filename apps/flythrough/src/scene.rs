@@ -62,8 +62,7 @@ pub const FAR_POSE: Pose = Pose {
 /// Out from the beacon vein nearest the level's spawn (under the default three ore kinds) that
 /// a straight line of air leaves for 30 m: 10 m from the beacon's light (peak `[46, 47, 17]`,
 /// the light just out of the vein's face at 733.5 751.5 272.5), looking back at it turned 10
-/// degrees aside so a dim and an ordinary vein share the view (`examples/ore_kinds.rs
-/// --beacon-pose`).
+/// degrees aside so a dim and an ordinary vein share the view.
 pub const BEACON_POSE: Pose = Pose {
     name: "beacon",
     position: [749.8, 659.0, 306.7],

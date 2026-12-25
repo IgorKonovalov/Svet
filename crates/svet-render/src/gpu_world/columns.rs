@@ -60,6 +60,9 @@ pub(super) struct ColumnSheets {
     dirty: HashSet<[i32; 2]>,
     /// Per tile slot, the column its texels hold.
     held: Vec<Option<[i32; 2]>>,
+    /// The window `[min_x, min_y]` of the last flush, so unchanged or 1-slab moves skip
+    /// scanning the full `W_x * W_y` grid.
+    last_min: Option<[i32; 2]>,
 }
 
 impl ColumnMap {
@@ -132,6 +135,7 @@ impl ColumnSheets {
             sheets: HashMap::new(),
             dirty: HashSet::new(),
             held: vec![None; n],
+            last_min: None,
         }
     }
 
@@ -141,19 +145,18 @@ impl ColumnSheets {
     }
 
     /// Sets `coord`'s sheet from its bricks: `bricks(i)` is brick `i` (x + 8 y + 64 z) of a
-    /// full chunk, or with `mips` mip-brick `i` (x + 4 y + 16 z) of its level 1; `layers`
-    /// gives a brick's opaque bits, layer `z` in word `z` with bit `x + 8 y`.
+    /// full chunk, or with `mips` mip-brick `i` (x + 4 y + 16 z) of its level 1.
     pub(super) fn set_sheet<'a>(
         &mut self,
         coord: ChunkCoord,
         mips: bool,
         bricks: impl Fn(usize) -> &'a Brick,
-        layers: impl Fn(&Brick) -> [u64; 8],
+        flags: &super::slot::MaterialFlags,
     ) {
         let sheet = if mips {
-            sheet_of(4, 2, bricks, layers)
+            sheet_of(4, 2, bricks, flags)
         } else {
-            sheet_of(8, 1, bricks, layers)
+            sheet_of(8, 1, bricks, flags)
         };
         self.put_sheet(coord, sheet);
     }
@@ -175,6 +178,26 @@ impl ColumnSheets {
         if self.sheets.remove(&coord).is_some() {
             self.dirty.insert([coord.0[0], coord.0[1]]);
         }
+    }
+
+    /// The top opaque voxel `z` at local map cell `local` inside chunk column `col` over
+    /// `z_range`, or [`COLUMN_NONE`] when empty. Matches `column_map` texel `(col, local)`.
+    pub(super) fn cell_top(
+        &self,
+        col: [i32; 2],
+        local: [i32; 2],
+        z_range: std::ops::Range<i32>,
+    ) -> i32 {
+        let idx = (local[0] + COLUMN_CELLS * local[1]) as usize;
+        for z in z_range.rev() {
+            if let Some(sheet) = self.sheets.get(&ChunkCoord([col[0], col[1], z])) {
+                let t = sheet[idx];
+                if t != SHEET_NONE {
+                    return z * 64 + i32::from(t);
+                }
+            }
+        }
+        COLUMN_NONE
     }
 
     /// The sheets held for chunks outside the window `min`, `size` (in chunks).
@@ -241,13 +264,56 @@ impl ColumnSheets {
         mut write: impl FnMut([u32; 2], [i32; 2], bool, &[i32; SHEET_CELLS]),
     ) -> usize {
         let t = self.tiles;
-        for y in min[1]..min[1] + t[1] {
-            for x in min[0]..min[0] + t[0] {
-                let s = self.slot([x, y]);
-                if self.held[s] != Some([x, y]) {
-                    self.dirty.insert([x, y]);
+        let cur_min = [min[0], min[1]];
+        if self.last_min != Some(cur_min) {
+            let full_scan = self.last_min.is_none_or(|old| {
+                (cur_min[0] - old[0]).abs() >= t[0] || (cur_min[1] - old[1]).abs() >= t[1]
+            });
+            if full_scan {
+                for y in cur_min[1]..cur_min[1] + t[1] {
+                    for x in cur_min[0]..cur_min[0] + t[0] {
+                        let s = self.slot([x, y]);
+                        if self.held[s] != Some([x, y]) {
+                            self.dirty.insert([x, y]);
+                        }
+                    }
+                }
+            } else {
+                let old = self.last_min.expect("checked above");
+                let dx = cur_min[0] - old[0];
+                let dy = cur_min[1] - old[1];
+                if dx != 0 {
+                    let xr = if dx > 0 {
+                        (old[0] + t[0])..(cur_min[0] + t[0])
+                    } else {
+                        cur_min[0]..old[0]
+                    };
+                    for y in cur_min[1]..cur_min[1] + t[1] {
+                        for x in xr.clone() {
+                            let s = self.slot([x, y]);
+                            if self.held[s] != Some([x, y]) {
+                                self.dirty.insert([x, y]);
+                            }
+                        }
+                    }
+                }
+                if dy != 0 {
+                    let yr = if dy > 0 {
+                        (old[1] + t[1])..(cur_min[1] + t[1])
+                    } else {
+                        cur_min[1]..old[1]
+                    };
+                    for y in yr {
+                        for x in cur_min[0]..cur_min[0] + t[0] {
+                            let s = self.slot([x, y]);
+                            if self.held[s] != Some([x, y]) {
+                                self.dirty.insert([x, y]);
+                            }
+                        }
+                    }
                 }
             }
+            self.last_min = Some(cur_min);
         }
         if self.dirty.is_empty() {
             return 0;
@@ -269,6 +335,12 @@ impl ColumnSheets {
             self.slot_versions[s] = texels_version(&texels);
             write(tile, c, fresh, &texels);
             n += 1;
+        }
+        #[cfg(debug_assertions)]
+        for y in cur_min[1]..cur_min[1] + t[1] {
+            for x in cur_min[0]..cur_min[0] + t[0] {
+                debug_assert_eq!(self.held[self.slot([x, y])], Some([x, y]));
+            }
         }
         n
     }
@@ -438,6 +510,7 @@ pub(super) fn clear_level_store_tile(
 /// One clip chunk's column sheet: a uniform opaque clip chunk stores a single top voxel height
 /// and material id with zero heap allocation; a `Cells` clip chunk holds a 32 x 32 top-height
 /// sheet plus (on liquid worlds only) that opaque cell's `MaterialId`.
+#[derive(Clone)]
 pub(super) enum ClipSheet {
     Uniform(i32, u16),
     Cells(Box<[i32; SHEET_CELLS]>, Option<Box<[u16; SHEET_CELLS]>>),
@@ -856,16 +929,15 @@ impl super::GpuWorld {
             self.columns.put_sheet(coord, sheet);
             return;
         }
-        let mats = &self.mats;
-        let layers = |b: &Brick| opaque_layers(b, &mats.opaque, |p| mats.glass_of(p));
         match (src, chunk) {
             (_, Some(ch)) => {
                 let bricks = ch.bricks();
-                self.columns.set_sheet(coord, false, |i| &bricks[i], layers);
+                self.columns
+                    .set_sheet(coord, false, |i| &bricks[i], &self.mats);
             }
             (super::window::Src::Lod(mips), None) => {
                 let l1 = mips.level(1);
-                self.columns.set_sheet(coord, true, |i| &l1[i], layers);
+                self.columns.set_sheet(coord, true, |i| &l1[i], &self.mats);
             }
             (super::window::Src::Full(_), None) => {}
         }
@@ -962,12 +1034,7 @@ pub(crate) fn column_unfinal_at(
 /// A full chunk's sheet from its 512 bricks under the opaque and translucent flags, as
 /// [`ColumnMap::set_sheet`] makes it at the upload; `None` when no voxel is opaque.
 pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -> Option<Sheet> {
-    sheet_of(
-        8,
-        1,
-        |i| &bricks[i],
-        |b| opaque_layers(b, &flags.opaque, |p| flags.glass_of(p)),
-    )
+    sheet_of(8, 1, |i| &bricks[i], flags)
 }
 
 /// Like [`full_sheet`], also recording the `MaterialId` of the highest opaque cell per map
@@ -976,9 +1043,7 @@ fn full_sheet_with_mat(
     bricks: &[Brick],
     flags: &super::slot::MaterialFlags,
 ) -> Option<(Sheet, Box<[u16; SHEET_CELLS]>)> {
-    let mut sheet: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
-    let mut mats: Box<[u16; SHEET_CELLS]> = Box::new([0u16; SHEET_CELLS]);
-    let mut any = false;
+    let mut out: Option<(Sheet, Box<[u16; SHEET_CELLS]>)> = None;
     for by in 0..8usize {
         for bx in 0..8usize {
             let mut covered = 0u64;
@@ -987,6 +1052,29 @@ fn full_sheet_with_mat(
                     break;
                 }
                 let b = &bricks[bx + 8 * (by + 8 * bz)];
+                if let Brick::Uniform(m) = b {
+                    if !flags.opaque[usize::from(*m)] {
+                        continue;
+                    }
+                    let (sheet, mats) = out.get_or_insert_with(|| {
+                        (
+                            Box::new([SHEET_NONE; SHEET_CELLS]),
+                            Box::new([0u16; SHEET_CELLS]),
+                        )
+                    });
+                    let t = (bz * 8 + 7) as u8;
+                    for dy in 0..4usize {
+                        let row = (by * 4 + dy) * COLUMN_CELLS as usize + bx * 4;
+                        for dx in 0..4usize {
+                            let k = row + dx;
+                            if sheet[k] == SHEET_NONE || sheet[k] < t {
+                                sheet[k] = t;
+                                mats[k] = *m;
+                            }
+                        }
+                    }
+                    break;
+                }
                 let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
                 for z in (0..8usize).rev() {
                     let mut new = l[z] & !covered;
@@ -994,7 +1082,12 @@ fn full_sheet_with_mat(
                         continue;
                     }
                     covered |= new;
-                    any = true;
+                    let (sheet, mats) = out.get_or_insert_with(|| {
+                        (
+                            Box::new([SHEET_NONE; SHEET_CELLS]),
+                            Box::new([0u16; SHEET_CELLS]),
+                        )
+                    });
                     let t = (bz * 8 + z) as u8;
                     while new != 0 {
                         let bit = new.trailing_zeros() as usize;
@@ -1011,17 +1104,17 @@ fn full_sheet_with_mat(
             }
         }
     }
-    any.then_some((sheet, mats))
+    out
 }
 
 fn sheet_of<'a>(
     e: usize,
     cell: i32,
     bricks: impl Fn(usize) -> &'a Brick,
-    layers: impl Fn(&Brick) -> [u64; 8],
+    flags: &super::slot::MaterialFlags,
 ) -> Option<Sheet> {
-    let mut sheet: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
-    let mut any = false;
+    let mut sheet: Option<Sheet> = None;
+    let span = (8 * cell / COLUMN_CELL) as usize;
     for by in 0..e {
         for bx in 0..e {
             // The brick column's cells already topped, bit x + 8 y.
@@ -1031,15 +1124,32 @@ fn sheet_of<'a>(
                     break;
                 }
                 let b = bricks(bx + e * (by + e * bz));
-                let l = layers(b);
+                if let Brick::Uniform(m) = b {
+                    if !flags.opaque[usize::from(*m)] {
+                        continue;
+                    }
+                    let s = sheet.get_or_insert_with(|| Box::new([SHEET_NONE; SHEET_CELLS]));
+                    let t = (((bz * 8 + 7) as i32 + 1) * cell - 1) as u8;
+                    for dy in 0..span {
+                        let row = (by * span + dy) * COLUMN_CELLS as usize + bx * span;
+                        for dx in 0..span {
+                            let k = row + dx;
+                            if s[k] == SHEET_NONE || s[k] < t {
+                                s[k] = t;
+                            }
+                        }
+                    }
+                    break;
+                }
+                let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
                 for z in (0..8).rev() {
                     let mut new = l[z] & !covered;
                     if new == 0 {
                         continue;
                     }
                     covered |= new;
-                    any = true;
-                    let top = ((bz * 8 + z) as i32 + 1) * cell - 1;
+                    let s = sheet.get_or_insert_with(|| Box::new([SHEET_NONE; SHEET_CELLS]));
+                    let top = (((bz * 8 + z) as i32 + 1) * cell - 1) as u8;
                     while new != 0 {
                         let bit = new.trailing_zeros() as usize;
                         new &= new - 1;
@@ -1048,16 +1158,15 @@ fn sheet_of<'a>(
                         let (mx, my) =
                             (x as i32 * cell / COLUMN_CELL, y as i32 * cell / COLUMN_CELL);
                         let k = (mx + COLUMN_CELLS * my) as usize;
-                        let t = top as u8;
-                        if sheet[k] == SHEET_NONE || sheet[k] < t {
-                            sheet[k] = t;
+                        if s[k] == SHEET_NONE || s[k] < top {
+                            s[k] = top;
                         }
                     }
                 }
             }
         }
     }
-    any.then_some(sheet)
+    sheet
 }
 
 /// A brick's opaque layers: a uniform brick's whole or nothing by `opaque`, a full brick's

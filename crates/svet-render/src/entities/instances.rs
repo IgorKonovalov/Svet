@@ -61,6 +61,7 @@ struct Run {
     count: u16,
     seen: u64,
     bx: [[f32; 3]; 2],
+    is_ghost: bool,
 }
 
 /// A listed entity this write: its id, handle, and where its parts' placements start in the
@@ -94,6 +95,8 @@ pub struct EntityInstances {
     tree: Vec<u32>,
     drawn: usize,
     parts: usize,
+    opaque_parts: usize,
+    departed_leaves: usize,
     over: usize,
     moved: bool,
     /// The marks by entity ([`EntityInstances::set_marks`]), and every slot's two mark words
@@ -133,6 +136,8 @@ impl EntityInstances {
             tree: vec![0; INSTANCE_WORD],
             drawn: 0,
             parts: 0,
+            opaque_parts: 0,
+            departed_leaves: 0,
             over: 0,
             moved: false,
             marks: Vec::new(),
@@ -278,7 +283,9 @@ impl EntityInstances {
                 self.bump(usize::from(s), now);
             }
             self.free.free(u32::from(r.first), u32::from(r.count));
-            self.ghosts.push(r.bx);
+            if !r.is_ghost {
+                self.ghosts.push(r.bx);
+            }
         }
     }
 
@@ -309,6 +316,7 @@ impl EntityInstances {
                     count: l.count,
                     seen: now,
                     bx: [[0.0; 3]; 2],
+                    is_ghost: false,
                 },
             );
         }
@@ -377,6 +385,7 @@ impl EntityInstances {
         let mut moved = false;
         let mut any_ghosts = false;
         let mut parts = 0;
+        let mut opaque_parts = 0;
         for l in listed.iter() {
             let vols = pool.model(l.handle).expect("checked when listed");
             let run = runs
@@ -438,8 +447,12 @@ impl EntityInstances {
                 }
             }
             run.bx = bx;
+            run.is_ghost = is_ghost;
             *high = (*high).max(first + n);
             parts += n;
+            if !is_ghost {
+                opaque_parts += n;
+            }
             moved |= entity_moved;
             let count = n as u32 | if entity_moved { LEAF_MOVED } else { 0 };
             boxes.push((bx, first as u32, count));
@@ -470,6 +483,8 @@ impl EntityInstances {
         ]);
         self.drawn = drawn;
         self.parts = parts;
+        self.opaque_parts = opaque_parts;
+        self.departed_leaves = boxes.len() - drawn;
         self.moved = moved;
     }
 
@@ -500,9 +515,11 @@ impl EntityInstances {
         self.slots[slot].generation
     }
 
-    /// Whether the last write's tree holds any leaf: an entity drawn or a ghost.
+    /// Whether the last write's tree holds any opaque entity or departed opaque shadow leaf
+    /// (excluding `ENTITY_GHOST`-only scenes so `light` stays on `ENTITIES = false`, Plan 0190
+    /// Phase 3).
     pub fn walks(&self) -> bool {
-        !self.boxes.is_empty()
+        self.opaque_parts > 0 || self.departed_leaves > 0
     }
 
     /// Entities the last write drew.

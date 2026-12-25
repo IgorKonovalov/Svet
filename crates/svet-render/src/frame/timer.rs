@@ -30,7 +30,7 @@ pub struct PassTimer {
     /// Bit `i` set when pass `i` took timestamp writes since the last [`PassTimer::resolve`];
     /// [`PassTimer::resolve`] copies only contiguous written runs so unwritten queries are never
     /// passed to `resolve_query_set` (`VUID-vkCmdCopyQueryPoolResults-None-08752`, Plan 0151 Phase 5).
-    pub(super) written: std::sync::atomic::AtomicU32,
+    pub(super) written: std::sync::atomic::AtomicU64,
     /// Reads that waited on the GPU so far ([`PassTimer::read_all_ms`]).
     pub(super) blocking_reads: std::sync::atomic::AtomicU64,
 }
@@ -43,12 +43,12 @@ impl PassTimer {
         Self::with_passes(device, queue, 1)
     }
 
-    /// A timer of `passes` passes (`<= 32`), such as [`Frame::encode`]'s [`FRAME_PASSES`]; `None`
+    /// A timer of `passes` passes (`<= 64`), such as [`Frame::encode`]'s [`FRAME_PASSES`]; `None`
     /// as [`PassTimer::new`].
     pub fn with_passes(device: &wgpu::Device, queue: &wgpu::Queue, passes: u32) -> Option<Self> {
         assert!(
-            passes <= 32,
-            "PassTimer supports at most 32 passes, got {passes}"
+            passes <= 64,
+            "PassTimer supports at most 64 passes, got {passes}"
         );
         if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
             return None;
@@ -75,7 +75,7 @@ impl PassTimer {
             handed: std::sync::atomic::AtomicU64::new(0),
             period_ns: queue.get_timestamp_period(),
             passes,
-            written: std::sync::atomic::AtomicU32::new(0),
+            written: std::sync::atomic::AtomicU64::new(0),
             blocking_reads: std::sync::atomic::AtomicU64::new(0),
         })
     }
@@ -101,7 +101,7 @@ impl PassTimer {
     pub fn writes_at(&self, i: u32) -> wgpu::ComputePassTimestampWrites<'_> {
         assert!(i < self.passes, "pass {i} of {}", self.passes);
         self.written
-            .fetch_or(1u32 << i, std::sync::atomic::Ordering::Relaxed);
+            .fetch_or(1u64 << i, std::sync::atomic::Ordering::Relaxed);
         wgpu::ComputePassTimestampWrites {
             query_set: &self.queries,
             beginning_of_pass_write_index: Some(2 * i),
@@ -113,7 +113,7 @@ impl PassTimer {
     pub fn render_writes_at(&self, i: u32) -> wgpu::RenderPassTimestampWrites<'_> {
         assert!(i < self.passes, "pass {i} of {}", self.passes);
         self.written
-            .fetch_or(1u32 << i, std::sync::atomic::Ordering::Relaxed);
+            .fetch_or(1u64 << i, std::sync::atomic::Ordering::Relaxed);
         wgpu::RenderPassTimestampWrites {
             query_set: &self.queries,
             beginning_of_pass_write_index: Some(2 * i),
@@ -131,16 +131,16 @@ impl PassTimer {
     /// passes, in the same or a later encoder, and submit it before the next read.
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
         let mask = self.written.swap(0, std::sync::atomic::Ordering::Relaxed);
-        let mut runs = [(0u32, 0u32); 32];
+        let mut runs = [(0u32, 0u32); 64];
         let mut n_runs = 0usize;
         let mut i = 0u32;
         while i < self.passes {
-            if mask & (1u32 << i) == 0 {
+            if mask & (1u64 << i) == 0 {
                 i += 1;
                 continue;
             }
             let start = i;
-            while i < self.passes && mask & (1u32 << i) != 0 {
+            while i < self.passes && mask & (1u64 << i) != 0 {
                 i += 1;
             }
             let dst = u64::from(start) * wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT;
@@ -148,7 +148,11 @@ impl PassTimer {
             runs[n_runs] = (start, i);
             n_runs += 1;
         }
-        let all_mask = ((1u64 << self.passes) - 1) as u32;
+        let all_mask = if self.passes == 64 {
+            u64::MAX
+        } else {
+            (1u64 << self.passes) - 1
+        };
         self.ring.copy_with(encoder, |enc, dst_buf| {
             if mask != all_mask {
                 enc.clear_buffer(dst_buf, 0, None);
@@ -256,5 +260,24 @@ impl PassTimer {
         };
         let hud_ms = hud_timer.and_then(PassTimer::collect_ms);
         (exposure, passes, age, hud_ms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn all_mask_handles_up_to_64_passes() {
+        let mask_of = |passes: u32| -> u64 {
+            if passes == 64 {
+                u64::MAX
+            } else {
+                (1u64 << passes) - 1
+            }
+        };
+        assert_eq!(mask_of(0), 0);
+        assert_eq!(mask_of(1), 1);
+        assert_eq!(mask_of(32), u64::from(u32::MAX));
+        assert_eq!(mask_of(63), (1u64 << 63) - 1);
+        assert_eq!(mask_of(64), u64::MAX);
     }
 }

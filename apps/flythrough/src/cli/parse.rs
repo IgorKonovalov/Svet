@@ -103,8 +103,6 @@ impl Args {
             residency: RESIDENCY,
             far_draw: false,
             settle_far: false,
-            #[cfg(feature = "far-read")]
-            far_read: None,
             hud: false,
             census: false,
             save: None,
@@ -179,15 +177,14 @@ impl Args {
                 queue_tier: true,
                 queue_withdraw: true,
                 queue_census: false,
-                queue_rule_reading: false,
                 dig_reach: true,
                 thread: None,
                 apply_mib: svet_render::bake::DEFAULT_APPLY_CAP >> 20,
-                read_missing: false,
                 pre_roll_drain: None,
                 pre_roll: None,
             },
             loading: LoadingArgs::default(),
+            #[cfg(feature = "flight-trace")]
             flight: super::FlightArgs::default(),
             argv: Vec::new(),
             switch_at: Vec::new(),
@@ -380,18 +377,16 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     Ok(())
 }
 
-/// `--path`'s rules: the path's scene and seed, nothing else steering the camera; `--path-mode`
-/// and `--tester` only with a path, `--report` with a path or `--queue-rule-reading` (a run
-/// whose `run.json` carries the queue's object alone).
+/// `--path`'s rules: the path's scene and seed, nothing else steering the camera; `--path-mode`,
+/// `--report` and `--tester` only with a path.
 pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String> {
     if args.tester && args.inspect.addr.is_some() {
         return Err(crate::inspect::TESTER_REFUSAL.to_owned());
     }
     let Some(path) = args.path else {
-        let report = args.report.is_some() && !args.bake.queue_rule_reading;
-        if path_mode_flag || report || args.tester {
+        if path_mode_flag || args.report.is_some() || args.tester {
             return Err(
-                "--path-mode, --report and --tester play a camera path; they need --path (--report also runs with --queue-rule-reading)"
+                "--path-mode, --report and --tester play a camera path; they need --path"
                     .to_owned(),
             );
         }

@@ -442,7 +442,7 @@ pub(crate) fn checked_pipeline(
 /// `threads` is 1 (or there is one job), else on `min(threads, count)` scoped threads, each
 /// taking the next unclaimed index until none is left. Returns each job's wall time in ms, by
 /// index. The threads end with the call; a job's panic resumes on the caller.
-fn run_jobs(threads: usize, count: usize, job: impl Fn(usize) + Sync) -> Vec<f64> {
+pub(crate) fn run_jobs(threads: usize, count: usize, job: impl Fn(usize) + Sync) -> Vec<f64> {
     let ms: Vec<OnceLock<f64>> = (0..count).map(|_| OnceLock::new()).collect();
     let timed = |i: usize| {
         let t = stopwatch();

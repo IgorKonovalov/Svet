@@ -65,10 +65,7 @@ impl Fill {
 }
 
 /// The estimates of the candidates in `listing`, each its bound at its kind's `fill`.
-pub(in crate::bake) fn estimate_of(
-    listing: &std::collections::HashMap<[i32; 3], Listing>,
-    fill: &Fill,
-) -> u64 {
+pub(in crate::bake) fn estimate_of(listing: &crate::bake::ChunkMap<Listing>, fill: &Fill) -> u64 {
     listing
         .values()
         .map(|l| at_fill(l.bound, fill.of(l.prepared)))

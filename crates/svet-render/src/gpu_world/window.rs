@@ -625,7 +625,9 @@ impl GpuWorld {
 
     pub(super) fn unqueue(&mut self, c: ChunkCoord) {
         self.window.sizes.remove(&c);
-        self.images.held.remove(&c);
+        if let Some(h) = self.images.held.remove(&c) {
+            self.images.defer_drop(h);
+        }
         self.window.bricks.remove(&c);
         if self.window.pending.remove(c) {
             self.note_change(c);
@@ -743,7 +745,8 @@ impl GpuWorld {
         drop(mats);
         self.window.selected.clear();
         self.window.stale.clear();
-        let mut fit = Fit::new(self);
+        let mut fit = std::mem::take(&mut self.pool.fit);
+        fit.reset(&self.pool, &self.recs);
         let mut short = None;
         let mut sizes = std::mem::take(&mut self.window.sizes);
         let mut out_of_time = false;
@@ -857,6 +860,7 @@ impl GpuWorld {
                 }
             }
         }
+        self.pool.fit = fit;
         self.window.sizes = sizes;
         self.window.walk = walk;
         let mut stale = std::mem::take(&mut self.window.stale);
@@ -879,6 +883,7 @@ impl GpuWorld {
         st: &mut SyncStats,
     ) -> Result<(), GpuWorldError> {
         let mut selected = std::mem::take(&mut self.window.selected);
+        let mut fit_scratch = std::mem::take(&mut self.pool.fit);
         let mut result = Ok(());
         let mut defer_rest = false;
         let mut out_of_time = false;
@@ -940,7 +945,8 @@ impl GpuWorld {
             // and a moved brick's free, which follows its allocation, is never credited.
             let fit = {
                 profiling::scope!("mirror sync: fit chunk");
-                Fit::new(self).place(self, frees, need, new_record)
+                fit_scratch.reset(&self.pool, &self.recs);
+                fit_scratch.place(self, frees, need, new_record)
             };
             if let Err(e) = fit {
                 short.get_or_insert(e);
@@ -971,10 +977,12 @@ impl GpuWorld {
             // A written image's column sheet stands for the chunk's bricks in the column map.
             let sheet = image.as_mut().map(|h| h.image.sheet.take());
             {
-                // The image's words and the chunk's read lock are let go here, not at the
-                // loop's end, so that their cost is named.
+                // Move consumed worker-allocated `SlotImage` buffers to the background dropper
+                // so cross-thread free contention stays off `Stage::Alloc`.
                 profiling::scope!("mirror sync: drop image");
-                drop(image);
+                if let Some(h) = image {
+                    self.images.defer_drop(h);
+                }
             }
             if result.is_err() {
                 break;
@@ -988,7 +996,9 @@ impl GpuWorld {
             // next sync. A sync whose selection spent the budget still writes its first chunk.
             out_of_time = self.time_spent(SyncPoint::Uploaded);
         }
+        self.pool.fit = fit_scratch;
         self.window.selected = selected;
+        self.images.flush_drops();
         result
     }
 }

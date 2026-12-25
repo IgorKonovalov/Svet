@@ -28,7 +28,7 @@ pub(crate) struct Books {
     /// Chunks whose block is below its tier's count ([`BakeQueue::lesser`]), shared with the
     /// queue's [`BooksKeep`] while no block changes.
     pub(crate) lesser: Arc<HashSet<[i32; 3]>>,
-    pub(crate) faceless: HashSet<[i32; 3]>,
+    pub(crate) faceless: ChunkSet,
     pub(crate) sealed: SealedView,
     pub(crate) blocked: BlockedView,
     /// Chunks in a job, with dig bricks, in ring 3, or due a refinement or a catch-up.

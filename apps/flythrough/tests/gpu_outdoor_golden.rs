@@ -552,7 +552,7 @@ fn vegetation_floor_golden() {
     use flythrough::outdoor::vines::vined;
     use flythrough::trees::Woods;
     let hills = OutdoorSource::new(1);
-    let woods = ForestSource::woods(hills, TreeDensity::Forest, Woods::First, 4, Vec::new());
+    let woods = ForestSource::woods(hills, TreeDensity::Forest, Woods::Sizes, 4, Vec::new());
     let source = vined(woods, 1);
     let Some(mut h) = Hills::over(&source, &hills, Spawn::Inside, [-4, -1, -1], [0, 1, 1]) else {
         return;

@@ -1234,25 +1234,3 @@ fn night_tint_keeps_dim_wall_fsr2_chromatic_delta_within_1_25x() {
         "NightTint FSR 2 chromaticity delta {on:.6} exceeded 1.25x tint-off {off:.6}"
     );
 }
-
-mod reading {
-    use super::*;
-
-    /// Phase 1 reading: sweep `star_psf_px` in `{0.45, 0.60, 0.80, 1.0}` under FSR 2 (`scale=2`
-    /// and `scale=1`, `sharpness = 0.5`) over 36 frames to pick the default PSF sigma.
-    #[test]
-    #[ignore = "reading"]
-    fn fsr2_star_psf_sweep() {
-        let Some((device, queue)) = device() else {
-            return;
-        };
-        for psf in [0.45_f32, 0.48, 0.52, 0.60, 0.80, 1.00] {
-            let (s2, s1) = measure_fsr2_spread(&device, &queue, psf, 36);
-            println!(
-                "star_psf_px={psf:.2}: scale=2 spread={:.3}%  scale=1 spread={:.3}%",
-                s2 * 100.0,
-                s1 * 100.0
-            );
-        }
-    }
-}

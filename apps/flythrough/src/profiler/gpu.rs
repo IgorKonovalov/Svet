@@ -37,7 +37,7 @@ pub struct Span {
 fn origin(f: &FrameRecord) -> i64 {
     f.scopes
         .iter()
-        .find(|s| s.name == SUBMIT)
+        .find(|s| s.name.as_ref() == SUBMIT)
         .map_or(f.start_ns, |s| s.start_ns)
 }
 
@@ -86,7 +86,7 @@ pub fn spans(f: &FrameRecord, (gpu, bake): (Option<u32>, Option<u32>)) -> Vec<Sp
             out.push(Span {
                 scope: ScopeRecord {
                     tid,
-                    name: format!("gpu:{name}"),
+                    name: format!("gpu:{name}").into(),
                     cat: Category::Gpu,
                     start_ns: start,
                     end_ns: end,
@@ -101,7 +101,7 @@ pub fn spans(f: &FrameRecord, (gpu, bake): (Option<u32>, Option<u32>)) -> Vec<Sp
         out.push(Span {
             scope: ScopeRecord {
                 tid,
-                name: BAKE_SPAN.to_owned(),
+                name: BAKE_SPAN.into(),
                 cat: Category::Gpu,
                 start_ns: t0,
                 end_ns: t0 + ns(ms),
@@ -316,7 +316,7 @@ mod tests {
         let mut f = frame(0);
         f.scopes.push(ScopeRecord {
             tid: 0,
-            name: SUBMIT.to_owned(),
+            name: SUBMIT.into(),
             cat: Category::App,
             start_ns: 5_000,
             end_ns: 6_000,
@@ -330,7 +330,10 @@ mod tests {
         for (i, w) in v[..PASSES].windows(2).enumerate() {
             assert_eq!(w[0].scope.end_ns, w[1].scope.start_ns, "pass {i}");
         }
-        let names: Vec<String> = v[..PASSES].iter().map(|s| s.scope.name.clone()).collect();
+        let names: Vec<String> = v[..PASSES]
+            .iter()
+            .map(|s| s.scope.name.to_string())
+            .collect();
         let want: Vec<String> = FRAME_PASSES.iter().map(|p| format!("gpu:{p}")).collect();
         assert_eq!(names, want);
         let total: f64 = s.iter().sum();

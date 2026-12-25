@@ -86,8 +86,6 @@ override RING_CLIP: bool = true;
 // The depth of the near plane, one voxel.
 const RASTER_NEAR: f32 = 1.0;
 const FOUND_BIT: u32 = 0x80000000u;
-// A level table entry's uniform solid bit (far_field.wgsl's CLIP_UNIFORM_BIT).
-const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -110,6 +108,23 @@ fn level_min(k: u32) -> vec3<i32> {
     }
 }
 
+fn raster_unpack_mod3(p: u32) -> vec3<i32> {
+    return vec3<i32>(i32(p & 1023u), i32((p >> 10u) & 1023u), i32((p >> 20u) & 1023u));
+}
+
+fn raster_wrap_rel3(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
+    let s = rel + min_mod;
+    return select(s, s - w, s >= w);
+}
+
+fn level_min_mod(k: u32) -> vec3<i32> {
+    switch k {
+        case 1u: { return raster_unpack_mod3(u32(far.min1.w)); }
+        case 2u: { return raster_unpack_mod3(u32(far.min2.w)); }
+        default: { return raster_unpack_mod3(u32(far.min3.w)); }
+    }
+}
+
 // Level `k`'s table entry of clip chunk `chunk`; ABSENT outside level `k`'s window.
 fn clip_entry(k: u32, chunk: vec3<i32>) -> u32 {
     let rel = chunk - level_min(k);
@@ -117,7 +132,7 @@ fn clip_entry(k: u32, chunk: vec3<i32>) -> u32 {
     if (any(rel < vec3<i32>(0)) || any(rel >= vec3<i32>(w))) {
         return ABSENT;
     }
-    let wr = ((chunk % w) + w) % w;
+    let wr = raster_wrap_rel3(rel, level_min_mod(k), vec3<i32>(w));
     return chunk_table[far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z))];
 }
 
@@ -182,7 +197,7 @@ fn near_chunk_mirrored(chunk: vec3<i32>) -> bool {
     if (any(rel < vec3<i32>(0)) || any(rel >= w)) {
         return false;
     }
-    let wr = ((chunk % w) + w) % w;
+    let wr = raster_wrap_rel3(rel, raster_unpack_mod3(u32(raster.near_min.w)), w);
     return chunk_table[u32(wr.x + w.x * (wr.y + w.y * wr.z))] != ABSENT;
 }
 

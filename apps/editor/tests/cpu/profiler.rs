@@ -99,8 +99,8 @@ impl InspectApp for CountingProfilerApp {
                 scopes: vec![
                     PuffinScope {
                         tid: 0,
-                        name: "frame".to_owned(),
-                        location: Some("apps/flythrough/src/run/frame.rs:42".to_owned()),
+                        name: "frame".into(),
+                        location: Some("apps/flythrough/src/run/frame.rs:42".into()),
                         cat: ScopeCategory::App,
                         start_ns: 0,
                         end_ns: 12_500_000,
@@ -108,8 +108,8 @@ impl InspectApp for CountingProfilerApp {
                     },
                     PuffinScope {
                         tid: 0,
-                        name: "sync".to_owned(),
-                        location: Some("crates/svet-render/src/sync.rs:88".to_owned()),
+                        name: "sync".into(),
+                        location: Some("crates/svet-render/src/sync.rs:88".into()),
                         cat: ScopeCategory::Engine,
                         start_ns: 1_000_000,
                         end_ns: 3_000_000,
@@ -200,7 +200,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
         })
     );
     assert_eq!(f.scopes.len(), 2);
-    assert_eq!(f.scopes[1].name, "sync");
+    assert_eq!(f.scopes[1].name.as_ref(), "sync");
     assert_eq!(
         f.scopes[1].location.as_deref(),
         Some("crates/svet-render/src/sync.rs:88")
@@ -251,7 +251,7 @@ fn flythrough_profiler_snapshot_folds_wgpu_and_preserves_gpu_passes_and_allocs()
     }
     let scope = |tid, name: &str, cat, start_ns, end_ns, depth| ScopeRecord {
         tid,
-        name: name.to_owned(),
+        name: name.into(),
         cat,
         start_ns,
         end_ns,
@@ -325,7 +325,7 @@ fn flythrough_profiler_snapshot_folds_wgpu_and_preserves_gpu_passes_and_allocs()
             .scopes
             .iter()
             .filter(|s| s.cat != ScopeCategory::Gpu)
-            .map(|s| (s.name.as_str(), s.depth))
+            .map(|s| (s.name.as_ref(), s.depth))
             .collect();
         assert_eq!(
             cpu_scopes,
@@ -337,8 +337,8 @@ fn flythrough_profiler_snapshot_folds_wgpu_and_preserves_gpu_passes_and_allocs()
                 ("bake step", 0),
             ]
         );
-        assert!(f.scopes.iter().any(|s| s.name == "gpu:egui"));
-        assert!(f.scopes.iter().any(|s| s.name == gpu::BAKE_SPAN));
+        assert!(f.scopes.iter().any(|s| s.name.as_ref() == "gpu:egui"));
+        assert!(f.scopes.iter().any(|s| s.name.as_ref() == gpu::BAKE_SPAN));
     }
 }
 
@@ -725,8 +725,8 @@ impl DrilldownApp {
         let scope = |tid, name: &str, loc: Option<&str>, cat, start_ms: i64, end_ms: i64, depth| {
             PuffinScope {
                 tid,
-                name: name.to_owned(),
-                location: loc.map(str::to_owned),
+                name: name.into(),
+                location: loc.map(Into::into),
                 cat,
                 start_ns: start_ms * 1_000_000,
                 end_ns: end_ms * 1_000_000,
@@ -800,7 +800,7 @@ impl DrilldownApp {
                 // gpu (tid 2): gpu:march 6.5 ms, gpu:egui 0.5 ms
                 PuffinScope {
                     tid: 2,
-                    name: "gpu:march".to_owned(),
+                    name: "gpu:march".into(),
                     location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: 5_000_000,
@@ -809,7 +809,7 @@ impl DrilldownApp {
                 },
                 PuffinScope {
                     tid: 2,
-                    name: "gpu:egui".to_owned(),
+                    name: "gpu:egui".into(),
                     location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: 11_500_000,
@@ -819,7 +819,7 @@ impl DrilldownApp {
                 // gpu bake (tid 3): gpu:bake 1.2 ms
                 PuffinScope {
                     tid: 3,
-                    name: "gpu:bake".to_owned(),
+                    name: "gpu:bake".into(),
                     location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: 5_000_000,
@@ -1099,7 +1099,7 @@ fn profiler_tab_timeline_span_click_highlights_scope_table_row_and_pan_zoom() {
         .timeline
         .last_spans
         .iter()
-        .map(|s| s.track.clone())
+        .map(|s| s.track.to_string())
         .collect();
     assert_eq!(
         painted_tracks,
@@ -1721,8 +1721,8 @@ impl RollingSessionApp {
             }),
             scopes: vec![PuffinScope {
                 tid: 0,
-                name: "frame".to_owned(),
-                location: Some("apps/flythrough/src/run/frame.rs:10".to_owned()),
+                name: "frame".into(),
+                location: Some("apps/flythrough/src/run/frame.rs:10".into()),
                 cat: ScopeCategory::App,
                 start_ns: 0,
                 end_ns: dur_ns,

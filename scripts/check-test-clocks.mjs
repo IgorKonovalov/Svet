@@ -75,51 +75,112 @@ function trackedFiles(root) {
   return out.split("\0").filter((p) => p && !inSeeded(resolve(root, p)));
 }
 
-/** Rust source with comments (and, with `strings`, string and char literals) turned to spaces,
- * offsets and newlines kept. Block comments nest, as in Rust. */
-function blanked(text, strings = true) {
-  const out = text.split("");
-  const blank = (from, to) => {
-    for (let k = from; k < to && k < out.length; k++) if (out[k] !== "\n") out[k] = " ";
+/** Rust source with comments blanked (`withStrings`) and comments + string/char literals
+ * blanked (`code`) in a single index-sliced pass, preserving offsets and newlines.
+ * Block comments nest, as in Rust. */
+function blankPair(text) {
+  const codeParts = [];
+  const strParts = [];
+  let codeKeep = 0;
+  let strKeep = 0;
+  const n = text.length;
+  const isWordChar = (cc) =>
+    (cc >= 65 && cc <= 90) || (cc >= 97 && cc <= 122) || (cc >= 48 && cc <= 57) || cc === 95;
+  const pushBlank = (parts, keep, from, to) => {
+    if (from > keep) parts.push(text.slice(keep, from));
+    const end = Math.min(to, n);
+    let pos = from;
+    while (pos < end) {
+      const nl = text.indexOf("\n", pos);
+      if (nl < 0 || nl >= end) {
+        parts.push(" ".repeat(end - pos));
+        break;
+      }
+      if (nl > pos) parts.push(" ".repeat(nl - pos));
+      parts.push("\n");
+      pos = nl + 1;
+    }
+    return end;
   };
   let i = 0;
-  while (i < text.length) {
-    const two = text.slice(i, i + 2);
-    const raw = /^b?r(#*)"/.exec(text.slice(i, i + 12));
-    if (two === "//") {
-      const e = text.indexOf("\n", i);
-      const end = e < 0 ? text.length : e;
-      blank(i, end);
-      i = end;
-    } else if (two === "/*") {
-      let depth = 0;
-      let j = i;
-      for (; j < text.length; j++) {
-        if (text.startsWith("/*", j)) (depth++, j++);
-        else if (text.startsWith("*/", j) && --depth === 0) break;
-        else if (text.startsWith("*/", j)) j++;
+  while (i < n) {
+    const cc = text.charCodeAt(i);
+    if (cc === 47) {
+      const d = text.charCodeAt(i + 1);
+      if (d === 47) {
+        const e = text.indexOf("\n", i + 2);
+        const end = e < 0 ? n : e;
+        codeKeep = pushBlank(codeParts, codeKeep, i, end);
+        strKeep = pushBlank(strParts, strKeep, i, end);
+        i = end;
+        continue;
       }
-      const end = Math.min(text.length, j + 2);
-      blank(i, end);
-      i = end;
-    } else if (raw && !/\w/.test(text[i - 1] ?? "")) {
-      const close = `"${raw[1]}`;
-      const e = text.indexOf(close, i + raw[0].length);
-      const end = e < 0 ? text.length : e + close.length;
-      if (strings) blank(i, end);
-      i = end;
-    } else if (text[i] === '"') {
+      if (d === 42) {
+        let depth = 1;
+        let j = i + 2;
+        while (j < n && depth > 0) {
+          const a = text.charCodeAt(j);
+          const b = text.charCodeAt(j + 1);
+          if (a === 47 && b === 42) {
+            depth++;
+            j += 2;
+          } else if (a === 42 && b === 47) {
+            depth--;
+            j += 2;
+          } else j++;
+        }
+        codeKeep = pushBlank(codeParts, codeKeep, i, j);
+        strKeep = pushBlank(strParts, strKeep, i, j);
+        i = j;
+        continue;
+      }
+    } else if ((cc === 114 || cc === 98) && (i === 0 || !isWordChar(text.charCodeAt(i - 1)))) {
+      const d = text.charCodeAt(i + 1);
+      if (d === 34 || d === 35 || (cc === 98 && d === 114)) {
+        let k = cc === 98 && d === 114 ? i + 2 : i + 1;
+        if (cc === 98 && d !== 114) {
+          // b"..." or b'...' handled on next byte
+          i++;
+          continue;
+        }
+        const hashStart = k;
+        while (k < n && text.charCodeAt(k) === 35) k++;
+        if (k < n && text.charCodeAt(k) === 34) {
+          const close = `"${"#".repeat(k - hashStart)}`;
+          const e = text.indexOf(close, k + 1);
+          const end = e < 0 ? n : e + close.length;
+          codeKeep = pushBlank(codeParts, codeKeep, i, end);
+          i = end;
+          continue;
+        }
+      }
+    } else if (cc === 34) {
       let j = i + 1;
-      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
-      if (strings) blank(i, j + 1);
-      i = j + 1;
-    } else if (/^'(\\.|[^\\'])'/.test(text.slice(i, i + 4))) {
-      const len = /^'(\\.|[^\\'])'/.exec(text.slice(i, i + 4))[0].length;
-      if (strings) blank(i, i + len);
-      i += len;
-    } else i++;
+      while (j < n) {
+        const ch = text.charCodeAt(j);
+        if (ch === 34) break;
+        j += ch === 92 ? 2 : 1;
+      }
+      const end = Math.min(n, j + 1);
+      codeKeep = pushBlank(codeParts, codeKeep, i, end);
+      i = end;
+      continue;
+    } else if (cc === 39) {
+      const d = text.charCodeAt(i + 1);
+      if (d === 92 || text.charCodeAt(i + 2) === 39) {
+        const m = /^'(\\.|[^\\'])'/.exec(text.slice(i, i + 4));
+        if (m) {
+          codeKeep = pushBlank(codeParts, codeKeep, i, i + m[0].length);
+          i += m[0].length;
+          continue;
+        }
+      }
+    }
+    i++;
   }
-  return out.join("");
+  if (codeKeep < n) codeParts.push(text.slice(codeKeep));
+  if (strKeep < n) strParts.push(text.slice(strKeep));
+  return { code: codeParts.join(""), withStrings: strParts.join("") };
 }
 
 /** The index of the bracket closing the one opened at `open` (`(`, `{` or `[`). */
@@ -241,9 +302,16 @@ const inside = (spans, at) => spans.some(([s, e]) => at > s && at < e);
 function scan(root) {
   const all = trackedFiles(root).filter((p) => /^(crates|apps)\/.*\.rs$/.test(p));
   const files = new Set(all);
-  const read = new Map(all.map((f) => [f, readFileSync(join(root, f), "utf8")]));
-  const code = new Map([...read].map(([f, t]) => [f, blanked(t)]));
-  const quoted = new Map([...read].map(([f, t]) => [f, blanked(t, false)]));
+  const read = new Map();
+  const code = new Map();
+  const quoted = new Map();
+  for (const f of all) {
+    const t = readFileSync(join(root, f), "utf8");
+    const pair = blankPair(t);
+    read.set(f, t);
+    code.set(f, pair.code);
+    quoted.set(f, pair.withStrings);
+  }
   const decl = new Map(all.map((f) => [f, declared(f, quoted.get(f), files, false)]));
 
   // Whole files of test code: by path, then every file a `#[cfg(test)] mod name;` declares,
@@ -488,17 +556,6 @@ function selfTest() {
     fixture.rows.length === 2 && fixture.used === 1,
     `${fixture.used} of ${fixture.rows.length} rows used`,
   );
-  const repo = check(REPO_ROOT);
-  record(
-    `non-vacuity: the repository scans at least ${REPO_TEST_FILE_FLOOR} files of test code`,
-    repo.testFiles >= REPO_TEST_FILE_FLOOR,
-    `${repo.testFiles} files`,
-  );
-  record(
-    `non-vacuity: at least ${REPO_ROW_FLOOR} allow-list rows match a site`,
-    repo.used >= REPO_ROW_FLOOR,
-    `${repo.used} of ${repo.rows.length} rows, ${repo.sites.length} sites`,
-  );
   const width = Math.max(...results.map((r) => r.label.length));
   for (const r of results) {
     console.log(`${r.label}${" ".repeat(width - r.label.length + 1)} ${r.ok ? "OK" : "FAILED"} (${r.detail})`);
@@ -513,7 +570,15 @@ function selfTest() {
 const args = process.argv.slice(2);
 if (args.includes("--self-test")) selfTest();
 const ROOT = resolve(args.find((a) => !a.startsWith("--")) ?? REPO_ROOT);
-const { findings, sites, rows, testFiles } = check(ROOT);
+const { findings, sites, rows, used, testFiles } = check(ROOT);
+if (ROOT === REPO_ROOT) {
+  if (testFiles < REPO_TEST_FILE_FLOOR) {
+    findings.push(`non-vacuity: scanned ${testFiles} test files, below floor ${REPO_TEST_FILE_FLOOR}`);
+  }
+  if (used < REPO_ROW_FLOOR) {
+    findings.push(`non-vacuity: matched ${used} allow-list rows, below floor ${REPO_ROW_FLOOR}`);
+  }
+}
 if (findings.length) {
   for (const f of findings) console.error(f);
   console.error(`${findings.length} finding(s) across ${testFiles} files of test code`);

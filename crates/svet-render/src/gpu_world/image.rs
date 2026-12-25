@@ -473,30 +473,39 @@ impl ImageHook {
         s.ns.fetch_add(ns, Ordering::Relaxed);
         Some(HeldImage {
             image,
-            bytes,
-            hook: self.0.clone(),
+            cap: HeldCap {
+                bytes,
+                hook: self.0.clone(),
+            },
         })
     }
 }
 
-/// A slot image alive: its bytes count against its hook's cap until it is dropped.
-pub(crate) struct HeldImage {
-    pub(super) image: SlotImage,
+/// Cap-accounting guard for a live [`HeldImage`]: releases `bytes` from its hook on drop,
+/// letting the [`SlotImage`] buffers move to a background dropper without delaying the cap.
+struct HeldCap {
     bytes: usize,
     hook: Arc<HookShared>,
+}
+
+impl Drop for HeldCap {
+    fn drop(&mut self) {
+        self.hook.held.fetch_sub(self.bytes, Ordering::Relaxed);
+    }
+}
+
+/// A slot image alive: its bytes count against its hook's cap until it is dropped or sent to
+/// the background dropper ([`Images::defer_drop`]).
+pub(crate) struct HeldImage {
+    pub(super) image: SlotImage,
+    cap: HeldCap,
 }
 
 impl HeldImage {
     /// Whether the hook that made it still packs on the workers: the mirror uses no image of
     /// a hook switched to [`Packing::Inline`].
     fn wanted(&self) -> bool {
-        self.hook.workers.load(Ordering::Relaxed)
-    }
-}
-
-impl Drop for HeldImage {
-    fn drop(&mut self) {
-        self.hook.held.fetch_sub(self.bytes, Ordering::Relaxed);
+        self.cap.hook.workers.load(Ordering::Relaxed)
     }
 }
 
@@ -505,6 +514,44 @@ impl Drop for HeldImage {
 #[derive(Default)]
 pub(super) struct Images {
     pub(super) held: HashMap<ChunkCoord, HeldImage>,
+    /// Consumed `SlotImage`s queued during a sync and handed off in one batch per sync to the
+    /// background dropper thread so `Stage::Alloc` pays neither cross-thread `free()` nor
+    /// per-image channel wakeups.
+    pending_drops: Vec<SlotImage>,
+    /// Bounded channel to a background thread that frees consumed worker-allocated `SlotImage`
+    /// batches off the render thread.
+    drop_tx: Option<std::sync::mpsc::SyncSender<Vec<SlotImage>>>,
+}
+
+impl Images {
+    /// Releases `h`'s hook cap immediately and queues its heap buffers for batched background
+    /// drop ([`Images::flush_drops`]).
+    pub(super) fn defer_drop(&mut self, h: HeldImage) {
+        let HeldImage { image, cap } = h;
+        drop(cap);
+        self.pending_drops.push(image);
+    }
+
+    /// Hands any queued consumed `SlotImage`s to the background dropper thread in a single
+    /// non-blocking send; falls back to inline drop if the channel is full.
+    pub(super) fn flush_drops(&mut self) {
+        if self.pending_drops.is_empty() {
+            return;
+        }
+        let batch = std::mem::take(&mut self.pending_drops);
+        let tx = self.drop_tx.get_or_insert_with(|| {
+            let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<SlotImage>>(64);
+            let _ = std::thread::Builder::new()
+                .name("svet-image-drop".into())
+                .spawn(move || {
+                    for imgs in rx {
+                        drop(imgs);
+                    }
+                });
+            tx
+        });
+        let _ = tx.try_send(batch);
+    }
 }
 
 impl GpuWorld {
@@ -536,7 +583,19 @@ impl GpuWorld {
             return;
         }
         let w = self.window();
-        self.images.held.retain(|c, h| w.contains(*c) && h.wanted());
+        let drop_keys: Vec<ChunkCoord> = self
+            .images
+            .held
+            .iter()
+            .filter(|&(&c, h)| !(w.contains(c) && h.wanted()))
+            .map(|(&c, _)| c)
+            .collect();
+        for c in drop_keys {
+            if let Some(h) = self.images.held.remove(&c) {
+                self.images.defer_drop(h);
+            }
+        }
+        self.images.flush_drops();
     }
 
     /// Selection's size of a new full record of `coord` from its held image, read with no
@@ -569,7 +628,9 @@ impl GpuWorld {
             return true;
         };
         *refused += 1;
-        self.images.held.remove(&coord);
+        if let Some(h) = self.images.held.remove(&coord) {
+            self.images.defer_drop(h);
+        }
         false
     }
 

@@ -72,6 +72,7 @@ impl GpuWorld {
             marks_dirty: Vec::new(),
             marks_all: true,
             marks_stale: [true; 3],
+            liquid_chunks: HashSet::new(),
             stats: FarStats::default(),
         });
     }
@@ -150,6 +151,7 @@ impl GpuWorld {
         let Some(h) = far.held.remove(&at) else {
             return;
         };
+        far.liquid_chunks.remove(&at);
         self.free_clip_record(h.entry);
         let w = clip_edge(&self.cfg);
         let slot = slot_of(at, w);
@@ -219,18 +221,54 @@ impl GpuWorld {
             far.placed[l] = true;
             far.marks_stale[l] = true;
             far.stats.moves[l] += u64::from(was);
-            let leaving: Vec<ClipCoord> = far
-                .held
-                .keys()
-                .filter(|at| at.level == k && !in_window(at.chunk.0, min, w))
-                .copied()
-                .collect();
+            let leaving: Vec<ClipCoord> = if was {
+                let old_box = ChunkExtent::new(old, old.map(|v| v + w));
+                let new_box = ChunkExtent::new(min, min.map(|v| v + w));
+                let overlap: i64 = (0..3)
+                    .map(|a| {
+                        let lo = old[a].max(min[a]);
+                        let hi = (old[a] + w).min(min[a] + w);
+                        i64::from((hi - lo).max(0))
+                    })
+                    .product();
+                let vol = i64::from(w).pow(3);
+                if (vol - overlap) as u64 <= far.held.len() as u64 {
+                    window::box_difference(old_box, new_box)
+                        .into_iter()
+                        .map(|c| ClipCoord::new(k, c.0))
+                        .filter(|&at| far.table[slot_of(at, w) as usize] != ABSENT)
+                        .collect()
+                } else {
+                    far.held
+                        .keys()
+                        .filter(|at| at.level == k && !in_window(at.chunk.0, min, w))
+                        .copied()
+                        .collect()
+                }
+            } else {
+                far.held
+                    .keys()
+                    .filter(|at| at.level == k && !in_window(at.chunk.0, min, w))
+                    .copied()
+                    .collect()
+            };
             for at in leaving {
                 self.free_clip(far, at);
             }
-            far.pending
-                .retain(|at| at.level != k || in_window(at.chunk.0, min, w));
-            far.order_at = None;
+            debug_assert!(
+                !far.held
+                    .keys()
+                    .any(|at| at.level == k && !in_window(at.chunk.0, min, w)),
+                "slab eviction left out-of-window level-{k} clip chunks in far.held"
+            );
+            let order_at = far.order_at;
+            far.pending.retain(|&at| {
+                let keep = at.level != k || in_window(at.chunk.0, min, w);
+                if !keep && let Some(o) = order_at {
+                    far.order.remove(&(order_key(at, o), at));
+                }
+                keep
+            });
             far.prepared
                 .retain(|at, _| at.level != k || in_window(at.chunk.0, min, w));
             self.sun_terms().place(k, [min[0], min[1]]);
@@ -327,12 +365,25 @@ impl GpuWorld {
             return Ok(());
         };
         self.mats.sync_flags(&world.materials());
+        let prepared = match &*chunk {
+            ClipChunk::Cells(_) => match far.prepared.get(&at) {
+                Some(m) if m.flags_key == self.mats.key => Some(std::sync::Arc::clone(m)),
+                Some(_) => {
+                    far.prepared.remove(&at);
+                    None
+                }
+                None => None,
+            },
+            ClipChunk::Uniform(_) => None,
+        };
         let entry = match &*chunk {
             ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
-            ClipChunk::Cells(ch) => match self.upload_clip_record(ch, enc, st) {
-                Ok(e) => e,
-                Err(_) => return Err(Refusal::Records),
-            },
+            ClipChunk::Cells(ch) => {
+                match self.upload_clip_record(ch, prepared.as_deref(), enc, st) {
+                    Ok(e) => e,
+                    Err(_) => return Err(Refusal::Records),
+                }
+            }
         };
         enum ClipQuads {
             Prepared(std::sync::Arc<ClipMesh>),
@@ -341,11 +392,8 @@ impl GpuWorld {
             Empty,
         }
         let quads_holder = match &*chunk {
-            ClipChunk::Cells(_) => match far.prepared.remove(&at) {
-                Some(m) => {
-                    far.stats.worker_meshes += 1;
-                    ClipQuads::Prepared(m)
-                }
+            ClipChunk::Cells(_) => match prepared {
+                Some(m) => ClipQuads::Prepared(m),
                 None => {
                     far.stats.meshed += 1;
                     ClipQuads::Owned(mesh_alone(world, &chunk))
@@ -372,9 +420,23 @@ impl GpuWorld {
             far.urgent_columns
                 .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
         }
-        self.hold_clip_entry(far, at, &chunk, entry, draws);
+        let quad_bytes = quads.len() as u64 * QUAD_BYTES;
+        let prep_entry = match quads_holder {
+            ClipQuads::Prepared(m) => {
+                far.prepared.remove(&at);
+                far.stats.worker_meshes += 1;
+                let has_liquid = m.has_liquid;
+                let sheet = match std::sync::Arc::try_unwrap(m) {
+                    Ok(owned) => owned.sheet,
+                    Err(shared) => shared.sheet.clone(),
+                };
+                Some((sheet, has_liquid))
+            }
+            _ => None,
+        };
+        self.hold_clip_entry(far, at, &chunk, entry, draws, prep_entry);
         far.stats.uploaded += 1;
-        st.bytes += quads.len() as u64 * QUAD_BYTES + CHUNK_ENTRY_BYTES + 4;
+        st.bytes += quad_bytes + CHUNK_ENTRY_BYTES + 4;
         Ok(())
     }
 
@@ -387,13 +449,38 @@ impl GpuWorld {
         chunk: &ClipChunk,
         entry: u32,
         draws: bool,
+        prepared: Option<(Option<ClipSheet>, bool)>,
     ) {
         let slot = slot_of(at, clip_edge(&self.cfg));
         far.held.insert(at, Held { entry, draws });
+        let (prep_sheet, prep_liquid) = match prepared {
+            Some((sheet, has_liquid)) => (Some(sheet), Some(has_liquid)),
+            None => (None, None),
+        };
+        if self.mats.has_liquid {
+            let has_liq = match prep_liquid {
+                Some(v) => v,
+                None => match chunk {
+                    ClipChunk::Uniform(m) => self.mats.liquid[usize::from(*m)],
+                    ClipChunk::Cells(ch) => {
+                        (0..CHUNK_BRICKS).any(|i| self.mats.brick_has_liquid(ch.brick(i)))
+                    }
+                },
+            };
+            if has_liq {
+                far.liquid_chunks.insert(at);
+            } else {
+                far.liquid_chunks.remove(&at);
+            }
+        }
         far.table[slot as usize] = entry;
         far.table_dirty.push(slot);
         let col = [at.chunk.0[0], at.chunk.0[1]];
-        if let Some(s) = columns::clip_sheet(at.level, at.chunk.0[2], chunk, &self.mats) {
+        let sheet = match prep_sheet {
+            Some(s) => s,
+            None => columns::clip_sheet(at.level, at.chunk.0[2], chunk, &self.mats),
+        };
+        if let Some(s) = sheet {
             far.sheets[usize::from(at.level) - 1]
                 .entry(col)
                 .or_default()
@@ -500,6 +587,7 @@ impl GpuWorld {
     fn upload_clip_record(
         &mut self,
         ch: &svet_world::layout::Chunk,
+        prepared: Option<&ClipMesh>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) -> Result<u32, GpuWorldError> {
@@ -507,24 +595,57 @@ impl GpuWorld {
         let base = rec as usize * RECORD_WORDS;
         self.recs.entries[base..base + RECORD_WORDS].fill(0);
         let k = bin_of(1);
-        for i in 0..CHUNK_BRICKS {
-            let entry = match self.mats.clip_brick_mask(ch.brick(i)) {
-                ClipBrickMask::AllEmpty => 0,
-                ClipBrickMask::AllOpaque => 1,
-                ClipBrickMask::Mask(words) => match self.pool.alloc(k) {
-                    Ok(u) => {
-                        self.stage(k, u, &words, enc, st);
-                        st.bytes += UNIT_BYTES;
-                        st.bricks += 1;
-                        FULL_BIT | (1 << CLASS_SHIFT) | u
-                    }
-                    Err(e) => {
-                        self.free_record(rec);
-                        return Err(e);
-                    }
-                },
-            };
-            self.recs.entries[base + ENTRY_WORD + i] = entry;
+        if let Some(prep) = prepared {
+            let mut mixed_idx = 0usize;
+            for (w, &non_empty) in prep.non_empty_bricks.iter().enumerate() {
+                let mut bits = non_empty;
+                let mixed_w = prep.mixed_bricks[w];
+                while bits != 0 {
+                    let b = bits.trailing_zeros() as usize;
+                    bits &= bits - 1;
+                    let i = w * 64 + b;
+                    let entry = if (mixed_w >> b) & 1 != 0 {
+                        let words = &prep.mixed_masks[mixed_idx];
+                        mixed_idx += 1;
+                        match self.pool.alloc(k) {
+                            Ok(u) => {
+                                self.stage(k, u, words, enc, st);
+                                st.bytes += UNIT_BYTES;
+                                st.bricks += 1;
+                                FULL_BIT | (1 << CLASS_SHIFT) | u
+                            }
+                            Err(e) => {
+                                self.free_record(rec);
+                                return Err(e);
+                            }
+                        }
+                    } else {
+                        1
+                    };
+                    self.recs.entries[base + ENTRY_WORD + i] = entry;
+                }
+            }
+            debug_assert_eq!(mixed_idx, prep.mixed_masks.len());
+        } else {
+            for i in 0..CHUNK_BRICKS {
+                let entry = match self.mats.clip_brick_mask(ch.brick(i)) {
+                    ClipBrickMask::AllEmpty => 0,
+                    ClipBrickMask::AllOpaque => 1,
+                    ClipBrickMask::Mask(words) => match self.pool.alloc(k) {
+                        Ok(u) => {
+                            self.stage(k, u, &words, enc, st);
+                            st.bytes += UNIT_BYTES;
+                            st.bricks += 1;
+                            FULL_BIT | (1 << CLASS_SHIFT) | u
+                        }
+                        Err(e) => {
+                            self.free_record(rec);
+                            return Err(e);
+                        }
+                    },
+                };
+                self.recs.entries[base + ENTRY_WORD + i] = entry;
+            }
         }
         let empty = self.recs.write_bits(base);
         self.stage_record(rec, enc, st);

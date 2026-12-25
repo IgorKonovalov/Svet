@@ -231,7 +231,8 @@ fn multiple_level_column_arrivals_in_one_sync_coalesce_to_one_upload() {
 fn a_sheet_is_the_top_of_its_opaque_voxels() {
     let solid = Brick::Uniform(1);
     let air = Brick::Uniform(0);
-    let opaque = [false, true];
+    let mut flags = super::super::slot::MaterialFlags::new();
+    flags.opaque[1] = true;
     // Bricks below z 3 solid, and one voxel column (x 5, y 9) up to local z 40.
     let tall = Brick::from_fn(|p| if p[0] == 5 && p[1] == 1 { 1 } else { 0 });
     let bricks: Vec<Brick> = (0..512)
@@ -246,8 +247,7 @@ fn a_sheet_is_the_top_of_its_opaque_voxels() {
             }
         })
         .collect();
-    let layers = |b: &Brick| opaque_layers(b, &opaque, |_| [0; 8]);
-    let s = sheet_of(8, 1, |i| &bricks[i], layers).expect("solid");
+    let s = sheet_of(8, 1, |i| &bricks[i], &flags).expect("solid");
     assert_eq!(s[0], 23);
     assert_eq!(s[(5 / 2 + COLUMN_CELLS * (9 / 2)) as usize], 39);
     assert_eq!(
@@ -256,6 +256,9 @@ fn a_sheet_is_the_top_of_its_opaque_voxels() {
         "x 4 and 5 share a cell"
     );
     assert_eq!(s[(6 / 2 + COLUMN_CELLS * (9 / 2)) as usize], 23);
+    let (sm, mats) = full_sheet_with_mat(&bricks, &flags).expect("solid with mat");
+    assert_eq!(sm, s);
+    assert!(mats.iter().all(|&m| m == 1));
     let mips: Vec<Brick> = (0..64)
         .map(|i| {
             if i / 16 == 0 {
@@ -265,12 +268,14 @@ fn a_sheet_is_the_top_of_its_opaque_voxels() {
             }
         })
         .collect();
-    let m = sheet_of(4, 2, |i| &mips[i], layers).expect("solid");
+    let m = sheet_of(4, 2, |i| &mips[i], &flags).expect("solid");
     assert!(
         m.iter().all(|&t| t == 15),
         "level 1 mip cells 0..8 reach voxel 15"
     );
-    assert!(sheet_of(8, 1, |_| &air, layers).is_none());
+    assert!(sheet_of(8, 1, |_| &air, &flags).is_none());
+    let all_air = vec![air.clone(); 512];
+    assert!(full_sheet_with_mat(&all_air, &flags).is_none());
 }
 
 /// Sheets over a window of `side` x `side` columns and `wz` chunks: in each column the

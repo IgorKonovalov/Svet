@@ -81,7 +81,7 @@ struct Params {
     // The mirror's voxel edge in metres (`GpuWorld::voxel_size`, ADR-0029, ADR-0131, Plan 0176 Phase 2).
     voxel_size: f32,
     window_size: vec3<i32>,
-    _pad_window: i32,
+    window_min_mod: u32,
     size: vec2<u32>,
     // Lighting::light_floor; the passes read each slot's own (`Light.floor`).
     light_floor: f32,
@@ -105,14 +105,16 @@ struct Params {
     // The views of the previous frame, for reprojection.
     prev_views: array<View, 2>,
     lighting2: u32,
-    _pad9: u32,
+    // CPU-precomputed 16-tap open-sky fraction for view 0 (`composite.wgsl`, Plan 0190 Phase 2).
+    open_cam_0: f32,
     // The size of the frame's image (FSR 2's output); `size` without the upscaler.
     output_size: vec2<u32>,
     // The face look's far shading normal (`LookSettings::far_normal`), in pixels per voxel:
     // `far_hi <= far_lo` is off.
     far_lo: f32,
     far_hi: f32,
-    _pad_sky_bounce: f32,
+    // CPU-precomputed 16-tap open-sky fraction for view 1 (`composite.wgsl`, Plan 0190 Phase 2).
+    open_cam_1: f32,
     // FSR 2's tone pass's static dither (`Fsr2Settings::dither`, 1 on), 0 without FSR 2.
     dither: u32,
     // The chunk of view 0's origin (`Params::cam_chunk`), which the LOD walk measures from.
@@ -248,6 +250,34 @@ fn clip_min(k: u32) -> vec3<i32> {
         case 2u: { return far.min2.xyz; }
         default: { return far.min3.xyz; }
     }
+}
+
+// Unpacks three 10-bit `min.rem_euclid(w)` coordinates packed on the CPU.
+fn unpack_mod3(p: u32) -> vec3<i32> {
+    return vec3<i32>(i32(p & 1023u), i32((p >> 10u) & 1023u), i32((p >> 20u) & 1023u));
+}
+
+fn window_min_mod() -> vec3<i32> {
+    return unpack_mod3(params.window_min_mod);
+}
+
+fn clip_min_mod(k: u32) -> vec3<i32> {
+    switch k {
+        case 1u: { return unpack_mod3(u32(far.min1.w)); }
+        case 2u: { return unpack_mod3(u32(far.min2.w)); }
+        default: { return unpack_mod3(u32(far.min3.w)); }
+    }
+}
+
+// Division-free wrapped chunk coordinate for `rel = chunk - min` in `[0, w)`.
+fn wrap_rel3(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
+    let s = rel + min_mod;
+    return select(s, s - w, s >= w);
+}
+
+fn wrap_rel2(rel: vec2<i32>, min_mod: vec2<i32>, w: vec2<i32>) -> vec2<i32> {
+    let s = rel + min_mod;
+    return select(s, s - w, s >= w);
 }
 
 
@@ -394,8 +424,7 @@ fn lights_on_glass(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < lights.count; i++) {
         let li = lights.l[i];
-        let l = normalize(li.pos - p);
-        sum += PI * light_at(li, p) * max(dot(n, l), 0.0) * li.color;
+        sum += PI * light_term(li, p, n) * li.color;
     }
     return sum;
 }

@@ -25,7 +25,7 @@ pub struct OutdoorArgs {
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
     /// (`outdoor::vines::vined`); off by default.
     pub(crate) vines: bool,
-    /// `--woods first|sizes|biomes`: the grown forest's layers.
+    /// `--woods sizes|biomes`: the grown forest's layers.
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
@@ -33,9 +33,6 @@ pub struct OutdoorArgs {
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--aerial N`: the haze's peak, times physical; unset, [`crate::hud::HAZE_PEAK`].
     pub(crate) haze_peak: Option<f32>,
-    /// `--dump-black`: once a second while the store's black count is over 0, the lighting
-    /// pixels with no record value printed by the chunk they hit (`Run::dump_black`).
-    pub(crate) dump_black: bool,
     /// `--exposure-rate EV/s`: the auto exposure's rate cap (`AutoExposure::rate_ev_s`, 0 for
     /// none); unset, the preset's (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S` for the eye).
     pub(crate) exposure_rate: Option<f32>,
@@ -160,11 +157,10 @@ fn media_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--water-reflection"],
-            "sky|trace|off",
+            "sky|trace",
             "optical liquid surface reflections (ADR-0029): sky reflects the sky-view LUT plus \
              footprint-spread sun/moon glint; trace traces a world reflection ray using the \
-             profile's tier (coarse on floor/performance/high, full on rich); off disables \
-             surface reflections [profile default]",
+             profile's tier (coarse on floor/performance/high, full on rich) [profile default]",
             |p: &mut Parsing, v| {
                 use svet_render::settings::WaterReflection;
                 let traced = if p.args.profile == svet_render::Profile::Rich {
@@ -173,12 +169,8 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                     WaterReflection::CoarseTrace
                 };
                 p.args.look.water_reflection = v.word(
-                    &[
-                        ("sky", WaterReflection::Sky),
-                        ("trace", traced),
-                        ("off", WaterReflection::Off),
-                    ],
-                    "sky, trace or off",
+                    &[("sky", WaterReflection::Sky), ("trace", traced)],
+                    "sky or trace",
                 )?;
                 Ok(())
             },
@@ -355,7 +347,6 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(tree_flags());
     flags.extend(media_flags());
     flags.extend(key_face_flags());
-    flags.extend(queue_flags());
     flags.extend(exposure_flags());
     vec![Section {
         title: "Outdoors and the sky",
@@ -450,16 +441,15 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
         vines_flag(),
         Flag::value(
             &["--woods"],
-            "first|sizes|biomes",
+            "sizes|biomes",
             "the grown forest's layers: sizes, one layer per size class (giants of 38 to 58 m, \
                  tall spruces/pines/broadleafs of 7 to 23 m, small trees, shrubs, logs), each \
                  kept off the larger ones; biomes, the sizes over the whole hills by region \
                  (mixed wood, conifer stand, giant grove, glade, scrub; 307 m regions), each \
-                 with its own densities, species and ground; first, Plan 0116's three layers \
-                 [sizes]",
+                 with its own densities, species and ground [sizes]",
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
-                p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
+                p.args.outdoor.woods = v.word(&names, "sizes or biomes")?;
                 Ok(())
             },
         ),
@@ -479,21 +469,6 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
                 "off or hard",
             )?;
             Ok(())
-        },
-    )]
-}
-
-/// The section's flags of the black-pixel dump.
-fn queue_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::switch(
-        &["--dump-black"],
-        "once a second while the store's black count is over 0, print the lighting pixels \
-             with no record value grouped by the chunk they hit: its distance in chunks, \
-             whether it holds a block, its queue tracks, the chunks that hold its columns \
-             from final and whether its reach crosses the full radius (a reading lever; \
-             counts the store's reads)",
-        |p: &mut Parsing| {
-            p.args.outdoor.dump_black = true;
         },
     )]
 }

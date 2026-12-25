@@ -28,7 +28,6 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     LOD_ORIGIN_CAMERA_WGSL,
-    WALK_WGSL,
     HITREC_WGSL,
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
@@ -40,12 +39,6 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
 
 /// Pipeline-overridable constants for the composite's FSR 2 variant (`HDR_TARGET = true`).
 const COMPOSITE_HDR_CONSTANTS: &[(&str, f64)] = &[("HDR_TARGET", 1.0)];
-
-/// The source of the composite's variant for FSR 2: `target_tex` declared `rgba16float` before
-/// `composite.wgsl` (whose pipeline overrides `HDR_TARGET = true`).
-pub fn composite_hdr_source() -> String {
-    format!("{COMPOSITE_TARGET_HDR_WGSL}\n{COMPOSITE_WGSL}")
-}
 
 /// [`COMPOSITE_HDR_MODULES`] composed after the prelude.
 pub(crate) fn composite_hdr_compose() -> String {
@@ -148,6 +141,7 @@ impl Frame {
                         self.output,
                         s,
                         self.pipes.overrides(),
+                        self.pipes.threads,
                     ));
                 }
                 if self.up.composite_hdr.is_none() {

@@ -2379,4 +2379,4 @@ VRAM in the batch (`targets` / `mirror` / `far live`): `outdoor 08:00` `555.5 MB
 `351.6 MB` / `215 MiB`. Commit `c7cee029` (`composite.wgsl::wide_open_span`, up to 32 fixed near
 steps + 8 far steps + 4 bisections per cardinal arm) raised `composite` on `ruins --shot lake` from
 `0.338-0.379 ms` (`Plans 0034/0037`) to `1.749-1.766 ms` (`+1.41 ms`), pushing `Floor` `Post` to
-`3.141-3.170 ms` over §2's `3.0 ms` line (taken by [Plan 0190](../plans/0190-lossless-render-and-wgsl-speed-and-safety.md)).
+`3.141-3.170 ms` over §2's `3.0 ms` line (taken by [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md)).

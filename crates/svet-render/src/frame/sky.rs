@@ -519,7 +519,10 @@ impl Frame {
     /// The near shaft pass index for the active profile (`Portable`: 6 steps, `Floor`: 10 steps,
     /// `Rich`: 18 steps; +0 knobs).
     fn shaft_pass(&self) -> usize {
-        if self.sun_half_res() {
+        if self.light_cap() <= 4
+            && !self.state.lighting.lamp_bounce
+            && self.up.bloom_knobs.levels == 0
+        {
             P_SKY_SHAFT_PORTABLE
         } else if self.up.bloom_knobs.levels >= 5 {
             P_SKY_SHAFT_RICH

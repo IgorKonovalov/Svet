@@ -110,7 +110,7 @@ Shipped across Plans [`0001`](plans/done/0001-bounded-brick-map-edits-and-headla
 - **GPU mirror & hierarchical march (`svet-render`, `svet-app`, `apps/flythrough`):** up-front VRAM reservation ([ADR-0013](adrs/0013-mirror-reserves-its-vram-budget-up-front.md)), async
   staging-belt uploads ([ADR-0022](adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md)), size-classed 64-byte packed brick pool ([ADR-0012](adrs/0012-mask-first-brick-with-per-brick-palette-planes.md)),
   and hierarchical occupancy-bit DDA with bounded translucent walk (Plan `0015` cut streamed 1080p primary rays from `6.69 ms` to `1.95 ms <= 3.0 ms`). Flight `sync`/`alloc` p99 remains an
-  open `nfr.md` §2 item targeted by [`Plan 0190`](plans/0190-lossless-render-and-wgsl-speed-and-safety.md).
+  open `nfr.md` §2 item targeted by [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md).
 
 ### M2: Lighting that holds in the dark (in progress)
 
@@ -143,7 +143,7 @@ Shipped rendering foundation:
   and multi-tier emissive cave veins ([Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)).
 
 **What remains in M2:**
-- [`Plan 0190`](plans/0190-lossless-render-and-wgsl-speed-and-safety.md): retire `sun_half.wgsl` ([ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)),
+- [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md): retire `sun_half.wgsl` ([ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)),
   recover `composite.wgsl` `ruins lake` Post under `3.0 ms`, fix `night` `NaN` guards, and cut `EntityMirror` / `alloc_us` / `BakeQueue` costs.
 - [`Plan 0167`](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md): `--source crystals` high-chroma emissive stress scene and hue-keeping luminance-shoulder tone map.
 - [`Plan 0173`](plans/0173-opaque-metallic-and-ggx-specular-shading.md): opaque `Material::metallic`,
@@ -226,7 +226,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0128`](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md)).
-- **Open:** [`Plan 0189`](plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) (dead rigs/examples removal, `svet-tester` decoupling & puffin interning),
+- **Open:** [`Plan 0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) (dead rigs/examples removal, `svet-tester` decoupling & puffin interning),
   [`Plan 0186`](plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD), [`Plan 0193`](plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)
   (Profiler `320x180` thumbnail rollback, `Jump viewport to frame` & `live/profiles/latest/`), [`Plan 0073`](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
   (`settings.toml` & `SVET_CONFIG`), [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)

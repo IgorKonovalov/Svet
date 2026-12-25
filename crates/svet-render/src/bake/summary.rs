@@ -310,8 +310,8 @@ pub(super) fn parent_of(c: [i32; 3], level: usize) -> [i32; 3] {
 /// (ADR-0053): each change returns the parent records to write. No GPU here.
 #[derive(Clone, Debug, Default)]
 pub struct LightSummaries {
-    pub(super) summaries: std::collections::HashMap<[i32; 3], [u32; BRICK_WORDS]>,
-    pub(super) levels: [std::collections::HashMap<[i32; 3], [u32; BRICK_WORDS]>; 2],
+    pub(super) summaries: ChunkMap<[u32; BRICK_WORDS]>,
+    pub(super) levels: [ChunkMap<[u32; BRICK_WORDS]>; 2],
 }
 
 impl LightSummaries {

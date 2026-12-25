@@ -88,20 +88,6 @@ fn read_texels_mip(
     })
 }
 
-/// The texels of mip `mip` of an `rgba32uint` texture, rows top to bottom, its array layers in
-/// order.
-pub fn read_rgba32u_mip(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    texture: &wgpu::Texture,
-    mip: u32,
-) -> Vec<[u32; 4]> {
-    read_texels_mip(device, queue, texture, 16, mip)
-        .chunks(16)
-        .map(|p| [0, 1, 2, 3].map(|k| u32::from_le_bytes(p[4 * k..4 * k + 4].try_into().unwrap())))
-        .collect()
-}
-
 /// The texels of an `r32sint` texture, rows top to bottom.
 pub fn read_r32i(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<i32> {
     read_texels(device, queue, texture, 4)
@@ -170,7 +156,7 @@ pub fn read_float(
 }
 
 /// An IEEE binary16 value as `f32`.
-pub fn f16_to_f32(h: u16) -> f32 {
+pub(crate) fn f16_to_f32(h: u16) -> f32 {
     let sign = if h & 0x8000 != 0 { -1.0 } else { 1.0 };
     let exp = i32::from((h >> 10) & 0x1F);
     let frac = f32::from(h & 0x3FF);

@@ -152,7 +152,6 @@ impl Rig {
         let _ = store.take_direct();
         let queue = BakeQueue::new(settings, Slice::flat(4.0));
         let step_settings = StepSettings {
-            key_step: queue.key_step,
             dig_store_hold: queue.dig_store_hold,
             shader_frame: 0,
             far_normal: queue.far_normal,

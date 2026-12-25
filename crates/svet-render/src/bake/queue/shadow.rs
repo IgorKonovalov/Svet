@@ -300,6 +300,10 @@ pub(crate) struct Shadow {
     pending: usize,
     columns: std::collections::HashMap<[i32; 2], ColumnNote>,
     lights: ChunkMap<LightNote>,
+    /// Subset of `lights` with `emitter == true`.
+    emitters: ChunkSet,
+    /// Subset of `lights` with `current == false`; empty in steady state for O(1) readiness.
+    unready_lights: ChunkSet,
 }
 
 impl Shadow {
@@ -346,12 +350,30 @@ impl Shadow {
         };
         if n.lights_whole {
             self.lights.clear();
+            self.emitters.clear();
+            self.unready_lights.clear();
         }
         for (c, note) in l {
             match note {
-                Some(note) => self.lights.insert(*c, *note),
-                None => self.lights.remove(c),
-            };
+                Some(note) => {
+                    self.lights.insert(*c, *note);
+                    if note.emitter {
+                        self.emitters.insert(*c);
+                    } else {
+                        self.emitters.remove(c);
+                    }
+                    if !note.current {
+                        self.unready_lights.insert(*c);
+                    } else {
+                        self.unready_lights.remove(c);
+                    }
+                }
+                None => {
+                    self.lights.remove(c);
+                    self.emitters.remove(c);
+                    self.unready_lights.remove(c);
+                }
+            }
         }
     }
 
@@ -434,17 +456,51 @@ impl Shadow {
 
     /// [`GpuWorld::emitters_near`] on the shadow.
     pub(crate) fn emitters_near(&self, coord: ChunkCoord, r: i32) -> bool {
-        self.lights
-            .iter()
-            .any(|(c, l)| l.emitter && boxes_within(ChunkCoord(*c), coord, r))
+        any_chunk_within(&self.emitters, coord, r)
     }
 
-    /// [`GpuWorld::lights_ready_near`] on the shadow.
+    /// [`GpuWorld::lights_ready_near`] on the shadow: O(1) when `unready_lights` is empty.
     pub(crate) fn lights_ready_near(&self, coord: ChunkCoord, r: i32) -> bool {
-        self.lights
-            .iter()
-            .all(|(c, l)| l.current || !boxes_within(ChunkCoord(*c), coord, r))
+        !any_chunk_within(&self.unready_lights, coord, r)
     }
+}
+
+/// Whether `set` holds any chunk whose box lies within `r` chunks of `coord`'s
+/// ([`boxes_within`]): O(1) when empty or `r <= 0`, linear scan when small, and spatial cube
+/// probes when `set` is larger than `(2 r + 1)^3`.
+fn any_chunk_within(set: &ChunkSet, coord: ChunkCoord, r: i32) -> bool {
+    if set.is_empty() || r <= 0 {
+        return false;
+    }
+    let side = (2 * i64::from(r) + 1) as usize;
+    let cube = side.saturating_mul(side).saturating_mul(side);
+    if set.len() <= 64 || set.len() <= cube {
+        return set.iter().any(|&c| boxes_within(ChunkCoord(c), coord, r));
+    }
+    let r2 = i64::from(r) * i64::from(r);
+    for dz in -r..=r {
+        let gz = i64::from((dz.abs() - 1).max(0));
+        let gz2 = gz * gz;
+        if gz2 >= r2 {
+            continue;
+        }
+        for dy in -r..=r {
+            let gy = i64::from((dy.abs() - 1).max(0));
+            let gyz2 = gz2 + gy * gy;
+            if gyz2 >= r2 {
+                continue;
+            }
+            for dx in -r..=r {
+                let gx = i64::from((dx.abs() - 1).max(0));
+                if gyz2 + gx * gx < r2
+                    && set.contains(&[coord.0[0] + dx, coord.0[1] + dy, coord.0[2] + dz])
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
 }
 
 /// A shadow of a mirror's lights fed its light change list's deltas, checked against one fed
@@ -1043,6 +1099,78 @@ mod tests {
                     );
                     assert_eq!(s.column_final(x, y, wanted), mf, "{at}: final");
                 }
+            }
+        }
+    }
+
+    /// Plan 0190 Phase 4: `Shadow::unready_lights` stays empty in steady state (O(1)
+    /// `lights_ready_near`), and both small-set linear scans and large-set (>250) spatial cube
+    /// probes match the brute-force `boxes_within` oracle across `r in 0..=3`.
+    #[test]
+    fn shadow_emitter_and_unready_indices_match_oracle_at_scale() {
+        let mut s = Shadow::default();
+        let mut notes = Vec::new();
+        for x in -4i32..=4 {
+            for y in -4i32..=4 {
+                for z in -2i32..=2 {
+                    if (x + y + z).rem_euclid(2) == 0 {
+                        notes.push((
+                            [x, y, z],
+                            Some(LightNote {
+                                emitter: true,
+                                current: true,
+                            }),
+                        ));
+                    }
+                }
+            }
+        }
+        s.take_lights(&ShadowNotes {
+            lights: Some(notes),
+            lights_whole: true,
+            ..ShadowNotes::default()
+        });
+        assert!(s.emitters.len() > 200);
+        assert!(s.unready_lights.is_empty());
+        for c in [[0, 0, 0], [3, -2, 1], [10, 10, 10]] {
+            for r in 0..=3 {
+                assert!(s.lights_ready_near(ChunkCoord(c), r));
+                let want = s
+                    .lights
+                    .iter()
+                    .any(|(k, l)| l.emitter && boxes_within(ChunkCoord(*k), ChunkCoord(c), r));
+                assert_eq!(s.emitters_near(ChunkCoord(c), r), want, "{c:?} r={r}");
+            }
+        }
+        // Mark >200 chunks unready to exercise the spatial probe branch of `lights_ready_near`.
+        let unready: LightDelta = s
+            .lights
+            .keys()
+            .map(|&c| {
+                (
+                    c,
+                    Some(LightNote {
+                        emitter: false,
+                        current: false,
+                    }),
+                )
+            })
+            .collect();
+        s.take_lights(&ShadowNotes {
+            lights: Some(unready),
+            lights_whole: false,
+            ..ShadowNotes::default()
+        });
+        assert!(s.emitters.is_empty());
+        assert!(s.unready_lights.len() > 200);
+        for c in [[0, 0, 0], [4, 4, 2], [6, 0, 0], [10, 10, 10]] {
+            for r in 0..=3 {
+                let want = s
+                    .lights
+                    .iter()
+                    .all(|(k, l)| l.current || !boxes_within(ChunkCoord(*k), ChunkCoord(c), r));
+                assert_eq!(s.lights_ready_near(ChunkCoord(c), r), want, "{c:?} r={r}");
+                assert!(!s.emitters_near(ChunkCoord(c), r));
             }
         }
     }

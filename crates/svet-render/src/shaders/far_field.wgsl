@@ -21,8 +21,6 @@
 
 @group(1) @binding(8) var far_record: texture_2d<u32>;
 
-const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
-
 const FAR_FOUND_BIT: u32 = 0x80000000u;
 
 // A level's raster starts this many of its cells in front of its start along a ray
@@ -122,7 +120,7 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
 // Level `k`'s table entry of clip chunk `c`, which lies in its window.
 fn far_level_entry(k: u32, c: vec3<i32>) -> u32 {
     let w = far.window;
-    let wr = ((c % w) + w) % w;
+    let wr = wrap_rel3(c - clip_min(k), clip_min_mod(k), vec3<i32>(w));
     return chunk_table[far.table_base + (k - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z))];
 }
 

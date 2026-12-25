@@ -622,8 +622,8 @@ fn the_slice_is_three_numbers() {
 
 /// A synthetic pool of the cube of chunks `-r..=r` about the origin, about one in eleven (by
 /// its coordinate) a class 1 candidate with a coarse block, the rest class 0.
-fn cube_pool(r: i32) -> std::collections::HashMap<[i32; 3], (u8, bool)> {
-    let mut pool = std::collections::HashMap::new();
+fn cube_pool(r: i32) -> ChunkMap<(u8, bool)> {
+    let mut pool = ChunkMap::default();
     for x in -r..=r {
         for y in -r..=r {
             for z in -r..=r {
@@ -650,11 +650,7 @@ fn order_view(eye: [i32; 3]) -> (OrderView, [f32; 3], f32) {
 }
 
 /// An opening's walk of the kept order: the first `n` of lead 0, then the first `n` of lead 1.
-fn walk(
-    ordered: &mut Ordered,
-    pool: &std::collections::HashMap<[i32; 3], (u8, bool)>,
-    n: usize,
-) -> Vec<[i32; 3]> {
+fn walk(ordered: &mut Ordered, pool: &ChunkMap<(u8, bool)>, n: usize) -> Vec<[i32; 3]> {
     let mut out = Vec::new();
     for lead in 0..2 {
         for i in 0..n {
@@ -1050,4 +1046,54 @@ fn a_step_prices_its_cap_by_the_first_jobs_class() {
         400_000,
         "a ring-2 dig waiting with no job: the grant at the general price"
     );
+}
+
+/// Plan 0190 Phase 4: allocation-free `count_chain_landing` matches `fallback_block` +
+/// `count_landing` bit-for-bit across mixed surface bricks and chain direction masks.
+#[test]
+fn count_chain_landing_matches_fallback_block_oracle() {
+    let record = BRICK_WORDS;
+    let mut z = 0x0190_0004_u64;
+    let mut next = || {
+        z = z
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (z >> 32) as u32
+    };
+    for case in 0..64 {
+        let mut chain = [0u32; BRICK_WORDS];
+        for w in &mut chain[..6] {
+            *w = next();
+        }
+        chain[6] = (case as u32 & 0x3F) << 16 | 1;
+        chain[VIS_WORD] = next();
+        chain[VIS_WORD + 1] = VIS_BAKED | (next() & 0xFFFF);
+        let mut block = vec![0u32; BLOCK_HEAD_WORDS as usize];
+        for slot in (0..CHUNK_BRICKS).step_by(7) {
+            let mut rec = [0u32; BRICK_WORDS];
+            if next() % 3 == 0 {
+                let mask = chain[6] >> 16;
+                for f in 0..6 {
+                    rec[f] = if mask & (1 << f) != 0 { chain[f] } else { 0 };
+                }
+            } else {
+                for w in &mut rec[..6] {
+                    *w = next();
+                }
+            }
+            rec[6] = 0x3F << 16 | 2;
+            rec[VIS_WORD] = next();
+            rec[VIS_WORD + 1] = VIS_BAKED | (next() & 0xFFFF);
+            rec[TINT_WORD] = next();
+            rec[TINT_WORD + 1] = SKY_TINT_BAKED | (next() & 0xFFFF);
+            block.extend_from_slice(&rec);
+            block[slot] = (block.len() as u32) << 11;
+        }
+        let from = fallback_block(&block, &chain, record, false);
+        let mut want = [0u64; 7];
+        super::step::count_landing(&mut want, &from, &block, record);
+        let mut got = [0u64; 7];
+        super::step::count_chain_landing(&mut got, &chain, &block, record);
+        assert_eq!(got, want, "case {case}");
+    }
 }

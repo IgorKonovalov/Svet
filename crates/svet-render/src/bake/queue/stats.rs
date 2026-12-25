@@ -229,12 +229,12 @@ pub struct QueueStats {
     /// Key-only re-bakes landed since the queue started.
     pub keys_baked: u64,
     /// Blocks landed since the queue started, by how ([`LANDED_REFADED`], [`LANDED_FALLBACK`],
-    /// [`LANDED_UNFADED`], [`LANDED_BARE`]); key-only jobs are in [`QueueStats::keys_baked`].
+    /// `LANDED_UNFADED`, `LANDED_BARE`); key-only jobs are in [`QueueStats::keys_baked`].
     pub landings: [u64; 4],
     /// Of the faded landings since the queue started (refaded and over the fallback, key-only
     /// jobs among them), the cells whose words differ from what the pool showed as the fade
-    /// started, by read ([`LANDING_DIRECTIONS`] to [`LANDING_TAIL`]); and every cell those
-    /// landings hold, changed or not ([`LANDING_RECORDS`]).
+    /// started, by read (`LANDING_DIRECTIONS` to `LANDING_TAIL`); and every cell those
+    /// landings hold, changed or not (`LANDING_RECORDS`).
     pub landing_cells: [u64; 7],
     /// Of the refaded landings since the queue started, those that landed on a running fade,
     /// by the fades running beneath them (one, two, three or more: `FadeLinks::land`) and by
@@ -610,24 +610,24 @@ pub const LANDED_REFADED: usize = 0;
 /// A first block over the missing-light chain, faded from the chain's values.
 pub const LANDED_FALLBACK: usize = 1;
 /// A block over its chunk's block of another layout, put with no fade.
-pub const LANDED_UNFADED: usize = 2;
+pub(crate) const LANDED_UNFADED: usize = 2;
 /// A first block with no chain to fade from, put with no fade.
-pub const LANDED_BARE: usize = 3;
+pub(crate) const LANDED_BARE: usize = 3;
 
 /// [`QueueStats::landing_cells`]: the six direction values (faded).
-pub const LANDING_DIRECTIONS: usize = 0;
+pub(crate) const LANDING_DIRECTIONS: usize = 0;
 /// The sky visibilities, both baked alike (faded under `FADE_VIS`).
-pub const LANDING_VIS: usize = 1;
+pub(crate) const LANDING_VIS: usize = 1;
 /// The sky visibilities' flags (baked, stale) changed: not faded.
-pub const LANDING_VIS_FLAG: usize = 2;
+pub(crate) const LANDING_VIS_FLAG: usize = 2;
 /// The key visibilities, both baked (faded).
-pub const LANDING_KEY: usize = 3;
+pub(crate) const LANDING_KEY: usize = 3;
 /// The key visibilities with either unbaked: not faded.
-pub const LANDING_KEY_FLAG: usize = 4;
+pub(crate) const LANDING_KEY_FLAG: usize = 4;
 /// The tail word (material and direction mask): not faded.
-pub const LANDING_TAIL: usize = 5;
+pub(crate) const LANDING_TAIL: usize = 5;
 /// Every cell record of the faded landings, changed or not: 0 for blocks with no surface brick.
-pub const LANDING_RECORDS: usize = 6;
+pub(crate) const LANDING_RECORDS: usize = 6;
 
 /// One job of a [`DigTrace`]: its chunk, whether it is open (else pending) and its place in
 /// its list, whether it is a dig's (`BakeQueue::dig_open`) and whether an edit made it stale
