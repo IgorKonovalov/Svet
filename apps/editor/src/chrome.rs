@@ -609,9 +609,10 @@ impl Chrome {
             self.splitter_dragging |= panel_resize_dragged(ui, "scene");
         }
         let roles = self.roles;
+        let held = self.held;
         sized(egui::Panel::right("inspector"), l.right, l.resizable).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            send.extend(self.model.draw_with_roles(ui, &roles));
+            send.extend(self.model.draw_with_roles_and_held(ui, &roles, held));
         });
         self.splitter_dragging |= panel_resize_dragged(ui, "inspector");
     }
@@ -722,17 +723,19 @@ impl Chrome {
 
     /// Play, pause and one tick.
     fn hold_items(&self, ui: &mut egui::Ui, send: &mut Vec<String>) {
-        ui.weak(self.run_words());
+        const SIM_TIP: &str = "Pauses/steps 30 Hz entities, physics and world edits";
+        ui.weak(self.run_words()).on_hover_text(SIM_TIP);
         for verb in ["play", "pause", "step"] {
-            if ui.button(verb).clicked() {
+            if ui.button(verb).on_hover_text(SIM_TIP).clicked() {
                 send.push(verb.to_owned());
             }
         }
         ui.separator();
     }
 
-    /// The toolbar: the single `source / profile / view` dropdowns (`roles.toolbar`) and the
-    /// run's hold controls (placement belt stays in the bottom viewport pill, Plan 0169 Phase 4b).
+    /// The toolbar: the single `source / profile / view` dropdowns (`roles.toolbar`), plus a
+    /// compact amber paused badge ONLY when simulation is paused (full simulation clock controls
+    /// live in the Inspector's simulation tab and `Run` menu, Plan 0193).
     fn toolbar(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
         for &label in self.roles.toolbar {
             let Some(e) = self.model.tree.entries.iter().find(|e| e.label == label) else {
@@ -749,19 +752,20 @@ impl Chrome {
             .response
             .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
         }
-        ui.separator();
-        ui.monospace(self.run_words());
-        let paused = self.held.is_some_and(|(p, _)| p);
-        let (toggle, words) = if paused {
-            ("play", "play")
-        } else {
-            ("pause", "pause")
-        };
-        if ui.button(words).clicked() {
-            send.push(toggle.to_owned());
-        }
-        if ui.button("step one tick").clicked() {
-            send.push("step".to_owned());
+        if let Some((true, tick)) = self.held {
+            ui.separator();
+            ui.colored_label(
+                egui::Color32::from_rgb(245, 194, 86),
+                egui::RichText::new(format!("Sim paused (tick {tick})")).monospace(),
+            )
+            .on_hover_text("Simulation is paused (30 Hz entities, physics and world edits)");
+            if ui
+                .small_button("Resume")
+                .on_hover_text("Pauses/steps 30 Hz entities, physics and world edits")
+                .clicked()
+            {
+                send.push("play".to_owned());
+            }
         }
     }
 

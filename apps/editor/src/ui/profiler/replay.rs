@@ -5,13 +5,13 @@ use super::graph::FrameAnomaly;
 use std::path::PathBuf;
 use svet_runtime::profiler::{
     DEFAULT_PROFILES_ROOT, FramePose, FrameThumbnail, ProfilerFrame, ProfilesUsage,
-    RETENTION_KEEP_NEWEST, RETENTION_MAX_AGE_DAYS, RETENTION_MAX_BYTES, THUMB_RING_CAP,
+    RETENTION_KEEP_NEWEST, RETENTION_MAX_AGE_DAYS, RETENTION_MAX_BYTES, THUMB_WINDOW_FRAMES,
     purge_old_profiles, scan_profiles_dir, unix_now_secs,
 };
 
-/// Note shown when the selected/hovered frame predates the 480-frame thumbnail ring.
+/// Note shown when the selected/hovered frame predates the 3,600-frame thumbnail filmstrip.
 pub const OUTSIDE_FILMSTRIP_NOTE: &str =
-    "outside 480-frame filmstrip — click Jump viewport to frame";
+    "outside 3600-frame filmstrip — click Jump viewport to frame";
 
 /// Logical width of the replay preview card column inside the `Profiler` split pane.
 pub const PREVIEW_CARD_WIDTH: f32 = 208.0;
@@ -221,10 +221,7 @@ impl ReplayPreviewState {
     ) -> Option<egui::TextureId> {
         let t = thumb?;
         if self.uploaded_frame_index != Some(t.frame_index) || self.texture.is_none() {
-            let image = egui::ColorImage::from_rgba_unmultiplied(
-                [t.width as usize, t.height as usize],
-                &t.rgba,
-            );
+            let image = egui::ColorImage::from_rgb([t.width as usize, t.height as usize], &t.rgb);
             if let Some(handle) = self.texture.as_mut() {
                 handle.set(image, egui::TextureOptions::LINEAR);
             } else {
@@ -264,7 +261,7 @@ impl ReplayPreviewState {
 
         let tex_id = self.sync_thumbnail(ui.ctx(), thumb);
         let outside_filmstrip = thumb.is_none()
-            && (preview_pos + THUMB_RING_CAP < total_frames
+            && (preview_pos + THUMB_WINDOW_FRAMES < total_frames
                 || (has_any_thumbs && frame.pose.is_some()));
 
         let mut jumped = None;

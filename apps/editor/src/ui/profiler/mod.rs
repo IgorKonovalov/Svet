@@ -771,7 +771,10 @@ impl ProfilerUi {
             ui.spacing_mut().item_spacing.x = 0.0;
             if show_preview && let (Some(pf), Some(ppos)) = (preview, preview_pos) {
                 let anomaly = self.abnormal.flags.get(ppos).copied().unwrap_or_default();
-                let thumb = self.thumbnails.get(pf.index);
+                let thumb = self
+                    .thumbnails
+                    .get(pf.index)
+                    .or_else(|| self.thumbnails.latest_at_or_before(pf.index));
                 let has_any = !self.thumbnails.is_empty();
                 let frozen = self.frozen;
                 ui.allocate_ui_with_layout(

@@ -12,8 +12,9 @@ pub use alloc::Allocs;
 #[cfg(feature = "profiler")]
 pub use alloc::Counting;
 pub use replay::{
-    FramePoseEntry, FramePoseRing, FrameThumbnail, POSE_RING_CAP, THUMB_HEIGHT, THUMB_RGBA_BYTES,
-    THUMB_RING_CAP, THUMB_WIDTH, ThumbnailRing,
+    FramePoseEntry, FramePoseRing, FrameThumbnail, POSE_RING_CAP, THUMB_HEIGHT, THUMB_RGB_BYTES,
+    THUMB_RGBA_BYTES, THUMB_RING_CAP, THUMB_TIER1_FRAMES, THUMB_TIER2_STRIDE, THUMB_WIDTH,
+    THUMB_WINDOW_FRAMES, ThumbnailRing,
 };
 pub use retention::{
     BYTES_PER_MB, DEFAULT_PROFILES_ROOT, FramePose, LATEST_PROFILE_DIR, PINNED_MARKER_FILE,

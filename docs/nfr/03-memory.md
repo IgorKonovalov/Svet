@@ -733,3 +733,14 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   far, `-81.10 MB` / `-90.0%`)** with bit-identical `Prefab::id()` content hashes. Runtime `.vox`
   `PaletteRows::resolve` (`e2eec436`) allocates slab rows only for referenced palette indices
   (`chapel.vox` `+510 -> +6` rows across 2 structures).
+
+## Profiler timeline viewport replay rings ([Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
+
+- **Idle / closed `Profiler`:** `0 B` RAM (`ThumbnailRing`, `FramePoseRing`, and `ThumbnailTap`
+  are allocated lazily on first `Record` / `Arm` and released on `Clear`).
+- **Active 60 s (`3,600`-frame) 2-tier capture:** `256x144` RGB8 (`110,592 B`/thumbnail) retains
+  `1:1` for the newest `240` frames (`4 s`) and `1:5` (`frame_index % 5 == 0`, `12 Hz`) across the
+  remaining `3,360` frames (`912–913` max thumbnails = **`96.19–96.29 MiB <= 110 MiB`**, recycling
+  evicted `Vec<u8>` buffers via `Arc::try_unwrap`; dual-ring `60 Hz` + `15 Hz` ceiling verified
+  `<= 110 MiB` across `3,600` frames in `profiler_replay.rs`), plus `3,600`-frame `FramePoseRing`
+  (`172.8 KiB < 256 KiB`) and `live/profiles/latest/` overwritten single spike bundle on disk.

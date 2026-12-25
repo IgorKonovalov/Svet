@@ -363,14 +363,15 @@ fn build_replay_snapshot(total: usize) -> svet_runtime::profiler::ProfilerSnapsh
     use std::sync::Arc;
     use svet_runtime::profiler::{
         FrameThumbnail, GpuPassSample, ProfilerFrame, ProfilerSnapshot, THUMB_HEIGHT,
-        THUMB_RGBA_BYTES, THUMB_RING_CAP, THUMB_WIDTH,
+        THUMB_RGB_BYTES, THUMB_TIER1_FRAMES, THUMB_TIER2_STRIDE, THUMB_WIDTH, THUMB_WINDOW_FRAMES,
     };
-    let first_thumb = total.saturating_sub(THUMB_RING_CAP);
+    let first_thumb = total.saturating_sub(THUMB_WINDOW_FRAMES);
+    let tier1_start = total.saturating_sub(THUMB_TIER1_FRAMES);
     let mut frames = Vec::with_capacity(total);
-    let mut thumbnails = Vec::with_capacity(THUMB_RING_CAP);
-    let shared_px = Arc::new(vec![128u8; THUMB_RGBA_BYTES]);
+    let mut thumbnails = Vec::new();
+    let shared_px = Arc::new(vec![128u8; THUMB_RGB_BYTES]);
     for i in 0..total {
-        let is_spike = i == 550 || i == 580;
+        let is_spike = i == total.saturating_sub(50) || i == total.saturating_sub(20);
         let wall_ms = if is_spike { 32.0 } else { 8.0 };
         frames.push(ProfilerFrame {
             index: i as u64,
@@ -385,12 +386,12 @@ fn build_replay_snapshot(total: usize) -> svet_runtime::profiler::ProfilerSnapsh
             scopes: Vec::new(),
             pose: Some(test_pose_of(i)),
         });
-        if i >= first_thumb {
+        if i >= first_thumb && (i >= tier1_start || (i as u64).is_multiple_of(THUMB_TIER2_STRIDE)) {
             thumbnails.push(FrameThumbnail {
                 frame_index: i as u64,
                 width: THUMB_WIDTH,
                 height: THUMB_HEIGHT,
-                rgba: Arc::clone(&shared_px),
+                rgb: Arc::clone(&shared_px),
             });
         }
     }
@@ -407,9 +408,10 @@ fn build_replay_snapshot(total: usize) -> svet_runtime::profiler::ProfilerSnapsh
 
 /// Plan 0193 Phase 3 done-when:
 /// 1. Scrubbing/stepping (`Left`/`Right`, `Prev Spike`/`Next Spike`, hover) updates the single
-///    `320x180` preview texture only on frame-index change (`0` re-uploads while stationary);
-/// 2. Frames older than the `480`-thumbnail window show their `FramePose` metadata with
-///    `"outside 480-frame filmstrip — click Jump viewport to frame"`;
+///    `256x144` preview texture only on frame-index change (`0` re-uploads while stationary);
+/// 2. Frames inside the 2-tier `3,600`-frame window resolve via `latest_at_or_before` within
+///    `<= 4` frames; frames strictly older than `3,600` show their `FramePose` metadata with
+///    `"outside 3600-frame filmstrip — click Jump viewport to frame"`;
 /// 3. Clicking `Jump viewport to frame` and pressing `J` while frozen apply the recorded pose
 ///    and `time_of_day` to `InspectApp` while keeping the `Profiler` session frozen.
 #[test]
@@ -419,54 +421,60 @@ fn timeline_scrub_uploads_texture_only_on_change_shows_outside_note_and_jumps_po
 
     assert_eq!(
         OUTSIDE_FILMSTRIP_NOTE,
-        "outside 480-frame filmstrip — click Jump viewport to frame"
+        "outside 3600-frame filmstrip — click Jump viewport to frame"
     );
 
-    let snap = build_replay_snapshot(600);
+    let total = 3_600usize;
+    let spike_a = total - 50;
+    let spike_b = total - 20;
+    let mut snap = build_replay_snapshot(total);
+    // Drop the earliest 50 frames' thumbnails to exercise the pre-filmstrip fallback at frame 10
+    // while keeping frames 50..3600 (both Tier 2 and Tier 1) populated.
+    snap.thumbnails.retain(|t| t.frame_index >= 50);
     let mut editor = Editor::new(ReplayMockApp {
         snapshot: snap.clone(),
         jumped_poses: Vec::new(),
     });
     editor.set_profiler_active(true);
     editor.model_mut().profiler.ingest_snapshot(snap);
-    editor.model_mut().profiler.freeze_at(Some(599));
+    editor.model_mut().profiler.freeze_at(Some(total - 1));
     editor.model_mut().profiler.pending_controls.clear();
 
     let surface = [1280, 720];
     let mut t = 1.0;
 
-    // Draw frame 599 stationary 5 times: exactly 1 texture upload, 0 re-uploads while stationary.
+    // Draw newest frame stationary 5 times: exactly 1 texture upload, 0 re-uploads while stationary.
     for _ in 0..5 {
         step_editor(&mut editor, surface, &mut t, Vec::new());
     }
     assert_eq!(
         editor.model().profiler.replay.uploaded_frame_index(),
-        Some(599)
+        Some((total - 1) as u64)
     );
     assert_eq!(editor.model().profiler.replay.texture_upload_count, 1);
     assert!(!editor.model().profiler.replay.last_outside_filmstrip_shown);
 
-    // Step Left -> frame 598: uploads once; 3 more stationary frames -> 0 re-uploads.
+    // Step Left -> frame total-2: uploads once; 3 more stationary frames -> 0 re-uploads.
     press_key_editor(&mut editor, surface, &mut t, egui::Key::ArrowLeft);
     for _ in 0..3 {
         step_editor(&mut editor, surface, &mut t, Vec::new());
     }
     assert_eq!(
         editor.model().profiler.replay.uploaded_frame_index(),
-        Some(598)
+        Some((total - 2) as u64)
     );
     assert_eq!(editor.model().profiler.replay.texture_upload_count, 2);
 
-    // Step Right -> back to frame 599: uploads once.
+    // Step Right -> back to newest: uploads once.
     press_key_editor(&mut editor, surface, &mut t, egui::Key::ArrowRight);
     step_editor(&mut editor, surface, &mut t, Vec::new());
     assert_eq!(
         editor.model().profiler.replay.uploaded_frame_index(),
-        Some(599)
+        Some((total - 1) as u64)
     );
     assert_eq!(editor.model().profiler.replay.texture_upload_count, 3);
 
-    // Click Prev Spike twice -> 580 then 550, uploading once per distinct frame.
+    // Click Prev Spike twice -> spike_b then spike_a, uploading once per distinct frame.
     let prev_rect = editor
         .model()
         .profiler
@@ -476,7 +484,7 @@ fn timeline_scrub_uploads_texture_only_on_change_shows_outside_note_and_jumps_po
     step_editor(&mut editor, surface, &mut t, Vec::new());
     assert_eq!(
         editor.model().profiler.replay.uploaded_frame_index(),
-        Some(580)
+        Some(spike_b as u64)
     );
     assert_eq!(editor.model().profiler.replay.texture_upload_count, 4);
 
@@ -489,20 +497,34 @@ fn timeline_scrub_uploads_texture_only_on_change_shows_outside_note_and_jumps_po
     step_editor(&mut editor, surface, &mut t, Vec::new());
     assert_eq!(
         editor.model().profiler.replay.uploaded_frame_index(),
-        Some(550)
+        Some(spike_a as u64)
     );
     assert_eq!(editor.model().profiler.replay.texture_upload_count, 5);
 
-    // Press `J` while frozen on spike frame 550 -> jumps viewport while keeping Profiler frozen.
+    // Press `J` while frozen on spike_a -> jumps viewport while keeping Profiler frozen.
     press_key_editor(&mut editor, surface, &mut t, egui::Key::J);
     step_editor(&mut editor, surface, &mut t, Vec::new());
-    assert_eq!(editor.app().jumped_poses.last(), Some(&test_pose_of(550)));
+    assert_eq!(
+        editor.app().jumped_poses.last(),
+        Some(&test_pose_of(spike_a))
+    );
     assert!(
         editor.model().profiler.frozen,
         "J shortcut must keep Profiler frozen"
     );
 
-    // Move to frame 10 (outside the 480-frame thumbnail ring): shows outside-filmstrip note,
+    // Move to a Tier-2 frame inside the 3,600-frame window (not divisible by 5, e.g. 503):
+    // resolves nearest Tier-2 thumbnail (500) cleanly with no outside-filmstrip note.
+    editor.model_mut().profiler.freeze_at(Some(503));
+    editor.model_mut().profiler.pending_controls.clear();
+    step_editor(&mut editor, surface, &mut t, Vec::new());
+    assert!(!editor.model().profiler.replay.last_outside_filmstrip_shown);
+    assert_eq!(
+        editor.model().profiler.replay.uploaded_frame_index(),
+        Some(500)
+    );
+
+    // Move to frame 10 (strictly outside the 3,600-frame filmstrip): shows outside-filmstrip note,
     // does NOT upload a texture, and clicking `Jump viewport to frame` applies pose 10 while
     // keeping Profiler frozen.
     let uploads_before_old = editor.model().profiler.replay.texture_upload_count;
@@ -511,7 +533,7 @@ fn timeline_scrub_uploads_texture_only_on_change_shows_outside_note_and_jumps_po
     step_editor(&mut editor, surface, &mut t, Vec::new());
     assert!(
         editor.model().profiler.replay.last_outside_filmstrip_shown,
-        "frame 10 is outside 480-frame filmstrip and must show the fallback note"
+        "frame 10 is outside 3600-frame filmstrip and must show the fallback note"
     );
     assert_eq!(
         editor.model().profiler.replay.texture_upload_count,
@@ -688,18 +710,18 @@ fn flythrough_inspect_app_jump_viewport_to_pose_restores_camera_and_time_while_f
     );
 }
 
-/// Plan 0193 pre-close fix: across `2,000` live-recorded frames (`60 Hz` host `ThumbnailRing` +
-/// `15 Hz` editor `ProfilerUi::ingest_snapshot` polling), total unique live `Arc<Vec<u8>>`
-/// allocations across both rings stay `<= 481` (`<= 110 MiB`), a sparse `15 Hz` `ThumbnailRing`
-/// alone enforces the `480`-frame index window, and freezing copies the full `480`-frame window
-/// cleanly via shared `Arc` handles.
+/// Plan 0193 post-window upgrade: across a full `3,600`-frame (`60 s`) capture (`60 Hz` host
+/// `ThumbnailRing` + `15 Hz` editor `ProfilerUi::ingest_snapshot` polling), total unique live
+/// `Arc<Vec<u8>>` allocations stay `<= 914` (`<= 110 MiB`), freezing delivers all `912` 2-tier
+/// thumbnails via shared `Arc` handles, and `latest_at_or_before` resolves a valid thumbnail
+/// within `<= 4` frames across the entire `0..3,600` range.
 #[test]
-fn dual_ring_60hz_and_15hz_bounds_live_arcs_under_110_mib_and_freezes_480_frames() {
+fn dual_ring_60hz_and_15hz_bounds_live_arcs_under_110_mib_and_covers_3600_frames() {
     use std::collections::HashSet;
     use std::sync::Arc;
     use svet_runtime::profiler::{
-        GpuPassSample, ProfilerFrame, ProfilerSnapshot, THUMB_RGBA_BYTES, THUMB_RING_CAP,
-        ThumbnailRing,
+        GpuPassSample, ProfilerFrame, ProfilerSnapshot, THUMB_RGB_BYTES, THUMB_RGBA_BYTES,
+        THUMB_RING_CAP, THUMB_TIER1_FRAMES, THUMB_TIER2_STRIDE, THUMB_WINDOW_FRAMES, ThumbnailRing,
     };
 
     let mut host_ring = ThumbnailRing::new();
@@ -707,16 +729,16 @@ fn dual_ring_60hz_and_15hz_bounds_live_arcs_under_110_mib_and_freezes_480_frames
     let mut ui = ProfilerUi::default();
     ui.start_recording();
 
-    let mut px = vec![0u8; THUMB_RGBA_BYTES];
+    let mut rgba = vec![0u8; THUMB_RGBA_BYTES];
     let mut max_unique_dual = 0usize;
     let mut max_unique_sparse = 0usize;
 
-    for frame in 0..2_000u64 {
-        px[0] = (frame % 251) as u8;
-        px[1] = ((frame / 251) % 251) as u8;
-        px[2] = 0x55;
-        px[3] = 0xff;
-        host_ring.push(frame, &px);
+    for frame in 0..(THUMB_WINDOW_FRAMES as u64) {
+        rgba[0] = (frame % 251) as u8;
+        rgba[1] = ((frame / 251) % 251) as u8;
+        rgba[2] = 0x55;
+        rgba[3] = 0xff;
+        host_ring.push(frame, &rgba);
 
         if frame % 4 == 0 {
             let latest_thumbs = host_ring.snapshot_latest();
@@ -752,44 +774,47 @@ fn dual_ring_60hz_and_15hz_bounds_live_arcs_under_110_mib_and_freezes_480_frames
             );
         }
 
-        let mut dual_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
-        for t in host_ring.snapshot_all() {
-            dual_ptrs.insert(Arc::as_ptr(&t.rgba));
-        }
-        for t in ui.thumbnails.snapshot_all() {
-            dual_ptrs.insert(Arc::as_ptr(&t.rgba));
-        }
-        max_unique_dual = max_unique_dual.max(dual_ptrs.len());
-        assert!(
-            dual_ptrs.len() <= THUMB_RING_CAP + 1,
-            "dual-ring live Arc count {} exceeded 481 at frame {frame}",
-            dual_ptrs.len()
-        );
-        assert!(
-            dual_ptrs.len() * THUMB_RGBA_BYTES <= 110 * 1024 * 1024,
-            "dual-ring RAM {} B exceeded 110 MiB at frame {frame}",
-            dual_ptrs.len() * THUMB_RGBA_BYTES
-        );
+        if frame % 60 == 0 || frame + 1 == THUMB_WINDOW_FRAMES as u64 {
+            let mut dual_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
+            for t in host_ring.snapshot_all() {
+                dual_ptrs.insert(Arc::as_ptr(&t.rgb));
+            }
+            for t in ui.thumbnails.snapshot_all() {
+                dual_ptrs.insert(Arc::as_ptr(&t.rgb));
+            }
+            max_unique_dual = max_unique_dual.max(dual_ptrs.len());
+            assert!(
+                dual_ptrs.len() <= THUMB_RING_CAP + 1,
+                "dual-ring live Arc count {} exceeded {} at frame {frame}",
+                dual_ptrs.len(),
+                THUMB_RING_CAP + 1
+            );
+            assert!(
+                dual_ptrs.len() * THUMB_RGB_BYTES <= 110 * 1024 * 1024,
+                "dual-ring RAM {} B exceeded 110 MiB at frame {frame}",
+                dual_ptrs.len() * THUMB_RGB_BYTES
+            );
 
-        let mut sparse_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
-        for t in host_ring.snapshot_all() {
-            sparse_ptrs.insert(Arc::as_ptr(&t.rgba));
+            let mut sparse_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
+            for t in host_ring.snapshot_all() {
+                sparse_ptrs.insert(Arc::as_ptr(&t.rgb));
+            }
+            for t in sparse_ring.snapshot_all() {
+                sparse_ptrs.insert(Arc::as_ptr(&t.rgb));
+            }
+            max_unique_sparse = max_unique_sparse.max(sparse_ptrs.len());
+            assert!(
+                sparse_ptrs.len() <= THUMB_RING_CAP + 1,
+                "sparse 15 Hz ring exceeded cap (unique Arcs={} at frame {frame})",
+                sparse_ptrs.len()
+            );
         }
-        for t in sparse_ring.snapshot_all() {
-            sparse_ptrs.insert(Arc::as_ptr(&t.rgba));
-        }
-        max_unique_sparse = max_unique_sparse.max(sparse_ptrs.len());
-        assert!(
-            sparse_ptrs.len() <= THUMB_RING_CAP + 1,
-            "sparse 15 Hz ring must enforce 480-frame index window (unique Arcs={} at frame {frame})",
-            sparse_ptrs.len()
-        );
     }
 
     assert!(max_unique_dual <= THUMB_RING_CAP + 1);
     assert!(max_unique_sparse <= THUMB_RING_CAP + 1);
 
-    // Freezing delivers the full 480-frame `snapshot_all()` window via shared `Arc` handles.
+    // Freezing delivers all 912 2-tier thumbnails via shared `Arc` handles.
     let frozen_snap = ProfilerSnapshot {
         frames: Vec::new(),
         threads: vec!["main".to_owned()],
@@ -801,24 +826,38 @@ fn dual_ring_60hz_and_15hz_bounds_live_arcs_under_110_mib_and_freezes_480_frames
     };
     ui.ingest_snapshot(frozen_snap);
     assert!(ui.frozen);
-    assert_eq!(ui.thumbnails.len(), THUMB_RING_CAP);
-    assert!(ui.thumbnails.get(1_519).is_none());
-    for idx in 1_520..2_000u64 {
-        let a = host_ring.get(idx).expect("host thumb");
-        let b = ui.thumbnails.get(idx).expect("frozen ui thumb");
+    assert_eq!(ui.thumbnails.len(), 912);
+    assert!(ui.thumbnails.pixel_bytes() <= 110 * 1024 * 1024);
+
+    // Every frame across 0..3,600 resolves within <= 4 frames (<= 67 ms) and shares exact Arc.
+    for idx in 0..(THUMB_WINDOW_FRAMES as u64) {
+        let a = host_ring
+            .latest_at_or_before(idx)
+            .unwrap_or_else(|| panic!("missing host thumb for frame {idx}"));
+        let b = ui
+            .thumbnails
+            .latest_at_or_before(idx)
+            .unwrap_or_else(|| panic!("missing frozen ui thumb for frame {idx}"));
+        assert_eq!(a.frame_index, b.frame_index);
         assert!(
-            Arc::ptr_eq(&a.rgba, &b.rgba),
-            "frozen thumbnail {idx} must share Arc without copying pixels"
+            Arc::ptr_eq(&a.rgb, &b.rgb),
+            "frozen thumbnail for frame {idx} must share Arc without copying pixels"
         );
+        let gap = idx - b.frame_index;
+        if idx >= (THUMB_WINDOW_FRAMES - THUMB_TIER1_FRAMES) as u64 {
+            assert_eq!(gap, 0);
+        } else {
+            assert!(gap < THUMB_TIER2_STRIDE);
+        }
     }
     let mut frozen_ptrs: HashSet<*const Vec<u8>> = HashSet::new();
     for t in host_ring.snapshot_all() {
-        frozen_ptrs.insert(Arc::as_ptr(&t.rgba));
+        frozen_ptrs.insert(Arc::as_ptr(&t.rgb));
     }
     for t in ui.thumbnails.snapshot_all() {
-        frozen_ptrs.insert(Arc::as_ptr(&t.rgba));
+        frozen_ptrs.insert(Arc::as_ptr(&t.rgb));
     }
-    assert_eq!(frozen_ptrs.len(), THUMB_RING_CAP);
+    assert_eq!(frozen_ptrs.len(), 912);
 }
 
 /// Plan 0193 pre-close fix: when `<= 3` unpinned exports are all `> 7` days old

@@ -1659,11 +1659,11 @@ fn degenerate_inputs_produce_zero_nan_or_inf_texels() {
 }
 
 /// Plan 0193 Phase 2 done-when: idle `ThumbnailTap` records `0` blits and `0` blocking polls;
-/// active capture downsamples rendered frames to non-black `320x180` RGBA8 thumbnails mapped into
-/// a ring by exact `frame_index` without calling blocking wait inside `ThumbnailTap`, and attaches
-/// a valid non-black `320x180` `frame.png` to `latest/` on spike freeze.
+/// active capture downsamples rendered frames to non-black `256x144` RGBA8 staging thumbnails
+/// mapped into a ring by exact `frame_index` without calling blocking wait inside `ThumbnailTap`,
+/// and attaches a valid non-black `256x144` `frame.png` to `latest/` on spike freeze.
 #[test]
-fn thumbnail_tap_maps_non_black_320x180_frames_without_blocking_and_writes_latest_png() {
+fn thumbnail_tap_maps_non_black_256x144_frames_without_blocking_and_writes_latest_png() {
     use svet_render::debug::{
         THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap,
     };
