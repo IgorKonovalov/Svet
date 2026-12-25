@@ -47,9 +47,9 @@ flowchart LR
 
 ### Phase 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration)
 - **Owner skill:** dev
-- **What:** Add `cloud_march.wgsl` and `cloud_reconstruct.wgsl` (quarter-res `2x2` Floor/Rich, `4x4` Portable, `1x1` inside shell or `every` test mode; height-bounded `1.5–9 km` archetypes, Hillaire/Wrenninge 3-octave multi-scatter, transmittance-weighted depth aerial haze with low-angle sunset clamp, plus `CloudStyle::Voxel` quantized-grid arm), composite blending, and `192 x 64` `cloud_sky.wgsl` wired into `sky_irradiance.wgsl` (`E_sky`) and `liquid.wgsl` lake reflections.
+- **What:** Add `cloud_march.wgsl` and `cloud_reconstruct.wgsl` (quarter-res `2x2` Floor/Rich, `4x4` Portable, `1x1` inside shell or `every` test mode; `1.5–9 km` archetypes, 3-octave Hillaire/Wrenninge multi-scatter with front-lit backscatter floor and sunset clamp, transmittance-weighted aerial haze, plus `CloudStyle::Voxel` arm), composite blending, and `192 x 64` `cloud_sky.wgsl` feeding `E_sky` and `liquid.wgsl` reflections.
 - **Files touched:** `crates/svet-render/src/frame/{clouds,sky,liquid,pass_specs,pipelines,encode}.rs`, `crates/svet-render/src/shaders/{clouds_common,cloud_march,cloud_reconstruct,cloud_sky,sky_irradiance,liquid,composite}.wgsl`, `crates/svet-render/tests/gpu_clouds.rs`
-- **Done when:** Exploration phase (both `Smooth` and `Voxel` arms built behind `CloudStyle`, shown in the window notice, reading table logged in `docs/plans/logs/0187.md`); in `gpu_clouds` (`< 9 s` on lavapipe; RTX per-phase), `coverage = 0.6` renders finite (`0` `NaN`/`Inf`) lit cumulus over sky misses in both `Smooth` and `Voxel` modes, deterministic across repeated frames at fixed `(seed, time)`, `cloud_sky` shifts `E_sky[+z]` under overcast (`coverage = 0.95`) relative to clear sky (`coverage = 0.0`), and a flat `LIQUID` water tile reflects cloud luminance modulation when `coverage = 0.7`.
+- **Done when:** Exploration phase (both `Smooth` and `Voxel` arms built behind `CloudStyle`, shown in the window notice, reading table including a `0 / 90 / 180 deg` sun-azimuth luminance sweep logged in `docs/plans/logs/0187.md` per [`volumetric-cloud-multiple-scattering.md`](../references/volumetric-cloud-multiple-scattering.md)); in `gpu_clouds` (`< 9 s` on lavapipe; RTX per-phase), `coverage = 0.6` renders finite (`0` `NaN`/`Inf`) lit cumulus over sky misses in both `Smooth` and `Voxel` modes, deterministic across repeated frames at fixed `(seed, time)`, `cloud_sky` shifts `E_sky[+z]` under overcast (`coverage = 0.95`) relative to clear sky (`coverage = 0.0`), and a flat `LIQUID` water tile reflects cloud luminance modulation when `coverage = 0.7`.
 
 ### Phase 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults
 - **Owner skill:** dev
@@ -61,7 +61,7 @@ flowchart LR
 - **Owner skill:** human
 - **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source ruins --shot lake` (morning cumulus + cirrus reflected in the lake, `17:15` sunset crepuscular shafts & scatter clamp), `--source outdoor --castle` (moving ground cloud shadows, anvil towers at high coverage, live `Tab` sliders) comparing `CloudStyle::Smooth` vs `CloudStyle::Voxel` across `Floor`, `Rich` and `Portable`.
 - **Files touched:** `docs/plans/logs/0187.md`
-- **Done when:** The owner picks the default cloud style (and whether the unpicked arm stays or leaves) and confirms cumulus silhouette/shading, cirrus mares'-tails, lake cloud reflections, BSM ground shadow softness, crepuscular rays, sunset colour balance and `Portable` temporal stability in `docs/plans/logs/0187.md`.
+- **Done when:** The owner picks the default cloud style (and whether the unpicked arm stays or leaves) and confirms front-lit (`0 deg`) vs backlit (`180 deg`) cumulus brightness balance, silhouette/shading, cirrus mares'-tails, lake cloud reflections, BSM ground shadow softness, crepuscular rays, sunset colour balance and `Portable` temporal stability in `docs/plans/logs/0187.md`.
 
 ### Phase 5: Apply picks, lavapipe goldens, RTX/RENOIR NFR readings and docs
 - **Owner skill:** dev
@@ -114,7 +114,7 @@ pub struct Clouds {
 
 - **Sampled-texture ceiling (`device.rs`):** Binding `Group::Clouds` (`@group(1)`) adds `2` sampled textures in `composite.wgsl` (`cloud_frame`, `cloud_sky`), `1` in `sky_light`/`sun_half`/`sky_aerial` (`cloud_bsm`), and `1` in `liquid.wgsl` (`cloud_sky`). Update `SAMPLED_TEXTURES_NEEDED` from `20` to `22` (`device.rs` limit tests updated in Phase 1; desktop Vulkan, Metal, DX12 and lavapipe all offer `>= 128`, `+0` storage buffers).
 - **Default-on outdoor goldens:** Enabling partly-cloudy (`~0.45`) skies by default on `outdoor`, `ruins` and `castle` will shift existing outdoor sky/lake goldens; Phase 5 re-blesses them cleanly while keeping `CloudQuality::Off` (`--clouds off`) bit-identical to pre-0187 clear skies.
-- **Low-angle sunset scatter blow-out:** High forward Mie/HG lobe at low solar elevation can clip into white or pump auto-exposure; clamp phase peak and couple `cloud_sky` into `sky_irradiance` cleanly, verified at `17:15` in Phase 4.
+- **10x sun-azimuth brightness swing (front-lit grey drop & sunset blow-out):** Standard 3-octave Wrenninge/HG multi-scattering drops to `~0.21x` true brightness when front-lit (`0 deg`, sun behind camera) and overshoots to `~2.17x` looking straight into low sun (`180 deg`) ([`volumetric-cloud-multiple-scattering.md`](../references/volumetric-cloud-multiple-scattering.md)); pair a front-lit multi-scatter backscatter floor with the forward phase peak clamp, couple `cloud_sky` into `sky_irradiance`, and check `0 / 90 / 180 deg` azimuths in Phases 2 and 4.
 - **Temporal disocclusion on fast camera cuts:** Reprojection failure falls back to spatial neighbour fill inside the `2x2`/`4x4` block and resets history cleanly on large view jumps or `coverage`/`seed` discontinuities (`0` `NaN`/`Inf`).
 
 ## What this plan does NOT do
@@ -134,6 +134,7 @@ pub struct Clouds {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-25 | architect | 2, 4 | Added front-lit (`0 deg`) multi-scatter backscatter floor alongside the `180 deg` forward clamp and a `0 / 90 / 180 deg` sun-azimuth sweep (`volumetric-cloud-multiple-scattering.md`). |
 
 ## Implementation log
 
