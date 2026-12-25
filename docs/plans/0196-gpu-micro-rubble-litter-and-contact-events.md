@@ -1,0 +1,131 @@
+# 0196: GPU micro-rubble litter and contact events
+
+> **Status:** draft 2026-12-25
+> **Created:** 2026-12-25
+> **Milestone:** M8 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0138 (proposed), ADR-0137 (proposed), ADR-0127, ADR-0012, ADR-0076, ADR-0086, ADR-0136
+> **Runs:** Physics / Render lane after Plan 0195 (and best after Plan 0194); disjoint from `composite.wgsl` M10 Look plans
+
+## TL;DR
+
+Implement `ADR-0127` Tier 3 WGSL micro-rubble ([ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)) so destruction is both physically conserved and visually visceral: feed exact removed-material `5 cm` tool-carve chips/sawdust and `10 cm` fracture bricks (`RubbleBurst`s from [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) plus world `EditOp::Carve` shells) into a lazy profile-sized GPU storage ring (`65,536` chips = `4.00 MiB` `Floor`/`Rich`, `16,384` = `1.00 MiB` `Portable`, `+0 B` idle), collide chips in `"rubble step"` directly against `mirror.wgsl`'s 64-byte brick occupancy bitmasks with floor sleeping (`CHIP_SLEEPING`, woken when undermined by a new dig), and draw them post-FSR 2 in `"rubble draw"` as hardware-depth-buffered instanced 3D oriented boxes lit by `MaterialTable`, 3D sun shadows and `bake::Store` irradiance (`+0` knobs).
+
+## Context & decision
+
+Authoritative Tier 2 rigid bodies (`<= 512` slots) handle large severed beams and tumbled multi-brick slabs, whereas human perception of real demolition relies equally on hundreds of fist-sized bricks, mortar fragments and wood chips scattering across floors and remaining there as persistent ground litter without `67 ms` CPU hitches or fake overlapping meshes. Per [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), `svet-render` steps a lazy `64 B`-per-chip GPU LRU ring against `mirror.wgsl` bitmasks (putting resting chips to sleep at near-zero cost until LRU-recycled or undermined) and renders instanced 3D boxes post-FSR 2 onto `targets.output` with a lazy `Depth16Unorm` z-buffer, eliminating FSR 2 ghosting, `AutoExposure` pumping and `composite.wgsl` merge conflicts.
+
+```mermaid
+flowchart LR
+  subgraph cpu["CPU edits & svet-physics"]
+    CARVE["World EditOp::Carve\n(exact 5 cm shell chips)"]
+    BURST["Plan 0195 RubbleBurst\n(10 cm fracture bricks & crumbs)"]
+  end
+  subgraph gpu["svet-render (lazy on first burst, +0 B idle)"]
+    STEP["rubble_step.wgsl (pre-composite)\nmirror.wgsl 64-B mask bounce + CHIP_SLEEPING\n+ dirty-edit AABB wake"]
+    DRAW["rubble_draw.wgsl (post-fsr2 tone, pre-exposure)\ninstanced 3D boxes + Depth16Unorm\n+ hit_pos.w cull + sun/store/MaterialTable"]
+  end
+  CARVE --> STEP
+  BURST --> STEP
+  STEP --> DRAW
+```
+
+## Implementation phases
+
+### Phase 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep
+- **Owner skill:** dev
+- **What:** Add `GpuRubbleSpawn`, `Frame::push_rubble` (`NOT_SETTINGS`) and a lazy profile-sized `64 B`-per-chip GPU ring (`65,536` `Floor`/`Rich`, `16,384` `Portable`, `+0 B` idle) stepped by `rubble_step.wgsl` before `"composite"` against `mirror.wgsl` 64-byte brick masks (`3x3x3` mask-gradient bounce normal, `restitution`, Coulomb `friction`, `CHIP_SLEEPING`, and dirty-edit-AABB wake-up).
+- **Files touched:** `crates/svet-render/src/{lib,rubble}.rs`, `crates/svet-render/src/frame/{mod,pass_specs,pipelines,encode,settings}.rs`, `crates/svet-render/src/shaders/rubble_step.wgsl`, `crates/svet-render/tests/{gpu_rubble,gpu_shader_portability}.rs`, `scripts/surface/svet-render.txt`
+- **Done when:** `check-surface.mjs` (`GpuRubbleSpawn` distinct from `svet_physics::RubbleBurst`), `check-budgets.mjs` (`+0` knobs) and `gpu_shader_portability` (`< 1.5 s`, incl. MSL 2.4) pass with `STORAGE_BUFFERS_NEEDED` and `SAMPLED_TEXTURES_NEEDED` unchanged; in `gpu_rubble` (`< 8 s` on lavapipe), unedited frames allocate `+0 B` and run `0` `"rubble step"` dispatches; `256` spawned chips above a solid stone floor bounce with material `restitution`, slide to rest within `120` frames with `>= 98 %` marked `CHIP_SLEEPING` and `0` chips penetrating solid bricks (`z >= z_floor + half_extent`), and carving a hole under the resting pile wakes only chips inside the carved AABB so they fall into the pit while distant sleeping chips stay bit-identical.
+
+### Phase 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity
+- **Owner skill:** dev
+- **What:** Add `rubble_draw.wgsl` as an instanced 12-triangle oriented-3D-box render pass slotted after `"fsr2 tone"` and before `"exposure"` onto `targets.output` with a lazy `Depth16Unorm` z-buffer, culling against `hit_pos[cur].w` and shading cube faces from `MaterialTable`, `column_map`/3D sun visibility, `bake::Store` irradiance and `exposure_now()`.
+- **Files touched:** `crates/svet-render/src/{rubble,fsr2/mod}.rs`, `crates/svet-render/src/frame/{pipelines,encode,targets}.rs`, `crates/svet-render/src/shaders/rubble_draw.wgsl`, `crates/svet-render/tests/{gpu_rubble,gpu_frame,gpu_shader_portability}.rs`
+- **Done when:** `fsrs_passes_close_the_frame_passes` passes with `"rubble draw"` cleanly accounted between `"fsr2 tone"` and `"exposure"` (and `"composite"` unchanged right before `FSR2_PASSES`); in `gpu_rubble` (`< 9 s` on lavapipe), a foreground `10 cm` red chip cleanly occludes a further blue chip behind it via `Depth16Unorm` regardless of spawn ring order, a chip behind a solid stone pillar draws `0` pixels (`hit_pos[cur].w` occlusion), chips in direct sun vs roof shadow reflect `>= 3x` luminance ratio matching surrounding floor voxels without altering `tiles` `AutoExposure` meter bytes (`0` exposure pumping), and `5 cm` carve chips render at half the linear screen footprint of `10 cm` fracture bricks.
+
+### Phase 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal
+- **Owner skill:** dev
+- **What:** Wire `Frame::push_rubble` in `apps/flythrough` and `apps/editor` (`+0` flags/settings): emit `5 cm` shell chips from `EditResult` / `CarveBodyResult` removed counts (mapping `Material::debris` when non-`AIR`, else the material itself) and `10 cm` bricks from `BodyWorld::drain_rubble_bursts` (capped at `4,096` spawns/frame proportionally by material), and rehearse `live/session1.sh`.
+- **Files touched:** `apps/flythrough/src/{edits,run/edit,run/frame,hud/stats/}.rs`, `apps/editor/src/app.rs`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `docs/plans/logs/0196.md`
+- **Done when:** CPU and lavapipe scene tests (`gpu_rubble_scene`, `< 9 s` on lavapipe) verify: carving a multi-layer trunk or castle wall spawns exact conserved per-material `5 cm` chips (`bark` + `sapwood` + `heartwood`, or `ashlar` + `rubble_core` `debris`), fracturing an off-grid masonry `Prop` spawns `10 cm` tumbled bricks matching `drain_rubble_bursts` counts, mega-carves exceeding `4,096` voxels scale chip counts proportionally without dropping minority core/trim materials, and `docs/plans/logs/0196.md` logs the rehearsed sheet and `live/session1.sh`.
+
+### Phase 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse
+- **Owner skill:** human
+- **What:** Run `live/session1.sh` on Linux across `--source outdoor --castle` (breaching ashlar+rubble-core walls, shattering dropped masonry props into `10 cm` bricks + Tier 2 `Debris` slabs, chopping trees into `5 cm` wood chips, and digging beneath a resting courtyard brick pile) and `--source ruins --shot canyon`.
+- **Files touched:** `docs/plans/logs/0196.md`
+- **Done when:** The owner confirms `5 cm` tool chips vs `10 cm` fracture bricks + Tier 2 `Debris` blocks read cohesively as physical voxel mass, resting courtyard rubble piles hold crisp 3D cube silhouettes and world-matched sun/shadow lighting with zero shimmer or FSR 2 trails, and undermining a resting pile cascades chips cleanly into the fresh crater in `docs/plans/logs/0196.md`.
+
+### Phase 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings
+- **Owner skill:** dev
+- **What:** Apply Phase 4 bounce/friction/scale tuning, accept `ADR-0138`, bless lavapipe `gpu_rubble_scene` goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), and record 2-pair RTX 3080 (`Floor` and `Rich` 1080p) `"rubble step"` + `"rubble draw"` ABBA timings (active burst vs `64K` sleeping pile) and lazy VRAM in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory}.md`.
+- **Files touched:** `docs/adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md`, `docs/adrs/README.md`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/plans/logs/0196.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` (unedited scene goldens stay byte-identical); workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and 2-pair RTX 3080 ABBA (`Floor` and `Rich` 1080p `castle`) holds `"rubble step" + "rubble draw"` `<= 0.45 ms` during active `4,096`-chip bursts and `<= 0.15 ms` with `65,536` sleeping courtyard chips (total `march GPU <= 16.6 ms`), with lazy VRAM `+0 B` idle / `<= 8.0 MiB` active at 1080p.
+
+## Data shapes
+
+```rust
+// illustrative: crates/svet-render/src/rubble.rs (distinct root name GpuRubbleSpawn for check-surface.mjs)
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct GpuRubbleSpawn {
+    pub pos_voxels: [f32; 3], // world voxel-space spawn position
+    pub half_voxels: f32,     // 0.25 (5 cm carve chip) or 0.50 (10 cm fracture brick) at 10 cm scale
+    pub vel_voxels_s: [f32; 3],
+    pub material_id: u32,     // low 16 bits: MaterialId; high 16 bits: spin seed
+}
+
+// illustrative: GPU storage ring record (64 B * 65,536 = 4.00 MiB Floor/Rich; 16,384 = 1.00 MiB Portable)
+// struct Chip { pos: vec3<f32>, half: f32, vel: vec3<f32>, flags: u32,
+//               rot_q: vec4<f32>, ang_vel: vec3<f32>, mat_and_age: u32 }
+// flags bit 0: CHIP_ALIVE, bit 1: CHIP_SLEEPING
+```
+
+## Budgets
+
+- **`docs/nfr.md` §2 Frame (`Floor` 1080p `<= 16.6 ms`, `Rich` 1080p `<= 16.6 ms` on RTX 3080 Laptop under `ADR-0136`):** Unedited scenes run `0` dispatches (`0.000 ms`). Active burst (`4,096` awake + `61,440` sleeping chips): `"rubble step"` `<= 0.20 ms` + `"rubble draw"` `<= 0.25 ms` = **`<= 0.45 ms`** total; settled `65,536`-chip sleeping courtyard litter: **`<= 0.15 ms`** total (inside §2's `2.6 ms` headroom). Measured via 2-pair RTX 3080 ABBA `PassTimer`.
+- **`docs/nfr.md` §3 Memory (`<= 1.5 GB` misc VRAM):** **`+0 B`** on unedited runs; lazy first-burst allocation of `4.00 MiB` chip ring (`1.00 MiB` `Portable`) + `3.96 MiB` 1080p `Depth16Unorm` z-buffer (`1.76 MiB` `Portable` 720p) + `256 KiB` spawn/wake upload buffer = **`~8.21 MiB`** (`0.55 %` of `1.5 GB`).
+
+## Risks & open questions
+
+- **Internal-res `hit_pos[cur].w` vs output-res `1080p` silhouette edges at `RenderScale::Two`:** Naive nearest-texel `hit_pos` depth sampling can clip or leak 1 pixel of a rubble chip along foreground wall edges; sample the `2 x 2` internal `hit_pos[cur].w` footprint around the pixel ray and compare against the conservative nearest/bilinear ray `t` so foreground pillar silhouettes occlude cleanly without 2-pixel halos.
+- **Chunk scroll / out-of-window chips:** When the camera flies away so a sleeping chip falls outside `params.window_min .. window_min + window_size * 64`, `rubble_step.wgsl` clears `CHIP_ALIVE` cleanly instead of reading wrapped toroidal bricks (`mirror_solid_at` already bounds-checks the window).
+- **Zero conflict with open GPU Look plans (`0173`, `0180`, `0187`, `0036`, `0167`):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; if [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (`Frame::set_media`) lands before or after `0196`, large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` in `flythrough` with zero shader coupling.
+
+## What this plan does NOT do
+
+- **Secondary water-reflection or shadow-map casting from `5–10 cm` micro-rubble:** Chips read world sun/store shadows and self-occlude via `Depth16Unorm`, while only Tier 2 `svet-physics` `RigidBody` slabs cast dynamic entity sun shadows (`ADR-0117`).
+- **Procedural `svet-audio` impact/scrape foley synthesis:** [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) exposes `BodyWorld::drain_contact_events`; wiring audio synthesis hooks stays tracked in `docs/backlog/world-and-streaming.md` for consumer foley.
+
+## What this removes
+
+- Retires any need to keep `1..=4` voxel fracture slivers in `svet-physics` / `EntityMirror` just to avoid visual mass disappearance on screen.
+
+**Knob growth:** none (`+0` `flythrough flags`, `+0` `render settings rows`, `+0` `Lighting fields`, `+0` `AutoExposure fields`).
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep | dev | not started |
+| 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity | dev | not started |
+| 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | not started |
+| 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | not started |
+| 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_render::{GpuRubbleSpawn, Frame::push_rubble, FRAME_PASSES}` (`"rubble step"`, `"rubble draw"`)
+- **Budget readings:** `docs/nfr.md` §2 (`gpu:rubble step` + `gpu:rubble draw` & `march GPU` p50 on RTX 3080 `Floor`/`Rich` 1080p `castle`), §3 (`+0 B` idle, `~8.21 MiB` lazy 1080p active VRAM)
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups
+
+- Optional `svet-audio` foley consumer over `Plan 0195`'s `ContactEvent` sink and Physics Slice 3 structural overhang + cascading kinetic-overload collapse in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
