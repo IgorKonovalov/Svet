@@ -11,6 +11,7 @@ The fly-through's predefined voxel-model entities, one directory per entry:
 | Entry | What it is | Body | Walk stride |
 |-------|------------|------|-------------|
 | `walker` | A small biped: torso, head, two legs, two arms; clips `idle`, `walk` and `turn` (the head looks left and right) | ground: radius 2, 13 tall, steps 2 (world voxels) | 8 world voxels a cycle |
+| `slime` | A squash-and-stretch slime: gelatinous dome body plus two child eye parts demonstrating per-axis scale and pivot-only child inheritance (ADR-0064); clips `bounce` and `idle` | ground: radius 2.5, 5 tall, steps 2 (world voxels) | 8 world voxels a cycle |
 | `spider` | A large spider: body, abdomen, eight legs each on its own phase, palps and fangs; clips `walk`, `idle` and `rear`; drawn in the showcase's glowing rows, which join every source's table at the start | surface: radius 6, reach 1.5 (world voxels) | 12 world voxels a cycle |
 
 The belt starts with the walker, then the other entries in the chooser's order (`--model`'s rig

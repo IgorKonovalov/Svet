@@ -910,6 +910,46 @@ fn walker_walk_golden() {
     assert_golden_sized("walker_walk.png", &rig.display());
 }
 
+/// Plan 0082 Phase 3: `slime.rig` mid-squash (tick 6 of `bounce`, body scaled `1.375 x 1.375 x
+/// 0.5` with un-sheared child eyes following its scaled pivots) in a lit showcase-table box,
+/// against the golden blessed once on lavapipe.
+#[test]
+fn slime_bounce_golden() {
+    let table = library::with_entity_materials(&flythrough::showcase_materials());
+    let Some(mut rig) = rig_on(entity_box(&table), [W, H], None) else {
+        return;
+    };
+    rig.frame.set_lighting(support::lights::box_lighting());
+    rig.frame
+        .set_lights(&[Light::point([112.0, 32.0, 22.0], 1200.0)]);
+    let camera = Camera {
+        position: [84.0, 32.0, 12.0].into(),
+        yaw: 0.0,
+        pitch: -0.35,
+        vfov: 1.0,
+    };
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/slime/slime.rig");
+    let mut viewer = flythrough::viewer::Viewer::open(&path, Some("bounce".into())).expect("opens");
+    assert_eq!(viewer.build_pending(&rig.world.materials()), None);
+    let l = viewer.loaded.clone().expect("built");
+    let bounce = &l
+        .clips
+        .iter()
+        .find(|(n, _)| n == "bounce")
+        .expect("bounce")
+        .1;
+    let feet = [100.0, 32.0, 2.0];
+    let yaw = entities::facing(feet, camera.position.to_array());
+    let at6 = svet_entity::sample(&l.model, &l.rest, bounce, 6);
+    let pose = flythrough::viewer::placed(&at6, feet, yaw);
+    draw(&mut rig, &[(l.model.clone(), pose)]);
+    for _ in 0..8 {
+        rig.step(&camera);
+    }
+    assert_golden_sized("slime_bounce.png", &rig.display());
+}
+
 /// Plan 0062: an entity's emissive part is the baked light of the nearest world face behind it of
 /// its direction. The box with its ceiling lowered to height 24 and a glowing plate (emission 4)
 /// set into it over `[48, 80) x [16, 48)` at heights 24 to 26, so the plate's only face in the

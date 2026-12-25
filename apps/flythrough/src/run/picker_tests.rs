@@ -138,7 +138,11 @@ pub(super) fn look(run: &mut Run, at: [f32; 3], pitch_deg: f32) {
 #[test]
 fn the_wheel_and_the_digits_enter_the_mode() {
     let mut run = picker_run();
-    let (walker, spider) = (entry(&run, "walker"), entry(&run, "spider"));
+    let (walker, slime, spider) = (
+        entry(&run, "walker"),
+        entry(&run, "slime"),
+        entry(&run, "spider"),
+    );
     let radius = run.modes.dig_radius;
     frame_keys(&mut run, &wheel_down());
     let w = &run.modes.walkers;
@@ -149,22 +153,31 @@ fn the_wheel_and_the_digits_enter_the_mode() {
 
     frame_keys(&mut run, &wheel_down());
     let w = &run.modes.walkers;
-    assert_eq!((w.belt.selected, w.belt.entry()), (1, Some(spider)));
+    assert_eq!((w.belt.selected, w.belt.entry()), (1, Some(slime)));
+    assert!(w.preview.is_none() && w.set.is_empty());
+    let words = notice(&run).expect("the refusal");
+    assert!(
+        words.starts_with("slime: ") && words.contains("jade"),
+        "{words}"
+    );
+    frame_keys(&mut run, &wheel_down());
+    let w = &run.modes.walkers;
+    assert_eq!((w.belt.selected, w.belt.entry()), (2, Some(spider)));
     assert!(w.preview.is_none() && w.set.is_empty());
     let words = notice(&run).expect("the refusal");
     assert!(
         words.starts_with("spider: ") && words.contains("crystal"),
         "{words}"
     );
-    for _ in 0..8 {
+    for _ in 0..7 {
         frame_keys(&mut run, &wheel_down());
     }
     assert_eq!(run.modes.walkers.belt.selected, 0);
     assert!(run.modes.walkers.preview.is_some());
 
-    frame_keys(&mut run, &pressed(KeyCode::Digit3));
+    frame_keys(&mut run, &pressed(KeyCode::Digit4));
     let w = &run.modes.walkers;
-    assert_eq!((w.belt.selected, w.belt.entry()), (2, None));
+    assert_eq!((w.belt.selected, w.belt.entry()), (3, None));
     assert!(w.preview.is_none() && w.set.is_empty());
     let (mut text, mut colors) = (String::new(), Vec::new());
     let now = w.belt.changed_at.expect("a change");
@@ -178,7 +191,7 @@ fn the_wheel_and_the_digits_enter_the_mode() {
         &mut belt::Paint::default(),
     );
     let name_row = text.lines().nth(45 - BELT_ROWS).expect("the name row");
-    assert_eq!(name_row.trim(), "slot 3 empty  (choose with `)");
+    assert_eq!(name_row.trim(), "slot 4 empty  (choose with `)");
 
     // In the mode every digit is the belt's: `4`, `1` and `6` too.
     let ids = three_in_a_row(&mut run);
@@ -306,17 +319,18 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     let row = |run: &Run| run.menu.selected_row(&run.modes, &v);
     assert!(matches!(row(&run), Some(Row::Item(i)) if i == Item::Entity(walker)));
     frame_keys(&mut run, &pressed(KeyCode::ArrowDown));
+    frame_keys(&mut run, &pressed(KeyCode::ArrowDown));
     assert!(matches!(row(&run), Some(Row::Item(i)) if i == Item::Entity(spider)));
-    frame_keys(&mut run, &pressed(KeyCode::Digit2));
-    assert_eq!(run.modes.walkers.belt.slots[1], Some(Item::Entity(spider)));
-    assert_eq!(run.modes.walkers.belt.selected, 1);
+    frame_keys(&mut run, &pressed(KeyCode::Digit3));
+    assert_eq!(run.modes.walkers.belt.slots[2], Some(Item::Entity(spider)));
+    assert_eq!(run.modes.walkers.belt.selected, 2);
     assert_eq!(run.menu.page(), Some(PageId::Entities));
-    assert_eq!(notice(&run), Some("spider in slot 2"));
-    assert_belt_under(&mut run, 1);
+    assert_eq!(notice(&run), Some("spider in slot 3"));
+    assert_belt_under(&mut run, 2);
     frame_keys(&mut run, &pressed(KeyCode::Digit5));
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        (b.slots[1], b.slots[4], b.selected),
+        (b.slots[2], b.slots[4], b.selected),
         (None, Some(Item::Entity(spider)), 4)
     );
     assert_eq!(run.menu.filter(), "");
@@ -324,6 +338,7 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     assert_belt_under(&mut run, 4);
 
     // keys:typed-begin
+    frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
     // keys:typed-end
     frame_keys(&mut run, &pressed(KeyCode::Enter));
@@ -368,7 +383,7 @@ fn the_chooser_swaps_an_occupied_slot() {
         .expect("the castle");
     run.fill_belt();
     assert_eq!(
-        run.modes.walkers.belt.slots[3],
+        run.modes.walkers.belt.slots[4],
         Some(Item::Structure(castle))
     );
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
@@ -377,13 +392,13 @@ fn the_chooser_swaps_an_occupied_slot() {
         run.menu.selected_row(&run.modes, &v),
         Some(Row::Item(i)) if i == Item::Entity(walker)
     ));
-    frame_keys(&mut run, &pressed(KeyCode::Digit4));
+    frame_keys(&mut run, &pressed(KeyCode::Digit5));
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        (b.slots[0], b.slots[3], b.selected),
-        (Some(Item::Structure(castle)), Some(Item::Entity(walker)), 3)
+        (b.slots[0], b.slots[4], b.selected),
+        (Some(Item::Structure(castle)), Some(Item::Entity(walker)), 4)
     );
-    assert_eq!(notice(&run), Some("slot 4 walker, slot 1 castle"));
+    assert_eq!(notice(&run), Some("slot 5 walker, slot 1 castle"));
     assert_eq!(run.menu.page(), Some(PageId::Entities));
     let mut rows = String::new();
     st::words::write_item_rows(&run.modes, castle, &mut rows);
@@ -391,10 +406,10 @@ fn the_chooser_swaps_an_occupied_slot() {
     frame_keys(&mut run, &pressed(KeyCode::Digit1));
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        (b.slots[0], b.slots[3], b.selected),
+        (b.slots[0], b.slots[4], b.selected),
         (Some(Item::Entity(walker)), Some(Item::Structure(castle)), 0)
     );
-    assert_eq!(notice(&run), Some("slot 1 walker, slot 4 castle"));
+    assert_eq!(notice(&run), Some("slot 1 walker, slot 5 castle"));
 }
 
 /// Phase 9 (4): with `--model` naming the library's own walker rig the library holds one
@@ -409,13 +424,22 @@ fn a_model_rig_from_the_library_fills_one_slot() {
     let lib = library::scan(dir).with_model(viewer);
     run.modes.walkers = crate::entities::Walkers::default().with_library(lib);
     run.poll_viewer(0.0);
-    let (walker, spider) = (entry(&run, "walker"), entry(&run, "spider"));
+    let (walker, slime, spider) = (
+        entry(&run, "walker"),
+        entry(&run, "slime"),
+        entry(&run, "spider"),
+    );
     assert!(run.modes.walkers.library.entries[walker].flagged);
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        b.slots[..3],
-        [Some(Item::Entity(walker)), Some(Item::Entity(spider)), None]
+        b.slots[..4],
+        [
+            Some(Item::Entity(walker)),
+            Some(Item::Entity(slime)),
+            Some(Item::Entity(spider)),
+            None,
+        ]
     );
     let v = run.run_view();
     let items = run.menu.rows(&run.modes, &v);
@@ -426,7 +450,14 @@ fn a_model_rig_from_the_library_fills_one_slot() {
             _ => None,
         })
         .collect();
-    assert_eq!(items, [Item::Entity(walker), Item::Entity(spider)]);
+    assert_eq!(
+        items,
+        [
+            Item::Entity(walker),
+            Item::Entity(slime),
+            Item::Entity(spider)
+        ]
+    );
 }
 
 /// The ghost's feet with the camera at `at`, `pitch_deg` above the horizon along +x, in

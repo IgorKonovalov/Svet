@@ -1,0 +1,46 @@
+# The fly-through's squash-and-stretch slime (Plan 0082, ADR-0064): three parts on slime.vox,
+# z up, facing -y. The body scales non-uniformly about its bottom-centre pivot while child
+# eyes inherit only the scaled pivot offsets and keep their crisp un-sheared shape.
+#   flythrough --source showcase --model apps/flythrough/assets/entities/slime/slime.rig --clip bounce
+vox slime.vox
+rate 30
+material 1 jade
+material 2 crystal
+material 3 walker
+material 4 shell
+
+part body  node body at 0 0 0 pivot 6 6 0 detail 2
+part eye_l node eye  parent body at -2.5 -5 5.5 pivot 1.5 1 1.5 detail 2
+part eye_r node eye  parent body at 2.5 -5 5.5  pivot 1.5 1 1.5 detail 2
+
+# Cylinder 2.5 world voxels in radius and 5 tall, stepping 2 voxels.
+body ground radius 5 height 10 step 4
+
+# Volume-preserving squash-and-stretch hop; eyes have no keys and ride body's scaled pivots.
+clip bounce ticks 40 loop stride 16
+key 0  body scale 1 1 1
+key 6  body scale 1.375 1.375 0.5
+key 11 body move 0 0 2 scale 0.75 0.75 1.5
+key 18 body move 0 0 7 scale 0.9375 0.9375 1.125
+key 25 body move 0 0 2 scale 0.75 0.75 1.5
+key 30 body scale 1.4375 1.4375 0.5
+key 35 body scale 0.9375 0.9375 1.125
+key 40 body scale 1 1 1
+
+# Gentle breathing squash-and-stretch with a quick symmetric eye blink.
+clip idle ticks 60 loop
+key 0  body  scale 1 1 1
+key 15 body  scale 1.0625 1.0625 0.875
+key 30 body  scale 1 1 1
+key 45 body  scale 0.9375 0.9375 1.125
+key 60 body  scale 1 1 1
+key 0  eye_l scale 1 1 1
+key 34 eye_l scale 1 1 1
+key 38 eye_l scale 1 1 0.25
+key 42 eye_l scale 1 1 1
+key 60 eye_l scale 1 1 1
+key 0  eye_r scale 1 1 1
+key 34 eye_r scale 1 1 1
+key 38 eye_r scale 1 1 0.25
+key 42 eye_r scale 1 1 1
+key 60 eye_r scale 1 1 1

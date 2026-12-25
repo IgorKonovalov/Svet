@@ -38,7 +38,11 @@ fn entries() -> Vec<String> {
 #[test]
 fn every_library_entry_is_in_step_and_builds() {
     let names = entries();
-    assert!(names.contains(&"walker".to_owned()) && names.contains(&"spider".to_owned()));
+    assert!(
+        names.contains(&"walker".to_owned())
+            && names.contains(&"slime".to_owned())
+            && names.contains(&"spider".to_owned())
+    );
     let readme = std::fs::read_to_string(library().join("README.md")).expect("README reads");
     for name in &names {
         let dir = library().join(name);
@@ -235,4 +239,63 @@ fn the_walk_clip_follows_the_distance() {
     }
     assert_eq!(*m.parts(), blend(&last_walk, &idle0, 256));
     assert_eq!(m.still, 8);
+}
+
+/// Plan 0082 Phase 3: `slime.rig` builds cleanly against the showcase table with three parts
+/// (`body`, `eye_l`, `eye_r`), `bounce` (40 ticks, stride 2048) and `idle` (60 ticks) clips,
+/// volume-preserving non-uniform `body` scale keys, and child eyes that follow `body`'s scaled
+/// pivots while keeping `SCALE_ONE` during `bounce` (ADR-0064).
+#[test]
+fn the_slime_has_its_rows_parts_scale_clips_and_child_pivots() {
+    use svet_entity::{SCALE_ONE, sample};
+
+    let path = library().join("slime/slime.rig");
+    let _rig = Rig::parse(&std::fs::read_to_string(&path).expect("reads")).expect("parses");
+    let t = showcase_table();
+    let mut v = Viewer::open(&path, Some("bounce".into())).expect("opens");
+    assert_eq!(v.build_pending(&t), None);
+    let l = v.loaded.as_ref().expect("built");
+    assert_eq!(l.part_names, ["body", "eye_l", "eye_r"]);
+    assert_eq!(l.model.parts()[0].parent, None);
+    assert_eq!(l.model.parts()[1].parent, Some(0));
+    assert_eq!(l.model.parts()[2].parent, Some(0));
+    assert_eq!(l.rate, 30);
+    let clips: Vec<(&str, u32, i32)> = l
+        .clips
+        .iter()
+        .map(|(n, c)| (n.as_str(), c.length(), c.stride()))
+        .collect();
+    assert_eq!(clips, [("bounce", 40, 2048), ("idle", 60, 0)]);
+    assert_eq!(
+        v.body,
+        Some(RigBody::Ground {
+            radius: 640,
+            height: 1280,
+            step: 512,
+        })
+    );
+
+    let bounce = &l.clips[0].1;
+    let rest_c = l.rest.compose(&l.model).unwrap();
+    let rest_eye_l = rest_c.part_point(1, l.model.parts()[1].pivot).unwrap();
+
+    // Tick 6: anticipation squash (1.375, 1.375, 0.5) = [352, 352, 128].
+    let squash = sample(&l.model, &l.rest, bounce, 6);
+    assert_eq!(squash.parts[0].s, [352, 352, 128]);
+    assert_eq!(squash.parts[1].s, [SCALE_ONE; 3]);
+    assert_eq!(squash.parts[2].s, [SCALE_ONE; 3]);
+    let squash_c = squash.compose(&l.model).unwrap();
+    let squash_eye_l = squash_c.part_point(1, l.model.parts()[1].pivot).unwrap();
+    // Eye moves outward (-x/-y) and downward (-z) with the squashed body pivot!
+    assert!(squash_eye_l.0[0] < rest_eye_l.0[0]);
+    assert!(squash_eye_l.0[1] < rest_eye_l.0[1]);
+    assert!(squash_eye_l.0[2] < rest_eye_l.0[2]);
+
+    // Tick 11: launch stretch (0.75, 0.75, 1.5) = [192, 192, 384] + upward lift.
+    let stretch = sample(&l.model, &l.rest, bounce, 11);
+    assert_eq!(stretch.parts[0].s, [192, 192, 384]);
+    assert_eq!(stretch.parts[1].s, [SCALE_ONE; 3]);
+    let stretch_c = stretch.compose(&l.model).unwrap();
+    let stretch_eye_l = stretch_c.part_point(1, l.model.parts()[1].pivot).unwrap();
+    assert!(stretch_eye_l.0[2] > rest_eye_l.0[2]);
 }

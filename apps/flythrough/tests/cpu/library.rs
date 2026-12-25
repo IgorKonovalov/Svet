@@ -98,7 +98,10 @@ fn the_committed_library_builds() {
     let mut lib = scan(&committed());
     assert!(lib.notes.is_empty(), "{:?}", lib.notes);
     let n = names(&lib);
-    assert!(n.contains(&"walker") && n.contains(&"spider"), "{n:?}");
+    assert!(
+        n.contains(&"walker") && n.contains(&"slime") && n.contains(&"spider"),
+        "{n:?}"
+    );
     assert_eq!(lib.build(&showcase_table()), Vec::<String>::new());
     for e in &lib.entries {
         assert_eq!(e.error(), None, "{}", e.name);
@@ -115,11 +118,13 @@ fn the_committed_library_builds() {
             .and_then(|e| e.error())
             .map(str::to_owned)
     };
+    let slime = error("slime").expect("the cave has no jade row");
+    assert!(slime.contains("unknown material `jade`"), "{slime}");
     let spider = error("spider").expect("the cave has no crystal row");
     assert!(spider.contains("unknown material `crystal`"), "{spider}");
     assert_eq!(error("walker"), None);
-    assert_eq!(errors.len(), 1, "{errors:?}");
-    // The spider sorts first, so the selection moves to the walker, which builds.
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    // Slime and spider fail on bare cave_table, so the selection moves to the walker, which builds.
     assert_eq!(cave.entries[cave.selected].name, "walker");
 }
 
@@ -188,14 +193,19 @@ fn a_model_rig_from_the_library_is_one_entry() {
     let args = flythrough::cli::parse_args_from(argv.map(str::to_owned)).expect("parses");
     let text = library::library_text(&args);
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 2, "{text}");
+    assert_eq!(lines.len(), 3, "{text}");
     assert!(lines[0].starts_with("walker "), "{text}");
-    assert!(lines[1].starts_with("spider "), "{text}");
+    assert!(lines[1].starts_with("slime "), "{text}");
+    assert!(lines[2].starts_with("spider "), "{text}");
 
     let lib = library::of_args(&args);
-    assert_eq!(names(&lib), ["spider", "walker"], "the scan's places");
-    assert!(lib.entries[1].flagged && !lib.entries[0].flagged);
-    assert_eq!(lib.selected, 1);
-    assert_eq!(lib.order(), [1, 0]);
+    assert_eq!(
+        names(&lib),
+        ["slime", "spider", "walker"],
+        "the scan's places"
+    );
+    assert!(lib.entries[2].flagged && !lib.entries[0].flagged && !lib.entries[1].flagged);
+    assert_eq!(lib.selected, 2);
+    assert_eq!(lib.order(), [2, 0, 1]);
     assert!(lib.flagged().is_some_and(|v| v.rig_path == rig));
 }

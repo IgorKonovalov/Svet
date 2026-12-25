@@ -80,10 +80,16 @@ pub struct PartPose { pub t: [i32; 3], pub q: Quat, pub s: [u16; 3] }
 |---|---|---|
 | 1: Fixed-point `PartPose::s`, `Part.coarse` AABBs, sockets & CPU raycast | dev | done |
 | 2: GPU `DisplayPose` affine columns, normals & sun shadows | dev | done (GPU test execution deferred post-gaming) |
-| 3: `.rig` `key ... scale` grammar & `slime.rig` | dev | not started |
+| 3: `.rig` `key ... scale` grammar & `slime.rig` | dev | done (lavapipe golden bless & RTX 64-slime reading deferred post-gaming) |
 | 4: Owner Linux window on `slime` bounce & shadows | human | not started |
 
 ### Notes
+
+- **Gaming-mode GPU/lavapipe deferral:** All three dev phases were implemented and verified on CPU under a 2-thread cap while the owner was gaming on the RTX 3080. Deferred post-gaming checks: `svet-render` `gpu_entities` execution, `flythrough` `slime_bounce_golden` lavapipe bless (`SVET_BLESS=1 SVET_REQUIRE_SOFTWARE_ADAPTER=1`), and RTX 3080 1080p 64-slime `gpu:hit`/`gpu:light` reading.
+- **Same-crate deviations logged (Step 3.2):**
+  - Updated `scripts/check-surface.mjs` pins for the plan's new `svet_entity::{SCALE_ONE, SCALE_MIN, SCALE_MAX}` root exports.
+  - `EntitySunShadow` in `svet-render` has `{Off, Hard}` (`Soft` was retired before Plan 0082), so Phase 2's GPU shadow test covers `EntitySunShadow::Hard` (frame 0 after `Frame::reset_history()`) and `EntitySunShadow::Off`.
+  - Adding `slime/` as the 3rd committed library entry in `apps/flythrough/assets/entities/` (`jade`, `crystal`, `walker`, `shell`) shifted committed-library counts/belt slots in existing `apps/flythrough` library/picker/structure/wander CPU tests (`tests/cpu/{library,picker,wander}.rs`, `src/run/{picker_tests,picker_belt_tests,structure_tests,structure_belt_tests,structure_limit_tests}.rs`), updated to cover the 3-entry library cleanly.
 
 ### Close triggers
 

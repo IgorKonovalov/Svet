@@ -78,7 +78,7 @@ fn the_belt_draws_its_slots() {
         "{}",
         belt[3]
     );
-    assert_eq!(&belt[3][12..], " spider");
+    assert_eq!(&belt[3][12..], " slime   spider");
     assert_eq!(belt[4], format!("{}|      |", pad(4)));
     assert_eq!(belt[5], belt[4]);
     assert_eq!(belt[6], belt[1]);
@@ -294,6 +294,7 @@ fn the_pad_places_from_the_view() {
     );
     frame_keys(&mut run, &pad(PadButton::South));
     assert_eq!(run.menu.page(), Some(PageId::Entities));
+    frame_keys(&mut run, &pad(PadButton::DpadDown));
     frame_keys(&mut run, &pad(PadButton::DpadDown));
     frame_keys(&mut run, &pad(PadButton::South));
     let spider = entry(&run, "spider");
