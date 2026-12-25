@@ -751,9 +751,9 @@ impl Run {
         self.say(msg);
     }
 
-    /// Menu action `demolish`: queues slab-by-slab `Erase` ops for the most recently placed
-    /// structure (undercutting any foundation first so overhangs trigger `find_unsupported`
-    /// collapse/detach).
+    /// Menu action `demolish`: queues unified top-down (`z_max -> z_min`) slab-by-slab `Erase`
+    /// ops across all built stages and any foundation (foundation last), triggering
+    /// `find_unsupported` collapse/detach on any overhanging or player-built blocks left behind.
     pub(crate) fn demolish_structure(&mut self) {
         let Some(staged) = self.staged_structures.last_mut() else {
             return self.refuse("demolish: no placed structure".to_owned());

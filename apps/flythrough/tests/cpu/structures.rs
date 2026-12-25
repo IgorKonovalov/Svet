@@ -522,13 +522,14 @@ fn foundation_skips_upper_overhangs_and_arches_while_grounding_base_columns() {
     }
 }
 
-/// Plan 0084 Phase 3: `demolish` erases lower supporting slabs and triggers `find_unsupported`
-/// collapse/detach into rigid `Debris` bodies that fall under `Op::BodyStep`.
+/// Plan 0084 Phase 3: top-down `demolish` erases upper stages before lower stages (zero
+/// floating upper stages) and triggers `find_unsupported` collapse/detach into rigid `Debris`
+/// bodies on player-built blocks resting on the demolished structure.
 #[test]
 fn demolish_triggers_find_unsupported_collapse_and_detach() {
     use svet_assets::{Stage, VoxScene};
     use svet_net::{Event, NoLogic, Server};
-    use svet_world::{AIR, FnSource, Op, OpResult, StampPolicy};
+    use svet_world::{AIR, EditOp, FIXED_ONE, Fixed3, FnSource, Mode, Op, OpResult, StampPolicy};
 
     // Build a 2-stage structure: stage 0 = 4x4x8 stone column base (z=0..8), stage 1 = 8x8x8
     // heavy masonry cap resting directly on top of stage 0 (z=8..16).
@@ -592,8 +593,17 @@ fn demolish_triggers_find_unsupported_collapse_and_detach() {
         Some(stone)
     );
 
-    // Demolish: stage 0 (`base`) erases top-down right beneath the cap (`stage 1`), severing
-    // its ground connection so `collapse_after_erase` finds the unsupported cap and detaches it!
+    // Place a player-built 8x8x8 rock block resting on top of the tower cap (`z = 24..32`, 1
+    // coarse cell <= MAX_DETACH_CELLS). `StampPolicy::Erase` preserves rock, so top-down
+    // demolition of `cap` severs the roof block's support and detaches it cleanly!
+    server.submit(Op::Edit(EditOp::box_(
+        Fixed3([24 * FIXED_ONE, 24 * FIXED_ONE, 24 * FIXED_ONE]),
+        Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]),
+        Mode::Fill(1),
+    )));
+    server.tick();
+    let _ = client.poll();
+
     let batches = staged.demolish_ops(2);
     let mut detached_bodies = 0usize;
     for batch in batches {
@@ -602,6 +612,7 @@ fn demolish_triggers_find_unsupported_collapse_and_detach() {
         }
         server.tick();
         let events = client.poll();
+        let mut erase_aabbs = Vec::new();
         for ev in events {
             if let Event::Applied {
                 op:
@@ -612,44 +623,500 @@ fn demolish_triggers_find_unsupported_collapse_and_detach() {
                 result: OpResult::Edit(r),
                 ..
             } = ev
-                && r.aabb.is_some()
+                && r.changed_from.iter().any(|&(m, n)| m != AIR && n > 0)
+                && let Some(aabb) = r.aabb
             {
-                let collapse = structures::collapse_after_erase(
-                    server.world(),
-                    server.coarse(),
-                    r.aabb,
-                    true,
-                    1,
-                );
-                if !collapse.is_empty() {
-                    for cop in collapse {
-                        server.submit(cop);
-                    }
-                    server.tick();
-                    for cev in client.poll() {
-                        if let Event::Applied {
-                            result: OpResult::Detach(d),
-                            ..
-                        } = cev
-                            && d.body_id != 0
-                        {
-                            detached_bodies += 1;
-                        }
-                    }
+                erase_aabbs.push(aabb);
+            }
+        }
+        let collapse = structures::collapse_after_erases(
+            server.world(),
+            server.coarse(),
+            &erase_aabbs,
+            true,
+            1,
+        );
+        if !collapse.is_empty() {
+            for cop in collapse {
+                server.submit(cop);
+            }
+            server.tick();
+            for cev in client.poll() {
+                if let Event::Applied {
+                    result: OpResult::Detach(d),
+                    ..
+                } = cev
+                    && d.body_id != 0
+                {
+                    detached_bodies += 1;
                 }
             }
         }
     }
     assert!(
         detached_bodies >= 1,
-        "demolish must trigger find_unsupported + Op::Detach on the undercut upper stage"
+        "top-down demolish must trigger find_unsupported + Op::Detach on the unsupported roof block"
     );
     let awake_before = bodies.lock().unwrap().awake_count();
-    assert!(awake_before >= 1, "detached cap must be awake in BodyWorld");
+    assert!(
+        awake_before >= 1,
+        "detached roof block must be awake in BodyWorld"
+    );
     server.submit(Op::BodyStep { ticks: 4 });
     server.tick();
     assert!(
         !bodies.lock().unwrap().bodies().is_empty(),
         "detached body stepped cleanly under dynamics"
     );
+}
+
+/// Plan 0084 Run 6: `StagedStructure::demolish_ops` tears down all built stages AND any
+/// foundation in one unified strictly top-down (`z_max -> z_min`) sequence — spire/tower
+/// first, transepts and nave in the middle, and foundation strictly LAST — and scales the
+/// slab height smoothly (`eff_slab <= 8`) on tall structures so demolition finishes in
+/// `<= 90` ticks.
+#[test]
+fn demolish_tears_down_all_stages_and_foundation_strictly_top_down() {
+    use svet_assets::{Stage, VoxScene};
+    use svet_world::{AIR, FnSource, Op, Prefab, Rot, StampPolicy};
+
+    let mut table = cave_materials();
+    let stone = table.push(svet_world::Material::named("masonry"));
+    // Multi-stage church:
+    //   stage 0 (`nave`):      z = 0..12  (world z = 12..24)
+    //   stage 1 (`transepts`): z = 4..16  (world z = 16..28, overlapping nave)
+    //   stage 2 (`tower`):     z = 12..32 (world z = 24..44)
+    let nave = std::sync::Arc::new(Prefab::uniform([12, 8, 12], stone));
+    let transept = std::sync::Arc::new(Prefab::uniform([6, 14, 12], stone));
+    let tower = std::sync::Arc::new(Prefab::uniform([6, 6, 20], stone));
+    let scene = std::sync::Arc::new(VoxScene {
+        prefabs: vec![nave.clone(), transept.clone(), tower.clone()],
+        placements: vec![
+            (0, VoxelCoord([0, 3, 0]), Rot::IDENTITY),
+            (1, VoxelCoord([3, 0, 4]), Rot::IDENTITY),
+            (2, VoxelCoord([3, 4, 12]), Rot::IDENTITY),
+        ],
+        layers: Vec::new(),
+        stages: vec![
+            Stage {
+                name: "nave".into(),
+                placements: vec![0],
+            },
+            Stage {
+                name: "transepts".into(),
+                placements: vec![1],
+            },
+            Stage {
+                name: "tower".into(),
+                placements: vec![2],
+            },
+        ],
+        bounds: ([0, 0, 0], [11, 13, 31]),
+    });
+
+    // Stepped hillside so `foundation_op` creates a foundation at world `z = 8..12`.
+    let hill = FnSource(|[x, _, z]: [i32; 3]| {
+        if z < if x < 26 { 12 } else { 8 } {
+            1
+        } else {
+            AIR
+        }
+    });
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &hill, &table);
+    let offset = [20, 20, 12];
+    let (fp, fop) = structures::foundation_op(&world, &scene, offset, 0, stone)
+        .expect("hillside overhang must produce a foundation");
+    let foundation_id = fp.id();
+    let foundation_origin = match fop {
+        Op::Stamp { origin, .. } => origin,
+        _ => unreachable!(),
+    };
+
+    let mut staged = structures::StagedStructure {
+        name: "chapel".into(),
+        scene: scene.clone(),
+        offset,
+        quarters: 0,
+        built_stages: 3,
+        foundation: Some((fp, foundation_origin)),
+    };
+    let batches = staged.demolish_ops(2);
+    assert!(!batches.is_empty());
+    assert_eq!(staged.built_stages, 0);
+    assert!(staged.foundation.is_none());
+
+    let mut prev_z_lo = i32::MAX;
+    let mut first_z_hi = None;
+    let mut last_z_lo = None;
+    let mut max_stage_batch = 0usize;
+    let mut min_foundation_batch = usize::MAX;
+    for (b_idx, batch) in batches.iter().enumerate() {
+        assert!(!batch.is_empty());
+        let mut b_lo = i32::MAX;
+        let mut b_hi = i32::MIN;
+        for op in batch {
+            let Op::Stamp {
+                prefab,
+                origin,
+                policy,
+                region: Some((rlo, rhi)),
+                ..
+            } = *op
+            else {
+                panic!("expected Erase stamp with region, got {op:?}");
+            };
+            assert_eq!(policy, StampPolicy::Erase);
+            let w_lo = origin.0[2] + rlo[2];
+            let w_hi = origin.0[2] + rhi[2];
+            assert!(w_lo <= w_hi);
+            b_lo = b_lo.min(w_lo);
+            b_hi = b_hi.max(w_hi);
+            if prefab == foundation_id {
+                min_foundation_batch = min_foundation_batch.min(b_idx);
+            } else {
+                max_stage_batch = max_stage_batch.max(b_idx);
+            }
+        }
+        assert!(
+            b_hi < prev_z_lo,
+            "batch {b_idx} [{b_lo}..={b_hi}] must sit strictly below previous batch z_lo {prev_z_lo}"
+        );
+        prev_z_lo = b_lo;
+        first_z_hi.get_or_insert(b_hi);
+        last_z_lo = Some(b_lo);
+    }
+    assert_eq!(first_z_hi, Some(43), "demolish must start at tower z_max");
+    assert_eq!(
+        last_z_lo,
+        Some(8),
+        "demolish must finish at foundation z_min"
+    );
+    assert!(
+        max_stage_batch < min_foundation_batch,
+        "all structure stages (last batch {max_stage_batch}) must finish erasing before foundation starts (batch {min_foundation_batch})"
+    );
+
+    // Tall 240-voxel spire with default `REVEAL_SLAB = 1` automatically scales `eff_slab = 3`
+    // so demolition completes in 80 ticks (`<= 90`) strictly top-down.
+    let tall = std::sync::Arc::new(Prefab::uniform([4, 4, 240], stone));
+    let tall_scene = std::sync::Arc::new(VoxScene {
+        prefabs: vec![tall],
+        placements: vec![(0, VoxelCoord([0, 0, 0]), Rot::IDENTITY)],
+        layers: Vec::new(),
+        stages: vec![Stage {
+            name: "spire".into(),
+            placements: vec![0],
+        }],
+        bounds: ([0, 0, 0], [3, 3, 239]),
+    });
+    let mut tall_staged = structures::StagedStructure {
+        name: "spire".into(),
+        scene: tall_scene,
+        offset: [0, 0, 10],
+        quarters: 0,
+        built_stages: 1,
+        foundation: None,
+    };
+    let tall_batches = tall_staged.demolish_ops(structures::REVEAL_SLAB);
+    assert_eq!(tall_batches.len(), 80);
+}
+
+/// Helper: creates a server + shared client + `BodyWorld` over a flat ground at `z < 8`.
+fn make_flat_server(
+    extent: ChunkExtent,
+    table: &svet_world::MaterialTable,
+    seed: u64,
+) -> (
+    svet_net::Server,
+    svet_net::Client,
+    std::sync::Arc<std::sync::Mutex<svet_physics::BodyWorld>>,
+) {
+    let ground =
+        svet_world::FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 1 } else { svet_world::AIR });
+    let (writer, _) = World::generate(extent, &ground, table).into_writer();
+    let bodies = std::sync::Arc::new(std::sync::Mutex::new(svet_physics::BodyWorld::default()));
+    let mut server = svet_net::Server::new(writer, Box::new(svet_net::NoLogic), seed)
+        .with_dynamics(Box::new(flythrough::entities::bodies::SharedDynamics(
+            std::sync::Arc::clone(&bodies),
+        )));
+    server.set_support(svet_world::SupportSettings::default(), &[]);
+    let (near, far) = svet_net::mem_pair();
+    server.attach(far);
+    let client = svet_net::Client::shared(std::sync::Arc::clone(server.world()), near);
+    (server, client, bodies)
+}
+
+/// Helper: extracts non-air `Erase` stamp AABBs from polled client events.
+fn collect_erase_aabbs(events: Vec<svet_net::Event>) -> Vec<(VoxelCoord, VoxelCoord)> {
+    use svet_net::Event;
+    use svet_world::{AIR, Op, OpResult, StampPolicy};
+    events
+        .into_iter()
+        .filter_map(|ev| match ev {
+            Event::Applied {
+                op:
+                    Op::Stamp {
+                        policy: StampPolicy::Erase,
+                        ..
+                    },
+                result: OpResult::Edit(r),
+                ..
+            } if r.changed_from.iter().any(|&(m, n)| m != AIR && n > 0) => r.aabb,
+            _ => None,
+        })
+        .collect()
+}
+
+fn assert_small_undercut_detaches(
+    table: &svet_world::MaterialTable,
+    stone: svet_world::MaterialId,
+) {
+    use svet_world::{Op, Prefab, Rot, StampPolicy};
+    let (mut server, mut client, bodies) =
+        make_flat_server(ChunkExtent::new([0, 0, 0], [1, 1, 1]), table, 1);
+    let pier = std::sync::Arc::new(Prefab::uniform([8, 8, 8], stone));
+    let cap = std::sync::Arc::new(Prefab::uniform([16, 16, 8], stone));
+    server.register_prefab(pier.clone()).unwrap();
+    server.register_prefab(cap.clone()).unwrap();
+    for (p, origin) in [(&pier, [16, 16, 8]), (&cap, [16, 16, 16])] {
+        server.submit(Op::Stamp {
+            prefab: p.id(),
+            origin: VoxelCoord(origin),
+            rot: Rot::IDENTITY,
+            policy: StampPolicy::Overwrite,
+            region: None,
+        });
+    }
+    server.tick();
+    let _ = client.poll();
+    server.submit(Op::Stamp {
+        prefab: pier.id(),
+        origin: VoxelCoord([16, 16, 8]),
+        rot: Rot::IDENTITY,
+        policy: StampPolicy::Erase,
+        region: None,
+    });
+    server.tick();
+    let aabbs = collect_erase_aabbs(client.poll());
+    let ops = structures::collapse_after_erases(server.world(), server.coarse(), &aabbs, true, 1);
+    assert_eq!(ops.len(), 1);
+    assert!(
+        matches!(ops[0], Op::Detach { ref cells, kind: 1 } if cells.len() == 4),
+        "4-cell cap must emit Op::Detach, got {:?}",
+        ops[0]
+    );
+    for op in ops {
+        server.submit(op);
+    }
+    server.tick();
+    let _ = client.poll();
+    assert_eq!(bodies.lock().unwrap().bodies().len(), 1);
+}
+
+fn assert_oversized_undercut_removes(
+    table: &svet_world::MaterialTable,
+    stone: svet_world::MaterialId,
+) {
+    use svet_world::{Op, Prefab, Rot, StampPolicy};
+    let (mut server, mut client, bodies) =
+        make_flat_server(ChunkExtent::new([0, 0, 0], [2, 2, 1]), table, 2);
+    let pier = std::sync::Arc::new(Prefab::uniform([8, 8, 8], stone));
+    let mega = std::sync::Arc::new(Prefab::uniform([80, 80, 16], stone));
+    server.register_prefab(pier.clone()).unwrap();
+    server.register_prefab(mega.clone()).unwrap();
+    for (p, origin) in [(&pier, [16, 16, 8]), (&mega, [16, 16, 16])] {
+        server.submit(Op::Stamp {
+            prefab: p.id(),
+            origin: VoxelCoord(origin),
+            rot: Rot::IDENTITY,
+            policy: StampPolicy::Overwrite,
+            region: None,
+        });
+    }
+    server.tick();
+    let _ = client.poll();
+    server.submit(Op::Stamp {
+        prefab: pier.id(),
+        origin: VoxelCoord([16, 16, 8]),
+        rot: Rot::IDENTITY,
+        policy: StampPolicy::Erase,
+        region: None,
+    });
+    server.tick();
+    let aabbs = collect_erase_aabbs(client.poll());
+
+    let t0 = flythrough::now();
+    let ops = structures::collapse_after_erases(server.world(), server.coarse(), &aabbs, true, 1);
+    assert!(
+        !ops.is_empty(),
+        "undercut 200-cell slab must trigger collapse"
+    );
+    for op in &ops {
+        assert!(
+            matches!(op, Op::Remove { cells, .. } if cells.len() == 200),
+            "oversized 200-cell region must fall back to Op::Remove, got {op:?}"
+        );
+    }
+    for op in ops {
+        server.submit(op);
+    }
+    server.tick();
+    let _ = client.poll();
+    let remove_ms = (flythrough::now() - t0).as_secs_f64() * 1e3;
+    assert!(
+        bodies.lock().unwrap().bodies().is_empty(),
+        "oversized undercut must spawn 0 giant rigid bodies"
+    );
+    let remove_budget_ms = if cfg!(debug_assertions) { 100.0 } else { 20.0 };
+    assert!(
+        remove_ms < remove_budget_ms,
+        "200-cell Op::Remove fallback took {remove_ms:.2} ms (budget < {remove_budget_ms:.0} ms)"
+    );
+    println!("reading: 200-cell Op::Remove fallback = {remove_ms:.2} ms");
+}
+
+fn assert_large_cathedral_demolish_fast(
+    table: &svet_world::MaterialTable,
+    stone: svet_world::MaterialId,
+) {
+    use svet_assets::{Stage, VoxScene};
+    use svet_world::grow::SparseBricks;
+    use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode, Op, Prefab, Rot};
+
+    let hollow_shell = |size: [u32; 3], wall: i32| -> std::sync::Arc<Prefab> {
+        let mut sb = SparseBricks::new([0; 3], size);
+        let [sx, sy, sz] = size.map(|v| v as i32);
+        for z in 0..sz {
+            for y in 0..sy {
+                for x in 0..sx {
+                    let on_wall = x < wall || x >= sx - wall || y < wall || y >= sy - wall;
+                    if on_wall || z < 2 || z >= sz - 2 {
+                        sb.set([x, y, z], stone);
+                    }
+                }
+            }
+        }
+        std::sync::Arc::new(sb.prefab([0; 3], size))
+    };
+
+    let scene = std::sync::Arc::new(VoxScene {
+        prefabs: vec![
+            hollow_shell([128, 128, 80], 2),
+            hollow_shell([96, 96, 48], 2),
+            hollow_shell([32, 32, 32], 2),
+        ],
+        placements: vec![
+            (0, VoxelCoord([0, 0, 0]), Rot::IDENTITY),
+            (1, VoxelCoord([16, 16, 80]), Rot::IDENTITY),
+            (2, VoxelCoord([48, 48, 128]), Rot::IDENTITY),
+        ],
+        layers: Vec::new(),
+        stages: vec![
+            Stage {
+                name: "nave".into(),
+                placements: vec![0],
+            },
+            Stage {
+                name: "upper".into(),
+                placements: vec![1],
+            },
+            Stage {
+                name: "spire".into(),
+                placements: vec![2],
+            },
+        ],
+        bounds: ([0, 0, 0], [127, 127, 159]),
+    });
+
+    let (mut server, mut client, bodies) =
+        make_flat_server(ChunkExtent::new([0, 0, 0], [3, 3, 3]), table, 3);
+    for p in &scene.prefabs {
+        server.register_prefab(p.clone()).unwrap();
+    }
+    let mut staged = structures::StagedStructure {
+        name: "cathedral".into(),
+        scene,
+        offset: [16, 16, 8],
+        quarters: 0,
+        built_stages: 0,
+        foundation: None,
+    };
+    while let Some((_, _, ops)) = staged.next_stage_ops() {
+        for op in ops {
+            server.submit(op);
+        }
+        server.tick();
+        let _ = client.poll();
+    }
+    // Place a player rock block on the spire roof (`z = 168..176`) plus an undercut rock
+    // lintel perched atop the nave wall (`z = 88..96`), both <= MAX_DETACH_CELLS.
+    for (lo, hi) in [([72, 72, 168], [80, 80, 176]), ([16, 64, 88], [32, 72, 96])] {
+        server.submit(Op::Edit(EditOp::box_(
+            Fixed3(lo.map(|c| c * FIXED_ONE)),
+            Fixed3(hi.map(|c| c * FIXED_ONE)),
+            Mode::Fill(1),
+        )));
+    }
+    server.tick();
+    let _ = client.poll();
+
+    let batches = staged.demolish_ops(structures::REVEAL_SLAB);
+    assert_eq!(batches.len(), 80, "160-voxel cathedral scales to 80 slabs");
+    let (mut max_tick_ms, mut total_ms, mut detached_count) = (0.0f64, 0.0f64, 0usize);
+    for batch in batches {
+        let t0 = flythrough::now();
+        for op in batch {
+            server.submit(op);
+        }
+        server.tick();
+        let aabbs = collect_erase_aabbs(client.poll());
+        for cop in
+            structures::collapse_after_erases(server.world(), server.coarse(), &aabbs, true, 1)
+        {
+            if let Op::Detach { ref cells, .. } = cop {
+                assert!(
+                    cells.len() <= structures::MAX_DETACH_CELLS,
+                    "detached body {} cells exceeds MAX_DETACH_CELLS",
+                    cells.len()
+                );
+                detached_count += 1;
+            }
+            server.submit(cop);
+        }
+        if bodies.lock().unwrap().awake_count() > 0 {
+            server.submit(Op::BodyStep { ticks: 1 });
+        }
+        let dt = (flythrough::now() - t0).as_secs_f64() * 1e3;
+        max_tick_ms = max_tick_ms.max(dt);
+        total_ms += dt;
+    }
+    server.tick();
+    let _ = client.poll();
+    assert!(
+        detached_count >= 2,
+        "both roof block and undercut nave lintel must detach (got {detached_count})"
+    );
+    let tick_budget_ms = if cfg!(debug_assertions) { 25.0 } else { 4.0 };
+    assert!(
+        max_tick_ms < tick_budget_ms,
+        "cathedral demolish max tick {max_tick_ms:.2} ms exceeds {tick_budget_ms:.0} ms"
+    );
+    println!(
+        "reading: 128x128x160 cathedral 80-tick demolish: total={total_ms:.2} ms, max_tick={max_tick_ms:.2} ms, detached={detached_count}"
+    );
+}
+
+/// Plan 0084 Run 6:
+/// (a) small undercut cap (`<= MAX_DETACH_CELLS`) emits `Op::Detach` into `BodyWorld`,
+/// (b) oversized (`200`-cell > `MAX_DETACH_CELLS`) unsupported superstructure falls back to
+///     `Op::Remove` with `0` giant rigid bodies spawned in `BodyWorld`, and
+/// (c) top-down `demolish` of a large `128 x 128 x 160` hollow cathedral/tower + roof block
+///     + undercut lintel runs fast per tick with zero oversized rigid bodies.
+#[test]
+fn oversized_undercut_collapse_falls_back_to_remove_and_large_demolish_stays_fast() {
+    let mut table = cave_materials();
+    let stone = table.push(svet_world::Material::named("masonry"));
+    assert_small_undercut_detaches(&table, stone);
+    assert_oversized_undercut_removes(&table, stone);
+    assert_large_cathedral_demolish_fast(&table, stone);
 }

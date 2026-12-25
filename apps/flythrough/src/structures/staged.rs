@@ -13,6 +13,10 @@ use svet_world::{
     VoxelCoord, World, demolish, find_unsupported, reveal,
 };
 
+/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`48` cells =
+/// up to `24,576` voxels). Oversized unsupported regions fall back to `Op::Remove` rubble.
+pub use crate::logic::MAX_DETACH_CELLS;
+
 /// Maximum downward air-column depth filled beneath a structure overhang (`6.4 m` at 10 cm/voxel).
 pub const MAX_FOUNDATION_DEPTH: i32 = 64;
 
@@ -133,30 +137,58 @@ pub fn foundation_op(
     Some((prefab, op))
 }
 
-/// Groups consecutive `Op::Stamp` ops sharing the same world-Z slab (`origin.z + rlo.z`) into
-/// per-tick batches so multi-placement stages advance uniformly across all parts.
-pub fn group_by_z_slab(ops: Vec<Op>) -> Vec<Vec<Op>> {
+/// Groups consecutive `Op::Stamp` ops belonging to the same slab bucket
+/// `(origin.z + rlo.z - stage_lo) / slab` into per-tick batches so multi-placement stages and
+/// multi-stage demolitions advance strictly one Z slab per tick even when `slab > 1`.
+fn group_by_slab(ops: Vec<Op>, stage_lo: i64, slab: u32) -> Vec<Vec<Op>> {
+    let step = i64::from(slab.max(1));
     let mut batches: Vec<Vec<Op>> = Vec::new();
-    let mut cur_z: Option<i32> = None;
+    let mut cur_bucket: Option<i64> = None;
     for op in ops {
         let key = match &op {
             Op::Stamp {
                 origin,
                 region: Some((rlo, _)),
                 ..
-            } => Some(origin.0[2].saturating_add(rlo[2])),
+            } => {
+                let wz = i64::from(origin.0[2]) + i64::from(rlo[2]);
+                Some((wz - stage_lo).div_euclid(step))
+            }
             _ => None,
         };
-        if key.is_some() && key == cur_z {
+        if key.is_some() && key == cur_bucket {
             if let Some(last) = batches.last_mut() {
                 last.push(op);
             }
         } else {
-            cur_z = key;
+            cur_bucket = key;
             batches.push(vec![op]);
         }
     }
     batches
+}
+
+/// World-Z inclusive bounds `(z_lo, z_hi)` across non-empty rotated `placements`.
+fn placements_z_bounds(placements: &[(Arc<Prefab>, VoxelCoord, Rot)]) -> Option<(i64, i64)> {
+    let mut z_lo = i64::MAX;
+    let mut z_hi = i64::MIN;
+    for (prefab, origin, rot) in placements {
+        let ts = rot.apply_size(prefab.size());
+        if ts.contains(&0) {
+            continue;
+        }
+        let p_lo = i64::from(origin.0[2]);
+        let p_hi = p_lo + i64::from(ts[2]) - 1;
+        z_lo = z_lo.min(p_lo);
+        z_hi = z_hi.max(p_hi);
+    }
+    (z_lo <= z_hi).then_some((z_lo, z_hi))
+}
+
+/// Groups consecutive `Op::Stamp` ops sharing the same world-Z slab (`origin.z + rlo.z`) into
+/// per-tick batches so multi-placement stages advance uniformly across all parts.
+pub fn group_by_z_slab(ops: Vec<Op>) -> Vec<Vec<Op>> {
+    group_by_slab(ops, 0, 1)
 }
 
 /// Runtime state of a placed structure whose stages can be advanced (`next stage`, `reveal`)
@@ -220,32 +252,41 @@ impl StagedStructure {
         let placements = self.scene.stage_placed_at(idx, self.offset, self.quarters);
         let ops = reveal(&placements, slab, Axis::Z, StampPolicy::IntoAir);
         self.built_stages += 1;
-        Some((idx, stage_name, group_by_z_slab(ops)))
+        let batches = match placements_z_bounds(&placements) {
+            Some((z_lo, _)) => group_by_slab(ops, z_lo, slab),
+            None => Vec::new(),
+        };
+        Some((idx, stage_name, batches))
     }
 
-    /// Emits slab-by-slab `demolish(..., slab, Axis::Z)` op batches for the foundation (first,
-    /// undercutting overhangs) and every built stage, resetting `built_stages` to `0`.
+    /// Emits unified top-down (`z_max -> z_min`) `demolish(..., eff_slab, Axis::Z)` op batches
+    /// across all built stages and any foundation (foundation last), scaling `eff_slab` up to
+    /// `8` voxels on tall structures so multi-hundred-voxel buildings dismantle smoothly in
+    /// `<= 90` ticks without undercutting upper stages, and resets `built_stages` to `0`.
     pub fn demolish_ops(&mut self, slab: u32) -> Vec<Vec<Op>> {
-        let mut batches = Vec::new();
+        let mut all_placements = Vec::new();
         if let Some((prefab, origin)) = self.foundation.take() {
-            let ops = demolish(&[(prefab, origin, Rot::IDENTITY)], slab, Axis::Z);
-            batches.extend(group_by_z_slab(ops));
+            all_placements.push((prefab, origin, Rot::IDENTITY));
         }
         let count = self.built_stages.min(self.scene.stages.len());
         for idx in 0..count {
-            let placements = self.scene.stage_placed_at(idx, self.offset, self.quarters);
-            let ops = demolish(&placements, slab, Axis::Z);
-            batches.extend(group_by_z_slab(ops));
+            all_placements.extend(self.scene.stage_placed_at(idx, self.offset, self.quarters));
         }
         self.built_stages = 0;
-        batches
+        let Some((z_lo, z_hi)) = placements_z_bounds(&all_placements) else {
+            return Vec::new();
+        };
+        let z_span = z_hi - z_lo + 1;
+        let eff_slab = slab.max(((z_span + 89) / 90).clamp(1, 8) as u32);
+        let ops = demolish(&all_placements, eff_slab, Axis::Z);
+        group_by_slab(ops, z_lo, eff_slab)
     }
 }
 
 /// After one or more `StampPolicy::Erase` ops change voxels in `aabbs`, unions their coarse
 /// cells into one deduplicated slice, queries [`find_unsupported`] once on `coarse`, and emits
-/// `Op::Detach` (`kind: 1` Debris, when `use_detach`) or `Op::Remove` (rubble collapse) for
-/// each newly unsupported region (ADR-0008, ADR-0067).
+/// `Op::Detach` (`kind: 1` Debris, when `use_detach` and `cells.len() <= MAX_DETACH_CELLS`) or
+/// `Op::Remove` (rubble collapse) for each newly unsupported region (ADR-0008, ADR-0067).
 pub fn collapse_after_erases(
     world: &World,
     coarse: &CoarseGrid,
@@ -272,7 +313,7 @@ pub fn collapse_after_erases(
     regions
         .into_iter()
         .map(|region| {
-            if use_detach {
+            if use_detach && region.cells.len() <= MAX_DETACH_CELLS {
                 Op::Detach {
                     cells: region.cells,
                     kind: 1,

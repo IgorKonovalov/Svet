@@ -264,10 +264,16 @@ impl Run {
             )
         };
         if !collapse.is_empty() {
+            let mut has_detach = false;
             for op in collapse {
+                if matches!(op, svet_world::Op::Detach { .. }) {
+                    has_detach = true;
+                }
                 self.submit_direct(op);
             }
-            self.staged_body_steps = true;
+            if has_detach {
+                self.staged_body_steps = true;
+            }
         }
     }
 
@@ -435,7 +441,11 @@ impl Run {
                         policy: svet_world::StampPolicy::Erase,
                         ..
                     }
-                ) && let Some(aabb) = r.aabb
+                ) && r
+                    .changed_from
+                    .iter()
+                    .any(|&(m, n)| m != svet_world::AIR && n > 0)
+                    && let Some(aabb) = r.aabb
                 {
                     erase_aabbs.push(aabb);
                 }

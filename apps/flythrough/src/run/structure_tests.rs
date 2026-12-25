@@ -706,19 +706,25 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
         "direct reveal slab 0 also applied on the same tick"
     );
 
-    // Finish revealing stage 0, then start revealing stage 1 (`cap`).
+    // Finish revealing stage 0, reveal 6 slabs of stage 1 (`z = 16..22`), then place a player
+    // rock block (`z = 22..30`, 2 coarse cells <= MAX_DETACH_CELLS) on top of `cap` so top-down
+    // demolition severs its support and triggers `Op::Detach` alongside `DigLogic`.
     while !run.staged_queue.is_empty() {
         run.tick_server();
     }
     run.reveal_stage();
-    // Run 6 slabs of stage 1 (`z = 16..22`), leaving 2 reveal slabs still queued.
     for _ in 0..6 {
         run.tick_server();
     }
     assert_eq!(run.staged_queue.len(), 2);
+    run.submit_direct(svet_world::Op::Edit(svet_world::EditOp::box_(
+        f([24, 24, 22]),
+        f([32, 32, 30]),
+        svet_world::Mode::Fill(1),
+    )));
+    run.tick_server();
 
-    // Spawn a persistent prop via `DigLogic` so `DigLogic::step_bodies` emits `op 0 stepped`
-    // alongside every subsequent demolish tick.
+    // Spawn a prop via `DigLogic` so `step_bodies` emits `op 0 stepped` during demolish.
     run.send(DigInput::DropProp {
         origin: f([12, 12, 16]),
         dir: [0, 0, -FIXED_ONE],
@@ -727,20 +733,19 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
         ang_vel: [0; 3],
     });
     run.tick_server();
-    assert_eq!(
-        run.net
+    let live_bodies = |r: &Run| {
+        r.net
             .as_ref()
             .unwrap()
             .bodies
             .lock()
             .unwrap()
             .bodies()
-            .len(),
-        1
-    );
+            .len()
+    };
+    assert_eq!(live_bodies(&run), 1);
 
-    // Clicking `demolish_structure` mid-reveal must clear the remaining reveal slab immediately,
-    // enqueue only Erase slabs, and update the viewport notice banner.
+    // Clicking `demolish_structure` mid-reveal clears queued reveal slabs and shows the banner.
     run.demolish_structure();
     assert!(
         run.modes
@@ -760,11 +765,11 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
         "demolish_structure must clear pending reveal slabs before queueing Erase slabs"
     );
 
-    // Run demolish slabs while simultaneously sending `DigInput::Dig` AND running `DigLogic`'s
-    // `step_bodies` on the same ticks.
+    // Run 14 demolish slabs (erasing `cap` and upper `base` beneath the roof rock block) while
+    // simultaneously sending `DigInput::Dig` and stepping `DigLogic`'s prop on the same ticks.
     let mut saw_carve_during_demolish = false;
     let mut dig_x = 16i32;
-    for _ in 0..10 {
+    for _ in 0..14 {
         if run.staged_queue.is_empty() {
             break;
         }
@@ -788,25 +793,15 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
         saw_carve_during_demolish = true;
         dig_x += 3;
     }
-    // Tick once more so queued `Op::Detach` + `Op::BodyStep` apply.
+    // Tick twice more so queued `Op::Detach` + `Op::BodyStep` apply.
     run.tick_server();
     run.tick_server();
-
     assert!(saw_carve_during_demolish);
-    let body_count = run
-        .net
-        .as_ref()
-        .unwrap()
-        .bodies
-        .lock()
-        .unwrap()
-        .bodies()
-        .len();
+    let body_count = live_bodies(&run);
     assert!(
         body_count >= 2,
-        "demolish must detach the undercut cap alongside the DigLogic prop (got {body_count} bodies)"
+        "demolish must detach the unsupported roof rock block alongside the DigLogic prop (got {body_count} bodies)"
     );
-    // Drain any remaining direct ops and confirm no seqs leak in `direct_seqs`.
     run.staged_queue.clear();
     run.staged_body_steps = false;
     run.tick_server();

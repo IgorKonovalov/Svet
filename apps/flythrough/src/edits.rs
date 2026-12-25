@@ -468,8 +468,8 @@ mod tests {
 
     /// `P` headless: from inside a carved 16-voxel box in solid rock, the ray along +x enters
     /// rock at x = 8 and the vault lands there, stamped by the logic through the server; aimed
-    /// so the vault crosses the extent's edge its resident part is written and the rest kept
-    /// pending; aimed out of the world it misses.
+    /// so the vault crosses a finite generated extent's edge its resident part is written and
+    /// the out-of-extent chunk is dropped (Plan 0084 Phase 1); aimed out of the world it misses.
     #[test]
     fn p_stamps_the_vault_at_the_aim_point() {
         let table = cave_materials();
@@ -518,8 +518,8 @@ mod tests {
         );
 
         // From inside rock at x = 51 the ray hits that voxel, and a vault there would reach
-        // x = 66, past the resident x <= 63: the resident part is written now and the rest
-        // kept as a placement for chunk [1, 0, 0] (ADR-0066).
+        // x = 66, past the finite generated extent x <= 63: the resident part is written now
+        // and out-of-extent chunk [1, 0, 0] is dropped rather than retained pending (Plan 0084).
         let past = Fixed3([51 * FIXED_ONE + FIXED_ONE / 2, FIXED_ONE / 2, FIXED_ONE / 2]);
         let before = world.count_in_box([-64; 3], [63; 3]).unwrap();
         let (lines, events) = net_tick(&mut net, &[stamp(past)]);
@@ -528,7 +528,7 @@ mod tests {
             panic!("{events:?}");
         };
         assert_eq!(r.touched, vec![ChunkCoord([0, 0, 0])]);
-        assert_eq!(world.store().pending_placements(), 1);
+        assert_eq!(world.store().pending_placements(), 0);
         assert_ne!(world.count_in_box([-64; 3], [63; 3]).unwrap(), before);
 
         let outside = Fixed3([200 * FIXED_ONE, 0, 0]);

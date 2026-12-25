@@ -699,15 +699,23 @@ fn staged_build_carve_foundation_and_demolish_replays_identically() {
     );
     assert_eq!(live_world.material_at(VoxelCoord([26, 26, 14])), Some(AIR));
 
-    // Demolish foundation (2 slabs) + base (4 slabs), undercutting cap so `Op::Detach` fires.
-    let detached_bodies = demolish_and_collapse(
-        &mut server,
-        &mut client,
-        staged.demolish_ops(2).into_iter().take(6),
-    );
+    // Place a player rock block (`8x8x8`, 2 coarse cells <= MAX_DETACH_CELLS) resting on top
+    // of the keep's roof (`z = 30..38`), preserved by `StampPolicy::Erase` so top-down
+    // demolition detaches it cleanly via `Op::Detach` + `Op::BodyStep`.
+    server.submit(Op::Edit(EditOp::box_(
+        Fixed3([24 * FIXED_ONE, 24 * FIXED_ONE, 30 * FIXED_ONE]),
+        Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 38 * FIXED_ONE]),
+        Mode::Fill(1),
+    )));
+    server.tick();
+    let _ = client.poll();
+
+    // Demolish the entire keep top-down (`cap` -> `base` -> `foundation` last); erasing the
+    // roof and upper base beneath the player rock block triggers `Op::Detach`.
+    let detached_bodies = demolish_and_collapse(&mut server, &mut client, staged.demolish_ops(2));
     assert!(
         detached_bodies >= 1,
-        "demolish must genuinely undercut base and detach cap"
+        "top-down demolish must detach the unsupported player roof block"
     );
     server.submit(Op::BodyStep { ticks: 4 });
     server.tick();
