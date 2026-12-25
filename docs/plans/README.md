@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0189.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0192.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -37,6 +37,9 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0186](0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) | Floating GPU and CPU timing HUD with sparklines | approved 12-22 | M7, ADR-0126. After 0171: opt-in collapsible GPU/CPU sparkline cards in `svet-editor`, zero-alloc `CpuStages` & tabular readouts. +0 knobs. |
 | [0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) | Volumetric clouds, cirrus and Beer Shadow Map | approved 12-24 | M10, ADR-0030 (proposed). Quarter-res temporal cumulus (`Smooth` vs `Voxel` arm), cirrus, `cloud_sky` LUT & `512^2` BSM. +1 flag/row. |
 | [0188](0188-whorled-conifer-grammar-and-trunk-collars.md) | Whorled conifer grammar and trunk collars | approved 12-24 | M10, ADR-0091. Headless CPU lane: whorled `grow::conifer`, flat `Tips::Pads`, `WoodDetail` collars/scars across outdoor & ruins. +0 knobs. |
+| [0189](0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) | Dead rigs, examples, profiler interning and gate scripts | approved 12-25 | M7, ADR-0054, 0077, 0126. `-10.5k` LOC dead rigs/examples (`flight-trace` feature), `F9` & `gpu_far_field` soak fix, puffin interning, `loc`/`test-changed`/`ci-cheap`. -8 flags. |
+| [0190](0190-lossless-render-and-wgsl-speed-and-safety.md) | Lossless render and WGSL speed and safety | approved 12-25 | M2, ADR-0122, 0136. Retire `sun_half.wgsl`, `PassTimer` 64, `night` `NaN` fix, `composite` `-1 ms`, `EntityMirror` `-50%`, `atrous`/`shade`/`liquid` early-outs, `alloc_us` & `BakeQueue`. +0 knobs. |
+| [0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) | Prefab bit-planes, physics scaling and replay safety | approved 12-25 | M8, ADR-0012, 0125, 0127. `Prefab` bit-planes (`-80 MB` RAM), `LogFile` v5 physics rows, `LIQUID` pass-through, 64 spiders `<1.5 ms`, `O(active)` physics, `.vox`/Wasm/audio/net guards. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

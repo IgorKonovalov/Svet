@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0136.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0137.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -154,6 +154,7 @@ the status.
 | [0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md) | Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters | proposed (Plans 0180–0181) |
 | [0134](0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md) | Moving storm fronts, 5-stage forked lightning, subterranean weather zones and procedural storm audio | proposed (Plan 0182) |
 | [0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) | Rigid bodies take fixed-point sub-box Archimedes buoyancy and drag in svet-physics and drive a lazy toroidal GPU shallow-water heightfield | proposed (Plan 0184) |
+| [0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) | Discrete GPU frame budget without an iGPU gate, and Portable as a data preset | accepted 2026-12-25 (Plan 0190); amends ADR-0122 |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
