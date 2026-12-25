@@ -106,7 +106,7 @@ pub struct Material {
 
 - **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets` (`+0` `Frame` pub fns, `+0` knobs)
 - **Budget readings:** `docs/nfr.md` §2 Lighting (`0.697–3.250 ms <= 4.0 ms` Floor), Post (`1.569–2.043 ms <= 3.0 ms` on `hall`/`nave`/`crossing`, `approach` `-0.002 ms` vs base), Rich forms (`+0.025..+1.396 ms <= 6.0 ms`) and §3 frame-target VRAM (`+4.15 MB` `540p` internal `Targets::spec`, `+0 B` material/mirror) filed on RTX 3080 Laptop
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `3f6077f0` (`7/7` sole gate tests + `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none (Phase 4 approved `2026-12-25`)
 
 ## Followups
