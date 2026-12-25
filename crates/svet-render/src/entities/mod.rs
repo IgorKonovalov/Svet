@@ -19,8 +19,10 @@
 //!   `hit_info`), its flags (`INSTANCE_MOVED`),
 //!   smallest scaled world voxel extent (`(coarse / detail) * min(s) / 256`, ADR-0064) as `f32`,
 //!   the volume's size packed as
-//!   `x | y << 8 | z << 16`, and the part's conservative world AABB quantized as `u16` lo/hi
-//!   pairs relative to its leaf box in the last three words (ADR-0123).
+//!   `x | y << 8 | z << 16 | variant_slot << 24 | INSTANCE_HIDDEN` (bits `24..28` pick one of up
+//!   to 16 appended `256`-word palettes and bit `31` hides the part, ADR-0068), and the part's
+//!   conservative world AABB quantized as `u16` lo/hi pairs relative to its leaf box in the last
+//!   three words (ADR-0123).
 //! - the pool from `POOL_WORD`: each volume once, keyed by its prefab's id. A volume is a
 //!   header of `VOLUME_HEADER_WORDS` words (its size, then the word offsets of its 4 x 4 x 4
 //!   block presence bits, block prefix popcounts, sparse block records and palette from the
@@ -100,6 +102,13 @@ pub(crate) const INSTANCE_MOVED: u32 = 1;
 /// Skipped by opaque/shadow marches and composited front-to-back in `hit.wgsl`; bits 2..8 carry
 /// 6-bit opacity and bits 8..32 carry RGB tint bytes.
 pub(crate) const INSTANCE_GHOST: u32 = 1 << 1;
+/// Instance word 28 bit shift for the 4-bit variant palette slot (`bits 24..28`, ADR-0068).
+pub(crate) const INSTANCE_VARIANT_SHIFT: u32 = 24;
+/// Mask for the 4-bit variant palette slot (`0..=15`) after shifting word 28 by
+/// [`INSTANCE_VARIANT_SHIFT`].
+pub(crate) const INSTANCE_VARIANT_MASK: u32 = 0xF;
+/// Instance word 28 bit 31: part is hidden by the entity's active variant (ADR-0068).
+pub(crate) const INSTANCE_HIDDEN: u32 = 1 << 31;
 /// A volume's palette entries.
 pub(crate) const PALETTE: usize = 256;
 
@@ -266,6 +275,13 @@ impl EntityMirror {
     /// upload.
     pub fn set_ghosts(&mut self, ghosts: &[(EntityId, [f32; 4])]) {
         self.instances.set_ghosts(ghosts);
+    }
+
+    /// Sets active variant indices by entity id for [`EntityMirror::set_entity_displays`]
+    /// (ADR-0068). Entities not listed default to variant `0`; [`EntityMirror::set_entities`]
+    /// reads each entity's variant directly from `EntitySet::variant`.
+    pub fn set_variants(&mut self, variants: &[(EntityId, u8)]) {
+        self.instances.set_variants(variants);
     }
 
     /// The marks drawn from now on, by entity (ADR-0074), kept across writes: every write

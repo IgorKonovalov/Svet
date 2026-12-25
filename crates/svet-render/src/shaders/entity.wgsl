@@ -129,11 +129,15 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     var miss = EntityHit(false, limit, k, vec3<f32>(0.0), 0u);
     let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
     let sz = entity_data[base + 28u];
+    if ((sz & ENTITY_HIDDEN) != 0u) {
+        return miss;
+    }
     let size = vec3<i32>(
         i32(sz & 0xFFu),
         i32((sz >> 8u) & 0xFFu),
         i32((sz >> 16u) & 0xFFu),
     );
+    let variant_slot = (sz >> ENTITY_VARIANT_SHIFT) & ENTITY_VARIANT_MASK;
     let po = entity_xform(base, o, 1.0);
     let pd = entity_xform(base, d, 0.0);
     let inv = select(vec3<f32>(BIG), 1.0 / pd, pd != vec3<f32>(0.0));
@@ -147,7 +151,7 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     let blk = vol + entity_data[vol + 3u];
     let pfx = vol + entity_data[vol + 4u];
     let bdata = vol + entity_data[vol + 5u];
-    let pal = vol + entity_data[vol + 6u];
+    let pal = vol + entity_data[vol + 6u] + variant_slot * ENTITY_PALETTE_WORDS;
     let blocks = (size + vec3<i32>(3)) >> vec3<u32>(2u);
     let p0 = po + pd * t_start;
     var v = clamp(vec3<i32>(floor(p0)), vec3<i32>(0), size - 1);
@@ -281,8 +285,11 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
             }
             let leaf_ext = (hi - lo) * (1.0 / 65535.0);
             for (var k = first; k < first + count; k++) {
-                // Per-part world-AABB slab rejection before world_to_part DDA (ADR-0123).
+                // Skip variant-hidden parts (ADR-0068) and per-part world AABBs (ADR-0123).
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                if ((entity_data[base + 28u] & ENTITY_HIDDEN) != 0u) {
+                    continue;
+                }
                 let ax = entity_data[base + 29u];
                 let ay = entity_data[base + 30u];
                 let az = entity_data[base + 31u];
@@ -532,7 +539,8 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
             for (var k = first; k < first + count; k++) {
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
                 let flags = entity_data[base + 26u];
-                if ((flags & ENTITY_GHOST) == 0u) {
+                let sz = entity_data[base + 28u];
+                if ((flags & ENTITY_GHOST) == 0u || (sz & ENTITY_HIDDEN) != 0u) {
                     continue;
                 }
                 let ax = entity_data[base + 29u];
@@ -552,7 +560,6 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
                 if (!entity_hits_box(o, inv, plo, phi, part_limit)) {
                     continue;
                 }
-                let sz = entity_data[base + 28u];
                 let size = vec3<i32>(
                     i32(sz & 0xFFu),
                     i32((sz >> 8u) & 0xFFu),

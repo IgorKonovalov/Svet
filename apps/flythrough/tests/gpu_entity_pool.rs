@@ -200,7 +200,7 @@ fn twenty_reloads_hold_the_pool_at_one_model() {
         } else {
             assert_eq!(w.poll_viewer(0.0, &t), None);
         }
-        let words = entities::feed(&mut w, &rig.world, eye, &mut rig.frame, &rig.queue);
+        let words = entities::feed(&mut w, &rig.world, eye, &mut rig.frame);
         assert_eq!(words, None, "save {k}");
         rig.step(&camera);
         let live = model_bytes(
@@ -272,7 +272,7 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
     assert!(w.place(&t, [106.0, 26.0, 2.0], eye_at));
     assert!(w.place(&t, [106.0, 38.0, 2.0], eye_at));
     assert_eq!(
-        entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame, &rig.queue),
+        entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame),
         None
     );
     rig.step(&camera);
@@ -300,7 +300,7 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
     for p in &mut w.placed {
         p.entry += 1;
     }
-    let words = entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame, &rig.queue);
+    let words = entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame);
     assert_eq!(words.as_deref(), Some(entities::POOL_RESET));
     let v = w.viewer().expect("viewer");
     assert!(v.handle.is_some(), "the cube is uploaded");
@@ -731,14 +731,14 @@ fn the_last_walkers_ghost_leaves_the_tree() {
     let mut w = entities::Walkers::default().with_library(lib);
     assert!(w.place(&t, [106.0, 32.0, 2.0], eye_at));
     for _ in 0..2 {
-        entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame, &rig.queue);
+        entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame);
         rig.step(&camera);
     }
     assert_eq!(w.drawn, 1);
     w.remove_newest();
     let mut seen = Vec::new();
     for _ in 0..3 {
-        entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame, &rig.queue);
+        entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame);
         rig.step(&camera);
         let m = rig.frame.entity_mirror();
         seen.push((m.walks_entities(), m.instances().leaves().count()));

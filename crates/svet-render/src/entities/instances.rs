@@ -28,9 +28,9 @@ use super::alloc::RangeAlloc;
 use super::display::{DisplayPose, PartXform};
 use super::pool::{ModelHandle, VolumePool};
 use super::{
-    INSTANCE_GHOST, INSTANCE_MOVED, INSTANCE_WORD, INSTANCE_WORDS, LEAF_BIT, LEAF_MOVED,
-    MARK_OUTLINE, MARK_TINT_SHIFT, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, NODE_WORDS,
-    TREE_HEADER_WORD,
+    INSTANCE_GHOST, INSTANCE_HIDDEN, INSTANCE_MOVED, INSTANCE_VARIANT_MASK, INSTANCE_VARIANT_SHIFT,
+    INSTANCE_WORD, INSTANCE_WORDS, LEAF_BIT, LEAF_MOVED, MARK_OUTLINE, MARK_TINT_SHIFT,
+    MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, NODE_WORDS, TREE_HEADER_WORD,
 };
 
 /// Bits of an instance's slot in its word 25 and in the hit record's instance field.
@@ -43,14 +43,17 @@ const _: () = assert!(INSTANCE_RECORD_BITS <= 12 && 1 << INSTANCE_SLOT_BITS == M
 /// A slot's generation wraps at this (17 bits: word 25 above the 11-bit slot).
 const GENERATION_MASK: u32 = (1 << 17) - 1;
 
-/// One instance slot: its generation, the write that last bumped it, the part-to-world it was
-/// drawn with at the last write, and whether it was allocated at this write (no transform of
-/// the write before).
+/// One instance slot: its generation, the write that last bumped it, the part-to-world and
+/// variant/volume state it was drawn with at the last write, and whether it was allocated at
+/// this write (no transform of the write before).
 #[derive(Clone, Copy, Debug, Default)]
 struct Slot {
     generation: u32,
     bumped: u64,
     prev: [[f32; 4]; 3],
+    prev_size: [u32; 3],
+    prev_vol_word: u32,
+    prev_word28: u32,
     fresh: bool,
 }
 
@@ -64,12 +67,13 @@ struct Run {
     is_ghost: bool,
 }
 
-/// A listed entity this write: its id, handle, and where its parts' placements start in the
-/// kept placements.
+/// A listed entity this write: its id, handle, active variant index, and where its parts'
+/// placements start in the kept placements.
 #[derive(Clone, Copy, Debug)]
 struct Listed {
     id: EntityId,
     handle: ModelHandle,
+    variant: u8,
     at: u32,
     count: u16,
 }
@@ -107,6 +111,8 @@ pub struct EntityInstances {
     any_marks: bool,
     /// Semi-transparent ghost styles (`[r, g, b, alpha]`) keyed by entity id (Plan 0170 Phase 2).
     ghost_styles: Vec<(EntityId, [f32; 4])>,
+    /// Variant indices keyed by entity id for `write` / `set_entity_displays` (ADR-0068).
+    entity_variants: Vec<(EntityId, u8)>,
 }
 
 impl Default for EntityInstances {
@@ -144,6 +150,7 @@ impl EntityInstances {
             mark_words: vec![0; 2 * MAX_ENTITY_PARTS],
             any_marks: false,
             ghost_styles: Vec::new(),
+            entity_variants: Vec::new(),
         }
     }
 
@@ -152,6 +159,13 @@ impl EntityInstances {
     pub fn set_ghosts(&mut self, ghosts: &[(EntityId, [f32; 4])]) {
         self.ghost_styles.clear();
         self.ghost_styles.extend_from_slice(ghosts);
+    }
+
+    /// Sets active variant indices for [`EntityInstances::write`] (used by
+    /// `EntityMirror::set_entity_displays`, ADR-0068). Unlisted entities default to variant `0`.
+    pub fn set_variants(&mut self, variants: &[(EntityId, u8)]) {
+        self.entity_variants.clear();
+        self.entity_variants.extend_from_slice(variants);
     }
 
     /// The marks drawn from now on, by entity (ADR-0074): kept, and each live slot's mark
@@ -194,7 +208,8 @@ impl EntityInstances {
         self.any_marks
     }
 
-    /// [`EntityInstances::write`] with each entity's parts placed as `set` poses them.
+    /// [`EntityInstances::write`] with each entity's parts placed and variant-selected as `set`
+    /// holds them.
     pub fn set_entities(
         &mut self,
         pool: &VolumePool,
@@ -205,10 +220,14 @@ impl EntityInstances {
             .iter()
             .map(|&(id, h)| {
                 let d = set.get(id).and_then(|(m, p)| DisplayPose::of(m, p));
-                (id, h, d)
+                let v = set.variant(id).unwrap_or(0);
+                (id, h, d, v)
             })
             .collect();
-        self.write(pool, shown.iter().map(|(id, h, d)| (*id, *h, d.as_ref())));
+        self.write_with_variants(
+            pool,
+            shown.iter().map(|(id, h, d, v)| (*id, *h, d.as_ref(), *v)),
+        );
     }
 
     /// The listed entities' instances, each in its run of slots (module docs), and the tree
@@ -222,15 +241,34 @@ impl EntityInstances {
         pool: &VolumePool,
         list: impl Iterator<Item = (EntityId, ModelHandle, Option<&'a DisplayPose>)>,
     ) {
+        let variants = std::mem::take(&mut self.entity_variants);
+        self.write_with_variants(
+            pool,
+            list.map(|(id, h, d)| {
+                let v = variants
+                    .iter()
+                    .find(|(eid, _)| *eid == id)
+                    .map_or(0, |&(_, v)| v);
+                (id, h, d, v)
+            }),
+        );
+        self.entity_variants = variants;
+    }
+
+    fn write_with_variants<'a>(
+        &mut self,
+        pool: &VolumePool,
+        list: impl Iterator<Item = (EntityId, ModelHandle, Option<&'a DisplayPose>, u8)>,
+    ) {
         self.write += 1;
         let now = self.write;
         self.listed.clear();
         self.placements.clear();
         let (mut over, mut parts) = (0usize, 0usize);
-        for (id, handle, shown) in list {
+        for (id, handle, shown, variant) in list {
             let fits = shown
                 .zip(pool.model(handle))
-                .filter(|(d, v)| d.parts.len() == v.len());
+                .filter(|(d, um)| d.parts.len() == um.part_count());
             let Some((shown, _)) = fits else {
                 over += 1;
                 continue;
@@ -246,6 +284,7 @@ impl EntityInstances {
             self.listed.push(Listed {
                 id,
                 handle,
+                variant,
                 at: self.placements.len() as u32,
                 count: n as u16,
             });
@@ -344,11 +383,14 @@ impl EntityInstances {
             // before a later copy overwrites it.
             for k in 0..usize::from(count) {
                 let (o, n) = (usize::from(old) + k, usize::from(new) + k);
-                let (prev, fresh) = (self.slots[o].prev, self.slots[o].fresh);
+                let moved_slot = self.slots[o];
                 self.bump(o, now);
                 self.bump(n, now);
-                self.slots[n].prev = prev;
-                self.slots[n].fresh = fresh;
+                self.slots[n].prev = moved_slot.prev;
+                self.slots[n].prev_size = moved_slot.prev_size;
+                self.slots[n].prev_vol_word = moved_slot.prev_vol_word;
+                self.slots[n].prev_word28 = moved_slot.prev_word28;
+                self.slots[n].fresh = moved_slot.fresh;
             }
             self.runs.get_mut(&id).expect("listed").first = new;
         }
@@ -387,66 +429,80 @@ impl EntityInstances {
         let mut parts = 0;
         let mut opaque_parts = 0;
         for l in listed.iter() {
-            let vols = pool.model(l.handle).expect("checked when listed");
+            let um = pool.model(l.handle).expect("checked when listed");
+            let variant = if usize::from(l.variant) < um.variant_count() {
+                usize::from(l.variant)
+            } else {
+                0
+            };
             let run = runs
                 .get_mut(&l.id)
                 .expect("allocated for every listed entity");
             let first = usize::from(run.first);
             let n = usize::from(l.count);
-            let ghost_word = self
-                .ghost_styles
-                .iter()
-                .find(|(id, rgba)| *id == l.id && rgba[3] > 0.0)
-                .map(|(_, rgba)| {
-                    let a = (rgba[3].clamp(0.0, 1.0) * 63.0).round() as u32;
-                    let r = (rgba[0].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let g = (rgba[1].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    let b = (rgba[2].clamp(0.0, 1.0) * 255.0).round() as u32;
-                    INSTANCE_GHOST | (a << 2) | (r << 8) | (g << 16) | (b << 24)
-                })
-                .unwrap_or(0);
+            let ghost_word = pack_ghost_word(&self.ghost_styles, l.id);
             let is_ghost = ghost_word != 0;
             any_ghosts |= is_ghost;
             let mut entity_moved = false;
+            let mut any_box = false;
             let mut bx = [[f32::MAX; 3], [f32::MIN; 3]];
-            let mut part_boxes = [[[0.0f32; 3]; 2]; svet_entity::MAX_PARTS];
+            let mut part_boxes: [Option<[[f32; 3]; 2]>; svet_entity::MAX_PARTS] =
+                [None; svet_entity::MAX_PARTS];
             for k in 0..n {
                 let (xf, scale) = &placements[l.at as usize + k];
-                let vol = vols[k].1;
+                let vp = um.part(variant, k);
+                let vol = vp.volume;
+                let (curr_p2w, curr_w2p) = apply_pivot_delta(xf, vp.pivot_delta);
+                let word28 = vol.size[0]
+                    | (vol.size[1] << 8)
+                    | (vol.size[2] << 16)
+                    | ((u32::from(vp.variant_slot) & INSTANCE_VARIANT_MASK)
+                        << INSTANCE_VARIANT_SHIFT)
+                    | if vp.hidden { INSTANCE_HIDDEN } else { 0 };
                 let s = &mut slots[first + k];
-                let before = if s.fresh { xf.part_to_world } else { s.prev };
-                let part_moved = !is_ghost && before != xf.part_to_world;
+                let before = if s.fresh { curr_p2w } else { s.prev };
+                let was_visible = !s.fresh && (s.prev_word28 & INSTANCE_HIDDEN) == 0;
+                let part_moved = !is_ghost
+                    && !s.fresh
+                    && (before != curr_p2w
+                        || s.prev_vol_word != vol.word
+                        || s.prev_word28 != word28);
                 entity_moved |= part_moved;
-                let curr_box = PartXform::world_box(&xf.part_to_world, vol.size);
-                part_boxes[k] = curr_box;
-                for b in [curr_box, PartXform::world_box(&before, vol.size)] {
+                if !vp.hidden {
+                    let curr_box = PartXform::world_box(&curr_p2w, vol.size);
+                    part_boxes[k] = Some(curr_box);
                     for r in 0..3 {
-                        bx[0][r] = bx[0][r].min(b[0][r]);
-                        bx[1][r] = bx[1][r].max(b[1][r]);
+                        bx[0][r] = bx[0][r].min(curr_box[0][r]);
+                        bx[1][r] = bx[1][r].max(curr_box[1][r]);
                     }
+                    any_box = true;
                 }
-                (s.prev, s.fresh) = (xf.part_to_world, false);
+                if was_visible {
+                    let prev_box = PartXform::world_box(&before, s.prev_size);
+                    for r in 0..3 {
+                        bx[0][r] = bx[0][r].min(prev_box[0][r]);
+                        bx[1][r] = bx[1][r].max(prev_box[1][r]);
+                    }
+                    any_box = true;
+                }
+                s.prev = curr_p2w;
+                s.prev_size = vol.size;
+                s.prev_vol_word = vol.word;
+                s.prev_word28 = word28;
+                s.fresh = false;
                 let w = &mut inst[(first + k) * INSTANCE_WORDS..(first + k + 1) * INSTANCE_WORDS];
-                for (j, v) in xf.world_to_part.iter().chain(&before).flatten().enumerate() {
+                for (j, v) in curr_w2p.iter().chain(&before).flatten().enumerate() {
                     w[j] = v.to_bits();
                 }
-                let packed_size = vol.size[0] | (vol.size[1] << 8) | (vol.size[2] << 16);
                 w[24..29].copy_from_slice(&[
                     vol.word,
                     (first + k) as u32 | s.generation << INSTANCE_SLOT_BITS,
                     (u32::from(part_moved) * INSTANCE_MOVED) | ghost_word,
                     scale.to_bits(),
-                    packed_size,
+                    word28,
                 ]);
             }
-            // Quantize each part's current world AABB against the finalized entity leaf box (ADR-0123).
-            for (k, pb) in part_boxes.iter().enumerate().take(n) {
-                let w = &mut inst[(first + k) * INSTANCE_WORDS..(first + k + 1) * INSTANCE_WORDS];
-                for r in 0..3 {
-                    w[29 + r] = quantize_aabb_axis(bx[0][r], bx[1][r], pb[0][r], pb[1][r]);
-                }
-            }
-            run.bx = bx;
+            write_part_aabbs(inst, first, &part_boxes[..n], bx);
             run.is_ghost = is_ghost;
             *high = (*high).max(first + n);
             parts += n;
@@ -454,8 +510,13 @@ impl EntityInstances {
                 opaque_parts += n;
             }
             moved |= entity_moved;
-            let count = n as u32 | if entity_moved { LEAF_MOVED } else { 0 };
-            boxes.push((bx, first as u32, count));
+            if any_box {
+                run.bx = bx;
+                let count = n as u32 | if entity_moved { LEAF_MOVED } else { 0 };
+                boxes.push((bx, first as u32, count));
+            } else {
+                run.bx = [[0.0; 3]; 2];
+            }
         }
         let drawn = boxes.len();
         for g in ghosts.iter() {
@@ -541,6 +602,60 @@ impl EntityInstances {
     pub fn entities_moved(&self) -> bool {
         self.moved
     }
+}
+
+/// Packs semi-transparent ghost flags + 6-bit alpha + RGB tint into instance word 26, or `0`
+/// when `entity` has no active ghost style.
+fn pack_ghost_word(styles: &[(EntityId, [f32; 4])], entity: EntityId) -> u32 {
+    styles
+        .iter()
+        .find(|(id, rgba)| *id == entity && rgba[3] > 0.0)
+        .map(|(_, rgba)| {
+            let a = (rgba[3].clamp(0.0, 1.0) * 63.0).round() as u32;
+            let r = (rgba[0].clamp(0.0, 1.0) * 255.0).round() as u32;
+            let g = (rgba[1].clamp(0.0, 1.0) * 255.0).round() as u32;
+            let b = (rgba[2].clamp(0.0, 1.0) * 255.0).round() as u32;
+            INSTANCE_GHOST | (a << 2) | (r << 8) | (g << 16) | (b << 24)
+        })
+        .unwrap_or(0)
+}
+
+/// Quantizes each visible part's world AABB against the entity's finalized leaf box into words
+/// 29..32 (ADR-0123); hidden parts write an empty interval alongside `INSTANCE_HIDDEN`.
+fn write_part_aabbs(
+    inst: &mut [u32],
+    first: usize,
+    part_boxes: &[Option<[[f32; 3]; 2]>],
+    bx: [[f32; 3]; 2],
+) {
+    for (k, pb) in part_boxes.iter().enumerate() {
+        let w = &mut inst[(first + k) * INSTANCE_WORDS..(first + k + 1) * INSTANCE_WORDS];
+        match pb {
+            Some(pb) => {
+                for r in 0..3 {
+                    w[29 + r] = quantize_aabb_axis(bx[0][r], bx[1][r], pb[0][r], pb[1][r]);
+                }
+            }
+            None => {
+                w[29..32].fill(0x0000_FFFF);
+            }
+        }
+    }
+}
+
+/// Shifts `xf`'s model-space origin by `delta = (alt.pivot - base.pivot) / 256.0` so an
+/// alternate volume with its own pivot lands at the exact same world pivot and orientation.
+fn apply_pivot_delta(xf: &PartXform, delta: [f32; 3]) -> ([[f32; 4]; 3], [[f32; 4]; 3]) {
+    if delta == [0.0; 3] {
+        return (xf.part_to_world, xf.world_to_part);
+    }
+    let mut p2w = xf.part_to_world;
+    let mut w2p = xf.world_to_part;
+    for r in 0..3 {
+        p2w[r][3] -= p2w[r][0] * delta[0] + p2w[r][1] * delta[1] + p2w[r][2] * delta[2];
+        w2p[r][3] += delta[r];
+    }
+    (p2w, w2p)
 }
 
 /// Quantizes a part's `[part_lo, part_hi]` axis interval conservatively into `(q_lo | q_hi << 16)`

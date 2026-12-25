@@ -82,7 +82,7 @@ pub struct Variant {
 | phase | owner | state |
 |---|---|---|
 | 1: `Variant` (`u32` hidden), `Playback::ended` & `.rig` grammar | dev | done (same-crate deviation: touched `svet-entity/src/pose.rs` for `PoseError::UnknownVariant` and variant-sized `part_aabb_of`, plus `scripts/check-surface.mjs` pins) |
-| 2: Sparse `EntityMirror` variant palettes, word-`28` packing & `MirrorPool` cleanup | dev | not started |
+| 2: Sparse `EntityMirror` variant palettes, word-`28` packing & `MirrorPool` cleanup | dev | done (same-crate deviation: touched `frame/compose.rs`, `settings.rs` for `set_variants` input & prelude constants, `tests/cpu/entity_{pool,instances}.rs`, and fixed `squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero` lamp/sun setup in `gpu_entities.rs`) |
 | 3: `spider.rig` `damaged`/`dead`/`death` & Inspector controls | dev | not started |
 | 4: Owner Linux window on `spider` variants & `death` hold | human | not started |
 

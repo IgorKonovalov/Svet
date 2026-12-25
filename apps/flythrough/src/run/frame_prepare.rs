@@ -261,7 +261,6 @@ impl Run {
                 &self.world,
                 self.fly.camera.position.to_array(),
                 &mut gfx.frame,
-                &gpu.queue,
             )
         );
         if let Some(words) = fed {

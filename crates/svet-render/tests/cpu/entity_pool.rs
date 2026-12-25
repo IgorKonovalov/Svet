@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use svet_entity::{EntitySet, Model, Part, Pose};
+use svet_entity::{Alternate, EntitySet, Model, Part, Pose, Variant};
 use svet_render::internals::{EntityInstances, RangeAlloc, VolumePool};
 use svet_render::{EntityMirror, EntityUploadError, entities::FreedBytes, settings::BuildSettings};
 use svet_world::{Material, MaterialId, MaterialTable, Prefab};
@@ -287,4 +287,102 @@ fn clear_frees_everything_and_every_handle() {
         assert_eq!(pool.free_model(h), Err(EntityUploadError::UnknownModel));
         assert_eq!(pool.part_words(h), None);
     }
+}
+
+/// Plan 0085 Phase 2: remapping variants append 1024 B palettes only to volumes whose base
+/// palette they touch, alternate volumes upload once, base-only models never alias remapped
+/// volumes, and `free_model` reclaims every base, alternate and palette byte back to one range.
+#[test]
+fn variant_palettes_and_alternates_upload_and_reclaim_cleanly() {
+    let mut t = MaterialTable::new();
+    let shell = t.push(Material::named("shell"));
+    let eye = t.push(Material::named("eye"));
+    let charred = t.push(Material::named("charred"));
+    let dull = t.push(Material::named("dull"));
+
+    let torso = block(TORSO, shell, None);
+    let head = block(HEAD, eye, None);
+    let leg = block(LEG, shell, None);
+    let stump = block([2, 2, 2], shell, None);
+    let stump_bytes = EntityMirror::volume_bytes(&stump);
+
+    let mut v_damaged = Variant {
+        hidden: 1 << 2,
+        remap: vec![(shell, charred)],
+        ..Variant::default()
+    };
+    v_damaged.volume[3] = 1; // swap second leg to stump
+
+    let v_dead = Variant {
+        remap: vec![(eye, dull), (shell, charred)],
+        ..Variant::default()
+    };
+    let mut v_dead_sorted = v_dead;
+    v_dead_sorted.remap.sort_by_key(|&(from, _)| from);
+
+    let base_parts = vec![
+        Part {
+            volume: torso.clone(),
+            parent: None,
+            pivot: [0; 3],
+            detail: 1,
+            coarse: 1,
+        },
+        Part {
+            volume: head.clone(),
+            parent: None,
+            pivot: [0; 3],
+            detail: 1,
+            coarse: 1,
+        },
+        Part {
+            volume: leg.clone(),
+            parent: None,
+            pivot: [0; 3],
+            detail: 1,
+            coarse: 1,
+        },
+        Part {
+            volume: leg.clone(),
+            parent: None,
+            pivot: [0; 3],
+            detail: 1,
+            coarse: 1,
+        },
+    ];
+    let base_model = Arc::new(Model::new(base_parts.clone()).unwrap());
+    let var_model = Arc::new(
+        Model::new(base_parts)
+            .unwrap()
+            .with_variants(
+                vec![Alternate {
+                    volume: stump,
+                    pivot: [0; 3],
+                }],
+                vec![v_damaged, v_dead_sorted],
+            )
+            .unwrap(),
+    );
+
+    let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
+    let h_var = pool.upload(&var_model, &t).expect("room").handle;
+    // torso, leg and stump each contain `shell` (same remapped palette in v1 & v2 -> +1 palette
+    // each = +1024 B each, deduped across v1 and v2!); head contains only `eye` (remapped in v2
+    // only -> +1 palette = +1024 B). Total = WALKER_BYTES + stump_bytes + 4 * 1024 B.
+    let expected_var_bytes = WALKER_BYTES + stump_bytes + 4 * 1024;
+    assert_eq!(pool.used_bytes(), expected_var_bytes);
+
+    // Base-only model does not alias remapped volumes (separate key with extra_hash == 0).
+    let h_base = pool.upload(&base_model, &t).expect("room").handle;
+    assert_eq!(pool.used_bytes(), expected_var_bytes + WALKER_BYTES);
+
+    assert_eq!(pool.free_model(h_var), Ok(FreedBytes(expected_var_bytes)));
+    assert_eq!(pool.used_bytes(), WALKER_BYTES);
+    assert_eq!(pool.free_model(h_base), Ok(FreedBytes(WALKER_BYTES)));
+    assert_eq!(pool.used_bytes(), 0);
+    let words = (BuildSettings::DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
+    assert_eq!(
+        pool.free_list().ranges().collect::<Vec<_>>(),
+        vec![(0, words)]
+    );
 }

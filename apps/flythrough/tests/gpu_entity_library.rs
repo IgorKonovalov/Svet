@@ -92,7 +92,7 @@ fn two_models_draw_from_one_mirror() {
     };
     let eye = camera.position.to_array();
     assert_eq!(
-        entities::feed(&mut w, &rig.world, eye, &mut rig.frame, &rig.queue),
+        entities::feed(&mut w, &rig.world, eye, &mut rig.frame),
         None
     );
     rig.step(&camera);
@@ -203,7 +203,7 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
             .expect("walker")
     });
     assert_eq!(
-        entities::feed(&mut w, &rig.world, eye, &mut rig.frame, &rig.queue),
+        entities::feed(&mut w, &rig.world, eye, &mut rig.frame),
         None
     );
     let mut frame = |marks: &[(svet_entity::EntityId, svet_render::Mark)]| {

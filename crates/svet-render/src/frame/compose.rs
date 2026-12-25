@@ -174,6 +174,16 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ),
     ("ENTITY_MOVED", crate::entities::INSTANCE_MOVED),
     ("ENTITY_GHOST", crate::entities::INSTANCE_GHOST),
+    ("ENTITY_HIDDEN", crate::entities::INSTANCE_HIDDEN),
+    (
+        "ENTITY_VARIANT_SHIFT",
+        crate::entities::INSTANCE_VARIANT_SHIFT,
+    ),
+    (
+        "ENTITY_VARIANT_MASK",
+        crate::entities::INSTANCE_VARIANT_MASK,
+    ),
+    ("ENTITY_PALETTE_WORDS", crate::entities::PALETTE as u32),
     // The store (`bake`).
     ("STORE_FLAGS", STORE_FLAGS as u32),
     ("STORE_TABLE", STORE_TABLE as u32),

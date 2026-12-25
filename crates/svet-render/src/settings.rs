@@ -622,6 +622,10 @@ impl RenderSettings {
             "a per-frame input: semi-transparent placement ghosts, on the entity mirror",
         ),
         (
+            "set_variants",
+            "a per-frame input: each entity's active variant index, on the entity mirror",
+        ),
+        (
             "set_entity_displays",
             "a per-frame input: the entities drawn by display poses, on the frame and the entity mirror",
         ),

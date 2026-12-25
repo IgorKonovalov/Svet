@@ -4,7 +4,9 @@
 
 use std::sync::Arc;
 
-use svet_entity::{EntityId, EntitySet, Model, Part, PartPose, Pose, PoseError, Quat, Socket};
+use svet_entity::{
+    Alternate, EntityId, EntitySet, Model, Part, PartPose, Pose, PoseError, Quat, Socket, Variant,
+};
 use svet_render::internals::{EntityInstances, VolumePool};
 use svet_render::{ModelHandle, settings::BuildSettings};
 use svet_world::{Fixed3, Material, MaterialId, MaterialTable, Prefab};
@@ -496,4 +498,127 @@ fn scale_only_change_sets_instance_moved_and_updates_shadow_scale() {
     let w2 = r.inst.instance_words();
     assert_eq!(w2[b0 + 26] & 1, 0);
     assert_eq!(w2[b1 + 26] & 1, 0);
+}
+
+/// Plan 0085 Phase 2: word 28 packs `vol.size` (`bits 0..24`), `variant_slot` (`bits 24..28`) and
+/// `INSTANCE_HIDDEN` (`bit 31`) while leaving word 26 and `INSTANCE_WORDS = 32` intact; variant
+/// switches set `INSTANCE_MOVED` for one frame (hide, swap, or remap-only), update swapped
+/// dimensions/AABBs, and remove hidden parts from the leaf box on the following stationary frame.
+#[test]
+fn variant_word28_packing_and_one_frame_moved_flag() {
+    const HIDDEN_BIT: u32 = 1 << 31;
+    let mut t = MaterialTable::new();
+    let mat_a = t.push(Material::named("a"));
+    let mat_b = t.push(Material::named("b"));
+    let mat_c = t.push(Material::named("c"));
+
+    let base_vol_0 = Arc::new(Prefab::new([2, 2, 2], vec![mat_a; 8], None));
+    let base_vol_1 = Arc::new(Prefab::new([4, 4, 4], vec![mat_b; 64], None));
+    let alt_vol = Arc::new(Prefab::new([6, 2, 4], vec![mat_a; 48], None));
+
+    let mut v_hide_swap = Variant {
+        hidden: 1 << 1, // hide part 1
+        remap: vec![(mat_a, mat_c)],
+        ..Variant::default()
+    };
+    v_hide_swap.volume[0] = 1; // swap part 0 to alt_vol (6x2x4, shifted pivot)
+
+    let v_remap_only = Variant {
+        remap: vec![(mat_a, mat_c)],
+        ..Variant::default()
+    };
+
+    let model = Arc::new(
+        Model::new(vec![
+            Part {
+                volume: base_vol_0,
+                parent: None,
+                pivot: [256; 3],
+                detail: 1,
+                coarse: 1,
+            },
+            Part {
+                volume: base_vol_1,
+                parent: Some(0),
+                pivot: [512; 3],
+                detail: 1,
+                coarse: 1,
+            },
+        ])
+        .unwrap()
+        .with_variants(
+            vec![Alternate {
+                volume: alt_vol,
+                pivot: [3 * 256, 256, 2 * 256],
+            }],
+            vec![v_hide_swap, v_remap_only],
+        )
+        .unwrap(),
+    );
+
+    let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
+    let h = pool.upload(&model, &t).unwrap().handle;
+    let mut set = EntitySet::new();
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([20 * 256, 20 * 256, 10 * 256]);
+    pose.parts[1].t = [20 * 256, 0, 0]; // part 1 sits far along +x
+    let id = set.insert(model.clone(), pose).unwrap();
+
+    let mut inst = EntityInstances::new();
+    inst.set_entities(&pool, &set, &[(id, h)]);
+    let (first, count) = inst.run_of(id).unwrap();
+    assert_eq!(count, 2);
+    let b0 = usize::from(first) * 32;
+    let b1 = usize::from(first + 1) * 32;
+    let w = inst.instance_words();
+    assert_eq!(w[b0 + 28], 2 | (2 << 8) | (2 << 16));
+    assert_eq!(w[b1 + 28], 4 | (4 << 8) | (4 << 16));
+    assert!(!inst.entities_moved());
+    let base_leaf_max_x = inst.leaves().next().unwrap().0[1][0];
+    assert!(base_leaf_max_x > 40.0, "base leaf includes part 1 at +20");
+
+    // Switch to variant 1 (part 0 swapped to 6x2x4 + remapped slot 1, part 1 hidden):
+    // Both parts must mark INSTANCE_MOVED for this one frame, while leaf box still covers
+    // part 1's previous-frame box for shadow invalidation.
+    set.set_variant(id, 1).unwrap();
+    inst.set_entities(&pool, &set, &[(id, h)]);
+    assert!(inst.entities_moved());
+    let w1 = inst.instance_words();
+    assert_ne!(w1[b0 + 26] & 1, 0, "swapped/remapped part 0 moved");
+    assert_ne!(w1[b1 + 26] & 1, 0, "newly hidden part 1 moved");
+    assert_eq!(w1[b0 + 28] & 0xFF, 6);
+    assert_eq!((w1[b0 + 28] >> 8) & 0xFF, 2);
+    assert_eq!((w1[b0 + 28] >> 16) & 0xFF, 4);
+    assert_eq!((w1[b0 + 28] >> 24) & 0xF, 1, "variant_slot == 1");
+    assert_eq!(w1[b0 + 28] & HIDDEN_BIT, 0);
+    assert_ne!(w1[b1 + 28] & HIDDEN_BIT, 0, "part 1 INSTANCE_HIDDEN set");
+    assert_eq!(&w1[b1 + 29..b1 + 32], &[0x0000_FFFF; 3]);
+
+    // Next stationary frame clears INSTANCE_MOVED and drops hidden part 1 from leaf box.
+    inst.set_entities(&pool, &set, &[(id, h)]);
+    assert!(!inst.entities_moved());
+    let w2 = inst.instance_words();
+    assert_eq!(w2[b0 + 26] & 1, 0);
+    assert_eq!(w2[b1 + 26] & 1, 0);
+    let shrunk_max_x = inst.leaves().next().unwrap().0[1][0];
+    assert!(
+        shrunk_max_x < 25.0,
+        "hidden part 1 should leave entity leaf box: {shrunk_max_x}"
+    );
+
+    // Switch to variant 2 via set_variants + DisplayPose::of (remap-only on part 0, unhide part 1).
+    let display = svet_render::DisplayPose::of(&model, set.get(id).unwrap().1).unwrap();
+    inst.set_variants(&[(id, 2)]);
+    inst.write(&pool, std::iter::once((id, h, Some(&display))));
+    assert!(inst.entities_moved());
+    let w3 = inst.instance_words();
+    assert_eq!(w3[b0 + 28] & 0x00FF_FFFF, 2 | (2 << 8) | (2 << 16));
+    assert_eq!((w3[b0 + 28] >> 24) & 0xF, 1, "remapped slot 1");
+    assert_eq!(w3[b1 + 28] & HIDDEN_BIT, 0, "part 1 unhidden");
+    assert_eq!((w3[b1 + 28] >> 24) & 0xF, 0, "part 1 untouched -> slot 0");
+    assert_ne!(w3[b0 + 26] & 1, 0);
+    assert_ne!(w3[b1 + 26] & 1, 0);
+    // Stationary again clears INSTANCE_MOVED.
+    inst.write(&pool, std::iter::once((id, h, Some(&display))));
+    assert!(!inst.entities_moved());
 }
