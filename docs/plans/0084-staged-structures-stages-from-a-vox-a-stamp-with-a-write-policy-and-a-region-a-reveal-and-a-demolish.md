@@ -78,9 +78,9 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 
 | phase | owner | state |
 |---|---|---|
-| 1: `StampPolicy`, `region`, wire kind `11` & `StampedSource` fixes | dev | done (`cargo bench` deferred for gaming mode) |
+| 1: `StampPolicy`, `region`, wire kind `11` & `StampedSource` fixes | dev | done (`prefab64_mixed_into_air` `4.93 ms` vs `5.74 ms`, `-14.1%`) |
 | 2: `.vox` `LAYR` stages & pure `reveal`/`demolish` planners | dev | done |
-| 3: Staged structures, `foundation`, `reveal` & `demolish` in `flythrough` | dev | done (CPU verified; `gpu_structures` lavapipe run deferred for gaming mode) |
+| 3: Staged structures, `foundation`, `reveal` & `demolish` in `flythrough` | dev | done (`gpu_structures` 1/1 PASS `14.65s` debug lavapipe; `gpu_hud_golden` 7/7 PASS after blessing `structures.png`) |
 | 4: Owner Linux window on hillside `reveal` & `demolish` | human | not started |
 
 ### Notes
@@ -89,11 +89,12 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 - Phase 2: exposed `pub mod stamp` (`svet_world::stamp::Axis` avoids root collision with `svet_app::Axis`) with root re-exports `svet_world::{StampPolicy, reveal, demolish}`, plus `svet_assets::{Stage, VoxScene::stages, VoxScene::stage_placed_at}`; updated `scripts/check-surface.mjs` pins (`svet-world` +4, `svet-assets` +1) and two `VoxScene` struct literals in `apps/flythrough/src/run/`.
 - Phase 3: authored 3 visible `LAYR` stages (`nave`, `transepts`, `tower`) plus hidden `scaffold` on `chapel.vox` (re-blessed from `chapel.voxtext` via `SVET_BLESS_CHAPEL=1`, keeping pinned voxel hash `0x62cc_2a8f_36d6_eaaf`); added `apps/flythrough/src/structures/staged.rs` (`foundation_op`, `StagedStructure`, `collapse_after_erase`) and menu-only `build in stages`, `foundation`, `next stage`, `reveal` and `demolish` controls (`+0` CLI flags / knobs); `gpu_structures` compile-checked (`cargo check --test gpu_structures`) and queued with `cargo bench -p svet-world --bench stamp` for post-gaming lock release.
 - Pre-close audit fixes: isolated direct `Run` `net.server.submit` seqs (`direct_seqs`) from `DigLogic`'s `pair_op` indices, unioned per-tick `Erase` cells into one `find_unsupported` query (`collapse_after_erases`), drained direct `BodyStepResult::pending_settle` into `Op::Settle`, restricted `foundation_op` to base-footprint columns (`col_z == min_base_z`), strengthened `replay.rs` to assert non-empty detached `BodyWorld` replay, cleared `staged_queue` on `demolish` with viewport banners, partitioned unlayered placements into `"other"` in `VoxScene::load`, and updated `wire.rs` docs.
+- Post-gaming verification (`99323bbc`): `gpu_structures::chapel_golden` 1/1 PASS on lavapipe (`14.653s` `exclusive` load `12.15 -> 13.10`, debug build over 64 frames — noted above the `8 s` estimate with `chapel.png` unchanged); `apps/flythrough/tests/golden/structures.png` re-blessed on lavapipe and full `gpu_hud_golden` 7/7 PASS (`33.310s`, `0` byte diff, `shared` load `61.85 -> 40.78`); `stamp` bench (`exclusive`, Ryzen 9 5900HS, load `13.45 -> 12.15`): `prefab64_mixed` `5.7432 ms` vs `prefab64_mixed_into_air` `4.9335 ms` (`-14.1%`, within `+15%` target).
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{StampPolicy, EditResult::skipped, reveal, demolish, wire::OP_STAMP_POLICY}` (`11`), `Op::Stamp { policy, region }`, `svet_assets::VoxScene::stages`
-- **Budget readings:** `svet-world --bench stamp` (`prefab64_mixed_into_air`), wire kind `2` (`34 B`) & `11` (`59 B`)
+- **Budget readings:** `svet-world --bench stamp` (`exclusive`, Ryzen 9 5900HS, load `13.45 -> 12.15`): `prefab64_mixed` `5.7432 ms` (`[5.4618, 6.0610]`), `prefab64_mixed_into_air` `4.9335 ms` (`[4.9110, 4.9599]`, `-14.1%`); wire kind `2` (`34 B`) & `11` (`59 B`)
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 
