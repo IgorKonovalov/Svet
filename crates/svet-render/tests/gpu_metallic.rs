@@ -5,13 +5,13 @@ mod support;
 use std::f32::consts::FRAC_PI_4;
 
 use support::device;
-use svet_render::debug::read_rgba8;
+use svet_render::debug::{direct, irradiance, read_rgba8, read_rgba16f};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    Camera, Frame, GpuWorld, Light, LightSettings,
+    BakeSettings, Camera, Frame, GpuWorld, Light, LightSettings, Profile, RenderSettings,
     exposure::Exposure,
     glam::Vec3,
-    settings::{Lighting, LookSettings, ToneMap, ViewMode},
+    settings::{Lighting, LookSettings, ToneMap, UpscalerChoice, ViewMode},
     wgpu,
 };
 use svet_world::*;
@@ -206,5 +206,207 @@ fn matte_invariance_gold_ggx_highlight_and_occlusion() {
         occ_px,
         &[0, 0, 0],
         "occluded gold highlight must drop to 0, got {occ_px:?}"
+    );
+}
+
+/// Closed 1-chunk room (air in `x: 4..60, y: 4..60, z: 8..32`), gold floor (`z == 7`,
+/// `y: 16..48`), polished stone strip (`z == 7`, `y: 48..56`), and warm ore emitter high on the
+/// `-X` wall. Returns `(world, cyan_id)` so the cyan emitter column can be stamped after the
+/// Floor ore-only check.
+fn closed_room_world() -> (World, MaterialId) {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material {
+        albedo: [0.18, 0.18, 0.20],
+        roughness: 1.0,
+        metallic: 0.0,
+        ..Material::named("rock")
+    });
+    let ore = table.push(Material {
+        albedo: [0.80, 0.50, 0.20],
+        emission: [3.5, 1.8, 0.6],
+        roughness: 1.0,
+        metallic: 0.0,
+        ..Material::named("ore")
+    });
+    let gold = table.push(Material {
+        albedo: [0.95, 0.72, 0.22],
+        roughness: 0.25,
+        metallic: 1.0,
+        ..Material::named("gold")
+    });
+    let cyan = table.push(Material {
+        albedo: [0.05, 0.85, 1.0],
+        emission: [0.1, 3.5, 5.0],
+        roughness: 1.0,
+        metallic: 0.0,
+        ..Material::named("cyan_col")
+    });
+    let polished = table.push(Material {
+        albedo: [0.28, 0.28, 0.30],
+        roughness: 0.20,
+        metallic: 0.0,
+        ..Material::named("polished_stone")
+    });
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            let in_room = (4..60).contains(&x) && (4..60).contains(&y) && (8..32).contains(&z);
+            if !in_room {
+                if z == 7 && (16..48).contains(&x) && (16..48).contains(&y) {
+                    return gold;
+                }
+                if z == 7 && (16..48).contains(&x) && (48..56).contains(&y) {
+                    return polished;
+                }
+                return rock;
+            }
+            if (4..6).contains(&x) && (20..44).contains(&y) && (20..26).contains(&z) {
+                return ore;
+            }
+            AIR
+        }),
+        &table,
+    );
+    (world, cyan)
+}
+
+/// Plan 0173 Phase 2:
+/// 1. A `metallic = 1.0, roughness = 0.25` gold block in a closed room lit solely by baked
+///    emissive ore reads `> 12/255` tinted radiance on `Floor` with `0` extra rays in
+///    `VIEW_STEPS`.
+/// 2. Under `Profile::Rich`, the gold block reflects an adjacent cyan emitter column in its
+///    mirror half (and a grazing `metallic = 0.0, roughness = 0.20` polished stone strip also
+///    catches the reflection) while keeping `0` frame-to-frame pixel drift at a still camera
+///    with `FSR 2` off.
+#[test]
+fn baked_indoor_reflection_and_rich_glossy_march() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (world, cyan) = closed_room_world();
+    let mut gpu = sync_world(&device, &queue, &world);
+    let (w, h) = (16u32, 16u32);
+    let mut frame = Frame::new(&device, &queue, w, h);
+
+    let mut floor_settings = RenderSettings::profile(Profile::Floor);
+    floor_settings.upscaler = UpscalerChoice::Off;
+    floor_settings.lighting = Lighting {
+        lamp: false,
+        filter: false,
+        lamp_bounce: false,
+        light_floor: 0.0,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
+    };
+    frame.apply_settings(&floor_settings);
+    frame.set_lights(&[]);
+    frame.set_sky(None);
+
+    // Lockstep bake of the closed room lit solely by warm emissive ore.
+    let bake_cfg = BakeSettings {
+        brick_samples: 4,
+        ..BakeSettings::default()
+    };
+    frame
+        .light_mut()
+        .bake_until(&mut gpu, &world, world.extent(), &bake_cfg, &mut |_| {})
+        .expect("bake closed room");
+
+    // Camera at (20, 32, 16) looking +X and down at the gold floor around x=31, y=32, z=8:
+    // +Y is left (px.x < w/2); -Y is right (px.x > w/2).
+    let cam = Camera {
+        position: Vec3::new(20.0, 32.0, 16.0),
+        yaw: 0.0,
+        pitch: -0.58,
+        vfov: 0.9,
+    };
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let floor_img = read_rgba8(&device, &queue, frame.target());
+    let px_at = |img: &[u8], x: u32, y: u32| -> [u8; 4] {
+        let i = (y * w + x) as usize * 4;
+        [img[i], img[i + 1], img[i + 2], img[i + 3]]
+    };
+
+    // 1a. On Floor, the gold floor (lit solely by baked emissive ore) reads > 12/255 tinted
+    //     gold radiance (R > G > B).
+    let floor_gold = px_at(&floor_img, 8, 11);
+    assert!(
+        floor_gold[0] > 12 && floor_gold[0] > floor_gold[1] && floor_gold[1] > floor_gold[2],
+        "Floor baked indoor gold must read > 12/255 tinted radiance (R > G > B), got {floor_gold:?}"
+    );
+
+    // 1b. VIEW_STEPS on Floor records 0 shadow/reflection rays when lights and sky are off.
+    let mut steps_look = floor_settings.look;
+    steps_look.view = ViewMode::Steps;
+    frame.set_look(steps_look);
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let irr_steps = read_rgba16f(&device, &queue, irradiance(&frame));
+    let dir_steps = read_rgba16f(&device, &queue, direct(&frame));
+    let total_rays: f32 = irr_steps.iter().chain(dir_steps.iter()).map(|v| v[3]).sum();
+    assert_eq!(
+        total_rays, 0.0,
+        "Floor must cast 0 extra rays in VIEW_STEPS, got {total_rays}"
+    );
+    steps_look.view = ViewMode::Shaded;
+    frame.set_look(steps_look);
+
+    // 2. Place an adjacent cyan emitter column on ONLY the +Y mirror half (x: 42..46,
+    //    y: 34..56, z: 8..32), sync to GPU, and verify Profile::Rich reflects it in the mirror
+    //    half while keeping 0 frame-to-frame pixel drift at a still camera (FSR 2 off).
+    let (mut writer, _residency) = world.into_writer();
+    writer
+        .apply(&EditOp::box_(
+            Fixed3([42 * FIXED_ONE, 34 * FIXED_ONE, 8 * FIXED_ONE]),
+            Fixed3([46 * FIXED_ONE, 56 * FIXED_ONE, 31 * FIXED_ONE]),
+            Mode::Fill(cyan),
+        ))
+        .expect("place cyan column");
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(writer.world(), &mut enc).expect("sync cyan");
+    queue.submit([enc.finish()]);
+
+    let mut rich_settings = RenderSettings::profile(Profile::Rich);
+    rich_settings.upscaler = UpscalerChoice::Off;
+    rich_settings.lighting = floor_settings.lighting;
+    frame.apply_settings(&rich_settings);
+
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let rich_a = read_rgba8(&device, &queue, frame.target());
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let rich_b = read_rgba8(&device, &queue, frame.target());
+    assert_eq!(
+        rich_a, rich_b,
+        "Rich glossy reflection must have 0 frame-to-frame pixel drift at a still camera"
+    );
+
+    let mirror_half = px_at(&rich_a, 4, 11);
+    let dark_half = px_at(&rich_a, 12, 11);
+    assert!(
+        mirror_half[1] > dark_half[1].saturating_add(40)
+            && mirror_half[2] > dark_half[2].saturating_add(20),
+        "Rich gold mirror half must reflect cyan emitter column: mirror={mirror_half:?} vs dark={dark_half:?}"
+    );
+
+    // 3. Smooth non-metal polished stone (`metallic == 0.0, roughness == 0.20`) at grazing view
+    //    angle (`ndv ~ 0.19`, `F_view > 0.25`) reflects the cyan emitter column on Rich,
+    //    brighter than on Floor (Plan 0173 Notes).
+    let graze_cam = Camera {
+        position: Vec3::new(16.0, 52.0, 10.5),
+        yaw: 0.0,
+        pitch: -0.19,
+        vfov: 0.7,
+    };
+    frame.apply_settings(&floor_settings);
+    frame.render(&gpu, &graze_cam, &LightSettings::at_eye());
+    let stone_floor = px_at(&read_rgba8(&device, &queue, frame.target()), 8, 11);
+
+    frame.apply_settings(&rich_settings);
+    frame.render(&gpu, &graze_cam, &LightSettings::at_eye());
+    let stone_rich = px_at(&read_rgba8(&device, &queue, frame.target()), 8, 11);
+    assert!(
+        stone_rich[2] > stone_floor[2].saturating_add(20)
+            && stone_rich[1] > stone_floor[1].saturating_add(20),
+        "Rich grazing polished stone must reflect cyan column: rich={stone_rich:?} vs floor={stone_floor:?}"
     );
 }

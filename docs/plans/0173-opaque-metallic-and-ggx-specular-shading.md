@@ -89,7 +89,7 @@ pub struct Material {
 | phase | owner | state |
 |---|---|---|
 | 1: `Material::metallic`, `.materials`, `.vox` `_metal` and analytic GGX skeleton | dev | done (deviations in Notes) |
-| 2: Directional `bake::Store` / sky reflection and `Rich` glossy march | dev | not started |
+| 2: Directional `bake::Store` / sky reflection and `Rich` glossy march | dev | done (deviations in Notes) |
 | 3: Castle gold/iron and showcase/crystals material tuning and readings | dev | not started |
 | 4: Owner window on castle mosaics, ironwork and showcase crystals | human | not started |
 | 5: Re-bless affected goldens and file NFR §2/§3 readings | dev | not started |
@@ -98,6 +98,7 @@ pub struct Material {
 
 - Owner interior-reflection reference (`2026-12-25`, `@FrostPunchDev` Neushade `https://x.com/FrostPunchDev/status/2136277906972172299`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-neushade-frostpunchdev-2026-12-25-f2.jpg`): (1) gate Phase 2's `Rich` short glossy reflection march on effective Schlick `F_view` above threshold (`roughness <= 0.35`) so smooth non-metals (`metallic == 0.0`, e.g. polished sanctuary/nave floor stone in Phase 3) catch grazing doorway/window bounce, not only `metallic > 0.0` conductors (`ADR-0128`); and (2) include cheap column/coarse key sun/moon visibility (`liquid.wgsl::liquid_key_vis_coarse` pattern) alongside `light_store` and `sky_e` at the reflected hit `(p_r, n_r)` so sunlit floor patches reflect warm direct key irradiance rather than `E_sky`-only shadow.
 - Phase 1 deviation (`dev`, `2026-12-25`, inside named crate `svet-render`): also updated `crates/svet-render/src/frame/{output_binds,upscale}.rs` to bind render-res `spec_in` on `composite` / `composite_hdr` and `crates/svet-render/tests/gpu_frame.rs` for the `+8 B/px` `spec` target inventory (`188_925_864 -> 196_298_664 B` at 1280x720).
+- Phase 2 deviation (`dev`, `2026-12-25`, inside named crate `svet-render`): bound `sky_e` (`self.sky.irradiance`) at `P_LIGHT` binding 7 (`pass_specs.rs`, `encode_binds.rs`) for `sky_open_by_normal_in` on directional sky reflections and `Rich` reflected hits, and specialized `Profile::Rich` via `override GLOSSY_REFLECT: bool = false` (`P_LIGHT_RICH*` lazy variants in `pass_specs.rs` / `encode.rs` driven by `WaterReflection::FullTrace`, `+0` knobs) so non-Rich light pipelines fold out the reflection march cleanly (`frame/settings.rs` unchanged).
 
 ### Close triggers
 

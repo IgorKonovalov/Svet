@@ -62,6 +62,10 @@ pub(super) const P_SKY_SHAFT_PORTABLE: usize = 15;
 pub(super) const P_SKY_SHAFT_FLOOR: usize = 16;
 pub(super) const P_SKY_SHAFT_RICH: usize = 17;
 pub(super) const P_LIQUID: usize = 18;
+pub(super) const P_LIGHT_RICH: usize = 19;
+pub(super) const P_LIGHT_RICH_BARE: usize = 20;
+pub(super) const P_LIGHT_RICH_ARMS: usize = 21;
+pub(super) const P_LIGHT_RICH_BARE_ARMS: usize = 22;
 
 /// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
 /// Plan 0155 Phase 3).
@@ -111,7 +115,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 19] = [
+pub(crate) const PASSES: [PassSpec; 23] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -196,6 +200,7 @@ pub(crate) const PASSES: [PassSpec; 19] = [
                 Io::ReadStorage,
                 Io::Store(wgpu::TextureFormat::Rgba8Unorm),
                 F16,
+                Io::Uniform,
             ]),
         ],
         lazy: true,
@@ -441,6 +446,49 @@ pub(crate) const PASSES: [PassSpec; 19] = [
                 (17, Io::ReadStorage),
             ]),
         ],
+        lazy: true,
+    },
+    // `Profile::Rich` light pass variants with `GLOSSY_REFLECT = true` (ADR-0128), lazy-built
+    // only when `Profile::Rich` runs so `Floor` pipelines keep `march_material = false` and
+    // zero reflection-march register pressure.
+    PassSpec {
+        label: "light (rich)",
+        modules: LIGHT_MODULES,
+        entry: "shade",
+        constants: &[("ENTITY_SHADOWS", 1.0), ("GLOSSY_REFLECT", 1.0)],
+        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "light (rich, no entities)",
+        modules: LIGHT_MODULES,
+        entry: "shade",
+        constants: &[("ENTITIES", 0.0), ("GLOSSY_REFLECT", 1.0)],
+        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "light (rich, arms)",
+        modules: LIGHT_MODULES,
+        entry: "shade",
+        constants: &[
+            ("ENTITY_SHADOWS", 1.0),
+            ("WALK_ARMS", 1.0),
+            ("GLOSSY_REFLECT", 1.0),
+        ],
+        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "light (rich, no entities, arms)",
+        modules: LIGHT_MODULES,
+        entry: "shade",
+        constants: &[
+            ("ENTITIES", 0.0),
+            ("WALK_ARMS", 1.0),
+            ("GLOSSY_REFLECT", 1.0),
+        ],
+        groups: &[W, E, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
 ];
