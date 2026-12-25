@@ -158,13 +158,24 @@ pub(crate) fn collect_world_boxes(
     out: &mut Vec<WorldBox>,
 ) {
     out.clear();
+    if (0..3).any(|k| lo[k] >= hi[k]) {
+        return;
+    }
+    let store = world.store();
+    let resident = store.len();
+    if resident == 0 {
+        return;
+    }
     let one = FIXED_ONE;
-    let vlo = lo.map(|v| v.div_euclid(one) - 1);
-    let vhi = hi.map(|v| (v - 1).div_euclid(one) + 1);
+    let vlo = lo.map(|v| v.div_euclid(one).saturating_sub(1));
+    let vhi = hi.map(|v| v.saturating_sub(1).div_euclid(one).saturating_add(1));
     let ce = i64::from(CHUNK_EDGE);
     let be = i64::from(BRICK_EDGE);
-    let clo = vlo.map(|v| v.div_euclid(ce));
-    let chi = vhi.map(|v| v.div_euclid(ce));
+    let clo = vlo.map(|v| v.div_euclid(ce).max(i64::from(i32::MIN)));
+    let chi = vhi.map(|v| v.div_euclid(ce).min(i64::from(i32::MAX)));
+    if (0..3).any(|k| clo[k] > chi[k]) {
+        return;
+    }
     let materials = world.materials();
 
     let mut raw: Vec<([i32; 3], [i32; 3], u8, u8)> = Vec::new();
@@ -174,42 +185,57 @@ pub(crate) fn collect_world_boxes(
             .map_or((128, 25), |r| (r.friction, r.restitution))
     };
 
-    for cx in clo[0]..=chi[0] {
-        for cy in clo[1]..=chi[1] {
-            for cz in clo[2]..=chi[2] {
-                let cc = ChunkCoord([cx as i32, cy as i32, cz as i32]);
-                let Some(chunk_arc) = world.store().get(cc) else {
-                    continue;
-                };
-                let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
-                let cv = [cx * ce, cy * ce, cz * ce];
-                let blo = [0, 1, 2].map(|k| ((vlo[k] - cv[k]).div_euclid(be)).clamp(0, 7));
-                let bhi = [0, 1, 2].map(|k| ((vhi[k] - cv[k]).div_euclid(be)).clamp(0, 7));
-                for bz in blo[2]..=bhi[2] {
-                    for by in blo[1]..=bhi[1] {
-                        for bx in blo[0]..=bhi[0] {
-                            let slot = brick_slot([bx as i32, by as i32, bz as i32]);
-                            let bv = [cv[0] + bx * be, cv[1] + by * be, cv[2] + bz * be];
-                            match chunk.brick(slot) {
-                                Brick::Uniform(AIR) => {}
-                                Brick::Uniform(m) if materials.is_liquid(*m) => {}
-                                Brick::Uniform(m) => {
-                                    let (f, r) = mat_props(*m);
-                                    let bmin = [0, 1, 2].map(|k| bv[k].max(vlo[k]) as i32);
-                                    let bmax =
-                                        [0, 1, 2].map(|k| (bv[k] + be).min(vhi[k] + 1) as i32);
-                                    if (0..3).all(|k| bmin[k] < bmax[k]) {
-                                        raw.push((bmin, bmax, f, r));
-                                    }
-                                }
-                                full @ Brick::Full(_) => {
-                                    extract_full_brick(
-                                        full, bv, vlo, vhi, &materials, &mat_props, &mut raw,
-                                    );
-                                }
+    let mut visit_chunk = |cc: ChunkCoord| {
+        let Some(chunk_arc) = store.get(cc) else {
+            return;
+        };
+        let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
+        let cv = cc.0.map(|v| i64::from(v) * ce);
+        let blo = [0, 1, 2].map(|k| ((vlo[k] - cv[k]).div_euclid(be)).clamp(0, 7));
+        let bhi = [0, 1, 2].map(|k| ((vhi[k] - cv[k]).div_euclid(be)).clamp(0, 7));
+        for bz in blo[2]..=bhi[2] {
+            for by in blo[1]..=bhi[1] {
+                for bx in blo[0]..=bhi[0] {
+                    let slot = brick_slot([bx as i32, by as i32, bz as i32]);
+                    let bv = [cv[0] + bx * be, cv[1] + by * be, cv[2] + bz * be];
+                    match chunk.brick(slot) {
+                        Brick::Uniform(AIR) => {}
+                        Brick::Uniform(m) if materials.is_liquid(*m) => {}
+                        Brick::Uniform(m) => {
+                            let (f, r) = mat_props(*m);
+                            let bmin = [0, 1, 2].map(|k| bv[k].max(vlo[k]) as i32);
+                            let bmax = [0, 1, 2].map(|k| (bv[k] + be).min(vhi[k] + 1) as i32);
+                            if (0..3).all(|k| bmin[k] < bmax[k]) {
+                                raw.push((bmin, bmax, f, r));
                             }
                         }
+                        full @ Brick::Full(_) => {
+                            extract_full_brick(
+                                full, bv, vlo, vhi, &materials, &mat_props, &mut raw,
+                            );
+                        }
                     }
+                }
+            }
+        }
+    };
+
+    let volume = (0..3).fold(1u128, |acc, k| {
+        acc.saturating_mul((i128::from(chi[k]) - i128::from(clo[k]) + 1) as u128)
+    });
+    if volume > 256 && volume > resident as u128 {
+        for cc in store.coords() {
+            let c = cc.0.map(i64::from);
+            if (0..3).any(|k| c[k] < clo[k] || c[k] > chi[k]) {
+                continue;
+            }
+            visit_chunk(cc);
+        }
+    } else {
+        for cx in clo[0]..=chi[0] {
+            for cy in clo[1]..=chi[1] {
+                for cz in clo[2]..=chi[2] {
+                    visit_chunk(ChunkCoord([cx as i32, cy as i32, cz as i32]));
                 }
             }
         }

@@ -228,6 +228,32 @@ fn sample_track(keys: &[Key], tick: u32) -> Key {
     }
 }
 
+impl Clip {
+    /// [`sample`] writing into `out`, reusing `out.parts` storage so repeated sampling allocates
+    /// nothing once sized for `model`.
+    pub fn sample_into(&self, model: &Model, rest: &Pose, tick: u64, out: &mut Pose) {
+        let tick = self.clip_tick(tick);
+        out.root = Fixed3::default();
+        out.root_q = Quat::IDENTITY;
+        out.parts.clear();
+        let count = model.parts().len();
+        out.parts
+            .reserve(count.saturating_sub(out.parts.capacity()));
+        for i in 0..count {
+            out.parts
+                .push(rest.parts.get(i).copied().unwrap_or_default());
+        }
+        for tr in &self.tracks {
+            let Some(pp) = out.parts.get_mut(usize::from(tr.part)) else {
+                continue;
+            };
+            let k = sample_track(&tr.keys, tick);
+            pp.t = [0, 1, 2].map(|c| pp.t[c].saturating_add(k.t[c]));
+            pp.q = k.q;
+        }
+    }
+}
+
 /// The pose of `model` at `tick` of `clip`, the root at the origin with the identity rotation
 /// for the caller to place.
 ///
@@ -236,22 +262,61 @@ fn sample_track(keys: &[Key], tick: u32) -> Key {
 /// part pose per part (a missing one reads as the default); tracks for parts past the model's
 /// end are skipped, which a clip built for this model never has.
 pub fn sample(model: &Model, rest: &Pose, clip: &Clip, tick: u64) -> Pose {
-    let tick = clip.clip_tick(tick);
-    let mut parts: Vec<PartPose> = (0..model.parts().len())
-        .map(|i| rest.parts.get(i).copied().unwrap_or_default())
-        .collect();
-    for tr in &clip.tracks {
-        let Some(pp) = parts.get_mut(usize::from(tr.part)) else {
-            continue;
-        };
-        let k = sample_track(&tr.keys, tick);
-        pp.t = [0, 1, 2].map(|c| pp.t[c].saturating_add(k.t[c]));
-        pp.q = k.q;
-    }
-    Pose {
+    let mut out = Pose {
         root: Fixed3::default(),
         root_q: Quat::IDENTITY,
-        parts,
+        parts: Vec::with_capacity(model.parts().len()),
+    };
+    clip.sample_into(model, rest, tick, &mut out);
+    out
+}
+
+impl Pose {
+    /// [`blend`] writing into `out`, reusing `out.parts` storage so repeated blending allocates
+    /// nothing once sized for `a` and `b`.
+    ///
+    /// # Panics
+    ///
+    /// When the two poses hold different numbers of part poses.
+    pub fn blend_into(a: &Pose, b: &Pose, w: u16, out: &mut Pose) {
+        assert_eq!(
+            a.parts.len(),
+            b.parts.len(),
+            "blend needs two poses of one model"
+        );
+        match w {
+            0 => {
+                out.root = a.root;
+                out.root_q = a.root_q;
+                out.parts.clear();
+                out.parts.extend_from_slice(&a.parts);
+                return;
+            }
+            256.. => {
+                out.root = b.root;
+                out.root_q = b.root_q;
+                out.parts.clear();
+                out.parts.extend_from_slice(&b.parts);
+                return;
+            }
+            _ => {}
+        }
+        let (num, den) = (i64::from(w), 256);
+        out.root = Fixed3([0, 1, 2].map(|k| {
+            let s = i128::from(a.root.0[k]) * i128::from(den - num)
+                + i128::from(b.root.0[k]) * i128::from(num);
+            (s / i128::from(den)) as i64
+        }));
+        out.root_q = nlerp(a.root_q, b.root_q, num, den);
+        out.parts.clear();
+        out.parts
+            .reserve(a.parts.len().saturating_sub(out.parts.capacity()));
+        for (pa, pb) in a.parts.iter().zip(&b.parts) {
+            out.parts.push(PartPose {
+                t: lerp_t(pa.t, pb.t, num, den),
+                q: nlerp(pa.q, pb.q, num, den),
+            });
+        }
     }
 }
 
@@ -264,35 +329,13 @@ pub fn sample(model: &Model, rest: &Pose, clip: &Clip, tick: u64) -> Pose {
 ///
 /// When the two poses hold different numbers of part poses.
 pub fn blend(a: &Pose, b: &Pose, w: u16) -> Pose {
-    assert_eq!(
-        a.parts.len(),
-        b.parts.len(),
-        "blend needs two poses of one model"
-    );
-    match w {
-        0 => return a.clone(),
-        256.. => return b.clone(),
-        _ => {}
-    }
-    let (num, den) = (i64::from(w), 256);
-    let root = [0, 1, 2].map(|k| {
-        let s = i128::from(a.root.0[k]) * i128::from(den - num)
-            + i128::from(b.root.0[k]) * i128::from(num);
-        (s / i128::from(den)) as i64
-    });
-    Pose {
-        root: Fixed3(root),
-        root_q: nlerp(a.root_q, b.root_q, num, den),
-        parts: a
-            .parts
-            .iter()
-            .zip(&b.parts)
-            .map(|(pa, pb)| PartPose {
-                t: lerp_t(pa.t, pb.t, num, den),
-                q: nlerp(pa.q, pb.q, num, den),
-            })
-            .collect(),
-    }
+    let mut out = Pose {
+        root: Fixed3::default(),
+        root_q: Quat::IDENTITY,
+        parts: Vec::with_capacity(a.parts.len()),
+    };
+    Pose::blend_into(a, b, w, &mut out);
+    out
 }
 
 /// A clip playing from a consumer tick at a rate. The consumer owns it and its clock; the crate
@@ -319,6 +362,11 @@ impl Playback {
     /// The pose at consumer tick `now`: [`sample`] at [`Self::tick_at`].
     pub fn pose(&self, model: &Model, rest: &Pose, now: u64) -> Pose {
         sample(model, rest, &self.clip, self.tick_at(now))
+    }
+
+    /// [`Self::pose`] writing into `out`, reusing `out.parts` storage.
+    pub fn pose_into(&self, model: &Model, rest: &Pose, now: u64, out: &mut Pose) {
+        self.clip.sample_into(model, rest, self.tick_at(now), out);
     }
 }
 

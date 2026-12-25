@@ -701,3 +701,38 @@ fn format_5_custom_physics_materials_round_trip_and_replay_via_both_entry_points
     assert_eq!(w2.world().voxel_hash(), live_voxel_hash);
     assert_eq!(bw2.state_hash(), live_body_hash);
 }
+
+/// Plan 0191 Phase 3: M3 boundary fixes (`integrate_quat_q30` at `i32::MAX`, `wake_region` at
+/// `i32::MAX`, and `OpResult::Settle::edit_result().changed_from` invariant).
+#[test]
+fn boundary_fixes_quat_overflow_wake_region_max_and_settle_changed_from() {
+    // 1. Extreme `ang_vel` at `i32::MAX` substeps cleanly without `i128` overflow and stays unit.
+    let q = svet_physics::integrate_quat_q30(QUAT_Q30_IDENTITY, [i32::MAX, -i32::MAX, 0]);
+    let norm2: i128 = q.iter().map(|&c| i128::from(c) * i128::from(c)).sum();
+    let one2 = i128::from(svet_physics::Q30_ONE) * i128::from(svet_physics::Q30_ONE);
+    assert!(
+        (norm2 - one2).abs() < (one2 / 1_000_000),
+        "integrated extreme quat not unit: q={q:?} norm2={norm2}"
+    );
+
+    // 2. `wake_region` at `i32::MAX` does not overflow `v + 1` in `i32`.
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    bw.wake_region(
+        VoxelCoord([0, 0, 0]),
+        VoxelCoord([i32::MAX, i32::MAX, i32::MAX]),
+    );
+
+    // 3. `OpResult::Settle::edit_result()` populates `changed_from = [(AIR, total_placed)]`.
+    let settle_res = OpResult::Settle(svet_world::SettleResult {
+        body_id: 1,
+        placed: vec![(2, 10), (3, 5)],
+        gained: vec![],
+        lost: vec![],
+        touched: vec![svet_world::ChunkCoord([0, 0, 0])],
+        aabb: Some((VoxelCoord([0, 0, 0]), VoxelCoord([3, 3, 3]))),
+    });
+    let er = settle_res.edit_result();
+    assert_eq!(er.changed_from, vec![(AIR, 15)]);
+    assert_eq!(er.touched, vec![svet_world::ChunkCoord([0, 0, 0])]);
+    assert!(er.aabb.is_some());
+}

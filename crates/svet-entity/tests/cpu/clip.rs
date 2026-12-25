@@ -352,3 +352,79 @@ fn a_clip_carries_its_stride() {
         (c.length(), c.looped(), c.tracks())
     );
 }
+
+/// Plan 0191 Phase 3: `sample_into` and `blend_into` produce bit-identical poses to `sample` and
+/// `blend` while reusing `Pose::parts` allocation capacity across calls.
+#[test]
+fn sample_into_and_blend_into_match_allocating_versions_and_reuse_capacity() {
+    let m = model();
+    let rest = Pose::rest(&m);
+    let c1 = Clip::new(
+        &m,
+        10,
+        true,
+        vec![Track {
+            part: 1,
+            keys: vec![
+                Key {
+                    tick: 0,
+                    t: [0, 0, 0],
+                    q: Quat::IDENTITY,
+                },
+                Key {
+                    tick: 5,
+                    t: [128, -64, 32],
+                    q: Quat::shortest_arc([0, 0, 256], [256, 0, 0]),
+                },
+                Key {
+                    tick: 10,
+                    t: [0, 0, 0],
+                    q: Quat::IDENTITY,
+                },
+            ],
+        }],
+    )
+    .unwrap();
+    let c2 = Clip::new(
+        &m,
+        10,
+        true,
+        vec![Track {
+            part: 0,
+            keys: vec![
+                Key {
+                    tick: 0,
+                    t: [0, 0, 0],
+                    q: Quat::IDENTITY,
+                },
+                Key {
+                    tick: 10,
+                    t: [0, 256, 0],
+                    q: X180,
+                },
+            ],
+        }],
+    )
+    .unwrap();
+
+    let mut out_a = Pose::rest(&m);
+    let mut out_b = Pose::rest(&m);
+    let mut blended = Pose::rest(&m);
+    let ptr_a = out_a.parts.as_ptr();
+    let ptr_b = out_b.parts.as_ptr();
+    let ptr_blend = blended.parts.as_ptr();
+
+    for tick in 0..20u64 {
+        c1.sample_into(&m, &rest, tick, &mut out_a);
+        assert_eq!(out_a, sample(&m, &rest, &c1, tick));
+        c2.sample_into(&m, &rest, tick, &mut out_b);
+        assert_eq!(out_b, sample(&m, &rest, &c2, tick));
+        for w in [0u16, 64, 128, 256, 300] {
+            Pose::blend_into(&out_a, &out_b, w, &mut blended);
+            assert_eq!(blended, blend(&out_a, &out_b, w));
+        }
+    }
+    assert_eq!(out_a.parts.as_ptr(), ptr_a);
+    assert_eq!(out_b.parts.as_ptr(), ptr_b);
+    assert_eq!(blended.parts.as_ptr(), ptr_blend);
+}

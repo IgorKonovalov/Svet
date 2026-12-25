@@ -7,6 +7,7 @@
 use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 use svet_world::fixed::isqrt;
+use svet_world::packed::PackedClass;
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, QueryStats, VoxelCoord,
     World, layout::Brick, layout::brick_slot,
@@ -462,27 +463,53 @@ fn collect_into(
                             max: bv.map(|v| (v + be) * one),
                             material: *m,
                         }),
-                        full @ Brick::Full(_) => {
+                        full @ Brick::Full(packed) => {
                             stats.voxel_arrays_read += 1;
-                            let elo = [0, 1, 2].map(|k| vlo[k].max(bv[k]) - bv[k]);
-                            let ehi = [0, 1, 2].map(|k| vhi[k].min(bv[k] + be - 1) - bv[k]);
-                            // The mask's set bits under the box, in z, y, x order.
-                            full.for_each_solid_in(
-                                elo.map(|v| v as u8),
-                                ehi.map(|v| v as u8),
-                                |i, m| {
-                                    if has_liquid && materials.is_liquid(m) {
-                                        return;
+                            let elo = [0, 1, 2].map(|k| (vlo[k].max(bv[k]) - bv[k]) as usize);
+                            let ehi =
+                                [0, 1, 2].map(|k| (vhi[k].min(bv[k] + be - 1) - bv[k]) as usize);
+                            // Fast path for single-material planar bricks (common on terrain
+                            // surfaces): clip the occupancy mask directly and 3D-merge on stack.
+                            if packed.class() == PackedClass::Mask
+                                && let Some(words) = packed.words()
+                            {
+                                let mat = (words[8] & 0xFFFF) as MaterialId;
+                                if mat == AIR || (has_liquid && materials.is_liquid(mat)) {
+                                    continue;
+                                }
+                                let x_mask =
+                                    (((1u16 << (ehi[0] - elo[0] + 1)) - 1) << elo[0]) as u8;
+                                let mut mask = [0u8; 64];
+                                for z in elo[2]..=ehi[2] {
+                                    let wz = words[z];
+                                    if wz == 0 {
+                                        continue;
                                     }
-                                    let l = [i % 8, i / 8 % 8, i / 64].map(|v| v as i64);
-                                    let v = [0, 1, 2].map(|k| bv[k] + l[k]);
-                                    out.push(SolidBox {
-                                        min: v.map(|v| v * one),
-                                        max: v.map(|v| (v + 1) * one),
-                                        material: m,
-                                    });
-                                },
-                            );
+                                    for y in elo[1]..=ehi[1] {
+                                        mask[z * 8 + y] = ((wz >> (8 * y)) as u8) & x_mask;
+                                    }
+                                }
+                                greedy_merge_single_material(
+                                    &mut mask, elo, ehi, bv, one, mat, out,
+                                );
+                            } else {
+                                let mut grid = [AIR; 512];
+                                let mut mask = [0u8; 64];
+                                full.for_each_solid_in(
+                                    elo.map(|v| v as u8),
+                                    ehi.map(|v| v as u8),
+                                    |i, m| {
+                                        if has_liquid && materials.is_liquid(m) {
+                                            return;
+                                        }
+                                        grid[i] = m;
+                                        mask[i >> 3] |= 1u8 << (i & 7);
+                                    },
+                                );
+                                greedy_merge_multi_material(
+                                    &grid, &mut mask, elo, ehi, bv, one, out,
+                                );
+                            }
                         }
                     }
                 }
@@ -508,6 +535,126 @@ fn collect_into(
         for cy in clo[1]..=chi[1] {
             for cz in clo[2]..=chi[2] {
                 visit_chunk(ChunkCoord([cx as i32, cy as i32, cz as i32]));
+            }
+        }
+    }
+}
+
+/// Greedy 3D box merge over an `8^3` bitmask of one non-air material, preserving bit-identical
+/// closest-point `Key { d2, tie, voxel }` ordering with the unmerged voxels.
+fn greedy_merge_single_material(
+    mask: &mut [u8; 64],
+    elo: [usize; 3],
+    ehi: [usize; 3],
+    bv: [i64; 3],
+    one: i64,
+    material: MaterialId,
+    out: &mut Vec<SolidBox>,
+) {
+    for z in elo[2]..=ehi[2] {
+        for y in elo[1]..=ehi[1] {
+            let mut row = mask[z * 8 + y];
+            while row != 0 {
+                let x0 = row.trailing_zeros() as usize;
+                let w = (row >> x0).trailing_ones() as usize;
+                let run_bits = (((1u16 << w) - 1) << x0) as u8;
+                let mut y1 = y + 1;
+                while y1 <= ehi[1] && (mask[z * 8 + y1] & run_bits) == run_bits {
+                    y1 += 1;
+                }
+                let mut z1 = z + 1;
+                'grow_z: while z1 <= ehi[2] {
+                    for yy in y..y1 {
+                        if (mask[z1 * 8 + yy] & run_bits) != run_bits {
+                            break 'grow_z;
+                        }
+                    }
+                    z1 += 1;
+                }
+                for zz in z..z1 {
+                    for yy in y..y1 {
+                        mask[zz * 8 + yy] &= !run_bits;
+                    }
+                }
+                out.push(SolidBox {
+                    min: [
+                        (bv[0] + x0 as i64) * one,
+                        (bv[1] + y as i64) * one,
+                        (bv[2] + z as i64) * one,
+                    ],
+                    max: [
+                        (bv[0] + (x0 + w) as i64) * one,
+                        (bv[1] + y1 as i64) * one,
+                        (bv[2] + z1 as i64) * one,
+                    ],
+                    material,
+                });
+                row &= !run_bits;
+            }
+        }
+    }
+}
+
+/// Greedy 3D same-material box merge over a multi-material `Brick::Full` slice.
+fn greedy_merge_multi_material(
+    grid: &[MaterialId; 512],
+    mask: &mut [u8; 64],
+    elo: [usize; 3],
+    ehi: [usize; 3],
+    bv: [i64; 3],
+    one: i64,
+    out: &mut Vec<SolidBox>,
+) {
+    for z in elo[2]..=ehi[2] {
+        for y in elo[1]..=ehi[1] {
+            let mut row = mask[z * 8 + y];
+            while row != 0 {
+                let x0 = row.trailing_zeros() as usize;
+                let base = z * 64 + y * 8;
+                let mat = grid[base + x0];
+                let mut x1 = x0 + 1;
+                while x1 <= ehi[0] && (row >> x1) & 1 != 0 && grid[base + x1] == mat {
+                    x1 += 1;
+                }
+                let w = x1 - x0;
+                let run_bits = (((1u16 << w) - 1) << x0) as u8;
+                let mut y1 = y + 1;
+                while y1 <= ehi[1]
+                    && (mask[z * 8 + y1] & run_bits) == run_bits
+                    && (x0..x1).all(|x| grid[z * 64 + y1 * 8 + x] == mat)
+                {
+                    y1 += 1;
+                }
+                let mut z1 = z + 1;
+                'grow_z: while z1 <= ehi[2] {
+                    for yy in y..y1 {
+                        if (mask[z1 * 8 + yy] & run_bits) != run_bits
+                            || !(x0..x1).all(|x| grid[z1 * 64 + yy * 8 + x] == mat)
+                        {
+                            break 'grow_z;
+                        }
+                    }
+                    z1 += 1;
+                }
+                for zz in z..z1 {
+                    for yy in y..y1 {
+                        mask[zz * 8 + yy] &= !run_bits;
+                    }
+                }
+                out.push(SolidBox {
+                    min: [
+                        (bv[0] + x0 as i64) * one,
+                        (bv[1] + y as i64) * one,
+                        (bv[2] + z as i64) * one,
+                    ],
+                    max: [
+                        (bv[0] + x1 as i64) * one,
+                        (bv[1] + y1 as i64) * one,
+                        (bv[2] + z1 as i64) * one,
+                    ],
+                    material: mat,
+                });
+                row &= !run_bits;
             }
         }
     }

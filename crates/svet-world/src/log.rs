@@ -393,11 +393,22 @@ impl OpResult {
                 touched: d.touched.clone(),
                 aabb: d.aabb,
             },
-            Self::Settle(s) => EditResult {
-                changed_from: Vec::new(),
-                touched: s.touched.clone(),
-                aabb: s.aabb,
-            },
+            Self::Settle(s) => {
+                let total: u32 = s
+                    .placed
+                    .iter()
+                    .map(|&(_, n)| n)
+                    .fold(0u32, u32::saturating_add);
+                EditResult {
+                    changed_from: if total > 0 && s.aabb.is_some() {
+                        vec![(crate::material::AIR, total)]
+                    } else {
+                        Vec::new()
+                    },
+                    touched: s.touched.clone(),
+                    aabb: s.aabb,
+                }
+            }
         }
     }
 

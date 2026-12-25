@@ -97,7 +97,6 @@ impl BodyShape {
     ///
     /// Returns `None` when `prefab` contains no non-air written voxels.
     pub fn from_prefab(prefab: &Prefab, materials: &MaterialTable) -> Option<Self> {
-        let size = prefab.size();
         let mut mass_sum: i128 = 0;
         let mut com_num = [0i128; 3];
         let mut fric_num: i128 = 0;
@@ -106,33 +105,23 @@ impl BodyShape {
         let mut mat_counts: std::collections::BTreeMap<MaterialId, u32> =
             std::collections::BTreeMap::new();
 
-        for z in 0..size[2] {
-            for y in 0..size[1] {
-                for x in 0..size[0] {
-                    let Some(mat) = prefab.get([x as i32, y as i32, z as i32]) else {
-                        continue;
-                    };
-                    if mat == AIR {
-                        continue;
-                    }
-                    *mat_counts.entry(mat).or_insert(0) += 1;
-                    let row = materials.get(mat);
-                    let d = i128::from(row.map_or(1000u16, |m| m.density).max(1));
-                    let f = i128::from(row.map_or(128u8, |m| m.friction));
-                    let r = i128::from(row.map_or(25u8, |m| m.restitution));
-                    mass_sum += d;
-                    fric_num += d * f;
-                    rest_num += d * r;
-                    com_num[0] +=
-                        d * (i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
-                    com_num[1] +=
-                        d * (i128::from(y) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
-                    com_num[2] +=
-                        d * (i128::from(z) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
-                    solid_voxels += 1;
-                }
+        prefab.for_each_written(|[x, y, z], mat| {
+            if mat == AIR {
+                return;
             }
-        }
+            *mat_counts.entry(mat).or_insert(0) += 1;
+            let row = materials.get(mat);
+            let d = i128::from(row.map_or(1000u16, |m| m.density).max(1));
+            let f = i128::from(row.map_or(128u8, |m| m.friction));
+            let r = i128::from(row.map_or(25u8, |m| m.restitution));
+            mass_sum += d;
+            fric_num += d * f;
+            rest_num += d * r;
+            com_num[0] += d * (i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
+            com_num[1] += d * (i128::from(y) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
+            com_num[2] += d * (i128::from(z) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
+            solid_voxels += 1;
+        });
         if solid_voxels == 0 || mass_sum <= 0 {
             return None;
         }
@@ -154,37 +143,30 @@ impl BodyShape {
         // Accumulate 12 * I_local in mass * fixed^2 to keep every per-voxel cube exact.
         let mut i12 = [[0i128; 3]; 3];
         let vox_self_12 = 2 * i128::from(FIXED_ONE) * i128::from(FIXED_ONE);
-        for z in 0..size[2] {
-            for y in 0..size[1] {
-                for x in 0..size[0] {
-                    let Some(mat) = prefab.get([x as i32, y as i32, z as i32]) else {
-                        continue;
-                    };
-                    if mat == AIR {
-                        continue;
-                    }
-                    let d = i128::from(materials.get(mat).map_or(1000u16, |m| m.density).max(1));
-                    let dx = i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
-                        - i128::from(com_local[0]);
-                    let dy = i128::from(y) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
-                        - i128::from(com_local[1]);
-                    let dz = i128::from(z) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
-                        - i128::from(com_local[2]);
-                    i12[0][0] += d * (vox_self_12 + 12 * (dy * dy + dz * dz));
-                    i12[1][1] += d * (vox_self_12 + 12 * (dx * dx + dz * dz));
-                    i12[2][2] += d * (vox_self_12 + 12 * (dx * dx + dy * dy));
-                    let xy = -12 * d * dx * dy;
-                    let xz = -12 * d * dx * dz;
-                    let yz = -12 * d * dy * dz;
-                    i12[0][1] += xy;
-                    i12[1][0] += xy;
-                    i12[0][2] += xz;
-                    i12[2][0] += xz;
-                    i12[1][2] += yz;
-                    i12[2][1] += yz;
-                }
+        prefab.for_each_written(|[x, y, z], mat| {
+            if mat == AIR {
+                return;
             }
-        }
+            let d = i128::from(materials.get(mat).map_or(1000u16, |m| m.density).max(1));
+            let dx = i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
+                - i128::from(com_local[0]);
+            let dy = i128::from(y) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
+                - i128::from(com_local[1]);
+            let dz = i128::from(z) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
+                - i128::from(com_local[2]);
+            i12[0][0] += d * (vox_self_12 + 12 * (dy * dy + dz * dz));
+            i12[1][1] += d * (vox_self_12 + 12 * (dx * dx + dz * dz));
+            i12[2][2] += d * (vox_self_12 + 12 * (dx * dx + dy * dy));
+            let xy = -12 * d * dx * dy;
+            let xz = -12 * d * dx * dz;
+            let yz = -12 * d * dy * dz;
+            i12[0][1] += xy;
+            i12[1][0] += xy;
+            i12[0][2] += xz;
+            i12[2][0] += xz;
+            i12[1][2] += yz;
+            i12[2][1] += yz;
+        });
         let mut inertia = [[0i128; 3]; 3];
         for r in 0..3 {
             for c in 0..3 {
@@ -225,45 +207,24 @@ impl BodyShape {
 }
 
 /// Decomposes solid voxels of `prefab` into greedy-merged boxes per `8^3` brick, then merges
-/// exact-matching adjacent boxes across brick boundaries.
+/// exact-matching adjacent boxes across brick boundaries. Iterates only written voxels via
+/// `Prefab::for_each_written` and visits bricks in ascending `(bz, by, bx)` order.
 fn greedy_brick_boxes(prefab: &Prefab) -> Vec<[[u32; 3]; 2]> {
-    let size = prefab.size();
-    let grid = prefab.grid();
-    let mut out = Vec::new();
-    for bz in 0..grid[2] {
-        for by in 0..grid[1] {
-            for bx in 0..grid[0] {
-                let ox = bx * 8;
-                let oy = by * 8;
-                let oz = bz * 8;
-                let sx = (size[0] - ox).min(8) as usize;
-                let sy = (size[1] - oy).min(8) as usize;
-                let sz = (size[2] - oz).min(8) as usize;
-                let mut mask = [0u8; 64];
-                let mut any = false;
-                for lz in 0..sz {
-                    for ly in 0..sy {
-                        let mut bits = 0u8;
-                        for lx in 0..sx {
-                            let c = [
-                                (ox + lx as u32) as i32,
-                                (oy + ly as u32) as i32,
-                                (oz + lz as u32) as i32,
-                            ];
-                            if prefab.get(c).is_some_and(|m| m != AIR) {
-                                bits |= 1u8 << lx;
-                                any = true;
-                            }
-                        }
-                        mask[lz * 8 + ly] = bits;
-                    }
-                }
-                if !any {
-                    continue;
-                }
-                greedy_merge_mask_8(&mut mask, [ox, oy, oz], &mut out);
-            }
+    let mut bricks: std::collections::BTreeMap<[u32; 3], [u8; 64]> =
+        std::collections::BTreeMap::new();
+    prefab.for_each_written(|[x, y, z], mat| {
+        if mat == AIR {
+            return;
         }
+        let key = [z / 8, y / 8, x / 8];
+        let lx = (x & 7) as usize;
+        let ly = (y & 7) as usize;
+        let lz = (z & 7) as usize;
+        bricks.entry(key).or_insert([0u8; 64])[lz * 8 + ly] |= 1u8 << lx;
+    });
+    let mut out = Vec::new();
+    for ([bz, by, bx], mut mask) in bricks {
+        greedy_merge_mask_8(&mut mask, [bx * 8, by * 8, bz * 8], &mut out);
     }
     merge_adjacent_boxes_u32(&mut out);
     out
@@ -621,10 +582,26 @@ pub(crate) fn tensor_mul_vec(t: &Tensor3, v: [i128; 3]) -> [i128; 3] {
 }
 
 /// Integrates a `Q30` quaternion by an angular velocity `ang_vel` (`Q16` rad/tick) using a
-/// 4-term integer Taylor exponential map.
+/// 4-term integer Taylor exponential map. Substeps when any component exceeds `2 * ANG_ONE`
+/// so extreme inputs never overflow `i128` or diverge from the Taylor radius.
 pub fn integrate_quat_q30(q: [i32; 4], ang_vel: [i32; 3]) -> [i32; 4] {
     if ang_vel == [0; 3] {
         return q;
+    }
+    let max_c = ang_vel.iter().map(|c| c.unsigned_abs()).max().unwrap_or(0);
+    if max_c > (2 * ANG_ONE) as u32 {
+        let steps = u64::from(max_c / 32_768) + 1;
+        let step = ang_vel.map(|c| (i64::from(c) / steps as i64) as i32);
+        let rem =
+            [0, 1, 2].map(|k| (i64::from(ang_vel[k]) - i64::from(step[k]) * steps as i64) as i32);
+        let mut cur = q;
+        for _ in 0..steps {
+            cur = integrate_quat_q30(cur, step);
+        }
+        if rem != [0; 3] {
+            cur = integrate_quat_q30(cur, rem);
+        }
+        return cur;
     }
     let one = i128::from(Q30_ONE);
     // Half-angle vector h = ang_vel / 2 in Q30.
