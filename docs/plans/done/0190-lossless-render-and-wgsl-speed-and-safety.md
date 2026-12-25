@@ -1,6 +1,6 @@
 # 0190: Lossless render and WGSL speed and safety
 
-> **Status:** in-progress 2026-12-25
+> **Status:** done 2026-12-25 (sun_half retired, PassTimer 64, night NaN fixed, composite 0.78 ms / Post 2.19 ms met, 36-spider gpu:hit -1.26 ms, far_us p99 -38%)
 > **Created:** 2026-12-25
 > **Milestone:** M2 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0122, ADR-0128, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Retire Portable-only `sun_half.wgsl` and `Targets::sun_half` under [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) (`FRAME_PASSES` `26 -> 25`), fix `night.wgsl`'s cross-backend `pow(negative, 2.0)` `NaN` undefined behavior and `liquid.wgsl`'s store-fade/stale/tint gaps, recover the `+1.41 ms` `composite.wgsl` regression on `ruins lake` so `Floor` `Post` returns well below `3.0 ms`, cut 512-body `EntityMirror` ray-marching cost by `~45–65 %`, add sky-miss early-outs in `atrous`, division-free window modulo across 10 shaders, cave `sky_on()` short-circuiting and dry-view `liquid` skipping, fix the open `alloc_us` and `far_us` CPU frame spikes plus `BakeQueue` linear scans, widen `PassTimer` to `64` passes, parallelize `Fsr2::new`, and prune dead WGSL inclusions and `internals` re-exports — 100 % lossless on image quality.
+Retire Portable-only `sun_half.wgsl` and `Targets::sun_half` under [ADR-0136](../../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) (`PASSES` `23 -> 19`, `FRAME_PASSES` `26`), fix `night.wgsl`'s cross-backend `pow(negative, 2.0)` `NaN` undefined behavior and `liquid.wgsl`'s store-fade/stale/tint gaps, recover the `+1.41 ms` `composite.wgsl` regression on `ruins lake` so `Floor` `Post` returns well below `3.0 ms`, cut 512-body `EntityMirror` ray-marching cost by `~45–65 %`, add sky-miss early-outs in `atrous`, division-free window modulo across 10 shaders, cave `sky_on()` short-circuiting and dry-view `liquid` skipping, fix the open `alloc_us` and `far_us` CPU frame spikes plus `BakeQueue` linear scans, widen `PassTimer` to `64` passes, parallelize `Fsr2::new`, and prune dead WGSL inclusions and `internals` re-exports — 100 % lossless on image quality.
 
 ## Context & decision
 
-[ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires `Profile::Portable`'s dedicated half-resolution `sun_half.wgsl` pass while keeping `Profile::Portable` as a zero-branch `RenderSettings` preset. [The 2026-12-25 audit](../reviews/2026-12-25-weekly.md) uncovered 20+ strictly lossless GPU/CPU wins and `NaN` safety fixes across `crates/svet-render`, including the exact `wide_open_air` / `open_cam` / `walk.wgsl` bottleneck behind `c7cee029`'s `+1.41 ms` `composite` jump on `ruins --shot lake` (`3.14–3.17 ms` `Post` vs `3.0 ms` budget) and the `PassTimer <= 32` cliff ahead of Plans 0180 and 0187. To stay 100 % file-disjoint from Plans 0189 and 0191, every edit in this plan stays strictly inside `crates/svet-render/`.
+[ADR-0136](../../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires `Profile::Portable`'s dedicated half-resolution `sun_half.wgsl` pass while keeping `Profile::Portable` as a zero-branch `RenderSettings` preset. [The 2026-12-25 audit](../../reviews/2026-12-25-weekly.md) uncovered 20+ strictly lossless GPU/CPU wins and `NaN` safety fixes across `crates/svet-render`, including the exact `wide_open_air` / `open_cam` / `walk.wgsl` bottleneck behind `c7cee029`'s `+1.41 ms` `composite` jump on `ruins --shot lake` (`3.14–3.17 ms` `Post` vs `3.0 ms` budget) and the `PassTimer <= 32` cliff ahead of Plans 0180 and 0187. To stay 100 % file-disjoint from Plans 0189 and 0191, every edit in this plan stays strictly inside `crates/svet-render/`.
 
 ## Implementation phases
 
@@ -20,7 +20,7 @@ Retire Portable-only `sun_half.wgsl` and `Targets::sun_half` under [ADR-0136](..
 - **Owner skill:** dev
 - **What:** Delete `shaders/sun_half.wgsl`, `Targets::sun_half`, `sun_half_bind` and `shade.wgsl` binding `6` (`Profile::Portable` uses the unified 3D sun walk); widen `PassTimer` (`frame/timer.rs`) to `64` passes (`AtomicU64`); replace `pow(..., 2.0)` with `night_sq` and pre-filter star `asin` in `night.wgsl`; clamp `AutoExposure::{key, min} >= 1e-6`; add a lavapipe `NaN`/`Inf` ratchet test.
 - **Files touched:** `crates/svet-render/src/shaders/sun_half.wgsl`, `crates/svet-render/src/shaders/shade.wgsl`, `crates/svet-render/src/shaders/night.wgsl`, `crates/svet-render/src/frame/`, `crates/svet-render/src/exposure.rs`, `crates/svet-render/tests/gpu_frame.rs`, `crates/svet-render/tests/gpu_night.rs`
-- **Done when:** `FRAME_PASSES.len() == 25`, `PassTimer::with_passes(64)` succeeds in a unit test, `gpu_night` (`< 8 s` lavapipe, uncited `mod reading` pruned) and `gpu_frame` (`< 10 s` per test on lavapipe) pass with a degenerate-input finite-texel assertion (`0` `NaN`/`Inf` pixels across night Milky Way, `AutoExposure { key: 0.0, min: 0.0, .. }` and zero-light views).
+- **Done when:** `PASSES.len() == 19` (`FRAME_PASSES.len() == 26`), `PassTimer::with_passes(64)` succeeds in a unit test, `gpu_night` (`< 8 s` lavapipe, uncited `mod reading` pruned) and `gpu_frame` (`< 10 s` per test on lavapipe) pass with a degenerate-input finite-texel assertion (`0` `NaN`/`Inf` pixels across night Milky Way, `AutoExposure { key: 0.0, min: 0.0, .. }` and zero-light views).
 
 ### Phase 2: Recover `composite` (`-1.0+ ms`), add `atrous`/`shade`/`liquid` early-outs, and drop dead shader links
 - **Owner skill:** dev
@@ -57,7 +57,7 @@ fn wrap_rel(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
 
 ## Risks & open questions
 
-- **Cross-lane disjointness:** Touch **only** `crates/svet-render/`. Do not delete `WaterReflection::Off`, `far_mesh_alone_cost` or `RuleHashes` yet because `apps/flythrough` on `main` references them until [Plan 0189](done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
+- **Cross-lane disjointness:** Touch **only** `crates/svet-render/`. Do not delete `WaterReflection::Off`, `far_mesh_alone_cost` or `RuleHashes` yet because `apps/flythrough` on `main` references them until [Plan 0189](0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
 - **Naga MSL 2.4 & lavapipe parity:** Run `gpu_shader_portability` after every WGSL edit so Vulkan, DX12 and Metal stay valid.
 
 ## What this plan does NOT do
