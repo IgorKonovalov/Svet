@@ -13,12 +13,10 @@ entity, keeping its identity, its pose, its clips and its history on screen, can
 differently: a part gone (a torn-off leg), a part's volume replaced (a broken leg), a material
 replaced on every voxel that carries it (a charred shell).
 
-Four facts shape the choice. ADR-0050 draws a model as one GPU instance per part, 128 B, and the
-instance names its volume by a word offset into the pool (word 24); the volume's header names
+Four facts shape the choice. ADR-0050 draws a model as one GPU instance per part (`MAX_PARTS = 32` under [ADR-0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)), 128 B, and the
+instance names its volume by a word offset into the sparse `4^3`-block pool ([ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), word 24); the volume's header names
 its 256-entry palette of material ids, which is shared by every instance of every model that
-uses that prefab (Plan 0062's dedupe by content id). The record has one spare word (31) and
-thirty free bits in its flags word (26); Plan 0078 takes word 25 for the slot and its
-generation. The headless query (`EntitySet::raycast`) walks every part of an entity's model with
+uses that prefab (Plan 0062's dedupe by content id). Word 25 holds the slot and generation (Plan 0078), word 26 packs `INSTANCE_MOVED` plus [ADR-0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)'s `INSTANCE_GHOST` alpha/tint, and words `29..=31` pack quantized per-part local AABBs (`ax, ay, az`, [ADR-0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)), while **word 28** packs `vol.size` (`<= 64` per axis) in bits `0..24` and leaves **bits `24..32` free**. The headless query (`EntitySet::raycast`) walks every part of an entity's model with
 no per-part state and reads the material straight from the prefab, and it is the server's
 authority on what a ray hit, so whatever the picture does the query must do the same. And a
 model's part count is what Plan 0078's stable instance slots and the temporal history key on: a
@@ -26,17 +24,14 @@ change that alters the part count costs the entity its slots and its pixels a fr
 
 ## Decision
 
-A **variant** is a recipe declared in the model (and so in the `.rig`): for each part, hidden or
+A **variant** is a recipe declared in the model (and so in the `.rig`): for each part (`hidden: u32` bitmask across `MAX_PARTS = 32`), hidden or
 drawn, and which volume it draws, its own or one of the model's **alternates** (extra volumes
-from the same `.vox`, with a pivot, at the part's detail); and a list of **material remaps**
+from the same `.vox`, with a pivot, at the part's detail/coarse grain); and a list of **material remaps**
 `(from, to)` applied to every voxel of every part. An entity carries one `u8`, its variant index
-(0 is the base model), set at runtime (`EntitySet::set_variant`). The part count never changes:
-a hidden part keeps its index, its pose and (under Plan 0078) its instance slot, flagged hidden
-in the instance's flags word so the walk skips it and its box leaves the entity's box. A swap
+(`0..16`, `0` is the base model), set at runtime (`EntitySet::set_variant`). The part count never changes:
+a hidden part keeps its index, its pose and (under Plan 0078) its instance slot, flagged hidden via `INSTANCE_HIDDEN` in **bit `31` of word `28`** (with empty quantized AABB / skipped leaf traversal) so the walk skips it and its box leaves the entity's box. A swap
 changes the instance's volume word. A remap is resolved **at upload**, not at the pixel: for each
-variant and each volume whose palette holds a remapped material, the mirror writes one more
-256-word palette with the substitution made, and the instance's spare word names the palette it
-reads; the base variant names the volume's own. The headless query applies the same recipe: it
+volume, the mirror appends up to `15` variant `256`-word palettes right after the base palette (`pal = vol + entity_data[vol + 6u] + variant_slot * 256u`), and **bits `24..28` of instance word `28`** carry the 4-bit `variant_slot` (`0` = base palette). The headless query applies the same recipe: it
 skips a hidden part, walks the chosen volume and maps the hit's material through the remap list,
 so the server and the picture name the same part and the same material. At variant 0 every
 result is bit-identical to today's.
@@ -60,8 +55,7 @@ result is bit-identical to today's.
   1024 B per volume whose palette it touches: a fourteen-part model with twelve distinct
   volumes pays about 12 KiB for every variant that remaps a shared material. Plan 0085 reads it
   on the spider.
-- **The last spare instance word is spent.** The next per-instance need grows the record past
-  128 B or packs into word 26's free bits.
+- **Word 28's upper byte is spent.** Bits `24..28` (`variant_slot`) and bit `31` (`INSTANCE_HIDDEN`) occupy 5 of word `28`'s 8 free bits while keeping the instance record at `128 B`.
 - **A remap set is fixed at upload.** A runtime remap the `.rig` did not declare needs a new
   variant, a re-upload of the model and `free_model` of the old (ADR-0060); Alternative C would
   have allowed it for a per-pixel cost.

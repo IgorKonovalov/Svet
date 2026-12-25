@@ -1,8 +1,8 @@
 # ADR-0076: A still world gives a still image: six light-stability rules, a world-space history per source, a fade per transition, and a pop counter that only ratchets down
 
-> **Status:** proposed (rule 6 and Alternative F added 2026-11-20, while proposed, at Plan 0094 Phase 7's verdict; rule 5's ceiling clause and `R`'s reading added the same day, after window 94b; rule 5's `max` bound on the anchor the same day, after window 94c; rule 5's "around the camera" clause the same day, after window W2, ADR-0081)
+> **Status:** accepted 2026-12-25
 > **Date:** 2026-11-18
-> **Related plan(s):** [Plan 0090](../plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)
+> **Related plan(s):** [Plan 0090](../plans/done/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)
 > (builds the counter and takes the baseline); [Plan 0086](../plans/done/0086-still-outdoor-light-baked-sky-visibility-a-long-history-solid-canopy-shadows-and-stair-history.md)
 > (whose Phase 16 attributed the pops this ADR names; the baseline is taken after it merges);
 > [Plan 0094](../plans/done/0094-light-transitions-the-key-means-age-the-no-ray-prior-and-its-fades-the-hole-band-and-the-castle-fill-in.md)
@@ -228,6 +228,6 @@ converged on and adds a state the reprojection must carry; rule 6 asks for a coa
 while young and a fade at the landing, not a hold once old. The owner had its code removed
 (2026-11-20, Plan 0094 Phase 7a); this section is its record.
 
-## Outcome
+## Outcome (2026-12-25)
 
-_(Added at acceptance if Plan 0090 falsifies something above.)_
+Accepted on Rules 1–6 and the binding world-space-history / monotonic-fade clause for look plans, which became standing engine law enforced across [Plan 0098](../plans/done/0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md) ([ADR-0082](0082-the-light-pass-keeps-no-screen-history-by-default-and-reads-smooth-sources-to-the-mid-range.md)), [Plan 0131](../plans/done/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) ([ADR-0108](0108-a-landing-fades-in-the-light-pass-from-fade-words-in-the-block-head-the-old-block-kept-in-the-pool-until-the-fade-ends.md)), [Plan 0133](../plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md) ([ADR-0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md)), [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) ([ADR-0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)) and [Plan 0165](../plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md). [Plan 0090](../plans/done/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)'s dedicated `composite.wgsl` `PopProbe`, `MaterialFlags::FLICKERS` bit, `pops/baseline.toml` ratchet and `--dump-pops`/`--pop-probe` CLI flags were retired unbuilt on 2026-12-25: removing screen-space light history, screen-space sun-ray accumulation and wall-clock bake budgets eliminated the stochastic source-switch class `PopProbe` was designed to attribute, while `gpu_outdoor`, `gpu_still`, `gpu_emissive_stillness` and `gpu_settle` enforce stillness, turn-return and dig-landing gates directly on lavapipe.

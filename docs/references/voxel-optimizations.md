@@ -247,6 +247,12 @@ re-read against before its lane.
   from a fixed ray count so edits and camera moves update instantly; 8³ chunks so an edit
   re-uploads one chunk. A hobby project, but the per-voxel irradiance cache is the simplest
   thing that could make dark caves stable. M2 alternative.
+- **Blueprint Bin December 2026 mechanism survey** ([`blueprintbin-survey-2026-12.md`](blueprintbin-survey-2026-12.md)):
+  clean-room notes on **Kajiya** dual surface-vs-virtual-hit glossy reflection reprojection and
+  out-of-history spatial cleanup (M2/M10, Plan 0173), **`pmndrs/upscaler`** 8-slot block-mean
+  luminance ring memory separating lighting jumps from still-edge jitter flicker (M2 denoiser),
+  and **`re-flora`** deterministic 26-neighbour integer voxel probe relocation with revision-gated
+  fail-closed edit boxes (M2 probe invalidation).
 - **AMD FidelityFX Super Resolution 2.** <https://gpuopen.com/fsr2/>. MIT, HLSL plus C++,
   temporal upscaling with no ML hardware; AMD's upper bound at 1080p quality mode is under
   0.6 ms on an RX 5700 XT, the card nearest our baseline. Superseded by FSR 3 and 4 in AMD's

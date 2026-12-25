@@ -15,7 +15,8 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-net`](../crates/svet-net) | The byte channel, the server tick with its op and input logs, the `Logic` and `Host` traits, shared and owned clients. |
 | [`crates/svet-script-wasm`](../crates/svet-script-wasm) | The `wasmtime` host for logic components; `guests/` holds the test components. Not in the default build. |
 | [`crates/svet-audio`](../crates/svet-audio) | `cpal` output, the HRTF mixer on the device callback, occlusion and early reflections through the material table; the HRIR pack under `assets/`. Depends on `svet-world` only. |
-| [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, fixed-point poses, clips sampled by tick, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
+| [`crates/svet-entity`](../crates/svet-entity) | Voxel-model entities: rigid parts as prefabs, fixed-point poses, clips sampled by tick, entity sockets, the entity ray query. Headless and deterministic; depends on `svet-world` only. |
+| [`crates/svet-physics`](../crates/svet-physics) | Fixed-point rigid-body solver (ADR-0127): greedy brick-box compound shapes, SAT manifolds, sequential impulses, island sleep, `Prop`/`Debris` lifecycles and proxy occupancy. Headless and deterministic; depends on `svet-world`, `svet-entity` and `svet-sim`. |
 | [`crates/svet-runtime`](../crates/svet-runtime) | The frame's engine glue as parts a game calls from its own loop: the streaming radius, the light queue's step and drain, start-up stages, the entity pool's recovery, a fixed-step tick. Not deterministic: it reads the GPU mirror. |
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
@@ -26,7 +27,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |
 | [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
-| [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [architecture reviews](reviews/), [annotated references](references/). |
+| [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [showcase script](showcase-script.md), [architecture reviews](reviews/), [annotated references](references/). |
 
 Further crates (Lua scripting, the network transport) are added one plan at a time; the
 roadmap names them.
@@ -141,10 +142,12 @@ reply's first field is its verb, and an error names the 1-based field it is at
 | Line | Answer |
 |------|--------|
 | `hello\t1` | `ok\tsvet-inspect\t1\tflythrough\tVERSION\tPAGES` (the pages `rows` answers, comma-separated), or `err\t2` naming the version the run speaks |
-| `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field), then `end` |
-| `scene` | `node\tID\tPARENT\tKIND\tLABEL\tGROUPS` per thing of the run (the groups of `tree` it opens, comma-separated; `-` for none), then `end` |
+| `tree` | `entry\tGROUP\tLABEL\tKIND\tWORDS\tKEYS\tRANGE\tNEEDS[\tCHOICES]` per menu entry (`KIND` is `flip`, `number` or `action`; `-` for an empty field; optional pipe-separated `CHOICES` for dropdown cycles), then `end` |
+| `scene` | `node\tID\tPARENT\tKIND\tLABEL\tGROUPS` per thing of the run (including live placed `entity-N`, `light-N` and `structure-N` child nodes and the `tree` groups each opens, comma-separated; `-` for none), then `end` |
+| `focus\tID` | aim the camera at and select a live `scene` instance node (`entity-N`, `light-N` or `structure-N`): `ok\tfocus\tID` |
 | `files[\tDIR]` | `file\tKIND\tPATH` per file under `DIR` (the assets folder without one) the run takes, `KIND` `scene` (`--vox`), `model` (`--model`) or `materials` (`--materials`), then `file\tpath\tNAME` per camera path (`--path`), then `end` |
 | `open\tPATH` | the run restarted with the file or camera path under its kind's flag: `ok\topen\tKIND\tPATH`; `err\t2` for a file the run takes no flag for |
+| `import\tPATH[\tcopy]` | parse a `.vox` file live without restarting the world, append new palette/`MATL` rows into the `4096`-row material slab, optionally copy to `assets/structures/`, and select its 3D placement ghost: `ok\timport\t...` |
 | `pause` / `play` / `step` | the run's tick and time of day held, let go, or let through one tick and held: `ok\tpaused\tTICK` or `ok\tplaying\tTICK` (a bare `step`; `step\tLABEL` is a number's) |
 | `get\tLABEL` | `value\tLABEL\tWORDS` |
 | `flip\tLABEL` | the menu's `Enter` on a switch or a cycle: `ok\tLABEL\tWORDS` with the new words |

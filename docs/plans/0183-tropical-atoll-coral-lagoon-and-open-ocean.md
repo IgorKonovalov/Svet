@@ -3,8 +3,8 @@
 > **Status:** approved 2026-12-21
 > **Created:** 2026-12-21
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0028, ADR-0029 (proposed), ADR-0091, ADR-0095, ADR-0101, ADR-0102, ADR-0110, ADR-0119
-> **Runs:** World / Look demo lane right after `v0.100.0` (after Plans 0034, 0160 and 0146)
+> **Related ADRs:** ADR-0028, ADR-0029, ADR-0091, ADR-0095, ADR-0101, ADR-0102, ADR-0110, ADR-0119, ADR-0136
+> **Runs:** World / Look demo lane after Plans 0034, 0160, 0146 and 0191 Phase 2 (`svet-sim` `LIQUID` pass-through; pairs with Plan 0184 wading/waves)
 
 ## TL;DR
 
@@ -25,7 +25,7 @@ We build `apps/atoll` as a consumer-style demo crate on `svet-world` (`GradientN
 ### Phase 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview`
 - **Owner skill:** dev
 - **What:** Create `apps/atoll` (`default-members`, `check-determinism.mjs`) with `assets/materials.txt`, `O(1)` integer motu/lagoon/barrier-reef/pelagic bathymetry, hydrostatic `SEA_LEVEL_Z = 0` fill across `chunk`, `column`, `halo` and `coarse_chunk` (`1..3`), 4-corner `water_tint` turquoise-to-cobalt grading, CPU `preview` PNGs, and minimal `flythrough --source beach` wiring so the ocean streams immediately.
-- **Files touched:** `Cargo.toml`, `apps/atoll/Cargo.toml`, `apps/atoll/assets/materials.txt`, `apps/atoll/src/{lib,bathymetry,preview}.rs`, `apps/atoll/tests/cpu.rs`, `apps/flythrough/Cargo.toml`, `apps/flythrough/src/{cli/run_mode.rs,cli/outdoor.rs,setup.rs}`, `scripts/check-determinism.mjs`
+- **Files touched:** `Cargo.toml`, `apps/atoll/Cargo.toml`, `apps/atoll/assets/materials.txt`, `apps/atoll/src/{lib,bathymetry,preview}.rs`, `apps/atoll/tests/cpu.rs`, `apps/flythrough/Cargo.toml`, `apps/flythrough/src/{cli/run_mode.rs,cli/outdoor.rs,atoll.rs,setup.rs}`, `scripts/check-determinism.mjs` (`"apps/atoll/"`)
 - **Done when:** `apps/atoll/assets/materials.txt` defines dry/wet coral sand, reef limestone, clear tropical `LIQUID` sea-water, palm bark, sun/shade fronds, littoral scrub and `5` muted-natural coral/sponge carbonate rows; `apps/atoll/tests/cpu.rs` (`< 2 s`) verifies `SEA_LEVEL_Z == 0`, shallow lagoon depths (`10..=50` voxels = `1–5 m`), barrier-reef drop-off into `200..=400`-voxel (`20–40 m`) pelagic shelf reaching all `4` outer `1 km` horizons, exact shared-corner `u8` agreement on `AtollSource::water_tint` across `1.64 km` (`+-256` chunks), `chunk`/`column`/`halo` voxel equality, `coarse_chunk` (`1..3`) calling `chunk` `0` times with `> 90 %` `ClipFill::Uniform` on pelagic air/water chunks, non-empty `preview` bathymetry/water-tint/slice PNGs, and a pinned 1-thread vs 4-thread hash vector; `check-determinism.mjs` exits `0`.
 
 ### Phase 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots
@@ -37,20 +37,20 @@ We build `apps/atoll` as a consumer-style demo crate on `svet-world` (`GradientN
 ### Phase 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal
 - **Owner skill:** dev
 - **What:** Complete `flythrough --source beach` (`--shot shore|lagoon|reef|overlook`, `open_sky`, `streams`, `mist_level_z = 1.0`, `top_span = 0.0` so `key_light_sweep` skips flat `1 km` ocean horizon sweeps, in-process source cycling), flood beach digs at `z <= SEA_LEVEL_Z` with `water`, add `gpu_atoll` lavapipe tests, and rehearse `live/session1.sh`.
-- **Files touched:** `apps/flythrough/src/{cli/mod.rs,cli/outdoor.rs,cli/parse.rs,cli/run_mode.rs,cli/settings.rs,setup.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/tests/{determinism,far_field_source,gpu_atoll}.rs`, `docs/flythrough.md`, `docs/plans/logs/0183.md`
+- **Files touched:** `apps/flythrough/src/{cli/mod.rs,cli/outdoor.rs,cli/parse.rs,cli/run_mode.rs,cli/settings.rs,atoll.rs,setup.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/tests/cpu/{determinism,far_field_source}.rs`, `apps/flythrough/tests/gpu_atoll.rs`, `docs/flythrough.md`, `docs/plans/logs/0183.md`
 - **Done when:** `Args::top_span()` returns `0.0` on `RunMode::Beach` (`key_light_sweep` ocean horizon elevation `0`), `--check-args` accepts `--source beach --shot shore|lagoon|reef|overlook` (`+0` CLI flags), and `determinism.rs` + `scripts/build-guests.sh` native-vs-Wasm equality pass (`< 3 s`); a shoreline capsule dig across a dry sandbar (`z` spanning `SEA_LEVEL_Z - 6 ..= SEA_LEVEL_Z + 4`) steps past surface `water`, carves sand, and hydrostatically floods carved voxels at `z <= SEA_LEVEL_Z` with `water` while leaving `z > SEA_LEVEL_Z` as `AIR` (exact `EditResult` counts and `--save`/`--replay` round-trip, `< 2 s`); in `gpu_atoll` (`< 9 s` on lavapipe; RTX per-phase), `shore` renders palms, turquoise lagoon refraction and continuous `level 1..3` ocean reflections to `1 km` (`far_vs_near` waterline seam luma step `<= 0.04` across `switch_t[0]`), `reef` renders the submerged coral arch and Snell's window with `0` `NaN`/`Inf` pixels, and `rehearse-window.mjs` logs the sheet and `live/session1.sh`.
 
 ### Phase 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging
 - **Owner skill:** human
-- **What:** Run `live/session1.sh` on Linux across `--source beach` shots `shore` (noon `12:00` and sunset `17:30`), `lagoon`, `reef` and `overlook`, cycling `F4` profiles (`Floor`, `Rich`, `Portable`) and digging a flooded tidal channel through a sandbar.
+- **What:** Run `live/session1.sh` on Linux across `--source beach` shots `shore` (noon `12:00` and sunset `17:30`), `lagoon` (including `--walk` wading), `reef` and `overlook` across `Floor` and `Rich`, and dig a flooded tidal channel through a sandbar.
 - **Files touched:** `docs/plans/logs/0183.md`
 - **Done when:** The owner confirms `shore` noon/sunset wave reflections and sun glint out to the `1 km` open-ocean horizon, `reef` submerged coral arch readability and Snell's window framing, `overlook` turquoise-lagoon-to-cobalt-pelagic `1 km` transition and palm/sea-stack proportions, and live hydrostatic flooding when digging a tidal channel across a sandbar.
 
 ### Phase 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 visual tuning, bless `gpu_atoll_golden` (`shore`, `reef`, `overlook`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and record 2-pair RTX 3080 (`Floor`, `Rich`) plus RADV RENOIR night-queue (`Portable`) ocean frame-time, streaming and VRAM readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md`.
-- **Files touched:** `apps/flythrough/tests/gpu_atoll_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/development.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/nfr/05-streaming.md`, `docs/plans/logs/0183.md`
-- **Done when:** `gpu_atoll_golden` passes at `0.0000 %` pixel diff on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe (`< 9 s` per test); workspace gate and `ci-cheap.mjs` exit `0`; RTX 3080 1080p `--source beach --shot shore --settle-far` holds `Floor` `<= 16.6 ms` and `Rich` `<= 16.6 ms` with `1 km` clip fill `<= 10 s` and far VRAM `<= 0.72 GB` (plus one RADV RENOIR `Portable` 720p night-queue batch logged `<= 33.3 ms` settled wall p50).
+- **What:** Apply any Phase 4 visual tuning, bless `gpu_atoll_golden` (`shore`, `reef`, `overlook`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and record 2-pair RTX 3080 (`Floor`, `Rich`) ocean frame-time, streaming and VRAM readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md`.
+- **Files touched:** `apps/flythrough/tests/gpu_atoll_golden.rs`, `apps/flythrough/tests/golden/`, `docs/development.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/nfr/05-streaming.md`, `docs/plans/logs/0183.md`
+- **Done when:** `gpu_atoll_golden` passes at `0.0000 %` pixel diff on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe (`< 9 s` per test); workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 1080p `--source beach --shot shore --settle-far` holds `Floor` `<= 16.6 ms` and `Rich` `<= 16.6 ms` with `1 km` clip fill `<= 10 s` and far VRAM `<= 0.72 GB`.
 
 ## Data shapes
 
@@ -69,7 +69,7 @@ pub struct BathymetryColumn {
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Frame (`Floor` 1080p `<= 16.6 ms`, `Rich` 1080p `<= 16.6 ms` on RTX 3080 Laptop; `Portable` 720p `<= 33.3 ms` on RADV RENOIR):** `shore` and `overlook` cover `60–80 %` of the viewport with `LIQUID` (roughly `2x` `ruins --shot lake`), stressing `liquid.wgsl` `CoarseTrace` / `FullTrace` while flat ocean `far_mesh` cuts primary raster work; verified via 2-pair ABBA `PassTimer` timestamps on RTX 3080 (`Floor`, `Rich`) and one RADV RENOIR `Portable` 720p night-queue batch.
+- **`docs/nfr.md` §2 Frame (`Floor` 1080p `<= 16.6 ms`, `Rich` 1080p `<= 16.6 ms` on RTX 3080 Laptop under `ADR-0136`):** `shore` and `overlook` cover `60–80 %` of the viewport with `LIQUID` (roughly `2x` `ruins --shot lake`), stressing `liquid.wgsl` `CoarseTrace` / `FullTrace` while flat ocean `far_mesh` cuts primary raster work; verified via 2-pair ABBA `PassTimer` timestamps on RTX 3080 (`Floor`, `Rich`).
 - **`docs/nfr.md` §3 Memory (`<= 3.0 GB` world VRAM, `<= 0.72 GB` far VRAM, `<= 1.5 GB` misc VRAM, `<= 4.0 GB` RAM):** Reuses [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s lazy `32 B/px` liquid targets (`+0 B` extra frame targets) and `1.64 km` `water_tints` buffer; shared `(Arc<Prefab>, Rot)` palm, scrub and coral item tables ([Plan 0160](done/0160-stamped-castle-far-field-and-shared-prefabs.md)) stay `< 25 MiB` RAM, and uniform pelagic clip chunks keep live far quads well below `ruins` and `outdoor` (`<< 0.72 GB`).
 - **`docs/nfr.md` §5 Streaming & §7 Startup (`< 3.0 s` warm first frame, `1 km` clip rings `<= 1.28 / 2.56 / 5.12 s` RTX):** `O(1)` pull-evaluated bathymetry with zero region-tile erosion and `top_span = 0.0` (`key_light_sweep` ocean horizon elevation `0`) lets pelagic air/deep-water chunks early-out in `< 0.01 ms`, targeting `< 2.0 s` warm first frame and `< 5.0 s` full `1 km` ocean horizon fill on RTX 3080.
 
@@ -84,7 +84,7 @@ pub struct BathymetryColumn {
 
 - **Aquatic and amphibious entity rigs:** Fish schools, reef sharks, sea turtles and beach crabs belong to follow-on `svet-entity` / `svet-sim` aquatic locomotion plans (`M8`), which will use `--source beach` (`lagoon` and `reef`) as their primary open-water testbed.
 - **Shore surf foam and Water 2 wave flow:** Breaking surf foam, swash run-up, shallow wave shoaling and interactive wake/ripple rings belong to Water 2 (`docs/backlog/look-and-light.md`), which will use `--source beach` (`shore`) as its primary coastal testbed.
-- **Archimedes boat and driftwood buoyancy (`Physics 6`):** Displaced-voxel rigid-body buoyancy, floating driftwood props and boats belong to `svet-physics` Slice 6 ([ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md), [ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) in `docs/backlog/world-and-streaming.md`), which will use `--source beach` as its open-water buoyancy testbed.
+- **Archimedes boat and driftwood buoyancy (`Plan 0184`):** Fixed-point rigid-body buoyancy, hydrodynamic drag and shallow-water waves are built in [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), which uses `--source beach` alongside `ruins --shot lake` as its coastal testbed.
 - **Clip octaves past `1 km` (`CLIP_LEVELS > 3`) or underwater caustics:** Tracked in `docs/backlog/world-and-streaming.md` and `docs/backlog/look-and-light.md`.
 
 ## What this removes
@@ -113,7 +113,7 @@ pub struct BathymetryColumn {
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/atoll` + `RunMode::Beach` in `apps/flythrough` + optional hydrostatic sea-level flood in `flythrough-logic`)
-- **Budget readings:** `docs/nfr.md` §2 (`hit`, `far raster`, `liquid`, wall p50 on `shore`/`overlook`), §3 (world/far/frame VRAM & palm/coral prefab RAM) and §5 (`1 km` ocean clip-ring fill times) on RTX 3080 Laptop (`Floor`, `Rich`) and RADV RENOIR (`Portable` night queue)
+- **Budget readings:** `docs/nfr.md` §2 (`hit`, `far raster`, `liquid`, wall p50 on `shore`/`overlook`), §3 (world/far/frame VRAM & palm/coral prefab RAM) and §5 (`1 km` ocean clip-ring fill times) on RTX 3080 Laptop (`Floor`, `Rich`)
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 

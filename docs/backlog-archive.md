@@ -6,6 +6,122 @@ under it. **Nothing is picked up from here directly:** an idea that becomes want
 to the backlog first, as a new dated entry that names this file. Links inside the entries are
 relative to `docs/`, as in the backlog.
 
+## Archived 2026-12-25 (backlog review)
+
+The review is [`reviews/2026-12-25-weekly.md`](reviews/2026-12-25-weekly.md).
+
+### Next up
+
+#### Mid-distance far cells read as cubes on the plateau after the fill (owner, window 0139a, 2026-12-13)
+
+After a 2 km jump and fast flight (`owner-stills/plan-0139/0139a-far-cubes.png`), mid-distance plateau terrain showed single `40 cm` (level 2) or stand-in `80 cm` (level 3) cells as visible cubes ("acceptable if not an easy fix").
+
+*Archived 2026-12-25: owner noted acceptable if non-trivial; six subsequent far-field/look windows (`0142`, `0154`, `0156`, `0159`, `0161`, `0185`) and `0146`'s 4K takes never raised plateau cubes again.*
+
+### Look and light
+
+#### Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp, evaluated at half-res (`2x2`) with a `3x3` depth-weighted bilateral upsample.
+
+*Archived 2026-12-25: conditional teardown note; canyon windows (`0154`, `0156`, `0185`, `0146`) passed without requesting screen-space far AO, and ten approved GPU look plans sit ahead of it.*
+
+#### The exposure at a pit's mouth, and how dug interiors should look (owner, 2026-11-20, 2026-12-04)
+
+Looking down a freshly dug forest pit (`2026-11-27-pit-mouth-exposure.png`), auto-exposure brightened upper tunnel walls around a dark bottom; since `2026-12-04`, [ADR-0033](adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md) uses partial (`0.5`) eye compensation.
+
+*Archived 2026-12-25: superseded by `ADR-0033` partial (`0.5`) eye compensation; unraised across `0165`, `0034` and `0146` dig sessions.*
+
+#### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26, 2026-12-06)
+
+Seen at 20 m above the sunset forest (`logs/0093.md` candidate 9) and over the carved canyon horizon (`logs/0123.md`), unattributed between residency edge, far-normal band and sky horizon term.
+
+*Archived 2026-12-25: pre-`0153`/`0156`/`1fed2dce` symptom; `far_sky_horizon`, unified 3D sun walk + static `Rg32Uint` far normals, and below-horizon far haze replaced horizon shading, with no band in `v0.100.0` canopy shots or 4K takes.*
+
+#### Mip exposure at a chunk face (Plan 0113 Phase 4, 2026-12-01)
+
+`Half` mip downsampling checks air exposure within its own chunk only, so a 1-voxel surface decoration (`moss`, `snow`, `sand`) lying exactly on a `64`-voxel chunk boundary (`z = 64 * k`) falls back to the underlying rock majority at LOD mips.
+
+*Archived 2026-12-25: no `6.4 m` mip seam observed on screen, `Tier::LodOnly` is empty on far-field worlds, and [Plan 0036](plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) snow cover is shader-side cosmetic state ([ADR-0031](adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md)).*
+
+#### The fired lights' grain: list lights' visibility on a running mean (2026-11-18)
+
+Shooting moving dynamic flares (`1`–`6`) in dark caves produces `25–28` levels p99 wall grain in flight because `LIGHTING_LIGHTS_CHANGED` bypasses history on moving list lights ([ADR-0082](adrs/0082-the-light-pass-keeps-no-screen-history-by-default-and-reads-smooth-sources-to-the-mid-range.md)).
+
+*Archived 2026-12-25: conditional 5-week-old note; `Plan 0058` met the first consumer's flare requirement with no shimmer raised in owner windows.*
+
+#### Darker scenes, and light intensity varied by seed (2026-11-15)
+
+Seeded per-light intensity variation across non-cave test scenes ([ADR-0044](adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md)), parked behind Plan 0126's ore beacons (done) and the Windows swapchain/display brightness check.
+
+*Archived 2026-12-25: `Plan 0126` shipped seeded cave ore brightness variety; remaining non-cave light variation has no consumer or milestone use.*
+
+#### More than sixteen lights: a world-space light grid (2026-11-10)
+
+`ADR-0044` caps analytic list lights at `MAX_LIGHTS = 16`, with hysteretic top-16 importance selection or a camera-centered world-space cell bitmask grid proposed for dozens of dynamic lights.
+
+*Archived 2026-12-25: first consumer targets dark scenes with few dynamic lights, while `bake::Store` handles arbitrary voxel emitters without a 16-light cap.*
+
+### Performance and the frame
+
+#### Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16, updated 2026-12-19)
+
+Post-0143/0144/0149 RENOIR night batch (`f42e3c63`, `Portable` `1280x720 --settle-far --frames 600`, uncapped): settled wall p50 met `33.3 ms` in forest (`25.17 ms`) and ruins (`22.79 ms`), while forest tier-2 `in view` refinement read `36.65 ms` (and `39.05 ms` after `Plan 0155`'s temporary `SkyLuts::shaft`).
+
+*Archived 2026-12-25: retired by [ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md), which restricts frame-time gates to discrete baseline GPUs and keeps `Profile::Portable` purely as a low-VRAM / 720p data preset.*
+
+#### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
+
+`svet-world` `stream/workers.rs::load_lod` generates `Tier::LodOnly` chunks (`r_full 16..r_lod 24`) at full `64^3` detail before downsampling instead of sampling `WorldSource::coarse_chunk` at level 1.
+
+*Archived 2026-12-25: `Tier::LodOnly` is `0` chunks whenever `far_field` is on, and `cave` has no coarse heightfield path.*
+
+#### Frame ledger refresh and worker refocus (2026-11-10, 2026-12-02)
+
+Refreshing `docs/nfr/02-frame-budget.md`'s old `2026-10-31` scenario table and evaluating `svet-world` worker-side residency refocus (`Plan 0117`).
+
+*Archived 2026-12-25: `02-frame-budget.md` already retired the `2026-10-31` table, `Plan 0151` moved `commit_residency` outside `world.store.write_lock()`, and fresh `2026-12-25` uncapped NFR §2 standings are filed.*
+
+### Tooling, tests and process
+
+#### Per-job reserve-to-retire profiler spans (2026-11-19)
+
+Recording `job_id`, `reserve_frame` and `retire_frame` spans across streaming and bake workers in `svet_runtime::profiler` plus a late-retired jobs/s HUD counter.
+
+*Archived 2026-12-25: conditional diagnostic note unneeded across Plans `0091`, `0151`, `0161`, `0171` and `0186`.*
+
+#### Typed protocol command line in the bare `flythrough` window (2026-12-02, 2026-12-12)
+
+Adding `winit` `KeyEvent::text` slash/protocol command typing inside bare `flythrough` without opening `svet-editor`.
+
+*Archived 2026-12-25: conditional note superseded by `svet-editor`'s `Console` tab ([Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md)).*
+
+### Close-review leftovers
+
+#### Plan 0133 — Bimodal hills `in view` wait frame count (`353` vs `1254` frames) (2026-12-13)
+
+Unexplained two-valued drain tail observed once on outdoor hills (`docs/nfr/02-frame-budget.md`) prior to Plans `0145`, `0151`, `0161` and `0168`.
+
+*Archived 2026-12-25: unreproduced pre-audit drain-tail observation; active bake feed throughput stays tracked in `backlog/performance-and-frame.md`.*
+
+#### Plan 0130 — `check-determinism.mjs` struct-qualified `HashMap` field check (2026-12-04)
+
+Qualify `RandomState` map field checks by owning struct name when `check-determinism.mjs` next adds a map rule.
+
+*Archived 2026-12-25: conditional on adding new map exceptions to `check-determinism.mjs`; untouched through `Plan 0168`'s gate hardening.*
+
+#### Plan 0128 — Gate tests near `10 s` & `TURN_EYE` pose assertion (2026-12-04)
+
+Watch `primary_golden_shows_the_carve` (`9.76 s`) and `a_piece_reads_what_the_whole_world_reads` (`9.54 s`) on lavapipe, cache `castle` test builds if `quick` times out, and assert `TURN_EYE` framing invariants in `the_forest_after_a_turn`.
+
+*Archived 2026-12-25: `Plan 0147` (`PipelineCache` + lazy pipelines) and `Plans 0150`/`0160`/`0191` (`castle` CSR + `0 ms` `Turned` placements + bit-plane `Prefab`) resolved the lavapipe and `castle` timing margins.*
+
+#### Plan 0124 & Plan 0115 — LOD-only decoration skip and `--vines` default flip (2026-12-05, 2026-12-08)
+
+Add a `WorldSource` hook letting `Tier::LodOnly` skip `Vined` decoration and re-test `--vines` against the switched pre-roll wall-time bar; move `vegetation_floor.png` closer to a clump on its next re-bless.
+
+*Archived 2026-12-25: `Tier::LodOnly` is unused (`r_lod == r_full`) on far-field worlds, and [Plan 0174](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) supersedes world-voxel `--vines` with zero-halo cosmetic GPU sub-voxel hanging vines.*
+
 ## Archived 2026-12-24 (backlog review)
 
 ### Look and light
@@ -630,7 +746,7 @@ Oklab palette. Ours import `.vox` only (`svet-assets`). **What it takes:** a mes
 or OBJ) to a prefab at a chosen detail, offline, deterministic; a dependency, so an ADR. Pairs
 with the castle and ruins scenes. **Pick up** when a scene asks for props we cannot draw in `.vox`.
 
-*Archived 2026-12-03: no scene asks for props `.vox` cannot draw.*
+*Archived 2026-12-03: no scene asks for props `.vox` cannot draw. (Promoted back to `backlog/later-apps.md` under `Heightmap and glTF/OBJ mesh import and export in svet-assets` on 2026-12-19 / 2026-12-25.)*
 
 #### Flames made of real voxels (Archreon, 2026-12-01)
 

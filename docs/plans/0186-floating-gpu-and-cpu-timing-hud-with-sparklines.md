@@ -4,7 +4,7 @@
 > **Created:** 2026-12-22
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0126, ADR-0124, ADR-0115, ADR-0099
-> **Runs:** Tools lane, after Plan 0171
+> **Runs:** Tools lane, after Plan 0171 and Plan 0189 (`apps/editor/src/app.rs` split & `flight-trace` gating)
 
 ## TL;DR
 
@@ -27,7 +27,7 @@ We extend `svet_runtime::profiler` with a fixed-size `CpuStages` struct and sing
 ### Phase 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor`
 - **Owner skill:** dev
 - **What:** Build `apps/editor/src/ui/timing_hud.rs` with a bounded `120`-frame ring fed only while enabled (off by default, respecting `1 Hz` idle throttle when settled), rendering translucent bottom-left `GPU time` and bottom-right `CPU time` cards (`Stage | ms | History`) with collapsible `>` stage groups, color-coded filled area sparklines, `View -> Timing HUD` and top-right FPS pill toggles, and `pill_rects` hit protection.
-- **Files touched:** `apps/editor/src/ui/{mod,timing_hud}.rs`, `apps/editor/src/{chrome,app}.rs`, `apps/editor/tests/cpu/timing_hud.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/profiling.md`, `docs/flythrough.md`
+- **Files touched:** `apps/editor/src/ui/{mod,timing_hud}.rs`, `apps/editor/src/app/`, `apps/editor/src/{chrome,app}.rs` (kept `< 1,200` lines), `apps/editor/tests/cpu/timing_hud.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/profiling.md`, `docs/flythrough.md`
 - **Done when:** In `apps/editor/tests/cpu/timing_hud.rs` (`< 2 s`), enabling `Timing HUD` accumulates up to `120` synthetic `TimingSample`s, renders both corner cards with exact group sums matching `FRAME_PASSES` + `"egui"` (`Sky & Atmosphere`, `March & Far`, `Lighting & GI`, `FSR 2`, `Post & UI`, `Bake GPU`) and `CpuStages` (`Stream & Sync`, `Bake Queue`, `Prepare`, `Encode`, `Submit & Readback`, `Waiting`), expanding `>` reveals child rows, clicking either card never triggers viewport focus grab, `is_idle_throttled()` stays `true` when settled with the HUD visible, and disabling drops `latest_timing` calls to `0`; `apps/editor/tests/gpu_editor.rs` (`< 8 s` on lavapipe) renders a frame with `Timing HUD` on with zero validation errors and finite pixels.
 
 ### Phase 3: Owner Linux window on the floating Timing HUD and tabular readouts
@@ -72,13 +72,13 @@ pub struct TimingSample {
 }
 ```
 
-GPU card collapsible stage groups (summed from `gpu_passes` by name, matching `FRAME_PASSES` + `"egui"`):
+GPU card collapsible stage groups (summed from `gpu_passes` by resilient prefix/name rules so upcoming M10 passes sum into `Frame` without manual updates, matching `FRAME_PASSES` + `"egui"`):
 - `Frame` (sum of timed passes, grey)
-- `Sky & Atmosphere` (`sky transmittance`, `sky multiscatter`, `sky view`, `sky irradiance`, `sky aerial`)
-- `March & Far` (`far raster`, `hit`, `gradient`, `liquid`)
+- `Sky & Atmosphere` (`sky *`, `cloud *`, `froxel *`, `fall map`, `precip`, `lightning`)
+- `March & Far` (`far raster`, `hit`, `water wave`, `subvoxel *`, `liquid`)
 - `Lighting & GI` (`light`, `temporal`, `atrous`, `probes`, `gather`, `composite`)
-- `FSR 2` (`fsr2 input`, `fsr2 spd`, `fsr2 reconstruct`, `fsr2 depth clip`, `fsr2 lock`, `fsr2 accumulate`, `fsr2 rcas`, `fsr2 tone`)
-- `Post & UI` (`bloom threshold`, `bloom down`, `bloom up`, `exposure`, `egui`)
+- `FSR 2` (`fsr2 *`)
+- `Post & UI` (`bloom *`, `exposure`, `egui`, plus any unmatched pass under `Other`)
 - `Bake GPU` (`bake_gpu_ms`, shown when non-zero)
 
 CPU card collapsible stage groups (from `CpuStages` + `bake_ms`):

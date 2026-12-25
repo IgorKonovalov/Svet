@@ -47,7 +47,7 @@ contacts and surface states against a camera-centered **`0.2 m` GPU `FallMap`**:
    far `sky_aerial` haze.
 2. **Dirty-tile `0.2 m` `FallMap` (`fall_map.wgsl`):** Lazily allocated on active weather (`+0 B`
    when clear; `1 x 1` sentinel placeholder bound in `world_layout` slot `23`, lifting
-   `SAMPLED_TEXTURES_NEEDED` `20 -> 21` with `+0` storage buffers), two `1024 x 1024` `Rg32Float`
+   `SAMPLED_TEXTURES_NEEDED` by `+1` over the pre-plan baseline with `+0` storage buffers), two `1024 x 1024` `Rg32Float`
    maps (`16 MiB` total, `32 x 32` tiles of `32 x 32` texels = `6.4 m` chunk columns at `10 cm`,
    covering `204.8 m`) hold active and slant-rebuilding heights. Each texel traces downward along
    quantized wind slant `d = normalize(s_x, s_y, -1)` (`s` in `1/8` steps, `|s| <= 0.625`) from
@@ -96,7 +96,7 @@ contacts and surface states against a camera-centered **`0.2 m` GPU `FallMap`**:
 
 ### Negative
 - Active weather allocates `16.00 MiB` (`2 x 1024^2` `Rg32Float`) and lifts
-  `SAMPLED_TEXTURES_NEEDED` from `20` to `21` (well within desktop Vulkan/Metal/DX12's `>= 128`).
+  `SAMPLED_TEXTURES_NEEDED` by `+1` (cumulative `<= 24` with `0173` and `0187`, well within desktop Vulkan/Metal/DX12's `>= 128`).
 - `FallMap` is a 2.5D height field along one quantized slant (`|s| <= 0.625`, `1/8` steps, 16-frame
   background swap on slant step) covering `204.8 m`; beyond `102.4 m` from the camera, surface
   cover falls back to surface normals (`sky_open = 1`).

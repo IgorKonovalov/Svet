@@ -19,7 +19,7 @@ As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-sour
 ### Phase 1: `apps/notre-dame` crate, Île de la Cité + Seine basin and `--source notre-dame` skeleton
 - **Owner skill:** dev
 - **What:** Create `apps/notre-dame` (`assets/materials.txt` Lutetian ashlar, cobblestone, quay stone, slate and Seine water rows) implementing integer `chunk`, `column`, `halo` and `coarse_chunk` for Île de la Cité, Parvis, Seine branches, four bridges and simplified Paris bank blocks; wire `--source notre-dame` (`0.05 m`, `r_full = 32` Floor+, `20` Portable) and `--shot parvis|quai|skyline`.
-- **Files touched:** `Cargo.toml`, `apps/notre-dame/Cargo.toml`, `apps/notre-dame/assets/materials.txt`, `apps/notre-dame/src/lib.rs`, `apps/notre-dame/src/island.rs`, `apps/notre-dame/src/shots.rs`, `apps/flythrough/Cargo.toml`, `apps/flythrough/src/cli/`, `apps/flythrough/src/setup.rs`, `apps/flythrough/src/scene.rs`, `scripts/check-determinism.mjs`
+- **Files touched:** `Cargo.toml`, `apps/notre-dame/Cargo.toml`, `apps/notre-dame/assets/materials.txt`, `apps/notre-dame/src/lib.rs`, `apps/notre-dame/src/island.rs`, `apps/notre-dame/src/shots.rs`, `apps/flythrough/Cargo.toml`, `apps/flythrough/src/cli/`, `apps/flythrough/src/{notre_dame,setup,scene}.rs`, `scripts/check-determinism.mjs`
 - **Done when:** `apps/notre-dame` tests (`< 2 s`) assert zero floating-point generation (`check-determinism.mjs` covers `apps/notre-dame`), `NotreDameSource::coarse_chunk` fills clip levels `1..3` across the `1.024 km` Île de la Cité span without calling `chunk`, and `flythrough --headless --source notre-dame --shot parvis --frames 8` renders river, Parvis and Paris bank horizons on lavapipe (`< 8 s`).
 
 ### Phase 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels
@@ -36,13 +36,13 @@ As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-sour
 
 ### Phase 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings
 - **Owner skill:** dev
-- **What:** Add `svet-sim` `0.05 m` walk tests from Parvis through West Portals to the high altar and up the North Tower spiral stair to the `46 m` chimera gallery, pin multi-thread chunk/clip hashes, and log RTX 3080 / RENOIR `r_full = 32` VRAM, RAM and startup readings.
+- **What:** Add `svet-sim` `0.05 m` walk tests from Parvis through West Portals to the high altar and up the North Tower spiral stair to the `46 m` chimera gallery, pin multi-thread chunk/clip hashes, and log RTX 3080 `r_full = 32` VRAM, RAM and startup readings.
 - **Files touched:** `apps/notre-dame/tests/cpu/walk.rs`, `apps/notre-dame/tests/cpu/determinism.rs`, `docs/plans/logs/0177.md`
-- **Done when:** `walk.rs` (`< 4 s`) walks a `ControllerSettings::for_voxel_size(0.05)` body from Parvis through all three West Portal thresholds to the crossing and climbs the tower stair to `z = 920` (`46 m`) with `embedded == false`; `determinism.rs` (`< 3 s`) matches 1-thread vs 4-thread chunk and clip hashes; and `docs/plans/logs/0177.md` confirms near mirror live `<= 3.0 GB`, far field `<= 0.72 GB`, and process RAM `<= 4.0 GB` on RTX 3080.
+- **Done when:** `walk.rs` (`< 4 s`) walks a `ControllerSettings::for_voxel_size(0.05)` body from Parvis through all three West Portal thresholds to the crossing and climbs the tower stair to `z = 920` (`46 m`) with `embedded == false`; `determinism.rs` (`< 3 s`) matches 1-thread vs 4-thread chunk and clip hashes; and `docs/plans/logs/0177.md` confirms near mirror live `<= 3.0 GB`, far field `<= 0.72 GB`, and process RAM `<= 4.0 GB` on RTX 3080 (`ci-cheap.mjs` `22/22`).
 
 ### Phase 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers
 - **Owner skill:** human
-- **What:** Fly and walk (`F5`) `--source notre-dame` on Linux across `parvis`, `nave`, `crossing`, `tribune`, `towers`, `quai` and `skyline` cycling `F4` profiles and sun times, judging `5 cm` stone scale, sexpartite rib vaults, flying buttresses and Seine island framing.
+- **What:** Fly and walk (`F5`) `--source notre-dame` on Linux across `parvis`, `nave`, `crossing`, `tribune`, `towers`, `quai` and `skyline` across `Floor` and `Rich` and sun times, judging `5 cm` stone scale, sexpartite rib vaults, flying buttresses and Seine island framing.
 - **Files touched:** `docs/plans/logs/0177.md`
 - **Done when:** The owner approves the `5 cm` architectural proportions, vault/buttress masonry, spiral stair walkability and `1.024 km` Île de la Cité horizon ahead of Slice 2.
 
@@ -62,7 +62,7 @@ pub struct BaySpec {
 ## Budgets
 
 - **`docs/nfr.md` §3 Memory (`<= 3.0 GB` world VRAM, `<= 0.72 GB` far VRAM, `<= 4.0 GB` RAM):** At `r_full = 32, r_lod = 32, h = 1` (`102.4 m` full `5 cm` radius, `window_side = 67`), `215,047` reserved `chunk_records` take `454.2 MB` and sparse shell `Full` bricks take `~300–450 MB` (`~0.8–0.9 GB` live `<= 3.0 GB`); `CLIP_LEVELS = 3` (`R_CLIP = 22`, `512 m` reach) keeps existing `~656 MB <= 0.72 GB` reserved far VRAM; resident chunks stay `~1.6–1.9 GB <= 4.0 GB` RAM (`Portable` uses `r_full = 20` = `64 m`).
-- **`docs/nfr.md` §2 Frame & §7 Startup:** Pull-evaluated per-bay AABB culling starts `--source notre-dame` warm in `< 3.0 s` on RTX 3080 and holds `Floor` 1080p `<= 16.6 ms` (`Portable` 720p `<= 33.3 ms` on RENOIR).
+- **`docs/nfr.md` §2 Frame & §7 Startup:** Pull-evaluated per-bay AABB culling starts `--source notre-dame` warm in `< 3.0 s` on RTX 3080 and holds `Floor` and `Rich` 1080p `<= 16.6 ms` (`ADR-0136`).
 
 ## Risks & open questions
 
@@ -101,7 +101,7 @@ pub struct BaySpec {
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/notre-dame` + `RunMode::NotreDame` in `apps/flythrough`)
-- **Budget readings:** `docs/nfr.md` §2 frame time, §3 `r_full = 32` mirror/far VRAM & RAM, §5 worker chunk throughput and §7 time-to-first-frame on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 frame time, §3 `r_full = 32` mirror/far VRAM & RAM, §5 worker chunk throughput and §7 time-to-first-frame on RTX 3080 Laptop and Ryzen 9 5900HS
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 5
 
