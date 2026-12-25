@@ -88,7 +88,7 @@ pub struct ScopeMeta {
 ### Notes
 
 - `apps/editor/src/app.rs` split to `811` lines (`app_viewport.rs`: `408` lines); `svet-tester` depends on `svet-runtime` only (no `flythrough`, `svet-audio`, or `gilrs`).
-- Pre-existing base-commit (`a7923d9f`) `docs/plans/README.md` rows 40-42 (`0189`/`0190`/`0191`) exceed the 320-byte index-row cap (`330`/`321`/`340` B), causing `check-index-rows.mjs` and `close-plan.test.mjs` to fail outside this lane's file boundary.
+- After merging `main` (`8983d600`, which trimmed `docs/plans/README.md` rows `0189`–`0191` and retired Plan 0090), dropped `apps/flythrough/tests/gpu_outdoor/defects.rs` (`the_dig_flash`) and verified `check-index-rows.mjs` + `node --test "scripts/*.test.mjs"` (`123/123`).
 
 ### Close triggers
 
