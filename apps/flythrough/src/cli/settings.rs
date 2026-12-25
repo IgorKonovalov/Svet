@@ -569,7 +569,7 @@ pub fn settings_lines_with(
         .zip(s.table())
         .map(|(row, (_, class, value))| {
             let src = format!("[{}]", layers.source_of(row.name).name());
-            match row.metres_text(s, profile, voxel_size) {
+            match row.meters_text(s, profile, voxel_size) {
                 Some(m) => format!(
                     "{:<width$}  {:7}  {:9}  {value}  [{m}]\n",
                     row.name,

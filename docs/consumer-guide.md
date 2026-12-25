@@ -330,6 +330,14 @@ What the game asks:
   Purkinje tint (ADR-0032); all default to `None` and reserve `+0 B` when off.
 - **Readbacks.** `Frame::read_rgba8` reads the frame's image; the others (any texture, pass
   timers, statistics) live in `svet_render::debug`.
+- **Render settings and consumer serialization (ADR-0055, ADR-0058).** `svet-render` exposes
+  `RenderSettings`, its five named presets (`Profile::ALL`: `Floor`, `Portable`, `Performance`,
+  `High`, `Rich`), and `RenderSettings::FIELDS` (each leaf name and `ApplyClass`: `Live`,
+  `Settle`, `Rebuild`), while keeping `serde` and file formats out of the engine crate. A game or
+  app serializes the struct itself — `apps/flythrough/src/settings_file/` shows the reference
+  pattern, pinning `serde` and `toml` in the app only and layering `profile < file < flags <
+  window` over a 1:1 field table against `RenderSettings::FIELDS` with line-numbered warnings on
+  unknown, mistyped or out-of-range keys and atomic `.tmp`-rename delta saves.
 
 ## Movement
 

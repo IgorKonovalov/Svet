@@ -77,15 +77,19 @@ pub struct Layers {
 |---|---|---|
 | 1: App-side `FIELDS` table, `Layers`, `inspect/tree.rs` join & `--settings` metres | dev | done |
 | 2: Per-OS `settings.toml` path, `SVET_CONFIG`, warnings & `save`/`reset` | dev | done |
-| 3: Consumer guide note, `flythrough.md` sync & gates | dev | not started |
+| 3: Consumer guide note, `flythrough.md` sync & gates | dev | done |
 
 ### Notes
+
+- Kept `serde = "=1.0.229"` and `toml = "=1.1.8"` scoped to `apps/flythrough` only (`cargo tree -i toml` lists zero `crates/*` packages; `cargo deny check` clean).
+- Used American `meters` on Rust identifiers (`chunks_to_meters`, `voxels_to_meters`, `entry_meters`, `meters_text`) to pass `check-spelling.mjs` while keeping metric `[metres]` / `m` display annotations.
+- Verified CPU-only / 2-thread cap (`lane-run.sh 2 6G`, zero GPU / zero lavapipe per gaming-mode rules): `cargo fmt --all --check`, `cargo clippy -p flythrough --lib --bins --test cpu -- -D warnings`, `cargo check -p svet-editor`, `cargo nextest run -p flythrough --lib --test cpu` (`settings_file` 7/7 in 0.034 s; targeted 44/44 + 112/112 pass), `cargo deny check`, `check-budgets.mjs` (`+0` flags / `+0` rows), and `node scripts/ci-cheap.mjs --jobs 1` (`22/22`).
 
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/flythrough` TOML settings file, `SVET_CONFIG`, `settings save`/`reset`)
-- **Budget readings:** `cargo deny check` clean, `check-budgets.mjs` `+0` delta
-- **Tip check:** pending
+- **Budget readings:** `cargo deny check` clean, `check-budgets.mjs` `+0` delta (`156/162` flythrough flags, `62/71` render settings rows, `12/12` Lighting fields, `11/11` AutoExposure fields), `0.00 ms` steady-state frame cost, `+0 B` VRAM
+- **Tip check:** CPU-only gates + `ci-cheap.mjs` (`22/22`) exit 0 (full GPU/lavapipe gate deferred out of gaming mode)
 - **Outstanding `human` phases:** none
 
 ## Followups

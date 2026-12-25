@@ -113,7 +113,7 @@ fn layers_enforce_profile_file_flag_window_precedence() {
 /// Metric distance formatting (`102 m full, 154 m lod` at `Floor`, `1024 m` far limit) and
 /// `[source]` tags match across `--settings` and `inspect::tree`.
 #[test]
-fn settings_and_tree_share_metres_and_source_annotations() {
+fn settings_and_tree_share_meters_and_source_annotations() {
     let floor = RenderSettings::profile(Profile::Floor);
     let mut layers = Layers::default();
     layers.set_edit(Layer::File, "bloom_levels", "5").unwrap();
@@ -163,7 +163,7 @@ fn settings_and_tree_share_metres_and_source_annotations() {
     assert_eq!(tree::entry_source("bloom", &layers), Some(Source::File));
     assert_eq!(tree::entry_source("aerial", &layers), Some(Source::Flag));
     assert_eq!(
-        tree::entry_metres("far field", &s, Profile::Floor, vs).as_deref(),
+        tree::entry_meters("far field", &s, Profile::Floor, vs).as_deref(),
         Some("1024 m far limit")
     );
 
@@ -183,7 +183,7 @@ fn settings_and_tree_share_metres_and_source_annotations() {
     let ff_cols: Vec<&str> = ff_row.split('\t').collect();
     let expected_ff = format!(
         "[{} m]",
-        flythrough::settings_file::chunks_to_metres(
+        flythrough::settings_file::chunks_to_meters(
             s.bake.full_first.expect("floor full_first"),
             vs
         )

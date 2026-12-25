@@ -4,7 +4,7 @@
 //! value kind, optional CLI flag and menu label, metric distance annotator, and validating
 //! getters/setters. Both `--settings` and `inspect::tree` read this single table.
 
-use super::{chunks_to_metres, far_limit_m, voxels_to_metres};
+use super::{chunks_to_meters, far_limit_m, voxels_to_meters};
 use crate::cli::{parse_far_normal, parse_residency};
 use std::str::FromStr;
 use svet_render::{
@@ -37,7 +37,7 @@ pub enum FieldKind {
 }
 
 /// Optional metric distance formatter for a [`FieldRow`].
-pub type MetresFn = fn(&RenderSettings, Profile, f32) -> Option<String>;
+pub type MetersFn = fn(&RenderSettings, Profile, f32) -> Option<String>;
 
 /// One row of the app-side table over [`RenderSettings::FIELDS`].
 pub struct FieldRow {
@@ -60,7 +60,7 @@ pub struct FieldRow {
     /// Parses and validates a [`toml::Value`] into `s`.
     pub from_toml: fn(&mut RenderSettings, &toml::Value) -> Result<(), String>,
     /// Optional metric distance annotation at `(settings, profile, voxel_size)`.
-    pub metres: Option<MetresFn>,
+    pub meters: Option<MetersFn>,
 }
 
 impl FieldRow {
@@ -73,13 +73,13 @@ impl FieldRow {
     }
 
     /// Metric distance annotation for `self` at `(s, profile, voxel_size)`, if applicable.
-    pub fn metres_text(
+    pub fn meters_text(
         &self,
         s: &RenderSettings,
         profile: Profile,
         voxel_size: f32,
     ) -> Option<String> {
-        self.metres.and_then(|f| f(s, profile, voxel_size))
+        self.meters.and_then(|f| f(s, profile, voxel_size))
     }
 
     const fn with_flag(mut self, flag: &'static str) -> Self {
@@ -92,8 +92,8 @@ impl FieldRow {
         self
     }
 
-    const fn with_metres(mut self, f: MetresFn) -> Self {
-        self.metres = Some(f);
+    const fn with_meters(mut self, f: MetersFn) -> Self {
+        self.meters = Some(f);
         self
     }
 }
@@ -496,34 +496,34 @@ fn parse_mark_colors(s: &str) -> Result<[[f32; 3]; 2], String> {
 // --- Metric distance formatters ---
 
 fn m_lamp_reach(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
-    Some(voxels_to_metres(s.lighting.lamp_reach, vs))
+    Some(voxels_to_meters(s.lighting.lamp_reach, vs))
 }
 fn m_drift_cell(s: &RenderSettings, _: Profile, _: f32) -> Option<String> {
     Some(format!("{} m", s.color.drift_cell_m.round() as i64))
 }
 fn m_lod_r_full(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
-    Some(format!("{} m full", chunks_to_metres(s.lod.r_full, vs)))
+    Some(format!("{} m full", chunks_to_meters(s.lod.r_full, vs)))
 }
 fn m_probe_spacing(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
-    Some(voxels_to_metres(s.probe_spacing as f32, vs))
+    Some(voxels_to_meters(s.probe_spacing as f32, vs))
 }
 fn m_bake_near(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
-    Some(format!("{} m", chunks_to_metres(s.bake.near, vs)))
+    Some(format!("{} m", chunks_to_meters(s.bake.near, vs)))
 }
 fn m_bake_full_first(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
     s.bake
         .full_first
-        .map(|r| format!("{} m", chunks_to_metres(r, vs)))
+        .map(|r| format!("{} m", chunks_to_meters(r, vs)))
 }
 fn m_light_radius(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
-    Some(format!("{} m", chunks_to_metres(s.build.light_radius, vs)))
+    Some(format!("{} m", chunks_to_meters(s.build.light_radius, vs)))
 }
 fn m_residency(s: &RenderSettings, _: Profile, vs: f32) -> Option<String> {
     let r = s.build.residency;
     Some(format!(
         "{} m full, {} m lod",
-        chunks_to_metres(r.r_full, vs),
-        chunks_to_metres(r.r_lod, vs)
+        chunks_to_meters(r.r_full, vs),
+        chunks_to_meters(r.r_lod, vs)
     ))
 }
 fn m_far_draw(s: &RenderSettings, p: Profile, vs: f32) -> Option<String> {
@@ -549,7 +549,7 @@ macro_rules! bool_row {
             set: |s, v| { s.$($f).+ = parse_bool_str(v)?; Ok(()) },
             to_toml: |s| toml::Value::Boolean(s.$($f).+),
             from_toml: |s, v| { s.$($f).+ = expect_bool(v)?; Ok(()) },
-            metres: None,
+            meters: None,
         }
     };
 }
@@ -566,7 +566,7 @@ macro_rules! int_row {
             set: |s, v| { s.$($f).+ = parse_int_str(v, $min, $max)? as $ty; Ok(()) },
             to_toml: |s| toml::Value::Integer(s.$($f).+ as i64),
             from_toml: |s, v| { s.$($f).+ = expect_int(v, $min, $max)? as $ty; Ok(()) },
-            metres: None,
+            meters: None,
         }
     };
 }
@@ -583,7 +583,7 @@ macro_rules! float_row {
             set: |s, v| { s.$($f).+ = parse_float_str(v, $min, $max)?; Ok(()) },
             to_toml: |s| toml::Value::Float(f64::from(s.$($f).+)),
             from_toml: |s, v| { s.$($f).+ = expect_float(v, $min, $max)?; Ok(()) },
-            metres: None,
+            meters: None,
         }
     };
 }
@@ -610,7 +610,7 @@ macro_rules! choice_row {
                 })?;
                 Ok(())
             },
-            metres: None,
+            meters: None,
         }
     };
 }
@@ -636,7 +636,7 @@ macro_rules! opt_int_row {
                 s.$($f).+ = parse_opt_int_toml(v, $min, $max)?.map(|n| n as $ty);
                 Ok(())
             },
-            metres: None,
+            meters: None,
         }
     };
 }
@@ -653,7 +653,7 @@ macro_rules! text_row {
             set: |s, v| { s.$($f).+ = ($parse)(v)?; Ok(()) },
             to_toml: |s| toml::Value::String(($fmt)(s.$($f).+)),
             from_toml: |s, v| { s.$($f).+ = ($parse)(expect_str(v, $syntax)?)?; Ok(()) },
-            metres: None,
+            meters: None,
         }
     };
 }
@@ -679,7 +679,7 @@ pub static FIELDS: &[FieldRow] = &[
             s.lighting.exposure = parse_exposure_toml(v)?;
             Ok(())
         },
-        metres: None,
+        meters: None,
     },
     choice_row!(
         "lighting.tone_map",
@@ -720,7 +720,7 @@ pub static FIELDS: &[FieldRow] = &[
         4096.0,
         lighting.lamp_reach
     )
-    .with_metres(m_lamp_reach),
+    .with_meters(m_lamp_reach),
     float_row!(
         "lighting.probe_move_blend",
         Live,
@@ -805,7 +805,7 @@ pub static FIELDS: &[FieldRow] = &[
         color.drift_cell_m
     )
     .with_flag("--color-drift-cell")
-    .with_metres(m_drift_cell),
+    .with_meters(m_drift_cell),
     bool_row!("color.drift_octave", Live, color.drift_octave)
         .with_flag("--color-drift-octave")
         .with_menu("drift octave"),
@@ -831,7 +831,7 @@ pub static FIELDS: &[FieldRow] = &[
         color.grain_cells
     )
     .with_flag("--color-grain-cells"),
-    int_row!("lod.r_full", Live, i32, 1, 128, lod.r_full).with_metres(m_lod_r_full),
+    int_row!("lod.r_full", Live, i32, 1, 128, lod.r_full).with_meters(m_lod_r_full),
     choice_row!(
         "scale",
         Settle,
@@ -878,7 +878,7 @@ pub static FIELDS: &[FieldRow] = &[
     int_row!("light_cap", Live, u32, 1, MAX_LIGHTS, light_cap),
     int_row!("probe_spacing", Live, u32, 4, 64, probe_spacing)
         .with_flag("--probe-spacing")
-        .with_metres(m_probe_spacing),
+        .with_meters(m_probe_spacing),
     choice_row!(
         "missing_light",
         Live,
@@ -909,7 +909,7 @@ pub static FIELDS: &[FieldRow] = &[
     .with_flag("--coarse"),
     int_row!("bake.near", Live, i32, 0, 8, bake.near)
         .with_flag("--near")
-        .with_metres(m_bake_near),
+        .with_meters(m_bake_near),
     opt_int_row!(
         "bake.full_first",
         Live,
@@ -922,7 +922,7 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--full-first")
     .with_menu("full-first")
-    .with_metres(m_bake_full_first),
+    .with_meters(m_bake_full_first),
     choice_row!(
         "bake.reach",
         Live,
@@ -988,7 +988,7 @@ pub static FIELDS: &[FieldRow] = &[
         build.light_radius
     )
     .with_flag("--light-radius")
-    .with_metres(m_light_radius),
+    .with_meters(m_light_radius),
     int_row!(
         "build.light_sync_samples",
         Rebuild,
@@ -1023,7 +1023,7 @@ pub static FIELDS: &[FieldRow] = &[
             s.build.sync_budget_time = parse_sync_time_toml(v)?;
             Ok(())
         },
-        metres: None,
+        meters: None,
     },
     text_row!(
         "build.residency",
@@ -1034,7 +1034,7 @@ pub static FIELDS: &[FieldRow] = &[
         build.residency
     )
     .with_flag("--residency")
-    .with_metres(m_residency),
+    .with_meters(m_residency),
     opt_int_row!(
         "build.workers",
         Rebuild,
@@ -1049,7 +1049,7 @@ pub static FIELDS: &[FieldRow] = &[
     bool_row!("build.far_draw", Rebuild, build.far_draw)
         .with_flag("--far-field")
         .with_menu("far field")
-        .with_metres(m_far_draw),
+        .with_meters(m_far_draw),
     text_row!(
         "output_hint",
         Rebuild,

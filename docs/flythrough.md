@@ -232,6 +232,34 @@ Key lighting defaults (run `flythrough --help` for every lighting and light-queu
 - `--watch-shaders [DIR]` hot-reloads edited WGSL modules under `crates/svet-render/src/shaders`
   four times a second; `--materials PATH` hot-reloads colour, roughness, opacity and emission.
 
+### Render settings file (`settings.toml` and `SVET_CONFIG`)
+
+Render settings layer in strict order `profile < file < flags < window` over `svet-render`'s five
+quality profiles (`floor`, `portable`, `performance`, `high`, `rich`, ADR-0055, ADR-0058):
+
+- **`--settings`** prints the resolved config path, effective profile, and one row per
+  `RenderSettings::FIELDS` leaf with its apply class (`live`, `settle`, `rebuild`), `[source]`
+  tag (`[profile]`, `[file]`, `[flag]`, `[window]`), value, and metric `[metres]` distances (for
+  example, `[102 m full, 154 m lod]` on `build.residency` and `[1024 m far limit]` on
+  `build.far_draw` at `Floor`). `inspect/tree.rs` reads the same shared field table.
+- **Per-OS default paths** (windowed interactive runs only):
+  - Linux: `$XDG_CONFIG_HOME/svet-flythrough/settings.toml` (falling back to
+    `$HOME/.config/svet-flythrough/settings.toml`)
+  - Windows: `%APPDATA%\svet-flythrough\settings.toml`
+  - macOS: `$HOME/Library/Application Support/svet-flythrough/settings.toml`
+- **`SVET_CONFIG=<path|none>` and headless/tester isolation:** `--headless`, `--tester`, and
+  `SVET_CONFIG=none` ignore the default disk file so dev-box overrides never leak into headless
+  goldens or tester runs. Setting `SVET_CONFIG=/path/to/file.toml` loads that file explicitly on
+  any run (including `--headless` and `--tester`).
+- **Warnings:** unknown, mistyped or out-of-range TOML keys warn with 1-based `line` numbers on
+  stderr and in the HUD notice, leaving the affected keys at their profile defaults while valid
+  keys in the same file still apply.
+- **`settings save` and `settings reset`:** available under `upscaler` in the `Tab` menu, in
+  `svet-editor`, and via `svet-inspect` (`act\tsettings save`, `act\tsettings reset`). `settings
+  save` atomically writes (`.tmp` + rename) the active profile and only file/window deltas
+  (omitting CLI flags); `settings reset` clears file and window overrides, reapplies the active
+  profile, and removes the saved file.
+
 ## The editor and its protocol
 
 `svet-editor` (`apps/editor`, ADR-0115, ADR-0124, ADR-0125, ADR-0126) wraps the fly-through in one egui

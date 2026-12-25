@@ -42,13 +42,13 @@ pub fn entry_source(label: &str, layers: &Layers) -> Option<Source> {
 
 /// Metric distance annotation (`[metres]`) for a menu / inspector entry `label`, using the same
 /// shared [`FieldRow`] formatter as `--settings`.
-pub fn entry_metres(
+pub fn entry_meters(
     label: &str,
     settings: &RenderSettings,
     profile: Profile,
     voxel_size: f32,
 ) -> Option<String> {
-    field_row(label).and_then(|row| row.metres_text(settings, profile, voxel_size))
+    field_row(label).and_then(|row| row.meters_text(settings, profile, voxel_size))
 }
 
 /// One inspector row per [`RenderSettings::FIELDS`] leaf driven by [`crate::settings_file::FIELDS`],
@@ -67,7 +67,7 @@ pub fn setting_rows(settings: &RenderSettings, layers: &Layers, voxel_size: f32)
                 src,
                 field(&val),
             ];
-            if let Some(m) = row.metres_text(settings, profile, voxel_size) {
+            if let Some(m) = row.meters_text(settings, profile, voxel_size) {
                 cols.push(field(&format!("[{m}]")));
             }
             cols.join("\t")
@@ -199,10 +199,10 @@ pub fn entry_row_with_layers(
     let needs = e.available(m, v).err().unwrap_or("");
     let opts = choices(e, m, v);
     let mut words = e.words(m, v);
-    if let Some(metres) = entry_metres(e.label, settings, layers.effective_profile(), m.voxel_size)
+    if let Some(meters) = entry_meters(e.label, settings, layers.effective_profile(), m.voxel_size)
         && !words.contains(" m")
     {
-        words.push_str(&format!(" [{metres}]"));
+        words.push_str(&format!(" [{meters}]"));
     }
     if let Some(src) = entry_source(e.label, layers)
         && src != Source::Profile
