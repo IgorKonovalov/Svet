@@ -452,12 +452,13 @@ impl<A: InspectApp> Editor<A> {
     }
 
     /// Pulls a single newest [`svet_runtime::profiler::TimingSample`] from the hosted app only
-    /// while the floating Timing HUD is enabled and visible (never when hidden or in `F11` pure
-    /// view, Plan 0186).
+    /// while the floating Timing HUD is enabled (including in `F11` fullscreen when enabled;
+    /// zero polls whenever hidden, Plan 0186).
     fn poll_timing_hud(&mut self) {
-        if !self.chrome.timing_hud.visible || self.chrome.full {
+        if !self.chrome.timing_hud.visible {
             return;
         }
+        profiling::scope!("editor: timing hud poll");
         let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
         if let Some(sample) = self.app.latest_timing(egui_ms) {
             self.chrome.timing_hud.push(sample);

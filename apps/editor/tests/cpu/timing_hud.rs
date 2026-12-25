@@ -732,11 +732,10 @@ fn timing_hud_handles_unassigned_pass_and_missing_gpu_timestamps() {
     assert!(!editor2.timing_hud().last_cpu_rows.is_empty());
 }
 
-/// Plan 0186 / pre-close tightening: `editor.toggle_full()` (`F11`) clears both Timing HUD card
-/// rects and stops `latest_timing` polling (`0` polls), and an active `placement_bar_rect` on a
-/// narrow viewport lifts both cards cleanly above `placement_bar_rect.min.y`.
+/// Plan 0186: an active `placement_bar_rect` on a narrow viewport lifts both cards cleanly above
+/// `placement_bar_rect.min.y`.
 #[test]
-fn timing_hud_hides_in_f11_full_view_and_lifts_above_placement_bar_when_narrow() {
+fn timing_hud_lifts_above_placement_bar_when_narrow() {
     let calls = Arc::new(AtomicUsize::new(0));
     let mut editor = Editor::new(CountingTimingApp::new(
         Arc::clone(&calls),
@@ -753,24 +752,6 @@ fn timing_hud_hides_in_f11_full_view_and_lifts_above_placement_bar_when_narrow()
     assert!(editor.timing_hud().last_cpu_card_rect.is_some());
     assert!(calls.load(Ordering::Relaxed) > 0);
 
-    // F11 pure view clears both card rects and performs 0 `latest_timing` polls.
-    editor.toggle_full();
-    let calls_at_full = calls.load(Ordering::Relaxed);
-    for _ in 0..6 {
-        t += 0.016;
-        editor.step_ui_cpu(raw_input(narrow, t, Vec::new()), narrow, 1.0 / 60.0);
-    }
-    assert_eq!(
-        calls.load(Ordering::Relaxed),
-        calls_at_full,
-        "F11 full view must perform 0 latest_timing polls"
-    );
-    assert!(editor.timing_hud().last_gpu_card_rect.is_none());
-    assert!(editor.timing_hud().last_cpu_card_rect.is_none());
-
-    // Leave F11 and activate placement bar on the narrow viewport: both cards must lift above
-    // `placement_bar_rect.min.y`.
-    editor.toggle_full();
     editor.app_mut().host.active_placement = true;
     editor.app_mut().host.state_gen += 1;
     // Two steps: first populates `tree` (via `send`), second paints placement bar + lifted cards.
@@ -801,4 +782,232 @@ fn timing_hud_hides_in_f11_full_view_and_lifts_above_placement_bar_when_narrow()
         cpu_rect.max.y,
         pbar.min.y
     );
+}
+
+/// Plan 0186 Phase 4: `F11` fullscreen keeps the top-right timing pill, both `GPU time` /
+/// `CPU time` cards, and `latest_timing` polling active when `timing_hud.visible == true`, while
+/// keeping `F11` pure (`0` polls, `0` pills/cards) when `timing_hud.visible == false`.
+#[test]
+fn timing_hud_f11_keeps_timings_when_enabled_and_pure_when_hidden() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::clone(&calls),
+        Arc::new(AtomicU64::new(1)),
+        full_synthetic_sample(),
+        true,
+    ));
+    let surface = [1280, 720];
+    editor.init_layout_for(surface);
+    let mut t = 0.0;
+
+    // 1. F11 with Timing HUD hidden: pure view, 0 polls, 0 pills/cards.
+    editor.toggle_full();
+    assert!(editor.is_full());
+    for _ in 0..5 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert!(editor.timing_pill_rect().is_none());
+    assert!(editor.timing_hud().last_gpu_card_rect.is_none());
+    assert!(editor.timing_hud().last_cpu_card_rect.is_none());
+    assert!(editor.pill_rects().is_empty());
+
+    // 2. Enable Timing HUD while still in F11: top-right timing pill + both cards paint and
+    //    polling stays active.
+    editor.set_timing_hud_visible(true);
+    for _ in 0..5 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    let calls_during_full = calls.load(Ordering::Relaxed);
+    assert!(
+        calls_during_full >= 5,
+        "expected polling to stay active in F11 when Timing HUD is enabled, got {calls_during_full}"
+    );
+    assert!(editor.timing_pill_rect().is_some());
+    assert!(editor.timing_hud().last_gpu_card_rect.is_some());
+    assert!(editor.timing_hud().last_cpu_card_rect.is_some());
+    assert_eq!(editor.pill_rects().len(), 3);
+
+    // 3. Disabling Timing HUD again in F11 returns immediately to 0 polls and pure view.
+    editor.set_timing_hud_visible(false);
+    let calls_at_hide = calls.load(Ordering::Relaxed);
+    for _ in 0..4 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), calls_at_hide);
+    assert!(editor.timing_pill_rect().is_none());
+    assert!(editor.timing_hud().last_gpu_card_rect.is_none());
+    assert!(editor.timing_hud().last_cpu_card_rect.is_none());
+    assert!(editor.pill_rects().is_empty());
+}
+
+fn drag_ui<A: InspectApp>(
+    editor: &mut Editor<A>,
+    surface: [u32; 2],
+    time: &mut f64,
+    start: egui::Pos2,
+    end: egui::Pos2,
+) {
+    let mid = egui::pos2((start.x + end.x) * 0.5, (start.y + end.y) * 0.5);
+    for events in [
+        vec![egui::Event::PointerMoved(start)],
+        vec![egui::Event::PointerButton {
+            pos: start,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        vec![egui::Event::PointerMoved(mid)],
+        vec![egui::Event::PointerMoved(end)],
+        vec![egui::Event::PointerButton {
+            pos: end,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        Vec::new(),
+    ] {
+        *time += 0.016;
+        editor.step_ui_cpu(raw_input(surface, *time, events), surface, 1.0 / 60.0);
+    }
+}
+
+fn assert_card_inside(card: egui::Rect, scene: egui::Rect, name: &str) {
+    assert!(
+        card.min.x >= scene.min.x
+            && card.min.y >= scene.min.y
+            && card.max.x <= scene.max.x + 1.0
+            && card.max.y <= scene.max.y + 1.0,
+        "{name} card {card:?} escaped scene {scene:?}"
+    );
+}
+
+fn scene_rect_of<A: InspectApp>(editor: &Editor<A>) -> egui::Rect {
+    let [sx, sy, sw, sh] = editor.scene_rect();
+    egui::Rect::from_min_size(
+        egui::pos2(sx as f32, sy as f32),
+        egui::vec2(sw as f32, sh as f32),
+    )
+}
+
+/// Plan 0186 Phase 4: dragging either Timing HUD card moves it without capturing viewport flight
+/// or breaking `>` group toggles, shrinking the viewport clamps custom positions inside the new
+/// scene rect, and double-clicking the header resets the card to its default corner.
+#[test]
+fn timing_hud_cards_drag_clamp_on_resize_and_double_click_reset() {
+    use svet_editor::ui::timing_hud::TimingHudUi;
+
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicU64::new(1)),
+        full_synthetic_sample(),
+        true,
+    ));
+    let surface = [1280, 720];
+    editor.init_layout_for(surface);
+    editor.set_timing_hud_visible(true);
+    let mut t = 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+
+    let initial_gpu = editor
+        .timing_hud()
+        .last_gpu_card_rect
+        .expect("initial GPU card rect");
+    let initial_cpu = editor
+        .timing_hud()
+        .last_cpu_card_rect
+        .expect("initial CPU card rect");
+    let gpu_header = TimingHudUi::card_header_rect(initial_gpu);
+
+    // Pressing LMB on the header to start a drag never captures/latches viewport flight.
+    editor.handle_viewport_event(ViewportEvent::CursorMoved(gpu_header.center()));
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Left,
+            state: ElementState::Pressed,
+        }),
+        None,
+        "dragging Timing HUD card must never latch viewport flight"
+    );
+    assert_eq!(editor.view_input(), ViewInput::Free);
+
+    // Drag GPU card up-right by (+140, -110) and CPU card up-left by (-90, -80).
+    let delta = egui::vec2(140.0, -110.0);
+    drag_ui(
+        &mut editor,
+        surface,
+        &mut t,
+        gpu_header.center(),
+        gpu_header.center() + delta,
+    );
+    let dragged_gpu = editor.timing_hud().last_gpu_card_rect.expect("dragged GPU");
+    assert!(editor.timing_hud().gpu_card_pos.is_some());
+    assert!(((dragged_gpu.min.x - initial_gpu.min.x) - delta.x).abs() < 2.0);
+    assert!(((dragged_gpu.min.y - initial_gpu.min.y) - delta.y).abs() < 2.0);
+
+    let cpu_header = TimingHudUi::card_header_rect(initial_cpu);
+    let cpu_delta = egui::vec2(-90.0, -80.0);
+    drag_ui(
+        &mut editor,
+        surface,
+        &mut t,
+        cpu_header.center(),
+        cpu_header.center() + cpu_delta,
+    );
+    let dragged_cpu = editor.timing_hud().last_cpu_card_rect.expect("dragged CPU");
+    assert!(editor.timing_hud().cpu_card_pos.is_some());
+    assert!(((dragged_cpu.min.x - initial_cpu.min.x) - cpu_delta.x).abs() < 2.0);
+    assert!(((dragged_cpu.min.y - initial_cpu.min.y) - cpu_delta.y).abs() < 2.0);
+
+    // Expanding `>` on the moved GPU card still works cleanly.
+    let sky_toggle = editor
+        .timing_hud()
+        .last_gpu_rows
+        .iter()
+        .find(|r| r.label == "Sky & Atmosphere")
+        .and_then(|r| r.toggle_rect)
+        .expect("Sky & Atmosphere toggle rect after drag");
+    click_ui(&mut editor, surface, &mut t, sky_toggle.center());
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(
+        editor
+            .timing_hud()
+            .is_gpu_group_expanded(GpuGroup::SkyAtmosphere)
+    );
+
+    // Shrink surface to [900, 520] and confirm both dragged cards clamp inside the scene rect.
+    let small = [900, 520];
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(small, t, Vec::new()), small, 1.0 / 60.0);
+    let scene = scene_rect_of(&editor);
+    let clamped_gpu = editor.timing_hud().last_gpu_card_rect.expect("clamped GPU");
+    let clamped_cpu = editor.timing_hud().last_cpu_card_rect.expect("clamped CPU");
+    assert_card_inside(clamped_gpu, scene, "GPU");
+    assert_card_inside(clamped_cpu, scene, "CPU");
+
+    // Double-clicking CPU header resets CPU card; resizing wide and double-clicking GPU header
+    // resets GPU card back to its bottom-left corner.
+    let reset_cpu_header = TimingHudUi::card_header_rect(clamped_cpu).center();
+    click_ui(&mut editor, small, &mut t, reset_cpu_header);
+    click_ui(&mut editor, small, &mut t, reset_cpu_header);
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(small, t, Vec::new()), small, 1.0 / 60.0);
+    assert_eq!(editor.timing_hud().cpu_card_pos, None);
+
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    let gpu_before = editor.timing_hud().last_gpu_card_rect.expect("GPU card");
+    let reset_gpu_header = TimingHudUi::card_header_rect(gpu_before).center();
+    click_ui(&mut editor, surface, &mut t, reset_gpu_header);
+    click_ui(&mut editor, surface, &mut t, reset_gpu_header);
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, t, Vec::new()), surface, 1.0 / 60.0);
+    assert_eq!(editor.timing_hud().gpu_card_pos, None);
+    let wide_scene = scene_rect_of(&editor);
+    let reset_gpu = editor.timing_hud().last_gpu_card_rect.expect("reset GPU");
+    assert!((reset_gpu.min.x - (wide_scene.min.x + 8.0)).abs() < 1.5);
 }

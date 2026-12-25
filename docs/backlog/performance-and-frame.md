@@ -58,3 +58,8 @@ Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
 
 Neither `crates/` nor `apps/` registers `wgpu::Device::on_uncaptured_error` or `set_device_lost_callback`, so a Windows TDR driver reset, GPU hang or VRAM OOM hits `wgpu`'s default panic handler or `.expect(...)` in `readback.rs` / `readback_ring.rs`. Register explicit handlers and surface a typed `RenderError::DeviceLost` (and clean diagnostic exit in apps) so consumers can recover or save state instead of aborting.
 **Pick up:** before `v1.0` / first consumer shipping on Windows or next `svet-render` / `svet-app` resilience plan.
+
+## Shader VGPR and subgroup occupancy register-pressure audit (owner, 2026-12-25)
+
+Heavy ray-marching and volumetric WGSL compute shaders often sit near a GPU hardware VGPR wave-occupancy step function (`@3merillon` *mote* / `@andreintg` *Unbound* reference, where cutting density-march register spills halved RTX 3080 frame times). Dump compiled pipeline executable statistics (`VK_KHR_pipeline_executable_properties` / `RADV_DEBUG=shaderstats` on RADV and Nsight Compute on RTX 3080) across `hit.wgsl`, `shade.wgsl`, `entity.wgsl`, `froxel_*.wgsl` and `cloud_*.wgsl` to pinpoint register spills and live-variable peaks, tightening loop-carried temporaries or narrow structs where crossing a VGPR tier lifts active waves per CU/SM.
+**Pick up:** alongside or immediately after [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`) once M10 Look shaders settle.
