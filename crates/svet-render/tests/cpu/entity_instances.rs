@@ -332,6 +332,7 @@ fn quantized_part_aabbs_and_socketed_child_instances() {
                 local: PartPose {
                     t: [4 * 256, 0, 0],
                     q: Quat::IDENTITY,
+                    ..PartPose::default()
                 },
             }),
         )

@@ -1,6 +1,6 @@
 # 0082: Non-uniform per-axis entity part scale
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress
 > **Created:** 2026-11-16
 > **Milestone:** M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0064 (proposed), ADR-0050, ADR-0051, ADR-0078, ADR-0117, ADR-0123, ADR-0127
@@ -78,7 +78,7 @@ pub struct PartPose { pub t: [i32; 3], pub q: Quat, pub s: [u16; 3] }
 
 | phase | owner | state |
 |---|---|---|
-| 1: Fixed-point `PartPose::s`, `Part.coarse` AABBs, sockets & CPU raycast | dev | not started |
+| 1: Fixed-point `PartPose::s`, `Part.coarse` AABBs, sockets & CPU raycast | dev | done |
 | 2: GPU `DisplayPose` affine columns, normals & sun shadows | dev | not started |
 | 3: `.rig` `key ... scale` grammar & `slime.rig` | dev | not started |
 | 4: Owner Linux window on `slime` bounce & shadows | human | not started |

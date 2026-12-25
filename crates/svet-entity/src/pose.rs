@@ -3,20 +3,45 @@
 use svet_world::Fixed3;
 
 use crate::model::Model;
-use crate::quat::{Mat3, Q14_ONE, Quat, rotate};
+use crate::quat::{Mat3, Q14_ONE, Quat, rotate_scaled};
 use crate::set::EntityId;
+
+/// Unit fixed-point part scale (`1.0x`, in 1/256; ADR-0064).
+pub const SCALE_ONE: u16 = 256;
+/// Minimum valid per-axis part scale (`0.25x`, in 1/256; ADR-0064).
+pub const SCALE_MIN: u16 = 64;
+/// Maximum valid per-axis part scale (`4.0x`, in 1/256; ADR-0064).
+pub const SCALE_MAX: u16 = 1024;
+
+/// Whether every axis of `s` lies in `SCALE_MIN..=SCALE_MAX`.
+pub(crate) fn scale_in_range(s: [u16; 3]) -> bool {
+    s.iter().all(|&c| (SCALE_MIN..=SCALE_MAX).contains(&c))
+}
 
 /// One part's pose relative to its parent.
 ///
-/// The part's pivot sits at `t` from the parent's pivot (from the entity's root for a part with
-/// no parent), measured along the parent's turned axes, and the part turns by `q` after its
-/// parent's rotation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+/// The part's pivot sits at `t` scaled componentwise by the parent's `s` from the parent's pivot
+/// (from the entity's root for a part with no parent), measured along the parent's turned axes.
+/// The part scales its own volume about its pivot by `s` in its own frame before turning by `q`
+/// after its parent's rotation (ADR-0064).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PartPose {
     /// The translation, in 1/256 world voxel.
     pub t: [i32; 3],
     /// The rotation relative to the parent, a Q14 unit quaternion.
     pub q: Quat,
+    /// Per-axis scale in 1/256 (`SCALE_ONE` = 256, `SCALE_MIN..=SCALE_MAX` = 64..=1024).
+    pub s: [u16; 3],
+}
+
+impl Default for PartPose {
+    fn default() -> Self {
+        Self {
+            t: [0; 3],
+            q: Quat::IDENTITY,
+            s: [SCALE_ONE; 3],
+        }
+    }
 }
 
 /// An entity's pose: where its root is and how it is turned, and one [`PartPose`] a part.
@@ -49,6 +74,13 @@ pub enum PoseError {
     /// A socket attachment would close a cycle (including a self-loop) or exceed the maximum
     /// socket chain depth (4).
     SocketCycle,
+    /// A part's scale has a component outside [`SCALE_MIN`]..=[`SCALE_MAX`].
+    ScaleOutOfRange {
+        /// The offending part's index.
+        part: u8,
+        /// The scale given.
+        scale: [u16; 3],
+    },
 }
 
 impl std::fmt::Display for PoseError {
@@ -65,6 +97,10 @@ impl std::fmt::Display for PoseError {
                 f,
                 "socket attachment forms a cycle or exceeds maximum depth 4"
             ),
+            Self::ScaleOutOfRange { part, scale } => write!(
+                f,
+                "part {part} has scale {scale:?}, outside {SCALE_MIN}..={SCALE_MAX}"
+            ),
         }
     }
 }
@@ -72,37 +108,43 @@ impl std::fmt::Display for PoseError {
 impl std::error::Error for PoseError {}
 
 /// A part's composed placement in the world: its pivot, its rotation, that rotation's matrix,
-/// and its tight conservative world AABB (`[lo, hi)`, in 1/256 world voxel).
+/// its own per-axis scale, and its tight conservative world AABB (`[lo, hi)`, in 1/256 world
+/// voxel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PartFrame {
     /// The pivot in world fixed point, 1/256 voxel.
     pub pivot: [i64; 3],
     pub q: Quat,
     pub m: Mat3,
+    /// Per-axis scale in 1/256 (`SCALE_MIN..=SCALE_MAX`).
+    pub s: [u16; 3],
     /// Conservative world-space AABB minimum, in 1/256 voxel.
     pub lo: [i64; 3],
     /// Conservative world-space AABB maximum (half-open), in 1/256 voxel.
     pub hi: [i64; 3],
 }
 
-/// Tight conservative world AABB `[lo, hi)` in 1/256 world voxel for `part` placed at `(pivot, m)`.
-/// Strictly contains every world point that `part_raycast` maps into `[0, size)`, including Q14
-/// matrix rounding and integer-division margins.
+/// Tight conservative world AABB `[lo, hi)` in 1/256 world voxel for `part` placed at
+/// `(pivot, m, s)`. Strictly contains every world point that `part_raycast` maps into
+/// `[0, size)`, including Q14 matrix rounding and integer-division margins.
 pub(crate) fn part_aabb_of(
     part: &crate::model::Part,
     pivot: [i64; 3],
     m: &Mat3,
+    s: [u16; 3],
 ) -> ([i64; 3], [i64; 3]) {
     let size = part.volume.size();
     let detail = i128::from(part.detail);
     let coarse = i128::from(part.coarse);
-    let one = i128::from(Q14_ONE) * detail;
-    let rel_lo = [0, 1, 2].map(|c| -i128::from(part.pivot[c]));
-    let rel_hi = [0, 1, 2].map(|c| i128::from(size[c]) * 256 - i128::from(part.pivot[c]));
+    let scale_one = i128::from(SCALE_ONE);
+    let one = i128::from(Q14_ONE) * scale_one * detail;
+    let rel_lo = [0, 1, 2].map(|c| -i128::from(part.pivot[c]) * i128::from(s[c]));
+    let rel_hi = [0, 1, 2]
+        .map(|c| (i128::from(size[c]) * 256 - i128::from(part.pivot[c])) * i128::from(s[c]));
     // Q14 entry rounding (<= 0.5/16384) bounds ||(M/16384)^(-T) - (M/16384)||_2 < 1/4096;
     // L1/2048 + 4 strictly covers the inverse-matrix drift, division rounding and half-open hi.
     let sum_abs: i128 = (0..3).map(|c| rel_lo[c].abs().max(rel_hi[c].abs())).sum();
-    let margin = (sum_abs * coarse) / (detail * 2048) + 4;
+    let margin = (sum_abs * coarse) / (detail * scale_one * 2048) + 4;
     let mut lo = [0i64; 3];
     let mut hi = [0i64; 3];
     for r in 0..3 {
@@ -125,7 +167,8 @@ pub(crate) fn part_aabb_of(
 }
 
 impl Pose {
-    /// The pose with every rotation and translation the identity, and the root at the origin.
+    /// The pose with every rotation and translation the identity, every scale [`SCALE_ONE`], and
+    /// the root at the origin.
     pub fn rest(model: &Model) -> Self {
         Self {
             root: Fixed3::default(),
@@ -134,17 +177,25 @@ impl Pose {
         }
     }
 
-    /// `Ok` when the pose holds one part pose per part of `model`.
+    /// `Ok` when the pose holds one part pose per part of `model` and every part's scale lies in
+    /// [`SCALE_MIN`]..=[`SCALE_MAX`].
     pub fn check(&self, model: &Model) -> Result<(), PoseError> {
         let expected = model.parts().len();
-        if self.parts.len() == expected {
-            Ok(())
-        } else {
-            Err(PoseError::PartCount {
+        if self.parts.len() != expected {
+            return Err(PoseError::PartCount {
                 expected,
                 got: self.parts.len(),
-            })
+            });
         }
+        for (i, pp) in self.parts.iter().enumerate() {
+            if !scale_in_range(pp.s) {
+                return Err(PoseError::ScaleOutOfRange {
+                    part: i as u8,
+                    scale: pp.s,
+                });
+            }
+        }
+        Ok(())
     }
 
     /// The world point of `local`, a point in part `part`'s space in 1/256 model voxel (the
@@ -188,6 +239,7 @@ impl Pose {
             pivot: self.root.0,
             q: root_q,
             m: root_q.matrix(),
+            s: [SCALE_ONE; 3],
             lo: [0; 3],
             hi: [0; 3],
         };
@@ -196,15 +248,16 @@ impl Pose {
                 Some(i) => frames[usize::from(i)],
                 None => root,
             };
-            let t = rotate(&parent.m, pp.t.map(i64::from));
+            let t = rotate_scaled(&parent.m, parent.s, pp.t.map(i64::from));
             let q = parent.q * pp.q;
             let pivot = [0, 1, 2].map(|k| parent.pivot[k].saturating_add(t[k]));
             let m = q.matrix();
-            let (lo, hi) = part_aabb_of(part, pivot, &m);
+            let (lo, hi) = part_aabb_of(part, pivot, &m, pp.s);
             frames.push(PartFrame {
                 pivot,
                 q,
                 m,
+                s: pp.s,
                 lo,
                 hi,
             });
@@ -253,14 +306,14 @@ impl ComposedPose<'_> {
     pub fn part_point(&self, part: usize, local: [i32; 3]) -> Option<Fixed3> {
         let p = self.model.parts().get(part)?;
         let f = &self.frames[part];
-        let detail = i64::from(p.detail);
+        let detail = i128::from(p.detail);
         let coarse = i128::from(p.coarse);
-        let rel = [0, 1, 2].map(|k| i64::from(local[k]) - i64::from(p.pivot[k]));
-        // m * rel * coarse / (16384 * detail), the division done once.
-        let one = i128::from(Q14_ONE) * i128::from(detail);
+        let rel = [0, 1, 2].map(|k| i128::from(local[k]) - i128::from(p.pivot[k]));
+        // m * diag(s) * rel * coarse / (16384 * 256 * detail), the division done once (ADR-0064).
+        let one = i128::from(Q14_ONE) * i128::from(SCALE_ONE) * detail;
         let w = [0, 1, 2].map(|r| {
             let s: i128 = (0..3)
-                .map(|c| i128::from(f.m[r][c]) * i128::from(rel[c]))
+                .map(|c| i128::from(f.m[r][c]) * rel[c] * i128::from(f.s[c]))
                 .sum::<i128>()
                 * coarse;
             f.pivot[r] + crate::quat::div_round(s, one) as i64
@@ -346,6 +399,8 @@ mod tests {
         for pp in &mut p.parts {
             pp.t = [0; 3].map(|_| rng.within(16 * 256));
             pp.q = rng.quat();
+            pp.s = [0; 3]
+                .map(|_| SCALE_MIN + (rng.next() % u64::from(SCALE_MAX - SCALE_MIN + 1)) as u16);
         }
         p
     }
@@ -362,26 +417,30 @@ mod tests {
             pivot: pose.root.0,
             q: root_q,
             m: root_q.matrix(),
+            s: [SCALE_ONE; 3],
             lo: [0; 3],
             hi: [0; 3],
         };
         for &k in chain.iter().rev() {
             let pp = &pose.parts[k];
-            let t = rotate(&f.m, pp.t.map(i64::from));
+            let t = rotate_scaled(&f.m, f.s, pp.t.map(i64::from));
             let q = f.q * pp.q;
             f = PartFrame {
                 pivot: [0, 1, 2].map(|i| f.pivot[i] + t[i]),
                 q,
                 m: q.matrix(),
+                s: pp.s,
                 lo: [0; 3],
                 hi: [0; 3],
             };
         }
         let p = &model.parts()[part];
         let rel = [0, 1, 2].map(|k| i128::from(local[k]) - i128::from(p.pivot[k]));
-        let one = i128::from(Q14_ONE) * i128::from(p.detail);
+        let one = i128::from(Q14_ONE) * i128::from(SCALE_ONE) * i128::from(p.detail);
         Fixed3([0, 1, 2].map(|r| {
-            let s: i128 = (0..3).map(|c| i128::from(f.m[r][c]) * rel[c]).sum();
+            let s: i128 = (0..3)
+                .map(|c| i128::from(f.m[r][c]) * rel[c] * i128::from(f.s[c]))
+                .sum();
             f.pivot[r] + crate::quat::div_round(s, one) as i64
         }))
     }
