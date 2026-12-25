@@ -23,22 +23,23 @@ fn castle_file() -> String {
 /// The file's first seven rows as the fly-through writes them in Rust (`scene.rs`): the
 /// cave's four rows with the ore emissive, then the showcase's crystal, amethyst and ember.
 fn showcase_rows() -> Vec<Material> {
-    let row = |name: &str, albedo: [f32; 3], emission: [f32; 3]| Material {
+    let row = |name: &str, albedo: [f32; 3], roughness: f32, emission: [f32; 3]| Material {
         albedo,
+        roughness,
         emission,
         ..Material::named(name)
     };
     vec![
-        row("rock", [0.42, 0.38, 0.34], [0.0; 3]),
-        row("ore", [0.72, 0.45, 0.20], [1.6, 0.9, 0.35]),
+        row("rock", [0.42, 0.38, 0.34], 1.0, [0.0; 3]),
+        row("ore", [0.72, 0.45, 0.20], 1.0, [1.6, 0.9, 0.35]),
         Material {
             flags: MaterialFlags::INDESTRUCTIBLE,
-            ..row("shell", [0.12, 0.12, 0.14], [0.0; 3])
+            ..row("shell", [0.12, 0.12, 0.14], 1.0, [0.0; 3])
         },
-        row("rubble", [0.36, 0.33, 0.30], [0.0; 3]),
-        row("crystal", [0.35, 0.75, 0.85], [0.14, 0.64, 0.8]),
-        row("amethyst", [0.45, 0.25, 0.60], [0.3, 0.1, 0.55]),
-        row("ember", [0.60, 0.22, 0.10], [1.0, 0.12, 0.03]),
+        row("rubble", [0.36, 0.33, 0.30], 1.0, [0.0; 3]),
+        row("crystal", [0.35, 0.75, 0.85], 0.16, [0.14, 0.64, 0.8]),
+        row("amethyst", [0.45, 0.25, 0.60], 0.16, [0.3, 0.1, 0.55]),
+        row("ember", [0.60, 0.22, 0.10], 0.55, [1.0, 0.12, 0.03]),
     ]
 }
 
