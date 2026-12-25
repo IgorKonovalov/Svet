@@ -16,8 +16,7 @@ fn column_cell_height(c: vec2<i32>) -> f32 {
         return 3.0e38;
     }
     let k = vec2<i32>(x.x >> 6u, x.y >> 6u);
-    let w = params.window_size.xy;
-    let tile = ((k % w) + w) % w;
+    let tile = wrap_rel2(k - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
     let top = textureLoad(column_map, tile * COLUMN_CELLS + (x - k * 64) / COLUMN_CELL, 0).x;
     return column_height(top);
 }

@@ -323,7 +323,8 @@ static PIPELINE_CACHES: std::sync::Mutex<Vec<DeviceCache>> = std::sync::Mutex::n
 
 /// Sets (or with `None` clears) the pipeline cache for `device`. Only pipelines created on
 /// `device` read this cache; other devices in the same process keep their own entry or none.
-pub fn set_pipeline_cache(device: &wgpu::Device, cache: Option<wgpu::PipelineCache>) {
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) fn set_pipeline_cache(device: &wgpu::Device, cache: Option<wgpu::PipelineCache>) {
     let mut caches = PIPELINE_CACHES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -346,7 +347,7 @@ pub(crate) fn pipeline_cache_for(device: &wgpu::Device) -> Option<wgpu::Pipeline
         .map(|entry| entry.cache.clone())
 }
 
-/// The data of the cache [`set_pipeline_cache`] set for `device`, where the backend gives one.
+/// The data of the cache `set_pipeline_cache` set for `device`, where the backend gives one.
 pub fn pipeline_cache_data(device: &wgpu::Device) -> Option<Vec<u8>> {
     pipeline_cache_for(device).and_then(|cache| cache.get_data())
 }

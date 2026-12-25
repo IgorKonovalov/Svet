@@ -480,6 +480,8 @@ pub struct GpuWorld {
     /// Wrapped `16 B`/column near-window 4-corner water tints (`Rgba32Uint`, ADR-0029),
     /// allocated lazily on the first sync over a liquid world (`+0 B` on dry worlds).
     water_tints: Option<WaterTints>,
+    /// Mirrored near-window chunks holding at least one `LIQUID` voxel (Plan 0190 Phase 2).
+    liquid_near: HashSet<ChunkCoord>,
 }
 
 impl Default for GpuWorldConfig {
@@ -569,6 +571,7 @@ impl GpuWorld {
                 0
             })),
             water_tints: None,
+            liquid_near: HashSet::new(),
         }
     }
 

@@ -64,7 +64,7 @@ fn level_column_top(x: vec2<i32>) -> i32 {
         if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
             continue;
         }
-        let tile = ((chunk % w) + w) % w;
+        let tile = wrap_rel2(rel, clip_min_mod(k).xy, vec2<i32>(w));
         let base = vec2<i32>(chunk.x << s, chunk.y << s);
         let cs = k + 1u;
         let local = vec2<i32>((x.x - base.x) >> cs, (x.y - base.y) >> cs);
@@ -82,8 +82,7 @@ fn column_top_if_loaded(p: vec3<f32>) -> i32 {
     let raw = vec2<i32>(floor(p.xy));
     if (all(raw >= lo) && all(raw <= hi)) {
         let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
-        let w = params.window_size.xy;
-        let tile = ((c % w) + w) % w;
+        let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
         let local = (raw - c * 64) / COLUMN_CELL;
         return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
     }
@@ -102,8 +101,7 @@ fn column_top(p: vec3<f32>) -> i32 {
     }
     let x = clamp(raw, lo, hi);
     let c = vec2<i32>(x.x >> 6u, x.y >> 6u);
-    let w = params.window_size.xy;
-    let tile = ((c % w) + w) % w;
+    let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
     let local = (x - c * 64) / COLUMN_CELL;
     return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
 }
@@ -188,7 +186,7 @@ fn chunk_table_at(chunk: vec3<i32>) -> u32 {
     if (any(rel < vec3<i32>(0)) || any(rel >= w)) {
         return ABSENT;
     }
-    let wr = ((chunk % w) + w) % w;
+    let wr = wrap_rel3(rel, window_min_mod(), w);
     return chunk_table[u32(wr.x + w.x * (wr.y + w.y * wr.z))];
 }
 
@@ -226,6 +224,10 @@ fn gradient27_from_mask(m: u32, fallback: vec3<f32>) -> vec3<f32> {
     let gy = i32(countOneBits(m & 0x070381c0u)) - i32(countOneBits(m & 0x001c0e07u));
     let gz = i32(countOneBits(m & 0x07fc0000u)) - i32(countOneBits(m & 0x000001ffu));
     return normal_from_gradient(vec3<f32>(f32(gx), f32(gy), f32(gz)), fallback);
+}
+
+fn is_translucent(m: u32) -> bool {
+    return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_TRANSLUCENT) != 0u;
 }
 
 // Whether voxel `v` is solid to the opaque walk, read without the walk's state: a full chunk's
@@ -298,13 +300,14 @@ fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
         var hit_lod = (t0 != ABSENT && (t0 & LOD_BIT) != 0u);
         let nx_b = u32(bhi.x - blo.x) + 1u;
         let ny_b = u32(bhi.y - blo.y) + 1u;
-        let n_bricks = nx_b * ny_b * (u32(bhi.z - blo.z) + 1u);
+        let sx = u32(nx_b == 2u);
+        let sy = u32(ny_b == 2u);
+        let n_bricks = (1u << (sx + sy)) * (u32(bhi.z - blo.z) + 1u);
         for (var bi = 0u; bi < n_bricks && !hit_lod; bi++) {
-            let b_yz = bi / nx_b;
             let b = vec3<i32>(
-                blo.x + i32(bi % nx_b),
-                blo.y + i32(b_yz % ny_b),
-                blo.z + i32(b_yz / ny_b),
+                blo.x + i32(bi & sx),
+                blo.y + i32((bi >> sx) & sy),
+                blo.z + i32(bi >> (sx + sy)),
             );
             let state = brick_mask_state(b, c0, t0);
             if (state == BRICK_LOD) {

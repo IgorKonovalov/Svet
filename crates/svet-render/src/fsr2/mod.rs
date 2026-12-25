@@ -24,16 +24,16 @@ pub use self::settings::*;
 pub(crate) const FSR2_COMMON_WGSL: &str = include_str!("../shaders/fsr2/common.wgsl");
 
 /// FSR 2's accumulate pass, compiled after `FSR2_COMMON_WGSL`.
-pub const FSR2_ACCUMULATE_WGSL: &str = include_str!("../shaders/fsr2/accumulate.wgsl");
+pub(crate) const FSR2_ACCUMULATE_WGSL: &str = include_str!("../shaders/fsr2/accumulate.wgsl");
 
 /// Our input pass (depth, motion vectors, reactive mask), compiled after ``common.wgsl`, `hitrec.wgsl` and `edits.wgsl``.
-pub const FSR2_INPUT_WGSL: &str = include_str!("../shaders/fsr2/input.wgsl");
+pub(crate) const FSR2_INPUT_WGSL: &str = include_str!("../shaders/fsr2/input.wgsl");
 
 /// Our tone pass (exposure, tone map, display encoding), compiled after ``common.wgsl``.
-pub const FSR2_TONE_WGSL: &str = include_str!("../shaders/fsr2/tone.wgsl");
+pub(crate) const FSR2_TONE_WGSL: &str = include_str!("../shaders/fsr2/tone.wgsl");
 
 /// FSR 2's luminance pyramid (two entry points), compiled after `FSR2_COMMON_WGSL`.
-pub const FSR2_LUMINANCE_PYRAMID_WGSL: &str =
+pub(crate) const FSR2_LUMINANCE_PYRAMID_WGSL: &str =
     include_str!("../shaders/fsr2/luminance_pyramid.wgsl");
 
 /// Shared motion-vector helper for FSR 2's reconstruct and depth-clip passes.
@@ -46,28 +46,15 @@ pub(crate) const FSR2_RECONSTRUCT_ONLY_WGSL: &str =
 /// FSR 2's depth-clip module without `motion.wgsl`.
 pub(crate) const FSR2_DEPTH_CLIP_ONLY_WGSL: &str = include_str!("../shaders/fsr2/depth_clip.wgsl");
 
-/// FSR 2's reconstruct-previous-depth pass, compiled after `FSR2_COMMON_WGSL`.
-pub const FSR2_RECONSTRUCT_WGSL: &str = concat!(
-    include_str!("../shaders/fsr2/motion.wgsl"),
-    include_str!("../shaders/fsr2/reconstruct_previous_depth.wgsl"),
-);
-/// FSR 2's depth-clip pass with the motion read it shares with the reconstruct pass, compiled
-/// after `FSR2_COMMON_WGSL`.
-pub const FSR2_DEPTH_CLIP_WGSL: &str = concat!(
-    include_str!("../shaders/fsr2/motion.wgsl"),
-    include_str!("../shaders/fsr2/depth_clip.wgsl"),
-);
-
-/// FSR 2's lock pass, compiled after `FSR2_COMMON_WGSL`.
-pub const FSR2_LOCK_WGSL: &str = include_str!("../shaders/fsr2/lock.wgsl");
+pub(crate) const FSR2_LOCK_WGSL: &str = include_str!("../shaders/fsr2/lock.wgsl");
 
 /// FSR 2's RCAS pass ending in our tone pass's arithmetic, compiled after
 /// `FSR2_COMMON_WGSL`.
-pub const FSR2_RCAS_WGSL: &str = include_str!("../shaders/fsr2/rcas.wgsl");
+pub(crate) const FSR2_RCAS_WGSL: &str = include_str!("../shaders/fsr2/rcas.wgsl");
 
 /// The source of an FSR pass: `HDR` (FFX_FSR2_OPTION_HDR_COLOR_INPUT), the common part, then
 /// the pass.
-pub fn fsr2_source(pass: &str, hdr: bool) -> String {
+pub(crate) fn fsr2_source(pass: &str, hdr: bool) -> String {
     format!("const HDR: bool = {hdr};\n{FSR2_COMMON_WGSL}\n{pass}")
 }
 
@@ -172,7 +159,8 @@ impl Fsr2 {
     }
 
     /// For readings: with [`Fsr2::set_debug`] on, the accumulate pass writes each pixel's stage
-    /// code ([`Fsr2Stage`]) to [`Fsr2::history_weight`]'s texture instead of the weight.
+    /// code (`accumulate.wgsl`'s `stage_code`) to [`Fsr2::history_weight`]'s texture instead of
+    /// the weight.
     pub fn set_debug_stages(&mut self, on: bool) {
         self.stages = on;
     }
@@ -258,30 +246,32 @@ impl Fsr2 {
 
 /// One display pixel's history in the accumulate pass, decoded from the stage code it writes
 /// under [`Fsr2::set_debug_stages`] (accumulate.wgsl's `stage_code`).
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Fsr2Stage {
+pub(crate) struct Fsr2Stage {
     /// No history: the pixel reprojects off screen, or the frame resets.
-    pub new_sample: bool,
+    pub(crate) new_sample: bool,
     /// A lock reprojected from the frame before.
-    pub was_locked: bool,
+    pub(crate) was_locked: bool,
     /// That lock released this frame (the luminance change, the reactive mask or the depth
     /// clip set its lifetime to 0).
-    pub released: bool,
+    pub(crate) released: bool,
     /// The history lay outside the scaled rectification box and was clamped toward it.
-    pub clamped: bool,
+    pub(crate) clamped: bool,
     /// How far the clamp went, 0 to 1 (`1 - contribution` of AMD's `RectifyHistory`), in
     /// 1/255 steps.
-    pub clamp: f32,
+    pub(crate) clamp: f32,
     /// The depth clip factor, 0 to 1, in 1/255 steps.
-    pub depth_clip: f32,
+    pub(crate) depth_clip: f32,
     /// The history's share of the blend, 0 to 1, in 1/15 steps.
-    pub history_weight: f32,
+    pub(crate) history_weight: f32,
 }
 
+#[cfg(test)]
 impl Fsr2Stage {
     /// The stage code `v` decoded; `None` for a value that is no code (not an integer under
     /// 2^24).
-    pub fn decode(v: f32) -> Option<Self> {
+    pub(crate) fn decode(v: f32) -> Option<Self> {
         if !(0.0..16_777_216.0).contains(&v) || v.fract() != 0.0 {
             return None;
         }

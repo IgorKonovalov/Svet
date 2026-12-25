@@ -125,10 +125,10 @@ struct Walk {
     done: Vec<Cand>,
     heap: std::collections::BinaryHeap<HeapCand>,
     cells: std::collections::BinaryHeap<std::cmp::Reverse<(u64, [i32; 3])>>,
-    scanned: std::collections::HashSet<[i32; 3]>,
+    scanned: ChunkSet,
     /// The class and coarse flag each candidate was scored with since the walk started: a
     /// candidate that leaves and joins again unchanged (a refused place) keeps its entry.
-    scored: std::collections::HashMap<[i32; 3], (u8, bool)>,
+    scored: ChunkMap<(u8, bool)>,
     /// The cells are read again at the next [`Ordered::get`].
     stale: bool,
 }
@@ -143,7 +143,7 @@ struct Walk {
 /// scores only the cells it reaches.
 #[derive(Debug, Default)]
 pub(super) struct Ordered {
-    index: [std::collections::HashMap<[i32; 3], Vec<[i32; 3]>>; 2],
+    index: [ChunkMap<Vec<[i32; 3]>>; 2],
     walks: [Walk; 2],
     view: Option<OrderView>,
     forward: [f32; 3],
@@ -276,7 +276,7 @@ impl Ordered {
         &mut self,
         lead: usize,
         i: usize,
-        pool: &std::collections::HashMap<[i32; 3], (u8, bool)>,
+        pool: &ChunkMap<(u8, bool)>,
     ) -> Option<Cand> {
         let v = self.view?;
         if self.walks[lead].stale {

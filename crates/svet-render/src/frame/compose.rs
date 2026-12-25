@@ -22,9 +22,9 @@ use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
 use crate::gpu_world::{
-    ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
-    LIQUID_ONLY_BIT, LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK,
-    UNIT_WORDS,
+    ABSENT, CLASS_SHIFT, CLASS_WIDE, CLIP_UNIFORM_BIT, EMPTY_BIT, ENTRY_WORD, FULL_BIT,
+    HEADER_TRANSLUCENT_WORD, LIQUID_ONLY_BIT, LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS,
+    TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
 };
 use crate::night::{
     BODY_HAS_TAIL, BODY_LIT, BODY_TAIL_AWAY_FROM_SUN, MAX_SKY_BODIES, NIGHT_BODIES_BASE,
@@ -55,7 +55,6 @@ pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
-pub(crate) const SUN_HALF_WGSL: &str = include_str!("../shaders/sun_half.wgsl");
 
 /// The hit pass's modules: static prefiltered far normals (`sun_term.wgsl`) and the far field's
 /// raster adopt (`far_field.wgsl`), all bindings in group 0.
@@ -86,6 +85,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("RECORD_MASK", RECORD_MASK),
     ("TRANSLUCENT_BIT", TRANSLUCENT_BIT),
     ("LIQUID_ONLY_BIT", LIQUID_ONLY_BIT),
+    ("CLIP_UNIFORM_BIT", CLIP_UNIFORM_BIT),
     ("MATERIAL_MASK", MATERIAL_MASK),
     ("UNIT_MASK", UNIT_MASK),
     ("CLASS_SHIFT", CLASS_SHIFT),
@@ -126,7 +126,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_AUTO_EXPOSURE", LIGHTING_AUTO_EXPOSURE),
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
     ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
-    ("LIGHTING2_SUN_HALF_RES", LIGHTING2_SUN_HALF_RES),
     ("LIGHTING2_LIQUID", LIGHTING2_LIQUID),
     ("LIGHTING2_WATER_REFL_SHIFT", LIGHTING2_WATER_REFL_SHIFT),
     ("WATER_REFL_OFF", WATER_REFL_OFF),
@@ -307,7 +306,6 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
-    ("sun_half.wgsl", include_str!("../shaders/sun_half.wgsl")),
     (
         "sky_atmosphere.wgsl",
         include_str!("../shaders/sky_atmosphere.wgsl"),
@@ -887,5 +885,22 @@ mod tests {
                 PASSES[p].label
             );
         }
+    }
+
+    /// Plan 0190 Phase 2: `composite`, `composite hdr`, and `far_sun` link no `WALK_WGSL`
+    /// (`var<private> walk: Walk`), and `fsr2 input` links no `ENTITY_WGSL` or `SKY*`.
+    #[test]
+    fn composite_far_sun_and_fsr2_input_drop_dead_modules() {
+        use super::super::far_sun::FAR_SUN_MODULES;
+        use super::super::pass_specs::P_COMPOSITE;
+        use super::super::upscale::COMPOSITE_HDR_MODULES;
+        assert!(!PASSES[P_COMPOSITE].modules.contains(&WALK_WGSL));
+        assert!(!COMPOSITE_HDR_MODULES.contains(&WALK_WGSL));
+        assert!(!FAR_SUN_MODULES.contains(&WALK_WGSL));
+        let fsr_in = &crate::fsr2::FSR2_PIPES[0];
+        assert_eq!(fsr_in.label, "fsr2 input");
+        assert!(!fsr_in.modules.contains(&ENTITY_WGSL));
+        assert!(!fsr_in.modules.contains(&SKY_ATMOSPHERE_WGSL));
+        assert!(!fsr_in.modules.contains(&SKY_WGSL));
     }
 }

@@ -292,10 +292,10 @@ impl svet_world::stream::ChunkPrep for ChunkWork {
     /// it in place of meshing the chunk on the render thread.
     fn prepare_clip(
         &self,
-        _at: svet_world::lod::ClipCoord,
+        at: svet_world::lod::ClipCoord,
         chunk: &svet_world::lod::ClipChunk,
     ) -> Option<svet_world::stream::Prepared> {
-        self.clips.mesh(chunk)
+        self.clips.mesh(at, chunk)
     }
 }
 

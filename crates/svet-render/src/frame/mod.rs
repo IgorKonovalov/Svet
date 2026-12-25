@@ -75,7 +75,7 @@ pub(crate) use self::sky::{SKY_AERIAL_WGSL, SKY_ATMOSPHERE_WGSL, SKY_PASSES, SKY
 pub(crate) use self::state::*;
 use self::targets::*;
 pub use self::timer::*;
-pub use self::upscale::*;
+pub(crate) use self::upscale::*;
 
 /// One frame of the renderer: the hit pass (`Marcher`), the light pass, the temporal pass
 /// and the composite, with their targets at one internal resolution. [`Frame::target`] is the
@@ -277,6 +277,7 @@ impl Frame {
 
     /// Sets how the exposure pass weights the meter's tiles under a manual exposure
     /// (centre-weighted by default); in auto, [`crate::exposure::AutoExposure::metering`] does.
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_metering(&mut self, metering: Metering) {
         self.metering = metering;
     }

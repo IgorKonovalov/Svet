@@ -110,7 +110,7 @@ Shipped across Plans [`0001`](plans/done/0001-bounded-brick-map-edits-and-headla
 - **GPU mirror & hierarchical march (`svet-render`, `svet-app`, `apps/flythrough`):** up-front VRAM reservation ([ADR-0013](adrs/0013-mirror-reserves-its-vram-budget-up-front.md)), async
   staging-belt uploads ([ADR-0022](adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md)), size-classed 64-byte packed brick pool ([ADR-0012](adrs/0012-mask-first-brick-with-per-brick-palette-planes.md)),
   and hierarchical occupancy-bit DDA with bounded translucent walk (Plan `0015` cut streamed 1080p primary rays from `6.69 ms` to `1.95 ms <= 3.0 ms`). Flight `sync`/`alloc` p99 remains an
-  open `nfr.md` §2 item targeted by [`Plan 0190`](plans/0190-lossless-render-and-wgsl-speed-and-safety.md).
+  open `nfr.md` §2 item targeted by [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md).
 
 ### M2: Lighting that holds in the dark (in progress)
 
@@ -143,7 +143,7 @@ Shipped rendering foundation:
   and multi-tier emissive cave veins ([Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)).
 
 **What remains in M2:**
-- [`Plan 0190`](plans/0190-lossless-render-and-wgsl-speed-and-safety.md): retire `sun_half.wgsl` ([ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)),
+- [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md): retire `sun_half.wgsl` ([ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)),
   recover `composite.wgsl` `ruins lake` Post under `3.0 ms`, fix `night` `NaN` guards, and cut `EntityMirror` / `alloc_us` / `BakeQueue` costs.
 - [`Plan 0167`](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md): `--source crystals` high-chroma emissive stress scene and hue-keeping luminance-shoulder tone map.
 - [`Plan 0173`](plans/0173-opaque-metallic-and-ggx-specular-shading.md): opaque `Material::metallic`,

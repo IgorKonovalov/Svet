@@ -324,7 +324,11 @@ impl FarField {
             u.table_base = world.clip_table_base();
             u.absent = u32::from(world.far_absent());
             for (k, m) in f.min.iter().enumerate() {
-                u.min[k] = [m[0], m[1], m[2], 0];
+                let w = u.window.max(1);
+                let mm = (m[0].rem_euclid(w) as u32)
+                    | ((m[1].rem_euclid(w) as u32) << 10)
+                    | ((m[2].rem_euclid(w) as u32) << 20);
+                u.min[k] = [m[0], m[1], m[2], mm as i32];
             }
         }
         u
@@ -709,6 +713,9 @@ fn raster_uniform(
         let r = [0, 1, 2].map(|k| a * axis[k] + b * v.fwd[k]);
         [r[0], r[1], r[2], 0.0]
     };
+    let near_mod = (near_min[0].rem_euclid(near_size[0].max(1)) as u32)
+        | ((near_min[1].rem_euclid(near_size[1].max(1)) as u32) << 10)
+        | ((near_min[2].rem_euclid(near_size[2].max(1)) as u32) << 20);
     RasterUniform {
         row_x: row(ax, v.right, bx),
         row_y: row(ay, v.up, by),
@@ -716,7 +723,7 @@ fn raster_uniform(
         origin: [v.origin[0], v.origin[1], v.origin[2], 0.0],
         switch_t,
         end_t,
-        near_min: [near_min[0], near_min[1], near_min[2], 0],
+        near_min: [near_min[0], near_min[1], near_min[2], near_mod as i32],
         near_size: [near_size[0], near_size[1], near_size[2], 0],
     }
 }

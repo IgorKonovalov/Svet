@@ -2,7 +2,7 @@
 // (`layer` in `1..=3`), computes footprint-filtered geometric normals (up + 4 walls) from the
 // clip occupancy mirror (`store_geometry`) and packs them into `rg32uint` (`store_levels_out`).
 // Purely geometric and sun-invariant: never reads sky/sun uniforms and never runs on sun turns.
-// Composed after common.wgsl, mirror.wgsl, walk.wgsl, hitrec.wgsl and sun_term.wgsl.
+// Composed after common.wgsl, mirror.wgsl, hitrec.wgsl and sun_term.wgsl.
 //
 // Group 0 (`frame/far_sun.rs`):
 //   0   uniform  params
@@ -28,7 +28,6 @@
 
 @group(1) @binding(8) var mip2_out: texture_storage_2d<rg32uint, write>;
 
-const STORE_CLIP_UNIFORM: u32 = 0x80000000u;
 const STORE_WALL_SAMPLES: i32 = 8;
 const STORE_UP_SCAN: i32 = 4;
 
@@ -62,12 +61,12 @@ fn layer_solid(layer: u32, q: vec3<i32>) -> bool {
     if (any(rel < vec3<i32>(0)) || any(rel >= vec3<i32>(w))) {
         return false;
     }
-    let wr = ((chunk % w) + w) % w;
+    let wr = wrap_rel3(rel, clip_min_mod(layer), vec3<i32>(w));
     let t = chunk_table[far.table_base + (layer - 1u) * u32(w * w * w) + u32(wr.x + w * (wr.y + w * wr.z))];
     if (t == ABSENT) {
         return false;
     }
-    if ((t & STORE_CLIP_UNIFORM) != 0u) {
+    if ((t & CLIP_UNIFORM_BIT) != 0u) {
         return !is_translucent(t & 0xFFFFu);
     }
     if ((t & EMPTY_BIT) != 0u) {

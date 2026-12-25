@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
 use svet_world::stream::StreamView;
 
-/// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
+/// The table entry bit of a uniform solid clip chunk; its material is under `MATERIAL_MASK`.
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
 
 /// The smallest quad bin's range, quads.
@@ -230,10 +230,46 @@ pub(crate) struct FarState {
     /// Per level, whether every column's mark is read again at the next flush: the window
     /// moved or the ball changed.
     marks_stale: [bool; 3],
+    /// Resident far clip chunks holding at least one `LIQUID` material (Plan 0190 Phase 2).
+    pub(crate) liquid_chunks: HashSet<ClipCoord>,
     stats: FarStats,
 }
 
 impl FarState {
+    /// CPU evaluation of `mirror.wgsl::level_column_top(x)` over levels `1..=levels`.
+    pub(crate) fn level_cell_top(&self, x: [i32; 2], levels: u32, w: i32) -> i32 {
+        if levels == 0 || w <= 0 {
+            return columns::COLUMN_NONE;
+        }
+        for k in 1..=levels {
+            let l = (k - 1) as usize;
+            let s = 6 + k;
+            let chunk = [x[0] >> s, x[1] >> s];
+            let rel = [chunk[0] - self.min[l][0], chunk[1] - self.min[l][1]];
+            if rel[0] < 0 || rel[1] < 0 || rel[0] >= w || rel[1] >= w {
+                continue;
+            }
+            let base = [chunk[0] << s, chunk[1] << s];
+            let cs = k + 1;
+            let local = [(x[0] - base[0]) >> cs, (x[1] - base[1]) >> cs];
+            let idx = (local[0] + columns::COLUMN_CELLS * local[1]) as usize;
+            if let Some(col_sheets) = self.sheets[l].get(&chunk) {
+                for sheet in col_sheets.values().rev() {
+                    match sheet {
+                        columns::ClipSheet::Uniform(top, _) => return *top,
+                        columns::ClipSheet::Cells(tops, _) => {
+                            if tops[idx] != columns::COLUMN_NONE {
+                                return tops[idx];
+                            }
+                        }
+                    }
+                }
+            }
+            return columns::COLUMN_NONE;
+        }
+        columns::COLUMN_NONE
+    }
+
     /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
     fn pend(&mut self, at: ClipCoord) {
         if self.pending.insert(at) {
@@ -323,9 +359,16 @@ pub struct FarStats {
 /// The workers' meshes of the clip chunks the world holds, by clip chunk, until uploaded.
 pub(crate) type ClipMeshes = HashMap<ClipCoord, std::sync::Arc<ClipMesh>>;
 
-/// A `Cells` clip chunk's quads meshed alone ([`ClipMeshPrep`]).
+/// A `Cells` clip chunk's quads, opaque brick masks and column sheet precomputed on a stream
+/// worker ([`ClipMeshPrep`]) so `sync_far` avoids per-brick scans on the render thread.
 pub(crate) struct ClipMesh {
     pub(crate) quads: Vec<[u32; 2]>,
+    pub(crate) flags_key: u64,
+    pub(crate) has_liquid: bool,
+    pub(crate) non_empty_bricks: [u64; CHUNK_BRICKS / 64],
+    pub(crate) mixed_bricks: [u64; CHUNK_BRICKS / 64],
+    pub(crate) mixed_masks: Vec<[u32; UNIT_WORDS]>,
+    pub(super) sheet: Option<ClipSheet>,
 }
 
 /// The stream workers' clip hook: each `Cells` clip chunk a worker generates is meshed alone
@@ -333,34 +376,29 @@ pub(crate) struct ClipMesh {
 /// [`svet_world::StreamEvents::clip_prepared`] in [`GpuWorld::apply_events`].
 #[derive(Clone)]
 pub(crate) struct ClipMeshPrep {
-    opaque: std::sync::Arc<Vec<bool>>,
-    liquid: std::sync::Arc<Vec<bool>>,
+    flags: std::sync::Arc<MaterialFlags>,
 }
 
 impl ClipMeshPrep {
     pub(crate) fn new(materials: &svet_world::MaterialTable) -> Self {
-        let opaque = (0..materials.len())
-            .map(|i| {
-                let id = i as MaterialId;
-                id != AIR && !materials.is_translucent(id)
-            })
-            .collect();
-        let liquid = (0..materials.len())
-            .map(|i| materials.is_liquid(i as MaterialId))
-            .collect();
+        let mut flags = MaterialFlags::new();
+        flags.read(materials);
         Self {
-            opaque: std::sync::Arc::new(opaque),
-            liquid: std::sync::Arc::new(liquid),
+            flags: std::sync::Arc::new(flags),
         }
     }
 
-    pub(crate) fn mesh(&self, chunk: &ClipChunk) -> Option<svet_world::stream::Prepared> {
-        let ClipChunk::Cells(_) = chunk else {
+    pub(crate) fn mesh(
+        &self,
+        at: ClipCoord,
+        chunk: &ClipChunk,
+    ) -> Option<svet_world::stream::Prepared> {
+        let ClipChunk::Cells(ch) = chunk else {
             return None;
         };
         let mut quads = Vec::new();
-        let o = &self.opaque;
-        let l = &self.liquid;
+        let o = &self.flags.opaque;
+        let l = &self.flags.liquid;
         mesh_chunk(
             chunk,
             |_, _| None,
@@ -368,8 +406,38 @@ impl ClipMeshPrep {
             |m| l.get(usize::from(m)).copied().unwrap_or(false),
             &mut quads,
         );
+        let mut non_empty_bricks = [0u64; CHUNK_BRICKS / 64];
+        let mut mixed_bricks = [0u64; CHUNK_BRICKS / 64];
+        let mut mixed_masks = Vec::new();
+        let mut has_liquid = false;
+        for i in 0..CHUNK_BRICKS {
+            let brick = ch.brick(i);
+            if !has_liquid && self.flags.has_liquid && self.flags.brick_has_liquid(brick) {
+                has_liquid = true;
+            }
+            match self.flags.clip_brick_mask(brick) {
+                ClipBrickMask::AllEmpty => {}
+                ClipBrickMask::AllOpaque => {
+                    non_empty_bricks[i / 64] |= 1u64 << (i % 64);
+                }
+                ClipBrickMask::Mask(words) => {
+                    non_empty_bricks[i / 64] |= 1u64 << (i % 64);
+                    mixed_bricks[i / 64] |= 1u64 << (i % 64);
+                    mixed_masks.push(words);
+                }
+            }
+        }
+        let sheet = columns::clip_sheet(at.level, at.chunk.0[2], chunk, &self.flags);
         Some(svet_world::stream::Prepared(std::sync::Arc::new(
-            ClipMesh { quads },
+            ClipMesh {
+                quads,
+                flags_key: self.flags.key,
+                has_liquid,
+                non_empty_bricks,
+                mixed_bricks,
+                mixed_masks,
+                sheet,
+            },
         )))
     }
 }

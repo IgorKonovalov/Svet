@@ -20,7 +20,7 @@ fn level_texel(k: u32, x: vec2<i32>) -> vec2<i32> {
     if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
         return vec2<i32>(-1);
     }
-    let tile = ((chunk % w) + w) % w;
+    let tile = wrap_rel2(rel, clip_min_mod(k).xy, vec2<i32>(w));
     let base = vec2<i32>(chunk.x << sh, chunk.y << sh);
     let d = x - base;
     let csh = k + 1u;

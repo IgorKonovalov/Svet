@@ -58,8 +58,9 @@ pub(crate) struct Params {
     /// pass even with no sky set (ADR-0029, ADR-0131, Plan 0176 Phase 2).
     pub(crate) voxel_size: f32,
     pub(crate) window_size: [i32; 3],
-    /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
-    pub(crate) _pad_window: i32,
+    /// Packed `window_min[k].rem_euclid(window_size[k])` (10 bits/axis, Plan 0190 Phase 2) for
+    /// division-free `wrap_rel` chunk wrapping.
+    pub(crate) window_min_mod: u32,
     pub(crate) size: [u32; 2],
     /// [`Lighting::light_floor`]: a list light reaches `sqrt(intensity / light_floor)` voxels;
     /// the slot rule copies it into each list light's slot (the headlamp's slot takes 0).
@@ -99,13 +100,14 @@ pub(crate) struct Params {
     pub(crate) prev_views: [View; MAX_VIEWS],
     /// The light pass's second word of switches ([`Lighting::flags2`]).
     pub(crate) lighting2: u32,
-    pub(crate) _pad_key: f32,
+    /// CPU-precomputed 16-tap open-sky fraction for view 0 (`composite.wgsl`, Plan 0190 Phase 2).
+    pub(crate) open_cam_0: f32,
     /// The size of the frame's image: the output size with the upscaler, else `size`.
     pub(crate) output_size: [u32; 2],
     /// [`LookSettings::far_normal`].
     pub(crate) far_normal: [f32; 2],
-    /// [`Lighting::sky_bounce`] retired (Plan 0158 Phase 2); padding kept for alignment.
-    pub(crate) _pad_sky_bounce: f32,
+    /// CPU-precomputed 16-tap open-sky fraction for view 1 (`composite.wgsl`, Plan 0190 Phase 2).
+    pub(crate) open_cam_1: f32,
     /// 1: [`Fsr2Settings::dither`] while FSR 2 runs unbypassed.
     pub(crate) dither: u32,
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
@@ -570,9 +572,6 @@ pub struct Lighting {
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
 }
-
-/// Default key re-bake step in degrees for the internal bake-queue test harness.
-pub(crate) const DEFAULT_KEY_STEP: f32 = 3.0;
 
 /// Emissive candidates a live frame's fallback hit resamples per pixel (Plan 0158 Phase 2).
 pub(crate) const DEFAULT_CANDIDATES: u32 = 8;

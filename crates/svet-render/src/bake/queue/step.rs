@@ -740,19 +740,19 @@ impl BakeQueue {
 struct Placement<'a> {
     gpu: &'a Shadow,
     /// [`BakeQueue::stale`].
-    stale: &'a mut std::collections::HashMap<[i32; 3], u64>,
+    stale: &'a mut ChunkMap<u64>,
     fade_links: &'a mut super::fade_clock::FadeLinks,
     /// [`BakeQueue::shader_fades`].
     shader_fades: &'a mut ShaderFades,
     /// [`BakeQueue::shader_frame`].
     shader_frame: u32,
     stats: &'a mut QueueStats,
-    job_coarse: &'a mut std::collections::HashMap<[i32; 3], bool>,
-    job_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
+    job_coarse: &'a mut ChunkMap<bool>,
+    job_count: &'a mut ChunkMap<u32>,
     block_count: &'a mut super::books::BlockCounts,
-    job_eye: &'a mut std::collections::HashMap<[i32; 3], u64>,
+    job_eye: &'a mut ChunkMap<u64>,
     digs: &'a BTreeMap<[i32; 3], DigChunk>,
-    dig_open: &'a mut std::collections::HashMap<[i32; 3], DigChunk>,
+    dig_open: &'a mut ChunkMap<DigChunk>,
     reach: &'a mut std::collections::BTreeSet<[i32; 3]>,
     partial: &'a mut ChunkSet,
     job_partial: &'a mut ChunkSet,
@@ -760,7 +760,7 @@ struct Placement<'a> {
     job_provisional: &'a mut ChunkSet,
     /// [`BakeQueue::touched`]: a chunk whose job's block is thrown away is a candidate again.
     touched: &'a mut ChunkSet,
-    entered: &'a mut std::collections::HashMap<[i32; 3], (u64, bool)>,
+    entered: &'a mut ChunkMap<(u64, bool)>,
     ages_first: &'a mut Vec<u32>,
     ages_full: &'a mut Vec<u32>,
     steps: u64,
@@ -852,19 +852,19 @@ impl Placement<'_> {
         if let Some(n) = count {
             self.block_count.insert(coord.0, n);
         }
-        let old = store
-            .blocks
-            .get(&coord.0)
-            .and_then(|&(f, _)| store.words.get(&coord.0).map(|w| (f, w.clone())));
+        let old = store.blocks.get(&coord.0).and_then(|&(f, _)| {
+            store.words.get(&coord.0).map(|w| {
+                let same = w.len() == block.len() && w[..CHUNK_BRICKS] == block[..CHUNK_BRICKS];
+                (f, w.len() as u64, same)
+            })
+        });
         match old {
-            Some((f, from))
-                if from.len() == block.len() && from[..CHUNK_BRICKS] == block[..CHUNK_BRICKS] =>
-            {
-                self.refade(store, coord, (first, f), from, block, dug);
+            Some((f, _, true)) => {
+                self.refade(store, coord, (first, f), block, dug);
             }
-            Some((f, from)) => {
+            Some((f, old_words, false)) => {
                 self.stats.landings[LANDED_UNFADED] += 1;
-                store.release(f, from.len() as u64);
+                store.release(f, old_words);
                 self.fade_links.clear(&coord.0);
                 store.put(coord, first, block);
             }
@@ -873,8 +873,7 @@ impl Placement<'_> {
                 // before the block's own summary joins the chain (ADR-0053).
                 Some(chain) => {
                     self.stats.landings[LANDED_FALLBACK] += 1;
-                    let from = fallback_block(&block, &chain, self.record, false);
-                    count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
+                    count_chain_landing(&mut self.stats.landing_cells, &chain, &block, self.record);
                     self.first_fading(store, coord, first, block, chain);
                 }
                 None => {
@@ -915,31 +914,38 @@ impl Placement<'_> {
     }
 
     /// The same layout (ADR-0108): the block is written once at its job's place `first` and
-    /// the light pass fades it from the old block `from`, which stays at its place `f` until
-    /// the fade ends. `dug`: a dig job's landing, over [`DIG_FADE`] frames.
+    /// the light pass fades it from the old block, which stays at its place `f` until the fade
+    /// ends. `dug`: a dig job's landing, over [`DIG_FADE`] frames.
     fn refade(
         &mut self,
         store: &mut Store,
         coord: ChunkCoord,
         (first, f): (u64, u64),
-        from: Vec<u32>,
         block: Vec<u32>,
         dug: bool,
     ) {
         self.stats.landings[LANDED_REFADED] += 1;
         let frames = if dug { DIG_FADE } else { FADE };
-        let bytes = 4 * from.len() as u64;
-        let beneath = self.fade_links.land(coord.0, self.frame, frames, bytes);
+        let old_words = {
+            let from = store
+                .words
+                .get(&coord.0)
+                .expect("checked in Placement::place");
+            count_landing(&mut self.stats.landing_cells, from, &block, self.record);
+            from.len() as u64
+        };
+        let beneath = self
+            .fade_links
+            .land(coord.0, self.frame, frames, 4 * old_words);
         if beneath > 0 {
             self.stats.fade_links[beneath.min(3) - 1][usize::from(dug)] += 1;
         }
-        count_landing(&mut self.stats.landing_cells, &from, &block, self.record);
         let vis = dug && self.dig_store_hold;
         let fades = &mut *self.shader_fades;
         if fades.stalled() {
             // No frame was shown since the last step: the block is put as it is.
             fades.forget(&coord.0);
-            store.release(f, from.len() as u64);
+            store.release(f, old_words);
             store.put(coord, first, block);
             return;
         }
@@ -953,11 +959,19 @@ impl Placement<'_> {
             self.stats.fade_flattened += 1;
             let shown =
                 super::fade_clock::shown_now(store, &coord.0, self.shader_frame, self.record);
-            let mut shown = shown.unwrap_or(from);
+            let mut shown = shown.unwrap_or_else(|| {
+                store
+                    .words
+                    .remove(&coord.0)
+                    .expect("checked in Placement::place")
+            });
             store.flatten(coord, &mut shown);
             shown
         } else {
-            from
+            store
+                .words
+                .remove(&coord.0)
+                .expect("checked in Placement::place")
         };
         let linked = running == 1;
         let from = FadeFrom::Block { words, linked };
@@ -984,9 +998,32 @@ pub(super) fn ring1_cap(lp: &JobLoop, stretch: f64, cap: u64, ring1: &ChunkSet) 
     }
 }
 
+/// Allocation-free [`count_landing`] for a first block landing over the missing-light chain
+/// (`vis == false`): only the 6 direction words can differ from `chain`'s masked values.
+pub(super) fn count_chain_landing(
+    cells: &mut [u64; 7],
+    chain: &[u32; BRICK_WORDS],
+    to: &[u32],
+    record: usize,
+) {
+    let mask = chain[6] >> 16;
+    let from_dir: [u32; 6] =
+        std::array::from_fn(|f| if mask & (1 << f) != 0 { chain[f] } else { 0 });
+    for &dir in &to[..CHUNK_BRICKS] {
+        if dir == 0 {
+            continue;
+        }
+        let run = (dir >> 11) as usize;
+        for cell in (run - record..run).step_by(BRICK_WORDS) {
+            cells[LANDING_DIRECTIONS] += u64::from(from_dir != to[cell..cell + 6]);
+            cells[LANDING_RECORDS] += 1;
+        }
+    }
+}
+
 /// Counts into `cells` ([`QueueStats::landing_cells`]) the cells of a landing block `to` whose
 /// words differ from `from`, what the pool shows as the fade starts, by read.
-fn count_landing(cells: &mut [u64; 7], from: &[u32], to: &[u32], record: usize) {
+pub(super) fn count_landing(cells: &mut [u64; 7], from: &[u32], to: &[u32], record: usize) {
     for &dir in &to[..CHUNK_BRICKS] {
         if dir == 0 {
             continue;

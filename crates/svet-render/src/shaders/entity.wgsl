@@ -39,8 +39,26 @@ fn entity_span(o: vec3<f32>, inv: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> Sp
     return Span(n[axis], min(min(f.x, f.y), f.z), axis);
 }
 
+// Branchless slab test returning entry `t >= 0.0` against `[lo, hi]` before `limit`, or `-1.0`
+// on miss. Used by front-to-back BVH traversal (`entity_march`, Plan 0190 Phase 3).
+fn entity_box_entry(
+    o: vec3<f32>,
+    inv: vec3<f32>,
+    lo: vec3<f32>,
+    hi: vec3<f32>,
+    limit: f32,
+) -> f32 {
+    let a = (lo - o) * inv;
+    let b = (hi - o) * inv;
+    let n = min(a, b);
+    let f = max(a, b);
+    let t0 = max(max(n.x, n.y), n.z);
+    let t1 = min(min(f.x, f.y), f.z);
+    return select(-1.0, max(t0, 0.0), t0 <= t1 && t1 >= 0.0 && t0 < limit);
+}
+
 // Branchless slab test for `o + d t` (`inv` = 1 / d) against box `[lo, hi]` before `limit`.
-// Used by the BVH node and per-part AABB skips, which do not need an entry face axis.
+// Used by per-part AABB skips and ghost walks, which do not need an entry parameter.
 fn entity_hits_box(
     o: vec3<f32>,
     inv: vec3<f32>,
@@ -48,13 +66,7 @@ fn entity_hits_box(
     hi: vec3<f32>,
     limit: f32,
 ) -> bool {
-    let a = (lo - o) * inv;
-    let b = (hi - o) * inv;
-    let n = min(a, b);
-    let f = max(a, b);
-    let t0 = max(max(n.x, n.y), n.z);
-    let t1 = min(min(f.x, f.y), f.z);
-    return t0 <= t1 && t1 >= 0.0 && t0 < limit;
+    return entity_box_entry(o, inv, lo, hi, limit) >= 0.0;
 }
 
 // Sparse 4x4x4 block record: 2 occupancy words (64 bits) + 16 palette-byte words (ADR-0127).
@@ -109,11 +121,11 @@ fn entity_voxel_mat(vol: u32, size: vec3<i32>, v: vec3<i32>) -> u32 {
 const ENTITY_MAX_STEPS: u32 = 200u;
 
 // The first solid voxel of instance `k` along `o + d t` for `t < limit`: the ray carried into
-// the part's model voxels, a cell walk that steps over empty 4-voxel blocks.
+// the part's model voxels, a cell walk that skips empty 4-voxel blocks via bitwise `& -4` and
+// caches the active 4x4x4 block's 64-bit occupancy mask across 1-voxel steps (Plan 0190 Phase 3).
 fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     var miss = EntityHit(false, limit, k, vec3<f32>(0.0), 0u);
     let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
-    let vol = entity_data[base + 24u];
     let sz = entity_data[base + 28u];
     let size = vec3<i32>(
         i32(sz & 0xFFu),
@@ -129,6 +141,7 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
         return miss;
     }
     var axis = select(-1, span.axis, span.t0 > 0.0);
+    let vol = entity_data[base + 24u];
     let blk = vol + entity_data[vol + 3u];
     let pfx = vol + entity_data[vol + 4u];
     let bdata = vol + entity_data[vol + 5u];
@@ -138,18 +151,32 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     var v = clamp(vec3<i32>(floor(p0)), vec3<i32>(0), size - 1);
     var t = t_start;
     var skip_initial_solid = entity_skip_origin_solid && span.t0 <= 0.0;
+    var cur_b: u32 = 0xFFFFFFFFu;
+    var bbase: u32 = 0u;
+    var occ0: u32 = 0u;
+    var occ1: u32 = 0u;
     for (var step = 0u; step < ENTITY_MAX_STEPS; step++) {
         if (any(v < vec3<i32>(0)) || any(v >= size) || t >= limit) {
             return miss;
         }
         let b = v >> vec3<u32>(2u);
         let b_idx = u32(b.x + blocks.x * (b.y + blocks.y * b.z));
-        let slot = entity_block_slot(blk, pfx, b_idx);
+        if (b_idx != cur_b) {
+            cur_b = b_idx;
+            let slot = entity_block_slot(blk, pfx, b_idx);
+            if (slot >= 0) {
+                bbase = bdata + u32(slot) * ENTITY_BLOCK_WORDS;
+                occ0 = entity_data[bbase];
+                occ1 = entity_data[bbase + 1u];
+            } else {
+                bbase = 0u;
+            }
+        }
+        let empty = bbase == 0u;
         var occ = false;
-        if (slot >= 0) {
+        if (!empty) {
             let local = u32((v.x & 3) | ((v.y & 3) << 2) | ((v.z & 3) << 4));
-            let bbase = bdata + u32(slot) * ENTITY_BLOCK_WORDS;
-            let occ_w = entity_data[bbase + (local >> 5u)];
+            let occ_w = select(occ0, occ1, (local >> 5u) != 0u);
             occ = ((occ_w >> (local & 31u)) & 1u) != 0u;
             if (occ && !skip_initial_solid) {
                 let pi = (entity_data[bbase + 2u + (local >> 2u)] >> (8u * (local & 3u))) & 0xFFu;
@@ -164,9 +191,9 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
         if (!occ) {
             skip_initial_solid = false;
         }
-        // Leave the cell: the 4-voxel block when it is empty, else the voxel.
-        let s = select(1, 4, slot < 0);
-        let cmin = (v / s) * s;
+        // Leave the cell: the 4-voxel block when it is empty, else the voxel (`v >= 0`).
+        let s = select(1, 4, empty);
+        let cmin = select(v, v & vec3<i32>(-4), empty);
         let edge = cmin + select(vec3<i32>(0), vec3<i32>(s), pd > vec3<f32>(0.0));
         let tk = select(vec3<f32>(BIG), (vec3<f32>(edge) - po) * inv, pd != vec3<f32>(0.0));
         var a = 0;
@@ -213,6 +240,12 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         return best;
     }
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    let root_lo = vec3<f32>(entity_f(0u), entity_f(1u), entity_f(2u));
+    let root_hi = vec3<f32>(entity_f(3u), entity_f(4u), entity_f(5u));
+    if (!entity_hits_box(o, inv, root_lo, root_hi, best.t)) {
+        return best;
+    }
+    let has_ghosts = entity_data[ENTITY_HEADER_WORD + 4u] != 0u;
     var stack: array<u32, ENTITY_STACK>;
     var top = 1;
     stack[0] = 0u;
@@ -222,26 +255,32 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         }
         top -= 1;
         let w = stack[top] * ENTITY_NODE_WORDS;
-        let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
-        let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
-        if (!entity_hits_box(o, inv, lo, hi, best.t)) {
-            continue;
-        }
         let a = entity_data[w + 6u];
         let b = entity_data[w + 7u];
         if ((a & ENTITY_LEAF_BIT) != 0u) {
+            let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
+            let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
+            if (!entity_hits_box(o, inv, lo, hi, best.t)) {
+                continue;
+            }
             let first = a & ~ENTITY_LEAF_BIT;
             if ((b & ENTITY_LEAF_MOVED) != 0u) {
                 entity_fresh = true;
             }
             let count = b & ~ENTITY_LEAF_MOVED;
+            if (count == 0u) {
+                continue;
+            }
+            if (has_ghosts) {
+                let first_base = ENTITY_INSTANCE_WORD + first * ENTITY_INSTANCE_WORDS;
+                if ((entity_data[first_base + 26u] & ENTITY_GHOST) != 0u) {
+                    continue;
+                }
+            }
             let leaf_ext = (hi - lo) * (1.0 / 65535.0);
             for (var k = first; k < first + count; k++) {
                 // Per-part world-AABB slab rejection before world_to_part DDA (ADR-0123).
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
-                if ((entity_data[base + 26u] & ENTITY_GHOST) != 0u) {
-                    continue;
-                }
                 let ax = entity_data[base + 29u];
                 let ay = entity_data[base + 30u];
                 let az = entity_data[base + 31u];
@@ -267,9 +306,39 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                 }
             }
         } else if (top <= i32(ENTITY_STACK) - 2) {
-            stack[top] = b;
-            stack[top + 1] = a;
-            top += 2;
+            let wa = a * ENTITY_NODE_WORDS;
+            let wb = b * ENTITY_NODE_WORDS;
+            let ta = entity_box_entry(
+                o,
+                inv,
+                vec3<f32>(entity_f(wa), entity_f(wa + 1u), entity_f(wa + 2u)),
+                vec3<f32>(entity_f(wa + 3u), entity_f(wa + 4u), entity_f(wa + 5u)),
+                best.t,
+            );
+            let tb = entity_box_entry(
+                o,
+                inv,
+                vec3<f32>(entity_f(wb), entity_f(wb + 1u), entity_f(wb + 2u)),
+                vec3<f32>(entity_f(wb + 3u), entity_f(wb + 4u), entity_f(wb + 5u)),
+                best.t,
+            );
+            if (ta >= 0.0 && tb >= 0.0) {
+                // Push farther child first so nearer child pops first and shrinks `best.t`.
+                if (ta <= tb) {
+                    stack[top] = b;
+                    stack[top + 1] = a;
+                } else {
+                    stack[top] = a;
+                    stack[top + 1] = b;
+                }
+                top += 2;
+            } else if (ta >= 0.0) {
+                stack[top] = a;
+                top += 1;
+            } else if (tb >= 0.0) {
+                stack[top] = b;
+                top += 1;
+            }
         }
     }
     return best;

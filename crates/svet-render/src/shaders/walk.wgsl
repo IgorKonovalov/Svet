@@ -416,7 +416,7 @@ fn descend(v: vec3<i32>) -> Descent {
         walk.bits_word = ABSENT;
         // Wrapped addressing: the table is indexed by the chunk coordinate modulo the window
         // size, and the range check above keeps every lookup inside the current window.
-        let wr = ((chunk % w) + w) % w;
+        let wr = wrap_rel3(rel, window_min_mod(), w);
         if (COUNT_STEPS) {
             loads += 1u;
         }
@@ -492,10 +492,6 @@ fn voxel_material(entry: u32, i: u32) -> u32 {
     }
     let pair = brick_pool_word(shard, base + HEADER_WORD + index / 2u);
     return (pair >> ((index & 1u) * 16u)) & 0xFFFFu;
-}
-
-fn is_translucent(m: u32) -> bool {
-    return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_TRANSLUCENT) != 0u;
 }
 
 // The material of solid cell `c`: a uniform brick's from its entry, a Full brick's voxel's

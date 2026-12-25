@@ -50,9 +50,6 @@ pub(super) struct Targets {
     /// grid: the sky rays' share that reached the sky in r, 0 in g and b, and 1 in a where the
     /// sky rays were cast (ADR-0070), else 0.
     pub(super) vis: wgpu::Texture,
-    /// Portable half-resolution 3D sun visibility (rgba8unorm, `ceil(W/2) x ceil(H/2)`,
-    /// ADR-0122): r = visibility, g = 1 when traced on a sun-facing hit.
-    pub(super) sun_half: wgpu::Texture,
     /// The temporal pass's visibility pair (rgba16float, ADR-0070): the sky visibility's
     /// running mean in r, the key light's in g (0), the sky's short mean in b, the age in a.
     pub(super) pair: [wgpu::Texture; 2],
@@ -109,12 +106,6 @@ impl Targets {
             direct_accum: [0, 1].map(|_| tex("accumulated direct", Rgba16Float)),
             moments: [0, 1].map(|_| tex("moments", Rgba16Float)),
             vis: tex("visibility samples", Rgba8Unorm),
-            sun_half: sized(
-                "sun half",
-                Rgba8Unorm,
-                width.div_ceil(2),
-                height.div_ceil(2),
-            ),
             pair: [0, 1].map(|_| tex("visibility pair", Rgba16Float)),
             filter: [0, 1].map(|_| tex("filter", Rgba16Float)),
             output: match upscaled {
@@ -140,12 +131,10 @@ impl Targets {
     /// Bytes the targets occupy.
     pub(super) fn bytes(&self) -> u64 {
         let px = u64::from(self.width) * u64::from(self.height);
-        let sun_half = u64::from(self.sun_half.width()) * u64::from(self.sun_half.height());
         let output = u64::from(self.output.width()) * u64::from(self.output.height());
         px * (2 * (16 + 8) + 8)
             + output * 4
             + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
-            + sun_half * 4
             + self.tiles.size()
     }
 }

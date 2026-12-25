@@ -293,7 +293,6 @@ impl Frame {
             };
             profiling::scope!("light queue: frame message");
             let settings = crate::bake::StepSettings {
-                key_step: crate::frame::DEFAULT_KEY_STEP,
                 dig_store_hold: true,
                 shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,
