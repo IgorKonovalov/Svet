@@ -348,18 +348,37 @@ fn hill_roots_never_float() {
     assert_eq!(violations, 0);
 }
 
-/// The grown items' skeletons, rasterised sparse and dense, give equal prefabs: Plan 0116's
-/// 26 items at seed 1 (16 trees, 6 shrubs, 4 logs).
+/// The grown items' skeletons, rasterised sparse and dense (or `rasterize_with` vs
+/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: Plan 0116's 26 items at seed 1
+/// (16 trees, 6 shrubs, 4 logs).
 #[test]
 fn sparse_rasterize_is_the_dense_one() {
     use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
-    use svet_world::grow::{rasterize, rasterize_dense};
+    use svet_world::grow::{
+        Tips, WoodDetail, rasterize, rasterize_dense, rasterize_tips, rasterize_with,
+    };
     let mut n = 0;
-    let mut check = |skel: &svet_world::grow::Skeleton, tips| {
-        let sparse = rasterize(skel, BARK, tips);
-        let dense = rasterize_dense(skel, BARK, tips);
-        assert_eq!(sparse.prefab.id(), dense.prefab.id());
-        assert_eq!(sparse.root, dense.root);
+    let mut check = |skel: &svet_world::grow::Skeleton, tips: Tips| {
+        match tips {
+            Tips::None => {
+                let sparse = rasterize(skel, BARK, None);
+                let dense = rasterize_dense(skel, BARK, None);
+                assert_eq!(sparse.prefab.id(), dense.prefab.id());
+                assert_eq!(sparse.root, dense.root);
+            }
+            Tips::Blobs(b) => {
+                let sparse = rasterize(skel, BARK, Some(b));
+                let dense = rasterize_dense(skel, BARK, Some(b));
+                assert_eq!(sparse.prefab.id(), dense.prefab.id());
+                assert_eq!(sparse.root, dense.root);
+            }
+            other => {
+                let a = rasterize_tips(skel, BARK, &other);
+                let b = rasterize_with(skel, BARK, &other, WoodDetail::default());
+                assert_eq!(a.prefab.id(), b.prefab.id());
+                assert_eq!(a.root, b.root);
+            }
+        }
         n += 1;
     };
     for (i, sp) in TREES.iter().enumerate() {
@@ -373,7 +392,7 @@ fn sparse_rasterize_is_the_dense_one() {
         check(&s, t);
     }
     for v in 0..LOG_VARIANTS {
-        check(&log_skeleton(1, v), None);
+        check(&log_skeleton(1, v), Tips::None);
     }
     assert_eq!(n, 26);
 }
@@ -515,7 +534,10 @@ fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
         if threads <= 1 {
             return rows
                 .iter()
-                .map(|&r| grow(1, r, 0, &clusters(1, r)))
+                .map(|&r| {
+                    let c = clusters(1, r);
+                    grow(1, r, 0, c.as_ref())
+                })
                 .collect();
         }
         std::thread::scope(|s| {
@@ -524,7 +546,10 @@ fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
                 .map(|part| {
                     s.spawn(move || {
                         part.iter()
-                            .map(|&r| grow(1, r, 0, &clusters(1, r)))
+                            .map(|&r| {
+                                let c = clusters(1, r);
+                                grow(1, r, 0, c.as_ref())
+                            })
                             .collect::<Vec<_>>()
                     })
                 })
@@ -1267,4 +1292,256 @@ fn the_kinds_read_apart() {
 fn at(chunk: &Chunk, v: [i32; 3]) -> MaterialId {
     let v = VoxelCoord(v);
     chunk.brick(v.brick_slot()).get(v.index_in_brick())
+}
+
+/// Counts outer-crown columns that exhibit `>= 1` vertical air gap of `>= 2` voxels between
+/// consecutive foliage/bough shelves (open multi-whorl conifer silhouette check).
+fn open_whorl_columns(item: &svet_world::plant::Item, r_lo: i32, r_hi: i32) -> usize {
+    let s = item.prefab.size().map(|v| v as i32);
+    let a = item.anchor;
+    let mut cols = 0usize;
+    for y in 0..s[1] {
+        for x in 0..s[0] {
+            let dx = x - a[0];
+            let dy = y - a[1];
+            let r2 = dx * dx + dy * dy;
+            if r2 < r_lo * r_lo || r2 > r_hi * r_hi {
+                continue;
+            }
+            let mut in_solid = false;
+            let mut seen_solid = false;
+            let mut air_run = 0i32;
+            let mut gaps = 0usize;
+            for z in a[2]..s[2] {
+                if item.prefab.get([x, y, z]).is_some() {
+                    if !in_solid && seen_solid && air_run >= 2 {
+                        gaps += 1;
+                    }
+                    in_solid = true;
+                    seen_solid = true;
+                    air_run = 0;
+                } else {
+                    in_solid = false;
+                    air_run += 1;
+                }
+            }
+            if gaps >= 1 {
+                cols += 1;
+            }
+        }
+    }
+    cols
+}
+
+/// Plan 0188 Phase 2: every migrated conifer species (`TALL_CONIFER`, `GIANT_CONIFER`,
+/// `TALL_PINE`, `SLIM_PINE`, `SCRUB_PINE`, `BLUE_SPRUCE`, and small `TREES[1]`) builds
+/// deterministically with open multi-whorl silhouettes, target height bands and all 3 shades
+/// of its leaf palette; `BIRCH` carries dark birch-eye bark accents strictly on exposed outer
+/// trunk faces; and broadleaves carry flared branch collars.
+#[test]
+fn migrated_conifers_have_open_whorls_and_broadleaves_have_collars_and_birch_eyes() {
+    use flythrough::outdoor::{BARK_DARK, BARK_PALE, LEAF_ROWS};
+    use flythrough::trees::grown::{TREES, grow_species};
+    use flythrough::trees::species::{ROWS, clusters, grow_row, skeleton};
+    use svet_world::grow::rasterize_tips;
+
+    // 1. All 6 tall/giant conifer species rows: determinism, open multi-whorl gaps, height
+    // band and 3-shade palette coverage.
+    let conifers: [(usize, std::ops::RangeInclusive<i32>, i32, i32); 6] = [
+        (1, 145..=240, 10, 34), // spruce
+        (4, 400..=585, 18, 52), // giant conifer
+        (5, 125..=200, 10, 34), // scots pine
+        (6, 135..=210, 6, 18),  // lodgepole pine
+        (7, 68..=120, 8, 28),   // scrub pine
+        (11, 100..=170, 8, 28), // blue spruce
+    ];
+    for (idx, heights, r_lo, r_hi) in conifers {
+        let row = &ROWS[idx];
+        let a = grow_row(1, idx, 0);
+        let b = grow_row(1, idx, 0);
+        assert_eq!(a.prefab.id(), b.prefab.id(), "{} deterministic", row.name);
+        let top = top_over_anchor(&a);
+        assert!(
+            heights.contains(&top),
+            "{} height {top} outside {heights:?}",
+            row.name
+        );
+        let open = open_whorl_columns(&a, r_lo, r_hi);
+        assert!(
+            open >= 25,
+            "{} open multi-whorl columns {open} < 25",
+            row.name
+        );
+        let mut seen = [false; 3];
+        a.prefab.for_each_written(|_, m| {
+            for (k, &leaf) in row.leaves.iter().enumerate() {
+                if m == leaf {
+                    seen[k] = true;
+                }
+            }
+        });
+        assert!(
+            seen.iter().all(|&s| s),
+            "{} missing leaf palette shades: {seen:?}",
+            row.name
+        );
+    }
+
+    // 2. Small conifer (`TREES[1]`): deterministic, open whorls and 3-shade leaf palette.
+    let small_a = grow_species(1, &TREES[1], 1, 0);
+    let small_b = grow_species(1, &TREES[1], 1, 0);
+    assert_eq!(small_a.prefab.id(), small_b.prefab.id());
+    let small_open = open_whorl_columns(&small_a, 6, 18);
+    assert!(small_open >= 20, "TREES[1] open whorl cols {small_open}");
+    let mut small_shades = [false; 3];
+    small_a.prefab.for_each_written(|_, m| {
+        for (k, &leaf) in LEAF_ROWS.iter().enumerate() {
+            if m == leaf {
+                small_shades[k] = true;
+            }
+        }
+    });
+    assert!(small_shades.iter().all(|&s| s), "TREES[1] 3-shade palette");
+
+    // 3. `BIRCH` (index 8) carries dark birch-eye (`BARK_DARK`) accents strictly on exposed
+    // outer trunk faces, keeping `BARK_PALE` at its anchor.
+    let birch = grow_row(1, 8, 0);
+    assert_eq!(birch.prefab.get(birch.anchor), Some(BARK_PALE));
+    let bs = birch.prefab.size().map(|v| v as i32);
+    let mut eyes = 0usize;
+    birch.prefab.for_each_written(|l, m| {
+        if m == BARK_DARK {
+            eyes += 1;
+            let p = l.map(|v| v as i32);
+            let exposed = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]
+                .iter()
+                .any(|d| {
+                    let nb = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+                    (0..3).any(|k| !(0..bs[k]).contains(&nb[k])) || birch.prefab.get(nb).is_none()
+                });
+            assert!(
+                exposed,
+                "birch eye at {p:?} is not on an exposed outer face"
+            );
+        }
+    });
+    assert!(eyes >= 10, "expected >= 10 birch eyes on trunk, got {eyes}");
+
+    // 4. Broadleaves (`TALL_BROADLEAF`, `SPREADING_OAK`) carry flared branch collars (strictly
+    // more wood voxels than plain `rasterize_tips`).
+    for idx in [0usize, 10] {
+        let row = &ROWS[idx];
+        let c = clusters(1, idx);
+        let (skel, tips) = skeleton(1, idx, 0, c.as_ref());
+        let plain = rasterize_tips(&skel, row.bark, &tips);
+        let detailed = grow_row(1, idx, 0);
+        let count_wood = |p: &svet_world::Prefab| {
+            let mut n = 0usize;
+            p.for_each_written(|_, m| {
+                if m == row.bark || Some(m) == row.detail.scar_material {
+                    n += 1;
+                }
+            });
+            n
+        };
+        let n_plain = count_wood(&plain.prefab);
+        let n_det = count_wood(&detailed.prefab);
+        assert!(
+            n_det > n_plain,
+            "{} collars did not add wood voxels: plain={n_plain} detailed={n_det}",
+            row.name
+        );
+    }
+}
+
+#[allow(clippy::disallowed_methods, reason = "reading measures wall time")]
+mod reading {
+    /// Measures `build_classes(1, 4, true)` wall time across 3 runs and total grown-item
+    /// `Prefab` + far-copy RAM bytes (Plan 0188 Phase 2/4 reading).
+    #[test]
+    #[ignore]
+    fn grown_library_build_and_ram() {
+        let mut times_ms = Vec::new();
+        let mut last = None;
+        for _ in 0..3 {
+            let t0 = std::time::Instant::now();
+            let b = flythrough::trees::grown::build_classes(1, 4, true);
+            times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            last = Some(b);
+        }
+        let b = last.unwrap();
+        let all: Vec<&svet_world::plant::Item> = b
+            .trees
+            .iter()
+            .chain(&b.shrubs)
+            .chain(&b.logs)
+            .chain(&b.tall)
+            .chain(&b.giants)
+            .collect();
+        let prefab_bytes: usize = all.iter().map(|i| i.prefab.bytes()).sum();
+        let far_bytes: usize = all
+            .iter()
+            .flat_map(|i| {
+                [1u8, 2, 3]
+                    .into_iter()
+                    .filter_map(|l| i.far_copy(l, svet_world::Rot::IDENTITY))
+            })
+            .map(|c| c.cells.bytes())
+            .sum();
+        let mut sorted = times_ms.clone();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        println!(
+            "build_classes(1, 4, true): items={} times_ms={times_ms:?} median={:.2} ms prefab_bytes={} ({:.2} MB) far_bytes={} ({:.2} MB) total={:.2} MB",
+            all.len(),
+            sorted[1],
+            prefab_bytes,
+            prefab_bytes as f64 / (1024.0 * 1024.0),
+            far_bytes,
+            far_bytes as f64 / (1024.0 * 1024.0),
+            (prefab_bytes + far_bytes) as f64 / (1024.0 * 1024.0),
+        );
+        for (i, row) in flythrough::trees::species::ROWS.iter().enumerate() {
+            let t0 = std::time::Instant::now();
+            let c = flythrough::trees::species::clusters(1, i);
+            let tc = t0.elapsed().as_secs_f64() * 1000.0;
+            let t1 = std::time::Instant::now();
+            for v in 0..row.variants {
+                let _ = flythrough::trees::species::grow(1, i, v, c.as_ref());
+            }
+            let tg = t1.elapsed().as_secs_f64() * 1000.0;
+            println!(
+                "  row {i:2} {:16} (x{}): clusters={tc:6.1} ms grow={tg:6.1} ms",
+                row.name, row.variants
+            );
+        }
+    }
+
+    /// Measures cold `ruins::vegetation::shared_layers` build time across 3 distinct seeds
+    /// (bypassing the per-seed cache) and total flora `Prefab` RAM bytes (Plan 0188 Phase 2/4).
+    #[test]
+    #[ignore]
+    fn ruins_shared_layers_build_time() {
+        let table = ruins::materials();
+        let rows = ruins::Rows::from_table(&table).expect("rows");
+        let mut times_ms = Vec::new();
+        let mut last = None;
+        for seed in [101u64, 102, 103] {
+            let t0 = std::time::Instant::now();
+            let layers = ruins::vegetation::shared_layers(seed, &rows);
+            times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            last = Some(layers);
+        }
+        let layers = last.unwrap();
+        let items: Vec<_> = layers.iter().flat_map(|l| &l.items).collect();
+        let prefab_bytes: usize = items.iter().map(|i| i.prefab.bytes()).sum();
+        let mut sorted = times_ms.clone();
+        sorted.sort_by(|a, b| a.total_cmp(b));
+        println!(
+            "ruins::shared_layers: items={} times_ms={times_ms:?} median={:.2} ms prefab_bytes={} ({:.2} MB)",
+            items.len(),
+            sorted[1],
+            prefab_bytes,
+            prefab_bytes as f64 / (1024.0 * 1024.0),
+        );
+    }
 }

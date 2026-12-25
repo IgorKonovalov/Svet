@@ -691,10 +691,31 @@ const PAD_NOISE_SALT: u64 = 0x9AD5_0000_0000_0001;
 const PAD_MAT_SALT: u64 = 0x9AD5_0000_0000_0002;
 const SCAR_SALT: u64 = 0x5CA2_0000_0000_0001;
 
+/// Reusable scratch buffers for [`build_needle_pad`] so building hundreds of conifer needle
+/// pads performs zero per-pad heap allocations.
+#[derive(Default)]
+struct PadScratch {
+    raw2d: Vec<bool>,
+    frac2d: Vec<i32>,
+    reach2d: Vec<bool>,
+    q2: VecDeque<[i32; 2]>,
+    cols: Vec<(i32, i32, i32)>,
+    col_spans: Vec<(i32, i32, i32, i32)>,
+    grid3: Vec<bool>,
+    reach3: Vec<bool>,
+    q3: VecDeque<[i32; 3]>,
+}
+
 /// Builds a 6-connected flat/terraced needle pad centred on `tip` and oriented along the
 /// incoming branch direction `d` (fixed point). Vertical apical leader tips receive a compact
 /// symmetrical spire tuft so conifer crowns taper cleanly to a point.
-fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads) -> PadStamp {
+fn build_needle_pad(
+    tip: [i32; 3],
+    d: [i64; 3],
+    tip_index: u32,
+    pads: NeedlePads,
+    sc: &mut PadScratch,
+) -> PadStamp {
     let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
     let apical = len_xy == 0 || d[2].abs() > 2 * len_xy;
     let base_r = pads.radius_xy.max(1);
@@ -722,6 +743,7 @@ fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads
     let max_r = r_xy + (r_xy * i64::from(pads.roughness) / 256) + 2;
     let half_xy = (max_r + i64::from(shift)) as i32;
     let dim_xy = (2 * half_xy + 1) as usize;
+    let area2d = dim_xy * dim_xy;
 
     let cell_log2 = (r_xy as u32).ilog2().saturating_sub(1).clamp(1, 3);
     let noise = ValueNoise::new(
@@ -731,10 +753,14 @@ fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads
     let ra2 = i128::from(r_along * FIXED_ONE).pow(2);
     let rb2 = i128::from(r_across * FIXED_ONE).pow(2);
     let prod = ra2 * rb2;
+    let max_lhs = (256 + rough) * prod;
+    let min_lhs = (256 - rough) * prod;
 
     // 2D organic tufted horizontal footprint, then 4-connected BFS from `(0, 0)`.
-    let mut raw2d = vec![false; dim_xy * dim_xy];
-    let mut frac2d = vec![0i32; dim_xy * dim_xy];
+    sc.raw2d.clear();
+    sc.raw2d.resize(area2d, false);
+    sc.frac2d.clear();
+    sc.frac2d.resize(area2d, 0);
     let idx2 = |x: i32, y: i32| (x + half_xy) as usize + dim_xy * (y + half_xy) as usize;
     for dy in -half_xy..=half_xy {
         for dx in -half_xy..=half_xy {
@@ -743,40 +769,61 @@ fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads
             let along = i128::from(rx * ux + ry * uy);
             let across = i128::from(-rx * uy + ry * ux);
             let lhs = 256 * (along * along * rb2 + across * across * ra2);
-            let n = (i128::from(noise.sample([dx, dy, 0])) * rough) >> 15;
-            let inside = (dx == 0 && dy == 0) || lhs <= (256 + n) * prod;
+            let origin = dx == 0 && dy == 0;
+            if !origin && lhs > max_lhs {
+                continue;
+            }
+            let inside = if origin || lhs <= min_lhs {
+                true
+            } else {
+                let n = (i128::from(noise.sample([dx, dy, 0])) * rough) >> 15;
+                lhs <= (256 + n) * prod
+            };
             if inside {
                 let i = idx2(dx, dy);
-                raw2d[i] = true;
+                sc.raw2d[i] = true;
                 let ratio2 = (lhs * 256 / prod.max(1)) as u128;
-                frac2d[i] = (isqrt(ratio2) as i32).clamp(0, 256);
+                sc.frac2d[i] = (isqrt(ratio2) as i32).clamp(0, 256);
             }
         }
     }
 
-    let mut reach2d = vec![false; dim_xy * dim_xy];
-    let mut q2 = VecDeque::from([[0i32, 0i32]]);
-    reach2d[idx2(0, 0)] = true;
-    let mut cols: Vec<(i32, i32, i32)> = Vec::new();
-    while let Some([x, y]) = q2.pop_front() {
-        cols.push((x, y, frac2d[idx2(x, y)]));
+    sc.reach2d.clear();
+    sc.reach2d.resize(area2d, false);
+    sc.q2.clear();
+    sc.q2.push_back([0i32, 0i32]);
+    sc.reach2d[idx2(0, 0)] = true;
+    sc.cols.clear();
+    while let Some([x, y]) = sc.q2.pop_front() {
+        sc.cols.push((x, y, sc.frac2d[idx2(x, y)]));
         for [nx, ny] in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
             if nx.abs() <= half_xy && ny.abs() <= half_xy {
                 let ni = idx2(nx, ny);
-                if raw2d[ni] && !reach2d[ni] {
-                    reach2d[ni] = true;
-                    q2.push_back([nx, ny]);
+                if sc.raw2d[ni] && !sc.reach2d[ni] {
+                    sc.reach2d[ni] = true;
+                    sc.q2.push_back([nx, ny]);
                 }
             }
         }
     }
 
-    // Extrude each 2D column into a flat/terraced 3D shelf, then 6-connected BFS from `(0, 0, 0)`.
+    extrude_pad_3d(tip, apical, tip_index, pads, sc)
+}
+
+/// Extrudes the 4-connected 2D footprint in `sc.cols` into a flat/terraced 6-connected 3D
+/// needle pad rooted at `tip`.
+fn extrude_pad_3d(
+    tip: [i32; 3],
+    apical: bool,
+    tip_index: u32,
+    pads: NeedlePads,
+    sc: &mut PadScratch,
+) -> PadStamp {
     let thick = pads.thickness_z.max(1) as i32;
     let mut b_lo = [0i32; 3];
     let mut b_hi = [0i32; 3];
-    let mut col_spans: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(cols.len());
-    for &(x, y, frac) in &cols {
+    sc.col_spans.clear();
+    for &(x, y, frac) in &sc.cols {
         let drop = if apical {
             0
         } else {
@@ -795,26 +842,30 @@ fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads
         }
         b_lo = [b_lo[0].min(x), b_lo[1].min(y), b_lo[2].min(z_lo)];
         b_hi = [b_hi[0].max(x), b_hi[1].max(y), b_hi[2].max(z_hi)];
-        col_spans.push((x, y, z_lo, z_hi));
+        sc.col_spans.push((x, y, z_lo, z_hi));
     }
 
     let sz = [0, 1, 2].map(|k| (b_hi[k] - b_lo[k] + 1) as usize);
+    let vol3 = sz[0] * sz[1] * sz[2];
     let idx3 = |x: i32, y: i32, z: i32| {
         (x - b_lo[0]) as usize + sz[0] * ((y - b_lo[1]) as usize + sz[1] * (z - b_lo[2]) as usize)
     };
-    let mut grid3 = vec![false; sz[0] * sz[1] * sz[2]];
-    for &(x, y, z_lo, z_hi) in &col_spans {
+    sc.grid3.clear();
+    sc.grid3.resize(vol3, false);
+    for &(x, y, z_lo, z_hi) in &sc.col_spans {
         for z in z_lo..=z_hi {
-            grid3[idx3(x, y, z)] = true;
+            sc.grid3[idx3(x, y, z)] = true;
         }
     }
-    let mut reach3 = vec![false; sz[0] * sz[1] * sz[2]];
-    let mut q3 = VecDeque::from([[0i32, 0, 0]]);
-    reach3[idx3(0, 0, 0)] = true;
-    let mut voxels = Vec::new();
+    sc.reach3.clear();
+    sc.reach3.resize(vol3, false);
+    sc.q3.clear();
+    sc.q3.push_back([0i32, 0, 0]);
+    sc.reach3[idx3(0, 0, 0)] = true;
+    let mut voxels = Vec::with_capacity(sc.cols.len() * thick as usize);
     let mut w_lo = [i32::MAX; 3];
     let mut w_hi = [i32::MIN; 3];
-    while let Some([x, y, z]) = q3.pop_front() {
+    while let Some([x, y, z]) = sc.q3.pop_front() {
         let w = [tip[0] + x, tip[1] + y, tip[2] + z];
         for k in 0..3 {
             w_lo[k] = w_lo[k].min(w[k]);
@@ -834,9 +885,9 @@ fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads
                 && (b_lo[2]..=b_hi[2]).contains(&nz)
             {
                 let ni = idx3(nx, ny, nz);
-                if grid3[ni] && !reach3[ni] {
-                    reach3[ni] = true;
-                    q3.push_back([nx, ny, nz]);
+                if sc.grid3[ni] && !sc.reach3[ni] {
+                    sc.reach3[ni] = true;
+                    sc.q3.push_back([nx, ny, nz]);
                 }
             }
         }
@@ -881,6 +932,7 @@ fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
             }
         }
         Tips::Pads(pads) => {
+            let mut sc = PadScratch::default();
             for (i, (node, &k)) in skel.nodes.iter().zip(&kids).enumerate() {
                 let Some(p) = node.parent else {
                     continue;
@@ -890,8 +942,13 @@ fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
                 }
                 let parent = &skel.nodes[p as usize];
                 let d = [0, 1, 2].map(|j| node.pos.0[j] - parent.pos.0[j]);
-                out.pads
-                    .push(build_needle_pad(voxel_of(node.pos), d, i as u32, *pads));
+                out.pads.push(build_needle_pad(
+                    voxel_of(node.pos),
+                    d,
+                    i as u32,
+                    *pads,
+                    &mut sc,
+                ));
             }
         }
     }
@@ -1014,12 +1071,20 @@ fn raster_writes(
             0
         };
 
-        let r = if collar {
-            let rmax = ra.max(rb);
-            rmax + rmax * i64::from(detail.collar_flare_q8) / 256 + FIXED_ONE
+        let max_boost = if collar && s_end > s0 {
+            let peak = ((s_end - s0) / 2).max(1);
+            (rb * i64::from(detail.collar_flare_q8) / 256).min(peak * 2 / 3)
         } else {
-            ra.max(rb)
+            0
         };
+        // Precompute dot-product thresholds so the inner loop skips collar division for every
+        // voxel outside `(s0, s_end)` and uses `i64` division when inside.
+        let s0_wd = i128::from(s0) * i128::from(edge_len);
+        let s_end_wd = i128::from(s_end) * i128::from(edge_len);
+        let rel_len = (s_end - s0).max(1);
+        let peak = (rel_len / 2).max(1);
+        let fall_len = (rel_len - peak).max(1);
+        let r = ra.max(rb) + max_boost;
         let vlo = [0, 1, 2].map(|k| ((a[k].min(b[k]) - r).div_euclid(FIXED_ONE)) as i32);
         let vhi = [0, 1, 2].map(|k| ((a[k].max(b[k]) + r).div_euclid(FIXED_ONE)) as i32);
         for z in vlo[2]..=vhi[2] {
@@ -1035,19 +1100,22 @@ fn raster_writes(
                     // (w - d t) * den.
                     let near = [0, 1, 2].map(|k| i128::from(w[k]) * den - i128::from(d[k]) * num);
                     let mut rad = i128::from(ra) * den + i128::from(rb - ra) * num; // r(t) * den
-                    if collar && wd_raw > 0 && s_end > s0 {
-                        let s = (wd_raw / i128::from(edge_len)) as i64;
+                    if max_boost > 0 && wd_raw > s0_wd && wd_raw < s_end_wd {
+                        let s = if wd_raw <= i128::from(i64::MAX) {
+                            (wd_raw as i64) / edge_len
+                        } else {
+                            (wd_raw / i128::from(edge_len)) as i64
+                        };
                         if s > s0 && s < s_end {
                             let rel_s = s - s0;
-                            let rel_len = s_end - s0;
-                            let peak = (rel_len / 4).max(1);
                             let tent_q8 = if rel_s <= peak {
                                 rel_s * 256 / peak
                             } else {
-                                (rel_len - rel_s) * 256 / (rel_len - peak).max(1)
+                                (rel_len - rel_s) * 256 / fall_len
                             };
-                            rad += rad * i128::from(detail.collar_flare_q8) * i128::from(tent_q8)
-                                / (256 * 256);
+                            // Scale flare by child limb girth and cap peak slope (`<= 2/3`) so
+                            // diagonal collars stay 6-connected with zero thin flange rims.
+                            rad += i128::from(max_boost) * den * i128::from(tent_q8) / 256;
                         }
                     }
                     let d2: i128 = near.iter().map(|v| v * v).sum();

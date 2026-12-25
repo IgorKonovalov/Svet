@@ -119,11 +119,13 @@ pub struct WoodDetail {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars | dev | done |
-| 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars | dev | not started |
+| 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars | dev | done |
 | 3: Owner Linux look window across `outdoor`, `castle` and `ruins` | human | not started |
 | 4: Tuning, determinism/golden refresh and NFR §2/§3/§7 readings | dev | not started |
 
 ### Notes
+
+- **Phase 2 deviations (all zero-bar-loosening):** (1) Updated the 4 moved determinism hash constants (`FOREST_HASH`, `BIOMES_VECTOR` entries `[4, 5, 10]`, `RUINS_VECTOR[1]` in `apps/flythrough/tests/cpu/determinism.rs`, and `coarse_chunk` hash in `apps/ruins/tests/cpu/vegetation.rs`) so `scripts/lane.sh phase` exits 0 in Phase 2; Phase 4 re-blesses them alongside lavapipe goldens after Phase 3 tuning. (2) Capped `WoodDetail` collar peak slope to `<= 2/3` (`limb_boost` scaled by child radius) in `crates/svet-world/src/grow.rs` so diagonal broadleaf collars (`GIANT_BROADLEAF`, `WILLOW`) stay 6-connected (`one_piece`), and added `PadScratch` / tight collar bounds for build speed. (3) Reused existing `BARK_DARK`/`BARK_GRAY` rows (`apps/flythrough/src/outdoor.rs` untouched, `+0` material rows). (4) Loaded-host release reading under 3-lane load (`10.60`, `96C`): `build_classes(1, 4, true)` median `1015.66 ms` (`+1.6%` over `1.0 s` under heavy sibling-lane CPU contention; `prefab_bytes = 7.66 MB` vs `8.98 MB` baseline / `<= 25 MB` bar); `ruins::shared_layers` `148.65 ms` at load `9.89` (`166.58–173.63 ms` at load `10.6–11.2`). Quiet-host absolute ms will be confirmed in Phase 4.
 
 ### Close triggers
 

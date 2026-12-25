@@ -1,25 +1,23 @@
-//! The species of the tall and giant classes (`--woods sizes`): rows of seeded ranges on the
-//! grower's big-crown shapes (`svet_world::grow`'s `Revolved`, `Union`, `Shell`, tropism,
-//! `cap_root` and crowns at the tips).
+//! The species of the tall and giant classes (`--woods sizes`): rows of seeded ranges on
+//! `svet_world::grow` — whorled conifer skeletons with flat needle pads (`grow_conifer` +
+//! `Tips::Pads`, Plan 0188) for spruces and pines, and space-colonised scaffolds (`Union`,
+//! `Shell`, `Revolved`, `Tips::Crowns`) for broadleaves and columnar trees, with `WoodDetail`
+//! branch collars and exposed outer trunk bark scars / birch eyes.
 //!
-//! **A row** names a form, ranges for the height, the crown's radius, the lobe or tier count,
-//! the lean and the tropism, a palette of three leaf rows and a bark row, and the scaffold's
-//! and the clusters' colonisation. **A variant** `v` draws each range from a hash of the seed,
-//! the row and `v`, so two variants of one row differ in height, girth, lobes and lean.
+//! **A row** names a form, ranges for the height, the crown's radius, the lobe or whorl count,
+//! the lean and the tropism, a palette of three leaf rows and a bark row, and either conifer
+//! whorl parameters or scaffold/cluster colonisation parameters. **A variant** `v` draws each
+//! range from a hash of the seed, the row and `v`, so two variants of one row differ in height,
+//! girth, lobes/whorls and lean.
 //!
-//! **The crown** is a scaffold (a colonisation with a long step in the crown's envelope)
-//! carrying whole small crowns at its tips: a set of cluster variants grown once per row
-//! ([`clusters`]), cluster `i` leaved in the palette's row `i % 3`, so each leaf mass wears one
-//! of the three rows by its tip's hash. The trunk's radius is capped ([`Drawn::cap`]).
-//!
-//! Every number here is a first guess the owner's window picks among. Integer throughout: a
-//! direction is read from a 16-step table, a lean from a small-angle product.
+//! Integer throughout: directions use a 16-step table, leans a small-angle product.
 
 use std::sync::Arc;
 
 use svet_world::grow::{
-    Cluster, Crowns, Ellipsoid, Envelope, GrowSettings, Pipe, Revolved, Shell, Skeleton, TipBlobs,
-    Tips, Union, colonize, rasterize, rasterize_tips,
+    Cluster, ConiferSettings, Crowns, Ellipsoid, Envelope, GrowSettings, NeedlePads, Pipe,
+    Revolved, Shell, Skeleton, TipBlobs, Tips, Union, WoodDetail, colonize, conifer, rasterize,
+    rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
@@ -31,17 +29,61 @@ use crate::outdoor::{
     SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
+/// Species-level whorled conifer grammar and flat needle-pad parameters (Plan 0188).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConiferSpec {
+    /// Inclusive branch count per whorl.
+    pub branches_per_whorl: (u8, u8),
+    /// Mid-bough downward sweep in `1/256`ths of bough length (negative ascends).
+    pub droop_q8: i32,
+    /// Outer-tip upward curl in `1/256`ths of bough length.
+    pub upturn_q8: i32,
+    /// Crown taper exponent in `1/256`ths (`256` = cone, `< 200` = flat/dome pine).
+    pub profile_exp_q8: u16,
+    /// Lateral herringbone sub-bough pairs per primary bough.
+    pub twig_pairs: u8,
+    /// Pipe-model tip radius in fixed point.
+    pub pipe_tip: i64,
+    /// Horizontal needle-pad reach, in voxels.
+    pub pad_radius_xy: u32,
+    /// Flat needle-pad shelf thickness, in voxels (`1..=3`).
+    pub pad_thickness_z: u32,
+    /// Outer rim feather drop, in voxels.
+    pub pad_droop_outer: i8,
+    /// Tufted needle silhouette jitter (`0..=255`).
+    pub pad_roughness: u8,
+}
+
+/// Trunk collar flare and exposed outer bark scar / birch-eye specification for a species row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BarkDetail {
+    pub collar_flare_q8: u16,
+    pub collar_span: u8,
+    pub scar_material: Option<MaterialId>,
+    pub scar_density_q8: u8,
+}
+
+impl BarkDetail {
+    fn with_seed(self, seed: u64) -> WoodDetail {
+        WoodDetail {
+            collar_flare_q8: self.collar_flare_q8,
+            collar_span: self.collar_span,
+            scar_material: self.scar_material,
+            scar_density_q8: self.scar_density_q8,
+            seed,
+        }
+    }
+}
+
 /// A crown's form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
-    /// A `Union` of ellipsoid lobes in a `Shell`.
+    /// A `Union` of ellipsoid lobes in a `Shell` (broadleaves).
     Lobed,
-    /// A `Revolved` profile of open tiers, wide at each tier's foot, in a `Shell`.
-    Tiered,
-    /// A full-bodied scalloped conical spruce / fir crown tapering to a pointed spire.
-    Conical,
-    /// A narrow `Revolved` spindle.
+    /// A narrow `Revolved` spindle (columnar poplars/aspens).
     Columnar,
+    /// A procedural whorled conifer skeleton with flat `Tips::Pads` needle shelves.
+    Whorled(ConiferSpec),
 }
 
 /// A size class.
@@ -51,8 +93,8 @@ pub enum Class {
     Giant,
 }
 
-/// The colonisation of a row's scaffold or its clusters (lengths in voxels, the step in fixed
-/// point).
+/// The colonisation of a broadleaf/columnar row's scaffold or its clusters (lengths in voxels,
+/// the step in fixed point).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Colonize {
     pub points: u32,
@@ -61,6 +103,14 @@ pub struct Colonize {
     pub step: i64,
     pub rounds: u32,
 }
+
+const NO_COLONIZE: Colonize = Colonize {
+    points: 0,
+    influence: 1,
+    kill: 1,
+    step: FIXED_ONE,
+    rounds: 0,
+};
 
 impl Colonize {
     fn params(self, tropism: [i64; 3]) -> GrowSettings {
@@ -82,17 +132,17 @@ pub struct Row {
     pub name: &'static str,
     pub class: Class,
     pub form: Form,
-    /// The top of the crown's envelope over the root, in voxels.
+    /// The top of the crown's envelope (or leader height for conifers) over the root, in voxels.
     pub height: (u32, u32),
     /// The crown's widest radius, in voxels.
     pub radius: (u32, u32),
-    /// Lobes (a lobed crown) or tiers (a tiered one); unused by a columnar one.
+    /// Lobes (a lobed crown) or whorls (a whorled conifer); unused by a columnar one.
     pub parts: (u32, u32),
     /// Where the crown starts, in 256ths of the height.
     pub crown_from: u32,
     /// The core a `Shell` leaves empty, in 256ths of the crown (0: none).
     pub core: u16,
-    /// The largest lean of the crown's centre off the trunk's base, in degrees.
+    /// The largest lean of the crown's centre (or leader apex) off the trunk's base, in degrees.
     pub lean: u32,
     /// The tropism's z, in 1024ths of a pull (negative bends down).
     pub tropism: (i32, i32),
@@ -100,14 +150,16 @@ pub struct Row {
     pub cap: (u32, u32),
     pub scaffold: Colonize,
     /// A cluster's crown: an ellipsoid of these radii over its root, its colonisation, and its
-    /// tip blobs' radii.
+    /// tip blobs' radii (broadleaf/columnar rows).
     pub cluster: [u32; 3],
     pub cluster_grow: Colonize,
     pub blob: [u32; 3],
-    /// Cluster variants grown per seed (each leaved in palette row `i % 3`).
+    /// Cluster variants grown per seed (each leaved in palette row `i % 3`; 0 for conifers).
     pub clusters: usize,
     pub leaves: [MaterialId; 3],
     pub bark: MaterialId,
+    /// Branch collar flares and outer trunk bark scars / birch eyes.
+    pub detail: BarkDetail,
     /// A root drape's radius range, or none.
     pub roots: Option<(u32, u32)>,
     /// The footing's depth ([`svet_world::plant::Item::with_footing`]).
@@ -148,52 +200,64 @@ pub const TALL_BROADLEAF: Row = Row {
     clusters: 6,
     leaves: TALL_BROAD_LEAVES,
     bark: BARK,
+    detail: BarkDetail {
+        collar_flare_q8: 104,
+        collar_span: 4,
+        scar_material: Some(BARK_DARK),
+        scar_density_q8: 14,
+    },
     roots: Some((36, 54)),
     footing: 12,
     variants: 6,
     weight: 3,
 };
 
-/// A lush conical Norway / balsam spruce of 15 to 23.5 m: low sweeping skirt close to the
-/// ground, dense scalloped tiers tapering to a pointed spire in deep-pine green.
+/// A whorled Norway / balsam spruce of 15 to 23.5 m: continuous monopodial leader, low
+/// sweeping bough skirt, open inter-whorl gaps, drooping mid-boughs with upturned tips and
+/// flat deep-pine needle pads.
 pub const TALL_CONIFER: Row = Row {
     name: "spruce",
     class: Class::Tall,
-    form: Form::Conical,
+    form: Form::Whorled(ConiferSpec {
+        branches_per_whorl: (5, 7),
+        droop_q8: 112,
+        upturn_q8: 92,
+        profile_exp_q8: 268,
+        twig_pairs: 2,
+        pipe_tip: FIXED_HALF,
+        pad_radius_xy: 4,
+        pad_thickness_z: 2,
+        pad_droop_outer: 1,
+        pad_roughness: 52,
+    }),
     height: (150, 235),
-    radius: (36, 56),
-    parts: (6, 9),
-    crown_from: 16,
+    radius: (34, 52),
+    parts: (7, 10),
+    crown_from: 24,
     core: 0,
     lean: 2,
-    tropism: (40, 120),
+    tropism: (0, 0),
     cap: (4, 6),
-    scaffold: Colonize {
-        points: 2400,
-        influence: 24,
-        kill: 7,
-        step: 4 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [7, 7, 4],
-    cluster_grow: Colonize {
-        points: 130,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [4, 4, 2],
-    clusters: 6,
+    scaffold: NO_COLONIZE,
+    cluster: [0, 0, 0],
+    cluster_grow: NO_COLONIZE,
+    blob: [0, 0, 0],
+    clusters: 0,
     leaves: TALL_CONIFER_LEAVES,
     bark: BARK_DARK,
+    detail: BarkDetail {
+        collar_flare_q8: 88,
+        collar_span: 3,
+        scar_material: None,
+        scar_density_q8: 0,
+    },
     roots: None,
     footing: 12,
     variants: 6,
     weight: 4,
 };
 
-/// A columnar tree of 14 to 22 m with pale bark.
+/// A columnar tree of 14 to 22 m with pale bark and subtle dark bark eyes.
 pub const COLUMNAR: Row = Row {
     name: "columnar",
     class: Class::Tall,
@@ -225,13 +289,19 @@ pub const COLUMNAR: Row = Row {
     clusters: 6,
     leaves: COLUMNAR_LEAVES,
     bark: BARK_PALE,
+    detail: BarkDetail {
+        collar_flare_q8: 88,
+        collar_span: 3,
+        scar_material: Some(BARK_DARK),
+        scar_density_q8: 18,
+    },
     roots: None,
     footing: 12,
     variants: 6,
     weight: 1,
 };
 
-/// A lobed giant broadleaf of 38 to 52 m with roots and a footing.
+/// A lobed giant broadleaf of 38 to 52 m with roots, flared collars and a footing.
 pub const GIANT_BROADLEAF: Row = Row {
     name: "giant broadleaf",
     class: Class::Giant,
@@ -263,169 +333,196 @@ pub const GIANT_BROADLEAF: Row = Row {
     clusters: 6,
     leaves: GIANT_BROAD_LEAVES,
     bark: BARK_GRAY,
+    detail: BarkDetail {
+        collar_flare_q8: 104,
+        collar_span: 6,
+        scar_material: None,
+        scar_density_q8: 0,
+    },
     roots: Some((80, 120)),
     footing: 24,
     variants: 4,
     weight: 1,
 };
 
-/// A giant conifer of 42 to 58 m: a clear trunk to about 60 % of its height under a narrow
-/// tiered crown, red-brown bark and a footing.
+/// A whorled giant conifer of 42 to 58 m: clear stout red-brown trunk to about 58 % of its
+/// height under tiered sweeping bough whorls and flat needle-pad shelves, with a footing.
 pub const GIANT_CONIFER: Row = Row {
     name: "giant conifer",
     class: Class::Giant,
-    form: Form::Tiered,
+    form: Form::Whorled(ConiferSpec {
+        branches_per_whorl: (5, 7),
+        droop_q8: 96,
+        upturn_q8: 84,
+        profile_exp_q8: 152,
+        twig_pairs: 3,
+        pipe_tip: FIXED_ONE,
+        pad_radius_xy: 7,
+        pad_thickness_z: 3,
+        pad_droop_outer: 1,
+        pad_roughness: 56,
+    }),
     height: (420, 575),
-    radius: (52, 78),
-    parts: (6, 9),
-    crown_from: 154,
-    core: 110,
+    radius: (52, 76),
+    parts: (8, 12),
+    crown_from: 148,
+    core: 0,
     lean: 3,
-    tropism: (200, 360),
+    tropism: (0, 0),
     cap: (14, 22),
-    scaffold: Colonize {
-        points: 3000,
-        influence: 28,
-        kill: 9,
-        step: 6 * FIXED_ONE,
-        rounds: 300,
-    },
-    cluster: [8, 8, 5],
-    cluster_grow: Colonize {
-        points: 110,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [3, 3, 2],
-    clusters: 6,
+    scaffold: NO_COLONIZE,
+    cluster: [0, 0, 0],
+    cluster_grow: NO_COLONIZE,
+    blob: [0, 0, 0],
+    clusters: 0,
     leaves: GIANT_CONIFER_LEAVES,
     bark: BARK_RED,
+    detail: BarkDetail {
+        collar_flare_q8: 88,
+        collar_span: 5,
+        scar_material: None,
+        scar_density_q8: 0,
+    },
     roots: None,
     footing: 24,
     variants: 4,
     weight: 1,
 };
 
-/// A Scots / umbrella pine of 13 to 19.5 m: high bare red-brown trunk carrying a wide flat
-/// umbrella of horizontal needle pads.
+/// A whorled Scots / umbrella pine of 13 to 19.5 m: high bare red-brown trunk carrying wide
+/// ascending limbs and flat terraced umbrella needle pads.
 pub const TALL_PINE: Row = Row {
     name: "scots pine",
     class: Class::Tall,
-    form: Form::Lobed,
+    form: Form::Whorled(ConiferSpec {
+        branches_per_whorl: (4, 6),
+        droop_q8: -24,
+        upturn_q8: 72,
+        profile_exp_q8: 96,
+        twig_pairs: 2,
+        pipe_tip: FIXED_HALF,
+        pad_radius_xy: 5,
+        pad_thickness_z: 2,
+        pad_droop_outer: 1,
+        pad_roughness: 52,
+    }),
     height: (130, 195),
-    radius: (34, 52),
-    parts: (3, 5),
-    crown_from: 164,
-    core: 120,
+    radius: (34, 50),
+    parts: (4, 6),
+    crown_from: 156,
+    core: 0,
     lean: 7,
-    tropism: (40, 160),
+    tropism: (0, 0),
     cap: (4, 7),
-    scaffold: Colonize {
-        points: 520,
-        influence: 26,
-        kill: 8,
-        step: 4 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [9, 9, 2],
-    cluster_grow: Colonize {
-        points: 110,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [4, 4, 1],
-    clusters: 6,
+    scaffold: NO_COLONIZE,
+    cluster: [0, 0, 0],
+    cluster_grow: NO_COLONIZE,
+    blob: [0, 0, 0],
+    clusters: 0,
     leaves: PINE_LEAVES,
     bark: BARK_RED,
+    detail: BarkDetail {
+        collar_flare_q8: 96,
+        collar_span: 4,
+        scar_material: Some(BARK_DARK),
+        scar_density_q8: 14,
+    },
     roots: None,
     footing: 12,
     variants: 4,
     weight: 3,
 };
 
-/// A lodgepole slim pine of 14 to 20.5 m: slender red-bark pole with narrow open whorls over
-/// a clear lower trunk.
+/// A whorled lodgepole slim pine of 14 to 20.5 m: slender red-bark pole with narrow open
+/// whorls and flat pine needle pads over a clear lower trunk.
 pub const SLIM_PINE: Row = Row {
     name: "lodgepole pine",
     class: Class::Tall,
-    form: Form::Tiered,
+    form: Form::Whorled(ConiferSpec {
+        branches_per_whorl: (4, 6),
+        droop_q8: 64,
+        upturn_q8: 76,
+        profile_exp_q8: 224,
+        twig_pairs: 1,
+        pipe_tip: FIXED_HALF,
+        pad_radius_xy: 3,
+        pad_thickness_z: 2,
+        pad_droop_outer: 1,
+        pad_roughness: 48,
+    }),
     height: (140, 205),
-    radius: (15, 23),
-    parts: (5, 8),
-    crown_from: 110,
-    core: 120,
+    radius: (16, 24),
+    parts: (6, 9),
+    crown_from: 108,
+    core: 0,
     lean: 4,
-    tropism: (120, 240),
+    tropism: (0, 0),
     cap: (3, 5),
-    scaffold: Colonize {
-        points: 1100,
-        influence: 18,
-        kill: 6,
-        step: 4 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [6, 6, 2],
-    cluster_grow: Colonize {
-        points: 90,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [3, 3, 1],
-    clusters: 6,
+    scaffold: NO_COLONIZE,
+    cluster: [0, 0, 0],
+    cluster_grow: NO_COLONIZE,
+    blob: [0, 0, 0],
+    clusters: 0,
     leaves: SLIM_PINE_LEAVES,
     bark: BARK_RED,
+    detail: BarkDetail {
+        collar_flare_q8: 88,
+        collar_span: 3,
+        scar_material: Some(BARK_DARK),
+        scar_density_q8: 12,
+    },
     roots: None,
     footing: 12,
     variants: 4,
     weight: 2,
 };
 
-/// A twisted scrub pine of 6.8 to 10.8 m: wind-swept leaning trunk, gnarled roots and flat
+/// A twisted wind-bent scrub pine of 7.2 to 11.2 m: leaning leader, gnarled roots and flat
 /// asymmetric sage-olive needle pads.
 pub const SCRUB_PINE: Row = Row {
     name: "scrub pine",
     class: Class::Tall,
-    form: Form::Lobed,
-    height: (68, 108),
-    radius: (28, 44),
-    parts: (2, 4),
-    crown_from: 80,
-    core: 110,
+    form: Form::Whorled(ConiferSpec {
+        branches_per_whorl: (3, 5),
+        droop_q8: 32,
+        upturn_q8: 84,
+        profile_exp_q8: 112,
+        twig_pairs: 2,
+        pipe_tip: FIXED_HALF,
+        pad_radius_xy: 4,
+        pad_thickness_z: 2,
+        pad_droop_outer: 1,
+        pad_roughness: 56,
+    }),
+    height: (72, 112),
+    radius: (26, 40),
+    parts: (4, 6),
+    crown_from: 76,
+    core: 0,
     lean: 16,
-    tropism: (-120, 40),
+    tropism: (0, 0),
     cap: (4, 6),
-    scaffold: Colonize {
-        points: 360,
-        influence: 20,
-        kill: 7,
-        step: 3 * FIXED_ONE,
-        rounds: 180,
-    },
-    cluster: [7, 7, 2],
-    cluster_grow: Colonize {
-        points: 90,
-        influence: 5,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 90,
-    },
-    blob: [3, 3, 1],
-    clusters: 6,
+    scaffold: NO_COLONIZE,
+    cluster: [0, 0, 0],
+    cluster_grow: NO_COLONIZE,
+    blob: [0, 0, 0],
+    clusters: 0,
     leaves: SCRUB_PINE_LEAVES,
     bark: BARK_DARK,
+    detail: BarkDetail {
+        collar_flare_q8: 104,
+        collar_span: 4,
+        scar_material: None,
+        scar_density_q8: 0,
+    },
     roots: Some((22, 34)),
     footing: 10,
     variants: 4,
     weight: 1,
 };
 
-/// A silver birch of 13.5 to 21 m: slender pale-bark trunk and airy drooping fine-leaved crown.
+/// A silver birch of 13.5 to 21 m: slender pale-bark trunk with dark horizontal birch-eye
+/// lenticels, branch collars and an airy drooping fine-leaved crown.
 pub const BIRCH: Row = Row {
     name: "silver birch",
     class: Class::Tall,
@@ -457,6 +554,12 @@ pub const BIRCH: Row = Row {
     clusters: 6,
     leaves: BIRCH_LEAVES,
     bark: BARK_PALE,
+    detail: BarkDetail {
+        collar_flare_q8: 96,
+        collar_span: 3,
+        scar_material: Some(BARK_DARK),
+        scar_density_q8: 34,
+    },
     roots: None,
     footing: 12,
     variants: 4,
@@ -464,7 +567,7 @@ pub const BIRCH: Row = Row {
 };
 
 /// A weeping willow of 12.5 to 18.5 m: wide arching grey-bark crown with strong downward
-/// tropism and hanging curtain foliage cascading below the boughs.
+/// tropism, branch collars and hanging curtain foliage cascading below the boughs.
 pub const WILLOW: Row = Row {
     name: "weeping willow",
     class: Class::Tall,
@@ -496,14 +599,20 @@ pub const WILLOW: Row = Row {
     clusters: 6,
     leaves: WILLOW_LEAVES,
     bark: BARK_GRAY,
+    detail: BarkDetail {
+        collar_flare_q8: 96,
+        collar_span: 4,
+        scar_material: Some(BARK_DARK),
+        scar_density_q8: 12,
+    },
     roots: Some((30, 46)),
     footing: 12,
     variants: 4,
     weight: 2,
 };
 
-/// A spreading buttressed ancient oak of 15.5 to 22.5 m: stout leaning trunk, heavy root
-/// buttresses and a broad billowing crown.
+/// A spreading buttressed ancient oak of 15.5 to 22.5 m: stout leaning trunk, flared branch
+/// collars, heavy root buttresses and a broad billowing crown.
 pub const SPREADING_OAK: Row = Row {
     name: "spreading oak",
     class: Class::Tall,
@@ -535,45 +644,56 @@ pub const SPREADING_OAK: Row = Row {
     clusters: 6,
     leaves: OAK_LEAVES,
     bark: BARK_DARK,
+    detail: BarkDetail {
+        collar_flare_q8: 112,
+        collar_span: 5,
+        scar_material: Some(BARK_GRAY),
+        scar_density_q8: 12,
+    },
     roots: Some((45, 68)),
     footing: 16,
     variants: 4,
     weight: 2,
 };
 
-/// A young-to-mid conical blue spruce / fir of 10.5 to 16.5 m: low sweeping skirt nearly
-/// brushing the ground, dense feathery boughs and silvery blue-spruce needles.
+/// A whorled blue spruce / fir of 10.5 to 16.5 m: low sweeping skirt, crisp conical whorls,
+/// drooping mid-boughs with upturned tips and silvery blue-spruce needle pads.
 pub const BLUE_SPRUCE: Row = Row {
     name: "blue spruce",
     class: Class::Tall,
-    form: Form::Conical,
+    form: Form::Whorled(ConiferSpec {
+        branches_per_whorl: (5, 7),
+        droop_q8: 104,
+        upturn_q8: 96,
+        profile_exp_q8: 268,
+        twig_pairs: 2,
+        pipe_tip: FIXED_HALF,
+        pad_radius_xy: 4,
+        pad_thickness_z: 2,
+        pad_droop_outer: 1,
+        pad_roughness: 48,
+    }),
     height: (105, 165),
-    radius: (28, 46),
-    parts: (5, 8),
-    crown_from: 14,
+    radius: (28, 44),
+    parts: (6, 9),
+    crown_from: 22,
     core: 0,
     lean: 2,
-    tropism: (40, 120),
+    tropism: (0, 0),
     cap: (3, 5),
-    scaffold: Colonize {
-        points: 1800,
-        influence: 20,
-        kill: 6,
-        step: 3 * FIXED_ONE,
-        rounds: 180,
-    },
-    cluster: [6, 6, 3],
-    cluster_grow: Colonize {
-        points: 110,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 90,
-    },
-    blob: [3, 3, 2],
-    clusters: 6,
+    scaffold: NO_COLONIZE,
+    cluster: [0, 0, 0],
+    cluster_grow: NO_COLONIZE,
+    blob: [0, 0, 0],
+    clusters: 0,
     leaves: BLUE_SPRUCE_LEAVES,
     bark: BARK_DARK,
+    detail: BarkDetail {
+        collar_flare_q8: 80,
+        collar_span: 3,
+        scar_material: None,
+        scar_density_q8: 0,
+    },
     roots: None,
     footing: 10,
     variants: 4,
@@ -624,7 +744,7 @@ pub struct Drawn {
     pub height: u32,
     pub radius: u32,
     pub parts: u32,
-    /// The crown's centre off the trunk's base, in voxels.
+    /// The crown's centre (or leader apex) off the trunk's base, in voxels.
     pub lean: [i32; 2],
     /// The tropism's z (fixed point).
     pub tropism: i64,
@@ -672,9 +792,8 @@ fn is_weeping(row: &Row) -> bool {
     row.tropism.1 <= -200
 }
 
-/// The crown envelope of `row` as `d` draws it: its top `d.height - row.cluster[2] * 2` over
-/// the root (or `d.height - row.blob[2]` for weeping rows whose clusters hang below the tips),
-/// so the clusters on its tips reach about the drawn height.
+/// The crown envelope of a space-colonised `row` (`Form::Lobed` or `Form::Columnar`) as `d`
+/// draws it.
 pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
     let top = if is_weeping(row) {
         d.height as i32 - row.blob[2] as i32
@@ -686,9 +805,6 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
     let [ox, oy] = d.lean;
     match row.form {
         Form::Lobed => {
-            // The crown's vertical radius three quarters of its horizontal one (or clamped to
-            // `(top - from) / 2` when `crown_from > 0` lifts a high umbrella crown), its top at
-            // `top`; lobes on a ring of three eighths the radius, each five eighths of the crown.
             let rz = if row.crown_from > 0 {
                 ((top - from).max(8) / 2).min(r * 3 / 4).max(6)
             } else {
@@ -719,46 +835,6 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                 core: row.core,
             })
         }
-        Form::Tiered => {
-            // Per tier, wide at its foot and narrowing to two fifths, each tier a little
-            // narrower than the one under it; the last entry the tip.
-            let n = d.parts.max(1) as i32;
-            let mut radii = Vec::new();
-            for t in 0..n {
-                let w = r * (n - t + 1) / (n + 1);
-                radii.extend([w, w * 2 / 5, w * 2 / 5]);
-            }
-            radii.push(0);
-            Box::new(Shell {
-                outer: Revolved {
-                    base: [ox, oy, from],
-                    height: (top - from).max(8) as u32,
-                    radii: radii.into_iter().map(|v| v.max(0) as u16).collect(),
-                },
-                core: row.core,
-            })
-        }
-        Form::Conical => {
-            // Full-bodied spruce / fir cone: wide low skirt tapering smoothly with gentle
-            // scalloped bough tiers to a crisp pointed leader spire.
-            let n = d.parts.max(1) as i32;
-            let mut radii = Vec::with_capacity((2 * n + 2) as usize);
-            for t in 0..n {
-                let w = r * (n - t) / n;
-                radii.push(w);
-                radii.push((w * 78 / 100).max(2));
-            }
-            radii.push(2);
-            radii.push(0);
-            Box::new(Shell {
-                outer: Revolved {
-                    base: [ox, oy, from],
-                    height: (top - from).max(8) as u32,
-                    radii: radii.into_iter().map(|v| v.max(0) as u16).collect(),
-                },
-                core: row.core,
-            })
-        }
         Form::Columnar => {
             let radii = [6, 10, 10, 9, 7, 3].map(|k| (r * k / 10) as u16).to_vec();
             Box::new(Revolved {
@@ -767,13 +843,17 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                 radii,
             })
         }
+        Form::Whorled(_) => unreachable!("whorled conifers use conifer::grow_conifer directly"),
     }
 }
 
-/// Row `index`'s cluster variants for `seed`: small crowns, cluster `i` leaved in the
-/// palette's row `i % 3`, each with its root node's radius.
-pub fn clusters(seed: u64, index: usize) -> Crowns {
+/// Row `index`'s cluster variants for `seed`, or `None` for whorled conifers (`Form::Whorled`)
+/// which stamp [`Tips::Pads`] directly without space-colonised clusters.
+pub fn clusters(seed: u64, index: usize) -> Option<Crowns> {
     let row = &ROWS[index];
+    if matches!(row.form, Form::Whorled(_)) || row.clusters == 0 {
+        return None;
+    }
     let list = (0..row.clusters)
         .map(|i| {
             let s = mix64(seed ^ CLUSTER_SALT ^ ((index as u64) << 32) ^ i as u64);
@@ -802,17 +882,47 @@ pub fn clusters(seed: u64, index: usize) -> Crowns {
             }
         })
         .collect();
-    Crowns::new(mix64(seed ^ CLUSTER_SALT ^ index as u64), list)
+    Some(Crowns::new(mix64(seed ^ CLUSTER_SALT ^ index as u64), list))
 }
 
-/// Variant `v` of row `index`'s scaffold (radii set, the trunk capped) and its tips, the
-/// clusters `crowns` ([`clusters`]) picked per tip by the variant's seed.
-pub fn skeleton(seed: u64, index: usize, v: usize, crowns: &Crowns) -> (Skeleton, Tips) {
+/// Variant `v` of row `index`'s skeleton (radii set, trunk capped) and its tips: whorled
+/// conifer skeletons carry [`Tips::Pads`], broadleaf/columnar scaffolds carry [`Tips::Crowns`].
+pub fn skeleton(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> (Skeleton, Tips) {
     let row = &ROWS[index];
     let d = draw(seed, index, v);
+    if let Form::Whorled(spec) = row.form {
+        let crown_start = (d.height * row.crown_from / 256).max(u32::from(row.footing) + 4);
+        let cfg = ConiferSettings {
+            root: [0, 0, 0],
+            height: d.height.saturating_sub(spec.pad_thickness_z),
+            crown_start,
+            base_radius: d.radius,
+            whorls: d.parts.max(1),
+            branches_per_whorl: spec.branches_per_whorl,
+            droop_q8: spec.droop_q8,
+            upturn_q8: spec.upturn_q8,
+            profile_exp_q8: spec.profile_exp_q8,
+            leader_lean: d.lean,
+            twig_pairs: spec.twig_pairs,
+            trunk_cap: d.cap,
+            pipe_tip: spec.pipe_tip,
+        };
+        let skel = conifer::grow_conifer(d.seed, cfg);
+        let tips = Tips::Pads(NeedlePads {
+            seed: d.seed,
+            radius_xy: spec.pad_radius_xy,
+            thickness_z: spec.pad_thickness_z,
+            droop_outer: spec.pad_droop_outer,
+            roughness: spec.pad_roughness,
+            palette: row.leaves,
+        });
+        return (skel, tips);
+    }
     let env = envelope(row, &d);
     let mut skel = colonize(d.seed, env.as_ref(), row.scaffold.params([0, 0, d.tropism]));
-    let mut c = crowns.clone();
+    let mut c = crowns
+        .expect("broadleaf/columnar row needs clusters")
+        .clone();
     c.seed = d.seed;
     let tips = Tips::Crowns(c);
     skel.radii_by(|i| tips.tip_radius(i, FIXED_HALF));
@@ -833,17 +943,17 @@ pub fn crown_remaps(leaves: [MaterialId; 3]) -> Vec<Vec<(MaterialId, MaterialId)
 }
 
 /// Variant `v` of row `index` for `seed` as an item: its far copies, its footing, its
-/// seeded per-crown leaf-palette shade remaps (Plan 0159 Phase 2), and its roots when the row
-/// has them.
-pub fn grow(seed: u64, index: usize, v: usize, crowns: &Crowns) -> Item {
+/// seeded per-crown leaf-palette shade remaps, its `WoodDetail` branch collars / bark scars,
+/// and its roots when the row has them.
+pub fn grow(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> Item {
     let row = &ROWS[index];
+    let d = draw(seed, index, v);
     let (skel, tips) = skeleton(seed, index, v, crowns);
-    let g = rasterize_tips(&skel, row.bark, &tips);
+    let g = rasterize_with(&skel, row.bark, &tips, row.detail.with_seed(d.seed));
     let item = Item::new(Arc::new(g.prefab), g.root, row.weight)
         .with_far(CANOPY_RULE)
         .with_footing(row.footing)
         .with_remaps(crown_remaps(row.leaves));
-    let d = draw(seed, index, v);
     match d.roots {
         // The roots' colonisation scaled with the drape, Plan 0116's broadleaf's at radius 20.
         Some(r) => item.with_drape(super::grown::roots(
@@ -856,9 +966,10 @@ pub fn grow(seed: u64, index: usize, v: usize, crowns: &Crowns) -> Item {
     }
 }
 
-/// [`grow`] with row `index`'s clusters grown here: one variant on its own.
+/// [`grow`] with row `index`'s clusters grown here (when needed): one variant on its own.
 pub fn grow_row(seed: u64, index: usize, v: usize) -> Item {
-    grow(seed, index, v, &clusters(seed, index))
+    let c = clusters(seed, index);
+    grow(seed, index, v, c.as_ref())
 }
 
 #[cfg(test)]
@@ -891,11 +1002,21 @@ mod tests {
         }
     }
 
-    /// A row's clusters are leaved in its palette, row `i % 3` for cluster `i`, on its bark.
+    /// Every broadleaf/columnar row's clusters are leaved in its palette (`i % 3` for cluster
+    /// `i`) on its bark; whorled conifers skip cluster building (`clusters` returns `None`).
     #[test]
     fn clusters_wear_the_palette() {
         for (i, row) in ROWS.iter().enumerate() {
             let c = clusters(1, i);
+            if matches!(row.form, Form::Whorled(_)) {
+                assert!(
+                    c.is_none(),
+                    "{} should skip space-colonised clusters",
+                    row.name
+                );
+                continue;
+            }
+            let c = c.expect("broadleaf/columnar row has clusters");
             for v in 0..c.len() as u32 {
                 let (p, _) = c.turned(v, 0);
                 let s = p.size().map(|x| x as i32);
@@ -937,7 +1058,7 @@ mod tests {
                 }
             }
         }
-        for i in [5usize, 9] {
+        for i in [1usize, 5, 9, 11] {
             let item = grow_row(1, i, 0);
             assert_eq!(item.remaps.len(), 4, "{} attached remaps", ROWS[i].name);
         }

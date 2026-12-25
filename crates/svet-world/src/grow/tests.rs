@@ -711,10 +711,11 @@ fn needle_pads_are_flat_wide_and_six_connected() {
         roughness: 48,
         palette: [LEAF, LEAF + 1, LEAF + 2],
     };
+    let mut sc = PadScratch::default();
     let mut seen_mats = Vec::new();
     for i in 0..24u32 {
         let dir = conifer::dir256((i * 11) as i32);
-        let stamp = build_needle_pad([10, 10, 20], [dir[0], dir[1], 0], i, pads);
+        let stamp = build_needle_pad([10, 10, 20], [dir[0], dir[1], 0], i, pads, &mut sc);
         assert!(
             stamp.size[2] <= 3,
             "pad {i} z thickness {} > 3",

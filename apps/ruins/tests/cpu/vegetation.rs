@@ -304,6 +304,62 @@ fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
             (30..=65).contains(&h),
             "tree {idx} written height {h} outside 30..=65"
         );
+        if idx < 4 {
+            assert!(
+                (43..=62).contains(&h),
+                "pinyon {idx} written height {h} outside 43..=62"
+            );
+            // Verify leaning trunk (highest bark voxel shifts horizontally from anchor) and open
+            // multi-whorl silhouette (vertical air gaps >= 2 voxels in outer crown columns).
+            let mut top_bark = [item.anchor[0], item.anchor[1], 0];
+            for z in 0..s[2] as i32 {
+                for y in 0..s[1] as i32 {
+                    for x in 0..s[0] as i32 {
+                        if item.prefab.get([x, y, z]) == Some(rows.bark) && z >= top_bark[2] {
+                            top_bark = [x, y, z];
+                        }
+                    }
+                }
+            }
+            let lean2 =
+                (top_bark[0] - item.anchor[0]).pow(2) + (top_bark[1] - item.anchor[1]).pow(2);
+            assert!(
+                lean2 >= 4,
+                "pinyon {idx} trunk did not lean: anchor={:?} top_bark={top_bark:?}",
+                item.anchor
+            );
+            let mut open_cols = 0usize;
+            for y in 0..s[1] as i32 {
+                for x in 0..s[0] as i32 {
+                    let r2 = (x - item.anchor[0]).pow(2) + (y - item.anchor[1]).pow(2);
+                    if !(6 * 6..=18 * 18).contains(&r2) {
+                        continue;
+                    }
+                    let (mut in_solid, mut seen_solid, mut air_run, mut gaps) =
+                        (false, false, 0i32, 0usize);
+                    for z in 0..s[2] as i32 {
+                        if item.prefab.get([x, y, z]).is_some() {
+                            if !in_solid && seen_solid && air_run >= 2 {
+                                gaps += 1;
+                            }
+                            in_solid = true;
+                            seen_solid = true;
+                            air_run = 0;
+                        } else {
+                            in_solid = false;
+                            air_run += 1;
+                        }
+                    }
+                    if gaps >= 1 {
+                        open_cols += 1;
+                    }
+                }
+            }
+            assert!(
+                open_cols >= 15,
+                "pinyon {idx} expected open multi-whorl silhouette, got {open_cols} gapped cols"
+            );
+        }
         assert!(has_bark && has_leaf, "tree {idx} missing bark or foliage");
         let fill = item.fill_columns().expect("tree has footing");
         assert!(!fill.is_empty(), "tree {idx} footing empty");
@@ -974,7 +1030,7 @@ fn ruins_3d_box_hashes_match_baseline() {
     assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
     assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");
     assert_eq!(got[4], 0x726b0a11f176e0fe, "column hash");
-    assert_eq!(got[5], 0x284cea6689aec3ab, "coarse_chunk hash");
+    assert_eq!(got[5], 0x28623513646388b1, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));

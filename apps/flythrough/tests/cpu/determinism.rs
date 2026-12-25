@@ -553,24 +553,24 @@ fn ruins_vector() {
     assert_eq!(seeds_out, RUINS_VECTOR);
 }
 
-const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x9e7f_1493_ff85_c5d2];
+const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x2bb4_fffb_7b3d_90fd];
 
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,
     0x5eca_c323_afe7_3211,
     0xe57e_d514_076f_9345,
     0x9990_9f04_d236_f0b2,
-    0x84f7_d142_572d_5495,
-    0x93f4_9382_8270_5e51,
+    0x180f_f9a2_0c29_ff2b,
+    0xcae6_b2af_78bb_d5fd,
     0xd503_c2aa_d4bd_85ee,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
     0x7f05_3319_ef4c_eca4,
-    0xa42b_3a64_fb7d_8dac,
+    0x55e1_7872_baa1_89df,
 ];
 
-/// Grown-forest default (`Woods::Sizes`, Plan 0159 Phase 4), blessed on Linux x86_64.
-const FOREST_HASH: u64 = 0xdbf2_28d3_762b_d644;
+/// Grown-forest default (`Woods::Sizes`, Plan 0188 Phase 2), blessed on Linux x86_64.
+const FOREST_HASH: u64 = 0x7a8b_5d68_c5c9_37c9;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;

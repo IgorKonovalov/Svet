@@ -16,19 +16,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use svet_world::grow::{
-    Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowSettings, Pipe, Skeleton, TipBlobs,
-    colonize, rasterize,
+    Capsule, ConiferSettings, Crowns, Disc, Ellipsoid, GrowSettings, NeedlePads, Pipe, Skeleton,
+    TipBlobs, Tips, WoodDetail, colonize, conifer, rasterize, rasterize_with,
 };
-use svet_world::hash::mix64;
+use svet_world::hash::{hash3, mix64};
 use svet_world::plant::{Drape, Layer};
 use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 
 use super::species::{self, Class};
 use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
-    BARK, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES,
-    PINE_LEAVES, SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
-    WILLOW_LEAVES,
+    BARK, BARK_DARK, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES,
+    LEAF_ROWS, OAK_LEAVES, PINE_LEAVES, SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES,
+    TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
 /// A species' crown.
@@ -36,8 +36,13 @@ use crate::outdoor::{
 pub enum Crown {
     /// An ellipsoid of `radii` about `(0, 0, z)` over the root.
     Ellipsoid { z: i32, radii: [u32; 3] },
-    /// An upright cone of `radius` from `z` over the root, `height` tall.
-    Cone { z: i32, radius: u32, height: u32 },
+    /// A whorled conifer (`crown_start`, `base_radius`, `height`, `whorls`) with flat needle pads.
+    Conifer {
+        crown_start: u32,
+        radius: u32,
+        height: u32,
+        whorls: u32,
+    },
 }
 
 /// A species row.
@@ -89,16 +94,17 @@ pub const TREES: [Species; 3] = [
     },
     Species {
         name: "conifer",
-        crown: Crown::Cone {
-            z: 5,
-            radius: 18,
-            height: 62,
+        crown: Crown::Conifer {
+            crown_start: 11,
+            radius: 19,
+            height: 66,
+            whorls: 5,
         },
-        points: 1200,
-        influence: 14,
-        kill: 3,
-        step: 2 * FIXED_ONE,
-        tips: Some(([4, 4, 2], 44)),
+        points: 0,
+        influence: 1,
+        kill: 1,
+        step: FIXED_ONE,
+        tips: Some(([3, 3, 2], 44)),
         roots: None,
         variants: 4,
         weight: 4,
@@ -190,48 +196,79 @@ pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape 
     }
 }
 
-/// The skeleton (radii set) and the tip blobs of variant `v` of species row `index` (its place
+/// The skeleton (radii set) and the tips of variant `v` of species row `index` (its place
 /// in [`TREES`], or 3 for [`SHRUB`]) for `seed`.
-pub fn species_skeleton(
-    seed: u64,
-    sp: &Species,
-    index: usize,
-    v: usize,
-) -> (Skeleton, Option<TipBlobs>) {
+pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Skeleton, Tips) {
     let s = variant_seed(seed, index, v);
-    let env: Box<dyn Envelope> = match sp.crown {
-        Crown::Ellipsoid { z, radii } => Box::new(Ellipsoid {
-            center: [0, 0, z],
-            radii,
-        }),
-        Crown::Cone { z, radius, height } => Box::new(Cone {
-            base: [0, 0, z],
+    match sp.crown {
+        Crown::Ellipsoid { z, radii } => {
+            let env = Ellipsoid {
+                center: [0, 0, z],
+                radii,
+            };
+            let params = GrowSettings {
+                root: [0, 0, 0],
+                points: sp.points,
+                influence: sp.influence,
+                kill: sp.kill,
+                step: sp.step,
+                rounds: 200,
+                tropism: [0, 0, 0],
+            }
+            .scaled(sp.scale);
+            let mut skel = colonize(s, &env, params);
+            skel.radii(Pipe { tip: sp.pipe });
+            let tips = sp.tips.map_or(Tips::None, |(radii, roughness)| {
+                Tips::Blobs(
+                    TipBlobs {
+                        seed: s,
+                        radii,
+                        roughness,
+                        material: leaf_row(seed, v + 16 * index),
+                    }
+                    .scaled(sp.scale),
+                )
+            });
+            (skel, tips)
+        }
+        Crown::Conifer {
+            crown_start,
             radius,
             height,
-        }),
-    };
-    let params = GrowSettings {
-        root: [0, 0, 0],
-        points: sp.points,
-        influence: sp.influence,
-        kill: sp.kill,
-        step: sp.step,
-        rounds: 200,
-        tropism: [0, 0, 0],
-    }
-    .scaled(sp.scale);
-    let mut skel = colonize(s, env.as_ref(), params);
-    skel.radii(Pipe { tip: sp.pipe });
-    let tips = sp.tips.map(|(radii, roughness)| {
-        TipBlobs {
-            seed: s,
-            radii,
-            roughness,
-            material: leaf_row(seed, v + 16 * index),
+            whorls,
+        } => {
+            let h_var = (hash3(s, [0, 0, 0]) % 9) as u32;
+            let r_var = (hash3(s, [1, 0, 0]) % 5) as u32;
+            let w_var = (hash3(s, [2, 0, 0]) % 2) as u32;
+            let cfg = ConiferSettings {
+                root: [0, 0, 0],
+                height: height + h_var,
+                crown_start,
+                base_radius: radius + r_var,
+                whorls: whorls + w_var,
+                branches_per_whorl: (4, 6),
+                droop_q8: 88,
+                upturn_q8: 72,
+                profile_exp_q8: 256,
+                leader_lean: [0, 0],
+                twig_pairs: 1,
+                trunk_cap: 2 * FIXED_ONE,
+                pipe_tip: sp.pipe,
+            };
+            let skel = conifer::grow_conifer(s, cfg);
+            let tips = sp.tips.map_or(Tips::None, |(radii, roughness)| {
+                Tips::Pads(NeedlePads {
+                    seed: s,
+                    radius_xy: radii[0],
+                    thickness_z: radii[2],
+                    droop_outer: 1,
+                    roughness,
+                    palette: LEAF_ROWS,
+                })
+            });
+            (skel, tips)
         }
-        .scaled(sp.scale)
-    });
-    (skel, tips)
+    }
 }
 
 fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
@@ -240,19 +277,26 @@ fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
 
 /// Variant `v` of species row `index` ([`species_skeleton`]) for `seed`, as an item.
 pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
+    let s = variant_seed(seed, index, v);
     let (skel, tips) = species_skeleton(seed, sp, index, v);
-    let g = rasterize(&skel, BARK, tips);
+    let detail = if index < TREES.len() {
+        WoodDetail {
+            collar_flare_q8: 96,
+            collar_span: 3,
+            scar_material: (index == 0).then_some(BARK_DARK),
+            scar_density_q8: if index == 0 { 12 } else { 0 },
+            seed: s,
+        }
+    } else {
+        WoodDetail::default()
+    };
+    let g = rasterize_with(&skel, BARK, &tips, detail);
     let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(CANOPY_RULE);
     if let Some(d) = sp.footing {
         item = item.with_footing(d);
     }
     match sp.roots {
-        Some(r) => item.with_drape(roots(
-            variant_seed(seed, index, v) ^ ROOT_SALT,
-            r,
-            sp.scale,
-            BARK,
-        )),
+        Some(r) => item.with_drape(roots(s ^ ROOT_SALT, r, sp.scale, BARK)),
         None => item,
     }
 }
@@ -389,11 +433,12 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     out
 }
 
-/// Builds every row's crown cluster table in parallel on up to `threads` threads.
-fn build_crowns(seed: u64, threads: usize) -> Vec<Crowns> {
+/// Builds every broadleaf/columnar row's crown cluster table in parallel on up to `threads`
+/// threads; whorled conifer rows skip cluster building (`None`).
+fn build_crowns(seed: u64, threads: usize) -> Vec<Option<Crowns>> {
     let count = species::ROWS.len();
     let next = AtomicUsize::new(0);
-    let mut built: Vec<Option<Crowns>> = vec![None; count];
+    let mut built: Vec<Option<Option<Crowns>>> = vec![None; count];
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads.clamp(1, count))
             .map(|k| {
@@ -423,12 +468,12 @@ fn build_crowns(seed: u64, threads: usize) -> Vec<Crowns> {
         .collect()
 }
 
-fn grow_job(seed: u64, job: Job, crowns: &[Crowns]) -> Item {
+fn grow_job(seed: u64, job: Job, crowns: &[Option<Crowns>]) -> Item {
     match job {
         Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
         Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
         Job::Log(v) => grow_log(seed, v),
-        Job::Class(r, v) => species::grow(seed, r, v, &crowns[r]),
+        Job::Class(r, v) => species::grow(seed, r, v, crowns[r].as_ref()),
     }
 }
 
@@ -474,11 +519,24 @@ pub fn remap_small(seed: u64, trees: Vec<Item>) -> Vec<Item> {
             if TREES[r].tips.is_none() || FAMILY_PALETTES[r].is_empty() {
                 return item;
             }
-            let own = leaf_row(seed, v + 16 * r);
-            let remaps = FAMILY_PALETTES[r]
-                .iter()
-                .map(|palette| vec![(own, palette[v % 3])])
-                .collect();
+            let remaps = if matches!(TREES[r].crown, Crown::Conifer { .. }) {
+                FAMILY_PALETTES[r]
+                    .iter()
+                    .map(|palette| {
+                        vec![
+                            (LEAF_ROWS[0], palette[0]),
+                            (LEAF_ROWS[1], palette[1]),
+                            (LEAF_ROWS[2], palette[2]),
+                        ]
+                    })
+                    .collect()
+            } else {
+                let own = leaf_row(seed, v + 16 * r);
+                FAMILY_PALETTES[r]
+                    .iter()
+                    .map(|palette| vec![(own, palette[v % 3])])
+                    .collect()
+            };
             item.with_remaps(remaps)
         })
         .collect()
