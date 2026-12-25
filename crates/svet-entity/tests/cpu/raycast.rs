@@ -730,26 +730,43 @@ fn parent_scale_moves_child_pivot_and_socket_without_shearing_child_shape() {
         "child pivot scaled in parent frame then rotated by parent"
     );
 
-    // Child's own voxel volume stays unscaled: a point +2 voxels along child +x from its pivot
-    // must remain exactly 2.0 world voxels away (no shear or stretch from parent's 2x/0.5x).
-    let child_plus_x = composed
-        .part_point(
-            1,
-            [
-                model.parts()[1].pivot[0] + 2 * 256,
-                model.parts()[1].pivot[1],
-                model.parts()[1].pivot[2],
-            ],
-        )
-        .unwrap();
-    let dx = (child_plus_x.0[0] - child_pivot.0[0]) as f64 / 256.0;
-    let dy = (child_plus_x.0[1] - child_pivot.0[1]) as f64 / 256.0;
-    let dz = (child_plus_x.0[2] - child_pivot.0[2]) as f64 / 256.0;
-    let len = (dx * dx + dy * dy + dz * dz).sqrt();
-    assert!(
-        (len - 2.0).abs() < 0.01,
-        "child +x edge length {len}, expected 2.0"
-    );
+    // Child's own voxel volume stays unscaled and unsheared across all three axes (including the
+    // YZ plane where parent [512, 128, 384] would shear under full affine inheritance).
+    let axis_vec = |off: [i32; 3]| {
+        let p = composed
+            .part_point(
+                1,
+                [
+                    model.parts()[1].pivot[0] + off[0],
+                    model.parts()[1].pivot[1] + off[1],
+                    model.parts()[1].pivot[2] + off[2],
+                ],
+            )
+            .unwrap();
+        [
+            (p.0[0] - child_pivot.0[0]) as f64 / 256.0,
+            (p.0[1] - child_pivot.0[1]) as f64 / 256.0,
+            (p.0[2] - child_pivot.0[2]) as f64 / 256.0,
+        ]
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let vx = axis_vec([2 * 256, 0, 0]);
+    let vy = axis_vec([0, 2 * 256, 0]);
+    let vz = axis_vec([0, 0, 2 * 256]);
+    for (name, v) in [("+x", vx), ("+y", vy), ("+z", vz)] {
+        let len = dot(v, v).sqrt();
+        assert!(
+            (len - 2.0).abs() < 0.01,
+            "child {name} edge length {len}, expected 2.0"
+        );
+    }
+    for (pair, a, b) in [("x.y", vx, vy), ("x.z", vx, vz), ("y.z", vy, vz)] {
+        let d = dot(a, b);
+        assert!(
+            d.abs() < 0.01,
+            "child axes {pair} must remain mutually orthogonal (dot {d})"
+        );
+    }
 
     // Socketed child entity attached to parent part 0 at local.t = (-4, 6, 2):
     // scaled by (2.0, 0.5, 1.5) -> (-8, 3, 3) -> rotated by z90 -> (-3, -8, 3) -> world (97, 42, 23),

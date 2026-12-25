@@ -475,7 +475,8 @@ impl Model {
 
     /// Part `part`'s reach: a radius about its pivot that holds its whole volume (and any
     /// swapped alternate) under any rotation, in 1/256 world voxel, with a margin of one world
-    /// voxel. Panics past the last part.
+    /// voxel. This is the `SCALE_ONE` rest reach; scaled callers should use
+    /// [`crate::ComposedPose::part_aabb`]. Panics past the last part.
     pub fn reach(&self, part: usize) -> i64 {
         self.reach[part]
     }
