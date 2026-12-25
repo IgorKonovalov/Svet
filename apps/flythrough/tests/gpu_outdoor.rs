@@ -296,21 +296,6 @@ mod reading {
         (n, a / k, d / k)
     }
 
-    /// Plan 0086 Phase 8 diagnosis: the owner's run-12 eye underground (743, 131, 14.7; seed 1,
-    /// no trees, caverns closed to the sky). The world generated whole over chunks
-    /// `x, y` within `SVET_UNDER_R` (default 3) of the eye's chunk and `z` -3..9 (over the
-    /// surface at about 501), mirrored whole. Per view (six axes and a
-    /// reference over the surface looking down): the sky ray's hit rate (`hit_rates`); then the
-    /// store baked whole under the noon sky and the baked visibility of every brick face within
-    /// 6 bricks of the eye's brick; then the noon frame at manual exposure 1 with the bake, at
-    /// `sky_rays` 1 and 0, the mean luminance of the accumulated stored part and direct part at
-    /// the hits. Printed. `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
-    #[test]
-    #[ignore = "reading"]
-    fn the_underground_eye() {
-        underground_eye(3);
-    }
-
     /// What [`underground_eye`] read: the near-eye baked visibility's mean per face (within 6
     /// bricks of the eye's brick), and per sky-ray count (1, then 0) and view (the six axes,
     /// then the surface reference) the stored and direct parts' mean luminance at the hits.
@@ -319,7 +304,7 @@ mod reading {
         pub(super) parts: Vec<(u32, String, f64, f64)>,
     }
 
-    /// [`the_underground_eye`]'s rig at `r`, printed; `None` with no adapter.
+    /// Underground-eye rig at radius `r`, printed; `None` with no adapter.
     pub(super) fn underground_eye(r: i32) -> Option<UnderEye> {
         use flythrough::outdoor::OutdoorSource;
         use svet_world::{ChunkExtent, VoxelCoord, World};
@@ -456,22 +441,6 @@ mod reading {
             }
         }
         Some(out)
-    }
-
-    /// Plan 0086 Phase 8 diagnosis, streamed: the run-12 eye underground (743, 131, 14.7;
-    /// seed 1, no trees) reached as by a jump (`support::streamed::streamed`), `SVET_UNDER_R` full (default 6),
-    /// `sky_rays` `SVET_UNDER_RAYS` (default 1), facing +x, at 12:00. Printed at listed frames.
-    /// `SVET_TEST_ADAPTER` picks the adapter.
-    #[test]
-    #[ignore = "reading"]
-    fn the_underground_eye_streamed() {
-        underground_streamed(
-            6,
-            1,
-            &[1, 3, 10, 30, 60, 120, 240, 480, 720, 960, 1440, 1920],
-            false,
-            None,
-        );
     }
 
     /// [`streamed`] at the run-12 eye underground at noon, facing +x, full radius `r`, stepped

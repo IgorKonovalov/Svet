@@ -3070,6 +3070,7 @@ name = "ruins"
 version = "0.100.0"
 dependencies = [
  "png",
+ "ruins",
  "svet-assets",
  "svet-world",
  "terrain",
@@ -3602,6 +3603,7 @@ version = "0.100.0"
 dependencies = [
  "png",
  "svet-world",
+ "terrain",
 ]
 
 [[package]]

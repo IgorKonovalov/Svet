@@ -520,39 +520,6 @@ fn held_hits(
             *by.entry(c).or_default() += 1;
         }
     }
-    if let Ok(path) = std::env::var("SVET_HELD_PNG") {
-        // The display, and beside it the lighting grid: red where the hit's chunk holds no
-        // block, grey where it does, black at a miss.
-        let t = frame.target();
-        let disp = debug::read_rgba8(device, queue, t);
-        super::write_png(&path.clone().into(), &disp, t.width(), t.height());
-        let g = debug::light_hit_positions(frame);
-        let mask: Vec<u8> = hits
-            .iter()
-            .flat_map(|h| {
-                if h[3] >= 1.0e30 {
-                    return [0, 0, 0, 255];
-                }
-                let c = [0, 1, 2].map(|k| (h[k].floor() as i32).div_euclid(64));
-                if frame
-                    .light()
-                    .store()
-                    .block(svet_world::ChunkCoord(c))
-                    .is_none()
-                {
-                    [255, 0, 0, 255]
-                } else {
-                    [128, 128, 128, 255]
-                }
-            })
-            .collect();
-        super::write_png(
-            &format!("{path}.mask.png").into(),
-            &mask,
-            g.width(),
-            g.height(),
-        );
-    }
     let black = frame.light().read_store_stats().still_black;
     for l in black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
