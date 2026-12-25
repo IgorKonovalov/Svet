@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Grown, Skeleton, TipBlobs, voxel_of};
+use super::{Grown, NeedlePads, Skeleton, TipBlobs, voxel_of};
 use crate::hash::{hash3, mix64};
 use crate::plant::{rotate_local, z_turn};
 use crate::prefab::{Prefab, Turned};
@@ -119,7 +119,7 @@ impl Crowns {
     }
 }
 
-/// What [`super::rasterize_tips`] puts at a skeleton's tips.
+/// What [`super::rasterize_tips`] and [`super::rasterize_with`] put at a skeleton's tips.
 #[derive(Clone, Debug, Default)]
 pub enum Tips {
     /// Nothing at the tips.
@@ -129,6 +129,8 @@ pub enum Tips {
     Blobs(TipBlobs),
     /// A whole small crown on every tip.
     Crowns(Crowns),
+    /// A directional flat/terraced needle pad on every tip.
+    Pads(NeedlePads),
 }
 
 impl Tips {

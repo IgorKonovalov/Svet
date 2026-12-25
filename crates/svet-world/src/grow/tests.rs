@@ -683,3 +683,94 @@ fn crowned(seed: u64) -> (Tips, Skeleton) {
     s.radii_by(|i| tips.tip_radius(i, FIXED_HALF));
     (tips, s)
 }
+
+#[test]
+fn conifer_dir256_is_unit_length_and_cardinal_exact() {
+    assert_eq!(conifer::dir256(0), [4096, 0]);
+    assert_eq!(conifer::dir256(64), [0, 4096]);
+    assert_eq!(conifer::dir256(128), [-4096, 0]);
+    assert_eq!(conifer::dir256(192), [0, -4096]);
+    for a in 0..256 {
+        let [c, s] = conifer::dir256(a);
+        let len2 = c * c + s * s;
+        let target = 4096 * 4096;
+        assert!(
+            (len2 - target).abs() <= 16_384,
+            "angle {a}: [{c}, {s}] len2={len2}"
+        );
+    }
+}
+
+#[test]
+fn needle_pads_are_flat_wide_and_six_connected() {
+    let pads = NeedlePads {
+        seed: 42,
+        radius_xy: 4,
+        thickness_z: 2,
+        droop_outer: 1,
+        roughness: 48,
+        palette: [LEAF, LEAF + 1, LEAF + 2],
+    };
+    let mut seen_mats = Vec::new();
+    for i in 0..24u32 {
+        let dir = conifer::dir256((i * 11) as i32);
+        let stamp = build_needle_pad([10, 10, 20], [dir[0], dir[1], 0], i, pads);
+        assert!(
+            stamp.size[2] <= 3,
+            "pad {i} z thickness {} > 3",
+            stamp.size[2]
+        );
+        assert!(
+            stamp.size[0].max(stamp.size[1]) >= 5,
+            "pad {i} horizontal span {:?} < 5",
+            stamp.size
+        );
+        assert!(stamp.voxels.contains(&[10, 10, 20]), "pad {i} covers tip");
+        if !seen_mats.contains(&stamp.material) {
+            seen_mats.push(stamp.material);
+        }
+    }
+    seen_mats.sort_unstable();
+    assert_eq!(seen_mats, vec![LEAF, LEAF + 1, LEAF + 2]);
+}
+
+#[test]
+fn conifer_grown_tree_is_one_piece() {
+    let settings = ConiferSettings {
+        root: [0, 0, 0],
+        height: 180,
+        crown_start: 24,
+        base_radius: 44,
+        whorls: 7,
+        branches_per_whorl: (5, 7),
+        droop_q8: 96,
+        upturn_q8: 80,
+        profile_exp_q8: 256,
+        leader_lean: [2, -1],
+        twig_pairs: 2,
+        trunk_cap: 5 * FIXED_ONE,
+        pipe_tip: FIXED_HALF,
+    };
+    for seed in 0..4u64 {
+        let skel = conifer::grow_conifer(seed, settings);
+        let tips = Tips::Pads(NeedlePads {
+            seed,
+            radius_xy: 4,
+            thickness_z: 2,
+            droop_outer: 1,
+            roughness: 48,
+            palette: [LEAF, LEAF + 1, LEAF + 2],
+        });
+        let detail = WoodDetail {
+            collar_flare_q8: 96,
+            collar_span: 3,
+            scar_material: Some(WOOD + 10),
+            scar_density_q8: 24,
+            seed,
+        };
+        let g = rasterize_with(&skel, WOOD, &tips, detail);
+        assert_eq!(g.prefab.get(g.root), Some(WOOD), "seed {seed} root");
+        let (one, n) = one_piece(&g.prefab);
+        assert!(one, "seed {seed}: {n} voxels in more than one piece");
+    }
+}

@@ -1,6 +1,6 @@
 # 0188: Whorled conifer grammar and trunk collars
 
-> **Status:** approved, 2026-12-24
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-12-24
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0091, ADR-0101
@@ -118,7 +118,7 @@ pub struct WoodDetail {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars | dev | not started |
+| 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars | dev | done |
 | 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars | dev | not started |
 | 3: Owner Linux look window across `outdoor`, `castle` and `ruins` | human | not started |
 | 4: Tuning, determinism/golden refresh and NFR §2/§3/§7 readings | dev | not started |

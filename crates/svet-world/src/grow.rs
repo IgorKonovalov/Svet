@@ -33,18 +33,20 @@
 //! wrote rather than its box ([`rasterize_dense`] is the dense reference, equal byte for
 //! byte).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use crate::fixed::{FIXED_HALF, FIXED_ONE, Fixed3, isqrt};
-use crate::hash::{Fnv1a, hash3, mix64};
+use crate::hash::{Fnv1a, ValueNoise, hash3, mix64};
 use crate::material::MaterialId;
 use crate::prefab::Prefab;
 use crate::prefab::build::blob;
 
+pub mod conifer;
 pub mod crowns;
 pub mod envelopes;
 pub mod sparse;
 
+pub use conifer::ConiferSettings;
 pub use crowns::{Cluster, CrownStamp, Crowns, Tips};
 pub use envelopes::{Revolved, Shell, Union};
 pub use sparse::SparseBricks;
@@ -587,6 +589,39 @@ impl TipBlobs {
     }
 }
 
+/// Flat/terraced conifer needle-pad sprays stamped at every skeleton tip ([`Tips::Pads`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeedlePads {
+    /// Seed mixed with each tip's node index for tufted silhouette jitter and shade picks.
+    pub seed: u64,
+    /// Horizontal spray reach, in voxels.
+    pub radius_xy: u32,
+    /// Flat shelf height, in voxels (`1..=3` typical; `0` counts as `1`).
+    pub thickness_z: u32,
+    /// Edge feather drop at the outer rim, in voxels (positive drops down).
+    pub droop_outer: i8,
+    /// Deterministic tufted needle silhouette jitter (`0..=255`).
+    pub roughness: u8,
+    /// Three-shade leaf rows picked per bough/pad hash.
+    pub palette: [MaterialId; 3],
+}
+
+/// Optional bark detail for [`rasterize_with`]: branch-collar junction flares and deterministic
+/// bark-scar / birch-eye accents on exposed outer trunk faces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WoodDetail {
+    /// Branch-junction radius boost in `1/256`ths (`0` = off, e.g. `96` = `+37.5%`).
+    pub collar_flare_q8: u16,
+    /// Distance along the child limb over which the collar tapers out, in voxels.
+    pub collar_span: u8,
+    /// Optional bark-scar / birch-eye accent material written on exposed outer trunk faces.
+    pub scar_material: Option<MaterialId>,
+    /// Exposed outer trunk face scar frequency in `1/256`ths (`0` = off).
+    pub scar_density_q8: u8,
+    /// Seed for deterministic outer trunk scars.
+    pub seed: u64,
+}
+
 /// A skeleton rasterised: the prefab, and the local voxel holding the root node's centre.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grown {
@@ -597,14 +632,17 @@ pub struct Grown {
 }
 
 /// The box [`rasterize`] covers, minimum corner and size: the nodes' box grown by the widest
-/// radius and two voxels, and every tip blob's box.
-fn raster_box(skel: &Skeleton, stamps: &Stamps) -> ([i32; 3], [u32; 3]) {
-    let rmax = skel
+/// radius and two voxels, and every tip stamp's box.
+fn raster_box(skel: &Skeleton, stamps: &Stamps, detail: WoodDetail) -> ([i32; 3], [u32; 3]) {
+    let mut rmax = skel
         .nodes
         .iter()
         .map(|n| n.radius.max(FIXED_ONE))
         .max()
         .unwrap_or(FIXED_ONE);
+    if detail.collar_flare_q8 > 0 && detail.collar_span > 0 {
+        rmax += rmax * i64::from(detail.collar_flare_q8) / 256 + FIXED_ONE;
+    }
     let pad = (rmax / FIXED_ONE + 2) as i32;
     let (mut lo, mut hi) = skel.node_bounds();
     lo = lo.map(|v| v - pad);
@@ -623,11 +661,20 @@ fn voxel_of(p: Fixed3) -> [i32; 3] {
     p.0.map(|c| c.div_euclid(FIXED_ONE) as i32)
 }
 
+/// One flat/terraced needle pad built for a single skeleton tip.
+struct PadStamp {
+    lo: [i32; 3],
+    size: [u32; 3],
+    material: MaterialId,
+    voxels: Vec<[i32; 3]>,
+}
+
 /// What a skeleton's tips stamp before the wood: each stamp's prefab (or turned view) and its
-/// minimum corner.
+/// minimum corner, or flat needle pads.
 struct Stamps {
     owned: Vec<([i32; 3], Prefab)>,
     turned: Vec<([i32; 3], crate::prefab::Turned)>,
+    pads: Vec<PadStamp>,
 }
 
 impl Stamps {
@@ -636,16 +683,183 @@ impl Stamps {
             .iter()
             .map(|(o, p)| (*o, p.size()))
             .chain(self.turned.iter().map(|(o, t)| (*o, t.size())))
+            .chain(self.pads.iter().map(|p| (p.lo, p.size)))
     }
 }
 
-/// The stamps of `skel`'s tips under `tips`, by node index: a blob centred on each tip, or a
-/// cluster's turned view with its root on each tip.
+const PAD_NOISE_SALT: u64 = 0x9AD5_0000_0000_0001;
+const PAD_MAT_SALT: u64 = 0x9AD5_0000_0000_0002;
+const SCAR_SALT: u64 = 0x5CA2_0000_0000_0001;
+
+/// Builds a 6-connected flat/terraced needle pad centred on `tip` and oriented along the
+/// incoming branch direction `d` (fixed point). Vertical apical leader tips receive a compact
+/// symmetrical spire tuft so conifer crowns taper cleanly to a point.
+fn build_needle_pad(tip: [i32; 3], d: [i64; 3], tip_index: u32, pads: NeedlePads) -> PadStamp {
+    let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
+    let apical = len_xy == 0 || d[2].abs() > 2 * len_xy;
+    let base_r = pads.radius_xy.max(1);
+    let r_xy = if apical {
+        (base_r / 2).clamp(1, base_r) as i64
+    } else {
+        i64::from(base_r)
+    };
+    let (ux, uy) = if apical {
+        (FIXED_ONE, 0)
+    } else {
+        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy)
+    };
+    let shift = if apical { 0i32 } else { (r_xy / 4) as i32 };
+    let cx = (ux * i64::from(shift) / FIXED_ONE) as i32;
+    let cy = (uy * i64::from(shift) / FIXED_ONE) as i32;
+
+    let r_along = r_xy;
+    let r_across = if apical {
+        r_xy
+    } else {
+        (r_xy * 85 / 100).max(1)
+    };
+    let rough = i128::from(pads.roughness);
+    let max_r = r_xy + (r_xy * i64::from(pads.roughness) / 256) + 2;
+    let half_xy = (max_r + i64::from(shift)) as i32;
+    let dim_xy = (2 * half_xy + 1) as usize;
+
+    let cell_log2 = (r_xy as u32).ilog2().saturating_sub(1).clamp(1, 3);
+    let noise = ValueNoise::new(
+        mix64(pads.seed ^ PAD_NOISE_SALT ^ u64::from(tip_index)),
+        cell_log2,
+    );
+    let ra2 = i128::from(r_along * FIXED_ONE).pow(2);
+    let rb2 = i128::from(r_across * FIXED_ONE).pow(2);
+    let prod = ra2 * rb2;
+
+    // 2D organic tufted horizontal footprint, then 4-connected BFS from `(0, 0)`.
+    let mut raw2d = vec![false; dim_xy * dim_xy];
+    let mut frac2d = vec![0i32; dim_xy * dim_xy];
+    let idx2 = |x: i32, y: i32| (x + half_xy) as usize + dim_xy * (y + half_xy) as usize;
+    for dy in -half_xy..=half_xy {
+        for dx in -half_xy..=half_xy {
+            let rx = i64::from(dx - cx);
+            let ry = i64::from(dy - cy);
+            let along = i128::from(rx * ux + ry * uy);
+            let across = i128::from(-rx * uy + ry * ux);
+            let lhs = 256 * (along * along * rb2 + across * across * ra2);
+            let n = (i128::from(noise.sample([dx, dy, 0])) * rough) >> 15;
+            let inside = (dx == 0 && dy == 0) || lhs <= (256 + n) * prod;
+            if inside {
+                let i = idx2(dx, dy);
+                raw2d[i] = true;
+                let ratio2 = (lhs * 256 / prod.max(1)) as u128;
+                frac2d[i] = (isqrt(ratio2) as i32).clamp(0, 256);
+            }
+        }
+    }
+
+    let mut reach2d = vec![false; dim_xy * dim_xy];
+    let mut q2 = VecDeque::from([[0i32, 0i32]]);
+    reach2d[idx2(0, 0)] = true;
+    let mut cols: Vec<(i32, i32, i32)> = Vec::new();
+    while let Some([x, y]) = q2.pop_front() {
+        cols.push((x, y, frac2d[idx2(x, y)]));
+        for [nx, ny] in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
+            if nx.abs() <= half_xy && ny.abs() <= half_xy {
+                let ni = idx2(nx, ny);
+                if raw2d[ni] && !reach2d[ni] {
+                    reach2d[ni] = true;
+                    q2.push_back([nx, ny]);
+                }
+            }
+        }
+    }
+
+    // Extrude each 2D column into a flat/terraced 3D shelf, then 6-connected BFS from `(0, 0, 0)`.
+    let thick = pads.thickness_z.max(1) as i32;
+    let mut b_lo = [0i32; 3];
+    let mut b_hi = [0i32; 3];
+    let mut col_spans: Vec<(i32, i32, i32, i32)> = Vec::with_capacity(cols.len());
+    for &(x, y, frac) in &cols {
+        let drop = if apical {
+            0
+        } else {
+            (i32::from(pads.droop_outer) * frac) / 256
+        };
+        let col_thick = if frac > 196 && thick > 1 {
+            thick - 1
+        } else {
+            thick
+        };
+        let mut z_hi = (thick - 1) - drop;
+        let mut z_lo = z_hi - (col_thick - 1);
+        if x == 0 && y == 0 {
+            z_lo = z_lo.min(0);
+            z_hi = z_hi.max(0);
+        }
+        b_lo = [b_lo[0].min(x), b_lo[1].min(y), b_lo[2].min(z_lo)];
+        b_hi = [b_hi[0].max(x), b_hi[1].max(y), b_hi[2].max(z_hi)];
+        col_spans.push((x, y, z_lo, z_hi));
+    }
+
+    let sz = [0, 1, 2].map(|k| (b_hi[k] - b_lo[k] + 1) as usize);
+    let idx3 = |x: i32, y: i32, z: i32| {
+        (x - b_lo[0]) as usize + sz[0] * ((y - b_lo[1]) as usize + sz[1] * (z - b_lo[2]) as usize)
+    };
+    let mut grid3 = vec![false; sz[0] * sz[1] * sz[2]];
+    for &(x, y, z_lo, z_hi) in &col_spans {
+        for z in z_lo..=z_hi {
+            grid3[idx3(x, y, z)] = true;
+        }
+    }
+    let mut reach3 = vec![false; sz[0] * sz[1] * sz[2]];
+    let mut q3 = VecDeque::from([[0i32, 0, 0]]);
+    reach3[idx3(0, 0, 0)] = true;
+    let mut voxels = Vec::new();
+    let mut w_lo = [i32::MAX; 3];
+    let mut w_hi = [i32::MIN; 3];
+    while let Some([x, y, z]) = q3.pop_front() {
+        let w = [tip[0] + x, tip[1] + y, tip[2] + z];
+        for k in 0..3 {
+            w_lo[k] = w_lo[k].min(w[k]);
+            w_hi[k] = w_hi[k].max(w[k]);
+        }
+        voxels.push(w);
+        for [nx, ny, nz] in [
+            [x + 1, y, z],
+            [x - 1, y, z],
+            [x, y + 1, z],
+            [x, y - 1, z],
+            [x, y, z + 1],
+            [x, y, z - 1],
+        ] {
+            if (b_lo[0]..=b_hi[0]).contains(&nx)
+                && (b_lo[1]..=b_hi[1]).contains(&ny)
+                && (b_lo[2]..=b_hi[2]).contains(&nz)
+            {
+                let ni = idx3(nx, ny, nz);
+                if grid3[ni] && !reach3[ni] {
+                    reach3[ni] = true;
+                    q3.push_back([nx, ny, nz]);
+                }
+            }
+        }
+    }
+
+    let mat = pads.palette
+        [(hash3(mix64(pads.seed ^ PAD_MAT_SALT), [tip_index as i32, 0, 0]) % 3) as usize];
+    PadStamp {
+        lo: w_lo,
+        size: [0, 1, 2].map(|k| (w_hi[k] - w_lo[k] + 1) as u32),
+        material: mat,
+        voxels,
+    }
+}
+
+/// The stamps of `skel`'s tips under `tips`, by node index: a blob centred on each tip, a
+/// cluster's turned view with its root on each tip, or a directional flat needle pad.
 fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
     let kids = skel.children();
     let mut out = Stamps {
         owned: Vec::new(),
         turned: Vec::new(),
+        pads: Vec::new(),
     };
     match tips {
         Tips::None => {}
@@ -666,16 +880,71 @@ fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
                 out.turned.push((st.at, t));
             }
         }
+        Tips::Pads(pads) => {
+            for (i, (node, &k)) in skel.nodes.iter().zip(&kids).enumerate() {
+                let Some(p) = node.parent else {
+                    continue;
+                };
+                if k != 0 {
+                    continue;
+                }
+                let parent = &skel.nodes[p as usize];
+                let d = [0, 1, 2].map(|j| node.pos.0[j] - parent.pos.0[j]);
+                out.pads
+                    .push(build_needle_pad(voxel_of(node.pos), d, i as u32, *pads));
+            }
+        }
     }
     out
 }
 
-/// Every write of [`rasterize`] in its order (the blobs, then the wood edge by edge, a later
-/// write winning): `put(voxel, material)` in world voxels.
+/// Whether the branching angle between incoming parent edge `dp` and outgoing child edge `dc`
+/// strictly exceeds `30 deg` (`cos^2(30 deg) = 3 / 4`, exact in `i128`).
+fn angle_gt_30_deg(dp: [i64; 3], dc: [i64; 3]) -> bool {
+    let dp2 = dot(dp, dp);
+    let dc2 = dot(dc, dc);
+    if dp2 == 0 || dc2 == 0 {
+        return false;
+    }
+    let dp_dc = dot(dp, dc);
+    dp_dc <= 0 || 4 * dp_dc * dp_dc < 3 * dp2 * dc2
+}
+
+/// Per-node trunk classification for exposed outer trunk scars: root and any stout, mostly
+/// vertical continuation from a trunk node (`radius >= root_radius / 2`, `|dz| * 2 >= |dxy|`).
+fn trunk_nodes(skel: &Skeleton) -> Vec<bool> {
+    let mut is_trunk = vec![false; skel.nodes.len()];
+    if skel.nodes.is_empty() {
+        return is_trunk;
+    }
+    is_trunk[0] = true;
+    let root_r = skel.nodes[0].radius.max(FIXED_ONE);
+    for i in 1..skel.nodes.len() {
+        let Some(p) = skel.nodes[i].parent else {
+            continue;
+        };
+        if !is_trunk[p as usize] {
+            continue;
+        }
+        let d = [0, 1, 2].map(|k| skel.nodes[i].pos.0[k] - skel.nodes[p as usize].pos.0[k]);
+        let dxy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
+        if d[2] > 0 && d[2] * 2 >= dxy && skel.nodes[i].radius.max(FIXED_ONE) * 2 >= root_r {
+            is_trunk[i] = true;
+        }
+    }
+    is_trunk
+}
+
+/// Every write of [`rasterize`] / [`rasterize_with`] in its order (tip stamps, then the wood
+/// edge by edge with optional branch collars, a later write winning): `put(voxel, material)`
+/// in world voxels. When `trunk_out` is `Some`, also records trunk-edge wood voxels (excluding
+/// the root anchor and `z <= root_z + 1`) for the exposed-face scar pass.
 fn raster_writes(
     skel: &Skeleton,
     wood: MaterialId,
     stamps: &Stamps,
+    detail: WoodDetail,
+    mut trunk_out: Option<&mut Vec<[i32; 3]>>,
     mut put: impl FnMut([i32; 3], MaterialId),
 ) {
     for (o, b) in &stamps.owned {
@@ -694,33 +963,104 @@ fn raster_writes(
             );
         });
     }
-    for node in &skel.nodes {
+    for p in &stamps.pads {
+        for &v in &p.voxels {
+            put(v, p.material);
+        }
+    }
+
+    let collars_on = detail.collar_flare_q8 > 0 && detail.collar_span > 0;
+    let is_trunk = if trunk_out.is_some() {
+        trunk_nodes(skel)
+    } else {
+        Vec::new()
+    };
+    let root_vox = skel.nodes.first().map_or([0; 3], |n| voxel_of(n.pos));
+
+    for (i, node) in skel.nodes.iter().enumerate() {
         let Some(p) = node.parent else {
             continue;
         };
         let parent = &skel.nodes[p as usize];
         let (a, b) = (parent.pos.0, node.pos.0);
         let (ra, rb) = (parent.radius.max(FIXED_ONE), node.radius.max(FIXED_ONE));
-        let r = ra.max(rb);
-        let vlo = [0, 1, 2].map(|k| ((a[k].min(b[k]) - r).div_euclid(FIXED_ONE)) as i32);
-        let vhi = [0, 1, 2].map(|k| ((a[k].max(b[k]) + r).div_euclid(FIXED_ONE)) as i32);
         let d = [0, 1, 2].map(|k| b[k] - a[k]);
         let dd = dot(d, d);
+        let edge_trunk = !is_trunk.is_empty() && is_trunk[i];
+
+        let collar = if collars_on {
+            let dp = match parent.parent {
+                Some(gp) => {
+                    let gpos = skel.nodes[gp as usize].pos.0;
+                    [0, 1, 2].map(|k| a[k] - gpos[k])
+                }
+                None => [0, 0, FIXED_ONE],
+            };
+            angle_gt_30_deg(dp, d)
+        } else {
+            false
+        };
+
+        let edge_len = if collar { len(d).max(1) } else { 1 };
+        let span_fp = i64::from(detail.collar_span) * FIXED_ONE;
+        let s0 = if collar {
+            ((ra - rb).max(0) * 2 / 3).min(edge_len / 2)
+        } else {
+            0
+        };
+        let s_end = if collar {
+            (s0 + span_fp).min(edge_len)
+        } else {
+            0
+        };
+
+        let r = if collar {
+            let rmax = ra.max(rb);
+            rmax + rmax * i64::from(detail.collar_flare_q8) / 256 + FIXED_ONE
+        } else {
+            ra.max(rb)
+        };
+        let vlo = [0, 1, 2].map(|k| ((a[k].min(b[k]) - r).div_euclid(FIXED_ONE)) as i32);
+        let vhi = [0, 1, 2].map(|k| ((a[k].max(b[k]) + r).div_euclid(FIXED_ONE)) as i32);
         for z in vlo[2]..=vhi[2] {
             for y in vlo[1]..=vhi[1] {
                 for x in vlo[0]..=vhi[0] {
                     let c = [x, y, z].map(|v| i64::from(v) * FIXED_ONE + FIXED_HALF);
                     let w = [0, 1, 2].map(|k| c[k] - a[k]);
+                    let wd_raw = dot(w, d);
                     // The nearest point's parameter t = wd / dd in [0, 1], the radius there
                     // ra + (rb - ra) t, compared squared with dd^2 multiplied through.
-                    let wd = dot(w, d).clamp(0, dd.max(1));
+                    let wd = wd_raw.clamp(0, dd.max(1));
                     let (num, den) = if dd == 0 { (0, 1) } else { (wd, dd) };
                     // (w - d t) * den.
                     let near = [0, 1, 2].map(|k| i128::from(w[k]) * den - i128::from(d[k]) * num);
-                    let rad = i128::from(ra) * den + i128::from(rb - ra) * num; // r(t) * den
+                    let mut rad = i128::from(ra) * den + i128::from(rb - ra) * num; // r(t) * den
+                    if collar && wd_raw > 0 && s_end > s0 {
+                        let s = (wd_raw / i128::from(edge_len)) as i64;
+                        if s > s0 && s < s_end {
+                            let rel_s = s - s0;
+                            let rel_len = s_end - s0;
+                            let peak = (rel_len / 4).max(1);
+                            let tent_q8 = if rel_s <= peak {
+                                rel_s * 256 / peak
+                            } else {
+                                (rel_len - rel_s) * 256 / (rel_len - peak).max(1)
+                            };
+                            rad += rad * i128::from(detail.collar_flare_q8) * i128::from(tent_q8)
+                                / (256 * 256);
+                        }
+                    }
                     let d2: i128 = near.iter().map(|v| v * v).sum();
                     if d2 <= rad * rad {
-                        put([x, y, z], wood);
+                        let v = [x, y, z];
+                        put(v, wood);
+                        if edge_trunk
+                            && v != root_vox
+                            && v[2] > root_vox[2] + 1
+                            && let Some(out) = trunk_out.as_deref_mut()
+                        {
+                            out.push(v);
+                        }
                     }
                 }
             }
@@ -732,6 +1072,58 @@ fn raster_writes(
     }
 }
 
+/// Writes deterministic bark scars / birch eyes strictly onto exposed outer horizontal trunk
+/// faces in `cells`.
+fn apply_trunk_scars(
+    cells: &mut SparseBricks,
+    wood: MaterialId,
+    trunk_voxels: &mut Vec<[i32; 3]>,
+    detail: WoodDetail,
+) {
+    let Some(scar_mat) = detail.scar_material else {
+        return;
+    };
+    if detail.scar_density_q8 == 0 || trunk_voxels.is_empty() {
+        return;
+    }
+    trunk_voxels.sort_unstable();
+    trunk_voxels.dedup();
+    let is_exposed = |cells: &SparseBricks, v: [i32; 3]| -> bool {
+        cells.get(v) == Some(wood)
+            && [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]
+                .iter()
+                .any(|d| cells.get([v[0] + d[0], v[1] + d[1], v[2] + d[2]]).is_none())
+    };
+    let s = mix64(detail.seed ^ SCAR_SALT);
+    let mut writes: Vec<[i32; 3]> = Vec::new();
+    for &v in trunk_voxels.iter() {
+        if !is_exposed(cells, v) {
+            continue;
+        }
+        let h = hash3(s, v);
+        if (h & 0xFF) < u64::from(detail.scar_density_q8) {
+            writes.push(v);
+            // Horizontal birch-eye lenticel: extend one voxel along the exposed tangent on half
+            // of scars, only when that tangent voxel is also an exposed outer trunk face.
+            if ((h >> 8) & 1) == 1 {
+                let x_open = cells.get([v[0] + 1, v[1], v[2]]).is_none()
+                    || cells.get([v[0] - 1, v[1], v[2]]).is_none();
+                let cand = if x_open {
+                    [v[0], v[1] + 1, v[2]]
+                } else {
+                    [v[0] + 1, v[1], v[2]]
+                };
+                if trunk_voxels.binary_search(&cand).is_ok() && is_exposed(cells, cand) {
+                    writes.push(cand);
+                }
+            }
+        }
+    }
+    for v in writes {
+        cells.set(v, scar_mat);
+    }
+}
+
 /// Rasterises `skel` (radii set) to a prefab of `wood`, with `tips` centred on every node
 /// with no child (module docs). Voxels neither covers are left unwritten. The writes go to a
 /// [`SparseBricks`] over the box, so the build holds the bricks written, not the box.
@@ -739,13 +1131,32 @@ pub fn rasterize(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> G
     rasterize_tips(skel, wood, &tips.map_or(Tips::None, Tips::Blobs))
 }
 
-/// [`rasterize`] with any [`Tips`]: blobs, or whole crowns stamped root on tip ([`crowns`]).
-/// The stamps are written first, by node index, then the wood.
+/// [`rasterize`] with any [`Tips`]: blobs, flat needle pads, or whole crowns stamped root on
+/// tip ([`crowns`]). The stamps are written first, by node index, then the wood.
 pub fn rasterize_tips(skel: &Skeleton, wood: MaterialId, tips: &Tips) -> Grown {
+    rasterize_with(skel, wood, tips, WoodDetail::default())
+}
+
+/// [`rasterize_tips`] with optional branch-collar flares and exposed outer trunk bark scars /
+/// birch eyes ([`WoodDetail`]). With [`WoodDetail::default`], the output is byte-identical to
+/// [`rasterize_tips`].
+pub fn rasterize_with(skel: &Skeleton, wood: MaterialId, tips: &Tips, detail: WoodDetail) -> Grown {
     let stamps = tip_stamps(skel, tips);
-    let (lo, size) = raster_box(skel, &stamps);
+    let (lo, size) = raster_box(skel, &stamps, detail);
     let mut cells = SparseBricks::new(lo, size);
-    raster_writes(skel, wood, &stamps, |v, m| cells.set(v, m));
+    let want_scars = detail.scar_material.is_some() && detail.scar_density_q8 > 0;
+    let mut trunk_voxels = Vec::new();
+    raster_writes(
+        skel,
+        wood,
+        &stamps,
+        detail,
+        want_scars.then_some(&mut trunk_voxels),
+        |v, m| cells.set(v, m),
+    );
+    if want_scars {
+        apply_trunk_scars(&mut cells, wood, &mut trunk_voxels, detail);
+    }
     let prefab = cells.prefab(lo, size);
     let root = [0, 1, 2].map(|k| voxel_of(skel.nodes[0].pos)[k] - lo[k]);
     Grown { prefab, root }
@@ -756,14 +1167,16 @@ pub fn rasterize_tips(skel: &Skeleton, wood: MaterialId, tips: &Tips) -> Grown {
 pub fn rasterize_dense(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> Grown {
     let tips = tips.map_or(Tips::None, Tips::Blobs);
     let stamps = tip_stamps(skel, &tips);
-    let (lo, size) = raster_box(skel, &stamps);
+    let (lo, size) = raster_box(skel, &stamps, WoodDetail::default());
     let n = size.iter().map(|&s| s as usize).product::<usize>();
     let mut cells: Vec<Option<MaterialId>> = vec![None; n];
     let idx = |v: [i32; 3]| -> usize {
         let l = [0, 1, 2].map(|k| (v[k] - lo[k]) as usize);
         l[0] + size[0] as usize * (l[1] + size[1] as usize * l[2])
     };
-    raster_writes(skel, wood, &stamps, |v, m| cells[idx(v)] = Some(m));
+    raster_writes(skel, wood, &stamps, WoodDetail::default(), None, |v, m| {
+        cells[idx(v)] = Some(m);
+    });
     let prefab = Prefab::from_fn(size, |l| {
         cells[l[0] as usize + size[0] as usize * (l[1] as usize + size[1] as usize * l[2] as usize)]
     });
