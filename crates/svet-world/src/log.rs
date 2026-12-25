@@ -45,6 +45,7 @@ use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::edit::{EditError, EditOp, EditResult};
 use crate::fixed::Fixed3;
+use crate::limits::Field;
 use crate::material::{MAX_MATERIALS, Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::store::World;
@@ -234,6 +235,9 @@ impl Op {
                 dyn_h.detach(writer, cells, *kind).map(OpResult::Detach)
             }
             Self::BodyStep { ticks } => {
+                if *ticks > 64 {
+                    return Err(EditError::OutOfRange { what: Field::Coord });
+                }
                 let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
                 dyn_h.body_step(writer, *ticks).map(OpResult::BodyStep)
             }

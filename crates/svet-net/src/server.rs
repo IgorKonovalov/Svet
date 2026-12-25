@@ -125,6 +125,8 @@ pub struct Server {
     init_error: Option<LogicError>,
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
+    /// Total `Full` brick voxel arrays read by `CoarseGrid::update_with_stats` on applied ops.
+    coarse_voxel_arrays_read: u64,
     /// Cursor tracking streamed chunk loads/evictions on `writer.world()` so `coarse` stays
     /// current on streamed worlds via bounded idle batches and full drains before edits.
     coarse_cursor: ChangeCursor,
@@ -171,6 +173,7 @@ struct TickHost<'a> {
     writer: &'a mut WorldWriter,
     prefabs: &'a PrefabRegistry,
     coarse: &'a mut CoarseGrid,
+    coarse_voxel_arrays_read: &'a mut u64,
     support: &'a Support,
     dynamics: Option<&'a mut (dyn Dynamics + 'static)>,
     ops: &'a mut OpLog,
@@ -202,7 +205,10 @@ impl TickHost<'_> {
         let result = op.apply_with_dynamics(self.writer, self.prefabs, dyn_ref);
         match &result {
             Ok(r) => {
-                self.coarse.update(self.writer.world(), &r.edit_result());
+                let (_, stats) = self
+                    .coarse
+                    .update_with_stats(self.writer.world(), &r.edit_result());
+                *self.coarse_voxel_arrays_read += stats.voxel_arrays_read;
                 self.applied += 1;
             }
             Err(_) => self.refused += 1,
@@ -346,11 +352,13 @@ impl Server {
         anchors.sort_unstable();
         anchors.dedup();
         let support = Support { params, anchors };
+        let mut coarse_voxel_arrays_read = 0u64;
         let seq_spent = {
             let mut host = TickHost {
                 writer: &mut writer,
                 prefabs: &prefabs,
                 coarse: &mut coarse,
+                coarse_voxel_arrays_read: &mut coarse_voxel_arrays_read,
                 support: &support,
                 dynamics: None,
                 ops: &mut ops,
@@ -377,6 +385,7 @@ impl Server {
             init_error,
             prefabs,
             coarse,
+            coarse_voxel_arrays_read,
             coarse_cursor,
             coarse_removals_lost: false,
             support,
@@ -592,6 +601,7 @@ impl Server {
             writer: &mut self.writer,
             prefabs: &self.prefabs,
             coarse: &mut self.coarse,
+            coarse_voxel_arrays_read: &mut self.coarse_voxel_arrays_read,
             support: &self.support,
             dynamics,
             ops: &mut self.ops,
@@ -1091,6 +1101,46 @@ mod tests {
             assert_eq!(**g, *alone);
             assert_eq!(Message::decode(g).as_ref(), Ok(&msg));
         }
+    }
+
+    /// Diagonal capsule carve on a `3x3x3` 2-material `Brick::Full` world updates only
+    /// touched chunks, reading strictly fewer voxel arrays than `update_aabb` (`27` chunks).
+    #[test]
+    fn diagonal_capsule_carve_reads_only_touched_chunks_in_coarse_update() {
+        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, FnSource, Material, MaterialTable, Mode};
+        let mut tbl = MaterialTable::new();
+        let (rock, dirt) = (
+            tbl.push(Material::named("rock")),
+            tbl.push(Material::named("dirt")),
+        );
+        let src = FnSource(
+            move |[x, y, z]: [i32; 3]| {
+                if (x + y + z) & 1 == 0 { rock } else { dirt }
+            },
+        );
+        let make = || World::generate(ChunkExtent::new([0; 3], [3; 3]), &src, &tbl);
+        let cap = EditOp::capsule(
+            Fixed3([8 * FIXED_ONE; 3]),
+            Fixed3([180 * FIXED_ONE; 3]),
+            2 * FIXED_ONE,
+            Mode::Carve,
+        );
+        let mut srv = Server::new(make().into_writer().0, Box::new(EchoLogic), 7);
+        srv.submit(Op::Edit(cap));
+        assert_eq!(srv.tick().applied, 1);
+        let (mut w, _) = make().into_writer();
+        let (mut tg, mut ag) = (CoarseGrid::build(w.world()), CoarseGrid::build(w.world()));
+        let res = w.apply(&cap).unwrap();
+        assert!(res.touched.len() < 27);
+        let t = tg.update_with_stats(w.world(), &res).1.voxel_arrays_read;
+        let a = ag
+            .update_aabb_with_stats(w.world(), res.aabb)
+            .1
+            .voxel_arrays_read;
+        assert!(a > 0);
+        assert_eq!(srv.coarse_voxel_arrays_read, t);
+        assert!(srv.coarse_voxel_arrays_read < a);
+        assert_eq!(*srv.coarse(), CoarseGrid::build(srv.world()));
     }
 }
 

@@ -155,7 +155,12 @@ impl VoxMap {
                 // Prefab::from_fn visits brick by brick; for sparse models where empty cells
                 // write a uniform default, map via `by_pos` without dense 50 MiB intermediate.
                 Ok(Prefab::from_fn(model.size, |[x, y, z]| {
-                    let key = [x as u8, y as u8, z as u8];
+                    let (Ok(kx), Ok(ky), Ok(kz)) =
+                        (u8::try_from(x), u8::try_from(y), u8::try_from(z))
+                    else {
+                        return Some(default_mat);
+                    };
+                    let key = [kx, ky, kz];
                     match by_pos.get(&key).copied() {
                         None => Some(default_mat),
                         Some(i) => match self.get(i) {
@@ -168,5 +173,24 @@ impl VoxMap {
             }
             Slot::Unset => unreachable!("checked above"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sparse_to_prefab_does_not_alias_coords_past_255() {
+        let model = VoxModel {
+            size: [301, 16, 16],
+            voxels: vec![[44, 0, 0, 1]],
+        };
+        let mut map = VoxMap::new();
+        map.set(0, Slot::Air);
+        map.set(1, Slot::Material(7));
+        let prefab = map.to_prefab(&model).unwrap();
+        assert_eq!(prefab.get([44, 0, 0]), Some(7));
+        assert_eq!(prefab.get([300, 0, 0]), Some(AIR));
     }
 }

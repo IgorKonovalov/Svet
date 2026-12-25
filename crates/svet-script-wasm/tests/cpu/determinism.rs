@@ -1234,4 +1234,22 @@ fn host_apply_precharges_fuel_for_stamp_and_body_step_before_mutation() {
     );
     assert_eq!(report.applied, 0);
     assert!(server.ops().is_empty());
+
+    // Op::BodyStep with ticks > 64 is refused with OutOfRange before calling dynamics.
+    let over_op = Op::BodyStep { ticks: 65 };
+    assert_eq!(
+        over_op.apply(&mut world_w, &PrefabRegistry::new()),
+        Err(svet_world::EditError::OutOfRange {
+            what: svet_world::Field::Coord,
+        })
+    );
+    let mut over_bytes = Vec::new();
+    svet_world::wire::encode_op(&mut over_bytes, &over_op);
+    let (mut server, client) = session("greedy", &WasmConfig::default(), 0);
+    client.send_input(raw_apply_input(1, &over_bytes).bytes);
+    let report = server.tick();
+    assert!(report.logic_error.is_none(), "{report:?}");
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.refused, 1);
+    assert!(server.ops().is_empty());
 }

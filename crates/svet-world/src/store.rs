@@ -269,7 +269,11 @@ impl StoreWriteGuard<'_> {
     /// `Full` until its mips arrive (`Lod`) or the streamer drops it (`Gone`), so a reader keeps
     /// the full chunk it holds meanwhile.
     pub(crate) fn take(&mut self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
-        self.map.remove(&coord)
+        let removed = self.map.remove(&coord);
+        if removed.is_some() {
+            self.feed.bump_external();
+        }
+        removed
     }
 
     /// Whether the map holds chunk `coord`.

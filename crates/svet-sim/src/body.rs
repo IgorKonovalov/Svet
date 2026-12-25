@@ -662,10 +662,9 @@ fn greedy_merge_multi_material(
 
 /// The solid boxes of a region, collected once and read by every query inside it.
 ///
-/// The boxes of a region `R` inside the collected one are, in order, the collected boxes that
-/// meet `R`: [`collect`]'s order (ascending chunk, brick, voxel) is the same order restricted.
-/// A query over the larger list that takes only the boxes meeting its region, and the first
-/// box in order of any it looks for, reads what [`collect`] over `R` would have given.
+/// `Brick::Full` 3D greedy sub-box merging runs over the collected window (in ascending
+/// chunk, brick, voxel order). A query over a sub-region `R` filters the collected boxes to
+/// those meeting `R`, preserving that order and the merged solid geometry inside `R`.
 pub(crate) struct Boxes {
     lo: [i64; 3],
     hi: [i64; 3],
