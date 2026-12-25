@@ -4,8 +4,8 @@ CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [
 
 ## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 
-Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) decouples `svet-tester` from `flythrough`. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic below `900` lines and replacing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` with a minimal standalone guest fixture under `crates/svet-script-wasm/guests/`.
-**Pick up:** after [Plan 0189](../plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
+Plan 0152 decoupled `svet-editor` from `flythrough` and [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) decouples `svet-tester` from `flythrough`. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic below `900` lines and replacing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` with a minimal standalone guest fixture under `crates/svet-script-wasm/guests/`.
+**Pick up:** after [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
