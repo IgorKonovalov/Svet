@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 
@@ -66,19 +66,59 @@ test("a_docs_only_change_runs_nothing", () => {
 
 test("an_asset_another_package_reads_selects_that_package", () => {
   // svet-assets' tests read the fly-through's material table and chapel by path; svet-assets
-  // is no dependent of flythrough, so only the read itself can select it.
+  // is no dependent of flythrough, so only the read itself selects it — directly as
+  // `package(=svet-assets)` without widening to `rdeps(svet-assets)` (Plan 0189 Phase 4).
   const reads = crossReads(metadata);
-  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/materials.txt" && r.pkg === "svet-assets"));
-  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/structures/chapel/chapel.vox" && r.pkg === "svet-assets"));
+  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/materials.txt" && r.pkg === "svet-assets" && r.kind === "test"));
+  assert.ok(reads.some((r) => r.path === "apps/flythrough/assets/structures/chapel/chapel.vox" && r.pkg === "svet-assets" && r.kind === "test"));
   assert.ok(!reads.some((r) => r.path === "." || r.path.startsWith("target/") || r.path.startsWith("live/")));
 
   const files = new Set(["apps/flythrough/assets/materials.txt"]);
   const args = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(args), ["castle", "flythrough", "ruins", "svet-app", "svet-assets", "svet-dst", "svet-editor", "svet-render", "svet-runtime", "svet-tester"]);
-  assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | rdeps(svet-assets)"]);
+  assert.deepEqual(pFlags(args), ["flythrough", "svet-assets", "svet-editor"]);
+  assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | package(=svet-assets)"]);
   // A sibling asset nobody outside the fly-through reads stays the fly-through's.
   const other = selectPackages(metadata, new Set(["apps/flythrough/assets/entities/walker/walker.rig"]));
   assert.deepEqual([...other.selected], ["flythrough"]);
+});
+
+test("readme_and_castle_asset_edits_do_not_emit_workspace_wide_rdeps", () => {
+  // Touching README.md: svet-app reads it from tests/ (`package(=svet-app)`), svet-world reads
+  // it via `#[doc = include_str!(...)]` (`cargo test --doc -p svet-world`). Neither emits rdeps.
+  const readmePlan = planRuns({ metadata, files: new Set(["README.md"]), profile: "quick" });
+  assert.equal(readmePlan.runs.length, 2);
+  assert.deepEqual(pFlags(readmePlan.runs[0]), ["svet-app"]);
+  assert.deepEqual(
+    readmePlan.runs[0].slice(readmePlan.runs[0].indexOf("-E"), readmePlan.runs[0].indexOf("-E") + 2),
+    ["-E", "package(=svet-app)"],
+  );
+  assert.ok(!readmePlan.runs[0].join(" ").includes("rdeps(svet-world)"));
+  assert.ok(!readmePlan.runs[0].join(" ").includes("rdeps(svet-app)"));
+  assert.deepEqual(readmePlan.runs[1], ["test", "--doc", "-p", "svet-world"]);
+
+  // Touching apps/castle/assets/materials.txt: castle + dependents + direct svet-assets only
+  // (no `rdeps(svet-assets)` pulling in ruins, svet-render, svet-runtime, svet-tester).
+  const castleArgs = buildCommand({
+    metadata,
+    files: new Set(["apps/castle/assets/materials.txt"]),
+    profile: "quick",
+  }).args;
+  assert.deepEqual(pFlags(castleArgs), ["castle", "flythrough", "svet-assets", "svet-editor"]);
+  assert.deepEqual(
+    castleArgs.slice(castleArgs.indexOf("-E"), castleArgs.indexOf("-E") + 2),
+    ["-E", "rdeps(castle) | package(=svet-assets)"],
+  );
+  assert.ok(!castleArgs.join(" ").includes("rdeps(svet-assets)"));
+
+  // A file read only by benches (clock.rs) does not pull bench-only readers into nextest quick.
+  const benchReads = [
+    { path: "docs/bench_fixture.txt", pkg: "svet-script-wasm", kind: "bench" },
+    { path: "docs/bench_fixture.txt", pkg: "svet-net", kind: "bench" },
+  ];
+  const sel = selectPackages(metadata, new Set(["docs/bench_fixture.txt"]), undefined, benchReads);
+  assert.equal(sel.selected.size, 0);
+  assert.equal(sel.directOnly.size, 0);
+  assert.deepEqual([...sel.benches].sort(), ["svet-net", "svet-script-wasm"]);
 });
 
 test("a_read_marks_a_docs_file_and_reaches_only_its_reader", () => {
@@ -448,41 +488,56 @@ test("a_build_only_run_takes_no_fail_policy", () => {
 
 // The script's own run line: the gpu tier's cargo command carries the variable, and with
 // `--allow-skip` it does not (a dry run; nothing builds).
-test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", () => {
+test("the_gpu_tier_runs_with_the_variable_and_allow_skip_runs_without_it", async () => {
   const script = fileURLToPath(new URL("./test-changed.mjs", import.meta.url));
-  const env = { ...process.env };
-  delete env[REQUIRE_SOFTWARE];
-  const run = (...extra) => {
-    const out = spawnSync(process.execPath, [script, "--profile", "gpu", "--binaries", "gpu_one_frame", "--dry-run", ...extra], {
-      encoding: "utf8",
-      env,
-    });
-    assert.equal(out.status, 0, out.stderr);
-    return out.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
+  const baseEnv = { ...process.env };
+  delete baseEnv[REQUIRE_SOFTWARE];
+  const runAsync = async (env, ...extra) => {
+    try {
+      const { stderr } = await execFileAsync(process.execPath, [script, "--dry-run", ...extra], { encoding: "utf8", env });
+      return { status: 0, stderr };
+    } catch (e) {
+      return { status: e.code ?? 1, stderr: e.stderr ?? "" };
+    }
   };
-  const required = run("--adapter", "lavapipe");
+  const gpuLines = (res) => {
+    assert.equal(res.status, 0, res.stderr);
+    return res.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
+  };
+  const gpuArgs = ["--profile", "gpu", "--binaries", "gpu_one_frame"];
+  const softEnv = { ...baseEnv, [REQUIRE_SOFTWARE]: "1" };
+  const [reqRes, allowRes, rtxRes, softRes, badGate, badQuick, badRadeon, badMissing] = await Promise.all([
+    runAsync(baseEnv, ...gpuArgs, "--adapter", "lavapipe"),
+    runAsync(baseEnv, ...gpuArgs, "--adapter", "lavapipe", "--allow-skip"),
+    runAsync(baseEnv, ...gpuArgs),
+    runAsync(softEnv, ...gpuArgs),
+    runAsync(baseEnv, "--profile", "gate", "--adapter", "rtx"),
+    runAsync(baseEnv, "--profile", "quick", "--adapter", "lavapipe"),
+    runAsync(baseEnv, "--profile", "gpu", "--adapter", "radeon"),
+    runAsync(baseEnv, "--profile", "gpu", "--adapter"),
+  ]);
+  const required = gpuLines(reqRes);
   assert.ok(required.length > 0);
   for (const l of required) assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`), l);
-  const allowed = run("--adapter", "lavapipe", "--allow-skip");
+  const allowed = gpuLines(allowRes);
   assert.ok(allowed.length > 0);
   for (const l of allowed) assert.ok(!l.includes(REQUIRE_SOFTWARE), l);
   // No flag: the rtx, with the goldens out; a caller that requires the software adapter
   // (lane-check under the shared lock) stays on lavapipe.
-  const rtx = run();
+  const rtx = gpuLines(rtxRes);
   assert.ok(rtx.length > 0);
   for (const l of rtx) {
     assert.ok(l.startsWith(`test-changed: ${TEST_ADAPTER}=rtx cargo nextest run`), l);
     assert.ok(l.includes(`& not ${GOLDENS}`) && l.includes("--no-fail-fast"), l);
   }
-  env[REQUIRE_SOFTWARE] = "1";
-  for (const l of run()) assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`) && !l.includes("& not"), l);
-  delete env[REQUIRE_SOFTWARE];
+  for (const l of gpuLines(softRes)) {
+    assert.ok(l.startsWith(`test-changed: ${REQUIRE_SOFTWARE}=1 cargo nextest run`) && !l.includes("& not"), l);
+  }
   // The flag is the gpu tier's alone, and takes two names.
-  const bad = (...args) => spawnSync(process.execPath, [script, "--dry-run", ...args], { encoding: "utf8", env });
-  assert.equal(bad("--profile", "gate", "--adapter", "rtx").status, 2);
-  assert.equal(bad("--profile", "quick", "--adapter", "lavapipe").status, 2);
-  assert.equal(bad("--profile", "gpu", "--adapter", "radeon").status, 2);
-  assert.equal(bad("--profile", "gpu", "--adapter").status, 2);
+  assert.equal(badGate.status, 2);
+  assert.equal(badQuick.status, 2);
+  assert.equal(badRadeon.status, 2);
+  assert.equal(badMissing.status, 2);
 });
 
 // A fresh worktree has no built guests: a run that takes svet-script-wasm is told before it

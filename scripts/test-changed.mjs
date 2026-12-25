@@ -156,13 +156,24 @@ const MANIFEST_RELATIVE = /env!\(\s*"CARGO_MANIFEST_DIR"\s*\)\s*\)?\s*(?:,|\.joi
 // A path a source names relative to its own file: `include_str!`, `include_bytes!`, `#[path]`.
 const FILE_RELATIVE = /(?:include_str!|include_bytes!)\(\s*"([^"]+)"\s*\)|#\[path\s*=\s*"([^"]+)"\]/g;
 
+// Classify which target kind inside `pkg` reads a cross-package path so test/example/doctest/
+// bench readers do not widen blast radius to workspace-wide `rdeps(pkg)` (Plan 0189 Phase 4).
+function readerKind(file, pkg, text, matchIndex, isFileRelative) {
+  const rel = file.slice(pkg.dir.length + 1);
+  if (rel.startsWith("tests/") || /(^|\/)[^/]*_tests(\/|\.rs$)/.test(rel)) return "test";
+  if (rel.startsWith("benches/")) return "bench";
+  if (rel.startsWith("examples/")) return "example";
+  if (isFileRelative && /#\[\s*doc\s*=\s*$/.test(text.slice(Math.max(0, matchIndex - 24), matchIndex))) {
+    return "doctest";
+  }
+  return "lib";
+}
+
 // The tracked paths a package's sources read from outside the package's own directory:
-// [{ path, pkg }], `path` a tracked file or a directory holding tracked files. A test that reads
-// another package's asset (svet-assets' round trip of the fly-through's `materials.txt`) is
-// then selected by a change to that asset, which its own package's dependents would miss: the
-// reader depends on nothing there. Read from every tracked `.rs` file under crates/ and apps/;
-// a literal that resolves to the root, to an untracked path (target/, live/) or inside the
-// reader's own package is left out.
+// [{ path, pkg, kind }], `path` a tracked file or a directory holding tracked files, `kind` one
+// of `"lib" | "test" | "example" | "doctest" | "bench"`. Only `"lib"` reads propagate to
+// `rdeps(pkg)`; `"test"`/`"example"` select `package(=pkg)` directly, `"doctest"` selects
+// `cargo test --doc -p pkg`, and `"bench"` is omitted from nextest runs (clippy checks benches).
 export function crossReads(metadata, root = ROOT) {
   const packages = packageDirs(metadata, root);
   const tracked = trackedFiles(root, ["."]);
@@ -173,15 +184,23 @@ export function crossReads(metadata, root = ROOT) {
     if (!pkg) continue;
     const text = readFileSync(resolve(root, file), "utf8");
     const named = [
-      ...[...text.matchAll(MANIFEST_RELATIVE)].map((m) => posix.join(pkg.dir, m[1])),
-      ...[...text.matchAll(FILE_RELATIVE)].map((m) => posix.join(posix.dirname(file), m[1] ?? m[2])),
+      ...[...text.matchAll(MANIFEST_RELATIVE)].map((m) => ({
+        path: posix.join(pkg.dir, m[1]),
+        kind: readerKind(file, pkg, text, m.index, false),
+      })),
+      ...[...text.matchAll(FILE_RELATIVE)].map((m) => ({
+        path: posix.join(posix.dirname(file), m[1] ?? m[2]),
+        kind: readerKind(file, pkg, text, m.index, true),
+      })),
     ];
-    for (const path of named) {
+    for (const { path, kind } of named) {
       if (path.startsWith("..") || path === pkg.dir || path.startsWith(pkg.dir + "/") || !exists(path)) continue;
-      out.set(`${path} ${pkg.name}`, { path, pkg: pkg.name });
+      out.set(`${path} ${pkg.name} ${kind}`, { path, pkg: pkg.name, kind });
     }
   }
-  return [...out.values()].sort((a, b) => `${a.path} ${a.pkg}`.localeCompare(`${b.path} ${b.pkg}`));
+  return [...out.values()].sort((a, b) =>
+    `${a.path} ${a.pkg} ${a.kind}`.localeCompare(`${b.path} ${b.pkg} ${b.kind}`),
+  );
 }
 
 const crossReadsCache = new Map();
@@ -191,23 +210,34 @@ function cachedCrossReads(metadata, root) {
 }
 
 // The changed files mapped to packages: `everything` when one of them reaches every crate.
-// A file another package reads ([`crossReads`]) selects that package too, docs and markdown
-// included (svet-app's test reads the README); `read` lists those { file, pkg } pairs.
-export function selectPackages(metadata, files, root = ROOT, reads = cachedCrossReads(metadata, root)) {
+// A file another package reads ([`crossReads`]) selects that package according to its reader
+// `kind`: `"lib"` (or omitted) enters `selected` (`rdeps`), `"test"`/`"example"` enters
+// `directOnly` (`package(=pkg)`), `"doctest"` enters `doctests` (`cargo test --doc -p pkg`),
+// and `"bench"` enters `benches` (skipped by nextest; checked by clippy).
+export function selectPackages(metadata, files, root = ROOT, reads) {
   const packages = packageDirs(metadata, root);
   let everything = false;
   const selected = new Set();
+  const directOnly = new Set();
+  const doctests = new Set();
+  const benches = new Set();
   const ignored = [];
   const read = [];
+  const activeReads =
+    reads !== undefined ? reads : files.size > 0 ? cachedCrossReads(metadata, root) : [];
   for (const f of files) {
     if (EVERYTHING.test(f)) {
       everything = true;
       continue;
     }
-    const readers = reads.filter((r) => f === r.path || f.startsWith(r.path + "/"));
+    const readers = activeReads.filter((r) => f === r.path || f.startsWith(r.path + "/"));
     for (const r of readers) {
-      selected.add(r.pkg);
-      read.push({ file: f, pkg: r.pkg });
+      const kind = r.kind ?? "lib";
+      if (kind === "lib") selected.add(r.pkg);
+      else if (kind === "test" || kind === "example") directOnly.add(r.pkg);
+      else if (kind === "doctest") doctests.add(r.pkg);
+      else if (kind === "bench") benches.add(r.pkg);
+      read.push(r.kind ? { file: f, pkg: r.pkg, kind: r.kind } : { file: f, pkg: r.pkg });
     }
     const pkg = packages.find((p) => f === p.dir || f.startsWith(p.dir + "/"));
     if (pkg) selected.add(pkg.name);
@@ -215,7 +245,7 @@ export function selectPackages(metadata, files, root = ROOT, reads = cachedCross
       if (readers.length === 0) ignored.push(f);
     } else everything = true;
   }
-  return { everything, selected, ignored, read };
+  return { everything, selected, directOnly, doctests, benches, ignored, read };
 }
 
 // The named packages and every workspace package that depends on one of them, directly or
@@ -439,9 +469,11 @@ export function soleTests(metadata, root = ROOT) {
 // null when the tier has none in the set or runs ignored tests already (soak, full).
 export function soleCommand({ metadata, files, profile, sole, adapter = "lavapipe", passthrough = [], root = ROOT }) {
   if (!["quick", "gpu", "gate"].includes(profile)) return null;
-  const { everything, selected } = selectPackages(metadata, files, root);
-  if (!everything && selected.size === 0) return null;
-  const reach = everything ? null : new Set(withDependents(metadata, [...selected]));
+  const { everything, selected, directOnly } = selectPackages(metadata, files, root);
+  if (!everything && selected.size === 0 && directOnly.size === 0) return null;
+  const reach = everything
+    ? null
+    : new Set([...(selected.size ? withDependents(metadata, [...selected]) : []), ...directOnly]);
   const keep = sole.filter(
     (t) => (!reach || reach.has(t.pkg)) && (profile === "gate" || t.gpu === (profile === "gpu")),
   );
@@ -539,8 +571,8 @@ export function ciClippyFeatures(root = ROOT) {
 // named ones ([`binariesMapped`], and [`binariesNaming`] when `--auto-pick` is passed).
 export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, adapter = "lavapipe", passthrough = [], root = ROOT, clippyFeatures = ciClippyFeatures(root) }) {
   const notes = [];
-  const { everything, selected, read } = selectPackages(metadata, files, root);
-  for (const r of read) notes.push(`${r.file} is read by ${r.pkg}`);
+  const { everything, selected, directOnly, doctests, benches, read } = selectPackages(metadata, files, root);
+  for (const r of read) notes.push(`${r.file} is read by ${r.pkg}${r.kind ? ` (${r.kind})` : ""}`);
   const enabledFeats = parseEnabledFeatures(passthrough);
 
   let binaryExpr;
@@ -575,23 +607,44 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
     notes.push(`binaries ${binaries.join(", ")}${joined}${byChange}`);
   }
 
-  if (!binaryExpr && !everything && selected.size === 0) {
+  if (!binaryExpr && !everything && selected.size === 0 && directOnly.size === 0) {
+    if (!clippy && doctests.size > 0 && ["quick", "gate"].includes(profile)) {
+      const docPkgs = [...doctests].sort();
+      notes.push(`doctest readers ${docPkgs.join(", ")} -> cargo test --doc`);
+      return { args: ["test", "--doc", ...docPkgs.flatMap((p) => ["-p", p])], notes };
+    }
+    if (clippy && benches.size > 0) {
+      const benchPkgs = [...benches].sort();
+      notes.push(`bench readers ${benchPkgs.join(", ")} -> cargo clippy --benches`);
+      return {
+        args: ["clippy", ...benchPkgs.flatMap((p) => ["-p", p]), "--benches", ...passthrough, "--", "-D", "warnings"],
+        notes,
+      };
+    }
     notes.push("no crate changed, nothing to run");
     return { args: null, notes };
   }
 
   let packageArgs;
   let selectedClosure;
+  let directExtras = [];
   if (binaryPackages) {
     packageArgs = binaryPackages.flatMap((p) => ["-p", p]);
   } else if (everything) {
     packageArgs = ["--workspace"];
     notes.push("a change outside the packages selects every package");
   } else {
-    const set = withDependents(metadata, [...selected]);
+    const depClosure = selected.size ? withDependents(metadata, [...selected]) : [];
+    directExtras = [...directOnly].filter((p) => !depClosure.includes(p)).sort();
+    const set = uniqueSorted([...depClosure, ...directExtras]);
     selectedClosure = new Set(set);
     packageArgs = set.flatMap((p) => ["-p", p]);
-    notes.push(`packages ${[...selected].sort().join(", ")}; with their dependents ${set.join(", ")}`);
+    if (selected.size) {
+      notes.push(`packages ${[...selected].sort().join(", ")}; with their dependents ${depClosure.join(", ")}`);
+    }
+    if (directExtras.length) {
+      notes.push(`direct readers ${directExtras.join(", ")} (no rdeps propagation)`);
+    }
   }
 
   if (clippy) {
@@ -639,7 +692,11 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
     notes.push(`the named gpu binaries -> -E '${kept(binaryExpr)}'`);
     args.push("-E", kept(binaryExpr));
   } else if (!everything) {
-    const expr = kept([...selected].sort().map((p) => `rdeps(${p})`).join(" | "));
+    const terms = [
+      ...[...selected].sort().map((p) => `rdeps(${p})`),
+      ...directExtras.map((p) => `package(=${p})`),
+    ];
+    const expr = kept(terms.join(" | "));
     notes.push(`tests -> -E '${expr}'`);
     args.push("-E", expr);
   } else if (adapter === "rtx") {
@@ -704,6 +761,20 @@ export function planRuns({
     notes.push(...buildNotes);
     if (!args) return { runs, notes };
     runs.push(args);
+    const { everything, doctests, benches } = selectPackages(metadata, files, root);
+    if (!clippy && !binaries && doctests.size > 0 && ["quick", "gate"].includes(profile) && args[0] !== "test") {
+      const docPkgs = [...doctests].sort();
+      notes.push(`doctest readers ${docPkgs.join(", ")} -> cargo test --doc`);
+      runs.push(["test", "--doc", ...docPkgs.flatMap((p) => ["-p", p])]);
+    }
+    if (clippy && !everything && benches.size > 0 && !args.includes("--benches")) {
+      const covered = new Set(args.flatMap((a, i) => (args[i - 1] === "-p" ? [a] : [])));
+      const missing = [...benches].filter((p) => !covered.has(p)).sort();
+      if (missing.length) {
+        notes.push(`bench readers ${missing.join(", ")} -> cargo clippy --benches`);
+        runs.push(["clippy", ...missing.flatMap((p) => ["-p", p]), "--benches", ...passthrough, "--", "-D", "warnings"]);
+      }
+    }
   }
   const wasmRuns = wasmLogicCommands({ files, profile, clippy, soleOnly, passthrough });
   if (wasmRuns.length) {

@@ -83,7 +83,7 @@ pub struct ScopeMeta {
 | 1: Gate `flight-trace`, cut expired rigs & fix `F9` / `gpu_far_field` | dev | done |
 | 2: Delete dead `examples/`, `aliasing.rs`, `gpu_strip.rs` & `mod reading` | dev | done |
 | 3: Intern puffin scopes, cut editor allocs, split `app.rs` & slim `tester` | dev | done |
-| 4: Fix `loc.mjs`, `test-changed.mjs` `crossReads` & `ci-cheap.mjs` speed | dev | not started |
+| 4: Fix `loc.mjs`, `test-changed.mjs` `crossReads` & `ci-cheap.mjs` speed | dev | done |
 
 ### Notes
 
