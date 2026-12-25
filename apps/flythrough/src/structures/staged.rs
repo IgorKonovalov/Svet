@@ -185,12 +185,6 @@ fn placements_z_bounds(placements: &[(Arc<Prefab>, VoxelCoord, Rot)]) -> Option<
     (z_lo <= z_hi).then_some((z_lo, z_hi))
 }
 
-/// Groups consecutive `Op::Stamp` ops sharing the same world-Z slab (`origin.z + rlo.z`) into
-/// per-tick batches so multi-placement stages advance uniformly across all parts.
-pub fn group_by_z_slab(ops: Vec<Op>) -> Vec<Vec<Op>> {
-    group_by_slab(ops, 0, 1)
-}
-
 /// Runtime state of a placed structure whose stages can be advanced (`next stage`, `reveal`)
 /// or torn down (`demolish`).
 #[derive(Clone)]
@@ -328,18 +322,4 @@ pub fn collapse_after_erases(
             }
         })
         .collect()
-}
-
-/// Single-AABB convenience wrapper around [`collapse_after_erases`].
-pub fn collapse_after_erase(
-    world: &World,
-    coarse: &CoarseGrid,
-    aabb: Option<(VoxelCoord, VoxelCoord)>,
-    use_detach: bool,
-    rubble: MaterialId,
-) -> Vec<Op> {
-    match aabb {
-        Some(b) => collapse_after_erases(world, coarse, &[b], use_detach, rubble),
-        None => Vec::new(),
-    }
 }
