@@ -51,7 +51,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
 use svet_world::stream::StreamView;
 
-/// The table entry bit of a uniform solid clip chunk; its material is under [`MATERIAL_MASK`].
+/// The table entry bit of a uniform solid clip chunk; its material is under `MATERIAL_MASK`.
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
 
 /// The smallest quad bin's range, quads.

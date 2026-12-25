@@ -175,7 +175,7 @@ pub struct StepStages {
     /// Of each stage's milliseconds, those spent in `wgpu` calls: what stays on the render
     /// thread (ADR-0083). At most the stage's own.
     pub render_ms: [f64; STEP_STAGES.len()],
-    /// The bytes the step wrote, by [`WRITE_KINDS`].
+    /// The bytes the step wrote, by `WRITE_KINDS`.
     pub bytes: [u64; WRITE_KINDS.len()],
     /// The step's own milliseconds, from the frame's call to its last lap: the span the
     /// stages split, so [`StepStages::sum`] equals it to rounding. With the bake thread on,

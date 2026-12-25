@@ -229,12 +229,12 @@ pub struct QueueStats {
     /// Key-only re-bakes landed since the queue started.
     pub keys_baked: u64,
     /// Blocks landed since the queue started, by how ([`LANDED_REFADED`], [`LANDED_FALLBACK`],
-    /// [`LANDED_UNFADED`], [`LANDED_BARE`]); key-only jobs are in [`QueueStats::keys_baked`].
+    /// `LANDED_UNFADED`, `LANDED_BARE`); key-only jobs are in [`QueueStats::keys_baked`].
     pub landings: [u64; 4],
     /// Of the faded landings since the queue started (refaded and over the fallback, key-only
     /// jobs among them), the cells whose words differ from what the pool showed as the fade
-    /// started, by read ([`LANDING_DIRECTIONS`] to [`LANDING_TAIL`]); and every cell those
-    /// landings hold, changed or not ([`LANDING_RECORDS`]).
+    /// started, by read (`LANDING_DIRECTIONS` to `LANDING_TAIL`); and every cell those
+    /// landings hold, changed or not (`LANDING_RECORDS`).
     pub landing_cells: [u64; 7],
     /// Of the refaded landings since the queue started, those that landed on a running fade,
     /// by the fades running beneath them (one, two, three or more: `FadeLinks::land`) and by

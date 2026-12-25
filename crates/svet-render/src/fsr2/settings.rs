@@ -8,7 +8,7 @@ pub struct Fsr2Settings {
     pub sharpness: f32,
     /// The reactive mask's weight on a translucent layer's `1 - transmittance`.
     pub reactive_translucent: f32,
-    /// The jitter sequence's phase count; `None` is [`DEFAULT_JITTER_PHASES`] at every scale
+    /// The jitter sequence's phase count; `None` is `DEFAULT_JITTER_PHASES` at every scale
     /// (FSR's own, [`jitter_phases`], is 8 at scale 1 and 32 at 2).
     pub jitter_phases: Option<u32>,
     /// The tone pass adds a static blue-noise dither of one 8-bit level to the shaded view: the
@@ -18,8 +18,7 @@ pub struct Fsr2Settings {
 }
 
 impl Fsr2Settings {
-    /// The phase count for any image: the setting's, at least 1, else
-    /// [`DEFAULT_JITTER_PHASES`].
+    /// The phase count for any image: the setting's, at least 1, else `DEFAULT_JITTER_PHASES`.
     pub fn phases(&self) -> u32 {
         self.jitter_phases
             .map_or(DEFAULT_JITTER_PHASES, |n| n.max(1))
