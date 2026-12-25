@@ -16,29 +16,29 @@ fn chapel_dir() -> PathBuf {
 }
 
 /// Phase 6 done-when 1: the scan of the committed library gives the chapel, then the castle;
-/// the chapel adds the 255 rows the README states and the castle none (its rows come from the
-/// material file when the table has none). In a scratch library a second file of the same
-/// palette adds no row, a directory without its `.vox` is a note, and a file that does not
-/// parse is an entry in error with its reason.
+/// the chapel adds the 6 referenced palette rows the README states (Plan 0191 Phase 4) and the
+/// castle none (its rows come from the material file when the table has none). In a scratch
+/// library a second file of the same palette adds no row, a directory without its `.vox` is a
+/// note, and a file that does not parse is an entry in error with its reason.
 #[test]
 fn the_library_lists_every_structure() {
     let base = flythrough::entities::library::with_entity_materials(&cave_materials());
     let dir = PathBuf::from(structures::LIBRARY);
     let mut table = base.clone();
-    assert_eq!(structures::add_library_rows(&dir, None, &mut table), [255]);
+    assert_eq!(structures::add_library_rows(&dir, None, &mut table), [6]);
     for n in flythrough::materials::CASTLE_ROWS {
         assert!(table.rows().iter().any(|m| m.name == n), "{n}");
     }
     let readme = std::fs::read_to_string(dir.join("README.md")).expect("reads");
     assert!(
-        readme.contains("rows +255"),
+        readme.contains("rows +6"),
         "the README states the chapel's rows"
     );
     let lib = structures::Library::load(&dir, &table, &base);
     let names: Vec<&str> = lib.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["chapel", structures::CASTLE_NAME]);
     let rows: Vec<usize> = lib.entries.iter().map(|e| e.rows).collect();
-    assert_eq!(rows, [255, 0]);
+    assert_eq!(rows, [6, 0]);
     let chapel = lib.entries[0].scene().expect("the chapel loads");
     assert_eq!((chapel.placements.len(), chapel.size()), (4, [48, 32, 40]));
     assert!(lib.entries[1].building() && lib.entries[1].error().is_none());
@@ -55,13 +55,13 @@ fn the_library_lists_every_structure() {
     let mut table = base.clone();
     assert_eq!(
         structures::add_library_rows(&scratch, None, &mut table),
-        [255, 0, 0]
+        [6, 0, 0]
     );
     let lib = structures::Library::load(&scratch, &table, &base);
     let names: Vec<&str> = lib.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["a", "b", "d", "castle"]);
     let rows: Vec<usize> = lib.entries.iter().map(|e| e.rows).collect();
-    assert_eq!(rows, [255, 0, 0, 0]);
+    assert_eq!(rows, [6, 0, 0, 0]);
     let err = lib.entries[2].error().expect("d is in error");
     assert!(err.contains("d.vox"), "{err}");
     assert_eq!(lib.notes, ["structures: c/ holds no c.vox"]);
@@ -119,7 +119,7 @@ fn the_chapel_stands_at_the_spawn() {
     let mut table = with_emissive_ore(&cave_materials());
     let base = table.len();
     let added = structures::add_rows(&file, &mut table);
-    assert_eq!(added, 255, "a row per palette entry");
+    assert_eq!(added, 6, "a row per referenced palette entry");
     let scene = structures::scene(&file, &table, 1).expect("loads");
     let cave = CaveSource::unbounded(1);
     let offset = structures::offset(&scene, cave.spawn(), None);

@@ -25,7 +25,7 @@ flythrough --vox apps/flythrough/assets/structures/chapel/chapel.vox          # 
 flythrough --vox apps/flythrough/assets/structures/chapel/chapel.vox@40,0,10*2 # at a corner, scale 2
 ```
 
-A `.vox` loads as painted: every palette entry becomes a material row named by its colour and
+A `.vox` loads as painted: every referenced palette entry becomes a material row named by its colour and
 MagicaVoxel material (`vox #3c6ee6 glass 0.6 0.1`), so glass is translucent, `_emit` glows and
 lights the cave through the bake, and `_metal` sets the roughness. Hidden layers and hidden
 objects are left out, a mirrored group is placed mirrored, and one `.vox` voxel is one world
@@ -38,4 +38,4 @@ material file's castle rows, added when the scene has none.
 
 | Structure | What it shows |
 |---|---|
-| `chapel/` | rows +255. A nave with blue glass windows and two lamps, a transept placed twice through a reflected frame, a west tower, and a scaffold on a hidden layer: about 48 x 32 x 40 voxels. `chapel.voxtext` draws the models; `chapel.vox` adds the `MATL`, the layers and the mirror (`structures::chapel_vox`; `SVET_BLESS_CHAPEL=1 cargo nextest run -p flythrough --test structures` writes it) |
+| `chapel/` | rows +6. A nave with blue glass windows and two lamps, a transept placed twice through a reflected frame, a west tower, and a scaffold on a hidden layer: about 48 x 32 x 40 voxels. `chapel.voxtext` draws the models; `chapel.vox` adds the `MATL`, the layers and the mirror (`structures::chapel_vox`; `SVET_BLESS_CHAPEL=1 cargo nextest run -p flythrough --test structures` writes it) |
