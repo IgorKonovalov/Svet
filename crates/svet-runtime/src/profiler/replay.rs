@@ -1,6 +1,9 @@
-//! Bounded RAM rings for profiler timeline viewport replay (Plan 0193 Phase 2):
-//! - [`ThumbnailRing`]: up to [`THUMB_RING_CAP`] (`480`) `320x180` RGBA8 frames (`<= 105.5 MiB`,
-//!   allocated lazily on first capture, reusing evicted backing buffers and freed on `clear()`).
+//! Bounded RAM rings for profiler timeline viewport replay (Plan 0193):
+//! - [`ThumbnailRing`]: 2-tier decimated `256x144` RGB8 (`110,592 B`/frame) retention covering
+//!   the full `3,600`-frame (`60 s`) timeline inside `<= 110 MiB` RAM (`1:1` for the newest
+//!   [`THUMB_TIER1_FRAMES`] = `240` frames, `1:5` (`frame_index % 5 == 0`) up to
+//!   [`THUMB_WINDOW_FRAMES`] = `3,600` frames; at most `913` frames = `96.3 MiB <= 110 MiB`,
+//!   recycling evicted `Vec<u8>` buffers via `Arc::try_unwrap` and freeing all RAM on `clear()`).
 //! - [`FramePoseRing`]: up to [`POSE_RING_CAP`] (`3,600`) [`FramePose`] records (`< 256 KiB`,
 //!   allocated lazily and freed on `clear()`).
 
@@ -8,44 +11,66 @@ use super::FramePose;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Width in pixels of captured timeline replay thumbnails.
-pub const THUMB_WIDTH: u32 = 320;
+/// Width in pixels of captured timeline replay thumbnails (`256 * 4 = 1024 B/row` GPU staging).
+pub const THUMB_WIDTH: u32 = 256;
 
-/// Height in pixels of captured timeline replay thumbnails.
-pub const THUMB_HEIGHT: u32 = 180;
+/// Height in pixels of captured timeline replay thumbnails (`16:9` aspect).
+pub const THUMB_HEIGHT: u32 = 144;
 
-/// Tightly packed RGBA8 byte size of one thumbnail (`320 * 180 * 4 = 230,400 B`).
+/// Tightly packed RGB8 byte size of one retained thumbnail (`256 * 144 * 3 = 110,592 B`).
+pub const THUMB_RGB_BYTES: usize = (THUMB_WIDTH * THUMB_HEIGHT * 3) as usize;
+
+/// Tightly packed RGBA8 byte size of one GPU staging frame (`256 * 144 * 4 = 147,456 B`).
 pub const THUMB_RGBA_BYTES: usize = (THUMB_WIDTH * THUMB_HEIGHT * 4) as usize;
 
-/// Maximum `320x180` RGBA8 thumbnails retained in RAM (`480 * 230,400 = 110,592,000 B`,
-/// `105.47 MiB <= 110 MiB`).
-pub const THUMB_RING_CAP: usize = 480;
+/// Tier 1 (recent window): exact `1:1` (`60 Hz`) thumbnail retention for the newest `240` frames.
+pub const THUMB_TIER1_FRAMES: usize = 240;
+
+/// Tier 2 (older timeline): `1:5` (`12 Hz`, 1 frame every `83 ms`) retention stride.
+pub const THUMB_TIER2_STRIDE: u64 = 5;
+
+/// Full timeline window covered by 2-tier thumbnail retention (`3,600` frames = `60 s` @ 60 Hz).
+pub const THUMB_WINDOW_FRAMES: usize = 3_600;
+
+/// Maximum `256x144` RGB8 thumbnails retained simultaneously (`240 + 3,360 / 5 + 1 anchor = 913`
+/// frames, `100,970,496 B = 96.29 MiB <= 110 MiB`).
+pub const THUMB_RING_CAP: usize = THUMB_TIER1_FRAMES
+    + (THUMB_WINDOW_FRAMES - THUMB_TIER1_FRAMES) / THUMB_TIER2_STRIDE as usize
+    + 1;
+
+/// Maximum age retained so `latest_at_or_before(frame)` always finds a Tier-2 anchor within
+/// `<= 4` frames across the entire `3,600`-frame timeline regardless of alignment.
+const THUMB_MAX_AGE: u64 = (THUMB_WINDOW_FRAMES as u64) + THUMB_TIER2_STRIDE - 1;
 
 /// Maximum per-frame [`FramePose`] records retained in RAM (~60 s @ 60 fps, `< 256 KiB`).
 pub const POSE_RING_CAP: usize = 3_600;
 
-/// One `320x180` RGBA8 thumbnail captured for a specific profiler frame index, shared cheaply
+/// One `256x144` RGB8 thumbnail captured for a specific profiler frame index, shared cheaply
 /// across snapshots via [`Arc`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FrameThumbnail {
     /// Profiler frame index matching [`super::ProfilerFrame::index`].
     pub frame_index: u64,
-    /// Thumbnail width in pixels (`320`).
+    /// Thumbnail width in pixels (`256`).
     pub width: u32,
-    /// Thumbnail height in pixels (`180`).
+    /// Thumbnail height in pixels (`144`).
     pub height: u32,
-    /// Tightly packed RGBA8 pixels (`width * height * 4` bytes).
-    pub rgba: Arc<Vec<u8>>,
+    /// Tightly packed RGB8 pixels (`width * height * 3` bytes).
+    pub rgb: Arc<Vec<u8>>,
 }
 
-/// Bounded `480`-frame RAM ring of `320x180` RGBA8 thumbnails (Plan 0193 Phase 2).
+/// 2-tier bounded RAM ring of `256x144` RGB8 thumbnails covering the full `3,600`-frame (`60 s`)
+/// timeline inside `<= 110 MiB` RAM (Plan 0193).
 ///
-/// Allocates `0 B` while idle, caps pixel memory at `480 * 230,400 = 110,592,000 B` (`105.5 MiB`)
-/// across arbitrarily long recordings by recycling evicted `Vec<u8>` buffers when unshared, and
-/// frees all backing memory on [`Self::clear`].
+/// - Tier 1: retains every frame (`1:1`) within the newest [`THUMB_TIER1_FRAMES`] (`240`) frames.
+/// - Tier 2: as frames age past `newest_idx - 240`, retains frames with `frame_index % 5 == 0`
+///   (`1:5`, `12 Hz`) up to `newest_idx - 3,600`, recycling evicted `Vec<u8>` buffers via
+///   [`Arc::try_unwrap`] so steady-state recording allocates `0` new pixel buffers.
 #[derive(Clone, Debug, Default)]
 pub struct ThumbnailRing {
     frames: VecDeque<FrameThumbnail>,
+    /// All stored entries strictly below this frame index already satisfy Tier-2 (`idx % 5 == 0`).
+    decimated_below: u64,
 }
 
 impl ThumbnailRing {
@@ -53,6 +78,7 @@ impl ThumbnailRing {
     pub const fn new() -> Self {
         Self {
             frames: VecDeque::new(),
+            decimated_below: 0,
         }
     }
 
@@ -66,44 +92,76 @@ impl ThumbnailRing {
         self.frames.is_empty()
     }
 
-    /// Total RGBA pixel bytes currently retained in the ring (`<= 110,592,000 B`).
+    /// Total RGB8 pixel bytes currently retained in the ring (`<= 100,970,496 B <= 110 MiB`).
     pub fn pixel_bytes(&self) -> usize {
-        self.frames.iter().map(|t| t.rgba.len()).sum()
+        self.frames.iter().map(|t| t.rgb.len()).sum()
     }
 
     /// Frees all stored thumbnails and shrinks the backing ring to `0`.
     pub fn clear(&mut self) {
         self.frames.clear();
         self.frames.shrink_to_fit();
+        self.decimated_below = 0;
     }
 
-    /// Appends one `320x180` RGBA8 thumbnail for `frame_index`, evicting any thumbnail outside
-    /// the `480`-frame index window or past [`THUMB_RING_CAP`] and reusing an evicted buffer when
-    /// uniquely owned. Ignores slices whose length does not match [`THUMB_RGBA_BYTES`] or frames
-    /// already older than the retained `480`-frame window.
-    pub fn push(&mut self, frame_index: u64, rgba: &[u8]) {
-        if rgba.len() != THUMB_RGBA_BYTES {
+    /// Prunes frames older than the `3,600`-frame window and decimates newly aged Tier-1 frames
+    /// to Tier-2 (`frame_index % 5 == 0`), returning one uniquely owned evicted `Vec<u8>` for
+    /// buffer recycling when available.
+    fn prune_and_decimate(&mut self, newest_idx: u64) -> Option<Vec<u8>> {
+        let mut recycled = None;
+        while self
+            .frames
+            .front()
+            .is_some_and(|f| newest_idx.saturating_sub(f.frame_index) >= THUMB_MAX_AGE)
+        {
+            if let Some(old) = self.frames.pop_front()
+                && recycled.is_none()
+            {
+                recycled = Arc::try_unwrap(old.rgb).ok();
+            }
+        }
+        let tier1_start = newest_idx.saturating_sub((THUMB_TIER1_FRAMES - 1) as u64);
+        if tier1_start > self.decimated_below {
+            let start = self
+                .frames
+                .partition_point(|t| t.frame_index < self.decimated_below);
+            let end = self.frames.partition_point(|t| t.frame_index < tier1_start);
+            for i in (start..end).rev() {
+                if !self.frames[i]
+                    .frame_index
+                    .is_multiple_of(THUMB_TIER2_STRIDE)
+                    && let Some(old) = self.frames.remove(i)
+                    && recycled.is_none()
+                {
+                    recycled = Arc::try_unwrap(old.rgb).ok();
+                }
+            }
+            self.decimated_below = tier1_start;
+        }
+        recycled
+    }
+
+    /// Appends one `256x144` thumbnail for `frame_index` from either a `THUMB_RGBA_BYTES` GPU
+    /// staging slice (stripping the unused alpha channel into compact RGB8) or a `THUMB_RGB_BYTES`
+    /// RGB8 slice, enforcing 2-tier retention and recycling evicted pixel buffers.
+    pub fn push(&mut self, frame_index: u64, pixels: &[u8]) {
+        let is_rgba = pixels.len() == THUMB_RGBA_BYTES;
+        if !is_rgba && pixels.len() != THUMB_RGB_BYTES {
             return;
         }
         let newest_idx = self
             .frames
             .back()
             .map_or(frame_index, |last| last.frame_index.max(frame_index));
-        if newest_idx.saturating_sub(frame_index) >= THUMB_RING_CAP as u64 {
+        if newest_idx.saturating_sub(frame_index) >= THUMB_MAX_AGE {
             return;
         }
-        let mut recycled = None;
-        while self
-            .frames
-            .front()
-            .is_some_and(|f| newest_idx.saturating_sub(f.frame_index) >= THUMB_RING_CAP as u64)
-        {
-            if let Some(old) = self.frames.pop_front()
-                && recycled.is_none()
-            {
-                recycled = Arc::try_unwrap(old.rgba).ok();
-            }
+        let tier1_start = newest_idx.saturating_sub((THUMB_TIER1_FRAMES - 1) as u64);
+        if frame_index < tier1_start && !frame_index.is_multiple_of(THUMB_TIER2_STRIDE) {
+            return;
         }
+        let mut recycled = self.prune_and_decimate(newest_idx);
+
         let is_new_back = self
             .frames
             .back()
@@ -122,18 +180,27 @@ impl ThumbnailRing {
                 if let Some(old) = self.frames.pop_front()
                     && recycled.is_none()
                 {
-                    recycled = Arc::try_unwrap(old.rgba).ok();
+                    recycled = Arc::try_unwrap(old.rgb).ok();
                 }
             }
         }
-        let mut buf = recycled.unwrap_or_else(|| Vec::with_capacity(THUMB_RGBA_BYTES));
-        buf.clear();
-        buf.extend_from_slice(rgba);
+        let mut buf = recycled.unwrap_or_else(|| Vec::with_capacity(THUMB_RGB_BYTES));
+        if is_rgba {
+            buf.resize(THUMB_RGB_BYTES, 0);
+            for (dst, src) in buf.chunks_exact_mut(3).zip(pixels.chunks_exact(4)) {
+                dst[0] = src[0];
+                dst[1] = src[1];
+                dst[2] = src[2];
+            }
+        } else {
+            buf.clear();
+            buf.extend_from_slice(pixels);
+        }
         let thumb = FrameThumbnail {
             frame_index,
             width: THUMB_WIDTH,
             height: THUMB_HEIGHT,
-            rgba: Arc::new(buf),
+            rgb: Arc::new(buf),
         };
         if is_new_back {
             self.frames.push_back(thumb);
@@ -147,10 +214,9 @@ impl ThumbnailRing {
     }
 
     /// Inserts an already-wrapped [`FrameThumbnail`] (used when merging snapshots in `svet-editor`),
-    /// enforcing both the [`THUMB_RING_CAP`] count ceiling and the `480`-frame index window
-    /// without copying pixel bytes.
+    /// enforcing 2-tier retention and the [`THUMB_RING_CAP`] ceiling without copying pixel bytes.
     pub fn push_shared(&mut self, thumb: FrameThumbnail) {
-        if thumb.rgba.len() != (thumb.width as usize) * (thumb.height as usize) * 4 {
+        if thumb.rgb.len() != (thumb.width as usize) * (thumb.height as usize) * 3 {
             return;
         }
         let frame_index = thumb.frame_index;
@@ -158,16 +224,14 @@ impl ThumbnailRing {
             .frames
             .back()
             .map_or(frame_index, |last| last.frame_index.max(frame_index));
-        if newest_idx.saturating_sub(frame_index) >= THUMB_RING_CAP as u64 {
+        if newest_idx.saturating_sub(frame_index) >= THUMB_MAX_AGE {
             return;
         }
-        while self
-            .frames
-            .front()
-            .is_some_and(|f| newest_idx.saturating_sub(f.frame_index) >= THUMB_RING_CAP as u64)
-        {
-            self.frames.pop_front();
+        let tier1_start = newest_idx.saturating_sub((THUMB_TIER1_FRAMES - 1) as u64);
+        if frame_index < tier1_start && !frame_index.is_multiple_of(THUMB_TIER2_STRIDE) {
+            return;
         }
+        let _ = self.prune_and_decimate(newest_idx);
         if self
             .frames
             .back()
@@ -193,7 +257,7 @@ impl ThumbnailRing {
         }
     }
 
-    /// Exact thumbnail for `frame_index`, if retained within the `480`-frame filmstrip window.
+    /// Exact thumbnail for `frame_index`, if retained at exact 1:1 or on a Tier-2 multiple of 5.
     pub fn get(&self, frame_index: u64) -> Option<&FrameThumbnail> {
         let pos = self.frames.partition_point(|t| t.frame_index < frame_index);
         self.frames
@@ -202,7 +266,8 @@ impl ThumbnailRing {
     }
 
     /// Most recent thumbnail with `t.frame_index <= frame_index`, or `None` if the ring is empty
-    /// or all retained thumbnails are strictly newer than `frame_index`.
+    /// or all retained thumbnails are strictly newer than `frame_index`. Across any full
+    /// `3,600`-frame recording, this always returns a thumbnail within `<= 4` frames (`<= 67 ms`).
     pub fn latest_at_or_before(&self, frame_index: u64) -> Option<&FrameThumbnail> {
         let pos = self
             .frames
@@ -220,8 +285,8 @@ impl ThumbnailRing {
         self.frames.iter().cloned().collect()
     }
 
-    /// Cheap [`Arc`]-cloned newest thumbnail for live streaming snapshots (avoids cloning 480
-    /// `Arc` handles on every live poll).
+    /// Cheap [`Arc`]-cloned newest thumbnail for live streaming snapshots (avoids cloning every
+    /// `Arc` handle on every live poll).
     pub fn snapshot_latest(&self) -> Vec<FrameThumbnail> {
         self.frames.back().cloned().into_iter().collect()
     }
@@ -293,14 +358,12 @@ impl FramePoseRing {
                 && existing.frame_index == frame_index
             {
                 *existing = entry;
+            } else if self.entries.len() >= POSE_RING_CAP {
+                self.entries.pop_front();
+                let adj = pos.saturating_sub(1).min(self.entries.len());
+                self.entries.insert(adj, entry);
             } else {
-                if self.entries.len() >= POSE_RING_CAP {
-                    self.entries.pop_front();
-                    let adj = pos.saturating_sub(1).min(self.entries.len());
-                    self.entries.insert(adj, entry);
-                } else {
-                    self.entries.insert(pos, entry);
-                }
+                self.entries.insert(pos, entry);
             }
         }
     }
@@ -337,33 +400,67 @@ mod tests {
     use super::*;
 
     #[test]
-    fn thumbnail_ring_caps_ram_at_480_frames_across_over_1000_frames_and_frees_on_clear() {
+    fn thumbnail_ring_2tier_covers_3600_frames_under_110_mib_and_frees_on_clear() {
         let mut ring = ThumbnailRing::new();
         assert_eq!(ring.len(), 0);
         assert_eq!(ring.pixel_bytes(), 0);
 
-        let mut px = vec![0u8; THUMB_RGBA_BYTES];
-        for i in 0..1_200u64 {
-            px[0] = (i % 251) as u8;
-            px[1] = ((i / 251) % 251) as u8;
-            px[2] = 0x7f;
-            px[3] = 0xff;
-            ring.push(i, &px);
+        let mut rgba = vec![0u8; THUMB_RGBA_BYTES];
+        for i in 0..3_600u64 {
+            rgba[0] = (i % 251) as u8;
+            rgba[1] = ((i / 251) % 251) as u8;
+            rgba[2] = 0x7f;
+            rgba[3] = 0xff;
+            ring.push(i, &rgba);
         }
 
-        assert_eq!(ring.len(), THUMB_RING_CAP);
-        assert_eq!(ring.pixel_bytes(), THUMB_RING_CAP * THUMB_RGBA_BYTES);
+        // Tier 1 (3360..3600 = 240) + Tier 2 (0, 5, ..., 3355 = 672) = 912 thumbnails.
+        assert_eq!(ring.len(), 912);
+        assert!(ring.len() <= THUMB_RING_CAP);
+        assert_eq!(ring.pixel_bytes(), 912 * THUMB_RGB_BYTES);
         assert!(
             ring.pixel_bytes() <= 110 * 1024 * 1024,
             "RAM {} B exceeds 110 MiB cap",
             ring.pixel_bytes()
         );
-        // Oldest retained frame must be 1200 - 480 = 720; earlier frames evicted.
-        assert!(ring.get(719).is_none());
-        let first = ring.get(720).expect("frame 720 retained");
-        assert_eq!(first.rgba[0], (720 % 251) as u8);
-        let last = ring.get(1_199).expect("frame 1199 retained");
-        assert_eq!(last.rgba[0], (1_199 % 251) as u8);
+
+        // Every frame across 0..3600 resolves within <= 4 frames (<= 67 ms); newest 240 are exact.
+        for idx in 0..3_600u64 {
+            let thumb = ring
+                .latest_at_or_before(idx)
+                .unwrap_or_else(|| panic!("missing thumbnail at or before frame {idx}"));
+            let gap = idx - thumb.frame_index;
+            if idx >= 3_600 - THUMB_TIER1_FRAMES as u64 {
+                assert_eq!(gap, 0, "Tier-1 frame {idx} must be retained 1:1");
+            } else {
+                assert!(
+                    gap < THUMB_TIER2_STRIDE,
+                    "Tier-2 frame {idx} gap {gap} exceeded 4 frames"
+                );
+                assert_eq!(thumb.frame_index % THUMB_TIER2_STRIDE, 0);
+            }
+            assert_eq!(thumb.rgb[0], (thumb.frame_index % 251) as u8);
+            assert_eq!(thumb.rgb[2], 0x7f);
+        }
+
+        // Pushing past 3,600 frames keeps RAM bounded and preserves <= 4 frame gap across the
+        // sliding 3,600-frame window even on unaligned window boundaries.
+        for i in 3_600..4_103u64 {
+            rgba[0] = (i % 251) as u8;
+            ring.push(i, &rgba);
+        }
+        assert!(ring.len() <= THUMB_RING_CAP);
+        assert!(ring.pixel_bytes() <= 110 * 1024 * 1024);
+        let newest = 4_102u64;
+        for idx in (newest - (THUMB_WINDOW_FRAMES as u64 - 1))..=newest {
+            let thumb = ring
+                .latest_at_or_before(idx)
+                .unwrap_or_else(|| panic!("missing thumbnail for sliding frame {idx}"));
+            assert!(
+                idx - thumb.frame_index < THUMB_TIER2_STRIDE,
+                "sliding frame {idx} gap exceeded 4 frames"
+            );
+        }
 
         ring.clear();
         assert_eq!(ring.len(), 0);

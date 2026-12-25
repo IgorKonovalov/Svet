@@ -416,7 +416,7 @@ impl Run {
             .get(frame_index)
             .or_else(|| self.hud.thumb_ring.latest_at_or_before(frame_index))
             .or_else(|| self.hud.thumb_ring.latest())
-            .map(|t| (t.rgba.as_slice(), t.width, t.height))
+            .map(|t| (t.rgb.as_slice(), t.width, t.height))
     }
 
     /// Atomically refreshes `<root>/latest/{trace.json, tree.txt, frame.png, pose.json}` without
@@ -435,7 +435,7 @@ impl Run {
             source,
             pose,
             cli_flags: &cli_flags,
-            thumb_rgba: self.bundle_thumbnail_for(frame_index),
+            thumb_rgb: self.bundle_thumbnail_for(frame_index),
         };
         freeze::write_latest_bundle(&root, &dump, export, &meta)
             .map_err(|e| format!("profiler: writing {}/latest: {e}", root.display()))
@@ -459,7 +459,7 @@ impl Run {
             source,
             pose,
             cli_flags: &cli_flags,
-            thumb_rgba: self.bundle_thumbnail_for(frame_index),
+            thumb_rgb: self.bundle_thumbnail_for(frame_index),
         };
         let trace = freeze::write_bundle(&dir, &dump, export, &meta)
             .map_err(|e| format!("profiler: writing {}: {e}", dir.display()))?;

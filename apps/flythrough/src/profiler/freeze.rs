@@ -178,9 +178,9 @@ pub fn write_banner(out: &mut String, at: u64) {
 pub const DEFAULT_PROFILES_ROOT: &str = svet_runtime::profiler::DEFAULT_PROFILES_ROOT;
 
 /// Width in pixels of the placeholder/thumbnail `frame.png` written into profile bundles.
-pub const BUNDLE_THUMB_WIDTH: u32 = 320;
+pub const BUNDLE_THUMB_WIDTH: u32 = svet_runtime::profiler::THUMB_WIDTH;
 /// Height in pixels of the placeholder/thumbnail `frame.png` written into profile bundles.
-pub const BUNDLE_THUMB_HEIGHT: u32 = 180;
+pub const BUNDLE_THUMB_HEIGHT: u32 = svet_runtime::profiler::THUMB_HEIGHT;
 
 /// Profiles root directory: `--profiler-dump`'s directory when set, else `live/profiles/`.
 pub fn profiles_root(base: Option<&Path>) -> PathBuf {
@@ -202,9 +202,9 @@ pub struct BundleMeta<'a> {
     pub source: &'a str,
     pub pose: svet_runtime::profiler::FramePose,
     pub cli_flags: &'a [String],
-    /// Optional tightly packed RGBA8 thumbnail `(pixels, width, height)`. When `None`, writes a
-    /// valid solid-black `320x180` PNG so all four bundle files are always present.
-    pub thumb_rgba: Option<(&'a [u8], u32, u32)>,
+    /// Optional tightly packed RGB8 thumbnail `(pixels, width, height)`. When `None`, writes a
+    /// valid solid-black `256x144` PNG so all four bundle files are always present.
+    pub thumb_rgb: Option<(&'a [u8], u32, u32)>,
 }
 
 /// Active `--profiler-dump` base directory, if a collector session was started with one.
@@ -240,13 +240,11 @@ pub fn write_bundle(
         meta.wall_ms,
         meta.source,
         meta.cli_flags,
-        meta.thumb_rgba.is_some(),
+        meta.thumb_rgb.is_some(),
     );
     std::fs::write(dir.join("pose.json"), pose_json)?;
-    let (rgb, w, h) = match meta.thumb_rgba {
-        Some((rgba, w, h)) if rgba.len() == (w as usize) * (h as usize) * 4 => {
-            (crate::run::still::rgb(rgba, false), w, h)
-        }
+    let (rgb, w, h) = match meta.thumb_rgb {
+        Some((rgb, w, h)) if rgb.len() == (w as usize) * (h as usize) * 3 => (rgb.to_vec(), w, h),
         _ => (
             vec![0u8; (BUNDLE_THUMB_WIDTH * BUNDLE_THUMB_HEIGHT * 3) as usize],
             BUNDLE_THUMB_WIDTH,

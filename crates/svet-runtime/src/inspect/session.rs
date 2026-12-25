@@ -187,6 +187,9 @@ pub struct Roles {
     pub placement: &'static [(&'static str, &'static [&'static str])],
     /// Static key-binding help rows shown in the Help -> Keys window: `(key, description)`.
     pub fixed_keys: &'static [(&'static str, &'static str)],
+    /// Inspector group name that hosts the simulation clock (`Pause`/`Play` + `Step +1 tick`),
+    /// if any (e.g. `entities`), keeping editor source free of host group literals (ADR-0115).
+    pub sim_group: Option<&'static str>,
 }
 
 /// What `pause`, `play` and a bare `step` ask of the host's simulation tick.

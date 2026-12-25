@@ -188,14 +188,28 @@ pub fn range_of(range: &str) -> Option<(f64, f64)> {
     Some((first_number(lo)?, first_number(hi)?))
 }
 
-/// How `e` draws.
+/// Whether `choices` is purely a two-state boolean toggle (`["on", "off"]` / `["off", "on"]`).
+fn is_boolean_choices(choices: &[String]) -> bool {
+    choices.len() == 2
+        && choices.iter().any(|c| c.eq_ignore_ascii_case("on"))
+        && choices.iter().any(|c| c.eq_ignore_ascii_case("off"))
+}
+
+/// How `e` draws. Multi-option choice entries (`!choices.is_empty()` and not purely boolean
+/// `on`/`off`) always render as [`Widget::Cycle`] (`ComboBox` dropdown) even when their current
+/// value ends in `"off"` or `"on"`, so dropdowns never morph into checkboxes.
 pub fn widget(e: &EntryRow) -> Widget {
     match e.kind {
-        Kind::Flip => match e.words.rsplit(' ').next() {
-            Some("on") => Widget::Check { on: true },
-            Some("off") => Widget::Check { on: false },
-            _ => Widget::Cycle,
-        },
+        Kind::Flip => {
+            if !e.choices.is_empty() && !is_boolean_choices(&e.choices) {
+                return Widget::Cycle;
+            }
+            match e.words.rsplit(' ').next() {
+                Some("on") => Widget::Check { on: true },
+                Some("off") => Widget::Check { on: false },
+                _ => Widget::Cycle,
+            }
+        }
         Kind::Number => {
             let value = e
                 .words

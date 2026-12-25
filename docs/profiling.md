@@ -180,14 +180,17 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  
   locations and `% Parent` share, plus inline `[cp]` and right-click Copy actions (`Copy scope
   name`, `Copy full path`, `Copy location`). Clicking a span in the mini-timeline expands its
   ancestors and highlights/scrolls to its row in the table (and vice versa).
-- **Timeline viewport replay (`320x180` filmstrip & `Jump viewport to frame`):** while
-  recording or armed, a non-blocking triple-buffered `320x180` GPU thumbnail tap populates a
-  `480`-frame RAM ring (`<= 105.5 MiB`, allocated lazily on first capture and freed on `Clear`,
-  `0` blits while idle) alongside a `3,600`-frame `FramePose` ring. Hovering or stepping
-  (`Left`/`Right`, `Prev Spike`/`Next Spike`) across frozen frames updates a single reusable
-  preview texture only on frame-index change and shows coordinates, time of day, tick/op
-  sequence and spike tags; frames older than `480` show their `FramePose` with an
-  `"outside 480-frame filmstrip — click Jump viewport to frame"` note. Click **`Jump viewport
+- **Timeline viewport replay (`256x144` 2-tier 60 s filmstrip & `Jump viewport to frame`):** while
+  recording or armed, a non-blocking triple-buffered `256x144` GPU thumbnail tap populates a
+  2-tier RGB8 RAM ring covering the full `3,600`-frame (`60 s`) timeline inside `<= 110 MiB`
+  (`1:1` for the newest `240` frames, `1:5` (`frame_index % 5 == 0`, `12 Hz`) up to `3,600`
+  frames, max `913` thumbnails = `96.3 MiB`, allocated lazily on first capture and freed on
+  `Clear`, `0` blits while idle) alongside a `3,600`-frame `FramePose` ring. Hovering or stepping
+  (`Left`/`Right`, `Prev Spike`/`Next Spike`) across frozen frames resolves a crisp preview within
+  `<= 4` frames (`<= 67 ms`) across the entire `60 s` timeline, updates a single reusable preview
+  texture only on frame-index change, and shows coordinates, time of day, tick/op sequence and
+  spike tags; frames strictly older than `3,600` show their `FramePose` with an
+  `"outside 3600-frame filmstrip — click Jump viewport to frame"` note. Click **`Jump viewport
   to frame`** (or press **`J`** while frozen) to snap the live 3D camera and sun time of day to
   that frame while keeping the `Profiler` session frozen.
 - **One-click export, `latest/` spike bundle & retention:** `Export trace.json` writes a
@@ -207,8 +210,9 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  
 
 For a lightweight live glance while flying or tweaking settings without opening the bottom dock,
 `svet-editor` includes an opt-in floating **Timing HUD** (off by default; zero polling and zero
-overhead when hidden, hidden in `F11` pure view, and respecting the `1 Hz` idle throttle when
-settled):
+overhead when hidden, persists on screen in `F11` fullscreen when enabled while keeping `F11` pure
+when hidden, draggable cards with double-click header corner reset, and respecting the `1 Hz` idle
+throttle when settled):
 
 - **Toggle:** enable via `View -> Timing HUD`, the top-right `HUD` chip beside the FPS pill, or
   the top-right FPS/CPU/Bake/GPU timing pill itself.

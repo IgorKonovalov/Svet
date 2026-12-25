@@ -1,4 +1,4 @@
-//! Non-blocking triple-buffered `320x180` `Rgba8UnormSrgb` thumbnail downsample and
+//! Non-blocking triple-buffered `256x144` `Rgba8UnormSrgb` thumbnail downsample and
 //! `wgpu::Buffer::map_async` staging ring for profiler timeline replay (Plan 0193 Phase 2).
 //!
 //! Strictly never calls blocking `device.poll(PollType::wait_indefinitely())` on the render
@@ -10,14 +10,14 @@ use crate::present::PRESENT_WGSL;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-/// Thumbnail width in pixels (`320 * 4 = 1280` bytes/row, an exact multiple of
+/// Thumbnail width in pixels (`256 * 4 = 1024` bytes/row, an exact multiple of
 /// `wgpu::COPY_BYTES_PER_ROW_ALIGNMENT` = `256` so mapped staging rows carry zero padding).
-pub const THUMB_WIDTH: u32 = 320;
+pub const THUMB_WIDTH: u32 = 256;
 
 /// Thumbnail height in pixels (`16:9` aspect).
-pub const THUMB_HEIGHT: u32 = 180;
+pub const THUMB_HEIGHT: u32 = 144;
 
-/// Tightly packed RGBA8 byte size of one `320x180` thumbnail (`230,400 B`).
+/// Tightly packed RGBA8 byte size of one `256x144` GPU staging frame (`147,456 B`).
 pub const THUMB_BYTES: usize = (THUMB_WIDTH * THUMB_HEIGHT * 4) as usize;
 
 /// Number of staging buffers in the non-blocking `map_async` readback ring.
@@ -26,7 +26,7 @@ pub const THUMB_RING_SLOTS: usize = 3;
 const BYTES_PER_ROW: u32 = THUMB_WIDTH * 4;
 const _: () = assert!(
     BYTES_PER_ROW.is_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT),
-    "320x4 must align to wgpu COPY_BYTES_PER_ROW_ALIGNMENT (256 B)"
+    "256x4 must align to wgpu COPY_BYTES_PER_ROW_ALIGNMENT (256 B)"
 );
 
 enum SlotPhase {
@@ -132,7 +132,7 @@ impl ThumbnailTap {
             ..Default::default()
         });
         let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("profiler thumb 320x180"),
+            label: Some("profiler thumb 256x144"),
             size: wgpu::Extent3d {
                 width: THUMB_WIDTH,
                 height: THUMB_HEIGHT,

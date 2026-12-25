@@ -123,19 +123,20 @@ CPU card collapsible stage groups (from `CpuStages` + `bake_ms`):
 |---|---|---|
 | 1: Walking skeleton — `CpuStages`, `InspectApp::latest_timing` and fixed-width readouts | dev | done (deviation: touched `apps/flythrough/src/run/frame_prepare.rs` for bounded `sync_ms` and `bake_queue_ms`) |
 | 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor` | dev | done (deviation: `GpuPassGroup` classifier in `svet_runtime::profiler`; `app_viewport.rs` needed no edit) |
-| 3: Owner Linux window on the floating Timing HUD and tabular readouts | human | not started |
-| 4: Tuning, RTX ABBA overhead reading and NFR §2 update | dev | not started |
+| 3: Owner Linux window on the floating Timing HUD and tabular readouts | human | done (approved Run 1 live session 1 with F11 persistence + draggable cards polish) |
+| 4: Tuning, RTX ABBA overhead reading and NFR §2 update | dev | done (deviation: split sparkline mesh helpers into `apps/editor/src/ui/timing_hud_mesh.rs` for file-size cap) |
 
 ### Notes
 
 - **Phase 1 deviation (same crate `flythrough`):** also touched `apps/flythrough/src/run/frame_prepare.rs` so bounded-level `sync_ms` and `bake_queue_ms` populate `RunTimes::cpu_stages` unconditionally in every build.
 - **Phase 2 deviation (named crate `svet-runtime`):** placed `GpuPassGroup` + `GpuPassGroup::of_pass` under `svet_runtime::profiler` (`+0` root exports; `check-surface.mjs` 0 findings) so `apps/editor/src/ui/timing_hud.rs` contains zero pass-name literals matching `flythrough` inspect entry labels (`source::the_editors_source_names_no_entry`). `apps/editor/src/app_viewport.rs` needed no edit because `Chrome::pill_rects` already enforces viewport hit protection via `pointer_in_viewport_ui`.
+- **Phase 4 deviation (same crate `svet-editor`):** kept `timing_hud.rs` under 1,200 lines (`1,110` lines) by splitting pure mesh/geometry helpers into `apps/editor/src/ui/timing_hud_mesh.rs` (`195` lines); added `F11` persistence when enabled and draggable cards with resize clamping and double-click corner reset per Phase 3 owner feedback.
 
 ### Close triggers
 
-- **Public API changed:** `svet_runtime::profiler::{CpuStages, TimingSample}`, `svet_editor::app::InspectApp::latest_timing`
-- **Budget readings:** `docs/nfr.md` §2 RTX 3080 Laptop ABBA (`ruins` Floor `1920x1080`, `Timing HUD` off vs visible-expanded)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Public API changed:** `svet_runtime::profiler::{CpuStages, GpuPassGroup, TimingSample}`, `svet_editor::app::InspectApp::latest_timing`
+- **Budget readings:** `docs/nfr.md` §2 + `docs/nfr/02-frame-budget.md` RTX 3080 Laptop 2-pair ABBA (`ruins --shot lake` `Floor` `1920x1080`, `exclusive` lock, load `5.91–10.57`, loaded: indicative): hidden `+0.000 ms` / `0` polls; both cards expanded `poll` `0.005 ms` p50, `ui` self `0.136 ms` p50 (`+0.085 ms` tessellate, `0.000 ms` path tessellation), `gpu:egui` `+0.006 ms` (`< +0.10 ms` met)
+- **Tip check:** `svet-editor::cpu` `57/57`, lavapipe `gpu_editor` `5/5`, `ci-cheap.mjs` `22/22` exit 0
+- **Outstanding `human` phases:** none
 
 ## Followups

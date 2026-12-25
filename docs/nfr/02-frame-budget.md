@@ -2399,3 +2399,43 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 30
   `600` frames, load `5.0–7.1`):** `copy_us` p50 `16 -> 4 µs` (`-75%`); `far_us` p99 `15.24 -> 9.44 ms`
   (`-38.1%`); `far scroll` `-68.6%` outdoor / `-77.4%` ruins; `far upload` `-35.3%` / `-34.7%`;
   `note columns` `-26.1%` / `-38.7%`; `BakeQueue` step p50 `3.537 -> 2.870 ms` (`-18.9%`).
+
+## Floating GPU and CPU Timing HUD ([Plan 0186](../plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md), 2026-12-25)
+
+2-pair interleaved RTX 3080 Laptop ABBA (`off-a1`, `on-b1`, `on-b2`, `off-a2`; ROG Zephyrus G15
+GA503QS, AMD Ryzen 9 5900HS uncapped `2800-3911 MHz` thermal, NVIDIA RTX 3080 Laptop 8 GB P0
+`1740-1755 MHz`, `1920x1080` `Profile::Floor`, `--source ruins --shot lake --frames 300`,
+exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/logs/0186.md`](../plans/logs/0186.md)):
+
+- **Hidden (`off-a1` / `off-a2`, default):** `0` `editor: timing hud poll` calls, `0` `editor:
+  timing hud ui` calls (`+0.000 ms`), `egui GPU pass` p50 `0.045` / `0.047 ms` (mean `0.046 ms`),
+  `Context::tessellate` `0.151` / `0.160 ms` mean.
+- **Visible & both cards fully expanded (`on-b1` / `on-b2`, batched per-card `Mesh` + cached label
+  `Galley`s, `0` extra `Tessellator::tessellate_path` calls vs unbatched `12,000` calls / `+0.286
+  ms`):**
+  - `editor: timing hud poll`: **`0.005` / `0.005 ms`** p50.
+  - `editor: timing hud ui`: **`0.140` / `0.131 ms`** self p50 (mean `0.136 ms`; inclusive `0.268
+    ms` mean under load `8.35-10.57` at `3.0-3.3 GHz`, scaling to `~0.175 ms` at `4.6 GHz`;
+    `text_layout::layout` `0.079` / `0.084 ms` p50).
+  - `Context::tessellate` delta: **`+0.085 ms`** mean (`+0.020 ms` `tessellate` self + `+0.039 ms`
+    `mesh`, `Tessellator::tessellate_path` `0.000 ms`).
+  - `egui GPU pass` (`gpu:egui` `PassTimer`): `0.050` / `0.054 ms` p50 (mean `0.052 ms`, delta
+    **`+0.006 ms`**, well under `< +0.10 ms` budget).
+  - Frame CPU p50: `21.220` / `22.984 ms` off vs `14.338` / `19.098 ms` on (within streaming noise).
+
+## Profiler timeline viewport replay tap ([Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
+
+2-pair interleaved RTX 3080 Laptop ABBA (`idle-a1`, `rec-b1`, `rec-b2`, `idle-a2`; ROG Zephyrus
+G15 GA503QS, NVIDIA RTX 3080 Laptop 8 GB `1410-1740 MHz`, `--source ruins --shot lake --frames
+180`, exclusive perf lock, 1-min load `10.9-11.6`, loaded: indicative;
+[`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
+
+- **Idle (`idle-a1` / `idle-a2`):** `0` thumbnail blits (`thumb_tap: None`), `0` `thumb encode` /
+  `thumb drain` / `editor: profiler poll` / `editor: profiler ui` calls, `egui GPU pass` p50
+  `0.048` / `0.068 ms`.
+- **Recording (`rec-b1` / `rec-b2`, `SVET_EDITOR_PROFILER=1`):** `blits 180, mapped 179, dropped 0,
+  blocking 0`, `gpu:thumb` **`0.0061` / `0.0041 ms`** (`< 0.06 ms` met), `thumb encode` p50
+  `0.006` / `0.006 ms`, `thumb drain` p50 `0.028` / `0.025 ms` (combined **`0.031-0.034 ms`**
+  `< 0.10 ms` met), `egui GPU pass` p50 `0.091` / `0.057 ms` (`+0.016 ms` mean vs idle, `+0.021 ms`
+  incl. `gpu:thumb` `< +0.3 ms` met). Post-window upgrade shrank the GPU staging tap from `320x180`
+  (`230.4 KiB`/frame) to `256x144` (`147.5 KiB`/frame, `-36%` staging bandwidth).
