@@ -262,8 +262,12 @@ fn lowpass(v: &mut Voice, dry: &mut [f32], k: f32) {
     // The coefficient moves every sample, so neither a probe's new cutoff nor the step
     // into or out of the bypass (a = 1) changes the output's slope at a block edge.
     let target_a = lowpass_coefficient(v.acoustic.cutoff_hz);
-    if v.lowpass_a < 1.0 || target_a < 1.0 {
-        let mut a = v.lowpass_a;
+    if v.lowpass_a < 1.0 || target_a < 1.0 || !v.lowpass_a.is_finite() {
+        let mut a = if v.lowpass_a.is_finite() {
+            v.lowpass_a.clamp(0.0, 1.0)
+        } else {
+            target_a
+        };
         let mut y = flush(v.lowpass);
         for s in dry.iter_mut() {
             a += (target_a - a) * k;
@@ -364,12 +368,13 @@ impl Mixer {
 }
 
 /// The one-pole low-pass coefficient `a = 1 - exp(-2 pi fc / fs)` of `y += a (x - y)` for
-/// cutoff `fc`; 1 (the filter passes its input) at or above [`OPEN_CUTOFF_HZ`].
+/// cutoff `fc`; 1 (the filter passes its input) at or above [`OPEN_CUTOFF_HZ`] or when non-finite.
 pub(super) fn lowpass_coefficient(cutoff_hz: f32) -> f32 {
-    if cutoff_hz >= OPEN_CUTOFF_HZ {
+    if !cutoff_hz.is_finite() || cutoff_hz >= OPEN_CUTOFF_HZ {
         1.0
     } else {
-        1.0 - (-2.0 * std::f32::consts::PI * cutoff_hz / RATE as f32).exp()
+        let fc = cutoff_hz.max(0.0);
+        1.0 - (-2.0 * std::f32::consts::PI * fc / RATE as f32).exp()
     }
 }
 
@@ -438,19 +443,27 @@ fn render_tap(
     decay: f32,
 ) -> bool {
     let n = out.len();
+    let target_gain = if target.gain.is_finite() {
+        target.gain
+    } else {
+        0.0
+    };
+    if !state.gain.is_finite() {
+        state.gain = 0.0;
+    }
     let target_delay = target.delay_frames.min(MAX_DELAY_FRAMES as u32) as f32;
-    if target.gain != 0.0 && state.delay != target_delay && state.gain.abs() < TAP_SILENT {
+    if target_gain != 0.0 && state.delay != target_delay && state.gain.abs() < TAP_SILENT {
         state.delay = target_delay;
     }
-    let jumping = target.gain != 0.0 && (target_delay - state.delay).abs() > TAP_JUMP_FRAMES;
+    let jumping = target_gain != 0.0 && (target_delay - state.delay).abs() > TAP_JUMP_FRAMES;
     let (d0, g0) = (state.delay, state.gain);
-    let d1 = if jumping || target.gain == 0.0 {
+    let d1 = if jumping || target_gain == 0.0 {
         d0
     } else {
         let reach = state.rate * n as f32;
         d0 + (target_delay - d0).clamp(-reach, reach)
     };
-    let gain_to = if jumping { 0.0 } else { target.gain };
+    let gain_to = if jumping { 0.0 } else { target_gain };
     let g1 = settle(gain_to + (g0 - gain_to) * decay, gain_to);
     state.delay = d1;
     state.gain = g1;

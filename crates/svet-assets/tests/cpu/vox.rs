@@ -572,8 +572,8 @@ fn min_corner_is_total_at_the_i32_extremes() {
 /// the renderer's opaque walk sees it as solid.
 #[test]
 fn a_translucent_row_maps_and_stamps_like_any_other() {
-    use svet_world::{ChunkExtent, Material, MaterialFlags, MaterialTable, UniformSource, World};
-    let mut table = MaterialTable::new();
+    use svet_world::{ChunkExtent, Material, MaterialFlags, UniformSource, World};
+    let mut table = svet_world::MaterialTable::new();
     let rock = table.push(Material::named("rock"));
     let glass = table.push(Material {
         flags: MaterialFlags::TRANSLUCENT,
@@ -771,10 +771,24 @@ fn every_palette_entry_becomes_a_row_once() {
     ];
     let bytes = vox_bytes_with(150, &[two_voxel_model()], Some(&palette), &[], &extra);
     let file = VoxFile::parse(&bytes).unwrap();
-    let mut table = MaterialTable::new();
+    // Default `resolve` allocates only palette indices referenced by `file.models` (indices 1 & 2).
+    let mut used_table = MaterialTable::new();
+    let used_map = {
+        let mut rows = PaletteRows::new(&mut used_table, DEFAULT_EMISSION_FACTOR);
+        let map = rows.resolve(&file, &VoxMap::new());
+        assert_eq!(rows.added(), 2);
+        map
+    };
+    assert_eq!(used_table.len(), 3, "air and 2 used rows");
+    assert!(matches!(used_map.get(1), Slot::Material(_)));
+    assert!(matches!(used_map.get(2), Slot::Material(_)));
+    assert_eq!(used_map.get(3), Slot::Unset);
+
+    // Explicit `resolve_all` registers all 255 palette entries when full pre-registration is asked.
+    let mut table = svet_world::MaterialTable::new();
     let map = {
         let mut rows = PaletteRows::new(&mut table, DEFAULT_EMISSION_FACTOR);
-        let map = rows.resolve(&file, &VoxMap::new());
+        let map = rows.resolve_all(&file, &VoxMap::new());
         assert_eq!(rows.added(), 255);
         map
     };
@@ -809,7 +823,7 @@ fn every_palette_entry_becomes_a_row_once() {
     let before = table.len();
     {
         let mut rows = PaletteRows::new(&mut table, DEFAULT_EMISSION_FACTOR);
-        assert_eq!(rows.resolve(&file, &VoxMap::new()), map);
+        assert_eq!(rows.resolve_all(&file, &VoxMap::new()), map);
         assert_eq!(rows.added(), 0);
     }
     assert_eq!(table.len(), before);
@@ -820,9 +834,105 @@ fn every_palette_entry_becomes_a_row_once() {
     let mut twin = palette;
     twin[5] = twin[4];
     let file = VoxFile::parse(&vox_bytes(&[two_voxel_model()], Some(&twin), &[])).unwrap();
-    let mut table = MaterialTable::new();
-    let map = PaletteRows::new(&mut table, DEFAULT_EMISSION_FACTOR).resolve(&file, &VoxMap::new());
+    let mut table = svet_world::MaterialTable::new();
+    let map =
+        PaletteRows::new(&mut table, DEFAULT_EMISSION_FACTOR).resolve_all(&file, &VoxMap::new());
     assert_eq!(table.len(), 255);
     assert_eq!(map.get(5), map.get(6));
     let _ = AIR;
+}
+
+/// Plan 0191 Phase 4: `.vox` `MATL` `_flux = 200` clamps to `0..=4` and produces finite emission
+/// even on zero-channel colours (`#ff0000`), a 3-color `.vox` appends 3 rows instead of 255,
+/// `MaterialFile::parse` rejects a 4,096-row file with a typed `Err`, and sparse `256^3` models
+/// convert cleanly without dense OOM.
+#[test]
+fn vox_flux_clamps_finite_used_only_rows_and_material_file_4095_cap() {
+    let mut palette = [[10u8, 20, 30, 255]; 256];
+    // RGBA chunk entry `k` is the colour of palette index `k + 1`.
+    palette[0] = [255, 0, 0, 255]; // index 1: zero G & B channels would produce 0.0 * Inf = NaN if unclamped
+    palette[1] = [0, 255, 0, 255]; // index 2
+    palette[2] = [0, 0, 255, 255]; // index 3
+    let model = VoxModel {
+        size: [3, 1, 1],
+        voxels: vec![[0, 0, 0, 1], [1, 0, 0, 2], [2, 0, 0, 3]],
+    };
+    let extra = vec![
+        matl_chunk(
+            1,
+            &[("_type", "_emit"), ("_emit", "1e38"), ("_flux", "200")],
+        ),
+        matl_chunk(2, &[("_type", "_metal"), ("_rough", "-5.0")]),
+        matl_chunk(
+            3,
+            &[("_type", "_glass"), ("_trans", "5.0"), ("_rough", "2.0")],
+        ),
+    ];
+    let bytes = vox_bytes_with(150, &[model], Some(&palette), &[], &extra);
+    let file = VoxFile::parse(&bytes).unwrap();
+    let mut table = svet_world::MaterialTable::new();
+    let map = {
+        let mut rows = PaletteRows::new(&mut table, DEFAULT_EMISSION_FACTOR);
+        let map = rows.resolve(&file, &VoxMap::new());
+        assert_eq!(rows.added(), 3, "3-color .vox appends 3 rows, not 255");
+        map
+    };
+    assert_eq!(table.len(), 4, "air + 3 used rows");
+    let Slot::Material(id1) = map.get(1) else {
+        panic!("index 1 mapped");
+    };
+    let m1 = table.get(id1).unwrap();
+    assert!(
+        m1.emission.iter().all(|c| c.is_finite()),
+        "clamped emission must be finite: {:?}",
+        m1.emission
+    );
+    assert!(m1.emission[0] > 0.0);
+    assert_eq!(m1.emission[1], 0.0);
+    assert_eq!(m1.emission[2], 0.0);
+
+    let Slot::Material(id2) = map.get(2) else {
+        panic!("index 2 mapped");
+    };
+    assert_eq!(table.get(id2).unwrap().roughness, 0.0);
+    let Slot::Material(id3) = map.get(3) else {
+        panic!("index 3 mapped");
+    };
+    assert_eq!(table.get(id3).unwrap().roughness, 1.0);
+    assert_eq!(table.get(id3).unwrap().opacity, 0.0);
+
+    // `MaterialFile::parse` accepts 4,095 rows (MAX_MATERIALS - 1) and rejects 4,096.
+    use std::fmt::Write as _;
+    let mut ok_text = String::new();
+    for i in 0..(svet_world::MAX_MATERIALS - 1) {
+        let _ = writeln!(ok_text, "material m{i}");
+    }
+    let parsed = svet_assets::MaterialFile::parse(&ok_text).expect("4095 rows succeed");
+    assert_eq!(parsed.rows.len(), svet_world::MAX_MATERIALS - 1);
+    let _ = writeln!(ok_text, "material overflow_row");
+    let err = svet_assets::MaterialFile::parse(&ok_text).unwrap_err();
+    assert_eq!(err.line, svet_world::MAX_MATERIALS);
+
+    // Sparse `256^3` 1-voxel model converts via `VoxMap::to_prefab` without allocating 50 MiB.
+    let sparse = VoxModel {
+        size: [256, 256, 256],
+        voxels: vec![[200, 150, 100, 1]],
+    };
+    let mut smap = VoxMap::new();
+    smap.set(0, Slot::Skip);
+    smap.set(1, Slot::Material(7));
+    let prefab = smap.to_prefab(&sparse).unwrap();
+    assert_eq!(prefab.written_count(), 1);
+    assert_eq!(prefab.get([200, 150, 100]), Some(7));
+    assert_eq!(prefab.get([0, 0, 0]), None);
+
+    // Oversized multi-model `.vox` rejected cleanly by `VoxText::from_vox_file`.
+    let mut bomb = VoxFile::default();
+    for _ in 0..5 {
+        bomb.models.push(VoxModel {
+            size: [256, 256, 256],
+            voxels: Vec::new(),
+        });
+    }
+    assert!(svet_assets::VoxText::from_vox_file(&bomb).is_err());
 }

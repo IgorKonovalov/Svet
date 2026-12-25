@@ -12,10 +12,12 @@
 
 pub mod build;
 mod levels;
+mod packed;
 
 pub(crate) use levels::reduce_structural_cells;
 use levels::{GROUND, level_cube, levels_tiled, structural_levels};
 pub use levels::{LEVEL_APRON, LEVEL_TILE};
+pub(crate) use packed::{FullBrickRef, RawBrick, encode_full_brick};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -165,21 +167,12 @@ impl Rot {
 pub const PREFAB_BRICK_EDGE: u32 = 8;
 
 /// Voxels in a prefab brick.
-const BRICK_CELLS: usize = 512;
+pub(crate) const BRICK_CELLS: usize = 512;
 
-/// A brick word with this bit set is the index of a [`FullBrick`] in [`Prefab`]'s list.
-const FULL: u32 = 1 << 31;
+/// A brick word with this bit set is the index of a compressed brick in [`Prefab`]'s arena.
+pub(crate) const FULL: u32 = 1 << 31;
 /// A uniform brick word with this bit set writes its material; clear, it writes nothing.
 const WRITTEN: u32 = 1 << 16;
-
-/// A brick that is not uniform: 512 materials and a write mask, x fastest (`x + 8 (y + 8 z)`),
-/// one mask word per z layer. A cell outside the prefab's box (an edge brick's overhang) is
-/// air and unwritten, and so is every masked-out cell. 1088 bytes.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) struct FullBrick {
-    pub(crate) voxels: [MaterialId; BRICK_CELLS],
-    pub(crate) mask: [u64; 8],
-}
 
 /// One brick of a prefab, as a stamp reads it.
 #[derive(Clone, Copy, Debug)]
@@ -187,7 +180,7 @@ pub(crate) enum BrickRef<'a> {
     /// Every cell of the brick inside the box is this material, written or not (an unwritten
     /// one is [`AIR`]).
     Uniform(MaterialId, bool),
-    Full(&'a FullBrick),
+    Full(FullBrickRef<'a>),
 }
 
 /// The index of local voxel `l` (each component under 8) in a brick.
@@ -210,18 +203,22 @@ pub struct Prefab {
     size: [u32; 3],
     grid: [u32; 3],
     /// One word per brick: a uniform brick's material (low 16 bits) and its [`WRITTEN`] bit,
-    /// or [`FULL`] and the index of its [`FullBrick`]. Shared across clones so a pending
-    /// [`Turned`] stamp never copies brick buffers.
+    /// or [`FULL`] and the starting word offset of its packed record in `full_words`. Shared
+    /// across clones so a pending [`Turned`] stamp never copies brick buffers.
     bricks: Arc<[u32]>,
-    /// The bricks that are not uniform, in grid order.
-    full: Arc<[FullBrick]>,
+    /// Palette bit-plane packed storage for every non-uniform brick, in grid order.
+    full_words: Arc<[u64]>,
+    /// Number of non-uniform bricks stored in `full_words`.
+    full_count: usize,
     /// [`Prefab::id`], computed on first use.
     id: OnceLock<u64>,
 }
 
 impl PartialEq for Prefab {
     fn eq(&self, other: &Self) -> bool {
-        self.size == other.size && self.bricks == other.bricks && self.full == other.full
+        self.size == other.size
+            && self.bricks == other.bricks
+            && self.full_words == other.full_words
     }
 }
 
@@ -231,7 +228,7 @@ impl std::hash::Hash for Prefab {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.size.hash(state);
         self.bricks.hash(state);
-        self.full.hash(state);
+        self.full_words.hash(state);
     }
 }
 
@@ -271,9 +268,10 @@ impl Prefab {
         let grid = Self::grid_of(size);
         let n = grid.iter().map(|&g| g as usize).product::<usize>();
         let mut bricks = Vec::with_capacity(n);
-        let mut full = Vec::new();
+        let mut full_words = Vec::new();
+        let mut full_count = 0usize;
         let e = PREFAB_BRICK_EDGE;
-        let mut fb = FullBrick {
+        let mut fb = RawBrick {
             voxels: [AIR; BRICK_CELLS],
             mask: [0; 8],
         };
@@ -313,8 +311,9 @@ impl Prefab {
                         let (m, w) = first.expect("a brick of the grid holds a voxel");
                         bricks.push(uniform_word(m, w));
                     } else {
-                        bricks.push(FULL | full.len() as u32);
-                        full.push(fb.clone());
+                        let off = encode_full_brick(&fb, &mut full_words);
+                        bricks.push(FULL | off);
+                        full_count += 1;
                     }
                 }
             }
@@ -323,7 +322,8 @@ impl Prefab {
             size,
             grid,
             bricks: Arc::from(bricks),
-            full: Arc::from(full),
+            full_words: Arc::from(full_words),
+            full_count,
             id: OnceLock::new(),
         }
     }
@@ -338,13 +338,15 @@ impl Prefab {
         size: [u32; 3],
         grid: [u32; 3],
         bricks: Vec<u32>,
-        full: Vec<FullBrick>,
+        full_words: Vec<u64>,
+        full_count: usize,
     ) -> Self {
         Self {
             size,
             grid,
             bricks: Arc::from(bricks),
-            full: Arc::from(full),
+            full_words: Arc::from(full_words),
+            full_count,
             id: OnceLock::new(),
         }
     }
@@ -501,23 +503,24 @@ impl Prefab {
         self.grid
     }
 
-    /// The bricks stored as one word and the bricks stored whole.
+    /// The bricks stored as one word and the bricks stored packed in `full_words`.
     pub fn brick_counts(&self) -> (usize, usize) {
-        (self.bricks.len() - self.full.len(), self.full.len())
+        (self.bricks.len() - self.full_count, self.full_count)
     }
 
-    /// Bytes the prefab holds in RAM: the struct, a word per brick and 1088 per stored brick.
+    /// Bytes the prefab holds in RAM: the struct, a word per brick and the packed full-brick
+    /// arena.
     pub fn bytes(&self) -> usize {
         size_of::<Self>()
             + self.bricks.len() * size_of::<u32>()
-            + self.full.len() * size_of::<FullBrick>()
+            + self.full_words.len() * size_of::<u64>()
     }
 
     /// Whether `self` and `other` share the same underlying `Arc`-backed brick buffers.
     #[cfg(feature = "bench-internals")]
     #[doc(hidden)]
     pub fn shares_bricks(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.bricks, &other.bricks) && Arc::ptr_eq(&self.full, &other.full)
+        Arc::ptr_eq(&self.bricks, &other.bricks) && Arc::ptr_eq(&self.full_words, &other.full_words)
     }
 
     /// Brick `b` (inside the grid).
@@ -527,7 +530,7 @@ impl Prefab {
             + self.grid[0] as usize * (b[1] as usize + self.grid[1] as usize * b[2] as usize);
         let w = self.bricks[i];
         if w & FULL != 0 {
-            BrickRef::Full(&self.full[(w & !FULL) as usize])
+            BrickRef::Full(FullBrickRef(&self.full_words[(w & !FULL) as usize..]))
         } else {
             BrickRef::Uniform(w as u16, w & WRITTEN != 0)
         }
@@ -539,9 +542,48 @@ impl Prefab {
         let e = PREFAB_BRICK_EDGE;
         match self.brick(l.map(|v| v / e)) {
             BrickRef::Uniform(m, w) => (m, w),
-            BrickRef::Full(f) => {
-                let i = cell_index(l.map(|v| v % e));
-                (f.voxels[i], f.mask[i / 64] >> (i % 64) & 1 != 0)
+            BrickRef::Full(f) => f.get(l.map(|v| v % e)),
+        }
+    }
+
+    /// Visits every written voxel `(local, material)` brick by brick, skipping unwritten bricks
+    /// and unwritten mask bits.
+    pub fn for_each_written(&self, mut f: impl FnMut([u32; 3], MaterialId)) {
+        let e = PREFAB_BRICK_EDGE;
+        for bz in 0..self.grid[2] {
+            let z0 = bz * e;
+            let z1 = (z0 + e).min(self.size[2]);
+            for by in 0..self.grid[1] {
+                let y0 = by * e;
+                let y1 = (y0 + e).min(self.size[1]);
+                for bx in 0..self.grid[0] {
+                    let x0 = bx * e;
+                    let x1 = (x0 + e).min(self.size[0]);
+                    match self.brick([bx, by, bz]) {
+                        BrickRef::Uniform(_, false) => {}
+                        BrickRef::Uniform(m, true) => {
+                            for z in z0..z1 {
+                                for y in y0..y1 {
+                                    for x in x0..x1 {
+                                        f([x, y, z], m);
+                                    }
+                                }
+                            }
+                        }
+                        BrickRef::Full(fb) => {
+                            for lz in 0..(z1 - z0) as usize {
+                                let mut bits = fb.mask_word(lz);
+                                while bits != 0 {
+                                    let bit = bits.trailing_zeros() as usize;
+                                    bits &= bits - 1;
+                                    let lx = (bit & 7) as u32;
+                                    let ly = (bit >> 3) as u32;
+                                    f([x0 + lx, y0 + ly, z0 + lz as u32], fb.material_at(lz, bit));
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -570,7 +612,7 @@ impl Prefab {
                             .map(|k| ((b[k] * e + e).min(self.size[k]) - b[k] * e) as usize)
                             .product(),
                         BrickRef::Uniform(_, false) => 0,
-                        BrickRef::Full(f) => f.mask.iter().map(|w| w.count_ones() as usize).sum(),
+                        BrickRef::Full(f) => f.mask().iter().map(|w| w.count_ones() as usize).sum(),
                     };
                 }
             }
@@ -617,11 +659,7 @@ impl Prefab {
                             row[..len].fill(m);
                             if w { ((1u16 << len) - 1) as u8 } else { 0 }
                         }
-                        BrickRef::Full(fb) => {
-                            let base = cell_index([0, y % e, z % e]);
-                            row[..len].copy_from_slice(&fb.voxels[base..base + len]);
-                            (fb.mask[base / 64] >> (base % 64)) as u8 & ((1u16 << len) - 1) as u8
-                        }
+                        BrickRef::Full(fb) => fb.row(y % e, z % e, len, &mut row),
                     };
                     f(Line::Cells(&row[..len], bits));
                 }
@@ -717,14 +755,17 @@ impl Prefab {
         for s in self.size {
             out.extend_from_slice(&s.to_le_bytes());
         }
+        let mut voxels = [AIR; BRICK_CELLS];
+        let mut mask = [0u64; 8];
         for &w in self.bricks.iter() {
             if w & FULL != 0 {
                 out.push(2);
-                let f = &self.full[(w & !FULL) as usize];
-                for v in &f.voxels {
+                let f = FullBrickRef(&self.full_words[(w & !FULL) as usize..]);
+                f.decode_into(&mut voxels, &mut mask);
+                for v in &voxels {
                     out.extend_from_slice(&v.to_le_bytes());
                 }
-                for m in &f.mask {
+                for m in &mask {
                     out.extend_from_slice(&m.to_le_bytes());
                 }
             } else if w & WRITTEN != 0 {
@@ -754,53 +795,93 @@ impl Prefab {
             .try_fold(1usize, |n, &g| n.checked_mul(g as usize))
             .filter(|&n| n <= r.remaining())
             .ok_or(WireError::Truncated { at: r.entry() })?;
-        let mut words = Vec::new();
-        let mut stored = Vec::new();
-        for _ in 0..n {
+        /// Cap decoded brick grid count (`64^3 = 262,144` bricks = `512^3` voxels) so a compact
+        /// malicious record of `Uniform` bricks cannot trigger billion-step FNV hashing in `id()`.
+        const MAX_DECODE_BRICKS: usize = 262_144;
+        if n > MAX_DECODE_BRICKS {
+            return Err(WireError::PrefabSize { at: r.entry() });
+        }
+        let e = PREFAB_BRICK_EDGE;
+        let g0 = grid[0] as usize;
+        let g1 = grid[1] as usize;
+        let mut words = Vec::with_capacity(n);
+        let mut full_words = Vec::new();
+        let mut full_count = 0usize;
+        let mut raw_brick = RawBrick {
+            voxels: [AIR; BRICK_CELLS],
+            mask: [0; 8],
+        };
+        for idx in 0..n {
             match r.u8()? {
                 0 => words.push(uniform_word(AIR, false)),
                 1 => words.push(uniform_word(r.u16()?, true)),
                 2 => {
                     let raw = r.take(2 * BRICK_CELLS + 64)?;
-                    let mut f = FullBrick {
-                        voxels: [AIR; BRICK_CELLS],
-                        mask: [0; 8],
-                    };
-                    for (v, b) in f.voxels.iter_mut().zip(raw.chunks_exact(2)) {
-                        *v = u16::from_le_bytes([b[0], b[1]]);
-                    }
-                    for (m, b) in f
-                        .mask
+                    let bx = (idx % g0) as u32;
+                    let by = ((idx / g0) % g1) as u32;
+                    let bz = (idx / (g0 * g1)) as u32;
+                    let sx = (size[0] - bx * e).min(e);
+                    let sy = (size[1] - by * e).min(e);
+                    let sz = (size[2] - bz * e).min(e);
+                    let mut raw_mask = [0u64; 8];
+                    for (m, b) in raw_mask
                         .iter_mut()
                         .zip(raw[2 * BRICK_CELLS..].chunks_exact(8))
                     {
                         *m = u64::from_le_bytes(b.try_into().expect("chunks of 8"));
                     }
-                    words.push(FULL | stored.len() as u32);
-                    stored.push(f);
+                    raw_brick.voxels = [AIR; BRICK_CELLS];
+                    raw_brick.mask = [0; 8];
+                    let mut first: Option<(MaterialId, bool)> = None;
+                    let mut same = true;
+                    for z in 0..sz {
+                        let mz = raw_mask[z as usize];
+                        let mut out_mask = 0u64;
+                        for y in 0..sy {
+                            for x in 0..sx {
+                                let i = cell_index([x, y, z]);
+                                let bit = (y * e + x) as usize;
+                                let written = (mz >> bit) & 1 != 0;
+                                let m = if written {
+                                    let p = 2 * i;
+                                    u16::from_le_bytes([raw[p], raw[p + 1]])
+                                } else {
+                                    AIR
+                                };
+                                let v = (m, written);
+                                match first {
+                                    None => first = Some(v),
+                                    Some(f) if f != v => same = false,
+                                    Some(_) => {}
+                                }
+                                if written {
+                                    raw_brick.voxels[i] = m;
+                                    out_mask |= 1u64 << bit;
+                                }
+                            }
+                        }
+                        raw_brick.mask[z as usize] = out_mask;
+                    }
+                    if same {
+                        let (m, w) = first.expect("a brick of the grid holds a voxel");
+                        words.push(uniform_word(m, w));
+                    } else {
+                        let off = encode_full_brick(&raw_brick, &mut full_words);
+                        words.push(FULL | off);
+                        full_count += 1;
+                    }
                 }
                 t => return Err(WireError::UnknownKind(t)),
             }
         }
-        let raw = Self {
+        Ok(Self {
             size,
             grid,
             bricks: Arc::from(words),
-            full: Arc::from(stored),
+            full_words: Arc::from(full_words),
+            full_count,
             id: OnceLock::new(),
-        };
-        // Canonical again: re-built from its own cells.
-        Ok(Self::build(
-            size,
-            |b, _, _| match raw.brick(b) {
-                BrickRef::Uniform(m, w) => Some((if w { m } else { AIR }, w)),
-                BrickRef::Full(_) => None,
-            },
-            |l| {
-                let (m, w) = raw.cell(l);
-                w.then_some(m)
-            },
-        ))
+        })
     }
 
     /// Reads a prefab in the dense form of `LOG_FORMAT` 2: the size as three little-endian
@@ -941,6 +1022,16 @@ impl Turned {
         }
         let (m, w) = self.prefab.cell(self.source(d));
         w.then_some(m)
+    }
+
+    /// Visits every written voxel `(turned_local, material)` by iterating the stored prefab's
+    /// non-empty bricks and mapping each written voxel through [`Self::dest`].
+    pub fn for_each_written(&self, mut f: impl FnMut([u32; 3], MaterialId)) {
+        if self.rot == Rot::IDENTITY {
+            self.prefab.for_each_written(f);
+        } else {
+            self.prefab.for_each_written(|s, m| f(self.dest(s), m));
+        }
     }
 
     /// The turned prefab as its own copy ([`Prefab::rotated`]).

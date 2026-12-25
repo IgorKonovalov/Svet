@@ -91,10 +91,57 @@ fn setup_128_sleeping(world: &World, prefab: &Arc<Prefab>) -> BodyWorld {
     bw
 }
 
+fn setup_2_awake_300_sleeping(world: &World, prefab: &Arc<Prefab>) -> BodyWorld {
+    let settings = SolverSettings {
+        sleep_ticks: 6,
+        ..SolverSettings::default()
+    };
+    let mut bw = BodyWorld::new(settings);
+    for k in 0..300i64 {
+        let gx = k % 20;
+        let gy = k / 20;
+        bw.spawn(
+            BodyKind::Prop,
+            Arc::clone(prefab),
+            &world.materials(),
+            Fixed3([
+                (10 + gx * 9) * FIXED_ONE,
+                (10 + gy * 9) * FIXED_ONE,
+                12 * FIXED_ONE,
+            ]),
+            QUAT_Q30_IDENTITY,
+        );
+    }
+    for _ in 0..40 {
+        bw.step(world);
+    }
+    assert_eq!(bw.awake_count(), 0);
+    // Drop 2 awake props near the floor so contacts and solver engage while 300 props sleep.
+    for a in 0..2i64 {
+        bw.spawn(
+            BodyKind::Prop,
+            Arc::clone(prefab),
+            &world.materials(),
+            Fixed3([
+                (10 + a * 12) * FIXED_ONE,
+                (10 + 16 * 9) * FIXED_ONE,
+                13 * FIXED_ONE,
+            ]),
+            quat_q30_from_axis_angle([0, 1, 0], 1500),
+        );
+    }
+    for _ in 0..3 {
+        bw.step(world);
+    }
+    assert_eq!(bw.awake_count(), 2);
+    bw
+}
+
 fn bench_step(c: &mut Criterion) {
     let (_table, world, prefab) = bench_world();
     let template_64 = setup_64_active(&world, &prefab);
     let mut sleeping_128 = setup_128_sleeping(&world, &prefab);
+    let template_2_300 = setup_2_awake_300_sleeping(&world, &prefab);
 
     c.bench_function("step_64_active_colliding", |b| {
         b.iter_batched(
@@ -106,6 +153,14 @@ fn bench_step(c: &mut Criterion) {
 
     c.bench_function("step_128_sleeping", |b| {
         b.iter(|| sleeping_128.step(&world));
+    });
+
+    c.bench_function("step_2_awake_300_sleeping", |b| {
+        b.iter_batched(
+            || template_2_300.clone(),
+            |mut bw| bw.step(&world),
+            BatchSize::SmallInput,
+        );
     });
 }
 

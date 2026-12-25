@@ -347,10 +347,30 @@ impl VoxText {
             }
         }
         let mut used = [false; 256];
+        /// Upper bound on total dense grid cells across all models in a single `.vox` export
+        /// (`64 MiB` of 1-byte palette indices) so untrusted files with hundreds of empty `256^3`
+        /// models cannot trigger gigabyte allocations.
+        const MAX_TEXT_TOTAL_CELLS: usize = 64 * 1024 * 1024;
+        let mut total_cells = 0usize;
         let mut models = Vec::with_capacity(vox.models.len());
         for (k, m) in vox.models.iter().enumerate() {
             let [sx, sy, sz] = m.size.map(|s| s as usize);
-            let mut cells = vec![0u8; sx * sy * sz];
+            let n = sx
+                .checked_mul(sy)
+                .and_then(|v| v.checked_mul(sz))
+                .ok_or_else(|| err(0, "model cell count overflows usize"))?;
+            total_cells = total_cells
+                .checked_add(n)
+                .filter(|&t| t <= MAX_TEXT_TOTAL_CELLS)
+                .ok_or_else(|| {
+                    err(
+                        0,
+                        format!(
+                            "total cells across models exceeds limit of {MAX_TEXT_TOTAL_CELLS}"
+                        ),
+                    )
+                })?;
+            let mut cells = vec![0u8; n];
             for &[x, y, z, c] in &m.voxels {
                 let (x, y, z) = (usize::from(x), usize::from(y), usize::from(z));
                 if x < sx && y < sy && z < sz {

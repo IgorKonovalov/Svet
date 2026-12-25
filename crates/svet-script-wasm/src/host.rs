@@ -67,6 +67,16 @@ impl Default for WasmConfig {
     }
 }
 
+/// Maximum physics ticks accepted by a single `Op::BodyStep` call (matching `svet-physics`).
+const MAX_BODY_STEP_TICKS: u16 = 64;
+/// Upper-bound bounding-box voxel count pre-charged for `Stamp`, `SpawnBody` and `Settle`
+/// (`128^3`, matching `svet-physics`'s `MAX_BODY_BBOX_VOXELS`).
+const BODY_OP_PRECHARGE_VOXELS: u64 = 128 * 128 * 128;
+/// Voxel-equivalent fuel pre-charged per tick of `Op::BodyStep`.
+const BODY_STEP_VOXELS_PER_TICK: u64 = 4096;
+/// Maximum live host resource handles per Wasm instance (`ResourceTable::set_max_capacity`).
+const MAX_RESOURCE_TABLE_CAPACITY: usize = 4096;
+
 /// The fuel a host import is charged, on top of the guest's own instructions.
 ///
 /// Before any host work, the imports that take a list are charged `per_byte` for each byte
@@ -152,7 +162,14 @@ impl WorkRates {
                     (cells.len() as u64).saturating_mul(512)
                 }
             }
-            Op::Stamp { .. } | Op::SpawnBody { .. } | Op::BodyStep { .. } | Op::Settle { .. } => 0,
+            Op::Stamp { .. } | Op::SpawnBody { .. } | Op::Settle { .. } => BODY_OP_PRECHARGE_VOXELS,
+            Op::BodyStep { ticks } => {
+                if *ticks > MAX_BODY_STEP_TICKS {
+                    0
+                } else {
+                    u64::from((*ticks).max(1)).saturating_mul(BODY_STEP_VOXELS_PER_TICK)
+                }
+            }
         };
         self.per_call
             .saturating_add(self.per_voxel.saturating_mul(voxels))
@@ -163,6 +180,26 @@ impl WorkRates {
         let Ok(r) = result else {
             return self.per_call;
         };
+        if let (Op::BodyStep { ticks }, OpResult::BodyStep(bs)) = (op, r) {
+            let steps = u64::from((*ticks).max(1)).saturating_mul(
+                u64::from(bs.active_bodies)
+                    .max(1)
+                    .saturating_mul(64)
+                    .saturating_add(u64::from(bs.contacts_solved).saturating_mul(8)),
+            );
+            return self
+                .per_call
+                .saturating_add(self.per_step.saturating_mul(steps));
+        }
+        if let OpResult::SpawnBody(sb) = r {
+            let voxels = sb
+                .voxels
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            return self
+                .per_call
+                .saturating_add(self.per_voxel.saturating_mul(voxels));
+        }
         let bounds = match op {
             Op::Edit(e) => e.shape.voxel_bounds(),
             _ => r
@@ -584,19 +621,22 @@ fn add_unsupported(
 const MONOTONIC_CLOCK: &str = "wasi:clocks/monotonic-clock@0.2.12";
 
 /// Replaces wasmtime-wasi's `subscribe-duration` and `subscribe-instant`, which wait on a
-/// real-time deadline, with timers that are always ready (`wasi` module).
-fn shadow_timers(linker: &mut Linker<State>) -> wasmtime::Result<()> {
+/// real-time deadline, with timers that are always ready (`wasi` module), charging `rates.per_call`
+/// so tight timer-allocation loops burn fuel.
+fn shadow_timers(linker: &mut Linker<State>, rates: WorkRates) -> wasmtime::Result<()> {
     linker.allow_shadowing(true);
     let mut clock = linker.instance(MONOTONIC_CLOCK)?;
     clock.func_wrap(
         "subscribe-duration",
-        |mut store: StoreContextMut<'_, State>, (_,): (u64,)| {
+        move |mut store: StoreContextMut<'_, State>, (_,): (u64,)| {
+            charge(&mut store, rates.per_call)?;
             Ok((ready_timer(&mut store.data_mut().table)?,))
         },
     )?;
     clock.func_wrap(
         "subscribe-instant",
-        |mut store: StoreContextMut<'_, State>, (_,): (u64,)| {
+        move |mut store: StoreContextMut<'_, State>, (_,): (u64,)| {
+            charge(&mut store, rates.per_call)?;
             Ok((ready_timer(&mut store.data_mut().table)?,))
         },
     )?;
@@ -667,7 +707,7 @@ impl WasmLogic {
         let component = Component::from_file(&engine, path).map_err(load)?;
         let mut linker = Linker::<State>::new(&engine);
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker).map_err(load)?;
-        shadow_timers(&mut linker).map_err(load)?;
+        shadow_timers(&mut linker, config.rates).map_err(load)?;
         add_host(&mut linker, config.rates, config.support_max_region).map_err(load)?;
         // A component built against another package (an older WIT namespace, say) imports an
         // interface this linker does not define; the error names the one it does serve.
@@ -709,11 +749,13 @@ impl WasmLogic {
     fn instantiate_and_init(&mut self, host: &mut dyn Host, seed: u64) -> Result<(), LogicError> {
         let (wasi, handles) = context(seed, self.config.frame_ns);
         let memory_bytes = usize::try_from(self.config.memory_bytes).unwrap_or(usize::MAX);
+        let mut table = ResourceTable::new();
+        table.set_max_capacity(MAX_RESOURCE_TABLE_CAPACITY);
         let mut store = Store::new(
             self.pre.engine(),
             State {
                 wasi,
-                table: ResourceTable::new(),
+                table,
                 host: Lent(None),
                 limits: Limits {
                     memory_bytes,

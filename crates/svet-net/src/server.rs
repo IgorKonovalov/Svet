@@ -125,6 +125,8 @@ pub struct Server {
     init_error: Option<LogicError>,
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
+    /// Total `Full` brick voxel arrays read by `CoarseGrid::update_with_stats` on applied ops.
+    coarse_voxel_arrays_read: u64,
     /// Cursor tracking streamed chunk loads/evictions on `writer.world()` so `coarse` stays
     /// current on streamed worlds via bounded idle batches and full drains before edits.
     coarse_cursor: ChangeCursor,
@@ -171,6 +173,7 @@ struct TickHost<'a> {
     writer: &'a mut WorldWriter,
     prefabs: &'a PrefabRegistry,
     coarse: &'a mut CoarseGrid,
+    coarse_voxel_arrays_read: &'a mut u64,
     support: &'a Support,
     dynamics: Option<&'a mut (dyn Dynamics + 'static)>,
     ops: &'a mut OpLog,
@@ -202,7 +205,10 @@ impl TickHost<'_> {
         let result = op.apply_with_dynamics(self.writer, self.prefabs, dyn_ref);
         match &result {
             Ok(r) => {
-                self.coarse.update_aabb(self.writer.world(), r.aabb());
+                let (_, stats) = self
+                    .coarse
+                    .update_with_stats(self.writer.world(), &r.edit_result());
+                *self.coarse_voxel_arrays_read += stats.voxel_arrays_read;
                 self.applied += 1;
             }
             Err(_) => self.refused += 1,
@@ -311,10 +317,26 @@ impl Server {
     /// [`Server::new`] with `prefabs` registered before `logic.init` runs, so stamps from
     /// `init` resolve. Builds the coarse grid of the world's resident chunks first.
     pub fn with_prefabs(
+        writer: WorldWriter,
+        prefabs: PrefabRegistry,
+        logic: Box<dyn Logic>,
+        seed: u64,
+    ) -> Self {
+        Self::with_prefabs_and_support(
+            writer,
+            prefabs,
+            logic,
+            seed,
+            (SupportSettings::default(), &[]),
+        )
+    }
+
+    fn with_prefabs_and_support(
         mut writer: WorldWriter,
         prefabs: PrefabRegistry,
         mut logic: Box<dyn Logic>,
         seed: u64,
+        (params, anchors): (SupportSettings, &[CellCoord]),
     ) -> Self {
         let mut ops = OpLog::new();
         let next_seq = AtomicU32::new(0);
@@ -326,12 +348,17 @@ impl Server {
                 break;
             }
         }
-        let support = Support::default();
+        let mut anchors = anchors.to_vec();
+        anchors.sort_unstable();
+        anchors.dedup();
+        let support = Support { params, anchors };
+        let mut coarse_voxel_arrays_read = 0u64;
         let seq_spent = {
             let mut host = TickHost {
                 writer: &mut writer,
                 prefabs: &prefabs,
                 coarse: &mut coarse,
+                coarse_voxel_arrays_read: &mut coarse_voxel_arrays_read,
                 support: &support,
                 dynamics: None,
                 ops: &mut ops,
@@ -358,6 +385,7 @@ impl Server {
             init_error,
             prefabs,
             coarse,
+            coarse_voxel_arrays_read,
             coarse_cursor,
             coarse_removals_lost: false,
             support,
@@ -573,6 +601,7 @@ impl Server {
             writer: &mut self.writer,
             prefabs: &self.prefabs,
             coarse: &mut self.coarse,
+            coarse_voxel_arrays_read: &mut self.coarse_voxel_arrays_read,
             support: &self.support,
             dynamics,
             ops: &mut self.ops,
@@ -664,6 +693,33 @@ impl Server {
         max_tick: u64,
         dynamics: Option<Box<dyn Dynamics>>,
     ) -> Result<OpLog, ResimError> {
+        Self::resimulate_with_support(
+            writer,
+            logic,
+            seed,
+            prefabs,
+            ops,
+            inputs,
+            max_tick,
+            (SupportSettings::default(), &[]),
+            dynamics,
+        )
+    }
+
+    /// [`Server::resimulate_with_dynamics`] preserving custom [`SupportSettings`] and explicit
+    /// anchor cells configured via [`Server::set_support`] on the live session.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resimulate_with_support(
+        writer: WorldWriter,
+        logic: Box<dyn Logic>,
+        seed: u64,
+        prefabs: &PrefabRegistry,
+        ops: &OpLog,
+        inputs: &InputLog,
+        max_tick: u64,
+        support: (SupportSettings, &[CellCoord]),
+        dynamics: Option<Box<dyn Dynamics>>,
+    ) -> Result<OpLog, ResimError> {
         let logged = ops.entries();
         let entries = inputs.entries();
         // Each tick below takes the run of entries at its own tick from where the last one
@@ -686,7 +742,8 @@ impl Server {
         if let Some(tick) = last.filter(|&t| t > limit) {
             return Err(ResimError::TickLimit { tick, limit });
         }
-        let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
+        let mut server =
+            Self::with_prefabs_and_support(writer, prefabs.clone(), logic, seed, support);
         if let Some(d) = dynamics {
             server = server.with_dynamics(d);
         }
@@ -1044,6 +1101,46 @@ mod tests {
             assert_eq!(**g, *alone);
             assert_eq!(Message::decode(g).as_ref(), Ok(&msg));
         }
+    }
+
+    /// Diagonal capsule carve on a `3x3x3` 2-material `Brick::Full` world updates only
+    /// touched chunks, reading strictly fewer voxel arrays than `update_aabb` (`27` chunks).
+    #[test]
+    fn diagonal_capsule_carve_reads_only_touched_chunks_in_coarse_update() {
+        use svet_world::{ChunkExtent, EditOp, FIXED_ONE, FnSource, Material, MaterialTable, Mode};
+        let mut tbl = MaterialTable::new();
+        let (rock, dirt) = (
+            tbl.push(Material::named("rock")),
+            tbl.push(Material::named("dirt")),
+        );
+        let src = FnSource(
+            move |[x, y, z]: [i32; 3]| {
+                if (x + y + z) & 1 == 0 { rock } else { dirt }
+            },
+        );
+        let make = || World::generate(ChunkExtent::new([0; 3], [3; 3]), &src, &tbl);
+        let cap = EditOp::capsule(
+            Fixed3([8 * FIXED_ONE; 3]),
+            Fixed3([180 * FIXED_ONE; 3]),
+            2 * FIXED_ONE,
+            Mode::Carve,
+        );
+        let mut srv = Server::new(make().into_writer().0, Box::new(EchoLogic), 7);
+        srv.submit(Op::Edit(cap));
+        assert_eq!(srv.tick().applied, 1);
+        let (mut w, _) = make().into_writer();
+        let (mut tg, mut ag) = (CoarseGrid::build(w.world()), CoarseGrid::build(w.world()));
+        let res = w.apply(&cap).unwrap();
+        assert!(res.touched.len() < 27);
+        let t = tg.update_with_stats(w.world(), &res).1.voxel_arrays_read;
+        let a = ag
+            .update_aabb_with_stats(w.world(), res.aabb)
+            .1
+            .voxel_arrays_read;
+        assert!(a > 0);
+        assert_eq!(srv.coarse_voxel_arrays_read, t);
+        assert!(srv.coarse_voxel_arrays_read < a);
+        assert_eq!(*srv.coarse(), CoarseGrid::build(srv.world()));
     }
 }
 

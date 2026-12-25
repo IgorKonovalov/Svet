@@ -498,3 +498,77 @@ fn a_dropped_recycler_keeps_every_voice_buffer_on_the_mixer() {
         assert_eq!(m.voice_count(), 0, "every voice ended");
     }
 }
+
+/// Plan 0191 Phase 4: degenerate/non-finite `ReverbSettings` (`max_t60_s: 0.0` / `NaN`),
+/// `RoomTargets` (`t60_s: NaN`), `AcousticTargets` (`cutoff_hz: NaN` / negative), and `Tap`
+/// (`gain: NaN`) never panic on the real-time callback and never emit `NaN` or `Inf` samples.
+#[test]
+fn invalid_reverb_cutoff_and_tap_inputs_never_panic_or_nan_poison_callback() {
+    let mut m = Mixer::new(Hrtf::sadie2_d2(), 0.1);
+    let sound = tone(440.0, 0.3, RATE as usize);
+    m.apply(Command::Play(
+        VoiceId(1),
+        sound,
+        PlaySettings {
+            looping: true,
+            ..PlaySettings::at([10.0, 0.0, 0.0])
+        },
+    ));
+    // 1. `max_t60_s: 0.0` and `f32::NAN` must not panic `f32::clamp(0.05, max_t60_s)`.
+    m.apply(Command::SetMix(MixSettings {
+        reverb: ReverbSettings {
+            max_t60_s: 0.0,
+            hf_ratio: f32::NAN,
+            ..ReverbSettings::default()
+        },
+        ..MixSettings::default()
+    }));
+    m.apply(Command::SetRoom(RoomTargets {
+        t60_s: 2.0,
+        mean_free_path_m: 8.0,
+        energy: 0.5,
+    }));
+    let mut out = vec![0.0; 2 * BLOCK];
+    m.render(&mut out, BLOCK);
+    assert!(out.iter().all(|s| s.is_finite()), "zero max_t60_s output");
+
+    m.apply(Command::SetMix(MixSettings {
+        reverb: ReverbSettings {
+            max_t60_s: f32::NAN,
+            ..ReverbSettings::default()
+        },
+        ..MixSettings::default()
+    }));
+    m.apply(Command::SetRoom(RoomTargets {
+        t60_s: f32::NAN,
+        mean_free_path_m: f32::NAN,
+        energy: f32::INFINITY,
+    }));
+    m.render(&mut out, BLOCK);
+    assert!(out.iter().all(|s| s.is_finite()), "NaN room output");
+
+    // 2. `cutoff_hz: f32::NAN`, negative `cutoff_hz`, and `Tap { gain: f32::NAN }` never poison.
+    for cutoff in [f32::NAN, -500.0, 1000.0] {
+        let mut taps = [Tap::default(); MAX_TAPS];
+        taps[0] = Tap {
+            delay_frames: 32,
+            gain: f32::NAN,
+        };
+        m.apply(Command::SetAcoustics(
+            VoiceId(1),
+            AcousticTargets {
+                gain: 0.8,
+                cutoff_hz: cutoff,
+                taps,
+                send: 0.5,
+            },
+        ));
+        for _ in 0..4 {
+            m.render(&mut out, BLOCK);
+            assert!(
+                out.iter().all(|s| s.is_finite()),
+                "non-finite output after cutoff={cutoff}"
+            );
+        }
+    }
+}

@@ -146,7 +146,8 @@ fn the_room_course_hashes_to_the_pinned_constant() {
             feed_pose(&mut h, &p.mover.as_ref().expect("a mover").now);
         }
     }
-    assert_eq!(h.finish(), 0x7671_8431_50f9_6148, "the room course's hash");
+    // Re-pinned in Plan 0191 Phase 3: 3D `Brick::Full` `SolidBox` merging matches `Brick::Uniform` seamless floors.
+    assert_eq!(h.finish(), 0x6d70_60cd_e1c0_3801, "the room course's hash");
 }
 
 /// Done-when 2: over the same course no tick embeds a body, every walker's foot stays inside

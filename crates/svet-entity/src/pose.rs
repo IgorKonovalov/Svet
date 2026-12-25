@@ -179,15 +179,9 @@ impl Pose {
         Ok(ComposedPose { model, frames })
     }
 
-    /// Every part's placement, parents before children. The pose must fit the model.
-    pub(crate) fn frames(&self, model: &Model) -> Vec<PartFrame> {
-        let mut frames = Vec::with_capacity(model.parts().len());
-        self.frames_into(model, &mut frames);
-        frames
-    }
-
-    /// [`Pose::frames`] into `frames`, cleared first.
-    fn frames_into(&self, model: &Model, frames: &mut Vec<PartFrame>) {
+    /// Writes every part's composed placement into `frames` (cleared first), parents before
+    /// children. The pose must fit the model.
+    pub(crate) fn frames_into(&self, model: &Model, frames: &mut Vec<PartFrame>) {
         frames.clear();
         let root_q = self.root_q.normalized();
         let root = PartFrame {

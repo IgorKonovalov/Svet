@@ -85,13 +85,13 @@ pub(crate) fn reduce_structural_cells(
     }
 }
 
-/// Reduces one `FullBrick` (`sfb`, clipped to `src_len` voxels per axis) into octant `oct`
+/// Reduces one packed brick (`sfb`, clipped to `src_len` voxels per axis) into octant `oct`
 /// (`4^3` cells) of destination brick `fb`, reporting every reduced cell through `note`.
 fn reduce_full_octant(
-    sfb: &super::FullBrick,
+    sfb: super::FullBrickRef<'_>,
     src_len: [u32; 3],
     oct: [u32; 3],
-    fb: &mut super::FullBrick,
+    fb: &mut super::RawBrick,
     note: &mut impl FnMut((MaterialId, bool)),
 ) {
     let e = PREFAB_BRICK_EDGE;
@@ -99,9 +99,9 @@ fn reduce_full_octant(
     for lz in 0..dst_len[2] {
         let sz0 = lz * 2;
         let has_z1 = sz0 + 1 < src_len[2];
-        let m0 = sfb.mask[sz0 as usize];
+        let m0 = sfb.mask_word(sz0 as usize);
         let m1 = if has_z1 {
-            sfb.mask[(sz0 + 1) as usize]
+            sfb.mask_word((sz0 + 1) as usize)
         } else {
             0
         };
@@ -122,19 +122,18 @@ fn reduce_full_octant(
                 let mut air_written = 0usize;
                 let mut unwritten = 0usize;
                 for dz_i in 0..=u32::from(has_z1) {
-                    let sz = sz0 + dz_i;
-                    let zmask = sfb.mask[sz as usize];
-                    let zrow = sz * 64;
+                    let sz = (sz0 + dz_i) as usize;
+                    let zmask = sfb.mask_word(sz);
                     for dy_i in 0..=u32::from(has_y1) {
                         let sy = sy0 + dy_i;
                         let yshift = sy * 8;
                         for dx_i in 0..=u32::from(has_x1) {
                             let sx = sx0 + dx_i;
-                            let bit = yshift + sx;
+                            let bit = (yshift + sx) as usize;
                             if (zmask >> bit) & 1 == 0 {
                                 unwritten += 1;
                             } else {
-                                let m = sfb.voxels[(zrow + bit) as usize];
+                                let m = sfb.material_at(sz, bit);
                                 if m != AIR {
                                     solids[solid_n] = m;
                                     solid_n += 1;
@@ -170,9 +169,10 @@ fn downsample_structural(src: &Prefab) -> Prefab {
     let dst_grid = dst_size.map(|s| s.div_ceil(PREFAB_BRICK_EDGE));
     let n = dst_grid.iter().map(|&g| g as usize).product::<usize>();
     let mut bricks = Vec::with_capacity(n);
-    let mut full = Vec::new();
+    let mut full_words = Vec::new();
+    let mut full_count = 0usize;
     let e = PREFAB_BRICK_EDGE;
-    let mut fb = super::FullBrick {
+    let mut fb = super::RawBrick {
         voxels: [AIR; 512],
         mask: [0; 8],
     };
@@ -266,13 +266,14 @@ fn downsample_structural(src: &Prefab) -> Prefab {
                     let (m, w) = first.expect("a brick of the grid holds a cell");
                     bricks.push(super::uniform_word(m, w));
                 } else {
-                    bricks.push(super::FULL | full.len() as u32);
-                    full.push(fb.clone());
+                    let off = super::encode_full_brick(&fb, &mut full_words);
+                    bricks.push(super::FULL | off);
+                    full_count += 1;
                 }
             }
         }
     }
-    super::Prefab::from_parts(dst_size, dst_grid, bricks, full)
+    super::Prefab::from_parts(dst_size, dst_grid, bricks, full_words, full_count)
 }
 
 /// Structural coarse mip levels `1..=3` of `p` in `p`'s local frame: level `n` covers `2^n`

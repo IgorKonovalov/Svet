@@ -26,6 +26,9 @@
 //! assert_eq!(prefab.get([0, 0, 0]), Some(3));
 //! assert_eq!(prefab.get([1, 0, 0]), Some(0), "index 0 maps to air");
 //! ```
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 mod map;
 mod materials;

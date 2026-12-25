@@ -784,3 +784,44 @@ fn raycast_passes_through_liquid_while_trace_materials_reports_water_run() {
     assert_eq!(runs[2].material, sand);
     assert!(runs[1].t1 > runs[1].t0);
 }
+
+/// Plan 0191 Phase 2: `World::solid_gradient` ignores `MaterialFlags::LIQUID` in both
+/// `Brick::Uniform` and `Brick::Full` shoreline bricks so water over a solid bed never cancels
+/// out the solid bed's surface normal.
+#[test]
+fn solid_gradient_ignores_liquid_above_solid_bed() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material::named("stone"));
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+
+    // Dry reference: stone for z < 12, air for z >= 12.
+    let dry = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| if z < 12 { stone } else { AIR }),
+        &table,
+    );
+    // Flooded: stone for z < 12, water for 12 <= z < 32 (spans mixed Brick::Full at z=8..16
+    // AND Brick::Uniform(water) at z=16..32).
+    let wet = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| {
+            if z < 12 {
+                stone
+            } else if z < 32 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    // At the underwater stone surface (z = 12) and at the water surface (z = 32), `wet` must
+    // match `dry` exactly (pure +Z normal at z = 12, zero gradient at water surface z = 32).
+    assert_eq!(
+        wet.solid_gradient([24, 24, 12], 3).unwrap(),
+        dry.solid_gradient([24, 24, 12], 3).unwrap()
+    );
+    assert_eq!(wet.solid_gradient([24, 24, 12], 3).unwrap(), [0, 0, 147]);
+    assert_eq!(wet.solid_gradient([24, 24, 32], 3).unwrap(), [0, 0, 0]);
+}

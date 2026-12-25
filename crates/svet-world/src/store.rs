@@ -127,6 +127,17 @@ impl ChunkStore {
         self.feed.edited(coord, bricks);
     }
 
+    /// Notes a pending-placement mutation in the lock-free change generation counter.
+    pub(crate) fn note_pending_write(&self) {
+        self.feed.bump_external();
+    }
+
+    /// Lock-free monotonic counter incremented on every residency change, chunk edit, and
+    /// pending-placement write.
+    pub fn change_generation(&self) -> u64 {
+        self.feed.generation()
+    }
+
     /// The chunk at `coord`, if resident.
     pub fn get(&self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
         read(&self.chunks).get(&coord).cloned()
@@ -258,7 +269,11 @@ impl StoreWriteGuard<'_> {
     /// `Full` until its mips arrive (`Lod`) or the streamer drops it (`Gone`), so a reader keeps
     /// the full chunk it holds meanwhile.
     pub(crate) fn take(&mut self, coord: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
-        self.map.remove(&coord)
+        let removed = self.map.remove(&coord);
+        if removed.is_some() {
+            self.feed.bump_external();
+        }
+        removed
     }
 
     /// Whether the map holds chunk `coord`.
@@ -614,6 +629,12 @@ impl World {
     /// The change index's and the edit ring's size.
     pub fn feed_stats(&self) -> FeedStats {
         self.store.feed.stats()
+    }
+
+    /// Lock-free monotonic counter incremented on every store residency change, chunk edit,
+    /// and pending-placement write. Takes no mutex and never saturates at the feed ring cap.
+    pub fn change_generation(&self) -> u64 {
+        self.store.change_generation()
     }
 
     /// This world with `caps` in place of [`FeedCaps::DEFAULT`]; entries past the new caps are

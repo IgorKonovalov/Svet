@@ -15,6 +15,9 @@
 //! read `tick × frame_ns`, its random streams restart from the seed and the tick, it has no
 //! filesystem, environment or network, its NaNs are canonical, and each call runs on a fuel
 //! budget under a memory cap ([`WasmConfig`]).
+// A HashMap or HashSet iterates in a per-process random order; an iteration whose order
+// reaches a result breaks determinism. Each allowed site sorts or folds order-free.
+#![deny(clippy::iter_over_hash_type)]
 
 #[cfg(feature = "guest")]
 pub mod guest;

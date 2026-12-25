@@ -62,6 +62,8 @@ pub struct RigidBody {
     pub sleeping: bool,
     /// Consecutive ticks below sleep velocity thresholds.
     pub sleep_ticks: u16,
+    /// Cached `Q30` rotation matrix corresponding to `rot_q30` (updated on spawn and integration).
+    pub(crate) rot_mat: Mat3Q30,
 }
 
 impl RigidBody {
@@ -93,6 +95,7 @@ impl RigidBody {
             prefab_id,
             sleeping: false,
             sleep_ticks: 0,
+            rot_mat: quat_q30_matrix(rot_q30),
         }
     }
 
@@ -102,8 +105,9 @@ impl RigidBody {
     }
 
     /// Current `Q30` rotation matrix (`R`).
+    #[inline]
     pub fn rotation_matrix(&self) -> Mat3Q30 {
-        quat_q30_matrix(self.rot_q30)
+        self.rot_mat
     }
 
     /// Tight world-space AABB `[min, max]` in `Fixed3`.
@@ -111,11 +115,11 @@ impl RigidBody {
         if self.boxes.is_empty() {
             return (self.pos.0, self.pos.0);
         }
-        let rot = self.rotation_matrix();
+        let rot = &self.rot_mat;
         let mut lo = [i64::MAX; 3];
         let mut hi = [i64::MIN; 3];
         for &lb in &self.boxes {
-            let (blo, bhi) = Obb::from_local(self.pos, &rot, lb).world_aabb();
+            let (blo, bhi) = Obb::from_local(self.pos, rot, lb).world_aabb();
             for k in 0..3 {
                 lo[k] = lo[k].min(blo[k]);
                 hi[k] = hi[k].max(bhi[k]);
@@ -193,7 +197,8 @@ pub struct SolverStats {
     pub contacts_solved: usize,
 }
 
-/// Precomputed solver state for one body during a tick.
+/// Precomputed solver state for one active body during a tick.
+#[derive(Clone, Debug)]
 pub(crate) struct BodyWork {
     pub inv_i_world: Tensor3,
     pub lin_hi: [i64; 3],
@@ -202,12 +207,19 @@ pub(crate) struct BodyWork {
     pub pseudo_ang: [i32; 3],
 }
 
+/// Reusable `O(active)` scratch buffers for [`solve_manifolds_active`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SolverScratch {
+    work: Vec<BodyWork>,
+    prepared: Vec<PreparedManifold>,
+}
+
 /// Shift reducing `inv_I * (r x dir)` from `2^72` to `2^48` so precomputed angular impulse
 /// factors fit in `i64` and multiply cleanly with `delta_j` in `i128`.
 const ANG_JACOBIAN_SHIFT: u32 = 24;
 
 /// Precomputed per-contact-point constraint row for velocity and split-impulse solves.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct PreparedPoint {
     r_a: [i64; 3],
     r_b: [i64; 3],
@@ -223,6 +235,7 @@ struct PreparedPoint {
 }
 
 /// Precomputed constraint data for one manifold.
+#[derive(Clone, Debug)]
 struct PreparedManifold {
     manifold_idx: usize,
     idx_a: Option<usize>,
@@ -397,76 +410,96 @@ pub(crate) fn solve_manifolds(
     pairs: &[(Option<usize>, usize)],
     settings: &SolverSettings,
 ) -> usize {
-    let mut work: Vec<BodyWork> = bodies
-        .iter()
-        .map(|b| {
-            let rot = b.rotation_matrix();
-            let inv_i_world = if b.sleeping || b.inv_mass == 0 {
-                [[0; 3]; 3]
-            } else {
-                world_inv_inertia(&rot, &b.inv_inertia_local)
-            };
-            BodyWork {
-                inv_i_world,
-                lin_hi: b.lin_vel.0.map(|v| v << VEL_SUB_SHIFT),
-                ang: b.ang_vel,
-                pseudo_lin_hi: [0; 3],
-                pseudo_ang: [0; 3],
-            }
-        })
-        .collect();
+    let active: Vec<usize> = (0..bodies.len()).collect();
+    let mut scratch = SolverScratch::default();
+    solve_manifolds_active(bodies, &active, manifolds, pairs, settings, &mut scratch)
+}
 
-    let mut prepared: Vec<PreparedManifold> = Vec::with_capacity(manifolds.len());
+/// `O(active)` solver entry point: `active` lists indices into `bodies`, and `active_pairs`
+/// indexes `0..active.len()`. Sleeping bodies are never touched.
+pub(crate) fn solve_manifolds_active(
+    bodies: &mut [RigidBody],
+    active: &[usize],
+    manifolds: &mut [Manifold],
+    active_pairs: &[(Option<usize>, usize)],
+    settings: &SolverSettings,
+    scratch: &mut SolverScratch,
+) -> usize {
+    scratch.work.clear();
+    scratch
+        .work
+        .reserve(active.len().saturating_sub(scratch.work.capacity()));
+    for &bi in active {
+        let b = &bodies[bi];
+        let inv_i_world = if b.sleeping || b.inv_mass == 0 {
+            [[0; 3]; 3]
+        } else {
+            world_inv_inertia(&b.rot_mat, &b.inv_inertia_local)
+        };
+        scratch.work.push(BodyWork {
+            inv_i_world,
+            lin_hi: b.lin_vel.0.map(|v| v << VEL_SUB_SHIFT),
+            ang: b.ang_vel,
+            pseudo_lin_hi: [0; 3],
+            pseudo_ang: [0; 3],
+        });
+    }
+
+    scratch.prepared.clear();
     let mut contacts_solved = 0usize;
-    for (manifold_idx, (m, &(idx_a, idx_b))) in manifolds.iter().zip(pairs.iter()).enumerate() {
+    for (manifold_idx, (m, &(slot_a, slot_b))) in
+        manifolds.iter().zip(active_pairs.iter()).enumerate()
+    {
         if m.len == 0 {
             continue;
         }
         contacts_solved += m.len;
-        prepared.push(prepare_manifold(
+        scratch.prepared.push(prepare_manifold(
             manifold_idx,
             bodies,
-            &work,
+            active,
+            &scratch.work,
             m,
-            idx_a,
-            idx_b,
+            slot_a,
+            slot_b,
             settings,
         ));
     }
 
     // 1. Warm start from cached normal & tangent impulses.
-    for pm in &prepared {
+    for pm in &scratch.prepared {
         let m = &manifolds[pm.manifold_idx];
         for pi in 0..pm.len {
             let c = &m.points[pi];
             if c.normal_impulse != 0 {
-                pm.apply_axis(&mut work, pi, 0, c.normal_impulse, false);
+                pm.apply_axis(&mut scratch.work, pi, 0, c.normal_impulse, false);
             }
             if c.tangent_impulse[0] != 0 {
-                pm.apply_axis(&mut work, pi, 1, c.tangent_impulse[0], false);
+                pm.apply_axis(&mut scratch.work, pi, 1, c.tangent_impulse[0], false);
             }
             if c.tangent_impulse[1] != 0 {
-                pm.apply_axis(&mut work, pi, 2, c.tangent_impulse[1], false);
+                pm.apply_axis(&mut scratch.work, pi, 2, c.tangent_impulse[1], false);
             }
         }
     }
 
     // 2. Velocity Sequential Impulses iterations.
     for _ in 0..settings.velocity_iterations {
-        for pm in &prepared {
-            solve_velocity_manifold(&mut work, pm, &mut manifolds[pm.manifold_idx]);
+        for pm in &scratch.prepared {
+            solve_velocity_manifold(&mut scratch.work, pm, &mut manifolds[pm.manifold_idx]);
         }
     }
 
     // 3. Split-impulse position stabilization iterations (zero energy injection into lin/ang vel).
     for _ in 0..settings.position_iterations {
-        for pm in &mut prepared {
-            solve_position_manifold(&mut work, pm);
+        for pm in &mut scratch.prepared {
+            solve_position_manifold(&mut scratch.work, pm);
         }
     }
 
-    // 4. Write solved velocities back and integrate positions/orientations.
-    for (b, w) in bodies.iter_mut().zip(work.iter()) {
+    // 4. Write solved velocities back and integrate positions/orientations (refreshing rot_mat).
+    for (&bi, w) in active.iter().zip(scratch.work.iter()) {
+        let b = &mut bodies[bi];
         if b.sleeping {
             continue;
         }
@@ -485,28 +518,33 @@ pub(crate) fn solve_manifolds(
                 .clamp(-2 * ANG_ONE, 2 * ANG_ONE) as i32
         });
         b.rot_q30 = integrate_quat_q30(b.rot_q30, total_ang);
+        b.rot_mat = quat_q30_matrix(b.rot_q30);
     }
 
     contacts_solved
 }
 
 /// Precomputes tangent basis, effective masses (with `<= 16:1` mass ratio clamp), and biases.
+#[allow(clippy::too_many_arguments)]
 fn prepare_manifold(
     manifold_idx: usize,
     bodies: &[RigidBody],
+    active: &[usize],
     work: &[BodyWork],
     m: &Manifold,
-    idx_a: Option<usize>,
-    idx_b: usize,
+    slot_a: Option<usize>,
+    slot_b: usize,
     settings: &SolverSettings,
 ) -> PreparedManifold {
     let (t1, t2) = tangent_basis(m.normal);
-    let (raw_im_a, raw_ii_a) = match idx_a {
-        Some(ia) if !bodies[ia].sleeping => (bodies[ia].inv_mass, work[ia].inv_i_world),
+    let body_a = slot_a.map(|sa| &bodies[active[sa]]);
+    let body_b = &bodies[active[slot_b]];
+    let (raw_im_a, raw_ii_a) = match (slot_a, body_a) {
+        (Some(sa), Some(ba)) if !ba.sleeping => (ba.inv_mass, work[sa].inv_i_world),
         _ => (0, [[0; 3]; 3]),
     };
-    let (raw_im_b, raw_ii_b) = if !bodies[idx_b].sleeping {
-        (bodies[idx_b].inv_mass, work[idx_b].inv_i_world)
+    let (raw_im_b, raw_ii_b) = if !body_b.sleeping {
+        (body_b.inv_mass, work[slot_b].inv_i_world)
     } else {
         (0, [[0; 3]; 3])
     };
@@ -535,11 +573,11 @@ fn prepare_manifold(
     };
     let mut points = [dummy, dummy, dummy, dummy];
     for (pt_slot, c) in points.iter_mut().zip(m.points.iter()).take(m.len) {
-        let r_a = match idx_a {
-            Some(ia) => [0, 1, 2].map(|k| c.point.0[k] - bodies[ia].pos.0[k]),
+        let r_a = match body_a {
+            Some(ba) => [0, 1, 2].map(|k| c.point.0[k] - ba.pos.0[k]),
             None => [0; 3],
         };
-        let r_b = [0, 1, 2].map(|k| c.point.0[k] - bodies[idx_b].pos.0[k]);
+        let r_b = [0, 1, 2].map(|k| c.point.0[k] - body_b.pos.0[k]);
         let mut ang_a = [[0i64; 3]; 3];
         let mut ang_b = [[0i64; 3]; 3];
         let mut eff_m = [0i128; 3];
@@ -551,7 +589,7 @@ fn prepare_manifold(
             eff_m[axis_i] = mul_pow2_div_round(1, eff_shift, k_val);
         }
 
-        let v_rel = rel_vel_work(work, idx_a, idx_b, r_a, r_b);
+        let v_rel = rel_vel_work(work, slot_a, slot_b, r_a, r_b);
         let v_n = shr_round(dot64(v_rel, m.normal), Q30_SHIFT) as i64;
         let rest_thresh_hi = settings.restitution_threshold << VEL_SUB_SHIFT;
         let restitution_bias = if v_n < -rest_thresh_hi {
@@ -580,8 +618,8 @@ fn prepare_manifold(
 
     PreparedManifold {
         manifold_idx,
-        idx_a,
-        idx_b,
+        idx_a: slot_a,
+        idx_b: slot_b,
         axes,
         lin_a,
         lin_b,

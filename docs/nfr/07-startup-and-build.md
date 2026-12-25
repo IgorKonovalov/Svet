@@ -766,3 +766,15 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 - **Discrete GPU gate ([ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md),
   2026-12-25):** RADV RENOIR startup/jump timing gates are retired alongside §2's iGPU frame-time
   gate; historical RENOIR numbers above remain preserved for reference.
+
+## Parallel `ci-cheap.mjs` Node gates ([Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)) and `Fsr2::new` ([Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md))
+
+- **Cheap Node gate block (`054c9a2c` / `b6d5a0b3`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
+  2026-12-25; [`docs/plans/logs/0189.md`](../plans/logs/0189.md)):** single-pass lexing in
+  `check-spelling.mjs` (`4.04 -> 1.23 s`, `--self-test` `4.04 -> 0.15 s`), `check-test-clocks.mjs`
+  (`--self-test` `1.96 -> 0.08 s`) and 8-way parallel `ci-cheap.mjs` cut the 20-step Node gate
+  block to **`2.20 s`** (`< 2.5 s` bar **met**), while `svet-tester` dropped `flythrough`,
+  `svet-audio` and `gilrs` from its dependency tree.
+- **Parallel `Fsr2::new` pipeline compilation (`4751e6f4`, 2026-12-25):** `Fsr2::new` compiles all
+  8 FSR 2 compute pipelines concurrently via `frame::run_jobs`, and `PASSES.len()` dropped `23 -> 19`
+  with `sun_half.wgsl` retired.

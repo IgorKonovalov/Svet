@@ -630,9 +630,10 @@ fn fnv(bytes: &[u8]) -> u64 {
     h
 }
 
-/// Plan 0083 Phase 3 done-when 2: a 64³ all-rock prefab is 512 one-word bricks, under 4 KB;
-/// with one odd voxel per brick it is 512 stored bricks, about 512 x 1088 B; `get` agrees with
-/// the dense form on 10 000 seeded coordinates of a seeded 24³ prefab under every `Rot`.
+/// Plan 0083 Phase 3 done-when 2 (updated in Plan 0191 Phase 1 for palette bit-planes): a 64³
+/// all-rock prefab is 512 one-word bricks, under 4 KB; with one odd voxel per brick it is 512
+/// two-material `Plane1` bricks (~512 x 136 B); `get` agrees with the dense form on 10 000 seeded
+/// coordinates of a seeded 24³ prefab under every `Rot`.
 #[test]
 fn a_uniform_brick_is_one_word() {
     let rock = Prefab::new([64; 3], vec![1; 64 * 64 * 64], None);
@@ -644,8 +645,8 @@ fn a_uniform_brick_is_one_word() {
     assert_eq!(odd.brick_counts(), (0, 512));
     let b = odd.bytes();
     assert!(
-        (512 * 1088..512 * 1088 + 4096).contains(&b),
-        "{b} B against 512 x 1088 = 557 056"
+        (512 * 136..512 * 136 + 4096).contains(&b),
+        "{b} B against 512 x 136 = 69 632"
     );
 
     // A seeded 24³ prefab, dense, against its brick form turned by every rotation.
@@ -923,8 +924,8 @@ fn stamped_source_shares_arc_prefab_across_thousand_rotated_placements() {
     }));
     assert_eq!(prefab.brick_counts(), (0, 512));
     assert!(
-        prefab.bytes() > 500_000,
-        "one 64^3 full-brick prefab is > 500 KiB: {} B",
+        prefab.bytes() > 64_000 && prefab.bytes() < 80_000,
+        "one 64^3 2-to-3 material full-brick prefab is ~70 KiB packed: {} B",
         prefab.bytes()
     );
 
@@ -1222,4 +1223,103 @@ fn thin_roof_and_battlements_stay_solid_across_clip_levels() {
             "level {level}: coarse_halo must call base.chunk 0 times"
         );
     }
+}
+
+/// Plan 0191 Phase 1: all five palette bit-plane classes (`Mask`, `Plane1`, `Plane2`, `Plane4`,
+/// `Wide`) round-trip through `get`, `for_each_written`, `id`, and format-3 `encode`/`decode`,
+/// including explicitly written `AIR` beside unwritten cells.
+#[test]
+fn packed_prefab_classes_round_trip_and_shrink_memory() {
+    let base = size_of::<Prefab>() + size_of::<u32>();
+    let cases: &[(usize, usize)] = &[
+        (1, 72),
+        (2, 136),
+        (3, 208),
+        (4, 208),
+        (5, 360),
+        (16, 360),
+        (17, 1096),
+        (25, 1096),
+    ];
+    for &(distinct, expected_payload) in cases {
+        // Leave cell [7, 7, 7] unwritten so even distinct == 1 is a non-uniform brick, and start
+        // material ids at `AIR` (0) so written air is exercised in every class.
+        let p = Prefab::from_fn([8, 8, 8], |[x, y, z]| {
+            if [x, y, z] == [7, 7, 7] {
+                return None;
+            }
+            let idx = (x + 8 * (y + 8 * z)) as usize;
+            Some((idx % distinct) as MaterialId)
+        });
+        assert_eq!(p.brick_counts(), (0, 1), "distinct={distinct}");
+        assert_eq!(
+            p.bytes(),
+            base + expected_payload,
+            "distinct={distinct} packed payload bytes"
+        );
+        let mut visited = 0usize;
+        p.for_each_written(|l, m| {
+            assert_ne!(l, [7, 7, 7]);
+            let idx = (l[0] + 8 * (l[1] + 8 * l[2])) as usize;
+            assert_eq!(m, (idx % distinct) as MaterialId);
+            assert_eq!(p.get(l.map(|v| v as i32)), Some(m));
+            visited += 1;
+        });
+        assert_eq!(visited, 511);
+        assert_eq!(p.get([7, 7, 7]), None);
+
+        // Wire round-trip through format 3 `LogFile` prefab table preserves equality and id.
+        let mut wire = Vec::new();
+        p.encode(&mut wire);
+        assert_eq!(wire.len(), p.encoded_len());
+        let mut reg = PrefabRegistry::new();
+        let id = reg.register(Arc::new(p.clone())).unwrap();
+        let file = LogFile {
+            seed: 0,
+            source_version: 1,
+            extent: ChunkExtent::new([0; 3], [0; 3]),
+            ops: OpLog::new(),
+            inputs: InputLog::new(),
+            prefabs: reg,
+            materials: Vec::new(),
+        };
+        let decoded = LogFile::decode(&file.encode()).unwrap();
+        let got = decoded.prefabs.get(id).unwrap();
+        assert_eq!(got.as_ref(), &p);
+        assert_eq!(got.id(), id);
+    }
+}
+
+/// Plan 0191 Phase 1: `World::change_generation()` increments monotonically past the 4,096-entry
+/// change-feed ring cap and on pending-placement writes.
+#[test]
+fn change_generation_increments_monotonically_past_feed_ring_cap() {
+    let (mut writer, _residency) = solid3_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut prev = world.change_generation();
+    assert!(prev > 0);
+
+    // Alternate carving and filling a single voxel 4,150 times so `feed.ring` saturates at 4096.
+    let center = Fixed3([10 * FIXED_ONE, 10 * FIXED_ONE, 10 * FIXED_ONE]);
+    let carve = EditOp::sphere(center, FIXED_ONE, Mode::Carve);
+    let fill = EditOp::sphere(center, FIXED_ONE, Mode::Fill(3));
+    for i in 0..4_150u32 {
+        let op = if i % 2 == 0 { &carve } else { &fill };
+        let r = writer.apply(op).unwrap();
+        assert!(!r.touched.is_empty());
+        let g = world.change_generation();
+        assert!(g > prev, "iteration {i}: {g} must exceed {prev}");
+        prev = g;
+    }
+    assert_eq!(
+        world.feed_stats().ring,
+        svet_world::layout::FeedCaps::DEFAULT.ring
+    );
+
+    // Pending placement outside residency also advances `change_generation()`.
+    let before_pending = world.change_generation();
+    writer
+        .stamp(&Prefab::vault(16, 4), [120, -8, 0], Rot::IDENTITY)
+        .unwrap();
+    assert!(world.change_generation() > before_pending);
 }

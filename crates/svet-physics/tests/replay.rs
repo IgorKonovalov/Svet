@@ -274,8 +274,9 @@ fn eight_seeded_runs_replay_and_sync_bit_identically() {
         batch.write(&ch.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, LOG_FORMAT 4).
-    assert_eq!(batch_hash, 0xc658_2b30_5c3d_4c36);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, bumped to
+    // LOG_FORMAT 5 in Plan 0191 Phase 2 — voxel_hash, body_hash and op bytes unchanged).
+    assert_eq!(batch_hash, 0x2a18_c112_61ba_9d99);
 }
 
 /// Detaching a shoreline cell containing both solid rock/wood and `MaterialFlags::LIQUID`
@@ -600,4 +601,138 @@ fn detach_split_brick_preserves_anchored_stump_and_liquid_and_conserves_census()
         end_z < start_z - 2 * FIXED_ONE,
         "detached body should fall onto stump: start_z={start_z} end_z={end_z}"
     );
+}
+
+/// Plan 0191 Phase 2: format-5 `LogFile` round-trips appended custom-density/friction/restitution
+/// materials alongside `SpawnBody`/`BodyStep`/`Settle`, and replays bit-identically via both
+/// `LogFile::replay` and `WorldWriter::replay_file_with_dynamics`.
+#[test]
+fn format_5_custom_physics_materials_round_trip_and_replay_via_both_entry_points() {
+    let make_base = || {
+        let mut table = MaterialTable::new();
+        let floor = table.push(Material {
+            density: 2500,
+            friction: 180,
+            restitution: 10,
+            ..Material::named("floor")
+        });
+        let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+        World::generate(
+            extent,
+            &FnSource(move |[_, _, z]: [i32; 3]| if z < 8 { floor } else { AIR }),
+            &table,
+        )
+    };
+
+    let heavy = Material {
+        density: 7800,
+        friction: 220,
+        restitution: 95,
+        strength: 5000,
+        debris: 1,
+        ..Material::named("iron")
+    };
+    let (mut writer, _r) = make_base().into_writer();
+    let ids = writer
+        .append_materials(std::slice::from_ref(&heavy))
+        .unwrap();
+    let iron = ids[0];
+    assert_eq!(iron, 2);
+
+    let prop = Arc::new(Prefab::uniform([4, 4, 4], iron));
+    let mut prefabs = PrefabRegistry::new();
+    let pid = prefabs.register(prop).unwrap();
+
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let mut log = OpLog::new();
+    let ops = [
+        Op::SpawnBody {
+            prefab: pid,
+            kind: 0,
+            pos: Fixed3([24 * FIXED_ONE, 24 * FIXED_ONE, 14 * FIXED_ONE]),
+            rot_q30: QUAT_Q30_IDENTITY,
+            lin_vel: Fixed3([120, 0, 0]),
+            ang_vel: [0, 2048, 0],
+        },
+        Op::BodyStep { ticks: 20 },
+        Op::Settle { body_id: 1 },
+    ];
+    for (tick, op) in ops.iter().enumerate() {
+        log.push(tick as u64, op.clone());
+        op.apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+            .expect("live op succeeds");
+    }
+    let live_voxel_hash = writer.world().voxel_hash();
+    let live_body_hash = bw.state_hash();
+
+    let file = LogFile {
+        seed: 99,
+        source_version: 1,
+        extent: ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        prefabs: prefabs.subset(log.prefab_ids()),
+        ops: log,
+        inputs: InputLog::new(),
+        materials: writer.world().appended_materials(),
+    };
+    let bytes = file.encode();
+    let decoded = LogFile::decode(&bytes).expect("format-5 file decodes");
+    assert_eq!(decoded.materials, vec![heavy.clone()]);
+
+    // Replay entry point 1: `LogFile::replay`.
+    let (mut w1, _r1) = make_base().into_writer();
+    let mut bw1 = BodyWorld::new(SolverSettings::default());
+    for res in decoded.replay(&mut w1, Some(&mut bw1)) {
+        res.expect("LogFile::replay op succeeds");
+    }
+    assert_eq!(w1.world().materials().get(iron), Some(&heavy));
+    assert_eq!(w1.world().voxel_hash(), live_voxel_hash);
+    assert_eq!(bw1.state_hash(), live_body_hash);
+
+    // Replay entry point 2: `WorldWriter::replay_file_with_dynamics`.
+    let (mut w2, _r2) = make_base().into_writer();
+    let mut bw2 = BodyWorld::new(SolverSettings::default());
+    let results2 = w2
+        .replay_file_with_dynamics(&decoded, &mut bw2)
+        .expect("replay_file_with_dynamics appends materials");
+    for res in results2 {
+        res.expect("replay_file_with_dynamics op succeeds");
+    }
+    assert_eq!(w2.world().materials().get(iron), Some(&heavy));
+    assert_eq!(w2.world().voxel_hash(), live_voxel_hash);
+    assert_eq!(bw2.state_hash(), live_body_hash);
+}
+
+/// Plan 0191 Phase 3: M3 boundary fixes (`integrate_quat_q30` at `i32::MAX`, `wake_region` at
+/// `i32::MAX`, and `OpResult::Settle::edit_result().changed_from` invariant).
+#[test]
+fn boundary_fixes_quat_overflow_wake_region_max_and_settle_changed_from() {
+    // 1. Extreme `ang_vel` at `i32::MAX` substeps cleanly without `i128` overflow and stays unit.
+    let q = svet_physics::integrate_quat_q30(QUAT_Q30_IDENTITY, [i32::MAX, -i32::MAX, 0]);
+    let norm2: i128 = q.iter().map(|&c| i128::from(c) * i128::from(c)).sum();
+    let one2 = i128::from(svet_physics::Q30_ONE) * i128::from(svet_physics::Q30_ONE);
+    assert!(
+        (norm2 - one2).abs() < (one2 / 1_000_000),
+        "integrated extreme quat not unit: q={q:?} norm2={norm2}"
+    );
+
+    // 2. `wake_region` at `i32::MAX` does not overflow `v + 1` in `i32`.
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    bw.wake_region(
+        VoxelCoord([0, 0, 0]),
+        VoxelCoord([i32::MAX, i32::MAX, i32::MAX]),
+    );
+
+    // 3. `OpResult::Settle::edit_result()` populates `changed_from = [(AIR, total_placed)]`.
+    let settle_res = OpResult::Settle(svet_world::SettleResult {
+        body_id: 1,
+        placed: vec![(2, 10), (3, 5)],
+        gained: vec![],
+        lost: vec![],
+        touched: vec![svet_world::ChunkCoord([0, 0, 0])],
+        aabb: Some((VoxelCoord([0, 0, 0]), VoxelCoord([3, 3, 3]))),
+    });
+    let er = settle_res.edit_result();
+    assert_eq!(er.changed_from, vec![(AIR, 15)]);
+    assert_eq!(er.touched, vec![svet_world::ChunkCoord([0, 0, 0])]);
+    assert!(er.aabb.is_some());
 }

@@ -437,3 +437,76 @@ fn idle_ticks_amortize_streamed_coarse_sync() {
     server.tick();
     assert_eq!(*server.coarse(), CoarseGrid::build(server.world()));
 }
+
+/// Plan 0191 Phase 4: a diagonal capsule carve on `Server` updates only touched chunks via
+/// `CoarseGrid::update(&r.edit_result())` (keeping `Server::coarse()` exact), and
+/// `Server::resimulate_with_support` preserves custom `SupportSettings` and anchors.
+#[test]
+fn diagonal_capsule_updates_coarse_and_resimulate_preserves_support() {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let extent = ChunkExtent::new([0, 0, 0], [3, 3, 3]);
+    let make_world = || World::generate(extent, &UniformSource(rock), &table);
+    let (writer, _r) = make_world().into_writer();
+    let mut server = Server::new(writer, Box::new(NoLogic), 7);
+
+    // Diagonal capsule spanning 3 chunks along X, Y, Z.
+    let cap = EditOp::capsule(
+        Fixed3([8 * FIXED_ONE, 8 * FIXED_ONE, 8 * FIXED_ONE]),
+        Fixed3([180 * FIXED_ONE, 180 * FIXED_ONE, 180 * FIXED_ONE]),
+        2 * FIXED_ONE,
+        Mode::Carve,
+    );
+    server.submit(Op::Edit(cap));
+    let report = server.tick();
+    assert_eq!(report.applied, 1);
+    assert_eq!(*server.coarse(), CoarseGrid::build(server.world()));
+
+    // Verify `resimulate_with_support` passes custom `SupportSettings` and explicit anchors to
+    // logic during replay.
+    struct SupportCheckLogic;
+    impl Logic for SupportCheckLogic {
+        fn init(&mut self, _host: &mut dyn Host, _seed: u64) {}
+
+        fn tick(&mut self, host: &mut dyn Host, tick: u64, _inputs: &[ClientInput]) -> TickOutput {
+            if tick == 0 {
+                // Anchor [0, 0, 0] keeps the carved neighbor anchored; query unsupported on [1,1,1].
+                let regions = host.unsupported(&[CellCoord([1, 1, 1])]);
+                if regions.is_empty() {
+                    let _ = host.apply(Op::Edit(EditOp::box_(
+                        Fixed3([0, 0, 0]),
+                        Fixed3([FIXED_ONE, FIXED_ONE, FIXED_ONE]),
+                        Mode::Carve,
+                    )));
+                }
+            }
+            TickOutput::default()
+        }
+    }
+
+    let custom_support = SupportSettings {
+        solid_min: 1,
+        ..SupportSettings::default()
+    };
+    let anchor = [CellCoord([1, 1, 1])];
+    let (w_live, _r1) = make_world().into_writer();
+    let mut live_srv = Server::new(w_live, Box::new(SupportCheckLogic), 11);
+    live_srv.set_support(custom_support, &anchor);
+    live_srv.tick();
+    assert_eq!(live_srv.ops().len(), 1);
+
+    let (w_resim, _r2) = make_world().into_writer();
+    let resim_ops = Server::resimulate_with_support(
+        w_resim,
+        Box::new(SupportCheckLogic),
+        11,
+        &PrefabRegistry::new(),
+        live_srv.ops(),
+        live_srv.inputs(),
+        10,
+        (custom_support, &anchor),
+        None,
+    )
+    .expect("resimulate_with_support succeeds");
+    assert_eq!(resim_ops, *live_srv.ops());
+}

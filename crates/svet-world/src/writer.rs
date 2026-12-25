@@ -263,6 +263,19 @@ impl WorldWriter {
         self.append_materials(&file.materials)?;
         Ok(self.replay(&file.ops, &file.prefabs))
     }
+
+    /// Appends `file.materials` to the world's material table, then replays `file.ops` against
+    /// `file.prefabs` with a [`Dynamics`] handler attached so physics ops apply and world edits
+    /// wake resting bodies (ADR-0125, ADR-0127). Fails before applying any op if appending the
+    /// materials would exceed [`MAX_MATERIALS`](crate::MAX_MATERIALS).
+    pub fn replay_file_with_dynamics(
+        &mut self,
+        file: &LogFile,
+        dynamics: &mut dyn Dynamics,
+    ) -> Result<Vec<Result<OpResult, EditError>>, EditError> {
+        self.append_materials(&file.materials)?;
+        Ok(self.replay_with_dynamics(&file.ops, &file.prefabs, dynamics))
+    }
 }
 
 /// The decoded reference forms of the collapse ops, which the native paths are tested

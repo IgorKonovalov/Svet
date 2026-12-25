@@ -45,6 +45,7 @@ use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::edit::{EditError, EditOp, EditResult};
 use crate::fixed::Fixed3;
+use crate::limits::Field;
 use crate::material::{MAX_MATERIALS, Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::store::World;
@@ -54,9 +55,11 @@ use crate::writer::WorldWriter;
 /// Magic at the start of a log file.
 pub const LOG_MAGIC: [u8; 4] = *b"VXEL";
 /// The log file format this build writes. It also reads format 1 (no prefab table), format 2
-/// (dense prefabs) and format 3 (brick prefabs, no appended material rows). Format 4 appends
-/// runtime material rows right after the prefab table (ADR-0125).
-pub const LOG_FORMAT: u32 = 4;
+/// (dense prefabs), format 3 (brick prefabs, no appended material rows), and format 4 (appended
+/// material rows without the 8-byte integer physics tail, decoded with `Material::named`
+/// defaults). Format 5 includes `Material::{density, friction, restitution, strength, debris}`
+/// on every appended material row (ADR-0125, ADR-0127).
+pub const LOG_FORMAT: u32 = 5;
 /// Bytes in a log file header's fixed part; from format 2 the prefab table follows it.
 pub const LOG_HEADER_BYTES: usize = 60;
 
@@ -232,6 +235,9 @@ impl Op {
                 dyn_h.detach(writer, cells, *kind).map(OpResult::Detach)
             }
             Self::BodyStep { ticks } => {
+                if *ticks > 64 {
+                    return Err(EditError::OutOfRange { what: Field::Coord });
+                }
                 let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
                 dyn_h.body_step(writer, *ticks).map(OpResult::BodyStep)
             }
@@ -391,11 +397,22 @@ impl OpResult {
                 touched: d.touched.clone(),
                 aabb: d.aabb,
             },
-            Self::Settle(s) => EditResult {
-                changed_from: Vec::new(),
-                touched: s.touched.clone(),
-                aabb: s.aabb,
-            },
+            Self::Settle(s) => {
+                let total: u32 = s
+                    .placed
+                    .iter()
+                    .map(|&(_, n)| n)
+                    .fold(0u32, u32::saturating_add);
+                EditResult {
+                    changed_from: if total > 0 && s.aabb.is_some() {
+                        vec![(crate::material::AIR, total)]
+                    } else {
+                        Vec::new()
+                    },
+                    touched: s.touched.clone(),
+                    aabb: s.aabb,
+                }
+            }
         }
     }
 
@@ -862,9 +879,14 @@ impl LogFile {
             if count > MAX_MATERIALS {
                 return Err(WireError::InvalidMaterial { at });
             }
-            materials.reserve(count.min(r.remaining() / Material::ENCODED_FIXED_BYTES));
+            let min_row = if format >= 5 {
+                Material::ENCODED_FIXED_BYTES
+            } else {
+                Material::ENCODED_FIXED_BYTES_V4
+            };
+            materials.reserve(count.min(r.remaining() / min_row));
             for _ in 0..count {
-                materials.push(Material::decode(&mut r)?);
+                materials.push(Material::decode_format(&mut r, format)?);
             }
         }
         let ops = OpLog::decode_n(&mut r, n_ops)?;
@@ -895,13 +917,20 @@ impl LogFile {
         Self::decode(&bytes)
     }
 
-    /// Replays this file's op log onto `writer` in ascending `seq` order using the file's
-    /// embedded prefab table and optional [`Dynamics`] handler.
+    /// Appends `self.materials` (when non-empty) and replays this file's op log onto `writer`
+    /// in ascending `seq` order using the file's embedded prefab table and optional [`Dynamics`]
+    /// handler. If appending materials exceeds [`MAX_MATERIALS`], returns that error before
+    /// applying any op.
     pub fn replay<'d>(
         &self,
         writer: &mut WorldWriter,
         mut dynamics: Option<&mut (dyn Dynamics + 'd)>,
     ) -> Vec<Result<OpResult, EditError>> {
+        if !self.materials.is_empty()
+            && let Err(e) = writer.append_materials(&self.materials)
+        {
+            return vec![Err(e)];
+        }
         let mut entries: Vec<(u32, &Op)> = self
             .ops
             .entries()

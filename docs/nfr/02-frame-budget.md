@@ -2380,3 +2380,22 @@ VRAM in the batch (`targets` / `mirror` / `far live`): `outdoor 08:00` `555.5 MB
 steps + 8 far steps + 4 bisections per cardinal arm) raised `composite` on `ruins --shot lake` from
 `0.338-0.379 ms` (`Plans 0034/0037`) to `1.749-1.766 ms` (`+1.41 ms`), pushing `Floor` `Post` to
 `3.141-3.170 ms` over §2's `3.0 ms` line (taken by [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md)).
+
+## Lossless render, WGSL speed and streaming/bake CPU cuts ([Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 3080 Laptop 8 GB,
+`1920x1080` `Profile::Floor` FSR 2 `scale=2`, exclusive perf lock; [`docs/plans/logs/0190.md`](../plans/logs/0190.md)):
+
+- **`ruins --shot lake --settle-far` (`4751e6f4`, load `30.8->16.2`):** mip-5 `footprint_all_above_mip5`,
+  CPU `open_cam_for`, dry-view `liquid` skip and `wrap_rel` cut `composite` from `1.749–1.766 ms`
+  (`fdafa4f8`) to **`0.779 ms`** (`-0.97..-1.05 ms`), bringing `Post` (`comp 0.779 + bloom 0.398 +
+  fsr2 1.016`) to **`2.193 ms <= 3.0 ms` (met)** and `march GPU` p50 from `11.072 ms` to **`9.642 ms`**
+  (`-1.43 ms`).
+- **Cooperative `8x8` tile-frustum entity culler (`92e8aff0` / `3b7505b9`, streamed cave `--frames 90`,
+  load `8.0–12.8`):** `--entities 36` (`505/2048` parts) `gpu:hit` **`4.431 -> 3.169 ms`**
+  (`-1.262 ms`, `-32.3%` of entity cost over `0.521 ms` base; `march GPU` p50 `6.658 -> 5.572 ms`);
+  `--entities 256` (`2045/2048` parts) `gpu:hit` `16.759 -> 15.939 ms` (`-0.820 ms`).
+- **Flight streaming & `BakeQueue` (`a50497fc`, `--path outdoor` & `--path ruins --settle-far`,
+  `600` frames, load `5.0–7.1`):** `copy_us` p50 `16 -> 4 µs` (`-75%`); `far_us` p99 `15.24 -> 9.44 ms`
+  (`-38.1%`); `far scroll` `-68.6%` outdoor / `-77.4%` ruins; `far upload` `-35.3%` / `-34.7%`;
+  `note columns` `-26.1%` / `-38.7%`; `BakeQueue` step p50 `3.537 -> 2.870 ms` (`-18.9%`).

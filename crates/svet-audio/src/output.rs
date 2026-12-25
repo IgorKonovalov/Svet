@@ -326,11 +326,17 @@ impl Output {
         self.meter.take()
     }
 
-    /// From now on keeps the last `seconds` of what the callback hands the device (interleaved
-    /// stereo at [`RATE`]), dropping anything kept so far. The ring is allocated here, on the
-    /// caller's thread.
+    /// From now on keeps the last `seconds` (clamped to `0.0..=300.0`, non-finite treated as
+    /// `0.0`) of what the callback hands the device (interleaved stereo at [`RATE`]), dropping
+    /// anything kept so far. The ring is allocated here, on the caller's thread.
     pub fn record(&self, seconds: f32) {
-        let ring = vec![0.0; 2 * (seconds.max(0.0) * RATE as f32) as usize];
+        const MAX_RECORD_SECONDS: f32 = 300.0;
+        let secs = if seconds.is_finite() {
+            seconds.clamp(0.0, MAX_RECORD_SECONDS)
+        } else {
+            0.0
+        };
+        let ring = vec![0.0; 2 * (secs * RATE as f32) as usize];
         let mut r = self
             .recorder
             .lock()

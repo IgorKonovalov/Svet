@@ -1150,3 +1150,106 @@ fn server_input_flood_does_not_exhaust_wasm_memory_or_restart_logic() {
     assert_eq!(next.logic_error, None, "{next:?}");
     assert_eq!(next.restart, None, "{next:?}");
 }
+
+/// Plan 0191 Phase 4: `WorkRates::apply_bound` pre-charges non-zero fuel for `Op::Stamp` and
+/// `Op::BodyStep`, so an out-of-fuel Wasm guest traps *before* mutating the world or logging an
+/// op; `Op::BodyStep { ticks: 65 }` exceeds the 64-tick cap.
+#[test]
+fn host_apply_precharges_fuel_for_stamp_and_body_step_before_mutation() {
+    let vault = slab_vault();
+    let mut prefabs = PrefabRegistry::new();
+    let vid = prefabs.register(vault.clone()).unwrap();
+    let stamp = Op::Stamp {
+        prefab: vid,
+        origin: VoxelCoord([10, 10, 10]),
+        rot: svet_world::Rot::IDENTITY,
+    };
+    assert!(
+        WorkRates::DEFAULT.apply_bound(&stamp) > WorkRates::DEFAULT.per_call,
+        "Stamp must pre-charge non-zero voxel bound"
+    );
+    let mut stamp_bytes = Vec::new();
+    svet_world::wire::encode_op(&mut stamp_bytes, &stamp);
+    let stamp_input = raw_apply_input(1, &stamp_bytes);
+
+    let (mut world_w, _) = solid3_world().into_writer();
+    let (_, zero_left) = greedy_tick(
+        &mut world_w,
+        &WasmConfig {
+            rates: WorkRates::ZERO,
+            ..WasmConfig::default()
+        },
+        stamp_input.clone(),
+    );
+    let own_stamp = WasmConfig::default().fuel_per_tick - zero_left.unwrap();
+
+    // Give enough fuel for guest instructions + wire bytes + 1000, far below Stamp's pre-charge.
+    let before_hash = solid3_world().voxel_hash();
+    let stamp_cfg = WasmConfig {
+        fuel_per_tick: own_stamp + stamp_bytes.len() as u64 + 1_000,
+        ..WasmConfig::default()
+    };
+    let (mut server, client) = session("greedy", &stamp_cfg, 0);
+    server.register_prefab(vault).unwrap();
+    client.send_input(stamp_input.bytes);
+    let report = server.tick();
+    assert!(
+        matches!(report.logic_error, Some(LogicError::Fuel { tick: 0, .. })),
+        "{report:?}"
+    );
+    assert_eq!(report.applied, 0);
+    assert!(server.ops().is_empty(), "OpLog must stay empty");
+    assert_eq!(server.world().voxel_hash(), before_hash);
+
+    // BodyStep pre-charges per tick and traps before host mutation when starved.
+    let step_op = Op::BodyStep { ticks: 16 };
+    assert!(
+        WorkRates::DEFAULT.apply_bound(&step_op) > WorkRates::DEFAULT.per_call,
+        "BodyStep must pre-charge non-zero fuel"
+    );
+    let mut step_bytes = Vec::new();
+    svet_world::wire::encode_op(&mut step_bytes, &step_op);
+    let step_input = raw_apply_input(1, &step_bytes);
+
+    let (mut world_w, _) = solid3_world().into_writer();
+    let (_, zero_left) = greedy_tick(
+        &mut world_w,
+        &WasmConfig {
+            rates: WorkRates::ZERO,
+            ..WasmConfig::default()
+        },
+        step_input.clone(),
+    );
+    let own_step = WasmConfig::default().fuel_per_tick - zero_left.unwrap();
+    let step_cfg = WasmConfig {
+        fuel_per_tick: own_step + step_bytes.len() as u64 + 1_000,
+        ..WasmConfig::default()
+    };
+    let (mut server, client) = session("greedy", &step_cfg, 0);
+    client.send_input(step_input.bytes);
+    let report = server.tick();
+    assert!(
+        matches!(report.logic_error, Some(LogicError::Fuel { tick: 0, .. })),
+        "{report:?}"
+    );
+    assert_eq!(report.applied, 0);
+    assert!(server.ops().is_empty());
+
+    // Op::BodyStep with ticks > 64 is refused with OutOfRange before calling dynamics.
+    let over_op = Op::BodyStep { ticks: 65 };
+    assert_eq!(
+        over_op.apply(&mut world_w, &PrefabRegistry::new()),
+        Err(svet_world::EditError::OutOfRange {
+            what: svet_world::Field::Coord,
+        })
+    );
+    let mut over_bytes = Vec::new();
+    svet_world::wire::encode_op(&mut over_bytes, &over_op);
+    let (mut server, client) = session("greedy", &WasmConfig::default(), 0);
+    client.send_input(raw_apply_input(1, &over_bytes).bytes);
+    let report = server.tick();
+    assert!(report.logic_error.is_none(), "{report:?}");
+    assert_eq!(report.applied, 0);
+    assert_eq!(report.refused, 1);
+    assert!(server.ops().is_empty());
+}

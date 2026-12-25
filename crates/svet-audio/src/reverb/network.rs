@@ -246,25 +246,49 @@ impl Network {
 
     /// Takes `room`'s lengths and decay at once, the input gain `b` from `b`.
     pub(super) fn set_at_once(&mut self, room: RoomTargets, settings: &ReverbSettings, b: f32) {
-        let mfp = room.mean_free_path_m.max(0.0);
+        let mfp = if room.mean_free_path_m.is_finite() {
+            room.mean_free_path_m.max(0.0)
+        } else {
+            0.0
+        };
+        let max_t60 = if settings.max_t60_s.is_finite() {
+            settings.max_t60_s.max(0.05)
+        } else {
+            8.0
+        };
+        let t60 = if room.t60_s.is_finite() {
+            room.t60_s.clamp(0.05, max_t60)
+        } else {
+            0.05
+        };
+        let energy = if room.energy.is_finite() {
+            room.energy.max(0.0)
+        } else {
+            0.0
+        };
+        let hf_ratio = if settings.hf_ratio.is_finite() {
+            settings.hf_ratio.clamp(0.01, 1.0)
+        } else {
+            0.5
+        };
         for (i, t) in self.target.iter_mut().enumerate() {
             *t = target_length(i, mfp);
         }
         self.mfp = mfp;
-        self.take_room_level(room.mean_free_path_m, settings);
+        self.take_room_level(mfp, settings);
         self.length = self.target.map(|t| t as f32);
-        self.t60_target = room.t60_s.clamp(0.05, settings.max_t60_s);
+        self.t60_target = t60;
         self.t60 = self.t60_target;
-        self.energy = room.energy.max(0.0);
-        self.b = b;
+        self.energy = energy;
+        self.b = if b.is_finite() { b } else { 0.0 };
         self.hold = 0.0;
         for (c, &m) in self.coef.iter_mut().zip(&self.length) {
-            let (g, a) = line_filter(m, self.t60, settings.hf_ratio);
+            let (g, a) = line_filter(m, self.t60, hf_ratio);
             *c = (g * (1.0 - a), a);
         }
         self.coef_for = Some((
             self.t60.to_bits(),
-            settings.hf_ratio.to_bits(),
+            hf_ratio.to_bits(),
             self.length.map(f32::to_bits),
         ));
         self.started = true;
@@ -278,16 +302,33 @@ impl Network {
         settings: &ReverbSettings,
         glide: bool,
     ) {
+        let mfp = if room.mean_free_path_m.is_finite() {
+            room.mean_free_path_m.max(0.0)
+        } else {
+            0.0
+        };
+        let max_t60 = if settings.max_t60_s.is_finite() {
+            settings.max_t60_s.max(0.05)
+        } else {
+            8.0
+        };
         if glide {
-            let mfp = room.mean_free_path_m.max(0.0);
             for (i, t) in self.target.iter_mut().enumerate() {
                 *t = target_length(i, mfp);
             }
             self.mfp = mfp;
         }
-        self.take_room_level(room.mean_free_path_m, settings);
-        let t60 = room.t60_s.clamp(0.05, settings.max_t60_s);
-        let energy = room.energy.max(0.0);
+        self.take_room_level(mfp, settings);
+        let t60 = if room.t60_s.is_finite() {
+            room.t60_s.clamp(0.05, max_t60)
+        } else {
+            0.05
+        };
+        let energy = if room.energy.is_finite() {
+            room.energy.max(0.0)
+        } else {
+            0.0
+        };
         // A longer decay with less energy: the stored tail, fed at the old level, would ring
         // on at the new decay above the new steady level. Hold the old decay for as long as it
         // takes to fall by the energy ratio, then let it rise.

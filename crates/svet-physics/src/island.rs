@@ -7,16 +7,23 @@ use crate::broadphase::{BROADPHASE_MARGIN, aabb_overlaps};
 use crate::manifold::Manifold;
 use crate::solver::{RigidBody, SolverSettings, is_body_calm};
 
-/// Disjoint-set union over dense body indices `0..n`.
-struct UnionFind {
+/// Reusable `O(active)` scratch buffers for [`evaluate_islands_active`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct IslandScratch {
     parent: Vec<usize>,
+    island_min_ticks: Vec<u16>,
+    island_has_awake: Vec<bool>,
+    pub(crate) newly_slept: Vec<BodyId>,
 }
 
-impl UnionFind {
-    fn new(n: usize) -> Self {
-        Self {
-            parent: (0..n).collect(),
-        }
+impl IslandScratch {
+    fn reset(&mut self, n: usize) {
+        self.parent.clear();
+        self.parent.extend(0..n);
+        self.island_min_ticks.clear();
+        self.island_min_ticks.resize(n, u16::MAX);
+        self.island_has_awake.clear();
+        self.island_has_awake.resize(n, false);
     }
 
     fn find(&mut self, mut x: usize) -> usize {
@@ -64,21 +71,28 @@ pub(crate) fn wake_connected_aabbs(
     }
 }
 
-/// Evaluates connected awake islands across `manifolds`, puts any island whose every body has
-/// been calm for at least `settings.sleep_ticks` to sleep, and returns
-/// `(active_islands_count, newly_slept_body_ids)` in ascending `BodyId` order.
-pub(crate) fn evaluate_islands_and_sleep(
+/// Evaluates connected awake islands across `active` bodies (`active_pairs` indexes `0..active.len()`),
+/// puts any island whose every body has been calm for at least `settings.sleep_ticks` to sleep,
+/// and writes newly-slept body ids in ascending `BodyId` order into `newly_slept`.
+pub(crate) fn evaluate_islands_active(
     bodies: &mut [RigidBody],
     aabbs: &mut [([i64; 3], [i64; 3])],
+    active: &[usize],
     manifolds: &[Manifold],
-    pairs: &[(Option<usize>, usize)],
+    active_pairs: &[(Option<usize>, usize)],
     settings: &SolverSettings,
-) -> (usize, Vec<BodyId>) {
-    let n = bodies.len();
-    let mut uf = UnionFind::new(n);
+    scratch: &mut IslandScratch,
+) -> usize {
+    scratch.newly_slept.clear();
+    let n = active.len();
+    if n == 0 {
+        return 0;
+    }
+    scratch.reset(n);
 
     // Update each awake body's individual calm counter first.
-    for b in bodies.iter_mut() {
+    for &bi in active {
+        let b = &mut bodies[bi];
         if b.sleeping {
             continue;
         }
@@ -90,46 +104,44 @@ pub(crate) fn evaluate_islands_and_sleep(
     }
 
     // Union awake bodies connected by active body-body manifolds.
-    for (m, &(idx_a, idx_b)) in manifolds.iter().zip(pairs.iter()) {
+    for (m, &(slot_a, slot_b)) in manifolds.iter().zip(active_pairs.iter()) {
         if m.len == 0 {
             continue;
         }
-        if let Some(ia) = idx_a
-            && !bodies[ia].sleeping
-            && !bodies[idx_b].sleeping
+        if let Some(sa) = slot_a
+            && !bodies[active[sa]].sleeping
+            && !bodies[active[slot_b]].sleeping
         {
-            uf.union(ia, idx_b);
+            scratch.union(sa, slot_b);
         }
     }
 
-    // Group awake body indices by island root.
-    let mut island_min_ticks = vec![u16::MAX; n];
-    let mut island_has_awake = vec![false; n];
-    for (i, b) in bodies.iter().enumerate() {
+    // Group active slots by island root.
+    for (s, &bi) in active.iter().enumerate() {
+        let b = &bodies[bi];
         if b.sleeping {
             continue;
         }
-        let r = uf.find(i);
-        island_has_awake[r] = true;
-        island_min_ticks[r] = island_min_ticks[r].min(b.sleep_ticks);
+        let r = scratch.find(s);
+        scratch.island_has_awake[r] = true;
+        scratch.island_min_ticks[r] = scratch.island_min_ticks[r].min(b.sleep_ticks);
     }
 
-    let active_islands = island_has_awake.iter().filter(|&&a| a).count();
+    let active_islands = scratch.island_has_awake.iter().filter(|&&a| a).count();
 
-    let mut newly_slept = Vec::new();
-    for i in 0..n {
-        if bodies[i].sleeping {
+    for (s, &bi) in active.iter().enumerate() {
+        if bodies[bi].sleeping {
             continue;
         }
-        let r = uf.find(i);
-        if island_min_ticks[r] >= settings.sleep_ticks {
-            bodies[i].sleeping = true;
-            bodies[i].lin_vel = svet_world::Fixed3([0; 3]);
-            bodies[i].ang_vel = [0; 3];
-            aabbs[i] = bodies[i].world_aabb();
-            newly_slept.push(bodies[i].id);
+        let r = scratch.find(s);
+        if scratch.island_min_ticks[r] >= settings.sleep_ticks {
+            bodies[bi].sleeping = true;
+            bodies[bi].lin_vel = svet_world::Fixed3([0; 3]);
+            bodies[bi].ang_vel = [0; 3];
+            aabbs[bi] = bodies[bi].world_aabb();
+            scratch.newly_slept.push(bodies[bi].id);
         }
     }
-    newly_slept.sort_unstable();
-    (active_islands, newly_slept)
+    scratch.newly_slept.sort_unstable();
+    active_islands
 }

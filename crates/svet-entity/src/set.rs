@@ -56,6 +56,8 @@ struct Entry {
     model: Arc<Model>,
     pose: Pose,
     socket: Option<Socket>,
+    /// Direct socketed children in ascending [`EntityId`] order (0 heap bytes when empty).
+    children: Vec<EntityId>,
     frames: Vec<PartFrame>,
     /// Tight conservative box holding every part under the pose, in 1/256 world voxel, half-open.
     lo: [i64; 3],
@@ -65,10 +67,11 @@ struct Entry {
 impl Entry {
     fn new(model: Arc<Model>, pose: Pose, socket: Option<Socket>) -> Self {
         let mut entry = Self {
+            frames: Vec::with_capacity(model.parts().len()),
             model,
             pose,
             socket,
-            frames: Vec::new(),
+            children: Vec::new(),
             lo: [i64::MAX; 3],
             hi: [i64::MIN; 3],
         };
@@ -77,7 +80,7 @@ impl Entry {
     }
 
     fn recompose(&mut self) {
-        self.frames = self.pose.frames(&self.model);
+        self.pose.frames_into(&self.model, &mut self.frames);
         let mut lo = [i64::MAX; 3];
         let mut hi = [i64::MIN; 3];
         for f in &self.frames {
@@ -88,6 +91,18 @@ impl Entry {
         }
         self.lo = lo;
         self.hi = hi;
+    }
+
+    fn add_child(&mut self, child: EntityId) {
+        if let Err(pos) = self.children.binary_search(&child) {
+            self.children.insert(pos, child);
+        }
+    }
+
+    fn remove_child(&mut self, child: EntityId) {
+        if let Ok(pos) = self.children.binary_search(&child) {
+            self.children.remove(pos);
+        }
     }
 }
 
@@ -128,23 +143,29 @@ impl EntitySet {
         Ok(id)
     }
 
-    /// Replaces an entity's pose. For a socketed entity, the root stays composed from its parent
-    /// socket while its per-part poses update; any socketed descendants recompose automatically.
+    /// Replaces an entity's pose in place. For a socketed entity, the root stays composed from
+    /// its parent socket while its per-part poses update; any socketed descendants recompose
+    /// automatically (`O(1)` when `entity` has no socketed children).
     pub fn set_pose(&mut self, entity: EntityId, mut pose: Pose) -> Result<(), PoseError> {
-        let (model, socket) = {
+        let socket = {
             let e = self
                 .entries
                 .get(&entity)
                 .ok_or(PoseError::UnknownEntity { entity })?;
             pose.check(&e.model)?;
-            (e.model.clone(), e.socket)
+            e.socket
         };
         if let Some(s) = socket {
             let pf = self.entries[&s.parent].frames[usize::from(s.part)];
             apply_socket_frame(&mut pose, pf, s.local);
         }
-        self.entries.insert(entity, Entry::new(model, pose, socket));
-        if self.socket_count > 0 {
+        let has_children = {
+            let e = self.entries.get_mut(&entity).expect("checked above");
+            e.pose = pose;
+            e.recompose();
+            !e.children.is_empty()
+        };
+        if has_children {
             self.recompose_descendants(entity);
         }
         Ok(())
@@ -160,12 +181,15 @@ impl EntitySet {
         entity: EntityId,
         socket: Option<Socket>,
     ) -> Result<(), PoseError> {
-        if !self.entries.contains_key(&entity) {
+        let Some(old_socket) = self.entries.get(&entity).map(|e| e.socket) else {
             return Err(PoseError::UnknownEntity { entity });
-        }
+        };
         let Some(s) = socket else {
-            let e = self.entries.get_mut(&entity).expect("checked above");
-            if e.socket.take().is_some() {
+            if let Some(old) = old_socket {
+                self.entries.get_mut(&entity).expect("checked above").socket = None;
+                if let Some(p) = self.entries.get_mut(&old.parent) {
+                    p.remove_child(entity);
+                }
                 self.socket_count -= 1;
             }
             return Ok(());
@@ -202,14 +226,29 @@ impl EntitySet {
         if parent_depth + 1 + subtree_height > MAX_SOCKET_DEPTH {
             return Err(PoseError::SocketCycle);
         }
-        let pf = self.entries[&s.parent].frames[usize::from(s.part)];
-        let e = self.entries.get_mut(&entity).expect("checked above");
-        if e.socket.replace(s).is_none() {
-            self.socket_count += 1;
+        if let Some(old) = old_socket
+            && old.parent != s.parent
+            && let Some(p) = self.entries.get_mut(&old.parent)
+        {
+            p.remove_child(entity);
         }
-        apply_socket_frame(&mut e.pose, pf, s.local);
-        e.recompose();
-        self.recompose_descendants(entity);
+        let pf = {
+            let parent = self.entries.get_mut(&s.parent).expect("checked above");
+            parent.add_child(entity);
+            parent.frames[usize::from(s.part)]
+        };
+        let has_children = {
+            let e = self.entries.get_mut(&entity).expect("checked above");
+            if e.socket.replace(s).is_none() {
+                self.socket_count += 1;
+            }
+            apply_socket_frame(&mut e.pose, pf, s.local);
+            e.recompose();
+            !e.children.is_empty()
+        };
+        if has_children {
+            self.recompose_descendants(entity);
+        }
         Ok(())
     }
 
@@ -241,24 +280,35 @@ impl EntitySet {
             apply_socket_frame(&mut pose, pf, s.local);
         }
         let part_count = model.parts().len();
-        self.entries.insert(entity, Entry::new(model, pose, socket));
-        if self.socket_count > 0 {
-            let detach: Vec<EntityId> = self
-                .entries
-                .iter()
-                .filter_map(|(&cid, ce)| {
-                    ce.socket
-                        .filter(|s| s.parent == entity && usize::from(s.part) >= part_count)
-                        .map(|_| cid)
-                })
-                .collect();
-            for cid in detach {
-                if let Some(ce) = self.entries.get_mut(&cid) {
+        let children_snapshot = {
+            let e = self.entries.get_mut(&entity).expect("checked above");
+            e.model = model;
+            e.pose = pose;
+            e.recompose();
+            e.children.clone()
+        };
+        if !children_snapshot.is_empty() {
+            let mut detach = Vec::new();
+            for cid in children_snapshot {
+                if let Some(ce) = self.entries.get_mut(&cid)
+                    && ce
+                        .socket
+                        .is_some_and(|s| s.parent == entity && usize::from(s.part) >= part_count)
+                {
                     ce.socket = None;
                     self.socket_count -= 1;
+                    detach.push(cid);
                 }
             }
-            self.recompose_descendants(entity);
+            if !detach.is_empty() {
+                let e = self.entries.get_mut(&entity).expect("checked above");
+                for cid in detach {
+                    e.remove_child(cid);
+                }
+            }
+            if !self.entries[&entity].children.is_empty() {
+                self.recompose_descendants(entity);
+            }
         }
         Ok(())
     }
@@ -267,15 +317,18 @@ impl EntitySet {
     /// detached, keeping their last world pose.
     pub fn remove(&mut self, entity: EntityId) -> Option<(Arc<Model>, Pose)> {
         let removed = self.entries.remove(&entity)?;
-        if removed.socket.is_some() {
+        if let Some(s) = removed.socket {
+            if let Some(p) = self.entries.get_mut(&s.parent) {
+                p.remove_child(entity);
+            }
             self.socket_count -= 1;
         }
-        if self.socket_count > 0 {
-            for ce in self.entries.values_mut() {
-                if ce.socket.is_some_and(|s| s.parent == entity) {
-                    ce.socket = None;
-                    self.socket_count -= 1;
-                }
+        for cid in removed.children {
+            if let Some(ce) = self.entries.get_mut(&cid)
+                && ce.socket.is_some_and(|s| s.parent == entity)
+            {
+                ce.socket = None;
+                self.socket_count -= 1;
             }
         }
         Some((removed.model, removed.pose))
@@ -290,8 +343,8 @@ impl EntitySet {
         let mut stack = vec![(entity, 0usize)];
         while let Some((pid, depth)) = stack.pop() {
             best = best.max(depth);
-            for (&cid, ce) in &self.entries {
-                if ce.socket.is_some_and(|s| s.parent == pid) {
+            if let Some(pe) = self.entries.get(&pid) {
+                for &cid in &pe.children {
                     stack.push((cid, depth + 1));
                 }
             }
@@ -306,21 +359,18 @@ impl EntitySet {
         while head < queue.len() {
             let parent_id = queue[head];
             head += 1;
-            let children: Vec<(EntityId, Socket)> = self
-                .entries
-                .iter()
-                .filter_map(|(&cid, ce)| {
-                    ce.socket
-                        .filter(|s| s.parent == parent_id)
-                        .map(|s| (cid, s))
-                })
-                .collect();
-            for (cid, s) in children {
+            let children = self.entries[&parent_id].children.clone();
+            for cid in children {
+                let Some(s) = self.entries.get(&cid).and_then(|ce| ce.socket) else {
+                    continue;
+                };
                 let pf = self.entries[&parent_id].frames[usize::from(s.part)];
                 let ce = self.entries.get_mut(&cid).expect("listed above");
                 apply_socket_frame(&mut ce.pose, pf, s.local);
                 ce.recompose();
-                queue.push(cid);
+                if !ce.children.is_empty() {
+                    queue.push(cid);
+                }
             }
         }
     }

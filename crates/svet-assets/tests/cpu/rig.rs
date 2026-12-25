@@ -499,8 +499,8 @@ fn a_material_line_wins_over_the_palette() {
     assert_eq!(part.get([2, 0, 0]), Some(blue));
     assert_eq!(by_name(&table, "vox #ff0000"), None, "index 7 adds no row");
     assert_eq!(by_name(&table, "vox #00ff00"), None, "index 8 adds no row");
-    // A row for each of the 255 distinct entries but the two the lines decide.
-    assert_eq!(table.len(), base.len() + 253);
+    // Only the one used unmapped index (9) adds a row; unused palette slots stay unallocated.
+    assert_eq!(table.len(), base.len() + 1);
 
     // No `material` lines: every used index takes its palette row.
     let mut table = base.clone();

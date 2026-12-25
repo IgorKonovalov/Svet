@@ -122,7 +122,7 @@ impl TapState {
     pub fn at(t: Tap) -> Self {
         Self {
             delay: t.delay_frames.min(MAX_DELAY_FRAMES as u32) as f32,
-            gain: t.gain,
+            gain: if t.gain.is_finite() { t.gain } else { 0.0 },
             rate: 0.0,
         }
     }

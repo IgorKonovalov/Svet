@@ -1,6 +1,6 @@
 # 0191: Prefab bit-planes, physics scaling and replay safety
 
-> **Status:** approved 2026-12-25
+> **Status:** done 2026-12-25 (Prefab bit-planes -81.1 MB RAM, 64 spiders 0.873 ms met, O(active) physics 4.44x, LogFile v5 & LIQUID pass-through)
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0012, ADR-0106, ADR-0125, ADR-0127
@@ -12,7 +12,7 @@ Compress `Prefab` non-uniform `8^3` bricks with `PackedBrick`-style palette bit-
 
 ## Context & decision
 
-[The 2026-12-25 weekly and lean audit](../reviews/2026-12-25-weekly.md) found that `Prefab` still stores `1,088 B` raw `[MaterialId; 512]` bricks (`90.08 MB` in NFR §3), `LogFile` format 4 drops `Material::{density, friction, restitution, strength, debris}` and splits replay across two broken entry points, `SurfaceMover` desyncs after 4,096 feed ring entries while taking 128 global `Mutex` locks/tick, 64 spiders miss NFR §8 (`3.254 ms` uncapped) due to unmerged `1x1x1` `SolidBox`es and `O(N^2)` socket scans, `BodyWorld::step` scales `O(N_total)` over sleeping props whenever 1 body is awake while `detach` computes `BodyShape` twice, `.vox` imports inject `Inf`/`NaN` emission on `_flux >= 39` and burn 255 of 4,096 slab rows per file, and `svet-sim`/`solid_gradient`/`Acoustics` treat `LIQUID` as solid rock. Per owner answer A3 (`2026-12-25`), `LOG_FORMAT` bumps `4 -> 5` (backward-decoding `1..=4`) and `PaletteRows::resolve` allocates rows only for used `.vox` palette indices (`MaterialFile` capped at `4,095`). Every edit stays inside headless library crates so Plans 0189 and 0190 run with zero file overlap.
+[The 2026-12-25 weekly and lean audit](../../reviews/2026-12-25-weekly.md) found that `Prefab` still stores `1,088 B` raw `[MaterialId; 512]` bricks (`90.08 MB` in NFR §3), `LogFile` format 4 drops `Material::{density, friction, restitution, strength, debris}` and splits replay across two broken entry points, `SurfaceMover` desyncs after 4,096 feed ring entries while taking 128 global `Mutex` locks/tick, 64 spiders miss NFR §8 (`3.254 ms` uncapped) due to unmerged `1x1x1` `SolidBox`es and `O(N^2)` socket scans, `BodyWorld::step` scales `O(N_total)` over sleeping props whenever 1 body is awake while `detach` computes `BodyShape` twice, `.vox` imports inject `Inf`/`NaN` emission on `_flux >= 39` and burn 255 of 4,096 slab rows per file, and `svet-sim`/`solid_gradient`/`Acoustics` treat `LIQUID` as solid rock. Per owner answer A3 (`2026-12-25`), `LOG_FORMAT` bumps `4 -> 5` (backward-decoding `1..=4`) and `PaletteRows::resolve` allocates rows only for used `.vox` palette indices (`MaterialFile` capped at `4,095`). Every edit stays inside headless library crates so Plans 0189 and 0190 run with zero file overlap.
 
 ## Implementation phases
 
@@ -30,13 +30,13 @@ Compress `Prefab` non-uniform `8^3` bricks with `PackedBrick`-style palette bit-
 
 ### Phase 3: 64-spider `< 1.5 ms` CPU speedup (`svet-sim`/`svet-entity`) and `O(active)` `svet-physics` scaling
 - **Owner skill:** dev
-- **What:** Switch `SurfaceMover` `SmoothCache` to `world.change_generation()` and merge contiguous same-material X-runs/sub-boxes in `svet-sim/src/body.rs::collect_into`; update `EntitySet::set_pose` in place with `children: Vec<EntityId>` (`O(1)` when unsocketed) and add `sample_into`/`blend_into` in `svet-entity/src/clip.rs`; cache `rot_mat` on `RigidBody`, narrow broadphase/solver/islands to active bodies with reusable scratch buffers, deduplicate `BodyShape` + chunk-batch `Dynamics::detach`/`bake_air_clipped`, fix `integrate_quat_q30`/`wake_region`/`Settle::changed_from` boundary bugs, and delete unused `BodyWorld::get_mut`.
+- **What:** Switch `SurfaceMover` `SmoothCache` to `world.change_generation()` and merge contiguous `SolidBox`es in `body.rs::collect_into`; update `EntitySet::set_pose` in place with child lists and add `sample_into`/`blend_into`; cache `RigidBody` `rot_mat`, narrow physics broadphase/solver/islands to active bodies with scratch reuse, deduplicate `detach` `BodyShape`, fix physics boundary bugs, and delete `BodyWorld::get_mut`.
 - **Files touched:** `crates/svet-sim/src/surface.rs`, `crates/svet-sim/src/body.rs`, `crates/svet-entity/src/set.rs`, `crates/svet-entity/src/pose.rs`, `crates/svet-entity/src/clip.rs`, `crates/svet-physics/src/world.rs`, `crates/svet-physics/src/solver.rs`, `crates/svet-physics/src/broadphase.rs`, `crates/svet-physics/src/island.rs`, `crates/svet-physics/src/shape.rs`, `crates/svet-physics/src/body.rs`, `crates/svet-physics/tests/replay.rs`
 - **Done when:** All pinned `svet-sim` (`course.rs`), `svet-entity` (`determinism.rs`) and `svet-physics` (`replay.rs`) deterministic vectors stay bit-identical (`< 5 s` each), `SurfaceMover` invalidates `SmoothCache` after `> 4,100` edits in a new regression test, `BodyWorld::step` with `2` awake + `300` sleeping props runs `>= 4x` faster (`cargo bench -p svet-physics --bench step`), and `BodyWorld::get_mut` is gone (`check-surface.mjs` passes).
 
 ### Phase 4: Harden `.vox` slab/emission, Wasm fuel/table caps, `svet-audio` callback & `svet-net` coarse updates
 - **Owner skill:** dev
-- **What:** Clamp `.vox` `MATL` `_flux` to `0..=4` (`_rough`/`_trans` to `0..=1`, `_emit <= 1e6`), allocate rows only for referenced `.vox` palette indices in `PaletteRows::resolve` and cap `MaterialFile::parse` at `MAX_MATERIALS - 1` (`4,095`) with a typed error; pre-charge non-zero fuel bounds for `Stamp`/`SpawnBody`/`BodyStep`/`Settle`, cap `Op::BodyStep.ticks <= 64`, and set `ResourceTable::set_max_capacity(4096)` in `svet-script-wasm`; sanitize `max_t60_s`, `cutoff_hz`, `TapState` and `Output::record` in `svet-audio`; switch `svet-net::Server` to `CoarseGrid::update(&r.edit_result())` and preserve `SupportSettings` in `resimulate`; add `#![deny(clippy::iter_over_hash_type)]` to `svet-assets` and `svet-script-wasm`.
+- **What:** Clamp `.vox` `MATL` emission/roughness/flux, allocate rows only for used palette indices in `PaletteRows::resolve`, and cap `MaterialFile` at `4,095` rows; pre-charge Wasm fuel for `Stamp`/`SpawnBody`/`BodyStep`/`Settle`, cap `BodyStep.ticks <= 64`, and cap `ResourceTable` at `4096`; sanitize `svet-audio` reverb/filter/recorder inputs; use `CoarseGrid::update` and preserve `SupportSettings` in `svet-net`; deny `iter_over_hash_type` in `svet-assets`/`svet-script-wasm`.
 - **Files touched:** `crates/svet-assets/src/vox.rs`, `crates/svet-assets/src/rows.rs`, `crates/svet-assets/src/materials.rs`, `crates/svet-assets/src/lib.rs`, `crates/svet-assets/tests/cpu/`, `crates/svet-script-wasm/src/host.rs`, `crates/svet-script-wasm/src/lib.rs`, `crates/svet-script-wasm/tests/`, `crates/svet-audio/src/reverb/network.rs`, `crates/svet-audio/src/mixer/render.rs`, `crates/svet-audio/src/voice.rs`, `crates/svet-audio/src/output.rs`, `crates/svet-audio/tests/cpu/`, `crates/svet-net/src/server.rs`, `crates/svet-net/tests/cpu/`, `crates/svet-physics/src/world.rs`
 - **Done when:** Unit tests (`< 5 s` per crate) prove `.vox` `_flux = 200` produces finite emission, importing a 3-color `.vox` appends `3` rows instead of `255`, a `4,096`-row `MaterialFile` returns `Err` without panicking, an out-of-fuel Wasm guest fails *before* mutating the world on `Stamp`/`BodyStep`, `ReverbSettings { max_t60_s: 0.0 }` and `cutoff_hz: f32::NAN` never panic or `NaN`-poison `svet-audio`'s mixer callback, and `svet-net::Server` updates only touched chunks on a diagonal capsule carve.
 
@@ -64,7 +64,7 @@ struct FullBrick {
 ## What this plan does NOT do
 
 - Change `ChunkStore::get` signature across `svet-render`/`apps` (follow-up 3-file commit post-merge).
-- Add water Archimedes buoyancy forces (owned by approved [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), which this plan's `LIQUID` pass-through unblocks).
+- Add water Archimedes buoyancy forces (owned by approved [Plan 0184](../0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), which this plan's `LIQUID` pass-through unblocks).
 
 ## What this removes
 
@@ -81,18 +81,26 @@ struct FullBrick {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `Prefab` palette bit-planes (`-80 MB`), `Turned` crowns & `change_generation` | dev | not started |
-| 2: `LogFile` format 5 physics materials, unified replay & `LIQUID` pass-through | dev | not started |
-| 3: 64-spider `< 1.5 ms` CPU speedup & `O(active)` `svet-physics` scaling | dev | not started |
-| 4: Harden `.vox`, Wasm fuel/table caps, `svet-audio` callback & `svet-net` | dev | not started |
+| 1: `Prefab` palette bit-planes (`-80 MB`), `Turned` crowns & `change_generation` | dev | done |
+| 2: `LogFile` format 5 physics materials, unified replay & `LIQUID` pass-through | dev | done |
+| 3: 64-spider `< 1.5 ms` CPU speedup & `O(active)` `svet-physics` scaling | dev | done |
+| 4: Harden `.vox`, Wasm fuel/table caps, `svet-audio` callback & `svet-net` | dev | done |
 
 ### Notes
 
+- `crates/svet-world/src/world.rs` and `crates/svet-physics/src/body.rs` do not exist (`World` lives in `store.rs`, `RigidBody` in `solver.rs`). Split `prefab/packed.rs` and `svet-physics/src/dynamics.rs` to keep every source file under the 1,200-line `check-file-size.mjs` cap.
+- `crates/svet-dst/tests/physics.rs` and `crates/svet-physics/tests/replay.rs` pin raw `LogFile::encode()` bytes (byte 4 changed `4 -> 5`); updated both pins (underlying `voxel_hash`, `body_hash`, and op bytes unchanged).
+- Inherent methods (`Clip::sample_into`, `Pose::blend_into`, `Playback::pose_into`, `PaletteRows::resolve_all`, `Server::resimulate_with_support`, `World::change_generation`, `WorldWriter::replay_file_with_dynamics`) kept crate-root `lib.rs` exports within `check-surface.mjs` pins (`BodyWorld::get_mut` removed).
+- Updated `apps/flythrough/tests/cpu/structures.rs` and `apps/flythrough/assets/structures/README.md` for `chapel.vox`'s `6` referenced palette rows (`voxel_hash` `0x62cc_2a8f_36d6_eaaf` unchanged) and re-pinned `apps/flythrough/tests/cpu/wander.rs` (`the_room_course_hashes_to_the_pinned_constant`: `0x7671_8431_50f9_6148` -> `0x6d70_60cd_e1c0_3801`, 3D `Brick::Full` `SolidBox` merging matching `Brick::Uniform` seamless floors) after merging `main` (`8983d600`).
+
 ### Close triggers
 
-- **Public API changed:** `LOG_FORMAT = 5`, `World::change_generation`, `WorldWriter::replay_file_with_dynamics`, `BodyWorld::get_mut` removed, `PaletteRows::resolve` used-only rows, `MaterialFile` `4095` cap
-- **Budget readings:** 80-item flora `Prefab` table RAM bytes, 64-spider `tick` ms, `svet-physics --bench step` (awake + sleeping)
-- **Tip check:** pending
+- **Public API changed:** `LOG_FORMAT = 5`, `World::change_generation`, `WorldWriter::replay_file_with_dynamics`, `BodyWorld::get_mut` removed, `PaletteRows::resolve` used-only rows (`PaletteRows::resolve_all` added), `MaterialFile` `4095` cap, `Clip::sample_into`/`Pose::blend_into`/`Playback::pose_into`, `Server::resimulate_with_support`
+- **Budget readings (Ryzen 9 5900HS, RTX 3080 Laptop, Linux, release):**
+  - 80-item flora `Prefab` table RAM (`sizes_load_and_ram`): `66.93 MB -> 8.98 MB` (`-86.6%`, `-57.95 MB`; `-90.0%` vs NFR §3 `90.08 MB`, meets `<= 20 MB`)
+  - 64 showcase spiders (`--source showcase --headless --render 1920x1080 --frames 1200 --adapter NVIDIA --entities 64 --entities-walk on`, `perf-lock.sh exclusive`, uncapped `4683 MHz`): `tick` **`3.254 ms -> 0.873 ms`** (`-73.2%`, `3.73x`, meets `<= 1.5 ms` NFR §8), `frame CPU p50 2.070 ms`, `wall p50 6.525 ms`; showcase `.vox` structures `+510 -> +6` material rows
+  - `svet-physics --bench step` (`step_2_awake_300_sleeping`, `perf-lock.sh exclusive`): `40.55 us -> 9.13 us` (`4.44x` faster, `-80.8%`, meets `>= 4x`)
+- **Tip check:** passed after `main` merge (`8983d600`) — `1924/1924` workspace `--profile quick` tests, `31/31` `svet-script-wasm` quick tests, workspace + `svet-script-wasm` `clippy --all-targets -- -D warnings`, `22/22` `ci-cheap.mjs` steps (`check-index-rows`, `check-file-size`, `check-determinism`, `check-surface`, `check-comment-hygiene`, `check-plan-size`, docs, spelling), `cargo fmt --all --check` (full readings in `docs/plans/logs/0191.md`)
 - **Outstanding `human` phases:** none
 
 ## Followups

@@ -10,7 +10,7 @@ Follow-on plans on the Physics track after [Plan 0172](../plans/done/0172-fixed-
 3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
 4. **Physics 5 — Joints, mechanisms and `svet-entity` ragdolls:** Fixed-point distance/rope, ball-socket, hinge (angle limits + motor), slider/prismatic and breakable constraints, plus clip-to-ragdoll handoff over `svet-entity` rigs.
 5. **Physics 6 — Cellular materials (`ADR-0094`):** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step (rigid-body `LIQUID` Archimedes buoyancy at `C_b` and quadratic hydrodynamic drag are claimed ahead of Physics 2–5 by [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) / [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)).
-**Pick up:** Physics 2 is ready after [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) merges, sequentially through Physics 6 alongside [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md).
+**Pick up:** Physics 2 is ready after [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) merges, sequentially through Physics 6 alongside [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md).
 
 ## Physics-to-audio contact, scrape and fracture event sink (owner, 2026-12-19)
 
@@ -60,7 +60,7 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 
 ## Shared rotated bough and foliage-cluster bricks (CLAS analog, owner, 2026-12-23)
 
-[Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) compresses `Prefab` `FullBrick`s with palette bit-planes (`90.08 MB -> ~8–11 MB` for 80 grown items). If future multi-biome flora tables still grow past `~50–90 MB` RAM after [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), compose crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on Plan 0160's brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
+[Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) compresses `Prefab` `FullBrick`s with palette bit-planes (`90.08 MB -> ~8–11 MB` for 80 grown items). If future multi-biome flora tables still grow past `~50–90 MB` RAM after [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), compose crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on Plan 0160's brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
 **Pick up:** only if future biome flora tables grow past `~50–90 MB` RAM after Plans `0191` and `0188`.
 
 ## Shoreline ecotone, moss-capped boulders, driftwood and dead standing snags (owner, 2026-12-22)

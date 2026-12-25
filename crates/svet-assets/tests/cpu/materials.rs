@@ -172,18 +172,22 @@ fn a_bad_line_names_itself() {
     assert!(e.message.contains("`debris`"), "{e}");
 }
 
-/// Plan 0148 Phase 2: `MaterialFile::parse` refuses files with more than `u16::MAX` (65,535)
-/// material rows instead of wrapping `u16` or panicking in `MaterialTable`.
+/// Plan 0148 Phase 2 / Plan 0191 Phase 4: `MaterialFile::parse` refuses files with more than
+/// `MAX_MATERIALS - 1` (4,095) non-air rows so `MaterialTable::push` never panics at the 4,096
+/// table slab cap.
 #[test]
-fn material_file_refuses_more_than_65535_rows() {
+fn material_file_refuses_more_than_max_materials_rows() {
     use std::fmt::Write as _;
-    let mut text = String::with_capacity(65_536 * 16);
-    for i in 0..=usize::from(u16::MAX) {
+    let max_non_air = svet_world::MAX_MATERIALS - 1;
+    let mut text = String::with_capacity((max_non_air + 1) * 16);
+    for i in 0..max_non_air {
         let _ = writeln!(text, "material m{i}");
     }
+    assert_eq!(MaterialFile::parse(&text).unwrap().rows.len(), max_non_air);
+    let _ = writeln!(text, "material m{max_non_air}");
     let err = MaterialFile::parse(&text).unwrap_err();
-    assert_eq!(err.line, 65_536);
-    assert!(err.message.contains("65535"), "{err}");
+    assert_eq!(err.line, max_non_air + 1);
+    assert!(err.message.contains(&max_non_air.to_string()), "{err}");
 }
 
 #[test]

@@ -13,6 +13,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::coords::{CHUNK_BRICKS, ChunkCoord};
 use crate::store::lock;
@@ -306,6 +307,9 @@ impl Feed {
 #[derive(Debug, Default)]
 pub(crate) struct ChangeFeed {
     feed: Mutex<Feed>,
+    /// Lock-free monotonic mutation counter bumped on every residency change, chunk edit,
+    /// and pending-placement write.
+    generation: AtomicU64,
     /// A planted bug for the simulation tests' mutant: a chunk that leaves residency keeps
     /// its index entry ([`crate::World::plant_skip_gone`]).
     #[cfg(feature = "test-support")]
@@ -313,12 +317,22 @@ pub(crate) struct ChangeFeed {
 }
 
 impl ChangeFeed {
+    pub(crate) fn generation(&self) -> u64 {
+        self.generation.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn bump_external(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
     pub(crate) fn resident(&self, c: ChunkCoord, state: ChunkState) {
         lock(&self.feed).resident(c, state);
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
     pub(crate) fn edited(&self, c: ChunkCoord, bricks: [u64; MASK_WORDS]) {
         lock(&self.feed).edited(c, bricks);
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
     pub(crate) fn gone(&self, c: ChunkCoord) {
@@ -327,6 +341,7 @@ impl ChangeFeed {
             return;
         }
         lock(&self.feed).gone(c);
+        self.generation.fetch_add(1, Ordering::Release);
     }
 
     pub(crate) fn pull(&self, cursor: &mut ChangeCursor, max: usize) -> Changes {

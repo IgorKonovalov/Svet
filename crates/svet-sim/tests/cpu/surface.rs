@@ -838,3 +838,62 @@ fn a_crawler_eases_two_voxel_terraces_and_wraps_ninety_degree_cliffs() {
         "smooth 1-voxel crawler did not round cube faces: {normals:?}"
     );
 }
+
+/// Plan 0191 Phase 3: `SurfaceMover`'s `SmoothCache` uses lock-free `world.change_generation()`
+/// and still invalidates cached smoothed normals after `> 4,100` world edits (past the 4,096-entry
+/// change-feed ring cap).
+#[test]
+fn smooth_cache_invalidates_after_4100_edits() {
+    let base = world(|[_, _, z]| z < 0);
+    let (mut writer, _r) = base.into_writer();
+    let w = std::sync::Arc::clone(writer.world());
+    let mover = SurfaceMover::new(SurfaceSettings {
+        smooth: true,
+        ..surface_params()
+    });
+    let mut state = SurfaceState::new(
+        Fixed3([8 * FIXED_ONE, 8 * FIXED_ONE, surface_params().radius]),
+        [0, 0, 256],
+        [256, 0, 0],
+    );
+    // Warm up the cache on a flat floor: smooth_normal is pure +Z ([0, 0, 256]).
+    for _ in 0..4 {
+        mover.tick(&w, &mut state, &SurfaceInput::default());
+    }
+    assert_eq!(state.smooth_normal, [0, 0, 256]);
+
+    // Saturate the 4,096-entry change feed ring with 4,120 edits away from the mover.
+    let far_center = Fixed3([-30 * FIXED_ONE, -30 * FIXED_ONE, -10 * FIXED_ONE]);
+    let carve = EditOp::sphere(far_center, FIXED_ONE, Mode::Carve);
+    let fill = EditOp::sphere(far_center, FIXED_ONE, Mode::Fill(1));
+    for i in 0..4_120u32 {
+        writer
+            .apply(if i % 2 == 0 { &carve } else { &fill })
+            .unwrap();
+    }
+    assert_eq!(
+        w.feed_stats().ring,
+        svet_world::layout::FeedCaps::DEFAULT.ring
+    );
+
+    // Re-sample once with the saturated ring, then carve a deep step next to the mover's contact
+    // voxel so `solid_gradient` tilts strongly in +X.
+    mover.tick(&w, &mut state, &SurfaceInput::default());
+    assert_eq!(state.smooth_normal, [0, 0, 256]);
+    writer
+        .apply(&EditOp::box_(
+            Fixed3([9 * FIXED_ONE, 4 * FIXED_ONE, -6 * FIXED_ONE]),
+            Fixed3([14 * FIXED_ONE, 12 * FIXED_ONE, 0]),
+            Mode::Carve,
+        ))
+        .unwrap();
+    // Run several ticks so support easing converges toward the newly carved gradient.
+    for _ in 0..16 {
+        mover.tick(&w, &mut state, &SurfaceInput::default());
+    }
+    assert!(
+        state.smooth_normal[0] > 20,
+        "SmoothCache failed to invalidate past 4,096 edits: smooth_normal={:?}",
+        state.smooth_normal
+    );
+}

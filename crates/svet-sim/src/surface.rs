@@ -53,12 +53,12 @@ const EASE_Q14: i128 = 1 << 14;
 /// two voxels (`512` fixed units, Plan 0162 Phase 2).
 const MAX_TERRACE_RISER: i64 = 2 * FIXED_ONE;
 
-/// Cached `solid_gradient` sample for one contact voxel and world edit/residency stamp.
+/// Cached `solid_gradient` sample for one contact voxel and world change generation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct SmoothCache {
     voxel: VoxelCoord,
     half: u32,
-    stamp: (usize, usize, usize, u64),
+    stamp: u64,
     grad: Option<[i64; 3]>,
 }
 
@@ -459,13 +459,7 @@ impl SurfaceMover {
         let p = add(center, along(normal.map(|v| -v), r - FIXED_ONE / 2));
         let voxel = VoxelCoord(p.map(|v| v.div_euclid(FIXED_ONE) as i32));
         let half = (r / FIXED_ONE).max(1) as u32;
-        let fs = world.feed_stats();
-        let stamp = (
-            fs.entries,
-            fs.gone,
-            fs.ring,
-            world.store().placement_writes(),
-        );
+        let stamp = world.change_generation();
         if let Some(c) = state.smooth_cache
             && c.voxel == voxel
             && c.half == half

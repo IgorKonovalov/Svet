@@ -165,16 +165,25 @@ impl Material {
         self.flags.contains(MaterialFlags::LIQUID)
     }
 
-    /// Fixed byte payload of one encoded material row excluding its UTF-8 name bytes:
+    /// Fixed byte payload of one format-4 encoded material row excluding its UTF-8 name bytes:
     /// `name_len` (`u32`) + 12 `f32` bit words (`albedo`, `roughness`, `emission`, `hardness`,
     /// `acoustic`, `opacity`) + `flags` (`u32`) + `payload` (`u64`) = 64 bytes.
-    pub(crate) const ENCODED_FIXED_BYTES: usize = 4 + 12 * 4 + 4 + 8;
+    pub(crate) const ENCODED_FIXED_BYTES_V4: usize = 4 + 12 * 4 + 4 + 8;
+
+    /// Physics bytes appended per material row in format 5 (`density: u16`, `friction: u8`,
+    /// `restitution: u8`, `strength: u16`, `debris: u16`) = 8 bytes.
+    pub(crate) const ENCODED_PHYSICS_BYTES: usize = 2 + 1 + 1 + 2 + 2;
+
+    /// Fixed byte payload of one format-5 encoded material row excluding its UTF-8 name bytes
+    /// and optional [`LiquidOptics`] words: 64 + 8 = 72 bytes.
+    pub(crate) const ENCODED_FIXED_BYTES: usize =
+        Self::ENCODED_FIXED_BYTES_V4 + Self::ENCODED_PHYSICS_BYTES;
 
     /// Additional bytes appended for a `LIQUID` row: 6 `f32` bit words (`absorption_m`,
     /// `scattering_m`, `ior`, `wave_scale`) = 24 bytes.
     pub(crate) const ENCODED_LIQUID_BYTES: usize = 6 * 4;
 
-    /// Encoded byte length of this row in a [`crate::LogFile`].
+    /// Encoded byte length of this row in a format-5 [`crate::LogFile`].
     pub(crate) fn encoded_len(&self) -> usize {
         Self::ENCODED_FIXED_BYTES
             + self.name.len()
@@ -185,9 +194,10 @@ impl Material {
             }
     }
 
-    /// Appends this row to `out` with bit-exact `f32::to_bits` encoding (ADR-0125). Non-liquid
-    /// rows write the fixed 64-byte payload; `LIQUID` rows conditionally append the 6 metric
-    /// [`LiquidOptics`] words so non-liquid log bytes stay unchanged (ADR-0029).
+    /// Appends this row to `out` in format-5 layout with bit-exact `f32::to_bits` encoding
+    /// (ADR-0125, ADR-0127). `LIQUID` rows include the 6 metric [`LiquidOptics`] words before
+    /// the 8-byte integer physics tail (`density`, `friction`, `restitution`, `strength`,
+    /// `debris`).
     pub(crate) fn encode(&self, out: &mut Vec<u8>) {
         let mut w = crate::wire::Writer::new(out);
         let name = self.name.as_bytes();
@@ -217,10 +227,19 @@ impl Material {
             w.u32(opt.ior.to_bits());
             w.u32(opt.wave_scale.to_bits());
         }
+        w.u16(self.density);
+        w.u8(self.friction);
+        w.u8(self.restitution);
+        w.u16(self.strength);
+        w.u16(self.debris);
     }
 
-    /// Reads one material row as [`Material::encode`] writes it.
-    pub(crate) fn decode(r: &mut crate::wire::Reader<'_>) -> Result<Self, crate::wire::WireError> {
+    /// Reads one material row written under log `format` (`4` or `>= 5`). Format 4 rows lack
+    /// the 8-byte integer physics tail and fill those fields with [`Material::named`] defaults.
+    pub(crate) fn decode_format(
+        r: &mut crate::wire::Reader<'_>,
+        format: u32,
+    ) -> Result<Self, crate::wire::WireError> {
         r.begin();
         let at = r.entry();
         let name_len = r.u32()? as usize;
@@ -262,6 +281,18 @@ impl Material {
         } else {
             None
         };
+        let defaults = Self::named(name);
+        let (density, friction, restitution, strength, debris) = if format >= 5 {
+            (r.u16()?, r.u8()?, r.u8()?, r.u16()?, r.u16()?)
+        } else {
+            (
+                defaults.density,
+                defaults.friction,
+                defaults.restitution,
+                defaults.strength,
+                defaults.debris,
+            )
+        };
         Ok(Self {
             albedo,
             roughness,
@@ -271,8 +302,13 @@ impl Material {
             acoustic,
             payload,
             opacity,
+            density,
+            friction,
+            restitution,
+            strength,
+            debris,
             liquid,
-            ..Self::named(name)
+            ..defaults
         })
     }
 }

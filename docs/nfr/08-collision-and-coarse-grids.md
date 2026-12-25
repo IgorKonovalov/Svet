@@ -113,8 +113,24 @@ runs):**
   0172's widened `EntityMirror` drawing all **`64/512` spiders (`896/2048` parts, `0` over,
   `99/32768 KiB` sparse pool, RSS `554.7 MB`)**, HUD `tick` reads **`3.254 ms`** (`3,254 µs`,
   **confirmed miss** against the `1.5 ms` guess; targeted by
-  [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)), with
+  [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)), with
   `[main] walkers: move` p50 **`2.805 ms`** / p99 `3.832 ms`, `[main] entities: feed` p50
   **`0.658 ms`** / p99 `0.838 ms`, `frame CPU` p50 **`4.714 ms`** / p99 `8.047 ms`, `march GPU`
   p50 **`3.417 ms`** / p99 `3.490 ms` (`gpu:hit` `1.227 ms`), and `wall` p50 **`8.678 ms`** / p99
   `11.846 ms`.
+
+
+## 64-spider locomotion fix and `O(active)` sleeping-prop physics ([Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 3080 Laptop 8 GB,
+exclusive perf lock, `13f92267` / `16a6316c`, 2026-12-25; [`docs/plans/logs/0191.md`](../plans/logs/0191.md)):
+
+- **64 showcase spiders (`--source showcase --headless --render 1920x1080 --frames 1200 --adapter
+  NVIDIA --entities 64 --entities-walk on`, load `9.29 -> 9.57`):** lock-free `AtomicU64`
+  `World::change_generation()`, 3D contiguous `SolidBox` merging and zero-alloc `EntitySet::set_pose` /
+  `Clip::sample_into` cut HUD `tick` from `3.254 ms` (`fdafa4f8`) to **`0.873 ms`** (`873 µs`,
+  **`-73.2%` / `3.73x` faster**, **met** `<= 1.5 ms` with `42%` headroom), dropping `frame CPU` p50
+  `4.144 -> 2.070 ms` and `wall` p50 `8.678 -> 6.525 ms`.
+- **`O(active)` `BodyWorld::step` (`cargo bench -p svet-physics --bench step --
+  step_2_awake_300_sleeping`):** median dropped from `40.55 µs` (`[40.15, 41.05] µs`) to
+  **`9.13 µs`** (`[8.61, 9.51] µs`, **`4.44x` faster**, Criterion `-80.8%`).

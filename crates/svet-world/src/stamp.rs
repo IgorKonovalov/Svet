@@ -125,20 +125,28 @@ pub(crate) fn each_written(
                         }
                     }
                     BrickRef::Full(full) => {
+                        let x_lo = clo[0] - bmin[0];
+                        let x_hi = chi[0] - bmin[0];
+                        let row_clip = (((1u16 << (x_hi - x_lo + 1)) - 1) << x_lo) as u8;
                         for z in clo[2]..=chi[2] {
-                            let mask = full.mask[(z - bmin[2]) as usize];
+                            let lz = (z - bmin[2]) as usize;
+                            let mask = full.mask_word(lz);
+                            if mask == 0 {
+                                continue;
+                            }
                             let wz = origin[2] + i64::from(z);
                             for y in clo[1]..=chi[1] {
                                 let ly = y - bmin[1];
-                                let row = ((z - bmin[2]) * e + ly) * e;
+                                let mut bits = ((mask >> (ly * e)) as u8) & row_clip;
+                                if bits == 0 {
+                                    continue;
+                                }
                                 let wy = origin[1] + i64::from(y);
-                                for x in clo[0]..=chi[0] {
-                                    let lx = x - bmin[0];
-                                    if mask >> (lx + e * ly) & 1 == 0 {
-                                        continue;
-                                    }
-                                    let m = full.voxels[(row + lx) as usize];
-                                    if f([origin[0] + i64::from(x), wy, wz], m) {
+                                while bits != 0 {
+                                    let lx = bits.trailing_zeros();
+                                    bits &= bits - 1;
+                                    let m = full.material_at(lz, (ly * e + lx) as usize);
+                                    if f([origin[0] + i64::from(bmin[0] + lx), wy, wz], m) {
                                         return true;
                                     }
                                 }
@@ -608,6 +616,7 @@ impl World {
                     hi,
                     remaining: missing,
                 });
+            self.store.note_pending_write();
         }
         drop(map);
         let aabb = tally.aabb();
