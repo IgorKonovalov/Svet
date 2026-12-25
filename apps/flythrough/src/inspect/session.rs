@@ -70,6 +70,11 @@ pub(crate) trait MenuHost {
     fn contour(&self, _size: u32, _step: u32) -> Option<ElevationGrid> {
         None
     }
+    /// Atomically refreshes `live/profiles/latest/` (or `root/latest/`) with `{trace.json,
+    /// tree.txt, frame.png, pose.json}` (Plan 0193 Phase 1).
+    fn dump_profile(&mut self, _root: Option<&str>) -> Result<std::path::PathBuf, String> {
+        Err("dump-profile not supported".to_owned())
+    }
 }
 
 /// Entries hidden when embedded inside `svet-editor`: replaced by `egui` pickers and the `clip`
@@ -219,6 +224,16 @@ macro_rules! impl_menu_host_as_inspect_host {
                         Err(why) => $crate::inspect::session::err(2, why),
                     },
                     None => $crate::inspect::session::err(2, "focus needs a node id"),
+                }
+            }
+
+            fn dump_profile(&mut self, root: Option<&str>) -> String {
+                match $crate::inspect::session::MenuHost::dump_profile(self, root) {
+                    Ok(path) => format!(
+                        "ok\tdump-profile\t{}",
+                        $crate::inspect::tree::field(&path.display().to_string())
+                    ),
+                    Err(why) => $crate::inspect::session::err(1, why),
                 }
             }
         }

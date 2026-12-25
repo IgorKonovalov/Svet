@@ -5,10 +5,17 @@
 //! [`PuffinCollector`] compile under `feature = "profiler"`.
 
 pub mod alloc;
+pub mod retention;
 
 pub use alloc::Allocs;
 #[cfg(feature = "profiler")]
 pub use alloc::Counting;
+pub use retention::{
+    BYTES_PER_MB, DEFAULT_PROFILES_ROOT, FramePose, LATEST_PROFILE_DIR, PINNED_MARKER_FILE,
+    PROFILE_DIR_PREFIX, ProfilesUsage, PurgeReport, RETENTION_KEEP_NEWEST, RETENTION_MAX_AGE_DAYS,
+    RETENTION_MAX_AGE_SECS, RETENTION_MAX_BYTES, dir_size_bytes, purge_old_profiles,
+    scan_profiles_dir, unix_now_secs, write_latest_bundle_atomic,
+};
 
 use std::borrow::Cow;
 #[cfg(feature = "profiler")]

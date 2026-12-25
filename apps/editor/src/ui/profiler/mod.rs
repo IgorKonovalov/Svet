@@ -5,6 +5,7 @@
 //! `trace.json` + `tree.txt` export.
 
 pub mod graph;
+pub mod replay;
 pub mod table;
 pub mod timeline;
 
@@ -13,6 +14,7 @@ pub use graph::{
     GRAPH_SLOTS, GraphMode, GraphViewState, IDLE_SLEEP_MIN_WALL_MS, MIN_GRAPH_SLOTS,
     detect_abnormal_frames, effective_frame_ms, is_idle_sleep_frame,
 };
+pub use replay::RetentionChipState;
 pub use table::{ScopeKey, ScopeRowSummary, ScopeTableState, SortColumn, TableMode};
 pub use timeline::{TIMELINE_SHORTCUT_HINT, TimelineSpanRect, TimelineState};
 
@@ -104,6 +106,8 @@ pub struct ProfilerUi {
     /// Discards any stale pre-record frames with `index <= capture_after_index` when starting a
     /// new session after an earlier capture.
     capture_after_index: Option<u64>,
+    /// Disk retention scanner and toolbar `[Purge old]` chip state (`live/profiles/`).
+    pub retention: RetentionChipState,
 }
 
 impl Default for ProfilerUi {
@@ -141,6 +145,7 @@ impl Default for ProfilerUi {
             scroll_table_to_selected: false,
             live_poll_tick: 0,
             capture_after_index: None,
+            retention: RetentionChipState::default(),
         }
     }
 }
@@ -337,6 +342,7 @@ impl ProfilerUi {
 
     /// Formats and stores the export status banner after a [`ProfilerControl::ExportDump`] reply.
     pub fn set_export_status(&mut self, res: &Result<Option<PathBuf>, String>) {
+        self.retention.invalidate();
         self.last_export_status = match res {
             Ok(Some(path)) => Some(format!("exported {} (+ tree.txt)", path.display())),
             Ok(None) => None,
@@ -810,6 +816,7 @@ impl ProfilerUi {
                 if export_resp.clicked() {
                     self.pending_controls.push(ProfilerControl::ExportDump);
                 }
+                self.retention.draw_toolbar_chip(ui);
 
                 if let Some(copy_msg) = &self.last_copy_status {
                     ui.colored_label(

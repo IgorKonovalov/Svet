@@ -280,6 +280,15 @@ impl MenuHost for Run {
         self.modes.walkers.select_clip(name)
     }
 
+    fn dump_profile(&mut self, root: Option<&str>) -> Result<std::path::PathBuf, String> {
+        let dir = self.write_latest_profile_bundle(root.map(std::path::Path::new))?;
+        self.say(format!(
+            "profiler: latest bundle written to {}",
+            dir.display()
+        ));
+        Ok(dir)
+    }
+
     /// Top-down elevation sample grid around the camera by casting vertical DDA rays through the
     /// loaded world (Plan 0164 Phase 3).
     fn contour(&self, size: u32, step: u32) -> Option<session::ElevationGrid> {

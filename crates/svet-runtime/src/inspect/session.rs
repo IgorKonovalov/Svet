@@ -9,8 +9,25 @@ pub const VERSION: u32 = 1;
 
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
-    "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
-    "files", "open", "import", "pause", "play", "contour", "focus",
+    "hello",
+    "tree",
+    "scene",
+    "get",
+    "flip",
+    "step",
+    "set",
+    "act",
+    "watch",
+    "unwatch",
+    "rows",
+    "files",
+    "open",
+    "import",
+    "pause",
+    "play",
+    "contour",
+    "focus",
+    "dump-profile",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
@@ -319,6 +336,13 @@ pub trait Host {
     fn contour(&mut self, _size: u32, _step: u32) -> Option<ElevationGrid> {
         None
     }
+
+    /// Handles `dump-profile [ROOT]`, atomically writing the latest spike bundle
+    /// (`trace.json`, `tree.txt`, `frame.png`, `pose.json`) into `live/profiles/latest/` (or
+    /// `ROOT/latest/`), returning `ok\tdump-profile\t<dir>` or an `err` line (Plan 0193 Phase 1).
+    fn dump_profile(&mut self, _root: Option<&str>) -> String {
+        err(1, "dump-profile not supported")
+    }
 }
 
 /// One client's protocol state: watched streams, last seen notice, and reused page buffers.
@@ -366,6 +390,7 @@ impl Session {
             },
             "contour" => self.contour(arg(1), arg(2), host, out),
             "focus" => out.push(host.focus(arg(1))),
+            "dump-profile" => out.push(host.dump_profile(arg(1))),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,

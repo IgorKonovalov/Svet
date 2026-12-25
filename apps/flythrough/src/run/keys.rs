@@ -467,10 +467,7 @@ impl Run {
                 }
             }
             Act::ProfilerPage => self.flip_profiler_page(),
-            Act::ProfilerDump => match freeze::dump_now(freeze::epoch_secs()) {
-                Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
-                Err(why) => self.say(why),
-            },
+            Act::ProfilerDump => self.profiler_dump_action(),
             Act::ReloadShaders => {
                 if let Some(w) = self.shaders.as_mut() {
                     w.force();
@@ -485,6 +482,20 @@ impl Run {
                     self.say("trees: needs --source outdoor");
                 }
             }
+        }
+    }
+
+    /// The debug page's `profiler dump` action: exports a timestamped bundle under
+    /// `live/profiles/profile-<secs>/` and refreshes `live/profiles/latest/`.
+    fn profiler_dump_action(&mut self) {
+        let res = if crate::profiler::BUILT {
+            self.export_profile_bundle(None, freeze::epoch_secs())
+        } else {
+            Err(crate::profiler::NOT_BUILT.to_owned())
+        };
+        match res {
+            Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
+            Err(why) => self.say(why),
         }
     }
 
@@ -558,6 +569,7 @@ impl Run {
             self.modes.diag.profiler_armed = false;
             self.hud.profiler_ring.pause(true);
         }
+        let _ = self.write_latest_profile_bundle(None);
     }
 
     /// The profiler frozen on `frames` (the collector's ring, paused) with the pick on the
@@ -633,6 +645,7 @@ impl Run {
         use svet_runtime::profiler::ProfilerControl;
         match cmd {
             ProfilerControl::Freeze => {
+                let was_armed = self.hud.armed;
                 self.hud.armed = false;
                 self.hud.profiler_arm_threshold_ms = None;
                 self.hud.profiler_arm_warmup = 0;
@@ -644,6 +657,9 @@ impl Run {
                         self.modes.diag.profiler_frozen = Some(f.at());
                         self.hud.frozen = Some(f);
                     }
+                }
+                if was_armed {
+                    let _ = self.write_latest_profile_bundle(None);
                 }
                 Ok(None)
             }
@@ -686,8 +702,120 @@ impl Run {
                 }
                 Ok(None)
             }
-            ProfilerControl::ExportDump => freeze::dump_now(freeze::epoch_secs()).map(Some),
+            ProfilerControl::ExportDump => self
+                .export_profile_bundle(None, freeze::epoch_secs())
+                .map(Some),
         }
+    }
+
+    /// Captures the current camera, time-of-day, simulation tick and op sequence as a
+    /// [`svet_runtime::profiler::FramePose`] (Plan 0193).
+    pub(crate) fn current_frame_pose(&self) -> svet_runtime::profiler::FramePose {
+        let (entity_tick, op_seq) = self
+            .net
+            .as_ref()
+            .map_or((0, 0), |n| (n.server.current_tick(), n.client.next_seq()));
+        svet_runtime::profiler::FramePose {
+            position: self.fly.camera.position.to_array(),
+            yaw: self.fly.camera.yaw,
+            pitch: self.fly.camera.pitch,
+            vfov: self.fly.camera.vfov,
+            time_of_day_s: (self.modes.clock.minutes * 60.0) as f32,
+            entity_tick,
+            op_seq,
+        }
+    }
+
+    fn resolved_profiles_root(
+        &self,
+        root_override: Option<&std::path::Path>,
+    ) -> std::path::PathBuf {
+        if let Some(root) = root_override {
+            return root.to_path_buf();
+        }
+        if let Some(root) = &self.hud.profiles_root {
+            return root.clone();
+        }
+        freeze::profiles_root(freeze::active_dump_root().as_deref())
+    }
+
+    fn build_profile_dump_and_meta(
+        &self,
+    ) -> (
+        crate::profiler::Dump,
+        crate::profiler::Export,
+        u64,
+        f32,
+        Vec<String>,
+        svet_runtime::profiler::FramePose,
+    ) {
+        let dump = crate::profiler::snapshot_dump()
+            .filter(|d| !d.frames.is_empty())
+            .unwrap_or_else(|| self.hud.profiler_ring.to_dump());
+        let export = freeze::active_export();
+        let pose = self.current_frame_pose();
+        let base_flags = self.args.argv.get(1..).unwrap_or(&[]);
+        let include_time = self.modes.sky || self.args.mode.is_outdoor();
+        let cli_flags = pose.repro_args(base_flags, include_time);
+        let (frame_index, wall_ms) = dump
+            .frames
+            .last()
+            .map(|f| {
+                (
+                    f.index,
+                    ((f.end_ns - f.start_ns).max(0) as f64 / 1e6) as f32,
+                )
+            })
+            .unwrap_or((u64::from(self.frame), self.hud.stats.frame_ms.mean));
+        (dump, export, frame_index, wall_ms, cli_flags, pose)
+    }
+
+    /// Atomically refreshes `<root>/latest/{trace.json, tree.txt, frame.png, pose.json}` without
+    /// creating sibling `profile-*` directories (Plan 0193 Phase 1).
+    pub(crate) fn write_latest_profile_bundle(
+        &self,
+        root_override: Option<&std::path::Path>,
+    ) -> Result<std::path::PathBuf, String> {
+        let root = self.resolved_profiles_root(root_override);
+        let (dump, export, frame_index, wall_ms, cli_flags, pose) =
+            self.build_profile_dump_and_meta();
+        let source = self.args.mode.source_name().unwrap_or("level");
+        let meta = freeze::BundleMeta {
+            frame_index,
+            wall_ms,
+            source,
+            pose,
+            cli_flags: &cli_flags,
+            thumb_rgba: None,
+        };
+        freeze::write_latest_bundle(&root, &dump, export, &meta)
+            .map_err(|e| format!("profiler: writing {}/latest: {e}", root.display()))
+    }
+
+    /// Writes a manual timestamped export under `<root>/profile-<secs>/` and atomically refreshes
+    /// `<root>/latest/` (Plan 0193 Phase 1).
+    pub(crate) fn export_profile_bundle(
+        &self,
+        root_override: Option<&std::path::Path>,
+        secs: u64,
+    ) -> Result<std::path::PathBuf, String> {
+        let root = self.resolved_profiles_root(root_override);
+        let dir = root.join(format!("profile-{secs}"));
+        let (dump, export, frame_index, wall_ms, cli_flags, pose) =
+            self.build_profile_dump_and_meta();
+        let source = self.args.mode.source_name().unwrap_or("level");
+        let meta = freeze::BundleMeta {
+            frame_index,
+            wall_ms,
+            source,
+            pose,
+            cli_flags: &cli_flags,
+            thumb_rgba: None,
+        };
+        let trace = freeze::write_bundle(&dir, &dump, export, &meta)
+            .map_err(|e| format!("profiler: writing {}: {e}", dir.display()))?;
+        let _ = freeze::write_latest_bundle(&root, &dump, export, &meta);
+        Ok(trace)
     }
 
     /// A tour in free flight resumes from the path's time nearest the camera, as `T` does in

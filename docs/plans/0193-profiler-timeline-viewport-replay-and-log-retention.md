@@ -1,6 +1,6 @@
 # 0193: Profiler timeline viewport replay and log retention
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0115, ADR-0124, ADR-0126
@@ -88,7 +88,7 @@ pub struct FramePose {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `live/profiles/`, `latest/` spike bundle, `dump-profile` & purge chip | dev | not started |
+| 1: `live/profiles/`, `latest/` spike bundle, `dump-profile` & purge chip | dev | done (new `replay.rs` + `profiler_replay.rs` for file-size caps) |
 | 2: Non-blocking `320x180` GPU thumbnail ring & `3,600`-frame `FramePose` ring | dev | not started |
 | 3: Timeline thumbnail preview card & `Jump viewport to frame` | dev | not started |
 | 4: Windowed timeline scrub, spike bundle & purge check | human | not started |

@@ -369,3 +369,97 @@ fn light_wall_preview_places_analytic_and_emissive_voxel_lamp_and_none_exits() {
     assert_eq!(out, ["ok\tplace a light\tnone"]);
     assert_eq!(run.modes.light_place, None);
 }
+
+/// Plan 0193 Phase 1 done-when: repeated armed spike freezes overwrite
+/// `<root>/latest/{trace.json,tree.txt,frame.png,pose.json}` without adding sibling directories,
+/// `dump-profile` refreshes `latest/` headlessly over `svet-inspect`, and manual export writes
+/// `<root>/profile-<secs>/` (defaulting to `live/profiles/profile-<secs>/`, never `./profile-*`).
+#[test]
+fn armed_spike_freeze_and_dump_profile_overwrite_latest_bundle_cleanly() {
+    let root = std::env::temp_dir().join(format!("svet-plan0193-p1-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut run = bare_run(carved_rock());
+    run.hud.profiles_root = Some(root.clone());
+
+    // Push a few frames into the clock ring and trigger three repeated armed spike freezes.
+    for spike in 0..3u32 {
+        run.fly.camera.position = svet_render::glam::Vec3::new(10.0 + spike as f32 * 2.5, 4.0, 6.0);
+        run.modes.clock.minutes = 60.0 * (8.0 + f64::from(spike));
+        run.profiler_control(svet_runtime::profiler::ProfilerControl::ArmOverMs(16.7))
+            .expect("arm");
+        run.hud.profiler_ring.push(crate::profiler::ClockSample {
+            index: u64::from(spike + 1),
+            wall_ms: 25.0 + spike as f32,
+            main_ms: 14.0,
+            bake_ms: None,
+            cpu: svet_runtime::profiler::CpuStages::default(),
+            gpu_ms: None,
+            bake_gpu_ms: None,
+        });
+        run.freeze_if_over(25.0 + spike as f32);
+    }
+
+    // Only `latest/` must exist under `root` — zero sibling `profile-*` or temp directories.
+    let entries: Vec<String> = std::fs::read_dir(&root)
+        .expect("read profiles root")
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(entries, vec!["latest"]);
+    let latest = root.join("latest");
+    for name in ["trace.json", "tree.txt", "frame.png", "pose.json"] {
+        assert!(latest.join(name).is_file(), "missing latest/{name}");
+    }
+    let png_bytes = std::fs::read(latest.join("frame.png")).expect("read frame.png");
+    assert_eq!(&png_bytes[..8], b"\x89PNG\r\n\x1a\n", "valid PNG header");
+    let pose_txt = std::fs::read_to_string(latest.join("pose.json")).expect("read pose.json");
+    assert!(
+        pose_txt.contains("15.000,4.000,6.000"),
+        "latest pose updated: {pose_txt}"
+    );
+    assert!(
+        pose_txt.contains("\"--eye\""),
+        "repro CLI flags included: {pose_txt}"
+    );
+
+    // `dump-profile` over `svet-inspect` refreshes `latest/` headlessly with the updated pose.
+    run.fly.camera.position = svet_render::glam::Vec3::new(42.0, -3.5, 9.25);
+    let mut s = Session::default();
+    let mut out = Vec::new();
+    s.handle(
+        &format!("dump-profile\t{}", root.display()),
+        &mut run,
+        &mut out,
+    );
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0].starts_with("ok\tdump-profile\t"),
+        "unexpected dump-profile reply: {}",
+        out[0]
+    );
+    let refreshed_pose = std::fs::read_to_string(latest.join("pose.json")).expect("read pose.json");
+    assert!(
+        refreshed_pose.contains("42.000,-3.500,9.250"),
+        "dump-profile refreshed pose.json: {refreshed_pose}"
+    );
+
+    // Manual export writes `profile-<secs>/` under the profiles root and keeps `latest/` intact.
+    let trace_path = run
+        .export_profile_bundle(Some(&root), 1_700_000_000)
+        .expect("manual export");
+    assert_eq!(
+        trace_path,
+        root.join("profile-1700000000").join("trace.json")
+    );
+    for name in ["trace.json", "tree.txt", "frame.png", "pose.json"] {
+        assert!(
+            root.join("profile-1700000000").join(name).is_file(),
+            "manual export missing {name}"
+        );
+    }
+    assert_eq!(
+        crate::profiler::freeze::dump_dir(None, 42),
+        std::path::Path::new("live/profiles").join("profile-42")
+    );
+
+    let _ = std::fs::remove_dir_all(&root);
+}

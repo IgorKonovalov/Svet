@@ -233,6 +233,8 @@ pub(crate) struct Hud {
     pub(crate) profiler_arm_warmup: u8,
     /// Pre-allocated 240-frame clock and GPU-pass ring for non-puffin builds (ADR-0126).
     pub(crate) profiler_ring: crate::profiler::ClockRing,
+    /// Optional profiles directory override for tests (defaults to `--profiler-dump` or `live/profiles`).
+    pub(crate) profiles_root: Option<std::path::PathBuf>,
     /// The page's model and the shown frames since it last read the live ring.
     pub(crate) page: hud::profiler_page::Page,
     pub(crate) page_age: u32,
@@ -331,6 +333,7 @@ impl Hud {
             profiler_arm_threshold_ms: None,
             profiler_arm_warmup: 0,
             profiler_ring: crate::profiler::ClockRing::new(),
+            profiles_root: None,
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
             meter: Default::default(),

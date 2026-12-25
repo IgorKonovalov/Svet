@@ -173,11 +173,103 @@ pub fn write_banner(out: &mut String, at: u64) {
     let _ = write!(out, "profiler: frozen at frame {at}");
 }
 
+/// Default directory holding manual `profile-<secs>/` dumps and the overwritten `latest/` spike
+/// bundle (Plan 0193 Phase 1).
+pub const DEFAULT_PROFILES_ROOT: &str = svet_runtime::profiler::DEFAULT_PROFILES_ROOT;
+
+/// Width in pixels of the placeholder/thumbnail `frame.png` written into profile bundles.
+pub const BUNDLE_THUMB_WIDTH: u32 = 320;
+/// Height in pixels of the placeholder/thumbnail `frame.png` written into profile bundles.
+pub const BUNDLE_THUMB_HEIGHT: u32 = 180;
+
+/// Profiles root directory: `--profiler-dump`'s directory when set, else `live/profiles/`.
+pub fn profiles_root(base: Option<&Path>) -> PathBuf {
+    base.unwrap_or(Path::new(DEFAULT_PROFILES_ROOT))
+        .to_path_buf()
+}
+
 /// Where `profiler dump` writes: `profile-<secs>` under `--profiler-dump`'s directory, or
-/// under the working directory without one.
+/// under `live/profiles/` without one.
 pub fn dump_dir(base: Option<&Path>, secs: u64) -> PathBuf {
-    base.unwrap_or(Path::new("."))
-        .join(format!("profile-{secs}"))
+    profiles_root(base).join(format!("profile-{secs}"))
+}
+
+/// Metadata attached alongside `trace.json` and `tree.txt` when writing a self-contained spike
+/// or export bundle (`pose.json` + `frame.png`, Plan 0193 Phase 1).
+pub struct BundleMeta<'a> {
+    pub frame_index: u64,
+    pub wall_ms: f32,
+    pub source: &'a str,
+    pub pose: svet_runtime::profiler::FramePose,
+    pub cli_flags: &'a [String],
+    /// Optional tightly packed RGBA8 thumbnail `(pixels, width, height)`. When `None`, writes a
+    /// valid solid-black `320x180` PNG so all four bundle files are always present.
+    pub thumb_rgba: Option<(&'a [u8], u32, u32)>,
+}
+
+/// Active `--profiler-dump` base directory, if a collector session was started with one.
+pub fn active_dump_root() -> Option<PathBuf> {
+    #[cfg(feature = "profiler")]
+    {
+        super::with_active(|a| a.dir.clone()).flatten()
+    }
+    #[cfg(not(feature = "profiler"))]
+    None
+}
+
+/// Active trace export flags (`--profiler-dump-wgpu` / `--profiler-dump-all`).
+pub fn active_export() -> super::Export {
+    #[cfg(feature = "profiler")]
+    {
+        super::with_active(|a| a.export).unwrap_or_default()
+    }
+    #[cfg(not(feature = "profiler"))]
+    super::Export::default()
+}
+
+/// Writes `{trace.json, tree.txt, frame.png, pose.json}` into `dir`, returning `dir/trace.json`.
+pub fn write_bundle(
+    dir: &Path,
+    dump: &Dump,
+    export: super::Export,
+    meta: &BundleMeta<'_>,
+) -> std::io::Result<PathBuf> {
+    let trace = dump.write(dir, export)?;
+    let pose_json = meta.pose.to_json(
+        meta.frame_index,
+        meta.wall_ms,
+        meta.source,
+        meta.cli_flags,
+        meta.thumb_rgba.is_some(),
+    );
+    std::fs::write(dir.join("pose.json"), pose_json)?;
+    let (rgb, w, h) = match meta.thumb_rgba {
+        Some((rgba, w, h)) if rgba.len() == (w as usize) * (h as usize) * 4 => {
+            (crate::run::still::rgb(rgba, false), w, h)
+        }
+        _ => (
+            vec![0u8; (BUNDLE_THUMB_WIDTH * BUNDLE_THUMB_HEIGHT * 3) as usize],
+            BUNDLE_THUMB_WIDTH,
+            BUNDLE_THUMB_HEIGHT,
+        ),
+    };
+    crate::run::still::write_png(&dir.join("frame.png"), &rgb, w, h)
+        .map_err(std::io::Error::other)?;
+    Ok(trace)
+}
+
+/// Atomically overwrites `<root>/latest/{trace.json, tree.txt, frame.png, pose.json}` without
+/// leaving sibling directories behind (Plan 0193 Phase 1).
+pub fn write_latest_bundle(
+    root: &Path,
+    dump: &Dump,
+    export: super::Export,
+    meta: &BundleMeta<'_>,
+) -> std::io::Result<PathBuf> {
+    svet_runtime::profiler::write_latest_bundle_atomic(root, |tmp| {
+        write_bundle(tmp, dump, export, meta)?;
+        Ok(())
+    })
 }
 
 /// Seconds since the Unix epoch, which names a dump's directory.
@@ -333,7 +425,10 @@ mod tests {
         let mut out = String::new();
         write_banner(&mut out, 1842);
         assert_eq!(out, "profiler: frozen at frame 1842");
-        assert_eq!(dump_dir(None, 12), Path::new(".").join("profile-12"));
+        assert_eq!(
+            dump_dir(None, 12),
+            Path::new(DEFAULT_PROFILES_ROOT).join("profile-12")
+        );
         assert_eq!(
             dump_dir(Some(Path::new("/tmp/d")), 12),
             Path::new("/tmp/d/profile-12")

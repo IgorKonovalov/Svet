@@ -180,9 +180,15 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  
   locations and `% Parent` share, plus inline `[cp]` and right-click Copy actions (`Copy scope
   name`, `Copy full path`, `Copy location`). Clicking a span in the mini-timeline expands its
   ancestors and highlights/scrolls to its row in the table (and vice versa).
-- **One-click export:** `Export trace.json` writes a Chrome Trace Event file (`trace.json`,
-  Perfetto-compatible) and text summary (`tree.txt`) into `profile-<secs>/` and shows the
-  written path in the toolbar.
+- **One-click export, `latest/` spike bundle & retention:** `Export trace.json` writes a
+  Chrome Trace Event file (`trace.json`, Perfetto-compatible), text summary (`tree.txt`),
+  `frame.png`, and `pose.json` (with exact CLI reproduction flags) into
+  `live/profiles/profile-<secs>/` and atomically refreshes `live/profiles/latest/`. Armed spike
+  auto-freezes and the headless `svet-inspect` `dump-profile` verb overwrite
+  `live/profiles/latest/` in place without creating sibling directories. When exports under
+  `live/profiles/` exceed `500 MB` or `7` days, a non-intrusive `Profiles: X MB — [Purge old]`
+  toolbar chip appears and prunes older unpinned `profile-*` directories while keeping `latest/`,
+  pinned exports (containing `.pinned`), and the newest 3 exports.
 - **Without `--features profiler`:** the `Profiler` tab still displays live frame/CPU/bake
   clocks and all GPU `PassTimer` bars (including `gpu:egui`), alongside a banner noting that
   CPU scope trees and `allocs/frame` require `--features profiler`.
