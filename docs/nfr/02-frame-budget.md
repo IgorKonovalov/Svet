@@ -2422,3 +2422,26 @@ Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop
 |---|---:|---:|---:|---:|
 | `base` (`variant 0`) | **1.574** / 1.952 | **0.075** | **4.303** (met) | 7.250 |
 | `damaged` (`variant 1`: hidden `leg_l2`, `leg_broken` stump, charred remaps) | **1.533** / 1.891 (`-0.041 ms`, `-2.6%`) | **0.075** | **4.254** (`-1.1%`, met) | 7.089 |
+
+## Floating GPU and CPU Timing HUD ([Plan 0186](../plans/done/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md), 2026-12-25)
+
+2-pair interleaved RTX 3080 Laptop ABBA (`off-a1`, `on-b1`, `on-b2`, `off-a2`; ROG Zephyrus G15
+GA503QS, AMD Ryzen 9 5900HS uncapped `2800-3911 MHz` thermal, NVIDIA RTX 3080 Laptop 8 GB P0
+`1740-1755 MHz`, commit `220b082e`, `1920x1080` `Profile::Floor`, `--source ruins --shot lake --frames 300`,
+exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/logs/0186.md`](../plans/logs/0186.md)):
+
+- **Hidden (`off-a1` / `off-a2`, default):** `0` `editor: timing hud poll` calls, `0` `editor:
+  timing hud ui` calls (`+0.000 ms`), `egui GPU pass` p50 `0.045` / `0.047 ms` (mean `0.046 ms`),
+  `Context::tessellate` `0.151` / `0.160 ms` mean.
+- **Visible & both cards fully expanded (`on-b1` / `on-b2`, batched per-card `Mesh` + cached label
+  `Galley`s, `0` extra `Tessellator::tessellate_path` calls vs unbatched `12,000` calls / `+0.286
+  ms`):**
+  - `editor: timing hud poll`: **`0.005` / `0.005 ms`** p50.
+  - `editor: timing hud ui`: **`0.140` / `0.131 ms`** self p50 (mean `0.136 ms`; inclusive `0.268
+    ms` mean under load `8.35-10.57` at `3.0-3.3 GHz`, scaling to `~0.175 ms` at `4.6 GHz`;
+    `text_layout::layout` `0.079` / `0.084 ms` p50).
+  - `Context::tessellate` delta: **`+0.085 ms`** mean (`+0.020 ms` `tessellate` self + `+0.039 ms`
+    `mesh`, `Tessellator::tessellate_path` `0.000 ms`).
+  - `egui GPU pass` (`gpu:egui` `PassTimer`): `0.050` / `0.054 ms` p50 (mean `0.052 ms`, delta
+    **`+0.006 ms`**, well under `< +0.10 ms` budget).
+  - Frame CPU p50: `21.220` / `22.984 ms` off vs `14.338` / `19.098 ms` on (within streaming noise).

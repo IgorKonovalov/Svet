@@ -6,7 +6,7 @@ use svet_app::App;
 use svet_app::winit::event::{ElementState, MouseButton};
 use svet_app::winit::keyboard::KeyCode;
 use svet_runtime::inspect::{Glance, Roles, Session};
-use svet_runtime::profiler::{ProfilerControl, ProfilerSnapshot};
+use svet_runtime::profiler::{ProfilerControl, ProfilerSnapshot, TimingSample};
 
 /// Application seam wrapped by [`crate::app::Editor`] (ADR-0115): any [`svet_app::App`] speaking
 /// the `svet-inspect` line protocol can be hosted inside the editor window without linking
@@ -47,6 +47,13 @@ pub trait InspectApp: App {
     /// is supplied), `None` when unsupported or before start (ADR-0126). Never called by
     /// [`crate::app::Editor`] while the `Profiler` tab is closed and disarmed.
     fn profiler_snapshot(&self, egui_gpu_ms: Option<f32>) -> Option<ProfilerSnapshot> {
+        let _ = egui_gpu_ms;
+        None
+    }
+    /// Single newest frame's lightweight timing sample (`CpuStages` + `FRAME_PASSES` + optional
+    /// `"egui"` GPU ms), `None` when unsupported or before start (Plan 0186). Never called by
+    /// [`crate::app::Editor`] while the floating Timing HUD is hidden.
+    fn latest_timing(&self, egui_gpu_ms: Option<f32>) -> Option<TimingSample> {
         let _ = egui_gpu_ms;
         None
     }
@@ -98,6 +105,10 @@ impl InspectApp for flythrough::app::Flythrough {
 
     fn profiler_snapshot(&self, egui_gpu_ms: Option<f32>) -> Option<ProfilerSnapshot> {
         flythrough::app::Flythrough::profiler_snapshot(self, egui_gpu_ms)
+    }
+
+    fn latest_timing(&self, egui_gpu_ms: Option<f32>) -> Option<TimingSample> {
+        flythrough::app::Flythrough::latest_timing(self, egui_gpu_ms)
     }
 
     fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {

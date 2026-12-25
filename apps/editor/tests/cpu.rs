@@ -10,6 +10,8 @@ mod placement;
 mod profiler;
 #[path = "cpu/source.rs"]
 mod source;
+#[path = "cpu/timing_hud.rs"]
+mod timing_hud;
 
 mod idle {
     use std::time::{Duration, Instant};

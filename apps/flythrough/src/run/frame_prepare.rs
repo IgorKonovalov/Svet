@@ -64,6 +64,7 @@ impl Run {
                 Ok(s) => {
                     let ms = ms_since(t);
                     budget::record(Budget::Sync, ms);
+                    self.hud.run.cpu_stages.sync_ms = ms as f32;
                     #[cfg(feature = "flight-trace")]
                     if let Some(p) = self.hud.run.slow.pending.as_mut() {
                         p.sync_from(ms, Some(&s));
@@ -74,10 +75,12 @@ impl Run {
                 Err(e) => return Err(self.mirror_failed(e)),
             }
         }
+        let t_bake = now();
         #[cfg(feature = "flight-trace")]
         let enc = budget_scope!(Budget::Step, self.step_bake_queue_timed(gpu, enc));
         #[cfg(not(feature = "flight-trace"))]
         let enc = budget_scope!(Budget::Step, self.step_bake_queue(gpu, enc));
+        self.hud.run.cpu_stages.bake_queue_ms = ms_since(t_bake) as f32;
         let placed = self.modes.walkers.placed.len();
         crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();

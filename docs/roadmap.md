@@ -203,10 +203,10 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [ADR-0066](adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md),
   [Plan 0083](plans/done/0083-anything-from-a-vox-palette-materials-a-material-file-and-large-scenes-stamped-into-the-world.md), [Plan 0160](plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md)); `apps/castle`
   integer Gothic fortress ([Plan 0042](plans/done/0042-generated-gothic-castle-stamped-at-generation.md), [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md));
-  `profiling` facade with Tracy (`profiler-tracy`), puffin dump (`--profiler-dump`) and in-editor `Profiler` dock tab ([ADR-0077](adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md),
+  `profiling` facade with Tracy (`profiler-tracy`), puffin dump (`--profiler-dump`), in-editor `Profiler` dock tab and floating GPU/CPU sparkline Timing HUD ([ADR-0077](adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md),
   [ADR-0099](adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md),
   [ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md), [Plan 0091](plans/done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md),
-  [Plan 0171](plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md));
+  [Plan 0171](plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md), [Plan 0186](plans/done/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md));
   `--watch-shaders` live WGSL reload across all frame passes except `bake` ([Plan 0092](plans/done/0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md),
   [Plan 0152](plans/done/0152-runtime-boundary-editor-decoupling-and-shader-overrides.md)); `svet-editor` (`apps/editor`) decoupled from `flythrough` with `1 Hz` idle throttle, RMB flight,
   live `.vox` import and 3D ghost placement ([ADR-0115](adrs/0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md),
@@ -221,7 +221,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), [`0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)).
 - **Open:**
-  [`Plan 0186`](plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD), [`Plan 0193`](plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)
+  [`Plan 0193`](plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)
   (Profiler `320x180` thumbnail rollback, `Jump viewport to frame` & `live/profiles/latest/`), [`Plan 0073`](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
   (`settings.toml` & `SVET_CONFIG`), [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
   ([ADR-0067](adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)

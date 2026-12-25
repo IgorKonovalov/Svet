@@ -5,23 +5,25 @@
 use super::{BUILT, Category, Dump, FrameRecord, RING, gpu};
 
 /// One frame's lightweight wall/CPU/bake/GPU clock sample stored in [`ClockRing`] across all
-/// builds (including builds without `feature = "profiler"`, ADR-0126).
+/// builds (including builds without `feature = "profiler"`, ADR-0126, Plan 0186).
 #[derive(Clone, Copy, Debug)]
 pub struct ClockSample {
     pub index: u64,
     pub wall_ms: f32,
     pub main_ms: f32,
     pub bake_ms: Option<f32>,
+    pub cpu: svet_runtime::profiler::CpuStages,
     pub gpu_ms: Option<[f32; gpu::PASSES]>,
     pub bake_gpu_ms: Option<f32>,
 }
 
 /// Bounded 240-frame ring of [`ClockSample`]s with pre-allocated storage (zero heap allocation
-/// per pushed frame) so the in-editor `Profiler` tab displays frame clocks and GPU pass bars
-/// even in builds without `feature = "profiler"` (ADR-0126).
+/// per pushed frame) so the in-editor `Profiler` tab and floating Timing HUD display frame
+/// clocks, CPU stages and GPU pass bars even in builds without `feature = "profiler"` (ADR-0126).
 #[derive(Clone, Debug)]
 pub struct ClockRing {
     frames: std::collections::VecDeque<ClockSample>,
+    latest: Option<ClockSample>,
     paused: bool,
     skip_frames: u8,
 }
@@ -37,9 +39,16 @@ impl ClockRing {
     pub fn new() -> Self {
         Self {
             frames: std::collections::VecDeque::with_capacity(RING),
+            latest: None,
             paused: false,
             skip_frames: 0,
         }
+    }
+
+    /// Pre-allocated ring capacity (stays constant across `push` calls so pushing never
+    /// reallocates).
+    pub fn capacity(&self) -> usize {
+        self.frames.capacity()
     }
 
     /// Pauses or resumes recording without dropping buffered frames.
@@ -59,9 +68,10 @@ impl ClockRing {
         self.paused
     }
 
-    /// Records `sample` unless paused or skipping wake transition frames, evicting the oldest
-    /// frame at capacity [`RING`].
+    /// Records `sample` as the newest live sample and (unless paused or skipping wake transition
+    /// frames) appends it to the bounded ring, evicting the oldest frame at capacity [`RING`].
     pub fn push(&mut self, sample: ClockSample) {
+        self.latest = Some(sample);
         if self.paused {
             return;
         }
@@ -73,6 +83,37 @@ impl ClockRing {
             self.frames.pop_front();
         }
         self.frames.push_back(sample);
+    }
+
+    /// Returns a single-frame [`svet_runtime::profiler::TimingSample`] for the newest pushed
+    /// frame (with optional `"egui"` GPU pass appended), never cloning the 240-frame ring
+    /// (Plan 0186).
+    pub fn latest_timing(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::TimingSample> {
+        use svet_runtime::profiler::{GpuPassSample, TimingSample};
+        let s = self.latest?;
+        let mut gpu_passes = Vec::with_capacity(
+            usize::from(s.gpu_ms.is_some()) * gpu::PASSES + usize::from(egui_gpu_ms.is_some()),
+        );
+        if let Some(passes) = s.gpu_ms {
+            for (&name, ms) in svet_render::FRAME_PASSES.iter().zip(passes) {
+                gpu_passes.push(GpuPassSample::new(name, ms));
+            }
+        }
+        if let Some(egui_ms) = egui_gpu_ms {
+            gpu_passes.push(GpuPassSample::new("egui", egui_ms));
+        }
+        Some(TimingSample {
+            index: s.index,
+            wall_ms: s.wall_ms,
+            main_ms: s.main_ms,
+            bake_ms: s.bake_ms,
+            cpu: s.cpu,
+            gpu_passes,
+            bake_gpu_ms: s.bake_gpu_ms,
+        })
     }
 
     /// Converts the ring into a typed [`svet_runtime::profiler::ProfilerSnapshot`], appending

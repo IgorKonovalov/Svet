@@ -1,10 +1,12 @@
 //! The frame meter a window always shows in its bottom-left corner, whatever the overlay:
-//! `62 fps  max 21.4 ms  avg 58 fps`, the frames per second over the last second, the longest
-//! frame over the last 5 s and the frames per second over the last 30 s. It reads the run's
-//! wall frame times (present to present), newest first; it holds no clock and no ring of its
-//! own. It draws through an overlay of its own at [`METER_SCALE`], its one row on the bottom
-//! cell row, a cell in from the left edge ([`origin`]), white over the scene with the glyphs' shadow and no
-//! backdrop. A headless run never steps it and draws no meter.
+//! ` 62 fps  max  21.4 ms  avg  58 fps`, the frames per second over the last second, the longest
+//! frame over the last 5 s and the frames per second over the last 30 s, right-aligned in fixed
+//! character widths across `0..999` fps and `0.1..999.9` ms so digits never jitter horizontally
+//! (Plan 0186). It reads the run's wall frame times (present to present), newest first; it holds
+//! no clock and no ring of its own. It draws through an overlay of its own at [`METER_SCALE`],
+//! its one row on the bottom cell row, a cell in from the left edge ([`origin`]), white over the
+//! scene with the glyphs' shadow and no backdrop. A headless run never steps it and draws no
+//! meter.
 
 use std::fmt::Write as _;
 
@@ -66,12 +68,13 @@ impl Meter {
         m
     }
 
-    /// Writes the meter's words into `out`, which it clears: `62 fps  max 21.4 ms  avg 58 fps`.
+    /// Writes the meter's fixed-width right-aligned words into `out`, which it clears:
+    /// ` 62 fps  max  21.4 ms  avg  58 fps`.
     pub fn write(&self, out: &mut String) {
         out.clear();
         let _ = write!(
             out,
-            "{:.0} fps  max {:.1} ms  avg {:.0} fps",
+            "{:>3.0} fps  max {:>5.1} ms  avg {:>3.0} fps",
             self.fps, self.max_ms, self.avg_fps
         );
     }
@@ -159,7 +162,30 @@ mod tests {
             avg_fps: 58.2,
         }
         .write(&mut s);
-        assert_eq!(s, "62 fps  max 21.4 ms  avg 58 fps");
+        assert_eq!(s, " 62 fps  max  21.4 ms  avg  58 fps");
+    }
+
+    #[test]
+    fn the_words_hold_fixed_width_across_digit_boundaries() {
+        let mut s = String::new();
+        let cases = [
+            (0.0, 0.1, 0.0, "  0 fps  max   0.1 ms  avg   0 fps"),
+            (9.0, 9.9, 9.0, "  9 fps  max   9.9 ms  avg   9 fps"),
+            (10.0, 10.0, 10.0, " 10 fps  max  10.0 ms  avg  10 fps"),
+            (99.0, 99.9, 99.0, " 99 fps  max  99.9 ms  avg  99 fps"),
+            (100.0, 100.0, 100.0, "100 fps  max 100.0 ms  avg 100 fps"),
+            (999.0, 999.9, 999.0, "999 fps  max 999.9 ms  avg 999 fps"),
+        ];
+        for (fps, max_ms, avg_fps, want) in cases {
+            Meter {
+                fps,
+                max_ms,
+                avg_fps,
+            }
+            .write(&mut s);
+            assert_eq!(s, want);
+            assert_eq!(s.len(), 34);
+        }
     }
 
     #[test]
@@ -168,13 +194,17 @@ mod tests {
         assert_eq!(c.words(), "", "never stepped, it shows nothing");
         c.tick(20.0, [20.0]);
         c.tick(20.0, [10.0, 20.0]);
-        assert_eq!(c.words(), "50 fps  max 20.0 ms  avg 50 fps");
+        assert_eq!(c.words(), " 50 fps  max  20.0 ms  avg  50 fps");
         for _ in 0..11 {
             c.tick(20.0, [10.0]);
         }
-        assert_eq!(c.words(), "50 fps  max 20.0 ms  avg 50 fps", "240 ms old");
+        assert_eq!(
+            c.words(),
+            " 50 fps  max  20.0 ms  avg  50 fps",
+            "240 ms old"
+        );
         c.tick(20.0, [10.0]);
-        assert_eq!(c.words(), "100 fps  max 10.0 ms  avg 100 fps");
+        assert_eq!(c.words(), "100 fps  max  10.0 ms  avg 100 fps");
     }
 
     #[test]

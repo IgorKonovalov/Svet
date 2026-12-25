@@ -53,6 +53,11 @@ impl Run {
         let [update_ms, poll_ms, apply_ms, sync_ms] = stepped.stages_ms;
         budget::record(Budget::Sync, sync_ms);
         stream.stages_ms = stepped.stages_ms;
+        let stages = &mut self.hud.run.cpu_stages;
+        stages.update_ms = update_ms as f32;
+        stages.poll_ms = poll_ms as f32;
+        stages.events_ms = apply_ms as f32;
+        stages.sync_ms = sync_ms as f32;
         #[cfg(feature = "flight-trace")]
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
             [p.update, p.poll, p.events] = [update_ms, poll_ms, apply_ms];
@@ -62,8 +67,6 @@ impl Run {
             p.demoted = stepped.events.demoted.len() as u32;
             p.sync_from(sync_ms, stepped.sync.as_ref().ok());
         }
-        #[cfg(not(feature = "flight-trace"))]
-        let _ = (update_ms, apply_ms);
         crate::profiler::counters::stream(
             stepped.events.loaded.len(),
             stepped.events.evicted.len(),
@@ -201,6 +204,7 @@ impl Run {
             return self.loading_frame(gpu, input, surface);
         }
         let t0 = now();
+        self.hud.run.cpu_stages = svet_runtime::profiler::CpuStages::default();
         #[cfg(feature = "flight-trace")]
         self.next_slow_frame(dt, t0);
         let (pass, exit) = self.key_step(input);
@@ -595,6 +599,7 @@ impl Run {
         }
         self.configure_frame(gpu, dt, hud);
         self.seed_frame_zero_exposure(gpu);
+        let t_encode = self.mark_prepare_end(t0);
         let far_waits = self.far_waits();
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
@@ -633,10 +638,7 @@ impl Run {
                 m.encode(&mut enc, surface, w, h);
             }
         }
-        #[cfg(feature = "flight-trace")]
-        scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
-        #[cfg(not(feature = "flight-trace"))]
-        scoped!("frame submit", gpu.queue.submit([enc.finish()]));
+        let t_submit_end = submit_frame_encoder(&mut self.hud.run, gpu, enc, t_encode);
         fade_loading(&mut self.loading, gpu, surface);
         if self.args.headless {
             mark(format_args!("frame {}: submitted", self.frame));
@@ -699,7 +701,7 @@ impl Run {
                 }
             }
         }
-        self.record_profiler_clock_sample(dt, cpu_ms, pass_ms.as_deref());
+        self.record_profiler_clock_sample(dt, t0, t_submit_end, pass_ms.as_deref());
         self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
         #[cfg(feature = "flight-trace")]
@@ -741,9 +743,32 @@ impl Run {
         gfx.frame.set_frame_index(0);
     }
 
-    /// Pushes one lightweight clock/GPU-pass sample into the pre-allocated 240-frame ring
-    /// (`ClockRing`, ADR-0126) with zero heap allocations.
-    fn record_profiler_clock_sample(&mut self, dt: f32, cpu_ms: f64, pass_ms: Option<&[f64]>) {
+    /// Marks the end of pre-encode preparation and records `prepare_ms` unconditionally into
+    /// `self.hud.run.cpu_stages` (Plan 0186).
+    fn mark_prepare_end(&mut self, t0: Instant) -> Instant {
+        let t_encode = now();
+        let pre_encode_ms = ((t_encode - t0).as_secs_f64() * 1e3) as f32;
+        let stages = &mut self.hud.run.cpu_stages;
+        let tracked = stages.stream_sync_ms() + stages.bake_queue_ms;
+        stages.prepare_ms = (pre_encode_ms - tracked).max(0.0);
+        t_encode
+    }
+
+    /// Pushes one lightweight clock/CPU-stage/GPU-pass sample into the pre-allocated 240-frame
+    /// ring (`ClockRing`, ADR-0126, Plan 0186) with zero heap allocations.
+    fn record_profiler_clock_sample(
+        &mut self,
+        dt: f32,
+        t0: Instant,
+        t_submit_end: Instant,
+        pass_ms: Option<&[f64]>,
+    ) {
+        let t_end = now();
+        self.hud.run.cpu_stages.after_ms = ((t_end - t_submit_end).as_secs_f64() * 1e3) as f32;
+        let main_ms = ((t_end - t0).as_secs_f64() * 1e3) as f32;
+        let wall_ms = if self.frame > 0 { dt * 1e3 } else { main_ms };
+        let cpu = self.hud.run.cpu_stages.with_waiting(wall_ms, main_ms);
+        self.hud.run.cpu_stages = cpu;
         let gpu_ms = pass_ms
             .and_then(|p| <[f64; crate::profiler::gpu::PASSES]>::try_from(p).ok())
             .map(|a| a.map(|v| v as f32));
@@ -759,13 +784,10 @@ impl Run {
             .map(|s| s.ms as f32);
         self.hud.profiler_ring.push(crate::profiler::ClockSample {
             index: u64::from(self.frame),
-            wall_ms: if self.frame > 0 {
-                dt * 1e3
-            } else {
-                cpu_ms as f32
-            },
-            main_ms: cpu_ms as f32,
+            wall_ms,
+            main_ms,
             bake_ms,
+            cpu,
             gpu_ms,
             bake_gpu_ms,
         });
@@ -835,6 +857,36 @@ impl Run {
             }
         }
         true
+    }
+}
+
+/// Finishes and submits the frame's command encoder, recording `encode_ms` and `submit_ms`
+/// unconditionally into `run_times.cpu_stages` (Plan 0186).
+fn submit_frame_encoder(
+    run_times: &mut crate::run::hud_state::RunTimes,
+    gpu: &Gpu,
+    enc: wgpu::CommandEncoder,
+    t_encode: Instant,
+) -> Instant {
+    #[cfg(feature = "flight-trace")]
+    {
+        let _ = t_encode;
+        scoped!("frame submit", run_times.slow.submit(&gpu.queue, enc));
+        if let Some(p) = run_times.slow.pending {
+            run_times.cpu_stages.encode_ms = p.encode as f32;
+            run_times.cpu_stages.submit_ms = p.submit as f32;
+        }
+        now()
+    }
+    #[cfg(not(feature = "flight-trace"))]
+    {
+        let cmd = enc.finish();
+        let t_submit = now();
+        run_times.cpu_stages.encode_ms = ((t_submit - t_encode).as_secs_f64() * 1e3) as f32;
+        scoped!("frame submit", gpu.queue.submit([cmd]));
+        let t_after = now();
+        run_times.cpu_stages.submit_ms = ((t_after - t_submit).as_secs_f64() * 1e3) as f32;
+        t_after
     }
 }
 
