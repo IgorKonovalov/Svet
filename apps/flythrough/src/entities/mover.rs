@@ -299,7 +299,13 @@ impl Mover {
                 self.from = Some(self.parts.clone());
             }
             self.moving += 1;
-            let walk = match clip(l, "walk") {
+            let walk_clip = clip(l, "walk").or_else(|| {
+                l.clips
+                    .iter()
+                    .find(|(_, c)| c.stride() > 0)
+                    .map(|(_, c)| &**c)
+            });
+            let walk = match walk_clip {
                 Some(c) => {
                     let t = walk_tick(self.distance, c).unwrap_or_else(|| rate_ticks(self.ticks));
                     sample(&l.model, &l.rest, c, t)

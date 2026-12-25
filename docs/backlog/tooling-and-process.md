@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0186`, `0189`, `0190`, `0193`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0193`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 

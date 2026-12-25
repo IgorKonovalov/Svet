@@ -280,6 +280,11 @@ impl MenuHost for Run {
         self.modes.walkers.select_clip(name)
     }
 
+    fn set_variant(&mut self, name: &str) -> Result<String, String> {
+        self.bump_state_gen();
+        self.modes.walkers.select_variant(name)
+    }
+
     fn dump_profile(&mut self, root: Option<&str>) -> Result<std::path::PathBuf, String> {
         let dir = self.write_latest_profile_bundle(root.map(std::path::Path::new))?;
         self.say(format!(

@@ -58,6 +58,10 @@ pub(crate) trait MenuHost {
     fn set_clip(&mut self, _name: &str) -> Result<String, String> {
         Err("clip selection not supported".to_owned())
     }
+    /// Selects a named variant on the active entity (ghost, aimed, or newest; ADR-0068).
+    fn set_variant(&mut self, _name: &str) -> Result<String, String> {
+        Err("variant selection not supported".to_owned())
+    }
     /// Monotonic generation bumped when host settings, scene hierarchy, or placements mutate.
     fn state_generation(&self) -> u64 {
         0
@@ -338,6 +342,10 @@ impl MenuHost for Sink {
 
     fn set_clip(&mut self, name: &str) -> Result<String, String> {
         self.modes.walkers.select_clip(name)
+    }
+
+    fn set_variant(&mut self, name: &str) -> Result<String, String> {
+        self.modes.walkers.select_variant(name)
     }
 
     fn show(&mut self, _label: &str, text: String) {
