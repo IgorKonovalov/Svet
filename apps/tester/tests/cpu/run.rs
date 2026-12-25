@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use flythrough::path::{PathMode, Scene};
 use svet_app::KeyCode;
+use svet_runtime::tester::{PathMode, Scene};
 use svet_tester::menu::{Command as MenuCommand, Menu};
 use svet_tester::run::{
     Outcome, Output, Profile, ReportDir, RunSpec, TAIL_LINES, child_command, fly_args,

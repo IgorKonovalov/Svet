@@ -210,7 +210,7 @@ pub(super) fn frame_to_snapshot_direct(
     bake_gpu_tid: Option<u32>,
     egui_gpu_ms: Option<f32>,
     include_scopes: bool,
-    location_of: &mut impl FnMut(&str) -> Option<String>,
+    location_of: &mut impl FnMut(&str) -> Option<std::sync::Arc<str>>,
 ) -> svet_runtime::profiler::ProfilerFrame {
     use svet_runtime::profiler::{GpuPassSample, ProfilerFrame, PuffinScope, ScopeCategory};
 
@@ -233,7 +233,7 @@ pub(super) fn frame_to_snapshot_direct(
         let mut found_submit = false;
         scopes.reserve(f.scopes.len().min(512) + gpu_passes.len() + 1);
         for s in &f.scopes {
-            if !found_submit && s.name == gpu::SUBMIT {
+            if !found_submit && s.name.as_ref() == gpu::SUBMIT {
                 t0 = s.start_ns;
                 found_submit = true;
             }
@@ -245,7 +245,7 @@ pub(super) fn frame_to_snapshot_direct(
             } else {
                 scopes.push(PuffinScope {
                     tid: s.tid,
-                    name: s.name.clone(),
+                    name: std::sync::Arc::clone(&s.name),
                     location: location_of(&s.name),
                     cat: match s.cat {
                         Category::Engine => ScopeCategory::Engine,
@@ -269,7 +269,7 @@ pub(super) fn frame_to_snapshot_direct(
                 let end = t0 + (sum * 1e6).round() as i64;
                 scopes.push(PuffinScope {
                     tid,
-                    name: format!("gpu:{}", p.name),
+                    name: format!("gpu:{}", p.name).into(),
                     location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: start,
@@ -282,7 +282,7 @@ pub(super) fn frame_to_snapshot_direct(
         if let (Some(tid), Some(ms)) = (bake_gpu_tid, f.bake_gpu_ms) {
             scopes.push(PuffinScope {
                 tid,
-                name: gpu::BAKE_SPAN.to_owned(),
+                name: gpu::BAKE_SPAN.into(),
                 location: None,
                 cat: ScopeCategory::Gpu,
                 start_ns: t0,

@@ -11,12 +11,12 @@ use crate::percentile;
 use crate::profiler::budget::{self, Budget, budget_scope};
 use crate::profiler::scoped;
 use crate::run::Run;
-use crate::run::fade::fade_lamp;
 use crate::run::hud_feed::{Overlay, SAMPLES, Samples};
 use crate::run::hud_lines::{
-    belt_line, key_ray_steps, key_steps_line, shadow_steps_line, steps_line, window_line,
+    belt_line, key_ray_steps, key_steps_line, shadow_steps_line, steps_line,
 };
 use crate::run::keys::{ORE_PULSE_MEAN, ore_pulse};
+#[cfg(feature = "flight-trace")]
 use crate::run::slow_frames::Mark;
 use crate::setup::GfxSample;
 use std::time::Instant;
@@ -64,6 +64,7 @@ impl Run {
                 Ok(s) => {
                     let ms = ms_since(t);
                     budget::record(Budget::Sync, ms);
+                    #[cfg(feature = "flight-trace")]
                     if let Some(p) = self.hud.run.slow.pending.as_mut() {
                         p.sync_from(ms, Some(&s));
                     }
@@ -73,23 +74,26 @@ impl Run {
                 Err(e) => return Err(self.mirror_failed(e)),
             }
         }
+        #[cfg(feature = "flight-trace")]
         let enc = budget_scope!(Budget::Step, self.step_bake_queue_timed(gpu, enc));
+        #[cfg(not(feature = "flight-trace"))]
+        let enc = budget_scope!(Budget::Step, self.step_bake_queue(gpu, enc));
         let placed = self.modes.walkers.placed.len();
         crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
         let hud = !self.embedded && overlay == Overlay::Stats;
-        if self.hud.cadence.due(hud) {
+        let hud_due = self.hud.cadence.due(hud);
+        if hud_due {
             self.sample_world();
             self.sample_probes(gpu);
         }
         // The steps row reads the last frame's target back before this frame's march
-        // overwrites it: a blocking copy, paid only with the HUD and that view both on.
-        self.hud.steps = None;
-        if hud
-            && self.modes.look.view == ViewMode::Steps
-            && let Some(gfx) = &self.gfx
-        {
+        // overwrites it: a blocking copy, paid only with the HUD and that view both on,
+        // and throttled to the HUD stats cadence so `F9` does not stall every frame.
+        if !hud || self.modes.look.view != ViewMode::Steps {
+            self.hud.steps = None;
+        } else if hud_due && let Some(gfx) = &self.gfx {
             let px = svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, gfx.frame.target());
             let width = gfx.frame.target().width() as usize;
             let h = StepHistogram::from_rgba8(&px, width);
@@ -151,15 +155,6 @@ impl Run {
                 }
             }
             self.set_meter(gpu);
-        }
-        if let Some(n) = self.args.light.lamp_toggle
-            && self.frame > 0
-            && self.frame.is_multiple_of(n)
-        {
-            self.modes.press(hud::ModeKey::Lamp, ms_since(self.start));
-        }
-        if self.args.light.fade_reading && self.modes.lighting.lamp != fade_lamp(self.frame) {
-            self.modes.press(hud::ModeKey::Lamp, ms_since(self.start));
         }
         Ok((enc, stream_ms, hud))
     }
@@ -315,12 +310,10 @@ impl Run {
             s.water_reflection = m.water_reflection;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
-        // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
-        gfx.frame.light_mut().set_count_store(
-            hud || self.args.bake.read_missing
-                || self.args.outdoor.dump_black
-                || self.queue.step.draining(),
-        );
+        // store row and `--pre-roll-drain`'s closing line.
+        gfx.frame
+            .light_mut()
+            .set_count_store(hud || self.queue.step.draining());
         gfx.apply(|s| s.missing_light = self.args.bake.missing_light);
         let scale = if self.modes.pulse {
             ore_pulse(ms_since(self.start))
@@ -333,6 +326,7 @@ impl Run {
             gfx.frame.set_emission_scales(id, scale, ORE_PULSE_MEAN);
         }
         // The frame's preparation ends here; the encode starts.
+        #[cfg(feature = "flight-trace")]
         self.hud.run.slow.mark(Mark::Encode);
     }
 
@@ -375,9 +369,6 @@ impl Run {
         }
         if let Some(gfx) = &self.gfx {
             println!("mirror: {}", belt_line(&gfx.mirror));
-        }
-        if let Some(n) = self.args.light.lamp_toggle {
-            println!("{}", window_line(n, &self.window_ms));
         }
         self.sample_world();
         self.sample_probes(gpu);

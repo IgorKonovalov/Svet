@@ -36,10 +36,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flythrough::cli::table::{Flag, Section, Table, Val};
-use flythrough::cli::{
-    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, LightingArgs, gone_since_0057,
-    gone_since_0102, gone_since_0136, lighting_flags,
-};
+use flythrough::cli::{LightingArgs, lighting_flags};
 use flythrough::entities::mover::{Mover, MoverBody, MoverStep, TICK_HZ};
 use flythrough::entities::wander::{GROUND_SPEED, SURFACE_SPEED};
 use flythrough::showcase::{SHOTS, Shot};
@@ -135,13 +132,10 @@ fn value(
     Flag::value(names, arg, help, set)
 }
 
-/// The clip's flag table: its own rows, the fly-through's shared lighting rows and its
-/// refusals (`flythrough::cli::table`).
+/// The clip's flag table: its own rows and the fly-through's shared lighting rows
+/// (`flythrough::cli::table`).
 fn table() -> Table<Args> {
-    let mut light = lighting_flags(|a: &mut Args| &mut a.light);
-    light.push(Flag::refused(GONE_SINCE_0057, gone_since_0057));
-    light.push(Flag::refused(GONE_SINCE_0102, gone_since_0102));
-    light.push(Flag::refused(GONE_SINCE_0136, gone_since_0136));
+    let light = lighting_flags(|a: &mut Args| &mut a.light);
     Table {
         usage: "clip [FLAGS]: records a rig's clip as PNG frames (see the example's doc comment)",
         sections: vec![

@@ -274,12 +274,8 @@ impl Flythrough {
             frame: 0,
             gfx: None,
             samples: None,
-            window_ms: [Vec::new(), Vec::new()],
-            fade: Vec::new(),
             far_placed: false,
             far_step: Default::default(),
-            #[cfg(feature = "far-read")]
-            far_reading: Default::default(),
             stream,
             pilot,
             walk,
@@ -309,6 +305,7 @@ impl Flythrough {
             switch: false,
             opened: None,
             retree: false,
+            #[cfg(feature = "flight-trace")]
             flight: None,
             prev_camera: None,
             still_frames: 0,
@@ -553,9 +550,12 @@ impl App for Flythrough {
     }
 
     fn shell_times(&mut self, times: ShellTimes) {
+        #[cfg(feature = "flight-trace")]
         if let Some(run) = self.run.as_mut() {
             run.hud.run.slow.shell = times;
         }
+        #[cfg(not(feature = "flight-trace"))]
+        let _ = times;
     }
 
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, surface: &wgpu::TextureView) -> Flow {

@@ -428,14 +428,13 @@ impl Chrome {
                 .max_rect(bar_rect)
                 .layout(egui::Layout::left_to_right(egui::Align::Center)),
         );
-        let picker_row = self
+        let picker_idx = self
             .model
             .tree
             .entries
             .iter()
-            .find(|e| e.label == active.picker)
-            .cloned();
-        let control_rows: Vec<EntryRow> = active
+            .position(|e| e.label == active.picker);
+        let control_indices: Vec<usize> = active
             .controls
             .iter()
             .filter_map(|label| {
@@ -443,15 +442,15 @@ impl Chrome {
                     .tree
                     .entries
                     .iter()
-                    .find(|e| e.label == *label)
-                    .cloned()
+                    .position(|e| e.label == *label)
             })
             .collect();
+        let entries = &self.model.tree.entries;
         let inner = pill_frame.show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.x = 5.0;
             ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-            if control_rows.is_empty()
-                && let Some(picker) = &picker_row
+            if control_indices.is_empty()
+                && let Some(picker) = picker_idx.and_then(|i| entries.get(i))
             {
                 ui.strong(&picker.label);
                 ui.separator();
@@ -468,7 +467,8 @@ impl Chrome {
             } else {
                 ui.strong(&active.value);
                 ui.separator();
-                for e in &control_rows {
+                for &idx in &control_indices {
+                    let e = &entries[idx];
                     let enabled = e.needs.is_none();
                     ui.add_enabled_ui(enabled, |ui| draw_placement_control(ui, e, send));
                 }
@@ -644,20 +644,10 @@ impl Chrome {
     /// The toolbar: the single `source / profile / view` dropdowns (`roles.toolbar`) and the
     /// run's hold controls (placement belt stays in the bottom viewport pill, Plan 0169 Phase 4b).
     fn toolbar(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
-        let entries: Vec<EntryRow> = self
-            .roles
-            .toolbar
-            .iter()
-            .filter_map(|label| {
-                self.model
-                    .tree
-                    .entries
-                    .iter()
-                    .find(|e| e.label == *label)
-                    .cloned()
-            })
-            .collect();
-        for e in &entries {
+        for &label in self.roles.toolbar {
+            let Some(e) = self.model.tree.entries.iter().find(|e| e.label == label) else {
+                continue;
+            };
             let enabled = e.needs.is_none();
             ui.add_enabled_ui(enabled, |ui| {
                 if !e.choices.is_empty() {

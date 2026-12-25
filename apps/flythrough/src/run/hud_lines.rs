@@ -1,12 +1,9 @@
 //! The stats HUD's and the exit report's free line formatters: probe, pool, belt,
 //! shadow-ray, steps and look lines, and the banner's row colours.
 
-use crate::run::hud_feed::SAMPLES;
 use crate::{LookPreset, percentile};
 use svet_render::debug::StepHistogram;
-use svet_render::{
-    FRAME_PASSES, GpuWorld, debug::BELT_CHUNK_BYTES, hud::HudColor, settings::LookSettings,
-};
+use svet_render::{GpuWorld, debug::BELT_CHUNK_BYTES, hud::HudColor, settings::LookSettings};
 
 /// The probe volume's bytes inside `Frame::frame_bytes`, by part.
 pub(crate) fn probe_bytes_line(p: &svet_render::debug::ProbeVolume) -> String {
@@ -17,36 +14,6 @@ pub(crate) fn probe_bytes_line(p: &svet_render::debug::ProbeVolume) -> String {
         p.state_bytes(),
         p.bytes() - p.atlas_bytes() - p.state_bytes(),
         p.spacing()
-    )
-}
-
-/// The probe update and gather passes' GPU time in a frame's `FRAME_PASSES` times.
-pub(crate) fn probe_passes_ms(passes: &[f64]) -> f64 {
-    FRAME_PASSES
-        .iter()
-        .zip(passes)
-        .filter(|(name, _)| matches!(**name, "probes" | "gather"))
-        .map(|(_, ms)| ms)
-        .sum()
-}
-
-/// `--lamp-toggle`'s exit line: the probes plus gather median of the last [`SAMPLES`] frames
-/// outside and inside a light-change window.
-pub(crate) fn window_line(every: u32, ms: &[Vec<f64>; 2]) -> String {
-    let tail = |v: &Vec<f64>| {
-        let mut t = v[v.len().saturating_sub(SAMPLES)..].to_vec();
-        if t.is_empty() {
-            "n/a".to_owned()
-        } else {
-            format!("{:.3} ms", percentile(&mut t, 50.0))
-        }
-    };
-    format!(
-        "lamp toggled every {every} frames: probes + gather median of the last {SAMPLES} outside a light-change window {} ({} frames), inside {} ({} frames)",
-        tail(&ms[0]),
-        ms[0].len(),
-        tail(&ms[1]),
-        ms[1].len()
     )
 }
 

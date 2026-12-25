@@ -11,12 +11,12 @@ use crate::path::{TesterAction, TesterInput, tester_action};
 use crate::profiler::budget::{self, Budget, budget_scope};
 use crate::profiler::scoped;
 use crate::run::Run;
-use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_report};
 pub(crate) use crate::run::frame_prepare::tester_filter;
 use crate::run::frame_prepare::wait_first_frame;
 use crate::run::hud_feed::{SAMPLES, Samples, poll_frame_readbacks, print_moving_exposure};
-use crate::run::hud_lines::{bins_line, probe_passes_ms};
+use crate::run::hud_lines::bins_line;
 use crate::run::loading::fade_loading;
+#[cfg(feature = "flight-trace")]
 use crate::run::slow_frames::Mark;
 use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
@@ -53,6 +53,7 @@ impl Run {
         let [update_ms, poll_ms, apply_ms, sync_ms] = stepped.stages_ms;
         budget::record(Budget::Sync, sync_ms);
         stream.stages_ms = stepped.stages_ms;
+        #[cfg(feature = "flight-trace")]
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
             [p.update, p.poll, p.events] = [update_ms, poll_ms, apply_ms];
             p.update_counts = stream.streamer.last_update();
@@ -61,6 +62,8 @@ impl Run {
             p.demoted = stepped.events.demoted.len() as u32;
             p.sync_from(sync_ms, stepped.sync.as_ref().ok());
         }
+        #[cfg(not(feature = "flight-trace"))]
+        let _ = (update_ms, apply_ms);
         crate::profiler::counters::stream(
             stepped.events.loaded.len(),
             stepped.events.evicted.len(),
@@ -198,6 +201,7 @@ impl Run {
             return self.loading_frame(gpu, input, surface);
         }
         let t0 = now();
+        #[cfg(feature = "flight-trace")]
         self.next_slow_frame(dt, t0);
         let (pass, exit) = self.key_step(input);
         if let Some(flow) = exit {
@@ -221,9 +225,6 @@ impl Run {
             for _ in 0..self.args.bench {
                 self.bench();
             }
-        }
-        if self.args.light.fade_reading && self.frame < FADE_DIGS {
-            self.dig();
         }
         if self.args.dig_at.contains(&self.frame) {
             self.dig();
@@ -292,9 +293,8 @@ impl Run {
         if self.frame > drawn {
             self.write_still_at(gpu, drawn);
             self.write_take_frame(gpu, drawn);
-            #[cfg(feature = "far-read")]
-            self.far_read_step(gpu, drawn);
         }
+        #[cfg(feature = "flight-trace")]
         self.hud.run.slow.mark(Mark::End);
         flow
     }
@@ -602,13 +602,7 @@ impl Run {
         let params = gfx.frame.params(&gfx.mirror, &self.fly.camera, &self.light);
         // The glance row's `gpu` reads the pass timer on every frame outside `--tester`.
         let timer = gfx.timer.as_ref().filter(|_| {
-            !self.args.tester
-                || self.samples.is_some()
-                || flying
-                || hud
-                || self.recorder.is_some()
-                || self.args.light.lamp_toggle.is_some()
-                || self.args.light.fade_reading
+            !self.args.tester || self.samples.is_some() || flying || hud || self.recorder.is_some()
         });
         let hud_timer = gfx.hud_timer.as_ref().filter(|_| hud);
         gfx.frame.encode(&mut enc, &gfx.mirror, &params, timer);
@@ -639,7 +633,10 @@ impl Run {
                 m.encode(&mut enc, surface, w, h);
             }
         }
+        #[cfg(feature = "flight-trace")]
         scoped!("frame submit", self.hud.run.slow.submit(&gpu.queue, enc));
+        #[cfg(not(feature = "flight-trace"))]
+        scoped!("frame submit", gpu.queue.submit([enc.finish()]));
         fade_loading(&mut self.loading, gpu, surface);
         if self.args.headless {
             mark(format_args!("frame {}: submitted", self.frame));
@@ -649,15 +646,13 @@ impl Run {
             wait_first_frame(gpu, self.start, self.recorder.as_mut());
         }
         // Coalesce exposure, frame timer and HUD timer readbacks into one `device.poll`.
-        // `--lamp-toggle` and `--fade-reading` wait for this frame's pass times.
-        let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
         let (exposure, pass_ms, hud_ms) = scoped!(
             "frame readbacks",
             poll_frame_readbacks(
                 &gfx.frame,
                 timer,
                 hud_timer,
-                exact,
+                false,
                 self.queue.stats.as_ref()
             )
         );
@@ -690,16 +685,6 @@ impl Run {
             self.hud.march_ms = gpu_ms.map(|v| v as f32);
             self.hud.pass_ms.clone_from(&pass_ms);
         }
-        if self.args.light.lamp_toggle.is_some()
-            && let Some(p) = &pass_ms
-        {
-            let window = usize::from(svet_render::debug::probe_light_window(&gfx.frame));
-            self.window_ms[window].push(probe_passes_ms(p));
-        }
-        if self.args.light.fade_reading && self.frame >= FADE_DIGS {
-            self.fade
-                .push(FadeSample::read(gpu, &gfx.frame, gpu_ms.unwrap_or(0.0)));
-        }
         if hud_timer.is_none() {
             self.hud.hud_ms = None;
         } else if let Some(ms) = hud_ms {
@@ -717,14 +702,11 @@ impl Run {
         self.record_profiler_clock_sample(dt, cpu_ms, pass_ms.as_deref());
         self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
-        if self.args.light.fade_reading && self.frame >= FADE_END {
-            for line in fade_report(&self.fade) {
-                println!("{line}");
-            }
-            return Flow::Exit;
-        }
-        if self.args.frames.is_some_and(|n| self.frame >= n) || self.flight_frame(dt) == Flow::Exit
-        {
+        #[cfg(feature = "flight-trace")]
+        let flight_exit = self.flight_frame(dt) == Flow::Exit;
+        #[cfg(not(feature = "flight-trace"))]
+        let flight_exit = false;
+        if self.args.frames.is_some_and(|n| self.frame >= n) || flight_exit {
             self.print_exit_readings(gpu);
             return Flow::Exit;
         }

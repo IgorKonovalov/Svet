@@ -7,7 +7,7 @@
 //! [`RuinsSource`] is the source and [`overgrowth`] its decoration rules ([`overgrown`] wraps
 //! the source in them), [`vegetation`] the clumps and flower patches its scatter plants
 //! ([`vegetated`] wraps the source in them and the overgrowth); [`materials`] the demo's own table (air, then its rows);
-//! [`preview`] draws a source's height, slope and a material slice as images without a GPU;
+//! `preview` draws a source's height, slope and a material slice as images without a GPU;
 //! [`RuinsSource::shot`] names the cameras a viewer starts at.
 
 #![allow(
@@ -17,6 +17,7 @@
 
 pub mod canyon;
 pub mod overgrowth;
+#[cfg(any(test, feature = "test-support"))]
 pub mod preview;
 pub mod ruins;
 pub mod sites;

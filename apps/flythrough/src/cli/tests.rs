@@ -86,10 +86,10 @@ fn the_sync_ms_flag_parses_and_zero_is_no_budget() {
     assert!(parse_args_from(argv(&["--sync-ms"])).is_err());
 }
 
-/// The flags of the per-face table, the reference and the cuts are refused, each naming Plan
-/// 0059 and the flag; with none of them the run parses and its frame takes the store.
+/// Retired flags from earlier plans are rejected as unknown arguments; with none of them the
+/// run parses cleanly.
 #[test]
-fn the_flags_of_the_deleted_table_are_refused_naming_plan_0059() {
+fn the_flags_of_the_deleted_table_are_refused() {
     for flags in [
         &["--light", "table"][..],
         &["--light", "baked"],
@@ -104,11 +104,11 @@ fn the_flags_of_the_deleted_table_are_refused_naming_plan_0059() {
         &["--preload", "off"],
         &["--preload-claim", "16"],
     ] {
-        let Err(e) = parse_args_from(argv(flags)) else {
-            panic!("{flags:?} is refused");
-        };
-        assert!(e.contains("Plan 0059"), "{flags:?}: {e}");
-        assert!(e.starts_with(flags[0]), "{flags:?}: {e}");
+        assert_eq!(
+            parse_args_from(argv(flags)).err(),
+            Some(format!("unknown argument {}", flags[0])),
+            "{flags:?}"
+        );
         let mut level = vec!["--level"];
         level.extend_from_slice(flags);
         assert!(parse_args_from(argv(&level)).is_err(), "{level:?}");
@@ -345,9 +345,7 @@ fn the_emitter_cap_is_gone() {
     );
 }
 
-/// A build without the `far-read` feature holds no `--far-read`: an unknown argument,
-/// whatever value follows.
-#[cfg(not(feature = "far-read"))]
+/// `--far-read` is removed: an unknown argument, whatever value follows.
 #[test]
 fn a_build_without_far_read_holds_no_far_read_flag() {
     for (flag, value) in [("--far-read", "census"), ("--far-read", "still")] {
@@ -658,7 +656,7 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     ] {
         assert_eq!(parse(&[flag, "x"]).err().as_deref(), Some(err), "{flag}");
     }
-    // The steady spike's flags and the screen path's are refused, naming Plan 0057.
+    // Retired steady-spike and screen-path flags are rejected as unknown arguments.
     for flag in [
         "--steady",
         "--cache-read",
@@ -667,10 +665,10 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         "--sampler",
         "--emissive-history",
     ] {
-        let err = parse(&[flag, "b"]).err().unwrap_or_default();
-        assert!(
-            err.starts_with(flag) && err.contains("Plan 0057"),
-            "{flag}: {err}"
+        assert_eq!(
+            parse(&[flag, "b"]).err(),
+            Some(format!("unknown argument {flag}")),
+            "{flag}"
         );
     }
 }
@@ -761,38 +759,33 @@ fn upscaler_picks_the_kind_and_scale() {
     }
 }
 
-/// The engine's own upscaler is gone: `--upscaler own` and `--jitter` are refused at the parse,
-/// before a device is asked for, with a line that names the removal and the two values left.
+/// The engine's own upscaler is gone: `--upscaler own` and `--jitter` are refused at parse.
 #[test]
-fn the_own_upscalers_flags_are_refused_with_the_removal() {
-    for (a, flag) in [
-        (&["--upscaler", "own"][..], "--upscaler own"),
-        (&["--jitter", "on"][..], "--jitter"),
-        (&["--jitter", "off"][..], "--jitter"),
-    ] {
-        let want = format!(
-            "{flag} is gone since Plan 0102: the engine's own upscaler is removed (ADR-0086); \
-             --upscaler takes off or fsr2"
-        );
+fn the_own_upscalers_flags_are_refused() {
+    assert_eq!(
+        parse_args_from(argv(&["--upscaler", "own"]))
+            .err()
+            .as_deref(),
+        Some("--upscaler takes off or fsr2, not own")
+    );
+    for a in [&["--jitter", "on"][..], &["--jitter", "off"][..]] {
         assert_eq!(
             parse_args_from(argv(a)).err().as_deref(),
-            Some(want.as_str()),
+            Some("unknown argument --jitter"),
             "{a:?}"
         );
     }
 }
 
-/// `--lighting` is refused with the removal's line, whatever its value.
+/// `--lighting` is refused as an unknown argument.
 #[test]
-fn the_lighting_flag_is_refused_with_the_removal() {
-    let want = "--lighting is gone since Plan 0136: the lighting runs at the render resolution \
-                (ADR-0113); --internal-scale lowers both";
+fn the_lighting_flag_is_refused() {
     for value in ["half", "full"] {
         assert_eq!(
             parse_args_from(argv(&["--lighting", value]))
                 .err()
                 .as_deref(),
-            Some(want),
+            Some("unknown argument --lighting"),
             "{value}"
         );
     }
@@ -903,15 +896,12 @@ fn help_lists_every_flag_the_parser_accepts() {
             .unwrap_or_default();
         assert_ne!(e, format!("unknown argument {f}"), "{f}");
     }
-    for f in GONE_SINCE_0057
-        .iter()
-        .chain(["--light", "--preload"].iter())
-    {
+    for f in ["--steady", "--light", "--preload", "--jitter", "--lighting"] {
         assert!(!listed.iter().any(|l| l == f), "{f} is listed");
-        let e = parse_args_from(argv(&[f, "x"])).err().unwrap_or_default();
-        assert!(
-            e.starts_with(f) && e.contains("is gone since Plan 00"),
-            "{f}: {e}"
+        assert_eq!(
+            parse_args_from(argv(&[f, "x"])).err(),
+            Some(format!("unknown argument {f}")),
+            "{f}"
         );
     }
     assert!(parse_args_from(argv(&["--help"])).unwrap().help);

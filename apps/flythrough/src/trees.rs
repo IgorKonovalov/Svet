@@ -92,8 +92,6 @@ impl TreeDensity {
         match (woods, self) {
             (Woods::Biomes, Self::Sparse) => "outdoor, trees sparse, woods biomes",
             (Woods::Biomes, Self::Forest) => "outdoor, trees forest, woods biomes",
-            (Woods::First, Self::Sparse) => "outdoor, trees sparse, woods first",
-            (Woods::First, Self::Forest) => "outdoor, trees forest, woods first",
             _ => self.source_words(),
         }
     }
@@ -256,12 +254,6 @@ fn layer_reach(layer: &svet_world::plant::Layer) -> i32 {
 pub const LOG_FLAT: i32 = 2;
 
 impl ForestSurface {
-    /// The grown forest's three layers at `densities` (`--woods first`).
-    pub fn grown(base: OutdoorSource, densities: [u16; 3]) -> Self {
-        let [t, s, l] = densities;
-        Self::woods(base, [t, s, l, 0, 0], Woods::First)
-    }
-
     /// The grown form's layers under `woods` at `densities`.
     pub fn woods(base: OutdoorSource, densities: [u16; 5], woods: Woods) -> Self {
         let biomes = (woods == Woods::Biomes).then(|| {
@@ -379,18 +371,19 @@ impl ForestSource {
         Self::woods(base, density, Woods::default(), 4, Vec::new())
     }
 
-    /// `base`'s hills with the grown form's three layers (`Woods::First`) at `density`, the
-    /// variants built on up to `threads` threads ([`grown::build`]; the result does not depend
-    /// on the count), `extra` joining the tree layer (a consumer's own trees, `.vox` or built).
-    /// Every item's far copies are built from its prefab, the grown ones under [`CANOPY_RULE`]
-    /// on the build's threads, an extra item's under [`FAR_RULE`] here, on this thread.
+    /// `base`'s hills with the default grown forest (`Woods::Sizes`) at `density`, the
+    /// variants built on up to `threads` threads ([`grown::build_classes`]; the result does not
+    /// depend on the count), `extra` joining the small-tree layer (a consumer's own trees, `.vox`
+    /// or built). Every item's far copies are built from its prefab, the grown ones under
+    /// [`CANOPY_RULE`] on the build's threads, an extra item's under [`FAR_RULE`] here, on this
+    /// thread.
     pub fn grown(
         base: OutdoorSource,
         density: TreeDensity,
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
-        Self::woods(base, density, Woods::First, threads, extra)
+        Self::woods(base, density, Woods::Sizes, threads, extra)
     }
 
     /// [`ForestSource::grown`] with the layers of `woods` ([`woods`]); `extra` joins Plan
@@ -415,13 +408,13 @@ impl ForestSource {
         extra: Vec<Item>,
         exclude_xy: Option<([i32; 2], [i32; 2])>,
     ) -> Self {
-        let built = grown::build_classes(base.seed, threads, woods.has_classes());
+        let built = grown::build_classes(base.seed, threads, true);
         Self::woods_built_excluding(base, density, woods, built, extra, exclude_xy)
     }
 
     /// [`ForestSource::woods`] over `built`, the items [`grown::build_classes`] gives for
-    /// `base`'s seed with `woods.has_classes()` (a set read back from a cache, say); a set
-    /// built for another seed or class choice gives another forest.
+    /// `base`'s seed with classes enabled (a set read back from a cache, say); a set
+    /// built for another seed gives another forest.
     pub fn woods_built(
         base: OutdoorSource,
         density: TreeDensity,
@@ -448,9 +441,7 @@ impl ForestSource {
         } else {
             base
         };
-        if woods.has_classes() {
-            built.trees = grown::remap_small(seed, built.trees);
-        }
+        built.trees = grown::remap_small(seed, built.trees);
         built
             .trees
             .extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));

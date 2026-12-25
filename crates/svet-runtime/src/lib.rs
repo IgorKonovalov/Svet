@@ -28,4 +28,5 @@ pub mod light;
 pub mod profiler;
 pub mod startup;
 pub mod streaming;
+pub mod tester;
 pub mod tick;

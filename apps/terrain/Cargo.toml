@@ -11,7 +11,18 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# CPU relief preview PNG helpers for tests and the `relief` example.
+test-support = ["dep:png"]
+
 [dependencies]
 svet-world.workspace = true
-# The relief preview's PNGs.
-png.workspace = true
+# The relief preview's PNGs, behind `test-support`.
+png = { workspace = true, optional = true }
+
+[dev-dependencies]
+terrain = { path = ".", features = ["test-support"] }
+
+[[example]]
+name = "relief"
+required-features = ["test-support"]

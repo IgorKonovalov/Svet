@@ -57,7 +57,7 @@ fn wrap_rel(rel: vec3<i32>, min_mod: vec3<i32>, w: vec3<i32>) -> vec3<i32> {
 
 ## Risks & open questions
 
-- **Cross-lane disjointness:** Touch **only** `crates/svet-render/`. Do not delete `WaterReflection::Off`, `far_mesh_alone_cost` or `RuleHashes` yet because `apps/flythrough` on `main` references them until [Plan 0189](0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
+- **Cross-lane disjointness:** Touch **only** `crates/svet-render/`. Do not delete `WaterReflection::Off`, `far_mesh_alone_cost` or `RuleHashes` yet because `apps/flythrough` on `main` references them until [Plan 0189](done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) merges.
 - **Naga MSL 2.4 & lavapipe parity:** Run `gpu_shader_portability` after every WGSL edit so Vulkan, DX12 and Metal stay valid.
 
 ## What this plan does NOT do

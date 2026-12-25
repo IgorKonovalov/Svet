@@ -25,17 +25,18 @@ fn the_vines_are_a_setting_off_by_default() {
     assert!(parse_args_from(argv(&["--vines", "maybe"])).is_err());
 }
 
-/// `--dump-black` is off by default, named when on, and turns the store's counters on.
+/// Retired outdoor reading flags are rejected as unknown arguments.
 #[test]
-fn the_column_wait_and_the_dump_reach_the_run() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert!(!r.outdoor.dump_black);
-    let line = r.start_modes(0.0).line();
-    assert!(!line.contains("dump black"), "{line}");
-    let r = parse_args_from(argv(&["--source", "outdoor", "--dump-black"])).unwrap();
-    assert!(r.outdoor.dump_black);
-    let line = r.start_modes(0.0).line();
-    assert!(line.contains("dump black, "), "{line}");
+fn retired_outdoor_flags_are_refused() {
+    for flag in [
+        "--dump-black",
+        "--fade-reading",
+        "--queue-rule-reading",
+        "--read-missing",
+        "--lamp-toggle",
+    ] {
+        assert!(parse_args_from(argv(&[flag])).is_err(), "{flag}");
+    }
     assert!(parse_args_from(argv(&["--column-wait", "on"])).is_err());
     assert!(parse_args_from(argv(&["--sky-bounce", "0.3"])).is_err());
     assert!(parse_args_from(argv(&["--light-history-far", "off"])).is_err());
@@ -433,7 +434,7 @@ fn entity_sun_shadow_is_hard_unless_named() {
     }
 }
 
-/// Plan 0034 Phase 3: `--water-reflection sky|trace|off` overrides the profile default (`Sky`
+/// Plan 0034 Phase 3: `--water-reflection sky|trace` overrides the profile default (`Sky`
 /// on `Portable`, `CoarseTrace` on `Floor`, `FullTrace` on `Rich`), with `trace` picking the
 /// profile's traced tier, and the Look menu's `water reflection` entry cycles the tiers.
 #[test]
@@ -484,12 +485,13 @@ fn water_reflection_flag_follows_profile_and_cycles_in_menu() {
             .row(HudRow::Look)
             .contains(", water reflection sky")
     );
-    let off = parse_args_from(argv(&["--water-reflection", "off"])).unwrap();
-    assert_eq!(off.render_settings().water_reflection, WaterReflection::Off);
-
+    assert_eq!(
+        parse_args_from(argv(&["--water-reflection", "off"])).err(),
+        Some("--water-reflection takes sky or trace, not off".to_owned())
+    );
     assert_eq!(
         parse_args_from(argv(&["--water-reflection", "planar"])).err(),
-        Some("--water-reflection takes sky, trace or off, not planar".to_owned())
+        Some("--water-reflection takes sky or trace, not planar".to_owned())
     );
 
     let mut m = floor.start_modes(0.0);

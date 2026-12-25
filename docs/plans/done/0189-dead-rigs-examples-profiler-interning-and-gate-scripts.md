@@ -1,6 +1,6 @@
 # 0189: Dead rigs, examples, profiler interning and gate scripts
 
-> **Status:** approved 2026-12-25
+> **Status:** done 2026-12-25 (-9.6k LOC dead rigs/examples cut, F9 & gpu_far_field fixed, puffin interned, ci-cheap 2.2 s)
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0054, ADR-0077, ADR-0126
@@ -12,7 +12,7 @@ Cut `~10,500` lines of expired reading rigs, one-off historical examples and unc
 
 ## Context & decision
 
-[The 2026-12-25 weekly and lean audit](../reviews/2026-12-25-weekly.md) found `28,715` lines of tests and examples miscounted as `flythrough` runtime code by `scripts/loc.mjs`, `~10,500` lines of zero-caller reading rigs and historical examples still compiled or linked in `apps/flythrough`, `11,327–14,022` heap allocations per `svet-editor` frame caused by un-interned `puffin::ScopeId` strings and 3x/frame `settings::panels` rebuilds, unthrottled full-frame GPU readbacks stalling `F9` to `~14 fps`, `README.md` edits triggering all 17 workspace packages in `test-changed.mjs`, and `--self-test` scanning the repo twice in `ci.yml`. Per owner answer A1 (`2026-12-25`), `flight_trace.rs` (`--flight-trace`, `--exit-after`) and `slow_frames.rs` stay behind a non-default `flight-trace` Cargo feature while all other expired rigs and the seven zero-caller examples leave. To stay 100 % file-disjoint from [Plan 0190](0190-lossless-render-and-wgsl-speed-and-safety.md), this plan leaves `crates/svet-render` untouched (`WaterReflection::Off`'s CLI `"off"` token leaves `apps/flythrough` here; the enum variant itself can drop at merge).
+[The 2026-12-25 weekly and lean audit](../../reviews/2026-12-25-weekly.md) found `28,715` lines of tests and examples miscounted as `flythrough` runtime code by `scripts/loc.mjs`, `~10,500` lines of zero-caller reading rigs and historical examples still compiled or linked in `apps/flythrough`, `11,327–14,022` heap allocations per `svet-editor` frame caused by un-interned `puffin::ScopeId` strings and 3x/frame `settings::panels` rebuilds, unthrottled full-frame GPU readbacks stalling `F9` to `~14 fps`, `README.md` edits triggering all 17 workspace packages in `test-changed.mjs`, and `--self-test` scanning the repo twice in `ci.yml`. Per owner answer A1 (`2026-12-25`), `flight_trace.rs` (`--flight-trace`, `--exit-after`) and `slow_frames.rs` stay behind a non-default `flight-trace` Cargo feature while all other expired rigs and the seven zero-caller examples leave. To stay 100 % file-disjoint from [Plan 0190](../0190-lossless-render-and-wgsl-speed-and-safety.md), this plan leaves `crates/svet-render` untouched (`WaterReflection::Off`'s CLI `"off"` token leaves `apps/flythrough` here; the enum variant itself can drop at merge).
 
 ## Implementation phases
 
@@ -80,18 +80,21 @@ pub struct ScopeMeta {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Gate `flight-trace`, cut expired rigs & fix `F9` / `gpu_far_field` | dev | not started |
-| 2: Delete dead `examples/`, `aliasing.rs`, `gpu_strip.rs` & `mod reading` | dev | not started |
-| 3: Intern puffin scopes, cut editor allocs, split `app.rs` & slim `tester` | dev | not started |
-| 4: Fix `loc.mjs`, `test-changed.mjs` `crossReads` & `ci-cheap.mjs` speed | dev | not started |
+| 1: Gate `flight-trace`, cut expired rigs & fix `F9` / `gpu_far_field` | dev | done |
+| 2: Delete dead `examples/`, `aliasing.rs`, `gpu_strip.rs` & `mod reading` | dev | done |
+| 3: Intern puffin scopes, cut editor allocs, split `app.rs` & slim `tester` | dev | done |
+| 4: Fix `loc.mjs`, `test-changed.mjs` `crossReads` & `ci-cheap.mjs` speed | dev | done |
 
 ### Notes
 
+- `apps/editor/src/app.rs` split to `811` lines (`app_viewport.rs`: `408` lines); `svet-tester` depends on `svet-runtime` only (no `flythrough`, `svet-audio`, or `gilrs`).
+- After merging `main` (`8983d600`, which trimmed `docs/plans/README.md` rows `0189`–`0191` and retired Plan 0090), dropped `apps/flythrough/tests/gpu_outdoor/defects.rs` (`the_dig_flash`) and verified `check-index-rows.mjs` + `node --test "scripts/*.test.mjs"` (`123/123`).
+
 ### Close triggers
 
-- **Public API changed:** `svet_runtime` tester metadata & `ScopeMeta` interning; `apps/flythrough` `-8` default flags
-- **Budget readings:** `ci-cheap` Node gate wall time, `editor` alloc count per frame, `loc.mjs` delta
-- **Tip check:** pending
+- **Public API changed:** `svet_runtime::tester` metadata (`check-surface.mjs` pin updated `9 -> 10`) & `svet_runtime::profiler::{ScopeMeta, ScopeInterner}` (`Arc<str>` scope names/locations); `apps/flythrough` `-6` scanned + `2` behind `flight-trace` (`156 / 162`, `base 153, cap 162`)
+- **Budget readings:** `ci-cheap` Node gate block (20 `node scripts/*` steps, `jobs=8`, ASUS ROG Zephyrus G15) `2.20 s` (`< 2.5 s`); `node --test "scripts/*.test.mjs"` `0.82 s` (`< 3 s`); `loc.mjs` `flythrough` `38,859` Rust code / `67,200` test / `4,426` examples; branch delta `-9,408` net LOC (`+2,483 / -11,891` across 109 files vs `a7923d9f`)
+- **Tip check:** exit 0 at `054c9a2c` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler -- -D warnings`, `cargo check -p flythrough --features flight-trace`, `check-{budgets,comment-hygiene,determinism,doc-links,file-size,guide-examples,images,nfr-words,plan-size,spelling,surface,test-clocks,test-tiers}.mjs` all exit 0; see `docs/plans/logs/0189.md`)
 - **Outstanding `human` phases:** none
 
 ## Followups

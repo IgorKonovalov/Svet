@@ -247,7 +247,7 @@ fn a_trace_names_both_threads_and_the_engine_view_folds_wgpu_core() {
     for f in &view.frames {
         for s in &f.scopes {
             assert!(!s.name.starts_with("wgpu_core::"), "folded: {}", s.name);
-            if s.name == "under wgpu" {
+            if s.name.as_ref() == "under wgpu" {
                 assert_eq!(s.depth, 1, "up to the folded scope's depth");
                 under += 1;
             }
@@ -440,7 +440,7 @@ fn fixed(sync_ms: f64, spike_ms: f64) -> Dump {
 fn scope(name: &str, start_ns: i64, end_ns: i64, depth: u32) -> ScopeRecord {
     ScopeRecord {
         tid: 0,
-        name: name.to_owned(),
+        name: name.into(),
         cat: Category::App,
         start_ns,
         end_ns,
@@ -856,7 +856,7 @@ fn fed_ring() -> Dump {
             };
             let s = |tid: u32, name: &str, from: i64, dur: i64, depth| ScopeRecord {
                 tid,
-                name: name.to_owned(),
+                name: name.into(),
                 cat: Category::Engine,
                 start_ns: start + from,
                 end_ns: start + from + dur,

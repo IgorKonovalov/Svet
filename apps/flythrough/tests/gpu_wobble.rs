@@ -179,7 +179,6 @@ impl Arm {
                 "dither" => a.dither = true,
                 "nostair" => a.no_stair = true,
                 "knj" => a.key_no_jitter = true,
-                "face" | "wnormal" | "skyface" => {}
                 "sun" => {
                     let (e, z) = v.split_once('/').expect("sun=EL/AZ");
                     a.sun = [e.parse().unwrap(), z.parse().unwrap()];
@@ -194,8 +193,6 @@ impl Arm {
                 "probe" => a.probe = true,
                 "nqueue" => a.nqueue = true,
                 "hold" => a.hold = v.parse().unwrap(),
-                "kh" | "sh" | "hfar" | "column" | "step" | "approach" | "disc" | "baked"
-                | "keycover" => {}
                 "pre" => a.pre_ms = Some(v.parse().unwrap()),
                 "absorb" => a.leaves_absorb = true,
                 "turnf" => a.turn_frames = v.parse().unwrap(),
@@ -1037,20 +1034,6 @@ fn hold_series(seg: &Segment, cls: &[u8], still_far_max: f64) -> f64 {
         );
     }
     near0
-}
-
-mod reading {
-    use super::*;
-
-    #[test]
-    #[ignore = "reading"]
-    fn wobble() {
-        let arm = Arm::parse();
-        let Some((mut rig, cam0)) = forest_rig(8) else {
-            return;
-        };
-        wobble_on(&mut rig, cam0, &arm);
-    }
 }
 
 /// What [`wobble_on`] reads of a run's stop, in % of the class's pixels over 4 levels: the near

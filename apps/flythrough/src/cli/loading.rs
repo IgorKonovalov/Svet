@@ -74,6 +74,10 @@ impl super::Args {
 
 /// The help's Loading and Diagnostics sections.
 pub(crate) fn sections() -> [Section<Parsing>; 2] {
+    #[allow(unused_mut, reason = "pushed to under the feature flight-trace")]
+    let mut diagnostics = diagnostic_flags();
+    #[cfg(feature = "flight-trace")]
+    diagnostics.extend(super::flight::flight_flags());
     [
         Section {
             title: "Loading",
@@ -81,10 +85,7 @@ pub(crate) fn sections() -> [Section<Parsing>; 2] {
         },
         Section {
             title: "Diagnostics",
-            flags: diagnostic_flags()
-                .into_iter()
-                .chain(super::flight::flight_flags())
-                .collect(),
+            flags: diagnostics,
         },
     ]
 }

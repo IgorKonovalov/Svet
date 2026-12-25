@@ -396,3 +396,85 @@ mod overlay {
         assert!(!chrome.overlay.contour_on);
     }
 }
+
+mod panel_cache {
+    use svet_editor::line::{EntryRow, Kind, Line};
+    use svet_editor::ui::Model;
+
+    fn sample_entries() -> Vec<EntryRow> {
+        vec![
+            EntryRow {
+                group: "g0".into(),
+                label: "lamp".into(),
+                kind: Kind::Flip,
+                words: "lamp off".into(),
+                keys: String::new(),
+                range: String::new(),
+                needs: None,
+                choices: Vec::new(),
+            },
+            EntryRow {
+                group: "g1".into(),
+                label: "dig radius".into(),
+                kind: Kind::Number,
+                words: "dig radius 0.5 m".into(),
+                keys: String::new(),
+                range: "0.1 m..4 m".into(),
+                needs: None,
+                choices: Vec::new(),
+            },
+        ]
+    }
+
+    /// Plan 0189 Phase 3: the inspector caches `settings::panels` on
+    /// `(tree.generation, tree.entries.len(), search, group)` so drawing repeated frames on an
+    /// unchanged tree rebuilds the panel layout exactly once per `tree.generation`.
+    #[test]
+    fn inspector_panel_cache_rebuilds_once_per_tree_generation() {
+        let mut model = Model::default();
+        model.tree.entries = sample_entries();
+        model.tree.generation = 1;
+        let ctx = egui::Context::default();
+        let roles = svet_runtime::inspect::Roles::default();
+        let run_frame = |model: &mut Model| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let _ = model.draw_with_roles(ui, &roles);
+            });
+            out.textures_delta.clear();
+        };
+
+        assert_eq!(model.panel_cache_rebuilds(), 0);
+        for _ in 0..8 {
+            run_frame(&mut model);
+        }
+        assert_eq!(
+            model.panel_cache_rebuilds(),
+            1,
+            "steady frames on generation 1 must rebuild panels only once"
+        );
+
+        // Mutating an entry via Tree::take bumps tree.generation and triggers exactly 1 rebuild.
+        model.tree.take(&Line::Value {
+            label: "lamp".to_owned(),
+            words: "lamp on".to_owned(),
+        });
+        assert_eq!(model.tree.generation, 2);
+        for _ in 0..5 {
+            run_frame(&mut model);
+        }
+        assert_eq!(
+            model.panel_cache_rebuilds(),
+            2,
+            "generation 2 must rebuild panels exactly once across repeated frames"
+        );
+
+        // A no-op Value update leaves generation unchanged and triggers zero rebuilds.
+        model.tree.take(&Line::Value {
+            label: "lamp".to_owned(),
+            words: "lamp on".to_owned(),
+        });
+        assert_eq!(model.tree.generation, 2);
+        run_frame(&mut model);
+        assert_eq!(model.panel_cache_rebuilds(), 2);
+    }
+}

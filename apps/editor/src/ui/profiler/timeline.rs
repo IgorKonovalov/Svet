@@ -6,6 +6,7 @@
 use super::graph::{DEFAULT_ARM_THRESHOLD_MS, effective_frame_ms, is_idle_sleep_frame, pass_color};
 use super::table::{ScopeKey, display_thread_name};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use std::sync::Arc;
 use svet_runtime::profiler::{ProfilerFrame, ScopeCategory};
 
 /// Minimum visible fraction of the frame (`200x` max zoom).
@@ -30,10 +31,11 @@ pub const TIMELINE_SHORTCUT_HINT: &str =
 /// Screen-space hit record for a single painted span in the mini-timeline.
 #[derive(Clone, Debug)]
 pub struct TimelineSpanRect {
-    pub key: ScopeKey,
-    pub name: String,
-    pub track: String,
-    pub location: Option<String>,
+    pub scope_idx: Option<usize>,
+    pub tid: u32,
+    pub name: Arc<str>,
+    pub track: Arc<str>,
+    pub location: Option<Arc<str>>,
     pub start_rel_ms: f32,
     pub dur_ms: f32,
     pub start_frac: f32,
@@ -60,12 +62,12 @@ struct SpanRef {
     start_ns: i64,
     end_ns: i64,
     depth: u32,
-    synthetic_name: Option<String>,
+    synthetic_name: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug)]
 struct TrackLayout {
-    label: String,
+    label: Arc<str>,
     spans: Vec<SpanRef>,
     max_depth: u32,
 }
@@ -173,7 +175,7 @@ impl TimelineState {
     pub fn span_rect_by_name(&self, name: &str) -> Option<Rect> {
         self.last_spans
             .iter()
-            .find(|s| s.name == name)
+            .find(|s| s.name.as_ref() == name)
             .map(|s| s.rect)
     }
 
@@ -228,11 +230,11 @@ fn scope_key_at(frame: &ProfilerFrame, span: &SpanRef) -> ScopeKey {
     let Some(idx) = span.scope_idx else {
         return ScopeKey {
             tid: span.tid,
-            path: vec![span.synthetic_name.clone().unwrap_or_default()],
+            path: vec![span.synthetic_name.as_deref().unwrap_or("").to_owned()],
         };
     };
     let s = &frame.scopes[idx];
-    let mut rev_path = vec![s.name.clone()];
+    let mut rev_path = vec![s.name.to_string()];
     let mut want_depth = s.depth;
     let mut k = idx;
     while want_depth > 0 && k > 0 {
@@ -242,7 +244,36 @@ fn scope_key_at(frame: &ProfilerFrame, span: &SpanRef) -> ScopeKey {
             break;
         }
         if prev.depth < want_depth {
-            rev_path.push(prev.name.clone());
+            rev_path.push(prev.name.to_string());
+            want_depth = prev.depth;
+        }
+    }
+    rev_path.reverse();
+    ScopeKey {
+        tid: s.tid,
+        path: rev_path,
+    }
+}
+
+fn scope_key_for_hit(frame: &ProfilerFrame, hit: &TimelineSpanRect) -> ScopeKey {
+    let Some(idx) = hit.scope_idx.filter(|&i| i < frame.scopes.len()) else {
+        return ScopeKey {
+            tid: hit.tid,
+            path: vec![hit.name.to_string()],
+        };
+    };
+    let s = &frame.scopes[idx];
+    let mut rev_path = vec![s.name.to_string()];
+    let mut want_depth = s.depth;
+    let mut k = idx;
+    while want_depth > 0 && k > 0 {
+        k -= 1;
+        let prev = &frame.scopes[k];
+        if prev.tid != s.tid {
+            break;
+        }
+        if prev.depth < want_depth {
+            rev_path.push(prev.name.to_string());
             want_depth = prev.depth;
         }
     }
@@ -255,16 +286,23 @@ fn scope_key_at(frame: &ProfilerFrame, span: &SpanRef) -> ScopeKey {
 
 fn span_name<'a>(frame: &'a ProfilerFrame, span: &'a SpanRef) -> &'a str {
     span.scope_idx
-        .and_then(|i| frame.scopes.get(i).map(|s| s.name.as_str()))
+        .and_then(|i| frame.scopes.get(i).map(|s| s.name.as_ref()))
         .or(span.synthetic_name.as_deref())
         .unwrap_or("")
 }
 
+fn span_name_arc(frame: &ProfilerFrame, span: &SpanRef) -> Arc<str> {
+    span.scope_idx
+        .and_then(|i| frame.scopes.get(i).map(|s| Arc::clone(&s.name)))
+        .or_else(|| span.synthetic_name.as_ref().map(Arc::clone))
+        .unwrap_or_else(|| Arc::from(""))
+}
+
 fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<TrackLayout>) {
-    let mut by_tid: Vec<(u32, String, Vec<SpanRef>)> = threads
+    let mut by_tid: Vec<(u32, Arc<str>, Vec<SpanRef>)> = threads
         .iter()
         .enumerate()
-        .map(|(i, name)| (i as u32, display_thread_name(name).to_owned(), Vec::new()))
+        .map(|(i, name)| (i as u32, Arc::from(display_thread_name(name)), Vec::new()))
         .collect();
 
     for (idx, s) in frame.scopes.iter().enumerate() {
@@ -283,10 +321,10 @@ fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<Tra
         if let Some(entry) = by_tid.iter_mut().find(|(t, _, _)| *t == s.tid) {
             entry.2.push(item);
         } else {
-            let label = if s.cat == ScopeCategory::Gpu {
-                "gpu".to_owned()
+            let label: Arc<str> = if s.cat == ScopeCategory::Gpu {
+                Arc::from("gpu")
             } else {
-                format!("T{}", s.tid)
+                Arc::from(format!("T{}", s.tid))
             };
             by_tid.push((s.tid, label, vec![item]));
         }
@@ -306,17 +344,17 @@ fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<Tra
                 start_ns: cursor,
                 end_ns: cursor + dur_ns,
                 depth: 0,
-                synthetic_name: Some(format!("gpu:{}", p.name)),
+                synthetic_name: Some(Arc::from(format!("gpu:{}", p.name))),
             });
             cursor += dur_ns;
         }
-        by_tid.push((gpu_tid, "gpu".to_owned(), gpu_spans));
+        by_tid.push((gpu_tid, Arc::from("gpu"), gpu_spans));
         if let Some(bake_ms) = frame.bake_gpu_ms {
             let bake_tid = by_tid.len() as u32;
             let dur_ns = (f64::from(bake_ms.max(0.0)) * 1e6).round() as i64;
             by_tid.push((
                 bake_tid,
-                "gpu bake".to_owned(),
+                Arc::from("gpu bake"),
                 vec![SpanRef {
                     scope_idx: None,
                     tid: bake_tid,
@@ -324,7 +362,7 @@ fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<Tra
                     start_ns: frame.start_ns,
                     end_ns: frame.start_ns + dur_ns,
                     depth: 0,
-                    synthetic_name: Some("gpu:bake".to_owned()),
+                    synthetic_name: Some(Arc::from("gpu:bake")),
                 }],
             ));
         }
@@ -333,7 +371,7 @@ fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<Tra
     let mut tracks: Vec<TrackLayout> = by_tid
         .into_iter()
         .filter(|(_, label, spans)| {
-            !spans.is_empty() || matches!(label.as_str(), "Main" | "svet bake" | "gpu" | "gpu bake")
+            !spans.is_empty() || matches!(label.as_ref(), "Main" | "svet bake" | "gpu" | "gpu bake")
         })
         .map(|(_, label, spans)| {
             let max_depth = spans.iter().map(|s| s.depth).max().unwrap_or(0);
@@ -345,9 +383,9 @@ fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<Tra
         })
         .collect();
     for canonical in ["Main", "svet bake", "gpu", "gpu bake"] {
-        if !tracks.iter().any(|t| t.label == canonical) {
+        if !tracks.iter().any(|t| t.label.as_ref() == canonical) {
             tracks.push(TrackLayout {
-                label: canonical.to_owned(),
+                label: Arc::from(canonical),
                 spans: Vec::new(),
                 max_depth: 0,
             });
@@ -505,7 +543,7 @@ pub fn draw_timeline(
                     && let Some(hit) = hit_test(&state.last_spans, pos).cloned()
                 {
                     state.fit_fraction_range(hit.start_frac, hit.end_frac, 0.08);
-                    out.clicked_key = Some(hit.key);
+                    out.clicked_key = Some(scope_key_for_hit(frame, &hit));
                 } else {
                     state.reset();
                 }
@@ -513,7 +551,7 @@ pub fn draw_timeline(
                 && let Some(pos) = response.interact_pointer_pos()
                 && let Some(hit) = hit_test(&state.last_spans, pos)
             {
-                out.clicked_key = Some(hit.key.clone());
+                out.clicked_key = Some(scope_key_for_hit(frame, hit));
             }
 
             if let Some(hover) = response.hover_pos() {
@@ -766,8 +804,7 @@ fn paint_timeline(
             let span_rect = Rect::from_min_max(pos2(clamped_x0, sy), pos2(clamped_x1, sy + BAR_H));
             plot_painter.rect_filled(span_rect, 2.0, span_color(span.cat, name));
 
-            let key = scope_key_at(frame, span);
-            if selected == Some(&key) {
+            if maybe_selected && selected == Some(&scope_key_at(frame, span)) {
                 plot_painter.rect_stroke(
                     span_rect,
                     2.0,
@@ -788,11 +825,12 @@ fn paint_timeline(
                 let location = span
                     .scope_idx
                     .and_then(|i| frame.scopes.get(i))
-                    .and_then(|s| s.location.clone());
+                    .and_then(|s| s.location.as_ref().map(Arc::clone));
                 state.last_spans.push(TimelineSpanRect {
-                    key,
-                    name: name.to_owned(),
-                    track: track.label.clone(),
+                    scope_idx: span.scope_idx,
+                    tid: span.tid,
+                    name: span_name_arc(frame, span),
+                    track: Arc::clone(&track.label),
                     location,
                     start_rel_ms: (span.start_ns - origin_ns) as f32 / 1e6,
                     dur_ms: (span.end_ns - span.start_ns).max(0) as f32 / 1e6,
