@@ -727,6 +727,15 @@ fn needle_pads_are_flat_wide_and_six_connected() {
             stamp.size
         );
         assert!(stamp.voxels.contains(&[10, 10, 20]), "pad {i} covers tip");
+        let mut cells = SparseBricks::new(stamp.lo, stamp.size);
+        for &v in &stamp.voxels {
+            cells.set(v, stamp.material);
+        }
+        let pad_prefab = cells.prefab(stamp.lo, stamp.size);
+        assert!(
+            one_piece(&pad_prefab).0,
+            "pad {i} must be one 6-connected piece"
+        );
         if !seen_mats.contains(&stamp.material) {
             seen_mats.push(stamp.material);
         }

@@ -570,7 +570,7 @@ const BIOMES_VECTOR: [u64; 11] = [
 ];
 
 /// Grown-forest default (`Woods::Sizes`, Plan 0188 Phase 2), blessed on Linux x86_64.
-const FOREST_HASH: u64 = 0x7a8b_5d68_c5c9_37c9;
+const FOREST_HASH: u64 = 0x3b6c_e444_4406_7c70;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
