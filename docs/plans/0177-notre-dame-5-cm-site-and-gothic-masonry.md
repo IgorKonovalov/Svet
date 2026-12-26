@@ -108,7 +108,7 @@ pub struct BaySpec {
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/notre-dame` + `RunMode::NotreDame` in `apps/flythrough`)
 - **Budget readings:** `docs/nfr.md` §2 frame time, §3 `r_full = 32` mirror/far VRAM & RAM, §5 worker chunk throughput and §7 time-to-first-frame on RTX 3080 Laptop and Ryzen 9 5900HS
-- **Tip check:** pending
+- **Tip check:** exit 0 at `facb7e50` (merged `main` `004bae83`; lavapipe workspace gate `2498/2498` passed in `1612.1 s` with `gpu_notre_dame` `8.515 s <= 10 s`, sole changed gate `7/7` passed in `63.8 s`, doctests, workspace + Wasm guest `clippy`, `cargo fmt --check`, `cargo deny check`, and `ci-cheap.mjs` `22/22`; logs in `live/close-gate.log` and `live/close-gate-sole.log`)
 - **Outstanding `human` phases:** none (Phase 5 approved 2026-12-26)
 
 ## Followups
