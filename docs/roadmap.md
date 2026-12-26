@@ -212,7 +212,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [ADR-0124](adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md),
   [ADR-0125](adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md),
   Plans [`0138`](plans/done/0138-one-editor-window-around-the-fly-through.md), [`0164`](plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md), [`0169`](plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md),
-  [`0170`](plans/done/0170-live-vox-import-and-3d-ghost-placement.md)); `svet-tester` & macOS Metal builds ([ADR-0054](adrs/0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md),
+  [`0170`](plans/done/0170-live-vox-import-and-3d-ghost-placement.md)); app-side `settings.toml` / `SVET_CONFIG` TOML layering (`profile < file < flags < window`), `settings save`/`reset` and 10th-column `[metres]`/`[source]` `inspect/tree.rs` join ([ADR-0058](adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md), [Plan 0073](plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)); `svet-tester` & macOS Metal builds ([ADR-0054](adrs/0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md),
   [ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/done/0175-macos-metal-build-ci-and-tester-archive.md)); offline 60 fps `--take`
   video showcase & `README.md` gallery ([ADR-0120](adrs/0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md), [Plan 0146](plans/done/0146-a-video-showcase-offline-path-takes.md),
   [Plan 0157](plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)); and lavapipe `PipelineCache`, `apps/flythrough/src/test_support/` and tier/knob gates (Plans [`0043`](plans/done/0043-test-tiers-quick-gpu-full.md),
@@ -220,8 +220,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), [`0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)).
 - **Open:**
-  [`Plan 0073`](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
-  (`settings.toml` & `SVET_CONFIG`), [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
+  [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
   ([ADR-0067](adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)
   staged structures & `StampPolicy`), [`Plans 0177`–`0179`](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md) (`5 cm` Notre-Dame showcase, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
   [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`apps/atoll`), [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)

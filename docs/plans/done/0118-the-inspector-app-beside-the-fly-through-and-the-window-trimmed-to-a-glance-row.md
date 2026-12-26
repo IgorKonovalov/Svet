@@ -21,7 +21,7 @@
 > **Starts after:** [Plan 0091](0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md)
 > has merged (its Phases 10 and 13 rewrite `hud/stats` and the banner this plan trims, and its
 > `perf` page is this plan's `F2` perf page). Beside the look track, as its own lane. Its
-> relation to [Plan 0073](../0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
+> relation to [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
 > is owner question 1.
 > **Amended 2026-12-01 (architect, refresh after Plan 0091):** drafted before Plan 0091 closed;
 > its section of that name, after "What this plan does NOT do", re-maps the phases to ADR-0099

@@ -416,6 +416,7 @@ mod panel_cache {
                 range: String::new(),
                 needs: None,
                 choices: Vec::new(),
+                meta: String::new(),
             },
             EntryRow {
                 group: "g1".into(),
@@ -426,6 +427,7 @@ mod panel_cache {
                 range: "0.1 m..4 m".into(),
                 needs: None,
                 choices: Vec::new(),
+                meta: String::new(),
             },
         ]
     }

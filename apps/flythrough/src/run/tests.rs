@@ -540,6 +540,7 @@ fn profile_rich_prewarms_rich_light_pipeline_in_gfx_plan() {
         kind: UpscalerKind::Off,
         probe_spacing: 8,
         lighting: Lighting::default(),
+        mark_colors: svet_render::RenderSettings::default().mark_colors,
         lod: None,
         mirror: GpuWorldConfig::new(MirrorWindow::Fixed(svet_world::ChunkExtent::new(
             [0; 3], [1; 3],
