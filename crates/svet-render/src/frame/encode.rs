@@ -440,7 +440,7 @@ impl Frame {
             .state
             .lights
             .slots(params, self.state.lighting.lamp_bounce);
-        if !self.media.volumes.is_empty()
+        if self.media.has_volumes()
             || now.count > 0
             || (self.sky.sky.is_some() && self.sky.aerial && p.open_cam_0 < 0.95)
         {

@@ -249,7 +249,8 @@ pub struct RenderSettings {
     /// Quality tier of the 3D froxel participating-media pipeline (ADR-0133); `Settle`.
     /// `Portable` uses `Low` (`96 x 54 x 48`), `Floor`/`Performance`/`High` use `Medium`
     /// (`128 x 72 x 64`), and `Rich` uses `High` (`192 x 108 x 64`). A bare [`crate::Frame`]
-    /// starts at `Off`.
+    /// starts at `Medium` with lazy `0 B` target allocation until sky aerial perspective or
+    /// local media is active.
     pub volumetrics: VolumetricQuality,
 }
 

@@ -454,12 +454,29 @@ fn check_indoor_sunbeam_wisps_and_roof(
     frame.set_frame_index(0);
     set_aerial(frame, true);
     frame.set_dt(0.0);
-    frame.render_once(&gpu_hall, &cam_beam, &LightSettings::default());
+    // Settle past `still >= 8` at `dt = 0` so temporal history is fully converged.
+    for _ in 0..9 {
+        frame.render_once(&gpu_hall, &cam_beam, &LightSettings::default());
+    }
     let beam_t0 = svet_render::debug::read_rgba8(device, queue, frame.target());
-    frame.reset_history();
-    frame.set_frame_index(0);
-    frame.set_dt(22.0);
+    // One extra `dt = 0` frame past `still >= 8` must remain bit-identical.
     frame.render_once(&gpu_hall, &cam_beam, &LightSettings::default());
+    let beam_t0_freeze = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let freeze_diff = beam_t0
+        .chunks_exact(4)
+        .zip(beam_t0_freeze.chunks_exact(4))
+        .flat_map(|(a, b)| (0..3).map(move |k| a[k].abs_diff(b[k])))
+        .max()
+        .unwrap_or(0);
+    assert_eq!(
+        freeze_diff, 0,
+        "stationary dt=0 sunbeam past still>=8 must freeze bit-identically: {freeze_diff}/255"
+    );
+    // Advance stationary time past `still >= 8` WITHOUT `reset_history()` to prove wisps drift.
+    frame.set_dt(2.0);
+    for _ in 0..11 {
+        frame.render_once(&gpu_hall, &cam_beam, &LightSettings::default());
+    }
     let beam_t1 = svet_render::debug::read_rgba8(device, queue, frame.target());
 
     let mut core_lumas = Vec::new();

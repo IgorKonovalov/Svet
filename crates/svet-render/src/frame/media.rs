@@ -102,7 +102,8 @@ impl FroxelTargets {
 /// Per-frame participating-media state owned by [`Frame`].
 pub(super) struct MediaState {
     pub(super) quality: VolumetricQuality,
-    pub(super) volumes: Vec<MediaVolume>,
+    pub(super) volumes: [MediaVolume; MAX_MEDIA_VOLUMES],
+    pub(super) volume_count: usize,
     pub(super) targets: OnceLock<FroxelTargets>,
     pub(super) uniform: wgpu::Buffer,
     placeholder_3d: wgpu::Texture,
@@ -141,7 +142,8 @@ impl MediaState {
             // Starts at `Medium` (`RenderSettings::default`), lazily allocating 3D targets on the
             // first active encode so bare `Frame::new` holds 0 froxel bytes until media is active.
             quality: VolumetricQuality::Medium,
-            volumes: Vec::new(),
+            volumes: [MediaVolume::default(); MAX_MEDIA_VOLUMES],
+            volume_count: 0,
             targets: OnceLock::new(),
             uniform,
             placeholder_3d,
@@ -154,6 +156,10 @@ impl MediaState {
             rayleigh_mie_mix: 0.25,
             hollow_depth_m: 14.0,
         }
+    }
+
+    pub(super) fn has_volumes(&self) -> bool {
+        self.volume_count > 0
     }
 
     pub(super) fn bytes(&self) -> u64 {
@@ -198,13 +204,19 @@ impl Frame {
     /// [`MAX_MEDIA_VOLUMES`], excess truncated; ADR-0133). Passing `&[]` clears all local volumes.
     pub fn set_media(&mut self, volumes: &[MediaVolume]) {
         let cap = volumes.len().min(MAX_MEDIA_VOLUMES);
-        let next: Vec<MediaVolume> = volumes[..cap]
-            .iter()
-            .copied()
-            .map(sanitize_volume)
-            .collect();
-        if next != self.media.volumes {
-            self.media.volumes = next;
+        let mut changed = cap != self.media.volume_count;
+        for (dst, &src) in self.media.volumes[..cap].iter_mut().zip(&volumes[..cap]) {
+            let clean = sanitize_volume(src);
+            if *dst != clean {
+                *dst = clean;
+                changed = true;
+            }
+        }
+        if cap < self.media.volume_count {
+            self.media.volumes[cap..self.media.volume_count].fill(MediaVolume::default());
+        }
+        if changed {
+            self.media.volume_count = cap;
             self.media.volumes_changed.store(true, Ordering::Relaxed);
         }
     }
@@ -226,7 +238,7 @@ impl Frame {
         self.media.quality != VolumetricQuality::Off
             && self.state.look.view.shades()
             && !self.state.look.cutaway
-            && (!self.media.volumes.is_empty()
+            && (self.media.has_volumes()
                 || (self.sky.sky.is_some() && self.sky.aerial && self.sky.brute.is_none()))
     }
 
@@ -311,33 +323,40 @@ impl Frame {
                 .store(time_s.to_bits(), Ordering::Relaxed);
         }
 
-        let vol_changed = self.media.volumes_changed.swap(false, Ordering::Relaxed);
-        let frame_hist_ok = keep == Keep::History
-            && (p.history & 1) != 0
-            && (p.lighting & (LIGHTING_SKY_CHANGED | LIGHTING_LIGHTS_CHANGED)) == 0
-            && !vol_changed
-            && !edits_landed;
-        let was_ready = self.media.history_ready.load(Ordering::Relaxed);
-        let hist_valid = frame_hist_ok && was_ready;
-        let still = if hist_valid && (p.history >> HISTORY_STILL_SHIFT) > 0 {
-            self.media
-                .still_frames
-                .fetch_add(1, Ordering::Relaxed)
-                .saturating_add(1)
-                .min(64)
-        } else {
-            self.media.still_frames.store(0, Ordering::Relaxed);
-            0
-        };
-        if keep == Keep::History {
+        let (hist_valid, still) = if keep == Keep::History {
+            let vol_changed = self.media.volumes_changed.swap(false, Ordering::Relaxed);
+            let frame_hist_ok = (p.history & 1) != 0
+                && (p.lighting & (LIGHTING_SKY_CHANGED | LIGHTING_LIGHTS_CHANGED)) == 0
+                && !vol_changed
+                && !edits_landed;
+            let was_ready = self.media.history_ready.load(Ordering::Relaxed);
+            let valid = frame_hist_ok && was_ready;
+            let s = if valid && (p.history >> HISTORY_STILL_SHIFT) > 0 {
+                self.media
+                    .still_frames
+                    .fetch_add(1, Ordering::Relaxed)
+                    .saturating_add(1)
+                    .min(64)
+            } else {
+                self.media.still_frames.store(0, Ordering::Relaxed);
+                0
+            };
             self.media.history_ready.store(true, Ordering::Relaxed);
-        }
+            (valid, s)
+        } else {
+            // `Keep::Alone` still writes `scatter_hist[cur]` without advancing history, so
+            // invalidate temporal history rather than letting the next frame read it.
+            self.media.reset_temporal();
+            (false, 0)
+        };
 
-        let mut volumes = [MediaVolume::default(); MAX_MEDIA_VOLUMES];
-        let count = self.media.volumes.len().min(MAX_MEDIA_VOLUMES);
-        volumes[..count].copy_from_slice(&self.media.volumes[..count]);
         let u = FroxelUniform {
-            grid_count: [fb.grid[0], fb.grid[1], fb.grid[2], count as u32],
+            grid_count: [
+                fb.grid[0],
+                fb.grid[1],
+                fb.grid[2],
+                self.media.volume_count as u32,
+            ],
             slice_params: [FROXEL_NEAR_M, FROXEL_FAR_M, log_r, 1.0 / log_r],
             env_params: [time_s, dt_s, self.media.dust_scale, self.media.valley_scale],
             tune_params: [
@@ -346,7 +365,7 @@ impl Frame {
                 if hist_valid { 1.0 } else { 0.0 },
                 still as f32,
             ],
-            volumes,
+            volumes: self.media.volumes,
         };
         self.queue
             .write_buffer(&self.media.uniform, 0, bytemuck::bytes_of(&u));

@@ -9,7 +9,7 @@
 //    Group 2:
 //      0  texture_2d<f32>                 froxel_hit_pos      current hit_pos (rgba32float)
 //      1  texture_2d<f32>                 froxel_prev_hit_pos previous hit_pos (rgba32float)
-//      2  texture_storage_2d<rg32float>   froxel_depth_out    (tile_max_t_m, prev_center_t_m)
+//      2  texture_storage_2d<rg32float>   froxel_depth_out    (tile_max_t_m, prev_tile_max_t_m)
 //      3  uniform                         froxel_u            FroxelUniform
 //
 // 2. `froxel_integrate` (@workgroup_size(8, 8, 1) over W x H):

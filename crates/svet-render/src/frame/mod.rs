@@ -573,7 +573,7 @@ impl Frame {
     pub fn prepare_entities(&self) {
         let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
         let froxels = self.media.quality != crate::media::VolumetricQuality::Off
-            && (rich || self.sky.aerial || !self.media.volumes.is_empty());
+            && (rich || self.sky.aerial || self.media.has_volumes());
         self.pipes.prepare_entities(&self.device, rich, froxels);
     }
 

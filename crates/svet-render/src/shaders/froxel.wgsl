@@ -4,7 +4,7 @@
 //   3  uniform                         froxel_u            FroxelUniform (grid + 32 MediaVolumes)
 //   4  uniform                         froxel_sky_e        E_sky (array<vec4<f32>, 6>)
 //   5  texture_2d<f32>                 froxel_ms_lut       sky multiscatter LUT
-//   6  texture_2d<f32>                 froxel_depth_in     (tile_max_t_m, prev_center_t_m)
+//   6  texture_2d<f32>                 froxel_depth_in     (tile_max_t_m, prev_tile_max_t_m)
 //   7  texture_3d<f32>                 scatter_prev_in     previous scatter_hist (rgba16float)
 //   8  texture_storage_3d<rgba16float> scatter_out         current scatter_hist (rgba16float)
 //
@@ -393,7 +393,7 @@ fn froxel_sample_prev(prev_uv: vec2<f32>, prev_s: f32, grid: vec3<u32>) -> vec4<
 }
 
 // Blends current pre-exposed scatter `curr` with `scatter_prev_in` via `params.prev_views[0]`,
-// rejecting out-of-frustum reprojections, disoccluded slices behind `prev_center_t_m`, and
+// rejecting out-of-frustum reprojections, disoccluded slices behind `prev_tile_max_t_m`, and
 // frames invalidated by sky/light/volume/edit jumps (`tune_params.z == 0`).
 fn froxel_temporal_blend(
     gid: vec3<u32>,
@@ -405,6 +405,7 @@ fn froxel_temporal_blend(
     prev_self_t_m: f32,
     curr: vec4<f32>,
     has_anim_vol: bool,
+    has_anim_env: bool,
 ) -> vec4<f32> {
     if (froxel_u.tune_params.z <= 0.5) {
         return curr;
@@ -430,11 +431,16 @@ fn froxel_temporal_blend(
             );
         }
         if (still > 7.5) {
-            if (!has_anim_vol) {
+            let dt_s = max(froxel_u.env_params.y, 0.0);
+            var w_drift = 0.0;
+            if (has_anim_vol) {
+                w_drift = clamp(dt_s * 0.8, 0.0, 0.35);
+            } else if (has_anim_env) {
+                w_drift = clamp(dt_s * 0.25, 0.0, 0.35);
+            }
+            if (w_drift <= 0.0) {
                 return hist;
             }
-            let dt_s = max(froxel_u.env_params.y, 0.0);
-            let w_drift = clamp(dt_s * 0.8, 0.0, 0.35);
             return clamp(mix(hist, curr, w_drift), vec4<f32>(0.0), vec4<f32>(HDR_MAX));
         }
         let w_new = 1.0 / (still + 1.0);
@@ -518,6 +524,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vox_m,
             depth_bounds.y,
             vec4<f32>(0.0),
+            false,
             false,
         );
         textureStore(scatter_out, vec3<i32>(gid), out_solid);
@@ -671,6 +678,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vox_m,
             depth_bounds.y,
             vec4<f32>(0.0),
+            false,
             false,
         );
         textureStore(scatter_out, vec3<i32>(gid), out_empty);
@@ -834,6 +842,10 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         clamp(s_abs * ex, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
         clamp(total_sigma_t, 0.0, HDR_MAX),
     );
+    let has_anim_env = !has_vol_scatter
+        && sky_aerial_on
+        && has_key
+        && ((!outdoors && froxel_u.env_params.z > 0.0) || (outdoors && sky.mist.x > 0.0));
     let out_val = froxel_temporal_blend(
         gid,
         grid,
@@ -844,6 +856,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         depth_bounds.y,
         curr,
         has_anim_vol,
+        has_anim_env,
     );
     textureStore(scatter_out, vec3<i32>(gid), out_val);
 }
