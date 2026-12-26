@@ -712,6 +712,8 @@ pub trait FrameSetters {
     fn bloom_settings(&self) -> (u32, f32, f32, f32);
     /// [`crate::RenderSettings::water_reflection`].
     fn set_water_reflection(&mut self, mode: crate::settings::WaterReflection);
+    /// [`crate::RenderSettings::volumetrics`].
+    fn set_volumetrics(&mut self, quality: crate::VolumetricQuality);
 }
 
 impl FrameSetters for Frame {
@@ -775,6 +777,9 @@ impl FrameSetters for Frame {
     }
     fn set_water_reflection(&mut self, mode: crate::settings::WaterReflection) {
         Frame::set_water_reflection(self, mode);
+    }
+    fn set_volumetrics(&mut self, quality: crate::VolumetricQuality) {
+        Frame::set_volumetrics(self, quality);
     }
 }
 

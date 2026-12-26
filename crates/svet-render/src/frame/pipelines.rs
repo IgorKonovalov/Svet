@@ -107,7 +107,7 @@ impl Pipelines {
     /// `P_LIGHT_BARE`) unless they are built, on [`Pipelines::threads`] threads, so no later
     /// frame at the active profile, with entities or without, builds a pipeline outside the
     /// steps view and the store counters.
-    pub(super) fn prepare_entities(&self, device: &wgpu::Device, rich: bool) {
+    pub(super) fn prepare_entities(&self, device: &wgpu::Device, rich: bool, froxels: bool) {
         let ent: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
         let hits = if self.hit.entities_built() {
             Vec::new()
@@ -119,7 +119,10 @@ impl Pipelines {
         } else {
             [P_LIGHT, P_LIGHT_BARE]
         };
-        let jobs: Vec<Job> = hits.into_iter().chain(self.unbuilt(light_pair)).collect();
+        let mut jobs: Vec<Job> = hits.into_iter().chain(self.unbuilt(light_pair)).collect();
+        if froxels {
+            jobs.extend(self.unbuilt([P_FROXEL_DEPTH, P_FROXEL_SCATTER, P_FROXEL_INTEGRATE]));
+        }
         let ms = run_jobs(self.threads, jobs.len(), |j| match jobs[j] {
             Job::Hit(entities) => {
                 let pipe = Marcher::build_one(

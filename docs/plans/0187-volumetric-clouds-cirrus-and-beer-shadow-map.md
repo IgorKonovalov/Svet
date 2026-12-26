@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Build Clouds 1 per redrafted [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md): seeded GPU 3D Perlin-Worley/Worley noise volumes, a quarter-res temporally reconstructed cumulus shell with height-bounded anvil towers (`1.5–9 km`) and an upper cirrus sheet (`9–11 km`), a `192 x 64` `cloud_sky` hemisphere LUT feeding `E_sky` ambient light and `liquid.wgsl` lake reflections, a `512^2` `rgba16float` Beer Shadow Map casting altitude-accurate ground/mountain shadows and `sky_aerial` crepuscular shafts (plus a clean hook for [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels), smooth vs voxel-stepped cumulus trialled in the owner window, partly-cloudy (`~0.45`) defaults in outdoor scenes, and live `Tab`/Inspector sliders (`+1` `--clouds` flag, `+1` `CloudQuality` row).
+Build Clouds 1 per redrafted [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md): seeded GPU 3D Perlin-Worley/Worley noise volumes, a quarter-res temporally reconstructed cumulus shell with height-bounded anvil towers (`1.5–9 km`) and an upper cirrus sheet (`9–11 km`), a `192 x 64` `cloud_sky` hemisphere LUT feeding `E_sky` ambient light and `liquid.wgsl` lake reflections, a `512^2` `rgba16float` Beer Shadow Map casting altitude-accurate ground/mountain shadows and `sky_aerial` crepuscular shafts (plus a clean hook for [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels), smooth vs voxel-stepped cumulus trialled in the owner window, partly-cloudy (`~0.45`) defaults in outdoor scenes, and live `Tab`/Inspector sliders (`+1` `--clouds` flag, `+1` `CloudQuality` row).
 
 ## Context & decision
 

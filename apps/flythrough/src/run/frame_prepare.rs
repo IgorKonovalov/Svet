@@ -305,6 +305,7 @@ impl Run {
             self.args.mode,
             castle_stone,
             self.args.profile,
+            self.fly.camera.position.to_array(),
             &mut gfx.frame,
             &mut gfx.tables,
         );
@@ -325,6 +326,7 @@ impl Run {
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;
             s.water_reflection = m.water_reflection;
+            s.volumetrics = m.volumetrics;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row and `--pre-roll-drain`'s closing line.

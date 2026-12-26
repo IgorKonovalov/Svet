@@ -250,6 +250,7 @@ impl Run {
             self.args.mode,
             castle_stone,
             self.args.profile,
+            self.fly.camera.position.to_array(),
             &mut gfx.frame,
             &mut gfx.tables,
         );

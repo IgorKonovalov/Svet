@@ -477,9 +477,10 @@ fn rim_camera() -> Camera {
 }
 
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
-/// the fnv hash of its rgba bytes on lavapipe (Plan 0155 shadowed aerial haze and shafts, with
-/// below-horizon misses past the far-field rim shaded through `far_haze`).
-const RIM_HASH: u64 = 0x7570_d40b_ad63_077a;
+/// the fnv hash of its rgba bytes on lavapipe (Plan 0180 temporal froxels and 16/4/1-rooks
+/// shadowed `sky_aerial`, with below-horizon misses past the far-field rim shaded through
+/// `far_haze`).
+const RIM_HASH: u64 = 0xe67e_b15a_3708_1e0e;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
 /// [`HAZE_LIMIT`]. With nothing held, 0 pixels carry `HIT_HAZE` (a ray that leaves the ball

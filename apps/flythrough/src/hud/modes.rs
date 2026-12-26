@@ -150,6 +150,9 @@ pub struct Modes {
     /// Optical liquid surface reflections (`--water-reflection` and its menu entry), on the
     /// look row.
     pub water_reflection: svet_render::settings::WaterReflection,
+    /// 3D froxel participating-media quality tier (`--volumetrics` and its menu entry), on the
+    /// look row.
+    pub volumetrics: svet_render::VolumetricQuality,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
@@ -375,6 +378,7 @@ impl Modes {
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             aerial: svet_render::RenderSettings::default().aerial,
             water_reflection: svet_render::RenderSettings::default().water_reflection,
+            volumetrics: svet_render::RenderSettings::default().volumetrics,
             media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
@@ -543,6 +547,9 @@ impl Modes {
                 self.bloom.write_words(out);
                 if self.water_reflection != svet_render::settings::WaterReflection::default() {
                     let _ = write!(out, ", water reflection {}", self.water_reflection.name());
+                }
+                if self.volumetrics != svet_render::VolumetricQuality::default() {
+                    let _ = write!(out, ", volumetrics {}", self.volumetrics.name());
                 }
                 // The colour layers while one is on (`color_words`); none at the default.
                 if self.color.any() {

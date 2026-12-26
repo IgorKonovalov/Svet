@@ -80,6 +80,9 @@ impl Frame {
                 ),
                 |(l, p)| (l, p),
             );
+        if self.froxel_active() {
+            let _ = self.media.ensure(device);
+        }
         let [liquid_add, liquid_mul] = self.liquid.composite_inputs(liquid_active);
         let composite_bind = self.binds.io(
             device,
@@ -101,7 +104,7 @@ impl Frame {
                 Res::Buf(&self.sky.irradiance),
                 Res::Buf(self.entities.marks_buffer()),
                 Res::Tex(self.sky.bound_aerial()),
-                Res::Tex(self.sky.bound_shaft()),
+                Res::Tex(self.media.bound_acc()),
                 Res::Buf(self.night.data_buffer()),
                 Res::Tex(&t.spec),
             ],

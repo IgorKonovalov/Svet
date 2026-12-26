@@ -8,7 +8,7 @@ use super::{chunks_to_meters, far_limit_m, voxels_to_meters};
 use crate::cli::{parse_far_normal, parse_residency};
 use std::str::FromStr;
 use svet_render::{
-    Profile, RenderSettings,
+    Profile, RenderSettings, VolumetricQuality,
     bake::{ReachMode, Slice},
     exposure::{AutoExposure, Exposure, Metering},
     settings::{
@@ -1098,6 +1098,16 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--water-reflection")
     .with_menu("water reflection"),
+    choice_row!(
+        "volumetrics",
+        Settle,
+        &["off", "low", "medium", "high"],
+        VolumetricQuality::name,
+        VolumetricQuality::from_name,
+        volumetrics
+    )
+    .with_flag("--volumetrics")
+    .with_menu("volumetrics"),
 ];
 
 #[cfg(test)]

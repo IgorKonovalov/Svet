@@ -239,6 +239,11 @@ pub(crate) struct GfxPlan {
     /// (`Profile::Rich`) pre-warms `P_LIGHT_RICH*` on the start-up worker so Frame 0 never
     /// stalls compiling them on the UI thread (ADR-0128).
     pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// Aerial perspective flag at start: combined with `volumetrics` to pre-warm froxel pipelines.
+    pub(crate) aerial: bool,
+    /// The 3D froxel volumetrics tier at start (`ADR-0133`): allocates froxel targets and
+    /// pre-warms froxel pipelines on the start-up worker when active.
+    pub(crate) volumetrics: svet_render::VolumetricQuality,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
     pub(crate) threads: svet_render::ThreadPlan,
@@ -381,7 +386,9 @@ fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
+        s.aerial = plan.aerial;
         s.water_reflection = plan.water_reflection;
+        s.volumetrics = plan.volumetrics;
         s.lod = plan.lod.unwrap_or_default();
         s.mark_colors = plan.mark_colors;
     });
@@ -583,6 +590,8 @@ impl Run {
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
             water_reflection: self.modes.water_reflection,
+            aerial: self.modes.aerial,
+            volumetrics: self.modes.volumetrics,
             threads: self.args.thread_plan(),
         }
     }

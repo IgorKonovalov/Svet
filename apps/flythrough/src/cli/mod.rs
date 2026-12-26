@@ -395,6 +395,11 @@ pub struct LookArgs {
     /// `--water-reflection`: optical liquid reflection tier (`RenderSettings::water_reflection`,
     /// ADR-0029), the profile's by default.
     pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// `--volumetrics`: 3D froxel participating-media quality tier
+    /// (`RenderSettings::volumetrics`, ADR-0133), the profile's by default.
+    pub(crate) volumetrics: svet_render::VolumetricQuality,
+    /// Whether `--volumetrics` was explicitly given on the command line (shown in start notice).
+    pub(crate) volumetrics_given: bool,
 }
 
 /// The light store's and the live queue's flags.

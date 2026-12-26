@@ -107,6 +107,22 @@ fn sections() -> Vec<Section<Parsing>> {
                     Ok(())
                 },
             ),
+            Flag::value(
+                &["--volumetrics"],
+                "off|low|medium|high",
+                "the 3D froxel participating-media volume's quality tier (ADR-0133): off \
+                 (disabled), low (96x54x48, portable), medium (128x72x64, floor/high), high \
+                 (192x108x64, rich); the menu's volumetrics entry cycles the tiers [the \
+                 profile's: medium, low at portable, high at rich]",
+                |p: &mut Parsing, v| {
+                    p.args.look.volumetrics = v.named(
+                        svet_render::VolumetricQuality::from_name,
+                        "off, low, medium or high",
+                    )?;
+                    p.args.look.volumetrics_given = true;
+                    Ok(())
+                },
+            ),
         ],
     }]
 }
@@ -259,6 +275,7 @@ impl Args {
         self.look.bloom = BloomArgs::of(&s);
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
+        self.look.volumetrics = s.volumetrics;
         self.output_hint = s.output_hint;
         self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
         self.extra = super::ExtraSettings {
@@ -409,6 +426,7 @@ impl Args {
                 "bloom_strength" => self.look.bloom.strength = s.bloom_strength,
                 "aerial" => self.look.aerial = s.aerial,
                 "water_reflection" => self.look.water_reflection = s.water_reflection,
+                "volumetrics" => self.look.volumetrics = s.volumetrics,
                 _ => {}
             }
         }
@@ -595,6 +613,7 @@ impl Args {
             bloom_strength: self.look.bloom.strength,
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
+            volumetrics: self.look.volumetrics,
         };
         self.settings_layers.apply_file_under_flags(&mut s);
         s
@@ -846,6 +865,55 @@ mod tests {
         );
         let rich = parse_args_from(argv(&["--profile", "rich"])).expect("parses");
         assert_eq!(rich.look.bloom.levels, 5);
+    }
+
+    /// `--volumetrics` follows the profile (`medium` on floor/high/performance, `low` on
+    /// portable, `high` on rich), overrides any profile regardless of flag order, cycles in the
+    /// Look menu, and shows its active tier in the window notice.
+    #[test]
+    fn the_volumetrics_flag_follows_the_profile_and_shows_in_the_window_notice() {
+        use crate::hud::HudRow;
+        use crate::test_support::{bare_run, carved_rock};
+        use svet_render::VolumetricQuality;
+
+        let floor = parse_args_from(argv(&[])).expect("parses");
+        assert_eq!(
+            floor.render_settings().volumetrics,
+            VolumetricQuality::Medium
+        );
+        let portable = parse_args_from(argv(&["--profile", "portable"])).expect("parses");
+        assert_eq!(
+            portable.render_settings().volumetrics,
+            VolumetricQuality::Low
+        );
+        let rich = parse_args_from(argv(&["--profile", "rich"])).expect("parses");
+        assert_eq!(rich.render_settings().volumetrics, VolumetricQuality::High);
+
+        for tier in VolumetricQuality::ALL {
+            let args = parse_args_from(argv(&["--volumetrics", tier.name()])).expect("parses");
+            assert_eq!(args.render_settings().volumetrics, tier);
+            let mut run = bare_run(carved_rock());
+            run.modes = args.start_modes(0.0);
+            run.args = args;
+            run.start = crate::now();
+            run.write_banner();
+            let want = format!(", volumetrics {}", tier.name());
+            assert!(
+                run.hud.banner.contains(&want),
+                "window notice missing `{want}`: {}",
+                run.hud.banner
+            );
+        }
+
+        let mut modes = floor.start_modes(0.0);
+        let entry = crate::toggles::TOGGLES
+            .iter()
+            .find(|t| t.name == "volumetrics")
+            .expect("the volumetrics entry");
+        (entry.flip)(&mut modes, 0.0);
+        assert_eq!(modes.volumetrics, VolumetricQuality::High);
+        assert!(modes.row(HudRow::Look).contains(", volumetrics high"));
+        assert!(parse_args_from(argv(&["--volumetrics", "ultra"])).is_err());
     }
 
     /// In a window the portable profile renders at its hint, 1280 x 720, and the window

@@ -146,6 +146,10 @@ pub static TOGGLES: &[Toggle] = &[
         |m| hud::mist_word(m.media.mist, m.sun_z()),
         |m, _| { hud::next_mist(&mut m.media.mist) }
     ),
+    hud::FOG_DENSITY,
+    hud::FOG_FALLOFF,
+    hud::FOG_ANISOTROPY,
+    hud::FOG_HAZE,
     Toggle {
         press: Press::Menu,
         name: "far normal",
@@ -198,6 +202,16 @@ pub static TOGGLES: &[Toggle] = &[
         row: HudRow::Look,
         get: |m| format!("water reflection {}", m.water_reflection.name()),
         flip: |m, _| m.water_reflection = m.water_reflection.next(),
+    },
+    Toggle {
+        press: Press::Menu,
+        name: "volumetrics",
+        group: Group::Look,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| format!("volumetrics {}", m.volumetrics.name()),
+        flip: |m, _| m.volumetrics = m.volumetrics.next(),
     },
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
