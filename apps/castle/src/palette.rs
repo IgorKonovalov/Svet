@@ -29,11 +29,12 @@ pub const GLASS_VIOLET: u8 = 13;
 pub const GLASS_AZURE: u8 = 14;
 /// A candle's flame.
 pub const CANDLE: u8 = 15;
-/// The apse's mosaic: its gold ground (a low roughness) and its figures' blue and red.
+/// The apse's mosaic: its metallic gold ground (`metallic = 1.0, roughness = 0.22`) and its
+/// glazed blue and red smalti figures.
 pub const GOLD: u8 = 16;
 pub const MOSAIC_BLUE: u8 = 17;
 pub const MOSAIC_RED: u8 = 18;
-/// The Cosmatesque floor's white marble, green and red porphyry.
+/// The Cosmatesque floor's polished white marble, green and red porphyry (`roughness = 0.24`).
 pub const FLOOR_WHITE: u8 = 19;
 pub const FLOOR_GREEN: u8 = 20;
 pub const FLOOR_RED: u8 = 21;
@@ -249,4 +250,29 @@ pub fn dungeon_map_on(site: &Site, stone: MaterialId) -> VoxMap {
         },
     );
     m
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn castle_gold_iron_and_polished_floor_carry_metallic_and_roughness() {
+        let file = material_file();
+        let (_, gold) = file.row("castle gold").expect("castle gold");
+        assert_eq!(gold.metallic, 1.0);
+        assert!(gold.roughness <= 0.30, "gold roughness {}", gold.roughness);
+        let (_, iron) = file.row("castle iron").expect("castle iron");
+        assert!(iron.metallic >= 0.8, "iron metallic {}", iron.metallic);
+        assert!(iron.roughness <= 0.40, "iron roughness {}", iron.roughness);
+        for name in [
+            "castle floor white",
+            "castle floor green",
+            "castle floor red",
+        ] {
+            let (_, fl) = file.row(name).expect(name);
+            assert_eq!(fl.metallic, 0.0, "{name} metallic");
+            assert!(fl.roughness <= 0.30, "{name} roughness {}", fl.roughness);
+        }
+    }
 }

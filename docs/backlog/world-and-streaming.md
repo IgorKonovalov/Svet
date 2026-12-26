@@ -1,6 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0183`, `0184`, `0188`, `0192`, `0194`, `0195`, `0196`, `0197`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0166`, `0183`, `0184`, `0188`, `0192`, `0194`, `0195`, `0196`, `0197`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Full-stack engine physics slices 4–6 (`ADR-0127`, owner, 2026-12-19)
 

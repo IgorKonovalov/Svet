@@ -2,7 +2,7 @@
 //!
 //! A logic crate implements [`svet_net::Logic`] once. Built natively it is linked behind the
 //! trait; built for `wasm32-wasip2` with this crate's `guest` feature it exports the WIT world
-//! in `wit/logic.wit` through [`export_logic!`], and [`WasmLogic`] (the `host` feature, on by
+//! in `wit/logic.wit` through `export_logic!`, and [`WasmLogic`] (the `host` feature, on by
 //! default) loads that component and implements [`svet_net::Logic`] for it. The two builds of
 //! one logic, driven by the same inputs, request the same ops.
 //!

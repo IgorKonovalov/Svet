@@ -64,6 +64,7 @@ impl Run {
                 Ok(s) => {
                     let ms = ms_since(t);
                     budget::record(Budget::Sync, ms);
+                    self.hud.run.cpu_stages.sync_ms = ms as f32;
                     #[cfg(feature = "flight-trace")]
                     if let Some(p) = self.hud.run.slow.pending.as_mut() {
                         p.sync_from(ms, Some(&s));
@@ -74,10 +75,12 @@ impl Run {
                 Err(e) => return Err(self.mirror_failed(e)),
             }
         }
+        let t_bake = now();
         #[cfg(feature = "flight-trace")]
         let enc = budget_scope!(Budget::Step, self.step_bake_queue_timed(gpu, enc));
         #[cfg(not(feature = "flight-trace"))]
         let enc = budget_scope!(Budget::Step, self.step_bake_queue(gpu, enc));
+        self.hud.run.cpu_stages.bake_queue_ms = ms_since(t_bake) as f32;
         let placed = self.modes.walkers.placed.len();
         crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();
@@ -307,8 +310,17 @@ impl Run {
         );
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
+        let streamed = self.stream.is_some();
+        let lod_r_full = self.args.lod_r_full();
+        let probe_spacing = self.args.light.probe_spacing;
+        let mark_colors = self.args.extra.mark_colors;
         gfx.apply(|s| {
             (s.look, s.color) = (m.look, m.color);
+            if streamed {
+                s.lod.r_full = lod_r_full;
+            }
+            s.probe_spacing = probe_spacing;
+            s.mark_colors = mark_colors;
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;
@@ -374,6 +386,20 @@ impl Run {
         }
         if let Some(gfx) = &self.gfx {
             println!("mirror: {}", belt_line(&gfx.mirror));
+            if let Some(tap) = &gfx.thumb_tap {
+                let gpu_ms = tap
+                    .last_gpu_ms()
+                    .map_or_else(|| "n/a".to_owned(), |v| format!("{v:.4} ms"));
+                println!(
+                    "profiler thumb: blits {}, mapped {}, dropped {}, blocking {}, gpu:thumb {gpu_ms}, ring {} frames ({} B)",
+                    tap.blits_recorded(),
+                    tap.mapped_frames(),
+                    tap.dropped_frames(),
+                    tap.blocking_reads(),
+                    self.hud.thumb_ring.len(),
+                    self.hud.thumb_ring.pixel_bytes()
+                );
+            }
         }
         self.sample_world();
         self.sample_probes(gpu);

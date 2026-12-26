@@ -1,6 +1,6 @@
 # 0186: Floating GPU and CPU timing HUD with sparklines
 
-> **Status:** approved, 2026-12-22
+> **Status:** done 2026-12-25 (floating GPU/CPU sparkline Timing HUD, F11 persistence, draggable cards and tabular readouts shipped; +0.0 ms hidden, +0.136 ms UI self / +0.006 ms gpu:egui expanded, +0 knobs)
 > **Created:** 2026-12-22
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0126, ADR-0124, ADR-0115, ADR-0099
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Add an opt-in, always-live floating **Timing HUD** over `svet-editor`'s 3D viewport (off by default, toggled from `View -> Timing HUD` or the top-right FPS pill, hidden in `F11` pure view, zero cost when hidden): two translucent corner cards (`GPU time` bottom-left, `CPU time` bottom-right) displaying `Stage | ms | History` with collapsible `>` stage groups and per-stage color-coded filled sparklines over the last `120` drawn frames, fed by zero-allocation `CpuStages` and `FRAME_PASSES` + `"egui"` samples in **every build** (no `--features profiler` required), while respecting `svet-editor`'s `1 Hz` idle throttle when settled and closing the fixed-width right-aligned timing readout backlog item across `svet-editor` and `flythrough`'s `fps_meter.rs` (`+0` knobs).
+Add an opt-in, always-live floating **Timing HUD** over `svet-editor`'s 3D viewport (off by default, toggled from `View -> Timing HUD` or the top-right FPS pill, visible in `F11` fullscreen when enabled while keeping `F11` pure when hidden, zero cost when hidden): two translucent draggable corner cards (`GPU time` bottom-left, `CPU time` bottom-right) displaying `Stage | ms | History` with collapsible `>` stage groups and per-stage color-coded filled sparklines over the last `120` drawn frames, fed by zero-allocation `CpuStages` and `FRAME_PASSES` + `"egui"` samples in **every build** (no `--features profiler` required), while respecting `svet-editor`'s `1 Hz` idle throttle when settled and closing the fixed-width right-aligned timing readout backlog item across `svet-editor` and `flythrough`'s `fps_meter.rs` (`+0` knobs).
 
 ## Context & decision
 
-[Plan 0171](done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) ([ADR-0126](../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)) shipped `svet-editor`'s bottom-dock `Profiler` tab for deep recorded-session inspection and spike scrubbing, yet watching where GPU and CPU frame time moves live while flying or tweaking settings requires opening the dock and clicking `Record`. Meanwhile, `step_world` in `apps/flythrough/src/run/frame.rs` already computes per-frame streaming CPU stage timings (`[update_ms, poll_ms, apply_ms, sync_ms]`) in every build (`slow_frames.rs` itself moved behind non-default feature `flight-trace` in [Plan 0189](done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)), and `FRAME_PASSES` + `egui_timer` already time every GPU pass; in addition, `fps_meter.rs` and `svet-editor`'s timing readouts still jitter horizontally across digit boundaries (`9 -> 10`, `99 -> 100`).
+[Plan 0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md) ([ADR-0126](../../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)) shipped `svet-editor`'s bottom-dock `Profiler` tab for deep recorded-session inspection and spike scrubbing, yet watching where GPU and CPU frame time moves live while flying or tweaking settings requires opening the dock and clicking `Record`. Meanwhile, `step_world` in `apps/flythrough/src/run/frame.rs` already computes per-frame streaming CPU stage timings (`[update_ms, poll_ms, apply_ms, sync_ms]`) in every build (`slow_frames.rs` itself moved behind non-default feature `flight-trace` in [Plan 0189](0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)), and `FRAME_PASSES` + `egui_timer` already time every GPU pass; in addition, `fps_meter.rs` and `svet-editor`'s timing readouts still jitter horizontally across digit boundaries (`9 -> 10`, `99 -> 100`).
 
 We extend `svet_runtime::profiler` with a fixed-size `CpuStages` struct and single-frame `TimingSample` pulled via `InspectApp::latest_timing` only while the Timing HUD is visible (never allocating or cloning the 240-frame puffin ring), paint collapsible `GPU time` and `CPU time` corner cards with `120`-frame filled area sparklines inside `svet-editor`'s viewport overlay, and pad/right-align numeric timing columns in both `svet-editor` and `flythrough`'s `fps_meter.rs`. Rejected alternatives: (a) sourcing CPU stages from puffin scopes only (would require `--features profiler` and pay ring-fold overhead every frame); (b) bypassing `1 Hz` idle throttle while the HUD is open (would burn GPU/CPU at 60 fps on a settled static scene); (c) duplicating a bitmap sparkline HUD in bare `flythrough` (unnecessary beside `F2` `perf` and `svet-editor`'s `egui` viewport).
 
@@ -104,7 +104,7 @@ CPU card collapsible stage groups (from `CpuStages` + `bake_ms`):
 ## What this plan does NOT do
 
 - Does not add a bitmap sparkline overlay to bare `flythrough` (bare `flythrough` keeps its zero-dependency bitmap `F2` `perf` page and `fps_meter.rs`).
-- Does not replace `svet-editor`'s bottom-dock `Profiler` tab ([Plan 0171](done/0171-in-editor-performance-profiler-tab-and-tracy-support.md)) or external Tracy (`--features profiler-tracy`); the Timing HUD is a lightweight live glance, and clicking `Profiler` still opens full recording/scrubbing/export.
+- Does not replace `svet-editor`'s bottom-dock `Profiler` tab ([Plan 0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md)) or external Tracy (`--features profiler-tracy`); the Timing HUD is a lightweight live glance, and clicking `Profiler` still opens full recording/scrubbing/export.
 
 ## What this removes
 
@@ -121,18 +121,22 @@ CPU card collapsible stage groups (from `CpuStages` + `bake_ms`):
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `CpuStages`, `InspectApp::latest_timing` and fixed-width readouts | dev | not started |
-| 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor` | dev | not started |
-| 3: Owner Linux window on the floating Timing HUD and tabular readouts | human | not started |
-| 4: Tuning, RTX ABBA overhead reading and NFR §2 update | dev | not started |
+| 1: Walking skeleton — `CpuStages`, `InspectApp::latest_timing` and fixed-width readouts | dev | done (deviation: touched `apps/flythrough/src/run/frame_prepare.rs` for bounded `sync_ms` and `bake_queue_ms`) |
+| 2: Floating collapsible `GPU time` and `CPU time` sparkline HUD in `svet-editor` | dev | done (deviation: `GpuPassGroup` classifier in `svet_runtime::profiler`; `app_viewport.rs` needed no edit) |
+| 3: Owner Linux window on the floating Timing HUD and tabular readouts | human | done (approved Run 1 live session 1 with F11 persistence + draggable cards polish) |
+| 4: Tuning, RTX ABBA overhead reading and NFR §2 update | dev | done (deviation: split sparkline mesh helpers into `apps/editor/src/ui/timing_hud_mesh.rs` for file-size cap) |
 
 ### Notes
 
+- **Phase 1 deviation (same crate `flythrough`):** also touched `apps/flythrough/src/run/frame_prepare.rs` so bounded-level `sync_ms` and `bake_queue_ms` populate `RunTimes::cpu_stages` unconditionally in every build.
+- **Phase 2 deviation (named crate `svet-runtime`):** placed `GpuPassGroup` + `GpuPassGroup::of_pass` under `svet_runtime::profiler` (`+0` root exports; `check-surface.mjs` 0 findings) so `apps/editor/src/ui/timing_hud.rs` contains zero pass-name literals matching `flythrough` inspect entry labels (`source::the_editors_source_names_no_entry`). `apps/editor/src/app_viewport.rs` needed no edit because `Chrome::pill_rects` already enforces viewport hit protection via `pointer_in_viewport_ui`.
+- **Phase 4 deviation (same crate `svet-editor`):** kept `timing_hud.rs` under 1,200 lines (`1,110` lines) by splitting pure mesh/geometry helpers into `apps/editor/src/ui/timing_hud_mesh.rs` (`195` lines); added `F11` persistence when enabled and draggable cards with resize clamping and double-click corner reset per Phase 3 owner feedback.
+
 ### Close triggers
 
-- **Public API changed:** `svet_runtime::profiler::{CpuStages, TimingSample}`, `svet_editor::app::InspectApp::latest_timing`
-- **Budget readings:** `docs/nfr.md` §2 RTX 3080 Laptop ABBA (`ruins` Floor `1920x1080`, `Timing HUD` off vs visible-expanded)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Public API changed:** `svet_runtime::profiler::{CpuStages, GpuPassGroup, TimingSample}`, `svet_editor::app::InspectApp::latest_timing`
+- **Budget readings:** `docs/nfr.md` §2 + `docs/nfr/02-frame-budget.md` RTX 3080 Laptop 2-pair ABBA (`ruins --shot lake` `Floor` `1920x1080`, `exclusive` lock, load `5.91–10.57`, loaded: indicative): hidden `+0.000 ms` / `0` polls; both cards expanded `poll` `0.005 ms` p50, `ui` self `0.136 ms` p50 (`+0.085 ms` tessellate, `0.000 ms` path tessellation), `gpu:egui` `+0.006 ms` (`< +0.10 ms` met)
+- **Tip check:** `svet-editor::cpu` `57/57`, lavapipe `gpu_editor` `5/5`, `ci-cheap.mjs` `22/22` exit 0
+- **Outstanding `human` phases:** none
 
 ## Followups

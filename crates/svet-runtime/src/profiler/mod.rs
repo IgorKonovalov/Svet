@@ -1,14 +1,27 @@
 //! Frame profiler data shapes, collector and allocation counter (ADR-0077, ADR-0126):
-//! [`ProfilerFrame`], [`ProfilerSnapshot`], [`GpuPassSample`], [`ProfilerControl`] and
-//! [`Allocs`] compile in every build so an editor or inspector can read typed frame timings and
-//! GPU pass breakdowns without serializing ASCII rows; [`Counting`] and [`PuffinCollector`]
-//! compile under `feature = "profiler"`.
+//! [`ProfilerFrame`], [`ProfilerSnapshot`], [`GpuPassSample`], [`CpuStages`], [`TimingSample`],
+//! [`ProfilerControl`] and [`Allocs`] compile in every build so an editor or inspector can read
+//! typed frame timings and GPU pass breakdowns without serializing ASCII rows; `Counting` and
+//! `PuffinCollector` compile under `feature = "profiler"`.
 
 pub mod alloc;
+pub mod replay;
+pub mod retention;
 
 pub use alloc::Allocs;
 #[cfg(feature = "profiler")]
 pub use alloc::Counting;
+pub use replay::{
+    FramePoseEntry, FramePoseRing, FrameThumbnail, POSE_RING_CAP, THUMB_HEIGHT, THUMB_RGB_BYTES,
+    THUMB_RGBA_BYTES, THUMB_RING_CAP, THUMB_TIER1_FRAMES, THUMB_TIER2_STRIDE, THUMB_WIDTH,
+    THUMB_WINDOW_FRAMES, ThumbnailRing,
+};
+pub use retention::{
+    BYTES_PER_MB, DEFAULT_PROFILES_ROOT, FramePose, LATEST_PROFILE_DIR, PINNED_MARKER_FILE,
+    PROFILE_DIR_PREFIX, ProfilesUsage, PurgeReport, RETENTION_KEEP_NEWEST, RETENTION_MAX_AGE_DAYS,
+    RETENTION_MAX_AGE_SECS, RETENTION_MAX_BYTES, dir_size_bytes, purge_old_profiles,
+    scan_profiles_dir, unix_now_secs, write_latest_bundle_atomic,
+};
 
 use std::borrow::Cow;
 #[cfg(feature = "profiler")]
@@ -206,6 +219,165 @@ impl GpuPassSample {
     }
 }
 
+/// Coarse visual stage group for a named GPU pass (Plan 0186).
+///
+/// Classifies any `FRAME_PASSES` entry (plus `"egui"` and future passes) by resilient
+/// prefix/name rules so a HUD's `Frame` total always equals the sum of its visible groups.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GpuPassGroup {
+    /// Sky LUTs, aerial perspective, clouds, froxels and weather passes.
+    SkyAtmosphere,
+    /// Far field raster, primary ray march, water waves, subvoxel and liquid passes.
+    MarchFar,
+    /// Direct/indirect lighting, temporal accumulation, a-trous denoising, probes and composite.
+    LightingGi,
+    /// FSR 2 temporal upscaling, sharpening and tone mapping passes.
+    Fsr2,
+    /// Bloom, auto-exposure and `egui` UI compositing.
+    PostUi,
+    /// Any future or custom pass name not matched by an explicit group.
+    Other,
+}
+
+impl GpuPassGroup {
+    /// Explicit pass groups in card display order (excluding conditional [`Self::Other`]).
+    pub const EXPLICIT: [Self; 5] = [
+        Self::SkyAtmosphere,
+        Self::MarchFar,
+        Self::LightingGi,
+        Self::Fsr2,
+        Self::PostUi,
+    ];
+
+    /// All pass groups in card display order.
+    pub const ALL: [Self; 6] = [
+        Self::SkyAtmosphere,
+        Self::MarchFar,
+        Self::LightingGi,
+        Self::Fsr2,
+        Self::PostUi,
+        Self::Other,
+    ];
+
+    /// Human-readable group title.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::SkyAtmosphere => "Sky & Atmosphere",
+            Self::MarchFar => "March & Far",
+            Self::LightingGi => "Lighting & GI",
+            Self::Fsr2 => "FSR 2",
+            Self::PostUi => "Post & UI",
+            Self::Other => "Other",
+        }
+    }
+
+    /// Classifies a GPU pass name into its [`GpuPassGroup`].
+    pub fn of_pass(name: &str) -> Self {
+        if name.starts_with("sky ")
+            || name.starts_with("cloud ")
+            || name.starts_with("froxel ")
+            || matches!(name, "fall map" | "precip" | "lightning")
+        {
+            Self::SkyAtmosphere
+        } else if name.starts_with("subvoxel ")
+            || matches!(name, "far raster" | "hit" | "water wave" | "liquid")
+        {
+            Self::MarchFar
+        } else if matches!(
+            name,
+            "light" | "temporal" | "atrous" | "probes" | "gather" | "composite"
+        ) {
+            Self::LightingGi
+        } else if name.starts_with("fsr2 ") {
+            Self::Fsr2
+        } else if name.starts_with("bloom ") || matches!(name, "exposure" | "egui") {
+            Self::PostUi
+        } else {
+            Self::Other
+        }
+    }
+}
+
+/// Per-frame render-thread CPU stage breakdown in milliseconds (Plan 0186).
+///
+/// Populated unconditionally on every frame without heap allocations or `--features profiler`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CpuStages {
+    /// Streamer update (`Streamer::update`).
+    pub update_ms: f32,
+    /// Streamer poll (`Streamer::poll`).
+    pub poll_ms: f32,
+    /// Applying stream events to the GPU mirror and frame.
+    pub events_ms: f32,
+    /// GPU mirror sync (`GpuWorld::sync`).
+    pub sync_ms: f32,
+    /// Live light bake queue step on the render thread.
+    pub bake_queue_ms: f32,
+    /// Pre-encode preparation (input, tick, HUD, settings, entities).
+    pub prepare_ms: f32,
+    /// Encoding frame compute/render passes and finishing the command buffer.
+    pub encode_ms: f32,
+    /// Submitting command buffers to `wgpu::Queue`.
+    pub submit_ms: f32,
+    /// Post-submit readbacks, bookkeeping and stills.
+    pub after_ms: f32,
+    /// `(wall_ms - main_ms).max(0.0)`: surface acquire, present and pacing sleep.
+    pub waiting_ms: f32,
+}
+
+impl CpuStages {
+    /// Returns `self` with [`Self::waiting_ms`] set to `(wall_ms - main_ms).max(0.0)`.
+    pub fn with_waiting(mut self, wall_ms: f32, main_ms: f32) -> Self {
+        self.waiting_ms = (wall_ms - main_ms).max(0.0);
+        self
+    }
+
+    /// Total `Stream & Sync` duration (`update + poll + events + sync`) in milliseconds.
+    pub fn stream_sync_ms(&self) -> f32 {
+        self.update_ms + self.poll_ms + self.events_ms + self.sync_ms
+    }
+
+    /// Total `Submit & Readback` duration (`submit + after`) in milliseconds.
+    pub fn submit_readback_ms(&self) -> f32 {
+        self.submit_ms + self.after_ms
+    }
+}
+
+/// Single newest frame's live timing sample for lightweight floating HUDs without cloning or
+/// folding the 240-frame profiler ring (Plan 0186).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TimingSample {
+    /// Monotonic frame index.
+    pub index: u64,
+    /// Frame wall time in milliseconds.
+    pub wall_ms: f32,
+    /// Main-thread active CPU time in milliseconds.
+    pub main_ms: f32,
+    /// Background bake thread step time in milliseconds, if active.
+    pub bake_ms: Option<f32>,
+    /// Render-thread CPU stage breakdown in milliseconds.
+    pub cpu: CpuStages,
+    /// Named GPU pass durations in encode order (`FRAME_PASSES` + optional `"egui"`).
+    pub gpu_passes: Vec<GpuPassSample>,
+    /// GPU bake submit duration in milliseconds, if timed.
+    pub bake_gpu_ms: Option<f32>,
+}
+
+impl TimingSample {
+    /// Sum of all timed GPU pass durations in [`Self::gpu_passes`], in milliseconds.
+    pub fn gpu_total_ms(&self) -> f32 {
+        self.gpu_passes.iter().map(|p| p.ms).sum()
+    }
+
+    /// Duration in milliseconds of the named GPU pass, if present in [`Self::gpu_passes`].
+    pub fn gpu_pass_ms(&self, name: &str) -> Option<f32> {
+        self.gpu_passes
+            .iter()
+            .find(|p| p.name.as_ref() == name)
+            .map(|p| p.ms)
+    }
+}
+
 /// One frame's typed profiler data for an in-process inspector or editor tab (ADR-0126).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProfilerFrame {
@@ -229,6 +401,8 @@ pub struct ProfilerFrame {
     pub allocs: Option<Allocs>,
     /// Folded engine/app/GPU scope spans across all threads in pre-order.
     pub scopes: Vec<PuffinScope>,
+    /// Camera, time-of-day and simulation pose recorded for this frame (Plan 0193).
+    pub pose: Option<FramePose>,
 }
 
 impl ProfilerFrame {
@@ -259,6 +433,12 @@ pub struct ProfilerSnapshot {
     pub armed_threshold_ms: Option<f32>,
     /// Whether the host was built with CPU scope collection (`feature = "profiler"`).
     pub cpu_scopes_built: bool,
+    /// Captured `320x180` RGBA8 thumbnails (up to `480` frames, shared cheaply via `Arc`,
+    /// Plan 0193 Phase 2).
+    pub thumbnails: Vec<FrameThumbnail>,
+    /// Most recent non-blocking GPU duration of the `320x180` thumbnail downsample pass
+    /// (`gpu:thumb`), in milliseconds, when `TIMESTAMP_QUERY` is available.
+    pub thumb_gpu_ms: Option<f32>,
 }
 
 /// Control command sent from an editor profiler panel to the hosted application (ADR-0126).
@@ -274,6 +454,8 @@ pub enum ProfilerControl {
     Resume,
     /// Export the current (or frozen) ring as `trace.json` and `tree.txt`.
     ExportDump,
+    /// Clear captured frames, poses, and thumbnails and free thumbnail ring RAM (Plan 0193).
+    Clear,
 }
 
 /// One unpacked puffin frame with its time range, scopes and allocation delta.
@@ -554,6 +736,43 @@ mod tests {
         assert!((frame.gpu_total_ms() - 6.5).abs() < 1e-6);
         assert_eq!(frame.gpu_pass_ms("egui"), Some(0.5));
         assert_eq!(frame.gpu_pass_ms("missing"), None);
+    }
+
+    #[test]
+    fn cpu_stages_and_timing_sample_helpers() {
+        let cpu = CpuStages {
+            update_ms: 0.2,
+            poll_ms: 0.3,
+            events_ms: 0.1,
+            sync_ms: 0.4,
+            bake_queue_ms: 0.5,
+            prepare_ms: 0.6,
+            encode_ms: 0.7,
+            submit_ms: 0.15,
+            after_ms: 0.05,
+            waiting_ms: 0.0,
+        }
+        .with_waiting(16.5, 3.0);
+        assert!((cpu.stream_sync_ms() - 1.0).abs() < 1e-6);
+        assert!((cpu.submit_readback_ms() - 0.2).abs() < 1e-6);
+        assert!((cpu.waiting_ms - 13.5).abs() < 1e-6);
+        assert_eq!(cpu.with_waiting(2.0, 5.0).waiting_ms, 0.0);
+
+        let sample = TimingSample {
+            index: 9,
+            wall_ms: 16.5,
+            main_ms: 3.0,
+            bake_ms: Some(0.8),
+            cpu,
+            gpu_passes: vec![
+                GpuPassSample::new("hit", 4.0),
+                GpuPassSample::new("egui", 0.3),
+            ],
+            bake_gpu_ms: Some(0.4),
+        };
+        assert!((sample.gpu_total_ms() - 4.3).abs() < 1e-6);
+        assert_eq!(sample.gpu_pass_ms("egui"), Some(0.3));
+        assert_eq!(sample.gpu_pass_ms("missing"), None);
     }
 
     #[cfg(feature = "profiler")]

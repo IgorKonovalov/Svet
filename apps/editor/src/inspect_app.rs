@@ -6,7 +6,7 @@ use svet_app::App;
 use svet_app::winit::event::{ElementState, MouseButton};
 use svet_app::winit::keyboard::KeyCode;
 use svet_runtime::inspect::{Glance, Roles, Session};
-use svet_runtime::profiler::{ProfilerControl, ProfilerSnapshot};
+use svet_runtime::profiler::{FramePose, ProfilerControl, ProfilerSnapshot, TimingSample};
 
 /// Application seam wrapped by [`crate::app::Editor`] (ADR-0115): any [`svet_app::App`] speaking
 /// the `svet-inspect` line protocol can be hosted inside the editor window without linking
@@ -50,11 +50,24 @@ pub trait InspectApp: App {
         let _ = egui_gpu_ms;
         None
     }
+    /// Single newest frame's lightweight timing sample (`CpuStages` + `FRAME_PASSES` + optional
+    /// `"egui"` GPU ms), `None` when unsupported or before start (Plan 0186). Never called by
+    /// [`crate::app::Editor`] while the floating Timing HUD is hidden.
+    fn latest_timing(&self, egui_gpu_ms: Option<f32>) -> Option<TimingSample> {
+        let _ = egui_gpu_ms;
+        None
+    }
     /// Sends an in-process profiler control command (freeze, arm, disarm, resume, export) without
     /// touching the ASCII line protocol (ADR-0126).
     fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
         let _ = cmd;
         Err("profiler: unsupported".to_owned())
+    }
+    /// Snaps the live 3D camera and time of day to a recorded profiler [`FramePose`] while
+    /// keeping the profiler session frozen (Plan 0193 Phase 3).
+    fn jump_viewport_to_pose(&mut self, pose: FramePose) -> Result<(), String> {
+        let _ = pose;
+        Err("profiler: pose jump unsupported".to_owned())
     }
 }
 
@@ -100,8 +113,16 @@ impl InspectApp for flythrough::app::Flythrough {
         flythrough::app::Flythrough::profiler_snapshot(self, egui_gpu_ms)
     }
 
+    fn latest_timing(&self, egui_gpu_ms: Option<f32>) -> Option<TimingSample> {
+        flythrough::app::Flythrough::latest_timing(self, egui_gpu_ms)
+    }
+
     fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
         flythrough::app::Flythrough::profiler_control(self, cmd)
+    }
+
+    fn jump_viewport_to_pose(&mut self, pose: FramePose) -> Result<(), String> {
+        flythrough::app::Flythrough::jump_viewport_to_pose(self, pose)
     }
 }
 

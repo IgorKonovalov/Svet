@@ -77,7 +77,6 @@ test-group = 'lavapipe'
 [[profile.default.overrides]]
 filter = """
 test(=determinism::castle_vector) | test(=determinism::showcase_vector)
-| test(=far_field_source::far_copies_match_the_downsample)
 | test(=path::the_castle_path_flies_in_air) | test(=path::the_ruins_path_flies_in_air)
 | test(=path::the_castle_sun_path_flies_in_air) | test(=path::every_take_flies_in_air)
 | test(=castle::the_castle_loads_through_the_scene)

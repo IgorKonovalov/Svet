@@ -1,6 +1,6 @@
 # 0173: Opaque metallic and GGX specular shading
 
-> **Status:** approved, 2026-12-19
+> **Status:** done 2026-12-26 (`Material::metallic`, `LogFile` v6, render-res NDF-filtered GGX `spec` target, directional store/sky reflection and `Rich` glossy march shipped; `ADR-0128` accepted)
 > **Created:** 2026-12-19
 > **Milestone:** M2 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0128, ADR-0044, ADR-0046, ADR-0065, ADR-0090, ADR-0113, ADR-0125, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Activate `Material::roughness` on the GPU and add `Material::metallic` (`0.0..=1.0`) across `svet-world`, `svet-assets` (`.materials` and `.vox` `_metal`) and `svet-render` ([ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)): `shade.wgsl` writes NDF-filtered GGX list-light glints, directional `bake::Store` / sky reflections, and `Profile::Rich`'s single short glossy reflection march (`roughness <= 0.35`) into a render-res `rgba16float` `spec` target bypassing `atrous`, while `composite.wgsl` enforces `(1 - metallic)` diffuse energy conservation and adds settled sun/moon key GGX. The first thing seen is glinting gold mosaics and ironwork in `--castle-shot crossing` and faceted crystals in `--source showcase --shot hall` (`+0` knobs).
+Activate `Material::roughness` on the GPU and add `Material::metallic` (`0.0..=1.0`) across `svet-world`, `svet-assets` (`.materials` and `.vox` `_metal`) and `svet-render` ([ADR-0128](../../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)): `shade.wgsl` writes NDF-filtered GGX list-light glints, directional `bake::Store` / sky reflections, and `Profile::Rich`'s single short glossy reflection march (`roughness <= 0.35`) into a render-res `rgba16float` `spec` target bypassing `atrous`, while `composite.wgsl` enforces `(1 - metallic)` diffuse energy conservation and adds settled sun/moon key GGX. The first thing seen is glinting gold mosaics and ironwork in `--castle-shot crossing` and faceted crystals in `--source showcase --shot hall` (`+0` knobs).
 
 ## Context & decision
 
-`Material::roughness` is already staged in `materials[id][0].w` alongside spare floats in `materials[id][2..3]`, yet every opaque hit currently shades as pure matte Lambertian and `.vox` `_metal` imports read as flat paint. Per [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), we pack `metallic` into `materials[id][2].x`, isolate view-dependent GGX and `Rich` reflection rays in a render-res `spec` target out of `shade.wgsl` so `temporal` and `atrous` neither ghost nor blur sharp highlights, and tune castle gold/iron plus showcase crystals as visible proofs.
+`Material::roughness` is already staged in `materials[id][0].w` alongside spare floats in `materials[id][2..3]`, yet every opaque hit currently shades as pure matte Lambertian and `.vox` `_metal` imports read as flat paint. Per [ADR-0128](../../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), we pack `metallic` into `materials[id][2].x`, isolate view-dependent GGX and `Rich` reflection rays in a render-res `spec` target out of `shade.wgsl` so `temporal` and `atrous` neither ghost nor blur sharp highlights, and tune castle gold/iron plus showcase crystals as visible proofs.
 
 ## Implementation phases
 
@@ -88,21 +88,25 @@ pub struct Material {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `Material::metallic`, `.materials`, `.vox` `_metal` and analytic GGX skeleton | dev | not started |
-| 2: Directional `bake::Store` / sky reflection and `Rich` glossy march | dev | not started |
-| 3: Castle gold/iron and showcase/crystals material tuning and readings | dev | not started |
-| 4: Owner window on castle mosaics, ironwork and showcase crystals | human | not started |
-| 5: Re-bless affected goldens and file NFR §2/§3 readings | dev | not started |
+| 1: `Material::metallic`, `.materials`, `.vox` `_metal` and analytic GGX skeleton | dev | done (deviations in Notes) |
+| 2: Directional `bake::Store` / sky reflection and `Rich` glossy march | dev | done (deviations in Notes) |
+| 3: Castle gold/iron and showcase/crystals material tuning and readings | dev | done (deviations in Notes) |
+| 4: Owner window on castle mosaics, ironwork and showcase crystals | human | done (approved 2026-12-25; Rich startup pre-warm fix in Phase 5) |
+| 5: Re-bless affected goldens and file NFR §2/§3 readings | dev | done (deviations in Notes) |
 
 ### Notes
 
 - Owner interior-reflection reference (`2026-12-25`, `@FrostPunchDev` Neushade `https://x.com/FrostPunchDev/status/2136277906972172299`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-neushade-frostpunchdev-2026-12-25-f2.jpg`): (1) gate Phase 2's `Rich` short glossy reflection march on effective Schlick `F_view` above threshold (`roughness <= 0.35`) so smooth non-metals (`metallic == 0.0`, e.g. polished sanctuary/nave floor stone in Phase 3) catch grazing doorway/window bounce, not only `metallic > 0.0` conductors (`ADR-0128`); and (2) include cheap column/coarse key sun/moon visibility (`liquid.wgsl::liquid_key_vis_coarse` pattern) alongside `light_store` and `sky_e` at the reflected hit `(p_r, n_r)` so sunlit floor patches reflect warm direct key irradiance rather than `E_sky`-only shadow.
+- Phase 1 deviation (`dev`, `2026-12-25`, inside named crate `svet-render`): also updated `crates/svet-render/src/frame/{output_binds,upscale}.rs` to bind render-res `spec_in` on `composite` / `composite_hdr` and `crates/svet-render/tests/gpu_frame.rs` for the `+8 B/px` `spec` target inventory (`188_925_864 -> 196_298_664 B` at 1280x720).
+- Phase 2 deviation (`dev`, `2026-12-25`, inside named crate `svet-render`): bound `sky_e` (`self.sky.irradiance`) at `P_LIGHT` binding 7 (`pass_specs.rs`, `encode_binds.rs`) for `sky_open_by_normal_in` on directional sky reflections and `Rich` reflected hits, and specialized `Profile::Rich` via `override GLOSSY_REFLECT: bool = false` (`P_LIGHT_RICH*` lazy variants in `pass_specs.rs` / `encode.rs` driven by `WaterReflection::FullTrace`, `+0` knobs) so non-Rich light pipelines fold out the reflection march cleanly (`frame/settings.rs` unchanged).
+- Phase 3 deviation (`dev`, `2026-12-25`, inside named crates `flythrough` and `svet-assets` material-table sync): updated `apps/flythrough/assets/materials.txt`, `apps/flythrough/src/scene.rs`, and `crates/svet-assets/tests/cpu/materials.rs` (`showcase_rows()`) rather than `apps/flythrough/src/showcase/` geometry so showcase ore and crystal rows stay in sync with `the_material_file_reproduces_the_rust_tables` and `a_table_file_round_trips`.
+- Phase 5 deviation (`dev`, `2026-12-25`, inside named crates `svet-render`, `svet-world`, `svet-assets`, `flythrough`): landed owner Run 4's `--profile rich` `P_LIGHT_RICH*` background startup pre-warm inside `Frame::prepare_entities` / `prepare_light_arms` + `GfxPlan` (`+0` `Frame` pub fns, `FRAME_PUB_FNS == 66`) and pre-close audit fixes (`shade.wgsl` cardinal axis snap + `face >= 6u` guard + `LOD_BIT` `shade_voxel_material` + `[0, HDR_MAX]` clamp, `common.wgsl` `f0` clamp, `material.rs` / `materials.rs` / `stage.rs` finite + `-0.0` validation, `device.rs` doc fix); `ADR-0128` acceptance left to fresh-session `architect` close ceremony.
 
 ### Close triggers
 
-- **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets`
-- **Budget readings:** `docs/nfr.md` §2 Lighting, Post and Rich forms + §3 frame-target VRAM on RTX 3080 Laptop
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets` (`+0` `Frame` pub fns, `+0` knobs)
+- **Budget readings:** `docs/nfr.md` §2 Lighting (`0.697–3.250 ms <= 4.0 ms` Floor), Post (`1.569–2.043 ms <= 3.0 ms` on `hall`/`nave`/`crossing`, `approach` `-0.002 ms` vs base), Rich forms (`+0.025..+1.396 ms <= 6.0 ms`) and §3 frame-target VRAM (`+4.15 MB` `540p` internal `Targets::spec`, `+0 B` material/mirror) filed on RTX 3080 Laptop
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `3f6077f0` (`7/7` sole gate tests + `22/22` `ci-cheap.mjs`); full workspace `gate` `2,413/2,413` pass on lavapipe after post-merge re-bless `80972c3c`
+- **Outstanding `human` phases:** none (Phase 4 approved `2026-12-25`)
 
 ## Followups
