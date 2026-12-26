@@ -1,0 +1,78 @@
+//! Named camera viewpoints for `--source notre-dame` in `5 cm` integer voxel coordinates
+//! (`Plan 0177 Phases 1 and 3`).
+//!
+//! `+x` points East along the liturgical nave axis (`x = 0` at the West Front threshold),
+//! `+y` points North toward the Grand Bras and Right Bank, `-y` points South toward the
+//! Petit Bras and Left Bank, and `z = 0` is the first air layer above the nave floor
+//! (`PARVIS_Z = -6` on the Parvis, `SEINE_WATER_Z = -110` on the Seine).
+
+/// Named shots available on `--source notre-dame`.
+pub const SHOT_NAMES: [&str; 7] = [
+    "parvis", "quai", "skyline", "nave", "crossing", "tribune", "towers",
+];
+
+/// A named camera viewpoint in `5 cm` integer voxels: eye position and look-at target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shot {
+    pub name: &'static str,
+    pub eye: [i32; 3],
+    pub target: [i32; 3],
+}
+
+/// Resolves a named camera viewpoint from [`SHOT_NAMES`].
+pub fn shot(name: &str) -> Option<Shot> {
+    let name = SHOT_NAMES.into_iter().find(|&n| n == name)?;
+    Some(match name {
+        // Western Parvis looking east-northeast: frames Parvis cobblestones, the triple
+        // splayed portals, Gallery of Kings, 12.9 m West Rose, Grande Galerie, 46 m Chimera
+        // Gallery and unequal 69 m twin West Towers.
+        "parvis" => Shot {
+            name,
+            eye: [-1180, -420, 124],
+            target: [80, 16, 560],
+        },
+        // Left Bank Quai de Montebello overlook looking north-east across the Petit Bras,
+        // Pont au Double and south quay wall toward the two-tier 15 m flying buttresses.
+        "quai" => Shot {
+            name,
+            eye: [-680, -1820, 56],
+            target: [860, -80, 460],
+        },
+        // High south-west aerial panorama across Ile de la Cite, both Seine arms, four
+        // bridges, Parvis, Square Jean-XXIII and the complete Gothic cathedral shell.
+        "skyline" => Shot {
+            name,
+            eye: [-2600, -2300, 1560],
+            target: [1050, 80, 380],
+        },
+        // Central 12 m Nave looking east toward the Crossing and bent Choir, framing
+        // monocylindrical piers, vaulted tribunes, clerestory tracery and 33 m sexpartite vaults.
+        "nave" => Shot {
+            name,
+            eye: [360, 0, 44],
+            target: [1420, 8, 360],
+        },
+        // South Transept arm looking north across the four clustered Crossing piers up into
+        // the 33 m Crossing groin vault and the 12.9 m North Transept Rose Window.
+        "crossing" => Shot {
+            name,
+            eye: [1416, -260, 52],
+            target: [1416, 480, 460],
+        },
+        // Walkable North vaulted Tribune Gallery overlooking the central Nave arcades,
+        // opposite South Tribune, high clerestory lancets and sexpartite rib vaults.
+        "tribune" => Shot {
+            name,
+            eye: [480, 194, 276],
+            target: [1220, 20, 420],
+        },
+        // Elevated north-west close-up at 51 m framing the 69 m Bell-Chamber Towers,
+        // recessed slate sound-louvers, Grande Galerie colonnade and 46 m Chimera Gallery.
+        "towers" => Shot {
+            name,
+            eye: [-620, 240, 1020],
+            target: [140, -40, 1060],
+        },
+        _ => return None,
+    })
+}

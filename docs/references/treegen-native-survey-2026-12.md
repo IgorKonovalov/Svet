@@ -17,7 +17,7 @@ recipe-to-recipe `Habit` transforms, mip retention floor and material-porosity r
 
 ## 1. Conifer whorls, spire apex clothing and non-linear height scaling
 
-Informs [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md) and
+Informs [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md) and
 [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
 
 - **Opposite-jump whorl azimuths (`src/trees/branches.cpp` `branchStoreys`):** Stepping whorl

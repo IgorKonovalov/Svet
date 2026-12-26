@@ -7,14 +7,14 @@
 ## Context
 
 `crates/svet-world` already owns plant-agnostic space colonisation (`grow::colonize`), whorled and
-crooked conifer builders ([Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md)),
+crooked conifer builders ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md)),
 concentric wood anatomy (`WoodDetail`, [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md)),
 pull-safe `PlantedSource` ([ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md))
 and warped Voronoi `Regions` ([ADR-0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)).
 However, actual plant and rock recipes are fragmented across `apps/flythrough/src/trees/`,
 `apps/ruins/src/vegetation/`, `apps/atoll/src/{flora,corals}.rs`
 ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)) and `apps/terrain`
-([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)).
+([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md)).
 
 Four limitations show up across those scenes:
 1. **Uniform life stage and blobby broadleaves:** Every grown tree represents a healthy prime adult,

@@ -121,7 +121,7 @@ pub struct Clouds {
 
 - **Precipitation, rain curtains, rainbows or storm-cloud lightning pockets:** Owned by [Plan 0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) (Weather 1) and [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (Weather 2), which drive `Clouds` coverage/wind and plug into `cloud_march`/`cloud_bsm`.
 - **3D marched aurora curtain shell:** Night Sky Part 2 (parked in `docs/backlog/look-and-light.md`), reuses `cloud_reconstruct` and `cloud_sky` after this plan lands.
-- **Clouds 2 (local cloud-piercing mountain immersion / volumetric god-rays past `8 km`):** Future follow-up if [Plan 0166](0166-mountains-with-kilometre-relief.md) peaks pierce `base_m`.
+- **Clouds 2 (local cloud-piercing mountain immersion / volumetric god-rays past `8 km`):** Future follow-up if [Plan 0166](done/0166-mountains-with-kilometre-relief.md) peaks pierce `base_m`.
 
 ## What this removes
 

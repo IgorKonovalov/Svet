@@ -255,6 +255,7 @@ impl Run {
         let plan = self.gfx_plan(gpu);
         println!("{}", self.modes.line());
         self.gfx = Some(rebuild_gfx(&gpu.device, &gpu.queue, plan, old));
+        self.clamp_radii_to_mirror();
         if self.args.loading.screen_on(self.args.headless) {
             let screen = screen.unwrap_or_else(|| {
                 LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE)
@@ -426,6 +427,8 @@ mod tests {
                 "source showcase",
                 "source outdoor",
                 "source ruins",
+                "source notre-dame",
+                "source mountains",
                 "source cave"
             ]
         );

@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use svet_world::fixed::{FIXED_HALF, FIXED_ONE};
 use svet_world::grow::{
-    Ellipsoid, Envelope, GrowSettings, Pipe, Revolved, Shell, TipBlobs, Union, colonize, rasterize,
+    Ellipsoid, Envelope, GrowSettings, PineScaffoldSettings, PineTufts, Pipe, Shell, TipBlobs,
+    Tips, Union, WoodDetail, colonize, conifer, rasterize, rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::plant::Item;
@@ -53,80 +54,59 @@ fn footing_item(prefab: Prefab, ax: i32, ay: i32, weight: u16, footing: u8) -> I
     item
 }
 
-/// Grows one stunted Colorado pinyon pine variant (`43-62` voxels tall): visible leaning `bark`
-/// trunk and boughs under irregular scalloped `Revolved` + offset-bough needle tiers (`pine`).
+/// Grows one gnarled windswept Colorado pinyon pine variant (`43-62` voxels tall): strongly
+/// leaning sinuous `bark` trunk dividing into diverging crooked ascending leaders, bare dead
+/// stub, branch collars and asymmetric wind-sheared ascending boughs carrying plump 3D
+/// upturned `pine` needle tufts (`grow_pine_scaffold` + `Tips::Tufts`, Plan 0188).
 pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ PINYON_SALT ^ variant as u64);
     let h = |k: i32| hash3(s, [k, 0, 0]);
     let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
 
-    let target_top = 44 + (variant as i32 * 5) + pick(0, 0, 4);
-    let from = pick(1, 15, 19);
-    let radius = pick(2, 14, 19);
-    let lean_mag = pick(3, 3, 7);
+    let height = (36 + (variant as i32 * 4) + pick(0, 0, 3)) as u32;
+    let crown_start = pick(1, 15, 18) as u32;
+    let base_radius = pick(2, 16, 20) as u32;
+    let lean_mag = pick(3, 14, 20);
     let d = dir16(h(4));
-    let (ox, oy) = (d[0] * lean_mag / 1000, d[1] * lean_mag / 1000);
+    let lean = [d[0] * lean_mag / 1000, d[1] * lean_mag / 1000];
+    let limbs = (5 + (variant % 3)) as u32;
 
-    let tiers = 3 + (variant % 2) as i32;
-    let mut radii = Vec::with_capacity((tiers * 3 + 2) as usize);
-    for t in 0..tiers {
-        let w = radius * (tiers - t + 1) / (tiers + 1);
-        let wide = (w + pick(10 + t, -1, 1)).max(4);
-        let pinch = (wide * 70 / 100).max(3);
-        radii.push(wide as u16);
-        radii.push((wide * 88 / 100).max(3) as u16);
-        radii.push(pinch as u16);
-    }
-    radii.push(4);
-    radii.push(0);
-
-    let rev_h = (target_top - from).max(20) as u32;
-    let mut parts: Vec<Box<dyn Envelope>> = vec![Box::new(Shell {
-        outer: Revolved {
-            base: [ox, oy, from],
-            height: rev_h,
-            radii,
-        },
-        core: 80,
-    })];
-    for b in 0..2 {
-        let bd = dir16(h(20 + b) + (b as u64) * 7);
-        let reach = radius * (5 + b) / 10;
-        let bz = from + (rev_h as i32) * (1 + b) / 3 + pick(30 + b, -2, 2);
-        let br = (radius * 46 / 100).clamp(6, 9) as u32;
-        parts.push(Box::new(Ellipsoid {
-            center: [ox + bd[0] * reach / 1000, oy + bd[1] * reach / 1000, bz],
-            radii: [br, br, 5],
-        }));
-    }
-    let env = Union(parts);
-    let tropism = [
-        i64::from(d[0]) * FIXED_ONE / 12_000,
-        i64::from(d[1]) * FIXED_ONE / 12_000,
-        i64::from(pick(5, 50, 140)) * FIXED_ONE / 1024,
-    ];
-    let mut skel = colonize(
-        s,
-        &env,
-        GrowSettings {
-            root: [0, 0, 0],
-            points: 460,
-            influence: 14,
-            kill: 3,
-            step: 2 * FIXED_ONE,
-            rounds: 160,
-            tropism,
-        },
-    );
-    skel.radii(Pipe { tip: FIXED_HALF });
-    skel.cap_root(i64::from(pick(6, 448, 560)));
-    let tips = TipBlobs {
-        seed: s,
-        radii: [4, 4, 3],
-        roughness: 52,
-        material: rows.pine,
+    let cfg = PineScaffoldSettings {
+        root: [0, 0, 0],
+        height,
+        crown_start,
+        base_radius,
+        limbs,
+        dead_stubs: 1,
+        trunk_crook: 7,
+        lean,
+        wind_bias_q8: 184,
+        base_pitch_q8: 52,
+        top_pitch_q8: 144,
+        profile_exp_q8: 116,
+        forks: 1,
+        fork_leader: true,
+        base_straight: u32::from(TREE_FOOTING) + 2,
+        trunk_cap: i64::from(pick(6, 448, 560)),
+        pipe_tip: FIXED_HALF,
     };
-    let g = rasterize(&skel, rows.bark, Some(tips));
+    let skel = conifer::grow_pine_scaffold(s, cfg);
+    let tips = Tips::Tufts(PineTufts {
+        seed: s,
+        radius_xy: 3,
+        thickness_z: 4,
+        roughness: 96,
+        min_z: (crown_start - 1) as i32,
+        palette: [rows.pine, rows.pine, rows.pine],
+    });
+    let detail = WoodDetail {
+        collar_flare_q8: 104,
+        collar_span: 3,
+        scar_material: None,
+        scar_density_q8: 0,
+        seed: s,
+    };
+    let g = rasterize_with(&skel, rows.bark, &tips, detail);
     footing_item(g.prefab, g.root[0], g.root[1], 3, TREE_FOOTING)
 }
 

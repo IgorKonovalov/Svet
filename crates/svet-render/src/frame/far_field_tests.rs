@@ -140,11 +140,12 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
         jitter: [0.0, 0.0],
         ..View::default()
     };
+    let far_switch = [100.0, 450.0, 900.0, 2000.0];
     let bounds = (
         [100.0, 400.0, 800.0, 2000.0],
         [450.0, 900.0, 2000.0, 2000.0],
     );
-    let ru = raster_uniform(&v, [64, 64], bounds, [-8, -8, -8], [16, 16, 16]);
+    let ru = raster_uniform(&v, [64, 64], bounds, 0.0, [-8, -8, -8], [16, 16, 16]);
     let mk = |slot: u32, x0: f32, x1: f32| DrawChunk {
         slot,
         min: [x0, -10.0, -10.0],
@@ -159,7 +160,15 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
         mk(4, 420.0, 500.0), // crosses end=450 -> boundary
         mk(5, 500.0, 600.0), // past end=450 -> culled
     ];
-    let vis = partition_visible(chunks.iter().copied(), &ru, bounds, |_, _| true);
+    let vis = partition_visible(
+        chunks.iter().copied(),
+        &ru,
+        bounds,
+        far_switch,
+        0.0,
+        3,
+        |_, _| true,
+    );
     let int_slots: Vec<u32> = vis.interior[0].iter().map(|d| d.slot).collect();
     let bnd_slots: Vec<u32> = vis.boundary[0].iter().map(|d| d.slot).collect();
     assert_eq!(int_slots, [3, 2], "interior sorted front-to-back by near");
@@ -171,9 +180,35 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
 
     // Plan 0161 Phase 2: when a level-1 chunk's level-0 children are not all mirrored, a
     // level-1 chunk wholly inside `start[0]` stays in `boundary[0]` (`RING_CLIP = true`).
-    let held = partition_visible(chunks.into_iter(), &ru, bounds, |k, _| k != 1);
+    let held = partition_visible(
+        chunks.iter().copied(),
+        &ru,
+        bounds,
+        far_switch,
+        0.0,
+        3,
+        |k, _| k != 1,
+    );
     let held_bnd: Vec<u32> = held.boundary[0].iter().map(|d| d.slot).collect();
     assert_eq!(held_bnd, [0, 1, 4], "unmirrored level-0 keeps slot 0 held");
+
+    // Plan 0166 Phase 3: with an active dissolve band (`b1 = min(96, 0.25 * 350) = 87.5`,
+    // `outer_safe = 450 - 87.5 - 32 = 330.5`), a chunk at `360..400` overlaps the outer L1->L2
+    // dissolve band and moves into `boundary` so `fs_clip` runs the cell-hash dissolve.
+    let dis_chunks = [mk(3, 150.0, 200.0), mk(6, 360.0, 400.0)];
+    let vis_dissolve = partition_visible(
+        dis_chunks.into_iter(),
+        &ru,
+        bounds,
+        far_switch,
+        64.0,
+        3,
+        |_, _| true,
+    );
+    let dis_int: Vec<u32> = vis_dissolve.interior[0].iter().map(|d| d.slot).collect();
+    let dis_bnd: Vec<u32> = vis_dissolve.boundary[0].iter().map(|d| d.slot).collect();
+    assert_eq!(dis_int, [3]);
+    assert_eq!(dis_bnd, [6], "slot 6 overlaps outer dissolve band");
 }
 
 /// The raster pass's source parses and validates under naga.

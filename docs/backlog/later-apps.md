@@ -1,6 +1,6 @@
 # Backlog: Later apps
 
-Editor sculpting tools, asset pipelines, public site / standalone WebGPU showcase and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by approved [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) entries live in [`../backlog-archive.md`](../backlog-archive.md).
+Editor sculpting tools, asset pipelines, public site / standalone WebGPU showcase and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by approved [Plans 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) entries live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Editor sculpting: material belt, integer-SDF/noise brushes, surface-paint and op-log undo (owner, 2026-12-01, updated 2026-12-19)
 

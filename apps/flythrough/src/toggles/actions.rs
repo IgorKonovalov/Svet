@@ -245,7 +245,7 @@ pub static ACTIONS: &[Action] = &[
         group: Group::Moving,
         mode: Some(|_, v| if v.walking { "walk" } else { "fly" }.to_owned()),
         act: Act::Walk,
-        needs: Some(Needs::Bounded),
+        needs: None,
         range: None,
     },
     action!(

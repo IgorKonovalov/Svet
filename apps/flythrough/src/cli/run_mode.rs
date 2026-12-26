@@ -14,6 +14,10 @@ pub enum RunMode {
     Outdoor,
     /// The streamed ruins demo world (the `ruins` crate).
     Ruins,
+    /// The streamed alpine mountains with kilometre relief (the `terrain` crate, Plan 0166).
+    Mountains,
+    /// The streamed 5 cm Notre-Dame de Paris cathedral and Ile de la Cite site (`notre_dame`).
+    NotreDame,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
 }
@@ -35,15 +39,35 @@ impl RunMode {
         self == RunMode::Ruins
     }
 
-    /// The world lies under an open sky: the outdoor hills and the ruins. A sky is set and the
-    /// exposure starts from the sun's unless a flag says otherwise.
-    pub(crate) fn open_sky(self) -> bool {
-        matches!(self, RunMode::Outdoor | RunMode::Ruins)
+    pub(crate) fn is_mountains(self) -> bool {
+        self == RunMode::Mountains
     }
 
-    /// The world streams around the camera: the cave, the outdoor hills and the ruins.
+    pub(crate) fn is_notre_dame(self) -> bool {
+        self == RunMode::NotreDame
+    }
+
+    /// The world lies under an open sky: the outdoor hills, the ruins, the mountains and
+    /// Notre-Dame. A sky is set and the exposure starts from the sun's unless a flag says
+    /// otherwise.
+    pub(crate) fn open_sky(self) -> bool {
+        matches!(
+            self,
+            RunMode::Outdoor | RunMode::Ruins | RunMode::Mountains | RunMode::NotreDame
+        )
+    }
+
+    /// The world streams around the camera: the cave, the outdoor hills, the ruins, the
+    /// mountains and Notre-Dame.
     pub(crate) fn streams(self) -> bool {
-        matches!(self, RunMode::Cave | RunMode::Outdoor | RunMode::Ruins)
+        matches!(
+            self,
+            RunMode::Cave
+                | RunMode::Outdoor
+                | RunMode::Ruins
+                | RunMode::Mountains
+                | RunMode::NotreDame
+        )
     }
 
     /// The `--source` value naming this world; `None` for a room.
@@ -54,6 +78,8 @@ impl RunMode {
             RunMode::Showcase => Some("showcase"),
             RunMode::Outdoor => Some("outdoor"),
             RunMode::Ruins => Some("ruins"),
+            RunMode::Mountains => Some("mountains"),
+            RunMode::NotreDame => Some("notre-dame"),
             RunMode::Room(_) => None,
         }
     }

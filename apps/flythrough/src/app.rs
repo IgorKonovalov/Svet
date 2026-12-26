@@ -191,7 +191,11 @@ impl Flythrough {
             crate::entities::library::start_line(&entities, &self.args, &world.materials())
         );
         register_vox_ops(&mut net, &vox_ops);
-        let walk = init_walk(&self.args, &world, &self.camera);
+        let walk = if stream.is_none() {
+            init_walk(&self.args, &world, &self.camera)
+        } else {
+            None
+        };
         let light = self.args.headlamp(&world);
         let voxel_size = world.voxel_size();
         self.sync_audio_voxel_size(voxel_size);

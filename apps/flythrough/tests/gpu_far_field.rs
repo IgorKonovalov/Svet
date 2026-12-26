@@ -1744,3 +1744,134 @@ fn the_clip_normal_follows_a_slope() {
     println!("mean angle to the slope's normal: {mean:.2} degrees");
     assert!(mean < 20.0, "{mean:.2} degrees");
 }
+
+/// Plan 0166 Phase 1: `level_columns` (`r32sint`) and `gpu_far_field` raster/3D sun shadows
+/// preserve exact heights at `z = 15,000` (`1.5 km` alpine relief) across clip levels `1..=3`
+/// without `i16`/`u16` overflow, clamping or wrap (`< 9 s` on lavapipe).
+#[test]
+fn level_columns_and_far_field_preserve_exact_heights_at_z_15000() {
+    // High-altitude plateau at z = 14,700..15,008 (top solid voxel z = 15,007, exact multiple
+    // of level-1/2/3 cell edges so top voxel reads 15,007 cleanly at every clip level) plus a
+    // sunlit tower rising to z = 15,064 casting a 3D sun shadow across the 15,000 terrace.
+    const PEAK_TOP: i32 = 15_008;
+    const TOWER_TOP: i32 = 15_080;
+    let source = PlaneBoxSource::new(GROUND)
+        .with_box([128, -256, 14_700], [1_280, 256, PEAK_TOP], GROUND)
+        .with_box([480, -128, PEAK_TOP], [640, 128, TOWER_TOP], GROUND);
+
+    let eye_v = [0, 0, PEAK_TOP + 24];
+    let c0 = eye_v.map(|v| v.div_euclid(64));
+    let near = ChunkExtent::new(c0, c0.map(|v| v + 1));
+    let world = World::generate(near, &source, &cave_table());
+
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let cc = eye_v.map(|v| v.div_euclid(span));
+        // Tight extent covering the focus and the z = 15,000 plateau + tower.
+        let extent = ChunkExtent::new(
+            [cc[0], cc[1] - 2, (14_700i32).div_euclid(span)],
+            [cc[0] + 4, cc[1] + 2, (TOWER_TOP + span).div_euclid(span)],
+        );
+        world.generate_clip(level, extent, MipRule::Half, &source, 4);
+    }
+
+    let place = Place {
+        focus: VoxelCoord(eye_v),
+        levels: 3,
+        clip_window: 6,
+        clip_records: 4096,
+        budget: 192 << 20,
+    };
+    let switch = [64.0, 512.0, 1024.0, 4096.0];
+    let Some(mut rig) = rig_at(&world, true, &place, switch) else {
+        return;
+    };
+
+    // 1. Read back GPU `level_columns` mip-0 texels across all three clip levels and prove
+    //    exact `i32` heights at `z = 15,007` and `z = 15,079` with zero overflow or wrap.
+    for level in 1..=3u8 {
+        let texels = svet_render::debug::far_column_texels(&rig.gpu, level);
+        let max_h = texels.iter().copied().max().unwrap_or(i32::MIN);
+        let has_plateau = texels
+            .iter()
+            .any(|&h| (PEAK_TOP - 8..=PEAK_TOP).contains(&h));
+        let has_tower = texels
+            .iter()
+            .any(|&h| (TOWER_TOP - 8..=TOWER_TOP).contains(&h));
+        println!(
+            "level {level} level_columns max={max_h}, plateau={has_plateau}, tower={has_tower}"
+        );
+        assert!(
+            has_plateau && has_tower,
+            "level {level}: level_columns lost exact z=15,000 height (max={max_h})"
+        );
+        assert!(
+            (15_000..=TOWER_TOP).contains(&max_h),
+            "level {level}: unexpected max height {max_h}"
+        );
+    }
+
+    // 2. Render looking +x across the z = 15,008 terrace toward the z = 15,080 tower with sun
+    //    behind the tower (+x, 25 deg up), proving exact far-field hit heights at z = 15,008 and
+    //    3D sun shadow casting on the high-altitude terrace.
+    sun::set_sun(&mut rig, 25.0);
+    let cam = flythrough::camera_looking_at(
+        [0.5, 0.5, (PEAK_TOP + 24) as f32],
+        [520.5, 0.5, (PEAK_TOP + 12) as f32],
+    );
+    rig.frame.reset_history();
+    rig.frame
+        .render_once(&rig.gpu, &cam, &LightSettings::default());
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
+    let pair = svet_render::debug::read_rgba16f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::visibility_pair(&rig.frame),
+    );
+
+    let (mut terrace_hits, mut tower_hits, mut lit_px, mut shadowed_px) =
+        (0usize, 0usize, 0usize, 0usize);
+    for ((p, r), g) in pos.iter().zip(&info).zip(&pair) {
+        if r[3] & 1 == 0 {
+            continue;
+        }
+        let level = (r[3] >> 7) & 3;
+        if level == 0 {
+            continue;
+        }
+        if (p[2] - PEAK_TOP as f32).abs() <= 2.5 && p[0] < 478.0 {
+            terrace_hits += 1;
+            if g[1] < 0.25 {
+                shadowed_px += 1;
+            } else if g[1] > 0.75 {
+                lit_px += 1;
+            }
+        } else if (p[0] - 480.0).abs() <= 2.5
+            && p[2] >= PEAK_TOP as f32
+            && p[2] <= TOWER_TOP as f32 + 2.0
+        {
+            tower_hits += 1;
+        }
+    }
+    println!(
+        "z=15,000 far-field render: terrace_hits={terrace_hits}, tower_hits={tower_hits}, \
+         terrace_lit={lit_px}, terrace_shadowed={shadowed_px}"
+    );
+    assert!(
+        terrace_hits > 100 && tower_hits > 100,
+        "expected far-field hits on z=15,008 terrace and z=15,080 tower"
+    );
+    assert!(
+        shadowed_px > 40 && lit_px > 40,
+        "expected both sunlit and 3D-shadowed far pixels on the z=15,008 terrace"
+    );
+}

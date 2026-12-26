@@ -8,8 +8,8 @@
 //
 // Read: the tracked `.rs` files under `crates/svet-world/src`, `crates/svet-net/src`,
 // `crates/svet-sim/src`, `crates/svet-entity/src`, `crates/svet-physics/src`,
-// `crates/svet-script-wasm/src`, `crates/svet-assets/src`, `apps/terrain/src` and
-// `apps/ruins/src`, plus the fly-through's generation sources (FLY_GENERATION below). Comments, string/char literals and `#[cfg(test)]`
+// `crates/svet-script-wasm/src`, `crates/svet-assets/src`, `apps/terrain/src`,
+// `apps/notre-dame/src` and `apps/ruins/src`, plus the fly-through's generation sources (FLY_GENERATION below). Comments, string/char literals and `#[cfg(test)]`
 // blocks are blanked first, so a doc line, message or unit test naming a token is not a use.
 // Not read, being not deterministic: svet-render, svet-audio, and svet-runtime (ADR-0107: its
 // rules read the GPU mirror's occupancy, which follows the adapter's reservation).
@@ -65,6 +65,7 @@ const CRATES = [
   "crates/svet-script-wasm/",
   "crates/svet-assets/",
   "apps/terrain/",
+  "apps/notre-dame/",
   "apps/ruins/",
 ];
 const FLOAT_CRATES = CRATES.map((c) => `${c}src/`);
@@ -84,6 +85,7 @@ const FLOAT_EXEMPT = [
 // The fly-through's world generation: its vectors are pinned in apps/flythrough/tests/determinism.rs.
 const FLY_GENERATION = [
   "apps/flythrough/src/cave.rs",
+  "apps/flythrough/src/mountains.rs",
   "apps/flythrough/src/outdoor.rs",
   "apps/flythrough/src/trees.rs",
   "apps/flythrough/src/showcase/mod.rs",

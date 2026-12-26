@@ -25,8 +25,8 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--far-field"],
             "on|off",
-            "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins) \
-                 [the profile's (on) where the source has a coarse path, else off]",
+            "the far field, clip levels streamed around the eye and rasterised (outdoor, ruins, \
+                 mountains) [the profile's (on) where the source has a coarse path, else off]",
             |p: &mut Parsing, v| {
                 p.given.far_field = Some(match v.text {
                     "on" => true,
@@ -58,7 +58,11 @@ pub(crate) fn far_row(args: &crate::cli::Args) -> crate::hud::FarRow {
     crate::hud::FarRow {
         mode: crate::hud::FarMode::On,
         levels,
-        limit_m: (switch_t(args.residency.r_full, R_CLIP, levels)[3] / 10.0) as u32,
+        limit_m: crate::settings_file::far_limit_m(
+            args.residency.r_full,
+            args.profile,
+            args.voxel_size(),
+        ),
     }
 }
 

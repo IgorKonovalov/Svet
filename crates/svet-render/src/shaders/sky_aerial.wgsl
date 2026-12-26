@@ -51,8 +51,9 @@ fn column_clearance_vis(q: vec3<f32>) -> f32 {
 }
 
 // Metric 12-interval stratified column shadow check out to 1.22 km (~12,200 voxels at 0.10 m)
-// along `d_sun` beyond `p`, using a runtime-opaque trip count so SPIR-V / Mesa NIR / llvmpipe do
-// not unroll nested `column_top_if_loaded` loops into massive LLVM IR blocks.
+// along `d_sun` beyond `p` (covering both near mirror and far clip levels without clamping
+// past loaded bounds, Plan 0166 / Plan 0180), using a runtime-opaque trip count so SPIR-V /
+// Mesa NIR / llvmpipe do not unroll nested `column_top_if_loaded` loops into massive IR blocks.
 fn far_sun_vis_with_wall(
     p: vec3<f32>,
     d_sun: vec3<f32>,
@@ -162,7 +163,7 @@ fn aerial_cell_vis(
     let inv_n = 1.0 / f32(AERIAL_XY);
     let inv_vox = 1000.0 / max(sky.voxel_size, 1e-4);
     let vox_km = max(sky.voxel_size, 1e-4) * 0.001;
-    if (s0 >= 2.60) {
+    if (s0 >= 2.60 && !(need_sun && dot(center_d, d_sun) > 0.7)) {
         let w_far = eye + center_d * (0.5 * (s0 + s1) * inv_vox);
         if (!aerial_point_outdoors(w_far)) {
             return vec2<f32>(0.0);
