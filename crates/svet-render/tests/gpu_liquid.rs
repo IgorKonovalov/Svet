@@ -2,6 +2,8 @@
 //! Snell refraction invariance across voxel sizes, metric Beer-Lambert depth absorption and
 //! lazy dry-world target allocation.
 
+#[path = "gpu_liquid/continuity.rs"]
+mod continuity;
 mod support;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -817,6 +819,7 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
         vfov: 0.1,
     };
     frame.set_far_field(true, switch_t);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
     frame.render(&far_gpu, &far_cam, &LightSettings::at_eye());
 
     let rec = read_liquid_rec_px(&device, &queue, &frame, center);
@@ -1727,6 +1730,7 @@ fn deep_lake_nadir_view_has_no_sky_seam_across_switch_t0() {
         ..Lighting::default()
     });
     frame.set_far_field(true, switch_t);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
 
     // Camera inside near window (z = 300, 100 voxels above lake) looking straight down
     // (`pitch = -89.9 deg`, `vfov = 95 deg`): center distance is 100 < switch_t[0] - 16 = 114

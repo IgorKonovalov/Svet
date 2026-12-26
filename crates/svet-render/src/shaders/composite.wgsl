@@ -110,7 +110,7 @@ var<workgroup> meter_sum: array<vec4<f32>, 64>;
 // term where the ray was cast (`sky_pair_term`); with the indirect flag, the gathered indirect
 // rgb added. A texel that passed around the filter (its variance -1, atrous.wgsl) holds the
 // accumulation as it is and takes the same sum as with the filter off.
-fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
+fn irradiance_at(q: vec2<i32>, indirect_mul: vec3<f32>) -> vec3<f32> {
     let v = textureLoad(irradiance_in, q, 0);
     var e = v.xyz;
     if ((params.lighting & LIGHTING_FILTER_OFF) != 0u || v.w < 0.0) {
@@ -119,7 +119,7 @@ fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
         e += sky_pair_term_for(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n, rec.entity) * light_ramp_far(rec);
     }
     if ((params.lighting & LIGHTING_INDIRECT) != 0u) {
-        e += textureLoad(indirect_in, q, 0).xyz * exposure_now();
+        e += textureLoad(indirect_in, q, 0).xyz * (indirect_mul * exposure_now());
     }
     return e;
 }
@@ -767,6 +767,11 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             return vec4<f32>(0.0);
         }
         let albedo = hit_albedo(rec, px);
+        let indirect_mul = select(
+            vec3<f32>(1.0),
+            clamp(l_mul.xyz, vec3<f32>(0.0), vec3<f32>(1.0)),
+            is_liq && rec.under_liquid,
+        );
         if ((params.flags & FLAG_CUTAWAY) == 0u) {
             let roughness = material_roughness(rec.material);
             let metallic = material_metallic(rec.material);
@@ -775,7 +780,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 let ndv = max(dot(rec.n, v_dir), 1e-4);
                 let f_view = ggx_fresnel_view(albedo, metallic, roughness, ndv);
                 let diff_scale = (1.0 - metallic) * (vec3<f32>(1.0) - f_view);
-                c = albedo * diff_scale * irradiance_at(px) * (1.0 / PI);
+                c = albedo * diff_scale * irradiance_at(px, indirect_mul) * (1.0 / PI);
                 c += textureLoad(spec_in, px, 0).xyz;
                 if ((sky.flags & SKY_KEY) != 0u) {
                     let kv = textureLoad(pair_in, px, 0).y;
@@ -794,12 +799,12 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                     }
                 }
             } else {
-                c = albedo * irradiance_at(px) * (1.0 / PI);
+                c = albedo * irradiance_at(px, indirect_mul) * (1.0 / PI);
             }
             let e = emission_of(rec.material);
             c += e * ex;
         } else {
-            c = albedo * irradiance_at(px) * (1.0 / PI);
+            c = albedo * irradiance_at(px, indirect_mul) * (1.0 / PI);
         }
         if (!is_liq) {
             c = media_at(px, rec, ray, c, ex);
