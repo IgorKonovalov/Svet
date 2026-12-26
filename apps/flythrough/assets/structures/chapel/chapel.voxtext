@@ -1,8 +1,8 @@
-# The chapel (Plan 0083): a nave with blue glass windows and two lamps, a transept on its
-# north side (placed again, mirrored, on the south through a reflected frame), a west tower
-# and a scaffold on a hidden layer. chapel.vox is this file with its MATL, layers and the
-# mirrored transept added by `flythrough::structures::chapel_vox`; the structures test keeps
-# them in step.
+# The chapel (Plan 0083, staged layers Plan 0084): layer 0 nave with blue glass windows and
+# two lamps, layer 1 transept on its north side (placed again, mirrored, on the south through
+# a reflected frame), layer 2 west tower, and layer 3 scaffold (hidden). chapel.vox is this
+# file with its MATL, layers and mirrored transept added by `flythrough::structures::chapel_vox`;
+# the structures test keeps them in step.
 color s 1 150 140 125      # stone
 color d 2 92 86 80         # trim
 color g 3 60 110 230       # glass (MATL _glass)

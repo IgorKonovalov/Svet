@@ -1125,3 +1125,50 @@ fn the_keep_holds_only_lod_only_chunks_without_a_persisted_copy() {
     // Demoted on the way out, then loaded LOD-only from persistence on the way back.
     assert!(persisted_lod >= 4, "{persisted_lod}");
 }
+
+/// Plan 0084 Phase 1: a pending stamp carrying `StampPolicy::IntoAir` and a rotated `region`
+/// applies identically when the unloaded chunk streams in as when stamped after residency.
+#[test]
+fn pending_stamp_preserves_policy_and_region_on_stream_in() {
+    let prefab = Arc::new(Prefab::from_fn([12, 10, 14], |[x, y, z]| {
+        if x == 0 || y == 0 || z == 0 || z == 13 {
+            Some(4)
+        } else {
+            Some(2)
+        }
+    }));
+    let origin = VoxelCoord([10, 10, 4]);
+    let rot = Rot::Z90;
+    let region = Some(([0, 0, 2], [9, 11, 7]));
+    // Terrain: z < 8 is rock (3), z >= 8 is AIR.
+    let src = Arc::new(FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 3 } else { AIR }));
+
+    // Path A: stamp before chunk [0, 0, 0] streams in.
+    let (mut w_a, mut res_a) = resident_writer(World::new(&test_table()));
+    let world_a = Arc::clone(w_a.world());
+    let r = w_a
+        .stamp_with(&prefab, origin, rot, StampPolicy::IntoAir, region)
+        .unwrap();
+    assert!(r.touched.is_empty());
+    assert_eq!(world_a.store().pending_placements(), 1);
+    let mut s_a = Streamer::new(Arc::clone(&src), config(1, 1, 0, 2));
+    s_a.update(&[VoxelCoord([0, 0, 0])]);
+    s_a.wait_idle(&mut res_a);
+    assert_eq!(world_a.store().pending_placements(), 0);
+    assert_eq!(world_a.store().placement_writes(), 1);
+
+    // Path B: stream chunk [0, 0, 0] in first, then apply the exact same stamp.
+    let (mut w_b, mut res_b) = resident_writer(World::new(&test_table()));
+    let world_b = Arc::clone(w_b.world());
+    let mut s_b = Streamer::new(src, config(1, 1, 0, 2));
+    s_b.update(&[VoxelCoord([0, 0, 0])]);
+    s_b.wait_idle(&mut res_b);
+    w_b.stamp_with(&prefab, origin, rot, StampPolicy::IntoAir, region)
+        .unwrap();
+
+    assert_eq!(world_a.voxel_hash(), world_b.voxel_hash());
+    // Rock below z=8 preserved (`IntoAir`), air at z=8..=11 written, outside region untouched.
+    assert_eq!(world_a.material_at([10, 10, 6]), Some(3));
+    assert_eq!(world_a.material_at([10, 10, 8]), Some(4));
+    assert_eq!(world_a.material_at([10, 10, 12]), Some(AIR));
+}

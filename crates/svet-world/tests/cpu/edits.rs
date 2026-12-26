@@ -1072,6 +1072,8 @@ fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identica
         prefab: pid,
         origin: VoxelCoord([10, 10, 10]),
         rot: Rot::IDENTITY,
+        policy: StampPolicy::Overwrite,
+        region: None,
     };
     let live_res = stamp_op
         .apply(&mut writer, &prefabs)

@@ -73,7 +73,7 @@ pub struct WoodDetail {
 
 - **`MipRule::Porous` far-trunk paling:** `Porous` picks majority across all `8` children of a `2^3` cell, so a `1`-voxel bark skin on an `r >= 4` trunk loses majority to sapwood at clip levels `1..=3`. Scaling bark thickness to `2` voxels where `rad >= 4 * FIXED_ONE * den` keeps outer `2^3` cells bark-dominant across mip levels; Phase 1 asserts `>= 95 %` bark on far mips.
 - **Slope footing extrusion (`plant::drape::fill_columns`):** `fill_columns` extends each `z = 0` voxel's own `MaterialId` down into hillside terrain; capping `z == 0` of upright trees (`!open_ends`) with bark prevents pale sapwood streaks on steep slopes.
-- **`edit.rs` `1,200`-line file cap (`1,173` lines today):** Put ragged boundary-annulus predicates in a dedicated `crates/svet-world/src/edit/ragged.rs` (or `shape.rs`) submodule so `edit.rs` shrinks or stays well under `1,200` lines alongside [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md).
+- **`edit.rs` `1,200`-line file cap (`1,173` lines today):** Put ragged boundary-annulus predicates in a dedicated `crates/svet-world/src/edit/ragged.rs` (or `shape.rs`) submodule so `edit.rs` shrinks or stays well under `1,200` lines alongside [Plan 0084](done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md).
 
 ## What this plan does NOT do
 

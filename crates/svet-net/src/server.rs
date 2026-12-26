@@ -682,7 +682,10 @@ impl Server {
 
     /// [`Server::resimulate`] with an optional [`Dynamics`] handler attached so sessions with
     /// rigid-body ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`) re-simulate bit-identically.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "resimulation entry point takes world, logic, logs, tick cap and optional dynamics"
+    )]
     pub fn resimulate_with_dynamics(
         writer: WorldWriter,
         logic: Box<dyn Logic>,
@@ -708,7 +711,10 @@ impl Server {
 
     /// [`Server::resimulate_with_dynamics`] preserving custom [`SupportSettings`] and explicit
     /// anchor cells configured via [`Server::set_support`] on the live session.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "resimulation entry point adds support settings and anchor cells to session inputs"
+    )]
     pub fn resimulate_with_support(
         writer: WorldWriter,
         logic: Box<dyn Logic>,

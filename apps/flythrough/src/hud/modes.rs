@@ -221,6 +221,12 @@ pub struct Modes {
     pub stamped_structures: Vec<(String, [i32; 3])>,
     /// A structure's box cleared to air before it is stamped (the `structures` group).
     pub clear_box: bool,
+    /// Whether clicking a structure starts at stage 0 (`next stage` / `reveal` advance it).
+    pub build_in_stages: bool,
+    /// Whether placing a structure fills air beneath overhangs down to terrain via `IntoAir`.
+    pub foundation: bool,
+    /// Status string of the active staged structure for menu display (`chapel 1/3`).
+    pub staged_status: Option<String>,
     /// Whether structures / imported `.vox` models place as world stamps or entity props.
     pub place_as: PlaceAs,
     /// A structure's voxels repeated this many times per axis, 1 to 4.
@@ -411,6 +417,9 @@ impl Modes {
             structures: crate::structures::Library::default(),
             stamped_structures: Vec::new(),
             clear_box: true,
+            build_in_stages: false,
+            foundation: false,
+            staged_status: None,
             place_as: PlaceAs::WorldStamp,
             structure_scale: 1,
             snap: crate::entities::belt::Snap::Ground,
@@ -608,11 +617,13 @@ impl Modes {
             HudRow::Structures => {
                 let _ = write!(
                     out,
-                    "clear box {}, structure scale {}, snap {}, place as {}",
+                    "clear box {}, structure scale {}, snap {}, place as {}, build in stages {}, foundation {}",
                     on(self.clear_box),
                     self.structure_scale,
                     self.snap.name(),
-                    self.place_as.name()
+                    self.place_as.name(),
+                    on(self.build_in_stages),
+                    on(self.foundation)
                 );
             }
         }
@@ -628,6 +639,11 @@ impl Modes {
             probe_spacing: spacing,
             ..self
         }
+    }
+
+    /// Updates the probe volume's spacing displayed on the lighting row (`settings reset`).
+    pub fn set_probe_spacing(&mut self, spacing: u32) {
+        self.probe_spacing = spacing;
     }
 
     /// The auto exposure `Q` returns to and its preset's name; the current exposure too while

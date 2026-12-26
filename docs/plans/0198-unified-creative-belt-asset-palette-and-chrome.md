@@ -1,6 +1,6 @@
 # 0198: Unified creative belt, asset palette and chrome
 
-> **Status:** draft 2026-12-25
+> **Status:** approved 2026-12-26
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0140, ADR-0009, ADR-0061, ADR-0075, ADR-0115, ADR-0124

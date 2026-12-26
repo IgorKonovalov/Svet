@@ -12,7 +12,7 @@ Create `apps/notre-dame` (`MIT OR Apache-2.0`) and wire `--source notre-dame` in
 
 ## Context & decision
 
-As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `F5` walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
+As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
 
 ## Implementation phases
 
@@ -36,13 +36,13 @@ As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-sour
 
 ### Phase 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings
 - **Owner skill:** dev
-- **What:** Add `svet-sim` `0.05 m` walk tests from Parvis through West Portals to the high altar and up the North Tower spiral stair to the `46 m` chimera gallery, pin multi-thread chunk/clip hashes, and log RTX 3080 `r_full = 32` VRAM, RAM and startup readings.
-- **Files touched:** `apps/notre-dame/tests/cpu/walk.rs`, `apps/notre-dame/tests/cpu/determinism.rs`, `docs/plans/logs/0177.md`
-- **Done when:** `walk.rs` (`< 4 s`) walks a `ControllerSettings::for_voxel_size(0.05)` body from Parvis through all three West Portal thresholds to the crossing and climbs the tower stair to `z = 920` (`46 m`) with `embedded == false`; `determinism.rs` (`< 3 s`) matches 1-thread vs 4-thread chunk and clip hashes; and `docs/plans/logs/0177.md` confirms near mirror live `<= 3.0 GB`, far field `<= 0.72 GB`, and process RAM `<= 4.0 GB` on RTX 3080 (`ci-cheap.mjs` `22/22`).
+- **What:** Add `svet-sim` `0.05 m` walk tests from Parvis through West Portals to the high altar and up the North Tower spiral stair to the `46 m` chimera gallery, enable resident-chunk-guarded walk mode (`G` / `--walk`) on streamed worlds in `flythrough`, pin multi-thread chunk/clip hashes, and log RTX 3080 `r_full = 32` VRAM, RAM and startup readings.
+- **Files touched:** `apps/notre-dame/tests/cpu.rs`, `apps/notre-dame/tests/cpu/walk.rs`, `apps/notre-dame/tests/cpu/determinism.rs`, `apps/flythrough/src/fly.rs`, `apps/flythrough/src/cli/`, `apps/flythrough/src/run/keys.rs`, `apps/flythrough/src/toggles.rs`, `apps/flythrough/src/toggles/needs.rs`, `apps/flythrough/src/hud/menu/entries.rs`, `docs/plans/logs/0177.md`
+- **Done when:** `walk.rs` (`< 4 s`) walks a `ControllerSettings::for_voxel_size(0.05)` body from Parvis through all three West Portal thresholds to the crossing and climbs the tower stair to `z = 920` (`46 m`) with `embedded == false`; `flythrough` allows `G` and `--walk` on streamed worlds (lifting `WALK_NEEDS_LEVEL` / `Needs::Bounded`) with a resident-chunk AABB guard on `Walk::at_camera` and `Walk::tick` so non-resident chunks refuse `at_camera` and hold `tick` without falling through unloaded space; `determinism.rs` (`< 3 s`) matches 1-thread vs 4-thread chunk and clip hashes; and `docs/plans/logs/0177.md` confirms near mirror live `<= 3.0 GB`, far field `<= 0.72 GB`, and process RAM `<= 4.0 GB` on RTX 3080 (`ci-cheap.mjs` `22/22`).
 
 ### Phase 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers
 - **Owner skill:** human
-- **What:** Fly and walk (`F5`) `--source notre-dame` on Linux across `parvis`, `nave`, `crossing`, `tribune`, `towers`, `quai` and `skyline` across `Floor` and `Rich` and sun times, judging `5 cm` stone scale, sexpartite rib vaults, flying buttresses and Seine island framing.
+- **What:** Fly and walk (`G`) `--source notre-dame` on Linux across `parvis`, `nave`, `crossing`, `tribune`, `towers`, `quai` and `skyline` across `Floor` and `Rich` and sun times, judging `5 cm` stone scale, sexpartite rib vaults, flying buttresses and Seine island framing.
 - **Files touched:** `docs/plans/logs/0177.md`
 - **Done when:** The owner approves the `5 cm` architectural proportions, vault/buttress masonry, spiral stair walkability and `1.024 km` Île de la Cité horizon ahead of Slice 2.
 
@@ -85,6 +85,7 @@ pub struct BaySpec {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-26 | architect | 4, 5 | Fix walk key `F5` -> `G` and enable resident-chunk-guarded walk mode on streamed worlds (taken on the recommendation, orchestrator, 2026-12-26) |
 
 ## Implementation log
 

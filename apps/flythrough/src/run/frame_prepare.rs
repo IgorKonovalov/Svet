@@ -251,9 +251,15 @@ impl Run {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
         }
+        // Streamed `GpuWorld::sync` slices the change feed (`pull_changes`), so while
+        // `unread_changes > 0` a stamped chunk may not have entered `mirror` pending yet.
+        let unread = self.hud.sync.0.unread_changes > 0;
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
+        self.modes
+            .walkers
+            .retire_synced_stamps(|c| unread || gfx.mirror.is_pending(c));
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
@@ -305,8 +311,17 @@ impl Run {
         );
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
+        let streamed = self.stream.is_some();
+        let lod_r_full = self.args.lod_r_full();
+        let probe_spacing = self.args.light.probe_spacing;
+        let mark_colors = self.args.extra.mark_colors;
         gfx.apply(|s| {
             (s.look, s.color) = (m.look, m.color);
+            if streamed {
+                s.lod.r_full = lod_r_full;
+            }
+            s.probe_spacing = probe_spacing;
+            s.mark_colors = mark_colors;
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;

@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0198`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 
@@ -51,16 +51,6 @@ Audits (`2026-12-15-weekly.md`, `2026-12-17-deep-audit.md`) showed boundary/corr
 
 Production `unsafe` is concentrated in a handful of audited sites (`bake/queue/batch_pool.rs`, `svet-script-wasm/src/host.rs`, `svet-runtime/src/profiler/alloc.rs`). Add a Miri test step covering those CPU paths and a weekly TSan pass in `scripts/soak-night.sh` over `svet-world` streaming and `svet-audio`'s lock-free ring buffers to catch UB and data races automatically.
 **Pick up:** next tooling/soak hygiene chore.
-
-## Workspace-wide `cargo doc -D warnings` gate in CI (owner, 2026-12-20)
-
-`.github/workflows/ci.yml` currently runs `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` on `svet-render` alone, leaving broken intra-doc links unchecked in the other ten engine crates. Widen the CI step to every library crate under `crates/`.
-**Pick up:** quick CI chore, ahead of the `crates.io` / `docs.rs` publish pass.
-
-## Enforce `clippy::allow_attributes_without_reason` workspace-wide (owner, 2026-12-20)
-
-Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` string. Enable `allow_attributes_without_reason = "deny"` under `[workspace.lints.clippy]` in `Cargo.toml` and annotate or remove existing suppressions so stale lint overrides stay visible.
-**Pick up:** quick zero-knob code-hygiene chore.
 
 ## Verify first green macOS CI and release archive run on main (Plan 0175 close, 2026-12-21)
 

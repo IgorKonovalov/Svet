@@ -761,7 +761,7 @@ impl Streamer {
     fn commit_residency(
         &mut self,
         world: &World,
-        inserts: Vec<LoadedFull>,
+        mut inserts: Vec<LoadedFull>,
         outside: Vec<ChunkCoord>,
     ) -> (Vec<(ChunkCoord, Tier)>, Vec<Held>, Vec<ChunkCoord>) {
         let mut evict = Vec::new();
@@ -773,6 +773,43 @@ impl Streamer {
         // Checked by the next sweep, which a full scan would find them in. The sweep above ran
         // before these chunks are inserted below.
         self.plan.recheck_later(outside);
+        // Before `world.store.write_lock()`: snapshot and blit matching pending placements into
+        // newly loaded chunks while `world.store.chunks` is unlocked (Plan 0084 Phase 1).
+        let (pending_watermark, pre_blitted) = if !inserts.is_empty() {
+            let (watermark, jobs) = {
+                let pending = crate::store::lock(&world.store.pending);
+                if pending.list.is_empty() {
+                    (pending.watermark(), Vec::new())
+                } else {
+                    let coords: Vec<ChunkCoord> = inserts.iter().map(|(c, _, _)| *c).collect();
+                    pending.snapshot_for(&coords)
+                }
+            };
+            let mut flags = vec![false; inserts.len()];
+            for (i, chunk_jobs) in jobs.into_iter().enumerate() {
+                if chunk_jobs.is_empty() {
+                    continue;
+                }
+                let (coord, ref chunk, ref mut non_uniform) = inserts[i];
+                let mut guard = crate::store::write(chunk);
+                let mut changed = false;
+                for job in &chunk_jobs {
+                    #[cfg(test)]
+                    if let Some(hook) = &self.plan.on_pending_blit {
+                        hook();
+                    }
+                    changed |= job.blit(coord, &mut guard);
+                }
+                if changed {
+                    guard.mark_edited();
+                    *non_uniform = chunk_is_non_uniform(&guard);
+                    flags[i] = true;
+                }
+            }
+            (watermark, flags)
+        } else {
+            (0, Vec::new())
+        };
         // Chunks inserted now that the sweep found outside their bands are left for the next
         // sweep; none is both inserted and removed in one poll.
         let mut removed = Vec::new();
@@ -786,13 +823,16 @@ impl Streamer {
             let mut map = world.store.write_lock();
             if !inserts.is_empty() {
                 let mut pending = crate::store::lock(&world.store.pending);
-                for (coord, chunk, mut non_uniform) in inserts {
-                    if !pending.list.is_empty() {
-                        let mut guard = crate::store::write(&chunk);
-                        if pending.apply(coord, &mut guard) {
-                            placed.push(coord);
-                            non_uniform = chunk_is_non_uniform(&guard);
-                        }
+                for (i, (coord, chunk, mut non_uniform)) in inserts.into_iter().enumerate() {
+                    let mut changed = pre_blitted[i];
+                    if !pending.list.is_empty()
+                        && pending.consume_and_apply_since(pending_watermark, coord, &chunk)
+                    {
+                        changed = true;
+                        non_uniform = chunk_is_non_uniform(&crate::store::read(&chunk));
+                    }
+                    if changed {
+                        placed.push(coord);
                     }
                     map.insert(coord, chunk);
                     inserted_coords.push((coord, non_uniform));

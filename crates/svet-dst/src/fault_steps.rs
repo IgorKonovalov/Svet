@@ -1,7 +1,7 @@
 //! Channel faults in a net scenario: the two modes, the `fault` step's text, and the oracle the
 //! `Clients` checks under faults read.
 //!
-//! A [`Step::Fault`] sets every link of the run's [`SimNet`] (both directions of each client)
+//! A [`Step::Fault`] sets every link of the run's [`svet_net::sim::SimNet`] (both directions of each client)
 //! from that step on. **Mode R** (reliable): an ordered link without drops, with delays,
 //! partitions that hold and duplicates; every owned client ends equal to the server, no client
 //! raises `Lost`. **Mode L** (lossy): 5 % of messages dropped, on an ordered link for an even
