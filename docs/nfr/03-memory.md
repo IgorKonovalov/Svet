@@ -819,3 +819,21 @@ and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../pla
     `deferred_syncs = 0`): L1 `12.97 M`, L2 `13.02 M`, L3 `13.28 M` live quads -> **`39.27 M` live
     / `42.99 M` pooled** (`62.3%` of `69.0 M` pool capacity).
   - Frame targets: `527.4 MB` (`Floor`/`Rich` 1080p); process peak RSS: **`2.51 GB`** (`2,507.7–2,514.9 MB`).
+
+## Temporal froxel volumetrics ([Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
+
+Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scenes (`castle`,
+`ruins`, `forest`, `cave`, commit `c2b49862`; [`docs/plans/logs/0180.md`](../plans/logs/0180.md)):
+
+- **Lazy 3D froxel targets (three `Rgba16Float` D3 volumes + `Rg32Float` depth + `3 KiB` uniform,
+  offset by `-0.52..1.04 MB` retired `SkyLuts::shaft`):**
+  - `VolumetricQuality::Off`: `24 B` (`+0 B` target allocation; `558,886,228 B` castle/forest,
+    `575,475,028 B` wet ruins, `556,947,492 B` cave).
+  - `VolumetricQuality::Low` (`Portable`, `96x54x48`): `5.70 MiB` (`5.97 MB`) 3D + `40.5 KiB` depth.
+  - `VolumetricQuality::Medium` (`Floor`/`High`, `128x72x64`): **`+14,232,640 B` (`+13.57 MiB`)**
+    exact measured delta (`13.50 MiB` 3D + `72.0 KiB` depth + `3 KiB` uniform; `frame targets`
+    `573,118,868 B` castle/forest, `589,707,668 B` wet ruins, `571,180,132 B` cave).
+  - `VolumetricQuality::High` (`Rich`, `192x108x64`): **`+32,019,520 B` (`+30.54 MiB`)** exact
+    measured delta (`30.38 MiB` 3D + `162.0 KiB` depth + `3 KiB` uniform; `frame targets`
+    `590,905,748 B` castle/forest, `607,494,548 B` wet ruins, `588,967,012 B` cave).
+- All tiers stay well within §3's `1.5 GB` misc VRAM ceiling (`38.2–40.5%`).

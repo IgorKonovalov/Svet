@@ -2537,3 +2537,29 @@ Both `Floor` (`12.710 ms` GPU / `15.740 ms` wall p50) and `Rich` (`14.907 ms` GP
 `16.6 ms` GPU budget on the full `1.5 km`-relief alpine valley with optical glacial lake water,
 long-range mountain reflection shadows (`liquid_key_vis_coarse`), valley aerial shadowing
 (`far_sun_vis_column`), and continuous Level 1<->2 clip-ring transitions.
+
+## Temporal froxel volumetrics, valley fog and shafts ([Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
+
+2-pair interleaved ABBA (`A = --volumetrics off`, `B = profile default`: `Floor = Medium 128x72x64`,
+`Rich = High 192x108x64`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, commit `c2b49862`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--pre-roll near --frames 60` + 30-frame P0 warmup, exclusive perf lock,
+1-min load `3.47–12.55` loaded: indicative; [`docs/plans/logs/0180.md`](../plans/logs/0180.md)):
+
+| scene | profile | A off GPU (ms) | B on GPU (ms) | dGPU (ms) | `froxel depth` | `froxel scatter` | `froxel integ` | froxel sum (ms) | `sky aerial` | `composite` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `castle nave` (`15:45`) | Floor | 6.538 | 7.322 | +0.784 | 0.183 | 0.508 | 0.043 | **0.734** (met `<= 0.85`) | 1.628 | 0.151 |
+| `castle nave` (`15:45`) | Rich | 6.679 | 7.954 | +1.275 | 0.184 | 0.999 | 0.068 | **1.251** (met `<= 1.65`) | 1.639 | 0.155 |
+| `cave` (`--mist dawn`) | Floor | 4.196 | 4.597 | +0.401 | 0.183 | 0.149 | 0.044 | **0.376** (met `<= 0.85`) | 0.000 | 0.154 |
+| `cave` (`--mist dawn`) | Rich | 4.319 | 4.859 | +0.540 | 0.186 | 0.265 | 0.066 | **0.517** (met `<= 1.65`) | 0.000 | 0.233 |
+| `ruins lake` (`07:30`) | Floor | 11.627 | 12.959 | +1.332 | 0.202 | 1.194 | 0.052 | **1.448** (met `<= 1.50`) | 2.482 | 0.242 |
+| `ruins lake` (`07:30`) | Rich | 11.170 | 12.508 | +1.338 | 0.179 | 2.088 | 0.066 | **2.332** (met `<= 2.60`) | 2.131 | 0.208 |
+| `forest` (`08:00`) | Floor | 9.322 | 9.816 | +0.494 | 0.173 | 1.188 | 0.045 | **1.407** (met `<= 1.50`) | 1.923 | 0.203 |
+| `forest` (`08:00`) | Rich | 8.066 | 10.550 | +2.485 | 0.178 | 2.268 | 0.065 | **2.511** (met `<= 2.60`) | 1.788 | 0.258 |
+
+All 8 cells meet the `16.6 ms` total GPU frame budget (`4.597–12.959 ms` Floor, `4.859–12.508 ms`
+Rich), retiring `Plan 0155`'s `SkyLuts::shaft`, `far_mist_sun_gate` and `wide_open_air` while
+keeping `castle` (`0.734 / 1.251 ms`) and `cave` (`0.376 / 0.517 ms`) under `0.85 / 1.65 ms`.
+Open-air low-sun `ruins` and `forest` trace full `[0.5 m, 96 m]` sun shadow walks through canyon
+ridges and multi-layer canopy (`1.407–1.448 ms` Floor / `2.332–2.511 ms` Rich; far-slice shadow
+amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md)).
