@@ -126,6 +126,7 @@ fn parse_args_with_layers(
     }
     let pre_cli_args = args.clone();
     let pre_cli_exposure = given.exposure;
+    let pre_cli_residency = given.residency;
     let pre_cli_far_field = given.far_field;
 
     let mut p = Parsing { args, given };
@@ -140,9 +141,10 @@ fn parse_args_with_layers(
     base.mode = p.args.mode;
     base.shot = p.args.shot;
     base.ruins_shot = p.args.ruins_shot;
+    base.notre_dame_shot = p.args.notre_dame_shot;
     (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
     base.vox.clone_from(&p.args.vox);
-    base.settle_source(pre_cli_exposure, false);
+    base.settle_source(pre_cli_exposure, false, pre_cli_residency);
     base.far_draw = pre_cli_far_field.unwrap_or_else(|| {
         svet_render::RenderSettings::profile(effective_profile)
             .build
@@ -191,7 +193,10 @@ impl Args {
     /// hills and the ruins, including when wrapped by `--castle` or `--vox` (`StampedSource`
     /// and `ClearedSource` composite coarse levels over coarse-capable bases).
     pub(crate) fn coarse_path(&self) -> bool {
-        matches!(self.mode, RunMode::Outdoor | RunMode::Ruins)
+        matches!(
+            self.mode,
+            RunMode::Outdoor | RunMode::Ruins | RunMode::NotreDame
+        )
     }
 
     /// Every flag's default.
@@ -210,6 +215,7 @@ impl Args {
             mode: RunMode::Cave,
             shot: SHOTS[0],
             ruins_shot: ruins::SHOT_NAMES[0],
+            notre_dame_shot: ::notre_dame::SHOT_NAMES[0],
             pose: None,
             eye: None,
             autopilot: false,
@@ -351,6 +357,9 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.ruins && (g.level || g.room.is_some()) {
         return Err(RUINS_REFUSES.to_owned());
     }
+    if g.notre_dame && (g.level || g.room.is_some()) {
+        return Err(NOTRE_DAME_REFUSES.to_owned());
+    }
     Ok(if let Some(edge) = g.room {
         RunMode::Room(edge)
     } else if g.showcase {
@@ -359,6 +368,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
         RunMode::Outdoor
     } else if g.ruins {
         RunMode::Ruins
+    } else if g.notre_dame {
+        RunMode::NotreDame
     } else if g.level {
         RunMode::Level
     } else {
@@ -368,6 +379,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
 
 const RUINS_REFUSES: &str = "--source ruins builds its own canyon; it does not take --level, \
      --castle, --vault, --room, --save or --replay";
+const NOTRE_DAME_REFUSES: &str = "--source notre-dame builds its own 5 cm site; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
      --save, --replay, --vault, --autopilot, --room or --castle";
 const ROOM_REFUSES: &str = "--room builds its own world; it does not take --level, --autopilot, \
@@ -378,7 +391,12 @@ impl Args {
     /// headlamp off, the light radius, the showcase's manual exposure and an open sky's auto
     /// exposure range, but where `--exposure` or `--adaptation` is `given`. The profile's base
     /// takes them too, so a plain start of any source edits no field.
-    pub(super) fn settle_source(&mut self, exposure_given: bool, adaptation_given: bool) {
+    pub(super) fn settle_source(
+        &mut self,
+        exposure_given: bool,
+        adaptation_given: bool,
+        residency_given: bool,
+    ) {
         let mode = self.mode;
         // The headlamp starts off on every source unless `--lamp on`: the world's own light is
         // the default view. The showcase's light radius keeps every emitter of the hall in the
@@ -393,11 +411,14 @@ impl Args {
         if mode.is_showcase() && !exposure_given {
             self.light.exposure = Some(self.shot.exposure_milli as f32 / 1000.0);
         }
+        if mode.is_notre_dame() && !residency_given {
+            self.residency = crate::notre_dame::default_residency(self.profile);
+        }
         self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
     }
 }
 
-/// `--shot NAME` on `mode`: a showcase shot or a ruins shot by name; another source has none.
+/// `--shot NAME` on `mode`: a showcase, ruins or Notre-Dame shot by name; another source has none.
 fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String> {
     let takes = |names: &[&str]| format!("--shot takes {}, not {name}", names.join(", "));
     match mode {
@@ -411,9 +432,15 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
                 .find(|&n| n == name)
                 .ok_or_else(|| takes(&ruins::SHOT_NAMES))?;
         }
+        RunMode::NotreDame => {
+            args.notre_dame_shot = ::notre_dame::SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&::notre_dame::SHOT_NAMES))?;
+        }
         _ => {
             return Err(
-                "--shot frames a source with shots; it needs --source showcase or --source ruins"
+                "--shot frames a source with shots; it needs --source showcase, --source ruins or --source notre-dame"
                     .to_owned(),
             );
         }
@@ -435,7 +462,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    args.settle_source(given.exposure, given.adaptation);
+    args.settle_source(given.exposure, given.adaptation, given.residency);
     if args.pose.is_some() && !mode.is_level() {
         let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();
         return Err(format!(
@@ -452,6 +479,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
+    }
+    if mode.is_notre_dame() && (saves || args.vault || args.castle) {
+        return Err(NOTRE_DAME_REFUSES.to_owned());
     }
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
@@ -559,7 +589,7 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
-    } else if args.mode.is_level() || args.mode.room().is_some() {
+    } else if args.mode.is_level() || args.mode.room().is_some() || args.mode.is_notre_dame() {
         None
     } else {
         Some(Scene::Cave)

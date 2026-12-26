@@ -31,12 +31,14 @@ pub(crate) struct Given {
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,
     pub(crate) ruins: bool,
+    pub(crate) notre_dame: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
     /// `--shot NAME`, resolved once the source is known.
     pub(crate) shot: Option<String>,
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
+    pub(crate) residency: bool,
     pub(crate) path_mode: bool,
     pub(crate) far_normal: Option<[f32; 2]>,
     /// `--far-field on|off`; without it the profile's, on a source with a coarse path.
@@ -226,6 +228,7 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "the streamed radii in chunks",
             |p: &mut Parsing, v| {
                 p.args.residency = super::parse::parse_residency(v.text)?;
+                p.given.residency = true;
                 Ok(())
             },
         ),
@@ -377,7 +380,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook|facade|cliff",
+             lake|canyon|overlook|facade|cliff, or notre-dame's parvis|quai|skyline",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());
                 Ok(())

@@ -598,6 +598,8 @@ pub struct Args {
     /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
     /// (`ruins::SHOT_NAMES`).
     pub(crate) ruins_shot: &'static str,
+    /// `--shot NAME` under `--source notre-dame`: the Notre-Dame shot (`notre_dame::SHOT_NAMES`).
+    pub(crate) notre_dame_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -906,9 +908,14 @@ impl Args {
         }
     }
 
-    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default).
+    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default,
+    /// `0.05 m` on `--source notre-dame`).
     pub fn voxel_size(&self) -> f32 {
-        svet_world::World::DEFAULT_VOXEL_SIZE
+        if self.mode.is_notre_dame() {
+            crate::notre_dame::VOXEL_SIZE_M
+        } else {
+            svet_world::World::DEFAULT_VOXEL_SIZE
+        }
     }
 
     /// Every toggle's mode at the start (`toggles::TOGGLES`), the banner shown from `now_ms`, the auto exposure's

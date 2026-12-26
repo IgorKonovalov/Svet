@@ -298,6 +298,7 @@ pub(crate) fn scene_title(args: &Args) -> String {
         RunMode::Showcase => "showcase".to_owned(),
         RunMode::Outdoor => args.outdoor.source_words().to_owned(),
         RunMode::Ruins => format!("ruins {}", args.ruins_shot),
+        RunMode::NotreDame => format!("notre-dame {}", args.notre_dame_shot),
         RunMode::Room(edge) => format!("room of {edge} voxels"),
     }
 }
@@ -393,6 +394,7 @@ impl Run {
             return Stage::Done;
         };
         self.gfx = Some(gfx);
+        self.clamp_radii_to_mirror();
         self.resized(gpu);
         if build.arms {
             loading.progress.enter(Startup::Arms);

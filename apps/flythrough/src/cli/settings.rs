@@ -395,7 +395,10 @@ impl Args {
                     self.extra.sync_budget_bytes = s.build.sync_budget_bytes;
                 }
                 "build.sync_budget_time" => self.sync_time = s.build.sync_budget_time,
-                "build.residency" => self.residency = s.build.residency,
+                "build.residency" => {
+                    self.residency = s.build.residency;
+                    given.residency = true;
+                }
                 "build.workers" => self.workers = s.build.workers,
                 "build.far_draw" => given.far_field = Some(s.build.far_draw),
                 "output_hint" => self.output_hint = s.output_hint,
@@ -474,9 +477,10 @@ impl Args {
         base.mode = self.mode;
         base.shot = self.shot;
         base.ruins_shot = self.ruins_shot;
+        base.notre_dame_shot = self.notre_dame_shot;
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
-        base.settle_source(false, false);
+        base.settle_source(false, false, false);
         base.far_draw = RenderSettings::profile(profile).build.far_draw && base.coarse_path();
         base
     }
@@ -890,6 +894,7 @@ mod tests {
             match m {
                 crate::cli::RunMode::Showcase => crate::showcase::SHOTS.map(|s| s.name).to_vec(),
                 crate::cli::RunMode::Ruins => ruins::SHOT_NAMES.to_vec(),
+                crate::cli::RunMode::NotreDame => ::notre_dame::SHOT_NAMES.to_vec(),
                 _ => vec![],
             }
         };

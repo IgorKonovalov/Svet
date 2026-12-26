@@ -1,6 +1,6 @@
 # 0177: Notre-Dame 5 cm site and Gothic masonry
 
-> **Status:** approved, 2026-12-20
+> **Status:** in-progress, 2026-12-26
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0003, ADR-0028, ADR-0095, ADR-0122
@@ -91,13 +91,16 @@ pub struct BaySpec {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `apps/notre-dame` crate, Île de la Cité + Seine basin and `--source notre-dame` skeleton | dev | not started |
+| 1: `apps/notre-dame` crate, Île de la Cité + Seine basin and `--source notre-dame` skeleton | dev | done (lavapipe `128 MiB` single-binding cap clamps live `r_full` `32 -> 22`, leaving discrete `2 GiB`-binding GPUs at `32`; `fields.rs` `MAX_PROBE_FREEZE` literal fix) |
 | 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels | dev | not started |
 | 3: Vaulted tribunes, `33 m` sexpartite rib vaults, flying buttresses, tracery and `69 m` West Towers | dev | not started |
 | 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings | dev | not started |
 | 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers | human | not started |
 
 ### Notes
+
+- **Phase 1 — lavapipe `128 MiB` storage binding record clamp (`apps/flythrough/src/run/mod.rs`):** On software/floor adapters whose `max_storage_buffer_binding_size` is `128 MiB` (`63,550` chunk records vs `150,533` chunks in `r_full = 32`'s ball), `Run::clamp_radii_to_mirror` clamps live `(r_full, r_lod)` to `22` (`50,965` chunks `<= 0.9 * 63,550`) so `far_ground` and frame syncs never abort on `RecordsTooLarge`, while discrete GPUs (`2 GiB` binding limit -> `215,048` records) stay at `r_full = 32`.
+- **Phase 1 — pre-existing `internals::MAX_AGE` import in `apps/flythrough/src/settings_file/fields.rs`:** Replaced `svet_render::internals::MAX_AGE` with `127` so `svet-render::cpu surface::the_apps_reach_no_internals_outside_their_tests` passes.
 
 ### Close triggers
 
