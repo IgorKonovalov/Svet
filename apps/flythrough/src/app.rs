@@ -190,26 +190,8 @@ impl Flythrough {
             "{}",
             crate::entities::library::start_line(&entities, &self.args, &world.materials())
         );
-        for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
-            // A scene's prefab named twice registers once; a collision is a 64-bit accident,
-            // printed: the stamps that name the id stamp the prefab registered under it first.
-            if let Err(e) = net
-                .server
-                .register_prefab(p.clone())
-                .and_then(|_| net.client.register_prefab(p.clone()))
-            {
-                println!("vox op: {e}");
-            }
-        }
-        let walk = if self.args.walk {
-            let w = Walk::at_camera(&world, &self.camera);
-            if w.is_none() {
-                println!("walk: no room for the body at the spawn; flying");
-            }
-            w
-        } else {
-            None
-        };
+        register_vox_ops(&mut net, &vox_ops);
+        let walk = init_walk(&self.args, &world, &self.camera);
         let light = self.args.headlamp(&world);
         let voxel_size = world.voxel_size();
         self.sync_audio_voxel_size(voxel_size);
@@ -734,4 +716,29 @@ pub fn run_as<A: App>(
 /// windowed shell's result once their teardown is done.
 pub(crate) fn session_outcome(failure: &Failure) -> Result<(), String> {
     failure.take().map_or(Ok(()), Err)
+}
+
+fn register_vox_ops(net: &mut Net, vox_ops: &Option<crate::structures::VoxOps>) {
+    for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
+        // A scene's prefab named twice registers once; a collision is a 64-bit accident,
+        // printed: the stamps that name the id stamp the prefab registered under it first.
+        if let Err(e) = net
+            .server
+            .register_prefab(p.clone())
+            .and_then(|_| net.client.register_prefab(p.clone()))
+        {
+            println!("vox op: {e}");
+        }
+    }
+}
+
+fn init_walk(args: &Args, world: &World, camera: &Camera) -> Option<Walk> {
+    if !args.walk {
+        return None;
+    }
+    let w = Walk::at_camera(world, camera);
+    if w.is_none() {
+        println!("walk: no room for the body at the spawn; flying");
+    }
+    w
 }
