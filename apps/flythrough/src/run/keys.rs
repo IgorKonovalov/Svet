@@ -221,6 +221,20 @@ impl Run {
                 };
                 self.say(words);
             }
+            Activated::SwapSlots { a, b } => {
+                self.fill_belt();
+                let belt = &mut self.modes.walkers.belt;
+                belt.slots.swap(a % belt::SLOTS, b % belt::SLOTS);
+                belt.point(b, ms_since(self.start));
+                self.belt_selected();
+                self.say(format!("swapped slot {} and slot {}", a + 1, b + 1));
+            }
+            Activated::ClearSlot { slot } => {
+                self.fill_belt();
+                self.modes.walkers.belt.clear_slot(slot);
+                self.belt_selected();
+                self.say(format!("cleared slot {}", slot + 1));
+            }
         }
     }
 
@@ -354,6 +368,21 @@ impl Run {
         self.sync_ghost();
     }
 
+    /// Opens the Unified Asset Palette on category `tab`, highlighting the active belt item.
+    fn open_palette_action(&mut self, tab: crate::hud::menu::PaletteTab) {
+        self.fill_belt();
+        let items = crate::hud::menu::palette_items(tab, "", &self.modes);
+        let row = self
+            .modes
+            .walkers
+            .belt
+            .item()
+            .and_then(|cur| items.iter().position(|&x| x == cur));
+        self.menu.open_palette(tab, row.unwrap_or(0));
+        self.sync_ghost();
+        self.say(format!("asset palette: {} items", items.len()));
+    }
+
     /// Runs `act`: the run's method an action's bind and its menu entry both call.
     pub(crate) fn act(&mut self, act: Act) {
         self.bump_state_gen();
@@ -363,30 +392,9 @@ impl Run {
             Act::Walk => self.toggle_walk(),
             Act::ResumePath => self.resume_path(),
             Act::CastleShot => self.next_castle_shot(),
-            Act::Picker => {
-                self.fill_belt();
-                let w = &self.modes.walkers;
-                let row = w
-                    .belt
-                    .entry()
-                    .and_then(|i| w.library.order().iter().position(|&o| o == i));
-                self.menu.open_entities(row.unwrap_or(0));
-                self.sync_ghost();
-                let n = self.modes.walkers.library.entries.len().max(1);
-                self.say(format!("entities library: {n} entries"));
-            }
+            Act::Picker => self.open_palette_action(crate::hud::menu::PaletteTab::All),
             Act::StructurePicker => {
-                self.fill_belt();
-                let row = self
-                    .modes
-                    .walkers
-                    .belt
-                    .structure()
-                    .and_then(|j| self.modes.structures.order().iter().position(|&o| o == j));
-                self.menu.open_structures(row.unwrap_or(0));
-                self.sync_ghost();
-                let n = self.modes.structures.entries.len();
-                self.say(format!("structures library: {n} entries"));
+                self.open_palette_action(crate::hud::menu::PaletteTab::Structures)
             }
             Act::NextStage => self.next_stage(),
             Act::RevealStage => self.reveal_stage(),

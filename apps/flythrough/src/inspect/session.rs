@@ -327,7 +327,10 @@ impl MenuHost for Sink {
                 };
                 belt.select(s, self.now_ms);
             }
-            Activated::Refused(_) | Activated::Assign { .. } => {}
+            Activated::Refused(_)
+            | Activated::Assign { .. }
+            | Activated::SwapSlots { .. }
+            | Activated::ClearSlot { .. } => {}
         }
     }
 

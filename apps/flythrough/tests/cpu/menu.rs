@@ -408,6 +408,7 @@ fn the_route_is_one_function() {
         assert_eq!(open.menu, menus, "{i:?} open: {open:?}");
         let passes = match i {
             RouteInput::Key(k) => moves.contains(&k) || !menus,
+            RouteInput::MouseLook => false,
             _ => !menus,
         };
         assert_eq!(open.pass, passes, "{i:?} open: {open:?}");
@@ -463,7 +464,11 @@ fn the_route_is_one_function() {
     assert!(!pass.clicked(MouseButton::Left), "no dig while open");
     assert_eq!(pass.scroll(), 0.0, "no dig radius while open");
     assert_eq!(pass.axis(Axis::TriggerR), 0.0, "no trigger dig while open");
-    assert_eq!(pass.mouse_delta(), [3.0, -2.0]);
+    assert_eq!(
+        pass.mouse_delta(),
+        [0.0, 0.0],
+        "MouseLook paused while open"
+    );
     assert_eq!(pass.axis(Axis::MoveY), 0.5);
     // `W`'s press types as well as its hold moving; a frame's letters come in no order.
     let mut typed: Vec<char> = menu.filter().chars().collect();
@@ -544,7 +549,7 @@ const SHORTCUTS: [(&str, &str); 22] = [
     ("lamp", "F7"),
     ("entity sun shadow", "O"),
     ("remove the newest", "Backspace"),
-    ("choose an entity", "`"),
+    ("choose an entity", "B / `"),
     ("belt next", "pad D-pad right"),
     ("belt before", "pad D-pad left"),
     ("turn the ghost", "R"),
@@ -624,7 +629,7 @@ fn the_shortcuts_are_the_table() {
     // belt is shown; no entry's keys are a digit other than the lights' `1`, `4`, `6`.
     assert!(
         tree.lines()
-            .any(|l| l.contains("1-9") && l.contains("the belt's slots while the belt is shown")),
+            .any(|l| l.contains("1-9") && l.contains("the belt's slots")),
         "{tree}"
     );
     assert!(

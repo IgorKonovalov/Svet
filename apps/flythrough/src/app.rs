@@ -305,6 +305,7 @@ impl Flythrough {
             still_frames: 0,
             state_gen: next_gen,
             embedded: self.embedded,
+            last_size: self.args.surface_size(),
         });
     }
 
@@ -574,6 +575,14 @@ impl App for Flythrough {
         }
         #[cfg(not(feature = "flight-trace"))]
         let _ = times;
+    }
+
+    fn cursor(&self) -> svet_app::Cursor {
+        if self.run.as_ref().is_some_and(Run::wants_free_cursor) {
+            svet_app::Cursor::Free
+        } else {
+            svet_app::Cursor::Grabbed
+        }
     }
 
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, surface: &wgpu::TextureView) -> Flow {

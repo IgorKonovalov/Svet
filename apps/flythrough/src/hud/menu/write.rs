@@ -177,6 +177,11 @@ impl Menu {
         colors.clear();
         paint.clear();
         let Some(page) = self.page() else { return };
+        if page == PageId::Palette {
+            let items = super::filter::palette_items(self.palette.tab, self.filter(), m);
+            super::palette::write_palette(self, &items, m, notice, text, colors, paint);
+            return;
+        }
         let rows = self.rows(m, v);
         let n = rows.iter().filter(|r| r.selectable()).count();
         let sel = self.selected().min(n.saturating_sub(1));
@@ -211,8 +216,7 @@ impl Menu {
                 let _ = write!(text, "  >  {}", g.name());
             }
             PageId::Keys => text.push_str("  >  keys"),
-            PageId::Entities => text.push_str("  >  entities"),
-            PageId::Structures => text.push_str("  >  structures"),
+            PageId::Palette => text.push_str("  >  palette"),
         }
         if searching {
             let _ = write!(text, "  search: {}", self.filter());
@@ -421,9 +425,7 @@ fn footer(page: PageId, searching: bool) -> &'static str {
         PageId::Root => "Enter opens  Esc closes  Tab closes  type to search",
         PageId::Group(_) => "Enter acts  Esc back  Tab closes  type to search",
         PageId::Keys => "F1 closes  Tab the menu  Enter acts  type to search",
-        PageId::Entities | PageId::Structures => {
-            "Enter places it  1-9 into a slot  Esc closes  type to search"
-        }
+        PageId::Palette => "Drag card -> slot 1-9 | Click slot | Hover + 1-9 | Enter Place",
     }
 }
 

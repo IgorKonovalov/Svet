@@ -13,7 +13,9 @@ pub const KEY_DROP: KeyCode = KeyCode::Digit1;
 pub const KEY_REMOVE: KeyCode = KeyCode::Digit4;
 /// `6`: legacy constant kept for `BELT_KEYS`.
 pub const KEY_FIRE: KeyCode = KeyCode::Digit6;
-/// `` ` `` (Backquote): the asset palette / chooser (`crate::entities::picker`).
+/// `B`: open the Unified Asset Palette (ADR-0140).
+pub const KEY_PALETTE: KeyCode = KeyCode::KeyB;
+/// `` ` `` (Backquote): alternate bind for the Unified Asset Palette.
 pub const KEY_WALKER: KeyCode = KeyCode::Backquote;
 /// `R`: turn the ghost one step in placement mode (`crate::entities::belt`).
 pub const KEY_TURN: KeyCode = KeyCode::KeyR;
@@ -344,7 +346,7 @@ pub static ACTIONS: &[Action] = &[
     ),
     action!("fire a light", Lights, Act::FireLight, []),
     Action {
-        binds: &[Bind::Key(KEY_WALKER)],
+        binds: &[Bind::Key(KEY_PALETTE), Bind::Key(KEY_WALKER)],
         label: "choose an entity",
         group: Group::Entities,
         mode: Some(|m, _| {

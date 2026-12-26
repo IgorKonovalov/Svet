@@ -203,6 +203,7 @@ impl Run {
         if self.is_loading() {
             return self.loading_frame(gpu, input, surface);
         }
+        self.last_size = gpu.size;
         let t0 = now();
         self.hud.run.cpu_stages = svet_runtime::profiler::CpuStages::default();
         #[cfg(feature = "flight-trace")]
@@ -303,6 +304,12 @@ impl Run {
         flow
     }
 
+    /// Whether the shell should unlock and show the OS cursor (`Cursor::Free`) for pointer
+    /// interaction with the Unified Asset Palette or Settings Drawer (ADR-0140).
+    pub(crate) fn wants_free_cursor(&self) -> bool {
+        !self.embedded && !self.args.tester && self.menu.is_open()
+    }
+
     /// The frame's input step, before anything else reads the input: under `--tester` the
     /// tester's filter (`F1` its help panel), else the menu's step (`menu::step`, its
     /// activations run here); then `Esc` ends placement mode, else asks before it ends a run
@@ -333,7 +340,8 @@ impl Run {
         } else {
             let v = self.run_view();
             let now = ms_since(self.start);
-            let routed = menu::step_at(&mut self.menu, input, &self.modes, &v, now);
+            let routed =
+                menu::step_at_sized(&mut self.menu, input, &self.modes, &v, now, self.last_size);
             for a in routed.acts {
                 self.menu_act(a);
             }
@@ -417,21 +425,17 @@ impl Run {
         Some(b)
     }
 
-    /// With the chooser/palette open, the belt appended under the menu's panel (`Run::place_menu`'s
+    /// With the Asset Palette open, the belt appended under the palette (`Run::place_menu`'s
     /// rows in the HUD's `overlay` buffers) in Cyan `PaletteAssign` mode for a `size` window at
     /// the menu's glyph scale. Gives the belt's box; `None` on any other page or closed.
     pub(crate) fn chooser_belt(&mut self, size: [u32; 2]) -> Option<svet_render::hud::HudBox> {
         use crate::hud::menu::PageId;
-        if self.args.tester
-            || !matches!(
-                self.menu.page(),
-                Some(PageId::Entities | PageId::Structures)
-            )
-        {
+        if self.args.tester || self.menu.page() != Some(PageId::Palette) {
             return None;
         }
         self.fill_belt();
         let panel = crate::hud::menu::Panel::of(size[0], size[1]);
+        let hover = self.menu.palette.hover_slot;
         let h = &mut self.hud;
         let b = crate::entities::belt::append_belt_mode(
             &mut h.overlay,
@@ -439,7 +443,7 @@ impl Run {
             (panel.cols, panel.rows),
             &self.modes,
             crate::entities::belt::BeltVisualMode::PaletteAssign,
-            None,
+            hover,
             ms_since(self.start),
             hud::BANNER_MS,
             &mut h.paint,

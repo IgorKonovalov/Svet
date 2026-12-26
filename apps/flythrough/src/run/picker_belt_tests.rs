@@ -278,13 +278,10 @@ fn the_icon_arrives_after_the_words() {
         &mut Vec::new(),
         &mut paint,
     );
-    assert_eq!(
-        paint
-            .tiles
-            .iter()
-            .map(|t| (t.col, t.index))
-            .collect::<Vec<_>>(),
-        [(2, wi as u32)]
+    assert!(
+        paint.tiles.iter().any(|t| t.index == wi as u32),
+        "palette card shows walker icon: {:?}",
+        paint.tiles
     );
     frame_keys(&mut run, &pressed(KeyCode::Escape));
 
@@ -363,7 +360,7 @@ fn the_pad_places_from_the_view() {
         run.hud.text
     );
     frame_keys(&mut run, &pad(PadButton::South));
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     frame_keys(&mut run, &pad(PadButton::DpadDown));
     frame_keys(&mut run, &pad(PadButton::DpadDown));
     frame_keys(&mut run, &pad(PadButton::South));
@@ -531,7 +528,7 @@ fn the_overlay_shows_one_panel() {
         frame_keys(&mut run, &pressed(KeyCode::F1));
         assert_eq!(run.menu.page(), Some(PageId::Keys));
         frame_keys(&mut run, &pressed(KeyCode::Backquote));
-        assert_eq!(run.menu.page(), Some(PageId::Entities));
+        assert_eq!(run.menu.page(), Some(PageId::Palette));
         assert!(run.modes.walkers.preview.is_none());
         assert_eq!(Overlay::of(false, run.menu.is_open(), stats), Overlay::Menu);
         frame_keys(&mut run, &pressed(KeyCode::F1));

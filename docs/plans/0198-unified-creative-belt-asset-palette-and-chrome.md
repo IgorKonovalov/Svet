@@ -135,7 +135,7 @@ pub enum BeltVisualMode {
 | phase | owner | state |
 |---|---|---|
 | 1: Pixel-card `HudOverlay`, cursor tracking & unified 9-slot belt | dev | done (2026-12-26) |
-| 2: Pointer-driven Unified Asset Palette with drag-and-drop | dev | not started |
+| 2: Pointer-driven Unified Asset Palette with drag-and-drop | dev | done (2026-12-26) |
 | 3: Free-Fly `Tab` Settings Drawer & lavapipe HUD goldens | dev | not started |
 | 4: Protocol-driven 9-slot visual belt & drag-and-drop in `svet-editor` | dev | not started |
 | 5: Owner Linux window check in `flythrough` and `svet-editor` | human | not started |
@@ -144,6 +144,7 @@ pub enum BeltVisualMode {
 ### Notes
 
 - Phase 1: registered `HudOverlay::set_drag_sprite` in `crates/svet-render/src/settings.rs` (`NOT_SETTINGS`), listed `drag_tile`/`drag_origin`/`BORDER_SHIFT`/`MAX_TILES` in `crates/svet-render/src/layout_tests.rs`, extended `color_name` in `crates/svet-runtime/src/inspect/session.rs` and `apps/flythrough/tests/cpu/inspect.rs` for `Cyan`/`Green`/`Slate`, and updated `hud_live_tests`/`menu.rs` shortcut assertions for retired digits `1`/`4`/`6`. `shell.rs` shrunk to 1,136 lines (< 1,200).
+- Phase 2: added `apps/flythrough/src/hud/menu/palette.rs` for the `Cursor::Free` Unified Asset Palette (`B` / `` ` ``) replacing `PageId::Entities` and `PageId::Structures`; kept `ACTIONS` labels `"choose an entity"` and `"choose a structure"` for `svet-inspect`/`svet-editor` compatibility; removed `KeyCode::KeyB` from `FORMER_KEYS` in `run/menu_tests.rs` and updated `tests/cpu/menu.rs` `MouseLook` route assertion to paused-while-open.
 
 ### Close triggers
 

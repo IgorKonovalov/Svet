@@ -392,7 +392,7 @@ fn menu_over_the_carved_view() {
 #[test]
 fn the_belt_and_the_chooser_over_the_carved_view() {
     use flythrough::entities::{self, belt, library};
-    use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
+    use flythrough::hud::menu::{Menu, Panel, RunView, place};
     let table =
         flythrough::entities::library::with_entity_materials(&flythrough::showcase_materials());
     let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
@@ -410,7 +410,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     let grid = ((WIDTH / CELL) as usize, (HEIGHT / CELL) as usize);
 
     let mut menu = Menu::default();
-    menu.open_at(PageId::Entities);
+    menu.open_entities(0);
     let (mut page, mut page_colors) = (String::new(), Vec::new());
     let mut page_paint = belt::Paint::default();
     menu.write_with(
@@ -489,7 +489,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
 #[test]
 fn the_structures_chooser() {
     use flythrough::entities::{self, belt, library};
-    use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
+    use flythrough::hud::menu::{Menu, Panel, RunView, place};
     use flythrough::structures as st;
     let base = flythrough::entities::library::with_entity_materials(&flythrough::cave_materials());
     let mut table = base.clone();
@@ -514,7 +514,7 @@ fn the_structures_chooser() {
     let grid = ((WIDTH / CELL) as usize, (HEIGHT / CELL) as usize);
 
     let mut menu = Menu::default();
-    menu.open_at(PageId::Structures);
+    menu.open_structures(0);
     let (mut page, mut page_colors) = (String::new(), Vec::new());
     let mut page_paint = belt::Paint::default();
     menu.write_with(

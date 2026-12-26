@@ -254,7 +254,7 @@ fn the_overlay_is_chosen_by_tester_menu_and_stats() {
 /// to the remove key of the entities; `F3` to the profiler's freeze; `2`, `3`, `5`, `7`, `8` and `R` to the belt's
 /// placement mode and turn; `F` to the structures' snap; `E` places only in the mode).
 // keys:typed-begin
-const FORMER_KEYS: [KeyCode; 35] = [
+const FORMER_KEYS: [KeyCode; 34] = [
     KeyCode::PageDown,
     KeyCode::Home,
     KeyCode::PageUp,
@@ -278,7 +278,6 @@ const FORMER_KEYS: [KeyCode; 35] = [
     KeyCode::Backslash,
     KeyCode::KeyL,
     KeyCode::KeyI,
-    KeyCode::KeyB,
     KeyCode::KeyK,
     KeyCode::F11,
     KeyCode::F12,
@@ -398,8 +397,8 @@ fn a_shortcut_still_acts_and_shows() {
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
     assert_eq!(
         run.menu.page(),
-        Some(PageId::Entities),
-        "` opens the entities page"
+        Some(PageId::Palette),
+        "` opens the unified asset palette"
     );
     frame_keys(&mut run, &pressed(KeyCode::Escape));
     assert!(!run.menu.is_open(), "Esc closes it");

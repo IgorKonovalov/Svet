@@ -107,7 +107,11 @@ fn the_belt_holds_a_structure() {
         frame_keys(&mut run, &pressed(KeyCode::ArrowDown));
     }
     frame_keys(&mut run, &pressed(KeyCode::Enter));
-    assert_eq!(run.menu.page(), Some(PageId::Structures));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
+    assert_eq!(
+        run.menu.palette.tab,
+        crate::hud::menu::PaletteTab::Structures
+    );
     assert!(!run.modes.walkers.belt.on, "the menu ends the mode");
     let row = |run: &Run| run.menu.selected_row(&run.modes, &run.run_view());
     assert!(matches!(row(&run), Some(Row::Item(Item::Structure(j))) if j == chapel));
@@ -122,7 +126,7 @@ fn the_belt_holds_a_structure() {
             Some(Item::Structure(castle))
         )
     );
-    assert_eq!(run.menu.page(), Some(PageId::Structures));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     assert_eq!(
         notice(&run),
         Some("slot 7 castle, slot 5 emissive voxel lamp")
@@ -139,18 +143,28 @@ fn the_belt_holds_a_structure() {
     assert!(run.modes.walkers.frame.is_some());
 
     run.act(crate::toggles::Act::StructurePicker);
-    assert_eq!(run.menu.page(), Some(PageId::Structures));
-    frame_keys(&mut run, &pressed(KeyCode::Backquote));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
+    assert_eq!(
+        run.menu.palette.tab,
+        crate::hud::menu::PaletteTab::Structures
+    );
+    frame_keys(&mut run, &pressed(KeyCode::Enter));
     assert!(!run.menu.is_open());
     assert_eq!(run.modes.walkers.belt.structure(), Some(chapel));
     assert!(run.modes.walkers.belt.on);
 
     run.act(crate::toggles::Act::Picker);
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
+    assert_eq!(run.menu.palette.tab, crate::hud::menu::PaletteTab::All);
     let rows = run.menu.rows(&run.modes, &run.run_view());
     assert!(
-        rows.iter().all(|r| matches!(r, Row::Item(Item::Entity(_)))),
-        "{rows:?}"
+        rows.iter().any(|r| matches!(r, Row::Item(Item::Entity(_))))
+            && rows
+                .iter()
+                .any(|r| matches!(r, Row::Item(Item::Structure(_))))
+            && rows.iter().any(|r| matches!(r, Row::Item(Item::Light(_))))
+            && rows.iter().any(|r| matches!(r, Row::Item(Item::Prop(_)))),
+        "All tab lists entities, structures, lights and props: {rows:?}"
     );
 }
 

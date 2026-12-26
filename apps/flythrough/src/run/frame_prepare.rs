@@ -119,6 +119,8 @@ impl Run {
             };
             if let Some(gfx) = self.gfx.as_mut() {
                 gfx.hud.set_scale(scale);
+                gfx.hud
+                    .set_drag_sprite(self.menu.drag_sprite(&self.modes, scale));
                 for (i, rgba) in self.modes.walkers.icons.uploads() {
                     gfx.hud.set_tile(i, &rgba);
                 }
@@ -128,10 +130,15 @@ impl Run {
                 Overlay::Menu => {
                     self.write_menu();
                     let backdrop = self.place_menu(gpu.size);
-                    let _belt = self.chooser_belt(gpu.size);
+                    let palette_open = self.chooser_belt(gpu.size).is_some();
                     if let Some(gfx) = self.gfx.as_mut() {
                         let h = &self.hud;
-                        let paint = h.paint.with(std::slice::from_ref(&backdrop));
+                        let backdrops = if palette_open {
+                            &[][..]
+                        } else {
+                            std::slice::from_ref(&backdrop)
+                        };
+                        let paint = h.paint.with(backdrops);
                         gfx.hud
                             .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
                         gfx.hud.set_samples(&[], 0.0);
