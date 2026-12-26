@@ -47,6 +47,7 @@ missing_docs = "deny"
 rust_2018_idioms = { level = "warn", priority = -1 }
 
 [workspace.lints.clippy]
+allow_attributes_without_reason = "deny"
 dbg_macro = "deny"
 too_many_lines = "deny"
 todo = "warn"

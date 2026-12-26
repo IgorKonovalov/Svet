@@ -277,7 +277,10 @@ pub fn lay<S: WorldSource>(
 /// otherwise no node whose subtree box misses the box's columns, nor any node under it.
 /// Inside `bounds` its voxels equal [`lay`]'s: a node left out fills no column in the box,
 /// and every node kept is laid on the same ancestors and the same grounds.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "clipped drape placement takes cut, pose, bounds, reader and ground predicate"
+)]
 pub fn lay_in<S: WorldSource>(
     drape: &Drape,
     cut: &Cut,

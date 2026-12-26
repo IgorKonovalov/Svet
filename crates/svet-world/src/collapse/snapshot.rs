@@ -83,7 +83,10 @@ impl Snapshot {
     /// voxel outside the region is free when it is air, `LIQUID`, or `yields` says it yields
     /// (no voxel does when `yields` is `None`). Fails with the chunk of the first non-resident
     /// voxel reached.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "column gap scan takes reader, predicates and optional yield state apart"
+    )]
     pub(super) fn gap_below(
         &self,
         reader: &mut ChunkReader<'_>,

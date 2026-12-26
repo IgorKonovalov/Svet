@@ -183,11 +183,11 @@ jobs:
       # `svet-world` alone, without the `test-support` that the workspace run unifies on: its
       # `compile_fail` doctest (a chunk-store insert outside the feature, E0624) holds only so.
       - run: cargo test --doc -p svet-world
-      # The render crate's API docs build without a warning (a link to a private or missing
-      # item fails), so their count cannot grow.
-      - name: svet-render's docs
+      # Every engine library crate's API docs build without a warning (a link to a private or
+      # missing item fails), so broken intra-doc links cannot enter `crates/*`.
+      - name: Engine crates' docs
         if: runner.os == 'Linux'
-        run: cargo doc -p svet-render --no-deps
+        run: cargo doc --no-deps -p svet-app -p svet-assets -p svet-audio -p svet-dst -p svet-entity -p svet-net -p svet-physics -p svet-render -p svet-runtime -p svet-script-wasm -p svet-sim -p svet-world
         env:
           RUSTDOCFLAGS: -D warnings
       # One clippy pass over every target: the fly-through's `wasm`, `profiler` and
