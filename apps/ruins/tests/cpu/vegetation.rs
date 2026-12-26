@@ -1062,7 +1062,7 @@ fn ruins_3d_box_hashes_match_baseline() {
     assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
     assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");
     assert_eq!(got[4], 0x726b0a11f176e0fe, "column hash");
-    assert_eq!(got[5], 0xc28455b88297602f, "coarse_chunk hash");
+    assert_eq!(got[5], 0x685a07ef70744214, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));

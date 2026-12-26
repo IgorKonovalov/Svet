@@ -55,21 +55,21 @@ fn footing_item(prefab: Prefab, ax: i32, ay: i32, weight: u16, footing: u8) -> I
 }
 
 /// Grows one gnarled windswept Colorado pinyon pine variant (`43-62` voxels tall): strongly
-/// leaning sinuous `bark` trunk with low co-dominant fork, bare dead stub, branch collars and
-/// asymmetric wind-sheared ascending limbs carrying compact bristling `pine` needle tufts
-/// (`grow_pine_scaffold` + `Tips::Tufts`, Plan 0188).
+/// leaning sinuous `bark` trunk dividing into diverging crooked ascending leaders, bare dead
+/// stub, branch collars and asymmetric wind-sheared ascending boughs carrying plump 3D
+/// upturned `pine` needle tufts (`grow_pine_scaffold` + `Tips::Tufts`, Plan 0188).
 pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ PINYON_SALT ^ variant as u64);
     let h = |k: i32| hash3(s, [k, 0, 0]);
     let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
 
-    let height = (39 + (variant as i32 * 4) + pick(0, 0, 3)) as u32;
-    let crown_start = pick(1, 16, 19) as u32;
-    let base_radius = pick(2, 15, 19) as u32;
-    let lean_mag = pick(3, 7, 12);
+    let height = (36 + (variant as i32 * 4) + pick(0, 0, 3)) as u32;
+    let crown_start = pick(1, 15, 18) as u32;
+    let base_radius = pick(2, 16, 20) as u32;
+    let lean_mag = pick(3, 14, 20);
     let d = dir16(h(4));
     let lean = [d[0] * lean_mag / 1000, d[1] * lean_mag / 1000];
-    let limbs = (7 + (variant % 3)) as u32;
+    let limbs = (5 + (variant % 3)) as u32;
 
     let cfg = PineScaffoldSettings {
         root: [0, 0, 0],
@@ -78,12 +78,12 @@ pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
         base_radius,
         limbs,
         dead_stubs: 1,
-        trunk_crook: 3,
+        trunk_crook: 7,
         lean,
-        wind_bias_q8: 156,
-        base_pitch_q8: 36,
-        top_pitch_q8: 132,
-        profile_exp_q8: 124,
+        wind_bias_q8: 184,
+        base_pitch_q8: 52,
+        top_pitch_q8: 144,
+        profile_exp_q8: 116,
         forks: 1,
         fork_leader: true,
         base_straight: u32::from(TREE_FOOTING) + 2,
@@ -94,8 +94,8 @@ pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
     let tips = Tips::Tufts(PineTufts {
         seed: s,
         radius_xy: 3,
-        thickness_z: 3,
-        roughness: 84,
+        thickness_z: 4,
+        roughness: 96,
         min_z: (crown_start - 1) as i32,
         palette: [rows.pine, rows.pine, rows.pine],
     });

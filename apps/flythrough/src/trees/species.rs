@@ -364,32 +364,33 @@ pub const GIANT_BROADLEAF: Row = Row {
     weight: 1,
 };
 
-/// A monumental old-growth giant conifer / Ponderosa-Douglas giant of 42 to 58 m: rugged red-
-/// brown trunk clear to ~34% height with snapped lower dead bark stubs, co-dominant upper fork,
-/// heavy crooked scaffold limbs and shaggy billowing pine-needle tuft clouds.
+/// A monumental old-growth giant conifer / Ponderosa giant of 42 to 58 m: rugged red-brown
+/// trunk clear to ~34% height with snapped lower dead bark stubs, noticeable mid-crown S-bend
+/// dividing into diverging crooked ascending leaders, fewer heavy ascending scaffold boughs and
+/// plump 3D billowing multi-puff pine-needle clouds enveloping the upper crown.
 pub const GIANT_CONIFER: Row = Row {
     name: "giant conifer",
     class: Class::Giant,
     form: Form::PineScaffold(PineSpec {
-        dead_stubs: 4,
-        trunk_crook: 7,
+        dead_stubs: 3,
+        trunk_crook: 30,
         wind_bias_q8: 0,
-        base_pitch_q8: 16,
-        top_pitch_q8: 168,
-        profile_exp_q8: 152,
-        forks: 2,
+        base_pitch_q8: 34,
+        top_pitch_q8: 136,
+        profile_exp_q8: 172,
+        forks: 3,
         fork_leader: true,
         pipe_tip: FIXED_ONE,
-        tuft_radius_xy: 11,
-        tuft_thickness_z: 8,
-        tuft_roughness: 104,
+        tuft_radius_xy: 10,
+        tuft_thickness_z: 11,
+        tuft_roughness: 112,
     }),
     height: (420, 575),
-    radius: (72, 98),
-    parts: (28, 36),
-    crown_from: 78,
+    radius: (92, 118),
+    parts: (18, 22),
+    crown_from: 80,
     core: 0,
-    lean: 3,
+    lean: 7,
     tropism: (0, 0),
     cap: (11, 15),
     scaffold: NO_COLONIZE,
@@ -412,31 +413,31 @@ pub const GIANT_CONIFER: Row = Row {
 };
 
 /// A mature Ponderosa / Scots pine of 13 to 19.5 m: self-pruned furrowed red-brown lower trunk
-/// with snapped dead stubs, sinuous forked upper leader, gnarled crooked ascending limbs and
-/// billowing layered upturned pine-needle clouds.
+/// with snapped dead stubs, sinuous upper trunk dividing into diverging crooked ascending
+/// leaders, strong diagonal ascending boughs and plump 3D billowing pine-needle clouds.
 pub const TALL_PINE: Row = Row {
     name: "scots pine",
     class: Class::Tall,
     form: Form::PineScaffold(PineSpec {
         dead_stubs: 3,
-        trunk_crook: 3,
+        trunk_crook: 14,
         wind_bias_q8: 0,
-        base_pitch_q8: 28,
-        top_pitch_q8: 164,
-        profile_exp_q8: 140,
+        base_pitch_q8: 38,
+        top_pitch_q8: 134,
+        profile_exp_q8: 164,
         forks: 2,
         fork_leader: true,
         pipe_tip: FIXED_HALF,
-        tuft_radius_xy: 6,
-        tuft_thickness_z: 4,
-        tuft_roughness: 92,
+        tuft_radius_xy: 5,
+        tuft_thickness_z: 6,
+        tuft_roughness: 104,
     }),
     height: (130, 195),
-    radius: (40, 58),
-    parts: (18, 24),
-    crown_from: 102,
+    radius: (36, 52),
+    parts: (9, 13),
+    crown_from: 88,
     core: 0,
-    lean: 7,
+    lean: 9,
     tropism: (0, 0),
     cap: (4, 6),
     scaffold: NO_COLONIZE,
@@ -503,31 +504,31 @@ pub const SLIM_PINE: Row = Row {
 };
 
 /// A gnarled windswept alpine / bristlecone scrub pine of 7.2 to 11.2 m: twisting wind-bent
-/// forked trunk, dead weathered windward wood, asymmetric leeward ascending limbs and dense
-/// compact upturned sage-olive needle clusters.
+/// multi-leader trunk, dead weathered windward wood, asymmetric leeward ascending boughs and
+/// plump 3D upturned sage-olive needle clusters.
 pub const SCRUB_PINE: Row = Row {
     name: "scrub pine",
     class: Class::Tall,
     form: Form::PineScaffold(PineSpec {
         dead_stubs: 2,
-        trunk_crook: 5,
-        wind_bias_q8: 184,
+        trunk_crook: 11,
+        wind_bias_q8: 196,
         base_pitch_q8: 44,
-        top_pitch_q8: 140,
-        profile_exp_q8: 112,
+        top_pitch_q8: 132,
+        profile_exp_q8: 128,
         forks: 2,
         fork_leader: true,
         pipe_tip: FIXED_HALF,
-        tuft_radius_xy: 5,
-        tuft_thickness_z: 4,
-        tuft_roughness: 92,
+        tuft_radius_xy: 4,
+        tuft_thickness_z: 5,
+        tuft_roughness: 104,
     }),
     height: (72, 112),
-    radius: (28, 42),
-    parts: (14, 19),
-    crown_from: 74,
+    radius: (24, 35),
+    parts: (7, 9),
+    crown_from: 70,
     core: 0,
-    lean: 24,
+    lean: 26,
     tropism: (0, 0),
     cap: (4, 6),
     scaffold: NO_COLONIZE,
@@ -977,7 +978,7 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> (
         } else {
             d.lean
         };
-        let top_pad = spec.tuft_thickness_z + (d.radius / 14).max(2);
+        let top_pad = spec.tuft_thickness_z + (d.radius / 12).max(2);
         let cfg = PineScaffoldSettings {
             root: [0, 0, 0],
             height: d.height.saturating_sub(top_pad),

@@ -50,6 +50,7 @@ pub mod conifer;
 pub mod crowns;
 mod detail;
 pub mod envelopes;
+mod pine;
 pub mod sparse;
 
 pub use conifer::{ConiferSettings, PineScaffoldSettings};

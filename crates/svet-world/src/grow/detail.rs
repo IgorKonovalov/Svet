@@ -108,6 +108,37 @@ fn noise2d_q8(seed: u64, x: i32, y: i32) -> i64 {
     a + (b - a) * fy / 2
 }
 
+/// Picks a volumetric 3-shade pine-needle color (`[mid, bright_sun_tip, dark_shade_underside]`)
+/// across a plump 3D tuft column `z_lo..=z_hi` so thick billowing clouds read with sunlit
+/// upper domes, rich mid-green volume and deep shaded undersides from side and ground views.
+fn pick_tuft_shade(
+    shade_seed: u64,
+    w: [i32; 3],
+    z: i32,
+    z_lo: i32,
+    z_hi: i32,
+    outer_q8: i32,
+    palette: [MaterialId; 3],
+) -> MaterialId {
+    let span = (z_hi - z_lo).max(1);
+    let rel_q8 = (z - z_lo) * 256 / span;
+    let j = (hash3(shade_seed, w) & 15) as i32;
+    let top_sun = (z == z_hi && (outer_q8 >= 144 || j < 8))
+        || (span >= 3 && rel_q8 >= 184 && (outer_q8 >= 152 || j < 6));
+    let low_shade = (z == z_lo && z_hi > z_lo && (outer_q8 <= 228 || j < 11))
+        || (span >= 3 && rel_q8 <= 76 && (outer_q8 <= 200 || j < 8));
+    if top_sun {
+        palette[1]
+    } else if low_shade {
+        palette[2]
+    } else if rel_q8 >= 148 && j < 3 {
+        palette[1]
+    } else if rel_q8 <= 108 && j >= 13 {
+        palette[2]
+    } else {
+        palette[0]
+    }
+}
 /// Picks a volumetric needle shade from `[mid, bright_sun_tip, dark_shade_underside]` for
 /// local voxel `(x, y, z)` within column span `z_lo..=z_hi`.
 fn pick_needle_shade(
@@ -199,6 +230,7 @@ fn extrude_columns_3d(
     tip: [i32; 3],
     shade_seed: u64,
     palette: [MaterialId; 3],
+    volumetric_tuft: bool,
     sc: &mut PadScratch,
 ) -> PadStamp {
     let mut b_lo = [0i32; 2];
@@ -229,7 +261,7 @@ fn extrude_columns_3d(
     }
 
     let uniform_mat = (palette[0] == palette[1] && palette[0] == palette[2]).then_some(palette[0]);
-    let mut voxels = Vec::with_capacity(sc.col_spans.len() * 3);
+    let mut voxels = Vec::with_capacity(sc.col_spans.len() * 4);
     let mut w_lo = [i32::MAX; 3];
     let mut w_hi = [i32::MIN; 3];
 
@@ -247,6 +279,9 @@ fn extrude_columns_3d(
             let w = [wx, wy, tip[2] + z];
             let mat = match uniform_mat {
                 Some(m) => m,
+                None if volumetric_tuft => {
+                    pick_tuft_shade(shade_seed, w, z, z_lo, z_hi, outer_q8, palette)
+                }
                 None => pick_needle_shade(shade_seed, w, z, z_lo, z_hi, outer_q8, palette),
             };
             voxels.push((w, mat));
@@ -377,11 +412,13 @@ pub(super) fn build_needle_pad(
         }
     }
 
-    extrude_columns_3d(tip, shade_seed, pads.palette, sc)
+    extrude_columns_3d(tip, shade_seed, pads.palette, false, sc)
 }
 
-/// Builds a 6-connected billowing upturned pine-needle tuft cloud centred over `tip` (flattish
-/// shaded underside, ruffled spiky upturned top dome in mid/sunlit needle shades).
+/// Builds a 6-connected plump 3D billowing multi-puff pine-needle cloud centred on `tip` and
+/// reaching diagonally upward along incoming shoot vector `d`: `3..=4` overlapping offset 3D
+/// ellipsoid sub-puffs with rounded shaded undersides, scalloped lobes and bristling upturned
+/// sunlit candle crests, never a flat horizontal disc.
 pub(super) fn build_pine_tuft(
     tip: [i32; 3],
     d: [i64; 3],
@@ -389,76 +426,161 @@ pub(super) fn build_pine_tuft(
     tufts: PineTufts,
     sc: &mut PadScratch,
 ) -> PadStamp {
+    struct SubPuff {
+        along_fp: i64,
+        across_fp: i64,
+        pz: i32,
+        rxy_fp: i64,
+        belly_fp: i64,
+        dome_fp: i64,
+    }
+
+    let noise_seed = mix64(tufts.seed ^ TUFT_NOISE_SALT ^ u64::from(tip_index));
+    let shade_seed = mix64(tufts.seed ^ TUFT_SHADE_SALT ^ u64::from(tip_index));
     let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
-    let (ux, uy) = if len_xy == 0 {
-        (FIXED_ONE, 0)
+    let (ux, uy, climb_q8) = if len_xy == 0 {
+        let dir = super::conifer::dir256((noise_seed & 0xFF) as i32);
+        (dir[0] * FIXED_ONE / 4096, dir[1] * FIXED_ONE / 4096, 208i64)
     } else {
-        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy)
+        let c = (d[2].max(0) * 168 / len_xy).clamp(72, 224);
+        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy, c)
     };
 
     let r_xy = i64::from(tufts.radius_xy.max(1));
-    let r_along_fp = r_xy * FIXED_ONE;
-    let r_across_fp = (r_xy * 88 / 100).max(1) * FIXED_ONE;
+    let r_fp = r_xy * FIXED_ONE;
+    let thick = i64::from(tufts.thickness_z.max(1));
     let rough = i64::from(tufts.roughness);
-    let half_xy = (r_xy + (r_xy * rough / 256) + 2) as i32;
-    let noise_seed = mix64(tufts.seed ^ TUFT_NOISE_SALT ^ u64::from(tip_index));
-    let shade_seed = mix64(tufts.seed ^ TUFT_SHADE_SALT ^ u64::from(tip_index));
-    let thick = tufts.thickness_z.max(1) as i32;
+    let min_z_rel = if tufts.min_z == i32::MIN {
+        i32::MIN
+    } else {
+        (tufts.min_z - tip[2]).min(0)
+    };
 
+    // Build 1 puff for tiny `r_xy == 1`, 3 billowing 3D puffs for compact pinyons (`r_xy <= 3`),
+    // or 4 overlapping 3D cumulus puffs for mature/giant pines with `rz ~ 0.72..0.82 * rxy`
+    // (plump volumetric pine-needle clouds: never 3:1 flat pancakes, never tall vertical eggs).
+    let jx = (((noise_seed >> 8) & 31) as i64 - 15) * r_fp / 144;
+    let jy = (((noise_seed >> 16) & 31) as i64 - 15) * r_fp / 144;
+    let side_flip = if ((noise_seed >> 24) & 1) == 0 {
+        1i64
+    } else {
+        -1i64
+    };
+    let belly_base = (thick * 34 * FIXED_ONE / 100).max(if thick >= 3 { FIXED_ONE } else { 0 });
+    let dome_base = (thick * 66 * FIXED_ONE / 100).max(FIXED_ONE);
+    let lift1 = ((thick * climb_q8 / 760).max(1)) as i32;
+    let lift2 = ((thick * (climb_q8 + 40) / 600).max(1)) as i32;
+    let lift3 = ((thick * (climb_q8 + 80) / 480).max(2)) as i32;
+
+    let mut puffs: [SubPuff; 4] = [
+        SubPuff {
+            along_fp: 0,
+            across_fp: 0,
+            pz: 0,
+            rxy_fp: if r_xy <= 2 {
+                r_fp
+            } else {
+                (r_fp * 78 / 100).max(2 * FIXED_ONE)
+            },
+            belly_fp: belly_base,
+            dome_fp: dome_base,
+        },
+        SubPuff {
+            along_fp: r_fp * 36 / 100 + jx / 2,
+            across_fp: -side_flip * (r_fp * 32 / 100) + jy / 2,
+            pz: lift1,
+            rxy_fp: (r_fp * 72 / 100).max(2 * FIXED_ONE),
+            belly_fp: (belly_base * 88 / 100).max(FIXED_ONE / 2),
+            dome_fp: (dome_base * 92 / 100).max(FIXED_ONE),
+        },
+        SubPuff {
+            along_fp: r_fp * 38 / 100 - jx / 2,
+            across_fp: side_flip * (r_fp * 32 / 100) - jy / 2,
+            pz: lift2,
+            rxy_fp: (r_fp * 70 / 100).max(2 * FIXED_ONE),
+            belly_fp: (belly_base * 85 / 100).max(FIXED_ONE / 2),
+            dome_fp: (dome_base * 94 / 100).max(FIXED_ONE),
+        },
+        SubPuff {
+            along_fp: r_fp * 18 / 100 + jy / 2,
+            across_fp: side_flip * (r_fp * 12 / 100) + jx / 2,
+            pz: lift3,
+            rxy_fp: (r_fp * 62 / 100).max(2 * FIXED_ONE),
+            belly_fp: (belly_base * 76 / 100).max(FIXED_ONE / 2),
+            dome_fp: (dome_base * 92 / 100).max(FIXED_ONE),
+        },
+    ];
+    let n_puffs = if r_xy <= 1 {
+        puffs[0].rxy_fp = r_fp;
+        1usize
+    } else if r_xy <= 3 {
+        3usize
+    } else {
+        4usize
+    };
+
+    let half_xy = (r_xy * 7 / 5 + (r_xy * rough / 256) + 2) as i32;
     sc.col_spans.clear();
     for dy in -half_xy..=half_xy {
         for dx in -half_xy..=half_xy {
-            let rx = i64::from(dx);
-            let ry = i64::from(dy);
-            let along = rx * ux + ry * uy;
-            let across = -rx * uy + ry * ux;
+            let along = i64::from(dx) * ux + i64::from(dy) * uy;
+            let across = -i64::from(dx) * uy + i64::from(dy) * ux;
             let origin = dx == 0 && dy == 0;
+            let n_val = noise2d_q8(noise_seed, dx, dy) * rough / 256;
 
-            let na = (along * 16 / r_along_fp.max(1)).clamp(-4096, 4096);
-            let nb = (across * 16 / r_across_fp.max(1)).clamp(-4096, 4096);
-            let dist2_q8 = na * na + nb * nb;
-            if !origin && dist2_q8 > 256 + rough + 32 {
+            let mut col_zlo = i32::MAX;
+            let mut col_zhi = i32::MIN;
+            let mut best_d2 = 256i64;
+
+            for puff in &puffs[..n_puffs] {
+                let da = (along - puff.along_fp) * 16 / puff.rxy_fp.max(1);
+                let db = (across - puff.across_fp) * 16 / puff.rxy_fp.max(1);
+                if da.abs() > 32 || db.abs() > 32 {
+                    continue;
+                }
+                let dist2_q8 = da * da + db * db;
+                let eff_d2 = (dist2_q8 - n_val).max(0);
+                if !(origin && puff.pz == 0) && eff_d2 > 256 {
+                    continue;
+                }
+                let clamped_d2 = eff_d2.clamp(0, 256);
+                best_d2 = best_d2.min(clamped_d2);
+                // Exact integer ellipsoid profile `sqrt(1 - r^2)` in Q8 (`0..=256`) so sides
+                // stay plump and rounded in 3D rather than flattening into a thin disc.
+                let profile_q8 = isqrt(((256 - clamped_d2) * 256) as u128) as i64;
+                let down = ((puff.belly_fp * profile_q8) / (256 * FIXED_ONE)) as i32;
+                let up = ((puff.dome_fp * profile_q8 + 128 * FIXED_ONE) / (256 * FIXED_ONE)) as i32;
+                col_zlo = col_zlo.min(puff.pz - down);
+                col_zhi = col_zhi.max(puff.pz + up.max(0));
+            }
+
+            if col_zlo > col_zhi {
                 continue;
             }
-            let inside = if origin || dist2_q8 <= (256 - rough).max(0) {
-                true
-            } else {
-                let n = noise2d_q8(noise_seed, dx, dy) * rough / 256;
-                dist2_q8 <= 256 + n
-            };
-            if !inside {
-                continue;
-            }
-
-            let frac = dist2_q8.clamp(0, 256) as i32;
-            // Flattish bottom perched gently on upturned twigs (`0` at core, `+1` at rim).
-            let mut z_lo = if frac > 176 && thick >= 3 { 1 } else { 0 };
-            // Billowing domed top with spiky bristling upturned pine-needle shoot bumps.
-            let dome = ((thick - 1) * (256 - frac * 176 / 256) / 256).max(0);
-            let h_top = hash3(shade_seed, [tip[0] + dx, tip[1] + dy, tip[2]]);
-            let bristle = if thick >= 2 && frac < 208 {
+            // Spiky upturned pine-needle shoot bristles across the multi-domed crown top.
+            if thick >= 2 && best_d2 < 216 {
+                let h_top = hash3(shade_seed, [tip[0] + dx, tip[1] + dy, tip[2]]);
                 let b = (h_top & 7) as i32;
                 if b < 2 {
-                    1
-                } else if b == 7 && dome > z_lo {
-                    -1
-                } else {
-                    0
+                    col_zhi += 1 + i32::from(thick >= 8 && b == 0 && best_d2 < 128);
+                } else if b == 7 && col_zhi > col_zlo + 1 {
+                    col_zhi -= 1;
                 }
-            } else {
-                0
-            };
-            let mut z_hi = (z_lo + dome + bristle).clamp(z_lo, thick);
-            if origin {
-                z_lo = z_lo.min(0);
-                z_hi = z_hi.max(0);
             }
-            let outer_q8 = (frac + if z_hi >= thick - 1 { 64 } else { 0 }).clamp(0, 256);
-            sc.col_spans.push((dx, dy, z_lo, z_hi, outer_q8));
+            if origin {
+                col_zlo = col_zlo.min(0);
+                col_zhi = col_zhi.max(0);
+            }
+            if col_zhi < min_z_rel {
+                continue;
+            }
+            col_zlo = col_zlo.max(min_z_rel);
+            let outer_q8 = (best_d2 as i32 + if col_zhi > lift1 { 56 } else { 0 }).clamp(0, 256);
+            sc.col_spans.push((dx, dy, col_zlo, col_zhi, outer_q8));
         }
     }
 
-    extrude_columns_3d(tip, shade_seed, tufts.palette, sc)
+    extrude_columns_3d(tip, shade_seed, tufts.palette, true, sc)
 }
 
 /// Identifies the monopodial leader chain from the root (`0`) up to the highest-Z node so
@@ -560,11 +682,11 @@ pub(super) fn stamp_needle_pads(
     }
 }
 
-/// Stamps billowing [`PineTufts`] at live scaffold tips and outer sub-limb nodes strictly at
-/// or above `root_z + tufts.min_z`. Inner limbs emerging directly from the trunk stay exposed
-/// crooked bark (like mature Ponderosa / Scots / bristlecone pines), while outer sub-limbs and
-/// candelabra tips carry lush overlapping billowing needle clouds, leaving lower dead stubs
-/// strictly bare bark.
+/// Stamps billowing 3D [`PineTufts`] at live scaffold tips, outer sub-limb nodes and upper-
+/// crown leaders strictly at or above `root_z + tufts.min_z`. Lower/mid-crown trunks and inner
+/// scaffold limbs emerging from the trunk remain visibly exposed warm crooked bark (`ref-2`),
+/// while dense overlapping upper clouds completely envelop the upper third of the leaders and
+/// lower dead stubs stay strictly bare bark.
 pub(super) fn stamp_pine_tufts(
     skel: &Skeleton,
     kids: &[u32],
@@ -573,7 +695,15 @@ pub(super) fn stamp_pine_tufts(
 ) {
     let mut sc = PadScratch::default();
     let root_z = skel.nodes.first().map_or(0, |n| voxel_of(n.pos)[2]);
-    let min_world_z = root_z.saturating_add(tufts.min_z);
+    let min_world_z = if tufts.min_z == i32::MIN {
+        i32::MIN
+    } else {
+        root_z.saturating_add(tufts.min_z)
+    };
+    let world_tufts = PineTufts {
+        min_z: min_world_z,
+        ..tufts
+    };
     let is_trunk = trunk_nodes(skel);
     let is_leader = leader_nodes(skel);
     let max_z = skel
@@ -582,10 +712,13 @@ pub(super) fn stamp_pine_tufts(
         .map(|n| voxel_of(n.pos)[2])
         .max()
         .unwrap_or(root_z);
-    let upper_veil_z = min_world_z + (max_z - min_world_z).max(0) * 45 / 100;
+    let crown_floor = min_world_z.max(root_z);
+    let crown_h = (max_z - crown_floor).max(0);
+    let upper_veil_z = crown_floor + crown_h * 30 / 100;
+    let leader_veil_z = crown_floor + crown_h * 42 / 100;
     let r_xy = i64::from(tufts.radius_xy.max(1));
     let coat_min_d2 = i128::from((r_xy * 3 / 4).max(3) * FIXED_ONE).pow(2);
-    let mid_min_d2 = i128::from((r_xy * 2).max(8) * FIXED_ONE).pow(2);
+    let mid_min_d2 = i128::from((r_xy * 2).max(7) * FIXED_ONE).pow(2);
 
     for (i, (node, &k)) in skel.nodes.iter().zip(kids).enumerate() {
         let Some(p) = node.parent else {
@@ -598,23 +731,28 @@ pub(super) fn stamp_pine_tufts(
         let parent = &skel.nodes[p as usize];
         let d = [0, 1, 2].map(|j| node.pos.0[j] - parent.pos.0[j]);
         if k == 0 {
-            out.push(build_pine_tuft(tip, d, i as u32, tufts, &mut sc));
+            out.push(build_pine_tuft(tip, d, i as u32, world_tufts, &mut sc));
             continue;
         }
-        // Keep the main trunk and lower-crown inner scaffold elbows bare crooked bark so warm
-        // sunlit bark limbs weave visibly into the lower crown; in the upper 55% of the live
-        // crown, also veil inner limb junctions with billowing foliage clouds (`ref-2`/`ref-3`).
-        let p_trunk = is_trunk[p as usize] || is_leader[p as usize];
-        if is_trunk[i] || is_leader[i] || (p_trunk && tip[2] < upper_veil_z) {
+        let on_spine = is_trunk[i] || is_leader[i];
+        let p_spine = is_trunk[p as usize] || is_leader[p as usize];
+        // Expose warm crooked lower/mid trunk and inner scaffold bough elbows, while clothing
+        // the upper ~42% of the live crown so zero bare flagpole cuts through the upper crown.
+        if (on_spine && tip[2] < leader_veil_z) || (p_spine && !on_spine && tip[2] < upper_veil_z) {
             continue;
         }
         let seg_d2 = dot(d, d);
-        if seg_d2 < coat_min_d2 {
+        if !on_spine && seg_d2 < coat_min_d2 {
             continue;
         }
-        let coat_tufts = PineTufts {
-            radius_xy: (tufts.radius_xy * 5 / 6).max(2),
-            ..tufts
+        let coat_tufts = if on_spine {
+            world_tufts
+        } else {
+            PineTufts {
+                radius_xy: (tufts.radius_xy * 4 / 5).max(2),
+                thickness_z: (tufts.thickness_z * 4 / 5).max(2),
+                ..world_tufts
+            }
         };
         out.push(build_pine_tuft(
             tip,
@@ -626,7 +764,7 @@ pub(super) fn stamp_pine_tufts(
         if seg_d2 >= mid_min_d2 {
             let mid = [0, 1, 2].map(|j| (parent.pos.0[j] + node.pos.0[j]) / 2);
             let mid_vox = mid.map(|c| c.div_euclid(FIXED_ONE) as i32);
-            if mid_vox[2] >= min_world_z {
+            if mid_vox[2] >= min_world_z && (!on_spine || mid_vox[2] >= leader_veil_z) {
                 out.push(build_pine_tuft(
                     mid_vox,
                     d,
