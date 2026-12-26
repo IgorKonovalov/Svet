@@ -778,3 +778,19 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 - **Parallel `Fsr2::new` pipeline compilation (`4751e6f4`, 2026-12-25):** `Fsr2::new` compiles all
   8 FSR 2 compute pipelines concurrently via `frame::run_jobs`, and `PASSES.len()` dropped `23 -> 19`
   with `sun_half.wgsl` retired.
+
+## Whorled conifer and pine-scaffold table build times ([Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+
+Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, exclusive perf lock,
+post-`sparse.rs`/`detail.rs` tightening, 1-minute load `8.96 -> 8.41`, CPU `82 -> 88 C`,
+`3854 -> 3881 MHz` vs `4683 MHz` peak: loaded/thermal, indicative;
+[`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+
+- **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 80 items, 4 threads):**
+  `1340.4 / 1267.1 / 1291.7 ms`, median **`1,291.66 ms`** (`< 1.5 s` grown library and `< 3.0 s`
+  warm start NFR lines **met**; above Plan 0188's `<= 1.0 s` target under thermal `3.88 GHz` load
+  due to giant-scale 3D `PineTufts` clouds on `giant conifer (x4)` `1,499.5 ms` serial alongside
+  `giant broadleaf (x4)` `1,243.1 ms`, `spruce (x6)` `325.5 ms`, `scots pine (x4)` `238.9 ms`).
+- **`ruins::shared_layers` (`planted::reading::ruins_shared_layers_build_time`, 27 items, 3 cold seeds):**
+  `148.76 / 145.14 / 145.55 ms`, median **`145.55 ms <= 150 ms` (met**, faster than pre-0188
+  `146.17 ms` at `980dc187`).

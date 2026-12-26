@@ -108,9 +108,26 @@ fn noise2d_q8(seed: u64, x: i32, y: i32) -> i64 {
     a + (b - a) * fy / 2
 }
 
+/// Compile-time exact table of `isqrt(((256 - d2) * 256) as u128) as i64` for `d2 in 0..=256`.
+const PROFILE_SQRT_Q8: [i64; 257] = {
+    let mut t = [0i64; 257];
+    let mut d = 0usize;
+    while d <= 256 {
+        let v = (256 - d) * 256;
+        let mut r = 0usize;
+        while (r + 1) * (r + 1) <= v {
+            r += 1;
+        }
+        t[d] = r as i64;
+        d += 1;
+    }
+    t
+};
+
 /// Picks a volumetric 3-shade pine-needle color (`[mid, bright_sun_tip, dark_shade_underside]`)
 /// across a plump 3D tuft column `z_lo..=z_hi` so thick billowing clouds read with sunlit
 /// upper domes, rich mid-green volume and deep shaded undersides from side and ground views.
+#[inline]
 fn pick_tuft_shade(
     shade_seed: u64,
     w: [i32; 3],
@@ -122,6 +139,24 @@ fn pick_tuft_shade(
 ) -> MaterialId {
     let span = (z_hi - z_lo).max(1);
     let rel_q8 = (z - z_lo) * 256 / span;
+    if (z == z_hi && outer_q8 >= 144) || (span >= 3 && rel_q8 >= 184 && outer_q8 >= 152) {
+        return palette[1];
+    }
+    let top_possible = z == z_hi || (span >= 3 && rel_q8 >= 184);
+    if !top_possible {
+        if (z == z_lo && z_hi > z_lo && outer_q8 <= 228)
+            || (span >= 3 && rel_q8 <= 76 && outer_q8 <= 200)
+        {
+            return palette[2];
+        }
+        if !(z == z_lo && z_hi > z_lo)
+            && !(span >= 3 && rel_q8 <= 76)
+            && rel_q8 > 108
+            && rel_q8 < 148
+        {
+            return palette[0];
+        }
+    }
     let j = (hash3(shade_seed, w) & 15) as i32;
     let top_sun = (z == z_hi && (outer_q8 >= 144 || j < 8))
         || (span >= 3 && rel_q8 >= 184 && (outer_q8 >= 152 || j < 6));
@@ -141,6 +176,7 @@ fn pick_tuft_shade(
 }
 /// Picks a volumetric needle shade from `[mid, bright_sun_tip, dark_shade_underside]` for
 /// local voxel `(x, y, z)` within column span `z_lo..=z_hi`.
+#[inline]
 fn pick_needle_shade(
     shade_seed: u64,
     w: [i32; 3],
@@ -150,6 +186,12 @@ fn pick_needle_shade(
     outer_q8: i32,
     palette: [MaterialId; 3],
 ) -> MaterialId {
+    if z == z_hi && outer_q8 >= 112 {
+        return palette[1];
+    }
+    if z != z_hi && z == z_lo && z_hi > z_lo && outer_q8 <= 216 {
+        return palette[2];
+    }
     let j = (hash3(shade_seed, w) & 7) as i32;
     if z == z_hi && (outer_q8 >= 112 || j < 4) {
         palette[1]
@@ -438,50 +480,26 @@ pub(super) fn build_needle_pad(
     extrude_columns_3d(tip, shade_seed, pads.palette, false, sc)
 }
 
-/// Builds a 6-connected plump 3D billowing multi-puff pine-needle cloud centred on `tip` and
-/// reaching diagonally upward along incoming shoot vector `d`: `3..=4` overlapping offset 3D
-/// ellipsoid sub-puffs with rounded shaded undersides, scalloped lobes and bristling upturned
-/// sunlit candle crests, never a flat horizontal disc.
-pub(super) fn build_pine_tuft(
-    tip: [i32; 3],
-    d: [i64; 3],
-    tip_index: u32,
-    tufts: PineTufts,
-    sc: &mut PadScratch,
-) -> PadStamp {
-    struct SubPuff {
-        along_fp: i64,
-        across_fp: i64,
-        pz: i32,
-        rxy_fp: i64,
-        belly_fp: i64,
-        dome_fp: i64,
-    }
+/// One overlapping 3D ellipsoid sub-puff inside [`build_pine_tuft`].
+struct SubPuff {
+    along_fp: i64,
+    across_fp: i64,
+    pz: i32,
+    rxy_fp: i64,
+    belly_fp: i64,
+    dome_fp: i64,
+}
 
-    let noise_seed = mix64(tufts.seed ^ TUFT_NOISE_SALT ^ u64::from(tip_index));
-    let shade_seed = mix64(tufts.seed ^ TUFT_SHADE_SALT ^ u64::from(tip_index));
-    let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
-    let (ux, uy, climb_q8) = if len_xy == 0 {
-        let dir = super::conifer::dir256((noise_seed & 0xFF) as i32);
-        (dir[0] * FIXED_ONE / 4096, dir[1] * FIXED_ONE / 4096, 208i64)
-    } else {
-        let c = (d[2].max(0) * 168 / len_xy).clamp(72, 224);
-        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy, c)
-    };
-
-    let r_xy = i64::from(tufts.radius_xy.max(1));
+/// Builds 1 puff for tiny `r_xy == 1`, 3 billowing 3D puffs for compact pinyons (`r_xy <= 3`),
+/// or 4 overlapping 3D cumulus puffs for mature/giant pines with `rz ~ 0.72..0.82 * rxy`
+/// (plump volumetric pine-needle clouds: never 3:1 flat pancakes, never tall vertical eggs).
+fn pine_tuft_puffs(
+    noise_seed: u64,
+    r_xy: i64,
+    thick: i64,
+    climb_q8: i64,
+) -> ([SubPuff; 4], usize, i32) {
     let r_fp = r_xy * FIXED_ONE;
-    let thick = i64::from(tufts.thickness_z.max(1));
-    let rough = i64::from(tufts.roughness);
-    let min_z_rel = if tufts.min_z == i32::MIN {
-        i32::MIN
-    } else {
-        tufts.min_z.saturating_sub(tip[2]).min(0)
-    };
-
-    // Build 1 puff for tiny `r_xy == 1`, 3 billowing 3D puffs for compact pinyons (`r_xy <= 3`),
-    // or 4 overlapping 3D cumulus puffs for mature/giant pines with `rz ~ 0.72..0.82 * rxy`
-    // (plump volumetric pine-needle clouds: never 3:1 flat pancakes, never tall vertical eggs).
     let jx = (((noise_seed >> 8) & 31) as i64 - 15) * r_fp / 144;
     let jy = (((noise_seed >> 16) & 31) as i64 - 15) * r_fp / 144;
     let side_flip = if ((noise_seed >> 24) & 1) == 0 {
@@ -541,36 +559,88 @@ pub(super) fn build_pine_tuft(
     } else {
         4usize
     };
+    (puffs, n_puffs, lift1)
+}
 
+/// Builds a 6-connected plump 3D billowing multi-puff pine-needle cloud centred on `tip` and
+/// reaching diagonally upward along incoming shoot vector `d`: `3..=4` overlapping offset 3D
+/// ellipsoid sub-puffs with rounded shaded undersides, scalloped lobes and bristling upturned
+/// sunlit candle crests, never a flat horizontal disc.
+pub(super) fn build_pine_tuft(
+    tip: [i32; 3],
+    d: [i64; 3],
+    tip_index: u32,
+    tufts: PineTufts,
+    sc: &mut PadScratch,
+) -> PadStamp {
+    let noise_seed = mix64(tufts.seed ^ TUFT_NOISE_SALT ^ u64::from(tip_index));
+    let shade_seed = mix64(tufts.seed ^ TUFT_SHADE_SALT ^ u64::from(tip_index));
+    let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
+    let (ux, uy, climb_q8) = if len_xy == 0 {
+        let dir = super::conifer::dir256((noise_seed & 0xFF) as i32);
+        (dir[0] * FIXED_ONE / 4096, dir[1] * FIXED_ONE / 4096, 208i64)
+    } else {
+        let c = (d[2].max(0) * 168 / len_xy).clamp(72, 224);
+        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy, c)
+    };
+
+    let r_xy = i64::from(tufts.radius_xy.max(1));
+    let thick = i64::from(tufts.thickness_z.max(1));
+    let rough = i64::from(tufts.roughness);
+    let min_z_rel = if tufts.min_z == i32::MIN {
+        i32::MIN
+    } else {
+        tufts.min_z.saturating_sub(tip[2]).min(0)
+    };
+
+    let (puffs, n_puffs, lift1) = pine_tuft_puffs(noise_seed, r_xy, thick, climb_q8);
+
+    let puff_bounds: [i64; 4] = puffs.each_ref().map(|p| (p.rxy_fp.max(1) * 23) / 16 + 1);
+    let max_d2_q8 = 256 + rough;
     let half_xy = (r_xy * 7 / 5 + (r_xy * rough / 256) + 2) as i32;
     sc.col_spans.clear();
     for dy in -half_xy..=half_xy {
+        let base_along = i64::from(dy) * uy;
+        let base_across = i64::from(dy) * ux;
         for dx in -half_xy..=half_xy {
-            let along = i64::from(dx) * ux + i64::from(dy) * uy;
-            let across = -i64::from(dx) * uy + i64::from(dy) * ux;
+            let along = i64::from(dx) * ux + base_along;
+            let across = -i64::from(dx) * uy + base_across;
             let origin = dx == 0 && dy == 0;
-            let n_val = noise2d_q8(noise_seed, dx, dy) * rough / 256;
+            let mut n_val_cache: Option<i64> = None;
 
             let mut col_zlo = i32::MAX;
             let mut col_zhi = i32::MIN;
             let mut best_d2 = 256i64;
 
-            for puff in &puffs[..n_puffs] {
-                let da = (along - puff.along_fp) * 16 / puff.rxy_fp.max(1);
-                let db = (across - puff.across_fp) * 16 / puff.rxy_fp.max(1);
+            for (pi, puff) in puffs[..n_puffs].iter().enumerate() {
+                let da_fp = along - puff.along_fp;
+                let db_fp = across - puff.across_fp;
+                let keep_origin = origin && puff.pz == 0;
+                if !keep_origin && (da_fp.abs() > puff_bounds[pi] || db_fp.abs() > puff_bounds[pi])
+                {
+                    continue;
+                }
+                let r_div = puff.rxy_fp.max(1);
+                let da = da_fp * 16 / r_div;
+                let db = db_fp * 16 / r_div;
                 if da.abs() > 32 || db.abs() > 32 {
                     continue;
                 }
                 let dist2_q8 = da * da + db * db;
+                if !keep_origin && dist2_q8 > max_d2_q8 {
+                    continue;
+                }
+                let n_val = *n_val_cache
+                    .get_or_insert_with(|| noise2d_q8(noise_seed, dx, dy) * rough / 256);
                 let eff_d2 = (dist2_q8 - n_val).max(0);
-                if !(origin && puff.pz == 0) && eff_d2 > 256 {
+                if !keep_origin && eff_d2 > 256 {
                     continue;
                 }
                 let clamped_d2 = eff_d2.clamp(0, 256);
                 best_d2 = best_d2.min(clamped_d2);
                 // Exact integer ellipsoid profile `sqrt(1 - r^2)` in Q8 (`0..=256`) so sides
                 // stay plump and rounded in 3D rather than flattening into a thin disc.
-                let profile_q8 = isqrt(((256 - clamped_d2) * 256) as u128) as i64;
+                let profile_q8 = PROFILE_SQRT_Q8[clamped_d2 as usize];
                 let down = ((puff.belly_fp * profile_q8) / (256 * FIXED_ONE)) as i32;
                 let up = ((puff.dome_fp * profile_q8 + 128 * FIXED_ONE) / (256 * FIXED_ONE)) as i32;
                 col_zlo = col_zlo.min(puff.pz - down);

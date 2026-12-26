@@ -37,7 +37,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `WaterReflection::Off` expires `2026-12-28` (`--water-reflection off` dropped in [Plan 0189](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), enum variant in [Plan 0190](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) followup); `EntitySunShadow::Off` is permanent.
-- **The README's images** — stale (`2026-12-26`, `shoot-images.mjs --check` at [Plan 0173](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md) close): `hall`, `walker-walk`, `castle`, `castle-candles`, `castle-apse`, `castle-portal` (metallic/GGX gold, iron, polished stone & showcase crystals) plus `banner`, `woods-dawn`, `hills-sunset` (outdoor woods drift since `v0.100.0`).
+- **The README's images** — stale (`2026-12-26`, `shoot-images.mjs --check` at [Plan 0173](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md) close + [Plan 0188](plans/0188-whorled-conifer-grammar-and-trunk-collars.md) conifer/pine migration): `hall`, `walker-walk`, `castle`, `castle-candles`, `castle-apse`, `castle-portal` (metallic/GGX gold, iron, polished stone & showcase crystals) plus `banner`, `woods-dawn`, `hills-sunset`, `spider-walk`, `castle-skyline`, `ruins-lake`, `ruins-canyon`, `ruins-night` (whorled conifers, pine scaffolds and canyon pinyons).
 
 ## Next up
 

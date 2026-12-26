@@ -395,7 +395,10 @@ struct CrownLeader {
 
 /// Appends one crooked ascending crown leader (`+46..+72 deg`) from `(start_z, start_idx)` up to
 /// `top_z`, terminating in an upturned candelabra spray and upper-crown veil shoots.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal integer leader builder passes fixed-point geometry parameters directly"
+)]
 fn grow_ascending_leader(
     s: u64,
     tag: i32,

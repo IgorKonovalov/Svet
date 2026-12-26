@@ -765,3 +765,19 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   - **In-memory `Prefab::bytes()`:** **`9,096 B` (`8.88 KiB`)** via [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes.
   - **Wire / `LogFile` prefab-table `Prefab::encoded_len()`:** **`60,062 B` (`58.65 KiB`)** per unique baked corpse (plus `35 B` for the wire kind-`11` `StampPolicy::IntoAir` stamp op).
   - **VRAM:** **`+0 B`** `frame_bytes` and `0` live `EntityMirror` instance slots once `GpuWorld::sync` commits the touched world chunks.
+
+## Whorled conifers, pine scaffolds and trunk collars ([Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA RTX 3080 Laptop 8 GB,
+`planted::reading::grown_library_build_and_ram`, `planted::reading::ruins_shared_layers_build_time`,
+and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+
+- **80-item grown flora table (`build_classes(1, 4, true)`, bit-plane `Prefab`s post-[Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)):**
+  **`13,157,836 B` (`12.55 MB`)** prefabs + **`3,294,176 B` (`3.14 MB`)** far copies =
+  **`15.69 MB` total** (`<= 25 MB` post-`0191` bar **met**; vs `8.98 MB` sparse-cone `0191` baseline
+  and `90.08 MB` pre-`0191`).
+- **27-item `ruins::shared_layers` canyon flora table:** **`79,620 B` (`0.08 MB`)** prefab RAM.
+- **Settled `outdoor 08:00` VRAM (1080p, `44,473/44,473` far chunks):** `far levels` live
+  **`241 MiB`** (`<= 0.72 GB` budget; vs `223 MiB` at `fdafa4f8`), `mirror` live **`364.33 MB`**
+  (`<= 3 GB`; vs `354.8 MB` at `fdafa4f8`), `frame targets` **`559.15 MB`** (`+0 B` vs `fdafa4f8` +
+  Plan 0173 `spec`).
