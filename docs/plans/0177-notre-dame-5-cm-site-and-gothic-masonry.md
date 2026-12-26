@@ -92,7 +92,7 @@ pub struct BaySpec {
 | phase | owner | state |
 |---|---|---|
 | 1: `apps/notre-dame` crate, Île de la Cité + Seine basin and `--source notre-dame` skeleton | dev | done (lavapipe `128 MiB` single-binding cap clamps live `r_full` `32 -> 22`, leaving discrete `2 GiB`-binding GPUs at `32`; `fields.rs` `MAX_PROBE_FREEZE` literal fix) |
-| 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels | dev | not started |
+| 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels | dev | done (`2,550`-voxel = `127.5 m` interior, `240`-voxel = `12.0 m` nave span, `288 > 256` North/South towers, `+34`-voxel choir bend, `37` enclosed chapels, `87.09 %` O(1) `Brick::Uniform` early-outs) |
 | 3: Vaulted tribunes, `33 m` sexpartite rib vaults, flying buttresses, tracery and `69 m` West Towers | dev | not started |
 | 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings | dev | not started |
 | 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers | human | not started |

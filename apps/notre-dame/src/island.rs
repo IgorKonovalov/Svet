@@ -668,8 +668,15 @@ pub fn site_column(x: i32, y: i32) -> SiteColumn {
 /// `[x_lo..=x_hi, y_lo..=y_hi]` for O(1) whole-chunk air/bedrock culling before column setup.
 #[inline]
 pub fn site_z_band(x_lo: i32, x_hi: i32, y_lo: i32, y_hi: i32) -> (i32, i32) {
-    // Open Parvis, Petit Bras, bridges, cathedral court and Square Jean-XXIII hold zero
-    // urban buildings (`y_left_bank - 360 <= -2100`, Hotel-Dieu `y >= 961`, Ile Saint-Louis `x >= 5200`).
+    if x_hi >= crate::plan::CATHEDRAL_MIN[0] - 8
+        && x_lo <= crate::plan::CATHEDRAL_MAX[0] + 8
+        && y_hi >= crate::plan::CATHEDRAL_MIN[1] - 8
+        && y_lo <= crate::plan::CATHEDRAL_MAX[1] + 8
+    {
+        return (SUBSURFACE_UNIFORM_Z, crate::plan::CATHEDRAL_MAX[2]);
+    }
+    // Open Parvis, Petit Bras, bridges and Square Jean-XXIII outside the cathedral envelope
+    // hold zero urban buildings (`y_left_bank - 360 <= -2100`, Hotel-Dieu `y >= 961`, Ile Saint-Louis `x >= 5200`).
     if x_lo >= -1960 && x_hi <= 5199 && y_lo >= -2090 && y_hi <= 960 {
         return (SUBSURFACE_UNIFORM_Z, PARVIS_Z + 46);
     }

@@ -12,13 +12,22 @@
     reason = "an application of the engine, not a library a consumer builds on"
 )]
 
+pub mod bays;
+pub mod chapels;
 pub mod island;
+pub mod piers;
+pub mod plan;
 pub mod shots;
 
+pub use chapels::{CHAPEL_COUNT, ChapelGroup, ChapelSpec, chapels};
 pub use island::{
     BANK_MAX_Z, GRAND_BRAS_WIDTH, GroundKind, LOWER_QUAY_Z, PARVIS_Z, PETIT_BRAS_WIDTH,
     QUAY_PARAPET_Z, SEINE_BED_MIN_Z, SEINE_WATER_Z, SUBSURFACE_UNIFORM_Z, SiteColumn, bank_quay_y,
     island_envelope_y, island_y_bounds, site_column, water_tint_corner,
+};
+pub use plan::{
+    APSE_CX, APSE_CY, BAYS, BaySpec, BayZone, INTERIOR_LENGTH_VOXELS, NAVE_CLEAR_SPAN,
+    NORTH_TOWER_WIDTH, SOUTH_TOWER_WIDTH, centerline_y,
 };
 pub use shots::{SHOT_NAMES, Shot, shot};
 
@@ -30,12 +39,12 @@ use svet_world::{
 };
 
 /// Metric voxel edge of the Notre-Dame scene in meters (`5 cm` = `1 / 20 m`), as a rational
-/// integer constant (`VOXEL_PER_METER = 20`) inside `notre-dame`.
+/// integer constant (`VOXELS_PER_METER = 20`) inside `notre-dame`.
 pub const VOXELS_PER_METER: i32 = 20;
 
-/// Vertical relief span in `5 cm` voxels across the far-field urban basin (`40 m` = `800` voxels),
-/// used for key-light far-field view sweeps.
-pub const TOP_SPAN: i32 = 800;
+/// Vertical relief span in `5 cm` voxels across the cathedral and urban basin (`70 m` = `1,400`
+/// voxels), driving key-light far-field view sweeps.
+pub const TOP_SPAN: i32 = 1400;
 
 /// Built-in `.rig` material definitions for Notre-Dame and Ile de la Cite.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
@@ -97,6 +106,27 @@ impl Rows {
     }
 }
 
+/// Per-chunk brick early-out counters returned by [`NotreDameSource::chunk_with_stats`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ChunkStats {
+    /// Bricks (`0..=512`) emitted directly as `Brick::Uniform` in O(1) without per-voxel CSG.
+    pub early_out_bricks: u32,
+    /// Bricks (`0..=512`) whose canonical representation in `Chunk` is `Brick::Uniform`.
+    pub uniform_bricks: u32,
+    /// Total bricks in the chunk (`512`).
+    pub total_bricks: u32,
+}
+
+impl ChunkStats {
+    pub const fn all_early_out() -> Self {
+        Self {
+            early_out_bricks: CHUNK_BRICKS as u32,
+            uniform_bricks: CHUNK_BRICKS as u32,
+            total_bricks: CHUNK_BRICKS as u32,
+        }
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     static CHUNK_CALL_COUNT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -134,15 +164,36 @@ impl NotreDameSource {
     /// Evaluates the exact `5 cm` voxel at `p = [x, y, z]`.
     #[inline]
     pub fn material(&self, p: [i32; 3]) -> MaterialId {
+        if let Some(m) = bays::cathedral_at(p[0], p[1], p[2], 0, &self.rows) {
+            return m;
+        }
         site_column(p[0], p[1]).material_at(p[0], p[1], p[2], &self.rows)
     }
 
-    fn site_brick(&self, b: [i32; 3], cols: &[SiteColumn; 64]) -> Brick {
+    #[inline]
+    fn coarse_cell(&self, col: &SiteColumn, vx: i32, vy: i32, cz: i32, e: i32) -> MaterialId {
+        let zc = cz * e + e / 2 - 1;
+        let pad = e / 2;
+        if let Some(m) = bays::cathedral_at(vx, vy, zc, pad, &self.rows)
+            && m != AIR
+        {
+            return m;
+        }
+        col.coarse_at(cz, e, &self.rows)
+    }
+
+    fn eval_brick(
+        &self,
+        b: [i32; 3],
+        cols: &[SiteColumn; 64],
+        cath_mask: (u64, bool),
+    ) -> (Brick, bool) {
         let b_top = b[2] + BRICK_EDGE - 1;
         let mut min_ground = i32::MAX;
         let mut max_ground = i32::MIN;
         let mut max_solid = i32::MIN;
         let mut all_water = true;
+        let mut any_quay = false;
         let mut any_bridge_or_bldg = false;
 
         for c in cols {
@@ -152,49 +203,152 @@ impl NotreDameSource {
             if c.water_z <= c.ground_z {
                 all_water = false;
             }
+            any_quay |= c.ground_kind == GroundKind::Quay;
             if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z {
                 any_bridge_or_bldg = true;
             }
         }
 
-        if b[2] > max_solid {
-            return Brick::Uniform(AIR);
+        let touches_cath_above = (cath_mask.0 & bays::band_mask(b[2], b_top)) != 0;
+        let touches_cath_floor = cath_mask.1 && b[2] <= -1 && b_top >= -4;
+
+        if b[2] > max_solid && !touches_cath_above {
+            return (Brick::Uniform(AIR), true);
         }
-        if b_top < min_ground - 16 && !any_bridge_or_bldg {
-            let uniform_mat = if all_water {
-                self.rows.quay
-            } else {
-                self.rows.plinth
-            };
-            // Only emit uniform subsurface when all 64 columns agree on deep material class.
-            if all_water || cols.iter().all(|c| c.ground_kind != GroundKind::Quay) {
-                return Brick::Uniform(uniform_mat);
+        if !any_bridge_or_bldg && !touches_cath_above && !touches_cath_floor {
+            if all_water && b_top < min_ground - 16 {
+                return (Brick::Uniform(self.rows.quay), true);
+            }
+            if !all_water && !any_quay && b_top <= min_ground - 5 {
+                return (Brick::Uniform(self.rows.plinth), true);
+            }
+            if all_water && b[2] >= max_ground && b_top < SEINE_WATER_Z {
+                return (Brick::Uniform(self.rows.water), true);
             }
         }
-        if all_water && !any_bridge_or_bldg && b[2] >= max_ground && b_top < SEINE_WATER_Z {
-            return Brick::Uniform(self.rows.water);
-        }
 
-        Brick::from_fn(|l| {
+        let check_cath = touches_cath_above || touches_cath_floor;
+        let brick = Brick::from_fn(|l| {
+            let x = b[0] + l[0];
+            let y = b[1] + l[1];
+            let z = b[2] + l[2];
+            if check_cath && let Some(m) = bays::cathedral_at(x, y, z, 0, &self.rows) {
+                return m;
+            }
             let col = &cols[(l[0] + BRICK_EDGE * l[1]) as usize];
-            col.material_at(b[0] + l[0], b[1] + l[1], b[2] + l[2], &self.rows)
-        })
+            col.material_at(x, y, z, &self.rows)
+        });
+        (brick, false)
     }
 
-    fn far_columns(&self, min_cell_xy: [i32; 2], dim: [i32; 2], e: i32) -> Vec<SiteColumn> {
+    /// Evaluates `coord` into `out` and reports O(1) `Brick::Uniform` early-out counts.
+    pub fn chunk_with_stats(&self, coord: ChunkCoord, out: &mut Chunk) -> ChunkStats {
+        let base = coord.min_voxel().0;
+        let far = [base[0] + CHUNK_EDGE - 1, base[1] + CHUNK_EDGE - 1];
+        let top = base[2] + CHUNK_EDGE - 1;
+        let (band_lo, band_hi) = island::site_z_band(base[0], far[0], base[1], far[1]);
+        if base[2] > band_hi {
+            for slot in 0..CHUNK_BRICKS {
+                out.set_brick(slot, Brick::Uniform(AIR));
+            }
+            return ChunkStats::all_early_out();
+        }
+        if top < band_lo {
+            for slot in 0..CHUNK_BRICKS {
+                out.set_brick(slot, Brick::Uniform(self.rows.plinth));
+            }
+            return ChunkStats::all_early_out();
+        }
+
+        let chunk_z_bits = bays::band_mask(base[2], top);
+        let mut any_cath_in_chunk = false;
+        let cath_masks: [(u64, bool); 64] = std::array::from_fn(|idx| {
+            let bx = (idx as i32) % 8;
+            let by = (idx as i32) / 8;
+            let x0 = base[0] + bx * BRICK_EDGE;
+            let y0 = base[1] + by * BRICK_EDGE;
+            let m = bays::cathedral_z_bands_for_xy_box(
+                x0,
+                x0 + BRICK_EDGE - 1,
+                y0,
+                y0 + BRICK_EDGE - 1,
+                0,
+            );
+            if (m.0 & chunk_z_bits) != 0 || (m.1 && base[2] < 0 && top >= -4) {
+                any_cath_in_chunk = true;
+            }
+            m
+        });
+
+        let edge = CHUNK_EDGE as usize;
+        let mut cols = Vec::with_capacity(edge * edge);
+        let mut max_solid = i32::MIN;
+        for dy in 0..CHUNK_EDGE {
+            for dx in 0..CHUNK_EDGE {
+                let c = site_column(base[0] + dx, base[1] + dy);
+                max_solid = max_solid.max(c.max_solid_z());
+                cols.push(c);
+            }
+        }
+        if base[2] > max_solid && !any_cath_in_chunk {
+            for slot in 0..CHUNK_BRICKS {
+                out.set_brick(slot, Brick::Uniform(AIR));
+            }
+            return ChunkStats::all_early_out();
+        }
+
+        let mut stats = ChunkStats {
+            early_out_bricks: 0,
+            uniform_bricks: 0,
+            total_bricks: CHUNK_BRICKS as u32,
+        };
+        for slot in 0..CHUNK_BRICKS {
+            let bc = brick_of_slot(slot);
+            let ox = (bc[0] * BRICK_EDGE) as usize;
+            let oy = (bc[1] * BRICK_EDGE) as usize;
+            let under: [SiteColumn; 64] = std::array::from_fn(|i| {
+                let (lx, ly) = (i % 8, i / 8);
+                cols[(ox + lx) + edge * (oy + ly)]
+            });
+            let b = [0, 1, 2].map(|k| base[k] + bc[k] * BRICK_EDGE);
+            let cm = cath_masks[(bc[0] + 8 * bc[1]) as usize];
+            let (brick, early) = self.eval_brick(b, &under, cm);
+            if early {
+                stats.early_out_bricks += 1;
+            }
+            if matches!(brick, Brick::Uniform(_)) {
+                stats.uniform_bricks += 1;
+            }
+            out.set_brick(slot, brick);
+        }
+        stats
+    }
+
+    fn far_columns(
+        &self,
+        min_cell_xy: [i32; 2],
+        dim: [i32; 2],
+        e: i32,
+    ) -> Vec<(SiteColumn, [i32; 2])> {
         let off = e / 2 - 1;
         let mut out = Vec::with_capacity((dim[0] * dim[1]) as usize);
         for cy in 0..dim[1] {
             let vy = (min_cell_xy[1] + cy) * e + off;
             for cx in 0..dim[0] {
                 let vx = (min_cell_xy[0] + cx) * e + off;
-                out.push(site_column(vx, vy));
+                out.push((site_column(vx, vy), [vx, vy]));
             }
         }
         out
     }
 
-    fn far_brick(&self, cols: &[SiteColumn; 64], cz0: i32, e: i32) -> Brick {
+    fn far_brick(
+        &self,
+        cols: &[(SiteColumn, [i32; 2]); 64],
+        cz0: i32,
+        e: i32,
+        cath_z_mask: u64,
+    ) -> Brick {
         let z_first = cz0 * e;
         let z_last_end = (cz0 + BRICK_EDGE) * e;
         let mut min_ground = i32::MAX;
@@ -202,23 +356,28 @@ impl NotreDameSource {
         let mut any_quay = false;
         let mut any_bridge = false;
 
-        for c in cols {
+        for (c, _) in cols {
             min_ground = min_ground.min(c.ground_z);
             max_solid = max_solid.max(c.max_solid_z());
             any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
             any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
         }
 
-        if z_first > max_solid {
+        let touches_cath = (cath_z_mask & bays::band_mask(z_first, z_last_end)) != 0;
+        if z_first > max_solid && !touches_cath {
             return Brick::Uniform(AIR);
         }
-        if z_last_end <= min_ground - 16 && !any_quay && !any_bridge {
+        if z_last_end <= min_ground - 16 && !any_quay && !any_bridge && !touches_cath {
             return Brick::Uniform(self.rows.plinth);
         }
 
         Brick::from_fn(|l| {
-            let col = &cols[(l[0] + BRICK_EDGE * l[1]) as usize];
-            col.coarse_at(cz0 + l[2], e, &self.rows)
+            let (col, [vx, vy]) = &cols[(l[0] + BRICK_EDGE * l[1]) as usize];
+            if touches_cath {
+                self.coarse_cell(col, *vx, *vy, cz0 + l[2], e)
+            } else {
+                col.coarse_at(cz0 + l[2], e, &self.rows)
+            }
         })
     }
 }
@@ -242,8 +401,15 @@ impl WorldSource for NotreDameSource {
 
     fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
         let col = site_column(xy[0], xy[1]);
+        let (cath_mask, cath_floor) =
+            bays::cathedral_z_bands_for_xy_box(xy[0], xy[0], xy[1], xy[1], 0);
+        let check_cath = cath_mask != 0 || cath_floor;
         for (slot, zz) in out.iter_mut().zip(z) {
-            *slot = col.material_at(xy[0], xy[1], zz, &self.rows);
+            if check_cath && let Some(m) = bays::cathedral_at(xy[0], xy[1], zz, 0, &self.rows) {
+                *slot = m;
+            } else {
+                *slot = col.material_at(xy[0], xy[1], zz, &self.rows);
+            }
         }
     }
 
@@ -264,6 +430,10 @@ impl WorldSource for NotreDameSource {
             out.fill(self.rows.plinth);
             return;
         }
+        let (cath_mask, cath_floor) =
+            bays::cathedral_z_bands_for_xy_box(min[0], far[0], min[1], far[1], 0);
+        let check_cath = (cath_mask & bays::band_mask(min[2], top)) != 0
+            || (cath_floor && min[2] < 0 && top >= -4);
         let w = size[0];
         let mut cols = Vec::with_capacity((size[0] * size[1]) as usize);
         for y in min[1]..min[1] + size[1] {
@@ -273,6 +443,9 @@ impl WorldSource for NotreDameSource {
         }
         let rows = self.rows;
         out.fill_with(|p| {
+            if check_cath && let Some(m) = bays::cathedral_at(p[0], p[1], p[2], 0, &rows) {
+                return m;
+            }
             let col = &cols[(p[0] - min[0] + w * (p[1] - min[1])) as usize];
             col.material_at(p[0], p[1], p[2], &rows)
         });
@@ -280,6 +453,7 @@ impl WorldSource for NotreDameSource {
 
     fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
         let e = at.cell_edge();
+        let pad = e / 2;
         let cmin = at.chunk.0.map(|c| c * CHUNK_EDGE);
         let z_first = cmin[2] * e;
         let z_last_end = (cmin[2] + CHUNK_EDGE) * e;
@@ -295,36 +469,52 @@ impl WorldSource for NotreDameSource {
             return ClipFill::Uniform(self.rows.plinth);
         }
 
+        let (chunk_cath_mask, _) = bays::cathedral_z_bands_for_xy_box(x_lo, x_hi, y_lo, y_hi, pad);
+        let chunk_touches_cath = (chunk_cath_mask & bays::band_mask(z_first, z_last_end)) != 0;
+
         let cols = self.far_columns([cmin[0], cmin[1]], [CHUNK_EDGE; 2], e);
         let mut min_ground = i32::MAX;
         let mut max_solid = i32::MIN;
         let mut any_quay = false;
         let mut any_bridge = false;
-        for c in &cols {
+        for (c, _) in &cols {
             min_ground = min_ground.min(c.ground_z);
             max_solid = max_solid.max(c.max_solid_z());
             any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
             any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
         }
-        if z_first > max_solid {
+        if z_first > max_solid && !chunk_touches_cath {
             return ClipFill::Uniform(AIR);
         }
-        if z_last_end <= min_ground - 16 && !any_quay && !any_bridge {
+        if z_last_end <= min_ground - 16 && !any_quay && !any_bridge && !chunk_touches_cath {
             return ClipFill::Uniform(self.rows.plinth);
         }
+
+        let cath_brick_masks: [u64; 64] = std::array::from_fn(|idx| {
+            if !chunk_touches_cath {
+                return 0;
+            }
+            let bx = (idx as i32) % 8;
+            let by = (idx as i32) / 8;
+            let bx0 = (cmin[0] + bx * BRICK_EDGE) * e;
+            let by0 = (cmin[1] + by * BRICK_EDGE) * e;
+            let span = BRICK_EDGE * e;
+            bays::cathedral_z_bands_for_xy_box(bx0, bx0 + span - 1, by0, by0 + span - 1, pad).0
+        });
 
         let edge = CHUNK_EDGE as usize;
         for slot in 0..CHUNK_BRICKS {
             let bc = brick_of_slot(slot);
             let ox = (bc[0] * BRICK_EDGE) as usize;
             let oy = (bc[1] * BRICK_EDGE) as usize;
-            let under: [SiteColumn; 64] = std::array::from_fn(|i| {
+            let under: [(SiteColumn, [i32; 2]); 64] = std::array::from_fn(|i| {
                 let (lx, ly) = (i % 8, i / 8);
                 cols[(ox + lx) + edge * (oy + ly)]
             });
+            let cm = cath_brick_masks[(bc[0] + 8 * bc[1]) as usize];
             out.set_brick(
                 slot,
-                self.far_brick(&under, cmin[2] + bc[2] * BRICK_EDGE, e),
+                self.far_brick(&under, cmin[2] + bc[2] * BRICK_EDGE, e, cm),
             );
         }
         ClipFill::Cells
@@ -339,11 +529,10 @@ impl WorldSource for NotreDameSource {
         }
         let cols = self.far_columns([min[0], min[1]], [size[0], size[1]], e);
         let w = size[0];
-        let rows = self.rows;
-        let mut one = Some(cols[0].coarse_at(min[2], e, &rows));
+        let mut one = Some(self.coarse_cell(&cols[0].0, cols[0].1[0], cols[0].1[1], min[2], e));
         out.fill_with(|c| {
-            let col = &cols[(c[0] - min[0] + w * (c[1] - min[1])) as usize];
-            let m = col.coarse_at(c[2], e, &rows);
+            let (col, [vx, vy]) = &cols[(c[0] - min[0] + w * (c[1] - min[1])) as usize];
+            let m = self.coarse_cell(col, *vx, *vy, c[2], e);
             one = one.filter(|&o| o == m);
             m
         });
@@ -357,51 +546,7 @@ impl WorldSource for NotreDameSource {
         #[cfg(test)]
         note_chunk_call();
 
-        let base = coord.min_voxel().0;
-        let far = [base[0] + CHUNK_EDGE - 1, base[1] + CHUNK_EDGE - 1];
-        let top = base[2] + CHUNK_EDGE - 1;
-        let (band_lo, band_hi) = island::site_z_band(base[0], far[0], base[1], far[1]);
-        if base[2] > band_hi {
-            for slot in 0..CHUNK_BRICKS {
-                out.set_brick(slot, Brick::Uniform(AIR));
-            }
-            return;
-        }
-        if top < band_lo {
-            for slot in 0..CHUNK_BRICKS {
-                out.set_brick(slot, Brick::Uniform(self.rows.plinth));
-            }
-            return;
-        }
-
-        let edge = CHUNK_EDGE as usize;
-        let mut cols = Vec::with_capacity(edge * edge);
-        let mut max_solid = i32::MIN;
-        for dy in 0..CHUNK_EDGE {
-            for dx in 0..CHUNK_EDGE {
-                let c = site_column(base[0] + dx, base[1] + dy);
-                max_solid = max_solid.max(c.max_solid_z());
-                cols.push(c);
-            }
-        }
-        if base[2] > max_solid {
-            for slot in 0..CHUNK_BRICKS {
-                out.set_brick(slot, Brick::Uniform(AIR));
-            }
-            return;
-        }
-
-        for slot in 0..CHUNK_BRICKS {
-            let bc = brick_of_slot(slot);
-            let ox = (bc[0] * BRICK_EDGE) as usize;
-            let oy = (bc[1] * BRICK_EDGE) as usize;
-            let under: [SiteColumn; 64] = std::array::from_fn(|i| {
-                let (lx, ly) = (i % 8, i / 8);
-                cols[(ox + lx) + edge * (oy + ly)]
-            });
-            let b = [0, 1, 2].map(|k| base[k] + bc[k] * BRICK_EDGE);
-            out.set_brick(slot, self.site_brick(b, &under));
-        }
+        let _ = self.chunk_with_stats(coord, out);
     }
 }
 
@@ -423,8 +568,9 @@ mod tests {
         assert_eq!(src.material([-600, 0, PARVIS_Z - 1]), rows.ashlar);
         assert_eq!(src.material([-600, 40, PARVIS_Z]), AIR);
 
-        // Cathedral ashlar podium at `z = 0`.
-        assert_eq!(src.material([400, 0, -1]), rows.ashlar);
+        // Cathedral interior checker floor at `z = -1` and open nave air at `z = 0`.
+        let nave_floor = src.material([400, 0, -1]);
+        assert!(nave_floor == rows.ashlar || nave_floor == rows.trim);
         assert_eq!(src.material([400, 0, 0]), AIR);
 
         // Petit Bras (south Seine arm) and Grand Bras (north Seine arm) hold optical liquid water.
@@ -510,17 +656,15 @@ mod tests {
         for level in 1..=3u8 {
             let e = 1i32 << level;
             let span = CHUNK_EDGE * e;
-            // Sample clip chunks spanning `-10,240..+10,240` voxels (`1.024 km`) across Parvis,
-            // Petit Bras, Grand Bras, eastern prow and both Parisian riverbanks.
             let sample_voxels = [
-                [-600, 0, PARVIS_Z - e],          // Parvis cobble
-                [-460, -1360, SEINE_WATER_Z - e], // Petit Bras Seine + Pont au Double
-                [0, 2600, SEINE_WATER_Z - e],     // Grand Bras Seine
-                [-9600, -3200, 320],              // Far south-west Left Bank Mansard blocks
-                [8800, 4200, 320],                // Far north-east Right Bank Mansard blocks
-                [3400, 120, PARVIS_Z - e],        // Square Jean-XXIII eastern island tip
-                [0, 0, 1200],                     // High sky (Uniform AIR early-out)
-                [0, 0, -600],                     // Deep bedrock (Uniform plinth early-out)
+                [-600, 0, PARVIS_Z - e],
+                [-460, -1360, SEINE_WATER_Z - e],
+                [0, 2600, SEINE_WATER_Z - e],
+                [-9600, -3200, 320],
+                [8800, 4200, 320],
+                [3400, 120, PARVIS_Z - e],
+                [0, 0, 1500],
+                [0, 0, -600],
             ];
             for vp in sample_voxels {
                 let cc = vp.map(|v| v.div_euclid(span));
