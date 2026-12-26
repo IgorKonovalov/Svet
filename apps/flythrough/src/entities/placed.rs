@@ -995,5 +995,4 @@ impl Walkers {
 }
 
 #[cfg(test)]
-#[path = "placed_tests.rs"]
 mod tests;
