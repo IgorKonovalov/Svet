@@ -1,6 +1,6 @@
 # 0194: Interior material anatomy in trees and masonry
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-26
 > **Created:** 2026-12-25
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0065, ADR-0091, ADR-0101, ADR-0127
@@ -20,14 +20,14 @@ We extend [Plan 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md)'s 
 
 ### Phase 1: Walking skeleton — concentric `WoodDetail` wood rings and `EditOp::with_ragged` boundary teeth
 - **Owner skill:** dev
-- **What:** Extend `WoodDetail` in `crates/svet-world/src/grow.rs` with `sapwood`, `heartwood`, `heart_q8` and `open_ends` (mip-safe `2`-voxel bark on `r >= 4`, bark-capped `z = 0` footing slice, exposed ring ends on cut logs), and add deterministic integer-hashed staggered boundary teeth (`EditOp::with_ragged(seed)`) in `svet-world` edits and wire round-trips.
-- **Files touched:** `crates/svet-world/src/{grow.rs,shape.rs,edit.rs,wire.rs}`, `crates/svet-world/tests/cpu/{grow,edits,log}.rs`
+- **What:** Extend `WoodDetail` in `crates/svet-world/src/grow/detail.rs` and `raster_writes` in `grow.rs` with `sapwood`, `heartwood`, `heart_q8` and `open_ends` (mip-safe `2`-voxel bark on `r >= 4`, bark-capped `z = 0` footing slice, exposed ring ends on cut logs), and add deterministic integer-hashed staggered boundary teeth (`EditOp::with_ragged(seed)`) in `svet-world` edits and wire round-trips.
+- **Files touched:** `crates/svet-world/src/{grow.rs,shape.rs,edit.rs,wire.rs}`, `crates/svet-world/src/grow/{detail,tests}.rs`, `crates/svet-world/src/edit/ragged.rs`, `crates/svet-world/tests/cpu/{grow,edits,log}.rs`, `apps/flythrough/src/trees/{species,grown}.rs`, `apps/ruins/src/vegetation/plants.rs`
 - **Done when:** Headless CPU tests (`< 2 s`, `check-determinism.mjs` and `check-file-size.mjs` `< 1,200` lines clean) verify: a trunk segment (`radius = 6 * FIXED_ONE`, `heart_q8 = 128`) writes `2`-voxel outer bark, concentric sapwood annulus, central heartwood core, bark-only `z = 0` base (so `plant::drape::fill_columns` extrudes `0` sapwood voxels on slopes), and `>= 95 %` bark majority across `MipRule::Porous` levels `1..=3`, while `open_ends = true` exposes heartwood/sapwood at both capsule cut faces; `EditOp::sphere(..., Mode::Carve).with_ragged(7)` leaves deterministic `1..=2`-voxel stepped masonry teeth around the boundary shell, returns exact `EditResult` per-material counts matching the voxel diff, and round-trips losslessly through `wire.rs` (`ragged_seed == 0` stays byte-identical to existing `47 B` sphere carves).
 
 ### Phase 2: Multi-layer masonry cores, wood/rubble `.materials` rows and physical properties across apps
 - **Owner skill:** dev
 - **What:** Add sapwood, heartwood and mortar-rubble core rows plus physical `density`, `friction`, `restitution`, `strength` and name-resolved `debris` links in `flythrough`, `castle` and `ruins` `.materials`, wire concentric `WoodDetail` across grown trees and fallen logs, layer rubble cores and timber joists in `castle` (`Crusader`, `Hall`, `church`) and `ruins` `Structure`, and use `with_ragged` on stone/brick digs.
-- **Files touched:** `crates/svet-assets/src/materials.rs`, `apps/flythrough/assets/materials.txt`, `apps/flythrough/src/{materials,outdoor}.rs`, `apps/flythrough/src/trees/{species,grown}.rs`, `apps/flythrough/logic/src/lib.rs`, `apps/castle/assets/materials.txt`, `apps/castle/src/{palette,fortress,hall,church,dressing}.rs`, `apps/ruins/assets/materials.txt`, `apps/ruins/src/{canyon,lib,ruins}.rs`, `apps/ruins/src/vegetation/plants.rs`, `apps/flythrough/tests/cpu/planted.rs`
+- **Files touched:** `crates/svet-assets/src/materials.rs`, `apps/flythrough/assets/materials.txt`, `apps/flythrough/src/{materials,outdoor}.rs`, `apps/flythrough/src/trees/{species,grown}.rs`, `apps/flythrough/src/trees/species/rows.rs`, `apps/flythrough/logic/src/lib.rs`, `apps/castle/assets/materials.txt`, `apps/castle/src/{palette,fortress,hall,church,dressing}.rs`, `apps/ruins/assets/materials.txt`, `apps/ruins/src/{canyon,lib,ruins}.rs`, `apps/ruins/src/vegetation/plants.rs`, `apps/flythrough/tests/cpu/planted.rs`
 - **Done when:** Headless CPU tests (`< 3 s`) verify: `.materials` supports `debris "<row name>"` alongside numeric IDs so `Selection::compose` resolves `debris` accurately across `outdoor`, `outdoor --castle` and `cave --castle`; every wood, bark, ashlar, basalt, trim, slate and rubble-core row carries realistic non-zero `density`, `strength` (`rubble_core < ashlar`, `sapwood < heartwood`) and non-`AIR` `debris`; carving into a grown oak/pine trunk or inspecting a `grow_log` end returns all three of `(bark, sapwood, heartwood)`; carving `4` voxels deep into `castle` (`Crusader`, `Hall`, `church` `>= 6`-voxel walls) and `ruins` (`wall >= 5`) returns both outer facing stone and inner rubble-core material with ragged stepped teeth; and untouched exterior surface voxels of `castle` and `ruins` keep `0` exposed rubble-core leaks.
 
 ### Phase 3: Owner Linux look window on carved trees, open log ends and breached masonry
@@ -45,7 +45,7 @@ We extend [Plan 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md)'s 
 ## Data shapes
 
 ```rust
-// illustrative: crates/svet-world/src/grow.rs (extends Plan 0188 WoodDetail)
+// illustrative: crates/svet-world/src/grow/detail.rs (re-exported by grow.rs; extends Plan 0188 WoodDetail)
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WoodDetail {
     pub collar_flare_q8: u16,
@@ -73,7 +73,7 @@ pub struct WoodDetail {
 
 - **`MipRule::Porous` far-trunk paling:** `Porous` picks majority across all `8` children of a `2^3` cell, so a `1`-voxel bark skin on an `r >= 4` trunk loses majority to sapwood at clip levels `1..=3`. Scaling bark thickness to `2` voxels where `rad >= 4 * FIXED_ONE * den` keeps outer `2^3` cells bark-dominant across mip levels; Phase 1 asserts `>= 95 %` bark on far mips.
 - **Slope footing extrusion (`plant::drape::fill_columns`):** `fill_columns` extends each `z = 0` voxel's own `MaterialId` down into hillside terrain; capping `z == 0` of upright trees (`!open_ends`) with bark prevents pale sapwood streaks on steep slopes.
-- **`edit.rs` `1,200`-line file cap (`1,173` lines today):** Put ragged boundary-annulus predicates in a dedicated `crates/svet-world/src/edit/ragged.rs` (or `shape.rs`) submodule so `edit.rs` shrinks or stays well under `1,200` lines alongside [Plan 0084](done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md).
+- **`1,200`-line source cap on `species.rs` (`1,162` lines) and `edit.rs`/`wire.rs` (`1,032`/`1,038` lines):** Put ragged boundary-annulus predicates in `crates/svet-world/src/edit/ragged.rs` (or `shape.rs`, keeping `edit.rs` well under `1,200` lines alongside [Plan 0084](done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)), and split species table rows into `apps/flythrough/src/trees/species/rows.rs` in Phase 2 so `species.rs` stays well under `1,200` lines.
 
 ## What this plan does NOT do
 
@@ -90,6 +90,7 @@ pub struct WoodDetail {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-26 | architect | 1, 2 | Pre-lane drift check against `026bd147`: update `WoodDetail` path to `grow/detail.rs` (+ workspace struct-literal callers), list `edit/ragged.rs`, and split `1,162`-line `apps/flythrough/src/trees/species.rs` (`species/rows.rs`) under the `1,200`-line cap. |
 
 ## Implementation log
 
