@@ -2145,6 +2145,7 @@ name = "notre-dame"
 version = "0.100.0"
 dependencies = [
  "svet-assets",
+ "svet-sim",
  "svet-world",
 ]
 

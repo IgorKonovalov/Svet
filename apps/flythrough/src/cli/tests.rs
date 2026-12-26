@@ -141,15 +141,14 @@ fn residency_parses_two_radii() {
 }
 
 #[test]
-fn walk_mode_is_refused_while_streaming() {
-    assert_eq!(
-        parse_args_from(argv(&["--walk"])).err().as_deref(),
-        Some("--walk: walk mode needs --level (the coarse grid is not wired to streaming)")
-    );
-    let a = parse_args_from(argv(&["--walk", "--level"])).expect("--walk --level parses");
-    assert!(a.walk && a.mode.is_level());
-    assert_eq!(walk_allowed(true), Err(WALK_NEEDS_LEVEL));
-    assert_eq!(walk_allowed(false), Ok(()));
+fn walk_mode_is_allowed_on_bounded_and_streamed_worlds() {
+    let streamed = parse_args_from(argv(&["--walk"])).expect("--walk parses on streamed cave");
+    assert!(streamed.walk && streamed.mode.streams());
+    let nd = parse_args_from(argv(&["--walk", "--source", "notre-dame"]))
+        .expect("--walk --source notre-dame parses");
+    assert!(nd.walk && nd.mode.is_notre_dame() && nd.mode.streams());
+    let bounded = parse_args_from(argv(&["--walk", "--level"])).expect("--walk --level parses");
+    assert!(bounded.walk && bounded.mode.is_level());
 }
 
 /// `--save` and `--replay` take a path, need the bounded level, and do not combine.

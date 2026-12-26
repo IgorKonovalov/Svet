@@ -38,7 +38,7 @@ pub use shots::{SHOT_NAMES, Shot, shot};
 use svet_assets::MaterialFile;
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, MaterialTable, WorldSource,
-    decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk, layout::brick_of_slot,
+    decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk, layout::brick_slot,
     lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
 
@@ -148,6 +148,70 @@ pub struct NotreDameSource {
     pub rows: Rows,
 }
 
+#[derive(Clone, Copy)]
+struct BrickColSummary {
+    min_ground: i32,
+    max_ground: i32,
+    max_solid: i32,
+    all_water: bool,
+    any_quay: bool,
+    any_bridge_or_bldg: bool,
+}
+
+impl BrickColSummary {
+    #[inline]
+    fn from_cols(cols: &[SiteColumn; 64]) -> Self {
+        let mut s = Self {
+            min_ground: i32::MAX,
+            max_ground: i32::MIN,
+            max_solid: i32::MIN,
+            all_water: true,
+            any_quay: false,
+            any_bridge_or_bldg: false,
+        };
+        for c in cols {
+            s.min_ground = s.min_ground.min(c.ground_z);
+            s.max_ground = s.max_ground.max(c.ground_z);
+            s.max_solid = s.max_solid.max(c.max_solid_z());
+            if c.water_z <= c.ground_z {
+                s.all_water = false;
+            }
+            s.any_quay |= c.ground_kind == GroundKind::Quay;
+            if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z {
+                s.any_bridge_or_bldg = true;
+            }
+        }
+        s
+    }
+}
+
+#[derive(Clone, Copy)]
+struct FarColSummary {
+    min_ground: i32,
+    max_solid: i32,
+    any_quay: bool,
+    any_bridge: bool,
+}
+
+impl FarColSummary {
+    #[inline]
+    fn from_cols(cols: &[(SiteColumn, [i32; 2]); 64]) -> Self {
+        let mut s = Self {
+            min_ground: i32::MAX,
+            max_solid: i32::MIN,
+            any_quay: false,
+            any_bridge: false,
+        };
+        for (c, _) in cols {
+            s.min_ground = s.min_ground.min(c.ground_z);
+            s.max_solid = s.max_solid.max(c.max_solid_z());
+            s.any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
+            s.any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
+        }
+        s
+    }
+}
+
 impl NotreDameSource {
     /// Creates a [`NotreDameSource`] writing `rows`.
     pub fn new(seed: u64, rows: Rows) -> Self {
@@ -190,43 +254,24 @@ impl NotreDameSource {
         &self,
         b: [i32; 3],
         cols: &[SiteColumn; 64],
+        sum: BrickColSummary,
         cath_mask: (bays::ZBandMask, bool),
     ) -> (Brick, bool) {
         let b_top = b[2] + BRICK_EDGE - 1;
-        let mut min_ground = i32::MAX;
-        let mut max_ground = i32::MIN;
-        let mut max_solid = i32::MIN;
-        let mut all_water = true;
-        let mut any_quay = false;
-        let mut any_bridge_or_bldg = false;
-
-        for c in cols {
-            min_ground = min_ground.min(c.ground_z);
-            max_ground = max_ground.max(c.ground_z);
-            max_solid = max_solid.max(c.max_solid_z());
-            if c.water_z <= c.ground_z {
-                all_water = false;
-            }
-            any_quay |= c.ground_kind == GroundKind::Quay;
-            if c.bridge_hi_z > c.bridge_lo_z || c.bldg_roof_z > c.ground_z {
-                any_bridge_or_bldg = true;
-            }
-        }
-
         let touches_cath_above = cath_mask.0.intersects(bays::band_mask(b[2], b_top));
         let touches_cath_floor = cath_mask.1 && b[2] <= -1 && b_top >= -4;
 
-        if b[2] > max_solid && !touches_cath_above {
+        if b[2] > sum.max_solid && !touches_cath_above {
             return (Brick::Uniform(AIR), true);
         }
-        if !any_bridge_or_bldg && !touches_cath_above && !touches_cath_floor {
-            if all_water && b_top < min_ground - 16 {
+        if !sum.any_bridge_or_bldg && !touches_cath_above && !touches_cath_floor {
+            if sum.all_water && b_top < sum.min_ground - 16 {
                 return (Brick::Uniform(self.rows.quay), true);
             }
-            if !all_water && !any_quay && b_top <= min_ground - 5 {
+            if !sum.all_water && !sum.any_quay && b_top <= sum.min_ground - 5 {
                 return (Brick::Uniform(self.rows.plinth), true);
             }
-            if all_water && b[2] >= max_ground && b_top < SEINE_WATER_Z {
+            if sum.all_water && b[2] >= sum.max_ground && b_top < SEINE_WATER_Z {
                 return (Brick::Uniform(self.rows.water), true);
             }
         }
@@ -245,7 +290,8 @@ impl NotreDameSource {
         (brick, false)
     }
 
-    /// Evaluates `coord` into `out` and reports O(1) `Brick::Uniform` early-out counts.
+    /// Evaluates `coord` into `out` and reports O(1) `Brick::Uniform` early-out counts
+    /// with zero heap allocations on stream workers.
     pub fn chunk_with_stats(&self, coord: ChunkCoord, out: &mut Chunk) -> ChunkStats {
         let base = coord.min_voxel().0;
         let far = [base[0] + CHUNK_EDGE - 1, base[1] + CHUNK_EDGE - 1];
@@ -264,66 +310,37 @@ impl NotreDameSource {
             return ChunkStats::all_early_out();
         }
 
-        let chunk_z_bits = bays::band_mask(base[2], top);
-        let mut any_cath_in_chunk = false;
-        let cath_masks: [(bays::ZBandMask, bool); 64] = std::array::from_fn(|idx| {
-            let bx = (idx as i32) % 8;
-            let by = (idx as i32) / 8;
-            let x0 = base[0] + bx * BRICK_EDGE;
-            let y0 = base[1] + by * BRICK_EDGE;
-            let m = bays::cathedral_z_bands_for_xy_box(
-                x0,
-                x0 + BRICK_EDGE - 1,
-                y0,
-                y0 + BRICK_EDGE - 1,
-                0,
-            );
-            if m.0.intersects(chunk_z_bits) || (m.1 && base[2] < 0 && top >= -4) {
-                any_cath_in_chunk = true;
-            }
-            m
-        });
-
-        let edge = CHUNK_EDGE as usize;
-        let mut cols = Vec::with_capacity(edge * edge);
-        let mut max_solid = i32::MIN;
-        for dy in 0..CHUNK_EDGE {
-            for dx in 0..CHUNK_EDGE {
-                let c = site_column(base[0] + dx, base[1] + dy);
-                max_solid = max_solid.max(c.max_solid_z());
-                cols.push(c);
-            }
-        }
-        if base[2] > max_solid && !any_cath_in_chunk {
-            for slot in 0..CHUNK_BRICKS {
-                out.set_brick(slot, Brick::Uniform(AIR));
-            }
-            return ChunkStats::all_early_out();
-        }
-
         let mut stats = ChunkStats {
             early_out_bricks: 0,
             uniform_bricks: 0,
             total_bricks: CHUNK_BRICKS as u32,
         };
-        for slot in 0..CHUNK_BRICKS {
-            let bc = brick_of_slot(slot);
-            let ox = (bc[0] * BRICK_EDGE) as usize;
-            let oy = (bc[1] * BRICK_EDGE) as usize;
-            let under: [SiteColumn; 64] = std::array::from_fn(|i| {
-                let (lx, ly) = (i % 8, i / 8);
-                cols[(ox + lx) + edge * (oy + ly)]
-            });
-            let b = [0, 1, 2].map(|k| base[k] + bc[k] * BRICK_EDGE);
-            let cm = cath_masks[(bc[0] + 8 * bc[1]) as usize];
-            let (brick, early) = self.eval_brick(b, &under, cm);
-            if early {
-                stats.early_out_bricks += 1;
+        for by in 0..8 {
+            let y0 = base[1] + by * BRICK_EDGE;
+            for bx in 0..8 {
+                let x0 = base[0] + bx * BRICK_EDGE;
+                let cm = bays::cathedral_z_bands_for_xy_box(
+                    x0,
+                    x0 + BRICK_EDGE - 1,
+                    y0,
+                    y0 + BRICK_EDGE - 1,
+                    0,
+                );
+                let under: [SiteColumn; 64] =
+                    std::array::from_fn(|i| site_column(x0 + (i as i32 % 8), y0 + (i as i32 / 8)));
+                let sum = BrickColSummary::from_cols(&under);
+                for bz in 0..8 {
+                    let b = [x0, y0, base[2] + bz * BRICK_EDGE];
+                    let (brick, early) = self.eval_brick(b, &under, sum, cm);
+                    if early {
+                        stats.early_out_bricks += 1;
+                    }
+                    if matches!(brick, Brick::Uniform(_)) {
+                        stats.uniform_bricks += 1;
+                    }
+                    out.set_brick(brick_slot([bx, by, bz]), brick);
+                }
             }
-            if matches!(brick, Brick::Uniform(_)) {
-                stats.uniform_bricks += 1;
-            }
-            out.set_brick(slot, brick);
         }
         stats
     }
@@ -349,29 +366,18 @@ impl NotreDameSource {
     fn far_brick(
         &self,
         cols: &[(SiteColumn, [i32; 2]); 64],
+        sum: FarColSummary,
         cz0: i32,
         e: i32,
         cath_z_mask: bays::ZBandMask,
     ) -> Brick {
         let z_first = cz0 * e;
         let z_last_end = (cz0 + BRICK_EDGE) * e;
-        let mut min_ground = i32::MAX;
-        let mut max_solid = i32::MIN;
-        let mut any_quay = false;
-        let mut any_bridge = false;
-
-        for (c, _) in cols {
-            min_ground = min_ground.min(c.ground_z);
-            max_solid = max_solid.max(c.max_solid_z());
-            any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
-            any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
-        }
-
         let touches_cath = cath_z_mask.intersects(bays::band_mask(z_first, z_last_end));
-        if z_first > max_solid && !touches_cath {
+        if z_first > sum.max_solid && !touches_cath {
             return Brick::Uniform(AIR);
         }
-        if z_last_end <= min_ground - 16 && !any_quay && !any_bridge && !touches_cath {
+        if z_last_end <= sum.min_ground - 16 && !sum.any_quay && !sum.any_bridge && !touches_cath {
             return Brick::Uniform(self.rows.plinth);
         }
 
@@ -458,6 +464,7 @@ impl WorldSource for NotreDameSource {
     fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
         let e = at.cell_edge();
         let pad = e / 2;
+        let off = e / 2 - 1;
         let cmin = at.chunk.0.map(|c| c * CHUNK_EDGE);
         let z_first = cmin[2] * e;
         let z_last_end = (cmin[2] + CHUNK_EDGE) * e;
@@ -475,53 +482,52 @@ impl WorldSource for NotreDameSource {
 
         let (chunk_cath_mask, _) = bays::cathedral_z_bands_for_xy_box(x_lo, x_hi, y_lo, y_hi, pad);
         let chunk_touches_cath = chunk_cath_mask.intersects(bays::band_mask(z_first, z_last_end));
+        let span = BRICK_EDGE * e;
+        let mut uniform_first: Option<MaterialId> = None;
+        let mut all_uniform = true;
 
-        let cols = self.far_columns([cmin[0], cmin[1]], [CHUNK_EDGE; 2], e);
-        let mut min_ground = i32::MAX;
-        let mut max_solid = i32::MIN;
-        let mut any_quay = false;
-        let mut any_bridge = false;
-        for (c, _) in &cols {
-            min_ground = min_ground.min(c.ground_z);
-            max_solid = max_solid.max(c.max_solid_z());
-            any_quay |= c.ground_kind == GroundKind::Quay || c.water_z > c.ground_z;
-            any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
-        }
-        if z_first > max_solid && !chunk_touches_cath {
-            return ClipFill::Uniform(AIR);
-        }
-        if z_last_end <= min_ground - 16 && !any_quay && !any_bridge && !chunk_touches_cath {
-            return ClipFill::Uniform(self.rows.plinth);
-        }
-
-        let cath_brick_masks: [bays::ZBandMask; 64] = std::array::from_fn(|idx| {
-            if !chunk_touches_cath {
-                return bays::ZBandMask::EMPTY;
+        for by in 0..8 {
+            let cy0 = cmin[1] + by * BRICK_EDGE;
+            let by0 = cy0 * e;
+            for bx in 0..8 {
+                let cx0 = cmin[0] + bx * BRICK_EDGE;
+                let bx0 = cx0 * e;
+                let cm = if chunk_touches_cath {
+                    bays::cathedral_z_bands_for_xy_box(
+                        bx0,
+                        bx0 + span - 1,
+                        by0,
+                        by0 + span - 1,
+                        pad,
+                    )
+                    .0
+                } else {
+                    bays::ZBandMask::EMPTY
+                };
+                let under: [(SiteColumn, [i32; 2]); 64] = std::array::from_fn(|i| {
+                    let vx = (cx0 + (i as i32 % 8)) * e + off;
+                    let vy = (cy0 + (i as i32 / 8)) * e + off;
+                    (site_column(vx, vy), [vx, vy])
+                });
+                let sum = FarColSummary::from_cols(&under);
+                for bz in 0..8 {
+                    let brick = self.far_brick(&under, sum, cmin[2] + bz * BRICK_EDGE, e, cm);
+                    match brick {
+                        Brick::Uniform(m) if all_uniform => match uniform_first {
+                            None => uniform_first = Some(m),
+                            Some(prev) if prev != m => all_uniform = false,
+                            Some(_) => {}
+                        },
+                        _ => all_uniform = false,
+                    }
+                    out.set_brick(brick_slot([bx, by, bz]), brick);
+                }
             }
-            let bx = (idx as i32) % 8;
-            let by = (idx as i32) / 8;
-            let bx0 = (cmin[0] + bx * BRICK_EDGE) * e;
-            let by0 = (cmin[1] + by * BRICK_EDGE) * e;
-            let span = BRICK_EDGE * e;
-            bays::cathedral_z_bands_for_xy_box(bx0, bx0 + span - 1, by0, by0 + span - 1, pad).0
-        });
-
-        let edge = CHUNK_EDGE as usize;
-        for slot in 0..CHUNK_BRICKS {
-            let bc = brick_of_slot(slot);
-            let ox = (bc[0] * BRICK_EDGE) as usize;
-            let oy = (bc[1] * BRICK_EDGE) as usize;
-            let under: [(SiteColumn, [i32; 2]); 64] = std::array::from_fn(|i| {
-                let (lx, ly) = (i % 8, i / 8);
-                cols[(ox + lx) + edge * (oy + ly)]
-            });
-            let cm = cath_brick_masks[(bc[0] + 8 * bc[1]) as usize];
-            out.set_brick(
-                slot,
-                self.far_brick(&under, cmin[2] + bc[2] * BRICK_EDGE, e, cm),
-            );
         }
-        ClipFill::Cells
+        match uniform_first.filter(|_| all_uniform) {
+            Some(m) => ClipFill::Uniform(m),
+            None => ClipFill::Cells,
+        }
     }
 
     fn coarse_halo(&self, at: ClipCoord, _rule: MipRule, out: &mut Halo) -> ClipFill {

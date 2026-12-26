@@ -636,6 +636,13 @@ impl Run {
                 *said = at;
             }
         }
+        if self.args.walk && self.stream.is_some() && self.walk.is_none() {
+            let w = crate::fly::Walk::at_camera(&self.world, &self.fly.camera);
+            if w.is_none() {
+                println!("walk: no room for the body at the spawn; flying");
+            }
+            self.walk = w;
+        }
     }
 
     /// One loading frame: waits for the previous slice's GPU work (so a present never queues

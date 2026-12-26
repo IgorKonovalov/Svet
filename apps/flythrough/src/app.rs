@@ -201,7 +201,7 @@ impl Flythrough {
                 println!("vox op: {e}");
             }
         }
-        let walk = if self.args.walk {
+        let walk = if self.args.walk && stream.is_none() {
             let w = Walk::at_camera(&world, &self.camera);
             if w.is_none() {
                 println!("walk: no room for the body at the spawn; flying");

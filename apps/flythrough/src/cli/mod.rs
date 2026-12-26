@@ -199,8 +199,8 @@
 //! op and the save does not record it: a session saved with `--vault` replays to its world
 //! with `--replay PATH --vault`.
 //!
-//! Keys: `G` toggles fly and walk mode (on the bounded level only; streaming refuses it, as it
-//! refuses `--walk`); in walk mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
+//! Keys: `G` toggles fly and walk mode (guarded by resident chunks on streamed worlds); in walk
+//! mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
 //! a wall with a standable top within 1.2 m, climbs it. On the bounded level the fly-through
 //! keeps a coarse grid and walkable map updated from every edit; the menu's `coarse print` prints them.
 //!
@@ -772,23 +772,10 @@ pub const DEFAULT_SHARPEN: f32 = 0.5;
 /// farthest pair of its 14 x 12 x 7 chunks is `sqrt(13^2 + 11^2 + 6^2) = 18.06` apart.
 pub(crate) const SHOWCASE_LIGHT_RADIUS: i32 = 19;
 
-/// Why walk mode is refused while streaming, for `--walk` without `--level` and for `G`.
-pub(crate) const WALK_NEEDS_LEVEL: &str =
-    "walk mode needs --level (the coarse grid is not wired to streaming)";
-
 /// Why `--save` and `--replay` are refused while streaming: a replay regenerates a bounded
 /// world, and a streaming session's residency is not in its log.
 pub(crate) const SAVE_NEEDS_LEVEL: &str =
     "--save and --replay need --level (replay rebuilds a bounded world)";
-
-/// Walk mode is available only on the bounded level.
-pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
-    if streaming {
-        Err(WALK_NEEDS_LEVEL)
-    } else {
-        Ok(())
-    }
-}
 
 impl Args {
     /// `--profiler-dump`'s directory (`flythrough::profiler`).

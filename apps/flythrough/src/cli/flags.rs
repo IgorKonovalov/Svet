@@ -399,11 +399,9 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::switch(
-            &["--walk"],
-            "start in walk mode (on a bounded world)",
-            |p: &mut Parsing| p.args.walk = true,
-        ),
+        Flag::switch(&["--walk"], "start in walk mode", |p: &mut Parsing| {
+            p.args.walk = true
+        }),
         Flag::value(
             &["--glide"],
             "V",

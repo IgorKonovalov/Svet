@@ -216,8 +216,9 @@ pub fn upper_vessel_and_vaults_at(
     // 2. Straight Nave & Choir Tribune Galleries (`236..428`) and High Clerestory Walls (`240 <= a < 288`).
     if (WEST_MASSIF_END_X..CHOIR_END_X).contains(&x)
         && !(CROSSING_START_X..CROSSING_END_X).contains(&x)
+        && let Some(m) = straight_tribune_and_clerestory_at(x, a, z, pad, p2, rows)
     {
-        return straight_tribune_and_clerestory_at(x, a, z, pad, p2, rows);
+        return Some(m);
     }
 
     // 3. West Organ Bay high clerestory walls (`x in [156, 296)`, between West Towers and Nave).

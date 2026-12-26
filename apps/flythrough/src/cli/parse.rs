@@ -5,9 +5,7 @@ use super::flags::{Given, Parsing, table};
 use super::{AudioArgs, BakeArgs, LightingArgs, LoadingArgs, LookArgs, RunMode, StillArgs};
 use crate::audio::{CAVE_ACOUSTIC, Mix};
 use crate::castle;
-use crate::cli::{
-    Args, DEFAULT_SCALE, DEFAULT_SHARPEN, SAVE_NEEDS_LEVEL, SHOWCASE_LIGHT_RADIUS, walk_allowed,
-};
+use crate::cli::{Args, DEFAULT_SCALE, DEFAULT_SHARPEN, SAVE_NEEDS_LEVEL, SHOWCASE_LIGHT_RADIUS};
 use crate::fly::CutawayMode;
 use crate::outdoor::Spawn;
 use crate::path::{PATH_SEED, PathMode, Scene};
@@ -499,9 +497,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if args.castle {
         castle_shot_on_site(args.castle_shot, mode.is_outdoor())?;
-    }
-    if args.walk {
-        walk_allowed(mode.streams()).map_err(|e| format!("--walk: {e}"))?;
     }
     if saves && !mode.is_level() {
         return Err(SAVE_NEEDS_LEVEL.to_owned());

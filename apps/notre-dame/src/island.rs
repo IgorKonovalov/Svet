@@ -436,30 +436,19 @@ const fn mix_block(bx: i32, by: i32) -> u32 {
 }
 
 /// Evaluates simplified Parisian Haussmannian/medieval courtyard block massing at `(x, y, base_z)`
-/// when `(x, y)` lies inside an urban zone (Left Bank, Right Bank, western Ile de la Cite,
-/// Hotel-Dieu north of Parvis, or Ile Saint-Louis).
+/// inside bounded urban zone `[x_bounds.0..=x_bounds.1] x [y_bounds.0..=y_bounds.1]`.
+/// Clipped remnants narrower than `360` voxels (`18.0 m`) become open plaza/street so avenue and
+/// Parvis edges never leave thin free-standing facade slabs.
 #[inline]
 fn urban_block_at(
     x: i32,
     y: i32,
     base_z: i32,
-    zone_dist_from_quay: i32,
-    extra_edge_x: i32,
-    extra_edge_y: i32,
+    x_bounds: (i32, i32),
+    y_bounds: (i32, i32),
 ) -> (i32, i32, u8) {
-    // Keep an 18 m (`360`-voxel) riverside quayside boulevard clear along every bank.
-    if zone_dist_from_quay < 360 || extra_edge_x < 0 || extra_edge_y < 0 {
+    if x < x_bounds.0 || x > x_bounds.1 || y < y_bounds.0 || y > y_bounds.1 {
         return (i32::MIN, i32::MIN, 0);
-    }
-    let quay_inset = zone_dist_from_quay - 360;
-    // Keep clear avenues aligned with the bridge axes (`Petit-Pont`, `Pont au Double` / `Pont d'Arcole`, `Pont de l'Archeveche`).
-    let mut ave_inset = i32::MAX;
-    for &avenue_x in &[-1760, -500, 3040] {
-        let d = (x - avenue_x).abs() - 220;
-        if d < 0 {
-            return (i32::MIN, i32::MIN, 0);
-        }
-        ave_inset = ave_inset.min(d);
     }
     // Regular urban block lattice: 1120 voxels (56 m) pitch in x, 1040 voxels (52 m) pitch in y,
     // with 240-voxel (12 m) cobblestone streets between blocks.
@@ -468,18 +457,33 @@ fn urban_block_at(
     let street = 240;
     let bx = x.div_euclid(pitch_x);
     let by = y.div_euclid(pitch_y);
-    let lx = x.rem_euclid(pitch_x);
-    let ly = y.rem_euclid(pitch_y);
-    if lx < street || ly < street {
+    if x.rem_euclid(pitch_x) < street || y.rem_euclid(pitch_y) < street {
         return (i32::MIN, i32::MIN, 0);
     }
-    let wx = lx - street;
-    let wy = ly - street;
-    let w_span_x = pitch_x - street; // 880 (44 m)
-    let w_span_y = pitch_y - street; // 800 (40 m)
 
-    let edge_x = wx.min(w_span_x - 1 - wx).min(ave_inset).min(extra_edge_x);
-    let edge_y = wy.min(w_span_y - 1 - wy).min(quay_inset).min(extra_edge_y);
+    let mut x0 = (bx * pitch_x + street).max(x_bounds.0);
+    let mut x1 = ((bx + 1) * pitch_x - 1).min(x_bounds.1);
+    // Keep clear avenues aligned with the bridge axes (`Petit-Pont`, `Pont au Double` / `Pont d'Arcole`, `Pont de l'Archeveche`).
+    for &avenue_x in &[-1760, -500, 3040] {
+        if (x - avenue_x).abs() <= 220 {
+            return (i32::MIN, i32::MIN, 0);
+        }
+        if x < avenue_x {
+            x1 = x1.min(avenue_x - 221);
+        } else {
+            x0 = x0.max(avenue_x + 221);
+        }
+    }
+    let y0 = (by * pitch_y + street).max(y_bounds.0);
+    let y1 = ((by + 1) * pitch_y - 1).min(y_bounds.1);
+    if x < x0 || x > x1 || y < y0 || y > y1 || x1 - x0 + 1 < 360 || y1 - y0 + 1 < 360 {
+        return (i32::MIN, i32::MIN, 0);
+    }
+
+    let wx = x - x0;
+    let wy = y - y0;
+    let edge_x = wx.min(x1 - x);
+    let edge_y = wy.min(y1 - y);
     let edge_d = edge_x.min(edge_y);
 
     // Perimeter wing thickness = 240 voxels (12 m); open interior courtyard inside.
@@ -560,20 +564,16 @@ fn bank_column(
     x: i32,
     y: i32,
     dist: i32,
+    y_bounds: (i32, i32),
     approach_open: bool,
     bridge: (i32, i32, bool),
 ) -> SiteColumn {
     if dist < 14 && !approach_open {
         return SiteColumn::flat(QUAY_PARAPET_Z, i32::MIN, GroundKind::Quay, bridge);
     }
-    SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, bridge).with_building(urban_block_at(
-        x,
-        y,
-        PARVIS_Z,
-        dist,
-        i32::MAX,
-        i32::MAX,
-    ))
+    const WIDE_X: (i32, i32) = (-1_000_000, 1_000_000);
+    SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, bridge)
+        .with_building(urban_block_at(x, y, PARVIS_Z, WIDE_X, y_bounds))
 }
 
 #[inline]
@@ -590,7 +590,7 @@ fn island_column(
     }
     if x >= 5200 {
         return SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, bridge).with_building(
-            urban_block_at(x, y, PARVIS_Z, dist_shore + 220, x - 5260, i32::MAX),
+            urban_block_at(x, y, PARVIS_Z, (5260, 1_000_000), (ys + 140, yn - 140)),
         );
     }
     // Cathedral stepped ashlar forecourt podium (`x` in `[-36, 2720]`, `y` in `[-640, 660]`).
@@ -626,21 +626,15 @@ fn island_column(
         };
         return SiteColumn::flat(PARVIS_Z, i32::MIN, kind, bridge);
     }
-    let (extra_x, extra_y) = if x < -1960 && y <= 960 {
-        (-1961 - x, i32::MAX)
+    let (x_bounds, y_bounds) = if x < -1960 {
+        ((-1_000_000, -1961), (ys + 180, yn - 180))
     } else if x < -36 {
-        (i32::MAX, y - 961)
+        ((-1960, -37), ((ys + 180).max(961), yn - 180))
     } else {
-        (x - (-35), y - 1421)
+        ((-35, 2760), ((ys + 180).max(1421), yn - 180))
     };
-    SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, bridge).with_building(urban_block_at(
-        x,
-        y,
-        PARVIS_Z,
-        dist_shore + 180,
-        extra_x,
-        extra_y,
-    ))
+    SiteColumn::flat(PARVIS_Z, i32::MIN, GroundKind::Cobble, bridge)
+        .with_building(urban_block_at(x, y, PARVIS_Z, x_bounds, y_bounds))
 }
 
 /// Evaluates the complete site column at `(x, y)` in O(1) integer arithmetic.
@@ -650,10 +644,24 @@ pub fn site_column(x: i32, y: i32) -> SiteColumn {
     let (bridge_span, approach_open) = bridge_at(x, y);
     let bridge = bridge_span.unwrap_or((0, 0, false));
     if y <= y_left {
-        return bank_column(x, y, y_left - y, approach_open, bridge);
+        return bank_column(
+            x,
+            y,
+            y_left - y,
+            (-1_000_000, y_left - 360),
+            approach_open,
+            bridge,
+        );
     }
     if y >= y_right {
-        return bank_column(x, y, y - y_right, approach_open, bridge);
+        return bank_column(
+            x,
+            y,
+            y - y_right,
+            (y_right + 360, 1_000_000),
+            approach_open,
+            bridge,
+        );
     }
     if let Some(bounds) = isl
         && y >= bounds.0
