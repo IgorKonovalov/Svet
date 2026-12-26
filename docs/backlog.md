@@ -46,6 +46,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Rare transient full-white or full-black sky flash during high-speed turbo flight](backlog/look-and-light.md#rare-transient-full-white-or-full-black-sky-flash-during-high-speed-turbo-flight-owner-2026-12-26-window-0183) (12-26) — rare sky-only white/black flash under `Shift+Ctrl` `32x` turbo flight (`SkyLuts` / `NaN` / `AutoExposure` audit)
 - [Black sky with live aerial sun glow after a live setting toggle](backlog/look-and-light.md#black-sky-with-live-aerial-sun-glow-after-a-live-setting-toggle-1-off-profile-owner-2026-12-19-window-0154) (12-19) — live `0154` window bug (`1 off profile` turns sky black while `sky_aerial` stays lit)
 - [Zoom-gated per-voxel face bevels (`fwidth`-driven)](backlog/look-and-light.md#zoom-gated-per-voxel-face-bevels-fwidth-driven-jj3maj-2026-12-23) (12-23) — close-up tactile voxel edge darkening gated by pixel footprint (`@jj3maj` reference)
 - [Backlit foliage subsurface transmission on `STYLE_ABSORB` crowns and sub-voxel grass](backlog/look-and-light.md#backlit-foliage-subsurface-transmission-on-style_absorb-crowns-and-sub-voxel-grass-owner-2026-12-23) (12-23) — thin-leaf sun transmission lobe reusing `exp(-absorb_tau)` alongside Plans 0174 & 0180
@@ -98,6 +99,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Entities
 
+- [Emissive entities cast dynamic light onto nearby world surfaces](backlog/entities.md#emissive-entities-cast-dynamic-light-onto-nearby-world-surfaces-owner-2026-12-26-window-0198) (12-26) — automatic dynamic point-light flux from emissive entity parts (e.g. `slime` glowing on the floor beneath it)
 - [Flagship 32-part & socketed example entities (`rover`, `wyvern`) and compiled `entity_sockets` example](backlog/entities.md#flagship-32-part--socketed-example-entities-rover-wyvern-and-compiled-entity_sockets-example-owner-2026-12-23) (12-23) — `ruins` rover (24 parts + socketed wheels/beacon), `castle` wyvern (26–30 parts) & compiled `EntityMirror` + `Socket` example
 - [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18-updated-2026-12-19) (11-18) — clearance classes, breach costs & jump links for AI navigation
 - [Declarative clip state graphs and fixed-point blend trees in `svet-entity`](backlog/entities.md#declarative-clip-state-graphs-and-fixed-point-blend-trees-in-svet-entity-owner-2026-12-22) (12-22) — plain-text `.rig` state transitions, 1D/2D speed-turn blend trees & part-mask layers
@@ -110,7 +112,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Gamepad support in window](backlog/tooling-and-process.md#the-menu-with-a-gamepad-in-a-window-2026-11-16) (11-16) — next gamepad session
 - [`svet-dst` storm shrink fails under heavy load](backlog/tooling-and-process.md#svet-dsts-storm-shrink-fails-under-heavy-parallel-load-plan-0129-close-2026-12-05) (12-05) — before next `svet-dst` plan
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views
-- [Publish core crates to `crates.io` and `docs.rs`](backlog/tooling-and-process.md#publish-core-crates-to-cratesio-and-docsrs-owner-2026-12-19) (12-19) — package metadata, `cargo doc` & first published `0.x`
+- [Publish core crates to `crates.io` and `docs.rs`](backlog/tooling-and-process.md#publish-core-crates-to-cratesio-and-docsrs-owner-2026-12-19-updated-2026-12-26) (12-19, updated 12-26) — `0.x` alpha ok for breaking changes; reserve `svet`/`svet-*`, relax `=` dep pins, break `svet-dst` dev-dep cycle & set `publish = false`/`exclude`
 - [Contributor onboarding: `CONTRIBUTING.md` and Discussions](backlog/tooling-and-process.md#contributor-onboarding-contributingmd-discussions-and-starter-issues-owner-2026-12-19) (12-19) — community links and starter issues
 - [Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries](backlog/tooling-and-process.md#coverage-guided-fuzzing-cargo-fuzz-on-decoders-and-boundaries-owner-2026-12-20) (12-20) — nocturnal fuzzing + pinned crash corpus in CI
 - [Miri and ThreadSanitizer checks on `unsafe` and concurrent paths](backlog/tooling-and-process.md#miri-and-threadsanitizer-checks-on-unsafe-and-concurrent-paths-owner-2026-12-20) (12-20) — Miri on production `unsafe` sites and weekly TSan in soak
