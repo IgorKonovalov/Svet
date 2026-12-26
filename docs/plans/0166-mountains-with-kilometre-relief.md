@@ -87,7 +87,7 @@ let is_snow = snow_weight_q8 > h;
 
 - **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `apps/terrain::ColumnBound` deleted, `flythrough --source mountains`, `Fly::speed_scale`/`speed_mps`)
 - **Budget readings:** `docs/nfr.md` + `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md` mountain 1080p `Floor`/`Rich` readings on RTX 3080 Laptop and Ryzen 9 5900HS (`Floor` GPU p50 `12.710 ms`, wall `15.740 ms`; `Rich` GPU p50 `14.907 ms`; far reserved `654.7 MB <= 0.72 GB`)
-- **Tip check:** pending
+- **Tip check:** exit 0 at `c8d2fc89` (`scripts/lane.sh tip` 7/7 sole gate tests + `node scripts/ci-cheap.mjs` 22/22 + `scripts/lane.sh phase` fmt/clippy/quick/doctests + lavapipe `gpu_far_field`, `gpu_liquid`, `gpu_shader_portability`, `mountains_golden`, `ruins_lake_golden`)
 - **Outstanding `human` phases:** none
 
 ## Followups
