@@ -250,6 +250,9 @@ impl Walk {
         let s = walk_params_for(voxel_size);
         let controller = CharacterController::new(s);
         let p = camera.position - Vec3::Z * eye_height_for(voxel_size);
+        if !p.is_finite() {
+            return None;
+        }
         let foot = p.to_array().map(|v| (v * FIXED_ONE as f32).floor() as i64);
         let lo = [
             foot[0] - s.radius - FIXED_ONE,
@@ -335,24 +338,26 @@ impl Walk {
         let wy = input.wish[1].clamp(-max_wish, max_wish);
         let dz_down =
             (self.state.vz + s.gravity).min(0).max(-s.max_fall) - s.ground_probe - FIXED_ONE;
-        let up_step = if input.climb || self.state.is_climbing() {
+        let climbing = input.climb || self.state.is_climbing();
+        let up_step = if climbing {
             s.step_height.max(s.climb_height)
         } else {
             s.step_height
         };
+        let climb_reach = if climbing { s.radius } else { 0 };
         let up_vel = self
             .state
             .vz
             .max(if input.jump { s.jump_speed } else { 0 })
             .max(0);
         let lo = [
-            foot[0] - s.radius + wx.min(0) - FIXED_ONE,
-            foot[1] - s.radius + wy.min(0) - FIXED_ONE,
+            foot[0] - s.radius - climb_reach + wx.min(0) - FIXED_ONE,
+            foot[1] - s.radius - climb_reach + wy.min(0) - FIXED_ONE,
             foot[2] + dz_down,
         ];
         let hi = [
-            foot[0] + s.radius + wx.max(0) + FIXED_ONE,
-            foot[1] + s.radius + wy.max(0) + FIXED_ONE,
+            foot[0] + s.radius + climb_reach + wx.max(0) + FIXED_ONE,
+            foot[1] + s.radius + climb_reach + wy.max(0) + FIXED_ONE,
             foot[2] + s.height + up_step + up_vel + FIXED_ONE,
         ];
         if !chunks_resident(world, lo, hi) {
@@ -952,9 +957,14 @@ mod tests {
         let cam_unloaded = camera_at(Vec3::new(10.0, 10.0, 40.0), 0.0);
         assert!(Walk::at_camera(&empty, &cam_unloaded).is_none());
 
-        // Resident chunks `[-1..2, -1..1, -1..1)`: camera outside `x >= 128` (`cx = 2`) is refused.
+        // Resident chunks `[-1..2, -1..1, -1..1)`: camera outside `x >= 128` (`cx = 2`) or
+        // non-finite is refused.
         let w = floor_world().with_voxel_size(0.05);
         assert!(Walk::at_camera(&w, &camera_at(Vec3::new(140.0, 10.0, 40.0), 0.0)).is_none());
+        assert!(Walk::at_camera(&w, &camera_at(Vec3::new(f32::NAN, 10.0, 40.0), 0.0)).is_none());
+        assert!(
+            Walk::at_camera(&w, &camera_at(Vec3::new(f32::INFINITY, 10.0, 40.0), 0.0)).is_none()
+        );
 
         // Spawn near the eastern boundary (`x = 120`, `cx = 1`, unloaded `cx = 2` starts at `x = 128`):
         let cam_edge = camera_at(Vec3::new(120.0, 10.0, 34.0), 0.0);
@@ -968,6 +978,20 @@ mod tests {
                 wish: [8 * FIXED_ONE, 0],
                 jump: false,
                 climb: false,
+            },
+        );
+        assert!(lines.is_empty());
+        assert_eq!(walk.state.foot, before.foot);
+        assert_eq!(walk.state.vz, before.vz);
+
+        // Climbing widens the horizontal AABB by `s.radius` (`120 + 6 + 6 + 1 = 133 >= 128`), so
+        // chunk-boundary climbs also hold stationary instead of probing into unloaded `cx = 2`.
+        let lines = walk.tick(
+            &w,
+            &MoveInput {
+                wish: [0, 0],
+                jump: false,
+                climb: true,
             },
         );
         assert!(lines.is_empty());

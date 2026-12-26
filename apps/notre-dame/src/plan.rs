@@ -327,9 +327,9 @@ pub const fn two_dy(x: i32, y: i32) -> i32 {
 /// matching [`two_dy`] identically along the chord `x = APSE_CX`.
 #[inline]
 pub fn apse_two_r(x: i32, y: i32) -> i32 {
-    let tdx = 2 * x - 2 * APSE_CX;
-    let tdy = 2 * y - (2 * APSE_CY - 1);
-    let r2 = (tdx * tdx + tdy * tdy) as u32;
+    let tdx = i64::from(x) * 2 - i64::from(APSE_CX) * 2;
+    let tdy = i64::from(y) * 2 - (i64::from(APSE_CY) * 2 - 1);
+    let r2 = (tdx * tdx + tdy * tdy) as u64;
     r2.isqrt() as i32
 }
 

@@ -107,7 +107,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "pinned near chunk hash drifted"
     );
     assert_eq!(
-        clip_1, 0x58d5_fc38_74eb_8a72,
+        clip_1, 0xcf4d_2c87_95de_11ec,
         "pinned clip L1..3 hash drifted"
     );
 

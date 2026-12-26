@@ -507,7 +507,7 @@ impl Run {
         };
         let reserved = u64::from(gfx.mirror.reserved_records());
         let cur = stream.streamer.config().residency;
-        if chunks_in_ball(cur.r_full + cur.hysteresis) <= reserved {
+        if chunks_in_ball(cur.r_lod.max(cur.r_full) + cur.hysteresis) <= reserved {
             return;
         }
         let target_cap = (reserved as f64 * f64::from(PRESSURE_HIGH)) as u64;

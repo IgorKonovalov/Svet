@@ -265,7 +265,7 @@ impl NotreDameSource {
             return (Brick::Uniform(AIR), true);
         }
         if !sum.any_bridge_or_bldg && !touches_cath_above && !touches_cath_floor {
-            if sum.all_water && b_top < sum.min_ground - 16 {
+            if sum.all_water && b_top < sum.min_ground - 16 && b[2] >= SUBSURFACE_UNIFORM_Z {
                 return (Brick::Uniform(self.rows.quay), true);
             }
             if !sum.all_water && !sum.any_quay && b_top <= sum.min_ground - 5 {
@@ -601,29 +601,31 @@ mod tests {
             assert_eq!(src.material([bx, by, SEINE_WATER_Z - 4]), rows.water);
         }
 
-        // chunk(), column() and halo() match material() voxel-for-voxel across a river-quay boundary chunk.
-        let coord = ChunkCoord([-8, -16, -2]);
-        let mut chunk = Chunk::uniform(AIR);
-        src.chunk(coord, &mut chunk);
-        let base = coord.min_voxel().0;
-        let mut halo = Halo::with_box(VoxelCoord(base), [16, 16, 16]);
-        src.halo(&mut halo);
-        let mut col_buf = [AIR; 16];
-        for dy in (0..16).step_by(3) {
-            for dx in (0..16).step_by(3) {
-                src.column(
-                    [base[0] + dx, base[1] + dy],
-                    base[2]..base[2] + 16,
-                    &mut col_buf,
-                );
-                for dz in 0..16 {
-                    let p = [base[0] + dx, base[1] + dy, base[2] + dz];
-                    let m = src.material(p);
-                    let slot = svet_world::layout::brick_slot([dx / 8, dy / 8, dz / 8]);
-                    let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
-                    assert_eq!(chunk.brick(slot).get(vi), m, "chunk mismatch at {p:?}");
-                    assert_eq!(halo.get(VoxelCoord(p)), m, "halo mismatch at {p:?}");
-                    assert_eq!(col_buf[dz as usize], m, "column mismatch at {p:?}");
+        // chunk(), column() and halo() match material() voxel-for-voxel across river-quay
+        // boundary (`cz = -2`) and deep subsurface (`cz = -5`, below `SUBSURFACE_UNIFORM_Z`) chunks.
+        for coord in [ChunkCoord([-8, -16, -2]), ChunkCoord([-8, -16, -5])] {
+            let mut chunk = Chunk::uniform(AIR);
+            src.chunk(coord, &mut chunk);
+            let base = coord.min_voxel().0;
+            let mut halo = Halo::with_box(VoxelCoord(base), [16, 16, 16]);
+            src.halo(&mut halo);
+            let mut col_buf = [AIR; 16];
+            for dy in (0..16).step_by(3) {
+                for dx in (0..16).step_by(3) {
+                    src.column(
+                        [base[0] + dx, base[1] + dy],
+                        base[2]..base[2] + 16,
+                        &mut col_buf,
+                    );
+                    for dz in 0..16 {
+                        let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                        let m = src.material(p);
+                        let slot = svet_world::layout::brick_slot([dx / 8, dy / 8, dz / 8]);
+                        let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
+                        assert_eq!(chunk.brick(slot).get(vi), m, "chunk mismatch at {p:?}");
+                        assert_eq!(halo.get(VoxelCoord(p)), m, "halo mismatch at {p:?}");
+                        assert_eq!(col_buf[dz as usize], m, "column mismatch at {p:?}");
+                    }
                 }
             }
         }

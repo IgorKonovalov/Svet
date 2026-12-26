@@ -160,7 +160,11 @@ impl SiteColumn {
         // Keep the Seine water surface level across clip levels without seabed bleed-through.
         if self.water_z > self.ground_z {
             if zh <= self.ground_z {
-                return rows.quay;
+                return if zc < SUBSURFACE_UNIFORM_Z {
+                    rows.plinth
+                } else {
+                    rows.quay
+                };
             }
             if zc < self.water_z {
                 return rows.water;
@@ -175,6 +179,9 @@ impl SiteColumn {
 
     #[inline]
     fn ground_material(&self, z: i32, rows: &Rows) -> MaterialId {
+        if z < SUBSURFACE_UNIFORM_Z {
+            return rows.plinth;
+        }
         if z < self.ground_z - 16 && self.ground_kind != GroundKind::Quay {
             return rows.plinth;
         }
