@@ -5,6 +5,127 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.101.0] - 2026-12-26
+
+Everything merged since 0.100.0, one entry for the release: temporal 3D froxel volumetrics,
+valley fog, stained-glass shafts and `MediaVolume` (Plan 0180), opaque metallic materials,
+NDF-filtered GGX specular and `Rich` glossy reflections (Plan 0173), `1.5 km` alpine mountains
+and `5 cm` Notre-Dame de Paris (Plans 0166, 0177), whorled conifers, gnarled pine scaffolds and
+trunk collars (Plan 0188), staged structures, `StampPolicy` and top-down `demolish` (Plan 0084),
+per-axis entity part scale, entity variants, holding clips and posed entity baking into the
+world (Plans 0082, 0085, 0192), `settings.toml` persistence, the floating Timing HUD and 60 s
+timeline viewport replay in `svet-editor` (Plans 0073, 0186, 0193), the discrete GPU frame-time
+baseline (ADR-0136), expired-arm removal, lossless render/WGSL speedups, `Prefab` bit-planes and
+physics/entity scaling (Plans 0158, 0189, 0190, 0191), and the 18-shot `docs/images/` gallery
+refresh.
+
+- **Added (`svet-render`, `svet-world`, `svet-assets`, ADR-0128, ADR-0133, Plans 0173, 0180):**
+  world-meter `[0.5 m, 96.0 m]` temporal 3D froxel volumetrics (`froxel_depth`,
+  `froxel_scatter`, `froxel_integrate`), `MediaVolume` (`MAX_MEDIA_VOLUMES = 32`),
+  `Frame::set_media`, `RenderSettings::volumetrics: VolumetricQuality` (`Off`, `Low` on
+  `Portable`, `Medium` on `Floor`/`Performance`/`High`, `High` on `Rich`, `Settle`), drifting
+  indoor dust and stained-glass RGB cathedral shafts, terrain-hollow valley fog, volumetric
+  analytic-light halos, `5 cm` anti-leak relative-depth bilateral lookup, and shadowed `> 96 m`
+  `sky_aerial` mist (retiring `SkyLuts::shaft` and doorway heuristics). Activated
+  `Material::roughness` on the GPU and added `Material::metallic` (`0.0..=1.0`, `.materials`
+  `metallic` keyword and `.vox` `_metal`), render-res `Rgba16Float` `Targets::spec` bypassing
+  `atrous`, NDF-filtered GGX list-light and sun/moon highlights, `(1 - metallic)` diffuse energy
+  conservation, directional `bake::Store` and open-sky reflections, and `Profile::Rich`'s short
+  glossy reflection march (`roughness <= 0.35`, pre-warmed at startup).
+- **Added (`svet-entity`, `svet-world`, `svet-assets`, ADR-0064, ADR-0067, ADR-0068, ADR-0069,
+  Plans 0082, 0084, 0085, 0188, 0192):** fixed-point non-uniform per-part entity scale
+  `PartPose::s: [u16; 3]` (`SCALE_ONE = 256`, `SCALE_MIN = 64` .. `SCALE_MAX = 1024`, `Key::s`,
+  `PoseError::ScaleOutOfRange`, `ClipError::ScaleOutOfRange`, `.rig` `key ... scale`) scaling
+  part volumes (`Part.coarse` included), child pivots and `Socket` offsets without shearing
+  child shapes or growing `128 B` GPU instances; per-instance entity variants (`Alternate`,
+  `Variant` with `u32` hidden mask across `MAX_PARTS = 32`, alternate `.vox` volume swaps and
+  material remaps, `MAX_ALTERNATES = 16`, `MAX_VARIANTS = 16`, `Model::with_variants`,
+  `EntitySet::set_variant`, `.rig` `variant` blocks, and sparse `EntityMirror` variant palettes
+  packed in GPU instance word `28`) plus `Playback::ended` on one-shot holding clips;
+  deterministic integer posed-entity resampling `svet_entity::{bake_pose, Baked,
+  EntityBakeError, Coverage}` onto masked world `Prefab`s; staged structures via
+  `StampPolicy::{Overwrite, IntoAir, Erase}`, rotated-frame `region` on `Op::Stamp`
+  (`wire::OP_STAMP_POLICY = 11`, keeping `Overwrite` + `None` on kind `2`),
+  `EditResult::skipped`, `.vox` `LAYR` stage extraction (`svet_assets::{Stage, VoxScene::stages,
+  VoxScene::stage_placed_at}`), and pure `svet_world::{reveal, demolish}` slab planners; and
+  deterministic integer conifer and pine growth in `svet_world::grow` (`conifer`,
+  `ConiferSettings`, `PineScaffoldSettings`, `NeedlePads`, `PineTufts`, `Tips::{Pads, Tufts}`,
+  `WoodDetail`, `rasterize_with`) for tiered whorled spruces, gnarled crooked pine scaffolds,
+  branch-collar flares and bark scars.
+- **Breaking (`svet-render`, `svet-world`, `svet-physics`, `svet-runtime`, `svet-assets`,
+  ADR-0055, ADR-0064, ADR-0067, ADR-0128, ADR-0136, Plans 0082, 0084, 0085, 0158, 0173, 0180,
+  0190, 0191):** `Material` adds `metallic: f32` (`LogFile` bumps `LOG_FORMAT` from `4` through
+  `5` to `6`, encoding physics material properties and `metallic` while backward-decoding
+  formats `1..=5`); `Op::Stamp` adds `policy: StampPolicy` and `region: Option<([i32; 3],
+  [i32; 3])>`, `EditResult` adds `skipped: u64`, and `PartPose` and `Key` add `s: [u16; 3]`.
+  `RenderSettings` adds `volumetrics: VolumetricQuality`, removes expired exploration
+  fields/enums (`EntityLight`, `SkyNormal`, `ShadowWalk`, `StoreRead`, `LightWeights`,
+  `YoungFilter`, `HistoryKill` plus `"gradient"` / `gradient.wgsl` / `Targets::strata`, seven
+  single-value `lighting.*` rows, and four non-consumer rows moved to `debug::{set_forced_level,
+  set_probe_axis}` / `NOT_SETTINGS`, leaving `63` `RenderSettings::FIELDS` rows and `12`
+  `Lighting` fields), and unifies `Lighting::default()` with `Profile::Floor` (`LightHooks`
+  adds `sky_rays_off`). Under ADR-0136, frame-time gates apply to discrete baseline GPUs (`Floor`
+  and `Rich` 1080p `<= 16.6 ms`; integrated GPUs and Metal carry no frame-time gate) and
+  `Profile::Portable` becomes a zero-branch `RenderSettings` data preset (`sun_half.wgsl` and
+  `Targets::sun_half` removed); `FRAME_PASSES` widens from `[&str; 27]` to `[&str; 29]`
+  (dropping `"gradient"`, adding `"froxel depth"`, `"froxel scatter"`, `"froxel integrate"`),
+  `PassTimer` capacity widens from `32` to `64` passes, and `SAMPLED_TEXTURES_NEEDED` increases
+  by `1`. Removed `BodyWorld::get_mut`, `MirrorPool::new`'s unused `queue` parameter,
+  `BakeQueue::key_step`, and 35 unused `svet_render::{internals, debug}` white-box exports;
+  `PaletteRows::resolve` now allocates rows only for referenced `.vox` palette indices
+  (`PaletteRows::resolve_all` keeps full-palette allocation) and `MaterialFile` caps rows at
+  `4,095`.
+- **Changed (`svet-world`, `svet-sim`, `svet-entity`, `svet-physics`, `svet-render`,
+  `svet-audio`, `svet-net`, `svet-script-wasm`, Plans 0166, 0180, 0190, 0191):** `Prefab`
+  compresses non-uniform `8^3` bricks into `PackedBrick`-style palette bit-planes with shared
+  `Turned` crown clusters (`80`-item flora RAM `90.08 -> 8.98–15.69 MB`), and
+  `World::change_generation()` provides a lock-free `AtomicU64` mutation counter replacing
+  `SurfaceMover`'s 2-Mutex `SmoothCache` stamp; `svet-sim` 3D `SolidBox` merging and zero-alloc
+  `Clip::sample_into`, `Pose::blend_into` and `Playback::pose_into` cut 64-spider CPU locomotion
+  `3.254 -> 0.873 ms`, and `BodyWorld::step` scales `O(active)` alongside sleeping props (`4.44x`
+  faster at `2` awake + `300` sleeping); `svet-sim` sweeps, `World::solid_gradient` and
+  `svet-audio` `Acoustics::step_room` pass through `MaterialFlags::LIQUID`; `LogFile::replay`
+  and `WorldWriter::replay_file_with_dynamics` unify material and physics replay
+  (`Server::resimulate_with_support`, chunk-granular `CoarseGrid::update`, duplicate-`PrefabId`
+  rejection, pre-lock `StampedSource` blitting, pre-charged Wasm `Stamp`/`BodyStep` fuel with
+  `ResourceTable` `4,096` cap, clamped `.vox` `_flux` emission, and `NaN`-safe `svet-audio`
+  callbacks). `svet-render` renders watertight `L0..L3` clip rings with recessed-depth standby
+  dissolve and seamless deep-water `switch_t[0]` scattering (`1.12 km` `liquid_key_vis_coarse`),
+  adds cooperative `8x8` tile-frustum entity culling (`-28.5%` 36-spider `gpu:hit`),
+  division-free `wrap_rel` window modulo, `atrous`/`shade`/`liquid` early-outs, parallel
+  `Fsr2::new`, worker `ClipMeshPrep` (`far_us` p99 `-38.1%`, `BakeQueue` step `-18.9%`), and
+  `night.wgsl` / `AutoExposure` `NaN` guards.
+- **Added & changed (`apps/notre-dame`, `apps/terrain`, `apps/flythrough`, `apps/editor`,
+  `apps/ruins`, `apps/castle`, `apps/tester`, `svet-runtime`, scripts, docs, ADR-0058, ADR-0126,
+  ADR-0132, Plans 0073, 0082, 0084, 0085, 0166, 0173, 0177, 0180, 0186, 0188, 0189, 0192,
+  0193):** new `5 cm` showcase crate `apps/notre-dame` (`--source notre-dame`, `--shot
+  parvis|quai|skyline|nave|crossing|tribune|towers`, `r_full = 32` = `102.4 m`) pull-evaluating
+  Île de la Cité, Seine arms, four bridges and the pre-fire Gothic limestone shell (`127.5 m`
+  interior, `37` chapels, `33 m` sexpartite vaults, two-tier `15 m` flying buttresses, `12.9 m`
+  rose bar tracery, `69 m` West Towers and walkable spiral tower stairs, with
+  resident-chunk-guarded `G` / `--walk` enabled on streamed worlds);
+  `apps/terrain::MountainSource` (`--source mountains`, `--shot lake|ridge|valley`, removing
+  unused `terrain::ColumnBound`) builds `1.5 km` (`15,000`-voxel) ridged alpine relief with
+  downhill couloir erosion, dithered snow/scree/firn transitions, subalpine whorled conifers and
+  `Shift+Ctrl` `32x` turbo flight (`RMB + Wheel` speed scaling). `flythrough` adds per-OS
+  `settings.toml` persistence (`profile < file < flags < window`, `SVET_CONFIG=<path|none>`,
+  `settings save`/`reset`, metric `--settings` `[metres]` and 10th-column `inspect` metadata),
+  `--volumetrics` and live fog sliders, `slime.rig` (`bounce`, `idle`), `spider.rig`
+  `damaged`/`dead` variants and `death` holding clip, `entity into the world` sync-gated
+  `IntoAir` world baking, staged `chapel.vox` (`build in stages`, `foundation`, `next stage`,
+  `reveal`, `demolish`), metallic/GGX tuning on `castle` gold/iron/stone and `showcase`
+  ores/crystals, throttled `F9` `steps` readbacks, and `-16` expired CLI flags (`flight-trace`
+  gated behind non-default feature `flight-trace` and seven dead examples/rigs deleted).
+  `svet-editor` and `svet-runtime` add an opt-in draggable floating **Timing HUD** (`CpuStages`,
+  `TimingSample`, `GpuPassGroup`, `InspectApp::latest_timing`, collapsible `GPU time` / `CPU
+  time` stage cards with `120`-frame filled sparklines and fixed-width tabular readouts), 2-tier
+  `60 s` (`3,600`-frame) `256x144` RGB8 timeline viewport replay (`ThumbnailTap`,
+  `ThumbnailRing`, `FramePoseRing`, `Jump viewport to frame`, `live/profiles/latest/` atomic
+  spike bundles, `dump-profile` verb and `[Purge old]` retention chip), `ScopeInterner` + cached
+  Inspector panels (`-70..80%` frame allocations), and `svet-tester` decoupled from
+  `flythrough`; parallelized `ci-cheap.mjs` Node gates (`< 2.5 s`) and refreshed the 18-shot
+  `docs/images/` gallery.
+
 ## [0.100.0] - 2026-12-22
 
 Everything merged since 0.99.0, one entry for the release: optical water and hydrostatic
