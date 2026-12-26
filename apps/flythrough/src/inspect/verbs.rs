@@ -13,8 +13,10 @@ pub const SET_MOVES: usize = 4096;
 
 /// The entry labelled `label`, or the error line naming the nearest.
 pub(super) fn entry_at(label: Option<&str>) -> Result<Entry, String> {
-    let Some(label) = label else {
-        return Err(err(2, "needs an entry's label"));
+    let label = match label {
+        Some("entity: into the world") => "entity into the world",
+        Some(label) => label,
+        None => return Err(err(2, "needs an entry's label")),
     };
     find(label).ok_or_else(|| {
         err(

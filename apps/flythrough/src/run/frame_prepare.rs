@@ -251,6 +251,9 @@ impl Run {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
+        self.modes
+            .walkers
+            .retire_synced_stamps(|c| gfx.mirror.is_pending(c));
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);

@@ -794,3 +794,298 @@ fn a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries() {
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Plan 0192 Phase 2: baking a posed `dead` spider (`death` clip at end tick `36`, `Playback::ended`)
+/// onto a solid rock floor with a raised rock step stamps only air cells via `StampPolicy::IntoAir`
+/// (wire kind `11`, `EditResult::skipped > 0`, floor rock untouched), exposes `entity: into the world`
+/// over `svet-inspect`, and replays from `LogFile` to an identical world hash.
+#[test]
+fn dead_spider_into_air_world_stamp_preserves_floor_and_replays_identically() {
+    use std::path::Path;
+
+    use flythrough::cave::ROCK;
+    use flythrough::entities::library;
+    use flythrough::hud::menu::start_state;
+    use flythrough::inspect::{Session, Sink};
+    use flythrough::showcase_materials;
+    use flythrough::toggles::Act;
+    use flythrough::viewer::{Viewer, placed};
+    use svet_entity::{Coverage, Playback, bake_pose, sample};
+    use svet_net::{Client, Event, NoLogic, Server, mem_pair};
+    use svet_world::{
+        AIR, ChunkExtent, FnSource, InputLog, LogFile, Op, OpResult, PrefabRegistry, Rot,
+        StampPolicy, VoxelCoord, World,
+    };
+
+    // Check `svet-inspect` `act\tentity: into the world` (and canonical `entity into the world`)
+    // gating and dispatch (+0 CLI flags).
+    let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
+    let (m, v) = start_state(&args);
+    let mut host = Sink::new(m, v);
+    let mut sess = Session::default();
+    let mut reply = Vec::new();
+    sess.handle("act\tentity: into the world", &mut host, &mut reply);
+    assert_eq!(
+        reply,
+        ["err\t2\tentity into the world: needs a placed entity"]
+    );
+    host.view.placed = true;
+    reply.clear();
+    sess.handle("act\tentity: into the world", &mut host, &mut reply);
+    assert_eq!(reply, ["ok\tentity into the world"]);
+    reply.clear();
+    sess.handle("act\tentity into the world", &mut host, &mut reply);
+    assert_eq!(reply, ["ok\tentity into the world"]);
+    assert_eq!(host.acts, [Act::EntityIntoWorld, Act::EntityIntoWorld]);
+
+    let table = library::with_entity_materials(&showcase_materials());
+    let rig_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/spider/spider.rig");
+    let mut viewer = Viewer::open(&rig_path, Some("death".into())).expect("spider.rig opens");
+    assert_eq!(viewer.build_pending(&table), None, "spider.rig builds");
+    let loaded = viewer.loaded.expect("spider loaded");
+
+    let (_, death_clip) = loaded
+        .clips
+        .iter()
+        .find(|(n, _)| n == "death")
+        .expect("spider has death clip");
+    let end_tick = u64::from(death_clip.length());
+    let pb = Playback {
+        clip: Arc::clone(death_clip),
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(pb.ended(end_tick));
+    let dead_idx = loaded
+        .variant_index("dead")
+        .expect("spider has dead variant");
+    assert_eq!(dead_idx, 2);
+
+    // Solid rock floor (`z < 12`) with a raised rock outcrop (`[28..38, 28..38, 12..16]`) under
+    // the collapsed spider so `IntoAir` skips rock cells while filling air cells.
+    let is_rock = |[x, y, z]: [i32; 3]| {
+        z < 12 || ((28..38).contains(&x) && (28..38).contains(&y) && (12..16).contains(&z))
+    };
+    let floor = FnSource(|p: [i32; 3]| if is_rock(p) { ROCK } else { AIR });
+    let extent = ChunkExtent::new([0, 0, 0], [2, 2, 1]);
+    let make_world = || World::generate(extent, &floor, &table);
+
+    let death_end = sample(&loaded.model, &loaded.rest, death_clip, end_tick);
+    let pose = placed(&death_end, [32.0, 32.0, 11.0], 0.35);
+    let baked = bake_pose(&loaded.model, &pose, dead_idx, Coverage::Half).expect("spider bakes");
+    assert!(baked.prefab.written_count() > 200);
+
+    let (writer, _res) = make_world().into_writer();
+    let live_world = Arc::clone(writer.world());
+    let before_hash = live_world.voxel_hash();
+    let mut server = Server::new(writer, Box::new(NoLogic), 192);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(Arc::clone(server.world()), near);
+
+    let prefab = Arc::new(baked.prefab);
+    let prefab_id = prefab.id();
+    server.register_prefab(prefab.clone()).unwrap();
+    client.register_prefab(prefab.clone()).unwrap();
+
+    let op = Op::Stamp {
+        prefab: prefab_id,
+        origin: baked.origin,
+        rot: Rot::IDENTITY,
+        policy: StampPolicy::IntoAir,
+        region: None,
+    };
+    server.submit(op);
+    server.tick();
+    let events = client.poll();
+    let [
+        Event::Applied {
+            result: OpResult::Edit(r),
+            ..
+        },
+    ] = &events[..]
+    else {
+        panic!("expected applied IntoAir stamp, got {events:?}");
+    };
+    assert!(
+        r.skipped > 0,
+        "IntoAir stamp intersecting floor/outcrop must skip rock cells: {r:?}"
+    );
+    assert_eq!(
+        r.changed_from.len(),
+        1,
+        "IntoAir stamp must only replace AIR: {:?}",
+        r.changed_from
+    );
+    assert_eq!(r.changed_from[0].0, AIR);
+    assert!(r.changed_from[0].1 > 100);
+    assert_eq!(
+        r.changed_from[0].1 as usize + r.skipped as usize,
+        prefab.written_count(),
+        "every masked voxel is either written into air or skipped over rock"
+    );
+
+    // Confirm wire kind 11 (`OP_STAMP_POLICY`) in the encoded op entry (`12 B` tick+seq header,
+    // then kind byte `11`).
+    let mut raw_entry = Vec::new();
+    server.ops().entries()[0].encode(&mut raw_entry);
+    assert_eq!(
+        raw_entry[12], 11,
+        "IntoAir stamp must encode as wire kind 11"
+    );
+
+    // Verify every generated rock voxel in the stamp's neighborhood stayed untouched `ROCK`.
+    let sz = prefab.size().map(|s| s as i32);
+    for z in (baked.origin.0[2] - 1)..=(baked.origin.0[2] + sz[2]) {
+        for y in (baked.origin.0[1] - 1)..=(baked.origin.0[1] + sz[1]) {
+            for x in (baked.origin.0[0] - 1)..=(baked.origin.0[0] + sz[0]) {
+                if is_rock([x, y, z]) {
+                    assert_eq!(
+                        live_world.material_at(VoxelCoord([x, y, z])),
+                        Some(ROCK),
+                        "rock voxel [{x}, {y}, {z}] overwritten"
+                    );
+                }
+            }
+        }
+    }
+
+    let live_hash = live_world.voxel_hash();
+    assert_ne!(live_hash, before_hash);
+
+    // Round-trip through `LogFile` bytes and verify identical replay world hash.
+    let mut reg = PrefabRegistry::new();
+    reg.register(prefab).unwrap();
+    let save = LogFile {
+        seed: 192,
+        source_version: 1,
+        extent,
+        ops: server.ops().clone(),
+        inputs: InputLog::new(),
+        prefabs: reg.subset(server.ops().prefab_ids()),
+        materials: live_world.appended_materials(),
+    };
+    let decoded = LogFile::decode(&save.encode()).expect("LogFile with spider corpse decodes");
+    let (mut replay_w, _r2) = make_world().into_writer();
+    let results = decoded.replay(&mut replay_w, None);
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
+    assert_eq!(replay_w.world().voxel_hash(), live_hash);
+}
+
+mod reading {
+    use std::path::Path;
+
+    use flythrough::cave::ROCK;
+    use flythrough::entities::library;
+    use flythrough::now;
+    use flythrough::showcase_materials;
+    use flythrough::viewer::{Viewer, placed};
+    use svet_entity::{Coverage, bake_pose, sample};
+    use svet_world::{AIR, ChunkExtent, FnSource, Rot, StampPolicy, World};
+
+    /// Plan 0192 Phase 2 budget reading (`docs/nfr.md` §4 Edits & §3 Save size): release timing
+    /// for 14-part posed `dead` spider (`death` clip end tick `36`) `svet_entity::bake_pose` +
+    /// `WorldWriter::stamp_with(..., StampPolicy::IntoAir, None)` plus RAM and wire `Prefab`
+    /// sizes.
+    #[test]
+    #[ignore]
+    fn spider_bake_and_stamp_release() {
+        let table = library::with_entity_materials(&showcase_materials());
+        let rig_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/spider/spider.rig");
+        let mut viewer = Viewer::open(&rig_path, Some("death".into())).expect("spider.rig opens");
+        assert_eq!(viewer.build_pending(&table), None);
+        let loaded = viewer.loaded.expect("spider loaded");
+        assert_eq!(loaded.model.parts().len(), 14);
+        let (_, death_clip) = loaded
+            .clips
+            .iter()
+            .find(|(n, _)| n == "death")
+            .expect("death clip");
+        let end_tick = u64::from(death_clip.length());
+        let dead_idx = loaded.variant_index("dead").expect("dead variant");
+        let death_end = sample(&loaded.model, &loaded.rest, death_clip, end_tick);
+        let pose = placed(&death_end, [32.0, 32.0, 11.0], 0.35);
+
+        let is_rock = |[x, y, z]: [i32; 3]| {
+            z < 12 || ((28..38).contains(&x) && (28..38).contains(&y) && (12..16).contains(&z))
+        };
+        let floor = FnSource(|p: [i32; 3]| if is_rock(p) { ROCK } else { AIR });
+        let extent = ChunkExtent::new([0, 0, 0], [2, 2, 1]);
+
+        const WARMUP: usize = 3;
+        const RUNS: usize = 25;
+        let mut worlds: Vec<_> = (0..(WARMUP + RUNS))
+            .map(|_| World::generate(extent, &floor, &table).into_writer().0)
+            .collect();
+
+        let mut bake_ms = Vec::with_capacity(RUNS);
+        let mut stamp_ms = Vec::with_capacity(RUNS);
+        let mut total_ms = Vec::with_capacity(RUNS);
+        let mut last_baked = None;
+        let mut last_res = None;
+
+        for (i, writer) in worlds.iter_mut().enumerate() {
+            let t0 = now();
+            let baked = bake_pose(&loaded.model, &pose, dead_idx, Coverage::Half).unwrap();
+            let t1 = now();
+            let res = writer
+                .stamp_with(
+                    &baked.prefab,
+                    baked.origin,
+                    Rot::IDENTITY,
+                    StampPolicy::IntoAir,
+                    None,
+                )
+                .unwrap();
+            let t2 = now();
+            if i >= WARMUP {
+                bake_ms.push((t1 - t0).as_secs_f64() * 1000.0);
+                stamp_ms.push((t2 - t1).as_secs_f64() * 1000.0);
+                total_ms.push((t2 - t0).as_secs_f64() * 1000.0);
+            }
+            last_baked = Some(baked);
+            last_res = Some(res);
+        }
+
+        bake_ms.sort_by(f64::total_cmp);
+        stamp_ms.sort_by(f64::total_cmp);
+        total_ms.sort_by(f64::total_cmp);
+        let p50 = |v: &[f64]| v[v.len() / 2];
+        let p95 = |v: &[f64]| v[(v.len() * 95) / 100];
+
+        let baked = last_baked.unwrap();
+        let res = last_res.unwrap();
+        let mut wire = Vec::new();
+        baked.prefab.encode(&mut wire);
+        assert_eq!(wire.len(), baked.prefab.encoded_len());
+
+        println!(
+            "spider_bake_and_stamp_release: parts=14 size={:?} solid_voxels={} brick_counts={:?} \
+             ram_bytes={} encoded_bytes={} into_air_written={} into_air_skipped={} \
+             bake_p50_ms={:.3} bake_p95_ms={:.3} stamp_p50_ms={:.3} stamp_p95_ms={:.3} \
+             total_p50_ms={:.3} total_p95_ms={:.3}",
+            baked.prefab.size(),
+            baked.prefab.written_count(),
+            baked.prefab.brick_counts(),
+            baked.prefab.bytes(),
+            baked.prefab.encoded_len(),
+            res.changed_from
+                .iter()
+                .map(|&(_, n)| u64::from(n))
+                .sum::<u64>(),
+            res.skipped,
+            p50(&bake_ms),
+            p95(&bake_ms),
+            p50(&stamp_ms),
+            p95(&stamp_ms),
+            p50(&total_ms),
+            p95(&total_ms),
+        );
+        assert!(
+            p50(&total_ms) < 5.0,
+            "14-part spider bake + IntoAir stamp p50 {:.3} ms exceeded 5.0 ms target",
+            p50(&total_ms)
+        );
+    }
+}

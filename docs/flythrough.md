@@ -103,7 +103,10 @@ All other controls live in the `Tab` menu without dedicated keys — including d
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
-variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068) and eye lights, audio mix, structures
+variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068), `entity into the world` (also
+`entity: into the world` over `svet-inspect`; bakes the aimed or newest placed entity via
+`svet_entity::bake_pose` and stamps it into air with wire kind `11`, retiring the GPU entity on
+chunk sync; ADR-0069) and eye lights, audio mix, structures
 (`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `build in stages`,
 `foundation`, `next stage`, `reveal`, `demolish`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
