@@ -215,6 +215,14 @@ fn build_apical_spire(tip: [i32; 3], tip_index: u32, pads: NeedlePads) -> PadSta
             w_hi[k] = w_hi[k].max(w[k]);
         }
     }
+    if voxels.is_empty() {
+        return PadStamp {
+            lo: tip,
+            size: [0, 0, 0],
+            voxels,
+        };
+    }
+
     PadStamp {
         lo: w_lo,
         size: [0, 1, 2].map(|k| (w_hi[k] - w_lo[k] + 1) as u32),
@@ -233,6 +241,13 @@ fn extrude_columns_3d(
     volumetric_tuft: bool,
     sc: &mut PadScratch,
 ) -> PadStamp {
+    if sc.col_spans.is_empty() {
+        return PadStamp {
+            lo: tip,
+            size: [0, 0, 0],
+            voxels: Vec::new(),
+        };
+    }
     let mut b_lo = [0i32; 2];
     let mut b_hi = [0i32; 2];
     for &(x, y, _, _, _) in &sc.col_spans {
@@ -298,6 +313,14 @@ fn extrude_columns_3d(
                 }
             }
         }
+    }
+
+    if voxels.is_empty() {
+        return PadStamp {
+            lo: tip,
+            size: [0, 0, 0],
+            voxels,
+        };
     }
 
     PadStamp {
@@ -453,7 +476,7 @@ pub(super) fn build_pine_tuft(
     let min_z_rel = if tufts.min_z == i32::MIN {
         i32::MIN
     } else {
-        (tufts.min_z - tip[2]).min(0)
+        tufts.min_z.saturating_sub(tip[2]).min(0)
     };
 
     // Build 1 puff for tiny `r_xy == 1`, 3 billowing 3D puffs for compact pinyons (`r_xy <= 3`),
@@ -713,9 +736,9 @@ pub(super) fn stamp_pine_tufts(
         .max()
         .unwrap_or(root_z);
     let crown_floor = min_world_z.max(root_z);
-    let crown_h = (max_z - crown_floor).max(0);
-    let upper_veil_z = crown_floor + crown_h * 30 / 100;
-    let leader_veil_z = crown_floor + crown_h * 42 / 100;
+    let crown_h = max_z.saturating_sub(crown_floor).max(0);
+    let upper_veil_z = crown_floor.saturating_add(crown_h * 30 / 100);
+    let leader_veil_z = crown_floor.saturating_add(crown_h * 42 / 100);
     let r_xy = i64::from(tufts.radius_xy.max(1));
     let coat_min_d2 = i128::from((r_xy * 3 / 4).max(3) * FIXED_ONE).pow(2);
     let mid_min_d2 = i128::from((r_xy * 2).max(7) * FIXED_ONE).pow(2);

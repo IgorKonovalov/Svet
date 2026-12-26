@@ -1,10 +1,11 @@
-//! Integration tests for Plan 0188 Phase 1: `svet_world::grow::conifer`, `Tips::Pads` and
-//! `WoodDetail` branch collars and exposed outer trunk scars.
+//! Integration tests for Plan 0188: `svet_world::grow::conifer` (`grow_conifer`,
+//! `grow_pine_scaffold`), `Tips::Pads`, `Tips::Tufts` and `WoodDetail` branch collars and
+//! exposed outer trunk scars.
 
 use svet_world::fixed::{FIXED_HALF, FIXED_ONE, Fixed3};
 use svet_world::grow::{
-    ConiferSettings, GrowEnd, NeedlePads, Node, Pipe, Skeleton, TipBlobs, Tips, WoodDetail,
-    conifer, rasterize_tips, rasterize_with,
+    ConiferSettings, GrowEnd, NeedlePads, Node, PineScaffoldSettings, PineTufts, Pipe, Skeleton,
+    TipBlobs, Tips, WoodDetail, conifer, rasterize_tips, rasterize_with,
 };
 use svet_world::{AIR, MaterialId};
 
@@ -560,8 +561,149 @@ fn conifer_and_needle_pads_handle_edge_cases() {
     }
 }
 
+/// Edge-case inputs to `grow_pine_scaffold` and `Tips::Tufts` never panic, spin on
+/// `limbs == u32::MAX`, overflow integer bounds, or drop limbs when `crown_start == 0`.
+#[test]
+fn pine_scaffold_and_tufts_handle_edge_cases() {
+    let base = PineScaffoldSettings {
+        root: [0, 0, 0],
+        height: 48,
+        crown_start: 16,
+        base_radius: 18,
+        limbs: 7,
+        dead_stubs: 2,
+        trunk_crook: 8,
+        lean: [6, -4],
+        wind_bias_q8: 160,
+        base_pitch_q8: 40,
+        top_pitch_q8: 132,
+        profile_exp_q8: 156,
+        forks: 2,
+        fork_leader: true,
+        base_straight: 5,
+        trunk_cap: 3 * FIXED_ONE,
+        pipe_tip: FIXED_HALF,
+    };
+
+    // 1. `crown_start = 0` must still grow scaffold limbs.
+    let low_start = conifer::grow_pine_scaffold(
+        5,
+        PineScaffoldSettings {
+            height: 36,
+            crown_start: 0,
+            limbs: 6,
+            base_straight: 0,
+            ..base
+        },
+    );
+    assert!(
+        low_start.children().iter().filter(|&&k| k >= 2).count() >= 3,
+        "crown_start=0 dropped pine scaffold limbs"
+    );
+
+    // 2. `limbs = 0` returns the bare leader cleanly without running the limb loop.
+    let zero_limbs = conifer::grow_pine_scaffold(
+        5,
+        PineScaffoldSettings {
+            height: 32,
+            limbs: 0,
+            dead_stubs: 0,
+            fork_leader: false,
+            ..base
+        },
+    );
+    assert_eq!(zero_limbs.rounds, 0);
+    assert!(zero_limbs.nodes.len() >= 4);
+
+    // 3. `limbs = u32::MAX` clamps to the crown-span multiple without spinning or overflowing.
+    let clamped = conifer::grow_pine_scaffold(
+        5,
+        PineScaffoldSettings {
+            height: 24,
+            crown_start: 6,
+            base_radius: 10,
+            limbs: u32::MAX,
+            ..base
+        },
+    );
+    assert_eq!(clamped.rounds, 72);
+
+    // 4. Degenerate heights (`0..=3`), `crown_start >= height`, `base_radius = 0`,
+    // `fork_leader = false`, and degenerate `PineTufts` (`radius_xy = 0, thickness_z = 0`,
+    // extreme `min_z`).
+    let configs = [
+        PineScaffoldSettings { height: 0, ..base },
+        PineScaffoldSettings {
+            height: 1,
+            crown_start: 0,
+            limbs: 4,
+            ..base
+        },
+        PineScaffoldSettings {
+            height: 2,
+            crown_start: 0,
+            limbs: 5,
+            ..base
+        },
+        PineScaffoldSettings {
+            height: 3,
+            crown_start: 5,
+            limbs: 3,
+            fork_leader: false,
+            ..base
+        },
+        PineScaffoldSettings {
+            height: 20,
+            crown_start: 20,
+            limbs: 4,
+            ..base
+        },
+        PineScaffoldSettings {
+            height: 20,
+            crown_start: 50,
+            base_straight: 40,
+            limbs: 4,
+            ..base
+        },
+        PineScaffoldSettings {
+            height: 24,
+            limbs: 0,
+            ..base
+        },
+        PineScaffoldSettings {
+            height: 24,
+            crown_start: 6,
+            base_radius: 0,
+            fork_leader: false,
+            ..base
+        },
+    ];
+    for min_z in [i32::MIN, 0, i32::MAX] {
+        let deg_tufts = Tips::Tufts(PineTufts {
+            seed: 9,
+            radius_xy: 0,
+            thickness_z: 0,
+            roughness: 96,
+            min_z,
+            palette: [LEAF_A, LEAF_B, LEAF_C],
+        });
+        for (idx, cfg) in configs.into_iter().enumerate() {
+            let skel = conifer::grow_pine_scaffold(7, cfg);
+            let again = conifer::grow_pine_scaffold(7, cfg);
+            assert!(!skel.nodes.is_empty(), "pine case {idx}: empty skeleton");
+            assert_eq!(skel.hash(), again.hash(), "pine case {idx}: determinism");
+            let g = rasterize_tips(&skel, WOOD, &deg_tufts);
+            assert_eq!(
+                g.prefab.get(g.root),
+                Some(WOOD),
+                "pine case {idx} (min_z={min_z}): root voxel must be wood"
+            );
+        }
+    }
+}
+
 /// `rasterize_with` with `WoodDetail::default()` is byte-identical to `rasterize_tips` across
-/// tip modes (`None`, `Blobs`, `Pads`).
+/// tip modes (`None`, `Blobs`, `Pads`, `Tufts`).
 #[test]
 fn rasterize_with_default_detail_is_byte_identical_to_rasterize_tips() {
     let skel = conifer::grow_conifer(3, spruce_preset());
@@ -571,7 +713,15 @@ fn rasterize_with_default_detail_is_byte_identical_to_rasterize_tips() {
         roughness: 48,
         material: LEAF_A,
     });
-    for tips in [Tips::None, blob_tips, spruce_pads(3)] {
+    let tuft_tips = Tips::Tufts(PineTufts {
+        seed: 3,
+        radius_xy: 3,
+        thickness_z: 4,
+        roughness: 96,
+        min_z: 10,
+        palette: [LEAF_A, LEAF_B, LEAF_C],
+    });
+    for tips in [Tips::None, blob_tips, spruce_pads(3), tuft_tips] {
         let a = rasterize_tips(&skel, WOOD, &tips);
         let b = rasterize_with(&skel, WOOD, &tips, WoodDetail::default());
         assert_eq!(a.prefab.id(), b.prefab.id());

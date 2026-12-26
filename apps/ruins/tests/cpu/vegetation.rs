@@ -260,8 +260,8 @@ fn assert_pinyon_silhouette(
         "pinyon {idx} written height {h} outside 43..=62"
     );
     // Verify leaning trunk (highest bark voxel shifts horizontally from anchor), open
-    // multi-whorl silhouette (vertical air gaps >= 2 voxels) and flat needle pads (median
-    // vertical `rows.pine` run <= 4 voxels) in outer crown columns.
+    // scaffold silhouette (vertical air gaps >= 2 voxels) and compact 3D `PineTufts`
+    // (median vertical `rows.pine` run <= 4 voxels) in outer crown columns.
     let mut top_bark = [item.anchor[0], item.anchor[1], 0];
     for z in 0..s[2] as i32 {
         for y in 0..s[1] as i32 {

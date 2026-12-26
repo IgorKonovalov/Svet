@@ -1,8 +1,10 @@
 //! The species of the tall and giant classes (`--woods sizes`): rows of seeded ranges on
-//! `svet_world::grow` — whorled conifer skeletons with flat needle pads (`grow_conifer` +
-//! `Tips::Pads`, Plan 0188) for spruces and pines, and space-colonised scaffolds (`Union`,
-//! `Shell`, `Revolved`, `Tips::Crowns`) for broadleaves and columnar trees, with `WoodDetail`
-//! branch collars and exposed outer trunk bark scars / birch eyes.
+//! `svet_world::grow` — whorled conifer skeletons with flat needle pads ([`Form::Whorled`]:
+//! `grow_conifer` + [`Tips::Pads`], Plan 0188) for spruces, firs and lodgepole pines, gnarled
+//! pine scaffolds with 3D needle tufts ([`Form::PineScaffold`]: `grow_pine_scaffold` +
+//! [`Tips::Tufts`]) for mature Scots, giant and scrub pines, and space-colonised scaffolds
+//! (`Union`, `Shell`, `Revolved`, [`Tips::Crowns`]) for broadleaves and columnar trees, with
+//! [`WoodDetail`] branch collars and exposed outer trunk bark scars / birch eyes.
 //!
 //! **A row** names a form, ranges for the height, the crown's radius, the lobe or whorl count,
 //! the lean and the tropism, a palette of three leaf rows and a bark row, and either conifer
@@ -917,7 +919,9 @@ pub fn clusters(seed: u64, index: usize) -> Option<Crowns> {
 }
 
 /// Variant `v` of row `index`'s skeleton (radii set, trunk capped) and its tips: whorled
-/// conifer skeletons carry [`Tips::Pads`], broadleaf/columnar scaffolds carry [`Tips::Crowns`].
+/// conifers ([`Form::Whorled`]) carry [`Tips::Pads`], gnarled pine scaffolds
+/// ([`Form::PineScaffold`]) carry [`Tips::Tufts`], and broadleaf/columnar scaffolds carry
+/// [`Tips::Crowns`].
 pub fn skeleton(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> (Skeleton, Tips) {
     let row = &ROWS[index];
     let d = draw(seed, index, v);
@@ -1094,7 +1098,8 @@ mod tests {
     }
 
     /// Every broadleaf/columnar row's clusters are leaved in its palette (`i % 3` for cluster
-    /// `i`) on its bark; whorled conifers skip cluster building (`clusters` returns `None`).
+    /// `i`) on its bark; procedural conifers (`Form::Whorled`, `Form::PineScaffold`) skip cluster
+    /// building (`clusters` returns `None`).
     #[test]
     fn clusters_wear_the_palette() {
         for (i, row) in ROWS.iter().enumerate() {

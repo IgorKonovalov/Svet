@@ -1,9 +1,10 @@
 //! Seeded tree and plant growers (ADR-0091): space colonisation (Runions, Lane and Prusinkiewicz
-//! 2007) inside an envelope ([`colonize`]), a whorled conifer generator
-//! ([`conifer::grow_conifer`]), branch radii by the pipe model, and a rasteriser to a prefab
-//! with tip blobs, crown clusters or flat needle pads ([`Tips::Pads`]) plus optional branch
-//! collars and outer trunk scars ([`rasterize_with`] / [`WoodDetail`]). It names no plant: a
-//! consumer picks an envelope or conifer settings and the parameters.
+//! 2007) inside an envelope ([`colonize`]), whorled conifer and gnarled pine-scaffold generators
+//! ([`conifer::grow_conifer`], [`conifer::grow_pine_scaffold`]), branch radii by the pipe model,
+//! and a rasteriser to a prefab with tip blobs, crown clusters, flat needle pads ([`Tips::Pads`])
+//! or 3D pine-needle tufts ([`Tips::Tufts`]) plus optional branch collars and outer trunk scars
+//! ([`rasterize_with`] / [`WoodDetail`]). It names no plant: a consumer picks an envelope,
+//! [`ConiferSettings`] or [`PineScaffoldSettings`] and the parameters.
 //!
 //! **Fixed point.** Every position is in 1/256 voxel ([`FIXED_ONE`]), every length an `i64`
 //! of those units, every comparison of distances squared in integers, and every
@@ -32,11 +33,11 @@
 //! round cone from the parent's radius to the child's, at least [`FIXED_ONE`] (one voxel)
 //! wide; a voxel is wood when its centre lies within the radius interpolated at its nearest
 //! point of the edge, with optional branch-collar flares and exposed outer trunk scars
-//! ([`WoodDetail`]). Tip stamps — [`crate::prefab::build::blob`]s, [`Crowns`] clusters, or
-//! directional flat [`NeedlePads`] ([`Tips::Pads`]) — are written on every node with no child,
-//! then the wood is written over them. The writes land in a [`SparseBricks`], so a build holds
-//! the bricks it wrote rather than its box ([`rasterize_dense`] is the dense reference, equal
-//! byte for byte).
+//! ([`WoodDetail`]). Tip stamps — [`crate::prefab::build::blob`]s, [`Crowns`] clusters,
+//! directional flat [`NeedlePads`] ([`Tips::Pads`]), or billowing 3D [`PineTufts`]
+//! ([`Tips::Tufts`]) — are written before the wood, which is then written over them. The writes
+//! land in a [`SparseBricks`], so a build holds the bricks it wrote rather than its box
+//! ([`rasterize_dense`] is the dense reference, equal byte for byte).
 
 use std::collections::HashMap;
 
@@ -643,7 +644,7 @@ fn voxel_of(p: Fixed3) -> [i32; 3] {
 }
 
 /// What a skeleton's tips stamp before the wood: each stamp's prefab (or turned view) and its
-/// minimum corner, or flat needle pads.
+/// minimum corner, or flat needle pads / 3D pine tufts.
 struct Stamps {
     owned: Vec<([i32; 3], Prefab)>,
     turned: Vec<([i32; 3], crate::prefab::Turned)>,
@@ -656,12 +657,17 @@ impl Stamps {
             .iter()
             .map(|(o, p)| (*o, p.size()))
             .chain(self.turned.iter().map(|(o, t)| (*o, t.size())))
-            .chain(self.pads.iter().map(|p| (p.lo, p.size)))
+            .chain(
+                self.pads
+                    .iter()
+                    .filter(|p| !p.voxels.is_empty())
+                    .map(|p| (p.lo, p.size)),
+            )
     }
 }
 
 /// The stamps of `skel`'s tips under `tips`, by node index: a blob centred on each tip, a
-/// cluster's turned view with its root on each tip, or a directional flat needle pad.
+/// cluster's turned view with its root on each tip, or directional needle pads / 3D pine tufts.
 fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
     let kids = skel.children();
     let mut out = Stamps {
@@ -888,8 +894,9 @@ pub fn rasterize(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>) -> G
     rasterize_tips(skel, wood, &tips.map_or(Tips::None, Tips::Blobs))
 }
 
-/// [`rasterize`] with any [`Tips`]: blobs, flat needle pads, or whole crowns stamped root on
-/// tip ([`crowns`]). The stamps are written first, by node index, then the wood.
+/// [`rasterize`] with any [`Tips`]: blobs, flat needle pads ([`NeedlePads`]), 3D pine-needle
+/// tufts ([`PineTufts`]), or whole crowns stamped root on tip ([`crowns`]). The stamps are
+/// written first, by node index, then the wood.
 pub fn rasterize_tips(skel: &Skeleton, wood: MaterialId, tips: &Tips) -> Grown {
     rasterize_with(skel, wood, tips, WoodDetail::default())
 }
