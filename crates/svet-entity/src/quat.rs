@@ -65,7 +65,7 @@ impl Quat {
 }
 
 impl Quat {
-    /// `v` rotated by this quaternion, through its Q14 matrix ([`Quat::matrix`]'s rounding).
+    /// `v` rotated by this quaternion, through its Q14 matrix (`Quat::matrix`'s rounding).
     pub fn rotate_vector(self, v: [i64; 3]) -> [i64; 3] {
         rotate(&self.matrix(), v)
     }

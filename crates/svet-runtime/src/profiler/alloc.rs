@@ -1,5 +1,5 @@
 //! Process-wide and per-thread allocation counting (ADR-0077): [`Allocs`] carries one frame's
-//! allocation totals in every build, while [`Counting`] wraps `std::alloc::System` under
+//! allocation totals in every build, while `Counting` wraps `std::alloc::System` under
 //! `feature = "profiler"` with two relaxed atomics plus a const-initialized thread-local `Cell`.
 
 use std::fmt;
