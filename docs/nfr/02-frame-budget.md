@@ -2487,3 +2487,19 @@ from `spec_in` + key GGX is `-0.069..+0.009 ms` (met on `crossing` `2.043 ms`, `
 reflection march adds `+0.019..+0.611 ms` GPU (`+0.027..+0.339 ms` light pass on metal/floor-heavy
 `crossing`), keeping Rich forms (`Rich - Floor = +0.025..+1.396 ms`) well inside §2's `6.0 ms`
 budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.
+
+## `5 cm` Notre-Dame site and Gothic masonry at `r_full = 32` ([Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-26)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB at P0 `1755 MHz`, Vulkan `615.78.08`, `1920x1080` FSR 2 `scale=2` from `960x540`, `World::with_voxel_size(0.05)`,
+`r_full = 32` = `102.4 m` across `137,065` full chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`,
+commit `f8e04275`, exclusive perf lock; [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):
+
+| shot, profile | `march GPU` p50 (ms) | profiler `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | pass breakdown (ms) | load |
+|---|---:|---:|---:|---:|---|---|
+| `parvis`, `Floor` (warm streaming, 120 frames) | **5.498** (met) | **10.133** (met) | — | — | streaming fill active | 4.89 -> 4.96 |
+| `parvis`, `Rich` (settled) | **6.105** (met) | **6.103** (met) | 8.727 | 1.790 | `hit 1.103 + far 0.180 + sky aerial 1.225 + light 0.735 + denoise 0.665 + comp/bloom/fsr2 1.980` | 4.96 -> 3.65 |
+| `nave`, `Rich` (settled) | **6.604** (met) | **6.552** (met) | 9.022 | 1.790 | `hit 1.149 + far 0.155 + sky aerial 1.236 + light 0.522 + denoise 1.064 + comp/bloom/fsr2 2.273` | 3.65 -> 2.73 |
+
+Both `Floor` and `Rich` hold well below §2's `16.6 ms` discrete gate (`hit + far = 1.283–1.304 ms <= 3.0 ms`,
+`light = 0.522–0.735 ms <= 4.0 ms`, `denoise = 0.665–1.064 ms <= 2.0 ms`, `comp/bloom/fsr2 = 1.980–2.273 ms <= 3.0 ms`).

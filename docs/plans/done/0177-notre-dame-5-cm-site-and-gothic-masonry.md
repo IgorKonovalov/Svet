@@ -1,6 +1,6 @@
 # 0177: Notre-Dame 5 cm site and Gothic masonry
 
-> **Status:** in-progress, 2026-12-26
+> **Status:** done 2026-12-26 (5 cm Ile de la Cite and Gothic masonry shell landed)
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0003, ADR-0028, ADR-0095, ADR-0122
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Create `apps/notre-dame` (`MIT OR Apache-2.0`) and wire `--source notre-dame` into `apps/flythrough` at `World::with_voxel_size(0.05)` (`5 cm` voxels, `r_full = 32` chunks = `102.4 m`, `CLIP_LEVELS = 3` out to `512 m` / `1.024 km` span): pull-evaluate the Île de la Cité landform, Parvis, Seine river channels, bridges and Left/Right Bank massing alongside the full pre-fire Gothic limestone shell—nave, double aisles, `37` perimeter/chevet chapels, bent choir axis, vaulted tribunes, `33 m` sexpartite rib vaults, two-tier `15 m` flying buttresses, rose/lancet bar tracery and `69 m` West Towers ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), `+0` knobs).
+Create `apps/notre-dame` (`MIT OR Apache-2.0`) and wire `--source notre-dame` into `apps/flythrough` at `World::with_voxel_size(0.05)` (`5 cm` voxels, `r_full = 32` chunks = `102.4 m`, `CLIP_LEVELS = 3` out to `512 m` / `1.024 km` span): pull-evaluate the Île de la Cité landform, Parvis, Seine river channels, bridges and Left/Right Bank massing alongside the full pre-fire Gothic limestone shell—nave, double aisles, `37` perimeter/chevet chapels, bent choir axis, vaulted tribunes, `33 m` sexpartite rib vaults, two-tier `15 m` flying buttresses, rose/lancet bar tracery and `69 m` West Towers ([ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), `+0` knobs).
 
 ## Context & decision
 
-As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
+As recorded in [ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
 
 ## Implementation phases
 
@@ -71,8 +71,8 @@ pub struct BaySpec {
 
 ## What this plan does NOT do
 
-- Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
-- Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
+- Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
+- Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](../0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
 - Does not widen `CLIP_LEVELS` past `3` (`docs/backlog/world-and-streaming.md`).
 
 ## What this removes
