@@ -32,6 +32,11 @@ When the mirror workers' pre-packed slot-image buffer hits its `64 MiB` cap duri
 RTX Floor feeds `0.58–0.61` of the drain slice per frame (target `>= 0.85`, forest settled in `17.9–19.0 s` vs `10 s` line in `docs/nfr.md` §2). Candidate levers after [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) Phase 4's `BakeQueue` linear-scan cuts: multi-frame planned submits per bake step, persistent snapshot sets across steps, and march-touched chunk priority bits.
 **Pick up:** next dedicated `BakeQueue` throughput plan.
 
+## Cap or evict BakeQueue full-ball r_full 32 unsealed-chunk RAM (Plan 0177 close, 2026-12-26)
+
+At `5 cm` `r_full = 32` (`--source notre-dame`, `137,065` full near chunks, [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) / [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)), `World` resident chunks take `1.21–1.22 GB` (`1.96–2.06 GB` `cpu bytes`) and warm 120-frame `Floor` startup with all near and far chunks resident peaks at `3.09 GB <= 4.0 GB` RSS (`docs/nfr.md` §3). Once `svet-render`'s `BakeQueue` lists and drains all `12,596` unsealed surface chunks across the `r_full = 32` ball (`--settled-start`, `7,765–10,279` chunks baked) alongside NVIDIA's `light (rich)` shader compile, settled process RSS rises to `6.81 GB` (`Floor`, peak `8.57 GB`) and `8.06–8.29 GB` (`Rich`, peak `10.10–10.54 GB`). Cap or evict `BakeQueue`'s retained CPU face-list / shadow / staging buffers by byte budget or active bake-radius ring so `r_full = 32` settled runs hold `<= 4.0 GB` process RSS.
+**Pick up:** alongside [Plan 0178](../plans/0178-notre-dame-la-foret-trusses-roof-and-fleche.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) or the next `BakeQueue` memory/throughput pass.
+
 ## Work off the render thread (2026-11-26)
 
 Two remaining render-thread offloading items from `2026-11-26-work-off-the-render-thread.md` (off-render-thread `Server::tick` is tracked under `300+ rigid-body / entity scaling` above):

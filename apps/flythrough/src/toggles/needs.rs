@@ -26,8 +26,6 @@ pub enum Needs {
     Placing,
     /// `look face` (`far normal` is inert under smoothed/gradient normals).
     FaceNormals,
-    /// A bounded world (`--level`): walking, which a streamed world refuses.
-    Bounded,
     /// A bounded world (`--level`): the coarse grid and the collapse it feeds.
     Coarse,
     /// A sky over the world (`--sky on`, the outdoor source's default): the clock.
@@ -62,7 +60,6 @@ impl Needs {
                 m.look.normal_mode == svet_render::settings::NormalMode::Face,
                 "needs look face",
             ),
-            Self::Bounded => (!v.streaming, "needs --level"),
             Self::Coarse => (v.coarse, "needs --level"),
             Self::Sky => (m.sky, "needs --sky on"),
             Self::Outdoor => (

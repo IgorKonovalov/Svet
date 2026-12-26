@@ -48,6 +48,8 @@ flythrough-logic = { path = "logic" }
 castle = { path = "../castle" }
 # `--source ruins`: the demo world's source, rows and shots.
 ruins = { path = "../ruins" }
+# `--source notre-dame`: the 5 cm Notre-Dame de Paris and Ile de la Cite source.
+notre-dame = { path = "../notre-dame" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }
 svet-audio.workspace = true
 svet-assets.workspace = true

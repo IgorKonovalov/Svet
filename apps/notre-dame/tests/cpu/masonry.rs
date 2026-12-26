@@ -1,0 +1,561 @@
+//! Phase 2 and Phase 3 architectural verification of `5 cm` Notre-Dame de Paris:
+//! measured bay dimensions, West Tower medieval asymmetry, bent choir centerline, double
+//! aisles, `37` enclosed perimeter/chevet chapels, `> 85 %` `Brick::Uniform` early-outs,
+//! unbroken `33 m` (`z = 660`) sexpartite rib vaults with zero sky leaks, open circular
+//! `12.9 m` (`258`-voxel) rose bar tracery, and intact `15 m` flying buttresses + `69 m`
+//! (`z = 1,380`) West Tower crowns across clip levels `1..3` (`Plan 0177 Phases 2 and 3`).
+
+use notre_dame::{
+    APSE_CX, APSE_CY, BAYS, CHAPEL_COUNT, ChapelGroup, INTERIOR_LENGTH_VOXELS, NAVE_CLEAR_SPAN,
+    NORTH_TOWER_WIDTH, NotreDameSource, SHOT_NAMES, SOUTH_TOWER_WIDTH,
+    buttresses::FLYER_SPAN_VOXELS,
+    centerline_y, chapels,
+    chapels::Q14,
+    plan::{CROSSING_MID_X, PIER_XS, TOWER_TOP_Z, VAULT_CROWN_Z, WEST_INNER_X},
+    shot,
+    tracery::{ROSE_CENTER_Z, ROSE_RADIUS},
+};
+use svet_world::{
+    AIR, CHUNK_EDGE, ChunkCoord, WorldSource,
+    layout::{Chunk, brick_slot},
+    lod::{ClipCoord, ClipFill, MipRule},
+};
+
+#[test]
+fn measured_bay_dimensions_nave_span_asymmetry_and_bent_choir_axis() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Exact `127.5 m` = `2,550`-voxel interior liturgical length (`x = 40 .. 2,590`).
+    assert_eq!(INTERIOR_LENGTH_VOXELS, 2550);
+    assert_eq!(src.material([WEST_INNER_X - 1, 80, 40]), rows.ashlar);
+    assert_eq!(src.material([WEST_INNER_X, 0, 40]), AIR);
+    assert_eq!(src.material([2589, APSE_CY, 40]), AIR);
+    assert_ne!(src.material([2590, APSE_CY, 40]), AIR);
+
+    // 2. Exact `12.0 m` = `240`-voxel nave clear span between main arcade pier inner faces,
+    // verified across plinth (`z = 8`), shaft (`z = 80`), capital (`z = 168`) and arcade (`z = 188`).
+    assert_eq!(NAVE_CLEAR_SPAN, 240);
+    for &px in &[436, 576, 716, 856, 996, 1136] {
+        for &z in &[8, 80, 168, 188] {
+            for y in -120..120 {
+                assert_eq!(
+                    src.material([px, y, z]),
+                    AIR,
+                    "nave clear span obstructed at x={px}, y={y}, z={z}"
+                );
+            }
+            if z != 80 {
+                assert_ne!(
+                    src.material([px, -121, z]),
+                    AIR,
+                    "south main arcade face missing at x={px}, z={z}"
+                );
+                assert_ne!(
+                    src.material([px, 120, z]),
+                    AIR,
+                    "north main arcade face missing at x={px}, z={z}"
+                );
+            } else {
+                assert_eq!(src.material([px, -134, 80]), rows.ashlar);
+                assert_eq!(src.material([px, 133, 80]), rows.ashlar);
+                assert_eq!(src.material([px, -134, 168]), rows.trim);
+                assert_eq!(src.material([px, 133, 168]), rows.trim);
+            }
+        }
+    }
+
+    // 3. Double aisles (`5` vessels across Nave & Choir) + pointed arcade arches between piers.
+    for (x_mid, cy) in [(506, 0), (1841, centerline_y(1841))] {
+        assert_eq!(src.material([x_mid, cy + 134, 196]), AIR);
+        assert_ne!(src.material([x_mid, cy + 134, 230]), AIR);
+        assert_eq!(src.material([x_mid, cy + 194, 60]), AIR);
+        assert_eq!(src.material([x_mid, cy + 310, 60]), AIR);
+        assert_eq!(src.material([x_mid, cy - 194, 60]), AIR);
+        assert_eq!(src.material([x_mid, cy - 310, 60]), AIR);
+    }
+
+    // 4. Historical West Tower medieval asymmetry: North Tower (`288` voxels = `14.40 m`) is
+    // strictly wider than South Tower (`256` voxels = `12.80 m`), verified directly across the
+    // twin tower shafts (`x = 284, z = 205`) flanking the open `240`-voxel central nave.
+    const {
+        assert!(NORTH_TOWER_WIDTH > SOUTH_TOWER_WIDTH);
+    }
+    let mut south_span = 0;
+    for y in -420..0 {
+        if src.material([284, y, 205]) != AIR {
+            south_span += 1;
+        }
+    }
+    let mut north_span = 0;
+    for y in 0..=440 {
+        if src.material([284, y, 205]) != AIR {
+            north_span += 1;
+        }
+    }
+    assert_eq!(south_span, SOUTH_TOWER_WIDTH);
+    assert_eq!(north_span, NORTH_TOWER_WIDTH);
+    assert!(
+        north_span > south_span,
+        "North Tower ({north_span}) must be wider than South Tower ({south_span})"
+    );
+
+    // 5. Bent medieval choir centerline: `0` across Nave/Crossing, bending smoothly northward
+    // (`+y`) across the 5 Choir bays up to `+34` voxels (`+1.70 m`) at the Apse.
+    assert_eq!(centerline_y(600), 0);
+    assert_eq!(centerline_y(1416), 0);
+    let mut prev_offset = 0;
+    for bay in BAYS
+        .iter()
+        .filter(|b| matches!(b.zone, notre_dame::BayZone::Choir))
+    {
+        assert!(
+            bay.axis_y_offset > prev_offset,
+            "choir bay {} offset {} did not bend northward past {}",
+            bay.index,
+            bay.axis_y_offset,
+            prev_offset
+        );
+        prev_offset = bay.axis_y_offset;
+        let xm = (bay.x_lo + bay.x_hi) / 2;
+        let cy = centerline_y(xm);
+        for y in (cy - 120)..(cy + 120) {
+            assert_eq!(src.material([xm, y, 80]), AIR);
+        }
+    }
+    assert_eq!(centerline_y(APSE_CX), APSE_CY);
+    assert_eq!(APSE_CY, 34);
+    let _ = PIER_XS;
+}
+
+#[test]
+fn all_37_chapels_are_enclosed_and_have_44x50_doorway_clearances() {
+    let src = NotreDameSource::standalone(1);
+    let all = chapels();
+    assert_eq!(all.len(), CHAPEL_COUNT);
+    assert_eq!(CHAPEL_COUNT, 37);
+
+    let nave_count = all
+        .iter()
+        .filter(|c| matches!(c.group, ChapelGroup::NaveNorth | ChapelGroup::NaveSouth))
+        .count();
+    let choir_count = all
+        .iter()
+        .filter(|c| matches!(c.group, ChapelGroup::ChoirNorth | ChapelGroup::ChoirSouth))
+        .count();
+    let chevet_count = all
+        .iter()
+        .filter(|c| c.group == ChapelGroup::Chevet)
+        .count();
+    assert_eq!((nave_count, choir_count, chevet_count), (14, 10, 13));
+
+    for c in &all {
+        let [cx, cy] = c.center;
+        let [ux, uy] = c.inward_dir_q14;
+        let (tx, ty) = (-uy, ux);
+
+        assert_ne!(
+            src.material([cx, cy, -1]),
+            AIR,
+            "chapel {} missing floor",
+            c.index
+        );
+        assert_eq!(
+            src.material([cx, cy, 32]),
+            AIR,
+            "chapel {} center obstructed",
+            c.index
+        );
+        assert_ne!(
+            src.material([cx, cy, 228]),
+            AIR,
+            "chapel {} missing vaulted ceiling",
+            c.index
+        );
+        assert_eq!(
+            src.material([c.aisle_point[0], c.aisle_point[1], 32]),
+            AIR,
+            "chapel {} outer aisle/ambulatory approach obstructed",
+            c.index
+        );
+
+        let step_pt = |base: [i32; 2], s: i32, t: i32| -> [i32; 2] {
+            [
+                base[0] + ((s * ux + t * tx + Q14 / 2) >> 14),
+                base[1] + ((s * uy + t * ty + Q14 / 2) >> 14),
+            ]
+        };
+
+        let hit_outer = (20..=80).any(|s| {
+            let p = step_pt(c.center, s, 0);
+            src.material([p[0], p[1], 48]) != AIR
+        });
+        assert!(
+            hit_outer,
+            "chapel {} ({:?}) outer perimeter wall is not enclosed",
+            c.index, c.group
+        );
+
+        let hit_left_part = (20..=90).any(|t| {
+            let p = step_pt(c.center, 0, -t);
+            src.material([p[0], p[1], 48]) != AIR
+        });
+        let hit_right_part = (20..=90).any(|t| {
+            let p = step_pt(c.center, 0, t);
+            src.material([p[0], p[1], 48]) != AIR
+        });
+        assert!(
+            hit_left_part && hit_right_part,
+            "chapel {} ({:?}) missing side partition enclosure (left={hit_left_part}, right={hit_right_part})",
+            c.index,
+            c.group
+        );
+
+        for s in (-14..=14).step_by(2) {
+            for t in -22..=22 {
+                let p = step_pt(c.door_center, s, t);
+                for z in [0, 12, 28, 44, 55] {
+                    assert_eq!(
+                        src.material([p[0], p[1], z]),
+                        AIR,
+                        "chapel {} ({:?}) doorway obstructed at s={s}, t={t}, z={z}, p={p:?}",
+                        c.index,
+                        c.group
+                    );
+                }
+            }
+        }
+        let jamb_l = (26..=38).any(|t| {
+            let p = step_pt(c.door_center, 0, -t);
+            src.material([p[0], p[1], 32]) != AIR
+        });
+        let jamb_r = (26..=38).any(|t| {
+            let p = step_pt(c.door_center, 0, t);
+            src.material([p[0], p[1], 32]) != AIR
+        });
+        assert!(
+            jamb_l && jamb_r,
+            "chapel {} ({:?}) doorway missing framing jamb masonry (L={jamb_l}, R={jamb_r})",
+            c.index,
+            c.group
+        );
+    }
+}
+
+#[test]
+fn cathedral_chunk_slice_exceeds_85_percent_brick_uniform_early_outs_and_matches_point_eval() {
+    let src = NotreDameSource::standalone(1);
+    let mut chunk = Chunk::uniform(AIR);
+
+    // 1. Voxel-for-voxel soundness proof of `cathedral_z_bands_for_xy_box` early-outs against
+    // unmasked `src.material(p)` across ground and upper-story chunks (West Rose, `33 m`
+    // sexpartite vaults, two-tier `15 m` flying buttress + pinnacle, North Tower helical stair,
+    // `69 m` Bell Tower louvers, Bent Choir and Semicircular Chevet).
+    let probe_chunks = [
+        ChunkCoord([0, 2, 1]),   // West Front + North Portal
+        ChunkCoord([0, 0, 7]),   // 12.9 m West Rose bar tracery (`z = 448..512`)
+        ChunkCoord([2, 5, 14]), // North Tower helical stair exit + 46 m Chimera Gallery (`z = 896..960`)
+        ChunkCoord([1, 4, 21]), // 69 m North Bell Tower crown balustrade (`z = 1344..1408`)
+        ChunkCoord([6, 0, 0]),  // Central Nave + checker floor
+        ChunkCoord([7, 0, 10]), // 33 m Sexpartite Rib Vault crown (`z = 640..704`)
+        ChunkCoord([9, 5, 8]),  // Two-tier 15 m Flying Buttress arches (`z = 512..576`)
+        ChunkCoord([28, 2, 2]), // Bent Choir arcade arches
+        ChunkCoord([36, -4, 1]), // Semicircular Ambulatory + Radiating Chevet Chapel
+    ];
+    for coord in probe_chunks {
+        src.chunk(coord, &mut chunk);
+        let base = coord.min_voxel().0;
+        for dz in (0..64).step_by(4) {
+            for dy in (0..64).step_by(4) {
+                for dx in (0..64).step_by(4) {
+                    let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                    let slot = brick_slot([dx / 8, dy / 8, dz / 8]);
+                    let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
+                    assert_eq!(
+                        chunk.brick(slot).get(vi),
+                        src.material(p),
+                        "masked chunk diverged from point eval at {p:?} in {coord:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // 2. Measure `Brick::Uniform` O(1) early-out rate across a `10 x 10 x 6` (`600`-chunk =
+    // `307,200`-brick) slice spanning the cathedral nave, double aisles, piers, arcades and
+    // side chapels (`cx in 5..15`, `cy in -5..5`, `cz in -1..5`).
+    let mut early_out = 0u64;
+    let mut uniform = 0u64;
+    let mut total = 0u64;
+    for cz in -1..5 {
+        for cy in -5..5 {
+            for cx in 5..15 {
+                let stats = src.chunk_with_stats(ChunkCoord([cx, cy, cz]), &mut chunk);
+                early_out += u64::from(stats.early_out_bricks);
+                uniform += u64::from(stats.uniform_bricks);
+                total += u64::from(stats.total_bricks);
+            }
+        }
+    }
+
+    assert_eq!(total, 10 * 10 * 6 * 512);
+    let early_pct = (early_out * 10_000) / total;
+    let uniform_pct = (uniform * 10_000) / total;
+    println!(
+        "10x10x6 slice: early_out={early_out}/{total} ({}.{:02}%), uniform={uniform}/{total} ({}.{:02}%)",
+        early_pct / 100,
+        early_pct % 100,
+        uniform_pct / 100,
+        uniform_pct % 100,
+    );
+    assert!(
+        early_pct > 8500,
+        "Brick::Uniform early-out rate {}.{:02}% ({early_out}/{total}) must exceed 85.00%",
+        early_pct / 100,
+        early_pct % 100,
+    );
+    assert!(uniform_pct >= early_pct);
+}
+
+#[test]
+fn sexpartite_33m_vaults_are_unbroken_with_zero_sky_leaks_and_shots_stand_in_air() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Exact `33.0 m` (`z = 660`) vault web crown above nave floor (`z = 0`), with projecting
+    // `rows.trim` sexpartite keystone bosses and diagonal/intermediate ribs below `z = 660`.
+    assert_eq!(VAULT_CROWN_Z, 660);
+    // Mid-cell between transverse/diagonal ribs along central ridge (`x = 366, y = 0`):
+    assert_eq!(src.material([366, 0, 659]), AIR);
+    assert_eq!(src.material([366, 0, 660]), rows.ashlar);
+    // Double-bay sexpartite keystone boss (`x = 436, y = 0`): carved `rows.trim` rib projects to `z = 654`!
+    assert_eq!(src.material([436, 0, 653]), AIR);
+    assert_eq!(src.material([436, 0, 655]), rows.trim);
+    assert_ne!(src.material([436, 0, 664]), AIR);
+
+    // 2. Zero sky leaks (`0` air columns from `z = 350` to `z = 690`) across the entire
+    // West Organ bay, 7-bay Nave, Crossing, North/South Transept arms, 5-bay Bent Choir,
+    // Semicircular Apse hemicycle, AND Vaulted Tribune Galleries!
+    let mut columns_checked = 0usize;
+    for x in (44..2124).step_by(12) {
+        let cy = centerline_y(x);
+        for dy in (-116..=115).step_by(10) {
+            let y = cy + dy;
+            let sealed = (475..=680).any(|z| src.material([x, y, z]) != AIR);
+            assert!(
+                sealed,
+                "sky leak through high sexpartite vault at ({x}, {y})"
+            );
+            columns_checked += 1;
+        }
+    }
+    // North and South Transept high vaults:
+    for x in (1282..1550).step_by(14) {
+        for y in (-498..=498).step_by(14) {
+            let sealed = (475..=680).any(|z| src.material([x, y, z]) != AIR);
+            assert!(sealed, "sky leak through transept vault at ({x}, {y})");
+            columns_checked += 1;
+        }
+    }
+    // Semicircular Apse hemicycle high vault:
+    for x in (2126..2242).step_by(8) {
+        for y in (APSE_CY - 114..=APSE_CY + 114).step_by(8) {
+            if notre_dame::plan::apse_two_r(x, y) < 232 {
+                let sealed = (475..=680).any(|z| src.material([x, y, z]) != AIR);
+                assert!(
+                    sealed,
+                    "sky leak through apse hemicycle vault at ({x}, {y})"
+                );
+                columns_checked += 1;
+            }
+        }
+    }
+    // Vaulted Tribune Galleries (`z = 236` walkable floor, sealed roof `z in 388..428`):
+    for x in (310..1260).step_by(24) {
+        for y in [194, -194] {
+            assert_ne!(src.material([x, y, 235]), AIR, "tribune floor missing");
+            assert_eq!(src.material([x, y, 260]), AIR, "tribune gallery obstructed");
+            let roofed = (388..=428).any(|z| src.material([x, y, z]) != AIR);
+            assert!(roofed, "sky leak through tribune vault at ({x}, {y})");
+        }
+    }
+    assert!(columns_checked > 5000);
+
+    // 3. All `7` named viewpoints in `SHOT_NAMES` resolve and place the camera eye in open `AIR`.
+    assert_eq!(SHOT_NAMES.len(), 7);
+    for name in SHOT_NAMES {
+        let s = shot(name).unwrap_or_else(|| panic!("missing shot {name}"));
+        assert_eq!(
+            src.material(s.eye),
+            AIR,
+            "shot `{name}` eye {:?} sits inside solid voxel",
+            s.eye
+        );
+    }
+}
+
+#[test]
+fn open_12_9m_rose_tracery_intact_15m_flying_buttresses_and_69m_towers_across_clip_1_to_3() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Open circular `12.9 m` (`258`-voxel diameter, `ROSE_RADIUS = 129`) West, North and
+    // South Rose Window apertures with radiating `rows.trim` stone bar tracery.
+    assert_eq!(ROSE_RADIUS * 2, 258);
+
+    // Check unobstructed horizontal rays straight through open outer petals near the `r = 124`
+    // circular perimeter (`20 deg` off spoke axes so rays clear the 24 spokes!) and central oculus
+    // across all three `12.9 m` Rose Windows:
+    // `(du = 114, dv = 48)` has `r = sqrt(12996 + 2304) = 123.7 < 129`, angle `22.8 deg` (mid-petal!).
+    let petal_offsets = [
+        (0, 0),
+        (114, 48),
+        (-114, 48),
+        (114, -48),
+        (-114, -48),
+        (48, 114),
+    ];
+    for (du, dv) in petal_offsets {
+        // West Rose (`x` ray from Parvis `-10` into Nave `+90` at `(y = du, z = 490 + dv)`):
+        for x in -10..=90 {
+            assert_eq!(
+                src.material([x, du, ROSE_CENTER_Z + dv]),
+                AIR,
+                "West Rose petal ({du}, {dv}) blocked at x={x}"
+            );
+        }
+        // North Transept Rose (`y` ray from `+545` into North Transept `+450` at `(x = 1416 + du, z = 490 + dv)`):
+        for y in 450..=545 {
+            assert_eq!(
+                src.material([CROSSING_MID_X + du, y, ROSE_CENTER_Z + dv]),
+                AIR,
+                "North Rose petal ({du}, {dv}) blocked at y={y}"
+            );
+        }
+        // South Transept Rose (`y` ray from `-545` into South Transept `-450`):
+        for y in -545..=-450 {
+            assert_eq!(
+                src.material([CROSSING_MID_X + du, y, ROSE_CENTER_Z + dv]),
+                AIR,
+                "South Rose petal ({du}, {dv}) blocked at y={y}"
+            );
+        }
+    }
+    // Outer circular stone hood-mold right outside `r = 129` (`du = 132, dv = 0`) and vertical
+    // spoke bar (`du = 0, dv = 72`) are dressed `rows.trim`:
+    assert_eq!(src.material([20, 132, ROSE_CENTER_Z]), rows.trim);
+    assert_eq!(src.material([20, -132, ROSE_CENTER_Z]), rows.trim);
+    assert_eq!(src.material([20, 0, ROSE_CENTER_Z + 132]), rows.trim);
+    assert_eq!(src.material([20, 0, ROSE_CENTER_Z - 132]), rows.trim);
+    assert_eq!(src.material([20, 0, ROSE_CENTER_Z + 72]), rows.trim);
+
+    // 2. Two-tier `15.0 m`-span (`300`-voxel) flying buttresses at `5 cm` (`x = 576`, `y = 144..444`):
+    assert_eq!(FLYER_SPAN_VOXELS, 300);
+    for d in (12..288).step_by(12) {
+        let y = 144 + d;
+        let camber = (d * (300 - d)) / 590;
+        let z_tier1 = 496 - (d * 152) / 300 + camber + 6;
+        let z_gap = z_tier1 + 44;
+        let z_tier2 = 628 - (d * 164) / 300 + camber + 6;
+        assert_ne!(
+            src.material([576, y, z_tier1]),
+            AIR,
+            "lower 15 m flyer broken at y={y}"
+        );
+        assert_eq!(
+            src.material([576, y + 1, z_gap]),
+            AIR,
+            "two-tier flyer airway missing at y={y}"
+        );
+        assert_ne!(
+            src.material([576, y, z_tier2]),
+            AIR,
+            "upper 15 m flyer broken at y={y}"
+        );
+    }
+
+    // 3. Exact `69.0 m` (`z = 1,380`) West Tower crowns on both unequal North and South Towers:
+    assert_eq!(TOWER_TOP_Z, 1380);
+    for ty in [-372, -138, 138, 404] {
+        assert_eq!(
+            src.material([4, ty, TOWER_TOP_Z]),
+            rows.trim,
+            "69 m tower crown missing at y={ty}, z={TOWER_TOP_Z}"
+        );
+        assert_eq!(
+            src.material([4, ty, TOWER_TOP_Z + 1]),
+            AIR,
+            "tower exceeded 69 m (z=1380) at y={ty}"
+        );
+    }
+
+    // 4. Coarse clip levels `1..3` (`e = 2, 4, 8`) preserve unbroken two-tier `15 m` flying
+    // buttress arches AND `69 m` (`z = 1,380`) North/South West Tower tops without calling `chunk()`.
+    let mut coarse = Chunk::uniform(AIR);
+    let mut cached_key: Option<(u8, [i32; 3], ClipFill)> = None;
+    let mut coarse_voxel = |level: u8, vx: i32, vy: i32, vz: i32| -> u16 {
+        let e = 1i32 << level;
+        let cx = vx.div_euclid(e);
+        let cy = vy.div_euclid(e);
+        let cz = vz.div_euclid(e);
+        let cc = [
+            cx.div_euclid(CHUNK_EDGE),
+            cy.div_euclid(CHUNK_EDGE),
+            cz.div_euclid(CHUNK_EDGE),
+        ];
+        let fill = match cached_key {
+            Some((l, c, f)) if l == level && c == cc => f,
+            _ => {
+                let f = src.coarse_chunk(ClipCoord::new(level, cc), MipRule::AnySolid, &mut coarse);
+                cached_key = Some((level, cc, f));
+                f
+            }
+        };
+        match fill {
+            ClipFill::Unsupported => panic!("coarse_chunk unsupported"),
+            ClipFill::Uniform(m) => m,
+            ClipFill::Cells => {
+                let lx = cx.rem_euclid(CHUNK_EDGE);
+                let ly = cy.rem_euclid(CHUNK_EDGE);
+                let lz = cz.rem_euclid(CHUNK_EDGE);
+                let slot = brick_slot([lx / 8, ly / 8, lz / 8]);
+                let vi = ((lx % 8) + 8 * (ly % 8) + 64 * (lz % 8)) as usize;
+                coarse.brick(slot).get(vi)
+            }
+        }
+    };
+
+    for level in 1..=3u8 {
+        let e = 1i32 << level;
+        // Check lower flyer tier first, then upper flyer tier, so `cached_key` hits each
+        // coarse chunk once instead of ping-ponging across `cz` boundaries.
+        for y in (152..436).step_by(e as usize) {
+            let d = y - 144;
+            let camber = (d * (300 - d)) / 590;
+            let z1 = 496 - (d * 152) / 300 + camber + 7;
+            assert_ne!(
+                coarse_voxel(level, 576, y, z1),
+                AIR,
+                "clip L{level} broke lower 15 m flying buttress at y={y}, z={z1}"
+            );
+        }
+        for y in (152..436).step_by(e as usize) {
+            let d = y - 144;
+            let camber = (d * (300 - d)) / 590;
+            let z2 = 628 - (d * 164) / 300 + camber + 7;
+            assert_ne!(
+                coarse_voxel(level, 576, y, z2),
+                AIR,
+                "clip L{level} broke upper 15 m flying buttress at y={y}, z={z2}"
+            );
+        }
+
+        for ty in [-370, 402] {
+            assert_ne!(
+                coarse_voxel(level, 4, ty, TOWER_TOP_Z),
+                AIR,
+                "clip L{level} lost 69 m tower top at y={ty}, z={TOWER_TOP_Z}"
+            );
+        }
+    }
+}

@@ -778,3 +778,16 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 - **Parallel `Fsr2::new` pipeline compilation (`4751e6f4`, 2026-12-25):** `Fsr2::new` compiles all
   8 FSR 2 compute pipelines concurrently via `frame::run_jobs`, and `PASSES.len()` dropped `23 -> 19`
   with `sun_half.wgsl` retired.
+
+## Pull-evaluated `5 cm` Notre-Dame startup (`r_full = 32`, [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md))
+
+- **Warm `Floor` 1080p startup (`f8e04275`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped,
+  NVIDIA RTX 3080 Laptop 8 GB at P0 `1755 MHz`, exclusive perf lock, load `4.89`,
+  [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):** `--source notre-dame --shot parvis`
+  (`World::with_voxel_size(0.05)`, `r_full = 32`, zero whole-cathedral startup `.vox` build) reaches
+  **`first frame after 1,391 ms` (`1.39 s < 3.0 s`, met)** (`device ready 284 ms`, `pipelines 93 ms`,
+  `near residency 645 ms`, `far ground 386 ms`).
+- **Close gate (`facb7e50` / `3583a4d2` with `main` `004bae83` merged, lavapipe,
+  `live/close-gate.log`):** `--workspace --profile gate` passed **`2,498 / 2,498`** in `1,612.1 s`
+  with `gpu_notre_dame` at **`8.515 s <= 10 s`** (`7.955 s` solo), `--sole --since main` passed
+  `7/7` in `63.8 s`, and `ci-cheap.mjs` passed `22/22`.

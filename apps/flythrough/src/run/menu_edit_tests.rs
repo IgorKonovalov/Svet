@@ -189,8 +189,8 @@ fn a_cycle_keeps_enter_as_next() {
 /// page's keys only, `Enter` changing nothing and saying the reason in the notice; the
 /// root's `audio` row grey with `needs --audio`; `--keys` printing `unavailable: needs --pan`
 /// on the pan row. With `--pan 10` the pan acts (`pan off`). A streamed run without the
-/// coarse grid refuses `coarse print`, `crumble` and `walk` with `needs --level`; the bare
-/// (bounded) run walks.
+/// coarse grid refuses `coarse print` and `crumble` with `needs --level`; both bounded and
+/// streamed runs allow `walk`.
 #[test]
 fn an_unavailable_entry_says_why() {
     use crate::hud::menu::{Group, entries};
@@ -295,7 +295,7 @@ fn an_unavailable_entry_says_why() {
         coarse: false,
         ..bounded
     };
-    for label in ["coarse print", "crumble", "walk"] {
+    for label in ["coarse print", "crumble"] {
         let e = entries().find(|e| e.label == label).unwrap();
         assert_eq!(
             e.available(&run.modes, &streamed),
@@ -305,6 +305,7 @@ fn an_unavailable_entry_says_why() {
     }
     let walk = entries().find(|e| e.label == "walk").unwrap();
     assert_eq!(walk.available(&run.modes, &bounded), Ok(()));
+    assert_eq!(walk.available(&run.modes, &streamed), Ok(()));
 }
 
 /// No entry is a silent no-op: on a bare run each available entry, reached by `Tab`, its

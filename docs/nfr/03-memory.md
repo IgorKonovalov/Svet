@@ -765,3 +765,30 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   - **In-memory `Prefab::bytes()`:** **`9,096 B` (`8.88 KiB`)** via [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes.
   - **Wire / `LogFile` prefab-table `Prefab::encoded_len()`:** **`60,062 B` (`58.65 KiB`)** per unique baked corpse (plus `35 B` for the wire kind-`11` `StampPolicy::IntoAir` stamp op).
   - **VRAM:** **`+0 B`** `frame_bytes` and `0` live `EntityMirror` instance slots once `GpuWorld::sync` commits the touched world chunks.
+
+## `5 cm` Notre-Dame pull-evaluated `r_full = 32` residency ([Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md))
+
+Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB, `1920x1080` FSR 2 `scale=2`, `World::with_voxel_size(0.05)`, `r_full = 32, r_lod = 32, h = 1`
+across `137,065` full near chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`, commit
+`f8e04275`, 2026-12-26; [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):
+
+- **Near mirror VRAM (`<= 3.0 GB`):** settled **`467.5–484.2 MB` (`0.47–0.48 GB`, met)** across
+  `parvis` (`467.5–479.5 MB`, `812,094–864,593` full bricks), `crossing` (`479.3 MB`, `905,040`
+  full bricks) and `nave` (`484.2 MB`, `916,009` full bricks); `3,489,612,352 B` (`3.49 GB`) mirror
+  slab reserved (`pressure 0.603`, `units 0.059–0.064`). On software adapters with a `128 MiB`
+  `max_storage_buffer_binding_size` (`63,550` records on lavapipe), `Run::clamp_radii_to_mirror`
+  clamps live `(r_full, r_lod)` from `32` to `22` (`50,965` chunks).
+- **Far-field clipmap & misc VRAM (`<= 0.72 GB`, `<= 1.5 GB`):** **`654,541,276 B` (`0.655 GB <= 0.72 GB`, met)**
+  reserved (`column_bytes 96,126,844 + table_bytes 1,272,384 + mesh_bytes 557,142,048`),
+  **`104–107 MiB` live** across `[44,473, 44,473, 44,473]` clip chunks; `frame targets = 575,734,228 B`
+  (`0.576 GB <= 1.5 GB`, wet Seine water world).
+- **World & process RAM (`<= 4.0 GB`):** `World` `census resident` across all `137,065` full chunks
+  reads **`1,214,188,272–1,220,470,600 B` (`1.21–1.22 GB` ladder)** (`1.96–2.06 GB` `cpu bytes`,
+  `86.67–87.09%` `O(1)` `Brick::Uniform` early-outs, `0` per-chunk heap allocations), and warm
+  `Floor` 120-frame startup with all `137,065` near + `3 x 44,473` far chunks resident peaks at
+  **`3,087,609,856 B` (`3.09 GB <= 4.0 GB` RSS, met)**. Draining `svet-render`'s `BakeQueue` across
+  all `12,596` unsealed surface chunks in the `r_full = 32` ball (`--settled-start`) plus NVIDIA's
+  `light (rich)` shader compile raises settled process RSS to `6.81 GB` (`Floor`, peak `8.57 GB`)
+  and `8.06–8.29 GB` (`Rich`, peak `10.10–10.54 GB`), logged for capping/eviction in
+  [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md).

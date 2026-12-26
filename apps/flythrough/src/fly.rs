@@ -11,7 +11,7 @@ use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::{Vec2, Vec3};
 use svet_render::{Camera, settings::LookSettings};
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
-use svet_world::{AIR, FIXED_ONE, Fixed3, World};
+use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, World};
 
 /// Radians of turn per unit of relative mouse motion.
 const LOOK_PER_COUNT: f32 = 0.0025;
@@ -215,14 +215,56 @@ pub struct Walk {
     embedded: bool,
 }
 
+/// Checks whether every chunk overlapping the half-open fixed-point box `[lo, hi)` (`1/256`
+/// voxel units) is currently resident in `world.store()`.
+///
+/// `svet_sim` treats absent chunks as empty air, so walk mode requires all chunks touching the
+/// body or its single-tick swept box to be resident before spawning or advancing a tick.
+fn chunks_resident(world: &World, lo: [i64; 3], hi: [i64; 3]) -> bool {
+    let edge = i64::from(CHUNK_EDGE);
+    let c_lo = lo.map(|v| v.div_euclid(FIXED_ONE).div_euclid(edge) as i32);
+    let c_hi = [0, 1, 2].map(|k| {
+        (hi[k] - 1)
+            .max(lo[k])
+            .div_euclid(FIXED_ONE)
+            .div_euclid(edge) as i32
+    });
+    let store = world.store();
+    for cz in c_lo[2]..=c_hi[2] {
+        for cy in c_lo[1]..=c_hi[1] {
+            for cx in c_lo[0]..=c_hi[0] {
+                if !store.contains(ChunkCoord([cx, cy, cz])) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 impl Walk {
-    /// A body whose eye is at the camera, or `None` when it would overlap the world there.
+    /// A body whose eye is at the camera, or `None` when any chunk touching the body is not
+    /// resident or the body would overlap solid masonry there.
     pub fn at_camera(world: &World, camera: &Camera) -> Option<Self> {
         let voxel_size = world.voxel_size();
-        let controller = CharacterController::new(walk_params_for(voxel_size));
+        let s = walk_params_for(voxel_size);
+        let controller = CharacterController::new(s);
         let p = camera.position - Vec3::Z * eye_height_for(voxel_size);
+        if !p.is_finite() {
+            return None;
+        }
         let foot = p.to_array().map(|v| (v * FIXED_ONE as f32).floor() as i64);
-        if overlaps(world, &controller.body(foot)) {
+        let lo = [
+            foot[0] - s.radius - FIXED_ONE,
+            foot[1] - s.radius - FIXED_ONE,
+            foot[2] - s.ground_probe - FIXED_ONE,
+        ];
+        let hi = [
+            foot[0] + s.radius + FIXED_ONE,
+            foot[1] + s.radius + FIXED_ONE,
+            foot[2] + s.height + FIXED_ONE,
+        ];
+        if !chunks_resident(world, lo, hi) || overlaps(world, &controller.body(foot)) {
             return None;
         }
         Some(Self {
@@ -286,8 +328,42 @@ impl Walk {
         lines
     }
 
-    /// One controller tick, and the state-change lines it caused.
+    /// One controller tick, and the state-change lines it caused. Holds stationary when any
+    /// chunk overlapping the body's swept AABB is not yet resident in `world.store()`.
     pub fn tick(&mut self, world: &World, input: &MoveInput) -> Vec<&'static str> {
+        let foot = self.state.foot.0;
+        let s = walk_params_for(self.voxel_size);
+        let max_wish = 64 * FIXED_ONE;
+        let wx = input.wish[0].clamp(-max_wish, max_wish);
+        let wy = input.wish[1].clamp(-max_wish, max_wish);
+        let dz_down =
+            (self.state.vz + s.gravity).min(0).max(-s.max_fall) - s.ground_probe - FIXED_ONE;
+        let climbing = input.climb || self.state.is_climbing();
+        let up_step = if climbing {
+            s.step_height.max(s.climb_height)
+        } else {
+            s.step_height
+        };
+        let climb_reach = if climbing { s.radius } else { 0 };
+        let up_vel = self
+            .state
+            .vz
+            .max(if input.jump { s.jump_speed } else { 0 })
+            .max(0);
+        let lo = [
+            foot[0] - s.radius - climb_reach + wx.min(0) - FIXED_ONE,
+            foot[1] - s.radius - climb_reach + wy.min(0) - FIXED_ONE,
+            foot[2] + dz_down,
+        ];
+        let hi = [
+            foot[0] + s.radius + climb_reach + wx.max(0) + FIXED_ONE,
+            foot[1] + s.radius + climb_reach + wy.max(0) + FIXED_ONE,
+            foot[2] + s.height + up_step + up_vel + FIXED_ONE,
+        ];
+        if !chunks_resident(world, lo, hi) {
+            return Vec::new();
+        }
+
         let (was_grounded, was_climbing) = (self.state.grounded, self.state.is_climbing());
         let r = self.controller.tick(world, &mut self.state, input);
         let mut lines = Vec::new();
@@ -558,7 +634,7 @@ mod tests {
             }
         }
         World::generate(
-            svet_world::ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
+            svet_world::ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
             &Floor(rock),
             &t,
         )
@@ -872,5 +948,54 @@ mod tests {
         let dist_m = (walk.state.foot.0[0] - x0) as f32 / FIXED_ONE as f32 * 0.05;
         assert!((dist_m - 3.0).abs() < 1e-4, "walked {dist_m} m");
         assert!((cam.position.z * 0.05 - 1.7).abs() < 1e-4);
+    }
+
+    #[test]
+    fn non_resident_chunks_refuse_at_camera_and_hold_tick_without_falling() {
+        // Empty streamed world (`0` resident chunks): `at_camera` refuses rather than spawning in air.
+        let empty = World::new(&svet_world::MaterialTable::new()).with_voxel_size(0.05);
+        let cam_unloaded = camera_at(Vec3::new(10.0, 10.0, 40.0), 0.0);
+        assert!(Walk::at_camera(&empty, &cam_unloaded).is_none());
+
+        // Resident chunks `[-1..2, -1..1, -1..1)`: camera outside `x >= 128` (`cx = 2`) or
+        // non-finite is refused.
+        let w = floor_world().with_voxel_size(0.05);
+        assert!(Walk::at_camera(&w, &camera_at(Vec3::new(140.0, 10.0, 40.0), 0.0)).is_none());
+        assert!(Walk::at_camera(&w, &camera_at(Vec3::new(f32::NAN, 10.0, 40.0), 0.0)).is_none());
+        assert!(
+            Walk::at_camera(&w, &camera_at(Vec3::new(f32::INFINITY, 10.0, 40.0), 0.0)).is_none()
+        );
+
+        // Spawn near the eastern boundary (`x = 120`, `cx = 1`, unloaded `cx = 2` starts at `x = 128`):
+        let cam_edge = camera_at(Vec3::new(120.0, 10.0, 34.0), 0.0);
+        let mut walk = Walk::at_camera(&w, &cam_edge).expect("inside resident chunk");
+        let before = walk.state;
+        // Wishing `+x` by `8` voxels reaches `120 + 6 + 8 = 134 >= 128` (`cx = 2` non-resident),
+        // so `tick` holds stationary without moving or falling!
+        let lines = walk.tick(
+            &w,
+            &MoveInput {
+                wish: [8 * FIXED_ONE, 0],
+                jump: false,
+                climb: false,
+            },
+        );
+        assert!(lines.is_empty());
+        assert_eq!(walk.state.foot, before.foot);
+        assert_eq!(walk.state.vz, before.vz);
+
+        // Climbing widens the horizontal AABB by `s.radius` (`120 + 6 + 6 + 1 = 133 >= 128`), so
+        // chunk-boundary climbs also hold stationary instead of probing into unloaded `cx = 2`.
+        let lines = walk.tick(
+            &w,
+            &MoveInput {
+                wish: [0, 0],
+                jump: false,
+                climb: true,
+            },
+        );
+        assert!(lines.is_empty());
+        assert_eq!(walk.state.foot, before.foot);
+        assert_eq!(walk.state.vz, before.vz);
     }
 }
