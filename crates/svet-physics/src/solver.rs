@@ -525,7 +525,10 @@ pub(crate) fn solve_manifolds_active(
 }
 
 /// Precomputes tangent basis, effective masses (with `<= 16:1` mass ratio clamp), and biases.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "manifold setup borrows active body slices, inertia work and solver settings apart"
+)]
 fn prepare_manifold(
     manifold_idx: usize,
     bodies: &[RigidBody],

@@ -11,7 +11,7 @@
 //! streamer settles and both readers catch up and compare.
 //!
 //! A failing storm shrinks ([`shrink`]) by dropping the steps after the failing one and then
-//! `ddmin` over the rest, and writes as a `.dst` text ([`format`], [`parse`]).
+//! `ddmin` over the rest, and writes as a `.dst` text ([`format()`], [`parse`]).
 
 use std::fmt;
 use std::sync::Arc;
@@ -361,7 +361,7 @@ pub fn format(storm: &Storm, note: Option<&StormFailure>) -> String {
     out
 }
 
-/// Parses [`format`]'s text; blank lines and `#` comments are skipped.
+/// Parses [`format()`]'s text; blank lines and `#` comments are skipped.
 pub fn parse(text: &str) -> Result<Storm, String> {
     let mut seed = None;
     let mut noise = None;
