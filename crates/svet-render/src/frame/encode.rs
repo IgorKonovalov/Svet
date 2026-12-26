@@ -698,8 +698,13 @@ impl Frame {
         } else {
             p.lighting2 &= !LIGHTING2_FROXEL;
         }
-        let [froxel_depth, froxel_scatter, froxel_integrate] =
-            self.froxel_dispatches(world, froxel_binds.as_ref(), &p, keep);
+        let [froxel_depth, froxel_scatter, froxel_integrate] = self.froxel_dispatches(
+            world,
+            froxel_binds.as_ref(),
+            &p,
+            !uni.boxes.is_empty(),
+            keep,
+        );
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));
         let [fsr_head @ .., rcas, tone] = fsr_binds
             .as_ref()

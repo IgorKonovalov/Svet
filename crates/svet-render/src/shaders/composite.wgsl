@@ -385,7 +385,9 @@ fn froxel_tap_z(q_xy: vec2<i32>, s: f32, dim_z: i32) -> vec4<f32> {
 
 // World-meter 3D froxel participating-media lookup (`froxel_in`, ADR-0133): returns pre-exposed
 // `(L_in, T)` integrated over `[0.5 m, min(t_m, 96.0 m)]`, biasing solid surface hits one slice
-// toward the camera so background media never leaks forward across solid walls.
+// toward the camera and applying a `2 x 2` relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral
+// XY tap over `hit_pos_in` so `5 cm` walls and lancet mullions never bleed lit air from behind
+// or beside them.
 fn froxel_at(px: vec2<i32>, t_m: f32, solid_hit: bool) -> vec4<f32> {
     if ((params.lighting2 & LIGHTING2_FROXEL) == 0u || view_of(vec2<u32>(px)) != 0u) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
@@ -406,25 +408,52 @@ fn froxel_at(px: vec2<i32>, t_m: f32, solid_hit: bool) -> vec4<f32> {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }
     let v = params.views[0];
+    let rect_sz = vec2<f32>(max(v.rect.zw, vec2<u32>(1u)));
     let uv = clamp(
-        (vec2<f32>(px) + 0.5 - vec2<f32>(v.rect.xy)) / vec2<f32>(max(v.rect.zw, vec2<u32>(1u))),
+        (vec2<f32>(px) + 0.5 - vec2<f32>(v.rect.xy)) / rect_sz,
         vec2<f32>(0.0),
         vec2<f32>(1.0),
     );
-    let p = uv * vec2<f32>(f32(dim.x), f32(dim.y)) - 0.5;
+    let dim_xy_f = vec2<f32>(f32(dim.x), f32(dim.y));
+    let p = uv * dim_xy_f - 0.5;
     let base = vec2<i32>(floor(p));
     let f = p - vec2<f32>(base);
     let hi = vec2<i32>(dim.x - 1, dim.y - 1);
+    let screen_hi = vec2<i32>(params.size) - vec2<i32>(1);
+    let vox_m = froxel_voxel_size_m();
+    let denom_z = max(clamped_m, 0.1);
     var acc = vec4<f32>(0.0);
+    var w_sum = 0.0;
+    var best_rel = 1.0e9;
+    var best_tap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     for (var dy = 0; dy < 2; dy++) {
         let wy = select(1.0 - f.y, f.y, dy == 1);
         for (var dx = 0; dx < 2; dx++) {
             let wx = select(1.0 - f.x, f.x, dx == 1);
             let q = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), hi);
-            acc += (wx * wy) * froxel_tap_z(q, s, dim.z);
+            let q_uv = (vec2<f32>(q) + 0.5) / dim_xy_f;
+            let q_px = clamp(
+                vec2<i32>(floor(vec2<f32>(v.rect.xy) + q_uv * rect_sz)),
+                vec2<i32>(0),
+                screen_hi,
+            );
+            let raw_qn = textureLoad(hit_pos_in, q_px, 0).w;
+            let z_n = select(FROXEL_FAR_M, min(raw_qn * vox_m, FROXEL_FAR_M), raw_qn < BIG);
+            let rel_d = abs(z_n - clamped_m) / denom_z;
+            let w = (wx * wy) * exp(-rel_d * rel_d * 260.0);
+            let tap = froxel_tap_z(q, s, dim.z);
+            acc += w * tap;
+            w_sum += w;
+            if (rel_d < best_rel) {
+                best_rel = rel_d;
+                best_tap = tap;
+            }
         }
     }
-    return acc;
+    if (w_sum > 1e-5) {
+        return acc / w_sum;
+    }
+    return best_tap;
 }
 
 fn apply_froxel(px: vec2<i32>, t_m: f32, solid_hit: bool, c: vec3<f32>) -> vec3<f32> {

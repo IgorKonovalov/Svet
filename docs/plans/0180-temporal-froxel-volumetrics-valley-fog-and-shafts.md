@@ -130,7 +130,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | done (split walk-free `froxel_integrate.wgsl`, `[u32; 3]` `Dispatch`, `sky_aerial` `96 m` handoff) |
-| 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | not started |
+| 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | done (single-`march` unified sun/analytic-light loop; edit-box history reset) |
 | 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | not started |
 | 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | not started |
 | 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs | dev | not started |
@@ -138,6 +138,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 ### Notes
 
 - **Phase 1:** Split walk-free `froxel_depth` and `froxel_integrate` into `crates/svet-render/src/shaders/froxel_integrate.wgsl` (`&[COMMON_WGSL, FROXEL_INTEGRATE_WGSL]`) so only `froxel_scatter` (`froxel.wgsl`) compiles `walk.wgsl` + `sky_atmosphere.wgsl` (cuts 2 full `walk.wgsl` LLVM JIT builds; lavapipe `gpu_media` `6.80 s < 8 s`). Widened `Dispatch::workgroups` to `[u32; 3]`, aligned `sky_aerial.wgsl` near direct cutoff to `96 m` under `LIGHTING2_FROXEL`, and updated `check-surface.mjs` pins + `FRAME_PUB_FNS = 67`.
+- **Phase 2:** Unified the sun shadow walk and `ADR-0044` analytic light shadow walks into a single runtime-bounded `while` loop with one `froxel_shadow_march` call site in `froxel.wgsl` so Vulkan/llvmpipe drivers do not unroll 17 copies of `walk.wgsl::march` (cut RTX `gpu_media` from `42.5 s` cold compile to `1.94 s`, lavapipe `6.46 s < 9 s`). Also invalidated froxel history on landed voxel edit boxes (`!uni.boxes.is_empty()`).
 
 ### Close triggers
 

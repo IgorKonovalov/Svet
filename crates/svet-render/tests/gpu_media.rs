@@ -61,21 +61,22 @@ fn patch_bytes_rgb(rgba: &[u8], width: u32, [x0, x1]: [u32; 2], [y0, y1]: [u32; 
 }
 
 fn base_settings(exposure: f32, tone_map: ToneMap, aerial: bool) -> RenderSettings {
-    let mut s = RenderSettings::default();
-    s.upscaler = UpscalerChoice::Off;
-    s.scale = RenderScale::One;
-    s.volumetrics = VolumetricQuality::Low;
-    s.aerial = aerial;
-    s.lighting = Lighting {
-        lamp: false,
-        lamp_bounce: false,
-        filter: false,
-        exposure: Exposure::Manual(exposure),
-        tone_map,
-        light_floor: 2.0,
-        ..Lighting::default()
-    };
-    s
+    RenderSettings {
+        upscaler: UpscalerChoice::Off,
+        scale: RenderScale::One,
+        volumetrics: VolumetricQuality::Low,
+        aerial,
+        lighting: Lighting {
+            lamp: false,
+            lamp_bounce: false,
+            filter: false,
+            exposure: Exposure::Manual(exposure),
+            tone_map,
+            light_floor: 2.0,
+            ..Lighting::default()
+        },
+        ..RenderSettings::default()
+    }
 }
 
 fn reset_frame(frame: &mut Frame, settings: &RenderSettings, sky_rays_off: bool) {
@@ -85,6 +86,7 @@ fn reset_frame(frame: &mut Frame, settings: &RenderSettings, sky_rays_off: bool)
     frame.apply_settings(settings);
     frame.light_mut().set_light_hooks(LightHooks {
         sky_rays_off,
+        key_no_jitter: true,
         ..LightHooks::default()
     });
     frame.reset_history();
@@ -303,14 +305,346 @@ fn check_stained_glass_red_shaft_10cm_and_5cm(
     }
 }
 
-/// Phase 1: Bounded smoke attenuation in a `sky`-off dark room (`T < 0.70`) and sunlit stained-glass
-/// red volumetric shaft invariance across `0.10 m` and `0.05 m` (`R > 2.2 * G`, `<= 2/255`).
+/// Phase 1a-1b: Bounded smoke attenuation in a `sky`-off dark room (`T < 0.70`) and sunlit
+/// stained-glass red volumetric shaft invariance across `0.10 m` and `0.05 m` (`R > 2.2 * G`,
+/// `<= 2/255`).
+fn check_phase1_smoke_and_stained_glass(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+) {
+    check_smoke_box_attenuation(device, queue, frame);
+    check_stained_glass_red_shaft_10cm_and_5cm(device, queue, frame);
+}
+
+/// Phase 2a: A point light in a foggy `sky`-off cave produces a smooth radial volumetric halo
+/// that stops crisply behind an intervening `10 cm` (`1`-voxel at `0.10 m`) stone pillar
+/// (shadowed air `< 15 %` of symmetric lit air beside it).
+fn check_point_light_pillar_shadow_halo(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+) {
+    let mut table = MaterialTable::new();
+    let basalt = table.push(Material {
+        albedo: [0.005, 0.005, 0.005],
+        ..Material::named("basalt")
+    });
+    assert_eq!(basalt, 1);
+
+    // Closed 1 x 1 x 1 dark cave (6.4 m cube at 0.10 m) with a 10 cm-thick (1-voxel: vy == 33,
+    // y in 3.30..3.40 m) stone pillar/fin spanning vx in 24..40, vz in 4..60.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|[vx, vy, vz]: [i32; 3]| {
+            if !(4..60).contains(&vx) || !(4..60).contains(&vy) || !(4..60).contains(&vz) {
+                return 1;
+            }
+            if vy == 33 && (24..40).contains(&vx) {
+                return 1;
+            }
+            AIR
+        }),
+        &table,
+    );
+    let gpu = small_gpu(device, queue, &world);
+
+    reset_frame(frame, &base_settings(0.45, ToneMap::Identity, false), true);
+    // Point light at [3.2 m, 3.0 m, 3.2 m] with reach = sqrt(450 / 2.0) = 15.0 voxels = 1.50 m
+    // (stops at x = 4.70 m < 6.00 m back wall so 100% of screen light is volumetric air scatter).
+    frame.set_lights(&[Light::point([32.0, 30.0, 32.0], 450.0)]);
+
+    let mut cave_fog = MediaVolume::box_volume([3.2, 3.2, 3.2], [0.5, 1.4, 0.9], 0.22);
+    cave_fog.albedo = [0.92, 0.92, 0.92];
+    cave_fog.phase_g = 0.15;
+    frame.set_media(&[cave_fog]);
+
+    let cam = Camera {
+        position: Vec3::new(6.0, 32.0, 32.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let lit_near = patch_linear_rgb(&rgba, W, [59, 62], [25, 29]);
+    let lit_mid = patch_linear_rgb(&rgba, W, [65, 69], [25, 29]);
+    let shadowed = patch_linear_rgb(&rgba, W, [34, 38], [25, 29]);
+    println!(
+        "cave point-light halo linear: lit_near={:.5}, lit_mid={:.5}, shadowed_behind_10cm_pillar={:.5}",
+        lit_near[0], lit_mid[0], shadowed[0]
+    );
+    assert!(
+        lit_mid[0] > 0.015 && lit_near[0] > 1.5 * lit_mid[0],
+        "unblocked cave fog must show a smooth radial volumetric halo: near={lit_near:?}, mid={lit_mid:?}"
+    );
+    assert!(
+        shadowed[0] < 0.15 * lit_mid[0],
+        "air shadowed behind 10 cm stone pillar ({:.5}) must be < 15% of symmetric lit air ({:.5})",
+        shadowed[0],
+        lit_mid[0]
+    );
+}
+
+/// Phase 2b: A `5 cm`-thick (`1`-voxel at `0.05 m`) wall separating sunlit foggy outdoor air
+/// from a dark roofed chamber shows `< 2/255` volumetric light bleed onto the dark wall face
+/// (both through the `5 cm` wall in depth and laterally beside an open sunlit doorway).
+fn check_five_cm_wall_zero_bleed(device: &wgpu::Device, queue: &wgpu::Queue, frame: &mut Frame) {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.22, 0.22, 0.22],
+        ..Material::named("stone")
+    });
+    assert_eq!(stone, 1);
+
+    let voxel_size = 0.05f32;
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |[vx, vy, vz]: [i32; 3]| {
+            let x_m = (vx as f32 + 0.5) * voxel_size;
+            let y_m = (vy as f32 + 0.5) * voxel_size;
+            let z_m = (vz as f32 + 0.5) * voxel_size;
+            // Ground floor below z = 0.20 m everywhere.
+            if z_m < 0.20 {
+                return 1;
+            }
+            // Sunlit exterior east of the 5 cm wall (vx > 60, x_m > 3.05 m) is open to the sky.
+            if vx > 60 {
+                return AIR;
+            }
+            // 1-voxel (5 cm) east wall at vx == 60 (x in 3.00..3.05 m), with an open sunlit
+            // doorway on the right side (y in 0.60..2.10 m, z in 0.50..2.40 m).
+            if vx == 60 {
+                if (0.60..2.10).contains(&y_m) && (0.50..2.40).contains(&z_m) {
+                    return AIR;
+                }
+                return 1;
+            }
+            // Closed dark chamber hollow inside x in 0.25..3.00 m, y in 0.25..6.15 m,
+            // z in 0.20..2.95 m.
+            if (0.25..3.00).contains(&x_m)
+                && (0.25..6.15).contains(&y_m)
+                && (0.20..2.95).contains(&z_m)
+            {
+                return AIR;
+            }
+            1
+        }),
+        &table,
+    )
+    .with_voxel_size(voxel_size);
+    let gpu = small_gpu(device, queue, &world);
+
+    let elev = 14.0f32.to_radians();
+    let sun_dir = [elev.cos(), 0.0, elev.sin()];
+    let sky = Sky {
+        altitude_zero_z: 0.20 / voxel_size,
+        haze: 50.0,
+        mist: svet_render::sky::Mist {
+            density_per_km: 30.0,
+            falloff_m: 10.0,
+            base_m: 2.0,
+            g: 0.6,
+        },
+        ..Sky::new(Body::sun(sun_dir), Body::moon(sun_dir.map(|c| -c)))
+    };
+    let mut exterior_fog = MediaVolume::box_volume([4.60, 3.20, 1.50], [1.55, 2.90, 1.30], 0.65);
+    exterior_fog.albedo = [0.95, 0.95, 0.95];
+    exterior_fog.falloff_m = 0.02;
+    exterior_fog.phase_g = 0.55;
+
+    let inv_vox = 1.0 / voxel_size;
+    let cam = Camera {
+        position: Vec3::new(0.80 * inv_vox, 3.20 * inv_vox, 1.55 * inv_vox),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+
+    let mut s_on = base_settings(0.015, ToneMap::Aces, true);
+    s_on.volumetrics = VolumetricQuality::Low;
+    reset_frame(frame, &s_on, true);
+    frame.set_sky(Some(sky));
+    frame.set_media(&[exterior_fog]);
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let on_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let s_off = base_settings(0.015, ToneMap::Aces, false);
+    reset_frame(frame, &s_off, true);
+    frame.set_sky(Some(sky));
+    frame.set_media(&[]);
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let off_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    // Open doorway on the right (`px in [74, 88], py in [22, 32]`) must show strong sunlit fog.
+    let door_on = patch_bytes_rgb(&on_rgba, W, [74, 88], [22, 32]);
+    let door_off = patch_bytes_rgb(&off_rgba, W, [74, 88], [22, 32]);
+    println!("5 cm wall open doorway sRGB bytes: on={door_on:?}, off={door_off:?}");
+    assert!(
+        door_on[0] - door_off[0] > 30.0,
+        "open doorway must show strong sunlit exterior fog: on={door_on:?}, off={door_off:?}"
+    );
+
+    // Dark inner face of the 1-voxel (5 cm) wall (`px in [16, 58], py in [18, 36]`, right up to
+    // the doorway boundary) must suffer < 2/255 light bleed from the sunlit fog 5 cm behind it.
+    let mut max_bleed = 0u8;
+    for y in 18..=36 {
+        for x in 16..=58 {
+            let idx = ((y * W + x) * 4) as usize;
+            for k in 0..3 {
+                max_bleed = max_bleed.max(on_rgba[idx + k].saturating_sub(off_rgba[idx + k]));
+            }
+        }
+    }
+    println!("5 cm wall dark inner face max volumetric bleed: {max_bleed}/255");
+    assert!(
+        max_bleed < 2,
+        "5 cm wall must show < 2/255 volumetric light bleed onto dark chamber wall, got {max_bleed}/255"
+    );
+}
+
+/// Phase 2c: 16 static frames converge with frame-to-frame p99 delta `< 1/255`, while a
+/// `90`-degree sun jump resets froxel history in `1` frame with zero ghost shaft.
+fn check_temporal_convergence_and_sun_jump_reset(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+) {
+    let mut table = MaterialTable::new();
+    let dark_stone = table.push(Material {
+        albedo: [0.003, 0.003, 0.003],
+        ..Material::named("dark_stone")
+    });
+    assert_eq!(dark_stone, 1);
+
+    let voxel_size = 0.10f32;
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[vx, vy, vz]: [i32; 3]| {
+            let x_m = (vx as f32 + 0.5) * voxel_size;
+            let y_m = (vy as f32 + 0.5) * voxel_size;
+            let z_m = (vz as f32 + 0.5) * voxel_size;
+            if !(0.20..6.20).contains(&x_m)
+                || !(0.20..6.00).contains(&y_m)
+                || !(0.20..3.10).contains(&z_m)
+            {
+                return AIR;
+            }
+            if (0.50..5.90).contains(&x_m)
+                && (0.50..5.70).contains(&y_m)
+                && (0.50..2.80).contains(&z_m)
+            {
+                return AIR;
+            }
+            if y_m < 0.50 && (2.20..4.40).contains(&x_m) && (1.10..2.50).contains(&z_m) {
+                return AIR;
+            }
+            1
+        }),
+        &table,
+    );
+    let gpu = small_gpu(device, queue, &world);
+
+    reset_frame(frame, &base_settings(0.06, ToneMap::Aces, true), true);
+    let elev = 22.0f32.to_radians();
+    let sun_south = [0.0, -elev.cos(), elev.sin()];
+    let sky_south = Sky {
+        altitude_zero_z: 5.0,
+        haze: 6.0,
+        ..Sky::new(Body::sun(sun_south), Body::moon(sun_south.map(|c| -c)))
+    };
+    frame.set_sky(Some(sky_south));
+
+    let mut chamber_dust = MediaVolume::box_volume([3.3, 2.2, 1.5], [2.4, 1.6, 0.9], 0.07);
+    chamber_dust.albedo = [0.90, 0.90, 0.90];
+    chamber_dust.phase_g = 0.35;
+    frame.set_media(&[chamber_dust]);
+
+    let cam = Camera {
+        position: Vec3::new(9.0, 22.0, 14.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+
+    let mut prev_img = Vec::new();
+    let mut last_img = Vec::new();
+    for i in 0..16 {
+        frame.render_once(&gpu, &cam, &LightSettings::default());
+        if i == 14 {
+            prev_img = svet_render::debug::read_rgba8(device, queue, frame.target());
+        } else if i == 15 {
+            last_img = svet_render::debug::read_rgba8(device, queue, frame.target());
+        }
+    }
+
+    let beam_south = patch_bytes_rgb(&last_img, W, [43, 53], [23, 31]);
+    assert!(
+        beam_south[0] > 35.0,
+        "south sun must cast a bright volumetric shaft before jump, got {beam_south:?}"
+    );
+
+    let mut diffs: Vec<u8> = prev_img
+        .chunks_exact(4)
+        .zip(last_img.chunks_exact(4))
+        .map(|(a, b)| {
+            a[0].abs_diff(b[0])
+                .max(a[1].abs_diff(b[1]))
+                .max(a[2].abs_diff(b[2]))
+        })
+        .collect();
+    diffs.sort_unstable();
+    let p99 = diffs[(diffs.len() * 99) / 100];
+    println!(
+        "16-frame static convergence delta: p99={p99}/255, max={}/255, beam={beam_south:?}",
+        diffs.last().copied().unwrap_or(0)
+    );
+    assert!(
+        p99 < 1,
+        "16 static frames must converge to frame-to-frame p99 < 1/255, got {p99}/255"
+    );
+
+    // Jump sun 90 degrees to the east (+X, blocked by the closed solid east wall): history must
+    // reset in 1 single frame with zero ghost shaft remaining from the south window beam.
+    let sun_east = [elev.cos(), 0.0, elev.sin()];
+    let sky_east = Sky {
+        altitude_zero_z: 5.0,
+        haze: 6.0,
+        ..Sky::new(Body::sun(sun_east), Body::moon(sun_east.map(|c| -c)))
+    };
+    frame.set_sky(Some(sky_east));
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    let jumped_1 = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    frame.reset_history();
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    let fresh_east = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let beam_jumped = patch_bytes_rgb(&jumped_1, W, [43, 53], [23, 31]);
+    let beam_fresh = patch_bytes_rgb(&fresh_east, W, [43, 53], [23, 31]);
+    println!("90-deg sun jump 1-frame shaft bytes: jumped={beam_jumped:?}, fresh={beam_fresh:?}");
+    for ch in 0..3 {
+        let ghost = (beam_jumped[ch] - beam_fresh[ch]).abs();
+        assert!(
+            ghost <= 1.0 && beam_jumped[ch] < 4.0,
+            "90-deg sun jump must reset history in 1 frame with zero ghost shaft: ch={ch}, jumped={beam_jumped:?}, fresh={beam_fresh:?}"
+        );
+    }
+}
+
+/// Phases 1 & 2 (`< 9 s` on lavapipe): bounded smoke attenuation (`T < 0.70`), stained-glass red
+/// shaft invariance at `0.10 m` and `0.05 m` (`R > 2.2 * G`, `<= 2/255`), analytic point-light
+/// halo with `10 cm` pillar shadow (`< 15%`), `5 cm` wall anti-leak bilateral lookup (`< 2/255`),
+/// and 16-frame static convergence (`p99 < 1/255`) with 1-frame `90`-degree sun-jump reset.
 #[test]
-fn smoke_box_attenuation_and_stained_glass_red_shaft_at_10cm_and_5cm() {
+fn froxel_media_smoke_stained_glass_point_halo_five_cm_wall_and_temporal() {
     let Some((device, queue)) = device() else {
         return;
     };
     let mut frame = Frame::new(&device, &queue, W, H);
-    check_smoke_box_attenuation(&device, &queue, &mut frame);
-    check_stained_glass_red_shaft_10cm_and_5cm(&device, &queue, &mut frame);
+    check_phase1_smoke_and_stained_glass(&device, &queue, &mut frame);
+    check_point_light_pillar_shadow_halo(&device, &queue, &mut frame);
+    check_five_cm_wall_zero_bleed(&device, &queue, &mut frame);
+    check_temporal_convergence_and_sun_jump_reset(&device, &queue, &mut frame);
 }

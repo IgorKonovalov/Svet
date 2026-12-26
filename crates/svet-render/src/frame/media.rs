@@ -293,6 +293,7 @@ impl Frame {
         world: &'a wgpu::BindGroup,
         binds: Option<&'a FroxelBinds>,
         p: &Params,
+        edits_landed: bool,
         keep: Keep,
     ) -> [Dispatches<'a>; 3] {
         let Some(fb) = binds else {
@@ -313,7 +314,8 @@ impl Frame {
         let frame_hist_ok = keep == Keep::History
             && (p.history & 1) != 0
             && (p.lighting & (LIGHTING_SKY_CHANGED | LIGHTING_LIGHTS_CHANGED)) == 0
-            && !vol_changed;
+            && !vol_changed
+            && !edits_landed;
         let was_ready = self.media.history_ready.load(Ordering::Relaxed);
         let hist_valid = frame_hist_ok && was_ready;
         let still = if hist_valid && (p.history >> HISTORY_STILL_SHIFT) > 0 {
