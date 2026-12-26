@@ -1,6 +1,6 @@
 # 0198: Unified creative belt, asset palette and chrome
 
-> **Status:** approved 2026-12-26
+> **Status:** in-progress 2026-12-26
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0140, ADR-0009, ADR-0061, ADR-0075, ADR-0115, ADR-0124
@@ -19,19 +19,19 @@ Today a human cannot tell whether clicking or pressing a key assigns an entity/s
 ### Phase 1: Walking skeleton — pixel-card `HudOverlay`, cursor tracking and unified 9-slot belt
 - **Owner skill:** dev
 - **What:** Add `Input::cursor_pos` in `svet-app`, add 4-bit pixel card borders, semantic colors, `64`-tile atlas and smooth `drag_tile` sprite to `HudOverlay` in `svet-render`, and ship an always-visible 9-slot pixel-card belt (`Entity`, `Structure`, `Light`, `Prop`) in `flythrough` with direct `1..9` equipping, `MMB` eyedropper pick, and a persistent Amber/Slate action pill.
-- **Files touched:** `crates/svet-app/src/{input,shell}.rs`, `crates/svet-render/src/hud.rs`, `crates/svet-render/src/shaders/hud.wgsl`, `crates/svet-render/tests/gpu_hud.rs`, `apps/flythrough/src/entities/{belt,icon,picker,placed}.rs`, `apps/flythrough/src/lights.rs`, `apps/flythrough/src/toggles.rs`, `apps/flythrough/src/run/{placement,keys,frame,frame_prepare,picker_tests,picker_belt_tests,structure_belt_tests}.rs`
+- **Files touched:** `crates/svet-app/src/{input,cursor,shell,shell_tests}.rs`, `crates/svet-render/src/hud.rs`, `crates/svet-render/src/shaders/hud.wgsl`, `crates/svet-render/tests/gpu_hud.rs`, `apps/flythrough/src/entities/{belt,icon,picker,placed}.rs`, `apps/flythrough/src/entities/placed/tests.rs`, `apps/flythrough/src/lights.rs`, `apps/flythrough/src/toggles.rs`, `apps/flythrough/src/toggles/actions.rs`, `apps/flythrough/src/run/{placement,keys,frame,frame_prepare,hud_feed,picker_tests,picker_belt_tests,structure_belt_tests}.rs`
 - **Done when:** `svet-app` unit tests prove `CursorMoved`/`CursorLeft` update `Input::cursor_pos()` without adding `mouse_delta` under `Cursor::Free`; `gpu_hud` (`< 5 s` lavapipe) verifies 4-bit pixel borders, card fills, `64`-tile indexing (`CELL_BYTES == 131_072`), `drag_tile` sprite positioning, and `0` steady-frame allocations; and `flythrough` CPU tests verify free-fly (`!headless && !tester`) draws the 9-slot card belt (Slate in `SCULPT`, non-expiring Amber `PLACING: <name>` or Red `CANNOT PLACE` pill when `1..9` or `Wheel` arms a slot), pressing the armed digit, `RMB` or `Esc` holsters to `SCULPT`, and `MMB` on an aimed entity, prop or stamped structure picks its `BeltItem` onto the belt.
 
 ### Phase 2: Pointer-driven Unified Asset Palette (`B` / `` ` ``) with drag-and-drop to belt
 - **Owner skill:** dev
 - **What:** Replace `PageId::Entities` and `PageId::Structures` with one `Cursor::Free` Unified Asset Palette (`B` or `` ` ``) featuring category tabs (`All`, `Entities`, `Structures`, `Lights & Props`), a 3D-icon card grid, asset-scoped search, mouse drag-and-drop (plus click-slot and hover+`1..9`) into cyan-highlighted belt targets without closing, and explicit `[Place]` / double-click / `Enter` world placement.
-- **Files touched:** `apps/flythrough/src/app.rs`, `apps/flythrough/src/hud/menu/{mod,page,route,write,filter}.rs`, `apps/flythrough/src/entities/{belt,picker}.rs`, `apps/flythrough/src/structures/words.rs`, `apps/flythrough/src/run/{keys,placement,frame,menu_tests,picker_tests}.rs`, `apps/flythrough/tests/cpu/{menu,picker}.rs`
+- **Files touched:** `apps/flythrough/src/app.rs`, `apps/flythrough/src/toggles/actions.rs`, `apps/flythrough/src/hud/menu/{mod,page,route,write,filter}.rs`, `apps/flythrough/src/entities/{belt,picker}.rs`, `apps/flythrough/src/structures/words.rs`, `apps/flythrough/src/run/{keys,placement,frame,menu_tests,picker_tests}.rs`, `apps/flythrough/tests/cpu/{menu,picker}.rs`
 - **Done when:** Opening the palette switches `Flythrough::cursor()` to `Cursor::Free`, pauses `MouseLook` and world dig/place clicks, and switches the belt to Cyan `FILLING BELT` drop targets; single-clicking a card selects and previews its options (`Clip`, `Stamp/Prop`, `Scale`, `Snap`, `Clear box`) without closing; dragging a card `>= 6 px` onto slot `1..9` (rendering `drag_tile` at `cursor_pos`), clicking slot `1..9`, or hovering/focusing a card and pressing `1..9` assigns that slot while keeping the palette open (including under an active asset filter when search input is unfocused); slot-to-slot drag swaps and drag-outside clears; and `[Place]`, double-click or `Enter` closes the palette, restores `Cursor::Grabbed`, and enters Amber `PLACING`.
 
 ### Phase 3: Free-Fly `Tab` Settings Drawer and lavapipe HUD goldens
 - **Owner skill:** dev
 - **What:** Upgrade `flythrough`'s `Tab` menu from a full-screen locked-cursor ASCII sheet into a left-docked `Cursor::Free` two-column settings drawer over `TOGGLES` and `ACTIONS` with clickable category tabs, `[ON]`/`[OFF]` pill switches, clickable/draggable numeric bars and a collapsed `Diagnostics` group, and bless pixel-exact lavapipe `gpu_hud_golden` baselines.
-- **Files touched:** `apps/flythrough/src/hud/menu/{mod,entries,page,route,write}.rs`, `apps/flythrough/src/run/{frame_prepare,hud_feed,menu_tests,menu_edit_tests}.rs`, `apps/flythrough/tests/cpu/menu.rs`, `apps/flythrough/tests/gpu_hud_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/flythrough.md`
+- **Files touched:** `apps/flythrough/src/hud/menu/{mod,entries,page,route,write}.rs`, `apps/flythrough/src/run/{frame_prepare,hud_feed,menu_tests,menu_edit_tests}.rs`, `apps/flythrough/tests/cpu/menu.rs`, `apps/flythrough/tests/gpu_hud_golden.rs`, `apps/flythrough/tests/golden/`, `docs/flythrough.md`
 - **Done when:** `Tab` unlocks `Cursor::Free`, pauses `MouseLook`, and renders a left-docked drawer (`<= 56` cols wide at `>= 1280x720`, leaving the live 3D viewport visible on the right) generated 100% from `TOGGLES` and `ACTIONS` (`unlisted_keys` and reachability tests exit `0`); mouse clicks switch category tabs, flip `[ON]`/`[OFF]` pills and scrub numeric bars; keyboard/gamepad navigation and type-to-search keep full parity; and `gpu_hud_golden` (`< 8 s` lavapipe) passes with `0` differing bytes across the holstered belt, armed belt, asset palette + drag ghost, and settings drawer.
 
 ### Phase 4: Protocol-driven 9-slot visual belt and drag-and-drop in `svet-editor`
@@ -107,7 +107,7 @@ pub enum BeltVisualMode {
 ## Risks & open questions
 
 - **Headless stills, `--take` and `--tester` purity:** Persistent free-fly belt and mode pill render strictly when `!args.headless && !args.tester && !embedded` (mirrors `fps_meter.rs`), so `shoot-images.mjs`, `--still-at`, `--take` and `svet-tester` runs stay untouched; unit and `gpu_hud_golden` tests invoke belt/palette layout directly.
-- **Wayland cursor grab/ungrab transitions:** Switching `App::cursor()` between `Cursor::Grabbed` and `Cursor::Free` on `Tab` / `B` / `` ` `` already uses `CursorState::sync` in `crates/svet-app/src/shell.rs` (proven in `svet-editor`, ADR-0124); `Input::release_all()` or delta suppression on mode flip prevents a stray camera jump on close.
+- **Wayland cursor grab/ungrab transitions & `1,200`-line `shell.rs` cap (`1,192` lines today):** Switching `App::cursor()` between `Cursor::Grabbed` and `Cursor::Free` on `Tab` / `B` / `` ` `` already uses `CursorState::sync` in `crates/svet-app/src/shell.rs` (proven in `svet-editor`, ADR-0124); extract `CursorState` + `grab` into `crates/svet-app/src/cursor.rs` (re-exported by `shell.rs`) in Phase 1 so `shell.rs` shrinks under the `1,200`-line cap (`run/frame.rs` at `1,036` lines likewise delegates new helpers to `run/{placement,hud_feed}.rs`), and use `Input::release_all()` or delta suppression on mode flip to prevent a stray camera jump on close.
 - **Search typing vs `1..9` quick-bind in the Asset Palette:** Clicking the search field (or pressing `/`) focuses text entry so digits filter names; when hovering or arrow-navigating asset cards outside the search box, `1..9` binds the hovered/focused card straight to belt slot `1..9`.
 
 ## What this plan does NOT do
@@ -128,6 +128,7 @@ pub enum BeltVisualMode {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-26 | architect | 1, 2, 3 | Pre-lane drift check against `026bd147`: split `1,192`-line `crates/svet-app/src/shell.rs` via `cursor.rs`, add `toggles/actions.rs`, `run/hud_feed.rs` and `entities/placed/tests.rs` to `Files touched`, and fix `tests/goldens/` path typo to `tests/golden/`. |
 
 ## Implementation log
 
