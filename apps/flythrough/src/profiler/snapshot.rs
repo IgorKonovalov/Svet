@@ -5,23 +5,25 @@
 use super::{BUILT, Category, Dump, FrameRecord, RING, gpu};
 
 /// One frame's lightweight wall/CPU/bake/GPU clock sample stored in [`ClockRing`] across all
-/// builds (including builds without `feature = "profiler"`, ADR-0126).
+/// builds (including builds without `feature = "profiler"`, ADR-0126, Plan 0186).
 #[derive(Clone, Copy, Debug)]
 pub struct ClockSample {
     pub index: u64,
     pub wall_ms: f32,
     pub main_ms: f32,
     pub bake_ms: Option<f32>,
+    pub cpu: svet_runtime::profiler::CpuStages,
     pub gpu_ms: Option<[f32; gpu::PASSES]>,
     pub bake_gpu_ms: Option<f32>,
 }
 
 /// Bounded 240-frame ring of [`ClockSample`]s with pre-allocated storage (zero heap allocation
-/// per pushed frame) so the in-editor `Profiler` tab displays frame clocks and GPU pass bars
-/// even in builds without `feature = "profiler"` (ADR-0126).
+/// per pushed frame) so the in-editor `Profiler` tab and floating Timing HUD display frame
+/// clocks, CPU stages and GPU pass bars even in builds without `feature = "profiler"` (ADR-0126).
 #[derive(Clone, Debug)]
 pub struct ClockRing {
     frames: std::collections::VecDeque<ClockSample>,
+    latest: Option<ClockSample>,
     paused: bool,
     skip_frames: u8,
 }
@@ -37,9 +39,16 @@ impl ClockRing {
     pub fn new() -> Self {
         Self {
             frames: std::collections::VecDeque::with_capacity(RING),
+            latest: None,
             paused: false,
             skip_frames: 0,
         }
+    }
+
+    /// Pre-allocated ring capacity (stays constant across `push` calls so pushing never
+    /// reallocates).
+    pub fn capacity(&self) -> usize {
+        self.frames.capacity()
     }
 
     /// Pauses or resumes recording without dropping buffered frames.
@@ -59,9 +68,10 @@ impl ClockRing {
         self.paused
     }
 
-    /// Records `sample` unless paused or skipping wake transition frames, evicting the oldest
-    /// frame at capacity [`RING`].
+    /// Records `sample` as the newest live sample and (unless paused or skipping wake transition
+    /// frames) appends it to the bounded ring, evicting the oldest frame at capacity [`RING`].
     pub fn push(&mut self, sample: ClockSample) {
+        self.latest = Some(sample);
         if self.paused {
             return;
         }
@@ -73,6 +83,37 @@ impl ClockRing {
             self.frames.pop_front();
         }
         self.frames.push_back(sample);
+    }
+
+    /// Returns a single-frame [`svet_runtime::profiler::TimingSample`] for the newest pushed
+    /// frame (with optional `"egui"` GPU pass appended), never cloning the 240-frame ring
+    /// (Plan 0186).
+    pub fn latest_timing(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::TimingSample> {
+        use svet_runtime::profiler::{GpuPassSample, TimingSample};
+        let s = self.latest?;
+        let mut gpu_passes = Vec::with_capacity(
+            usize::from(s.gpu_ms.is_some()) * gpu::PASSES + usize::from(egui_gpu_ms.is_some()),
+        );
+        if let Some(passes) = s.gpu_ms {
+            for (&name, ms) in svet_render::FRAME_PASSES.iter().zip(passes) {
+                gpu_passes.push(GpuPassSample::new(name, ms));
+            }
+        }
+        if let Some(egui_ms) = egui_gpu_ms {
+            gpu_passes.push(GpuPassSample::new("egui", egui_ms));
+        }
+        Some(TimingSample {
+            index: s.index,
+            wall_ms: s.wall_ms,
+            main_ms: s.main_ms,
+            bake_ms: s.bake_ms,
+            cpu: s.cpu,
+            gpu_passes,
+            bake_gpu_ms: s.bake_gpu_ms,
+        })
     }
 
     /// Converts the ring into a typed [`svet_runtime::profiler::ProfilerSnapshot`], appending
@@ -110,6 +151,7 @@ impl ClockRing {
                     bake_gpu_ms: s.bake_gpu_ms,
                     allocs: None,
                     scopes: Vec::new(),
+                    pose: None,
                 }
             })
             .collect();
@@ -119,6 +161,69 @@ impl ClockRing {
             frozen: self.paused,
             armed_threshold_ms,
             cpu_scopes_built: BUILT,
+            thumbnails: Vec::new(),
+            thumb_gpu_ms: None,
+        }
+    }
+
+    /// Converts buffered clock/GPU samples into a [`Dump`] fallback so `trace.json` and
+    /// `tree.txt` can still be written when the puffin collector is absent or empty (Plan 0193).
+    pub fn to_dump(&self) -> Dump {
+        use super::{Category, FrameRecord, ScopeRecord};
+        let mut cursor_ns = 0i64;
+        let mut frames = Vec::with_capacity(self.frames.len());
+        for s in &self.frames {
+            let wall_ns = (f64::from(s.wall_ms.max(0.001)) * 1e6).round() as i64;
+            let main_ns = (f64::from(s.main_ms.max(0.0)) * 1e6)
+                .round()
+                .min(wall_ns as f64) as i64;
+            let start_ns = cursor_ns;
+            let end_ns = start_ns + wall_ns;
+            cursor_ns = end_ns;
+            let mut scopes = vec![ScopeRecord {
+                tid: 0,
+                name: std::sync::Arc::from("frame"),
+                cat: Category::App,
+                start_ns,
+                end_ns: start_ns + main_ns.max(1),
+                depth: 0,
+            }];
+            if let Some(bake_ms) = s.bake_ms
+                && bake_ms > 0.0
+            {
+                let bake_ns = (f64::from(bake_ms) * 1e6).round() as i64;
+                scopes.push(ScopeRecord {
+                    tid: 1,
+                    name: std::sync::Arc::from("bake thread: step"),
+                    cat: Category::Engine,
+                    start_ns,
+                    end_ns: start_ns + bake_ns.max(1),
+                    depth: 0,
+                });
+            }
+            frames.push(FrameRecord {
+                index: s.index,
+                start_ns,
+                end_ns,
+                scopes,
+                gpu_ms: s.gpu_ms.map(|a| a.map(f64::from)),
+                bake_gpu_ms: s.bake_gpu_ms.map(f64::from),
+                allocs: None,
+                counters: Vec::new(),
+            });
+        }
+        let has_bake = self
+            .frames
+            .iter()
+            .any(|s| s.bake_ms.is_some_and(|v| v > 0.0));
+        let mut threads = vec![crate::hud::profiler_page::MAIN_THREAD.to_owned()];
+        if has_bake {
+            threads.push(crate::hud::profiler_page::BAKE_THREAD.to_owned());
+        }
+        Dump {
+            frames,
+            threads,
+            marks: Vec::new(),
         }
     }
 }
@@ -193,6 +298,8 @@ pub fn dump_to_snapshot(
         frozen,
         armed_threshold_ms,
         cpu_scopes_built: BUILT,
+        thumbnails: Vec::new(),
+        thumb_gpu_ms: None,
     }
 }
 
@@ -311,5 +418,6 @@ pub(super) fn frame_to_snapshot_direct(
         bake_gpu_ms: f.bake_gpu_ms.map(|v| v as f32),
         allocs: f.allocs,
         scopes,
+        pose: None,
     }
 }

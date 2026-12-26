@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0186`, `0189`, `0190`, `0193`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 
@@ -69,7 +69,7 @@ Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` str
 
 ## Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop in `svet-editor` (owner, 2026-12-21, updated 2026-12-22)
 
-`svet-editor` builds `egui-winit` with `default-features = false` without its `"clipboard"` feature (so `Ctrl+V` cannot paste external paths into `Import .vox...` or Inspector fields on Wayland without switching windows), uses typed path inputs instead of OS file pickers (`Export trace.json` directory layout moves to `live/profiles/` in [Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)), and misses Wayland/Hyprland file-manager `.vox` drops (`WindowEvent::DroppedFile` only fires on X11/XWayland). Enable Wayland/X11 clipboard paste in `egui-winit` (checking `cargo deny` for any new sub-crates), wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS), and support Wayland `text/uri-list` `.vox` drops.
+`svet-editor` builds `egui-winit` with `default-features = false` without its `"clipboard"` feature (so `Ctrl+V` cannot paste external paths into `Import .vox...` or Inspector fields on Wayland without switching windows), uses typed path inputs instead of OS file pickers (`Export trace.json` writes under `live/profiles/` since [Plan 0193](../plans/done/0193-profiler-timeline-viewport-replay-and-log-retention.md)), and misses Wayland/Hyprland file-manager `.vox` drops (`WindowEvent::DroppedFile` only fires on X11/XWayland). Enable Wayland/X11 clipboard paste in `egui-winit` (checking `cargo deny` for any new sub-crates), wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS), and support Wayland `text/uri-list` `.vox` drops.
 **Pick up:** ready now ([Plan 0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) closed) on the next `svet-editor` UX polish plan.
 
 ## Headless asset, rig and op-log project doctor (`check` subcommand, owner, 2026-12-22)

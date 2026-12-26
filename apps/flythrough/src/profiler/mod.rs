@@ -440,6 +440,9 @@ mod collect {
         paused: bool,
         /// Number of incoming wake/transition frames to discard at the start of a fresh capture.
         skip_frames: u8,
+        /// Most recent `puffin` frame index observed (even when paused/skipped), so the in-flight
+        /// frame's index is `latest_index.map_or(0, |i| i + 1)` (Plan 0193 Phase 2).
+        latest_index: Option<u64>,
     }
 
     impl Collector {
@@ -516,6 +519,15 @@ mod collect {
             );
         }
 
+        /// Next puffin frame index that will be closed by `profiling::finish_frame!`.
+        pub fn next_frame_index(&self) -> u64 {
+            self.ring
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .latest_index
+                .map_or(0, |i| i + 1)
+        }
+
         /// The ring's frames as they stand, oldest first, without closing the frame in flight
         /// (so a snapshot mid-frame splits no frame).
         pub fn snapshot(&self) -> Dump {
@@ -587,6 +599,8 @@ mod collect {
                 frozen,
                 armed_threshold_ms,
                 cpu_scopes_built: super::BUILT,
+                thumbnails: Vec::new(),
+                thumb_gpu_ms: None,
             }
         }
     }
@@ -601,6 +615,7 @@ mod collect {
 
     impl Ring {
         fn push(&mut self, frame: &puffin::FrameData) {
+            self.latest_index = Some(frame.frame_index());
             if self.paused || self.skip_frames > 0 {
                 if !self.paused {
                     self.skip_frames -= 1;
@@ -792,6 +807,19 @@ pub(crate) fn snapshot_profiler(
     {
         let _ = (egui_gpu_ms, frozen, armed_threshold_ms);
         None
+    }
+}
+
+/// Profiler frame index for the frame currently being drawn, aligned with `PuffinCollector` when
+/// active and falling back to `drawn_frame` otherwise (Plan 0193 Phase 2).
+pub(crate) fn current_frame_index(drawn_frame: u32) -> u64 {
+    #[cfg(feature = "profiler")]
+    {
+        with_active(|a| a.collector.next_frame_index()).unwrap_or_else(|| u64::from(drawn_frame))
+    }
+    #[cfg(not(feature = "profiler"))]
+    {
+        u64::from(drawn_frame)
     }
 }
 

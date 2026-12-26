@@ -61,7 +61,7 @@ Full history: [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).
 | Frame profiler overhead: off within spread; `profiler` < 0.2 ms CPU p50 at ~300 scopes/frame | 0.2 | off **met**; on: level **+0.09 ms** (227 scopes, **met**), cave +0.52 ms (4522 scopes, inside spread, `ea5b2fb8`, loaded; `ScopeInterner` `Arc<str>` landed in `4098b3d5`) |
 | Live queue step (`light queue: step`) | 1.0 | **met** in 4/6 quiet runs at 0.76-1.01 ms (`ed3097f6`), level 0.117 ms (`ea5b2fb8`); cave glide 1.55-1.69 ms (`beeec1dc`, loaded); `BatchPool` (`31146136`) + `O(1)` `Shadow` ready sets (`a50497fc`) cut `BakeQueue` step p50 `-18.9%` (`3.54 -> 2.87 ms` ruins flight) |
 | Streamed cave main-thread frame mean (`--source cave --glide 300`, bake thread on) | 16.6 | **met** 16.14-16.67 ms quiet (`a094dfa2`); frame CPU p50 14.6-15.2 ms (`beeec1dc`, loaded) |
-| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU) | | **met** (`e3f559e1` & `74595597`, Floor 1080p `ruins`, uncapped, loaded: indicative): egui CPU scopes **+0.50 ms**, `egui` GPU `PassTimer` **0.042 ms p50** (p99 `0.052-0.242 ms`, total GPU `-0.05 ms`); `Profiler` tab closed **+0.0 ms** / `+0 allocs`, open & live **+0.291 ms** CPU p50 (`< +0.3 ms` met) |
+| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU) | | **met** (`e3f559e1` & `74595597`, Floor 1080p `ruins`, uncapped, loaded: indicative): egui CPU scopes **+0.50 ms**, `egui` GPU `PassTimer` **0.042 ms p50** (p99 `0.052-0.242 ms`, total GPU `-0.05 ms`); `Profiler` tab closed **+0.0 ms** / `+0 allocs`, open & live **+0.291 ms** CPU p50 (`< +0.3 ms` met), replay tap (`9aa3b4e7` / `c2e4c7ea`, Plan 0193) `gpu:thumb` **0.004–0.006 ms** (`< 0.06 ms`), `thumb encode+drain` **0.031–0.034 ms** (`< 0.10 ms`); Timing HUD (`220b082e`, Plan 0186) hidden **+0.0 ms** / `0` polls, both cards expanded **+0.136 ms** UI self (`+0.005 ms` poll, `+0.085 ms` tessellate, `gpu:egui` **+0.006 ms** `< +0.10 ms` met) |
 
 Open misses:
 
@@ -92,7 +92,7 @@ Plan 0069). **Rich profile's 16.6 ms split** on RTX 3080 Laptop (1080p, FSR 2 at
 `store` lines, `world_budget --chunks 20,20,8 --census` / `--stream 16,24`, and `VmHWM`.
 Unbudgeted RAM readings: stream workers' shells map (~50 MB, `91003891`), worker slot images (64 MiB
 cap, `103e6715`), grown prefab tables (**`8.98 MB`** 80-item `sizes`/`biomes` at `13f92267`, down from `90.08 MB` at `d5c6971b`; `0.756 MiB` 27-item ruins flora at `980dc187`), change-feed index (7.34 MiB,
-`68336a57`). Full history: [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
+`68336a57`), lazy `Profiler` 2-tier `256x144` RGB8 3,600-frame thumbnail ring (`0 B` idle, **`96.2–96.3 MiB`** max `<= 110 MiB`, freed on `Clear`, `c2e4c7ea`, Plan 0193). Full history: [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
 

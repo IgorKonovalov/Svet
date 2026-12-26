@@ -362,6 +362,15 @@ impl Flythrough {
         Some(self.run.as_ref()?.profiler_snapshot(egui_gpu_ms))
     }
 
+    /// Single newest frame's live timing sample (`CpuStages` + `FRAME_PASSES` + optional `"egui"`
+    /// GPU ms) for lightweight floating HUDs (Plan 0186); `None` before the first drawn frame.
+    pub fn latest_timing(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::TimingSample> {
+        self.run.as_ref()?.latest_timing(egui_gpu_ms)
+    }
+
     /// Applies an in-process profiler control command (freeze, arm, disarm, resume, export) to
     /// the active run (ADR-0126).
     pub fn profiler_control(
@@ -370,6 +379,21 @@ impl Flythrough {
     ) -> Result<Option<std::path::PathBuf>, String> {
         match self.run.as_mut() {
             Some(run) => run.profiler_control(cmd),
+            None => Err("no run yet".to_owned()),
+        }
+    }
+
+    /// Snaps the live 3D camera and time of day to a recorded profiler
+    /// [`svet_runtime::profiler::FramePose`] without unfreezing the profiler (Plan 0193 Phase 3).
+    pub fn jump_viewport_to_pose(
+        &mut self,
+        pose: svet_runtime::profiler::FramePose,
+    ) -> Result<(), String> {
+        match self.run.as_mut() {
+            Some(run) => {
+                run.jump_viewport_to_pose(pose);
+                Ok(())
+            }
             None => Err("no run yet".to_owned()),
         }
     }

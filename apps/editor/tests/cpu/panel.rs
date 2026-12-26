@@ -551,6 +551,7 @@ fn external_inspect_app_embeds_editor_without_flythrough() {
                 menus: &[("Run", &[])],
                 placement: &[],
                 fixed_keys: &[("F", "toggle torch")],
+                sim_group: None,
             }
         }
     }
@@ -1352,6 +1353,7 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
                 menus: &[],
                 placement: &[],
                 fixed_keys: &[],
+                sim_group: None,
             }
         }
 
@@ -1715,15 +1717,31 @@ fn assert_top_toolbar_and_pickers(
         "permanent top toolbar must not contain belt next / belt before: {toolbar_texts:?}"
     );
     assert!(
-        toolbar_texts
+        !toolbar_texts
             .iter()
-            .any(|t| t.contains("pause") || t.contains("play")),
-        "top toolbar must contain play/pause control: {toolbar_texts:?}"
+            .any(|t| t.contains("step one tick") || t.contains("playing, tick")),
+        "top toolbar must omit simulation clock clutter while playing: {toolbar_texts:?}"
     );
+    // Paused: compact amber badge on top bar; full Simulation clock controls in `entities` tab.
+    chrome.held = Some((true, 42));
+    chrome.model.group = Some("entities".into());
+    let mut paused_full = ctx.run_ui(raw_input(surface, 1.0, 0.016, Vec::new()), |ui| {
+        let _ = chrome.panels(ui, None, surface);
+    });
+    paused_full.textures_delta.clear();
+    let (mut paused_toolbar, mut all_paused) = (Vec::new(), Vec::new());
+    for c in &paused_full.shapes {
+        collect_texts_in_band(&c.shape, toolbar_min_y, toolbar_max_y, &mut paused_toolbar);
+        collect_texts_in_band(&c.shape, 0.0, surface[1] as f32, &mut all_paused);
+    }
     assert!(
-        toolbar_texts.iter().any(|t| t.contains("step one tick")),
-        "top toolbar must contain step one tick control: {toolbar_texts:?}"
+        paused_toolbar
+            .iter()
+            .any(|t| t.contains("Sim paused (tick 42)"))
     );
+    assert!(paused_toolbar.iter().any(|t| t == "Resume"));
+    assert!(all_paused.iter().any(|t| t.contains("Simulation: tick 42")));
+    assert!(all_paused.iter().any(|t| t == "Step +1 tick"));
     assert!(
         editor.pill_rects().len() <= 2,
         "duplicated top-left toolbar pill must be removed, got {:?}",
