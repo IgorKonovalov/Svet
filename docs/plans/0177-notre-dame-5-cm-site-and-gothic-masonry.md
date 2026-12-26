@@ -95,7 +95,7 @@ pub struct BaySpec {
 | 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels | dev | done (`2,550`-voxel = `127.5 m` interior, `240`-voxel = `12.0 m` nave span, `288 > 256` North/South towers, `+34`-voxel choir bend, `37` enclosed chapels, `87.09 %` O(1) `Brick::Uniform` early-outs) |
 | 3: Vaulted tribunes, `33 m` sexpartite rib vaults, flying buttresses, tracery and `69 m` West Towers | dev | done (`z = 660` sexpartite vaults `0` sky leaks, `258`-voxel West/North/South Roses, two-tier `300`-voxel = `15 m` flyers + `z = 1,380` towers preserved across clip `1..3`, `gpu_notre_dame` `7.96 s` lavapipe) |
 | 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings | dev | done (`0.05 m` Parvis->Crossing + `z = 0..920` North Tower stair walks `0.67 s`, resident-chunk-guarded streamed `G`/`--walk`, 1- vs 4-thread hashes pinned, RTX 3080 `0.48 GB` mirror / `0.655 GB` far VRAM / `1.22 GB` world store & `3.09 GB` warm Floor RSS / `1.39 s` startup / `5.50–6.55 ms` 1080p GPU) |
-| 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers | human | not started |
+| 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers | human | done (approved 2026-12-26: `"for 11 - good start but I hope we will continue"`, Slices 2–3 next) |
 
 ### Notes
 
@@ -109,6 +109,6 @@ pub struct BaySpec {
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/notre-dame` + `RunMode::NotreDame` in `apps/flythrough`)
 - **Budget readings:** `docs/nfr.md` §2 frame time, §3 `r_full = 32` mirror/far VRAM & RAM, §5 worker chunk throughput and §7 time-to-first-frame on RTX 3080 Laptop and Ryzen 9 5900HS
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Outstanding `human` phases:** none (Phase 5 approved 2026-12-26)
 
 ## Followups
