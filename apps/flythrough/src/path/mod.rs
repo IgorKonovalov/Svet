@@ -701,8 +701,8 @@ pub enum TesterAction {
 }
 
 /// The keys `--tester` moves the camera with: `W A S D`, `Space` and `C` (up and down), `Shift`
-/// (faster).
-pub const TESTER_MOVE_KEYS: [KeyCode; 7] = [
+/// and `Shift+Ctrl` (faster / turbo).
+pub const TESTER_MOVE_KEYS: [KeyCode; 10] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -710,6 +710,9 @@ pub const TESTER_MOVE_KEYS: [KeyCode; 7] = [
     KeyCode::Space,
     KeyCode::KeyC,
     KeyCode::ShiftLeft,
+    KeyCode::ShiftRight,
+    KeyCode::ControlLeft,
+    KeyCode::ControlRight,
 ];
 
 /// The pad buttons `--tester` moves the camera with: `R1` and `L1` (up and down), `R3`

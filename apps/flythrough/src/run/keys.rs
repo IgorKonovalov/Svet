@@ -1,7 +1,6 @@
 //! The run's key and pad dispatch, and the cycles its keys step through.
 
 use crate::app::ms_since;
-use crate::cli::walk_allowed;
 use crate::entities::belt;
 use crate::fly::Walk;
 use crate::hud::menu::{Activated, AudioView, RunView};
@@ -62,9 +61,6 @@ impl Run {
         if self.walk.take().is_some() {
             return self.say("fly mode");
         }
-        if let Err(e) = walk_allowed(self.stream.is_some() && !self.args.mode.is_beach()) {
-            return self.say(format!("walk: {e}; still flying"));
-        }
         match Walk::at_camera(&self.world, &self.fly.camera) {
             Some(w) => {
                 self.walk = Some(w);
@@ -80,6 +76,8 @@ impl Run {
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
         self.bump_state_gen();
+        // Record in-window setting edits into `Layer::Window` so `settings save` persists them.
+        let before_settings = self.live_settings_with(before);
         // The badge counts the fields off the profile again on the next frame.
         self.hud.window.off_profile = None;
         // The bloom's settings: the frame takes them each frame; the notice names the change.
@@ -88,6 +86,9 @@ impl Run {
             self.say(format!("render settings: {}", self.modes.bloom.words()));
         }
         let m = &self.modes;
+        if m.cutaway != before.cutaway {
+            self.args.look.cutaway = m.cutaway;
+        }
         self.upscaler_changed |= m.upscaler.mode != before.upscaler.mode;
         if m.upscaler.sharpen != before.upscaler.sharpen {
             self.args.look.sharpen = m.upscaler.sharpen;
@@ -102,6 +103,12 @@ impl Run {
         bake.full_first = Some(q.full_first);
         bake.missing_light = q.missing_light;
         bake.reach = q.reach;
+        let after_settings = self.live_settings();
+        self.args.settings_layers.record_diff(
+            crate::settings_file::Layer::Window,
+            &before_settings,
+            &after_settings,
+        );
         // The workers' hook holds the one switch: the mirror drops the images it holds from it
         // at its next sync.
         if m.mirror_pack != before.mirror_pack
@@ -373,6 +380,9 @@ impl Run {
                 let n = self.modes.structures.entries.len();
                 self.say(format!("structures library: {n} entries"));
             }
+            Act::NextStage => self.next_stage(),
+            Act::RevealStage => self.reveal_stage(),
+            Act::DemolishStructure => self.demolish_structure(),
             Act::BeltStep(d) => {
                 self.fill_belt();
                 let belt = &mut self.modes.walkers.belt;
@@ -396,6 +406,7 @@ impl Run {
                 }
             }
             Act::LightPicker => self.cycle_light_place(),
+            Act::EntityIntoWorld => self.entity_into_world(),
             Act::DropLight
             | Act::Remove
             | Act::FireLight
@@ -448,6 +459,8 @@ impl Run {
             },
             Act::CoarsePrint => self.say(self.coarse_line()),
             Act::Profile => self.cycle_profile(),
+            Act::SettingsSave => self.settings_save(),
+            Act::SettingsReset => self.settings_reset(),
             Act::RenderScale => self.cycle_scale(),
             Act::JitterPhases => self.cycle_jitter_phases(),
             Act::NextSource => {

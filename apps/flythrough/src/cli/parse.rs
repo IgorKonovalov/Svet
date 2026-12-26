@@ -5,9 +5,7 @@ use super::flags::{Given, Parsing, table};
 use super::{AudioArgs, BakeArgs, LightingArgs, LoadingArgs, LookArgs, RunMode, StillArgs};
 use crate::audio::{CAVE_ACOUSTIC, Mix};
 use crate::castle;
-use crate::cli::{
-    Args, DEFAULT_SCALE, DEFAULT_SHARPEN, SAVE_NEEDS_LEVEL, SHOWCASE_LIGHT_RADIUS, walk_allowed,
-};
+use crate::cli::{Args, DEFAULT_SCALE, DEFAULT_SHARPEN, SAVE_NEEDS_LEVEL, SHOWCASE_LIGHT_RADIUS};
 use crate::fly::CutawayMode;
 use crate::outdoor::Spawn;
 use crate::path::{PATH_SEED, PathMode, Scene};
@@ -29,34 +27,180 @@ pub(super) fn keys_flag() -> super::table::Flag<Parsing> {
 }
 
 pub fn parse_args() -> Result<Args, String> {
-    parse_args_from(std::env::args().skip(1))
+    parse_args_with_env(
+        std::env::args().skip(1),
+        crate::settings_file::Os::current(),
+        |k| std::env::var(k).ok(),
+    )
 }
 
-/// The arguments after the program name.
+/// The arguments after the program name, without reading host environment or disk config files.
 pub fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    parse_args_with_env(argv, crate::settings_file::Os::current(), |_| None)
+}
+
+/// Parses `argv` layered over `settings.toml` resolved for `os` and injected `env`
+/// (`profile < file < flags`, ADR-0058, Plan 0073).
+pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
+    argv: impl IntoIterator<Item = String>,
+    os: crate::settings_file::Os,
+    env: F,
+) -> Result<Args, String> {
+    use crate::settings_file::{APP_FLYTHROUGH, Layer, Layers, load_target, resolve_config_target};
+
     let argv: Vec<String> = argv.into_iter().collect();
+    let headless_hint = argv.iter().any(|a| a == "--headless");
+    let tester_hint = argv.iter().any(|a| a == "--tester");
+    let flag_profile = super::settings::profile_in(&argv)?;
+
+    let config_target = resolve_config_target(os, APP_FLYTHROUGH, headless_hint, tester_hint, &env);
+    let (_, loaded) = load_target(&config_target);
+
+    let mut layers = Layers::default();
+    layers.set_profile(Layer::File, loaded.profile);
+    layers.set_profile(Layer::Flag, flag_profile);
+    layers.edits[Layer::File as usize] = loaded.edits;
+
+    parse_args_with_layers(argv, config_target, loaded.warnings, layers)
+}
+
+/// Parses `argv` for an in-process scene/source/file switch while preserving `prev`'s resolved
+/// `config_target`, `config_warnings`, and `File`/`Window` setting layers (ADR-0058).
+pub fn parse_args_preserving(argv: Vec<String>, prev: &Args) -> Result<Args, String> {
+    use crate::settings_file::{Layer, Layers};
+
+    let flag_profile = super::settings::profile_in(&argv)?;
+    let mut layers = Layers::default();
+    layers.set_profile(
+        Layer::File,
+        prev.settings_layers.profile[Layer::File as usize],
+    );
+    layers.set_profile(Layer::Flag, flag_profile);
+    layers.set_profile(
+        Layer::Window,
+        prev.settings_layers.profile[Layer::Window as usize],
+    );
+    layers.edits[Layer::File as usize] = prev.settings_layers.edits[Layer::File as usize].clone();
+    layers.edits[Layer::Window as usize] =
+        prev.settings_layers.edits[Layer::Window as usize].clone();
+
+    parse_args_with_layers(
+        argv,
+        prev.config_target.clone(),
+        prev.config_warnings.clone(),
+        layers,
+    )
+}
+
+fn parse_args_with_layers(
+    argv: Vec<String>,
+    config_target: crate::settings_file::ConfigTarget,
+    config_warnings: Vec<crate::settings_file::LoadWarning>,
+    mut layers: crate::settings_file::Layers,
+) -> Result<Args, String> {
+    use crate::settings_file::Layer;
+
     let mut args = Args::defaults();
     args.argv = argv.clone();
-    if let Some(p) = super::settings::profile_in(&argv)? {
-        args.seed_profile(p);
+    args.config_target = config_target;
+    args.config_warnings = config_warnings;
+    let effective_profile = layers.effective_profile();
+    let has_explicit_profile = layers.profile.iter().any(Option::is_some);
+    if has_explicit_profile {
+        args.seed_profile(effective_profile);
     }
-    let mut p = Parsing {
-        args,
-        given: Given::default(),
-    };
+
+    let mut given = Given::default();
+    if !layers.edits[Layer::File as usize].is_empty() {
+        let mut file_only = crate::settings_file::Layers::default();
+        file_only.set_profile(Layer::File, Some(effective_profile));
+        file_only.edits[Layer::File as usize] = layers.edits[Layer::File as usize].clone();
+        let (file_resolved, _) = file_only.resolve();
+        args.apply_file_settings(
+            &file_resolved,
+            &layers.edits[Layer::File as usize],
+            &mut given,
+        );
+    }
+    let pre_cli_args = args.clone();
+    let pre_cli_exposure = given.exposure;
+    let pre_cli_residency = given.residency;
+    let pre_cli_far_field = given.far_field;
+
+    let mut p = Parsing { args, given };
     table().parse_into(argv, &mut p)?;
     settle(&mut p.args, &p.given)?;
+
+    // Record CLI flag overrides relative to the pre-CLI (profile + file) baseline so flags win
+    // over file edits even when a flag resets a setting back to the profile's default, without
+    // fabricating phantom `[flag]` edits on leaves that have no CLI flag.
+    let mut base = pre_cli_args;
+    base.headless = p.args.headless;
+    base.mode = p.args.mode;
+    base.shot = p.args.shot;
+    base.ruins_shot = p.args.ruins_shot;
+    base.beach_shot = p.args.beach_shot;
+    base.mountain_shot = p.args.mountain_shot;
+    base.notre_dame_shot = p.args.notre_dame_shot;
+    (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
+    base.vox.clone_from(&p.args.vox);
+    base.settle_source(pre_cli_exposure, false, pre_cli_residency);
+    base.far_draw = pre_cli_far_field.unwrap_or_else(|| {
+        svet_render::RenderSettings::profile(effective_profile)
+            .build
+            .far_draw
+            && base.coarse_path()
+    });
+    base.output_hint = p.args.output_hint;
+    let before_settings = base.render_settings();
+    let after_settings = p.args.render_settings();
+    for row in crate::settings_file::FIELDS {
+        if row.name == "build.record_chunks" {
+            continue;
+        }
+        let after_val = (row.get)(&after_settings);
+        if after_val != (row.get)(&before_settings) {
+            layers.edits[Layer::Flag as usize].insert(row.name, after_val);
+        }
+    }
+
+    // Re-apply preserved `Layer::Window` overrides on top of CLI flags (`profile < file < flags < window`).
+    if !layers.edits[Layer::Window as usize].is_empty() {
+        let (window_resolved, _) = layers.resolve();
+        let mut window_given = Given::default();
+        p.args.apply_file_settings(
+            &window_resolved,
+            &layers.edits[Layer::Window as usize],
+            &mut window_given,
+        );
+        if let Some(fnm) = window_given.far_normal {
+            p.args.look.preset.far_normal = fnm;
+        }
+        if let Some(ff) = window_given.far_field {
+            p.args.far_draw = ff;
+        }
+        if window_given.exposure {
+            p.args.outdoor.auto = false;
+        }
+    }
+
+    p.args.settings_layers = layers;
     Ok(p.args)
 }
 
 impl Args {
     /// Whether the run's world source has the far field's coarse path (ADR-0028): the outdoor
-    /// hills, the ruins and the atoll beach, including when wrapped by `--castle` or `--vox` (`StampedSource`
-    /// and `ClearedSource` composite coarse levels over coarse-capable bases).
+    /// hills, the ruins, the atoll beach, the mountains and Notre-Dame, including when wrapped
+    /// by `--castle` or `--vox` (`StampedSource` and `ClearedSource` composite coarse levels
+    /// over coarse-capable bases).
     pub(crate) fn coarse_path(&self) -> bool {
         matches!(
             self.mode,
-            RunMode::Outdoor | RunMode::Ruins | RunMode::Beach
+            RunMode::Outdoor
+                | RunMode::Ruins
+                | RunMode::Beach
+                | RunMode::Mountains
+                | RunMode::NotreDame
         )
     }
 
@@ -77,6 +221,8 @@ impl Args {
             shot: SHOTS[0],
             ruins_shot: ruins::SHOT_NAMES[0],
             beach_shot: atoll::SHOT_NAMES[0],
+            mountain_shot: terrain::MOUNTAIN_SHOT_NAMES[0],
+            notre_dame_shot: ::notre_dame::SHOT_NAMES[0],
             pose: None,
             eye: None,
             autopilot: false,
@@ -129,6 +275,9 @@ impl Args {
             help: false,
             keys: false,
             settings: false,
+            settings_layers: crate::settings_file::Layers::default(),
+            config_target: crate::settings_file::ConfigTarget::Disabled,
+            config_warnings: Vec::new(),
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
             light_hooks: svet_render::settings::LightHooks::default(),
@@ -166,6 +315,8 @@ impl Args {
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
                 water_reflection: floor.water_reflection,
+                volumetrics: floor.volumetrics,
+                volumetrics_given: false,
             },
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
@@ -188,6 +339,7 @@ impl Args {
                 pre_roll: None,
             },
             loading: LoadingArgs::default(),
+            extra: super::ExtraSettings::default(),
             #[cfg(feature = "flight-trace")]
             flight: super::FlightArgs::default(),
             argv: Vec::new(),
@@ -217,6 +369,12 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.beach && (g.level || g.room.is_some()) {
         return Err(BEACH_REFUSES.to_owned());
     }
+    if g.mountains && (g.level || g.room.is_some()) {
+        return Err(MOUNTAINS_REFUSES.to_owned());
+    }
+    if g.notre_dame && (g.level || g.room.is_some()) {
+        return Err(NOTRE_DAME_REFUSES.to_owned());
+    }
     Ok(if let Some(edge) = g.room {
         RunMode::Room(edge)
     } else if g.showcase {
@@ -227,6 +385,10 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
         RunMode::Ruins
     } else if g.beach {
         RunMode::Beach
+    } else if g.mountains {
+        RunMode::Mountains
+    } else if g.notre_dame {
+        RunMode::NotreDame
     } else if g.level {
         RunMode::Level
     } else {
@@ -238,6 +400,10 @@ const RUINS_REFUSES: &str = "--source ruins builds its own canyon; it does not t
      --castle, --vault, --room, --save or --replay";
 const BEACH_REFUSES: &str = "--source beach builds its own atoll; it does not take --level, \
      --castle, --vault, --room, --save or --replay";
+const MOUNTAINS_REFUSES: &str = "--source mountains builds its own alpine range; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
+const NOTRE_DAME_REFUSES: &str = "--source notre-dame builds its own 5 cm site; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
      --save, --replay, --vault, --autopilot, --room or --castle";
 const ROOM_REFUSES: &str = "--room builds its own world; it does not take --level, --autopilot, \
@@ -248,7 +414,12 @@ impl Args {
     /// headlamp off, the light radius, the showcase's manual exposure and an open sky's auto
     /// exposure range, but where `--exposure` or `--adaptation` is `given`. The profile's base
     /// takes them too, so a plain start of any source edits no field.
-    pub(super) fn settle_source(&mut self, exposure_given: bool, adaptation_given: bool) {
+    pub(super) fn settle_source(
+        &mut self,
+        exposure_given: bool,
+        adaptation_given: bool,
+        residency_given: bool,
+    ) {
         let mode = self.mode;
         // The headlamp starts off on every source unless `--lamp on`: the world's own light is
         // the default view. The showcase's light radius keeps every emitter of the hall in the
@@ -263,11 +434,14 @@ impl Args {
         if mode.is_showcase() && !exposure_given {
             self.light.exposure = Some(self.shot.exposure_milli as f32 / 1000.0);
         }
+        if mode.is_notre_dame() && !residency_given {
+            self.residency = crate::notre_dame::default_residency(self.profile);
+        }
         self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
     }
 }
 
-/// `--shot NAME` on `mode`: a showcase shot or a ruins shot by name; another source has none.
+/// `--shot NAME` on `mode`: a showcase, ruins or Notre-Dame shot by name; another source has none.
 fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String> {
     let takes = |names: &[&str]| format!("--shot takes {}, not {name}", names.join(", "));
     match mode {
@@ -287,9 +461,22 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
                 .find(|&n| n == name)
                 .ok_or_else(|| takes(&atoll::SHOT_NAMES))?;
         }
+        RunMode::Mountains => {
+            args.mountain_shot = terrain::MOUNTAIN_SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&terrain::MOUNTAIN_SHOT_NAMES))?;
+        }
+        RunMode::NotreDame => {
+            args.notre_dame_shot = ::notre_dame::SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&::notre_dame::SHOT_NAMES))?;
+        }
         _ => {
             return Err(
-                "--shot frames a source with shots; it needs --source showcase, --source ruins or --source beach"
+                "--shot frames a source with shots; it needs --source showcase, --source ruins, \
+                 --source beach, --source mountains or --source notre-dame"
                     .to_owned(),
             );
         }
@@ -311,7 +498,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    args.settle_source(given.exposure, given.adaptation);
+    args.settle_source(given.exposure, given.adaptation, given.residency);
     if args.pose.is_some() && !mode.is_level() {
         let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();
         return Err(format!(
@@ -332,6 +519,12 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.is_beach() && (saves || args.vault || args.castle) {
         return Err(BEACH_REFUSES.to_owned());
     }
+    if mode.is_mountains() && (saves || args.vault || args.castle) {
+        return Err(MOUNTAINS_REFUSES.to_owned());
+    }
+    if mode.is_notre_dame() && (saves || args.vault || args.castle) {
+        return Err(NOTRE_DAME_REFUSES.to_owned());
+    }
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
         return Err("--autopilot streams; it does not take --level".to_owned());
@@ -348,9 +541,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if args.castle {
         castle_shot_on_site(args.castle_shot, mode.is_outdoor())?;
-    }
-    if args.walk {
-        walk_allowed(mode.streams() && !mode.is_beach()).map_err(|e| format!("--walk: {e}"))?;
     }
     if saves && !mode.is_level() {
         return Err(SAVE_NEEDS_LEVEL.to_owned());
@@ -438,7 +628,12 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
-    } else if args.mode.is_level() || args.mode.room().is_some() {
+    } else if args.mode.is_beach()
+        || args.mode.is_mountains()
+        || args.mode.is_level()
+        || args.mode.room().is_some()
+        || args.mode.is_notre_dame()
+    {
         None
     } else {
         Some(Scene::Cave)

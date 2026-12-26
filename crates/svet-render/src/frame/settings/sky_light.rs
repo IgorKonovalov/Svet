@@ -98,6 +98,14 @@ pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
 /// `hit.wgsl`, `liquid.wgsl` and `composite.wgsl` run the optical liquid path.
 pub(crate) const LIGHTING2_LIQUID: u32 = 1 << 16;
 
+/// `Params::lighting2` bit (ADR-0133): the 3D froxel participating-media pipeline is active,
+/// so `composite.wgsl` reads `froxel_in` at binding 16.
+pub(crate) const LIGHTING2_FROXEL: u32 = 1 << 19;
+
+/// `Params::lighting2` bit (ADR-0133): local `MediaVolume`s, analytic lights, or an indoor camera
+/// cover are active, so open-sky miss pixels also composite `froxel_in` out to `FROXEL_FAR_M`.
+pub(crate) const LIGHTING2_FROXEL_SKY_MISS: u32 = 1 << 20;
+
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {

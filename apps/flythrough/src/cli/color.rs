@@ -27,6 +27,7 @@ impl Args {
         m.bloom = self.look.bloom;
         m.aerial = self.look.aerial;
         m.water_reflection = self.look.water_reflection;
+        m.volumetrics = self.look.volumetrics;
         m.color = self.color_layers();
         m.color_rows = self.color_rows();
         m.speckle = self.look.color.speckle_amount;
@@ -48,9 +49,13 @@ impl Args {
     pub(crate) fn color_rows(
         &self,
     ) -> Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)> {
-        let table = crate::materials::load(self.materials.as_deref())
-            .and_then(|(file, _)| crate::materials::selection(self).compose(&file))
-            .unwrap_or_default();
+        let table = if self.mode.is_mountains() {
+            crate::mountain_materials().0
+        } else {
+            crate::materials::load(self.materials.as_deref())
+                .and_then(|(file, _)| crate::materials::selection(self).compose(&file))
+                .unwrap_or_default()
+        };
         crate::color_preset(self.mode, &table)
     }
 }
@@ -183,4 +188,37 @@ pub(super) fn color_flags() -> Vec<Flag<Parsing>> {
             },
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn mountains_color_rows_resolve_mountain_and_conifer_albedos() {
+        let args = crate::cli::parse_args_from(crate::test_support::argv(&[
+            "--source",
+            "mountains",
+            "--profile",
+            "rich",
+        ]))
+        .expect("mountains rich parses");
+        let (table, mats) = crate::mountain_materials();
+        let rows = args.color_rows();
+        assert!(!rows.is_empty());
+        for (id, color) in &rows {
+            let want = table
+                .get(*id)
+                .expect("mountain table has preset row")
+                .albedo;
+            assert_eq!(
+                color.ramp[2], want,
+                "material {id} ramp bright must match albedo"
+            );
+            assert_ne!(
+                want, [0.5; 3],
+                "material {id} must not fall back to grey 0.5"
+            );
+        }
+        assert!(rows.iter().any(|(id, _)| *id == mats.scree));
+        assert!(rows.iter().any(|(id, _)| *id == mats.meadow));
+    }
 }

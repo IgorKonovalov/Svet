@@ -50,12 +50,19 @@ castle = { path = "../castle" }
 atoll = { path = "../atoll" }
 # `--source ruins`: the demo world's source, rows and shots.
 ruins = { path = "../ruins" }
+# `--source mountains`: kilometre-relief alpine mountain source (Plan 0166).
+terrain = { path = "../terrain" }
+# `--source notre-dame`: the 5 cm Notre-Dame de Paris and Ile de la Cite source.
+notre-dame = { path = "../notre-dame" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }
 svet-audio.workspace = true
 svet-assets.workspace = true
 svet-entity.workspace = true
 # `--still-at`'s PNGs.
 png.workspace = true
+# User-config `settings.toml` layered over `RenderSettings` profiles (ADR-0058).
+serde.workspace = true
+toml.workspace = true
 pollster = { workspace = true, optional = true }
 profiling.workspace = true
 puffin = { workspace = true, optional = true }

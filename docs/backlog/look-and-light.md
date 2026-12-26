@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0180`, `0181`, `0182`, `0187`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0181`, `0182`, `0187`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -15,7 +15,7 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
 With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)) shipped and wildflower accents ([Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) plus humidity haze ([Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) taken, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
-**Pick up:** owner look window once [Plan 0073](../plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) lands.
+**Pick up:** owner look window (ripe now; [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) closed).
 
 ## A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
 
@@ -65,7 +65,7 @@ From `@jj3maj`'s `jovanj.com` viewer (`orbit.js`): darken voxel face margins by 
 ## Backlit foliage subsurface transmission on `STYLE_ABSORB` crowns and sub-voxel grass (owner, 2026-12-23)
 
 Visual reference (`@CorporateShark` / `lightweightvk_ai` backlit woodland shot, `2026-12-23`): sun-facing canopy interiors and foreground grass tips glow warm yellow-green via thin-leaf subsurface transmission (`pow(max(dot(V, -L), 0), p)` + wrapped warm-tinted diffuse) against deep shadowed trunks and volumetric sunbeams. Today `hit.wgsl` does backlit forward scatter for stained glass (`Plan 0155`) while `sky_light.wgsl`'s `sun_visibility_3d` early-outs whenever `dot(n, key_dir) <= 0`, leaving back-facing `STYLE_ABSORB` leaves and grass flat dark; allow porous foliage hits to reuse `exp(-absorb_tau)` sun transmittance for a bounded backlit chlorophyll transmission lobe on `10 cm` crowns and `ADR-0129` sub-voxel grass/leaf fringes. Match effective optical transmittance across `2.5–5 cm` sub-voxels -> `10 cm` crowns -> far clipmap levels and taper wind-shear amplitude to `0` ahead of ring edge `R` so distant canopies do not darken or shimmer across LOD boundaries ([`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
-**Pick up:** alongside [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) / [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts + sub-voxel canopy) when tuning backlit forest look.
+**Pick up:** alongside [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) / [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts + sub-voxel canopy) when tuning backlit forest look.
 
 ## Analytical capsule ambient "body shade" for dynamic entities (owner, 2026-12-23)
 
@@ -84,5 +84,5 @@ From the `2026-12-25` `@FrostPunchDev` Neushade reference (`~/Work/svet-live-arc
 
 ## Clouds 2: peak-immersion macro-density cascade and residual multi-scatter fit (owner, 2026-12-25)
 
-[Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) (Clouds 1) marches procedural `1.5–9 km` cumulus at quarter resolution with a single front depth and analytic 3-octave multi-scattering (amended with a front-lit `0 deg` backscatter floor and `0..180 deg` azimuth sweep). If [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) `1.5 km` peaks or aerial fly-throughs immerse the camera inside cloud decks and build a coarse world-space macro-density mip cascade (`6..192 m` metric radii), A/B an analytic sun-azimuth fit against Grassi's inline WGSL residual MLP ([`../references/volumetric-cloud-multiple-scattering.md`](../references/volumetric-cloud-multiple-scattering.md): keep bounce 1 exact HG + Beer, predict only `>= 2`-bounce `(sun, sky, ground)` residual via `C^1` Squared ReLU `max(x, 0)^2` trained on raw linear camera-first-hit Monte Carlo radiance, gated to `Rich` if `512` scalar MACs/step move `Portable`).
-**Pick up:** after [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) and [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) land, when mountains or high-altitude scenes fly inside the cloud shell.
+[Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) (Clouds 1) marches procedural `1.5–9 km` cumulus at quarter resolution with a single front depth and analytic 3-octave multi-scattering (amended with a front-lit `0 deg` backscatter floor and `0..180 deg` azimuth sweep). If [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md) `1.5 km` peaks or aerial fly-throughs immerse the camera inside cloud decks and build a coarse world-space macro-density mip cascade (`6..192 m` metric radii), A/B an analytic sun-azimuth fit against Grassi's inline WGSL residual MLP ([`../references/volumetric-cloud-multiple-scattering.md`](../references/volumetric-cloud-multiple-scattering.md): keep bounce 1 exact HG + Beer, predict only `>= 2`-bounce `(sun, sky, ground)` residual via `C^1` Squared ReLU `max(x, 0)^2` trained on raw linear camera-first-hit Monte Carlo radiance, gated to `Rich` if `512` scalar MACs/step move `Portable`).
+**Pick up:** after [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) and [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md) land, when mountains or high-altitude scenes fly inside the cloud shell.

@@ -11,7 +11,7 @@ use super::hud_feed::HUD_SCALE;
 use super::loading::{draw_view, scene_title};
 use super::{GfxPlan, Run, reserve_mirror, set_plan};
 use crate::app::{Flythrough, Pending, mark, ms_since};
-use crate::cli::{Args, SOURCES, next_source, parse_args_from};
+use crate::cli::{Args, SOURCES, next_source, parse_args_preserving};
 use crate::outdoor::{GRASS, SOIL};
 use crate::setup::{Gfx, build_world, load_logic, start_camera};
 use crate::streaming::Stream;
@@ -55,7 +55,7 @@ pub(crate) fn switched_args(args: &Args, frames_run: u32) -> Option<Args> {
     };
     for _ in 0..tries {
         mode = args.switch_to.unwrap_or_else(|| next_source(mode));
-        match parse_args_from(argv_for(&args.argv, mode)) {
+        match parse_args_preserving(argv_for(&args.argv, mode), args) {
             Ok(mut a) => {
                 a.eye = None;
                 a.frames = args.frames.map(|n| n.saturating_sub(frames_run));
@@ -106,7 +106,7 @@ pub(crate) fn argv_with_trees(argv: &[String], trees: crate::trees::TreeDensity)
 /// on from `frames_run` as [`switched_args`] does; `None` when they do not parse.
 pub(crate) fn retreed_args(args: &Args, frames_run: u32) -> Option<Args> {
     let trees = args.outdoor.trees().next();
-    match parse_args_from(argv_with_trees(&args.argv, trees)) {
+    match parse_args_preserving(argv_with_trees(&args.argv, trees), args) {
         Ok(mut a) => {
             a.frames = args.frames.map(|n| n.saturating_sub(frames_run));
             a.switch_at = args
@@ -255,6 +255,7 @@ impl Run {
         let plan = self.gfx_plan(gpu);
         println!("{}", self.modes.line());
         self.gfx = Some(rebuild_gfx(&gpu.device, &gpu.queue, plan, old));
+        self.clamp_radii_to_mirror();
         if self.args.loading.screen_on(self.args.headless) {
             let screen = screen.unwrap_or_else(|| {
                 LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE)
@@ -385,6 +386,7 @@ impl Flythrough {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cli::parse_args_from;
     use crate::test_support::argv;
 
     /// The switch cycles the sources in `--source`'s order and back, each starting with its
@@ -426,6 +428,8 @@ mod tests {
                 "source outdoor",
                 "source ruins",
                 "source beach",
+                "source notre-dame",
+                "source mountains",
                 "source cave"
             ]
         );

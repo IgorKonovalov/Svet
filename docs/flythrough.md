@@ -16,6 +16,7 @@ cargo run --release -p flythrough -- --level            # the bounded level
 cargo run --release -p flythrough -- --source showcase  # the showcase cavern
 cargo run --release -p flythrough -- --source outdoor --time 12:00
 cargo run --release -p flythrough -- --source beach --shot shore
+cargo run --release -p flythrough -- --source mountains --shot lake --time 08:00
 cargo run --release -p flythrough -- --help             # every flag and default
 ```
 
@@ -60,7 +61,7 @@ whole tree (`lam` matches lamp, lamp bounce and missing light).
 | Mouse | Look |
 | `W` `A` `S` `D` | Fly (or walk in walk mode) |
 | `Space` / `C` | Rise / sink; walking, `Space` jumps or climbs a standable ledge within 1.2 m |
-| `Shift` | Move faster |
+| `Shift` | Move faster (`4x` boost); hold `Shift` + `Ctrl` for instant turbo flight (`32x`, `96 m/s` at `1.0x`); hold RMB + mouse wheel to scale flight speed (`0.1x..40.0x`) |
 | Left click | Dig at the crosshair (prints edit counts and later `dig settled: rings 1 and 2 ...`). In placement mode: place the ghost |
 | `E` | In placement mode: place the ghost (same as left click); ignored out of it |
 | Right click | Fill at the crosshair. In placement mode: leave placement mode |
@@ -78,7 +79,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 
 | Group | Key | Does |
 |-------|-----|------|
-| moving | `G` | Toggle fly and walk mode (bounded worlds and `--source beach`) |
+| moving | `G` | Toggle fly and walk mode (bounded and streamed worlds) |
 | camera and paths | `T` | On `--path ... --path-mode tour`: resume the path from its nearest point |
 | upscaler | `F10` | Cycle upscaler: off, fsr2 |
 | upscaler | `F4` | Next render profile: floor, portable, performance, high, rich (`--profile`) |
@@ -104,8 +105,12 @@ All other controls live in the `Tab` menu without dedicated keys — including d
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
-variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068) and eye lights, audio mix, structures
-(`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `structure scale`,
+variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068), `entity into the world` (also
+`entity: into the world` over `svet-inspect`; bakes the aimed or newest placed entity via
+`svet_entity::bake_pose` and stamps it into air with wire kind `11`, retiring the GPU entity on
+chunk sync; ADR-0069) and eye lights, audio mix, structures
+(`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `build in stages`,
+`foundation`, `next stage`, `reveal`, `demolish`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
 switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
 `key jitter`, `stair rules`, `queue freeze`). Run `flythrough --keys` to see the complete live tree.
@@ -133,7 +138,10 @@ digits assign or swap slots. Enter placement mode via wheel, pad D-pad left/righ
   voxels/side, downsampled beyond that), placed away from the camera. `snap ground` drops the base
   to the lowest ground hit across an up-to-8x8 column lattice; `snap free` (`F`) places directly at
   the aim hit or 30 m out. `R` turns 90 degrees. Left click or `E` either stamps through the server
-  (`place as stamp`, clearing the box plus 1 m margin first when `clear box` is on; nonresident
+  (`place as stamp`, clearing the box plus 1 m margin first when `clear box` is on, filling air
+  beneath hillside overhangs down to terrain via `IntoAir` when `foundation` is on, and advancing
+  layer-by-layer via `next stage`, slab-by-slab `reveal`, or `demolish` with support collapse when
+  `build in stages` is on; nonresident
   chunks stamp as they arrive) or places a ray-pickable entity copy (`place as prop`). The castle builds asynchronously on first selection; boxes exceeding the 1024-voxel
   edit limit (including the 1 m margin) are refused with a red notice. Judge large structures on
   `--source outdoor --time 12:00`.
@@ -233,6 +241,34 @@ Key lighting defaults (run `flythrough --help` for every lighting and light-queu
   entities instead of panicking.
 - `--watch-shaders [DIR]` hot-reloads edited WGSL modules under `crates/svet-render/src/shaders`
   four times a second; `--materials PATH` hot-reloads colour, roughness, opacity and emission.
+
+### Render settings file (`settings.toml` and `SVET_CONFIG`)
+
+Render settings layer in strict order `profile < file < flags < window` over `svet-render`'s five
+quality profiles (`floor`, `portable`, `performance`, `high`, `rich`, ADR-0055, ADR-0058):
+
+- **`--settings`** prints the resolved config path, effective profile, and one row per
+  `RenderSettings::FIELDS` leaf with its apply class (`live`, `settle`, `rebuild`), `[source]`
+  tag (`[profile]`, `[file]`, `[flag]`, `[window]`), value, and metric `[metres]` distances (for
+  example, `[102 m full, 154 m lod]` on `build.residency` and `[1024 m far limit]` on
+  `build.far_draw` at `Floor`). `inspect/tree.rs` reads the same shared field table.
+- **Per-OS default paths** (windowed interactive runs only):
+  - Linux: `$XDG_CONFIG_HOME/svet-flythrough/settings.toml` (falling back to
+    `$HOME/.config/svet-flythrough/settings.toml`)
+  - Windows: `%APPDATA%\svet-flythrough\settings.toml`
+  - macOS: `$HOME/Library/Application Support/svet-flythrough/settings.toml`
+- **`SVET_CONFIG=<path|none>` and headless/tester isolation:** `--headless`, `--tester`, and
+  `SVET_CONFIG=none` ignore the default disk file so dev-box overrides never leak into headless
+  goldens or tester runs. Setting `SVET_CONFIG=/path/to/file.toml` loads that file explicitly on
+  any run (including `--headless` and `--tester`).
+- **Warnings:** unknown, mistyped or out-of-range TOML keys warn with 1-based `line` numbers on
+  stderr and in the HUD notice, leaving the affected keys at their profile defaults while valid
+  keys in the same file still apply.
+- **`settings save` and `settings reset`:** available under `upscaler` in the `Tab` menu, in
+  `svet-editor`, and via `svet-inspect` (`act\tsettings save`, `act\tsettings reset`). `settings
+  save` atomically writes (`.tmp` + rename) the active profile and only file/window deltas
+  (omitting CLI flags); `settings reset` clears file and window overrides, reapplies the active
+  profile, and removes the saved file.
 
 ## The editor and its protocol
 

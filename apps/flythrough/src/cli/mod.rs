@@ -202,8 +202,8 @@
 //! op and the save does not record it: a session saved with `--vault` replays to its world
 //! with `--replay PATH --vault`.
 //!
-//! Keys: `G` toggles fly and walk mode (on the bounded level only; streaming refuses it, as it
-//! refuses `--walk`); in walk mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
+//! Keys: `G` toggles fly and walk mode (guarded by resident chunks on streamed worlds); in walk
+//! mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
 //! a wall with a standable top within 1.2 m, climbs it. On the bounded level the fly-through
 //! keeps a coarse grid and walkable map updated from every edit; the menu's `coarse print` prints them.
 //!
@@ -296,7 +296,7 @@ pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
 pub use run_mode::RunMode;
-pub use settings::settings_lines;
+pub use settings::{settings_lines, settings_lines_with, settings_text};
 pub(crate) use still::StillArgs;
 
 /// The audio's flags.
@@ -398,6 +398,11 @@ pub struct LookArgs {
     /// `--water-reflection`: optical liquid reflection tier (`RenderSettings::water_reflection`,
     /// ADR-0029), the profile's by default.
     pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// `--volumetrics`: 3D froxel participating-media quality tier
+    /// (`RenderSettings::volumetrics`, ADR-0133), the profile's by default.
+    pub(crate) volumetrics: svet_render::VolumetricQuality,
+    /// Whether `--volumetrics` was explicitly given on the command line (shown in start notice).
+    pub(crate) volumetrics_given: bool,
 }
 
 /// The light store's and the live queue's flags.
@@ -531,6 +536,56 @@ impl RenderSize {
     }
 }
 
+/// Render-setting leaves without dedicated CLI flags (plus custom `AutoExposure` base curves from
+/// `settings.toml`) so all 62 `RenderSettings::FIELDS` flow through `Args` into `Modes`,
+/// `GfxPlan`, and `Frame` (ADR-0058, Plan 0073).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ExtraSettings {
+    /// Custom `AutoExposure` curve loaded from `settings.toml` (`lighting.exposure = "auto:..."`).
+    pub(crate) auto_base: Option<AutoExposure>,
+    pub(crate) tone_map: svet_render::settings::ToneMap,
+    pub(crate) atrous_iterations: u32,
+    pub(crate) probe_freeze: u32,
+    pub(crate) lamp_reach: f32,
+    pub(crate) probe_move_blend: f32,
+    pub(crate) bake_pool_bytes: u64,
+    /// Explicit `lod.r_full` override (`None` follows `Args::residency.r_full`).
+    pub(crate) lod_r_full: Option<i32>,
+    pub(crate) reactive_translucent: f32,
+    /// Explicit `build.record_chunks` override (`None` follows `stream_record_chunks(residency)`).
+    pub(crate) record_chunks: Option<Option<u64>>,
+    pub(crate) light_samples: u32,
+    pub(crate) light_chunk_cap: u32,
+    pub(crate) light_sync_samples: u32,
+    pub(crate) sync_budget_bytes: u64,
+    pub(crate) mark_colors: [[f32; 3]; 2],
+}
+
+impl Default for ExtraSettings {
+    fn default() -> Self {
+        let lighting = Lighting::default();
+        let fsr2 = svet_render::settings::Fsr2Settings::default();
+        let build = svet_render::settings::BuildSettings::default();
+        Self {
+            auto_base: None,
+            tone_map: lighting.tone_map,
+            atrous_iterations: lighting.atrous_iterations,
+            probe_freeze: lighting.probe_freeze,
+            lamp_reach: lighting.lamp_reach,
+            probe_move_blend: lighting.probe_move_blend,
+            bake_pool_bytes: lighting.bake_pool_bytes,
+            lod_r_full: None,
+            reactive_translucent: fsr2.reactive_translucent,
+            record_chunks: None,
+            light_samples: build.light_samples,
+            light_chunk_cap: build.light_chunk_cap,
+            light_sync_samples: build.light_sync_samples,
+            sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
+            mark_colors: svet_render::entities::MARK_COLORS,
+        }
+    }
+}
+
 /// The fly-through's arguments: the run's own, the world ([`RunMode`]) and the four groups.
 #[derive(Clone)]
 pub struct Args {
@@ -554,6 +609,10 @@ pub struct Args {
     /// `--shot NAME` under `--source beach`: the atoll beach shot the camera starts at
     /// (`atoll::SHOT_NAMES`).
     pub(crate) beach_shot: &'static str,
+    /// `--shot NAME` under `--source mountains`: the mountain shot (`terrain::MOUNTAIN_SHOT_NAMES`).
+    pub(crate) mountain_shot: &'static str,
+    /// `--shot NAME` under `--source notre-dame`: the Notre-Dame shot (`notre_dame::SHOT_NAMES`).
+    pub(crate) notre_dame_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -679,6 +738,12 @@ pub struct Args {
     pub(crate) output_hint: Option<[u32; 2]>,
     /// `--settings`: print the render settings the flags give ([`settings_lines`]) and exit 0.
     pub settings: bool,
+    /// Layered render settings (`profile < file < flags < window`, ADR-0058, Plan 0073).
+    pub settings_layers: crate::settings_file::Layers,
+    /// Resolved `settings.toml` path target for this run (`SVET_CONFIG` / per-OS default / disabled).
+    pub config_target: crate::settings_file::ConfigTarget,
+    /// Line-numbered warnings produced while loading `settings.toml` at startup.
+    pub config_warnings: Vec<crate::settings_file::LoadWarning>,
     /// `--tester`: only movement, look, the dig, `F1`, `T` and `Esc` act
     /// (`flythrough::path::tester_action`), and the banner shows the path's mode alone.
     pub(crate) tester: bool,
@@ -702,6 +767,7 @@ pub struct Args {
     pub(crate) look: LookArgs,
     pub(crate) bake: BakeArgs,
     pub(crate) loading: LoadingArgs,
+    pub(crate) extra: ExtraSettings,
     /// `--flight-trace` and `--exit-after` (`run::flight_trace`).
     #[cfg(feature = "flight-trace")]
     pub(crate) flight: FlightArgs,
@@ -719,23 +785,10 @@ pub const DEFAULT_SHARPEN: f32 = 0.5;
 /// farthest pair of its 14 x 12 x 7 chunks is `sqrt(13^2 + 11^2 + 6^2) = 18.06` apart.
 pub(crate) const SHOWCASE_LIGHT_RADIUS: i32 = 19;
 
-/// Why walk mode is refused while streaming, for `--walk` without `--level` and for `G`.
-pub(crate) const WALK_NEEDS_LEVEL: &str =
-    "walk mode needs --level (the coarse grid is not wired to streaming)";
-
 /// Why `--save` and `--replay` are refused while streaming: a replay regenerates a bounded
 /// world, and a streaming session's residency is not in its log.
 pub(crate) const SAVE_NEEDS_LEVEL: &str =
     "--save and --replay need --level (replay rebuilds a bounded world)";
-
-/// Walk mode is available only on the bounded level.
-pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
-    if streaming {
-        Err(WALK_NEEDS_LEVEL)
-    } else {
-        Ok(())
-    }
-}
 
 impl Args {
     /// `--profiler-dump`'s directory (`flythrough::profiler`).
@@ -772,11 +825,19 @@ impl Args {
         })
     }
 
+    /// Effective `lod.r_full`: explicit `settings.toml` override when set, else `residency.r_full`.
+    pub(crate) fn lod_r_full(&self) -> i32 {
+        self.extra.lod_r_full.unwrap_or(self.residency.r_full)
+    }
+
     /// The auto exposure of `--adaptation`, `--adapt` and `--metering`, with the outdoor
     /// source's floor unless `--exposure` or `--adaptation` is given, then `--exposure-rate`'s
     /// and `--exposure-strength`'s.
     pub(crate) fn start_auto(&self) -> AutoExposure {
-        let mut a = self.light.adaptation.preset();
+        let mut a = self
+            .extra
+            .auto_base
+            .unwrap_or_else(|| self.light.adaptation.preset());
         if let Some([light, cone, rod, floor]) = self.light.adapt {
             a.tau_light = light;
             a.tau_cone = cone;
@@ -847,16 +908,21 @@ impl Args {
         }
     }
 
-    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default).
+    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default,
+    /// `0.05 m` on `--source notre-dame`).
     pub fn voxel_size(&self) -> f32 {
-        svet_world::World::DEFAULT_VOXEL_SIZE
+        if self.mode.is_notre_dame() {
+            crate::notre_dame::VOXEL_SIZE_M
+        } else {
+            svet_world::World::DEFAULT_VOXEL_SIZE
+        }
     }
 
     /// Every toggle's mode at the start (`toggles::TOGGLES`), the banner shown from `now_ms`, the auto exposure's
     /// slot `start_auto` under `--adaptation`'s name; the line names the world's source first, then
     /// the clock while a sky is set,
     /// and the probe spacing while the lamp's bounce is on, and the look's rows `--view`'s view.
-    pub(crate) fn start_modes(&self, now_ms: f64) -> hud::Modes {
+    pub fn start_modes(&self, now_ms: f64) -> hud::Modes {
         let mut m = hud::Modes::new(self.start_lighting(), now_ms)
             .with_source(if self.mode.is_outdoor() {
                 Some(self.outdoor.source_words())
@@ -918,7 +984,7 @@ impl Args {
 
     /// The upscaler the fly-through starts with: `--upscaler`, else `off` at scale 1, else
     /// `fsr2`.
-    pub(crate) fn start_upscaler(&self) -> hud::UpscalerMode {
+    pub fn start_upscaler(&self) -> hud::UpscalerMode {
         self.look
             .upscaler
             .unwrap_or(if self.look.internal_scale == RenderScale::One {
@@ -930,15 +996,15 @@ impl Args {
 
     /// The frame's settings in upscaler `mode`: the upscaler and the internal scale. `off`
     /// renders at the output size, unjittered; FSR 2 jitters by its own sequence.
-    pub(crate) fn upscaler_settings(&self, mode: hud::UpscalerMode) -> (UpscalerKind, RenderScale) {
+    pub fn upscaler_settings(&self, mode: hud::UpscalerMode) -> (UpscalerKind, RenderScale) {
         match mode {
             hud::UpscalerMode::Off => (UpscalerKind::Off, RenderScale::One),
             hud::UpscalerMode::Fsr2 => (
                 UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
                     sharpness: self.look.sharpen,
+                    reactive_translucent: self.extra.reactive_translucent,
                     jitter_phases: self.look.jitter_phases,
                     dither: self.look.dither,
-                    ..svet_render::settings::Fsr2Settings::default()
                 }),
                 self.look.internal_scale,
             ),
@@ -955,13 +1021,19 @@ impl Args {
                 && self.outdoor.leaf_shadow() != crate::LeafShadow::Brick)
     }
 
-    /// The lighting the fly-through starts in, from its flags.
-    pub(crate) fn start_lighting(&self) -> Lighting {
+    /// The lighting the fly-through starts in, from its flags and file layer.
+    pub fn start_lighting(&self) -> Lighting {
         self.light.apply(Lighting {
             exposure: match self.light.exposure {
                 Some(e) => Exposure::Manual(e),
                 None => Exposure::Auto(self.start_auto()),
             },
+            tone_map: self.extra.tone_map,
+            atrous_iterations: self.extra.atrous_iterations,
+            probe_freeze: self.extra.probe_freeze,
+            lamp_reach: self.extra.lamp_reach,
+            probe_move_blend: self.extra.probe_move_blend,
+            bake_pool_bytes: self.extra.bake_pool_bytes,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
             ..Lighting::default()
         })
@@ -973,7 +1045,7 @@ impl Args {
             normal_mode: self.look.preset.normal_mode,
             view: self.look.view,
             translucent_layers: self.look.translucent_layers,
-            cutaway: false,
+            cutaway: self.look.cutaway == CutawayMode::On,
             far_normal: self.look.preset.far_normal,
         }
     }

@@ -175,7 +175,7 @@ Shipped across Plans [`0007`](plans/done/0007-op-log-byte-channel-shared-and-own
 ([ADR-0007](adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0010](adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
 [ADR-0014](adrs/0014-prefab-identity-in-the-op-log.md)): `svet-net` `Server`/`Client` (`shared` & desync-checking `owned`) over `Channel`, `OpLog` &
 `InputLog` (`LOG_FORMAT = 4` with runtime material rows, bumped to `5` for physics material fields in [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) and `6` for `Material::metallic` in [`Plan 0173`](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md); wire op kinds
-`1..=10`, plus kind `11` `StampPolicy` in [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)),
+`1..=10`, plus kind `11` `StampPolicy` in [`Plan 0084`](plans/done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)),
 and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` call overhead, pre-charged `WorkRates` fuel, memory cap, capped restart, native/Wasm hash parity).
 
 ### M6: Entities as voxel models (in progress)
@@ -190,18 +190,19 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   shadows ([ADR-0117](adrs/0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md), [Plan 0140](plans/done/0140-entities-cast-sun-shadows-under-the-default-key.md)), `MAX_PARTS = 32` per-part
   world-AABB culling and acyclic `Socket` attachments ([ADR-0123](adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md),
   [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md)), `Plan 0172`'s widened `MAX_ENTITIES = 512` / `MAX_ENTITY_PARTS = 2048` sparse `4^3`-block `32 MiB`
-  `EntityMirror` with near-entity sky occlusion and `-Z` soffit bounce, [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `0.873 ms` 64-spider locomotion & zero-alloc posing, per-axis fixed-point part scale (`PartPose::s`, `.rig` `scale` keys & `slime.rig`; [ADR-0064](adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md), [Plan 0082](plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)), and `.rig` `variant` hide/swap/remap recipes with sparse word-`28` GPU variant palettes, `Playback::ended` holding clips & `spider` `damaged`/`dead`/`death` ([ADR-0068](adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md), [Plan 0085](plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)).
-- **Open:** [`Plan 0192`](plans/0192-posed-entity-baked-and-stamped-into-world.md)
-  ([ADR-0069](adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)
-  posed entity baked & stamped into world via `0084`), and [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (shared `.vox` cathedral sculptures).
+  `EntityMirror` with near-entity sky occlusion and `-Z` soffit bounce, [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `0.873 ms` 64-spider locomotion & zero-alloc posing, per-axis fixed-point part scale (`PartPose::s`, `.rig` `scale` keys & `slime.rig`; [ADR-0064](adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md), [Plan 0082](plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)), `.rig` `variant` hide/swap/remap recipes with sparse word-`28` GPU variant palettes, `Playback::ended` holding clips & `spider` `damaged`/`dead`/`death` ([ADR-0068](adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md), [Plan 0085](plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)), and deterministic integer posed-entity world baking (`svet_entity::bake_pose`) + sync-gated `StampPolicy::IntoAir` world-stamp handoff ([ADR-0069](adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md), [Plan 0192](plans/done/0192-posed-entity-baked-and-stamped-into-world.md)).
+- **Open:** [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (shared `.vox` cathedral sculptures).
 
 ### M7: Tooling (in progress)
 
-- **Shipped:** `.vox` scene/material import and brick-backed prefabs with pending out-of-sphere
-  placements and shared `Turned` `Arc<Prefab>` stamps ([ADR-0065](adrs/0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md),
+- **Shipped:** `.vox` scene/material import, brick-backed prefabs with pre-lock pending out-of-sphere
+  placements and shared `Turned` `Arc<Prefab>` stamps, plus `.vox` `LAYR` construction stages,
+  `StampPolicy` (`Overwrite` / `IntoAir` / `Erase`, wire kind `11`), rotated `region` slabs, pure
+  `reveal`/`demolish` planners and `foundation` `IntoAir` terrain fill ([ADR-0065](adrs/0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md),
   [ADR-0066](adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md),
-  [Plan 0083](plans/done/0083-anything-from-a-vox-palette-materials-a-material-file-and-large-scenes-stamped-into-the-world.md), [Plan 0160](plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md)); `apps/castle`
-  integer Gothic fortress ([Plan 0042](plans/done/0042-generated-gothic-castle-stamped-at-generation.md), [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md));
+  [ADR-0067](adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md),
+  [Plan 0083](plans/done/0083-anything-from-a-vox-palette-materials-a-material-file-and-large-scenes-stamped-into-the-world.md), [Plan 0084](plans/done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md), [Plan 0160](plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md)); `apps/castle`
+  integer Gothic fortress ([Plan 0042](plans/done/0042-generated-gothic-castle-stamped-at-generation.md), [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)) and `apps/notre-dame` Slice 1 `5 cm` Île de la Cité + Gothic masonry shell with resident-guarded streamed walk mode ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), [Plan 0177](plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md));
   `profiling` facade with Tracy (`profiler-tracy`), puffin dump (`--profiler-dump`), in-editor `Profiler` dock tab with 2-tier 60 s `256x144` timeline replay, `Jump viewport to frame`, `live/profiles/latest/` spike bundle & `[Purge old]` retention, and floating GPU/CPU sparkline Timing HUD ([ADR-0077](adrs/0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md),
   [ADR-0099](adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md),
   [ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md), [Plan 0091](plans/done/0091-the-frame-profiler-scopes-across-threads-a-gpu-lane-a-dump-for-agents-and-a-hud-ticker.md),
@@ -212,7 +213,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [ADR-0124](adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md),
   [ADR-0125](adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md),
   Plans [`0138`](plans/done/0138-one-editor-window-around-the-fly-through.md), [`0164`](plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md), [`0169`](plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md),
-  [`0170`](plans/done/0170-live-vox-import-and-3d-ghost-placement.md)); `svet-tester` & macOS Metal builds ([ADR-0054](adrs/0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md),
+  [`0170`](plans/done/0170-live-vox-import-and-3d-ghost-placement.md)); app-side `settings.toml` / `SVET_CONFIG` TOML layering (`profile < file < flags < window`), `settings save`/`reset` and 10th-column `[metres]`/`[source]` `inspect/tree.rs` join ([ADR-0058](adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md), [Plan 0073](plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)); `svet-tester` & macOS Metal builds ([ADR-0054](adrs/0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md),
   [ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/done/0175-macos-metal-build-ci-and-tester-archive.md)); offline 60 fps `--take`
   video showcase & `README.md` gallery ([ADR-0120](adrs/0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md), [Plan 0146](plans/done/0146-a-video-showcase-offline-path-takes.md),
   [Plan 0157](plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)); and lavapipe `PipelineCache`, `apps/flythrough/src/test_support/` and tier/knob gates (Plans [`0043`](plans/done/0043-test-tiers-quick-gpu-full.md),
@@ -220,10 +221,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), [`0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)).
 - **Open:**
-  [`Plan 0073`](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
-  (`settings.toml` & `SVET_CONFIG`), [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
-  ([ADR-0067](adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)
-  staged structures & `StampPolicy`), [`Plans 0177`–`0179`](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md) (`5 cm` Notre-Dame showcase, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
+  [`Plan 0178`](plans/0178-notre-dame-la-foret-trusses-roof-and-fleche.md) and [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame *La Forêt*, *flèche*, stained glass & sculptures, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
   [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`apps/atoll`), [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
   ([ADR-0088](adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)), and world-space debug lines (`docs/backlog/tooling-and-process.md`).
 
@@ -234,15 +232,14 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0009`](plans/done/0009-support-query-and-collapse-ops.md), [`0018`](plans/done/0018-server-routed-stamp-drop-and-remove.md), [`0022`](plans/done/0022-a-falling-region-crushes-sub-threshold-voxels.md)), upgraded to full-stack
   three-tier fixed-point rigid bodies in `svet-physics` ([ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md),
   [Plan 0172](plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md): greedy brick-box compound shapes, 4-point SAT manifolds, Sequential Impulses, island sleeping at
-  `2.46 ns` for 128 sleeping bodies / `1.245 ms` for 64 active colliding, voxel-fine `Op::Detach`, carvable off-grid `Prop`s and 128-body LRU `Debris` `Op::Settle`, plus [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `LogFile` format 5 physics material rows, `LIQUID` pass-through and `O(active)` sleeping-prop scaling at `9.13 µs` for 2 awake + 300 sleeping).
+  `2.46 ns` for 128 sleeping bodies / `1.245 ms` for 64 active colliding, voxel-fine `Op::Detach`, carvable off-grid `Prop`s and 128-body LRU `Debris` `Op::Settle`, plus [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `LogFile` format 5 physics material rows, `LIQUID` pass-through and `O(active)` sleeping-prop scaling at `9.13 µs` for 2 awake + 300 sleeping, and [`Plan 0084`](plans/done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s top-down `z_max -> z_min` staged structure `demolish` with `MAX_DETACH_CELLS = 48` `Op::Remove` fallback).
+- **Shipped 3D froxel volumetrics:** world-meter `[0.5 m, 96.0 m]` temporal `Rgba16Float` 3D froxel scattering (`froxel_depth`, `froxel_scatter`, `froxel_integrate`), game-writable `Frame::set_media(&[MediaVolume])` (`MAX_MEDIA_VOLUMES = 32`), `ADR-0044` cave/interior analytic light halos, drifting indoor dust & stained-glass RGB cathedral shafts, `2 x 2` relative-depth bilateral `froxel_at` (`5 cm` mullion leak-free), and `VolumetricQuality` profile tiers (`0.38–0.73 ms` Floor / `0.52–1.25 ms` Rich indoor & cave, `+13.57 / +30.54 MiB` lazy VRAM), retiring `SkyLuts::shaft` and `wide_open_air` ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), [Plan 0180](plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
 - **Open M8 plans:**
-  [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (temporal world-meter 3D froxel volumetrics, valley fog, light halos & `MediaVolume`, retiring
-  `SkyLuts::shaft`, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
-  [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (blackbody volumetric fire/smoke plumes, `ThermalEmitter` & editor media placement),
+  [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (blackbody volumetric fire/smoke plumes, `ThermalEmitter` & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
   [`Plan 0184`](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) (`C_b` Archimedes water buoyancy, quadratic drag, `svet-sim` wading & lazy GPU 2D shallow-water
-  waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0182`](plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (subterranean
+  waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), and [`Plan 0182`](plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (subterranean
   megacave `WeatherZone`s, [ADR-0134](adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md)),
-  and [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) (`demolish`), followed by Physics Slices 2–6 (fracture + WGSL micro-rubble, structural stress,
+  followed by Physics Slices 2–6 (fracture + WGSL micro-rubble, structural stress,
   player coupling + CCD, joints/ragdolls, [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   cellular dynamics) in [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md).
 
@@ -256,10 +253,10 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
 
 General open-sky engine mechanisms driven explicitly by the game (zero wall-clock reads; sequence in [`docs/plans/README.md`](plans/README.md)):
 
-- **Shipped atmosphere, aerial haze & night sky:** Hillaire GPU atmosphere LUTs and game-controlled time of day ([ADR-0026](adrs/0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md),
+- **Shipped atmosphere, aerial haze, valley fog & night sky:** Hillaire GPU atmosphere LUTs and game-controlled time of day ([ADR-0026](adrs/0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md),
   [ADR-0027](adrs/0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md), [Plan 0032](plans/done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)),
-  aerial perspective haze (`HAZE_PEAK = 50.0`) and ground mist ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
-  [Plan 0154](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), and Night Sky Part 1 (`9,096` J2000 BSC5 twinkling stars, procedural Milky Way, Lommel-Seeliger phased moon with 3D
+  aerial perspective haze (`HAZE_PEAK = 50.0`), height-and-hollow 3D froxel valley fog (`<= 96 m`) and `16/4/1`-rooks `1.22 km` shadowed `sky_aerial` far mist ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), [Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+  [Plan 0154](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md), [Plan 0180](plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)), and Night Sky Part 1 (`9,096` J2000 BSC5 twinkling stars, procedural Milky Way, Lommel-Seeliger phased moon with 3D
   moonlight shadows, `16` sky bodies, airglow and Purkinje `NightTint`; [ADR-0032](adrs/0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md),
   [Plan 0037](plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)).
 - **Shipped unified 3D sun, calm outdoor GI & stained glass:** stateless 1-ray 3D hierarchical sun walk (`L0..L3`) with static `Rg32Uint` footprint-filtered far normals (`-97.81 MiB` `GpuWorld`
@@ -269,8 +266,8 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
   [`0098`](plans/done/0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md),
   [`0124`](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md),
   [`0136`](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md), [`0143`](plans/done/0143-the-smoothed-sky-normal-computed-once.md), [`0145`](plans/done/0145-stable-light-while-the-world-loads.md),
-  [`0153`](plans/done/0153-canyon-shadows-far-sky-and-profile-parity.md)), and daylit stained glass + 6-face baked chromatic sky bleed ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md),
-  [Plan 0176](plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md)).
+  [`0153`](plans/done/0153-canyon-shadows-far-sky-and-profile-parity.md)), and daylit stained glass + 6-face baked chromatic sky bleed + 3D froxel cathedral shafts ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md),
+  [Plan 0176](plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), [Plan 0180](plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
 - **Shipped `1 km` far-field clipmap & view-ordered streaming:** 3-level (`20/40/80 cm`) indexed sign-major quad raster prepass (`69.0 M` quad pool inside `0.72 GB` reserved VRAM), 1-unit clip
   masks, Q14 frustum + key-light sweep priority, atomic parent-hold stand-ins in `30 m/s` flight, and stamped `--castle` coarse mip support ([ADR-0028](adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md),
   [ADR-0095](adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md),
@@ -293,10 +290,10 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
   `apps/ruins` ([ADR-0102](adrs/0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md), [ADR-0110](adrs/0110-a-bounded-simulated-basin-sampled-by-columns.md),
   Plans [`0114`](plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md), [`0123`](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md),
   [`0154`](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md), [`0185`](plans/done/0185-canyon-pinyon-pines-junipers-reeds-and-scrub.md)), and 80-item
-  multi-species grown `Woods::Sizes` / `Biomes` with porous far copies ([ADR-0091](adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md),
+  multi-species grown `Woods::Sizes` / `Biomes` with whorled conifers, gnarled pine scaffolds, trunk collars/scars and porous far copies ([ADR-0091](adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md),
   [ADR-0101](adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md),
   Plans [`0116`](plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md),
-  [`0122`](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md), [`0159`](plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)).
+  [`0122`](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md), [`0159`](plans/done/0159-one-forest-grown-trees-and-foliage-normals.md), [`0188`](plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md)), `1.5 km` (`15,000`-voxel) alpine `MountainSource` (`--source mountains`) with dithered snow/scree couloirs, subalpine conifer timberlines, watertight `L1..L3` clip rings and seamless `switch_t[0]` deep-water scattering ([Plan 0166](plans/done/0166-mountains-with-kilometre-relief.md)), and `apps/notre-dame` Slice 1 `5 cm` Île de la Cité basin & Gothic limestone shell ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), [Plan 0177](plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)).
 - **Open M10 plans:**
   - **Clouds 1:** [`Plan 0187`](plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) ([ADR-0030](adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md):
     quarter-res `2x2` volumetric cumulus `Smooth` vs `Voxel`, cirrus, `cloud_sky` LUT & `512^2` Beer Shadow Map; Night Sky Part 2 aurora follows in `docs/backlog/look-and-light.md`).
@@ -304,14 +301,14 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
     `0.2 m` `FallMap`, rain, snow, multi-rate drying, puddles, splashes & humidity haze) and [`Plan 0182`](plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
     ([ADR-0134](adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md):
     moving `StormFront`s, wind-gust wave, rain curtains, rainbows, 5-stage 3D forked lightning, cave `WeatherZone`s & `WeatherSynth`).
-  - **Sub-voxel vegetation & conifer grammar:** [`Plan 0127`](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
+  - **Sub-voxel vegetation:** [`Plan 0127`](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
     and [`Plan 0174`](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md):
-    toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind), plus [`Plan 0188`](plans/0188-whorled-conifer-grammar-and-trunk-collars.md) (whorled conifers, `Tips::Pads` & `WoodDetail` branch collars/scars).
-  - **Landscapes, liquids, media & flagships:** [`Plan 0166`](plans/0166-mountains-with-kilometre-relief.md) (`1.5 km` alpine mountains), [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)
+    toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind).
+  - **Landscapes, liquids, media & flagships:** [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)
     (`apps/atoll` `--source beach` coral lagoon & `1 km` pelagic ocean), [`Plan 0184`](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)
-    (buoyancy & shallow-water waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts
-    & valley fog, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
-    [`Plans 0177`–`0179`](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md) (`5 cm` Notre-Dame de Paris, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
+    (buoyancy & shallow-water waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (volumetric fire/smoke plumes
+    & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
+    [`Plan 0178`](plans/0178-notre-dame-la-foret-trusses-roof-and-fleche.md) and [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame *La Forêt*, *flèche*, stained glass & sculptures, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
     and [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
     (post-M10 shader math & `SHADER_F16`); Water 2 rivers/waterfalls and [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids follow in `docs/backlog/`.
 

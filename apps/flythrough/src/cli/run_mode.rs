@@ -16,6 +16,10 @@ pub enum RunMode {
     Ruins,
     /// The streamed tropical atoll and open ocean demo world (the `atoll` crate).
     Beach,
+    /// The streamed alpine mountains with kilometre relief (the `terrain` crate, Plan 0166).
+    Mountains,
+    /// The streamed 5 cm Notre-Dame de Paris cathedral and Ile de la Cite site (`notre_dame`).
+    NotreDame,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
 }
@@ -41,17 +45,39 @@ impl RunMode {
         self == RunMode::Beach
     }
 
-    /// The world lies under an open sky: the outdoor hills, the ruins and the atoll beach. A sky is set and the
-    /// exposure starts from the sun's unless a flag says otherwise.
-    pub(crate) fn open_sky(self) -> bool {
-        matches!(self, RunMode::Outdoor | RunMode::Ruins | RunMode::Beach)
+    pub(crate) fn is_mountains(self) -> bool {
+        self == RunMode::Mountains
     }
 
-    /// The world streams around the camera: the cave, the outdoor hills, the ruins and the atoll beach.
+    pub(crate) fn is_notre_dame(self) -> bool {
+        self == RunMode::NotreDame
+    }
+
+    /// The world lies under an open sky: the outdoor hills, the ruins, the atoll beach, the
+    /// mountains and Notre-Dame. A sky is set and the exposure starts from the sun's unless a
+    /// flag says otherwise.
+    pub(crate) fn open_sky(self) -> bool {
+        matches!(
+            self,
+            RunMode::Outdoor
+                | RunMode::Ruins
+                | RunMode::Beach
+                | RunMode::Mountains
+                | RunMode::NotreDame
+        )
+    }
+
+    /// The world streams around the camera: the cave, the outdoor hills, the ruins, the atoll
+    /// beach, the mountains and Notre-Dame.
     pub(crate) fn streams(self) -> bool {
         matches!(
             self,
-            RunMode::Cave | RunMode::Outdoor | RunMode::Ruins | RunMode::Beach
+            RunMode::Cave
+                | RunMode::Outdoor
+                | RunMode::Ruins
+                | RunMode::Beach
+                | RunMode::Mountains
+                | RunMode::NotreDame
         )
     }
 
@@ -64,6 +90,8 @@ impl RunMode {
             RunMode::Outdoor => Some("outdoor"),
             RunMode::Ruins => Some("ruins"),
             RunMode::Beach => Some("beach"),
+            RunMode::Mountains => Some("mountains"),
+            RunMode::NotreDame => Some("notre-dame"),
             RunMode::Room(_) => None,
         }
     }

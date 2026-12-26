@@ -227,6 +227,10 @@ pub const YIELD_BELOW: u16 = svet_world::SupportSettings::DEFAULT.solid_min;
 pub const STUCK_MAX: usize = 64;
 /// The material a removed region's rubble is made of (the fly-through's table row 4).
 pub const RUBBLE: MaterialId = 4;
+/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`48` cells =
+/// up to `24,576` voxels). Oversized undercut regions crumble immediately via `Op::Remove` so
+/// SAT never stalls on a whole mega-structure compound body (Plan 0084 Run 6).
+pub const MAX_DETACH_CELLS: usize = 48;
 /// A removed region's rubble: a quarter of each column's volume, on ground within 6.4 m.
 pub const RUBBLE_FRACTION: (u32, u32) = (1, 4);
 pub const RUBBLE_DEPTH: i32 = 64;
@@ -677,7 +681,8 @@ impl DigLogic {
 
     /// After a dig that changed the voxels in `aabb`: asks the host which regions lost their
     /// support, reports each, and detaches it as a rigid `Debris` body (`Op::Detach`, kind 1)
-    /// or removes it with rubble in crumble mode.
+    /// when within [`MAX_DETACH_CELLS`], or removes it with rubble in crumble mode or when
+    /// oversized.
     fn collapse(
         &mut self,
         host: &mut dyn Host,
@@ -692,7 +697,7 @@ impl DigLogic {
                 continue;
             }
             lines.push(region_line(&region));
-            if self.crumble {
+            if self.crumble || region.cells.len() > MAX_DETACH_CELLS {
                 let _ = host.apply(Op::Remove {
                     cells: region.cells,
                     rubble: RUBBLE,
@@ -798,6 +803,8 @@ impl Logic for DigLogic {
                             prefab,
                             origin: hit.voxel,
                             rot: Rot::IDENTITY,
+                            policy: svet_world::StampPolicy::Overwrite,
+                            region: None,
                         });
                         self.announce(OpVerb::Stamped, &mut lines);
                         if self.bodies_live > 0 {
@@ -879,6 +886,7 @@ mod tests {
                     changed_from: vec![(3, 1)],
                     touched: Vec::new(),
                     aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
+                    skipped: 0,
                 }),
             })
         }
@@ -1035,6 +1043,89 @@ mod tests {
         ] {
             assert_eq!(DigEvent::decode(line), DigEvent::Line(line.to_owned()));
         }
+    }
+
+    /// An unsupported region larger than `MAX_DETACH_CELLS` falls back to `Op::Remove` even
+    /// when crumble mode is off, preventing giant compound rigid bodies from stalling SAT.
+    #[test]
+    fn an_oversized_unsupported_region_falls_back_to_remove() {
+        struct OversizedHost {
+            saw_remove: bool,
+            saw_detach: bool,
+        }
+        impl Host for OversizedHost {
+            fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
+                match op {
+                    Op::Remove { .. } => {
+                        self.saw_remove = true;
+                        Ok(OpResult::Remove(svet_world::RemoveResult::default()))
+                    }
+                    Op::Detach { .. } => {
+                        self.saw_detach = true;
+                        Ok(OpResult::Detach(DetachResult::default()))
+                    }
+                    _ => Ok(OpResult::Edit(EditResult {
+                        changed_from: vec![(3, 1)],
+                        touched: Vec::new(),
+                        aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
+                        skipped: 0,
+                    })),
+                }
+            }
+            fn material_at(&self, _v: VoxelCoord) -> Option<MaterialId> {
+                None
+            }
+            fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
+                None
+            }
+            fn count_in_box(&self, _lo: VoxelCoord, _hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
+                Vec::new()
+            }
+            fn unsupported(&self, _changed: &[CellCoord]) -> Vec<Region> {
+                let n = MAX_DETACH_CELLS + 1;
+                let cells = (0..n).map(|i| CellCoord([i as i32, 0, 1])).collect();
+                vec![Region {
+                    cells,
+                    counts: vec![(3, (n as u32) * 512)],
+                    aabb: (
+                        VoxelCoord([0, 0, 8]),
+                        VoxelCoord([(n as i32) * 8 - 1, 7, 15]),
+                    ),
+                }]
+            }
+        }
+
+        let mut host = OversizedHost {
+            saw_remove: false,
+            saw_detach: false,
+        };
+        let mut logic = DigLogic::default();
+        logic.init(&mut host, 0);
+        let dig = DigInput::Dig {
+            origin: Fixed3([0; 3]),
+            dir: [256, 0, 0],
+            radius: FIXED_ONE,
+        };
+        let out = logic.tick(
+            &mut host,
+            0,
+            &[ClientInput {
+                client: 0,
+                bytes: dig.encode(),
+            }],
+        );
+        let lines: Vec<String> = String::from_utf8(out.broadcast)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        assert!(host.saw_remove, "oversized region must emit Op::Remove");
+        assert!(
+            !host.saw_detach,
+            "oversized region must not emit Op::Detach"
+        );
+        assert_eq!(lines[0], "op 0 carved");
+        assert_eq!(lines[2], "op 1 removed");
     }
 
     /// A bench origin at the end of `i64`, as a damaged save can hold, gives its hundred

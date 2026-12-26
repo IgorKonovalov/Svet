@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)'s temporal froxel pipeline ([ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md); visual reference: Archreon Labs Devlog 1 `https://www.youtube.com/watch?v=O-r5DVO7_iE`): Planck blackbody flame emission (`1200–3500 K`), self-attenuating dark rising smoke with `solid_at` ceiling deflection, a generic `svet-runtime` coupled flickering light helper for braziers and vents, and live `svet-editor` / `flythrough` media placement and Inspector editing (`+0` knobs).
+Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)'s temporal froxel pipeline ([ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md); visual reference: Archreon Labs Devlog 1 `https://www.youtube.com/watch?v=O-r5DVO7_iE`): Planck blackbody flame emission (`1200–3500 K`), self-attenuating dark rising smoke with `solid_at` ceiling deflection, a generic `svet-runtime` coupled flickering light helper for braziers and vents, and live `svet-editor` / `flythrough` media placement and Inspector editing (`+0` knobs).
 
 ## Context & decision
 
-[Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) delivers the temporal 3D froxel volume and `MediaVolume` slab (`params: [f32; 3]` reserved for thermal curves), while [Plan 0170](done/0170-live-vox-import-and-3d-ghost-placement.md) establishes `svet-editor`'s viewport placement bar and protocol-driven scene editing. Per [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), this second 2-day slice turns `MediaVolume::SHAPE_PLUME` into full blackbody volumetric fire and rising self-shadowed smoke (zero new textures, zero gameplay nouns in `crates/`), adds a deterministic `svet-runtime::media` coupled thermal-light helper, upgrades castle braziers/torches and cave vents, and exposes live media placement and tuning in `svet-editor`.
+[Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) delivers the temporal 3D froxel volume and `MediaVolume` slab (`params: [f32; 3]` reserved for thermal curves), while [Plan 0170](done/0170-live-vox-import-and-3d-ghost-placement.md) establishes `svet-editor`'s viewport placement bar and protocol-driven scene editing. Per [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), this second 2-day slice turns `MediaVolume::SHAPE_PLUME` into full blackbody volumetric fire and rising self-shadowed smoke (zero new textures, zero gameplay nouns in `crates/`), adds a deterministic `svet-runtime::media` coupled thermal-light helper, upgrades castle braziers/torches and cave vents, and exposes live media placement and tuning in `svet-editor`.
 
 ## Implementation phases
 
@@ -66,7 +66,7 @@ pub struct ThermalEmitter {
 
 ## Budgets
 
-- **`docs/nfr.md` §3 Memory:** `+0 B` GPU textures or buffers over [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (reuses `MediaVolume::params: [f32; 3]` and `MAX_MEDIA_VOLUMES = 32` slab).
+- **`docs/nfr.md` §3 Memory:** `+0 B` GPU textures or buffers over [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (reuses `MediaVolume::params: [f32; 3]` and `MAX_MEDIA_VOLUMES = 32` slab).
 - **`docs/nfr.md` §2 Frame (estimates, verified at close via `PassTimer` 2-pair ABBA on RTX 3080 Laptop `Floor`/`Rich` 1080p with `8` active fire plumes in `--source outdoor --castle --time 20:30` under `ADR-0136`):**
   - `froxel_scatter` with `8` active `THERMAL_BLACKBODY` plumes (culled per-froxel by AABB before evaluating curl noise or 3-tap self-extinction): estimated `+0.10–0.25 ms` RTX `Floor`, `+0.20–0.45 ms` RTX `Rich`.
 
@@ -83,7 +83,7 @@ pub struct ThermalEmitter {
 
 ## What this removes
 
-- Nothing removed in `crates/` (purely populates the reserved `SHAPE_PLUME` / `params: [f32; 3]` contract introduced by [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)); in `apps/castle`, replaces static un-animated fire-voxel placeholders on courtyard braziers with live `ThermalEmitter` plumes.
+- Nothing removed in `crates/` (purely populates the reserved `SHAPE_PLUME` / `params: [f32; 3]` contract introduced by [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)); in `apps/castle`, replaces static un-animated fire-voxel placeholders on courtyard braziers with live `ThermalEmitter` plumes.
 
 **Knob growth:** `+0` flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
 

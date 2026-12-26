@@ -153,6 +153,15 @@ pub(crate) struct Run {
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.
     pub(crate) structure_placed: Option<PlacedNotice>,
+    /// Placed structures tracked for `next stage`, `reveal` and `demolish` (Plan 0084 Phase 3).
+    pub(crate) staged_structures: Vec<crate::structures::StagedStructure>,
+    /// Pending slab-by-slab op batches (`reveal` / `demolish`), popped one batch per server tick.
+    pub(crate) staged_queue: std::collections::VecDeque<Vec<svet_world::Op>>,
+    /// Whether `demolish` detached rigid bodies that need `Op::BodyStep` ticks to fall.
+    pub(crate) staged_body_steps: bool,
+    /// Sequence numbers of ops submitted directly via `net.server.submit` (outside `DigLogic`),
+    /// kept out of `DigLogic`'s per-tick `pair_op` index table (Plan 0084).
+    pub(crate) direct_seqs: std::collections::BTreeSet<u32>,
     /// The menu (`Tab`, `F1`); never opened under `--tester`.
     pub(crate) menu: crate::hud::menu::Menu,
     /// The last line an action said (`Run::say`) and when (the run's clock, ms): the menu's
@@ -209,29 +218,35 @@ pub(crate) fn device_request_for(
 /// What [`build_gfx`] builds the run's GPU objects from: read from the run on the main thread,
 /// so the build itself needs only the device and the queue.
 pub(crate) struct GfxPlan {
-    format: wgpu::TextureFormat,
-    output: [u32; 2],
-    internal: [u32; 2],
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) output: [u32; 2],
+    pub(crate) internal: [u32; 2],
     /// The scale `internal` is of `output`.
-    scale: RenderScale,
-    kind: UpscalerKind,
-    probe_spacing: u32,
-    lighting: Lighting,
+    pub(crate) scale: RenderScale,
+    pub(crate) kind: UpscalerKind,
+    pub(crate) probe_spacing: u32,
+    pub(crate) lighting: Lighting,
+    pub(crate) mark_colors: [[f32; 3]; 2],
     /// The streamed world's LOD rule; `None` on a level.
-    lod: Option<LodSettings>,
-    mirror: GpuWorldConfig,
+    pub(crate) lod: Option<LodSettings>,
+    pub(crate) mirror: GpuWorldConfig,
     /// The level's mirror focus (the spawn); `None` on the streamed world.
-    focus: Option<VoxelCoord>,
+    pub(crate) focus: Option<VoxelCoord>,
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
     /// worker builds the arms' light pipelines too.
-    arms: bool,
+    pub(crate) arms: bool,
     /// The water/glossy reflection tier at start: [`svet_render::settings::WaterReflection::FullTrace`]
     /// (`Profile::Rich`) pre-warms `P_LIGHT_RICH*` on the start-up worker so Frame 0 never
     /// stalls compiling them on the UI thread (ADR-0128).
-    water_reflection: svet_render::settings::WaterReflection,
+    pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// Aerial perspective flag at start: combined with `volumetrics` to pre-warm froxel pipelines.
+    pub(crate) aerial: bool,
+    /// The 3D froxel volumetrics tier at start (`ADR-0133`): allocates froxel targets and
+    /// pre-warms froxel pipelines on the start-up worker when active.
+    pub(crate) volumetrics: svet_render::VolumetricQuality,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
-    threads: svet_render::ThreadPlan,
+    pub(crate) threads: svet_render::ThreadPlan,
 }
 
 #[cfg(test)]
@@ -371,8 +386,11 @@ fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
+        s.aerial = plan.aerial;
         s.water_reflection = plan.water_reflection;
+        s.volumetrics = plan.volumetrics;
         s.lod = plan.lod.unwrap_or_default();
+        s.mark_colors = plan.mark_colors;
     });
 }
 
@@ -488,42 +506,92 @@ impl Run {
             false,
             &AtomicU64::new(0),
         ));
+        self.clamp_radii_to_mirror();
         let loading = self.start_loading_unscreened();
         self.load_all(gpu, loading);
     }
 
+    /// Clamps the streamer's live `r_full` when the adapter's single-binding limit
+    /// (`max_storage_buffer_binding_size`, e.g. lavapipe's `128 MiB` = `63,550` records)
+    /// reserves fewer records than `r_full`'s ball (`chunks_in_ball(r_full + h)`). Leaves
+    /// discrete adapters (`2 GiB` binding limit -> `>= 215,048` records) untouched at `32`.
+    pub(crate) fn clamp_radii_to_mirror(&mut self) {
+        use svet_runtime::streaming::{PRESSURE_HIGH, RadiusRule, pressure_radii};
+        use svet_world::stream::chunks_in_ball;
+        let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
+            return;
+        };
+        let reserved = u64::from(gfx.mirror.reserved_records());
+        let cur = stream.streamer.config().residency;
+        if chunks_in_ball(cur.r_lod.max(cur.r_full) + cur.hysteresis) <= reserved {
+            return;
+        }
+        let target_cap = (reserved as f64 * f64::from(PRESSURE_HIGH)) as u64;
+        let floor = svet_runtime::streaming::R_FULL_FLOOR.min(cur.r_full);
+        let mut r = cur.r_full;
+        while r > floor && chunks_in_ball(r + cur.hysteresis) > target_cap {
+            r -= 1;
+        }
+        let (r_full, r_lod) = pressure_radii(cur, r);
+        let r_lod = r_lod.min(r_full);
+        println!(
+            "mirror: adapter binding caps records at {reserved}; clamping live r_full {} -> {r_full}",
+            cur.r_full
+        );
+        stream.streamer.set_radii(r_full, r_lod);
+        stream.rule = RadiusRule::new(stream.streamer.config().residency);
+        crate::setup::apply_to(&mut gfx.frame, |s| s.lod = LodSettings { r_full });
+    }
+
     /// What [`build_gfx`] builds the run's GPU objects from, read from the run and the device.
     fn gfx_plan(&self, gpu: &Gpu) -> GfxPlan {
-        let output = self.args.output_size(gpu.size);
+        self.gfx_plan_for(gpu.surface_format, gpu.size)
+    }
+
+    /// Pure-CPU [`GfxPlan`] construction for `(format, surface_size)` from the run's live
+    /// [`svet_render::RenderSettings`], shared by [`Run::gfx_plan`] and CPU tests.
+    pub(crate) fn gfx_plan_for(&self, format: wgpu::TextureFormat, size: [u32; 2]) -> GfxPlan {
+        let settings = self.live_settings();
+        let output = self.args.output_size(size);
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         let streamed = self.stream.is_some();
         let mirror = if streamed {
             GpuWorldConfig {
-                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-                sync_budget_time: self.args.sync_time,
-                record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
+                sync_budget_bytes: settings.build.sync_budget_bytes,
+                sync_budget_time: settings.build.sync_budget_time,
+                record_chunks: settings.build.record_chunks,
+                light_samples: settings.build.light_samples,
+                light_chunk_cap: settings.build.light_chunk_cap,
+                light_sync_samples: settings.build.light_sync_samples,
                 ..GpuWorldConfig::new(MirrorWindow::Follow {
                     side: crate::window_side(self.args.residency),
                 })
             }
         } else {
-            GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
+            GpuWorldConfig {
+                sync_budget_bytes: settings.build.sync_budget_bytes,
+                light_samples: settings.build.light_samples,
+                light_chunk_cap: settings.build.light_chunk_cap,
+                light_sync_samples: settings.build.light_sync_samples,
+                ..GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
+            }
         };
         GfxPlan {
-            format: gpu.surface_format,
+            format,
             output,
             internal: scale.internal(output),
             scale,
             kind,
-            probe_spacing: self.args.light.probe_spacing,
-            lighting: self.modes.lighting,
-            lod: streamed.then_some(LodSettings {
-                r_full: self.args.residency.r_full,
-            }),
+            probe_spacing: settings.probe_spacing,
+            lighting: settings.lighting,
+            mark_colors: settings.mark_colors,
+            lod: streamed.then_some(settings.lod),
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
             water_reflection: self.modes.water_reflection,
+            aerial: self.modes.aerial,
+            volumetrics: self.modes.volumetrics,
             threads: self.args.thread_plan(),
         }
     }

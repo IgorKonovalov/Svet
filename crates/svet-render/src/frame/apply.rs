@@ -40,6 +40,7 @@ impl Frame {
             bloom_strength: self.up.bloom_knobs.strength,
             aerial: self.sky.aerial,
             water_reflection: self.state.water_reflection,
+            volumetrics: self.media.quality,
         }
     }
 
@@ -129,6 +130,9 @@ impl Frame {
         }
         if any("water_reflection") {
             self.set_water_reflection(s.water_reflection);
+        }
+        if any("volumetrics") {
+            self.set_volumetrics(s.volumetrics);
         }
         if any("bake.") {
             let b = s.bake;

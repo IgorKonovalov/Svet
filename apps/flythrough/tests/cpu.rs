@@ -36,6 +36,8 @@ mod queue_line;
 mod replay;
 #[path = "cpu/rules.rs"]
 mod rules;
+#[path = "cpu/settings_file.rs"]
+mod settings_file;
 #[path = "cpu/showcase.rs"]
 mod showcase;
 #[path = "cpu/structures.rs"]

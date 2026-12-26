@@ -56,6 +56,8 @@ fn a_replayed_placement_is_one_op() {
         prefab: id,
         origin: VoxelCoord([128, 5, 6]),
         rot: Rot::IDENTITY,
+        policy: StampPolicy::Overwrite,
+        region: None,
     });
     let report = server.tick();
     assert_eq!((report.applied, report.refused), (1, 0));

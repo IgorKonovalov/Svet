@@ -87,16 +87,6 @@ fn lut_of(
     })
 }
 
-/// Quarter-res target dimensions for the near volumetric shaft pass (`sky_shaft` in
-/// `sky_aerial.wgsl`, Plan 0155 Phase 3): `ceil(internal / 4)`, capped at `480 x 270`
-/// (`<= 1.04 MB` Rgba16Float).
-fn shaft_size(internal: [u32; 2]) -> [u32; 2] {
-    [
-        internal[0].div_ceil(4).clamp(1, 480),
-        internal[1].div_ceil(4).clamp(1, 270),
-    ]
-}
-
 /// The LUTs at their sizes, allocated at the first [`Frame::set_sky`] with a sky.
 pub(super) struct SkyLuts {
     pub(super) transmittance: wgpu::Texture,
@@ -104,8 +94,6 @@ pub(super) struct SkyLuts {
     pub(super) view: wgpu::Texture,
     /// The aerial-perspective volume, [`AERIAL_XY`] by [`AERIAL_XY`] froxels by as many slices.
     pub(super) aerial: wgpu::Texture,
-    /// Quarter-res near 3D-shadowed volumetric shafts (Plan 0155 Phase 3).
-    pub(super) shaft: wgpu::Texture,
 }
 
 impl SkyLuts {
@@ -115,7 +103,6 @@ impl SkyLuts {
             &self.multiscatter,
             &self.view,
             &self.aerial,
-            &self.shaft,
         ]
         .iter()
         .map(|t| {
@@ -158,7 +145,7 @@ pub(super) struct SkyState {
     /// The aerial perspective ([`crate::RenderSettings::aerial`]).
     pub(super) aerial: bool,
     /// The brute-force hook's per-pixel target ([`Frame::set_aerial_brute_force`]).
-    brute: Option<wgpu::Texture>,
+    pub(super) brute: Option<wgpu::Texture>,
 }
 
 impl SkyState {
@@ -202,25 +189,6 @@ impl SkyState {
             (Some(b), _) => b,
             (None, Some(l)) => &l.aerial,
             (None, None) => &self.placeholder,
-        }
-    }
-
-    /// The texture the composite binds at 16: the quarter-res near shaft target, or the
-    /// placeholder.
-    pub(super) fn bound_shaft(&self) -> &wgpu::Texture {
-        match &self.luts {
-            Some(l) => &l.shaft,
-            None => &self.placeholder,
-        }
-    }
-
-    /// Resizes the quarter-res shaft target when internal render dimensions change.
-    pub(super) fn resize_shaft(&mut self, device: &wgpu::Device, internal: [u32; 2]) {
-        if let Some(l) = &mut self.luts {
-            let want = shaft_size(internal);
-            if [l.shaft.width(), l.shaft.height()] != want {
-                l.shaft = lut(device, "sky shaft", want);
-            }
         }
     }
 
@@ -421,10 +389,11 @@ impl SkyState {
             if i < 2 && !rebuild {
                 continue;
             }
+            let w = sizes[i].map(|n| n.div_ceil(WORKGROUP));
             slot.push(Dispatch {
                 pipeline: &p.pipes[i],
                 groups: [Some(&groups[i]), None, None, None],
-                workgroups: sizes[i].map(|n| n.div_ceil(WORKGROUP)),
+                workgroups: [w[0], w[1], 1],
                 indirect: None,
             });
         }
@@ -438,7 +407,6 @@ impl Frame {
     /// LUTs; an atmosphere that differs from the last rebuilds the transmittance LUT on the
     /// next encode.
     pub fn set_sky(&mut self, sky: Option<Sky>) {
-        let internal = self.internal_size();
         let s = &mut self.sky;
         if let Some(new) = &sky {
             if s.luts.is_none() {
@@ -451,7 +419,6 @@ impl Frame {
                         "sky aerial",
                         [AERIAL_XY * AERIAL_XY, AERIAL_XY],
                     ),
-                    shaft: lut(&self.device, "sky shaft", shaft_size(internal)),
                 });
                 s.dirty.store(true, Ordering::Relaxed);
             }
@@ -486,13 +453,13 @@ impl Frame {
     }
 
     /// The sky's bind groups at a frame over voxels `voxel_size` metres on an edge, its view 0
-    /// at world z `camera_z`: the LUT passes' ([`SkyState::prepare`]), the aerial pass's, and
-    /// the quarter-res near shaft pass's on `hit_pos`; `None` with no sky.
+    /// at world z `camera_z`: the LUT passes' ([`SkyState::prepare`]) and the aerial pass's on
+    /// `hit_pos`; `None` with no sky.
     pub(super) fn sky_binds(
         &self,
         [camera_z, voxel_size]: [f32; 2],
         hit_pos: &wgpu::Texture,
-    ) -> Option<([wgpu::BindGroup; 4], wgpu::BindGroup, wgpu::BindGroup)> {
+    ) -> Option<([wgpu::BindGroup; 4], wgpu::BindGroup)> {
         let s = &self.sky;
         let luts = s.prepare(
             &self.device,
@@ -506,43 +473,27 @@ impl Frame {
         let aerial = self.binds.io(
             &self.device,
             self.pipes.layout(P_SKY_AERIAL),
-            &[Res::Tex(ms), Res::Tex(s.bound_aerial()), Res::Tex(hit_pos)],
+            &[
+                Res::Tex(ms),
+                Res::Tex(s.bound_aerial()),
+                Res::Tex(hit_pos),
+                Res::Buf(&s.irradiance),
+            ],
         );
-        let shaft = self.binds.io(
-            &self.device,
-            self.pipes.layout(P_SKY_AERIAL),
-            &[Res::Tex(ms), Res::Tex(&sky_luts.shaft), Res::Tex(hit_pos)],
-        );
-        Some((luts, aerial, shaft))
+        Some((luts, aerial))
     }
 
-    /// The near shaft pass index for the active profile (`Portable`: 6 steps, `Floor`: 10 steps,
-    /// `Rich`: 18 steps; +0 knobs).
-    fn shaft_pass(&self) -> usize {
-        if self.light_cap() <= 4
-            && !self.state.lighting.lamp_bounce
-            && self.up.bloom_knobs.levels == 0
-        {
-            P_SKY_SHAFT_PORTABLE
-        } else if self.up.bloom_knobs.levels >= 5 {
-            P_SKY_SHAFT_RICH
-        } else {
-            P_SKY_SHAFT_FLOOR
-        }
-    }
-
-    /// The LUT passes' dispatches ([`SkyState::dispatches`]) and the aerial/shaft passes', on
-    /// `binds` ([`Frame::sky_binds`]): the volume's plus quarter-res shafts with the aerial
-    /// perspective on, or the brute-force pass's over the internal size under the hook; empty
-    /// with no sky.
+    /// The LUT passes' dispatches ([`SkyState::dispatches`]) and the aerial pass's, on
+    /// `binds` ([`Frame::sky_binds`]): the `32^3` volume with the aerial perspective on, or
+    /// the brute-force pass's over the internal size under the hook; empty with no sky.
     pub(super) fn sky_dispatches<'a>(
         &'a self,
         world: &'a wgpu::BindGroup,
-        binds: Option<&'a ([wgpu::BindGroup; 4], wgpu::BindGroup, wgpu::BindGroup)>,
+        binds: Option<&'a ([wgpu::BindGroup; 4], wgpu::BindGroup)>,
     ) -> ([Dispatches<'a>; 4], Dispatches<'a>) {
         let luts = self.sky.dispatches(&self.device, binds.map(|b| &b.0));
         let mut aerial = Dispatches::default();
-        if let Some((_, aerial_bind, shaft_bind)) = binds
+        if let Some((_, aerial_bind)) = binds
             && self.sky.aerial
         {
             match self.sky.brute {
@@ -565,17 +516,6 @@ impl Frame {
                         2,
                         [AERIAL_XY; 2].map(|n| n.div_ceil(WORKGROUP)),
                     ));
-                    if let Some(sl) = &self.sky.luts {
-                        let s_pipe = self.pipes.pipeline(&self.device, self.shaft_pass());
-                        let s_size = [sl.shaft.width(), sl.shaft.height()];
-                        aerial.push(frame_pass(
-                            world,
-                            s_pipe,
-                            shaft_bind,
-                            2,
-                            s_size.map(|n| n.div_ceil(WORKGROUP)),
-                        ));
-                    }
                 }
             }
         }

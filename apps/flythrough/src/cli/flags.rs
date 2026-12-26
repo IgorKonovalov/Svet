@@ -32,12 +32,15 @@ pub(crate) struct Given {
     pub(crate) outdoor: bool,
     pub(crate) ruins: bool,
     pub(crate) beach: bool,
+    pub(crate) mountains: bool,
+    pub(crate) notre_dame: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
     /// `--shot NAME`, resolved once the source is known.
     pub(crate) shot: Option<String>,
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
+    pub(crate) residency: bool,
     pub(crate) path_mode: bool,
     pub(crate) far_normal: Option<[f32; 2]>,
     /// `--far-field on|off`; without it the profile's, on a source with a coarse path.
@@ -227,6 +230,7 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "the streamed radii in chunks",
             |p: &mut Parsing, v| {
                 p.args.residency = super::parse::parse_residency(v.text)?;
+                p.given.residency = true;
                 Ok(())
             },
         ),
@@ -378,7 +382,9 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook|facade|cliff",
+             lake|canyon|overlook|facade|cliff, the beach's shore|lagoon|reef|overlook, the \
+             mountains' lake|ridge|valley, or notre-dame's \
+             parvis|quai|skyline|nave|crossing|tribune|towers",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());
                 Ok(())
@@ -396,11 +402,9 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::switch(
-            &["--walk"],
-            "start in walk mode (on a bounded world)",
-            |p: &mut Parsing| p.args.walk = true,
-        ),
+        Flag::switch(&["--walk"], "start in walk mode", |p: &mut Parsing| {
+            p.args.walk = true
+        }),
         Flag::value(
             &["--glide"],
             "V",
@@ -604,6 +608,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             "adapt like an eye, or a fixed exposure",
             |p: &mut Parsing, v| {
                 p.args.light.exposure = super::parse::parse_exposure(v.text)?;
+                p.args.extra.auto_base = None;
                 p.given.exposure = true;
                 Ok(())
             },

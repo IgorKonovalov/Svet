@@ -218,6 +218,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), hit_info);
     // The emissive irradiance in rgb; the direct part in rgb, its luminance in a.
     var sample = textureLoad(irradiance_in, px, 0);
+    // Downward RGB Beer-Lambert sky transmittance through the water column above a near
+    // underwater cube face (`shade.wgsl` writes it into unused `irradiance_in.rgb`, Plan 0166).
+    let has_water_sky_tr = rec.under_liquid
+        && (params.lighting2 & LIGHTING2_LIQUID) != 0u
+        && reads_store(rec)
+        && sky_on()
+        && (params.flags & FLAG_CUTAWAY) == 0u
+        && view_mode() != VIEW_STEPS;
+    let water_sky_tr = select(
+        vec3<f32>(1.0),
+        clamp(sample.xyz, vec3<f32>(0.0), vec3<f32>(1.0)),
+        has_water_sky_tr,
+    );
     var direct = textureLoad(direct_in, px, 0);
     // This frame's sky visibility sample, where the light pass cast the sky rays.
     let vis = textureLoad(vis_in, px, 0);
@@ -374,7 +387,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
             var sky_term = vec3<f32>(0.0);
             if (no_ray) {
-                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, nr_tint, rec, nr_nf);
+                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, nr_tint, rec, nr_nf)
+                    * water_sky_tr;
             }
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
@@ -601,7 +615,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // normal-weighted irradiance averages cleanly with `h_accum` across 8-phase jitter at
         // rest and matches near stored pixels across the dissolve band (Plan 0153 Phase 3).
         let far_nf = shadow_normal_of(rec, pixel_ray(gid.xy).d);
-        let fs = far_sky_horizon(rec.p, rec.n, far_nf, rec.level);
+        let fs = far_sky_horizon(rec.p, rec.n, far_nf, rec.level, rec.t);
         let t_far = fs * sky_open_by_normal_in(sky_e, rec.n) * exposure_now();
         let far_sky_share = select(1.0, wr, ramp.sky);
         let far_acc = ramp_store + t_far * far_sky_share;
@@ -621,6 +635,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (pair_reset && estimate < 0.0) {
             estimate = column_estimate(rec.p, lift_n);
         }
+        if (pair_reset && has_water_sky_tr) {
+            estimate *= luminance(water_sky_tr);
+        }
         pair = pair_step(vis.x, hp, accepted, estimate, seed_age);
         if (rec_face && sky_on() && dig_ring_held(hist)) {
             // A stale ring face under the dig hold: its record's estimate at the cap, so the term
@@ -634,7 +651,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         pair = vec4<f32>(fx.x, pair.y, fx.x, fx.y);
     }
     if (no_ray) {
-        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, nr_tint, rec, nr_nf);
+        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, nr_tint, rec, nr_nf)
+            * water_sky_tr;
         let cur_acc = accum.xyz + t_nr * exposure_now();
         let fading = pair.w > seed.w + 0.5 || hp.w > seed.w + 0.5;
         let em_chg = (params.lighting & LIGHTING_EMISSION_CHANGED) != 0u;
@@ -663,7 +681,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // term's form with the pair's mean as the face's own visibility, carried by the stored
         // part as the baked term is. With the filter off the composite adds `sky_pair_term`
         // from the pair, so the stored part carries the difference.
-        let t_baked = sky_baked_term(store_head(), rec_voxel, rec_dir, pair.x, rec_tint, rec, rec_nf) * exposure_now();
+        let t_baked = sky_baked_term(store_head(), rec_voxel, rec_dir, pair.x, rec_tint, rec, rec_nf)
+            * water_sky_tr
+            * exposure_now();
         if ((params.lighting & LIGHTING_FILTER_OFF) != 0u) {
             accum = vec4<f32>(max(accum.xyz + t_baked - t_sky, vec3<f32>(0.0)), accum.w);
         } else {

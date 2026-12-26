@@ -1,8 +1,8 @@
 # ADR-0133: Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters
 
-> **Status:** proposed
-> **Date:** 2026-12-20
-> **Related plan(s):** [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md)
+> **Status:** accepted
+> **Date:** 2026-12-26
+> **Related plan(s):** [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md)
 
 ## Context
 
@@ -57,4 +57,8 @@ Write animated smoke and fire into the brick map as translucent/emissive materia
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+**2026-12-26 ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), commits `c2b49862` / `4bc85e18`):**
+- **Shader & compile split:** Walk-free `froxel_depth` (writing `(tile_max_t_m, prev_tile_max_t_m)`) and `froxel_integrate` live in `froxel_integrate.wgsl` (`&[COMMON_WGSL, FROXEL_INTEGRATE_WGSL]`) so only `froxel_scatter` (`froxel.wgsl`) compiles `walk.wgsl` + `sky_atmosphere.wgsl` (lavapipe `gpu_media` `6.46–6.97 s`). Inside `froxel_scatter`, direct sun (`ADR-0121` glass `T(L)`) and `ADR-0044` analytic lights share one runtime-bounded `while` loop with a single `froxel_shadow_march` call site to avoid 17x driver loop unrolling (`42.5 s -> 1.94 s` cold RTX compile).
+- **Far `sky_aerial` sun filter (`> 96 m`):** To eliminate `32 x 32` sunset haze block swimming past the `96 m` froxel far plane while holding `SAMPLED_TEXTURES_NEEDED == 20`, `sky_aerial.wgsl` hoists `aerial_cell_max_hit_km` outside the 32-slice loop and filters `far_sun_vis_with_wall` (`1.22 km` reach) over distance-tiered `16/4/1`-rooks `2.3`-cell tent footprints, cutting `gpu:sky aerial` from `5.95 ms` to `1.62 ms` (`castle`) and `8.17 ms` to `1.97–2.20 ms` (`ruins`). `SkyLuts::shaft`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, `mist_light` and `wide_open_air` left the tree (`0` matches in `crates/`).
+- **Measured RTX 3080 Laptop 1080p budgets (2-pair ABBA, `1920x1080` from `960x540` FSR 2 scale 2, `A = --volumetrics off` vs `B = profile default`):** Lazy 3D target allocation (`+0 B` at `Off` or dry sky-off views without media) measures exact **`+13.57 MiB`** (`+14,232,640 B`) on `Floor` (`Medium`, `128x72x64`) and **`+30.54 MiB`** (`+32,019,520 B`) on `Rich` (`High`, `192x108x64`). Combined froxel passes (`depth + scatter + integrate`) read **`0.38–0.73 ms` (`Floor`) / `0.52–1.25 ms` (`Rich`)** on indoor/cave scenes (`cave` `0.376 / 0.517 ms`, `castle nave` `0.734 / 1.251 ms`, met `<= 0.85 / 1.65 ms`) and **`1.41–1.45 ms` (`Floor`) / `2.33–2.51 ms` (`Rich`)** on open-air low-sun canyon/canopy scenes (`forest 08:00` `1.407 / 2.511 ms`, `ruins lake 07:30` `1.448 / 2.332 ms`, met `<= 1.50 / 2.60 ms`), keeping total GPU frame time at **`4.60–12.96 ms <= 16.6 ms`** across all 8 cells (far-slice `[24 m, 96 m]` open-air shadow amortization parked in `docs/backlog/performance-and-frame.md`).
+- **Scope split:** Planck blackbody thermal fire plumes, ceiling smoke deflection, coupled flickering thermal lights and `svet-editor` media placement ship in [Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md).

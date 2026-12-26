@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flythrough::cave::CaveSource;
-use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic};
+use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic, MAX_DETACH_CELLS};
 use flythrough::{LogicChoice, Mode as Replay, cave_materials, replay_file_with};
 use svet_net::{Client, Event, Logic, Server, mem_pair};
 use svet_world::*;
@@ -138,6 +138,7 @@ impl svet_net::Host for Answers {
                 changed_from: vec![(3, 1)],
                 touched: Vec::new(),
                 aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
+                skipped: 0,
             }),
         })
     }
@@ -308,4 +309,105 @@ fn a_beach_dig_floods_at_sea_level_identically_natively_and_as_a_component() {
             "beach pit voxel z={z} above SEA_LEVEL_Z must remain AIR"
         );
     }
+}
+
+/// An unsupported region larger than `MAX_DETACH_CELLS` emits `Op::Remove` (matching native
+/// `DigLogic`) through the Wasm component instead of spawning an oversized rigid body.
+#[test]
+fn the_component_falls_back_to_remove_for_an_oversized_unsupported_region() {
+    #[derive(Default)]
+    struct OversizedHost {
+        ops: Vec<Op>,
+    }
+
+    impl svet_net::Host for OversizedHost {
+        fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
+            let res = match &op {
+                Op::Remove { .. } => OpResult::Remove(RemoveResult::default()),
+                Op::Detach { .. } => OpResult::Detach(DetachResult::default()),
+                _ => OpResult::Edit(EditResult {
+                    changed_from: vec![(3, 1)],
+                    touched: Vec::new(),
+                    aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
+                    skipped: 0,
+                }),
+            };
+            self.ops.push(op);
+            Ok(res)
+        }
+
+        fn material_at(&self, _v: VoxelCoord) -> Option<MaterialId> {
+            None
+        }
+
+        fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
+            None
+        }
+
+        fn count_in_box(&self, _lo: VoxelCoord, _hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
+            Vec::new()
+        }
+
+        fn unsupported(&self, _changed: &[CellCoord]) -> Vec<Region> {
+            let n = MAX_DETACH_CELLS + 1;
+            let cells = (0..n).map(|i| CellCoord([i as i32, 0, 1])).collect();
+            vec![Region {
+                cells,
+                counts: vec![(3, (n as u32) * 512)],
+                aabb: (
+                    VoxelCoord([0, 0, 8]),
+                    VoxelCoord([(n as i32) * 8 - 1, 7, 15]),
+                ),
+            }]
+        }
+    }
+
+    let dig = DigInput::Dig {
+        origin: Fixed3([0; 3]),
+        dir: [256, 0, 0],
+        radius: FIXED_ONE,
+    };
+    let input = svet_net::ClientInput {
+        client: 0,
+        bytes: dig.encode(),
+    };
+
+    let run = |mut logic: Box<dyn Logic>| -> (Vec<Op>, Vec<String>) {
+        let mut host = OversizedHost::default();
+        logic.init(&mut host, 0);
+        assert_eq!(logic.take_error(), None);
+        let out = logic.tick(&mut host, 0, std::slice::from_ref(&input));
+        assert_eq!(logic.take_error(), None, "the logic trapped");
+        let lines = String::from_utf8(out.broadcast)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
+        (host.ops, lines)
+    };
+
+    let (native_ops, native_lines) = run(Box::<DigLogic>::default());
+    let (wasm_ops, wasm_lines) = run(component());
+
+    assert_eq!(wasm_ops, native_ops);
+    assert_eq!(wasm_lines, native_lines);
+    assert!(
+        matches!(
+            wasm_ops.as_slice(),
+            [Op::Edit(_), Op::Remove { cells, .. }] if cells.len() == MAX_DETACH_CELLS + 1
+        ),
+        "expected carve followed by (MAX_DETACH_CELLS + 1)-cell Op::Remove, got {wasm_ops:?}"
+    );
+    assert_eq!(
+        wasm_lines,
+        [
+            "op 0 carved".to_owned(),
+            format!(
+                "region {} 3:{}",
+                MAX_DETACH_CELLS + 1,
+                (MAX_DETACH_CELLS + 1) * 512
+            ),
+            "op 1 removed".to_owned(),
+        ]
+    );
 }

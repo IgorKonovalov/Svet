@@ -352,3 +352,373 @@ fn a_dig_to_the_sky_the_step_after_the_rule_was_read_relists_the_cave() {
         assert!(!q.q().zeroed(ChunkCoord(c)), "{c:?} still zeroed");
     }
 }
+
+const CORPSE_W: u32 = 192;
+const CORPSE_H: u32 = 108;
+const CORPSE_SUN: [f32; 3] = [-0.350_823_2, -0.551_293_6, 0.757_778_1];
+const HIT_FOUND: u16 = 1;
+const HIT_ENTITY: u16 = 32;
+
+fn assert_corpse_golden(name: &str, rgba: &[u8]) {
+    let path = support::golden_path(name);
+    if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
+        support::write_png(&path, rgba, CORPSE_W, CORPSE_H);
+        println!("blessed {path:?}");
+        return;
+    }
+    let (golden, w, h) = support::read_png(&path);
+    assert_eq!((w, h), (CORPSE_W, CORPSE_H));
+    let f = support::fraction_differing(rgba, &golden, 2);
+    println!(
+        "{name}: {:.4} % of pixels differ by more than 2/255",
+        f * 100.0
+    );
+    assert!(f <= 0.001, "{name}: {:.4} % of pixels differ", f * 100.0);
+}
+
+struct CorpseRig {
+    device: svet_render::wgpu::Device,
+    queue: svet_render::wgpu::Queue,
+    writer: svet_world::WorldWriter,
+    world: std::sync::Arc<svet_world::World>,
+    gpu: svet_render::GpuWorld,
+    frame: svet_render::Frame,
+    walkers: flythrough::entities::Walkers,
+    camera: svet_render::Camera,
+    floor_mat: svet_world::MaterialId,
+}
+
+impl CorpseRig {
+    fn new() -> Option<Self> {
+        use std::path::Path;
+        use std::sync::Arc;
+
+        use flythrough::entities::{Walkers, library};
+        use flythrough::showcase_materials;
+        use flythrough::viewer::Viewer;
+        use svet_render::exposure::Exposure;
+        use svet_render::settings::{EntitySunShadow, LightHooks, Lighting};
+        use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
+        use svet_render::test_support::FrameSetters;
+        use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, MirrorWindow};
+        use svet_world::{AIR, ChunkExtent, FnSource, VoxelCoord, World};
+
+        let (device, queue) = support::software_device(64 << 20)?;
+        let table = library::with_entity_materials(&showcase_materials());
+        let floor_mat = flythrough::viewer::material(&table, "rubble").expect("rubble row");
+        let floor = FnSource(|p: [i32; 3]| if p[2] < 2 { floor_mat } else { AIR });
+        let extent = ChunkExtent::new([0, 0, 0], [3, 2, 1]);
+        let (writer, _residency) = World::generate(extent, &floor, &table).into_writer();
+        let world = Arc::clone(writer.world());
+
+        let base_cfg = GpuWorldConfig::new(MirrorWindow::Fixed(extent));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                budget_bytes: 64 << 20,
+                sync_budget_bytes: 1,
+                ..base_cfg
+            },
+        );
+        gpu.set_focus(VoxelCoord([0, 0, 0]));
+        while gpu.pending_chunks() > 0 || gpu.mirrored_chunks() < 6 {
+            support::sync_now(&mut gpu, &world).expect("initial floor syncs");
+        }
+
+        let mut frame = Frame::new(&device, &queue, CORPSE_W, CORPSE_H);
+        frame.set_dt(1.0 / 60.0);
+        frame.set_lighting(Lighting {
+            lamp: false,
+            lamp_bounce: false,
+            filter: false,
+            entity_sun_shadow: EntitySunShadow::Hard,
+            exposure: Exposure::Manual(1.5),
+            ..support::lights::box_lighting()
+        });
+        frame.light_mut().set_light_hooks(LightHooks {
+            key_no_jitter: true,
+            sky_rays_off: true,
+            ..Default::default()
+        });
+        let body = |direction, illuminance| Body {
+            direction,
+            illuminance,
+            angular_radius: SUN_ANGULAR_RADIUS,
+        };
+        frame.set_sky(Some(Sky {
+            altitude_zero_z: 2.0,
+            ..Sky::new(body(CORPSE_SUN, [1.2; 3]), body([0.0, 0.0, -1.0], [0.0; 3]))
+        }));
+
+        let rig_path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/spider/spider.rig");
+        let mut viewer = Viewer::open(&rig_path, Some("death".into())).expect("spider.rig opens");
+        assert_eq!(viewer.build_pending(&table), None, "spider.rig builds");
+        let mut walkers = Walkers::default().with_viewer(Some(viewer));
+        let feet = [96.0, 68.0, 2.0];
+        let camera = Camera {
+            position: [84.0, 26.0, 34.0].into(),
+            yaw: 1.29,
+            pitch: -0.56,
+            vfov: 1.0,
+        };
+        let id = walkers
+            .place_selected(&table, feet, camera.position.to_array())
+            .expect("spider places");
+        walkers.placed[0].mover = None;
+        walkers.step(2.0);
+        assert_eq!(walkers.select_variant("dead").as_deref(), Ok("dead"));
+        assert_eq!(walkers.set.variant(id), Some(2));
+
+        Some(Self {
+            device,
+            queue,
+            writer,
+            world,
+            gpu,
+            frame,
+            walkers,
+            camera,
+            floor_mat,
+        })
+    }
+
+    fn render_step(
+        &mut self,
+        do_sync: bool,
+    ) -> (Option<svet_render::SyncStats>, Vec<[u16; 4]>, Vec<[f32; 4]>) {
+        let mut enc = self
+            .device
+            .create_command_encoder(&svet_render::wgpu::CommandEncoderDescriptor::default());
+        let st = if do_sync {
+            Some(self.gpu.sync(&self.world, &mut enc).expect("sync fits"))
+        } else {
+            None
+        };
+        self.walkers
+            .retire_synced_stamps(|c| self.gpu.is_pending(c));
+        flythrough::entities::feed(
+            &mut self.walkers,
+            &self.world,
+            self.camera.position.to_array(),
+            &mut self.frame,
+        );
+        self.frame.advance();
+        let params = self.frame.params(
+            &self.gpu,
+            &self.camera,
+            &svet_render::LightSettings::default(),
+        );
+        self.frame.encode(&mut enc, &self.gpu, &params, None);
+        self.queue.submit([enc.finish()]);
+        let info = svet_render::debug::read_rgba16u(
+            &self.device,
+            &self.queue,
+            svet_render::debug::hit_records(&self.frame),
+        );
+        let pos = svet_render::debug::read_rgba32f(
+            &self.device,
+            &self.queue,
+            svet_render::debug::hit_positions(&self.frame),
+        );
+        (st, info, pos)
+    }
+}
+
+/// Interior 4-connected pixel of `entity_px` nearest its 2D screen centroid.
+fn interior_torso_pixel(info: &[[u16; 4]], entity_px: &[usize]) -> usize {
+    let w_usize = CORPSE_W as usize;
+    let (sum_x, sum_y) = entity_px.iter().fold((0usize, 0usize), |(sx, sy), &i| {
+        (sx + (i % w_usize), sy + (i / w_usize))
+    });
+    let cx = sum_x as f32 / entity_px.len() as f32;
+    let cy = sum_y as f32 / entity_px.len() as f32;
+    let is_ent = |i: usize| (info[i][3] & (HIT_FOUND | HIT_ENTITY)) == (HIT_FOUND | HIT_ENTITY);
+    *entity_px
+        .iter()
+        .filter(|&&i| {
+            let (x, y) = (i % w_usize, i / w_usize);
+            x > 0
+                && x + 1 < w_usize
+                && y > 0
+                && y + 1 < CORPSE_H as usize
+                && is_ent(i - 1)
+                && is_ent(i + 1)
+                && is_ent(i - w_usize)
+                && is_ent(i + w_usize)
+        })
+        .min_by(|&&a, &&b| {
+            let da = ((a % w_usize) as f32 - cx).hypot((a / w_usize) as f32 - cy);
+            let db = ((b % w_usize) as f32 - cx).hypot((b / w_usize) as f32 - cy);
+            da.total_cmp(&db)
+        })
+        .expect("spider has interior torso pixels")
+}
+
+/// Plan 0192 Phase 2 done-when on the software adapter (ADR-0069):
+/// 1. Live `spider.rig` at end of `death` (`tick = 36`) in `dead` variant transitions through
+///    `Walkers::{prepare_world_stamp, commit_world_stamp, note_stamp_applied, retire_synced_stamps}`
+///    with zero 1-frame vanish (both before tick apply and across a `sync_budget_bytes = 1`
+///    deferred `GpuWorld::sync` frame) and zero 1-frame double-draw on the exact chunk-sync frame;
+/// 2. Stamped corpse pixels flip from `HIT_FOUND | HIT_ENTITY` to `HIT_FOUND` (`!HIT_ENTITY`) with
+///    world-hit distance parity;
+/// 3. Matches `spider_corpse.png` (`spider_corpse_golden`);
+/// 4. Subsequent sphere carve digs cleanly through the stamped corpse voxels into the floor behind.
+#[test]
+fn spider_corpse_golden() {
+    use svet_world::{EditOp, FIXED_ONE, Fixed3, Rot, StampPolicy};
+
+    let Some(mut rig) = CorpseRig::new() else {
+        return;
+    };
+
+    // Frame 0: live `dead` spider entity before world-stamp handoff.
+    rig.frame.reset_history();
+    let (_, info0, pos0) = rig.render_step(false);
+    assert_eq!(rig.frame.entity_mirror().entities_drawn(), 1);
+    let entity_px0: Vec<usize> = info0
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            ((r[3] & (HIT_FOUND | HIT_ENTITY)) == (HIT_FOUND | HIT_ENTITY)).then_some(i)
+        })
+        .collect();
+    assert!(
+        entity_px0.len() >= 150,
+        "live dead spider covers >= 150 pixels, got {}",
+        entity_px0.len()
+    );
+    let torso_px = interior_torso_pixel(&info0, &entity_px0);
+    let t_live = pos0[torso_px][3];
+    let hit_pt = [pos0[torso_px][0], pos0[torso_px][1], pos0[torso_px][2]];
+
+    // Frame 1 (pre-tick hold): `commit_world_stamp` removes from `placed` before server tick
+    // applies the stamp (`touched == None`); entity stays drawn with zero 1-frame vanish.
+    let (k, _, baked) = rig.walkers.prepare_world_stamp().expect("bakes");
+    rig.walkers.commit_world_stamp(k, 7);
+    assert!(rig.walkers.placed.is_empty());
+    assert_eq!(rig.walkers.stamping.len(), 1);
+    let (_, info1, pos1) = rig.render_step(true);
+    assert_eq!(
+        rig.frame.entity_mirror().entities_drawn(),
+        1,
+        "entity must stay drawn before stamp op applies"
+    );
+    assert_eq!(
+        info1[torso_px][3] & (HIT_FOUND | HIT_ENTITY),
+        HIT_FOUND | HIT_ENTITY
+    );
+    assert!((pos1[torso_px][3] - t_live).abs() < 1e-4);
+
+    // Frame 2 (deferred `GpuWorld::sync` hold): apply a 1-voxel floor edit in focus chunk [0,0,0]
+    // (behind the camera) plus the spider `IntoAir` stamp in chunk [1,1,0]. With
+    // `sync_budget_bytes = 1`, `GpuWorld::sync` uploads [0,0,0] and keeps [1,1,0] pending, so the
+    // frozen entity stays drawn (zero vanish!).
+    rig.writer
+        .apply(&EditOp::box_(
+            Fixed3([2 * FIXED_ONE, 2 * FIXED_ONE, FIXED_ONE]),
+            Fixed3([3 * FIXED_ONE, 3 * FIXED_ONE, 2 * FIXED_ONE]),
+            Mode::Fill(rig.floor_mat),
+        ))
+        .unwrap();
+    let stamp_res = rig
+        .writer
+        .stamp_with(
+            &baked.prefab,
+            baked.origin,
+            Rot::IDENTITY,
+            StampPolicy::IntoAir,
+            None,
+        )
+        .unwrap();
+    assert!(
+        stamp_res.skipped > 0,
+        "collapsed spider legs touching z < 2 floor skip rock: {stamp_res:?}"
+    );
+    let spider_chunk = ChunkCoord([1, 1, 0]);
+    assert!(stamp_res.touched.contains(&spider_chunk));
+    assert!(rig.walkers.note_stamp_applied(7, stamp_res.touched.clone()));
+    assert!(
+        rig.walkers.set.is_empty(),
+        "authoritative CPU EntitySet drops the entity on the apply tick"
+    );
+
+    let (st2, info2, pos2) = rig.render_step(true);
+    let st2 = st2.unwrap();
+    assert!(
+        st2.pending_chunks >= 1 && rig.gpu.is_pending(spider_chunk),
+        "spider chunk must remain pending on Frame 2: {st2:?}"
+    );
+    assert_eq!(
+        rig.frame.entity_mirror().entities_drawn(),
+        1,
+        "frozen entity must remain drawn while its stamped chunk is pending in GpuWorld"
+    );
+    assert_eq!(
+        info2[torso_px][3] & (HIT_FOUND | HIT_ENTITY),
+        HIT_FOUND | HIT_ENTITY,
+        "zero 1-frame vanish while chunk upload is deferred"
+    );
+    assert!((pos2[torso_px][3] - t_live).abs() < 1e-4);
+
+    // Frame 3 (exact sync commit handoff): drain up to the last pending touched chunk, then upload
+    // it on Frame 3 so the entity retires in the exact same submission (zero 1-frame double-draw!).
+    while stamp_res
+        .touched
+        .iter()
+        .filter(|&&c| rig.gpu.is_pending(c))
+        .count()
+        > 1
+    {
+        support::sync_now(&mut rig.gpu, &rig.world).unwrap();
+    }
+    rig.frame.reset_history();
+    let (_, info3, pos3) = rig.render_step(true);
+    assert!(
+        stamp_res.touched.iter().all(|&c| !rig.gpu.is_pending(c)),
+        "all stamped chunks committed on Frame 3"
+    );
+    assert!(rig.walkers.stamping.is_empty());
+    assert_eq!(
+        rig.frame.entity_mirror().entities_drawn(),
+        0,
+        "zero 1-frame double-draw: entity retires on the exact chunk-sync frame"
+    );
+    assert!(
+        info3.iter().all(|r| (r[3] & HIT_ENTITY) == 0),
+        "no pixel may carry HIT_ENTITY once synced"
+    );
+    assert_eq!(info3[torso_px][3] & (HIT_FOUND | HIT_ENTITY), HIT_FOUND);
+    let t_world = pos3[torso_px][3];
+    assert!(
+        (t_world - t_live).abs() <= 1.25,
+        "stamped world corpse hit distance {t_world:.3} must match live entity {t_live:.3}"
+    );
+
+    let rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
+    assert_corpse_golden("spider_corpse.png", &rgba);
+
+    // Frame 4: subsequent sphere carve digs directly through the stamped spider corpse voxels.
+    let carve_center = Fixed3(hit_pt.map(|c| (c * FIXED_ONE as f32).round() as i64));
+    let carve_res = rig
+        .writer
+        .apply(&EditOp::sphere(carve_center, 5 * FIXED_ONE, Mode::Carve))
+        .unwrap();
+    assert!(
+        !carve_res.changed_from.is_empty(),
+        "sphere carve must dig stamped corpse voxels"
+    );
+    while rig.gpu.pending_chunks() > 0 {
+        support::sync_now(&mut rig.gpu, &rig.world).unwrap();
+    }
+    rig.frame.reset_history();
+    let (_, info4, pos4) = rig.render_step(true);
+    assert_eq!(info4[torso_px][3] & (HIT_FOUND | HIT_ENTITY), HIT_FOUND);
+    assert!(
+        pos4[torso_px][3] > t_world + 2.5,
+        "sphere carve opened the corpse torso ({:.3} -> {:.3})",
+        t_world,
+        pos4[torso_px][3]
+    );
+}

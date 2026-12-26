@@ -1155,7 +1155,7 @@ integer up-scale of a world structure; neither reads the other's code.
 ## What this plan does NOT do
 
 - **Staged structures**, a stamp with a write policy and a region, a reveal over ticks and a
-  demolish: [Plan 0084](../0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
+  demolish: [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
   and ADR-0067. This plan reads layers and keeps them on `VoxScene` for it.
 - **Down-scaling** a model (a majority vote per 2³) and a non-integer scale (backlog).
 - **A traced preview** of a structure before placing it (backlog); the HUD shows its box.

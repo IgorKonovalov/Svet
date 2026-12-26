@@ -13,8 +13,10 @@ pub mod mover;
 pub mod picker;
 pub mod placed;
 pub mod pool;
+pub mod stamp;
 pub mod tick;
 pub mod wander;
 
 pub use placed::*;
 pub use pool::*;
+pub use stamp::*;

@@ -66,7 +66,9 @@ impl ModelSet for Walkers {
         for i in 0..self.library.entries.len() {
             let e = &self.library.entries[i];
             let Some(v) = e.viewer() else { continue };
-            let used = e.flagged || self.all().any(|p| p.entry == i);
+            let used = e.flagged
+                || self.all().any(|p| p.entry == i)
+                || self.stamping.iter().any(|s| s.entry == i);
             let Some(l) = v.loaded.as_ref().filter(|_| v.handle.is_none() && used) else {
                 continue;
             };
@@ -261,6 +263,7 @@ pub fn feed(
     // A removal leaves a ghost leaf until the next write, so the frames keep writing while the
     // mirror still walks one.
     if walkers.placed.is_empty()
+        && walkers.stamping.is_empty()
         && walkers.preview.is_none()
         && walkers.frame.is_none()
         && walkers.overlay.is_none()

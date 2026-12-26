@@ -3,7 +3,7 @@
 > **Status:** accepted 2026-11-17 (Plan 0080 closed, v0.62.0), with an Outcome
 > **Date:** 2026-11-16
 > **Related plan(s):** [Plan 0080](../plans/done/0080-the-fly-throughs-menu-one-overlay-a-palette-and-the-minimal-key-set.md)
-> (builds it); [Plan 0073](../plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md),
+> (builds it); [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md),
 > [Plan 0076](../plans/done/0076-a-key-help-overlay-for-the-fly-through-from-the-key-table.md) and
 > [Plan 0077](../plans/done/0077-an-entity-picker-in-the-fly-through-choose-a-model-from-the-library-and-place-it.md)
 > (amended onto it)

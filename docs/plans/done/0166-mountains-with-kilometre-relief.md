@@ -1,6 +1,6 @@
 # 0166: Mountains with kilometre relief
 
-> **Status:** approved, 2026-12-19
+> **Status:** done 2026-12-26 (1.5 km alpine mountains, watertight clip rings, deep-water switch_t[0] continuity and Shift+Ctrl turbo flight landed)
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0095, ADR-0097, ADR-0102, ADR-0122
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build the mountain demo scene ([Plan 0123](done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) Part B successor) in deterministic integer math over `svet_world::GradientNoise` and `Curve`: up to `1.5 km` (`15,000` voxels) of ridged alpine relief across the three shipped clip levels, spatial-hash dithered rock/scree/snow slope-and-altitude transitions, verification that `level_columns` and 3D sun shadows hold full kilometre relief, and a clean keep-or-delete decision on `apps/terrain/src/{erosion,bound}.rs`.
+Build the mountain demo scene ([Plan 0123](0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md) Part B successor) in deterministic integer math over `svet_world::GradientNoise` and `Curve`: up to `1.5 km` (`15,000` voxels) of ridged alpine relief across the three shipped clip levels, spatial-hash dithered rock/scree/snow slope-and-altitude transitions, verification that `level_columns` and 3D sun shadows hold full kilometre relief, and a clean keep-or-delete decision on `apps/terrain/src/{erosion,bound}.rs`.
 
 ## Context & decision
 
-Plan 0123 closed cleanly at Part A on `2026-12-15` (owner question 5a), deferring Part B to a standalone two-day plan written against the shipped three clip levels (`1 km` horizontal radius), calibrated aerial haze/mist, and [Plan 0156](done/0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun shadows. We also fold spatial-hash dithered slope/altitude material transitions (`scallyw4g/bonsai` / `voxelize` teardown, `2026-12-19`) so snowline and scree boundaries avoid horizontal 10 cm terraces, and settle `erosion.rs` and `bound.rs` at close so zero uncalled terrain modules linger in `apps/terrain`.
+Plan 0123 closed cleanly at Part A on `2026-12-15` (owner question 5a), deferring Part B to a standalone two-day plan written against the shipped three clip levels (`1 km` horizontal radius), calibrated aerial haze/mist, and [Plan 0156](0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun shadows. We also fold spatial-hash dithered slope/altitude material transitions (`scallyw4g/bonsai` / `voxelize` teardown, `2026-12-19`) so snowline and scree boundaries avoid horizontal 10 cm terraces, and settle `erosion.rs` and `bound.rs` at close so zero uncalled terrain modules linger in `apps/terrain`.
 
 - **Rejected:** waiting on a 4th/5th clip-level extension first (owner answer 5a: prove 1.5 km relief on 3 clip levels first; far-range past 1 km follows only if the mountain window asks for longer sightlines).
 - **Rejected:** floating-point noise or platform `libm` calls (`check-determinism.mjs` enforces integer-only math across `apps/terrain/`).
@@ -72,20 +72,22 @@ let is_snow = snow_weight_q8 > h;
 
 | phase | owner | state |
 |---|---|---|
-| 1: Deterministic integer mountain source, snowline dithering and column-height check | dev | not started |
-| 2: Rehearsal sheet and owner mountain window | human | not started |
-| 3: Lock mountain defaults, settle `erosion.rs`/`bound.rs` and record NFR readings | dev | not started |
+| 1: Deterministic integer mountain source, snowline dithering and column-height check | dev | done (2026-12-25; see `docs/plans/logs/0166.md`) |
+| 2: Rehearsal sheet and owner mountain window | human | done (2026-12-25; mountains approved on 3 clip levels; keep `erosion.rs`, delete `bound.rs`; 4 live-window fixes routed to Phase 3) |
+| 3: Lock mountain defaults, settle `erosion.rs`/`bound.rs` and record NFR readings | dev | done (2026-12-25; see `docs/plans/logs/0166.md`) |
 
 ### Notes
 
 - Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — alpine snow-capped ridges above a continuous conifer-carpeted valley; scatter dense far-field conifer canopy height into the clip map so distant valley forests seamlessly meet near-camera grown pines from Plan `0159`.
 - Owner visual reference (2026-12-22): external-engine alpine glacial lake & valley view (`~/Work/svet-live-archive/owner-stills/references/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`, mirrored in `docs/references/local/mountains/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`) — U-shaped glacial valley walls rising directly from a calm valley-floor lake, snow pockets held selectively in upper concave couloirs/chutes and ridge crests, sharp subalpine conifer timberline clothing lower talus aprons and thinning up steep faces, and cobble-strewn shallow gravelly shoreline grading into dark deep water.
+- Phase 1 deviations (2026-12-25): touched unlisted files inside named crate `apps/flythrough` (`Cargo.toml` to depend on `terrain`, `src/cli/{flags,mod,settings,tests}.rs`, `src/materials.rs`, `src/run/{loading,still,switch,tables}.rs`, `tests/gpu_far_field.rs`) required to wire `RunMode::Mountains` across exhaustive matches and prove `z = 15,000` on lavapipe; `crates/svet-render/src/gpu_world/columns.rs` needed zero edits (`r32sint` already holds exact `z = 15,000` without overflow or wrap). `MountainSource` calls `crate::erosion::Erosion` directly for downhill alpine couloirs/chutes, informing Phase 3's keep-or-delete decision on `erosion.rs`/`bound.rs`.
+- Phase 3 deviations (2026-12-25): owner Phase 2 live-window feedback folded into Phase 3 across `crates/svet-render` (`shaders/{liquid,sky_aerial,sun_term,pair,temporal,far_field,far_raster}.wgsl`, `frame/{far_field,far_field_tests}.rs`, `tests/gpu_liquid.rs`), `apps/terrain` (`mountains.rs`, `tests/cpu.rs`, `tests/cpu/mountains.rs`), `apps/flythrough` (`src/{fly,mountains,scene}.rs`, `src/cli/color.rs`, `src/hud/menu/{mod,route}.rs`, `src/path/mod.rs`, `src/run/{frame,keys,picker_belt_tests}.rs`, `tests/cpu/{far_field_source,menu}.rs`, `tests/gpu_far_field.rs`, `tests/gpu_far_field/clip.rs`), `scripts/check-determinism.mjs`, `docs/flythrough.md`, and `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md` for the 3 Run 3 rendering bugs, watertight Level 1<->2<->3 (`fs` Early-Z + `fs_clip` recessed-depth standby dissolve), `Shift + Ctrl` instant `32x` turbo flight (`96 m/s` at `1.0x`, plus `RMB + Wheel` up to `40x`), `Profile::Rich` mountain AO-ramp `color_rows()` lookup, and Mode 4 Audit Stopping #1 + Small #1-#4. `apps/terrain/src/erosion.rs` kept (called by `MountainSource`); `apps/terrain/src/bound.rs` and `apps/terrain/tests/cpu/bound.rs` deleted.
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `flythrough --source mountains`)
-- **Budget readings:** `docs/nfr.md` §2, §3 and §5 mountain scene readings on RTX 3080 Laptop and Ryzen 9 5900HS
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 2
+- **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `apps/terrain::ColumnBound` deleted, `flythrough --source mountains`, `Fly::speed_scale`/`speed_mps`/`turbo_speed_mps`)
+- **Budget readings:** `docs/nfr.md` + `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md` mountain 1080p `Floor`/`Rich` readings on RTX 3080 Laptop and Ryzen 9 5900HS (`Floor` GPU p50 `12.710 ms`, wall `15.740 ms`; `Rich` GPU p50 `14.907 ms`; far reserved `654.7 MB <= 0.72 GB`)
+- **Tip check:** exit 0 at `0f81ac9d` (post-`main` `d494ebcc` sync: full workspace lavapipe `--profile gate` `2526/2526` passed in `live/close-gate.log`, `test-changed.mjs --profile gate --sole --since main` `7/7` passed in `live/close-gate-sole.log`, `node scripts/ci-cheap.mjs` `22/22`, `cargo fmt`, `cargo deny check`, workspace + Wasm guest `clippy`, `scripts/build-guests.sh`, workspace `--doc`; prior pre-sync tip check exit 0 at `c8d2fc89`)
+- **Outstanding `human` phases:** none
 
 ## Followups

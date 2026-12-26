@@ -3,7 +3,7 @@
 > **Status:** proposed (redrafted 2026-12-24 for Plan 0187 against the post-0156/0180 pipeline;
 > Plan 0035 closed 2026-12-15 on aerial perspective alone without building clouds)
 > **Date:** 2026-10-22 (redrafted 2026-12-24)
-> **Related plan(s):** [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
+> **Related plan(s):** [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
 
 ## Context
 

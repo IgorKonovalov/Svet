@@ -191,23 +191,9 @@ impl Flythrough {
             "{}",
             crate::entities::library::start_line(&entities, &self.args, &world.materials())
         );
-        for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
-            // A scene's prefab named twice registers once; a collision is a 64-bit accident,
-            // printed: the stamps that name the id stamp the prefab registered under it first.
-            if let Err(e) = net
-                .server
-                .register_prefab(p.clone())
-                .and_then(|_| net.client.register_prefab(p.clone()))
-            {
-                println!("vox op: {e}");
-            }
-        }
-        let walk = if self.args.walk {
-            let w = Walk::at_camera(&world, &self.camera);
-            if w.is_none() {
-                println!("walk: no room for the body at the spawn; flying");
-            }
-            w
+        register_vox_ops(&mut net, &vox_ops);
+        let walk = if stream.is_none() {
+            init_walk(&self.args, &world, &self.camera)
         } else {
             None
         };
@@ -299,8 +285,16 @@ impl Flythrough {
             inspect: self.inspect.take(),
             vox_ops,
             structure_placed: None,
+            staged_structures: Vec::new(),
+            staged_queue: std::collections::VecDeque::new(),
+            staged_body_steps: false,
+            direct_seqs: std::collections::BTreeSet::new(),
             menu: Default::default(),
-            notice: None,
+            notice: crate::hud::notice::format_config_warnings(
+                &self.args.config_target.label(),
+                &self.args.config_warnings,
+            )
+            .map(|msg| (msg, ms_since(self.start))),
             quit_asked: None,
             loading: None,
             switch: false,
@@ -630,6 +624,10 @@ pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
             std::process::exit(2);
         }
     };
+    let config_label = args.config_target.label();
+    for line in crate::hud::notice::config_warnings_stderr(&config_label, &args.config_warnings) {
+        eprintln!("{name}: {line}");
+    }
     if args.help {
         print!("{}", crate::cli::help());
         return;
@@ -651,7 +649,7 @@ pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
         }
     }
     if args.settings {
-        print!("{}", crate::cli::settings_lines(&args.render_settings()));
+        print!("{}", crate::cli::settings_text(&args));
         return;
     }
     if args.check_args {
@@ -723,4 +721,29 @@ pub fn run_as<A: App>(
 /// windowed shell's result once their teardown is done.
 pub(crate) fn session_outcome(failure: &Failure) -> Result<(), String> {
     failure.take().map_or(Ok(()), Err)
+}
+
+fn register_vox_ops(net: &mut Net, vox_ops: &Option<crate::structures::VoxOps>) {
+    for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
+        // A scene's prefab named twice registers once; a collision is a 64-bit accident,
+        // printed: the stamps that name the id stamp the prefab registered under it first.
+        if let Err(e) = net
+            .server
+            .register_prefab(p.clone())
+            .and_then(|_| net.client.register_prefab(p.clone()))
+        {
+            println!("vox op: {e}");
+        }
+    }
+}
+
+fn init_walk(args: &Args, world: &World, camera: &Camera) -> Option<Walk> {
+    if !args.walk {
+        return None;
+    }
+    let w = Walk::at_camera(world, camera);
+    if w.is_none() {
+        println!("walk: no room for the body at the spawn; flying");
+    }
+    w
 }
