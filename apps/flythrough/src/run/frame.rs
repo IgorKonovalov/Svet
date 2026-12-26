@@ -453,13 +453,14 @@ impl Run {
                 if (new_scale - prev_scale).abs() > 1e-4 {
                     let base_mps = self.fly.speed_mps(false);
                     let boost_mps = self.fly.speed_mps(true);
+                    let turbo_mps = self.fly.turbo_speed_mps();
                     if base_mps < 10.0 {
                         self.say(format!(
-                            "fly speed {new_scale:.1}x ({base_mps:.1} m/s, {boost_mps:.0} m/s with Shift)"
+                            "fly speed {new_scale:.1}x ({base_mps:.1} m/s, {boost_mps:.0} Shift, {turbo_mps:.0} Shift+Ctrl)"
                         ));
                     } else {
                         self.say(format!(
-                            "fly speed {new_scale:.1}x ({base_mps:.0} m/s, {boost_mps:.0} m/s with Shift)"
+                            "fly speed {new_scale:.1}x ({base_mps:.0} m/s, {boost_mps:.0} Shift, {turbo_mps:.0} Shift+Ctrl)"
                         ));
                     }
                 }

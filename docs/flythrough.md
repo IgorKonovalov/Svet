@@ -60,7 +60,7 @@ whole tree (`lam` matches lamp, lamp bounce and missing light).
 | Mouse | Look |
 | `W` `A` `S` `D` | Fly (or walk in walk mode) |
 | `Space` / `C` | Rise / sink; walking, `Space` jumps or climbs a standable ledge within 1.2 m |
-| `Shift` | Move faster (`4x` boost); hold `Shift` + mouse wheel (or RMB + wheel) to scale flight speed (`0.1x..40.0x`, up to `480 m/s` boosted) without opening the placement belt |
+| `Shift` | Move faster (`4x` boost); hold `Shift` + `Ctrl` for instant turbo flight (`32x`, `96 m/s` at `1.0x`); hold RMB + mouse wheel to scale flight speed (`0.1x..40.0x`) |
 | Left click | Dig at the crosshair (prints edit counts and later `dig settled: rings 1 and 2 ...`). In placement mode: place the ghost |
 | `E` | In placement mode: place the ghost (same as left click); ignored out of it |
 | Right click | Fill at the crosshair. In placement mode: leave placement mode |

@@ -17,10 +17,12 @@ use svet_world::{AIR, FIXED_ONE, Fixed3, World};
 const LOOK_PER_COUNT: f32 = 0.0025;
 /// Pitch stays inside this many radians of the horizon, so the basis never degenerates.
 const PITCH_LIMIT: f32 = 1.55;
-/// Flight speed in voxels per second (3 m/s), and the factor `Shift` multiplies it by.
+/// Flight speed in voxels per second (3 m/s), `Shift`'s boost factor, and `Shift+Ctrl`'s
+/// turbo factor (`96 m/s` at `1.0x` scale).
 const SPEED: f32 = 30.0;
 const BOOST: f32 = 4.0;
-/// Bounds and per-wheel-step factor for RMB/Shift-hold scroll speed adjustment (ADR-0124).
+const TURBO: f32 = 32.0;
+/// Bounds and per-wheel-step factor for RMB-hold scroll speed adjustment (ADR-0124).
 const MIN_SPEED_SCALE: f32 = 0.1;
 const MAX_SPEED_SCALE: f32 = 40.0;
 const SPEED_WHEEL_STEP: f32 = 1.15;
@@ -75,6 +77,12 @@ impl Fly {
         if boosted { base * BOOST } else { base }
     }
 
+    /// Physical turbo flight speed (`Shift` + `Ctrl`) in metres per second at the current scale
+    /// (`96 m/s` at `1.0x`).
+    pub fn turbo_speed_mps(&self) -> f32 {
+        SPEED * World::DEFAULT_VOXEL_SIZE * self.speed_scale * TURBO
+    }
+
     /// Scales flight speed by `scroll_lines` of wheel motion, clamped to `0.1..=40.0`.
     pub fn adjust_speed(&mut self, scroll_lines: f32) {
         if scroll_lines.is_finite() && scroll_lines != 0.0 {
@@ -87,8 +95,9 @@ impl Fly {
     /// held keys and the move stick: `W`/`S` or the stick's y along the view, `A`/`D` or its x
     /// sideways, `Space`/`C`, `E`/`Q` or `R1`/`L1` up and down in world z. Keys move at
     /// `SPEED * speed_scale`, the stick at that speed times its response; `Shift` held or `R3`
-    /// latched multiplies by [`BOOST`]. Holding RMB or `Shift` lets the scroll wheel scale flight
-    /// speed; holding MMB (without RMB) pans along the camera's right/up axes.
+    /// latched multiplies by [`BOOST`], and `Shift` + `Ctrl` held multiplies by [`TURBO`].
+    /// Holding RMB lets the scroll wheel scale flight speed; holding MMB (without RMB) pans
+    /// along the camera's right/up axes.
     #[cfg(test)]
     pub fn update(&mut self, input: &Input, dt: f32) {
         self.update_with_qe(input, dt, true);
@@ -98,8 +107,9 @@ impl Fly {
     /// `E` bound to placing the ghost.
     pub fn update_with_qe(&mut self, input: &Input, dt: f32, allow_qe: bool) {
         let rmb = input.button_held(MouseButton::Right);
-        let shift = input.held(KeyCode::ShiftLeft);
-        if (rmb || shift) && input.scroll() != 0.0 {
+        let shift = input.held(KeyCode::ShiftLeft) || input.held(KeyCode::ShiftRight);
+        let ctrl = input.held(KeyCode::ControlLeft) || input.held(KeyCode::ControlRight);
+        if rmb && input.scroll() != 0.0 {
             self.adjust_speed(input.scroll());
         }
         let scale = World::DEFAULT_VOXEL_SIZE / self.voxel_size;
@@ -131,7 +141,9 @@ impl Fly {
             + right * move_axis(input, KeyCode::KeyD, KeyCode::KeyA, Axis::MoveX)
             + Vec3::Z * up.clamp(-1.0, 1.0);
         let base = SPEED * scale * self.speed_scale;
-        let speed = if shift || self.boost {
+        let speed = if shift && ctrl {
+            base * TURBO
+        } else if shift || self.boost {
             base * BOOST
         } else {
             base
@@ -841,16 +853,16 @@ mod tests {
         input.key_up(KeyCode::KeyW);
         input.button_up(MouseButton::Right);
 
-        // Holding Shift + scroll up scales flight speed up to `MAX_SPEED_SCALE` (40.0x) and
-        // clamps cleanly.
+        // Holding RMB + scroll up scales flight speed up to `MAX_SPEED_SCALE` (40.0x) and
+        // clamps cleanly; holding Shift alone does not consume scroll events.
         let mut fast = fly();
-        let mut shift_in = Input::default();
-        shift_in.key_down(KeyCode::ShiftLeft);
-        shift_in.add_scroll(10.0);
-        fast.update(&shift_in, 0.0);
+        let mut rmb_in = Input::default();
+        rmb_in.button_down(MouseButton::Right);
+        rmb_in.add_scroll(10.0);
+        fast.update(&rmb_in, 0.0);
         assert!(
             (fast.speed_scale() - SPEED_WHEEL_STEP.powf(10.0)).abs() < 1e-3,
-            "shift+wheel scale {}",
+            "rmb+wheel scale {}",
             fast.speed_scale()
         );
         assert!(
@@ -858,11 +870,23 @@ mod tests {
             "boosted m/s {}",
             fast.speed_mps(true)
         );
-        shift_in.end_frame();
-        shift_in.add_scroll(100.0);
-        fast.update(&shift_in, 0.0);
+        assert!(
+            (fast.turbo_speed_mps() - fast.speed_scale() * 96.0).abs() < 1e-3,
+            "turbo m/s {}",
+            fast.turbo_speed_mps()
+        );
+        rmb_in.end_frame();
+        rmb_in.add_scroll(100.0);
+        fast.update(&rmb_in, 0.0);
         assert_eq!(fast.speed_scale(), MAX_SPEED_SCALE);
         assert_eq!(MAX_SPEED_SCALE, 40.0);
+
+        let mut shift_only = fly();
+        let mut shift_in = Input::default();
+        shift_in.key_down(KeyCode::ShiftLeft);
+        shift_in.add_scroll(10.0);
+        shift_only.update(&shift_in, 0.0);
+        assert_eq!(shift_only.speed_scale(), 1.0);
 
         // Middle-drag pans camera position without rotating yaw or pitch.
         let mut pan_fly = fly();
@@ -902,5 +926,56 @@ mod tests {
         let dist_m = (walk.state.foot.0[0] - x0) as f32 / FIXED_ONE as f32 * 0.05;
         assert!((dist_m - 3.0).abs() < 1e-4, "walked {dist_m} m");
         assert!((cam.position.z * 0.05 - 1.7).abs() < 1e-4);
+    }
+
+    /// Plan 0166 Phase 3: `Shift` + `Ctrl` (left or right modifiers) flies at `TURBO` (`32x`
+    /// base = `8x` `Shift` boost = `96 m/s` at `1.0x`), `Ctrl` alone stays at base speed, and
+    /// releasing `Ctrl` returns immediately to `BOOST` (`4x`).
+    #[test]
+    fn shift_ctrl_turbo_flies_at_32x_and_drops_back_on_ctrl_release() {
+        let mut base_in = Input::default();
+        base_in.key_down(KeyCode::KeyW);
+        let base_step = fly_distance(&mut fly(), &base_in);
+        assert!((base_step - 3.0).abs() < 1e-4, "base {base_step}");
+
+        // Ctrl alone does not boost.
+        for ctrl in [KeyCode::ControlLeft, KeyCode::ControlRight] {
+            let mut ctrl_in = Input::default();
+            ctrl_in.key_down(KeyCode::KeyW);
+            ctrl_in.key_down(ctrl);
+            let d = fly_distance(&mut fly(), &ctrl_in);
+            assert!((d - base_step).abs() < 1e-4, "{ctrl:?} alone: {d}");
+        }
+
+        // Either Shift key boosts 4x, either Shift + either Ctrl boosts 32x (8x Shift), and
+        // releasing Ctrl drops straight back to 4x on the next frame.
+        for shift in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
+            for ctrl in [KeyCode::ControlLeft, KeyCode::ControlRight] {
+                let mut f = fly();
+                let mut input = Input::default();
+                input.key_down(KeyCode::KeyW);
+                input.key_down(shift);
+                let boost_step = fly_distance(&mut f, &input);
+                assert!(
+                    (boost_step - 4.0 * base_step).abs() < 1e-4,
+                    "{shift:?} boost: {boost_step}"
+                );
+
+                input.key_down(ctrl);
+                let turbo_step = fly_distance(&mut f, &input);
+                assert!(
+                    (turbo_step - 32.0 * base_step).abs() < 1e-3
+                        && (turbo_step - 8.0 * boost_step).abs() < 1e-3,
+                    "{shift:?}+{ctrl:?} turbo: {turbo_step}"
+                );
+
+                input.key_up(ctrl);
+                let after_release = fly_distance(&mut f, &input);
+                assert!(
+                    (after_release - boost_step).abs() < 1e-4,
+                    "{shift:?} after {ctrl:?} release: {after_release}"
+                );
+            }
+        }
     }
 }

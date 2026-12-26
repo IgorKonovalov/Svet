@@ -443,25 +443,73 @@ fn the_tester_has_no_picker_and_an_entry_in_error_refuses() {
     assert!(run.modes.walkers.placed.is_empty() && run.modes.walkers.preview.is_none());
 }
 
-/// Plan 0166 Phase 3: holding `Shift` while scrolling the mouse wheel scales flight speed up
-/// without entering belt placement mode and posts a HUD speed notice.
+/// Plan 0166 Phase 3: `Shift` + `Ctrl` (left or right modifiers) flies at `32x` turbo (`8x`
+/// `Shift` boost) and drops immediately back to `4x` when `Ctrl` is released; `Shift` alone does
+/// not intercept mouse wheel events, while `RMB` + wheel scales flight speed without opening the
+/// belt and posts a HUD speed notice mentioning `Shift` and `Shift+Ctrl`.
 #[test]
-fn shift_wheel_scales_fly_speed_without_opening_belt() {
-    let mut run = picker_run();
-    assert!(!run.modes.walkers.belt.on);
-    let mut i = Input::default();
-    i.key_down(KeyCode::ShiftLeft);
-    i.add_scroll(4.0);
-    run.flight_step(&i, 0.0);
-    assert!(!run.modes.walkers.belt.on, "Shift+Wheel must not open belt");
+fn shift_ctrl_turbo_flight_and_rmb_wheel_speed_notice() {
+    for (shift, ctrl) in [
+        (KeyCode::ShiftLeft, KeyCode::ControlLeft),
+        (KeyCode::ShiftRight, KeyCode::ControlRight),
+    ] {
+        let mut run = picker_run();
+        let x0 = run.fly.camera.position.x;
+        let mut i = Input::default();
+        i.key_down(KeyCode::KeyW);
+        i.key_down(shift);
+        i.key_down(ctrl);
+        run.flight_step(&i, 0.1);
+        let turbo_dx = (run.fly.camera.position.x - x0).abs();
+        assert!(
+            (turbo_dx - 96.0).abs() < 1e-3,
+            "{shift:?}+{ctrl:?} must fly 96 voxels in 0.1 s (32x base), got {turbo_dx}"
+        );
+
+        let x1 = run.fly.camera.position.x;
+        i.key_up(ctrl);
+        run.flight_step(&i, 0.1);
+        let boost_dx = (run.fly.camera.position.x - x1).abs();
+        assert!(
+            (boost_dx - 12.0).abs() < 1e-3,
+            "releasing {ctrl:?} must drop immediately to 12 voxels in 0.1 s (4x), got {boost_dx}"
+        );
+    }
+
+    // Shift + wheel does not hijack wheel input: belt opens and speed_scale stays 1.0.
+    let mut shift_run = picker_run();
+    assert!(!shift_run.modes.walkers.belt.on);
+    let mut shift_wheel = Input::default();
+    shift_wheel.key_down(KeyCode::ShiftLeft);
+    shift_wheel.add_scroll(4.0);
+    shift_run.flight_step(&shift_wheel, 0.0);
+    assert_eq!(shift_run.fly.speed_scale(), 1.0);
     assert!(
-        run.fly.speed_scale() > 1.5,
-        "Shift+Wheel must increase fly speed_scale, got {}",
-        run.fly.speed_scale()
+        shift_run.modes.walkers.belt.on,
+        "Shift alone must not suppress wheel belt entry"
     );
-    let words = notice(&run).expect("speed change notice");
+
+    // RMB + wheel scales flight speed without opening belt and posts the Shift / Shift+Ctrl HUD notice.
+    let mut rmb_run = picker_run();
+    let mut rmb_wheel = Input::default();
+    rmb_wheel.button_down(MouseButton::Right);
+    rmb_wheel.add_scroll(4.0);
+    rmb_run.flight_step(&rmb_wheel, 0.0);
     assert!(
-        words.starts_with("fly speed ") && words.contains("m/s") && words.contains("Shift"),
+        !rmb_run.modes.walkers.belt.on,
+        "RMB+Wheel must not open belt"
+    );
+    assert!(
+        rmb_run.fly.speed_scale() > 1.5,
+        "RMB+Wheel must increase fly speed_scale, got {}",
+        rmb_run.fly.speed_scale()
+    );
+    let words = notice(&rmb_run).expect("speed change notice");
+    assert!(
+        words.starts_with("fly speed ")
+            && words.contains("m/s")
+            && words.contains("Shift")
+            && words.contains("Shift+Ctrl"),
         "unexpected speed notice: {words}"
     );
 }
