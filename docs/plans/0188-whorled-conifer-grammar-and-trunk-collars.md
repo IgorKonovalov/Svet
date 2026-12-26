@@ -120,7 +120,7 @@ pub struct WoodDetail {
 |---|---|---|
 | 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars | dev | done |
 | 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars | dev | done |
-| 3: Owner Linux look window across `outdoor`, `castle` and `ruins` | human | not started |
+| 3: Owner Linux look window across `outdoor`, `castle` and `ruins` | human | done (approved 2026-12-26: `"1,2 looks great"`) |
 | 4: Tuning, determinism/golden refresh and NFR §2/§3/§7 readings | dev | not started |
 
 ### Notes
@@ -138,6 +138,6 @@ pub struct WoodDetail {
 - **Public API changed:** `svet_world::grow::{conifer, ConiferSettings, PineScaffoldSettings, NeedlePads, PineTufts, Tips::Pads, Tips::Tufts, WoodDetail, rasterize_with}`
 - **Budget readings:** `docs/nfr.md` §7 (`build_classes`, `ruins::shared_layers`), §3 (grown-item table RAM, far live quads), §2 (`hit + far raster` RTX 3080)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Outstanding `human` phases:** none (Phase 3 approved 2026-12-26; Phase 4 `dev` golden refresh + NFR readings queued post-window)
 
 ## Followups
