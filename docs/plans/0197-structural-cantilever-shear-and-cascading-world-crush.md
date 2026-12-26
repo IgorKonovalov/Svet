@@ -38,9 +38,9 @@ flowchart LR
 
 ### Phase 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world`
 - **Owner skill:** dev
-- **What:** Add `crates/svet-world/src/stress.rs` (`StressSettings`, `ShearFailure { seam: EditOp, cells: Vec<CellCoord> }`, `find_overstressed_with_stats`) implementing edit-seeded `45 deg` compressive corbel-cone lever-arm routing, coarse bottleneck neck shear/moment checks, and exact partial-brick voxel-hinge cross-section failure (`0 < solid < 512`).
+- **What:** Add `crates/svet-world/src/stress.rs` (`StressSettings`, `ShearFailure`, `find_overstressed_with_stats`) for edit-seeded `45 deg` corbel-cone lever routing, bottleneck shear/moment checks and partial-brick voxel-hinge failure, and sweep attached `< 64`-voxel non-empty fringe bricks lacking a supported path into detached outputs (`0` Swiss-cheese remnants).
 - **Files touched:** `crates/svet-world/src/{lib,stress,support}.rs`, `crates/svet-world/tests/cpu.rs`, `crates/svet-world/tests/cpu/stress.rs`, `crates/svet-world/benches/collapse.rs`, `scripts/surface/svet-world.txt`
-- **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`support.rs` & `stress.rs` `< 1,200` lines) exit `0`; in `crates/svet-world/tests/cpu/stress.rs` (`< 2 s`), (1) a two-pier stone bridge + right-hand tower (`40` voxels tall) connected sideways to a left cliff castle stands intact (`0` failures) on nearby non-structural edits, but carving out the right tower's base pier produces a `ShearFailure` whose `seam` snaps the left bridge abutment and whose `cells` detach the bridge + tower once `seam` applies; (2) a two-pier `45 deg` Gothic arch/vault (`24`-voxel span) and an untouched `apps/castle` church chunk report `0` false shear failures; and (3) carving a `2/3`-diameter felling wedge at `z = 4..6` in a `6`-voxel-radius `30 m` tree trunk snaps only the `z = 5` wood hinge, leaving the rooted stump `z = 0..4` and ground bricks `100 %` untouched after `seam + Detach`.
+- **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`support.rs` & `stress.rs` `< 1,200` lines) exit `0`; in `crates/svet-world/tests/cpu/stress.rs` (`< 2 s`), (1) a two-pier stone bridge + right-hand tower (`40` voxels tall) connected sideways to a left cliff castle stands intact (`0` failures) on nearby non-structural edits, but carving out the right tower's base pier produces a `ShearFailure` whose `seam` snaps the left bridge abutment and whose `cells` detach the bridge + tower once `seam` applies; (2) a two-pier `45 deg` Gothic arch/vault (`24`-voxel span) and an untouched `apps/castle` church chunk report `0` false shear failures; and (3) carving a `2/3`-diameter felling wedge at `z = 4..6` in a `6`-voxel-radius `30 m` tree trunk with sparse `< 64`-voxel outer foliage/twig bricks snaps only the `z = 5` wood hinge, includes `100 %` of attached `< 64`-voxel canopy/spire fringe bricks (`0` floating voxels left above `z = 6`), and leaves the rooted stump `z = 0..4` and ground bricks `100 %` untouched after `seam + Detach`.
 
 ### Phase 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics`
 - **Owner skill:** dev
@@ -50,7 +50,7 @@ flowchart LR
 
 ### Phase 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants
 - **Owner skill:** dev
-- **What:** Expose `Host::overstressed` across `svet-net` and `svet-script-wasm` (`logic.wit` + `scripts/build-guests.sh`), wire `seam + Detach` shear failure and post-`BodyStep` `step.aabb -> collapse` cascading demolition in `apps/flythrough/logic` (felling trees as `BodyKind::Prop` logs and masonry as `Debris`), and extend `svet-dst`.
+- **What:** Expose `Host::overstressed` across `svet-net` and `svet-script-wasm` (`logic.wit`), wire `seam + Detach`, lateral toppling hinge `ang_vel`, oversized-crown/spire rigid sub-body partitioning (avoiding instant vertical drop) and `step.aabb -> collapse` cascading demolition in `apps/flythrough/logic`, and extend `svet-dst`.
 - **Files touched:** `crates/svet-net/src/{logic,server,world_host}.rs`, `crates/svet-script-wasm/{wit/logic.wit,src/host.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/edits.rs`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`, `scripts/surface/svet-net.txt`
 - **Done when:** `crates/svet-net/src/server.rs` stays `< 1,200` lines (`TickHost::apply_seq` updates `self.coarse` automatically via `BodyStepResult::edit_result()`); native vs Wasm `equality.rs` (`cargo test -p svet-script-wasm`) passes bit-identical two-tier bridge/roof cascade and tree-felling scenarios (an upper stone block detached by pier shear falls onto a lower wooden span, crushes its middle, and triggers secondary `Op::Detach` of the lower span's broken halves!); and `crates/svet-dst/tests/physics.rs` (`< 5 s`) passes `8` seeded shear + crush + replay runs with `0` `Desync` errors and `CoarseGrid::build(&world) == *server.coarse()`.
 
@@ -58,7 +58,7 @@ flowchart LR
 - **Owner skill:** human
 - **What:** Run `flythrough` on Linux across `--source outdoor --woods sizes` (chopping felling wedges into giant/tall trees so trunks snap at the hinge and topple off-grid), `--source outdoor --castle` (undercutting gatehouse/buttress piers and dropping upper towers onto lower roofs/courtyards), and `--source ruins` (collapsing multi-story ruin arches onto lower floors).
 - **Files touched:** `docs/plans/logs/0197.md`
-- **Done when:** The owner confirms untouched castle vaults, flying buttresses and canyon arches stand `100 %` stable until undercut, notched trees snap cleanly at the cut leaving rooted stumps without ripping ground bricks, cantilevered masonry spans shear and tip with natural torque instead of floating, and heavy falling towers smash through weaker roofs below into multi-scale rubble in `docs/plans/logs/0197.md`.
+- **Done when:** The owner confirms untouched castle vaults, flying buttresses and canyon arches stand `100 %` stable until undercut, notched or severed trees and Gothic spires detach whole with `0` floating Swiss-cheese leaf/filigree remnants and topple sideways with natural rigid-body angular momentum instead of dropping straight down momentarily, cantilevered masonry spans shear and tip instead of floating, and heavy falling towers smash through weaker roofs below into multi-scale rubble in `docs/plans/logs/0197.md`.
 
 ### Phase 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings
 - **Owner skill:** dev
@@ -124,6 +124,7 @@ pub struct BodyStepResult {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-26 | owner | 1, 3, 4 | Sweep attached `< 64`-voxel non-empty fringe bricks (`leaves`, `bark`, `spire` filigree) into detached regions (`0` floating Swiss-cheese remnants), add deterministic lateral toppling hinge `ang_vel`, and partition oversized trees/spires into rigid sub-bodies instead of instant vertical drop. |
 
 ## Implementation log
 

@@ -1,0 +1,142 @@
+# 0202: Toroidal heightfield far skirt to twenty kilometres
+
+> **Status:** approved 2026-12-26
+> **Created:** 2026-12-26
+> **Milestone:** M5 and M10 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0142 (proposed), ADR-0026, ADR-0028, ADR-0029, ADR-0030 (proposed), ADR-0095, ADR-0136
+> **Runs:** World / Render lane after Plan 0201; ahead of Plan 0203 (cloud-shadow hook lights up automatically when Plan 0187 is active)
+
+## TL;DR
+
+Build Tier 2 of the multi-kilometre horizon ([ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)) behind [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)'s `L5` clipmap out to `20 km` (`+0` CLI flags, `+0` `RenderSettings` rows, `< 4 MiB` VRAM, `< 0.30 ms` GPU pass on RTX 3080 Laptop): add an optional pure integer `WorldSource::macro_surface` query (`None` default so caves and bounded rooms pay `0 B` and `0.00 ms`); stream four nested camera-centered toroidal `320^2` `Rg32Uint` height-and-material rings (`~16`, `32`, `64` and `128 m` steps spanning `2..20.5 km`) incrementally on camera movement; and composite a planetary-curved WGSL skirt behind `L5` with macro normals, 6-tap heightfield sun self-shadowing, `E_sky` skylight, Beer-Lambert deep water, `0..32 km` `sky_aerial` transmittance/inscatter, and [Plan 0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s `512^2` Beer Shadow Map hook.
+
+## Context & decision
+
+After [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) reaches `4.096 km` at `10 cm` (`2.048 km` at `5 cm`), outer `4..20 km` mountain ranges ([Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md)) and wide river/ocean basins still terminate at `L5`'s `far_limit` where voxel overhangs subtend `< 1 px`. Per [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), we hand off `far_limit..20 km` to a lazy 4-ring toroidal 2.5D heightfield skirt fed by `WorldSource::macro_surface` and shaded through `svet-render`'s existing `0..32 km` `sky_aerial` volume, Beer-Lambert water model and `cloud_bsm` hook.
+
+## Architecture diagram
+
+```mermaid
+flowchart LR
+  subgraph svet_world["svet-world (deterministic CPU)"]
+    WS["WorldSource::macro_surface\n(None indoors; O(1) column outdoors)"]
+  end
+  subgraph svet_runtime["svet-runtime"]
+    STEP["FarSkirtStep\n(toroidal slab scroll on camera move)"]
+  end
+  subgraph svet_render["svet-render"]
+    TEX[("skirt_rings: 4 x 320^2 Rg32Uint\n3.13 MiB (< 4 MiB, 0 B when None)")]
+    PASS["far_skirt.wgsl\n(curved rings + 6-tap sun shadow\n+ Beer-Lambert water + BSM hook)"]
+    AER["sky_aerial.wgsl\n(0..32 km transmittance & shafts)"]
+    COMP["composite.wgsl\n(L5 -> 20 km overlap blend)"]
+    TEX --> PASS
+    TEX --> AER
+    AER --> COMP
+    PASS --> COMP
+  end
+  WS --> STEP --> TEX
+```
+
+## Implementation phases
+
+### Phase 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings
+- **Owner skill:** dev
+- **What:** Add optional integer `WorldSource::macro_surface` (`None` default for bounded/indoor worlds, forwarded through `StampedSource`/`PlantedSource`/`DecoratedSource`), implement it on `MountainSource`, `RuinsSource`, `NotreDameSource` and `flythrough::outdoor`, and stream four camera-centered toroidal `320^2` `Rg32Uint` rings (`3.13 MiB`, `2..20.5 km`) incrementally on camera steps.
+- **Files touched:** `crates/svet-world/src/{lib,source/mod,source/stamped,plant,decorate}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/gpu_world/{mod,far/skirt}.rs`, `apps/terrain/src/mountains.rs`, `apps/ruins/src/lib.rs`, `apps/notre-dame/src/{lib,island}.rs`, `apps/flythrough/src/outdoor.rs`, `crates/svet-world/tests/cpu/clip.rs`
+- **Done when:** Headless CPU tests (`< 2 s`, `check-determinism.mjs` clean) verify `UniformSource`/`Cave` return `None` (`0 B` GPU ring allocation), `MountainSource` and `NotreDameSource` return deterministic `MacroSurface` elevations and `LIQUID` water columns matching `coarse_chunk` within half an `L5` cell, and scrolling the camera by one ring cell updates only the entering `1 x 320` toroidal strip (`<= 640` column queries/step, bit-identical to a fresh full-ring build).
+
+### Phase 2: Curved WGSL heightfield skirt pass, `0..32 km` `sky_aerial` and BSM hook
+- **Owner skill:** dev
+- **What:** Add `far_skirt.wgsl` compositing planetary-curved heightfield rings behind `L5` across `[far_limit - overlap, 20 km]` with central-difference macro normals, 6-tap heightfield sun self-shadow, `E_sky` irradiance, Beer-Lambert deep water, `0..32 km` `sky_aerial` transmittance/inscatter, and `Plan 0187` `cloud_bsm` transmittance when active.
+- **Files touched:** `crates/svet-render/src/frame/{far_field,far_skirt,encode,pass_specs,pipelines,timer}.rs`, `crates/svet-render/src/shaders/{far_skirt,sky_aerial,composite}.wgsl`, `crates/svet-render/tests/gpu_far_skirt.rs`
+- **Done when:** In `gpu_far_skirt` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), a `12 km` distant ridge in `MacroSurface` renders past `far_limit` with finite (`0` `NaN`/`Inf`) pixels, planetary curvature drop `-d^2 / (2 R_earth)` matching `sky.bottom_radius`, self-shadow darkening on the anti-sun slope (`lit / shadowed > 1.8`), Beer-Lambert deep-water absorption + Fresnel sky reflection where `liquid.is_some()`, and monotone `sky_aerial` haze convergence toward horizon sky radiance from `4 km` to `20 km`.
+
+### Phase 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading
+- **Owner skill:** dev
+- **What:** Align the `256 m` `L5`-to-skirt overlap blend, extend `MountainSource` macro relief to `20 km`, verify `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe `gpu_far_skirt` continuity and zero-cost `None` indoor tests (`<= 10 s`), and record RTX 3080 ABBA `PassTimer` (`< 0.30 ms`) and VRAM (`< 4 MiB`) readings.
+- **Files touched:** `crates/svet-render/src/shaders/{far_skirt,composite}.wgsl`, `crates/svet-render/tests/gpu_far_skirt.rs`, `apps/terrain/src/mountains.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/plans/logs/0202.md`
+- **Done when:** `gpu_far_skirt` (`< 9 s` lavapipe) proves `cave` and `showcase` allocate `0 B` of skirt textures and record `0` skirt dispatches, while land and `LIQUID` water horizons straddling `far_limit` (`4.096 km` at `10 cm`, `2.048 km` at `5 cm`) produce `0` sky-gap pixels and `<= 0.025` linear luma step across the `L5 -> skirt` join; on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`), 2-pair ABBA `PassTimer` reads `gpu:far_skirt < 0.30 ms` (`Floor` and `Rich` frame `<= 16.6 ms`) and `skirt` VRAM `< 4.0 MiB`; `ci-cheap.mjs` (`22/22`) exits `0` and `rehearse-window.mjs` writes `live/session1.sh`.
+
+### Phase 4: Owner Linux review window across `20 km` mountain and Paris horizons
+- **Owner skill:** human
+- **What:** Fly `live/session1.sh` on Linux across `--source mountains` (`lake`, `ridge`), `--source ruins` (`overlook`) and `--source notre-dame` (`west-towers`) on `Floor` and `Rich` to confirm seamless `L5 -> 20 km` skirt handoff, curved horizon haze, macro water, and zero scroll pops.
+- **Files touched:** `docs/plans/logs/0202.md`
+- **Done when:** The owner confirms seamless `L5 -> Tier 2` visual continuity across terrain and water, natural `4..20 km` aerial perspective and sun shadows, and pop-free toroidal scrolling in `docs/plans/logs/0202.md`.
+
+## Data shapes
+
+```rust
+// illustrative: crates/svet-world/src/source/mod.rs (pure integer, zero float)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MacroSurface {
+    pub solid_z: i32,                      // top solid voxel z (inclusive)
+    pub material: MaterialId,              // exposed solid MaterialId (!= AIR)
+    pub liquid: Option<(i32, MaterialId)>, // optional (liquid_top_z, liquid_mat) above solid_z
+}
+
+pub trait WorldSource {
+    // ...
+    fn macro_surface(&self, _xy: [i32; 2], _cell_voxels: i32) -> Option<MacroSurface> {
+        None
+    }
+}
+
+// illustrative: crates/svet-render/src/gpu_world/far/skirt.rs
+// 4 nested toroidal 320 x 320 Rg32Uint layers (~16 m, 32 m, 64 m, 128 m steps -> +-20.48 km):
+//   texel.x = bitcast<u32>(solid_z_voxels: i32)
+//   texel.y = (solid_mat & 0xFFFu) | ((liq_mat & 0xFFFu) << 12u) | (liq_depth_code << 24u)
+// Total texture footprint: 4 * 320 * 320 * 8 B = 3,276,800 B (3.125 MiB < 4.0 MiB; 0 B when None).
+```
+
+## Budgets
+
+- **`docs/nfr.md` §3 Memory (`< 4.0 MiB` active VRAM in Misc `<= 1.5 GB`; `+0 B` when `macro_surface` is `None`):**
+  - `4 x 320 x 320` `Rg32Uint` toroidal array (`3.125 MiB`) + `< 64 KiB` skirt uniform/ring metadata = **`~3.19 MiB < 4.0 MiB`** (`0 B` on `cave`, `level`, `showcase`, `room`).
+- **`docs/nfr.md` §2 Frame (`gpu:far_skirt < 0.30 ms` at 1080p on RTX 3080 Laptop; `Floor` & `Rich <= 16.6 ms`):**
+  - Evaluates only on primary/far-raster sky-miss and `256 m` outer-overlap pixels behind `L5` (early-skipping all pixels occluded by near geometry or `L1..L5` inside `far_limit - overlap`), verified via 2-pair ABBA `PassTimer` timestamps on `mountains` and `ruins`.
+- **`docs/nfr.md` §5 Streaming (`< 0.10 ms` CPU per toroidal scroll step):**
+  - Camera has to move `>= 16 m` (`32 m`, `64 m`, `128 m` on outer rings) to dirty a 1-texel toroidal strip (`320` `O(1)` integer `macro_surface` samples), amortizing to `~0.00 ms` p50 on steady frames.
+
+## Risks & open questions
+
+- **Seam mismatch between discrete `L5` voxel steps (`3.2 m` / `1.6 m`) and smooth heightfield interpolation:** Within the `256 m` overlap `[far_limit - overlap, far_limit]`, `far_skirt.wgsl` blends skirt depth/radiance behind `L5` only past `far_limit - overlap` and matches `L5`'s `sun_term` + `E_sky` + `sky_aerial` formulation so no brightness band appears at `4.1 km` (`gpu_far_skirt` asserts `<= 0.025` luma step).
+- **Coordination with `Plan 0187` (`Group::Clouds` BSM):** If `Plan 0202` lands before `Plan 0187`, `far_skirt.wgsl` multiplies sun visibility by a clean `skirt_cloud_transmittance(world_p)` stub returning `1.0` that `Plan 0187` (or `0202` when rebased after `0187`) wires directly to `cloud_bsm`; zero duplicate shadow maps.
+- **Large coordinate precision (`20 km` = `200,000` voxels at `10 cm`, `400,000` at `5 cm`):** Well within `WorldLimits::DEFAULT.coord_max` (`+-4,194,304` voxels) and `i32` (`+-2.14e9`); WGSL skirt intersection and projection run in camera-relative float offsets `p - origin` so `f32` precision stays sub-centimetre out to `20 km`.
+
+## What this plan does NOT do
+
+- **3D caves, arches or voxel edits past `far_limit` (`4.1 km` / `2.05 km`):** Tier 2 is strictly a 2.5D solid + liquid macro horizon ([ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)); 3D edits and overhangs live in near chunks + Tier 1 (`L1..L5`).
+- **Real-world DEM loading or Himalayan glacier/moraine recipes:** Built in [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) on top of `macro_surface` and Tier 2.
+
+## What this removes
+
+- Retires `ADR-0116`'s flat `far_limit` horizon cutoff on outdoor worlds that implement `macro_surface` (keeping `HIT_HAZE` only for genuinely unstreamed `ABSENT` inner clip chunks during fast teleports).
+
+**Knob growth:** none (`+0` flythrough CLI flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields; activates automatically when `far_field` is on and `WorldSource::macro_surface` returns `Some`).
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings | dev | not started |
+| 2: Curved WGSL heightfield skirt pass, `0..32 km` `sky_aerial` and BSM hook | dev | not started |
+| 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading | dev | not started |
+| 4: Owner Linux review window across `20 km` mountain and Paris horizons | human | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_world::{MacroSurface, WorldSource::macro_surface}`, `svet_runtime::far::FarSkirtStep`, internal `svet-render` `FarSkirt` resources and `far_skirt` pass
+- **Budget readings:** `docs/nfr.md` §2 (`gpu:far_skirt < 0.30 ms`, `Floor`/`Rich <= 16.6 ms`) and §3 (`< 4.0 MiB` active skirt VRAM, `+0 B` indoors) on RTX 3080 Laptop
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups
+
+- [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) exercises the full `10 cm` -> `4.1 km` Tier 1 -> `20 km` Tier 2 stack on a `1:1` US Public-Domain NASADEM slice of the Nepal Himalayas.
