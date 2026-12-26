@@ -535,7 +535,7 @@ fn f1_opens_the_keys_page() {
 /// a fixed row, and enter no mode), the mirror's packing (Plan 0107 Phase 3) and the
 /// profiler freeze's `F3` (Plan 0091 Phase 13): each entry that keeps a bind and its binds as
 /// the menu shows them.
-const SHORTCUTS: [(&str, &str); 24] = [
+const SHORTCUTS: [(&str, &str); 22] = [
     ("profile", "F4"),
     ("profiler freeze", "F3"),
     ("walk", "G / pad North"),
@@ -543,9 +543,7 @@ const SHORTCUTS: [(&str, &str); 24] = [
     ("upscaler", "F10"),
     ("lamp", "F7"),
     ("entity sun shadow", "O"),
-    ("drop a light", "1"),
-    ("remove the newest", "4"),
-    ("fire a light", "6"),
+    ("remove the newest", "Backspace"),
     ("choose an entity", "`"),
     ("belt next", "pad D-pad right"),
     ("belt before", "pad D-pad left"),
@@ -638,7 +636,7 @@ fn the_shortcuts_are_the_table() {
         let digit = keys
             .split(" / ")
             .any(|k| k.len() == 1 && k.chars().all(|c| c.is_ascii_digit()));
-        assert!(!digit || ["1", "4", "6"].contains(&keys), "{label}: {keys}");
+        assert!(!digit, "{label}: {keys} must not bind a belt digit");
     }
 }
 

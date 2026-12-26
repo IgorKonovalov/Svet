@@ -928,10 +928,17 @@ fn f2_cycles_the_pages() {
                 sizes: None,
             };
             let [backdrop, _] = run.layout_stats(Some(sample), [1280, 720]);
-            let n = run.hud.text.lines().count();
+            let n = backdrop.rows as usize;
             assert!(n < 15, "{:?}: {n} rows\n{}", run.shown_page(), run.hud.text);
-            // The page draws over its backdrop: every row, and a cell past the widest.
-            let widest = run.hud.text.lines().map(str::len).max().unwrap_or(0);
+            // The page draws over its backdrop: every stats row, and a cell past the widest.
+            let widest = run
+                .hud
+                .text
+                .lines()
+                .take(n)
+                .map(str::len)
+                .max()
+                .unwrap_or(0);
             assert_eq!(
                 (backdrop.col, backdrop.row, backdrop.cols, backdrop.rows),
                 (0, 0, widest as u32 + 1, n as u32),

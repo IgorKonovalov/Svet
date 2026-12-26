@@ -6,6 +6,7 @@
 //! [`run`] opens a window and calls an [`App`] once per frame with the [`Input`] gathered
 //! since the previous one; [`run_headless`] runs the same calls on an offscreen target.
 
+mod cursor;
 pub mod input;
 mod pacing;
 pub mod shell;

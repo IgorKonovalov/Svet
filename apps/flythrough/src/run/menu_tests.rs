@@ -384,13 +384,17 @@ fn a_shortcut_still_acts_and_shows() {
     assert_eq!(run.modes.profile, "profile: floor");
     let count = |run: &Run| run.modes.lights.count_words(true, run.modes.light_cap);
     let start = count(&run);
-    frame_keys(&mut run, &pressed(KeyCode::Digit1));
+    run.act(crate::toggles::Act::DropLight);
     let dropped = count(&run);
-    assert_ne!(dropped, start, "1 drops a light");
-    frame_keys(&mut run, &pressed(KeyCode::Digit6));
-    assert_ne!(count(&run), dropped, "6 fires a light");
-    frame_keys(&mut run, &pressed(KeyCode::Digit4));
-    assert_eq!(count(&run), dropped, "4 removes the newest");
+    assert_ne!(dropped, start, "DropLight drops a light");
+    run.act(crate::toggles::Act::FireLight);
+    assert_ne!(count(&run), dropped, "FireLight fires a light");
+    frame_keys(&mut run, &pressed(KeyCode::Backspace));
+    assert_eq!(count(&run), dropped, "Backspace removes the newest");
+    frame_keys(&mut run, &pressed(KeyCode::Digit1));
+    assert!(run.modes.walkers.belt.on, "1 arms belt slot 1");
+    frame_keys(&mut run, &pressed(KeyCode::Digit1));
+    assert!(!run.modes.walkers.belt.on, "re-pressing 1 holsters belt");
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
     assert_eq!(
         run.menu.page(),

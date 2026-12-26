@@ -45,14 +45,17 @@ fn the_belt_holds_a_structure() {
     run.fill_belt();
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        b.slots[..6],
+        b.slots[..9],
         [
             walker.map(Item::Entity),
             slime.map(Item::Entity),
             spider.map(Item::Entity),
             Some(Item::Structure(chapel)),
             Some(Item::Structure(castle)),
-            None
+            Some(Item::Light(crate::lights::LightPlaceKind::Analytic)),
+            Some(Item::Light(crate::lights::LightPlaceKind::VoxelLamp)),
+            Some(Item::Prop(0)),
+            Some(Item::Prop(1)),
         ]
     );
 
@@ -114,10 +117,16 @@ fn the_belt_holds_a_structure() {
     let b = &run.modes.walkers.belt;
     assert_eq!(
         (b.slots[4], b.slots[6]),
-        (None, Some(Item::Structure(castle)))
+        (
+            Some(Item::Light(crate::lights::LightPlaceKind::VoxelLamp)),
+            Some(Item::Structure(castle))
+        )
     );
     assert_eq!(run.menu.page(), Some(PageId::Structures));
-    assert_eq!(notice(&run), Some("castle in slot 7"));
+    assert_eq!(
+        notice(&run),
+        Some("slot 7 castle, slot 5 emissive voxel lamp")
+    );
 
     // keys:typed-begin
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
@@ -499,13 +508,16 @@ fn the_belt_names_a_structure() {
         let rows: Vec<String> = text.lines().map(str::to_owned).collect();
         (
             rows[45 - BELT_ROWS].trim().to_owned(),
-            rows[45 - BELT_ROWS + 3].clone(),
+            rows[45 - BELT_ROWS + 4].clone(),
             colors,
         )
     };
     enter_slot(&mut run, 3);
     let (name, slots, _) = draw(&run);
-    assert_eq!(name, "chapel  4.8 x 3.2 x 4.0 m");
+    assert!(
+        name.contains("PLACING: chapel  4.8 x 3.2 x 4.0 m"),
+        "{name}"
+    );
     let x0 = (80 - belt::BELT_COLS) / 2;
     let cell = |s: usize| {
         slots[x0 + s * belt::SLOT_COLS + 1..x0 + (s + 1) * belt::SLOT_COLS - 1]
@@ -540,11 +552,17 @@ fn the_belt_names_a_structure() {
         paint.tiles
     );
     run.modes.structure_scale = 2;
-    assert_eq!(draw(&run).0, "chapel  9.6 x 6.4 x 8.0 m  x2");
+    assert!(
+        draw(&run)
+            .0
+            .contains("PLACING: chapel  9.6 x 6.4 x 8.0 m  x2"),
+        "{}",
+        draw(&run).0
+    );
     frame_keys(&mut run, &pressed(KeyCode::Digit5));
     let (name, _, colors) = draw(&run);
-    assert_eq!(name, "castle: building");
-    assert_eq!(colors[45 - BELT_ROWS], svet_render::hud::HudColor::Gray);
+    assert!(name.contains("CANNOT PLACE: castle: building"), "{name}");
+    assert_eq!(colors[45 - BELT_ROWS], svet_render::hud::HudColor::Red);
 }
 
 /// `Esc` on a structure's slot ends the mode and takes its frame out of the set; the run goes

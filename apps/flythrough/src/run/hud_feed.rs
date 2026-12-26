@@ -306,6 +306,14 @@ impl Run {
             &mut h.overlay,
             &mut h.overlay_colors,
         );
+        for (b, _) in &mut h.paint.fills {
+            b.col += panel.col as u32;
+            b.row += panel.row as u32;
+        }
+        for border in &mut h.paint.borders {
+            border.box_.col += panel.col as u32;
+            border.box_.row += panel.row as u32;
+        }
         for (b, _) in &mut h.paint.spans {
             b.col += panel.col as u32;
             b.row += panel.row as u32;
@@ -432,7 +440,8 @@ impl Run {
     }
 
     /// Formats this frame's rows and strip into the overlay, timing the formatting, over the
-    /// page's backdrop; the belt under them in placement mode ([`Run::belt_rows`]).
+    /// page's backdrop; the belt under them in interactive free-fly or placement mode
+    /// ([`Run::belt_rows`]).
     pub(crate) fn update_hud(&mut self, gpu: &Gpu) {
         let window = (!self.args.headless).then_some(gpu.size);
         let boxes = self.layout_stats(
@@ -442,7 +451,7 @@ impl Run {
         let h = &mut self.hud;
         let Some(gfx) = self.gfx.as_mut() else { return };
         gfx.hud
-            .set_lines_painted(&h.text, &h.colors, h.paint.with(&boxes));
+            .set_lines_painted(&h.text, &h.colors, h.paint.with(&boxes[..1]));
         gfx.hud.set_samples(&h.strip, hud::CEILING_MS);
         gfx.hud.set_pick(h.pick);
     }

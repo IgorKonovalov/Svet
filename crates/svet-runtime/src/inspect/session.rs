@@ -550,9 +550,12 @@ fn hello(h: Hello, version: Option<&str>) -> String {
 fn color_name(c: HudColor) -> &'static str {
     match c {
         HudColor::White => "white",
-        HudColor::Yellow => "yellow",
+        HudColor::Amber => "yellow",
         HudColor::Red => "red",
         HudColor::Gray => "gray",
+        HudColor::Cyan => "cyan",
+        HudColor::Green => "green",
+        HudColor::Slate => "slate",
     }
 }
 

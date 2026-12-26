@@ -374,6 +374,8 @@ fn write_row(
             match i {
                 Item::Entity(i) => crate::entities::picker::write_item(m, i, text, width),
                 Item::Structure(j) => crate::structures::words::write_item(m, j, text, width),
+                Item::Light(k) => push_cut(text, k.name(), width),
+                Item::Prop(p) => push_cut(text, crate::entities::belt::prop_name(p), width),
             }
         }
         Row::Fixed(keys, does) => {
@@ -440,6 +442,12 @@ fn write_item_tail(
     match item {
         Item::Entity(i) => crate::entities::picker::write_item_clips(m, i, text),
         Item::Structure(j) => crate::structures::words::write_item_rows(m, j, text),
+        Item::Light(_) | Item::Prop(_) => match m.walkers.belt.slot_of(item) {
+            Some(s) => {
+                let _ = write!(text, "slot {}", s + 1);
+            }
+            None => text.push_str("no slot"),
+        },
     }
     cut_row(text, start);
     colors.push(color);
@@ -454,6 +462,7 @@ fn item_gray(m: &Modes, item: Item) -> bool {
     match item {
         Item::Entity(i) => crate::entities::picker::item_error(m, i).is_some(),
         Item::Structure(j) => crate::structures::words::gray(m, j),
+        Item::Light(_) | Item::Prop(_) => false,
     }
 }
 
@@ -462,5 +471,6 @@ fn item_reason_at(m: &Modes, item: Item) -> Option<usize> {
     match item {
         Item::Entity(i) => crate::entities::picker::reason_at(m, i),
         Item::Structure(j) => crate::structures::words::reason_at(m, j),
+        Item::Light(_) | Item::Prop(_) => None,
     }
 }

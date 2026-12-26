@@ -6,20 +6,19 @@ use crate::hud::Modes;
 use crate::hud::menu::{AudioView, Group, RunView};
 use svet_app::{Input, KeyCode, PadButton};
 
-/// `1`: drop a light at the looked-at surface (`run::keys`).
+/// `1`: legacy constant kept for `BELT_KEYS` (top-row digits `1..9` always equip/holster
+/// belt slots `1..9`, ADR-0140).
 pub const KEY_DROP: KeyCode = KeyCode::Digit1;
-/// `4`: remove the newest light.
+/// `4`: legacy constant kept for `BELT_KEYS`.
 pub const KEY_REMOVE: KeyCode = KeyCode::Digit4;
-/// `6`: fire a light along the view ray.
+/// `6`: legacy constant kept for `BELT_KEYS`.
 pub const KEY_FIRE: KeyCode = KeyCode::Digit6;
-/// `` ` `` (Backquote): the chooser, the entities page; on it, `Enter`'s hand-over to
-/// placement mode (`crate::entities::picker`).
+/// `` ` `` (Backquote): the asset palette / chooser (`crate::entities::picker`).
 pub const KEY_WALKER: KeyCode = KeyCode::Backquote;
 /// `R`: turn the ghost one step in placement mode (`crate::entities::belt`).
 pub const KEY_TURN: KeyCode = KeyCode::KeyR;
-/// The belt's slots' keys, `1`..`9`: while the belt is shown (placement mode, and the
-/// chooser over it) each selects its slot, `4` included, and the lights' drop, removal and
-/// shot rest; out of the mode `1`, `4` and `6` keep those binds and no digit enters the mode.
+/// The belt's slots' keys, `1`..`9`: always address belt slots `1..9` in free-fly (arming a
+/// slot or holstering back to `SCULPT` when pressing the already-armed slot; ADR-0140).
 /// No action binds them: `hud::menu::bound_keys` counts them as read.
 pub const BELT_KEYS: [KeyCode; 9] = [
     KEY_DROP,
@@ -326,12 +325,7 @@ pub static ACTIONS: &[Action] = &[
     },
     action!("settings save", Upscaler, Act::SettingsSave, []),
     action!("settings reset", Upscaler, Act::SettingsReset, []),
-    action!(
-        "drop a light",
-        Lights,
-        Act::DropLight,
-        [Bind::Key(KEY_DROP)]
-    ),
+    action!("drop a light", Lights, Act::DropLight, []),
     Action {
         binds: &[],
         label: "place a light",
@@ -345,15 +339,10 @@ pub static ACTIONS: &[Action] = &[
         "remove the newest",
         Lights,
         Act::Remove,
-        [Bind::Key(KEY_REMOVE)],
+        [Bind::Key(KeyCode::Backspace)],
         Some(Needs::Removable)
     ),
-    action!(
-        "fire a light",
-        Lights,
-        Act::FireLight,
-        [Bind::Key(KEY_FIRE)]
-    ),
+    action!("fire a light", Lights, Act::FireLight, []),
     Action {
         binds: &[Bind::Key(KEY_WALKER)],
         label: "choose an entity",

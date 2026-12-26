@@ -471,11 +471,14 @@ fn every_row() -> flythrough::hud::HudStats {
 /// The `row` lines `rows PAGE` would send for `text` and `colors`.
 fn row_lines(page: &str, text: &str, colors: &[svet_render::hud::HudColor]) -> Vec<String> {
     use svet_render::hud::HudColor;
-    let name = |c: &HudColor| match c {
+    let name = |c: &HudColor| match *c {
         HudColor::White => "white",
-        HudColor::Yellow => "yellow",
+        HudColor::Amber => "yellow",
         HudColor::Red => "red",
         HudColor::Gray => "gray",
+        HudColor::Cyan => "cyan",
+        HudColor::Green => "green",
+        HudColor::Slate => "slate",
     };
     text.lines()
         .zip(colors)

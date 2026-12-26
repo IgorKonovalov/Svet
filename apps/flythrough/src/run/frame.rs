@@ -377,18 +377,29 @@ impl Run {
         (pass, None)
     }
 
-    /// In placement mode, the belt appended to the overlay's rows for a `size` window at the
+    /// Whether the persistent free-fly creative belt renders (strictly interactive non-headless,
+    /// non-tester, non-embedded, non-`--take` sessions so stills and tester runs stay pure).
+    pub(crate) fn show_free_fly_belt(&self) -> bool {
+        !self.args.headless && !self.args.tester && !self.embedded && self.args.still.take.is_none()
+    }
+
+    /// Appends the nine-slot pixel-card belt to the overlay's rows for a `size` window at the
     /// HUD's glyph scale (`entities::belt::append_belt`): to the banner's rows when `banner`,
-    /// else the stats'. Gives the belt's backdrop box; `None`, and the rows untouched, out of
-    /// the mode.
+    /// else the stats'. Always shown in interactive free-fly (`!headless && !tester &&
+    /// !embedded && !take`, Slate in `SCULPT`, Amber/Red when armed); hidden under `--headless`,
+    /// `--tester`, `--take`, or `embedded` unless explicitly armed outside tester/embedded.
     pub(crate) fn belt_rows(
         &mut self,
         size: [u32; 2],
         banner: bool,
     ) -> Option<svet_render::hud::HudBox> {
-        if !self.modes.walkers.belt.on {
+        let armed = !self.args.tester
+            && !self.embedded
+            && (self.modes.walkers.belt.on || self.modes.light_place.is_some());
+        if !self.show_free_fly_belt() && !armed {
             return None;
         }
+        self.fill_belt();
         let cell = (8 * crate::run::hud_feed::HUD_SCALE) as usize;
         let grid = (size[0] as usize / cell, size[1] as usize / cell);
         let h = &mut self.hud;
@@ -406,10 +417,9 @@ impl Run {
         Some(b)
     }
 
-    /// With the chooser open, the belt appended under the menu's panel (`Run::place_menu`'s
-    /// rows in the HUD's `overlay` buffers) for a `size` window at the menu's glyph scale, its
-    /// frame on the selected slot, its tiles after the chooser's. Gives the belt's backdrop
-    /// box; `None`, and the rows untouched, on any other page or closed.
+    /// With the chooser/palette open, the belt appended under the menu's panel (`Run::place_menu`'s
+    /// rows in the HUD's `overlay` buffers) in Cyan `PaletteAssign` mode for a `size` window at
+    /// the menu's glyph scale. Gives the belt's box; `None` on any other page or closed.
     pub(crate) fn chooser_belt(&mut self, size: [u32; 2]) -> Option<svet_render::hud::HudBox> {
         use crate::hud::menu::PageId;
         if self.args.tester
@@ -423,11 +433,13 @@ impl Run {
         self.fill_belt();
         let panel = crate::hud::menu::Panel::of(size[0], size[1]);
         let h = &mut self.hud;
-        let b = crate::entities::belt::append_belt(
+        let b = crate::entities::belt::append_belt_mode(
             &mut h.overlay,
             &mut h.overlay_colors,
             (panel.cols, panel.rows),
             &self.modes,
+            crate::entities::belt::BeltVisualMode::PaletteAssign,
+            None,
             ms_since(self.start),
             hud::BANNER_MS,
             &mut h.paint,

@@ -200,7 +200,7 @@ fn an_entry_in_error_reads_its_reason_red() {
             .all(|(i, row)| error_rows.contains(&i) || !row.contains(&red))
     );
 
-    // The belt's name row with the spider's slot selected.
+    // The belt's action pill with the spider's slot selected shows Red CANNOT PLACE.
     let slot = m
         .walkers
         .belt
@@ -219,22 +219,18 @@ fn an_entry_in_error_reads_its_reason_red() {
         &mut paint,
     );
     let first = 45 - entities::belt::BELT_ROWS;
-    let name_row = text.split('\n').nth(first).expect("the name row");
-    assert_eq!(name_row.trim_start(), format!("spider: {err}"));
-    let at = name_row
-        .find(&err[..err.len().min(20)])
-        .expect("the reason");
-    let start = name_row.len() - name_row.trim_start().len();
-    let cells = cell_colors(&text, &colors, &paint);
-    for (c, &cell) in cells[first]
-        .iter()
-        .enumerate()
-        .take(name_row.len())
-        .skip(start)
-    {
-        let want = if c >= at { red } else { gray };
-        assert_eq!(cell, want, "belt cell {c} of {name_row:?}");
-    }
+    let name_row = text.split('\n').nth(first).expect("the action pill row");
+    assert!(
+        name_row.contains("CANNOT PLACE: spider:") && name_row.contains(&err[..err.len().min(20)]),
+        "{name_row:?}"
+    );
+    assert_eq!(colors[first], HudColor::Red);
+    assert!(
+        paint
+            .fills
+            .iter()
+            .any(|(b, f)| b.row as usize == first && *f == svet_render::hud::HudFill::Red)
+    );
 }
 
 /// The page of `the_picker_draws_its_rows`: the title, the three entries of four rows each

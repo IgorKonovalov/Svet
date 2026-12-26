@@ -134,7 +134,7 @@ pub enum BeltVisualMode {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Pixel-card `HudOverlay`, cursor tracking & unified 9-slot belt | dev | not started |
+| 1: Pixel-card `HudOverlay`, cursor tracking & unified 9-slot belt | dev | done (2026-12-26) |
 | 2: Pointer-driven Unified Asset Palette with drag-and-drop | dev | not started |
 | 3: Free-Fly `Tab` Settings Drawer & lavapipe HUD goldens | dev | not started |
 | 4: Protocol-driven 9-slot visual belt & drag-and-drop in `svet-editor` | dev | not started |
@@ -142,6 +142,8 @@ pub enum BeltVisualMode {
 | 6: Post-window polish, golden check & RTX 3080 budget reading | dev | not started |
 
 ### Notes
+
+- Phase 1: registered `HudOverlay::set_drag_sprite` in `crates/svet-render/src/settings.rs` (`NOT_SETTINGS`), listed `drag_tile`/`drag_origin`/`BORDER_SHIFT`/`MAX_TILES` in `crates/svet-render/src/layout_tests.rs`, extended `color_name` in `crates/svet-runtime/src/inspect/session.rs` and `apps/flythrough/tests/cpu/inspect.rs` for `Cyan`/`Green`/`Slate`, and updated `hud_live_tests`/`menu.rs` shortcut assertions for retired digits `1`/`4`/`6`. `shell.rs` shrunk to 1,136 lines (< 1,200).
 
 ### Close triggers
 

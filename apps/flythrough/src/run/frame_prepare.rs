@@ -128,17 +128,16 @@ impl Run {
                 Overlay::Menu => {
                     self.write_menu();
                     let backdrop = self.place_menu(gpu.size);
-                    let belt = self.chooser_belt(gpu.size);
+                    let _belt = self.chooser_belt(gpu.size);
                     if let Some(gfx) = self.gfx.as_mut() {
                         let h = &self.hud;
-                        let boxes = [backdrop, belt.unwrap_or(backdrop)];
-                        let paint = h.paint.with(&boxes);
+                        let paint = h.paint.with(std::slice::from_ref(&backdrop));
                         gfx.hud
                             .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
                         gfx.hud.set_samples(&[], 0.0);
                     }
                 }
-                // With the stats HUD off the overlay draws the mode banner alone while it shows.
+                // With the stats HUD off the overlay draws the mode banner (and free-fly belt).
                 Overlay::Banner => {
                     self.write_banner();
                     // The stats' colours are free with the HUD off: the banner's go there.
@@ -147,8 +146,8 @@ impl Run {
                     if let Some(gfx) = self.gfx.as_mut() {
                         let (text, colors) = (&self.hud.banner, &self.hud.colors);
                         match belt {
-                            Some(b) => {
-                                let paint = self.hud.paint.with(std::slice::from_ref(&b));
+                            Some(_) => {
+                                let paint = self.hud.paint.with(&[]);
                                 gfx.hud.set_lines_painted(text, colors, paint)
                             }
                             None => gfx.hud.set_lines(text, colors),

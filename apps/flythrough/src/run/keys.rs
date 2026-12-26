@@ -264,18 +264,32 @@ impl Run {
     /// The keys, buttons and pad buttons of interactive flight; the autopilot takes none of
     /// them, so a stray click cannot change the world it measures. The toggles go through
     /// [`TOGGLES`] ([`Run::toggle_keys`]) and the actions through [`ACTIONS`] ([`Run::act`]);
-    /// the wheel, the clicks and the triggers are read here. Out of placement mode the left
-    /// click (or `R2`) digs, the right click (or `L2`) fills and the wheel enters the mode at
-    /// the belt's selected slot. In the mode the wheel steps the slot (down the next), the
-    /// left click, `R2` or `E` places the ghost, the right click, `L2` or the pad's `East` leaves,
-    /// `West` turns the ghost and every digit selects its slot (`toggles::BELT_KEYS`); `1`,
-    /// `4` and `6` drop, remove and fire nothing and `East` knocks nothing. No digit enters
-    /// the mode.
+    /// top-row digits `1..9` (`toggles::BELT_KEYS`) always equip/arm belt slots `1..9` (or
+    /// holster back to `SCULPT` when pressing the already-armed digit), `MMB` runs the world
+    /// eyedropper, the wheel steps/arms the belt, and clicks/triggers dig+fill in `SCULPT` or
+    /// place+holster while armed (ADR-0140).
     pub(crate) fn handle_input(&mut self, input: &Input) {
-        let placing_light = self.modes.light_place;
-        let placing = self.modes.walkers.belt.on || placing_light.is_some();
         self.toggle_keys(input);
         let now = ms_since(self.start);
+        // Digits 1..9 always address belt slots 1..9 (equip/arm, or holster if already armed).
+        for (s, &k) in BELT_KEYS.iter().enumerate() {
+            if input.pressed(k) {
+                self.fill_belt();
+                self.modes.light_place = None;
+                if self.modes.walkers.belt.select_or_holster(s, now) {
+                    self.belt_selected();
+                } else {
+                    self.end_placement("placement off");
+                }
+            }
+        }
+        if !self.embedded && input.clicked(MouseButton::Middle) {
+            self.pick_eyedropper();
+        }
+        // Snapshot placement mode before wheel scroll so a frame with both LMB and scroll from
+        // SCULPT still executes the dig while wheel arms the belt.
+        let placing_light = self.modes.light_place;
+        let placing = self.modes.walkers.belt.on || placing_light.is_some();
         let lines = if input.button_held(MouseButton::Right) {
             0
         } else {
@@ -306,12 +320,6 @@ impl Run {
                 self.end_placement("light placement off");
             }
         } else if placing {
-            for (s, &k) in BELT_KEYS.iter().enumerate() {
-                if input.pressed(k) {
-                    self.modes.walkers.belt.select(s, now);
-                    self.belt_selected();
-                }
-            }
             if input.pad_pressed(PadButton::West) {
                 self.act(Act::Turn);
             }
@@ -337,7 +345,7 @@ impl Run {
         }
         for a in ACTIONS.iter().filter(|a| a.pressed(input)) {
             let act = match a.act {
-                Act::DropLight | Act::Remove | Act::FireLight | Act::Knock if placing => continue,
+                Act::Knock if placing => continue,
                 Act::ClipBack | Act::ClipOn if frozen => continue,
                 act => act,
             };
