@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Remove `EntityLight::Own` and every remaining unpicked render arm expiring after `2026-12-22` (`HistoryKill::Gradient` + `gradient.wgsl` + `"gradient"` in `FRAME_PASSES`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, and seven single-value `lighting.*` rows), unify `Lighting::default()` on `Profile::Floor`'s shipped values, and split four non-consumer test/dead rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`) out of `RenderSettings::FIELDS` so `scripts/budgets.json` drops by `18` settings rows, `14` `Lighting` fields and `8` flags ahead of [Plan 0073](../0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md).
+Remove `EntityLight::Own` and every remaining unpicked render arm expiring after `2026-12-22` (`HistoryKill::Gradient` + `gradient.wgsl` + `"gradient"` in `FRAME_PASSES`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, and seven single-value `lighting.*` rows), unify `Lighting::default()` on `Profile::Floor`'s shipped values, and split four non-consumer test/dead rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`) out of `RenderSettings::FIELDS` so `scripts/budgets.json` drops by `18` settings rows, `14` `Lighting` fields and `8` flags ahead of [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md).
 
 ## Context & decision
 

@@ -1,6 +1,6 @@
 # 0073: TOML settings file and inspector field table
 
-> **Status:** in-progress 2026-12-25
+> **Status:** done 2026-12-26 (62-row RenderSettings::FIELDS TOML layer, per-OS settings.toml & SVET_CONFIG, line-numbered warnings, atomic save/reset, and 10th-column inspect::tree / svet-editor metadata shipped; 0 crates/* deps, +0 B VRAM, +0 knobs)
 > **Created:** 2026-11-12
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0058, ADR-0055, ADR-0115
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Layer a user-config `settings.toml` file over `svet-render`'s five quality profiles (`Floor..Rich`) through a shared app-side field table in `apps/flythrough` ([ADR-0058](../adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md)), joined directly to `apps/flythrough/src/inspect/tree.rs` so `svet-editor` and `--settings` read the same `profile < file < flags < window` layers, metric `[metres]` distance annotations, and `settings save` / `settings reset` actions with **`+0` CLI flags and `+0` `RenderSettings` rows** (`SVET_CONFIG=<path|none>` overrides the per-OS path).
+Layer a user-config `settings.toml` file over `svet-render`'s five quality profiles (`Floor..Rich`) through a shared app-side field table in `apps/flythrough` ([ADR-0058](../../adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md)), joined directly to `apps/flythrough/src/inspect/tree.rs` so `svet-editor` and `--settings` read the same `profile < file < flags < window` layers, metric `[metres]` distance annotations, and `settings save` / `settings reset` actions with **`+0` CLI flags and `+0` `RenderSettings` rows** (`SVET_CONFIG=<path|none>` overrides the per-OS path).
 
 ## Context & decision
 
-[ADR-0058](../adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md) (accepted) keeps `svet-render` free of `serde` and `toml`, placing TOML serialization and layering in an app-side field table over `RenderSettings::FIELDS`. With [Plan 0158](done/0158-settings-split-and-expired-arm-removal.md) and [Plan 0138](done/0138-one-editor-window-around-the-fly-through.md) closed, we join that table onto `inspect/tree.rs` across all five `Profile::ALL` presets (`Floor`, `Portable`, `Performance`, `High`, `Rich`) and expose path overrides via `SVET_CONFIG=<path|none>` (`+0` CLI flags per owner decision Q2, `2026-12-25`).
+[ADR-0058](../../adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md) (accepted) keeps `svet-render` free of `serde` and `toml`, placing TOML serialization and layering in an app-side field table over `RenderSettings::FIELDS`. With [Plan 0158](0158-settings-split-and-expired-arm-removal.md) and [Plan 0138](0138-one-editor-window-around-the-fly-through.md) closed, we join that table onto `inspect/tree.rs` across all five `Profile::ALL` presets (`Floor`, `Portable`, `Performance`, `High`, `Rich`) and expose path overrides via `SVET_CONFIG=<path|none>` (`+0` CLI flags per owner decision Q2, `2026-12-25`).
 
 ## Implementation phases
 
@@ -55,7 +55,7 @@ pub struct Layers {
 
 ## What this plan does NOT do
 
-- Add `serde` or string-keyed field access to `crates/svet-render` ([ADR-0055](../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md), [ADR-0058](../adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md)).
+- Add `serde` or string-keyed field access to `crates/svet-render` ([ADR-0055](../../adrs/0055-render-settings-are-one-struct-with-an-apply-class-per-field-and-profiles-are-named-values.md), [ADR-0058](../../adrs/0058-the-apps-keep-render-settings-in-a-toml-file-layered-over-a-profile-through-an-app-side-field-table.md)).
 - Draw an in-window HUD settings menu (withdrawn `2026-12-11` in favour of `svet-editor`).
 
 ## What this removes
@@ -90,7 +90,7 @@ pub struct Layers {
 
 - **Public API changed:** none in `crates/*` (`apps/flythrough` TOML settings file, `SVET_CONFIG`, `settings save`/`reset`)
 - **Budget readings:** `cargo deny check` clean, `check-budgets.mjs` `+0` delta (`156/162` flythrough flags, `62/71` render settings rows, `12/12` Lighting fields, `11/11` AutoExposure fields), `0.00 ms` steady-state frame cost, `+0 B` VRAM
-- **Tip check:** CPU-only gates + `ci-cheap.mjs` (`22/22`) exit 0 (full GPU/lavapipe gate deferred out of gaming mode)
+- **Tip check:** full lavapipe `gate` (`test-changed --sole` 7/7, `svet-editor`/`svet-tester`/`svet-runtime` 129/129, `flythrough` 872/872, area soak 2/2), doctests, full-feature clippy (`-D warnings`), `cargo deny check` and `ci-cheap.mjs` (`22/22`) exit 0
 - **Outstanding `human` phases:** none
 
 ## Followups
