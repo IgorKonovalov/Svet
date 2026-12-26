@@ -102,13 +102,17 @@ impl super::modes::Modes {
     }
 }
 
-/// The `mist` entry's word: `mist off` or `mist dawn 30/km 8 m`; under a sky the share as
-/// [`crate::hud::Modes::aerial_word`]'s, `mist dawn 30/km 8 m at 0.99`.
+/// The `mist` entry's word: `mist off` or `mist dawn 30/km 8 m` (plus `fog g 0.65` when its
+/// anisotropy differs from [`DAWN`]'s); under a sky the share as [`crate::hud::Modes::aerial_word`]'s,
+/// `mist dawn 30/km 8 m at 0.99`.
 pub fn mist_word(m: Option<MistPick>, sun_z: Option<f32>) -> String {
     let Some((name, m)) = m else {
         return "mist off".to_owned();
     };
     let mut s = format!("mist {name} {}/km {} m", m.density_per_km, m.falloff_m);
+    if (m.g - DAWN.1.g).abs() > 1e-4 {
+        let _ = write!(s, " fog g {:.2}", m.g);
+    }
     if let Some(z) = sun_z {
         let _ = write!(s, " at {:.2}", sun_share(z));
     }
@@ -119,6 +123,131 @@ pub fn mist_word(m: Option<MistPick>, sun_z: Option<f32>) -> String {
 pub fn next_mist(m: &mut Option<MistPick>) {
     *m = if m.is_some() { None } else { Some(DAWN) };
 }
+
+fn step_fog_density(m: &mut super::Modes, d: i32) {
+    let (name, cur) = m.media.mist.unwrap_or((
+        DAWN.0,
+        Mist {
+            density_per_km: 0.0,
+            ..DAWN.1
+        },
+    ));
+    let next = ((cur.density_per_km + 5.0 * d as f32).round()).clamp(0.0, 120.0);
+    if next <= 0.0
+        && (cur.falloff_m - DAWN.1.falloff_m).abs() < 1e-4
+        && (cur.g - DAWN.1.g).abs() < 1e-4
+    {
+        m.media.mist = None;
+    } else {
+        if next > 0.0 {
+            m.aerial = true;
+        }
+        m.media.mist = Some((
+            name,
+            Mist {
+                density_per_km: next,
+                ..cur
+            },
+        ));
+    }
+}
+
+fn step_fog_falloff(m: &mut super::Modes, d: i32) {
+    m.aerial = true;
+    let (name, cur) = m.media.mist.unwrap_or(DAWN);
+    let next = ((cur.falloff_m + 2.0 * d as f32).round()).clamp(2.0, 48.0);
+    m.media.mist = Some((
+        name,
+        Mist {
+            falloff_m: next,
+            ..cur
+        },
+    ));
+}
+
+fn step_fog_anisotropy(m: &mut super::Modes, d: i32) {
+    m.aerial = true;
+    let (name, cur) = m.media.mist.unwrap_or(DAWN);
+    let next = (((cur.g + 0.05 * d as f32) * 20.0).round() / 20.0).clamp(-0.20, 0.85);
+    m.media.mist = Some((name, Mist { g: next, ..cur }));
+}
+
+fn step_fog_haze(m: &mut super::Modes, d: i32) {
+    m.aerial = true;
+    m.media.haze_peak = ((m.media.haze_peak + 5.0 * d as f32).round()).clamp(5.0, 150.0);
+}
+
+/// Live `Tab`/Inspector slider for ground/cave fog peak extinction density (`0..120 /km`).
+pub const FOG_DENSITY: crate::toggles::Toggle = crate::toggles::Toggle {
+    press: crate::toggles::Press::Menu,
+    name: "fog density",
+    group: super::menu::Group::Look,
+    row: super::HudRow::Lighting,
+    needs: None,
+    number: Some(crate::toggles::Number {
+        step: step_fog_density,
+        range: |_, _| "0..120 /km, 5 /km a step".to_owned(),
+    }),
+    get: |m| {
+        let d = m.media.mist.map_or(0.0, |(_, mist)| mist.density_per_km);
+        format!("{d}/km")
+    },
+    flip: |m, _| step_fog_density(m, 1),
+};
+
+/// Live `Tab`/Inspector slider for valley-fog vertical scale height (`2..48 m`).
+pub const FOG_FALLOFF: crate::toggles::Toggle = crate::toggles::Toggle {
+    press: crate::toggles::Press::Menu,
+    name: "fog falloff",
+    group: super::menu::Group::Look,
+    row: super::HudRow::Lighting,
+    needs: Some(crate::toggles::Needs::Sky),
+    number: Some(crate::toggles::Number {
+        step: step_fog_falloff,
+        range: |_, _| "2..48 m, 2 m a step".to_owned(),
+    }),
+    get: |m| {
+        let f = m
+            .media
+            .mist
+            .map_or(DAWN.1.falloff_m, |(_, mist)| mist.falloff_m);
+        format!("{f} m")
+    },
+    flip: |m, _| step_fog_falloff(m, 1),
+};
+
+/// Live `Tab`/Inspector slider for Henyey-Greenstein forward scattering anisotropy (`-0.20..0.85`).
+pub const FOG_ANISOTROPY: crate::toggles::Toggle = crate::toggles::Toggle {
+    press: crate::toggles::Press::Menu,
+    name: "fog anisotropy",
+    group: super::menu::Group::Look,
+    row: super::HudRow::Lighting,
+    needs: Some(crate::toggles::Needs::Sky),
+    number: Some(crate::toggles::Number {
+        step: step_fog_anisotropy,
+        range: |_, _| "-0.20..0.85, 0.05 a step".to_owned(),
+    }),
+    get: |m| {
+        let g = m.media.mist.map_or(DAWN.1.g, |(_, mist)| mist.g);
+        format!("fog g {g:.2}")
+    },
+    flip: |m, _| step_fog_anisotropy(m, 1),
+};
+
+/// Live `Tab`/Inspector slider for Rayleigh/Mie distance haze peak (`5..150x` physical).
+pub const FOG_HAZE: crate::toggles::Toggle = crate::toggles::Toggle {
+    press: crate::toggles::Press::Menu,
+    name: "haze peak",
+    group: super::menu::Group::Look,
+    row: super::HudRow::Lighting,
+    needs: Some(crate::toggles::Needs::Sky),
+    number: Some(crate::toggles::Number {
+        step: step_fog_haze,
+        range: |_, _| "5..150, 5 a step".to_owned(),
+    }),
+    get: |m| format!("haze x{}", m.media.haze_peak),
+    flip: |m, _| step_fog_haze(m, 1),
+};
 
 /// Appends the lighting row's media words where they differ from the defaults (on at
 /// [`HAZE_PEAK`], with the source's mist), each entry's word: `aerial off, ` while off (the

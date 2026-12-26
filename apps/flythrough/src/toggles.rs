@@ -727,6 +727,10 @@ pub static TOGGLES: &[Toggle] = &[
         |m| hud::mist_word(m.media.mist, m.sun_z()),
         |m, _| { hud::next_mist(&mut m.media.mist) }
     ),
+    hud::FOG_DENSITY,
+    hud::FOG_FALLOFF,
+    hud::FOG_ANISOTROPY,
+    hud::FOG_HAZE,
     Toggle {
         press: Press::Menu,
         name: "far normal",

@@ -60,17 +60,14 @@ pub(super) const P_LIGHT_ARMS: usize = 11;
 pub(super) const P_LIGHT_BARE_ARMS: usize = 12;
 pub(super) const P_SKY_AERIAL: usize = 13;
 pub(super) const P_SKY_AERIAL_BRUTE: usize = 14;
-pub(super) const P_SKY_SHAFT_PORTABLE: usize = 15;
-pub(super) const P_SKY_SHAFT_FLOOR: usize = 16;
-pub(super) const P_SKY_SHAFT_RICH: usize = 17;
-pub(super) const P_LIQUID: usize = 18;
-pub(super) const P_LIGHT_RICH: usize = 19;
-pub(super) const P_LIGHT_RICH_BARE: usize = 20;
-pub(super) const P_LIGHT_RICH_ARMS: usize = 21;
-pub(super) const P_LIGHT_RICH_BARE_ARMS: usize = 22;
-pub(super) const P_FROXEL_DEPTH: usize = 23;
-pub(super) const P_FROXEL_SCATTER: usize = 24;
-pub(super) const P_FROXEL_INTEGRATE: usize = 25;
+pub(super) const P_LIQUID: usize = 15;
+pub(super) const P_LIGHT_RICH: usize = 16;
+pub(super) const P_LIGHT_RICH_BARE: usize = 17;
+pub(super) const P_LIGHT_RICH_ARMS: usize = 18;
+pub(super) const P_LIGHT_RICH_BARE_ARMS: usize = 19;
+pub(super) const P_FROXEL_DEPTH: usize = 20;
+pub(super) const P_FROXEL_SCATTER: usize = 21;
+pub(super) const P_FROXEL_INTEGRATE: usize = 22;
 
 /// Walk-free modules composed by `froxel_depth` and `froxel_integrate` (ADR-0133).
 const FROXEL_UTIL_MODULES: &[&str] = &[COMMON_WGSL, FROXEL_INTEGRATE_WGSL];
@@ -87,8 +84,7 @@ const FROXEL_SCATTER_MODULES: &[&str] = &[
     FROXEL_WGSL,
 ];
 
-/// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
-/// Plan 0155 Phase 3).
+/// The aerial-perspective passes' modules (`sky_aerial.wgsl`, ADR-0030, ADR-0133).
 const SKY_AERIAL: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
@@ -135,7 +131,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 26] = [
+pub(crate) const PASSES: [PassSpec; 23] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -392,7 +388,7 @@ pub(crate) const PASSES: [PassSpec; 26] = [
         modules: SKY_AERIAL,
         entry: "sky_aerial",
         constants: &[],
-        groups: &[W, E, Group::Own(&[Io::Float, F16, Io::Float])],
+        groups: &[W, E, Group::Own(&[Io::Float, F16, Io::Float, Io::Uniform])],
         lazy: true,
     },
     PassSpec {
@@ -400,32 +396,6 @@ pub(crate) const PASSES: [PassSpec; 26] = [
         modules: SKY_AERIAL,
         entry: "sky_aerial_brute",
         constants: &[],
-        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
-        lazy: true,
-    },
-    // Quarter-res near 3D-shadowed volumetric shafts (`sky_shaft` in sky_aerial.wgsl,
-    // Plan 0155 Phase 3), stepped per profile with zero permanent settings knobs.
-    PassSpec {
-        label: "sky shaft (portable)",
-        modules: SKY_AERIAL,
-        entry: "sky_shaft",
-        constants: &[("SHAFT_STEPS", 6.0)],
-        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
-        lazy: true,
-    },
-    PassSpec {
-        label: "sky shaft (floor)",
-        modules: SKY_AERIAL,
-        entry: "sky_shaft",
-        constants: &[("SHAFT_STEPS", 10.0)],
-        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
-        lazy: true,
-    },
-    PassSpec {
-        label: "sky shaft (rich)",
-        modules: SKY_AERIAL,
-        entry: "sky_shaft",
-        constants: &[("SHAFT_STEPS", 18.0)],
         groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
         lazy: true,
     },

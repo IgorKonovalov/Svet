@@ -272,16 +272,6 @@ fn mist_depth(h_m: f32, dz: f32, t_m: f32) -> f32 {
 // AERIAL_DEPTH_KM ((k + 1) / AERIAL_XY)^2; an atlas whose slice k spans x from AERIAL_XY k.
 const AERIAL_DEPTH_KM: f32 = 32.0;
 
-// Maximum distance in metres integrated by the quarter-res near volumetric shaft pass
-// (`sky_shaft` in sky_aerial.wgsl, Plan 0155 Phase 3) and the f16 pack scale that keeps
-// low-haze near beams above f16 subnormal floor without clipping high haze.
-const SHAFT_MAX_M: f32 = 64.0;
-const SHAFT_PACK_SCALE: f32 = 64.0;
-
-fn shaft_max_vox() -> f32 {
-    return SHAFT_MAX_M / max(sky.voxel_size, 1e-4);
-}
-
 // The unit direction through view 0 at `u` in [0, 1]^2 (`pixel_ray_offset`'s arithmetic).
 fn aerial_dir(u: vec2<f32>) -> vec3<f32> {
     let v = params.views[0];

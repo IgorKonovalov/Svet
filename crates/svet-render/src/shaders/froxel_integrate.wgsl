@@ -72,7 +72,7 @@ fn froxel_slice_at(dist_m: f32, depth_slices: u32) -> f32 {
 fn froxel_center_pixel(gx: u32, gy: u32, grid_xy: vec2<u32>) -> vec2<i32> {
     let v = params.views[0];
     let uv = (vec2<f32>(f32(gx), f32(gy)) + 0.5) / vec2<f32>(max(grid_xy, vec2<u32>(1u)));
-    let px = vec2<f32>(v.rect.xy) + uv * vec2<f32>(v.rect.zw);
+    let px = vec2<f32>(v.rect.xy) + uv * vec2<f32>(v.rect.zw) - v.jitter;
     return clamp(
         vec2<i32>(floor(px)),
         vec2<i32>(0),
@@ -89,33 +89,35 @@ fn froxel_depth(@builtin(global_invocation_id) gid: vec3<u32>) {
     let vox_m = froxel_voxel_m();
     let far_m = froxel_u.slice_params.y;
     let v = params.views[0];
-    let x0 = i32(v.rect.x + (gid.x * v.rect.z) / grid_xy.x);
+    let x0 = i32(v.rect.x + (gid.x * v.rect.z) / grid_xy.x) - 1;
     let x1 = max(
-        i32(v.rect.x + ((gid.x + 1u) * v.rect.z + grid_xy.x - 1u) / grid_xy.x),
+        i32(v.rect.x + ((gid.x + 1u) * v.rect.z + grid_xy.x - 1u) / grid_xy.x) + 1,
         x0 + 1,
     );
-    let y0 = i32(v.rect.y + (gid.y * v.rect.w) / grid_xy.y);
+    let y0 = i32(v.rect.y + (gid.y * v.rect.w) / grid_xy.y) - 1;
     let y1 = max(
-        i32(v.rect.y + ((gid.y + 1u) * v.rect.w + grid_xy.y - 1u) / grid_xy.y),
+        i32(v.rect.y + ((gid.y + 1u) * v.rect.w + grid_xy.y - 1u) / grid_xy.y) + 1,
         y0 + 1,
     );
     let sx = max((x1 - x0) / 12, 1);
     let sy = max((y1 - y0) / 12, 1);
     let hi = vec2<i32>(params.size) - vec2<i32>(1);
     var max_t_m = 0.0;
+    var prev_t_m = 0.0;
     for (var py = y0; py < y1; py += sy) {
         for (var px = x0; px < x1; px += sx) {
             let q = clamp(vec2<i32>(px, py), vec2<i32>(0), hi);
             let raw_t = textureLoad(froxel_hit_pos, q, 0).w;
-            let t_m = select(far_m, min(raw_t * vox_m, far_m), raw_t < BIG);
-            max_t_m = max(max_t_m, t_m);
+            max_t_m = max(max_t_m, select(far_m, min(raw_t * vox_m, far_m), raw_t < BIG));
+            let raw_p = textureLoad(froxel_prev_hit_pos, q, 0).w;
+            prev_t_m = max(prev_t_m, select(far_m, min(raw_p * vox_m, far_m), raw_p < BIG));
         }
     }
     let center_px = froxel_center_pixel(gid.x, gid.y, grid_xy);
     let raw_center = textureLoad(froxel_hit_pos, center_px, 0).w;
     max_t_m = max(max_t_m, select(far_m, min(raw_center * vox_m, far_m), raw_center < BIG));
     let raw_prev = textureLoad(froxel_prev_hit_pos, center_px, 0).w;
-    let prev_t_m = select(far_m, min(raw_prev * vox_m, far_m), raw_prev < BIG);
+    prev_t_m = max(prev_t_m, select(far_m, min(raw_prev * vox_m, far_m), raw_prev < BIG));
     textureStore(
         froxel_depth_out,
         vec2<i32>(gid.xy),

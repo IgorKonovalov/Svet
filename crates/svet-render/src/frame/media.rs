@@ -178,6 +178,7 @@ impl MediaState {
         self.still_frames.store(0, Ordering::Relaxed);
     }
 
+    #[cfg(feature = "test-support")]
     pub(super) fn restore_initial(&self) {
         self.reset_temporal();
         self.time_bits.store(0.0f32.to_bits(), Ordering::Relaxed);

@@ -39,15 +39,79 @@ fn froxel_point_in_window(w: vec3<f32>) -> bool {
     return all(w >= bmin) && all(w < bmax);
 }
 
-fn froxel_point_outdoors(w: vec3<f32>) -> bool {
-    if (froxel_point_in_window(w)) {
-        return above_column(w);
+fn froxel_column_open(p: vec3<f32>) -> bool {
+    if (froxel_point_in_window(p)) {
+        return above_column(p);
     }
     if (far.levels == 0u) {
         return true;
     }
-    let top = level_column_top(vec2<i32>(floor(w.xy)));
-    return top == COLUMN_NONE_I || w.z >= f32(top) + 1.0;
+    let top = level_column_top(vec2<i32>(floor(p.xy)));
+    return top == COLUMN_NONE_I || p.z >= f32(top) + 1.0;
+}
+
+// Whether world point `w` sits in outdoor air rather than inside a closed room or under a narrow
+// interior roof opening (e.g. a 1.6 m lantern oculus): `w` is above its own column and at least
+// 3 of its 4 cardinal 45-degree arms (`1.1 m` and `2.2 m`) clear surrounding roofs.
+fn froxel_point_outdoors(w: vec3<f32>, inv_vox_m: f32) -> bool {
+    if (!froxel_column_open(w)) {
+        return false;
+    }
+    let s1 = 1.1 * inv_vox_m;
+    let s2 = 2.2 * inv_vox_m;
+    var open = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        let sgn = select(-1.0, 1.0, (i & 1u) == 0u);
+        let dir2 = select(vec2<f32>(0.0, sgn), vec2<f32>(sgn, 0.0), i < 2u);
+        if (froxel_column_open(w + vec3<f32>(dir2 * s1, s1))
+            && froxel_column_open(w + vec3<f32>(dir2 * s2, s2))) {
+            open += 1u;
+            if (open >= 3u) {
+                return true;
+            }
+        } else if (open + (3u - i) < 3u) {
+            return false;
+        }
+    }
+    return open >= 3u;
+}
+
+// Terrain-hollow enclosure and hilltop drainage relief in physical metres (`vec2(enclosure_m,
+// drop_m)`): compares 8 compass taps at 16 m and 38 m in `column_map` / `level_columns` against
+// `w.z` and the local ground column so cold-air valley fog pools in enclosed basins/canyons while
+// draining off convex exposed hilltops at equal altitude.
+fn froxel_hollow_relief_m(w: vec3<f32>, top_here: i32, vox_m: f32, inv_vox_m: f32) -> vec2<f32> {
+    let r1 = 16.0 * inv_vox_m;
+    let r2 = 38.0 * inv_vox_m;
+    let d2 = 0.70710678 * r2;
+    let offs = array<vec2<f32>, 8>(
+        vec2<f32>(r1, 0.0),
+        vec2<f32>(-r1, 0.0),
+        vec2<f32>(0.0, r1),
+        vec2<f32>(0.0, -r1),
+        vec2<f32>(d2, d2),
+        vec2<f32>(-d2, d2),
+        vec2<f32>(d2, -d2),
+        vec2<f32>(-d2, -d2),
+    );
+    let floor_z = select(w.z, f32(top_here), top_here != COLUMN_NONE_I);
+    var rise_sum_m = 0.0;
+    var drop_sum_m = 0.0;
+    var valid_n = 0.0;
+    for (var i = 0; i < 8; i++) {
+        let top = column_top_if_loaded(vec3<f32>(w.xy + offs[i], w.z));
+        if (top != COLUMN_NONE_I) {
+            let ridge_m = max((f32(top) + 1.0 - w.z) * vox_m, 0.0);
+            let drop_m = max((floor_z - f32(top)) * vox_m, 0.0);
+            rise_sum_m += min(ridge_m, 32.0);
+            drop_sum_m += min(drop_m, 24.0);
+            valid_n += 1.0;
+        }
+    }
+    if (valid_n <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    return vec2<f32>(rise_sum_m / valid_n, drop_sum_m / valid_n);
 }
 
 fn froxel_hg_phase(cos_theta: f32, g: f32) -> f32 {
@@ -64,10 +128,12 @@ fn froxel_ign(gid: vec3<u32>, frame: u32) -> f32 {
         f32(gid.y) + f32((gid.z >> 3u) & 7u) * 5.588238,
     );
     let spatial = fract(52.9829189 * fract(0.06711056 * px.x + 0.00583715 * px.y));
-    return fract(spatial + f32(frame & 7u) * 0.125);
+    let f = (frame + gid.z * 3u) & 7u;
+    let vdc = ((f & 1u) << 2u) | (f & 2u) | ((f >> 2u) & 1u);
+    return fract(spatial + f32(vdc) * 0.125);
 }
 
-// Smooth 3D value noise in `[0, 1]` for local `MediaVolume` turbulence.
+// Smooth 3D value noise in `[0, 1]` for local `MediaVolume`, valley fog and indoor dust wisps.
 fn froxel_hash3(p: vec3<i32>) -> f32 {
     let ux = u32(p.x) * 73856093u;
     let uy = u32(p.y) * 19349663u;
@@ -100,20 +166,39 @@ fn froxel_fbm3(p: vec3<f32>) -> f32 {
     return 0.65 * froxel_noise3(p) + 0.35 * froxel_noise3(p * 2.07 + vec3<f32>(17.3, -9.1, 5.7));
 }
 
-// Metric 8-tap column shadow check out to 1.2 km along `d_sun` past `p` (voxels).
+// Slowly drifting 3D indoor dust wisps (`[0.15, 2.25]`, mean ~1.0) across 2.4 m and 0.85 m
+// 3D convection octaves so 2..4 m cathedral sunbeams show clear air structure without washing out.
+fn froxel_indoor_wisp(w_m: vec3<f32>, time_s: f32) -> f32 {
+    let drift1 = vec3<f32>(0.045, -0.028, 0.022) * time_s;
+    let drift2 = vec3<f32>(-0.026, 0.034, 0.038) * time_s;
+    let n1 = froxel_fbm3((w_m - drift1) / 2.40);
+    let n2 = froxel_noise3((w_m - drift2) / 0.85 + vec3<f32>(11.7, 5.3, -8.9));
+    let wisp = clamp(0.72 * n1 + 0.28 * n2, 0.0, 1.0);
+    return 0.15 + 2.10 * smoothstep(0.24, 0.76, wisp);
+}
+
+// Metric 12-tap column shadow check out to 1.22 km (~12,200 voxels at 0.10 m) along `d_sun`
+// past `p`, matching `sky_aerial.wgsl::far_sun_vis_column`.
 fn froxel_far_sun_vis(p: vec3<f32>, d_sun: vec3<f32>, inv_vox_m: f32) -> f32 {
     if (d_sun.z <= 0.0) {
         return 0.0;
     }
-    let dists_m = array<f32, 8>(3.2, 9.6, 22.4, 48.0, 102.4, 220.0, 520.0, 1200.0);
-    for (var i = 0; i < 8; i++) {
+    let dists_m = array<f32, 12>(
+        3.2, 8.0, 16.0, 30.0, 56.0, 96.0, 160.0, 260.0, 420.0, 650.0, 920.0, 1220.0,
+    );
+    var vis = 1.0;
+    for (var i = 0; i < 12; i++) {
         let q = p + d_sun * (dists_m[i] * inv_vox_m);
         let top = column_top_if_loaded(q);
-        if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
-            return 0.0;
+        if (top != COLUMN_NONE_I) {
+            let clearance = q.z - f32(top);
+            if (clearance <= -0.5) {
+                return 0.0;
+            }
+            vis = min(vis, clamp((clearance + 0.5) * 0.5, 0.0, 1.0));
         }
     }
-    return 1.0;
+    return vis;
 }
 
 // Single shared `march` call site (`march_material = false`) so SPIR-V and LLVM IR compile the
@@ -255,6 +340,7 @@ fn froxel_temporal_blend(
     vox_m: f32,
     prev_self_t_m: f32,
     curr: vec4<f32>,
+    has_anim_vol: bool,
 ) -> vec4<f32> {
     if (froxel_u.tune_params.z <= 0.5) {
         return curr;
@@ -262,28 +348,33 @@ fn froxel_temporal_blend(
     let still = froxel_u.tune_params.w;
     let dz_m = max(t1_m - t0_m, 1e-3);
     let t_mid_m = 0.5 * (t0_m + t1_m);
-    let ex_ratio = clamp(exposure_ratio(), 0.0, 64.0);
+    let en = exposure_now();
+    let ep = max(exposure_state.previous, 1e-6);
+    let same_ex = abs(en - ep) <= 1e-5 * max(en, 1.0);
+    let ex_ratio = select(clamp(en / ep, 0.0, 64.0), 1.0, same_ex);
 
     if (still > 0.5) {
         if (t_mid_m > prev_self_t_m + 1.5 * dz_m) {
             return curr;
         }
-        var hist = froxel_prev_load(vec3<i32>(gid));
-        hist = vec4<f32>(
-            clamp(hist.xyz * ex_ratio, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
-            hist.w,
-        );
-        var w_new = 1.0 / (still + 1.0);
-        var sample_c = curr;
-        if (still > 7.5) {
-            w_new = 0.008;
-            // Clamp single-stratum depth-jitter outliers on converged static views below 0.5 f16
-            // ULP after blending (`0.008 * 0.05 < 2^-11`) while letting smooth 3D wisp drift pass.
-            let lo = hist * vec4<f32>(0.95, 0.95, 0.95, 0.95);
-            let hi = hist * vec4<f32>(1.05, 1.05, 1.05, 1.05) + vec4<f32>(1e-5);
-            sample_c = clamp(curr, lo, hi);
+        let prev_raw = froxel_prev_load(vec3<i32>(gid));
+        var hist = prev_raw;
+        if (!same_ex) {
+            hist = vec4<f32>(
+                clamp(prev_raw.xyz * ex_ratio, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
+                prev_raw.w,
+            );
         }
-        return clamp(mix(hist, sample_c, w_new), vec4<f32>(0.0), vec4<f32>(HDR_MAX));
+        if (still > 7.5) {
+            if (!has_anim_vol) {
+                return hist;
+            }
+            let dt_s = max(froxel_u.env_params.y, 0.0);
+            let w_drift = clamp(dt_s * 0.8, 0.0, 0.35);
+            return clamp(mix(hist, curr, w_drift), vec4<f32>(0.0), vec4<f32>(HDR_MAX));
+        }
+        let w_new = 1.0 / (still + 1.0);
+        return clamp(mix(hist, curr, w_new), vec4<f32>(0.0), vec4<f32>(HDR_MAX));
     }
 
     let pv = params.prev_views[0];
@@ -363,15 +454,17 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vox_m,
             depth_bounds.y,
             vec4<f32>(0.0),
+            false,
         );
         textureStore(scatter_out, vec3<i32>(gid), out_solid);
         return;
     }
 
     let w_m = w * vox_m;
+    let w_center_m = w_center * vox_m;
     let time_s = froxel_u.env_params.x;
     let vol_count = min(froxel_u.grid_count.w, 32u);
-    let outdoors = froxel_point_outdoors(w);
+    let outdoors = froxel_point_outdoors(w, inv_vox_m);
     let has_sky = sky_on();
     let sky_aerial_on = has_sky
         && (sky.flags & SKY_AERIAL) != 0u
@@ -384,6 +477,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     var vol_g_sum = 0.0;
     var vol_emission = vec3<f32>(0.0);
     var vol_sun_self_tau = 0.0;
+    var has_anim_vol = false;
     for (var i = 0u; i < vol_count; i++) {
         let vol = froxel_u.volumes[i];
         if (vol.density <= 0.0 && all(vol.emission <= vec3<f32>(0.0))) {
@@ -392,6 +486,9 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         let env = froxel_volume_envelope(vol, w_m, time_s);
         if (env <= 0.0) {
             continue;
+        }
+        if (vol.noise_amp > 0.0 && any(vol.velocity_m_s != vec3<f32>(0.0))) {
+            has_anim_vol = true;
         }
         let sig_t = vol.density * env;
         vol_sigma_t += sig_t;
@@ -403,22 +500,57 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    // 2. Sky-driven near direct atmospheric scatter, indoor sunbeam dust and near mist sun term,
-    // plus ambient air medium available to scatter ADR-0044 analytic lights.
+    // 2. Sky-driven near direct atmospheric scatter, drifting 3D indoor dust wisps (`!outdoors`),
+    // and height-and-hollow outdoor valley fog (`outdoors && sky.mist.x > 0`), tinted by the
+    // Rayleigh/Mie scattering balance (`tune_params.x` + `sky.haze`).
+    var total_sigma_t = vol_sigma_t;
     var sky_direct_per_vis = vec3<f32>(0.0);
+    var mist_ambient = vec3<f32>(0.0);
     var env_light_sigma_s = vec3<f32>(0.0);
     var env_light_g = 0.45;
     if (sky_aerial_on) {
         let h_m = sky_altitude(w);
-        if (!outdoors) {
-            env_light_sigma_s = vec3<f32>(0.0020 * max(froxel_u.env_params.z, 0.0));
-            env_light_g = 0.45;
-        } else if (sky.mist.x > 0.0) {
+        let rm_share = clamp(
+            0.5 * froxel_u.tune_params.x
+                + 0.30 / (1.0 + 0.06 * max(sky.haze - 1.0, 0.0)),
+            0.0,
+            0.75,
+        );
+        let rayleigh_blue = vec3<f32>(0.74, 0.98, 1.42);
+        let ambient_tint = mix(vec3<f32>(1.0), rayleigh_blue, rm_share);
+
+        var mist_sig = 0.0;
+        if (outdoors && sky.mist.x > 0.0) {
             let above_m = max(h_m - sky.mist.z, 0.0);
-            let mist_sig = sky.mist.x * exp(-above_m / sky.mist.y);
-            env_light_sigma_s = vec3<f32>(mist_sig);
-            env_light_g = sky.mist.w;
+            let base_mist = sky.mist.x * exp(-above_m / sky.mist.y);
+            if (base_mist > 1e-6) {
+                let top_here = column_top_if_loaded(w);
+                let relief = froxel_hollow_relief_m(w, top_here, vox_m, inv_vox_m);
+                let enclosure_m = relief.x;
+                let drop_m = relief.y;
+                let hollow_ref_m = max(froxel_u.tune_params.y, 4.0);
+                let hollow_t = clamp(enclosure_m / hollow_ref_m, 0.0, 1.6);
+                let drain = 1.0 / (1.0 + 0.95 * clamp(drop_m / 8.0, 0.0, 1.2));
+                var ground_hug = 1.0;
+                if (enclosure_m > 1.5 && top_here != COLUMN_NONE_I) {
+                    let agl_m = max((w.z - f32(top_here + 1)) * vox_m, 0.0);
+                    ground_hug += 0.35 * exp(-agl_m / 5.0);
+                }
+                let undul = 0.86
+                    + 0.28 * froxel_fbm3((w_center_m - vec3<f32>(0.05, 0.03, 0.0) * time_s) / 9.5);
+                let valley_mul = mix(
+                    1.0,
+                    (0.78 * drain + 1.65 * hollow_t) * ground_hug * undul,
+                    clamp(froxel_u.env_params.w, 0.0, 2.0),
+                );
+                mist_sig = base_mist * valley_mul;
+                total_sigma_t += mist_sig;
+                mist_ambient = mist_sig * ambient_tint * (0.60 * froxel_sky_e[5].xyz * (1.0 / PI));
+                env_light_sigma_s = mist_sig * ambient_tint;
+                env_light_g = sky.mist.w;
+            }
         }
+
         if (has_key) {
             let h_km = max(h_m, 0.0) * 0.001;
             let r_km = sky.bottom_radius + h_km;
@@ -426,7 +558,6 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             var m = medium_at(h_km);
             m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-h_km / sky.mie_scale_height);
             m.mie *= sky.haze;
-            // `medium_at` and `body_scatter_split` return scatter per km; `* 0.001` converts to m^-1.
             let ks = body_scatter_split(
                 sky_transmittance_lut,
                 froxel_ms_lut,
@@ -441,31 +572,31 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
 
             let cos_sun = dot(d, sky.key_dir);
             let sun_tr = transmittance(max(h_m, 0.0), sky.key_dir.z);
+            let sun_tint = mix(ambient_tint, vec3<f32>(1.04, 1.00, 0.94), clamp(cos_sun, 0.0, 1.0) * 0.65);
             if (!outdoors) {
                 let dust_phase = mix(1.0 / (4.0 * PI), froxel_hg_phase(cos_sun, 0.55), 0.70);
                 let dust_elev = smoothstep(0.02, 0.22, sky.key_dir.z);
-                let dust_sigma = 0.0014 * max(froxel_u.env_params.z, 0.0) * dust_elev;
-                sky_direct_per_vis += sky.key_e * sun_tr * (dust_phase * dust_sigma);
-            } else if (sky.mist.x > 0.0) {
-                let above_m = max(h_m - sky.mist.z, 0.0);
-                let mist_sig = sky.mist.x * exp(-above_m / sky.mist.y);
-                if (mist_sig > 1e-6) {
-                    let mist_phase = froxel_hg_phase(cos_sun, sky.mist.w);
-                    let slant = exp(-mist_depth(max(h_m, sky.mist.z), sky.key_dir.z, MIST_FAR_M));
-                    sky_direct_per_vis += sky.key_e * sun_tr * (mist_phase * slant * mist_sig);
-                }
+                let wisp = froxel_indoor_wisp(w_center_m, time_s);
+                let dust_sigma = 0.0015 * max(froxel_u.env_params.z, 0.0) * dust_elev * wisp;
+                sky_direct_per_vis += sky.key_e * sun_tr * sun_tint * (dust_phase * dust_sigma);
+            } else if (mist_sig > 1e-6) {
+                let mist_phase = froxel_hg_phase(cos_sun, sky.mist.w);
+                let slant = exp(-mist_depth(max(h_m, sky.mist.z), sky.key_dir.z, MIST_FAR_M));
+                sky_direct_per_vis += sky.key_e * sun_tr * sun_tint * (mist_phase * slant * mist_sig);
             }
         }
     }
 
-    // Zero-density fast-skip: zero shadow walks in clear caves and unlit empty air.
+    // Zero-density fast-skip: zero shadow walks in clear caves, closed unlit rooms and empty air.
     let has_vol_scatter = any(vol_sigma_s > vec3<f32>(0.0));
     let has_env_light_scatter = lights.count > 0u && any(env_light_sigma_s > vec3<f32>(0.0));
     let has_sky_scatter = any(sky_direct_per_vis > vec3<f32>(0.0));
-    if (vol_sigma_t <= 0.0
+    let has_mist_ambient = any(mist_ambient > vec3<f32>(0.0));
+    if (total_sigma_t <= 0.0
         && !has_vol_scatter
         && !has_env_light_scatter
         && !has_sky_scatter
+        && !has_mist_ambient
         && all(vol_emission <= vec3<f32>(0.0))) {
         let out_empty = froxel_temporal_blend(
             gid,
@@ -476,14 +607,15 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vox_m,
             depth_bounds.y,
             vec4<f32>(0.0),
+            false,
         );
         textureStore(scatter_out, vec3<i32>(gid), out_empty);
         return;
     }
 
-    var s_abs = vol_emission;
+    var s_abs = vol_emission + mist_ambient;
     if (has_vol_scatter && has_sky && outdoors) {
-        s_abs += vol_sigma_s * (froxel_sky_e[5].xyz / PI);
+        s_abs += vol_sigma_s * (froxel_sky_e[5].xyz * (1.0 / PI));
     }
 
     // 3. Unified direct-ray loop (ray 0 = sun + stained-glass T(L) when active, rays 1..=count =
@@ -571,7 +703,8 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let saw_g = walk.saw_glass;
                 let end_w = march_end;
                 let end0 = max(dot(end_w - w, ray_dir), 0.0);
-                if (froxel_far_sun_vis(end_w, ray_dir, inv_vox_m) <= 0.0) {
+                let far_v = froxel_far_sun_vis(end_w, ray_dir, inv_vox_m);
+                if (far_v <= 0.0) {
                     continue;
                 }
                 if (saw_g && params.translucent_layers > 0u) {
@@ -579,10 +712,16 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                         translucent_transmit(w, ray_dir, end0),
                         vec3<f32>(0.0),
                         vec3<f32>(1.0),
-                    );
+                    ) * far_v;
+                } else {
+                    vis = vec3<f32>(far_v);
                 }
-            } else if (froxel_far_sun_vis(w, ray_dir, inv_vox_m) <= 0.0) {
-                continue;
+            } else {
+                let far_v = froxel_far_sun_vis(w, ray_dir, inv_vox_m);
+                if (far_v <= 0.0) {
+                    continue;
+                }
+                vis = vec3<f32>(far_v);
             }
             if (any(vis > vec3<f32>(0.0))) {
                 if (has_sky_scatter) {
@@ -620,7 +759,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ex = exposure_now();
     let curr = vec4<f32>(
         clamp(s_abs * ex, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
-        clamp(vol_sigma_t, 0.0, HDR_MAX),
+        clamp(total_sigma_t, 0.0, HDR_MAX),
     );
     let out_val = froxel_temporal_blend(
         gid,
@@ -631,6 +770,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         vox_m,
         depth_bounds.y,
         curr,
+        has_anim_vol,
     );
     textureStore(scatter_out, vec3<i32>(gid), out_val);
 }
