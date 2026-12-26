@@ -396,7 +396,7 @@ fn the_ghost_is_a_coarse_copy_in_its_frame() {
     let hash = run.world.voxel_hash();
     let (chapel, castle) = (structure(&run, "chapel"), structure(&run, st::CASTLE_NAME));
     look(&mut run, EYE, -40.0);
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     assert_eq!(run.modes.walkers.belt.structure(), Some(chapel));
     let ghost = |run: &Run| run.modes.walkers.frame.clone().expect("a ghost");
     let scene = run.modes.structures.entries[chapel]
@@ -541,7 +541,7 @@ fn assert_spider_builds(flags: &[&str], own: bool) {
     for n in SPIDER_ROWS {
         assert!(id_of(n).is_some(), "{flags:?}: no `{n}` row");
     }
-    let showcase = ["crystal", "amethyst", "ember"].map(|n| id_of(n).unwrap());
+    let showcase = ["jade", "crystal", "amethyst", "ember"].map(|n| id_of(n).unwrap());
     let walker = ["walker", "walker_eye"].map(|n| id_of(n).unwrap());
     let line = library::start_line(&lib, &args, &table);
     let n = table.len();
@@ -552,11 +552,13 @@ fn assert_spider_builds(flags: &[&str], own: bool) {
             "{flags:?}: {showcase:?}"
         );
         assert_eq!(walker, [n - 2, n - 1], "{flags:?}");
-        assert_eq!(line, "entities: 2 entries, +2 rows");
+        assert_eq!(line, "entities: 3 entries, +2 rows");
     } else {
-        assert_eq!(showcase, [n - 5, n - 4, n - 3], "{flags:?}");
-        assert_eq!(walker, [n - 2, n - 1], "{flags:?}");
-        assert_eq!(line, "entities: 2 entries, +5 rows");
+        // Library scans in name order (`slime` then `spider`): `jade`, `crystal`, `walker`,
+        // `amethyst`, `ember`, `walker_eye`.
+        assert_eq!(showcase, [n - 6, n - 5, n - 3, n - 2], "{flags:?}");
+        assert_eq!(walker, [n - 4, n - 1], "{flags:?}");
+        assert_eq!(line, "entities: 3 entries, +6 rows");
     }
 
     let mut run = bare_run(rock_box(&table));
@@ -564,18 +566,24 @@ fn assert_spider_builds(flags: &[&str], own: bool) {
     run.modes.structures = st::Library::load(Path::new(st::LIBRARY), &table, &base_table());
     run.poll_viewer(0.0);
     run.fill_belt();
-    let spider = run
-        .modes
-        .walkers
-        .library
-        .entries
-        .iter()
-        .position(|e| e.name == "spider")
-        .expect("the spider");
-    // The belt's order puts the walker first, then the spider (`belt::entity_order`).
+    let idx = |name: &str| {
+        run.modes
+            .walkers
+            .library
+            .entries
+            .iter()
+            .position(|e| e.name == name)
+            .expect(name)
+    };
+    let (walker_i, slime_i, spider) = (idx("walker"), idx("slime"), idx("spider"));
+    // The belt's order puts the walker first, then slime and spider (`belt::entity_order`).
     assert_eq!(
-        run.modes.walkers.belt.slots[..2],
-        [Some(Item::Entity(1 - spider)), Some(Item::Entity(spider))],
+        run.modes.walkers.belt.slots[..3],
+        [
+            Some(Item::Entity(walker_i)),
+            Some(Item::Entity(slime_i)),
+            Some(Item::Entity(spider)),
+        ],
         "{flags:?}"
     );
     run.poll_viewer(0.0);
