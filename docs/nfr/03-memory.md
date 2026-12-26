@@ -693,7 +693,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   `Rgba16Float` `SkyLuts::shaft` (capped at `480 x 270`, `+0 B` world/mirror) raised `frame bytes`
   by `+115,200 B` (`+0.12 MB` -> `377.77 MB`) at Portable 720p, `+259,200 B` (`+0.26 MB` ->
   `502.95 MB`) at Floor 1080p, and `<= +1.04 MB` at High 1080p (retired in open
-  [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
+  [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
 - **Plan 0158 (`210ce380`, lavapipe `1280 x 720`, 2026-12-23):** deleting `HistoryKill::Gradient`,
   `gradient.wgsl` and `Targets::strata` reclaimed **`-819,840 B`** (`FRAME_PASSES` `27 -> 26`).
 - **Plan 0176 (`f2a4086d` / `d1cb0f6c`, RTX 3080 Laptop 8 GB, 2026-12-21):** packing 6-face
@@ -820,7 +820,7 @@ and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../pla
     / `42.99 M` pooled** (`62.3%` of `69.0 M` pool capacity).
   - Frame targets: `527.4 MB` (`Floor`/`Rich` 1080p); process peak RSS: **`2.51 GB`** (`2,507.7–2,514.9 MB`).
 
-## Temporal froxel volumetrics ([Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
+## Temporal froxel volumetrics ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
 
 Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scenes (`castle`,
 `ruins`, `forest`, `cave`, commit `c2b49862`; [`docs/plans/logs/0180.md`](../plans/logs/0180.md)):

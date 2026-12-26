@@ -1,6 +1,6 @@
 # 0180: Temporal froxel volumetrics, valley fog and shafts
 
-> **Status:** in-progress, 2026-12-26
+> **Status:** done 2026-12-26 (temporal 3D froxel volumetrics, valley fog, stained-glass shafts and MediaVolume API landed; SkyLuts::shaft retired)
 > **Created:** 2026-12-20
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0133, ADR-0026, ADR-0030, ADR-0044, ADR-0055, ADR-0076, ADR-0090, ADR-0121, ADR-0122, ADR-0131, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Replace `Plan 0155`'s screen-space `SkyLuts::shaft` march and doorway/mist heuristics with a world-meter temporal 3D froxel scattering volume ([ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): drifting indoor dust and stained-glass RGB cathedral shafts, height-and-hollow valley fog outdoors, volumetric halos around [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights in caves and night interiors, and a game-writable `Frame::set_media(&[MediaVolume])` API (`MAX_MEDIA_VOLUMES = 32`) with depth-aware bilateral `composite.wgsl` lookup leak-free across `5 cm` stone mullions.
+Replace `Plan 0155`'s screen-space `SkyLuts::shaft` march and doorway/mist heuristics with a world-meter temporal 3D froxel scattering volume ([ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): drifting indoor dust and stained-glass RGB cathedral shafts, height-and-hollow valley fog outdoors, volumetric halos around [ADR-0044](../../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights in caves and night interiors, and a game-writable `Frame::set_media(&[MediaVolume])` API (`MAX_MEDIA_VOLUMES = 32`) with depth-aware bilateral `composite.wgsl` lookup leak-free across `5 cm` stone mullions.
 
 ## Context & decision
 
-[Plan 0155](done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md) stopped exterior haze from leaking indoors via a quarter-res screen-space shaft march (`SkyLuts::shaft`) plus `composite.wgsl` doorway bisection and `far_mist_sun_gate`, leaving analytic light scattering, non-uniform indoor wisps, terrain-hollow valley fog, sunset wall-mist bloom (`docs/backlog.md`) and game-writable smoke unsolved. Per [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), we build a 3-pass world-meter `[0.5 m, 96.0 m]` temporal `Rgba16Float` froxel pipeline (`froxel_depth`, `froxel_scatter`, `froxel_integrate`) with `VolumetricQuality` profile tiers, move shadowed far mist past `96 m` into `sky_aerial`, and retire `SkyLuts::shaft` and its heuristics in the same plan.
+[Plan 0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) stopped exterior haze from leaking indoors via a quarter-res screen-space shaft march (`SkyLuts::shaft`) plus `composite.wgsl` doorway bisection and `far_mist_sun_gate`, leaving analytic light scattering, non-uniform indoor wisps, terrain-hollow valley fog, sunset wall-mist bloom (`docs/backlog.md`) and game-writable smoke unsolved. Per [ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), we build a 3-pass world-meter `[0.5 m, 96.0 m]` temporal `Rgba16Float` froxel pipeline (`froxel_depth`, `froxel_scatter`, `froxel_integrate`) with `VolumetricQuality` profile tiers, move shadowed far mist past `96 m` into `sky_aerial`, and retire `SkyLuts::shaft` and its heuristics in the same plan.
 
 ## Architecture diagram
 
@@ -108,9 +108,9 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 ## What this plan does NOT do
 
-- Does not implement Planck blackbody fire emission, buoyant smoke-plume ceiling deflection, coupled flickering thermal lights or `svet-editor` media placement (deferred to [Plan 0181](0181-volumetric-fire-plumes-and-editor-media-placement.md)).
-- Does not add volumetric cloud shells or projected cloud shadow maps ([ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), Clouds 1).
-- Does not add a consumer-writable 3D cellular smoke voxel grid (future optional density input feeding `froxel_scatter` if needed after [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
+- Does not implement Planck blackbody fire emission, buoyant smoke-plume ceiling deflection, coupled flickering thermal lights or `svet-editor` media placement (deferred to [Plan 0181](../0181-volumetric-fire-plumes-and-editor-media-placement.md)).
+- Does not add volumetric cloud shells or projected cloud shadow maps ([ADR-0030](../../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), Clouds 1).
+- Does not add a consumer-writable 3D cellular smoke voxel grid (future optional density input feeding `froxel_scatter` if needed after [ADR-0094](../../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
 
 ## What this removes
 

@@ -2538,7 +2538,7 @@ Both `Floor` (`12.710 ms` GPU / `15.740 ms` wall p50) and `Rich` (`14.907 ms` GP
 long-range mountain reflection shadows (`liquid_key_vis_coarse`), valley aerial shadowing
 (`far_sun_vis_column`), and continuous Level 1<->2 clip-ring transitions.
 
-## Temporal froxel volumetrics, valley fog and shafts ([Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
+## Temporal froxel volumetrics, valley fog and shafts ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
 
 2-pair interleaved ABBA (`A = --volumetrics off`, `B = profile default`: `Floor = Medium 128x72x64`,
 `Rich = High 192x108x64`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce

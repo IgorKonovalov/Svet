@@ -152,4 +152,4 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 ## Followups
 
 - Sunset ground-mist Mie bloom through shadowed walls (`owner-stills/plan-0155/0155-p5-4c-sunset-haze-through-wall.jpg`) resolved in Phase 6 (`4ecc85cf`) and retired from the backlog at close.
-- `SkyLuts::shaft` (`1.42-1.93 ms` RTX Floor, `1.86-2.60 ms` RADV Portable) and `composite.wgsl`'s outdoor-air mist heuristics are scheduled for full retirement by approved [Plan 0180](../0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) ([ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), `0.40-0.75 ms` temporal 3D froxel pass).
+- `SkyLuts::shaft` (`1.42-1.93 ms` RTX Floor, `1.86-2.60 ms` RADV Portable) and `composite.wgsl`'s outdoor-air mist heuristics are scheduled for full retirement by approved [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) ([ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), `0.40-0.75 ms` temporal 3D froxel pass).

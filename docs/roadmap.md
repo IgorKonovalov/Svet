@@ -233,10 +233,9 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   three-tier fixed-point rigid bodies in `svet-physics` ([ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md),
   [Plan 0172](plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md): greedy brick-box compound shapes, 4-point SAT manifolds, Sequential Impulses, island sleeping at
   `2.46 ns` for 128 sleeping bodies / `1.245 ms` for 64 active colliding, voxel-fine `Op::Detach`, carvable off-grid `Prop`s and 128-body LRU `Debris` `Op::Settle`, plus [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `LogFile` format 5 physics material rows, `LIQUID` pass-through and `O(active)` sleeping-prop scaling at `9.13 µs` for 2 awake + 300 sleeping, and [`Plan 0084`](plans/done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s top-down `z_max -> z_min` staged structure `demolish` with `MAX_DETACH_CELLS = 48` `Op::Remove` fallback).
+- **Shipped 3D froxel volumetrics:** world-meter `[0.5 m, 96.0 m]` temporal `Rgba16Float` 3D froxel scattering (`froxel_depth`, `froxel_scatter`, `froxel_integrate`), game-writable `Frame::set_media(&[MediaVolume])` (`MAX_MEDIA_VOLUMES = 32`), `ADR-0044` cave/interior analytic light halos, drifting indoor dust & stained-glass RGB cathedral shafts, `2 x 2` relative-depth bilateral `froxel_at` (`5 cm` mullion leak-free), and `VolumetricQuality` profile tiers (`0.38–0.73 ms` Floor / `0.52–1.25 ms` Rich indoor & cave, `+13.57 / +30.54 MiB` lazy VRAM), retiring `SkyLuts::shaft` and `wide_open_air` ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), [Plan 0180](plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
 - **Open M8 plans:**
-  [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (temporal world-meter 3D froxel volumetrics, valley fog, light halos & `MediaVolume`, retiring
-  `SkyLuts::shaft`, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
-  [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (blackbody volumetric fire/smoke plumes, `ThermalEmitter` & editor media placement),
+  [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (blackbody volumetric fire/smoke plumes, `ThermalEmitter` & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
   [`Plan 0184`](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) (`C_b` Archimedes water buoyancy, quadratic drag, `svet-sim` wading & lazy GPU 2D shallow-water
   waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), and [`Plan 0182`](plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (subterranean
   megacave `WeatherZone`s, [ADR-0134](adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md)),
@@ -254,10 +253,10 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
 
 General open-sky engine mechanisms driven explicitly by the game (zero wall-clock reads; sequence in [`docs/plans/README.md`](plans/README.md)):
 
-- **Shipped atmosphere, aerial haze & night sky:** Hillaire GPU atmosphere LUTs and game-controlled time of day ([ADR-0026](adrs/0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md),
+- **Shipped atmosphere, aerial haze, valley fog & night sky:** Hillaire GPU atmosphere LUTs and game-controlled time of day ([ADR-0026](adrs/0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md),
   [ADR-0027](adrs/0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md), [Plan 0032](plans/done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)),
-  aerial perspective haze (`HAZE_PEAK = 50.0`) and ground mist ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
-  [Plan 0154](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), and Night Sky Part 1 (`9,096` J2000 BSC5 twinkling stars, procedural Milky Way, Lommel-Seeliger phased moon with 3D
+  aerial perspective haze (`HAZE_PEAK = 50.0`), height-and-hollow 3D froxel valley fog (`<= 96 m`) and `16/4/1`-rooks `1.22 km` shadowed `sky_aerial` far mist ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), [Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+  [Plan 0154](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md), [Plan 0180](plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)), and Night Sky Part 1 (`9,096` J2000 BSC5 twinkling stars, procedural Milky Way, Lommel-Seeliger phased moon with 3D
   moonlight shadows, `16` sky bodies, airglow and Purkinje `NightTint`; [ADR-0032](adrs/0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md),
   [Plan 0037](plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)).
 - **Shipped unified 3D sun, calm outdoor GI & stained glass:** stateless 1-ray 3D hierarchical sun walk (`L0..L3`) with static `Rg32Uint` footprint-filtered far normals (`-97.81 MiB` `GpuWorld`
@@ -267,8 +266,8 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
   [`0098`](plans/done/0098-a-calm-light-by-default-no-screen-history-smooth-sources-to-the-mid-range-and-the-fsr-2-turn.md),
   [`0124`](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-answer-and-the-light-reach-streamed-first.md),
   [`0136`](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md), [`0143`](plans/done/0143-the-smoothed-sky-normal-computed-once.md), [`0145`](plans/done/0145-stable-light-while-the-world-loads.md),
-  [`0153`](plans/done/0153-canyon-shadows-far-sky-and-profile-parity.md)), and daylit stained glass + 6-face baked chromatic sky bleed ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md),
-  [Plan 0176](plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md)).
+  [`0153`](plans/done/0153-canyon-shadows-far-sky-and-profile-parity.md)), and daylit stained glass + 6-face baked chromatic sky bleed + 3D froxel cathedral shafts ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md),
+  [Plan 0176](plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), [Plan 0180](plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
 - **Shipped `1 km` far-field clipmap & view-ordered streaming:** 3-level (`20/40/80 cm`) indexed sign-major quad raster prepass (`69.0 M` quad pool inside `0.72 GB` reserved VRAM), 1-unit clip
   masks, Q14 frustum + key-light sweep priority, atomic parent-hold stand-ins in `30 m/s` flight, and stamped `--castle` coarse mip support ([ADR-0028](adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md),
   [ADR-0095](adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md),
@@ -307,8 +306,8 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
     toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind).
   - **Landscapes, liquids, media & flagships:** [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)
     (`apps/atoll` `--source beach` coral lagoon & `1 km` pelagic ocean), [`Plan 0184`](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)
-    (buoyancy & shallow-water waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts
-    & valley fog, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
+    (buoyancy & shallow-water waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (volumetric fire/smoke plumes
+    & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
     [`Plan 0178`](plans/0178-notre-dame-la-foret-trusses-roof-and-fleche.md) and [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame *La Forêt*, *flèche*, stained glass & sculptures, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
     and [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
     (post-M10 shader math & `SHADER_F16`); Water 2 rivers/waterfalls and [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids follow in `docs/backlog/`.
