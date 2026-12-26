@@ -58,7 +58,9 @@ impl Run {
                     p.carved = Some(Ok(svet_world::EditResult::default()));
                     return Flow::Continue;
                 };
-                p.leg = Leg::Carve(net.server.submit(op));
+                let seq = net.server.submit(op);
+                self.direct_seqs.insert(seq);
+                p.leg = Leg::Carve(seq);
             }
             Leg::Carve(seq) => {
                 let Some(carved) = p.carved.take() else {

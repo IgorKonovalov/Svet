@@ -66,6 +66,7 @@ impl DropResult {
             changed_from: changed.changed_from(),
             touched: self.touched.clone(),
             aabb: self.aabb,
+            skipped: 0,
         }
     }
 }
@@ -91,6 +92,7 @@ impl RemoveResult {
             changed_from: self.removed.clone(),
             touched: self.touched.clone(),
             aabb: self.aabb,
+            skipped: 0,
         }
     }
 }
@@ -119,6 +121,7 @@ impl PileResult {
             },
             touched: self.touched.clone(),
             aabb: self.aabb,
+            skipped: 0,
         }
     }
 }

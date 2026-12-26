@@ -98,6 +98,8 @@ pub fn act_op(act: Act, world: &World, ids: &[u64]) -> Op {
             prefab: ids[usize::from(prefab)],
             origin: svet_world::VoxelCoord(at),
             rot,
+            policy: svet_world::StampPolicy::Overwrite,
+            region: None,
         },
     }
 }
