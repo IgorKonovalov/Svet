@@ -80,6 +80,7 @@ pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Res
 
 - **Menu label vs `svet-inspect` alias (Phase 2):** `hud::menu::typed(KeyCode)` maps single unmodified keys (`'a'..='z'`, `'0'..='9'`, `' '`, `'-'`, enforced by `menu::every_menu_only_entry_is_reached_by_its_words`), so the `Group::Entities` menu label is `"entity into the world"` while `apps/flythrough/src/inspect/verbs.rs::entry_at` accepts `"entity: into the world"` as an alias resolving to the same entry.
 - **Frozen `DisplayPose` across sync hold (Phase 2):** `StampingEntity` freezes the placed entity's exact `svet_render::DisplayPose` alongside its authoritative `Pose` and `variant`, preventing sub-ULP `between_into` vs `of_into` matrix drift (and spurious `entities_moved()` history resets) on deferred-sync hold frames.
+- **Mode 4 review fix pass (Small #1–#3):** Guarded `retire_synced_stamps` on `self.hud.sync.0.unread_changes > 0` for sliced streamed change feeds (with unit test in `entities/stamp.rs`), added a negative-origin `Backing::Sparse` `Ok(Baked)` round-trip test in `svet-entity/tests/cpu/bake.rs`, and cited the `mod reading` reproduction command in `docs/plans/logs/0192.md`.
 
 ### Close triggers
 

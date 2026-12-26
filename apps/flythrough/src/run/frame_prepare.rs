@@ -248,12 +248,15 @@ impl Run {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
         }
+        // Streamed `GpuWorld::sync` slices the change feed (`pull_changes`), so while
+        // `unread_changes > 0` a stamped chunk may not have entered `mirror` pending yet.
+        let unread = self.hud.sync.0.unread_changes > 0;
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
         self.modes
             .walkers
-            .retire_synced_stamps(|c| gfx.mirror.is_pending(c));
+            .retire_synced_stamps(|c| unread || gfx.mirror.is_pending(c));
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);

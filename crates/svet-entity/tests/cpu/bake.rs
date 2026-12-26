@@ -678,3 +678,66 @@ fn extents_over_256_return_too_large_and_exact_256_succeeds() {
         Err(EntityBakeError::OutOfBounds)
     );
 }
+
+#[test]
+fn sparse_canvas_bakes_negative_origin_across_brick_boundaries() {
+    // Conservative `union_hi - union_lo + 1 >= 320 > DENSE_SPAN_CAP = 288` triggers
+    // `Backing::Sparse`, while the 10 solid model voxels (`x in 0..5` and `x in 8..13`, leaving
+    // a 15-world-voxel air gap across unallocated `8^3` bricks) at a negative `Fixed3` root
+    // (`[-37, -11, -10]` world voxels, crossing `-8` brick boundaries on every axis) span
+    // `[65, 5, 5]` solid world voxels (`<= 256`) and round-trip exact voxel coordinates and
+    // materials through `div_euclid(8)` / `rem_euclid(8)`.
+    let sparse_vol = Arc::new(Prefab::from_fn([64, 1, 1], |[x, _, _]| match x {
+        0..5 => Some((x + 1) as MaterialId),
+        8..13 => Some((x - 8 + 6) as MaterialId),
+        _ => None,
+    }));
+    assert_eq!(sparse_vol.written_count(), 10);
+    let sparse_ok = Model::new(vec![
+        Part {
+            volume: sparse_vol,
+            parent: None,
+            pivot: [0, 0, 0],
+            detail: 1,
+            coarse: 5,
+        },
+        Part {
+            volume: solid_prefab([1, 1, 1], 99),
+            parent: Some(0),
+            pivot: [0, 0, 0],
+            detail: 1,
+            coarse: 1,
+        },
+    ])
+    .unwrap();
+    let mut p_sparse = Pose::rest(&sparse_ok);
+    p_sparse.root = Fixed3([-37 * 256, -11 * 256, -10 * 256]);
+    // Overlap part 0 at `[-35, -9, -8]` (`div_euclid(8) = [-5, -2, -1]`, `rem_euclid(8) = [5, 7, 0]`)
+    // so `Canvas::is_filled` is also exercised on `Backing::Sparse` (part 0 keeps material 1).
+    p_sparse.parts[1].t = [2 * 256, 2 * 256, 2 * 256];
+    let baked = bake_pose(&sparse_ok, &p_sparse, 0, Coverage::Half).unwrap();
+    assert_eq!(baked.origin, VoxelCoord([-37, -11, -10]));
+    assert_eq!(baked.prefab.size(), [65, 5, 5]);
+    assert_eq!(baked.prefab.written_count(), 10 * 5 * 5 * 5);
+    for lz in 0..5i32 {
+        for ly in 0..5i32 {
+            for lx in 0..65i32 {
+                let want = match lx / 5 {
+                    mv @ 0..5 => Some((mv + 1) as MaterialId),
+                    mv @ 8..13 => Some((mv - 8 + 6) as MaterialId),
+                    _ => None,
+                };
+                let wx = baked.origin.0[0] + lx;
+                let wy = baked.origin.0[1] + ly;
+                let wz = baked.origin.0[2] + lz;
+                assert_eq!(
+                    baked.prefab.get([lx, ly, lz]),
+                    want,
+                    "sparse cell world=[{wx}, {wy}, {wz}] brick={:?} local={:?}",
+                    [wx, wy, wz].map(|c| c.div_euclid(8)),
+                    [wx, wy, wz].map(|c| c.rem_euclid(8)),
+                );
+            }
+        }
+    }
+}

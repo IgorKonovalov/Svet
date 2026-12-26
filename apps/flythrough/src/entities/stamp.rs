@@ -152,3 +152,86 @@ impl Walkers {
         before - self.stamping.len()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svet_entity::Part;
+    use svet_world::Prefab;
+
+    fn push_stamping(w: &mut Walkers, seq: u32) -> EntityId {
+        let model = Arc::new(
+            Model::new(vec![Part {
+                volume: Arc::new(Prefab::uniform([2, 2, 2], 1)),
+                parent: None,
+                pivot: [0; 3],
+                detail: 1,
+                coarse: 1,
+            }])
+            .unwrap(),
+        );
+        let pose = Pose::rest(&model);
+        let id = w.set.insert(Arc::clone(&model), pose.clone()).unwrap();
+        let display = svet_render::DisplayPose::of(&model, &pose);
+        w.stamping.push(StampingEntity {
+            id,
+            entry: 0,
+            model,
+            pose,
+            display,
+            variant: 0,
+            seq,
+            touched: None,
+        });
+        id
+    }
+
+    #[test]
+    fn retire_synced_stamps_holds_touched_while_unread_and_retires_empty_touched() {
+        let mut w = Walkers::default();
+        let c = ChunkCoord([2, -1, 0]);
+        let _unapplied = push_stamping(&mut w, 1);
+        let dirty_id = push_stamping(&mut w, 2);
+        let empty_id = push_stamping(&mut w, 3);
+
+        assert!(w.note_stamp_applied(2, vec![c]));
+        assert!(w.note_stamp_applied(3, Vec::new()));
+        assert!(w.set.get(dirty_id).is_none());
+        assert!(w.set.get(empty_id).is_none());
+
+        // Streamed sync with unread change-feed backlog (`unread == true`) before `c` enters
+        // `mirror.pending`: non-empty `touched` stays alive, while an all-skipped
+        // `touched == Some(vec![])` stamp retires immediately without invoking the closure.
+        let mut unread = true;
+        let mut pending_chunk = None;
+        assert_eq!(
+            w.retire_synced_stamps(|k| unread || pending_chunk == Some(k)),
+            1
+        );
+        assert_eq!(
+            w.stamping.iter().map(|s| s.seq).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+
+        // Backlog drained (`unread == false`), `c` now pending in mirror -> still held.
+        unread = false;
+        pending_chunk = Some(c);
+        assert_eq!(
+            w.retire_synced_stamps(|k| unread || pending_chunk == Some(k)),
+            0
+        );
+        assert_eq!(w.stamping.len(), 2);
+
+        // Mirror upload complete (`unread == false`, `!is_pending(c)`) -> `seq == 2` retires,
+        // leaving unapplied `seq == 1` waiting for its server tick.
+        pending_chunk = None;
+        assert_eq!(
+            w.retire_synced_stamps(|k| unread || pending_chunk == Some(k)),
+            1
+        );
+        assert_eq!(
+            w.stamping.iter().map(|s| s.seq).collect::<Vec<_>>(),
+            vec![1]
+        );
+    }
+}
