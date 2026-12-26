@@ -36,7 +36,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0195](0195-off-grid-prop-carving-fracture-and-paging.md) | Off-grid prop carving, fracture and paging | approved 12-25 | M8, ADR-0137 (proposed). Wire kind `12` `CarveBody`, WIT `raycast-body`, seeded fracture, crumbs & `.vxp` paging. +0 knobs. |
 | [0196](0196-gpu-micro-rubble-litter-and-contact-events.md) | GPU micro-rubble litter and contact events | approved 12-25 | M8, ADR-0138 (proposed). After 0195: `64K` sleeping GPU chip ring (`5`/`10 cm`), `mirror.wgsl` bounce & post-FSR 2 boxes. +0 knobs. |
 | [0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) | Structural cantilever shear and cascading world crush | approved 12-25 | M8, ADR-0139 (proposed). After 0194 & 0195: `45 deg` corbel-cone shear, voxel tree-felling hinge & world impact crush. +0 knobs. |
-| [0198](0198-unified-creative-belt-asset-palette-and-chrome.md) | Unified creative belt, asset palette and chrome | draft 12-25 | M7, ADR-0140 (proposed). 9-slot pixel-card belt, `Cursor::Free` drag-to-slot palette, `MMB` eyedropper, `Tab` drawer & `svet-editor` belt parity. +0 knobs. |
+| [0198](0198-unified-creative-belt-asset-palette-and-chrome.md) | Unified creative belt, asset palette and chrome | approved 12-26 | M7, ADR-0140 (proposed). 9-slot pixel-card belt, `Cursor::Free` drag-to-slot palette, `MMB` eyedropper, `Tab` drawer & `svet-editor` belt parity. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
