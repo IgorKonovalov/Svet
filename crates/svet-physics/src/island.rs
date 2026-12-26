@@ -81,7 +81,10 @@ pub(crate) fn wake_connected_aabbs(
 /// Evaluates connected awake islands across `active` bodies (`active_pairs` indexes `0..active.len()`),
 /// puts any island whose every body has been calm for at least `settings.sleep_ticks` to sleep,
 /// and writes newly-slept body ids in ascending `BodyId` order into `newly_slept`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "passes disjoint active-body, hydro, AABB, manifold and scratch slices in one flat call"
+)]
 pub(crate) fn evaluate_islands_active(
     bodies: &mut [RigidBody],
     hydro: &mut [HydroBodyState],

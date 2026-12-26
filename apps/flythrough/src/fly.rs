@@ -451,14 +451,14 @@ impl Walk {
         let rad_m = (self.controller.params.radius as f32 * m_per_fixed).max(0.25);
         let area_m2 = std::f32::consts::PI * rad_m * rad_m;
         let d_sub_m = (self.state.liquid_depth() - prev_sub) as f32 * m_per_fixed;
-        let mut dv_m3 = area_m2 * d_sub_m * 1.4;
+        let mut dv_m3 = area_m2 * d_sub_m * 2.4;
         if r.entered_liquid {
-            dv_m3 = dv_m3.max(0.045);
+            dv_m3 = dv_m3.max(0.095);
         } else if r.exited_liquid {
-            dv_m3 = dv_m3.min(-0.030);
+            dv_m3 = dv_m3.min(-0.060);
         }
-        let vx = r.moved.0[0] as f32 * m_per_fixed * TICK_HZ * 1.5;
-        let vy = r.moved.0[1] as f32 * m_per_fixed * TICK_HZ * 1.5;
+        let vx = r.moved.0[0] as f32 * m_per_fixed * TICK_HZ * 2.2;
+        let vy = r.moved.0[1] as f32 * m_per_fixed * TICK_HZ * 2.2;
         let near_surface =
             (zf - self.state.foot.0[2]) <= self.controller.params.height + 15 * FIXED_ONE;
         let moving_xy = vx.hypot(vy) > 0.20;

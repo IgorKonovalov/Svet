@@ -125,9 +125,9 @@ impl Run {
         let radius_m = (0.35 * span_x.hypot(span_y) * vs).clamp(0.25, 2.5);
         let changed_total: u32 = r.changed_from.iter().map(|&(_, n)| n).sum();
         let vol_m3 = if displaced_liq > 0 {
-            (displaced_liq as f32 * vs * vs * vs * 1.25).clamp(0.03, 0.45)
+            (displaced_liq as f32 * vs * vs * vs * 2.2).clamp(0.06, 0.75)
         } else {
-            -((changed_total.max(8) as f32) * vs * vs * vs * 0.45).clamp(0.03, 0.35)
+            -((changed_total.max(8) as f32) * vs * vs * vs * 0.85).clamp(0.06, 0.55)
         };
         self.modes
             .walkers
@@ -250,7 +250,11 @@ impl Run {
                 Fixed3(dir.map(|c| c / 2)),
                 [900, 600, 0],
             ),
-            _ => (svet_physics::QUAT_Q30_IDENTITY, Fixed3([0; 3]), [0; 3]),
+            _ => (
+                svet_physics::QUAT_Q30_IDENTITY,
+                Fixed3([dir[0] / 3, dir[1] / 3, 0]),
+                [300, 150, 0],
+            ),
         };
         let next_total = self.modes.walkers.bodies.total + 1;
         self.send(DigInput::DropProp {

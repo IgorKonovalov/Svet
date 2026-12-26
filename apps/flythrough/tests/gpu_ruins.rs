@@ -328,7 +328,7 @@ mod reading {
             if tick == 52 {
                 let _ = device.poll(wgpu::PollType::wait_indefinitely());
                 let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
-                let p = stills_dir.join("lake-splash-waves.png");
+                let p = stills_dir.join("lake-splash-waves-rework.png");
                 write_png(&p, &rgba, out_size[0], out_size[1]);
                 println!("wrote still {}", p.display());
             }
@@ -421,7 +421,7 @@ mod reading {
                 ..AutoExposure::instant()
             });
         }
-        let out_size = [1280u32, 720u32];
+        let out_size = [1920u32, 1080u32];
         let mut frame = Frame::with_sizes(&device, &queue, s.scale.internal(out_size), out_size);
         frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
         frame.apply_settings(&s);

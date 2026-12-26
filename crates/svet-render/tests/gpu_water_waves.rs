@@ -714,7 +714,7 @@ fn appending_prop_materials_after_initial_sync_uploads_incrementally_without_pan
         .map(|i| Material {
             albedo: [0.1 * (i as f32 + 1.0), 0.25, 0.35],
             density: 600,
-            ..Material::named(&format!("prop_extra_{i}"))
+            ..Material::named(format!("prop_extra_{i}"))
         })
         .collect();
     let ids = writer

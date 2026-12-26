@@ -55,11 +55,11 @@ pub fn next_prop_spec(next_prop: usize) -> PropSpec {
 const BODY_ENTITY_BIT: u32 = 0x8000_0000;
 
 /// Visual coupling gain on displaced-volume entry/exit splashes so realistic `0.14..0.52 m^3`
-/// body plunges raise crisp, sunlit concentric rounds without clipping `WW_MAX_ETA_M`.
-const BODY_SPLASH_GAIN: f32 = 1.35;
+/// body plunges raise bold, unmistakable concentric wave crests without clipping `WW_MAX_ETA_M`.
+const BODY_SPLASH_GAIN: f32 = 2.2;
 
 /// Visual coupling gain on lateral waterplane motion for drifting bow wakes.
-const BODY_WAKE_GAIN: f32 = 1.5;
+const BODY_WAKE_GAIN: f32 = 2.0;
 
 /// Maps a rigid body's [`BodyId`] to a disjoint [`EntityId`] for [`svet_render::EntityMirror`].
 pub fn body_entity_id(id: BodyId) -> EntityId {

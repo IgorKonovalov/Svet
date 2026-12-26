@@ -468,3 +468,218 @@ fn stone_boulder_sinks_at_terminal_speed_under_35_pct_of_120_tick_free_fall_and_
         "surface-straddling lateral motion must emit bow-wake WaterImpulse, got {wakes:?}"
     );
 }
+
+#[test]
+fn forward_tossed_crate_retains_progressive_horizontal_momentum_across_entry() {
+    let (table, rock, wood, _neutral, water) = basin_materials(1000);
+    // Wide 2-chunk basin (`x in 2..126`) so a forward-tossed crate glides cleanly without hitting
+    // the far wall.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 1, 1]),
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < FLOOR_VOX || !(2..126).contains(&x) || !(2..62).contains(&y) {
+                if z < WATER_SURF_VOX + 6 { rock } else { AIR }
+            } else if z < WATER_SURF_VOX {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    let crate_prefab = Arc::new(Prefab::new([10, 10, 10], vec![wood; 1000], None));
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let cid = svet_physics::BodyId(1);
+    let start_z = (WATER_SURF_VOX as i64 + 10 + 5) * FIXED_ONE;
+    assert!(bw.spawn_with_id(
+        cid,
+        BodyKind::Prop,
+        crate_prefab,
+        &world.materials(),
+        (
+            Fixed3([24 * FIXED_ONE, 32 * FIXED_ONE, start_z]),
+            QUAT_Q30_IDENTITY
+        ),
+        (Fixed3([128, 0, -24]), [0; 3]),
+    ));
+
+    let z_surf_f = i64::from(WATER_SURF_VOX) * FIXED_ONE;
+    let mut pre_contact_vx: Option<i64> = None;
+    let mut contact_x: Option<i64> = None;
+    let mut entry_ticks = 0usize;
+    let mut min_entry_vx = i64::MAX;
+
+    for _ in 0..320 {
+        let before = bw.get(cid).unwrap();
+        let bottom_before = before.pos.0[2] - 5 * FIXED_ONE;
+        if contact_x.is_none() && bottom_before >= z_surf_f {
+            pre_contact_vx = Some(before.lin_vel.0[0]);
+        }
+        bw.step(&world);
+        let b = bw.get(cid).unwrap();
+        let bottom_z = b.pos.0[2] - 5 * FIXED_ONE;
+        if bottom_z < z_surf_f {
+            if contact_x.is_none() {
+                contact_x = Some(b.pos.0[0]);
+            }
+            let sub_depth = z_surf_f - bottom_z;
+            if sub_depth < (35 * FIXED_ONE) / 10 {
+                entry_ticks += 1;
+                min_entry_vx = min_entry_vx.min(b.lin_vel.0[0]);
+            }
+        }
+        if b.sleeping {
+            break;
+        }
+    }
+
+    let v0 = pre_contact_vx.expect("crate must start above water");
+    let x0 = contact_x.expect("crate must enter water");
+    assert!(
+        entry_ticks >= 2,
+        "expected >= 2 initial entry ticks at phi_sub < 0.35, got {entry_ticks}"
+    );
+    assert!(
+        min_entry_vx * 2 >= v0,
+        "forward-tossed crate must retain >= 50% of pre-contact v_xy ({v0}) across initial entry (phi_sub < 0.35), dropped to {min_entry_vx}"
+    );
+
+    let b = bw.get(cid).unwrap();
+    let downrange = b.pos.0[0] - x0;
+    assert!(
+        downrange >= 10 * FIXED_ONE,
+        "crate must carry meaningful forward momentum downrange (>= 1.0 m) after water entry, got {:.2} m",
+        downrange as f64 / (10.0 * FIXED_ONE as f64)
+    );
+    let impulses = bw.drain_water_impulses();
+    assert!(
+        impulses
+            .iter()
+            .any(|imp| imp.body_id == cid && imp.dv_sub > 0),
+        "forward-tossed crate must emit splash WaterImpulse"
+    );
+}
+
+#[test]
+fn nearby_boulder_splash_wakes_heaves_pitches_and_pushes_sleeping_floating_crate() {
+    let (table, rock, wood, _neutral, water) = basin_materials(1000);
+    // 2-chunk basin (`x in 2..126, y in 2..62`) with deep water (`z in 4..24`).
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 1, 1]),
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < FLOOR_VOX || !(2..126).contains(&x) || !(2..62).contains(&y) {
+                if z < WATER_SURF_VOX + 6 { rock } else { AIR }
+            } else if z < WATER_SURF_VOX {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    let crate_prefab = Arc::new(Prefab::new([10, 10, 10], vec![wood; 1000], None));
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    // Place the floating wooden crate at `x = 76` (`7.6 m`) and settle it into hydrostatic sleep.
+    let crate_id = bw
+        .spawn(
+            BodyKind::Prop,
+            crate_prefab,
+            &world.materials(),
+            Fixed3([
+                76 * FIXED_ONE,
+                32 * FIXED_ONE,
+                (WATER_SURF_VOX as i64 - 1) * FIXED_ONE,
+            ]),
+            QUAT_Q30_IDENTITY,
+        )
+        .unwrap();
+    for _ in 0..300 {
+        bw.step(&world);
+        if bw.get(crate_id).unwrap().sleeping {
+            break;
+        }
+    }
+    let rest_crate = bw.get(crate_id).unwrap().clone();
+    assert!(
+        rest_crate.sleeping,
+        "floating wooden crate must be hydrostatically asleep before boulder drop"
+    );
+    let _ = bw.drain_water_impulses();
+
+    // Drop a `2600 kg/m^3` rounded `10^3` stone boulder `4.0 m` (`40` voxels) away at `x = 36`
+    // with downward entry speed (`-128` Fixed3/tick = `-3.0 m/s`).
+    let boulder_prefab = Arc::new(Prefab::from_fn([10, 10, 10], |[x, y, z]| {
+        let dx = x as i32 * 2 - 9;
+        let dy = y as i32 * 2 - 9;
+        let dz = z as i32 * 2 - 9;
+        (dx * dx + dy * dy + dz * dz <= 85).then_some(rock)
+    }));
+    let boulder_id = svet_physics::BodyId(2);
+    assert!(bw.spawn_with_id(
+        boulder_id,
+        BodyKind::Prop,
+        boulder_prefab,
+        &world.materials(),
+        (
+            Fixed3([
+                36 * FIXED_ONE,
+                32 * FIXED_ONE,
+                (WATER_SURF_VOX as i64 + 6) * FIXED_ONE,
+            ]),
+            QUAT_Q30_IDENTITY,
+        ),
+        (Fixed3([0, 0, -128]), [0; 3]),
+    ));
+
+    let mut woke_at_tick: Option<usize> = None;
+    let mut max_heave_z: i64 = 0;
+    let mut max_pitch_deg: f64 = 0.0;
+    let mut max_radial_push: i64 = 0;
+    let mut reslept_at_tick: Option<usize> = None;
+
+    for tick in 1..=480 {
+        bw.step(&world);
+        let c = bw.get(crate_id).unwrap();
+        if woke_at_tick.is_none() && !c.sleeping {
+            woke_at_tick = Some(tick);
+        }
+        if woke_at_tick.is_some() {
+            max_heave_z = max_heave_z.max((c.pos.0[2] - rest_crate.pos.0[2]).abs());
+            max_radial_push = max_radial_push.max(c.pos.0[0] - rest_crate.pos.0[0]);
+            let rot = c.rotation_matrix();
+            let cos_z = (rot[2][2] as f64 / Q30_ONE as f64).clamp(-1.0, 1.0);
+            max_pitch_deg = max_pitch_deg.max(cos_z.acos().to_degrees());
+            if reslept_at_tick.is_none() && c.sleeping {
+                reslept_at_tick = Some(tick);
+                break;
+            }
+        }
+    }
+
+    let wake_tick =
+        woke_at_tick.expect("expanding boulder splash wave must wake sleeping crate 4.0 m away");
+    assert!(
+        (10..=100).contains(&wake_tick),
+        "crate 4.0 m away should wake as the radial wavefront arrives, got tick {wake_tick}"
+    );
+    assert!(
+        max_heave_z >= FIXED_ONE / 2,
+        "wave packet must visibly heave crate (>= 0.5 vox), got {max_heave_z} Fixed3"
+    );
+    assert!(
+        max_pitch_deg >= 2.0,
+        "wave packet must visibly pitch crate (>= 2.0 deg), got {max_pitch_deg:.2} deg"
+    );
+    assert!(
+        max_radial_push >= 2 * FIXED_ONE,
+        "wave packet must push crate radially away from splash (>= 2 vox), got {max_radial_push} Fixed3"
+    );
+    assert!(
+        reslept_at_tick.is_some(),
+        "crate must re-settle to hydrostatic sleep after wave passes (final pos={:?}, vel={:?})",
+        bw.get(crate_id).unwrap().pos,
+        bw.get(crate_id).unwrap().lin_vel
+    );
+}

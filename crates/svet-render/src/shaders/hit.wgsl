@@ -382,6 +382,8 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool, check_li
 const FAR_WATER_DEPTH_M: f32 = 6.0;
 const HIT_WW_TEXEL_M: f32 = 0.15;
 const HIT_WW_INV_2DX: f32 = 1.0 / 0.30;
+const HIT_WW_NORMAL_GAIN: f32 = 1.55;
+const HIT_WW_MAX_SLOPE: f32 = 0.46;
 
 fn hit_ww_eta_at(g: vec2<i32>, origin: vec2<i32>, z_ref: f32, eta_fallback: f32) -> f32 {
     let rel = g - origin;
@@ -450,8 +452,13 @@ fn hit_ww_sample_grad(p_s: vec3<f32>, fade_lo: f32, fade_hi: f32) -> vec2<f32> {
     let g10 = hit_ww_grad_corner(c0 + vec2<i32>(1, 0), origin, near_b.x);
     let g01 = hit_ww_grad_corner(c0 + vec2<i32>(0, 1), origin, near_b.x);
     let g11 = hit_ww_grad_corner(c0 + vec2<i32>(1, 1), origin, near_b.x);
-    let grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y);
-    return grad * (foot_fade * edge_fade);
+    let grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y)
+        * (HIT_WW_NORMAL_GAIN * foot_fade * edge_fade);
+    // Smooth Stokes slope saturation keeps bold splash crests below ~25 deg so reflected rays
+    // stay well-behaved and never produce dark downward-facing cliff bands.
+    let g2 = dot(grad, grad);
+    let m2 = HIT_WW_MAX_SLOPE * HIT_WW_MAX_SLOPE;
+    return grad * (HIT_WW_MAX_SLOPE * inverseSqrt(m2 + g2));
 }
 
 fn liquid_wave_normal(

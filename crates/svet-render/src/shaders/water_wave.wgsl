@@ -41,12 +41,12 @@ const WW_INV_DX2: f32 = 1.0 / (0.15 * 0.15);
 const WW_H_MIN_M: f32 = 0.08;
 const WW_H_MAX_M: f32 = 3.0;
 const WW_SCAN_DEPTH_M: f32 = 4.0;
-const WW_GAMMA: f32 = 0.35;
-const WW_KAPPA: f32 = 0.15;
+const WW_GAMMA: f32 = 0.26;
+const WW_KAPPA: f32 = 0.10;
 const WW_SPONGE_WIDTH_M: f32 = 4.0;
-const WW_SPONGE_RATE_MAX: f32 = 42.0;
-const WW_MAX_ETA_M: f32 = 0.35;
-const WW_MAX_VZ_M_S: f32 = 4.0;
+const WW_SPONGE_RATE_MAX: f32 = 46.0;
+const WW_MAX_ETA_M: f32 = 0.45;
+const WW_MAX_VZ_M_S: f32 = 5.5;
 const WW_ELEV_GATE_M: f32 = 0.35;
 
 // Fast-math-proof IEEE-754 finite guard: zeroes NaN and +-Inf via integer exponent mask.
@@ -252,7 +252,7 @@ fn water_wave_step(@builtin(global_invocation_id) gid: vec3<u32>) {
                 continue;
             }
             let r_raw = max(imp.pos_z_r.w, WW_TEXEL_M);
-            let sigma = clamp(0.75 * r_raw, 0.36, 3.0);
+            let sigma = clamp(0.85 * r_raw, 0.40, 3.2);
             let d = p_xy_m - imp.pos_z_r.xy;
             let r2 = dot(d, d);
             let inv_s2 = 1.0 / (sigma * sigma);
@@ -262,11 +262,11 @@ fn water_wave_step(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             let gauss = exp(-u);
             let inv_area = inv_s2 * (0.5 / PI);
-            src_eta_rate += imp.dv_vel_pad.x * inv_area * gauss;
+            src_eta_rate += 1.30 * imp.dv_vel_pad.x * inv_area * gauss;
             let v_xy = imp.dv_vel_pad.yz;
             if (dot(v_xy, v_xy) > 1e-4) {
                 let dipole = dot(d, v_xy) * inv_s2;
-                src_vz_acc += 0.45 * min(r_raw, 1.5) * dipole * gauss;
+                src_vz_acc += 1.05 * min(r_raw, 1.5) * dipole * gauss;
             }
         }
         let sponge = ww_sponge_rate(rel);

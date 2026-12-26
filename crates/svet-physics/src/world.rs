@@ -10,7 +10,7 @@ use svet_world::{FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoor
 
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
 use crate::dynamics::prefab_voxel_counts;
-use crate::hydro::{HydroBodyState, WaterImpulse, step_body_hydro};
+use crate::hydro::{HydroBodyState, WaterImpulse, WavePacketRing, step_body_hydro};
 use crate::island::{IslandScratch, evaluate_islands_active, wake_connected_aabbs};
 use crate::manifold::{
     Manifold, WorldBox, generate_body_body_manifolds, generate_world_manifolds,
@@ -58,6 +58,7 @@ pub struct BodyWorld {
     bodies: Vec<RigidBody>,
     aabbs: Vec<([i64; 3], [i64; 3])>,
     hydro: Vec<HydroBodyState>,
+    waves: WavePacketRing,
     water_impulses: Vec<WaterImpulse>,
     manifolds: Vec<Manifold>,
     pub(crate) settings: SolverSettings,
@@ -90,6 +91,7 @@ impl BodyWorld {
             bodies: Vec::new(),
             aabbs: Vec::new(),
             hydro: Vec::new(),
+            waves: WavePacketRing::default(),
             water_impulses: Vec::new(),
             manifolds: Vec::new(),
             settings,
@@ -309,10 +311,39 @@ impl BodyWorld {
         self.sleep_dirty = false;
     }
 
+    /// Advances active radial wave packets by one tick and wakes sleeping floating bodies whose
+    /// waterplane is crossed by a wave above threshold.
+    fn advance_wave_packets(&mut self) {
+        self.waves.advance();
+        self.scratch.wake_seeds.clear();
+        self.waves.collect_wake_seeds(
+            &self.bodies,
+            &self.hydro,
+            &self.aabbs,
+            &mut self.scratch.wake_seeds,
+        );
+        if !self.scratch.wake_seeds.is_empty() {
+            wake_connected_aabbs(
+                &mut self.bodies,
+                &mut self.hydro,
+                &self.aabbs,
+                &self.scratch.wake_seeds,
+            );
+            self.sync_awake_and_lru();
+        }
+    }
+
     /// Advances all awake bodies by one fixed-point physics tick against `world` and peer bodies.
     /// Scales `O(active)` alongside sleeping props and performs zero broadphase or contact work
     /// when every body is asleep (`0` active islands, `0` contacts solved).
     pub fn step(&mut self, world: &World) -> SolverStats {
+        if self.awake_count == 0 && !self.waves.has_active() {
+            return SolverStats::default();
+        }
+        let has_liquid = world.materials().has_liquid();
+        if has_liquid && self.waves.has_active() {
+            self.advance_wave_packets();
+        }
         if self.awake_count == 0 {
             return SolverStats::default();
         }
@@ -323,9 +354,8 @@ impl BodyWorld {
             }
         }
 
-        // 1. Apply gravity/damping (plus Archimedes buoyancy and Morison drag on liquid worlds)
-        //    to awake bodies and refresh their cached AABBs.
-        let has_liquid = world.materials().has_liquid();
+        // 1. Apply gravity/damping (plus Archimedes buoyancy, anisotropic drag and radial
+        //    wave-packet forcing on liquid worlds) to awake bodies and refresh their cached AABBs.
         let mut active_bodies = self.awake_indices.len();
         if has_liquid {
             for &i in &self.awake_indices {
@@ -334,6 +364,7 @@ impl BodyWorld {
                     &mut self.bodies[i],
                     &mut self.hydro[i],
                     &self.settings,
+                    &mut self.waves,
                     &mut self.water_impulses,
                 );
                 self.aabbs[i] = self.bodies[i].world_aabb();
@@ -495,6 +526,7 @@ impl BodyWorld {
                         b,
                         &mut self.hydro[i],
                         &self.settings,
+                        &mut self.waves,
                         &mut self.water_impulses,
                     );
                 } else {
@@ -617,6 +649,7 @@ impl BodyWorld {
                 }
             }
         }
+        self.waves.hash_into(&mut h);
         h.finish()
     }
 

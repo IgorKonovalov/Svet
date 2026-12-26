@@ -272,7 +272,10 @@ impl WaterWaveState {
     /// Prepares the per-frame bathymetry refresh and CFL-clamped shallow-water PDE substeps on
     /// liquid worlds (`world.has_liquid() == true`), or records `0` dispatches and `+0 B` on dry
     /// worlds.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "passes borrowed GPU device, queue, bind cache, layouts and step timing directly"
+    )]
     pub(super) fn prepare(
         &self,
         device: &wgpu::Device,
