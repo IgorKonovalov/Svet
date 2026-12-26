@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0201.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0204.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -33,6 +33,9 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0198](0198-unified-creative-belt-asset-palette-and-chrome.md) | Unified creative belt, asset palette and chrome | approved 12-26 | M7, ADR-0140 (proposed). 9-slot pixel-card belt, `Cursor::Free` drag-to-slot palette, `MMB` eyedropper, `Tab` drawer & `svet-editor` belt parity. +0 knobs. |
 | [0199](0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md) | Tree habits, broadleaf scaffolds and Specimens inspector | approved 12-26 | M7/M10, ADR-0141 (proposed). After 0188/0166/0183/0194 (& 0198): `apps/flora`, 7 tree `Habit`s, broadleaf scaffolds, dorsal roots & editor `Specimens` tab. +0 knobs. |
 | [0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) | Undergrowth, boulders, driftwood and fungal biomes | approved 12-26 | M10, ADR-0141 (proposed). After 0199: 4-tier `10 cm` undergrowth, `StoneField` boulders/scree, driftwood, woodland fungi & `20-40 m` fungal `Regions` kind. +0 knobs. |
+| [0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) | Five-level far clipmap and MeshPool eviction | draft 12-26 | M5/M10, ADR-0142 (proposed). Tier 1 far horizon: `CLIP_LEVELS 3->5` (`~4.1 km` at `10 cm`, `~2.05 km` at `5 cm`), pixel-footprint `r_clip` & `MeshPool` eviction `<= 0.72 GB`. +0 knobs. |
+| [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) | Toroidal heightfield far skirt to twenty kilometres | draft 12-26 | M5/M10, ADR-0142 (proposed). After 0201: `4..20 km` 2.5D toroidal heightfield skirt (`< 4 MiB`, `< 0.30 ms` RTX), `sky_aerial` `0..32 km`, deep water & `0187` BSM hook. +0 knobs. |
+| [0203](0203-nepal-himalayas-public-domain-dem-world.md) | Nepal Himalayas public-domain DEM world | draft 12-26 | M7/M10, ADR-0142 & 0141 (proposed). After 0187, 0200 & 0202: `apps/nepal` (`--source nepal`), `<= 320 KiB` NASADEM Khumbu tile, `10 cm` crags/seracs/tarns & `20 km` peaks. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -47,6 +50,7 @@ Current post-`v0.100.0` order as of 2026-12-25 (following [the 2026-12-25 weekly
    - [`0188`](done/0188-whorled-conifer-grammar-and-trunk-collars.md) (whorled conifers, gnarled pine scaffolds & `WoodDetail` collars/scars, closed) → [`0194`](0194-interior-material-anatomy-in-trees-and-masonry.md) (bark/sapwood/heartwood wood rings, ashlar-over-rubble-core masonry, ragged teeth & `debris` rows) and [`0166`](done/0166-mountains-with-kilometre-relief.md) (`1.5 km` alpine mountains & timberlines, closed).
    - [`0183`](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`apps/atoll` `--source beach` coral lagoon & `1 km` pelagic ocean; pairs with `0184` wading & shallow waves).
    - Procedural flora/geology refresh & variety pass once `0188`, `0166`, `0183` and `0194` merge: [`0199`](0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md) (`apps/flora`, 7 ecological tree `Habit`s, multi-leader broadleaf scaffolds, dorsal buttress roots, palm/coral refresh & `svet-editor` `Specimens` live inspector tab) → [`0200`](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) (4-tier `10 cm` undergrowth, `StoneField` boulders/scree, shoreline driftwood, woodland fungi & sixth `Regions` `20–40 m` `FungalGrove` biome).
+   - Multi-kilometre far horizon & `1:1` DEM Himalayas ([ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md); serialize `0201`–`0202` on `svet-render` shaders): [`0201`](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) (Tier 1: `CLIP_LEVELS 3 -> 5` out to `4.1 km` / `2.05 km`, pixel-footprint `r_clip` & `MeshPool` eviction `<= 0.72 GB`) → [`0202`](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) (Tier 2: `4..20 km` 2.5D toroidal heightfield skirt `< 4 MiB` / `< 0.30 ms`, `sky_aerial` `0..32 km` & `0187` BSM hook) → [`0203`](0203-nepal-himalayas-public-domain-dem-world.md) (after `0187`, `0200` & `0202`: `apps/nepal` `--source nepal` Khumbu NASADEM `<= 320 KiB`, `10 cm` crags/seracs/tarns/moraines & `20 km` `8,500 m` peaks).
 3. **Physics, Stamping & Entities:**
    - [`0184`](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) (fixed-point `C_b` Archimedes buoyancy, drag, `svet-sim` wading/swimming & lazy `6 MiB` GPU shallow-water waves).
    - [`0195`](0195-off-grid-prop-carving-fracture-and-paging.md) (`Op::CarveBody` wire kind `12`, WIT `raycast-body`, seeded impact fracture, `RubbleBurst`/`ContactEvent` sinks & `.vxp` prop paging) → [`0196`](0196-gpu-micro-rubble-litter-and-contact-events.md) (`64K` sleeping GPU micro-rubble ring & post-FSR 2 3D box litter) and [`0197`](0197-structural-cantilever-shear-and-cascading-world-crush.md) (`45 deg` corbel-cone cantilever shear, voxel tree-felling hinge & cascading world-impact crush).
