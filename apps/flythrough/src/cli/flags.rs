@@ -380,7 +380,8 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook|facade|cliff, or notre-dame's parvis|quai|skyline",
+             lake|canyon|overlook|facade|cliff, or notre-dame's \
+             parvis|quai|skyline|nave|crossing|tribune|towers",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());
                 Ok(())

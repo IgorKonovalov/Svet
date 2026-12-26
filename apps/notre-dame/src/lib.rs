@@ -13,11 +13,15 @@
 )]
 
 pub mod bays;
+pub mod buttresses;
 pub mod chapels;
+pub mod facade;
 pub mod island;
 pub mod piers;
 pub mod plan;
 pub mod shots;
+pub mod tracery;
+pub mod vaults;
 
 pub use chapels::{CHAPEL_COUNT, ChapelGroup, ChapelSpec, chapels};
 pub use island::{
@@ -186,7 +190,7 @@ impl NotreDameSource {
         &self,
         b: [i32; 3],
         cols: &[SiteColumn; 64],
-        cath_mask: (u64, bool),
+        cath_mask: (bays::ZBandMask, bool),
     ) -> (Brick, bool) {
         let b_top = b[2] + BRICK_EDGE - 1;
         let mut min_ground = i32::MAX;
@@ -209,7 +213,7 @@ impl NotreDameSource {
             }
         }
 
-        let touches_cath_above = (cath_mask.0 & bays::band_mask(b[2], b_top)) != 0;
+        let touches_cath_above = cath_mask.0.intersects(bays::band_mask(b[2], b_top));
         let touches_cath_floor = cath_mask.1 && b[2] <= -1 && b_top >= -4;
 
         if b[2] > max_solid && !touches_cath_above {
@@ -262,7 +266,7 @@ impl NotreDameSource {
 
         let chunk_z_bits = bays::band_mask(base[2], top);
         let mut any_cath_in_chunk = false;
-        let cath_masks: [(u64, bool); 64] = std::array::from_fn(|idx| {
+        let cath_masks: [(bays::ZBandMask, bool); 64] = std::array::from_fn(|idx| {
             let bx = (idx as i32) % 8;
             let by = (idx as i32) / 8;
             let x0 = base[0] + bx * BRICK_EDGE;
@@ -274,7 +278,7 @@ impl NotreDameSource {
                 y0 + BRICK_EDGE - 1,
                 0,
             );
-            if (m.0 & chunk_z_bits) != 0 || (m.1 && base[2] < 0 && top >= -4) {
+            if m.0.intersects(chunk_z_bits) || (m.1 && base[2] < 0 && top >= -4) {
                 any_cath_in_chunk = true;
             }
             m
@@ -347,7 +351,7 @@ impl NotreDameSource {
         cols: &[(SiteColumn, [i32; 2]); 64],
         cz0: i32,
         e: i32,
-        cath_z_mask: u64,
+        cath_z_mask: bays::ZBandMask,
     ) -> Brick {
         let z_first = cz0 * e;
         let z_last_end = (cz0 + BRICK_EDGE) * e;
@@ -363,7 +367,7 @@ impl NotreDameSource {
             any_bridge |= c.bridge_hi_z > c.bridge_lo_z;
         }
 
-        let touches_cath = (cath_z_mask & bays::band_mask(z_first, z_last_end)) != 0;
+        let touches_cath = cath_z_mask.intersects(bays::band_mask(z_first, z_last_end));
         if z_first > max_solid && !touches_cath {
             return Brick::Uniform(AIR);
         }
@@ -403,7 +407,7 @@ impl WorldSource for NotreDameSource {
         let col = site_column(xy[0], xy[1]);
         let (cath_mask, cath_floor) =
             bays::cathedral_z_bands_for_xy_box(xy[0], xy[0], xy[1], xy[1], 0);
-        let check_cath = cath_mask != 0 || cath_floor;
+        let check_cath = !cath_mask.is_empty() || cath_floor;
         for (slot, zz) in out.iter_mut().zip(z) {
             if check_cath && let Some(m) = bays::cathedral_at(xy[0], xy[1], zz, 0, &self.rows) {
                 *slot = m;
@@ -432,7 +436,7 @@ impl WorldSource for NotreDameSource {
         }
         let (cath_mask, cath_floor) =
             bays::cathedral_z_bands_for_xy_box(min[0], far[0], min[1], far[1], 0);
-        let check_cath = (cath_mask & bays::band_mask(min[2], top)) != 0
+        let check_cath = cath_mask.intersects(bays::band_mask(min[2], top))
             || (cath_floor && min[2] < 0 && top >= -4);
         let w = size[0];
         let mut cols = Vec::with_capacity((size[0] * size[1]) as usize);
@@ -470,7 +474,7 @@ impl WorldSource for NotreDameSource {
         }
 
         let (chunk_cath_mask, _) = bays::cathedral_z_bands_for_xy_box(x_lo, x_hi, y_lo, y_hi, pad);
-        let chunk_touches_cath = (chunk_cath_mask & bays::band_mask(z_first, z_last_end)) != 0;
+        let chunk_touches_cath = chunk_cath_mask.intersects(bays::band_mask(z_first, z_last_end));
 
         let cols = self.far_columns([cmin[0], cmin[1]], [CHUNK_EDGE; 2], e);
         let mut min_ground = i32::MAX;
@@ -490,9 +494,9 @@ impl WorldSource for NotreDameSource {
             return ClipFill::Uniform(self.rows.plinth);
         }
 
-        let cath_brick_masks: [u64; 64] = std::array::from_fn(|idx| {
+        let cath_brick_masks: [bays::ZBandMask; 64] = std::array::from_fn(|idx| {
             if !chunk_touches_cath {
-                return 0;
+                return bays::ZBandMask::EMPTY;
             }
             let bx = (idx as i32) % 8;
             let by = (idx as i32) / 8;
