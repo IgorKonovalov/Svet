@@ -1,6 +1,6 @@
 # 0202: Toroidal heightfield far skirt to twenty kilometres
 
-> **Status:** draft 2026-12-26
+> **Status:** approved 2026-12-26
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0026, ADR-0028, ADR-0029, ADR-0030 (proposed), ADR-0095, ADR-0136

@@ -1,6 +1,6 @@
 # 0203: Nepal Himalayas public-domain DEM world
 
-> **Status:** draft 2026-12-26
+> **Status:** approved 2026-12-26
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0029, ADR-0030 (proposed), ADR-0091, ADR-0102, ADR-0136, ADR-0141 (proposed)

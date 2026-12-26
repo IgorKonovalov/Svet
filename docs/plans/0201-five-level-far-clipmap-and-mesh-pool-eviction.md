@@ -1,6 +1,6 @@
 # 0201: Five-level far clipmap and MeshPool eviction
 
-> **Status:** draft 2026-12-26
+> **Status:** approved 2026-12-26
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0028, ADR-0095, ADR-0116, ADR-0119, ADR-0122, ADR-0132, ADR-0136
