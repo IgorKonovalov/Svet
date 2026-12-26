@@ -81,7 +81,7 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 | 1: `StampPolicy`, `region`, wire kind `11` & `StampedSource` fixes | dev | done (`prefab64_mixed_into_air` `4.93 ms` vs `5.74 ms`, `-14.1%`) |
 | 2: `.vox` `LAYR` stages & pure `reveal`/`demolish` planners | dev | done |
 | 3: Staged structures, `foundation`, `reveal` & `demolish` in `flythrough` | dev | done (`gpu_structures` 1/1 PASS `14.65s` debug lavapipe; `gpu_hud_golden` 7/7 PASS after blessing `structures.png`) |
-| 4: Owner Linux window on hillside `reveal` & `demolish` | human | not started |
+| 4: Owner Linux window on hillside `reveal` & `demolish` | human | done (approved 2026-12-26: `"run 4 - good"`) |
 
 ### Notes
 
@@ -97,7 +97,7 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 - **Public API changed:** `svet_world::{StampPolicy, EditResult::skipped, reveal, demolish, wire::OP_STAMP_POLICY}` (`11`), `Op::Stamp { policy, region }`, `svet_assets::VoxScene::stages`
 - **Budget readings:** `svet-world --bench stamp` (`exclusive`, Ryzen 9 5900HS, load `13.45 -> 12.15`): `prefab64_mixed` `5.7432 ms` (`[5.4618, 6.0610]`), `prefab64_mixed_into_air` `4.9335 ms` (`[4.9110, 4.9599]`, `-14.1%`); wire kind `2` (`34 B`) & `11` (`59 B`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-26)
 
 ## Followups
 
