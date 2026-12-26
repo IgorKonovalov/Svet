@@ -274,8 +274,87 @@ impl MenuHost for Run {
         Run::import_vox(self, path, copy)
     }
 
+    fn belt_assign(&mut self, slot: u32, item: Option<&str>) -> Result<String, String> {
+        self.fill_belt();
+        let idx = (slot as usize).saturating_sub(1);
+        match item {
+            None | Some("none") | Some("-") => {
+                self.modes.walkers.belt.clear_slot(idx);
+                if !self.modes.walkers.belt.on {
+                    self.clear_placement();
+                }
+                self.bump_state_gen();
+                Ok("none".to_owned())
+            }
+            Some(tok) => {
+                let resolved = if let Some(it) = session::resolve_belt_item(&self.modes, tok) {
+                    it
+                } else if std::path::Path::new(tok)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("vox"))
+                {
+                    let was_on = self.modes.walkers.belt.on;
+                    let prev_sel = self.modes.walkers.belt.selected;
+                    let _ = Run::import_vox(self, tok, false)?;
+                    let it = session::resolve_belt_item(&self.modes, tok)
+                        .ok_or_else(|| format!("imported {tok} missing from library"))?;
+                    if !was_on {
+                        self.end_placement("placement off");
+                        self.modes.walkers.belt.selected = prev_sel;
+                    }
+                    it
+                } else {
+                    return Err(format!("unknown belt item \"{tok}\""));
+                };
+                self.modes.walkers.belt.assign(idx, resolved);
+                self.bump_state_gen();
+                Ok(session::belt_item_id(&self.modes, resolved))
+            }
+        }
+    }
+
+    fn belt_select(&mut self, slot: Option<u32>) -> Result<String, String> {
+        self.fill_belt();
+        match slot {
+            None => {
+                self.end_placement("placement off");
+                self.bump_state_gen();
+                Ok("off".to_owned())
+            }
+            Some(s) => {
+                let idx = (s as usize).saturating_sub(1);
+                let Some(item) = self.modes.walkers.belt.slots[idx] else {
+                    return Err(format!("belt slot {s} is empty"));
+                };
+                self.modes
+                    .walkers
+                    .belt
+                    .select(idx, crate::app::ms_since(self.start));
+                self.belt_selected();
+                self.bump_state_gen();
+                Ok(session::belt_item_id(&self.modes, item))
+            }
+        }
+    }
+
+    fn belt_pick(&mut self) -> Result<String, String> {
+        self.fill_belt();
+        if let Some(item) = self.pick_eyedropper() {
+            self.bump_state_gen();
+            Ok(session::belt_item_id(&self.modes, item))
+        } else {
+            Err("eyedropper: nothing aimed".to_owned())
+        }
+    }
+
+    fn prepare_belt(&mut self) {
+        self.fill_belt();
+    }
+
     fn clear_placement(&mut self) {
         self.end_placement("placement off");
+        self.bump_state_gen();
     }
 
     fn set_light_place(&mut self, kind: Option<crate::lights::LightPlaceKind>) {

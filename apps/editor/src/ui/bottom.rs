@@ -65,20 +65,27 @@ impl Model {
         send
     }
 
-    /// The files by kind, each kind a section; `.vox` entries import live on click/double-click
-    /// without restarting the world (Plan 0170 Phase 3), while `.rig`/paths still open on double-click.
-    fn draw_project(&self, ui: &mut egui::Ui, send: &mut Vec<String>) {
+    /// The files by kind, each kind a section; `.vox` entries import live on click without
+    /// restarting the world (Plan 0170 Phase 3), while dragging any asset row onto belt slots
+    /// `1..=9` assigns that slot without entering `Latched` placement (Plan 0198 Phase 4).
+    fn draw_project(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
+        let files = self.tree.files.clone();
         egui::ScrollArea::vertical().show(ui, |ui| {
             let mut kind = "";
-            for (k, path) in &self.tree.files {
+            for (k, path) in &files {
                 if k != kind {
                     kind = k;
                     ui.strong(k.as_str());
                 }
                 let p = std::path::Path::new(path.as_str());
                 let is_vox = super::import::is_vox_path(p);
-                let resp = ui.selectable_label(false, path.as_str());
-                if is_vox {
+                let resp = ui.add(
+                    egui::Button::selectable(false, path.as_str())
+                        .sense(egui::Sense::click_and_drag()),
+                );
+                if resp.drag_started() {
+                    self.belt.dragging = Some(path.clone());
+                } else if is_vox {
                     if resp.clicked() {
                         send.push(super::import::import_command(p, false));
                     }

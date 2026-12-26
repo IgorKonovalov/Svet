@@ -143,6 +143,12 @@ know your active mode (ADR-0140):
 - **Cyan (`FILLING BELT`):** Unified Asset Palette (`B` / `` ` ``) open with unlocked cursor;
   drag cards onto slots, swap slots, or drag outside to clear without entering world placement.
 
+In `svet-editor`, the same 9-slot visual thumbnail belt is driven over `svet-inspect` (`belt`,
+`belt\tassign\t<1..9>\t<item|none>`, `belt\tselect\t<1..9|off>`, `belt\tpick`): drag `.vox` or
+asset rows from the `Project` dock onto Cyan belt slots without entering viewport focus, click a
+slot to arm Amber `PLACING` with contextual controls above the belt, and quick-click `MMB`
+(`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without interrupting hold-`MMB` pan.
+
 - **Entity ghost:** a lit live entity at the crosshair's first hit within 30 m (at least 3 m or
   1.5x longest extent), facing the camera and turned by `R`. Ground bodies drop to the floor;
   surface bodies attach to the aimed face and rotate around its normal. Left click, `E` or `R2`

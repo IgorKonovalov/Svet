@@ -86,6 +86,162 @@ pub(crate) trait MenuHost {
     ) -> Option<(svet_render::RenderSettings, &crate::settings_file::Layers)> {
         None
     }
+    /// Ensures default belt slots are populated before answering `belt`.
+    fn prepare_belt(&mut self) {}
+    /// Assigns `item` (or clears when `None` / `"none"`) into 1-based belt slot `1..=9` without
+    /// entering world placement.
+    fn belt_assign(&mut self, _slot: u32, _item: Option<&str>) -> Result<String, String> {
+        Err("belt assign not supported".to_owned())
+    }
+    /// Arms 1-based belt slot `Some(1..=9)` or holsters (`None`).
+    fn belt_select(&mut self, _slot: Option<u32>) -> Result<String, String> {
+        Err("belt select not supported".to_owned())
+    }
+    /// Eyedropper picks the aimed 3D object onto the belt and arms placement.
+    fn belt_pick(&mut self) -> Result<String, String> {
+        Err("belt pick not supported".to_owned())
+    }
+}
+
+/// Encodes all 9 belt slots as game-agnostic `slot` protocol rows (Plan 0198 Phase 4).
+pub(crate) fn menu_belt(host: &mut dyn MenuHost, out: &mut Vec<String>) {
+    host.prepare_belt();
+    use crate::entities::belt::{self, Item, SLOTS};
+    let m = host.modes();
+    let b = &m.walkers.belt;
+    for s in 0..SLOTS {
+        let slot_num = s + 1;
+        let armed = if b.on && b.selected == s {
+            "armed"
+        } else {
+            "holstered"
+        };
+        match b.slots[s] {
+            Some(item) => {
+                let id = belt_item_id(m, item);
+                let label = belt_item_label(m, item);
+                let kind = match item {
+                    Item::Entity(_) => "E",
+                    Item::Structure(_) => "S",
+                    Item::Light(_) => "L",
+                    Item::Prop(_) => "P",
+                };
+                let tile = belt::tile_of(m, item);
+                let tile_str = if m.walkers.icons.ready(tile) {
+                    tile.to_string()
+                } else {
+                    "none".to_owned()
+                };
+                out.push(format!(
+                    "slot\t{slot_num}\t{}\t{}\t{kind}\t{tile_str}\t{armed}",
+                    field(&id),
+                    field(label)
+                ));
+            }
+            None => {
+                out.push(format!("slot\t{slot_num}\tnone\t-\t-\tnone\t{armed}"));
+            }
+        }
+    }
+}
+
+/// Human-readable display label for a `BeltItem`.
+fn belt_item_label(m: &Modes, item: crate::entities::belt::Item) -> &str {
+    use crate::entities::belt::{self, Item};
+    match item {
+        Item::Entity(i) => m
+            .walkers
+            .library
+            .entries
+            .get(i)
+            .map_or("entity", |e| e.name.as_str()),
+        Item::Structure(j) => m
+            .structures
+            .entries
+            .get(j)
+            .map_or("structure", |e| e.name.as_str()),
+        Item::Light(k) => k.name(),
+        Item::Prop(p) => belt::prop_name(p),
+    }
+}
+
+/// Stable protocol item identifier for a `BeltItem`.
+pub(crate) fn belt_item_id(m: &Modes, item: crate::entities::belt::Item) -> String {
+    use crate::entities::belt::{self, Item};
+    match item {
+        Item::Entity(i) => format!("entity:{}", belt_item_label(m, Item::Entity(i))),
+        Item::Structure(j) => format!("structure:{}", belt_item_label(m, Item::Structure(j))),
+        Item::Light(crate::lights::LightPlaceKind::Analytic) => "light:analytic".to_owned(),
+        Item::Light(crate::lights::LightPlaceKind::VoxelLamp) => "light:voxel".to_owned(),
+        Item::Prop(p) => format!("prop:{}", belt::prop_name(p)),
+    }
+}
+
+/// Resolves a protocol belt item token (`entity:<name>`, `structure:<name>`, `light:<kind>`,
+/// `prop:<name>`, file path stem, or bare asset name) against `m`.
+pub(crate) fn resolve_belt_item(m: &Modes, token: &str) -> Option<crate::entities::belt::Item> {
+    use crate::entities::belt::{self, Item};
+    use crate::entities::bodies::PROP_COUNT;
+    use crate::lights::LightPlaceKind;
+    let tok = token.trim();
+    if let Some(name) = tok.strip_prefix("entity:") {
+        return m
+            .walkers
+            .library
+            .entries
+            .iter()
+            .position(|e| e.name.eq_ignore_ascii_case(name))
+            .map(Item::Entity);
+    }
+    if let Some(name) = tok.strip_prefix("structure:") {
+        return m
+            .structures
+            .entries
+            .iter()
+            .position(|e| e.name.eq_ignore_ascii_case(name))
+            .map(Item::Structure);
+    }
+    if let Some(kind) = tok.strip_prefix("light:") {
+        return match kind {
+            "analytic" | "analytic point light" => Some(Item::Light(LightPlaceKind::Analytic)),
+            "voxel" | "emissive voxel lamp" => Some(Item::Light(LightPlaceKind::VoxelLamp)),
+            _ => None,
+        };
+    }
+    if let Some(name) = tok.strip_prefix("prop:") {
+        return (0..PROP_COUNT)
+            .find(|&p| belt::prop_name(p).eq_ignore_ascii_case(name))
+            .map(Item::Prop);
+    }
+    let stem = std::path::Path::new(tok)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(tok);
+    if let Some(i) = m
+        .walkers
+        .library
+        .entries
+        .iter()
+        .position(|e| e.name.eq_ignore_ascii_case(stem))
+    {
+        return Some(Item::Entity(i));
+    }
+    if let Some(j) = m
+        .structures
+        .entries
+        .iter()
+        .position(|e| e.name.eq_ignore_ascii_case(stem))
+    {
+        return Some(Item::Structure(j));
+    }
+    if let Some(p) = (0..PROP_COUNT).find(|&p| belt::prop_name(p).eq_ignore_ascii_case(stem)) {
+        return Some(Item::Prop(p));
+    }
+    match stem.to_ascii_lowercase().as_str() {
+        "analytic" | "analytic point light" => Some(Item::Light(LightPlaceKind::Analytic)),
+        "voxel" | "emissive voxel lamp" => Some(Item::Light(LightPlaceKind::VoxelLamp)),
+        _ => None,
+    }
 }
 
 /// Entries hidden when embedded inside `svet-editor`: replaced by `egui` pickers and the `clip`
@@ -251,6 +407,42 @@ macro_rules! impl_menu_host_as_inspect_host {
                     Err(why) => $crate::inspect::session::err(1, why),
                 }
             }
+
+            fn belt(&mut self, out: &mut Vec<String>) {
+                $crate::inspect::session::menu_belt(self, out);
+            }
+
+            fn belt_assign(&mut self, slot: u32, item: Option<&str>) -> String {
+                match $crate::inspect::session::MenuHost::belt_assign(self, slot, item) {
+                    Ok(words) => format!(
+                        "ok\tbelt\tassign\t{slot}\t{}",
+                        $crate::inspect::tree::field(&words)
+                    ),
+                    Err(why) => $crate::inspect::session::err(4, why),
+                }
+            }
+
+            fn belt_select(&mut self, slot: Option<u32>) -> String {
+                match $crate::inspect::session::MenuHost::belt_select(self, slot) {
+                    Ok(words) => {
+                        let which = slot.map_or_else(|| "off".to_owned(), |s| s.to_string());
+                        format!(
+                            "ok\tbelt\tselect\t{which}\t{}",
+                            $crate::inspect::tree::field(&words)
+                        )
+                    }
+                    Err(why) => $crate::inspect::session::err(3, why),
+                }
+            }
+
+            fn belt_pick(&mut self) -> String {
+                match $crate::inspect::session::MenuHost::belt_pick(self) {
+                    Ok(words) => {
+                        format!("ok\tbelt\tpick\t{}", $crate::inspect::tree::field(&words))
+                    }
+                    Err(why) => $crate::inspect::session::err(1, why),
+                }
+            }
         }
     };
 }
@@ -379,6 +571,40 @@ impl MenuHost for Sink {
         self.paused = hold != Hold::Play;
         self.tick += u64::from(hold == Hold::Step);
         (self.paused, self.tick)
+    }
+
+    fn belt_assign(&mut self, slot: u32, item: Option<&str>) -> Result<String, String> {
+        let idx = (slot as usize).saturating_sub(1);
+        match item {
+            None | Some("none") | Some("-") => {
+                self.modes.walkers.belt.clear_slot(idx);
+                Ok("none".to_owned())
+            }
+            Some(tok) => {
+                let resolved = resolve_belt_item(&self.modes, tok)
+                    .ok_or_else(|| format!("unknown belt item \"{tok}\""))?;
+                self.modes.walkers.belt.assign(idx, resolved);
+                Ok(belt_item_id(&self.modes, resolved))
+            }
+        }
+    }
+
+    fn belt_select(&mut self, slot: Option<u32>) -> Result<String, String> {
+        match slot {
+            None => {
+                self.clear_placement();
+                Ok("off".to_owned())
+            }
+            Some(s) => {
+                let idx = (s as usize).saturating_sub(1);
+                if self.modes.walkers.belt.slots[idx].is_none() {
+                    return Err(format!("belt slot {s} is empty"));
+                }
+                self.modes.walkers.belt.select(idx, self.now_ms);
+                let item = self.modes.walkers.belt.slots[idx].unwrap();
+                Ok(belt_item_id(&self.modes, item))
+            }
+        }
     }
 }
 

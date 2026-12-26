@@ -63,7 +63,7 @@ impl Run {
 
     /// After the belt's selection changed: the library's selection follows the slot's entity,
     /// and the ghost stands anew.
-    pub(super) fn belt_selected(&mut self) {
+    pub(crate) fn belt_selected(&mut self) {
         self.bump_state_gen();
         let w = &mut self.modes.walkers;
         if let Some(i) = w.belt.entry().filter(|&i| i < w.library.entries.len()) {

@@ -793,3 +793,56 @@ fn pause_and_step_answer_the_hold() {
     let out = ask(&mut s, &mut host, "step\tdig radius\t+1");
     assert!(out[0].starts_with("ok\tdig radius\t"), "{out:?}");
 }
+
+/// Plan 0198 Phase 4: `belt` reports all 9 slots deterministically, `belt\tassign\t<1..9>\t<item|none>`
+/// mutates slots without arming placement, and `belt\tselect\t<1..9|off>` arms or holsters.
+#[test]
+fn belt_verbs_query_assign_and_select_deterministically() {
+    let (mut s, mut host) = (Session::default(), sink());
+    let rows = ask(&mut s, &mut host, "belt");
+    assert_eq!(rows.len(), 10, "9 slot rows + end: {rows:?}");
+    assert_eq!(rows.last().map(String::as_str), Some("end"));
+    for (idx, row) in rows[..9].iter().enumerate() {
+        let f: Vec<&str> = row.split('\t').collect();
+        assert_eq!(f.len(), 7, "{row}");
+        assert_eq!(f[0], "slot");
+        assert_eq!(f[1], (idx + 1).to_string());
+        assert_eq!(f[6], "holstered");
+    }
+
+    assert_eq!(
+        ask(&mut s, &mut host, "belt\tassign\t4\tlight:analytic"),
+        ["ok\tbelt\tassign\t4\tlight:analytic"]
+    );
+    assert!(
+        !host.modes.walkers.belt.on,
+        "belt assign must not arm placement"
+    );
+    let rows = ask(&mut s, &mut host, "belt");
+    assert!(
+        rows[3].starts_with("slot\t4\tlight:analytic\t") && rows[3].ends_with("\tholstered"),
+        "{}",
+        rows[3]
+    );
+
+    assert_eq!(
+        ask(&mut s, &mut host, "belt\tselect\t4"),
+        ["ok\tbelt\tselect\t4\tlight:analytic"]
+    );
+    let rows = ask(&mut s, &mut host, "belt");
+    assert!(rows[3].ends_with("\tarmed"), "{}", rows[3]);
+
+    assert_eq!(
+        ask(&mut s, &mut host, "belt\tselect\toff"),
+        ["ok\tbelt\tselect\toff\toff"]
+    );
+    let rows = ask(&mut s, &mut host, "belt");
+    assert!(rows[3].ends_with("\tholstered"), "{}", rows[3]);
+
+    assert_eq!(
+        ask(&mut s, &mut host, "belt\tassign\t4\tnone"),
+        ["ok\tbelt\tassign\t4\tnone"]
+    );
+    let rows = ask(&mut s, &mut host, "belt");
+    assert_eq!(rows[3], "slot\t4\tnone\t-\t-\tnone\tholstered");
+}

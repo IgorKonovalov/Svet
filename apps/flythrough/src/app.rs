@@ -435,6 +435,17 @@ impl Flythrough {
         self.switching.is_none() && self.run.as_ref().is_some_and(Run::is_settled)
     }
 
+    /// Returns the cached `64x64` RGBA8 icon bytes for `tile_id` when ready (`None` while
+    /// still rendering or out of range; Plan 0198 Phase 4).
+    pub fn tile_rgba(&self, tile_id: u32) -> Option<&[u8]> {
+        self.run
+            .as_ref()?
+            .modes
+            .walkers
+            .icons
+            .pixels(tile_id as usize)
+    }
+
     /// Starts a bounded (`--level`) [`Run`] on the CPU without opening a window or GPU device,
     /// for headless editor and `svet-inspect` integration tests (Plan 0169 Phase 4b).
     pub fn start_cpu_run(&mut self) -> Result<(), String> {
