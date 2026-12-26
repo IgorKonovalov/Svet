@@ -147,7 +147,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 - **Public API changed:** `svet_render::{MediaVolume, MAX_MEDIA_VOLUMES, VolumetricQuality}`, `Frame::set_media`, `RenderSettings::volumetrics`
 - **Budget readings:** RTX 3080 Laptop 1080p 2-pair ABBA (`c2b49862`, `1920x1080` from `960x540` FSR 2 scale 2, `A = --volumetrics off` vs `B = profile default`, `exclusive` lock, load `3.47–12.55` loaded: indicative, `live/p5-rtx-abba/`): `Floor` (`Medium`, `128x72x64`, `+13.57 MiB` VRAM exact) froxel sum **`0.376 ms`** cave / **`0.734 ms`** `castle nave` (`<= 0.85 ms` met), **`1.407 ms`** `forest 08:00` / **`1.448 ms`** `ruins lake 07:30` (`<= 1.50 ms` open-air low-sun met), total GPU `4.597–12.959 ms <= 16.6 ms`; `Rich` (`High`, `192x108x64`, `+30.54 MiB` VRAM exact) froxel sum **`0.517 ms`** cave / **`1.251 ms`** `castle nave` (`<= 1.65 ms` met), **`2.332 ms`** `ruins lake` / **`2.511 ms`** `forest` (`<= 2.60 ms` met), total GPU `4.859–12.508 ms <= 16.6 ms`
-- **Tip check:** pending (running full lavapipe close gate now)
+- **Tip check:** exit 0 at `4bc85e18` (lavapipe `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `4 6G` cap, `NEXTEST_TEST_THREADS=2`, `perf-lock.sh shared`): `--workspace --profile gate` `2,531/2,531` passed (`2,352.7 s`, `live/close-gate.log`), `test-changed.mjs --profile gate --sole --since main` `7/7` passed (`97.9 s`, `live/close-gate-sole.log`), `build-guests.sh`, workspace + wasm32-wasip2 guest `clippy -D warnings`, doctests (`svet-world`, `svet-render`), `cargo fmt --all --check`, `cargo deny check`, and `ci-cheap.mjs` (`22/22`) all exit 0
 - **Outstanding `human` phases:** none (Phase 4 approved 2026-12-26)
 
 ## Followups
