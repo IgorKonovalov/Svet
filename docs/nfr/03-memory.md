@@ -735,7 +735,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   (`chapel.vox` `+510 -> +6` rows across 2 structures).
 - **Sparse `EntityMirror` variant palettes ([ADR-0068](../adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md), [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md), `ec88822b`, 2026-12-25):** packing 4-bit `variant_slot` (`bits 24..28`) and `INSTANCE_HIDDEN` (`bit 31`) into GPU instance word `28` kept `INSTANCE_WORDS = 32` and `EntityMirror::bytes()` at **`33,849,344 B` (`+0 B` reserved VRAM)**. Appending deduplicated `256`-word (`1,024 B`) variant palettes only to volumes touched by a remap plus `leg_broken` (`18 x 6 x 16`) raised `spider.rig`'s sparse pool usage from `101,144 B` to **`130,424 B` (`+29,280 B` / `+28.6 KiB`, within `12–32 KiB` budget)**, reclaimed in full by `free_model`.
 
-## Profiler timeline viewport replay rings ([Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
+## Profiler timeline viewport replay rings ([Plan 0193](../plans/done/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
 
 - **Idle / closed `Profiler` (`c2e4c7ea`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS & RTX 3080 Laptop 8 GB):** `0 B` RAM (`ThumbnailRing`, `FramePoseRing`, and `ThumbnailTap`
   are allocated lazily on first `Record` / `Arm` and released on `Clear`).

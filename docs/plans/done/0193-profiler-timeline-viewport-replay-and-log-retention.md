@@ -1,6 +1,6 @@
 # 0193: Profiler timeline viewport replay and log retention
 
-> **Status:** in-progress 2026-12-25
+> **Status:** done 2026-12-25 (2-tier 60 s 256x144 RGB8 timeline replay, Jump viewport to frame, atomic live/profiles/latest/ spike bundle, [Purge old] chip, entities sim clock and dropdown fix shipped; 0 B / +0.0 ms idle, 96.3 MiB <= 110 MiB, gpu:thumb 0.004-0.006 ms, +0 knobs)
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0115, ADR-0124, ADR-0126
@@ -12,9 +12,9 @@ Let `svet-editor`'s `Profiler` tab roll the 3D picture back in time as you scrub
 
 ## Context & decision
 
-Scrubbing a frozen `Profiler` session ([ADR-0126](../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md), [Plan 0171](done/0171-in-editor-performance-profiler-tab-and-tracy-support.md)) currently shows CPU/GPU scopes without showing what was on screen during a spike, and `Export trace.json` (`apps/flythrough/src/profiler/freeze.rs:180`) writes `./profile-<secs>/` straight into the working directory with no retention cap.
+Scrubbing a frozen `Profiler` session ([ADR-0126](../../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md), [Plan 0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md)) currently shows CPU/GPU scopes without showing what was on screen during a spike, and `Export trace.json` (`apps/flythrough/src/profiler/freeze.rs:180`) writes `./profile-<secs>/` straight into the working directory with no retention cap.
 
-We combine both halves of [`docs/backlog/tooling-and-process.md`](../backlog/tooling-and-process.md)'s replay entry: (1) a triple-buffered `wgpu::Buffer::map_async` thumbnail tap captures `320x180` RGBA8 frames into a fixed `480`-slot RAM ring (`~108 MiB`, active only while `Record` or `Arm` is capturing) so transient streaming pops, exposure lag or dig debris appear pixel-for-pixel while scrubbing; and (2) a `3,600`-slot `FramePose` ring (`< 256 KiB`) backs **`Jump viewport to frame`**, moving the live full-resolution viewport to the spike's exact pose and time of day so you can orbit or toggle `F9` debug views live. To prevent disk clutter without modal popups, exports move under `live/profiles/`, armed spike freezes overwrite one fixed `live/profiles/latest/` bundle (`~10–20 MB` ceiling), and a toolbar chip offers 1-click purge (keeping `latest/` + newest 3 manual dumps) above `500 MB` or `7` days. Rejected: pose-only replay (misses transient streaming/exposure defects on settled worlds), blocking `read_rgba8` capture (stalls the frame loop), and silent deletion of manual exports without notice.
+We combine both halves of [`docs/backlog/tooling-and-process.md`](../../backlog/tooling-and-process.md)'s replay entry: (1) a triple-buffered `wgpu::Buffer::map_async` thumbnail tap captures `320x180` RGBA8 frames into a fixed `480`-slot RAM ring (`~108 MiB`, active only while `Record` or `Arm` is capturing) so transient streaming pops, exposure lag or dig debris appear pixel-for-pixel while scrubbing; and (2) a `3,600`-slot `FramePose` ring (`< 256 KiB`) backs **`Jump viewport to frame`**, moving the live full-resolution viewport to the spike's exact pose and time of day so you can orbit or toggle `F9` debug views live. To prevent disk clutter without modal popups, exports move under `live/profiles/`, armed spike freezes overwrite one fixed `live/profiles/latest/` bundle (`~10–20 MB` ceiling), and a toolbar chip offers 1-click purge (keeping `latest/` + newest 3 manual dumps) above `500 MB` or `7` days. Rejected: pose-only replay (misses transient streaming/exposure defects on settled worlds), blocking `read_rgba8` capture (stalls the frame loop), and silent deletion of manual exports without notice.
 
 ## Implementation phases
 

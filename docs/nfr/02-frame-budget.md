@@ -2446,12 +2446,12 @@ exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/l
     **`+0.006 ms`**, well under `< +0.10 ms` budget).
   - Frame CPU p50: `21.220` / `22.984 ms` off vs `14.338` / `19.098 ms` on (within streaming noise).
 
-## Profiler timeline viewport replay tap ([Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
+## Profiler timeline viewport replay tap ([Plan 0193](../plans/done/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
 
 2-pair interleaved RTX 3080 Laptop ABBA (`idle-a1`, `rec-b1`, `rec-b2`, `idle-a2`; ROG Zephyrus
-G15 GA503QS, NVIDIA RTX 3080 Laptop 8 GB `1410-1740 MHz`, `--source ruins --shot lake --frames
-180`, exclusive perf lock, 1-min load `10.9-11.6`, loaded: indicative;
-[`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
+G15 GA503QS, AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB `1410-1740 MHz`, commit `9aa3b4e7`,
+`--source ruins --shot lake --frames 180`, exclusive perf lock, 1-min load `10.9-11.6`, loaded:
+indicative; [`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
 
 - **Idle (`idle-a1` / `idle-a2`):** `0` thumbnail blits (`thumb_tap: None`), `0` `thumb encode` /
   `thumb drain` / `editor: profiler poll` / `editor: profiler ui` calls, `egui GPU pass` p50
@@ -2460,5 +2460,5 @@ G15 GA503QS, NVIDIA RTX 3080 Laptop 8 GB `1410-1740 MHz`, `--source ruins --shot
   blocking 0`, `gpu:thumb` **`0.0061` / `0.0041 ms`** (`< 0.06 ms` met), `thumb encode` p50
   `0.006` / `0.006 ms`, `thumb drain` p50 `0.028` / `0.025 ms` (combined **`0.031-0.034 ms`**
   `< 0.10 ms` met), `egui GPU pass` p50 `0.091` / `0.057 ms` (`+0.016 ms` mean vs idle, `+0.021 ms`
-  incl. `gpu:thumb` `< +0.3 ms` met). Post-window upgrade shrank the GPU staging tap from `320x180`
-  (`230.4 KiB`/frame) to `256x144` (`147.5 KiB`/frame, `-36%` staging bandwidth).
+  incl. `gpu:thumb` `< +0.3 ms` met). Post-window upgrade (`c2e4c7ea`) shrank the GPU staging tap
+  from `320x180` (`230.4 KiB`/frame) to `256x144` (`147.5 KiB`/frame, `-36%` staging bandwidth).

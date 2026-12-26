@@ -92,7 +92,7 @@ Plan 0069). **Rich profile's 16.6 ms split** on RTX 3080 Laptop (1080p, FSR 2 at
 `store` lines, `world_budget --chunks 20,20,8 --census` / `--stream 16,24`, and `VmHWM`.
 Unbudgeted RAM readings: stream workers' shells map (~50 MB, `91003891`), worker slot images (64 MiB
 cap, `103e6715`), grown prefab tables (**`8.98 MB`** 80-item `sizes`/`biomes` at `13f92267`, down from `90.08 MB` at `d5c6971b`; `0.756 MiB` 27-item ruins flora at `980dc187`), change-feed index (7.34 MiB,
-`68336a57`), lazy `Profiler` 2-tier `256x144` RGB8 3,600-frame thumbnail ring (`0 B` idle, **`96.2–96.3 MiB`** max `<= 110 MiB`, freed on `Clear`, Plan 0193). Full history: [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
+`68336a57`), lazy `Profiler` 2-tier `256x144` RGB8 3,600-frame thumbnail ring (`0 B` idle, **`96.2–96.3 MiB`** max `<= 110 MiB`, freed on `Clear`, `c2e4c7ea`, Plan 0193). Full history: [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
 
