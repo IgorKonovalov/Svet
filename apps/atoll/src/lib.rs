@@ -22,7 +22,7 @@ pub use bathymetry::{
     PELAGIC_MAX_Z, REEF_ROCK_THRESHOLD, ROW_NAMES, ReefPass, Rows, SAND_DEPTH, SEA_LEVEL_Z,
     Sandbar,
 };
-pub use karst::{Karst, KarstVoxel, MAX_KARST_Z, MIN_KARST_Z, ReefArch, SeaStack};
+pub use karst::{Karst, KarstVoxel, MAX_KARST_Z, MIN_KARST_Z, OffshorePeak, ReefArch, SeaStack};
 
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -131,13 +131,14 @@ impl AtollSource {
         shots::resolve(self, name)
     }
 
-    /// Conservative `(z_min, z_max_solid)` over `lo_xy..=hi_xy` including any 3D karst stacks.
+    /// Conservative `(z_min, z_max_solid)` over `lo_xy..=hi_xy` including any intersecting 3D
+    /// karst headlands or offshore peaks.
     #[inline]
     pub fn band(&self, lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i32, i32) {
         let (mut z_lo, mut z_hi) = self.atoll.band(lo_xy, hi_xy);
-        if self.karst.meets_xy(lo_xy, hi_xy) {
-            z_lo = z_lo.min(self.karst.bounds_lo[2]);
-            z_hi = z_hi.max(self.karst.bounds_hi[2]);
+        if let Some((k_lo, k_hi)) = self.karst.z_band_xy(lo_xy, hi_xy) {
+            z_lo = z_lo.min(k_lo);
+            z_hi = z_hi.max(k_hi);
         }
         (z_lo, z_hi)
     }
@@ -501,15 +502,15 @@ pub fn shared_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
     let built: Arc<[Layer]> = Arc::from(vec![
         Layer {
             cell_log2: 5,
-            radius: 74,
+            radius: 66,
             cross: Vec::new(),
             items: palms,
             mixes: Vec::new(),
         },
         Layer {
-            cell_log2: 4,
-            radius: 26,
-            cross: vec![(LAYER_PALMS, 18)],
+            cell_log2: 5,
+            radius: 34,
+            cross: vec![(LAYER_PALMS, 20)],
             items: scrub,
             mixes: Vec::new(),
         },
@@ -593,44 +594,41 @@ impl PlantSurface for AtollSurface {
 
         match layer {
             LAYER_PALMS => {
-                // Dry sandy motu berms only (`z > SEA_LEVEL_Z`, off steep karst cliffs & shot
-                // sightline center so palms frame `shore` from the left/right beach flanks).
-                if !(4..=42).contains(&top) || top != col.bed_z {
+                // Dry sandy motu berms only (`z >= 5`, off steep karst cliffs & shot sightline
+                // center so towering `18–28 m` palms frame `shore` from the left beach flank).
+                if !(5..=46).contains(&top) || top != col.bed_z {
                     return None;
                 }
-                if self.near_any_eye(xy, 44) {
+                if self.near_any_eye(xy, 64) {
                     return None;
                 }
                 let (seg_d, _) =
                     bathymetry::segment_distance(xy, self.shore_corridor.0, self.shore_corridor.1);
-                if seg_d < 46 {
+                if seg_d < 56 {
                     return None;
                 }
-                // Keep every column of the basal trunk bole dry (`z > SEA_LEVEL_Z + 1`) and
-                // reasonably level (`<= 5` voxels slope across `+-3` voxels).
+                // Keep every column of the flared basal root buttress dry (`z > SEA_LEVEL_Z + 2`)
+                // and reasonably level (`<= 6` voxels slope across `+-4` voxels).
                 let (mut lo, mut hi) = (top, top);
-                for [ox, oy] in [[-3, 0], [3, 0], [0, -3], [0, 3]] {
+                for [ox, oy] in [[-4, 0], [4, 0], [0, -4], [0, 4]] {
                     let g = self.source.solid_top(x + ox, y + oy);
                     lo = lo.min(g);
                     hi = hi.max(g);
                 }
-                if lo <= SEA_LEVEL_Z + 1 || hi - lo > 5 {
+                if lo <= SEA_LEVEL_Z + 2 || hi - lo > 6 {
                     return None;
                 }
-                Some((top, 56_000))
+                Some((top, 62_000))
             }
             LAYER_SCRUB => {
-                // Upper dry dune berms (`top >= 9`, leaving the wet/dry coral-sand foreshore open)
-                // and weathered karst summit terraces (`z > SEA_LEVEL_Z`).
-                if top < SEA_LEVEL_Z + 9 || self.near_any_eye(xy, 48) {
+                // Lush `1.5–3.5 m` coastal littoral scrub hedge along dry dune berms (`top >= 6`,
+                // leaving the clean white-sand foreshore open, `ref-0.jpg`/`ref-4.jpg`).
+                if !(6..=46).contains(&top) || top != col.bed_z || self.near_any_eye(xy, 56) {
                     return None;
                 }
                 let (seg_d, _) =
                     bathymetry::segment_distance(xy, self.shore_corridor.0, self.shore_corridor.1);
-                if seg_d < 72 {
-                    return None;
-                }
-                if top > 44 && top < 110 {
+                if seg_d < 64 {
                     return None;
                 }
                 let (mut lo, mut hi) = (top, top);
@@ -639,10 +637,10 @@ impl PlantSurface for AtollSurface {
                     lo = lo.min(g);
                     hi = hi.max(g);
                 }
-                if lo <= SEA_LEVEL_Z + 5 || hi - lo > 6 {
+                if lo <= SEA_LEVEL_Z + 3 || hi - lo > 7 {
                     return None;
                 }
-                Some((top, 30_000))
+                Some((top, 52_000))
             }
             LAYER_TALL_CORALS => {
                 // Submerged staghorn & reef bommies: `top <= -26` so even `20`-voxel tall antlers

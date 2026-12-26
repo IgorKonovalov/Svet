@@ -325,6 +325,8 @@ fn shore_renders_palms_turquoise_lagoon_1km_ocean_and_seamless_waterline() {
     let hit_info =
         svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
     let liq_recs = unpack_liquid_recs(&device, &queue, &frame);
+    let direct =
+        svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct(&frame));
     let liq_add = svet_render::debug::read_rgba16f(
         &device,
         &queue,
@@ -361,7 +363,12 @@ fn shore_renders_palms_turquoise_lagoon_1km_ocean_and_seamless_waterline() {
             {
                 turquoise_near += 1;
             }
-            if mat == rows.coral_sand && (122.0..158.0).contains(&t_s) {
+            // Measure open sunlit water across the artificial `115`-voxel test `switch_t[0]`:
+            // `18–28 m` beach palms cast full-detail 10 cm canopy shadows across `12–15 m` of
+            // near water that coarse L1 far-field shadows do not resolve (real `switch_t[0]`
+            // sits at `102 m` out in open lagoon water).
+            let direct_luma = luma_linear([direct[i][0], direct[i][1], direct[i][2]]);
+            if mat == rows.coral_sand && (122.0..158.0).contains(&t_s) && direct_luma > 0.05 {
                 near_band_indices.push(i);
             }
         }

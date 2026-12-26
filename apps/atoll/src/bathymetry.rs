@@ -295,15 +295,15 @@ impl Atoll {
         };
 
         // Motu 0: main crescent rim island flanking the barrier-reef pass on its `b` spit end
-        // and anchoring the coastal karst headland on its `a` end.
+        // and anchoring the Seychelles-scale coastal headland on its `a` end.
         let main_a = pt(base.wrapping_sub(4), 1_760);
         let main_b = pt(base.wrapping_add(4), 1_840);
         let motu0 = Motu {
             a: main_a,
             b: main_b,
-            radius: 175,
-            apron: 210,
-            peak_z: 34,
+            radius: 205,
+            apron: 225,
+            peak_z: 42,
         };
 
         // Three satellite rim & inner-lagoon motus distributed around the lagoon.
@@ -313,9 +313,9 @@ impl Atoll {
         let motu1 = Motu {
             a: pt(a1.wrapping_sub(2), r1),
             b: pt(a1.wrapping_add(2), r1 + 50),
-            radius: 135,
-            apron: 170,
-            peak_z: 28,
+            radius: 175,
+            apron: 195,
+            peak_z: 36,
         };
 
         let a2 = base.wrapping_add(35);
@@ -323,9 +323,9 @@ impl Atoll {
         let motu2 = Motu {
             a: pt(a2.wrapping_sub(3), r2),
             b: pt(a2.wrapping_add(2), r2 - 40),
-            radius: 145,
-            apron: 185,
-            peak_z: 30,
+            radius: 190,
+            apron: 210,
+            peak_z: 38,
         };
 
         let a3 = base.wrapping_add(49);
@@ -333,9 +333,9 @@ impl Atoll {
         let motu3 = Motu {
             a: pt(a3.wrapping_sub(2), r3),
             b: pt(a3.wrapping_add(2), r3 + 40),
-            radius: 110,
-            apron: 150,
-            peak_z: 24,
+            radius: 135,
+            apron: 160,
+            peak_z: 30,
         };
 
         // Sandbar 0: central lagoon dry-crested tidal sandbar spit (`z = +5` crest, wadeable
@@ -386,7 +386,7 @@ impl Atoll {
 
     /// Overall bathymetry `z` range `(min_bed_z, max_surface_z)` for preview normalization.
     pub const fn z_range(&self) -> (i32, i32) {
-        (MIN_BED_Z, 180)
+        (MIN_BED_Z, 850)
     }
 
     /// Fine-warped `(qx, qy)` coordinate used by motus, sandbars and reef-pass shapes.

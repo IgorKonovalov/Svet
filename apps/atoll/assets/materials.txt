@@ -11,11 +11,11 @@ material wet-sand
   color #c7ae88
   roughness 0.36
 
-# Weathered tropical karst reef limestone: sea-stacks, coastal headlands, barrier-reef crest,
-# submerged reef arches and subsea bedrock.
+# Weathered tropical karst reef limestone and warm sun-baked coastal granite headlands:
+# sea-stacks, Seychelles-scale coastal massifs, volcanic ridges, reef arches and subsea bedrock.
 material limestone
-  color #9a9386
-  roughness 0.86
+  color #aea28d
+  roughness 0.84
 
 # Oligotrophic tropical sea-water with metric Beer-Lambert optics (ADR-0029): selective red
 # absorption turns 1-5 m white-sand carbonate shallows luminous turquoise while 20-40 m

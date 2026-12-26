@@ -930,7 +930,7 @@ fn verify_beach_logfile_round_trip(
     assert_eq!(replayed_world.voxel_hash(), live_hash);
 }
 
-const ATOLL_VECTOR: [u64; 2] = [0x1d0a_3c0c_30cd_8ba2, 0x8652_31ac_e6ca_71eb];
+const ATOLL_VECTOR: [u64; 2] = [0xfb26_7bbe_544b_fc69, 0x7e25_f2ff_10f1_65e9];
 const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0xeb29_ced1_0f4e_dd62];
 
 const BIOMES_VECTOR: [u64; 11] = [

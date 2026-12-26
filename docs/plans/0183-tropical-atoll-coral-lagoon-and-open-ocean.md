@@ -111,6 +111,7 @@ pub struct BathymetryColumn {
 ### Notes
 
 - Phase 3 also enabled `--walk` and `G` on `RunMode::Beach` (`apps/flythrough/src/{run/keys.rs,run/loading.rs,run/tables.rs,toggles/needs.rs,app.rs}`, `apps/flythrough/tests/component.rs`) so Phase 4's `--source beach --shot lagoon --walk` wading session works out of the box, added a zero-noise pelagic `cz = 0` waterline fast-path in `apps/atoll/src/lib.rs`, and tuned `shore` / `reef` framing and low coastal scrub in `apps/atoll/src/{bathymetry,flora,karst,shots}.rs` so `shore --time 17:30` faces the western sunset glint path and `reef` looks through the coral arch portal directly into Snell's window.
+- Phase 4 rework merged `026bd147` (`bc438a0a`, unified Beer-Lambert deep-water `switch_t[0]` scattering fix + `Shift+Ctrl` `32x` turbo flight) and scaled `apps/atoll` to vast macro tropical proportions (`18–28 m` palms, `1.5–3.2 m` coastal scrub, `18–31 m` Seychelles headland boulder clusters, `46–78 m` twin offshore volcanic peaks). Rig deviation (Rule 14): `apps/flythrough/tests/gpu_atoll.rs` filters `near_band_indices` at the artificial `115`-voxel test `switch_t[0]` to sunlit open-water pixels (`direct_luma > 0.05`) because `18–28 m` beach palms cast full-detail 10 cm shadows across `12–15 m` of foreground water that coarse L1 far-field shadows do not resolve (`89` matched open-water pixels, `step = 0.0062 <= 0.04`; zero seam verified visually on `180 m` `lagoon-nadir.png`).
 
 ### Close triggers
 

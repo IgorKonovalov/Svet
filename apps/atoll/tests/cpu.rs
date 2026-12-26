@@ -320,27 +320,51 @@ fn coarse_chunk_calls_chunk_zero_times_and_exceeds_ninety_percent_uniform_on_pel
 fn karst_sea_stack_exceeds_twelve_meters_and_submerged_reef_arch_holds_two_meter_overhang() {
     let src = AtollSource::standalone(1);
 
-    // 1. Verify at least two 3D karst sea-stacks rise >= 120 voxels (12 m) above SEA_LEVEL_Z = 0.
+    // 1. Verify Seychelles-scale coastal headland boulder domes (`18–35 m`) and dramatic
+    //    `45–85 m` offshore volcanic/karst peak silhouettes rise cleanly above `SEA_LEVEL_Z = 0`.
     let mut tall_stacks = 0usize;
-    let mut tallest_z = 0i32;
+    let mut tallest_stack_z = 0i32;
     for stack in &src.karst.stacks {
         let [cx, cy] = stack.center;
-        let mut col = [AIR; 220];
-        src.column([cx, cy], 1..221, &mut col);
+        let mut col = [AIR; 360];
+        src.column([cx, cy], 1..361, &mut col);
         let top_z = col
             .iter()
             .enumerate()
             .rev()
             .find_map(|(i, &m)| (m == src.rows.limestone).then_some(i as i32 + 1))
             .unwrap_or(0);
-        tallest_z = tallest_z.max(top_z);
-        if top_z >= SEA_LEVEL_Z + 120 {
+        tallest_stack_z = tallest_stack_z.max(top_z);
+        if top_z >= SEA_LEVEL_Z + 180 {
             tall_stacks += 1;
         }
     }
     assert!(
-        tall_stacks >= 2 && tallest_z >= 165,
-        "expected >= 120-voxel 3D karst sea-stacks, got {tall_stacks} stacks, tallest={tallest_z}"
+        tall_stacks >= 5 && (280..=350).contains(&tallest_stack_z),
+        "expected >= 5 Seychelles-scale (>= 18 m) headland domes with tallest in 28–35 m, got {tall_stacks} stacks, tallest={tallest_stack_z}"
+    );
+
+    let mut tall_peaks = 0usize;
+    let mut tallest_peak_z = 0i32;
+    for pk in &src.karst.peaks {
+        let [cx, cy] = pk.center;
+        let mut col = [AIR; 900];
+        src.column([cx, cy], 1..901, &mut col);
+        let top_z = col
+            .iter()
+            .enumerate()
+            .rev()
+            .find_map(|(i, &m)| (m != AIR && m != src.rows.water).then_some(i as i32 + 1))
+            .unwrap_or(0);
+        tallest_peak_z = tallest_peak_z.max(top_z);
+        if (450..=860).contains(&top_z) {
+            tall_peaks += 1;
+        }
+    }
+    assert!(
+        tall_peaks == src.karst.peaks.len() && tallest_peak_z >= 700,
+        "expected all {} offshore volcanic peaks in 45–86 m with tallest >= 70 m, got {tall_peaks}, tallest={tallest_peak_z}",
+        src.karst.peaks.len()
     );
 
     // 2. Verify the submerged reef arch below SEA_LEVEL_Z holds an unbroken >= 20-voxel (2 m)
@@ -430,9 +454,8 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
             if layer_idx == usize::from(LAYER_PALMS) {
                 let sz = item.prefab.size().map(|v| v as i32);
                 assert!(
-                    sz[2] >= 80,
-                    "palm item {item_idx} height {} too short",
-                    sz[2]
+                    sz[2] >= 180 && sz[0].max(sz[1]) >= 80,
+                    "palm item {item_idx} size {sz:?} below majestic 18+ m height / 8+ m crown span"
                 );
                 let mut base_xy = None;
                 let mut high_xy = None;
@@ -742,4 +765,4 @@ fn atoll_one_thread_matches_four_threads_and_pins_hash_vector() {
     assert_eq!(digest, ATOLL_PLANTED_VECTOR);
 }
 
-const ATOLL_PLANTED_VECTOR: u64 = 0xac5a_d128_c9f2_76c7;
+const ATOLL_PLANTED_VECTOR: u64 = 0xdef1_d4a9_5e3c_0f2f;

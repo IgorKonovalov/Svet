@@ -27,7 +27,8 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
         "shore" => {
             // Stand right at Motu 0's sunlit wet/dry white-sand waterline (`top in 1..=4`),
             // looking westward past Motu 0's palm-crowned `b` spit across shallow turquoise
-            // carbonate water and the barrier-reef drop-off out to the 1 km open-ocean horizon.
+            // carbonate water, twin offshore volcanic peaks (`ref-2.jpg`) and the barrier-reef
+            // drop-off out to the `1 km` open-ocean horizon.
             let anchor_q = [
                 (atoll.motus[0].a[0] * 3 + atoll.motus[0].b[0] * 4) / 7,
                 (atoll.motus[0].a[1] * 3 + atoll.motus[0].b[1] * 4) / 7,
@@ -35,7 +36,7 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
             let base_xy = atoll.unwarped_xy(anchor_q);
             let sea_dir = dir_q12(atoll.base_angle.wrapping_add(2));
             let mut eye_xy = base_xy;
-            for step in (0..=320).step_by(8) {
+            for step in (0..=400).step_by(8) {
                 let cand = [
                     base_xy[0] + (((i64::from(sea_dir[0]) * i64::from(step)) >> 12) as i32),
                     base_xy[1] + (((i64::from(sea_dir[1]) * i64::from(step)) >> 12) as i32),
@@ -66,8 +67,9 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
             mk(eye, target)
         }
         "lagoon" => {
-            // Stand on the dry crest of central `sandbars[0]`, facing the freestanding lagoon
-            // 3D karst sea-stack (`karst.stacks[1]`) across the shallow turquoise lagoon.
+            // Stand on the dry crest of central `sandbars[0]`, facing the freestanding `27.5 m`
+            // lagoon 3D karst sea-stack (`karst.stacks[6]`) and the towering `81 m` offshore
+            // volcanic peak silhouette behind it across the shallow turquoise lagoon.
             let mid_q = [
                 (atoll.sandbars[0].a[0] + atoll.sandbars[0].b[0]) / 2,
                 (atoll.sandbars[0].a[1] + atoll.sandbars[0].b[1]) / 2,
@@ -81,10 +83,10 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
                     &source.rows,
                 )
                 .max(SEA_LEVEL_Z);
-            let stack = &karst.stacks[1];
+            let stack = &karst.stacks[6];
             mk(
                 [bar_xy[0], bar_xy[1], ground + 18],
-                [stack.center[0], stack.center[1], SEA_LEVEL_Z + 42],
+                [stack.center[0], stack.center[1], SEA_LEVEL_Z + 95],
             )
         }
         "reef" => {
@@ -108,14 +110,15 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
             mk(eye, target)
         }
         _ => {
-            // Perched in clear `AIR` just off the lagoon-facing summit brink of `karst.stacks[0]`
-            // (`peak_z >= 172`), looking down across Motu 0's palm beach, the lagoon sandbars,
-            // the barrier reef and the 1 km cobalt open ocean.
+            // Perched in clear `AIR` off the lagoon-facing summit brink of the `~31 m` Seychelles
+            // coastal headland (`karst.stacks[0]`), looking down across Motu 0's `18–28 m` palm
+            // grove, the turquoise lagoon, the central sandbars, the lagoon sea-stack and the
+            // dramatic `61–81 m` offshore twin volcanic peak silhouettes toward the `1 km` horizon.
             let head = &karst.stacks[0];
             let lag_mid = atoll.unwarped_xy(atoll.sandbars[0].b);
             let dx = lag_mid[0] - head.center[0];
             let dy = lag_mid[1] - head.center[1];
-            let step_r = (head.radius * 28) / 100;
+            let step_r = (head.radius * 30) / 100;
             let norm = (dx.abs().max(dy.abs())).max(1);
             let brink_xy = [
                 head.center[0] + (dx * step_r) / norm,
@@ -127,10 +130,10 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
                 atoll.column(brink_xy[0], brink_xy[1]).bed_z,
                 &source.rows,
             );
-            let eye_z = top.max(head.peak_z - 6) + 18;
+            let eye_z = top.max(head.peak_z - 12) + 22;
             mk(
                 [brink_xy[0], brink_xy[1], eye_z],
-                [lag_mid[0], lag_mid[1], SEA_LEVEL_Z - 15],
+                [lag_mid[0], lag_mid[1], SEA_LEVEL_Z + 20],
             )
         }
     })
