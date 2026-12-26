@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0182`, `0187`, `0190`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0180`, `0181`, `0182`, `0187`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 

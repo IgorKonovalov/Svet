@@ -225,9 +225,22 @@ pub(crate) struct GfxPlan {
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
     /// worker builds the arms' light pipelines too.
     arms: bool,
+    /// The water/glossy reflection tier at start: [`svet_render::settings::WaterReflection::FullTrace`]
+    /// (`Profile::Rich`) pre-warms `P_LIGHT_RICH*` on the start-up worker so Frame 0 never
+    /// stalls compiling them on the UI thread (ADR-0128).
+    water_reflection: svet_render::settings::WaterReflection,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
     threads: svet_render::ThreadPlan,
+}
+
+#[cfg(test)]
+impl GfxPlan {
+    /// Whether this start-up plan pre-warms `Profile::Rich`'s `P_LIGHT_RICH*` pipelines inside
+    /// [`build_gfx`] (`WaterReflection::FullTrace`).
+    pub(crate) fn prewarms_rich_light(&self) -> bool {
+        self.water_reflection == svet_render::settings::WaterReflection::FullTrace
+    }
 }
 
 /// A belt placement's notice before its tick: its words (`placed chapel 4.8 x 3.2 x 4.0 m`) and
@@ -292,8 +305,9 @@ pub(crate) fn build_gfx(
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {
-        // A walker may be placed on any frame, so the entity pipelines are built before the
-        // first world frame, and the frame that draws the first part builds none.
+        // A walker may be placed on any frame, so the entity pipelines (plus `P_LIGHT_RICH*`
+        // when `plan.prewarms_rich_light()` set `WaterReflection::FullTrace` in `set_plan`)
+        // are built on the start-up worker before Frame 0 renders on the UI thread (ADR-0128).
         timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());
         gfx.frame.light_mut().prepare_bake();
         built.store(BUILD_UNITS, Ordering::Relaxed);
@@ -357,6 +371,7 @@ fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
+        s.water_reflection = plan.water_reflection;
         s.lod = plan.lod.unwrap_or_default();
     });
 }
@@ -508,8 +523,16 @@ impl Run {
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
+            water_reflection: self.modes.water_reflection,
             threads: self.args.thread_plan(),
         }
+    }
+
+    /// Whether the settings at start pick `Profile::Rich`'s glossy reflection light pass
+    /// (`WaterReflection::FullTrace`), pre-warmed during start-up ([`Frame::prepare_entities`]).
+    #[cfg(test)]
+    pub(crate) fn light_rich_at_start(&self) -> bool {
+        self.modes.water_reflection == svet_render::settings::WaterReflection::FullTrace
     }
 
     /// Whether the settings at start pick a light pass arm (`--leaf-shadow absorb`,

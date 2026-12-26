@@ -513,9 +513,10 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
 /// (`with_direct_inventory` and `VIS_PAIR`: no emissive history, no reservoir, no gradient
-/// strata, no retired `sun_half`, ADR-0136) before the store's pool is allocated:
-/// 188 925 864 B. The live queue's start allocates the pool at `Lighting::bake_pool_bytes`
-/// (256 MiB) under the adapter's storage binding, 128 MiB on lavapipe (134 217 728 B).
+/// strata, no retired `sun_half`, ADR-0136; plus render-res `spec` target, ADR-0128) before the
+/// store's pool is allocated: 196 298 664 B. The live queue's start allocates the pool at
+/// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
+/// lavapipe (134 217 728 B).
 #[test]
 fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let Some((device, queue)) = software() else {
@@ -532,7 +533,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
     let base = with_direct_inventory(1280, 720) + VIS_PAIR;
-    assert_eq!(base, 188_925_864);
+    assert_eq!(base, 196_298_664);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -591,7 +592,7 @@ fn with_direct_inventory(w: u32, h: u32) -> u64 {
     let tiles = 16 * u64::from(w.div_ceil(8) * h.div_ceil(8));
     px * (2 * (16 + 8) + 8)
         + px * 4
-        + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
+        + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR
@@ -616,7 +617,7 @@ fn frame_bytes_hold_the_direct_pair() {
     let tiles = 16 * u64::from(1280u32.div_ceil(8) * 720u32.div_ceil(8));
     let without_direct = px * (2 * (16 + 8) + 8)
         + px * 4
-        + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
+        + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR;
