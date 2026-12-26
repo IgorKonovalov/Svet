@@ -96,7 +96,7 @@ pub struct WoodDetail {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — concentric `WoodDetail` wood rings and `EditOp::with_ragged` boundary teeth | dev | not started |
+| 1: Walking skeleton — concentric `WoodDetail` wood rings and `EditOp::with_ragged` boundary teeth | dev | done (2026-12-26) |
 | 2: Multi-layer masonry cores, wood/rubble `.materials` rows and physical properties across apps | dev | not started |
 | 3: Owner Linux look window on carved trees, open log ends and breached masonry | human | not started |
 | 4: Tuning, determinism/golden refresh and NFR §3/§4/§7 readings | dev | not started |

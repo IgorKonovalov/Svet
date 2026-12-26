@@ -223,7 +223,11 @@ fn every_tag_round_trips() {
     ];
     for mode in modes {
         for shape in shapes {
-            let op = Op::Edit(EditOp { shape, mode });
+            let op = Op::Edit(EditOp {
+                shape,
+                mode,
+                ragged_seed: 0,
+            });
             let mut out = Vec::new();
             encode_op(&mut out, &op);
             let mut r = Reader::new(&out);
@@ -681,7 +685,7 @@ fn a_cut_inside_an_entry_is_truncated_at_that_entry() {
 #[test]
 fn an_unknown_op_kind_is_reported() {
     let mut bytes = three_entry_log().encode();
-    for k in [0u8, 12, KIND_BOUNDARY - 1, 200] {
+    for k in [0u8, 13, KIND_BOUNDARY - 1, 200] {
         bytes[47 + 12] = k;
         assert_eq!(OpLog::decode(&bytes), Err(WireError::UnknownKind(k)));
     }
@@ -1459,4 +1463,54 @@ fn a_registry_refuses_colliding_id_with_different_content() {
     assert_eq!(reg.register(b), Err(PrefabCollision { id: 0xDEAD_BEEF }));
     assert_eq!(reg.len(), 1);
     assert_eq!(reg.get(0xDEAD_BEEF).map(|p| p.as_ref()), Some(a.as_ref()));
+}
+
+/// Plan 0194 Phase 1: `EditOp` with `ragged_seed == 0` encodes identically to `OP_EDIT`
+/// (`47 B` sphere carve), while non-zero `ragged_seed` uses `OP_EDIT_RAGGED` (kind `12`,
+/// `+4 B`), round-trips losslessly across shapes/modes, and rejects `seed == 0` as
+/// `WireError::NonCanonical`.
+#[test]
+fn ragged_edit_wire_kind_12_round_trips_and_keeps_smooth_47b() {
+    assert_eq!(OP_EDIT, 1);
+    assert_eq!(OP_EDIT_RAGGED, 12);
+
+    let smooth = sphere_carve();
+    let smooth_bytes = entry_bytes(0, 0, smooth);
+    assert_eq!(smooth_bytes.len(), 47);
+    assert_eq!(smooth_bytes[12], OP_EDIT);
+    assert_eq!(entry_bytes(0, 0, smooth.with_ragged(0)), smooth_bytes);
+
+    let ragged = smooth.with_ragged(7);
+    let ragged_bytes = entry_bytes(0, 0, ragged);
+    assert_eq!(ragged_bytes.len(), 51);
+    assert_eq!(ragged_bytes[12], OP_EDIT_RAGGED);
+    assert_eq!(&ragged_bytes[13..47], &smooth_bytes[13..47]);
+    assert_eq!(&ragged_bytes[47..51], &7u32.to_le_bytes());
+
+    for op in [
+        sphere_carve().with_ragged(7),
+        box_fill().with_ragged(0xDEAD_BEEF),
+        capsule_replace().with_ragged(1),
+    ] {
+        let bytes = entry_bytes(11, 22, op);
+        assert_eq!(bytes[12], OP_EDIT_RAGGED);
+        let mut r = Reader::new(&bytes);
+        let entry = LogEntry::decode(&mut r).expect("decode OP_EDIT_RAGGED");
+        assert_eq!(entry.op(), Some(&Op::Edit(op)));
+        assert!(r.is_empty());
+    }
+
+    // Non-canonical: kind 12 with ragged_seed == 0.
+    let mut non_canon = ragged_bytes.clone();
+    non_canon[47..51].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(
+        LogEntry::decode(&mut Reader::new(&non_canon)),
+        Err(WireError::NonCanonical { at: 0 })
+    );
+
+    // Truncated seed reports entry offset 0.
+    assert_eq!(
+        LogEntry::decode(&mut Reader::new(&ragged_bytes[..50])),
+        Err(WireError::Truncated { at: 0 })
+    );
 }

@@ -90,6 +90,7 @@ impl BarkDetail {
             scar_material: self.scar_material,
             scar_density_q8: self.scar_density_q8,
             seed,
+            ..WoodDetail::default()
         }
     }
 }

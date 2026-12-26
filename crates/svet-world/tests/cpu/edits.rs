@@ -1352,3 +1352,141 @@ fn liquid_fill_displaces_water_and_collapse_drops_through_it() {
     assert_eq!(world.material_at([18, 18, 12]), Some(rock));
     assert_eq!(world.material_at([10, 10, 12]), Some(water));
 }
+
+/// Plan 0194 Phase 1: `EditOp::sphere(..., Mode::Carve).with_ragged(7)` leaves deterministic
+/// `1..=2`-voxel stepped masonry teeth strictly inside the outer `2`-voxel boundary annulus,
+/// carves the entire inner core `d <= r - 2`, returns exact `EditResult` per-material counts
+/// matching the voxel diff, and works across `Sphere`, `Box_` and `Capsule`.
+#[test]
+fn ragged_carve_leaves_stepped_boundary_teeth_and_exact_edit_result() {
+    let table = test_table();
+    // Stratified wall world: material 1 on z even, material 2 on z odd, material 3 on x >= 32.
+    let make_world = || {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+            &FnSource(|[x, _, z]: [i32; 3]| {
+                if x >= 32 {
+                    3
+                } else if z & 1 == 0 {
+                    1
+                } else {
+                    2
+                }
+            }),
+            &table,
+        )
+    };
+
+    let c = center_of_voxel([32, 32, 32]);
+    let r = 8 * FIXED_ONE;
+    let smooth = EditOp::sphere(c, r, Mode::Carve);
+    let ragged7 = smooth.with_ragged(7);
+    let ragged9 = smooth.with_ragged(9);
+
+    let (mut w_smooth, _rs) = make_world().into_writer();
+    let (mut w_a, _ra) = make_world().into_writer();
+    let (mut w_b, _rb) = make_world().into_writer();
+    let (mut w_other, _ro) = make_world().into_writer();
+
+    let before_snap: Vec<MaterialId> = (0..64 * 64 * 64i32)
+        .map(|i| {
+            let x = i % 64;
+            let y = (i / 64) % 64;
+            let z = i / (64 * 64);
+            w_a.world().material_at([x, y, z]).unwrap()
+        })
+        .collect();
+
+    let res_smooth = w_smooth.apply(&smooth).unwrap();
+    let res_a = w_a.apply(&ragged7).unwrap();
+    let res_b = w_b.apply(&ragged7).unwrap();
+    let res_other = w_other.apply(&ragged9).unwrap();
+
+    // Determinism and seed sensitivity.
+    assert_eq!(res_a, res_b);
+    assert_eq!(w_a.world().voxel_hash(), w_b.world().voxel_hash());
+    assert_ne!(w_a.world().voxel_hash(), w_smooth.world().voxel_hash());
+    assert_ne!(w_a.world().voxel_hash(), w_other.world().voxel_hash());
+    assert_ne!(res_a.changed_from, res_other.changed_from);
+
+    // Exact voxel-diff verification against `EditResult::changed_from` and `aabb`, plus
+    // annulus/teeth checks: every voxel with `d <= r - 2` is carved, zero voxels with `d > r`
+    // are carved, and both 1-voxel (`r - 1 < d <= r`) and 2-voxel (`r - 2 < d <= r - 1`)
+    // protruding masonry teeth remain uncut inside the boundary shell.
+    let mut diff_counts = std::collections::BTreeMap::<MaterialId, u32>::new();
+    let mut lo = [i32::MAX; 3];
+    let mut hi = [i32::MIN; 3];
+    let (mut teeth_1, mut teeth_2, mut outer_carved, mut inner_core) = (0u32, 0u32, 0u32, 0u32);
+    let r_fp = i128::from(r);
+    let r1_fp = i128::from(r - FIXED_ONE);
+    let r2_fp = i128::from(r - 2 * FIXED_ONE);
+    for z in 0..64i32 {
+        for y in 0..64i32 {
+            for x in 0..64i32 {
+                let idx = x as usize + 64 * (y as usize + 64 * z as usize);
+                let before = before_snap[idx];
+                let after = w_a.world().material_at([x, y, z]).unwrap();
+                let dx = i128::from(center_of_voxel([x, y, z]).0[0] - c.0[0]);
+                let dy = i128::from(center_of_voxel([x, y, z]).0[1] - c.0[1]);
+                let dz = i128::from(center_of_voxel([x, y, z]).0[2] - c.0[2]);
+                let d2 = dx * dx + dy * dy + dz * dz;
+                if after != before {
+                    assert_eq!(after, AIR);
+                    assert!(d2 <= r_fp * r_fp, "ragged carved outside smooth sphere");
+                    if d2 > r1_fp * r1_fp {
+                        outer_carved += 1;
+                    }
+                    *diff_counts.entry(before).or_default() += 1;
+                    for (k, v) in [x, y, z].into_iter().enumerate() {
+                        lo[k] = lo[k].min(v);
+                        hi[k] = hi[k].max(v);
+                    }
+                } else if d2 <= r2_fp * r2_fp {
+                    panic!("inner core voxel ({x},{y},{z}) was not carved");
+                } else if d2 <= r1_fp * r1_fp {
+                    teeth_2 += 1;
+                } else if d2 <= r_fp * r_fp {
+                    teeth_1 += 1;
+                }
+                if d2 <= r2_fp * r2_fp {
+                    inner_core += 1;
+                }
+            }
+        }
+    }
+    let expected: Vec<(MaterialId, u32)> = diff_counts.into_iter().collect();
+    assert_eq!(res_a.changed_from, expected);
+    assert_eq!(res_a.aabb, Some((VoxelCoord(lo), VoxelCoord(hi))));
+    let smooth_total: u32 = res_smooth.changed_from.iter().map(|&(_, n)| n).sum();
+    let ragged_total: u32 = res_a.changed_from.iter().map(|&(_, n)| n).sum();
+    assert!(inner_core > 0);
+    assert!(
+        outer_carved > 0,
+        "some outer-shell blocks must carve cleanly to r"
+    );
+    assert!(teeth_1 > 0, "expected 1-voxel stepped boundary teeth");
+    assert!(teeth_2 > 0, "expected 2-voxel stepped boundary teeth");
+    assert!(
+        ragged_total < smooth_total && ragged_total > inner_core,
+        "ragged total {ragged_total} should lie strictly between inner core {inner_core} and smooth {smooth_total}"
+    );
+
+    // Box and Capsule ragged carves also stay strict subsets of their smooth shapes and
+    // leave boundary teeth.
+    let box_op = voxel_box([16, 16, 16], [28, 28, 28], Mode::Carve);
+    let cap_op = EditOp::capsule(
+        center_of_voxel([16, 40, 32]),
+        center_of_voxel([44, 40, 32]),
+        5 * FIXED_ONE,
+        Mode::Carve,
+    );
+    for op in [box_op, cap_op] {
+        let (mut ws, _) = make_world().into_writer();
+        let (mut wr, _) = make_world().into_writer();
+        let rs = ws.apply(&op).unwrap();
+        let rr = wr.apply(&op.with_ragged(11)).unwrap();
+        let ns: u32 = rs.changed_from.iter().map(|&(_, n)| n).sum();
+        let nr: u32 = rr.changed_from.iter().map(|&(_, n)| n).sum();
+        assert!(nr > 0 && nr < ns, "expected ragged {nr} < smooth {ns}");
+    }
+}

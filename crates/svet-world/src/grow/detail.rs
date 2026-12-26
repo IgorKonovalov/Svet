@@ -56,8 +56,9 @@ pub struct PineTufts {
     pub palette: [MaterialId; 3],
 }
 
-/// Optional bark detail for [`super::rasterize_with`]: branch-collar junction flares and
-/// deterministic bark-scar / birch-eye accents on exposed outer trunk faces.
+/// Optional bark and concentric interior wood detail for [`super::rasterize_with`]:
+/// branch-collar junction flares, exposed outer trunk bark scars / birch eyes, and concentric
+/// sapwood / heartwood rings (Plan 0194 Phase 1).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WoodDetail {
     /// Branch-junction radius boost in `1/256`ths (`0` = off, e.g. `96` = `+37.5%`).
@@ -68,8 +69,65 @@ pub struct WoodDetail {
     pub scar_material: Option<MaterialId>,
     /// Exposed outer trunk face scar frequency in `1/256`ths (`0` = off).
     pub scar_density_q8: u8,
+    /// Optional pale sapwood annulus inside the `1..=2`-voxel outer bark skin.
+    pub sapwood: Option<MaterialId>,
+    /// Optional darker heartwood core inside `rad * heart_q8 / 256`.
+    pub heartwood: Option<MaterialId>,
+    /// Heartwood radius ratio in `1/256`ths of local segment radius (e.g. `128` or `136`).
+    pub heart_q8: u8,
+    /// Leave terminal root and tip capsule cut faces un-barked (for fallen logs).
+    pub open_ends: bool,
     /// Seed for deterministic outer trunk scars.
     pub seed: u64,
+}
+
+impl WoodDetail {
+    /// Whether concentric sapwood/heartwood layering is active.
+    #[inline]
+    pub(super) const fn has_rings(self) -> bool {
+        self.sapwood.is_some() || (self.heartwood.is_some() && self.heart_q8 > 0)
+    }
+}
+
+/// Classifies a wood voxel inside a segment of local radius `rad` (`r(t) * den`, with
+/// `vox = FIXED_ONE * den`) into `(material, layer_rank)` (`1` = bark, `2` = sapwood,
+/// `3` = heartwood). Scales bark thickness to `2` voxels when `rad >= 4 * vox` so outer
+/// `2^3` cells stay bark-dominant across `MipRule::Porous` levels `1..=3`.
+#[inline]
+pub(super) fn classify_wood(
+    wood: MaterialId,
+    detail: WoodDetail,
+    d2: i128,
+    rad: i128,
+    vox: i128,
+    cap_bark: bool,
+) -> (MaterialId, u8) {
+    if cap_bark || !detail.has_rings() {
+        return (wood, 1);
+    }
+    let bark_w = if rad >= 4 * vox { 2 * vox } else { vox };
+    let inner_r = rad - bark_w;
+    if inner_r <= 0 || d2 >= inner_r * inner_r {
+        return (wood, 1);
+    }
+    if let Some(heart) = detail.heartwood
+        && detail.heart_q8 > 0
+    {
+        let mut heart_r = rad * i128::from(detail.heart_q8) / 256;
+        if detail.sapwood.is_some() {
+            // Keep a concentric sapwood ring inside the bark skin even on medium (`r = 3..=4`) limbs.
+            heart_r = heart_r.min(inner_r - 3 * vox / 4);
+        } else {
+            heart_r = heart_r.min(inner_r);
+        }
+        if heart_r > 0 && d2 < heart_r * heart_r {
+            return (heart, 3);
+        }
+    }
+    match detail.sapwood {
+        Some(sap) => (sap, 2),
+        None => (wood, 1),
+    }
 }
 
 /// One foliage pad, spire or tuft built for a single skeleton node.

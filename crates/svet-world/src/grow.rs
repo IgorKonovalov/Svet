@@ -63,7 +63,8 @@ pub use sparse::SparseBricks;
 #[cfg(test)]
 use detail::{PadScratch, build_needle_pad, build_pine_tuft};
 use detail::{
-    PadStamp, angle_gt_30_deg, apply_trunk_scars, stamp_needle_pads, stamp_pine_tufts, trunk_nodes,
+    PadStamp, angle_gt_30_deg, apply_trunk_scars, classify_wood, stamp_needle_pads,
+    stamp_pine_tufts, trunk_nodes,
 };
 
 fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
@@ -736,22 +737,25 @@ fn edge_xy_slice(
 }
 
 /// Every write of [`rasterize`] / [`rasterize_with`] in its order (tip stamps, then the wood
-/// edge by edge with optional branch collars, a later write winning): `put(voxel, material)`
-/// in world voxels. When `trunk_out` is `Some`, also records trunk-edge wood voxels (excluding
-/// the root anchor and `z <= root_z + 1`) for the exposed-face scar pass.
+/// edge by edge with optional branch collars and concentric sapwood/heartwood layers, a later
+/// write winning): `put(voxel, material, rank)` in world voxels (`rank`: `0` = tip stamp,
+/// `1` = outer bark, `2` = sapwood, `3` = heartwood). When `trunk_out` is `Some`, also records
+/// trunk-edge bark voxels (excluding the root anchor and `z <= root_z + 1`) for the
+/// exposed-face scar pass.
 fn raster_writes(
     skel: &Skeleton,
     wood: MaterialId,
     stamps: &Stamps,
     detail: WoodDetail,
     mut trunk_out: Option<&mut Vec<[i32; 3]>>,
-    mut put: impl FnMut([i32; 3], MaterialId),
+    mut put: impl FnMut([i32; 3], MaterialId, u8),
 ) {
     for (o, b) in &stamps.owned {
         b.for_each_written(|l, m| {
             put(
                 [o[0] + l[0] as i32, o[1] + l[1] as i32, o[2] + l[2] as i32],
                 m,
+                0,
             );
         });
     }
@@ -760,16 +764,23 @@ fn raster_writes(
             put(
                 [o[0] + l[0] as i32, o[1] + l[1] as i32, o[2] + l[2] as i32],
                 m,
+                0,
             );
         });
     }
     for p in &stamps.pads {
         for &(v, m) in &p.voxels {
-            put(v, m);
+            put(v, m, 0);
         }
     }
 
     let collars_on = detail.collar_flare_q8 > 0 && detail.collar_span > 0;
+    let has_rings = detail.has_rings();
+    let kids = if detail.open_ends {
+        skel.children()
+    } else {
+        Vec::new()
+    };
     let is_trunk = if trunk_out.is_some() {
         trunk_nodes(skel)
     } else {
@@ -787,6 +798,8 @@ fn raster_writes(
         let d = [0, 1, 2].map(|k| b[k] - a[k]);
         let dd = dot(d, d);
         let edge_trunk = !is_trunk.is_empty() && is_trunk[i];
+        let clip_start = detail.open_ends && dd > 0 && parent.parent.is_none();
+        let clip_end = detail.open_ends && dd > 0 && kids[i] == 0;
 
         let collar = if collars_on {
             let dp = match parent.parent {
@@ -831,7 +844,9 @@ fn raster_writes(
         let vlo = [0, 1, 2].map(|k| ((a[k].min(b[k]) - r).div_euclid(FIXED_ONE)) as i32);
         let vhi = [0, 1, 2].map(|k| ((a[k].max(b[k]) + r).div_euclid(FIXED_ONE)) as i32);
         let den = dd.max(1);
+        let vox = i128::from(FIXED_ONE) * den;
         for z in vlo[2]..=vhi[2] {
+            let cap_bark = !detail.open_ends && z <= root_vox[2];
             let wz = i64::from(z) * FIXED_ONE + FIXED_HALF - a[2];
             let wd_z = i128::from(wz) * i128::from(d[2]);
             let (ylo, yhi, xlo, xhi) = edge_xy_slice(a, d, r, wz, vlo, vhi);
@@ -841,6 +856,9 @@ fn raster_writes(
                 for x in xlo..=xhi {
                     let wx = i64::from(x) * FIXED_ONE + FIXED_HALF - a[0];
                     let wd_raw = wd_yz + i128::from(wx) * i128::from(d[0]);
+                    if (clip_start && wd_raw < 0) || (clip_end && wd_raw > dd) {
+                        continue;
+                    }
                     // The nearest point's parameter t = wd / dd in [0, 1], the radius there
                     // ra + (rb - ra) t, compared squared with dd^2 multiplied through.
                     let num = if dd == 0 { 0 } else { wd_raw.clamp(0, dd) };
@@ -866,10 +884,17 @@ fn raster_writes(
                             rad += i128::from(max_boost) * den * i128::from(tent_q8) / 256;
                         }
                     }
-                    if nx * nx + ny * ny + nz * nz <= rad * rad {
+                    let d2 = nx * nx + ny * ny + nz * nz;
+                    if d2 <= rad * rad {
                         let v = [x, y, z];
-                        put(v, wood);
+                        let (mat, rank) = if has_rings {
+                            classify_wood(wood, detail, d2, rad, vox, cap_bark)
+                        } else {
+                            (wood, 1)
+                        };
+                        put(v, mat, rank);
                         if edge_trunk
+                            && rank == 1
                             && v != root_vox
                             && v[2] > root_vox[2] + 1
                             && let Some(out) = trunk_out.as_deref_mut()
@@ -883,7 +908,7 @@ fn raster_writes(
     }
     // The root alone (a skeleton of one node) is one wood voxel.
     if skel.nodes.len() == 1 {
-        put(voxel_of(skel.nodes[0].pos), wood);
+        put(voxel_of(skel.nodes[0].pos), wood, 1);
     }
 }
 
@@ -910,6 +935,11 @@ pub fn rasterize_with(skel: &Skeleton, wood: MaterialId, tips: &Tips, detail: Wo
     let mut cells = SparseBricks::new(lo, size);
     let want_scars =
         detail.scar_material.is_some_and(|m| m != AIR && m != wood) && detail.scar_density_q8 > 0;
+    let has_rings = detail.has_rings();
+    let sap = detail.sapwood.filter(|&m| m != wood);
+    let heart = detail
+        .heartwood
+        .filter(|&m| detail.heart_q8 > 0 && m != wood);
     let mut trunk_voxels = Vec::new();
     raster_writes(
         skel,
@@ -917,7 +947,17 @@ pub fn rasterize_with(skel: &Skeleton, wood: MaterialId, tips: &Tips, detail: Wo
         &stamps,
         detail,
         want_scars.then_some(&mut trunk_voxels),
-        |v, m| cells.set(v, m),
+        |v, m, rank| {
+            if has_rings && (rank == 1 || rank == 2) {
+                let prev = cells.get(v);
+                // Keep inner rings continuous across segment junctions: a child/continuation
+                // edge's outer bark cap must not overwrite an earlier edge's sapwood or heartwood.
+                if prev.is_some() && (prev == heart || (rank == 1 && prev == sap)) {
+                    return;
+                }
+            }
+            cells.set(v, m);
+        },
     );
     if want_scars {
         apply_trunk_scars(&mut cells, wood, &mut trunk_voxels, detail);
@@ -939,9 +979,16 @@ pub fn rasterize_dense(skel: &Skeleton, wood: MaterialId, tips: Option<TipBlobs>
         let l = [0, 1, 2].map(|k| (v[k] - lo[k]) as usize);
         l[0] + size[0] as usize * (l[1] + size[1] as usize * l[2])
     };
-    raster_writes(skel, wood, &stamps, WoodDetail::default(), None, |v, m| {
-        cells[idx(v)] = Some(m);
-    });
+    raster_writes(
+        skel,
+        wood,
+        &stamps,
+        WoodDetail::default(),
+        None,
+        |v, m, _| {
+            cells[idx(v)] = Some(m);
+        },
+    );
     let prefab = Prefab::from_fn(size, |l| {
         cells[l[0] as usize + size[0] as usize * (l[1] as usize + size[1] as usize * l[2] as usize)]
     });

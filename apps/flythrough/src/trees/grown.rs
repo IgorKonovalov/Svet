@@ -288,6 +288,7 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
             scar_material: (index == 0).then_some(BARK_DARK),
             scar_density_q8: if index == 0 { 12 } else { 0 },
             seed: s,
+            ..WoodDetail::default()
         }
     } else {
         WoodDetail::default()

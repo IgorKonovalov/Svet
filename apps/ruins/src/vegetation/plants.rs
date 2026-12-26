@@ -105,6 +105,7 @@ pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
         scar_material: None,
         scar_density_q8: 0,
         seed: s,
+        ..WoodDetail::default()
     };
     let g = rasterize_with(&skel, rows.bark, &tips, detail);
     footing_item(g.prefab, g.root[0], g.root[1], 3, TREE_FOOTING)
