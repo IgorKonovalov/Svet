@@ -2521,7 +2521,7 @@ lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.m
 and `+0.020 ms` vs Plan 0159 `2.182 ms`), while `march GPU` p50 holds **`8.111 ms`** Floor /
 **`9.151 ms`** Rich (both well under `16.6 ms`).
 
-## Kilometre-relief alpine mountains ([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md), 2026-12-25)
+## Kilometre-relief alpine mountains ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md), 2026-12-25)
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, driver `615.78.08`,
 `1920x1080` `--source mountains --shot lake --time 12:00 --settle-far --frames 180 --profiler-dump`,

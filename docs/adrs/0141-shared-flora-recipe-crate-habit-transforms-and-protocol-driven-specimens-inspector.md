@@ -14,7 +14,7 @@ and warped Voronoi `Regions` ([ADR-0101](0101-regions-are-seeded-sites-on-a-warp
 However, actual plant and rock recipes are fragmented across `apps/flythrough/src/trees/`,
 `apps/ruins/src/vegetation/`, `apps/atoll/src/{flora,corals}.rs`
 ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)) and `apps/terrain`
-([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)).
+([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md)).
 
 Four limitations show up across those scenes:
 1. **Uniform life stage and blobby broadleaves:** Every grown tree represents a healthy prime adult,

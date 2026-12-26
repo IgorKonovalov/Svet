@@ -809,7 +809,7 @@ and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../pla
   (`<= 3 GB`; vs `354.8 MB` at `fdafa4f8`), `frame targets` **`559.15 MB`** (`+0 B` vs `fdafa4f8` +
   Plan 0173 `spec`).
 
-## Kilometre-relief alpine mountains ([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md), 2026-12-25)
+## Kilometre-relief alpine mountains ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md), 2026-12-25)
 
 - **`--source mountains --shot lake --settle-far` (ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB,
   1080p `Floor` & `Rich`, exclusive perf lock, `c8d2fc89`, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
