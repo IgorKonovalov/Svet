@@ -103,7 +103,7 @@ pub struct BathymetryColumn {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | done |
-| 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | not started |
+| 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | done |
 | 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | not started |
 | 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | not started |
 | 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings | dev | not started |

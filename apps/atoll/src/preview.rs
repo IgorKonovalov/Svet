@@ -89,11 +89,11 @@ pub fn draw_stepped(
         for i in 0..wu {
             let x = x0 + (i as i32) * step;
             let px = i + wu * row;
-            let col = source.atoll.column(x, y);
-            bathymetry[px] = bathymetry_gray(&source.atoll, col.bed_z);
+            let top = source.solid_top(x, y);
+            bathymetry[px] = bathymetry_gray(&source.atoll, top);
 
-            let tint_rgb = if col.bed_z > SEA_LEVEL_Z {
-                row_color(table, col.material(col.bed_z, &source.rows))
+            let tint_rgb = if top > SEA_LEVEL_Z {
+                row_color(table, source.material([x, y, top]))
             } else {
                 sample_water_tint_rgb(source, x, y)
             };
@@ -131,16 +131,16 @@ pub fn surface_png(
     for j in 0..=hu {
         for i in 0..=wu {
             let (x, y) = (x0 + i as i32 * step, y0 + j as i32 * step);
-            beds[i + (wu + 1) * j] = source.atoll.column(x, y).bed_z;
+            beds[i + (wu + 1) * j] = source.solid_top(x, y);
         }
     }
     let mut rgb = vec![0u8; wu * hu * 3];
     for j in 0..hu {
         for i in 0..wu {
             let (x, y) = (x0 + i as i32 * step, y0 + j as i32 * step);
-            let col = source.atoll.column(x, y);
-            let base = if col.bed_z > SEA_LEVEL_Z {
-                row_color(table, col.material(col.bed_z, &source.rows))
+            let top = beds[i + (wu + 1) * j];
+            let base = if top > SEA_LEVEL_Z {
+                row_color(table, source.material([x, y, top]))
             } else {
                 sample_water_tint_rgb(source, x, y)
             };
