@@ -104,11 +104,13 @@ pub struct BathymetryColumn {
 |---|---|---|
 | 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | done |
 | 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | done |
-| 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | not started |
+| 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | done |
 | 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | not started |
 | 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings | dev | not started |
 
 ### Notes
+
+- Phase 3 also enabled `--walk` and `G` on `RunMode::Beach` (`apps/flythrough/src/{run/keys.rs,run/loading.rs,run/tables.rs,toggles/needs.rs,app.rs}`, `apps/flythrough/tests/component.rs`) so Phase 4's `--source beach --shot lagoon --walk` wading session works out of the box, added a zero-noise pelagic `cz = 0` waterline fast-path in `apps/atoll/src/lib.rs`, and tuned `shore` / `reef` framing and low coastal scrub in `apps/atoll/src/{bathymetry,flora,karst,shots}.rs` so `shore --time 17:30` faces the western sunset glint path and `reef` looks through the coral arch portal directly into Snell's window.
 
 ### Close triggers
 

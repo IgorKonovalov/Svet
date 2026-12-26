@@ -236,3 +236,76 @@ fn the_component_refuses_a_result_of_the_wrong_kind_without_trapping() {
         ]
     );
 }
+
+#[test]
+fn a_beach_dig_floods_at_sea_level_identically_natively_and_as_a_component() {
+    let source = atoll::AtollSource::standalone(1);
+    let rows = source.rows;
+    let mid_q = [
+        (source.atoll.sandbars[0].a[0] + source.atoll.sandbars[0].b[0]) / 2,
+        (source.atoll.sandbars[0].a[1] + source.atoll.sandbars[0].b[1]) / 2,
+    ];
+    let bar_xy = source.atoll.unwarped_xy(mid_q);
+    let bc = [
+        bar_xy[0].div_euclid(CHUNK_EDGE),
+        bar_xy[1].div_euclid(CHUNK_EDGE),
+    ];
+    let ext = ChunkExtent::new([bc[0] - 1, bc[1] - 1, -1], [bc[0] + 2, bc[1] + 2, 1]);
+    let base_world = || World::generate(ext, &source, &atoll::materials());
+
+    let ticks = vec![
+        vec![DigInput::SeaLevel {
+            z: atoll::SEA_LEVEL_Z,
+            water: rows.water,
+        }],
+        vec![DigInput::Dig {
+            origin: Fixed3([
+                i64::from(bar_xy[0]) * FIXED_ONE + FIXED_ONE / 2,
+                i64::from(bar_xy[1]) * FIXED_ONE + FIXED_ONE / 2,
+                16 * FIXED_ONE,
+            ]),
+            dir: [0, 0, -FIXED_ONE],
+            radius: 12 * FIXED_ONE,
+        }],
+    ];
+
+    let run_with = |logic: Box<dyn Logic>| {
+        let (writer, _) = base_world().into_writer();
+        let world = Arc::clone(writer.world());
+        let mut server = Server::new(writer, logic, 1);
+        assert_eq!(server.init_error(), None);
+        let (near, far) = mem_pair();
+        server.attach(far);
+        let mut client = Client::shared(world, near);
+        let mut events = Vec::new();
+        for batch in &ticks {
+            for input in batch {
+                client.send_input(input.encode());
+            }
+            let report = server.tick();
+            assert_eq!(report.logic_error, None);
+            events.extend(client.poll());
+        }
+        (server, events)
+    };
+
+    let (native, native_events) = run_with(Box::<DigLogic>::default());
+    let (wasm, wasm_events) = run_with(component());
+    assert_eq!(wasm.ops().encode(), native.ops().encode());
+    assert_eq!(wasm_events, native_events);
+    assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
+    for z in -4..=atoll::SEA_LEVEL_Z {
+        assert_eq!(
+            native.world().material_at([bar_xy[0], bar_xy[1], z]),
+            Some(rows.water),
+            "beach pit voxel z={z} must flood with water"
+        );
+    }
+    for z in (atoll::SEA_LEVEL_Z + 1)..=4 {
+        assert_eq!(
+            native.world().material_at([bar_xy[0], bar_xy[1], z]),
+            Some(AIR),
+            "beach pit voxel z={z} above SEA_LEVEL_Z must remain AIR"
+        );
+    }
+}

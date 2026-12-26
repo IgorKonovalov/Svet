@@ -553,6 +553,384 @@ fn ruins_vector() {
     assert_eq!(seeds_out, RUINS_VECTOR);
 }
 
+/// Plan 0183 Phase 3: `--source beach` sets `Args::top_span() == 0.0` (so `key_light_sweep`
+/// leaves the ocean horizon elevation unswept), `Args::mist_level_z() == 1.0`
+/// (`SEA_LEVEL_Z + 1`), accepts `--shot shore|lagoon|reef|overlook` and `--walk`, and adds zero
+/// profile edits.
+#[test]
+fn beach_cli_top_span_mist_and_shots() {
+    use flythrough::cli::{RunMode, parse_args_from};
+    use svet_runtime::streaming::key_light_sweep;
+    use svet_world::stream::StreamView;
+
+    for shot in atoll::SHOT_NAMES {
+        let argv = ["--source", "beach", "--shot", shot, "--check-args"].map(String::from);
+        let args = parse_args_from(argv).expect("--source beach --shot parses");
+        assert!(args.check_args);
+        assert_eq!(args.top_span(), 0.0);
+        assert_eq!(args.mist_level_z(), 1.0);
+        assert_eq!(RunMode::Beach.source_name(), Some("beach"),);
+    }
+
+    let walk_args =
+        parse_args_from(["--source", "beach", "--shot", "lagoon", "--walk"].map(String::from))
+            .expect("--source beach --shot lagoon --walk parses");
+    assert_eq!(walk_args.top_span(), 0.0);
+
+    let base_view = StreamView::new([16_384, 0, 0], 11_000);
+    let swept = key_light_sweep(
+        base_view,
+        Some([0.96, 0.20, 0.19]),
+        walk_args.top_span(),
+        10_000.0,
+    );
+    assert_eq!(
+        swept, base_view,
+        "top_span = 0.0 must keep ocean horizon key_light_sweep elevation at 0"
+    );
+}
+
+/// Plan 0183 Phase 3: cross-seed determinism vector for `--source beach`
+/// (`atoll::planted(AtollSource::standalone(seed))`) across seeds 1 and 2: pins full-detail
+/// beach/reef chunks and level-1..=3 clip chunks and verifies reverse multithreaded equality.
+#[test]
+fn atoll_vector() {
+    use svet_world::decorate::chunk_hash;
+    use svet_world::lod::MipRule;
+
+    let mut seeds_out = Vec::new();
+    for seed in [1u64, 2] {
+        let base = atoll::AtollSource::standalone(seed);
+        let shore = base.shot("shore").expect("shore shot resolves");
+        let reef = base.shot("reef").expect("reef shot resolves");
+        let world = atoll::planted(base);
+
+        let sc = shore.eye.map(|v| v.div_euclid(CHUNK_EDGE));
+        let rc = reef.target.map(|v| v.div_euclid(CHUNK_EDGE));
+        let coords = [
+            ChunkCoord([sc[0], sc[1], 0]),
+            ChunkCoord([sc[0] + 1, sc[1], 0]),
+            ChunkCoord([sc[0], sc[1] + 1, 1]),
+            ChunkCoord([rc[0], rc[1], -1]),
+        ];
+
+        let mut h = Fnv1a::default();
+        let mut direct = Vec::with_capacity(coords.len());
+        for &cc in &coords {
+            let mut ch = Chunk::default();
+            world.chunk(cc, &mut ch);
+            let ch_hash = chunk_hash(&ch);
+            h.write(&ch_hash.to_le_bytes());
+            direct.push(ch_hash);
+        }
+
+        let threaded: Vec<u64> = std::thread::scope(|s| {
+            let handles: Vec<_> = coords
+                .iter()
+                .rev()
+                .map(|&cc| {
+                    let world = &world;
+                    s.spawn(move || {
+                        let mut ch = Chunk::default();
+                        world.chunk(cc, &mut ch);
+                        chunk_hash(&ch)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .rev()
+                .map(|j| j.join().unwrap())
+                .collect()
+        });
+        assert_eq!(direct, threaded, "seed {seed}: thread order differs");
+
+        for level in 1..=3u8 {
+            let span = CHUNK_EDGE << level;
+            let at = ClipCoord::new(level, shore.eye.map(|v| v.div_euclid(span)));
+            let mut clip = Chunk::default();
+            match world.coarse_chunk(at, MipRule::Half, &mut clip) {
+                ClipFill::Uniform(m) => {
+                    h.write(&[1u8]);
+                    h.write(&m.to_le_bytes());
+                }
+                ClipFill::Cells => {
+                    h.write(&[2u8]);
+                    h.write(&chunk_hash(&clip).to_le_bytes());
+                }
+                ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+            }
+        }
+        seeds_out.push(h.finish());
+    }
+    println!(
+        "atoll_vector: seed 1 = {:#018x}, seed 2 = {:#018x}",
+        seeds_out[0], seeds_out[1]
+    );
+    assert_ne!(seeds_out[0], seeds_out[1], "seeds 1 and 2 must differ");
+    assert_eq!(seeds_out, ATOLL_VECTOR);
+}
+
+/// Plan 0183 Phase 3: a shoreline capsule dig across a dry sandbar (`z` spanning
+/// `SEA_LEVEL_Z - 6 ..= SEA_LEVEL_Z + 4`) steps past surface `water`, carves sand, and
+/// hydrostatically floods every carved voxel at `z <= SEA_LEVEL_Z` with `water` while leaving
+/// `z > SEA_LEVEL_Z` as `AIR`, with exact `EditResult` counts and `--save`/`--replay`
+/// (`LogFile` `Ops` and `Inputs`) round-trip equality.
+#[test]
+fn atoll_shoreline_sandbar_dig_hydrostatically_floods_and_replays() {
+    let base = atoll::AtollSource::standalone(1);
+    let rows = base.rows;
+    let mid_q = [
+        (base.atoll.sandbars[0].a[0] + base.atoll.sandbars[0].b[0]) / 2,
+        (base.atoll.sandbars[0].a[1] + base.atoll.sandbars[0].b[1]) / 2,
+    ];
+    let dry_xy = base.atoll.unwarped_xy(mid_q);
+    assert!(
+        base.atoll.column(dry_xy[0], dry_xy[1]).bed_z >= atoll::SEA_LEVEL_Z + 3,
+        "expected dry sandbar crest at {dry_xy:?}"
+    );
+
+    // Walk outward from the dry sandbar crest to the adjacent submerged lagoon slope where
+    // surface `water` covers sand at `bed_z <= SEA_LEVEL_Z - 6`.
+    let wet_xy = [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+    ]
+    .into_iter()
+    .find_map(|[dx, dy]| {
+        (4..=80).find_map(|step| {
+            let p = [dry_xy[0] + dx * step, dry_xy[1] + dy * step];
+            (base.atoll.column(p[0], p[1]).bed_z <= atoll::SEA_LEVEL_Z - 7).then_some(p)
+        })
+    })
+    .expect("adjacent submerged lagoon slope beside sandbar");
+
+    let lo_c = [
+        dry_xy[0].min(wet_xy[0]).div_euclid(CHUNK_EDGE) - 1,
+        dry_xy[1].min(wet_xy[1]).div_euclid(CHUNK_EDGE) - 1,
+        -1,
+    ];
+    let hi_c = [
+        dry_xy[0].max(wet_xy[0]).div_euclid(CHUNK_EDGE) + 2,
+        dry_xy[1].max(wet_xy[1]).div_euclid(CHUNK_EDGE) + 2,
+        2,
+    ];
+    let ext = ChunkExtent::new(lo_c, hi_c);
+    let planted = atoll::planted(base);
+    let table = atoll::materials();
+
+    let world0 = World::generate(ext, &planted, &table);
+    assert_eq!(
+        world0.material_at([wet_xy[0], wet_xy[1], atoll::SEA_LEVEL_Z]),
+        Some(rows.water),
+        "lagoon surface at wet_xy must hold water"
+    );
+
+    // 1. Verify `raycast` steps past surface `water` (`z = SEA_LEVEL_Z`) to hit underwater sand.
+    let ray_origin = Fixed3([
+        i64::from(wet_xy[0]) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(wet_xy[1]) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(atoll::SEA_LEVEL_Z + 4) * FIXED_ONE + FIXED_ONE / 2,
+    ]);
+    let hit = world0
+        .raycast(ray_origin, [0, 0, -FIXED_ONE], 64 * FIXED_ONE)
+        .expect("ray in range")
+        .expect("ray hits submerged sand bed beneath water");
+    assert!(
+        hit.voxel.0[2] < atoll::SEA_LEVEL_Z,
+        "raycast must step past water at z <= {} to hit submerged bed, got {:?}",
+        atoll::SEA_LEVEL_Z,
+        hit.voxel
+    );
+    assert_ne!(hit.material, rows.water);
+    assert_ne!(hit.material, AIR);
+
+    // 2. Shoreline capsule dig spanning `z = SEA_LEVEL_Z - 6 ..= SEA_LEVEL_Z + 4` from the
+    //    submerged lagoon slope up through the dry sandbar crest.
+    let cap_a = Fixed3([
+        i64::from(wet_xy[0]) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(wet_xy[1]) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(atoll::SEA_LEVEL_Z - 6) * FIXED_ONE + FIXED_ONE / 2,
+    ]);
+    let cap_b = Fixed3([
+        i64::from(dry_xy[0]) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(dry_xy[1]) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(atoll::SEA_LEVEL_Z + 2) * FIXED_ONE + FIXED_ONE / 2,
+    ]);
+    let cap_r = 4 * FIXED_ONE;
+    let carve_op = EditOp::capsule(cap_a, cap_b, cap_r, Mode::Carve);
+
+    let (mut writer, _) = world0.into_writer();
+    let edited = std::sync::Arc::clone(writer.world());
+    let before = World::generate(ext, &planted, &table);
+    let edit_res = writer
+        .apply(&carve_op)
+        .expect("shoreline capsule carve succeeds");
+    let (aabb_lo, aabb_hi) = edit_res.aabb.expect("shoreline carve changed sand voxels");
+    assert!(
+        aabb_lo.0[2] <= atoll::SEA_LEVEL_Z - 6 && aabb_hi.0[2] >= atoll::SEA_LEVEL_Z + 4,
+        "expected carve AABB to span SEA_LEVEL_Z - 6 ..= SEA_LEVEL_Z + 4, got {aabb_lo:?}..={aabb_hi:?}"
+    );
+
+    // Count exact carved solid voxels by comparing `before` vs `edited` across the AABB.
+    let mut expected_counts: std::collections::BTreeMap<MaterialId, u32> =
+        std::collections::BTreeMap::new();
+    let mut flooded_below = 0u32;
+    let mut air_above = 0u32;
+    for z in aabb_lo.0[2]..=aabb_hi.0[2] {
+        for y in aabb_lo.0[1]..=aabb_hi.0[1] {
+            for x in aabb_lo.0[0]..=aabb_hi.0[0] {
+                let p = [x, y, z];
+                let pre = before.material_at(p).expect("resident");
+                let post = edited.material_at(p).expect("resident");
+                if pre != post {
+                    assert!(
+                        pre != AIR && pre != rows.water,
+                        "only solid sand/rock/flora may be carved at {p:?}, pre={pre}, post={post}"
+                    );
+                    *expected_counts.entry(pre).or_insert(0) += 1;
+                    if z <= atoll::SEA_LEVEL_Z {
+                        assert_eq!(
+                            post, rows.water,
+                            "carved voxel {p:?} at z <= SEA_LEVEL_Z must hydrostatically flood with water"
+                        );
+                        flooded_below += 1;
+                    } else {
+                        assert_eq!(
+                            post, AIR,
+                            "carved voxel {p:?} at z > SEA_LEVEL_Z must remain AIR"
+                        );
+                        air_above += 1;
+                    }
+                }
+            }
+        }
+    }
+    let expected_vec: Vec<(MaterialId, u32)> = expected_counts.into_iter().collect();
+    assert_eq!(
+        edit_res.changed_from, expected_vec,
+        "EditResult.changed_from must match exact carved per-material counts"
+    );
+    assert!(
+        flooded_below > 20 && air_above > 20,
+        "expected both flooded z <= 0 ({flooded_below}) and dry AIR z > 0 ({air_above}) carved voxels"
+    );
+
+    // 3. Drive shoreline + inland sandbar dig through `Server` + `DigLogic` (`SeaLevel` + `Dig`)
+    //    and round-trip through `LogFile` (`--save` / `--replay` format) by both `Ops` and `Inputs`.
+    verify_beach_logfile_round_trip(
+        ext,
+        &planted,
+        &table,
+        (rows.water, before.voxel_hash()),
+        (cap_a, dry_xy, wet_xy),
+    );
+}
+
+fn verify_beach_logfile_round_trip(
+    ext: ChunkExtent,
+    planted: &atoll::PlantedAtoll,
+    table: &MaterialTable,
+    (water, before_hash): (MaterialId, u64),
+    (cap_a, dry_xy, wet_xy): (Fixed3, [i32; 2], [i32; 2]),
+) {
+    use flythrough::logic::{DigInput, DigLogic};
+    use svet_net::{Client, Server, mem_pair};
+
+    let (srv_writer, _) = World::generate(ext, planted, table).into_writer();
+    let srv_world = std::sync::Arc::clone(srv_writer.world());
+    let mut server = Server::new(srv_writer, Box::<DigLogic>::default(), 1);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(srv_world, near);
+
+    client.send_input(
+        DigInput::SeaLevel {
+            z: atoll::SEA_LEVEL_Z,
+            water,
+        }
+        .encode(),
+    );
+    assert_eq!(server.tick().logic_error, None);
+    let _ = client.poll();
+
+    let dx = i64::from(dry_xy[0] - wet_xy[0]);
+    let dy = i64::from(dry_xy[1] - wet_xy[1]);
+    let dz = 6i64;
+    let len = ((dx * dx + dy * dy + dz * dz) as f64).sqrt().max(1.0);
+    let dir = [
+        ((dx as f64 / len) * FIXED_ONE as f64).round() as i64,
+        ((dy as f64 / len) * FIXED_ONE as f64).round() as i64,
+        ((dz as f64 / len) * FIXED_ONE as f64).round() as i64,
+    ];
+    client.send_input(
+        DigInput::Dig {
+            origin: cap_a,
+            dir,
+            radius: 4 * FIXED_ONE,
+        }
+        .encode(),
+    );
+    client.send_input(
+        DigInput::Dig {
+            origin: Fixed3([
+                i64::from(dry_xy[0]) * FIXED_ONE + FIXED_ONE / 2,
+                i64::from(dry_xy[1]) * FIXED_ONE + FIXED_ONE / 2,
+                16 * FIXED_ONE,
+            ]),
+            dir: [0, 0, -FIXED_ONE],
+            radius: 12 * FIXED_ONE,
+        }
+        .encode(),
+    );
+    assert_eq!(server.tick().logic_error, None);
+    let _ = client.poll();
+    let live_hash = server.world().voxel_hash();
+    assert_ne!(live_hash, before_hash);
+
+    let log_file = LogFile {
+        seed: 1,
+        source_version: 1,
+        extent: ext,
+        ops: server.ops().clone(),
+        inputs: server.inputs().clone(),
+        prefabs: PrefabRegistry::new(),
+        materials: Vec::new(),
+    };
+    let mut encoded = Vec::new();
+    log_file.write_to(&mut encoded).expect("write LogFile");
+    let decoded = LogFile::read_from(&mut encoded.as_slice()).expect("read LogFile");
+    assert_eq!(decoded, log_file);
+
+    // Replay via `OpLog` (`Mode::Ops`).
+    let (mut ops_writer, _) = World::generate(ext, planted, table).into_writer();
+    let _ = ops_writer.replay(&decoded.ops, &decoded.prefabs);
+    assert_eq!(ops_writer.world().voxel_hash(), live_hash);
+
+    // Replay via `InputLog` (`Mode::Inputs`) through `Server::resimulate` + `DigLogic`.
+    let (in_writer, _) = World::generate(ext, planted, table).into_writer();
+    let replayed_world = std::sync::Arc::clone(in_writer.world());
+    let replayed_ops = Server::resimulate(
+        in_writer,
+        Box::<DigLogic>::default(),
+        decoded.seed,
+        &decoded.prefabs,
+        &decoded.ops,
+        &decoded.inputs,
+        u64::MAX,
+    )
+    .expect("resimulate beach inputs");
+    assert_eq!(replayed_ops, decoded.ops);
+    assert_eq!(replayed_world.voxel_hash(), live_hash);
+}
+
+const ATOLL_VECTOR: [u64; 2] = [0x1d0a_3c0c_30cd_8ba2, 0x8652_31ac_e6ca_71eb];
 const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x9e7f_1493_ff85_c5d2];
 
 const BIOMES_VECTOR: [u64; 11] = [

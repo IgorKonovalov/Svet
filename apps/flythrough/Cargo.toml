@@ -30,7 +30,7 @@ flight-trace = []
 
 # Shared test fixtures compiled once in `libflythrough.rlib` for integration tests and reading
 # examples (Plan 0147 Phase 2). Enabled by the self-dev-dependency below.
-test-support = ["svet-render/test-support", "svet-world/test-support", "dep:pollster"]
+test-support = ["svet-render/test-support", "svet-world/test-support", "atoll/test-support", "dep:pollster"]
 
 [dependencies]
 env_logger.workspace = true

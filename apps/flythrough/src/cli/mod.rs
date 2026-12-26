@@ -13,17 +13,20 @@
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
 //! `--level`, `--castle`, `--vault` or `--room`. `--source ruins` streams the ruins demo
 //! world (the `ruins` crate: a canyon carved by erosion, with lakes) under the same sky,
-//! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
+//! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`.
+//! `--source beach` streams the tropical atoll and open-ocean demo world (the `atoll` crate)
+//! under the same sky, started at its `shore` shot (`--shot shore|lagoon|reef|overlook`). The
 //! menu's `source` entry switches it in process,
-//! through `cave`, `level`, `showcase`, `outdoor` and `ruins`, each with its own start settings. The
+//! through `cave`, `level`, `showcase`, `outdoor`, `ruins` and `beach`, each with its own start settings. The
 //! banner's line starts `source NAME` on every source.
 //! `--shot NAME` starts at a named shot of a source that has them: the showcase's
 //! `hall|chasm|crystals` (its pose and exposure instead of `hall`'s), the ruins'
-//! `lake|canyon|overlook|facade|cliff` (`ruins::SHOT_NAMES`, placed by the first lake site). `--pose vein|patch` (with `--level`) starts at the settle rig's still
+//! `lake|canyon|overlook|facade|cliff` (`ruins::SHOT_NAMES`, placed by the first lake site), or
+//! the beach's `shore|lagoon|reef|overlook` (`atoll::SHOT_NAMES`). `--pose vein|patch` (with `--level`) starts at the settle rig's still
 //! camera of that name (`flythrough::VEIN_POSE`, `PATCH_POSE`) on auto exposure unless
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
-//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
+//! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins|beach] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
 //! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia|approach|skyline] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
 //! [--headless] [--look PRESET] [--far-normal LO,HI] [--view VIEW]

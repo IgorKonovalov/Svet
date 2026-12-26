@@ -350,7 +350,7 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
         castle_shot_on_site(args.castle_shot, mode.is_outdoor())?;
     }
     if args.walk {
-        walk_allowed(mode.streams()).map_err(|e| format!("--walk: {e}"))?;
+        walk_allowed(mode.streams() && !mode.is_beach()).map_err(|e| format!("--walk: {e}"))?;
     }
     if saves && !mode.is_level() {
         return Err(SAVE_NEEDS_LEVEL.to_owned());

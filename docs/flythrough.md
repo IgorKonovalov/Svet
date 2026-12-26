@@ -15,6 +15,7 @@ cargo run --release -p flythrough                       # the streamed cave
 cargo run --release -p flythrough -- --level            # the bounded level
 cargo run --release -p flythrough -- --source showcase  # the showcase cavern
 cargo run --release -p flythrough -- --source outdoor --time 12:00
+cargo run --release -p flythrough -- --source beach --shot shore
 cargo run --release -p flythrough -- --help             # every flag and default
 ```
 
@@ -77,7 +78,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 
 | Group | Key | Does |
 |-------|-----|------|
-| moving | `G` | Toggle fly and walk mode (bounded worlds only) |
+| moving | `G` | Toggle fly and walk mode (bounded worlds and `--source beach`) |
 | camera and paths | `T` | On `--path ... --path-mode tour`: resume the path from its nearest point |
 | upscaler | `F10` | Cycle upscaler: off, fsr2 |
 | upscaler | `F4` | Next render profile: floor, portable, performance, high, rich (`--profile`) |

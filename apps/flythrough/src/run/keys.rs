@@ -62,7 +62,7 @@ impl Run {
         if self.walk.take().is_some() {
             return self.say("fly mode");
         }
-        if let Err(e) = walk_allowed(self.stream.is_some()) {
+        if let Err(e) = walk_allowed(self.stream.is_some() && !self.args.mode.is_beach()) {
             return self.say(format!("walk: {e}; still flying"));
         }
         match Walk::at_camera(&self.world, &self.fly.camera) {

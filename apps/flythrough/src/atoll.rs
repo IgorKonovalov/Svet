@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use svet_render::Camera;
 use svet_world::{
-    MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
+    MaterialId, MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
 };
 
 use crate::app::Pending;
@@ -19,6 +19,26 @@ pub(crate) fn atoll_source(
 ) -> Result<atoll::AtollSource, String> {
     let rows = atoll::Rows::from_table(table)?;
     Ok(atoll::AtollSource::new(args.seed, rows))
+}
+
+/// Resolves the tropical `water` material row id in `table` for hydrostatic beach dig flooding.
+pub(crate) fn beach_water_id(table: &MaterialTable) -> Option<MaterialId> {
+    atoll::Rows::from_table(table).ok().map(|r| r.water)
+}
+
+/// Sends the initial [`crate::logic::DigInput::SeaLevel`] configuration on `--source beach`.
+pub(crate) fn init_beach_net(args: &Args, net: &crate::edits::Net, world: &World) {
+    if args.mode.is_beach()
+        && let Some(water) = beach_water_id(&world.materials())
+    {
+        net.client.send_input(
+            crate::logic::DigInput::SeaLevel {
+                z: atoll::SEA_LEVEL_Z,
+                water,
+            }
+            .encode(),
+        );
+    }
 }
 
 /// Start camera for `--source beach`: `--eye` when given, else `--shot`'s resolved [`atoll::Shot`].
@@ -69,7 +89,10 @@ pub(crate) fn beach_world(args: &Args) -> Result<(VoxelCoord, Pending), String> 
         args.residency.r_lod,
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
-    let streamer = Streamer::new(Arc::new(source), crate::setup::far_config(args, cfg));
+    let streamer = Streamer::new(
+        Arc::new(atoll::planted(source)),
+        crate::setup::far_config(args, cfg),
+    );
     Ok((
         spawn,
         Pending::Stream(Box::new(crate::setup::start_streaming(

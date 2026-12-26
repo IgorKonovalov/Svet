@@ -300,43 +300,57 @@ pub fn build_littoral_scrubs(seed: u64, rows: &Rows) -> Vec<Item> {
         .collect()
 }
 
-/// Builds one dense multi-stemmed coastal *Scaevola* / pandanus littoral shrub (`9–15` voxels
-/// tall, `15–21` voxels wide) with `MipRule::AnySolid` level `1..3` [`FarCopy`] mips.
+/// Builds one low multi-tufted coastal *Scaevola* / beach-pandanus shrub (`5–9` voxels tall,
+/// `11–17` voxels wide) with irregular asymmetric leaf lobes and `MipRule::AnySolid` mips.
 pub fn build_littoral_scrub(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ SCRUB_SALT ^ (variant as u64));
     let pick = |k: i32, lo: i32, hi: i32| -> i32 {
         lo + (hash3(s, [k, 0, 0]) % ((hi - lo + 1) as u64)) as i32
     };
 
-    let rx = 7 + (variant as i32 % 3) + pick(0, 0, 1);
-    let ry = 7 + ((variant as i32 + 1) % 3) + pick(1, 0, 1);
-    let h = 9 + (variant as i32) * 2;
-    let half_w = rx.max(ry) + 2;
+    let half_w = 8;
+    let h = 6 + (variant as i32 % 3);
     let dim_xy = (2 * half_w + 1) as usize;
     let dim_z = (h + 2) as usize;
     let mut cells: Vec<Option<MaterialId>> = vec![None; dim_xy * dim_xy * dim_z];
 
-    for z in 0..=h {
-        for dy in -ry - 1..=ry + 1 {
-            for dx in -rx - 1..=rx + 1 {
-                let n = ((hash3(s, [dx, dy, z]) & 63) as i32) - 24;
-                // Domed cushion `(dx/rx)^2 + (dy/ry)^2 + ((z - 3)/(h - 2))^2 <= 1`.
-                let zn = (z - 3).max(0);
-                let hz = (h - 2).max(3);
-                let q = (dx * dx * 256) / (rx * rx)
-                    + (dy * dy * 256) / (ry * ry)
-                    + (zn * zn * 256) / (hz * hz);
-                if q + n <= 256 {
-                    let mat = if z <= 1 && dx.abs() + dy.abs() <= 2 {
-                        rows.palm_bark
-                    } else if z >= h - 2 && ((dx + dy + z) & 1 == 0) {
-                        rows.frond_sun
-                    } else {
-                        rows.scrub
-                    };
-                    let idx = (half_w + dx) as usize
-                        + dim_xy * ((half_w + dy) as usize + dim_xy * (z as usize));
-                    cells[idx] = Some(mat);
+    // 4 low asymmetric foliage mounds + radiating pandanus leaf blades so coastal scrub hugs
+    // the upper dune berm organically instead of reading as smooth round balls.
+    let lobes: [[i32; 4]; 4] = [
+        [0, 0, 4 + pick(0, 0, 1), h],
+        [pick(1, -3, -2), pick(2, -2, 2), 3 + pick(3, 0, 1), h - 1],
+        [pick(4, 2, 3), pick(5, -2, 2), 3 + pick(6, 0, 1), h - 2],
+        [pick(7, -2, 2), pick(8, 2, 4), 3, (h - 2).max(3)],
+    ];
+
+    for &[cx, cy, r_xy, lh] in &lobes {
+        let hz = lh.max(3);
+        for z in 0..=lh {
+            for dy in -r_xy - 1..=r_xy + 1 {
+                for dx in -r_xy - 1..=r_xy + 1 {
+                    let gx = cx + dx;
+                    let gy = cy + dy;
+                    if gx.abs() > half_w || gy.abs() > half_w {
+                        continue;
+                    }
+                    let jitter = ((hash3(s, [gx, gy, z]) & 127) as i32) - 36;
+                    let q = (dx * dx * 256) / (r_xy * r_xy).max(1)
+                        + (dy * dy * 256) / (r_xy * r_xy).max(1)
+                        + (z * z * 256) / (hz * hz);
+                    if q + jitter <= 248 {
+                        let mat = if z == 0 && gx.abs() + gy.abs() <= 2 {
+                            rows.palm_bark
+                        } else if z >= lh - 1 || ((hash3(s, [gy, gx, z + 7]) & 3) == 0) {
+                            rows.frond_sun
+                        } else if z <= 1 && ((gx + gy) & 1 == 0) {
+                            rows.frond_shade
+                        } else {
+                            rows.scrub
+                        };
+                        let idx = (half_w + gx) as usize
+                            + dim_xy * ((half_w + gy) as usize + dim_xy * (z as usize));
+                        cells[idx] = Some(mat);
+                    }
                 }
             }
         }

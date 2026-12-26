@@ -284,7 +284,7 @@ impl Atoll {
     pub fn new(seed: u64) -> Self {
         let h0 = mix64(seed ^ LAYOUT_SALT);
         let h1 = mix64(h0.wrapping_add(0x9E37_79B9_7F4A_7C15));
-        let base = (h0 & 63) as u8;
+        let base = ((h0 & 63) as u8).wrapping_add(35) & 63;
 
         let pt = |ang: u8, rad: i32| -> [i32; 2] {
             let d = dir_q12(ang);

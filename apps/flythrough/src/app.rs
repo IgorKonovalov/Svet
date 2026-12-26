@@ -177,6 +177,7 @@ impl Flythrough {
             .take()
             .expect("the logic is loaded once, in main");
         let mut net = Net::new(writer, logic, self.args.seed);
+        crate::atoll::init_beach_net(&self.args, &net, &world);
         let vox_ops = match crate::setup::vox_ops(&self.args, &world.materials()) {
             Ok(v) => v,
             Err(e) => {

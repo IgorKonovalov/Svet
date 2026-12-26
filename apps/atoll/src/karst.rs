@@ -120,7 +120,7 @@ impl Karst {
         let arch_xy = atoll.unwarped_xy(pass_mid_q);
         let along_q12 = dir_q12(base.wrapping_add(10));
         let half_span = 36;
-        let half_thick = 11;
+        let half_thick = 7;
         let pad = half_span + 44;
         let arch = ReefArch {
             center: arch_xy,
@@ -341,6 +341,14 @@ impl Karst {
             && (u_across.abs() > a.half_span || z >= soffit)
         {
             return KarstVoxel::Solid(rows.limestone);
+        }
+
+        // Flanking submerged coral-ledge benches along the canyon floor (`|u| in 14..34`).
+        if (14..=a.half_span).contains(&u_across.abs()) && v_along.abs() <= 28 {
+            let bench_z = -39 + (u_across.abs() - 14) / 2 + (rough / 2);
+            if z >= a.floor_z - 6 && z <= bench_z.min(soffit - 8) {
+                return KarstVoxel::Solid(rows.limestone);
+            }
         }
 
         // Keep the sunlit canyon portal under the arch clear water down to `floor_z = -48`

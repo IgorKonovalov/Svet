@@ -62,7 +62,7 @@ impl Needs {
                 m.look.normal_mode == svet_render::settings::NormalMode::Face,
                 "needs look face",
             ),
-            Self::Bounded => (!v.streaming, "needs --level"),
+            Self::Bounded => (!v.streaming || m.source == Some("beach"), "needs --level"),
             Self::Coarse => (v.coarse, "needs --level"),
             Self::Sky => (m.sky, "needs --sky on"),
             Self::Outdoor => (

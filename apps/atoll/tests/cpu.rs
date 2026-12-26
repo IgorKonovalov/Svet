@@ -742,4 +742,4 @@ fn atoll_one_thread_matches_four_threads_and_pins_hash_vector() {
     assert_eq!(digest, ATOLL_PLANTED_VECTOR);
 }
 
-const ATOLL_PLANTED_VECTOR: u64 = 0x96eb_8149_a826_4281;
+const ATOLL_PLANTED_VECTOR: u64 = 0xac5a_d128_c9f2_76c7;

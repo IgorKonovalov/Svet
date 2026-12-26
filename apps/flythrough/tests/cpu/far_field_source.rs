@@ -1292,3 +1292,78 @@ fn stamped_fortress_coarse_chunk_zero_base_chunks_and_intact_battlements() {
         );
     }
 }
+
+/// Plan 0183 Phase 3: `atoll::planted(AtollSource::standalone(1))` coarse clip levels `1..=3`
+/// evaluate bathymetry and planted palm/coral `FarCopy` mips directly (`0` `chunk` calls), keep
+/// the `+z` ocean/lagoon `water` surface on coarse cell `cz = 0` (`SEA_LEVEL_Z = 0`), and
+/// preserve non-empty coconut palm crown mips over Motu 0 across levels `1..=3`.
+#[test]
+fn atoll_planted_far_field_waterline_and_palm_mips() {
+    let base = atoll::AtollSource::standalone(1);
+    let rows = base.rows;
+    let motu_xy = base.atoll.unwarped_xy([
+        (base.atoll.motus[0].a[0] + base.atoll.motus[0].b[0]) / 2,
+        (base.atoll.motus[0].a[1] + base.atoll.motus[0].b[1]) / 2,
+    ]);
+    let world = atoll::planted(base);
+    atoll::AtollSource::reset_chunk_calls();
+
+    for level in 1..=3u8 {
+        let e = 1i32 << level;
+        let span = 64 * e;
+
+        // 1. Pelagic 1 km horizon clip chunk at `cz = 0` holds `water` on local `z = 0` and `AIR`
+        //    on local `z = 1..64`.
+        let pelagic_at = ClipCoord::new(level, [(9_600i32).div_euclid(span), 0, 0]);
+        let pelagic_clip = coarse(&world, pelagic_at, MipRule::Half);
+        assert_eq!(
+            pelagic_clip.cell([8, 8, 0]),
+            rows.water,
+            "level {level}: pelagic waterline cell cz=0 must hold water"
+        );
+        assert_eq!(
+            pelagic_clip.cell([8, 8, 1]),
+            AIR,
+            "level {level}: cell cz=1 above SEA_LEVEL_Z must hold AIR"
+        );
+
+        // 2. Motu 0's clip column preserves coconut palm trunk/frond `FarCopy` cells across levels 1..=3.
+        let mc = [motu_xy[0].div_euclid(span), motu_xy[1].div_euclid(span)];
+        let mut palm_cells = 0usize;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for cz in 0..=1 {
+                    let clip = coarse(
+                        &world,
+                        ClipCoord::new(level, [mc[0] + dx, mc[1] + dy, cz]),
+                        MipRule::Half,
+                    );
+                    if let ClipChunk::Cells(ch) = clip {
+                        for slot in 0..svet_world::layout::CHUNK_BRICKS {
+                            let b = ch.brick(slot);
+                            for idx in 0..svet_world::layout::BRICK_VOXELS {
+                                let m = b.get(idx);
+                                if m == rows.palm_bark
+                                    || m == rows.frond_sun
+                                    || m == rows.frond_shade
+                                {
+                                    palm_cells += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            palm_cells > 0,
+            "level {level}: Motu 0 clip chunks must retain palm crown FarCopy cells"
+        );
+    }
+
+    assert_eq!(
+        atoll::AtollSource::chunk_calls(),
+        0,
+        "PlantedAtoll coarse_chunk across levels 1..=3 must call AtollSource::chunk 0 times"
+    );
+}

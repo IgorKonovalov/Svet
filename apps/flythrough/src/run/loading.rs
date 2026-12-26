@@ -596,6 +596,12 @@ impl Run {
             r.near.len(),
             ms_since(self.start)
         );
+        if let Some(w) = &self.walk
+            && svet_sim::overlaps(&self.world, &w.controller.body(w.state.foot.0))
+        {
+            self.walk = None;
+            println!("walk: no room for the body at the spawn; flying");
+        }
         self.enter_pre_roll(gfx, l)
     }
 

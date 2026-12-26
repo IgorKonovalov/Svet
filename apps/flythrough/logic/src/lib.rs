@@ -15,6 +15,7 @@
 //! | `Stamp`    | 4   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`                               | 57    |
 //! | `Crumble`  | 5   | none                                                                          | 1     |
 //! | `DropProp` | 6   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`, lin_vel `Fixed3`, ang 3 × `i32` | 93    |
+//! | `SeaLevel` | 7   | z `i32`, water `u16`                                                          | 7     |
 //!
 //! After every applied dig the logic asks the host which regions lost their support (over the
 //! cells of the dig's aabb, [`svet_net::cells_in`]). By default each unsupported region
@@ -237,6 +238,7 @@ pub const INPUT_BENCH: u8 = 3;
 pub const INPUT_STAMP: u8 = 4;
 pub const INPUT_CRUMBLE: u8 = 5;
 pub const INPUT_DROP_PROP: u8 = 6;
+pub const INPUT_SEA_LEVEL: u8 = 7;
 
 /// Raycast distance used when dropping a rigid-body prop in front of the camera (4 m).
 pub const PROP_DROP_REACH: i64 = 40 * FIXED_ONE;
@@ -288,6 +290,9 @@ pub enum DigInput {
         lin_vel: Fixed3,
         ang_vel: [i32; 3],
     },
+    /// Configure hydrostatic sea-level flooding for beach worlds (Plan 0183 Phase 3): any
+    /// carved air left at `voxel.z <= z` after a dig fills with `water` (`AIR` disables it).
+    SeaLevel { z: i32, water: MaterialId },
 }
 
 impl DigInput {
@@ -348,6 +353,11 @@ impl DigInput {
                     out.extend_from_slice(&a.to_le_bytes());
                 }
             }
+            Self::SeaLevel { z, water } => {
+                out.push(INPUT_SEA_LEVEL);
+                out.extend_from_slice(&z.to_le_bytes());
+                out.extend_from_slice(&water.to_le_bytes());
+            }
         }
         out
     }
@@ -383,6 +393,10 @@ impl DigInput {
                 prefab: r.u64()?,
                 lin_vel: r.fixed3()?,
                 ang_vel: r.i32x3()?,
+            },
+            INPUT_SEA_LEVEL => Self::SeaLevel {
+                z: r.i32()?,
+                water: r.u16()?,
             },
             k => return Err(WireError::UnknownKind(k)),
         };
@@ -539,11 +553,64 @@ pub struct DigLogic {
     /// Whether the next tick should advance rigid bodies via `Op::BodyStep`. Cleared once all
     /// bodies sleep and set again on any body spawn, detach, or world edit while bodies exist.
     step_needed: bool,
+    /// Optional hydrostatic sea-level cap `(sea_z, water)` for beach digs (Plan 0183 Phase 3).
+    sea_level: Option<(i32, MaterialId)>,
     /// The ops this tick has asked of the host so far: the next `op` event's index.
     ops: u32,
 }
 
 impl DigLogic {
+    /// Creates [`DigLogic`] pre-configured to flood carved air at `voxel.z <= z` with `water`.
+    pub fn with_sea_level(z: i32, water: MaterialId) -> Self {
+        Self {
+            sea_level: (water != svet_world::AIR).then_some((z, water)),
+            ..Self::default()
+        }
+    }
+
+    /// Floods any carved `AIR` remaining at `voxel.z <= sea_z` inside `aabb` with `water`
+    /// when [`Self::sea_level`] is active (covering inland water-table pits that did not touch
+    /// an adjacent resident `LIQUID` column during `Mode::Carve`).
+    fn flood_sea_level(
+        &mut self,
+        host: &mut dyn Host,
+        aabb: Option<(VoxelCoord, VoxelCoord)>,
+        lines: &mut Vec<String>,
+    ) {
+        let Some((sea_z, water)) = self.sea_level else {
+            return;
+        };
+        let Some((lo, hi)) = aabb else {
+            return;
+        };
+        if lo.0[2] > sea_z {
+            return;
+        }
+        let top_z = hi.0[2].min(sea_z);
+        let below_hi = VoxelCoord([hi.0[0], hi.0[1], top_z]);
+        let has_air = host
+            .count_in_box(lo, below_hi)
+            .iter()
+            .any(|&(m, n)| m == svet_world::AIR && n > 0);
+        if !has_air {
+            return;
+        }
+        let min_fp = Fixed3(lo.0.map(|c| i64::from(c) * FIXED_ONE));
+        let max_fp = Fixed3([
+            (i64::from(hi.0[0]) + 1) * FIXED_ONE,
+            (i64::from(hi.0[1]) + 1) * FIXED_ONE,
+            (i64::from(top_z) + 1) * FIXED_ONE,
+        ]);
+        let _ = host.apply(Op::Edit(EditOp::box_(
+            min_fp,
+            max_fp,
+            Mode::Replace {
+                from: svet_world::AIR,
+                to: water,
+            },
+        )));
+        self.announce(OpVerb::Filled, lines);
+    }
     /// Announces the op just asked of the host: the event `op <index> <verb>`, the tick's next
     /// index.
     fn announce(&mut self, verb: OpVerb, lines: &mut Vec<String>) {
@@ -684,10 +751,12 @@ impl Logic for DigLogic {
                     let r = host.apply(Op::Edit(EditOp::capsule(origin, end, radius, Mode::Carve)));
                     self.announce(OpVerb::Carved, &mut lines);
                     if let Ok(r) = r {
+                        let aabb = r.aabb();
+                        self.flood_sea_level(host, aabb, &mut lines);
                         if self.bodies_live > 0 {
                             self.step_needed = true;
                         }
-                        self.collapse(host, r.aabb(), &mut lines);
+                        self.collapse(host, aabb, &mut lines);
                     }
                 }
                 Ok(DigInput::Fill {
@@ -709,8 +778,11 @@ impl Logic for DigLogic {
                 },
                 Ok(DigInput::Bench { origin, seed }) => {
                     for op in bench_ops(origin, seed) {
-                        let _ = host.apply(Op::Edit(op));
+                        let r = host.apply(Op::Edit(op));
                         self.announce(OpVerb::Bench, &mut lines);
+                        if let Ok(r) = r {
+                            self.flood_sea_level(host, r.aabb(), &mut lines);
+                        }
                     }
                     if self.bodies_live > 0 {
                         self.step_needed = true;
@@ -771,6 +843,9 @@ impl Logic for DigLogic {
                         )),
                         Err(e) => lines.push(format!("spawn refused: {e}")),
                     }
+                }
+                Ok(DigInput::SeaLevel { z, water }) => {
+                    self.sea_level = (water != svet_world::AIR).then_some((z, water));
                 }
                 Err(_) => {}
             }
@@ -977,6 +1052,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn sea_level_input_round_trips() {
+        let input = DigInput::SeaLevel { z: 0, water: 4 };
+        let bytes = input.encode();
+        assert_eq!(bytes.len(), 7);
+        assert_eq!(DigInput::decode(&bytes), Ok(input));
     }
 }
 

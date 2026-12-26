@@ -244,6 +244,10 @@ impl AtollSource {
     }
 }
 
+fn surface_water_brick(water: MaterialId) -> Brick {
+    Brick::from_fn(|l| if l[2] == 0 { water } else { AIR })
+}
+
 const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for AtollSource {
@@ -282,6 +286,18 @@ impl WorldSource for AtollSource {
             }
             if zl_last + e - 1 <= z_low - SAND_DEPTH {
                 return ClipFill::Uniform(self.rows.limestone);
+            }
+            if cmin[2] == 0 && z_high < SEA_LEVEL_Z {
+                let surf = surface_water_brick(self.rows.water);
+                for slot in 0..CHUNK_BRICKS {
+                    let b = if brick_of_slot(slot)[2] == 0 {
+                        surf.clone()
+                    } else {
+                        Brick::Uniform(AIR)
+                    };
+                    out.set_brick(slot, b);
+                }
+                return ClipFill::Cells;
             }
         }
 
@@ -424,6 +440,18 @@ impl WorldSource for AtollSource {
             if let Some(m) = fill {
                 for slot in 0..CHUNK_BRICKS {
                     out.set_brick(slot, Brick::Uniform(m));
+                }
+                return;
+            }
+            if base[2] == 0 && z_high < SEA_LEVEL_Z {
+                let surf = surface_water_brick(self.rows.water);
+                for slot in 0..CHUNK_BRICKS {
+                    let b = if brick_of_slot(slot)[2] == 0 {
+                        surf.clone()
+                    } else {
+                        Brick::Uniform(AIR)
+                    };
+                    out.set_brick(slot, b);
                 }
                 return;
             }
@@ -592,8 +620,14 @@ impl PlantSurface for AtollSurface {
                 Some((top, 56_000))
             }
             LAYER_SCRUB => {
-                // Dry beach margins and weathered karst summit terraces (`z > SEA_LEVEL_Z`).
-                if top <= SEA_LEVEL_Z + 1 || self.near_any_eye(xy, 28) {
+                // Upper dry dune berms (`top >= 9`, leaving the wet/dry coral-sand foreshore open)
+                // and weathered karst summit terraces (`z > SEA_LEVEL_Z`).
+                if top < SEA_LEVEL_Z + 9 || self.near_any_eye(xy, 48) {
+                    return None;
+                }
+                let (seg_d, _) =
+                    bathymetry::segment_distance(xy, self.shore_corridor.0, self.shore_corridor.1);
+                if seg_d < 72 {
                     return None;
                 }
                 if top > 44 && top < 110 {
@@ -605,23 +639,27 @@ impl PlantSurface for AtollSurface {
                     lo = lo.min(g);
                     hi = hi.max(g);
                 }
-                if lo <= SEA_LEVEL_Z + 1 || hi - lo > 6 {
+                if lo <= SEA_LEVEL_Z + 5 || hi - lo > 6 {
                     return None;
                 }
-                Some((top, 42_000))
+                Some((top, 30_000))
             }
             LAYER_TALL_CORALS => {
                 // Submerged staghorn & reef bommies: `top <= -26` so even `20`-voxel tall antlers
                 // stay strictly below `SEA_LEVEL_Z - 4` (`z <= -5`), never in caves or eye paths.
-                if !(-135..=-26).contains(&top) || col.reef_weight < 55 {
+                let arch_c = self.source.karst.arch.center;
+                let adx = i64::from(x - arch_c[0]);
+                let ady = i64::from(y - arch_c[1]);
+                let near_arch = adx * adx + ady * ady <= 95 * 95;
+                if !(-135..=-26).contains(&top) || (col.reef_weight < 55 && !near_arch) {
                     return None;
                 }
-                if self.near_any_eye(xy, 24) {
+                if self.near_any_eye(xy, 14) {
                     return None;
                 }
                 let (arch_d, _) =
                     bathymetry::segment_distance(xy, self.reef_corridor.0, self.reef_corridor.1);
-                if arch_d < 16 {
+                if arch_d < 14 {
                     return None;
                 }
                 // Do not plant inside a karst overhang/arch roof where antlers could pierce rock.
@@ -635,21 +673,30 @@ impl PlantSurface for AtollSurface {
                 {
                     return None;
                 }
-                let density = (u16::from(col.reef_weight) * 240).max(22_000);
+                let base_w = if near_arch {
+                    col.reef_weight.max(190)
+                } else {
+                    col.reef_weight
+                };
+                let density = (u16::from(base_w) * 240).max(22_000);
                 Some((top, density))
             }
             LAYER_LOW_CORALS => {
                 // Submerged table & brain corals / barrel sponges: `top <= -18` so `12`-voxel
                 // plates and domes stay strictly at `z < SEA_LEVEL_Z - 4` (`z <= -5`).
-                if !(-150..=-18).contains(&top) || col.reef_weight < 35 {
+                let arch_c = self.source.karst.arch.center;
+                let adx = i64::from(x - arch_c[0]);
+                let ady = i64::from(y - arch_c[1]);
+                let near_arch = adx * adx + ady * ady <= 95 * 95;
+                if !(-150..=-18).contains(&top) || (col.reef_weight < 35 && !near_arch) {
                     return None;
                 }
-                if self.near_any_eye(xy, 18) {
+                if self.near_any_eye(xy, 12) {
                     return None;
                 }
                 let (arch_d, _) =
                     bathymetry::segment_distance(xy, self.reef_corridor.0, self.reef_corridor.1);
-                if arch_d < 12 {
+                if arch_d < 10 {
                     return None;
                 }
                 if self.source.karst.meets_xy(xy, xy)
@@ -662,7 +709,12 @@ impl PlantSurface for AtollSurface {
                 {
                     return None;
                 }
-                let density = (u16::from(col.reef_weight) * 250).max(24_000);
+                let base_w = if near_arch {
+                    col.reef_weight.max(210)
+                } else {
+                    col.reef_weight
+                };
+                let density = (u16::from(base_w) * 250).max(24_000);
                 Some((top, density))
             }
             _ => None,
@@ -797,7 +849,23 @@ impl WorldSource for PlantedAtoll {
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
         match self.bound_clip(at) {
             Some(m) => ClipFill::Uniform(m),
-            None => self.planted.coarse_chunk(at, rule, out),
+            None => {
+                if at.chunk.0[2] == 0 {
+                    let e = at.cell_edge();
+                    let lo = [
+                        at.chunk.0[0] * CHUNK_EDGE * e - self.reach_xy,
+                        at.chunk.0[1] * CHUNK_EDGE * e - self.reach_xy,
+                    ];
+                    let hi = [
+                        (at.chunk.0[0] + 1) * CHUNK_EDGE * e + self.reach_xy,
+                        (at.chunk.0[1] + 1) * CHUNK_EDGE * e + self.reach_xy,
+                    ];
+                    if !box_within_radius(lo, hi, 4_150 + self.reach_xy) {
+                        return self.base.coarse_chunk(at, rule, out);
+                    }
+                }
+                self.planted.coarse_chunk(at, rule, out)
+            }
         }
     }
 

@@ -25,25 +25,24 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
 
     Some(match name {
         "shore" => {
-            // Stand on Motu 0's dry beach near its `b` spit, looking across shallow turquoise
-            // back-reef water and the reef drop-off out to the unbroken 1 km pelagic horizon
-            // while keeping Motu 0's palm-lined beach sweep inside the side frustum.
-            let spit_q = [
-                (atoll.motus[0].a[0] + atoll.motus[0].b[0] * 5) / 6,
-                (atoll.motus[0].a[1] + atoll.motus[0].b[1] * 5) / 6,
+            // Stand right at Motu 0's sunlit wet/dry white-sand waterline (`top in 1..=4`),
+            // looking westward past Motu 0's palm-crowned `b` spit across shallow turquoise
+            // carbonate water and the barrier-reef drop-off out to the 1 km open-ocean horizon.
+            let anchor_q = [
+                (atoll.motus[0].a[0] * 3 + atoll.motus[0].b[0] * 4) / 7,
+                (atoll.motus[0].a[1] * 3 + atoll.motus[0].b[1] * 4) / 7,
             ];
-            let base_xy = atoll.unwarped_xy(spit_q);
-            let out_dir = dir_q12(atoll.base_angle.wrapping_add(7));
-            // Pick a dry sandy beach column (`bed_z` around `+6..+18`) clear of any karst cliff.
+            let base_xy = atoll.unwarped_xy(anchor_q);
+            let sea_dir = dir_q12(atoll.base_angle.wrapping_add(2));
             let mut eye_xy = base_xy;
-            for step in (0..=140).step_by(10) {
+            for step in (0..=320).step_by(8) {
                 let cand = [
-                    base_xy[0] + (((i64::from(out_dir[0]) * i64::from(step)) >> 12) as i32),
-                    base_xy[1] + (((i64::from(out_dir[1]) * i64::from(step)) >> 12) as i32),
+                    base_xy[0] + (((i64::from(sea_dir[0]) * i64::from(step)) >> 12) as i32),
+                    base_xy[1] + (((i64::from(sea_dir[1]) * i64::from(step)) >> 12) as i32),
                 ];
                 let bed = atoll.column(cand[0], cand[1]).bed_z;
                 let top = karst.solid_top(cand[0], cand[1], bed, &source.rows);
-                if (4..=16).contains(&top) {
+                if (1..=4).contains(&top) {
                     eye_xy = cand;
                     break;
                 }
@@ -56,11 +55,13 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
                     &source.rows,
                 )
                 .max(SEA_LEVEL_Z + 1);
-            let eye = [eye_xy[0], eye_xy[1], ground + 22];
+            let eye = [eye_xy[0], eye_xy[1], ground + 18];
+            let spit_xy = atoll.unwarped_xy(atoll.motus[0].b);
+            let out_dir = dir_q12(atoll.base_angle.wrapping_add(7));
             let target = [
-                eye_xy[0] + (((i64::from(out_dir[0]) * 1_800) >> 12) as i32),
-                eye_xy[1] + (((i64::from(out_dir[1]) * 1_800) >> 12) as i32),
-                SEA_LEVEL_Z - 35,
+                spit_xy[0] + (((i64::from(out_dir[0]) * 1_250) >> 12) as i32),
+                spit_xy[1] + (((i64::from(out_dir[1]) * 1_250) >> 12) as i32),
+                SEA_LEVEL_Z - 20,
             ];
             mk(eye, target)
         }
@@ -87,21 +88,22 @@ pub fn resolve(source: &AtollSource, name: &str) -> Option<Shot> {
             )
         }
         "reef" => {
-            // Submerged `19` voxels (`1.9 m`) up-channel from the 3D karst reef arch center at
-            // `z = -35` (`< SEA_LEVEL_Z - 15`), aiming upward through the `36`-voxel-tall water
-            // opening under `soffit_z = -11` directly into Snell's window (`> 41.4 deg`).
+            // Submerged `13` voxels (`1.3 m`) up-channel from the 3D karst reef arch center at
+            // `z = -38` (`< SEA_LEVEL_Z - 15`), pitched `~52 deg` upward so rays through the
+            // `36`-voxel arch opening (`41.4 deg .. 53.5 deg` elevation) look straight into
+            // Snell's window while the curved arch rib silhouettes across the upper portal.
             let arch = &karst.arch;
-            let back = 19i64;
-            let fwd = 14i64;
+            let back = 13i64;
+            let fwd = 12i64;
             let eye = [
                 arch.center[0] - (((i64::from(arch.along_q12[0]) * back) >> 12) as i32),
                 arch.center[1] - (((i64::from(arch.along_q12[1]) * back) >> 12) as i32),
-                -35,
+                -38,
             ];
             let target = [
                 arch.center[0] + (((i64::from(arch.along_q12[0]) * fwd) >> 12) as i32),
                 arch.center[1] + (((i64::from(arch.along_q12[1]) * fwd) >> 12) as i32),
-                -11,
+                -6,
             ];
             mk(eye, target)
         }
