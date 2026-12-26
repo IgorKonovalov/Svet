@@ -513,6 +513,25 @@ pub fn color_preset(
                 .chain(species)
                 .collect()
         }
+        RunMode::Mountains => {
+            let (_, mats) = mountain_materials();
+            let first = usize::from(crate::outdoor::LEAF_3) + 1;
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len();
+            let species = (first..first + n).map(|m| m as MaterialId);
+            [
+                mats.bedrock,
+                mats.rock_warm,
+                mats.scree,
+                mats.gravel,
+                mats.cobble,
+                mats.snow,
+                mats.ice,
+                mats.meadow,
+            ]
+            .into_iter()
+            .chain(species)
+            .collect()
+        }
         RunMode::Cave => {
             let mut ids = vec![cave::ROCK, cave::ORE, cave::SHELL];
             if let Some(k) = cave::OreKinds::three(table) {
@@ -529,6 +548,11 @@ pub fn color_preset(
         _ => Vec::new(),
     };
     let fine = |m: MaterialId| {
+        if mode == RunMode::Mountains {
+            let (_, mats) = mountain_materials();
+            return [mats.snow, mats.ice, mats.meadow, mats.gravel].contains(&m)
+                || crate::outdoor::is_leaf(m);
+        }
         (mode == RunMode::Outdoor
             && ([crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
                 || crate::outdoor::is_leaf(m)
@@ -769,6 +793,55 @@ pub fn with_showcase_rows(table: &MaterialTable) -> MaterialTable {
 pub fn showcase_materials() -> MaterialTable {
     with_showcase_rows(&showcase_base_materials())
 }
+
+/// The alpine mountains' material table (`--source mountains`, Plan 0166): starts from
+/// [`outdoor_materials`] so all Plan 0188 grown whorled conifers keep their exact material IDs,
+/// then appends the nine alpine rock, scree, gravel, cobble, snow, firn, meadow and optical
+/// `LIQUID` glacial lake water rows.
+pub fn mountain_materials() -> (MaterialTable, terrain::MountainMaterials) {
+    let mut t = outdoor_materials();
+    let row = |name: &str, albedo: [f32; 3], roughness: f32| Material {
+        albedo,
+        roughness,
+        ..Material::named(name)
+    };
+    let bedrock = t.push(row("alpine rock", [0.16, 0.15, 0.14], 0.92));
+    let rock_warm = t.push(row("alpine cliff", [0.23, 0.19, 0.16], 0.90));
+    let scree = t.push(row("scree", [0.20, 0.18, 0.16], 0.95));
+    let gravel = t.push(row("gravel", [0.33, 0.29, 0.24], 0.92));
+    let cobble = t.push(row("cobble", [0.12, 0.11, 0.10], 0.85));
+    let snow = t.push(row("snow", [0.84, 0.87, 0.90], 0.80));
+    let ice = t.push(row("firn", [0.58, 0.69, 0.80], 0.68));
+    let meadow = t.push(row("alpine meadow", [0.06, 0.13, 0.05], 0.95));
+    let water = t.push(Material {
+        albedo: [0.05, 0.14, 0.19],
+        roughness: 0.06,
+        flags: MaterialFlags::TRANSLUCENT | MaterialFlags::LIQUID,
+        liquid: Some(svet_world::LiquidOptics {
+            absorption_m: [0.36, 0.13, 0.08],
+            scattering_m: 0.025,
+            ior: 1.333,
+            wave_scale: 0.70,
+        }),
+        ..Material::named("glacial water")
+    });
+    (
+        t,
+        terrain::MountainMaterials {
+            bedrock,
+            rock_warm,
+            scree,
+            gravel,
+            cobble,
+            snow,
+            ice,
+            meadow,
+            water,
+        },
+    )
+}
+
+pub use crate::mountains::MountainForest;
 
 #[cfg(test)]
 mod tests {

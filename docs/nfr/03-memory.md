@@ -808,3 +808,14 @@ and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../pla
   **`241 MiB`** (`<= 0.72 GB` budget; vs `223 MiB` at `fdafa4f8`), `mirror` live **`364.33 MB`**
   (`<= 3 GB`; vs `354.8 MB` at `fdafa4f8`), `frame targets` **`559.15 MB`** (`+0 B` vs `fdafa4f8` +
   Plan 0173 `spec`).
+
+## Kilometre-relief alpine mountains ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md), 2026-12-25)
+
+- **`--source mountains --shot lake --settle-far` (ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB,
+  1080p `Floor` & `Rich`, exclusive perf lock, `c8d2fc89`, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+  - Far-field reserved VRAM: `mesh_bytes = 557,290,920 B` (`69.0 M` quad pool) + `column_bytes =
+    96,126,844 B` + `table_bytes = 1,272,384 B` = **`654.7 MB` (`0.61 GiB` <= `0.72 GB` budget, met)**.
+  - Settled far clip levels (`[44473, 44473, 44473]` of `44473`, `refused = [0, 0, 0]`,
+    `deferred_syncs = 0`): L1 `12.97 M`, L2 `13.02 M`, L3 `13.28 M` live quads -> **`39.27 M` live
+    / `42.99 M` pooled** (`62.3%` of `69.0 M` pool capacity).
+  - Frame targets: `527.4 MB` (`Floor`/`Rich` 1080p); process peak RSS: **`2.51 GB`** (`2,507.7–2,514.9 MB`).

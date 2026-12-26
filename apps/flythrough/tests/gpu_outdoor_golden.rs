@@ -565,3 +565,115 @@ fn vegetation_floor_golden() {
     let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
     support::assert_golden_ssim("vegetation_floor.png", &img, 0.98);
 }
+
+/// Plan 0166 Phase 3: `mountains_golden.png`, the `--source mountains --shot ridge --trees none
+/// --profile floor` kilometre-relief sunlit alpine spire massif at `12:00` (seed 1, `MountainSource`
+/// with dithered rock/scree/snow couloirs across clip levels `1..=3`), 2 frames on lavapipe
+/// (`< 8 s`), matches the bless with SSIM `>= 0.98`.
+#[test]
+fn mountains_golden() {
+    let argv = [
+        "--source",
+        "mountains",
+        "--shot",
+        "ridge",
+        "--trees",
+        "none",
+        "--profile",
+        "floor",
+        "--time",
+        "12:00",
+    ]
+    .map(String::from);
+    let mut s = flythrough::cli::parse_args_from(argv)
+        .expect("mountain flags parse")
+        .render_settings();
+    let Exposure::Auto(auto) = s.lighting.exposure else {
+        panic!("mountains start under auto exposure");
+    };
+    s.lighting.exposure = Exposure::Auto(AutoExposure {
+        min: auto.min,
+        max: auto.max,
+        ..AutoExposure::instant()
+    });
+
+    let (table, mats) = flythrough::mountain_materials();
+    let source = terrain::MountainSource::new(1, mats);
+    let ridge = source.shot("ridge").expect("seed 1 has a ridge shot");
+    // Step halfway along the `ridge` sightline (`~250 m` from the hero granite spire massif) so
+    // both the open-air camera and the towering massif fit inside a compact `6^3` level-3 clip
+    // window (`3 km` cube) with zero absent haze chunks and finish in `< 8 s` on lavapipe.
+    let target = ridge.target;
+    let eye = [
+        (ridge.eye[0] + target[0]) / 2,
+        (ridge.eye[1] + target[1]) / 2,
+        ((ridge.eye[2] + target[2]) / 2).max(
+            source.height(
+                (ridge.eye[0] + target[0]) / 2,
+                (ridge.eye[1] + target[1]) / 2,
+            ) + 200,
+        ),
+    ];
+
+    let c0 = VoxelCoord(eye).chunk().0;
+    let near = ChunkExtent::new(c0, [c0[0] + 1, c0[1] + 1, c0[2] + 1]);
+    let world = World::generate(near, &source, &table);
+    let focus = [
+        (eye[0] + target[0]) / 2,
+        (eye[1] + target[1]) / 2,
+        (eye[2] + target[2]) / 2,
+    ];
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let cc = focus.map(|v| v.div_euclid(span));
+        let (rx, ry, rz) = match level {
+            1 | 2 => (0, 0, 0),
+            _ => (3, 3, 3),
+        };
+        let extent = ChunkExtent::new(
+            [cc[0] - rx, cc[1] - ry, cc[2] - rz],
+            [cc[0] + rx + 1, cc[1] + ry + 1, cc[2] + rz + 1],
+        );
+        world.generate_clip(level, extent, svet_world::lod::MipRule::Half, &source, 4);
+    }
+
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let Some((device, queue)) = software_device(pool.max(128 << 20)) else {
+        return;
+    };
+    let switch_t = [128.0_f32, 256.0, 512.0, 10_240.0];
+    let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
+    cfg.budget_bytes = (256 << 20).max(pool);
+    cfg.clip_window = 6;
+    cfg.clip_records = 1_024;
+    cfg.clip_quads = 512_000;
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord(focus));
+    gpu.set_far(3, switch_t);
+    while sync_now(&mut gpu, &world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+    {}
+
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    frame.apply_settings(&s);
+    frame.set_far_field(true, switch_t);
+    let media = flythrough::hud::Media {
+        level_z: (terrain::MOUNTAIN_LAKE_LEVEL + 1) as f32,
+        ..flythrough::hud::Media::default()
+    };
+    let clock = at([12, 0]);
+    frame.set_sky(Some(
+        media.on(clock.sky((terrain::MOUNTAIN_LAKE_LEVEL + 1) as f32)),
+    ));
+    frame.set_dt(1.0 / 60.0);
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let camera = flythrough::camera_looking_at(center(eye), center(target));
+    for _ in 0..2 {
+        frame.render_once(&gpu, &camera, &LightSettings::default());
+    }
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    support::assert_golden_ssim("mountains_golden.png", &img, 0.98);
+}

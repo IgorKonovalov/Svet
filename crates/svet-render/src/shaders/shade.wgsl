@@ -586,6 +586,8 @@ fn shade_px(gid: vec3<u32>) {
     var emissive = vec3<f32>(0.0);
     var vis = vec4<f32>(0.0);
     var spec = vec3<f32>(0.0);
+    var under_liquid_sky_tr = vec3<f32>(0.0);
+    var has_water_sky_tr = false;
     entity_fresh = false;
     if (rec.found) {
         let ray = pixel_ray(gid.xy);
@@ -681,6 +683,45 @@ fn shade_px(gid: vec3<u32>) {
             }
             shading_entity = false;
             shadow_under_liquid = false;
+            // Downward RGB Beer-Lambert diffuse sky transmittance and distant-valley horizon
+            // occlusion (> 51 m, beyond `bake.wgsl`'s sky-ray cap) through the water column above
+            // a near underwater cube face, carried in unused `irradiance_out.rgb` to `temporal.wgsl`
+            // and applied to underwater environment reflections so near lakebeds match far-field
+            // water seamlessly inside steep alpine valleys (Plan 0166).
+            if (rec.under_liquid && (params.lighting2 & LIGHTING2_LIQUID) != 0u
+                && reads_store(rec) && sky_on()) {
+                let t_vert = liquid_shadow_transmit(
+                    rec.p + ns * 1e-3,
+                    vec3<f32>(0.0, 0.0, 1.0),
+                    1000.0,
+                );
+                let tv = max(t_vert, vec3<f32>(1e-6));
+                var sky_tr = select(
+                    vec3<f32>(0.0),
+                    pow(tv, vec3<f32>(1.0 / 0.7)),
+                    t_vert > vec3<f32>(1e-6),
+                );
+                if ((params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) == 0u && far.levels > 0u) {
+                    let rings = array<f32, 3>(512.0, 1600.0, 5200.0);
+                    var h_sum = 0.0;
+                    for (var k = 0u; k < 8u; k++) {
+                        let phi = f32(k) * (0.25 * PI);
+                        let u = vec2<f32>(cos(phi), sin(phi));
+                        var tan_h = 0.0;
+                        for (var r = 0u; r < 3u; r++) {
+                            let d_r = rings[r];
+                            let top = column_top_if_loaded(vec3<f32>(rec.p.xy + u * d_r, rec.p.z));
+                            if (top != COLUMN_NONE_I) {
+                                tan_h = max(tan_h, (f32(top) + 1.0 - rec.p.z) / d_r);
+                            }
+                        }
+                        h_sum += 1.0 / (1.0 + tan_h * tan_h);
+                    }
+                    sky_tr *= clamp(h_sum * 0.125, 0.0, 1.0);
+                }
+                under_liquid_sky_tr = sky_tr;
+                has_water_sky_tr = true;
+            }
             // A cube face's and an entity hit's emissive light are the store's (temporal.wgsl): no
             // sample, no shadow ray. Any other hit draws its own.
             if (!reads_store(rec) && !entity_reads_store(rec) && rec.level == 0u) {
@@ -698,6 +739,9 @@ fn shade_px(gid: vec3<u32>) {
                     let f_peak = max(f_view.x, max(f_view.y, f_view.z));
                     refl_rad = trace_glossy_reflection(rec, ns, r_dir, roughness, f_peak, env_rad);
                 }
+                if (has_water_sky_tr) {
+                    refl_rad *= under_liquid_sky_tr;
+                }
                 spec += f_view * refl_rad;
             }
         }
@@ -706,7 +750,12 @@ fn shade_px(gid: vec3<u32>) {
     // the direct target. Stored pre-exposed: times this frame's exposure, at most HDR_MAX (ADR-0033).
     let ex = exposure_now();
     let fresh = rec.found && (entity_fresh || entity_moved(rec));
-    textureStore(irradiance_out, px, vec4<f32>(min(emissive * ex, vec3<f32>(HDR_MAX)), select(0.0, 1.0, fresh)));
+    let irr_rgb = select(
+        min(emissive * ex, vec3<f32>(HDR_MAX)),
+        under_liquid_sky_tr,
+        has_water_sky_tr,
+    );
+    textureStore(irradiance_out, px, vec4<f32>(irr_rgb, select(0.0, 1.0, fresh)));
     textureStore(direct_out, px, min(e * ex, vec4<f32>(HDR_MAX)));
     textureStore(vis_out, px, vis);
     textureStore(spec_out, px, vec4<f32>(clamp(spec * ex, vec3<f32>(0.0), vec3<f32>(HDR_MAX)), 0.0));

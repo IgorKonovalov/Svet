@@ -46,7 +46,7 @@ const PASS: Taken = Taken {
 };
 
 /// The movement keys: they pass while the menu is open (their hold moves).
-const MOVE_KEYS: [KeyCode; 7] = [
+const MOVE_KEYS: [KeyCode; 10] = [
     KeyCode::KeyW,
     KeyCode::KeyA,
     KeyCode::KeyS,
@@ -54,6 +54,9 @@ const MOVE_KEYS: [KeyCode; 7] = [
     KeyCode::Space,
     KeyCode::KeyC,
     KeyCode::ShiftLeft,
+    KeyCode::ShiftRight,
+    KeyCode::ControlLeft,
+    KeyCode::ControlRight,
 ];
 
 /// The keys that move the selection, act, go back and erase while open.

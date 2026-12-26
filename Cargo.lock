@@ -1183,6 +1183,7 @@ dependencies = [
  "svet-script-wasm",
  "svet-sim",
  "svet-world",
+ "terrain",
  "toml",
  "tracy-client",
  "tracy-client-sys",

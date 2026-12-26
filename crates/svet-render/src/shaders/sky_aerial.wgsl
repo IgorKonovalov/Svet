@@ -38,14 +38,18 @@ fn point_in_window(w: vec3<f32>) -> bool {
     return all(w >= bmin) && all(w < bmax);
 }
 
-// Fast 6-tap column shadow check along `d_sun` beyond `p`, checking both the near mirror
-// column map and far clip levels without clamping past loaded bounds.
+// Fast 17-tap column shadow check along `d_sun` out to ~1.18 km beyond `p`, checking both the
+// near mirror column map and far clip levels without clamping past loaded bounds so narrow
+// alpine spires and kilometre ridges shadow the entire valley air volume cleanly (Plan 0166).
 fn far_sun_vis_column(p: vec3<f32>, d_sun: vec3<f32>) -> f32 {
     if (d_sun.z <= 0.0) {
         return 0.0;
     }
-    let dists = array<f32, 6>(32.0, 96.0, 224.0, 480.0, 1024.0, 2048.0);
-    for (var i = 0; i < 6; i++) {
+    let dists = array<f32, 17>(
+        32.0, 80.0, 160.0, 280.0, 440.0, 660.0, 940.0, 1300.0, 1760.0,
+        2320.0, 3000.0, 3840.0, 4880.0, 6160.0, 7760.0, 9680.0, 11800.0,
+    );
+    for (var i = 0; i < 17; i++) {
         let q = p + d_sun * dists[i];
         let top = column_top_if_loaded(q);
         if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
@@ -114,6 +118,7 @@ fn aerial_step(
     eye: vec3<f32>,
     r: f32,
     d: vec3<f32>,
+    froxel_uv: vec2<f32>,
     s0: f32,
     s1: f32,
     include_near_direct: bool,
@@ -164,7 +169,29 @@ fn aerial_step(
         } else if ((sky.flags & SKY_KEY) == 0u) {
             direct_vis = vec3<f32>(direct_share);
         } else if (outdoors > 0.0) {
-            direct_vis = vec3<f32>(far_sun_vis_column(w, sky.key_dir) * direct_share);
+            // In the coarse 32x32 froxel volume near the forward-scattering Mie lobe around the
+            // sun (`dot(d, key_dir) > 0.7`), average a 2x2 sub-froxel quad so sharp alpine
+            // silhouettes do not quantize into 34 px horizontal glare bars across peak tips.
+            if (dot(d, sky.key_dir) > 0.7) {
+                let q_step = 0.25 / f32(AERIAL_XY);
+                var vsum = 0.0;
+                for (var sy = -1; sy <= 1; sy += 2) {
+                    for (var sx = -1; sx <= 1; sx += 2) {
+                        let sd = aerial_dir(clamp(
+                            froxel_uv + vec2<f32>(f32(sx), f32(sy)) * q_step,
+                            vec2<f32>(0.0),
+                            vec2<f32>(1.0),
+                        ));
+                        let sw = eye + sd * (s_mid * inv_vox);
+                        if (aerial_point_outdoors(sw)) {
+                            vsum += far_sun_vis_column(sw, sky.key_dir);
+                        }
+                    }
+                }
+                direct_vis = vec3<f32>(0.25 * vsum * direct_share);
+            } else {
+                direct_vis = vec3<f32>(far_sun_vis_column(w, sky.key_dir) * direct_share);
+            }
         }
     }
     let s = ((sun_s.direct + moon_s.direct) * direct_vis
@@ -189,13 +216,14 @@ fn sky_aerial(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let eye = params.views[0].origin;
-    let d = aerial_dir((vec2<f32>(gid.xy) + 0.5) / f32(AERIAL_XY));
+    let uv = (vec2<f32>(gid.xy) + 0.5) / f32(AERIAL_XY);
+    let d = aerial_dir(uv);
     var acc = AerialSum(vec3<f32>(0.0), vec3<f32>(1.0));
     var s0 = 0.0;
     for (var k = 1u; k <= AERIAL_XY; k++) {
         let x = f32(k) / f32(AERIAL_XY);
         let s1 = AERIAL_DEPTH_KM * x * x;
-        aerial_step(&acc, eye, aerial_r(), d, s0, s1, false);
+        aerial_step(&acc, eye, aerial_r(), d, uv, s0, s1, false);
         s0 = s1;
         textureStore(aerial_out, vec2<i32>(gid.xy + vec2<u32>((k - 1u) * AERIAL_XY, 0u)), aerial_texel(acc));
     }
@@ -326,7 +354,7 @@ fn sky_aerial_brute(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var k = 1u; k <= 64u; k++) {
         let x = f32(k) / 64.0;
         let s1 = t_km * x * x;
-        aerial_step(&acc, ray.o, aerial_r(), ray.d, s0, s1, true);
+        aerial_step(&acc, ray.o, aerial_r(), ray.d, vec2<f32>(0.5), s0, s1, true);
         s0 = s1;
     }
     textureStore(aerial_out, vec2<i32>(gid.xy), aerial_texel(acc));

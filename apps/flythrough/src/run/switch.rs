@@ -428,6 +428,7 @@ mod tests {
                 "source outdoor",
                 "source ruins",
                 "source notre-dame",
+                "source mountains",
                 "source cave"
             ]
         );

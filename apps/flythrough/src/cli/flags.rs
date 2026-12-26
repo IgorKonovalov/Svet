@@ -31,6 +31,7 @@ pub(crate) struct Given {
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,
     pub(crate) ruins: bool,
+    pub(crate) mountains: bool,
     pub(crate) notre_dame: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
@@ -380,7 +381,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook|facade|cliff, or notre-dame's \
+             lake|canyon|overlook|facade|cliff, the mountains' lake|ridge|valley, or notre-dame's \
              parvis|quai|skyline|nave|crossing|tribune|towers",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());

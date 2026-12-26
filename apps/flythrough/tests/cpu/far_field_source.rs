@@ -1296,3 +1296,156 @@ fn stamped_fortress_coarse_chunk_zero_base_chunks_and_intact_battlements() {
         );
     }
 }
+
+/// Plan 0166 Phase 1: `MountainForest` (Plan 0188 whorled conifers planted over
+/// `terrain::MountainSource`) preserves far-field conifer canopy height continuity across clip
+/// levels `1..=3`, matches bare terrain occupancy outside the timberline, and returns uniform
+/// air/bedrock early-outs above peaks and below bedrock.
+#[test]
+fn mountain_forest_coarse_matches_full_and_keeps_conifer_canopy() {
+    let (_, mats) = flythrough::mountain_materials();
+    let base = terrain::MountainSource::new(1, mats);
+    let forest = flythrough::MountainForest::new(base.clone(), TreeDensity::Forest);
+
+    // 1. Air and deep-rock uniform early-outs at every clip level.
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let sky = ClipCoord::new(level, [0, 0, 16_000 / span]);
+        let deep = ClipCoord::new(level, [0, 0, -2]);
+        assert_eq!(
+            forest.coarse_chunk(sky, MipRule::Half, &mut Chunk::default()),
+            ClipFill::Uniform(AIR),
+            "level {level}: sky clip chunk must be uniform air"
+        );
+        assert_eq!(
+            forest.coarse_chunk(deep, MipRule::Half, &mut Chunk::default()),
+            ClipFill::Uniform(mats.bedrock),
+            "level {level}: deep clip chunk must be uniform bedrock"
+        );
+    }
+
+    // 2. Forested lower valley apron (x ~ 1800, y ~ 2000) carries grown conifer leaf/bark
+    //    voxels in both full chunks and clip levels 1..=3 with matching canopy top heights.
+    assert!(base.direct_column());
+    let (apron_x, apron_y) = (base.valley_x(2_000) + 1_800, 2_000);
+    let apron_z = base.height(apron_x, apron_y);
+    let is_tree = |m: MaterialId| {
+        flythrough::outdoor::is_leaf(m)
+            || m == flythrough::outdoor::BARK
+            || m == flythrough::outdoor::BARK_DARK
+            || m == flythrough::outdoor::BARK_GRAY
+            || m == flythrough::outdoor::BARK_RED
+    };
+    let mut full_tree_voxels = 0usize;
+    let mut full_max_tree_z = i32::MIN;
+    let c0 = [
+        apron_x.div_euclid(64),
+        apron_y.div_euclid(64),
+        apron_z.div_euclid(64),
+    ];
+    for dz in 0..=3 {
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let cc = ChunkCoord([c0[0] + dx, c0[1] + dy, c0[2] + dz]);
+                let lo = cc.min_voxel().0;
+                let mut ch = Chunk::default();
+                forest.chunk(cc, &mut ch);
+                for (slot, b) in ch.bricks().iter().enumerate() {
+                    let bc = svet_world::layout::brick_of_slot(slot);
+                    for i in 0..512usize {
+                        if is_tree(b.get(i)) {
+                            full_tree_voxels += 1;
+                            let wz = lo[2] + bc[2] * 8 + (i / 64) as i32;
+                            full_max_tree_z = full_max_tree_z.max(wz);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        full_tree_voxels > 500 && full_max_tree_z > apron_z + 20,
+        "expected grown whorled conifers on lower valley apron ({apron_x}, {apron_y}, z={apron_z}), \
+         got {full_tree_voxels} voxels, max_z={full_max_tree_z}"
+    );
+
+    for level in 1..=3u8 {
+        let e = 1i32 << level;
+        let span = 64i32 * e;
+        let cc = [
+            apron_x.div_euclid(span),
+            apron_y.div_euclid(span),
+            apron_z.div_euclid(span),
+        ];
+        let mut far_tree_cells = 0usize;
+        let mut far_max_tree_z = i32::MIN;
+        for dz in 0..=1 {
+            let at = ClipCoord::new(level, [cc[0], cc[1], cc[2] + dz]);
+            let lo = at.min_voxel().map(|v| v as i32);
+            let mut ch = Chunk::default();
+            if forest.coarse_chunk(at, MipRule::Half, &mut ch) == ClipFill::Cells {
+                for (slot, b) in ch.bricks().iter().enumerate() {
+                    let bc = svet_world::layout::brick_of_slot(slot);
+                    for i in 0..512usize {
+                        if is_tree(b.get(i)) {
+                            far_tree_cells += 1;
+                            let wz = lo[2] + (bc[2] * 8 + (i / 64) as i32) * e;
+                            far_max_tree_z = far_max_tree_z.max(wz);
+                        }
+                    }
+                }
+            }
+        }
+        println!(
+            "mountain forest level {level}: {far_tree_cells} far conifer cells, max_z={far_max_tree_z} (full={full_max_tree_z})"
+        );
+        assert!(
+            far_tree_cells > 0 && far_max_tree_z > apron_z + 16,
+            "level {level}: far-field clip map must carry conifer canopy above terrain over forested valley apron"
+        );
+    }
+
+    // 3. Above-timberline high alpine ridge chunks match bare `MountainSource` bit-for-bit in
+    //    both full chunks and clip levels 1..=3 (zero stray trees above timberline).
+    let (alpine_x, alpine_y) = (-4_600, 2_400);
+    let alpine_z = base.height(alpine_x, alpine_y);
+    assert!(
+        alpine_z > terrain::MOUNTAIN_TIMBERLINE_MAX_Z + 400,
+        "alpine probe z={alpine_z} must lie well above timberline"
+    );
+    let alpine_cc = ChunkCoord([
+        alpine_x.div_euclid(64),
+        alpine_y.div_euclid(64),
+        alpine_z.div_euclid(64),
+    ]);
+    let (mut bare_full, mut forest_full) = (Chunk::default(), Chunk::default());
+    base.chunk(alpine_cc, &mut bare_full);
+    forest.chunk(alpine_cc, &mut forest_full);
+    assert_eq!(
+        bare_full.bricks(),
+        forest_full.bricks(),
+        "above-timberline full chunk must match bare MountainSource identically"
+    );
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let at = ClipCoord::new(
+            level,
+            [
+                alpine_x.div_euclid(span),
+                alpine_y.div_euclid(span),
+                alpine_z.div_euclid(span),
+            ],
+        );
+        let (mut bare_clip, mut forest_clip) = (Chunk::default(), Chunk::default());
+        let bf = base.coarse_chunk(at, MipRule::Half, &mut bare_clip);
+        let ff = forest.coarse_chunk(at, MipRule::Half, &mut forest_clip);
+        assert_eq!(ff, bf, "level {level}: above-timberline ClipFill mismatch");
+        if bf == ClipFill::Cells {
+            assert_eq!(
+                forest_clip.bricks(),
+                bare_clip.bricks(),
+                "level {level}: above-timberline coarse_chunk must match bare MountainSource"
+            );
+        }
+    }
+}

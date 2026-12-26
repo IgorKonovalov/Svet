@@ -139,6 +139,7 @@ fn parse_args_with_layers(
     base.mode = p.args.mode;
     base.shot = p.args.shot;
     base.ruins_shot = p.args.ruins_shot;
+    base.mountain_shot = p.args.mountain_shot;
     base.notre_dame_shot = p.args.notre_dame_shot;
     (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
     base.vox.clone_from(&p.args.vox);
@@ -188,12 +189,12 @@ fn parse_args_with_layers(
 
 impl Args {
     /// Whether the run's world source has the far field's coarse path (ADR-0028): the outdoor
-    /// hills and the ruins, including when wrapped by `--castle` or `--vox` (`StampedSource`
-    /// and `ClearedSource` composite coarse levels over coarse-capable bases).
+    /// hills, the ruins and the mountains, including when wrapped by `--castle` or `--vox`
+    /// (`StampedSource` and `ClearedSource` composite coarse levels over coarse-capable bases).
     pub(crate) fn coarse_path(&self) -> bool {
         matches!(
             self.mode,
-            RunMode::Outdoor | RunMode::Ruins | RunMode::NotreDame
+            RunMode::Outdoor | RunMode::Ruins | RunMode::Mountains | RunMode::NotreDame
         )
     }
 
@@ -213,6 +214,7 @@ impl Args {
             mode: RunMode::Cave,
             shot: SHOTS[0],
             ruins_shot: ruins::SHOT_NAMES[0],
+            mountain_shot: terrain::MOUNTAIN_SHOT_NAMES[0],
             notre_dame_shot: ::notre_dame::SHOT_NAMES[0],
             pose: None,
             eye: None,
@@ -355,6 +357,9 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.ruins && (g.level || g.room.is_some()) {
         return Err(RUINS_REFUSES.to_owned());
     }
+    if g.mountains && (g.level || g.room.is_some()) {
+        return Err(MOUNTAINS_REFUSES.to_owned());
+    }
     if g.notre_dame && (g.level || g.room.is_some()) {
         return Err(NOTRE_DAME_REFUSES.to_owned());
     }
@@ -366,6 +371,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
         RunMode::Outdoor
     } else if g.ruins {
         RunMode::Ruins
+    } else if g.mountains {
+        RunMode::Mountains
     } else if g.notre_dame {
         RunMode::NotreDame
     } else if g.level {
@@ -377,6 +384,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
 
 const RUINS_REFUSES: &str = "--source ruins builds its own canyon; it does not take --level, \
      --castle, --vault, --room, --save or --replay";
+const MOUNTAINS_REFUSES: &str = "--source mountains builds its own alpine range; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
 const NOTRE_DAME_REFUSES: &str = "--source notre-dame builds its own 5 cm site; it does not take \
      --level, --castle, --vault, --room, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
@@ -430,6 +439,12 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
                 .find(|&n| n == name)
                 .ok_or_else(|| takes(&ruins::SHOT_NAMES))?;
         }
+        RunMode::Mountains => {
+            args.mountain_shot = terrain::MOUNTAIN_SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&terrain::MOUNTAIN_SHOT_NAMES))?;
+        }
         RunMode::NotreDame => {
             args.notre_dame_shot = ::notre_dame::SHOT_NAMES
                 .into_iter()
@@ -438,7 +453,8 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
         }
         _ => {
             return Err(
-                "--shot frames a source with shots; it needs --source showcase, --source ruins or --source notre-dame"
+                "--shot frames a source with shots; it needs --source showcase, --source ruins, \
+                 --source mountains or --source notre-dame"
                     .to_owned(),
             );
         }
@@ -477,6 +493,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
+    }
+    if mode.is_mountains() && (saves || args.vault || args.castle) {
+        return Err(MOUNTAINS_REFUSES.to_owned());
     }
     if mode.is_notre_dame() && (saves || args.vault || args.castle) {
         return Err(NOTRE_DAME_REFUSES.to_owned());
@@ -584,7 +603,11 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
-    } else if args.mode.is_level() || args.mode.room().is_some() || args.mode.is_notre_dame() {
+    } else if args.mode.is_mountains()
+        || args.mode.is_level()
+        || args.mode.room().is_some()
+        || args.mode.is_notre_dame()
+    {
         None
     } else {
         Some(Scene::Cave)

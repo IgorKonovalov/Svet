@@ -2,6 +2,8 @@
 //! Snell refraction invariance across voxel sizes, metric Beer-Lambert depth absorption and
 //! lazy dry-world target allocation.
 
+#[path = "gpu_liquid/continuity.rs"]
+mod continuity;
 mod support;
 
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -817,6 +819,7 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
         vfov: 0.1,
     };
     frame.set_far_field(true, switch_t);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
     frame.render(&far_gpu, &far_cam, &LightSettings::at_eye());
 
     let rec = read_liquid_rec_px(&device, &queue, &frame, center);
@@ -1611,4 +1614,207 @@ fn assert_submerged_fsr2_reactive_weight(
         min_sub_react >= 200 && min_sub_react > above_water_react,
         "submerged ceiling reactive ({min_sub_react}) must be >= 200 and exceed above-water ({above_water_react})"
     );
+}
+
+fn deep_nadir_lake_world(near_extent: ChunkExtent) -> World {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material {
+        albedo: [0.18, 0.19, 0.21],
+        ..Material::named("rock")
+    });
+    let water = table.push(Material {
+        albedo: [0.06, 0.35, 0.65],
+        ..Material::liquid(
+            "glacial_water",
+            LiquidOptics {
+                absorption_m: [0.42, 0.14, 0.08],
+                scattering_m: 0.06,
+                ior: 1.333,
+                wave_scale: 0.0,
+            },
+        )
+    });
+
+    // Lake surface at z = 200, deep lakebed at z = 0 (20 m deep). Near window covers
+    // z = 128..320 (chunks z in 2..5), so nadir refracted rays exit the near window at z = 128
+    // before reaching the lakebed at z = 0 (`lrec.floor_found == false`).
+    let world = World::generate(
+        near_extent,
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] < 0 {
+                rock
+            } else if v[2] < 200 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(0.10);
+
+    // Level-1 clip chunks (`cell_edge = 2`, 128^3 voxels per clip chunk):
+    // cz = -1 -> z = -128..0 (uniform rock), cz = 0 -> z = 0..128 (uniform water),
+    // cz =  1 -> z = 128..256 (water for local cell z < 36 -> z < 200, air above),
+    // cz =  2 -> z = 256..384 (uniform air).
+    let mut top_cells = Chunk::uniform(AIR);
+    for slot in 0..512 {
+        let b = brick_of_slot(slot);
+        let cz0 = b[2] * 8;
+        if cz0 + 8 <= 36 {
+            top_cells.set_brick(slot, Brick::Uniform(water));
+        } else if cz0 < 36 {
+            top_cells.set_brick(
+                slot,
+                Brick::from_fn(|l| if cz0 + l[2] < 36 { water } else { AIR }),
+            );
+        }
+    }
+    let rock_clip = Arc::new(ClipChunk::Uniform(rock));
+    let water_clip = Arc::new(ClipChunk::Uniform(water));
+    let top_clip = Arc::new(ClipChunk::Cells(Box::new(top_cells)));
+    let air_clip = Arc::new(ClipChunk::Uniform(AIR));
+    for cz in -1..=2 {
+        for cy in -3..=2 {
+            for cx in -3..=2 {
+                let c = match cz {
+                    -1 => Arc::clone(&rock_clip),
+                    0 => Arc::clone(&water_clip),
+                    1 => Arc::clone(&top_clip),
+                    _ => Arc::clone(&air_clip),
+                };
+                world.insert_clip(ClipCoord::new(1, [cx, cy, cz]), c);
+            }
+        }
+    }
+    world
+}
+
+/// Plan 0166 Phase 3: looking straight down from high altitude onto a deep (`20 m`) lake whose
+/// lakebed lies below the near `GpuWorld` window (`!lrec.floor_found`) must fall back to
+/// `liquid_far_bed_probe` with depth-attenuated irradiance and `mul_rgb = 0`, producing zero
+/// bright-sky / cobalt-blue circle seam across `switch_t[0]`.
+#[test]
+fn deep_lake_nadir_view_has_no_sky_seam_across_switch_t0() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let near_extent = ChunkExtent::new([-3, -3, 2], [3, 3, 5]);
+    let world = deep_nadir_lake_world(near_extent);
+
+    let switch_t = [130.0_f32, 512.0, 1024.0, 2048.0];
+    let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
+    cfg.clip_window = 6;
+    cfg.clip_records = 256;
+    cfg.clip_quads = 32_768;
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([0, 0, 200]));
+    gpu.set_far(1, switch_t);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let (w, h) = (32u32, 32u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    // Low sun (~25 deg elevation) so specular sun disc glint lies outside the nadir cone while
+    // direct key light still illuminates the water surface and tests shadow/attenuation parity.
+    frame.set_sky(Some(Sky::new(
+        Body::sun([0.9, 0.0, 0.436]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.002),
+        ..Lighting::default()
+    });
+    frame.set_far_field(true, switch_t);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+
+    // Camera inside near window (z = 300, 100 voxels above lake) looking straight down
+    // (`pitch = -89.9 deg`, `vfov = 95 deg`): center distance is 100 < switch_t[0] - 16 = 114
+    // (near water, !floor_found because bed at z = 0 lies below near window_min.z = 128), while
+    // outer ring distance is ~140..175 > switch_t[0] (far water).
+    let cam = Camera {
+        position: Vec3::new(0.5, 0.5, 300.0),
+        yaw: 0.0,
+        pitch: -89.9_f32.to_radians(),
+        vfov: 95.0_f32.to_radians(),
+    };
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+
+    const LIQ_PRESENT: u32 = 65536;
+    const LIQ_FAR_WATER: u32 = 524288;
+    const LIQ_FLOOR_FOUND: u32 = 1048576;
+
+    let mul_buf = read_rgba16f(&device, &queue, liquid_mul(&frame).expect("liquid_mul"));
+    let add_buf = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+    let rgba = read_rgba8(&device, &queue, frame.target());
+
+    let center_idx = (h / 2 * w + w / 2) as usize;
+    let center_rec = read_liquid_rec_px(&device, &queue, &frame, center_idx);
+    assert_ne!(
+        center_rec[3] & LIQ_PRESENT,
+        0,
+        "center pixel must hit near lake water"
+    );
+    assert_eq!(
+        center_rec[3] & LIQ_FAR_WATER,
+        0,
+        "center pixel must lie inside switch_t[0] (near water)"
+    );
+    assert_eq!(
+        center_rec[3] & LIQ_FLOOR_FOUND,
+        0,
+        "center pixel refracted ray must exit near window before reaching deep lakebed"
+    );
+    let cmul = mul_buf[center_idx];
+    assert!(
+        cmul[0] == 0.0 && cmul[1] == 0.0 && cmul[2] == 0.0,
+        "deep near water with !floor_found must zero liquid_mul rgb (got {cmul:?})"
+    );
+
+    // Compare near-deep pixels (`!far_water && !floor_found`) against far-water pixels
+    // (`far_water`) right outside `switch_t[0]`: zero bright cobalt-blue circle seam.
+    let (mut near_sum, mut near_n) = ([0.0f64; 3], 0usize);
+    let (mut far_sum, mut far_n) = ([0.0f64; 3], 0usize);
+    for (idx, &add) in add_buf.iter().enumerate().take((w * h) as usize) {
+        let rec = read_liquid_rec_px(&device, &queue, &frame, idx);
+        if (rec[3] & LIQ_PRESENT) == 0 {
+            continue;
+        }
+        if (rec[3] & LIQ_FAR_WATER) == 0 {
+            for c in 0..3 {
+                near_sum[c] += f64::from(add[c]);
+            }
+            near_n += 1;
+        } else {
+            for c in 0..3 {
+                far_sum[c] += f64::from(add[c]);
+            }
+            far_n += 1;
+        }
+    }
+    assert!(
+        near_n > 64 && far_n > 64,
+        "expected both near-circle ({near_n}) and outer far-water ({far_n}) pixels"
+    );
+    let near_mean = near_sum.map(|s| s / near_n as f64);
+    let far_mean = far_sum.map(|s| s / far_n as f64);
+    let center_px = &rgba[center_idx * 4..center_idx * 4 + 3];
+    let corner_px = &rgba[0..3];
+    println!(
+        "nadir deep lake: near_n={near_n} mean={near_mean:.4?} center_rgb={center_px:?}, \
+         far_n={far_n} mean={far_mean:.4?} corner_rgb={corner_px:?}"
+    );
+    for c in 0..3 {
+        let diff = (near_mean[c] - far_mean[c]).abs();
+        assert!(
+            diff < 0.02,
+            "channel {c} seam across switch_t[0]: near={:.4}, far={:.4} (diff={diff:.4})",
+            near_mean[c],
+            far_mean[c]
+        );
+    }
 }

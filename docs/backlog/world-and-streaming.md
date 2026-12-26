@@ -1,6 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0166`, `0183`, `0184`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0183`, `0184`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Full-stack engine physics slices 4–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -39,7 +39,7 @@ From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/wor
 Two-tier strategy so horizons scale from `1 km` to `20+ km` without paying 3D voxel memory or meshing cost where overhangs are sub-pixel:
 - **Tier 1 (`~2–6 km`, 3D voxel clip octaves):** Size each clip level's radius to pixel footprint (`~17` clip chunks at 1080p vs `22` today) so per-octave cost stays flat: 4 levels reach `~1.7–2.2 km`, 5 levels `~3.5–4.5 km`, and 6 levels `~6–9 km` (preserving true 3D overhangs, sea arches, cliff faces and stamped landmarks). Requires an ADR amending [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md), widening `CLIP_LEVELS` (`3 -> 4..6`), `hit_info` level bits and `level_columns`, plus evicting `MeshPool` quads outside `far_limit` or under resident finer chunks to stay inside `docs/nfr.md` §3 VRAM.
 - **Tier 2 (`~3–20+ km`, curved 2.5D nested heightfield far skirt):** Past the outermost 3D clip ring (`~2–4 km`), hand off distant mountain ranges, coastlines and mega-canyons to a camera-centered toroidal nested 2D height + surface-albedo/normal clipmap (e.g. `4–5` rings of `256^2` from `~8 m` to `~128 m`/texel, `< 4 MiB` VRAM, `< 0.3 ms` raster/heightfield-march) fed lazily by an optional coarse surface-height + material hook on `WorldSource` (`None` / zero cost for caves), applying planetary curvature matching `sky_atmosphere.wgsl`, `sky_aerial.wgsl` `0..32 km` haze and [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s Beer Shadow Map ([ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)).
-**Pick up:** Tier 1 after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window (or [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)'s `5 cm` `69 m` West Tower panorama); Tier 2 once Tier 1 (`2–6 km`) closes.
+**Pick up:** Tier 1 after [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md)'s mountain window (or [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)'s `5 cm` `69 m` West Tower panorama); Tier 2 once Tier 1 (`2–6 km`) closes.
 
 ## Biomes beyond the planting (owner, 2026-12-02)
 
@@ -54,7 +54,7 @@ Consumer-side integer drainage simulation over a coarse tiled height grid (with 
 ## Two-stage world source helper and declarative biome/ecotone recipes (2026-11-19, 2026-12-02, 2026-12-22)
 
 What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-slope-decorate `WorldSource` helper and hot-reloadable declarative biome/ecotone recipe files (terrain curves, moisture/slope/waterline masks, flora/boulder/snag scatter tables, material palettes) evaluated deterministically in integer math. Lets both humans in `svet-editor` and agentic pipelines iterate on rich procedural environments against headless stills without recompiling Rust (`roadmap.md` two-workflow goal; zero AI-generated meshes or textures).
-**Pick up:** ready now ([Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) closed) or alongside [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) when live relief and biome tuning speeds iteration.
+**Pick up:** ready now ([Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) closed) or alongside [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md) when live relief and biome tuning speeds iteration.
 
 ## Shared rotated bough and foliage-cluster bricks (CLAS analog, owner, 2026-12-23)
 
@@ -69,4 +69,4 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 ## High-contrast macro geological landmarks: sheer valleys, sea arches and colossal caverns (owner, 2026-12-23)
 
 Visual reference (`@jj3maj` *Infinite* 3-month progress shots, `2026-12-22`): landscapes read as monumental when calm flat planes contrast sharply against abrupt vertical features. While open [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`--source beach`) already builds 3D karst limestone sea-stacks, coastal headlands and submerged reef arches, build deterministic integer macro-feature recipes in `apps/terrain` and inland demo worlds for Yosemite-scale sheer river valley cuts, basalt sea/lake stacks, terraced plateaus and cathedral-scale glow-vine megacaverns, pairing with `A range past 1 km` and `Water 2`.
-**Pick up:** after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) and [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) when expanding `apps/terrain` and inland/subterranean biomes.
+**Pick up:** after [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md) and [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) when expanding `apps/terrain` and inland/subterranean biomes.

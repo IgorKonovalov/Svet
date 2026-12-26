@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Tropical atoll, white-sand motus, 3D karst sea-stacks, submerged coral arches, coconut palms and `1 km` pelagic ocean (`apps/atoll`, `--source beach`)**: [Plan 0183](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
 - **Near-camera toroidal GPU sub-voxel vegetation ring (`5 cm` vs `2.5 cm`), meadow wildflowers, wind, entity bending, 3D canopy leaf fringes, hanging vines and crown wind ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md))**: [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
@@ -36,7 +35,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `WaterReflection::Off` expires `2026-12-28` (`--water-reflection off` dropped in [Plan 0189](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), enum variant in [Plan 0190](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) followup); `EntitySunShadow::Off` is permanent.
-- **The README's images** — stale (`2026-12-26`, `shoot-images.mjs --check` at [Plan 0173](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md) close + [Plan 0188](plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md) conifer/pine migration): `hall`, `walker-walk`, `castle`, `castle-candles`, `castle-apse`, `castle-portal` (metallic/GGX gold, iron, polished stone & showcase crystals) plus `banner`, `woods-dawn`, `hills-sunset`, `spider-walk`, `castle-skyline`, `ruins-lake`, `ruins-canyon`, `ruins-night` (whorled conifers, pine scaffolds and canyon pinyons).
+- **The README's images** — stale (`2026-12-26`, `shoot-images.mjs --check` at [Plan 0173](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md) close + [Plan 0188](plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md) conifer/pine migration + [Plan 0166](plans/done/0166-mountains-with-kilometre-relief.md) deep-water scattering & L1..L3 dissolve): `hall`, `walker-walk`, `castle`, `castle-candles`, `castle-apse`, `castle-portal` (metallic/GGX gold, iron, polished stone & showcase crystals) plus `banner`, `woods-dawn`, `hills-sunset`, `spider-walk`, `castle-skyline`, `ruins-lake`, `ruins-canyon`, `ruins-night` (whorled conifers, pine scaffolds, canyon pinyons & unified deep-water `switch_t[0]` scattering; `--source mountains` candidate shot ready for next gallery refresh).
 
 ## Next up
 

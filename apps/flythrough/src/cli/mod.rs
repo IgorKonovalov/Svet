@@ -598,6 +598,8 @@ pub struct Args {
     /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
     /// (`ruins::SHOT_NAMES`).
     pub(crate) ruins_shot: &'static str,
+    /// `--shot NAME` under `--source mountains`: the mountain shot (`terrain::MOUNTAIN_SHOT_NAMES`).
+    pub(crate) mountain_shot: &'static str,
     /// `--shot NAME` under `--source notre-dame`: the Notre-Dame shot (`notre_dame::SHOT_NAMES`).
     pub(crate) notre_dame_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure

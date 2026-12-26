@@ -29,7 +29,7 @@ We build `apps/notre-dame` (`--source notre-dame`) as a clean-room `MIT OR Apach
 
 ### Negative
 - Evaluating 3D Gothic vaults, flyers and oak truss lattices per chunk on stream workers costs more CPU per non-empty cathedral chunk than bare terrain; mitigated by per-bay AABB culling so `> 85 %` air, river and subsurface limestone bricks early-out in `O(1)` as `Brick::Uniform`.
-- With `CLIP_LEVELS = 3` at `5 cm`, distant Paris beyond `512 m` dissolves into `ADR-0116` `far_haze` rather than rendering multi-kilometre landmarks from the `69 m` West Towers (left to the pixel-footprint `CLIP_LEVELS > 3` track after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)).
+- With `CLIP_LEVELS = 3` at `5 cm`, distant Paris beyond `512 m` dissolves into `ADR-0116` `far_haze` rather than rendering multi-kilometre landmarks from the `69 m` West Towers (left to the pixel-footprint `CLIP_LEVELS > 3` track after [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md)).
 
 ## Alternatives considered
 

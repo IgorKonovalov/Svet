@@ -2520,3 +2520,20 @@ lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.m
 `Floor` `far raster + hit` holds **`2.202 ms <= 3.0 ms`** (`+0.070 ms` vs `fdafa4f8` `2.132 ms`
 and `+0.020 ms` vs Plan 0159 `2.182 ms`), while `march GPU` p50 holds **`8.111 ms`** Floor /
 **`9.151 ms`** Rich (both well under `16.6 ms`).
+
+## Kilometre-relief alpine mountains ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, driver `615.78.08`,
+`1920x1080` `--source mountains --shot lake --time 12:00 --settle-far --frames 180 --profiler-dump`,
+exclusive perf lock, GPU `1755 MHz P0`, load `5.00–7.05` loaded / indicative, `c8d2fc89`;
+[`docs/plans/logs/0166.md`](../plans/logs/0166.md)):
+
+| Profile | `far raster` | `hit` | `sky aerial` | `liquid` | `light` | `temporal+atrous` | `composite` | `march GPU` p50 / p99 | Frame CPU p50 | Wall p50 / p99 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `Floor` 1080p | 1.179 | 2.829 | 1.888 | 1.844 | 1.673 | 0.816 (`0.525+0.291`) | 0.909 | **12.710** / 19.211 ms | 2.126 ms | **15.740** / 23.347 ms |
+| `Rich` 1080p | 1.180 | 2.831 | 3.071 | 2.858 | 1.671 | 0.786 (`0.518+0.268`) | 0.921 | **14.907** / 19.505 ms | 2.119 ms | **17.790** / 23.224 ms |
+
+Both `Floor` (`12.710 ms` GPU / `15.740 ms` wall p50) and `Rich` (`14.907 ms` GPU p50) meet the
+`16.6 ms` GPU budget on the full `1.5 km`-relief alpine valley with optical glacial lake water,
+long-range mountain reflection shadows (`liquid_key_vis_coarse`), valley aerial shadowing
+(`far_sun_vis_column`), and continuous Level 1<->2 clip-ring transitions.

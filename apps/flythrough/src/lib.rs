@@ -30,6 +30,7 @@ pub mod inspect;
 pub mod lights;
 mod look;
 pub mod materials;
+mod mountains;
 pub mod night;
 pub mod notre_dame;
 pub mod outdoor;
