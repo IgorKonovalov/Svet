@@ -199,33 +199,25 @@ pub(crate) struct Net {
     /// Shared rigid-body dynamics world driven by `server` and read by `Run` for `EntityMirror`
     /// rendering (ADR-0127).
     pub(crate) bodies: Arc<Mutex<svet_physics::BodyWorld>>,
-    /// Registered interactive prop prefabs (`(name, prefab_id)`) cycled by `KeyP`.
-    pub(crate) prop_prefabs: [(&'static str, u64); crate::entities::bodies::PROP_COUNT],
+    /// Lazily registered interactive prop prefabs (`(spec, prefab_id)`) cycled by `KeyP` so
+    /// sessions that drop no props append zero material rows to `LogFile::materials`.
+    pub(crate) prop_prefabs:
+        Option<[(crate::entities::bodies::PropSpec, u64); crate::entities::bodies::PROP_COUNT]>,
     /// Whether the logic's stop has been printed: a hosted logic whose restarts are spent
     /// reports [`LogicError::Stopped`] on every later tick, printed only the first time.
     pub(crate) stop_printed: bool,
 }
 
 impl Net {
-    /// The server writing through `writer` with `logic`, the vault and interactive rigid-body
-    /// props registered on it and on the client, `SupportSettings::default()` and a
-    /// [`svet_physics::BodyWorld`] dynamics handler attached (ADR-0127), and the shared client.
+    /// The server writing through `writer` with `logic`, the vault registered on it and on the
+    /// client, `SupportSettings::default()` and a [`svet_physics::BodyWorld`] dynamics handler
+    /// attached (ADR-0127), and the shared client.
     pub(crate) fn new(writer: WorldWriter, logic: Box<dyn Logic>, seed: u64) -> Self {
         let vault = Arc::new(vault());
-        let props = crate::entities::bodies::prop_prefabs(&writer.world().materials());
-        let prop_prefabs = props
-            .iter()
-            .map(|(name, p)| (*name, p.id()))
-            .collect::<Vec<_>>()
-            .try_into()
-            .expect("fixed prop count");
         let mut prefabs = svet_world::PrefabRegistry::new();
         prefabs
             .register(vault.clone())
             .expect("an empty registry takes the vault");
-        for (_, p) in &props {
-            let _ = prefabs.register(p.clone());
-        }
         let bodies = Arc::new(Mutex::new(svet_physics::BodyWorld::default()));
         let mut server = Server::with_prefabs(writer, prefabs, logic, seed).with_dynamics(
             Box::new(crate::entities::bodies::SharedDynamics(Arc::clone(&bodies))),
@@ -237,14 +229,11 @@ impl Net {
         client
             .register_prefab(vault)
             .expect("an empty registry takes the vault");
-        for (_, p) in props {
-            let _ = client.register_prefab(p);
-        }
         let mut net = Self {
             server,
             client,
             bodies,
-            prop_prefabs,
+            prop_prefabs: None,
             stop_printed: false,
         };
         if let Some(e) = net.server.init_error().cloned()
@@ -253,6 +242,56 @@ impl Net {
             println!("{line}");
         }
         net
+    }
+
+    /// Ensures the 6 density-calibrated prop material rows (`600`, `550`, `2600 kg/m^3`) and the
+    /// 3 built-in prop prefabs are appended and registered on `server` and `client`. Returns the
+    /// registered `(PropSpec, prefab_id)` array and whether new material rows were appended.
+    pub(crate) fn ensure_props(
+        &mut self,
+    ) -> Result<
+        (
+            [(crate::entities::bodies::PropSpec, u64); crate::entities::bodies::PROP_COUNT],
+            bool,
+        ),
+        String,
+    > {
+        if let Some(existing) = self.prop_prefabs {
+            return Ok((existing, false));
+        }
+        use crate::entities::bodies::{
+            find_material_by_name, prop_material_rows, prop_prefabs_from_ids,
+        };
+        let wanted = prop_material_rows();
+        let missing: Vec<svet_world::Material> = {
+            let table = self.server.world().materials();
+            wanted
+                .iter()
+                .filter(|m| find_material_by_name(&table, &m.name).is_none())
+                .cloned()
+                .collect()
+        };
+        let appended = !missing.is_empty();
+        if appended {
+            self.server
+                .append_materials(&missing)
+                .map_err(|e| format!("drop prop materials: {e}"))?;
+        }
+        let ids = {
+            let table = self.server.world().materials();
+            wanted.map(|m| {
+                find_material_by_name(&table, &m.name).expect("prop material row exists in table")
+            })
+        };
+        let built = prop_prefabs_from_ids(ids);
+        let registered = built.map(|(spec, p)| {
+            let id = p.id();
+            let _ = self.server.register_prefab(Arc::clone(&p));
+            let _ = self.client.register_prefab(p);
+            (spec, id)
+        });
+        self.prop_prefabs = Some(registered);
+        Ok((registered, appended))
     }
 
     /// The line to print for the logic's error `e`: every failure and every restart, and

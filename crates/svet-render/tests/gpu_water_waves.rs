@@ -17,7 +17,7 @@ use svet_render::{
     exposure::Exposure,
     glam::Vec3,
     settings::{Lighting, LookSettings, ToneMap, ViewMode},
-    sky::Sky,
+    sky::{Body as SkyLightBody, SUN_ANGULAR_RADIUS, Sky},
     wgpu,
 };
 use svet_world::*;
@@ -188,8 +188,8 @@ fn central_impulse_radiates_isotropic_crest_absorbs_in_sponge_and_survives_50ms_
     let Some((device, queue)) = device() else {
         return;
     };
-    // 14 x 14 chunks at 0.10 m = 89.6 m x 89.6 m > 76.8 m toroidal span; 3.0 m deep pond
-    // (`floor_z = 10`, `water_top_z = 40` -> `z_surf_m = 4.0 m`, `H = 3.0 m`).
+    // 14 x 4 chunks at 0.10 m = 89.6 m x 25.6 m (spanning past the 76.8 m toroidal X ring while
+    // covering the [-4.1 m, +4.1 m] nadir view); 3.0 m deep pond (`floor_z = 10`, `water_top_z = 40`).
     let mut table = MaterialTable::new();
     let floor_id = table.push(Material::named("bed"));
     let water_id = table.push(Material::liquid(
@@ -200,7 +200,7 @@ fn central_impulse_radiates_isotropic_crest_absorbs_in_sponge_and_survives_50ms_
         },
     ));
     let world = World::generate(
-        ChunkExtent::new([-7, -7, 0], [7, 7, 1]),
+        ChunkExtent::new([-7, -2, 0], [7, 2, 1]),
         &FnSource(move |v: [i32; 3]| {
             if v[2] < 10 {
                 floor_id
@@ -273,6 +273,8 @@ fn central_impulse_radiates_isotropic_crest_absorbs_in_sponge_and_survives_50ms_
     // Multi-substep `dt = 50 ms` stress + boundary sponge absorption & zero toroidal wrap check:
     // inject an impulse near the +x sponge (`x = +32.0 m`, 6.4 m inside `+38.4 m`) plus a strong
     // diagonal wake impulse, then step 48 frames at `dt = 50 ms` (`2.40 s`, 4 substeps/frame).
+    // Reuse `frame` at `8 x 8` so lavapipe compiles pipelines once instead of twice.
+    frame.set_sizes([8, 8], [8, 8]);
     frame.restart_as_new();
     frame.set_dt(0.050);
     frame.push_wave_impulses(&[
@@ -368,7 +370,7 @@ fn deep_basin_propagates_crest_at_least_1_8x_farther_than_shallow_sandbar() {
         let bed = table.push(Material::named("sand"));
         let water = table.push(Material::liquid("water", LiquidOptics::default()));
         let world = World::generate(
-            ChunkExtent::new([-4, -2, 0], [4, 2, 2]),
+            ChunkExtent::new([-1, -1, 0], [3, 1, 2]),
             &FnSource(move |v: [i32; 3]| {
                 if v[2] < floor_z {
                     bed
@@ -522,5 +524,170 @@ fn solid_stone_pier_reflects_waves_with_under_1e_4_leakage_behind_wall() {
     assert!(
         max_reflected_diff > 2e-3,
         "Neumann pier wall must reflect wave energy back in front of wall, got diff {max_reflected_diff}"
+    );
+}
+
+/// Plan 0184 Phase 3: a `2600 kg/m^3` stone boulder dropped in `svet_physics::BodyWorld` into a
+/// `1000 kg/m^3` pond emits `WaterImpulse` splash events that drive `Frame::push_wave_impulses`,
+/// perturbing surface normals and Fresnel sky/sun reflection across the pond surface.
+#[test]
+fn dropped_stone_boulder_splash_perturbs_pond_fresnel_reflection() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let stone_bed = table.push(Material::named("bed"));
+    let water_id = table.push(Material::liquid("pond", LiquidOptics::default()));
+    let boulder_mat = table.push(Material {
+        albedo: [0.38, 0.39, 0.41],
+        roughness: 0.85,
+        density: 2600,
+        friction: 165,
+        restitution: 20,
+        ..Material::named("granite")
+    });
+    // 2.4 m deep pond (`floor_z = 8`, `water_top_z = 32` -> `z_surf = 3.20 m` at `0.10 m` voxels).
+    let world = World::generate(
+        ChunkExtent::new([-1, -1, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] < 8 {
+                stone_bed
+            } else if v[2] < 32 {
+                water_id
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(0.10);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let sun = SkyLightBody {
+        direction: Vec3::new(0.0, 0.88, 0.475).normalize().to_array(),
+        illuminance: [48.0, 44.0, 38.0],
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let moon = SkyLightBody {
+        direction: [0.0, 0.0, -1.0],
+        illuminance: [0.0; 3],
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let sky = Sky::new(sun, moon);
+    // Grazing camera looking +y across the pond center `(0, 0, 32)` toward the low sun so surface
+    // wave slopes strongly modulate Fresnel reflection + sun glint.
+    let camera = Camera {
+        position: Vec3::new(0.0, -52.0, 46.0),
+        yaw: FRAC_PI_2,
+        pitch: -0.28,
+        vfov: 0.75,
+    };
+    let light = LightSettings::at_eye();
+
+    let mut frame = linear_frame(&device, &queue, 20, 16);
+    frame.set_sky(Some(sky));
+    frame.set_dt(1.0 / 60.0);
+
+    // Control run: 24 frames of calm pond with zero splash impulses.
+    for _ in 0..24 {
+        frame.render_once(&gpu, &camera, &light);
+    }
+    let calm_rgba = read_rgba8(&device, &queue, frame.target());
+    let calm_normals = read_liquid_normals(&device, &queue, &frame, 20 * 16);
+
+    // Splash run: drop a `2600 kg/m^3` rounded `10^3` stone boulder into the pond with downward
+    // entry velocity (`-112` Fixed3/tick = `-2.6 m/s` from `pos.z = 37` voxels) in `BodyWorld`,
+    // feeding drained `WaterImpulse`s into `Frame::push_wave_impulses`.
+    let boulder_prefab = std::sync::Arc::new(Prefab::from_fn([10, 10, 10], |[x, y, z]| {
+        let dx = x as i32 * 2 - 9;
+        let dy = y as i32 * 2 - 9;
+        let dz = z as i32 * 2 - 9;
+        (dx * dx + dy * dy + dz * dz <= 85).then_some(boulder_mat)
+    }));
+    let mut bw = svet_physics::BodyWorld::default();
+    let bid = svet_physics::BodyId(1);
+    assert!(bw.spawn_with_id(
+        bid,
+        svet_physics::BodyKind::Prop,
+        boulder_prefab,
+        &world.materials(),
+        (
+            Fixed3([0, 0, 37 * FIXED_ONE]),
+            svet_physics::QUAT_Q30_IDENTITY
+        ),
+        (Fixed3([0, 0, -112]), [0; 3]),
+    ));
+
+    frame.restart_as_new();
+    let m_per_fixed = 0.10_f32 / (FIXED_ONE as f32);
+    let mut total_impulses = 0usize;
+    for _ in 0..24 {
+        bw.step(&world);
+        let drained = bw.drain_water_impulses();
+        total_impulses += drained.len();
+        let waves: Vec<WaveImpulse> = drained
+            .iter()
+            .map(|imp| WaveImpulse {
+                pos_xy_m: [
+                    imp.pos_xy[0] as f32 * m_per_fixed,
+                    imp.pos_xy[1] as f32 * m_per_fixed,
+                ],
+                z_surf_m: imp.z_surf as f32 * m_per_fixed,
+                radius_m: (imp.radius as f32 * m_per_fixed).max(0.15),
+                dv_dt_m3_s: (imp.dv_sub as f32)
+                    * m_per_fixed
+                    * m_per_fixed
+                    * m_per_fixed
+                    * 60.0
+                    * 1.35,
+                vel_xy_m_s: [
+                    imp.vel_xy[0] as f32 * m_per_fixed * 60.0 * 1.5,
+                    imp.vel_xy[1] as f32 * m_per_fixed * 60.0 * 1.5,
+                ],
+                _pad: 0.0,
+            })
+            .collect();
+        if !waves.is_empty() {
+            frame.push_wave_impulses(&waves);
+        }
+        frame.render_once(&gpu, &camera, &light);
+    }
+
+    let final_z = bw.get(bid).expect("boulder alive").pos.0[2];
+    assert!(
+        total_impulses > 0,
+        "boulder entry into pond must emit WaterImpulse splash events"
+    );
+    assert!(
+        final_z < 26 * FIXED_ONE,
+        "2600 kg/m^3 boulder must sink below z = 32 water surface, got fixed z = {final_z}"
+    );
+
+    let splash_rgba = read_rgba8(&device, &queue, frame.target());
+    let splash_normals = read_liquid_normals(&device, &queue, &frame, 20 * 16);
+    let max_normal_delta = calm_normals
+        .iter()
+        .zip(&splash_normals)
+        .map(|(a, b)| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt())
+        .fold(0.0_f32, f32::max);
+    let mut changed_px = 0usize;
+    let mut max_channel_diff = 0u8;
+    for (c, s) in calm_rgba.chunks_exact(4).zip(splash_rgba.chunks_exact(4)) {
+        let diff = (0..3).map(|k| c[k].abs_diff(s[k])).max().unwrap_or(0);
+        if diff >= 3 {
+            changed_px += 1;
+        }
+        max_channel_diff = max_channel_diff.max(diff);
+    }
+    println!(
+        "boulder splash Fresnel: impulses={total_impulses}, final_z={final_z}, max_normal_delta={max_normal_delta:.5}, changed_px={changed_px}, max_channel_diff={max_channel_diff}"
+    );
+    assert!(
+        max_normal_delta > 0.015,
+        "boulder splash must perturb pond liquid normals, got max_normal_delta={max_normal_delta}"
+    );
+    assert!(
+        changed_px >= 6 && max_channel_diff >= 8,
+        "boulder splash waves must perturb Fresnel sky/sun reflection across the pond, got changed_px={changed_px}, max_channel_diff={max_channel_diff}"
     );
 }

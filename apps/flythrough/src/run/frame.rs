@@ -444,6 +444,12 @@ impl Run {
                 for line in w.update(&self.world, input, &mut self.fly.camera, dt) {
                     println!("{line}");
                 }
+                let step = if self.args.headless {
+                    1.0 / 60.0
+                } else {
+                    dt.clamp(1.0 / 240.0, 0.1)
+                };
+                w.drain_wave_impulses(&mut self.modes.walkers.bodies.wave_impulses, step);
             }
             None => self
                 .fly

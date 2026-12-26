@@ -9,12 +9,10 @@
 
 use svet_world::{FIXED_ONE, Fixed3, World};
 
-use crate::body::{Body, Contact};
+use crate::body::{Body, Boxes, Contact, LiquidContact, liquid_submergence};
+use crate::sweep::{Sweep, bounded, overlaps_in, sweep_in, sweep_region};
 use std::cell::RefCell;
 use svet_world::fixed::isqrt;
-
-use crate::body::Boxes;
-use crate::sweep::{Sweep, bounded, overlaps_in, sweep_in, sweep_region};
 
 /// Contacts a [`MoveResult`] keeps.
 pub const MAX_CONTACTS: usize = 4;
@@ -85,6 +83,8 @@ pub struct CharacterState {
     /// Standing on a floor, as the last tick's ground probe found.
     pub grounded: bool,
     climbing: Option<Climb>,
+    liquid_depth: i64,
+    liquid_surface: Option<i64>,
 }
 
 /// A ledge climb in progress: rise to `clear_z` (high enough to clear any parapet lip), move
@@ -104,12 +104,29 @@ impl CharacterState {
             vz: 0,
             grounded: false,
             climbing: None,
+            liquid_depth: 0,
+            liquid_surface: None,
         }
     }
 
     /// Whether a ledge climb is under way.
     pub fn is_climbing(&self) -> bool {
         self.climbing.is_some()
+    }
+
+    /// Whether the body overlaps `MaterialFlags::LIQUID` as of the last completed tick.
+    pub fn in_liquid(&self) -> bool {
+        self.liquid_depth > 0
+    }
+
+    /// Submerged height of the body in `1/256`-voxel fixed-point units (`0` when dry).
+    pub fn liquid_depth(&self) -> i64 {
+        self.liquid_depth
+    }
+
+    /// Local liquid surface elevation `Z` in `1/256`-voxel fixed-point units when [`Self::in_liquid`].
+    pub fn liquid_surface_z(&self) -> Option<i64> {
+        self.liquid_surface
     }
 }
 
@@ -139,6 +156,12 @@ pub struct MoveResult {
     /// The body overlapped solid at the start and no free pose was within reach; the tick
     /// moved nothing.
     pub embedded: bool,
+    /// Submerged height of the body at the end of the tick in `1/256`-voxel units (`0` when dry).
+    pub liquid_depth: i64,
+    /// True on a tick where the body crossed from dry air into `MaterialFlags::LIQUID`.
+    pub entered_liquid: bool,
+    /// True on a tick where the body exited `MaterialFlags::LIQUID` into dry air.
+    pub exited_liquid: bool,
 }
 
 impl MoveResult {
@@ -191,6 +214,22 @@ fn faces(w: [i64; 2], n: [i64; 3]) -> bool {
     let (w, n) = (w.map(i128::from), [n[0], n[1]].map(i128::from));
     let dot = w[0] * n[0] + w[1] * n[1];
     dot < 0 && 4 * dot * dot >= (w[0] * w[0] + w[1] * w[1]) * (n[0] * n[0] + n[1] * n[1])
+}
+
+/// Scales horizontal `wish` by submergence-proportional hydrodynamic wading drag in integer
+/// `1/1024` units (`100 %` dry down to `~45 %` fully submerged, ADR-0135 / Plan 0184 Phase 3).
+fn damp_liquid_wish(wish: [i64; 2], submerged: i64, height: i64) -> [i64; 2] {
+    let h = i128::from(height.max(1));
+    let sub = i128::from(submerged.clamp(0, height.max(1)));
+    let factor_1024 = (1024 - (564 * sub) / h).clamp(460, 1024);
+    wish.map(|w| {
+        if w == 0 {
+            0
+        } else {
+            let scaled = ((i128::from(w) * factor_1024) / 1024) as i64;
+            if scaled == 0 { w.signum() } else { scaled }
+        }
+    })
 }
 
 /// Whether a sweep stopped on a floor contact.
@@ -456,27 +495,64 @@ impl CharacterController {
         input: &MoveInput,
     ) -> MoveResult {
         let mut r = MoveResult::default();
+        let was_in_liquid = state.in_liquid();
         let start = state.foot.0;
         let mut foot = start;
         if q.overlaps(&self.body(foot)) {
             let Some(off) = self.depenetrate(q, foot) else {
                 r.embedded = true;
                 r.grounded = state.grounded;
+                r.liquid_depth = state.liquid_depth;
                 return r;
             };
             r.lifted = Fixed3(off);
             foot = [0, 1, 2].map(|k| foot[k] + off[k]);
         }
-        if state.climbing.is_some() && !input.climb {
+        let start_liq = liquid_submergence(q.world, &self.body(foot));
+        let eff_input = match start_liq {
+            Some(liq) if input.wish != [0, 0] => MoveInput {
+                wish: damp_liquid_wish(input.wish, liq.submerged, self.params.height),
+                ..*input
+            },
+            _ => *input,
+        };
+        if state.climbing.is_some() && !eff_input.climb {
             state.climbing = None;
         }
         if state.climbing.is_some() {
             self.climb(q, state, &mut foot, &mut r);
-        } else if input.wish != [0, 0] {
-            self.horizontal(q, state, &mut foot, input, &mut r);
+        } else if eff_input.wish != [0, 0] {
+            self.horizontal(q, state, &mut foot, &eff_input, start_liq.is_some(), &mut r);
         }
         if state.climbing.is_none() {
-            self.vertical(q, state, &mut foot, input, &mut r);
+            let mid_liq = if foot != start || start_liq.is_some() {
+                liquid_submergence(q.world, &self.body(foot))
+            } else {
+                None
+            };
+            match mid_liq {
+                Some(liq) => self.vertical_liquid(q, state, &mut foot, &eff_input, liq, &mut r),
+                None => self.vertical(q, state, &mut foot, &eff_input, &mut r),
+            }
+        }
+        let end_liq = if start_liq.is_some() || was_in_liquid || foot != start {
+            liquid_submergence(q.world, &self.body(foot))
+        } else {
+            None
+        };
+        match end_liq {
+            Some(liq) => {
+                state.liquid_depth = liq.submerged;
+                state.liquid_surface = Some(liq.z_surf);
+                r.liquid_depth = liq.submerged;
+                r.entered_liquid = !was_in_liquid;
+            }
+            None => {
+                state.liquid_depth = 0;
+                state.liquid_surface = None;
+                r.liquid_depth = 0;
+                r.exited_liquid = was_in_liquid;
+            }
         }
         state.foot = Fixed3(foot);
         r.grounded = state.grounded;
@@ -490,6 +566,7 @@ impl CharacterController {
         state: &mut CharacterState,
         foot: &mut [i64; 3],
         input: &MoveInput,
+        in_liquid: bool,
         r: &mut MoveResult,
     ) {
         let wish = input.wish;
@@ -504,7 +581,7 @@ impl CharacterController {
         if rem == [0, 0] {
             return;
         }
-        if state.grounded
+        if (state.grounded || in_liquid)
             && let Some(f) = self.step_attempt(q, *foot, rem)
         {
             // A sweep can stop short of a box it does not touch (every component rounds to
@@ -613,6 +690,81 @@ impl CharacterController {
         } else {
             state.vz = (state.vz + p.gravity).max(-p.max_fall);
         }
+        if state.vz == 0 {
+            return;
+        }
+        let s = q.sweep(&self.body(*foot), Fixed3([0, 0, state.vz]));
+        r.touch(s.contact);
+        *foot = add(*foot, s.moved);
+        if state.vz < 0 {
+            if self.lands_on_floor(q, &s, *foot) {
+                state.grounded = true;
+                r.landed = Some(-state.vz);
+                state.vz = 0;
+            }
+        } else if s.contact.is_some_and(|c| c.is_ceiling()) {
+            state.vz = 0;
+        }
+    }
+
+    /// Vertical motion while overlapping `MaterialFlags::LIQUID` (Plan 0184 Phase 3):
+    /// shallow wading (`< 1/2` body height) keeps grounded floor contact and jumps with water fall
+    /// damping; deeper submergence applies hydrodynamic fall braking, reduced underwater sink
+    /// speed, and upward swim lift on `input.jump` up to surface-treading height.
+    fn vertical_liquid(
+        &self,
+        q: &mut Query<'_>,
+        state: &mut CharacterState,
+        foot: &mut [i64; 3],
+        input: &MoveInput,
+        liq: LiquidContact,
+        r: &mut MoveResult,
+    ) {
+        let p = &self.params;
+        let h = p.height.max(1);
+        let deep = liq.submerged * 2 >= h;
+        state.grounded = state.vz <= 0 && self.probe_floor(q, *foot);
+
+        if !deep && state.grounded {
+            if input.jump {
+                state.vz = p.jump_speed;
+                state.grounded = false;
+            } else {
+                state.vz = 0;
+            }
+        } else if input.jump {
+            let tread_sub = if r.blocked { h / 3 } else { h / 2 };
+            let below_surface = liq.z_surf - foot[2];
+            if below_surface > tread_sub {
+                let swim_speed = (p.jump_speed / 2).max(1);
+                let swim_accel = (-p.gravity).max(1) * 2;
+                let damped = if state.vz < 0 {
+                    (state.vz * 3) / 4
+                } else {
+                    state.vz
+                };
+                let rem_rise = (below_surface - tread_sub).max(1);
+                state.vz = (damped + swim_accel).min(swim_speed).min(rem_rise);
+                state.grounded = false;
+            } else {
+                state.vz = (state.vz / 2).max(0);
+            }
+        } else if state.grounded {
+            state.vz = 0;
+        } else {
+            let sub = liq.submerged.clamp(0, h);
+            let water_grav = (((i128::from(p.gravity) * i128::from(4 * h - 3 * sub))
+                / i128::from(4 * h)) as i64)
+                .min(-1);
+            let drag = ((i128::from(state.vz) * i128::from(sub)) / i128::from(6 * h)) as i64;
+            let sink_cap = if deep {
+                (p.max_fall / 12).max(1)
+            } else {
+                p.max_fall
+            };
+            state.vz = (state.vz - drag + water_grav).max(-sink_cap);
+        }
+
         if state.vz == 0 {
             return;
         }

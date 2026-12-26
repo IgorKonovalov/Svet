@@ -245,15 +245,31 @@ impl Run {
                 .gfx
                 .as_ref()
                 .is_some_and(|g| g.mirror.pending_chunks() == 0);
-            let bw = net
+            let mut bw = net
                 .bodies
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
+            let vs = self.world.voxel_size();
+            for imp in bw.drain_water_impulses() {
+                let wave = crate::entities::bodies::water_impulse_to_wave(
+                    &imp,
+                    vs,
+                    crate::fly::TICK_HZ,
+                    step,
+                );
+                self.modes.walkers.bodies.push_wave_impulse(wave);
+            }
         }
         let Some(gfx) = self.gfx.as_mut() else {
+            self.modes.walkers.bodies.wave_impulses.clear();
             return;
         };
+        if !self.modes.walkers.bodies.wave_impulses.is_empty() {
+            gfx.frame
+                .push_wave_impulses(&self.modes.walkers.bodies.wave_impulses);
+            self.modes.walkers.bodies.wave_impulses.clear();
+        }
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
