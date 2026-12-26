@@ -792,3 +792,19 @@ across `137,065` full near chunks + `3 x 44,473` clip chunks out to `512 m` / `1
   `light (rich)` shader compile raises settled process RSS to `6.81 GB` (`Floor`, peak `8.57 GB`)
   and `8.06–8.29 GB` (`Rich`, peak `10.10–10.54 GB`), logged for capping/eviction in
   [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md).
+
+## Whorled conifers, pine scaffolds and trunk collars ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA RTX 3080 Laptop 8 GB, commit `145ce1bf`,
+`planted::reading::grown_library_build_and_ram`, `planted::reading::ruins_shared_layers_build_time`,
+and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+
+- **80-item grown flora table (`build_classes(1, 4, true)`, bit-plane `Prefab`s post-[Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)):**
+  **`13,157,836 B` (`12.55 MB`)** prefabs + **`3,294,176 B` (`3.14 MB`)** far copies =
+  **`15.69 MB` total** (`<= 25 MB` post-`0191` bar **met**; vs `8.98 MB` sparse-cone `0191` baseline
+  and `90.08 MB` pre-`0191`).
+- **27-item `ruins::shared_layers` canyon flora table:** **`79,620 B` (`0.08 MB`)** prefab RAM.
+- **Settled `outdoor 08:00` VRAM (1080p, `44,473/44,473` far chunks):** `far levels` live
+  **`241 MiB`** (`<= 0.72 GB` budget; vs `223 MiB` at `fdafa4f8`), `mirror` live **`364.33 MB`**
+  (`<= 3 GB`; vs `354.8 MB` at `fdafa4f8`), `frame targets` **`559.15 MB`** (`+0 B` vs `fdafa4f8` +
+  Plan 0173 `spec`).

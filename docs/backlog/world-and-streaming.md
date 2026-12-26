@@ -1,6 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0166`, `0183`, `0184`, `0188`, `0192`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0166`, `0183`, `0184`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Full-stack engine physics slices 4–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -58,7 +58,7 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 
 ## Shared rotated bough and foliage-cluster bricks (CLAS analog, owner, 2026-12-23)
 
-[Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) compresses `Prefab` `FullBrick`s with palette bit-planes (`90.08 MB -> ~8–11 MB` for 80 grown items). If future multi-biome flora tables still grow past `~50–90 MB` RAM after [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), compose crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on Plan 0160's brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
+[Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) compresses `Prefab` `FullBrick`s with palette bit-planes (`90.08 MB -> ~8–11 MB` for 80 grown items). If future multi-biome flora tables still grow past `~50–90 MB` RAM after [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), compose crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on Plan 0160's brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
 **Pick up:** only if future biome flora tables grow past `~50–90 MB` RAM after Plans `0191` and `0188`.
 
 ## Moisture-zoned sub-voxel wildflower carpets (owner, 2026-12-22)

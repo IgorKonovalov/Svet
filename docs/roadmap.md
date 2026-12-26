@@ -291,10 +291,10 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
   `apps/ruins` ([ADR-0102](adrs/0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md), [ADR-0110](adrs/0110-a-bounded-simulated-basin-sampled-by-columns.md),
   Plans [`0114`](plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md), [`0123`](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md),
   [`0154`](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md), [`0185`](plans/done/0185-canyon-pinyon-pines-junipers-reeds-and-scrub.md)), and 80-item
-  multi-species grown `Woods::Sizes` / `Biomes` with porous far copies ([ADR-0091](adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md),
+  multi-species grown `Woods::Sizes` / `Biomes` with whorled conifers, gnarled pine scaffolds, trunk collars/scars and porous far copies ([ADR-0091](adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md),
   [ADR-0101](adrs/0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md),
   Plans [`0116`](plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md),
-  [`0122`](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md), [`0159`](plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)), and `apps/notre-dame` Slice 1 `5 cm` Île de la Cité basin & Gothic limestone shell ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), [Plan 0177](plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)).
+  [`0122`](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md), [`0159`](plans/done/0159-one-forest-grown-trees-and-foliage-normals.md), [`0188`](plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md)), and `apps/notre-dame` Slice 1 `5 cm` Île de la Cité basin & Gothic limestone shell ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), [Plan 0177](plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)).
 - **Open M10 plans:**
   - **Clouds 1:** [`Plan 0187`](plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) ([ADR-0030](adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md):
     quarter-res `2x2` volumetric cumulus `Smooth` vs `Voxel`, cirrus, `cloud_sky` LUT & `512^2` Beer Shadow Map; Night Sky Part 2 aurora follows in `docs/backlog/look-and-light.md`).
@@ -302,9 +302,9 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
     `0.2 m` `FallMap`, rain, snow, multi-rate drying, puddles, splashes & humidity haze) and [`Plan 0182`](plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
     ([ADR-0134](adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md):
     moving `StormFront`s, wind-gust wave, rain curtains, rainbows, 5-stage 3D forked lightning, cave `WeatherZone`s & `WeatherSynth`).
-  - **Sub-voxel vegetation & conifer grammar:** [`Plan 0127`](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
+  - **Sub-voxel vegetation:** [`Plan 0127`](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
     and [`Plan 0174`](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md):
-    toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind), plus [`Plan 0188`](plans/0188-whorled-conifer-grammar-and-trunk-collars.md) (whorled conifers, `Tips::Pads` & `WoodDetail` branch collars/scars).
+    toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind).
   - **Landscapes, liquids, media & flagships:** [`Plan 0166`](plans/0166-mountains-with-kilometre-relief.md) (`1.5 km` alpine mountains), [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)
     (`apps/atoll` `--source beach` coral lagoon & `1 km` pelagic ocean), [`Plan 0184`](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)
     (buoyancy & shallow-water waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts
