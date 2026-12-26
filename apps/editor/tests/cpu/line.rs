@@ -31,6 +31,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 range: String::new(),
                 needs: None,
                 choices: Vec::new(),
+                meta: String::new(),
             },
             EntryRow {
                 group: "g one".into(),
@@ -41,6 +42,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 range: "0.1 m..4 m".into(),
                 needs: None,
                 choices: Vec::new(),
+                meta: String::new(),
             },
             EntryRow {
                 group: "g two".into(),
@@ -51,6 +53,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 range: String::new(),
                 needs: Some("needs --x".into()),
                 choices: Vec::new(),
+                meta: String::new(),
             },
         ]
     );
@@ -138,4 +141,139 @@ fn entry_parses_optional_pipe_separated_choices() {
         panic!("expected Entry");
     };
     assert!(dash_choices.choices.is_empty());
+    assert!(dash_choices.meta.is_empty());
+}
+
+/// Plan 0073: `entry` lines accept an optional 10th tab field of `[metres]` / `[source]`
+/// metadata without altering `words`, so widget classification (checkboxes, sliders, combos)
+/// stays intact and `settings::draw` renders the metadata cleanly.
+#[test]
+fn entry_parses_optional_tenth_metadata_column_and_keeps_widget_kind() {
+    use svet_editor::ui::settings::{Widget, draw, panels, widget};
+
+    let Line::Entry(flag_check) =
+        parse("entry\tlighting\tlamp\tflip\tlamp on\tF7\t-\t-\t-\t[flag]")
+    else {
+        panic!("expected Entry");
+    };
+    assert_eq!(flag_check.words, "lamp on");
+    assert!(flag_check.choices.is_empty());
+    assert_eq!(flag_check.meta, "[flag]");
+    assert_eq!(widget(&flag_check), Widget::Check { on: true });
+
+    let Line::Entry(with_choices_and_meta) = parse(
+        "entry\tlook\twater reflection\tflip\twater reflection full\t-\t-\t-\toff|sky|coarse|full\t[file]",
+    ) else {
+        panic!("expected Entry");
+    };
+    assert_eq!(with_choices_and_meta.words, "water reflection full");
+    assert_eq!(
+        with_choices_and_meta.choices,
+        ["off", "sky", "coarse", "full"]
+    );
+    assert_eq!(with_choices_and_meta.meta, "[file]");
+    assert_eq!(widget(&with_choices_and_meta), Widget::Cycle);
+
+    let Line::Entry(meters_row) =
+        parse("entry\tbake\tfull-first\tflip\tfull-first 2\t-\t-\t-\t-\t[13 m] [file]")
+    else {
+        panic!("expected Entry");
+    };
+    assert_eq!(meters_row.meta, "[13 m] [file]");
+
+    // Drawing panels with metadata rows completes cleanly in headless egui.
+    let entries = vec![flag_check, with_choices_and_meta, meters_row];
+    let ps = panels(&entries, "");
+    let ctx = egui::Context::default();
+    let mut edit = None;
+    let mut send = Vec::new();
+    let mut full = ctx.run_ui(egui::RawInput::default(), |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
+            for p in &ps {
+                draw(ui, p, &mut edit, &mut send);
+            }
+        });
+    });
+    full.textures_delta.clear();
+    assert!(send.is_empty());
+}
+
+/// Plan 0193 post-window fix: multi-option choice entries (`bloom`, `voxel grain`, etc.) stay
+/// `Widget::Cycle` (`ComboBox` dropdown) even when their current words end in `"off"` or `"on"`,
+/// while purely boolean `on`/`off` toggles remain `Widget::Check`.
+#[test]
+fn multi_option_choices_never_morph_to_checkbox_on_off_or_on() {
+    use svet_editor::ui::settings::{Widget, widget};
+
+    let bloom_choices = vec!["off".into(), "3".into(), "5".into()];
+    for words in ["bloom: off", "bloom: 3", "bloom: 5"] {
+        let row = EntryRow {
+            group: "look".into(),
+            label: "bloom".into(),
+            kind: Kind::Flip,
+            words: words.into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices: bloom_choices.clone(),
+            meta: String::new(),
+        };
+        assert_eq!(
+            widget(&row),
+            Widget::Cycle,
+            "multi-option bloom (`{words}`) must stay a dropdown (Widget::Cycle)"
+        );
+    }
+
+    let grain_choices = vec!["off".into(), "4@8-16px".into(), "8@16-32px".into()];
+    for words in [
+        "voxel grain off",
+        "voxel grain 4@8-16px",
+        "voxel grain 8@16-32px",
+    ] {
+        let row = EntryRow {
+            group: "look".into(),
+            label: "voxel grain".into(),
+            kind: Kind::Flip,
+            words: words.into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices: grain_choices.clone(),
+            meta: String::new(),
+        };
+        assert_eq!(
+            widget(&row),
+            Widget::Cycle,
+            "multi-option voxel grain (`{words}`) must stay a dropdown (Widget::Cycle)"
+        );
+    }
+
+    // Purely boolean choices (`["on", "off"]` / empty choices) still render as checkboxes.
+    for (words, choices, want) in [
+        (
+            "lamp off",
+            vec!["on".into(), "off".into()],
+            Widget::Check { on: false },
+        ),
+        (
+            "lamp on",
+            vec!["off".into(), "on".into()],
+            Widget::Check { on: true },
+        ),
+        ("lamp off", Vec::new(), Widget::Check { on: false }),
+    ] {
+        let row = EntryRow {
+            group: "look".into(),
+            label: "lamp".into(),
+            kind: Kind::Flip,
+            words: words.into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices,
+            meta: String::new(),
+        };
+        assert_eq!(widget(&row), want);
+    }
 }

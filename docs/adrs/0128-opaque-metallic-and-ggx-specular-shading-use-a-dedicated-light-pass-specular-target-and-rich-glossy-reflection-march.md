@@ -1,8 +1,8 @@
 # ADR-0128: Opaque metallic and GGX specular shading use a dedicated light-pass specular target and Rich glossy reflection march
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0173](../plans/0173-opaque-metallic-and-ggx-specular-shading.md)
+> **Related plan(s):** [Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md)
 
 ## Context
 
@@ -44,4 +44,7 @@ Add GGX directly into `direct_out` with `+0 MB` VRAM. Rejected because `temporal
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+**2026-12-26 ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md)):**
+- `LogFile` bumped `LOG_FORMAT` `5 -> 6` (since [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) took format `5` for integer physics material fields), backward-decoding formats `4` and `5` with `metallic == 0.0` and rejecting non-finite or out-of-range (`0.0..=1.0`) format-6 `metallic` values (`-0.0` normalized to `+0.0`).
+- `Profile::Rich`'s reflection-march light variants (`P_LIGHT_RICH*`, `override GLOSSY_REFLECT: bool = true`, driven by `WaterReflection::FullTrace` with `+0` knobs) pre-warm on the background startup worker inside `Frame::prepare_entities` and `Frame::prepare_light_arms` so Frame 0 compiles zero pipelines on the UI thread, and `shade.wgsl::store_cardinal` snaps `axis < 0` entity hits to their dominant cardinal face so indoor metallic and `Rich`-reflected entities sample `bake::Store`.
+- Measured on RTX 3080 Laptop (`1920x1080` output / `960x540` internal, `497c8bc6`, [`docs/plans/logs/0173.md`](../plans/logs/0173.md)): `Floor` `Lighting` `0.697–3.250 ms <= 4.0 ms`, `Floor` `Post` delta `-0.069..+0.009 ms`, `Rich` glossy march `+0.019..+0.611 ms` GPU (`Rich - Floor = +0.025..+1.396 ms <= 6.0 ms`), and `Targets::spec` `+4,147,200 B` (`+4.15 MB` at `540p` internal, `+0 B` material/mirror buffers).

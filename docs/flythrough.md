@@ -102,7 +102,8 @@ pause); movement keys still move, the mouse still looks, and function keys still
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
-`place a light` (`analytic` or `voxel lamp`), `wander` and eye lights, audio mix, structures
+`place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
+variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068) and eye lights, audio mix, structures
 (`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `build in stages`,
 `foundation`, `next stage`, `reveal`, `demolish`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
@@ -236,6 +237,34 @@ Key lighting defaults (run `flythrough --help` for every lighting and light-queu
 - `--watch-shaders [DIR]` hot-reloads edited WGSL modules under `crates/svet-render/src/shaders`
   four times a second; `--materials PATH` hot-reloads colour, roughness, opacity and emission.
 
+### Render settings file (`settings.toml` and `SVET_CONFIG`)
+
+Render settings layer in strict order `profile < file < flags < window` over `svet-render`'s five
+quality profiles (`floor`, `portable`, `performance`, `high`, `rich`, ADR-0055, ADR-0058):
+
+- **`--settings`** prints the resolved config path, effective profile, and one row per
+  `RenderSettings::FIELDS` leaf with its apply class (`live`, `settle`, `rebuild`), `[source]`
+  tag (`[profile]`, `[file]`, `[flag]`, `[window]`), value, and metric `[metres]` distances (for
+  example, `[102 m full, 154 m lod]` on `build.residency` and `[1024 m far limit]` on
+  `build.far_draw` at `Floor`). `inspect/tree.rs` reads the same shared field table.
+- **Per-OS default paths** (windowed interactive runs only):
+  - Linux: `$XDG_CONFIG_HOME/svet-flythrough/settings.toml` (falling back to
+    `$HOME/.config/svet-flythrough/settings.toml`)
+  - Windows: `%APPDATA%\svet-flythrough\settings.toml`
+  - macOS: `$HOME/Library/Application Support/svet-flythrough/settings.toml`
+- **`SVET_CONFIG=<path|none>` and headless/tester isolation:** `--headless`, `--tester`, and
+  `SVET_CONFIG=none` ignore the default disk file so dev-box overrides never leak into headless
+  goldens or tester runs. Setting `SVET_CONFIG=/path/to/file.toml` loads that file explicitly on
+  any run (including `--headless` and `--tester`).
+- **Warnings:** unknown, mistyped or out-of-range TOML keys warn with 1-based `line` numbers on
+  stderr and in the HUD notice, leaving the affected keys at their profile defaults while valid
+  keys in the same file still apply.
+- **`settings save` and `settings reset`:** available under `upscaler` in the `Tab` menu, in
+  `svet-editor`, and via `svet-inspect` (`act\tsettings save`, `act\tsettings reset`). `settings
+  save` atomically writes (`.tmp` + rename) the active profile and only file/window deltas
+  (omitting CLI flags); `settings reset` clears file and window overrides, reapplies the active
+  profile, and removes the saved file.
+
 ## The editor and its protocol
 
 `svet-editor` (`apps/editor`, ADR-0115, ADR-0124, ADR-0125, ADR-0126) wraps the fly-through in one egui
@@ -268,8 +297,8 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins #
   semi-transparent red silhouette. Bare `flythrough` windows render the exact same semi-transparent
   ghosts, wireframe boxes, wall light previews and red carve silhouettes.
 - **Inspector & Hierarchy:** shows every group from `tree` with a search box, `egui::Slider` /
-  `DragValue` numeric controls and `egui::ComboBox` dropdowns (including `clip` selection and
-  `none` exit-placement choices in entity/structure/light pickers; embedded `svet-editor` hides
+  `DragValue` numeric controls and `egui::ComboBox` dropdowns (including `clip` and `variant`
+  selection plus `none` exit-placement choices in entity/structure/light pickers; embedded `svet-editor` hides
   redundant `belt next`/`belt before`/`clip before`/`clip after` rows and auto-exits active
   placement when switching Inspector tabs). The Scene Hierarchy lists live child nodes for placed
   entities, active analytic lights and stamped structures (click to select, double-click or `Focus`
@@ -302,6 +331,12 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins #
   table (`file:line` source locations, `% Parent`, inline `[cp]` and right-click `Copy scope
   name` / `Copy full path` / `Copy location`) on the right, with one-click `Export trace.json`
   (`trace.json` + `tree.txt`). See [profiling.md](profiling.md#the-in-editor-profiler-tab-svet-editor).
+- **Floating Timing HUD:** toggle via `View -> Timing HUD` or the top-right FPS pill / `HUD`
+  chip (off by default, stays visible in `F11` fullscreen when enabled while keeping `F11` pure
+  when hidden, zero cost when hidden, respects the `1 Hz` idle throttle). Displays translucent
+  draggable `GPU time` and `CPU time` cards (double-click header to reset corners) with
+  collapsible `>` stage groups and `120`-frame filled sparklines in every build (no
+  `--features profiler` required). See [profiling.md](profiling.md#floating-timing-hud-svet-editor).
 
 `--inspect [ADDR]` exposes the same UTF-8 tab-separated (`\t`) line protocol on loopback
 (`127.0.0.1:8586` by default) in both `flythrough` and `svet-editor`. Replies start with a verb;

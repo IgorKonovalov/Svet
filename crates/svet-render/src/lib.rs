@@ -61,8 +61,9 @@ pub mod debug {
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{
-        StepHistogram, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f, read_rgba16u,
-        read_rgba32f, read_texels4,
+        StepHistogram, THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap,
+        read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f, read_rgba16u, read_rgba32f,
+        read_texels4,
     };
 }
 

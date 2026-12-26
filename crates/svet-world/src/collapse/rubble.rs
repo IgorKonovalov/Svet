@@ -48,7 +48,10 @@ impl RubbleStage {
     /// first voxel below `z` (exclusive) that is solid once the op's carve is done (a region
     /// voxel is free unless `spare` holds), within `max_depth`; a column with no ground within
     /// reach loses its `h`, and the remainder still carries.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "collapse column accumulator takes snapshot, reader and predicates apart"
+    )]
     pub(super) fn column(
         &mut self,
         snap: &Snapshot,
@@ -80,7 +83,10 @@ impl RubbleStage {
 
     /// Writes each column's share upward from its lowest free voxel, fewer where the free
     /// space (after the carve) runs out, into `compose`; returns the voxels written.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "collapse rubble writer borrows snapshot, compose buffers and tallies apart"
+    )]
     pub(super) fn write<B: Composed>(
         self,
         snap: &Snapshot,

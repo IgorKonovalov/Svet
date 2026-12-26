@@ -127,7 +127,7 @@ pub trait App {
     }
 }
 
-/// Tracks the cursor hold applied to the window so [`Shell`] honours [`App::cursor`] at window
+/// Tracks the cursor hold applied to the window so `Shell` honours [`App::cursor`] at window
 /// creation and immediately after every [`App::window_event`] transition instead of waiting for
 /// the next redraw.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,7 +217,7 @@ pub fn plan_redraw(
     )
 }
 
-/// Focus-aware redraw scheduler used by [`Shell::about_to_wait`] (Plan 0169 Phase 4b).
+/// Focus-aware redraw scheduler used by `Shell::about_to_wait` (Plan 0169 Phase 4b).
 /// While unfocused and unsettled (`!focused && idle_interval.is_none()`) under compositor-paced
 /// modes, schedules a ~30 Hz (`UNFOCUSED_ACTIVE_INTERVAL`) `WaitUntil` fallback instead of
 /// blocking on compositor frame callbacks so loading, streaming and baking finish in the

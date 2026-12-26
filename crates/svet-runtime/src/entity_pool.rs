@@ -4,11 +4,11 @@
 //! ([`sync_models`], [`upload_or_free_stale`]).
 
 use svet_entity::Model;
-use svet_render::{EntityMirror, EntityUploadError, ModelHandle, wgpu};
+use svet_render::{EntityMirror, EntityUploadError, ModelHandle};
 use svet_world::MaterialTable;
 
-/// What the recovery needs of an entity pool: the frame's mirror with its queue
-/// ([`MirrorPool`]), or a game's own pool.
+/// What the recovery needs of an entity pool: the frame's mirror ([`MirrorPool`]), or a game's
+/// own pool.
 pub trait ModelPool {
     /// Uploads `model`'s volumes with `table`'s rows.
     ///
@@ -29,12 +29,17 @@ pub trait ModelPool {
     fn total_bytes(&self) -> u64;
 }
 
-/// The frame's entity mirror and the queue its uploads are written through.
+/// The frame's entity mirror as a [`ModelPool`].
 pub struct MirrorPool<'a> {
     /// The frame's entity mirror (`Frame::entity_mirror_mut`).
     pub mirror: &'a mut EntityMirror,
-    /// The queue the uploads are written through.
-    pub queue: &'a wgpu::Queue,
+}
+
+impl<'a> MirrorPool<'a> {
+    /// Wraps `mirror` as a [`ModelPool`].
+    pub fn new(mirror: &'a mut EntityMirror) -> Self {
+        Self { mirror }
+    }
 }
 
 impl ModelPool for MirrorPool<'_> {

@@ -2,7 +2,7 @@
 
 > **Status:** accepted (owner, 2026-11-12, with its plan)
 > **Date:** 2026-11-12
-> **Related plan(s):** [Plan 0073](../plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
+> **Related plan(s):** [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
 
 ## Context
 
@@ -98,4 +98,4 @@ row costs one line on the menu.
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above.)_
+- **2026-12-26 ([Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) close):** Shipped with three scope refinements over the `2026-11-12` draft: (1) path overrides use `SVET_CONFIG=<path|none>` (`+0` CLI flags per owner decision, `2026-12-25`) alongside Linux (`$XDG_CONFIG_HOME`/`$HOME/.config`), Windows (`%APPDATA%`) and macOS (`$HOME/Library/Application Support`) `svet-flythrough/settings.toml` paths, keeping `--headless` and `--tester` isolated from the default disk file unless `SVET_CONFIG=<path>` is explicit; (2) the 62-row `apps/flythrough/src/settings_file::FIELDS` table joins directly to `apps/flythrough/src/inspect/tree.rs` (emitting metric `[metres]` and `[source]` in an optional 10th `entry` column rendered in `svet-editor`), replacing the withdrawn in-window HUD and tester menu phases (`2026-12-11` amendment after `Plan 0138`; `Plan 0189` decoupled `svet-tester` from `flythrough`); (3) `serde = "=1.0.229"` (visitor-based spanned TOML line numbers without `serde_derive`) and `toml = "=1.1.8"` stay confined to `apps/flythrough` (`0` `crates/*` dependencies).

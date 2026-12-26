@@ -2399,3 +2399,91 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 30
   `600` frames, load `5.0–7.1`):** `copy_us` p50 `16 -> 4 µs` (`-75%`); `far_us` p99 `15.24 -> 9.44 ms`
   (`-38.1%`); `far scroll` `-68.6%` outdoor / `-77.4%` ruins; `far upload` `-35.3%` / `-34.7%`;
   `note columns` `-26.1%` / `-38.7%`; `BakeQueue` step p50 `3.537 -> 2.870 ms` (`-18.9%`).
+
+## Non-uniform per-axis entity part scale and 64-slime reading ([Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB at P0 `1740 MHz`,
+commit `ef90746a`, release with `--features profiler`, `--render 1920x1080 --source showcase --shot hall
+--model apps/flythrough/assets/entities/slime/slime.rig --clip bounce --entities 64 --frames 240
+--profiler-dump`, `64/512` entities, `192/2048` parts, `5/32768 KB` pool, `EntityMirror::bytes() =
+33,849,344 B` `+0 B`, `INSTANCE_WORDS = 32`, exclusive perf lock, 1-minute load `25.56 -> 48.34`, loaded:
+indicative; [`docs/plans/logs/0082.md`](../plans/logs/0082.md)):
+
+| Profile (`1920x1080`, FSR 2 `scale=2`) | `gpu:hit` p50 / p99 (ms) | `gpu:light` p50 / p99 (ms) | `march GPU` p50 / p99 (ms) | `entities: feed` p50 (ms) | `walkers: move` p50 (ms) |
+|---|---:|---:|---:|---:|---:|
+| `Floor` (`960x540 -> 1080p`) | **1.176** / 1.289 | **0.075** / 0.077 | **3.406** / 3.646 (met) | 0.399 | 0.246 |
+| `Rich` (`960x540 -> 1080p`) | **1.249** / 1.322 | **0.082** / 0.084 | **3.725** / 3.897 (met) | 0.252 | 0.151 |
+
+## Entity variants (`ADR-0068`) and 64-spider `base` vs `damaged` ABBA reading ([Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB locked at P0 `1740–1755 MHz`, commit `8bb51df5` / `ec88822b`, release with `--features profiler`, `--headless --adapter RTX --profile floor --source showcase --render 1920x1080 --frames 600 --entities 64 --entities-walk on --model spider.rig --profiler-dump`, 30-frame warmup, 2-pair interleaved ABBA `base-1` / `damaged-1` / `damaged-2` / `base-2`, `EntityMirror::bytes() = 33,849,344 B` `+0 B`, `INSTANCE_WORDS = 32`, exclusive perf lock, 1-minute load `3.80–4.72`, loaded: indicative; [`docs/plans/logs/0085.md`](../plans/logs/0085.md)):
+
+| ABBA mean (`64/64` walking spiders) | `gpu:hit` p50 / p99 (ms) | `gpu:light` p50 (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) |
+|---|---:|---:|---:|---:|
+| `base` (`variant 0`) | **1.574** / 1.952 | **0.075** | **4.303** (met) | 7.250 |
+| `damaged` (`variant 1`: hidden `leg_l2`, `leg_broken` stump, charred remaps) | **1.533** / 1.891 (`-0.041 ms`, `-2.6%`) | **0.075** | **4.254** (`-1.1%`, met) | 7.089 |
+
+## Floating GPU and CPU Timing HUD ([Plan 0186](../plans/done/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md), 2026-12-25)
+
+2-pair interleaved RTX 3080 Laptop ABBA (`off-a1`, `on-b1`, `on-b2`, `off-a2`; ROG Zephyrus G15
+GA503QS, AMD Ryzen 9 5900HS uncapped `2800-3911 MHz` thermal, NVIDIA RTX 3080 Laptop 8 GB P0
+`1740-1755 MHz`, commit `220b082e`, `1920x1080` `Profile::Floor`, `--source ruins --shot lake --frames 300`,
+exclusive perf lock, 1-min load `5.91-10.57`, loaded: indicative; [`docs/plans/logs/0186.md`](../plans/logs/0186.md)):
+
+- **Hidden (`off-a1` / `off-a2`, default):** `0` `editor: timing hud poll` calls, `0` `editor:
+  timing hud ui` calls (`+0.000 ms`), `egui GPU pass` p50 `0.045` / `0.047 ms` (mean `0.046 ms`),
+  `Context::tessellate` `0.151` / `0.160 ms` mean.
+- **Visible & both cards fully expanded (`on-b1` / `on-b2`, batched per-card `Mesh` + cached label
+  `Galley`s, `0` extra `Tessellator::tessellate_path` calls vs unbatched `12,000` calls / `+0.286
+  ms`):**
+  - `editor: timing hud poll`: **`0.005` / `0.005 ms`** p50.
+  - `editor: timing hud ui`: **`0.140` / `0.131 ms`** self p50 (mean `0.136 ms`; inclusive `0.268
+    ms` mean under load `8.35-10.57` at `3.0-3.3 GHz`, scaling to `~0.175 ms` at `4.6 GHz`;
+    `text_layout::layout` `0.079` / `0.084 ms` p50).
+  - `Context::tessellate` delta: **`+0.085 ms`** mean (`+0.020 ms` `tessellate` self + `+0.039 ms`
+    `mesh`, `Tessellator::tessellate_path` `0.000 ms`).
+  - `egui GPU pass` (`gpu:egui` `PassTimer`): `0.050` / `0.054 ms` p50 (mean `0.052 ms`, delta
+    **`+0.006 ms`**, well under `< +0.10 ms` budget).
+  - Frame CPU p50: `21.220` / `22.984 ms` off vs `14.338` / `19.098 ms` on (within streaming noise).
+
+## Profiler timeline viewport replay tap ([Plan 0193](../plans/done/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
+
+2-pair interleaved RTX 3080 Laptop ABBA (`idle-a1`, `rec-b1`, `rec-b2`, `idle-a2`; ROG Zephyrus
+G15 GA503QS, AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB `1410-1740 MHz`, commit `9aa3b4e7`,
+`--source ruins --shot lake --frames 180`, exclusive perf lock, 1-min load `10.9-11.6`, loaded:
+indicative; [`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
+
+- **Idle (`idle-a1` / `idle-a2`):** `0` thumbnail blits (`thumb_tap: None`), `0` `thumb encode` /
+  `thumb drain` / `editor: profiler poll` / `editor: profiler ui` calls, `egui GPU pass` p50
+  `0.048` / `0.068 ms`.
+- **Recording (`rec-b1` / `rec-b2`, `SVET_EDITOR_PROFILER=1`):** `blits 180, mapped 179, dropped 0,
+  blocking 0`, `gpu:thumb` **`0.0061` / `0.0041 ms`** (`< 0.06 ms` met), `thumb encode` p50
+  `0.006` / `0.006 ms`, `thumb drain` p50 `0.028` / `0.025 ms` (combined **`0.031-0.034 ms`**
+  `< 0.10 ms` met), `egui GPU pass` p50 `0.091` / `0.057 ms` (`+0.016 ms` mean vs idle, `+0.021 ms`
+  incl. `gpu:thumb` `< +0.3 ms` met). Post-window upgrade (`c2e4c7ea`) shrank the GPU staging tap
+  from `320x180` (`230.4 KiB`/frame) to `256x144` (`147.5 KiB`/frame, `-36%` staging bandwidth).
+
+## Opaque metallic and GGX specular shading ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), 2026-12-25)
+
+2-pair interleaved ABBA on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1920x1080` output / `960x540` internal, 120 frames +
+30-frame P0 warmup, exclusive perf lock, 1-minute load `2.12–77.87` loaded: indicative, base
+`abacd067` vs Phase 3 tip `497c8bc6`; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):
+
+| scene | profile | base GPU (ms) | tip GPU (ms) | dGPU (ms) | dLight (ms) | dComp (ms) | tip Lighting (ms) | tip Post (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `castle crossing` | Floor | 7.053 | 6.428 | -0.625 | -0.119 | -0.069 | **2.367** (met) | **2.043** (met) |
+| `castle crossing` | Rich | 7.213 | 7.824 | +0.611 | +0.339 | +0.033 | 2.764 | 2.205 |
+| `castle nave` | Floor | 7.204 | 6.847 | -0.357 | -0.032 | -0.029 | **2.030** (met) | **1.893** (met) |
+| `castle nave` | Rich | 7.758 | 7.777 | +0.019 | +0.027 | +0.007 | 2.101 | 1.958 |
+| `castle approach` | Floor | 9.491 | 9.520 | +0.030 | +0.047 | -0.002 | **3.250** (met) | 3.180 (`-0.002` vs base) |
+| `castle approach` | Rich | 10.033 | 10.110 | +0.077 | +0.070 | +0.009 | 3.233 | 3.180 |
+| `showcase hall` | Floor | 3.227 | 3.350 | +0.123 | +0.012 | +0.009 | **0.697** (met) | **1.569** (met) |
+| `showcase hall` | Rich | 3.321 | 3.375 | +0.053 | +0.066 | +0.002 | 0.736 | 1.649 |
+
+`Floor` `Lighting` holds `<= 4.0 ms` across every scene (`0.697–3.250 ms`), `Floor` `Post` delta
+from `spec_in` + key GGX is `-0.069..+0.009 ms` (met on `crossing` `2.043 ms`, `nave` `1.893 ms`,
+`hall` `1.569 ms`; `approach` `3.180 ms` is `-0.002 ms` vs pre-plan `abacd067`), and `Rich` glossy
+reflection march adds `+0.019..+0.611 ms` GPU (`+0.027..+0.339 ms` light pass on metal/floor-heavy
+`crossing`), keeping Rich forms (`Rich - Floor = +0.025..+1.396 ms`) well inside §2's `6.0 ms`
+budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.

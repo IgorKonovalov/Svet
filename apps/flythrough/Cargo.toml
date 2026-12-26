@@ -54,6 +54,9 @@ svet-assets.workspace = true
 svet-entity.workspace = true
 # `--still-at`'s PNGs.
 png.workspace = true
+# User-config `settings.toml` layered over `RenderSettings` profiles (ADR-0058).
+serde.workspace = true
+toml.workspace = true
 pollster = { workspace = true, optional = true }
 profiling.workspace = true
 puffin = { workspace = true, optional = true }

@@ -65,7 +65,7 @@ impl Quat {
 }
 
 impl Quat {
-    /// `v` rotated by this quaternion, through its Q14 matrix ([`Quat::matrix`]'s rounding).
+    /// `v` rotated by this quaternion, through its Q14 matrix (`Quat::matrix`'s rounding).
     pub fn rotate_vector(self, v: [i64; 3]) -> [i64; 3] {
         rotate(&self.matrix(), v)
     }
@@ -264,6 +264,18 @@ pub(crate) fn rotate(m: &Mat3, v: [i64; 3]) -> [i64; 3] {
     [0, 1, 2].map(|r| {
         let s: i128 = (0..3).map(|c| i128::from(m[r][c]) * i128::from(v[c])).sum();
         div_round(s, one) as i64
+    })
+}
+
+/// `m * (s * v) / (16384 * 256)`, rounded half away from zero (ADR-0064). At `s == [256; 3]`
+/// this is bit-identical to [`rotate`].
+pub(crate) fn rotate_scaled(m: &Mat3, s: [u16; 3], v: [i64; 3]) -> [i64; 3] {
+    let one = i128::from(Q14_ONE) * i128::from(crate::pose::SCALE_ONE);
+    [0, 1, 2].map(|r| {
+        let sum: i128 = (0..3)
+            .map(|c| i128::from(m[r][c]) * i128::from(v[c]) * i128::from(s[c]))
+            .sum();
+        div_round(sum, one) as i64
     })
 }
 

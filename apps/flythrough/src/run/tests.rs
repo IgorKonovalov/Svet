@@ -524,3 +524,47 @@ fn the_banner_names_the_missing_light() {
     let f = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.missing_light);
     assert_eq!(f(&[]), Ok(MissingLight::Chain));
 }
+
+/// Starting at `--profile rich` (`WaterReflection::FullTrace`) marks `GfxPlan` to pre-warm
+/// `P_LIGHT_RICH*` inside `build_gfx` on the background start-up worker so Frame 0 never stalls
+/// compiling it on the UI thread (Plan 0173 Phase 5).
+#[test]
+fn profile_rich_prewarms_rich_light_pipeline_in_gfx_plan() {
+    use svet_render::settings::WaterReflection;
+
+    let plan_for = |water_reflection| GfxPlan {
+        format: wgpu::TextureFormat::Bgra8UnormSrgb,
+        output: [1280, 720],
+        internal: [640, 360],
+        scale: RenderScale::default(),
+        kind: UpscalerKind::Off,
+        probe_spacing: 8,
+        lighting: Lighting::default(),
+        mark_colors: svet_render::RenderSettings::default().mark_colors,
+        lod: None,
+        mirror: GpuWorldConfig::new(MirrorWindow::Fixed(svet_world::ChunkExtent::new(
+            [0; 3], [1; 3],
+        ))),
+        focus: None,
+        arms: false,
+        water_reflection,
+        threads: svet_render::ThreadPlan::for_logical(4, None),
+    };
+    assert!(plan_for(WaterReflection::FullTrace).prewarms_rich_light());
+    assert!(!plan_for(WaterReflection::CoarseTrace).prewarms_rich_light());
+    assert!(!plan_for(WaterReflection::Sky).prewarms_rich_light());
+
+    let mut run = bare_run(carved_rock());
+    let floor_args = parse_args_from(argv(&["--profile", "floor"])).unwrap();
+    run.modes = floor_args.start_modes(0.0);
+    assert!(!run.light_rich_at_start());
+
+    let rich_args = parse_args_from(argv(&["--profile", "rich"])).unwrap();
+    run.modes = rich_args.start_modes(0.0);
+    assert!(run.light_rich_at_start());
+
+    let rich_sky =
+        parse_args_from(argv(&["--profile", "rich", "--water-reflection", "sky"])).unwrap();
+    run.modes = rich_sky.start_modes(0.0);
+    assert!(!run.light_rich_at_start());
+}

@@ -12,6 +12,27 @@ use svet_runtime::profiler::{ProfilerFrame, ScopeCategory};
 const ROW_H: f32 = 17.0;
 /// Width of the inline per-row copy-scope-name button in logical points.
 const COPY_BTN_W: f32 = 22.0;
+/// Horizontal spacing between scope table columns in logical points.
+const COL_SPACING: f32 = 2.0;
+
+/// Formats the five right-aligned fixed-width numeric cells (`Total ms`, `Self ms`, `% Frame`,
+/// `Calls`, `Allocs`) for one scope row so digits stay tabular across `0.00..999.99` ms
+/// (Plan 0186).
+pub fn format_scope_numbers(
+    total_ms: f32,
+    self_ms: f32,
+    pct_frame: f32,
+    calls: u32,
+    allocs: Option<u64>,
+) -> [String; 5] {
+    [
+        format!("{total_ms:>6.2}"),
+        format!("{self_ms:>6.2}"),
+        format!("{pct_frame:>5.1}%"),
+        format!("{calls:>5}"),
+        allocs.map_or_else(|| "     -".to_owned(), |c| format!("{c:>6}")),
+    ]
+}
 
 /// Stable scope identifier shared between the mini-timeline and hierarchical scope table.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -614,7 +635,7 @@ fn compute_col_widths(total_w: f32) -> [f32; 6] {
 fn draw_header_row(ui: &mut Ui, widths: &[f32; 6], state: &mut ScopeTableState) {
     let mut clicked: Option<SortColumn> = None;
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 2.0;
+        ui.spacing_mut().item_spacing.x = COL_SPACING;
         for (col, &w) in SortColumn::ALL.iter().zip(widths) {
             let arrow = if state.sort_col == *col {
                 if state.sort_desc { " v" } else { " ^" }
@@ -785,20 +806,24 @@ fn paint_scope_row(
         },
     );
 
-    // Numeric columns packed into one monospace text layout to minimize per-frame shaping cost.
-    let allocs = node
-        .allocs
-        .map_or_else(|| "-".to_owned(), |c| c.to_string());
-    let nums = format!(
-        "{:7.2}  {:7.2}  {:5.1}%  {:>5}  {:>6}",
-        node.total_ms, node.self_ms, node.pct_frame, node.calls, allocs
+    // Paint each fixed-width right-aligned numeric cell against its matching column right edge.
+    let cells = format_scope_numbers(
+        node.total_ms,
+        node.self_ms,
+        node.pct_frame,
+        node.calls,
+        node.allocs,
     );
-    painter.text(
-        egui::pos2(row_rect.max.x - 4.0, cy),
-        egui::Align2::RIGHT_CENTER,
-        nums,
-        font,
-        text_color,
-    );
+    let mut col_x = row_rect.min.x + widths[0] + COL_SPACING;
+    for (cell, &w) in cells.iter().zip(&widths[1..]) {
+        painter.text(
+            egui::pos2(col_x + w - 3.0, cy),
+            egui::Align2::RIGHT_CENTER,
+            cell,
+            font.clone(),
+            text_color,
+        );
+        col_x += w + COL_SPACING;
+    }
     copy_rect
 }
