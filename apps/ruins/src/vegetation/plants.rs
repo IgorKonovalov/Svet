@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use svet_world::fixed::{FIXED_HALF, FIXED_ONE};
 use svet_world::grow::{
-    ConiferSettings, Ellipsoid, Envelope, GrowSettings, NeedlePads, Pipe, Shell, TipBlobs, Tips,
-    Union, WoodDetail, colonize, conifer, rasterize, rasterize_with,
+    Ellipsoid, Envelope, GrowSettings, PineScaffoldSettings, PineTufts, Pipe, Shell, TipBlobs,
+    Tips, Union, WoodDetail, colonize, conifer, rasterize, rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::plant::Item;
@@ -54,48 +54,53 @@ fn footing_item(prefab: Prefab, ax: i32, ay: i32, weight: u16, footing: u8) -> I
     item
 }
 
-/// Grows one stunted Colorado pinyon pine variant (`43-62` voxels tall): wind-bent leaning
-/// `bark` leader, branch collars and open radial bough whorls with flat `pine` needle pads
-/// (`grow_conifer` + `Tips::Pads`, Plan 0188).
+/// Grows one gnarled windswept Colorado pinyon pine variant (`43-62` voxels tall): strongly
+/// leaning sinuous `bark` trunk with low co-dominant fork, bare dead stub, branch collars and
+/// asymmetric wind-sheared ascending limbs carrying compact bristling `pine` needle tufts
+/// (`grow_pine_scaffold` + `Tips::Tufts`, Plan 0188).
 pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ PINYON_SALT ^ variant as u64);
     let h = |k: i32| hash3(s, [k, 0, 0]);
     let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
 
-    let height = (43 + (variant as i32 * 4) + pick(0, 0, 3)) as u32;
-    let crown_start = pick(1, 17, 20) as u32;
-    let base_radius = pick(2, 14, 18) as u32;
-    let lean_mag = pick(3, 4, 8);
+    let height = (39 + (variant as i32 * 4) + pick(0, 0, 3)) as u32;
+    let crown_start = pick(1, 16, 19) as u32;
+    let base_radius = pick(2, 15, 19) as u32;
+    let lean_mag = pick(3, 7, 12);
     let d = dir16(h(4));
-    let leader_lean = [d[0] * lean_mag / 1000, d[1] * lean_mag / 1000];
-    let whorls = (4 + (variant % 2)) as u32;
+    let lean = [d[0] * lean_mag / 1000, d[1] * lean_mag / 1000];
+    let limbs = (7 + (variant % 3)) as u32;
 
-    let cfg = ConiferSettings {
+    let cfg = PineScaffoldSettings {
         root: [0, 0, 0],
         height,
         crown_start,
         base_radius,
-        whorls,
-        branches_per_whorl: (4, 5),
-        droop_q8: 20,
-        upturn_q8: 64,
-        profile_exp_q8: 120,
-        leader_lean,
-        twig_pairs: if variant >= 2 { 2 } else { 1 },
+        limbs,
+        dead_stubs: 1,
+        trunk_crook: 3,
+        lean,
+        wind_bias_q8: 156,
+        base_pitch_q8: 36,
+        top_pitch_q8: 132,
+        profile_exp_q8: 124,
+        forks: 1,
+        fork_leader: true,
+        base_straight: u32::from(TREE_FOOTING) + 2,
         trunk_cap: i64::from(pick(6, 448, 560)),
         pipe_tip: FIXED_HALF,
     };
-    let skel = conifer::grow_conifer(s, cfg);
-    let tips = Tips::Pads(NeedlePads {
+    let skel = conifer::grow_pine_scaffold(s, cfg);
+    let tips = Tips::Tufts(PineTufts {
         seed: s,
-        radius_xy: 4,
-        thickness_z: if variant == 3 { 3 } else { 2 },
-        droop_outer: 1,
-        roughness: 52,
+        radius_xy: 3,
+        thickness_z: 3,
+        roughness: 84,
+        min_z: (crown_start - 1) as i32,
         palette: [rows.pine, rows.pine, rows.pine],
     });
     let detail = WoodDetail {
-        collar_flare_q8: 96,
+        collar_flare_q8: 104,
         collar_span: 3,
         scar_material: None,
         scar_density_q8: 0,

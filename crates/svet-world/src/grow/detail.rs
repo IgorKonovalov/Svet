@@ -1,33 +1,58 @@
-//! Flat/terraced conifer needle-pad sprays ([`NeedlePads`]) and optional wood rasterisation
+//! Conifer foliage sprays ([`NeedlePads`], [`PineTufts`]) and optional wood rasterisation
 //! detail ([`WoodDetail`]: branch-collar junction geometry and exposed outer trunk bark scars /
 //! birch eyes).
 
 use std::collections::VecDeque;
 
 use crate::fixed::{FIXED_ONE, isqrt};
-use crate::hash::{ValueNoise, hash3, mix64};
+use crate::hash::{hash3, mix64};
 use crate::material::{AIR, MaterialId};
 
-use super::{Skeleton, SparseBricks, dot};
+use super::{Skeleton, SparseBricks, dot, voxel_of};
 
 const PAD_NOISE_SALT: u64 = 0x9AD5_0000_0000_0001;
-const PAD_MAT_SALT: u64 = 0x9AD5_0000_0000_0002;
+const PAD_SHADE_SALT: u64 = 0x9AD5_0000_0000_0003;
+const TUFT_NOISE_SALT: u64 = 0x70F7_0000_0000_0001;
+const TUFT_SHADE_SALT: u64 = 0x70F7_0000_0000_0002;
 const SCAR_SALT: u64 = 0x5CA2_0000_0000_0001;
 
-/// Flat/terraced conifer needle-pad sprays stamped at every skeleton tip ([`super::Tips::Pads`]).
+/// Tapered feathery conifer needle sprays stamped along boughs and tips ([`super::Tips::Pads`]).
+///
+/// Upward vertical apical leader tips receive a slender 1-voxel pointed needle spire rather
+/// than a wide horizontal disc. `palette` follows `[mid, sunlit_tip, shaded_underside]`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NeedlePads {
-    /// Seed mixed with each tip's node index for tufted silhouette jitter and shade picks.
+    /// Seed mixed with each node index for feathery silhouette jitter and shade picks.
     pub seed: u64,
     /// Horizontal spray reach, in voxels.
     pub radius_xy: u32,
     /// Flat shelf height, in voxels (`1..=3` typical; `0` counts as `1`).
     pub thickness_z: u32,
-    /// Edge feather drop at the outer rim, in voxels (positive drops down).
+    /// Edge feather drop at the outer rim on horizontal/drooping boughs, in voxels.
     pub droop_outer: i8,
-    /// Deterministic tufted needle silhouette jitter (`0..=255`).
+    /// Deterministic feathery needle silhouette jitter (`0..=255`).
     pub roughness: u8,
-    /// Three-shade leaf rows picked per bough/pad hash.
+    /// Three-shade leaf rows (`[mid, bright_sun_tip, dark_shade_underside]`).
+    pub palette: [MaterialId; 3],
+}
+
+/// Billowing, layered upturned pine-needle tuft clouds stamped at live scaffold tips above
+/// `min_z` ([`super::Tips::Tufts`]): flattish shaded underside with dark shade needles and a
+/// ruffled, bristling upturned top dome in mid/sunlit shades.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PineTufts {
+    /// Seed mixed with each tip's node index for ruffled silhouette jitter and shade picks.
+    pub seed: u64,
+    /// Horizontal tuft cloud radius, in voxels.
+    pub radius_xy: u32,
+    /// Vertical cloud thickness, in voxels (`2..=6` typical; `0` counts as `1`).
+    pub thickness_z: u32,
+    /// Deterministic silhouette & bristling top-tuft roughness (`0..=255`).
+    pub roughness: u8,
+    /// Minimum local z above skeleton root that carries foliage; tips strictly below this stay
+    /// bare dead bark stubs (`i32::MIN` = foliage on all tips).
+    pub min_z: i32,
+    /// Three-shade leaf rows (`[mid, bright_sun_tip, dark_shade_underside]`).
     pub palette: [MaterialId; 3],
 }
 
@@ -47,32 +72,209 @@ pub struct WoodDetail {
     pub seed: u64,
 }
 
-/// One flat/terraced needle pad built for a single skeleton tip.
+/// One foliage pad, spire or tuft built for a single skeleton node.
 pub(super) struct PadStamp {
     pub(super) lo: [i32; 3],
     pub(super) size: [u32; 3],
-    pub(super) material: MaterialId,
-    pub(super) voxels: Vec<[i32; 3]>,
+    pub(super) voxels: Vec<([i32; 3], MaterialId)>,
 }
 
-/// Reusable scratch buffers for [`build_needle_pad`] so building hundreds of conifer needle
-/// pads performs zero per-pad heap allocations.
+/// Reusable scratch buffers for [`build_needle_pad`] and [`build_pine_tuft`] so building
+/// hundreds of conifer sprays performs zero per-stamp scratch allocations.
 #[derive(Default)]
 pub(super) struct PadScratch {
-    raw2d: Vec<bool>,
-    frac2d: Vec<i32>,
-    reach2d: Vec<bool>,
+    col_spans: Vec<(i32, i32, i32, i32, i32)>,
+    col_grid: Vec<(i32, i32, i32, bool)>,
+    reach2: Vec<bool>,
     q2: VecDeque<[i32; 2]>,
-    cols: Vec<(i32, i32, i32)>,
-    col_spans: Vec<(i32, i32, i32, i32)>,
-    grid3: Vec<bool>,
-    reach3: Vec<bool>,
-    q3: VecDeque<[i32; 3]>,
 }
 
-/// Builds a 6-connected flat/terraced needle pad centred on `tip` and oriented along the
-/// incoming branch direction `d` (fixed point). Vertical apical leader tips receive a compact
-/// symmetrical spire tuft so conifer crowns taper cleanly to a point.
+/// Fast deterministic 2D integer bilinear value noise in `[-256, 256]` on cell size `2`.
+fn noise2d_q8(seed: u64, x: i32, y: i32) -> i64 {
+    let cx = x.div_euclid(2);
+    let cy = y.div_euclid(2);
+    let fx = i64::from(x.rem_euclid(2));
+    let fy = i64::from(y.rem_euclid(2));
+    let sample = |gx: i32, gy: i32| -> i64 {
+        let h = hash3(seed, [gx, gy, 0]);
+        ((h & 0x1FF) as i64) - 256
+    };
+    let v00 = sample(cx, cy);
+    let v10 = sample(cx + 1, cy);
+    let v01 = sample(cx, cy + 1);
+    let v11 = sample(cx + 1, cy + 1);
+    let a = v00 + (v10 - v00) * fx / 2;
+    let b = v01 + (v11 - v01) * fx / 2;
+    a + (b - a) * fy / 2
+}
+
+/// Picks a volumetric needle shade from `[mid, bright_sun_tip, dark_shade_underside]` for
+/// local voxel `(x, y, z)` within column span `z_lo..=z_hi`.
+fn pick_needle_shade(
+    shade_seed: u64,
+    w: [i32; 3],
+    z: i32,
+    z_lo: i32,
+    z_hi: i32,
+    outer_q8: i32,
+    palette: [MaterialId; 3],
+) -> MaterialId {
+    let j = (hash3(shade_seed, w) & 7) as i32;
+    if z == z_hi && (outer_q8 >= 112 || j < 4) {
+        palette[1]
+    } else if z == z_lo && z_hi > z_lo && (outer_q8 <= 216 || j < 5) {
+        palette[2]
+    } else if j == 0 {
+        palette[1]
+    } else if j == 7 {
+        palette[2]
+    } else {
+        palette[0]
+    }
+}
+
+/// Builds a slender, 6-connected pointed 1-voxel apical needle spire rooted at `tip`, replacing
+/// any flat top disc on a conifer leader.
+fn build_apical_spire(tip: [i32; 3], tip_index: u32, pads: NeedlePads) -> PadStamp {
+    let s = mix64(pads.seed ^ PAD_NOISE_SALT ^ u64::from(tip_index));
+    let spire_h = (pads.thickness_z.max(1) as i32 + 1).clamp(3, 5);
+    let mut voxels: Vec<([i32; 3], MaterialId)> = Vec::with_capacity(40);
+    let mut push = |dx: i32, dy: i32, dz: i32, mat: MaterialId| {
+        voxels.push(([tip[0] + dx, tip[1] + dy, tip[2] + dz], mat));
+    };
+    // Tapered feathery needle collar wrapping the top 3 voxels of the leader (`z = -3..=0`),
+    // narrowing through a bristled cross (`z = 1`) into a 1x1 sunlit pointed needle tip.
+    for dz in -3..=0 {
+        let base_mat = if dz <= -2 {
+            pads.palette[2]
+        } else {
+            pads.palette[0]
+        };
+        push(0, 0, dz, base_mat);
+        for (k, [dx, dy]) in [[1, 0], [-1, 0], [0, 1], [0, -1]].into_iter().enumerate() {
+            let m = if dz == 0 && ((s >> k) & 1) == 1 {
+                pads.palette[1]
+            } else {
+                base_mat
+            };
+            push(dx, dy, dz, m);
+        }
+        if dz <= -2 {
+            for (k, [dx, dy]) in [[1, 1], [-1, 1], [1, -1], [-1, -1]].into_iter().enumerate() {
+                if ((s >> (16 + k + (dz + 3) as usize * 4)) & 1) == 1 {
+                    push(dx, dy, dz, pads.palette[0]);
+                }
+            }
+        }
+    }
+    push(0, 0, 1, pads.palette[1]);
+    for (k, [dx, dy]) in [[1, 0], [-1, 0], [0, 1], [0, -1]].into_iter().enumerate() {
+        if ((s >> (8 + k)) & 1) == 1 {
+            push(dx, dy, 1, pads.palette[0]);
+        }
+    }
+    for dz in 2..=spire_h {
+        push(0, 0, dz, pads.palette[1]);
+    }
+    let mut w_lo = [i32::MAX; 3];
+    let mut w_hi = [i32::MIN; 3];
+    for &(w, _) in &voxels {
+        for k in 0..3 {
+            w_lo[k] = w_lo[k].min(w[k]);
+            w_hi[k] = w_hi[k].max(w[k]);
+        }
+    }
+    PadStamp {
+        lo: w_lo,
+        size: [0, 1, 2].map(|k| (w_hi[k] - w_lo[k] + 1) as u32),
+        voxels,
+    }
+}
+
+/// Runs an exact 2D vertical-interval-overlap BFS from `[0, 0]` over `sc.col_spans` (`(x, y,
+/// z_lo, z_hi, outer_q8)`), emitting the exact 6-connected 3D voxel component with volumetric
+/// 3-shade `(world_voxel, material)` entries. Since every column is a contiguous Z run, two
+/// 4-adjacent columns are 6-connected in 3D iff their `[z_lo, z_hi]` intervals overlap.
+fn extrude_columns_3d(
+    tip: [i32; 3],
+    shade_seed: u64,
+    palette: [MaterialId; 3],
+    sc: &mut PadScratch,
+) -> PadStamp {
+    let mut b_lo = [0i32; 2];
+    let mut b_hi = [0i32; 2];
+    for &(x, y, _, _, _) in &sc.col_spans {
+        b_lo = [b_lo[0].min(x), b_lo[1].min(y)];
+        b_hi = [b_hi[0].max(x), b_hi[1].max(y)];
+    }
+
+    let sx = (b_hi[0] - b_lo[0] + 1) as usize;
+    let sy = (b_hi[1] - b_lo[1] + 1) as usize;
+    let area = sx * sy;
+    let idx2 = |x: i32, y: i32| (x - b_lo[0]) as usize + sx * (y - b_lo[1]) as usize;
+
+    sc.col_grid.clear();
+    sc.col_grid.resize(area, (0, -1, 0, false));
+    for &(x, y, z_lo, z_hi, outer_q8) in &sc.col_spans {
+        sc.col_grid[idx2(x, y)] = (z_lo, z_hi, outer_q8, true);
+    }
+
+    sc.reach2.clear();
+    sc.reach2.resize(area, false);
+    sc.q2.clear();
+    let origin_i = idx2(0, 0);
+    if sc.col_grid[origin_i].3 {
+        sc.reach2[origin_i] = true;
+        sc.q2.push_back([0, 0]);
+    }
+
+    let uniform_mat = (palette[0] == palette[1] && palette[0] == palette[2]).then_some(palette[0]);
+    let mut voxels = Vec::with_capacity(sc.col_spans.len() * 3);
+    let mut w_lo = [i32::MAX; 3];
+    let mut w_hi = [i32::MIN; 3];
+
+    while let Some([x, y]) = sc.q2.pop_front() {
+        let (z_lo, z_hi, outer_q8, _) = sc.col_grid[idx2(x, y)];
+        let wx = tip[0] + x;
+        let wy = tip[1] + y;
+        w_lo[0] = w_lo[0].min(wx);
+        w_hi[0] = w_hi[0].max(wx);
+        w_lo[1] = w_lo[1].min(wy);
+        w_hi[1] = w_hi[1].max(wy);
+        w_lo[2] = w_lo[2].min(tip[2] + z_lo);
+        w_hi[2] = w_hi[2].max(tip[2] + z_hi);
+        for z in z_lo..=z_hi {
+            let w = [wx, wy, tip[2] + z];
+            let mat = match uniform_mat {
+                Some(m) => m,
+                None => pick_needle_shade(shade_seed, w, z, z_lo, z_hi, outer_q8, palette),
+            };
+            voxels.push((w, mat));
+        }
+        for [nx, ny] in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
+            if (b_lo[0]..=b_hi[0]).contains(&nx) && (b_lo[1]..=b_hi[1]).contains(&ny) {
+                let ni = idx2(nx, ny);
+                if !sc.reach2[ni] {
+                    let (nz_lo, nz_hi, _, present) = sc.col_grid[ni];
+                    if present && z_lo <= nz_hi && nz_lo <= z_hi {
+                        sc.reach2[ni] = true;
+                        sc.q2.push_back([nx, ny]);
+                    }
+                }
+            }
+        }
+    }
+
+    PadStamp {
+        lo: w_lo,
+        size: [0, 1, 2].map(|k| (w_hi[k] - w_lo[k] + 1) as u32),
+        voxels,
+    }
+}
+
+/// Builds a 6-connected feathery tapered conifer needle spray centred on `tip` and oriented
+/// along incoming branch direction `d` (fixed point). Upward vertical apical leader tips
+/// receive a slender 1-voxel pointed needle spire.
 pub(super) fn build_needle_pad(
     tip: [i32; 3],
     d: [i64; 3],
@@ -81,189 +283,359 @@ pub(super) fn build_needle_pad(
     sc: &mut PadScratch,
 ) -> PadStamp {
     let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
-    let apical = len_xy == 0 || d[2].abs() > 2 * len_xy;
-    let base_r = pads.radius_xy.max(1);
-    let r_xy = if apical {
-        (base_r / 2).clamp(1, base_r) as i64
-    } else {
-        i64::from(base_r)
-    };
-    let (ux, uy) = if apical {
-        (FIXED_ONE, 0)
-    } else {
-        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy)
-    };
-    let shift = if apical { 0i32 } else { (r_xy / 4) as i32 };
+    if len_xy == 0 || (d[2] > 0 && d[2] > 2 * len_xy) {
+        return build_apical_spire(tip, tip_index, pads);
+    }
+
+    let r_xy = i64::from(pads.radius_xy.max(1));
+    let ux = d[0] * FIXED_ONE / len_xy;
+    let uy = d[1] * FIXED_ONE / len_xy;
+    let ascending = d[2] * 3 > len_xy;
+    let shift = (r_xy / 4) as i32;
     let cx = (ux * i64::from(shift) / FIXED_ONE) as i32;
     let cy = (uy * i64::from(shift) / FIXED_ONE) as i32;
 
-    let r_along = r_xy;
-    let r_across = if apical {
-        r_xy
+    let r_along_fp = r_xy * FIXED_ONE;
+    let r_across_base = if r_xy <= 1 {
+        1
     } else {
-        (r_xy * 85 / 100).max(1)
+        (r_xy * 82 / 100).max(2)
     };
-    let rough = i128::from(pads.roughness);
-    let max_r = r_xy + (r_xy * i64::from(pads.roughness) / 256) + 2;
-    let half_xy = (max_r + i64::from(shift)) as i32;
-    let dim_xy = (2 * half_xy + 1) as usize;
-    let area2d = dim_xy * dim_xy;
+    let r_across_fp = r_across_base * FIXED_ONE;
+    let rough = i64::from(pads.roughness);
+    let half_xy = (r_xy + (r_xy * rough / 256) + i64::from(shift) + 2) as i32;
+    let noise_seed = mix64(pads.seed ^ PAD_NOISE_SALT ^ u64::from(tip_index));
+    let shade_seed = mix64(pads.seed ^ PAD_SHADE_SALT ^ u64::from(tip_index));
+    let thick = pads.thickness_z.max(1) as i32;
 
-    let cell_log2 = (r_xy as u32).ilog2().saturating_sub(1).clamp(1, 3);
-    let noise = ValueNoise::new(
-        mix64(pads.seed ^ PAD_NOISE_SALT ^ u64::from(tip_index)),
-        cell_log2,
-    );
-    let ra2 = i128::from(r_along * FIXED_ONE).pow(2);
-    let rb2 = i128::from(r_across * FIXED_ONE).pow(2);
-    let prod = ra2 * rb2;
-    let max_lhs = (256 + rough) * prod;
-    let min_lhs = (256 - rough) * prod;
-
-    // 2D organic tufted horizontal footprint, then 4-connected BFS from `(0, 0)`.
-    sc.raw2d.clear();
-    sc.raw2d.resize(area2d, false);
-    sc.frac2d.clear();
-    sc.frac2d.resize(area2d, 0);
-    let idx2 = |x: i32, y: i32| (x + half_xy) as usize + dim_xy * (y + half_xy) as usize;
+    sc.col_spans.clear();
     for dy in -half_xy..=half_xy {
         for dx in -half_xy..=half_xy {
             let rx = i64::from(dx - cx);
             let ry = i64::from(dy - cy);
-            let along = i128::from(rx * ux + ry * uy);
-            let across = i128::from(-rx * uy + ry * ux);
-            let lhs = 256 * (along * along * rb2 + across * across * ra2);
+            let along = rx * ux + ry * uy; // fixed-point along branch
+            let across = -rx * uy + ry * ux; // fixed-point across branch
             let origin = dx == 0 && dy == 0;
-            if !origin && lhs > max_lhs {
+
+            // Taper width smoothly toward the outer leading tip (`along > 0`) so sprays read
+            // as pointed feathery conifer fronds rather than circular discs.
+            let local_across = if along > 0 {
+                let taper = (r_along_fp - along * 62 / 100).max(r_along_fp / 4);
+                (r_across_fp * taper / r_along_fp).max(FIXED_ONE * 3 / 4)
+            } else {
+                r_across_fp
+            };
+            // Normalized squared distance in Q8 (`256` = nominal ellipse rim), exact in `i64`.
+            let na = (along * 16 / r_along_fp.max(1)).clamp(-4096, 4096);
+            let nb = (across * 16 / local_across.max(1)).clamp(-4096, 4096);
+            let dist2_q8 = na * na + nb * nb;
+            if !origin && dist2_q8 > 256 + rough + 32 {
                 continue;
             }
-            let inside = if origin || lhs <= min_lhs {
+            let inside = if origin || dist2_q8 <= (256 - rough).max(0) {
                 true
             } else {
-                let n = (i128::from(noise.sample([dx, dy, 0])) * rough) >> 15;
-                lhs <= (256 + n) * prod
+                let n = noise2d_q8(noise_seed, dx, dy) * rough / 256;
+                dist2_q8 <= 256 + n
             };
-            if inside {
-                let i = idx2(dx, dy);
-                sc.raw2d[i] = true;
-                let ratio2 = (lhs * 256 / prod.max(1)) as u128;
-                sc.frac2d[i] = (isqrt(ratio2) as i32).clamp(0, 256);
+            if !inside {
+                continue;
             }
-        }
-    }
-
-    sc.reach2d.clear();
-    sc.reach2d.resize(area2d, false);
-    sc.q2.clear();
-    sc.q2.push_back([0i32, 0i32]);
-    sc.reach2d[idx2(0, 0)] = true;
-    sc.cols.clear();
-    while let Some([x, y]) = sc.q2.pop_front() {
-        sc.cols.push((x, y, sc.frac2d[idx2(x, y)]));
-        for [nx, ny] in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
-            if nx.abs() <= half_xy && ny.abs() <= half_xy {
-                let ni = idx2(nx, ny);
-                if sc.raw2d[ni] && !sc.reach2d[ni] {
-                    sc.reach2d[ni] = true;
-                    sc.q2.push_back([nx, ny]);
+            let frac = dist2_q8.clamp(0, 256) as i32;
+            let outer_q8 = if along > 0 {
+                (frac + ((along * 96 / r_along_fp.max(1)) as i32)).clamp(0, 256)
+            } else {
+                frac
+            };
+            let drop = if ascending {
+                // Upward apical shoots tilt subtly skyward at their outer leading tip.
+                if along > r_along_fp / 2 && thick >= 2 {
+                    -1
+                } else {
+                    0
                 }
+            } else {
+                (i32::from(pads.droop_outer) * frac) / 256
+            };
+            let col_thick = if frac > 184 && thick > 1 {
+                thick - 1
+            } else {
+                thick
+            };
+            let mut z_hi = (thick - 1) - drop;
+            let mut z_lo = z_hi - (col_thick - 1);
+            if ascending {
+                // Keep upward apical fronds compact (`<= thick + 1` total Z span).
+                z_hi = z_hi.min(thick);
+                z_lo = z_lo.max(0);
             }
+            if origin {
+                z_lo = z_lo.min(0);
+                z_hi = z_hi.max(0);
+            }
+            sc.col_spans.push((dx, dy, z_lo, z_hi, outer_q8));
         }
     }
 
-    extrude_pad_3d(tip, apical, tip_index, pads, sc)
+    extrude_columns_3d(tip, shade_seed, pads.palette, sc)
 }
 
-/// Extrudes the 4-connected 2D footprint in `sc.cols` into a flat/terraced 6-connected 3D
-/// needle pad rooted at `tip`.
-fn extrude_pad_3d(
+/// Builds a 6-connected billowing upturned pine-needle tuft cloud centred over `tip` (flattish
+/// shaded underside, ruffled spiky upturned top dome in mid/sunlit needle shades).
+pub(super) fn build_pine_tuft(
     tip: [i32; 3],
-    apical: bool,
+    d: [i64; 3],
     tip_index: u32,
-    pads: NeedlePads,
+    tufts: PineTufts,
     sc: &mut PadScratch,
 ) -> PadStamp {
-    let thick = pads.thickness_z.max(1) as i32;
-    let mut b_lo = [0i32; 3];
-    let mut b_hi = [0i32; 3];
+    let len_xy = isqrt((i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2)) as u128) as i64;
+    let (ux, uy) = if len_xy == 0 {
+        (FIXED_ONE, 0)
+    } else {
+        (d[0] * FIXED_ONE / len_xy, d[1] * FIXED_ONE / len_xy)
+    };
+
+    let r_xy = i64::from(tufts.radius_xy.max(1));
+    let r_along_fp = r_xy * FIXED_ONE;
+    let r_across_fp = (r_xy * 88 / 100).max(1) * FIXED_ONE;
+    let rough = i64::from(tufts.roughness);
+    let half_xy = (r_xy + (r_xy * rough / 256) + 2) as i32;
+    let noise_seed = mix64(tufts.seed ^ TUFT_NOISE_SALT ^ u64::from(tip_index));
+    let shade_seed = mix64(tufts.seed ^ TUFT_SHADE_SALT ^ u64::from(tip_index));
+    let thick = tufts.thickness_z.max(1) as i32;
+
     sc.col_spans.clear();
-    for &(x, y, frac) in &sc.cols {
-        let drop = if apical {
-            0
-        } else {
-            (i32::from(pads.droop_outer) * frac) / 256
-        };
-        let col_thick = if frac > 196 && thick > 1 {
-            thick - 1
-        } else {
-            thick
-        };
-        let mut z_hi = (thick - 1) - drop;
-        let mut z_lo = z_hi - (col_thick - 1);
-        if x == 0 && y == 0 {
-            z_lo = z_lo.min(0);
-            z_hi = z_hi.max(0);
+    for dy in -half_xy..=half_xy {
+        for dx in -half_xy..=half_xy {
+            let rx = i64::from(dx);
+            let ry = i64::from(dy);
+            let along = rx * ux + ry * uy;
+            let across = -rx * uy + ry * ux;
+            let origin = dx == 0 && dy == 0;
+
+            let na = (along * 16 / r_along_fp.max(1)).clamp(-4096, 4096);
+            let nb = (across * 16 / r_across_fp.max(1)).clamp(-4096, 4096);
+            let dist2_q8 = na * na + nb * nb;
+            if !origin && dist2_q8 > 256 + rough + 32 {
+                continue;
+            }
+            let inside = if origin || dist2_q8 <= (256 - rough).max(0) {
+                true
+            } else {
+                let n = noise2d_q8(noise_seed, dx, dy) * rough / 256;
+                dist2_q8 <= 256 + n
+            };
+            if !inside {
+                continue;
+            }
+
+            let frac = dist2_q8.clamp(0, 256) as i32;
+            // Flattish bottom perched gently on upturned twigs (`0` at core, `+1` at rim).
+            let mut z_lo = if frac > 176 && thick >= 3 { 1 } else { 0 };
+            // Billowing domed top with spiky bristling upturned pine-needle shoot bumps.
+            let dome = ((thick - 1) * (256 - frac * 176 / 256) / 256).max(0);
+            let h_top = hash3(shade_seed, [tip[0] + dx, tip[1] + dy, tip[2]]);
+            let bristle = if thick >= 2 && frac < 208 {
+                let b = (h_top & 7) as i32;
+                if b < 2 {
+                    1
+                } else if b == 7 && dome > z_lo {
+                    -1
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
+            let mut z_hi = (z_lo + dome + bristle).clamp(z_lo, thick);
+            if origin {
+                z_lo = z_lo.min(0);
+                z_hi = z_hi.max(0);
+            }
+            let outer_q8 = (frac + if z_hi >= thick - 1 { 64 } else { 0 }).clamp(0, 256);
+            sc.col_spans.push((dx, dy, z_lo, z_hi, outer_q8));
         }
-        b_lo = [b_lo[0].min(x), b_lo[1].min(y), b_lo[2].min(z_lo)];
-        b_hi = [b_hi[0].max(x), b_hi[1].max(y), b_hi[2].max(z_hi)];
-        sc.col_spans.push((x, y, z_lo, z_hi));
     }
 
-    let sz = [0, 1, 2].map(|k| (b_hi[k] - b_lo[k] + 1) as usize);
-    let vol3 = sz[0] * sz[1] * sz[2];
-    let idx3 = |x: i32, y: i32, z: i32| {
-        (x - b_lo[0]) as usize + sz[0] * ((y - b_lo[1]) as usize + sz[1] * (z - b_lo[2]) as usize)
-    };
-    sc.grid3.clear();
-    sc.grid3.resize(vol3, false);
-    for &(x, y, z_lo, z_hi) in &sc.col_spans {
-        for z in z_lo..=z_hi {
-            sc.grid3[idx3(x, y, z)] = true;
+    extrude_columns_3d(tip, shade_seed, tufts.palette, sc)
+}
+
+/// Identifies the monopodial leader chain from the root (`0`) up to the highest-Z node so
+/// continuous bough-coat foliage stamps clothe primary/secondary boughs without wrapping the
+/// bare lower trunk.
+pub(super) fn leader_nodes(skel: &Skeleton) -> Vec<bool> {
+    let mut is_leader = vec![false; skel.nodes.len()];
+    if skel.nodes.is_empty() {
+        return is_leader;
+    }
+    let apex = skel
+        .nodes
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, n)| n.pos.0[2])
+        .map_or(0, |(i, _)| i);
+    let mut cur = Some(apex as u32);
+    while let Some(i) = cur {
+        is_leader[i as usize] = true;
+        cur = skel.nodes[i as usize].parent;
+    }
+    is_leader
+}
+
+/// Stamps tapered feathery [`NeedlePads`] across a conifer skeleton: full sprays on every tip
+/// (with pointed 1-voxel spires on vertical apical leader tips) plus continuous bough-coat
+/// sprays along intermediate non-leader bough segments so boughs read as lush feathery fronds
+/// rather than bare sticks with detached tip discs.
+pub(super) fn stamp_needle_pads(
+    skel: &Skeleton,
+    kids: &[u32],
+    pads: NeedlePads,
+    out: &mut Vec<PadStamp>,
+) {
+    let mut sc = PadScratch::default();
+    let is_leader = leader_nodes(skel);
+    let root_r = skel
+        .nodes
+        .first()
+        .map_or(FIXED_ONE, |n| n.radius.max(FIXED_ONE));
+    let multi_node = skel.nodes.len() > 2;
+
+    for (i, (node, &k)) in skel.nodes.iter().zip(kids).enumerate() {
+        let Some(p) = node.parent else {
+            continue;
+        };
+        let parent = &skel.nodes[p as usize];
+        let d = [0, 1, 2].map(|j| node.pos.0[j] - parent.pos.0[j]);
+        if k == 0 {
+            out.push(build_needle_pad(
+                voxel_of(node.pos),
+                d,
+                i as u32,
+                pads,
+                &mut sc,
+            ));
+            continue;
+        }
+        if !multi_node || is_leader[i] {
+            continue;
+        }
+        // Intermediate non-leader bough segment: clothe continuously with slightly narrower
+        // feathery sprays from inner-mid bough to the tip so no bare flagpole segments show.
+        let coat_r = if is_leader[p as usize] {
+            // Segment 1 right off the trunk: clothe mid/upper boughs close to the trunk while
+            // letting thick lowest bough collars remain subtly shadowed inside the skirt.
+            if node.radius * 3 <= root_r * 2 {
+                (pads.radius_xy * 2 / 3).max(2)
+            } else {
+                continue;
+            }
+        } else {
+            (pads.radius_xy * 4 / 5).max(2)
+        };
+        let coat_pads = NeedlePads {
+            radius_xy: coat_r,
+            ..pads
+        };
+        out.push(build_needle_pad(
+            voxel_of(node.pos),
+            d,
+            (i as u32).wrapping_mul(2) ^ 0x1000,
+            coat_pads,
+            &mut sc,
+        ));
+        // Fill midpoints of longer bough segments (`>= 5` voxels) so there are zero bare gaps.
+        let seg_xy2 = i128::from(d[0]).pow(2) + i128::from(d[1]).pow(2);
+        if !is_leader[p as usize] && seg_xy2 >= i128::from(5 * FIXED_ONE).pow(2) {
+            let mid = [0, 1, 2].map(|j| (parent.pos.0[j] + node.pos.0[j]) / 2);
+            let mid_vox = mid.map(|c| c.div_euclid(FIXED_ONE) as i32);
+            out.push(build_needle_pad(
+                mid_vox,
+                d,
+                (i as u32).wrapping_mul(2) ^ 0x2001,
+                coat_pads,
+                &mut sc,
+            ));
         }
     }
-    sc.reach3.clear();
-    sc.reach3.resize(vol3, false);
-    sc.q3.clear();
-    sc.q3.push_back([0i32, 0, 0]);
-    sc.reach3[idx3(0, 0, 0)] = true;
-    let mut voxels = Vec::with_capacity(sc.cols.len() * thick as usize);
-    let mut w_lo = [i32::MAX; 3];
-    let mut w_hi = [i32::MIN; 3];
-    while let Some([x, y, z]) = sc.q3.pop_front() {
-        let w = [tip[0] + x, tip[1] + y, tip[2] + z];
-        for k in 0..3 {
-            w_lo[k] = w_lo[k].min(w[k]);
-            w_hi[k] = w_hi[k].max(w[k]);
+}
+
+/// Stamps billowing [`PineTufts`] at live scaffold tips and outer sub-limb nodes strictly at
+/// or above `root_z + tufts.min_z`. Inner limbs emerging directly from the trunk stay exposed
+/// crooked bark (like mature Ponderosa / Scots / bristlecone pines), while outer sub-limbs and
+/// candelabra tips carry lush overlapping billowing needle clouds, leaving lower dead stubs
+/// strictly bare bark.
+pub(super) fn stamp_pine_tufts(
+    skel: &Skeleton,
+    kids: &[u32],
+    tufts: PineTufts,
+    out: &mut Vec<PadStamp>,
+) {
+    let mut sc = PadScratch::default();
+    let root_z = skel.nodes.first().map_or(0, |n| voxel_of(n.pos)[2]);
+    let min_world_z = root_z.saturating_add(tufts.min_z);
+    let is_trunk = trunk_nodes(skel);
+    let is_leader = leader_nodes(skel);
+    let max_z = skel
+        .nodes
+        .iter()
+        .map(|n| voxel_of(n.pos)[2])
+        .max()
+        .unwrap_or(root_z);
+    let upper_veil_z = min_world_z + (max_z - min_world_z).max(0) * 45 / 100;
+    let r_xy = i64::from(tufts.radius_xy.max(1));
+    let coat_min_d2 = i128::from((r_xy * 3 / 4).max(3) * FIXED_ONE).pow(2);
+    let mid_min_d2 = i128::from((r_xy * 2).max(8) * FIXED_ONE).pow(2);
+
+    for (i, (node, &k)) in skel.nodes.iter().zip(kids).enumerate() {
+        let Some(p) = node.parent else {
+            continue;
+        };
+        let tip = voxel_of(node.pos);
+        if tip[2] < min_world_z {
+            continue;
         }
-        voxels.push(w);
-        for [nx, ny, nz] in [
-            [x + 1, y, z],
-            [x - 1, y, z],
-            [x, y + 1, z],
-            [x, y - 1, z],
-            [x, y, z + 1],
-            [x, y, z - 1],
-        ] {
-            if (b_lo[0]..=b_hi[0]).contains(&nx)
-                && (b_lo[1]..=b_hi[1]).contains(&ny)
-                && (b_lo[2]..=b_hi[2]).contains(&nz)
-            {
-                let ni = idx3(nx, ny, nz);
-                if sc.grid3[ni] && !sc.reach3[ni] {
-                    sc.reach3[ni] = true;
-                    sc.q3.push_back([nx, ny, nz]);
-                }
+        let parent = &skel.nodes[p as usize];
+        let d = [0, 1, 2].map(|j| node.pos.0[j] - parent.pos.0[j]);
+        if k == 0 {
+            out.push(build_pine_tuft(tip, d, i as u32, tufts, &mut sc));
+            continue;
+        }
+        // Keep the main trunk and lower-crown inner scaffold elbows bare crooked bark so warm
+        // sunlit bark limbs weave visibly into the lower crown; in the upper 55% of the live
+        // crown, also veil inner limb junctions with billowing foliage clouds (`ref-2`/`ref-3`).
+        let p_trunk = is_trunk[p as usize] || is_leader[p as usize];
+        if is_trunk[i] || is_leader[i] || (p_trunk && tip[2] < upper_veil_z) {
+            continue;
+        }
+        let seg_d2 = dot(d, d);
+        if seg_d2 < coat_min_d2 {
+            continue;
+        }
+        let coat_tufts = PineTufts {
+            radius_xy: (tufts.radius_xy * 5 / 6).max(2),
+            ..tufts
+        };
+        out.push(build_pine_tuft(
+            tip,
+            d,
+            (i as u32).wrapping_mul(2) ^ 0x3000,
+            coat_tufts,
+            &mut sc,
+        ));
+        if seg_d2 >= mid_min_d2 {
+            let mid = [0, 1, 2].map(|j| (parent.pos.0[j] + node.pos.0[j]) / 2);
+            let mid_vox = mid.map(|c| c.div_euclid(FIXED_ONE) as i32);
+            if mid_vox[2] >= min_world_z {
+                out.push(build_pine_tuft(
+                    mid_vox,
+                    d,
+                    (i as u32).wrapping_mul(2) ^ 0x4001,
+                    coat_tufts,
+                    &mut sc,
+                ));
             }
         }
-    }
-
-    let mat = pads.palette
-        [(hash3(mix64(pads.seed ^ PAD_MAT_SALT), [tip_index as i32, 0, 0]) % 3) as usize];
-    PadStamp {
-        lo: w_lo,
-        size: [0, 1, 2].map(|k| (w_hi[k] - w_lo[k] + 1) as u32),
-        material: mat,
-        voxels,
     }
 }
 
