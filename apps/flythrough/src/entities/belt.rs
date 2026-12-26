@@ -7,7 +7,7 @@
 //! surface body's on the face it hits, [`Stand::Surface`]). A slot holds an entity or a
 //! structure ([`Item`]); a structure's box stands by [`stand_box`].
 
-use svet_render::hud::{HudBorder, HudBox, HudColor, HudFill, HudTile};
+use svet_render::hud::{BORDER_LEFT, BORDER_RIGHT, HudBorder, HudBox, HudColor, HudFill, HudTile};
 
 use super::library::WALKER_NAME;
 use crate::hud::Modes;
@@ -606,13 +606,13 @@ fn belt_pill_style(m: &Modes, mode: BeltVisualMode) -> (String, HudColor, HudFil
     let belt = &m.walkers.belt;
     match mode {
         BeltVisualMode::SculptHolstered => (
-            " SCULPT | LMB Carve  RMB Fill  1-9 Belt  B Palette  Tab Menu ".to_owned(),
+            "  SCULPT | LMB Carve  RMB Fill  1-9 Belt  B Palette  Tab Menu  ".to_owned(),
             HudColor::Slate,
             HudFill::Slate,
             false,
         ),
         BeltVisualMode::PaletteAssign => (
-            " FILLING BELT | Drag card or click slot 1-9 | Hover + 1-9 ".to_owned(),
+            "  FILLING BELT | Drag card or click slot 1-9 | Hover + 1-9  ".to_owned(),
             HudColor::Cyan,
             HudFill::Cyan,
             false,
@@ -621,7 +621,7 @@ fn belt_pill_style(m: &Modes, mode: BeltVisualMode) -> (String, HudColor, HudFil
             let (label, refusal) = active_pill_info(m);
             match refusal {
                 Some(why) => (
-                    format!(" CANNOT PLACE: {why} "),
+                    format!("  CANNOT PLACE: {why}  "),
                     HudColor::Red,
                     HudFill::Red,
                     true,
@@ -640,7 +640,7 @@ fn belt_pill_style(m: &Modes, mode: BeltVisualMode) -> (String, HudColor, HudFil
                         _ => "LMB/E Place  RMB/Esc Holster  R Turn",
                     };
                     (
-                        format!(" PLACING: {label}{free_tag} | {hint} "),
+                        format!("  PLACING: {label}{free_tag} | {hint}  "),
                         HudColor::Amber,
                         HudFill::Amber,
                         false,
@@ -770,7 +770,11 @@ pub fn append_belt_mode(
             rows: 1,
         };
         paint.fills.push((pill_box, pill_fill));
-        paint.borders.push(HudBorder::frame(pill_box, pill_color));
+        paint.borders.push(HudBorder {
+            box_: pill_box,
+            color: pill_color,
+            edges: BORDER_LEFT | BORDER_RIGHT,
+        });
     }
 
     push_row(text, colors, "", HudColor::White);
@@ -787,7 +791,7 @@ pub fn append_belt_mode(
         for s in 0..SLOTS {
             let start = row.len();
             match r {
-                0 => {
+                1 => {
                     row.push(' ');
                     row.push(char::from(b'1' + s as u8));
                     if let Some(item) = belt.slots[s] {

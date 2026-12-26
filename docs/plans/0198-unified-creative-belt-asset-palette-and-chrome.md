@@ -138,8 +138,8 @@ pub enum BeltVisualMode {
 | 2: Pointer-driven Unified Asset Palette with drag-and-drop | dev | done (2026-12-26) |
 | 3: Free-Fly `Tab` Settings Drawer & lavapipe HUD goldens | dev | done (2026-12-26) |
 | 4: Protocol-driven 9-slot visual belt & drag-and-drop in `svet-editor` | dev | done (2026-12-26) |
-| 5: Owner Linux window check in `flythrough` and `svet-editor` | human | not started |
-| 6: Post-window polish, golden check & RTX 3080 budget reading | dev | not started |
+| 5: Owner Linux window check in `flythrough` and `svet-editor` | human | done (2026-12-26) |
+| 6: Post-window polish, golden check & RTX 3080 budget reading | dev | done (2026-12-26) |
 
 ### Notes
 
@@ -147,12 +147,14 @@ pub enum BeltVisualMode {
 - Phase 2: added `apps/flythrough/src/hud/menu/palette.rs` for the `Cursor::Free` Unified Asset Palette (`B` / `` ` ``) replacing `PageId::Entities` and `PageId::Structures`; kept `ACTIONS` labels `"choose an entity"` and `"choose a structure"` for `svet-inspect`/`svet-editor` compatibility; removed `KeyCode::KeyB` from `FORMER_KEYS` in `run/menu_tests.rs` and updated `tests/cpu/menu.rs` `MouseLook` route assertion to paused-while-open.
 - Phase 3: added `apps/flythrough/src/hud/menu/drawer.rs` for the left-docked `56`-col `Tab` Settings Drawer (leaving right `30%` live 3D viewport visible at `>= 1280x720`), consolidated Plan 0198's 5 `640x360` (`80x45`-cell) lavapipe goldens (`menu.png`, `belt_holstered.png`, `belt.png`, `chooser.png`, `structures.png`) into `plan_0198_belt_palette_and_settings_drawer_goldens` sharing one marched background, and visually verified every blessed golden PNG.
 - Phase 4: added game-agnostic `belt` / `belt\tassign` / `belt\tselect` / `belt\tpick` verbs to `svet_runtime::inspect::Host` + `Session` and `InspectApp::tile_rgba`, added `apps/editor/src/ui/belt.rs` replacing `Chrome::draw_placement_bar` with the persistent 9-slot `egui` thumbnail belt + contextual Amber strip above it, wired `Project` drag-and-drop and quick-`MMB` (`< 180 ms`, `< 4 px`) eyedropper pick, and verified `the_editors_source_names_no_entry` + `ci-cheap.mjs` `22/22`.
+- Phase 5 (human, 2026-12-26): owner verified both apps in Linux windows — Run 6 (`flythrough`): overall design praised, flagged misaligned right-pane text in the `Tab` settings drawer and cramped border-to-text padding on buttons/cards in the `B` asset palette (both fixed in Phase 6); Run 7 (`svet-editor`): "all seems to be good!" (emissive entity surface lighting parked in `docs/backlog/entities.md`).
+- Phase 6: polished `Tab` settings drawer alignment (`<= 56` cols, mandatory 2-space gutter `cols 38..40`, right-aligned controls/pills/reasons flush to col `54`, symmetric `[ ON ]`/`[ OFF ]`/`[ Run ]`/` [X] `, inner border breathing padding), upgraded Asset Palette tabs/search/inspector buttons to 3-row padded boxes and cards to `3x3` `17x8` padded cards with `CARD_GAP_Y = 1`, updated belt pill (`BORDER_LEFT | BORDER_RIGHT`) & card digits (`r = 1`), verified 1080p stills (`live/stills/p6-{drawer,palette}-entities-1080p.png`) and unblessed lavapipe `gpu_hud_golden` (`5/5`, `0` differing bytes), `gpu_hud` (`11/11`), `gpu_editor` (`5/5`), and recorded 2-pair RTX 3080 Laptop ABBA (`gpu:hud 0.0512 ms`, `egui GPU 0.042 ms`, `frame CPU +0.061..+0.239 ms`) in `docs/nfr.md` and `docs/nfr/02-frame-budget.md`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_app::Input::{cursor_pos, set_cursor_pos}`, `svet_render::hud::{HudColor, HudPaint, DragSprite, MAX_TILES}`, `svet_runtime::inspect::Host` `belt` verbs, `svet_editor::inspect_app::InspectApp` tile query
-- **Budget readings:** `docs/nfr.md` §2 RTX 3080 Laptop ABBA (`gpu:hud` ms in `flythrough`, `gpu:egui` & CPU ms in `svet-editor` on `ruins` Floor `1920x1080`) and §3 `+512 KiB` HUD atlas VRAM
+- **Budget readings:** RTX 3080 Laptop 2-pair ABBA (`ruins lake` Floor `1920x1080`, exclusive perf lock, loaded: indicative) — `flythrough` `gpu:hud` **`0.0512 ms`** (`< 0.10 ms` met, `0` steady-frame allocs), `svet-editor` `egui GPU` **`0.042 ms`** p50 (`p99 0.052–0.053 ms`, `< +0.3 ms` met), `frame CPU` `+0.061..+0.239 ms` (within `+0.3–1.0 ms`), `0` duplicate icon uploads; §3 `+512 KiB` HUD atlas VRAM (`1,024 KiB` total for `MAX_TILES = 64`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Outstanding `human` phases:** none (Phase 5 done 2026-12-26)
 
 ## Followups

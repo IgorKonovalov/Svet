@@ -481,7 +481,7 @@ fn build_palette_overlay(
 /// Plan 0198 Phase 3 lavapipe goldens at `640 x 360` (`80 x 45` cells at scale 1, matching
 /// `1280 x 720` scale 2 cell-for-cell):
 /// - `menu.png`: left-docked `56`-col `Tab` settings drawer (`Lighting` tab with `[ ON ]` /
-///   `[OFF ]` pills, collapsed `[+] Diagnostics`, leaving right `30%` live 3D scene untouched)
+///   `[ OFF ]` pills, collapsed `[+] Diagnostics`, leaving right `30%` live 3D scene untouched)
 /// - `belt_holstered.png`: 9-slot pixel-card belt in Slate `SCULPT` holstered state
 /// - `belt.png`: 9-slot pixel-card belt in Amber `PLACING` armed state + action pill
 /// - `chooser.png`: Unified Asset Palette (`All` tab) + Cyan `FILLING BELT` belt + `DragSprite`

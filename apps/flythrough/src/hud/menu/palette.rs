@@ -16,12 +16,13 @@ pub const DOUBLE_CLICK_MS: f64 = 400.0;
 
 /// Grid columns and rows of cards displayed simultaneously in the palette's left grid.
 pub const GRID_CARD_COLS: usize = 3;
-pub const GRID_CARD_ROWS: usize = 4;
+pub const GRID_CARD_ROWS: usize = 3;
 pub const CARD_W: u32 = 17;
-pub const CARD_H: u32 = 6;
+pub const CARD_H: u32 = 8;
 pub const CARD_GAP_X: u32 = 1;
+pub const CARD_GAP_Y: u32 = 1;
 pub const GRID_ORIGIN_COL: u32 = 3;
-pub const GRID_ORIGIN_ROW: u32 = 5;
+pub const GRID_ORIGIN_ROW: u32 = 6;
 
 /// Category filter tabs of the Unified Asset Palette.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,31 +52,33 @@ impl PaletteTab {
     }
 
     /// Cell box of this tab pill inside the 80-col palette panel (relative to panel origin).
+    /// Three rows tall so the label sits on the middle row with a full empty cell above and
+    /// below the pixel border.
     pub const fn box_(self) -> HudBox {
         match self {
             Self::All => HudBox {
                 col: 3,
                 row: 2,
                 cols: 7,
-                rows: 1,
+                rows: 3,
             },
             Self::Entities => HudBox {
                 col: 11,
                 row: 2,
                 cols: 12,
-                rows: 1,
+                rows: 3,
             },
             Self::Structures => HudBox {
                 col: 24,
                 row: 2,
                 cols: 14,
-                rows: 1,
+                rows: 3,
             },
             Self::LightsProps => HudBox {
                 col: 39,
                 row: 2,
                 cols: 18,
-                rows: 1,
+                rows: 3,
             },
         }
     }
@@ -158,18 +161,18 @@ impl PaletteState {
     }
 }
 
-/// Cell box of the palette search field (panel-relative).
+/// Cell box of the palette search field (panel-relative, 3 rows tall for clean border padding).
 pub const SEARCH_BOX: HudBox = HudBox {
     col: 58,
     row: 2,
-    cols: 20,
-    rows: 1,
+    cols: 19,
+    rows: 3,
 };
 
 /// Cell box of the inspector's `[ Place ]` primary button (panel-relative).
 pub const PLACE_BTN_BOX: HudBox = HudBox {
-    col: 59,
-    row: 26,
+    col: 58,
+    row: 29,
     cols: 18,
     rows: 3,
 };
@@ -178,30 +181,31 @@ pub const PLACE_BTN_BOX: HudBox = HudBox {
 pub const fn card_box(grid_col: usize, grid_row: usize) -> HudBox {
     HudBox {
         col: GRID_ORIGIN_COL + grid_col as u32 * (CARD_W + CARD_GAP_X),
-        row: GRID_ORIGIN_ROW + grid_row as u32 * CARD_H,
+        row: GRID_ORIGIN_ROW + grid_row as u32 * (CARD_H + CARD_GAP_Y),
         cols: CARD_W,
         rows: CARD_H,
     }
 }
 
-/// Contextual option buttons shown in the inspector pane for `item` (panel-relative boxes).
+/// Contextual option buttons shown in the inspector pane for `item` (panel-relative boxes,
+/// 3 rows tall so labels never touch top or bottom borders).
 pub fn option_buttons(item: Item) -> Vec<(PaletteOption, HudBox)> {
     let row = |r: u32| HudBox {
         col: 58,
         row: r,
-        cols: 20,
-        rows: 1,
+        cols: 18,
+        rows: 3,
     };
     match item {
         Item::Entity(_) => vec![
             (PaletteOption::Clip, row(16)),
-            (PaletteOption::Variant, row(18)),
+            (PaletteOption::Variant, row(20)),
         ],
         Item::Structure(_) => vec![
             (PaletteOption::PlaceAs, row(16)),
-            (PaletteOption::Scale, row(18)),
-            (PaletteOption::Snap, row(20)),
-            (PaletteOption::ClearBox, row(22)),
+            (PaletteOption::Scale, row(19)),
+            (PaletteOption::Snap, row(22)),
+            (PaletteOption::ClearBox, row(25)),
         ],
         Item::Light(_) => vec![(PaletteOption::LightColor, row(16))],
         Item::Prop(_) => Vec::new(),
@@ -291,8 +295,9 @@ fn write_palette_header(
                 HudColor::Slate
             },
         ));
-        let label = format!(" {} ", tab.name());
-        put_str(grid, b.row as usize, b.col as usize + 1, &label);
+        let name = tab.name();
+        let pad = (b.cols as usize).saturating_sub(name.len()) / 2;
+        put_str(grid, (b.row + 1) as usize, b.col as usize + pad, name);
     }
     paint.fills.push((
         SEARCH_BOX,
@@ -317,7 +322,7 @@ fn write_palette_header(
             "/ Search...".to_owned()
         }
     } else {
-        let max_len = (SEARCH_BOX.cols as usize).saturating_sub(4);
+        let max_len = (SEARCH_BOX.cols as usize).saturating_sub(6);
         let tail = if filter.len() > max_len {
             &filter[filter.len() - max_len..]
         } else {
@@ -327,8 +332,8 @@ fn write_palette_header(
     };
     put_str(
         grid,
-        SEARCH_BOX.row as usize,
-        SEARCH_BOX.col as usize + 1,
+        (SEARCH_BOX.row + 1) as usize,
+        SEARCH_BOX.col as usize + 2,
         &search_text,
     );
 }
@@ -372,13 +377,13 @@ fn write_palette_cards(
                 Item::Light(_) => "L",
                 Item::Prop(_) => "P",
             };
-            put_str(grid, cb.row as usize, cb.col as usize + 1, kind);
+            put_str(grid, (cb.row + 1) as usize, cb.col as usize + 2, kind);
             if let Some(slot) = m.walkers.belt.slot_of(item) {
                 let badge = format!("[{}]", slot + 1);
                 put_str(
                     grid,
-                    cb.row as usize,
-                    (cb.col + cb.cols) as usize - 4,
+                    (cb.row + 1) as usize,
+                    (cb.col + cb.cols) as usize - 5,
                     &badge,
                 );
             }
@@ -386,7 +391,7 @@ fn write_palette_cards(
             if m.walkers.icons.ready(tile) {
                 paint.tiles.push(HudTile {
                     col: cb.col + 6,
-                    row: cb.row + 1,
+                    row: cb.row + 2,
                     index: tile as u32,
                 });
             }
@@ -396,7 +401,7 @@ fn write_palette_cards(
             let pad = (cb.cols as usize).saturating_sub(cut.len()) / 2;
             put_str(
                 grid,
-                (cb.row + cb.rows - 1) as usize,
+                (cb.row + cb.rows - 2) as usize,
                 cb.col as usize + pad,
                 cut,
             );
@@ -436,9 +441,9 @@ pub fn write_palette(
 
     let insp = HudBox {
         col: 57,
-        row: 5,
-        cols: 22,
-        rows: 25,
+        row: 6,
+        cols: 20,
+        rows: 27,
     };
     paint.fills.push((insp, HudFill::Card));
     paint.borders.push(HudBorder::frame(insp, HudColor::Slate));
@@ -448,11 +453,11 @@ pub fn write_palette(
 
     if let Some(line) = notice {
         let cut = &line[..line.len().min(cols.saturating_sub(6))];
-        put_str(&mut grid, 31, 3, cut);
+        put_str(&mut grid, 33, 3, cut);
         paint.spans.push((
             HudBox {
                 col: 3,
-                row: 31,
+                row: 33,
                 cols: cut.len() as u32,
                 rows: 1,
             },
@@ -461,14 +466,14 @@ pub fn write_palette(
     }
     put_str(
         &mut grid,
-        33,
+        34,
         3,
         "Drag card -> slot 1-9 | Click slot | Hover + 1-9 | Dbl-click / Enter Place",
     );
     paint.spans.push((
         HudBox {
             col: 3,
-            row: 33,
+            row: 34,
             cols: 74,
             rows: 1,
         },
@@ -500,18 +505,27 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
         }
     };
     let name = item_display_name(m, item);
-    put(grid, 6, 59, &name[..name.len().min(19)]);
+    put(grid, 7, 59, &name[..name.len().min(16)]);
     let kind_label = match item {
         Item::Entity(_) => "Entity",
         Item::Structure(_) => "Structure",
         Item::Light(_) => "Light",
         Item::Prop(_) => "Rigid Prop",
     };
-    put(grid, 7, 59, kind_label);
+    put(grid, 8, 59, kind_label);
+    paint.spans.push((
+        HudBox {
+            col: 59,
+            row: 8,
+            cols: kind_label.len() as u32,
+            rows: 1,
+        },
+        HudColor::Gray,
+    ));
     let tile = belt::tile_of(m, item);
     if m.walkers.icons.ready(tile) {
         paint.tiles.push(HudTile {
-            col: 66,
+            col: 65,
             row: 9,
             index: tile as u32,
         });
@@ -523,12 +537,12 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
     put(grid, 14, 59, &slot_str);
 
     if let Some(err) = item_error_msg(m, item) {
-        put(grid, 15, 59, &err[..err.len().min(19)]);
+        put(grid, 15, 59, &err[..err.len().min(16)]);
         paint.spans.push((
             HudBox {
                 col: 59,
                 row: 15,
-                cols: err.len().min(19) as u32,
+                cols: err.len().min(16) as u32,
                 rows: 1,
             },
             HudColor::Red,
@@ -539,8 +553,8 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
         let label = option_label(opt, item, m);
         paint.fills.push((bx, HudFill::Slate));
         paint.borders.push(HudBorder::frame(bx, HudColor::Slate));
-        let cut = &label[..label.len().min((bx.cols as usize).saturating_sub(2))];
-        put(grid, bx.row as usize, bx.col as usize + 1, cut);
+        let cut = &label[..label.len().min((bx.cols as usize).saturating_sub(4))];
+        put(grid, (bx.row + 1) as usize, bx.col as usize + 2, cut);
     }
 
     // Primary [ Place ] CTA button.

@@ -119,9 +119,9 @@ fn the_belt_draws_its_slots() {
         "active slot card carries Amber border"
     );
     assert!(
-        belt_slice[2].contains("1") && belt_slice[2].contains("9"),
+        belt_slice[3].contains("1") && belt_slice[3].contains("9"),
         "card header row shows digits 1..9: {:?}",
-        belt_slice[2]
+        belt_slice[3]
     );
     assert!(
         belt_slice[4].contains("walker"),

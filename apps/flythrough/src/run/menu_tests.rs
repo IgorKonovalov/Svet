@@ -431,7 +431,7 @@ fn a_shortcut_still_acts_and_shows() {
         run.hud
             .text
             .lines()
-            .any(|l| l.contains("> lamp") && l.contains("[OFF ]")),
+            .any(|l| l.contains("> lamp") && l.contains("[ OFF ]")),
         "{}",
         run.hud.text
     );

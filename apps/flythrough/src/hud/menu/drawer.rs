@@ -21,33 +21,42 @@ use svet_render::hud::{
 pub const DRAWER_COLS: usize = 56;
 /// Maximum drawer height in cells.
 pub const DRAWER_ROWS: usize = MENU_ROWS;
-/// Left category rail columns (`1..18`).
+/// Left category rail columns (`1..17`), leaving col 0 as left margin and col 17 blank before
+/// the vertical divider at col 18.
 pub const RAIL_COL: u32 = 1;
-pub const RAIL_W: u32 = 17;
-/// Right controls column start and width (`19..55`).
+pub const RAIL_W: u32 = 16;
+/// Vertical separator column between the left rail and the right controls pane.
+const DIVIDER_COL: u32 = RAIL_COL + RAIL_W + 1;
+/// Right controls column start and width (`19..55`, leaving col 55 blank inside the right border).
 pub const CTRL_COL: usize = 19;
 pub const CTRL_W: usize = 36;
+/// Label column width (`2`-char selection marker + up to `17`-char label), followed by a
+/// mandatory 2-space gutter (`cols 38..40`) before the right-aligned value/control column.
+const LABEL_W: usize = 19;
+/// Start and width of the right-aligned value/control column (`cols 40..55`, flush at col 54).
+const VAL_COL: usize = 40;
+const VAL_W: usize = 15;
 /// Numeric bar cell start (`col 40..48`, 8 cells) inside a control row.
 pub const BAR_COL: u32 = 40;
 pub const BAR_COLS: u32 = 8;
-/// Row where the body starts (under header, search bar and divider).
-pub const BODY_ROW: usize = 3;
-/// First control entry row (row 3 is the section header).
-pub const LIST_START_ROW: usize = 4;
+/// Row where the body starts (under header, search bar, divider and 1-row breathing gap).
+pub const BODY_ROW: usize = 4;
+/// First control entry row (row 4 is the section header, row 5 is a 1-row breathing gap).
+pub const LIST_START_ROW: usize = 6;
 /// Visible control rows in the right column before scrolling.
-pub const DRAWER_LIST_ROWS: usize = 36;
-/// Search bar box (drawer-relative).
+pub const DRAWER_LIST_ROWS: usize = 34;
+/// Search bar box (drawer-relative, left edge aligned with `RAIL_COL`).
 pub const SEARCH_BOX: HudBox = HudBox {
     col: 1,
     row: 1,
-    cols: 49,
+    cols: 47,
     rows: 1,
 };
 /// `[X]` close button box (drawer-relative).
 pub const CLOSE_BTN_BOX: HudBox = HudBox {
-    col: 51,
+    col: 49,
     row: 1,
-    cols: 4,
+    cols: 5,
     rows: 1,
 };
 
@@ -344,6 +353,27 @@ fn classify_widget(e: &Entry, m: &Modes, v: &RunView) -> Widget {
     })
 }
 
+/// Cuts `s` to at most `max_w` ASCII bytes, placing `~` in the last cell when cut.
+fn cut_str(s: &str, max_w: usize) -> String {
+    if max_w == 0 {
+        return String::new();
+    }
+    let bytes = s.as_bytes();
+    let clean = |b: u8| if (32..=126).contains(&b) { b } else { b' ' } as char;
+    if bytes.len() <= max_w {
+        bytes.iter().copied().map(clean).collect()
+    } else {
+        let mut out: String = bytes
+            .iter()
+            .take(max_w.saturating_sub(1))
+            .copied()
+            .map(clean)
+            .collect();
+        out.push('~');
+        out
+    }
+}
+
 /// Sets a character at `(col, row)` inside a `DRAWER_COLS`-wide ASCII canvas.
 fn put_str(grid: &mut [[u8; DRAWER_COLS]], row: usize, col: usize, s: &str, max_w: usize) {
     let Some(line) = grid.get_mut(row) else {
@@ -354,17 +384,25 @@ fn put_str(grid: &mut [[u8; DRAWER_COLS]], row: usize, col: usize, s: &str, max_
     if room == 0 {
         return;
     }
-    let bytes = s.as_bytes();
-    if bytes.len() <= room {
-        for (i, &b) in bytes.iter().enumerate() {
-            line[col + i] = if (32..=126).contains(&b) { b } else { b' ' };
-        }
-    } else {
-        for (i, &b) in bytes.iter().take(room.saturating_sub(1)).enumerate() {
-            line[col + i] = if (32..=126).contains(&b) { b } else { b' ' };
-        }
-        line[col + room - 1] = b'~';
+    let cut = cut_str(s, room);
+    for (i, b) in cut.bytes().enumerate() {
+        line[col + i] = b;
     }
+}
+
+/// Right-aligns `s` (cut to `width`) inside `[col, col + width)`, returning its starting column
+/// and written length.
+fn put_str_right(
+    grid: &mut [[u8; DRAWER_COLS]],
+    row: usize,
+    col: usize,
+    width: usize,
+    s: &str,
+) -> (usize, usize) {
+    let cut = cut_str(s, width);
+    let start = col + width.saturating_sub(cut.len());
+    put_str(grid, row, start, &cut, cut.len());
+    (start, cut.len())
 }
 
 /// Renders the left-docked `Tab` settings drawer into `text`, `colors` and `paint`.
@@ -392,9 +430,11 @@ pub fn write_drawer(
         DIAG_TOGGLE_ROW as usize + 1
     };
     let content_bottom = (LIST_START_ROW + visible.max(1)).max(rail_rows) + 1;
-    let total_rows = (content_bottom + 2).clamp(22, DRAWER_ROWS);
-
-    let mut grid = vec![[b' '; DRAWER_COLS]; total_rows];
+    let total_rows = (content_bottom + 3).clamp(24, DRAWER_ROWS);
+    // Keep the bottom row (`total_rows - 1`) text-free as inner padding above `BORDER_BOTTOM`;
+    // `HudOverlay::write_rows` extends the grid to `paint.rows() == total_rows` while `text`
+    // ends cleanly on `footer_row` (`total_rows - 2`).
+    let mut grid = vec![[b' '; DRAWER_COLS]; total_rows - 1];
     paint.fills.push((
         HudBox {
             col: 0,
@@ -432,8 +472,8 @@ pub fn write_drawer(
         if i > 0 {
             text.push('\n');
         }
-        let s = std::str::from_utf8(row).unwrap_or("");
-        text.push_str(s.trim_end_matches(' '));
+        let s = std::str::from_utf8(row).unwrap_or("").trim_end_matches(' ');
+        text.push_str(s);
         colors.push(HudColor::White);
     }
 }
@@ -456,10 +496,10 @@ impl DrawerCtx<'_> {
         } else {
             let _ = write!(title, "  |  {}", active.name());
         }
-        put_str(self.grid, 0, 1, &title, DRAWER_COLS - 2);
+        put_str(self.grid, 0, 2, &title, DRAWER_COLS - 3);
         self.paint.spans.push((
             HudBox {
-                col: 1,
+                col: 2,
                 row: 0,
                 cols: 8,
                 rows: 1,
@@ -478,21 +518,27 @@ impl DrawerCtx<'_> {
             },
         });
         if searching {
-            let q = format!(" / {}", self.menu.filter());
-            put_str(self.grid, 1, 1, &q, SEARCH_BOX.cols as usize);
+            let q = format!("  / {}", self.menu.filter());
+            put_str(
+                self.grid,
+                1,
+                SEARCH_BOX.col as usize,
+                &q,
+                SEARCH_BOX.cols as usize,
+            );
             self.paint.spans.push((SEARCH_BOX, HudColor::White));
         } else {
             put_str(
                 self.grid,
                 1,
-                1,
-                " / type to search settings...",
+                SEARCH_BOX.col as usize,
+                "  / type to search settings...",
                 SEARCH_BOX.cols as usize,
             );
             self.paint.spans.push((SEARCH_BOX, HudColor::Gray));
         }
         self.paint.fills.push((CLOSE_BTN_BOX, HudFill::Red));
-        put_str(self.grid, 1, CLOSE_BTN_BOX.col as usize, "[X] ", 4);
+        put_str(self.grid, 1, CLOSE_BTN_BOX.col as usize, " [X] ", 5);
         self.paint.spans.push((CLOSE_BTN_BOX, HudColor::White));
 
         self.paint.borders.push(HudBorder {
@@ -507,10 +553,10 @@ impl DrawerCtx<'_> {
         });
         self.paint.borders.push(HudBorder {
             box_: HudBox {
-                col: RAIL_COL + RAIL_W,
-                row: BODY_ROW as u32,
+                col: DIVIDER_COL,
+                row: 3,
                 cols: 1,
-                rows: (total_rows - 2 - BODY_ROW) as u32,
+                rows: total_rows.saturating_sub(6) as u32,
             },
             edges: BORDER_LEFT,
             color: HudColor::Slate,
@@ -524,15 +570,15 @@ impl DrawerCtx<'_> {
         notice: Option<&str>,
         total_rows: usize,
     ) {
-        let notice_row = total_rows - 2;
-        let footer_row = total_rows - 1;
+        let notice_row = total_rows - 3;
+        let footer_row = total_rows - 2;
         if let Some(line) = notice {
-            put_str(self.grid, notice_row, 1, line, DRAWER_COLS - 2);
+            put_str(self.grid, notice_row, 2, line, DRAWER_COLS - 4);
             self.paint.spans.push((
                 HudBox {
-                    col: 1,
+                    col: 2,
                     row: notice_row as u32,
-                    cols: (DRAWER_COLS - 2) as u32,
+                    cols: (DRAWER_COLS - 4) as u32,
                     rows: 1,
                 },
                 HudColor::Amber,
@@ -542,12 +588,12 @@ impl DrawerCtx<'_> {
             && let Some(r) = e.range(self.m, self.v)
         {
             let hint = format!("Range: {r}");
-            put_str(self.grid, notice_row, 1, &hint, DRAWER_COLS - 2);
+            put_str(self.grid, notice_row, 2, &hint, DRAWER_COLS - 4);
             self.paint.spans.push((
                 HudBox {
-                    col: 1,
+                    col: 2,
                     row: notice_row as u32,
-                    cols: (DRAWER_COLS - 2) as u32,
+                    cols: (DRAWER_COLS - 4) as u32,
                     rows: 1,
                 },
                 HudColor::Gray,
@@ -560,12 +606,12 @@ impl DrawerCtx<'_> {
         } else {
             "Click tab/pill/bar | Type search | Tab close"
         };
-        put_str(self.grid, footer_row, 1, foot, DRAWER_COLS - 2);
+        put_str(self.grid, footer_row, 2, foot, DRAWER_COLS - 4);
         self.paint.spans.push((
             HudBox {
-                col: 1,
+                col: 2,
                 row: footer_row as u32,
-                cols: (DRAWER_COLS - 2) as u32,
+                cols: (DRAWER_COLS - 4) as u32,
                 rows: 1,
             },
             HudColor::Gray,
@@ -592,11 +638,11 @@ impl DrawerCtx<'_> {
                 self.paint.fills.push((bx, HudFill::Card));
             }
             let prefix = if is_active && root_focus {
-                "> "
+                " > "
             } else if is_diag_group(g) {
-                "  "
+                "   "
             } else {
-                " "
+                "  "
             };
             let label = format!("{prefix}{}", rail_label(g));
             put_str(
@@ -621,9 +667,9 @@ impl DrawerCtx<'_> {
         // Collapsible `Diagnostics` toggle header.
         let expanded = diag_expanded(self.menu);
         let diag_label = if expanded {
-            "[-] Diagnostics"
+            " [-] Diagnostics"
         } else {
-            "[+] Diagnostics"
+            " [+] Diagnostics"
         };
         self.paint.fills.push((DIAG_TOGGLE_BOX, HudFill::Card));
         put_str(
@@ -660,7 +706,7 @@ impl DrawerCtx<'_> {
             let sel = self.menu.selected().min(entries.len().saturating_sub(1));
             let _ = write!(hdr, "  {}/{}", sel + 1, entries.len());
         }
-        put_str(self.grid, BODY_ROW, CTRL_COL, &hdr, CTRL_W);
+        put_str(self.grid, BODY_ROW, CTRL_COL + 2, &hdr, CTRL_W - 2);
         self.paint.spans.push((
             HudBox {
                 col: CTRL_COL as u32,
@@ -701,7 +747,7 @@ impl DrawerCtx<'_> {
             let unavail = e.available(self.m, self.v).err();
             let mark = if selected { "> " } else { "  " };
             let label = format!("{mark}{}", e.label);
-            put_str(self.grid, row, CTRL_COL, &label, 20);
+            put_str(self.grid, row, CTRL_COL, &label, LABEL_W);
             let label_color = if unavail.is_some() {
                 HudColor::Gray
             } else if selected {
@@ -713,7 +759,7 @@ impl DrawerCtx<'_> {
                 HudBox {
                     col: CTRL_COL as u32,
                     row: row as u32,
-                    cols: 21,
+                    cols: LABEL_W as u32,
                     rows: 1,
                 },
                 label_color,
@@ -732,20 +778,20 @@ impl DrawerCtx<'_> {
         unavail: Option<&'static str>,
     ) {
         let widget_bx = HudBox {
-            col: BAR_COL,
+            col: VAL_COL as u32,
             row: row as u32,
-            cols: 15,
+            cols: VAL_W as u32,
             rows: 1,
         };
         if let Some(why) = unavail {
-            put_str(self.grid, row, BAR_COL as usize, why, 15);
+            put_str_right(self.grid, row, VAL_COL, VAL_W, why);
             self.paint.spans.push((widget_bx, HudColor::Gray));
             return;
         }
         if e.is_number() {
             if selected && self.menu.editing() {
                 let val = format!("< {} >", e.number_words(self.m, self.v));
-                put_str(self.grid, row, BAR_COL as usize, &val, 15);
+                put_str_right(self.grid, row, VAL_COL, VAL_W, &val);
                 self.paint.spans.push((widget_bx, HudColor::Amber));
                 return;
             }
@@ -774,7 +820,7 @@ impl DrawerCtx<'_> {
                 },
             });
             let val = e.number_words(self.m, self.v);
-            put_str(self.grid, row, (BAR_COL + BAR_COLS + 1) as usize, &val, 6);
+            put_str_right(self.grid, row, (BAR_COL + BAR_COLS + 1) as usize, 6, &val);
             self.paint.spans.push((
                 HudBox {
                     col: BAR_COL + BAR_COLS + 1,
@@ -792,70 +838,92 @@ impl DrawerCtx<'_> {
         }
         match classify_widget(e, self.m, self.v) {
             Widget::Bool(on) => {
+                let label = if on { "[ ON ]" } else { "[ OFF ]" };
+                let pill_w = label.len();
+                let pill_col = VAL_COL + VAL_W - pill_w;
                 let keys = e.keys();
-                if !keys.is_empty() && keys.len() <= 4 {
-                    put_str(self.grid, row, BAR_COL as usize + 3, &keys, 4);
+                let key_room = pill_col.saturating_sub(VAL_COL + 1);
+                if !keys.is_empty() && keys.len() <= key_room {
+                    let (kcol, klen) = put_str_right(self.grid, row, VAL_COL, key_room, &keys);
                     self.paint.spans.push((
                         HudBox {
-                            col: BAR_COL + 3,
+                            col: kcol as u32,
                             row: row as u32,
-                            cols: 4,
+                            cols: klen as u32,
                             rows: 1,
                         },
                         HudColor::Gray,
                     ));
                 }
                 let pill = HudBox {
-                    col: BAR_COL + 9,
+                    col: pill_col as u32,
                     row: row as u32,
-                    cols: 6,
+                    cols: pill_w as u32,
                     rows: 1,
                 };
                 self.paint
                     .fills
                     .push((pill, if on { HudFill::Green } else { HudFill::Slate }));
-                put_str(
-                    self.grid,
-                    row,
-                    pill.col as usize,
-                    if on { "[ ON ]" } else { "[OFF ]" },
-                    6,
-                );
+                put_str(self.grid, row, pill_col, label, pill_w);
                 self.paint
                     .spans
                     .push((pill, if on { HudColor::White } else { HudColor::Gray }));
             }
             Widget::Cycle(val) => {
+                let cut = cut_str(&val, VAL_W);
+                let (txt_col, txt_len) = put_str_right(self.grid, row, VAL_COL, VAL_W, &cut);
+                let pill_col = txt_col.saturating_sub(1).max(VAL_COL);
+                let pill_w = (txt_col + txt_len) - pill_col;
                 let pill = HudBox {
-                    col: BAR_COL + 1,
+                    col: pill_col as u32,
                     row: row as u32,
-                    cols: 14,
+                    cols: pill_w as u32,
                     rows: 1,
                 };
                 self.paint.fills.push((pill, HudFill::Card));
-                self.paint.borders.push(HudBorder {
-                    box_: pill,
-                    edges: BORDER_LEFT,
-                    color: if selected {
+                self.paint.spans.push((
+                    pill,
+                    if selected {
                         HudColor::Amber
                     } else {
                         HudColor::Cyan
                     },
-                });
-                let txt = format!(" {val}");
-                put_str(self.grid, row, pill.col as usize, &txt, 14);
-                self.paint.spans.push((pill, HudColor::Cyan));
+                ));
             }
             Widget::Action => {
+                const LABEL: &str = "[ Run ]";
+                let pill_w = LABEL.len();
+                let pill_col = VAL_COL + VAL_W - pill_w;
+                let keys = e.keys();
+                let key_room = pill_col.saturating_sub(VAL_COL + 1);
+                if !keys.is_empty() && keys.len() <= key_room {
+                    let (kcol, klen) = put_str_right(self.grid, row, VAL_COL, key_room, &keys);
+                    self.paint.spans.push((
+                        HudBox {
+                            col: kcol as u32,
+                            row: row as u32,
+                            cols: klen as u32,
+                            rows: 1,
+                        },
+                        HudColor::Gray,
+                    ));
+                }
                 let pill = HudBox {
-                    col: BAR_COL + 7,
+                    col: pill_col as u32,
                     row: row as u32,
-                    cols: 8,
+                    cols: pill_w as u32,
                     rows: 1,
                 };
                 self.paint.fills.push((pill, HudFill::Card));
-                put_str(self.grid, row, pill.col as usize, " [ Run ]", 8);
-                self.paint.spans.push((pill, HudColor::White));
+                put_str(self.grid, row, pill_col, LABEL, pill_w);
+                self.paint.spans.push((
+                    pill,
+                    if selected {
+                        HudColor::Amber
+                    } else {
+                        HudColor::White
+                    },
+                ));
             }
         }
     }

@@ -205,7 +205,7 @@ fn drawn(menu: &Menu, m: &Modes) -> (String, Vec<HudColor>) {
 /// With the lamp off and the filter at 2 iterations, `Tab` draws the left-docked two-column
 /// settings drawer (`<= DRAWER_COLS = 56` cols wide): primary category tabs on the left rail
 /// with `Diagnostics` collapsed by default (`[+] Diagnostics`), and the active group's live
-/// controls on the right. Navigating down to `lighting` and opening it shows `[OFF ]` / `[ ON ]`
+/// controls on the right. Navigating down to `lighting` and opening it shows `[ OFF ]` / `[ ON ]`
 /// pills and unavailable `aerial` in gray (`needs --sky on`).
 #[test]
 fn the_root_and_a_group_draw_their_rows() {
@@ -245,7 +245,7 @@ fn the_root_and_a_group_draw_their_rows() {
     let (text, _) = drawn(&menu, &m);
     assert!(text.contains("SETTINGS  >  lighting"), "{text}");
     assert!(text.contains("filter 2"), "{text}");
-    assert!(text.contains("lamp") && text.contains("[OFF ]"), "{text}");
+    assert!(text.contains("lamp") && text.contains("[ OFF ]"), "{text}");
     assert!(
         text.contains("lamp bounce") && text.contains("[ ON ]"),
         "{text}"
@@ -303,7 +303,7 @@ fn typing_filters_the_whole_tree() {
 }
 
 /// `Tab`, `l`, `a`, `Enter` from the start modes flips the lamp: the lamp is off, the drawer's
-/// row flips from `[ ON ]` to `[OFF ]`, and the lighting HUD row matches an `F7` press.
+/// row flips from `[ ON ]` to `[ OFF ]`, and the lighting HUD row matches an `F7` press.
 #[test]
 fn enter_acts_and_the_row_follows() {
     let mut m = modes(true);
@@ -320,7 +320,7 @@ fn enter_acts_and_the_row_follows() {
     let (text, _) = drawn(&menu, &m);
     assert!(
         text.lines()
-            .any(|l| l.contains("> lamp") && l.contains("[OFF ]")),
+            .any(|l| l.contains("> lamp") && l.contains("[ OFF ]")),
         "{text}"
     );
     let mut by_key = modes(true);
@@ -414,6 +414,30 @@ fn tab_settings_drawer_pointer_tabs_diagnostics_pills_and_numeric_bars() {
     // Click [X] close button -> closes drawer.
     click(&mut menu, &m, center(CLOSE_BTN_BOX));
     assert!(!menu.is_open());
+
+    // Plan 0198 Phase 6: every group's drawer rows keep the mandatory >= 2-space gutter
+    // (`cols 38..40`) empty between the label column and the right-aligned value/control column.
+    for g in Group::ALL {
+        let mut gm = Menu::default();
+        gm.open_at(PageId::Group(g));
+        let (text, _) = drawn(&gm, &m);
+        for (r, line) in text.lines().enumerate() {
+            assert!(
+                line.len() <= flythrough::hud::menu::DRAWER_COLS,
+                "{g:?} r{r}: {line}"
+            );
+            if r >= flythrough::hud::menu::drawer::LIST_START_ROW
+                && line.len() > 40
+                && !line.trim_start().starts_with("Click tab")
+            {
+                let gutter = &line.as_bytes()[38..40];
+                assert_eq!(
+                    gutter, b"  ",
+                    "{g:?} row {r} violated mandatory 2-space gutter: {line:?}"
+                );
+            }
+        }
+    }
 }
 
 /// The capture rule over every key the tables and the fixed set bind, the menu's keys, the
