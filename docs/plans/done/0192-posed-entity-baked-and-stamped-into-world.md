@@ -1,18 +1,18 @@
 # 0192: Posed entity baked and stamped into world
 
-> **Status:** in-progress
+> **Status:** done 2026-12-26 (posed entity bake_pose and sync-gated IntoAir world stamp landed)
 > **Created:** 2026-12-25
 > **Milestone:** M6 and M7 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0069 (proposed), ADR-0014, ADR-0064, ADR-0067, ADR-0068, ADR-0127
+> **Related ADRs:** ADR-0069, ADR-0014, ADR-0064, ADR-0067, ADR-0068, ADR-0127
 > **Runs:** Entities / Stamping track, after Plans 0082, 0084 and 0085
 
 ## TL;DR
 
-Resample any posed, scaled ([Plan 0082](done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)) and variant-applied ([Plan 0085](done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)) multi-part `svet-entity` model onto the authoritative world grid in deterministic integer arithmetic (`svet_entity::bake_pose`, [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)), and stamp the resulting `Prefab` into `svet-world` through `Op::Stamp` with [Plan 0084](done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` (wire kind `11`) so a fallen creature or opened articulated prop becomes diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost and **`+0` knobs**.
+Resample any posed, scaled ([Plan 0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)) and variant-applied ([Plan 0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)) multi-part `svet-entity` model onto the authoritative world grid in deterministic integer arithmetic (`svet_entity::bake_pose`, [ADR-0069](../../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)), and stamp the resulting `Prefab` into `svet-world` through `Op::Stamp` with [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` (wire kind `11`) so a fallen creature or opened articulated prop becomes diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost and **`+0` knobs**.
 
 ## Context & decision
 
-Split from [Plan 0085](done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) on `2026-12-25` (owner decision Q2). While [Plan 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s `Op::Settle` ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) settles single-volume rigid debris bodies, multi-part articulated rigs (a 14-part spider corpse in its `death` pose, a scaled slime, or an opened hinged chest) need sub-voxel/coarse part composition and variant remaps resampled into one masked `Prefab`. Reusing [Plan 0084](done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` eliminates a separate `Baked::clip_to_air` helper (owner answer 9a, `2026-12-15`).
+Split from [Plan 0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) on `2026-12-25` (owner decision Q2). While [Plan 0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s `Op::Settle` ([ADR-0127](../../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) settles single-volume rigid debris bodies, multi-part articulated rigs (a 14-part spider corpse in its `death` pose, a scaled slime, or an opened hinged chest) need sub-voxel/coarse part composition and variant remaps resampled into one masked `Prefab`. Reusing [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` eliminates a separate `Baked::clip_to_air` helper (owner answer 9a, `2026-12-15`).
 
 ## Implementation phases
 
@@ -45,7 +45,7 @@ pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Res
 
 ## Budgets
 
-- **`docs/nfr.md` §4 Edits & §3 Save size:** One-off server bake + `World::stamp` (`IntoAir`) target `< 5 ms` per posed 14-part spider on Ryzen 9 5900HS (compressed via [Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes in RAM); `+0 B` VRAM and `0.00 ms` entity-ray cost once stamped.
+- **`docs/nfr.md` §4 Edits & §3 Save size:** One-off server bake + `World::stamp` (`IntoAir`) target `< 5 ms` per posed 14-part spider on Ryzen 9 5900HS (compressed via [Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes in RAM); `+0 B` VRAM and `0.00 ms` entity-ray cost once stamped.
 - **`docs/nfr.md` §6 Determinism:** Pinned cross-platform `Prefab::id()` and `LogFile` replay hash.
 
 ## Risks & open questions
@@ -86,7 +86,7 @@ pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Res
 
 - **Public API changed:** `svet_entity::{bake_pose, Baked, EntityBakeError, Coverage}`
 - **Budget readings:** Ryzen 9 5900HS `--release` 14-part posed `dead` spider (`death` end tick `36`, `Coverage::Half`, `exclusive` lock): `bake_pose` `p50 = 1.988 ms` (`p95 = 2.053 ms`) + `IntoAir` `stamp` `p50 = 0.120 ms` (`p95 = 0.127 ms`) = **`2.110 ms` total p50** (`< 5.0 ms` target, `docs/nfr.md` §4); `3,798` solid voxels (`[53, 47, 34]`), **`9,096 B` RAM** (`Prefab::bytes()`), **`60,062 B` encoded wire/save** (`Prefab::encoded_len()`, `docs/nfr.md` §3)
-- **Tip check:** tip check exit 0 at `6df2dc3f` (full lavapipe close gate `2486/2486` + `7/7` sole + `2/2` `gpu_bake_rule` soak + `22/22` `ci-cheap` after merging `main` `bdf26a52`)
+- **Tip check:** tip check exit 0 at `be2e9ad3` (`6df2dc3f` pre-review; full lavapipe close gate `2486/2486` + `7/7` sole + `2/2` `gpu_bake_rule` soak + `22/22` `ci-cheap` after merging `main` `bdf26a52`)
 - **Outstanding `human` phases:** none (Phase 3 approved 2026-12-26)
 
 ## Followups

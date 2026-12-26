@@ -101,4 +101,4 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 
 ## Followups
 
-- [Plan 0192](../0192-posed-entity-baked-and-stamped-into-world.md): bake posed multi-part entities onto the world grid and stamp them via `StampPolicy::IntoAir`.
+- [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md): bake posed multi-part entities onto the world grid and stamp them via `StampPolicy::IntoAir`.

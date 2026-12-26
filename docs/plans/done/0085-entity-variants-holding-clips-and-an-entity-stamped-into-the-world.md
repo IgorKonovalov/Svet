@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Give one `EntityId` multiple authored visual/raycast states ([ADR-0068](../../adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md)): `.rig` `variant` recipes (`hide` across `MAX_PARTS = 32`, `swap` to alternate `.vox` volumes, and `(from, to)` material `remap`), `Playback::ended` on one-shot holding clips, sparse `EntityMirror` variant palettes addressed through the free upper byte (`bits 24..32`) of GPU instance **word `28`** (`128 B` instance size and `33.8 MB` pool budget preserved), removal of dead `MirrorPool::queue` in `svet-runtime`, and `damaged`/`dead` variants plus a `death` clip on `spider.rig` (`+0` knobs; world baking split to [Plan 0192](../0192-posed-entity-baked-and-stamped-into-world.md)).
+Give one `EntityId` multiple authored visual/raycast states ([ADR-0068](../../adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md)): `.rig` `variant` recipes (`hide` across `MAX_PARTS = 32`, `swap` to alternate `.vox` volumes, and `(from, to)` material `remap`), `Playback::ended` on one-shot holding clips, sparse `EntityMirror` variant palettes addressed through the free upper byte (`bits 24..32`) of GPU instance **word `28`** (`128 B` instance size and `33.8 MB` pool budget preserved), removal of dead `MirrorPool::queue` in `svet-runtime`, and `damaged`/`dead` variants plus a `death` clip on `spider.rig` (`+0` knobs; world baking split to [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md)).
 
 ## Context & decision
 
@@ -63,7 +63,7 @@ pub struct Variant {
 
 ## What this plan does NOT do
 
-- Bake posed entities into world voxels (split into [Plan 0192](../0192-posed-entity-baked-and-stamped-into-world.md)) or per-instance voxel carving.
+- Bake posed entities into world voxels (split into [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md)) or per-instance voxel carving.
 
 ## What this removes
 
@@ -101,4 +101,4 @@ pub struct Variant {
 
 ## Followups
 
-- [Plan 0192](../0192-posed-entity-baked-and-stamped-into-world.md): resample a posed multi-part entity onto the world grid and stamp via `StampPolicy::IntoAir`.
+- [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md): resample a posed multi-part entity onto the world grid and stamp via `StampPolicy::IntoAir`.

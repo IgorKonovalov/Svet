@@ -757,3 +757,11 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   - Arithmetic scales: `+1.84 MB` `Portable` (`640 x 360`), `+16.59 MB` `High` (`1920 x 1080`).
   - **`+0 B`** `GpuWorld` material slab or mirror buffers (`Material::metallic` packs into
     `materials[id][2].x`).
+
+## Posed entity world-bake `Prefab` footprint ([Plan 0192](../plans/done/0192-posed-entity-baked-and-stamped-into-world.md), [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md))
+
+- **14-part posed `dead` spider (`be2e9ad3`, reading at `48998bba`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, `--release`, `death` clip end tick `36`, `Coverage::Half`, 2026-12-26; [`docs/plans/logs/0192.md`](../plans/logs/0192.md)):**
+  - Resampled bounds `[53, 47, 34]`, `3,798` solid voxels across `155` uniform + `55` packed bricks.
+  - **In-memory `Prefab::bytes()`:** **`9,096 B` (`8.88 KiB`)** via [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes.
+  - **Wire / `LogFile` prefab-table `Prefab::encoded_len()`:** **`60,062 B` (`58.65 KiB`)** per unique baked corpse (plus `35 B` for the wire kind-`11` `StampPolicy::IntoAir` stamp op).
+  - **VRAM:** **`+0 B`** `frame_bytes` and `0` live `EntityMirror` instance slots once `GpuWorld::sync` commits the touched world chunks.
