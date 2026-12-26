@@ -568,3 +568,28 @@ fn profile_rich_prewarms_rich_light_pipeline_in_gfx_plan() {
     run.modes = rich_sky.start_modes(0.0);
     assert!(!run.light_rich_at_start());
 }
+
+/// Pressing `P` (`Run::drop_prop`) appends the 6 density-calibrated prop material rows once
+/// without calling `GpuWorld::rewrite_materials` (which asserts row count unchanged); the next
+/// `GpuWorld::sync` uploads the appended rows incrementally (Plan 0184).
+#[test]
+fn drop_prop_appends_prop_materials_without_mirror_rewrite() {
+    let mut run = bare_run(carved_rock());
+    let before = run.world.materials().len();
+    run.drop_prop();
+    let after_first = run.world.materials().len();
+    assert_eq!(
+        after_first,
+        before + crate::entities::bodies::prop_material_rows().len(),
+        "first drop_prop appends the 6 prop material rows"
+    );
+    assert_eq!(run.modes.walkers.bodies.next_prop, 1);
+
+    run.drop_prop();
+    assert_eq!(
+        run.world.materials().len(),
+        after_first,
+        "second drop_prop reuses already-appended prop rows"
+    );
+    assert_eq!(run.modes.walkers.bodies.next_prop, 2);
+}

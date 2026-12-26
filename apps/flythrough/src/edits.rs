@@ -246,18 +246,16 @@ impl Net {
 
     /// Ensures the 6 density-calibrated prop material rows (`600`, `550`, `2600 kg/m^3`) and the
     /// 3 built-in prop prefabs are appended and registered on `server` and `client`. Returns the
-    /// registered `(PropSpec, prefab_id)` array and whether new material rows were appended.
+    /// registered `(PropSpec, prefab_id)` array; newly appended material rows are uploaded
+    /// incrementally by the next `GpuWorld::sync`.
     pub(crate) fn ensure_props(
         &mut self,
     ) -> Result<
-        (
-            [(crate::entities::bodies::PropSpec, u64); crate::entities::bodies::PROP_COUNT],
-            bool,
-        ),
+        [(crate::entities::bodies::PropSpec, u64); crate::entities::bodies::PROP_COUNT],
         String,
     > {
         if let Some(existing) = self.prop_prefabs {
-            return Ok((existing, false));
+            return Ok(existing);
         }
         use crate::entities::bodies::{
             find_material_by_name, prop_material_rows, prop_prefabs_from_ids,
@@ -271,8 +269,7 @@ impl Net {
                 .cloned()
                 .collect()
         };
-        let appended = !missing.is_empty();
-        if appended {
+        if !missing.is_empty() {
             self.server
                 .append_materials(&missing)
                 .map_err(|e| format!("drop prop materials: {e}"))?;
@@ -291,7 +288,7 @@ impl Net {
             (spec, id)
         });
         self.prop_prefabs = Some(registered);
-        Ok((registered, appended))
+        Ok(registered)
     }
 
     /// The line to print for the logic's error `e`: every failure and every restart, and

@@ -215,13 +215,8 @@ impl Run {
                 Err(e) => return self.say(e),
             }
         };
-        if props.1
-            && let Some(gfx) = self.gfx.as_mut()
-        {
-            gfx.mirror.rewrite_materials(&self.world.materials());
-        }
-        let idx = self.modes.walkers.bodies.next_prop % props.0.len();
-        let (spec, prefab) = props.0[idx];
+        let idx = self.modes.walkers.bodies.next_prop % props.len();
+        let (spec, prefab) = props[idx];
         self.modes.walkers.bodies.next_prop = self.modes.walkers.bodies.next_prop.wrapping_add(1);
         let (mut origin, dir) = self.camera_ray();
         // When dropping from air toward a water surface within the 3.0 m drop reach, lift `origin`

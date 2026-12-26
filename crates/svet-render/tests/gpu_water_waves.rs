@@ -691,3 +691,46 @@ fn dropped_stone_boulder_splash_perturbs_pond_fresnel_reflection() {
         "boulder splash waves must perturb Fresnel sky/sun reflection across the pond, got changed_px={changed_px}, max_channel_diff={max_channel_diff}"
     );
 }
+
+/// Regression (Plan 0184): appending prop material rows at runtime *after* `GpuWorld::sync` has
+/// already uploaded the initial material table (`self.mats.written == true`) must upload the
+/// appended rows incrementally on the next `GpuWorld::sync` with zero dirty chunks and zero panic.
+#[test]
+fn appending_prop_materials_after_initial_sync_uploads_incrementally_without_panic() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| if v[2] < 8 { rock } else { AIR }),
+        &table,
+    );
+    let (mut writer, _residency) = world.into_writer();
+    let mut gpu = sync_world(&device, &queue, writer.world());
+
+    let extra: Vec<Material> = (0..6)
+        .map(|i| Material {
+            albedo: [0.1 * (i as f32 + 1.0), 0.25, 0.35],
+            density: 600,
+            ..Material::named(&format!("prop_extra_{i}"))
+        })
+        .collect();
+    let ids = writer
+        .append_materials(&extra)
+        .expect("append 6 prop material rows");
+    assert_eq!(ids.len(), 6);
+
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let st = gpu
+        .sync(writer.world(), &mut enc)
+        .expect("incremental sync after appending materials");
+    queue.submit([enc.finish()]);
+    assert_eq!(st.writes, 1, "exactly one material-slice belt write");
+    assert_eq!(
+        st.bytes,
+        6 * 64,
+        "appended 6 material rows (6 * 64 B) uploaded incrementally"
+    );
+}
