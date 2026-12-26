@@ -733,6 +733,30 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   far, `-81.10 MB` / `-90.0%`)** with bit-identical `Prefab::id()` content hashes. Runtime `.vox`
   `PaletteRows::resolve` (`e2eec436`) allocates slab rows only for referenced palette indices
   (`chapel.vox` `+510 -> +6` rows across 2 structures).
+- **Sparse `EntityMirror` variant palettes ([ADR-0068](../adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md), [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md), `ec88822b`, 2026-12-25):** packing 4-bit `variant_slot` (`bits 24..28`) and `INSTANCE_HIDDEN` (`bit 31`) into GPU instance word `28` kept `INSTANCE_WORDS = 32` and `EntityMirror::bytes()` at **`33,849,344 B` (`+0 B` reserved VRAM)**. Appending deduplicated `256`-word (`1,024 B`) variant palettes only to volumes touched by a remap plus `leg_broken` (`18 x 6 x 16`) raised `spider.rig`'s sparse pool usage from `101,144 B` to **`130,424 B` (`+29,280 B` / `+28.6 KiB`, within `12–32 KiB` budget)**, reclaimed in full by `free_model`.
+
+## Profiler timeline viewport replay rings ([Plan 0193](../plans/done/0193-profiler-timeline-viewport-replay-and-log-retention.md), 2026-12-25)
+
+- **Idle / closed `Profiler` (`c2e4c7ea`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS & RTX 3080 Laptop 8 GB):** `0 B` RAM (`ThumbnailRing`, `FramePoseRing`, and `ThumbnailTap`
+  are allocated lazily on first `Record` / `Arm` and released on `Clear`).
+- **Active 60 s (`3,600`-frame) 2-tier capture (`c2e4c7ea`):** `256x144` RGB8 (`110,592 B`/thumbnail) retains
+  `1:1` for the newest `240` frames (`4 s`) and `1:5` (`frame_index % 5 == 0`, `12 Hz`) across the
+  remaining `3,360` frames (`912–913` max thumbnails = **`96.19–96.29 MiB <= 110 MiB`**, recycling
+  evicted `Vec<u8>` buffers via `Arc::try_unwrap`; dual-ring `60 Hz` + `15 Hz` ceiling verified
+  `<= 110 MiB` across `3,600` frames in `profiler_replay.rs`), plus `3,600`-frame `FramePoseRing`
+  (`172.8 KiB < 256 KiB`) and `live/profiles/latest/` overwritten single spike bundle on disk.
+
+## Dedicated render-res `spec` target ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))
+
+- **Render-resolution `rgba16float` (`8 B/px`) `Targets::spec` (`9d2f3c66` / `497c8bc6`, RTX 3080
+  Laptop 8 GB & lavapipe, 2026-12-25; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):**
+  - `Floor` / `Rich` (`960 x 540` internal, `1920 x 1080` output, measured across `castle` cells):
+    `527,376,148 -> 531,523,348 B` (**`+4,147,200 B` / `+4.15 MB`**, `35.4%` of §3's `1.5 GB`).
+  - Bare `1280 x 720` (`svet-render::gpu_frame`, lavapipe): `188,925,864 -> 196,298,664 B`
+    (**`+7,372,800 B`**).
+  - Arithmetic scales: `+1.84 MB` `Portable` (`640 x 360`), `+16.59 MB` `High` (`1920 x 1080`).
+  - **`+0 B`** `GpuWorld` material slab or mirror buffers (`Material::metallic` packs into
+    `materials[id][2].x`).
 
 ## Kilometre-relief alpine mountains ([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md), 2026-12-25)
 

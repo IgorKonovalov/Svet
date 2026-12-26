@@ -357,7 +357,7 @@ fn outdoor_spider_table() -> MaterialTable {
     let mut t = with_entity_materials(&flythrough::outdoor_materials());
     let mfile = svet_assets::MaterialFile::parse(flythrough::materials::BUILT_IN)
         .expect("built-in materials parse");
-    flythrough::materials::append_named(&mut t, &mfile, ["crystal", "amethyst", "ember"]);
+    flythrough::materials::append_named(&mut t, &mfile, ["crystal", "amethyst", "ember", "jade"]);
     t
 }
 

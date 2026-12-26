@@ -51,7 +51,7 @@ pub(crate) const ORE_PULSE_MEAN: f32 = 1.0;
 
 /// Prints a key's or the menu's answer, and puts it on the profiler's timeline as a message
 /// under `profiler-tracy` (`crate::profiler::tracy`), so a change shows beside the frames.
-fn note(line: &str) {
+pub(crate) fn note(line: &str) {
     println!("{line}");
     crate::profiler::tracy::message(line);
 }
@@ -80,6 +80,8 @@ impl Run {
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
         self.bump_state_gen();
+        // Record in-window setting edits into `Layer::Window` so `settings save` persists them.
+        let before_settings = self.live_settings_with(before);
         // The badge counts the fields off the profile again on the next frame.
         self.hud.window.off_profile = None;
         // The bloom's settings: the frame takes them each frame; the notice names the change.
@@ -88,6 +90,9 @@ impl Run {
             self.say(format!("render settings: {}", self.modes.bloom.words()));
         }
         let m = &self.modes;
+        if m.cutaway != before.cutaway {
+            self.args.look.cutaway = m.cutaway;
+        }
         self.upscaler_changed |= m.upscaler.mode != before.upscaler.mode;
         if m.upscaler.sharpen != before.upscaler.sharpen {
             self.args.look.sharpen = m.upscaler.sharpen;
@@ -102,6 +107,12 @@ impl Run {
         bake.full_first = Some(q.full_first);
         bake.missing_light = q.missing_light;
         bake.reach = q.reach;
+        let after_settings = self.live_settings();
+        self.args.settings_layers.record_diff(
+            crate::settings_file::Layer::Window,
+            &before_settings,
+            &after_settings,
+        );
         // The workers' hook holds the one switch: the mirror drops the images it holds from it
         // at its next sync.
         if m.mirror_pack != before.mirror_pack
@@ -405,6 +416,7 @@ impl Run {
             | Act::WalkersWalk
             | Act::EyeLights
             | Act::ClipSelect
+            | Act::VariantSelect
             | Act::ClipBack
             | Act::ClipOn
             | Act::ClipPause => {
@@ -449,6 +461,8 @@ impl Run {
             },
             Act::CoarsePrint => self.say(self.coarse_line()),
             Act::Profile => self.cycle_profile(),
+            Act::SettingsSave => self.settings_save(),
+            Act::SettingsReset => self.settings_reset(),
             Act::RenderScale => self.cycle_scale(),
             Act::JitterPhases => self.cycle_jitter_phases(),
             Act::NextSource => {
@@ -469,10 +483,7 @@ impl Run {
                 }
             }
             Act::ProfilerPage => self.flip_profiler_page(),
-            Act::ProfilerDump => match freeze::dump_now(freeze::epoch_secs()) {
-                Ok(path) => self.say(format!("profiler: dump written to {}", path.display())),
-                Err(why) => self.say(why),
-            },
+            Act::ProfilerDump => self.profiler_dump_action(),
             Act::ReloadShaders => {
                 if let Some(w) = self.shaders.as_mut() {
                     w.force();
@@ -487,198 +498,6 @@ impl Run {
                     self.say("trees: needs --source outdoor");
                 }
             }
-        }
-    }
-
-    /// The readings page's `profiler page`: the profiler's page in place of the `perf` page's
-    /// rows, the overlay on that page, or the stats rows again.
-    fn flip_profiler_page(&mut self) {
-        let on = !self.modes.diag.profiler_page;
-        self.modes.diag.profiler_page = on;
-        self.hud.profiler_page = on;
-        if on {
-            self.show_page(crate::hud::pages::Page::Perf);
-        }
-        self.say(if on {
-            "profiler: page shown"
-        } else {
-            "profiler: the stats rows again"
-        });
-    }
-
-    /// The profiler armed to freeze on the next frame over the frame's line, or disarmed.
-    /// Arming shows the overlay and the profiler page, whose state row says so.
-    pub(crate) fn arm_freeze(&mut self, on: bool) {
-        self.hud.armed = on;
-        if !on {
-            self.hud.profiler_arm_threshold_ms = None;
-        }
-        self.modes.diag.profiler_armed = on;
-        if on {
-            self.show_page(crate::hud::pages::Page::Perf);
-            self.hud.profiler_page = true;
-            self.modes.diag.profiler_page = true;
-            self.hud.page_age = super::hud_feed::PAGE_EVERY;
-        }
-    }
-
-    /// Idle-proof armed spike check: ignores warm-up transition frames after `ArmOverMs` and
-    /// skips editor idle-sleep intervals (`wall_ms >= 80 ms` while active CPU/GPU work stayed
-    /// under one 60 Hz frame) before forwarding to [`Self::freeze_if_over`].
-    pub(crate) fn freeze_if_over_active(&mut self, wall_ms: f32, active_ms: f32) {
-        if !self.hud.armed {
-            return;
-        }
-        if self.hud.profiler_arm_warmup > 0 {
-            self.hud.profiler_arm_warmup -= 1;
-            return;
-        }
-        if wall_ms >= 80.0 && active_ms > 0.0 && active_ms < 16.7 {
-            return;
-        }
-        self.freeze_if_over(wall_ms);
-    }
-
-    /// While armed, a frame of `ms` (the frame just closed) over the armed threshold freezes the
-    /// profiler with the pick on the newest frame over the line.
-    pub(crate) fn freeze_if_over(&mut self, ms: f32) {
-        let line = self
-            .hud
-            .profiler_arm_threshold_ms
-            .unwrap_or_else(|| crate::hud::profiler_page::frame_line_ms() as f32);
-        if !self.hud.armed || ms <= line {
-            return;
-        }
-        if crate::profiler::BUILT {
-            self.freeze_with(freeze::freeze());
-            if let Some(f) = self.hud.frozen.as_mut() {
-                f.pick_newest_over(line);
-            }
-        } else {
-            self.hud.armed = false;
-            self.hud.profiler_arm_threshold_ms = None;
-            self.modes.diag.profiler_armed = false;
-            self.hud.profiler_ring.pause(true);
-        }
-    }
-
-    /// The profiler frozen on `frames` (the collector's ring, paused) with the pick on the
-    /// newest frame, named in the banner; with `None`, or a ring without a frame, running
-    /// again.
-    pub(crate) fn freeze_with(&mut self, frames: Option<crate::profiler::Dump>) {
-        self.arm_freeze(false);
-        match frames.as_ref().and_then(freeze::Frozen::of) {
-            Some(f) => {
-                let at = f.at();
-                self.hud.frozen = Some(f);
-                self.hud.profiler_ring.pause(true);
-                self.show_page(crate::hud::pages::Page::Perf);
-                self.modes.diag.profiler_frozen = Some(at);
-                // The profiler page's row names the freeze in the window; stdout keeps the
-                // change, and no notice row repeats it.
-                let mut words = String::new();
-                freeze::write_banner(&mut words, at);
-                note(&words);
-                self.notice = None;
-            }
-            None => {
-                freeze::resume();
-                self.hud.profiler_ring.pause(false);
-                let was = self.hud.frozen.take().is_some();
-                self.modes.diag.profiler_frozen = None;
-                self.say(match (crate::profiler::BUILT, was) {
-                    (false, _) => crate::profiler::NOT_BUILT,
-                    (true, true) => "profiler: running",
-                    (true, false) => "profiler: no frames to freeze",
-                });
-            }
-        }
-    }
-
-    /// Builds a typed in-process [`svet_runtime::profiler::ProfilerSnapshot`] from the active
-    /// puffin ring (when compiled with `feature = "profiler"`) or the pre-allocated clock/GPU
-    /// pass ring otherwise (ADR-0126).
-    pub(crate) fn profiler_snapshot(
-        &self,
-        egui_gpu_ms: Option<f32>,
-    ) -> svet_runtime::profiler::ProfilerSnapshot {
-        let armed = self.hud.armed.then(|| {
-            self.hud
-                .profiler_arm_threshold_ms
-                .unwrap_or_else(|| crate::hud::profiler_page::frame_line_ms() as f32)
-        });
-        let frozen = self.hud.frozen.is_some() || self.hud.profiler_ring.is_paused();
-        if let Some(snap) = crate::profiler::snapshot_profiler(egui_gpu_ms, frozen, armed)
-            && !snap.frames.is_empty()
-        {
-            return snap;
-        }
-        self.hud.profiler_ring.to_snapshot(egui_gpu_ms, armed)
-    }
-
-    /// Applies one in-process [`svet_runtime::profiler::ProfilerControl`] command from an
-    /// embedding editor without touching the ASCII protocol (ADR-0126).
-    pub(crate) fn profiler_control(
-        &mut self,
-        cmd: svet_runtime::profiler::ProfilerControl,
-    ) -> Result<Option<std::path::PathBuf>, String> {
-        use svet_runtime::profiler::ProfilerControl;
-        match cmd {
-            ProfilerControl::Freeze => {
-                self.hud.armed = false;
-                self.hud.profiler_arm_threshold_ms = None;
-                self.hud.profiler_arm_warmup = 0;
-                self.modes.diag.profiler_armed = false;
-                self.hud.profiler_ring.pause(true);
-                if crate::profiler::BUILT {
-                    let dump = freeze::freeze();
-                    if let Some(f) = dump.as_ref().and_then(freeze::Frozen::of) {
-                        self.modes.diag.profiler_frozen = Some(f.at());
-                        self.hud.frozen = Some(f);
-                    }
-                }
-                Ok(None)
-            }
-            ProfilerControl::ArmOverMs(threshold_ms) => {
-                let skip = u8::from(self.frame > 0);
-                self.hud.armed = true;
-                self.hud.profiler_arm_threshold_ms = Some(threshold_ms);
-                self.hud.profiler_arm_warmup = if self.frame > 0 { 2 } else { 0 };
-                self.modes.diag.profiler_armed = true;
-                self.hud.profiler_ring.clear_and_skip(skip);
-                self.hud.profiler_ring.pause(false);
-                if crate::profiler::BUILT {
-                    freeze::clear_and_skip(skip);
-                    freeze::resume();
-                    self.hud.frozen = None;
-                    self.modes.diag.profiler_frozen = None;
-                }
-                Ok(None)
-            }
-            ProfilerControl::Disarm => {
-                self.hud.armed = false;
-                self.hud.profiler_arm_threshold_ms = None;
-                self.hud.profiler_arm_warmup = 0;
-                self.modes.diag.profiler_armed = false;
-                Ok(None)
-            }
-            ProfilerControl::Resume => {
-                let skip = u8::from(self.frame > 0);
-                self.hud.armed = false;
-                self.hud.profiler_arm_threshold_ms = None;
-                self.hud.profiler_arm_warmup = 0;
-                self.modes.diag.profiler_armed = false;
-                self.hud.profiler_ring.clear_and_skip(skip);
-                self.hud.profiler_ring.pause(false);
-                if crate::profiler::BUILT {
-                    freeze::clear_and_skip(skip);
-                    freeze::resume();
-                    self.hud.frozen = None;
-                    self.modes.diag.profiler_frozen = None;
-                }
-                Ok(None)
-            }
-            ProfilerControl::ExportDump => freeze::dump_now(freeze::epoch_secs()).map(Some),
         }
     }
 
@@ -831,6 +650,7 @@ impl Run {
             }
             Act::RemoveAimed => self.modes.walkers.remove_aimed(),
             Act::ClipSelect => self.modes.walkers.cycle_clip(1),
+            Act::VariantSelect => self.modes.walkers.cycle_variant(1),
             Act::ClipBack | Act::ClipOn | Act::ClipPause
                 if self.modes.walkers.belt.on && self.modes.walkers.preview.is_some() =>
             {

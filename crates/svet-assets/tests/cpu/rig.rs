@@ -369,6 +369,7 @@ const WORDS: &[&str] = &[
     "key",
     "rot",
     "move",
+    "scale",
     "x",
     "y",
     "z",
@@ -376,9 +377,11 @@ const WORDS: &[&str] = &[
     "head",
     "leg_l",
     "0",
+    "0.25",
     "1",
     "2",
     "4",
+    "4.25",
     "9",
     "30",
     "-30",
@@ -403,6 +406,10 @@ const WORDS: &[&str] = &[
     "step",
     "reach",
     "stride",
+    "variant",
+    "hide",
+    "swap",
+    "remap",
 ];
 
 #[test]
@@ -614,4 +621,233 @@ fn twenty_eight_part_rig_loads_animates_and_raycasts_deterministically() {
         "expected >= 80 hits across 112 rays, got {hits}"
     );
     assert_eq!(h.finish(), TWENTY_EIGHT_PART_RIG_HASH);
+}
+
+/// Plan 0082 Phase 3: `.rig` `key ... scale u` (uniform) and `key ... scale x y z` (3-axis)
+/// parse, build into `Key::s`, round-trip canonically through `Rig::write`, and reject
+/// non-`1/256`, out-of-range (`< 0.25` / `> 4.0`), 2-component, missing or duplicate `scale`
+/// values with exact `line` diagnostics.
+#[test]
+fn scale_keys_parse_build_round_trip_and_diagnose_errors() {
+    let text = "\
+vox walker.vox
+rate 30
+material 9 glow_amber
+part torso node torso pivot 4 0 3 detail 2
+part head node head parent torso at 0 12 0 pivot 3 0 3 detail 2
+clip bounce ticks 20 loop
+key 0 torso scale 1.25 1.25 0.625
+key 5 torso rot z 15 scale 1.5 move 0 0 1
+key 10 torso scale 0.25 4 1
+key 15 torso scale 1
+key 20 torso move 0 0 0.5 scale 1.25 1.25 0.625 rot x -10
+";
+    let rig = Rig::parse(text).unwrap();
+    let keys = &rig.clips[0].keys;
+    assert_eq!(keys[0].scale, [320, 320, 160]);
+    assert_eq!(keys[1].scale, [384, 384, 384]);
+    assert_eq!(keys[1].moved, [0, 0, 256]);
+    assert_eq!(keys[1].rots, [(svet_assets::rig::Axis::Z, 15)]);
+    assert_eq!(keys[2].scale, [64, 1024, 256]);
+    assert_eq!(keys[3].scale, [256, 256, 256]);
+    assert_eq!(keys[4].scale, [320, 320, 160]);
+    assert_eq!(keys[4].moved, [0, 0, 128]);
+    assert_eq!(keys[4].rots, [(svet_assets::rig::Axis::X, -10)]);
+
+    // Canonical write emits uniform form, 3-axis form, and omits SCALE_ONE, and round-trips identically.
+    let written = rig.write();
+    assert!(
+        written.contains("key 0 torso scale 1.25 1.25 0.625\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("key 5 torso rot z 15 move 0 0 1 scale 1.5\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("key 10 torso scale 0.25 4 1\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("key 15 torso\n"),
+        "SCALE_ONE omitted: {written}"
+    );
+    assert_eq!(Rig::parse(&written).unwrap(), rig);
+    assert_eq!(Rig::parse(&written).unwrap().write(), written);
+
+    // Built clip carries exact fixed-point Key::s values.
+    let built = rig
+        .build_mapped(&three_node_vox(), &lookup, &mut no_palette)
+        .unwrap();
+    let clip = &built.clips[0].1;
+    let tr = &clip.tracks()[0];
+    assert_eq!(tr.keys[0].s, [320, 320, 160]);
+    assert_eq!(tr.keys[1].s, [384, 384, 384]);
+    assert_eq!(tr.keys[2].s, [64, 1024, 256]);
+    assert_eq!(tr.keys[3].s, [256, 256, 256]);
+    assert_eq!(tr.keys[4].s, [320, 320, 160]);
+
+    // Diagnostics with exact line numbers and offending tokens.
+    let head = "vox a.vox\npart p model 0 pivot 0 0 0\nclip c ticks 10\n";
+    for (bad_key, want_tok) in [
+        ("key 0 p scale 0.3", "`0.3`"),
+        ("key 0 p scale 1 0.3 1", "`0.3`"),
+        ("key 0 p scale 0.125", "`0.125`"),
+        ("key 0 p scale 0", "`0`"),
+        ("key 0 p scale -1", "`-1`"),
+        ("key 0 p scale 4.25", "`4.25`"),
+        ("key 0 p scale 1 1 4.00390625", "`4.00390625`"),
+        ("key 0 p scale 1.25 0.5", "`0.5`"),
+        ("key 0 p scale", "`scale`"),
+        ("key 0 p scale 1.5 scale 2", "`scale`"),
+    ] {
+        let e = fails(&format!("{head}{bad_key}\n"));
+        assert_eq!(e.line, Some(4), "{bad_key} -> {e}");
+        assert!(
+            e.message.contains(want_tok),
+            "{bad_key}: expected {want_tok} in `{e}`"
+        );
+    }
+}
+
+/// Plan 0085 Phase 1: `.rig` `variant` blocks (`hide`, `swap` with/without `pivot`, `remap`)
+/// parse, build into `Model` variants, round-trip canonically through `Rig::write`, and report
+/// line-accurate errors on every invalid form.
+#[test]
+fn variant_blocks_parse_build_round_trip_and_diagnose_errors() {
+    const CHARRED: MaterialId = 11;
+    const DULL: MaterialId = 12;
+    let lookup_v = |name: &str| match name {
+        "glow_amber" => Some(GLOW),
+        "charred" => Some(CHARRED),
+        "dull" => Some(DULL),
+        _ => None,
+    };
+    let text = "\
+vox walker.vox
+rate 30
+material 9 glow_amber
+part torso node torso pivot 4 0 3 detail 2
+part head node head parent torso at 0 12 0 pivot 3 0 3 detail 2
+part leg_l node leg parent torso at -2 0 0 pivot 1.5 8 1.5 detail 2
+variant damaged
+hide head
+swap leg_l node head pivot 3 4 3
+remap glow_amber charred
+variant dead
+swap leg_l node head pivot 3 4 3
+remap glow_amber dull
+clip walk ticks 40 loop
+key 0 leg_l rot x 30
+";
+    let rig = Rig::parse(text).unwrap();
+    assert_eq!(rig.variants.len(), 2);
+    assert_eq!(rig.variants[0].name, "damaged");
+    assert_eq!(rig.variants[0].hides.len(), 1);
+    assert_eq!(rig.variants[0].swaps.len(), 1);
+    assert_eq!(rig.variants[0].swaps[0].pivot, Some([768, 1024, 768]));
+    assert_eq!(rig.variants[0].remaps.len(), 1);
+
+    // Canonical write round-trips cleanly.
+    let written = rig.write();
+    assert!(written.contains("variant damaged\n"), "{written}");
+    assert!(written.contains("hide head\n"), "{written}");
+    assert!(
+        written.contains("swap leg_l node head pivot 3 4 3\n"),
+        "{written}"
+    );
+    assert!(written.contains("remap glow_amber charred\n"), "{written}");
+    assert_eq!(Rig::parse(&written).unwrap(), rig);
+    assert_eq!(Rig::parse(&written).unwrap().write(), written);
+
+    // Build against three_node_vox: identical swaps across damaged & dead share one Alternate.
+    let built = rig
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap();
+    assert_eq!(built.variant_names, ["damaged", "dead"]);
+    assert_eq!(built.variant_index("base"), Some(0));
+    assert_eq!(built.variant_index("damaged"), Some(1));
+    assert_eq!(built.variant_index("dead"), Some(2));
+    assert_eq!(built.variant_name(0), Some("base"));
+    assert_eq!(built.variant_name(1), Some("damaged"));
+    assert_eq!(built.variant_name(2), Some("dead"));
+    assert_eq!(built.model.alternates().len(), 1, "deduped identical swap");
+    assert_eq!(built.model.variants().len(), 2);
+    assert!(built.model.part_hidden(1, 1), "head hidden in damaged");
+    assert!(!built.model.part_hidden(1, 2), "head visible in dead");
+    assert_eq!(built.model.part_alternate(2, 1), Some(1));
+    assert_eq!(built.model.part_alternate(2, 2), Some(1));
+    assert_eq!(built.model.remap_material(1, GLOW), CHARRED);
+    assert_eq!(built.model.remap_material(2, GLOW), DULL);
+
+    // Swap without explicit `pivot` inherits the part's own pivot.
+    let no_piv = "\
+vox walker.vox
+material 9 glow_amber
+part torso node torso pivot 4 0 3 detail 2
+part leg_l node leg parent torso at -2 0 0 pivot 1.5 8 1.5 detail 2
+variant v1
+swap leg_l node head
+";
+    let r_np = Rig::parse(no_piv).unwrap();
+    assert_eq!(r_np.variants[0].swaps[0].pivot, None);
+    let b_np = r_np
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap();
+    assert_eq!(b_np.model.alternates()[0].pivot, [384, 2048, 384]);
+
+    // Line-accurate parse error diagnostics.
+    let head = "vox a.vox\npart torso model 0 pivot 0 0 0\n";
+    for (body, line, want_tok) in [
+        ("variant base\n", 3, "`base`"),
+        ("variant v1\nvariant v1\n", 4, "`v1`"),
+        ("hide torso\n", 3, "`hide`"),
+        ("swap torso model 0\n", 3, "`swap`"),
+        ("remap glow_amber charred\n", 3, "`remap`"),
+        ("variant v1\nhide missing\n", 4, "`missing`"),
+        ("variant v1\nhide torso\nhide torso\n", 5, "`torso`"),
+        ("variant v1\nhide torso\nswap torso model 0\n", 5, "`torso`"),
+        ("variant v1\nswap torso model 0\nhide torso\n", 5, "`torso`"),
+        ("variant v1\nswap torso\n", 4, "`torso`"),
+        ("variant v1\nswap torso bogus 1\n", 4, "`bogus`"),
+        ("variant v1\nswap torso model 0 pivot 0 0.3 0\n", 4, "`0.3`"),
+        (
+            "variant v1\nremap glow_amber glow_amber\n",
+            4,
+            "`glow_amber`",
+        ),
+        (
+            "variant v1\nremap glow_amber charred\nremap glow_amber dull\n",
+            5,
+            "`glow_amber`",
+        ),
+    ] {
+        let e = fails(&format!("{head}{body}"));
+        assert_eq!(e.line, Some(line), "{body} -> {e}");
+        assert!(
+            e.message.contains(want_tok),
+            "{body}: expected {want_tok} in `{e}`"
+        );
+    }
+
+    // Build-time line-accurate errors: unknown material in remap, missing node in swap.
+    let bad_remap = Rig::parse(
+        "vox walker.vox\nmaterial 9 glow_amber\npart torso node torso pivot 0 0 0\nvariant v1\nremap glow_amber nope\n",
+    )
+    .unwrap();
+    let e = bad_remap
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap_err();
+    assert_eq!(e.line, Some(5));
+    assert!(e.message.contains("`nope`"), "{e}");
+
+    let bad_swap = Rig::parse(
+        "vox walker.vox\nmaterial 9 glow_amber\npart torso node torso pivot 0 0 0\nvariant v1\nswap torso node phantom\n",
+    )
+    .unwrap();
+    let e = bad_swap
+        .build_mapped(&three_node_vox(), &lookup_v, &mut no_palette)
+        .unwrap_err();
+    assert_eq!(e.line, Some(5));
+    assert!(e.message.contains("`phantom`"), "{e}");
 }

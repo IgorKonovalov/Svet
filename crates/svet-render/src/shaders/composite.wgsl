@@ -49,6 +49,8 @@
 //  16  texture_2d<f32>   shaft_in        quarter-res near 3D-shadowed volumetric shafts
 //                                        (sky_shaft in sky_aerial.wgsl, Plan 0155 Phase 3)
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
+//  18  texture_2d<f32>   spec_in         light-pass pre-exposed view-dependent GGX specular
+//                                        and reflection radiance (`shade.wgsl`, ADR-0128)
 //
 // Per view: `shaded` is the Lambertian `albedo * tint * E / PI` of a hit (E the direct
 // irradiance plus, with Params.lighting bit 12, the probes' indirect irradiance) plus its
@@ -87,6 +89,7 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(14) var<storage, read> marks: array<u32>;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
 @group(2) @binding(16) var shaft_in: texture_2d<f32>;
+@group(2) @binding(18) var spec_in: texture_2d<f32>;
 
 // A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..10 and
 // MARK_LIVE, so `& MARK_OWNER` is 0 for no entity and differs between two entities.
@@ -248,13 +251,33 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
     );
 }
 
-// The output pixels a voxel at distance `t` voxels spans across view `px`'s width: the
-// internal pixels (walk.wgsl's `far_normal_weight`, the same arithmetic) times the upscaler's
-// output over internal width.
-fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
-    let v = params.views[view_of(px)];
-    let internal = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(t, 1e-3));
-    return internal * f32(params.output_size.x) / f32(params.size.x);
+// Geometric screen-space normal variance at `px` from immediate hit-buffer neighbours
+// (Kaplanyan 2016, ADR-0128), matching `shade.wgsl::shade_normal_variance`.
+fn composite_normal_variance(px: vec2<i32>, n: vec3<f32>) -> f32 {
+    let size = vec2<i32>(params.size);
+    var dn_x = vec3<f32>(0.0);
+    let qx = vec2<i32>(select(px.x - 1, px.x + 1, px.x + 1 < size.x), px.y);
+    if (qx.x >= 0 && qx.x < size.x && qx.x != px.x) {
+        let ix = textureLoad(hit_info_in, qx, 0);
+        if ((ix.w & HIT_FOUND) != 0u) {
+            let nx = octa16_decode(ix.xy);
+            if (dot(nx, n) > 0.0) {
+                dn_x = nx - n;
+            }
+        }
+    }
+    var dn_y = vec3<f32>(0.0);
+    let qy = vec2<i32>(px.x, select(px.y - 1, px.y + 1, px.y + 1 < size.y));
+    if (qy.y >= 0 && qy.y < size.y && qy.y != px.y) {
+        let iy = textureLoad(hit_info_in, qy, 0);
+        if ((iy.w & HIT_FOUND) != 0u) {
+            let ny = octa16_decode(iy.xy);
+            if (dot(ny, n) > 0.0) {
+                dn_y = ny - n;
+            }
+        }
+    }
+    return min(0.25 * (dot(dn_x, dn_x) + dot(dn_y, dn_y)), 0.18);
 }
 
 // The media section (ADR-0030): pre-exposed radiance `c` under exposure `ex`, seen from
@@ -744,10 +767,39 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             return vec4<f32>(0.0);
         }
         let albedo = hit_albedo(rec, px);
-        c = albedo * irradiance_at(px) * (1.0 / PI);
         if ((params.flags & FLAG_CUTAWAY) == 0u) {
+            let roughness = material_roughness(rec.material);
+            let metallic = material_metallic(rec.material);
+            if (metallic > 0.0 || roughness < 1.0) {
+                let v_dir = -ray.d;
+                let ndv = max(dot(rec.n, v_dir), 1e-4);
+                let f_view = ggx_fresnel_view(albedo, metallic, roughness, ndv);
+                let diff_scale = (1.0 - metallic) * (vec3<f32>(1.0) - f_view);
+                c = albedo * diff_scale * irradiance_at(px) * (1.0 / PI);
+                c += textureLoad(spec_in, px, 0).xyz;
+                if ((sky.flags & SKY_KEY) != 0u) {
+                    let kv = textureLoad(pair_in, px, 0).y;
+                    if (kv > 0.0) {
+                        let l_dir = sky.key_dir;
+                        let ndl = dot(rec.n, l_dir);
+                        if (ndl > 0.0) {
+                            let alpha_eff = ggx_alpha_eff(
+                                roughness,
+                                composite_normal_variance(px, rec.n),
+                                voxel_output_px(vec2<u32>(px), rec.t),
+                            );
+                            let e_key = sky.key_e * transmittance(sky_altitude(rec.p), l_dir.z) * (kv * ndl);
+                            c += ggx_radiance(rec.n, v_dir, l_dir, albedo, metallic, roughness, alpha_eff, e_key) * ex;
+                        }
+                    }
+                }
+            } else {
+                c = albedo * irradiance_at(px) * (1.0 / PI);
+            }
             let e = emission_of(rec.material);
             c += e * ex;
+        } else {
+            c = albedo * irradiance_at(px) * (1.0 / PI);
         }
         if (!is_liq) {
             c = media_at(px, rec, ray, c, ex);

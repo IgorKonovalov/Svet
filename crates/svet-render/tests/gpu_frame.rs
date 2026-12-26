@@ -513,9 +513,10 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
 /// (`with_direct_inventory` and `VIS_PAIR`: no emissive history, no reservoir, no gradient
-/// strata, no retired `sun_half`, ADR-0136) before the store's pool is allocated:
-/// 188 925 864 B. The live queue's start allocates the pool at `Lighting::bake_pool_bytes`
-/// (256 MiB) under the adapter's storage binding, 128 MiB on lavapipe (134 217 728 B).
+/// strata, no retired `sun_half`, ADR-0136; plus render-res `spec` target, ADR-0128) before the
+/// store's pool is allocated: 196 298 664 B. The live queue's start allocates the pool at
+/// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
+/// lavapipe (134 217 728 B).
 #[test]
 fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let Some((device, queue)) = software() else {
@@ -532,7 +533,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
     let base = with_direct_inventory(1280, 720) + VIS_PAIR;
-    assert_eq!(base, 188_925_864);
+    assert_eq!(base, 196_298_664);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -591,7 +592,7 @@ fn with_direct_inventory(w: u32, h: u32) -> u64 {
     let tiles = 16 * u64::from(w.div_ceil(8) * h.div_ceil(8));
     px * (2 * (16 + 8) + 8)
         + px * 4
-        + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
+        + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR
@@ -616,7 +617,7 @@ fn frame_bytes_hold_the_direct_pair() {
     let tiles = 16 * u64::from(1280u32.div_ceil(8) * 720u32.div_ceil(8));
     let without_direct = px * (2 * (16 + 8) + 8)
         + px * 4
-        + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
+        + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR;
@@ -1656,4 +1657,136 @@ fn degenerate_inputs_produce_zero_nan_or_inf_texels() {
         frame.render(&gpu, &dark_cam, &light);
         assert_all_finite(&frame, "zero-light straight-down + zero AutoExposure");
     }
+}
+
+/// Plan 0193 Phase 2 done-when: idle `ThumbnailTap` records `0` blits and `0` blocking polls;
+/// active capture downsamples rendered frames to non-black `256x144` RGBA8 staging thumbnails
+/// mapped into a ring by exact `frame_index` without calling blocking wait inside `ThumbnailTap`,
+/// and attaches a valid non-black `256x144` `frame.png` to `latest/` on spike freeze.
+#[test]
+fn thumbnail_tap_maps_non_black_256x144_frames_without_blocking_and_writes_latest_png() {
+    use svet_render::debug::{
+        THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap,
+    };
+
+    let Some((device, queue)) = timed_device() else {
+        return;
+    };
+    let gpu = mirrored(&device, &queue);
+    let mut frame = Frame::new(&device, &queue, 160, 90);
+    let cam = camera();
+    let light = LightSettings::at_eye();
+
+    // Idle frame before capture: 0 thumbnail blits and 0 blocking reads.
+    let mut tap = ThumbnailTap::new(&device, &queue);
+    frame.render_once(&gpu, &cam, &light);
+    assert_eq!(tap.blits_recorded(), 0, "idle must record 0 blits");
+    assert_eq!(tap.mapped_frames(), 0);
+    assert_eq!(tap.blocking_reads(), 0);
+
+    // Active capture across 5 frames keyed by explicit frame_index 10..15.
+    let mut ring: std::collections::BTreeMap<u64, Vec<u8>> = std::collections::BTreeMap::new();
+    for frame_index in 10..15u64 {
+        let params = frame.params(&gpu, &cam, &light);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        frame.encode(&mut enc, &gpu, &params, None);
+        frame.advance();
+        assert!(
+            tap.encode(&mut enc, frame.target(), frame_index),
+            "staging slot available for frame {frame_index}"
+        );
+        queue.submit([enc.finish()]);
+        tap.drain_nonblocking(|idx, rgba| {
+            ring.insert(idx, rgba.to_vec());
+        });
+        // In this test harness, let the software adapter complete in-flight copies so all 5
+        // frames map deterministically without making `ThumbnailTap` itself ever call Wait.
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        tap.drain_nonblocking(|idx, rgba| {
+            ring.insert(idx, rgba.to_vec());
+        });
+    }
+
+    assert_eq!(tap.blits_recorded(), 5);
+    assert_eq!(tap.blocking_reads(), 0, "ThumbnailTap must never block");
+    for frame_index in 10..15u64 {
+        let px = ring
+            .get(&frame_index)
+            .unwrap_or_else(|| panic!("missing mapped thumbnail for frame {frame_index}"));
+        assert_eq!(px.len(), THUMB_BYTES);
+        let lit = px
+            .chunks_exact(4)
+            .filter(|c| c[0] > 8 || c[1] > 8 || c[2] > 8)
+            .count();
+        assert!(
+            lit > 100,
+            "frame {frame_index} thumbnail must be non-black (lit pixels = {lit})"
+        );
+    }
+
+    // Simulated spike freeze on frame 14: write `latest/frame.png` and decode back to verify.
+    let latest_dir = std::env::temp_dir().join(format!(
+        "svet-gpu-frame-thumb-latest-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&latest_dir);
+    std::fs::create_dir_all(&latest_dir).expect("create latest dir");
+    let png_path = latest_dir.join("frame.png");
+    let spike_rgba = &ring[&14];
+    let mut rgb = Vec::with_capacity((THUMB_WIDTH * THUMB_HEIGHT * 3) as usize);
+    for c in spike_rgba.chunks_exact(4) {
+        rgb.extend_from_slice(&c[..3]);
+    }
+    {
+        let file = std::fs::File::create(&png_path).expect("create frame.png");
+        let mut enc = png::Encoder::new(std::io::BufWriter::new(file), THUMB_WIDTH, THUMB_HEIGHT);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header()
+            .expect("write png header")
+            .write_image_data(&rgb)
+            .expect("write png data");
+    }
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&png_path).expect("reopen frame.png"),
+    ));
+    let mut reader = decoder.read_info().expect("decode png header");
+    let mut decoded = vec![0u8; reader.output_buffer_size().expect("buf size")];
+    let info = reader.next_frame(&mut decoded).expect("decode png frame");
+    assert_eq!((info.width, info.height), (THUMB_WIDTH, THUMB_HEIGHT));
+    let non_black = decoded[..info.buffer_size()]
+        .chunks_exact(3)
+        .filter(|c| c[0] > 8 || c[1] > 8 || c[2] > 8)
+        .count();
+    assert!(
+        non_black > 100,
+        "decoded latest/frame.png must be non-black"
+    );
+    let _ = std::fs::remove_dir_all(&latest_dir);
+
+    // Saturation drop: fill all THUMB_RING_SLOTS into Mapping without draining, then verify
+    // the (THUMB_RING_SLOTS + 1)th encode returns false without blocking.
+    assert_eq!(tap.dropped_frames(), 0);
+    for offset in 0..THUMB_RING_SLOTS as u64 {
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        assert!(
+            tap.encode(&mut enc, frame.target(), 100 + offset),
+            "staging slot {offset} should be available before saturation"
+        );
+        queue.submit([enc.finish()]);
+        tap.request_maps();
+    }
+    {
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        assert!(
+            !tap.encode(&mut enc, frame.target(), 100 + THUMB_RING_SLOTS as u64),
+            "encode beyond THUMB_RING_SLOTS in-flight maps must drop without blocking"
+        );
+    }
+    assert_eq!(tap.dropped_frames(), 1);
+    assert_eq!(tap.blocking_reads(), 0);
+
+    // Resetting clears all in-flight/mapped slots cleanly without leaving mapped buffers.
+    tap.reset();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
 }

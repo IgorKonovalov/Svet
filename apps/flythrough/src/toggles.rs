@@ -159,6 +159,8 @@ pub enum Act {
     ClipPause,
     /// Selects a named clip on the active entity (Plan 0170 Phase 3 / 0169 UX tweak).
     ClipSelect,
+    /// Cycles or selects a named variant on the active entity (ADR-0068).
+    VariantSelect,
     /// Plays a knock at the dig point.
     Knock,
     /// Plays a looping pulse.
@@ -195,6 +197,10 @@ pub enum Act {
     CoarsePrint,
     /// The next render profile (ADR-0055).
     Profile,
+    /// Atomically saves profile + file/window setting deltas to `settings.toml` (ADR-0058).
+    SettingsSave,
+    /// Resets persisted and in-window render setting overrides back to the active profile (ADR-0058).
+    SettingsReset,
     /// The next world source, rebuilt in process (`run::switch`).
     NextSource,
     /// The outdoor hills' next tree density, rebuilt in process as the source switch is.
@@ -379,6 +385,8 @@ pub static ACTIONS: &[Action] = &[
         needs: None,
         range: None,
     },
+    action!("settings save", Upscaler, Act::SettingsSave, []),
+    action!("settings reset", Upscaler, Act::SettingsReset, []),
     action!(
         "drop a light",
         Lights,
@@ -519,6 +527,15 @@ pub static ACTIONS: &[Action] = &[
             current.unwrap_or("none").to_owned()
         }),
         act: Act::ClipSelect,
+        needs: Some(Needs::Placed),
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "variant",
+        group: Group::Entities,
+        mode: Some(|m, _| m.walkers.active_variant_name().unwrap_or("base").to_owned()),
+        act: Act::VariantSelect,
         needs: Some(Needs::Placed),
         range: None,
     },

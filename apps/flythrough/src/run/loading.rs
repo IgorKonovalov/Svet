@@ -445,7 +445,8 @@ impl Run {
             // Handled above, before the run's objects are taken.
             Stage::Build(_) | Stage::Settle(_) => Stage::Done,
             Stage::Pipelines(next) => {
-                // A walker may be placed on any frame, so the entity pipelines are built
+                // A walker may be placed on any frame, so the entity pipelines (and
+                // `P_LIGHT_RICH*` when `WaterReflection::FullTrace` is active) are built
                 // before the first world frame, and the frame that draws the first part
                 // builds none.
                 timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());

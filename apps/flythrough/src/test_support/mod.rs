@@ -43,6 +43,8 @@ pub mod rigs;
 #[cfg(feature = "test-support")]
 pub mod rules;
 #[cfg(feature = "test-support")]
+pub mod settings;
+#[cfg(feature = "test-support")]
 pub mod settle;
 #[cfg(feature = "test-support")]
 pub mod showcase;

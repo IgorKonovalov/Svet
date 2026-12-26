@@ -31,15 +31,50 @@ pub fn is_error_row(line: &str) -> bool {
     line.starts_with("model ") && line.contains(" error: ")
 }
 
-/// A built rig: its model and its parts' names, its rest pose, its clips by name and its ticks per second.
+/// A built rig: its model and its parts' names, its declared variant names, its rest pose, its
+/// clips by name and its ticks per second.
 #[derive(Clone, Debug)]
 pub struct Loaded {
     pub model: Arc<Model>,
     /// The parts' names in the model's order.
     pub part_names: Vec<String>,
+    /// Non-base variant names in variant order (`variant_names[i]` is variant `(i + 1) as u8`;
+    /// variant `0` is always `"base"`).
+    pub variant_names: Vec<String>,
     pub rest: Pose,
     pub clips: Vec<(String, Arc<Clip>)>,
     pub rate: u32,
+}
+
+impl Loaded {
+    /// Name for variant `index` (`0` is `"base"`).
+    pub fn variant_name(&self, index: u8) -> &str {
+        if index == 0 {
+            return "base";
+        }
+        self.variant_names
+            .get(usize::from(index - 1))
+            .map_or("base", String::as_str)
+    }
+
+    /// Index for variant `name` (`"base"` is `Some(0)`).
+    pub fn variant_index(&self, name: &str) -> Option<u8> {
+        if name == "base" {
+            return Some(0);
+        }
+        self.variant_names
+            .iter()
+            .position(|v| v == name)
+            .map(|i| (i + 1) as u8)
+    }
+
+    /// All variant choices (`["base", ...]`) in order.
+    pub fn variant_choices(&self) -> Vec<String> {
+        let mut out = Vec::with_capacity(1 + self.variant_names.len());
+        out.push("base".to_owned());
+        out.extend(self.variant_names.iter().cloned());
+        out
+    }
 }
 
 /// The viewer: the rig's path, the model built from it, the clip playing and its clock, and
@@ -142,6 +177,7 @@ impl Viewer {
             loaded: Some(Loaded {
                 model,
                 part_names,
+                variant_names: Vec::new(),
                 rest,
                 clips: Vec::new(),
                 rate: 30,
@@ -253,6 +289,7 @@ impl Viewer {
         self.replaced = self.loaded.replace(Loaded {
             model: Arc::new(built.model),
             part_names: built.part_names,
+            variant_names: built.variant_names,
             rest: built.rest,
             clips,
             rate: rig.rate,

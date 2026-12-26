@@ -53,6 +53,7 @@ pub(crate) mod loading;
 pub(crate) mod pilot;
 pub(crate) mod placement;
 pub(crate) mod profile;
+pub(crate) mod profiler_ctl;
 pub(crate) mod queue;
 pub(crate) mod settle;
 #[cfg(feature = "flight-trace")]
@@ -208,25 +209,39 @@ pub(crate) fn device_request_for(
 /// What [`build_gfx`] builds the run's GPU objects from: read from the run on the main thread,
 /// so the build itself needs only the device and the queue.
 pub(crate) struct GfxPlan {
-    format: wgpu::TextureFormat,
-    output: [u32; 2],
-    internal: [u32; 2],
+    pub(crate) format: wgpu::TextureFormat,
+    pub(crate) output: [u32; 2],
+    pub(crate) internal: [u32; 2],
     /// The scale `internal` is of `output`.
-    scale: RenderScale,
-    kind: UpscalerKind,
-    probe_spacing: u32,
-    lighting: Lighting,
+    pub(crate) scale: RenderScale,
+    pub(crate) kind: UpscalerKind,
+    pub(crate) probe_spacing: u32,
+    pub(crate) lighting: Lighting,
+    pub(crate) mark_colors: [[f32; 3]; 2],
     /// The streamed world's LOD rule; `None` on a level.
-    lod: Option<LodSettings>,
-    mirror: GpuWorldConfig,
+    pub(crate) lod: Option<LodSettings>,
+    pub(crate) mirror: GpuWorldConfig,
     /// The level's mirror focus (the spawn); `None` on the streamed world.
-    focus: Option<VoxelCoord>,
+    pub(crate) focus: Option<VoxelCoord>,
     /// The settings at start pick a light pass arm ([`Run::light_arms_at_start`]): the
     /// worker builds the arms' light pipelines too.
-    arms: bool,
+    pub(crate) arms: bool,
+    /// The water/glossy reflection tier at start: [`svet_render::settings::WaterReflection::FullTrace`]
+    /// (`Profile::Rich`) pre-warms `P_LIGHT_RICH*` on the start-up worker so Frame 0 never
+    /// stalls compiling them on the UI thread (ADR-0128).
+    pub(crate) water_reflection: svet_render::settings::WaterReflection,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
-    threads: svet_render::ThreadPlan,
+    pub(crate) threads: svet_render::ThreadPlan,
+}
+
+#[cfg(test)]
+impl GfxPlan {
+    /// Whether this start-up plan pre-warms `Profile::Rich`'s `P_LIGHT_RICH*` pipelines inside
+    /// [`build_gfx`] (`WaterReflection::FullTrace`).
+    pub(crate) fn prewarms_rich_light(&self) -> bool {
+        self.water_reflection == svet_render::settings::WaterReflection::FullTrace
+    }
 }
 
 /// A belt placement's notice before its tick: its words (`placed chapel 4.8 x 3.2 x 4.0 m`) and
@@ -287,11 +302,13 @@ pub(crate) fn build_gfx(
         hud_timer: PassTimer::new(device, queue),
         meter: None,
         tables: None,
+        thumb_tap: None,
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {
-        // A walker may be placed on any frame, so the entity pipelines are built before the
-        // first world frame, and the frame that draws the first part builds none.
+        // A walker may be placed on any frame, so the entity pipelines (plus `P_LIGHT_RICH*`
+        // when `plan.prewarms_rich_light()` set `WaterReflection::FullTrace` in `set_plan`)
+        // are built on the start-up worker before Frame 0 renders on the UI thread (ADR-0128).
         timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());
         gfx.frame.light_mut().prepare_bake();
         built.store(BUILD_UNITS, Ordering::Relaxed);
@@ -355,7 +372,9 @@ fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
         s.lighting = plan.lighting;
+        s.water_reflection = plan.water_reflection;
         s.lod = plan.lod.unwrap_or_default();
+        s.mark_colors = plan.mark_colors;
     });
 }
 
@@ -477,37 +496,60 @@ impl Run {
 
     /// What [`build_gfx`] builds the run's GPU objects from, read from the run and the device.
     fn gfx_plan(&self, gpu: &Gpu) -> GfxPlan {
-        let output = self.args.output_size(gpu.size);
+        self.gfx_plan_for(gpu.surface_format, gpu.size)
+    }
+
+    /// Pure-CPU [`GfxPlan`] construction for `(format, surface_size)` from the run's live
+    /// [`svet_render::RenderSettings`], shared by [`Run::gfx_plan`] and CPU tests.
+    pub(crate) fn gfx_plan_for(&self, format: wgpu::TextureFormat, size: [u32; 2]) -> GfxPlan {
+        let settings = self.live_settings();
+        let output = self.args.output_size(size);
         let (kind, scale) = self.args.upscaler_settings(self.modes.upscaler.mode);
         let streamed = self.stream.is_some();
         let mirror = if streamed {
             GpuWorldConfig {
-                sync_budget_bytes: crate::streaming::SYNC_BUDGET_MIB << 20,
-                sync_budget_time: self.args.sync_time,
-                record_chunks: Some(crate::stream_record_chunks(self.args.residency)),
+                sync_budget_bytes: settings.build.sync_budget_bytes,
+                sync_budget_time: settings.build.sync_budget_time,
+                record_chunks: settings.build.record_chunks,
+                light_samples: settings.build.light_samples,
+                light_chunk_cap: settings.build.light_chunk_cap,
+                light_sync_samples: settings.build.light_sync_samples,
                 ..GpuWorldConfig::new(MirrorWindow::Follow {
                     side: crate::window_side(self.args.residency),
                 })
             }
         } else {
-            GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
+            GpuWorldConfig {
+                sync_budget_bytes: settings.build.sync_budget_bytes,
+                light_samples: settings.build.light_samples,
+                light_chunk_cap: settings.build.light_chunk_cap,
+                light_sync_samples: settings.build.light_sync_samples,
+                ..GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
+            }
         };
         GfxPlan {
-            format: gpu.surface_format,
+            format,
             output,
             internal: scale.internal(output),
             scale,
             kind,
-            probe_spacing: self.args.light.probe_spacing,
-            lighting: self.modes.lighting,
-            lod: streamed.then_some(LodSettings {
-                r_full: self.args.residency.r_full,
-            }),
+            probe_spacing: settings.probe_spacing,
+            lighting: settings.lighting,
+            mark_colors: settings.mark_colors,
+            lod: streamed.then_some(settings.lod),
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
+            water_reflection: self.modes.water_reflection,
             threads: self.args.thread_plan(),
         }
+    }
+
+    /// Whether the settings at start pick `Profile::Rich`'s glossy reflection light pass
+    /// (`WaterReflection::FullTrace`), pre-warmed during start-up ([`Frame::prepare_entities`]).
+    #[cfg(test)]
+    pub(crate) fn light_rich_at_start(&self) -> bool {
+        self.modes.water_reflection == svet_render::settings::WaterReflection::FullTrace
     }
 
     /// Whether the settings at start pick a light pass arm (`--leaf-shadow absorb`,

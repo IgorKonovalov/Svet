@@ -59,6 +59,8 @@ impl Frame {
                 Res::Tex(&t.direct),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(&t.vis),
+                Res::Tex(&t.spec),
+                Res::Buf(&self.sky.irradiance),
             ],
         );
         let temporal_bind = self.binds.io(

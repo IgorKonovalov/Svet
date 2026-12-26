@@ -714,6 +714,8 @@ pub fn showcase_base_materials() -> MaterialTable {
     };
     assert_eq!(t.push(row("rock", [0.74, 0.66, 0.60])), cave::ROCK);
     let amber = Material {
+        roughness: 0.3,
+        metallic: 0.75,
         emission: AMBER_EMISSION,
         ..row("ore", [0.72, 0.45, 0.20])
     };
@@ -736,8 +738,9 @@ pub fn with_showcase_rows(table: &MaterialTable) -> MaterialTable {
         "the showcase's rows follow the cave's"
     );
     let acoustic = t.get(cave::ROCK).map_or([0.0; 3], |r| r.acoustic);
-    let row = |name: &str, albedo: [f32; 3], emission: [f32; 3]| Material {
+    let row = |name: &str, albedo: [f32; 3], roughness: f32, emission: [f32; 3]| Material {
         albedo,
+        roughness,
         emission,
         acoustic,
         ..Material::named(name)
@@ -745,31 +748,31 @@ pub fn with_showcase_rows(table: &MaterialTable) -> MaterialTable {
     let rows = [
         (
             showcase::CRYSTAL,
-            row("crystal", [0.35, 0.75, 0.85], CRYSTAL_EMISSION),
+            row("crystal", [0.35, 0.75, 0.85], 0.16, CRYSTAL_EMISSION),
         ),
         (
             showcase::AMETHYST,
-            row("amethyst", [0.45, 0.25, 0.60], AMETHYST_EMISSION),
+            row("amethyst", [0.45, 0.25, 0.60], 0.16, AMETHYST_EMISSION),
         ),
         (
             showcase::EMBER,
-            row("ember", [0.60, 0.22, 0.10], EMBER_EMISSION),
+            row("ember", [0.60, 0.22, 0.10], 0.55, EMBER_EMISSION),
         ),
         (
             showcase::JADE,
-            row("jade", [0.30, 0.80, 0.42], [0.18, 0.85, 0.3]),
+            row("jade", [0.30, 0.80, 0.42], 0.16, [0.18, 0.85, 0.3]),
         ),
         (
             showcase::CITRINE,
-            row("citrine", [0.85, 0.75, 0.30], [0.75, 0.6, 0.12]),
+            row("citrine", [0.85, 0.75, 0.30], 0.16, [0.75, 0.6, 0.12]),
         ),
         (
             showcase::ROSE,
-            row("rose", [0.80, 0.30, 0.60], [0.85, 0.14, 0.5]),
+            row("rose", [0.80, 0.30, 0.60], 0.16, [0.85, 0.14, 0.5]),
         ),
         (
             showcase::SAPPHIRE,
-            row("sapphire", [0.25, 0.35, 0.85], [0.12, 0.28, 1.0]),
+            row("sapphire", [0.25, 0.35, 0.85], 0.16, [0.12, 0.28, 1.0]),
         ),
     ];
     for (id, m) in rows {

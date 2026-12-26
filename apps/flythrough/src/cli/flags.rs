@@ -604,6 +604,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             "adapt like an eye, or a fixed exposure",
             |p: &mut Parsing, v| {
                 p.args.light.exposure = super::parse::parse_exposure(v.text)?;
+                p.args.extra.auto_base = None;
                 p.given.exposure = true;
                 Ok(())
             },

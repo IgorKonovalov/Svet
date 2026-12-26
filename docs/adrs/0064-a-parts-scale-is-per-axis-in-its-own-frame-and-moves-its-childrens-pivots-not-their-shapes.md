@@ -1,8 +1,8 @@
 # ADR-0064: A part's scale is per axis in its own frame, about its pivot; it moves its children's pivots and never changes their shapes
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-11-16
-> **Related plan(s):** [Plan 0082](../plans/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)
+> **Related plan(s):** [Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)
 
 ## Context
 
@@ -86,4 +86,4 @@ this one.
 
 ## Outcome
 
-_(Added at acceptance if Plan 0082 falsifies something above.)_
+Shipped in [Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) (2026-12-25). Reducing `SCALE_ONE = 256` against `Q14_ONE = 16384` (`Q14_OVER_SCALE = 64`) in `crates/svet-entity/src/raycast.rs` kept `d[k]` and dominant `L0` terms `< 2^124` in `i128` at `i32::MIN/MAX` voxel corners, `|dir| < 2^40`, `coarse = 16` and `s = 1024`, preserving the full unscaled origin and direction domain and every existing `SCALE_ONE` determinism vector without narrowing. `INSTANCE_WORDS = 32` (`128 B`) and `EntityMirror::bytes() = 33,849,344 B` (`+0 B`) held unchanged; instance word `27` scales `entity_shadow_scale` by `min(s) / 256.0` for acne-free squashed sun shadows, and `slime.rig` (`bounce`, `idle`) shipped (`64` bouncing slimes / `192` parts at `1080p` on RTX 3080 Laptop, `ef90746a`: `Floor` `march GPU` `3.406 ms`, `Rich` `3.725 ms`).

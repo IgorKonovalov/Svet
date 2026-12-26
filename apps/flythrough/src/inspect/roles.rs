@@ -57,4 +57,5 @@ pub const ROLES: Roles = Roles {
     menus: MENU_NAMES,
     placement: PLACEMENT,
     fixed_keys: FIXED_ROWS,
+    sim_group: Some(Group::Entities.name()),
 };

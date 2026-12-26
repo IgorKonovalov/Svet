@@ -13,6 +13,7 @@ pub mod profiler;
 pub mod readings;
 pub mod search;
 pub mod settings;
+pub mod timing_hud;
 
 use crate::line::{EntryRow, Line, hello_pages, parse};
 use crate::link::Link;
@@ -415,8 +416,15 @@ impl Model {
         }
     }
 
-    /// Draws the inspector into `ui` with `roles` (so switching tabs auto-exits active placement).
-    pub fn draw_with_roles(&mut self, ui: &mut egui::Ui, roles: &Roles) -> Vec<String> {
+    /// Draws the inspector into `ui` with `roles` (so switching tabs auto-exits active placement)
+    /// and optional simulation clock state `held` (`Some((paused, tick))`, shown at the top of
+    /// `roles.sim_group` so the main top bar stays clutter-free while playing).
+    pub fn draw_with_roles_and_held(
+        &mut self,
+        ui: &mut egui::Ui,
+        roles: &Roles,
+        held: Option<(bool, u64)>,
+    ) -> Vec<String> {
         let mut send = Vec::new();
         // The panel's width, not egui's default field width, which is wider than a narrow
         // inspector and would push it past the window's edge.
@@ -459,7 +467,32 @@ impl Model {
         let entries = &self.tree.entries;
         let shown = &self.panel_cache.shown;
         let edit = &mut self.edit;
+        let show_sim_clock = !searching
+            && roles.sim_group.is_some_and(|sg| {
+                shown
+                    .first()
+                    .is_some_and(|panel| panel.group.as_str() == sg)
+            });
         egui::ScrollArea::vertical().show(ui, |ui| {
+            if show_sim_clock && let Some((paused, tick)) = held {
+                const SIM_TIP: &str = "Pauses/steps 30 Hz entities, physics and world edits";
+                ui.horizontal_wrapped(|ui| {
+                    ui.strong(format!("Simulation: tick {tick}"))
+                        .on_hover_text(SIM_TIP);
+                    let (verb, label) = if paused {
+                        ("play", "Play")
+                    } else {
+                        ("pause", "Pause")
+                    };
+                    if ui.button(label).on_hover_text(SIM_TIP).clicked() {
+                        send.push(verb.to_owned());
+                    }
+                    if ui.button("Step +1 tick").on_hover_text(SIM_TIP).clicked() {
+                        send.push("step".to_owned());
+                    }
+                });
+                ui.separator();
+            }
             for p in shown {
                 if searching {
                     ui.heading(&p.group);
@@ -468,6 +501,11 @@ impl Model {
             }
         });
         send
+    }
+
+    /// Draws the inspector into `ui` with `roles` (see [`Self::draw_with_roles_and_held`]).
+    pub fn draw_with_roles(&mut self, ui: &mut egui::Ui, roles: &Roles) -> Vec<String> {
+        self.draw_with_roles_and_held(ui, roles, None)
     }
 
     /// Draws the inspector into `ui` with default roles (see [`Self::draw_with_roles`]).
