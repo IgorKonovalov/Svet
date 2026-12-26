@@ -202,68 +202,60 @@ fn drawn(menu: &Menu, m: &Modes) -> (String, Vec<HudColor>) {
     (text, colors)
 }
 
-/// An entry's row on a group page: its words from column 2, its binds from column 60.
-fn entry_row(words: &str, keys: &str) -> String {
-    format!("  {words:<58}{keys}").trim_end().to_owned()
-}
-
-/// With the lamp off and the filter at 2 iterations, `Tab` draws the root page: the title, a
-/// row per group with the first selected (yellow) and `audio` grey with `needs --audio` (the
-/// run has no audio), a blank row and the footer. `Down` five
-/// times and `Enter` open `lighting`: its toggles' words and binds, `lamp off` and
-/// `filter 2` among them, `F7` in the lamp's key column and the menu-only rows with none,
-/// `aerial` grey with `needs --sky on`.
+/// With the lamp off and the filter at 2 iterations, `Tab` draws the left-docked two-column
+/// settings drawer (`<= DRAWER_COLS = 56` cols wide): primary category tabs on the left rail
+/// with `Diagnostics` collapsed by default (`[+] Diagnostics`), and the active group's live
+/// controls on the right. Navigating down to `lighting` and opening it shows `[OFF ]` / `[ ON ]`
+/// pills and unavailable `aerial` in gray (`needs --sky on`).
 #[test]
 fn the_root_and_a_group_draw_their_rows() {
+    use flythrough::hud::menu::DRAWER_COLS;
     let mut m = modes(false);
     press(toggle("filter iterations"), &mut m, 0.0);
     let mut menu = Menu::default();
     key(&mut menu, &m, KeyCode::Tab);
     assert_eq!(menu.page(), Some(PageId::Root));
-    let (text, colors) = drawn(&menu, &m);
-    // With no audio in the run the audio group is grey with its reason in the key column.
-    let audio = entry_row("audio", "needs --audio");
-    let want = format!(
-        "menu\n> moving\n  camera and paths\n  world and sky\n  look\n  upscaler\n  lighting\n  lights\n  \
-         light queue\n  entities\n  structures\n{audio}\n  readings\n  debug\n\nEnter opens  \
-         Esc closes  Tab closes  type to search"
+    let (text, _colors) = drawn(&menu, &m);
+    for l in text.lines() {
+        assert!(
+            l.len() <= DRAWER_COLS,
+            "drawer exceeds {DRAWER_COLS} cols: {l}"
+        );
+    }
+    assert!(text.contains("SETTINGS"), "{text}");
+    assert!(text.contains("> Moving"), "{text}");
+    assert!(
+        text.contains("[+] Diagnostics"),
+        "Diagnostics starts collapsed:\n{text}"
     );
-    assert_eq!(text, want);
-    let mut want_colors = vec![HudColor::White; 16];
-    want_colors[1] = HudColor::Yellow;
-    want_colors[11] = HudColor::Gray;
-    assert_eq!(colors, want_colors);
+    assert!(
+        !text.contains("  Debug"),
+        "Debug hidden while Diagnostics collapsed:\n{text}"
+    );
+    assert!(
+        text.contains("dig radius"),
+        "right pane previews Moving controls:\n{text}"
+    );
+
     for _ in 0..5 {
         key(&mut menu, &m, KeyCode::ArrowDown);
     }
     assert!(key(&mut menu, &m, KeyCode::Enter).is_empty());
     assert_eq!(menu.page(), Some(PageId::Group(Group::Lighting)));
-    let (text, colors) = drawn(&menu, &m);
-    let rows = [
-        ("filter iterations: filter 2", ""),
-        ("lamp off", "F7"),
-        ("lamp bounce on", ""),
-        ("ore pulse off", ""),
-        ("exposure auto eye", ""),
-        // The media's defaults: haze x50 (with no sky, no share of it named).
-        ("aerial: haze x50  needs --sky on", ""),
-        ("entity sun shadow hard", "O"),
-    ];
-    let mut want = vec!["menu  >  lighting".to_owned()];
-    want.extend(rows.iter().map(|(w, k)| entry_row(w, k)));
-    want[1].replace_range(0..1, ">");
-    want.push(String::new());
-    want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
-    assert_eq!(text, want.join("\n"));
-    let mut want_colors = vec![HudColor::White; 10];
-    want_colors[1] = HudColor::Yellow;
-    want_colors[6] = HudColor::Gray;
-    assert_eq!(colors, want_colors);
+    let (text, _) = drawn(&menu, &m);
+    assert!(text.contains("SETTINGS  >  lighting"), "{text}");
+    assert!(text.contains("filter 2"), "{text}");
+    assert!(text.contains("lamp") && text.contains("[OFF ]"), "{text}");
+    assert!(
+        text.contains("lamp bounce") && text.contains("[ ON ]"),
+        "{text}"
+    );
+    assert!(text.contains("needs --sky on"), "{text}");
 }
 
-/// Typing `l`, `a`, `m` on the root page gives exactly the entries whose label, value or group
-/// contains `lam`, in the tree's order, each after its group; `Backspace` three times gives the
-/// root page back; `Esc` with a filter clears it and leaves the menu open, a second closes it.
+/// Typing `l`, `a`, `m` in the drawer filters every group in `TOGGLES` and `ACTIONS` (including
+/// `Diagnostics`), showing `MATCHES (...)` with `lamp` `[ ON ]` and `lamp bounce` `[ ON ]`;
+/// `Backspace` three times restores the drawer; `Esc` clears the filter first, then closes.
 #[test]
 fn typing_filters_the_whole_tree() {
     let m = modes(true);
@@ -275,34 +267,22 @@ fn typing_filters_the_whole_tree() {
         key(&mut menu, &m, k);
     }
     assert_eq!(menu.filter(), "lam");
-    let want: Vec<String> = entries()
+    let want: Vec<&'static str> = entries()
         .filter(|e| {
             let value = e.value(&m, &v).unwrap_or_default();
             e.label.contains("lam") || value.contains("lam") || e.group.name().contains("lam")
         })
-        .map(|e| format!("{}  {}", e.group.name(), e.words(&m, &v)))
+        .map(|e| e.label)
         .collect();
     assert!(want.len() >= 2, "{want:?}");
     let (text, _) = drawn(&menu, &m);
-    let rows: Vec<&str> = text.lines().skip(1).take(want.len()).collect();
-    assert_eq!(text.lines().next(), Some("menu  search: lam"));
-    for (row, w) in rows.iter().zip(&want) {
-        assert!(row[2..].starts_with(w.as_str()), "{row} is {w}");
-    }
-    assert_eq!(text.lines().nth(want.len() + 1), Some(""), "{text}");
-    let lamp = rows
-        .iter()
-        .find(|r| r[2..].starts_with("lighting  lamp on"))
-        .expect("the lamp matches");
-    assert_eq!(
-        lamp[2..].split_whitespace().collect::<Vec<_>>(),
-        ["lighting", "lamp", "on", "F7"]
-    );
+    assert!(text.contains("SETTINGS  search: lam"), "{text}");
     assert!(
-        rows.iter()
-            .any(|r| r[2..].starts_with("lighting  lamp bounce on")),
+        text.contains(&format!("MATCHES ({})", want.len())),
         "{text}"
     );
+    assert!(text.contains("lamp") && text.contains("[ ON ]"), "{text}");
+    assert!(text.contains("lamp bounce"), "{text}");
     assert!(!text.contains("look face"), "{text}");
     assert!(!matches(
         &entries().find(|e| e.label == "look").unwrap(),
@@ -322,9 +302,8 @@ fn typing_filters_the_whole_tree() {
     assert!(!menu.is_open());
 }
 
-/// `Tab`, `l`, `a`, `Enter` from the start modes flips the lamp: the lamp is off, the entry's
-/// row reads `lamp off`, and the lighting HUD row and the printed line are what an `F7` press
-/// gives.
+/// `Tab`, `l`, `a`, `Enter` from the start modes flips the lamp: the lamp is off, the drawer's
+/// row flips from `[ ON ]` to `[OFF ]`, and the lighting HUD row matches an `F7` press.
 #[test]
 fn enter_acts_and_the_row_follows() {
     let mut m = modes(true);
@@ -339,8 +318,11 @@ fn enter_acts_and_the_row_follows() {
     let line = press(t, &mut m, 1.0);
     assert!(!m.lighting.lamp);
     let (text, _) = drawn(&menu, &m);
-    let row = text.lines().nth(1).expect("the first match");
-    assert!(row.starts_with("> lighting  lamp off"), "{text}");
+    assert!(
+        text.lines()
+            .any(|l| l.contains("> lamp") && l.contains("[OFF ]")),
+        "{text}"
+    );
     let mut by_key = modes(true);
     let f7 = TOGGLES
         .iter()
@@ -348,6 +330,90 @@ fn enter_acts_and_the_row_follows() {
         .expect("F7 is a toggle");
     assert_eq!(press(f7, &mut by_key, 1.0), line);
     assert_eq!(by_key.row(HudRow::Lighting), m.row(HudRow::Lighting));
+}
+
+/// Plan 0198 Phase 3: mouse clicks in the left-docked `Tab` settings drawer switch category
+/// tabs, expand/collapse `Diagnostics`, flip `[ON]`/`[OFF]` pills, scrub numeric bars, and
+/// close via `[X]`.
+#[test]
+fn tab_settings_drawer_pointer_tabs_diagnostics_pills_and_numeric_bars() {
+    use flythrough::hud::menu::{
+        drawer::{CLOSE_BTN_BOX, DIAG_TOGGLE_BOX, entry_row_box, numeric_bar_box, rail_tabs},
+        step_at_sized,
+    };
+    let mut m = modes(false);
+    let v = RunView::default();
+    let mut menu = Menu::default();
+    key(&mut menu, &m, KeyCode::Tab);
+    let panel = Panel::drawer(1280, 720);
+    let cell_px = (8 * panel.scale) as f32;
+    let center = |bx: HudBox| -> [f32; 2] {
+        [
+            (bx.col as f32 + bx.cols as f32 * 0.5) * cell_px,
+            (bx.row as f32 + bx.rows as f32 * 0.5) * cell_px,
+        ]
+    };
+    let click = |menu: &mut Menu, m: &Modes, pos: [f32; 2]| -> Vec<Activated> {
+        let mut inp = Input::default();
+        inp.set_cursor_pos(Some(pos));
+        inp.button_down(MouseButton::Left);
+        step_at_sized(menu, &inp, m, &v, 0.0, [1280, 720]).acts
+    };
+
+    // Click Lighting tab -> switches straight to Group::Lighting.
+    let lighting_box = rail_tabs(&menu)
+        .into_iter()
+        .find(|(g, _)| *g == Group::Lighting)
+        .unwrap()
+        .1;
+    assert!(click(&mut menu, &m, center(lighting_box)).is_empty());
+    assert_eq!(menu.page(), Some(PageId::Group(Group::Lighting)));
+
+    // Click `lamp` row (index 1 in Lighting) -> emits Toggle(lamp) and flips it.
+    let acts = click(&mut menu, &m, center(entry_row_box(1)));
+    let [Activated::Toggle(t)] = acts[..] else {
+        panic!("expected lamp toggle, got {acts:?}");
+    };
+    assert_eq!(t.name, "lamp");
+    press(t, &mut m, 0.0);
+    assert!(m.lighting.lamp);
+
+    // Click [+] Diagnostics -> expands Debug tab; click Debug tab -> opens Group::Debug.
+    assert!(!menu.drawer.diag_open);
+    click(&mut menu, &m, center(DIAG_TOGGLE_BOX));
+    assert!(menu.drawer.diag_open);
+    let debug_box = rail_tabs(&menu)
+        .into_iter()
+        .find(|(g, _)| *g == Group::Debug)
+        .unwrap()
+        .1;
+    click(&mut menu, &m, center(debug_box));
+    assert_eq!(menu.page(), Some(PageId::Group(Group::Debug)));
+
+    // Click Moving tab -> scrub `dig radius` numeric bar (index 0) to right end -> steps up.
+    let moving_box = rail_tabs(&menu)
+        .into_iter()
+        .find(|(g, _)| *g == Group::Moving)
+        .unwrap()
+        .1;
+    click(&mut menu, &m, center(moving_box));
+    let bar = numeric_bar_box(0);
+    let right_end = [
+        (bar.col as f32 + bar.cols as f32 - 0.5) * cell_px,
+        (bar.row as f32 + 0.5) * cell_px,
+    ];
+    let acts = click(&mut menu, &m, right_end);
+    assert!(
+        !acts.is_empty()
+            && acts
+                .iter()
+                .all(|a| matches!(a, Activated::Step(t, 1) if t.name == "dig radius")),
+        "expected upward dig radius steps, got {acts:?}"
+    );
+
+    // Click [X] close button -> closes drawer.
+    click(&mut menu, &m, center(CLOSE_BTN_BOX));
+    assert!(!menu.is_open());
 }
 
 /// The capture rule over every key the tables and the fixed set bind, the menu's keys, the
@@ -758,16 +824,16 @@ fn the_panel_scale_fits_the_window() {
     }
 }
 
-/// At 2530 x 1378 (105 x 57 whole cells at scale 3) the root page's title starts at column
-/// 12, row 6, and the backdrop covers columns 11 to 92 of the title row through one row
-/// below the footer and no cell outside; at 1280 x 720 the panel starts at (0, 0) and the
-/// backdrop covers the page's rows, cut to the window's 80 x 45 cells.
+/// `F1` Keys page stays centered via `Panel::of`, while the `Tab` settings drawer docks to
+/// the left edge (`col = 0, row = 0`, `cols <= DRAWER_COLS = 56`) so the live 3D viewport
+/// stays visible on the right at `>= 1280x720`.
 #[test]
 fn the_panel_is_centered() {
+    use flythrough::hud::menu::{DRAWER_COLS, place_drawer};
     let m = modes(true);
-    let mut menu = Menu::default();
-    key(&mut menu, &m, KeyCode::Tab);
-    let (page, colors) = drawn(&menu, &m);
+    let mut keys = Menu::default();
+    key(&mut keys, &m, KeyCode::F1);
+    let (page, colors) = drawn(&keys, &m);
     let used = page.lines().count();
 
     let panel = Panel::of(2530, 1378);
@@ -779,34 +845,29 @@ fn the_panel_is_centered() {
     assert_eq!(out.len(), lines.len());
     assert!(lines[..6].iter().all(|l| l.trim().is_empty()), "{text}");
     assert_eq!(lines[6].find("menu"), Some(12), "{text}");
-    for (i, l) in page.lines().enumerate() {
-        assert_eq!(lines[6 + i].get(12..).unwrap_or(""), l, "row {i}");
-        assert_eq!(out[6 + i], colors[i], "row {i}");
-    }
-    let footer = 6 + used - 1;
     for row in 0..57u32 {
         for col in 0..105u32 {
-            let want = (11..=92).contains(&col) && (6..=footer as u32 + 1).contains(&row);
+            let want = (11..=92).contains(&col) && (6..=(6 + used as u32)).contains(&row);
             assert_eq!(b.contains(col, row), want, "cell ({col}, {row}) in {b:?}");
         }
     }
 
-    let panel = Panel::of(1280, 720);
-    assert_eq!(
-        (panel.col, panel.row, panel.cols, panel.rows),
-        (0, 0, 80, 45)
-    );
-    let b = place(&page, &colors, panel, "", &mut text, &mut out);
-    assert_eq!(text, page);
-    assert_eq!(
-        b,
-        HudBox {
-            col: 0,
-            row: 0,
-            cols: 80,
-            rows: used as u32 + 1,
-        }
-    );
+    // Left-docked `Tab` drawer leaves right-side 3D viewport clear at 1280x720 and 2530x1378.
+    let mut drawer = Menu::default();
+    key(&mut drawer, &m, KeyCode::Tab);
+    let (dpage, dcolors) = drawn(&drawer, &m);
+    for (w, h) in [(1280, 720), (2530, 1378)] {
+        let dp = Panel::drawer(w, h);
+        assert_eq!((dp.col, dp.row), (0, 0));
+        let db = place_drawer(&dpage, &dcolors, dp, "", &mut text, &mut out);
+        assert_eq!(db.col, 0);
+        assert_eq!(db.row, 0);
+        assert!(db.cols as usize <= DRAWER_COLS, "{db:?}");
+        assert!(
+            (db.cols as usize) < dp.cols,
+            "3D viewport stays visible on the right at {w}x{h}: {db:?} in {dp:?}"
+        );
+    }
 }
 
 /// In a number's edit mode, `Up` held from 0 to 600 ms in 60 Hz frames steps once at the

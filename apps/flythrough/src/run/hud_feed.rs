@@ -297,15 +297,29 @@ impl Run {
         let h = &mut self.hud;
         h.readout.clear();
         h.frames.write_readout(&mut h.readout);
-        let panel = crate::hud::menu::Panel::of(size[0], size[1]);
-        let backdrop = crate::hud::menu::place(
-            &h.text,
-            &h.colors,
-            panel,
-            &h.readout,
-            &mut h.overlay,
-            &mut h.overlay_colors,
-        );
+        let (panel, backdrop) = if self.menu.is_drawer() {
+            let panel = crate::hud::menu::Panel::drawer(size[0], size[1]);
+            let backdrop = crate::hud::menu::place_drawer(
+                &h.text,
+                &h.colors,
+                panel,
+                &h.readout,
+                &mut h.overlay,
+                &mut h.overlay_colors,
+            );
+            (panel, backdrop)
+        } else {
+            let panel = crate::hud::menu::Panel::of(size[0], size[1]);
+            let backdrop = crate::hud::menu::place(
+                &h.text,
+                &h.colors,
+                panel,
+                &h.readout,
+                &mut h.overlay,
+                &mut h.overlay_colors,
+            );
+            (panel, backdrop)
+        };
         for (b, _) in &mut h.paint.fills {
             b.col += panel.col as u32;
             b.row += panel.row as u32;

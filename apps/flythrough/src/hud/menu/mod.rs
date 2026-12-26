@@ -3,6 +3,7 @@
 //! ([`crate::toggles::ACTIONS`]) are its entries; the fixed keys ([`FIXED_KEYS`]) stay bound
 //! and are not entries. `flythrough --keys` prints the tree ([`write_tree`]).
 
+pub mod drawer;
 mod entries;
 mod filter;
 mod page;
@@ -10,6 +11,7 @@ pub mod palette;
 mod route;
 mod write;
 
+pub use drawer::{DRAWER_COLS, DrawerState};
 pub use entries::*;
 pub use filter::*;
 pub use page::*;

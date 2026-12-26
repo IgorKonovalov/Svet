@@ -136,7 +136,7 @@ pub enum BeltVisualMode {
 |---|---|---|
 | 1: Pixel-card `HudOverlay`, cursor tracking & unified 9-slot belt | dev | done (2026-12-26) |
 | 2: Pointer-driven Unified Asset Palette with drag-and-drop | dev | done (2026-12-26) |
-| 3: Free-Fly `Tab` Settings Drawer & lavapipe HUD goldens | dev | not started |
+| 3: Free-Fly `Tab` Settings Drawer & lavapipe HUD goldens | dev | done (2026-12-26) |
 | 4: Protocol-driven 9-slot visual belt & drag-and-drop in `svet-editor` | dev | not started |
 | 5: Owner Linux window check in `flythrough` and `svet-editor` | human | not started |
 | 6: Post-window polish, golden check & RTX 3080 budget reading | dev | not started |
@@ -145,6 +145,7 @@ pub enum BeltVisualMode {
 
 - Phase 1: registered `HudOverlay::set_drag_sprite` in `crates/svet-render/src/settings.rs` (`NOT_SETTINGS`), listed `drag_tile`/`drag_origin`/`BORDER_SHIFT`/`MAX_TILES` in `crates/svet-render/src/layout_tests.rs`, extended `color_name` in `crates/svet-runtime/src/inspect/session.rs` and `apps/flythrough/tests/cpu/inspect.rs` for `Cyan`/`Green`/`Slate`, and updated `hud_live_tests`/`menu.rs` shortcut assertions for retired digits `1`/`4`/`6`. `shell.rs` shrunk to 1,136 lines (< 1,200).
 - Phase 2: added `apps/flythrough/src/hud/menu/palette.rs` for the `Cursor::Free` Unified Asset Palette (`B` / `` ` ``) replacing `PageId::Entities` and `PageId::Structures`; kept `ACTIONS` labels `"choose an entity"` and `"choose a structure"` for `svet-inspect`/`svet-editor` compatibility; removed `KeyCode::KeyB` from `FORMER_KEYS` in `run/menu_tests.rs` and updated `tests/cpu/menu.rs` `MouseLook` route assertion to paused-while-open.
+- Phase 3: added `apps/flythrough/src/hud/menu/drawer.rs` for the left-docked `56`-col `Tab` Settings Drawer (leaving right `30%` live 3D viewport visible at `>= 1280x720`), consolidated Plan 0198's 5 `640x360` (`80x45`-cell) lavapipe goldens (`menu.png`, `belt_holstered.png`, `belt.png`, `chooser.png`, `structures.png`) into `plan_0198_belt_palette_and_settings_drawer_goldens` sharing one marched background, and visually verified every blessed golden PNG.
 
 ### Close triggers
 

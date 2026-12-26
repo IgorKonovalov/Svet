@@ -130,10 +130,11 @@ impl Run {
                 Overlay::Menu => {
                     self.write_menu();
                     let backdrop = self.place_menu(gpu.size);
-                    let palette_open = self.chooser_belt(gpu.size).is_some();
+                    let self_painted =
+                        self.chooser_belt(gpu.size).is_some() || self.menu.is_drawer();
                     if let Some(gfx) = self.gfx.as_mut() {
                         let h = &self.hud;
-                        let backdrops = if palette_open {
+                        let backdrops = if self_painted {
                             &[][..]
                         } else {
                             std::slice::from_ref(&backdrop)

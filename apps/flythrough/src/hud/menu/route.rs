@@ -230,7 +230,10 @@ pub fn menu_inputs_for_page(input: &Input, page: Option<super::PageId>) -> Vec<M
             .filter(|(b, _)| input.pad_pressed(*b))
             .map(|&(_, i)| i),
     );
-    if page != Some(super::PageId::Palette) && input.clicked(MouseButton::Left) {
+    let pointer_page = page == Some(super::PageId::Palette)
+        || (matches!(page, Some(super::PageId::Root | super::PageId::Group(_)))
+            && input.cursor_pos().is_some());
+    if !pointer_page && input.clicked(MouseButton::Left) {
         out.push(MenuInput::Activate);
     }
     if input.clicked(MouseButton::Right) {
@@ -433,6 +436,8 @@ pub fn step_at_sized<'a>(
     let mut acts = Vec::new();
     if menu.page() == Some(super::PageId::Palette) {
         acts.extend(menu.pointer_step(input, m, size, now_ms));
+    } else if menu.is_drawer() {
+        acts.extend(super::drawer::pointer_step(menu, input, m, v, size));
     }
     for i in menu_inputs_for_page(input, menu.page()) {
         let arrow = match i {

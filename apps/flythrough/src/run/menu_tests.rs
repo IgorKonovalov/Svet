@@ -431,9 +431,7 @@ fn a_shortcut_still_acts_and_shows() {
         run.hud
             .text
             .lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("> lighting  lamp off"),
+            .any(|l| l.contains("> lamp") && l.contains("[OFF ]")),
         "{}",
         run.hud.text
     );
@@ -443,9 +441,7 @@ fn a_shortcut_still_acts_and_shows() {
         run.hud
             .text
             .lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("> lighting  lamp on"),
+            .any(|l| l.contains("> lamp") && l.contains("[ ON ]")),
         "the row follows F7 while open: {}",
         run.hud.text
     );
@@ -604,11 +600,10 @@ fn the_start_banner_names_the_menu_keys() {
     assert!(!has(&tester), "{}", tester.banner().unwrap());
 }
 
-/// With sixty 16.7 ms frames recorded and the menu open, the overlay's row 0 ends at the
-/// window's last whole column with `fps 59.9  frame 16.7 ms p99 16.7`, white, whether the
-/// stats are shown or hidden, and the panel's title is on row 6 at 2530 x 1378; at 1280 x
-/// 720 the readout shares row 0 with the title. With the menu closed and the stats off the
-/// overlay is the banner, which has no readout.
+/// With sixty 16.7 ms frames recorded and the `Tab` settings drawer open, the overlay's row 0
+/// holds the left-docked `SETTINGS` title and ends at the window's last whole column with
+/// `fps 59.9  frame 16.7 ms p99 16.7`, while the drawer's backdrop width stays `<= DRAWER_COLS`
+/// (`56` cols) so the live 3D viewport remains visible on the right.
 #[test]
 fn the_readout_shows_with_the_menu_open() {
     const READOUT: &str = "fps 59.9  frame 16.7 ms p99 16.7";
@@ -619,24 +614,23 @@ fn the_readout_shows_with_the_menu_open() {
             run.hud.frames.record(0.0167);
         }
         frame_keys(&mut run, &pressed(KeyCode::Tab));
+        assert!(run.wants_free_cursor(), "Tab drawer unlocks Cursor::Free");
         assert_eq!(
             Overlay::of(false, run.menu.is_open(), run.hud.visible),
             Overlay::Menu
         );
         run.write_menu();
-        run.place_menu([2530, 1378]);
+        let b_wide = run.place_menu([2530, 1378]);
+        assert!(b_wide.cols as usize <= crate::hud::menu::DRAWER_COLS);
         let row0 = run.hud.overlay.lines().next().unwrap();
+        assert!(row0.trim_start().starts_with("SETTINGS"), "{row0:?}");
         assert!(row0.ends_with(READOUT), "{row0:?}");
         assert_eq!(row0.len(), 105, "ends at the last whole column: {row0:?}");
-        assert_eq!(row0.trim_start(), READOUT);
         assert_eq!(run.hud.overlay_colors[0], svet_render::hud::HudColor::White);
-        assert_eq!(
-            run.hud.overlay.lines().nth(6).map(str::trim_start),
-            Some("menu")
-        );
-        run.place_menu([1280, 720]);
+        let b_hd = run.place_menu([1280, 720]);
+        assert!(b_hd.cols as usize <= crate::hud::menu::DRAWER_COLS);
         let row0 = run.hud.overlay.lines().next().unwrap();
-        assert!(row0.starts_with("menu "), "{row0:?}");
+        assert!(row0.trim_start().starts_with("SETTINGS"), "{row0:?}");
         assert!(row0.ends_with(READOUT), "{row0:?}");
         assert_eq!(row0.len(), 80);
     }

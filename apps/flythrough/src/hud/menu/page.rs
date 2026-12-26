@@ -145,11 +145,48 @@ pub struct Menu {
     pub(crate) hold: Option<(i32, f64, u32)>,
     /// Unified Asset Palette category tab, hover, search focus and pointer drag state.
     pub palette: PaletteState,
+    /// Left-docked `Tab` settings drawer hover, Diagnostics collapse and numeric-bar scrub state.
+    pub drawer: super::drawer::DrawerState,
 }
 
 impl Menu {
     pub fn is_open(&self) -> bool {
         !self.stack.is_empty()
+    }
+
+    /// Whether the left-docked `Tab` settings drawer (`Root` or `Group`) is open.
+    pub fn is_drawer(&self) -> bool {
+        matches!(self.page(), Some(PageId::Root | PageId::Group(_)))
+    }
+
+    /// Switches the left-docked drawer directly to `group`'s controls column (clearing any
+    /// search filter and keeping `Root` underneath so `Esc` steps back cleanly).
+    pub fn select_group(&mut self, group: Group) {
+        self.filter.clear();
+        self.found = 0;
+        self.edit = false;
+        self.hold = None;
+        self.drawer.scrub = None;
+        let at = Group::ALL.iter().position(|&x| x == group).unwrap_or(0);
+        self.stack.clear();
+        self.stack.push((PageId::Root, at));
+        self.stack.push((PageId::Group(group), 0));
+    }
+
+    /// Focuses entry `idx` inside the right controls column of the settings drawer.
+    pub fn focus_drawer_entry(&mut self, group: Group, idx: usize) {
+        if !self.filter.is_empty() {
+            self.found = idx;
+            return;
+        }
+        if self.page() != Some(PageId::Group(group)) {
+            let at = Group::ALL.iter().position(|&x| x == group).unwrap_or(0);
+            self.stack.clear();
+            self.stack.push((PageId::Root, at));
+            self.stack.push((PageId::Group(group), idx));
+        } else if let Some(top) = self.stack.last_mut() {
+            top.1 = idx;
+        }
     }
 
     /// The page shown, under the filter when one is typed.
@@ -214,6 +251,12 @@ impl Menu {
         if page == PageId::Palette {
             self.palette.reset(PaletteTab::All);
         }
+        if matches!(page, PageId::Root | PageId::Group(_)) {
+            self.drawer.diag_open = matches!(
+                page,
+                PageId::Group(g) if super::drawer::is_diag_group(g)
+            );
+        }
         if let PageId::Group(g) = page {
             let at = Group::ALL.iter().position(|&x| x == g).unwrap_or(0);
             self.stack.push((PageId::Root, at));
@@ -231,6 +274,9 @@ impl Menu {
         self.palette.hover_card = None;
         self.palette.hover_slot = None;
         self.palette.search_focused = false;
+        self.drawer.hover_group = None;
+        self.drawer.hover_entry = None;
+        self.drawer.scrub = None;
     }
 
     /// The rows shown at `m` and `v`: on [`PageId::Palette`] always the asset-scoped filtered

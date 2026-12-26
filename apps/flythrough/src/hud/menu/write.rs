@@ -59,6 +59,61 @@ impl Panel {
             rows,
         }
     }
+
+    /// Left-docked panel for the `Tab` settings drawer (`col = 0, row = 0`, width
+    /// `<= DRAWER_COLS`, leaving the live 3D viewport visible on the right).
+    pub fn drawer(width: u32, height: u32) -> Self {
+        let scale = panel_scale(width, height);
+        let cols = (width / (8 * scale)) as usize;
+        let rows = (height / (8 * scale)) as usize;
+        Self {
+            scale,
+            col: 0,
+            row: 0,
+            cols,
+            rows,
+        }
+    }
+}
+
+/// Places a left-docked `Tab` settings drawer (`<= DRAWER_COLS` wide) at `(0, 0)` with
+/// `readout` right-aligned on row 0, returning the drawer's `HudBox` (`cols <= DRAWER_COLS`).
+pub fn place_drawer(
+    page: &str,
+    page_colors: &[HudColor],
+    panel: Panel,
+    readout: &str,
+    text: &mut String,
+    colors: &mut Vec<HudColor>,
+) -> HudBox {
+    text.clear();
+    colors.clear();
+    let readout_at = panel.cols.saturating_sub(readout.len());
+    for (i, line) in page.lines().enumerate() {
+        if i > 0 {
+            text.push('\n');
+        }
+        let start = text.len();
+        text.push_str(line);
+        if i == 0 && !readout.is_empty() && readout_at > 2 {
+            let room = readout_at.saturating_sub(2);
+            if text.len() - start > room {
+                let row = text[start..].to_owned();
+                text.truncate(start);
+                push_cut(text, &row, room);
+            }
+            pad_to(text, start, readout_at);
+            text.push_str(readout);
+        }
+        colors.push(page_colors.get(i).copied().unwrap_or_default());
+    }
+    let used = page.lines().count().min(panel.rows);
+    HudBox {
+        col: 0,
+        row: 0,
+        cols: super::DRAWER_COLS.min(panel.cols) as u32,
+        rows: used as u32,
+    }
 }
 
 /// Writes `page` (the menu's rows from [`Menu::write`], at the top-left) into `text` and
@@ -180,6 +235,10 @@ impl Menu {
         if page == PageId::Palette {
             let items = super::filter::palette_items(self.palette.tab, self.filter(), m);
             super::palette::write_palette(self, &items, m, notice, text, colors, paint);
+            return;
+        }
+        if self.is_drawer() {
+            super::drawer::write_drawer(self, m, v, notice, text, colors, paint);
             return;
         }
         let rows = self.rows(m, v);

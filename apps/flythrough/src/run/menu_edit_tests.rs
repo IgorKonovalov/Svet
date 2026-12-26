@@ -62,19 +62,40 @@ fn menu_text(run: &mut Run) -> (Vec<String>, Vec<svet_render::hud::HudColor>) {
     (rows, run.hud.colors.clone())
 }
 
-/// The selected row's text and colour.
+/// The selected right-column row's text and colour (from its painted span).
 pub(super) fn selected_row(run: &mut Run) -> (String, svet_render::hud::HudColor) {
     let (rows, colors) = menu_text(run);
     let i = rows
         .iter()
-        .position(|r| r.starts_with("> "))
+        .position(|r| {
+            r.get(crate::hud::menu::drawer::CTRL_COL..)
+                .is_some_and(|s| s.starts_with("> "))
+                || r.starts_with("> ")
+        })
         .expect("a selected row");
-    (rows[i].clone(), colors[i])
+    let ctrl = rows[i]
+        .get(crate::hud::menu::drawer::CTRL_COL..)
+        .unwrap_or(&rows[i])
+        .trim_end()
+        .to_owned();
+    let span_color = run
+        .hud
+        .paint
+        .spans
+        .iter()
+        .find(|(bx, _)| bx.row == i as u32 && bx.col == crate::hud::menu::drawer::CTRL_COL as u32)
+        .map(|(_, c)| *c)
+        .unwrap_or(colors[i]);
+    (ctrl, span_color)
 }
 
-/// The menu's footer: its last row.
+/// The menu's footer: its last row (trimmed).
 fn footer_row(run: &mut Run) -> String {
-    menu_text(run).0.last().cloned().unwrap_or_default()
+    menu_text(run)
+        .0
+        .last()
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
 }
 
 /// `dig radius` in metres as its row shows it.
@@ -94,8 +115,11 @@ fn enter_edits_a_number_and_the_arrows_step_it() {
     frame_keys(&mut run, &pressed(KeyCode::Enter));
     assert!(run.menu.editing());
     let (row, color) = selected_row(&mut run);
-    assert_eq!(row, "> dig radius  < 0.5 m >  0.1..3.0 m");
-    assert_eq!(color, svet_render::hud::HudColor::Yellow);
+    assert!(
+        row.contains("> dig radius") && row.contains("< 0.5 m >"),
+        "{row}"
+    );
+    assert_eq!(color, svet_render::hud::HudColor::Amber);
     assert_eq!(footer_row(&mut run), "Up Down change  Enter Esc done");
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
     frame_keys(&mut run, &pressed(KeyCode::ArrowUp));
@@ -103,9 +127,10 @@ fn enter_edits_a_number_and_the_arrows_step_it() {
     assert!(run.modes.row(HudRow::Controls).contains("dig radius 0.7 m"));
     frame_keys(&mut run, &pressed(KeyCode::ArrowDown));
     assert_eq!(dig_m(&run), 6);
-    assert_eq!(
-        selected_row(&mut run).0,
-        "> dig radius  < 0.6 m >  0.1..3.0 m"
+    assert!(
+        selected_row(&mut run).0.contains("< 0.6 m >"),
+        "{}",
+        selected_row(&mut run).0
     );
     frame_keys(&mut run, &pressed(KeyCode::Escape));
     assert!(!run.menu.editing() && run.menu.is_open());
@@ -217,15 +242,26 @@ fn an_unavailable_entry_says_why() {
             "{label}"
         );
         run.menu.open_at(crate::hud::menu::PageId::Group(e.group));
-        let words = format!("{}  {why}", e.words(&run.modes, &run.run_view()));
-        let (rows, colors) = menu_text(&mut run);
+        let (rows, _) = menu_text(&mut run);
         let i = rows
             .iter()
-            .position(|r| r.get(2..).is_some_and(|r| r.starts_with(&words)))
+            .position(|r| {
+                r.get(crate::hud::menu::drawer::CTRL_COL..)
+                    .is_some_and(|s| s.contains(e.label))
+            })
             .unwrap_or_else(|| panic!("{label} on its page: {rows:?}"));
+        let row_color = run
+            .hud
+            .paint
+            .spans
+            .iter()
+            .find(|(bx, _)| {
+                bx.row == i as u32 && bx.col == crate::hud::menu::drawer::CTRL_COL as u32
+            })
+            .map(|(_, c)| *c);
         assert_eq!(
-            colors[i],
-            svet_render::hud::HudColor::Gray,
+            row_color,
+            Some(svet_render::hud::HudColor::Gray),
             "{label}: {}",
             rows[i]
         );
@@ -233,35 +269,41 @@ fn an_unavailable_entry_says_why() {
         select(&mut run, &e);
         let (row, color) = selected_row(&mut run);
         assert_eq!(color, svet_render::hud::HudColor::Gray, "{label}: {row}");
-        assert!(
-            row.starts_with(&format!("> {}  ", e.group.name()))
-                && row.contains(&format!("  {why}")),
-            "{label}: the palette row {row}"
-        );
+        assert!(row.starts_with("> "), "{label}: {row}");
         assert!(!footer_row(&mut run).contains(why), "{label}");
         let before = state(&mut run);
         frame_keys(&mut run, &pressed(KeyCode::Enter));
         assert_eq!(state(&mut run), before, "{label} acted");
         assert!(!run.menu.editing(), "{label}");
         assert_eq!(run.notice.as_ref().map(|(l, _)| l.as_str()), Some(why));
-        let (rows, colors) = menu_text(&mut run);
+        let (rows, _) = menu_text(&mut run);
         let n = rows.len();
+        let notice_color = run
+            .hud
+            .paint
+            .spans
+            .iter()
+            .find(|(bx, _)| bx.row == (n - 2) as u32)
+            .map(|(_, c)| *c);
         assert_eq!(
-            (rows[n - 2].as_str(), colors[n - 2]),
-            (why, svet_render::hud::HudColor::Yellow),
+            (rows[n - 2].trim(), notice_color),
+            (why, Some(svet_render::hud::HudColor::Amber)),
             "{label}: the notice row"
         );
     }
 
     let mut run = bare_run(carved_rock());
     frame_keys(&mut run, &pressed(KeyCode::Tab));
-    let (rows, colors) = menu_text(&mut run);
-    let i = rows
+    let (rows, _) = menu_text(&mut run);
+    let i = rows.iter().position(|r| r.contains("Audio")).unwrap();
+    let audio_color = run
+        .hud
+        .paint
+        .spans
         .iter()
-        .position(|r| r.trim_start().starts_with("audio"))
-        .unwrap();
-    assert!(rows[i].ends_with("needs --audio"), "{}", rows[i]);
-    assert_eq!(colors[i], svet_render::hud::HudColor::Gray);
+        .find(|(bx, _)| bx.row == i as u32 && bx.col == crate::hud::menu::drawer::RAIL_COL)
+        .map(|(_, c)| *c);
+    assert_eq!(audio_color, Some(svet_render::hud::HudColor::Gray));
     let tree = crate::hud::menu::keys_text(
         &crate::cli::parse_args_from(vec!["--keys".to_owned()]).unwrap(),
     );

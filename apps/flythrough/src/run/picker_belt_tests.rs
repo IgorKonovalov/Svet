@@ -353,9 +353,7 @@ fn the_pad_places_from_the_view() {
         run.hud
             .text
             .lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("> choose an entity"),
+            .any(|l| l.contains("> choose an entity")),
         "{}",
         run.hud.text
     );
