@@ -2504,10 +2504,10 @@ commit `f8e04275`, exclusive perf lock; [`docs/plans/logs/0177.md`](../plans/log
 Both `Floor` and `Rich` hold well below §2's `16.6 ms` discrete gate (`hit + far = 1.283–1.304 ms <= 3.0 ms`,
 `light = 0.522–0.735 ms <= 4.0 ms`, `denoise = 0.665–1.064 ms <= 2.0 ms`, `comp/bloom/fsr2 = 1.980–2.273 ms <= 3.0 ms`).
 
-## Whorled conifers, crooked pine scaffolds and trunk collars ([Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+## Whorled conifers, crooked pine scaffolds and trunk collars ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
 
 Settled `1920 x 1080` readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA
-RTX 3080 Laptop 8 GB at P0 `1740–1755 MHz`, 30-frame warmup, release with `--features profiler`,
+RTX 3080 Laptop 8 GB at P0 `1740–1755 MHz`, 30-frame warmup, commit `145ce1bf`, release with `--features profiler`,
 `--headless --adapter NVIDIA --render 1920x1080 --source outdoor --time 08:00 --settle-far
 --frames 120 --lamp off --profiler-dump`, `44,473/44,473` far chunks settled, exclusive perf
 lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):

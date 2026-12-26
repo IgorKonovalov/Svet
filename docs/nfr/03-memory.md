@@ -793,9 +793,9 @@ across `137,065` full near chunks + `3 x 44,473` clip chunks out to `512 m` / `1
   and `8.06–8.29 GB` (`Rich`, peak `10.10–10.54 GB`), logged for capping/eviction in
   [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md).
 
-## Whorled conifers, pine scaffolds and trunk collars ([Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+## Whorled conifers, pine scaffolds and trunk collars ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
 
-Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA RTX 3080 Laptop 8 GB,
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA RTX 3080 Laptop 8 GB, commit `145ce1bf`,
 `planted::reading::grown_library_build_and_ram`, `planted::reading::ruins_shared_layers_build_time`,
 and settled `outdoor 08:00` Floor/Rich 1080p; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
 
