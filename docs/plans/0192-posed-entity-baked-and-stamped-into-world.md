@@ -74,7 +74,7 @@ pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Res
 |---|---|---|
 | 1: Deterministic integer `svet_entity::bake_pose` (`svet-entity`) | dev | done (same-crate deviation: touched `crates/svet-entity/tests/cpu.rs` to wire `mod bake;`) |
 | 2: `IntoAir` world-stamp handoff, sync-gated despawn & replay | dev | done (same-crate deviations: touched `apps/flythrough/src/run/{keys,edit,frame_prepare,frame}.rs` for `Run` action/sync dispatch and extracted `entities/placed_tests.rs` + `toggles/actions.rs` under the 1,200-line file-size cap) |
-| 3: Owner Linux window on `death` -> world stamp & digging | human | not started |
+| 3: Owner Linux window on `death` -> world stamp & digging | human | done (approved 2026-12-26: `"5 - all good"`) |
 
 ### Notes
 
@@ -87,6 +87,6 @@ pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Res
 - **Public API changed:** `svet_entity::{bake_pose, Baked, EntityBakeError, Coverage}`
 - **Budget readings:** Ryzen 9 5900HS `--release` 14-part posed `dead` spider (`death` end tick `36`, `Coverage::Half`, `exclusive` lock): `bake_pose` `p50 = 1.988 ms` (`p95 = 2.053 ms`) + `IntoAir` `stamp` `p50 = 0.120 ms` (`p95 = 0.127 ms`) = **`2.110 ms` total p50** (`< 5.0 ms` target, `docs/nfr.md` §4); `3,798` solid voxels (`[53, 47, 34]`), **`9,096 B` RAM** (`Prefab::bytes()`), **`60,062 B` encoded wire/save** (`Prefab::encoded_len()`, `docs/nfr.md` §3)
 - **Tip check:** tip check exit 0 at `d041ad58`
-- **Outstanding `human` phases:** Phase 3
+- **Outstanding `human` phases:** none (Phase 3 approved 2026-12-26)
 
 ## Followups
