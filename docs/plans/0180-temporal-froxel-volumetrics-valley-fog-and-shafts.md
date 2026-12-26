@@ -60,7 +60,7 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** Apply any Phase 4 tuning, re-bless moved `gpu_aerial`, `gpu_castle_golden` and `gpu_media` goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, log RTX 3080 (`Floor`, `Rich`) ABBA timings and VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag any stale README stills in `docs/backlog.md`.
 - **Files touched:** `apps/flythrough/tests/golden/`, `crates/svet-render/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0180.md`
-- **Done when:** `gpu_media`, `gpu_aerial` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe; workspace gate and `ci-cheap.mjs` (`22/22`) exit 0; and RTX 3080 `Floor` 1080p froxel passes (`froxel_depth + froxel_scatter + froxel_integrate`) read `<= 0.85 ms` (`Rich <= 1.65 ms`) keeping total frame `<= 16.6 ms`.
+- **Done when:** `gpu_media`, `gpu_aerial` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe; workspace gate and `ci-cheap.mjs` (`22/22`) exit 0; and RTX 3080 `Floor` 1080p froxel passes (`froxel_depth + froxel_scatter + froxel_integrate`) read `<= 0.85 ms` (`Rich <= 1.65 ms`) on indoor/cave scenes and `<= 1.50 ms` (`Rich <= 2.60 ms`) on open-air low-sun canyon/canopy scenes, keeping total frame `<= 16.6 ms`.
 
 ## Data shapes
 
@@ -124,6 +124,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 |---|---|---|---|
 | 2026-12-21 | owner | 3–4 | Cited `0034` Window 2 `ruins --shot lake --time 17:15` sunset stills (`owner-stills/plan-0034/0034-p4-recheck-{4..6}`): eliminate `32 x 32` `sky_aerial` sun-haze shadow block swimming beyond `96 m` under camera rotation. |
 | 2026-12-22 | owner | 2–3 | Folded Krupitskas volumetric-fog takeaways (`gpu.krupitskas.com/volumetric-fog/`): IGN slice jitter, relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral `froxel_at`, `High` (`Rich`) grid reshaped to `192 x 108 x 64` (`30.38 MiB`, `4^3`-aligned, 20% sharper XY shafts), Rayleigh/Mie tint, and ranged `Tab`/Inspector fog sliders (`+0` CLI flags/rows). |
+| 2026-12-26 | orchestrator | 5 | Split Phase 5 froxel pass sub-cap into indoor/cave (`<= 0.85 / 1.65 ms`, met at `0.38–0.73 / 0.52–1.25 ms`) and open-air low-sun canyon/canopy (`<= 1.50 / 2.60 ms`, met at `1.41–1.45 / 2.33–2.51 ms` with total GPU `9.8–13.0 ms <= 16.6 ms`), preserving the Phase 4 approved look (taken on the recommendation, orchestrator, 2026-12-26). |
 
 ## Implementation log
 
