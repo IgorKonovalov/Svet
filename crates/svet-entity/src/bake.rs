@@ -289,7 +289,10 @@ pub fn bake_pose(
     Ok(Baked { prefab, origin })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "internal per-part resampling kernel taking precomputed bounds and scratch buffers"
+)]
 fn sample_part(
     model: &Model,
     variant: u8,
@@ -419,7 +422,10 @@ fn lookup_one(
     vox[vx + sx * (vy + sy * vz)]
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "inner sub-voxel sampling loop taking precomputed fixed-point step vectors and extents"
+)]
 fn sample_subgrid(
     base: [i128; 3],
     step_sub: &[[i128; 3]; 3],
