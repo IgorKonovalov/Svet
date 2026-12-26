@@ -499,8 +499,41 @@ impl Run {
             false,
             &AtomicU64::new(0),
         ));
+        self.clamp_radii_to_mirror();
         let loading = self.start_loading_unscreened();
         self.load_all(gpu, loading);
+    }
+
+    /// Clamps the streamer's live `r_full` when the adapter's single-binding limit
+    /// (`max_storage_buffer_binding_size`, e.g. lavapipe's `128 MiB` = `63,550` records)
+    /// reserves fewer records than `r_full`'s ball (`chunks_in_ball(r_full + h)`). Leaves
+    /// discrete adapters (`2 GiB` binding limit -> `>= 215,048` records) untouched at `32`.
+    pub(crate) fn clamp_radii_to_mirror(&mut self) {
+        use svet_runtime::streaming::{PRESSURE_HIGH, RadiusRule, pressure_radii};
+        use svet_world::stream::chunks_in_ball;
+        let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
+            return;
+        };
+        let reserved = u64::from(gfx.mirror.reserved_records());
+        let cur = stream.streamer.config().residency;
+        if chunks_in_ball(cur.r_lod.max(cur.r_full) + cur.hysteresis) <= reserved {
+            return;
+        }
+        let target_cap = (reserved as f64 * f64::from(PRESSURE_HIGH)) as u64;
+        let floor = svet_runtime::streaming::R_FULL_FLOOR.min(cur.r_full);
+        let mut r = cur.r_full;
+        while r > floor && chunks_in_ball(r + cur.hysteresis) > target_cap {
+            r -= 1;
+        }
+        let (r_full, r_lod) = pressure_radii(cur, r);
+        let r_lod = r_lod.min(r_full);
+        println!(
+            "mirror: adapter binding caps records at {reserved}; clamping live r_full {} -> {r_full}",
+            cur.r_full
+        );
+        stream.streamer.set_radii(r_full, r_lod);
+        stream.rule = RadiusRule::new(stream.streamer.config().residency);
+        crate::setup::apply_to(&mut gfx.frame, |s| s.lod = LodSettings { r_full });
     }
 
     /// What [`build_gfx`] builds the run's GPU objects from, read from the run and the device.
