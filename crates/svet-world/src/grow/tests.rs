@@ -726,22 +726,146 @@ fn needle_pads_are_flat_wide_and_six_connected() {
             "pad {i} horizontal span {:?} < 5",
             stamp.size
         );
-        assert!(stamp.voxels.contains(&[10, 10, 20]), "pad {i} covers tip");
+        assert!(
+            stamp.voxels.iter().any(|&(v, _)| v == [10, 10, 20]),
+            "pad {i} covers tip"
+        );
         let mut cells = SparseBricks::new(stamp.lo, stamp.size);
-        for &v in &stamp.voxels {
-            cells.set(v, stamp.material);
+        for &(v, m) in &stamp.voxels {
+            cells.set(v, m);
+            if !seen_mats.contains(&m) {
+                seen_mats.push(m);
+            }
         }
         let pad_prefab = cells.prefab(stamp.lo, stamp.size);
         assert!(
             one_piece(&pad_prefab).0,
             "pad {i} must be one 6-connected piece"
         );
-        if !seen_mats.contains(&stamp.material) {
-            seen_mats.push(stamp.material);
-        }
     }
     seen_mats.sort_unstable();
     assert_eq!(seen_mats, vec![LEAF, LEAF + 1, LEAF + 2]);
+}
+
+#[test]
+fn apical_needle_spire_is_narrow_pointed_and_six_connected() {
+    let pads = NeedlePads {
+        seed: 19,
+        radius_xy: 5,
+        thickness_z: 2,
+        droop_outer: 1,
+        roughness: 56,
+        palette: [LEAF, LEAF + 1, LEAF + 2],
+    };
+    let mut sc = PadScratch::default();
+    let stamp = build_needle_pad([10, 10, 40], [0, 0, 4 * FIXED_ONE], 7, pads, &mut sc);
+    // Must taper cleanly to a narrow pointed spire (<= 3 wide, 1-voxel top), never a flat pad.
+    assert!(
+        stamp.size[0] <= 3 && stamp.size[1] <= 3,
+        "apical spire too wide: {:?}",
+        stamp.size
+    );
+    let top_z = stamp.lo[2] + stamp.size[2] as i32 - 1;
+    let top_count = stamp.voxels.iter().filter(|&&(v, _)| v[2] == top_z).count();
+    assert_eq!(top_count, 1, "apical spire must end in a 1-voxel tip");
+    let mut cells = SparseBricks::new(stamp.lo, stamp.size);
+    for &(v, m) in &stamp.voxels {
+        cells.set(v, m);
+    }
+    assert!(one_piece(&cells.prefab(stamp.lo, stamp.size)).0);
+}
+
+#[test]
+fn pine_scaffold_and_tufts_are_one_piece_with_bare_dead_stubs() {
+    let cfg = PineScaffoldSettings {
+        root: [0, 0, 0],
+        height: 150,
+        crown_start: 52,
+        base_radius: 42,
+        limbs: 14,
+        dead_stubs: 3,
+        trunk_crook: 3,
+        lean: [8, -4],
+        wind_bias_q8: 0,
+        base_pitch_q8: 24,
+        top_pitch_q8: 164,
+        profile_exp_q8: 148,
+        forks: 2,
+        fork_leader: true,
+        base_straight: 14,
+        trunk_cap: 5 * FIXED_ONE,
+        pipe_tip: FIXED_HALF,
+    };
+    for seed in 0..3u64 {
+        let skel = conifer::grow_pine_scaffold(seed, cfg);
+        let tufts = Tips::Tufts(PineTufts {
+            seed,
+            radius_xy: 5,
+            thickness_z: 4,
+            roughness: 84,
+            min_z: (cfg.crown_start - 1) as i32,
+            palette: [LEAF, LEAF + 1, LEAF + 2],
+        });
+        let detail = WoodDetail {
+            collar_flare_q8: 104,
+            collar_span: 4,
+            scar_material: Some(WOOD + 10),
+            scar_density_q8: 18,
+            seed,
+        };
+        let g = rasterize_with(&skel, WOOD, &tufts, detail);
+        assert_eq!(g.prefab.get(g.root), Some(WOOD), "seed {seed} root");
+        let (one, n) = one_piece(&g.prefab);
+        assert!(one, "seed {seed}: {n} voxels in more than one piece");
+        // Below `crown_start - 2`, dead bark stubs must carry zero leaf voxels.
+        let stub_ceil = g.root[2] + cfg.crown_start as i32 - 3;
+        let mut leaf_in_stubs = 0usize;
+        let mut bark_stub_voxels = 0usize;
+        g.prefab.for_each_written(|l, m| {
+            let z = l[2] as i32;
+            if z > g.root[2] + 16 && z <= stub_ceil {
+                if [LEAF, LEAF + 1, LEAF + 2].contains(&m) {
+                    leaf_in_stubs += 1;
+                } else if (l[0] as i32 - g.root[0]).abs() > 7 || (l[1] as i32 - g.root[1]).abs() > 7
+                {
+                    bark_stub_voxels += 1;
+                }
+            }
+        });
+        assert_eq!(leaf_in_stubs, 0, "seed {seed}: leaf voxel on dead stub");
+        assert!(
+            bark_stub_voxels > 0,
+            "seed {seed}: expected bare lower dead bark stub voxels"
+        );
+    }
+
+    // Smoke test direct `build_pine_tuft` 6-connectivity and 3-shade coverage.
+    let mut sc = PadScratch::default();
+    let t = build_pine_tuft(
+        [10, 10, 30],
+        [4 * FIXED_ONE, 0, FIXED_ONE],
+        3,
+        PineTufts {
+            seed: 5,
+            radius_xy: 5,
+            thickness_z: 4,
+            roughness: 88,
+            min_z: i32::MIN,
+            palette: [LEAF, LEAF + 1, LEAF + 2],
+        },
+        &mut sc,
+    );
+    let mut mats = Vec::new();
+    let mut cells = SparseBricks::new(t.lo, t.size);
+    for &(v, m) in &t.voxels {
+        cells.set(v, m);
+        if !mats.contains(&m) {
+            mats.push(m);
+        }
+    }
+    mats.sort_unstable();
+    assert_eq!(mats, vec![LEAF, LEAF + 1, LEAF + 2]);
+    assert!(one_piece(&cells.prefab(t.lo, t.size)).0);
 }
 
 #[test]

@@ -15,9 +15,9 @@
 use std::sync::Arc;
 
 use svet_world::grow::{
-    Cluster, ConiferSettings, Crowns, Ellipsoid, Envelope, GrowSettings, NeedlePads, Pipe,
-    Revolved, Shell, Skeleton, TipBlobs, Tips, Union, WoodDetail, colonize, conifer, rasterize,
-    rasterize_with,
+    Cluster, ConiferSettings, Crowns, Ellipsoid, Envelope, GrowSettings, NeedlePads,
+    PineScaffoldSettings, PineTufts, Pipe, Revolved, Shell, Skeleton, TipBlobs, Tips, Union,
+    WoodDetail, colonize, conifer, rasterize, rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
@@ -54,6 +54,23 @@ pub struct ConiferSpec {
     pub pad_roughness: u8,
 }
 
+/// Species-level gnarled pine scaffold and billowing tuft-cloud parameters (Plan 0188).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PineSpec {
+    pub dead_stubs: u8,
+    pub trunk_crook: u8,
+    pub wind_bias_q8: u16,
+    pub base_pitch_q8: i32,
+    pub top_pitch_q8: i32,
+    pub profile_exp_q8: u16,
+    pub forks: u8,
+    pub fork_leader: bool,
+    pub pipe_tip: i64,
+    pub tuft_radius_xy: u32,
+    pub tuft_thickness_z: u32,
+    pub tuft_roughness: u8,
+}
+
 /// Trunk collar flare and exposed outer bark scar / birch-eye specification for a species row.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BarkDetail {
@@ -82,8 +99,10 @@ pub enum Form {
     Lobed,
     /// A narrow `Revolved` spindle (columnar poplars/aspens).
     Columnar,
-    /// A procedural whorled conifer skeleton with flat `Tips::Pads` needle shelves.
+    /// A procedural whorled conifer skeleton with feathery `Tips::Pads` needle sprays.
     Whorled(ConiferSpec),
+    /// A gnarled crooked pine scaffold with bare lower stubs and `Tips::Tufts` needle clouds.
+    PineScaffold(PineSpec),
 }
 
 /// A size class.
@@ -212,28 +231,28 @@ pub const TALL_BROADLEAF: Row = Row {
     weight: 3,
 };
 
-/// A whorled Norway / balsam spruce of 15 to 23.5 m: continuous monopodial leader, low
-/// sweeping bough skirt, open inter-whorl gaps, drooping mid-boughs with upturned tips and
-/// flat deep-pine needle pads.
+/// A whorled Norway / mountain spruce of 15 to 23.5 m: dense interleaved irregular whorls,
+/// continuous feathery chevron bough sprays, drooping mid/lower boughs with upturned tips and
+/// sharply ascending apical spire shoots finishing in a 1-voxel pointed needle tip.
 pub const TALL_CONIFER: Row = Row {
     name: "spruce",
     class: Class::Tall,
     form: Form::Whorled(ConiferSpec {
         branches_per_whorl: (5, 7),
-        droop_q8: 112,
-        upturn_q8: 92,
-        profile_exp_q8: 268,
-        twig_pairs: 2,
+        droop_q8: 92,
+        upturn_q8: 98,
+        profile_exp_q8: 218,
+        twig_pairs: 3,
         pipe_tip: FIXED_HALF,
         pad_radius_xy: 4,
-        pad_thickness_z: 2,
+        pad_thickness_z: 3,
         pad_droop_outer: 1,
-        pad_roughness: 52,
+        pad_roughness: 72,
     }),
     height: (150, 235),
     radius: (34, 52),
-    parts: (7, 10),
-    crown_from: 24,
+    parts: (22, 30),
+    crown_from: 38,
     core: 0,
     lean: 2,
     tropism: (0, 0),
@@ -345,31 +364,35 @@ pub const GIANT_BROADLEAF: Row = Row {
     weight: 1,
 };
 
-/// A whorled giant conifer of 42 to 58 m: clear stout red-brown trunk to about 58 % of its
-/// height under tiered sweeping bough whorls and flat needle-pad shelves, with a footing.
+/// A monumental old-growth giant conifer / Ponderosa giant of 42 to 58 m: rugged red-brown
+/// trunk clear to ~34% height with snapped lower dead bark stubs, noticeable mid-crown S-bend
+/// dividing into diverging crooked ascending leaders, fewer heavy ascending scaffold boughs and
+/// plump 3D billowing multi-puff pine-needle clouds enveloping the upper crown.
 pub const GIANT_CONIFER: Row = Row {
     name: "giant conifer",
     class: Class::Giant,
-    form: Form::Whorled(ConiferSpec {
-        branches_per_whorl: (5, 7),
-        droop_q8: 96,
-        upturn_q8: 84,
-        profile_exp_q8: 152,
-        twig_pairs: 3,
+    form: Form::PineScaffold(PineSpec {
+        dead_stubs: 3,
+        trunk_crook: 30,
+        wind_bias_q8: 0,
+        base_pitch_q8: 34,
+        top_pitch_q8: 136,
+        profile_exp_q8: 172,
+        forks: 3,
+        fork_leader: true,
         pipe_tip: FIXED_ONE,
-        pad_radius_xy: 7,
-        pad_thickness_z: 3,
-        pad_droop_outer: 1,
-        pad_roughness: 56,
+        tuft_radius_xy: 10,
+        tuft_thickness_z: 11,
+        tuft_roughness: 112,
     }),
     height: (420, 575),
-    radius: (52, 76),
-    parts: (8, 12),
-    crown_from: 148,
+    radius: (92, 118),
+    parts: (18, 22),
+    crown_from: 80,
     core: 0,
-    lean: 3,
+    lean: 7,
     tropism: (0, 0),
-    cap: (14, 22),
+    cap: (11, 15),
     scaffold: NO_COLONIZE,
     cluster: [0, 0, 0],
     cluster_grow: NO_COLONIZE,
@@ -378,8 +401,8 @@ pub const GIANT_CONIFER: Row = Row {
     leaves: GIANT_CONIFER_LEAVES,
     bark: BARK_RED,
     detail: BarkDetail {
-        collar_flare_q8: 88,
-        collar_span: 5,
+        collar_flare_q8: 104,
+        collar_span: 6,
         scar_material: None,
         scar_density_q8: 0,
     },
@@ -389,31 +412,34 @@ pub const GIANT_CONIFER: Row = Row {
     weight: 1,
 };
 
-/// A whorled Scots / umbrella pine of 13 to 19.5 m: high bare red-brown trunk carrying wide
-/// ascending limbs and flat terraced umbrella needle pads.
+/// A mature Ponderosa / Scots pine of 13 to 19.5 m: self-pruned furrowed red-brown lower trunk
+/// with snapped dead stubs, sinuous upper trunk dividing into diverging crooked ascending
+/// leaders, strong diagonal ascending boughs and plump 3D billowing pine-needle clouds.
 pub const TALL_PINE: Row = Row {
     name: "scots pine",
     class: Class::Tall,
-    form: Form::Whorled(ConiferSpec {
-        branches_per_whorl: (4, 6),
-        droop_q8: -24,
-        upturn_q8: 72,
-        profile_exp_q8: 96,
-        twig_pairs: 2,
+    form: Form::PineScaffold(PineSpec {
+        dead_stubs: 3,
+        trunk_crook: 14,
+        wind_bias_q8: 0,
+        base_pitch_q8: 38,
+        top_pitch_q8: 134,
+        profile_exp_q8: 164,
+        forks: 2,
+        fork_leader: true,
         pipe_tip: FIXED_HALF,
-        pad_radius_xy: 5,
-        pad_thickness_z: 2,
-        pad_droop_outer: 1,
-        pad_roughness: 52,
+        tuft_radius_xy: 5,
+        tuft_thickness_z: 6,
+        tuft_roughness: 104,
     }),
     height: (130, 195),
-    radius: (34, 50),
-    parts: (4, 6),
-    crown_from: 156,
+    radius: (36, 52),
+    parts: (9, 13),
+    crown_from: 88,
     core: 0,
-    lean: 7,
+    lean: 9,
     tropism: (0, 0),
-    cap: (4, 7),
+    cap: (4, 6),
     scaffold: NO_COLONIZE,
     cluster: [0, 0, 0],
     cluster_grow: NO_COLONIZE,
@@ -422,10 +448,10 @@ pub const TALL_PINE: Row = Row {
     leaves: PINE_LEAVES,
     bark: BARK_RED,
     detail: BarkDetail {
-        collar_flare_q8: 96,
+        collar_flare_q8: 112,
         collar_span: 4,
         scar_material: Some(BARK_DARK),
-        scar_density_q8: 14,
+        scar_density_q8: 20,
     },
     roots: None,
     footing: 12,
@@ -433,31 +459,31 @@ pub const TALL_PINE: Row = Row {
     weight: 3,
 };
 
-/// A whorled lodgepole slim pine of 14 to 20.5 m: slender red-bark pole with narrow open
-/// whorls and flat pine needle pads over a clear lower trunk.
+/// A slender mountain lodgepole / subalpine spire conifer of 14 to 20.5 m: dense serrated
+/// whorls, continuous feathery bough sprays and a razor-sharp upward-swept apical spire.
 pub const SLIM_PINE: Row = Row {
     name: "lodgepole pine",
     class: Class::Tall,
     form: Form::Whorled(ConiferSpec {
-        branches_per_whorl: (4, 6),
-        droop_q8: 64,
-        upturn_q8: 76,
-        profile_exp_q8: 224,
-        twig_pairs: 1,
+        branches_per_whorl: (5, 7),
+        droop_q8: 80,
+        upturn_q8: 92,
+        profile_exp_q8: 206,
+        twig_pairs: 2,
         pipe_tip: FIXED_HALF,
-        pad_radius_xy: 3,
+        pad_radius_xy: 4,
         pad_thickness_z: 2,
         pad_droop_outer: 1,
-        pad_roughness: 48,
+        pad_roughness: 68,
     }),
     height: (140, 205),
-    radius: (16, 24),
-    parts: (6, 9),
-    crown_from: 108,
+    radius: (18, 28),
+    parts: (20, 28),
+    crown_from: 64,
     core: 0,
     lean: 4,
     tropism: (0, 0),
-    cap: (3, 5),
+    cap: (3, 4),
     scaffold: NO_COLONIZE,
     cluster: [0, 0, 0],
     cluster_grow: NO_COLONIZE,
@@ -469,7 +495,7 @@ pub const SLIM_PINE: Row = Row {
         collar_flare_q8: 88,
         collar_span: 3,
         scar_material: Some(BARK_DARK),
-        scar_density_q8: 12,
+        scar_density_q8: 18,
     },
     roots: None,
     footing: 12,
@@ -477,29 +503,32 @@ pub const SLIM_PINE: Row = Row {
     weight: 2,
 };
 
-/// A twisted wind-bent scrub pine of 7.2 to 11.2 m: leaning leader, gnarled roots and flat
-/// asymmetric sage-olive needle pads.
+/// A gnarled windswept alpine / bristlecone scrub pine of 7.2 to 11.2 m: twisting wind-bent
+/// multi-leader trunk, dead weathered windward wood, asymmetric leeward ascending boughs and
+/// plump 3D upturned sage-olive needle clusters.
 pub const SCRUB_PINE: Row = Row {
     name: "scrub pine",
     class: Class::Tall,
-    form: Form::Whorled(ConiferSpec {
-        branches_per_whorl: (3, 5),
-        droop_q8: 32,
-        upturn_q8: 84,
-        profile_exp_q8: 112,
-        twig_pairs: 2,
+    form: Form::PineScaffold(PineSpec {
+        dead_stubs: 2,
+        trunk_crook: 11,
+        wind_bias_q8: 196,
+        base_pitch_q8: 44,
+        top_pitch_q8: 132,
+        profile_exp_q8: 128,
+        forks: 2,
+        fork_leader: true,
         pipe_tip: FIXED_HALF,
-        pad_radius_xy: 4,
-        pad_thickness_z: 2,
-        pad_droop_outer: 1,
-        pad_roughness: 56,
+        tuft_radius_xy: 4,
+        tuft_thickness_z: 5,
+        tuft_roughness: 104,
     }),
     height: (72, 112),
-    radius: (26, 40),
-    parts: (4, 6),
-    crown_from: 76,
+    radius: (24, 35),
+    parts: (7, 9),
+    crown_from: 70,
     core: 0,
-    lean: 16,
+    lean: 26,
     tropism: (0, 0),
     cap: (4, 6),
     scaffold: NO_COLONIZE,
@@ -510,7 +539,7 @@ pub const SCRUB_PINE: Row = Row {
     leaves: SCRUB_PINE_LEAVES,
     bark: BARK_DARK,
     detail: BarkDetail {
-        collar_flare_q8: 104,
+        collar_flare_q8: 112,
         collar_span: 4,
         scar_material: None,
         scar_density_q8: 0,
@@ -656,27 +685,27 @@ pub const SPREADING_OAK: Row = Row {
     weight: 2,
 };
 
-/// A whorled blue spruce / fir of 10.5 to 16.5 m: low sweeping skirt, crisp conical whorls,
-/// drooping mid-boughs with upturned tips and silvery blue-spruce needle pads.
+/// A whorled blue spruce / fir of 10.5 to 16.5 m: dense lush silvery-blue whorls, feathery
+/// chevron boughs with upturned tips and a crisp pointed upward-swept apical spire.
 pub const BLUE_SPRUCE: Row = Row {
     name: "blue spruce",
     class: Class::Tall,
     form: Form::Whorled(ConiferSpec {
         branches_per_whorl: (5, 7),
-        droop_q8: 104,
-        upturn_q8: 96,
-        profile_exp_q8: 268,
-        twig_pairs: 2,
+        droop_q8: 84,
+        upturn_q8: 100,
+        profile_exp_q8: 222,
+        twig_pairs: 3,
         pipe_tip: FIXED_HALF,
         pad_radius_xy: 4,
-        pad_thickness_z: 2,
+        pad_thickness_z: 3,
         pad_droop_outer: 1,
-        pad_roughness: 48,
+        pad_roughness: 68,
     }),
     height: (105, 165),
     radius: (28, 44),
-    parts: (6, 9),
-    crown_from: 22,
+    parts: (18, 25),
+    crown_from: 34,
     core: 0,
     lean: 2,
     tropism: (0, 0),
@@ -843,15 +872,17 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                 radii,
             })
         }
-        Form::Whorled(_) => unreachable!("whorled conifers use conifer::grow_conifer directly"),
+        Form::Whorled(_) | Form::PineScaffold(_) => {
+            unreachable!("conifers use conifer::grow_conifer / grow_pine_scaffold directly")
+        }
     }
 }
 
-/// Row `index`'s cluster variants for `seed`, or `None` for whorled conifers (`Form::Whorled`)
-/// which stamp [`Tips::Pads`] directly without space-colonised clusters.
+/// Row `index`'s cluster variants for `seed`, or `None` for procedural conifers (`Form::Whorled`,
+/// `Form::PineScaffold`) which stamp [`Tips::Pads`] / [`Tips::Tufts`] directly.
 pub fn clusters(seed: u64, index: usize) -> Option<Crowns> {
     let row = &ROWS[index];
-    if matches!(row.form, Form::Whorled(_)) || row.clusters == 0 {
+    if matches!(row.form, Form::Whorled(_) | Form::PineScaffold(_)) || row.clusters == 0 {
         return None;
     }
     let list = (0..row.clusters)
@@ -902,11 +933,12 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> (
         };
         let bough_r = (spec.pipe_tip.max(FIXED_ONE) / FIXED_ONE + 1).max(2);
         let pad_drop = i64::from(spec.pad_droop_outer.max(0));
-        let floor = (i64::from(row.footing) + max_droop + pad_drop + bough_r + 1) as u32;
+        let floor = (i64::from(row.footing) + max_droop + pad_drop + bough_r + 2) as u32;
         let crown_start = (d.height * row.crown_from / 256).max(floor);
+        let spire_h = (spec.pad_thickness_z.max(1) + 1).clamp(3, 5);
         let cfg = ConiferSettings {
             root: [0, 0, 0],
-            height: d.height.saturating_sub(spec.pad_thickness_z),
+            height: d.height.saturating_sub(spire_h),
             crown_start,
             base_radius: d.radius,
             whorls: d.parts.max(1),
@@ -926,6 +958,53 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: Option<&Crowns>) -> (
             thickness_z: spec.pad_thickness_z,
             droop_outer: spec.pad_droop_outer,
             roughness: spec.pad_roughness,
+            palette: row.leaves,
+        });
+        return (skel, tips);
+    }
+    if let Form::PineScaffold(spec) = row.form {
+        let base_straight = u32::from(row.footing) + 3;
+        let min_crown = base_straight + u32::from(spec.dead_stubs > 0) * 6 + 6;
+        let crown_start = (d.height * row.crown_from / 256).max(min_crown);
+        let lean = if spec.wind_bias_q8 > 0 {
+            let min_lean = (d.height / 5).max(12) as i32;
+            let len2 = i64::from(d.lean[0]).pow(2) + i64::from(d.lean[1]).pow(2);
+            if len2 < i64::from(min_lean).pow(2) {
+                let wd = dir16(hash3(d.seed, [9, 0, 0]));
+                [wd[0] * min_lean / 1000, wd[1] * min_lean / 1000]
+            } else {
+                d.lean
+            }
+        } else {
+            d.lean
+        };
+        let top_pad = spec.tuft_thickness_z + (d.radius / 12).max(2);
+        let cfg = PineScaffoldSettings {
+            root: [0, 0, 0],
+            height: d.height.saturating_sub(top_pad),
+            crown_start,
+            base_radius: d.radius,
+            limbs: d.parts.max(4),
+            dead_stubs: spec.dead_stubs,
+            trunk_crook: spec.trunk_crook,
+            lean,
+            wind_bias_q8: spec.wind_bias_q8,
+            base_pitch_q8: spec.base_pitch_q8,
+            top_pitch_q8: spec.top_pitch_q8,
+            profile_exp_q8: spec.profile_exp_q8,
+            forks: spec.forks,
+            fork_leader: spec.fork_leader,
+            base_straight,
+            trunk_cap: d.cap,
+            pipe_tip: spec.pipe_tip,
+        };
+        let skel = conifer::grow_pine_scaffold(d.seed, cfg);
+        let tips = Tips::Tufts(PineTufts {
+            seed: d.seed,
+            radius_xy: spec.tuft_radius_xy,
+            thickness_z: spec.tuft_thickness_z,
+            roughness: spec.tuft_roughness,
+            min_z: (crown_start.saturating_sub(1)) as i32,
             palette: row.leaves,
         });
         return (skel, tips);
@@ -1020,7 +1099,7 @@ mod tests {
     fn clusters_wear_the_palette() {
         for (i, row) in ROWS.iter().enumerate() {
             let c = clusters(1, i);
-            if matches!(row.form, Form::Whorled(_)) {
+            if matches!(row.form, Form::Whorled(_) | Form::PineScaffold(_)) {
                 assert!(
                     c.is_none(),
                     "{} should skip space-colonised clusters",

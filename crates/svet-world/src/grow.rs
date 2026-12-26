@@ -50,16 +50,19 @@ pub mod conifer;
 pub mod crowns;
 mod detail;
 pub mod envelopes;
+mod pine;
 pub mod sparse;
 
-pub use conifer::ConiferSettings;
+pub use conifer::{ConiferSettings, PineScaffoldSettings};
 pub use crowns::{Cluster, CrownStamp, Crowns, Tips};
-pub use detail::{NeedlePads, WoodDetail};
+pub use detail::{NeedlePads, PineTufts, WoodDetail};
 pub use envelopes::{Revolved, Shell, Union};
 pub use sparse::SparseBricks;
 
+#[cfg(test)]
+use detail::{PadScratch, build_needle_pad, build_pine_tuft};
 use detail::{
-    PadScratch, PadStamp, angle_gt_30_deg, apply_trunk_scars, build_needle_pad, trunk_nodes,
+    PadStamp, angle_gt_30_deg, apply_trunk_scars, stamp_needle_pads, stamp_pine_tufts, trunk_nodes,
 };
 
 fn dot(a: [i64; 3], b: [i64; 3]) -> i128 {
@@ -686,27 +689,44 @@ fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
             }
         }
         Tips::Pads(pads) => {
-            let mut sc = PadScratch::default();
-            for (i, (node, &k)) in skel.nodes.iter().zip(&kids).enumerate() {
-                let Some(p) = node.parent else {
-                    continue;
-                };
-                if k != 0 {
-                    continue;
-                }
-                let parent = &skel.nodes[p as usize];
-                let d = [0, 1, 2].map(|j| node.pos.0[j] - parent.pos.0[j]);
-                out.pads.push(build_needle_pad(
-                    voxel_of(node.pos),
-                    d,
-                    i as u32,
-                    *pads,
-                    &mut sc,
-                ));
-            }
+            stamp_needle_pads(skel, &kids, *pads, &mut out.pads);
+        }
+        Tips::Tufts(tufts) => {
+            stamp_pine_tufts(skel, &kids, *tufts, &mut out.pads);
         }
     }
     out
+}
+
+/// Exact conservative XY voxel bounds for a capsule of radius `r` along segment `a..a+d` at
+/// Z offset `wz`, clamped to `vlo..=vhi`.
+fn edge_xy_slice(
+    a: [i64; 3],
+    d: [i64; 3],
+    r: i64,
+    wz: i64,
+    vlo: [i32; 3],
+    vhi: [i32; 3],
+) -> (i32, i32, i32, i32) {
+    let dz_abs = d[2].abs();
+    if dz_abs == 0 || d[0].abs() + d[1].abs() <= 2 * r {
+        return (vlo[1], vhi[1], vlo[0], vhi[0]);
+    }
+    let (t_lo, t_hi) = if d[2] > 0 {
+        ((wz - r).clamp(0, dz_abs), (wz + r).clamp(0, dz_abs))
+    } else {
+        ((-wz - r).clamp(0, dz_abs), (-wz + r).clamp(0, dz_abs))
+    };
+    let slice = |k: usize| -> (i32, i32) {
+        let p0 = a[k] + (i128::from(d[k]) * i128::from(t_lo) / i128::from(dz_abs)) as i64;
+        let p1 = a[k] + (i128::from(d[k]) * i128::from(t_hi) / i128::from(dz_abs)) as i64;
+        let lo = ((p0.min(p1) - r - 2).div_euclid(FIXED_ONE) as i32).max(vlo[k]);
+        let hi = ((p0.max(p1) + r + 2).div_euclid(FIXED_ONE) as i32).min(vhi[k]);
+        (lo, hi)
+    };
+    let (xl, xh) = slice(0);
+    let (yl, yh) = slice(1);
+    (yl, yh, xl, xh)
 }
 
 /// Every write of [`rasterize`] / [`rasterize_with`] in its order (tip stamps, then the wood
@@ -738,8 +758,8 @@ fn raster_writes(
         });
     }
     for p in &stamps.pads {
-        for &v in &p.voxels {
-            put(v, p.material);
+        for &(v, m) in &p.voxels {
+            put(v, m);
         }
     }
 
@@ -804,18 +824,23 @@ fn raster_writes(
         let r = ra.max(rb) + max_boost;
         let vlo = [0, 1, 2].map(|k| ((a[k].min(b[k]) - r).div_euclid(FIXED_ONE)) as i32);
         let vhi = [0, 1, 2].map(|k| ((a[k].max(b[k]) + r).div_euclid(FIXED_ONE)) as i32);
+        let den = dd.max(1);
         for z in vlo[2]..=vhi[2] {
-            for y in vlo[1]..=vhi[1] {
-                for x in vlo[0]..=vhi[0] {
-                    let c = [x, y, z].map(|v| i64::from(v) * FIXED_ONE + FIXED_HALF);
-                    let w = [0, 1, 2].map(|k| c[k] - a[k]);
-                    let wd_raw = dot(w, d);
+            let wz = i64::from(z) * FIXED_ONE + FIXED_HALF - a[2];
+            let wd_z = i128::from(wz) * i128::from(d[2]);
+            let (ylo, yhi, xlo, xhi) = edge_xy_slice(a, d, r, wz, vlo, vhi);
+            for y in ylo..=yhi {
+                let wy = i64::from(y) * FIXED_ONE + FIXED_HALF - a[1];
+                let wd_yz = wd_z + i128::from(wy) * i128::from(d[1]);
+                for x in xlo..=xhi {
+                    let wx = i64::from(x) * FIXED_ONE + FIXED_HALF - a[0];
+                    let wd_raw = wd_yz + i128::from(wx) * i128::from(d[0]);
                     // The nearest point's parameter t = wd / dd in [0, 1], the radius there
                     // ra + (rb - ra) t, compared squared with dd^2 multiplied through.
-                    let wd = wd_raw.clamp(0, dd.max(1));
-                    let (num, den) = if dd == 0 { (0, 1) } else { (wd, dd) };
-                    // (w - d t) * den.
-                    let near = [0, 1, 2].map(|k| i128::from(w[k]) * den - i128::from(d[k]) * num);
+                    let num = if dd == 0 { 0 } else { wd_raw.clamp(0, dd) };
+                    let nx = i128::from(wx) * den - i128::from(d[0]) * num;
+                    let ny = i128::from(wy) * den - i128::from(d[1]) * num;
+                    let nz = i128::from(wz) * den - i128::from(d[2]) * num;
                     let mut rad = i128::from(ra) * den + i128::from(rb - ra) * num; // r(t) * den
                     if max_boost > 0 && wd_raw > s0_wd && wd_raw < s_end_wd {
                         let s = if wd_raw <= i128::from(i64::MAX) {
@@ -835,8 +860,7 @@ fn raster_writes(
                             rad += i128::from(max_boost) * den * i128::from(tent_q8) / 256;
                         }
                     }
-                    let d2: i128 = near.iter().map(|v| v * v).sum();
-                    if d2 <= rad * rad {
+                    if nx * nx + ny * ny + nz * nz <= rad * rad {
                         let v = [x, y, z];
                         put(v, wood);
                         if edge_trunk

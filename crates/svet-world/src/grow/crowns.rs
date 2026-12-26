@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use super::{Grown, NeedlePads, Skeleton, TipBlobs, voxel_of};
+use super::{Grown, NeedlePads, PineTufts, Skeleton, TipBlobs, voxel_of};
 use crate::hash::{hash3, mix64};
 use crate::plant::{rotate_local, z_turn};
 use crate::prefab::{Prefab, Turned};
@@ -129,8 +129,10 @@ pub enum Tips {
     Blobs(TipBlobs),
     /// A whole small crown on every tip.
     Crowns(Crowns),
-    /// A directional flat/terraced needle pad on every tip.
+    /// A directional feathery conifer needle spray on every tip and bough segment.
     Pads(NeedlePads),
+    /// A billowing upturned pine-needle tuft cloud on every live scaffold tip.
+    Tufts(PineTufts),
 }
 
 impl Tips {

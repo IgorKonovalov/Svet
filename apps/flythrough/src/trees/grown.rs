@@ -97,16 +97,16 @@ pub const TREES: [Species; 3] = [
     Species {
         name: "conifer",
         crown: Crown::Conifer {
-            crown_start: 11,
-            radius: 19,
+            crown_start: 10,
+            radius: 20,
             height: 66,
-            whorls: 5,
+            whorls: 13,
         },
         points: 0,
         influence: 1,
         kill: 1,
         step: FIXED_ONE,
-        tips: Some(([3, 3, 2], 44)),
+        tips: Some(([3, 3, 2], 60)),
         roots: None,
         variants: 4,
         weight: 4,
@@ -241,19 +241,19 @@ pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Ske
         } => {
             let h_var = (hash3(s, [0, 0, 0]) % 9) as u32;
             let r_var = (hash3(s, [1, 0, 0]) % 5) as u32;
-            let w_var = (hash3(s, [2, 0, 0]) % 2) as u32;
+            let w_var = (hash3(s, [2, 0, 0]) % 3) as u32;
             let cfg = ConiferSettings {
                 root: [0, 0, 0],
                 height: height + h_var,
                 crown_start,
                 base_radius: radius + r_var,
                 whorls: whorls + w_var,
-                branches_per_whorl: (4, 6),
-                droop_q8: 88,
-                upturn_q8: 72,
-                profile_exp_q8: 256,
+                branches_per_whorl: (5, 7),
+                droop_q8: 72,
+                upturn_q8: 88,
+                profile_exp_q8: 244,
                 leader_lean: [0, 0],
-                twig_pairs: 1,
+                twig_pairs: 2,
                 trunk_cap: 2 * FIXED_ONE,
                 pipe_tip: sp.pipe,
             };
