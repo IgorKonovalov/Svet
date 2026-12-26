@@ -24,11 +24,63 @@ fn raw_input(screen_px: [u32; 2], time: f64, events: Vec<egui::Event>) -> egui::
     }
 }
 
+struct TimingPlacementHost {
+    active_placement: bool,
+    state_gen: u64,
+}
+
+impl svet_runtime::inspect::Host for TimingPlacementHost {
+    fn hello(&self) -> svet_runtime::inspect::Hello {
+        svet_runtime::inspect::Hello {
+            app: "mock",
+            label: "mock",
+            version: "0.1.0",
+            pages: &[],
+        }
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.state_gen
+    }
+
+    fn tree(&mut self, out: &mut Vec<String>) {
+        let choice = if self.active_placement {
+            "demo"
+        } else {
+            "none"
+        };
+        out.push(format!(
+            "entry\tstructures\tchoose a structure\taction\tchoose a structure: {choice}\t-\t-\t-\tnone|demo"
+        ));
+    }
+}
+
 struct CountingTimingApp {
     timing_calls: Arc<AtomicUsize>,
     next_index: Arc<AtomicU64>,
     sample: TimingSample,
     settled: bool,
+    host: TimingPlacementHost,
+}
+
+impl CountingTimingApp {
+    fn new(
+        timing_calls: Arc<AtomicUsize>,
+        next_index: Arc<AtomicU64>,
+        sample: TimingSample,
+        settled: bool,
+    ) -> Self {
+        Self {
+            timing_calls,
+            next_index,
+            sample,
+            settled,
+            host: TimingPlacementHost {
+                active_placement: false,
+                state_gen: 1,
+            },
+        }
+    }
 }
 
 impl svet_app::App for CountingTimingApp {
@@ -48,10 +100,11 @@ impl svet_app::App for CountingTimingApp {
 impl InspectApp for CountingTimingApp {
     fn inspect_line(
         &mut self,
-        _session: &mut svet_runtime::inspect::Session,
-        _line: &str,
-        _out: &mut Vec<String>,
+        session: &mut svet_runtime::inspect::Session,
+        line: &str,
+        out: &mut Vec<String>,
     ) {
+        session.handle(line, &mut self.host, out);
     }
 
     fn glance(&self, _dt: f32) -> Option<Glance> {
@@ -77,6 +130,17 @@ impl InspectApp for CountingTimingApp {
 
     fn is_settled(&self) -> bool {
         self.settled
+    }
+
+    fn roles(&self) -> svet_runtime::inspect::Roles {
+        svet_runtime::inspect::Roles {
+            placement: &[("choose a structure", &[])],
+            ..svet_runtime::inspect::Roles::default()
+        }
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.host.state_gen
     }
 
     fn latest_timing(&self, egui_gpu_ms: Option<f32>) -> Option<TimingSample> {
@@ -153,10 +217,10 @@ fn full_synthetic_sample() -> TimingSample {
 #[test]
 fn latest_timing_zero_calls_when_hud_hidden() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut editor = Editor::new(CountingTimingApp {
-        timing_calls: Arc::clone(&calls),
-        next_index: Arc::new(AtomicU64::new(1)),
-        sample: TimingSample {
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::clone(&calls),
+        Arc::new(AtomicU64::new(1)),
+        TimingSample {
             index: 1,
             wall_ms: 16.0,
             main_ms: 3.5,
@@ -176,8 +240,8 @@ fn latest_timing_zero_calls_when_hud_hidden() {
             gpu_passes: vec![GpuPassSample::new("hit", 4.0)],
             bake_gpu_ms: Some(0.3),
         },
-        settled: true,
-    });
+        true,
+    ));
     let surface = [1280, 720];
     editor.init_layout_for(surface);
     for i in 0..10u32 {
@@ -410,12 +474,12 @@ fn tabular_readouts_are_fixed_width_across_digit_boundaries() {
 fn timing_hud_accumulates_120_samples_and_sums_gpu_and_cpu_groups() {
     let calls = Arc::new(AtomicUsize::new(0));
     let sample = full_synthetic_sample();
-    let mut editor = Editor::new(CountingTimingApp {
-        timing_calls: Arc::clone(&calls),
-        next_index: Arc::new(AtomicU64::new(1)),
-        sample: sample.clone(),
-        settled: true,
-    });
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::clone(&calls),
+        Arc::new(AtomicU64::new(1)),
+        sample.clone(),
+        true,
+    ));
     let surface = [1280, 720];
     editor.init_layout_for(surface);
     let mut t = 0.0;
@@ -500,12 +564,12 @@ fn timing_hud_accumulates_120_samples_and_sums_gpu_and_cpu_groups() {
 #[test]
 fn timing_hud_expands_children_blocks_viewport_grab_and_disables() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut editor = Editor::new(CountingTimingApp {
-        timing_calls: Arc::clone(&calls),
-        next_index: Arc::new(AtomicU64::new(1)),
-        sample: full_synthetic_sample(),
-        settled: true,
-    });
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::clone(&calls),
+        Arc::new(AtomicU64::new(1)),
+        full_synthetic_sample(),
+        true,
+    ));
     let surface = [1280, 720];
     editor.init_layout_for(surface);
     editor.set_timing_hud_visible(true);
@@ -633,12 +697,12 @@ fn timing_hud_handles_unassigned_pass_and_missing_gpu_timestamps() {
     assert_eq!(classify_gpu_pass("future_pass"), GpuGroup::Other);
 
     let surface = [1280, 720];
-    let mut editor = Editor::new(CountingTimingApp {
-        timing_calls: Arc::new(AtomicUsize::new(0)),
-        next_index: Arc::new(AtomicU64::new(1)),
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicU64::new(1)),
         sample,
-        settled: true,
-    });
+        true,
+    ));
     editor.init_layout_for(surface);
     editor.set_timing_hud_visible(true);
     editor.step_ui_cpu(raw_input(surface, 0.016, Vec::new()), surface, 1.0 / 60.0);
@@ -654,12 +718,12 @@ fn timing_hud_handles_unassigned_pass_and_missing_gpu_timestamps() {
     let mut no_gpu = full_synthetic_sample();
     no_gpu.gpu_passes.clear();
     no_gpu.bake_gpu_ms = None;
-    let mut editor2 = Editor::new(CountingTimingApp {
-        timing_calls: Arc::new(AtomicUsize::new(0)),
-        next_index: Arc::new(AtomicU64::new(1)),
-        sample: no_gpu,
-        settled: true,
-    });
+    let mut editor2 = Editor::new(CountingTimingApp::new(
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicU64::new(1)),
+        no_gpu,
+        true,
+    ));
     editor2.init_layout_for(surface);
     editor2.set_timing_hud_visible(true);
     editor2.step_ui_cpu(raw_input(surface, 0.016, Vec::new()), surface, 1.0 / 60.0);
@@ -668,18 +732,70 @@ fn timing_hud_handles_unassigned_pass_and_missing_gpu_timestamps() {
     assert!(!editor2.timing_hud().last_cpu_rows.is_empty());
 }
 
+/// Plan 0186: an active `placement_bar_rect` on a narrow viewport lifts both cards cleanly above
+/// `placement_bar_rect.min.y`.
+#[test]
+fn timing_hud_lifts_above_placement_bar_when_narrow() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::clone(&calls),
+        Arc::new(AtomicU64::new(1)),
+        full_synthetic_sample(),
+        true,
+    ));
+    let narrow = [860, 720];
+    editor.init_layout_for(narrow);
+    editor.set_timing_hud_visible(true);
+    let mut t = 0.016;
+    editor.step_ui_cpu(raw_input(narrow, t, Vec::new()), narrow, 1.0 / 60.0);
+    assert!(editor.timing_hud().last_gpu_card_rect.is_some());
+    assert!(editor.timing_hud().last_cpu_card_rect.is_some());
+    assert!(calls.load(Ordering::Relaxed) > 0);
+
+    editor.app_mut().host.active_placement = true;
+    editor.app_mut().host.state_gen += 1;
+    // Two steps: first populates `tree` (via `send`), second paints placement bar + lifted cards.
+    for _ in 0..2 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(narrow, t, Vec::new()), narrow, 1.0 / 60.0);
+    }
+    let pbar = editor
+        .placement_bar_rect()
+        .expect("active placement bar must be rendered on narrow viewport");
+    let gpu_rect = editor
+        .timing_hud()
+        .last_gpu_card_rect
+        .expect("GPU card painted");
+    let cpu_rect = editor
+        .timing_hud()
+        .last_cpu_card_rect
+        .expect("CPU card painted");
+    assert!(
+        gpu_rect.max.y <= pbar.min.y,
+        "narrow viewport GPU card bottom ({}) must lift above placement bar top ({})",
+        gpu_rect.max.y,
+        pbar.min.y
+    );
+    assert!(
+        cpu_rect.max.y <= pbar.min.y,
+        "narrow viewport CPU card bottom ({}) must lift above placement bar top ({})",
+        cpu_rect.max.y,
+        pbar.min.y
+    );
+}
+
 /// Plan 0186 Phase 4: `F11` fullscreen keeps the top-right timing pill, both `GPU time` /
 /// `CPU time` cards, and `latest_timing` polling active when `timing_hud.visible == true`, while
 /// keeping `F11` pure (`0` polls, `0` pills/cards) when `timing_hud.visible == false`.
 #[test]
 fn timing_hud_f11_keeps_timings_when_enabled_and_pure_when_hidden() {
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut editor = Editor::new(CountingTimingApp {
-        timing_calls: Arc::clone(&calls),
-        next_index: Arc::new(AtomicU64::new(1)),
-        sample: full_synthetic_sample(),
-        settled: true,
-    });
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::clone(&calls),
+        Arc::new(AtomicU64::new(1)),
+        full_synthetic_sample(),
+        true,
+    ));
     let surface = [1280, 720];
     editor.init_layout_for(surface);
     let mut t = 0.0;
@@ -784,12 +900,12 @@ fn scene_rect_of<A: InspectApp>(editor: &Editor<A>) -> egui::Rect {
 fn timing_hud_cards_drag_clamp_on_resize_and_double_click_reset() {
     use svet_editor::ui::timing_hud::TimingHudUi;
 
-    let mut editor = Editor::new(CountingTimingApp {
-        timing_calls: Arc::new(AtomicUsize::new(0)),
-        next_index: Arc::new(AtomicU64::new(1)),
-        sample: full_synthetic_sample(),
-        settled: true,
-    });
+    let mut editor = Editor::new(CountingTimingApp::new(
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicU64::new(1)),
+        full_synthetic_sample(),
+        true,
+    ));
     let surface = [1280, 720];
     editor.init_layout_for(surface);
     editor.set_timing_hud_visible(true);

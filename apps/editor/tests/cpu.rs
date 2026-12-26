@@ -8,6 +8,8 @@ mod panel;
 mod placement;
 #[path = "cpu/profiler.rs"]
 mod profiler;
+#[path = "cpu/profiler_replay.rs"]
+mod profiler_replay;
 #[path = "cpu/source.rs"]
 mod source;
 #[path = "cpu/timing_hud.rs"]

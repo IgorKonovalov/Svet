@@ -151,6 +151,7 @@ impl ClockRing {
                     bake_gpu_ms: s.bake_gpu_ms,
                     allocs: None,
                     scopes: Vec::new(),
+                    pose: None,
                 }
             })
             .collect();
@@ -160,6 +161,69 @@ impl ClockRing {
             frozen: self.paused,
             armed_threshold_ms,
             cpu_scopes_built: BUILT,
+            thumbnails: Vec::new(),
+            thumb_gpu_ms: None,
+        }
+    }
+
+    /// Converts buffered clock/GPU samples into a [`Dump`] fallback so `trace.json` and
+    /// `tree.txt` can still be written when the puffin collector is absent or empty (Plan 0193).
+    pub fn to_dump(&self) -> Dump {
+        use super::{Category, FrameRecord, ScopeRecord};
+        let mut cursor_ns = 0i64;
+        let mut frames = Vec::with_capacity(self.frames.len());
+        for s in &self.frames {
+            let wall_ns = (f64::from(s.wall_ms.max(0.001)) * 1e6).round() as i64;
+            let main_ns = (f64::from(s.main_ms.max(0.0)) * 1e6)
+                .round()
+                .min(wall_ns as f64) as i64;
+            let start_ns = cursor_ns;
+            let end_ns = start_ns + wall_ns;
+            cursor_ns = end_ns;
+            let mut scopes = vec![ScopeRecord {
+                tid: 0,
+                name: std::sync::Arc::from("frame"),
+                cat: Category::App,
+                start_ns,
+                end_ns: start_ns + main_ns.max(1),
+                depth: 0,
+            }];
+            if let Some(bake_ms) = s.bake_ms
+                && bake_ms > 0.0
+            {
+                let bake_ns = (f64::from(bake_ms) * 1e6).round() as i64;
+                scopes.push(ScopeRecord {
+                    tid: 1,
+                    name: std::sync::Arc::from("bake thread: step"),
+                    cat: Category::Engine,
+                    start_ns,
+                    end_ns: start_ns + bake_ns.max(1),
+                    depth: 0,
+                });
+            }
+            frames.push(FrameRecord {
+                index: s.index,
+                start_ns,
+                end_ns,
+                scopes,
+                gpu_ms: s.gpu_ms.map(|a| a.map(f64::from)),
+                bake_gpu_ms: s.bake_gpu_ms.map(f64::from),
+                allocs: None,
+                counters: Vec::new(),
+            });
+        }
+        let has_bake = self
+            .frames
+            .iter()
+            .any(|s| s.bake_ms.is_some_and(|v| v > 0.0));
+        let mut threads = vec![crate::hud::profiler_page::MAIN_THREAD.to_owned()];
+        if has_bake {
+            threads.push(crate::hud::profiler_page::BAKE_THREAD.to_owned());
+        }
+        Dump {
+            frames,
+            threads,
+            marks: Vec::new(),
         }
     }
 }
@@ -234,6 +298,8 @@ pub fn dump_to_snapshot(
         frozen,
         armed_threshold_ms,
         cpu_scopes_built: BUILT,
+        thumbnails: Vec::new(),
+        thumb_gpu_ms: None,
     }
 }
 
@@ -352,5 +418,6 @@ pub(super) fn frame_to_snapshot_direct(
         bake_gpu_ms: f.bake_gpu_ms.map(|v| v as f32),
         allocs: f.allocs,
         scopes,
+        pose: None,
     }
 }

@@ -139,3 +139,80 @@ fn entry_parses_optional_pipe_separated_choices() {
     };
     assert!(dash_choices.choices.is_empty());
 }
+
+/// Plan 0193 post-window fix: multi-option choice entries (`bloom`, `voxel grain`, etc.) stay
+/// `Widget::Cycle` (`ComboBox` dropdown) even when their current words end in `"off"` or `"on"`,
+/// while purely boolean `on`/`off` toggles remain `Widget::Check`.
+#[test]
+fn multi_option_choices_never_morph_to_checkbox_on_off_or_on() {
+    use svet_editor::ui::settings::{Widget, widget};
+
+    let bloom_choices = vec!["off".into(), "3".into(), "5".into()];
+    for words in ["bloom: off", "bloom: 3", "bloom: 5"] {
+        let row = EntryRow {
+            group: "look".into(),
+            label: "bloom".into(),
+            kind: Kind::Flip,
+            words: words.into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices: bloom_choices.clone(),
+        };
+        assert_eq!(
+            widget(&row),
+            Widget::Cycle,
+            "multi-option bloom (`{words}`) must stay a dropdown (Widget::Cycle)"
+        );
+    }
+
+    let grain_choices = vec!["off".into(), "4@8-16px".into(), "8@16-32px".into()];
+    for words in [
+        "voxel grain off",
+        "voxel grain 4@8-16px",
+        "voxel grain 8@16-32px",
+    ] {
+        let row = EntryRow {
+            group: "look".into(),
+            label: "voxel grain".into(),
+            kind: Kind::Flip,
+            words: words.into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices: grain_choices.clone(),
+        };
+        assert_eq!(
+            widget(&row),
+            Widget::Cycle,
+            "multi-option voxel grain (`{words}`) must stay a dropdown (Widget::Cycle)"
+        );
+    }
+
+    // Purely boolean choices (`["on", "off"]` / empty choices) still render as checkboxes.
+    for (words, choices, want) in [
+        (
+            "lamp off",
+            vec!["on".into(), "off".into()],
+            Widget::Check { on: false },
+        ),
+        (
+            "lamp on",
+            vec!["off".into(), "on".into()],
+            Widget::Check { on: true },
+        ),
+        ("lamp off", Vec::new(), Widget::Check { on: false }),
+    ] {
+        let row = EntryRow {
+            group: "look".into(),
+            label: "lamp".into(),
+            kind: Kind::Flip,
+            words: words.into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices,
+        };
+        assert_eq!(widget(&row), want);
+    }
+}

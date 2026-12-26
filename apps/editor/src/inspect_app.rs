@@ -6,7 +6,7 @@ use svet_app::App;
 use svet_app::winit::event::{ElementState, MouseButton};
 use svet_app::winit::keyboard::KeyCode;
 use svet_runtime::inspect::{Glance, Roles, Session};
-use svet_runtime::profiler::{ProfilerControl, ProfilerSnapshot, TimingSample};
+use svet_runtime::profiler::{FramePose, ProfilerControl, ProfilerSnapshot, TimingSample};
 
 /// Application seam wrapped by [`crate::app::Editor`] (ADR-0115): any [`svet_app::App`] speaking
 /// the `svet-inspect` line protocol can be hosted inside the editor window without linking
@@ -63,6 +63,12 @@ pub trait InspectApp: App {
         let _ = cmd;
         Err("profiler: unsupported".to_owned())
     }
+    /// Snaps the live 3D camera and time of day to a recorded profiler [`FramePose`] while
+    /// keeping the profiler session frozen (Plan 0193 Phase 3).
+    fn jump_viewport_to_pose(&mut self, pose: FramePose) -> Result<(), String> {
+        let _ = pose;
+        Err("profiler: pose jump unsupported".to_owned())
+    }
 }
 
 #[cfg(feature = "flythrough")]
@@ -113,6 +119,10 @@ impl InspectApp for flythrough::app::Flythrough {
 
     fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
         flythrough::app::Flythrough::profiler_control(self, cmd)
+    }
+
+    fn jump_viewport_to_pose(&mut self, pose: FramePose) -> Result<(), String> {
+        flythrough::app::Flythrough::jump_viewport_to_pose(self, pose)
     }
 }
 
