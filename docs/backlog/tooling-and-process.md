@@ -32,10 +32,10 @@ Headless unit tests cover `gilrs` pad routing (`Plan 0080`, `ADR-0019`); one liv
 A post-composite depth-tested line-segment pass in `svet-render` fed an app-owned segment list each frame to visualize chunk AABBs, cylinder sweeps, `CoarseGrid` / `WalkableMap` cells, light reaches and bake jobs (`M7` debug views).
 **Pick up:** first M7 spatial debug-view plan.
 
-## Publish core crates to `crates.io` and `docs.rs` (owner, 2026-12-19)
+## Publish core crates to `crates.io` and `docs.rs` (owner, 2026-12-19, updated 2026-12-26)
 
-Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the post-`v0.100.0` API stabilizes.
-**Pick up:** ready now ([Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) closed).
+Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs` and leaving the `svet` / `svet-*` namespace unreserved. Per owner (`2026-12-26`), `0.x` alpha breaking changes are acceptable, so publication does not wait on an API freeze. Clear the four packaging blockers in a 1-day ADR + plan: (1) relax `"=X.Y.Z"` exact pins on public library `[dependencies]` (`wgpu`, `winit`, `glam`, `bytemuck`, `cpal`) to semver caret ranges while keeping `Cargo.lock` + `cargo deny` exact in-repo; (2) break the `svet-render` -> `svet-dst` and self-referential `[dev-dependencies]` cycle so `cargo package --verify` passes in topological order (`svet-world` through `svet-runtime`/`svet-script-wasm` + optional `svet` umbrella); (3) set `publish = false` on `apps/*`, `svet-dst` and Wasm guests with `exclude` rules (`tests/golden/**`, `< 10 MiB` tarball check incl. `svet-audio` HRIR); and (4) add `readme`, `keywords`, `categories` and `package.metadata.docs.rs` flags.
+**Pick up:** ripe anytime in `0.x` alpha (e.g. right after `0201`–`0202` and `0194`–`0197`, or earlier to reserve `svet` / `svet-*` on `crates.io`).
 
 ## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
 
