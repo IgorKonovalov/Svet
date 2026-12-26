@@ -410,6 +410,7 @@ impl Run {
                 }
             }
             Act::LightPicker => self.cycle_light_place(),
+            Act::EntityIntoWorld => self.entity_into_world(),
             Act::DropLight
             | Act::Remove
             | Act::FireLight

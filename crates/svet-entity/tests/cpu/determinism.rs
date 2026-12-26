@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use svet_entity::{
-    Alternate, Clip, EntityHit, EntitySet, Key, Model, Part, PartPose, Pose, Quat, SCALE_MAX,
-    SCALE_MIN, SCALE_ONE, Socket, Track, Variant, blend, sample,
+    Alternate, Clip, Coverage, EntityHit, EntitySet, Key, Model, Part, PartPose, Pose, Quat,
+    SCALE_MAX, SCALE_MIN, SCALE_ONE, Socket, Track, Variant, bake_pose, blend, sample,
 };
 use svet_world::hash::Fnv1a;
 use svet_world::{AIR, Face, Fixed3, MaterialId, Prefab};
@@ -763,4 +763,101 @@ fn variant_entity_hits_match_the_fixed_vectors() {
     assert!(v1_parts[0] > 0 && v1_parts[1] > 0 && v1_parts[2] == 0);
     assert!(v1_remapped > 0 && v2_remapped > 0);
     assert_eq!(h.finish(), VARIANT_ENTITY_HITS_HASH);
+}
+
+/// Plan 0192 Phase 1: pinned cross-platform `Prefab::id()` vectors for `bake_pose` on a tilted,
+/// non-uniformly scaled 4-part model (`detail` 1, 2, 4 + `coarse` 2) under a variant combining
+/// a hidden part, a swapped alternate volume with shifted pivot, and material remaps.
+const VARIANT_BAKE_HALF_ID: u64 = 0xede2_b5e7_79a2_01d5;
+const VARIANT_BAKE_ANY_ID: u64 = 0xdb6b_03c0_dcc3_646e;
+
+#[test]
+fn tilted_multipart_variant_bake_matches_the_fixed_vectors() {
+    let base = Model::new(vec![
+        Part {
+            volume: holed([8, 10, 6], 30),
+            parent: None,
+            pivot: [4 * 256, 5 * 256, 3 * 256],
+            detail: 1,
+            coarse: 1,
+        },
+        Part {
+            volume: holed([8, 8, 8], 31),
+            parent: Some(0),
+            pivot: [4 * 256, 0, 4 * 256],
+            detail: 2,
+            coarse: 1,
+        },
+        Part {
+            volume: holed([16, 4, 4], 32),
+            parent: Some(0),
+            pivot: [0, 2 * 256, 2 * 256],
+            detail: 4,
+            coarse: 1,
+        },
+        Part {
+            volume: holed([4, 4, 3], 33),
+            parent: Some(1),
+            pivot: [2 * 256, 2 * 256, 256],
+            detail: 1,
+            coarse: 2,
+        },
+    ])
+    .unwrap();
+
+    let alt_head = Alternate {
+        volume: holed([10, 6, 10], 88),
+        pivot: [5 * 256, 256, 5 * 256],
+    };
+    let mut recipe = Variant {
+        hidden: 1 << 2,
+        ..Variant::default()
+    };
+    recipe.volume[1] = 1;
+    recipe.remap = vec![(1, 11), (3, 13)];
+
+    let model = base.with_variants(vec![alt_head], vec![recipe]).unwrap();
+    let mut p = Pose::rest(&model);
+    p.root = Fixed3([100 * 256 + 37, -20 * 256 + 3, 51 * 256 + 201]);
+    p.root_q = Quat([15137, 0, 0, 6270]) * Quat([15826, 4240, 0, 0]);
+    p.parts[0].s = [320, 224, 288];
+    p.parts[1] = PartPose {
+        t: [0, 6 * 256, 0],
+        q: Quat([14189, 0, 8192, 0]),
+        s: [256, 384, 192],
+    };
+    p.parts[2] = PartPose {
+        t: [4 * 256 + 77, 3 * 256, -100],
+        q: Quat([11585, 0, 0, 11585]),
+        s: [SCALE_ONE; 3],
+    };
+    p.parts[3] = PartPose {
+        t: [-3 * 256, 4 * 256, 2 * 256],
+        q: Quat([15826, 0, 4240, 0]),
+        s: [192, 256, 320],
+    };
+
+    let half = bake_pose(&model, &p, 1, Coverage::Half).unwrap();
+    let any = bake_pose(&model, &p, 1, Coverage::Any).unwrap();
+    println!(
+        "bake half: origin {:?} size {:?} written {} id {:#018x}; any: origin {:?} size {:?} written {} id {:#018x}",
+        half.origin,
+        half.prefab.size(),
+        half.prefab.written_count(),
+        half.prefab.id(),
+        any.origin,
+        any.prefab.size(),
+        any.prefab.written_count(),
+        any.prefab.id(),
+    );
+    assert!(
+        any.prefab.written_count() > half.prefab.written_count(),
+        "Coverage::Any keeps partial boundary sub-voxels beyond Coverage::Half"
+    );
+    // Verify remapped materials 1->11 and 3->13 were applied throughout.
+    half.prefab.for_each_written(|_, m| {
+        assert!(!matches!(m, 1 | 3), "unremapped material {m}");
+    });
+    assert_eq!(half.prefab.id(), VARIANT_BAKE_HALF_ID);
+    assert_eq!(any.prefab.id(), VARIANT_BAKE_ANY_ID);
 }

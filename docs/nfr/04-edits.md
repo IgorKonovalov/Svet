@@ -140,6 +140,20 @@ lock, 1-minute load `13.45 -> 12.15`, loaded: indicative, 2026-12-25;
 (`[5.4618, 6.0610] ms`) — **`-14.1%`**, meeting Plan 0084's `<= +15%` target (`IntoAir` skips
 non-air brick rows and masked overwrites).
 
+**Posed entity bake and `IntoAir` world stamp (`svet_entity::bake_pose` + `StampPolicy::IntoAir`,
+[Plan 0192](../plans/done/0192-posed-entity-baked-and-stamped-into-world.md),
+[ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md);
+dev reference, AMD Ryzen 9 5900HS, `be2e9ad3` / reading at `48998bba`, `cargo nextest run
+--release -p flythrough --test cpu --run-ignored only -E
+'test(replay::reading::spider_bake_and_stamp_release)'`, 25 runs after 3 warmup on `2x2x1`
+floor+outcrop world, exclusive perf lock, 1-minute load `5.02 -> 20.23`, loaded: indicative,
+2026-12-26; [`docs/plans/logs/0192.md`](../plans/logs/0192.md)):** 14-part posed `dead` spider
+(`death` end tick `36`, `Coverage::Half`, `[53, 47, 34]`, `3,798` solid voxels; `2,927` written
+into air, `871` rock cells skipped): `bake_pose` **`p50 = 1.988 ms`** (`p95 = 2.053 ms`),
+`WorldWriter::stamp_with(..., StampPolicy::IntoAir, None)` **`p50 = 0.120 ms`** (`p95 = 0.127 ms`),
+combined **`p50 = 2.110 ms`** (`p95 = 2.244 ms`), meeting the `< 5.0 ms` target (`9,096 B` RAM
+`Prefab::bytes()`, `60,062 B` `LogFile` `Prefab::encoded_len()`).
+
 ## Replay throughput
 
 **Reading (dev reference, AMD Ryzen 9 5900HS, Plan

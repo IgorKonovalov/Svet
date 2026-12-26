@@ -264,6 +264,26 @@ impl Net {
             _ => Some(format!("logic: {e}")),
         }
     }
+
+    /// Registers a runtime-baked `prefab` on both the server and shared client and builds an
+    /// [`svet_world::Op::Stamp`] with [`svet_world::StampPolicy::IntoAir`] (wire kind `11`,
+    /// Plan 0192 Phase 2, ADR-0069).
+    pub(crate) fn register_into_air_stamp(
+        &mut self,
+        prefab: Arc<svet_world::Prefab>,
+        origin: VoxelCoord,
+    ) -> Result<svet_world::Op, svet_world::prefab::PrefabCollision> {
+        let id = prefab.id();
+        self.server.register_prefab(Arc::clone(&prefab))?;
+        self.client.register_prefab(prefab)?;
+        Ok(svet_world::Op::Stamp {
+            prefab: id,
+            origin,
+            rot: svet_world::Rot::IDENTITY,
+            policy: svet_world::StampPolicy::IntoAir,
+            region: None,
+        })
+    }
 }
 
 /// Bench carves the client has seen this tick, summed until a bench's [`BENCH_CARVES`] are in.

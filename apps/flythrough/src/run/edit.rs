@@ -212,9 +212,46 @@ impl Run {
     /// Submits an op directly to the server (bypassing `DigLogic`) and records its `seq` so
     /// [`Run::tick_server`] routes its result separately from `DigLogic`'s `pair_op` indices.
     pub(crate) fn submit_direct(&mut self, op: impl Into<svet_world::Op>) -> Option<u32> {
-        let seq = self.net.as_ref()?.server.submit(op);
+        let seq = self.net.as_ref().map(|n| n.server.submit(op))?;
         self.direct_seqs.insert(seq);
         Some(seq)
+    }
+
+    /// Bakes the aimed (else newest) placed entity via [`svet_entity::bake_pose`] and submits
+    /// an `IntoAir` world stamp (wire kind `11`, Plan 0192 Phase 2, ADR-0069), holding the GPU
+    /// entity visual frozen until `GpuWorld::sync` finishes uploading the dirty chunks.
+    pub(crate) fn entity_into_world(&mut self) {
+        let t0 = now();
+        let (k, label, baked) = match self.modes.walkers.prepare_world_stamp() {
+            Ok(v) => v,
+            Err(why) => {
+                self.say(why);
+                return;
+            }
+        };
+        let bake_ms = ms_since(t0);
+        let written = baked.prefab.written_count();
+        let prefab = std::sync::Arc::new(baked.prefab);
+        let op = match self.net.as_mut() {
+            Some(net) => match net.register_into_air_stamp(prefab, baked.origin) {
+                Ok(op) => op,
+                Err(e) => {
+                    self.say(format!("into the world: {e}"));
+                    return;
+                }
+            },
+            None => {
+                self.say("into the world: read-only replay");
+                return;
+            }
+        };
+        let Some(seq) = self.submit_direct(op) else {
+            return;
+        };
+        self.modes.walkers.commit_world_stamp(k, seq);
+        let words = format!("{label} into the world: {written} voxels ({bake_ms:.2} ms)");
+        self.modes.show_lights(words.clone(), ms_since(self.start));
+        self.say(words);
     }
 
     /// Pops one slab batch from `staged_queue` (if any) and steps detached debris bodies.
@@ -432,27 +469,42 @@ impl Run {
         let mut erase_aabbs = Vec::new();
         let mut pending_settles = Vec::new();
         for event in events {
-            if let Event::Applied { op, result, .. } = event {
-                let r = result.edit_result();
-                chunks.extend(r.touched.iter().copied());
-                if matches!(
-                    op,
-                    svet_world::Op::Stamp {
-                        policy: svet_world::StampPolicy::Erase,
-                        ..
+            match event {
+                Event::Applied {
+                    seq, op, result, ..
+                } => {
+                    let r = result.edit_result();
+                    if self
+                        .modes
+                        .walkers
+                        .note_stamp_applied(seq, r.touched.clone())
+                    {
+                        self.note_edit("stamped", &r, 0.0);
                     }
-                ) && r
-                    .changed_from
-                    .iter()
-                    .any(|&(m, n)| m != svet_world::AIR && n > 0)
-                    && let Some(aabb) = r.aabb
-                {
-                    erase_aabbs.push(aabb);
+                    chunks.extend(r.touched.iter().copied());
+                    if matches!(
+                        op,
+                        svet_world::Op::Stamp {
+                            policy: svet_world::StampPolicy::Erase,
+                            ..
+                        }
+                    ) && r
+                        .changed_from
+                        .iter()
+                        .any(|&(m, n)| m != svet_world::AIR && n > 0)
+                        && let Some(aabb) = r.aabb
+                    {
+                        erase_aabbs.push(aabb);
+                    }
+                    if let OpResult::BodyStep(s) = result {
+                        pending_settles.extend(s.pending_settle);
+                    }
+                    self.edited(&r);
                 }
-                if let OpResult::BodyStep(s) = result {
-                    pending_settles.extend(s.pending_settle);
+                Event::Refused { seq, .. } => {
+                    self.modes.walkers.note_stamp_refused(seq);
                 }
-                self.edited(&r);
+                _ => {}
             }
         }
         self.collapse_erased_aabbs(&erase_aabbs);
