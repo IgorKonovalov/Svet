@@ -623,7 +623,7 @@ fn liquid_walk_clip_level(
 
 // Fast column-gated key light visibility for `CoarseTrace` (`Floor`/`High`) reflections:
 // zero extra 3D shadow march, checking local column clearance and exponential horizon taps out
-// to ~1.18 km toward `sky.key_dir` via `column_top_if_loaded` (covering clip levels 1..=3 so
+// to ~1.12 km toward `sky.key_dir` via `column_top_if_loaded` (covering clip levels 1..=3 so
 // kilometre-scale mountain ridges shadow distant water reflections accurately).
 fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
     let l = sky.key_dir;
@@ -996,6 +996,11 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
                     vis.z > 0.5 * KEY_FROM_STORE,
                 );
             } else {
+                sky_vis = select(
+                    0.0,
+                    1.0,
+                    above_column(p_s + vec3<f32>(0.0, 0.0, f32(COLUMN_CELL) + 0.5)),
+                );
                 kv_far = liquid_key_vis_coarse(p_s, vec3<f32>(0.0, 0.0, 1.0), 1u);
             }
             let bed = liquid_far_bed_probe(p_s, start_level);

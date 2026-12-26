@@ -15,7 +15,7 @@ pub struct OutdoorArgs {
     pub(crate) spawn: Spawn,
     /// `--time` and `--day-length`: the clock the run starts with, its cycle paused.
     pub(crate) clock: Clock,
-    /// `--sky on|off`: a sky is set; unset, on for `--source outdoor` alone.
+    /// `--sky on|off`: a sky is set; unset, on for `--source outdoor`, `ruins` and `mountains`.
     pub(crate) sky: Option<bool>,
     /// The auto exposure takes [`OUTDOOR_MIN`]: `--source outdoor` with
     /// neither `--exposure` nor `--adaptation`.
@@ -312,7 +312,8 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         Flag::value(
             &["--sky"],
             "on|off",
-            "a sky over the world (svet_render::Sky) [on for --source outdoor and --source ruins, else off]",
+            "a sky over the world (svet_render::Sky) [on for --source outdoor, --source ruins and \
+                 --source mountains, else off]",
             |p: &mut Parsing, v| {
                 p.args.outdoor.sky = Some(v.on_off()?);
                 Ok(())
@@ -436,9 +437,9 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--trees"],
             "none|sparse|forest",
-            "grown trees on the outdoor hills, multi-species scatter over a 307 m box (or the \
-                 whole hills under --woods biomes); the menu's trees entry cycles them in process \
-                 [sparse]",
+            "grown trees on the outdoor hills and alpine mountains, multi-species scatter over a \
+                 307 m box (or the whole hills under --woods biomes, and subalpine conifers under \
+                 --source mountains); the menu's trees entry cycles them in process [sparse]",
             |p: &mut Parsing, v| {
                 let names = TreeDensity::ALL.map(|d| (d.name(), d));
                 p.args.outdoor.trees = v.word(&names, "none, sparse or forest")?;

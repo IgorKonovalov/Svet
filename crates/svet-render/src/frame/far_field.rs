@@ -80,8 +80,9 @@ pub(crate) struct FarField {
     pub(crate) uniform: wgpu::Buffer,
     raster_uniform: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
-    /// `[counting][ring_clip]` pipelines: `ring_clip = false` disables `discard` for Early-Z on
-    /// frustum-interior chunks (Plan 0149 Phase 1).
+    /// `[counting][ring_clip]` pipelines: `ring_clip = false` binds `fs` (no `discard`, no
+    /// `frag_depth`, Early-Z on) for ring-interior chunks; `ring_clip = true` binds `fs_clip`
+    /// for ring-boundary chunks (Plan 0149 Phase 1, Plan 0166).
     pipelines: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; 2],
     /// The modules a reload swapped in, which lazy raster pipeline builds join.
     overrides: ModuleOverrides,
@@ -597,7 +598,8 @@ pub fn far_raster_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
     raster_pipeline(device, &raster_layout(device), false, true)
 }
 
-/// The raster pass's pipeline built from `source` (`counting` and `ring_clip` override constants).
+/// The raster pass's pipeline built from `source` (`counting` override constant and `fs` vs
+/// `fs_clip` fragment entry point for `ring_clip`).
 fn raster_pipeline_from(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -615,10 +617,8 @@ fn raster_pipeline_from(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    let constants: &[(&str, f64)] = &[
-        ("COUNT_FRAGMENTS", if count { 1.0 } else { 0.0 }),
-        ("RING_CLIP", if ring_clip { 1.0 } else { 0.0 }),
-    ];
+    let constants: &[(&str, f64)] = &[("COUNT_FRAGMENTS", if count { 1.0 } else { 0.0 })];
+    let fs_entry = if ring_clip { "fs_clip" } else { "fs" };
     let target = |format| {
         Some(wgpu::ColorTargetState {
             format,
@@ -655,7 +655,7 @@ fn raster_pipeline_from(
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs"),
+            entry_point: Some(fs_entry),
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants,
                 ..Default::default()
@@ -819,12 +819,20 @@ fn partition_visible(
     };
     let inner_safe = [
         start[0],
-        if b1 > 0.0 { far_switch[1] } else { start[1] },
-        if b2 > 0.0 { far_switch[2] } else { start[2] },
+        if b1 > 0.0 {
+            far_switch[1] + 32.0
+        } else {
+            start[1]
+        },
+        if b2 > 0.0 {
+            far_switch[2] + 64.0
+        } else {
+            start[2]
+        },
     ];
     let outer_safe = [
-        end[0] - if b1 > 0.0 { b1 + 8.0 } else { 0.0 },
-        end[1] - if b2 > 0.0 { b2 + 16.0 } else { 0.0 },
+        end[0] - if b1 > 0.0 { b1 + 32.0 } else { 0.0 },
+        end[1] - if b2 > 0.0 { b2 + 64.0 } else { 0.0 },
         end[2],
     ];
     for d in chunks {

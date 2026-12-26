@@ -165,6 +165,10 @@ impl MountainForest {
 }
 
 impl svet_world::WorldSource for MountainForest {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.base.water_tint(chunk_xy)
+    }
+
     fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
         let lo = coord.min_voxel().0;
         let z0 = lo[2];

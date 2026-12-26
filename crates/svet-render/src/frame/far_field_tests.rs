@@ -193,8 +193,8 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
     assert_eq!(held_bnd, [0, 1, 4], "unmirrored level-0 keeps slot 0 held");
 
     // Plan 0166 Phase 3: with an active dissolve band (`b1 = min(96, 0.25 * 350) = 87.5`,
-    // `outer_safe = 450 - 87.5 - 8 = 354.5`), a chunk at `360..400` overlaps the outer L1->L2
-    // dissolve band and moves into `boundary` so `RING_CLIP = true` runs the cell-hash dissolve.
+    // `outer_safe = 450 - 87.5 - 32 = 330.5`), a chunk at `360..400` overlaps the outer L1->L2
+    // dissolve band and moves into `boundary` so `fs_clip` runs the cell-hash dissolve.
     let dis_chunks = [mk(3, 150.0, 200.0), mk(6, 360.0, 400.0)];
     let vis_dissolve = partition_visible(
         dis_chunks.into_iter(),

@@ -79,9 +79,6 @@ struct FarField {
 @group(0) @binding(5) var<uniform> far: FarField;
 
 override COUNT_FRAGMENTS: bool = false;
-// When false, every fragment lies strictly inside `[switch_t[k - 1], end_t[k - 1])`: no `discard`
-// runs, letting hardware Early-Z reject occluded fragments (Plan 0149 Phase 1).
-override RING_CLIP: bool = true;
 
 // The depth of the near plane, one voxel.
 const RASTER_NEAR: f32 = 1.0;
@@ -95,6 +92,12 @@ struct VOut {
 };
 
 struct FOut {
+    @location(0) plane: vec4<f32>,
+    @location(1) rec: vec4<u32>,
+};
+
+struct FClipOut {
+    @builtin(frag_depth) depth: f32,
     @location(0) plane: vec4<f32>,
     @location(1) rec: vec4<u32>,
 };
@@ -229,68 +232,7 @@ fn raster_dissolve_band(hi_k: u32) -> f32 {
     return min(scale * band, 0.25 * span);
 }
 
-@fragment
-fn fs(in: VOut) -> FOut {
-    if (RING_CLIP) {
-        let k = (in.rec >> 19u) & 3u;
-        let dist = length(in.world - raster.origin.xyz);
-        if (dist >= raster.end_t[k - 1u]) {
-            discard;
-        }
-        let face = (in.rec >> 16u) & 7u;
-        let n = select(-1.0, 1.0, (face & 1u) == 1u);
-        let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
-        let sample_p = in.world + inward;
-
-        if (dist < raster.switch_t[k - 1u]) {
-            // Inside the start, the finer level's chunk under the face (half a cell into the
-            // solid side, off the chunk's boundary) covers it unless it has not arrived. For
-            // level 1 (and coarser levels inside level 1's start), gate strictly on the `64^3`
-            // level-0 chunk coordinate so mirrored level-0 chunks and held stand-in quads
-            // partition space disjointly (Plan 0161 Phase 2).
-            let chunk0 = vec3<i32>(floor(sample_p / 64.0));
-            if (k == 1u) {
-                if (near_chunk_mirrored(chunk0)) {
-                    discard;
-                }
-            } else if (clip_mirrored(k - 1u, sample_p)
-                || (dist < raster.switch_t.x && near_chunk_mirrored(chunk0))) {
-                discard;
-            }
-        } else if (k >= 2u) {
-            // World-space coarser-cell hash dissolve at the inner boundary of level `k` (`2` or
-            // `3`) across `[switch_t[k-1] - b_in, switch_t[k-1])`: keeps cells where `h < w` and
-            // discards cells where `h >= w` (owned by level `k - 1`), breaking up the moving
-            // `switch_t[1]`/`switch_t[2]` ring with zero z-fighting or jitter shimmer (Plan 0166).
-            let b_in = raster_dissolve_band(k);
-            let s_in = far.switch_t[k - 1u];
-            if (b_in > 0.0 && dist < s_in) {
-                let cell_hi = f32(1u << k);
-                let c_hi = vec3<i32>(floor(sample_p / cell_hi));
-                let t_c = length((vec3<f32>(c_hi) + 0.5) * cell_hi - raster.origin.xyz);
-                let w = (t_c - (s_in - b_in)) / b_in;
-                if ((w <= 0.0 || raster_cell_hash(c_hi) >= w) && clip_mirrored(k - 1u, sample_p)) {
-                    discard;
-                }
-            }
-        }
-
-        if (k < far.levels) {
-            // Matching outer dissolve of level `k` (`1` or `2`) into level `k + 1`: discards the
-            // exact complementary set of level `k + 1` cells (`h < w`) that level `k + 1` keeps.
-            let b_out = raster_dissolve_band(k + 1u);
-            let s_out = far.switch_t[k];
-            let cell_hi = f32(1u << (k + 1u));
-            if (b_out > 0.0 && dist >= s_out - b_out - cell_hi) {
-                let c_hi = vec3<i32>(floor(sample_p / cell_hi));
-                let t_c = length((vec3<f32>(c_hi) + 0.5) * cell_hi - raster.origin.xyz);
-                let w = (t_c - (s_out - b_out)) / b_out;
-                if (w > 0.0 && raster_cell_hash(c_hi) < w && clip_mirrored(k + 1u, sample_p)) {
-                    discard;
-                }
-            }
-        }
-    }
+fn shade_fragment(in: VOut) -> FOut {
     if (COUNT_FRAGMENTS) {
         atomicAdd(&count[0], 1u);
     }
@@ -298,4 +240,104 @@ fn fs(in: VOut) -> FOut {
     out.plane = vec4<f32>(in.plane, 0.0, 0.0, 0.0);
     out.rec = vec4<u32>(in.rec, 0u, 0u, 0u);
     return out;
+}
+
+// Ring-interior fragment entry point: every fragment lies strictly inside
+// `[switch_t[k - 1], end_t[k - 1])` outside any dissolve band. No `discard` and no
+// `@builtin(frag_depth)`, letting hardware Early-Z reject occluded fragments (Plan 0149 Phase 1).
+@fragment
+fn fs(in: VOut) -> FOut {
+    return shade_fragment(in);
+}
+
+// Ring-boundary fragment entry point: clips against `[raster.switch_t[k - 1], raster.end_t[k - 1])`
+// and dissolves across `far.switch_t[1]` / `far.switch_t[2]` by world-space coarser-cell hash.
+@fragment
+fn fs_clip(in: VOut) -> FClipOut {
+    let k = (in.rec >> 19u) & 3u;
+    let dist = length(in.world - raster.origin.xyz);
+    if (dist >= raster.end_t[k - 1u]) {
+        discard;
+    }
+    let face = (in.rec >> 16u) & 7u;
+    let n = select(-1.0, 1.0, (face & 1u) == 1u);
+    let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
+    let sample_p = in.world + inward;
+    let span_vox = 64u << k;
+    let border_plane = (bitcast<u32>(i32(in.plane)) & (span_vox - 1u)) == 0u;
+    var cells_neighbor_side = false;
+    if (border_plane) {
+        let ne = clip_entry(k, vec3<i32>(floor((in.world - inward) / f32(span_vox))));
+        cells_neighbor_side = ne != ABSENT && ne != EMPTY_BIT && (ne & CLIP_UNIFORM_BIT) == 0u;
+    }
+    var recess = 0.0;
+
+    if (dist < raster.switch_t[k - 1u]) {
+        // Inside the start, the finer level's chunk under the face (half a cell into the
+        // solid side, off the chunk's boundary) covers it unless it has not arrived. For
+        // level 1 (and coarser levels inside level 1's start), gate strictly on the `64^3`
+        // level-0 chunk coordinate so mirrored level-0 chunks and held stand-in quads
+        // partition space disjointly (Plan 0161 Phase 2).
+        let chunk0 = vec3<i32>(floor(sample_p / 64.0));
+        if (k == 1u) {
+            if (near_chunk_mirrored(chunk0)) {
+                discard;
+            }
+        } else if (clip_mirrored(k - 1u, sample_p)
+            || (dist < raster.switch_t.x && near_chunk_mirrored(chunk0))) {
+            discard;
+        }
+    } else if (k >= 2u) {
+        // World-space coarser-cell hash dissolve at the inner boundary of level `k` (`2` or
+        // `3`) across `[raster.switch_t[k - 1], far.switch_t[k - 1])`: cells with `w > 0` and
+        // `h < w` keep their true reverse-Z `in.pos.z`, while cells owned by level `k - 1`
+        // (`w <= 0` or `h >= w`) stay alive as a recessed-depth standby fallback (`frag_depth`
+        // pushed `4 * cell_hi` behind `in.pos.z` in reverse-Z) so stepped staircase rays that
+        // cross into an adjacent discarded cell at level `k - 1` never punch sky pinholes.
+        // Chunk-border side quads facing a `Cells` neighbor chunk recess by the same offset
+        // across the transition margin so underground rock-cut faces cannot overtake recessed
+        // front faces in the chunk ahead (Plan 0166).
+        let b_in = raster_dissolve_band(k);
+        let s_in = far.switch_t[k - 1u];
+        let cell_hi = f32(1u << k);
+        if (b_in > 0.0 && dist < s_in) {
+            let c_hi = vec3<i32>(floor(sample_p / cell_hi));
+            let t_c = length((vec3<f32>(c_hi) + 0.5) * cell_hi - raster.origin.xyz);
+            let w = (t_c - (s_in - b_in)) / b_in;
+            if ((w <= 0.0 || raster_cell_hash(c_hi) >= w) && clip_mirrored(k - 1u, sample_p)) {
+                recess = max(recess, 4.0 * cell_hi);
+            }
+        }
+        if (b_in > 0.0 && cells_neighbor_side && dist < s_in + 8.0 * cell_hi) {
+            recess = max(recess, 4.0 * cell_hi);
+        }
+    }
+
+    if (k < far.levels) {
+        // Matching outer dissolve of level `k` (`1` or `2`) into level `k + 1`: discards the
+        // exact complementary set of level `k + 1` cells (`h < w`) that level `k + 1` keeps,
+        // and recesses chunk-border side quads facing a `Cells` neighbor chunk inside the
+        // dissolve band so underground rock-cut faces cannot poke through discarded outer cells.
+        let b_out = raster_dissolve_band(k + 1u);
+        let s_out = far.switch_t[k];
+        let cell_hi = f32(1u << (k + 1u));
+        if (b_out > 0.0 && dist >= s_out - b_out - cell_hi) {
+            let c_hi = vec3<i32>(floor(sample_p / cell_hi));
+            let t_c = length((vec3<f32>(c_hi) + 0.5) * cell_hi - raster.origin.xyz);
+            let w = (t_c - (s_out - b_out)) / b_out;
+            if (w > 0.0 && raster_cell_hash(c_hi) < w && clip_mirrored(k + 1u, sample_p)) {
+                discard;
+            }
+        }
+        if (b_out > 0.0 && cells_neighbor_side && dist >= s_out - b_out - 8.0 * cell_hi) {
+            recess = max(recess, 4.0 * cell_hi);
+        }
+    }
+
+    var frag_z = in.pos.z;
+    if (recess > 0.0) {
+        frag_z = RASTER_NEAR / (RASTER_NEAR / max(in.pos.z, 1e-9) + recess);
+    }
+    let shaded = shade_fragment(in);
+    return FClipOut(frag_z, shaded.plane, shaded.rec);
 }

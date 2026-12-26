@@ -277,8 +277,8 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 ## Kilometre-relief alpine mountains & `MountainForest` streaming (Plan 0166)
 
 - **`--source mountains --shot lake --settle-far` (2026-12-25, ROG Zephyrus G15 GA503QS, Ryzen 9
-  5900HS, RTX 3080 Laptop 8 GB, release, exclusive perf lock, load `5.00–7.05` loaded / indicative;
-  [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+  5900HS, RTX 3080 Laptop 8 GB, release, exclusive perf lock, load `5.00–7.05` loaded / indicative,
+  `c8d2fc89`; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
   - `MountainSource` implements `WorldSource::direct_column = true` (voxel-identical to `fill` via
     `ROCK_SKIN_DEPTH = 12`) and exact analytical `footprint_z_bounds` early-outs (`< 0.01 ms` on
     air/deep-rock chunks); `MountainForest` derives `max_reach`, `max_up`, and `max_down` from its

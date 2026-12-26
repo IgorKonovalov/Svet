@@ -114,6 +114,20 @@ fn mountain_relief_spans_at_least_12000_voxels_with_lake_timberline_and_couloir_
         lake_mid.terrain < MOUNTAIN_LAKE_LEVEL && lake_mid.water == MOUNTAIN_LAKE_LEVEL,
         "mid-lake column should hold deep glacial water: {lake_mid:?}"
     );
+
+    // Extreme coordinate bounds near `i32::MIN` / `i32::MAX` evaluate without overflow.
+    for [x, y] in [
+        [i32::MIN, i32::MIN],
+        [i32::MAX, i32::MAX],
+        [i32::MIN, i32::MAX],
+        [i32::MAX, i32::MIN],
+    ] {
+        let col = src.column(x, y);
+        assert!(
+            (20..=MOUNTAIN_MAX_PEAK_Z).contains(&col.terrain),
+            "extreme column ({x}, {y}) terrain out of bounds: {col:?}"
+        );
+    }
 }
 
 /// Proves `footprint_z_bounds` is strictly conservative (zero false negatives) across lakebed,

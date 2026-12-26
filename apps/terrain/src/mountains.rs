@@ -553,9 +553,11 @@ impl MountainSource {
             return 0;
         }
         // Keep a clean beach/lakefront sightline right around the `lake` shot eye at `(0, 0)`.
-        let d2_eye = i64::from(p[0]) * i64::from(p[0]) + i64::from(p[1]) * i64::from(p[1]);
-        if d2_eye < 160 * 160 {
-            return 0;
+        if p[0].unsigned_abs() < 160 && p[1].unsigned_abs() < 160 {
+            let d2_eye = i64::from(p[0]) * i64::from(p[0]) + i64::from(p[1]) * i64::from(p[1]);
+            if d2_eye < 160 * 160 {
+                return 0;
+            }
         }
         // Too steep for conifers (> ~57 degrees, `slope_q8 > 390`).
         if slope_q8 > 390 {
@@ -585,8 +587,9 @@ impl MountainSource {
     }
 
     /// Surface material for an exposed or near-surface voxel `(x, y, z)` on column `col`.
-    /// Uses spatial-hash dithering (`hash3(seed, [x, y, z]) & 0xff`) across snow, scree,
-    /// meadow and cobble transition bands so altitude/slope boundaries show no 10 cm terraces.
+    /// Uses clip-coherent band-limited `GradientNoise` micro-patch dithering across snow,
+    /// scree, meadow and granite transition bands (`hash3` on 2-voxel shore cobbles) so
+    /// altitude/slope boundaries show no 10 cm terraces.
     #[inline]
     pub fn material_at(&self, col: &MountainColumn, x: i32, y: i32, z: i32) -> MaterialId {
         if z > col.terrain {

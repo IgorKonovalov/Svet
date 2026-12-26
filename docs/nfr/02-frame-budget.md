@@ -2492,7 +2492,7 @@ budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, driver `615.78.08`,
 `1920x1080` `--source mountains --shot lake --time 12:00 --settle-far --frames 180 --profiler-dump`,
-exclusive perf lock, GPU `1755 MHz P0`, load `5.00–7.05` loaded / indicative;
+exclusive perf lock, GPU `1755 MHz P0`, load `5.00–7.05` loaded / indicative, `c8d2fc89`;
 [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):
 
 | Profile | `far raster` | `hit` | `sky aerial` | `liquid` | `light` | `temporal+atrous` | `composite` | `march GPU` p50 / p99 | Frame CPU p50 | Wall p50 / p99 |

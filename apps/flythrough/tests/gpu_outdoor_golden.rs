@@ -568,7 +568,7 @@ fn vegetation_floor_golden() {
 
 /// Plan 0166 Phase 3: `mountains_golden.png`, the `--source mountains --shot ridge --trees none
 /// --profile floor` kilometre-relief sunlit alpine spire massif at `12:00` (seed 1, `MountainSource`
-/// with dithered rock/scree/snow couloirs across clip levels `1..=3`), 4 frames on lavapipe
+/// with dithered rock/scree/snow couloirs across clip levels `1..=3`), 2 frames on lavapipe
 /// (`< 8 s`), matches the bless with SSIM `>= 0.98`.
 #[test]
 fn mountains_golden() {

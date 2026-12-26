@@ -760,8 +760,8 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
 
 ## Kilometre-relief alpine mountains ([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md), 2026-12-25)
 
-- **`--source mountains --shot lake --settle-far` (ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB,
-  1080p `Floor` & `Rich`, exclusive perf lock, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+- **`--source mountains --shot lake --settle-far` (ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB,
+  1080p `Floor` & `Rich`, exclusive perf lock, `c8d2fc89`, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
   - Far-field reserved VRAM: `mesh_bytes = 557,290,920 B` (`69.0 M` quad pool) + `column_bytes =
     96,126,844 B` + `table_bytes = 1,272,384 B` = **`654.7 MB` (`0.61 GiB` <= `0.72 GB` budget, met)**.
   - Settled far clip levels (`[44473, 44473, 44473]` of `44473`, `refused = [0, 0, 0]`,
