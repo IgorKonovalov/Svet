@@ -13,7 +13,7 @@
 use crate::parts::{Part, Stage, d2, merlon, oct, pointed_arch, turn};
 use crate::{
     CANDLE, FLOOR_GREEN, FLOOR_RED, FLOOR_WHITE, FLOORS, GLASS, GLASS_AMBER, GLASS_RED, GLASSES,
-    GOLD, IRON, MOSAIC_BLUE, MOSAIC_RED, MOSAICS, SLATE, STONE, TRIM, WOOD,
+    GOLD, IRON, MOSAIC_BLUE, MOSAIC_RED, MOSAICS, RUBBLE_CORE, SLATE, STONE, TRIM, WOOD,
 };
 
 /// The church's long axis: the central vessel's interior is `v` 260..340.
@@ -191,7 +191,11 @@ pub fn vault_underside(u: i32, v: i32) -> i32 {
 fn lancet(t: i32, h: i32, depth: i32, half: i32, height: i32) -> Cell {
     let d = t - BAY / 2;
     if !pointed_arch(d, h, half, height) {
-        return wall(STONE);
+        let near_open = pointed_arch(d, h, half + 4, height + 4)
+            || pointed_arch(d, h - 2, half + 4, height + 4)
+            || pointed_arch(d, h + 2, half + 4, height + 4);
+        let in_core = (2..=WALL - 3).contains(&depth) && (3..BAY - 3).contains(&t) && !near_open;
+        return wall(if in_core { RUBBLE_CORE } else { STONE });
     }
     if d == -1 || d == 0 {
         Some((TRIM, Stage::Glass))
@@ -257,11 +261,18 @@ fn elevation(t: i32, w: i32, depth: i32, top: i32) -> Cell {
     if depth == 0 && !(2..BAY - 2).contains(&t) && w < SPRING {
         return wall(TRIM);
     }
+    let in_depth = (2..=WALL - 3).contains(&depth);
     let [tri, tri_top] = TRIFORIUM;
     let [cle, cle_top] = CLERESTORY;
     if w < ARCADE {
         return if pointed_arch(t - BAY / 2, w, 16, ARCADE) {
             AIR
+        } else if in_depth
+            && (2..ARCADE - 3).contains(&w)
+            && !pointed_arch(t - BAY / 2, w, 20, ARCADE + 4)
+            && !pointed_arch(t - BAY / 2, (w - 2).max(0), 20, ARCADE + 4)
+        {
+            wall(RUBBLE_CORE)
         } else {
             wall(STONE)
         };
@@ -278,7 +289,11 @@ fn elevation(t: i32, w: i32, depth: i32, top: i32) -> Cell {
     if w < cle_top {
         return lancet(t, w - cle, depth, 12, cle_top - cle);
     }
-    wall(STONE)
+    wall(if in_depth && w < top - 3 {
+        RUBBLE_CORE
+    } else {
+        STONE
+    })
 }
 
 /// The aisle's outer wall at bay position `t`, `depth` from its inner face, under `top`: a
@@ -287,7 +302,11 @@ fn aisle_wall(t: i32, w: i32, depth: i32, top: i32) -> Cell {
     if w >= top {
         return None;
     }
-    lancet(t, w - 20, depth, 8, 60)
+    let c = lancet(t, w - 20, depth, 8, 60);
+    if c == wall(RUBBLE_CORE) && !(2..top - 3).contains(&w) {
+        return wall(STONE);
+    }
+    c
 }
 
 /// The section across the nave, the choir or the apse at bay position `t` and folded
@@ -316,7 +335,11 @@ fn west_front(u: i32, dv: i32, a: i32, w: i32) -> Cell {
             return None;
         }
         let t = a - (HALF + WALL + AISLE_OUT) / 2 + BAY / 2;
-        return lancet(t, w - 30, NAVE_U0 - 1 - u, 8, 60);
+        let c = lancet(t, w - 30, NAVE_U0 - 1 - u, 8, 60);
+        if c == wall(RUBBLE_CORE) && !(2..lean_to(a) - 3).contains(&w) {
+            return wall(STONE);
+        }
+        return c;
     }
     if w >= main_roof(a) {
         return None;
@@ -327,7 +350,12 @@ fn west_front(u: i32, dv: i32, a: i32, w: i32) -> Cell {
     if let Some(c) = rose(dv, w - ROSE_W, 32, u < WEST + 2) {
         return Some(c);
     }
-    wall(STONE)
+    let in_core = (WEST + 2..NAVE_U0 - 2).contains(&u)
+        && (2..main_roof(a) - 3).contains(&w)
+        && a < HALF - 2
+        && !pointed_arch(dv, w, 17, 63)
+        && d2(2 * dv + 1, 2 * (w - ROSE_W) + 1) >= i64::from(2 * 35).pow(2);
+    wall(if in_core { RUBBLE_CORE } else { STONE })
 }
 
 /// A rose window of radius `r` at signed offsets `(d, h)` from its centre: a hub, a middle
@@ -383,7 +411,12 @@ fn transept(du: i32, b: i32, a: i32, w: i32) -> Cell {
         if let Some(c) = rose(du, w - TRANSEPT_ROSE_W, 28, a >= ARM_END + WALL - 2) {
             return Some(c);
         }
-        return wall(STONE);
+        let in_core = (ARM_END + 2..ARM_END + WALL - 2).contains(&a)
+            && (2..main_roof(b) - 3).contains(&w)
+            && b < T_HALF - 2
+            && !pointed_arch(du, w, 16, 59)
+            && d2(2 * du + 1, 2 * (w - TRANSEPT_ROSE_W) + 1) >= i64::from(2 * 31).pow(2);
+        return wall(if in_core { RUBBLE_CORE } else { STONE });
     }
     let t = (a - (HALF + WALL)).rem_euclid(BAY);
     if b < T_HALF {
@@ -460,7 +493,10 @@ fn buttress(u: i32, a: i32, w: i32) -> Cell {
         let du = u - c;
         if (-5..5).contains(&du) && (OUTER..OUTER + 20).contains(&a) {
             if w < 160 {
-                return wall(STONE);
+                let in_core = (-3..3).contains(&du)
+                    && (OUTER + 2..OUTER + 18).contains(&a)
+                    && (2..158).contains(&w);
+                return wall(if in_core { RUBBLE_CORE } else { STONE });
             }
             let r = 10 * (200 - w) / 40;
             let o = oct(2 * du + 1, 2 * (a - OUTER - 10) + 1);
@@ -587,8 +623,19 @@ fn church(u: i32, v: i32, w: i32) -> Cell {
 pub(crate) fn church_parts() -> Vec<Part> {
     let mut p = vec![Part::staged(
         &[
-            STONE, TRIM, SLATE, GLASSES[0], GLASSES[1], GLASSES[2], GLASSES[3], GLASSES[4],
-            GLASSES[5], MOSAICS[0], MOSAICS[1], MOSAICS[2],
+            STONE,
+            TRIM,
+            SLATE,
+            RUBBLE_CORE,
+            GLASSES[0],
+            GLASSES[1],
+            GLASSES[2],
+            GLASSES[3],
+            GLASSES[4],
+            GLASSES[5],
+            MOSAICS[0],
+            MOSAICS[1],
+            MOSAICS[2],
         ],
         CHURCH_LO,
         CHURCH_HI,

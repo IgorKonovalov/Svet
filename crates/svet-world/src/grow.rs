@@ -736,20 +736,8 @@ fn edge_xy_slice(
     (yl, yh, xl, xh)
 }
 
-/// Every write of [`rasterize`] / [`rasterize_with`] in its order (tip stamps, then the wood
-/// edge by edge with optional branch collars and concentric sapwood/heartwood layers, a later
-/// write winning): `put(voxel, material, rank)` in world voxels (`rank`: `0` = tip stamp,
-/// `1` = outer bark, `2` = sapwood, `3` = heartwood). When `trunk_out` is `Some`, also records
-/// trunk-edge bark voxels (excluding the root anchor and `z <= root_z + 1`) for the
-/// exposed-face scar pass.
-fn raster_writes(
-    skel: &Skeleton,
-    wood: MaterialId,
-    stamps: &Stamps,
-    detail: WoodDetail,
-    mut trunk_out: Option<&mut Vec<[i32; 3]>>,
-    mut put: impl FnMut([i32; 3], MaterialId, u8),
-) {
+/// Emits foliage tip stamps at rank `0` before wood edges overwrite them.
+fn emit_stamps(stamps: &Stamps, put: &mut impl FnMut([i32; 3], MaterialId, u8)) {
     for (o, b) in &stamps.owned {
         b.for_each_written(|l, m| {
             put(
@@ -773,6 +761,39 @@ fn raster_writes(
             put(v, m, 0);
         }
     }
+}
+
+/// For `open_ends` logs, returns `(root_pos, first_child_dir)` so every edge can clip against the
+/// butt cut plane and thicker child segments (`r > step`) never protrude bark past the sawn end.
+fn root_cut_plane(skel: &Skeleton, open_ends: bool) -> Option<([i64; 3], [i64; 3])> {
+    if !open_ends || skel.nodes.len() < 2 {
+        return None;
+    }
+    let r0 = skel.nodes[0].pos.0;
+    skel.nodes
+        .iter()
+        .skip(1)
+        .find(|n| n.parent == Some(0))
+        .map(|n| [0, 1, 2].map(|k| n.pos.0[k] - r0[k]))
+        .filter(|&d| dot(d, d) > 0)
+        .map(|d| (r0, d))
+}
+
+/// Every write of [`rasterize`] / [`rasterize_with`] in its order (tip stamps, then the wood
+/// edge by edge with optional branch collars and concentric sapwood/heartwood layers, a later
+/// write winning): `put(voxel, material, rank)` in world voxels (`rank`: `0` = tip stamp,
+/// `1` = outer bark, `2` = sapwood, `3` = heartwood). When `trunk_out` is `Some`, also records
+/// trunk-edge bark voxels (excluding the root anchor and `z <= root_z + 1`) for the
+/// exposed-face scar pass.
+fn raster_writes(
+    skel: &Skeleton,
+    wood: MaterialId,
+    stamps: &Stamps,
+    detail: WoodDetail,
+    mut trunk_out: Option<&mut Vec<[i32; 3]>>,
+    mut put: impl FnMut([i32; 3], MaterialId, u8),
+) {
+    emit_stamps(stamps, &mut put);
 
     let collars_on = detail.collar_flare_q8 > 0 && detail.collar_span > 0;
     let has_rings = detail.has_rings();
@@ -787,6 +808,7 @@ fn raster_writes(
         Vec::new()
     };
     let root_vox = skel.nodes.first().map_or([0; 3], |n| voxel_of(n.pos));
+    let root_cut = root_cut_plane(skel, detail.open_ends);
 
     for (i, node) in skel.nodes.iter().enumerate() {
         let Some(p) = node.parent else {
@@ -858,6 +880,16 @@ fn raster_writes(
                     let wd_raw = wd_yz + i128::from(wx) * i128::from(d[0]);
                     if (clip_start && wd_raw < 0) || (clip_end && wd_raw > dd) {
                         continue;
+                    }
+                    if let Some((r0, rd)) = root_cut {
+                        let rv = [
+                            i64::from(x) * FIXED_ONE + FIXED_HALF - r0[0],
+                            i64::from(y) * FIXED_ONE + FIXED_HALF - r0[1],
+                            i64::from(z) * FIXED_ONE + FIXED_HALF - r0[2],
+                        ];
+                        if dot(rv, rd) < 0 {
+                            continue;
+                        }
                     }
                     // The nearest point's parameter t = wd / dd in [0, 1], the radius there
                     // ra + (rb - ra) t, compared squared with dd^2 multiplied through.

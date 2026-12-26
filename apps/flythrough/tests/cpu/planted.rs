@@ -1438,7 +1438,11 @@ fn migrated_conifers_have_open_whorls_and_broadleaves_have_collars_and_birch_eye
         let count_wood = |p: &svet_world::Prefab| {
             let mut n = 0usize;
             p.for_each_written(|_, m| {
-                if m == row.bark || Some(m) == row.detail.scar_material {
+                if m == row.bark
+                    || Some(m) == row.detail.scar_material
+                    || Some(m) == row.detail.sapwood
+                    || Some(m) == row.detail.heartwood
+                {
                     n += 1;
                 }
             });

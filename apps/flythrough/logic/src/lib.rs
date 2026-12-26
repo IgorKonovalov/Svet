@@ -428,6 +428,15 @@ fn along(origin: Fixed3, dir: [i64; 3], t: i64) -> Fixed3 {
     Fixed3([0, 1, 2].map(|k| origin.0[k] + dir[k] * t / FIXED_ONE))
 }
 
+/// Deterministic non-zero ragged boundary seed for a surface dig hitting `voxel` on `tick`.
+fn ragged_dig_seed(tick: u64, voxel: VoxelCoord) -> u32 {
+    let mut h = mix64(tick ^ 0xD165_0194_0000_0001);
+    for c in voxel.0 {
+        h = mix64(h ^ u64::from(c as u32));
+    }
+    (h as u32).max(1)
+}
+
 /// `<verb> <cells>`, then `<material>:<voxels>` per material, ascending by material.
 fn cells_line(verb: &str, cells: usize, counts: &[(MaterialId, u32)]) -> String {
     let mut line = format!("{verb} {cells}");
@@ -673,7 +682,7 @@ impl Logic for DigLogic {
         *self = Self::default();
     }
 
-    fn tick(&mut self, host: &mut dyn Host, _tick: u64, inputs: &[ClientInput]) -> TickOutput {
+    fn tick(&mut self, host: &mut dyn Host, tick: u64, inputs: &[ClientInput]) -> TickOutput {
         let mut lines: Vec<String> = Vec::new();
         self.ops = 0;
         self.step_bodies(host, &mut lines);
@@ -684,9 +693,17 @@ impl Logic for DigLogic {
                     dir,
                     radius,
                 }) => {
-                    let t = host.raycast(origin, dir, REACH).map_or(REACH, |h| h.t);
+                    let hit = host.raycast(origin, dir, REACH);
+                    let t = hit.map_or(REACH, |h| h.t);
                     let end = along(origin, dir, t);
-                    let r = host.apply(Op::Edit(EditOp::capsule(origin, end, radius, Mode::Carve)));
+                    let mut op = EditOp::capsule(origin, end, radius, Mode::Carve);
+                    if let Some(h) = hit
+                        && h.t > 0
+                        && radius >= 3 * FIXED_ONE
+                    {
+                        op = op.with_ragged(ragged_dig_seed(tick, h.voxel));
+                    }
+                    let r = host.apply(Op::Edit(op));
                     self.announce(OpVerb::Carved, &mut lines);
                     if let Ok(r) = r {
                         if self.bodies_live > 0 {
@@ -835,6 +852,59 @@ mod tests {
                 aabb: (VoxelCoord([0, 0, 8]), VoxelCoord([7, 7, 15])),
             }]
         }
+    }
+
+    #[test]
+    fn surface_dig_applies_deterministic_ragged_seed() {
+        struct RecordingHost {
+            applied: Vec<Op>,
+        }
+        impl Host for RecordingHost {
+            fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
+                self.applied.push(op);
+                Ok(OpResult::Edit(EditResult::default()))
+            }
+            fn material_at(&self, _v: VoxelCoord) -> Option<MaterialId> {
+                Some(1)
+            }
+            fn raycast(&self, _o: Fixed3, _d: [i64; 3], _m: i64) -> Option<Hit> {
+                Some(Hit {
+                    voxel: VoxelCoord([10, 20, 30]),
+                    face: Some(svet_world::Face::NegX),
+                    material: 1,
+                    t: 8 * FIXED_ONE,
+                })
+            }
+            fn count_in_box(&self, _lo: VoxelCoord, _hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
+                Vec::new()
+            }
+            fn unsupported(&self, _cells: &[CellCoord]) -> Vec<Region> {
+                Vec::new()
+            }
+        }
+        let mut host = RecordingHost {
+            applied: Vec::new(),
+        };
+        let mut logic = DigLogic::default();
+        logic.init(&mut host, 0);
+        let dig = DigInput::Dig {
+            origin: Fixed3([0; 3]),
+            dir: [FIXED_ONE, 0, 0],
+            radius: 5 * FIXED_ONE,
+        };
+        let _ = logic.tick(
+            &mut host,
+            4,
+            &[ClientInput {
+                client: 0,
+                bytes: dig.encode(),
+            }],
+        );
+        let Some(Op::Edit(op)) = host.applied.first() else {
+            panic!("expected Edit op");
+        };
+        assert_ne!(op.ragged_seed, 0, "surface dig >= 3 voxels must be ragged");
+        assert_eq!(op.ragged_seed, ragged_dig_seed(4, VoxelCoord([10, 20, 30])));
     }
 
     /// A detach answered with a pile result is refused like an error, not a panic.

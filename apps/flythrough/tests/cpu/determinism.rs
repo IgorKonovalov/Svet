@@ -553,41 +553,40 @@ fn ruins_vector() {
     assert_eq!(seeds_out, RUINS_VECTOR);
 }
 
-const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0xeb29_ced1_0f4e_dd62];
+const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x393c_adc8_9a52_17ef];
 
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,
     0x5eca_c323_afe7_3211,
     0xe57e_d514_076f_9345,
     0x9990_9f04_d236_f0b2,
-    0x180f_f9a2_0c29_ff2b,
-    0xcae6_b2af_78bb_d5fd,
+    0xe270_13b4_ba1b_617b,
+    0x1e38_7347_e539_529d,
     0xd503_c2aa_d4bd_85ee,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
     0x7f05_3319_ef4c_eca4,
-    0x55e1_7872_baa1_89df,
+    0x2f69_e216_0ed0_fb66,
 ];
 
-/// Grown-forest default (`Woods::Sizes`, Plan 0188 Phase 2 rework), blessed on Linux x86_64.
-const FOREST_HASH: u64 = 0x0590_a6b2_f7e5_d71d;
+/// Grown-forest default (`Woods::Sizes`, Plan 0194 concentric wood rings), blessed on Linux x86_64.
+const FOREST_HASH: u64 = 0x55e0_b853_1519_0024;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
-/// [`castle_vector`]'s hashes: the cave's castle carries the church's apse tracery, light well
-/// and corona (Plan 0120) as the hills' does.
-const CASTLE_VOX_HASH: u64 = 0x7bad_59b8_954a_1b65;
-const CASTLE_VOXEL_HASH: u64 = 0x8ef5_2296_2412_5886;
-/// [`castle_outdoor_vector`]'s chunks, in extent order: the outer gate's chunks hold the
-/// ashlar, the ground course, the banked clear and the dressing (Plan 0120), re-pinned for
-/// Plan 0159's 21 appended outdoor species leaf rows shifting castle material ids by +21.
+/// [`castle_vector`]'s hashes: the cave's castle carries rubble-core walls, joists and apse
+/// tracery (Plan 0120, Plan 0194).
+const CASTLE_VOX_HASH: u64 = 0xeb84_2ea0_8ee1_f183;
+const CASTLE_VOXEL_HASH: u64 = 0x244d_8dc9_fa0d_59e6;
+/// [`castle_outdoor_vector`]'s chunks, in extent order: outer gate chunks with rubble-core
+/// curtain/tower masonry and appended wood rows (Plan 0120, Plan 0159, Plan 0194).
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
-    0x7133_d758_4aa8_2f4d,
-    0x27d4_c667_278c_8f9e,
-    0x1c03_4e3f_d89d_a710,
-    0xf9b7_375f_0d87_5551,
-    0xb104_376b_e1d6_bd17,
-    0x9e87_0ffc_f850_8663,
-    0xee7c_1e35_0730_6a28,
-    0x3d58_26d9_f9a8_e503,
+    0x274a_45fc_3189_5f6d,
+    0x252a_f683_d2a6_73c6,
+    0xa3f8_0a72_77cb_60a0,
+    0x3acd_b3c8_798f_0009,
+    0xe3a5_5d7d_d4d9_7f97,
+    0x9222_d459_4197_d52f,
+    0xd9fa_f4e4_5dcc_ba28,
+    0x96b0_dfbc_8a4d_fddc,
 ];

@@ -97,11 +97,13 @@ pub struct WoodDetail {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — concentric `WoodDetail` wood rings and `EditOp::with_ragged` boundary teeth | dev | done (2026-12-26) |
-| 2: Multi-layer masonry cores, wood/rubble `.materials` rows and physical properties across apps | dev | not started |
+| 2: Multi-layer masonry cores, wood/rubble `.materials` rows and physical properties across apps | dev | done (2026-12-26) |
 | 3: Owner Linux look window on carved trees, open log ends and breached masonry | human | not started |
 | 4: Tuning, determinism/golden refresh and NFR §3/§4/§7 readings | dev | not started |
 
 ### Notes
+
+- Phase 2 logged same-crate deviations (no bar or API loosened; details in `docs/plans/logs/0194.md`): added `root_cut_plane` clipping for multi-segment `open_ends` logs in `crates/svet-world/src/grow.rs`; synced Rust table builders/color preset/`OLD_BUDGETS` castle pool (`425_984 -> 434_176`) in `apps/flythrough/src/scene.rs`; placed new Phase 2 tests in `apps/flythrough/tests/cpu/anatomy.rs` to keep `planted.rs` (`1,599` lines) under the `2,000`-line cap; updated shifted Phase 2 row-count, replay, and determinism pins in `flythrough`/`ruins` CPU tests (Phase 4 re-blesses after Phase 3 tuning).
 
 ### Close triggers
 

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use svet_world::grow::{
     Capsule, ConiferSettings, Crowns, Disc, Ellipsoid, GrowSettings, NeedlePads, Pipe, Skeleton,
-    TipBlobs, Tips, WoodDetail, colonize, conifer, rasterize, rasterize_with,
+    TipBlobs, Tips, WoodDetail, colonize, conifer, rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::plant::{Drape, Layer};
@@ -28,9 +28,9 @@ use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 use super::species::{self, Class};
 use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
-    BARK, BARK_DARK, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES,
-    LEAF_ROWS, OAK_LEAVES, PINE_LEAVES, SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES,
-    TALL_CONIFER_LEAVES, WILLOW_LEAVES,
+    BARK, BARK_DARK, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES, CONIFER_HEARTWOOD,
+    CONIFER_SAPWOOD, GIANT_CONIFER_LEAVES, HEARTWOOD, LEAF_ROWS, OAK_LEAVES, PINE_LEAVES, SAPWOOD,
+    SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
 /// A species' crown.
@@ -282,13 +282,21 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
     let s = variant_seed(seed, index, v);
     let (skel, tips) = species_skeleton(seed, sp, index, v);
     let detail = if index < TREES.len() {
+        let conifer = matches!(sp.crown, Crown::Conifer { .. });
         WoodDetail {
             collar_flare_q8: 96,
             collar_span: 3,
             scar_material: (index == 0).then_some(BARK_DARK),
             scar_density_q8: if index == 0 { 12 } else { 0 },
+            sapwood: Some(if conifer { CONIFER_SAPWOOD } else { SAPWOOD }),
+            heartwood: Some(if conifer {
+                CONIFER_HEARTWOOD
+            } else {
+                HEARTWOOD
+            }),
+            heart_q8: if conifer { 132 } else { 136 },
+            open_ends: false,
             seed: s,
-            ..WoodDetail::default()
         }
     } else {
         WoodDetail::default()
@@ -305,10 +313,20 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
 }
 
 /// Log variant `v` for `seed`: anchored one voxel under its lowest voxel over the root's
-/// column, so it lies on the ground there; it rests.
+/// column, so it lies on the ground there; it rests, with open concentric cut rings at both
+/// ends (Plan 0194).
 pub fn grow_log(seed: u64, v: usize) -> Item {
+    let s = mix64(seed ^ LOG_SALT ^ v as u64);
     let skel = log_skeleton(seed, v);
-    let g = rasterize(&skel, BARK, None);
+    let detail = WoodDetail {
+        sapwood: Some(SAPWOOD),
+        heartwood: Some(HEARTWOOD),
+        heart_q8: 132,
+        open_ends: true,
+        seed: s,
+        ..WoodDetail::default()
+    };
+    let g = rasterize_with(&skel, BARK, &Tips::None, detail);
     let lowest = lowest_z(&g.prefab);
     Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
         .resting()
@@ -318,8 +336,10 @@ pub fn grow_log(seed: u64, v: usize) -> Item {
 /// Log variant `v`'s skeleton (radii set) for `seed`.
 pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
     let s = mix64(seed ^ LOG_SALT ^ v as u64);
+    // Start the attraction capsule ahead of `root = [0, 0, 0]` so no backward twigs occlude
+    // the flat sawn cut face at the butt end of the log (Plan 0194).
     let env = Capsule {
-        a: [0, 0, 0],
+        a: [3, 0, 0],
         b: [LOG_LENGTH, 0, 0],
         radius: 2,
     };
@@ -333,7 +353,8 @@ pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
         tropism: [0, 0, 0],
     };
     let mut skel = colonize(s, &env, params);
-    skel.radii(Pipe { tip: FIXED_ONE });
+    skel.radii(Pipe { tip: 3 * FIXED_ONE });
+    skel.cap_root(5 * FIXED_ONE);
     skel
 }
 

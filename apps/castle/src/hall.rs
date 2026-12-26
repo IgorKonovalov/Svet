@@ -2,7 +2,33 @@
 //! towers, the gatehouse, the stair house and the dungeon under the ward.
 
 use crate::parts::{Part, Stage, d2, merlon, pointed_arch, ring_merlon, sector16, torch};
-use crate::{EXPLICIT_AIR, IRON, SLATE, STONE, TRIM};
+use crate::{EXPLICIT_AIR, IRON, RUBBLE_CORE, SLATE, STONE, TRIM, WOOD};
+
+/// One straight 20-voxel-thick curtain run: 2-voxel dressed ashlar faces over a mortar-bound
+/// rubble core with embedded interior timber lacing beams (Plan 0194).
+fn curtain_run(lo: [i32; 3], hi: [i32; 3], west_gate: bool) -> Part {
+    Part::new(
+        Stage::Walls,
+        &[STONE, RUBBLE_CORE, WOOD],
+        lo,
+        hi,
+        move |u, v, w| {
+            let deep = (lo[0] + 2..hi[0] - 2).contains(&u)
+                && (lo[1] + 2..hi[1] - 2).contains(&v)
+                && (lo[2] + 2..hi[2] - 2).contains(&w);
+            let near_gate = west_gate && (276..324).contains(&v) && w < 64;
+            if deep && !near_gate {
+                let deep3 =
+                    (lo[0] + 3..hi[0] - 3).contains(&u) && (lo[1] + 3..hi[1] - 3).contains(&v);
+                if deep3 && (58..60).contains(&w) && ((u + v).rem_euclid(16) < 2) {
+                    return Some(WOOD);
+                }
+                return Some(RUBBLE_CORE);
+            }
+            Some(STONE)
+        },
+    )
+}
 
 /// The four curtain walls: outer faces 60 in from the box on every side, 20 thick, 12 m tall,
 /// merlons on their outer 4 voxels with a wall walk behind them.
@@ -13,10 +39,10 @@ pub(crate) fn curtain_walls() -> Vec<Part> {
         })
     };
     vec![
-        Part::fill(Stage::Walls, [60, 60, 0], [80, 540, 120], STONE),
-        Part::fill(Stage::Walls, [520, 60, 0], [540, 540, 120], STONE),
-        Part::fill(Stage::Walls, [60, 60, 0], [540, 80, 120], STONE),
-        Part::fill(Stage::Walls, [60, 520, 0], [540, 540, 120], STONE),
+        curtain_run([60, 60, 0], [80, 540, 120], true),
+        curtain_run([520, 60, 0], [540, 540, 120], false),
+        curtain_run([60, 60, 0], [540, 80, 120], false),
+        curtain_run([60, 520, 0], [540, 540, 120], false),
         merlons([60, 60, 120], [64, 540, 128], false),
         merlons([536, 60, 120], [540, 540, 128], false),
         merlons([60, 60, 120], [540, 64, 128], true),
@@ -38,7 +64,7 @@ pub(crate) fn corner_tower(cu: i32, cv: i32, toward: [i32; 2]) -> Vec<Part> {
     vec![
         Part::new(
             Stage::Towers,
-            &[STONE],
+            &[STONE, RUBBLE_CORE],
             [cu - R, cv - R, 0],
             [cu + R, cv + R, TOP],
             move |u, v, w| {
@@ -58,6 +84,17 @@ pub(crate) fn corner_tower(cu: i32, cv: i32, toward: [i32; 2]) -> Vec<Part> {
                 let (a, b) = (du * toward[0], dv * toward[1]);
                 if a > 0 && b > 0 && (a - b).abs() < 9 && w < 30 {
                     return Some(0);
+                }
+                let near_slit = ((58..82).contains(&w) || (128..152).contains(&w))
+                    && (du.abs() <= 3 || dv.abs() <= 3);
+                let near_door = a > 0 && b > 0 && (a - b).abs() < 12 && w < 33;
+                if (2..TOP - 2).contains(&w)
+                    && r2 >= i64::from((INNER + 2) * (INNER + 2))
+                    && r2 < i64::from((R - 2) * (R - 2))
+                    && !near_slit
+                    && !near_door
+                {
+                    return Some(RUBBLE_CORE);
                 }
                 Some(STONE)
             },
@@ -95,7 +132,22 @@ pub(crate) fn corner_tower(cu: i32, cv: i32, toward: [i32; 2]) -> Vec<Part> {
 pub(crate) fn gatehouse() -> Vec<Part> {
     const CV: i32 = 300;
     let mut parts = vec![
-        Part::fill(Stage::Towers, [45, 260, 0], [95, 340, 150], STONE),
+        Part::new(
+            Stage::Towers,
+            &[STONE, RUBBLE_CORE],
+            [45, 260, 0],
+            [95, 340, 150],
+            |u, v, w| {
+                let deep =
+                    (47..93).contains(&u) && (262..338).contains(&v) && (2..148).contains(&w);
+                let near_arch = (277..323).contains(&v) && w < 63;
+                Some(if deep && !near_arch {
+                    RUBBLE_CORE
+                } else {
+                    STONE
+                })
+            },
+        ),
         Part::new(
             Stage::Towers,
             &[TRIM],
@@ -111,7 +163,7 @@ pub(crate) fn gatehouse() -> Vec<Part> {
         let cu = 60;
         parts.push(Part::new(
             Stage::Towers,
-            &[STONE, TRIM],
+            &[STONE, TRIM, RUBBLE_CORE],
             [cu - 35, cv - 35, 0],
             [cu + 35, cv + 35, 168],
             move |u, v, w| {
@@ -125,6 +177,11 @@ pub(crate) fn gatehouse() -> Vec<Part> {
                 }
                 if (80..100).contains(&w) && dv.abs() <= 1 && du < 0 {
                     return Some(0);
+                }
+                let near_slit = (78..102).contains(&w) && dv.abs() <= 3 && du < 2;
+                let near_arch = (277..323).contains(&v) && w < 63;
+                if (2..158).contains(&w) && r2 < 33 * 33 && !near_slit && !near_arch {
+                    return Some(RUBBLE_CORE);
                 }
                 Some(STONE)
             },
@@ -345,7 +402,7 @@ pub(crate) fn stair_house() -> Vec<Part> {
     let [su, sv] = STAIR;
     vec![Part::new(
         Stage::Towers,
-        &[STONE, SLATE],
+        &[STONE, SLATE, RUBBLE_CORE],
         [su - 34, sv - 34, 0],
         [su + 35, sv + 35, 64],
         move |u, v, w| {
@@ -362,6 +419,10 @@ pub(crate) fn stair_house() -> Vec<Part> {
             }
             if r2 < 25 * 25 || (du < 0 && dv.abs() < 7 && w < 25) {
                 return Some(0);
+            }
+            let near_door = du < 2 && dv.abs() < 10 && w < 28;
+            if (2..38).contains(&w) && (27 * 27..29 * 29).contains(&r2) && !near_door {
+                return Some(RUBBLE_CORE);
             }
             Some(STONE)
         },
