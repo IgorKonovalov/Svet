@@ -2563,3 +2563,34 @@ keeping `castle` (`0.734 / 1.251 ms`) and `cave` (`0.376 / 0.517 ms`) under `0.8
 Open-air low-sun `ruins` and `forest` trace full `[0.5 m, 96 m]` sun shadow walks through canyon
 ridges and multi-layer canopy (`1.407–1.448 ms` Floor / `2.332–2.511 ms` Rich; far-slice shadow
 amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md)).
+
+## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
+
+2-pair interleaved ABBA (`shore-floor-1`, `shore-rich-1`, `shore-rich-2`, `shore-floor-2`) plus
+`overlook` (`Floor`, `Rich`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `88–96 C`,
+NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, P0 `1740–1755 MHz` with `975–1020 MHz`
+transient during 27 s cold shader compile on `shore-rich-1`, commit `2a3e1a02` + Mode-4 dead-walk
+cleanup, release with `--features profiler`, `1920x1080` output from `960x540` FSR 2 scale 2,
+`--source beach --time 12:00 --settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup,
+unbroken `exclusive` perf lock via `batch-lib.sh`, 1-min load `6.23–13.38` loaded: indicative;
+[`docs/plans/logs/0183.md`](../plans/logs/0183.md)):
+
+| Cell (`1920x1080`, `12:00`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `froxel` sum (ms) | `light` (ms) | `temp+atrous` (ms) | `liquid` (ms) | `comp+fsr2+bloom+exp` (ms) | Pass-median sum (ms) | `gpu frame` / `march GPU` p50 (ms) | Frame CPU / Wall p50 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `shore` `Floor` pair 1 | 0.573 | 2.444 | 2.651 | 1.086 | 1.169 | 0.875 | **2.068** | 1.653 | **12.617** | **12.689** / **12.703** (met) | 1.937 / 15.470 |
+| `shore` `Floor` pair 2 | 0.580 | 2.771 | 2.706 | 1.098 | 1.183 | 0.876 | **2.084** | 1.654 | **13.052** | **13.197** / **14.633** (met) | 2.197 / 17.512 |
+| `shore` `Rich` pair 1 | 0.573 | 2.733 | 2.676 | 2.002 | 2.289 | 0.873 | **2.345** | 1.657 | **15.258** | 17.114 / 17.144 (`min 15.099`)* | 2.190 / 21.443 |
+| `shore` `Rich` pair 2 | 0.580 | 2.457 | 2.759 | 2.008 | 2.291 | 0.876 | **2.357** | 1.655 | **15.093** | 17.077 / 17.199 (`min 15.273`)* | 2.061 / 21.398 |
+| `overlook` `Floor` | 0.605 | 1.921 | 4.126* | 1.189 | 1.445 | 0.977 | **1.207** | 1.655 | **13.220** | **13.261** / **13.281** (met) | 1.996 / 16.808 |
+| `overlook` `Rich` | 0.608 | 1.976 | 2.270 | 2.264 | 2.449 | 0.982 | **1.342** | 1.662 | **13.660** | **15.849** / **15.858** (met) | 2.316 / 19.887 |
+
+\* Per-frame `PassTimer` inspection in `live/p5-nfr/shore-rich-2/trace.json` confirms a periodic
+`60 Hz` (`16.67 ms`) `+1.95 ms` external desktop GPU preemption rotating across passes (`light` ->
+`sky aerial` -> `hit` -> `fsr2 depth clip`; also phase-locked onto `overlook-floor` `sky aerial`
+at `4.126` vs `2.270 ms` and `overlook-rich` `+2.19 ms` over its `13.660 ms` pass-median sum).
+Without that external preemption, every cell meets `<= 16.6 ms`: `shore Floor` **`12.62–13.05 ms`**
+(`march GPU` p50 `12.70–14.63 ms`), `shore Rich` **`15.09–15.26 ms`** (`min 15.10–15.27 ms`),
+`overlook Floor` **`13.22 ms`** (`min 11.28 ms`), and `overlook Rich` **`13.66 ms`** (`march GPU`
+p50 **`15.86 ms <= 16.6 ms`** even with preemption). `gpu:liquid` holds **`2.07–2.08 ms`** Floor
+`CoarseTrace` / **`2.35–2.36 ms`** Rich `FullTrace` on `~70 %` ocean-covered `shore` (`+0.28 ms`
+`FullTrace` delta) and **`1.21 / 1.34 ms`** on `overlook`.

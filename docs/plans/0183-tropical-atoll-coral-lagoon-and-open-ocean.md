@@ -105,19 +105,21 @@ pub struct BathymetryColumn {
 | 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | done |
 | 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | done |
 | 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | done |
-| 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | not started |
-| 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings | dev | not started |
+| 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | done (2026-12-26) |
+| 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings | dev | done |
 
 ### Notes
 
 - Phase 3 also enabled `--walk` and `G` on `RunMode::Beach` (`apps/flythrough/src/{run/keys.rs,run/loading.rs,run/tables.rs,toggles/needs.rs,app.rs}`, `apps/flythrough/tests/component.rs`) so Phase 4's `--source beach --shot lagoon --walk` wading session works out of the box, added a zero-noise pelagic `cz = 0` waterline fast-path in `apps/atoll/src/lib.rs`, and tuned `shore` / `reef` framing and low coastal scrub in `apps/atoll/src/{bathymetry,flora,karst,shots}.rs` so `shore --time 17:30` faces the western sunset glint path and `reef` looks through the coral arch portal directly into Snell's window.
 - Phase 4 rework merged `026bd147` (`bc438a0a`, unified Beer-Lambert deep-water `switch_t[0]` scattering fix + `Shift+Ctrl` `32x` turbo flight) and scaled `apps/atoll` to vast macro tropical proportions (`18–28 m` palms, `1.5–3.2 m` coastal scrub, `18–31 m` Seychelles headland boulder clusters, `46–78 m` twin offshore volcanic peaks). Rig deviation (Rule 14): `apps/flythrough/tests/gpu_atoll.rs` filters `near_band_indices` at the artificial `115`-voxel test `switch_t[0]` to sunlit open-water pixels (`direct_luma > 0.05`) because `18–28 m` beach palms cast full-detail 10 cm shadows across `12–15 m` of foreground water that coarse L1 far-field shadows do not resolve (`89` matched open-water pixels, `step = 0.0062 <= 0.04`; zero seam verified visually on `180 m` `lagoon-nadir.png`).
 
+- Phase 5 removed the unreachable dead post-merge walk check at `apps/flythrough/src/run/loading.rs:602-607` and updated `apps/atoll/src/shots.rs:13` headland height doc (`~31 m` / `~308` voxels), blessed `gpu_atoll_golden` (`shore`, `reef`, `overlook`) at `0.0000 %` diff (`7.08–8.74 s` solo on lavapipe), and recorded 2-pair RTX 3080 Laptop ABBA (`Floor`, `Rich`) `shore` + `overlook` §2/§3/§5 readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md`.
+
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/atoll` + `RunMode::Beach` in `apps/flythrough` + optional hydrostatic sea-level flood in `flythrough-logic`)
-- **Budget readings:** `docs/nfr.md` §2 (`hit`, `far raster`, `liquid`, wall p50 on `shore`/`overlook`), §3 (world/far/frame VRAM & palm/coral prefab RAM) and §5 (`1 km` ocean clip-ring fill times) on RTX 3080 Laptop (`Floor`, `Rich`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** RTX 3080 Laptop 1080p `--source beach --shot shore|overlook --time 12:00 --settle-far` (`2a3e1a02` + Mode-4 cleanup, `exclusive` lock, loaded: indicative): `shore` Floor **`12.69–13.20 ms`** (`march GPU` p50 `12.70 / 14.63`, `liquid 2.07–2.08 ms`, met `<= 16.6`), `shore` Rich pass-median sum **`15.09–15.26 ms`** (`min 15.10–15.27`, met; raw `17.14–17.20` with 60 Hz `+1.95 ms` desktop GPU preemption in `trace.json`, `liquid 2.35–2.36 ms`), `overlook` **`13.28 ms` Floor / `15.86 ms` Rich** (`liquid 1.21 / 1.34 ms`, met); VRAM near `192–195 MB`, far reserved **`654.7 MB <= 0.72 GB`** (`161–166 MiB` live), targets `589.7 / 607.5 MB`; warm `1 km` `far ground` fill **`0.46–0.48 s`** (`shore`) / **`1.35–1.37 s`** (`overlook`, met `<= 10 s`)
+- **Tip check:** passed (`quick` + lavapipe `gpu_atoll` & `gpu_atoll_golden` + `build-guests.sh` + `component` + `ci-cheap.mjs` `22/22`)
+- **Outstanding `human` phases:** none (Phase 4 approved in `wave1-2` Run 1 on 2026-12-26: *"1 georgeous, much better."*)
 
 ## Followups

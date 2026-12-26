@@ -287,3 +287,22 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     7,203–7,212 ms`), worker mirror images `6.0–6.1 µs` mean (`masks 10.8 µs`, `verdict 10.4–11.2 µs`),
     `[44473, 44473, 44473]` far clip chunks settled with `0` refused/deferred and `0` blocking reads;
     steady-state `update + poll + sync` p50 **`0.014 ms`** (`p99 0.025–0.028 ms`).
+
+## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
+
+- **`--source beach --shot shore|overlook --time 12:00 --settle-far` (2026-12-26, ROG Zephyrus G15
+  GA503QS, Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB, 8 workers, release, exclusive perf lock,
+  load `6.23–13.38` loaded: indicative, `2a3e1a02` + Mode-4 cleanup;
+  [`docs/plans/logs/0183.md`](../plans/logs/0183.md)):**
+  - `AtollSource` evaluates integer bathymetry, 3D karst headlands/arch/peaks and planted
+    `(Arc<Prefab>, Rot)` palms/corals in `O(1)` without region-tile erosion, returning
+    `ClipFill::Uniform` across `~90–93 %` of pelagic ocean clip chunks (`[19593..20578,
+    19783..21178, 19965..21417]` solid/air of `44,473` per level).
+  - Warm `1 km` `far ground` (`level 3` in view) fills in **`462–479 ms`** (`0.46–0.48 s`, `10,731`
+    L3 chunks; `streaming the far ground` stage `495.8–511.0 ms` warm, `1,412.6 ms` first cell) on
+    `shore` and **`1,348–1,366 ms`** (`1.35–1.37 s`, `10,388` L3 chunks) on `overlook` (**met
+    `<= 10 s`** by `7–20x`), settling all `[44473, 44473, 44473]` far clip chunks (`L1=0 ms, L2=0 ms,
+    L3=0 ms` post-pre-roll) with `0` refused/deferred and `0` blocking reads.
+  - Warm `streaming the near chunks`: **`161.6–231.4 ms`** (`shore`) / **`517.7–526.8 ms`**
+    (`overlook`), `17,077` full chunks resident; steady-state `update + poll + sync` p50
+    **`0.011–0.016 ms`** (`p99 0.020–0.101 ms`).

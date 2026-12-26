@@ -9,9 +9,9 @@
 //! - `reef`: submerged at `z < SEA_LEVEL_Z - 15` inside the sunlit barrier-reef pass canyon,
 //!   `~18` voxels in front of the coral-encrusted 3D karst reef arch, pitched upward through
 //!   the `>= 30`-voxel arch portal directly into the 48.6-deg Snell's window.
-//! - `overlook`: perched in `AIR` off the summit brink of the `>= 170`-voxel coastal karst
-//!   headland (`Stack 0`), looking down across Motu 0's palm grove, the winding sandbars, the
-//!   turquoise carbonate lagoon and the `1 km` cobalt open ocean.
+//! - `overlook`: perched in `AIR` off the summit brink of the `~31 m` (`~308`-voxel) coastal
+//!   karst headland (`Stack 0`), looking down across Motu 0's palm grove, the winding sandbars,
+//!   the turquoise carbonate lagoon and the `1 km` cobalt open ocean.
 
 use crate::bathymetry::{SEA_LEVEL_Z, dir_q12};
 use crate::{AtollSource, SHOT_NAMES, Shot};
