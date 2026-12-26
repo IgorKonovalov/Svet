@@ -131,16 +131,9 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             scale,
             karis
         }),
-        (_, "LiquidWave") => mirror!(crate::frame::LiquidWaveGpu {
-            dir_len_amp,
-            q_k_w_pad
-        }),
-        (_, "LiquidUniform") => mirror!(crate::frame::LiquidUniform {
-            time_s,
-            gravity_m_s2,
-            wave_count,
-            waves
-        }),
+        (_, "LiquidWave" | "LiquidUniform" | "WwImpulse" | "WaterWaveUniform") => {
+            liquid_mirror(name)
+        }
         (_, "NightUniform") => mirror!(crate::night::NightUniform {
             cel_col0,
             time_s,
@@ -174,6 +167,35 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),
         _ => return None,
     })
+}
+
+fn liquid_mirror(name: &str) -> Mirror {
+    match name {
+        "LiquidWave" => mirror!(crate::frame::LiquidWaveGpu {
+            dir_len_amp,
+            q_k_w_pad
+        }),
+        "LiquidUniform" => mirror!(crate::frame::LiquidUniform {
+            time_s,
+            gravity_m_s2,
+            wave_count,
+            wave_active,
+            waves,
+            wave_origin_x,
+            wave_origin_y
+        }),
+        "WwImpulse" => mirror!(crate::WaveImpulse {
+            pos_z_r = pos_xy_m,
+            dv_vel_pad = dv_dt_m3_s
+        }),
+        _ => mirror!(crate::frame::WaterWaveUniform {
+            origins,
+            step_params,
+            counts,
+            dirty_boxes,
+            impulses
+        }),
+    }
 }
 
 /// `ExposureState` (common.wgsl, exposure.wgsl's `ExState` reads the same buffer) and

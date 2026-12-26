@@ -12,12 +12,13 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 26] = [
+pub const FRAME_PASSES: [&str; 27] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "sky irradiance",
     "far raster",
+    "water wave",
     "hit",
     "sky aerial",
     "light",
@@ -108,6 +109,7 @@ pub(super) struct Binds<'a> {
     pub(super) atrous_binds: Vec<wgpu::BindGroup>,
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
+    pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) out: OutputBinds<'a>,
 }
 
@@ -372,7 +374,7 @@ impl Frame {
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
         let views = &uni.p.views[..(uni.p.view_count as usize).min(MAX_VIEWS)];
-        let binds = self.bind_groups(encoder, world, views);
+        let binds = self.bind_groups(encoder, world, views, &uni.boxes);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
         let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
@@ -624,6 +626,26 @@ impl Frame {
         }
         let hit_pipeline = self.hit_pipeline(counting);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
+        let mut water_wave = Dispatches::default();
+        if let Some(plan) = &binds.water_wave {
+            let wave_wgs = [
+                WATER_WAVE_RES.div_ceil(WORKGROUP),
+                WATER_WAVE_RES.div_ceil(WORKGROUP),
+            ];
+            if let Some(b) = &plan.bathy_bind {
+                water_wave.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(device, P_WATER_BATHY),
+                    b,
+                    2,
+                    wave_wgs,
+                ));
+            }
+            let step_pipe = self.pipes.pipeline(device, P_WATER_WAVE);
+            for b in &plan.step_binds {
+                water_wave.push(frame_pass(world, step_pipe, b, 2, wave_wgs));
+            }
+        }
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
         let mut gather = Dispatches::default();
@@ -700,6 +722,7 @@ impl Frame {
             .into_iter()
             .chain([
                 Dispatches::default(),
+                water_wave,
                 hit,
                 aerial,
                 light,

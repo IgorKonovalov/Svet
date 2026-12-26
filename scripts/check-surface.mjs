@@ -77,19 +77,20 @@ const PINS = {
     "layout", "lod", "log", "noise", "persist", "plant", "prefab", "regions", "scatter", "stream",
     "wire",
   ],
-  // 71
+  // 75
   "svet-render": [
     "BakeError", "BakeSettings", "BodyLook", "Camera", "DeviceError", "DevicePreference",
     "DisplayPose", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "FarStats", "Frame",
     "FrameInput", "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook",
     "ImageHookStats", "Light", "LightSettings", "LightStore", "LightStoreMut", "LimitsError",
-    "LiquidParams", "MAX_LIGHTS", "MAX_SKY_BODIES", "Mark", "MirrorBudget", "MirrorWindow",
-    "ModelHandle", "ModuleOverrides", "Night", "NightTint", "Packing", "PassTimer", "Presenter",
-    "Profile", "RasterDrawn", "Reloaded", "RenderSettings", "SHADER_MODULES", "ShaderError",
-    "SkyBodiesFull", "SkyBody", "Star", "StarBand", "StarCatalog", "StarParams", "SunTermRun",
-    "SyncStats", "Tail", "TailAxis", "ThreadPlan", "View", "Wave", "bake", "celestial_to_world",
-    "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading",
-    "moon_phase_illuminance", "phase_angle", "settings", "sky", "threads", "wgpu",
+    "LiquidParams", "MAX_LIGHTS", "MAX_SKY_BODIES", "MAX_WATER_IMPULSES", "Mark", "MirrorBudget",
+    "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night", "NightTint", "Packing", "PassTimer",
+    "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings", "SHADER_MODULES",
+    "ShaderError", "SkyBodiesFull", "SkyBody", "Star", "StarBand", "StarCatalog", "StarParams",
+    "SunTermRun", "SyncStats", "Tail", "TailAxis", "ThreadPlan", "View", "WATER_WAVE_RES",
+    "WATER_WAVE_TEXEL_M", "Wave", "WaveImpulse", "bake", "celestial_to_world", "debug", "entities",
+    "exposure", "glam", "headless_device", "hud", "loading", "moon_phase_illuminance",
+    "phase_angle", "settings", "sky", "threads", "wgpu",
   ],
   // 10
   "svet-runtime": [

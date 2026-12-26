@@ -138,7 +138,7 @@ pub const MAX_WATER_IMPULSES: usize = 64;     // 2 KiB per-frame upload slice
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — fixed-point Archimedes buoyancy at `C_b`, hydrodynamic drag and `svet-dst` replay | dev | done (fixed-point `WaterImpulse` + `scripts/check-surface.mjs` pin update) |
-| 2: Lazy toroidal GPU 2D shallow-water heightfield (`water_wave.wgsl`) and surface-normal coupling | dev | not started |
+| 2: Lazy toroidal GPU 2D shallow-water heightfield (`water_wave.wgsl`) and surface-normal coupling | dev | done (`compose.rs`/`layout_tests.rs`/`readings.rs`/`surface.rs`/`gpu_liquid.rs` + `scripts/check-surface.mjs` pin update) |
 | 3: `svet-sim` wading/swimming, `flythrough` prop archetypes, `gpu_water_waves` tests and rehearsal | dev | not started |
 | 4: Owner window on `ruins --shot lake` (and `--source beach`) buoyancy, wakes and shore reflections | human | not started |
 | 5: Lavapipe goldens and NFR §2, §3 and §8 readings | dev | not started |
@@ -146,6 +146,7 @@ pub const MAX_WATER_IMPULSES: usize = 64;     // 2 KiB per-frame upload slice
 ### Notes
 
 - Phase 1: `svet_physics::WaterImpulse` keeps integer `Fixed3`/tick fields (`pos_xy`, `z_surf`, `radius`, `dv_sub`, `vel_xy`) so `crates/svet-physics/src/hydro.rs` stays 100 % float-free under `scripts/check-determinism.mjs` without adding a float exemption; `apps/flythrough` converts to metric `svet_render::WaveImpulse` at drain time. Updated `scripts/check-surface.mjs` pins (`svet_physics`: `+DEFAULT_LIQUID_DENSITY`, `+WaterImpulse`).
+- Phase 2: Updated `scripts/check-surface.mjs` pins (`svet-render`: `+MAX_WATER_IMPULSES`, `+WATER_WAVE_RES`, `+WATER_WAVE_TEXEL_M`, `+WaveImpulse`; the workspace stores surface pins in `scripts/check-surface.mjs` rather than `scripts/surface/svet-render.txt`), registered `water_wave.wgsl` and its uniform layout mirrors in `crates/svet-render/src/{frame/compose.rs,layout_tests.rs}`, added debug readback helpers in `crates/svet-render/src/frame/readings.rs`, bumped `FRAME_PUB_FNS` (`66 -> 67` for `Frame::push_wave_impulses`) in `crates/svet-render/tests/cpu/surface.rs`, and updated `crates/svet-render/tests/gpu_liquid.rs` (`dry_worlds_keep_zero_liquid_frame_bytes`) for the `+6.00 MiB` lazy shallow-water heightfield on liquid worlds (`+0 B` dry).
 
 ### Close triggers
 

@@ -135,8 +135,8 @@ pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
     FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, LiquidParams, MAX_LIGHTS,
-    ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES, ShaderError, SunTermRun,
-    Wave,
+    MAX_WATER_IMPULSES, ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES,
+    ShaderError, SunTermRun, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, Wave, WaveImpulse,
 };
 pub use gpu_world::{
     FarStats, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,

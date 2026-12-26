@@ -151,6 +151,30 @@ pub fn liquid_rec(frame: &Frame) -> Option<&wgpu::Buffer> {
     frame.liquid.targets().map(|t| &t.rec)
 }
 
+/// The active toroidal shallow-water heightfield texture (`512 x 512` `Rg32Float`:
+/// `(eta_m, v_z_m_s)`, ADR-0135), `None` on dry worlds.
+pub fn water_wave_height(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.liquid.waves.active_height_texture()
+}
+
+/// The toroidal shallow-water bathymetry cache (`512 x 512` `Rg32Float`:
+/// `(z_surf_m, depth_H_m)`, ADR-0135), `None` on dry worlds.
+pub fn water_wave_bathy(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.liquid.waves.targets().map(|t| &t.bathy)
+}
+
+/// Compute dispatches recorded inside the `"water wave"` pass slot on the last encode (`0` on dry
+/// worlds; `1..=5` on liquid worlds across optional bathymetry refresh + `1..=4` substeps).
+pub fn water_wave_dispatches(frame: &Frame) -> u32 {
+    frame.liquid.waves.last_dispatches()
+}
+
+/// Current global `0.15 m` texel origin `(origin_x, origin_y)` of the `512 x 512` toroidal
+/// shallow-water grid on `frame`.
+pub fn water_wave_origin(frame: &Frame) -> [i32; 2] {
+    frame.liquid.waves.origin_tex()
+}
+
 /// The hit positions the lighting passes read, the next or last encode's: the pixels of
 /// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {

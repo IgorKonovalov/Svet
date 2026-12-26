@@ -100,7 +100,7 @@ pub(crate) struct HydroBodyState {
     pub lin_rem_q8: [i16; 3],
     /// Sub-unit angular velocity residual in `1/256` of `Q16` rad/tick.
     pub ang_rem_q8: [i16; 3],
-    /// Pre-solver integer linear velocity used to clear residuals on contact-clamped axes.
+    /// Pre-solver integer linear velocity for clearing residuals on contact-clamped axes.
     pub pre_solve_lin: [i64; 3],
     /// Pre-solver integer angular velocity.
     pub pre_solve_ang: [i32; 3],

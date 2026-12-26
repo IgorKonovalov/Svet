@@ -1478,6 +1478,7 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     };
     for skipped in [
         "far raster",
+        "water wave",
         "probes",
         "gather",
         "bloom threshold",
