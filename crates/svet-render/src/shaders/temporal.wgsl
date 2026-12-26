@@ -601,7 +601,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // normal-weighted irradiance averages cleanly with `h_accum` across 8-phase jitter at
         // rest and matches near stored pixels across the dissolve band (Plan 0153 Phase 3).
         let far_nf = shadow_normal_of(rec, pixel_ray(gid.xy).d);
-        let fs = far_sky_horizon(rec.p, rec.n, far_nf, rec.level);
+        let fs = far_sky_horizon(rec.p, rec.n, far_nf, rec.level, rec.t);
         let t_far = fs * sky_open_by_normal_in(sky_e, rec.n) * exposure_now();
         let far_sky_share = select(1.0, wr, ramp.sky);
         let far_acc = ramp_store + t_far * far_sky_share;

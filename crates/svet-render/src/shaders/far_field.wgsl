@@ -97,7 +97,14 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     // A record of level 2 or 3 nearer than its level's raster start stands in for a finer
     // level that has not arrived: its read's footprint is its own cell at least.
     let cell = f32(1u << f.level);
-    let stand_in = f.level >= 2u && h.t < far.switch_t[f.level - 1u] - FAR_LEAD_CELLS * cell;
+    let seam_band = params.far_seam.y;
+    var band_lead = 0.0;
+    if (seam_band > 0.0 && f.level >= 2u) {
+        let scale = select(1.5, 3.0, f.level == 3u);
+        let span = max(far.switch_t[f.level - 1u] - far.switch_t[f.level - 2u], 0.0);
+        band_lead = min(scale * seam_band, 0.25 * span);
+    }
+    let stand_in = f.level >= 2u && h.t < far.switch_t[f.level - 1u] - FAR_LEAD_CELLS * cell - band_lead;
     var n = nf;
     if (!is_liquid(h.material)) {
         n = far_normal_read(p, nf, d, f.level, h.t, select(0.0, cell, stand_in));

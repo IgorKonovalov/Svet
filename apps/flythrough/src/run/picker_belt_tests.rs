@@ -441,3 +441,26 @@ fn the_tester_has_no_picker_and_an_entry_in_error_refuses() {
     assert!(run.modes.walkers.belt.on);
     assert!(run.modes.walkers.placed.is_empty() && run.modes.walkers.preview.is_none());
 }
+
+/// Plan 0166 Phase 3: holding `Shift` while scrolling the mouse wheel scales flight speed up
+/// without entering belt placement mode and posts a HUD speed notice.
+#[test]
+fn shift_wheel_scales_fly_speed_without_opening_belt() {
+    let mut run = picker_run();
+    assert!(!run.modes.walkers.belt.on);
+    let mut i = Input::default();
+    i.key_down(KeyCode::ShiftLeft);
+    i.add_scroll(4.0);
+    run.flight_step(&i, 0.0);
+    assert!(!run.modes.walkers.belt.on, "Shift+Wheel must not open belt");
+    assert!(
+        run.fly.speed_scale() > 1.5,
+        "Shift+Wheel must increase fly speed_scale, got {}",
+        run.fly.speed_scale()
+    );
+    let words = notice(&run).expect("speed change notice");
+    assert!(
+        words.starts_with("fly speed ") && words.contains("m/s") && words.contains("Shift"),
+        "unexpected speed notice: {words}"
+    );
+}

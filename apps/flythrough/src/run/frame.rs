@@ -441,9 +441,25 @@ impl Run {
                     println!("{line}");
                 }
             }
-            None => self
-                .fly
-                .update_with_qe(input, dt, !self.modes.walkers.belt.on),
+            None => {
+                let prev_scale = self.fly.speed_scale();
+                self.fly
+                    .update_with_qe(input, dt, !self.modes.walkers.belt.on);
+                let new_scale = self.fly.speed_scale();
+                if (new_scale - prev_scale).abs() > 1e-4 {
+                    let base_mps = self.fly.speed_mps(false);
+                    let boost_mps = self.fly.speed_mps(true);
+                    if base_mps < 10.0 {
+                        self.say(format!(
+                            "fly speed {new_scale:.1}x ({base_mps:.1} m/s, {boost_mps:.0} m/s with Shift)"
+                        ));
+                    } else {
+                        self.say(format!(
+                            "fly speed {new_scale:.1}x ({base_mps:.0} m/s, {boost_mps:.0} m/s with Shift)"
+                        ));
+                    }
+                }
+            }
         }
         if let Some(p) = &self.modes.pan {
             self.fly.camera.yaw += p.yaw(dt);

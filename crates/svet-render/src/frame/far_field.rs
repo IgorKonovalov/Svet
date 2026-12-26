@@ -114,14 +114,36 @@ const OVERLAP: f32 = 16.0;
 /// which a far record's light goes from the store's to the far estimate's (`temporal.wgsl`).
 pub(crate) const SEAM: [f32; 2] = [128.0, 128.0];
 
+/// Width of the world-space cell-hash dissolve band between clip level `k` and `k + 1`
+/// (`k = 1` -> `1.5 * band`, `k = 2` -> `3.0 * band`, capped at 25% of the inner ring span).
+fn ring_dissolve_band(switch_t: [f32; 4], band: f32, k: usize) -> f32 {
+    if band <= 0.0 {
+        return 0.0;
+    }
+    let scale = if k == 1 { 1.5 } else { 3.0 };
+    let span = (switch_t[k] - switch_t[k - 1]).max(0.0);
+    (scale * band).min(0.25 * span)
+}
+
 /// The ring rule (ADR-0095): where the raster draws each of `levels` levels along a ray, from
 /// the hit pass's `switch_t`. Level `k` starts at its start less [`OVERLAP`] times its cell in
-/// voxels (`2^(k - 1)`; level 1 also less the dissolve's band `band`), so its surface reaches
-/// in front of the finer level's last fragments at a grazing angle, and ends at the next
-/// level's start (the last level at the far limit): past it the coarser level, which holds its
-/// whole ball, draws. Returns the starts with the far limit last, and the ends.
+/// voxels (`2^(k - 1)`) and less its dissolve band (`band` for level 1, [`ring_dissolve_band`]
+/// for levels 2 and 3), so its surface reaches in front of the finer level's last fragments at a
+/// grazing angle and dissolves cleanly across `switch_t[1]` / `switch_t[2]`, ending at the next
+/// level's start (the last level at the far limit). Returns the starts with the far limit last,
+/// and the ends.
 fn raster_switch(switch_t: [f32; 4], band: f32, levels: u8) -> ([f32; 4], [f32; 4]) {
     let limit = switch_t[3];
+    let b1 = if levels >= 2 {
+        ring_dissolve_band(switch_t, band, 1)
+    } else {
+        0.0
+    };
+    let b2 = if levels >= 3 {
+        ring_dissolve_band(switch_t, band, 2)
+    } else {
+        0.0
+    };
     let start = |k: usize| switch_t[k] - OVERLAP * (1u32 << k) as f32;
     let end = |k: usize| {
         if k + 1 < usize::from(levels) {
@@ -131,7 +153,7 @@ fn raster_switch(switch_t: [f32; 4], band: f32, levels: u8) -> ([f32; 4], [f32; 
         }
     };
     (
-        [start(0) - band, start(1), start(2), limit],
+        [start(0) - band, start(1) - b1, start(2) - b2, limit],
         [end(0), end(1), end(2), limit],
     )
 }
@@ -302,6 +324,7 @@ impl FarField {
                         self.seam[0],
                         world.far().map_or(0, |f| f.levels),
                     ),
+                    self.seam[0],
                     ext.min.0,
                     ext.size(),
                 )),
@@ -380,8 +403,16 @@ impl FarField {
         }
         let bounds = raster_switch(self.switch_t, self.seam[0], far.levels);
         let ext = world.window();
-        let ru = raster_uniform(v, t.size, bounds, ext.min.0, ext.size());
-        let draws = visible(pool, &ru, bounds, |k, c| world.finer_mirrored(k, c));
+        let ru = raster_uniform(v, t.size, bounds, self.seam[0], ext.min.0, ext.size());
+        let draws = visible(
+            pool,
+            &ru,
+            bounds,
+            self.switch_t,
+            self.seam[0],
+            far.levels,
+            |k, c| world.finer_mirrored(k, c),
+        );
         *self
             .last_view
             .lock()
@@ -698,6 +729,7 @@ fn raster_uniform(
     v: &View,
     size: [u32; 2],
     (switch_t, end_t): ([f32; 4], [f32; 4]),
+    dissolve_band: f32,
     near_min: [i32; 3],
     near_size: [i32; 3],
 ) -> RasterUniform {
@@ -720,7 +752,7 @@ fn raster_uniform(
         row_x: row(ax, v.right, bx),
         row_y: row(ay, v.up, by),
         row_w: [v.fwd[0], v.fwd[1], v.fwd[2], 0.0],
-        origin: [v.origin[0], v.origin[1], v.origin[2], 0.0],
+        origin: [v.origin[0], v.origin[1], v.origin[2], dissolve_band],
         switch_t,
         end_t,
         near_min: [near_min[0], near_min[1], near_min[2], near_mod as i32],
@@ -768,10 +800,33 @@ fn partition_visible(
     chunks: impl Iterator<Item = DrawChunk>,
     u: &RasterUniform,
     (start, end): ([f32; 4], [f32; 4]),
+    far_switch: [f32; 4],
+    band: f32,
+    levels: u8,
     finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
 ) -> VisibleDraws {
     let mut interior: [Vec<(f32, DrawChunk)>; 3] = Default::default();
     let mut boundary: [Vec<(f32, DrawChunk)>; 3] = Default::default();
+    let b1 = if levels >= 2 {
+        ring_dissolve_band(far_switch, band, 1)
+    } else {
+        0.0
+    };
+    let b2 = if levels >= 3 {
+        ring_dissolve_band(far_switch, band, 2)
+    } else {
+        0.0
+    };
+    let inner_safe = [
+        start[0],
+        if b1 > 0.0 { far_switch[1] } else { start[1] },
+        if b2 > 0.0 { far_switch[2] } else { start[2] },
+    ];
+    let outer_safe = [
+        end[0] - if b1 > 0.0 { b1 + 8.0 } else { 0.0 },
+        end[1] - if b2 > 0.0 { b2 + 16.0 } else { 0.0 },
+        end[2],
+    ];
     for d in chunks {
         let k = usize::from(d.level);
         let (near, far, inside) = box_in_view(u, d.min, d.max);
@@ -781,9 +836,10 @@ fn partition_visible(
         {
             continue;
         }
-        // Small relative margin keeps interpolation rounding from crossing either ring edge.
+        // Small relative margin keeps interpolation rounding from crossing either ring edge or
+        // inter-level dissolve band (Early-Z `RING_CLIP = false` runs strictly inside safe bands).
         let eps = 1e-4 * far.max(1.0);
-        if near > start[k - 1] + eps && far + eps < end[k - 1] {
+        if near > inner_safe[k - 1] + eps && far + eps < outer_safe[k - 1] {
             interior[k - 1].push((near, d));
         } else {
             boundary[k - 1].push((near, d));
@@ -808,9 +864,20 @@ fn visible(
     pool: &MeshPool,
     u: &RasterUniform,
     bounds: ([f32; 4], [f32; 4]),
+    far_switch: [f32; 4],
+    band: f32,
+    levels: u8,
     finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
 ) -> VisibleDraws {
-    partition_visible(pool.draws.values().copied(), u, bounds, finer_mirrored)
+    partition_visible(
+        pool.draws.values().copied(),
+        u,
+        bounds,
+        far_switch,
+        band,
+        levels,
+        finer_mirrored,
+    )
 }
 
 /// The quads under which a chunk is drawn whole, in one draw ([`facing_runs`]): the vertex

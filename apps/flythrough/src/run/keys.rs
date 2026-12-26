@@ -269,7 +269,9 @@ impl Run {
         let placing = self.modes.walkers.belt.on || placing_light.is_some();
         self.toggle_keys(input);
         let now = ms_since(self.start);
-        let lines = if input.button_held(MouseButton::Right) {
+        let suppress_belt = input.button_held(MouseButton::Right)
+            || (self.walk.is_none() && input.held(KeyCode::ShiftLeft));
+        let lines = if suppress_belt {
             0
         } else {
             self.scroll.add(input.scroll())

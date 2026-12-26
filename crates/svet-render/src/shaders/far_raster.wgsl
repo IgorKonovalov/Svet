@@ -201,6 +201,34 @@ fn near_chunk_mirrored(chunk: vec3<i32>) -> bool {
     return chunk_table[u32(wr.x + w.x * (wr.y + w.y * wr.z))] != ABSENT;
 }
 
+// Deterministic integer hash of a 3D world-space clip cell coordinate in `[0, 1)`, matching
+// `far_field.wgsl::far_cell_hash` so inter-level cell dissolves stay world-locked under jitter.
+fn raster_hash_u32(v_in: u32) -> u32 {
+    var x = v_in;
+    x ^= x >> 16u;
+    x *= 0x7feb352du;
+    x ^= x >> 15u;
+    x *= 0x846ca68bu;
+    x ^= x >> 16u;
+    return x;
+}
+
+fn raster_cell_hash(c: vec3<i32>) -> f32 {
+    let u = bitcast<vec3<u32>>(c);
+    return f32(raster_hash_u32(u.x ^ raster_hash_u32(u.y ^ raster_hash_u32(u.z))) >> 8u) / 16777216.0;
+}
+
+// Dissolve band width (voxels) between clip level `hi_k - 1` and `hi_k` (`hi_k` in `2..=3`).
+fn raster_dissolve_band(hi_k: u32) -> f32 {
+    let band = raster.origin.w;
+    if (band <= 0.0 || hi_k < 2u || hi_k > far.levels) {
+        return 0.0;
+    }
+    let scale = select(1.5, 3.0, hi_k == 3u);
+    let span = max(far.switch_t[hi_k - 1u] - far.switch_t[hi_k - 2u], 0.0);
+    return min(scale * band, 0.25 * span);
+}
+
 @fragment
 fn fs(in: VOut) -> FOut {
     if (RING_CLIP) {
@@ -209,16 +237,17 @@ fn fs(in: VOut) -> FOut {
         if (dist >= raster.end_t[k - 1u]) {
             discard;
         }
+        let face = (in.rec >> 16u) & 7u;
+        let n = select(-1.0, 1.0, (face & 1u) == 1u);
+        let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
+        let sample_p = in.world + inward;
+
         if (dist < raster.switch_t[k - 1u]) {
             // Inside the start, the finer level's chunk under the face (half a cell into the
             // solid side, off the chunk's boundary) covers it unless it has not arrived. For
             // level 1 (and coarser levels inside level 1's start), gate strictly on the `64^3`
             // level-0 chunk coordinate so mirrored level-0 chunks and held stand-in quads
             // partition space disjointly (Plan 0161 Phase 2).
-            let face = (in.rec >> 16u) & 7u;
-            let n = select(-1.0, 1.0, (face & 1u) == 1u);
-            let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
-            let sample_p = in.world + inward;
             let chunk0 = vec3<i32>(floor(sample_p / 64.0));
             if (k == 1u) {
                 if (near_chunk_mirrored(chunk0)) {
@@ -227,6 +256,38 @@ fn fs(in: VOut) -> FOut {
             } else if (clip_mirrored(k - 1u, sample_p)
                 || (dist < raster.switch_t.x && near_chunk_mirrored(chunk0))) {
                 discard;
+            }
+        } else if (k >= 2u) {
+            // World-space coarser-cell hash dissolve at the inner boundary of level `k` (`2` or
+            // `3`) across `[switch_t[k-1] - b_in, switch_t[k-1])`: keeps cells where `h < w` and
+            // discards cells where `h >= w` (owned by level `k - 1`), breaking up the moving
+            // `switch_t[1]`/`switch_t[2]` ring with zero z-fighting or jitter shimmer (Plan 0166).
+            let b_in = raster_dissolve_band(k);
+            let s_in = far.switch_t[k - 1u];
+            if (b_in > 0.0 && dist < s_in) {
+                let cell_hi = f32(1u << k);
+                let c_hi = vec3<i32>(floor(sample_p / cell_hi));
+                let t_c = length((vec3<f32>(c_hi) + 0.5) * cell_hi - raster.origin.xyz);
+                let w = (t_c - (s_in - b_in)) / b_in;
+                if ((w <= 0.0 || raster_cell_hash(c_hi) >= w) && clip_mirrored(k - 1u, sample_p)) {
+                    discard;
+                }
+            }
+        }
+
+        if (k < far.levels) {
+            // Matching outer dissolve of level `k` (`1` or `2`) into level `k + 1`: discards the
+            // exact complementary set of level `k + 1` cells (`h < w`) that level `k + 1` keeps.
+            let b_out = raster_dissolve_band(k + 1u);
+            let s_out = far.switch_t[k];
+            let cell_hi = f32(1u << (k + 1u));
+            if (b_out > 0.0 && dist >= s_out - b_out - cell_hi) {
+                let c_hi = vec3<i32>(floor(sample_p / cell_hi));
+                let t_c = length((vec3<f32>(c_hi) + 0.5) * cell_hi - raster.origin.xyz);
+                let w = (t_c - (s_out - b_out)) / b_out;
+                if (w > 0.0 && raster_cell_hash(c_hi) < w && clip_mirrored(k + 1u, sample_p)) {
+                    discard;
+                }
             }
         }
     }

@@ -273,3 +273,17 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     **0.008 µs** (`< 1 ms` met); cached table RAM **792,968 B (`0.756 MiB`)** (`606,660 B` near +
     `186,308 B` far, `< 15 MiB` met).
   - Full readings: [Plan 0185's readings log](../plans/logs/0185.md).
+
+## Kilometre-relief alpine mountains & `MountainForest` streaming (Plan 0166)
+
+- **`--source mountains --shot lake --settle-far` (2026-12-25, ROG Zephyrus G15 GA503QS, Ryzen 9
+  5900HS, RTX 3080 Laptop 8 GB, release, exclusive perf lock, load `5.00–7.05` loaded / indicative;
+  [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+  - `MountainSource` implements `WorldSource::direct_column = true` (voxel-identical to `fill` via
+    `ROCK_SKIN_DEPTH = 12`) and exact analytical `footprint_z_bounds` early-outs (`< 0.01 ms` on
+    air/deep-rock chunks); `MountainForest` derives `max_reach`, `max_up`, and `max_down` from its
+    planted Plan 0188 whorled conifers.
+  - Settled startup streaming: `17,077` near chunks mirrored in `p95 = 6,995–7,001 ms` (`max =
+    7,203–7,212 ms`), worker mirror images `6.0–6.1 µs` mean (`masks 10.8 µs`, `verdict 10.4–11.2 µs`),
+    `[44473, 44473, 44473]` far clip chunks settled with `0` refused/deferred and `0` blocking reads;
+    steady-state `update + poll + sync` p50 **`0.014 ms`** (`p99 0.025–0.028 ms`).

@@ -73,20 +73,21 @@ let is_snow = snow_weight_q8 > h;
 | phase | owner | state |
 |---|---|---|
 | 1: Deterministic integer mountain source, snowline dithering and column-height check | dev | done (2026-12-25; see `docs/plans/logs/0166.md`) |
-| 2: Rehearsal sheet and owner mountain window | human | not started |
-| 3: Lock mountain defaults, settle `erosion.rs`/`bound.rs` and record NFR readings | dev | not started |
+| 2: Rehearsal sheet and owner mountain window | human | done (2026-12-25; mountains approved on 3 clip levels; keep `erosion.rs`, delete `bound.rs`; 4 live-window fixes routed to Phase 3) |
+| 3: Lock mountain defaults, settle `erosion.rs`/`bound.rs` and record NFR readings | dev | done (2026-12-25; see `docs/plans/logs/0166.md`) |
 
 ### Notes
 
 - Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — alpine snow-capped ridges above a continuous conifer-carpeted valley; scatter dense far-field conifer canopy height into the clip map so distant valley forests seamlessly meet near-camera grown pines from Plan `0159`.
 - Owner visual reference (2026-12-22): external-engine alpine glacial lake & valley view (`~/Work/svet-live-archive/owner-stills/references/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`, mirrored in `docs/references/local/mountains/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`) — U-shaped glacial valley walls rising directly from a calm valley-floor lake, snow pockets held selectively in upper concave couloirs/chutes and ridge crests, sharp subalpine conifer timberline clothing lower talus aprons and thinning up steep faces, and cobble-strewn shallow gravelly shoreline grading into dark deep water.
 - Phase 1 deviations (2026-12-25): touched unlisted files inside named crate `apps/flythrough` (`Cargo.toml` to depend on `terrain`, `src/cli/{flags,mod,settings,tests}.rs`, `src/materials.rs`, `src/run/{loading,still,switch,tables}.rs`, `tests/gpu_far_field.rs`) required to wire `RunMode::Mountains` across exhaustive matches and prove `z = 15,000` on lavapipe; `crates/svet-render/src/gpu_world/columns.rs` needed zero edits (`r32sint` already holds exact `z = 15,000` without overflow or wrap). `MountainSource` calls `crate::erosion::Erosion` directly for downhill alpine couloirs/chutes, informing Phase 3's keep-or-delete decision on `erosion.rs`/`bound.rs`.
+- Phase 3 deviations (2026-12-25): owner Phase 2 live-window feedback folded into Phase 3 across `crates/svet-render` (`shaders/{liquid,sky_aerial,sun_term,pair,temporal,far_field,far_raster}.wgsl`, `frame/{far_field,far_field_tests}.rs`, `tests/gpu_liquid.rs`), `apps/terrain` (`mountains.rs`, `tests/cpu.rs`, `tests/cpu/mountains.rs`), `apps/flythrough` (`src/{fly,scene}.rs`, `src/run/{frame,keys,picker_belt_tests}.rs`, `tests/cpu/far_field_source.rs`, `tests/gpu_far_field.rs`), and `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md` for the 3 Run 3 rendering bugs, Level 1<->2 (`switch_t[1]`) continuity, `Shift + Wheel` fly speed (`40x`), and Audit Small #1-#4. `apps/terrain/src/erosion.rs` kept (called by `MountainSource`); `apps/terrain/src/bound.rs` and `apps/terrain/tests/cpu/bound.rs` deleted.
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `flythrough --source mountains`)
-- **Budget readings:** `docs/nfr.md` §2, §3 and §5 mountain scene readings on RTX 3080 Laptop and Ryzen 9 5900HS
+- **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `apps/terrain::ColumnBound` deleted, `flythrough --source mountains`, `Fly::speed_scale`/`speed_mps`)
+- **Budget readings:** `docs/nfr.md` + `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md` mountain 1080p `Floor`/`Rich` readings on RTX 3080 Laptop and Ryzen 9 5900HS (`Floor` GPU p50 `12.710 ms`, wall `15.740 ms`; `Rich` GPU p50 `14.907 ms`; far reserved `654.7 MB <= 0.72 GB`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 2
+- **Outstanding `human` phases:** none
 
 ## Followups

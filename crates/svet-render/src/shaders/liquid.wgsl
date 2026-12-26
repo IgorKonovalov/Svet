@@ -621,8 +621,10 @@ fn liquid_walk_clip_level(
     return LiquidClipHit(false, tk * cell_vox, axis, 0u, k);
 }
 
-// Fast column-gated key light visibility for `CoarseTrace` (`Floor`) reflections: zero extra
-// 3D shadow march, checking local column clearance and two horizon taps toward `sky.key_dir`.
+// Fast column-gated key light visibility for `CoarseTrace` (`Floor`/`High`) reflections:
+// zero extra 3D shadow march, checking local column clearance and exponential horizon taps out
+// to ~1.18 km toward `sky.key_dir` via `column_top_if_loaded` (covering clip levels 1..=3 so
+// kilometre-scale mountain ridges shadow distant water reflections accurately).
 fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
     let l = sky.key_dir;
     if (l.z <= 0.0) {
@@ -633,8 +635,11 @@ fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
     if (!above_column(q0)) {
         return 0.0;
     }
-    let dists = array<f32, 2>(32.0, 128.0);
-    for (var i = 0; i < 2; i++) {
+    let dists = array<f32, 14>(
+        32.0, 96.0, 224.0, 480.0, 900.0, 1500.0, 2200.0,
+        3000.0, 3900.0, 5000.0, 6200.0, 7600.0, 9200.0, 11200.0,
+    );
+    for (var i = 0; i < 14; i++) {
         let q = q0 + l * dists[i];
         let top = column_top_if_loaded(q);
         if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
@@ -967,30 +972,45 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
                 l_refl = liquid_sky_and_glint(trace_rd, m, gid.xy);
             }
         }
-        if (lrec.far_water) {
-            // Far-field water (Plan 0034 Fix 2): probe downward through resident clip levels
-            // to find the actual solid lakebed depth and material so shallow turquoise rims
-            // match close-up near-field water across `switch_t[0]`.
-            let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
-            let bed = liquid_far_bed_probe(p_s, max(rec.level, 1u));
+        if (lrec.far_water || !lrec.floor_found) {
+            // Far-field water (Plan 0034 Fix 2) or near-window water whose refracted ray exited
+            // the near mirror before hitting a deep lakebed (Plan 0166): probe downward through
+            // resident clip levels for the solid lakebed depth and material, attenuate sky/key
+            // irradiance by water depth, and zero `mul_rgb` so neither sky radiance nor
+            // unattenuated in-scatter leaks across the `switch_t[0]` boundary.
+            var start_level = 1u;
+            var sky_vis = 1.0;
+            var kv_far = 0.0;
+            if (lrec.far_water) {
+                let rec = unpack_hit(
+                    textureLoad(hit_pos_in, px, 0),
+                    textureLoad(hit_info_in, px, 0),
+                );
+                start_level = max(rec.level, 1u);
+                let pair = textureLoad(pair_in, px, 0);
+                sky_vis = select(1.0, clamp(pair.x, 0.0, 1.0), pair.w > 0.0);
+                let vis = textureLoad(vis_in, px, 0);
+                kv_far = select(
+                    liquid_key_vis_coarse(p_s, vec3<f32>(0.0, 0.0, 1.0), start_level),
+                    vis.y,
+                    vis.z > 0.5 * KEY_FROM_STORE,
+                );
+            } else {
+                kv_far = liquid_key_vis_coarse(p_s, vec3<f32>(0.0, 0.0, 1.0), 1u);
+            }
+            let bed = liquid_far_bed_probe(p_s, start_level);
             let sin2_t = (1.0 / (ior * ior)) * max(1.0 - cos_i * cos_i, 0.0);
             let cos_t = sqrt(max(1.0 - sin2_t, 0.05));
-            let far_l_m = bed.depth_m / cos_t;
+            let bed_l_m = bed.depth_m / cos_t;
+            let depth_m = select(max(bed.depth_m, l_m * cos_t), bed.depth_m, lrec.far_water);
+            let far_l_m = select(max(l_m, bed_l_m), bed_l_m, lrec.far_water);
             let tr_far = exp(-sigma_t * far_l_m);
-            let pair = textureLoad(pair_in, px, 0);
-            let sky_vis = select(1.0, clamp(pair.x, 0.0, 1.0), pair.w > 0.0);
-            let vis = textureLoad(vis_in, px, 0);
-            let kv_far = select(
-                liquid_key_vis_coarse(p_s, vec3<f32>(0.0, 0.0, 1.0), max(rec.level, 1u)),
-                vis.y,
-                vis.z > 0.5 * KEY_FROM_STORE,
-            );
             var e_bed = vec3<f32>(0.0);
             if (sky_on()) {
-                let sky_water_tr = luminance(exp(-sigma_a_eff * (bed.depth_m / 0.7)));
+                let sky_water_tr = luminance(exp(-sigma_a_eff * (depth_m / 0.7)));
                 e_bed += (sky_vis * sky_water_tr) * sky_open_irradiance_in(sky_e, 5u) * ex;
                 if ((sky.flags & SKY_KEY) != 0u && kv_far > 0.0 && sky.key_dir.z > 0.0) {
-                    let key_water_tr = exp(-sigma_a_eff * (bed.depth_m / max(sky.key_dir.z, 0.15)));
+                    let key_water_tr = exp(-sigma_a_eff * (depth_m / max(sky.key_dir.z, 0.15)));
                     e_bed += kv_far * key_light_at(p_s, vec3<f32>(0.0, 0.0, 1.0)) * key_water_tr * ex;
                 }
             }
@@ -1005,17 +1025,11 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else {
             var inscatter = vec3<f32>(0.0);
             if (sigma_s > 0.0) {
-                var e_amb = vec3<f32>(0.0);
-                if (lrec.floor_found) {
-                    let rec = unpack_hit(
-                        textureLoad(hit_pos_in, px, 0),
-                        textureLoad(hit_info_in, px, 0),
-                    );
-                    e_amb = liquid_floor_irradiance(px, rec, ex);
-                } else if (sky_on()) {
-                    e_amb = (sky_open_irradiance_in(sky_e, 5u)
-                        + key_light_at(p_s, vec3<f32>(0.0, 0.0, 1.0))) * ex;
-                }
+                let rec = unpack_hit(
+                    textureLoad(hit_pos_in, px, 0),
+                    textureLoad(hit_info_in, px, 0),
+                );
+                let e_amb = liquid_floor_irradiance(px, rec, ex);
                 inscatter = scatter_albedo * (e_amb * (1.0 / PI)) * (vec3<f32>(1.0) - tr);
             }
             add_rgb = fresnel * l_refl * ex + (1.0 - fresnel) * inscatter;

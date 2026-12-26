@@ -132,7 +132,7 @@ fn footprint_z_bounds_never_lies() {
         [-12_000, 8_000],
     ];
     for &origin in &origins {
-        for level in 0..=3u8 {
+        for level in 0..=5u8 {
             let span = CHUNK_EDGE << level;
             let (lo, hi) = src.footprint_z_bounds(origin, span);
             let step = (span / 16).max(1);
@@ -145,6 +145,64 @@ fn footprint_z_bounds_never_lies() {
                         origin[0] + dx,
                         origin[1] + dy,
                         c
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Proves `WorldSource::direct_column` is enabled on `MountainSource` and `WorldSource::column`
+/// is 100% voxel-identical to `MountainSource::fill` across shoreline, lower timberline wall,
+/// steep cliff, deep rock, and high snowy ridge chunks.
+#[test]
+fn direct_column_matches_fill_voxel_for_voxel() {
+    let src = MountainSource::standalone(1);
+    assert!(src.direct_column());
+
+    let coords = [
+        [0, 0, src.height(0, 0).div_euclid(CHUNK_EDGE)],
+        [0, 0, 0],
+        [
+            2_400 / CHUNK_EDGE,
+            2_000 / CHUNK_EDGE,
+            src.height(2_400, 2_000).div_euclid(CHUNK_EDGE),
+        ],
+        [
+            (-4_600i32).div_euclid(CHUNK_EDGE),
+            2_400 / CHUNK_EDGE,
+            src.height(-4_600, 2_400).div_euclid(CHUNK_EDGE),
+        ],
+        [
+            (-8_200i32).div_euclid(CHUNK_EDGE),
+            2_400 / CHUNK_EDGE,
+            src.height(-8_200, 2_400).div_euclid(CHUNK_EDGE),
+        ],
+    ];
+    let mut ch = Chunk::default();
+    let mut col_buf = [AIR; CHUNK_EDGE as usize];
+    for c in coords {
+        let cc = ChunkCoord(c);
+        src.fill(cc, &mut ch);
+        let lo = cc.min_voxel().0;
+        for ly in (0..CHUNK_EDGE).step_by(4) {
+            for lx in (0..CHUNK_EDGE).step_by(4) {
+                WorldSource::column(
+                    &src,
+                    [lo[0] + lx, lo[1] + ly],
+                    lo[2]..lo[2] + CHUNK_EDGE,
+                    &mut col_buf,
+                );
+                for lz in 0..CHUNK_EDGE {
+                    let from_fill = chunk_get(&ch, [lx, ly, lz]);
+                    let from_col = col_buf[lz as usize];
+                    assert_eq!(
+                        from_col,
+                        from_fill,
+                        "WorldSource::column vs fill mismatch at ({}, {}, {})",
+                        lo[0] + lx,
+                        lo[1] + ly,
+                        lo[2] + lz
                     );
                 }
             }
@@ -182,7 +240,7 @@ fn air_and_deep_rock_chunks_early_out_uniform() {
         let lo = c.min_voxel().0;
         let (fz_lo, _) = src.footprint_z_bounds([lo[0], lo[1]], CHUNK_EDGE);
         assert!(
-            lo[2] + CHUNK_EDGE - 1 < fz_lo - 6,
+            lo[2] + CHUNK_EDGE - 1 < fz_lo - 12,
             "{c:?}: expected early-out below fz_lo={fz_lo}"
         );
         src.fill(c, &mut out);
@@ -273,67 +331,112 @@ fn fill_and_coarse_chunk_match_across_levels_with_pinned_hashes() {
         }
     }
 
-    // Also verify a high-altitude snowy ridge clip chunk on level 1 matches `fill` occupancy.
-    let ridge_x = -4_600;
-    let ridge_y = 2_400;
-    let ridge_h = src.height(ridge_x, ridge_y);
-    let at_ridge = ClipCoord::new(
-        1,
-        [
-            ridge_x.div_euclid(128),
-            ridge_y.div_euclid(128),
-            ridge_h.div_euclid(128),
-        ],
-    );
-    let mut clip_ridge = Chunk::default();
-    let fill_ridge = src.coarse_chunk(at_ridge, MipRule::Half, &mut clip_ridge);
-    assert_eq!(fill_ridge, ClipFill::Cells);
-    let r_lo = at_ridge.min_voxel().map(|v| v as i32);
-    let mut full_cache = Chunk::default();
-    for fy in 0..2 {
-        for fx in 0..2 {
-            let fc = ChunkCoord([
-                r_lo[0].div_euclid(CHUNK_EDGE) + fx,
-                r_lo[1].div_euclid(CHUNK_EDGE) + fy,
-                r_lo[2].div_euclid(CHUNK_EDGE),
-            ]);
-            src.fill(fc, &mut full_cache);
-            for lz in 0..32 {
-                for ly in 0..32 {
-                    for lx in 0..32 {
-                        let got = chunk_get(&clip_ridge, [fx * 32 + lx, fy * 32 + ly, lz]);
-                        let fine = chunk_get(&full_cache, [lx * 2, ly * 2, lz * 2]);
-                        assert_eq!(
-                            got == AIR,
-                            fine == AIR,
-                            "level-1 ridge occupancy mismatch at local ({lx},{ly},{lz})"
-                        );
-                    }
-                }
-            }
-        }
-    }
-    coarse_hashes.push(hash_chunk(&clip_ridge));
+    // Also verify high-altitude snowy ridge clip chunks across levels 1..=3 match `fill`
+    // occupancy and record the level-1 ridge hash.
+    coarse_hashes.push(assert_ridge_coarse_matches_fill(&src));
 
     println!("full_hashes = {full_hashes:#x?}");
     println!("coarse_hashes = {coarse_hashes:#x?}");
     assert_eq!(
         full_hashes,
         vec![
-            0x801a_7b08_16d4_b77c,
-            0xd39f_b79c_fbcf_c63e,
-            0x6ccc_3e79_bb9d_6e1f,
+            0xb200_c72d_6003_c7c7,
+            0xd0b3_4508_121e_169f,
+            0xa650_3918_a23e_4e07,
         ],
         "MountainSource::fill hashes must stay bit-identical across platforms"
     );
     assert_eq!(
         coarse_hashes,
         vec![
-            0x2dbc_4447_293e_c31c,
-            0x11b8_eaec_b9c3_b351,
-            0xc6e6_e7b0_70a2_317e,
-            0x0370_c31c_2169_c654,
+            0x51e8_0753_3669_cb87,
+            0xba24_b662_d13f_3b60,
+            0xcb6e_e002_54ed_6866,
+            0xcb38_4243_31a2_b253,
         ],
         "MountainSource::coarse_chunk hashes across levels 1..=3 must stay bit-identical"
     );
+}
+
+fn assert_ridge_coarse_matches_fill(src: &MountainSource) -> u64 {
+    let ridge_x = -4_600;
+    let ridge_y = 2_400;
+    let ridge_h = src.height(ridge_x, ridge_y);
+    let mut level1_hash = 0u64;
+    for level in 1..=3u8 {
+        let e = 1i32 << level;
+        let half = e / 2 - 1;
+        let span = CHUNK_EDGE * e;
+        let at_ridge = ClipCoord::new(
+            level,
+            [
+                ridge_x.div_euclid(span),
+                ridge_y.div_euclid(span),
+                ridge_h.div_euclid(span),
+            ],
+        );
+        let mut clip_ridge = Chunk::default();
+        let fill_ridge = src.coarse_chunk(at_ridge, MipRule::Half, &mut clip_ridge);
+        assert_eq!(
+            fill_ridge,
+            ClipFill::Cells,
+            "level {level} ridge clip should have cells"
+        );
+        let r_lo = at_ridge.min_voxel().map(|v| v as i32);
+        if level == 1 {
+            let mut full_cache = Chunk::default();
+            for fy in 0..2 {
+                for fx in 0..2 {
+                    let fc = ChunkCoord([
+                        r_lo[0].div_euclid(CHUNK_EDGE) + fx,
+                        r_lo[1].div_euclid(CHUNK_EDGE) + fy,
+                        r_lo[2].div_euclid(CHUNK_EDGE),
+                    ]);
+                    src.fill(fc, &mut full_cache);
+                    for lz in 0..32 {
+                        for ly in 0..32 {
+                            for lx in 0..32 {
+                                let got = chunk_get(&clip_ridge, [fx * 32 + lx, fy * 32 + ly, lz]);
+                                let fine = chunk_get(&full_cache, [lx * 2, ly * 2, lz * 2]);
+                                assert_eq!(
+                                    got == AIR,
+                                    fine == AIR,
+                                    "level-1 ridge occupancy mismatch at local ({lx},{ly},{lz})"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            level1_hash = hash_chunk(&clip_ridge);
+        } else {
+            let fc = [
+                ridge_x.div_euclid(CHUNK_EDGE),
+                ridge_y.div_euclid(CHUNK_EDGE),
+                ridge_h.div_euclid(CHUNK_EDGE),
+            ];
+            let mut full_cache = Chunk::default();
+            src.fill(ChunkCoord(fc), &mut full_cache);
+            let flo = fc.map(|v| v * CHUNK_EDGE);
+            let cells_per_chunk = CHUNK_EDGE / e;
+            let cx0 = (flo[0] - r_lo[0]) / e;
+            let cy0 = (flo[1] - r_lo[1]) / e;
+            let cz0 = (flo[2] - r_lo[2]) / e;
+            for lz in 0..cells_per_chunk {
+                for ly in 0..cells_per_chunk {
+                    for lx in 0..cells_per_chunk {
+                        let got = chunk_get(&clip_ridge, [cx0 + lx, cy0 + ly, cz0 + lz]);
+                        let fine =
+                            chunk_get(&full_cache, [lx * e + half, ly * e + half, lz * e + half]);
+                        assert_eq!(
+                            got == AIR,
+                            fine == AIR,
+                            "level {level} ridge occupancy mismatch vs fill at cell ({lx},{ly},{lz})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    level1_hash
 }

@@ -184,6 +184,11 @@ const VALLEY_MEANDER_AMP: i64 = 1_300;
 const SHORE_WIGGLE_CELL_LOG2: u32 = 10;
 const SHORE_WIGGLE_AMP: i64 = 240;
 
+/// Maximum depth below `col.terrain` (voxels) that carries warm/cool granite surface mottling;
+/// deeper subsurface voxels are uniform `bedrock` so `fill_deep_rock`, `coarse_chunk`, and
+/// `WorldSource::column` are 100% voxel-identical everywhere.
+const ROCK_SKIN_DEPTH: i32 = 12;
+
 /// Maximum cached erosion pivots per worker thread before clearing (pure memoization cache).
 const PIVOT_CACHE_LIMIT: usize = 8_192;
 
@@ -592,13 +597,21 @@ impl MountainSource {
             };
         }
         let depth = col.terrain - z;
-        // Subsurface bedrock past thin surface mantle (3 voxels for snow/meadow/gravel).
+        // Deep subsurface past the exposed rock skin is uniform bedrock so `fill_deep_rock`,
+        // `coarse_chunk`, and `WorldSource::column` stay 100% voxel-identical everywhere while
+        // steep cliff faces keep full warm/cool granite mottling.
+        if depth > ROCK_SKIN_DEPTH {
+            return self.materials.bedrock;
+        }
+        // Subsurface rock past thin surface mantle (4 voxels for snow/meadow/gravel).
         if depth > 4 {
             return self.rock_material(x, y, z);
         }
-        // Shallow gravelly shoreline and cobble-strewn beach / lakebed.
+        // Shallow gravelly shoreline and cobble-strewn beach / lakebed (2-voxel cobble clusters
+        // stay consistent between Level 0 and Level 1).
         if col.terrain <= LAKE_LEVEL + 26 && col.slope_q8 < 185 {
-            let h_cob = (hash3(self.seed ^ COBBLE_NOISE_SALT, [x, y, z]) & 0xff) as i32;
+            let h_cob =
+                (hash3(self.seed ^ COBBLE_NOISE_SALT, [x >> 1, y >> 1, z >> 1]) & 0xff) as i32;
             let cob_cluster = GradientNoise::new(self.seed ^ COBBLE_NOISE_SALT, 5)
                 .sample2([x, y])
                 .value;
@@ -611,8 +624,17 @@ impl MountainSource {
             }
             return self.materials.gravel;
         }
-        // Spatial-hash dithered snow/firn/scree/meadow/rock surface selection.
-        let h = (hash3(self.seed ^ DITHER_SALT, [x, y, z]) & 0xff) as i32;
+        // Clip-coherent band-limited micro-patch threshold in `0..=255` (1.6 m + 0.8 m integer
+        // gradient noise): breaks up 10 cm terraces organically while sampling the same patches
+        // across clip levels 0..=3 with zero re-rolled speckle jump at `switch_t[1]`/`switch_t[2]`.
+        let p16 = GradientNoise::new(self.seed ^ DITHER_SALT, 4)
+            .sample2([x, y])
+            .value;
+        let p8 = GradientNoise::new(self.seed ^ DITHER_SALT ^ 3, 3)
+            .sample2([x + (z >> 1), y - (z >> 1)])
+            .value;
+        let patch_v = (i64::from(p16) * 2 + i64::from(p8)) / 3;
+        let h = (((patch_v + 20_000) * 256) / 40_000).clamp(0, 255) as i32;
         if col.snow_q8 > h {
             // Cool blue-white firn at thin snow edges, deep couloir margins, or steep snow slopes.
             if depth >= 2 || (col.snow_q8 < 170 && (h & 3) == 0) || col.slope_q8 > 230 {
@@ -656,7 +678,10 @@ impl MountainSource {
         if warm_q8 == 256 {
             return self.materials.rock_warm;
         }
-        let h = (hash3(self.seed ^ STRATA_SALT ^ 9, [x, y, z]) & 0xff) as i32;
+        let p8 = GradientNoise::new(self.seed ^ STRATA_SALT ^ 9, 4)
+            .sample2([x + (z >> 2), y - (z >> 2)])
+            .value;
+        let h = (((i64::from(p8) + 20_000) * 256) / 40_000).clamp(0, 255) as i32;
         if warm_q8 > h {
             self.materials.rock_warm
         } else {
@@ -729,12 +754,12 @@ impl MountainSource {
         ) * SHORE_WIGGLE_AMP)
             >> 15;
         let signed_dx_c = i64::from(center[0]) - vx_c + wig_c;
-        let vx_reach = VALLEY_MEANDER_AMP.min(
+        let vx_reach = (2 * VALLEY_MEANDER_AMP).min(
             ((VALLEY_MEANDER_AMP * GradientNoise::MAX_SLOPE * radius)
                 >> (15 + VALLEY_MEANDER_CELL_LOG2))
                 + 4,
         );
-        let wig_reach = SHORE_WIGGLE_AMP.min(
+        let wig_reach = (2 * SHORE_WIGGLE_AMP).min(
             ((SHORE_WIGGLE_AMP * GradientNoise::MAX_SLOPE * radius)
                 >> (15 + SHORE_WIGGLE_CELL_LOG2))
                 + 4,
@@ -794,7 +819,7 @@ impl MountainSource {
             *out = Chunk::uniform(AIR);
             return;
         }
-        if z1 < fz_lo - 6 {
+        if z1 < fz_lo - ROCK_SKIN_DEPTH {
             self.fill_deep_rock(lo, out);
             return;
         }
@@ -833,7 +858,7 @@ impl MountainSource {
             *out = Chunk::uniform(AIR);
             return;
         }
-        if z1 < col_lo - 6 {
+        if z1 < col_lo - ROCK_SKIN_DEPTH {
             self.fill_deep_rock(lo, out);
             return;
         }
@@ -863,6 +888,10 @@ impl MountainSource {
             }
             if bz0 > b_terrain_hi && bz1 <= LAKE_LEVEL {
                 out.set_brick(slot, Brick::Uniform(self.materials.water));
+                continue;
+            }
+            if bz1 < b_lo - ROCK_SKIN_DEPTH {
+                out.set_brick(slot, Brick::Uniform(self.materials.bedrock));
                 continue;
             }
             out.set_brick(
@@ -904,27 +933,30 @@ impl MountainSource {
                 }
             }
             "ridge" => {
-                // High-altitude alpine ridge overlook perched above the highest nearby spire
-                // so the camera has an unobstructed panorama across 1.2-1.5 km snowy summits
-                // and down into the glacial valley.
-                let base_y = 2_400;
-                let base_x = self.valley_x(base_y) - 8_200;
-                let mut best = (base_x, base_y, self.height(base_x, base_y));
-                for dy in (-600..=600).step_by(120) {
-                    for dx in (-600..=600).step_by(120) {
-                        let (cx, cy) = (base_x + dx, base_y + dy);
+                // High-altitude alpine ridge overlook perched in open air on the west flank of
+                // the glacial valley, framing the highest sunlit granite spire massif across the
+                // valley at ~550-750 m (squarely inside the 1.024 km level-3 clip horizon) with
+                // the forested valley floor and glacial lake below.
+                let mut spire = (self.valley_x(3_800) + 4_200, 3_800, 0);
+                for cy in (2_600..=5_400).step_by(200) {
+                    let vx = self.valley_x(cy);
+                    for dx in (3_000..=5_600).step_by(200) {
+                        let cx = vx + dx;
                         let h = self.height(cx, cy);
-                        if h > best.2 {
-                            best = (cx, cy, h);
+                        if h > spire.2 {
+                            spire = (cx, cy, h);
                         }
                     }
                 }
-                let (x, y, g) = best;
-                let tx = self.valley_x(3_800) + 4_200;
+                let (sx, sy, sh) = spire;
+                let eye_y = sy - 3_200;
+                let eye_x = sx - 4_600;
+                let ground = self.height(eye_x, eye_y).max(LAKE_LEVEL);
+                let eye_z = (ground + 600).max((sh * 58) / 100);
                 MountainShot {
                     name,
-                    eye: [x, y, g + 260],
-                    target: [tx, 3_800, (g - 1_400).max(LAKE_LEVEL + 800)],
+                    eye: [eye_x, eye_y, eye_z],
+                    target: [sx, sy, (sh * 76) / 100],
                 }
             }
             _ => {
@@ -945,6 +977,25 @@ impl MountainSource {
 }
 
 impl WorldSource for MountainSource {
+    fn direct_column(&self) -> bool {
+        true
+    }
+
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        if z.start > MAX_PEAK_Z {
+            out.fill(AIR);
+            return;
+        }
+        if z.end <= 0 {
+            out.fill(self.materials.bedrock);
+            return;
+        }
+        let col = self.column(xy[0], xy[1]);
+        for (o, wz) in out.iter_mut().zip(z) {
+            *o = self.material_at(&col, xy[0], xy[1], wz);
+        }
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.fill(coord, out);
     }
@@ -967,7 +1018,7 @@ impl WorldSource for MountainSource {
         if z0 > fz_hi {
             return ClipFill::Uniform(AIR);
         }
-        if z1 < fz_lo - 6 * e {
+        if z1 < fz_lo - ROCK_SKIN_DEPTH - e {
             return ClipFill::Uniform(self.materials.bedrock);
         }
 
@@ -1005,7 +1056,7 @@ impl WorldSource for MountainSource {
         if z0 + half > col_hi {
             return ClipFill::Uniform(AIR);
         }
-        if z1 < col_lo - 6 * e {
+        if z1 < col_lo - ROCK_SKIN_DEPTH - e {
             return ClipFill::Uniform(self.materials.bedrock);
         }
 
@@ -1037,7 +1088,7 @@ impl WorldSource for MountainSource {
                 out.set_brick(slot, Brick::Uniform(self.materials.water));
                 continue;
             }
-            if wz_hi < b_lo - 4 * e {
+            if wz_hi < b_lo - ROCK_SKIN_DEPTH - e {
                 out.set_brick(slot, Brick::Uniform(self.materials.bedrock));
                 continue;
             }

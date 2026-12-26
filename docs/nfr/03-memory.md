@@ -733,3 +733,14 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   far, `-81.10 MB` / `-90.0%`)** with bit-identical `Prefab::id()` content hashes. Runtime `.vox`
   `PaletteRows::resolve` (`e2eec436`) allocates slab rows only for referenced palette indices
   (`chapel.vox` `+510 -> +6` rows across 2 structures).
+
+## Kilometre-relief alpine mountains ([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md), 2026-12-25)
+
+- **`--source mountains --shot lake --settle-far` (ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB,
+  1080p `Floor` & `Rich`, exclusive perf lock, 2026-12-25; [`docs/plans/logs/0166.md`](../plans/logs/0166.md)):**
+  - Far-field reserved VRAM: `mesh_bytes = 557,290,920 B` (`69.0 M` quad pool) + `column_bytes =
+    96,126,844 B` + `table_bytes = 1,272,384 B` = **`654.7 MB` (`0.61 GiB` <= `0.72 GB` budget, met)**.
+  - Settled far clip levels (`[44473, 44473, 44473]` of `44473`, `refused = [0, 0, 0]`,
+    `deferred_syncs = 0`): L1 `12.97 M`, L2 `13.02 M`, L3 `13.28 M` live quads -> **`39.27 M` live
+    / `42.99 M` pooled** (`62.3%` of `69.0 M` pool capacity).
+  - Frame targets: `527.4 MB` (`Floor`/`Rich` 1080p); process peak RSS: **`2.51 GB`** (`2,507.7–2,514.9 MB`).

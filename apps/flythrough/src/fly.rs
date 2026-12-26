@@ -20,9 +20,9 @@ const PITCH_LIMIT: f32 = 1.55;
 /// Flight speed in voxels per second (3 m/s), and the factor `Shift` multiplies it by.
 const SPEED: f32 = 30.0;
 const BOOST: f32 = 4.0;
-/// Bounds and per-wheel-step factor for editor RMB-hold scroll speed adjustment (ADR-0124).
+/// Bounds and per-wheel-step factor for RMB/Shift-hold scroll speed adjustment (ADR-0124).
 const MIN_SPEED_SCALE: f32 = 0.1;
-const MAX_SPEED_SCALE: f32 = 10.0;
+const MAX_SPEED_SCALE: f32 = 40.0;
 const SPEED_WHEEL_STEP: f32 = 1.15;
 /// Voxels of camera pan per unit of relative mouse motion during middle-button drag.
 const PAN_PER_COUNT: f32 = 0.08;
@@ -63,13 +63,19 @@ impl Fly {
         self
     }
 
-    /// Current multiplicative fly speed scale (`1.0` default, clamped to `0.1..=10.0`).
-    #[cfg(test)]
+    /// Current multiplicative fly speed scale (`1.0` default, clamped to `0.1..=40.0`).
     pub fn speed_scale(&self) -> f32 {
         self.speed_scale
     }
 
-    /// Scales flight speed by `scroll_lines` of wheel motion, clamped to `0.1..=10.0`.
+    /// Physical flight speed in metres per second at the current scale (`3 m/s` base, `12 m/s`
+    /// with `Shift` at `1.0x`).
+    pub fn speed_mps(&self, boosted: bool) -> f32 {
+        let base = SPEED * World::DEFAULT_VOXEL_SIZE * self.speed_scale;
+        if boosted { base * BOOST } else { base }
+    }
+
+    /// Scales flight speed by `scroll_lines` of wheel motion, clamped to `0.1..=40.0`.
     pub fn adjust_speed(&mut self, scroll_lines: f32) {
         if scroll_lines.is_finite() && scroll_lines != 0.0 {
             self.speed_scale = (self.speed_scale * SPEED_WHEEL_STEP.powf(scroll_lines))
@@ -81,8 +87,8 @@ impl Fly {
     /// held keys and the move stick: `W`/`S` or the stick's y along the view, `A`/`D` or its x
     /// sideways, `Space`/`C`, `E`/`Q` or `R1`/`L1` up and down in world z. Keys move at
     /// `SPEED * speed_scale`, the stick at that speed times its response; `Shift` held or `R3`
-    /// latched multiplies by [`BOOST`]. Holding RMB lets the scroll wheel scale flight speed;
-    /// holding MMB (without RMB) pans along the camera's right/up axes.
+    /// latched multiplies by [`BOOST`]. Holding RMB or `Shift` lets the scroll wheel scale flight
+    /// speed; holding MMB (without RMB) pans along the camera's right/up axes.
     #[cfg(test)]
     pub fn update(&mut self, input: &Input, dt: f32) {
         self.update_with_qe(input, dt, true);
@@ -92,7 +98,8 @@ impl Fly {
     /// `E` bound to placing the ghost.
     pub fn update_with_qe(&mut self, input: &Input, dt: f32, allow_qe: bool) {
         let rmb = input.button_held(MouseButton::Right);
-        if rmb && input.scroll() != 0.0 {
+        let shift = input.held(KeyCode::ShiftLeft);
+        if (rmb || shift) && input.scroll() != 0.0 {
             self.adjust_speed(input.scroll());
         }
         let scale = World::DEFAULT_VOXEL_SIZE / self.voxel_size;
@@ -124,7 +131,7 @@ impl Fly {
             + right * move_axis(input, KeyCode::KeyD, KeyCode::KeyA, Axis::MoveX)
             + Vec3::Z * up.clamp(-1.0, 1.0);
         let base = SPEED * scale * self.speed_scale;
-        let speed = if input.held(KeyCode::ShiftLeft) || self.boost {
+        let speed = if shift || self.boost {
             base * BOOST
         } else {
             base
@@ -833,6 +840,29 @@ mod tests {
         assert!(((f.camera.position.x - x0) - 3.0 * scaled).abs() < 1e-3);
         input.key_up(KeyCode::KeyW);
         input.button_up(MouseButton::Right);
+
+        // Holding Shift + scroll up scales flight speed up to `MAX_SPEED_SCALE` (40.0x) and
+        // clamps cleanly.
+        let mut fast = fly();
+        let mut shift_in = Input::default();
+        shift_in.key_down(KeyCode::ShiftLeft);
+        shift_in.add_scroll(10.0);
+        fast.update(&shift_in, 0.0);
+        assert!(
+            (fast.speed_scale() - SPEED_WHEEL_STEP.powf(10.0)).abs() < 1e-3,
+            "shift+wheel scale {}",
+            fast.speed_scale()
+        );
+        assert!(
+            (fast.speed_mps(true) - fast.speed_scale() * 12.0).abs() < 1e-3,
+            "boosted m/s {}",
+            fast.speed_mps(true)
+        );
+        shift_in.end_frame();
+        shift_in.add_scroll(100.0);
+        fast.update(&shift_in, 0.0);
+        assert_eq!(fast.speed_scale(), MAX_SPEED_SCALE);
+        assert_eq!(MAX_SPEED_SCALE, 40.0);
 
         // Middle-drag pans camera position without rotating yaw or pitch.
         let mut pan_fly = fly();
