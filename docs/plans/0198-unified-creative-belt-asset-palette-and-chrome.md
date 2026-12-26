@@ -153,8 +153,8 @@ pub enum BeltVisualMode {
 ### Close triggers
 
 - **Public API changed:** `svet_app::Input::{cursor_pos, set_cursor_pos}`, `svet_render::hud::{HudColor, HudPaint, DragSprite, MAX_TILES}`, `svet_runtime::inspect::Host` `belt` verbs, `svet_editor::inspect_app::InspectApp` tile query
-- **Budget readings:** RTX 3080 Laptop 2-pair ABBA (`ruins lake` Floor `1920x1080`, exclusive perf lock, loaded: indicative) — `flythrough` `gpu:hud` **`0.0512 ms`** (`< 0.10 ms` met, `0` steady-frame allocs), `svet-editor` `egui GPU` **`0.042 ms`** p50 (`p99 0.052–0.053 ms`, `< +0.3 ms` met), `frame CPU` `+0.061..+0.239 ms` (within `+0.3–1.0 ms`), `0` duplicate icon uploads; §3 `+512 KiB` HUD atlas VRAM (`1,024 KiB` total for `MAX_TILES = 64`)
-- **Tip check:** pending
+- **Budget readings:** RTX 3080 Laptop 2-pair ABBA (`0c6a9385`, `ruins lake` Floor `1920x1080`, exclusive perf lock, loaded: indicative) — `flythrough` `gpu:hud` **`0.0512 ms`** (`< 0.10 ms` met, `0` steady-frame allocs), `svet-editor` `egui GPU` **`0.042 ms`** p50 (`p99 0.052–0.053 ms`, `< +0.3 ms` met), `frame CPU` `+0.061..+0.239 ms` (within `+0.3–1.0 ms`), `0` duplicate icon uploads; §3 `+512 KiB` HUD atlas VRAM (`1,024 KiB` total for `MAX_TILES = 64`)
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `0c6a9385` (`7/7` sole `gate` tests on lavapipe + `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none (Phase 5 done 2026-12-26)
 
 ## Followups

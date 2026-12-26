@@ -2568,7 +2568,7 @@ amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/perf
 
 2-pair interleaved RTX 3080 Laptop ABBA (`fly-a1`, `ed-b1`, `ed-b2`, `fly-a2`; ROG Zephyrus G15
 GA503QS, AMD Ryzen 9 5900HS **uncapped** `3546–4002 MHz`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB
-at P0 `1740–1755 MHz`, Vulkan, release `--features profiler`, `--headless --adapter NVIDIA
+at P0 `1740–1755 MHz`, Vulkan, commit `0c6a9385`, release `--features profiler`, `--headless --adapter NVIDIA
 --profile floor --source ruins --shot lake --render 1920x1080 --frames 180 --profiler-dump` +
 30-frame P0 warmup, exclusive perf lock, 1-min load `14.47–17.36`, loaded: indicative;
 [`docs/plans/logs/0198.md`](../plans/logs/0198.md)):
