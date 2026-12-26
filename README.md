@@ -15,9 +15,9 @@
 
 </div>
 
-**10 cm voxels · 1 km far-field clipmap · Deterministic integer edits · Native Rust + WGSL compute (`wgpu`)**
+**5–10 cm voxels · 1.5 km alpine relief & 1 km far-field clipmap · Deterministic integer edits · Native Rust + WGSL compute (`wgpu`)**
 
-Svet streams worlds of small voxels you dig, fill and stamp at runtime. Near voxels ray-march directly in compute shaders with background-baked GI and daylight-transmitting stained glass; distant terrain to 1 km draws as a three-level clipmap. It is a **library workspace, not a framework** — games pick crates and own their loop. (*Svet* is Slavic for "light" and "the world".)
+Svet streams worlds of small voxels (5 cm and 10 cm) you dig, fill and stamp at runtime. Near voxels ray-march directly in compute shaders with background-baked GI, metallic/GGX specular, daylight-transmitting stained glass and 3D temporal froxel volumetrics; distant terrain to 1 km draws as a three-level clipmap spanning up to 1.5 km of alpine relief. It is a **library workspace, not a framework** — games pick crates and own their loop. (*Svet* is Slavic for "light" and "the world".)
 
 **Pre-alpha** · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md) · [Budgets & NFRs](docs/nfr.md)
 
@@ -34,7 +34,9 @@ Download the Linux, Windows or macOS archive from **[GitHub Releases](https://gi
 Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)), **Windows** (Vulkan/DX12 + MSVC) and **macOS 13+** (Metal on Apple Silicon and Intel). Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ```sh
-# Eroded canyon & ruins · 1 km grown woods · Gothic fortress · glowing cavern · egui editor
+# 1.5 km alpine mountains · 5 cm Notre-Dame · eroded canyon · 1 km woods · Gothic fortress · egui editor
+cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30
+cargo run --release -p flythrough -- --source notre-dame --shot parvis --time 16:45
 cargo run --release -p flythrough -- --source ruins --shot canyon --time 09:00
 cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes
 cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00
@@ -42,28 +44,34 @@ cargo run --release -p flythrough -- --source showcase --shot hall
 cargo run --release -p svet-editor -- --source ruins
 ```
 
-Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` searchable settings · `F2` stats HUD · `F7` headlamp · `G` walk/fly · `F1` help ([docs/flythrough.md](docs/flythrough.md)).
+Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Right click dig/fill · `Tab` searchable settings · `F2` stats HUD · `F7` headlamp · `G` walk/fly · `F1` help ([docs/flythrough.md](docs/flythrough.md)).
 
 ---
 
 ## Gallery
 
-### Outdoors, 1 km Far Field & Ruins
+### Outdoors, 1.5 km Mountains & Ruins
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/ruins-canyon.webp" alt="Eroded canyon at 09:00 with stratified red rock walls, canyon pines and stone ruins" width="100%"><br><sub><b>Eroded canyon &amp; strata</b> — basin erosion, layered rock beds and canyon pines (<code>--source ruins --shot canyon</code>).</sub></td>
-<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines, reeds and shadowed aerial haze (<code>--source ruins --shot lake</code>).</sub></td>
+<td colspan="2"><img src="docs/images/mountains-lake.webp" alt="U-shaped alpine glacial valley at 09:30 with 1.5 km granite spires, couloir snow pockets, whorled subalpine conifer timberline and turquoise-to-sapphire lake reflections" width="100%"><br><sub><b>1.5 km alpine mountains &amp; glacial lake</b> — deterministic integer ridged peaks, couloir snow pockets, whorled subalpine conifer timberline and deep <code>LIQUID</code> lake reflections (<code>--source mountains --shot lake --time 09:30</code>).</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/ruins-canyon.webp" alt="Eroded canyon at 09:00 with stratified red rock walls, canyon pines and stone ruins" width="100%"><br><sub><b>Eroded canyon &amp; strata</b> — basin erosion, layered rock beds and gnarled canyon pinyons (<code>--source ruins --shot canyon</code>).</sub></td>
+<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines, reeds and 3D froxel valley haze (<code>--source ruins --shot lake</code>).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
-<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — space-colonisation trees and dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
+<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — whorled conifers, space-colonisation broadleaves and 3D froxel dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
 </tr>
 </table>
 
-### Lighting, Stained Glass, Night Sky & Castles
+### Cathedrals, Stained Glass, Night Sky & Castles
 
 <table>
+<tr>
+<td colspan="2"><img src="docs/images/notre-dame.webp" alt="Notre-Dame de Paris at 5 cm voxel scale showing unequal 69 m West Bell Towers, 12.9 m West Rose bar tracery, two-tier 15 m flying buttresses, Parvis and rippled Petit Bras Seine" width="100%"><br><sub><b>5 cm Notre-Dame de Paris</b> — pull-evaluated Gothic limestone shell on Île de la Cité: unequal 69 m bell-louvered West Towers, 12.9 m West &amp; South Rose bar tracery, two-tier 15 m flying buttresses, walkable tower stairs and Petit Bras Seine (<code>--source notre-dame --shot parvis --time 16:45</code>).</sub></td>
+</tr>
 <tr>
 <td colspan="2"><img src="docs/images/ruins-night.webp" alt="Midnight canyon lake reflecting 9,096 BSC5 J2000 stars and the Great Rift Milky Way between canyon cliffs and pine silhouettes" width="100%"><br><sub><b>Night sky &amp; Milky Way reflections</b> — 9,096 BSC5 J2000 stars, Great Rift Milky Way, phased moon &amp; Purkinje night tint reflected across rippled canyon water (<code>--source ruins --time 00:00 --moon-phase 180</code>).</sub></td>
 </tr>
@@ -103,13 +111,13 @@ flowchart TB
     end
 
     subgraph ENGINE["GPU, Audio & Runtime"]
-        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n3D sun · baked GI · liquids · FSR 2"]
+        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n3D sun · baked GI · froxels · GGX · FSR 2"]
         RUNTIME["svet-runtime · svet-app\nStreaming & bake policy · inspect\noptional winit shell"]
         AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion\nearly reflections · FDN reverb"]
     end
 
     subgraph APPS["Apps, Worlds & Tooling"]
-        SCENES["ruins · castle · terrain\nDemo worlds & generators"]
+        SCENES["notre-dame · ruins · castle · terrain\nDemo worlds & generators"]
         FLY["flythrough · svet-editor\nTestbed · egui panels · --inspect CLI"]
         TEST["svet-tester · svet-dst\nBench launcher · deterministic sim tests"]
     end
@@ -129,7 +137,7 @@ flowchart TB
 
 **Full visual architecture guide:** [docs/architecture.md](docs/architecture.md) walks through every subsystem across layers of zoom — [crate dependency DAG](docs/architecture.md#zoom-0--workspace--crate-dependency-graph), [threads & deployment](docs/architecture.md#zoom-1--runtime-threads-processes--deployment), [storage, streaming & VRAM mirror](docs/architecture.md#zoom-2--voxel-storage-streaming--gpu-mirror), [GPU frame pipeline](docs/architecture.md#zoom-3--gpu-frame-pipeline), [edit & replication lifecycle](docs/architecture.md#flow-a--deterministic-edit--replication-lifecycle), [live background GI bake](docs/architecture.md#flow-b--live-background-gi-bake-loop), [entities/sim/audio/DST](docs/architecture.md#flow-c--entities-simulation-assets-audio--dst), and [editor & agent CLI](docs/architecture.md#flow-d--editor-agent-cli--verification-loop).
 
-**Target baseline:** 60 fps at 1080p (`Floor`, FSR 2 at 2x) on GTX 1660 / RX 5600 class (6 GB VRAM). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** (`Floor` 1080p settled) GPU sums `2.9–10.3 ms`; **AMD RADV RENOIR** iGPU (`Portable` 720p, 30 fps target) settles at `16.3–39.1 ms` wall time.
+**Target baseline:** 60 fps (`<= 16.6 ms`) at 1080p (`Floor`, FSR 2 at 2x) on discrete 6 GB GPUs (GTX 1660 / RX 5600 class; `Portable` provides a `<= 1.26 GiB` 720p low-VRAM preset without an iGPU or Metal frame-time gate). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** 1080p settled GPU sums `2.7–12.7 ms` on `Floor` and `6.1–14.9 ms` on `Rich` across cave, `5 cm` Notre-Dame, castle, forest, ruins and `1.5 km` mountains.
 
 ---
 
