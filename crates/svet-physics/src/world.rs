@@ -10,6 +10,7 @@ use svet_world::{FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoor
 
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
 use crate::dynamics::prefab_voxel_counts;
+use crate::hydro::{HydroBodyState, WaterImpulse, step_body_hydro};
 use crate::island::{IslandScratch, evaluate_islands_active, wake_connected_aabbs};
 use crate::manifold::{
     Manifold, WorldBox, generate_body_body_manifolds, generate_world_manifolds,
@@ -56,6 +57,8 @@ struct StepScratch {
 pub struct BodyWorld {
     bodies: Vec<RigidBody>,
     aabbs: Vec<([i64; 3], [i64; 3])>,
+    hydro: Vec<HydroBodyState>,
+    water_impulses: Vec<WaterImpulse>,
     manifolds: Vec<Manifold>,
     pub(crate) settings: SolverSettings,
     pub(crate) next_id: u32,
@@ -86,6 +89,8 @@ impl BodyWorld {
         Self {
             bodies: Vec::new(),
             aabbs: Vec::new(),
+            hydro: Vec::new(),
+            water_impulses: Vec::new(),
             manifolds: Vec::new(),
             settings,
             next_id: 1,
@@ -169,6 +174,7 @@ impl BodyWorld {
         let insert_at = self.bodies.binary_search_by_key(&id, |b| b.id).unwrap_err();
         self.bodies.insert(insert_at, body);
         self.aabbs.insert(insert_at, aabb);
+        self.hydro.insert(insert_at, HydroBodyState::default());
         self.prefabs.insert(id, prefab);
         self.next_id = self.next_id.max(id.0.saturating_add(1));
         self.awake_count += 1;
@@ -181,6 +187,7 @@ impl BodyWorld {
         let idx = self.index_of(id)?;
         let body = self.bodies.remove(idx);
         self.aabbs.remove(idx);
+        self.hydro.remove(idx);
         if !body.sleeping {
             self.awake_count = self.awake_count.saturating_sub(1);
         }
@@ -229,6 +236,12 @@ impl BodyWorld {
         std::mem::take(&mut self.pending_settle)
     }
 
+    /// Drains and returns non-authoritative surface splash and wake [`WaterImpulse`] events
+    /// emitted since the previous drain (`+0` wire bytes, outside [`Self::state_hash`]).
+    pub fn drain_water_impulses(&mut self) -> Vec<WaterImpulse> {
+        std::mem::take(&mut self.water_impulses)
+    }
+
     /// Number of awake bodies.
     pub fn awake_count(&self) -> usize {
         self.awake_count
@@ -254,7 +267,7 @@ impl BodyWorld {
         if seeds.is_empty() {
             return;
         }
-        wake_connected_aabbs(&mut self.bodies, &self.aabbs, &seeds);
+        wake_connected_aabbs(&mut self.bodies, &mut self.hydro, &self.aabbs, &seeds);
         self.sync_awake_and_lru();
     }
 
@@ -266,7 +279,7 @@ impl BodyWorld {
         if !self.bodies[idx].sleeping {
             return;
         }
-        wake_connected_aabbs(&mut self.bodies, &self.aabbs, &[idx]);
+        wake_connected_aabbs(&mut self.bodies, &mut self.hydro, &self.aabbs, &[idx]);
         self.sync_awake_and_lru();
     }
 
@@ -310,12 +323,27 @@ impl BodyWorld {
             }
         }
 
-        // 1. Apply gravity/damping to awake bodies and refresh their cached AABBs.
+        // 1. Apply gravity/damping (plus Archimedes buoyancy and Morison drag on liquid worlds)
+        //    to awake bodies and refresh their cached AABBs.
+        let has_liquid = world.materials().has_liquid();
         let mut active_bodies = self.awake_indices.len();
-        for &i in &self.awake_indices {
-            let b = &mut self.bodies[i];
-            apply_gravity_and_damping(b, &self.settings);
-            self.aabbs[i] = b.world_aabb();
+        if has_liquid {
+            for &i in &self.awake_indices {
+                step_body_hydro(
+                    world,
+                    &mut self.bodies[i],
+                    &mut self.hydro[i],
+                    &self.settings,
+                    &mut self.water_impulses,
+                );
+                self.aabbs[i] = self.bodies[i].world_aabb();
+            }
+        } else {
+            for &i in &self.awake_indices {
+                let b = &mut self.bodies[i];
+                apply_gravity_and_damping(b, &self.settings);
+                self.aabbs[i] = b.world_aabb();
+            }
         }
 
         // 2. Broadphase pairs (`O(A log A + A log S + K)`, ID-ordered; skips sleep-vs-sleep).
@@ -352,7 +380,7 @@ impl BodyWorld {
             }
         }
         if !self.scratch.wake_seeds.is_empty() {
-            active_bodies = self.wake_and_regenerate_body_manifolds();
+            active_bodies = self.wake_and_regenerate_body_manifolds(world, has_liquid);
         }
 
         for &i in &self.awake_indices {
@@ -396,14 +424,23 @@ impl BodyWorld {
             &mut self.scratch.solver,
         );
 
-        // Refresh AABBs for awake bodies after pose integration.
-        for &i in &self.awake_indices {
-            self.aabbs[i] = self.bodies[i].world_aabb();
+        // Refresh AABBs for awake bodies after pose integration (and reconcile sub-unit residuals
+        // on contact-clamped axes in liquid worlds).
+        if has_liquid {
+            for &i in &self.awake_indices {
+                self.hydro[i].reconcile_post_solve(&self.bodies[i]);
+                self.aabbs[i] = self.bodies[i].world_aabb();
+            }
+        } else {
+            for &i in &self.awake_indices {
+                self.aabbs[i] = self.bodies[i].world_aabb();
+            }
         }
 
         // 5. Connected-island sleeping (`O(active)`) and 128-body Debris LRU eviction.
         let active_islands = evaluate_islands_active(
             &mut self.bodies,
+            &mut self.hydro,
             &mut self.aabbs,
             &self.awake_indices,
             &self.scratch.next_manifolds,
@@ -439,14 +476,30 @@ impl BodyWorld {
         }
     }
 
-    /// Transitively wakes sleeping stacks hit by awake bodies, applies gravity to newly woken
-    /// bodies, and regenerates body-body manifolds for the expanded awake set.
-    fn wake_and_regenerate_body_manifolds(&mut self) -> usize {
+    /// Transitively wakes sleeping stacks hit by awake bodies, applies gravity (and hydrodynamics
+    /// on liquid worlds) to newly woken bodies, and regenerates body-body manifolds for the
+    /// expanded awake set.
+    fn wake_and_regenerate_body_manifolds(&mut self, world: &World, has_liquid: bool) -> usize {
         let was_sleeping: Vec<bool> = self.bodies.iter().map(|b| b.sleeping).collect();
-        wake_connected_aabbs(&mut self.bodies, &self.aabbs, &self.scratch.wake_seeds);
+        wake_connected_aabbs(
+            &mut self.bodies,
+            &mut self.hydro,
+            &self.aabbs,
+            &self.scratch.wake_seeds,
+        );
         for (i, b) in self.bodies.iter_mut().enumerate() {
             if was_sleeping[i] && !b.sleeping {
-                apply_gravity_and_damping(b, &self.settings);
+                if has_liquid {
+                    step_body_hydro(
+                        world,
+                        b,
+                        &mut self.hydro[i],
+                        &self.settings,
+                        &mut self.water_impulses,
+                    );
+                } else {
+                    apply_gravity_and_damping(b, &self.settings);
+                }
             }
         }
         self.sync_awake_and_lru();
@@ -547,6 +600,22 @@ impl BodyWorld {
         h.write(&(self.pending_settle.len() as u64).to_le_bytes());
         for &id in &self.pending_settle {
             h.write(&id.0.to_le_bytes());
+        }
+        if self
+            .hydro
+            .iter()
+            .any(|hs| hs.in_liquid || hs.lin_rem_q8 != [0; 3] || hs.ang_rem_q8 != [0; 3])
+        {
+            h.write(&0x4859_4452_4f31_u64.to_le_bytes());
+            for hs in &self.hydro {
+                h.write(&[u8::from(hs.in_liquid), u8::from(hs.hydro_calm)]);
+                for r in hs.lin_rem_q8 {
+                    h.write(&r.to_le_bytes());
+                }
+                for r in hs.ang_rem_q8 {
+                    h.write(&r.to_le_bytes());
+                }
+            }
         }
         h.finish()
     }

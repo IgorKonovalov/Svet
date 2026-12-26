@@ -1,6 +1,6 @@
 # 0184: Water buoyancy, hydrodynamic drag and shallow-water waves
 
-> **Status:** approved 2026-12-21
+> **Status:** in-progress 2026-12-26
 > **Created:** 2026-12-21
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0135 (proposed), ADR-0029, ADR-0127, ADR-0005, ADR-0007, ADR-0076, ADR-0136
@@ -137,13 +137,15 @@ pub const MAX_WATER_IMPULSES: usize = 64;     // 2 KiB per-frame upload slice
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — fixed-point Archimedes buoyancy at `C_b`, hydrodynamic drag and `svet-dst` replay | dev | not started |
+| 1: Walking skeleton — fixed-point Archimedes buoyancy at `C_b`, hydrodynamic drag and `svet-dst` replay | dev | done (fixed-point `WaterImpulse` + `scripts/check-surface.mjs` pin update) |
 | 2: Lazy toroidal GPU 2D shallow-water heightfield (`water_wave.wgsl`) and surface-normal coupling | dev | not started |
 | 3: `svet-sim` wading/swimming, `flythrough` prop archetypes, `gpu_water_waves` tests and rehearsal | dev | not started |
 | 4: Owner window on `ruins --shot lake` (and `--source beach`) buoyancy, wakes and shore reflections | human | not started |
 | 5: Lavapipe goldens and NFR §2, §3 and §8 readings | dev | not started |
 
 ### Notes
+
+- Phase 1: `svet_physics::WaterImpulse` keeps integer `Fixed3`/tick fields (`pos_xy`, `z_surf`, `radius`, `dv_sub`, `vel_xy`) so `crates/svet-physics/src/hydro.rs` stays 100 % float-free under `scripts/check-determinism.mjs` without adding a float exemption; `apps/flythrough` converts to metric `svet_render::WaveImpulse` at drain time. Updated `scripts/check-surface.mjs` pins (`svet_physics`: `+DEFAULT_LIQUID_DENSITY`, `+WaterImpulse`).
 
 ### Close triggers
 

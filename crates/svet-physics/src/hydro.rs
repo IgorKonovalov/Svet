@@ -1,0 +1,693 @@
+//! Fixed-point sub-octant Archimedes buoyancy at Center of Buoyancy `C_b`, Morison linear +
+//! quadratic hydrodynamic drag, rotational added-mass damping, hydrostatic sleep gating and
+//! non-authoritative [`WaterImpulse`] emission (ADR-0135).
+//!
+//! Every authoritative calculation runs in integer/fixed-point arithmetic (`i64` / `i128`) over
+//! resident [`MaterialFlags::LIQUID`](svet_world::MaterialFlags::LIQUID) columns, preserving
+//! cross-platform replay determinism (`docs/nfr.md` §6).
+
+use std::sync::{Arc, RwLock};
+
+use svet_world::fixed::isqrt;
+use svet_world::layout::{Brick, Chunk, brick_slot};
+use svet_world::{
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Material, MaterialId, MaterialTable, World,
+};
+
+use crate::BodyId;
+use crate::shape::{
+    ANG_ONE, ANG_SHIFT, INERTIA_TO_MASS_SHIFT, INV_MASS_SHIFT, Q30_SHIFT, cross64, cross128,
+    div_round, dot64, normalize_vec_q30, shr_round, tensor_mul_vec, world_inv_inertia,
+};
+use crate::solver::{RigidBody, SolverSettings, apply_gravity_and_damping};
+
+/// Default fluid density (`1000 kg/m^3`, fresh water) used when a `LIQUID` material row leaves
+/// `Material::density == 0` (ADR-0135).
+pub const DEFAULT_LIQUID_DENSITY: u16 = 1000;
+
+/// Maximum buffered [`WaterImpulse`] events kept in [`BodyWorld`](crate::BodyWorld) when a
+/// headless caller steps physics without draining client visual events.
+pub const MAX_BUFFERED_WATER_IMPULSES: usize = 256;
+
+/// Sub-unit fractional velocity shift (`1/256` of `Fixed3/tick` and `1/256` of `Q16` rad/tick).
+const SUB_SHIFT: u32 = 8;
+
+/// Maximum net vertical buoyant-minus-gravity acceleration (`Q8` `Fixed3/tick^2`, `32 = 1/8`
+/// `Fixed3/tick^2` ≈ `1.56 %` of default gravity) within which a free-floating body counts as
+/// hydrostatically balanced for sleeping.
+const HYDRO_CALM_LIN_ACCEL_Q8: i128 = 32;
+
+/// Maximum net metacentric angular acceleration (`Q8` of `Q16` rad/tick^2, `512 = 2` `Q16`
+/// rad/tick^2) within which a free-floating body counts as rotationally balanced for sleeping.
+const HYDRO_CALM_ANG_ACCEL_Q24: i128 = 512;
+
+/// Minimum single-tick submerged volume change (`1/32` voxel^3 in `fixed^3`) that emits a
+/// splash/trough [`WaterImpulse`].
+const MIN_SPLASH_DV_F3: i64 = (FIXED_ONE * FIXED_ONE * FIXED_ONE) / 32;
+
+/// Minimum horizontal speed L1 norm (`Fixed3/tick`) for a surface-straddling body to emit a
+/// continuous bow-wake [`WaterImpulse`].
+const MIN_WAKE_SPEED_L1: i64 = 4;
+
+/// Submerged viscous linear Stokes drag coefficient in `1/1024` per tick at `1000 kg/m^3`.
+const STOKES_LINEAR_DRAG_1024: i128 = 48;
+
+/// Morison quadratic form-drag numerator (`C_d = 5/4 = 1.25` for bluff voxel boxes/boulders).
+const MORISON_CD_NUM: i128 = 5;
+/// Shift combining `0.5 * (1/4) * (1/2^16 area) * (1/2^16 speed^2)` -> `2^35`.
+const MORISON_QUAD_SHIFT: u32 = 35;
+
+/// Submerged linear rotational damping in `1/1024` per tick at full submergence.
+const SUBMERGED_ANG_DAMP_1024: i128 = 112;
+
+/// Effective fluid density (`kg/m^3`) of a `LIQUID` material row, falling back to
+/// [`DEFAULT_LIQUID_DENSITY`] (`1000`) when `row.density == 0`.
+#[inline]
+pub fn liquid_density(row: &Material) -> i64 {
+    if row.density == 0 {
+        i64::from(DEFAULT_LIQUID_DENSITY)
+    } else {
+        i64::from(row.density)
+    }
+}
+
+/// Non-authoritative surface splash or wake event emitted during
+/// [`BodyWorld::step`](crate::BodyWorld::step) (ADR-0135).
+///
+/// Stored outside [`OpLog`](svet_world::OpLog) and [`BodyWorld::state_hash`](crate::BodyWorld::state_hash)
+/// (`+0` wire bytes). Positions, elevations and radii are in `Fixed3` (`1/256` voxel), volume
+/// deltas in `(1/256 voxel)^3` per tick, and lateral wake velocities in `1/256` voxel per tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WaterImpulse {
+    /// Body that disturbed the water surface.
+    pub body_id: BodyId,
+    /// World XY splash or wake center in `1/256` voxel (`Fixed3` units).
+    pub pos_xy: [i64; 2],
+    /// Local liquid surface elevation `Z` in `1/256` voxel (`Fixed3` units).
+    pub z_surf: i64,
+    /// Disturbed horizontal footprint radius in `1/256` voxel (`Fixed3` units).
+    pub radius: i64,
+    /// Signed submerged volume change this tick in `(1/256 voxel)^3` (`+` entry, `-` exit).
+    pub dv_sub: i64,
+    /// Lateral velocity `[vx, vy]` at the waterplane in `1/256` voxel per tick.
+    pub vel_xy: [i64; 2],
+}
+
+/// Per-body fixed-point hydrodynamic state held alongside `RigidBody` inside `BodyWorld`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct HydroBodyState {
+    /// Sub-unit linear velocity residual in `1/256` of `Fixed3/tick`.
+    pub lin_rem_q8: [i16; 3],
+    /// Sub-unit angular velocity residual in `1/256` of `Q16` rad/tick.
+    pub ang_rem_q8: [i16; 3],
+    /// Pre-solver integer linear velocity used to clear residuals on contact-clamped axes.
+    pub pre_solve_lin: [i64; 3],
+    /// Pre-solver integer angular velocity.
+    pub pre_solve_ang: [i32; 3],
+    /// Previous tick's submerged volume in `(1/256 voxel)^3` (client impulse delta only).
+    pub prev_sub_vol: i64,
+    /// Last observed local waterplane `Z` in `1/256` voxel (client exit impulse only).
+    pub last_z_surf: i64,
+    /// Last observed horizontal footprint radius in `1/256` voxel (client exit impulse only).
+    pub last_radius: i64,
+    /// Whether this body overlapped resident `LIQUID` on its latest active tick.
+    pub in_liquid: bool,
+    /// Whether net hydrostatic force and metacentric torque lie inside the sleep deadband.
+    pub hydro_calm: bool,
+}
+
+impl HydroBodyState {
+    /// Clears sub-unit velocity residuals when a body enters sleep, preserving `prev_sub_vol`
+    /// so waking in place does not emit a spurious entry splash.
+    #[inline]
+    pub fn on_sleep(&mut self) {
+        self.lin_rem_q8 = [0; 3];
+        self.ang_rem_q8 = [0; 3];
+    }
+
+    /// Resets calm flag when a sleeping body wakes so equilibrium is re-evaluated on step.
+    #[inline]
+    pub fn on_wake(&mut self) {
+        self.hydro_calm = false;
+    }
+
+    /// Clears sub-unit velocity residuals on any axis where contact impulses changed the
+    /// integer velocity during `solve_manifolds_active`.
+    #[inline]
+    pub fn reconcile_post_solve(&mut self, body: &RigidBody) {
+        if !self.in_liquid {
+            return;
+        }
+        for k in 0..3 {
+            if body.lin_vel.0[k] != self.pre_solve_lin[k] {
+                self.lin_rem_q8[k] = 0;
+            }
+            if body.ang_vel[k] != self.pre_solve_ang[k] {
+                self.ang_rem_q8[k] = 0;
+            }
+        }
+    }
+}
+
+type CachedChunkSlot = Option<(ChunkCoord, Option<Arc<RwLock<Chunk>>>)>;
+
+/// Tiny 4-slot stack cache of resident chunk handles avoiding repeated map lock lookups across
+/// the 8 sub-octants of a body.
+struct LocalChunkCache<'a> {
+    world: &'a World,
+    slots: [CachedChunkSlot; 4],
+    next: usize,
+}
+
+impl<'a> LocalChunkCache<'a> {
+    fn new(world: &'a World) -> Self {
+        Self {
+            world,
+            slots: [None, None, None, None],
+            next: 0,
+        }
+    }
+
+    fn get(&mut self, cc: ChunkCoord) -> Option<Arc<RwLock<Chunk>>> {
+        for slot in self.slots.iter().flatten() {
+            if slot.0 == cc {
+                return slot.1.clone();
+            }
+        }
+        let found = self.world.store().get(cc);
+        self.slots[self.next] = Some((cc, found.clone()));
+        self.next = (self.next + 1) & 3;
+        found
+    }
+}
+
+/// Overlap summary of one vertical column `(vx, vy)` against `[z_lo, z_hi]` (`Fixed3`).
+struct ColumnSlice {
+    sum_dh: i64,
+    sum_rho_dh: i128,
+    sum_rho_dh_z: i128,
+    z_surf: Option<i64>,
+}
+
+/// Slices the vertical interval `[z_lo, z_hi]` (`Fixed3`) at voxel column `(vx, vy)` against
+/// resident `LIQUID` voxels.
+fn slice_liquid_column(
+    cache: &mut LocalChunkCache<'_>,
+    materials: &MaterialTable,
+    vx: i32,
+    vy: i32,
+    z_lo: i64,
+    z_hi: i64,
+) -> ColumnSlice {
+    let mut out = ColumnSlice {
+        sum_dh: 0,
+        sum_rho_dh: 0,
+        sum_rho_dh_z: 0,
+        z_surf: None,
+    };
+    if z_hi <= z_lo {
+        return out;
+    }
+    let vz_lo = z_lo.div_euclid(FIXED_ONE) as i32;
+    let vz_hi = (z_hi - 1).div_euclid(FIXED_ONE) as i32;
+    let cx = vx.div_euclid(CHUNK_EDGE);
+    let cy = vy.div_euclid(CHUNK_EDGE);
+    let lx = vx.rem_euclid(CHUNK_EDGE);
+    let ly = vy.rem_euclid(CHUNK_EDGE);
+    let bx = lx / BRICK_EDGE;
+    let by = ly / BRICK_EDGE;
+    let ix = (lx % BRICK_EDGE) as usize;
+    let iy = (ly % BRICK_EDGE) as usize;
+
+    let mat_at = |cache: &mut LocalChunkCache<'_>, vz: i32| -> MaterialId {
+        let cz = vz.div_euclid(CHUNK_EDGE);
+        let Some(arc) = cache.get(ChunkCoord([cx, cy, cz])) else {
+            return AIR;
+        };
+        let chunk = arc.read().unwrap_or_else(|e| e.into_inner());
+        let lz = vz.rem_euclid(CHUNK_EDGE);
+        let bz = lz / BRICK_EDGE;
+        let iz = (lz % BRICK_EDGE) as usize;
+        let slot = brick_slot([bx, by, bz]);
+        match chunk.brick(slot) {
+            Brick::Uniform(m) => *m,
+            full @ Brick::Full(_) => full.get(iz * 64 + iy * 8 + ix),
+        }
+    };
+
+    // Fast path when `[vz_lo..=vz_hi]` lies in a single chunk and brick.
+    let cz_lo = vz_lo.div_euclid(CHUNK_EDGE);
+    let cz_hi = vz_hi.div_euclid(CHUNK_EDGE);
+    if cz_lo == cz_hi {
+        let lz_lo = vz_lo.rem_euclid(CHUNK_EDGE);
+        let lz_hi = vz_hi.rem_euclid(CHUNK_EDGE);
+        if lz_lo / BRICK_EDGE == lz_hi / BRICK_EDGE {
+            let Some(arc) = cache.get(ChunkCoord([cx, cy, cz_lo])) else {
+                return out;
+            };
+            let chunk = arc.read().unwrap_or_else(|e| e.into_inner());
+            let slot = brick_slot([bx, by, lz_lo / BRICK_EDGE]);
+            if let Brick::Uniform(m) = *chunk.brick(slot) {
+                drop(chunk);
+                if m == AIR || !materials.is_liquid(m) {
+                    return out;
+                }
+                let rho = i128::from(materials.get(m).map_or(1000, liquid_density));
+                let dh = z_hi - z_lo;
+                out.sum_dh = dh;
+                out.sum_rho_dh = rho * i128::from(dh);
+                out.sum_rho_dh_z = out.sum_rho_dh * i128::from((z_lo + z_hi) / 2);
+                // Probe just above `vz_hi` (up to 6 voxels) to catch a nearby free surface.
+                for probe in (vz_hi + 1)..=(vz_hi + 6) {
+                    if !materials.is_liquid(mat_at(cache, probe)) {
+                        out.z_surf = Some(i64::from(probe) * FIXED_ONE);
+                        break;
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    let mut top_liq_vz: Option<i32> = None;
+    for vz in vz_lo..=vz_hi {
+        let m = mat_at(cache, vz);
+        if m == AIR || !materials.is_liquid(m) {
+            if let Some(prev_vz) = top_liq_vz {
+                out.z_surf = Some(i64::from(prev_vz + 1) * FIXED_ONE);
+                top_liq_vz = None;
+            }
+            continue;
+        }
+        let rho = i128::from(materials.get(m).map_or(1000, liquid_density));
+        let seg_lo = (i64::from(vz) * FIXED_ONE).max(z_lo);
+        let seg_hi = (i64::from(vz + 1) * FIXED_ONE).min(z_hi);
+        if seg_hi > seg_lo {
+            let dh = seg_hi - seg_lo;
+            let mid_z = (seg_lo + seg_hi) / 2;
+            out.sum_dh += dh;
+            out.sum_rho_dh += rho * i128::from(dh);
+            out.sum_rho_dh_z += rho * i128::from(dh) * i128::from(mid_z);
+            top_liq_vz = Some(vz);
+        }
+    }
+    if let Some(last_vz) = top_liq_vz {
+        for probe in (last_vz + 1)..=(last_vz + 6) {
+            if !materials.is_liquid(mat_at(cache, probe)) {
+                out.z_surf = Some(i64::from(probe) * FIXED_ONE);
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Sub-octant hydrostatic integration result for one awake body.
+struct SubOctantSample {
+    v_total_f3: i128,
+    v_sub_f3: i128,
+    m_disp_f3: i128,
+    moment_x_q30: i128,
+    moment_y_q30: i128,
+    moment_z_f3: i128,
+    surf_z_max: Option<i64>,
+}
+
+/// Integrates displaced fluid volume, displaced fluid mass and submerged centroid moments across
+/// the 8 local sub-octants of every [`LocalBox`](crate::LocalBox) in `body`.
+fn integrate_sub_octants(world: &World, body: &RigidBody) -> SubOctantSample {
+    let materials = world.materials();
+    let mut cache = LocalChunkCache::new(world);
+    let rot = body.rot_mat;
+    let mut out = SubOctantSample {
+        v_total_f3: 0,
+        v_sub_f3: 0,
+        m_disp_f3: 0,
+        moment_x_q30: 0,
+        moment_y_q30: 0,
+        moment_z_f3: 0,
+        surf_z_max: None,
+    };
+
+    for &lb in &body.boxes {
+        let hx = i64::from(lb.half[0]).max(1);
+        let hy = i64::from(lb.half[1]).max(1);
+        let hz = i64::from(lb.half[2]).max(1);
+        let v_box = 8 * i128::from(hx) * i128::from(hy) * i128::from(hz);
+        let v_oct = v_box / 8;
+        out.v_total_f3 += v_box;
+
+        let sh = [(hx / 2).max(1), (hy / 2).max(1), (hz / 2).max(1)];
+        let edges_q30: [[i128; 3]; 3] = [0, 1, 2].map(|col| {
+            [
+                i128::from(rot[0][col]) * i128::from(sh[col]),
+                i128::from(rot[1][col]) * i128::from(sh[col]),
+                i128::from(rot[2][col]) * i128::from(sh[col]),
+            ]
+        });
+        let dz_q30 = edges_q30[0][2].abs() + edges_q30[1][2].abs() + edges_q30[2][2].abs();
+        let dz_half = (shr_round(dz_q30, Q30_SHIFT) as i64).max(1);
+        let h_tot = 2 * dz_half;
+
+        // Smooth horizontal offset toward the highest corner of a tilted octant (`0` when upright,
+        // continuous through `theta = 0` so axis-aligned crates receive zero spurious torque).
+        let mut top_xy_q30 = [0i128; 2];
+        if dz_q30 > 0 {
+            for e in &edges_q30 {
+                top_xy_q30[0] += div_round(e[2] * e[0], dz_q30);
+                top_xy_q30[1] += div_round(e[2] * e[1], dz_q30);
+            }
+        }
+
+        for oct in 0..8usize {
+            let sx = if oct & 1 == 0 { -1 } else { 1 };
+            let sy = if oct & 2 == 0 { -1 } else { 1 };
+            let sz = if oct & 4 == 0 { -1 } else { 1 };
+            let lc = [
+                i64::from(lb.center[0]) + sx * sh[0],
+                i64::from(lb.center[1]) + sy * sh[1],
+                i64::from(lb.center[2]) + sz * sh[2],
+            ];
+            let r_q30 = [0, 1, 2].map(|row| {
+                i128::from(rot[row][0]) * i128::from(lc[0])
+                    + i128::from(rot[row][1]) * i128::from(lc[1])
+                    + i128::from(rot[row][2]) * i128::from(lc[2])
+            });
+            let r_w = r_q30.map(|v| shr_round(v, Q30_SHIFT) as i64);
+            let cw = [
+                body.pos.0[0] + r_w[0],
+                body.pos.0[1] + r_w[1],
+                body.pos.0[2] + r_w[2],
+            ];
+            let vx = cw[0].div_euclid(FIXED_ONE) as i32;
+            let vy = cw[1].div_euclid(FIXED_ONE) as i32;
+            let slice = slice_liquid_column(
+                &mut cache,
+                &materials,
+                vx,
+                vy,
+                cw[2] - dz_half,
+                cw[2] + dz_half,
+            );
+            if let Some(zs) = slice.z_surf {
+                out.surf_z_max = Some(out.surf_z_max.map_or(zs, |cur| cur.max(zs)));
+            }
+            if slice.sum_dh <= 0 || slice.sum_rho_dh <= 0 {
+                continue;
+            }
+
+            let (v_sub_oct, m_oct, z_rel, xy_shift_q30) = if slice.sum_dh >= h_tot {
+                let rho_avg = div_round(slice.sum_rho_dh, i128::from(slice.sum_dh));
+                let m = if slice.sum_rho_dh == rho_avg * i128::from(slice.sum_dh) {
+                    rho_avg * v_oct
+                } else {
+                    div_round(slice.sum_rho_dh * v_oct, i128::from(h_tot))
+                };
+                (v_oct, m, i128::from(r_w[2]), [0i128; 2])
+            } else {
+                let v = div_round(v_oct * i128::from(slice.sum_dh), i128::from(h_tot));
+                let m = div_round(v_oct * slice.sum_rho_dh, i128::from(h_tot));
+                let z_mid = div_round(slice.sum_rho_dh_z, slice.sum_rho_dh);
+                let dz_slice =
+                    (z_mid - i128::from(cw[2])).clamp(-i128::from(dz_half), i128::from(dz_half));
+                let denom = 3 * i128::from(dz_half);
+                let shift = [
+                    div_round(dz_slice * top_xy_q30[0], denom),
+                    div_round(dz_slice * top_xy_q30[1], denom),
+                ];
+                (v, m, z_mid - i128::from(body.pos.0[2]), shift)
+            };
+
+            if v_sub_oct <= 0 || m_oct <= 0 {
+                continue;
+            }
+            out.v_sub_f3 += v_sub_oct;
+            out.m_disp_f3 += m_oct;
+            out.moment_x_q30 += m_oct * (r_q30[0] + xy_shift_q30[0]);
+            out.moment_y_q30 += m_oct * (r_q30[1] + xy_shift_q30[1]);
+            out.moment_z_f3 += m_oct * z_rel;
+        }
+    }
+    out
+}
+
+/// Applies face-projected linear Stokes plus quadratic Morison drag at `C_b`, clamped to
+/// `<= 0.85 * M_eff * |v_cb|` so high-speed impacts never reverse velocity sign.
+fn apply_morison_drag(
+    body: &RigidBody,
+    inv_i_world: &crate::shape::Tensor3,
+    r_cb: [i64; 3],
+    phi_q16: i128,
+    rho_mean: i128,
+    v_q8: &mut [i128; 3],
+    w_q24: &mut [i128; 3],
+) {
+    let ang_cur = [0, 1, 2].map(|k| shr_round(w_q24[k], SUB_SHIFT) as i64);
+    let wr = cross64(ang_cur, r_cb);
+    let v_cb_q8 = [
+        v_q8[0] + shr_round(wr[0], ANG_SHIFT - SUB_SHIFT),
+        v_q8[1] + shr_round(wr[1], ANG_SHIFT - SUB_SHIFT),
+        v_q8[2] + shr_round(wr[2], ANG_SHIFT - SUB_SHIFT),
+    ];
+    let speed2 = (v_cb_q8[0] * v_cb_q8[0])
+        .saturating_add(v_cb_q8[1] * v_cb_q8[1])
+        .saturating_add(v_cb_q8[2] * v_cb_q8[2]);
+    let speed_q8 = isqrt(speed2.cast_unsigned()).cast_signed();
+    if speed_q8 <= 0 {
+        return;
+    }
+    let Some(u_v) = normalize_vec_q30(v_cb_q8) else {
+        return;
+    };
+
+    let rot = body.rot_mat;
+    let mut a_proj_f2: i128 = 0;
+    let col0 = [rot[0][0], rot[1][0], rot[2][0]];
+    let col1 = [rot[0][1], rot[1][1], rot[2][1]];
+    let col2 = [rot[0][2], rot[1][2], rot[2][2]];
+    let d0 = shr_round(dot64(col0, u_v).abs(), Q30_SHIFT);
+    let d1 = shr_round(dot64(col1, u_v).abs(), Q30_SHIFT);
+    let d2 = shr_round(dot64(col2, u_v).abs(), Q30_SHIFT);
+    for &lb in &body.boxes {
+        let hx = i128::from(lb.half[0].max(1));
+        let hy = i128::from(lb.half[1].max(1));
+        let hz = i128::from(lb.half[2].max(1));
+        let ax = 4 * hy * hz;
+        let ay = 4 * hx * hz;
+        let az = 4 * hx * hy;
+        a_proj_f2 += shr_round(ax * d0 + ay * d1 + az * d2, Q30_SHIFT);
+    }
+    let a_wet_f2 = shr_round(a_proj_f2 * phi_q16, 16);
+
+    let rn = cross64(r_cb, u_v).map(|c| shr_round(c, Q30_SHIFT));
+    let i_rn = tensor_mul_vec(inv_i_world, rn);
+    let i_rn_x_r = cross128(i_rn, r_cb.map(i128::from));
+    let proj = i_rn_x_r[0] * i128::from(u_v[0])
+        + i_rn_x_r[1] * i128::from(u_v[1])
+        + i_rn_x_r[2] * i128::from(u_v[2]);
+    let k_ang = shr_round(proj, Q30_SHIFT + INERTIA_TO_MASS_SHIFT).max(0);
+    let k_eff = (i128::from(body.inv_mass) + k_ang).max(1);
+    let m_eff = div_round(1i128 << INV_MASS_SHIFT, k_eff).clamp(1, i128::from(body.mass));
+
+    let lin_num = m_eff
+        .saturating_mul(speed_q8)
+        .saturating_mul(STOKES_LINEAR_DRAG_1024)
+        .saturating_mul(phi_q16)
+        .saturating_mul(rho_mean);
+    let j_lin_q8 = div_round(lin_num, 1000 * 1024 * 65_536);
+    let quad_num = MORISON_CD_NUM
+        .saturating_mul(rho_mean)
+        .saturating_mul(a_wet_f2)
+        .saturating_mul(speed_q8)
+        .saturating_mul(speed_q8);
+    let j_quad_q8 = shr_round(quad_num, MORISON_QUAD_SHIFT);
+    let max_j_q8 = (85 * m_eff * speed_q8) / 100;
+    let j_drag_q8 = j_lin_q8.saturating_add(j_quad_q8).min(max_j_q8);
+
+    if j_drag_q8 > 0 {
+        for k in 0..3 {
+            let j_axis_q8 = shr_round(j_drag_q8 * i128::from(u_v[k]), Q30_SHIFT);
+            v_q8[k] -= div_round(j_axis_q8, i128::from(body.mass));
+            w_q24[k] -= shr_round(j_drag_q8 * i_rn[k], 56);
+        }
+    }
+}
+
+/// Applies gravity, sub-octant Archimedes buoyancy at `C_b`, face-projected linear + quadratic
+/// Morison drag (`<= 0.85 * M_eff * |v_cb|`), submerged rotational damping and non-authoritative
+/// [`WaterImpulse`] emission for one awake body.
+pub(crate) fn step_body_hydro(
+    world: &World,
+    body: &mut RigidBody,
+    state: &mut HydroBodyState,
+    settings: &SolverSettings,
+    impulses: &mut Vec<WaterImpulse>,
+) {
+    if body.boxes.is_empty() || body.mass <= 0 || body.inv_mass <= 0 {
+        apply_gravity_and_damping(body, settings);
+        return;
+    }
+
+    let sub = integrate_sub_octants(world, body);
+    if sub.v_sub_f3 <= 0 || sub.m_disp_f3 <= 0 || sub.v_total_f3 <= 0 {
+        if state.prev_sub_vol > 0 {
+            let dv = -state.prev_sub_vol;
+            if dv.abs() >= MIN_SPLASH_DV_F3 {
+                push_water_impulse(
+                    impulses,
+                    WaterImpulse {
+                        body_id: body.id,
+                        pos_xy: [body.pos.0[0], body.pos.0[1]],
+                        z_surf: state.last_z_surf,
+                        radius: state.last_radius.max(FIXED_ONE / 2),
+                        dv_sub: dv,
+                        vel_xy: [body.lin_vel.0[0], body.lin_vel.0[1]],
+                    },
+                );
+            }
+        }
+        *state = HydroBodyState {
+            hydro_calm: true,
+            ..HydroBodyState::default()
+        };
+        apply_gravity_and_damping(body, settings);
+        return;
+    }
+
+    let mut v_q8 = [0i128; 3];
+    let mut w_q24 = [0i128; 3];
+    for k in 0..3 {
+        v_q8[k] = (i128::from(body.lin_vel.0[k]) << SUB_SHIFT) + i128::from(state.lin_rem_q8[k]);
+        w_q24[k] = (i128::from(body.ang_vel[k]) << SUB_SHIFT) + i128::from(state.ang_rem_q8[k]);
+    }
+
+    let b_mass_f3 = i128::from(body.mass) << 24;
+    let g_q8 = i128::from(settings.gravity) << SUB_SHIFT;
+    let net_z_q8 = div_round((b_mass_f3 - sub.m_disp_f3) * g_q8, b_mass_f3);
+    v_q8[2] += net_z_q8;
+
+    let r_cb = [
+        shr_round(div_round(sub.moment_x_q30, sub.m_disp_f3), Q30_SHIFT) as i64,
+        shr_round(div_round(sub.moment_y_q30, sub.m_disp_f3), Q30_SHIFT) as i64,
+        div_round(sub.moment_z_f3, sub.m_disp_f3) as i64,
+    ];
+    let inv_i_world = world_inv_inertia(&body.rot_mat, &body.inv_inertia_local);
+    let f_bz = shr_round(sub.m_disp_f3 * (-i128::from(settings.gravity)), 24);
+    let tau_buoy = [i128::from(r_cb[1]) * f_bz, -i128::from(r_cb[0]) * f_bz, 0];
+    let dw_buoy_q24 = tensor_mul_vec(&inv_i_world, tau_buoy).map(|c| shr_round(c, 48));
+    for k in 0..3 {
+        w_q24[k] += dw_buoy_q24[k];
+    }
+
+    let phi_q16 = div_round(sub.v_sub_f3 << 16, sub.v_total_f3).clamp(0, 65_536);
+    let rho_mean = div_round(sub.m_disp_f3, sub.v_sub_f3).max(1);
+    apply_morison_drag(
+        body,
+        &inv_i_world,
+        r_cb,
+        phi_q16,
+        rho_mean,
+        &mut v_q8,
+        &mut w_q24,
+    );
+
+    let dry_q16 = 65_536 - phi_q16;
+    let air_lin_drop_1024 = shr_round(dry_q16 * i128::from(settings.linear_damping), 16);
+    let lin_keep_1024 = (1024 - air_lin_drop_1024).clamp(0, 1024);
+
+    let air_ang_drop_1024 = shr_round(dry_q16 * i128::from(settings.angular_damping), 16);
+    let sub_ang_lin_1024 = shr_round(phi_q16 * SUBMERGED_ANG_DAMP_1024, 16);
+    let r_vox = (i128::from(body.bound_radius) / i128::from(FIXED_ONE)).clamp(1, 16);
+    let max_lin_q8 = i128::from(settings.max_linear_speed) << SUB_SHIFT;
+    let max_ang_q24 = i128::from(settings.max_angular_speed) << SUB_SHIFT;
+
+    for k in 0..3 {
+        v_q8[k] = ((v_q8[k] * lin_keep_1024) / 1024).clamp(-max_lin_q8, max_lin_q8);
+        let quad_ang_1024 = shr_round(phi_q16 * r_vox * (w_q24[k].abs() >> 14), 16);
+        let total_ang_drop = (air_ang_drop_1024 + sub_ang_lin_1024 + quad_ang_1024).clamp(0, 850);
+        let ang_keep_1024 = 1024 - total_ang_drop;
+        w_q24[k] = ((w_q24[k] * ang_keep_1024) / 1024).clamp(-max_ang_q24, max_ang_q24);
+
+        let lv = shr_round(v_q8[k], SUB_SHIFT) as i64;
+        body.lin_vel.0[k] = lv.clamp(-settings.max_linear_speed, settings.max_linear_speed);
+        state.lin_rem_q8[k] =
+            (v_q8[k] - (i128::from(body.lin_vel.0[k]) << SUB_SHIFT)).clamp(-255, 255) as i16;
+
+        let av = shr_round(w_q24[k], SUB_SHIFT) as i64;
+        body.ang_vel[k] = av.clamp(
+            -i64::from(settings.max_angular_speed),
+            i64::from(settings.max_angular_speed),
+        ) as i32;
+        state.ang_rem_q8[k] =
+            (w_q24[k] - (i128::from(body.ang_vel[k]) << SUB_SHIFT)).clamp(-255, 255) as i16;
+    }
+
+    state.pre_solve_lin = body.lin_vel.0;
+    state.pre_solve_ang = body.ang_vel;
+    state.in_liquid = true;
+    let max_dw_q24 = dw_buoy_q24[0]
+        .abs()
+        .max(dw_buoy_q24[1].abs())
+        .max(dw_buoy_q24[2].abs());
+    state.hydro_calm =
+        net_z_q8.abs() <= HYDRO_CALM_LIN_ACCEL_Q8 && max_dw_q24 <= HYDRO_CALM_ANG_ACCEL_Q24;
+
+    if state.hydro_calm
+        && body
+            .lin_vel
+            .0
+            .iter()
+            .all(|&v| v.abs() <= settings.sleep_linear_threshold)
+        && body
+            .ang_vel
+            .iter()
+            .all(|&w| w.abs() <= settings.sleep_angular_threshold)
+        && body
+            .ang_vel
+            .iter()
+            .all(|&w| i64::from(w.abs()) <= ANG_ONE / 256)
+        && net_z_q8.abs() <= HYDRO_CALM_LIN_ACCEL_Q8 / 2
+        && body.lin_vel.0[2].abs() <= 1
+    {
+        state.lin_rem_q8[2] = 0;
+    }
+
+    let (alo, ahi) = body.world_aabb();
+    let radius = (((ahi[0] - alo[0]) + (ahi[1] - alo[1])) / 4).max(FIXED_ONE / 2);
+    let sub_i64 = sub.v_sub_f3.min(i128::from(i64::MAX)) as i64;
+    let dv_sub = sub_i64.saturating_sub(state.prev_sub_vol);
+    let straddles_surface =
+        sub.v_sub_f3 < sub.v_total_f3 || state.prev_sub_vol == 0 || sub.surf_z_max.is_some();
+    if let Some(zs) = sub.surf_z_max {
+        state.last_z_surf = zs;
+    } else if state.last_z_surf == 0 {
+        state.last_z_surf = ahi[2];
+    }
+    state.last_radius = radius;
+    state.prev_sub_vol = sub_i64;
+
+    let wake_l1 = body.lin_vel.0[0]
+        .abs()
+        .saturating_add(body.lin_vel.0[1].abs());
+    if straddles_surface && (dv_sub.abs() >= MIN_SPLASH_DV_F3 || wake_l1 >= MIN_WAKE_SPEED_L1) {
+        push_water_impulse(
+            impulses,
+            WaterImpulse {
+                body_id: body.id,
+                pos_xy: [body.pos.0[0] + r_cb[0], body.pos.0[1] + r_cb[1]],
+                z_surf: state.last_z_surf,
+                radius,
+                dv_sub,
+                vel_xy: [body.lin_vel.0[0], body.lin_vel.0[1]],
+            },
+        );
+    }
+}
+
+#[inline]
+fn push_water_impulse(buf: &mut Vec<WaterImpulse>, imp: WaterImpulse) {
+    if buf.len() >= MAX_BUFFERED_WATER_IMPULSES {
+        buf.remove(0);
+    }
+    buf.push(imp);
+}

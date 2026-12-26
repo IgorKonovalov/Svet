@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 
 use crate::BodyId;
 use crate::broadphase::{BROADPHASE_MARGIN, aabb_overlaps};
+use crate::hydro::HydroBodyState;
 use crate::manifold::Manifold;
 use crate::solver::{RigidBody, SolverSettings, is_body_calm};
 
@@ -13,6 +14,7 @@ pub(crate) struct IslandScratch {
     parent: Vec<usize>,
     island_min_ticks: Vec<u16>,
     island_has_awake: Vec<bool>,
+    has_world_support: Vec<bool>,
     pub(crate) newly_slept: Vec<BodyId>,
 }
 
@@ -24,6 +26,8 @@ impl IslandScratch {
         self.island_min_ticks.resize(n, u16::MAX);
         self.island_has_awake.clear();
         self.island_has_awake.resize(n, false);
+        self.has_world_support.clear();
+        self.has_world_support.resize(n, false);
     }
 
     fn find(&mut self, mut x: usize) -> usize {
@@ -49,12 +53,14 @@ impl IslandScratch {
 /// them via cached AABBs (so carving a floor under a stack wakes the entire stack immediately).
 pub(crate) fn wake_connected_aabbs(
     bodies: &mut [RigidBody],
+    hydro: &mut [HydroBodyState],
     aabbs: &[([i64; 3], [i64; 3])],
     seeds: &[usize],
 ) {
     let mut queue: VecDeque<usize> = seeds.iter().copied().collect();
     for &i in seeds {
         bodies[i].wake();
+        hydro[i].on_wake();
     }
     while let Some(i) = queue.pop_front() {
         let (ilo, ihi) = aabbs[i];
@@ -65,6 +71,7 @@ pub(crate) fn wake_connected_aabbs(
             let (jlo, jhi) = aabbs[j];
             if aabb_overlaps(ilo, ihi, jlo, jhi, BROADPHASE_MARGIN) {
                 bodies[j].wake();
+                hydro[j].on_wake();
                 queue.push_back(j);
             }
         }
@@ -74,8 +81,10 @@ pub(crate) fn wake_connected_aabbs(
 /// Evaluates connected awake islands across `active` bodies (`active_pairs` indexes `0..active.len()`),
 /// puts any island whose every body has been calm for at least `settings.sleep_ticks` to sleep,
 /// and writes newly-slept body ids in ascending `BodyId` order into `newly_slept`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn evaluate_islands_active(
     bodies: &mut [RigidBody],
+    hydro: &mut [HydroBodyState],
     aabbs: &mut [([i64; 3], [i64; 3])],
     active: &[usize],
     manifolds: &[Manifold],
@@ -90,29 +99,43 @@ pub(crate) fn evaluate_islands_active(
     }
     scratch.reset(n);
 
-    // Update each awake body's individual calm counter first.
-    for &bi in active {
-        let b = &mut bodies[bi];
-        if b.sleeping {
-            continue;
-        }
-        if is_body_calm(b, settings) {
-            b.sleep_ticks = b.sleep_ticks.saturating_add(1);
-        } else {
-            b.sleep_ticks = 0;
-        }
-    }
-
-    // Union awake bodies connected by active body-body manifolds.
+    // Union awake bodies connected by active body-body manifolds and note world contact support.
     for (m, &(slot_a, slot_b)) in manifolds.iter().zip(active_pairs.iter()) {
         if m.len == 0 {
             continue;
         }
-        if let Some(sa) = slot_a
-            && !bodies[active[sa]].sleeping
-            && !bodies[active[slot_b]].sleeping
-        {
-            scratch.union(sa, slot_b);
+        if let Some(sa) = slot_a {
+            if !bodies[active[sa]].sleeping && !bodies[active[slot_b]].sleeping {
+                scratch.union(sa, slot_b);
+            }
+        } else {
+            scratch.has_world_support[slot_b] = true;
+        }
+    }
+
+    // Propagate world support across connected islands so a stack of sunken boulders resting on
+    // the solid lakebed can sleep even though F_b != M g on individual boulders, while free-floating
+    // islands require hydrostatic force and metacentric torque balance (`hydro_calm`).
+    for s in 0..n {
+        if scratch.has_world_support[s] {
+            let r = scratch.find(s);
+            scratch.has_world_support[r] = true;
+        }
+    }
+
+    // Update each awake body's individual calm counter.
+    for (s, &bi) in active.iter().enumerate() {
+        let r = scratch.find(s);
+        let world_supported = scratch.has_world_support[r];
+        let b = &mut bodies[bi];
+        if b.sleeping {
+            continue;
+        }
+        let hydro_ok = !hydro[bi].in_liquid || hydro[bi].hydro_calm || world_supported;
+        if hydro_ok && is_body_calm(b, settings) {
+            b.sleep_ticks = b.sleep_ticks.saturating_add(1);
+        } else {
+            b.sleep_ticks = 0;
         }
     }
 
@@ -138,6 +161,7 @@ pub(crate) fn evaluate_islands_active(
             bodies[bi].sleeping = true;
             bodies[bi].lin_vel = svet_world::Fixed3([0; 3]);
             bodies[bi].ang_vel = [0; 3];
+            hydro[bi].on_sleep();
             aabbs[bi] = bodies[bi].world_aabb();
             scratch.newly_slept.push(bodies[bi].id);
         }
