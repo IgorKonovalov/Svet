@@ -30,12 +30,15 @@ material rubble
 # sapphire, the west veins the showcase ore, the east veins amethyst, the chasm ember.
 material crystal
   albedo 0.35 0.75 0.85
+  roughness 0.16
   emission 0.14 0.64 0.8
 material amethyst
   albedo 0.45 0.25 0.6
+  roughness 0.16
   emission 0.3 0.1 0.55
 material ember
   albedo 0.6 0.22 0.1
+  roughness 0.55
   emission 1.0 0.12 0.03
 
 # The outdoor hills (--source outdoor).
@@ -54,18 +57,24 @@ material showcase rock
   albedo 0.74 0.66 0.6
 material showcase ore
   albedo 0.72 0.45 0.2
+  roughness 0.3
+  metallic 0.75
   emission 4.8 2.7 1.05
 material jade
   albedo 0.3 0.8 0.42
+  roughness 0.16
   emission 0.18 0.85 0.3
 material citrine
   albedo 0.85 0.75 0.3
+  roughness 0.16
   emission 0.75 0.6 0.12
 material rose
   albedo 0.8 0.3 0.6
+  roughness 0.16
   emission 0.85 0.14 0.5
 material sapphire
   albedo 0.25 0.35 0.85
+  roughness 0.16
   emission 0.12 0.28 1.0
 
 # The outdoor hills' other leaf rows; each tree variant takes one of the three by hash.

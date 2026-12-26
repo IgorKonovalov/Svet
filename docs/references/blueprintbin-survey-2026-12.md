@@ -14,7 +14,7 @@ Cross-linked domain notes also added to [`voxel-optimizations.md`](voxel-optimiz
 
 ## 1. Glossy reflection denoising and lighting-change detection
 
-Informs [Plan 0173](../plans/0173-opaque-metallic-and-ggx-specular-shading.md)
+Informs [Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md)
 ([ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))
 and future reactive denoiser/upscaler masks ([`../backlog/look-and-light.md`](../backlog/look-and-light.md)).
 

@@ -2462,3 +2462,28 @@ indicative; [`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
   `< 0.10 ms` met), `egui GPU pass` p50 `0.091` / `0.057 ms` (`+0.016 ms` mean vs idle, `+0.021 ms`
   incl. `gpu:thumb` `< +0.3 ms` met). Post-window upgrade (`c2e4c7ea`) shrank the GPU staging tap
   from `320x180` (`230.4 KiB`/frame) to `256x144` (`147.5 KiB`/frame, `-36%` staging bandwidth).
+
+## Opaque metallic and GGX specular shading ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), 2026-12-25)
+
+2-pair interleaved ABBA on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1920x1080` output / `960x540` internal, 120 frames +
+30-frame P0 warmup, exclusive perf lock, 1-minute load `2.12–77.87` loaded: indicative, base
+`abacd067` vs Phase 3 tip `497c8bc6`; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):
+
+| scene | profile | base GPU (ms) | tip GPU (ms) | dGPU (ms) | dLight (ms) | dComp (ms) | tip Lighting (ms) | tip Post (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `castle crossing` | Floor | 7.053 | 6.428 | -0.625 | -0.119 | -0.069 | **2.367** (met) | **2.043** (met) |
+| `castle crossing` | Rich | 7.213 | 7.824 | +0.611 | +0.339 | +0.033 | 2.764 | 2.205 |
+| `castle nave` | Floor | 7.204 | 6.847 | -0.357 | -0.032 | -0.029 | **2.030** (met) | **1.893** (met) |
+| `castle nave` | Rich | 7.758 | 7.777 | +0.019 | +0.027 | +0.007 | 2.101 | 1.958 |
+| `castle approach` | Floor | 9.491 | 9.520 | +0.030 | +0.047 | -0.002 | **3.250** (met) | 3.180 (`-0.002` vs base) |
+| `castle approach` | Rich | 10.033 | 10.110 | +0.077 | +0.070 | +0.009 | 3.233 | 3.180 |
+| `showcase hall` | Floor | 3.227 | 3.350 | +0.123 | +0.012 | +0.009 | **0.697** (met) | **1.569** (met) |
+| `showcase hall` | Rich | 3.321 | 3.375 | +0.053 | +0.066 | +0.002 | 0.736 | 1.649 |
+
+`Floor` `Lighting` holds `<= 4.0 ms` across every scene (`0.697–3.250 ms`), `Floor` `Post` delta
+from `spec_in` + key GGX is `-0.069..+0.009 ms` (met on `crossing` `2.043 ms`, `nave` `1.893 ms`,
+`hall` `1.569 ms`; `approach` `3.180 ms` is `-0.002 ms` vs pre-plan `abacd067`), and `Rich` glossy
+reflection march adds `+0.019..+0.611 ms` GPU (`+0.027..+0.339 ms` light pass on metal/floor-heavy
+`crossing`), keeping Rich forms (`Rich - Floor = +0.025..+1.396 ms`) well inside §2's `6.0 ms`
+budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.

@@ -4,7 +4,7 @@
 //! An entry's row is [`palette_row`]: the colour decoded from sRGB to linear albedo, and the
 //! entry's `MATL` mapped onto the row's fields. `_glass` and `_media` are `TRANSLUCENT` at
 //! opacity `1 - trans`; `_emit` emits `albedo * emit * 10^flux * k`, `k` the loader's emission
-//! factor; `_metal` sets the roughness. The row's name carries the colour and the material, so
+//! factor; `_metal` sets `metallic` to `1.0` and the roughness. The row's name carries the colour and the material, so
 //! two entries that read the same share one row, and an application that resolved a file
 //! before `World::generate` finds the rows again by name ([`resolve_existing`]) once the table
 //! is fixed.
@@ -53,6 +53,7 @@ pub fn palette_row(file: &VoxFile, index: u8, k: f32) -> Material {
             };
             name += &format!(" metal {rough:?}");
             m.roughness = rough;
+            m.metallic = 1.0;
         }
         VoxMaterialKind::Glass { trans, rough } => {
             let trans = if trans.is_finite() {
