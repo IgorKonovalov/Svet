@@ -158,7 +158,7 @@ pub(super) struct SkyState {
     /// The aerial perspective ([`crate::RenderSettings::aerial`]).
     pub(super) aerial: bool,
     /// The brute-force hook's per-pixel target ([`Frame::set_aerial_brute_force`]).
-    brute: Option<wgpu::Texture>,
+    pub(super) brute: Option<wgpu::Texture>,
 }
 
 impl SkyState {
@@ -202,15 +202,6 @@ impl SkyState {
             (Some(b), _) => b,
             (None, Some(l)) => &l.aerial,
             (None, None) => &self.placeholder,
-        }
-    }
-
-    /// The texture the composite binds at 16: the quarter-res near shaft target, or the
-    /// placeholder.
-    pub(super) fn bound_shaft(&self) -> &wgpu::Texture {
-        match &self.luts {
-            Some(l) => &l.shaft,
-            None => &self.placeholder,
         }
     }
 
@@ -421,10 +412,11 @@ impl SkyState {
             if i < 2 && !rebuild {
                 continue;
             }
+            let w = sizes[i].map(|n| n.div_ceil(WORKGROUP));
             slot.push(Dispatch {
                 pipeline: &p.pipes[i],
                 groups: [Some(&groups[i]), None, None, None],
-                workgroups: sizes[i].map(|n| n.div_ceil(WORKGROUP)),
+                workgroups: [w[0], w[1], 1],
                 indirect: None,
             });
         }
@@ -565,7 +557,9 @@ impl Frame {
                         2,
                         [AERIAL_XY; 2].map(|n| n.div_ceil(WORKGROUP)),
                     ));
-                    if let Some(sl) = &self.sky.luts {
+                    if !self.froxel_active()
+                        && let Some(sl) = &self.sky.luts
+                    {
                         let s_pipe = self.pipes.pipeline(&self.device, self.shaft_pass());
                         let s_size = [sl.shaft.width(), sl.shaft.height()];
                         aerial.push(frame_pass(

@@ -3,12 +3,12 @@
 use super::ATROUS_ITERATIONS;
 
 /// One dispatch of a frame pass: its pipeline, the bind groups at indices 0 to 3, and the
-/// workgroups in x and y.
+/// workgroups in x, y and z.
 #[derive(Clone, Copy)]
 pub(crate) struct Dispatch<'a> {
     pub pipeline: &'a wgpu::ComputePipeline,
     pub groups: [Option<&'a wgpu::BindGroup>; 4],
-    pub workgroups: [u32; 2],
+    pub workgroups: [u32; 3],
     /// Dispatched with the workgroup counts this buffer holds at this byte offset instead.
     pub indirect: Option<(&'a wgpu::Buffer, u64)>,
 }
@@ -24,7 +24,9 @@ impl Dispatch<'_> {
         }
         match self.indirect {
             Some((args, offset)) => pass.dispatch_workgroups_indirect(args, offset),
-            None => pass.dispatch_workgroups(self.workgroups[0], self.workgroups[1], 1),
+            None => {
+                pass.dispatch_workgroups(self.workgroups[0], self.workgroups[1], self.workgroups[2])
+            }
         }
     }
 }

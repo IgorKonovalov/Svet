@@ -46,8 +46,9 @@
 //  15  texture_2d<f32>   aerial_in       the aerial-perspective volume (sky_aerial.wgsl;
 //                                        `aerial_at`), or under SKY_AERIAL_BRUTE each pixel's
 //                                        term at its hit
-//  16  texture_2d<f32>   shaft_in        quarter-res near 3D-shadowed volumetric shafts
-//                                        (sky_shaft in sky_aerial.wgsl, Plan 0155 Phase 3)
+//  16  texture_3d<f32>   froxel_in       world-meter 3D froxel participating-media volume
+//                                        (`froxel.wgsl`, ADR-0133; pre-exposed `L_in` in rgb,
+//                                        transmittance `T` in a)
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 //  18  texture_2d<f32>   spec_in         light-pass pre-exposed view-dependent GGX specular
 //                                        and reflection radiance (`shade.wgsl`, ADR-0128)
@@ -88,7 +89,7 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(13) var<uniform> sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(14) var<storage, read> marks: array<u32>;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
-@group(2) @binding(16) var shaft_in: texture_2d<f32>;
+@group(2) @binding(16) var froxel_in: texture_3d<f32>;
 @group(2) @binding(18) var spec_in: texture_2d<f32>;
 
 // A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..10 and
@@ -350,39 +351,88 @@ fn far_mist_sun_gate(r: Ray, rec: HitRecord, max_v: f32) -> f32 {
     return 1.0;
 }
 
-// Depth-aware 3x3 bilateral upsample of `shaft_in` (quarter-res near 3D-shadowed volumetric
-// shafts, Plan 0155 Phases 3 & 4c): returns unpacked `shaft_rgb * view_scale` using a separable
-// box-bilinear 3x3 tent (`[0.5*(1-f), 0.5, 0.5*f]`) that weights all four 2x2 ordered-dither
-// phases equally at every sub-pixel position while keeping foreground silhouettes leak-free.
-fn shaft_at(px: vec2<i32>, t_vox: f32) -> vec3<f32> {
-    let dim = vec2<i32>(textureDimensions(shaft_in));
-    let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
-    let p_shift = uv * vec2<f32>(dim) - 1.0;
-    let base = vec2<i32>(floor(p_shift));
-    let f = p_shift - vec2<f32>(base);
-    let wx = array<f32, 3>(0.5 * (1.0 - f.x), 0.5, 0.5 * f.x);
-    let wy = array<f32, 3>(0.5 * (1.0 - f.y), 0.5, 0.5 * f.y);
-    let t_ref = min(t_vox, shaft_max_vox());
-    var sum = vec3<f32>(0.0);
-    var w_sum = 0.0;
-    var fallback = vec3<f32>(0.0);
-    var fw_sum = 0.0;
-    for (var dy = 0; dy < 3; dy++) {
-        for (var dx = 0; dx < 3; dx++) {
-            let q = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), dim - vec2<i32>(1));
-            let s = textureLoad(shaft_in, q, 0);
-            let sp = wx[dx] * wy[dy];
-            let scale = min(t_ref / max(s.w, 1e-3), 1.0);
-            fallback += s.xyz * (sp * scale);
-            fw_sum += sp;
-            let dt = abs(s.w - t_ref) / max(14.0, 0.20 * max(t_ref, 1.0));
-            let w = sp * exp(-dt * dt);
-            sum += s.xyz * w;
-            w_sum += w;
+const FROXEL_NEAR_M: f32 = 0.5;
+const FROXEL_FAR_M: f32 = 96.0;
+const FROXEL_LOG_RATIO: f32 = 5.2574954;
+
+fn froxel_voxel_size_m() -> f32 {
+    return select(
+        select(0.10, sky.voxel_size, sky.voxel_size > 0.0),
+        params.voxel_size,
+        params.voxel_size > 0.0,
+    );
+}
+
+fn froxel_tap_z(q_xy: vec2<i32>, s: f32, dim_z: i32) -> vec4<f32> {
+    if (s <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    if (s <= 1.0) {
+        let first = textureLoad(froxel_in, vec3<i32>(q_xy, 0), 0);
+        return mix(vec4<f32>(0.0, 0.0, 0.0, 1.0), first, s);
+    }
+    let zf = min(s - 1.0, f32(dim_z - 1));
+    let z0 = min(i32(floor(zf)), dim_z - 1);
+    let z1 = min(z0 + 1, dim_z - 1);
+    let fz = zf - f32(z0);
+    let a = textureLoad(froxel_in, vec3<i32>(q_xy, z0), 0);
+    if (z1 == z0 || fz <= 0.0) {
+        return a;
+    }
+    let b = textureLoad(froxel_in, vec3<i32>(q_xy, z1), 0);
+    return mix(a, b, fz);
+}
+
+// World-meter 3D froxel participating-media lookup (`froxel_in`, ADR-0133): returns pre-exposed
+// `(L_in, T)` integrated over `[0.5 m, min(t_m, 96.0 m)]`, biasing solid surface hits one slice
+// toward the camera so background media never leaks forward across solid walls.
+fn froxel_at(px: vec2<i32>, t_m: f32, solid_hit: bool) -> vec4<f32> {
+    if ((params.lighting2 & LIGHTING2_FROXEL) == 0u || view_of(vec2<u32>(px)) != 0u) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    if (t_m <= FROXEL_NEAR_M) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let dim = vec3<i32>(textureDimensions(froxel_in));
+    if (dim.z <= 1) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let clamped_m = clamp(t_m, FROXEL_NEAR_M, FROXEL_FAR_M);
+    var s = log(clamped_m / FROXEL_NEAR_M) / FROXEL_LOG_RATIO * f32(dim.z);
+    if (solid_hit && t_m < FROXEL_FAR_M) {
+        s = max(s - 1.0, 0.0);
+    }
+    if (s <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let v = params.views[0];
+    let uv = clamp(
+        (vec2<f32>(px) + 0.5 - vec2<f32>(v.rect.xy)) / vec2<f32>(max(v.rect.zw, vec2<u32>(1u))),
+        vec2<f32>(0.0),
+        vec2<f32>(1.0),
+    );
+    let p = uv * vec2<f32>(f32(dim.x), f32(dim.y)) - 0.5;
+    let base = vec2<i32>(floor(p));
+    let f = p - vec2<f32>(base);
+    let hi = vec2<i32>(dim.x - 1, dim.y - 1);
+    var acc = vec4<f32>(0.0);
+    for (var dy = 0; dy < 2; dy++) {
+        let wy = select(1.0 - f.y, f.y, dy == 1);
+        for (var dx = 0; dx < 2; dx++) {
+            let wx = select(1.0 - f.x, f.x, dx == 1);
+            let q = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), hi);
+            acc += (wx * wy) * froxel_tap_z(q, s, dim.z);
         }
     }
-    let rgb = select(fallback / max(fw_sum, 1e-6), sum / w_sum, w_sum > 1e-4);
-    return rgb / SHAFT_PACK_SCALE;
+    return acc;
+}
+
+fn apply_froxel(px: vec2<i32>, t_m: f32, solid_hit: bool, c: vec3<f32>) -> vec3<f32> {
+    if ((params.lighting2 & LIGHTING2_FROXEL) == 0u) {
+        return c;
+    }
+    let fr = froxel_at(px, t_m, solid_hit);
+    return c * fr.a + fr.xyz;
 }
 
 // The foot of the hit's ramp in `hit_open_weight`: a hit whose sky share is at or under it
@@ -602,12 +652,11 @@ fn media_at(px: vec2<i32>, rec: HitRecord, r: Ray, c: vec3<f32>, ex: f32) -> vec
         t_ap = select(0.0, (h - sky.mist.z) / -r.d.z, sky.haze != 1.0 && r.d.z < 0.0 && h > sky.mist.z);
     }
     let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
-    let max_v = shaft_max_vox();
-    let shaft_active = !brute && (sky.flags & SKY_KEY) != 0u && (rec.found || (t_ap > 0.0 && r.d.z < 0.0));
-    var shaft = vec3<f32>(0.0);
-    if (shaft_active && t_ap > 0.0) {
-        shaft = shaft_at(px, select(max_v, rec.t, rec.found));
-    }
+    let froxel_on = !brute
+        && (params.lighting2 & LIGHTING2_FROXEL) != 0u
+        && (sky.flags & SKY_KEY) != 0u
+        && (rec.found || (t_ap > 0.0 && r.d.z < 0.0));
+    let near_vox = FROXEL_FAR_M / max(sky.voxel_size, 1e-4);
     // When either endpoint lies under cover (`hit_open < 1` or `cam_w < 1`), integrate the
     // wide-open outdoor air length along `0 .. rec.t` with fixed near steps and bisected
     // transitions (`wide_open_span`): closed rooms and narrow roof oculi read 0, multi-wall
@@ -622,7 +671,7 @@ fn media_at(px: vec2<i32>, rec: HitRecord, r: Ray, c: vec3<f32>, ex: f32) -> vec
             w = 1.0;
         }
     }
-    if (w <= 0.0 && all(shaft <= vec3<f32>(0.0))) {
+    if (w <= 0.0) {
         return c;
     }
     var o = c;
@@ -638,11 +687,11 @@ fn media_at(px: vec2<i32>, rec: HitRecord, r: Ray, c: vec3<f32>, ex: f32) -> vec
     if (w > 0.0 && t > 0.0 && sky.mist.x > 0.0) {
         let tr = mix(1.0, exp(-mist_depth(h, r.d.z, t)), w);
         let u = h - sky.mist.z + min(r.d.z * t, 0.0);
-        if (shaft_active) {
+        if (froxel_on) {
             o = o * tr + (1.0 - tr) * (sky_e[5].xyz / PI) * ex;
-            if (t > SHAFT_MAX_M) {
-                let tr_near = mix(1.0, exp(-mist_depth(h, r.d.z, SHAFT_MAX_M)), w);
-                let far_gate = far_mist_sun_gate(r, rec, max_v);
+            if (t > FROXEL_FAR_M) {
+                let tr_near = mix(1.0, exp(-mist_depth(h, r.d.z, FROXEL_FAR_M)), w);
+                let far_gate = far_mist_sun_gate(r, rec, near_vox);
                 if (far_gate > 0.0) {
                     o += max(tr_near - tr, 0.0) * mist_sun_only(sky.mist.z + max(u, 0.0), r.d) * (far_gate * ex);
                 }
@@ -651,16 +700,13 @@ fn media_at(px: vec2<i32>, rec: HitRecord, r: Ray, c: vec3<f32>, ex: f32) -> vec
             o = o * tr + (1.0 - tr) * mist_light(sky.mist.z + max(u, 0.0), r.d) * ex;
         }
     }
-    if (any(shaft > vec3<f32>(0.0))) {
-        o += shaft * (ex / sky.view_scale);
-    }
     return o;
 }
 
 // A miss under the horizon the far haze takes (HIT_HAZE, ADR-0116), seen along unit `d`: the
 // sky at the horizon on the pixel's azimuth, as far as the far limit (`Params::far_seam`'s w)
 // through the media there (`media`, the open air's weight), the aerial term read from the volume
-// at the pixel's own direction plus near shafts. Distance where the coarsest level has not yet arrived.
+// at the pixel's own direction. Distance where the coarsest level has not yet arrived.
 fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
     let d = r.d;
     let flat = vec2<f32>(d.x, d.y);
@@ -674,14 +720,11 @@ fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
     let t_m = params.far_seam.w * sky.voxel_size;
     var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
-    var shaft = vec3<f32>(0.0);
+    let froxel_on = !brute && (params.lighting2 & LIGHTING2_FROXEL) != 0u && (sky.flags & SKY_KEY) != 0u;
     if (brute) {
         ap = textureLoad(aerial_in, px, 0);
     } else if (t_m > 0.0) {
         ap = aerial_at(aerial_in, aerial_uv(d), t_m);
-        if ((sky.flags & SKY_KEY) != 0u) {
-            shaft = shaft_at(px, shaft_max_vox());
-        }
     }
     var out = sky_radiance(hz) * ex;
     if ((sky.flags & SKY_AERIAL) != 0u) {
@@ -690,18 +733,15 @@ fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
     if (sky.mist.x > 0.0) {
         let tr = exp(-mist_depth(h_m, d.z, t_m));
         let u = h_m - sky.mist.z + min(d.z * t_m, 0.0);
-        if (!brute && t_m > 0.0 && (sky.flags & SKY_KEY) != 0u) {
+        if (froxel_on && t_m > 0.0) {
             out = out * tr + (1.0 - tr) * (sky_e[5].xyz / PI) * ex;
-            if (t_m > SHAFT_MAX_M) {
-                let tr_near = exp(-mist_depth(h_m, d.z, SHAFT_MAX_M));
+            if (t_m > FROXEL_FAR_M) {
+                let tr_near = exp(-mist_depth(h_m, d.z, FROXEL_FAR_M));
                 out += max(tr_near - tr, 0.0) * mist_sun_only(sky.mist.z + max(u, 0.0), d) * ex;
             }
         } else {
             out = out * tr + (1.0 - tr) * mist_light(sky.mist.z + max(u, 0.0), d) * ex;
         }
-    }
-    if (any(shaft > vec3<f32>(0.0))) {
-        out += shaft * (ex / sky.view_scale);
     }
     return out;
 }
@@ -744,21 +784,37 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     }
     let is_liq = use_liquid && l_mul.a >= 0.0;
     let ray = pixel_ray(vec2<u32>(px));
+    let vox_m = froxel_voxel_size_m();
     var c = vec3<f32>(0.0);
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
-    } else if (!rec.found && !is_liq && (sky_on() || night_on())) {
-        let d = ray.d;
-        if (sky_on()
-            && ((hit_info.w & HIT_HAZE) != 0u || far.levels > 0u)
-            && d.z < 0.0) {
-            c = far_haze(px, ray, ex);
-        } else {
-            var sky_l = sky_radiance(d) + night_body_disc(d);
-            if (night_on()) {
-                sky_l += night_sky_at(vec2<u32>(px), d);
+    } else if (!rec.found && !is_liq) {
+        var t_miss_m = FROXEL_FAR_M;
+        if (sky_on() || night_on()) {
+            let d = ray.d;
+            if (sky_on()
+                && ((hit_info.w & HIT_HAZE) != 0u || far.levels > 0u)
+                && d.z < 0.0) {
+                c = far_haze(px, ray, ex);
+                t_miss_m = max(params.far_seam.w * vox_m, FROXEL_FAR_M);
+            } else {
+                var sky_l = sky_radiance(d) + night_body_disc(d);
+                if (night_on()) {
+                    sky_l += night_sky_at(vec2<u32>(px), d);
+                }
+                c = media_at(px, rec, ray, sky_l * ex, ex);
+                if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
+                    let h = sky_altitude(ray.o);
+                    t_miss_m = select(
+                        0.0,
+                        (h - sky.mist.z) / -d.z,
+                        sky_on() && sky.haze != 1.0 && d.z < 0.0 && h > sky.mist.z,
+                    );
+                }
             }
-            c = media_at(px, rec, ray, sky_l * ex, ex);
+        }
+        if (t_miss_m > FROXEL_NEAR_M) {
+            c = apply_froxel(px, t_miss_m, false, c);
         }
     }
     if (rec.found) {
@@ -803,6 +859,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         }
         if (!is_liq) {
             c = media_at(px, rec, ray, c, ex);
+            if ((params.flags & FLAG_CUTAWAY) == 0u) {
+                c = apply_froxel(px, rec.t * vox_m, true, c);
+            }
         }
         // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
         if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
@@ -820,6 +879,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         srec.t = t_s;
         srec.n = vec3<f32>(0.0, 0.0, 1.0);
         c = media_at(px, srec, ray, c, ex);
+        c = apply_froxel(px, t_s * vox_m, true, c);
     }
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);

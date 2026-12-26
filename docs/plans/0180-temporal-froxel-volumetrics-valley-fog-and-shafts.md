@@ -1,6 +1,6 @@
 # 0180: Temporal froxel volumetrics, valley fog and shafts
 
-> **Status:** approved, 2026-12-20
+> **Status:** in-progress, 2026-12-26
 > **Created:** 2026-12-20
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0133, ADR-0026, ADR-0030, ADR-0044, ADR-0055, ADR-0076, ADR-0090, ADR-0121, ADR-0122, ADR-0131, ADR-0136
@@ -129,13 +129,15 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | not started |
+| 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | done (split walk-free `froxel_integrate.wgsl`, `[u32; 3]` `Dispatch`, `sky_aerial` `96 m` handoff) |
 | 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | not started |
 | 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | not started |
 | 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | not started |
 | 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs | dev | not started |
 
 ### Notes
+
+- **Phase 1:** Split walk-free `froxel_depth` and `froxel_integrate` into `crates/svet-render/src/shaders/froxel_integrate.wgsl` (`&[COMMON_WGSL, FROXEL_INTEGRATE_WGSL]`) so only `froxel_scatter` (`froxel.wgsl`) compiles `walk.wgsl` + `sky_atmosphere.wgsl` (cuts 2 full `walk.wgsl` LLVM JIT builds; lavapipe `gpu_media` `6.80 s < 8 s`). Widened `Dispatch::workgroups` to `[u32; 3]`, aligned `sky_aerial.wgsl` near direct cutoff to `96 m` under `LIGHTING2_FROXEL`, and updated `check-surface.mjs` pins + `FRAME_PUB_FNS = 67`.
 
 ### Close triggers
 

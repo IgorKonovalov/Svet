@@ -139,7 +139,7 @@ fn aerial_step(
             w.z = f32(top) + 1.5;
         }
     }
-    let shaft_km = SHAFT_MAX_M * 0.001;
+    let froxel_near_km = 0.096;
     var sun_s = BodyScatter(vec3<f32>(0.0), vec3<f32>(0.0));
     if (any(sky.sun_e > vec3<f32>(0.0))) {
         sun_s = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p, rs, d, sky.sun_dir, sky.sun_e, m);
@@ -150,8 +150,10 @@ fn aerial_step(
     }
 
     var direct_share = 1.0;
-    if (!include_near_direct && (sky.flags & SKY_KEY) != 0u) {
-        direct_share = clamp((s1 - shaft_km) / max(dt, 1e-6), 0.0, 1.0);
+    if (!include_near_direct
+        && (params.lighting2 & LIGHTING2_FROXEL) != 0u
+        && (sky.flags & SKY_KEY) != 0u) {
+        direct_share = clamp((s1 - froxel_near_km) / max(dt, 1e-6), 0.0, 1.0);
     }
     let outdoors = select(0.0, 1.0, aerial_point_outdoors(w));
     var direct_vis = vec3<f32>(0.0);

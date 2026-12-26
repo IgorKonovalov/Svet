@@ -34,6 +34,7 @@ pub mod hud;
 mod layout_tests;
 mod light;
 pub mod loading;
+mod media;
 mod night;
 mod present;
 mod probes;
@@ -105,6 +106,7 @@ pub mod internals {
         UNIT_WORDS, bin_of, budget_for, class_code, exposed_emitters, payload_units, slot_units,
         slots_per_page,
     };
+    pub use crate::media::{froxel_slice, froxel_z_m};
     pub use crate::probes::{MAX_AGE, ProbeUniform, TestProbe, WINDOW_FRAMES};
 
     /// The light pass, compiled after the walk's modules and before `emissive.wgsl`.
@@ -144,6 +146,7 @@ pub use gpu_world::{
 };
 pub use hud::HudOverlay;
 pub use light::LightSettings;
+pub use media::{MAX_MEDIA_VOLUMES, MediaVolume, VolumetricQuality};
 pub use night::{
     BodyLook, MAX_SKY_BODIES, Night, NightTint, SkyBodiesFull, SkyBody, Star, StarBand,
     StarCatalog, StarParams, Tail, TailAxis, celestial_to_world, moon_phase_illuminance,

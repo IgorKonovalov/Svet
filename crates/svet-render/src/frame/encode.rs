@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 26] = [
+pub const FRAME_PASSES: [&str; 29] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -20,6 +20,9 @@ pub const FRAME_PASSES: [&str; 26] = [
     "far raster",
     "hit",
     "sky aerial",
+    "froxel depth",
+    "froxel scatter",
+    "froxel integrate",
     "light",
     "temporal",
     "atrous",
@@ -124,6 +127,22 @@ pub(super) fn frame_pass<'a>(
     bind: &'a wgpu::BindGroup,
     group: usize,
     workgroups: [u32; 2],
+) -> Dispatch<'a> {
+    frame_pass_3d(
+        world,
+        pipeline,
+        bind,
+        group,
+        [workgroups[0], workgroups[1], 1],
+    )
+}
+
+pub(super) fn frame_pass_3d<'a>(
+    world: &'a wgpu::BindGroup,
+    pipeline: &'a wgpu::ComputePipeline,
+    bind: &'a wgpu::BindGroup,
+    group: usize,
+    workgroups: [u32; 3],
 ) -> Dispatch<'a> {
     let mut groups = [Some(world), None, None, None];
     groups[group] = Some(bind);
@@ -385,7 +404,7 @@ impl Frame {
             self.state.look.view == ViewMode::Steps,
             timer.zip(raster).map(|(t, i)| (t, i as u32)),
         );
-        self.record(encoder, &uni, &binds, timer);
+        self.record(encoder, &uni, &binds, timer, keep);
     }
 
     fn fill_open_cam(&self, world: &GpuWorld, p: &mut Params) {
@@ -421,6 +440,14 @@ impl Frame {
             .state
             .lights
             .slots(params, self.state.lighting.lamp_bounce);
+        if !self.media.volumes.is_empty()
+            || now.count > 0
+            || (self.sky.sky.is_some() && self.sky.aerial && p.open_cam_0 < 0.95)
+        {
+            p.lighting2 |= LIGHTING2_FROXEL_SKY_MISS;
+        } else {
+            p.lighting2 &= !LIGHTING2_FROXEL_SKY_MISS;
+        }
         // The probe passes run in the shaded view outside the cutaway, with the
         // lamp's bounce on and a light flagged to bounce within the bounce reach of the volume
         // (or a preset volume, whose updates are off).
@@ -599,6 +626,7 @@ impl Frame {
         uni: &Uniforms<'_>,
         binds: &Binds<'_>,
         timer: Option<&PassTimer>,
+        keep: Keep,
     ) {
         let device = &self.device;
         let queue = &self.queue;
@@ -633,7 +661,7 @@ impl Frame {
             gather.push(Dispatch {
                 pipeline: self.pipes.pipeline(device, P_GATHER),
                 groups: [Some(world), None, Some(g), Some(b)],
-                workgroups: full,
+                workgroups: [full[0], full[1], 1],
                 indirect: None,
             });
             if updates > 0 {
@@ -664,6 +692,14 @@ impl Frame {
         } else {
             p.lighting2 &= !LIGHTING2_LIQUID;
         }
+        let froxel_binds = self.froxel_binds();
+        if froxel_binds.is_some() {
+            p.lighting2 |= LIGHTING2_FROXEL;
+        } else {
+            p.lighting2 &= !LIGHTING2_FROXEL;
+        }
+        let [froxel_depth, froxel_scatter, froxel_integrate] =
+            self.froxel_dispatches(world, froxel_binds.as_ref(), &p, keep);
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));
         let [fsr_head @ .., rcas, tone] = fsr_binds
             .as_ref()
@@ -702,6 +738,9 @@ impl Frame {
                 Dispatches::default(),
                 hit,
                 aerial,
+                froxel_depth,
+                froxel_scatter,
+                froxel_integrate,
                 light,
                 Dispatches::one(frame_pass(
                     world,

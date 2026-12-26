@@ -33,6 +33,7 @@ mod light_store;
 mod lights;
 mod liquid;
 mod marcher;
+mod media;
 mod night;
 mod output_binds;
 mod pass_specs;
@@ -61,6 +62,10 @@ pub use self::liquid::{LiquidParams, Wave};
 #[cfg(test)]
 pub(crate) use self::liquid::{LiquidUniform, LiquidWaveGpu};
 pub(crate) use self::marcher::*;
+#[cfg(test)]
+pub(crate) use self::media::FroxelUniform;
+use self::media::MediaState;
+pub(crate) use self::media::{FROXEL_INTEGRATE_WGSL, FROXEL_WGSL};
 pub(crate) use self::night::NIGHT_WGSL;
 use self::night::NightState;
 pub(crate) use self::pass_specs::*;
@@ -135,6 +140,8 @@ pub struct Frame {
     far_sun: far_sun::FarSun,
     /// Lazy optical liquid targets and dry-world placeholders (ADR-0029).
     liquid: LiquidState,
+    /// Local participating media emitters and 3D froxel targets (ADR-0133).
+    media: MediaState,
 }
 
 impl Frame {
@@ -220,6 +227,7 @@ impl Frame {
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
             liquid: LiquidState::new(device, queue),
+            media: MediaState::new(device, queue),
         }
     }
 
@@ -272,6 +280,7 @@ impl Frame {
         *self.history() = History::default();
         self.state.frame = 0;
         self.exposure.restore_initial(&self.queue);
+        self.media.restore_initial();
         self.reset_exposure();
     }
 
@@ -355,6 +364,7 @@ impl Frame {
         let h = self.history();
         h.valid = false;
         h.encoded = false;
+        self.media.reset_temporal();
     }
 
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
@@ -562,7 +572,9 @@ impl Frame {
     /// frame that uses it.
     pub fn prepare_entities(&self) {
         let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
-        self.pipes.prepare_entities(&self.device, rich);
+        let froxels = self.media.quality != crate::media::VolumetricQuality::Off
+            && (rich || self.sky.aerial || !self.media.volumes.is_empty());
+        self.pipes.prepare_entities(&self.device, rich, froxels);
     }
 
     /// The threads the frame's start-up pipelines are created on, its plan's clamped to 1 to 8
@@ -648,6 +660,7 @@ impl Frame {
             + self.sky.bytes()
             + self.night.bytes()
             + self.liquid.bytes()
+            + self.media.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {

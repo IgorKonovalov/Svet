@@ -246,6 +246,11 @@ pub struct RenderSettings {
     /// `Portable` uses `Sky`, `Floor`/`Performance`/`High` use `CoarseTrace`, and `Rich` uses
     /// `FullTrace`.
     pub water_reflection: WaterReflection,
+    /// Quality tier of the 3D froxel participating-media pipeline (ADR-0133); `Settle`.
+    /// `Portable` uses `Low` (`96 x 54 x 48`), `Floor`/`Performance`/`High` use `Medium`
+    /// (`128 x 72 x 64`), and `Rich` uses `High` (`192 x 108 x 64`). A bare [`crate::Frame`]
+    /// starts at `Off`.
+    pub volumetrics: VolumetricQuality,
 }
 
 impl Default for RenderSettings {
@@ -358,6 +363,7 @@ impl RenderSettings {
             bloom_strength: crate::frame::DEFAULT_BLOOM_STRENGTH,
             aerial: true,
             water_reflection: WaterReflection::CoarseTrace,
+            volumetrics: VolumetricQuality::Medium,
         };
         match p {
             Profile::Floor => floor,
@@ -372,6 +378,7 @@ impl RenderSettings {
                 s.output_hint = Some([1280, 720]);
                 s.bloom_levels = 0;
                 s.water_reflection = WaterReflection::Sky;
+                s.volumetrics = VolumetricQuality::Low;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -399,6 +406,7 @@ impl RenderSettings {
                 s.color.ao_ramp = true;
                 s.bloom_levels = 5;
                 s.water_reflection = WaterReflection::FullTrace;
+                s.volumetrics = VolumetricQuality::High;
                 s
             }
         }
@@ -473,6 +481,7 @@ impl RenderSettings {
         ("bloom_strength", Live),
         ("aerial", Live),
         ("water_reflection", Live),
+        ("volumetrics", Settle),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -505,6 +514,7 @@ impl RenderSettings {
         ("set_bloom_strength", &["bloom_strength"]),
         ("set_aerial", &["aerial"]),
         ("set_water_reflection", &["water_reflection"]),
+        ("set_volumetrics", &["volumetrics"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -553,6 +563,10 @@ impl RenderSettings {
         (
             "set_liquid",
             "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
+        ),
+        (
+            "set_media",
+            "a per-frame input: bounded local participating-media emitters (ADR-0133)",
         ),
         (
             "set_entity_mirror",
@@ -833,6 +847,11 @@ impl RenderSettings {
                 &mut s.water_reflection,
                 WaterReflection::CoarseTrace,
                 WaterReflection::Sky,
+            ),
+            "volumetrics" => other(
+                &mut s.volumetrics,
+                VolumetricQuality::Medium,
+                VolumetricQuality::Off,
             ),
             _ => return None,
         }

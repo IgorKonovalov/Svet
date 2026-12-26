@@ -6,12 +6,16 @@
 pub(crate) enum Io {
     /// A `texture_2d<f32>` read with `textureLoad`.
     Float,
+    /// A `texture_3d<f32>` read with `textureLoad`.
+    Float3d,
     /// A `texture_2d<u32>`.
     Uint,
     /// A `texture_2d_array<u32>`.
     UintArray,
-    /// A write-only storage texture of this format.
+    /// A write-only 2D storage texture of this format.
     Store(wgpu::TextureFormat),
+    /// A write-only 3D storage texture of this format.
+    Store3d(wgpu::TextureFormat),
     /// A uniform buffer.
     Uniform,
     /// A read-write storage buffer.
@@ -35,9 +39,11 @@ pub(crate) fn io_layout_at(
         .iter()
         .map(|&(b, k)| match k {
             Io::Float => sampled_texture(b, FLOAT),
+            Io::Float3d => sampled_texture_3d(b, FLOAT),
             Io::Uint => sampled_texture(b, UINT),
             Io::UintArray => sampled_texture_array(b, UINT),
             Io::Store(f) => storage_texture(b, f),
+            Io::Store3d(f) => storage_texture_3d(b, f),
             Io::Uniform | Io::Storage | Io::ReadStorage => wgpu::BindGroupLayoutEntry {
                 binding: b,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -279,6 +285,38 @@ pub(crate) fn sampled_texture_array(
         ty: wgpu::BindingType::Texture {
             sample_type,
             view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+pub(crate) fn storage_texture_3d(
+    binding: u32,
+    format: wgpu::TextureFormat,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::StorageTexture {
+            access: wgpu::StorageTextureAccess::WriteOnly,
+            format,
+            view_dimension: wgpu::TextureViewDimension::D3,
+        },
+        count: None,
+    }
+}
+
+pub(crate) fn sampled_texture_3d(
+    binding: u32,
+    sample_type: wgpu::TextureSampleType,
+) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D3,
             multisampled: false,
         },
         count: None,

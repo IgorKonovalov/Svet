@@ -781,6 +781,16 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| m.water_reflection = m.water_reflection.next(),
     },
     Toggle {
+        press: Press::Menu,
+        name: "volumetrics",
+        group: Group::Look,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| format!("volumetrics {}", m.volumetrics.name()),
+        flip: |m, _| m.volumetrics = m.volumetrics.next(),
+    },
+    Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",
         group: Group::Debug,

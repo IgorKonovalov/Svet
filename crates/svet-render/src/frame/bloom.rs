@@ -296,7 +296,7 @@ impl BloomBinds {
         let d = |pipe: usize, (g, workgroups): &'a (wgpu::BindGroup, [u32; 2])| Dispatch {
             pipeline: &bloom.pipes[pipe],
             groups: [Some(g), None, None, None],
-            workgroups: *workgroups,
+            workgroups: [workgroups[0], workgroups[1], 1],
             indirect: None,
         };
         let mut down = Dispatches::default();

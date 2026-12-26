@@ -40,6 +40,8 @@ impl PassSpec {
 }
 
 const F16: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
+const F16_3D: Io = Io::Store3d(wgpu::TextureFormat::Rgba16Float);
+const RG32: Io = Io::Store(wgpu::TextureFormat::Rg32Float);
 const W: Group = Group::World;
 const E: Group = Group::Empty;
 
@@ -66,6 +68,24 @@ pub(super) const P_LIGHT_RICH: usize = 19;
 pub(super) const P_LIGHT_RICH_BARE: usize = 20;
 pub(super) const P_LIGHT_RICH_ARMS: usize = 21;
 pub(super) const P_LIGHT_RICH_BARE_ARMS: usize = 22;
+pub(super) const P_FROXEL_DEPTH: usize = 23;
+pub(super) const P_FROXEL_SCATTER: usize = 24;
+pub(super) const P_FROXEL_INTEGRATE: usize = 25;
+
+/// Walk-free modules composed by `froxel_depth` and `froxel_integrate` (ADR-0133).
+const FROXEL_UTIL_MODULES: &[&str] = &[COMMON_WGSL, FROXEL_INTEGRATE_WGSL];
+
+/// Modules composed by `froxel_scatter` (`froxel.wgsl`, ADR-0133).
+const FROXEL_SCATTER_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    FROXEL_INTEGRATE_WGSL,
+    FROXEL_WGSL,
+];
 
 /// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
 /// Plan 0155 Phase 3).
@@ -115,7 +135,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 23] = [
+pub(crate) const PASSES: [PassSpec; 26] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -296,7 +316,7 @@ pub(crate) const PASSES: [PassSpec; 23] = [
                 Io::Uniform,
                 Io::ReadStorage,
                 Io::Float,
-                Io::Float,
+                Io::Float3d,
                 Io::ReadStorage,
                 Io::Float,
             ]),
@@ -489,6 +509,51 @@ pub(crate) const PASSES: [PassSpec; 23] = [
             ("GLOSSY_REFLECT", 1.0),
         ],
         groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        lazy: true,
+    },
+    // World-meter 3D froxel participating-media passes (`froxel_integrate.wgsl` + `froxel.wgsl`,
+    // ADR-0133, Plan 0180).
+    PassSpec {
+        label: "froxel depth",
+        modules: FROXEL_UTIL_MODULES,
+        entry: "froxel_depth",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[(0, Io::Float), (1, Io::Float), (2, RG32), (3, Io::Uniform)]),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "froxel scatter",
+        modules: FROXEL_SCATTER_MODULES,
+        entry: "froxel_scatter",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[
+                (3, Io::Uniform),
+                (4, Io::Uniform),
+                (5, Io::Float),
+                (6, Io::Float),
+                (7, Io::Float3d),
+                (8, F16_3D),
+            ]),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "froxel integrate",
+        modules: FROXEL_UTIL_MODULES,
+        entry: "froxel_integrate",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[(3, Io::Uniform), (9, Io::Float3d), (10, F16_3D)]),
+        ],
         lazy: true,
     },
 ];

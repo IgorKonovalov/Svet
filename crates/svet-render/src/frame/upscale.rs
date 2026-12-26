@@ -68,7 +68,7 @@ fn composite_hdr_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             Io::Uniform,
             Io::ReadStorage,
             Io::Float,
-            Io::Float,
+            Io::Float3d,
             Io::ReadStorage,
             Io::Float,
         ],
