@@ -52,6 +52,7 @@ impl Run {
         m.bloom.write_into(&mut s);
         s.aerial = m.aerial;
         s.water_reflection = m.water_reflection;
+        s.volumetrics = m.volumetrics;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
         s.fsr2.sharpness = m.upscaler.sharpen;
@@ -92,6 +93,7 @@ impl Run {
         (self.args.look.aerial, self.modes.aerial) = (to.aerial, to.aerial);
         (self.args.look.water_reflection, self.modes.water_reflection) =
             (to.water_reflection, to.water_reflection);
+        (self.args.look.volumetrics, self.modes.volumetrics) = (to.volumetrics, to.volumetrics);
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;

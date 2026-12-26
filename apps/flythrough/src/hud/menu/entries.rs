@@ -178,7 +178,7 @@ pub fn keys_text(args: &crate::cli::Args) -> String {
 /// The modes and run flags `args` start with, before the world: what `--keys` prints over.
 pub fn start_state(args: &crate::cli::Args) -> (Modes, RunView) {
     let m = args.start_modes(0.0);
-    let streaming = args.mode == crate::cli::RunMode::Cave;
+    let streaming = args.mode.streams();
     let v = RunView {
         walking: args.walk,
         audio: args

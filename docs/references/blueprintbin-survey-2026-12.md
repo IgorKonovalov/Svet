@@ -54,7 +54,7 @@ and future reactive denoiser/upscaler masks ([`../backlog/look-and-light.md`](..
 
 ## 2. Local participating media and volumetric fire plumes
 
-Informs [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and
+Informs [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and
 [Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md)
 ([ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)).
 
@@ -106,7 +106,7 @@ Informs [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-sha
 
 ## 3. Seeded organ-isolated trees, branch collars and coral crowns
 
-Informs [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md) and
+Informs [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md) and
 [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md).
 
 ### Salted per-organ RNG isolation (`SamG-Coder/hearth-and-levy`, `4f5f70ded263`, MIT)

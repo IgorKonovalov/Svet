@@ -261,6 +261,9 @@ impl Run {
                 self.modes.walkers.bodies.push_wave_impulse(wave);
             }
         }
+        // Streamed `GpuWorld::sync` slices the change feed (`pull_changes`), so while
+        // `unread_changes > 0` a stamped chunk may not have entered `mirror` pending yet.
+        let unread = self.hud.sync.0.unread_changes > 0;
         let Some(gfx) = self.gfx.as_mut() else {
             self.modes.walkers.bodies.wave_impulses.clear();
             return;
@@ -270,6 +273,9 @@ impl Run {
                 .push_wave_impulses(&self.modes.walkers.bodies.wave_impulses);
             self.modes.walkers.bodies.wave_impulses.clear();
         }
+        self.modes
+            .walkers
+            .retire_synced_stamps(|c| unread || gfx.mirror.is_pending(c));
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
@@ -315,6 +321,7 @@ impl Run {
             self.args.mode,
             castle_stone,
             self.args.profile,
+            self.fly.camera.position.to_array(),
             &mut gfx.frame,
             &mut gfx.tables,
         );
@@ -335,6 +342,7 @@ impl Run {
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;
             s.water_reflection = m.water_reflection;
+            s.volumetrics = m.volumetrics;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row and `--pre-roll-drain`'s closing line.

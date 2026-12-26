@@ -42,18 +42,18 @@ impl Fsr2Binds {
         fsr: &'a Fsr2,
         world: &'a wgpu::BindGroup,
     ) -> [Dispatches<'a>; FSR2_PASSES.len()] {
-        let fsr_pass = |p: &'a Pass, b: &'a wgpu::BindGroup, workgroups| {
+        let fsr_pass = |p: &'a Pass, b: &'a wgpu::BindGroup, workgroups: [u32; 2]| {
             Dispatches::one(Dispatch {
                 pipeline: &p.pipeline,
                 groups: [Some(&self.cb), Some(b), None, None],
-                workgroups,
+                workgroups: [workgroups[0], workgroups[1], 1],
                 indirect: None,
             })
         };
         let tone = Dispatches::one(Dispatch {
             pipeline: &fsr.tone.pipeline,
             groups: [Some(world), None, Some(&self.tone), None],
-            workgroups: self.display_groups,
+            workgroups: [self.display_groups[0], self.display_groups[1], 1],
             indirect: None,
         });
         let record = |passes: &[Dispatches<'a>; FSR2_PASSES.len()]| {
@@ -84,7 +84,7 @@ impl Fsr2Binds {
             Dispatches::one(Dispatch {
                 pipeline: &fsr.input.pipeline,
                 groups: [Some(world), None, Some(&self.input), None],
-                workgroups: self.render_groups,
+                workgroups: [self.render_groups[0], self.render_groups[1], 1],
                 indirect: None,
             }),
             fsr_pass(&fsr.spd_mips, &self.spd_mips, self.spd_groups),

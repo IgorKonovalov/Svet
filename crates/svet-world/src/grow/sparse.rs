@@ -6,7 +6,6 @@
 use crate::material::{AIR, MaterialId};
 use crate::prefab::{PREFAB_BRICK_EDGE, Prefab};
 
-const E: i32 = PREFAB_BRICK_EDGE as i32;
 const NONE: u32 = u32::MAX;
 
 /// One touched brick: 512 materials, x fastest, and a write bit per voxel.
@@ -42,24 +41,22 @@ impl SparseBricks {
     /// The brick's slot in `index` and the voxel's cell in it, or `None` outside the grid.
     #[inline]
     fn locate(&self, v: [i32; 3]) -> Option<(usize, usize)> {
-        let mut b = [0usize; 3];
-        let mut c = 0usize;
-        let mut stride = 1usize;
-        for k in 0..3 {
-            let d = v[k] - self.lo[k];
-            if d < 0 {
-                return None;
-            }
-            let bk = (d / E) as u32;
-            if bk >= self.grid[k] {
-                return None;
-            }
-            b[k] = bk as usize;
-            c += (d % E) as usize * stride;
-            stride *= E as usize;
+        let dx = v[0] - self.lo[0];
+        let dy = v[1] - self.lo[1];
+        let dz = v[2] - self.lo[2];
+        if (dx | dy | dz) < 0 {
+            return None;
         }
-        let g = self.grid.map(|v| v as usize);
-        Some((b[0] + g[0] * (b[1] + g[1] * b[2]), c))
+        let (dx, dy, dz) = (dx as u32, dy as u32, dz as u32);
+        let (bx, by, bz) = (dx >> 3, dy >> 3, dz >> 3);
+        if bx >= self.grid[0] || by >= self.grid[1] || bz >= self.grid[2] {
+            return None;
+        }
+        let gx = self.grid[0] as usize;
+        let gy = self.grid[1] as usize;
+        let slot = bx as usize + gx * (by as usize + gy * bz as usize);
+        let c = (dx & 7) as usize + (((dy & 7) as usize) << 3) + (((dz & 7) as usize) << 6);
+        Some((slot, c))
     }
 
     /// Writes `m` at voxel `v`; a voxel outside the box is dropped.
@@ -94,18 +91,15 @@ impl SparseBricks {
 
     /// Whether any brick meeting the inclusive voxel box `a..=b` was written.
     fn touched(&self, a: [i32; 3], b: [i32; 3]) -> bool {
-        let lo = [0, 1, 2].map(|k| ((a[k] - self.lo[k]).max(0) / E) as u32);
-        let hi = [0, 1, 2].map(|k| {
+        let mut hi = [0u32; 3];
+        for k in 0..3 {
             let d = b[k] - self.lo[k];
             if d < 0 {
-                None
-            } else {
-                Some(((d / E) as u32).min(self.grid[k] - 1))
+                return false;
             }
-        });
-        let Some(hi) = hi.into_iter().collect::<Option<Vec<_>>>() else {
-            return false;
-        };
+            hi[k] = ((d as u32) >> 3).min(self.grid[k] - 1);
+        }
+        let lo = [0, 1, 2].map(|k| ((a[k] - self.lo[k]).max(0) as u32) >> 3);
         let g = self.grid.map(|v| v as usize);
         for z in lo[2]..=hi[2] {
             for y in lo[1]..=hi[1] {
@@ -124,6 +118,37 @@ impl SparseBricks {
     /// `from + l`. A prefab brick that meets no written brick is one unwritten word, no voxel
     /// visited.
     pub fn prefab(&self, from: [i32; 3], size: [u32; 3]) -> Prefab {
+        if from == self.lo {
+            let g = self.grid;
+            let gx = g[0] as usize;
+            let gy = g[1] as usize;
+            return Prefab::build(
+                size,
+                |b, _, _| {
+                    if b[0] >= g[0] || b[1] >= g[1] || b[2] >= g[2] {
+                        return Some((AIR, false));
+                    }
+                    let s = b[0] as usize + gx * (b[1] as usize + gy * b[2] as usize);
+                    (self.index[s] == NONE).then_some((AIR, false))
+                },
+                |l| {
+                    let (bx, by, bz) = (l[0] >> 3, l[1] >> 3, l[2] >> 3);
+                    if bx >= g[0] || by >= g[1] || bz >= g[2] {
+                        return None;
+                    }
+                    let s = bx as usize + gx * (by as usize + gy * bz as usize);
+                    let i = self.index[s];
+                    if i == NONE {
+                        return None;
+                    }
+                    let c = (l[0] & 7) as usize
+                        + (((l[1] & 7) as usize) << 3)
+                        + (((l[2] & 7) as usize) << 6);
+                    let t = &self.bricks[i as usize];
+                    (t.mask[c >> 6] >> (c & 63) & 1 != 0).then_some(t.voxels[c])
+                },
+            );
+        }
         Prefab::build(
             size,
             |_, lo, hi| {

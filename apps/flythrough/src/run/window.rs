@@ -129,6 +129,10 @@ impl Run {
             out.push_str(", source ");
             out.push_str(source);
         }
+        if self.args.look.volumetrics_given {
+            out.push_str(", volumetrics ");
+            out.push_str(self.modes.volumetrics.name());
+        }
         out.push_str("  ");
         out.push_str(super::hud_feed::KEYS_BANNER);
     }

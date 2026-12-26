@@ -11,18 +11,20 @@ use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::{Vec2, Vec3};
 use svet_render::{Camera, WaveImpulse, settings::LookSettings};
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
-use svet_world::{AIR, FIXED_ONE, Fixed3, VoxelCoord, World};
+use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, World};
 
 /// Radians of turn per unit of relative mouse motion.
 const LOOK_PER_COUNT: f32 = 0.0025;
 /// Pitch stays inside this many radians of the horizon, so the basis never degenerates.
 const PITCH_LIMIT: f32 = 1.55;
-/// Flight speed in voxels per second (3 m/s), and the factor `Shift` multiplies it by.
+/// Flight speed in voxels per second (3 m/s), `Shift`'s boost factor, and `Shift+Ctrl`'s
+/// turbo factor (`96 m/s` at `1.0x` scale).
 const SPEED: f32 = 30.0;
 const BOOST: f32 = 4.0;
-/// Bounds and per-wheel-step factor for editor RMB-hold scroll speed adjustment (ADR-0124).
+const TURBO: f32 = 32.0;
+/// Bounds and per-wheel-step factor for RMB-hold scroll speed adjustment (ADR-0124).
 const MIN_SPEED_SCALE: f32 = 0.1;
-const MAX_SPEED_SCALE: f32 = 10.0;
+const MAX_SPEED_SCALE: f32 = 40.0;
 const SPEED_WHEEL_STEP: f32 = 1.15;
 /// Voxels of camera pan per unit of relative mouse motion during middle-button drag.
 const PAN_PER_COUNT: f32 = 0.08;
@@ -63,13 +65,25 @@ impl Fly {
         self
     }
 
-    /// Current multiplicative fly speed scale (`1.0` default, clamped to `0.1..=10.0`).
-    #[cfg(test)]
+    /// Current multiplicative fly speed scale (`1.0` default, clamped to `0.1..=40.0`).
     pub fn speed_scale(&self) -> f32 {
         self.speed_scale
     }
 
-    /// Scales flight speed by `scroll_lines` of wheel motion, clamped to `0.1..=10.0`.
+    /// Physical flight speed in metres per second at the current scale (`3 m/s` base, `12 m/s`
+    /// with `Shift` at `1.0x`).
+    pub fn speed_mps(&self, boosted: bool) -> f32 {
+        let base = SPEED * World::DEFAULT_VOXEL_SIZE * self.speed_scale;
+        if boosted { base * BOOST } else { base }
+    }
+
+    /// Physical turbo flight speed (`Shift` + `Ctrl`) in metres per second at the current scale
+    /// (`96 m/s` at `1.0x`).
+    pub fn turbo_speed_mps(&self) -> f32 {
+        SPEED * World::DEFAULT_VOXEL_SIZE * self.speed_scale * TURBO
+    }
+
+    /// Scales flight speed by `scroll_lines` of wheel motion, clamped to `0.1..=40.0`.
     pub fn adjust_speed(&mut self, scroll_lines: f32) {
         if scroll_lines.is_finite() && scroll_lines != 0.0 {
             self.speed_scale = (self.speed_scale * SPEED_WHEEL_STEP.powf(scroll_lines))
@@ -81,8 +95,9 @@ impl Fly {
     /// held keys and the move stick: `W`/`S` or the stick's y along the view, `A`/`D` or its x
     /// sideways, `Space`/`C`, `E`/`Q` or `R1`/`L1` up and down in world z. Keys move at
     /// `SPEED * speed_scale`, the stick at that speed times its response; `Shift` held or `R3`
-    /// latched multiplies by [`BOOST`]. Holding RMB lets the scroll wheel scale flight speed;
-    /// holding MMB (without RMB) pans along the camera's right/up axes.
+    /// latched multiplies by [`BOOST`], and `Shift` + `Ctrl` held multiplies by [`TURBO`].
+    /// Holding RMB lets the scroll wheel scale flight speed; holding MMB (without RMB) pans
+    /// along the camera's right/up axes.
     #[cfg(test)]
     pub fn update(&mut self, input: &Input, dt: f32) {
         self.update_with_qe(input, dt, true);
@@ -92,6 +107,8 @@ impl Fly {
     /// `E` bound to placing the ghost.
     pub fn update_with_qe(&mut self, input: &Input, dt: f32, allow_qe: bool) {
         let rmb = input.button_held(MouseButton::Right);
+        let shift = input.held(KeyCode::ShiftLeft) || input.held(KeyCode::ShiftRight);
+        let ctrl = input.held(KeyCode::ControlLeft) || input.held(KeyCode::ControlRight);
         if rmb && input.scroll() != 0.0 {
             self.adjust_speed(input.scroll());
         }
@@ -124,7 +141,9 @@ impl Fly {
             + right * move_axis(input, KeyCode::KeyD, KeyCode::KeyA, Axis::MoveX)
             + Vec3::Z * up.clamp(-1.0, 1.0);
         let base = SPEED * scale * self.speed_scale;
-        let speed = if input.held(KeyCode::ShiftLeft) || self.boost {
+        let speed = if shift && ctrl {
+            base * TURBO
+        } else if shift || self.boost {
             base * BOOST
         } else {
             base
@@ -218,21 +237,56 @@ pub struct Walk {
     wave_count: u8,
 }
 
-impl Walk {
-    /// Whether the chunk holding the character's foot under `camera` is resident in `world`.
-    pub fn chunk_resident_at(world: &World, camera: &Camera) -> bool {
-        let p = camera.position - Vec3::Z * eye_height_for(world.voxel_size());
-        let v = VoxelCoord(p.to_array().map(|c| c.floor() as i32));
-        world.store().get(v.chunk()).is_some()
+/// Checks whether every chunk overlapping the half-open fixed-point box `[lo, hi)` (`1/256`
+/// voxel units) is currently resident in `world.store()`.
+///
+/// `svet_sim` treats absent chunks as empty air, so walk mode requires all chunks touching the
+/// body or its single-tick swept box to be resident before spawning or advancing a tick.
+fn chunks_resident(world: &World, lo: [i64; 3], hi: [i64; 3]) -> bool {
+    let edge = i64::from(CHUNK_EDGE);
+    let c_lo = lo.map(|v| v.div_euclid(FIXED_ONE).div_euclid(edge) as i32);
+    let c_hi = [0, 1, 2].map(|k| {
+        (hi[k] - 1)
+            .max(lo[k])
+            .div_euclid(FIXED_ONE)
+            .div_euclid(edge) as i32
+    });
+    let store = world.store();
+    for cz in c_lo[2]..=c_hi[2] {
+        for cy in c_lo[1]..=c_hi[1] {
+            for cx in c_lo[0]..=c_hi[0] {
+                if !store.contains(ChunkCoord([cx, cy, cz])) {
+                    return false;
+                }
+            }
+        }
     }
+    true
+}
 
-    /// A body whose eye is at the camera, or `None` when it would overlap the world there.
+impl Walk {
+    /// A body whose eye is at the camera, or `None` when any chunk touching the body is not
+    /// resident or the body would overlap solid masonry there.
     pub fn at_camera(world: &World, camera: &Camera) -> Option<Self> {
         let voxel_size = world.voxel_size();
-        let controller = CharacterController::new(walk_params_for(voxel_size));
+        let s = walk_params_for(voxel_size);
+        let controller = CharacterController::new(s);
         let p = camera.position - Vec3::Z * eye_height_for(voxel_size);
+        if !p.is_finite() {
+            return None;
+        }
         let foot = p.to_array().map(|v| (v * FIXED_ONE as f32).floor() as i64);
-        if overlaps(world, &controller.body(foot)) {
+        let lo = [
+            foot[0] - s.radius - FIXED_ONE,
+            foot[1] - s.radius - FIXED_ONE,
+            foot[2] - s.ground_probe - FIXED_ONE,
+        ];
+        let hi = [
+            foot[0] + s.radius + FIXED_ONE,
+            foot[1] + s.radius + FIXED_ONE,
+            foot[2] + s.height + FIXED_ONE,
+        ];
+        if !chunks_resident(world, lo, hi) || overlaps(world, &controller.body(foot)) {
             return None;
         }
         Some(Self {
@@ -312,10 +366,39 @@ impl Walk {
         lines
     }
 
-    /// One controller tick, and the state-change lines it caused.
+    /// One controller tick, and the state-change lines it caused. Holds stationary when any
+    /// chunk overlapping the body's swept AABB is not yet resident in `world.store()`.
     pub fn tick(&mut self, world: &World, input: &MoveInput) -> Vec<&'static str> {
-        let foot_v = VoxelCoord(self.state.foot.0.map(|c| c.div_euclid(FIXED_ONE) as i32));
-        if !world.store().is_empty() && world.store().get(foot_v.chunk()).is_none() {
+        let foot = self.state.foot.0;
+        let s = walk_params_for(self.voxel_size);
+        let max_wish = 64 * FIXED_ONE;
+        let wx = input.wish[0].clamp(-max_wish, max_wish);
+        let wy = input.wish[1].clamp(-max_wish, max_wish);
+        let dz_down =
+            (self.state.vz + s.gravity).min(0).max(-s.max_fall) - s.ground_probe - FIXED_ONE;
+        let climbing = input.climb || self.state.is_climbing();
+        let up_step = if climbing {
+            s.step_height.max(s.climb_height)
+        } else {
+            s.step_height
+        };
+        let climb_reach = if climbing { s.radius } else { 0 };
+        let up_vel = self
+            .state
+            .vz
+            .max(if input.jump { s.jump_speed } else { 0 })
+            .max(0);
+        let lo = [
+            foot[0] - s.radius - climb_reach + wx.min(0) - FIXED_ONE,
+            foot[1] - s.radius - climb_reach + wy.min(0) - FIXED_ONE,
+            foot[2] + dz_down,
+        ];
+        let hi = [
+            foot[0] + s.radius + climb_reach + wx.max(0) + FIXED_ONE,
+            foot[1] + s.radius + climb_reach + wy.max(0) + FIXED_ONE,
+            foot[2] + s.height + up_step + up_vel + FIXED_ONE,
+        ];
+        if !chunks_resident(world, lo, hi) {
             return Vec::new();
         }
         let (was_grounded, was_climbing) = (self.state.grounded, self.state.is_climbing());
@@ -646,7 +729,7 @@ mod tests {
             }
         }
         World::generate(
-            svet_world::ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
+            svet_world::ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
             &Floor(rock),
             &t,
         )
@@ -926,6 +1009,41 @@ mod tests {
         input.key_up(KeyCode::KeyW);
         input.button_up(MouseButton::Right);
 
+        // Holding RMB + scroll up scales flight speed up to `MAX_SPEED_SCALE` (40.0x) and
+        // clamps cleanly; holding Shift alone does not consume scroll events.
+        let mut fast = fly();
+        let mut rmb_in = Input::default();
+        rmb_in.button_down(MouseButton::Right);
+        rmb_in.add_scroll(10.0);
+        fast.update(&rmb_in, 0.0);
+        assert!(
+            (fast.speed_scale() - SPEED_WHEEL_STEP.powf(10.0)).abs() < 1e-3,
+            "rmb+wheel scale {}",
+            fast.speed_scale()
+        );
+        assert!(
+            (fast.speed_mps(true) - fast.speed_scale() * 12.0).abs() < 1e-3,
+            "boosted m/s {}",
+            fast.speed_mps(true)
+        );
+        assert!(
+            (fast.turbo_speed_mps() - fast.speed_scale() * 96.0).abs() < 1e-3,
+            "turbo m/s {}",
+            fast.turbo_speed_mps()
+        );
+        rmb_in.end_frame();
+        rmb_in.add_scroll(100.0);
+        fast.update(&rmb_in, 0.0);
+        assert_eq!(fast.speed_scale(), MAX_SPEED_SCALE);
+        assert_eq!(MAX_SPEED_SCALE, 40.0);
+
+        let mut shift_only = fly();
+        let mut shift_in = Input::default();
+        shift_in.key_down(KeyCode::ShiftLeft);
+        shift_in.add_scroll(10.0);
+        shift_only.update(&shift_in, 0.0);
+        assert_eq!(shift_only.speed_scale(), 1.0);
+
         // Middle-drag pans camera position without rotating yaw or pitch.
         let mut pan_fly = fly();
         let mut pan_in = Input::default();
@@ -964,5 +1082,105 @@ mod tests {
         let dist_m = (walk.state.foot.0[0] - x0) as f32 / FIXED_ONE as f32 * 0.05;
         assert!((dist_m - 3.0).abs() < 1e-4, "walked {dist_m} m");
         assert!((cam.position.z * 0.05 - 1.7).abs() < 1e-4);
+    }
+
+    /// Plan 0166 Phase 3: `Shift` + `Ctrl` (left or right modifiers) flies at `TURBO` (`32x`
+    /// base = `8x` `Shift` boost = `96 m/s` at `1.0x`), `Ctrl` alone stays at base speed, and
+    /// releasing `Ctrl` returns immediately to `BOOST` (`4x`).
+    #[test]
+    fn shift_ctrl_turbo_flies_at_32x_and_drops_back_on_ctrl_release() {
+        let mut base_in = Input::default();
+        base_in.key_down(KeyCode::KeyW);
+        let base_step = fly_distance(&mut fly(), &base_in);
+        assert!((base_step - 3.0).abs() < 1e-4, "base {base_step}");
+
+        // Ctrl alone does not boost.
+        for ctrl in [KeyCode::ControlLeft, KeyCode::ControlRight] {
+            let mut ctrl_in = Input::default();
+            ctrl_in.key_down(KeyCode::KeyW);
+            ctrl_in.key_down(ctrl);
+            let d = fly_distance(&mut fly(), &ctrl_in);
+            assert!((d - base_step).abs() < 1e-4, "{ctrl:?} alone: {d}");
+        }
+
+        // Either Shift key boosts 4x, either Shift + either Ctrl boosts 32x (8x Shift), and
+        // releasing Ctrl drops straight back to 4x on the next frame.
+        for shift in [KeyCode::ShiftLeft, KeyCode::ShiftRight] {
+            for ctrl in [KeyCode::ControlLeft, KeyCode::ControlRight] {
+                let mut f = fly();
+                let mut input = Input::default();
+                input.key_down(KeyCode::KeyW);
+                input.key_down(shift);
+                let boost_step = fly_distance(&mut f, &input);
+                assert!(
+                    (boost_step - 4.0 * base_step).abs() < 1e-4,
+                    "{shift:?} boost: {boost_step}"
+                );
+
+                input.key_down(ctrl);
+                let turbo_step = fly_distance(&mut f, &input);
+                assert!(
+                    (turbo_step - 32.0 * base_step).abs() < 1e-3
+                        && (turbo_step - 8.0 * boost_step).abs() < 1e-3,
+                    "{shift:?}+{ctrl:?} turbo: {turbo_step}"
+                );
+
+                input.key_up(ctrl);
+                let after_release = fly_distance(&mut f, &input);
+                assert!(
+                    (after_release - boost_step).abs() < 1e-4,
+                    "{shift:?} after {ctrl:?} release: {after_release}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn non_resident_chunks_refuse_at_camera_and_hold_tick_without_falling() {
+        // Empty streamed world (`0` resident chunks): `at_camera` refuses rather than spawning in air.
+        let empty = World::new(&svet_world::MaterialTable::new()).with_voxel_size(0.05);
+        let cam_unloaded = camera_at(Vec3::new(10.0, 10.0, 40.0), 0.0);
+        assert!(Walk::at_camera(&empty, &cam_unloaded).is_none());
+
+        // Resident chunks `[-1..2, -1..1, -1..1)`: camera outside `x >= 128` (`cx = 2`) or
+        // non-finite is refused.
+        let w = floor_world().with_voxel_size(0.05);
+        assert!(Walk::at_camera(&w, &camera_at(Vec3::new(140.0, 10.0, 40.0), 0.0)).is_none());
+        assert!(Walk::at_camera(&w, &camera_at(Vec3::new(f32::NAN, 10.0, 40.0), 0.0)).is_none());
+        assert!(
+            Walk::at_camera(&w, &camera_at(Vec3::new(f32::INFINITY, 10.0, 40.0), 0.0)).is_none()
+        );
+
+        // Spawn near the eastern boundary (`x = 120`, `cx = 1`, unloaded `cx = 2` starts at `x = 128`):
+        let cam_edge = camera_at(Vec3::new(120.0, 10.0, 34.0), 0.0);
+        let mut walk = Walk::at_camera(&w, &cam_edge).expect("inside resident chunk");
+        let before = walk.state;
+        // Wishing `+x` by `8` voxels reaches `120 + 6 + 8 = 134 >= 128` (`cx = 2` non-resident),
+        // so `tick` holds stationary without moving or falling!
+        let lines = walk.tick(
+            &w,
+            &MoveInput {
+                wish: [8 * FIXED_ONE, 0],
+                jump: false,
+                climb: false,
+            },
+        );
+        assert!(lines.is_empty());
+        assert_eq!(walk.state.foot, before.foot);
+        assert_eq!(walk.state.vz, before.vz);
+
+        // Climbing widens the horizontal AABB by `s.radius` (`120 + 6 + 6 + 1 = 133 >= 128`), so
+        // chunk-boundary climbs also hold stationary instead of probing into unloaded `cx = 2`.
+        let lines = walk.tick(
+            &w,
+            &MoveInput {
+                wish: [0, 0],
+                jump: false,
+                climb: true,
+            },
+        );
+        assert!(lines.is_empty());
+        assert_eq!(walk.state.foot, before.foot);
+        assert_eq!(walk.state.vz, before.vz);
     }
 }

@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0141.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0143.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -85,9 +85,9 @@ the status.
 | [0064](0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md) | A part's scale is per axis in its own frame, about its pivot; it moves its children's pivots and never changes their shapes | accepted 2026-12-25 (Plan 0082), Outcome |
 | [0065](0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md) | Materials are data: a table file in the `.rig` line grammar, and every `.vox` palette entry becomes a row | accepted (Plan 0083, 2026-11-19), Outcome |
 | [0066](0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md) | A large prefab is stored as bricks, and its stamp is a placement the world finishes as chunks arrive | accepted (Plan 0083, 2026-11-19), Outcome |
-| [0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md) | A staged structure is a sequence of logged stamps over the map with a write policy, not an entity | proposed (Plan 0084) |
+| [0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md) | A staged structure is a sequence of logged stamps over the map with a write policy, not an entity | accepted 2026-12-26 (Plan 0084), Outcome |
 | [0068](0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md) | An entity's variants are recipes in its model: a volume per part and a palette per variant, picked per instance by one index | accepted 2026-12-25 (Plan 0085), Outcome |
-| [0069](0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md) | A posed entity enters the world as a baked prefab, clipped to air on the server, through the stamp op | proposed (Plan 0192) |
+| [0069](0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md) | A posed entity enters the world as a baked prefab, clipped to air on the server, through the stamp op | accepted 2026-12-26 (Plan 0192), Outcome |
 | [0070](0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md) | Sky light is a visibility baked per brick direction, coloured by the sky at read; a long-history ray covers what the bake has not caught | accepted (Plan 0086), Outcomes 2026-11-19, 2026-11-20 (0094) |
 | [0071](0071-the-engine-takes-a-name-one-word-for-the-project-the-crate-prefix-the-repository-and-the-archive.md) | The engine takes a name: one word that is the project, the crate prefix, the repository and the archive | accepted (owner, 2026-11-17: `svet`; Plan 0087, closed 2026-11-24, v0.73.0) |
 | [0072](0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md) | Designer authoring is a layered text stack: text files, a separate compiler to the logic component, an optional editor over the same text | proposed 2026-11-17, unscheduled |
@@ -150,8 +150,8 @@ the status.
 | [0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) | Near-camera sub-voxel vegetation is a cosmetic toroidal GPU sub-brick pool marched with ray-shear wind | proposed (Plans 0127, 0174) |
 | [0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) | macOS on Metal is a shipped build and unsigned tester target without a frame-time gate | accepted 2026-12-21 (Plan 0175) |
 | [0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) | Metric translucent optical density and baked 6-face chromatic sky tint | accepted 2026-12-21 (Plan 0176), Outcome |
-| [0132](0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) | Pull-evaluated 5 cm hybrid cathedral source and shared prefabs | proposed (Plans 0177–0179) |
-| [0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md) | Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters | proposed (Plans 0180–0181) |
+| [0132](0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) | Pull-evaluated 5 cm hybrid cathedral source and shared prefabs | accepted 2026-12-26 (Plan 0177; Slices 2–3 in Plans 0178–0179), Outcome |
+| [0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md) | Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters | accepted 2026-12-26 (Plan 0180; fire plumes & editor placement in Plan 0181), Outcome |
 | [0134](0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md) | Moving storm fronts, 5-stage forked lightning, subterranean weather zones and procedural storm audio | proposed (Plan 0182) |
 | [0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) | Rigid bodies take fixed-point sub-box Archimedes buoyancy and drag in svet-physics and drive a lazy toroidal GPU shallow-water heightfield | proposed (Plan 0184) |
 | [0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) | Discrete GPU frame budget without an iGPU gate, and Portable as a data preset | accepted 2026-12-25 (Plan 0190); amends ADR-0122 |
@@ -159,6 +159,8 @@ the status.
 | [0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md) | Tier 3 micro-rubble steps a sleeping GPU LRU ring against mirror bitmasks and draws instanced 3D boxes post-FSR 2 | proposed (Plan 0196) |
 | [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | proposed (Plan 0197) |
 | [0140](0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md) | Unified nine-slot creative belt, pointer-driven asset palette and pixel-card free-fly chrome | proposed (Plan 0198) |
+| [0141](0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md) | Procedural flora and rock recipes live in `apps/flora` with habit transforms and a protocol-driven `Specimens` inspector | proposed (Plans 0199, 0200) |
+| [0142](0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md) | Five-level 3D far clipmap and a 4-20 km toroidal 2.5D heightfield skirt | proposed (Plans 0201, 0202) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

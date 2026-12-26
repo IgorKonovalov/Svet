@@ -477,9 +477,10 @@ fn rim_camera() -> Camera {
 }
 
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
-/// the fnv hash of its rgba bytes on lavapipe (Plan 0155 shadowed aerial haze and shafts, with
-/// below-horizon misses past the far-field rim shaded through `far_haze`).
-const RIM_HASH: u64 = 0x7570_d40b_ad63_077a;
+/// the fnv hash of its rgba bytes on lavapipe (Plan 0180 temporal froxels and 16/4/1-rooks
+/// shadowed `sky_aerial`, with below-horizon misses past the far-field rim shaded through
+/// `far_haze`).
+const RIM_HASH: u64 = 0xe67e_b15a_3708_1e0e;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
 /// [`HAZE_LIMIT`]. With nothing held, 0 pixels carry `HIT_HAZE` (a ray that leaves the ball
@@ -1321,4 +1322,155 @@ fn a_withheld_near_chunk_holds_level1_terrain_until_it_mirrors() {
     assert_eq!(landed.stone_px, 0);
     assert_eq!(landed.held_l1_ground, 0);
     assert_eq!(landed.held_l0_ground, held.expected_held);
+}
+
+/// Plan 0166 Phase 3: across `switch_t[1]` (Level 1 <-> Level 2 clip ring), `far_normal_read`,
+/// `far_sky_horizon`, and `far_raster`'s world-space cell-hash dissolve transition smoothly with
+/// zero abrupt normal snap or luminance step AND zero dual-discard sky pinholes (`0` misses across
+/// 100% of interior `SLOPE` rays straddling `[220, 380)`).
+#[test]
+fn level_one_to_two_transition_is_smooth_across_switch_t1() {
+    let slope = SLOPE;
+    let eye_v = [0, 0, 100];
+    let near = ChunkExtent::new([0, -1, 0], [1, 1, 2]);
+    let world = World::generate(near, &slope, &cave_table());
+    for level in 1..=3u8 {
+        let span = 64i32 << level;
+        let ry = (448 / span).max(2);
+        let extent = ChunkExtent::new(
+            [0, -ry, 0],
+            [(640 / span).max(2) + 1, ry + 1, (256 / span).max(1) + 1],
+        );
+        world.generate_clip(level, extent, MipRule::Half, &slope, 4);
+    }
+
+    let place = Place {
+        focus: VoxelCoord(eye_v),
+        levels: 3,
+        clip_window: 5,
+        clip_records: 1024,
+        budget: 128 << 20,
+    };
+    let switch = [64.0, 320.0, 768.0, 1536.0];
+    let Some(mut rig) = rig_at(&world, true, &place, switch) else {
+        return;
+    };
+    // Enable default dissolve seam (`band = 128`, `ramp = 128`) so L1->L2 dissolves across
+    // `[switch[1] - 64, switch[1])` (`0.25 * (320 - 64) = 64`).
+    svet_render::debug::set_far_seam(&mut rig.frame, 128.0, 128.0);
+    sun::set_sun(&mut rig, 35.0);
+    let cam = flythrough::camera_looking_at([0.5, 0.5, 100.0], [360.0, 0.5, 90.0]);
+    rig.frame.reset_history();
+    rig.frame
+        .render_once(&rig.gpu, &cam, &LightSettings::default());
+
+    let pos = svet_render::debug::read_rgba32f(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_positions(&rig.frame),
+    );
+    let info = svet_render::debug::read_rgba16u(
+        &rig.device,
+        &rig.queue,
+        svet_render::debug::hit_records(&rig.frame),
+    );
+    let rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
+    let luma = luminance(&rgba);
+
+    // Every analytical pixel ray hitting `SLOPE` (`4 z = x`) in `[220, 380)` lies strictly inside
+    // the mirrored clip extent (`x in [0, 768)`, `|y| < 320 < 384`, `z in [0, 256)`) and must hit
+    // with zero dual-discard sky pinholes.
+    let o = cam.position;
+    let (mut slope_rays, mut slope_misses) = (0usize, 0usize);
+    let (mut inner_l, mut inner_n, mut inner_norm) = (0.0, 0usize, [0.0f64; 3]);
+    let (mut outer_l, mut outer_n, mut outer_norm) = (0.0, 0usize, [0.0f64; 3]);
+    let (mut band_l1, mut band_l2) = (0usize, 0usize);
+    for (idx, (p, r)) in pos.iter().zip(&info).enumerate() {
+        let d = pixel_dir(&cam, idx);
+        let denom = 4.0 * d.z - d.x;
+        let hit = r[3] & 1 != 0;
+        if denom < -1e-4 {
+            let t_plane = (o.x - 4.0 * o.z) / denom;
+            let meet_y = o.y + d.y * t_plane;
+            if (220.0..380.0).contains(&t_plane) && meet_y.abs() < 320.0 {
+                slope_rays += 1;
+                if !hit {
+                    slope_misses += 1;
+                } else {
+                    let off = (p[2] - p[0] / 4.0).abs();
+                    assert!(
+                        off <= 4.0 + 1e-3,
+                        "pixel {idx}: hit {p:?} strayed {off} voxels off 4z = x slope"
+                    );
+                }
+            }
+        }
+        if !hit {
+            continue;
+        }
+        let level = (r[3] >> 7) & 3;
+        let t = p[3];
+        let n = svet_render::test_support::octa16_normal(r[0], r[1]);
+        if (220.0..256.0).contains(&t) && level == 1 {
+            inner_l += luma[idx];
+            inner_n += 1;
+            for c in 0..3 {
+                inner_norm[c] += f64::from(n[c]);
+            }
+        } else if (260.0..318.0).contains(&t) {
+            if level == 1 {
+                band_l1 += 1;
+            } else if level == 2 {
+                band_l2 += 1;
+            }
+        } else if (322.0..380.0).contains(&t) && level == 2 {
+            outer_l += luma[idx];
+            outer_n += 1;
+            for c in 0..3 {
+                outer_norm[c] += f64::from(n[c]);
+            }
+        }
+    }
+    assert!(
+        slope_rays > 1000,
+        "expected > 1000 interior SLOPE rays in [220, 380), got {slope_rays}"
+    );
+    assert_eq!(
+        slope_misses, 0,
+        "expected 0 misses across {slope_rays} interior SLOPE rays in [220, 380), got {slope_misses} pinholes"
+    );
+    assert!(
+        inner_n > 100 && outer_n > 100,
+        "expected both Level-1 ({inner_n}) and Level-2 ({outer_n}) slope hits across switch_t[1]"
+    );
+    assert!(
+        band_l1 > 20 && band_l2 > 20,
+        "expected world-space cell-hash dissolve inside [260, 318): l1={band_l1}, l2={band_l2}"
+    );
+    let inner_mean = inner_l / inner_n as f64;
+    let outer_mean = outer_l / outer_n as f64;
+    let luma_rel = (inner_mean - outer_mean).abs() / inner_mean.max(outer_mean).max(1.0);
+    let unit = |v: [f64; 3]| {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-9);
+        [v[0] / len, v[1] / len, v[2] / len]
+    };
+    let n1 = unit(inner_norm);
+    let n2 = unit(outer_norm);
+    let ndot = (n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]).clamp(-1.0, 1.0);
+    let angle_deg = ndot.acos().to_degrees();
+    println!(
+        "L1<->L2 across switch_t[1]=320: slope_rays={slope_rays} (misses={slope_misses}), \
+         inner(L1) luma={inner_mean:.2} (n={inner_n}), outer(L2) luma={outer_mean:.2} (n={outer_n}), \
+         rel={:.1}%, band(L1={band_l1}, L2={band_l2}), mean normal angle={angle_deg:.2} deg",
+        luma_rel * 100.0
+    );
+    assert!(
+        angle_deg < 8.0,
+        "mean normal jumped {angle_deg:.2} deg across switch_t[1] (n1={n1:.3?}, n2={n2:.3?})"
+    );
+    assert!(
+        luma_rel < 0.12,
+        "luminance stepped {:.1}% across switch_t[1] ({inner_mean:.2} -> {outer_mean:.2})",
+        luma_rel * 100.0
+    );
 }

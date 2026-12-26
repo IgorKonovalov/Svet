@@ -146,6 +146,8 @@ fn every_kind_applies_through_the_server_and_replays() {
         prefab: unknown,
         origin: VoxelCoord([0, 0, 64]),
         rot: Rot::IDENTITY,
+        policy: StampPolicy::Overwrite,
+        region: None,
     });
     let report = server.tick();
     assert_eq!((report.applied, report.refused), (0, 1));
@@ -372,14 +374,37 @@ fn an_owned_client_without_the_prefab_desyncs() {
     );
 }
 
-/// Registering an equal prefab again is a no-op under the same id.
+/// Registering an equal prefab again is a no-op under the same id, while a colliding id with
+/// different content is refused on both `Server::register_prefab` and `Client::register_prefab`.
 #[test]
 fn registering_the_same_prefab_twice_keeps_one() {
+    use svet_world::prefab::PrefabCollision;
+
     let mut server = Server::new(slab_world().into_writer().0, Box::new(NoLogic), 0);
     let id = server.register_prefab(vault()).unwrap();
     assert_eq!(server.register_prefab(vault()), Ok(id));
     assert_eq!(server.prefabs().len(), 1);
     assert_eq!(server.prefabs().get(id).map(|p| p.id()), Some(id));
+
+    let a = Arc::new(Prefab::uniform([4, 4, 4], 2).with_id_for_test(0xC011_1DE0));
+    let b = Arc::new(Prefab::uniform([4, 4, 4], 3).with_id_for_test(0xC011_1DE0));
+    assert_eq!(server.register_prefab(a.clone()), Ok(0xC011_1DE0));
+    assert_eq!(
+        server.register_prefab(b.clone()),
+        Err(PrefabCollision { id: 0xC011_1DE0 })
+    );
+    assert_eq!(
+        server.prefabs().get(0xC011_1DE0).map(|p| p.as_ref()),
+        Some(a.as_ref())
+    );
+
+    let (near, _far) = mem_pair();
+    let mut owned = Client::owned(slab_world(), near);
+    assert_eq!(owned.register_prefab(a), Ok(0xC011_1DE0));
+    assert_eq!(
+        owned.register_prefab(b),
+        Err(PrefabCollision { id: 0xC011_1DE0 })
+    );
 }
 
 /// Idle ticks incrementally drain streamed chunks into `Server::coarse` in bounded batches,

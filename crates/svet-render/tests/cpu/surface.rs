@@ -36,6 +36,7 @@ const FRAME_FILES: &[&str] = &[
     "src/frame/encode.rs",
     "src/frame/light_store.rs",
     "src/frame/lights.rs",
+    "src/frame/media.rs",
     "src/frame/mod.rs",
     "src/frame/night.rs",
     "src/frame/output_binds.rs",

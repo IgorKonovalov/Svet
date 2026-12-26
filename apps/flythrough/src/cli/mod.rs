@@ -199,8 +199,8 @@
 //! op and the save does not record it: a session saved with `--vault` replays to its world
 //! with `--replay PATH --vault`.
 //!
-//! Keys: `G` toggles fly and walk mode (on the bounded level only; streaming refuses it, as it
-//! refuses `--walk`); in walk mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
+//! Keys: `G` toggles fly and walk mode (guarded by resident chunks on streamed worlds); in walk
+//! mode `W A S D` walk at 3 m/s and `Space` jumps, or, held against
 //! a wall with a standable top within 1.2 m, climbs it. On the bounded level the fly-through
 //! keeps a coarse grid and walkable map updated from every edit; the menu's `coarse print` prints them.
 //!
@@ -395,6 +395,11 @@ pub struct LookArgs {
     /// `--water-reflection`: optical liquid reflection tier (`RenderSettings::water_reflection`,
     /// ADR-0029), the profile's by default.
     pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// `--volumetrics`: 3D froxel participating-media quality tier
+    /// (`RenderSettings::volumetrics`, ADR-0133), the profile's by default.
+    pub(crate) volumetrics: svet_render::VolumetricQuality,
+    /// Whether `--volumetrics` was explicitly given on the command line (shown in start notice).
+    pub(crate) volumetrics_given: bool,
 }
 
 /// The light store's and the live queue's flags.
@@ -598,6 +603,10 @@ pub struct Args {
     /// `--shot NAME` under `--source ruins`: the ruins shot the camera starts at
     /// (`ruins::SHOT_NAMES`).
     pub(crate) ruins_shot: &'static str,
+    /// `--shot NAME` under `--source mountains`: the mountain shot (`terrain::MOUNTAIN_SHOT_NAMES`).
+    pub(crate) mountain_shot: &'static str,
+    /// `--shot NAME` under `--source notre-dame`: the Notre-Dame shot (`notre_dame::SHOT_NAMES`).
+    pub(crate) notre_dame_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -770,23 +779,10 @@ pub const DEFAULT_SHARPEN: f32 = 0.5;
 /// farthest pair of its 14 x 12 x 7 chunks is `sqrt(13^2 + 11^2 + 6^2) = 18.06` apart.
 pub(crate) const SHOWCASE_LIGHT_RADIUS: i32 = 19;
 
-/// Why walk mode is refused while streaming, for `--walk` without `--level` and for `G`.
-pub(crate) const WALK_NEEDS_LEVEL: &str =
-    "walk mode needs --level (the coarse grid is not wired to streaming)";
-
 /// Why `--save` and `--replay` are refused while streaming: a replay regenerates a bounded
 /// world, and a streaming session's residency is not in its log.
 pub(crate) const SAVE_NEEDS_LEVEL: &str =
     "--save and --replay need --level (replay rebuilds a bounded world)";
-
-/// Walk mode is available only on the bounded level.
-pub(crate) fn walk_allowed(streaming: bool) -> Result<(), &'static str> {
-    if streaming {
-        Err(WALK_NEEDS_LEVEL)
-    } else {
-        Ok(())
-    }
-}
 
 impl Args {
     /// `--profiler-dump`'s directory (`flythrough::profiler`).
@@ -906,9 +902,14 @@ impl Args {
         }
     }
 
-    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default).
+    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default,
+    /// `0.05 m` on `--source notre-dame`).
     pub fn voxel_size(&self) -> f32 {
-        svet_world::World::DEFAULT_VOXEL_SIZE
+        if self.mode.is_notre_dame() {
+            crate::notre_dame::VOXEL_SIZE_M
+        } else {
+            svet_world::World::DEFAULT_VOXEL_SIZE
+        }
     }
 
     /// Every toggle's mode at the start (`toggles::TOGGLES`), the banner shown from `now_ms`, the auto exposure's

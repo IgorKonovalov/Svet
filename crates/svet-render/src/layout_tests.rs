@@ -134,26 +134,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         (_, "LiquidWave" | "LiquidUniform" | "WwImpulse" | "WaterWaveUniform") => {
             liquid_mirror(name)
         }
-        (_, "NightUniform") => mirror!(crate::night::NightUniform {
-            cel_col0,
-            time_s,
-            cel_col1,
-            zero_mag_illuminance,
-            cel_col2,
-            star_gain,
-            star_psf_px,
-            twinkle,
-            milky_way,
-            flags,
-            star_count,
-            body_count,
-            moon_earthshine,
-            moon_maria,
-            tint_hue,
-            tint_strength,
-            tint_log_lo,
-            tint_log_hi
-        }),
+        (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
+        (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
         (_, "FarField") => raw(
@@ -194,6 +176,57 @@ fn liquid_mirror(name: &str) -> Mirror {
             counts,
             dirty_boxes,
             impulses
+        }),
+    }
+}
+
+/// `NightUniform` in `night.wgsl`.
+fn night_mirror() -> Mirror {
+    mirror!(crate::night::NightUniform {
+        cel_col0,
+        time_s,
+        cel_col1,
+        zero_mag_illuminance,
+        cel_col2,
+        star_gain,
+        star_psf_px,
+        twinkle,
+        milky_way,
+        flags,
+        star_count,
+        body_count,
+        moon_earthshine,
+        moon_maria,
+        tint_hue,
+        tint_strength,
+        tint_log_lo,
+        tint_log_hi
+    })
+}
+
+/// `MediaVolumeGpu` and `FroxelUniform` in `froxel.wgsl`.
+fn froxel_mirror(name: &str) -> Mirror {
+    match name {
+        "MediaVolumeGpu" => mirror!(crate::media::MediaVolume {
+            center_m,
+            density,
+            half_extents_m,
+            phase_g,
+            albedo,
+            falloff_m,
+            emission,
+            noise_amp,
+            velocity_m_s,
+            noise_scale_m,
+            therm_params = params,
+            flags
+        }),
+        _ => mirror!(crate::frame::FroxelUniform {
+            grid_count,
+            slice_params,
+            env_params,
+            tune_params,
+            volumes
         }),
     }
 }
@@ -560,6 +593,8 @@ fn rust_value(name: &str) -> Option<f64> {
         "MARK_LIVE" => f64::from(crate::entities::MARK_LIVE),
         "MARK_OUTLINE" => f64::from(crate::entities::MARK_OUTLINE),
         "MARK_TINT_SHIFT" => f64::from(crate::entities::MARK_TINT_SHIFT),
+        "FROXEL_NEAR_M" => f64::from(crate::media::FROXEL_NEAR_M),
+        "FROXEL_FAR_M" => f64::from(crate::media::FROXEL_FAR_M),
         _ => return None,
     })
 }

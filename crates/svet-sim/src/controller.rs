@@ -412,7 +412,7 @@ impl CharacterController {
 
     /// Advances `state` by one tick of `input` and reports what happened.
     ///
-    /// A body that starts the tick overlapping solid is first moved by [`Self::depenetrate`]'s
+    /// A body that starts the tick overlapping solid is first moved by `Self::depenetrate`'s
     /// offset, reported in `lifted`; when no candidate is free it stays, `embedded` is set and
     /// the tick does nothing else. The order is then fixed: a climb in progress (released `climb` ends it first); else the
     /// horizontal move, which may start a climb and run its first rise; then, unless the body
@@ -420,7 +420,7 @@ impl CharacterController {
     /// gravity.
     ///
     /// The tick collects the world's solid boxes once, over the region its usual sweeps stay
-    /// inside ([`Self::reach`]), into a scratch list kept per thread, and every sweep and
+    /// inside (`Self::reach`), into a scratch list kept per thread, and every sweep and
     /// overlap test reads them there. A sweep reaching past that region collects again over
     /// the smallest region holding both; either way each reads the boxes [`crate::sweep`]
     /// would.

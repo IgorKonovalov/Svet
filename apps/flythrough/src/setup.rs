@@ -123,10 +123,16 @@ pub(crate) fn shell_config(args: &Args, size: [u32; 2], pace: svet_app::Pacing) 
 /// `--emissive-ore off`, the castle's under `--castle`, the outdoor hills' under
 /// `--source outdoor`, the showcase's under the showcase.
 pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
+    if args.mode.is_mountains() {
+        return Ok(crate::mountain_materials().0);
+    }
     let (file, _) = crate::materials::load(args.materials.as_deref())?;
     let mut t = crate::materials::selection(args).compose(&file)?;
     if args.mode.is_ruins() {
         crate::materials::append_named(&mut t, &ruins::material_file(), ruins::ROW_NAMES);
+    }
+    if args.mode.is_notre_dame() {
+        crate::notre_dame::append_materials(&mut t);
     }
     Ok(t)
 }
@@ -334,6 +340,10 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
         outdoor_camera(args)
     } else if args.mode.is_ruins() {
         ruins_camera(args)
+    } else if args.mode.is_mountains() {
+        mountains_camera(args)
+    } else if args.mode.is_notre_dame() {
+        crate::notre_dame::camera(args)
     } else {
         Camera {
             position: spawn.0.map(|v| v as f32 + 0.5).into(),
@@ -356,7 +366,7 @@ pub(crate) fn eye_camera([x, y, z, yaw, pitch]: [f32; 5]) -> Camera {
 
 /// The voxel `--eye` stands in, if given: the streamer's and the mirror's centre in place of
 /// the source's spawn.
-fn eye_voxel(args: &Args) -> Option<VoxelCoord> {
+pub(crate) fn eye_voxel(args: &Args) -> Option<VoxelCoord> {
     args.eye
         .map(|[x, y, z, ..]| VoxelCoord([x, y, z].map(|v| v.floor() as i32)))
 }
@@ -402,6 +412,72 @@ pub(crate) fn ruins_camera(args: &Args) -> Camera {
             crate::camera_looking_at(center([0, 0, g + 40]), center([100, 0, g]))
         }
     }
+}
+
+/// `--shot`'s alpine mountain shot on the mountains of `args.seed`: its eye voxel's centre
+/// looking at its target, or `--eye`'s point and view when given.
+pub(crate) fn mountains_camera(args: &Args) -> Camera {
+    if let Some(eye) = args.eye {
+        return eye_camera(eye);
+    }
+    let (_, mats) = crate::mountain_materials();
+    let source = terrain::MountainSource::new(args.seed, mats);
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    match source.shot(args.mountain_shot) {
+        Some(s) => crate::camera_looking_at(center(s.eye), center(s.target)),
+        None => {
+            let g = source.height(0, 0).max(terrain::MOUNTAIN_LAKE_LEVEL);
+            crate::camera_looking_at(center([0, 0, g + 25]), center([0, 6_000, g + 800]))
+        }
+    }
+}
+
+/// The alpine mountains' streamed world (`--source mountains`, Plan 0166): `MountainSource`
+/// wrapped in Plan 0188's grown whorled conifers (`MountainForest`) unless `--trees none`.
+fn mountains_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
+    let (base_table, mats) = crate::mountain_materials();
+    let table = world_table(args, &base_table);
+    let source = terrain::MountainSource::new(args.seed, mats);
+    let spawn = eye_voxel(args).unwrap_or_else(|| {
+        let p = mountains_camera(args).position;
+        VoxelCoord([p.x, p.y, p.z].map(|v| v.floor() as i32))
+    });
+    let workers = args.workers.unwrap_or_else(default_workers);
+    let trees = args.outdoor.trees();
+    let world = World::new(&table);
+    let cfg = far_config(
+        args,
+        StreamConfig {
+            residency: args.residency,
+            workers,
+            persist: PersistConfig::default(),
+        },
+    );
+    println!(
+        "streaming the alpine mountains, seed {}, shot {}, trees {}: spawn at {:?}, r_full {}, r_lod {}, {workers} workers",
+        args.seed,
+        args.mountain_shot,
+        trees.name(),
+        spawn.0,
+        args.residency.r_full,
+        args.residency.r_lod,
+    );
+    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    let streamer = if trees == crate::trees::TreeDensity::None {
+        Streamer::new(Arc::new(source), cfg)
+    } else {
+        Streamer::new(Arc::new(crate::MountainForest::new(source, trees)), cfg)
+    };
+    Ok((
+        spawn,
+        Pending::Stream(Box::new(start_streaming(
+            world,
+            streamer,
+            workers,
+            spawn,
+            (args.mirror_pack, args.footprint()),
+        ))),
+    ))
 }
 
 /// The ruins' streamed world, planted and overgrown (`ruins::vegetated`): `--shot`'s eye (or
@@ -583,6 +659,10 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
         outdoor_world(args)
     } else if args.mode.is_ruins() {
         ruins_world(args)
+    } else if args.mode.is_mountains() {
+        mountains_world(args)
+    } else if args.mode.is_notre_dame() {
+        crate::notre_dame::world(args)
     } else {
         streamed_world(args)
     }
@@ -869,7 +949,7 @@ fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
 
 /// `cfg` with the far field's clip levels streamed around the eye under `--far-field`
 /// (`run::far::clip_residency`).
-fn far_config(args: &Args, mut cfg: StreamConfig) -> StreamConfig {
+pub(crate) fn far_config(args: &Args, mut cfg: StreamConfig) -> StreamConfig {
     if args.far_draw {
         cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile));
     }
@@ -883,7 +963,7 @@ pub(crate) type Streamed = (World, Streamer, usize, svet_render::ImageHook);
 /// `streamer` with the live queue's listing and the mirror's slot images (`pack`, ADR-0056,
 /// under the default cap) on its workers (ADR-0017), from the first chunk on, and the
 /// workers started on the `spawn`'s chunks. Prints the packing's row.
-fn start_streaming(
+pub(crate) fn start_streaming(
     world: World,
     mut streamer: Streamer,
     workers: usize,

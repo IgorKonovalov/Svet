@@ -89,7 +89,7 @@ pub struct GpuRubbleSpawn {
 
 - **Internal-res `hit_pos[cur].w` vs output-res `1080p` silhouette edges at `RenderScale::Two`:** Naive nearest-texel `hit_pos` depth sampling can clip or leak 1 pixel of a rubble chip along foreground wall edges; sample the `2 x 2` internal `hit_pos[cur].w` footprint around the pixel ray and compare against the conservative nearest/bilinear ray `t` so foreground pillar silhouettes occlude cleanly without 2-pixel halos.
 - **Chunk scroll / out-of-window chips:** When the camera flies away so a sleeping chip falls outside `params.window_min .. window_min + window_size * 64`, `rubble_step.wgsl` clears `CHIP_ALIVE` cleanly instead of reading wrapped toroidal bricks (`mirror_solid_at` already bounds-checks the window).
-- **Zero conflict with open GPU Look plans (`0173`, `0180`, `0187`, `0036`, `0167`):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; if [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (`Frame::set_media`) lands before or after `0196`, large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` in `flythrough` with zero shader coupling.
+- **Zero conflict with open GPU Look plans (`0173`, `0180`, `0187`, `0036`, `0167`):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; if [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (`Frame::set_media`) lands before or after `0196`, large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` in `flythrough` with zero shader coupling.
 
 ## What this plan does NOT do
 

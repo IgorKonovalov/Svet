@@ -26,6 +26,8 @@ mod edits;
 mod errors;
 #[path = "cpu/feed.rs"]
 mod feed;
+#[path = "cpu/grow.rs"]
+mod grow;
 #[path = "cpu/log.rs"]
 mod log;
 #[path = "cpu/mip_vectors.rs"]

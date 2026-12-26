@@ -523,6 +523,17 @@ impl Prefab {
         Arc::ptr_eq(&self.bricks, &other.bricks) && Arc::ptr_eq(&self.full_words, &other.full_words)
     }
 
+    /// Pins a synthetic content id on this prefab so collision tests can exercise
+    /// [`PrefabRegistry::register`] without brute-forcing a 64-bit FNV-1a collision.
+    #[cfg(any(feature = "bench-internals", feature = "test-support"))]
+    #[doc(hidden)]
+    pub fn with_id_for_test(mut self, id: u64) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(id);
+        self.id = cell;
+        self
+    }
+
     /// Brick `b` (inside the grid).
     #[inline]
     pub(crate) fn brick(&self, b: [u32; 3]) -> BrickRef<'_> {

@@ -106,7 +106,7 @@ fn the_volume_agrees_with_the_brute_force_march() {
     }
 }
 
-mod shadowed_shafts {
+pub(crate) mod shadowed_shafts {
     use super::*;
     use svet_render::exposure::Exposure;
     use svet_render::settings::{Lighting, LookSettings, ToneMap};
@@ -120,12 +120,16 @@ mod shadowed_shafts {
     const W: usize = 64;
     const H: usize = 36;
 
-    fn sync(
+    pub(crate) fn sync(
         device: &svet_render::wgpu::Device,
         queue: &svet_render::wgpu::Queue,
         world: &World,
     ) -> GpuWorld {
-        let mut gpu = GpuWorld::new(device, queue, world.extent());
+        let cfg = svet_render::GpuWorldConfig {
+            budget_bytes: 64 << 20,
+            ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
+        };
+        let mut gpu = GpuWorld::with_config(device, queue, cfg);
         let mut enc =
             device.create_command_encoder(&svet_render::wgpu::CommandEncoderDescriptor::default());
         gpu.sync(world, &mut enc).expect("sync");
@@ -133,7 +137,7 @@ mod shadowed_shafts {
         gpu
     }
 
-    fn set_aerial(f: &mut Frame, on: bool) {
+    pub(crate) fn set_aerial(f: &mut Frame, on: bool) {
         let mut s = f.settings();
         s.aerial = on;
         f.apply_settings(&s);
@@ -344,7 +348,7 @@ mod shadowed_shafts {
             let v = Vec3::new(el30.cos() * 0.85, el30.cos() * 0.52, el30.sin()).normalize();
             [v.x, v.y, v.z]
         };
-        let sky_shaft = Sky {
+        let sky_beam = Sky {
             altitude_zero_z: 16.0,
             haze: 150.0,
             ..Sky::new(Body::sun(sun_shaft), Body::moon(sun_shaft.map(|c| -c)))
@@ -373,7 +377,7 @@ mod shadowed_shafts {
             translucent_layers: 4,
             ..LookSettings::default()
         });
-        frame.set_sky(Some(sky_shaft));
+        frame.set_sky(Some(sky_beam));
         set_aerial(frame, true);
         frame.render_once(&gpu_shaft, &cam_shaft, &LightSettings::default());
         let shaft_on = svet_render::debug::read_rgba8(device, queue, frame.target());
@@ -813,121 +817,7 @@ mod shadowed_shafts {
             "outdoor mist must thin monotonically while approaching, got upward bounce={max_bounce:.2}/255"
         );
     }
-
-    fn sunset_wall_world(table: &MaterialTable, stone: MaterialId, wall_y: i32) -> World {
-        World::generate(
-            ChunkExtent::new([0, 0, 0], [1, 13, 2]),
-            &FnSource(move |p: [i32; 3]| {
-                if p[2] < 16 || ((wall_y..wall_y + 8).contains(&p[1]) && p[2] < 120) {
-                    stone
-                } else {
-                    AIR
-                }
-            }),
-            table,
-        )
-    }
-
-    /// Plan 0155 Phase 6 regression (`0155-p5-4c-sunset-haze-through-wall.jpg`): looking at a low
-    /// sunset (`4 deg`) behind a solid curtain wall under heavy dawn/dusk ground mist (`30/km`),
-    /// forward-scattering mist (`g = 0.6`, 10x forward phase peak vs `g = 0.0`) must not bloom
-    /// unshadowed direct sun scatter onto the shadowed wall face either inside (`32 m < 64 m`,
-    /// past the old 19.2 m walk cap) or beyond (`72 m > 64 m`) `SHAFT_MAX_M`, while open sunlit
-    /// air with no blocking wall still shows strong forward mist scatter.
-    #[test]
-    fn sunset_mist_does_not_bloom_through_shadowed_walls() {
-        let Some((device, queue)) = support::software_device(128 << 20) else {
-            return;
-        };
-        let mut table = MaterialTable::new();
-        let stone = table.push(Material {
-            albedo: [0.35, 0.35, 0.35],
-            ..Material::named("stone")
-        });
-        let gpu_wall = sync(&device, &queue, &sunset_wall_world(&table, stone, 750));
-        let gpu_open = sync(&device, &queue, &sunset_wall_world(&table, stone, 2000));
-        let el4 = 4f32.to_radians();
-        let sun = [0.0, el4.cos(), el4.sin()];
-        let sky_with_g = |g: f32| Sky {
-            altitude_zero_z: 16.0,
-            haze: 50.0,
-            mist: svet_render::sky::Mist {
-                density_per_km: 30.0,
-                falloff_m: 8.0,
-                base_m: 2.0,
-                g,
-            },
-            ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
-        };
-        let mut frame = Frame::new(&device, &queue, W as u32, H as u32);
-        frame.set_lighting(Lighting {
-            lamp: false,
-            filter: false,
-            exposure: Exposure::Manual(0.01),
-            tone_map: ToneMap::Aces,
-            ..Lighting::default()
-        });
-        frame
-            .light_mut()
-            .set_light_hooks(svet_render::settings::LightHooks {
-                sky_rays_off: true,
-                ..Default::default()
-            });
-        set_aerial(&mut frame, true);
-
-        let max_roi_diff = |a: &[u8], b: &[u8]| -> u8 {
-            let mut m = 0u8;
-            for y in 14..24 {
-                for x in 28..36 {
-                    let i = 4 * (y * W + x);
-                    for k in 0..3 {
-                        m = m.max(a[i + k].abs_diff(b[i + k]));
-                    }
-                }
-            }
-            m
-        };
-
-        for (label, eye_y) in [("near_32m", 430.5f32), ("far_72m", 30.5f32)] {
-            let cam = Camera {
-                position: Vec3::new(32.5, eye_y, 36.5),
-                yaw: std::f32::consts::FRAC_PI_2,
-                pitch: 0.0,
-                vfov: 0.22,
-            };
-            frame.set_sky(Some(sky_with_g(0.6)));
-            frame.render_once(&gpu_wall, &cam, &LightSettings::default());
-            let fwd = svet_render::debug::read_rgba8(&device, &queue, frame.target());
-            frame.set_sky(Some(sky_with_g(0.0)));
-            frame.render_once(&gpu_wall, &cam, &LightSettings::default());
-            let iso = svet_render::debug::read_rgba8(&device, &queue, frame.target());
-            let diff = max_roi_diff(&fwd, &iso);
-            println!("sunset wall {label}: max diff (g=0.6 vs g=0.0) = {diff}/255");
-            assert!(
-                diff <= 2,
-                "shadowed wall {label} must not bloom direct forward mist scatter: diff={diff}/255"
-            );
-        }
-
-        // Control: open sunlit ground looking toward the low sunset still shows strong forward
-        // mist scatter (`g = 0.6` markedly brighter than `g = 0.0`).
-        let cam_open = Camera {
-            position: Vec3::new(32.5, 30.5, 36.5),
-            yaw: std::f32::consts::FRAC_PI_2,
-            pitch: -0.05,
-            vfov: 0.22,
-        };
-        frame.set_sky(Some(sky_with_g(0.6)));
-        frame.render_once(&gpu_open, &cam_open, &LightSettings::default());
-        let open_fwd = svet_render::debug::read_rgba8(&device, &queue, frame.target());
-        frame.set_sky(Some(sky_with_g(0.0)));
-        frame.render_once(&gpu_open, &cam_open, &LightSettings::default());
-        let open_iso = svet_render::debug::read_rgba8(&device, &queue, frame.target());
-        let open_diff = max_roi_diff(&open_fwd, &open_iso);
-        println!("sunset open control: max diff (g=0.6 vs g=0.0) = {open_diff}/255");
-        assert!(
-            open_diff >= 10,
-            "open sunlit mist must preserve forward sun scatter, got {open_diff}/255"
-        );
-    }
 }
+
+#[path = "gpu_aerial/phase3.rs"]
+mod phase3;

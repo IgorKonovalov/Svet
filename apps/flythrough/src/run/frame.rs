@@ -451,9 +451,26 @@ impl Run {
                 };
                 w.drain_wave_impulses(&mut self.modes.walkers.bodies.wave_impulses, step);
             }
-            None => self
-                .fly
-                .update_with_qe(input, dt, !self.modes.walkers.belt.on),
+            None => {
+                let prev_scale = self.fly.speed_scale();
+                self.fly
+                    .update_with_qe(input, dt, !self.modes.walkers.belt.on);
+                let new_scale = self.fly.speed_scale();
+                if (new_scale - prev_scale).abs() > 1e-4 {
+                    let base_mps = self.fly.speed_mps(false);
+                    let boost_mps = self.fly.speed_mps(true);
+                    let turbo_mps = self.fly.turbo_speed_mps();
+                    if base_mps < 10.0 {
+                        self.say(format!(
+                            "fly speed {new_scale:.1}x ({base_mps:.1} m/s, {boost_mps:.0} Shift, {turbo_mps:.0} Shift+Ctrl)"
+                        ));
+                    } else {
+                        self.say(format!(
+                            "fly speed {new_scale:.1}x ({base_mps:.0} m/s, {boost_mps:.0} Shift, {turbo_mps:.0} Shift+Ctrl)"
+                        ));
+                    }
+                }
+            }
         }
         if let Some(p) = &self.modes.pan {
             self.fly.camera.yaw += p.yaw(dt);
@@ -846,8 +863,12 @@ impl Run {
                 || self.modes.walkers.walking
                 || self.modes.walkers.bodies.awake > 0
                 || !self.modes.walkers.placed.is_empty()
+                || !self.modes.walkers.stamping.is_empty()
                 || self.modes.lights.lights.iter().any(|l| l.flight.is_some())
-                || self.structure_placed.is_some())
+                || self.structure_placed.is_some()
+                || !self.staged_queue.is_empty()
+                || self.staged_body_steps
+                || !self.direct_seqs.is_empty())
         {
             return false;
         }

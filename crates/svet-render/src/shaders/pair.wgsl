@@ -333,20 +333,13 @@ fn far_sector_integral(c: f32, nz: f32, t0: f32, t1: f32) -> f32 {
     return max(c * i_c2 + nz * i_sc, 0.0);
 }
 
-// Deterministic coarse horizon and alcove sky visibility from `level_columns` for a far hit at
-// `p` with unit shading normal `n`, pure geometric face normal `nf` and clip level `level`
-// (Plan 0153 Phases 2 and 4b): lifts along `nf` out of the hit's own column cell, checks overhead
+// Single-clip-level coarse horizon and alcove sky visibility from `level_columns` at level `k0`
+// (`1..=far.levels`): lifts along `nf` out of the hit's own column cell, checks overhead
 // canopy/overhang cover on horizontal faces only (so fluted vertical cliffs never self-trip
 // `COVER_CAP`), and evaluates 8 azimuths over two non-overlapping mip rings (`mip 2` at
 // `6 * map_cell` and `mip 4` at `26 * map_cell`), skipping backward/parallel azimuths on vertical
 // walls so open cliffs never self-occlude while canyon floors/alcoves stay darkened.
-fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32) -> f32 {
-    let open_frac = clamp(0.5 * (1.0 + n.z), 0.0, 1.0);
-    if (open_frac <= 0.0 || far.levels == 0u || far.window <= 0
-        || (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
-        return open_frac;
-    }
-    let k0 = clamp(level, 1u, far.levels);
+fn far_sky_horizon_level(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, k0: u32, open_frac: f32) -> f32 {
     let cell_vox = f32(1u << k0);
     let map_cell = f32(COLUMN_CELL << k0);
     let is_wall = abs(nf.z) < 0.5;
@@ -399,6 +392,35 @@ fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32) -> f32
     }
     let ratio = select(1.0, vis_sum / open_sum, open_sum > 1.0e-5);
     return clamp(open_frac * cover * ratio, 0.0, 1.0);
+}
+
+// Deterministic coarse horizon and alcove sky visibility from `level_columns` for a far hit at
+// `p` with unit shading normal `n`, pure geometric face normal `nf`, clip level `level` and ray
+// distance `dist` (Plan 0153 Phases 2/4b, Plan 0166 Phase 3): blends continuously across
+// `switch_t[1]` and `switch_t[2]` so ambient sky occlusion has zero ring jump in flight.
+fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32, dist: f32) -> f32 {
+    let open_frac = clamp(0.5 * (1.0 + n.z), 0.0, 1.0);
+    if (open_frac <= 0.0 || far.levels == 0u || far.window <= 0
+        || (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
+        return open_frac;
+    }
+    var u_ring = 1.0;
+    if (far.levels >= 2u && far.switch_t.y > 0.0) {
+        u_ring += smoothstep(0.75 * far.switch_t.y, far.switch_t.y, dist);
+    }
+    if (far.levels >= 3u && far.switch_t.z > 0.0) {
+        u_ring += smoothstep(0.75 * far.switch_t.z, far.switch_t.z, dist);
+    }
+    let k_min = clamp(level, 1u, far.levels);
+    let u_c = clamp(u_ring, f32(k_min), f32(far.levels));
+    let k0 = u32(floor(u_c));
+    let w = clamp(u_c - f32(k0), 0.0, 1.0);
+    let v0 = far_sky_horizon_level(p, n, nf, k0, open_frac);
+    if (w > 0.0 && k0 < far.levels) {
+        let v1 = far_sky_horizon_level(p, n, nf, k0 + 1u, open_frac);
+        return mix(v0, v1, w);
+    }
+    return v0;
 }
 
 // Whether voxel `v` lies in a held dig box (the boxes the frame keeps for a dig after its kill

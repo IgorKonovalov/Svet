@@ -309,7 +309,7 @@ fn cell_of_index(i: usize) -> CellCoord {
     CellCoord([i % CELLS, i / CELLS % CELLS, i / (CELLS * CELLS)].map(|v| v + lo))
 }
 
-/// Every cell of the world from its voxels, in [`cell_index`] order.
+/// Every cell of the world from its voxels, in `cell_index` order.
 pub fn cells(world: &svet_world::World) -> Vec<CoarseCell> {
     let mut out = vec![CoarseCell::default(); (CELLS as usize).pow(3)];
     for c in chunks() {

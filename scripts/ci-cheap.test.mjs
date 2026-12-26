@@ -60,18 +60,34 @@ test("an_env_expression_it_cannot_read_is_an_error_not_a_guess", () => {
 test("the_repository_ci_runs_its_docs_and_node_steps_and_leaves_the_builds", () => {
   const linux = plan(workflow(REPO_ROOT), "Linux");
   const names = linux.run.map((s) => s.name);
-  for (const n of ["svet-render's docs", "Script tests", "Surface", "Spelling", "Doc links"]) {
+  for (const n of ["Engine crates' docs", "Script tests", "Surface", "Spelling", "Doc links"]) {
     assert.ok(names.includes(n), `${n} not run`);
   }
   assert.ok(names.length >= 15, `${names.length} steps`);
   for (const s of linux.run) assert.match(s.run, /^(node (scripts\/|--test )|cargo doc )/);
-  const docs = linux.run.find((s) => s.name === "svet-render's docs");
+  const docs = linux.run.find((s) => s.name === "Engine crates' docs");
   assert.equal(docs.env.RUSTDOCFLAGS, "-D warnings");
+  for (const crate of [
+    "svet-app",
+    "svet-assets",
+    "svet-audio",
+    "svet-dst",
+    "svet-entity",
+    "svet-net",
+    "svet-physics",
+    "svet-render",
+    "svet-runtime",
+    "svet-script-wasm",
+    "svet-sim",
+    "svet-world",
+  ]) {
+    assert.match(docs.run, new RegExp(`-p ${crate}\\b`));
+  }
   const skipped = linux.skipped.map((s) => s.name);
   for (const n of ["Gate tier", "Build the logic components", "The one_frame example on lavapipe"]) {
     assert.ok(skipped.includes(n), `${n} not skipped`);
   }
   const windows = plan(workflow(REPO_ROOT), "Windows").run.map((s) => s.name);
-  assert.ok(!windows.includes("svet-render's docs"));
+  assert.ok(!windows.includes("Engine crates' docs"));
   assert.equal(windows.length, names.length - 1);
 });

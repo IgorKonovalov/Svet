@@ -2487,3 +2487,79 @@ from `spec_in` + key GGX is `-0.069..+0.009 ms` (met on `crossing` `2.043 ms`, `
 reflection march adds `+0.019..+0.611 ms` GPU (`+0.027..+0.339 ms` light pass on metal/floor-heavy
 `crossing`), keeping Rich forms (`Rich - Floor = +0.025..+1.396 ms`) well inside §2's `6.0 ms`
 budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.
+
+## `5 cm` Notre-Dame site and Gothic masonry at `r_full = 32` ([Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-26)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB at P0 `1755 MHz`, Vulkan `615.78.08`, `1920x1080` FSR 2 `scale=2` from `960x540`, `World::with_voxel_size(0.05)`,
+`r_full = 32` = `102.4 m` across `137,065` full chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`,
+commit `f8e04275`, exclusive perf lock; [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):
+
+| shot, profile | `march GPU` p50 (ms) | profiler `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | pass breakdown (ms) | load |
+|---|---:|---:|---:|---:|---|---|
+| `parvis`, `Floor` (warm streaming, 120 frames) | **5.498** (met) | **10.133** (met) | — | — | streaming fill active | 4.89 -> 4.96 |
+| `parvis`, `Rich` (settled) | **6.105** (met) | **6.103** (met) | 8.727 | 1.790 | `hit 1.103 + far 0.180 + sky aerial 1.225 + light 0.735 + denoise 0.665 + comp/bloom/fsr2 1.980` | 4.96 -> 3.65 |
+| `nave`, `Rich` (settled) | **6.604** (met) | **6.552** (met) | 9.022 | 1.790 | `hit 1.149 + far 0.155 + sky aerial 1.236 + light 0.522 + denoise 1.064 + comp/bloom/fsr2 2.273` | 3.65 -> 2.73 |
+
+Both `Floor` and `Rich` hold well below §2's `16.6 ms` discrete gate (`hit + far = 1.283–1.304 ms <= 3.0 ms`,
+`light = 0.522–0.735 ms <= 4.0 ms`, `denoise = 0.665–1.064 ms <= 2.0 ms`, `comp/bloom/fsr2 = 1.980–2.273 ms <= 3.0 ms`).
+
+## Whorled conifers, crooked pine scaffolds and trunk collars ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+
+Settled `1920 x 1080` readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA
+RTX 3080 Laptop 8 GB at P0 `1740–1755 MHz`, 30-frame warmup, commit `145ce1bf`, release with `--features profiler`,
+`--headless --adapter NVIDIA --render 1920x1080 --source outdoor --time 08:00 --settle-far
+--frames 120 --lamp off --profiler-dump`, `44,473/44,473` far chunks settled, exclusive perf
+lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+
+| Profile (`1920x1080`, FSR 2 `scale=2`) | `far raster` (ms) | `hit` (ms) | `far+hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise `temp+atrous` (ms) | `composite` (ms) | `march GPU` p50 / p99 (ms) | `far levels` live | `mirror` live |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Floor` `outdoor 08:00` | 1.195 | 1.007 | **2.202** (met `<= 3.0`) | 1.353 | **1.029** (met) | **0.974** (`0.706+0.268`, met) | 0.986 | **8.111** / 10.680 (met) | **241 MiB** | 364.33 MB |
+| `Rich` `outdoor 08:00` | 1.189 | 0.996 | **2.185** | 2.325 | 1.101 | 0.966 (`0.698+0.268`) | 1.022 | **9.151** / 12.229 (met) | **241 MiB** | 364.33 MB |
+
+`Floor` `far raster + hit` holds **`2.202 ms <= 3.0 ms`** (`+0.070 ms` vs `fdafa4f8` `2.132 ms`
+and `+0.020 ms` vs Plan 0159 `2.182 ms`), while `march GPU` p50 holds **`8.111 ms`** Floor /
+**`9.151 ms`** Rich (both well under `16.6 ms`).
+
+## Kilometre-relief alpine mountains ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, driver `615.78.08`,
+`1920x1080` `--source mountains --shot lake --time 12:00 --settle-far --frames 180 --profiler-dump`,
+exclusive perf lock, GPU `1755 MHz P0`, load `5.00–7.05` loaded / indicative, `c8d2fc89`;
+[`docs/plans/logs/0166.md`](../plans/logs/0166.md)):
+
+| Profile | `far raster` | `hit` | `sky aerial` | `liquid` | `light` | `temporal+atrous` | `composite` | `march GPU` p50 / p99 | Frame CPU p50 | Wall p50 / p99 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `Floor` 1080p | 1.179 | 2.829 | 1.888 | 1.844 | 1.673 | 0.816 (`0.525+0.291`) | 0.909 | **12.710** / 19.211 ms | 2.126 ms | **15.740** / 23.347 ms |
+| `Rich` 1080p | 1.180 | 2.831 | 3.071 | 2.858 | 1.671 | 0.786 (`0.518+0.268`) | 0.921 | **14.907** / 19.505 ms | 2.119 ms | **17.790** / 23.224 ms |
+
+Both `Floor` (`12.710 ms` GPU / `15.740 ms` wall p50) and `Rich` (`14.907 ms` GPU p50) meet the
+`16.6 ms` GPU budget on the full `1.5 km`-relief alpine valley with optical glacial lake water,
+long-range mountain reflection shadows (`liquid_key_vis_coarse`), valley aerial shadowing
+(`far_sun_vis_column`), and continuous Level 1<->2 clip-ring transitions.
+
+## Temporal froxel volumetrics, valley fog and shafts ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-26)
+
+2-pair interleaved ABBA (`A = --volumetrics off`, `B = profile default`: `Floor = Medium 128x72x64`,
+`Rich = High 192x108x64`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, commit `c2b49862`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--pre-roll near --frames 60` + 30-frame P0 warmup, exclusive perf lock,
+1-min load `3.47–12.55` loaded: indicative; [`docs/plans/logs/0180.md`](../plans/logs/0180.md)):
+
+| scene | profile | A off GPU (ms) | B on GPU (ms) | dGPU (ms) | `froxel depth` | `froxel scatter` | `froxel integ` | froxel sum (ms) | `sky aerial` | `composite` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `castle nave` (`15:45`) | Floor | 6.538 | 7.322 | +0.784 | 0.183 | 0.508 | 0.043 | **0.734** (met `<= 0.85`) | 1.628 | 0.151 |
+| `castle nave` (`15:45`) | Rich | 6.679 | 7.954 | +1.275 | 0.184 | 0.999 | 0.068 | **1.251** (met `<= 1.65`) | 1.639 | 0.155 |
+| `cave` (`--mist dawn`) | Floor | 4.196 | 4.597 | +0.401 | 0.183 | 0.149 | 0.044 | **0.376** (met `<= 0.85`) | 0.000 | 0.154 |
+| `cave` (`--mist dawn`) | Rich | 4.319 | 4.859 | +0.540 | 0.186 | 0.265 | 0.066 | **0.517** (met `<= 1.65`) | 0.000 | 0.233 |
+| `ruins lake` (`07:30`) | Floor | 11.627 | 12.959 | +1.332 | 0.202 | 1.194 | 0.052 | **1.448** (met `<= 1.50`) | 2.482 | 0.242 |
+| `ruins lake` (`07:30`) | Rich | 11.170 | 12.508 | +1.338 | 0.179 | 2.088 | 0.066 | **2.332** (met `<= 2.60`) | 2.131 | 0.208 |
+| `forest` (`08:00`) | Floor | 9.322 | 9.816 | +0.494 | 0.173 | 1.188 | 0.045 | **1.407** (met `<= 1.50`) | 1.923 | 0.203 |
+| `forest` (`08:00`) | Rich | 8.066 | 10.550 | +2.485 | 0.178 | 2.268 | 0.065 | **2.511** (met `<= 2.60`) | 1.788 | 0.258 |
+
+All 8 cells meet the `16.6 ms` total GPU frame budget (`4.597–12.959 ms` Floor, `4.859–12.508 ms`
+Rich), retiring `Plan 0155`'s `SkyLuts::shaft`, `far_mist_sun_gate` and `wide_open_air` while
+keeping `castle` (`0.734 / 1.251 ms`) and `cave` (`0.376 / 0.517 ms`) under `0.85 / 1.65 ms`.
+Open-air low-sun `ruins` and `forest` trace full `[0.5 m, 96 m]` sun shadow walks through canyon
+ridges and multi-layer canopy (`1.407–1.448 ms` Floor / `2.332–2.511 ms` Rich; far-slice shadow
+amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md)).

@@ -1,8 +1,8 @@
 # ADR-0067: A staged structure is a sequence of logged stamps over the map with a write policy, not an entity
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-11-16
-> **Related plan(s):** [Plan 0084](../plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
+> **Related plan(s):** [Plan 0084](../plans/done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
 
 ## Context
 
@@ -89,3 +89,7 @@ is wrong against a dug one; the policy on a stamp answers the same question dete
 The world advances a structure over ticks by itself. Rejected: the engine has no clock of its
 own (ADR-0007: the game's tick drives ops), and "building a castle" is gameplay; the pure
 planner gives the game the ops and keeps the engine out of the decision.
+
+## Outcome
+
+- **2026-12-26 ([Plan 0084](../plans/done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) close):** Accepted. `Op::Stamp` gained `StampPolicy::{Overwrite, IntoAir, Erase}` and `region: Option<([i32; 3], [i32; 3])>` on wire kind `11` (`OP_STAMP_POLICY`: `35 B` without region, `59 B` with region; default `Overwrite + None` stays `34 B` on wire kind `2` and is rejected as `WireError::NonCanonical` on kind `11`). On Ryzen 9 5900HS (`99323bbc`, `svet-world --bench stamp`), `prefab64_mixed_into_air` read `4.9335 ms` vs `prefab64_mixed` `5.7432 ms` (`-14.1%`). In `apps/flythrough`, multi-stage demolition combines all built stages and foundation into one unified top-down `z_max -> z_min` `demolish` pass (`<= 90` ticks, foundation last) and caps rigid-body `Op::Detach` at `MAX_DETACH_CELLS = 48` coarse cells (oversized undercut regions fall back to `Op::Remove` rubble so SAT never stalls).

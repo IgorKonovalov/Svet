@@ -377,6 +377,9 @@ fn the_route_is_one_function() {
         KeyCode::Space,
         KeyCode::KeyC,
         KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
     ];
     let mut inputs: Vec<RouteInput> = all_keys().into_iter().map(RouteInput::Key).collect();
     inputs.extend(PadButton::ALL.map(RouteInput::Pad));
@@ -575,6 +578,9 @@ fn the_fixed_set_is_the_table() {
             KeyCode::Space,
             KeyCode::KeyC,
             KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+            KeyCode::ControlLeft,
+            KeyCode::ControlRight,
             KeyCode::Tab,
             KeyCode::F1,
             KeyCode::F2,

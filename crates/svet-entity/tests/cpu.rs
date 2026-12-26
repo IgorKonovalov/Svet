@@ -1,5 +1,7 @@
 //! Consolidated CPU integration tests for `svet-entity`.
 
+#[path = "cpu/bake.rs"]
+mod bake;
 #[path = "cpu/clip.rs"]
 mod clip;
 #[path = "cpu/determinism.rs"]

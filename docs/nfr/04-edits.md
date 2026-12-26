@@ -132,6 +132,28 @@ GA503QS, RTX 3080 Laptop 8 GB, debug build, 2026-12-20; [`docs/plans/logs/0170.m
 `4096`-row material slab and selects the 3D ghost in **`1.44 ms`**; stamping a `1.2 m` imported
 model plus `GpuWorld::sync` and 4 frames completes in **`96.76 ms`** (debug build).
 
+**Stamp write policy (`StampPolicy::IntoAir`, Plan 0084, ADR-0067; dev reference, AMD Ryzen 9
+5900HS, `99323bbc`, `cargo bench -p svet-world --bench stamp -- prefab64_mixed`, exclusive perf
+lock, 1-minute load `13.45 -> 12.15`, loaded: indicative, 2026-12-25;
+[`docs/plans/logs/0084.md`](../plans/logs/0084.md)):** `prefab64_mixed_into_air` median
+**`4.9335 ms`** (`[4.9110, 4.9599] ms`) against same-hold `prefab64_mixed` median **`5.7432 ms`**
+(`[5.4618, 6.0610] ms`) — **`-14.1%`**, meeting Plan 0084's `<= +15%` target (`IntoAir` skips
+non-air brick rows and masked overwrites).
+
+**Posed entity bake and `IntoAir` world stamp (`svet_entity::bake_pose` + `StampPolicy::IntoAir`,
+[Plan 0192](../plans/done/0192-posed-entity-baked-and-stamped-into-world.md),
+[ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md);
+dev reference, AMD Ryzen 9 5900HS, `be2e9ad3` / reading at `48998bba`, `cargo nextest run
+--release -p flythrough --test cpu --run-ignored only -E
+'test(replay::reading::spider_bake_and_stamp_release)'`, 25 runs after 3 warmup on `2x2x1`
+floor+outcrop world, exclusive perf lock, 1-minute load `5.02 -> 20.23`, loaded: indicative,
+2026-12-26; [`docs/plans/logs/0192.md`](../plans/logs/0192.md)):** 14-part posed `dead` spider
+(`death` end tick `36`, `Coverage::Half`, `[53, 47, 34]`, `3,798` solid voxels; `2,927` written
+into air, `871` rock cells skipped): `bake_pose` **`p50 = 1.988 ms`** (`p95 = 2.053 ms`),
+`WorldWriter::stamp_with(..., StampPolicy::IntoAir, None)` **`p50 = 0.120 ms`** (`p95 = 0.127 ms`),
+combined **`p50 = 2.110 ms`** (`p95 = 2.244 ms`), meeting the `< 5.0 ms` target (`9,096 B` RAM
+`Prefab::bytes()`, `60,062 B` `LogFile` `Prefab::encoded_len()`).
+
 ## Replay throughput
 
 **Reading (dev reference, AMD Ryzen 9 5900HS, Plan
@@ -432,6 +454,11 @@ per prefab its stamps name an 8-byte id and its content (`12 + 2n` bytes for `n`
 stamped. A falling region re-sends its cells every tick it drops (129 bytes a tick for a
 9-cell slab, 131 as kind 5), and a fall that crushed anything adds one kind-6 pile entry at
 its end. All asserted in `crates/svet-world/tests/cpu/log.rs`.
+
+**Stamp policy and region (Plan 0084, ADR-0067):** wire kind `2` (`OP_STAMP`, whole prefab with
+`StampPolicy::Overwrite` and `region: None`) remains `34 B`; wire kind `11` (`OP_STAMP_POLICY`)
+is `35 B` without a `region` and `59 B` with a `region` (`WireError::NonCanonical` if
+`Overwrite + None`), asserted in `crates/svet-world/tests/cpu/log.rs`.
 
 ## Parameter range
 

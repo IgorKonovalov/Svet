@@ -744,6 +744,21 @@ pub const NAMES: &[Name] = &[
         "the aerial perspective's volume over the view",
     ),
     scope(
+        "gpu:froxel depth",
+        Gpu,
+        "froxel XY depth bounds from current and previous hit buffers",
+    ),
+    scope(
+        "gpu:froxel scatter",
+        Gpu,
+        "3D froxel participating-media density and shadowed scattering",
+    ),
+    scope(
+        "gpu:froxel integrate",
+        Gpu,
+        "3D froxel Beer-Lambert front-to-back slice integration",
+    ),
+    scope(
         "gpu:far raster",
         Gpu,
         "the far field's clip levels rasterised for the hit pass",

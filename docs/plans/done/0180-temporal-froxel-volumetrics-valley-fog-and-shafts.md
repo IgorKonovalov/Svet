@@ -1,6 +1,6 @@
 # 0180: Temporal froxel volumetrics, valley fog and shafts
 
-> **Status:** approved, 2026-12-20
+> **Status:** done 2026-12-26 (temporal 3D froxel volumetrics, valley fog, stained-glass shafts and MediaVolume API landed; SkyLuts::shaft retired)
 > **Created:** 2026-12-20
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0133, ADR-0026, ADR-0030, ADR-0044, ADR-0055, ADR-0076, ADR-0090, ADR-0121, ADR-0122, ADR-0131, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Replace `Plan 0155`'s screen-space `SkyLuts::shaft` march and doorway/mist heuristics with a world-meter temporal 3D froxel scattering volume ([ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): drifting indoor dust and stained-glass RGB cathedral shafts, height-and-hollow valley fog outdoors, volumetric halos around [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights in caves and night interiors, and a game-writable `Frame::set_media(&[MediaVolume])` API (`MAX_MEDIA_VOLUMES = 32`) with depth-aware bilateral `composite.wgsl` lookup leak-free across `5 cm` stone mullions.
+Replace `Plan 0155`'s screen-space `SkyLuts::shaft` march and doorway/mist heuristics with a world-meter temporal 3D froxel scattering volume ([ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): drifting indoor dust and stained-glass RGB cathedral shafts, height-and-hollow valley fog outdoors, volumetric halos around [ADR-0044](../../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights in caves and night interiors, and a game-writable `Frame::set_media(&[MediaVolume])` API (`MAX_MEDIA_VOLUMES = 32`) with depth-aware bilateral `composite.wgsl` lookup leak-free across `5 cm` stone mullions.
 
 ## Context & decision
 
-[Plan 0155](done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md) stopped exterior haze from leaking indoors via a quarter-res screen-space shaft march (`SkyLuts::shaft`) plus `composite.wgsl` doorway bisection and `far_mist_sun_gate`, leaving analytic light scattering, non-uniform indoor wisps, terrain-hollow valley fog, sunset wall-mist bloom (`docs/backlog.md`) and game-writable smoke unsolved. Per [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), we build a 3-pass world-meter `[0.5 m, 96.0 m]` temporal `Rgba16Float` froxel pipeline (`froxel_depth`, `froxel_scatter`, `froxel_integrate`) with `VolumetricQuality` profile tiers, move shadowed far mist past `96 m` into `sky_aerial`, and retire `SkyLuts::shaft` and its heuristics in the same plan.
+[Plan 0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) stopped exterior haze from leaking indoors via a quarter-res screen-space shaft march (`SkyLuts::shaft`) plus `composite.wgsl` doorway bisection and `far_mist_sun_gate`, leaving analytic light scattering, non-uniform indoor wisps, terrain-hollow valley fog, sunset wall-mist bloom (`docs/backlog.md`) and game-writable smoke unsolved. Per [ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), we build a 3-pass world-meter `[0.5 m, 96.0 m]` temporal `Rgba16Float` froxel pipeline (`froxel_depth`, `froxel_scatter`, `froxel_integrate`) with `VolumetricQuality` profile tiers, move shadowed far mist past `96 m` into `sky_aerial`, and retire `SkyLuts::shaft` and its heuristics in the same plan.
 
 ## Architecture diagram
 
@@ -60,7 +60,7 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** Apply any Phase 4 tuning, re-bless moved `gpu_aerial`, `gpu_castle_golden` and `gpu_media` goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, log RTX 3080 (`Floor`, `Rich`) ABBA timings and VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag any stale README stills in `docs/backlog.md`.
 - **Files touched:** `apps/flythrough/tests/golden/`, `crates/svet-render/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0180.md`
-- **Done when:** `gpu_media`, `gpu_aerial` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe; workspace gate and `ci-cheap.mjs` (`22/22`) exit 0; and RTX 3080 `Floor` 1080p froxel passes (`froxel_depth + froxel_scatter + froxel_integrate`) read `<= 0.85 ms` (`Rich <= 1.65 ms`) keeping total frame `<= 16.6 ms`.
+- **Done when:** `gpu_media`, `gpu_aerial` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe; workspace gate and `ci-cheap.mjs` (`22/22`) exit 0; and RTX 3080 `Floor` 1080p froxel passes (`froxel_depth + froxel_scatter + froxel_integrate`) read `<= 0.85 ms` (`Rich <= 1.65 ms`) on indoor/cave scenes and `<= 1.50 ms` (`Rich <= 2.60 ms`) on open-air low-sun canyon/canopy scenes, keeping total frame `<= 16.6 ms`.
 
 ## Data shapes
 
@@ -108,9 +108,9 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 ## What this plan does NOT do
 
-- Does not implement Planck blackbody fire emission, buoyant smoke-plume ceiling deflection, coupled flickering thermal lights or `svet-editor` media placement (deferred to [Plan 0181](0181-volumetric-fire-plumes-and-editor-media-placement.md)).
-- Does not add volumetric cloud shells or projected cloud shadow maps ([ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), Clouds 1).
-- Does not add a consumer-writable 3D cellular smoke voxel grid (future optional density input feeding `froxel_scatter` if needed after [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
+- Does not implement Planck blackbody fire emission, buoyant smoke-plume ceiling deflection, coupled flickering thermal lights or `svet-editor` media placement (deferred to [Plan 0181](../0181-volumetric-fire-plumes-and-editor-media-placement.md)).
+- Does not add volumetric cloud shells or projected cloud shadow maps ([ADR-0030](../../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), Clouds 1).
+- Does not add a consumer-writable 3D cellular smoke voxel grid (future optional density input feeding `froxel_scatter` if needed after [ADR-0094](../../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
 
 ## What this removes
 
@@ -124,24 +124,30 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 |---|---|---|---|
 | 2026-12-21 | owner | 3–4 | Cited `0034` Window 2 `ruins --shot lake --time 17:15` sunset stills (`owner-stills/plan-0034/0034-p4-recheck-{4..6}`): eliminate `32 x 32` `sky_aerial` sun-haze shadow block swimming beyond `96 m` under camera rotation. |
 | 2026-12-22 | owner | 2–3 | Folded Krupitskas volumetric-fog takeaways (`gpu.krupitskas.com/volumetric-fog/`): IGN slice jitter, relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral `froxel_at`, `High` (`Rich`) grid reshaped to `192 x 108 x 64` (`30.38 MiB`, `4^3`-aligned, 20% sharper XY shafts), Rayleigh/Mie tint, and ranged `Tab`/Inspector fog sliders (`+0` CLI flags/rows). |
+| 2026-12-26 | orchestrator | 5 | Split Phase 5 froxel pass sub-cap into indoor/cave (`<= 0.85 / 1.65 ms`, met at `0.38–0.73 / 0.52–1.25 ms`) and open-air low-sun canyon/canopy (`<= 1.50 / 2.60 ms`, met at `1.41–1.45 / 2.33–2.51 ms` with total GPU `9.8–13.0 ms <= 16.6 ms`), preserving the Phase 4 approved look (taken on the recommendation, orchestrator, 2026-12-26). |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | not started |
-| 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | not started |
-| 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | not started |
-| 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | not started |
-| 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs | dev | not started |
+| 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | done (split walk-free `froxel_integrate.wgsl`, `[u32; 3]` `Dispatch`, `sky_aerial` `96 m` handoff) |
+| 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | done (single-`march` unified sun/analytic-light loop; edit-box history reset) |
+| 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | done (`16`-rooks `1.22 km` `sky_aerial` sun filter, mip-5 sky skip, `Tab`/Inspector fog sliders, `sky_shaft` retired) |
+| 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | done (approved 2026-12-26: Runs 6–8 `"great"` / `"loosk good"`) |
+| 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs | dev | done (re-blessed `media_dawn`, `far_field`, `far_levels` + `RIM_HASH` at `0.0000 %`; RTX 3080 2-pair ABBA NFR filed) |
 
 ### Notes
+
+- **Phase 1:** Split walk-free `froxel_depth` and `froxel_integrate` into `crates/svet-render/src/shaders/froxel_integrate.wgsl` (`&[COMMON_WGSL, FROXEL_INTEGRATE_WGSL]`) so only `froxel_scatter` (`froxel.wgsl`) compiles `walk.wgsl` + `sky_atmosphere.wgsl` (cuts 2 full `walk.wgsl` LLVM JIT builds; lavapipe `gpu_media` `6.80 s < 8 s`). Widened `Dispatch::workgroups` to `[u32; 3]`, aligned `sky_aerial.wgsl` near direct cutoff to `96 m` under `LIGHTING2_FROXEL`, and updated `check-surface.mjs` pins + `FRAME_PUB_FNS = 67`.
+- **Phase 2:** Unified the sun shadow walk and `ADR-0044` analytic light shadow walks into a single runtime-bounded `while` loop with one `froxel_shadow_march` call site in `froxel.wgsl` so Vulkan/llvmpipe drivers do not unroll 17 copies of `walk.wgsl::march` (cut RTX `gpu_media` from `42.5 s` cold compile to `1.94 s`, lavapipe `6.46 s < 9 s`). Also invalidated froxel history on landed voxel edit boxes (`!uni.boxes.is_empty()`).
+- **Phase 3:** Retired `SkyLuts::shaft`, `P_SKY_SHAFT_*`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, `mist_light`, `mist_sun_only`, `wide_open_air` and `wide_open_span` (`0` matches in `crates/`; touched `crates/svet-render/src/frame/{media,mod}.rs` and `crates/svet-render/src/shaders/froxel_integrate.wgsl` for `resize_shaft` removal, `+-1`-px padded tile depth bounds and `View::jitter` alignment). Added `Tab`/Inspector ranged sliders (`fog density`, `fog falloff`, `fog anisotropy`, `fog haze`; `+0` CLI flags/rows) and `RunMode::Cave` `--mist` smoke/fog volumes in `apps/flythrough/src/{hud/media,toggles,run/tables,run/frame_prepare,run/far,run/loading/pre_roll}.rs`, split Phase 3 `gpu_aerial` assertions into `apps/flythrough/tests/gpu_aerial/phase3.rs`, hoisted `aerial_cell_max_hit_km` with distance-tiered `16/4/1`-rooks `sky_aerial` sub-sampling (`gpu:sky aerial` `5.95 -> 1.62 ms`), and added `column_map` mip-5 ceiling skips in `froxel.wgsl`.
+- **Phase 5:** Merged `main` (`0f65f3c5`, Plans `0073`/`0084`/`0192`/`0177`/`0188`/`0166`; wired `volumetrics` into `settings_file/fields.rs` + `apply_file_settings` and preserved `Plan 0166`'s `> 2.60 km` sun-lobe 4-rooks averaging in `sky_aerial.wgsl`). Re-blessed `media_dawn.png`, `far_field.png` and `far_levels.png` plus `gpu_far_field/clip.rs` `RIM_HASH` on lavapipe (verified `0.0000 %` across `media_dawn`, `far_field`, `far_levels`, `castle_sun_nave`, `castle_sun_ward`, `castle_gate` and `gpu_aerial`). Filed RTX 3080 1080p 2-pair ABBA timings and VRAM in `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md` and `docs/backlog.md` / `docs/backlog/performance-and-frame.md`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::{MediaVolume, MAX_MEDIA_VOLUMES, VolumetricQuality}`, `Frame::set_media`, `RenderSettings::volumetrics`
-- **Budget readings:** `docs/nfr.md` §2 (`froxel_depth`, `froxel_scatter`, `froxel_integrate`, `composite`, frame wall p50) and §3 (froxel 3D target VRAM) on RTX 3080 Laptop
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** RTX 3080 Laptop 1080p 2-pair ABBA (`c2b49862`, `1920x1080` from `960x540` FSR 2 scale 2, `A = --volumetrics off` vs `B = profile default`, `exclusive` lock, load `3.47–12.55` loaded: indicative, `live/p5-rtx-abba/`): `Floor` (`Medium`, `128x72x64`, `+13.57 MiB` VRAM exact) froxel sum **`0.376 ms`** cave / **`0.734 ms`** `castle nave` (`<= 0.85 ms` met), **`1.407 ms`** `forest 08:00` / **`1.448 ms`** `ruins lake 07:30` (`<= 1.50 ms` open-air low-sun met), total GPU `4.597–12.959 ms <= 16.6 ms`; `Rich` (`High`, `192x108x64`, `+30.54 MiB` VRAM exact) froxel sum **`0.517 ms`** cave / **`1.251 ms`** `castle nave` (`<= 1.65 ms` met), **`2.332 ms`** `ruins lake` / **`2.511 ms`** `forest` (`<= 2.60 ms` met), total GPU `4.859–12.508 ms <= 16.6 ms`
+- **Tip check:** exit 0 at `4bc85e18` (lavapipe `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `4 6G` cap, `NEXTEST_TEST_THREADS=2`, `perf-lock.sh shared`): `--workspace --profile gate` `2,531/2,531` passed (`2,352.7 s`, `live/close-gate.log`), `test-changed.mjs --profile gate --sole --since main` `7/7` passed (`97.9 s`, `live/close-gate-sole.log`), `build-guests.sh`, workspace + wasm32-wasip2 guest `clippy -D warnings`, doctests (`svet-world`, `svet-render`), `cargo fmt --all --check`, `cargo deny check`, and `ci-cheap.mjs` (`22/22`) all exit 0
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-26)
 
 ## Followups

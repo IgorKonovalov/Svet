@@ -14,8 +14,8 @@ Enabling `overflow-checks = true` for `svet-world`, `svet-sim`, `svet-physics` a
 
 ## Outdoor porous far-raster quad count past 1 km (2026-12-05, updated 2026-12-25)
 
-RTX 3080 `Floor` `hit + far raster` now meets `<= 3.0 ms` across all settled 3-level (`1 km`) outdoor scenes (`2.132 ms` grown `sizes` forest, `2.302 ms` `ruins lake`, `1.767 ms` `castle nave` at `fdafa4f8`), and [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires the RENOIR iGPU gate. When `CLIP_LEVELS` widens past `3` (`2–6 km` horizons after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)), revisit coplanar/sub-pixel porous foliage quad reduction and transmittance-matched coarse canopy proxies past level 1 ([`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)) to keep `MeshPool` VRAM and `far raster` flat.
-**Pick up:** when widening `CLIP_LEVELS > 3` (`A range past 1 km`, `backlog/world-and-streaming.md`) or if [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md) flat needle pads raise porous quad counts.
+RTX 3080 `Floor` `hit + far raster` now meets `<= 3.0 ms` across all settled 3-level (`1 km`) outdoor scenes (`2.132 ms` grown `sizes` forest, `2.302 ms` `ruins lake`, `1.767 ms` `castle nave` at `fdafa4f8`), and [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) retires the RENOIR iGPU gate. When `CLIP_LEVELS` widens past `3` (`2–6 km` horizons after [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md)), revisit coplanar/sub-pixel porous foliage quad reduction and transmittance-matched coarse canopy proxies past level 1 ([`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)) to keep `MeshPool` VRAM and `far raster` flat.
+**Pick up:** if [Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md)'s 5-level clipmap or [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md)'s flat needle pads push porous `far raster + hit` toward §2's `3.0 ms` primary budget.
 
 ## Smaller `gpu_far_field` rigs under the 10 s gate line (Plan 0033 close, 2026-12-11)
 
@@ -31,6 +31,11 @@ When the mirror workers' pre-packed slot-image buffer hits its `64 MiB` cap duri
 
 RTX Floor feeds `0.58–0.61` of the drain slice per frame (target `>= 0.85`, forest settled in `17.9–19.0 s` vs `10 s` line in `docs/nfr.md` §2). Candidate levers after [Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) Phase 4's `BakeQueue` linear-scan cuts: multi-frame planned submits per bake step, persistent snapshot sets across steps, and march-touched chunk priority bits.
 **Pick up:** next dedicated `BakeQueue` throughput plan.
+
+## Cap or evict BakeQueue full-ball r_full 32 unsealed-chunk RAM (Plan 0177 close, 2026-12-26)
+
+At `5 cm` `r_full = 32` (`--source notre-dame`, `137,065` full near chunks, [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) / [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)), `World` resident chunks take `1.21–1.22 GB` (`1.96–2.06 GB` `cpu bytes`) and warm 120-frame `Floor` startup with all near and far chunks resident peaks at `3.09 GB <= 4.0 GB` RSS (`docs/nfr.md` §3). Once `svet-render`'s `BakeQueue` lists and drains all `12,596` unsealed surface chunks across the `r_full = 32` ball (`--settled-start`, `7,765–10,279` chunks baked) alongside NVIDIA's `light (rich)` shader compile, settled process RSS rises to `6.81 GB` (`Floor`, peak `8.57 GB`) and `8.06–8.29 GB` (`Rich`, peak `10.10–10.54 GB`). Cap or evict `BakeQueue`'s retained CPU face-list / shadow / staging buffers by byte budget or active bake-radius ring so `r_full = 32` settled runs hold `<= 4.0 GB` process RSS.
+**Pick up:** alongside [Plan 0178](../plans/0178-notre-dame-la-foret-trusses-roof-and-fleche.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) or the next `BakeQueue` memory/throughput pass.
 
 ## Work off the render thread (2026-11-26)
 
@@ -63,3 +68,8 @@ Neither `crates/` nor `apps/` registers `wgpu::Device::on_uncaptured_error` or `
 
 Heavy ray-marching and volumetric WGSL compute shaders often sit near a GPU hardware VGPR wave-occupancy step function (`@3merillon` *mote* / `@andreintg` *Unbound* reference, where cutting density-march register spills halved RTX 3080 frame times). Dump compiled pipeline executable statistics (`VK_KHR_pipeline_executable_properties` / `RADV_DEBUG=shaderstats` on RADV and Nsight Compute on RTX 3080) across `hit.wgsl`, `shade.wgsl`, `entity.wgsl`, `froxel_*.wgsl` and `cloud_*.wgsl` to pinpoint register spills and live-variable peaks, tightening loop-carried temporaries or narrow structs where crossing a VGPR tier lifts active waves per CU/SM.
 **Pick up:** alongside or immediately after [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`) once M10 Look shaders settle.
+
+## Open-air low-sun far-slice froxel shadow amortization (Plan 0180, 2026-12-26)
+
+On RTX 3080 Laptop 1080p ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), `c2b49862`), `froxel_depth + froxel_scatter + froxel_integrate` meets `<= 0.85 / 1.65 ms` on `castle` (`0.734 / 1.251 ms`) and `cave` (`0.376 / 0.517 ms`), while open-air low-sun `ruins` (`1.448 / 2.332 ms`) and `forest` (`1.407 / 2.511 ms`) keep total GPU `9.8–13.0 ms <= 16.6 ms` because surrounding canyon ridges and multi-layer canopy prevent `froxel_sun_clears_window_mip5` from early-accepting. Amortizing far `[24 m, 96 m]` open-air sun-shadow slices across 2 frames (checkerboard temporal update) or switching far slices to coarser mip-level DDA walks should cut open-air `froxel_scatter` under `0.85 / 1.65 ms` without changing indoor shaft sharpness.
+**Pick up:** alongside [Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) or [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`).

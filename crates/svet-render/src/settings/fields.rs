@@ -12,6 +12,7 @@ pub use crate::frame::{
     ViewMode, WaterReflection, shadow_absorb,
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
+pub use crate::media::VolumetricQuality;
 
 use super::{BuildSettings, QueueSettings, RenderSettings};
 

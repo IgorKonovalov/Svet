@@ -778,3 +778,32 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
 - **Parallel `Fsr2::new` pipeline compilation (`4751e6f4`, 2026-12-25):** `Fsr2::new` compiles all
   8 FSR 2 compute pipelines concurrently via `frame::run_jobs`, and `PASSES.len()` dropped `23 -> 19`
   with `sun_half.wgsl` retired.
+
+## Pull-evaluated `5 cm` Notre-Dame startup (`r_full = 32`, [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md))
+
+- **Warm `Floor` 1080p startup (`f8e04275`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped,
+  NVIDIA RTX 3080 Laptop 8 GB at P0 `1755 MHz`, exclusive perf lock, load `4.89`,
+  [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):** `--source notre-dame --shot parvis`
+  (`World::with_voxel_size(0.05)`, `r_full = 32`, zero whole-cathedral startup `.vox` build) reaches
+  **`first frame after 1,391 ms` (`1.39 s < 3.0 s`, met)** (`device ready 284 ms`, `pipelines 93 ms`,
+  `near residency 645 ms`, `far ground 386 ms`).
+- **Close gate (`facb7e50` / `3583a4d2` with `main` `004bae83` merged, lavapipe,
+  `live/close-gate.log`):** `--workspace --profile gate` passed **`2,498 / 2,498`** in `1,612.1 s`
+  with `gpu_notre_dame` at **`8.515 s <= 10 s`** (`7.955 s` solo), `--sole --since main` passed
+  `7/7` in `63.8 s`, and `ci-cheap.mjs` passed `22/22`.
+
+## Whorled conifer and pine-scaffold table build times ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+
+Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `145ce1bf`, exclusive perf lock,
+post-`sparse.rs`/`detail.rs` tightening, 1-minute load `8.96 -> 8.41`, CPU `82 -> 88 C`,
+`3854 -> 3881 MHz` vs `4683 MHz` peak: loaded/thermal, indicative;
+[`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+
+- **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 80 items, 4 threads):**
+  `1340.4 / 1267.1 / 1291.7 ms`, median **`1,291.66 ms < 1.5 s`** (`< 1.5 s` grown library and `< 3.0 s`
+  warm start NFR lines **met**; Phase 4 sub-target amended from `<= 1.0 s` to §7's `< 1.5 s` grown-library
+  line after owner-approved Run 2 giant 3D `PineTufts` clouds on `giant conifer (x4)` `1,499.5 ms` serial
+  alongside `giant broadleaf (x4)` `1,243.1 ms`, `spruce (x6)` `325.5 ms`, `scots pine (x4)` `238.9 ms`).
+- **`ruins::shared_layers` (`planted::reading::ruins_shared_layers_build_time`, 27 items, 3 cold seeds):**
+  `148.76 / 145.14 / 145.55 ms`, median **`145.55 ms <= 150 ms` (met**, faster than pre-0188
+  `146.17 ms` at `980dc187`).

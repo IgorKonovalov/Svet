@@ -70,6 +70,7 @@ fn commit_residency_updates_plan_outside_store_write_lock() {
     };
     let mut streamer = Streamer::new(terrain_source(), cfg);
     let mutates = Arc::new(AtomicUsize::new(0));
+    let blits = Arc::new(AtomicUsize::new(0));
     {
         let w = Arc::clone(&world);
         let m = Arc::clone(&mutates);
@@ -81,14 +82,30 @@ fn commit_residency_updates_plan_outside_store_write_lock() {
             m.fetch_add(1, Ordering::Relaxed);
         }));
     }
+    {
+        let w = Arc::clone(&world);
+        let b = Arc::clone(&blits);
+        streamer.plan.on_pending_blit = Some(Arc::new(move || {
+            assert!(
+                w.store.chunks.try_read().is_ok(),
+                "world.store.write_lock() must not be held during pending placement blitting"
+            );
+            b.fetch_add(1, Ordering::Relaxed);
+        }));
+    }
 
     let initial_ptr = Arc::as_ptr(&streamer.plan.full) as usize;
     assert_eq!(streamer.full_chunks_strong_count(), 1);
 
-    // Load full + LOD chunks and apply pending stamp inside write_lock.
+    // Load full + LOD chunks and apply pending stamp before write_lock.
     streamer.update(&[VoxelCoord([0, 0, 0])]);
     let _ = streamer.wait_idle(&mut res);
     assert_eq!(world.store().placement_writes(), 1);
+    assert_eq!(
+        blits.load(Ordering::Relaxed),
+        1,
+        "pending placement must blit before world.store.write_lock()"
+    );
     assert_eq!(world.material_at(VoxelCoord([10, 10, 10])), Some(1));
     assert_eq!(world.store().len(), streamer.stats().resident_full);
     assert_eq!(streamer.full_chunks_strong_count(), 1);

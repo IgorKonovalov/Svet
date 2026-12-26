@@ -61,9 +61,10 @@ impl TableKey {
 
 /// Material style words for `mode` under `profile`: [`crate::outdoor_styles_for`] (extended with
 /// castle foliage via [`crate::outdoor_castle_styles_for`] when `castle_stone` is present)
-/// applies to the outdoor hills alone (`RunMode::Outdoor`), never `--source ruins` or other
-/// scenes whose material tables assign different rows to the hills' leaf ids; `SMOOTH_NORMAL` is
-/// enabled on `Profile::Rich` only (ADR-0090, Plan 0159).
+/// applies to the outdoor hills and alpine mountains (`RunMode::Outdoor` and
+/// `RunMode::Mountains`), never `--source ruins` or other scenes whose material tables assign
+/// different rows to the hills' leaf ids; `SMOOTH_NORMAL` is enabled on `Profile::Rich` only
+/// (ADR-0090, Plan 0159).
 pub(crate) fn styles_for(
     mode: crate::cli::RunMode,
     castle_stone: Option<svet_world::MaterialId>,
@@ -71,7 +72,7 @@ pub(crate) fn styles_for(
     profile: svet_render::Profile,
 ) -> Vec<u32> {
     let smooth = profile == svet_render::Profile::Rich;
-    if mode.is_outdoor() {
+    if mode.is_outdoor() || mode.is_mountains() {
         match castle_stone {
             Some(stone) => crate::outdoor_castle_styles_for(leaf, smooth, stone),
             None => crate::outdoor_styles_for(leaf, smooth),
@@ -82,16 +83,17 @@ pub(crate) fn styles_for(
 }
 
 /// The testbed's sky at `modes`' clock time (none with the sky off) and, on the outdoor hills
-/// alone (`RunMode::Outdoor`, never `--source ruins`), its canopy's style (`--leaf-shadow`,
-/// castle foliage rows when `castle_stone` is present, plus `SMOOTH_NORMAL` on `Profile::Rich`)
-/// on `frame`: what the bake reads, set by every frame and before the pre-roll's first bake. The
-/// style and colour tables are built only when their inputs differ from `tables`, the key they
-/// were last built from.
+/// and alpine mountains (`RunMode::Outdoor` and `RunMode::Mountains`, never `--source ruins`),
+/// its canopy's style (`--leaf-shadow`, castle foliage rows when `castle_stone` is present, plus
+/// `SMOOTH_NORMAL` on `Profile::Rich`) on `frame`: what the bake reads, set by every frame and
+/// before the pre-roll's first bake. The style and colour tables are built only when their inputs
+/// differ from `tables`, the key they were last built from.
 pub(crate) fn set_sky_and_styles(
     modes: &crate::hud::Modes,
     mode: crate::cli::RunMode,
     castle_stone: Option<svet_world::MaterialId>,
     profile: svet_render::Profile,
+    cam_vox: [f32; 3],
     frame: &mut svet_render::Frame,
     tables: &mut Option<TableKey>,
 ) {
@@ -113,12 +115,54 @@ pub(crate) fn set_sky_and_styles(
         &mut night_bodies,
     );
     frame.set_sky(sky);
+    if mode == crate::cli::RunMode::Cave {
+        if let Some((_, mist)) = modes
+            .media
+            .mist
+            .filter(|(_, m)| !modes.sky && modes.aerial && m.density_per_km > 0.0)
+        {
+            let vox = modes.voxel_size;
+            let snapped_m = cam_vox.map(|c| ((c * vox) / 64.0).round() * 64.0);
+            let spawn_m = crate::cave::UNBOUNDED_SPAWN.0.map(|c| c as f32 * vox);
+            let fog_sigma = (mist.density_per_km * 0.0012).clamp(0.002, 0.25);
+            let ambient_fog = svet_render::MediaVolume {
+                center_m: snapped_m,
+                density: fog_sigma,
+                half_extents_m: [128.0, 0.0, 0.0],
+                phase_g: mist.g,
+                albedo: [0.86, 0.89, 0.95],
+                falloff_m: mist.falloff_m.max(8.0),
+                noise_amp: 0.35,
+                velocity_m_s: [0.08, 0.05, 0.03],
+                noise_scale_m: 2.8,
+                flags: svet_render::MediaVolume::SHAPE_SPHERE
+                    | svet_render::MediaVolume::NO_SELF_SHADOW,
+                ..svet_render::MediaVolume::default()
+            };
+            let smoke_box = svet_render::MediaVolume {
+                center_m: [spawn_m[0] + 2.2, spawn_m[1], spawn_m[2]],
+                density: ((mist.density_per_km / 30.0) * 0.22).clamp(0.02, 0.80),
+                half_extents_m: [1.1, 1.1, 1.3],
+                phase_g: mist.g.clamp(-0.2, 0.85),
+                albedo: [0.82, 0.84, 0.88],
+                falloff_m: 0.45,
+                noise_amp: 0.70,
+                velocity_m_s: [0.04, 0.06, 0.18],
+                noise_scale_m: 0.95,
+                flags: svet_render::MediaVolume::SHAPE_BOX,
+                ..svet_render::MediaVolume::default()
+            };
+            frame.set_media(&[ambient_fog, smoke_box]);
+        } else {
+            frame.set_media(&[]);
+        }
+    }
     frame.set_liquid(&svet_render::LiquidParams::wind_waves(
         modes.clock.elapsed_s as f32,
         [0.866, 0.5],
         3.5,
     ));
-    let outdoor = mode.is_outdoor();
+    let outdoor = mode.is_outdoor() || mode.is_mountains();
     if let Some(k) = tables.as_mut()
         && k.matches(modes, outdoor, castle_stone, profile)
     {
@@ -193,10 +237,10 @@ mod tests {
         );
     }
 
-    /// `styles_for` applies `outdoor_styles` only to outdoor hills (`--source outdoor`), never
-    /// to `--source ruins` or other scenes, enables `SMOOTH_NORMAL` strictly on `Profile::Rich`
-    /// (Plan 0159 Phase 4), and adds `SHADOW_ABSORB` on the castle's foliage rows when
-    /// `castle_stone` is present on `--source outdoor --castle`.
+    /// `styles_for` applies `outdoor_styles` to outdoor hills (`--source outdoor`) and alpine
+    /// mountains (`--source mountains`), never to `--source ruins` or other scenes, enables
+    /// `SMOOTH_NORMAL` strictly on `Profile::Rich` (Plan 0159 Phase 4), and adds `SHADOW_ABSORB`
+    /// on the castle's foliage rows when `castle_stone` is present on `--source outdoor --castle`.
     #[test]
     fn outdoor_styles_applies_to_outdoor_hills_and_not_ruins() {
         use svet_render::Profile;
@@ -204,6 +248,13 @@ mod tests {
             let outdoor = crate::cli::parse_args_from(crate::test_support::argv(&[
                 "--source",
                 "outdoor",
+                "--leaf-shadow",
+                leaf,
+            ]))
+            .expect("parses");
+            let mountains = crate::cli::parse_args_from(crate::test_support::argv(&[
+                "--source",
+                "mountains",
                 "--leaf-shadow",
                 leaf,
             ]))
@@ -227,27 +278,34 @@ mod tests {
                 expected,
                 "{leaf} applies on outdoor hills"
             );
+            assert_eq!(
+                styles_for(
+                    mountains.mode,
+                    None,
+                    mountains.outdoor.leaf_shadow(),
+                    Profile::Floor
+                ),
+                expected,
+                "{leaf} applies on alpine mountains"
+            );
             assert!(
                 styles_for(ruins.mode, None, ruins.outdoor.leaf_shadow(), Profile::Rich).is_empty(),
                 "{leaf} must not apply on --source ruins"
             );
         }
-        for p in Profile::ALL {
-            let s = styles_for(
-                crate::cli::RunMode::Outdoor,
-                None,
-                crate::LeafShadow::Voxel,
-                p,
-            );
-            if p == Profile::Rich {
-                for m in crate::outdoor::ALL_LEAF_ROWS {
-                    assert_eq!(s[usize::from(m)], svet_render::settings::SMOOTH_NORMAL);
+        for mode in [crate::cli::RunMode::Outdoor, crate::cli::RunMode::Mountains] {
+            for p in Profile::ALL {
+                let s = styles_for(mode, None, crate::LeafShadow::Voxel, p);
+                if p == Profile::Rich {
+                    for m in crate::outdoor::ALL_LEAF_ROWS {
+                        assert_eq!(s[usize::from(m)], svet_render::settings::SMOOTH_NORMAL);
+                    }
+                    assert_eq!(s[usize::from(crate::cave::ROCK)], 0);
+                    assert_eq!(s[usize::from(crate::outdoor::BARK)], 0);
+                    assert_eq!(s[usize::from(crate::outdoor::GRASS)], 0);
+                } else {
+                    assert!(s.is_empty(), "{mode:?} {p:?} must not set SMOOTH_NORMAL");
                 }
-                assert_eq!(s[usize::from(crate::cave::ROCK)], 0);
-                assert_eq!(s[usize::from(crate::outdoor::BARK)], 0);
-                assert_eq!(s[usize::from(crate::outdoor::GRASS)], 0);
-            } else {
-                assert!(s.is_empty(), "{p:?} must not set SMOOTH_NORMAL");
             }
         }
         // Outdoor + castle sets SHADOW_ABSORB on castle foliage rows (palm frond, cypress, bloom)

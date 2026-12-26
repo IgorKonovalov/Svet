@@ -307,15 +307,25 @@ fn normal_layer(
 }
 
 // Static sun-invariant prefiltered shading normal at hit `p`, face normal `nf`, view ray `d`,
-// distance `dist`, clip level `first` (`1..=3`), minimum footprint `least`. Falls back to `nf`
-// where no clip-level normal cell is computed yet.
+// distance `dist`, clip level `first` (`1..=3`), minimum footprint `least`. Blends normal
+// layers continuously across `switch_t[1]` and `switch_t[2]` using ray distance (never jumping
+// on discrete `first` or snapping `face` up at coarser rings), falling back to `nf` where no
+// clip-level normal cell is computed yet.
 fn far_normal_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, least: f32) -> vec3<f32> {
     let fp = max(light_px_voxels(dist), least);
-    let face = f32(1u << first);
+    let face = f32(COLUMN_CELL);
     let u = log2(fp / f32(COLUMN_CELL));
+    var u_ring = 1.0;
+    if (far.levels >= 2u && far.switch_t.y > 0.0) {
+        u_ring += smoothstep(0.75 * far.switch_t.y, far.switch_t.y, dist);
+    }
+    if (far.levels >= 3u && far.switch_t.z > 0.0) {
+        u_ring += smoothstep(0.75 * far.switch_t.z, far.switch_t.z, dist);
+    }
     let top = select(first, 5u, far.levels >= 3u);
-    var l = min(u32(max(ceil(u), f32(first))), top);
-    let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);
+    let u_c = clamp(max(u + 1.0, max(u_ring, f32(first))), f32(first), f32(top));
+    var l = min(u32(floor(u_c)), top);
+    let w = select(clamp(u_c - f32(l), 0.0, 1.0), 0.0, l >= top);
     let at_hit = least > 0.0;
     var r = normal_layer(p, nf, d, fp, face, l, at_hit);
     while (!r.found && l < top) {

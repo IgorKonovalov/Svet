@@ -1,0 +1,19 @@
+[package]
+name = "notre-dame"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Pull-evaluated 5 cm Notre-Dame de Paris Gothic masonry and Ile de la Cite basin"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+svet-world.workspace = true
+svet-assets.workspace = true
+
+[dev-dependencies]
+svet-sim.workspace = true

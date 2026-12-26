@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Build Clouds 1 per redrafted [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md): seeded GPU 3D Perlin-Worley/Worley noise volumes, a quarter-res temporally reconstructed cumulus shell with height-bounded anvil towers (`1.5–9 km`) and an upper cirrus sheet (`9–11 km`), a `192 x 64` `cloud_sky` hemisphere LUT feeding `E_sky` ambient light and `liquid.wgsl` lake reflections, a `512^2` `rgba16float` Beer Shadow Map casting altitude-accurate ground/mountain shadows and `sky_aerial` crepuscular shafts (plus a clean hook for [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels), smooth vs voxel-stepped cumulus trialled in the owner window, partly-cloudy (`~0.45`) defaults in outdoor scenes, and live `Tab`/Inspector sliders (`+1` `--clouds` flag, `+1` `CloudQuality` row).
+Build Clouds 1 per redrafted [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md): seeded GPU 3D Perlin-Worley/Worley noise volumes, a quarter-res temporally reconstructed cumulus shell with height-bounded anvil towers (`1.5–9 km`) and an upper cirrus sheet (`9–11 km`), a `192 x 64` `cloud_sky` hemisphere LUT feeding `E_sky` ambient light and `liquid.wgsl` lake reflections, a `512^2` `rgba16float` Beer Shadow Map casting altitude-accurate ground/mountain shadows and `sky_aerial` crepuscular shafts (plus a clean hook for [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels), smooth vs voxel-stepped cumulus trialled in the owner window, partly-cloudy (`~0.45`) defaults in outdoor scenes, and live `Tab`/Inspector sliders (`+1` `--clouds` flag, `+1` `CloudQuality` row).
 
 ## Context & decision
 
@@ -121,7 +121,7 @@ pub struct Clouds {
 
 - **Precipitation, rain curtains, rainbows or storm-cloud lightning pockets:** Owned by [Plan 0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) (Weather 1) and [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (Weather 2), which drive `Clouds` coverage/wind and plug into `cloud_march`/`cloud_bsm`.
 - **3D marched aurora curtain shell:** Night Sky Part 2 (parked in `docs/backlog/look-and-light.md`), reuses `cloud_reconstruct` and `cloud_sky` after this plan lands.
-- **Clouds 2 (local cloud-piercing mountain immersion / volumetric god-rays past `8 km`):** Future follow-up if [Plan 0166](0166-mountains-with-kilometre-relief.md) peaks pierce `base_m`.
+- **Clouds 2 (local cloud-piercing mountain immersion / volumetric god-rays past `8 km`):** Future follow-up if [Plan 0166](done/0166-mountains-with-kilometre-relief.md) peaks pierce `base_m`.
 
 ## What this removes
 

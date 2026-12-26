@@ -300,6 +300,26 @@ impl Net {
             _ => Some(format!("logic: {e}")),
         }
     }
+
+    /// Registers a runtime-baked `prefab` on both the server and shared client and builds an
+    /// [`svet_world::Op::Stamp`] with [`svet_world::StampPolicy::IntoAir`] (wire kind `11`,
+    /// Plan 0192 Phase 2, ADR-0069).
+    pub(crate) fn register_into_air_stamp(
+        &mut self,
+        prefab: Arc<svet_world::Prefab>,
+        origin: VoxelCoord,
+    ) -> Result<svet_world::Op, svet_world::prefab::PrefabCollision> {
+        let id = prefab.id();
+        self.server.register_prefab(Arc::clone(&prefab))?;
+        self.client.register_prefab(prefab)?;
+        Ok(svet_world::Op::Stamp {
+            prefab: id,
+            origin,
+            rot: svet_world::Rot::IDENTITY,
+            policy: svet_world::StampPolicy::IntoAir,
+            region: None,
+        })
+    }
 }
 
 /// Bench carves the client has seen this tick, summed until a bench's [`BENCH_CARVES`] are in.
@@ -447,6 +467,7 @@ mod tests {
                 ChunkCoord([1, 1, 0]),
             ],
             aabb: None,
+            skipped: 0,
         };
         assert_eq!(
             edit_line("carved", &r, &cave_materials(), 0.214),
@@ -503,8 +524,8 @@ mod tests {
 
     /// `P` headless: from inside a carved 16-voxel box in solid rock, the ray along +x enters
     /// rock at x = 8 and the vault lands there, stamped by the logic through the server; aimed
-    /// so the vault crosses the extent's edge its resident part is written and the rest kept
-    /// pending; aimed out of the world it misses.
+    /// so the vault crosses a finite generated extent's edge its resident part is written and
+    /// the out-of-extent chunk is dropped (Plan 0084 Phase 1); aimed out of the world it misses.
     #[test]
     fn p_stamps_the_vault_at_the_aim_point() {
         let table = cave_materials();
@@ -553,8 +574,8 @@ mod tests {
         );
 
         // From inside rock at x = 51 the ray hits that voxel, and a vault there would reach
-        // x = 66, past the resident x <= 63: the resident part is written now and the rest
-        // kept as a placement for chunk [1, 0, 0] (ADR-0066).
+        // x = 66, past the finite generated extent x <= 63: the resident part is written now
+        // and out-of-extent chunk [1, 0, 0] is dropped rather than retained pending (Plan 0084).
         let past = Fixed3([51 * FIXED_ONE + FIXED_ONE / 2, FIXED_ONE / 2, FIXED_ONE / 2]);
         let before = world.count_in_box([-64; 3], [63; 3]).unwrap();
         let (lines, events) = net_tick(&mut net, &[stamp(past)]);
@@ -563,7 +584,7 @@ mod tests {
             panic!("{events:?}");
         };
         assert_eq!(r.touched, vec![ChunkCoord([0, 0, 0])]);
-        assert_eq!(world.store().pending_placements(), 1);
+        assert_eq!(world.store().pending_placements(), 0);
         assert_ne!(world.count_in_box([-64; 3], [63; 3]).unwrap(), before);
 
         let outside = Fixed3([200 * FIXED_ONE, 0, 0]);
