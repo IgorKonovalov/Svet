@@ -1,7 +1,6 @@
 //! The run's key and pad dispatch, and the cycles its keys step through.
 
 use crate::app::ms_since;
-use crate::cli::walk_allowed;
 use crate::entities::belt;
 use crate::fly::Walk;
 use crate::hud::menu::{Activated, AudioView, RunView};
@@ -61,9 +60,6 @@ impl Run {
     pub(crate) fn toggle_walk(&mut self) {
         if self.walk.take().is_some() {
             return self.say("fly mode");
-        }
-        if let Err(e) = walk_allowed(self.stream.is_some()) {
-            return self.say(format!("walk: {e}; still flying"));
         }
         match Walk::at_camera(&self.world, &self.fly.camera) {
             Some(w) => {
@@ -384,6 +380,9 @@ impl Run {
                 let n = self.modes.structures.entries.len();
                 self.say(format!("structures library: {n} entries"));
             }
+            Act::NextStage => self.next_stage(),
+            Act::RevealStage => self.reveal_stage(),
+            Act::DemolishStructure => self.demolish_structure(),
             Act::BeltStep(d) => {
                 self.fill_belt();
                 let belt = &mut self.modes.walkers.belt;
@@ -407,6 +406,7 @@ impl Run {
                 }
             }
             Act::LightPicker => self.cycle_light_place(),
+            Act::EntityIntoWorld => self.entity_into_world(),
             Act::DropLight
             | Act::Remove
             | Act::FireLight

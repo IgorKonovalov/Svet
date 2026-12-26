@@ -297,7 +297,6 @@ mod tests {
     use crate::autopilot::NearRing;
     use crate::edits::ball;
 
-    /// `--walk` and `G` refuse walk mode alike while streaming; the bounded level allows it.
     /// The unready-near ring follows the streamer's `r_full`: with chunks within 10 of the
     /// camera ready, the ring at the default 16 (offsets within 14) finds one unready; after the
     /// pressure rule's `set_radii` lowers `r_full` to 12, the recomputed ring (within 10) finds

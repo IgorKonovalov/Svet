@@ -79,12 +79,13 @@ impl OutdoorArgs {
 pub const OUTDOOR_MIN: f32 = 1e-4;
 
 /// The `--source` values in the flag's order, which the in-process switch cycles through.
-pub const SOURCES: [RunMode; 6] = [
+pub const SOURCES: [RunMode; 7] = [
     RunMode::Cave,
     RunMode::Level,
     RunMode::Showcase,
     RunMode::Outdoor,
     RunMode::Ruins,
+    RunMode::NotreDame,
     RunMode::Mountains,
 ];
 
@@ -99,16 +100,20 @@ pub fn next_source(mode: RunMode) -> RunMode {
 pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
     vec![Flag::value(
         &["--source"],
-        "cave|level|showcase|outdoor|ruins|mountains",
+        "cave|level|showcase|outdoor|ruins|notre-dame|mountains",
         "the world: the streamed cave, the level, the showcase, the outdoor hills, the ruins \
-         demo's canyon or the kilometre-relief alpine mountains",
+         demo's canyon, 5 cm Notre-Dame de Paris or the kilometre-relief alpine mountains",
         |p: &mut Parsing, v| {
             let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
-            let mode = v.word(&names, "cave, level, showcase, outdoor, ruins or mountains")?;
+            let mode = v.word(
+                &names,
+                "cave, level, showcase, outdoor, ruins, notre-dame or mountains",
+            )?;
             p.given.level = mode == RunMode::Level;
             p.given.showcase = mode == RunMode::Showcase;
             p.given.outdoor = mode == RunMode::Outdoor;
             p.given.ruins = mode == RunMode::Ruins;
+            p.given.notre_dame = mode == RunMode::NotreDame;
             p.given.mountains = mode == RunMode::Mountains;
             Ok(())
         },
@@ -200,6 +205,9 @@ impl super::Args {
         if self.mode == RunMode::Mountains {
             return (terrain::MOUNTAIN_LAKE_LEVEL + 1) as f32;
         }
+        if self.mode == RunMode::NotreDame {
+            return (::notre_dame::SEINE_WATER_Z + 1) as f32;
+        }
         let lake = (self.mode == RunMode::Ruins)
             .then(|| {
                 ruins::RuinsSource::standalone(self.seed)
@@ -212,8 +220,8 @@ impl super::Args {
 
     /// The scene's top span in voxels, the far fill's sweep toward the key light reaches by
     /// it (ADR-0119; `svet_runtime::streaming::key_light_sweep`): the ruins canyon's raw
-    /// heights with its tallest structure, the mountain relief, the outdoor hills' relief, and 0
-    /// (no sweep) for a scene with no far field.
+    /// heights with its tallest structure, Notre-Dame's tower relief, the mountain relief, the
+    /// outdoor hills' relief, and 0 (no sweep) for a scene with no far field.
     pub(crate) fn top_span(&self) -> f32 {
         match self.mode {
             RunMode::Ruins => {
@@ -221,6 +229,7 @@ impl super::Args {
                 (hi - lo + ruins::MAX_HEIGHT) as f32
             }
             RunMode::Mountains => terrain::MOUNTAIN_MAX_PEAK_Z as f32,
+            RunMode::NotreDame => ::notre_dame::TOP_SPAN as f32,
             m if m.is_outdoor() => crate::outdoor::TOP_SPAN as f32,
             _ => 0.0,
         }
@@ -331,13 +340,15 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         ),
         Flag::value(
             &["--switch-to"],
-            "cave|level|showcase|outdoor|ruins|mountains",
+            "cave|level|showcase|outdoor|ruins|notre-dame|mountains",
             "the source every in-process switch (--switch-at, the menu's source entry) goes \
                  to, instead of the next in --source's order (tests)",
             |p: &mut Parsing, v| {
                 let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
-                p.args.switch_to =
-                    Some(v.word(&names, "cave, level, showcase, outdoor, ruins or mountains")?);
+                p.args.switch_to = Some(v.word(
+                    &names,
+                    "cave, level, showcase, outdoor, ruins, notre-dame or mountains",
+                )?);
                 Ok(())
             },
         ),

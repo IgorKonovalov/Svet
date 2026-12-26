@@ -249,6 +249,8 @@ pub fn slab_session(vault_id: u64) -> Vec<Op> {
             prefab: vault_id,
             origin: VoxelCoord([32, 32, 32]),
             rot: Rot::IDENTITY,
+            policy: svet_world::StampPolicy::Overwrite,
+            region: None,
         },
         Op::Edit(box_voxels(PILLAR_A.0, PILLAR_A.1, Mode::Carve)),
     ];

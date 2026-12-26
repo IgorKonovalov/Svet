@@ -14,7 +14,7 @@ Replace solid monochrome cross-sections in grown trees (`svet_world::grow`) and 
 
 Today every grown trunk (`grow.rs`) and almost every castle or canyon-ruin wall fills its interior with one exterior `MaterialId`, and no `.materials` file populates `ADR-0127`'s physics fields (`strength = 1000`, `debris = AIR`). Chopping a tree or blasting a wall reveals flat uniform colour inside a smooth spherical scoop rather than bark-over-sapwood/heartwood or ashlar courses over rubble-core masonry with jagged stepped brick teeth.
 
-We extend [Plan 0188](0188-whorled-conifer-grammar-and-trunk-collars.md)'s `WoodDetail` rasteriser with concentric radial `sapwood`/`heartwood` thresholds (scaling bark thickness to `2` voxels when local `r >= 4` and capping `z = 0` bases so `fill_columns` slope footings and `MipRule::Porous` far mips never bleed pale sapwood), add optional integer-hashed boundary teeth (`EditOp::with_ragged`) in `svet-world`, layer rubble-core interiors and timber joists in `apps/castle` and `apps/ruins`, and wire name-resolved `debris` and `strength` material rows. Rejected: (1) render-only procedural cross-section shaders (fakes rings on untouched bark corners and cannot emit distinct sapwood vs bark `debris` chips); (2) storing sub-voxel shell layers outside `MaterialId` bricks (breaks `ADR-0012` brick layout for zero gain).
+We extend [Plan 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md)'s `WoodDetail` rasteriser with concentric radial `sapwood`/`heartwood` thresholds (scaling bark thickness to `2` voxels when local `r >= 4` and capping `z = 0` bases so `fill_columns` slope footings and `MipRule::Porous` far mips never bleed pale sapwood), add optional integer-hashed boundary teeth (`EditOp::with_ragged`) in `svet-world`, layer rubble-core interiors and timber joists in `apps/castle` and `apps/ruins`, and wire name-resolved `debris` and `strength` material rows. Rejected: (1) render-only procedural cross-section shaders (fakes rings on untouched bark corners and cannot emit distinct sapwood vs bark `debris` chips); (2) storing sub-voxel shell layers outside `MaterialId` bricks (breaks `ADR-0012` brick layout for zero gain).
 
 ## Implementation phases
 
@@ -73,11 +73,11 @@ pub struct WoodDetail {
 
 - **`MipRule::Porous` far-trunk paling:** `Porous` picks majority across all `8` children of a `2^3` cell, so a `1`-voxel bark skin on an `r >= 4` trunk loses majority to sapwood at clip levels `1..=3`. Scaling bark thickness to `2` voxels where `rad >= 4 * FIXED_ONE * den` keeps outer `2^3` cells bark-dominant across mip levels; Phase 1 asserts `>= 95 %` bark on far mips.
 - **Slope footing extrusion (`plant::drape::fill_columns`):** `fill_columns` extends each `z = 0` voxel's own `MaterialId` down into hillside terrain; capping `z == 0` of upright trees (`!open_ends`) with bark prevents pale sapwood streaks on steep slopes.
-- **`edit.rs` `1,200`-line file cap (`1,173` lines today):** Put ragged boundary-annulus predicates in a dedicated `crates/svet-world/src/edit/ragged.rs` (or `shape.rs`) submodule so `edit.rs` shrinks or stays well under `1,200` lines alongside [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md).
+- **`edit.rs` `1,200`-line file cap (`1,173` lines today):** Put ragged boundary-annulus predicates in a dedicated `crates/svet-world/src/edit/ragged.rs` (or `shape.rs`) submodule so `edit.rs` shrinks or stays well under `1,200` lines alongside [Plan 0084](done/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md).
 
 ## What this plan does NOT do
 
-- **Notre-Dame `5 cm` masonry cores:** Owned by open [Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (which can reuse the rubble-core convention when built).
+- **Notre-Dame `5 cm` masonry cores:** Owned by open [Plans 0177](done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (which can reuse the rubble-core convention when built).
 - **Rigid-body impact fracture, off-grid `Prop` chopping or GPU rubble chips:** Built immediately on top of these material layers and `strength`/`debris` rows in [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) and [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md).
 
 ## What this removes

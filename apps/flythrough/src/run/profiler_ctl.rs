@@ -529,9 +529,13 @@ mod tests {
     #[test]
     fn jump_viewport_to_pose_detaches_walk_and_tour_and_rejects_non_finite() {
         let mut run = bare_run(
-            svet_world::World::new(&svet_world::MaterialTable::new())
-                .into_writer()
-                .0,
+            svet_world::World::generate(
+                svet_world::ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
+                &svet_world::UniformSource(svet_world::AIR),
+                &svet_world::MaterialTable::new(),
+            )
+            .into_writer()
+            .0,
         );
         run.walk = Walk::at_camera(&run.world, &run.fly.camera);
         assert!(run.walk.is_some(), "walk mode active before jump");

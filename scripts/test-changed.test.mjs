@@ -22,17 +22,17 @@ const testFlags = (args) => args.flatMap((a, i) => (args[i - 1] === "--test" ? [
 
 test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const files = new Set(["crates/svet-sim/src/body.rs"]);
-  assert.deepEqual(withDependents(metadata, ["svet-sim"]), ["castle", "flythrough", "svet-app", "svet-dst", "svet-editor", "svet-physics", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
+  assert.deepEqual(withDependents(metadata, ["svet-sim"]), ["castle", "flythrough", "notre-dame", "svet-app", "svet-dst", "svet-editor", "svet-physics", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
 
   const tests = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(tests), ["castle", "flythrough", "svet-app", "svet-dst", "svet-editor", "svet-physics", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
-  assert.equal(tests.filter((a) => a === "-p").length, 10);
+  assert.deepEqual(pFlags(tests), ["castle", "flythrough", "notre-dame", "svet-app", "svet-dst", "svet-editor", "svet-physics", "svet-render", "svet-runtime", "svet-sim", "svet-tester"]);
+  assert.equal(tests.filter((a) => a === "-p").length, 11);
   assert.ok(!tests.includes("--workspace"));
   assert.deepEqual(tests.slice(tests.indexOf("-E"), tests.indexOf("-E") + 2), ["-E", "rdeps(svet-sim)"]);
 
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
-    "clippy", "-p", "castle", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-editor", "-p", "svet-physics", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
+    "clippy", "-p", "castle", "-p", "flythrough", "-p", "notre-dame", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-editor", "-p", "svet-physics", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
     "--all-targets", "--features", "flythrough/profiler,flythrough/flight-trace", "--", "-D", "warnings",
   ]);
 });

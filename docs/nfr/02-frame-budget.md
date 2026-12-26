@@ -2488,6 +2488,39 @@ reflection march adds `+0.019..+0.611 ms` GPU (`+0.027..+0.339 ms` light pass on
 `crossing`), keeping Rich forms (`Rich - Floor = +0.025..+1.396 ms`) well inside §2's `6.0 ms`
 budget and total Rich GPU `3.375–10.110 ms <= 16.6 ms`.
 
+## `5 cm` Notre-Dame site and Gothic masonry at `r_full = 32` ([Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-26)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB at P0 `1755 MHz`, Vulkan `615.78.08`, `1920x1080` FSR 2 `scale=2` from `960x540`, `World::with_voxel_size(0.05)`,
+`r_full = 32` = `102.4 m` across `137,065` full chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`,
+commit `f8e04275`, exclusive perf lock; [`docs/plans/logs/0177.md`](../plans/logs/0177.md)):
+
+| shot, profile | `march GPU` p50 (ms) | profiler `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | pass breakdown (ms) | load |
+|---|---:|---:|---:|---:|---|---|
+| `parvis`, `Floor` (warm streaming, 120 frames) | **5.498** (met) | **10.133** (met) | — | — | streaming fill active | 4.89 -> 4.96 |
+| `parvis`, `Rich` (settled) | **6.105** (met) | **6.103** (met) | 8.727 | 1.790 | `hit 1.103 + far 0.180 + sky aerial 1.225 + light 0.735 + denoise 0.665 + comp/bloom/fsr2 1.980` | 4.96 -> 3.65 |
+| `nave`, `Rich` (settled) | **6.604** (met) | **6.552** (met) | 9.022 | 1.790 | `hit 1.149 + far 0.155 + sky aerial 1.236 + light 0.522 + denoise 1.064 + comp/bloom/fsr2 2.273` | 3.65 -> 2.73 |
+
+Both `Floor` and `Rich` hold well below §2's `16.6 ms` discrete gate (`hit + far = 1.283–1.304 ms <= 3.0 ms`,
+`light = 0.522–0.735 ms <= 4.0 ms`, `denoise = 0.665–1.064 ms <= 2.0 ms`, `comp/bloom/fsr2 = 1.980–2.273 ms <= 3.0 ms`).
+
+## Whorled conifers, crooked pine scaffolds and trunk collars ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md), 2026-12-26)
+
+Settled `1920 x 1080` readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA
+RTX 3080 Laptop 8 GB at P0 `1740–1755 MHz`, 30-frame warmup, commit `145ce1bf`, release with `--features profiler`,
+`--headless --adapter NVIDIA --render 1920x1080 --source outdoor --time 08:00 --settle-far
+--frames 120 --lamp off --profiler-dump`, `44,473/44,473` far chunks settled, exclusive perf
+lock, 1-minute load `4.31 -> 4.96`, loaded: indicative; [`docs/plans/logs/0188.md`](../plans/logs/0188.md)):
+
+| Profile (`1920x1080`, FSR 2 `scale=2`) | `far raster` (ms) | `hit` (ms) | `far+hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise `temp+atrous` (ms) | `composite` (ms) | `march GPU` p50 / p99 (ms) | `far levels` live | `mirror` live |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `Floor` `outdoor 08:00` | 1.195 | 1.007 | **2.202** (met `<= 3.0`) | 1.353 | **1.029** (met) | **0.974** (`0.706+0.268`, met) | 0.986 | **8.111** / 10.680 (met) | **241 MiB** | 364.33 MB |
+| `Rich` `outdoor 08:00` | 1.189 | 0.996 | **2.185** | 2.325 | 1.101 | 0.966 (`0.698+0.268`) | 1.022 | **9.151** / 12.229 (met) | **241 MiB** | 364.33 MB |
+
+`Floor` `far raster + hit` holds **`2.202 ms <= 3.0 ms`** (`+0.070 ms` vs `fdafa4f8` `2.132 ms`
+and `+0.020 ms` vs Plan 0159 `2.182 ms`), while `march GPU` p50 holds **`8.111 ms`** Floor /
+**`9.151 ms`** Rich (both well under `16.6 ms`).
+
 ## Kilometre-relief alpine mountains ([Plan 0166](../plans/0166-mountains-with-kilometre-relief.md), 2026-12-25)
 
 Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, driver `615.78.08`,

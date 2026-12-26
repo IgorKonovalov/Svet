@@ -85,6 +85,7 @@ pub(crate) fn still_stem(args: &Args) -> String {
         RunMode::Cave => "cave".to_owned(),
         RunMode::Ruins => format!("ruins-{}", args.ruins_shot),
         RunMode::Mountains => format!("mountains-{}", args.mountain_shot),
+        RunMode::NotreDame => format!("notre-dame-{}", args.notre_dame_shot),
         RunMode::Room(edge) => format!("room-{edge}"),
     }
 }

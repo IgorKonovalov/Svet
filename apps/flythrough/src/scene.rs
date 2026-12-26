@@ -539,6 +539,12 @@ pub fn color_preset(
             }
             ids
         }
+        RunMode::NotreDame => match ::notre_dame::Rows::from_table(table) {
+            Ok(r) => vec![
+                r.ashlar, r.trim, r.plinth, r.cobble, r.quay, r.slate, r.park,
+            ],
+            Err(_) => Vec::new(),
+        },
         _ => Vec::new(),
     };
     let fine = |m: MaterialId| {
@@ -547,10 +553,11 @@ pub fn color_preset(
             return [mats.snow, mats.ice, mats.meadow, mats.gravel].contains(&m)
                 || crate::outdoor::is_leaf(m);
         }
-        mode == RunMode::Outdoor
+        (mode == RunMode::Outdoor
             && ([crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
                 || crate::outdoor::is_leaf(m)
-                || crate::outdoor::is_ground(m))
+                || crate::outdoor::is_ground(m)))
+            || (mode == RunMode::NotreDame && table.get(m).is_some_and(|row| row.name == "nd-park"))
     };
     ids.into_iter()
         .map(|m| {

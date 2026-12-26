@@ -154,6 +154,24 @@ The headless query is `svet_entity::EntitySet::raycast`: it returns the entity, 
 model voxel, the face and the distance, in integer arithmetic. It does not see the world; the
 consumer raycasts the world first and gives its distance as the entities' limit.
 
+### Baked and stamped into the world
+
+A fallen creature or opened articulated prop can leave the entity pool and become ordinary
+diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost (ADR-0069):
+
+1. `svet_entity::bake_pose(&model, &pose, variant, Coverage::Half)` resamples every visible
+   part in deterministic integer arithmetic (`detail^3` fixed-point world sub-centres per world
+   voxel, respecting `Part.coarse`, `PartPose::s` per-axis scale, `Variant` alternate swaps and
+   material remaps, and ascending part-index overlap order up to `256^3` world voxels) onto a
+   trimmed masked `svet_world::Prefab` and its world `origin`.
+2. Register the baked `Prefab` in `PrefabRegistry` and submit `Op::Stamp` at `origin` with
+   `Rot::IDENTITY` and `StampPolicy::IntoAir` (wire kind `11`, ADR-0067) so floor and wall rock
+   stay untouched (`EditResult::skipped`) and `LogFile` saves replay bit-identically.
+3. In a rendered loop (`flythrough`'s `entity into the world`, also `entity: into the world` over
+   `svet-inspect`), drop the entity from the CPU `EntitySet` when the tick applies the stamp while
+   holding its frozen GPU instance until `GpuWorld::sync` finishes uploading the stamp's dirty
+   chunks, avoiding both a 1-frame vanish and a 1-frame double-draw.
+
 ## Making a new one
 
 1. **Draw the voxels.** Either write a `.voxtext` (the format is the module doc of

@@ -58,7 +58,11 @@ pub(crate) fn far_row(args: &crate::cli::Args) -> crate::hud::FarRow {
     crate::hud::FarRow {
         mode: crate::hud::FarMode::On,
         levels,
-        limit_m: (switch_t(args.residency.r_full, R_CLIP, levels)[3] / 10.0) as u32,
+        limit_m: crate::settings_file::far_limit_m(
+            args.residency.r_full,
+            args.profile,
+            args.voxel_size(),
+        ),
     }
 }
 

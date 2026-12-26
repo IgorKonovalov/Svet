@@ -1,0 +1,49 @@
+# Notre-Dame de Paris 5 cm site and Gothic masonry material table (ADR-0132, Plan 0177),
+# in the .rig line grammar. `notre_dame::Rows` binds rows by name so a host scene can append
+# them after its own base rows without index collisions.
+
+# Warm creamy-golden Lutetian limestone ashlar (pierre de Lutece) for main walls, piers,
+# vault webs and Parisian bank facades.
+material nd-ashlar
+  albedo 0.72 0.66 0.54
+  roughness 0.72
+
+# Finer pale-dressed Lutetian stone for vault ribs, capitals, bar tracery, portal splays,
+# arcade moldings, pinnacles and facade cornices.
+material nd-trim
+  albedo 0.80 0.75 0.64
+  roughness 0.64
+
+# Weathered lower-course limestone for plinths, buttress weatherings, foundations and paving.
+material nd-plinth
+  albedo 0.56 0.52 0.44
+  roughness 0.78
+
+# Parisian granite and sandstone cobblestones for the Parvis, bridges, quays and avenues.
+material nd-cobble
+  albedo 0.43 0.41 0.39
+  roughness 0.82
+
+# Weathered Seine quay masonry, cutwater bridge piers and river parapets.
+material nd-quay
+  albedo 0.50 0.47 0.40
+  roughness 0.82
+
+# Blue-gray Parisian Mansard slate roofs and bell-chamber louver slats.
+material nd-slate
+  albedo 0.21 0.24 0.28
+  roughness 0.50
+
+# Ile de la Cite garden turf (Square Jean-XXIII east of the chevet).
+material nd-park
+  albedo 0.19 0.30 0.13
+  roughness 0.88
+
+# Optical liquid Seine river water with Beer-Lambert emerald-olive absorption (ADR-0029).
+material nd-water
+  color #27524c
+  flags translucent liquid
+  ior 1.333
+  absorption 0.50 0.11 0.08
+  scattering 0.06
+  wave_scale 0.85

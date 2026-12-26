@@ -32,6 +32,7 @@ mod look;
 pub mod materials;
 mod mountains;
 pub mod night;
+pub mod notre_dame;
 pub mod outdoor;
 mod pad;
 pub mod path;

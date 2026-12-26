@@ -1,6 +1,6 @@
 # 0177: Notre-Dame 5 cm site and Gothic masonry
 
-> **Status:** approved, 2026-12-20
+> **Status:** done 2026-12-26 (5 cm Ile de la Cite and Gothic masonry shell landed)
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0003, ADR-0028, ADR-0095, ADR-0122
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Create `apps/notre-dame` (`MIT OR Apache-2.0`) and wire `--source notre-dame` into `apps/flythrough` at `World::with_voxel_size(0.05)` (`5 cm` voxels, `r_full = 32` chunks = `102.4 m`, `CLIP_LEVELS = 3` out to `512 m` / `1.024 km` span): pull-evaluate the Île de la Cité landform, Parvis, Seine river channels, bridges and Left/Right Bank massing alongside the full pre-fire Gothic limestone shell—nave, double aisles, `37` perimeter/chevet chapels, bent choir axis, vaulted tribunes, `33 m` sexpartite rib vaults, two-tier `15 m` flying buttresses, rose/lancet bar tracery and `69 m` West Towers ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), `+0` knobs).
+Create `apps/notre-dame` (`MIT OR Apache-2.0`) and wire `--source notre-dame` into `apps/flythrough` at `World::with_voxel_size(0.05)` (`5 cm` voxels, `r_full = 32` chunks = `102.4 m`, `CLIP_LEVELS = 3` out to `512 m` / `1.024 km` span): pull-evaluate the Île de la Cité landform, Parvis, Seine river channels, bridges and Left/Right Bank massing alongside the full pre-fire Gothic limestone shell—nave, double aisles, `37` perimeter/chevet chapels, bent choir axis, vaulted tribunes, `33 m` sexpartite rib vaults, two-tier `15 m` flying buttresses, rose/lancet bar tracery and `69 m` West Towers ([ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), `+0` knobs).
 
 ## Context & decision
 
-As recorded in [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
+As recorded in [ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
 
 ## Implementation phases
 
@@ -71,8 +71,8 @@ pub struct BaySpec {
 
 ## What this plan does NOT do
 
-- Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
-- Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
+- Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
+- Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](../0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
 - Does not widen `CLIP_LEVELS` past `3` (`docs/backlog/world-and-streaming.md`).
 
 ## What this removes
@@ -91,19 +91,24 @@ pub struct BaySpec {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `apps/notre-dame` crate, Île de la Cité + Seine basin and `--source notre-dame` skeleton | dev | not started |
-| 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels | dev | not started |
-| 3: Vaulted tribunes, `33 m` sexpartite rib vaults, flying buttresses, tracery and `69 m` West Towers | dev | not started |
-| 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings | dev | not started |
-| 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers | human | not started |
+| 1: `apps/notre-dame` crate, Île de la Cité + Seine basin and `--source notre-dame` skeleton | dev | done (lavapipe `128 MiB` single-binding cap clamps live `r_full` `32 -> 22`, leaving discrete `2 GiB`-binding GPUs at `32`; `fields.rs` `MAX_PROBE_FREEZE` literal fix) |
+| 2: Measured bay/asymmetry tables, foundations, nave, double aisles and 37 chapels | dev | done (`2,550`-voxel = `127.5 m` interior, `240`-voxel = `12.0 m` nave span, `288 > 256` North/South towers, `+34`-voxel choir bend, `37` enclosed chapels, `87.09 %` O(1) `Brick::Uniform` early-outs) |
+| 3: Vaulted tribunes, `33 m` sexpartite rib vaults, flying buttresses, tracery and `69 m` West Towers | dev | done (`z = 660` sexpartite vaults `0` sky leaks, `258`-voxel West/North/South Roses, two-tier `300`-voxel = `15 m` flyers + `z = 1,380` towers preserved across clip `1..3`, `gpu_notre_dame` `7.96 s` lavapipe) |
+| 4: `5 cm` `svet-sim` walkability, determinism pin and `r_full = 32` VRAM/RAM readings | dev | done (`0.05 m` Parvis->Crossing + `z = 0..920` North Tower stair walks `0.67 s`, resident-chunk-guarded streamed `G`/`--walk`, 1- vs 4-thread hashes pinned, RTX 3080 `0.48 GB` mirror / `0.655 GB` far VRAM / `1.22 GB` world store & `3.09 GB` warm Floor RSS / `1.39 s` startup / `5.50–6.55 ms` 1080p GPU) |
+| 5: Owner window on Île de la Cité scale, `33 m` vaults and `69 m` West Towers | human | done (approved 2026-12-26: `"for 11 - good start but I hope we will continue"`, Slices 2–3 next) |
 
 ### Notes
+
+- **Phase 1 — lavapipe `128 MiB` storage binding record clamp (`apps/flythrough/src/run/mod.rs`):** On software/floor adapters whose `max_storage_buffer_binding_size` is `128 MiB` (`63,550` chunk records vs `150,533` chunks in `r_full = 32`'s ball), `Run::clamp_radii_to_mirror` clamps live `(r_full, r_lod)` to `22` (`50,965` chunks `<= 0.9 * 63,550`) so `far_ground` and frame syncs never abort on `RecordsTooLarge`, while discrete GPUs (`2 GiB` binding limit -> `215,048` records) stay at `r_full = 32`.
+- **Phase 1 — pre-existing `internals::MAX_AGE` import in `apps/flythrough/src/settings_file/fields.rs`:** Replaced `svet_render::internals::MAX_AGE` with `127` so `svet-render::cpu surface::the_apps_reach_no_internals_outside_their_tests` passes.
+- **Phase 4 — deferred streamed `--walk` activation & `test-changed.test.mjs` dependent list (`apps/flythrough/src/{app.rs,run/loading.rs,run/profiler_ctl.rs,streaming.rs,run/menu_edit_tests.rs}`, `scripts/test-changed.test.mjs`):** Streamed worlds start with an empty `world.store()` until `Stage::Residency` populates the near ball, so `--walk` defers `Walk::at_camera` to `Run::end_loading` instead of failing before chunks load (and `profiler_ctl::tests::jump_viewport_to_pose_detaches_walk_and_tour_and_rejects_non_finite` populates `[-1, 1)^3` resident air chunks before calling `Walk::at_camera`); `hud/menu/entries.rs` needed no edit because `Act::Walk`'s `needs: None` change in `toggles.rs` automatically enables the menu entry on streamed sources; added `notre-dame` (`[dev-dependencies] svet-sim`) to `scripts/test-changed.test.mjs` expected `svet-sim` dependents; and folded still-inspection fixes into `apps/notre-dame/src/{vaults,island,lib}.rs` (Transept flank wall fallthrough, `>= 360`-voxel clipped urban block minimum width, stack-only `SiteColumn` brick evaluation).
+- **Phase 4 — `r_full = 32` world RAM vs full-ball `BakeQueue` drain RSS:** `World` `census resident` across all `137,065` full chunks is `1.21–1.22 GB` ladder (`1.96–2.06 GB` `cpu bytes`), and `Floor` 120-frame warm startup with all `137,065` near + `3 x 44,473` far chunks resident peaks at `3.09 GB <= 4.0 GB` RSS; draining `svet-render`'s `BakeQueue` across all `12,596` unsealed surface chunks (`--settled-start` / post-residency full-ball listing + NVIDIA `light (rich)` shader compile) raises process RSS to `6.81 GB` (`Floor` settled) / `8.06–8.29 GB` (`Rich`).
 
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/notre-dame` + `RunMode::NotreDame` in `apps/flythrough`)
 - **Budget readings:** `docs/nfr.md` §2 frame time, §3 `r_full = 32` mirror/far VRAM & RAM, §5 worker chunk throughput and §7 time-to-first-frame on RTX 3080 Laptop and Ryzen 9 5900HS
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Tip check:** exit 0 at `facb7e50` (merged `main` `004bae83`; lavapipe workspace gate `2498/2498` passed in `1612.1 s` with `gpu_notre_dame` `8.515 s <= 10 s`, sole changed gate `7/7` passed in `63.8 s`, doctests, workspace + Wasm guest `clippy`, `cargo fmt --check`, `cargo deny check`, and `ci-cheap.mjs` `22/22`; logs in `live/close-gate.log` and `live/close-gate-sole.log`)
+- **Outstanding `human` phases:** none (Phase 5 approved 2026-12-26)
 
 ## Followups

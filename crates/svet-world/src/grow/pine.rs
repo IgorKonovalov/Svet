@@ -397,7 +397,7 @@ struct CrownLeader {
 /// `top_z`, terminating in an upturned candelabra spray and upper-crown veil shoots.
 #[allow(
     clippy::too_many_arguments,
-    reason = "internal pine leader helper passing explicit fixed-point geometry parameters"
+    reason = "internal integer leader builder passes fixed-point geometry parameters directly"
 )]
 fn grow_ascending_leader(
     s: u64,
@@ -686,7 +686,11 @@ pub fn grow_pine_scaffold(seed: u64, settings: PineScaffoldSettings) -> Skeleton
         &mut nodes,
     );
 
-    let n_limbs = settings.limbs.max(1);
+    if settings.limbs == 0 {
+        return finish_skeleton(nodes, 0, settings.pipe_tip, settings.trunk_cap);
+    }
+    let max_limbs = ((crown_span as u32).saturating_mul(4)).clamp(8, 4096);
+    let n_limbs = settings.limbs.min(max_limbs);
     let base_az = (hash3(s, [0, 3, 1]) & 0xFF) as i32;
     let base_r = i64::from(settings.base_radius);
     let apical_gap = (crown_span / 16).clamp(2, 7);
