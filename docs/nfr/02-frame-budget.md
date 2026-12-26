@@ -2463,7 +2463,7 @@ indicative; [`docs/plans/logs/0193.md`](../plans/logs/0193.md)):
   incl. `gpu:thumb` `< +0.3 ms` met). Post-window upgrade (`c2e4c7ea`) shrank the GPU staging tap
   from `320x180` (`230.4 KiB`/frame) to `256x144` (`147.5 KiB`/frame, `-36%` staging bandwidth).
 
-## Opaque metallic and GGX specular shading ([Plan 0173](../plans/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), 2026-12-25)
+## Opaque metallic and GGX specular shading ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), 2026-12-25)
 
 2-pair interleaved ABBA on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS **uncapped**, NVIDIA GeForce
 RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1920x1080` output / `960x540` internal, 120 frames +

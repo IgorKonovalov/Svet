@@ -1,6 +1,6 @@
 # 0173: Opaque metallic and GGX specular shading
 
-> **Status:** in-progress 2026-12-25
+> **Status:** done 2026-12-26 (`Material::metallic`, `LogFile` v6, render-res NDF-filtered GGX `spec` target, directional store/sky reflection and `Rich` glossy march shipped; `ADR-0128` accepted)
 > **Created:** 2026-12-19
 > **Milestone:** M2 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0128, ADR-0044, ADR-0046, ADR-0065, ADR-0090, ADR-0113, ADR-0125, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Activate `Material::roughness` on the GPU and add `Material::metallic` (`0.0..=1.0`) across `svet-world`, `svet-assets` (`.materials` and `.vox` `_metal`) and `svet-render` ([ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)): `shade.wgsl` writes NDF-filtered GGX list-light glints, directional `bake::Store` / sky reflections, and `Profile::Rich`'s single short glossy reflection march (`roughness <= 0.35`) into a render-res `rgba16float` `spec` target bypassing `atrous`, while `composite.wgsl` enforces `(1 - metallic)` diffuse energy conservation and adds settled sun/moon key GGX. The first thing seen is glinting gold mosaics and ironwork in `--castle-shot crossing` and faceted crystals in `--source showcase --shot hall` (`+0` knobs).
+Activate `Material::roughness` on the GPU and add `Material::metallic` (`0.0..=1.0`) across `svet-world`, `svet-assets` (`.materials` and `.vox` `_metal`) and `svet-render` ([ADR-0128](../../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)): `shade.wgsl` writes NDF-filtered GGX list-light glints, directional `bake::Store` / sky reflections, and `Profile::Rich`'s single short glossy reflection march (`roughness <= 0.35`) into a render-res `rgba16float` `spec` target bypassing `atrous`, while `composite.wgsl` enforces `(1 - metallic)` diffuse energy conservation and adds settled sun/moon key GGX. The first thing seen is glinting gold mosaics and ironwork in `--castle-shot crossing` and faceted crystals in `--source showcase --shot hall` (`+0` knobs).
 
 ## Context & decision
 
-`Material::roughness` is already staged in `materials[id][0].w` alongside spare floats in `materials[id][2..3]`, yet every opaque hit currently shades as pure matte Lambertian and `.vox` `_metal` imports read as flat paint. Per [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), we pack `metallic` into `materials[id][2].x`, isolate view-dependent GGX and `Rich` reflection rays in a render-res `spec` target out of `shade.wgsl` so `temporal` and `atrous` neither ghost nor blur sharp highlights, and tune castle gold/iron plus showcase crystals as visible proofs.
+`Material::roughness` is already staged in `materials[id][0].w` alongside spare floats in `materials[id][2..3]`, yet every opaque hit currently shades as pure matte Lambertian and `.vox` `_metal` imports read as flat paint. Per [ADR-0128](../../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), we pack `metallic` into `materials[id][2].x`, isolate view-dependent GGX and `Rich` reflection rays in a render-res `spec` target out of `shade.wgsl` so `temporal` and `atrous` neither ghost nor blur sharp highlights, and tune castle gold/iron plus showcase crystals as visible proofs.
 
 ## Implementation phases
 
@@ -106,7 +106,7 @@ pub struct Material {
 
 - **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets` (`+0` `Frame` pub fns, `+0` knobs)
 - **Budget readings:** `docs/nfr.md` §2 Lighting (`0.697–3.250 ms <= 4.0 ms` Floor), Post (`1.569–2.043 ms <= 3.0 ms` on `hall`/`nave`/`crossing`, `approach` `-0.002 ms` vs base), Rich forms (`+0.025..+1.396 ms <= 6.0 ms`) and §3 frame-target VRAM (`+4.15 MB` `540p` internal `Targets::spec`, `+0 B` material/mirror) filed on RTX 3080 Laptop
-- **Tip check:** `scripts/lane.sh tip` exit 0 at `3f6077f0` (`7/7` sole gate tests + `22/22` `ci-cheap.mjs`)
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `3f6077f0` (`7/7` sole gate tests + `22/22` `ci-cheap.mjs`); full workspace `gate` `2,413/2,413` pass on lavapipe after post-merge re-bless `80972c3c`
 - **Outstanding `human` phases:** none (Phase 4 approved `2026-12-25`)
 
 ## Followups

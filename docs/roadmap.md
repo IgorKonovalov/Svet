@@ -140,12 +140,11 @@ Shipped rendering foundation:
   [ADR-0081](adrs/0081-the-sky-anchor-holds-by-the-sky-over-the-cameras-floor-or-in-view-and-releases-where-both-are-absent.md)),
   dual-filter bloom ([ADR-0096](adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)),
   multi-tier emissive cave veins ([Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)),
+  opaque `Material::metallic`, NDF-filtered GGX `spec` target, directional store/sky reflections and `Rich` glossy reflection march ([ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), [Plan 0173](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md)),
   and [Plan 0190](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md)'s lossless render pass (`sun_half.wgsl` retired under [ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md), `PassTimer` widened to `64`, `night` `NaN` guards, `composite` `ruins lake` Post recovered to `2.19 ms`, cooperative `8x8` tile-frustum entity culler, and `BakeQueue` `O(1)` ready sets).
 
 **What remains in M2:**
 - [`Plan 0167`](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md): `--source crystals` high-chroma emissive stress scene and hue-keeping luminance-shoulder tone map.
-- [`Plan 0173`](plans/0173-opaque-metallic-and-ggx-specular-shading.md): opaque `Material::metallic`,
-  NDF-filtered GGX `spec` target and `Rich` glossy reflection march ([ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)).
 - Optional per-source indirect probe bounce switch (`docs/backlog/look-and-light.md`, deferred until consumer torches ask for it; `Plan 0090`'s pixel-pop probe was retired `2026-12-25` with
   [ADR-0076](adrs/0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md) accepted).
 
@@ -175,7 +174,7 @@ Shipped across Plans [`0007`](plans/done/0007-op-log-byte-channel-shared-and-own
 [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md), [`0170`](plans/done/0170-live-vox-import-and-3d-ghost-placement.md) and [`0172`](plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)
 ([ADR-0007](adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0010](adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
 [ADR-0014](adrs/0014-prefab-identity-in-the-op-log.md)): `svet-net` `Server`/`Client` (`shared` & desync-checking `owned`) over `Channel`, `OpLog` &
-`InputLog` (`LOG_FORMAT = 4` with runtime material rows, bumped to `5` for physics material fields in [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md); wire op kinds
+`InputLog` (`LOG_FORMAT = 4` with runtime material rows, bumped to `5` for physics material fields in [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) and `6` for `Material::metallic` in [`Plan 0173`](plans/done/0173-opaque-metallic-and-ggx-specular-shading.md); wire op kinds
 `1..=10`, plus kind `11` `StampPolicy` in [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)),
 and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` call overhead, pre-charged `WorkRates` fuel, memory cap, capped restart, native/Wasm hash parity).
 
@@ -311,7 +310,7 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
   - **Landscapes, liquids, media & flagships:** [`Plan 0166`](plans/0166-mountains-with-kilometre-relief.md) (`1.5 km` alpine mountains), [`Plan 0183`](plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)
     (`apps/atoll` `--source beach` coral lagoon & `1 km` pelagic ocean), [`Plan 0184`](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)
     (buoyancy & shallow-water waves, [ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (froxel shafts
-    & valley fog, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)), [`Plan 0173`](plans/0173-opaque-metallic-and-ggx-specular-shading.md) (`metallic`/GGX),
+    & valley fog, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
     [`Plans 0177`–`0179`](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md) (`5 cm` Notre-Dame de Paris, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
     and [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
     (post-M10 shader math & `SHADER_F16`); Water 2 rivers/waterfalls and [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids follow in `docs/backlog/`.

@@ -746,7 +746,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   `<= 110 MiB` across `3,600` frames in `profiler_replay.rs`), plus `3,600`-frame `FramePoseRing`
   (`172.8 KiB < 256 KiB`) and `live/profiles/latest/` overwritten single spike bundle on disk.
 
-## Dedicated render-res `spec` target ([Plan 0173](../plans/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))
+## Dedicated render-res `spec` target ([Plan 0173](../plans/done/0173-opaque-metallic-and-ggx-specular-shading.md), [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))
 
 - **Render-resolution `rgba16float` (`8 B/px`) `Targets::spec` (`9d2f3c66` / `497c8bc6`, RTX 3080
   Laptop 8 GB & lavapipe, 2026-12-25; [`docs/plans/logs/0173.md`](../plans/logs/0173.md)):**
