@@ -554,12 +554,15 @@ impl Frame {
     }
 
     /// Builds every pipeline a frame that draws entities uses (the hit pass's and the light
-    /// pass's entity variants, and the no-entity light pass), so the first frame that draws
-    /// a part builds none: a driver may take seconds over the entity walk. Call it once,
-    /// during start-up, after creating the frame; without it each is built on the first frame
-    /// that uses it.
+    /// pass's entity variants, the no-entity light pass, and — when
+    /// `WaterReflection::FullTrace` / `Profile::Rich` is set — `P_LIGHT_RICH` and
+    /// `P_LIGHT_RICH_BARE`, ADR-0128), so the first frame builds none: a driver may take
+    /// seconds over the entity or rich-reflection walk. Call it once, during start-up, after
+    /// creating the frame and applying start settings; without it each is built on the first
+    /// frame that uses it.
     pub fn prepare_entities(&self) {
-        self.pipes.prepare_entities(&self.device);
+        let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
+        self.pipes.prepare_entities(&self.device, rich);
     }
 
     /// The threads the frame's start-up pipelines are created on, its plan's clamped to 1 to 8
@@ -574,11 +577,13 @@ impl Frame {
     }
 
     /// Builds the light pass's pipelines with the default-off arms compiled in (the ones
-    /// `Frame::light_arms` picks), with entities and without, unless they are built: a
+    /// `Frame::light_arms` picks), with entities and without (and their `Profile::Rich`
+    /// counterparts when `WaterReflection::FullTrace` is active), unless they are built: a
     /// caller that knows an arm is picked at start builds them here, ahead of the first frame
     /// that draws with them, which otherwise builds them itself.
     pub fn prepare_light_arms(&self) {
-        self.pipes.prepare_light_arms(&self.device);
+        let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
+        self.pipes.prepare_light_arms(&self.device, rich);
     }
 
     /// Replaces the entity mirror (a pool of another size); the next frames draw no entity

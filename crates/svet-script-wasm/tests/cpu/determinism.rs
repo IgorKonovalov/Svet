@@ -992,6 +992,8 @@ fn apply_cost_charges_the_bounds_and_the_touched_chunks() {
         prefab: vault,
         origin: VoxelCoord([100, 100, 56]),
         rot: svet_world::Rot::all().next().unwrap(),
+        policy: svet_world::StampPolicy::Overwrite,
+        region: None,
     };
     let r = stamp.apply(&mut world_w, &prefabs);
     let res = r.as_ref().unwrap();
@@ -1163,6 +1165,8 @@ fn host_apply_precharges_fuel_for_stamp_and_body_step_before_mutation() {
         prefab: vid,
         origin: VoxelCoord([10, 10, 10]),
         rot: svet_world::Rot::IDENTITY,
+        policy: svet_world::StampPolicy::Overwrite,
+        region: None,
     };
     assert!(
         WorkRates::DEFAULT.apply_bound(&stamp) > WorkRates::DEFAULT.per_call,

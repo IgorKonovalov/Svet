@@ -44,6 +44,11 @@ pub const PLACEMENT: &[(&str, &[&str])] = &[
             "structure scale",
             "snap",
             "clear box",
+            "build in stages",
+            "foundation",
+            "next stage",
+            "reveal",
+            "demolish",
         ],
     ),
     ("choose an entity", &["turn the ghost"]),
@@ -57,4 +62,5 @@ pub const ROLES: Roles = Roles {
     menus: MENU_NAMES,
     placement: PLACEMENT,
     fixed_keys: FIXED_ROWS,
+    sim_group: Some(Group::Entities.name()),
 };

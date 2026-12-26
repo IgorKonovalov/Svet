@@ -34,8 +34,8 @@ fn eight_seeded_128_tick_runs_conserve_census_replay_and_sync() {
     }
     let batch_hash = batch.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, bumped to
-    // LOG_FORMAT 5 in Plan 0191 Phase 2 — voxel_hash, body_hash and op bytes unchanged).
-    assert_eq!(batch_hash, 0x408e_0e64_db9d_7e43);
+    // LOG_FORMAT 6 in Plan 0173 Phase 1 — voxel_hash, body_hash and op bytes unchanged).
+    assert_eq!(batch_hash, 0xf84c_2b80_4653_c35f);
 }
 
 #[test]

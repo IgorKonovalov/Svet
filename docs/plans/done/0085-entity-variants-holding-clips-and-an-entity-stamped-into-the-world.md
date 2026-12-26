@@ -1,18 +1,18 @@
 # 0085: Entity variants, holding clips and pool cleanup
 
-> **Status:** approved 2026-12-25
+> **Status:** done 2026-12-25 (u32 hidden/swap/remap variants, Playback::ended, word-28 GPU variant palettes, MirrorPool::queue cleanup and spider variants/death clip shipped; +0 B EntityMirror, +0 knobs)
 > **Created:** 2026-11-16
 > **Milestone:** M6 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0068 (proposed), ADR-0050, ADR-0051, ADR-0060, ADR-0123, ADR-0125, ADR-0127
+> **Related ADRs:** ADR-0068 (accepted), ADR-0050, ADR-0051, ADR-0060, ADR-0123, ADR-0125, ADR-0127
 > **Runs:** Entities track, after Plan 0082 and ahead of Plan 0192 (`svet_entity::bake`)
 
 ## TL;DR
 
-Give one `EntityId` multiple authored visual/raycast states ([ADR-0068](../adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md)): `.rig` `variant` recipes (`hide` across `MAX_PARTS = 32`, `swap` to alternate `.vox` volumes, and `(from, to)` material `remap`), `Playback::ended` on one-shot holding clips, sparse `EntityMirror` variant palettes addressed through the free upper byte (`bits 24..32`) of GPU instance **word `28`** (`128 B` instance size and `33.8 MB` pool budget preserved), removal of dead `MirrorPool::queue` in `svet-runtime`, and `damaged`/`dead` variants plus a `death` clip on `spider.rig` (`+0` knobs; world baking split to [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md)).
+Give one `EntityId` multiple authored visual/raycast states ([ADR-0068](../../adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md)): `.rig` `variant` recipes (`hide` across `MAX_PARTS = 32`, `swap` to alternate `.vox` volumes, and `(from, to)` material `remap`), `Playback::ended` on one-shot holding clips, sparse `EntityMirror` variant palettes addressed through the free upper byte (`bits 24..32`) of GPU instance **word `28`** (`128 B` instance size and `33.8 MB` pool budget preserved), removal of dead `MirrorPool::queue` in `svet-runtime`, and `damaged`/`dead` variants plus a `death` clip on `spider.rig` (`+0` knobs; world baking split to [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md)).
 
 ## Context & decision
 
-An entity changing state (healthy -> damaged -> dead, or closed -> open chest) needs hidden limbs, swapped broken-part volumes and charred/dull material remaps without changing part counts or reallocating instance slots, while keeping CPU `EntitySet::raycast` and GPU `entity.wgsl` identical. Because [Plan 0170](done/0170-live-vox-import-and-3d-ghost-placement.md) took word `26` bit `1` (`INSTANCE_GHOST`) and [Plan 0163](done/0163-rigs-over-16-parts-and-entity-sockets.md) took `MAX_PARTS = 32` plus words `29..=31` (quantized part AABBs), we widen `Variant::hidden` to `u32`, append variant `256`-word palettes after each volume's base palette, and pack `variant_slot` (`bits 24..28`) plus `INSTANCE_HIDDEN` (`bit 31`) in the unused upper byte of **word `28`** (`+0` CLI flags per owner decision Q2, `2026-12-25`).
+An entity changing state (healthy -> damaged -> dead, or closed -> open chest) needs hidden limbs, swapped broken-part volumes and charred/dull material remaps without changing part counts or reallocating instance slots, while keeping CPU `EntitySet::raycast` and GPU `entity.wgsl` identical. Because [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md) took word `26` bit `1` (`INSTANCE_GHOST`) and [Plan 0163](0163-rigs-over-16-parts-and-entity-sockets.md) took `MAX_PARTS = 32` plus words `29..=31` (quantized part AABBs), we widen `Variant::hidden` to `u32`, append variant `256`-word palettes after each volume's base palette, and pack `variant_slot` (`bits 24..28`) plus `INSTANCE_HIDDEN` (`bit 31`) in the unused upper byte of **word `28`** (`+0` CLI flags per owner decision Q2, `2026-12-25`).
 
 ## Implementation phases
 
@@ -81,19 +81,23 @@ pub struct Variant {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `Variant` (`u32` hidden), `Playback::ended` & `.rig` grammar | dev | not started |
-| 2: Sparse `EntityMirror` variant palettes, word-`28` packing & `MirrorPool` cleanup | dev | not started |
-| 3: `spider.rig` `damaged`/`dead`/`death` & Inspector controls | dev | not started |
-| 4: Owner Linux window on `spider` variants & `death` hold | human | not started |
+| 1: `Variant` (`u32` hidden), `Playback::ended` & `.rig` grammar | dev | done (same-crate deviation: touched `svet-entity/src/pose.rs` for `PoseError::UnknownVariant` and variant-sized `part_aabb_of`, plus `scripts/check-surface.mjs` pins) |
+| 2: Sparse `EntityMirror` variant palettes, word-`28` packing & `MirrorPool` cleanup | dev | done (same-crate deviation: touched `frame/compose.rs`, `settings.rs` for `set_variants` input & prelude constants, `tests/cpu/entity_{pool,instances}.rs`, and fixed `squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero` lamp/sun setup in `gpu_entities.rs`) |
+| 3: `spider.rig` `damaged`/`dead`/`death` & Inspector controls | dev | done (`svet-editor` Inspector picks up `variant` dynamically from `svet-inspect` `tree` choices with zero `apps/editor/src/` edits; updated `library::pool_bytes` for alternate volumes and appended variant palettes) |
+| 4: Owner Linux window on `spider` variants & `death` hold | human | done (`2026-12-25`, live session 1 Run 7) |
 
 ### Notes
+
+- `spider.rig` pool bytes: `101,144 B` base -> `130,424 B` with `damaged` + `dead` + `leg_broken` (`+29,280 B` / `+28.6 KiB`, within `12–32 KiB` budget); `EntityMirror::bytes()` unchanged at `33,849,344 B`.
+- `gpu_entity_variants` (`spider_damaged_golden`) passes on lavapipe at `0.0000 %` diff in `6.089 s` (`< 8 s`).
+- Pre-close polish (Small #1–#3): culled `ENTITY_HIDDEN` parts in `hit.wgsl`'s `8x8` tile culler, collected `variant` `remap` rows in `rig_material_names` (with unit test), and updated `spider` summary comments; re-verified `fmt`, `clippy`, `971/971` quick CPU, `38/38` lavapipe `gpu_entities` + `gpu_entity_variants`, and `22/22` `ci-cheap.mjs`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_entity::{Alternate, Variant, MAX_ALTERNATES, MAX_VARIANTS, Model::with_variants, EntitySet::set_variant, Playback::ended}`, `svet_runtime::MirrorPool::new` (`queue` arg dropped)
-- **Budget readings:** RTX 3080 1080p 64-spider `base` vs `damaged` `gpu:hit`, pool variant bytes
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** RTX 3080 1080p 64-spider ABBA `gpu:hit` p50 `damaged 1.533 ms` vs `base 1.574 ms` (`-0.041 ms` / `-2.6 %`, `march GPU 4.254 vs 4.303 ms`, `gpu:light 0.075 vs 0.075 ms`, `perf-lock.sh exclusive`, loaded indicative, 2026-12-25); `spider` pool variant overhead `+29,280 B` (`+28.6 KiB`); `EntityMirror::bytes()` `+0 B` (`33,849,344 B`)
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `153f2d7d` (`7/7` sole tests in reach + `22/22` `ci-cheap.mjs`); close gate `2,408/2,408` `gate` + `7/7` `--sole` + `1/1` area soak passed on lavapipe after deriving `gpu_hud_golden` library count (`ec88822b`)
+- **Outstanding `human` phases:** none (Phase 4 approved `2026-12-25`, live session 1 Run 7)
 
 ## Followups
 

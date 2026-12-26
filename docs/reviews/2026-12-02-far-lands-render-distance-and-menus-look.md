@@ -151,7 +151,7 @@ The engine is a library, not a framework: a game's title screen, inventory and h
 consumer's, drawn with whatever UI it brings. Ours to compare are the fly-through's menu
 ([ADR-0061](../adrs/0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md),
 Plan 0080, closed), its settings pages
-([Plan 0073](../plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md),
+([Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md),
 approved, not started), the inspector and the window's glance row
 ([Plan 0118](../plans/done/0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md),
 [ADR-0093](../adrs/0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md),

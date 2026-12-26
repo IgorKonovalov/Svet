@@ -48,6 +48,7 @@ use crate::fixed::Fixed3;
 use crate::limits::Field;
 use crate::material::{MAX_MATERIALS, Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
+use crate::stamp::StampPolicy;
 use crate::store::World;
 use crate::wire::{KIND_BOUNDARY, Reader, WireError, Writer, decode_op, encode_op};
 use crate::writer::WorldWriter;
@@ -55,11 +56,12 @@ use crate::writer::WorldWriter;
 /// Magic at the start of a log file.
 pub const LOG_MAGIC: [u8; 4] = *b"VXEL";
 /// The log file format this build writes. It also reads format 1 (no prefab table), format 2
-/// (dense prefabs), format 3 (brick prefabs, no appended material rows), and format 4 (appended
-/// material rows without the 8-byte integer physics tail, decoded with `Material::named`
-/// defaults). Format 5 includes `Material::{density, friction, restitution, strength, debris}`
-/// on every appended material row (ADR-0125, ADR-0127).
-pub const LOG_FORMAT: u32 = 5;
+/// (dense prefabs), format 3 (brick prefabs, no appended material rows), format 4 (appended
+/// material rows without the 8-byte integer physics tail or 4-byte `metallic` tail), and
+/// format 5 (with physics tail, without `metallic`, decoded with `metallic = 0.0`). Format 6
+/// appends `Material::metallic` (`f32` bits) on every appended material row (ADR-0125,
+/// ADR-0127, ADR-0128).
+pub const LOG_FORMAT: u32 = 6;
 /// Bytes in a log file header's fixed part; from format 2 the prefab table follows it.
 pub const LOG_HEADER_BYTES: usize = 60;
 
@@ -68,8 +70,10 @@ pub const LOG_HEADER_BYTES: usize = 60;
 pub enum Op {
     /// A shape edit ([`WorldWriter::apply`](crate::WorldWriter::apply)).
     Edit(EditOp),
-    /// The prefab with content id `prefab`, turned by `rot`, its minimum corner at `origin`
-    /// ([`WorldWriter::stamp`](crate::WorldWriter::stamp)).
+    /// The prefab with content id `prefab`, turned by `rot`, its minimum corner at `origin`,
+    /// written under `policy` within optional rotated-local inclusive box `region`
+    /// ([`WorldWriter::stamp_with`](crate::WorldWriter::stamp_with), ADR-0067). Wire kind 2
+    /// when `policy == StampPolicy::Overwrite` and `region.is_none()`, kind 11 otherwise.
     Stamp {
         /// The prefab's content id.
         prefab: u64,
@@ -77,6 +81,10 @@ pub enum Op {
         origin: VoxelCoord,
         /// The rotation applied to the prefab.
         rot: Rot,
+        /// How masked prefab voxels interact with existing world voxels.
+        policy: StampPolicy,
+        /// Optional inclusive voxel box `(min, max)` in the prefab's rotated local frame.
+        region: Option<([i32; 3], [i32; 3])>,
     },
     /// A rigid drop of the cells' solid voxels by at most `max_drop`, through the voxels of
     /// cells holding fewer than `yield_below` solid voxels ([`WorldWriter::drop_region_through`](crate::WorldWriter::drop_region_through);
@@ -267,11 +275,15 @@ impl Op {
                 prefab,
                 origin,
                 rot,
+                policy,
+                region,
             } => {
                 let p = prefabs
                     .get(*prefab)
                     .ok_or(EditError::UnknownPrefab(*prefab))?;
-                world.stamp_shared(p, *origin, *rot).map(OpResult::Edit)
+                world
+                    .stamp_shared_with(p, *origin, *rot, *policy, *region)
+                    .map(OpResult::Edit)
             }
             Self::Drop {
                 cells,
@@ -396,6 +408,7 @@ impl OpResult {
                 changed_from: d.detached.clone(),
                 touched: d.touched.clone(),
                 aabb: d.aabb,
+                skipped: 0,
             },
             Self::Settle(s) => {
                 let total: u32 = s
@@ -411,6 +424,7 @@ impl OpResult {
                     },
                     touched: s.touched.clone(),
                     aabb: s.aabb,
+                    skipped: 0,
                 }
             }
         }
@@ -879,8 +893,10 @@ impl LogFile {
             if count > MAX_MATERIALS {
                 return Err(WireError::InvalidMaterial { at });
             }
-            let min_row = if format >= 5 {
+            let min_row = if format >= 6 {
                 Material::ENCODED_FIXED_BYTES
+            } else if format >= 5 {
+                Material::ENCODED_FIXED_BYTES_V5
             } else {
                 Material::ENCODED_FIXED_BYTES_V4
             };

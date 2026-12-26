@@ -129,8 +129,10 @@ fn shadowed(o: vec3<f32>, d: vec3<f32>, len: f32) -> bool {
     return shadowed_walk(o, d, len, true);
 }
 
-// `shadowed` with the coarse walk on where `coarse`, whatever `Params.lighting` says.
-fn shadowed_walk(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool) -> bool {
+// Single shared `march` call site for shadow and glossy reflection walks in `light.wgsl` /
+// `shade.wgsl`: keeps `march_material = false` inside the DDA loop so the light pass's SPIR-V
+// and LLVM IR never inline bit-plane material decoding per step (Plan 0173 Phase 2).
+fn trace_walk(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool) -> Hit {
     if (coarse) {
         coarse_span = vec2<f32>(COARSE_MARGIN, len - COARSE_MARGIN);
     }
@@ -138,7 +140,12 @@ fn shadowed_walk(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool) -> bool {
     let s = march(o, d, len, false);
     march_material = true;
     coarse_span = vec2<f32>(BIG, -BIG);
-    return s.found;
+    return s;
+}
+
+// `shadowed` with the coarse walk on where `coarse`, whatever `Params.lighting` says.
+fn shadowed_walk(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool) -> bool {
+    return trace_walk(o, d, len, coarse).found;
 }
 
 // `shadowed` for a light's shadow ray (the list's, the lamp's, the key light's, a sky ray):

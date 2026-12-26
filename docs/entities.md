@@ -20,7 +20,8 @@ entry in it.
 | Entry | Parts | Clips | Materials (table rows) | |
 |-------|-------|-------|------------------------|-|
 | `walker` | torso, head, legs, arms | `idle`, `walk`, `turn` | `walker`, `walker_eye` | ![The walker striding in place in the showcase hall, cyan crystals behind it](images/walker-walk.webp) |
-| `spider` | body, abdomen, eight legs on their own phases, palps, fangs | `walk`, `idle`, `rear` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
+| `slime` | gelatinous body dome and two child eyes | `bounce`, `idle` | `jade`, `crystal`, `walker`, `shell` | squash-and-stretch per-axis scale showcase (ADR-0064) |
+| `spider` | body, abdomen, eight legs on their own phases, palps, fangs (`leg_broken` alternate) | `walk`, `idle`, `rear`, `death` (one-shot); variants `damaged`, `dead` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
 
 The rows `crystal`, `amethyst` and `ember` are the showcase's, so the spider builds against the
 showcase's table (`--source showcase`) and not the streamed cave's. The `walker` rows are in
@@ -83,14 +84,29 @@ key 30 head rot x 10
 - **`material`** maps each palette index the parts use to a row of the consumer's material
   table, by name. An index a part uses with no `material` line is an error.
 - **`clip`** and **`key`**: a clip is keys at integer ticks, per part: `rot <x|y|z> <degrees>`
-  (whole degrees, several composing in the order written) and `move x y z` (an offset from the
-  rest place). With `loop` the clip wraps at its length; without it the clip holds there.
-  `stride D` on a clip is the distance one cycle carries the body (0, the default, in place).
+  (whole degrees, several composing in the order written), `move x y z` (an offset from the
+  rest place), and `scale u` (uniform) or `scale x y z` (per-axis in `[0.25, 4]`, multiples of
+  1/256, replacing the rest scale of 1; ADR-0064). A part's scale acts in its own frame about
+  its pivot and translates its children's pivots and socket attachment offsets without scaling
+  or shearing child volumes. With `loop` the clip wraps at its length; without it the clip
+  holds there. `stride D` on a clip is the distance one cycle carries the body (0, the default,
+  in place).
 - **`body`**, at most one: `body ground radius R height H [step S]` (a cylinder for
   `svet_sim::CharacterController`) or `body surface radius R [reach A]` (a sphere for
   `svet_sim::SurfaceMover`, which crawls walls and ceilings; ADR-0062). Lengths are in the root
   part's model voxels, like `stride`; the build gives them in world units on
   `RigModel::body` and `Clip::stride`. Which mover runs is the consumer's call.
+- **`variant <name>`** (up to 15 non-base variants; `base` is reserved for variant `0`,
+  ADR-0068), followed by any combination of:
+  - `hide <part>`: hides a part from primary, shadow and CPU raycast walks while keeping its
+    index, pose and GPU instance slot;
+  - `swap <part> (node <name> | model <index>) [pivot x y z]`: substitutes an alternate volume
+    from the `.vox` file at the part's detail/coarse grain (inheriting the part's pivot when
+    omitted);
+  - `remap <from> <to>`: replaces material row `<from>` with `<to>` across every voxel in
+    both CPU `EntitySet::raycast` and GPU variant palettes.
+  Switch variants at runtime via `EntitySet::set_variant(entity, variant)`. One-shot clips
+  (without `loop`) hold their last pose and report completion via `Playback::ended(now)`.
 
 ### Poses in fixed point, drawn between ticks
 
@@ -137,6 +153,24 @@ downward `-Z` soffit bounce (Plan 0158, Plan 0172).
 The headless query is `svet_entity::EntitySet::raycast`: it returns the entity, the part, the
 model voxel, the face and the distance, in integer arithmetic. It does not see the world; the
 consumer raycasts the world first and gives its distance as the entities' limit.
+
+### Baked and stamped into the world
+
+A fallen creature or opened articulated prop can leave the entity pool and become ordinary
+diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost (ADR-0069):
+
+1. `svet_entity::bake_pose(&model, &pose, variant, Coverage::Half)` resamples every visible
+   part in deterministic integer arithmetic (`detail^3` fixed-point world sub-centres per world
+   voxel, respecting `Part.coarse`, `PartPose::s` per-axis scale, `Variant` alternate swaps and
+   material remaps, and ascending part-index overlap order up to `256^3` world voxels) onto a
+   trimmed masked `svet_world::Prefab` and its world `origin`.
+2. Register the baked `Prefab` in `PrefabRegistry` and submit `Op::Stamp` at `origin` with
+   `Rot::IDENTITY` and `StampPolicy::IntoAir` (wire kind `11`, ADR-0067) so floor and wall rock
+   stay untouched (`EditResult::skipped`) and `LogFile` saves replay bit-identically.
+3. In a rendered loop (`flythrough`'s `entity into the world`, also `entity: into the world` over
+   `svet-inspect`), drop the entity from the CPU `EntitySet` when the tick applies the stamp while
+   holding its frozen GPU instance until `GpuWorld::sync` finishes uploading the stamp's dirty
+   chunks, avoiding both a 1-frame vanish and a 1-frame double-draw.
 
 ## Making a new one
 

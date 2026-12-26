@@ -44,6 +44,7 @@
 // reaches a result breaks determinism. Each allowed site sorts or folds order-free.
 #![deny(clippy::iter_over_hash_type)]
 
+mod bake;
 mod clip;
 mod model;
 mod pose;
@@ -51,8 +52,14 @@ mod quat;
 mod raycast;
 mod set;
 
+pub use bake::{Baked, Coverage, EntityBakeError, bake_pose};
 pub use clip::{Clip, ClipError, Fade, Key, Playback, Player, Track, blend, sample};
-pub use model::{MAX_COARSE, MAX_EDGE, MAX_PARTS, Model, ModelError, Part};
-pub use pose::{ComposeScratch, ComposedPose, PartPose, Pose, PoseError};
+pub use model::{
+    Alternate, MAX_ALTERNATES, MAX_COARSE, MAX_EDGE, MAX_PARTS, MAX_VARIANTS, Model, ModelError,
+    Part, Variant,
+};
+pub use pose::{
+    ComposeScratch, ComposedPose, PartPose, Pose, PoseError, SCALE_MAX, SCALE_MIN, SCALE_ONE,
+};
 pub use quat::{Q14_ONE, Quat};
 pub use set::{EntityHit, EntityId, EntitySet, Socket};

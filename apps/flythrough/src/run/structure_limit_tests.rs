@@ -47,6 +47,7 @@ fn empty_scene(size: [i32; 3]) -> VoxScene {
         prefabs: Vec::new(),
         placements: Vec::new(),
         layers: Vec::new(),
+        stages: Vec::new(),
         bounds: ([0; 3], size.map(|v| v - 1)),
     }
 }
@@ -75,7 +76,7 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
             .0,
     );
     look(&mut run, EYE, -40.0);
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     let chapel = structure(&run, "chapel");
     assert_eq!(run.modes.walkers.belt.structure(), Some(chapel));
     assert_eq!(run.modes.edit_axis_max, 100);
@@ -138,7 +139,7 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
 fn the_placed_notice_counts_the_ops_the_tick_applied() {
     let mut run = run_in(rock_box(&world_table()));
     look(&mut run, EYE, -40.0);
-    enter_slot(&mut run, 2);
+    enter_slot(&mut run, 3);
     frame_keys(&mut run, &click());
     let unknown = 0xdead_beef_u64;
     let seq = run
@@ -150,6 +151,8 @@ fn the_placed_notice_counts_the_ops_the_tick_applied() {
             prefab: unknown,
             origin: svet_world::VoxelCoord([0, 0, 0]),
             rot: svet_world::Rot::IDENTITY,
+            policy: svet_world::StampPolicy::Overwrite,
+            region: None,
         });
     run.structure_placed
         .as_mut()

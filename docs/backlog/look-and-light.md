@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0182`, `0187`, `0190`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0180`, `0181`, `0182`, `0187`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -15,7 +15,7 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
 With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)) shipped and wildflower accents ([Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) plus humidity haze ([Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) taken, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
-**Pick up:** owner look window once [Plan 0073](../plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) lands.
+**Pick up:** owner look window (ripe now; [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) closed).
 
 ## A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
 
@@ -32,9 +32,9 @@ With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-wa
 Bounce light restricted to chosen sources (torches, campfires, dungeon braziers; headlamp direct-only). `Plan 0058` added `LightFlags::BOUNCE` for analytic list lights; left is a per-emissive-material bounce flag and `ADR-0043`'s probe-channel redesign (including cave-mouth sun bounce).
 **Pick up:** when `voxel-roguelite` torches or cave mouths require indirect bounce.
 
-## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19)
+## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19, updated 2026-12-25)
 
-`ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Extend the client-side `f32` GPU particle buffer with a game-fed spawn list for emissive/small-voxel/billboard VFX and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
+`ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, waterfall spray, rain splashes, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Share one client-side `f32` WGSL compute particle kernel with Tier 3 micro-rubble that collides hundreds of thousands of cosmetic chips and droplets directly against `GpuWorld`'s existing 64-byte brick occupancy bitmasks (`mirror.wgsl`) in the same frame an edit lands (`@mogmek` *Waterfall Dreams* reference, zero `svet-world` writes or determinism cost), fed by a game-writable spawn list, and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
 **Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.
 
 ## Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids (deferred from Plan 0034, 2026-12-21)

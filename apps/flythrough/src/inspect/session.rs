@@ -2,7 +2,7 @@
 //! HUD pages, files and hold state onto the game-agnostic `svet-inspect` [`Host`] trait, and
 //! provides [`Sink`] for headless tests.
 
-use super::tree::{entry_row, field};
+use super::tree::{entry_row, entry_row_with_layers, field};
 use super::verbs::entry_at;
 use crate::hud::menu::{Activated, RunView, entries};
 use crate::hud::pages::{self, Page};
@@ -58,6 +58,10 @@ pub(crate) trait MenuHost {
     fn set_clip(&mut self, _name: &str) -> Result<String, String> {
         Err("clip selection not supported".to_owned())
     }
+    /// Selects a named variant on the active entity (ghost, aimed, or newest; ADR-0068).
+    fn set_variant(&mut self, _name: &str) -> Result<String, String> {
+        Err("variant selection not supported".to_owned())
+    }
     /// Monotonic generation bumped when host settings, scene hierarchy, or placements mutate.
     fn state_generation(&self) -> u64 {
         0
@@ -70,6 +74,18 @@ pub(crate) trait MenuHost {
     fn contour(&self, _size: u32, _step: u32) -> Option<ElevationGrid> {
         None
     }
+    /// Atomically refreshes `live/profiles/latest/` (or `root/latest/`) with `{trace.json,
+    /// tree.txt, frame.png, pose.json}` (Plan 0193 Phase 1).
+    fn dump_profile(&mut self, _root: Option<&str>) -> Result<std::path::PathBuf, String> {
+        Err("dump-profile not supported".to_owned())
+    }
+    /// Current render settings and layer attribution for enriching `tree` rows with optional 10th
+    /// column `[metres]` / `[source]` metadata (`None` on [`Sink`], `Some` on [`crate::run::Run`]).
+    fn settings_layers(
+        &self,
+    ) -> Option<(svet_render::RenderSettings, &crate::settings_file::Layers)> {
+        None
+    }
 }
 
 /// Entries hidden when embedded inside `svet-editor`: replaced by `egui` pickers and the `clip`
@@ -79,10 +95,14 @@ const EMBEDDED_HIDDEN: &[&str] = &["belt next", "belt before", "clip before", "c
 pub(crate) fn menu_tree(host: &dyn MenuHost, out: &mut Vec<String>) {
     let (m, v) = (host.modes(), host.view());
     let hide = host.embedded();
+    let sl = host.settings_layers();
     out.extend(
         entries()
             .filter(|e| !hide || !EMBEDDED_HIDDEN.contains(&e.label))
-            .map(|e| entry_row(&e, m, &v)),
+            .map(|e| match &sl {
+                Some((settings, layers)) => entry_row_with_layers(&e, m, &v, settings, layers),
+                None => entry_row(&e, m, &v),
+            }),
     );
 }
 
@@ -221,6 +241,16 @@ macro_rules! impl_menu_host_as_inspect_host {
                     None => $crate::inspect::session::err(2, "focus needs a node id"),
                 }
             }
+
+            fn dump_profile(&mut self, root: Option<&str>) -> String {
+                match $crate::inspect::session::MenuHost::dump_profile(self, root) {
+                    Ok(path) => format!(
+                        "ok\tdump-profile\t{}",
+                        $crate::inspect::tree::field(&path.display().to_string())
+                    ),
+                    Err(why) => $crate::inspect::session::err(1, why),
+                }
+            }
         }
     };
 }
@@ -323,6 +353,10 @@ impl MenuHost for Sink {
 
     fn set_clip(&mut self, name: &str) -> Result<String, String> {
         self.modes.walkers.select_clip(name)
+    }
+
+    fn set_variant(&mut self, name: &str) -> Result<String, String> {
+        self.modes.walkers.select_variant(name)
     }
 
     fn show(&mut self, _label: &str, text: String) {

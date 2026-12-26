@@ -103,6 +103,7 @@ impl Frame {
                 Res::Tex(self.sky.bound_aerial()),
                 Res::Tex(self.sky.bound_shaft()),
                 Res::Buf(self.night.data_buffer()),
+                Res::Tex(&t.spec),
             ],
         );
         OutputBinds {

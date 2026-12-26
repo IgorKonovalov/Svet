@@ -156,14 +156,23 @@ impl Frame {
     pub(super) fn light_pipeline(&self) -> &wgpu::ComputePipeline {
         let device = &self.device;
         let arms = self.light_arms();
+        let rich = self.state.water_reflection == WaterReflection::FullTrace;
         let pass = if self.state.look.view == ViewMode::Steps {
             P_LIGHT_STEPS
         } else if self.entities.walks_entities() {
-            if arms { P_LIGHT_ARMS } else { P_LIGHT }
-        } else if arms {
-            P_LIGHT_BARE_ARMS
+            match (rich, arms) {
+                (false, false) => P_LIGHT,
+                (false, true) => P_LIGHT_ARMS,
+                (true, false) => P_LIGHT_RICH,
+                (true, true) => P_LIGHT_RICH_ARMS,
+            }
         } else {
-            P_LIGHT_BARE
+            match (rich, arms) {
+                (false, false) => P_LIGHT_BARE,
+                (false, true) => P_LIGHT_BARE_ARMS,
+                (true, false) => P_LIGHT_RICH_BARE,
+                (true, true) => P_LIGHT_RICH_BARE_ARMS,
+            }
         };
         self.pipes.pipeline(device, pass)
     }

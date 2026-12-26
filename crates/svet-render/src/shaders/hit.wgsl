@@ -777,6 +777,9 @@ fn main(
                         for (var pk = sub; pk < count; pk += 16u) {
                             let k = first + pk;
                             let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                            if ((entity_data[base + 28u] & ENTITY_HIDDEN) != 0u) {
+                                continue;
+                            }
                             let ax = entity_data[base + 29u];
                             let ay = entity_data[base + 30u];
                             let az = entity_data[base + 31u];

@@ -38,7 +38,11 @@ fn entries() -> Vec<String> {
 #[test]
 fn every_library_entry_is_in_step_and_builds() {
     let names = entries();
-    assert!(names.contains(&"walker".to_owned()) && names.contains(&"spider".to_owned()));
+    assert!(
+        names.contains(&"walker".to_owned())
+            && names.contains(&"slime".to_owned())
+            && names.contains(&"spider".to_owned())
+    );
     let readme = std::fs::read_to_string(library().join("README.md")).expect("README reads");
     for name in &names {
         let dir = library().join(name);
@@ -73,14 +77,19 @@ fn every_library_entry_is_in_step_and_builds() {
 
 /// The spider maps its nine colours to the named rows (the showcase's three glowing rows among
 /// them) and builds into fourteen parts, the body the root and every other part its child,
-/// with the looping clips `walk` (48 ticks), `idle` (120) and `rear` (60) at 30 ticks a
-/// second; against the bare cave table, which lacks the showcase's rows, it does not build. A
-/// run's own table takes those rows from the material file (`setup::world_table`), so a run
-/// builds it on every source.
+/// with looping clips `walk` (48 ticks), `idle` (120) and `rear` (60), the one-shot holding
+/// clip `death` (36 ticks), and `damaged`/`dead` variants at 30 ticks a second; against the
+/// bare cave table, which lacks the showcase's rows, it does not build. A run's own table takes
+/// those rows from the material file (`setup::world_table`), so a run builds it on every source.
 #[test]
 fn the_spider_has_its_rows_parts_and_clips() {
     let path = library().join("spider/spider.rig");
     let rig = Rig::parse(&std::fs::read_to_string(&path).expect("reads")).expect("parses");
+    assert!(
+        rig.warnings().is_empty(),
+        "spider.rig warnings: {:?}",
+        rig.warnings()
+    );
     let t = showcase_table();
     let body_row = material(&t, "walker").expect("walker row");
     let eye_row = material(&t, "walker eye").expect("walker eye row");
@@ -106,7 +115,20 @@ fn the_spider_has_its_rows_parts_and_clips() {
     let parents: Vec<Option<&str>> = rig.parts.iter().map(|p| p.parent.as_deref()).collect();
     assert_eq!(parents[0], None);
     assert!(parents[1..].iter().all(|p| *p == Some("body")));
-    assert!(rig.clips.iter().all(|c| c.looped));
+    let clip_looped: Vec<(&str, bool)> = rig
+        .clips
+        .iter()
+        .map(|c| (c.name.as_str(), c.looped))
+        .collect();
+    assert_eq!(
+        clip_looped,
+        [
+            ("walk", true),
+            ("idle", true),
+            ("rear", true),
+            ("death", false)
+        ]
+    );
 
     let mut v = Viewer::open(&path, Some("walk".into())).expect("opens");
     assert_eq!(v.build_pending(&t), None);
@@ -120,13 +142,18 @@ fn the_spider_has_its_rows_parts_and_clips() {
         .collect();
     assert_eq!(l.part_names, names);
     assert_eq!(l.model.parts().len(), 14);
+    assert_eq!(l.model.alternates().len(), 1);
+    assert_eq!(l.variant_names, ["damaged", "dead"]);
     assert_eq!(l.rate, 30);
     let clips: Vec<(&str, u32)> = l
         .clips
         .iter()
         .map(|(n, c)| (n.as_str(), c.length()))
         .collect();
-    assert_eq!(clips, [("walk", 48), ("idle", 120), ("rear", 60)]);
+    assert_eq!(
+        clips,
+        [("walk", 48), ("idle", 120), ("rear", 60), ("death", 36)]
+    );
     assert_eq!(v.clip_name(), Some("walk"));
 
     let mut cave_only = Viewer::open(&path, None).expect("opens");
@@ -134,6 +161,109 @@ fn the_spider_has_its_rows_parts_and_clips() {
         .build_pending(&with_entity_materials(&flythrough::cave_materials()))
         .expect("the cave's table has no crystal row");
     assert!(e.contains("unknown material `crystal`"), "{e}");
+}
+
+/// Plan 0085 Phase 3: `spider.rig` defines one-shot `death` (`Playback::ended(36) == true`,
+/// holding its final pose) and `damaged`/`dead` variants (`leg_l2` hidden, `leg_r2` swapped
+/// to `leg_broken`, charred `shell -> rubble`/`rock` and extinguished eyes/crystals).
+#[test]
+fn the_spider_has_damaged_dead_variants_and_holding_death_clip() {
+    use svet_entity::{EntitySet, Playback, sample};
+    use svet_world::Fixed3;
+
+    let path = library().join("spider/spider.rig");
+    let t = showcase_table();
+    let eye_row = material(&t, "walker eye").expect("walker eye row");
+    let mut v = Viewer::open(&path, Some("walk".into())).expect("opens");
+    assert_eq!(v.build_pending(&t), None);
+    let l = v.loaded.as_ref().expect("built");
+
+    let walk = &l.clips[0].1;
+    let death = &l.clips[3].1;
+    let pb_walk = Playback {
+        clip: walk.clone(),
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(!pb_walk.ended(0));
+    assert!(!pb_walk.ended(48));
+    assert!(!pb_walk.ended(500));
+    let pb_death = Playback {
+        clip: death.clone(),
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(!pb_death.ended(0));
+    assert!(!pb_death.ended(35));
+    assert!(pb_death.ended(36));
+    assert!(pb_death.ended(100));
+    assert_eq!(
+        sample(&l.model, &l.rest, death, 36),
+        sample(&l.model, &l.rest, death, 120)
+    );
+
+    let damaged = l.model.variant(1).expect("damaged variant");
+    assert_ne!(damaged.hidden & (1 << 4), 0, "leg_l2 hidden");
+    assert_eq!(damaged.volume[5], 1, "leg_r2 swapped to leg_broken");
+    assert_eq!(l.model.remap_material(1, cave::SHELL), RUBBLE);
+    assert_eq!(
+        l.model.remap_material(1, showcase::AMETHYST),
+        showcase::EMBER
+    );
+    assert_eq!(l.model.remap_material(2, cave::SHELL), cave::ROCK);
+    assert_eq!(l.model.remap_material(2, eye_row), RUBBLE);
+
+    let walk0 = sample(&l.model, &l.rest, walk, 0);
+    let mut set = EntitySet::new();
+    let id = set
+        .insert(l.model.clone(), walk0.clone())
+        .expect("spider fits");
+    let composed = walk0.compose(&l.model).expect("walk0 composes");
+    let find_exposed_shell = |set: &EntitySet, part_idx: usize| -> Fixed3 {
+        let vol = &l.model.parts()[part_idx].volume;
+        let [sx, sy, sz] = vol.size();
+        for z in (0..sz).rev() {
+            for y in 0..sy {
+                for x in 0..sx {
+                    if vol.get([x as i32, y as i32, z as i32]) != Some(cave::SHELL) {
+                        continue;
+                    }
+                    let pt = composed
+                        .part_point(
+                            part_idx,
+                            [
+                                x as i32 * 256 + 128,
+                                y as i32 * 256 + 128,
+                                z as i32 * 256 + 128,
+                            ],
+                        )
+                        .expect("part point");
+                    let o = Fixed3([pt.0[0], pt.0[1], pt.0[2] + 40 * 256]);
+                    if let Some(hit) = set.raycast(o, [0, 0, -256], 80 * 256)
+                        && hit.part == part_idx as u8
+                        && hit.material == cave::SHELL
+                    {
+                        return o;
+                    }
+                }
+            }
+        }
+        panic!("exposed SHELL voxel on part {part_idx}");
+    };
+    let leg_origin = find_exposed_shell(&set, 4);
+    let body_origin = find_exposed_shell(&set, 0);
+
+    set.set_variant(id, 1).expect("set damaged");
+    assert!(
+        set.raycast(leg_origin, [0, 0, -256], 80 * 256)
+            .is_none_or(|h| h.part != 4),
+        "damaged hides leg_l2"
+    );
+    let body_hit = set
+        .raycast(body_origin, [0, 0, -256], 80 * 256)
+        .expect("damaged hits body");
+    assert_eq!(body_hit.part, 0);
+    assert_eq!(body_hit.material, RUBBLE);
 }
 
 /// The library's rigs built against the showcase's table carry their bodies and strides in
@@ -235,4 +365,134 @@ fn the_walk_clip_follows_the_distance() {
     }
     assert_eq!(*m.parts(), blend(&last_walk, &idle0, 256));
     assert_eq!(m.still, 8);
+}
+
+/// Plan 0082 Phase 3: `slime.rig` builds cleanly against the showcase table with three parts
+/// (`body`, `eye_l`, `eye_r`), `bounce` (40 ticks, stride 2048) and `idle` (60 ticks) clips,
+/// volume-preserving non-uniform `body` scale keys, and child eyes that follow `body`'s scaled
+/// pivots while keeping `SCALE_ONE` during `bounce` (ADR-0064).
+#[test]
+fn the_slime_has_its_rows_parts_scale_clips_and_child_pivots() {
+    use svet_entity::{SCALE_ONE, sample};
+
+    let path = library().join("slime/slime.rig");
+    let _rig = Rig::parse(&std::fs::read_to_string(&path).expect("reads")).expect("parses");
+    let t = showcase_table();
+    let mut v = Viewer::open(&path, Some("bounce".into())).expect("opens");
+    assert_eq!(v.build_pending(&t), None);
+    let l = v.loaded.as_ref().expect("built");
+    assert_eq!(l.part_names, ["body", "eye_l", "eye_r"]);
+    assert_eq!(l.model.parts()[0].parent, None);
+    assert_eq!(l.model.parts()[1].parent, Some(0));
+    assert_eq!(l.model.parts()[2].parent, Some(0));
+    assert_eq!(l.rate, 30);
+    let clips: Vec<(&str, u32, i32)> = l
+        .clips
+        .iter()
+        .map(|(n, c)| (n.as_str(), c.length(), c.stride()))
+        .collect();
+    assert_eq!(clips, [("bounce", 40, 2048), ("idle", 60, 0)]);
+    assert_eq!(
+        v.body,
+        Some(RigBody::Ground {
+            radius: 640,
+            height: 1280,
+            step: 512,
+        })
+    );
+
+    let bounce = &l.clips[0].1;
+    let rest_c = l.rest.compose(&l.model).unwrap();
+    let rest_eye_l = rest_c.part_point(1, l.model.parts()[1].pivot).unwrap();
+
+    // Tick 6: anticipation squash (1.375, 1.375, 0.5) = [352, 352, 128].
+    let squash = sample(&l.model, &l.rest, bounce, 6);
+    assert_eq!(squash.parts[0].s, [352, 352, 128]);
+    assert_eq!(squash.parts[1].s, [SCALE_ONE; 3]);
+    assert_eq!(squash.parts[2].s, [SCALE_ONE; 3]);
+    let squash_c = squash.compose(&l.model).unwrap();
+    let squash_eye_l = squash_c.part_point(1, l.model.parts()[1].pivot).unwrap();
+    // Eye moves outward (-x/-y) and downward (-z) with the squashed body pivot!
+    assert!(squash_eye_l.0[0] < rest_eye_l.0[0]);
+    assert!(squash_eye_l.0[1] < rest_eye_l.0[1]);
+    assert!(squash_eye_l.0[2] < rest_eye_l.0[2]);
+
+    // Tick 11: launch stretch (0.75, 0.75, 1.5) = [192, 192, 384] + upward lift.
+    let stretch = sample(&l.model, &l.rest, bounce, 11);
+    assert_eq!(stretch.parts[0].s, [192, 192, 384]);
+    assert_eq!(stretch.parts[1].s, [SCALE_ONE; 3]);
+    let stretch_c = stretch.compose(&l.model).unwrap();
+    let stretch_eye_l = stretch_c.part_point(1, l.model.parts()[1].pivot).unwrap();
+    assert!(stretch_eye_l.0[2] > rest_eye_l.0[2]);
+
+    // Wandering mover falls back to the first striding clip (`bounce`) when no clip is named
+    // `walk`, animating non-uniform scale instead of freezing in `SCALE_ONE` rest pose.
+    let play = flythrough::viewer::Play::start(l, 0);
+    let mut m = flythrough::entities::mover::Mover::new(
+        v.body.expect("slime ground body"),
+        [0.0; 3],
+        [0.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0],
+        (1, 0),
+        l.rest.clone(),
+    );
+    // 10 ticks * 32 = 320 fixed units -> 320 * 40 / 2048 = tick 6 (squash [352, 352, 128]).
+    for _ in 0..10 {
+        m.animate(32, true, true, (l, &play));
+    }
+    assert_ne!(
+        m.parts().parts[0].s,
+        [SCALE_ONE; 3],
+        "wandering slime must animate bounce scale"
+    );
+    assert_eq!(m.parts().parts[0].s, [352, 352, 128]);
+    assert_eq!(m.parts().parts[1].s, [SCALE_ONE; 3]);
+    assert_eq!(m.parts().parts[2].s, [SCALE_ONE; 3]);
+}
+
+/// `rig_material_names` also collects `from` and `to` material names declared only inside
+/// `variant` `remap` blocks, without duplicates.
+#[test]
+fn rig_material_names_collects_variant_remap_rows() {
+    use flythrough::cli::parse_args_from;
+    use flythrough::entities::library::rig_material_names;
+
+    let tmp = std::env::temp_dir().join(format!("svet-rig-remap-names-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&tmp);
+    let rig_path = tmp.join("remap_only.rig");
+    std::fs::write(
+        &rig_path,
+        "vox dummy.vox\n\
+         rate 30\n\
+         material 1 shell\n\
+         part body node body at 0 0 0 pivot 0 0 0 detail 2\n\
+         variant charred\n\
+         remap shell obsidian\n\
+         remap ash cinder\n\
+         remap obsidian cinder\n",
+    )
+    .expect("writes temp rig");
+
+    let args = parse_args_from(["--model".into(), rig_path.to_string_lossy().into_owned()])
+        .expect("parses args");
+    let names = rig_material_names(&args);
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    assert!(
+        names.contains(&"obsidian".to_owned()),
+        "missing to-row: {names:?}"
+    );
+    assert!(
+        names.contains(&"ash".to_owned()),
+        "missing from-row: {names:?}"
+    );
+    assert!(
+        names.contains(&"cinder".to_owned()),
+        "missing second to-row: {names:?}"
+    );
+    assert_eq!(
+        names.iter().filter(|n| n.as_str() == "cinder").count(),
+        1,
+        "duplicate remap row: {names:?}"
+    );
 }

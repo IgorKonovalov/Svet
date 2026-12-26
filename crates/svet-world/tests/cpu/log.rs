@@ -53,6 +53,8 @@ fn stamp_op(prefab: u64) -> Op {
         prefab,
         origin: VoxelCoord([32, -32, 7]),
         rot: Rot::from_index(5).unwrap(),
+        policy: StampPolicy::Overwrite,
+        region: None,
     }
 }
 
@@ -236,6 +238,7 @@ fn every_tag_round_trips() {
             changed_from: vec![(0, 1), (3, 4169), (65535, u32::MAX)],
             touched: vec![ChunkCoord([-1, 0, 2]), ChunkCoord([i32::MIN, i32::MAX, 0])],
             aabb: Some((VoxelCoord([-10, -9, -8]), VoxelCoord([10, 9, 8]))),
+            skipped: 42,
         },
     ];
     for res in results {
@@ -248,6 +251,7 @@ fn every_tag_round_trips() {
                 + 12 * res.touched.len()
                 + 1
                 + if res.aabb.is_some() { 24 } else { 0 }
+                + 4
         );
         let mut r = Reader::new(&out);
         assert_eq!(decode_result(&mut r), Ok(res));
@@ -259,6 +263,8 @@ fn every_tag_round_trips() {
             prefab: u64::MAX - i,
             origin: VoxelCoord([i32::MIN, i32::MAX, -(i as i32)]),
             rot: Rot::from_index(i as u8).unwrap(),
+            policy: StampPolicy::Overwrite,
+            region: None,
         })
         .collect();
     ops.extend([drop_op(0), drop_op(4096), remove_op(0), remove_op(4096)]);
@@ -328,6 +334,7 @@ fn every_tag_round_trips() {
             changed_from: vec![(3, 4169)],
             touched: extent.0.clone(),
             aabb: extent.1,
+            skipped: 17,
         }),
         OpResult::Drop(DropResult::default()),
         OpResult::Drop(DropResult {
@@ -674,7 +681,7 @@ fn a_cut_inside_an_entry_is_truncated_at_that_entry() {
 #[test]
 fn an_unknown_op_kind_is_reported() {
     let mut bytes = three_entry_log().encode();
-    for k in [0u8, 11, KIND_BOUNDARY - 1, 200] {
+    for k in [0u8, 12, KIND_BOUNDARY - 1, 200] {
         bytes[47 + 12] = k;
         assert_eq!(OpLog::decode(&bytes), Err(WireError::UnknownKind(k)));
     }
@@ -773,7 +780,7 @@ fn a_save_with_a_stamp_carries_its_prefab_in_the_header() {
     assert_eq!(Prefab::vault(16, 4).encoded_len(), 8_724);
     let bytes = f.encode();
     assert_eq!(&bytes[4..8], &LOG_FORMAT.to_le_bytes());
-    assert_eq!(LOG_FORMAT, 5);
+    assert_eq!(LOG_FORMAT, 6);
     assert_eq!(f.header_len(), 60 + 4 + 8 + 8_724 + 4);
     assert_eq!(bytes.len(), 60 + 4 + 8 + 8_724 + 4 + 47 + 34);
     assert_eq!(&bytes[60..64], &1u32.to_le_bytes());
@@ -1179,13 +1186,16 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
     );
 }
 
-/// Plan 0191 Phase 2: format 5 preserves `Material::{density, friction, restitution, strength,
-/// debris}`, format 4 bytes decode cleanly with `Material::named` defaults, and `LogFile::replay`
-/// appends `self.materials` before replaying ops.
+/// Plan 0191 Phase 2 / Plan 0173 Phase 1: format 6 preserves `Material::metallic` and
+/// `Material::{density, friction, restitution, strength, debris}`, format 5 and format 4 bytes
+/// decode cleanly with `metallic == 0.0` (and format 4 with physics defaults), and
+/// `LogFile::replay` appends `self.materials` before replaying ops.
 #[test]
-fn format_5_round_trips_physics_materials_and_format_4_decodes_with_defaults() {
+fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
     let lead = Material {
         albedo: [0.3, 0.3, 0.35],
+        roughness: 0.25,
+        metallic: 0.9,
         density: 11_340,
         friction: 210,
         restitution: 5,
@@ -1211,7 +1221,7 @@ fn format_5_round_trips_physics_materials_and_format_4_decodes_with_defaults() {
             Mode::Fill(4),
         )),
     );
-    let f5 = LogFile {
+    let f6 = LogFile {
         seed: 7,
         source_version: 1,
         extent: ChunkExtent::new([0; 3], [1; 3]),
@@ -1220,20 +1230,23 @@ fn format_5_round_trips_physics_materials_and_format_4_decodes_with_defaults() {
         prefabs: PrefabRegistry::new(),
         materials: vec![lead.clone(), brine.clone()],
     };
-    let bytes5 = f5.encode();
-    assert_eq!(&bytes5[4..8], &5u32.to_le_bytes());
-    let decoded5 = LogFile::decode(&bytes5).expect("format 5 decodes");
-    assert_eq!(decoded5, f5);
-    assert_eq!(decoded5.materials[0].density, 11_340);
-    assert_eq!(decoded5.materials[0].friction, 210);
-    assert_eq!(decoded5.materials[0].restitution, 5);
-    assert_eq!(decoded5.materials[0].strength, 4_500);
-    assert_eq!(decoded5.materials[0].debris, 2);
-    assert_eq!(decoded5.materials[1].density, 1_025);
+    let bytes6 = f6.encode();
+    assert_eq!(&bytes6[4..8], &6u32.to_le_bytes());
+    let decoded6 = LogFile::decode(&bytes6).expect("format 6 decodes");
+    assert_eq!(decoded6, f6);
+    assert_eq!(decoded6.materials[0].metallic, 0.9);
+    assert_eq!(decoded6.materials[0].roughness, 0.25);
+    assert_eq!(decoded6.materials[0].density, 11_340);
+    assert_eq!(decoded6.materials[0].friction, 210);
+    assert_eq!(decoded6.materials[0].restitution, 5);
+    assert_eq!(decoded6.materials[0].strength, 4_500);
+    assert_eq!(decoded6.materials[0].debris, 2);
+    assert_eq!(decoded6.materials[1].metallic, 0.0);
+    assert_eq!(decoded6.materials[1].density, 1_025);
 
-    // Construct an authentic format-4 buffer by stripping the 8-byte physics tail from each
-    // material row and setting the header format field to 4.
-    let f4_source = LogFile {
+    // Construct authentic format-5 (strip 4-byte metallic tail) and format-4 (strip 8-byte
+    // physics + 4-byte metallic tail) buffers from one single-material log.
+    let single_row = LogFile {
         seed: 7,
         source_version: 1,
         extent: ChunkExtent::new([0; 3], [1; 3]),
@@ -1242,15 +1255,31 @@ fn format_5_round_trips_physics_materials_and_format_4_decodes_with_defaults() {
         prefabs: PrefabRegistry::new(),
         materials: vec![lead.clone()],
     };
-    let mut bytes4 = f4_source.encode();
+    let bytes_single = single_row.encode();
+
+    let mut bytes5 = bytes_single.clone();
+    bytes5[4..8].copy_from_slice(&5u32.to_le_bytes());
+    bytes5.truncate(bytes_single.len() - 4);
+    let decoded5 = LogFile::decode(&bytes5).expect("format 5 still decodes");
+    assert_eq!(decoded5.materials.len(), 1);
+    let m5 = &decoded5.materials[0];
+    assert_eq!(m5.name, "lead");
+    assert_eq!(m5.metallic, 0.0);
+    assert_eq!(m5.density, 11_340);
+    assert_eq!(m5.friction, 210);
+    assert_eq!(m5.restitution, 5);
+    assert_eq!(m5.strength, 4_500);
+    assert_eq!(m5.debris, 2);
+
+    let mut bytes4 = bytes_single.clone();
     bytes4[4..8].copy_from_slice(&4u32.to_le_bytes());
-    let len_v5 = bytes4.len();
-    bytes4.truncate(len_v5 - 8);
+    bytes4.truncate(bytes_single.len() - 12);
     let decoded4 = LogFile::decode(&bytes4).expect("format 4 still decodes");
     assert_eq!(decoded4.materials.len(), 1);
     let m4 = &decoded4.materials[0];
     assert_eq!(m4.name, "lead");
     assert_eq!(m4.albedo, [0.3, 0.3, 0.35]);
+    assert_eq!(m4.metallic, 0.0);
     let defaults = Material::named("lead");
     assert_eq!(m4.density, defaults.density);
     assert_eq!(m4.friction, defaults.friction);
@@ -1270,11 +1299,164 @@ fn format_5_round_trips_physics_materials_and_format_4_decodes_with_defaults() {
     )
     .into_writer();
     assert_eq!(writer.world().materials().len(), 4);
-    let results = decoded5.replay(&mut writer, None);
+    let results = decoded6.replay(&mut writer, None);
     assert_eq!(results.len(), 1);
     assert!(results[0].is_ok());
     assert_eq!(writer.world().materials().len(), 6);
     assert_eq!(writer.world().materials().get(4), Some(&lead));
     assert_eq!(writer.world().materials().get(5), Some(&brine));
     assert_eq!(writer.world().material_at([10, 10, 10]), Some(4));
+
+    // Format-6 decode rejects non-finite or out-of-range `metallic` values and normalizes -0.0.
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
+        let mut corrupt = bytes_single.clone();
+        let n = corrupt.len();
+        corrupt[n - 4..n].copy_from_slice(&bad.to_bits().to_le_bytes());
+        assert!(
+            matches!(
+                LogFile::decode(&corrupt),
+                Err(WireError::InvalidMaterial { .. })
+            ),
+            "expected InvalidMaterial for metallic={bad:?}"
+        );
+    }
+    let mut neg_zero = bytes_single.clone();
+    let n = neg_zero.len();
+    neg_zero[n - 4..n].copy_from_slice(&(-0.0_f32).to_bits().to_le_bytes());
+    let decoded_nz = LogFile::decode(&neg_zero).expect("-0.0 metallic normalizes to +0.0");
+    assert_eq!(
+        decoded_nz.materials[0].metallic.to_bits(),
+        0.0_f32.to_bits()
+    );
+}
+
+/// Plan 0084 Phase 1: wire kind `2` (`OP_STAMP`) stays 34 B for default `Overwrite` + `None`,
+/// while wire kind `11` (`OP_STAMP_POLICY`) round-trips policy + region (`35 B` without region,
+/// `59 B` with region) and rejects non-canonical / unknown flag bytes.
+#[test]
+fn stamp_policy_wire_kind_11_sizes_round_trip_and_canonical_errors() {
+    assert_eq!(OP_STAMP, 2);
+    assert_eq!(OP_STAMP_POLICY, 11);
+
+    let base = stamp_op(0x1122_3344_5566_7788);
+    let b2 = op_entry_bytes(1, 2, base.clone());
+    assert_eq!(b2.len(), 34);
+    assert_eq!(b2[12], OP_STAMP);
+
+    let into_air_full = Op::Stamp {
+        prefab: 0x1122_3344_5566_7788,
+        origin: VoxelCoord([32, -32, 7]),
+        rot: Rot::from_index(5).unwrap(),
+        policy: StampPolicy::IntoAir,
+        region: None,
+    };
+    let b_no_reg = op_entry_bytes(1, 2, into_air_full.clone());
+    assert_eq!(b_no_reg.len(), 35);
+    assert_eq!(b_no_reg[12], OP_STAMP_POLICY);
+
+    let variants = [
+        Op::Stamp {
+            prefab: 7,
+            origin: VoxelCoord([1, -2, 3]),
+            rot: Rot::IDENTITY,
+            policy: StampPolicy::IntoAir,
+            region: None,
+        },
+        Op::Stamp {
+            prefab: 8,
+            origin: VoxelCoord([1, -2, 3]),
+            rot: Rot::Z90,
+            policy: StampPolicy::Erase,
+            region: None,
+        },
+        Op::Stamp {
+            prefab: 9,
+            origin: VoxelCoord([-10, 20, -30]),
+            rot: Rot::from_index(13).unwrap(),
+            policy: StampPolicy::Overwrite,
+            region: Some(([0, 1, 2], [7, 8, 9])),
+        },
+        Op::Stamp {
+            prefab: 10,
+            origin: VoxelCoord([0, 0, 0]),
+            rot: Rot::from_index(23).unwrap(),
+            policy: StampPolicy::IntoAir,
+            region: Some(([-1, 0, 4], [15, 16, 17])),
+        },
+        Op::Stamp {
+            prefab: 11,
+            origin: VoxelCoord([4, 5, 6]),
+            rot: Rot::from_index(3).unwrap(),
+            policy: StampPolicy::Erase,
+            region: Some(([0, 0, 0], [3, 3, 3])),
+        },
+    ];
+    for op in variants {
+        let entry = op_entry_bytes(9, 10, op.clone());
+        let has_region = matches!(
+            op,
+            Op::Stamp {
+                region: Some(_),
+                ..
+            }
+        );
+        assert_eq!(entry[12], OP_STAMP_POLICY);
+        assert_eq!(entry.len(), if has_region { 59 } else { 35 });
+        let mut r = Reader::new(&entry);
+        let decoded = LogEntry::decode(&mut r).expect("decode kind 11");
+        assert_eq!(decoded.op(), Some(&op));
+        assert!(r.is_empty());
+    }
+
+    // Non-canonical: kind 11 carrying `Overwrite` + `region: None` (`flags == 0`).
+    let mut non_canon = b_no_reg.clone();
+    non_canon[34] = STAMP_POLICY_OVERWRITE;
+    assert_eq!(
+        LogEntry::decode(&mut Reader::new(&non_canon)),
+        Err(WireError::NonCanonical { at: 0 })
+    );
+
+    // Unknown policy value `3` and reserved flag bit `0x40`.
+    for bad in [3u8, 0x40, STAMP_FLAG_REGION | 3, 0xFF] {
+        let mut raw = b_no_reg.clone();
+        raw[34] = bad;
+        assert_eq!(
+            LogEntry::decode(&mut Reader::new(&raw)),
+            Err(WireError::UnknownKind(bad))
+        );
+    }
+
+    // Truncated region payload on kind 11 reports entry start offset `0`.
+    let with_reg = op_entry_bytes(
+        1,
+        2,
+        Op::Stamp {
+            prefab: 99,
+            origin: VoxelCoord([0, 0, 0]),
+            rot: Rot::IDENTITY,
+            policy: StampPolicy::IntoAir,
+            region: Some(([0, 0, 0], [1, 1, 1])),
+        },
+    );
+    assert_eq!(with_reg.len(), 59);
+    assert_eq!(
+        LogEntry::decode(&mut Reader::new(&with_reg[..58])),
+        Err(WireError::Truncated { at: 0 })
+    );
+}
+
+/// Plan 0084 Phase 1: `PrefabRegistry::register` refuses a colliding content id with different
+/// prefab voxels and leaves the first prefab intact.
+#[test]
+fn a_registry_refuses_colliding_id_with_different_content() {
+    let mut reg = PrefabRegistry::new();
+    let a = std::sync::Arc::new(Prefab::uniform([4, 4, 4], 2).with_id_for_test(0xDEAD_BEEF));
+    let b = std::sync::Arc::new(Prefab::uniform([4, 4, 4], 4).with_id_for_test(0xDEAD_BEEF));
+    assert_ne!(*a, *b);
+    assert_eq!(a.id(), b.id());
+
+    assert_eq!(reg.register(a.clone()), Ok(0xDEAD_BEEF));
+    assert_eq!(reg.register(b), Err(PrefabCollision { id: 0xDEAD_BEEF }));
+    assert_eq!(reg.len(), 1);
+    assert_eq!(reg.get(0xDEAD_BEEF).map(|p| p.as_ref()), Some(a.as_ref()));
 }

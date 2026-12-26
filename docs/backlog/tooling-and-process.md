@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0186`, `0189`, `0190`, `0193`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0198`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and `svet-script-wasm` test-guest decoupling (2026-12-02, updated 2026-12-25)
 
@@ -52,16 +52,6 @@ Audits (`2026-12-15-weekly.md`, `2026-12-17-deep-audit.md`) showed boundary/corr
 Production `unsafe` is concentrated in a handful of audited sites (`bake/queue/batch_pool.rs`, `svet-script-wasm/src/host.rs`, `svet-runtime/src/profiler/alloc.rs`). Add a Miri test step covering those CPU paths and a weekly TSan pass in `scripts/soak-night.sh` over `svet-world` streaming and `svet-audio`'s lock-free ring buffers to catch UB and data races automatically.
 **Pick up:** next tooling/soak hygiene chore.
 
-## Workspace-wide `cargo doc -D warnings` gate in CI (owner, 2026-12-20)
-
-`.github/workflows/ci.yml` currently runs `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` on `svet-render` alone, leaving broken intra-doc links unchecked in the other ten engine crates. Widen the CI step to every library crate under `crates/`.
-**Pick up:** quick CI chore, ahead of the `crates.io` / `docs.rs` publish pass.
-
-## Enforce `clippy::allow_attributes_without_reason` workspace-wide (owner, 2026-12-20)
-
-Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` string. Enable `allow_attributes_without_reason = "deny"` under `[workspace.lints.clippy]` in `Cargo.toml` and annotate or remove existing suppressions so stale lint overrides stay visible.
-**Pick up:** quick zero-knob code-hygiene chore.
-
 ## Verify first green macOS CI and release archive run on main (Plan 0175 close, 2026-12-21)
 
 [Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md) closed with Phase 4 deferred by the owner; still unchecked live as of `2026-12-25` (`v0.99.0`/`v0.100.0` tagged). Verify the `ci.yml` (`macos-latest`) and `release.yml` (`macos-aarch64` + `macos-x86_64`) GitHub Actions runs (`cargo-about` notices across all four targets, `otool -l` `minos 13.0`, Rosetta `x86_64` smoke check, populated macOS `system.json`), record job wall times in [`docs/plans/logs/0175.md`](../plans/logs/0175.md) and `docs/nfr.md` §7, and log any physical-Mac report zip when received.
@@ -69,7 +59,7 @@ Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` str
 
 ## Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop in `svet-editor` (owner, 2026-12-21, updated 2026-12-22)
 
-`svet-editor` builds `egui-winit` with `default-features = false` without its `"clipboard"` feature (so `Ctrl+V` cannot paste external paths into `Import .vox...` or Inspector fields on Wayland without switching windows), uses typed path inputs instead of OS file pickers (`Export trace.json` directory layout moves to `live/profiles/` in [Plan 0193](../plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)), and misses Wayland/Hyprland file-manager `.vox` drops (`WindowEvent::DroppedFile` only fires on X11/XWayland). Enable Wayland/X11 clipboard paste in `egui-winit` (checking `cargo deny` for any new sub-crates), wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS), and support Wayland `text/uri-list` `.vox` drops.
+`svet-editor` builds `egui-winit` with `default-features = false` without its `"clipboard"` feature (so `Ctrl+V` cannot paste external paths into `Import .vox...` or Inspector fields on Wayland without switching windows), uses typed path inputs instead of OS file pickers (`Export trace.json` writes under `live/profiles/` since [Plan 0193](../plans/done/0193-profiler-timeline-viewport-replay-and-log-retention.md)), and misses Wayland/Hyprland file-manager `.vox` drops (`WindowEvent::DroppedFile` only fires on X11/XWayland). Enable Wayland/X11 clipboard paste in `egui-winit` (checking `cargo deny` for any new sub-crates), wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS), and support Wayland `text/uri-list` `.vox` drops.
 **Pick up:** ready now ([Plan 0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) closed) on the next `svet-editor` UX polish plan.
 
 ## Headless asset, rig and op-log project doctor (`check` subcommand, owner, 2026-12-22)

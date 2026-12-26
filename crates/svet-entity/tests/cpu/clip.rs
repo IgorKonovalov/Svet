@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use svet_entity::{
-    Clip, ClipError, Key, Model, Part, PartPose, Playback, Player, Pose, Quat, Track, blend, sample,
+    Clip, ClipError, Key, Model, Part, PartPose, Playback, Player, Pose, Quat, SCALE_MAX,
+    SCALE_MIN, SCALE_ONE, Track, blend, sample,
 };
 use svet_world::Prefab;
 
@@ -23,7 +24,12 @@ fn model() -> Model {
 }
 
 fn key(tick: u32, t: [i32; 3], q: Quat) -> Key {
-    Key { tick, t, q }
+    Key {
+        tick,
+        t,
+        q,
+        s: [SCALE_ONE; 3],
+    }
 }
 
 fn clip(model: &Model, length: u32, looped: bool, keys: Vec<Key>) -> Clip {
@@ -163,6 +169,7 @@ fn blend_at_half_is_the_midpoint() {
     b.parts[1] = PartPose {
         t: [256, 0, 0],
         q: Quat([14189, 0, 8192, 0]),
+        s: [SCALE_ONE; 3],
     };
     b.root.0 = [512, -256, 0];
     let half = blend(&a, &b, 128);
@@ -231,6 +238,60 @@ fn playback_ticks_are_integer() {
     assert_eq!(p.tick_at(102), 3);
     assert_eq!(p.tick_at(110), 15);
     assert_eq!(p.pose(&m, &Pose::rest(&m), 110).parts.len(), 2);
+}
+
+/// Plan 0085 Phase 1: `Playback::ended` is true at and after a one-shot clip's end and false
+/// before it, with custom start tick and rate, and always false on looped clips.
+#[test]
+fn playback_ended_holds_for_one_shot_and_never_for_loops() {
+    let m = model();
+    let keys = vec![
+        key(0, [0; 3], Quat::IDENTITY),
+        key(36, [0, 0, -256], Quat::IDENTITY),
+    ];
+    let once = Arc::new(clip(&m, 36, false, keys.clone()));
+    let looped = Arc::new(clip(&m, 36, true, keys));
+
+    let p_once = Playback {
+        clip: once.clone(),
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(!p_once.ended(0));
+    assert!(!p_once.ended(35));
+    assert!(p_once.ended(36));
+    assert!(p_once.ended(100));
+
+    // Non-zero start_tick and half-speed rate (128 = 0.5 clip ticks per consumer tick):
+    // reaches clip tick 36 at consumer tick 10 + 72 = 82.
+    let p_slow = Playback {
+        clip: once.clone(),
+        start_tick: 10,
+        rate: 128,
+    };
+    assert!(!p_slow.ended(5));
+    assert!(!p_slow.ended(10));
+    assert!(!p_slow.ended(81));
+    assert!(p_slow.ended(82));
+    assert!(p_slow.ended(200));
+
+    // Paused one-shot (rate == 0) never ends.
+    let p_paused = Playback {
+        clip: once,
+        start_tick: 0,
+        rate: 0,
+    };
+    assert!(!p_paused.ended(1_000_000));
+
+    // Looped clip never ends at any tick.
+    let p_loop = Playback {
+        clip: looped,
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(!p_loop.ended(0));
+    assert!(!p_loop.ended(36));
+    assert!(!p_loop.ended(1_000_000));
 }
 
 /// Two clips for the fade tests: `a` slides part 1 ten voxels along x over 40 ticks; `b` holds
@@ -370,16 +431,19 @@ fn sample_into_and_blend_into_match_allocating_versions_and_reuse_capacity() {
                     tick: 0,
                     t: [0, 0, 0],
                     q: Quat::IDENTITY,
+                    ..Key::default()
                 },
                 Key {
                     tick: 5,
                     t: [128, -64, 32],
                     q: Quat::shortest_arc([0, 0, 256], [256, 0, 0]),
+                    ..Key::default()
                 },
                 Key {
                     tick: 10,
                     t: [0, 0, 0],
                     q: Quat::IDENTITY,
+                    ..Key::default()
                 },
             ],
         }],
@@ -396,11 +460,13 @@ fn sample_into_and_blend_into_match_allocating_versions_and_reuse_capacity() {
                     tick: 0,
                     t: [0, 0, 0],
                     q: Quat::IDENTITY,
+                    ..Key::default()
                 },
                 Key {
                     tick: 10,
                     t: [0, 256, 0],
                     q: X180,
+                    ..Key::default()
                 },
             ],
         }],
@@ -427,4 +493,84 @@ fn sample_into_and_blend_into_match_allocating_versions_and_reuse_capacity() {
     assert_eq!(out_a.parts.as_ptr(), ptr_a);
     assert_eq!(out_b.parts.as_ptr(), ptr_b);
     assert_eq!(blended.parts.as_ptr(), ptr_blend);
+}
+
+/// Plan 0082 Phase 1: `Key::s` interpolates linearly, replaces the rest scale, blends via
+/// `blend`, and `Clip::new` refuses keys with scale outside `SCALE_MIN..=SCALE_MAX`.
+#[test]
+fn scale_keys_interpolate_linearly_blend_and_validate_range() {
+    let m = model();
+    let mut rest = Pose::rest(&m);
+    rest.parts[0].s = [300, 300, 300];
+    rest.parts[1].s = [400, 400, 400];
+
+    let c = Clip::new(
+        &m,
+        40,
+        false,
+        vec![Track {
+            part: 1,
+            keys: vec![
+                Key {
+                    tick: 0,
+                    t: [0; 3],
+                    q: Quat::IDENTITY,
+                    s: [320, 320, 160],
+                },
+                Key {
+                    tick: 40,
+                    t: [0; 3],
+                    q: Quat::IDENTITY,
+                    s: [192, 192, 384],
+                },
+            ],
+        }],
+    )
+    .unwrap();
+
+    // Part 0 has no track and keeps its rest scale; part 1 replaces rest scale and interpolates linearly.
+    let p0 = sample(&m, &rest, &c, 0);
+    assert_eq!(p0.parts[0].s, [300, 300, 300]);
+    assert_eq!(p0.parts[1].s, [320, 320, 160]);
+    assert_eq!(sample(&m, &rest, &c, 10).parts[1].s, [288, 288, 216]);
+    assert_eq!(sample(&m, &rest, &c, 20).parts[1].s, [256, 256, 272]);
+    assert_eq!(sample(&m, &rest, &c, 40).parts[1].s, [192, 192, 384]);
+
+    // Blend interpolates scale linearly and returns exact endpoints at w = 0 and w = 256.
+    let p40 = sample(&m, &rest, &c, 40);
+    assert_eq!(blend(&p0, &p40, 0), p0);
+    assert_eq!(blend(&p0, &p40, 256), p40);
+    assert_eq!(blend(&p0, &p40, 128).parts[1].s, [256, 256, 272]);
+    assert_eq!(blend(&p0, &p40, 64).parts[1].s, [288, 288, 216]);
+
+    // Clip::new rejects out-of-range key scales with ClipError::ScaleOutOfRange.
+    for bad in [
+        [0, SCALE_ONE, SCALE_ONE],
+        [SCALE_MIN - 1, SCALE_ONE, SCALE_ONE],
+        [SCALE_ONE, SCALE_MAX + 1, SCALE_ONE],
+    ] {
+        assert_eq!(
+            Clip::new(
+                &m,
+                10,
+                false,
+                vec![Track {
+                    part: 1,
+                    keys: vec![
+                        Key::default(),
+                        Key {
+                            tick: 5,
+                            s: bad,
+                            ..Key::default()
+                        },
+                    ],
+                }],
+            ),
+            Err(ClipError::ScaleOutOfRange {
+                part: 1,
+                key: 1,
+                scale: bad,
+            })
+        );
+    }
 }

@@ -13,8 +13,10 @@ pub const SET_MOVES: usize = 4096;
 
 /// The entry labelled `label`, or the error line naming the nearest.
 pub(super) fn entry_at(label: Option<&str>) -> Result<Entry, String> {
-    let Some(label) = label else {
-        return Err(err(2, "needs an entry's label"));
+    let label = match label {
+        Some("entity: into the world") => "entity into the world",
+        Some(label) => label,
+        None => return Err(err(2, "needs an entry's label")),
     };
     find(label).ok_or_else(|| {
         err(
@@ -168,7 +170,11 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
         EntryKind::Action(a)
             if matches!(
                 a.act,
-                Act::Picker | Act::StructurePicker | Act::LightPicker | Act::ClipSelect
+                Act::Picker
+                    | Act::StructurePicker
+                    | Act::LightPicker
+                    | Act::ClipSelect
+                    | Act::VariantSelect
             )
     );
     if !is_picker && reads(&e, want, host) {
@@ -201,6 +207,9 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
         }
         if a.act == Act::ClipSelect {
             return set_clip(&e, want, host);
+        }
+        if a.act == Act::VariantSelect {
+            return set_variant(&e, want, host);
         }
     }
     err(1, format!("{}, not set", kind(&e)))
@@ -312,6 +321,16 @@ fn set_clip(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
     match host.set_clip(want) {
         Ok(name) => {
             host.show(e.label, format!("clip: {name}"));
+            format!("ok\t{}\t{}", e.label, field(&name))
+        }
+        Err(why) => err(3, why),
+    }
+}
+
+fn set_variant(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    match host.set_variant(want) {
+        Ok(name) => {
+            host.show(e.label, format!("variant: {name}"));
             format!("ok\t{}\t{}", e.label, field(&name))
         }
         Err(why) => err(3, why),

@@ -13,21 +13,22 @@ pub(crate) struct PartXform {
 
 impl PartXform {
     /// The part's placement from a composed pose, through `ComposedPose::part_point` (exact in
-    /// fixed point): its pivot's world point and the world points 256 model voxels along each
-    /// axis from it.
-    fn of(pose: &svet_entity::ComposedPose<'_>, part: usize) -> Option<Self> {
+    /// fixed point): its pivot's world point and the world points 1024 model voxels along each
+    /// axis from it (`REACH = 1 << 18` keeps every Q14 bit exact even at `detail = 4, s = 64`).
+    /// `part_scale` is the part's fixed-point scale in 1/256 (ADR-0064).
+    fn of(pose: &svet_entity::ComposedPose<'_>, part: usize, part_scale: [u16; 3]) -> Option<Self> {
         let p = &pose.model().parts()[part];
         let fx = |l: [i32; 3]| pose.part_point(part, l).map(|f| f.0);
         let base = fx(p.pivot)?;
-        const REACH: i32 = 1 << 16;
+        const REACH: i32 = 1 << 18;
         let mut m = [[0f32; 3]; 3];
         for (k, col) in (0..3).zip([0usize, 1, 2]) {
             let mut l = p.pivot;
             l[k] += REACH;
             let q = fx(l)?;
             for r in 0..3 {
-                // World 1/256 voxels per 256 model voxels: world voxels per model voxel.
-                m[r][col] = (q[r] - base[r]) as f32 / (256.0 * 256.0);
+                // World 1/256 voxels per `REACH / 256` model voxels: world voxels per model voxel.
+                m[r][col] = ((q[r] - base[r]) as f64 / f64::from(REACH)) as f32;
             }
         }
         let pivot_w = base.map(|v| v as f32 / 256.0);
@@ -35,23 +36,29 @@ impl PartXform {
             m,
             p.pivot.map(|v| v as f32 / 256.0),
             pivot_w,
-            grain(p),
+            axis_grain(p, part_scale),
         ))
     }
 
-    /// The placement whose linear part is `m` (a rotation over `grain`, model voxels per world
-    /// voxel) and which takes the model point `pivot_m` to the world point `pivot_w`.
-    fn from_parts(m: [[f32; 3]; 3], pivot_m: [f32; 3], pivot_w: [f32; 3], grain: f32) -> Self {
+    /// The placement whose linear part is `m` (a rotation times `diag(1 / axis_grain)`, where
+    /// `axis_grain[k]` is model voxels per world voxel along local axis `k`) and which takes
+    /// the model point `pivot_m` to the world point `pivot_w`.
+    fn from_parts(
+        m: [[f32; 3]; 3],
+        pivot_m: [f32; 3],
+        pivot_w: [f32; 3],
+        axis_grain: [f32; 3],
+    ) -> Self {
         let mut p2w = [[0f32; 4]; 3];
         for r in 0..3 {
             p2w[r][..3].copy_from_slice(&m[r]);
             p2w[r][3] = pivot_w[r] - (0..3).map(|c| m[r][c] * pivot_m[c]).sum::<f32>();
         }
-        // The linear part is a rotation over `grain`, so its inverse is its transpose times
-        // `grain^2`.
-        let d2 = grain * grain;
+        // The linear part is `R * diag(1 / axis_grain)`, so its inverse is
+        // `diag(axis_grain^2) * m^T = diag(axis_grain) * R^T` (ADR-0064).
         let mut w2p = [[0f32; 4]; 3];
         for r in 0..3 {
+            let d2 = axis_grain[r] * axis_grain[r];
             for c in 0..3 {
                 w2p[r][c] = m[c][r] * d2;
             }
@@ -121,12 +128,13 @@ impl DisplayPose {
             }
         };
         let mut fits = true;
-        for k in 0..model.parts().len() {
-            let Some(x) = PartXform::of(&c, k) else {
+        for (k, part) in model.parts().iter().enumerate() {
+            let s = pose.parts[k].s;
+            let Some(x) = PartXform::of(&c, k, s) else {
                 fits = false;
                 break;
             };
-            self.parts.push((x, scale(&model.parts()[k])));
+            self.parts.push((x, shadow_scale(part, s)));
         }
         self.scratch[0] = c.into_scratch();
         if !fits {
@@ -171,7 +179,7 @@ impl DisplayPose {
                 return false;
             }
         };
-        let fits = self.blend_parts(model, &ca, &cb, f64::from(alpha));
+        let fits = self.blend_parts(model, a, b, &ca, &cb, f64::from(alpha));
         self.scratch = [ca.into_scratch(), cb.into_scratch()];
         if !fits {
             self.parts.clear();
@@ -184,24 +192,36 @@ impl DisplayPose {
     fn blend_parts(
         &mut self,
         model: &Model,
+        a: &svet_entity::Pose,
+        b: &svet_entity::Pose,
         ca: &svet_entity::ComposedPose<'_>,
         cb: &svet_entity::ComposedPose<'_>,
         alpha: f64,
     ) -> bool {
+        let scale_one = f64::from(svet_entity::SCALE_ONE);
         for (k, p) in model.parts().iter().enumerate() {
-            let (Some(xa), Some(xb)) = (PartXform::of(ca, k), PartXform::of(cb, k)) else {
+            let (sa, sb) = (a.parts[k].s, b.parts[k].s);
+            let (Some(xa), Some(xb)) = (PartXform::of(ca, k, sa), PartXform::of(cb, k, sb)) else {
                 return false;
             };
             let d = f64::from(p.detail) / f64::from(p.coarse);
+            let inv_ga = sa.map(|c| d * (scale_one / f64::from(c)));
+            let inv_gb = sb.map(|c| d * (scale_one / f64::from(c)));
             let pivot_m = p.pivot.map(|v| v as f32 / 256.0);
-            let qa = quat_of(&xa.part_to_world, d);
-            let mut qb = quat_of(&xb.part_to_world, d);
+            let qa = quat_of(&xa.part_to_world, inv_ga);
+            let mut qb = quat_of(&xb.part_to_world, inv_gb);
             if (0..4).map(|i| qa[i] * qb[i]).sum::<f64>() < 0.0 {
                 qb = qb.map(|v| -v);
             }
             let q: [f64; 4] = std::array::from_fn(|i| qa[i] + (qb[i] - qa[i]) * alpha);
             let r = matrix_of(q);
-            let m = r.map(|row| row.map(|v| (v / d) as f32));
+            let s_blend: [f64; 3] = std::array::from_fn(|c| {
+                (f64::from(sa[c]) + (f64::from(sb[c]) - f64::from(sa[c])) * alpha) / scale_one
+            });
+            let m = std::array::from_fn(|row| {
+                std::array::from_fn(|col| (r[row][col] * s_blend[col] / d) as f32)
+            });
+            let axis_g = s_blend.map(|sc| (d / sc) as f32);
             let (pa, pb) = (
                 apply(&xa.part_to_world, pivot_m),
                 apply(&xb.part_to_world, pivot_m),
@@ -209,10 +229,14 @@ impl DisplayPose {
             let pivot_w: [f32; 3] = std::array::from_fn(|i| {
                 (f64::from(pa[i]) + (f64::from(pb[i]) - f64::from(pa[i])) * alpha) as f32
             });
-            self.parts.push((
-                PartXform::from_parts(m, pivot_m, pivot_w, grain(p)),
-                scale(p),
-            ));
+            let min_s = s_blend[0].min(s_blend[1]).min(s_blend[2]) as f32;
+            let sh = if sa == [svet_entity::SCALE_ONE; 3] && sb == [svet_entity::SCALE_ONE; 3] {
+                scale(p)
+            } else {
+                scale(p) * min_s
+            };
+            self.parts
+                .push((PartXform::from_parts(m, pivot_m, pivot_w, axis_g), sh));
         }
         true
     }
@@ -239,10 +263,35 @@ fn grain(p: &svet_entity::Part) -> f32 {
     f32::from(p.detail) / f32::from(p.coarse)
 }
 
-/// A part's scale: world voxels per model voxel, `coarse / detail` in one division (the
-/// reciprocal of [`grain`] would round twice).
+/// Model voxels per world voxel along each local axis: `(detail / coarse) * (256 / s[k])`
+/// (ADR-0064). At `SCALE_ONE`, bit-identical to `[grain(p); 3]`.
+fn axis_grain(p: &svet_entity::Part, s: [u16; 3]) -> [f32; 3] {
+    let g = grain(p);
+    s.map(|c| {
+        if c == svet_entity::SCALE_ONE {
+            g
+        } else {
+            g * (f32::from(svet_entity::SCALE_ONE) / f32::from(c))
+        }
+    })
+}
+
+/// A part's unscaled voxel size: world voxels per model voxel, `coarse / detail` in one division
+/// (the reciprocal of [`grain`] would round twice).
 fn scale(p: &svet_entity::Part) -> f32 {
     f32::from(p.coarse) / f32::from(p.detail)
+}
+
+/// Smallest scaled world voxel extent of a model voxel: `(coarse / detail) * min(s) / 256`
+/// (ADR-0064). At `min(s) == SCALE_ONE`, bit-identical to [`scale`].
+fn shadow_scale(p: &svet_entity::Part, s: [u16; 3]) -> f32 {
+    let base = scale(p);
+    let min_s = s[0].min(s[1]).min(s[2]);
+    if min_s == svet_entity::SCALE_ONE {
+        base
+    } else {
+        base * (f32::from(min_s) / f32::from(svet_entity::SCALE_ONE))
+    }
 }
 
 /// `xf` applied to the point `p`.
@@ -250,10 +299,10 @@ fn apply(xf: &[[f32; 4]; 3], p: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|r| xf[r][3] + (0..3).map(|c| xf[r][c] * p[c]).sum::<f32>())
 }
 
-/// The unit quaternion `(w, x, y, z)` of the rotation `detail` (a part's grain) times `xf`'s
-/// linear part (Shepperd's method: the largest of the four diagonal sums is the one divided by).
-fn quat_of(xf: &[[f32; 4]; 3], detail: f64) -> [f64; 4] {
-    let m = |r: usize, c: usize| f64::from(xf[r][c]) * detail;
+/// The unit quaternion `(w, x, y, z)` of the rotation `xf * diag(axis_grain)` (Shepperd's method:
+/// the largest of the four diagonal sums is the one divided by).
+fn quat_of(xf: &[[f32; 4]; 3], axis_grain: [f64; 3]) -> [f64; 4] {
+    let m = |r: usize, c: usize| f64::from(xf[r][c]) * axis_grain[c];
     let tr = m(0, 0) + m(1, 1) + m(2, 2);
     let q = if tr > 0.0 {
         let s = (tr + 1.0).sqrt() * 2.0;
@@ -524,6 +573,97 @@ mod tests {
                 f32::from(coarse),
                 "coarse {coarse}: the grain's reciprocal is off"
             );
+        }
+    }
+
+    /// Plan 0082 Phase 2: non-uniform `PartPose::s` folds into `part_to_world`, exact inverse
+    /// `world_to_part`, `DisplayPose::between` interpolation, and word 27 (`shadow_scale`).
+    #[test]
+    fn non_uniform_scale_folds_into_affine_inverse_blend_and_shadow_scale() {
+        let q = svet_entity::Quat([15137, 2500, -3500, 5000]).normalized();
+        for (detail, coarse, s) in [
+            (4u8, 1u8, [384u16, 256, 64]),
+            (2, 1, [128, 512, 320]),
+            (1, 2, [192, 640, 128]),
+        ] {
+            let (model, mut pose) = grained([512, -256, 768], q, detail, coarse);
+            pose.parts[0].s = s;
+            let d = DisplayPose::of(&model, &pose).expect("fits");
+            let (xf, sh) = d.parts[0];
+
+            // world_to_part * part_to_world == identity to Q14 matrix orthogonality * aspect ratio
+            // (matches CPU raycast's M^T inverse definition).
+            let aspect = f32::from(*s.iter().max().unwrap()) / f32::from(*s.iter().min().unwrap());
+            let tol = (aspect / 8192.0).max(1e-4);
+            for r in 0..3 {
+                for c in 0..3 {
+                    let dot: f32 = (0..3)
+                        .map(|k| xf.world_to_part[r][k] * xf.part_to_world[k][c])
+                        .sum();
+                    let want = if r == c { 1.0 } else { 0.0 };
+                    assert!(
+                        (dot - want).abs() < tol,
+                        "detail {detail} coarse {coarse} s {s:?} [{r}][{c}]: {dot} vs {want} (tol {tol})"
+                    );
+                }
+            }
+            for pt in [[0.0, 0.0, 0.0], [2.0, 1.5, 0.5], [1.25, 0.75, 2.0]] {
+                let w = apply(&xf.part_to_world, pt);
+                let back = apply(&xf.world_to_part, w);
+                for a in 0..3 {
+                    assert!(
+                        (back[a] - pt[a]).abs() < 2e-3,
+                        "roundtrip {pt:?} -> {w:?} -> {back:?}"
+                    );
+                }
+            }
+            // Shadow scale equals (coarse / detail) * min(s) / 256.
+            let min_s = s[0].min(s[1]).min(s[2]);
+            let want_sh = (f32::from(coarse) / f32::from(detail)) * (f32::from(min_s) / 256.0);
+            assert!(
+                (sh - want_sh).abs() < 1e-6,
+                "shadow scale {sh} vs {want_sh}"
+            );
+        }
+
+        // DisplayPose::between blends non-uniform scale and rotation cleanly without shear.
+        let (model, mut a) = grained([0; 3], svet_entity::Quat::IDENTITY, 2, 1);
+        a.parts[0].s = [128, 512, 256];
+        let (_, mut b) = grained([512, 0, 0], svet_entity::Quat([11585, 0, 0, 11585]), 2, 1);
+        b.parts[0].s = [384, 256, 512];
+        let da = DisplayPose::of(&model, &a).expect("a");
+        let db = DisplayPose::of(&model, &b).expect("b");
+        let d0 = DisplayPose::between(&model, &a, &b, 0.0).expect("0");
+        let d1 = DisplayPose::between(&model, &a, &b, 1.0).expect("1");
+        let dm = DisplayPose::between(&model, &a, &b, 0.5).expect("0.5");
+        assert!(close(
+            &d0.parts[0].0.part_to_world,
+            &da.parts[0].0.part_to_world,
+            1e-4
+        ));
+        assert!(close(
+            &d1.parts[0].0.part_to_world,
+            &db.parts[0].0.part_to_world,
+            1e-4
+        ));
+        // Midpoint column lengths = (1/detail) * midpoint(s)/256 = 0.5 * [1.0, 1.5, 1.5].
+        let p2w = dm.parts[0].0.part_to_world;
+        let want_lens = [0.5 * 1.0, 0.5 * 1.5, 0.5 * 1.5];
+        for col in 0..3 {
+            let len = (0..3)
+                .map(|r| p2w[r][col] * p2w[r][col])
+                .sum::<f32>()
+                .sqrt();
+            assert!(
+                (len - want_lens[col]).abs() < 1e-4,
+                "mid col {col} len {len} vs {}",
+                want_lens[col]
+            );
+        }
+        // Columns remain mutually orthogonal (zero shear).
+        for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+            let dot: f32 = (0..3).map(|r| p2w[r][i] * p2w[r][j]).sum();
+            assert!(dot.abs() < 1e-4, "cols {i},{j} not orthogonal: dot {dot}");
         }
     }
 }

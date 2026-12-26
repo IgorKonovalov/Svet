@@ -16,6 +16,7 @@ use crate::edit::{EditError, EditOp, EditResult};
 use crate::log::{Dynamics, LogFile, OpLog, OpResult};
 use crate::material::{Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
+use crate::stamp::StampPolicy;
 use crate::{CellCoord, VoxelCoord, World};
 
 /// The one writer of a world's voxels: every edit entry point, on `&mut self`. Made with its
@@ -106,6 +107,19 @@ impl WorldWriter {
         rot: Rot,
     ) -> Result<EditResult, EditError> {
         self.world.stamp(prefab, origin, rot)
+    }
+
+    /// [`WorldWriter::stamp`] with an explicit [`StampPolicy`] and an optional inclusive voxel
+    /// sub-box `region` in the prefab's rotated local frame (ADR-0067).
+    pub fn stamp_with(
+        &mut self,
+        prefab: &Prefab,
+        origin: impl Into<VoxelCoord>,
+        rot: Rot,
+        policy: StampPolicy,
+        region: Option<([i32; 3], [i32; 3])>,
+    ) -> Result<EditResult, EditError> {
+        self.world.stamp_with(prefab, origin, rot, policy, region)
     }
 
     /// Moves the solid voxels of `cells`' bricks straight down, as one rigid piece, by the
