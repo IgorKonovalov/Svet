@@ -132,7 +132,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 | 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | done (split walk-free `froxel_integrate.wgsl`, `[u32; 3]` `Dispatch`, `sky_aerial` `96 m` handoff) |
 | 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | done (single-`march` unified sun/analytic-light loop; edit-box history reset) |
 | 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | done (`16`-rooks `1.22 km` `sky_aerial` sun filter, mip-5 sky skip, `Tab`/Inspector fog sliders, `sky_shaft` retired) |
-| 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | not started |
+| 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | done (approved 2026-12-26: Runs 6–8 `"great"` / `"loosk good"`) |
 | 5: Re-bless goldens, record RTX 3080 NFR budgets and tidy docs | dev | not started |
 
 ### Notes
@@ -146,6 +146,6 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 - **Public API changed:** `svet_render::{MediaVolume, MAX_MEDIA_VOLUMES, VolumetricQuality}`, `Frame::set_media`, `RenderSettings::volumetrics`
 - **Budget readings:** Pre-window RTX 3080 Laptop 1080p (`1920x1080` from `960x540`, settled `castle --castle-shot nave --time 15:45`, `exclusive` lock, `1755 MHz P0`, load `3.01-3.36`): `Floor` (`Medium`, `13.50 MiB` 3D + `72 KiB` depth) froxel passes **`0.730 ms <= 0.85 ms`** (`depth 0.178 + scatter 0.509 + integrate 0.043 ms`, total GPU `7.255 ms <= 16.6 ms`); `Rich` (`High`, `30.38 MiB` 3D + `162 KiB` depth, `+16.96 MiB` vs `Floor`) froxel passes **`1.225 ms <= 1.65 ms`** (`depth 0.177 + scatter 0.982 + integrate 0.066 ms`, total GPU `7.766 ms <= 16.6 ms`); formal 2-pair ABBA NFR table deferred to Phase 5 after Phase 4 owner window
 - **Tip check:** pending (runs in Phase 5 after Phase 4 owner window)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-26; Phase 5 `dev` golden refresh + ABBA NFR readings queued post-window)
 
 ## Followups
