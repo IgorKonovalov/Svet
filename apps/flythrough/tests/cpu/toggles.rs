@@ -455,3 +455,35 @@ fn the_presets_hold_the_owners_picks() {
     let grain = layers(&["--profile", "rich", "--color-grain", "on"]);
     assert!(grain.grain, "the grain stays a setting a flag turns on");
 }
+
+/// Plan 0084 Phase 3: `build in stages` and `foundation` live in `Group::Structures` on
+/// `HudRow::Structures`, and `next stage`, `reveal`, `demolish` live as menu-only actions in
+/// `Group::Structures` with zero CLI flags added.
+#[test]
+fn staged_structure_toggles_and_actions_live_in_structures_group() {
+    use flythrough::hud::menu::Group;
+    use flythrough::toggles::{ACTIONS, Act, Press};
+
+    for name in ["build in stages", "foundation"] {
+        let t = TOGGLES
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap_or_else(|| panic!("missing toggle {name}"));
+        assert_eq!(t.group, Group::Structures);
+        assert_eq!(t.row, HudRow::Structures);
+        assert_eq!(t.press, Press::Menu);
+    }
+    for (label, act) in [
+        ("next stage", Act::NextStage),
+        ("reveal", Act::RevealStage),
+        ("demolish", Act::DemolishStructure),
+    ] {
+        let a = ACTIONS
+            .iter()
+            .find(|a| a.label == label)
+            .unwrap_or_else(|| panic!("missing action {label}"));
+        assert_eq!(a.group, Group::Structures);
+        assert_eq!(a.act, act);
+        assert!(a.binds.is_empty(), "{label} is menu-only");
+    }
+}

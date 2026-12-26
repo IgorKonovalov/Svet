@@ -91,7 +91,7 @@ Plan 0069). **Rich profile's 16.6 ms split** on RTX 3080 Laptop (1080p, FSR 2 at
 `~374 MiB` 2-level far field, ADR-0136). Read via fly-through's `frame targets`, `mirror` and
 `store` lines, `world_budget --chunks 20,20,8 --census` / `--stream 16,24`, and `VmHWM`.
 Unbudgeted RAM readings: stream workers' shells map (~50 MB, `91003891`), worker slot images (64 MiB
-cap, `103e6715`), grown prefab tables (**`8.98 MB`** 80-item `sizes`/`biomes` at `13f92267`, down from `90.08 MB` at `d5c6971b`; `0.756 MiB` 27-item ruins flora at `980dc187`), change-feed index (7.34 MiB,
+cap, `103e6715`), grown prefab tables (**`8.98 MB`** 80-item `sizes`/`biomes` at `13f92267`, down from `90.08 MB` at `d5c6971b`; `0.756 MiB` 27-item ruins flora at `980dc187`), baked 14-part `dead` spider `Prefab` (**`9,096 B`** RAM via bit-planes, **`60,062 B`** wire/save, `+0 B` VRAM once synced, `be2e9ad3`, Plan 0192), change-feed index (7.34 MiB,
 `68336a57`), lazy `Profiler` 2-tier `256x144` RGB8 3,600-frame thumbnail ring (`0 B` idle, **`96.2–96.3 MiB`** max `<= 110 MiB`, freed on `Clear`, `c2e4c7ea`, Plan 0193). Full history: [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
@@ -108,14 +108,20 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
   vs **23.6–24.3 ms** at `cde2e966`). Ring 1 applied within lockstep + 2 frames: **met** by
   69–83 ms at p50 (`0c88a0c3`).
 - **Stamp cost:** 16³ prefab into rock < 100 µs (**met** 23.7–24.0 µs); 64³ all-written < 5 ms
-  (**met** 3.86 ms, `dbb59413`; `cargo bench -p svet-world --bench stamp`). Castle's 21 runtime
-  stamps: 120.1 ms (`7a7a6f19`); live `.vox` `import` parse + slab append `1.44 ms` (`2013c007`,
-  debug build).
+  (**met** 3.86 ms quiet, `dbb59413`; `cargo bench -p svet-world --bench stamp`); `IntoAir`
+  `prefab64_mixed_into_air` within +15% of `prefab64_mixed` (**met** **4.93 ms** vs **5.74 ms**,
+  `-14.1%`, Ryzen 9 5900HS, `99323bbc`, loaded: indicative); posed 14-part `dead` spider
+  `bake_pose` + `IntoAir` `stamp` < 5 ms (**met** **`2.110 ms`** combined p50: `bake_pose`
+  **`1.988 ms`** + `stamp` **`0.120 ms`**, Ryzen 9 5900HS, `be2e9ad3`, loaded: indicative, Plan
+  0192). Castle's 21 runtime stamps: 120.1 ms (`7a7a6f19`); live `.vox` `import` parse + slab
+  append `1.44 ms` (`2013c007`, debug build).
 - **Collapse cost:** `find_unsupported` after r=10 carve < 1 ms (**met** 337–395 µs); 9-cell slab
   drop < 100 µs (**met** 78–82 µs); removal with rubble < 200 µs (**met** 154–160 µs); 4096-cell
   cube drop < 20 ms (**met** 7.4–8.7 ms, `7e42bbf`; `cargo bench -p svet-world --bench collapse`).
-- **Logs & replay:** wire sizes (47 B sphere carve, 34 B stamp, `21 + 12n` B drop) pinned by
-  `crates/svet-world/tests/cpu/log.rs`; 10 000-carve replay 61 ms (`8dad5ca`).
+- **Logs & replay:** wire sizes (47 B sphere carve, 34 B kind-2 stamp, 35 B / 59 B kind-11
+  policy/region stamp, `21 + 12n` B drop) pinned by `crates/svet-world/tests/cpu/log.rs`
+  (`60,062 B` `Prefab` table entry per baked 14-part `dead` spider, `be2e9ad3`, Plan 0192);
+  10 000-carve replay 61 ms (`8dad5ca`).
 - **Tick overhead:** 100 inputs through server tick + shared-client poll <= 100 µs over direct
   ops: **met** 63–70 µs (`8dad5ca`; `cargo bench -p svet-net --bench tick`).
 - **Component boundary:** host call <= 2 µs over native (**met** 1.56 µs); `Bench` tick < 2x
@@ -165,8 +171,8 @@ Full readings: [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
 - Pinned vectors are blessed on Linux and confirmed on Windows and macOS CI (`ADR-0130`):
   world/mips/op log (`apps/flythrough/tests/cpu/determinism.rs`), multi-thread prefab generation
   (`crates/svet-world/tests/cpu/stamp.rs`), collapse (`crates/svet-world/tests/cpu/collapse.rs`),
-  native vs Wasm (`crates/svet-script-wasm/tests/cpu/equality.rs`), clip sampling
-  (`crates/svet-entity/tests/cpu/determinism.rs`), controller (`crates/svet-sim/tests/cpu/course.rs`),
+  native vs Wasm (`crates/svet-script-wasm/tests/cpu/equality.rs`), clip sampling and posed entity
+  bake (`crates/svet-entity/tests/cpu/determinism.rs`), controller (`crates/svet-sim/tests/cpu/course.rs`),
   rigid-body physics (`crates/svet-physics/tests/replay.rs`, `crates/svet-dst/tests/physics.rs`),
   `trace_materials` (`crates/svet-world/tests/cpu/queries.rs`).
 - Seeded DST batch (ADR-0073): world seeds 0–7 (256 steps), net seeds 0–3 (64 ticks) and fault

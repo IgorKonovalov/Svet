@@ -235,6 +235,7 @@ pub fn reference_apply(world: &World, op: &EditOp) -> Expected {
                 changed_from: counts.into_iter().collect(),
                 touched: touched.into_iter().collect(),
                 aabb: aabb.map(|(a, b)| (to_voxel(a), to_voxel(b))),
+                skipped: 0,
             }),
             after,
         ),

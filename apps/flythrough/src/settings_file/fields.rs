@@ -21,7 +21,7 @@ const U32_MAX: i64 = u32::MAX as i64;
 const MAX_BLOOM: i64 = MAX_BLOOM_LEVELS as i64;
 const MAX_LIGHTS: i64 = svet_render::MAX_LIGHTS as i64;
 const MAX_COARSE: i64 = svet_render::bake::QUEUE_BRICK_SAMPLES as i64;
-// 7-bit probe age ceiling enforced by `Lighting::probe_freeze` (`1..=127`).
+/// Probe age ceiling matching Lighting::probe_freeze clamp (1..=127).
 const MAX_PROBE_FREEZE: i64 = 127;
 const DRIFT_MIN: f64 = DRIFT_CELL_RANGE_M[0] as f64;
 const DRIFT_MAX: f64 = DRIFT_CELL_RANGE_M[1] as f64;
@@ -1099,3 +1099,35 @@ pub static FIELDS: &[FieldRow] = &[
     .with_flag("--water-reflection")
     .with_menu("water reflection"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::{FieldKind, MAX_PROBE_FREEZE, field};
+    use svet_render::RenderSettings;
+
+    #[test]
+    fn probe_freeze_ceiling_matches_render_clamp() {
+        assert_eq!(MAX_PROBE_FREEZE as u32, svet_render::internals::MAX_AGE);
+
+        let mut s = RenderSettings::default();
+        s.lighting.probe_freeze = u32::MAX;
+        assert_eq!(
+            s.lighting
+                .probe_freeze
+                .clamp(1, svet_render::internals::MAX_AGE),
+            MAX_PROBE_FREEZE as u32,
+        );
+
+        let row = field("lighting.probe_freeze").expect("lighting.probe_freeze row");
+        assert_eq!(
+            row.kind,
+            FieldKind::Int {
+                min: 1,
+                max: MAX_PROBE_FREEZE,
+            }
+        );
+        (row.set)(&mut s, &MAX_PROBE_FREEZE.to_string()).expect("max probe_freeze accepted");
+        assert_eq!(s.lighting.probe_freeze, MAX_PROBE_FREEZE as u32);
+        assert!((row.set)(&mut s, &(MAX_PROBE_FREEZE + 1).to_string()).is_err());
+    }
+}

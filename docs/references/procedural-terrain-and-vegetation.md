@@ -1,7 +1,9 @@
 # Procedural terrain and vegetation: external sources, and what fits this engine
 
 An annotated reading list on generating terrain and placing vegetation procedurally, collected
-2026-11-28 after ADR-0090 and the drafts of Plans 0113 to 0115. Every entry says what the
+2026-11-28 after ADR-0090 and the drafts of Plans 0113 to 0115 (supplemented 2026-12-26 by the
+botanical, habit, fungal, coral and rock grammar teardown in
+[`treegen-native-survey-2026-12.md`](treegen-native-survey-2026-12.md)). Every entry says what the
 source describes and what we take from it, so a plan can cite it by title. Numbers are the
 sources' own; `nfr.md` holds ours. The last two sections list what the drafts already cover,
 the gaps, and the owner questions this reading raises.

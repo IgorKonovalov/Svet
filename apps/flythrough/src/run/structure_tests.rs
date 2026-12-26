@@ -251,6 +251,7 @@ fn scene_of(prefabs: Vec<Prefab>, placements: Vec<(usize, [i32; 3], Rot)>) -> Vo
             .map(|(i, o, r)| (i, VoxelCoord(o), r))
             .collect(),
         layers: Vec::new(),
+        stages: Vec::new(),
         bounds: ([0; 3], hi),
     }
 }
@@ -615,4 +616,206 @@ fn the_spider_builds_on_every_source_castle() {
 #[test]
 fn the_spider_builds_on_every_source_showcase() {
     assert_spider_builds(&["--source", "showcase"], true);
+}
+
+fn two_stage_tower(stone: svet_world::MaterialId) -> Arc<svet_assets::VoxScene> {
+    use svet_assets::{Stage, VoxScene};
+    use svet_world::{Prefab, Rot};
+
+    let base_prefab = Arc::new(Prefab::uniform([4, 4, 8], stone));
+    let cap_prefab = Arc::new(Prefab::uniform([8, 8, 8], stone));
+    Arc::new(VoxScene {
+        prefabs: vec![base_prefab, cap_prefab],
+        placements: vec![
+            (0, VoxelCoord([2, 2, 0]), Rot::IDENTITY),
+            (1, VoxelCoord([0, 0, 8]), Rot::IDENTITY),
+        ],
+        layers: Vec::new(),
+        stages: vec![
+            Stage {
+                name: "base".into(),
+                placements: vec![0],
+            },
+            Stage {
+                name: "cap".into(),
+                placements: vec![1],
+            },
+        ],
+        bounds: ([0, 0, 0], [7, 7, 15]),
+    })
+}
+
+/// Plan 0084 pre-close audit: direct `staged_queue` (`reveal` / `demolish`) and
+/// `collapse_erased_aabbs` submissions must never shift `DigLogic`'s per-tick `pair_op`
+/// indices when a player carves or `DigLogic::step_bodies` steps an awake body on the same
+/// tick; `demolish_structure` also clears pending reveal slabs and shows the viewport banner.
+#[test]
+fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
+    use crate::logic::DigInput;
+    use svet_world::{AIR, ChunkExtent, FIXED_ONE, Fixed3, FnSource, Material, World};
+
+    let mut table = crate::cave_materials();
+    let stone = table.push(Material::named("masonry"));
+    let scene = two_stage_tower(stone);
+
+    let ground = FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 1 } else { AIR });
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &ground, &table);
+    let mut run = bare_run(world.into_writer().0);
+    {
+        let net = run.net.as_mut().expect("server");
+        for p in &scene.prefabs {
+            net.server.register_prefab(p.clone()).unwrap();
+            net.client.register_prefab(p.clone()).unwrap();
+        }
+    }
+    let prop_id = run.net.as_ref().unwrap().prop_prefabs[0].1;
+
+    run.staged_structures.push(st::StagedStructure {
+        name: "tower".into(),
+        scene,
+        offset: [24, 24, 8],
+        quarters: 0,
+        built_stages: 0,
+        foundation: None,
+    });
+
+    // Queue stage 0 (`base`) slab-by-slab via `reveal_stage` (8 slabs at REVEAL_SLAB = 1).
+    run.reveal_stage();
+    assert!(
+        run.modes
+            .banner(crate::app::ms_since(run.start))
+            .as_deref()
+            .is_some_and(|w| w.contains("revealing tower")),
+        "reveal_stage must show the viewport notice banner"
+    );
+    assert_eq!(run.staged_queue.len(), 8);
+
+    // Tick 1: reveal slab 0 AND send a simultaneous `DigInput::Dig` into the rock floor.
+    let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
+    run.send(DigInput::Dig {
+        origin: f([8, 8, 10]),
+        dir: [0, 0, -FIXED_ONE],
+        radius: 2 * FIXED_ONE,
+    });
+    run.tick_server();
+    assert_eq!(
+        run.hud.stats.last_edit.as_ref().map(|e| e.verb),
+        Some("carved"),
+        "simultaneous reveal stamp must not steal DigLogic's carve op index"
+    );
+    assert_eq!(
+        run.world.material_at(VoxelCoord([8, 8, 7])),
+        Some(AIR),
+        "DigLogic carve applied on the same tick as reveal slab 0"
+    );
+    assert_eq!(
+        run.world.material_at(VoxelCoord([26, 26, 8])),
+        Some(stone),
+        "direct reveal slab 0 also applied on the same tick"
+    );
+
+    // Finish revealing stage 0, reveal 6 slabs of stage 1 (`z = 16..22`), then place a player
+    // rock block (`z = 22..30`, 2 coarse cells <= MAX_DETACH_CELLS) on top of `cap` so top-down
+    // demolition severs its support and triggers `Op::Detach` alongside `DigLogic`.
+    while !run.staged_queue.is_empty() {
+        run.tick_server();
+    }
+    run.reveal_stage();
+    for _ in 0..6 {
+        run.tick_server();
+    }
+    assert_eq!(run.staged_queue.len(), 2);
+    run.submit_direct(svet_world::Op::Edit(svet_world::EditOp::box_(
+        f([24, 24, 22]),
+        f([32, 32, 30]),
+        svet_world::Mode::Fill(1),
+    )));
+    run.tick_server();
+
+    // Spawn a prop via `DigLogic` so `step_bodies` emits `op 0 stepped` during demolish.
+    run.send(DigInput::DropProp {
+        origin: f([12, 12, 16]),
+        dir: [0, 0, -FIXED_ONE],
+        prefab: prop_id,
+        lin_vel: Fixed3([0; 3]),
+        ang_vel: [0; 3],
+    });
+    run.tick_server();
+    let live_bodies = |r: &Run| {
+        r.net
+            .as_ref()
+            .unwrap()
+            .bodies
+            .lock()
+            .unwrap()
+            .bodies()
+            .len()
+    };
+    assert_eq!(live_bodies(&run), 1);
+
+    // Clicking `demolish_structure` mid-reveal clears queued reveal slabs and shows the banner.
+    run.demolish_structure();
+    assert!(
+        run.modes
+            .banner(crate::app::ms_since(run.start))
+            .as_deref()
+            .is_some_and(|w| w.contains("demolishing tower")),
+        "demolish_structure must show the viewport notice banner"
+    );
+    assert!(
+        run.staged_queue.iter().flatten().all(|op| matches!(
+            op,
+            svet_world::Op::Stamp {
+                policy: svet_world::StampPolicy::Erase,
+                ..
+            }
+        )),
+        "demolish_structure must clear pending reveal slabs before queueing Erase slabs"
+    );
+
+    // Run 14 demolish slabs (erasing `cap` and upper `base` beneath the roof rock block) while
+    // simultaneously sending `DigInput::Dig` and stepping `DigLogic`'s prop on the same ticks.
+    let mut saw_carve_during_demolish = false;
+    let mut dig_x = 16i32;
+    for _ in 0..14 {
+        if run.staged_queue.is_empty() {
+            break;
+        }
+        run.hud.stats.last_edit = None;
+        run.send(DigInput::Dig {
+            origin: f([dig_x, 8, 10]),
+            dir: [0, 0, -FIXED_ONE],
+            radius: 2 * FIXED_ONE,
+        });
+        run.tick_server();
+        assert_eq!(
+            run.hud.stats.last_edit.as_ref().map(|e| e.verb),
+            Some("carved"),
+            "direct Erase/BodyStep ops must not steal DigLogic's step/carve indices"
+        );
+        assert_eq!(
+            run.world.material_at(VoxelCoord([dig_x, 8, 7])),
+            Some(AIR),
+            "carve at x={dig_x} applied cleanly alongside demolish"
+        );
+        saw_carve_during_demolish = true;
+        dig_x += 3;
+    }
+    // Tick twice more so queued `Op::Detach` + `Op::BodyStep` apply.
+    run.tick_server();
+    run.tick_server();
+    assert!(saw_carve_during_demolish);
+    let body_count = live_bodies(&run);
+    assert!(
+        body_count >= 2,
+        "demolish must detach the unsupported roof rock block alongside the DigLogic prop (got {body_count} bodies)"
+    );
+    run.staged_queue.clear();
+    run.staged_body_steps = false;
+    run.tick_server();
+    assert!(
+        run.direct_seqs.is_empty(),
+        "direct_seqs must drain cleanly: {:?}",
+        run.direct_seqs
+    );
 }

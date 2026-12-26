@@ -140,7 +140,10 @@ pub(crate) struct PartHit {
 
 /// Walks `volume` (with `local_pivot`, `detail`, `coarse`), placed at `frame`, along the world
 /// ray `origin + dir * t / 256`.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "part DDA takes prefab volume, pivot/grain scales, frame and fixed-point ray"
+)]
 pub(crate) fn part_raycast(
     volume: &Prefab,
     local_pivot: [i32; 3],

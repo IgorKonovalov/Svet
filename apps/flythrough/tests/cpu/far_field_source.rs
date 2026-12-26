@@ -999,7 +999,11 @@ fn far_bar_clips(hills: &OutdoorSource) -> Vec<ClipCoord> {
 /// grown by a cell is the downsample's, and every cell of the coarse path is the rebuilt
 /// copies' ([`far_copies_hold`]), with no cell off at either level. The count per level is
 /// printed.
+///
+/// The 80-species 4-turn 3-level downsample sweep exceeds the 60 s CI gate budget (~115 s on
+/// 4-core runners), so it runs in the soak tier (`docs/nfr.md` section 7).
 #[test]
+#[ignore = "soak"]
 fn far_copies_match_the_downsample() {
     let hills = OutdoorSource::new(1);
     let grown = ForestSource::grown(hills, TreeDensity::Forest, threads(), Vec::new());

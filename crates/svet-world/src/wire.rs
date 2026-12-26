@@ -13,9 +13,16 @@
 //! | 4    | remove   | rubble `u16`, fraction 2 × `u32`, max depth `i32`, cell count `u32`, the cells |
 //! | 5    | drop through | max drop `i32`, yield threshold `u16` (never 0), cell count `u32`, the cells |
 //! | 6    | pile     | rubble `u16`, count `u32`, max depth `i32`, cell count `u32`, the cells |
+//! | 7    | spawn body | prefab id `u64`, kind `u8`, pos `Fixed3`, rot_q30 4 × `i32`, lin_vel `Fixed3`, ang_vel 3 × `i32` |
+//! | 8    | detach   | kind `u8`, cell count `u32`, the cells |
+//! | 9    | body step | ticks `u16` (never 0) |
+//! | 10   | settle   | body id `u32` |
+//! | 11   | stamp policy | prefab id `u64`, origin `VoxelCoord`, rotation index `u8`, flags `u8` (`0..=2` policy + `0x80` region), optional rotated-local region 6 × `i32` |
 //!
-//! A drop is kind 3 when its yield threshold is 0 and kind 5 otherwise, so each drop has one
-//! encoding: a kind-5 entry with a threshold of 0 is [`WireError::NonCanonical`].
+//! Each op has one canonical encoding: a drop is kind 3 when `yield_below == 0` and kind 5
+//! otherwise, a stamp is kind 2 when `policy == StampPolicy::Overwrite && region.is_none()` and
+//! kind 11 otherwise, and a kind-9 body step requires `ticks > 0`. Non-canonical encodings are
+//! [`WireError::NonCanonical`].
 //!
 //! An edit's modes and shapes:
 //!
@@ -40,6 +47,7 @@ use crate::log::{BodyStepResult, DetachResult, Op, OpResult, SettleResult, Spawn
 use crate::material::MaterialId;
 use crate::prefab::Rot;
 use crate::shape::Shape;
+use crate::stamp::StampPolicy;
 
 /// Op kind of an edit (shape plus mode).
 pub const OP_EDIT: u8 = 1;
@@ -62,6 +70,17 @@ pub const OP_DETACH: u8 = 8;
 pub const OP_BODY_STEP: u8 = 9;
 /// Op kind of a rigid-body grid settle (ADR-0127).
 pub const OP_SETTLE: u8 = 10;
+/// Op kind of a prefab stamp with a write policy and/or rotated-local sub-box (ADR-0067); a
+/// whole-prefab `Overwrite` stamp is [`OP_STAMP`].
+pub const OP_STAMP_POLICY: u8 = 11;
+/// Policy bits for [`StampPolicy::Overwrite`] in [`OP_STAMP_POLICY`].
+pub const STAMP_POLICY_OVERWRITE: u8 = 0;
+/// Policy bits for [`StampPolicy::IntoAir`] in [`OP_STAMP_POLICY`].
+pub const STAMP_POLICY_INTO_AIR: u8 = 1;
+/// Policy bits for [`StampPolicy::Erase`] in [`OP_STAMP_POLICY`].
+pub const STAMP_POLICY_ERASE: u8 = 2;
+/// Flag bit in [`OP_STAMP_POLICY`] indicating an inclusive rotated-local region box follows.
+pub const STAMP_FLAG_REGION: u8 = 0x80;
 /// Kind of an op log boundary entry, which has no payload. It sits clear of the op kinds so
 /// later op kinds can be claimed below it.
 pub const KIND_BOUNDARY: u8 = 0x80;
@@ -125,8 +144,9 @@ pub enum WireError {
         /// The id the table gives.
         id: u64,
     },
-    /// An entry, starting at `at`, in an encoding the format leaves to another kind: a kind-5
-    /// drop whose yield threshold is 0, which only kind 3 encodes.
+    /// An entry, starting at `at`, in an encoding the format forbids or leaves to another kind:
+    /// a kind-5 drop with `yield_below == 0` (use kind 3), a kind-9 body step with `ticks == 0`,
+    /// or a kind-11 stamp with `StampPolicy::Overwrite` and `region: None` (use kind 2).
     NonCanonical {
         /// The entry's byte offset.
         at: usize,
@@ -463,11 +483,38 @@ pub fn encode_op(out: &mut Vec<u8>, op: &Op) {
             prefab,
             origin,
             rot,
+            policy: StampPolicy::Overwrite,
+            region: None,
         } => {
             w.u8(OP_STAMP);
             w.u64(*prefab);
             w.i32x3(origin.0);
             w.u8(rot.index());
+        }
+        Op::Stamp {
+            prefab,
+            origin,
+            rot,
+            policy,
+            region,
+        } => {
+            w.u8(OP_STAMP_POLICY);
+            w.u64(*prefab);
+            w.i32x3(origin.0);
+            w.u8(rot.index());
+            let mut flags = match policy {
+                StampPolicy::Overwrite => STAMP_POLICY_OVERWRITE,
+                StampPolicy::IntoAir => STAMP_POLICY_INTO_AIR,
+                StampPolicy::Erase => STAMP_POLICY_ERASE,
+            };
+            if region.is_some() {
+                flags |= STAMP_FLAG_REGION;
+            }
+            w.u8(flags);
+            if let Some((lo, hi)) = region {
+                w.i32x3(*lo);
+                w.i32x3(*hi);
+            }
         }
         Op::Drop {
             cells,
@@ -582,7 +629,8 @@ fn encode_edit(w: &mut Writer<'_>, e: &EditOp) {
 }
 
 /// Reads one op as [`encode_op`] writes it. A rotation index past 23 is
-/// [`WireError::UnknownKind`]; a kind-5 drop with a yield threshold of 0 is
+/// [`WireError::UnknownKind`]; a kind-5 drop with `yield_below == 0`, a kind-9 body step with
+/// `ticks == 0`, or a kind-11 `Overwrite` stamp without a region is
 /// [`WireError::NonCanonical`].
 pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
     match r.u8()? {
@@ -596,6 +644,39 @@ pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
                 prefab,
                 origin,
                 rot,
+                policy: StampPolicy::Overwrite,
+                region: None,
+            })
+        }
+        OP_STAMP_POLICY => {
+            let prefab = r.u64()?;
+            let origin = VoxelCoord(r.i32x3()?);
+            let i = r.u8()?;
+            let rot = Rot::from_index(i).ok_or(WireError::UnknownKind(i))?;
+            let flags = r.u8()?;
+            if (flags & !(STAMP_FLAG_REGION | 0x03)) != 0 {
+                return Err(WireError::UnknownKind(flags));
+            }
+            let policy = match flags & 0x03 {
+                STAMP_POLICY_OVERWRITE => StampPolicy::Overwrite,
+                STAMP_POLICY_INTO_AIR => StampPolicy::IntoAir,
+                STAMP_POLICY_ERASE => StampPolicy::Erase,
+                _ => return Err(WireError::UnknownKind(flags)),
+            };
+            let region = if (flags & STAMP_FLAG_REGION) != 0 {
+                Some((r.i32x3()?, r.i32x3()?))
+            } else {
+                None
+            };
+            if policy == StampPolicy::Overwrite && region.is_none() {
+                return Err(WireError::NonCanonical { at: r.entry() });
+            }
+            Ok(Op::Stamp {
+                prefab,
+                origin,
+                rot,
+                policy,
+                region,
             })
         }
         OP_DROP => {
@@ -711,7 +792,8 @@ fn decode_edit(r: &mut Reader<'_>) -> Result<EditOp, WireError> {
 }
 
 /// Appends an edit result: a `u16` count of `(material u16, voxels u32)` pairs, a `u16` count
-/// of chunk coordinates, then a presence `u8` and, when 1, the aabb as 6 × `i32`.
+/// of chunk coordinates, a presence `u8` and (when 1) the aabb as 6 × `i32`, then `skipped` as
+/// `u32`.
 pub fn encode_result(out: &mut Vec<u8>, r: &EditResult) {
     put_result(&mut Writer::new(out), r);
 }
@@ -719,16 +801,19 @@ pub fn encode_result(out: &mut Vec<u8>, r: &EditResult) {
 fn put_result(w: &mut Writer<'_>, r: &EditResult) {
     put_counts(w, &r.changed_from);
     put_extent(w, &r.touched, r.aabb);
+    w.u32(r.skipped);
 }
 
 /// Reads one edit result as [`encode_result`] writes it.
 pub fn decode_result(r: &mut Reader<'_>) -> Result<EditResult, WireError> {
     let changed_from = read_counts(r)?;
     let (touched, aabb) = read_extent(r)?;
+    let skipped = r.u32()?;
     Ok(EditResult {
         changed_from,
         touched,
         aabb,
+        skipped,
     })
 }
 

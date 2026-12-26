@@ -380,6 +380,9 @@ impl Run {
                 let n = self.modes.structures.entries.len();
                 self.say(format!("structures library: {n} entries"));
             }
+            Act::NextStage => self.next_stage(),
+            Act::RevealStage => self.reveal_stage(),
+            Act::DemolishStructure => self.demolish_structure(),
             Act::BeltStep(d) => {
                 self.fill_belt();
                 let belt = &mut self.modes.walkers.belt;
@@ -403,6 +406,7 @@ impl Run {
                 }
             }
             Act::LightPicker => self.cycle_light_place(),
+            Act::EntityIntoWorld => self.entity_into_world(),
             Act::DropLight
             | Act::Remove
             | Act::FireLight

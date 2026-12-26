@@ -1,8 +1,8 @@
 //! Frame profiler data shapes, collector and allocation counter (ADR-0077, ADR-0126):
 //! [`ProfilerFrame`], [`ProfilerSnapshot`], [`GpuPassSample`], [`CpuStages`], [`TimingSample`],
 //! [`ProfilerControl`] and [`Allocs`] compile in every build so an editor or inspector can read
-//! typed frame timings and GPU pass breakdowns without serializing ASCII rows; [`Counting`] and
-//! [`PuffinCollector`] compile under `feature = "profiler"`.
+//! typed frame timings and GPU pass breakdowns without serializing ASCII rows; `Counting` and
+//! `PuffinCollector` compile under `feature = "profiler"`.
 
 pub mod alloc;
 pub mod replay;
