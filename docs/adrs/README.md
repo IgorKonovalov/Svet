@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0141.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0142.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -159,6 +159,7 @@ the status.
 | [0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md) | Tier 3 micro-rubble steps a sleeping GPU LRU ring against mirror bitmasks and draws instanced 3D boxes post-FSR 2 | proposed (Plan 0196) |
 | [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | proposed (Plan 0197) |
 | [0140](0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md) | Unified nine-slot creative belt, pointer-driven asset palette and pixel-card free-fly chrome | proposed (Plan 0198) |
+| [0141](0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md) | Procedural flora and rock recipes live in `apps/flora` with habit transforms and a protocol-driven `Specimens` inspector | proposed (Plans 0199, 0200) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

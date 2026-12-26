@@ -33,6 +33,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Unified 9-slot creative belt, pointer-driven asset palette (`Cursor::Free` drag-to-slot + `1..9` bind + `MMB` eyedropper), unmistakable `FILLING BELT` vs `PLACING` mode chrome, left-docked free-fly `Tab` settings drawer and `svet-editor` belt parity ([ADR-0140](adrs/0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md))**: [Plan 0198](plans/0198-unified-creative-belt-asset-palette-and-chrome.md).
 - **Clouds 1: volumetric cumulus shell (`Smooth` vs `Voxel` arm), high-altitude cirrus, `cloud_sky` LUT, `512^2` Beer Shadow Map and live sky controls ([ADR-0030](adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md))**: [Plan 0187](plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md).
 - **Dedicated whorled pine/conifer grammar, flat needle pads and grown tree branch collars / bark scars**: [Plan 0188](plans/0188-whorled-conifer-grammar-and-trunk-collars.md).
+- **Procedural flora & geology refresh (`apps/flora`), 7 ecological tree `Habit`s (including dead snags & windthrow), multi-leader broadleaf scaffolds, dorsal roots, `svet-editor` `Specimens` live inspector tab, 4-tier `10 cm` undergrowth, planted boulders/scree/shoreline driftwood, woodland fungi and `20–40 m` giant-mushroom `Regions` biome ([ADR-0141](adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md))**: [Plan 0199](plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md) and [Plan 0200](plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 
 ## Standing close-review lists
 
@@ -43,7 +44,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - [Read-only chunk handle](backlog/next-up.md#a-read-only-chunk-handle-the-last-write-path-past-the-worlds-writer-plan-0132-close-2026-12-05) (12-05) — right after Plans `0189`–`0191` merge
 - [Tileable world-position colour per voxel](backlog/next-up.md#colour-from-a-picture-one-colour-per-voxel-by-world-position-archreon-2026-12-01) (12-01) — Rich trial on stone & bark
-- [Giant mushrooms region kind](backlog/next-up.md#giant-mushrooms-a-fungal-region-kind-owner-2026-12-02) (12-02) — ripe content slice (0159 closed)
 - [Depth of field and motion blur for photo/takes](backlog/next-up.md#depth-of-field-and-motion-blur-as-a-photo-and-trailer-mode-owner-2026-11-29) (11-29) — ripe now (0146 closed)
 
 ## Look and light
@@ -94,8 +94,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Rivers and lakes by generation drainage](backlog/world-and-streaming.md#rivers-and-lakes-by-drainage-at-generation-owner-2026-12-02) (12-02) — consumer-side, paired with Water 2
 - [Two-stage world source helper & declarative biome/ecotone recipes](backlog/world-and-streaming.md#two-stage-world-source-helper-and-declarative-biomeecotone-recipes-2026-11-19-2026-12-02-2026-12-22) (11-19, updated 12-22) — hot-reloaded terrain, moisture & scatter recipes for human/agent iteration
 - [Shared rotated bough/foliage-cluster bricks (CLAS analog)](backlog/world-and-streaming.md#shared-rotated-bough-and-foliage-cluster-bricks-clas-analog-owner-2026-12-23) (12-23) — only if multi-biome flora tables outgrow Plan 0191's bit-plane `Prefab` compression
-- [Shoreline ecotone, moss-capped boulders, driftwood and dead standing snags](backlog/world-and-streaming.md#shoreline-ecotone-moss-capped-boulders-driftwood-and-dead-standing-snags-owner-2026-12-22) (12-22) — alpine/forest lake shore belts, top-face moss boulders, driftwood & bare snags after Plans 0166 & 0188
-- [Multi-tier woodland undergrowth and moisture-zoned meadow patches](backlog/world-and-streaming.md#multi-tier-woodland-undergrowth-and-moisture-zoned-meadow-patches-owner-2026-12-22) (12-22) — 4-tier turf/wildflowers/plumes/ferns/shrubs zoned by moisture after Plans 0127 & 0174
+- [Moisture-zoned sub-voxel wildflower carpets](backlog/world-and-streaming.md#moisture-zoned-sub-voxel-wildflower-carpets-owner-2026-12-22) (12-22) — macro moisture/shore zoning on `ADR-0129` sub-brick wildflowers after Plans 0127 & 0200
 - [High-contrast macro geological landmarks: sheer valleys, sea arches and colossal caverns](backlog/world-and-streaming.md#high-contrast-macro-geological-landmarks-sheer-valleys-sea-arches-and-colossal-caverns-owner-2026-12-23) (12-23) — inland sheer river valleys, basalt stacks & glow-vine megacaverns beyond Plan 0183's coastal karst
 
 ## Entities

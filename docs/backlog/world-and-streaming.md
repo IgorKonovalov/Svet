@@ -1,6 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0166`, `0183`, `0184`, `0188`, `0192`, `0194`, `0195`, `0196`, `0197`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 4–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0166`, `0183`, `0184`, `0188`, `0192`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Full-stack engine physics slices 4–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -61,15 +61,10 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) compresses `Prefab` `FullBrick`s with palette bit-planes (`90.08 MB -> ~8–11 MB` for 80 grown items). If future multi-biome flora tables still grow past `~50–90 MB` RAM after [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md), compose crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on Plan 0160's brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)).
 **Pick up:** only if future biome flora tables grow past `~50–90 MB` RAM after Plans `0191` and `0188`.
 
-## Shoreline ecotone, moss-capped boulders, driftwood and dead standing snags (owner, 2026-12-22)
+## Moisture-zoned sub-voxel wildflower carpets (owner, 2026-12-22)
 
-Visual reference (`@ivan_vii` procedural alpine lake shots & `~/Work/svet-live-archive/owner-stills/references/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`, `2026-12-22`): wet sand/gravel and rounded river-cobble shoreline belts, partially submerged waterline boulders coated with upward-facing moss (`normal.z` + wet-zone exposure), bleached fallen driftwood logs, and thin barkless dead standing snags mixed into living woods. Express these as deterministic integer placement and top-face decoration rules driven by water-distance, slope and `ADR-0101` regions (including a bare-branch snag form in `svet_world::grow`), showcased in an alpine/forest lake valley pairing [Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) water, [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md) woods and [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) mountains.
-**Pick up:** alongside or right after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) and [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md).
-
-## Multi-tier woodland undergrowth and moisture-zoned meadow patches (owner, 2026-12-22)
-
-[Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) builds near-camera sub-voxel meadow grass and 5-hue wildflowers, while natural mountain-lake clearings (`2026-12-22` reference) layer four distinct height tiers: short turf, contiguous macro wildflower carpets, taller clumping sedge/reed seed plumes, and broad woodland ferns plus waist-high woody shrubs. Extend `ADR-0129`'s sub-brick archetypes and `10 cm` shrub scatter with height-stratified fern/plume/bush forms zoned into large contiguous patches by deterministic moisture and shore-proximity masks instead of uniform noise.
-**Pick up:** follow-on after [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) lock the sub-voxel grain and pool budget.
+[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) claims the `10 cm` world-voxel undergrowth tiers (woody bushes, fronded ferns, sedge/tussock plumes and cushions) plus shoreline boulders and driftwood. Once [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) lock `ADR-0129`'s GPU sub-brick grain and pool budget, zone the short `2.5–5 cm` sub-voxel turf and 5-hue wildflowers into contiguous moisture- and shore-proximity meadow carpets matching `Plan 0200`'s `10 cm` understory masks.
+**Pick up:** follow-on after [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) and [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 
 ## High-contrast macro geological landmarks: sheer valleys, sea arches and colossal caverns (owner, 2026-12-23)
 
