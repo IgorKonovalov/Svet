@@ -1,18 +1,18 @@
 # 0084: Staged structures, StampPolicy, region, reveal and demolish
 
-> **Status:** in-progress 2026-12-25
+> **Status:** done 2026-12-26 (staged structures, StampPolicy wire kind 11, .vox LAYR stages, top-down demolish)
 > **Created:** 2026-11-16
 > **Milestone:** M7 and M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0067 (proposed), ADR-0007, ADR-0008, ADR-0014, ADR-0066, ADR-0127
+> **Related ADRs:** ADR-0067, ADR-0007, ADR-0008, ADR-0014, ADR-0066, ADR-0127
 > **Runs:** World / Stamping track, ahead of Plan 0192 (`svet_entity::bake` reuses `StampPolicy::IntoAir`)
 
 ## TL;DR
 
-Make staged buildings part of the authoritative voxel map ([ADR-0067](../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)): add `StampPolicy::{Overwrite, IntoAir, Erase}`, an optional rotated-frame sub-box `region` and `EditResult::skipped` on `Op::Stamp` using **wire kind `11`** (`OP_STAMP_POLICY`, keeping default `Overwrite` + `None` on wire kind `2` and avoiding [Plan 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s physics kinds `7..=10`), extract ordered stages from `.vox` `LAYR` layers, provide pure `svet_world::reveal` and `demolish` slab planners, and wire staged builds, `foundation on|off` terrain fill and `demolish` collapse in `apps/flythrough` (`+0` knobs).
+Make staged buildings part of the authoritative voxel map ([ADR-0067](../../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md)): add `StampPolicy::{Overwrite, IntoAir, Erase}`, an optional rotated-frame sub-box `region` and `EditResult::skipped` on `Op::Stamp` using **wire kind `11`** (`OP_STAMP_POLICY`, keeping default `Overwrite` + `None` on wire kind `2` and avoiding [Plan 0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s physics kinds `7..=10`), extract ordered stages from `.vox` `LAYR` layers, provide pure `svet_world::reveal` and `demolish` slab planners, and wire staged builds, `foundation on|off` terrain fill and `demolish` collapse in `apps/flythrough` (`+0` knobs).
 
 ## Context & decision
 
-A structure built or destroyed over time needs digging, collision, baked light and collapse, which belong to `svet-world` rather than rigid entities. Per [ADR-0067](../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md), `Op::Stamp` gains `policy` and `region` on wire kind `11`, `svet-assets` turns MagicaVoxel layers into ordered stages, and we fold three open stamping cleanups (`foundation on|off` `IntoAir` terrain fill, pre-lock `StampedSource` placement blitting + finite-extent culling, and duplicate-`PrefabId` rejection in `register_prefab`).
+A structure built or destroyed over time needs digging, collision, baked light and collapse, which belong to `svet-world` rather than rigid entities. Per [ADR-0067](../../adrs/0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md), `Op::Stamp` gains `policy` and `region` on wire kind `11`, `svet-assets` turns MagicaVoxel layers into ordered stages, and we fold three open stamping cleanups (`foundation on|off` `IntoAir` terrain fill, pre-lock `StampedSource` placement blitting + finite-extent culling, and duplicate-`PrefabId` rejection in `register_prefab`).
 
 ## Implementation phases
 
@@ -101,4 +101,4 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 
 ## Followups
 
-- [Plan 0192](0192-posed-entity-baked-and-stamped-into-world.md): bake posed multi-part entities onto the world grid and stamp them via `StampPolicy::IntoAir`.
+- [Plan 0192](../0192-posed-entity-baked-and-stamped-into-world.md): bake posed multi-part entities onto the world grid and stamp them via `StampPolicy::IntoAir`.

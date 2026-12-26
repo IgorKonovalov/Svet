@@ -108,14 +108,16 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
   vs **23.6–24.3 ms** at `cde2e966`). Ring 1 applied within lockstep + 2 frames: **met** by
   69–83 ms at p50 (`0c88a0c3`).
 - **Stamp cost:** 16³ prefab into rock < 100 µs (**met** 23.7–24.0 µs); 64³ all-written < 5 ms
-  (**met** 3.86 ms, `dbb59413`; `cargo bench -p svet-world --bench stamp`). Castle's 21 runtime
-  stamps: 120.1 ms (`7a7a6f19`); live `.vox` `import` parse + slab append `1.44 ms` (`2013c007`,
-  debug build).
+  (**met** 3.86 ms quiet, `dbb59413`; `cargo bench -p svet-world --bench stamp`); `IntoAir`
+  `prefab64_mixed_into_air` within +15% of `prefab64_mixed` (**met** **4.93 ms** vs **5.74 ms**,
+  `-14.1%`, Ryzen 9 5900HS, `99323bbc`, loaded: indicative). Castle's 21 runtime stamps: 120.1 ms
+  (`7a7a6f19`); live `.vox` `import` parse + slab append `1.44 ms` (`2013c007`, debug build).
 - **Collapse cost:** `find_unsupported` after r=10 carve < 1 ms (**met** 337–395 µs); 9-cell slab
   drop < 100 µs (**met** 78–82 µs); removal with rubble < 200 µs (**met** 154–160 µs); 4096-cell
   cube drop < 20 ms (**met** 7.4–8.7 ms, `7e42bbf`; `cargo bench -p svet-world --bench collapse`).
-- **Logs & replay:** wire sizes (47 B sphere carve, 34 B stamp, `21 + 12n` B drop) pinned by
-  `crates/svet-world/tests/cpu/log.rs`; 10 000-carve replay 61 ms (`8dad5ca`).
+- **Logs & replay:** wire sizes (47 B sphere carve, 34 B kind-2 stamp, 35 B / 59 B kind-11
+  policy/region stamp, `21 + 12n` B drop) pinned by `crates/svet-world/tests/cpu/log.rs`;
+  10 000-carve replay 61 ms (`8dad5ca`).
 - **Tick overhead:** 100 inputs through server tick + shared-client poll <= 100 µs over direct
   ops: **met** 63–70 µs (`8dad5ca`; `cargo bench -p svet-net --bench tick`).
 - **Component boundary:** host call <= 2 µs over native (**met** 1.56 µs); `Bench` tick < 2x

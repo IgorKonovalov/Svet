@@ -132,6 +132,14 @@ GA503QS, RTX 3080 Laptop 8 GB, debug build, 2026-12-20; [`docs/plans/logs/0170.m
 `4096`-row material slab and selects the 3D ghost in **`1.44 ms`**; stamping a `1.2 m` imported
 model plus `GpuWorld::sync` and 4 frames completes in **`96.76 ms`** (debug build).
 
+**Stamp write policy (`StampPolicy::IntoAir`, Plan 0084, ADR-0067; dev reference, AMD Ryzen 9
+5900HS, `99323bbc`, `cargo bench -p svet-world --bench stamp -- prefab64_mixed`, exclusive perf
+lock, 1-minute load `13.45 -> 12.15`, loaded: indicative, 2026-12-25;
+[`docs/plans/logs/0084.md`](../plans/logs/0084.md)):** `prefab64_mixed_into_air` median
+**`4.9335 ms`** (`[4.9110, 4.9599] ms`) against same-hold `prefab64_mixed` median **`5.7432 ms`**
+(`[5.4618, 6.0610] ms`) — **`-14.1%`**, meeting Plan 0084's `<= +15%` target (`IntoAir` skips
+non-air brick rows and masked overwrites).
+
 ## Replay throughput
 
 **Reading (dev reference, AMD Ryzen 9 5900HS, Plan
@@ -432,6 +440,11 @@ per prefab its stamps name an 8-byte id and its content (`12 + 2n` bytes for `n`
 stamped. A falling region re-sends its cells every tick it drops (129 bytes a tick for a
 9-cell slab, 131 as kind 5), and a fall that crushed anything adds one kind-6 pile entry at
 its end. All asserted in `crates/svet-world/tests/cpu/log.rs`.
+
+**Stamp policy and region (Plan 0084, ADR-0067):** wire kind `2` (`OP_STAMP`, whole prefab with
+`StampPolicy::Overwrite` and `region: None`) remains `34 B`; wire kind `11` (`OP_STAMP_POLICY`)
+is `35 B` without a `region` and `59 B` with a `region` (`WireError::NonCanonical` if
+`Overwrite + None`), asserted in `crates/svet-world/tests/cpu/log.rs`.
 
 ## Parameter range
 
