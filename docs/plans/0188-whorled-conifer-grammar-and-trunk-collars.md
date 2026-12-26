@@ -138,8 +138,8 @@ pub struct WoodDetail {
 ### Close triggers
 
 - **Public API changed:** `svet_world::grow::{conifer, ConiferSettings, PineScaffoldSettings, NeedlePads, PineTufts, Tips::Pads, Tips::Tufts, WoodDetail, rasterize_with}`
-- **Budget readings:** `docs/nfr.md` §7 (`build_classes`, `ruins::shared_layers`), §3 (grown-item table RAM, far live quads), §2 (`hit + far raster` RTX 3080)
-- **Tip check:** pending
-- **Outstanding `human` phases:** none (Phase 3 approved 2026-12-26; Phase 4 `dev` golden refresh + NFR readings queued post-window)
+- **Budget readings:** `docs/nfr.md` §2 (`Floor` `far+hit = 2.202 ms <= 3.0 ms`, `march GPU` p50 `8.111 ms`; `Rich` `far+hit = 2.185 ms`, `march GPU` p50 `9.151 ms`), §3 (`15.69 MB <= 25 MB` 80-item grown table, `241 MiB` far live, `364.33 MB` mirror), §7 (`ruins::shared_layers` `145.55 ms <= 150 ms` met; `build_classes(1, 4, true)` `1,291.66 ms` `< 1.5 s` NFR line met, disclosed above Plan 0188's `<= 1.0 s` target under `88 C / 3.88 GHz` thermal load)
+- **Tip check:** exit 0 at `3dd47606` (`main @ fabd4069` merged; lavapipe `--workspace --profile gate` `2,512/2,512` in `1,431.4 s`, `--sole --since main` `7/7` in `68.9 s`, `flythrough --features wasm --test component` `4/4`, workspace + `svet-script-wasm` + `--features wasm,profiler` `clippy`, `--workspace --doc`, `cargo fmt`, `cargo deny`, `ci-cheap.mjs` `22/22`)
+- **Outstanding `human` phases:** none (Phase 3 approved 2026-12-26)
 
 ## Followups
