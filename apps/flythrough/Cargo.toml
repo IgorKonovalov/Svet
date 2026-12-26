@@ -46,6 +46,8 @@ svet-app.workspace = true
 flythrough-logic = { path = "logic" }
 # `--castle`: the generated castle, its palette, sites and shots.
 castle = { path = "../castle" }
+# `--source beach`: the tropical atoll, coral lagoon and open ocean demo world.
+atoll = { path = "../atoll" }
 # `--source ruins`: the demo world's source, rows and shots.
 ruins = { path = "../ruins" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }

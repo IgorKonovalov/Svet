@@ -197,6 +197,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "atoll"
+version = "0.100.0"
+dependencies = [
+ "atoll",
+ "png",
+ "svet-assets",
+ "svet-world",
+ "terrain",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1157,6 +1168,7 @@ dependencies = [
 name = "flythrough"
 version = "0.100.0"
 dependencies = [
+ "atoll",
  "castle",
  "criterion",
  "env_logger",

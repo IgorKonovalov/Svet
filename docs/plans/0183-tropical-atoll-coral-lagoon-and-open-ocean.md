@@ -1,6 +1,6 @@
 # 0183: Tropical atoll, coral lagoon and open ocean
 
-> **Status:** approved 2026-12-21
+> **Status:** in-progress
 > **Created:** 2026-12-21
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0029, ADR-0091, ADR-0095, ADR-0101, ADR-0102, ADR-0110, ADR-0119, ADR-0136
@@ -102,7 +102,7 @@ pub struct BathymetryColumn {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | not started |
+| 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | done |
 | 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | not started |
 | 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | not started |
 | 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | not started |

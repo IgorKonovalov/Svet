@@ -127,6 +127,8 @@ pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
     let mut t = crate::materials::selection(args).compose(&file)?;
     if args.mode.is_ruins() {
         crate::materials::append_named(&mut t, &ruins::material_file(), ruins::ROW_NAMES);
+    } else if args.mode.is_beach() {
+        crate::materials::append_named(&mut t, &atoll::material_file(), atoll::ROW_NAMES);
     }
     Ok(t)
 }
@@ -334,6 +336,8 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
         outdoor_camera(args)
     } else if args.mode.is_ruins() {
         ruins_camera(args)
+    } else if args.mode.is_beach() {
+        crate::atoll::beach_camera(args)
     } else {
         Camera {
             position: spawn.0.map(|v| v as f32 + 0.5).into(),
@@ -583,6 +587,8 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
         outdoor_world(args)
     } else if args.mode.is_ruins() {
         ruins_world(args)
+    } else if args.mode.is_beach() {
+        crate::atoll::beach_world(args)
     } else {
         streamed_world(args)
     }
@@ -869,7 +875,7 @@ fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
 
 /// `cfg` with the far field's clip levels streamed around the eye under `--far-field`
 /// (`run::far::clip_residency`).
-fn far_config(args: &Args, mut cfg: StreamConfig) -> StreamConfig {
+pub(crate) fn far_config(args: &Args, mut cfg: StreamConfig) -> StreamConfig {
     if args.far_draw {
         cfg.residency.clip = Some(crate::run::far::clip_residency(args.profile));
     }
@@ -883,7 +889,7 @@ pub(crate) type Streamed = (World, Streamer, usize, svet_render::ImageHook);
 /// `streamer` with the live queue's listing and the mirror's slot images (`pack`, ADR-0056,
 /// under the default cap) on its workers (ADR-0017), from the first chunk on, and the
 /// workers started on the `spawn`'s chunks. Prints the packing's row.
-fn start_streaming(
+pub(crate) fn start_streaming(
     world: World,
     mut streamer: Streamer,
     workers: usize,

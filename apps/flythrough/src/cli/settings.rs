@@ -325,6 +325,7 @@ impl Args {
         base.mode = self.mode;
         base.shot = self.shot;
         base.ruins_shot = self.ruins_shot;
+        base.beach_shot = self.beach_shot;
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
         base.settle_source(false, false);
@@ -669,6 +670,7 @@ mod tests {
             match m {
                 crate::cli::RunMode::Showcase => crate::showcase::SHOTS.map(|s| s.name).to_vec(),
                 crate::cli::RunMode::Ruins => ruins::SHOT_NAMES.to_vec(),
+                crate::cli::RunMode::Beach => atoll::SHOT_NAMES.to_vec(),
                 _ => vec![],
             }
         };

@@ -14,6 +14,8 @@ pub enum RunMode {
     Outdoor,
     /// The streamed ruins demo world (the `ruins` crate).
     Ruins,
+    /// The streamed tropical atoll and open ocean demo world (the `atoll` crate).
+    Beach,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
 }
@@ -35,15 +37,22 @@ impl RunMode {
         self == RunMode::Ruins
     }
 
-    /// The world lies under an open sky: the outdoor hills and the ruins. A sky is set and the
-    /// exposure starts from the sun's unless a flag says otherwise.
-    pub(crate) fn open_sky(self) -> bool {
-        matches!(self, RunMode::Outdoor | RunMode::Ruins)
+    pub(crate) fn is_beach(self) -> bool {
+        self == RunMode::Beach
     }
 
-    /// The world streams around the camera: the cave, the outdoor hills and the ruins.
+    /// The world lies under an open sky: the outdoor hills, the ruins and the atoll beach. A sky is set and the
+    /// exposure starts from the sun's unless a flag says otherwise.
+    pub(crate) fn open_sky(self) -> bool {
+        matches!(self, RunMode::Outdoor | RunMode::Ruins | RunMode::Beach)
+    }
+
+    /// The world streams around the camera: the cave, the outdoor hills, the ruins and the atoll beach.
     pub(crate) fn streams(self) -> bool {
-        matches!(self, RunMode::Cave | RunMode::Outdoor | RunMode::Ruins)
+        matches!(
+            self,
+            RunMode::Cave | RunMode::Outdoor | RunMode::Ruins | RunMode::Beach
+        )
     }
 
     /// The `--source` value naming this world; `None` for a room.
@@ -54,6 +63,7 @@ impl RunMode {
             RunMode::Showcase => Some("showcase"),
             RunMode::Outdoor => Some("outdoor"),
             RunMode::Ruins => Some("ruins"),
+            RunMode::Beach => Some("beach"),
             RunMode::Room(_) => None,
         }
     }
