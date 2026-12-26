@@ -466,7 +466,7 @@ mod tests {
     use svet_physics::BodyKind;
 
     #[test]
-    fn prop_cycle_exposes_hud_labelled_crate_plank_and_boulder_densities() {
+    fn prop_cycle_exposes_hud_labeled_crate_plank_and_boulder_densities() {
         assert_eq!(PROP_COUNT, 3);
         assert_eq!(
             PROP_SPECS.map(|s| (s.hud_label, s.density_kg_m3)),

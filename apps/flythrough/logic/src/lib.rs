@@ -293,7 +293,7 @@ pub enum DigInput {
 
 impl DigInput {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(96);
+        let mut out = Vec::with_capacity(112);
         match *self {
             Self::Dig {
                 origin,
@@ -984,6 +984,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// `DropProp` encodes all 109 wire bytes within a single 112-byte allocation and round-trips.
+    #[test]
+    fn drop_prop_round_trips_in_109_bytes() {
+        let input = DigInput::DropProp {
+            origin: Fixed3([1024, -2048, 4096]),
+            dir: [181, -181, 0],
+            prefab: 0xdead_beef_cafe_babe,
+            rot_q30: [987_654_321, -123_456_789, 42, -7],
+            lin_vel: Fixed3([-16, 24, -64]),
+            ang_vel: [512, -1024, 256],
+        };
+        let mut bytes = input.encode();
+        assert_eq!(bytes.len(), 109);
+        assert_eq!(bytes.capacity(), 112);
+        assert_eq!(DigInput::decode(&bytes), Ok(input));
+        bytes.push(0);
+        assert_eq!(
+            DigInput::decode(&bytes),
+            Err(WireError::Trailing { at: 109 })
+        );
     }
 }
 
