@@ -50,15 +50,87 @@ fn froxel_column_open(p: vec3<f32>) -> bool {
     return top == COLUMN_NONE_I || p.z >= f32(top) + 1.0;
 }
 
+// Maximum opaque voxel z from mip 5 of `column_map` across `[p_min, p_max]` when the box lies
+// wholly inside the near mirror window, or `2147483647` when it straddles the window border.
+fn froxel_window_mip5_max(p_min: vec2<f32>, p_max: vec2<f32>) -> i32 {
+    let q_min = vec2<i32>(floor(p_min));
+    let q_max = vec2<i32>(floor(p_max));
+    let lo = params.window_min.xy * 64;
+    let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
+    if (any(q_min < lo) || any(q_max > hi)) {
+        return 2147483647;
+    }
+    let c_lo = vec2<i32>(q_min.x >> 6u, q_min.y >> 6u);
+    let c_hi = vec2<i32>(q_max.x >> 6u, q_max.y >> 6u);
+    let w = params.window_size.xy;
+    let m = window_min_mod().xy;
+    var mx = COLUMN_NONE_I;
+    for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
+        for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
+            let tile = wrap_rel2(vec2<i32>(cx, cy) - params.window_min.xy, m, w);
+            mx = max(mx, textureLoad(column_map, tile, 5).x);
+        }
+    }
+    return mx;
+}
+
+fn froxel_window_exit_t(w: vec3<f32>, d: vec3<f32>) -> f32 {
+    let bmin = vec3<f32>(params.window_min * 64);
+    let bmax = vec3<f32>((params.window_min + params.window_size) * 64);
+    let tx = select((bmin.x - w.x) / min(d.x, -1e-6), (bmax.x - w.x) / max(d.x, 1e-6), d.x >= 0.0);
+    let ty = select((bmin.y - w.y) / min(d.y, -1e-6), (bmax.y - w.y) / max(d.y, 1e-6), d.y >= 0.0);
+    let tz = (bmax.z - w.z) / max(d.z, 1e-6);
+    return max(min(tx, min(ty, tz)), 0.0);
+}
+
+// Exact mip-5 chunk-column ceiling test along `w + d * [0, t_exit]` (`d.z > 0`): returns `true`
+// only when `w.z + d.z * t_a >= mx + 2` holds on every 64-voxel segment inside the near window.
+fn froxel_sun_clears_window_mip5(w: vec3<f32>, d: vec3<f32>, t_exit: f32) -> bool {
+    if (t_exit <= 0.0) {
+        return true;
+    }
+    if (t_exit > 832.0) {
+        return false;
+    }
+    let lo = params.window_min.xy;
+    let sz = params.window_size.xy;
+    let hi = lo + sz - vec2<i32>(1);
+    let m = window_min_mod().xy;
+    var t_a = 0.0;
+    while (t_a < t_exit) {
+        let t_b = min(t_a + 64.0, t_exit);
+        let p0 = w.xy + d.xy * t_a;
+        let p1 = w.xy + d.xy * t_b;
+        let c_lo = clamp(vec2<i32>(floor(min(p0, p1))) >> vec2<u32>(6u), lo, hi);
+        let c_hi = clamp(vec2<i32>(floor(max(p0, p1))) >> vec2<u32>(6u), lo, hi);
+        let z_floor = w.z + d.z * t_a;
+        for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
+            for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
+                let tile = wrap_rel2(vec2<i32>(cx, cy) - lo, m, sz);
+                let mx = textureLoad(column_map, tile, 5).x;
+                if (mx != COLUMN_NONE_I && z_floor < f32(mx) + 2.0) {
+                    return false;
+                }
+            }
+        }
+        t_a = t_b;
+    }
+    return true;
+}
+
 // Whether world point `w` sits in outdoor air rather than inside a closed room or under a narrow
 // interior roof opening (e.g. a 1.6 m lantern oculus): `w` is above its own column and at least
 // 3 of its 4 cardinal 45-degree arms (`1.1 m` and `2.2 m`) clear surrounding roofs.
 fn froxel_point_outdoors(w: vec3<f32>, inv_vox_m: f32) -> bool {
+    let s2 = 2.2 * inv_vox_m;
+    let mx5 = froxel_window_mip5_max(w.xy - vec2<f32>(s2), w.xy + vec2<f32>(s2));
+    if (mx5 < 2147483647 && w.z >= f32(mx5) + 1.0) {
+        return true;
+    }
     if (!froxel_column_open(w)) {
         return false;
     }
     let s1 = 1.1 * inv_vox_m;
-    let s2 = 2.2 * inv_vox_m;
     var open = 0u;
     for (var i = 0u; i < 4u; i++) {
         let sgn = select(-1.0, 1.0, (i & 1u) == 0u);
@@ -77,28 +149,22 @@ fn froxel_point_outdoors(w: vec3<f32>, inv_vox_m: f32) -> bool {
 }
 
 // Terrain-hollow enclosure and hilltop drainage relief in physical metres (`vec2(enclosure_m,
-// drop_m)`): compares 8 compass taps at 16 m and 38 m in `column_map` / `level_columns` against
+// drop_m)`): compares 4 cardinal taps at `+-16 m` in `column_map` / `level_columns` against
 // `w.z` and the local ground column so cold-air valley fog pools in enclosed basins/canyons while
 // draining off convex exposed hilltops at equal altitude.
 fn froxel_hollow_relief_m(w: vec3<f32>, top_here: i32, vox_m: f32, inv_vox_m: f32) -> vec2<f32> {
     let r1 = 16.0 * inv_vox_m;
-    let r2 = 38.0 * inv_vox_m;
-    let d2 = 0.70710678 * r2;
-    let offs = array<vec2<f32>, 8>(
+    let offs = array<vec2<f32>, 4>(
         vec2<f32>(r1, 0.0),
         vec2<f32>(-r1, 0.0),
         vec2<f32>(0.0, r1),
         vec2<f32>(0.0, -r1),
-        vec2<f32>(d2, d2),
-        vec2<f32>(-d2, d2),
-        vec2<f32>(d2, -d2),
-        vec2<f32>(-d2, -d2),
     );
     let floor_z = select(w.z, f32(top_here), top_here != COLUMN_NONE_I);
     var rise_sum_m = 0.0;
     var drop_sum_m = 0.0;
     var valid_n = 0.0;
-    for (var i = 0; i < 8; i++) {
+    for (var i = 0; i < 4; i++) {
         let top = column_top_if_loaded(vec3<f32>(w.xy + offs[i], w.z));
         if (top != COLUMN_NONE_I) {
             let ridge_m = max((f32(top) + 1.0 - w.z) * vox_m, 0.0);
@@ -177,17 +243,15 @@ fn froxel_indoor_wisp(w_m: vec3<f32>, time_s: f32) -> f32 {
     return 0.15 + 2.10 * smoothstep(0.24, 0.76, wisp);
 }
 
-// Metric 12-tap column shadow check out to 1.22 km (~12,200 voxels at 0.10 m) along `d_sun`
-// past `p`, matching `sky_aerial.wgsl::far_sun_vis_column`.
+// Metric 8-tap column shadow check out to 1.22 km (~12,200 voxels at 0.10 m) along `d_sun`
+// past `p`.
 fn froxel_far_sun_vis(p: vec3<f32>, d_sun: vec3<f32>, inv_vox_m: f32) -> f32 {
     if (d_sun.z <= 0.0) {
         return 0.0;
     }
-    let dists_m = array<f32, 12>(
-        3.2, 8.0, 16.0, 30.0, 56.0, 96.0, 160.0, 260.0, 420.0, 650.0, 920.0, 1220.0,
-    );
+    let dists_m = array<f32, 8>(4.0, 14.0, 36.0, 80.0, 170.0, 350.0, 680.0, 1220.0);
     var vis = 1.0;
-    for (var i = 0; i < 12; i++) {
+    for (var i = 0; i < 8; i++) {
         let q = p + d_sun * (dists_m[i] * inv_vox_m);
         let top = column_top_if_loaded(q);
         if (top != COLUMN_NONE_I) {
@@ -537,7 +601,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                     ground_hug += 0.35 * exp(-agl_m / 5.0);
                 }
                 let undul = 0.86
-                    + 0.28 * froxel_fbm3((w_center_m - vec3<f32>(0.05, 0.03, 0.0) * time_s) / 9.5);
+                    + 0.28 * froxel_noise3((w_center_m - vec3<f32>(0.05, 0.03, 0.0) * time_s) / 9.5);
                 let valley_mul = mix(
                     1.0,
                     (0.78 * drain + 1.65 * hollow_t) * ground_hug * undul,
@@ -644,8 +708,17 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         var li_color = vec3<f32>(0.0);
         var dist_vox = 0.0;
 
+        var sun_exit_w = w;
         if (is_sun) {
-            need_walk = in_win;
+            if (in_win) {
+                let t_exit = froxel_window_exit_t(w, ray_dir);
+                if (outdoors && froxel_sun_clears_window_mip5(w, ray_dir, t_exit)) {
+                    sun_exit_w = w + ray_dir * t_exit;
+                    need_walk = false;
+                } else {
+                    need_walk = true;
+                }
+            }
         } else {
             if (li_idx >= MAX_LIGHTS) {
                 break;
@@ -717,7 +790,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                     vis = vec3<f32>(far_v);
                 }
             } else {
-                let far_v = froxel_far_sun_vis(w, ray_dir, inv_vox_m);
+                let far_v = froxel_far_sun_vis(sun_exit_w, ray_dir, inv_vox_m);
                 if (far_v <= 0.0) {
                     continue;
                 }

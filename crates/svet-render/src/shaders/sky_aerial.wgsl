@@ -115,57 +115,89 @@ fn lift_aerial_ground(w_in: vec3<f32>) -> vec3<f32> {
     return w;
 }
 
-// 16-rooks tent-filtered sub-cell multi-sample of `(outdoors, far_sun_vis_column)` across cell
-// `gid_xy`'s 2.3-texel bilinear reconstruction footprint and depth interval `[s0, s1]` km,
-// placing 16 distinct X strata, 16 distinct Y strata and 16 depth strata so vertical and
-// horizontal canyon cliff shadow edges never hop across 32x32 blocks under camera rotation.
+// Computes the maximum hit distance in km across cell `gid_xy`'s 2.3-texel bilinear footprint
+// once per cell outside the 32-slice depth loop.
+fn aerial_cell_max_hit_km(gid_xy: vec2<u32>) -> f32 {
+    let inv_n = 1.0 / f32(AERIAL_XY);
+    let vox_km = max(sky.voxel_size, 1e-4) * 0.001;
+    let size_f = vec2<f32>(params.size);
+    let max_px = max(vec2<i32>(params.size) - vec2<i32>(1), vec2<i32>(0));
+    let base_xy = vec2<f32>(gid_xy);
+    let n_sub = select(0u, 16u, sky.voxel_size > 0.0);
+    var max_km = 0.0;
+    var p_idx = 0u;
+    while (p_idx < n_sub) {
+        let ix = p_idx & 3u;
+        let iy = p_idx >> 2u;
+        p_idx += 1u;
+        let rx = (f32(ix * 4u + iy) + 0.5) * (1.0 / 16.0);
+        let ry = (f32(iy * 4u + (ix ^ 2u)) + 0.5) * (1.0 / 16.0);
+        let uv = clamp(
+            (base_xy + vec2<f32>(0.5 + (rx - 0.5) * 2.3, 0.5 + (ry - 0.5) * 2.3)) * inv_n,
+            vec2<f32>(0.0),
+            vec2<f32>(1.0),
+        );
+        let hit_px = clamp(vec2<i32>(uv * size_f), vec2<i32>(0), max_px);
+        let hw = textureLoad(aerial_hit_pos, hit_px, 0).w;
+        max_km = max(max_km, select(AERIAL_DEPTH_KM, hw * vox_km, hw < BIG));
+    }
+    return max_km;
+}
+
+// Tent-filtered sub-cell multi-sample of `(outdoors, far_sun_vis_column)` across cell `gid_xy`'s
+// 2.3-texel bilinear footprint and depth interval `[s0, s1]` km: full 16-rooks across
+// `[31.25 m, 1.15 km]` where canyon cliff edges and 30..150 m walls sit, 4-rooks across
+// `[1.15 km, 2.60 km]`, and 1 center tap beyond `2.60 km` past the far-field column window.
 fn aerial_cell_vis(
     eye: vec3<f32>,
+    center_d: vec3<f32>,
     gid_xy: vec2<u32>,
     slice_k: u32,
     s0: f32,
     s1: f32,
     d_sun: vec3<f32>,
     need_sun: bool,
+    cell_max_hit_km: f32,
 ) -> vec2<f32> {
     let inv_n = 1.0 / f32(AERIAL_XY);
     let inv_vox = 1000.0 / max(sky.voxel_size, 1e-4);
     let vox_km = max(sky.voxel_size, 1e-4) * 0.001;
+    if (s0 >= 2.60) {
+        let w_far = eye + center_d * (0.5 * (s0 + s1) * inv_vox);
+        if (!aerial_point_outdoors(w_far)) {
+            return vec2<f32>(0.0);
+        }
+        let sv = select(0.0, far_sun_vis_column(w_far, d_sun), need_sun);
+        return vec2<f32>(1.0, sv);
+    }
     let size_f = vec2<f32>(params.size);
     let max_px = max(vec2<i32>(params.size) - vec2<i32>(1), vec2<i32>(0));
     let base_xy = vec2<f32>(gid_xy);
-    let n_sub = select(0u, 16u, sky.voxel_size > 0.0);
+    let want_16 = need_sun && s1 > FROXEL_FAR_KM && s0 < 1.15;
+    let raw_n = select(4u, 16u, want_16);
+    let n_sub = select(0u, raw_n, sky.voxel_size > 0.0);
     let use_hit_clamp = need_sun && s1 > FROXEL_FAR_KM;
-    var cell_max_hit_km = AERIAL_DEPTH_KM;
-    if (use_hit_clamp) {
-        cell_max_hit_km = 0.0;
-        var p_idx = 0u;
-        while (p_idx < n_sub) {
-            let ix = p_idx & 3u;
-            let iy = p_idx >> 2u;
-            p_idx += 1u;
-            let rx = (f32(ix * 4u + iy) + 0.5) * (1.0 / 16.0);
-            let ry = (f32(iy * 4u + (ix ^ 2u)) + 0.5) * (1.0 / 16.0);
-            let uv = clamp(
-                (base_xy + vec2<f32>(0.5 + (rx - 0.5) * 2.3, 0.5 + (ry - 0.5) * 2.3)) * inv_n,
-                vec2<f32>(0.0),
-                vec2<f32>(1.0),
-            );
-            let hit_px = clamp(vec2<i32>(uv * size_f), vec2<i32>(0), max_px);
-            let hw = textureLoad(aerial_hit_pos, hit_px, 0).w;
-            cell_max_hit_km = max(cell_max_hit_km, select(AERIAL_DEPTH_KM, hw * vox_km, hw < BIG));
-        }
-    }
     var out_sum = 0.0;
     var sun_sum = 0.0;
     var w_sum = 0.0;
     var idx = 0u;
     while (idx < n_sub) {
-        let ix = idx & 3u;
-        let iy = idx >> 2u;
+        var rx = 0.5;
+        var ry = 0.5;
+        var ix = 0u;
+        var iy = 0u;
+        if (raw_n == 16u) {
+            ix = idx & 3u;
+            iy = idx >> 2u;
+            rx = (f32(ix * 4u + iy) + 0.5) * (1.0 / 16.0);
+            ry = (f32(iy * 4u + (ix ^ 2u)) + 0.5) * (1.0 / 16.0);
+        } else {
+            ix = idx & 1u;
+            iy = idx >> 1u;
+            rx = (f32(ix * 2u + iy) + 0.5) * 0.25;
+            ry = (f32(iy * 2u + (ix ^ 1u)) + 0.5) * 0.25;
+        }
         idx += 1u;
-        let rx = (f32(ix * 4u + iy) + 0.5) * (1.0 / 16.0);
-        let ry = (f32(iy * 4u + (ix ^ 2u)) + 0.5) * (1.0 / 16.0);
         let ox = (rx - 0.5) * 2.3;
         let oy = (ry - 0.5) * 2.3;
         let wt = max(1.15 - abs(ox), 0.05) * max(1.15 - abs(oy), 0.05);
@@ -266,6 +298,7 @@ fn aerial_step(
     s0: f32,
     s1: f32,
     include_near_direct: bool,
+    cell_max_hit_km: f32,
 ) {
     let dt = s1 - s0;
     if (dt <= 0.0) {
@@ -308,7 +341,7 @@ fn aerial_step(
         direct_vis = aerial_sun_vis(w, sky.key_dir) * direct_share;
     } else {
         let need_sun = has_key && (direct_share > 0.0 || (sky.mist.x > 0.0 && far_share > 0.0));
-        let cv = aerial_cell_vis(eye, gid_xy, slice_k, s0, s1, sky.key_dir, need_sun);
+        let cv = aerial_cell_vis(eye, d, gid_xy, slice_k, s0, s1, sky.key_dir, need_sun, cell_max_hit_km);
         outdoors = cv.x;
         if ((sky.flags & SKY_KEY) == 0u) {
             direct_vis = vec3<f32>(direct_share * outdoors);
@@ -377,12 +410,13 @@ fn sky_aerial(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     let eye = params.views[0].origin;
     let d = aerial_dir((vec2<f32>(gid.xy) + 0.5) / f32(AERIAL_XY));
+    let cell_max_hit_km = aerial_cell_max_hit_km(gid.xy);
     var acc = AerialSum(vec3<f32>(0.0), vec3<f32>(1.0));
     var s0 = 0.0;
     for (var k = 1u; k <= AERIAL_XY; k++) {
         let x = f32(k) / f32(AERIAL_XY);
         let s1 = AERIAL_DEPTH_KM * x * x;
-        aerial_step(&acc, eye, gid.xy, k, aerial_r(), d, s0, s1, false);
+        aerial_step(&acc, eye, gid.xy, k, aerial_r(), d, s0, s1, false, cell_max_hit_km);
         s0 = s1;
         textureStore(aerial_out, vec2<i32>(gid.xy + vec2<u32>((k - 1u) * AERIAL_XY, 0u)), aerial_texel(acc));
     }
@@ -401,7 +435,7 @@ fn sky_aerial_brute(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var k = 1u; k <= 64u; k++) {
         let x = f32(k) / 64.0;
         let s1 = t_km * x * x;
-        aerial_step(&acc, ray.o, vec2<u32>(0u), k, aerial_r(), ray.d, s0, s1, true);
+        aerial_step(&acc, ray.o, vec2<u32>(0u), k, aerial_r(), ray.d, s0, s1, true, 0.0);
         s0 = s1;
     }
     textureStore(aerial_out, vec2<i32>(gid.xy), aerial_texel(acc));
