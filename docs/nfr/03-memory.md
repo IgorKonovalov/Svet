@@ -837,3 +837,20 @@ Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scene
     measured delta (`30.38 MiB` 3D + `162.0 KiB` depth + `3 KiB` uniform; `frame targets`
     `590,905,748 B` castle/forest, `607,494,548 B` wet ruins, `588,967,012 B` cave).
 - All tiers stay well within §3's `1.5 GB` misc VRAM ceiling (`38.2–40.5%`).
+
+## Interior material anatomy in trees and masonry ([Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
+
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+exclusive perf lock, base merge `95c5cf90` + Phase 4 `ragged.rs`; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
+
+- **80-item grown flora table (`build_classes(1, 4, true)`, concentric bark/sapwood/heartwood bit-plane `Prefab`s):**
+  **`15,728,940 B` (`15.00 MB`)** prefabs + **`3,926,676 B` (`3.74 MB`)** far copies =
+  **`18.75 MB` total** (`<= 25 MB` bar **met**; `+3.06 MB` over Plan 0188's `15.69 MB` single-wood
+  table).
+- **27-item `ruins::shared_layers` canyon flora table:** **`87,876 B` (`0.08 MB`)** prefab RAM
+  (`+8,256 B` over Plan 0188's `79,620 B`).
+- **`--source outdoor --castle --castle-shot skyline --far-field on` (`1280x720` Floor, `--settle-far`, warm shader cache, default `3,489,449,536 B` mirror budget):**
+  - Bit-plane castle prefabs (`139` models, `30,545,884` voxels with ashlar/rubble-core/timber-joist layering): **`16,667,092 B` (`15.90 MiB`**, vs `609.59 MB` dense).
+  - Process peak RSS: **`2,343,841,792 B` (`2,235.3 MiB` / `2.18 GiB <= 4.0 GB`**, **met**; below Plan 0160's `2,412 MiB` pre-bit-plane reading).
+  - Settled VRAM (`44,473/44,473` far chunks): `mirror` live **`344.83 MB`** (`<= 3.0 GB`, `763,894` full bricks, `pressure 0.548`), `far levels` live **`229 MiB`** (`<= 0.72 GB`), `frame targets` **`430.98 MB`** (`1280x720` Floor).
+  - Bare `--trees none` run (cold `light (arms)` compile): `mirror` live **`322.50 MB`** (`703,487` full bricks), `far levels` live **`186 MiB`**, peak RSS `3,113,431,040 B` (`2.90 GiB`, cold shader-compile peak).

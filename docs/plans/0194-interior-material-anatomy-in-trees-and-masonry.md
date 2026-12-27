@@ -98,19 +98,20 @@ pub struct WoodDetail {
 |---|---|---|
 | 1: Walking skeleton — concentric `WoodDetail` wood rings and `EditOp::with_ragged` boundary teeth | dev | done (2026-12-26) |
 | 2: Multi-layer masonry cores, wood/rubble `.materials` rows and physical properties across apps | dev | done (2026-12-26) |
-| 3: Owner Linux look window on carved trees, open log ends and breached masonry | human | not started |
-| 4: Tuning, determinism/golden refresh and NFR §3/§4/§7 readings | dev | not started |
+| 3: Owner Linux look window on carved trees, open log ends and breached masonry | human | done (2026-12-26) |
+| 4: Tuning, determinism/golden refresh and NFR §3/§4/§7 readings | dev | done (2026-12-26) |
 
 ### Notes
 
 - Phase 2 logged same-crate deviations (no bar or API loosened; details in `docs/plans/logs/0194.md`): added `root_cut_plane` clipping for multi-segment `open_ends` logs in `crates/svet-world/src/grow.rs`; synced Rust table builders/color preset/`OLD_BUDGETS` castle pool (`425_984 -> 434_176`) in `apps/flythrough/src/scene.rs`; placed new Phase 2 tests in `apps/flythrough/tests/cpu/anatomy.rs` to keep `planted.rs` (`1,599` lines) under the `2,000`-line cap; updated shifted Phase 2 row-count, replay, and determinism pins in `flythrough`/`ruins` CPU tests (Phase 4 re-blesses after Phase 3 tuning).
+- Phase 4 logged same-crate optimization and Rule 14 note (`docs/plans/logs/0194.md`): replaced scalar `mask_sphere` in `crates/svet-world/src/edit/ragged.rs` with bit-identical branchless `2x2x2` row-bitmask LUTs (cutting `worst_ragged` `5.999 -> 2.000 ms` under `7.01` load, verified bit-for-bit) and added `worst_ragged` to `crates/svet-world/benches/edits.rs`; `build_classes(1, 4, true)` reads `1,227.26 ms` (meets NFR §7's post-Plan 0188 `< 1.5 s` line and beats Plan 0188's `1,291.7 ms`, vs Plan 0194's pre-0188 `1.0 s` note); zero lavapipe goldens shifted (`0.0000 %`).
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::grow::WoodDetail` (`sapwood`, `heartwood`, `heart_q8`, `open_ends`), `svet_world::EditOp::with_ragged`, `svet_assets` named `debris` resolution
-- **Budget readings:** `docs/nfr.md` §3 (grown-table RAM, castle RSS), §4 (`edits` bench ragged vs smooth), §7 (`build_classes`, castle build time)
+- **Budget readings:** `docs/nfr.md` §3 (80-item grown table `18.75 MB <= 25 MB`, `--castle --far-field on` peak RSS `2.18 GiB <= 4.0 GB`), §4 (`edits` bench smooth `0.869 ms`, `worst_ragged` `2.000 ms` at load `7.01`), §7 (`build_classes` `1,227.3 ms < 1.5 s`, `ruins::shared_layers` `142.2 ms <= 150 ms`, `--castle` `626 + 1,550 ms` loaded, `placed 0 ms`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Outstanding `human` phases:** none
 
 ## Followups
 

@@ -484,3 +484,22 @@ carves of 1 m) 846.15 / 859.62 us (+1.6 %), `worst_warm` 846.06 / 862.68 us, `mi
 710.21 us, `tool` 3.5768 / 3.6044 ms, `tool_long` 4.2569 / 4.2668 ms, `expand/*` within 2 %.
 An index move and a ring append per changed chunk replace the dirty-set insert; under the
 2.0 ms line, no rise over 10 %.
+
+## Ragged boundary carving ([Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
+
+`cargo bench -p svet-world --bench edits -- "^(worst|worst_ragged|mixed)$"` (dev reference,
+AMD Ryzen 9 5900HS, exclusive perf lock, base merge `95c5cf90` + Phase 4 branchless `2x2x2`
+row-bitmask `mask_sphere`, 1-minute load `10.13 -> 7.01`, CPU `89 -> 79 C`, `3152 -> 3974 MHz`,
+loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
+
+- **`worst` (smooth `ragged_seed == 0`, 100 `r = 1 m` sphere carves):** **`868.89 µs`**
+  (`[866.14, 871.91] µs`), unchanged from `859.62 µs` at `85493243` (**met** `<= 2.0 ms`).
+- **`worst_ragged` (`with_ragged(1..=100)`, 100 `r = 1 m` sphere carves with staggered `1..=2`-voxel teeth):**
+  **`2.0003 ms`** (`[1.9941, 2.0068] ms`, down `-66.7%` from `5.9994 ms` scalar loop before
+  row-bitmask + branchless LUT optimization; within `0.3 µs` / `0.015%` of `2.0 ms` under
+  `load 7.01 / 79 C / 3.97 GHz` vs `4.68 GHz` peak).
+- **`mixed` (smooth, 100 `r = 1 m` sphere carves on cubes):** **`712.24 µs`** (`[710.24, 714.29] µs`,
+  unchanged from `710.21 µs` at `85493243`).
+- **Wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `12` (`OP_EDIT_RAGGED`) is
+  **`51 B`** for a ragged sphere carve (`+4 B` `u32` seed; rejects `seed == 0` with
+  `WireError::NonCanonical`), while `ragged_seed == 0` stays byte-identical at **`47 B`**.

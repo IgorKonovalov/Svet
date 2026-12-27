@@ -79,6 +79,14 @@ fn sphere_ops() -> Vec<EditOp> {
         .collect()
 }
 
+fn ragged_sphere_ops() -> Vec<EditOp> {
+    sphere_ops()
+        .into_iter()
+        .enumerate()
+        .map(|(i, op)| op.with_ragged(i as u32 + 1))
+        .collect()
+}
+
 /// Capsules of radius 5 voxels whose segment is 30 voxels long (to within one fixed unit),
 /// centred on seeded voxels, along seeded non-zero integer directions.
 fn tool_ops() -> Vec<EditOp> {
@@ -239,11 +247,11 @@ fn clock_ns() -> f64 {
     clippy::disallowed_methods,
     reason = "the bench's stage timer; feature edit-stages only"
 )]
-fn stages(c: &mut Criterion, ops: &[EditOp]) {
+fn stages(c: &mut Criterion, label: &str, ops: &[EditOp]) {
     let clock = clock_ns();
     let mut sum = EditStages::default();
     let mut runs = 0u64;
-    c.bench_function("stages", |b| {
+    c.bench_function(label, |b| {
         b.iter_custom(|iters| {
             let mut total = std::time::Duration::ZERO;
             for _ in 0..iters {
@@ -264,7 +272,7 @@ fn stages(c: &mut Criterion, ops: &[EditOp]) {
     }
     let per = |ns: u64| ns as f64 / runs as f64 / 1000.0;
     let (mut raw, mut net) = (0.0, 0.0);
-    println!("stages per 100 ops over {runs} runs; one clock read {clock:.1} ns");
+    println!("{label}: stages per 100 ops over {runs} runs; one clock read {clock:.1} ns");
     println!(
         "{:>10} {:>10} {:>10} {:>10}",
         "stage", "raw us", "net us", "stamps"
@@ -282,10 +290,15 @@ fn stages(c: &mut Criterion, ops: &[EditOp]) {
 
 fn edits(c: &mut Criterion) {
     let spheres = sphere_ops();
+    let ragged_spheres = ragged_sphere_ops();
     let tools = tool_ops();
     #[cfg(feature = "edit-stages")]
-    stages(c, &spheres);
+    {
+        stages(c, "stages", &spheres);
+        stages(c, "stages_ragged", &ragged_spheres);
+    }
     run(c, "worst", solid_world, &spheres);
+    run(c, "worst_ragged", solid_world, &ragged_spheres);
     run(c, "worst_warm", solid_world_warm, &spheres);
     run(c, "mixed", mixed_world, &spheres);
     run(c, "tool", solid_world, &tools);

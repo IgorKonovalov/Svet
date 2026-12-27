@@ -84,7 +84,7 @@ Plan 0069). **Rich profile's 16.6 ms split** on RTX 3080 Laptop (1080p, FSR 2 at
 | | Budget | Standing |
 |---|---|---|
 | World in VRAM (near ~100 m + LOD; plus **0.72 GB** far-field clipmap) | 3 GB + 0.72 GB | **met**: settled `mirror` live **267.2 MB** ruins `lake`, **351.6 MB** castle `nave` (`fdafa4f8`), **364.3 MB** outdoor `08:00` (`145ce1bf`, Plan 0188; `354.8 MB` pre-0188), **467.5–484.2 MB** `5 cm` `notre-dame` `r_full = 32` (`137,065` full chunks, `f8e04275`), **503.0 MB** cave (`5216b71c`). Far field (`Rg32Uint` `level_store`, `69.0 M` quad pool): reserved **654.4–656.0 MB <= 0.72 GB** (`654.7 MB` / `0.61 GiB` `mountains --shot lake`, `c8d2fc89`, `39.27 M` live / `42.99 M` pooled of `69.0 M` quads, `refused [0,0,0]`; `654.5 MB` `notre-dame`); `far levels` live **104–107 MiB** `notre-dame` (`f8e04275`), **215 MiB** castle (`fdafa4f8`), **241 MiB** outdoor `08:00` (`145ce1bf`, Plan 0188; `223 MiB` pre-0188), **252–260 MiB** ruins (`980dc187`), **308–309 MiB** forest `sizes`, **566 MiB** `biomes` (`d5c6971b`) |
-| World in RAM (resident chunks, edit persistence, shared prefabs) | 4 GB | **met**: resident chunks 0.44 GB, process peak 0.97–1.01 GB (`8440aa9`); hills with 454 MiB `Keep` peak 2.57 GB (`3660be52`); shared `Turned` castle `--far-field on` peak RSS **2.29–2.41 GiB** (`< 2 MiB` for 1 000 rotated placements, `a5704060`); 80-item bit-plane flora table **`15.69 MB`** (`12.55 MB` prefab + `3.14 MB` far, `145ce1bf`, Plan 0188, `<= 25 MB`; `8.98 MB` at `13f92267` vs `90.08 MB` pre-`0191`); `5 cm` `notre-dame` `r_full = 32` (`137,065` full chunks) `World` ladder **1.21–1.22 GB** (`1.96–2.06 GB` `cpu bytes`) & warm Floor RSS **3.09 GB** (`f8e04275`; full-ball `12,596`-chunk `BakeQueue` settled drain raises process RSS to `6.81–8.29 GB`, tracked in `docs/backlog/performance-and-frame.md`); 1 800-frame flight peak RSS 3.84 GB ruins (`e04bee86`) |
+| World in RAM (resident chunks, edit persistence, shared prefabs) | 4 GB | **met**: resident chunks 0.44 GB, process peak 0.97–1.01 GB (`8440aa9`); hills with 454 MiB `Keep` peak 2.57 GB (`3660be52`); shared `Turned` castle `--far-field on` peak RSS **2.18 GiB** (`2,235.3 MiB`, `16.67 MB` bit-plane prefabs, Plan 0194; `2.29–2.41 GiB` pre-`0191` at `a5704060`, `< 2 MiB` for 1 000 rotated placements); 80-item bit-plane flora table **`18.75 MB`** (`15.00 MB` prefab + `3.74 MB` far, concentric wood rings, Plan 0194, `<= 25 MB`; `15.69 MB` at `145ce1bf` Plan 0188, `8.98 MB` at `13f92267` vs `90.08 MB` pre-`0191`); `5 cm` `notre-dame` `r_full = 32` (`137,065` full chunks) `World` ladder **1.21–1.22 GB** (`1.96–2.06 GB` `cpu bytes`) & warm Floor RSS **3.09 GB** (`f8e04275`; full-ball `12,596`-chunk `BakeQueue` settled drain raises process RSS to `6.81–8.29 GB`, tracked in `docs/backlog/performance-and-frame.md`); 1 800-frame flight peak RSS 3.84 GB ruins (`e04bee86`) |
 | Everything else in VRAM (targets, history, entities, upscaler, LUTs) | 1.5 GB | **met**: `frame targets` **573.1 MB** Floor / **590.9 MB** Rich outdoor/castle (`38.2–39.4%`), **589.7 MB** Floor / **607.5 MB** Rich wet ruins `lake` (`39.3–40.5%`), **571.2 MB** Floor / **589.0 MB** Rich cave (`c2b49862`, Plan 0180 lazy 3D froxel targets: **+0 B** `Off`, **+13.57 MiB** / `+14.23 MB` Floor `Medium` `128x72x64`, **+30.54 MiB** / `+32.02 MB` Rich `High` `192x108x64`, minus `-0.52..1.04 MB` retired `SkyLuts::shaft`; `+4.15 MB` `Targets::spec` `497c8bc6`, `-0.52 MB` `sun_half` `dc676432`). Includes sparse `EntityMirror` **33.85 MB** (`87611731`; `+0 B` part scale `ef90746a`, `+28.6 KiB` spider variants `ec88822b`), lazy liquid targets **+0 B** dry / **+16.59 MB** Floor (`c168c63d`), active night stars **+0.17 MB** (`Plan 0037`), baked store 11.0–13.6 MB (`f2a4086d`), column map 10.7 MB, and `4096`-row material slab **256 KiB** (`2013c007`) |
 
 `Profile::Portable` reserves `~1.26 GiB` total VRAM (`0.50 GiB` near mirror + `~385 MiB` targets +
@@ -99,8 +99,9 @@ cap, `103e6715`), grown prefab tables (**`8.98 MB`** 80-item `sizes`/`biomes` at
 Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
 
 - **Cost:** 100 radius-1 m sphere carves (4169 voxels each) in <= 2.0 ms CPU on dev reference,
-  counts and change feed included: **met** **0.86 ms** (`85493243`; `cargo bench -p svet-world
-  --bench edits`). Upload (~6.4 MB) fits in §2's streaming line.
+  counts and change feed included: **met** smooth **0.869 ms** (`859.62 µs` at `85493243`;
+  `868.89 µs` + ragged `with_ragged` **2.000 ms** `[1.994, 2.007] ms` at `load 7.01 / 79 C`,
+  Plan 0194; `cargo bench -p svet-world --bench edits`). Upload (~6.4 MB) fits in §2's streaming line.
 - **Results:** synchronous with the edit, per material, exact.
 - **Edit light (ADR-0083, bake thread on):** wait on dig frame <= lockstep bake call: **met**
   (**12.87 / 13.61 ms** `less rest` p50 vs **21.37 / 18.35 ms** lockstep, rings 1+2 **241 /
@@ -118,10 +119,10 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
 - **Collapse cost:** `find_unsupported` after r=10 carve < 1 ms (**met** 337–395 µs); 9-cell slab
   drop < 100 µs (**met** 78–82 µs); removal with rubble < 200 µs (**met** 154–160 µs); 4096-cell
   cube drop < 20 ms (**met** 7.4–8.7 ms, `7e42bbf`; `cargo bench -p svet-world --bench collapse`).
-- **Logs & replay:** wire sizes (47 B sphere carve, 34 B kind-2 stamp, 35 B / 59 B kind-11
-  policy/region stamp, `21 + 12n` B drop) pinned by `crates/svet-world/tests/cpu/log.rs`
-  (`60,062 B` `Prefab` table entry per baked 14-part `dead` spider, `be2e9ad3`, Plan 0192);
-  10 000-carve replay 61 ms (`8dad5ca`).
+- **Logs & replay:** wire sizes (47 B smooth / 51 B kind-12 ragged sphere carve, 34 B kind-2
+  stamp, 35 B / 59 B kind-11 policy/region stamp, `21 + 12n` B drop) pinned by
+  `crates/svet-world/tests/cpu/log.rs` (`60,062 B` `Prefab` table entry per baked 14-part `dead`
+  spider, `be2e9ad3`, Plan 0192); 10 000-carve replay 61 ms (`8dad5ca`).
 - **Tick overhead:** 100 inputs through server tick + shared-client poll <= 100 µs over direct
   ops: **met** 63–70 µs (`8dad5ca`; `cargo bench -p svet-net --bench tick`).
 - **Component boundary:** host call <= 2 µs over native (**met** 1.56 µs); `Bench` tick < 2x
@@ -195,11 +196,11 @@ Full readings, gate-wall history and soak logs:
   Laptop Floor 1080p, 8 workers, uncapped), both bars are **met**: `outdoor` coarsest **0.44 s** /
   all in-view **2.96 s**, `ruins` coarsest **2.82 s <= 3 s** / all in-view **18.66 s <= 25 s** (`0`
   deferred, `0` refused quads across double jumps).
-- **Content tables & `--castle` startup (Plans 0150, 0159, 0160, 0185, 0188, 0037):** 80-item `--woods
-  sizes` builds in **1 291.7 ms** on 4 threads at `88 C / 3.88 GHz` (`145ce1bf`, Plan 0188, **met** `< 1.5 s`,
-  `1 267.1–1 340.4 ms`; `678.1 ms` pre-0188 `d5c6971b`); 27-item `ruins::shared_layers` in
-  **145.55 ms** (`145ce1bf`, **met** `<= 150 ms`, `145.14–148.76 ms` at `88 C / 3.88 GHz`; `146.17 ms` `980dc187`); default `--castle`
-  generates/maps in **1 535 ms** (`d20568ba`) and places in **0 ms** via shared `Turned` prefabs,
+- **Content tables & `--castle` startup (Plans 0150, 0159, 0160, 0185, 0188, 0194, 0037):** 80-item `--woods
+  sizes` builds in **1 227.3 ms** on 4 threads at `79–87 C / 3.21–3.82 GHz` (Plan 0194, **met** `< 1.5 s`,
+  `1 225.6–1 239.9 ms`; `1 291.7 ms` at `145ce1bf` Plan 0188, `678.1 ms` pre-0188 `d5c6971b`); 27-item `ruins::shared_layers` in
+  **142.17 ms** (Plan 0194, **met** `<= 150 ms`, `141.61–150.16 ms`; `145.55 ms` `145ce1bf`); default `--castle`
+  generates/maps in **1 535 ms** (`d20568ba`; `626 + 1 550 ms` loaded at `13.50 / 3.27 GHz` with rubble-core layering, Plan 0194) and places in **0 ms** via shared `Turned` prefabs,
   keeping `--castle --far-field on` `--settle-far` at **1.29x <= 1.5x** bare hills (`a5704060`);
   `StarCatalog::earth()` (`9,096` stars) bins in **1.218 ms** (`Plan 0037`, **met** `< 3 ms`).
 - **Loading screen (ADR-0059):** pass < 0.3 ms GPU **met** (0.079 ms); streamed-world overhead
