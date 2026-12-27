@@ -156,7 +156,7 @@ indicative, commit `13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-min load `7.62 -> 4.30`
-loaded: indicative, Plan 0195 Phase 5; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
+loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
 
 - `step_64_active_colliding` (`64` active colliding `8^3` bodies, non-fracturing): median
   **`1.3443 ms`** (`[1.3430, 1.3458] ms`, **met** `<= 1.50 ms`; **`1.2890 ms`** `[1.2860, 1.2922] ms`

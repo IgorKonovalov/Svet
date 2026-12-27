@@ -508,7 +508,7 @@ loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-minute load `7.62 -> 4.30`
-loaded: indicative, Plan 0195 Phase 5; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
+loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
 
 - **`Op::CarveBody` wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `13`
   (`OP_CARVE_BODY`) encodes a sphere body carve in **`42 B`** (**met** `<= 56 B`).

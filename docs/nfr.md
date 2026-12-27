@@ -125,9 +125,9 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
   entry per baked 14-part `dead` spider, `be2e9ad3`, Plan 0192); 10 000-carve replay 61 ms
   (`8dad5ca`).
 - **Off-grid body carve & raycast (ADR-0137, Plan 0195):** single rotated `16^3` `Op::CarveBody`
-  split `< 150 µs` (**met** **146.87 µs** on Ryzen 9 5900HS, exclusive perf lock, loaded:
-  indicative); `BodyWorld::raycast` over `128` sleeping `Prop`s `< 15 µs` (**met** **2.35 µs**;
-  `cargo bench -p svet-physics --bench step`).
+  split `< 150 µs` (**met** **146.87 µs** on Ryzen 9 5900HS, `4432261d6`, exclusive perf lock,
+  loaded: indicative); `BodyWorld::raycast` over `128` sleeping `Prop`s `< 15 µs` (**met**
+  **2.35 µs**; `cargo bench -p svet-physics --bench step`).
 - **Tick overhead:** 100 inputs through server tick + shared-client poll <= 100 µs over direct
   ops: **met** 63–70 µs (`8dad5ca`; `cargo bench -p svet-net --bench tick`).
 - **Component boundary:** host call <= 2 µs over native (**met** 1.56 µs); `Bench` tick < 2x
@@ -245,10 +245,10 @@ history: [`docs/nfr/08-collision-and-coarse-grids.md`](nfr/08-collision-and-coar
 | Coarse grid update after r=1 m carve | 50 µs | **met** 13.5 µs (`b94622a`); 12.2–14.9 on server (`a9014d0`) | `cargo bench -p svet-world --bench coarse` |
 | Walkable update after same carve | 20 µs | **met** 8.1 µs (`b94622a`) | same bench |
 | Coarse grid RAM | 4 B/brick, 2048 B/chunk | **met** 6 553 600 B at level (`fe50d6d`) | `world_budget --chunks` |
-| Rigid-body step, 64 active colliding | 1.5 ms (proposal) | **met** **1.245 ms** (`3ae7c778`, Plan 0172; `1.344 ms` loaded at Plan 0195 Phase 5, `1.289 ms` at load 4.49->1.96) | `cargo bench -p svet-physics --bench step` |
-| Rigid-body step, 64 active buoyant colliding | 1.75 ms (proposal) | **met** **1.123 ms** (Plan 0195 Phase 5, loaded; `1.090 ms` at load 4.49->1.96; `1.116 ms` at `13880005`, Plan 0184) | `cargo bench -p svet-physics --bench step` |
-| Rigid-body step, 128 sleeping / 128 floating / 2 awake + 300 sleeping | 20 µs / 25 µs (proposal) | **met** **2.46 ns** (128 dry, `3ae7c778`; `3.10 ns` Plan 0195); **2.88 ns** (128 floating, `13880005`; `2.97 ns` Plan 0195); **7.21 µs** (2 awake + 300 sleeping, `13880005`; `7.33 µs` Plan 0195) | `cargo bench -p svet-physics --bench step` |
-| Rigid-body carve split (`16^3`) / impact fracture (`16^3`) / raycast (`128` sleeping) | `< 150 µs` / `< 250 µs` / `< 15 µs` (ADR-0137) | **met** **146.87 µs** (`carve_body_16_split`), **194.58 µs** (`fracture_16_impact`), **2.35 µs** (`raycast_body_128_sleeping`) (Ryzen 9 5900HS, Plan 0195 Phase 5, loaded: indicative) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body step, 64 active colliding | 1.5 ms (proposal) | **met** **1.245 ms** (`3ae7c778`, Plan 0172; `1.344 ms` loaded at `4432261d6`, Plan 0195; `1.289 ms` at load 4.49->1.96) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body step, 64 active buoyant colliding | 1.75 ms (proposal) | **met** **1.123 ms** (`4432261d6`, Plan 0195, loaded; `1.090 ms` at load 4.49->1.96; `1.116 ms` at `13880005`, Plan 0184) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body step, 128 sleeping / 128 floating / 2 awake + 300 sleeping | 20 µs / 25 µs (proposal) | **met** **2.46 ns** (128 dry, `3ae7c778`; `3.10 ns` `4432261d6`); **2.88 ns** (128 floating, `13880005`; `2.97 ns` `4432261d6`); **7.21 µs** (2 awake + 300 sleeping, `13880005`; `7.33 µs` `4432261d6`) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body carve split (`16^3`) / impact fracture (`16^3`) / raycast (`128` sleeping) | `< 150 µs` / `< 250 µs` / `< 15 µs` (ADR-0137) | **met** **146.87 µs** (`carve_body_16_split`), **194.58 µs** (`fracture_16_impact`), **2.35 µs** (`raycast_body_128_sleeping`) (Ryzen 9 5900HS, `4432261d6`, Plan 0195, loaded: indicative) | `cargo bench -p svet-physics --bench step` |
 
 Open misses: none.
 

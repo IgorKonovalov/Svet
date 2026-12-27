@@ -152,7 +152,7 @@ pub struct ContactEvent {
 
 - **Public API changed:** `svet_world::{Op::CarveBody, OpResult::CarveBody, CarveBodyResult, Dynamics::carve_body}`, `svet_physics::{BodyHit, ContactEvent, RubbleBurst, PagedProps}` + `BodyWorld::{raycast, drain_rubble_bursts, drain_contact_events, page_out_chunk, page_in_chunk}`, `svet_net::Host::raycast_body` (`logic.wit`)
 - **Budget readings:** `docs/nfr.md` §4 (`Op::CarveBody` wire `42 B <= 56 B`, `carve_body_16_split = 146.87 us < 150 us`, `raycast_body_128_sleeping = 2.35 us < 15 us`), §6 (`replay.rs` `0x119f_97e6_9ccc_43c8`, `svet-dst` `0x2045_3547_d755_304e`, native vs Wasm `32/32`), §8 (`step_64_active_colliding = 1.344 ms <= 1.50 ms`, `fracture_16_impact = 194.58 us < 250 us` on Ryzen 9 5900HS)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `4432261d6` (`7/7` lavapipe sole gate tests + `22/22` `ci-cheap.mjs`; `scripts/lane.sh phase` `2106/2106` quick + clippy + doctests; `cargo test -p svet-script-wasm` `32/32`)
 - **Outstanding `human` phases:** none (Phase 4 approved 2026-12-27)
 
 ## Followups
