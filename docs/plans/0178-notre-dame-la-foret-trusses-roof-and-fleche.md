@@ -92,7 +92,7 @@ pub struct TrussFrame {
 | 1: Walkable *"La Forêt"* 13th-century oak trusses and inspection catwalk | dev | done (same-crate vault extrados cap removal & `SHOT_NAMES`/`determinism` updates; see Notes) |
 | 2: Batten-seamed `metallic` lead roof, ridge cresting and shaft-lit lucarnes | dev | done (shared-Frame `gpu_notre_dame` `7.56 s < 9 s` lavapipe; see Notes) |
 | 3: Viollet-le-Duc's 1859 `96 m` crossing *flèche* and far-field spire silhouette | dev | done (`carpentry.rs` `0` mip islands L1..3, `gpu_notre_dame` `8.72 s < 9 s` lavapipe; see Notes) |
-| 4: Determinism update and `Floor`/`Rich` metallic roof and attic readings | dev | not started |
+| 4: Determinism update and `Floor`/`Rich` metallic roof and attic readings | dev | done (`determinism.rs` `1.91 s`, RTX `Floor` `7.23–8.28 ms` / `Rich` `8.57–10.16 ms <= 16.6 ms`, mirror `391–435 MB <= 3.0 GB`) |
 | 5: Owner window inside *"La Forêt"* and around the `96 m` *flèche* | human | not started |
 
 ### Notes
@@ -103,9 +103,9 @@ pub struct TrussFrame {
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (`apps/notre-dame` adds carpentry, roof, *flèche* and `forest`/`fleche` shots)
-- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `Rich` frame time), §3 world mirror VRAM and §5 chunk generation time on RTX 3080 Laptop and Ryzen 9 5900HS
-- **Tip check:** pending
+- **Public API changed:** none in `crates/*` (`apps/notre-dame` adds `carpentry`, `roof`, `fleche`, `nd-oak-*`/`nd-lead-*`/`nd-gilt` material rows and `forest`/`fleche` shots)
+- **Budget readings:** RTX 3080 Laptop / Ryzen 9 5900HS, `1920x1080` FSR 2 scale 2, `r_full = 32` (`137,065` full + `3 x 44,473` far chunks), `--settle-far`: `Floor` `7.23–8.28 ms` / `Rich` `8.57–10.16 ms <= 16.6 ms` (`light+spec` `0.61–1.13 ms`), near mirror live VRAM `391.2–435.0 MB <= 3.0 GB` (far clipmap `0.655 GB <= 0.72 GB`), chunk prep `18.8–22.1 us/chunk` (`docs/plans/logs/0178.md`)
+- **Tip check:** pending Phase 5 owner approval (Phase 4 `lane.sh phase` + `ci-cheap.mjs 22/22` pass)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups
