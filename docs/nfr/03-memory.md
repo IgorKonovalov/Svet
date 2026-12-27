@@ -975,3 +975,15 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
   - `atoll` (palms + littoral scrub + corals + shore boulders & bleached driftwood): **`1.07 MB`**.
   - **Combined total: `21.89 MB`** (**met** `<= 40 MB`, leaving **`18.11 MB`** headroom).
 - **Settled RTX 3080 1080p VRAM (`live/p5-rtx/` & `live/p5-rtx-sizes/`):** `outdoor 08:00` (`sizes`) `mirror` **`349.4 MB`**, `far levels` **`230 MiB`**; `outdoor 08:00` (`biomes`) `mirror` **`375.4 MB`**, `far levels` **`573 MiB`** (`<= 0.72 GB`); `FungalGrove 00:00` `mirror` **`388.9 MB`**, `far levels` **`573 MiB`**; `mountains lake` `mirror` **`225.8 MB`**, `far levels` **`494 MiB`**; `ruins lake` `mirror` **`254.9 MB`**, `far levels` **`258 MiB`**; `beach shore` `mirror` **`185.6 MB`**, `far levels` **`160 MiB`**.
+
+## Active-ring `BakeQueue` RSS and `r_full = 32` `VmHWM` breakdown ([Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68ef`;
+`live/p3-notre-dame-rss.log`, `live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/logs/0204.md)):
+
+- **CPU `World` + active-ring `BakeQueue`/`Store` (`r_full = 32` `notre-dame`, `r_bake = 20`, `live/p3-notre-dame-rss.log`):** `137,065` resident chunks, `33,401` inside `r_bake = 20`, `1,937` surface chunks, `8,328,416` faces, `9.4 MiB` `Store::words` -> `world_rss = 1.385 GB`, **`settled_hwm = 1.388 GB` (`1,388,183,552 B <= 4.0 GB`)**, down from `6.81–8.29 GB` unringed full-ball bake.
+- **Full-RTX Linux `flythrough` `VmHWM` (`1920x1080`, `perf-lock.sh exclusive` / `rtx`):**
+  - `10 cm` settled Floor: `beach` **`3.37 GB`**, `mountains` **`3.60 GB`**, `ruins` **`3.86 GB`**, `--path ruins` **`3.23 GB`** (all **met** `<= 4.0 GB`; `--path outdoor` `4.12 GB` vs base `4.27 GB`, Rich settled `4.23–5.02 GB`).
+  - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
+- **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).

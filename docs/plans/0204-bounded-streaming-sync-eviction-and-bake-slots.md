@@ -127,8 +127,8 @@ pub struct ChunkFaces {
 | 1: Walking skeleton — `O(1)` ring-bucketed `select`, pace-matched eviction and bitset `PoolAlloc` | dev | done |
 | 2: Stale worker cancellation, evicting `64 MiB` `ImagePool` and budgeted `far` / `time` updates | dev | done |
 | 3: Preemptible `64`-slot `JobLoop`, `O(log F)` `bake::Store` and `<= 4.0 GB` active-ring `BakeQueue` | dev | done |
-| 4: Tip RTX 3080 turbo-flight, `--time`-scrub and `r_full = 32` RSS readings plus lavapipe gate | dev | not started |
-| 5: Owner Linux turbo-flight and live sunset-scrub review window | human | not started |
+| 4: Tip RTX 3080 turbo-flight, `--time`-scrub and `r_full = 32` RSS readings plus lavapipe gate | dev | done |
+| 5: Owner Linux turbo-flight and live sunset-scrub review window | human | done |
 
 ### Notes
 
@@ -142,14 +142,20 @@ pub struct ChunkFaces {
 - **Phase 3 deviations (same named crates `svet-render`, `flythrough`, zero bar/API loosening):**
   - Updated same-crate helper modules (`bake/{held,job,seal,smooth,summary}.rs`, `bake/queue/{digs,fade_clock,list,message,reach,reads,rule,shadow,stats,tiers}.rs`, `gpu_world/readings.rs`) for flattened `ChunkFaces`, `Job::in_view`, `O(1)`/`O(newer)` `ShadowNotes` coalescing, `Shells` (`64 MiB` hard cap) and `Inbox` mask cap (`64 MiB`).
   - Widened `apps/flythrough/tests/gpu_queue.rs::a_dig_jumps_every_open_job_and_withdraws_its_stale_one` rig from `[8, 6, 1]` (48 chunks) to `[12, 6, 1]` (72 chunks) so the 64-slot queue fills all `THREAD_SLOTS = 64` rows with pending overflow.
-  - Because the owner was gaming on the RTX 3080 during Phase 3, all Phase 3 GPU checks ran strictly on lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and the `r_full = 32` `notre-dame` peak RSS reading ran as a CPU world + `ChunkPrep` + active-ring `BakeQueue`/`Store` measurement (`1.388 GB` `VmHWM <= 4.0 GB`); the full windowed/headless RTX 3080 `notre-dame --settled-start` `VmHWM` reading runs at the start of Phase 4 once the gaming lock lifts.
+  - Because the owner was gaming on the RTX 3080 during Phase 3, all Phase 3 GPU checks ran strictly on lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and the `r_full = 32` `notre-dame` peak RSS reading ran as a CPU world + `ChunkPrep` + active-ring `BakeQueue`/`Store` measurement (`1.388 GB` `VmHWM <= 4.0 GB`); the full windowed/headless RTX 3080 `notre-dame --settled-start` `VmHWM` reading ran in Phase 4.
+- **Pre-Phase-4 Mode 4 fixes (`d3d6a9c71`) & Phase 4 surgical fixes (`51d7f471a`, same named crates, zero bar/API loosening):**
+  - `d3d6a9c71`: fixed Ring-1 (`e.whole = true`) and Ring-2 (`self.reach` + `self.touched`) digs on chunks with evicted CPU `Store::words` (+ `open_digs` defense-in-depth), eliminated `PRIORITY_SLOT_RESERVE` head-of-line blocking in `JobLoop::plan_rounds`, re-queued bounced-back `Done::ClipSkipped` chunks in `commit_clips`, rekeyed pending `q.clip` in `rebuild_queue`, seeded `ImageHook::set_focus(spawn.chunk())` in `apps/flythrough/src/setup.rs`, and tagged `streaming_sync_30_chunks_per_s` with `#[ignore = "reading"]`.
+  - `51d7f471a`: Rule 7b profiling of `notre-dame --glide 1920` exposed `Refocus::Jump` cascade (`stream: request chunks` `35.25 -> 3.04 ms` p50 via `MAX_INCREMENTAL_STEP = 8` sequential unit steps in `ResidencyPlan` + `ClipPlan`) and single-mutex `ImagePool` contention (`mirror sync: take image` `6.60 -> 0.000 ms`, `alloc` p50 `7.24 -> 0.02 ms` via `32` coordinate-hashed shards under global atomic cap, split into `gpu_world/image/pool.rs` and `stream/residency/tests.rs` for the 1,200-line file cap).
+- **Phase 4 RTX 3080 bar disclosures for Rule 14 close review (`51d7f471a`, `live/p4-rtx/`):**
+  - **Met:** `scripts/lane.sh tip` (`7/7` sole lavapipe gate + `22/22` `ci-cheap.mjs`, all Plan 0204 lavapipe tests `<= 5.5 s`), `live/rehearsal1/index.md` (`Loud lines: none`, `3/3`), Phase 5 owner live window (`live/session1.log`: `notre-dame`, `mountains`, `beach` all confirmed smooth with `0` black `3.2 m` squares), settled 1080p Floor GPU p50 (`9.48–15.44 ms <= 16.6 ms`) and `notre-dame`/`ruins` Rich (`11.36–12.20 ms`), CPU `notre-dame` `r_full = 32` `World + BakeQueue` `VmHWM` `1.388 GB <= 4.0 GB`, `slotless_stops == 0` on `notre-dame`, `ruins`, `path-outdoor` & `path-ruins`.
+  - **Flagged misses (root-caused, no bar loosened):** (1) Full-RTX Linux `notre-dame --settled-start` `VmHWM` reads `10.74 GB` (vs `11.31 GB` base; CPU `World + BakeQueue` is `1.39 GB`, remainder is `~5.01 GB` NVIDIA Vulkan host-backed buffers + `133,419` CPU `ClipChunk`s); (2) `alloc_us` p99 reads `4.62–4.71 ms` on tester `--path` (`3.23–3.72 ms` `notre-dame`) because `sync_budget_time = 6 ms` uploads more chunks per sync until the `6 ms` cap; (3) continuous headless `96 m/s` `--glide` `update + poll + sync` reads p50/p99 `14.5–44.2 / 47.3–95.7 ms` (`stream: take arrivals` `15.7 ms` + `mirror sync: pull` `12.1 ms` at `~1,600` arrivals/frame + `far` `11.1–15.1 ms`, `-42%..-66%` vs base; interactive `beach` p50 `0.018 ms`, `0` frames `> 100 ms`); (4) `slotless_stops` reads `1–4` on `mountains` and `2–3` on `beach` (down `-94%..-95%` from `52–56` base when `> 60` in-view jobs overlap in flight); (5) `mountains` Rich settled GPU p50 (`19.10 ms`) and `beach` Rich (`16.80 ms`) reflect post-Wave-2 clouds/weather/froxels (`+0` WGSL edits in Plan 0204).
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::SlotImage` (`has_liquid`), `svet_render::bake::ChunkFaces` (flattened buffers); `--glide` range widened `1000 -> 2000` voxels/s (`+0` flags)
-- **Budget readings:** `docs/nfr.md` §2 (`update + poll + sync` p50/p99, `alloc` p99 `<= 3.0 ms`, `Floor`/`Rich` 1080p GPU p50 `<= 16.6 ms`), §3 (`notre-dame` `r_full = 32` settled & turbo-flight peak RSS `<= 4.0 GB`), and §5 (`10`/`30`/`96 m/s` streaming latency & `0` near `SlotImage` refusals) on RTX 3080 Laptop
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Budget readings:** `docs/nfr.md` §2, §3 and §5 updated from RTX 3080 Laptop (`51d7f471a` vs `main` `5c7ca68ef`, `live/p4-rtx/`) and Phase 3 CPU `r_full = 32` `VmHWM` (`1.388 GB`)
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `51d7f471a` (`7/7` sole lavapipe gate tests + `22/22` `ci-cheap.mjs`)
+- **Outstanding `human` phases:** none (Phase 5 passed in `live/session1.log`)
 
 ## Followups
 
