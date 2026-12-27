@@ -2644,3 +2644,26 @@ the 4-tap `grad(eta)` lookup on liquid hits, and total `march GPU` holds **`9.74
 (`+0.055 ms` pair mean) and **`11.759–11.828 ms`** Rich (`+0.068 ms` pair mean), both well under
 the `16.6 ms` frame budget. On dry `cave --profile floor` (`1920x1080`), `gpu:water wave` runs `0`
 dispatches (`0.000 ms`).
+
+## `5 cm` Notre-Dame *La Forêt*, metallic lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
+
+Settled `1920x1080` FSR 2 `scale=2` (from `960x540`) readings on ROG Zephyrus G15 GA503QS
+(AMD Ryzen 9 5900HS uncapped `75–83 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at P0 `1755 MHz`,
+driver `615.78.08`, `--source notre-dame --time 15:00 --settle-far --census --frames 60 --profiler-dump`,
+`r_full = 32` across `137,065` full chunks + `3 x 44,473` clip chunks, commit `983fc6af` / tip
+`5f159730e`, exclusive perf lock, 1-min load `3.90 -> 1.49`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+
+| cell | GPU p50 (`<=16.6`) | wall p50 | CPU p50 | `hit` | `far` | `sky` | `light+spec` | `denoise` | `comp` | `fsr2` | chunk prep | mirror live |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `floor-forest` | **7.233 ms** (met) | 10.08 ms | 2.01 ms | 1.137 | 0.172 | 1.503 | 0.611 | 1.078 | 0.176 | 0.980 | 21.8 us | 435.0 MB |
+| `floor-fleche` | **8.164 ms** (met) | 10.90 ms | 1.81 ms | 1.066 | 0.115 | 1.866 | 0.821 | 0.696 | 0.156 | 0.988 | 22.1 us | 429.5 MB |
+| `floor-skyline` | **8.277 ms** (met) | 11.34 ms | 1.92 ms | 1.074 | 0.158 | 1.752 | 0.954 | 0.762 | 0.175 | 1.005 | 18.8 us | 391.3 MB |
+| `rich-forest` | **8.569 ms** (met) | 11.66 ms | 2.05 ms | 1.135 | 0.166 | 1.502 | 1.130 | 1.078 | 0.178 | 0.979 | 21.8 us | 435.0 MB |
+| `rich-fleche` | **10.164 ms** (met) | 13.01 ms | 1.84 ms | 1.068 | 0.115 | 1.866 | 1.031 | 0.700 | 0.157 | 0.991 | 22.1 us | 429.8 MB |
+| `rich-skyline` | **10.123 ms** (met) | 13.27 ms | 1.88 ms | 1.074 | 0.160 | 1.754 | 1.050 | 0.762 | 0.177 | 1.009 | 18.8 us | 391.2 MB |
+
+All 6 `r_full = 32` cells stay well under §2's `16.6 ms` discrete gate (`7.233–8.277 ms` `Floor`,
+`8.569–10.164 ms` `Rich`; `light+spec` `0.611–1.130 ms` on metallic lead roof tables and `96 m`
+*flèche*). Diagnostic Phase 6 `r_full = 18, r_lod = 24` readings (`forest`, `fleche`, `skyline`,
+`parvis`) also held `7.454–7.837 ms` `Floor` and `9.116–9.586 ms` `Rich` (`<= 16.6 ms`) before
+default `RESIDENCY_FULL` was restored to `(32, 34)` (`RESIDENCY_PORTABLE = (16, 24)`).
