@@ -60,6 +60,7 @@ fn conifer_is_deterministic_across_repeated_runs() {
         scar_material: Some(SCAR),
         scar_density_q8: 28,
         seed: 7,
+        ..WoodDetail::default()
     };
     let g1 = rasterize_with(&s1, WOOD, &spruce_pads(7), detail);
     let g2 = rasterize_with(&s2, WOOD, &spruce_pads(7), detail);
@@ -360,6 +361,7 @@ fn wood_detail_collars_and_scars_hit_only_junctions_and_exposed_trunk_faces() {
         scar_material: None,
         scar_density_q8: 0,
         seed: 1,
+        ..WoodDetail::default()
     };
     let with_collar = rasterize_with(&skel, WOOD, &Tips::None, collar_detail);
 
@@ -420,6 +422,7 @@ fn wood_detail_collars_and_scars_hit_only_junctions_and_exposed_trunk_faces() {
         scar_material: Some(SCAR),
         scar_density_q8: 64,
         seed: 99,
+        ..WoodDetail::default()
     };
     let s1 = rasterize_with(&skel, WOOD, &Tips::None, scar_detail);
     let s2 = rasterize_with(&skel, WOOD, &Tips::None, scar_detail);
@@ -726,5 +729,161 @@ fn rasterize_with_default_detail_is_byte_identical_to_rasterize_tips() {
         let b = rasterize_with(&skel, WOOD, &tips, WoodDetail::default());
         assert_eq!(a.prefab.id(), b.prefab.id());
         assert_eq!(a, b);
+    }
+}
+
+/// Plan 0194 Phase 1: a trunk segment (`radius = 6 * FIXED_ONE`, `heart_q8 = 128`) writes
+/// `2`-voxel outer bark, concentric sapwood annulus, central heartwood core, bark-only `z = 0`
+/// base (`plant::drape::fill_columns` extrudes `0` sapwood/heartwood voxels), `>= 95 %` bark
+/// majority across `MipRule::Porous` levels `1..=3`, continuous heartwood across multi-segment
+/// joints, and exposed heartwood/sapwood rings at both cut faces when `open_ends = true`.
+#[test]
+fn wood_detail_concentric_rings_mip_safety_footing_and_open_ends() {
+    use svet_world::lod::MipRule;
+    use svet_world::plant::drape::fill_columns;
+
+    const BARK: MaterialId = 1;
+    const SAP: MaterialId = 2;
+    const HEART: MaterialId = 3;
+
+    // Two-segment upright trunk `(0,0,0) -> (0,0,24) -> (0,0,48)` of radius 6 so both
+    // cross-section rings and multi-segment joint continuity are tested.
+    let skel = Skeleton {
+        nodes: vec![
+            Node {
+                pos: Fixed3([FIXED_HALF, FIXED_HALF, FIXED_HALF]),
+                parent: None,
+                radius: 6 * FIXED_ONE,
+            },
+            Node {
+                pos: Fixed3([FIXED_HALF, FIXED_HALF, 24 * FIXED_ONE + FIXED_HALF]),
+                parent: Some(0),
+                radius: 6 * FIXED_ONE,
+            },
+            Node {
+                pos: Fixed3([FIXED_HALF, FIXED_HALF, 48 * FIXED_ONE + FIXED_HALF]),
+                parent: Some(1),
+                radius: 6 * FIXED_ONE,
+            },
+        ],
+        end: GrowEnd::Exhausted,
+        rounds: 1,
+    };
+
+    let closed = WoodDetail {
+        sapwood: Some(SAP),
+        heartwood: Some(HEART),
+        heart_q8: 128,
+        open_ends: false,
+        ..WoodDetail::default()
+    };
+    let g = rasterize_with(&skel, BARK, &Tips::None, closed);
+    let at = |x: i32, y: i32, z: i32| g.prefab.get([g.root[0] + x, g.root[1] + y, g.root[2] + z]);
+
+    // Mid-trunk slice `z = 12` AND joint slice `z = 20..=28`: concentric 2-voxel bark
+    // (`d = 5, 6`), sapwood annulus (`d = 4`), heartwood core (`d = 0..=3`), no bark cap
+    // cutting across the internal segment joint.
+    for z in [12, 20, 22, 24, 26, 28] {
+        for r in 0..=2 {
+            assert_eq!(at(r, 0, z), Some(HEART), "z={z} r={r} should be heartwood");
+            assert_eq!(at(0, -r, z), Some(HEART), "z={z} y=-{r} heartwood");
+        }
+        assert_eq!(at(3, 0, z), Some(SAP), "z={z} r=3 should be sapwood");
+        assert_eq!(at(-3, 0, z), Some(SAP), "z={z} x=-3 sapwood");
+        assert_eq!(at(0, 3, z), Some(SAP), "z={z} y=3 sapwood");
+        assert_eq!(at(4, 0, z), Some(BARK), "z={z} r=4 outer bark");
+        assert_eq!(at(5, 0, z), Some(BARK), "z={z} r=5 outer bark");
+        assert_eq!(at(6, 0, z), Some(BARK), "z={z} r=6 outer bark");
+        assert_eq!(at(7, 0, z), None, "z={z} r=7 outside trunk");
+    }
+
+    // `z <= 0` footing base is 100 % bark so `fill_columns` extrudes 0 sapwood/heartwood.
+    for y in -6..=6 {
+        for x in -6..=6 {
+            if let Some(m) = at(x, y, 0) {
+                assert_eq!(m, BARK, "z=0 base at ({x},{y}) must be bark");
+            }
+        }
+    }
+    let cols = fill_columns(&g.prefab, g.root[2] + 8);
+    assert!(!cols.is_empty());
+    let non_bark_fill = cols.iter().filter(|c| c.material != BARK).count();
+    assert_eq!(
+        non_bark_fill, 0,
+        "fill_columns must extrude 0 non-bark voxels on slopes"
+    );
+
+    // `MipRule::Porous` levels 1..=3 via `FarCopy::build`: exposed outer cells keep
+    // `>= 95 %` bark majority (and `0` exposed pale sapwood) so far-field trunks never pale.
+    let far = svet_world::plant::FarCopy::build(&g.prefab, g.root, MipRule::Porous);
+    for (li, copy) in far.iter().enumerate() {
+        let c = copy
+            .as_ref()
+            .unwrap_or_else(|| panic!("level {} far copy missing", li + 1));
+        let s = c.cells.size().map(|v| v as i32);
+        let (mut exposed, mut bark_exposed, mut sap_exposed) = (0usize, 0usize, 0usize);
+        for z in 0..s[2] {
+            for y in 0..s[1] {
+                for x in 0..s[0] {
+                    let Some(m) = c.cells.get([x, y, z]) else {
+                        continue;
+                    };
+                    let touches_air =
+                        [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]]
+                            .iter()
+                            .any(|d| {
+                                let p = [x + d[0], y + d[1], z + d[2]];
+                                !(0..3).all(|k| (0..s[k]).contains(&p[k]))
+                                    || c.cells.get(p).is_none()
+                            });
+                    if touches_air {
+                        exposed += 1;
+                        if m == BARK {
+                            bark_exposed += 1;
+                        } else if m == SAP {
+                            sap_exposed += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(exposed > 0, "level {}: no exposed far-copy cells", li + 1);
+        assert_eq!(
+            sap_exposed,
+            0,
+            "level {}: pale sapwood bled onto {sap_exposed}/{exposed} exposed far cells",
+            li + 1
+        );
+        assert!(
+            bark_exposed * 100 >= exposed * 95,
+            "level {}: bark {bark_exposed}/{exposed} (< 95%)",
+            li + 1
+        );
+    }
+
+    // `open_ends = true`: both terminal cut faces (`z = 0` and `z = 48`) are flat and expose
+    // heartwood, sapwood and bark rings with zero voxels protruding past either cut plane.
+    let open = WoodDetail {
+        open_ends: true,
+        ..closed
+    };
+    let go = rasterize_with(&skel, BARK, &Tips::None, open);
+    let ato = |x: i32, y: i32, z: i32| {
+        go.prefab
+            .get([go.root[0] + x, go.root[1] + y, go.root[2] + z])
+    };
+    assert_eq!(ato(0, 0, -1), None, "open root cut must clip z < 0");
+    assert_eq!(ato(0, 0, 49), None, "open tip cut must clip z > 48");
+    for z_end in [0, 48] {
+        assert_eq!(ato(0, 0, z_end), Some(HEART), "cut end z={z_end} heartwood");
+        assert_eq!(
+            ato(2, 0, z_end),
+            Some(HEART),
+            "cut end z={z_end} heartwood rim"
+        );
+        assert_eq!(ato(3, 0, z_end), Some(SAP), "cut end z={z_end} sapwood");
+        assert_eq!(ato(4, 0, z_end), Some(BARK), "cut end z={z_end} bark inner");
+        assert_eq!(ato(5, 0, z_end), Some(BARK), "cut end z={z_end} bark");
+        assert_eq!(ato(6, 0, z_end), Some(BARK), "cut end z={z_end} bark outer");
     }
 }

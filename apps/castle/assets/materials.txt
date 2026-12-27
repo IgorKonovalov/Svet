@@ -5,16 +5,41 @@
 # where that file has none of the name.
 material castle stone
   albedo 0.55 0.53 0.5
+  density 2450
+  friction 184
+  restitution 20
+  strength 2600
+  debris "castle rubble"
 material castle trim
   albedo 0.36 0.35 0.34
+  density 2500
+  friction 180
+  restitution 22
+  strength 2800
+  debris "castle rubble"
 material castle slate
   albedo 0.2 0.22 0.27
+  density 2750
+  friction 168
+  restitution 26
+  strength 2200
+  debris "castle slate"
 material castle wood
   albedo 0.4 0.27 0.15
+  density 720
+  friction 160
+  restitution 34
+  strength 1300
+  debris "castle wood"
 material castle iron
   albedo 0.28 0.29 0.32
   roughness 0.35
   metallic 0.9
+  density 7850
+  friction 120
+  restitution 48
+  strength 6000
+  debris "castle iron"
 # The stained glass: six translucent non-emitting rows (ADR-0121), transmitting coloured
 # daylight and reflecting sky and interior store light. Warm cathedral jewel tones keep
 # secondary channels alive so ACES rolls backlit panes smoothly instead of clipping neon.
@@ -74,24 +99,54 @@ material castle floor red
 # and the palms.
 material castle limestone
   albedo 0.7 0.6 0.44
+  density 2400
+  friction 186
+  restitution 20
+  strength 2500
+  debris "castle rubble"
 material castle basalt
   albedo 0.18 0.17 0.16
+  density 2900
+  friction 176
+  restitution 28
+  strength 3400
+  debris "castle rubble"
 material castle palm bark
   albedo 0.42 0.32 0.22
+  density 540
+  friction 192
+  restitution 20
+  strength 620
+  debris "castle palm bark"
 material castle palm frond
   albedo 0.22 0.42 0.15
 # The creative pass (Plan 0120, owner 2026-12-08): the ashlar's two other tints, the banners'
 # cloth, the wards' earth, the cypresses, the bougainvillea's flowers and the cistern's water.
 material castle limestone pale
   albedo 0.8 0.74 0.62
+  density 2380
+  friction 184
+  restitution 20
+  strength 2450
+  debris "castle rubble"
 material castle limestone ochre
   albedo 0.7 0.52 0.32
+  density 2350
+  friction 188
+  restitution 18
+  strength 2350
+  debris "castle rubble"
 material castle cloth red
   albedo 0.62 0.06 0.07
 material castle cloth white
   albedo 0.85 0.82 0.75
 material castle earth
   albedo 0.5 0.38 0.24
+  density 1650
+  friction 205
+  restitution 10
+  strength 450
+  debris "castle earth"
 material castle cypress
   albedo 0.07 0.17 0.08
 material castle bloom
@@ -100,3 +155,12 @@ material castle water
   albedo 0.1 0.25 0.3
   flags translucent
   opacity 0.6
+# Mortar-bound rubble-core fill inside thick castle walls (Plan 0194).
+material castle rubble
+  albedo 0.48 0.44 0.37
+  roughness 0.96
+  density 2100
+  friction 198
+  restitution 14
+  strength 1350
+  debris "castle rubble"

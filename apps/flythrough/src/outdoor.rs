@@ -83,6 +83,12 @@ pub const BIRCH_LEAVES: [MaterialId; 3] = [44, 45, 46];
 pub const WILLOW_LEAVES: [MaterialId; 3] = [47, 48, 49];
 pub const OAK_LEAVES: [MaterialId; 3] = [50, 51, 52];
 pub const BLUE_SPRUCE_LEAVES: [MaterialId; 3] = [53, 54, 55];
+/// Concentric interior wood layers (Plan 0194), appended after [`BLUE_SPRUCE_LEAVES`] so
+/// every earlier outdoor id keeps its meaning.
+pub const SAPWOOD: MaterialId = 56;
+pub const HEARTWOOD: MaterialId = 57;
+pub const CONIFER_SAPWOOD: MaterialId = 58;
+pub const CONIFER_HEARTWOOD: MaterialId = 59;
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
 pub const SPECIES_LEAVES: [[MaterialId; 3]; 12] = [
     TALL_BROAD_LEAVES,

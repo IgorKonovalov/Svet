@@ -631,7 +631,7 @@ fn cross_seed_ruins_hashes_are_pinned() {
         "distinct seeds produce distinct worlds"
     );
     assert_eq!(hashes[0], 0xe7bb_c415_b96f_42a6, "seed 1 ruins hash");
-    assert_eq!(hashes[1], 0xb1c0_dc8c_d9c7_972c, "seed 2 ruins hash");
+    assert_eq!(hashes[1], 0xf437_3bf2_ae84_5670, "seed 2 ruins hash");
 }
 
 #[test]

@@ -223,10 +223,13 @@ pub fn outdoor_materials() -> MaterialTable {
         t.push(row("soil", [0.30, 0.22, 0.15])),
         crate::outdoor::SOIL
     );
-    assert_eq!(
-        t.push(row("bark", [0.25, 0.17, 0.11])),
-        crate::outdoor::BARK
-    );
+    let mut bark = row("bark", [0.25, 0.17, 0.11]);
+    bark.density = 540;
+    bark.friction = 190;
+    bark.restitution = 20;
+    bark.strength = 600;
+    bark.debris = crate::outdoor::BARK;
+    assert_eq!(t.push(bark), crate::outdoor::BARK);
     assert_eq!(
         t.push(row("leaf", [0.12, 0.26, 0.08])),
         crate::outdoor::LEAF
@@ -245,10 +248,72 @@ pub fn outdoor_materials() -> MaterialTable {
         .chain(&EXTRA_SPECIES_ROWS)
         .enumerate()
     {
-        assert_eq!(
-            usize::from(t.push(row(name, *albedo))),
-            usize::from(crate::outdoor::LEAF_3) + 1 + i
-        );
+        let id = (usize::from(crate::outdoor::LEAF_3) + 1 + i) as MaterialId;
+        let mut m = row(name, *albedo);
+        if let Some((density, friction, restitution, strength)) = match *name {
+            "bark dark" => Some((560, 192, 20, 640)),
+            "bark pale" => Some((520, 178, 22, 560)),
+            "bark grey" => Some((580, 194, 20, 680)),
+            "bark red" => Some((520, 186, 22, 580)),
+            _ => None,
+        } {
+            m.density = density;
+            m.friction = friction;
+            m.restitution = restitution;
+            m.strength = strength;
+            m.debris = id;
+        }
+        assert_eq!(t.push(m), id);
+    }
+    for (name, albedo, density, friction, restitution, strength, id) in [
+        (
+            "wood sapwood",
+            [0.68, 0.54, 0.34],
+            620,
+            154,
+            32,
+            900,
+            crate::outdoor::SAPWOOD,
+        ),
+        (
+            "wood heartwood",
+            [0.34, 0.19, 0.09],
+            780,
+            160,
+            38,
+            1400,
+            crate::outdoor::HEARTWOOD,
+        ),
+        (
+            "wood conifer sapwood",
+            [0.74, 0.62, 0.40],
+            500,
+            150,
+            30,
+            750,
+            crate::outdoor::CONIFER_SAPWOOD,
+        ),
+        (
+            "wood conifer heartwood",
+            [0.44, 0.24, 0.11],
+            620,
+            156,
+            34,
+            1150,
+            crate::outdoor::CONIFER_HEARTWOOD,
+        ),
+    ] {
+        let m = Material {
+            albedo,
+            roughness: 0.85,
+            density,
+            friction,
+            restitution,
+            strength,
+            debris: id,
+            ..Material::named(name)
+        };
+        assert_eq!(t.push(m), id);
     }
     t
 }
@@ -506,7 +571,7 @@ pub fn color_preset(
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
         RunMode::Outdoor => {
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
-            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len();
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 4;
             let species = (first..first + n).map(|m| m as MaterialId);
             [crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK]
                 .into_iter()
@@ -516,7 +581,7 @@ pub fn color_preset(
         RunMode::Mountains => {
             let (_, mats) = mountain_materials();
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
-            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len();
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 4;
             let species = (first..first + n).map(|m| m as MaterialId);
             [
                 mats.bedrock,
@@ -600,16 +665,30 @@ pub fn outdoor_castle_materials() -> MaterialTable {
 }
 
 /// `table` with the castle's file's rows appended in its order, each at the id its palette
-/// index maps to.
+/// index maps to, resolving named `debris` links into the composed table.
 fn with_castle_rows(table: &MaterialTable) -> MaterialTable {
     let mut t = table.clone();
     let stone = t.len() as MaterialId;
-    for (row, i) in castle::material_file()
-        .rows
-        .into_iter()
-        .zip(castle::ROW_INDICES)
-    {
-        assert_eq!(t.push(row), castle::material_from(stone, i));
+    let file = castle::material_file();
+    let target_id = |name: &str| -> Option<MaterialId> {
+        (1..table.len())
+            .find(|&idx| table.get(idx as MaterialId).is_some_and(|r| r.name == name))
+            .map(|idx| idx as MaterialId)
+            .or_else(|| {
+                file.rows
+                    .iter()
+                    .zip(castle::ROW_INDICES)
+                    .find(|(r, _)| r.name == name)
+                    .map(|(_, idx)| castle::material_from(stone, idx))
+            })
+    };
+    for (row, i) in file.rows.iter().zip(castle::ROW_INDICES) {
+        let mut m = row.clone();
+        m.debris = file
+            .debris_name(row)
+            .and_then(target_id)
+            .unwrap_or(svet_world::AIR);
+        assert_eq!(t.push(m), castle::material_from(stone, i));
     }
     t
 }
@@ -1000,7 +1079,7 @@ mod tests {
     /// read from a run of that code: `(world, pool units, budget bytes)`.
     const OLD_BUDGETS: [(&str, u64, u64); 3] = [
         ("cave", 479_232, 31_127_296),
-        ("castle", 425_984, 27_738_432),
+        ("castle", 434_176, 28_262_720),
         ("showcase", 581_632, 39_708_416),
     ];
 

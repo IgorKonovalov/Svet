@@ -104,6 +104,10 @@ pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
         collar_span: 3,
         scar_material: None,
         scar_density_q8: 0,
+        sapwood: Some(rows.sapwood),
+        heartwood: Some(rows.heartwood),
+        heart_q8: 132,
+        open_ends: false,
         seed: s,
     };
     let g = rasterize_with(&skel, rows.bark, &tips, detail);
@@ -179,13 +183,21 @@ pub(super) fn grow_juniper(seed: u64, variant: usize, rows: &Rows) -> Item {
     } else {
         [4, 3, 2]
     };
-    let tips = TipBlobs {
+    let tips = Tips::Blobs(TipBlobs {
         seed: s,
         radii: blob_radii,
         roughness: 56,
         material: rows.foliage,
+    });
+    let detail = WoodDetail {
+        sapwood: Some(rows.sapwood),
+        heartwood: Some(rows.heartwood),
+        heart_q8: 132,
+        open_ends: false,
+        seed: s,
+        ..WoodDetail::default()
     };
-    let g = rasterize(&skel, rows.bark, Some(tips));
+    let g = rasterize_with(&skel, rows.bark, &tips, detail);
     footing_item(g.prefab, g.root[0], g.root[1], 2, TREE_FOOTING)
 }
 

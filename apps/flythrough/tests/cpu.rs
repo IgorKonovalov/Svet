@@ -1,5 +1,7 @@
 //! Consolidated CPU integration tests for `flythrough`.
 
+#[path = "cpu/anatomy.rs"]
+mod anatomy;
 #[path = "cpu/audio_sides.rs"]
 mod audio_sides;
 #[path = "cpu/castle.rs"]

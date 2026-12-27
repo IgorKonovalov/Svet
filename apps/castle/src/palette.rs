@@ -58,8 +58,10 @@ pub const CYPRESS: u8 = 31;
 pub const BLOOM: u8 = 32;
 /// The cistern's water.
 pub const WATER: u8 = 33;
+/// Mortar-bound rubble-core fill inside thick castle walls (Plan 0194).
+pub const RUBBLE_CORE: u8 = 34;
 /// The last palette index with a row.
-const LAST: u8 = WATER;
+const LAST: u8 = RUBBLE_CORE;
 /// The floor's three rows.
 pub const FLOORS: [u8; 3] = [FLOOR_WHITE, FLOOR_GREEN, FLOOR_RED];
 /// The mosaic's three rows.
@@ -86,7 +88,7 @@ pub fn material_file() -> MaterialFile {
 
 /// The castle's rows in a material table, in their file's order; [`ROW_INDICES`] gives each
 /// one's palette index.
-pub const ROW_NAMES: [&str; 31] = [
+pub const ROW_NAMES: [&str; 32] = [
     "castle stone",
     "castle trim",
     "castle slate",
@@ -118,14 +120,15 @@ pub const ROW_NAMES: [&str; 31] = [
     "castle cypress",
     "castle bloom",
     "castle water",
+    "castle rubble",
 ];
 
 /// The palette index of each of [`ROW_NAMES`], in its order: [`STONE`] to [`TORCH`], then
-/// [`GLASS_RED`] to [`WATER`] (8 and 9 are the dungeon's air and the plinth, which have
+/// [`GLASS_RED`] to [`RUBBLE_CORE`] (8 and 9 are the dungeon's air and the plinth, which have
 /// no row of their own).
-pub const ROW_INDICES: [u8; 31] = [
+pub const ROW_INDICES: [u8; 32] = [
     1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-    28, 29, 30, 31, 32, 33,
+    28, 29, 30, 31, 32, 33, 34,
 ];
 
 /// The material ids the castle's rows take, appended to the cave's table by
@@ -174,9 +177,9 @@ pub fn stone_row(table: &svet_world::MaterialTable) -> Option<MaterialId> {
         .find(|&i| table.get(i).is_some_and(|m| m.name == name))
 }
 
-/// The castle's colours of palette indices 1 to 33. A `.vox` carries those up to its list's
+/// The castle's colours of palette indices 1 to 34. A `.vox` carries those up to its list's
 /// highest index ([`crate::Fortress::colors`]), the rest MagicaVoxel's default.
-pub(crate) const PALETTE_COLORS: [[u8; 4]; 33] = [
+pub(crate) const PALETTE_COLORS: [[u8; 4]; 34] = [
     [140, 135, 128, 255], // stone
     [92, 89, 86, 255],    // trim
     [51, 56, 69, 255],    // slate
@@ -210,6 +213,7 @@ pub(crate) const PALETTE_COLORS: [[u8; 4]; 33] = [
     [28, 54, 30, 255],    // cypress
     [204, 36, 140, 255],  // bloom
     [40, 92, 112, 255],   // water
+    [130, 122, 108, 255], // rubble core
 ];
 
 /// The map for the tiles above the floor: index 0 leaves the hall's air alone, [`ROW_INDICES`]

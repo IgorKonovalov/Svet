@@ -19,6 +19,7 @@
 //! Corners: the walls along `x` own the corner columns; the walls along `y` count their bays
 //! from the same origin, so their first and last bays are short of their corner part.
 
+use svet_world::MaterialId;
 use svet_world::hash::hash3;
 
 /// A storey's height in voxels (4 m).
@@ -147,6 +148,38 @@ impl Structure {
             return self.wall_voxel(2 + i32::from(u >= sx - t), v, sy - t, depth, h, z);
         }
         false
+    }
+
+    /// The material of voxel `(x, y, z)` if the structure holds it: `rubble_core` strictly
+    /// inside walls (`wall >= 3`) where every 6-neighbour is also solid (or flattened ground
+    /// beneath `base + 1`), and dressed `stone` on every untouched exterior, interior, opening
+    /// reveal, ledge and collapsed top face (Plan 0194).
+    pub fn material(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+        stone: MaterialId,
+        rubble_core: MaterialId,
+    ) -> Option<MaterialId> {
+        if !self.solid(x, y, z) {
+            return None;
+        }
+        if self.wall < 3 || z >= self.top() {
+            return Some(stone);
+        }
+        let (u, v) = (x - self.min[0], y - self.min[1]);
+        let [sx, sy] = self.size;
+        if u <= 0 || v <= 0 || u >= sx - 1 || v >= sy - 1 {
+            return Some(stone);
+        }
+        let enclosed = self.solid(x - 1, y, z)
+            && self.solid(x + 1, y, z)
+            && self.solid(x, y - 1, z)
+            && self.solid(x, y + 1, z)
+            && self.solid(x, y, z + 1)
+            && (z == self.base + 1 || self.solid(x, y, z - 1));
+        Some(if enclosed { rubble_core } else { stone })
     }
 
     /// A voxel of wall `wall` at `along` (bays from 0, the wall's full bays ending by `len`),

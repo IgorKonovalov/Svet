@@ -70,7 +70,7 @@ Informs [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-
 
 ## 3. Pure recipe-to-recipe `Habit` transforms and wood anatomy
 
-Informs [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md) and
+Informs [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md) and
 [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
 
 - **Pre-grow `Habit` transforms (`src/trees/condition.cpp` `specimenOf`, `conditionShape`,

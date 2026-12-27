@@ -48,6 +48,11 @@ material soil
   albedo 0.3 0.22 0.15
 material bark
   albedo 0.25 0.17 0.11
+  density 540
+  friction 190
+  restitution 20
+  strength 600
+  debris "bark"
 material leaf
   albedo 0.12 0.26 0.08
 
@@ -117,12 +122,32 @@ material giant conifer leaf 3
   albedo 0.06 0.15 0.06
 material bark dark
   albedo 0.18 0.14 0.11
+  density 560
+  friction 192
+  restitution 20
+  strength 640
+  debris "bark dark"
 material bark pale
   albedo 0.62 0.6 0.55
+  density 520
+  friction 178
+  restitution 22
+  strength 560
+  debris "bark pale"
 material bark grey
   albedo 0.3 0.27 0.22
+  density 580
+  friction 194
+  restitution 20
+  strength 680
+  debris "bark grey"
 material bark red
   albedo 0.38 0.18 0.1
+  density 520
+  friction 186
+  restitution 22
+  strength 580
+  debris "bark red"
 
 # The region kinds' ground rows (--woods biomes): needle litter, moss, dry grass.
 material needles
@@ -181,6 +206,40 @@ material blue spruce leaf 2
   albedo 0.15 0.29 0.26
 material blue spruce leaf 3
   albedo 0.07 0.18 0.17
+
+# Interior wood anatomy rows (Plan 0194): pale sapwood annuli and darker heartwood cores.
+material wood sapwood
+  albedo 0.68 0.54 0.34
+  roughness 0.85
+  density 620
+  friction 154
+  restitution 32
+  strength 900
+  debris "wood sapwood"
+material wood heartwood
+  albedo 0.34 0.19 0.09
+  roughness 0.85
+  density 780
+  friction 160
+  restitution 38
+  strength 1400
+  debris "wood heartwood"
+material wood conifer sapwood
+  albedo 0.74 0.62 0.40
+  roughness 0.85
+  density 500
+  friction 150
+  restitution 30
+  strength 750
+  debris "wood conifer sapwood"
+material wood conifer heartwood
+  albedo 0.44 0.24 0.11
+  roughness 0.85
+  density 620
+  friction 156
+  restitution 34
+  strength 1150
+  debris "wood conifer heartwood"
 
 # The cave ore's other two kinds (--ore-kinds three, the default): a vein takes one of dim,
 # ore and beacon. Appended after the cave scene's rows (after the castle's under --castle);

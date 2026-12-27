@@ -171,13 +171,12 @@ fn dig_session(kinds: OreKinds, table: &MaterialTable, name: &str) -> (PathBuf, 
     (write(&file, name), world.voxel_hash())
 }
 
-/// The three-kind session's world hash after [`dig_session`]. Blessed on Linux x86_64,
-/// asserted on every arm.
-const THREE_KIND_SESSION_HASH: u64 = 0x73b5_8039_9397_9483;
+/// The three-kind session's world hash after [`dig_session`] (Plan 0194 ragged digs). Blessed on
+/// Linux x86_64, asserted on every arm.
+const THREE_KIND_SESSION_HASH: u64 = 0x46a8_2664_c465_1d53;
 
-/// The one-kind session's world hash after [`dig_session`]: the hash the same session read
-/// before the ore had kinds (read on `3560f27a`).
-const ONE_KIND_SESSION_HASH: u64 = 0xa164_fc4a_de74_103f;
+/// The one-kind session's world hash after [`dig_session`] (Plan 0194 ragged digs).
+const ONE_KIND_SESSION_HASH: u64 = 0x74a8_080a_e804_539f;
 
 /// A session on the cave's default three kinds saves as version 2 and replays, from its ops and
 /// from its inputs, to the live hash; the same session on one kind saves as version 1 and

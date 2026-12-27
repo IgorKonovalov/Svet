@@ -17,8 +17,8 @@
 //! A `material` line opens a row; the statements under it, until the next `material`, set its
 //! fields: `color #rrggbb` or `albedo r g b`, `roughness`, `metallic`, `emission r g b`, `opacity`,
 //! `hardness`, `acoustic A T R`, `payload <u64>`, `density <u16>`, `friction <u8>`,
-//! `restitution <u8>`, `strength <u16>`, `debris <u16>` and `flags` with any of `indestructible`
-//! and `translucent`. A field left out keeps `Material::named`'s default. Rows take
+//! `restitution <u8>`, `strength <u16>`, `debris <u16 | "<row name>">` and `flags` with any of
+//! `indestructible` and `translucent`. A field left out keeps `Material::named`'s default. Rows take
 //! ids in file order from 1; air is row 0 and is not written. Every error names its line.
 
 use std::fmt::Write as _;
@@ -133,6 +133,7 @@ impl MaterialFile {
     pub fn parse(text: &str) -> Result<Self, MaterialFileError> {
         let mut rows: Vec<Material> = Vec::new();
         let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        let mut named_debris: Vec<(usize, usize, String)> = Vec::new();
         for (i, raw) in text.lines().enumerate() {
             let line = i + 1;
             let body = strip_comment(raw);
@@ -157,6 +158,7 @@ impl MaterialFile {
                 rows.push(Material::named(name));
                 continue;
             }
+            let row_idx = rows.len().checked_sub(1);
             let Some(m) = rows.last_mut() else {
                 return Err(err(line, format!("`{kw}` before any `material`")));
             };
@@ -180,7 +182,28 @@ impl MaterialFile {
                 "friction" => m.friction = parse_uint(line, kw, args)?,
                 "restitution" => m.restitution = parse_uint(line, kw, args)?,
                 "strength" => m.strength = parse_uint(line, kw, args)?,
-                "debris" => m.debris = parse_uint(line, kw, args)?,
+                "debris" => {
+                    let rest = body
+                        .trim_start()
+                        .strip_prefix("debris")
+                        .unwrap_or("")
+                        .trim();
+                    if rest.starts_with('"') {
+                        if rest.len() < 2 || !rest.ends_with('"') {
+                            return Err(err(line, "`debris` quoted name is unterminated"));
+                        }
+                        let target = &rest[1..rest.len() - 1];
+                        if target.is_empty() || target.contains('"') {
+                            return Err(err(
+                                line,
+                                "`debris` quoted name must be non-empty without embedded quotes",
+                            ));
+                        }
+                        named_debris.push((row_idx.expect("row exists"), line, target.to_owned()));
+                    } else {
+                        m.debris = parse_uint(line, kw, args)?;
+                    }
+                }
                 "flags" => {
                     let mut f = MaterialFlags::empty();
                     for t in args {
@@ -237,7 +260,44 @@ impl MaterialFile {
                 _ => return Err(err(line, format!("unknown statement `{kw}`"))),
             }
         }
+        for (idx, line, target) in named_debris {
+            let pos = rows
+                .iter()
+                .position(|r| r.name == target)
+                .ok_or_else(|| err(line, format!("unknown debris material `{target}`")))?;
+            rows[idx].debris = (pos + 1) as u16;
+        }
         Ok(Self { rows })
+    }
+
+    /// Name of the row referenced by `row.debris` inside this file, or `None` when `row.debris`
+    /// is `0` (`AIR`) or points past this file's rows.
+    pub fn debris_name(&self, row: &Material) -> Option<&str> {
+        usize::from(row.debris)
+            .checked_sub(1)
+            .and_then(|i| self.rows.get(i))
+            .map(|m| m.name.as_str())
+    }
+
+    /// Appends every row of `other` whose name is not already present in `self`, remapping
+    /// each appended row's `debris` id by target row name into `self`'s 1-based id space.
+    pub fn append_missing(&mut self, other: &Self) {
+        let mut added: Vec<(usize, Option<String>)> = Vec::new();
+        for row in &other.rows {
+            if self.row(&row.name).is_none() {
+                let debris_target = other.debris_name(row).map(str::to_owned);
+                let idx = self.rows.len();
+                self.rows.push(row.clone());
+                added.push((idx, debris_target));
+            }
+        }
+        for (idx, target) in added {
+            if let Some(name) = target
+                && let Some((id, _)) = self.row(&name)
+            {
+                self.rows[idx].debris = id;
+            }
+        }
     }
 
     /// The file's rows as a table: air, then the rows from id 1 in file order.
@@ -339,5 +399,48 @@ impl MaterialFile {
             }
         }
         o
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_debris_resolves_forward_backward_self_and_append_missing() {
+        let a_text = "\
+material ashlar
+  density 2400
+  strength 2500
+  debris \"rubble core\"
+material rubble core
+  density 2100
+  strength 1350
+  debris \"rubble core\"
+material numeric_ref
+  debris 2
+";
+        let a = MaterialFile::parse(a_text).expect("named debris parses");
+        assert_eq!(a.row("ashlar").unwrap().1.debris, 2);
+        assert_eq!(a.row("rubble core").unwrap().1.debris, 2);
+        assert_eq!(a.row("numeric_ref").unwrap().1.debris, 2);
+        assert_eq!(a.debris_name(&a.rows[0]), Some("rubble core"));
+        assert_eq!(MaterialFile::parse(&a.canonical()).unwrap(), a);
+        assert_eq!(MaterialFile::of_table(&a.table()), a);
+
+        let mut base = MaterialFile::parse("material rock\nmaterial ore\n").unwrap();
+        base.append_missing(&a);
+        let (rubble_id, _) = base.row("rubble core").unwrap();
+        assert_eq!(rubble_id, 4);
+        assert_eq!(base.row("ashlar").unwrap().1.debris, rubble_id);
+        assert_eq!(base.row("rubble core").unwrap().1.debris, rubble_id);
+        assert_eq!(base.row("numeric_ref").unwrap().1.debris, rubble_id);
+
+        let err = MaterialFile::parse("material a\n  debris \"missing row\"\n").unwrap_err();
+        assert_eq!(err.line, 2);
+        assert!(err.message.contains("missing row"), "{err}");
+
+        let bad_q = MaterialFile::parse("material a\n  debris \"unterminated\n").unwrap_err();
+        assert_eq!(bad_q.line, 2);
     }
 }

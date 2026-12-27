@@ -5,8 +5,18 @@
 # The canyon's weathered sandstone masonry and desert wash sand.
 material stone
   color #a0856d
+  density 2350
+  friction 186
+  restitution 20
+  strength 2400
+  debris "rubble-core"
 material sand
   color #c4956a
+  density 1600
+  friction 210
+  restitution 8
+  strength 350
+  debris "sand"
 
 # The overgrowth's rows: sparse arid olive-sage desert scrub, desert varnish stain, juniper foliage.
 material moss
@@ -30,16 +40,46 @@ material water
 # pale cream-buff caprock, Hermit deep iron-oxide maroon shale, Bright Angel warm talus tan.
 material rock-red
   color #b54830
+  density 2480
+  friction 184
+  restitution 20
+  strength 2650
+  debris "rubble-core"
 material rock-orange
   color #cf6d3b
+  density 2440
+  friction 184
+  restitution 20
+  strength 2600
+  debris "rubble-core"
 material rock-buff
   color #cfa474
+  density 2400
+  friction 184
+  restitution 20
+  strength 2550
+  debris "rubble-core"
 material rock-cream
   color #d9bd90
+  density 2380
+  friction 184
+  restitution 20
+  strength 2500
+  debris "rubble-core"
 material rock-maroon
   color #782c24
+  density 2550
+  friction 186
+  restitution 20
+  strength 2700
+  debris "rubble-core"
 material rock-tan
   color #ae7a56
+  density 2420
+  friction 184
+  restitution 20
+  strength 2550
+  debris "rubble-core"
 
 # The vegetation's desert brush blooms (ruins::vegetation).
 material flower
@@ -48,7 +88,38 @@ material flower
 # Canyon tree bark, pinyon pine needles and lakeside reeds (ruins::vegetation).
 material bark
   color #6e4736
+  density 540
+  friction 190
+  restitution 20
+  strength 600
+  debris "bark"
 material pine
   color #31483b
 material reed
   color #707344
+
+# Interior masonry rubble-core and canyon wood anatomy rows (Plan 0194).
+material rubble-core
+  color #8a735e
+  roughness 0.96
+  density 2050
+  friction 200
+  restitution 14
+  strength 1250
+  debris "rubble-core"
+material sapwood
+  color #d2b48c
+  roughness 0.85
+  density 520
+  friction 152
+  restitution 30
+  strength 780
+  debris "sapwood"
+material heartwood
+  color #854930
+  roughness 0.85
+  density 660
+  friction 158
+  restitution 34
+  strength 1220
+  debris "heartwood"

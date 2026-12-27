@@ -13,11 +13,28 @@
 use crate::parts::{Part, Stage, d2, merlon, pointed_arch, ring_merlon, torch, turn};
 use crate::{
     BASALT, EXPLICIT_AIR, IRON, LIMESTONE, LIMESTONE_OCHRE, LIMESTONE_PALE, PALM_BARK, PALM_FROND,
-    SLATE, WATER, WOOD,
+    RUBBLE_CORE, SLATE, WATER, WOOD,
 };
 
 /// The rows [`ablaq`] gives.
 const STONES: [u8; 4] = [LIMESTONE, LIMESTONE_PALE, LIMESTONE_OCHRE, BASALT];
+/// Dressed ashlar plus mortar rubble core for thick fortress masonry (Plan 0194).
+const CORE_STONES: [u8; 5] = [
+    LIMESTONE,
+    LIMESTONE_PALE,
+    LIMESTONE_OCHRE,
+    BASALT,
+    RUBBLE_CORE,
+];
+/// Dressed ashlar, mortar rubble core and interior timber lacing joists.
+const WALL_MATS: [u8; 6] = [
+    LIMESTONE,
+    LIMESTONE_PALE,
+    LIMESTONE_OCHRE,
+    BASALT,
+    RUBBLE_CORE,
+    WOOD,
+];
 /// The outer wall's outer faces on `u` and on `v` (minimum inclusive, maximum exclusive).
 pub const OUTER: [i32; 2] = [-160, 760];
 pub(crate) const OUTER_T: i32 = 16;
@@ -62,14 +79,10 @@ pub(crate) fn ablaq(u: i32, v: i32, w: i32) -> u8 {
     }
 }
 
-/// The stone inside a mass, where no face shows it: [`ablaq`]'s courses without the ashlar's
-/// tints, so the bricks there stay uniform (a prefab keeps a uniform brick as one word).
-fn core(w: i32) -> u8 {
-    if w.rem_euclid(30) < 5 {
-        BASALT
-    } else {
-        LIMESTONE
-    }
+/// The mortar-bound rubble-core fill inside a thick masonry mass, where no untouched face
+/// shows it: one uniform material so deep bricks stay `Brick::Uniform` (Plan 0194).
+const fn core() -> u8 {
+    RUBBLE_CORE
 }
 
 /// A hash of three integers to 0..2^16: a seeded mix, the same on every platform.
@@ -155,7 +168,7 @@ pub(crate) fn ramp_at(u: i32, v: i32) -> Option<(i32, bool)> {
 fn glacis() -> Part {
     Part::new(
         Stage::Plinth,
-        &STONES,
+        &CORE_STONES,
         [-300, -300, -100],
         [900, 900, 24],
         |u, v, w| {
@@ -164,8 +177,8 @@ fn glacis() -> Part {
                 return None;
             }
             let solid = if w < 0 { 2 * d <= -w } else { 2 * d <= 24 - w };
-            let deep = w < 0 && 2 * d <= -w - 6;
-            solid.then(|| if deep { core(w) } else { ablaq(u, v, w) })
+            let deep = w < -2 && 2 * d <= -w - 6 && ramp_at(u, v).is_none();
+            solid.then(|| if deep { core() } else { ablaq(u, v, w) })
         },
     )
 }
@@ -199,12 +212,41 @@ fn ramp() -> Part {
     )
 }
 
-/// A square ring wall with outer faces `f`, `t` thick and `top` tall, in ablaq, its outer
-/// 4 voxels carrying merlons 8 tall over a wall walk.
+/// Round-tower `(cu, cv, r, top, toward)` geometry shared by [`towers`] and [`curtain`] so
+/// curtain walls keep dressed ashlar around intersecting tower chambers and arrow slits.
+fn tower_specs() -> [(i32, i32, i32, i32, [i32; 2]); 17] {
+    let c = OUTER[0] + OUTER_T / 2;
+    let e = OUTER[1] - OUTER_T / 2;
+    let (i, j) = (INNER[0] + INNER_T / 2, INNER[1] - INNER_T / 2);
+    [
+        (c, c, 30, 130, [1, 1]),
+        (e, c, 30, 130, [-1, 1]),
+        (c, e, 30, 130, [1, -1]),
+        (e, e, 30, 130, [-1, -1]),
+        (300, c, 30, 130, [0, 1]),
+        (300, e, 30, 130, [0, -1]),
+        (e, 300, 30, 130, [-1, 0]),
+        (c, GATE_V - 50, 30, 130, [1, 0]),
+        (c, GATE_V + 50, 30, 130, [1, 0]),
+        (i, i, 36, 190, [-1, -1]),
+        (j, i, 36, 190, [1, -1]),
+        (i, j, 36, 190, [-1, 1]),
+        (j, j, 36, 190, [1, 1]),
+        (300, i, 36, 190, [0, -1]),
+        (300, j, 36, 190, [0, 1]),
+        (i, GATE_V - 50, 26, 180, [-1, 0]),
+        (i, GATE_V + 50, 26, 180, [-1, 0]),
+    ]
+}
+
+/// A square ring wall with outer faces `f`, `t` thick and `top` tall, in ablaq over a
+/// mortar-bound rubble core with interior timber lacing joists, its outer 4 voxels carrying
+/// merlons 8 tall over a wall walk.
 fn curtain(f: [i32; 2], t: i32, top: i32) -> Part {
+    let specs = tower_specs();
     Part::new(
         Stage::Walls,
-        &STONES,
+        &WALL_MATS,
         [f[0], f[0], 0],
         [f[1], f[1], top + 8],
         move |u, v, w| {
@@ -212,8 +254,25 @@ fn curtain(f: [i32; 2], t: i32, top: i32) -> Part {
                 return None;
             }
             if w < top {
-                let deep = ring(u, v, [f[0] + 2, f[1] - 2], t - 4);
-                return Some(if deep { core(w) } else { ablaq(u, v, w) });
+                let near_gate =
+                    u < f[0] + t + 2 && (GATE_V - 18..GATE_V + 18).contains(&v) && w < 54;
+                let near_tower = specs
+                    .iter()
+                    .any(|&(cu, cv, r, _, _)| d2(u - cu, v - cv) < i64::from((r + 3) * (r + 3)));
+                let deep = (2..top - 2).contains(&w)
+                    && !near_gate
+                    && !near_tower
+                    && ring(u, v, [f[0] + 2, f[1] - 2], t - 4);
+                if deep {
+                    // Embedded interior timber tie-beams (`chainage`) strictly inside the core.
+                    let joist_w = w % 40 >= 38;
+                    let deep3 = ring(u, v, [f[0] + 3, f[1] - 3], t - 6);
+                    if joist_w && deep3 && ((u + v).rem_euclid(16) < 2) {
+                        return Some(WOOD);
+                    }
+                    return Some(core());
+                }
+                return Some(ablaq(u, v, w));
             }
             let rim = ring(u, v, f, 4);
             (rim && merlon(u + v)).then_some(LIMESTONE)
@@ -230,7 +289,7 @@ fn round_tower(cu: i32, cv: i32, r: i32, top: i32, toward: [i32; 2]) -> Part {
     let reach = r + 4;
     Part::new(
         Stage::Towers,
-        &STONES,
+        &CORE_STONES,
         [cu - reach, cv - reach, 0],
         [cu + reach, cv + reach, top + 10],
         move |u, v, w| {
@@ -265,8 +324,11 @@ fn round_tower(cu: i32, cv: i32, r: i32, top: i32, toward: [i32; 2]) -> Part {
                 if a > 0 && off < 6 && w < 24 {
                     return Some(0);
                 }
-                if within(r - 2) && !within(r - 8) {
-                    return Some(core(w));
+                let near_slit = ((38..58).contains(&w) || (78..98).contains(&w))
+                    && (du.abs() <= 3 || dv.abs() <= 3);
+                let near_door = a >= -2 && off < 9 && w < 27;
+                if w >= 2 && within(r - 2) && !within(r - 8) && !near_slit && !near_door {
+                    return Some(core());
                 }
                 return Some(ablaq(u, v, w));
             }
@@ -292,31 +354,10 @@ fn round_tower(cu: i32, cv: i32, r: i32, top: i32, toward: [i32; 2]) -> Part {
 /// the inner wall's (each corner, the north and south middles, a pair flanking its gate; none
 /// on its east side, where the apse stands close).
 fn towers() -> Vec<Part> {
-    let c = OUTER[0] + OUTER_T / 2;
-    let e = OUTER[1] - OUTER_T / 2;
-    let mut p = vec![
-        round_tower(c, c, 30, 130, [1, 1]),
-        round_tower(e, c, 30, 130, [-1, 1]),
-        round_tower(c, e, 30, 130, [1, -1]),
-        round_tower(e, e, 30, 130, [-1, -1]),
-        round_tower(300, c, 30, 130, [0, 1]),
-        round_tower(300, e, 30, 130, [0, -1]),
-        round_tower(e, 300, 30, 130, [-1, 0]),
-        round_tower(c, GATE_V - 50, 30, 130, [1, 0]),
-        round_tower(c, GATE_V + 50, 30, 130, [1, 0]),
-    ];
-    let (i, j) = (INNER[0] + INNER_T / 2, INNER[1] - INNER_T / 2);
-    p.extend([
-        round_tower(i, i, 36, 190, [-1, -1]),
-        round_tower(j, i, 36, 190, [1, -1]),
-        round_tower(i, j, 36, 190, [-1, 1]),
-        round_tower(j, j, 36, 190, [1, 1]),
-        round_tower(300, i, 36, 190, [0, -1]),
-        round_tower(300, j, 36, 190, [0, 1]),
-        round_tower(i, GATE_V - 50, 26, 180, [-1, 0]),
-        round_tower(i, GATE_V + 50, 26, 180, [-1, 0]),
-    ]);
-    p
+    tower_specs()
+        .into_iter()
+        .map(|(cu, cv, r, top, toward)| round_tower(cu, cv, r, top, toward))
+        .collect()
 }
 
 /// The two gates' passages (a pointed arch 30 wide, 5 m tall, through the wall and the
@@ -369,7 +410,7 @@ fn great_hall() -> Vec<Part> {
         (14..26).contains(&t) && pointed_arch(t - 20, w - lo, 6, tall)
     };
     let mut p = vec![Part::staged(
-        &[LIMESTONE, LIMESTONE_PALE, LIMESTONE_OCHRE, BASALT, WOOD],
+        &WALL_MATS,
         [LO[0], LO[1], 0],
         [HI[0], FRONT, ROOF + 8],
         move |u, v, w| {
@@ -410,6 +451,28 @@ fn great_hall() -> Vec<Part> {
                 } else {
                     (0, Stage::Glass)
                 });
+            }
+            // Middle 2 voxels of the 6-voxel great hall walls: mortar rubble core with
+            // embedded timber wall-plate joists away from doors and windows.
+            let mid_u =
+                (LO[0] + 2..LO[0] + T - 2).contains(&u) || (HI[0] - T + 2..HI[0] - 2).contains(&u);
+            let mid_v =
+                (LO[1] + 2..LO[1] + T - 2).contains(&v) || (HI[1] - T + 2..HI[1] - 2).contains(&v);
+            let in_u_body = (LO[0] + 2..HI[0] - 2).contains(&u);
+            let in_v_body = (LO[1] + 2..HI[1] - 2).contains(&v);
+            let near_door = v >= HI[1] - T && (u - 300).abs() <= 13 && w < 43;
+            let wt = (u - LO[0]).rem_euclid(40);
+            let near_north_win = v < LO[1] + T && (11..29).contains(&wt) && (17..53).contains(&w);
+            let near_south_win =
+                v >= HI[1] - T && (11..29).contains(&wt) && (ROOF - 21..ROOF + 1).contains(&w);
+            if (2..ROOF - 2).contains(&w)
+                && ((mid_u && in_v_body) || (mid_v && in_u_body))
+                && !near_door
+                && !near_north_win
+                && !near_south_win
+            {
+                let mat = if (36..38).contains(&w) { WOOD } else { core() };
+                return Some((mat, Stage::Walls));
             }
             Some((ablaq(u, v, w), Stage::Walls))
         },
@@ -474,7 +537,7 @@ fn stables() -> Part {
     const T: i32 = 6;
     const ROOF: i32 = 40;
     Part::staged(
-        &[LIMESTONE, LIMESTONE_PALE, LIMESTONE_OCHRE, BASALT, WOOD],
+        &WALL_MATS,
         [LO[0], LO[1], 0],
         [HI[0], HI[1], ROOF + 4],
         |u, v, w| {
@@ -492,11 +555,23 @@ fn stables() -> Part {
             }
             let t = (v - LO[1]).rem_euclid(40);
             let open = u < LO[0] + T && (4..36).contains(&t) && pointed_arch(t - 20, w, 12, 32);
-            Some(if open {
-                (0, Stage::Walls)
-            } else {
-                (ablaq(u, v, w), Stage::Walls)
-            })
+            if open {
+                return Some((0, Stage::Walls));
+            }
+            let mid_u =
+                (LO[0] + 2..LO[0] + T - 2).contains(&u) || (HI[0] - T + 2..HI[0] - 2).contains(&u);
+            let mid_v =
+                (LO[1] + 2..LO[1] + T - 2).contains(&v) || (HI[1] - T + 2..HI[1] - 2).contains(&v);
+            let in_u_body = (LO[0] + 2..HI[0] - 2).contains(&u);
+            let in_v_body = (LO[1] + 2..HI[1] - 2).contains(&v);
+            let near_arch = u < LO[0] + T && (2..38).contains(&t) && w < 35;
+            if (2..ROOF - 2).contains(&w)
+                && ((mid_u && in_v_body) || (mid_v && in_u_body))
+                && !near_arch
+            {
+                return Some((core(), Stage::Walls));
+            }
+            Some((ablaq(u, v, w), Stage::Walls))
         },
     )
 }
