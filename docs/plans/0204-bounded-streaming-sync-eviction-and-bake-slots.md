@@ -1,6 +1,6 @@
 # 0204: Bounded streaming sync, eviction and bake slots
 
-> **Status:** approved 2026-12-27
+> **Status:** in-progress
 > **Created:** 2026-12-27
 > **Milestone:** M5, M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0143 (proposed), ADR-0013, ADR-0017, ADR-0056, ADR-0083, ADR-0089, ADR-0106, ADR-0136
@@ -124,13 +124,18 @@ pub struct ChunkFaces {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `O(1)` ring-bucketed `select`, pace-matched eviction and bitset `PoolAlloc` | dev | not started |
+| 1: Walking skeleton — `O(1)` ring-bucketed `select`, pace-matched eviction and bitset `PoolAlloc` | dev | done |
 | 2: Stale worker cancellation, evicting `64 MiB` `ImagePool` and budgeted `far` / `time` updates | dev | not started |
 | 3: Preemptible `64`-slot `JobLoop`, `O(log F)` `bake::Store` and `<= 4.0 GB` active-ring `BakeQueue` | dev | not started |
 | 4: Tip RTX 3080 turbo-flight, `--time`-scrub and `r_full = 32` RSS readings plus lavapipe gate | dev | not started |
 | 5: Owner Linux turbo-flight and live sunset-scrub review window | human | not started |
 
 ### Notes
+
+- **Phase 1 deviations (same named crate `svet-render`, zero bar/API loosening):**
+  - Split `PendingSet`, `RingPending` and `RingCursor` into `crates/svet-render/src/gpu_world/pending.rs` so `window.rs` stays under `check-file-size.mjs`'s 1,200-line cap (`1,025` lines).
+  - Updated `crates/svet-render/src/gpu_world/stage.rs` with zero-copy deferred `stage_run` coalescing into `Stage::Copy` (and `stage_shard_end` avoiding per-brick modulo) plus `crates/svet-render/src/gpu_world/readings.rs` (`free_pages()` bitset iterator, `debug::liquid_brick_scans`, `debug::liquid_near_chunks` test counters).
+  - Flagged for Phase 4 `tip` / architect review: `crates/svet-render/tests/gpu_mirror_two_views.rs:178` asserts `seen[k].entering > 0` on a `SIDE = 5` follow window that encloses `r_lod = 2, h = 0` residency; under ADR-0143 (`O(1)` no-op when mirror window encloses streamed residency), `entering_looked_up == 0`. Left untouched in Phase 1 (outside `Files touched`).
 
 ### Close triggers
 

@@ -224,15 +224,29 @@ pub(crate) struct SlotImage {
     pub(super) key: u64,
     /// Per brick slot its record entry without the slot's unit ([`BrickWords::entry`]).
     pub(super) entries: Box<[u32; CHUNK_BRICKS]>,
+    /// Precomputed record brick-presence bits (`entries[slot] != 0`, ADR-0143).
+    pub(super) brick_bits: [u32; BITS_WORDS],
+    /// Whether every entry is uniform air (`brick_bits == [0; BITS_WORDS]`).
+    pub(super) empty: bool,
     /// Per brick slot its slot's bin, [`NO_BIN`] for a uniform brick.
     pub(super) bins: Box<[u8; CHUNK_BRICKS]>,
-    /// Each `Full` brick's slot words padded to its bin, in ascending brick slot.
+    /// Brick slot indices grouped by bin `0..BIN_COUNT`, ascending within each bin.
+    pub(super) bin_slots: Vec<u16>,
+    /// Start index in `bin_slots` for each bin `k`, plus sentinel `bin_slots.len()`.
+    pub(super) bin_slot_ranges: [u16; BIN_COUNT + 1],
+    /// Each `Full` brick's slot words padded to its bin, grouped contiguously by bin
+    /// `0..BIN_COUNT` in ascending brick slot order within each bin (ADR-0143).
     pub(super) words: Vec<u32>,
+    /// Start word offset in `words` for each bin `k`, plus sentinel `words.len()`.
+    pub(super) bin_word_ranges: [u32; BIN_COUNT + 1],
     /// What [`need_of`] gives a new record: new slots per bin, and slot bytes.
     pub(super) new: [u64; BIN_COUNT],
     pub(super) bytes: u64,
     /// Whether a brick's palette holds an emissive material ([`MaterialFlags::emits`]).
     pub(super) emits: bool,
+    /// Whether any brick in the chunk holds a `LIQUID` voxel (precomputed on stream workers so
+    /// `upload_record` performs zero render-thread 512-brick liquid scans, ADR-0143).
+    pub(super) has_liquid: bool,
     /// The exposed emitters of each brick that has any, by ascending brick slot; empty when
     /// not `emits`.
     pub(super) lights: Vec<(u16, Vec<LightSample>)>,
@@ -250,23 +264,49 @@ impl SlotImage {
     ) -> Self {
         let bricks = chunk.bricks();
         let mut entries = Box::new([0u32; CHUNK_BRICKS]);
+        let mut brick_bits = [0u32; BITS_WORDS];
         let mut bins = Box::new([NO_BIN; CHUNK_BRICKS]);
-        let mut words = Vec::new();
+        let mut per_bin_words: [Vec<u32>; BIN_COUNT] = Default::default();
+        let mut per_bin_slots: [Vec<u16>; BIN_COUNT] = Default::default();
         let mut new = [0u64; BIN_COUNT];
         let mut bytes = 0;
         let mut emits = false;
+        let mut has_liquid = false;
         let mut buf = Vec::new();
         for (i, brick) in bricks.iter().enumerate() {
             let packed = flags.pack_brick(brick, &mut buf);
-            entries[i] = packed.entry();
+            let entry = packed.entry();
+            entries[i] = entry;
+            if entry != 0 {
+                brick_bits[i / 32] |= 1u32 << (i % 32);
+            }
             if let BrickWords::Slot { bin, .. } = packed {
                 bins[i] = bin as u8;
                 new[bin] += 1;
                 bytes += u64::from(BINS[bin]) * UNIT_BYTES;
-                words.extend_from_slice(&buf);
+                per_bin_slots[bin].push(i as u16);
+                per_bin_words[bin].extend_from_slice(&buf);
             }
             emits |= matches!(brick, Brick::Full(p) if flags.emits(p));
+            if !has_liquid && flags.brick_has_liquid(brick) {
+                has_liquid = true;
+            }
         }
+        let total_slots: usize = per_bin_slots.iter().map(Vec::len).sum();
+        let total_words: usize = per_bin_words.iter().map(Vec::len).sum();
+        let mut bin_slots = Vec::with_capacity(total_slots);
+        let mut bin_slot_ranges = [0u16; BIN_COUNT + 1];
+        let mut words = Vec::with_capacity(total_words);
+        let mut bin_word_ranges = [0u32; BIN_COUNT + 1];
+        for k in 0..BIN_COUNT {
+            bin_slot_ranges[k] = bin_slots.len() as u16;
+            bin_slots.extend_from_slice(&per_bin_slots[k]);
+            bin_word_ranges[k] = words.len() as u32;
+            words.extend_from_slice(&per_bin_words[k]);
+        }
+        bin_slot_ranges[BIN_COUNT] = bin_slots.len() as u16;
+        bin_word_ranges[BIN_COUNT] = words.len() as u32;
+        let empty = brick_bits.iter().all(|&w| w == 0);
         let lights = if emits {
             (0..CHUNK_BRICKS)
                 .filter_map(|i| {
@@ -280,21 +320,28 @@ impl SlotImage {
         Self {
             key: flags.key,
             entries,
+            brick_bits,
+            empty,
             bins,
+            bin_slots,
+            bin_slot_ranges,
             words,
+            bin_word_ranges,
             new,
             bytes,
             emits,
+            has_liquid,
             lights,
             sheet: super::columns::full_sheet(bricks, flags),
         }
     }
 
-    /// The bytes the image holds while it waits for the mirror: its words, its entries and
-    /// bins, and its samples.
+    /// The bytes the image holds while it waits for the mirror: its words, its entries, bins,
+    /// slot indices, and its samples.
     pub(crate) fn held_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.words.capacity() * 4
+            + self.bin_slots.capacity() * 2
             + CHUNK_BRICKS * 5
             + self
                 .sheet
@@ -514,6 +561,11 @@ impl HeldImage {
 #[derive(Default)]
 pub(super) struct Images {
     pub(super) held: HashMap<ChunkCoord, HeldImage>,
+    /// Distinct hooks whose images live in `held` (usually one), checked in O(1) by
+    /// `prune_images` to skip full-map scans when no hook switched to `Inline`.
+    hooks: Vec<Arc<HookShared>>,
+    /// Set whenever `take_images` adds an entry or the window moves; cleared after `prune_images`.
+    pub(super) needs_prune: bool,
     /// Consumed `SlotImage`s queued during a sync and handed off in one batch per sync to the
     /// background dropper thread so `Stage::Alloc` pays neither cross-thread `free()` nor
     /// per-image channel wakeups.
@@ -571,6 +623,17 @@ impl GpuWorld {
             if let Some(image) = image
                 && image.wanted()
             {
+                if !self
+                    .images
+                    .hooks
+                    .iter()
+                    .any(|h| Arc::ptr_eq(h, &image.cap.hook))
+                {
+                    self.images.hooks.push(image.cap.hook.clone());
+                }
+                if !self.window.initialized || !self.in_window(*c) {
+                    self.images.needs_prune = true;
+                }
                 self.images.held.insert(*c, image);
             }
         }
@@ -580,20 +643,32 @@ impl GpuWorld {
     /// hook switched to [`Packing::Inline`] ([`ImageHook::set_packing`]).
     pub(super) fn prune_images(&mut self) {
         if self.images.held.is_empty() {
+            self.images.needs_prune = false;
             return;
         }
-        let w = self.window();
-        let drop_keys: Vec<ChunkCoord> = self
+        let any_disabled = self
             .images
-            .held
+            .hooks
             .iter()
-            .filter(|&(&c, h)| !(w.contains(c) && h.wanted()))
-            .map(|(&c, _)| c)
-            .collect();
+            .any(|h| !h.workers.load(Ordering::Relaxed));
+        if !self.images.needs_prune && !any_disabled {
+            return;
+        }
+        self.images.needs_prune = false;
+        let w = self.window();
+        let mut drop_keys = Vec::new();
+        for (&c, h) in &self.images.held {
+            if !(w.contains(c) && h.wanted()) {
+                drop_keys.push(c);
+            }
+        }
         for c in drop_keys {
             if let Some(h) = self.images.held.remove(&c) {
                 self.images.defer_drop(h);
             }
+        }
+        if self.images.held.is_empty() {
+            self.images.hooks.clear();
         }
         self.images.flush_drops();
     }
@@ -645,54 +720,103 @@ impl GpuWorld {
         Some(h)
     }
 
-    /// Writes brick `slot` of a new record from `img` into entry `i`: a uniform brick's entry,
-    /// or a `Full` brick's words, at `at` in the image's words, copied into a new slot of its
-    /// bin. With `debug_assertions` the brick is packed inline as well and must match.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the image, the brick's place and the image's read offset"
-    )]
-    pub(super) fn upload_image_brick(
+    /// Writes every brick of a new full record from `img` into `self.recs.entries` starting at
+    /// `base`, using contiguous-run batch allocation ([`PoolAlloc::alloc_runs`]) and bulk
+    /// per-run staging ([`GpuWorld::stage_run`]) whenever at most one bin needs a new page
+    /// (preserving exact per-brick page-taking order, ADR-0143).
+    pub(super) fn upload_image_bricks(
         &mut self,
         img: &SlotImage,
-        slot: usize,
-        i: usize,
-        at: &mut usize,
-        brick: &Brick,
+        base: usize,
+        bricks: &Bricks<'_>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) -> Result<(), GpuWorldError> {
-        debug_assert_eq!(self.recs.entries[i], 0, "a new record's entry");
-        let entry = img.entries[slot];
-        let bin = img.bins[slot];
-        let n = if bin == NO_BIN {
-            0
-        } else {
-            BINS[usize::from(bin)] as usize * UNIT_WORDS
-        };
-        let words = &img.words[*at..*at + n];
-        *at += n;
+        self.recs.entries[base..base + ENTRY_WORD].copy_from_slice(&img.brick_bits);
+        self.recs.entries[base + ENTRY_WORD..base + RECORD_WORDS].copy_from_slice(&*img.entries);
         #[cfg(debug_assertions)]
         {
-            let mut inline = Vec::new();
-            let packed = self.mats.pack_brick(brick, &mut inline);
-            assert_eq!(packed.entry(), entry, "brick {slot}: the image's entry");
-            if bin != NO_BIN {
-                assert_eq!(words, &inline[..], "brick {slot}: the image's words");
+            let mut word_at = img.bin_word_ranges;
+            for slot in 0..CHUNK_BRICKS {
+                let mut inline = Vec::new();
+                let packed = self.mats.pack_brick(bricks.get(slot), &mut inline);
+                assert_eq!(packed.entry(), img.entries[slot], "brick {slot}: entry");
+                let bin = img.bins[slot];
+                if bin != NO_BIN {
+                    let k = usize::from(bin);
+                    let n = BINS[k] as usize * UNIT_WORDS;
+                    let off = word_at[k] as usize;
+                    assert_eq!(&img.words[off..off + n], &inline[..], "brick {slot}: words");
+                    word_at[k] += n as u32;
+                }
             }
         }
         #[cfg(not(debug_assertions))]
-        let _ = brick;
-        if bin == NO_BIN {
-            self.recs.entries[i] = entry;
+        let _ = bricks;
+
+        let bins_needing_page = img
+            .new
+            .iter()
+            .enumerate()
+            .filter(|&(k, &n)| n > 0 && n > self.pool.bins[k].available(k))
+            .count();
+        if bins_needing_page <= 1 {
+            let mut runs = std::mem::take(&mut self.pool.batch_runs);
+            for (k, &count) in img.new.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                if let Err(e) = self.pool.alloc_runs(k, count as usize, &mut runs) {
+                    self.pool.batch_runs = runs;
+                    return Err(e);
+                }
+                let bin_units = BINS[k];
+                let slot_words = bin_units as usize * UNIT_WORDS;
+                let slots = &img.bin_slots
+                    [usize::from(img.bin_slot_ranges[k])..usize::from(img.bin_slot_ranges[k + 1])];
+                let mut slot_i = 0usize;
+                let mut word_off = img.bin_word_ranges[k] as usize;
+                let entries = &mut self.recs.entries[base + ENTRY_WORD..base + RECORD_WORDS];
+                for &(first_unit, run_slots) in &runs {
+                    let n = run_slots as usize;
+                    let mut u = first_unit;
+                    for &brick_slot in &slots[slot_i..slot_i + n] {
+                        entries[usize::from(brick_slot)] |= u;
+                        u += bin_units;
+                    }
+                    slot_i += n;
+                }
+                for &(first_unit, run_slots) in &runs {
+                    let run_words = run_slots as usize * slot_words;
+                    let slice = &img.words[word_off..word_off + run_words];
+                    word_off += run_words;
+                    self.stage_run(k, first_unit, slice, enc, st);
+                }
+                st.bytes += count * u64::from(bin_units) * UNIT_BYTES;
+                st.bricks += count;
+            }
+            self.pool.batch_runs = runs;
             return Ok(());
         }
-        let k = usize::from(bin);
-        let u = self.pool.alloc(k)?;
-        self.stage(k, u, words, enc, st);
-        st.bytes += (words.len() * 4) as u64;
-        self.recs.entries[i] = entry | u;
-        st.bricks += 1;
+
+        // Fallback when >= 2 bins simultaneously require new pages in the same chunk: allocate
+        // in ascending brick slot order so page-taking order stays bit-identical to inline.
+        let mut word_at = img.bin_word_ranges;
+        for slot in 0..CHUNK_BRICKS {
+            let bin = img.bins[slot];
+            if bin == NO_BIN {
+                continue;
+            }
+            let k = usize::from(bin);
+            let n = BINS[k] as usize * UNIT_WORDS;
+            let off = word_at[k] as usize;
+            word_at[k] += n as u32;
+            let u = self.pool.alloc(k)?;
+            self.stage(k, u, &img.words[off..off + n], enc, st);
+            st.bytes += (n * 4) as u64;
+            self.recs.entries[base + ENTRY_WORD + slot] |= u;
+            st.bricks += 1;
+        }
         Ok(())
     }
 }

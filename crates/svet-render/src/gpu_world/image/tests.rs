@@ -92,7 +92,8 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         let image = SlotImage::of(coord, &chunk, &flags);
         assert_eq!(image.key, flags.key);
 
-        let mut at = 0;
+        let mut word_at = image.bin_word_ranges;
+        let mut slot_at = image.bin_slot_ranges;
         let mut want = Vec::new();
         let mut emits = false;
         for (i, b) in chunk.bricks().iter().enumerate() {
@@ -102,14 +103,22 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                     let k = bin_of(slot_units(p, |m| table.is_translucent(m)));
                     assert_eq!(usize::from(image.bins[i]), k, "chunk {c} brick {i} bin");
                     want.resize(BINS[k] as usize * UNIT_WORDS, u32::MAX);
-                    let got = &image.words[at..at + want.len()];
+                    let off = word_at[k] as usize;
+                    let got = &image.words[off..off + want.len()];
                     assert_eq!(got, &want[..], "chunk {c} brick {i} words");
-                    at += want.len();
+                    word_at[k] += want.len() as u32;
+                    assert_eq!(
+                        image.bin_slots[usize::from(slot_at[k])],
+                        i as u16,
+                        "chunk {c} brick {i} bin_slots"
+                    );
+                    slot_at[k] += 1;
                     assert_eq!(
                         image.entries[i],
                         FULL_BIT | flag | class_code(p.class()) << CLASS_SHIFT,
                         "chunk {c} brick {i} entry"
                     );
+                    assert_ne!(image.brick_bits[i / 32] & (1u32 << (i % 32)), 0);
                     classes[class_code(p.class()) as usize - 1] += 1;
                     glassy += usize::from(flag != 0);
                     emits |= materials_of(p, |m| table.rows()[usize::from(m)].emission[0] > 0.0);
@@ -119,6 +128,10 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                     let glass = table.is_translucent(*m);
                     let want = u32::from(*m) | if glass { TRANSLUCENT_BIT } else { 0 };
                     assert_eq!(image.entries[i], want, "chunk {c} brick {i} entry");
+                    assert_eq!(
+                        image.brick_bits[i / 32] & (1u32 << (i % 32)) != 0,
+                        want != 0
+                    );
                     match (*m == AIR, glass) {
                         (true, _) => uni_air += 1,
                         (false, true) => uni_glass += 1,
@@ -127,11 +140,18 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                 }
             }
         }
-        assert_eq!(
-            at,
-            image.words.len(),
-            "chunk {c}: no words past the last slot"
-        );
+        for k in 0..BIN_COUNT {
+            assert_eq!(
+                word_at[k],
+                image.bin_word_ranges[k + 1],
+                "chunk {c} bin {k}: exact word span"
+            );
+            assert_eq!(
+                slot_at[k],
+                image.bin_slot_ranges[k + 1],
+                "chunk {c} bin {k}: exact slot span"
+            );
+        }
 
         let bricks = Bricks::Chunk(&chunk, [0; 8]);
         let need = need_of(
@@ -144,6 +164,8 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         assert_eq!((image.new, image.bytes), need, "chunk {c} need");
 
         assert_eq!(image.emits, emits, "chunk {c} emits");
+        let want_liquid = chunk.bricks().iter().any(|b| flags.brick_has_liquid(b));
+        assert_eq!(image.has_liquid, want_liquid, "chunk {c} has_liquid");
         let mut lists = Vec::new();
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);

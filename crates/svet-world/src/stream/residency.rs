@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::clip::StreamView;
+use super::types::EVICT_MAX_PER_POLL;
 use super::{EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, Residency, Tier, unit_step};
 use crate::coords::{ChunkCoord, VoxelCoord};
 
@@ -171,11 +172,17 @@ pub(super) struct ResidencyPlan {
     swept_focus: Option<ChunkCoord>,
     /// Chunks inserted outside their band since the last sweep, which the next one checks.
     recheck: HashSet<ChunkCoord>,
-    /// The evictions and demotions the last sweep found past its [`EVICT_PER_POLL`], each
-    /// sorted: still resident, for the next sweep, which the flag `sweep` asks for. At the
-    /// focus they were found at they stay due (nothing loads or demotes a chunk outside its
-    /// band), so a sweep there takes them as they are; a moved focus classifies them anew.
+    /// The evictions and demotions the last sweep found past its cap, each sorted: still
+    /// resident, for the next sweep, which the flag `sweep` asks for. At the focus they were
+    /// found at they stay due (nothing loads or demotes a chunk outside its band), so a sweep
+    /// there takes them as they are; a moved focus classifies them anew.
     deferred: (Vec<(ChunkCoord, Tier)>, Vec<ChunkCoord>),
+    /// Whether the last sweep evicted or demoted chunks; a focus move arriving while removals
+    /// are active or deferred engages [`EVICT_MAX_PER_POLL`] scaling (ADR-0143).
+    removed_last_sweep: bool,
+    /// Active pace-matched eviction boost for sustained focus sweeps, cleared once `deferred`
+    /// drains to zero.
+    evict_pace_boost: bool,
     /// The offsets, from the new focus chunk, of a ball's entering or leaving shell for one
     /// focus step: by squared radius, step and `entering`.
     shells: HashMap<ShellKey, Arc<Vec<[i32; 3]>>>,
@@ -221,6 +228,8 @@ impl ResidencyPlan {
             swept_focus: None,
             recheck: HashSet::new(),
             deferred: (Vec::new(), Vec::new()),
+            removed_last_sweep: false,
+            evict_pace_boost: false,
             shells: HashMap::new(),
             #[cfg(any(test, feature = "stream-oracle"))]
             oracle: false,
@@ -341,6 +350,9 @@ impl ResidencyPlan {
         chunks.dedup();
         if chunks == self.focus {
             return Refocus::Same;
+        }
+        if self.deferred() > 0 || self.removed_last_sweep {
+            self.evict_pace_boost = true;
         }
         let step = match (self.focus.as_slice(), chunks.as_slice()) {
             ([a], [b]) => Some([0, 1, 2].map(|k| b.0[k] - a.0[k])).filter(|d| unit_step(*d)),
@@ -535,21 +547,39 @@ impl ResidencyPlan {
         self.recheck.extend(outside);
     }
 
-    /// The sweep's evictions and demotions, each sorted, at most [`EVICT_PER_POLL`] of them
-    /// together: the evictions first, then the demotions, each list in its order. The rest
-    /// stay resident, are deferred and set `sweep`, so the next poll sweeps again; the order
-    /// of a chunk's removal is the full lists' order, only its poll moves. A sweep after
-    /// one-step moves of a single focus visits the chunks that crossed out of the keep balls
-    /// since the last sweep, those inserted outside their band since and the deferred ones:
-    /// every other resident chunk is inside its band, as the last sweep left it.
+    /// The sweep's evictions and demotions, each sorted, up to the pace-matched cap
+    /// (`EVICT_PER_POLL..=EVICT_MAX_PER_POLL`, ADR-0143): the evictions first, then the
+    /// demotions, each list in its order. The rest stay resident, are deferred and set `sweep`,
+    /// so the next poll sweeps again; the order of a chunk's removal is the full lists' order,
+    /// only its poll moves. A sweep after one-step moves of a single focus visits the chunks
+    /// that crossed out of the keep balls since the last sweep, those inserted outside their
+    /// band since and the deferred ones: every other resident chunk is inside its band, as the
+    /// last sweep left it.
     pub(super) fn sweep_lists(&mut self) -> (Vec<(ChunkCoord, Tier)>, Vec<ChunkCoord>) {
         let (mut evict, mut demote) = self.sweep_all();
-        let cap = EVICT_PER_POLL;
+        let cap = self.evict_cap();
         let rest_evict = evict.split_off(evict.len().min(cap));
         let rest_demote = demote.split_off(demote.len().min(cap - evict.len()));
         self.deferred = (rest_evict, rest_demote);
+        self.removed_last_sweep = !evict.is_empty() || !demote.is_empty();
+        if self.deferred() == 0 {
+            self.evict_pace_boost = false;
+        }
         self.sweep |= self.deferred() > 0;
         (evict, demote)
+    }
+
+    /// Pace-matched per-poll removal slice (ADR-0143): at least [`EVICT_PER_POLL`], scaling
+    /// with the one-step shell cross-section (`3 * (r_lod + h)^2`) and rising to
+    /// [`EVICT_MAX_PER_POLL`] during sustained focus sweeps so departing chunks never backlog.
+    fn evict_cap(&self) -> usize {
+        if self.evict_pace_boost {
+            return EVICT_MAX_PER_POLL;
+        }
+        let r_keep = (self.residency.r_lod.max(self.residency.r_full) + self.residency.hysteresis)
+            .max(0) as usize;
+        let shell_est = 3usize.saturating_mul(r_keep).saturating_mul(r_keep);
+        EVICT_PER_POLL.max(shell_est).min(EVICT_MAX_PER_POLL)
     }
 
     /// The chunks the last sweep deferred past its cap.

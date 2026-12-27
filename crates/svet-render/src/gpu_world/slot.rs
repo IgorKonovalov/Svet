@@ -352,7 +352,7 @@ impl GpuWorld {
         &mut self,
         coord: ChunkCoord,
         bricks: Bricks<'_>,
-        image: Option<&mut SlotImage>,
+        mut image: Option<&mut SlotImage>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) -> Result<(), GpuWorldError> {
@@ -366,7 +366,7 @@ impl GpuWorld {
             ),
         };
         let base = rec as usize * RECORD_WORDS;
-        if new {
+        if new && image.is_none() {
             self.recs.entries[base..base + RECORD_WORDS].fill(0);
         }
         let every = new;
@@ -400,36 +400,39 @@ impl GpuWorld {
             }
         }
         let mut result = Ok(());
-        let set = {
-            profiling::scope!("mirror sync: upload set");
-            UploadSet::from_bricks(&bricks, every)
-        };
         debug_assert!(image.is_none() || (every && !lod));
-        let mut image_at = 0;
-        {
-            profiling::scope!("mirror sync: write bricks");
-            for i in set.iter() {
-                let at = base + ENTRY_WORD + i;
-                result = match image.as_deref() {
-                    Some(img) => {
-                        self.upload_image_brick(img, i, at, &mut image_at, bricks.get(i), enc, st)
-                    }
-                    None => self.upload_brick(at, bricks.get(i), enc, st),
-                };
+        match image.as_deref() {
+            Some(img) => {
+                profiling::scope!("mirror sync: write bricks");
+                result = self.upload_image_bricks(img, base, &bricks, enc, st);
                 if result.is_err() {
-                    break;
+                    self.recs.entries[base..base + RECORD_WORDS].fill(0);
                 }
-                if emits && image.is_none() {
-                    rescan.insert(i);
-                    st.rescan_inserts += 1;
-                    let b = brick_of_slot(i);
-                    for k in 0..3 {
-                        for dir in [-1, 1] {
-                            let mut n = b;
-                            n[k] += dir;
-                            if (0..CHUNK_EDGE_BRICKS).contains(&n[k]) {
-                                rescan.insert(brick_slot(n));
-                                st.rescan_inserts += 1;
+            }
+            None => {
+                let set = {
+                    profiling::scope!("mirror sync: upload set");
+                    UploadSet::from_bricks(&bricks, every)
+                };
+                profiling::scope!("mirror sync: write bricks");
+                for i in set.iter() {
+                    let at = base + ENTRY_WORD + i;
+                    result = self.upload_brick(at, bricks.get(i), enc, st);
+                    if result.is_err() {
+                        break;
+                    }
+                    if emits {
+                        rescan.insert(i);
+                        st.rescan_inserts += 1;
+                        let b = brick_of_slot(i);
+                        for k in 0..3 {
+                            for dir in [-1, 1] {
+                                let mut n = b;
+                                n[k] += dir;
+                                if (0..CHUNK_EDGE_BRICKS).contains(&n[k]) {
+                                    rescan.insert(brick_slot(n));
+                                    st.rescan_inserts += 1;
+                                }
                             }
                         }
                     }
@@ -442,7 +445,7 @@ impl GpuWorld {
             let left = self.lap(Stage::LightNote);
             {
                 profiling::scope!("mirror sync: note lit bricks");
-                match image {
+                match image.as_deref_mut() {
                     Some(img) => {
                         let lists = std::mem::take(&mut img.lights);
                         #[cfg(debug_assertions)]
@@ -467,13 +470,36 @@ impl GpuWorld {
             }
         }
         if self.mats.has_liquid {
-            if (0..bricks.len()).any(|i| self.mats.brick_has_liquid(bricks.get(i))) {
+            let chunk_has_liquid = match image.as_deref() {
+                Some(img) => {
+                    #[cfg(debug_assertions)]
+                    {
+                        let scanned =
+                            (0..bricks.len()).any(|i| self.mats.brick_has_liquid(bricks.get(i)));
+                        assert_eq!(img.has_liquid, scanned, "{coord:?}: the image's has_liquid");
+                    }
+                    img.has_liquid
+                }
+                None => {
+                    let mut found = false;
+                    for i in 0..bricks.len() {
+                        self.liquid_brick_scans += 1;
+                        if self.mats.brick_has_liquid(bricks.get(i)) {
+                            found = true;
+                            break;
+                        }
+                    }
+                    found
+                }
+            };
+            if chunk_has_liquid {
                 self.liquid_near.insert(coord);
             } else {
                 self.liquid_near.remove(&coord);
             }
         }
-        self.record_entries(coord, rec, lod, emits, new, enc, st);
+        let precomputed_empty = image.as_deref().map(|img| img.empty);
+        self.record_entries(coord, rec, lod, emits, new, precomputed_empty, enc, st);
         result?;
         st.chunks += 1;
         self.unqueue(coord);
@@ -494,12 +520,27 @@ impl GpuWorld {
         lod: bool,
         emits: bool,
         new: bool,
+        precomputed_empty: Option<bool>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) {
         profiling::scope!("mirror sync: record entries");
         let base = rec as usize * RECORD_WORDS;
-        let empty = self.recs.write_bits(base);
+        let empty = match precomputed_empty {
+            Some(empty) => {
+                #[cfg(debug_assertions)]
+                {
+                    let prev_bits: [u32; BITS_WORDS] = self.recs.entries[base..base + ENTRY_WORD]
+                        .try_into()
+                        .expect("bits slice");
+                    let computed_empty = self.recs.write_bits(base);
+                    assert_eq!(prev_bits, self.recs.entries[base..base + ENTRY_WORD]);
+                    assert_eq!(empty, computed_empty);
+                }
+                empty
+            }
+            None => self.recs.write_bits(base),
+        };
         self.note_change(coord);
         self.recs.mirrored.insert(
             coord,

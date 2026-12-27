@@ -473,3 +473,100 @@ fn an_image_under_other_flags_is_ignored() {
     assert_eq!(workers.total(|s| s.images_other_flags), chunks);
     assert_eq!(workers.total(|s| s.images_used), 0);
 }
+
+/// Plan 0204 Phase 1 (ADR-0143): on a liquid-capable world, stream workers precompute
+/// `SlotImage::has_liquid`, so `upload_record` registers the exact same `liquid_near` chunks
+/// and byte-identical mirror buffers as `Packing::Inline` while performing `0` render-thread
+/// 512-brick liquid scans.
+#[test]
+fn worker_slot_images_perform_zero_render_thread_liquid_scans() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+
+    struct PatchyLiquid {
+        rock: MaterialId,
+        water: MaterialId,
+    }
+    impl WorldSource for PatchyLiquid {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            let has_water = (coord.0[0] + coord.0[1] + coord.0[2]).rem_euclid(3) == 0;
+            for slot in 0..CHUNK_BRICKS {
+                let b = brick_of_slot(slot);
+                if b[2] == 0 {
+                    let mat = if has_water && slot == 37 {
+                        self.water
+                    } else {
+                        self.rock
+                    };
+                    out.set_brick(slot, Brick::from_fn(|l| if l[2] < 4 { mat } else { AIR }));
+                }
+            }
+        }
+    }
+
+    let build = |packing: Packing| {
+        let (writer, res) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
+        let hook = ImageHook::new(&table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+        let mut streamer = Streamer::new(
+            Arc::new(PatchyLiquid { rock, water }),
+            StreamConfig {
+                residency: Residency {
+                    r_full: 2,
+                    r_lod: 2,
+                    hysteresis: 1,
+                    clip: None,
+                },
+                workers: 4,
+                persist: PersistConfig::default(),
+            },
+        );
+        streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook.clone()))));
+        let gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
+        Arm {
+            world,
+            writer,
+            res,
+            streamer,
+            gpu,
+            hook,
+            stats: Vec::new(),
+        }
+    };
+
+    let mut inline = build(Packing::Inline);
+    let mut workers = build(Packing::Workers);
+    for focus in [VoxelCoord([0, 0, 0]), VoxelCoord([128, 0, 0])] {
+        for arm in [&mut inline, &mut workers] {
+            arm.stream(focus);
+            arm.sync();
+        }
+        assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
+        let liq_in = svet_render::debug::liquid_near_chunks(&inline.gpu);
+        let liq_wk = svet_render::debug::liquid_near_chunks(&workers.gpu);
+        assert_eq!(liq_wk, liq_in, "liquid_near chunks must match at {focus:?}");
+        assert!(!liq_wk.is_empty(), "liquid chunks present");
+        assert!(
+            liq_wk.len() < workers.gpu.mirrored_chunks(),
+            "dry chunks excluded from liquid_near"
+        );
+    }
+    assert!(
+        svet_render::debug::liquid_brick_scans(&inline.gpu) > 0,
+        "inline path scans bricks for liquid"
+    );
+    assert_eq!(
+        svet_render::debug::liquid_brick_scans(&workers.gpu),
+        0,
+        "worker SlotImage uploads perform 0 render-thread brick liquid scans"
+    );
+    assert_eq!(
+        workers.total(|s| s.images_used),
+        workers.total(|s| s.chunks),
+        "every chunk uploaded from worker SlotImage"
+    );
+}

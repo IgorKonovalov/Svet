@@ -6,12 +6,17 @@ use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::ChunkCoord;
 use crate::persist::{PersistConfig, SpillError};
 
-/// The most evictions and demotions one [`super::Streamer::poll`] performs under the store's write
-/// lock, and so the most evictions its events carry from the sweep. A sweep that finds more
-/// (a focus jump, new radii) performs the first this many in the sweep's order and leaves the
-/// rest resident for the next polls: such a chunk lingers outside its band for a few polls,
-/// and nothing that reads the bands sees it.
+/// The base evictions and demotions one [`super::Streamer::poll`] performs under the store's
+/// write lock (ADR-0143). Under large residency radii or sustained focus motion, `poll` scales
+/// the eviction slice up to `2048` (`EVICT_MAX_PER_POLL`) to keep pace with focus-step
+/// departures within a sub-millisecond slice; remaining removals stay deferred in sweep order.
 pub const EVICT_PER_POLL: usize = 256;
+
+/// Upper bound on evictions and demotions one [`super::Streamer::poll`] performs when scaling
+/// its eviction slice to match focus-step departures (ADR-0143): matches half of
+/// `FeedCaps::DEFAULT.gone` (`4096`) and `GpuWorldConfig::DEFAULT_PULL_MAX` (`2048`) so one
+/// poll stays sub-millisecond and never overflows `FeedCaps::gone`.
+pub(super) const EVICT_MAX_PER_POLL: usize = 2048;
 
 /// The keep's cap a streamer starts with ([`super::Streamer::set_keep_cap_bytes`]): 512 MiB.
 pub const DEFAULT_KEEP_CAP_BYTES: u64 = 512 << 20;

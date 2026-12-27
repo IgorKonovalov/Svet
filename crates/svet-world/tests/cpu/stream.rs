@@ -1172,3 +1172,57 @@ fn pending_stamp_preserves_policy_and_region_on_stream_in() {
     assert_eq!(world_a.material_at([10, 10, 8]), Some(4));
     assert_eq!(world_a.material_at([10, 10, 12]), Some(AIR));
 }
+
+/// Plan 0204 Phase 1 (ADR-0143): sweeping focus 120 steps at 30 chunks/step (`96 m/s` at 5 cm)
+/// scales `Streamer::poll` eviction batches to keep pace with departures so resident chunks
+/// stay bounded by `chunks_in_ball(r_lod + h)`, `deferred_removals` drains cleanly, and a
+/// change-feed reader pulling up to `2048` entries per step observes `removals_lost == 0`.
+#[test]
+fn a_120_step_30_chunk_sweep_scales_evictions_with_zero_removals_lost() {
+    use svet_world::layout::ChangeCursor;
+    let (world, mut res) = resident(World::new(&test_table()));
+    let (r_full, r_lod, h) = (2, 5, 1);
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(r_full, r_lod, h, 4));
+    s.set_lockstep(true);
+    let cap = chunks_in_ball(r_lod + h);
+    let mut cursor = ChangeCursor::new();
+    let mut removals_lost = 0u64;
+    let mut max_evicted_in_poll = 0usize;
+    let mut total_evicted = 0usize;
+
+    // Seed initial residency at x = 0.
+    s.update(&[at_chunk([0, 0, 0])]);
+    let _ = s.poll(&mut res);
+    let _ = world.changes(&mut cursor, 2048);
+    assert!(s.stats().resident_full + s.stats().resident_lod > EVICT_PER_POLL);
+
+    for step in 1..=120i32 {
+        s.update(&[at_chunk([step * 30, 0, 0])]);
+        let ev = s.poll(&mut res);
+        max_evicted_in_poll = max_evicted_in_poll.max(ev.evicted.len());
+        total_evicted += ev.evicted.len();
+        let ch = world.changes(&mut cursor, 2048);
+        if ch.removals_lost {
+            removals_lost += 1;
+        }
+        // After pace boost kicks in on step 2, every poll clears all departing chunks at once.
+        if step >= 2 {
+            assert_eq!(
+                s.deferred_removals(),
+                0,
+                "step {step}: pace-matched eviction keeps deferred_removals == 0"
+            );
+            let resident = (world.store().len() + world.lod_coords().len()) as u64;
+            assert!(
+                resident <= cap,
+                "step {step}: resident {resident} exceeds ball cap {cap}"
+            );
+        }
+    }
+    assert_eq!(removals_lost, 0, "zero FeedCaps::gone overflows");
+    assert!(
+        max_evicted_in_poll > EVICT_PER_POLL,
+        "eviction batch scaled past base cap ({max_evicted_in_poll} <= {EVICT_PER_POLL})"
+    );
+    assert!(total_evicted > 120 * EVICT_PER_POLL);
+}

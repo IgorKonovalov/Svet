@@ -1145,3 +1145,430 @@ fn the_light_notes_delta_reads_as_the_whole() {
     assert!(deltas >= 20, "{deltas} deltas");
     assert!(!probe.is_empty());
 }
+
+/// Plan 0204 Phase 1 (ADR-0143): sweeping focus 120 steps at 30 chunks/step (`96 m/s` at 5 cm)
+/// immediately prunes 100% of out-of-window `pending` chunks (`pending_chunks <=
+/// chunks_in_ball(r_lod + h)`), keeps `removals_lost == 0`, and skips `W^3` empty-slab lookups
+/// (`entering_looked_up == 0`) when the mirror window encloses streamed residency; on a
+/// pre-populated world whose extent exceeds the window, resident-store intersection still
+/// discovers entering chunks cleanly.
+#[test]
+fn a_120_step_30_chunk_sweep_prunes_pending_immediately_with_zero_removals_lost() {
+    use svet_render::{ImageHook, Packing, bake::ChunkWork};
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::{Residency, chunks_in_ball};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    table.push(Material::named("floor"));
+    let (r_full, r_lod, h) = (2, 3, 1);
+    let side = 2 * (r_lod + h) + 1;
+    let ball_cap = chunks_in_ball(r_lod + h);
+
+    // Pre-build a mixed chunk template (8 Full bricks + uniform air) so 120 lockstep steps of
+    // 123 chunks (33 Full + 90 LOD) stay well under 5 s in debug lavapipe while exercising
+    // worker SlotImages, LOD mips, RingPending, and immediate out-of-window pending pruning.
+    struct FastMixed(Chunk);
+    impl WorldSource for FastMixed {
+        fn chunk(&self, _: ChunkCoord, out: &mut Chunk) {
+            *out = self.0.clone();
+        }
+    }
+    let mut tmpl = Chunk::uniform(AIR);
+    let slab = Brick::from_fn(|l| u16::from(l[2] < 3));
+    for slot in 0..8 {
+        tmpl.set_brick(slot, slab.clone());
+    }
+
+    let (_writer, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(res.world());
+    let hook = ImageHook::new(&table, Packing::Workers, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+    let mut streamer = Streamer::new(
+        Arc::new(FastMixed(tmpl)),
+        StreamConfig {
+            residency: Residency {
+                r_full,
+                r_lod,
+                hysteresis: h,
+                clip: None,
+            },
+            workers: 2,
+            persist: PersistConfig::default(),
+        },
+    );
+    streamer.set_lockstep(true);
+    streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook))));
+
+    let cfg = GpuWorldConfig {
+        sync_budget_bytes: 2 << 20,
+        sync_budget_time: Some(std::time::Duration::from_millis(6)),
+        ..small(MirrorWindow::Follow { side })
+    };
+    let mut gpu_events = GpuWorld::with_config(&device, &queue, cfg);
+    let mut gpu_feed = GpuWorld::with_config(&device, &queue, cfg);
+
+    let mut max_pending_events = 0u64;
+    let mut max_pending_feed = 0u64;
+    let mut total_removals_lost = 0u64;
+    let mut total_entering = 0u64;
+
+    for step in 0..120i32 {
+        let focus = VoxelCoord([step * 30 * CHUNK_EDGE, 0, 0]);
+        streamer.update(&[focus]);
+        let ev = streamer.poll(&mut res);
+        gpu_events.apply_events(&ev);
+        gpu_events.set_focus(focus);
+        gpu_feed.set_focus(focus);
+
+        let st_ev = sync_now(&mut gpu_events, &world).unwrap();
+        let st_fd = sync_now(&mut gpu_feed, &world).unwrap();
+
+        max_pending_events = max_pending_events.max(st_ev.pending_chunks);
+        max_pending_feed = max_pending_feed.max(st_fd.pending_chunks);
+        total_removals_lost += st_ev.removals_lost + st_fd.removals_lost;
+        total_entering += st_ev.entering_looked_up + st_fd.entering_looked_up;
+
+        assert!(
+            st_ev.pending_chunks <= ball_cap,
+            "step {step}: events mirror pending {} > {ball_cap}",
+            st_ev.pending_chunks
+        );
+        assert!(
+            st_fd.pending_chunks <= ball_cap,
+            "step {step}: feed mirror pending {} > {ball_cap}",
+            st_fd.pending_chunks
+        );
+        // Zero out-of-window pending chunks remain after sync.
+        let prev_chunk = ChunkCoord([(step - 1) * 30, 0, 0]);
+        if step > 0 {
+            assert!(
+                !gpu_events.is_pending(prev_chunk) && !gpu_feed.is_pending(prev_chunk),
+                "step {step}: previous focus chunk {prev_chunk:?} pruned immediately"
+            );
+        }
+    }
+    println!(
+        "120-step 30-chunk sweep: max_pending(events={max_pending_events}, feed={max_pending_feed}, cap={ball_cap}), removals_lost={total_removals_lost}, entering={total_entering}"
+    );
+    assert_eq!(total_removals_lost, 0, "removals_lost must be 0");
+    assert_eq!(
+        total_entering, 0,
+        "O(1) entering no-op when mirror window encloses streamed residency"
+    );
+
+    // Pre-populated world wider than the follow window: moving the window discovers resident
+    // chunks via `outside_resident` intersection without calling `World::scans`.
+    let extent = ChunkExtent::new([0, 0, 0], [8, 2, 2]);
+    let pre = World::generate(extent, &Floor, &table);
+    let scans_before = pre.scans();
+    let mut pre_gpu =
+        GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 3 }));
+    pre_gpu.set_focus(VoxelCoord([64, 0, 0]));
+    let st0 = sync_now(&mut pre_gpu, &pre).unwrap();
+    assert_eq!(st0.pending_chunks, 0);
+    assert!(pre_gpu.is_mirrored(ChunkCoord([1, 0, 0])));
+    assert!(!pre_gpu.is_mirrored(ChunkCoord([5, 0, 0])));
+    pre_gpu.set_focus(VoxelCoord([5 * 64, 0, 0]));
+    let st1 = sync_now(&mut pre_gpu, &pre).unwrap();
+    assert_eq!(st1.pending_chunks, 0);
+    assert!(
+        st1.entering_looked_up > 0,
+        "pre-populated entering chunks discovered"
+    );
+    assert!(pre_gpu.is_mirrored(ChunkCoord([5, 0, 0])));
+    assert!(!pre_gpu.is_mirrored(ChunkCoord([1, 0, 0])));
+    assert_eq!(
+        pre.scans(),
+        scans_before,
+        "resident intersection performs 0 world scans"
+    );
+}
+
+/// Plan 0204 Phase 1 (ADR-0143): `select` enforces `sync_budget_time` across all three arms
+/// (`SlotImage`, `kept_sizes`, and unsized), stopping after the first chunk when the budget is
+/// already spent so `time_deferred_chunks == 0`.
+#[test]
+fn sync_budget_time_is_honored_across_slot_image_and_kept_sizes_arms() {
+    use svet_render::{ImageHook, Packing, bake::ChunkWork};
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::Residency;
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut t = MaterialTable::new();
+    t.push(Material::named("floor"));
+
+    // Arm 1: `SlotImage` arm (`Packing::Workers`) with an already-spent time budget
+    // (`Duration::ZERO`): `select` selects 1 chunk and breaks immediately (`time_deferred_chunks == 0`).
+    let (_writer, mut res) = World::new(&t).into_writer();
+    let world = Arc::clone(res.world());
+    let hook = ImageHook::new(&t, Packing::Workers, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+    let mut streamer = Streamer::new(
+        Arc::new(Floor),
+        StreamConfig {
+            residency: Residency {
+                r_full: 2,
+                r_lod: 2,
+                hysteresis: 0,
+                clip: None,
+            },
+            workers: 2,
+            persist: PersistConfig::default(),
+        },
+    );
+    streamer.set_lockstep(true);
+    streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&t, hook))));
+    streamer.update(&[VoxelCoord([0, 0, 0])]);
+    let ev = streamer.poll(&mut res);
+    assert_eq!(ev.prepared.len(), 33);
+
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            sync_budget_bytes: 2 << 20,
+            sync_budget_time: Some(std::time::Duration::ZERO),
+            ..small(MirrorWindow::Follow { side: 5 })
+        },
+    );
+    gpu.apply_events(&ev);
+    gpu.set_focus(VoxelCoord([0, 0, 0]));
+    let st = sync_now(&mut gpu, &world).unwrap();
+    assert_eq!(
+        st.chunks, 1,
+        "SlotImage arm stops after 1 chunk when time spent"
+    );
+    assert_eq!(st.images_used, 1);
+    assert_eq!(
+        st.time_deferred_chunks, 0,
+        "SlotImage arm must not over-select past sync_budget_time"
+    );
+    assert_eq!(st.pending_chunks, 32);
+
+    // Arm 2: `kept_sizes` arm (`Packing::Inline`): first populate kept sizes for 64 chunks,
+    // then sync with `Duration::ZERO` so `kept_sizes` sees `out_of_time` immediately and
+    // selects 1 chunk with `time_deferred_chunks == 0`.
+    let extent = ChunkExtent::new([0, 0, 0], [8, 8, 1]);
+    let floor_world = World::generate(extent, &Floor, &t);
+    let step = std::time::Duration::from_micros(250);
+    let mut kept_gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            sync_budget_bytes: 2 << 20,
+            sync_budget_time: Some(8 * step),
+            ..small(MirrorWindow::Fixed(extent))
+        },
+    );
+    kept_gpu.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
+    let first = sync_now(&mut kept_gpu, &floor_world).unwrap();
+    assert_eq!((first.chunks, first.pending_chunks), (8, 56));
+
+    // Now the remaining 56 chunks have `kept_sizes`. Set budget to 0: `select` must stop
+    // after 1 kept-size chunk with `time_deferred_chunks == 0`.
+    kept_gpu.set_sync_budget_time(Some(std::time::Duration::ZERO));
+    let second = sync_now(&mut kept_gpu, &floor_world).unwrap();
+    assert_eq!(
+        second.chunks, 1,
+        "kept_sizes arm stops after 1 chunk when time spent"
+    );
+    assert_eq!(second.kept_sizes, 1);
+    assert_eq!(
+        second.time_deferred_chunks, 0,
+        "kept_sizes arm must not over-select past sync_budget_time"
+    );
+    assert_eq!(second.pending_chunks, 55);
+}
+
+/// Phase 1 reading benchmark (Plan 0204, ADR-0143): 30 chunks/s streaming sync sweep in a
+/// `69^3` (`328,509`-cell) following mirror window over a liquid-capable world with worker
+/// `SlotImage`s, measuring `mirror sync: select` (`select_us`) p50/p99 and `mirror sync: alloc`
+/// (`alloc_us`) p50/p99 across 120 frames (advancing 1 chunk every 2 frames = 30 chunks/s at 60 Hz).
+mod reading {
+    use super::*;
+    use svet_render::{ImageHook, Packing, bake::ChunkWork};
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::Residency;
+
+    struct FastMixedTemplates {
+        templates: [Chunk; 16],
+    }
+
+    impl FastMixedTemplates {
+        fn new() -> Self {
+            let templates = std::array::from_fn(|t| {
+                let mut ch = Chunk::uniform(AIR);
+                let has_water = t == 0;
+                for slot in 0..CHUNK_BRICKS {
+                    let b = brick_of_slot(slot);
+                    if b[2] < 4 {
+                        let h = hash::hash3(0x0204 ^ t as u64, b);
+                        let brick = match h % 6 {
+                            0 => Brick::Uniform(AIR),
+                            1 => Brick::Uniform(1),
+                            2 => Brick::from_fn(|l| {
+                                if has_water && slot == 12 && l[2] == 3 {
+                                    5
+                                } else if (l[0] + l[1] + l[2]) % 2 == 0 {
+                                    1
+                                } else {
+                                    AIR
+                                }
+                            }),
+                            3 => Brick::from_fn(|l| 1 + ((l[0] + 2 * l[1] + l[2]) % 2) as u16),
+                            4 => Brick::from_fn(|l| 1 + ((l[0] + 2 * l[1] + 3 * l[2]) % 4) as u16),
+                            _ => Brick::from_fn(|l| 1 + ((l[0] + 3 * l[1] + 5 * l[2]) % 6) as u16),
+                        };
+                        ch.set_brick(slot, brick);
+                    }
+                }
+                ch
+            });
+            Self { templates }
+        }
+    }
+
+    impl WorldSource for FastMixedTemplates {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            let idx = ((coord.0[0].wrapping_mul(31)
+                ^ coord.0[1].wrapping_mul(17)
+                ^ coord.0[2].wrapping_mul(13))
+                & 15) as usize;
+            *out = self.templates[idx].clone();
+        }
+    }
+
+    fn percentile(sorted: &[u64], pct: f64) -> u64 {
+        if sorted.is_empty() {
+            return 0;
+        }
+        let idx = ((sorted.len() - 1) as f64 * pct).round() as usize;
+        sorted[idx.min(sorted.len() - 1)]
+    }
+
+    #[test]
+    #[ignore]
+    fn streaming_sync_30_chunks_per_s() {
+        let Some((device, queue)) =
+            svet_render::test_support::any_device(512 << 20, wgpu::Features::empty())
+        else {
+            return;
+        };
+        let mut table = MaterialTable::new();
+        for i in 1..=4 {
+            table.push(Material::named(format!("rock_{i}")));
+        }
+        let water_id = table.push(Material::liquid("water", LiquidOptics::default()));
+        assert_eq!(water_id, 5);
+
+        let (r_full, r_lod, h) = (8, 10, 2);
+        let side = 69; // 69^3 = 328,509 mirror window (r_full = 32 notre-dame geometry)
+        let (_writer, mut res) = World::new(&table).into_writer();
+        let world = Arc::clone(res.world());
+        let hook = ImageHook::new(&table, Packing::Workers, 256 << 20);
+        let mut streamer = Streamer::new(
+            Arc::new(FastMixedTemplates::new()),
+            StreamConfig {
+                residency: Residency {
+                    r_full,
+                    r_lod,
+                    hysteresis: h,
+                    clip: None,
+                },
+                workers: 4,
+                persist: PersistConfig::default(),
+            },
+        );
+        streamer.set_lockstep(true);
+        streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook.clone()))));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                budget_bytes: 512 << 20,
+                record_chunks: Some(svet_world::stream::chunks_in_ball(r_lod + h) + 512),
+                sync_budget_bytes: 2 << 20,
+                sync_budget_time: Some(std::time::Duration::from_millis(6)),
+                ..GpuWorldConfig::new(MirrorWindow::Follow { side })
+            },
+        );
+
+        // Warm up initial ball around origin and drain initial pending queue so pool pages are
+        // populated and ImageHook starts clean before the measured 30 chunks/s flight.
+        let origin = VoxelCoord([0, 0, 0]);
+        streamer.update(&[origin]);
+        let ev = streamer.poll(&mut res);
+        gpu.apply_events(&ev);
+        gpu.set_focus(origin);
+        let mut warmup_syncs = 0;
+        while sync_now(&mut gpu, &world).unwrap().pending_chunks > 0 {
+            warmup_syncs += 1;
+            if warmup_syncs > 200 {
+                break;
+            }
+        }
+
+        // Measure 120 frames at 60 Hz advancing 1 chunk every 2 frames (= 30 chunks/s).
+        let mut select_us = Vec::with_capacity(120);
+        let mut alloc_us = Vec::with_capacity(120);
+        let mut span_us = Vec::with_capacity(120);
+        let mut alloc_per_chunk_us = Vec::with_capacity(120);
+        let mut total_chunks = 0u64;
+        let mut total_images = 0u64;
+        let mut total_writes = 0u64;
+        let mut total_belt = 0u64;
+        let mut total_visited = 0u64;
+        let mut total_pulled = 0u64;
+        let mut total_lock_us = 0u64;
+        let mut total_copy_us = 0u64;
+        let mut max_pending = 0u64;
+        let mut removals_lost = 0u64;
+        let mut time_deferred = 0u64;
+
+        for frame in 0..120i32 {
+            let cx = frame / 2 + 1;
+            let focus = VoxelCoord([cx * CHUNK_EDGE, 0, 0]);
+            streamer.update(&[focus]);
+            let ev = streamer.poll(&mut res);
+            gpu.apply_events(&ev);
+            gpu.set_focus(focus);
+            let st = sync_now(&mut gpu, &world).unwrap();
+            select_us.push(st.select_us);
+            alloc_us.push(st.alloc_us);
+            span_us.push(st.span_us);
+            if let Some(per_chunk) = st.alloc_us.checked_div(st.chunks) {
+                alloc_per_chunk_us.push(per_chunk);
+            }
+            total_chunks += st.chunks;
+            total_images += st.images_used;
+            total_writes += st.writes;
+            total_belt += st.belt_copies;
+            total_visited += st.chunks_visited;
+            total_pulled += st.pulled_changes;
+            total_lock_us += st.lock_us;
+            total_copy_us += st.copy_us;
+            max_pending = max_pending.max(st.pending_chunks);
+            removals_lost += st.removals_lost;
+            time_deferred += st.time_deferred_chunks;
+        }
+
+        select_us.sort_unstable();
+        alloc_us.sort_unstable();
+        span_us.sort_unstable();
+        alloc_per_chunk_us.sort_unstable();
+        println!(
+            "reading_30cps: frames=120 chunks={total_chunks} images={total_images} writes={total_writes} belt={total_belt} visited={total_visited} pulled={total_pulled} lock_us={total_lock_us} copy_us={total_copy_us} max_pending={max_pending} removals_lost={removals_lost} time_deferred={time_deferred} select_p50_us={} select_p99_us={} select_max_us={} alloc_p50_us={} alloc_p99_us={} span_p50_us={} span_p99_us={} alloc_per_chunk_p50_us={}",
+            percentile(&select_us, 0.50),
+            percentile(&select_us, 0.99),
+            select_us.last().copied().unwrap_or(0),
+            percentile(&alloc_us, 0.50),
+            percentile(&alloc_us, 0.99),
+            percentile(&span_us, 0.50),
+            percentile(&span_us, 0.99),
+            percentile(&alloc_per_chunk_us, 0.50),
+        );
+    }
+}

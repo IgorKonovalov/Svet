@@ -17,6 +17,20 @@ pub const BELT_CHUNK_BYTES: u64 = 4 << 20;
 /// are released once their copies complete.
 pub const BELT_KEEP_CHUNKS: usize = 3;
 
+/// Maximum words buffered across deferred runs before forcing a belt flush on unbudgeted
+/// multi-chunk syncs (16 MiB, well above a 2 MiB budgeted frame).
+const DEFERRED_WORDS_CAP: usize = 4 << 20;
+
+/// One contiguous staged pool run deferred until `Stage::Copy` (`flush_all_stages`) via a
+/// zero-copy `Vec<u32>` handoff so `Stage::Alloc` never calls `belt.write` mid-allocation and
+/// `Stage::Copy` coalesces adjacent runs directly into one staging-belt slice (ADR-0143).
+#[derive(Debug)]
+pub(super) struct DeferredRun {
+    pub(super) shard: u32,
+    pub(super) start: u32,
+    pub(super) words: Vec<u32>,
+}
+
 /// The mirror's buffers and the staged runs written into them through the belt.
 pub(super) struct Uploader {
     /// One buffer per shard, created at its reserved size; a shard holding no reserved unit
@@ -31,6 +45,13 @@ pub(super) struct Uploader {
     /// so each bin's run stays long. Kept across syncs so staging allocates only while it
     /// first grows.
     pub(super) stage: [(u32, Vec<u32>); BIN_COUNT],
+    /// End unit of the shard holding each bin's current staged run (avoids per-brick division).
+    pub(super) stage_shard_end: [u32; BIN_COUNT],
+    /// Completed pool runs moved out of `stage` in O(1) and flushed/coalesced in `Stage::Copy`.
+    pub(super) deferred_runs: Vec<DeferredRun>,
+    pub(super) deferred_words: usize,
+    /// Recycled `Vec<u32>` buffers returned from `deferred_runs` to avoid heap churn.
+    pub(super) free_vecs: Vec<Vec<u32>>,
     /// One slot's words as `upload_brick` builds them.
     pub(super) slot_words: Vec<u32>,
     /// The run of consecutive records staged for one write.
@@ -91,6 +112,10 @@ impl Uploader {
             materials: GpuWorld::create_materials(device, svet_world::MAX_MATERIALS),
             belt: Belt::new(device),
             stage: Default::default(),
+            stage_shard_end: [0; BIN_COUNT],
+            deferred_runs: Vec::new(),
+            deferred_words: 0,
+            free_vecs: Vec::new(),
             slot_words: Vec::new(),
             rec_start: 0,
             rec_stage: Vec::new(),
@@ -153,6 +178,41 @@ impl Belt {
             .get_mapped_range_mut()
             .expect("a fresh belt slice is mapped")
             .copy_from_slice(bytes);
+    }
+
+    /// Allocates one contiguous belt slice of `total_bytes` and copies each `words` run directly
+    /// into it in order, recording one `copy_buffer_to_buffer` command (zero intermediate merge).
+    pub(super) fn write_runs(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        target: &wgpu::Buffer,
+        offset: u64,
+        total_bytes: u64,
+        runs: &[DeferredRun],
+    ) {
+        profiling::scope!("staging belt: write");
+        let Some(size) = wgpu::BufferSize::new(total_bytes) else {
+            return;
+        };
+        let align = wgpu::BufferSize::new(wgpu::COPY_BUFFER_ALIGNMENT).expect("non-zero");
+        let slice = self.belt.allocate(size, align);
+        self.allocs += 1;
+        let chunk = slice.buffer();
+        if !self.chunks.contains(chunk) {
+            self.chunks.push(chunk.clone());
+        }
+        enc.copy_buffer_to_buffer(chunk, slice.offset(), target, offset, size.get());
+        let mut at = 0u64;
+        for r in runs {
+            let bytes: &[u8] = bytemuck::cast_slice(&r.words);
+            let len = bytes.len() as u64;
+            slice
+                .slice(at..at + len)
+                .get_mapped_range_mut()
+                .expect("a fresh belt slice is mapped")
+                .copy_from_slice(bytes);
+            at += len;
+        }
     }
 
     /// Closes the chunks written since the last call; they are re-mapped for the belt once
@@ -259,8 +319,8 @@ impl GpuWorld {
     }
 
     /// Appends the slot at unit `u` of bin `k`, whose words are `words` (whole units), to the
-    /// bin's staged run, first writing the run out if `u` does not extend it, it is full, or
-    /// `u` starts a shard.
+    /// bin's staged run, queuing the previous run for `Stage::Copy` if `u` does not extend it,
+    /// it is full, or `u` starts a shard.
     pub(super) fn stage(
         &mut self,
         k: usize,
@@ -272,38 +332,185 @@ impl GpuWorld {
         profiling::scope!("mirror sync: stage slot");
         let (start, run) = &self.up.stage[k];
         let len = (run.len() / UNIT_WORDS) as u32;
-        let boundary = u.is_multiple_of(self.pool.layout.units_per_shard);
-        if len > 0 && (u != start + len || len >= STAGE_UNITS || boundary) {
-            self.flush_stage(k, enc, st);
+        if len > 0 && (u != start + len || len >= STAGE_UNITS || u >= self.up.stage_shard_end[k]) {
+            self.defer_stage(k, enc, st);
         }
+        let ups = self.pool.layout.units_per_shard;
         let (start, run) = &mut self.up.stage[k];
         if run.is_empty() {
             *start = u;
+            self.up.stage_shard_end[k] = (u / ups + 1) * ups;
         }
         run.extend_from_slice(words);
     }
 
-    /// Writes bin `k`'s staged run into its pool shard, and empties it.
-    pub(super) fn flush_stage(
+    /// Appends a contiguous run of pool units (starting at `u`) of bin `k` into
+    /// `self.up.stage[k]` in bulk, queuing completed runs for `Stage::Copy` across
+    /// `STAGE_UNITS` or shard boundaries (ADR-0143).
+    pub(super) fn stage_run(
         &mut self,
         k: usize,
+        mut u: u32,
+        mut words: &[u32],
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) {
+        let ups = self.pool.layout.units_per_shard;
+        let bin_units = BINS[k];
+        while !words.is_empty() {
+            let (start, run) = &self.up.stage[k];
+            let len = (run.len() / UNIT_WORDS) as u32;
+            if len > 0
+                && (u != start + len || len >= STAGE_UNITS || u >= self.up.stage_shard_end[k])
+            {
+                self.defer_stage(k, enc, st);
+            }
+            let (start, run) = &mut self.up.stage[k];
+            if run.is_empty() {
+                *start = u;
+                self.up.stage_shard_end[k] = (u / ups + 1) * ups;
+            }
+            let cur_len = (run.len() / UNIT_WORDS) as u32;
+            let cap_stage = STAGE_UNITS.saturating_sub(cur_len);
+            let cap_shard = self.up.stage_shard_end[k].saturating_sub(u);
+            let total_units = (words.len() / UNIT_WORDS) as u32;
+            let max_units = cap_stage.min(cap_shard);
+            // Round down to whole slots when splitting mid-run (at least one slot).
+            let take_units = if total_units <= max_units {
+                total_units
+            } else {
+                (max_units / bin_units).max(1) * bin_units
+            };
+            let take_words = take_units as usize * UNIT_WORDS;
+            run.extend_from_slice(&words[..take_words]);
+            words = &words[take_words..];
+            u += take_units;
+            if !words.is_empty() {
+                self.defer_stage(k, enc, st);
+            }
+        }
+    }
+
+    /// Moves bin `k`'s staged run into the deferred-copy queue in O(1) (zero-copy `Vec` swap)
+    /// so `Stage::Alloc` avoids mid-upload `belt.write` calls; flushes early only if an
+    /// unbudgeted sync exceeds [`DEFERRED_WORDS_CAP`].
+    fn defer_stage(&mut self, k: usize, enc: &mut wgpu::CommandEncoder, st: &mut SyncStats) {
+        if self.up.stage[k].1.is_empty() {
+            return;
+        }
+        if self.up.deferred_words + self.up.stage[k].1.len() > DEFERRED_WORDS_CAP {
+            self.flush_deferred_stages(enc, st);
+        }
+        let ups = self.pool.layout.units_per_shard;
+        let recycled = self.up.free_vecs.pop().unwrap_or_default();
         let (start, run) = &mut self.up.stage[k];
-        if run.is_empty() {
+        let start_u = *start;
+        *start = 0;
+        let words = std::mem::replace(run, recycled);
+        self.up.deferred_words += words.len();
+        self.up.deferred_runs.push(DeferredRun {
+            shard: start_u / ups,
+            start: start_u,
+            words,
+        });
+    }
+
+    /// Flushes all per-bin staged runs and deferred runs in `Stage::Copy`, sorting and
+    /// coalescing strictly adjacent runs within each shard directly into minimal staging-belt
+    /// copies (ADR-0143).
+    pub(super) fn flush_all_stages(&mut self, enc: &mut wgpu::CommandEncoder, st: &mut SyncStats) {
+        let ups = self.pool.layout.units_per_shard;
+        for k in 0..BIN_COUNT {
+            if self.up.stage[k].1.is_empty() {
+                continue;
+            }
+            if self.up.deferred_runs.is_empty() {
+                let (start, run) = &mut self.up.stage[k];
+                let start_u = *start;
+                self.up.belt.write(
+                    enc,
+                    &self.up.shards[(start_u / ups) as usize],
+                    u64::from(start_u % ups) * UNIT_BYTES,
+                    bytemuck::cast_slice(run),
+                );
+                st.writes += 1;
+                run.clear();
+            } else {
+                let recycled = self.up.free_vecs.pop().unwrap_or_default();
+                let (start, run) = &mut self.up.stage[k];
+                let start_u = *start;
+                *start = 0;
+                let words = std::mem::replace(run, recycled);
+                self.up.deferred_words += words.len();
+                self.up.deferred_runs.push(DeferredRun {
+                    shard: start_u / ups,
+                    start: start_u,
+                    words,
+                });
+            }
+        }
+        self.flush_deferred_stages(enc, st);
+    }
+
+    /// Coalesces and writes `self.up.deferred_runs` directly into the staging belt, recycling
+    /// run buffers back into `free_vecs`.
+    fn flush_deferred_stages(&mut self, enc: &mut wgpu::CommandEncoder, st: &mut SyncStats) {
+        if self.up.deferred_runs.is_empty() {
             return;
         }
         let ups = self.pool.layout.units_per_shard;
-        let shard = (*start / ups) as usize;
-        self.up.belt.write(
-            enc,
-            &self.up.shards[shard],
-            u64::from(*start % ups) * UNIT_BYTES,
-            bytemuck::cast_slice(run),
-        );
-        st.writes += 1;
-        run.clear();
+        let max_words = STAGE_UNITS as usize * UNIT_WORDS;
+        let mut runs = std::mem::take(&mut self.up.deferred_runs);
+        runs.sort_by_key(|r| (r.shard, r.start));
+        let mut i = 0;
+        while i < runs.len() {
+            let first_shard = runs[i].shard;
+            let first_start = runs[i].start;
+            let mut end_unit = first_start + (runs[i].words.len() / UNIT_WORDS) as u32;
+            let mut total_words = runs[i].words.len();
+            let mut j = i + 1;
+            while j < runs.len() {
+                let next = &runs[j];
+                if next.shard == first_shard
+                    && next.start == end_unit
+                    && total_words + next.words.len() <= max_words
+                {
+                    end_unit += (next.words.len() / UNIT_WORDS) as u32;
+                    total_words += next.words.len();
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            let shard = first_shard as usize;
+            let dst_off = u64::from(first_start % ups) * UNIT_BYTES;
+            if j == i + 1 {
+                self.up.belt.write(
+                    enc,
+                    &self.up.shards[shard],
+                    dst_off,
+                    bytemuck::cast_slice(&runs[i].words),
+                );
+            } else {
+                self.up.belt.write_runs(
+                    enc,
+                    &self.up.shards[shard],
+                    dst_off,
+                    (total_words * 4) as u64,
+                    &runs[i..j],
+                );
+            }
+            st.writes += 1;
+            i = j;
+        }
+        for mut r in runs.drain(..) {
+            r.words.clear();
+            if self.up.free_vecs.len() < 256 {
+                self.up.free_vecs.push(r.words);
+            }
+        }
+        self.up.deferred_runs = runs;
+        self.up.deferred_words = 0;
     }
 
     /// Appends record `rec`'s CPU entries to the staged run of records.
