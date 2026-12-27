@@ -414,7 +414,11 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
 /// ruins' rows come from the `ruins` crate's built-in file, which no watch reads, so the ruins
 /// run without one.
 pub fn watch(args: &crate::cli::Args) -> Option<Watch> {
-    if args.mode.is_ruins() || args.mode.is_mountains() || args.mode.is_notre_dame() {
+    if args.mode.is_ruins()
+        || args.mode.is_beach()
+        || args.mode.is_mountains()
+        || args.mode.is_notre_dame()
+    {
         return None;
     }
     let (file, path) = load(args.materials.as_deref()).ok()?;

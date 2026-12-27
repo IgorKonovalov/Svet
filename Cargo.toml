@@ -21,6 +21,7 @@ default-members = [
     "crates/svet-runtime",
     "crates/svet-sim",
     "crates/svet-world",
+    "apps/atoll",
     "apps/castle",
     "apps/flythrough",
     "apps/flythrough/logic",
@@ -190,6 +191,11 @@ debug = false
 opt-level = 2
 
 [profile.dev.package.flythrough]
+opt-level = 2
+
+# The tropical atoll demo evaluates warped integer bathymetry, 3D karst overhangs and planted
+# palm/coral scatters across 1 km clip rings in unit and integration tests.
+[profile.dev.package.atoll]
 opt-level = 2
 
 # The castle's tests build its tiles, tens of millions of voxels through the parts' rules.

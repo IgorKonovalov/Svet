@@ -130,6 +130,8 @@ pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
     let mut t = crate::materials::selection(args).compose(&file)?;
     if args.mode.is_ruins() {
         crate::materials::append_named(&mut t, &ruins::material_file(), ruins::ROW_NAMES);
+    } else if args.mode.is_beach() {
+        crate::materials::append_named(&mut t, &atoll::material_file(), atoll::ROW_NAMES);
     }
     if args.mode.is_notre_dame() {
         crate::notre_dame::append_materials(&mut t);
@@ -340,6 +342,8 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
         outdoor_camera(args)
     } else if args.mode.is_ruins() {
         ruins_camera(args)
+    } else if args.mode.is_beach() {
+        crate::atoll::beach_camera(args)
     } else if args.mode.is_mountains() {
         mountains_camera(args)
     } else if args.mode.is_notre_dame() {
@@ -659,6 +663,8 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
         outdoor_world(args)
     } else if args.mode.is_ruins() {
         ruins_world(args)
+    } else if args.mode.is_beach() {
+        crate::atoll::beach_world(args)
     } else if args.mode.is_mountains() {
         mountains_world(args)
     } else if args.mode.is_notre_dame() {

@@ -369,6 +369,7 @@ mod tests {
             crate::cli::RunMode::Level,
             crate::cli::RunMode::Showcase,
             crate::cli::RunMode::Ruins,
+            crate::cli::RunMode::Beach,
         ] {
             assert!(
                 styles_for(other, Some(stone), crate::LeafShadow::Brick, Profile::Rich).is_empty(),

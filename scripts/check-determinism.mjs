@@ -67,6 +67,7 @@ const CRATES = [
   "apps/terrain/",
   "apps/notre-dame/",
   "apps/ruins/",
+  "apps/atoll/",
 ];
 const FLOAT_CRATES = CRATES.map((c) => `${c}src/`);
 // Albedo, census statistics, residency ratios and visual/preview modules are not integer edit/gen math.
@@ -81,6 +82,7 @@ const FLOAT_EXEMPT = [
   "crates/svet-assets/src/sines.rs",
   "apps/terrain/src/relief.rs",
   "apps/ruins/src/preview.rs",
+  "apps/atoll/src/preview.rs",
 ];
 // The fly-through's world generation: its vectors are pinned in apps/flythrough/tests/determinism.rs.
 const FLY_GENERATION = [
