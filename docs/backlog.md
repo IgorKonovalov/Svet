@@ -37,6 +37,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Next up
 
+- [Diegetic spatial audio: underwater listener filter, portal ambience, footsteps, `ContactEvent` foley & bioacoustics](backlog/next-up.md#diegetic-spatial-audio-underwater-listener-filter-portal-ambience-footsteps-contactevent-foley-and-bioacoustics-owner-2026-12-19-promoted-2026-12-27) (12-19, promoted 12-27) — underwater hydrophone low-pass, doorway-occluded day/night ambience, material footsteps & Plan 0195 `ContactEvent` foley (ripe now)
 - [Read-only chunk handle](backlog/next-up.md#a-read-only-chunk-handle-the-last-write-path-past-the-worlds-writer-plan-0132-close-2026-12-05) (12-05) — right after Plans `0189`–`0191` merge
 - [Tileable world-position colour per voxel](backlog/next-up.md#colour-from-a-picture-one-colour-per-voxel-by-world-position-archreon-2026-12-01) (12-01) — Rich trial on stone & bark
 - [Depth of field and motion blur for photo/takes](backlog/next-up.md#depth-of-field-and-motion-blur-as-a-photo-and-trailer-mode-owner-2026-11-29) (11-29) — ripe now (0146 closed)
@@ -55,7 +56,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [World-space multi-bounce colour bleed (SHARC-style non-neural radiance cache)](backlog/look-and-light.md#world-space-multi-bounce-colour-bleed-sharc-style-non-neural-radiance-cache-owner-2026-12-25) (12-25) — frozen 64-bit `(cell, normal)` WGSL spatial-hash / second-bounce cache (`@FrostPunchDev` / SHARC reference)
 - [Clouds 2: orographic mountain-coupled cloud seas, ridge uplift and macro-density cascade](backlog/look-and-light.md#clouds-2-orographic-mountain-coupled-cloud-seas-ridge-uplift-and-macro-density-cascade-owner-2026-12-25-updated-2026-12-27) (12-25, updated 12-27) — `Plan 0202` `skirt_rings`-coupled valley cloud seas, windward ridge uplift / leeward Foehn spill, mountain-on-cloud shadows & residual multi-scatter after Plans 0187 & 0202–0203
 - [Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1](backlog/look-and-light.md#night-sky-part-2-3d-marched-aurora-curtain-shell-after-clouds-1-deferred-from-plan-0037-2026-12-21) (12-21) — `90–320 km` aurora curtain shell and hemisphere `night_light` map after Plan 0187
-- [Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids](backlog/look-and-light.md#water-2-flow-aligned-rivers-waterfalls-ripples-and-cellular-fluids-deferred-from-plan-0034-2026-12-21) (12-21) — river flow vectors, waterfalls, foam, caustics & ADR-0094 cellular fluids
+- [Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids](backlog/look-and-light.md#water-2-flow-aligned-rivers-waterfalls-ripples-and-cellular-fluids-deferred-from-plan-0034-2026-12-21) (12-21, updated 12-27) — river flow vectors, waterfalls, obstacle/shoreline contact foam, caustics & ADR-0094 cellular fluids
 - [Underwater Snell virtual-depth motion vectors](backlog/look-and-light.md#underwater-snell-virtual-depth-motion-vectors-plan-0034-phase-4-re-check-2026-12-21) (12-21) — refracted Snell's-window motion vectors for submerged camera pans
 - [Thin exterior wall bright floor seam from 8-voxel brick-straddling interpolation](backlog/look-and-light.md#thin-exterior-wall-bright-floor-seam-from-8-voxel-brick-straddling-interpolation-owner-2026-12-21-window-0176) (12-21) — pre-existing `bake::Store` bilinear leak along thin outer church walls
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
@@ -63,7 +64,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Narrow far-normal band stalls bake queue](backlog/look-and-light.md#a-narrow-far-normal-band-stalls-the-bake-queue-architect-2026-12-06) (12-06) — next `bake/queue/tiers.rs` touch
 - [`Uniform` emitter brick emits no light samples](backlog/look-and-light.md#a-uniform-emitter-brick-gives-no-light-samples-2026-11-13) (11-13) — solid `>= 8^3` emitters / lava
 - [Per-source indirect light](backlog/look-and-light.md#per-source-indirect-light-2026-10-22-reaffirmed-2026-11-04) (10-22) — when consumer torches need bounce
-- [General gameplay VFX particles and HUD compositing hook](backlog/look-and-light.md#general-gameplay-vfx-particles-and-game-hud-compositing-hook-owner-2026-12-19-updated-2026-12-25) (12-19, updated 12-25) — client GPU particle emitters colliding via `mirror.wgsl` bitmasks + `Presenter` UI pass
+- [General gameplay VFX particles and HUD compositing hook](backlog/look-and-light.md#general-gameplay-vfx-particles-and-game-hud-compositing-hook-owner-2026-12-19-updated-2026-12-25) (12-19, updated 12-27) — client GPU particles (sparks, embers, fountain/waterfall droplets, dust motes, fireflies) colliding via `mirror.wgsl` bitmasks + `Presenter` UI pass
 
 ## Performance and the frame
 
@@ -82,8 +83,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## World, streaming and structures
 
-- [Full-stack engine physics slices 4–6 (`ADR-0127`)](backlog/world-and-streaming.md#full-stack-engine-physics-slices-46-adr-0127-owner-2026-12-19) (12-19, updated 12-25) — player coupling + CCD, joints/ragdolls, cellular fluids
-- [Audio consumer foley over `svet-physics` `ContactEvent`s](backlog/world-and-streaming.md#audio-consumer-foley-over-svet-physics-contactevents-owner-2026-12-19-updated-2026-12-25) (12-19, updated 12-25) — wire `Plan 0195` `ContactEvent` telemetry into `svet-audio` impact/scrape synthesis
+- [Full-stack engine physics slices 4–6 (`ADR-0127`)](backlog/world-and-streaming.md#full-stack-engine-physics-slices-46-adr-0127-owner-2026-12-19) (12-19, updated 12-27) — player grab/elevator coupling + CCD, joints/ragdolls (hinge doors, cogs, marble run, Newton's cradle), cellular fluids
 - [Sub-voxel detail (`5 cm` and `2.5 cm`) on off-grid physics props](backlog/world-and-streaming.md#sub-voxel-detail-5-cm-and-25-cm-on-off-grid-physics-props-owner-2026-12-19) (12-19) — `detail: 1 | 2 | 4` on `svet-physics` `BodyKind::Prop`
 - [3D spline stamps for tunnels, roads and riverbeds](backlog/world-and-streaming.md#3d-spline-stamps-for-tunnels-roads-and-riverbeds-owner-2026-12-19) (12-19) — fixed-point spline segments in `StampedSource` BVH
 - [Compacted world save checkpoints and format-version migration](backlog/world-and-streaming.md#compacted-world-save-checkpoints-and-format-version-migration-owner-2026-10-20-updated-2026-12-27) (10-20, updated 12-27) — `zstd` dirty-chunk + `Prop` KV archive, op-log tail cursor & lazy on-load format migration
@@ -99,7 +99,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Entities
 
-- [Emissive entities cast dynamic light onto nearby world surfaces](backlog/entities.md#emissive-entities-cast-dynamic-light-onto-nearby-world-surfaces-owner-2026-12-26-window-0198) (12-26) — automatic dynamic point-light flux from emissive entity parts (e.g. `slime` glowing on the floor beneath it)
+- [Emissive entities cast dynamic light onto nearby world surfaces](backlog/entities.md#emissive-entities-cast-dynamic-light-onto-nearby-world-surfaces-owner-2026-12-26-window-0198) (12-26, updated 12-27) — automatic dynamic point-light flux from emissive entity parts, rolling `svet-physics` `Prop`s & held torches
 - [Flagship 32-part & socketed example entities (`rover`, `wyvern`) and compiled `entity_sockets` example](backlog/entities.md#flagship-32-part--socketed-example-entities-rover-wyvern-and-compiled-entity_sockets-example-owner-2026-12-23) (12-23) — `ruins` rover (24 parts + socketed wheels/beacon), `castle` wyvern (26–30 parts) & compiled `EntityMirror` + `Socket` example
 - [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18-updated-2026-12-19) (11-18) — clearance classes, breach costs & jump links for AI navigation
 - [Declarative clip state graphs and fixed-point blend trees in `svet-entity`](backlog/entities.md#declarative-clip-state-graphs-and-fixed-point-blend-trees-in-svet-entity-owner-2026-12-22) (12-22) — plain-text `.rig` state transitions, 1D/2D speed-turn blend trees & part-mask layers
@@ -129,6 +129,7 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 
 ## Later apps
 
+- [Interconnected "Sandbox Valley" all-systems playground scene](backlog/later-apps.md#interconnected-sandbox-valley-all-systems-playground-scene-owner-2026-12-27) (12-27) — `~200 m` John-Lin-style multi-landmark pocket valley (stained-glass chapel, waterfall/fountain, physics contraption hall, held torch & live audio/day-night loop)
 - [Studio sun-azimuth, lighting presets and live weather preview in `Tab::Specimens`](backlog/later-apps.md#studio-sun-azimuth-lighting-presets-and-live-weather-preview-in-tabspecimens-owner-2026-12-27-session-4-run-2) (12-27) — `360 deg` studio sun-azimuth scrub, `Dawn`/`Noon`/`Golden`/`Midnight` chips & `Rain`/`Snow` bough preview in `Specimens`
 - [Editor sculpting: material belt, integer-SDF/noise brushes, surface-paint and op-log undo](backlog/later-apps.md#editor-sculpting-material-belt-integer-sdfnoise-brushes-surface-paint-and-op-log-undo-owner-2026-12-01-updated-2026-12-19) (12-01, updated 12-19) — additive/subtractive/surface-paint brushes & undo over Plan 0170 3D ghosts
 - [Full editor placing interface and asset browser](backlog/later-apps.md#full-editor-placing-interface-and-asset-browser-owner-2026-11-18-2026-12-11) (11-18) — transform gizmos, clearance preview & region copy-as-prefab
