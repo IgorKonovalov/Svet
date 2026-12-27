@@ -134,13 +134,14 @@ pub const KINDS: [KindRow; 6] = [
         kind: Kind::FungalGrove,
         name: "fungal grove",
         weight: 2,
-        // Plan 0200 Phase 5 (Vvardenfell retune): wide monumental spacing (`<= 0.45x` prior
-        // giant-mushroom & glowing-floor-cluster density) across open mossy/rocky clearings.
-        densities: [24000, 11000, 12000, 30000, 14000],
+        // Plan 0200 Phase 5 (Vvardenfell retune + Session 4 Run 3 lower-foliage thinning): wide
+        // monumental giant/tall mushroom spacing (`[24000, 11000]`) with halved snag, undergrowth
+        // and log density (`[5500, 14000, 7000]`) so mossy ground and dark rock breathe cleanly.
+        densities: [24000, 11000, 5500, 14000, 7000],
         giants: [0, 0, 1],
         tall: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
         small: [0, 0, 0, 1],
-        undergrowth: [0, 0, 3, 0, 4, 2, 3, 4],
+        undergrowth: [0, 0, 1, 0, 2, 1, 1, 11],
         logs: [0, 1],
         ground: &[(MYCELIUM, 44), (MOSS, 20)],
     },
