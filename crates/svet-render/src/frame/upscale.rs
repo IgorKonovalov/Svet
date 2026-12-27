@@ -34,6 +34,7 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
     NIGHT_WGSL,
     crate::color::COLOR_WGSL,
     CLOUDS_COMMON_WGSL,
+    WEATHER_WGSL,
     COMPOSITE_TARGET_HDR_WGSL,
     COMPOSITE_WGSL,
 ];

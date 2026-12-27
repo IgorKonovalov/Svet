@@ -1,6 +1,6 @@
 # 0036: Weather 1: fall map, rain, snow, puddles, splashes and haze
 
-> **Status:** approved, 2026-12-21
+> **Status:** in-progress, 2026-12-27
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0031 (proposed), ADR-0029, ADR-0033, ADR-0055, ADR-0061, ADR-0076, ADR-0086, ADR-0090, ADR-0095, ADR-0129, ADR-0133, ADR-0136
@@ -130,7 +130,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `Weather` multi-rate drying, washout, live controls and haze | dev | not started |
+| 1: Walking skeleton — `Weather` multi-rate drying, washout, live controls and haze | dev | done (2026-12-27; deviations: `apps/editor/tests/cpu/panel.rs` tab count 13->14 for new `Group::Weather`, `scripts/check-surface.mjs` pins, `apps/flythrough/src/inspect/scene.rs` node group) |
 | 2: `0.2 m` dirty-tile `FallMap`, `ADR-0029` puddles, slope snow and flash reactive mask | dev | not started |
 | 3: Post-FSR 2 rain streaks, drifting snow, ground splashes, powder puffs and `LIQUID` rings | dev | not started |
 | 4: Owner Linux look window across storm, snow, cave mouth and canyon lake | human | not started |
@@ -138,6 +138,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 ### Notes
 
+- Phase 1 deviation (2026-12-27): adding `Group::Weather` for the plan's `weather` menu group / `svet-editor` Inspector tab required wiring `Group::Weather` into `apps/flythrough/src/inspect/scene.rs` and updating the hardcoded tab-count check (`13 -> 14`) in `apps/editor/tests/cpu/panel.rs`, plus updating `scripts/check-surface.mjs` root pins and `crates/svet-render/tests/cpu/surface.rs` `FRAME_PUB_FNS` (`69 -> 70`) for `Frame::set_weather`.
 - Owner winter visual reference (2026-12-22): `@_kevin356` foggy subalpine snow-forest trail (`https://x.com/_kevin356/status/2135124194409238531`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-winter-scene-kevin356-2026-12-22.{mp4,f1.jpg,f2.jpg,f3.jpg}` and `docs/references/local/weather/`):
   1. **Layered conifer bough snow caps vs dark charcoal undersides:** snow piles onto exposed upward-facing outer branch shelves across multiple vertical whorls while bough undersides and inner trunk faces stay dark blackish-green (Phase 2 note: gate foliage snow cover with `FallMap` roof occlusion plus local upward baked `sky_open` so exposed lower outer boughs still catch snow shelves instead of snowing only the single highest `z_top` crown tip, while caves and inner trunks stay dry).
   2. **Short-range overcast fog layering (`V_m ~ 50–80 m`):** high-contrast near silhouettes step smoothly through mid-grey (`20–35 m`) into uniform cool overcast fog (`#6c7072`) by `~60–80 m` under diffuse sky ambient (`cloud_coverage -> 1.0`).

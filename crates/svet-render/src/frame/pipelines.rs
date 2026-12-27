@@ -552,6 +552,7 @@ impl Frame {
             &self.pipes.world_layout,
             &[
                 0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25,
+                26,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -577,6 +578,7 @@ impl Frame {
                 Res::Tex(world.sun_store()[0]),
                 Res::Tex(world.sun_store()[1]),
                 Res::Buf(&self.night.uniform),
+                Res::Buf(&self.weather.uniform),
             ],
         )
     }
@@ -689,6 +691,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 25,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 26,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,

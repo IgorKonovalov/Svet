@@ -240,19 +240,23 @@ fn undisplay(d: vec3<f32>) -> vec3<f32> {
 // faded by the voxel's size on screen in output pixels. An entity hit keeps its row's albedo.
 fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
     let base = materials[rec.material * 4u].xyz;
-    if (rec.entity || !color_on(rec.material)) {
-        return base;
+    var a = base;
+    if (!rec.entity && color_on(rec.material)) {
+        let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
+        a = colored_albedo(
+            base,
+            rec.material,
+            store_voxel(rec.p, nf),
+            rec.p,
+            nf,
+            voxel_output_px(vec2<u32>(px), rec.t),
+            rec.t,
+        );
     }
-    let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
-    return colored_albedo(
-        base,
-        rec.material,
-        store_voxel(rec.p, nf),
-        rec.p,
-        nf,
-        voxel_output_px(vec2<u32>(px), rec.t),
-        rec.t,
-    );
+    if (weather_active()) {
+        a = weather_shade_albedo(a, rec.material, rec.n, rec.entity, rec.under_liquid, 1.0);
+    }
+    return a;
 }
 
 // Geometric screen-space normal variance at `px` from immediate hit-buffer neighbours
@@ -413,6 +417,73 @@ fn apply_froxel(px: vec2<i32>, t_m: f32, solid_hit: bool, c: vec3<f32>) -> vec3<
     }
     let fr = froxel_at(px, t_m, solid_hit);
     return c * fr.a + fr.xyz;
+}
+
+fn weather_haze_ambient(ex: f32) -> vec3<f32> {
+    if (!sky_on()) {
+        return vec3<f32>(0.0);
+    }
+    return (0.60 * sky_e[5].xyz * (1.0 / PI)) * ex;
+}
+
+// Applies 3D froxel participating media (`[0.5 m, 96.0 m]`) plus Koschmieder weather haze
+// (`ADR-0031`, `150 m` range floor at `haze = 1.0, washout = 0.0`): froxels integrate the
+// shadowed `[0.5 m, t_cov]` segment when active while analytic Beer-Lambert covers any far
+// `[96 m, t_m]` and near `[0, 0.5 m]` + solid-bias residual (or full `[0, t_m]` when
+// `volumetrics == Off`).
+fn apply_froxel_and_weather(
+    px: vec2<i32>,
+    t_m: f32,
+    solid_hit: bool,
+    open_w: f32,
+    c_in: vec3<f32>,
+    ex: f32,
+) -> vec3<f32> {
+    let sigma_w = weather_haze_sigma_m();
+    if (sigma_w <= 0.0 || open_w <= 0.0) {
+        return apply_froxel(px, t_m, solid_hit, c_in);
+    }
+    let amb = weather_haze_ambient(ex);
+    let froxel_covers =
+        (params.lighting2 & LIGHTING2_FROXEL) != 0u && view_of(vec2<u32>(px)) == 0u;
+    if (!froxel_covers) {
+        let tr = mix(1.0, exp(-sigma_w * max(t_m, 0.0)), open_w);
+        return c_in * tr + (1.0 - tr) * amb;
+    }
+    var c = c_in;
+    if (t_m > FROXEL_FAR_M) {
+        let tr_far = mix(1.0, exp(-sigma_w * (t_m - FROXEL_FAR_M)), open_w);
+        c = c * tr_far + (1.0 - tr_far) * amb;
+    }
+    c = apply_froxel(px, t_m, solid_hit, c);
+    let dim_z = textureDimensions(froxel_in).z;
+    var covered_m = 0.0;
+    if (dim_z > 1u && t_m > FROXEL_NEAR_M) {
+        let clamped_m = clamp(t_m, FROXEL_NEAR_M, FROXEL_FAR_M);
+        var s = log(clamped_m / FROXEL_NEAR_M) / FROXEL_LOG_RATIO * f32(dim_z);
+        if (solid_hit && t_m < FROXEL_FAR_M) {
+            s = max(s - 1.0, 0.0);
+        }
+        if (s > 0.0) {
+            let t_cov = FROXEL_NEAR_M * exp((s / f32(dim_z)) * FROXEL_LOG_RATIO);
+            covered_m = max(min(t_cov, FROXEL_FAR_M) - FROXEL_NEAR_M, 0.0);
+        }
+    }
+    let rem_near_m = max(min(t_m, FROXEL_FAR_M) - covered_m, 0.0);
+    if (rem_near_m > 0.0) {
+        let tr_near = mix(1.0, exp(-sigma_w * rem_near_m), open_w);
+        c = c * tr_near + (1.0 - tr_near) * amb;
+    }
+    return c;
+}
+
+fn weather_open_for_haze(px: vec2<i32>, rec: HitRecord) -> f32 {
+    let vi = view_of(vec2<u32>(px));
+    let cam_w = smoothstep(0.5, 0.9, select(params.open_cam_0, params.open_cam_1, vi != 0u));
+    if (!rec.found) {
+        return cam_w;
+    }
+    return max(hit_open_weight(px, rec), cam_w);
 }
 
 // The foot of the hit's ramp in `hit_open_weight`: a hit whose sky share is at or under it
@@ -681,8 +752,14 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 }
             }
         }
-        if (t_miss_m > FROXEL_NEAR_M) {
-            c = apply_froxel(px, t_miss_m, false, c);
+        if (t_miss_m > FROXEL_NEAR_M || weather_haze_sigma_m() > 0.0) {
+            let w_miss_m = select(
+                t_miss_m,
+                max(t_miss_m, min(180.0 / max(abs(ray.d.z), 0.06), 1000.0)),
+                weather_haze_sigma_m() > 0.0,
+            );
+            let w_open = select(0.0, weather_open_for_haze(px, rec), weather_haze_sigma_m() > 0.0);
+            c = apply_froxel_and_weather(px, w_miss_m, false, w_open, c, ex);
         }
     }
     if (rec.found) {
@@ -733,7 +810,8 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         if (!is_liq) {
             c = media_at(px, rec, ray, c, ex);
             if ((params.flags & FLAG_CUTAWAY) == 0u) {
-                c = apply_froxel(px, rec.t * vox_m, true, c);
+                let w_open = select(0.0, weather_open_for_haze(px, rec), weather_haze_sigma_m() > 0.0);
+                c = apply_froxel_and_weather(px, rec.t * vox_m, true, w_open, c, ex);
             }
         }
         // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
@@ -752,7 +830,8 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         srec.t = t_s;
         srec.n = vec3<f32>(0.0, 0.0, 1.0);
         c = media_at(px, srec, ray, c, ex);
-        c = apply_froxel(px, t_s * vox_m, true, c);
+        let w_open = select(0.0, weather_open_for_haze(px, srec), weather_haze_sigma_m() > 0.0);
+        c = apply_froxel_and_weather(px, t_s * vox_m, true, w_open, c, ex);
     }
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);

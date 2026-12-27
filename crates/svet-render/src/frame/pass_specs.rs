@@ -108,6 +108,7 @@ const FROXEL_SCATTER_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     CLOUDS_COMMON_WGSL,
+    WEATHER_WGSL,
     FROXEL_INTEGRATE_WGSL,
     FROXEL_WGSL,
 ];
@@ -121,6 +122,7 @@ const SKY_AERIAL: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     CLOUDS_COMMON_WGSL,
+    WEATHER_WGSL,
     SKY_AERIAL_WGSL,
 ];
 
@@ -318,6 +320,7 @@ pub(crate) const PASSES: [PassSpec; 32] = [
             NIGHT_WGSL,
             crate::color::COLOR_WGSL,
             CLOUDS_COMMON_WGSL,
+            WEATHER_WGSL,
             COMPOSITE_TARGET_LDR_WGSL,
             COMPOSITE_WGSL,
         ],

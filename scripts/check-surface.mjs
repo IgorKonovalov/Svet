@@ -77,7 +77,7 @@ const PINS = {
     "find_unsupported_with_stats", "fixed", "grow", "hash", "layout", "lod", "log", "noise",
     "persist", "plant", "prefab", "regions", "reveal", "scatter", "stamp", "stream", "wire",
   ],
-  // 81
+  // 87
   "svet-render": [
     "BakeError", "BakeSettings", "BodyLook", "Camera", "CloudQuality", "CloudStyle", "Clouds",
     "DeviceError", "DevicePreference", "DisplayPose", "EntityMirror", "EntityUploadError",
@@ -88,8 +88,9 @@ const PINS = {
     "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night", "NightTint",
     "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings",
     "SHADER_MODULES", "ShaderError", "SkyBodiesFull", "SkyBody", "Star", "StarBand", "StarCatalog",
-    "StarParams", "SunTermRun", "SyncStats", "Tail", "TailAxis", "ThreadPlan", "View",
-    "VolumetricQuality", "WATER_WAVE_RES", "WATER_WAVE_TEXEL_M", "Wave", "WaveImpulse", "bake",
+    "StarParams", "SunTermRun", "SurfaceMoisture", "SyncStats", "Tail", "TailAxis", "ThreadPlan",
+    "View", "VolumetricQuality", "WATER_WAVE_RES", "WATER_WAVE_TEXEL_M", "Wave", "WaveImpulse",
+    "Weather", "WeatherCycle", "WeatherEvent", "WeatherQuality", "WeatherState", "bake",
     "celestial_to_world", "debug", "entities", "exposure", "glam", "headless_device", "hud",
     "loading", "moon_phase_illuminance", "phase_angle", "settings", "sky", "threads", "wgpu",
   ],

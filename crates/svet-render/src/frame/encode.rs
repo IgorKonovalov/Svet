@@ -390,6 +390,7 @@ impl Frame {
     ) {
         self.binds.tick();
         let uni = self.write_uniforms(world, params, keep);
+        self.write_weather_uniform(keep);
         for (slot, v) in self
             .state
             .last_flags
@@ -417,7 +418,7 @@ impl Frame {
     }
 
     fn fill_open_cam(&self, world: &GpuWorld, p: &mut Params) {
-        if !(self.sky.sky.is_some() && self.sky.aerial) {
+        if !((self.sky.sky.is_some() && self.sky.aerial) || self.weather.has_haze()) {
             return;
         }
         let far_levels = if self.far.on {

@@ -37,6 +37,9 @@ use crate::night::{
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
+use crate::weather::{
+    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP,
+};
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
@@ -249,6 +252,11 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("CLOUD_FLAG_BSM", CLOUD_FLAG_BSM),
     ("CLOUD_FLAG_SKY_LUT", CLOUD_FLAG_SKY_LUT),
     ("CLOUD_FLAG_EVERY_PIXEL", CLOUD_FLAG_EVERY_PIXEL),
+    // Cosmetic weather (`weather.rs`, ADR-0031).
+    ("WEATHER_FLAG_ACTIVE", WEATHER_FLAG_ACTIVE),
+    ("WEATHER_FLAG_FALL_MAP", WEATHER_FLAG_FALL_MAP),
+    ("WEATHER_FLAG_FLASH", WEATHER_FLAG_FLASH),
+    ("WEATHER_FLAG_PRECIP", WEATHER_FLAG_PRECIP),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -383,6 +391,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("cloud_sky.wgsl", include_str!("../shaders/cloud_sky.wgsl")),
     ("cloud_bsm.wgsl", include_str!("../shaders/cloud_bsm.wgsl")),
+    ("weather.wgsl", include_str!("../shaders/weather.wgsl")),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),

@@ -47,7 +47,7 @@ pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
             Some("run"),
             "world",
             format!("world: {}", m.source.unwrap_or("cave")),
-            &[Group::World],
+            &[Group::World, Group::Weather],
         ),
     ];
     if m.sky {
@@ -56,7 +56,7 @@ pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
             Some("world"),
             "sky",
             "sky and sun",
-            &[Group::World, Group::Lighting],
+            &[Group::World, Group::Weather, Group::Lighting],
         ));
     }
     out.push(node(

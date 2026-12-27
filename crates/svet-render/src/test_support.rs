@@ -716,6 +716,8 @@ pub trait FrameSetters {
     fn set_volumetrics(&mut self, quality: crate::VolumetricQuality);
     /// [`crate::RenderSettings::clouds`].
     fn set_clouds_quality(&mut self, quality: crate::CloudQuality);
+    /// [`crate::RenderSettings::weather`].
+    fn set_weather_quality(&mut self, quality: crate::WeatherQuality);
 }
 
 impl FrameSetters for Frame {
@@ -785,6 +787,9 @@ impl FrameSetters for Frame {
     }
     fn set_clouds_quality(&mut self, quality: crate::CloudQuality) {
         Frame::set_clouds_quality(self, quality);
+    }
+    fn set_weather_quality(&mut self, quality: crate::WeatherQuality) {
+        Frame::set_weather_quality(self, quality);
     }
 }
 

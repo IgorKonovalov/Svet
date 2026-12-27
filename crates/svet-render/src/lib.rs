@@ -45,6 +45,7 @@ pub mod sky;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod threads;
+mod weather;
 
 /// Readings: the readbacks of a texture or buffer, the march's step histogram and timer, the
 /// bake queue step's stages and regimes, and the light summaries a getter returns. For tools
@@ -157,4 +158,7 @@ pub use night::{
 pub use present::Presenter;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;
+pub use weather::{
+    SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality, WeatherState,
+};
 pub use {glam, wgpu};

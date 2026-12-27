@@ -157,6 +157,10 @@ pub struct Modes {
     pub clouds: svet_render::CloudQuality,
     /// Live cloud sliders and cumulus style (`hud/modes/clouds.rs`, ADR-0030).
     pub cloud_modes: CloudModes,
+    /// Cosmetic weather quality tier (`--weather` and its menu entry), on the look row.
+    pub weather: svet_render::WeatherQuality,
+    /// Live weather sliders, presets, cycle and derived moisture readout (`hud/modes/weather.rs`, ADR-0031).
+    pub weather_modes: WeatherModes,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
@@ -385,6 +389,8 @@ impl Modes {
             volumetrics: svet_render::RenderSettings::default().volumetrics,
             clouds: svet_render::RenderSettings::default().clouds,
             cloud_modes: CloudModes::default(),
+            weather: svet_render::RenderSettings::default().weather,
+            weather_modes: WeatherModes::default(),
             media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
@@ -558,6 +564,7 @@ impl Modes {
                     let _ = write!(out, ", volumetrics {}", self.volumetrics.name());
                 }
                 clouds::write_look_words(out, self.clouds, &self.cloud_modes);
+                weather::write_look_words(out, self.weather);
                 // The colour layers while one is on (`color_words`); none at the default.
                 if self.color.any() {
                     out.push_str(", ");
@@ -776,6 +783,7 @@ impl Modes {
             out.push_str(", ");
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             clouds::write_lighting_words(out, &self.cloud_modes);
+            weather::write_lighting_words(out, &self.weather_modes);
             out.push_str(self.leaf_shadow.words());
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
@@ -1022,6 +1030,8 @@ impl std::fmt::Display for LampWords {
 
 pub mod clouds;
 pub use clouds::CloudModes;
+pub mod weather;
+pub use weather::WeatherModes;
 mod exposure;
 #[cfg(test)]
 mod tests;
