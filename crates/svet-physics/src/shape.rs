@@ -90,6 +90,10 @@ pub struct BodyShape {
     pub dominant_material: MaterialId,
     /// Bounding sphere radius around [`Self::com_local`], in `1/256` voxel.
     pub bound_radius: i64,
+    /// Mass-weighted average `Material::strength` across breakable voxels (`0` = unbreakable).
+    pub(crate) fracture_strength: u16,
+    /// Approximate cross-section area in voxels (`cbrt(solid_voxels^2)`), for impact stress.
+    pub(crate) cross_section_voxels: u32,
 }
 
 impl BodyShape {
@@ -98,6 +102,8 @@ impl BodyShape {
     /// Returns `None` when `prefab` contains no non-air written voxels.
     pub fn from_prefab(prefab: &Prefab, materials: &MaterialTable) -> Option<Self> {
         let mut mass_sum: i128 = 0;
+        let mut breakable_mass: i128 = 0;
+        let mut strength_num: i128 = 0;
         let mut com_num = [0i128; 3];
         let mut fric_num: i128 = 0;
         let mut rest_num: i128 = 0;
@@ -115,6 +121,13 @@ impl BodyShape {
             let f = i128::from(row.map_or(128u8, |m| m.friction));
             let r = i128::from(row.map_or(25u8, |m| m.restitution));
             mass_sum += d;
+            if !materials.is_indestructible(mat) {
+                let s = i128::from(row.map_or(1000u16, |m| m.strength));
+                if s > 0 {
+                    breakable_mass += d;
+                    strength_num += d * s;
+                }
+            }
             fric_num += d * f;
             rest_num += d * r;
             com_num[0] += d * (i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
@@ -125,6 +138,13 @@ impl BodyShape {
         if solid_voxels == 0 || mass_sum <= 0 {
             return None;
         }
+        let fracture_strength = if breakable_mass > 0 && solid_voxels >= 10 {
+            div_round(strength_num, breakable_mass).clamp(1, i128::from(u16::MAX)) as u16
+        } else {
+            0
+        };
+        let cross_section_voxels =
+            cbrt_u64(u64::from(solid_voxels).saturating_mul(u64::from(solid_voxels))).max(1) as u32;
 
         let com_local = [
             div_round(com_num[0], mass_sum) as i64,
@@ -202,8 +222,25 @@ impl BodyShape {
             restitution,
             dominant_material,
             bound_radius,
+            fracture_strength,
+            cross_section_voxels,
         })
     }
+}
+
+/// Exact integer cube root `floor(n^(1/3))` for `u64`.
+fn cbrt_u64(n: u64) -> u64 {
+    let mut lo = 0u64;
+    let mut hi = 2_642_246u64; // floor(u64::MAX^(1/3)) + 1
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if mid.saturating_mul(mid).saturating_mul(mid) <= n {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
 }
 
 /// Decomposes solid voxels of `prefab` into greedy-merged boxes per `8^3` brick, then merges

@@ -136,7 +136,7 @@ pub struct ContactEvent {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | done (surface pins in `scripts/check-surface.mjs`; `wire/body.rs` extracted) |
-| 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | not started |
+| 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | done (`fracture_strength` & `cross_section_voxels` cached `pub(crate)` in `shape`/`solver`) |
 | 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | not started |
 | 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |
 | 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | not started |

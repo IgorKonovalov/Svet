@@ -12,6 +12,7 @@
 mod broadphase;
 mod carve;
 mod dynamics;
+mod fracture;
 mod hydro;
 mod island;
 mod manifold;
@@ -21,6 +22,7 @@ mod solver;
 mod world;
 
 pub use carve::RubbleBurst;
+pub use fracture::ContactEvent;
 pub use hydro::{DEFAULT_LIQUID_DENSITY, WaterImpulse};
 pub use manifold::{ContactPoint, Manifold};
 pub use proxy::PropProxy;

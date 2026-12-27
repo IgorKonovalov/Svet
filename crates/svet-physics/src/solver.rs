@@ -64,6 +64,10 @@ pub struct RigidBody {
     pub sleep_ticks: u16,
     /// Cached `Q30` rotation matrix corresponding to `rot_q30` (updated on spawn and integration).
     pub(crate) rot_mat: Mat3Q30,
+    /// Cached mass-weighted `Material::strength` across breakable voxels (`0` = unbreakable).
+    pub(crate) fracture_strength: u16,
+    /// Cached cross-section area in voxels (`cbrt(solid_voxels^2)`).
+    pub(crate) cross_section_voxels: u32,
 }
 
 impl RigidBody {
@@ -96,6 +100,8 @@ impl RigidBody {
             sleeping: false,
             sleep_ticks: 0,
             rot_mat: quat_q30_matrix(rot_q30),
+            fracture_strength: shape.fracture_strength,
+            cross_section_voxels: shape.cross_section_voxels,
         }
     }
 

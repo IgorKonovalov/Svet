@@ -11,6 +11,7 @@ use svet_world::{FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoor
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
 use crate::carve::RubbleBurst;
 use crate::dynamics::prefab_voxel_counts;
+use crate::fracture::{ContactEvent, evaluate_contacts_and_fracture};
 use crate::hydro::{HydroBodyState, WaterImpulse, WavePacketRing, step_body_hydro};
 use crate::island::{IslandScratch, evaluate_islands_active, wake_connected_aabbs};
 use crate::manifold::{
@@ -59,9 +60,11 @@ pub struct BodyWorld {
     bodies: Vec<RigidBody>,
     aabbs: Vec<([i64; 3], [i64; 3])>,
     hydro: Vec<HydroBodyState>,
+    fracture_cooldown: Vec<u8>,
     waves: WavePacketRing,
     water_impulses: Vec<WaterImpulse>,
     rubble_bursts: Vec<RubbleBurst>,
+    pub(crate) contact_events: Vec<ContactEvent>,
     manifolds: Vec<Manifold>,
     pub(crate) settings: SolverSettings,
     pub(crate) next_id: u32,
@@ -93,9 +96,11 @@ impl BodyWorld {
             bodies: Vec::new(),
             aabbs: Vec::new(),
             hydro: Vec::new(),
+            fracture_cooldown: Vec::new(),
             waves: WavePacketRing::default(),
             water_impulses: Vec::new(),
             rubble_bursts: Vec::new(),
+            contact_events: Vec::new(),
             manifolds: Vec::new(),
             settings,
             next_id: 1,
@@ -180,6 +185,7 @@ impl BodyWorld {
         self.bodies.insert(insert_at, body);
         self.aabbs.insert(insert_at, aabb);
         self.hydro.insert(insert_at, HydroBodyState::default());
+        self.fracture_cooldown.insert(insert_at, 0);
         self.prefabs.insert(id, prefab);
         self.next_id = self.next_id.max(id.0.saturating_add(1));
         self.awake_count += 1;
@@ -193,6 +199,7 @@ impl BodyWorld {
         let body = self.bodies.remove(idx);
         self.aabbs.remove(idx);
         self.hydro.remove(idx);
+        self.fracture_cooldown.remove(idx);
         if !body.sleeping {
             self.awake_count = self.awake_count.saturating_sub(1);
         }
@@ -254,9 +261,28 @@ impl BodyWorld {
         std::mem::take(&mut self.rubble_bursts)
     }
 
+    /// Drains and returns non-authoritative impact/slide [`ContactEvent`] records emitted during
+    /// [`Self::step`] since the previous drain (`+0` wire bytes, outside [`Self::state_hash`];
+    /// ADR-0137).
+    pub fn drain_contact_events(&mut self) -> Vec<ContactEvent> {
+        std::mem::take(&mut self.contact_events)
+    }
+
     /// Appends one non-authoritative [`RubbleBurst`] to the per-tick sink.
     pub(crate) fn push_rubble_burst(&mut self, burst: RubbleBurst) {
         self.rubble_bursts.push(burst);
+    }
+
+    /// Fracture cooldown ticks remaining for body at index `idx`.
+    pub(crate) fn fracture_cooldown_at(&self, idx: usize) -> u8 {
+        self.fracture_cooldown[idx]
+    }
+
+    /// Sets the fracture cooldown ticks for body `id`.
+    pub(crate) fn set_fracture_cooldown(&mut self, id: BodyId, ticks: u8) {
+        if let Some(idx) = self.index_of(id) {
+            self.fracture_cooldown[idx] = ticks;
+        }
     }
 
     /// Replaces body `id`'s shape, prefab, COM position and linear velocity in place, wakes it,
@@ -285,10 +311,13 @@ impl BodyWorld {
         b.restitution = shape.restitution;
         b.dominant_material = shape.dominant_material;
         b.prefab_id = prefab.id();
+        b.fracture_strength = shape.fracture_strength;
+        b.cross_section_voxels = shape.cross_section_voxels;
         b.sleeping = false;
         b.sleep_ticks = 0;
         self.aabbs[idx] = b.world_aabb();
         self.hydro[idx] = HydroBodyState::default();
+        self.fracture_cooldown[idx] = 0;
         self.prefabs.insert(id, prefab);
         self.manifolds
             .retain(|m| m.body_a != Some(id) && m.body_b != id);
@@ -429,28 +458,8 @@ impl BodyWorld {
             }
         }
 
-        // 1. Apply gravity/damping (plus Archimedes buoyancy, anisotropic drag and radial
-        //    wave-packet forcing on liquid worlds) to awake bodies and refresh their cached AABBs.
-        let mut active_bodies = self.awake_indices.len();
-        if has_liquid {
-            for &i in &self.awake_indices {
-                step_body_hydro(
-                    world,
-                    &mut self.bodies[i],
-                    &mut self.hydro[i],
-                    &self.settings,
-                    &mut self.waves,
-                    &mut self.water_impulses,
-                );
-                self.aabbs[i] = self.bodies[i].world_aabb();
-            }
-        } else {
-            for &i in &self.awake_indices {
-                let b = &mut self.bodies[i];
-                apply_gravity_and_damping(b, &self.settings);
-                self.aabbs[i] = b.world_aabb();
-            }
-        }
+        // 1. Decrement fracture cooldowns, apply gravity/damping/hydrodynamics and refresh AABBs.
+        let mut active_bodies = self.apply_forces_and_cooldowns(world, has_liquid);
 
         // 2. Broadphase pairs (`O(A log A + A log S + K)`, ID-ordered; skips sleep-vs-sleep).
         find_pairs_active(
@@ -543,6 +552,12 @@ impl BodyWorld {
             }
         }
 
+        // 4b. Emit ContactEvent telemetry and fracture over-stressed brittle bodies (capped per
+        //     tick; ADR-0137).
+        if let Some(stats) = self.run_post_solve_fracture(world, contacts_solved) {
+            return stats;
+        }
+
         // 5. Connected-island sleeping (`O(active)`) and 128-body Debris LRU eviction.
         let active_islands = evaluate_islands_active(
             &mut self.bodies,
@@ -580,6 +595,66 @@ impl BodyWorld {
             active_islands,
             contacts_solved,
         }
+    }
+
+    /// Decrements fracture cooldowns, integrates external forces (gravity, damping, liquid
+    /// buoyancy/drag) for awake bodies and refreshes their cached world AABBs.
+    fn apply_forces_and_cooldowns(&mut self, world: &World, has_liquid: bool) -> usize {
+        for &i in &self.awake_indices {
+            if self.fracture_cooldown[i] > 0 {
+                self.fracture_cooldown[i] -= 1;
+            }
+        }
+        if has_liquid {
+            for &i in &self.awake_indices {
+                step_body_hydro(
+                    world,
+                    &mut self.bodies[i],
+                    &mut self.hydro[i],
+                    &self.settings,
+                    &mut self.waves,
+                    &mut self.water_impulses,
+                );
+                self.aabbs[i] = self.bodies[i].world_aabb();
+            }
+        } else {
+            for &i in &self.awake_indices {
+                let b = &mut self.bodies[i];
+                apply_gravity_and_damping(b, &self.settings);
+                self.aabbs[i] = b.world_aabb();
+            }
+        }
+        self.awake_indices.len()
+    }
+
+    /// Emits `ContactEvent`s and runs capped impact fracture on solved manifolds; returns
+    /// `Some(SolverStats)` to finish the tick early when at least one body fractured.
+    fn run_post_solve_fracture(
+        &mut self,
+        world: &World,
+        contacts_solved: usize,
+    ) -> Option<SolverStats> {
+        let solved = std::mem::take(&mut self.scratch.next_manifolds);
+        let fractured = evaluate_contacts_and_fracture(self, world, &solved);
+        self.scratch.next_manifolds = solved;
+        if fractured == 0 {
+            return None;
+        }
+        let bodies = &self.bodies;
+        self.scratch.next_manifolds.retain(|m| {
+            let a_ok = m
+                .body_a
+                .is_none_or(|id| bodies.binary_search_by_key(&id, |b| b.id).is_ok());
+            let b_ok = bodies.binary_search_by_key(&m.body_b, |b| b.id).is_ok();
+            a_ok && b_ok
+        });
+        std::mem::swap(&mut self.manifolds, &mut self.scratch.next_manifolds);
+        self.rebuild_active_cache();
+        Some(SolverStats {
+            active_bodies: self.awake_indices.len(),
+            active_islands: usize::from(!self.awake_indices.is_empty()),
+            contacts_solved,
+        })
     }
 
     /// Transitively wakes sleeping stacks hit by awake bodies, applies gravity (and hydrodynamics
@@ -724,11 +799,17 @@ impl BodyWorld {
                 }
             }
         }
+        if self.fracture_cooldown.iter().any(|&c| c > 0) {
+            h.write(&0x4652_4143_5f43_4431_u64.to_le_bytes());
+            for &c in &self.fracture_cooldown {
+                h.write(&[c]);
+            }
+        }
         self.waves.hash_into(&mut h);
         h.finish()
     }
 
-    fn index_of(&self, id: BodyId) -> Option<usize> {
+    pub(crate) fn index_of(&self, id: BodyId) -> Option<usize> {
         self.bodies.binary_search_by_key(&id, |b| b.id).ok()
     }
 
