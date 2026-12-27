@@ -149,7 +149,7 @@ pub struct BodyStepResult {
 
 - **Public API changed:** `svet_world::{StressSettings, ShearFailure, find_overstressed, find_overstressed_with_stats, BodyStepResult}` (`crushed`, `touched`, `aabb`), `svet_net::Host::overstressed` (`logic.wit`)
 - **Budget readings:** Ryzen 9 5900HS (`perf-lock.sh exclusive`, uncapped `4245 -> 3518 MHz`, `92 -> 85 C`, load `3.06 -> 2.44` loaded: indicative): `collapse` `find_overstressed` **`477.23 µs`** (`< 1.0 ms`), `find_unsupported + find_overstressed` **`858.84 µs`** (`< 1.50 ms`); `step` `step_64_active_colliding` **`1.3330 ms`** (`<= 1.50 ms`), `step_world_crush_16` **`46.850 µs`**; §6 pins `0xd148_2e33_ff55_1ac6` (`svet-physics::replay`) & `0x0a21_238b_b6dc_81f1` (`svet-dst::physics`)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `1b1690a79` (`7/7` sole lavapipe gate tests + `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none
 
 ## Followups
