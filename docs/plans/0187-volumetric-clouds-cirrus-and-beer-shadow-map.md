@@ -63,11 +63,11 @@ flowchart LR
 - **Files touched:** `docs/plans/logs/0187.md`
 - **Done when:** The owner picks the default cloud style (and whether the unpicked arm stays or leaves) and confirms front-lit (`0 deg`) vs backlit (`180 deg`) cumulus brightness balance, silhouette/shading, cirrus mares'-tails, lake cloud reflections, BSM ground shadow softness, crepuscular rays, and sunset colour balance in `docs/plans/logs/0187.md`.
 
-### Phase 5: Apply picks, lavapipe goldens, RTX 3080 NFR readings and docs
+### Phase 5: Apply picks, 3D depth-clipped fly-through clouds, shimmer/wind fixes, lavapipe goldens and NFR readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 tuning, retire the unpicked `CloudStyle` arm (or date it in `docs/backlog.md` if owner keeps both), bless `gpu_clouds` and `apps/flythrough/tests/gpu_clouds_golden.rs` goldens plus shifted default outdoor/ruins goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, file RTX 3080 (`Floor`/`Rich`) ABBA timings and VRAM in `docs/nfr.md` & `docs/nfr/{02,03}`, and flag stale README stills.
-- **Files touched:** `crates/svet-render/tests/gpu_clouds.rs`, `apps/flythrough/tests/gpu_clouds_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/backlog.md`, `docs/plans/logs/0187.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe (full 16-frame temporal convergence tests marked `#[ignore = "soak"]`) and all goldens pass at `0.0000 %` while `CloudQuality::Off` goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 `Floor` 1080p cloud passes (`cloud_march + cloud_reconstruct + cloud_sky + cloud_bsm`) read `<= 1.10 ms` (total frame `<= 16.6 ms`, `Rich <= 16.6 ms`).
+- **What:** Retire `CloudStyle` (`Smooth` wins), depth-clip `cloud_march`/`cloud_reconstruct` against `rec.t * voxel_size` and blend `cloud_frame_in` over `rec.found` terrain for 3D fly-through clouds, switch to exponential near-cloud steps + Nyquist detail fade, advance cloud wind independent of `day cycle`, bless lavapipe goldens, and record RTX 3080 ABBA readings in `docs/nfr*`.
+- **Files touched:** `crates/svet-render/src/clouds.rs`, `crates/svet-render/src/shaders/{clouds_common,cloud_march,cloud_reconstruct,composite}.wgsl`, `crates/svet-render/tests/gpu_clouds.rs`, `apps/flythrough/src/{hud/modes/clouds.rs,run/tables.rs,run/frame.rs}`, `apps/flythrough/tests/gpu_clouds_golden.rs`, `apps/flythrough/tests/golden/`, `scripts/check-surface.mjs`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/backlog.md`, `docs/plans/logs/0187.md`
+- **Done when:** `CloudStyle` / `Voxel` is completely retired (`check-surface.mjs` updated); in `gpu_clouds` (`<= 10 s` per gate test on lavapipe; full 16-frame convergence tests marked `#[ignore = "soak"]`), (1) a camera above or inside a low cloud slab (`base_m = 200 m`) overlays/attenuates distant terrain behind the slab (`rec.found`) while leaving near foreground terrain in front of `t_start` clear, (2) flying inside `[base_m, base_m + thickness_m]` renders finite 3D cloud immersion (`0` `NaN`/`Inf`), (3) settled rest frames at `base_m = 300 m, wind_m_s = [0, 0]` hold near-zero frame-to-frame RMS shimmer, and (4) `flythrough` CPU tests verify `cloud wind > 0` advances `Clouds::time_s` when `day cycle` is `off`; all goldens pass at `0.0000 %` while `CloudQuality::Off` goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 `Floor` 1080p cloud passes (`cloud_march + cloud_reconstruct + cloud_sky + cloud_bsm`) read `<= 1.10 ms` (total frame `<= 16.6 ms`, `Rich <= 16.6 ms`).
 
 ## Data shapes
 
@@ -135,6 +135,7 @@ pub struct Clouds {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-25 | architect | 2, 4 | Added front-lit (`0 deg`) multi-scatter backscatter floor alongside the `180 deg` forward clamp and a `0 / 90 / 180 deg` sun-azimuth sweep (`volumetric-cloud-multiple-scattering.md`). |
+| 2026-12-27 | owner | 4, 5 | Session 3 window (`live/session3.sh` Runs 1 & 2): picked `Smooth` and retired `CloudStyle::Voxel`; required depth-clipped 3D fly-through cloud compositing over `rec.found` terrain, near-concentrated step spacing + Nyquist detail-erosion fade to eliminate low-cloud shimmer, and `day cycle`-independent `cloud wind` advection in Phase 5. |
 
 ## Implementation log
 
@@ -143,8 +144,8 @@ pub struct Clouds {
 | 1: Walking skeleton — `Clouds` API, `CloudQuality`, 3D noise bake, cirrus and live sliders | dev | done |
 | 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration) | dev | done |
 | 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults | dev | done |
-| 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts | human | not started |
-| 5: Apply picks, lavapipe goldens, RTX 3080 NFR readings and docs | dev | not started |
+| 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts | human | done (2026-12-27, `live/session3.sh` Runs 1 & 2; `Smooth` picked, `Voxel` retired; 3D terrain depth-clip/fly-through, low-cloud shimmer & wind fixes recorded for Phase 5) |
+| 5: Apply picks, 3D depth-clipped fly-through clouds, shimmer/wind fixes, lavapipe goldens and NFR readings | dev | not started |
 
 ### Notes
 
