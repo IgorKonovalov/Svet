@@ -405,6 +405,13 @@ pub struct BodyStepResult {
     pub state_hash: u64,
     /// Sleeping `Debris` ids queued for `Settle` by the LRU ring.
     pub pending_settle: Vec<u32>,
+    /// Static world voxels smashed by high-momentum rigid-body impacts, ascending by material
+    /// (ADR-0139).
+    pub crushed: Vec<(MaterialId, u32)>,
+    /// Chunks touched by world impact crushing, ascending.
+    pub touched: Vec<ChunkCoord>,
+    /// Inclusive voxel bounds modified by world impact crushing; `None` when nothing was crushed.
+    pub aabb: Option<(VoxelCoord, VoxelCoord)>,
 }
 
 /// What [`Op::Settle`] wrote back into the world and its resampling accounting.
@@ -474,7 +481,13 @@ impl OpResult {
             Self::Drop(d) => d.edit_result(),
             Self::Remove(r) => r.edit_result(),
             Self::Pile(p) => p.edit_result(),
-            Self::SpawnBody(_) | Self::BodyStep(_) | Self::CarveBody(_) => EditResult::default(),
+            Self::SpawnBody(_) | Self::CarveBody(_) => EditResult::default(),
+            Self::BodyStep(b) => EditResult {
+                changed_from: b.crushed.clone(),
+                touched: b.touched.clone(),
+                aabb: b.aabb,
+                skipped: 0,
+            },
             Self::Detach(d) => EditResult {
                 changed_from: d.detached.clone(),
                 touched: d.touched.clone(),
@@ -508,7 +521,8 @@ impl OpResult {
             Self::Drop(d) => d.aabb,
             Self::Remove(r) => r.aabb,
             Self::Pile(p) => p.aabb,
-            Self::SpawnBody(_) | Self::BodyStep(_) | Self::CarveBody(_) => None,
+            Self::SpawnBody(_) | Self::CarveBody(_) => None,
+            Self::BodyStep(b) => b.aabb,
             Self::Detach(d) => d.aabb,
             Self::Settle(s) => s.aabb,
         }

@@ -135,6 +135,13 @@ pub(super) fn encode_body_op_result(w: &mut Writer<'_>, r: &OpResult) {
             for &id in &b.pending_settle {
                 w.u32(id);
             }
+            if b.crushed.is_empty() && b.touched.is_empty() && b.aabb.is_none() {
+                w.u8(0);
+            } else {
+                w.u8(1);
+                put_counts(w, &b.crushed);
+                put_extent(w, &b.touched, b.aabb);
+            }
         }
         OpResult::Settle(s) => {
             w.u8(OP_SETTLE);
@@ -192,12 +199,27 @@ pub(super) fn decode_body_op_result(kind: u8, r: &mut Reader<'_>) -> Result<OpRe
             for _ in 0..n {
                 pending_settle.push(r.u32()?);
             }
+            let (crushed, touched, aabb) = match r.u8()? {
+                0 => (Vec::new(), Vec::new(), None),
+                1 => {
+                    let crushed = read_counts(r)?;
+                    let (touched, aabb) = read_extent(r)?;
+                    if crushed.is_empty() && touched.is_empty() && aabb.is_none() {
+                        return Err(WireError::NonCanonical { at: r.entry() });
+                    }
+                    (crushed, touched, aabb)
+                }
+                k => return Err(WireError::UnknownKind(k)),
+            };
             Ok(OpResult::BodyStep(BodyStepResult {
                 active_bodies,
                 active_islands,
                 contacts_solved,
                 state_hash,
                 pending_settle,
+                crushed,
+                touched,
+                aabb,
             }))
         }
         OP_SETTLE => {

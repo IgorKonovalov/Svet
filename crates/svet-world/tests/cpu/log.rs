@@ -1156,6 +1156,19 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
             contacts_solved: 16,
             state_hash: 0xdead_beef_cafe_babe,
             pending_settle: vec![1, 3],
+            crushed: Vec::new(),
+            touched: Vec::new(),
+            aabb: None,
+        }),
+        OpResult::BodyStep(BodyStepResult {
+            active_bodies: 3,
+            active_islands: 1,
+            contacts_solved: 8,
+            state_hash: 0x0197_0002_cafe_babe,
+            pending_settle: vec![],
+            crushed: vec![(2, 128), (5, 16)],
+            touched: vec![ChunkCoord([0, 0, 0])],
+            aabb: Some((VoxelCoord([8, 8, 16]), VoxelCoord([23, 23, 19]))),
         }),
         OpResult::Settle(SettleResult {
             body_id: 7,
@@ -1173,6 +1186,45 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
         assert_eq!(decode_op_result(&mut r), Ok(res.clone()));
         assert!(r.is_empty());
     }
+
+    // Non-crushing BodyStepResult adds exactly 1 trailing zero byte (compact wire format),
+    // while crushing BodyStepResult exposes (crushed, touched, aabb) via OpResult::edit_result().
+    let quiet_step = OpResult::BodyStep(BodyStepResult {
+        active_bodies: 1,
+        active_islands: 1,
+        contacts_solved: 2,
+        state_hash: 99,
+        pending_settle: vec![],
+        crushed: vec![],
+        touched: vec![],
+        aabb: None,
+    });
+    let mut quiet_buf = Vec::new();
+    encode_op_result(&mut quiet_buf, &quiet_step);
+    // 1 kind + 4+4+4+8 + 2 (0 pending_settle) + 1 (0 crush flag) = 24 bytes.
+    assert_eq!(quiet_buf.len(), 24);
+    assert_eq!(*quiet_buf.last().unwrap(), 0);
+    assert_eq!(quiet_step.edit_result(), EditResult::default());
+    assert_eq!(quiet_step.aabb(), None);
+
+    let crush_step = OpResult::BodyStep(BodyStepResult {
+        active_bodies: 1,
+        active_islands: 1,
+        contacts_solved: 4,
+        state_hash: 100,
+        pending_settle: vec![],
+        crushed: vec![(2, 64)],
+        touched: vec![ChunkCoord([0, 0, 0])],
+        aabb: Some((VoxelCoord([0, 0, 0]), VoxelCoord([7, 7, 1]))),
+    });
+    let er = crush_step.edit_result();
+    assert_eq!(er.changed_from, vec![(2, 64)]);
+    assert_eq!(er.touched, vec![ChunkCoord([0, 0, 0])]);
+    assert_eq!(
+        er.aabb,
+        Some((VoxelCoord([0, 0, 0]), VoxelCoord([7, 7, 1])))
+    );
+    assert_eq!(crush_step.aabb(), er.aabb);
 
     for err in [EditError::NoDynamics, EditError::UnknownBody(99)] {
         let mut buf = Vec::new();

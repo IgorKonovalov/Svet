@@ -198,9 +198,18 @@ impl WorkRates {
                     .saturating_mul(64)
                     .saturating_add(u64::from(bs.contacts_solved).saturating_mul(8)),
             );
+            let crushed_voxels = bs
+                .crushed
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            let chunks = bs.touched.len() as u64;
             return self
                 .per_call
-                .saturating_add(self.per_step.saturating_mul(steps));
+                .saturating_add(self.per_step.saturating_mul(steps))
+                .saturating_add(
+                    self.per_voxel
+                        .saturating_mul(crushed_voxels.saturating_add(chunks.saturating_mul(64))),
+                );
         }
         if let OpResult::SpawnBody(sb) = r {
             let voxels = sb

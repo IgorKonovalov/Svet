@@ -277,6 +277,7 @@ impl svet_world::Dynamics for MockBodyDynamics {
             contacts_solved: 0,
             state_hash: self.body.map_or(0, |b| u64::from(b.left)),
             pending_settle: Vec::new(),
+            ..Default::default()
         })
     }
 

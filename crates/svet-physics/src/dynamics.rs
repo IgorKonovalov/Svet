@@ -637,15 +637,22 @@ impl Dynamics for BodyWorld {
             return Err(EditError::OutOfRange { what: Field::Coord });
         }
         let mut last = SolverStats::default();
+        let mut total_crush = crate::crush::WorldCrushOutcome::default();
         for _ in 0..ticks.max(1) {
-            last = self.step(writer.world());
+            let (stats, crush) = self.step_with_writer(writer);
+            last = stats;
+            total_crush.merge_other(crush);
         }
+        let (crushed, touched, aabb) = total_crush.into_parts();
         Ok(BodyStepResult {
             active_bodies: last.active_bodies as u32,
             active_islands: last.active_islands as u32,
             contacts_solved: last.contacts_solved as u32,
             state_hash: self.state_hash(),
             pending_settle: self.pending_settle.iter().map(|id| id.0).collect(),
+            crushed,
+            touched,
+            aabb,
         })
     }
 

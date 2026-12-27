@@ -132,7 +132,7 @@ pub struct BodyStepResult {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | done (2026-12-27) |
-| 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | not started |
+| 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | done (2026-12-27) |
 | 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | not started |
 | 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | not started |
 | 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
