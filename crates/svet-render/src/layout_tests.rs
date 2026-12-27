@@ -48,7 +48,9 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             line_px,
             guide_px,
             pick,
-            origin
+            origin,
+            drag_tile,
+            drag_origin
         }),
         (_, "Params") => frame_params(),
         (_, "View") => mirror!(crate::camera::View {
@@ -567,7 +569,9 @@ fn rust_value(name: &str) -> Option<f64> {
         "TILE_BIT" => f64::from(crate::hud::TILE_BIT),
         "TILE_INDEX_SHIFT" => f64::from(crate::hud::TILE_INDEX_SHIFT),
         "TILE_POS_SHIFT" => f64::from(crate::hud::TILE_POS_SHIFT),
+        "BORDER_SHIFT" => f64::from(crate::hud::BORDER_SHIFT),
         "TILE_PX" => f64::from(crate::hud::TILE_PX),
+        "MAX_TILES" => f64::from(crate::hud::MAX_TILES),
         "MARK_LIVE" => f64::from(crate::entities::MARK_LIVE),
         "MARK_OUTLINE" => f64::from(crate::entities::MARK_OUTLINE),
         "MARK_TINT_SHIFT" => f64::from(crate::entities::MARK_TINT_SHIFT),

@@ -306,6 +306,7 @@ impl Flythrough {
             still_frames: 0,
             state_gen: next_gen,
             embedded: self.embedded,
+            last_size: self.args.surface_size(),
         });
     }
 
@@ -433,6 +434,17 @@ impl Flythrough {
     /// may throttle idle redraws to a 1 Hz glance heartbeat.
     pub fn is_settled(&self) -> bool {
         self.switching.is_none() && self.run.as_ref().is_some_and(Run::is_settled)
+    }
+
+    /// Returns the cached `64x64` RGBA8 icon bytes for `tile_id` when ready (`None` while
+    /// still rendering or out of range; Plan 0198 Phase 4).
+    pub fn tile_rgba(&self, tile_id: u32) -> Option<&[u8]> {
+        self.run
+            .as_ref()?
+            .modes
+            .walkers
+            .icons
+            .pixels(tile_id as usize)
     }
 
     /// Starts a bounded (`--level`) [`Run`] on the CPU without opening a window or GPU device,
@@ -575,6 +587,14 @@ impl App for Flythrough {
         }
         #[cfg(not(feature = "flight-trace"))]
         let _ = times;
+    }
+
+    fn cursor(&self) -> svet_app::Cursor {
+        if self.run.as_ref().is_some_and(Run::wants_free_cursor) {
+            svet_app::Cursor::Free
+        } else {
+            svet_app::Cursor::Grabbed
+        }
     }
 
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, surface: &wgpu::TextureView) -> Flow {

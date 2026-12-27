@@ -39,18 +39,26 @@ capacity.
 Keys are deliberately few (ADR-0061): fixed controls, a handful of shortcuts, and everything else
 in the searchable `Tab` menu. `F1` opens the Keys page; `flythrough --keys` prints the full tree.
 
-### In the menu
+### In the settings drawer (`Tab`) and asset palette (`B` / `` ` ``)
 
-The menu renders an 80 x 45 cell panel at the largest integer glyph scale that fits the window,
-with `fps <n>  frame <median> ms p99 <ms>` in the top-right corner. Typing on any page filters the
-whole tree (`lam` matches lamp, lamp bounce and missing light).
+Opening `Tab` or `B` / `` ` `` unlocks the OS cursor (`Cursor::Free`) and pauses camera look so you
+can click controls directly without accidental camera drift:
 
-- **Switch or cycle:** `Enter` toggles or steps it and updates the row.
-- **Number:** `Enter` enters edit mode (`dig radius  < 0.5 m >  0.1..3.0 m`); `Up`/`Down` (or
-  D-pad) step within range (auto-repeating when held); `Enter` or `Esc` keeps the value.
+- **`Tab` settings drawer:** left-docked two-column drawer (`<= 56` cols wide at `>= 1280x720`,
+  leaving the live 3D viewport visible on the right) generated directly from `TOGGLES` and
+  `ACTIONS`. Click category tabs on the left rail (with `Diagnostics` collapsed by default under
+  `[+] Diagnostics`), flip `[ ON ]`/`[ OFF ]` pills, click/drag numeric bars, or type anywhere to
+  search every setting; full keyboard (`Up`/`Down`/`Left`/`Right`/`Enter`/`Esc`) and gamepad
+  parity remain active.
+- **`B` / `` ` `` Unified Asset Palette:** category tabs (`All`, `Entities`, `Structures`,
+  `Lights & Props`), 3D-icon card grid, asset-scoped search (`/` or click the search bar), and a
+  contextual inspector pane (`Clip`, `Variant`, `Place as`, `Scale`, `Snap`, `Clear box`, `Light
+  color`). Drag any card onto belt slot `1..9` (or click a slot, or hover + press `1..9`) to fill
+  the **Cyan** `FILLING BELT` drop targets without closing; drag slot-to-slot to swap or drag
+  outside to clear; click `[ Place ]`, double-click a card, or press `Enter` to close the palette
+  and enter **Amber** `PLACING`.
 - **Grey row:** unavailable under the current flags (`needs --audio`, `needs --sky on`, etc.);
-  `Enter` leaves it unchanged and prints the reason.
-- **Notice row:** sits above the footer in yellow for 3 s with the latest action result or refusal.
+  clicking or pressing `Enter` leaves it unchanged and shows the reason in the notice row.
 - **Inert mark:** settings with no effect under the live state end `(inert: <reason>)`, driven by
   `apps/flythrough/src/inert.rs` and proved by `tests/gpu_settings_rows.rs`.
 
@@ -66,8 +74,10 @@ whole tree (`lam` matches lamp, lamp bounce and missing light).
 | `E` | In placement mode: place the ghost (same as left click); ignored out of it |
 | Right click | Fill at the crosshair. In placement mode: leave placement mode |
 | Wheel | Enter placement mode on the selected belt slot; in the mode, step the slot (wrapping at 9) |
-| `1`..`9` | While the belt is shown (placement mode or chooser): select belt slots (`1`, `4`, `6` do not drop/remove/fire lights). Out of the mode, keep their shortcuts below |
-| `Tab` | Open/close the menu; type on any page to search |
+| `1`..`9` | Always address belt slots `1`..`9` (arming **Amber** `PLACING`, or holstering back to **Slate** `SCULPT` when pressing the already-armed slot) |
+| Middle click (`MMB`) | Eyedropper pick the aimed entity, prop, stamped structure or light onto the belt and arm `PLACING` |
+| `B` / `` ` `` | Open/close the pointer-driven Unified Asset Palette (`Cursor::Free`, drag cards to belt slots) |
+| `Tab` | Open/close the left-docked `Cursor::Free` settings drawer; type to search |
 | `F1` | Open the Keys page (under `--tester`: the help panel) |
 | `F2` | Cycle stats pages: off, place, perf, light, memory, off |
 | `Esc` | Clear search, step back, close menu, or leave placement mode; otherwise prompts `Esc again to quit` for 2 s (first `Esc` quits while loading, under `--tester`, or to end a path run) |
@@ -85,10 +95,8 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | upscaler | `F4` | Next render profile: floor, portable, performance, high, rich (`--profile`) |
 | lighting | `F7` | Toggle the headlamp |
 | lighting | `O` | Toggle `entity sun shadow`: hard, off (`--entity-sun-shadow`) |
-| lights | `1` | Drop a point light (intensity 600) 2 voxels off the aimed surface (or 20 ahead on miss); 16-slot cap (4 on portable), headlamp counts while on |
-| lights | `4` | Remove the newest light or entity, whichever was added last |
-| lights | `6` | Fire a point light along the view ray at 20 m/s; stops 2 voxels before a surface or at 40 m |
-| entities | `` ` `` | Open the entity chooser (`Enter`/click/`` ` `` assigns to selected slot and enters placement mode; `1`..`9` assigns to that slot; letters search) |
+| lights | `Backspace` | Remove the newest light or entity, whichever was added last |
+| entities | `B` / `` ` `` | Open the Unified Asset Palette (drag cards onto Cyan belt slots, `[ Place ]`/double-click/`Enter` enters Amber `PLACING`) |
 | entities | `R` | Turn the ghost 22.5 degrees about up (90 degrees for structures) |
 | entities | `P` | Drop an interactive rigid-body prop (`crate` / `boulder`, ADR-0127) |
 | entities | `Delete` | Remove the placed entity under the crosshair |
@@ -122,13 +130,25 @@ cling to floors, walls or ceilings. With `wander` on, placed bodies pick new hea
 15 s and sync their `walk`/`idle` clips; `--model` hot-reloads in place on save, resetting the
 entity pool automatically if fragmentation blocks an upload.
 
-### Placement mode
+### Creative belt and placement mode
 
-The nine-slot belt (`1`..`9`) sits at the bottom of the window in placement mode and under the
-chooser. It starts populated with `--model` (if given), then built entity rigs (`walker`, `spider`,
-etc.), then structures (`apps/flythrough/assets/structures`, then the generated castle). Chooser
-digits assign or swap slots. Enter placement mode via wheel, pad D-pad left/right, or chooser
-`Enter`; leave via `Esc`, right click, `Tab`, `L2` or pad `East`.
+In an interactive window (`!headless && !tester && !embedded`), the nine-slot pixel-card belt
+(`1`..`9`) sits at the bottom of the screen and uses three distinct colour states so you always
+know your active mode (ADR-0140):
+
+- **Slate (`SCULPT`):** belt holstered; `LMB` digs, `RMB` fills, `1`..`9` or `Wheel` arms a slot,
+  and `MMB` eyedropper-picks any aimed entity, prop, stamped structure or light.
+- **Amber (`PLACING: <name>` — Red on refusal):** slot armed with a non-expiring action pill and
+  live 3D ghost. `LMB` / `E` / `R2` places; pressing the active digit again, `RMB`, or `Esc`
+  holsters back to `SCULPT`.
+- **Cyan (`FILLING BELT`):** Unified Asset Palette (`B` / `` ` ``) open with unlocked cursor;
+  drag cards onto slots, swap slots, or drag outside to clear without entering world placement.
+
+In `svet-editor`, the same 9-slot visual thumbnail belt is driven over `svet-inspect` (`belt`,
+`belt\tassign\t<1..9>\t<item|none>`, `belt\tselect\t<1..9|off>`, `belt\tpick`): drag `.vox` or
+asset rows from the `Project` dock onto Cyan belt slots without entering viewport focus, click a
+slot to arm Amber `PLACING` with contextual controls above the belt, and quick-click `MMB`
+(`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without interrupting hold-`MMB` pan.
 
 - **Entity ghost:** a lit live entity at the crosshair's first hit within 30 m (at least 3 m or
   1.5x longest extent), facing the camera and turned by `R`. Ground bodies drop to the floor;

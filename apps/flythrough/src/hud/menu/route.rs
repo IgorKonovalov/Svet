@@ -154,8 +154,8 @@ pub fn taken(i: RouteInput, open: bool) -> Taken {
         RouteInput::Pad(b) if MENU_PAD.contains(&b) => MENU,
         RouteInput::Pad(_) => PASS,
         RouteInput::Click(_) | RouteInput::Wheel => MENU,
-        RouteInput::MouseLook | RouteInput::Stick => PASS,
-        RouteInput::Trigger => Taken {
+        RouteInput::Stick => PASS,
+        RouteInput::MouseLook | RouteInput::Trigger => Taken {
             menu: false,
             pass: false,
         },
@@ -165,6 +165,13 @@ pub fn taken(i: RouteInput, open: bool) -> Taken {
 /// The menu's inputs in `input`, with the menu `open` or closed: closed, `Tab`, `F1` and the
 /// pad's `Start` alone; open, every input [`taken`] gives the menu, in a fixed order.
 pub fn menu_inputs(input: &Input, open: bool) -> Vec<MenuInput> {
+    menu_inputs_for_page(input, open.then_some(super::PageId::Root))
+}
+
+/// Page-aware menu input extraction: on [`PageId::Palette`], `LMB` is routed to pointer
+/// hit-testing/drag-and-drop instead of immediate `Activate`, and `/` focuses search.
+pub fn menu_inputs_for_page(input: &Input, page: Option<super::PageId>) -> Vec<MenuInput> {
+    let open = page.is_some();
     let mut out = Vec::new();
     if input.pressed(KeyCode::Tab) {
         out.push(MenuInput::Menu);
@@ -187,6 +194,7 @@ pub fn menu_inputs(input: &Input, open: bool) -> Vec<MenuInput> {
         (KeyCode::Backspace, MenuInput::Erase),
         (KeyCode::Enter, MenuInput::Activate),
         (KeyCode::Escape, MenuInput::Back),
+        (KeyCode::Slash, MenuInput::FocusSearch),
     ];
     // keys:typed-end
     let pads = [
@@ -222,7 +230,10 @@ pub fn menu_inputs(input: &Input, open: bool) -> Vec<MenuInput> {
             .filter(|(b, _)| input.pad_pressed(*b))
             .map(|&(_, i)| i),
     );
-    if input.clicked(MouseButton::Left) {
+    let pointer_page = page == Some(super::PageId::Palette)
+        || (matches!(page, Some(super::PageId::Root | super::PageId::Group(_)))
+            && input.cursor_pos().is_some());
+    if !pointer_page && input.clicked(MouseButton::Left) {
         out.push(MenuInput::Activate);
     }
     if input.clicked(MouseButton::Right) {
@@ -408,9 +419,27 @@ pub fn step_at<'a>(
     v: &RunView,
     now_ms: f64,
 ) -> Routed<'a> {
+    step_at_sized(menu, input, m, v, now_ms, [1280, 720])
+}
+
+/// [`step_at`] with the window's physical size in pixels for pointer hit-testing and
+/// drag-and-drop on `PageId::Palette` and `Tab` controls.
+pub fn step_at_sized<'a>(
+    menu: &mut Menu,
+    input: &'a Input,
+    m: &Modes,
+    v: &RunView,
+    now_ms: f64,
+    size: [u32; 2],
+) -> Routed<'a> {
     let open = menu.is_open();
     let mut acts = Vec::new();
-    for i in menu_inputs(input, open) {
+    if menu.page() == Some(super::PageId::Palette) {
+        acts.extend(menu.pointer_step(input, m, size, now_ms));
+    } else if menu.is_drawer() {
+        acts.extend(super::drawer::pointer_step(menu, input, m, v, size));
+    }
+    for i in menu_inputs_for_page(input, menu.page()) {
         let arrow = match i {
             MenuInput::Up => Some(1),
             MenuInput::Down => Some(-1),

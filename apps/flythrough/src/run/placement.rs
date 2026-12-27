@@ -8,8 +8,8 @@ use crate::entities::picker::full_words;
 use crate::run::Run;
 
 impl Run {
-    /// Fills the belt from the entities in the belt's order (`belt::entity_order`: the walker
-    /// first) and then the structures', once (`belt::Belt::fill`).
+    /// Fills the belt once from entities (`belt::entity_order`), structures, built-in lights,
+    /// and rigid-body props (ADR-0140).
     pub(crate) fn fill_belt(&mut self) {
         if self.modes.walkers.belt.filled() {
             return;
@@ -17,10 +17,19 @@ impl Run {
         let structures = self.modes.structures.order();
         let w = &mut self.modes.walkers;
         let order = belt::entity_order(&w.library);
-        w.belt.fill(&order, &structures);
+        let lights = [
+            crate::lights::LightPlaceKind::Analytic,
+            crate::lights::LightPlaceKind::VoxelLamp,
+        ];
+        w.belt.fill_unified(
+            &order,
+            &structures,
+            &lights,
+            crate::entities::bodies::PROP_COUNT,
+        );
     }
 
-    /// An item's name: an entity's or a structure's.
+    /// An item's display name: entity, structure, light kind, or rigid-body prop.
     pub(super) fn item_name(&self, item: belt::Item) -> String {
         let lib = &self.modes.walkers.library;
         match item {
@@ -35,12 +44,26 @@ impl Run {
                 .entries
                 .get(j)
                 .map_or_else(String::new, |e| e.name.clone()),
+            belt::Item::Light(kind) => kind.name().to_owned(),
+            belt::Item::Prop(p) => belt::prop_name(p).to_owned(),
         }
+    }
+
+    /// Active light placement kind, whether armed via a `BeltItem::Light` slot or legacy
+    /// `Modes::light_place`.
+    pub(crate) fn active_light_place(&self) -> Option<crate::lights::LightPlaceKind> {
+        self.modes.light_place.or_else(|| {
+            self.modes
+                .walkers
+                .belt
+                .light()
+                .filter(|_| self.modes.walkers.belt.on)
+        })
     }
 
     /// After the belt's selection changed: the library's selection follows the slot's entity,
     /// and the ghost stands anew.
-    pub(super) fn belt_selected(&mut self) {
+    pub(crate) fn belt_selected(&mut self) {
         self.bump_state_gen();
         let w = &mut self.modes.walkers;
         if let Some(i) = w.belt.entry().filter(|&i| i < w.library.entries.len()) {
@@ -195,7 +218,7 @@ impl Run {
     /// Temporary analytic point light positioned at the aimed wall/surface while Analytic light
     /// placement preview is active, so the surrounding wall illuminates live (Plan 0170 Phase 2).
     pub(crate) fn light_preview_point(&self) -> Option<svet_render::Light> {
-        if self.modes.light_place != Some(crate::lights::LightPlaceKind::Analytic) {
+        if self.active_light_place() != Some(crate::lights::LightPlaceKind::Analytic) {
             return None;
         }
         let c = &self.fly.camera;
@@ -301,6 +324,70 @@ impl Run {
         self.sync_ghost();
     }
 
+    /// Positions the translucent light preview overlay at the aimed surface.
+    fn sync_light_overlay(&mut self) {
+        self.modes.walkers.clear_preview();
+        self.modes.walkers.clear_frame();
+        let c = &self.fly.camera;
+        let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+        let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
+        let hit = self.cast_world(eye, fwd, reach);
+        let (pos, _) = crate::lights::aim_surface_at(
+            eye,
+            fwd,
+            hit,
+            self.modes.lights.surface_gap(),
+            self.modes.lights.miss_drop(),
+        );
+        let corner = pos.map(|v| v.round() as i32 - 2);
+        let mat = if self.world.materials().len() > 1 {
+            1
+        } else {
+            0
+        };
+        let (_, rgb) = self.modes.lights.picked();
+        let rgba = [
+            (rgb[0] * 0.4 + 0.6).min(1.0),
+            (rgb[1] * 0.4 + 0.6).min(1.0),
+            (rgb[2] * 0.4 + 0.6).min(1.0),
+            0.72,
+        ];
+        self.modes.walkers.show_overlay(
+            crate::entities::OverlayKey::LightWall(mat),
+            || crate::lights::lamp_ghost_model(mat, mat),
+            corner,
+            rgba,
+        );
+    }
+
+    /// Positions the translucent rigid-body prop preview overlay at the aimed surface.
+    fn sync_prop_overlay(&mut self, prop_idx: usize) {
+        self.modes.walkers.clear_preview();
+        self.modes.walkers.clear_frame();
+        let c = &self.fly.camera;
+        let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+        let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
+        let hit = self.cast_world(eye, fwd, reach);
+        let (pos, _) = crate::lights::aim_surface_at(eye, fwd, hit, 5.0, 25.0);
+        let half = if prop_idx.is_multiple_of(crate::entities::bodies::PROP_COUNT) {
+            4
+        } else {
+            5
+        };
+        let corner = pos.map(|v| v.round() as i32 - half);
+        let table = self.world.materials();
+        let prefabs = crate::entities::bodies::prop_prefabs(&table);
+        let prefab = prefabs[prop_idx % prefabs.len()].1.clone();
+        if let Some(model) = crate::entities::bodies::model_from_prefab(&prefab, [0; 3]) {
+            self.modes.walkers.show_overlay(
+                crate::entities::OverlayKey::Prop(prop_idx % prefabs.len()),
+                move || (*model).clone(),
+                corner,
+                [1.0, 0.85, 0.35, 0.58],
+            );
+        }
+    }
+
     /// The ghost kept in step with the mode: in placement mode with the menu closed the
     /// selected slot's entry stands at [`Run::aim_feet`] (a surface body's on the aimed face)
     /// facing the camera, turned by the belt's turn; anywhere else, and for an empty slot, there is none (opening the menu ends
@@ -316,40 +403,17 @@ impl Run {
             }
             self.modes.light_place = None;
         }
-        if let Some(_kind) = self.modes.light_place {
-            self.modes.walkers.clear_preview();
-            self.modes.walkers.clear_frame();
-            let c = &self.fly.camera;
-            let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
-            let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
-            let hit = self.cast_world(eye, fwd, reach);
-            let (pos, _) = crate::lights::aim_surface_at(
-                eye,
-                fwd,
-                hit,
-                self.modes.lights.surface_gap(),
-                self.modes.lights.miss_drop(),
-            );
-            let corner = pos.map(|v| v.round() as i32 - 2);
-            let mat = if self.world.materials().len() > 1 {
-                1
-            } else {
-                0
-            };
-            let (_, rgb) = self.modes.lights.picked();
-            let rgba = [
-                (rgb[0] * 0.4 + 0.6).min(1.0),
-                (rgb[1] * 0.4 + 0.6).min(1.0),
-                (rgb[2] * 0.4 + 0.6).min(1.0),
-                0.72,
-            ];
-            self.modes.walkers.show_overlay(
-                crate::entities::OverlayKey::LightWall(mat),
-                || crate::lights::lamp_ghost_model(mat, mat),
-                corner,
-                rgba,
-            );
-            return;
+        if self.active_light_place().is_some() {
+            return self.sync_light_overlay();
+        }
+        if let Some(prop_idx) = self
+            .modes
+            .walkers
+            .belt
+            .prop()
+            .filter(|_| self.modes.walkers.belt.on)
+        {
+            return self.sync_prop_overlay(prop_idx);
         }
         if let Some(j) = self
             .modes
@@ -787,12 +851,169 @@ impl Run {
         }
     }
 
-    /// Placement mode's click: the ghost placed where it stands under its own id, on its clip
-    /// and turn, and the notice names it (`placed spider #3 (rear)`); the mode stays and a new
-    /// ghost stands at the aim.
+    /// Middle-Click (`MMB`) world eyedropper (ADR-0140): picks the aimed placed entity,
+    /// rigid-body prop, stamped structure, voxel lamp, or analytic light onto the belt and
+    /// arms placement on its slot. Returns the picked item when one was found.
+    pub(crate) fn pick_eyedropper(&mut self) -> Option<belt::Item> {
+        let (origin, dir) = self.camera_ray();
+        let reach = (crate::run::keys::AIM_RANGE * svet_world::FIXED_ONE as f32) as i64;
+        let world_hit = self.world.raycast(origin, dir, reach).ok().flatten();
+        let max_t = world_hit.map_or(reach, |h| h.t);
+
+        let w = &self.modes.walkers;
+        let ghosts = [
+            w.preview.as_ref().map(|p| p.id),
+            w.frame.as_ref().map(|f| f.id),
+            w.overlay.as_ref().map(|o| o.id),
+        ];
+
+        // 1. Closest placed entity along the ray before the world hit.
+        let mut best_t = max_t as f32 / svet_world::FIXED_ONE as f32;
+        let mut picked: Option<belt::Item> = None;
+        if let Some(ehit) = w
+            .set
+            .raycast(origin, dir, max_t)
+            .filter(|h| !ghosts.contains(&Some(h.entity)))
+            && let Some(p) = w.placed.iter().find(|p| p.id == ehit.entity)
+        {
+            best_t = ehit.t as f32 / svet_world::FIXED_ONE as f32;
+            picked = Some(belt::Item::Entity(p.entry));
+        }
+
+        // 2. Closest live rigid-body prop (`crate` / `boulder`) along the ray.
+        let c = &self.fly.camera;
+        let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+        if let Some(net) = &self.net {
+            let mut body_candidates: Vec<(u64, [f32; 3], f32)> = Vec::new();
+            for vis in self.modes.walkers.bodies.entries.values() {
+                let pos = vis
+                    .pose
+                    .root
+                    .0
+                    .map(|v| v as f32 / svet_world::FIXED_ONE as f32);
+                let half = vis.model.parts().first().map_or(5.0, |p| {
+                    let s = p.volume.size();
+                    (s[0].max(s[1]).max(s[2]) as f32) * 0.5 + 0.5
+                });
+                body_candidates.push((vis.prefab_id, pos, half));
+            }
+            if body_candidates.is_empty() {
+                let bw = net
+                    .bodies
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                for b in bw.bodies() {
+                    let pos = b.pos.0.map(|v| v as f32 / svet_world::FIXED_ONE as f32);
+                    body_candidates.push((b.prefab_id, pos, 5.5));
+                }
+            }
+            for (prefab_id, center, half) in body_candidates {
+                if let Some(prop_idx) = net.prop_prefabs.iter().position(|&(_, id)| id == prefab_id)
+                    && let Some(t) = ray_aabb_hit(eye, fwd, center, half, best_t)
+                {
+                    best_t = t;
+                    picked = Some(belt::Item::Prop(prop_idx));
+                }
+            }
+        }
+
+        // 3. Closest analytic point light near the ray before any entity/prop/world hit.
+        for l in &self.modes.lights.lights {
+            if let Some(t) = ray_aabb_hit(eye, fwd, l.light.pos, 3.0, best_t) {
+                best_t = t;
+                picked = Some(belt::Item::Light(crate::lights::LightPlaceKind::Analytic));
+            }
+        }
+
+        // 4. Stamped structure or voxel lamp containing the aimed world voxel.
+        if picked.is_none()
+            && let Some(hit) = world_hit
+        {
+            let v = hit.voxel.0;
+            for staged in self.staged_structures.iter().rev() {
+                let s = staged.scene.size();
+                let size = if staged.quarters % 2 == 1 {
+                    [s[1], s[0], s[2]]
+                } else {
+                    s
+                };
+                let lo = [0, 1, 2].map(|k| staged.offset[k] + staged.scene.bounds.0[k]);
+                let inside = (0..3).all(|k| v[k] >= lo[k] && v[k] < lo[k] + size[k] as i32);
+                if inside
+                    && let Some(j) = self
+                        .modes
+                        .structures
+                        .entries
+                        .iter()
+                        .position(|e| e.name == staged.name)
+                {
+                    picked = Some(belt::Item::Structure(j));
+                    break;
+                }
+            }
+            if picked.is_none() {
+                for (label, corner) in self.modes.stamped_structures.iter().rev() {
+                    if label.starts_with("voxel lamp") {
+                        let inside = (0..3).all(|k| v[k] >= corner[k] && v[k] < corner[k] + 3);
+                        if inside {
+                            picked =
+                                Some(belt::Item::Light(crate::lights::LightPlaceKind::VoxelLamp));
+                            break;
+                        }
+                    } else if let Some(j) = self
+                        .modes
+                        .structures
+                        .entries
+                        .iter()
+                        .position(|e| e.name == *label)
+                        && let Some(size) =
+                            self.modes.structures.entries[j].size(self.modes.structure_scale, 0)
+                    {
+                        let inside =
+                            (0..3).all(|k| v[k] >= corner[k] && v[k] < corner[k] + size[k] as i32);
+                        if inside {
+                            picked = Some(belt::Item::Structure(j));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        let Some(item) = picked else {
+            self.say("eyedropper: nothing to pick");
+            return None;
+        };
+        self.modes.light_place = None;
+        self.fill_belt();
+        let now = ms_since(self.start);
+        let belt = &mut self.modes.walkers.belt;
+        let slot = match belt.slot_of(item) {
+            Some(s) => s,
+            None => {
+                let s = belt.selected;
+                belt.assign(s, item);
+                s
+            }
+        };
+        belt.select(slot, now);
+        self.belt_selected();
+        let name = self.item_name(item);
+        self.say(format!("picked {name} (slot {})", slot + 1));
+        Some(item)
+    }
+
+    /// Placement mode's click: places the armed belt item (entity, structure, light, or prop)
+    /// and keeps placement mode active for rapid repeated placement.
     pub(super) fn place_ghost(&mut self) {
         self.bump_state_gen();
         self.sync_ghost();
+        if let Some(kind) = self.active_light_place() {
+            return self.place_light_wall(kind);
+        }
+        if let Some(prop_idx) = self.modes.walkers.belt.prop() {
+            return self.drop_prop_kind(prop_idx);
+        }
         if let Some(j) = self.modes.walkers.belt.structure() {
             return self.place_structure(j);
         }
@@ -826,4 +1047,38 @@ impl Run {
         self.say(words);
         self.sync_ghost();
     }
+}
+
+/// Ray-vs-axis-aligned cube test centered at `center` with half-extent `half` within `[0, max_t]`.
+fn ray_aabb_hit(
+    origin: [f32; 3],
+    dir: [f32; 3],
+    center: [f32; 3],
+    half: f32,
+    max_t: f32,
+) -> Option<f32> {
+    let mut tmin = 0.0f32;
+    let mut tmax = max_t;
+    for k in 0..3 {
+        let lo = center[k] - half;
+        let hi = center[k] + half;
+        if dir[k].abs() < 1e-6 {
+            if origin[k] < lo || origin[k] > hi {
+                return None;
+            }
+        } else {
+            let inv = 1.0 / dir[k];
+            let mut t0 = (lo - origin[k]) * inv;
+            let mut t1 = (hi - origin[k]) * inv;
+            if t0 > t1 {
+                std::mem::swap(&mut t0, &mut t1);
+            }
+            tmin = tmin.max(t0);
+            tmax = tmax.min(t1);
+            if tmin > tmax {
+                return None;
+            }
+        }
+    }
+    (tmax >= 0.0 && tmin <= max_t).then_some(tmin)
 }

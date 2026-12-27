@@ -8,8 +8,10 @@ use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
-use winit::window::{CursorGrabMode, Window, WindowId};
+use winit::window::{Window, WindowId};
 
+use crate::cursor::grab;
+pub use crate::cursor::{Cursor, CursorState};
 use crate::input::Input;
 pub use crate::pacing::Pacing;
 
@@ -37,18 +39,6 @@ pub enum Flow {
     Continue,
     /// Leave the event loop after this frame.
     Exit,
-}
-
-/// How the shell holds the pointer, asked of the app before every frame ([`App::cursor`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Cursor {
-    /// As [`ShellConfig::lock_cursor`] says: hidden and locked for mouse look when it is set,
-    /// free otherwise.
-    #[default]
-    Grabbed,
-    /// Shown and free, for a pointer over the app's own interface; the shell keeps raw mouse
-    /// motion out of [`Input`] while it is.
-    Free,
 }
 
 /// The user side of the shell.
@@ -124,46 +114,6 @@ pub trait App {
     /// The default returns `None`.
     fn idle_redraw_interval(&self) -> Option<Duration> {
         None
-    }
-}
-
-/// Tracks the cursor hold applied to the window so `Shell` honours [`App::cursor`] at window
-/// creation and immediately after every [`App::window_event`] transition instead of waiting for
-/// the next redraw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CursorState {
-    lock_cursor: bool,
-    applied: Cursor,
-}
-
-impl CursorState {
-    /// Initializes cursor state at window creation from `lock_cursor` and `app.cursor()`.
-    /// Returns `Some(Cursor::Grabbed)` only when both `lock_cursor` is true and `app.cursor()`
-    /// requests [`Cursor::Grabbed`]; an app starting with [`Cursor::Free`] stays unlocked.
-    pub fn initial<A: App + ?Sized>(lock_cursor: bool, app: &A) -> (Self, Option<Cursor>) {
-        let want = app.cursor();
-        let state = Self {
-            lock_cursor,
-            applied: want,
-        };
-        let apply = (lock_cursor && want == Cursor::Grabbed).then_some(Cursor::Grabbed);
-        (state, apply)
-    }
-
-    /// The last cursor mode reported by the app.
-    pub fn current(&self) -> Cursor {
-        self.applied
-    }
-
-    /// Reconciles the applied cursor mode with `app.cursor()` immediately after a window event
-    /// or before a frame. Returns `Some(new_cursor)` when the OS window grab must change.
-    pub fn sync<A: App + ?Sized>(&mut self, app: &A) -> Option<Cursor> {
-        let want = app.cursor();
-        if want == self.applied {
-            return None;
-        }
-        self.applied = want;
-        self.lock_cursor.then_some(want)
     }
 }
 
@@ -772,6 +722,8 @@ pub(crate) enum Raw {
     Key(crate::KeyCode, ElementState),
     Button(crate::MouseButton, ElementState),
     Scroll(f32),
+    CursorMoved([f32; 2]),
+    CursorLeft,
 }
 
 impl Raw {
@@ -787,18 +739,24 @@ impl Raw {
                 MouseScrollDelta::LineDelta(_, y) => *y,
                 MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
             })),
+            WindowEvent::CursorMoved { position, .. } => {
+                Some(Self::CursorMoved([position.x as f32, position.y as f32]))
+            }
+            WindowEvent::CursorLeft { .. } => Some(Self::CursorLeft),
             _ => None,
         }
     }
 }
 
 /// Feeds `raw` into `input` unless the app's [`App::window_event`] `consumed` it. Key and
-/// mouse-button releases always reach `input` even when `consumed` is `true`, so a held key or
-/// button never sticks if an overlay captures focus before release.
+/// mouse-button releases and cursor position updates always reach `input` even when `consumed`
+/// is `true`, so a held key or button never sticks and pointer coordinates stay current.
 pub(crate) fn deliver(input: &mut Input, raw: Raw, consumed: bool) {
     match raw {
         Raw::Key(code, ElementState::Released) => input.key_up(code),
         Raw::Button(button, ElementState::Released) => input.button_up(button),
+        Raw::CursorMoved(pos) => input.set_cursor_pos(Some(pos)),
+        Raw::CursorLeft => input.set_cursor_pos(None),
         _ if consumed => {}
         Raw::Key(code, ElementState::Pressed) => input.key_down(code),
         Raw::Button(button, ElementState::Pressed) => input.button_down(button),
@@ -812,20 +770,6 @@ pub(crate) fn deliver(input: &mut Input, raw: Raw, consumed: bool) {
 )]
 fn now() -> Instant {
     Instant::now()
-}
-
-/// Locks and hides the cursor for mouse look (`Grabbed`), or frees and shows it (`Free`).
-fn grab(window: &Window, cursor: Cursor) {
-    let grabbed = match cursor {
-        Cursor::Grabbed => window
-            .set_cursor_grab(CursorGrabMode::Locked)
-            .or_else(|_| window.set_cursor_grab(CursorGrabMode::Confined)),
-        Cursor::Free => window.set_cursor_grab(CursorGrabMode::None),
-    };
-    if let Err(e) = grabbed {
-        log::warn!("cursor grab refused: {e}");
-    }
-    window.set_cursor_visible(cursor == Cursor::Free);
 }
 
 /// Milliseconds from `t` to now.

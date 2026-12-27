@@ -5,6 +5,7 @@
 //! tree's groups and the open group's entries, or while the search holds a word every group's
 //! matches ([`Model::shown`]). Everything it names comes from the lines.
 
+pub mod belt;
 pub mod bottom;
 pub mod import;
 pub mod log;
@@ -72,6 +73,8 @@ pub struct Model {
     pub profiler: profiler::ProfilerUi,
     /// The bottom panels' state: the open tab, the console's input, the glance's place.
     pub bottom: bottom::Bottom,
+    /// Persistent 9-slot visual creative belt state synced from `belt` replies (Plan 0198 Phase 4).
+    pub belt: belt::BeltState,
     /// Whether `hello` and `files` have completed against a live run.
     hello_done: bool,
     panel_cache: PanelCache,
@@ -116,6 +119,7 @@ impl Model {
     pub fn ask(&mut self, line: &str, link: &mut dyn Link) -> Vec<String> {
         let replies = link.send(line);
         self.tree.begin(line);
+        self.belt.begin(line);
         for r in &replies {
             let l = parse(r);
             match &l {
@@ -126,6 +130,7 @@ impl Model {
                 _ => {}
             }
             self.tree.take(&l);
+            self.belt.take(&l);
             self.readings.take(&l);
         }
         replies
@@ -159,6 +164,7 @@ impl Model {
             return false;
         }
         self.ask("scene", link);
+        self.ask("belt", link);
         true
     }
 

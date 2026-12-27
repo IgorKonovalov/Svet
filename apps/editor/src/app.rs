@@ -88,6 +88,11 @@ pub struct Editor<A> {
     scale_factor: f32,
     /// Latest pointer position in logical points (updated immediately on `CursorMoved`).
     pointer_pos: Option<egui::Pos2>,
+    /// Current `egui` clock in seconds, used for quick-`MMB` (`< 180 ms`) eyedropper detection.
+    ui_time: f64,
+    /// `(press_time_s, press_pos_pt)` recorded on bare-viewport `MMB` press to distinguish quick
+    /// eyedropper clicks (`< 180 ms`, `< 4 px`) from hold-`MMB` camera pan (Plan 0198 Phase 4).
+    mmb_down: Option<(f64, egui::Pos2)>,
     /// Last `InspectApp::state_generation` synchronized into `chrome.model.tree`/`scene`.
     last_state_gen: Option<u64>,
     /// Whether the `Readings` tab was open on the previous frame (polls immediately on open).
@@ -172,6 +177,8 @@ impl<A: InspectApp> Editor<A> {
             contour_tex: None,
             scale_factor: 1.0,
             pointer_pos: None,
+            ui_time: 0.0,
+            mmb_down: None,
             last_state_gen: None,
             readings_was_open: false,
             run_size: [0, 0],
@@ -258,6 +265,44 @@ impl<A: InspectApp> Editor<A> {
     /// Interactive viewport pill rects painted on the last frame (in logical points).
     pub fn pill_rects(&self) -> &[egui::Rect] {
         &self.chrome.pill_rects
+    }
+
+    /// Persistent 9-slot belt bar rect painted on the last frame, if visible.
+    pub fn belt_rect(&self) -> Option<egui::Rect> {
+        self.chrome.belt_rect
+    }
+
+    /// Painted rect of 1-based belt slot `1..=9` on the last frame, if visible.
+    pub fn belt_slot_rect(&self, slot: u32) -> Option<egui::Rect> {
+        let idx = slot.checked_sub(1)? as usize;
+        self.chrome
+            .model
+            .belt
+            .slot_rects
+            .get(idx)
+            .copied()
+            .flatten()
+    }
+
+    /// Number of belt icon `egui` texture uploads performed across the session (`0` on steady
+    /// frames once ready tiles are cached).
+    pub fn belt_icon_uploads(&self) -> u64 {
+        self.chrome.belt_icons.uploads()
+    }
+
+    /// Current belt state synced from `svet-inspect` `belt` replies.
+    pub fn belt_state(&self) -> &crate::ui::belt::BeltState {
+        &self.chrome.model.belt
+    }
+
+    /// Mutable belt state (for CPU drag-and-drop tests).
+    pub fn belt_state_mut(&mut self) -> &mut crate::ui::belt::BeltState {
+        &mut self.chrome.model.belt
+    }
+
+    /// Sets the simulated UI clock in seconds (for deterministic quick-`MMB` CPU tests).
+    pub fn set_ui_time(&mut self, time_s: f64) {
+        self.ui_time = time_s;
     }
 
     /// Top-right timing pill rect painted on the last frame, if visible (in logical points).
@@ -556,6 +601,12 @@ impl<A: InspectApp> Editor<A> {
                 .first()
                 .map_or(String::new(), |r| r.replace('\t', " "))
         );
+        let state_gen = link.app.state_generation();
+        if self.last_state_gen != Some(state_gen)
+            && self.chrome.model.refresh_tree_and_scene(&mut link)
+        {
+            self.last_state_gen = Some(link.app.state_generation());
+        }
         replies
     }
 
@@ -600,9 +651,17 @@ impl<A: InspectApp> Editor<A> {
         surface_size: [u32; 2],
         dt: f32,
     ) -> (egui::FullOutput, Vec<String>, bool, bool) {
+        if let Some(t) = raw.time {
+            self.ui_time = t;
+        } else {
+            self.ui_time += f64::from(dt.max(0.0));
+        }
         self.poll_profiler();
         self.poll_timing_hud();
         let ctx = self.ctx.clone();
+        self.chrome
+            .belt_icons
+            .sync(&ctx, &self.chrome.model.belt, |id| self.app.tile_rgba(id));
         let mut send = Vec::new();
         let mut overlay_changed = false;
         let c = &mut self.chrome;

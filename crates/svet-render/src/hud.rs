@@ -24,7 +24,7 @@ pub const GRID_COLS: u32 = 256;
 /// The most rows of cells the overlay holds.
 pub(crate) const GRID_ROWS: u32 = 128;
 /// Bytes of the cell buffer: one `u32` per cell at the cap (128 KiB).
-pub(crate) const CELL_BYTES: u64 = (GRID_COLS * GRID_ROWS * 4) as u64;
+pub const CELL_BYTES: u64 = (GRID_COLS * GRID_ROWS * 4) as u64;
 /// The most samples the strip holds.
 pub(crate) const MAX_SAMPLES: usize = 256;
 /// The strip's height in glyph pixels: `64 scale` target pixels.
@@ -37,36 +37,125 @@ pub(crate) const LINE_MS: f32 = 1000.0 / 60.0;
 pub(crate) const GUIDE_MS: f32 = 2000.0 / 60.0;
 /// `Params::line_px` and `guide_px` for no line, `pick` for no picked sample.
 const NO_LINE: u32 = u32::MAX;
-/// The backdrop bit of a cell word (bits 0..8 the byte, 8..16 the colour).
+/// Foreground / border colour shift and mask in a cell word (bits 8..12).
+pub(crate) const COLOR_SHIFT: u32 = 8;
+pub(crate) const COLOR_MASK: u32 = 0x0f00;
+/// Card fill style shift and mask in a cell word (bits 12..16).
+pub(crate) const FILL_SHIFT: u32 = 12;
+pub(crate) const FILL_MASK: u32 = 0xf000;
+/// The backdrop bit of a cell word (bit 16).
 pub(crate) const BACKDROP_BIT: u32 = 1 << 16;
 /// The backdrop's opacity: a backdrop pixel is `mix(target, black, BACKDROP_ALPHA)`.
 pub const BACKDROP_ALPHA: f32 = 0.7;
-/// A cell word's tile bit; the tile's index from `TILE_INDEX_SHIFT` (5 bits) and the cell's
-/// place in its block from `TILE_POS_SHIFT` (4 bits, `dy * 4 + dx`): bits 17..26.
+/// A cell word's tile bit (bit 17); the tile's index from `TILE_INDEX_SHIFT` (6 bits,
+/// `0..64`) and the cell's place in its 4 x 4 block from `TILE_POS_SHIFT` (4 bits,
+/// `dy * 4 + dx`): bits 17..28.
 pub const TILE_BIT: u32 = 1 << 17;
 pub(crate) const TILE_INDEX_SHIFT: u32 = 18;
-pub(crate) const TILE_POS_SHIFT: u32 = 23;
+pub(crate) const TILE_POS_SHIFT: u32 = 24;
+/// Mask covering `TILE_BIT`, tile index and sub-cell position (bits 17..28).
+const TILE_MASK: u32 = 0x0ffe_0000;
+/// Shift of the 4-bit pixel border mask in a cell word (bits 28..32).
+pub(crate) const BORDER_SHIFT: u32 = 28;
+/// Crisp 1-glyph-pixel top border of a cell.
+pub const BORDER_TOP: u8 = 1 << 0;
+/// Crisp 1-glyph-pixel right border of a cell.
+pub const BORDER_RIGHT: u8 = 1 << 1;
+/// Crisp 1-glyph-pixel bottom border of a cell.
+pub const BORDER_BOTTOM: u8 = 1 << 2;
+/// Crisp 1-glyph-pixel left border of a cell.
+pub const BORDER_LEFT: u8 = 1 << 3;
+/// All four edges of a cell border.
+pub const BORDER_ALL: u8 = BORDER_TOP | BORDER_RIGHT | BORDER_BOTTOM | BORDER_LEFT;
 /// A tile's side in pixels.
 pub const TILE_PX: u32 = 64;
 /// A tile's side in cells.
 pub(crate) const TILE_CELLS: u32 = 4;
-/// The tiles the atlas holds: 32 of 64 x 64 RGBA8, 512 KiB.
-pub const MAX_TILES: u32 = 32;
+/// The tiles the atlas holds: 64 of 64 x 64 RGBA8, 1,024 KiB (Plan 0198 Phase 1).
+pub const MAX_TILES: u32 = 64;
 /// Bytes of the tile atlas.
-pub(crate) const ATLAS_BYTES: u64 = (MAX_TILES * TILE_PX * TILE_PX * 4) as u64;
+pub const ATLAS_BYTES: u64 = (MAX_TILES * TILE_PX * TILE_PX * 4) as u64;
 
-/// The colour of a row of text.
+/// Semantic foreground and border colour of a HUD cell (4-bit palette index, ADR-0140).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HudColor {
     #[default]
     /// White text.
     White = 0,
-    /// Yellow text.
-    Yellow = 1,
-    /// Red text.
+    /// Amber / yellow accent (active world placement, warnings, highlights).
+    Amber = 1,
+    /// Red accent (refusal / invalid placement / errors).
     Red = 2,
-    /// A row that is shown but does not act, such as an unavailable entry.
+    /// Muted grey (unavailable entries, hints).
     Gray = 3,
+    /// Cyan accent (palette open / belt drop targets / active switches).
+    Cyan = 4,
+    /// Green accent (valid / enabled pill).
+    Green = 5,
+    /// Cool slate (neutral card borders / chrome).
+    Slate = 6,
+}
+
+impl HudColor {
+    /// Legacy alias for [`HudColor::Amber`] kept for existing callers and tests.
+    #[allow(
+        non_upper_case_globals,
+        reason = "compatibility alias for HudColor::Amber"
+    )]
+    pub const Yellow: Self = Self::Amber;
+}
+
+/// Semantic card backdrop / fill tint style carried in cell bits 12..16 (ADR-0140).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HudFill {
+    #[default]
+    /// No semantic fill (falls back to `BACKDROP_BIT` or transparent).
+    None = 0,
+    /// Deep charcoal card fill.
+    Card = 1,
+    /// Warm amber-tinted active card / action pill fill.
+    Amber = 2,
+    /// Cool cyan-tinted palette drop-target / active-tab fill.
+    Cyan = 3,
+    /// Dark crimson refusal fill.
+    Red = 4,
+    /// Dark emerald enabled-pill fill.
+    Green = 5,
+    /// Muted slate header / holstered pill fill.
+    Slate = 6,
+    /// Translucent dark panel / drawer surface.
+    Panel = 7,
+}
+
+/// A rectangular pixel-bordered frame laid around a box of cells (ADR-0140).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HudBorder {
+    /// Outer cell bounds of the framed box.
+    pub box_: HudBox,
+    /// Colour of the border pixels.
+    pub color: HudColor,
+    /// Which outer sides of `box_` draw a border (`BORDER_TOP | RIGHT | BOTTOM | LEFT`).
+    pub edges: u8,
+}
+
+impl HudBorder {
+    /// Full 4-sided pixel border around `box_` in `color`.
+    pub const fn frame(box_: HudBox, color: HudColor) -> Self {
+        Self {
+            box_,
+            color,
+            edges: BORDER_ALL,
+        }
+    }
+}
+
+/// Pixel-positioned floating atlas tile drawn above the cell grid (e.g. a dragged card icon).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DragSprite {
+    /// Atlas tile index (`0..MAX_TILES`).
+    pub tile: u32,
+    /// Top-left target pixel coordinate of the `32 * scale` sprite.
+    pub origin_px: [u32; 2],
 }
 
 /// A box of cells, `cols` x `rows` from cell (`col`, `row`), whose cells carry the dim
@@ -104,12 +193,16 @@ pub struct HudTile {
 }
 
 /// What [`HudOverlay::set_lines_painted`] lays over the written rows: the backdrop's boxes
-/// (a panel's and a bar's apart, say), the spans (each box's cells take its colour, later
-/// spans over earlier ones) and the tiles.
+/// (a panel's and a bar's apart, say), semantic card fills, pixel borders, the spans (each
+/// box's cells take its colour, later spans over earlier ones) and the tiles.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct HudPaint<'a> {
     /// The boxes whose cells carry the dim backdrop.
     pub backdrops: &'a [HudBox],
+    /// Each box's cells take its semantic card fill (later fills over earlier ones).
+    pub fills: &'a [(HudBox, HudFill)],
+    /// Pixel-bordered rectangular frames drawn along box perimeters.
+    pub borders: &'a [HudBorder],
     /// Each box's cells take its colour, later spans over earlier ones.
     pub spans: &'a [(HudBox, HudColor)],
     /// The atlas tiles shown.
@@ -122,12 +215,24 @@ impl HudPaint<'_> {
         let spans = self.spans.iter().map(|(b, _)| b.row.saturating_add(b.rows));
         let tiles = self.tiles.iter().map(|t| t.row.saturating_add(TILE_CELLS));
         let backdrop = self.backdrops.iter().map(|b| b.row.saturating_add(b.rows));
-        spans.chain(tiles).chain(backdrop).max().unwrap_or(0)
+        let fills = self.fills.iter().map(|(b, _)| b.row.saturating_add(b.rows));
+        let borders = self
+            .borders
+            .iter()
+            .map(|b| b.box_.row.saturating_add(b.box_.rows));
+        spans
+            .chain(tiles)
+            .chain(backdrop)
+            .chain(fills)
+            .chain(borders)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Lays the paint over `cells` (rows of [`GRID_COLS`] words): the backdrop bit in the
-    /// backdrop's boxes, each span's colour in its box (the byte and the other bits kept), each
-    /// tile's bits in its block. What falls outside `cells` is dropped.
+    /// backdrop's boxes, each fill's tint, each border's perimeter mask and colour, each
+    /// span's colour in its box (the byte and the other bits kept), and each tile's bits in
+    /// its block. What falls outside `cells` is dropped.
     pub fn apply(&self, cells: &mut [u32]) {
         let rows = (cells.len() / GRID_COLS as usize) as u32;
         let mut each = |b: &HudBox, f: &mut dyn FnMut(&mut u32, u32, u32)| {
@@ -144,9 +249,40 @@ impl HudPaint<'_> {
         for b in self.backdrops {
             each(b, &mut |c, _, _| *c |= BACKDROP_BIT);
         }
+        for (b, fill) in self.fills {
+            let bits = (*fill as u32) << FILL_SHIFT;
+            each(b, &mut |c, _, _| *c = (*c & !FILL_MASK) | bits);
+        }
+        for border in self.borders {
+            let b = &border.box_;
+            if b.cols == 0 || b.rows == 0 || border.edges == 0 {
+                continue;
+            }
+            let max_dx = b.cols - 1;
+            let max_dy = b.rows - 1;
+            let color_bits = (border.color as u32) << COLOR_SHIFT;
+            each(b, &mut |c, dx, dy| {
+                let mut mask = 0u8;
+                if dy == 0 && (border.edges & BORDER_TOP) != 0 {
+                    mask |= BORDER_TOP;
+                }
+                if dx == max_dx && (border.edges & BORDER_RIGHT) != 0 {
+                    mask |= BORDER_RIGHT;
+                }
+                if dy == max_dy && (border.edges & BORDER_BOTTOM) != 0 {
+                    mask |= BORDER_BOTTOM;
+                }
+                if dx == 0 && (border.edges & BORDER_LEFT) != 0 {
+                    mask |= BORDER_LEFT;
+                }
+                if mask != 0 {
+                    *c = (*c & !COLOR_MASK) | color_bits | (u32::from(mask) << BORDER_SHIFT);
+                }
+            });
+        }
         for (b, color) in self.spans {
-            let code = (*color as u32) << 8;
-            each(b, &mut |c, _, _| *c = (*c & !0xff00) | code);
+            let code = (*color as u32) << COLOR_SHIFT;
+            each(b, &mut |c, _, _| *c = (*c & !COLOR_MASK) | code);
         }
         for t in self.tiles.iter().filter(|t| t.index < MAX_TILES) {
             let b = HudBox {
@@ -157,7 +293,10 @@ impl HudPaint<'_> {
             };
             let index = t.index << TILE_INDEX_SHIFT;
             each(&b, &mut |c, dx, dy| {
-                *c |= TILE_BIT | index | (dy * TILE_CELLS + dx) << TILE_POS_SHIFT;
+                *c = (*c & !TILE_MASK)
+                    | TILE_BIT
+                    | index
+                    | ((dy * TILE_CELLS + dx) << TILE_POS_SHIFT);
             });
         }
     }
@@ -174,6 +313,9 @@ pub(crate) struct Params {
     pub(crate) guide_px: u32,
     pub(crate) pick: u32,
     pub(crate) origin: [u32; 2],
+    pub(crate) drag_tile: u32,
+    pub(crate) drag_pad: u32,
+    pub(crate) drag_origin: [u32; 2],
 }
 
 /// The overlay's GPU state: its pipeline, the cell grid and the strip's samples, written by
@@ -199,6 +341,8 @@ pub struct HudOverlay {
     pick: u32,
     /// The target pixel the grid's first cell starts at ([`HudOverlay::set_origin`]).
     origin: [u32; 2],
+    /// Optional floating dragged atlas tile ([`HudOverlay::set_drag_sprite`]).
+    drag_sprite: Option<DragSprite>,
     /// Rows of cells the last `set_text` wrote; the next one clears any it does not reuse.
     rows: u32,
     /// The CPU copy of the rows being written, reused between calls.
@@ -285,6 +429,9 @@ impl HudOverlay {
             guide_px: NO_LINE,
             pick: NO_LINE,
             origin: [0, 0],
+            drag_tile: NO_LINE,
+            drag_pad: 0,
+            drag_origin: [0, 0],
         };
         let params = buffer(
             "hud params",
@@ -355,6 +502,7 @@ impl HudOverlay {
             ceiling_ms: 0.0,
             pick: NO_LINE,
             origin: [0, 0],
+            drag_sprite: None,
             rows: 0,
             staging: Vec::new(),
             last_cells: Vec::with_capacity((GRID_COLS * GRID_ROWS) as usize),
@@ -408,10 +556,26 @@ impl HudOverlay {
         self.write_params_if_changed();
     }
 
-    /// The uniform block for the current scale, sample count, ceiling and pick.
+    /// Sets or clears the pixel-smooth floating dragged atlas tile drawn above the cell grid.
+    /// An index at or past [`MAX_TILES`] clears the sprite. Writes the uniform block only when
+    /// changed.
+    pub fn set_drag_sprite(&mut self, sprite: Option<DragSprite>) {
+        let next = sprite.filter(|s| s.tile < MAX_TILES);
+        if self.drag_sprite == next {
+            return;
+        }
+        self.drag_sprite = next;
+        self.write_params_if_changed();
+    }
+
+    /// The uniform block for the current scale, sample count, ceiling, pick and drag sprite.
     fn params(&self) -> Params {
         let shown = self.sample_count > 0;
         let strip_px = STRIP_PX * self.scale;
+        let (drag_tile, drag_origin) = match self.drag_sprite {
+            Some(s) => (s.tile, s.origin_px),
+            None => (NO_LINE, [0, 0]),
+        };
         Params {
             scale: self.scale,
             sample_count: self.sample_count,
@@ -427,6 +591,9 @@ impl HudOverlay {
             },
             pick: self.pick,
             origin: self.origin,
+            drag_tile,
+            drag_pad: 0,
+            drag_origin,
         }
     }
 
@@ -678,9 +845,10 @@ mod tests {
             backdrops: &[row(1, 0, 6)],
             spans: &spans,
             tiles: &tiles,
+            ..Default::default()
         }
         .apply(&mut cells);
-        let color = |w: u32| (w >> 8) & 0xff;
+        let color = |w: u32| (w >> COLOR_SHIFT) & 0x0f;
         let second = &cells[GRID_COLS as usize..];
         let yellow: Vec<usize> = (0..GRID_COLS as usize)
             .filter(|&i| color(second[i]) == HudColor::Yellow as u32)

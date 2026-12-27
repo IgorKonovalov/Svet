@@ -94,6 +94,8 @@ pub enum OverlayKey {
     LightWall(u16),
     /// Semi-transparent red voxel sphere silhouette for carving.
     CarveSphere(i32),
+    /// Translucent rigid-body prop preview (`0 = crate`, `1 = boulder`, Plan 0198 Phase 1).
+    Prop(usize),
 }
 
 /// Secondary translucent 3D preview ghost (entity wireframe box, light wall preview, or red carve

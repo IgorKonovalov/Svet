@@ -2594,3 +2594,26 @@ Without that external preemption, every cell meets `<= 16.6 ms`: `shore Floor` *
 p50 **`15.86 ms <= 16.6 ms`** even with preemption). `gpu:liquid` holds **`2.07–2.08 ms`** Floor
 `CoarseTrace` / **`2.35–2.36 ms`** Rich `FullTrace` on `~70 %` ocean-covered `shore` (`+0.28 ms`
 `FullTrace` delta) and **`1.21 / 1.34 ms`** on `overlook`.
+
+## Unified creative belt, asset palette and chrome ([Plan 0198](../plans/done/0198-unified-creative-belt-asset-palette-and-chrome.md), [ADR-0140](../adrs/0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md), 2026-12-26)
+
+2-pair interleaved RTX 3080 Laptop ABBA (`fly-a1`, `ed-b1`, `ed-b2`, `fly-a2`; ROG Zephyrus G15
+GA503QS, AMD Ryzen 9 5900HS **uncapped** `3546–4002 MHz`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB
+at P0 `1740–1755 MHz`, Vulkan, commit `0c6a9385`, release `--features profiler`, `--headless --adapter NVIDIA
+--profile floor --source ruins --shot lake --render 1920x1080 --frames 180 --profiler-dump` +
+30-frame P0 warmup, exclusive perf lock, 1-min load `14.47–17.36`, loaded: indicative;
+[`docs/plans/logs/0198.md`](../plans/logs/0198.md)):
+
+| cell | binary | `gpu:hud` / `egui GPU` p50 (ms) | `egui` p99 (ms) | `march GPU` p50 (ms) | `frame CPU` p50 (ms) | `wall` p50 (ms) | `egui` CPU (`run_dyn`+`tessellate`) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `fly-a1` | `flythrough --hud` | **0.0512** (met `< 0.10`) | — | 9.767 | 4.457 | 15.502 | — |
+| `ed-b1` | `svet-editor` | **0.042** (met `< 0.30`) | 0.052 | 9.274 | 4.696 (`+0.239`) | 15.834 | 0.781 ms |
+| `ed-b2` | `svet-editor` | **0.042** (met `< 0.30`) | 0.053 | 9.222 | 4.607 (`+0.061`) | 15.626 | 0.748 ms |
+| `fly-a2` | `flythrough --hud` | **0.0512** (met `< 0.10`) | — | 9.872 | 4.546 | 15.509 | — |
+
+`flythrough`'s `HudOverlay` (`64`-tile `1 MiB` atlas, 4-bit pixel card borders, semantic fills,
+floating `DragSprite`) holds **`0.0512 ms`** GPU p50 (`< 0.10 ms` met, `0` steady-frame heap
+allocations after frame 1 and `0` `queue.write_buffer` writes on unchanged frames); `svet-editor`'s
+persistent 9-slot thumbnail belt holds **`0.042 ms`** `egui` GPU p50 (`< +0.3 ms` met),
+`+0.061..+0.239 ms` `frame CPU` delta (`0.748–0.781 ms` egui CPU scopes, within `+0.3–1.0 ms`),
+and `0` duplicate steady-frame icon uploads.

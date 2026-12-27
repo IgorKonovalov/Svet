@@ -121,6 +121,7 @@ impl SettingsRun {
             still_frames: 0,
             state_gen: 1,
             embedded: false,
+            last_size: [1280, 720],
         };
         Self { run }
     }

@@ -6,12 +6,13 @@
 //! the whole window. What the menus and the toolbar hold comes from
 //! `flythrough::inspect::roles` and the tree, so this source names no entry.
 
-use crate::line::{EntryRow, Kind};
+use crate::line::Kind;
+use crate::ui::belt::{BeltIconCache, draw_belt_and_controls};
 use crate::ui::bottom::Tab;
 use crate::ui::import::{ImportModal, import_command, is_vox_path};
 use crate::ui::overlay::{OVERLAY_BAR_HEIGHT, OverlayState, ViewportTextures};
 use crate::ui::timing_hud::TimingHudUi;
-use crate::ui::{ActivePlacement, Model, settings};
+use crate::ui::{Model, settings};
 use std::path::{Path, PathBuf};
 use svet_runtime::inspect::{Glance, Roles, VERSION};
 
@@ -148,6 +149,10 @@ pub struct Chrome {
     pub hovered_file: Option<PathBuf>,
     /// Active contextual bottom placement bar rect painted this frame, if placement is active.
     pub placement_bar_rect: Option<egui::Rect>,
+    /// Persistent 9-slot visual thumbnail belt rect painted this frame, if host exposes a belt.
+    pub belt_rect: Option<egui::Rect>,
+    /// Cached `64x64` RGBA8 icon textures for the 9-slot belt (`0` duplicate steady-frame uploads).
+    pub belt_icons: BeltIconCache,
 }
 
 /// Compact fixed-width right-aligned glance timing pill words: FPS, main-thread CPU, bake step
@@ -280,6 +285,7 @@ impl Chrome {
         self.timing_hud_pill_rect = None;
         self.gizmo_rect = None;
         self.placement_bar_rect = None;
+        self.belt_rect = None;
         if !self.full {
             self.sides(ui, &mut send);
         }
@@ -312,9 +318,8 @@ impl Chrome {
                     }
                 }
                 if self.timing_hud.visible {
-                    let cards =
-                        self.timing_hud
-                            .draw(ui, r, self.placement_bar_rect, self.gizmo_rect);
+                    let bottom_bar = self.placement_bar_rect.or(self.belt_rect);
+                    let cards = self.timing_hud.draw(ui, r, bottom_bar, self.gizmo_rect);
                     self.pill_rects.extend(cards);
                 } else {
                     self.timing_hud.clear_painted();
@@ -485,90 +490,29 @@ impl Chrome {
             self.gizmo_rect = Some(egui::Rect::from_center_size(center, egui::vec2(68.0, 68.0)));
         }
 
-        // 5. Contextual viewport placement bar (only while a picker in `roles.placement` is
-        // active; replaces the always-on bottom belt pill, Plan 0170 Phase 3).
-        if let Some(active) = self.model.active_placement(&self.roles)
-            && r.height() > 64.0
-        {
-            self.draw_placement_bar(ui, r, &pill_frame, &active, send);
+        // 5. Persistent 9-slot visual thumbnail belt + contextual Amber placement controls strip
+        // directly above it (replaces legacy text-only `draw_placement_bar`, Plan 0198 Phase 4).
+        let active = self.model.active_placement(&self.roles);
+        let painted = draw_belt_and_controls(
+            ui,
+            r,
+            &pill_frame,
+            &mut self.model.belt,
+            &self.belt_icons,
+            active.as_ref(),
+            &self.model.tree.entries,
+            send,
+        );
+        if let Some(rect) = painted.belt_rect {
+            self.belt_rect = Some(rect);
+            self.pill_rects.push(rect);
+        }
+        if let Some(rect) = painted.placement_bar_rect {
+            self.placement_bar_rect = Some(rect);
+            self.pill_rects.push(rect);
         }
 
         overlay_changed
-    }
-
-    /// Draws the contextual bottom placement bar inside `r` purely from `roles.placement` and
-    /// `self.model.tree.entries` (ADR-0115 part 4, Plan 0170 Phase 3).
-    fn draw_placement_bar(
-        &mut self,
-        ui: &mut egui::Ui,
-        r: egui::Rect,
-        pill_frame: &egui::Frame,
-        active: &ActivePlacement,
-        send: &mut Vec<String>,
-    ) {
-        let bar_h = 28.0;
-        let bar_w = (r.width() - 24.0).clamp(160.0, 720.0);
-        let bar_rect = egui::Rect::from_min_size(
-            egui::pos2(r.center().x - bar_w * 0.5, r.max.y - bar_h - 6.0),
-            egui::vec2(bar_w, bar_h),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(bar_rect)
-                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-        );
-        let picker_idx = self
-            .model
-            .tree
-            .entries
-            .iter()
-            .position(|e| e.label == active.picker);
-        let control_indices: Vec<usize> = active
-            .controls
-            .iter()
-            .filter_map(|label| {
-                self.model
-                    .tree
-                    .entries
-                    .iter()
-                    .position(|e| e.label == *label)
-            })
-            .collect();
-        let entries = &self.model.tree.entries;
-        let inner = pill_frame.show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.x = 5.0;
-            ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
-            if control_indices.is_empty()
-                && let Some(picker) = picker_idx.and_then(|i| entries.get(i))
-            {
-                ui.strong(&picker.label);
-                ui.separator();
-                for choice in picker
-                    .choices
-                    .iter()
-                    .filter(|c| !c.eq_ignore_ascii_case("none"))
-                {
-                    let selected = choice == &active.value;
-                    if ui.selectable_label(selected, choice).clicked() && !selected {
-                        send.push(settings::set_choice(picker, choice));
-                    }
-                }
-            } else {
-                ui.strong(&active.value);
-                ui.separator();
-                for &idx in &control_indices {
-                    let e = &entries[idx];
-                    let enabled = e.needs.is_none();
-                    ui.add_enabled_ui(enabled, |ui| draw_placement_control(ui, e, send));
-                }
-            }
-            if ui.small_button("Exit (None)").clicked() {
-                send.push(format!("set\t{}\tnone", active.picker));
-            }
-        });
-        let rect = inner.response.rect;
-        self.placement_bar_rect = Some(rect);
-        self.pill_rects.push(rect);
     }
 
     /// Every panel but the scene.
@@ -793,56 +737,6 @@ impl Chrome {
                 });
             });
         self.keys = open;
-    }
-}
-
-/// Renders one control entry inside the contextual viewport placement bar, dispatched strictly
-/// by its protocol [`Kind`] and metadata so `svet-editor` names no host-specific entry.
-fn draw_placement_control(ui: &mut egui::Ui, e: &EntryRow, send: &mut Vec<String>) {
-    match e.kind {
-        Kind::Flip if !e.choices.is_empty() => {
-            let cur = settings::current_choice(e);
-            for choice in &e.choices {
-                let selected = choice == cur;
-                if ui.selectable_label(selected, choice).clicked() && !selected {
-                    send.push(settings::set_choice(e, choice));
-                }
-            }
-        }
-        Kind::Flip => {
-            let on = e.words.ends_with(" on");
-            if ui.selectable_label(on, &e.words).clicked() {
-                send.push(settings::press(e));
-            }
-        }
-        Kind::Number => {
-            let cur = settings::first_number(&e.words).map(|v| v.round() as i32);
-            if let Some((lo, hi)) = settings::range_of(&e.range) {
-                let (min, max) = (lo.round() as i32, hi.round() as i32);
-                if min <= max && max - min <= 8 {
-                    for n in min..=max {
-                        let selected = cur == Some(n);
-                        if ui.selectable_label(selected, format!("{n}x")).clicked() && !selected {
-                            send.push(settings::typed(e, &n.to_string()));
-                        }
-                    }
-                    return;
-                }
-            }
-            if ui.small_button(&e.words).clicked() {
-                send.push(settings::press(e));
-            }
-        }
-        Kind::Action => {
-            if ui.small_button(&e.words).clicked() {
-                send.push(settings::press(e));
-            }
-            if ui.small_button("90 deg").clicked() {
-                for _ in 0..4 {
-                    send.push(settings::press(e));
-                }
-            }
-        }
     }
 }
 
