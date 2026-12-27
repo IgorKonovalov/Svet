@@ -1,0 +1,268 @@
+//! Phase 1 verification of *"La Foret"* 13th-century oak trusses, vault extrados clearance
+//! and `60 m` `0.05 m` `CharacterController` walkability along the longitudinal attic catwalk
+//! (`Plan 0178 Phase 1`).
+
+use notre_dame::{
+    NotreDameSource,
+    carpentry::{
+        CATWALK_DECK_Z, CATWALK_DY_CENTER, LOWER_COLLAR_Z, PRIMARY_SPACING, ROOF_RIDGE_Z,
+        SECONDARY_SPACING, TRUSS_X0, UPPER_COLLAR_Z, WALL_PLATE_Z, nave_and_choir_trusses,
+        roof_slope_z,
+    },
+    centerline_y, materials,
+    plan::{APSE_CX, APSE_CY, CROSSING_MID_X, VAULT_CROWN_Z},
+    shot,
+};
+use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
+use svet_world::{
+    AIR, ChunkCoord, ChunkExtent, FIXED_ONE, Fixed3, World, WorldSource,
+    layout::{Chunk, brick_slot},
+};
+
+fn is_oak(src: &NotreDameSource, m: u16) -> bool {
+    m == src.rows.oak_beam || m == src.rows.oak_timber || m == src.rows.oak_plank
+}
+
+fn is_stone(src: &NotreDameSource, m: u16) -> bool {
+    m == src.rows.ashlar || m == src.rows.trim || m == src.rows.plinth
+}
+
+#[test]
+fn la_foret_truss_spacing_timbers_and_vault_extrados_clearance() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Primary trusses every `4.0-4.5 m` (`80-90` voxels, `85` = `4.25 m`) and secondary
+    // trusses every `~0.85 m` (`17` voxels exact) across the Nave and Choir.
+    assert!((80..=90).contains(&PRIMARY_SPACING));
+    assert_eq!(SECONDARY_SPACING, 17);
+    let trusses = nave_and_choir_trusses();
+    let primaries: Vec<_> = trusses.iter().filter(|t| t.primary).collect();
+    assert!(primaries.len() >= 18, "expected >= 18 primary trusses");
+
+    // Verify exact consecutive primary spacing inside the Nave (`x < 1276`):
+    let nave_primaries: Vec<i32> = primaries
+        .iter()
+        .filter(|t| t.x_center < 1276)
+        .map(|t| t.x_center)
+        .collect();
+    for pair in nave_primaries.windows(2) {
+        assert_eq!(pair[1] - pair[0], PRIMARY_SPACING);
+    }
+
+    // Verify secondary trusses sit every `17` voxels (`0.85 m`) between consecutive primaries:
+    let p0 = TRUSS_X0 + 2 * PRIMARY_SPACING; // x = 350 (Nave primary)
+    let p1 = p0 + PRIMARY_SPACING; // x = 435 (next Nave primary)
+    for k in 1..5 {
+        let sx = p0 + k * SECONDARY_SPACING;
+        let rafter_z = roof_slope_z(60) - 3;
+        assert_eq!(
+            src.material([sx, 60, rafter_z]),
+            rows.oak_timber,
+            "missing secondary rafter at x={sx}"
+        );
+        // Thickness along `x` of secondary rafter is `3` voxels (`15 cm`, in `2..=6` range):
+        let thick_x = (-4..=4)
+            .filter(|&dx| src.material([sx + dx, 60, rafter_z]) == rows.oak_timber)
+            .count();
+        assert!(
+            (2..=6).contains(&thick_x),
+            "secondary rafter x-thickness {thick_x} outside 2..=6 voxels"
+        );
+    }
+
+    // 2. Verify primary truss timber members (`2-6` voxels = `10-30 cm`) directly in `material()`:
+    // Tie-beam (`6` voxels tall x `6` voxels wide), king-post (`4 x 4`), principal rafters (`5`),
+    // collar beams, queen-posts, Saint-Andrew wind braces and wall plates.
+    let tie_h = (WALL_PLATE_Z..=690)
+        .filter(|&z| src.material([p0, -30, z]) == rows.oak_beam)
+        .count();
+    let tie_w = (-5..=5)
+        .filter(|&dx| src.material([p0 + dx, -30, 680]) == rows.oak_beam)
+        .count();
+    assert!((2..=6).contains(&tie_h), "tie-beam height {tie_h}");
+    assert!((2..=6).contains(&tie_w), "tie-beam width {tie_w}");
+
+    let king_w = (-5..=5)
+        .filter(|&dy| src.material([p0, dy, 720]) == rows.oak_beam)
+        .count();
+    assert!((2..=6).contains(&king_w), "king-post width {king_w}");
+    assert_eq!(src.material([p0, 16, LOWER_COLLAR_Z + 2]), rows.oak_beam);
+    assert_eq!(src.material([p0, 16, UPPER_COLLAR_Z + 1]), rows.oak_timber);
+    assert_eq!(src.material([p0, -64, 710]), rows.oak_beam); // queen-post
+    assert_eq!(src.material([p0, 122, WALL_PLATE_Z + 2]), rows.oak_beam); // wall plate
+
+    // Saint-Andrew wind brace crossing midpoint between `p0` and `p1` (`x = p0 + 42`, `z ~ 805`):
+    let brace_mid_x = (p0 + p1) / 2;
+    let saw_brace = (795..=816).any(|z| src.material([brace_mid_x, 0, z]) == rows.oak_timber);
+    assert!(saw_brace, "missing central Saint-Andrew wind brace");
+
+    // 3. Zero intersection between oak carpentry and stone vault extrados across Nave,
+    // Crossing, Transept arms, Bent Choir and Apse hemicycle (`max_stone_z < min_oak_z`).
+    let mut columns_checked = 0usize;
+    for x in (180..2120).step_by(17) {
+        let cy = centerline_y(x);
+        for dy in (-112..=112).step_by(14) {
+            let y = cy + dy;
+            let mut max_stone_z = None;
+            let mut min_oak_z = None;
+            for z in VAULT_CROWN_Z - 40..ROOF_RIDGE_Z {
+                let m = src.material([x, y, z]);
+                if is_stone(&src, m) {
+                    max_stone_z = Some(z);
+                } else if is_oak(&src, m) && min_oak_z.is_none() {
+                    min_oak_z = Some(z);
+                }
+            }
+            if let (Some(sz), Some(oz)) = (max_stone_z, min_oak_z) {
+                assert!(
+                    sz < oz,
+                    "oak carpentry (z={oz}) intersected stone vault extrados (z={sz}) at ({x}, {y})"
+                );
+                // Over the central nave vault crown (`|dy| < 112`), oak tie-beams clear `z = 675`:
+                assert!(
+                    oz >= WALL_PLATE_Z,
+                    "oak voxel below wall plate at ({x}, {y}, {oz})"
+                );
+            }
+            columns_checked += 1;
+        }
+    }
+    // Transept arms & Apse vault extrados clearance:
+    for y in (-480..=-160).step_by(17).chain((160..=480).step_by(17)) {
+        for ux in (-110..=110).step_by(22) {
+            let x = CROSSING_MID_X + ux;
+            let max_stone = (600..WALL_PLATE_Z + 8)
+                .filter(|&z| is_stone(&src, src.material([x, y, z])))
+                .max();
+            let min_oak = (600..ROOF_RIDGE_Z).find(|&z| is_oak(&src, src.material([x, y, z])));
+            if let (Some(sz), Some(oz)) = (max_stone, min_oak) {
+                assert!(
+                    sz < oz,
+                    "transept oak (z={oz}) intersected vault extrados (z={sz}) at ({x}, {y})"
+                );
+            }
+            columns_checked += 1;
+        }
+    }
+    // Apse king-post sits cleanly above Apse vault crown (`z = 675`):
+    assert!(is_stone(&src, src.material([APSE_CX, APSE_CY, 675])));
+    assert_eq!(src.material([APSE_CX, APSE_CY, 676]), AIR);
+    assert_eq!(src.material([APSE_CX, APSE_CY, 678]), rows.oak_beam);
+    assert!(columns_checked > 1800);
+
+    // 4. Soundness of `cathedral_z_bands_for_xy_box` on attic chunks (chunk == point eval):
+    let mut chunk = Chunk::uniform(AIR);
+    for coord in [
+        ChunkCoord([6, 0, 10]),  // Nave catwalk & tie-beams (`z = 640..704`)
+        ChunkCoord([6, 0, 12]),  // Nave rafters, collars & Saint-Andrew braces (`z = 768..832`)
+        ChunkCoord([22, 0, 11]), // Crossing carpentry (`z = 704..768`)
+        ChunkCoord([22, 4, 11]), // North Transept trusses
+        ChunkCoord([33, 0, 11]), // Apse radial half-trusses
+    ] {
+        src.chunk(coord, &mut chunk);
+        let base = coord.min_voxel().0;
+        for dz in (0..64).step_by(4) {
+            for dy in (0..64).step_by(4) {
+                for dx in (0..64).step_by(4) {
+                    let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                    let slot = brick_slot([dx / 8, dy / 8, dz / 8]);
+                    let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
+                    assert_eq!(
+                        chunk.brick(slot).get(vi),
+                        src.material(p),
+                        "attic chunk diverged from point eval at {p:?} in {coord:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // 5. `--shot forest` resolves and places the camera eye in open `AIR` above the oak catwalk.
+    let f = shot("forest").expect("forest shot exists");
+    assert_eq!(src.material(f.eye), AIR, "forest shot eye sits in solid");
+    assert_eq!(
+        src.material([f.eye[0], f.eye[1], CATWALK_DECK_Z - 1]),
+        rows.oak_plank,
+        "forest shot must stand over the oak inspection catwalk"
+    );
+}
+
+#[test]
+fn five_cm_body_walks_60m_along_la_foret_catwalk_from_west_nave_to_crossing() {
+    let src = NotreDameSource::standalone(1);
+    // Compact `198`-chunk attic corridor (`x in [192, 1600)`, `y in [-64, 128)`, `z in [640, 832)`)
+    // covering West Nave through the Crossing along the longitudinal inspection catwalk.
+    let world = World::generate(
+        ChunkExtent::new([3, -1, 10], [25, 2, 13]),
+        &src,
+        &materials(),
+    )
+    .with_voxel_size(0.05);
+
+    let ctrl = CharacterController::new(ControllerSettings::for_voxel_size(0.05));
+    let start_x = 240;
+    let end_x = 1480; // 1,240 voxels = 62.0 m > 60.0 m (West Nave to Crossing)
+    assert!(end_x - start_x >= 1200, "walk must span at least 60.0 m");
+
+    let start_foot = [
+        i64::from(start_x) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(CATWALK_DY_CENTER) * FIXED_ONE + FIXED_ONE / 2,
+        i64::from(CATWALK_DECK_Z) * FIXED_ONE,
+    ];
+    assert!(
+        !overlaps(&world, &ctrl.body(start_foot)),
+        "catwalk spawn at West Nave overlaps solid"
+    );
+
+    let mut state = CharacterState::new(Fixed3(start_foot));
+    let goal_x = i64::from(end_x) * FIXED_ONE + FIXED_ONE / 2;
+    let goal_y = i64::from(CATWALK_DY_CENTER) * FIXED_ONE + FIXED_ONE / 2;
+
+    let mut reached = false;
+    for tick in 0..1600 {
+        let dx = goal_x - state.foot.0[0];
+        let dy = goal_y - state.foot.0[1];
+        if dx.abs() <= FIXED_ONE / 2 && dy.abs() <= FIXED_ONE / 2 {
+            for _ in 0..8 {
+                let r = ctrl.tick(&world, &mut state, &MoveInput::default());
+                assert!(!r.embedded, "catwalk settle embedded");
+                assert!(!overlaps(&world, &ctrl.body(state.foot.0)));
+            }
+            reached = true;
+            break;
+        }
+        let step = FIXED_ONE;
+        let r = ctrl.tick(
+            &world,
+            &mut state,
+            &MoveInput {
+                wish: [dx.clamp(-step, step), dy.clamp(-step, step)],
+                jump: false,
+                climb: false,
+            },
+        );
+        assert!(
+            !r.embedded,
+            "La Foret catwalk walk embedded at tick {tick}, foot={:?}",
+            state.foot.0.map(|v| v / FIXED_ONE)
+        );
+        assert!(
+            !overlaps(&world, &ctrl.body(state.foot.0)),
+            "La Foret catwalk walk overlapped solid at tick {tick}, foot={:?}",
+            state.foot.0.map(|v| v / FIXED_ONE)
+        );
+    }
+
+    assert!(
+        reached,
+        "did not reach Crossing catwalk end x={end_x} (stopped at {:?})",
+        state.foot.0.map(|v| v / FIXED_ONE)
+    );
+    assert!(state.grounded, "body not grounded at end of catwalk walk");
+    assert_eq!(
+        state.foot.0[2],
+        i64::from(CATWALK_DECK_Z) * FIXED_ONE,
+        "catwalk walk must stay level on z = {CATWALK_DECK_Z}"
+    );
+}

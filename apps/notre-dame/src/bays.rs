@@ -4,6 +4,9 @@
 
 use crate::Rows;
 use crate::buttresses::{PINNACLE_TOP_Z, flying_buttresses_at};
+use crate::carpentry::{
+    ATTIC_X_START, ROOF_HALF_SPAN, ROOF_RIDGE_Z, TRANSEPT_HALF_SPAN, WALL_PLATE_Z, carpentry_at,
+};
 use crate::chapels::{chevet_chapel_at, straight_chapel_at};
 use crate::facade::{
     STAIR_X_HI, STAIR_X_LO, STAIR_Y_HI, STAIR_Y_LO, north_tower_stair_at, transept_rose_facade_at,
@@ -328,7 +331,8 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
     }
 
     // Upper stories (`z >= 236`): West Facade & `69 m` Towers, Transept Roses, Vaulted Tribunes,
-    // Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, and Two-Tier `15 m` Flying Buttresses.
+    // Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, La Foret Oak Carpentry, and Two-Tier
+    // `15 m` Flying Buttresses.
     if let Some(m) = west_facade_upper_at(x, y, z, pad, rows) {
         return Some(m);
     }
@@ -336,6 +340,9 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
         return Some(m);
     }
     if let Some(m) = upper_vessel_and_vaults_at(x, y, tdy, tr, z, pad, rows) {
+        return Some(m);
+    }
+    if let Some(m) = carpentry_at(x, y, tdy, tr, z, pad, rows) {
         return Some(m);
     }
     flying_buttresses_at(x, y, tdy, tr, z, pad, rows)
@@ -365,6 +372,9 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
 
     if a_min < MAIN_ARCADE_A_LO + 24 {
         mask = mask.or(high_vault_band);
+    }
+    if pad == 0 && x1 >= ATTIC_X_START && a_min <= ROOF_HALF_SPAN * 2 + 4 {
+        mask = mask.or(band_mask(WALL_PLATE_Z, ROOF_RIDGE_Z));
     }
 
     let near_pier = PIER_XS
@@ -512,6 +522,9 @@ fn apse_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
     if r_min < MAIN_ARCADE_A_LO + 16 {
         mask = mask.or(high_vault_band);
     }
+    if pad == 0 && r_min <= ROOF_HALF_SPAN * 2 + 4 {
+        mask = mask.or(band_mask(WALL_PLATE_Z, ROOF_RIDGE_Z));
+    }
     if r_max >= MAIN_ARCADE_A_LO - p2 && r_min < MAIN_ARCADE_A_HI + p2 {
         mask = mask.or(full_ground).or(clerestory_band);
     }
@@ -580,6 +593,13 @@ pub fn cathedral_z_bands_for_xy_box(
         let max_ay = y0.abs().max(y1.abs());
         if min_ay < TRANSEPT_INNER_Y + pad {
             mask = mask.or(high_vault_band);
+        }
+        if pad == 0
+            && x1 >= crate::plan::CROSSING_MID_X - TRANSEPT_HALF_SPAN
+            && x0 <= crate::plan::CROSSING_MID_X + TRANSEPT_HALF_SPAN
+            && min_ay < TRANSEPT_INNER_Y
+        {
+            mask = mask.or(band_mask(WALL_PLATE_Z, ROOF_RIDGE_Z));
         }
         let on_transept_flank = x0 < CROSSING_START_X + pad || x1 >= CROSSING_END_X - pad;
         if on_transept_flank
