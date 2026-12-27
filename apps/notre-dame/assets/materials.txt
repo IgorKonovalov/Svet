@@ -64,3 +64,22 @@ material nd-oak-timber
 material nd-oak-plank
   albedo 0.38 0.28 0.18
   roughness 0.78
+
+# Weathered cast-lead 55 deg roof tables over La Foret (Plan 0173 metallic GGX shading).
+material nd-lead-plate
+  albedo 0.37 0.40 0.43
+  roughness 0.44
+  metallic 0.85
+
+# Raised cast-lead batten seams (tasseaux), dormer cheeks/hoods and lead-lined parapet gutters.
+material nd-lead-batten
+  albedo 0.45 0.48 0.51
+  roughness 0.36
+  metallic 0.90
+
+# Ornate pierced lead ridge cresting (faitage) and finials; paired with far_normal [2, 6]
+# and footprint-widened GGX roughness (alpha_eff) to prevent sub-pixel shimmer in motion.
+material nd-lead-crest
+  albedo 0.50 0.52 0.54
+  roughness 0.48
+  metallic 0.88

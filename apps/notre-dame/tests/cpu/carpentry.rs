@@ -1,16 +1,18 @@
-//! Phase 1 verification of *"La Foret"* 13th-century oak trusses, vault extrados clearance
-//! and `60 m` `0.05 m` `CharacterController` walkability along the longitudinal attic catwalk
-//! (`Plan 0178 Phase 1`).
+//! Phase 1 and 2 verification of *"La Foret"* 13th-century oak trusses, vault extrados
+//! clearance, `60 m` `0.05 m` `CharacterController` catwalk walkability, and batten-seamed
+//! `metallic` weathered-lead roof enclosure with ridge cresting and dormer lucarnes
+//! (`Plan 0178 Phases 1 and 2`).
 
 use notre_dame::{
     NotreDameSource,
     carpentry::{
-        CATWALK_DECK_Z, CATWALK_DY_CENTER, LOWER_COLLAR_Z, PRIMARY_SPACING, ROOF_RIDGE_Z,
-        SECONDARY_SPACING, TRUSS_X0, UPPER_COLLAR_Z, WALL_PLATE_Z, nave_and_choir_trusses,
-        roof_slope_z,
+        CATWALK_DECK_Z, CATWALK_DY_CENTER, LOWER_COLLAR_Z, PRIMARY_SPACING, ROOF_HALF_SPAN,
+        ROOF_RIDGE_Z, SECONDARY_SPACING, TRUSS_X0, UPPER_COLLAR_Z, WALL_PLATE_Z,
+        nave_and_choir_trusses, roof_slope_z,
     },
     centerline_y, materials,
     plan::{APSE_CX, APSE_CY, CROSSING_MID_X, VAULT_CROWN_Z},
+    roof::{DORMER_FACE_V, DORMER_SILL_Z, DORMER_XS, ROOF_CREST_TOP_Z, in_dormer_aperture},
     shot,
 };
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
@@ -265,4 +267,160 @@ fn five_cm_body_walks_60m_along_la_foret_catwalk_from_west_nave_to_crossing() {
         i64::from(CATWALK_DECK_Z) * FIXED_ONE,
         "catwalk walk must stay level on z = {CATWALK_DECK_Z}"
     );
+}
+
+fn is_lead(src: &NotreDameSource, m: u16) -> bool {
+    m == src.rows.lead_plate || m == src.rows.lead_batten || m == src.rows.lead_crest
+}
+
+#[test]
+fn metallic_lead_roof_batten_seams_cresting_and_watertight_enclosure_outside_dormers() {
+    let table = materials();
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Lead roof material rows carry nonzero `Material::metallic` (`Plan 0173`) and distinct
+    // roughness tiers (`batten < plate < crest` to curb sub-pixel shimmer on cresting).
+    let plate = table.get(rows.lead_plate).expect("nd-lead-plate row");
+    let batten = table.get(rows.lead_batten).expect("nd-lead-batten row");
+    let crest = table.get(rows.lead_crest).expect("nd-lead-crest row");
+    assert!(
+        plate.metallic > 0.5,
+        "lead plate metallic={}",
+        plate.metallic
+    );
+    assert!(
+        batten.metallic > 0.5,
+        "lead batten metallic={}",
+        batten.metallic
+    );
+    assert!(
+        crest.metallic > 0.5,
+        "lead crest metallic={}",
+        crest.metallic
+    );
+    assert!(
+        batten.roughness < plate.roughness && plate.roughness < crest.roughness,
+        "expected distinct lead roughness tiers: batten={}, plate={}, crest={}",
+        batten.roughness,
+        plate.roughness,
+        crest.roughness
+    );
+
+    // 2. Batten-seamed `55 deg` roof slope (`10 / 7`), raised batten seams every `17` voxels
+    // (`0.85 m`), ornate ridge cresting (`faitage`) up to `ROOF_CREST_TOP_Z`, and parapet gutters.
+    let v_mid = 60;
+    let z_mid = roof_slope_z(v_mid);
+    let x_batten = 340; // 340 % 17 == 0 (raised batten seam)
+    let x_plate = 348; // mid-table flat lead sheet
+    assert_eq!(src.material([x_batten, v_mid, z_mid + 4]), rows.lead_batten);
+    assert_eq!(src.material([x_plate, v_mid, z_mid + 1]), rows.lead_plate);
+    assert_eq!(src.material([x_plate, v_mid, z_mid + 4]), AIR);
+    // Ridge cresting above `ROOF_RIDGE_Z` along Nave (`x = 510`, `u = 510 % 12 = 6` -> stem):
+    assert_eq!(src.material([510, 0, ROOF_RIDGE_Z + 2]), rows.lead_batten);
+    assert_eq!(src.material([510, 0, ROOF_CREST_TOP_Z]), rows.lead_crest);
+    assert_eq!(src.material([510, 0, ROOF_CREST_TOP_Z + 1]), AIR);
+    // Lead-lined parapet gutter & stone parapet kerb along Nave eave (`v = 136`, `v = 141`):
+    assert_eq!(src.material([510, 136, WALL_PLATE_Z + 1]), rows.lead_batten);
+    assert_eq!(src.material([510, 141, WALL_PLATE_Z + 12]), rows.trim);
+
+    // 3. Watertight vertical enclosure across the entire Nave, Crossing, Transept arms,
+    // Bent Choir and Apse hemicycle (even directly above every dormer hood: 0 vertical leaks!).
+    let mut columns_checked = 0usize;
+    for x in (166..2124).step_by(11) {
+        let cy = centerline_y(x);
+        for dy in (-128..=128).step_by(9) {
+            let y = cy + dy;
+            let sealed = (WALL_PLATE_Z..=ROOF_CREST_TOP_Z).any(|z| {
+                let m = src.material([x, y, z]);
+                is_lead(&src, m) || m == rows.ashlar || m == rows.trim
+            });
+            assert!(sealed, "vertical roof leak at ({x}, {y})");
+            columns_checked += 1;
+        }
+    }
+    // North & South Transept roof arms:
+    for y in (-516..=-134).step_by(13).chain((134..=516).step_by(13)) {
+        for ux in (-144..=144).step_by(12) {
+            let x = CROSSING_MID_X + ux;
+            let sealed = (WALL_PLATE_Z..=ROOF_CREST_TOP_Z).any(|z| {
+                let m = src.material([x, y, z]);
+                is_lead(&src, m) || m == rows.ashlar || m == rows.trim
+            });
+            assert!(sealed, "vertical transept roof leak at ({x}, {y})");
+            columns_checked += 1;
+        }
+    }
+    // Semicircular Apse conical hipped roof:
+    for x in (APSE_CX..APSE_CX + ROOF_HALF_SPAN - 2).step_by(7) {
+        for y in (APSE_CY - ROOF_HALF_SPAN + 2..=APSE_CY + ROOF_HALF_SPAN - 2).step_by(7) {
+            if notre_dame::plan::apse_two_r(x, y) <= (ROOF_HALF_SPAN - 2) * 2 {
+                let sealed = (WALL_PLATE_Z..=ROOF_CREST_TOP_Z)
+                    .any(|z| is_lead(&src, src.material([x, y, z])));
+                assert!(sealed, "vertical apse roof leak at ({x}, {y})");
+                columns_checked += 1;
+            }
+        }
+    }
+    assert!(columns_checked > 6000);
+
+    // 4. Watertight diagonal enclosure everywhere outside dormer lucarne apertures, while
+    // every dormer lucarne in `DORMER_XS` opens an unobstructed daylight channel into La Foret.
+    for x in (320..1240).step_by(19) {
+        for z_test in [700, 742, 785, 825] {
+            if in_dormer_aperture(x, DORMER_FACE_V, z_test) {
+                continue;
+            }
+            // Horizontal ray from attic centerline outward through South roof slope (`y = 0 -> -140`):
+            let hit_south = (0..=140).any(|d| {
+                let m = src.material([x, -d, z_test]);
+                is_lead(&src, m)
+            });
+            assert!(
+                hit_south,
+                "horizontal south enclosure leak outside dormers at x={x}, z={z_test}"
+            );
+        }
+    }
+    for &xd in &DORMER_XS {
+        let cy = centerline_y(xd);
+        let z_mid_win = DORMER_SILL_Z + 18; // z = 744 (center of dormer window)
+        // Unobstructed south dormer daylight ray from outside (`v = 112`) into attic (`v = 68`):
+        for v in 68..=112 {
+            assert_eq!(
+                src.material([xd, cy - v, z_mid_win]),
+                AIR,
+                "south dormer lucarne at x={xd} blocked at v={v}, z={z_mid_win}"
+            );
+        }
+        // Solid lead dormer hood directly overhead (`z = 776..=779`) blocks vertical sky rain:
+        let hood_sealed = (774..=782).any(|z| is_lead(&src, src.material([xd, cy - 88, z])));
+        assert!(hood_sealed, "dormer hood missing overhead at x={xd}");
+    }
+
+    // 5. Chunk-vs-point soundness across roof, ridge cresting, dormer and gutter chunks:
+    let mut chunk = Chunk::uniform(AIR);
+    for coord in [
+        ChunkCoord([7, -2, 11]), // South dormer lucarne + batten roof (`x = 448..512`, `z = 704..768`)
+        ChunkCoord([7, 0, 13]),  // Ridge cresting (*faitage*, `z = 832..896`)
+        ChunkCoord([8, 2, 10]),  // North parapet gutter + eave (`z = 640..704`)
+        ChunkCoord([22, 0, 13]), // Crossing cruciform valley & ridge cresting
+    ] {
+        src.chunk(coord, &mut chunk);
+        let base = coord.min_voxel().0;
+        for dz in (0..64).step_by(4) {
+            for dy in (0..64).step_by(4) {
+                for dx in (0..64).step_by(4) {
+                    let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                    let slot = brick_slot([dx / 8, dy / 8, dz / 8]);
+                    let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
+                    assert_eq!(
+                        chunk.brick(slot).get(vi),
+                        src.material(p),
+                        "roof chunk diverged from point eval at {p:?} in {coord:?}"
+                    );
+                }
+            }
+        }
+    }
 }

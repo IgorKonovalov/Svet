@@ -17,6 +17,7 @@ use crate::plan::{
     APSE_CX, APSE_CY, CHOIR_END_X, CROSSING_END_X, CROSSING_MID_X, CROSSING_START_X,
     TRANSEPT_INNER_Y,
 };
+use crate::roof::in_dormer_aperture;
 use svet_world::MaterialId;
 
 /// Wall-plate elevation resting directly atop the high clerestory walls (`33.80 m`),
@@ -612,6 +613,10 @@ pub fn carpentry_at(
     {
         let z_slope = roof_slope_z(v);
         if z >= z_slope - 1 {
+            return None;
+        }
+        // Step rafters and purlins aside inside dormer lucarne daylight apertures:
+        if in_dormer_aperture(x, v, z) {
             return None;
         }
         if let Some(truss) = truss_at_x(x) {

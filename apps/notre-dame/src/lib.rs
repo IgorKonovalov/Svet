@@ -20,6 +20,7 @@ pub mod facade;
 pub mod island;
 pub mod piers;
 pub mod plan;
+pub mod roof;
 pub mod shots;
 pub mod tracery;
 pub mod vaults;
@@ -55,7 +56,7 @@ pub const TOP_SPAN: i32 = 1400;
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
 /// Canonical row names in [`MATERIALS`] order.
-pub const ROW_NAMES: [&str; 11] = [
+pub const ROW_NAMES: [&str; 14] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -67,6 +68,9 @@ pub const ROW_NAMES: [&str; 11] = [
     "nd-oak-beam",
     "nd-oak-timber",
     "nd-oak-plank",
+    "nd-lead-plate",
+    "nd-lead-batten",
+    "nd-lead-crest",
 ];
 
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
@@ -93,6 +97,9 @@ pub struct Rows {
     pub oak_beam: MaterialId,
     pub oak_timber: MaterialId,
     pub oak_plank: MaterialId,
+    pub lead_plate: MaterialId,
+    pub lead_batten: MaterialId,
+    pub lead_crest: MaterialId,
 }
 
 impl Rows {
@@ -116,6 +123,9 @@ impl Rows {
             oak_beam: find("nd-oak-beam")?,
             oak_timber: find("nd-oak-timber")?,
             oak_plank: find("nd-oak-plank")?,
+            lead_plate: find("nd-lead-plate")?,
+            lead_batten: find("nd-lead-batten")?,
+            lead_crest: find("nd-lead-crest")?,
         })
     }
 }
