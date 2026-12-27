@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use flora::Habit;
 use flora::broadleaf::{BroadleafOverrides, grow_broadleaf, oak_recipe};
 use flora::conifer::{ConiferOverrides, grow_conifer_recipe, spruce_recipe};
-use flora::fungi::{FungusForm, FungusOverrides, FungusRows, grow_fungus};
+use flora::fungi::{FungusForm, FungusOverrides, FungusRows, grow_fungus, grow_fungus_near};
 use flora::rocks::{RockKind, RockOverrides, RockRows, grow_rock};
 use flora::undergrowth::{
     UndergrowthKind, UndergrowthOverrides, UndergrowthRows, grow_undergrowth,
@@ -743,7 +743,11 @@ pub fn grow_giant_mushroom(seed: u64, variant: usize) -> Item {
         },
     )
     .item
-    .with_remaps(vec![vec![(pal.fungus_cap_violet, pal.fungus_cap_red)]]);
+    .with_remaps(vec![
+        vec![(pal.fungus_cap_violet, pal.fungus_cap_red)],
+        vec![(pal.fungus_cap_violet, pal.fungus_bracket)],
+        vec![(pal.fungus_cap_violet, pal.fungus_coral)],
+    ]);
     item.weight = 0;
     item
 }
@@ -777,7 +781,11 @@ pub fn grow_tall_mushroom(seed: u64, variant: usize) -> Item {
             ..Default::default()
         },
     )
-    .item;
+    .item
+    .with_remaps(vec![
+        vec![(rows.cap, pal.fungus_bracket)],
+        vec![(rows.cap, pal.fungus_coral)],
+    ]);
     item.weight = 0;
     item
 }
@@ -799,7 +807,7 @@ fn dress_with_brackets(
         cup: pal.fungus_coral,
         glow: pal.fungus_glow,
     };
-    let shelf = grow_fungus(
+    let shelf = grow_fungus_near(
         FungusForm::ShelfCluster,
         seed ^ 0xB4AC_0001,
         0,

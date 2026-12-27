@@ -110,15 +110,19 @@ pub enum FungusForm {
 | 2: Moisture-zoned undergrowth, boulders, scree & shoreline driftwood across four worlds | dev | done (`outdoor` release build 1.11 s, 4-world RAM 20.62 / 40 MB; added `planted_fungal.rs` & used `mountains/planting.rs` for file-size caps) |
 | 3: Sixth `Regions` giant-mushroom biome and spore-dusted floor | dev | done (`gpu_outdoor_fungal` 5.42 s lavapipe, 4.94x 00:00 luma; `outdoor` release 1.36 s, 4-world RAM 21.73 / 40 MB) |
 | 4: Owner Linux review window across `Specimens`, `FungalGrove` day/night and four worlds | human | done (2026-12-27, `live/session3.sh` Runs 3–7; undergrowth/boulders/driftwood approved; Vvardenfell `FungalGrove` density/palette/glow retune folded into Phase 5) |
-| 5: Vvardenfell `FungalGrove` tuning, determinism/golden refresh, backlog retirement & NFR readings | dev | not started |
+| 5: Vvardenfell `FungalGrove` tuning, determinism/golden refresh, backlog retirement & NFR readings | dev | done (merged `plan-0199`; `FungalGrove` `<= 0.37x` giant / `0.25x` glow-floor density, crooked buttressed caps, earthy palette, `2.33x` `00:00` night luma; `1.40 s` build, `21.89 MB` RAM, `1.12–1.64x` gen, 12 goldens re-blessed) |
 
 ### Notes
+
+- Merged `plan-0199` (`aa62a9df9`) cleanly at `cb5490890` and added basal-only `with_footing` / `with_fill_materials` filters across `rocks.rs`, `driftwood.rs`, `undergrowth.rs` and `fungi.rs` so all `35` combined `0199 + 0200` catalog presets pass `0` foliage/overhang-curtain extrusion across all `7` `Habit`s.
+- Updated `apps/flythrough/src/scene.rs::push_fungal_materials` in lockstep with `apps/flythrough/assets/materials.txt` for the earthy Vvardenfell palette and restrained `fungus glow` emission (`[1.22, 1.95, 1.30]`), and tightened `build_giant_mushroom` analytic XY bounds + `dress_with_brackets` near-only shelf build so `build_classes(1, 4, true)` stays `1,400.20 ms <= 1.5 s`.
+- `mountains lake 12:00` `Rich` reads `17.916 ms` (`+1.32 ms` above `16.6 ms`) due to post-Plan-0166 temporal 3D froxels (`2.736 ms`, Plan 0180) and `FullTrace` liquid (`3.012 ms`, Plans 0034/0184), not Plan 0200 (`gpu:far raster = 1.684 ms` flat); all `Floor` scenes and all other `Rich` scenes meet `<= 16.6 ms`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::shape::{StoneSpec, stone_boulder, VesselSpec, vessel, FrondSpec, frond}`, `apps/flora::{undergrowth, rocks, driftwood, fungi}`, `flythrough::trees::biomes` `FungalGrove` region kind
-- **Budget readings:** `docs/nfr.md` §7 (full `apps/flora` release table build `<= 1.5 s`), §3 (combined `Prefab` + `FarCopy` RAM `<= 40 MB`), §5 (`--woods biomes` near-chunk gen `<= 2.0x` bare hills), §2 (RTX 3080 1080p `Floor` & `Rich` frame and `far raster + hit` across `outdoor` `FungalGrove`, `mountains`, `ruins` and `beach`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §7 (`1,400.20 ms <= 1.5 s` release `108`-item `outdoor` build), §3 (`21.89 MB <= 40 MB` combined 4-world `Prefab` + `FarCopy` RAM), §5 (`1.12–1.64x <= 2.0x` `--woods biomes` near-chunk gen vs bare hills; `fungal_core 1.64x`), §2 (RTX 3080 1080p `Floor` `far+hit`: `2.133 ms` outdoor `08:00`, `2.083 ms` ruins `lake`; `march GPU`: `Floor` `9.741–14.413 ms <= 16.6`, `Rich` `11.425–14.983 ms <= 16.6` across outdoor/FungalGrove/ruins/beach, `mountains lake Rich 17.916 ms` attributed to Plan 0180/0184 passes)
+- **Tip check:** pending `scripts/lane.sh tip`
+- **Outstanding `human` phases:** none
 
 ## Followups

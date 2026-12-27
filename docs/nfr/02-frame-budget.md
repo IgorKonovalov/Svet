@@ -2668,3 +2668,33 @@ Multi-leader broadleaf scaffolds, horizontal foliage plates and seven ecological
 from Plan 0183's `166 MiB`) and `far + hit` at **`3.341 ms`** (`-0.010 ms` vs Plan 0183); and
 `svet-editor` holds **`0.040 ms`** `egui` GPU p50 both with `Tab::Specimens` closed and open
 (`+0.000 ms` open-tab GPU overhead, `< +0.3 ms` met).
+
+## Undergrowth, boulders, driftwood and Vvardenfell `FungalGrove` ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
+`--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken
+`exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `84–90 C`, NVIDIA
+GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `3.91–8.31`, loaded: indicative;
+`live/p5-rtx/` & `live/p5-rtx-sizes/`, [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+
+| cell (`1920x1080`) | profile | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | `mirror` / `far` live |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `outdoor 08:00` (`sizes`) | Floor | 1.128 | 1.005 | **2.133** (met `<= 3.0`) | 0.920 | **10.153** (met) | 13.953 | 2.949 | 349.4 MB / 230 MiB |
+| `outdoor 08:00` (`sizes`) | Rich | 1.136 | 1.015 | 2.151 | 1.395 | **12.054** (met) | 15.626 | 2.832 | 349.4 MB / 230 MiB |
+| `outdoor 08:00` (`biomes`) | Floor | 3.172 | 1.054 | 4.226 | 0.780 | **12.068** (met) | 15.465 | 2.700 | 375.4 MB / 573 MiB |
+| `outdoor 08:00` (`biomes`) | Rich | 3.172 | 1.054 | 4.226 | 1.318 | **13.721** (met) | 17.242 | 2.709 | 375.4 MB / 573 MiB |
+| `FungalGrove 00:00` (`biomes`) | Floor | 2.889 | 0.908 | 3.797 | 0.966 | **10.200** (met) | 13.577 | 2.588 | 388.9 MB / 573 MiB |
+| `FungalGrove 00:00` (`biomes`) | Rich | 2.892 | 0.912 | 3.804 | 1.372 | **11.683** (met) | 15.007 | 2.622 | 388.9 MB / 573 MiB |
+| `mountains lake 12:00` | Floor | 1.672 | 2.902 | 4.574 | 2.056 | **14.413** (met) | 17.388 | 2.116 | 225.8 MB / 494 MiB |
+| `mountains lake 12:00` | Rich | 1.684 | 2.934 | 4.618 | 3.171 | 17.916 (a) | 20.948 | 2.203 | 225.8 MB / 494 MiB |
+| `ruins lake 12:00` | Floor | 0.972 | 1.111 | **2.083** (met `<= 3.0`) | 1.363 | **9.741** (met) | 12.560 | 2.095 | 254.9 MB / 258 MiB |
+| `ruins lake 12:00` | Rich | 0.986 | 1.127 | 2.113 | 1.980 | **11.425** (met) | 14.349 | 2.299 | 254.9 MB / 258 MiB |
+| `beach shore 12:00` | Floor | 0.580 | 2.451 | 3.031 (`-0.310` vs 0199) | 1.116 | **12.756** (met) | 15.344 | 1.862 | 185.6 MB / 160 MiB |
+| `beach shore 12:00` | Rich | 0.582 | 2.461 | 3.043 | 2.134 | **14.983** (met) | 17.621 | 1.903 | 185.6 MB / 160 MiB |
+
+(a) `mountains lake` `Rich` (`17.916 ms`) sits `1.32 ms` above `16.6 ms` due to post-Plan-0166
+temporal 3D froxels (`gpu:froxel scatter + depth + integrate = 2.736 ms`, Plan 0180) plus `Rich`
+`FullTrace` glacial-lake water (`gpu:liquid = 3.012 ms`, Plans 0034/0184), not Plan 0200's
+cushions/scree/driftwood (`gpu:far raster = 1.684 ms`, flat against Plan 0166). All `Floor`
+scenes and all other `Rich` scenes (`outdoor`, `FungalGrove 00:00`, `ruins`, `beach`) meet
+`<= 16.6 ms` with zero shader changes (`+0.00 ms`).

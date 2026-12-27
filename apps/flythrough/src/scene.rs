@@ -319,7 +319,8 @@ pub fn outdoor_materials() -> MaterialTable {
     t
 }
 
-/// Appends Plan 0200 Phase 3 fungal and mycelium rows (`MYCELIUM..=FUNGUS_GLOW`) to `t`.
+/// Appends Plan 0200 Phases 3 & 5 earthy Vvardenfell fungal and mycelium rows
+/// (`MYCELIUM..=FUNGUS_GLOW`) to `t`.
 fn push_fungal_materials(t: &mut MaterialTable) {
     use crate::outdoor::{
         FUNGUS_BRACKET, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_CORAL, FUNGUS_GILL, FUNGUS_GLOW,
@@ -327,54 +328,54 @@ fn push_fungal_materials(t: &mut MaterialTable) {
     };
     type FungalRow = (&'static str, [f32; 3], f32, [f32; 3], MaterialId);
     const ROWS: [FungalRow; 8] = [
-        ("mycelium", [0.20, 0.17, 0.24], 0.88, [0.0; 3], MYCELIUM),
+        ("mycelium", [0.18, 0.19, 0.17], 0.90, [0.0; 3], MYCELIUM),
         (
             "fungus cap violet",
-            [0.22, 0.12, 0.34],
-            0.78,
+            [0.27, 0.19, 0.13],
+            0.84,
             [0.0; 3],
             FUNGUS_CAP_VIOLET,
         ),
         (
             "fungus cap red",
-            [0.44, 0.13, 0.10],
-            0.76,
+            [0.38, 0.22, 0.13],
+            0.82,
             [0.0; 3],
             FUNGUS_CAP_RED,
         ),
         (
             "fungus gill",
-            [0.52, 0.46, 0.42],
-            0.82,
+            [0.46, 0.35, 0.21],
+            0.85,
             [0.0; 3],
             FUNGUS_GILL,
         ),
         (
             "fungus stalk",
-            [0.56, 0.52, 0.45],
-            0.85,
+            [0.48, 0.43, 0.34],
+            0.88,
             [0.0; 3],
             FUNGUS_STALK,
         ),
         (
             "fungus bracket",
-            [0.36, 0.22, 0.12],
-            0.82,
+            [0.22, 0.24, 0.19],
+            0.86,
             [0.0; 3],
             FUNGUS_BRACKET,
         ),
         (
             "fungus coral",
-            [0.62, 0.34, 0.12],
-            0.76,
+            [0.46, 0.34, 0.18],
+            0.80,
             [0.0; 3],
             FUNGUS_CORAL,
         ),
         (
             "fungus glow",
-            [0.28, 0.78, 0.68],
-            0.40,
-            [2.6, 5.2, 4.2],
+            [0.42, 0.56, 0.46],
+            0.45,
+            [1.22, 1.95, 1.30],
             FUNGUS_GLOW,
         ),
     ];

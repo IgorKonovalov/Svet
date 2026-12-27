@@ -905,3 +905,17 @@ and `live/p5-rtx/` exclusive perf lock; [`docs/plans/logs/0199.md`](../plans/log
   shore 12:00` `mirror` live **`194.53 MB`**, `far levels` live **`160 MiB`** (`-6 MiB` vs Plan
   0183's `166 MiB`), `frame targets` **`596.00 MB`** (`+0 B`); `specimens` isolated stage `mirror`
   live **`33.12 MB`**, `far levels` live **`93 MiB`**.
+
+## Combined `apps/flora` undergrowth, boulders, driftwood & fungal tables ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB, `--release`, `live/p5-cpu-readings.log`, `live/p5-rtx/`, `live/p5-rtx-sizes/`, `perf-lock.sh
+exclusive`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+
+- **Combined 4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 40 MB` track cap):**
+  - `outdoor` (`108` items across 12 tree species + 7 `Habit`s + 4-tier undergrowth + boulders + woodland/glowing fungi + crooked buttressed `25–40 m` giant mushrooms + bracket snags/logs): **`18.63 MB`** (`15,700,120 B` / `14.97 MB` prefabs + `3,833,372 B` / `3.66 MB` far copies; `+1.33 MB` over Plan 0199).
+  - `mountains` (`31` items: conifers + alpine cushions + damped-bedding talus scree + glacial-lake shore boulders & bleached driftwood): **`2.08 MB`**.
+  - `ruins` (`35` items: canyon flora + boulders + driftwood + fern pockets): **`0.12 MB`**.
+  - `atoll` (palms + littoral scrub + corals + shore boulders & bleached driftwood): **`1.07 MB`**.
+  - **Combined total: `21.89 MB`** (**met** `<= 40 MB`, leaving **`18.11 MB`** headroom).
+- **Settled RTX 3080 1080p VRAM (`live/p5-rtx/` & `live/p5-rtx-sizes/`):** `outdoor 08:00` (`sizes`) `mirror` **`349.4 MB`**, `far levels` **`230 MiB`**; `outdoor 08:00` (`biomes`) `mirror` **`375.4 MB`**, `far levels` **`573 MiB`** (`<= 0.72 GB`); `FungalGrove 00:00` `mirror` **`388.9 MB`**, `far levels` **`573 MiB`**; `mountains lake` `mirror` **`225.8 MB`**, `far levels` **`494 MiB`**; `ruins lake` `mirror` **`254.9 MB`**, `far levels` **`258 MiB`**; `beach shore` `mirror` **`185.6 MB`**, `far levels` **`160 MiB`**.

@@ -4,8 +4,8 @@
 
 use flythrough::mountains::MountainForest;
 use flythrough::outdoor::{
-    FOREST, FUNGUS_BRACKET, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_GILL, FUNGUS_GLOW,
-    FUNGUS_STALK, GRASS, MOSS, MYCELIUM, OutdoorSource,
+    FOREST, FUNGUS_BRACKET, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_CORAL, FUNGUS_GILL,
+    FUNGUS_GLOW, FUNGUS_STALK, GRASS, MOSS, MYCELIUM, OutdoorSource,
 };
 use flythrough::test_support::grown_set;
 use flythrough::trees::biomes::{BAND, Kind, core_column, kind_at, kind_of_hash, regions};
@@ -318,15 +318,50 @@ fn fungal_grove_site_share_borders_giant_mushrooms_and_coarse_parity() {
     let planted = source.planted();
     let items = planted.planting().items();
     let plants = planted.plants(
-        [core[0] - 640, core[1] - 640],
-        [core[0] + 640, core[1] + 640],
+        [core[0] - 1280, core[1] - 1280],
+        [core[0] + 1280, core[1] + 1280],
     );
 
+    // Plan 0200 Phase 5 (Vvardenfell retune): verify giant-mushroom & glowing-floor-cluster
+    // densities are cut to <= 0.45x of Phase 3 (`65535` giants, `30462` effective glow floor)
+    // and cap materials are earthy Vvardenfell tones (not saturated neon violet).
+    let fg_row = flythrough::trees::biomes::row(Kind::FungalGrove);
+    assert!(
+        u32::from(fg_row.densities[0]) <= (65535u32 * 45) / 100,
+        "FungalGrove giant density {} exceeds 0.45x prior 65535",
+        fg_row.densities[0]
+    );
+    let under_sum: u32 = fg_row.undergrowth.iter().map(|&w| u32::from(w)).sum();
+    let eff_glow_floor =
+        (u32::from(fg_row.densities[3]) * u32::from(fg_row.undergrowth[7])) / under_sum.max(1);
+    assert!(
+        eff_glow_floor <= (30462 * 45) / 100,
+        "FungalGrove effective glowing-floor density {eff_glow_floor} exceeds 0.45x prior 30462"
+    );
+    let table = flythrough::outdoor_materials();
+    for cap_id in [
+        FUNGUS_CAP_VIOLET,
+        FUNGUS_CAP_RED,
+        FUNGUS_BRACKET,
+        FUNGUS_CORAL,
+    ] {
+        let a = table.get(cap_id).expect("fungal cap row").albedo;
+        assert!(
+            a[2] <= a[0].max(a[1]),
+            "fungal cap row {cap_id} should be earthy (blue {:.3} <= max(r,g))",
+            a[2]
+        );
+    }
+
     let mut giant_mush = 0usize;
-    let mut sample_giant_at = None;
+    let mut sample_giant_at: Option<([i32; 3], i64)> = None;
     let mut saw_bracket_wood = false;
     let mut saw_glow_understory = false;
     for p in &plants {
+        let xy = [p.at.0[0], p.at.0[1]];
+        if kind_at(&map, xy) != Kind::FungalGrove {
+            continue;
+        }
         let it = &items[p.item as usize];
         let h = it.prefab.size()[2];
         let (mut cap, mut gill, mut stalk, mut glow, mut bracket) = (0usize, 0, 0, 0, 0);
@@ -345,8 +380,12 @@ fn fungal_grove_site_share_borders_giant_mushrooms_and_coarse_parity() {
         });
         if h >= 200 && cap > 0 && gill > 0 && stalk > 0 && glow > 0 {
             giant_mush += 1;
-            if sample_giant_at.is_none() {
-                sample_giant_at = Some(p.at.0);
+            let s = map.sample(xy);
+            if s.edge >= BAND as i32 {
+                let d2 = i64::from(xy[0] - core[0]).pow(2) + i64::from(xy[1] - core[1]).pow(2);
+                if sample_giant_at.is_none_or(|(_, best)| d2 < best) {
+                    sample_giant_at = Some((p.at.0, d2));
+                }
             }
             for lvl in 1..=3 {
                 assert!(
@@ -362,7 +401,8 @@ fn fungal_grove_site_share_borders_giant_mushrooms_and_coarse_parity() {
             saw_glow_understory = true;
         }
     }
-    let anchor = sample_giant_at.expect("at least one 200+ voxel giant mushroom in FungalGrove");
+    let (anchor, _) =
+        sample_giant_at.expect("at least one interior 200+ voxel giant mushroom in FungalGrove");
     println!(
         "FungalGrove core={core:?}, sample giant mushroom at {anchor:?} (total giants={giant_mush})"
     );
@@ -429,7 +469,12 @@ fn assert_fungal_coarse_parity(source: &ForestSource, anchor: [i32; 3]) {
                 far_grass += 1;
             } else if m == MYCELIUM || m == MOSS {
                 far_mycelium += 1;
-            } else if m == FUNGUS_CAP_VIOLET || m == FUNGUS_CAP_RED || m == FUNGUS_STALK {
+            } else if m == FUNGUS_CAP_VIOLET
+                || m == FUNGUS_CAP_RED
+                || m == FUNGUS_BRACKET
+                || m == FUNGUS_CORAL
+                || m == FUNGUS_STALK
+            {
                 far_cap += 1;
             }
         }
@@ -442,4 +487,80 @@ fn assert_fungal_coarse_parity(source: &ForestSource, anchor: [i32; 3]) {
         far_mycelium > 50 && far_cap > 10,
         "FungalGrove coarse_chunk missing mycelium/cap parity: myc={far_mycelium} cap={far_cap}"
     );
+}
+
+#[allow(clippy::disallowed_methods, reason = "reading measures wall time")]
+mod reading {
+    use super::*;
+    use flythrough::trees::biomes::edge_column;
+
+    /// Measures median near-chunk generation cost across 64 surface chunks for bare
+    /// `OutdoorSource` vs `--woods biomes` (`GiantGrove`, `ConiferStand`, `Glade`, `FungalGrove`
+    /// cores and `grove-glade` border; NFR §5 `<= 2.0x` bare hills).
+    #[test]
+    #[ignore]
+    fn biomes_near_chunk_gen_vs_bare_hills() {
+        let hills = OutdoorSource::new(1);
+        let built = grown_set::classes(1, true);
+        let biomes =
+            ForestSource::woods_built(hills, TreeDensity::Forest, Woods::Biomes, built, Vec::new());
+        let map = regions(1);
+        let sites: Vec<(&str, [i32; 2])> = vec![
+            (
+                "grove_core",
+                core_column(&map, Kind::GiantGrove, FOREST).expect("grove"),
+            ),
+            (
+                "conifer_core",
+                core_column(&map, Kind::ConiferStand, FOREST).expect("conifer"),
+            ),
+            (
+                "glade_core",
+                core_column(&map, Kind::Glade, FOREST).expect("glade"),
+            ),
+            (
+                "fungal_core",
+                core_column(&map, Kind::FungalGrove, FOREST).expect("fungal"),
+            ),
+            ("grove_glade_edge", edge_column(&map, FOREST).expect("edge")),
+        ];
+
+        for (label, xy) in sites {
+            let mut coords = Vec::with_capacity(64);
+            let cx0 = xy[0].div_euclid(CHUNK_EDGE) - 4;
+            let cy0 = xy[1].div_euclid(CHUNK_EDGE) - 4;
+            for dy in 0..8 {
+                for dx in 0..8 {
+                    let wx = (cx0 + dx) * CHUNK_EDGE + 32;
+                    let wy = (cy0 + dy) * CHUNK_EDGE + 32;
+                    let cz = (hills.height(wx, wy) - 16).div_euclid(CHUNK_EDGE);
+                    coords.push(ChunkCoord([cx0 + dx, cy0 + dy, cz]));
+                }
+            }
+            let measure = |src: &dyn WorldSource| -> f64 {
+                let mut times = Vec::with_capacity(coords.len());
+                let mut ch = Chunk::default();
+                for &c in &coords {
+                    let t0 = std::time::Instant::now();
+                    src.chunk(c, &mut ch);
+                    times.push(t0.elapsed().as_secs_f64() * 1000.0);
+                }
+                times.sort_by(|a, b| a.total_cmp(b));
+                times[times.len() / 2]
+            };
+            // Warmup + interleaved bare/biomes/biomes/bare pairs.
+            let _ = measure(&hills);
+            let _ = measure(&biomes);
+            let b1 = measure(&hills);
+            let f1 = measure(&biomes);
+            let f2 = measure(&biomes);
+            let b2 = measure(&hills);
+            let bare_ms = 0.5 * (b1 + b2);
+            let bio_ms = 0.5 * (f1 + f2);
+            println!(
+                "biomes_near_chunk_gen [{label:16}]: bare={bare_ms:.3} ms, biomes={bio_ms:.3} ms, ratio={:.2}x",
+                bio_ms / bare_ms.max(1e-6)
+            );
+        }
+    }
 }

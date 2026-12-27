@@ -6,11 +6,11 @@
 
 use flythrough::daylight::Clock;
 use flythrough::outdoor::{
-    FOREST, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_GILL, FUNGUS_GLOW, FUNGUS_STALK, GRASS, MOSS,
-    MYCELIUM, OutdoorSource,
+    FOREST, FUNGUS_BRACKET, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_CORAL, FUNGUS_GILL,
+    FUNGUS_GLOW, FUNGUS_STALK, GRASS, MOSS, MYCELIUM, OutdoorSource,
 };
 use flythrough::test_support as support;
-use flythrough::trees::biomes::{Kind, core_column, regions};
+use flythrough::trees::biomes::{BAND, Kind, core_column, kind_at, regions};
 use flythrough::trees::{FAR_RULE, ForestSource, TreeDensity, Woods};
 use support::bake::{cells_of, frame_blocks, luma, new_frame, test_counts};
 use support::{software_device, sync_now};
@@ -157,6 +157,8 @@ fn assert_near_far_color_parity(source: &ForestSource, g_at: [i32; 3], table: &M
                     g_n += 1;
                 } else if m == FUNGUS_CAP_VIOLET
                     || m == FUNGUS_CAP_RED
+                    || m == FUNGUS_BRACKET
+                    || m == FUNGUS_CORAL
                     || m == FUNGUS_GILL
                     || m == FUNGUS_STALK
                 {
@@ -211,16 +213,20 @@ fn fungal_grove_night_bake_exceeds_2x_control_and_matches_far_color() {
     let map = regions(1);
     let core = core_column(&map, Kind::FungalGrove, FOREST).expect("FungalGrove core on seed 1");
 
-    // Locate a real planted 200+ voxel giant mushroom in `FungalGrove`.
+    // Locate an interior planted 200+ voxel giant mushroom nearest `core` in `FungalGrove`.
     let planted = source.planted();
     let items = planted.planting().items();
     let giant = planted
         .plants(
-            [core[0] - 640, core[1] - 640],
-            [core[0] + 640, core[1] + 640],
+            [core[0] - 1280, core[1] - 1280],
+            [core[0] + 1280, core[1] + 1280],
         )
         .into_iter()
-        .find(|p| {
+        .filter(|p| {
+            let xy = [p.at.0[0], p.at.0[1]];
+            if kind_at(&map, xy) != Kind::FungalGrove || map.sample(xy).edge < BAND as i32 {
+                return false;
+            }
             let it = &items[p.item as usize];
             it.prefab.size()[2] >= 200
                 && (0..it.prefab.size()[2] as i32).any(|z| {
@@ -229,7 +235,10 @@ fn fungal_grove_night_bake_exceeds_2x_control_and_matches_far_color() {
                         .is_some_and(|m| m == FUNGUS_STALK || m == FUNGUS_CAP_VIOLET)
                 })
         })
-        .expect("giant mushroom in FungalGrove");
+        .min_by_key(|p| {
+            i64::from(p.at.0[0] - core[0]).pow(2) + i64::from(p.at.0[1] - core[1]).pow(2)
+        })
+        .expect("interior giant mushroom in FungalGrove");
     let g_at = giant.at.0;
 
     // 2 x 2 x 4 chunk column (`128 x 128 x 256` voxels) enclosing the giant mushroom's spore
@@ -328,8 +337,8 @@ fn fungal_grove_night_bake_exceeds_2x_control_and_matches_far_color() {
         "gpu_outdoor_fungal (00:00): core={core:?} giant={g_at:?} eye={eye:?} target={target:?} lit_luma={lit_luma:.4} ctrl_luma={ctrl_luma:.4} ratio={ratio:.2}x emissive_cells={lit_emissive} ctrl_emissive={ctrl_emissive}"
     );
     assert!(
-        lit_luma > ctrl_luma * 2.0 && lit_luma > 5.0,
-        "FungalGrove 00:00 non-sky luminance ({lit_luma:.4}) must exceed 2.0x control ({ctrl_luma:.4})"
+        (2.05..=3.0).contains(&ratio) && lit_luma > 5.0,
+        "FungalGrove 00:00 non-sky luminance ratio ({ratio:.2}x; lit={lit_luma:.4} vs ctrl={ctrl_luma:.4}) must stay restrained in 2.05..=3.0x"
     );
 
     assert_near_far_color_parity(&source, g_at, &lit_table);
