@@ -378,9 +378,7 @@ pub fn append_named<'a>(
                         .position(|added_name| added_name == name)
                         .map(|i| base + i as MaterialId)
                 });
-            if let Some(id) = resolved {
-                row.debris = id;
-            }
+            row.debris = resolved.unwrap_or(svet_world::AIR);
         }
         table.push(row);
     }
