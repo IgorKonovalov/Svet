@@ -1,18 +1,18 @@
 # 0197: Structural cantilever shear and cascading world crush
 
-> **Status:** in-progress 2026-12-27
+> **Status:** done 2026-12-27 (clean after Mode 4 review; 45-deg corbel cantilever shear, voxel-hinge felling, momentum-conserving world crush and 720-axis sparse detachment landed with 0 knobs)
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0139 (proposed), ADR-0137 (proposed), ADR-0138 (proposed), ADR-0127, ADR-0008
+> **Related ADRs:** ADR-0139 (accepted), ADR-0137 (accepted), ADR-0138 (proposed), ADR-0127, ADR-0008
 > **Runs:** Headless CPU Physics lane after Plans 0194 and 0195 (pairs visually with Plan 0196 GPU micro-rubble)
 
 ## TL;DR
 
-Build Physics Slice 3 across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)): add an edit-triggered `45 deg`-corbel-cone integer cantilever-shear and partial-brick voxel-hinge solver (`svet_world::stress`) so blowing out a bridge-linked tower's base snaps the overloaded bridge abutment and chopping a felling wedge two-thirds through a tree trunk snaps only the thin wood hinge (leaving the stump and `0.8 m` floor bricks intact while sparing untouched Gothic vaults and arches), and add momentum-conserving `RigidBody`-into-world impact crushing in `Dynamics::body_step` so heavy falling towers plow through weaker static roofs and lower bridges into cascading secondary collapses (`+0` new wire op kinds, `+0` knobs).
+Build Physics Slice 3 across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)): add an edit-triggered `45 deg`-corbel-cone integer cantilever-shear and partial-brick voxel-hinge solver (`svet_world::stress`) so blowing out a bridge-linked tower's base snaps the overloaded bridge abutment and chopping a felling wedge two-thirds through a tree trunk snaps only the thin wood hinge (leaving the stump and `0.8 m` floor bricks intact while sparing untouched Gothic vaults and arches), and add momentum-conserving `RigidBody`-into-world impact crushing in `Dynamics::body_step` so heavy falling towers plow through weaker static roofs and lower bridges into cascading secondary collapses (`+0` new wire op kinds, `+0` knobs).
 
 ## Context & decision
 
-Boolean 6-connectivity (`find_unsupported`) leaves a `1,000`-ton stone tower floating horizontally from a narrow bridge once its base pier is destroyed and lets a `3`-voxel wood sliver hold up a `25 m` tree, while `inv_mass = 0` terrain contacts stop a falling `500`-ton tower dead on a `2`-voxel wooden roof. Per [ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), `svet_world::stress` evaluates `45 deg`-arch-safe cantilever moments around edited cells (yielding `ShearFailure { seam, cells }` executed via existing `Op::Edit` + `Op::Detach`), and `Dynamics::body_step` crushes overloaded static world bricks while refunding post-fracture momentum and reporting `BodyStepResult::edit_result()` for automatic `CoarseGrid` updates and cascading `collapse` checks (draft guesses: `45 deg` corbel cone, `MAX_SHEARS_PER_QUERY = 4`, `MAX_CRUSHES_PER_TICK = 4`).
+Boolean 6-connectivity (`find_unsupported`) leaves a `1,000`-ton stone tower floating horizontally from a narrow bridge once its base pier is destroyed and lets a `3`-voxel wood sliver hold up a `25 m` tree, while `inv_mass = 0` terrain contacts stop a falling `500`-ton tower dead on a `2`-voxel wooden roof. Per [ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), `svet_world::stress` evaluates `45 deg`-arch-safe cantilever moments around edited cells (yielding `ShearFailure { seam, cells }` executed via existing `Op::Edit` + `Op::Detach`), and `Dynamics::body_step` crushes overloaded static world bricks while refunding post-fracture momentum and reporting `BodyStepResult::edit_result()` for automatic `CoarseGrid` updates and cascading `collapse` checks (draft guesses: `45 deg` corbel cone, `MAX_SHEARS_PER_QUERY = 4`, `MAX_CRUSHES_PER_TICK = 4`).
 
 ```mermaid
 flowchart LR
@@ -140,18 +140,18 @@ pub struct BodyStepResult {
 
 ### Notes
 
-- **Phase 5 deviations (same-crate / file-size hygiene, loosening no bar/API/ADR):**
-  - Raised `MAX_DETACH_AXIS` (`128 -> 512`) and `MAX_DETACH_VOXELS` (`65_536 -> 262_144`) in `crates/svet-world/src/support.rs` so hand-severed `30–50 m` trees and spires across split bricks match `svet-physics`'s `512`-axis sparse body cap.
+- **Phase 5 & Mode 4 deviations (same-crate / file-size / cap hygiene, loosening no bar/API/ADR):**
+  - Raised `SupportSettings::DEFAULT.max_region` (`4096 -> 8192`), `MAX_DETACH_AXIS` (`128 -> 1024`) and `MAX_DETACH_VOXELS` (`65_536 -> 1_048_576`) in `crates/svet-world/src/support.rs`, matching `svet-physics`'s sparse `MAX_BODY_AXIS = 720` / `MAX_BODY_BRICKS = 3072` / `MAX_BODY_SOLID_VOXELS = 1_572_864` caps and `apps/flythrough/logic`'s `MAX_DETACH_CELLS = 3072` / `MAX_PART_CELL_SPAN = 90` / `MAX_PARTITION_BODIES = 4`, so `15–60 m` giant trees and Gothic spires topple whole while `Op::Remove` fallbacks chunk to `<= WorldLimits::DEFAULT.region_cells_max` (`4096`).
   - Replaced `Prefab::from_fn` with `SparseBricks` in `crates/svet-physics/src/carve.rs` and cached OBB world AABBs in `crates/svet-physics/src/manifold.rs` per the Phase 5 sparse-allocation audit.
-  - Extracted hinge-last partition helpers to `apps/flythrough/logic/src/partition.rs` to keep `apps/flythrough/logic/src/lib.rs` under the `1,200`-line file-size cap (`1,075` lines), and kept staged-structure `Erase` demolition's `MAX_DETACH_CELLS = 48` constant local to `apps/flythrough/src/structures/staged.rs`.
+  - Extracted hinge-last partition helpers to `apps/flythrough/logic/src/partition.rs` to keep `apps/flythrough/logic/src/lib.rs` under the `1,200`-line file-size cap (`1,092` lines), and kept staged-structure `Erase` demolition's `MAX_DETACH_CELLS = 48` constant local to `apps/flythrough/src/structures/staged.rs`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{StressSettings, ShearFailure, find_overstressed, find_overstressed_with_stats, BodyStepResult}` (`crushed`, `touched`, `aabb`), `svet_net::Host::overstressed` (`logic.wit`)
-- **Budget readings:** Ryzen 9 5900HS (`perf-lock.sh exclusive`, uncapped `4245 -> 3518 MHz`, `92 -> 85 C`, load `3.06 -> 2.44` loaded: indicative): `collapse` `find_overstressed` **`477.23 µs`** (`< 1.0 ms`), `find_unsupported + find_overstressed` **`858.84 µs`** (`< 1.50 ms`); `step` `step_64_active_colliding` **`1.3330 ms`** (`<= 1.50 ms`), `step_world_crush_16` **`46.850 µs`**; §6 pins `0xd148_2e33_ff55_1ac6` (`svet-physics::replay`) & `0x0a21_238b_b6dc_81f1` (`svet-dst::physics`)
-- **Tip check:** `scripts/lane.sh tip` exit `0` at `1b1690a79` (`7/7` sole lavapipe gate tests + `22/22` `ci-cheap.mjs`)
+- **Budget readings:** Ryzen 9 5900HS (`1b1690a79`, `perf-lock.sh exclusive`, uncapped `4245 -> 3518 MHz`, `92 -> 85 C`, load `3.06 -> 2.44` loaded: indicative): `collapse` `find_overstressed` **`477.23 µs`** (`< 1.0 ms`), `find_unsupported + find_overstressed` **`858.84 µs`** (`< 1.50 ms`); `step` `step_64_active_colliding` **`1.3330 ms`** (`<= 1.50 ms`), `step_world_crush_16` **`46.850 µs`**; §6 pins `0xd148_2e33_ff55_1ac6` (`svet-physics::replay`) & `0x0a21_238b_b6dc_81f1` (`svet-dst::physics`)
+- **Tip check:** Mode 4 close gate exit `0` at `c44c1f95c` (`5/5` `svet-dst::physics`, `33/33` `svet-script-wasm`, `7/7` sole lavapipe gate via `test-changed.mjs --profile gate --sole --since main`, `cargo deny check`, `22/22` `ci-cheap.mjs`; `+0` lines in `svet-render`/WGSL on top of `main`'s `2606/2606` workspace gate)
 - **Outstanding `human` phases:** none
 
 ## Followups
 
-- Physics Slices 4–6 (`svet-sim` character coupling + CCD projectiles, joints/ragdolls, and `ADR-0094` cellular fluids) in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
+- Physics Slices 4–6 (`svet-sim` character coupling + CCD projectiles, joints/ragdolls, and `ADR-0094` cellular fluids) in [`docs/backlog/world-and-streaming.md`](../../backlog/world-and-streaming.md).
