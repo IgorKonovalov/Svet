@@ -160,6 +160,7 @@ pub fn draw_belt_and_controls(
     icons: &BeltIconCache,
     active: Option<&ActivePlacement>,
     entries: &[EntryRow],
+    show_belt_bar: bool,
     send: &mut Vec<String>,
 ) -> BeltPaint {
     let mut out = BeltPaint::default();
@@ -170,7 +171,7 @@ pub fn draw_belt_and_controls(
     }
 
     let mut controls_bottom = viewport.max.y - 6.0;
-    if belt.is_present() {
+    if show_belt_bar && belt.is_present() {
         let painted = draw_belt_bar(
             ui,
             viewport,

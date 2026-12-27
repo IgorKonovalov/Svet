@@ -18,7 +18,7 @@ use crate::hash::{hash3, mix64};
 pub use super::pine::{PineScaffoldSettings, grow_pine_scaffold};
 
 const CONIFER_SALT: u64 = 0xC041_FE20_0000_0001;
-pub(super) const TRIG_ONE: i64 = 4096;
+pub(crate) const TRIG_ONE: i64 = 4096;
 
 /// First-quadrant cosine table for `256` angular steps (`0..=64` = `0..=90 deg`), scaled by
 /// [`TRIG_ONE`] (`4096`).
@@ -152,14 +152,14 @@ fn bough_dz_fp(len_fp: i64, t_q8: i64, droop_q8: i32, upturn_q8: i32) -> i64 {
     ((droop_term + climb_term + up_term) / (256 * 256)) as i64
 }
 
-pub(super) fn pick_range(h: u64, lo: i64, hi: i64) -> i64 {
+pub(crate) fn pick_range(h: u64, lo: i64, hi: i64) -> i64 {
     if hi <= lo {
         return lo;
     }
     lo + (h % (hi - lo + 1) as u64) as i64
 }
 
-pub(super) fn finish_skeleton(
+pub(crate) fn finish_skeleton(
     nodes: Vec<Node>,
     rounds: u32,
     pipe_tip: i64,

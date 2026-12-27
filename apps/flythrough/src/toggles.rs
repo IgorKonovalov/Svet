@@ -604,7 +604,20 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("snap {}", m.snap.name()),
         flip: |m, _| m.snap = m.snap.other(),
     },
+    Toggle {
+        press: Press::Key(KeyCode::KeyH, None),
+        name: SHOW_BELT,
+        group: Group::Readings,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| format!("show belt {}", on(m.show_belt)),
+        flip: |m, _| m.show_belt = !m.show_belt,
+    },
 ];
+
+/// The `readings` group's creative-belt visibility toggle (`H` key; Plan 0199 Phase 5).
+pub const SHOW_BELT: &str = "show belt";
 
 /// The `structures` group's snap toggle's name: its key's press says its row in the notice.
 pub const SNAP: &str = "snap";

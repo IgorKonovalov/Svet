@@ -305,6 +305,7 @@ impl Flythrough {
             prev_camera: None,
             still_frames: 0,
             state_gen: next_gen,
+            specimen_stage: None,
             embedded: self.embedded,
             last_size: self.args.surface_size(),
         });
@@ -411,6 +412,16 @@ impl Flythrough {
     /// change (`0` before the run exists).
     pub fn state_generation(&self) -> u64 {
         self.run.as_ref().map_or(0, |r| r.state_gen)
+    }
+
+    /// Whether the fly-through is currently configured for `--source specimens` so `svet-editor`
+    /// can auto-focus `Tab::Specimens` and default the creative belt hidden on launch.
+    pub fn is_specimens_mode(&self) -> bool {
+        self.run
+            .as_ref()
+            .map_or(self.args.mode.is_specimens(), |r| {
+                r.args.mode.is_specimens()
+            })
     }
 
     /// Marks the fly-through as embedded inside an editor window (ADR-0124), suppressing bitmap

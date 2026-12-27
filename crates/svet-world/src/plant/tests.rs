@@ -312,6 +312,7 @@ fn rooted(seed: u64) -> Item {
         skeleton: s,
         material: 9,
         sink: 2,
+        profile: DrapeProfile::Round,
     })
 }
 

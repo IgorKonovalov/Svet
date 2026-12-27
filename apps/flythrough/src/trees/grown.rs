@@ -1,43 +1,44 @@
-//! The grown trees (ADR-0091): species rows for `svet_world::grow`, built per seed into item
-//! tables on the fly-through's own threads, and the three layers the hills plant them in.
-//!
-//! **A species** is a crown (an ellipsoid envelope with colonisation parameters and tip blobs,
-//! or a whorled [`Crown::Conifer`] skeleton with flat [`Tips::Pads`] needle sprays) and an
-//! optional root drape. Broadleaf is an ellipsoid crown with tip blobs and roots; conifer uses
-//! [`Crown::Conifer`] (`conifer::grow_conifer`) with [`Tips::Pads`] flat needle pads; shrub a
-//! small ellipsoid near the ground; bare the broadleaf's crown with no blobs, with roots. A log
-//! is grown in a capsule along x, rests on the ground and has no blobs. Every row's numbers are
-//! a first guess the owner's window picks among.
-//!
-//! **The layers**: 0 the trees (broadleaf, conifer, bare), 1 the shrubs (the shrub rows and
-//! Plan 0115's clump and patch, [`crate::outdoor::vines::items`]) kept off the trees by a
-//! cross radius, 2 the logs kept off both. A variant `v` of a species is grown from
-//! `mix64(seed ^ salt ^ v)`, its tips in [`leaf_row`] of `v` and the row's index.
+//! The grown trees (ADR-0091, ADR-0141, Plan 0199): small-class species rows built via
+//! `apps/flora` (`grow::scaffold` + `Tips::Plates` + dorsal roots for broadleaves, whorled
+//! `grow_conifer` + `Tips::Pads` for conifers, and `Habit::DeadSnag` snags with exposed Plan
+//! 0194 heartwood/sapwood ends), shrubs, sawn logs and resting `Habit::Uprooted` windthrow
+//! trees with 17-spoke root-plate discs.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use flora::Habit;
+use flora::broadleaf::{BroadleafOverrides, grow_broadleaf, oak_recipe};
+use flora::conifer::{ConiferOverrides, grow_conifer_recipe, spruce_recipe};
+use svet_world::grow::scaffold::grow_scaffold;
 use svet_world::grow::{
-    Capsule, ConiferSettings, Crowns, Disc, Ellipsoid, GrowSettings, NeedlePads, Pipe, Skeleton,
-    TipBlobs, Tips, WoodDetail, colonize, conifer, rasterize_with,
+    Capsule, ConiferSettings, Ellipsoid, GrowSettings, NeedlePads, Pipe, PlateClusters,
+    ScaffoldSettings, Skeleton, TipBlobs, Tips, WoodDetail, colonize, conifer, rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
-use svet_world::plant::{Drape, Layer};
-use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
+use svet_world::plant::{Drape, Item, Layer};
+use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF};
 
 use super::species::{self, Class};
 use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
-    BARK, BARK_DARK, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES, CONIFER_HEARTWOOD,
-    CONIFER_SAPWOOD, GIANT_CONIFER_LEAVES, HEARTWOOD, LEAF_ROWS, OAK_LEAVES, PINE_LEAVES, SAPWOOD,
-    SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
+    BARK, BARK_DARK, BARK_PALE, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES,
+    CONIFER_HEARTWOOD, CONIFER_SAPWOOD, GIANT_CONIFER_LEAVES, HEARTWOOD, LEAF_ROWS, OAK_LEAVES,
+    PINE_LEAVES, SAPWOOD, SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES,
+    TALL_CONIFER_LEAVES, WILLOW_LEAVES, flora_palette,
 };
 
 /// A species' crown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Crown {
-    /// An ellipsoid of `radii` about `(0, 0, z)` over the root.
-    Ellipsoid { z: i32, radii: [u32; 3] },
+    /// Multi-leader broadleaf scaffold (`grow::scaffold` + `Tips::Plates`).
+    Scaffold {
+        height: u32,
+        radius: u32,
+        split_from_q8: u8,
+        leaders: u8,
+        dead_snag: bool,
+    },
     /// A whorled conifer (`crown_start`, `base_radius`, `height`, `whorls`) with flat needle pads.
     Conifer {
         crown_start: u32,
@@ -45,6 +46,8 @@ pub enum Crown {
         height: u32,
         whorls: u32,
     },
+    /// A compact space-colonised ellipsoid (shrub layer).
+    Ellipsoid { z: i32, radii: [u32; 3] },
 }
 
 /// A species row.
@@ -57,16 +60,14 @@ pub struct Species {
     pub influence: u32,
     pub kill: u32,
     pub step: i64,
-    /// Tip blob radii and roughness, or no blobs.
+    /// Tip blob / plate / pad radii and roughness, or no foliage.
     pub tips: Option<([u32; 3], u8)>,
-    /// A root drape grown in a disc of this radius, or none.
+    /// A dorsal root drape's radius, or none.
     pub roots: Option<u32>,
     /// Variants built per seed, and each one's weight in its layer.
     pub variants: usize,
     pub weight: u16,
-    /// The size against Plan 0116's rows in fixed point ([`FIXED_ONE`] is one): the
-    /// colonisation's lengths, the tip blobs and the roots' parameters scale by it
-    /// ([`GrowSettings::scaled`]); the crown above is given at its size.
+    /// Fixed-point size scale (`FIXED_ONE` = 1.0).
     pub scale: i64,
     /// The pipe model's tip radius (fixed point).
     pub pipe: i64,
@@ -74,19 +75,23 @@ pub struct Species {
     pub footing: Option<u8>,
 }
 
-/// The tree layer's species.
+/// The small tree layer's species: multi-leader broadleaves (with dorsal buttress roots),
+/// whorled conifers and standing `DeadSnag` bare trees.
 pub const TREES: [Species; 3] = [
     Species {
         name: "broadleaf",
-        crown: Crown::Ellipsoid {
-            z: 56,
-            radii: [22, 22, 16],
+        crown: Crown::Scaffold {
+            height: 66,
+            radius: 22,
+            split_from_q8: 76,
+            leaders: 4,
+            dead_snag: false,
         },
-        points: 600,
-        influence: 14,
-        kill: 4,
-        step: 2 * FIXED_ONE,
-        tips: Some(([4, 4, 3], 48)),
+        points: 0,
+        influence: 1,
+        kill: 1,
+        step: FIXED_ONE,
+        tips: Some(([6, 6, 3], 76)),
         roots: Some(20),
         variants: 8,
         weight: 3,
@@ -98,9 +103,9 @@ pub const TREES: [Species; 3] = [
         name: "conifer",
         crown: Crown::Conifer {
             crown_start: 10,
-            radius: 20,
-            height: 66,
-            whorls: 13,
+            radius: 22,
+            height: 78,
+            whorls: 15,
         },
         points: 0,
         influence: 1,
@@ -116,14 +121,17 @@ pub const TREES: [Species; 3] = [
     },
     Species {
         name: "bare",
-        crown: Crown::Ellipsoid {
-            z: 50,
-            radii: [20, 20, 14],
+        crown: Crown::Scaffold {
+            height: 68,
+            radius: 22,
+            split_from_q8: 80,
+            leaders: 3,
+            dead_snag: true,
         },
-        points: 400,
-        influence: 14,
-        kill: 4,
-        step: 2 * FIXED_ONE,
+        points: 0,
+        influence: 1,
+        kill: 1,
+        step: FIXED_ONE,
         tips: None,
         roots: Some(18),
         variants: 4,
@@ -157,45 +165,55 @@ pub const SHRUB: Species = Species {
 /// Log variants per seed: grown in a capsule [`LOG_LENGTH`] voxels along x of radius 2.
 pub const LOG_VARIANTS: usize = 4;
 
+/// Resting `Habit::Uprooted` windthrow variants appended to the log layer in full-class builds
+/// (1 uprooted broadleaf + 1 uprooted conifer with 17-spoke root-plate discs).
+pub const UPROOTED_VARIANTS: usize = 2;
+
 /// A log's length along its axis (local `+x` from its root), in voxels.
 pub const LOG_LENGTH: i32 = 32;
 
 const SPECIES_SALT: u64 = 0x6705_0000_0000_0001;
 const ROOT_SALT: u64 = 0x6705_0000_0000_0002;
 const LOG_SALT: u64 = 0x6705_0000_0000_0003;
+const UPROOTED_SALT: u64 = 0x6705_0000_0000_0004;
 
-/// `v` times the fixed-point `scale`, rounded to the nearest.
-fn times(v: i64, scale: i64) -> i64 {
-    (v * scale + FIXED_HALF).div_euclid(FIXED_ONE)
-}
+const SMALL_BROAD_HABITS: [Habit; 8] = [
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Ancient,
+    Habit::StormBroken,
+    Habit::Natural,
+    Habit::Sapling,
+];
 
-/// The roots of a tree: a disc of `radius` grown from the root node, in `material`, the
-/// colonisation's lengths and the pipe's tip `scale` times Plan 0116's.
-pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape {
-    let disc = Disc {
-        center: [0, 0, 0],
-        radius,
-        thickness: 1,
+const SMALL_CONIFER_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Ancient,
+];
+
+/// Buttress-aligned dorsal surface roots (`Drape::dorsal_roots`, Plan 0199) for a tree of
+/// `radius` in `material`.
+pub fn roots(seed: u64, radius: u32, _scale: i64, material: MaterialId) -> Drape {
+    let spokes = if radius >= 48 {
+        6
+    } else if radius >= 24 {
+        5
+    } else {
+        4
     };
-    let p = GrowSettings {
-        root: [0, 0, 0],
-        points: 120,
-        influence: 8,
-        kill: 3,
-        step: 2 * FIXED_ONE,
-        rounds: 60,
-        tropism: [0, 0, 0],
-    }
-    .scaled(scale);
-    let mut s = colonize(seed, &disc, p);
-    s.radii(Pipe {
-        tip: times(FIXED_HALF, scale),
-    });
-    Drape {
-        skeleton: s,
-        material,
-        sink: 2,
-    }
+    let crest = if radius >= 48 {
+        4
+    } else if radius >= 24 {
+        3
+    } else {
+        2
+    };
+    let shoulder = if radius >= 36 { 2 } else { 1 };
+    Drape::dorsal_roots(seed, radius, spokes, material, crest, shoulder, 2)
 }
 
 /// The skeleton (radii set) and the tips of variant `v` of species row `index` (its place
@@ -203,6 +221,64 @@ pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape 
 pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Skeleton, Tips) {
     let s = variant_seed(seed, index, v);
     match sp.crown {
+        Crown::Scaffold {
+            height,
+            radius,
+            split_from_q8,
+            leaders,
+            dead_snag,
+        } => {
+            let habit = if dead_snag {
+                Habit::DeadSnag
+            } else {
+                SMALL_BROAD_HABITS[v % SMALL_BROAD_HABITS.len()]
+            };
+            let h_var = (hash3(s, [0, 0, 0]) % 13) as u32;
+            let r_var = (hash3(s, [1, 0, 0]) % 7) as u32;
+            let base_cfg = ScaffoldSettings {
+                root: [0, 0, 0],
+                height: height + h_var,
+                radius: radius + r_var,
+                split_from_q8,
+                leaders,
+                boughs_per_leader: 3,
+                fork_depth: if dead_snag { 1 } else { 2 },
+                lift_q8: 64,
+                plate_flat_q8: 196,
+                lean: [
+                    ((hash3(s, [2, 0, 0]) % 9) as i32) - 4,
+                    ((hash3(s, [3, 0, 0]) % 9) as i32) - 4,
+                ],
+                lop_mask_q8: 0,
+                storm_dir_q8: None,
+                trunk_cap: 3 * FIXED_ONE,
+                pipe_tip: sp.pipe,
+            };
+            let base_plates = sp.tips.map(|(radii, roughness)| PlateClusters {
+                seed: s,
+                radius_xy: radii[0],
+                thickness_z: radii[2],
+                flatness_q8: 196,
+                roughness,
+                min_z: ((height + h_var) * u32::from(split_from_q8) / 256) as i32,
+                palette: LEAF_ROWS,
+            });
+            let tr = flora::habit::transform_broadleaf(
+                habit,
+                s,
+                base_cfg,
+                base_plates,
+                BARK,
+                BARK_PALE,
+                WoodDetail::default(),
+                sp.roots,
+                3,
+                1,
+            );
+            let skel = grow_scaffold(s, tr.scaffold);
+            let tips = tr.plates.map_or(Tips::None, Tips::Plates);
+            (skel, tips)
+        }
         Crown::Ellipsoid { z, radii } => {
             let env = Ellipsoid {
                 center: [0, 0, z],
@@ -239,10 +315,11 @@ pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Ske
             height,
             whorls,
         } => {
+            let habit = SMALL_CONIFER_HABITS[v % SMALL_CONIFER_HABITS.len()];
             let h_var = (hash3(s, [0, 0, 0]) % 9) as u32;
             let r_var = (hash3(s, [1, 0, 0]) % 5) as u32;
             let w_var = (hash3(s, [2, 0, 0]) % 3) as u32;
-            let cfg = ConiferSettings {
+            let base_cfg = ConiferSettings {
                 root: [0, 0, 0],
                 height: height + h_var,
                 crown_start,
@@ -257,17 +334,26 @@ pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Ske
                 trunk_cap: 2 * FIXED_ONE,
                 pipe_tip: sp.pipe,
             };
-            let skel = conifer::grow_conifer(s, cfg);
-            let tips = sp.tips.map_or(Tips::None, |(radii, roughness)| {
-                Tips::Pads(NeedlePads {
-                    seed: s,
-                    radius_xy: radii[0],
-                    thickness_z: radii[2],
-                    droop_outer: 1,
-                    roughness,
-                    palette: LEAF_ROWS,
-                })
+            let base_pads = sp.tips.map(|(radii, roughness)| NeedlePads {
+                seed: s,
+                radius_xy: radii[0],
+                thickness_z: radii[2],
+                droop_outer: 1,
+                roughness,
+                palette: LEAF_ROWS,
             });
+            let (cfg, pads, _, _) = flora::habit::transform_conifer(
+                habit,
+                s,
+                base_cfg,
+                base_pads,
+                BARK,
+                BARK_PALE,
+                WoodDetail::default(),
+            );
+            let raw = conifer::grow_conifer(s, cfg);
+            let skel = flora::habit::lop_skeleton(&raw, s, habit);
+            let tips = pads.map_or(Tips::None, Tips::Pads);
             (skel, tips)
         }
     }
@@ -281,13 +367,27 @@ fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
 pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
     let s = variant_seed(seed, index, v);
     let (skel, tips) = species_skeleton(seed, sp, index, v);
+    let is_snag = matches!(
+        sp.crown,
+        Crown::Scaffold {
+            dead_snag: true,
+            ..
+        }
+    );
+    let is_storm = matches!(
+        sp.crown,
+        Crown::Scaffold {
+            dead_snag: false,
+            ..
+        }
+    ) && SMALL_BROAD_HABITS[v % SMALL_BROAD_HABITS.len()] == Habit::StormBroken;
     let detail = if index < TREES.len() {
         let conifer = matches!(sp.crown, Crown::Conifer { .. });
         WoodDetail {
             collar_flare_q8: 96,
             collar_span: 3,
             scar_material: (index == 0).then_some(BARK_DARK),
-            scar_density_q8: if index == 0 { 12 } else { 0 },
+            scar_density_q8: if index == 0 { 14 } else { 0 },
             sapwood: Some(if conifer { CONIFER_SAPWOOD } else { SAPWOOD }),
             heartwood: Some(if conifer {
                 CONIFER_HEARTWOOD
@@ -296,18 +396,20 @@ pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
             }),
             heart_q8: if conifer { 132 } else { 136 },
             open_ends: false,
+            open_tip_ends: is_snag || is_storm,
             seed: s,
         }
     } else {
         WoodDetail::default()
     };
-    let g = rasterize_with(&skel, BARK, &tips, detail);
+    let bark = if is_snag { BARK_PALE } else { BARK };
+    let g = rasterize_with(&skel, bark, &tips, detail);
     let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(CANOPY_RULE);
     if let Some(d) = sp.footing {
         item = item.with_footing(d);
     }
     match sp.roots {
-        Some(r) => item.with_drape(roots(s ^ ROOT_SALT, r, sp.scale, BARK)),
+        Some(r) => item.with_drape(roots(s ^ ROOT_SALT, r, sp.scale, bark)),
         None => item,
     }
 }
@@ -333,11 +435,44 @@ pub fn grow_log(seed: u64, v: usize) -> Item {
         .with_far(CANOPY_RULE)
 }
 
+/// Resting `Habit::Uprooted` windthrow item (`v = 0` broadleaf oak, `v = 1` spruce conifer)
+/// with 17-spoke root-plate disc, ground-clamped limbs and family leaf remaps (Plan 0199).
+pub fn grow_uprooted(seed: u64, v: usize) -> Item {
+    let s = mix64(seed ^ UPROOTED_SALT ^ v as u64);
+    let pal = flora_palette();
+    if v.is_multiple_of(2) {
+        let recipe = oak_recipe(&pal);
+        grow_broadleaf(
+            &recipe,
+            s,
+            Habit::Uprooted,
+            BroadleafOverrides {
+                height: Some(72),
+                radius: Some(22),
+                ..BroadleafOverrides::default()
+            },
+        )
+        .item
+    } else {
+        let recipe = spruce_recipe(&pal);
+        grow_conifer_recipe(
+            &recipe,
+            s,
+            Habit::Uprooted,
+            ConiferOverrides {
+                height: Some(76),
+                radius: Some(18),
+                whorls: Some(12),
+                ..ConiferOverrides::default()
+            },
+        )
+        .item
+    }
+}
+
 /// Log variant `v`'s skeleton (radii set) for `seed`.
 pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
     let s = mix64(seed ^ LOG_SALT ^ v as u64);
-    // Start the attraction capsule ahead of `root = [0, 0, 0]` so no backward twigs occlude
-    // the flat sawn cut face at the butt end of the log (Plan 0194).
     let env = Capsule {
         a: [3, 0, 0],
         b: [LOG_LENGTH, 0, 0],
@@ -360,76 +495,69 @@ pub fn log_skeleton(seed: u64, v: usize) -> Skeleton {
 
 /// The lowest written z of `p`.
 fn lowest_z(p: &Prefab) -> i32 {
-    let s = p.size().map(|v| v as i32);
-    (0..s[2])
-        .find(|&z| (0..s[1]).any(|y| (0..s[0]).any(|x| p.get([x, y, z]).is_some())))
-        .unwrap_or(0)
+    flora::lowest_z(p)
 }
 
-/// One build job: a tree row's variant, a shrub variant, a log variant, or a variant of a
-/// tall or giant row of [`species::ROWS`] (its index, the variant), its far copies built
-/// with it.
 #[derive(Clone, Copy)]
 enum Job {
     Tree(usize, usize),
     Shrub(usize),
     Log(usize),
+    Uprooted(usize),
     Class(usize, usize),
 }
 
 /// The grown items of a build, by class.
 #[derive(Clone, Debug, Default)]
 pub struct Built {
-    /// Plan 0116's tree rows, by row then variant.
+    /// Small tree rows, by row then variant.
     pub trees: Vec<Item>,
     pub shrubs: Vec<Item>,
+    /// Resting logs and (in full-class builds) resting `Habit::Uprooted` windthrow trees.
     pub logs: Vec<Item>,
-    /// The tall and giant classes' variants, by row of [`species::ROWS`] then variant; empty
-    /// unless asked for.
+    /// Tall and giant classes' variants, by row of [`species::ROWS`] then variant.
     pub tall: Vec<Item>,
     pub giants: Vec<Item>,
 }
 
-/// The grown items of every row for `seed`, built on up to `threads` threads (the result does
-/// not depend on the count): the trees by row then variant, the shrubs, the logs.
+/// Small-class grown items (26 items: 16 trees, 6 shrubs, 4 logs) built on up to `threads`.
 pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
     let b = build_classes(seed, threads, false);
     (b.trees, b.shrubs, b.logs)
 }
 
-/// [`build`], and with `classes` the tall and giant rows' variants ([`species`]) too. The
-/// distinct species crown clusters are pre-built in parallel before the variant jobs start so
-/// no worker stalls waiting for another row's clusters; the giants are queued first so the
-/// longest jobs start first.
+/// [`build`], and with `classes` the tall and giant rows' variants ([`species`]) plus resting
+/// `Habit::Uprooted` windthrow trees in `logs`; giants are queued first so the longest jobs
+/// start first.
 pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     let mut jobs = Vec::new();
-    let crowns = if classes {
+    if classes {
         for class in [Class::Giant, Class::Tall] {
             for (i, row) in species::rows_of(class) {
                 jobs.extend((0..row.variants).map(|v| Job::Class(i, v)));
             }
         }
-        build_crowns(seed, threads)
-    } else {
-        Vec::new()
-    };
+    }
     for (i, sp) in TREES.iter().enumerate() {
         jobs.extend((0..sp.variants).map(|v| Job::Tree(i, v)));
     }
     jobs.extend((0..SHRUB.variants).map(Job::Shrub));
     jobs.extend((0..LOG_VARIANTS).map(Job::Log));
+    if classes {
+        jobs.extend((0..UPROOTED_VARIANTS).map(Job::Uprooted));
+    }
     let next = AtomicUsize::new(0);
     let mut built: Vec<Option<Item>> = vec![None; jobs.len()];
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads.clamp(1, jobs.len()))
             .map(|k| {
-                let (jobs, next, crowns) = (&jobs, &next, &crowns);
+                let (jobs, next) = (&jobs, &next);
                 svet_render::threads::spawn_scoped_named(s, format!("grow {k}"), move || {
                     let mut out = Vec::new();
                     loop {
                         let i = next.fetch_add(1, Ordering::Relaxed);
                         let Some(&job) = jobs.get(i) else { break };
-                        out.push((i, grow_job(seed, job, crowns)));
+                        out.push((i, grow_job(seed, job)));
                     }
                     out
                 })
@@ -447,7 +575,7 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
         match job {
             Job::Tree(..) => out.trees.push(item),
             Job::Shrub(_) => out.shrubs.push(item),
-            Job::Log(_) => out.logs.push(item),
+            Job::Log(_) | Job::Uprooted(_) => out.logs.push(item),
             Job::Class(r, _) => match species::ROWS[*r].class {
                 Class::Tall => out.tall.push(item),
                 Class::Giant => out.giants.push(item),
@@ -457,54 +585,18 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     out
 }
 
-/// Builds every broadleaf/columnar row's crown cluster table in parallel on up to `threads`
-/// threads; whorled conifer rows skip cluster building (`None`).
-fn build_crowns(seed: u64, threads: usize) -> Vec<Option<Crowns>> {
-    let count = species::ROWS.len();
-    let next = AtomicUsize::new(0);
-    let mut built: Vec<Option<Option<Crowns>>> = vec![None; count];
-    std::thread::scope(|s| {
-        let workers: Vec<_> = (0..threads.clamp(1, count))
-            .map(|k| {
-                let next = &next;
-                svet_render::threads::spawn_scoped_named(s, format!("grow crowns {k}"), move || {
-                    let mut out = Vec::new();
-                    loop {
-                        let r = next.fetch_add(1, Ordering::Relaxed);
-                        if r >= count {
-                            break;
-                        }
-                        out.push((r, species::clusters(seed, r)));
-                    }
-                    out
-                })
-            })
-            .collect();
-        for w in workers {
-            for (r, c) in w.join().expect("a grow crown worker panicked") {
-                built[r] = Some(c);
-            }
-        }
-    });
-    built
-        .into_iter()
-        .map(|c| c.expect("every species crown built"))
-        .collect()
-}
-
-fn grow_job(seed: u64, job: Job, crowns: &[Option<Crowns>]) -> Item {
+fn grow_job(seed: u64, job: Job) -> Item {
     match job {
         Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
         Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
         Job::Log(v) => grow_log(seed, v),
-        Job::Class(r, v) => species::grow(seed, r, v, crowns[r].as_ref()),
+        Job::Uprooted(v) => grow_uprooted(seed, v),
+        Job::Class(r, v) => species::grow(seed, r, v, None),
     }
 }
 
-/// The palettes a small tree of row `r` of [`TREES`] may wear in place of its own: its
-/// family's ([`FAMILY_PALETTES`]).
+/// The palettes a small tree of row `r` of [`TREES`] may wear in place of its own.
 pub const FAMILY_PALETTES: [&[[MaterialId; 3]]; 3] = [
-    // The broadleaf: tall broadleaf, columnar, birch, willow and spreading oak.
     &[
         TALL_BROAD_LEAVES,
         COLUMNAR_LEAVES,
@@ -512,7 +604,6 @@ pub const FAMILY_PALETTES: [&[[MaterialId; 3]]; 3] = [
         WILLOW_LEAVES,
         OAK_LEAVES,
     ],
-    // The conifer: spruce, blue spruce, giant conifer, Scots pine, lodgepole pine and scrub pine.
     &[
         TALL_CONIFER_LEAVES,
         BLUE_SPRUCE_LEAVES,
@@ -521,15 +612,13 @@ pub const FAMILY_PALETTES: [&[[MaterialId; 3]]; 3] = [
         SLIM_PINE_LEAVES,
         SCRUB_PINE_LEAVES,
     ],
-    // The bare tree has no leaves to remap.
     &[],
 ];
 
-/// Plan 0116's tree items (`trees`, by row of [`TREES`] then variant, as [`build`] gives
-/// them) with remaps to their family's palettes ([`FAMILY_PALETTES`]): a leaved variant `v`
-/// may wear, in place of its own leaf row, row `v % 3` of each palette of its family, so a
-/// small broadleaf never wears a conifer's colour; a bare row has no leaves to remap.
-pub fn remap_small(seed: u64, trees: Vec<Item>) -> Vec<Item> {
+/// Small tree items (`trees`, by row of [`TREES`] then variant) with family leaf-palette
+/// remaps (`FAMILY_PALETTES`): every leaved small broadleaf or conifer maps its 3-shade
+/// `LEAF_ROWS` onto each palette in its own family; bare `DeadSnag` rows carry no leaf remaps.
+pub fn remap_small(_seed: u64, trees: Vec<Item>) -> Vec<Item> {
     let mut rows = TREES
         .iter()
         .enumerate()
@@ -537,37 +626,28 @@ pub fn remap_small(seed: u64, trees: Vec<Item>) -> Vec<Item> {
     trees
         .into_iter()
         .map(|item| {
-            let Some((r, v)) = rows.next() else {
+            let Some((r, _v)) = rows.next() else {
                 return item;
             };
             if TREES[r].tips.is_none() || FAMILY_PALETTES[r].is_empty() {
                 return item;
             }
-            let remaps = if matches!(TREES[r].crown, Crown::Conifer { .. }) {
-                FAMILY_PALETTES[r]
-                    .iter()
-                    .map(|palette| {
-                        vec![
-                            (LEAF_ROWS[0], palette[0]),
-                            (LEAF_ROWS[1], palette[1]),
-                            (LEAF_ROWS[2], palette[2]),
-                        ]
-                    })
-                    .collect()
-            } else {
-                let own = leaf_row(seed, v + 16 * r);
-                FAMILY_PALETTES[r]
-                    .iter()
-                    .map(|palette| vec![(own, palette[v % 3])])
-                    .collect()
-            };
+            let remaps = FAMILY_PALETTES[r]
+                .iter()
+                .map(|palette| {
+                    vec![
+                        (LEAF_ROWS[0], palette[0]),
+                        (LEAF_ROWS[1], palette[1]),
+                        (LEAF_ROWS[2], palette[2]),
+                    ]
+                })
+                .collect();
             item.with_remaps(remaps)
         })
         .collect()
 }
 
-/// The hills' three layers over the built items, `extra` joining the shrub layer (the clump
-/// and the patch, or a consumer's own prefab).
+/// The hills' three layers over the built items, `extra` joining the shrub layer.
 pub fn layers(
     trees: Vec<Item>,
     mut shrubs: Vec<Item>,
@@ -600,8 +680,7 @@ pub fn layers(
     ]
 }
 
-/// The clump and the patch of [`crate::outdoor::vines::items`] as items: the clump sunk one
-/// voxel into the ground, the patch one voxel over it.
+/// The clump and the patch of [`crate::outdoor::vines::items`] as items.
 pub fn growth_items(seed: u64) -> Vec<Item> {
     let [clump, patch] = crate::outdoor::vines::items(seed);
     let c = clump.size().map(|v| v as i32);

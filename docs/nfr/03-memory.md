@@ -926,6 +926,23 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
 - `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
   `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
 
+## Shared `apps/flora` multi-habit tables and analytical far palms ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB, commit `bc7c5a8d3`, `--release`, `planted::reading::grown_library_build_and_ram` +
+`phase3_all_worlds_build_and_ram`, and `live/p5-rtx/` exclusive perf lock;
+[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+
+- **4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 30 MB` Plan 0199 bar, `<= 40 MB` Plans 0199–0200 track cap):**
+  - `outdoor` (`82` items across 12 species + 7 ecological `Habit`s): **`17.30 MB`** (`14,578,044 B` / `13.90 MB` prefabs + `3,558,768 B` / `3.39 MB` far copies; `-1.45 MB` vs Plan 0194's `18.75 MB` while adding all 7 habits).
+  - `mountains`: **`2.06 MB`**; `ruins`: **`0.11 MB`**; `atoll` (with analytical `L1..L3` coconut-palm `FarCopy` prefabs + multi-plate corals): **`1.06 MB`**.
+  - **Combined total: `20.52 MB`** (**met** `<= 30 MB`, leaving **`19.48 MB`** inside the `40 MB` track cap for [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)).
+- **Settled RTX 3080 Floor 1080p VRAM (`live/p5-rtx/`):** `outdoor 08:00` `mirror` live **`366.24 MB`**,
+  `far levels` live **`232 MiB`** (`<= 0.72 GB`), `frame targets` **`573.12 MB`** (`+0 B`); `beach
+  shore 12:00` `mirror` live **`194.53 MB`**, `far levels` live **`160 MiB`** (`-6 MiB` vs Plan
+  0183's `166 MiB`), `frame targets` **`596.00 MB`** (`+0 B`); `specimens` isolated stage `mirror`
+  live **`33.12 MB`**, `far levels` live **`93 MiB`**.
+
 ## Cosmetic weather `FallMap` ([Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), 2026-12-27)
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
@@ -944,4 +961,3 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
     `43.3 %` of `1.5 GB` misc VRAM ceiling.
 - `SAMPLED_TEXTURES_NEEDED` raised `23 -> 24 <= 24` (`world_layout` slot `23` `FallMap`);
   `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
-

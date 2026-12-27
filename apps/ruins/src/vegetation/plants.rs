@@ -1,14 +1,17 @@
 //! Deterministic prefab builders for the canyon's flora (`TREES`, `RIPARIAN`, `SCRUB`):
-//! stunted Colorado pinyon pines, twisted canyon junipers, lakeside reed/rush clumps, bushy
-//! multi-stemmed desert-willow/tamarisk shrubs, spiky agave/yucca rosettes and desert
-//! sagebrush cushions. Pure integer and fixed-point math throughout.
+//! canyon-rim Colorado pinyon pines and twisted junipers migrated onto `apps/flora` with
+//! `Natural`/`Windswept`/`Ancient`/`DeadSnag`/`StormBroken` habits (ADR-0141, Plan 0199),
+//! plus lakeside reed/rush clumps, multi-stemmed willow/tamarisk shrubs, spiky agave/yucca
+//! rosettes and desert sagebrush cushions. Pure integer and fixed-point math throughout.
 
 use std::sync::Arc;
 
+use flora::broadleaf::{BroadleafOverrides, BroadleafRecipe, grow_broadleaf};
+use flora::conifer::{ConiferKind, ConiferOverrides, ConiferRecipe, PineSpec, grow_conifer_recipe};
+use flora::{BarkDetail, Habit, dir16};
 use svet_world::fixed::{FIXED_HALF, FIXED_ONE};
 use svet_world::grow::{
-    Ellipsoid, Envelope, GrowSettings, PineScaffoldSettings, PineTufts, Pipe, Shell, TipBlobs,
-    Tips, Union, WoodDetail, colonize, conifer, rasterize, rasterize_with,
+    Ellipsoid, Envelope, GrowSettings, Pipe, TipBlobs, Union, colonize, rasterize,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::plant::Item;
@@ -24,27 +27,28 @@ const WILLOW_SALT: u64 = 0x5E6E_0400_0000_0001;
 const AGAVE_SALT: u64 = 0x5E6E_0500_0000_0001;
 const SAGE_SALT: u64 = 0x5E6E_0600_0000_0001;
 
-/// cos and sin of `k` sixteenths of a turn, in thousandths.
-const COS16: [i32; 16] = [
-    1000, 924, 707, 383, 0, -383, -707, -924, -1000, -924, -707, -383, 0, 383, 707, 924,
+const PINYON_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Windswept,
+    Habit::Ancient,
+    Habit::DeadSnag,
 ];
 
-fn dir16(k: u64) -> [i32; 2] {
-    let k = (k % 16) as usize;
-    [COS16[k], COS16[(k + 12) % 16]]
-}
+const JUNIPER_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Windswept,
+    Habit::Ancient,
+    Habit::StormBroken,
+];
 
 /// The lowest local z a voxel of `p` lies at.
 pub(super) fn lowest(p: &Prefab) -> i32 {
-    let s = p.size().map(|v| v as i32);
-    (0..s[2])
-        .find(|&z| (0..s[1]).any(|y| (0..s[0]).any(|x| p.get([x, y, z]).is_some())))
-        .unwrap_or(0)
+    flora::lowest_z(p)
 }
 
-/// Wraps a prefab into a footing [`Item`] anchored one voxel below its lowest voxel on the
-/// given `[ax, ay]` column, pre-warming footing and far-copy caches.
-fn footing_item(prefab: Prefab, ax: i32, ay: i32, weight: u16, footing: u8) -> Item {
+/// Wraps a low riparian/scrub prefab into a footing [`Item`] anchored one voxel below its
+/// lowest voxel on `[ax, ay]`, pre-warming footing and far-copy caches.
+fn low_footing_item(prefab: Prefab, ax: i32, ay: i32, weight: u16, footing: u8) -> Item {
     let z = lowest(&prefab) - 1;
     let item = Item::new(Arc::new(prefab), [ax, ay, z], weight)
         .with_footing(footing)
@@ -54,151 +58,132 @@ fn footing_item(prefab: Prefab, ax: i32, ay: i32, weight: u16, footing: u8) -> I
     item
 }
 
-/// Grows one gnarled windswept Colorado pinyon pine variant (`43-62` voxels tall): strongly
-/// leaning sinuous `bark` trunk dividing into diverging crooked ascending leaders, bare dead
-/// stub, branch collars and asymmetric wind-sheared ascending boughs carrying plump 3D
-/// upturned `pine` needle tufts (`grow_pine_scaffold` + `Tips::Tufts`, Plan 0188).
-pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
-    let s = mix64(seed ^ PINYON_SALT ^ variant as u64);
-    let h = |k: i32| hash3(s, [k, 0, 0]);
-    let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
-
-    let height = (36 + (variant as i32 * 4) + pick(0, 0, 3)) as u32;
-    let crown_start = pick(1, 15, 18) as u32;
-    let base_radius = pick(2, 16, 20) as u32;
-    let lean_mag = pick(3, 14, 20);
-    let d = dir16(h(4));
-    let lean = [d[0] * lean_mag / 1000, d[1] * lean_mag / 1000];
-    let limbs = (5 + (variant % 3)) as u32;
-
-    let cfg = PineScaffoldSettings {
-        root: [0, 0, 0],
-        height,
-        crown_start,
-        base_radius,
-        limbs,
-        dead_stubs: 1,
-        trunk_crook: 7,
-        lean,
-        wind_bias_q8: 184,
-        base_pitch_q8: 52,
-        top_pitch_q8: 144,
-        profile_exp_q8: 116,
-        forks: 1,
-        fork_leader: true,
-        base_straight: u32::from(TREE_FOOTING) + 2,
-        trunk_cap: i64::from(pick(6, 448, 560)),
-        pipe_tip: FIXED_HALF,
-    };
-    let skel = conifer::grow_pine_scaffold(s, cfg);
-    let tips = Tips::Tufts(PineTufts {
-        seed: s,
-        radius_xy: 3,
-        thickness_z: 4,
-        roughness: 96,
-        min_z: (crown_start - 1) as i32,
-        palette: [rows.pine, rows.pine, rows.pine],
-    });
-    let detail = WoodDetail {
-        collar_flare_q8: 104,
-        collar_span: 3,
-        scar_material: None,
-        scar_density_q8: 0,
-        sapwood: Some(rows.sapwood),
-        heartwood: Some(rows.heartwood),
-        heart_q8: 132,
-        open_ends: false,
-        seed: s,
-    };
-    let g = rasterize_with(&skel, rows.bark, &tips, detail);
-    footing_item(g.prefab, g.root[0], g.root[1], 3, TREE_FOOTING)
+fn prewarm_tree(mut item: Item, weight: u16) -> Item {
+    item.weight = weight;
+    let _ = item.fill_columns();
+    let _ = item.far_fill_columns();
+    item
 }
 
-/// Grows one twisted Utah / canyon juniper variant (`30-46` voxels tall): strongly leaning
-/// gnarled `bark` trunk splitting into asymmetric multi-lobed `foliage` pads.
-pub(super) fn grow_juniper(seed: u64, variant: usize, rows: &Rows) -> Item {
-    let s = mix64(seed ^ JUNIPER_SALT ^ variant as u64);
-    let h = |k: i32| hash3(s, [k, 0, 0]);
-    let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
-
-    let target_top = 29 + (variant as i32 * 3) + pick(0, 0, 4);
-    let from = pick(1, 14, 16);
-    let radius = pick(2, 13, 18);
-    let lean_mag = pick(3, 5, 10);
-    let d = dir16(h(4));
-    let (ox, oy) = (d[0] * lean_mag / 1000, d[1] * lean_mag / 1000);
-
-    let lobe_count = 3 + (variant % 2);
-    let span = (target_top - from).max(12);
-    let mut lobes: Vec<Box<dyn Envelope>> = Vec::with_capacity(lobe_count + 1);
-    for i in 0..lobe_count {
-        let a = dir16((i as u64) * 16 / (lobe_count as u64) + (h(10 + i as i32) & 3));
-        let ring = radius * pick(20 + i as i32, 35, 58) / 100;
-        let rz = pick(30 + i as i32, 4, 6);
-        let cz =
-            (from + rz + (span - 2 * rz).max(2) * (i as i32) / (lobe_count as i32)).max(from + rz);
-        let rx = (radius * pick(40 + i as i32, 48, 66) / 100).clamp(6, 11) as u32;
-        let ry = (radius * pick(50 + i as i32, 46, 64) / 100).clamp(6, 11) as u32;
-        lobes.push(Box::new(Ellipsoid {
-            center: [ox + a[0] * ring / 1000, oy + a[1] * ring / 1000, cz],
-            radii: [rx, ry, rz as u32],
-        }));
-    }
-    lobes.push(Box::new(Ellipsoid {
-        center: [ox, oy, (target_top - 4).max(from + 5)],
-        radii: [
-            (radius * 54 / 100).clamp(6, 10) as u32,
-            (radius * 48 / 100).clamp(5, 9) as u32,
-            5,
-        ],
-    }));
-
-    let env = Shell {
-        outer: Union(lobes),
-        core: 76,
-    };
-    let tropism = [
-        i64::from(d[0]) * FIXED_ONE / 7_500,
-        i64::from(d[1]) * FIXED_ONE / 7_500,
-        i64::from(pick(5, -70, 50)) * FIXED_ONE / 1024,
-    ];
-    let mut skel = colonize(
-        s,
-        &env,
-        GrowSettings {
-            root: [0, 0, 0],
-            points: 360,
-            influence: 13,
-            kill: 3,
-            step: 2 * FIXED_ONE,
-            rounds: 150,
-            tropism,
+/// Grows one canyon-rim Colorado pinyon pine variant (`30–65` voxels tall) via `apps/flora`
+/// across `Natural`, `Windswept`, `Ancient` and `DeadSnag` habits (with open snapped wood ends
+/// exposing `rows.sapwood`/`rows.heartwood`).
+pub(super) fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
+    let habit = PINYON_HABITS[variant % PINYON_HABITS.len()];
+    let s = mix64(seed ^ PINYON_SALT ^ variant as u64);
+    let recipe = ConiferRecipe {
+        name: "canyon pinyon",
+        kind: ConiferKind::Pine(PineSpec {
+            dead_stubs: 1,
+            trunk_crook: 6,
+            wind_bias_q8: 168,
+            base_pitch_q8: 44,
+            top_pitch_q8: 136,
+            profile_exp_q8: 120,
+            forks: 1,
+            fork_leader: true,
+            pipe_tip: FIXED_HALF,
+            tuft_radius_xy: 3,
+            tuft_thickness_z: 3,
+            tuft_roughness: 92,
+        }),
+        height: (44, 54),
+        radius: (15, 19),
+        parts: (5, 7),
+        crown_from_q8: 92,
+        lean_deg: 16,
+        trunk_cap: (2, 3),
+        footing: TREE_FOOTING,
+        weight: 3,
+        leaves: [rows.pine, rows.pine, rows.pine],
+        bark: rows.bark,
+        detail: BarkDetail {
+            collar_flare_q8: 96,
+            collar_span: 3,
+            scar_material: None,
+            scar_density_q8: 0,
+            sapwood: Some(rows.sapwood),
+            heartwood: Some(rows.heartwood),
+            heart_q8: 132,
+            bleached_bark: Some(rows.bark),
         },
-    );
-    skel.radii(Pipe { tip: FIXED_HALF });
-    skel.cap_root(i64::from(pick(6, 384, 512)));
+    };
+    let (h, r, l) = match habit {
+        Habit::Natural => (46, 17, 10),
+        Habit::Windswept => (48, 17, 12),
+        Habit::Ancient => (50, 16, 10),
+        Habit::DeadSnag => (58, 16, 10),
+        _ => (46, 17, 10),
+    };
+    let ov = ConiferOverrides {
+        height: Some(h),
+        radius: Some(r),
+        crown_start_q8: Some(96),
+        whorls: Some(5 + (variant as u32 % 3)),
+        lean_vox: Some(l),
+        ..ConiferOverrides::default()
+    };
+    let grown = grow_conifer_recipe(&recipe, s, habit, ov);
+    prewarm_tree(grown.item, if habit == Habit::DeadSnag { 2 } else { 3 })
+}
 
-    let blob_radii = if variant.is_multiple_of(2) {
-        [3, 4, 3]
-    } else {
-        [4, 3, 2]
+/// Grows one twisted canyon juniper variant (`30–56` voxels tall) via `apps/flora`'s
+/// multi-leader broadleaf scaffold (`grow::scaffold` + `Tips::Plates`) across `Natural`,
+/// `Windswept`, `Ancient` and `StormBroken` habits.
+pub(super) fn grow_juniper(seed: u64, variant: usize, rows: &Rows) -> Item {
+    let habit = JUNIPER_HABITS[variant % JUNIPER_HABITS.len()];
+    let s = mix64(seed ^ JUNIPER_SALT ^ variant as u64);
+    let recipe = BroadleafRecipe {
+        name: "canyon juniper",
+        height: (36, 46),
+        radius: (13, 17),
+        split_from_q8: 108,
+        leaders: (3, 4),
+        boughs_per_leader: 2,
+        fork_depth: 2,
+        lift_q8: 36,
+        plate_flat_q8: 172,
+        lean_deg: 14,
+        trunk_cap: (2, 3),
+        plate_radius_xy: 3,
+        plate_thickness_z: 2,
+        plate_roughness: 76,
+        roots: None,
+        root_spokes: 4,
+        root_crest: 2,
+        root_shoulder: 1,
+        footing: TREE_FOOTING,
+        weight: 2,
+        leaves: [rows.foliage, rows.foliage, rows.foliage],
+        bark: rows.bark,
+        detail: BarkDetail {
+            collar_flare_q8: 92,
+            collar_span: 3,
+            scar_material: None,
+            scar_density_q8: 0,
+            sapwood: Some(rows.sapwood),
+            heartwood: Some(rows.heartwood),
+            heart_q8: 132,
+            bleached_bark: Some(rows.bark),
+        },
     };
-    let tips = Tips::Blobs(TipBlobs {
-        seed: s,
-        radii: blob_radii,
-        roughness: 56,
-        material: rows.foliage,
-    });
-    let detail = WoodDetail {
-        sapwood: Some(rows.sapwood),
-        heartwood: Some(rows.heartwood),
-        heart_q8: 132,
-        open_ends: false,
-        seed: s,
-        ..WoodDetail::default()
+    let (h, r, l) = match habit {
+        Habit::Natural => (38, 14, 6),
+        Habit::Windswept => (40, 14, 8),
+        Habit::Ancient => (42, 13, 7),
+        Habit::StormBroken => (44, 14, 7),
+        _ => (38, 14, 6),
     };
-    let g = rasterize_with(&skel, rows.bark, &tips, detail);
-    footing_item(g.prefab, g.root[0], g.root[1], 2, TREE_FOOTING)
+    let ov = BroadleafOverrides {
+        height: Some(h),
+        radius: Some(r),
+        crown_start_q8: Some(112),
+        leaders: Some(3 + (variant as u8 % 2)),
+        lean_vox: Some(l),
+        ..BroadleafOverrides::default()
+    };
+    let grown = grow_broadleaf(&recipe, s, habit, ov);
+    prewarm_tree(grown.item, 2)
 }
 
 /// Builds a multi-stalk lakeside reed / cattail rush clump (`12-22` voxels tall) in pure integer
@@ -224,7 +209,6 @@ pub(super) fn build_reed_clump(seed: u64, variant: usize, rows: &Rows) -> Item {
         }
     };
 
-    // Lush basal foliage sedge blades hugging the wet sand edge.
     let blades = pick(2, 9, 13);
     for b in 0..blades {
         let a = dir16(h(10 + b));
@@ -243,7 +227,6 @@ pub(super) fn build_reed_clump(seed: u64, variant: usize, rows: &Rows) -> Item {
         }
     }
 
-    // Tall vertical-to-arching reed stalks with cattail/seed tips on the tallest stalks.
     for i in 0..stalks {
         let a = dir16((i as u64) * 16 / (stalks as u64) + (h(40 + i) & 3));
         let base_r = if i < 4 {
@@ -276,11 +259,10 @@ pub(super) fn build_reed_clump(seed: u64, variant: usize, rows: &Rows) -> Item {
     let prefab = Prefab::from_fn([dim_xy as u32, dim_xy as u32, dim_z as u32], |l| {
         cells[l[0] as usize + dim_xy * (l[1] as usize + dim_xy * l[2] as usize)]
     });
-    footing_item(prefab, half_w, half_w, 3, 2)
+    low_footing_item(prefab, half_w, half_w, 3, 2)
 }
 
-/// Grows one bushy multi-stemmed lakeside desert-willow / tamarisk shrub (`16-28` voxels tall):
-/// low-branching slender `bark` stems bursting into broad feathery `foliage` sprays.
+/// Grows one bushy multi-stemmed lakeside desert-willow / tamarisk shrub (`16-28` voxels tall).
 pub(super) fn grow_riparian_shrub(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ WILLOW_SALT ^ variant as u64);
     let h = |k: i32| hash3(s, [k, 0, 0]);
@@ -337,12 +319,10 @@ pub(super) fn grow_riparian_shrub(seed: u64, variant: usize, rows: &Rows) -> Ite
         material: rows.foliage,
     };
     let g = rasterize(&skel, rows.bark, Some(tips));
-    footing_item(g.prefab, g.root[0], g.root[1], 3, 3)
+    low_footing_item(g.prefab, g.root[0], g.root[1], 3, 3)
 }
 
-/// Builds a spiky integer-line desert agave / yucca rosette (`7-16` voxels tall): radiating
-/// sword-like `reed` / `foliage` leaves around a tight basal core, with a central `flower`
-/// bloom stalk on selected variants.
+/// Builds a spiky integer-line desert agave / yucca rosette (`7-16` voxels tall).
 pub(super) fn build_agave(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ AGAVE_SALT ^ variant as u64);
     let h = |k: i32| hash3(s, [k, 0, 0]);
@@ -379,7 +359,6 @@ pub(super) fn build_agave(seed: u64, variant: usize, rows: &Rows) -> Item {
         rows.reed
     };
 
-    // Compact basal core (`z = 0..=1`, within footing depth 2 -> clean base fill).
     for dy in -1..=1 {
         for dx in -1..=1 {
             if dx * dx + dy * dy <= 1 {
@@ -389,7 +368,6 @@ pub(super) fn build_agave(seed: u64, variant: usize, rows: &Rows) -> Item {
         }
     }
 
-    // Two rings of spiky integer-line sword blades lifting clear of the footing band (`z >= 2`).
     for (ring, (count, len_lo, len_hi, lift_lo, lift_hi)) in
         [(8, 5, 7, 3, 5), (6, 4, 6, 5, 7)].into_iter().enumerate()
     {
@@ -422,11 +400,10 @@ pub(super) fn build_agave(seed: u64, variant: usize, rows: &Rows) -> Item {
     let prefab = Prefab::from_fn([dim_xy as u32, dim_xy as u32, dim_z as u32], |l| {
         cells[l[0] as usize + dim_xy * (l[1] as usize + dim_xy * l[2] as usize)]
     });
-    footing_item(prefab, half_w, half_w, 2, 2)
+    low_footing_item(prefab, half_w, half_w, 2, 2)
 }
 
-/// Grows one compact desert sagebrush cushion (`7-12` voxels tall): low bushy dusty-olive
-/// `moss` / `pine` foliage starting close over gnarled basal `bark` twigs.
+/// Grows one compact desert sagebrush cushion (`7-12` voxels tall).
 pub(super) fn grow_sagebrush(seed: u64, variant: usize, rows: &Rows) -> Item {
     let s = mix64(seed ^ SAGE_SALT ^ variant as u64);
     let h = |k: i32| hash3(s, [k, 0, 0]);
@@ -463,5 +440,5 @@ pub(super) fn grow_sagebrush(seed: u64, variant: usize, rows: &Rows) -> Item {
         material: leaf,
     };
     let g = rasterize(&skel, rows.bark, Some(tips));
-    footing_item(g.prefab, g.root[0], g.root[1], 2, 2)
+    low_footing_item(g.prefab, g.root[0], g.root[1], 2, 2)
 }

@@ -245,6 +245,9 @@ pub struct Modes {
     /// (`svet_world::WorldLimits::edit_axis_max`): a structure's box over it is refused, and
     /// the belt says so (`crate::structures::Entry::refusal`).
     pub edit_axis_max: u32,
+    /// Whether the 9-slot creative belt (and its sculpt hint strip) is shown; defaults to
+    /// `false` on `--source specimens` and `true` on standard creative worlds (Plan 0199 Phase 5).
+    pub show_belt: bool,
     /// The debug page's diagnosis switches: the light passes' hooks and the queue's freeze.
     pub(crate) diag: Diag,
 }
@@ -436,6 +439,7 @@ impl Modes {
             structure_scale: 1,
             snap: crate::entities::belt::Snap::Ground,
             edit_axis_max: svet_world::WorldLimits::DEFAULT.edit_axis_max,
+            show_belt: true,
             diag: Diag::default(),
         }
     }
@@ -565,6 +569,9 @@ impl Modes {
                 }
                 clouds::write_look_words(out, self.clouds);
                 weather::write_look_words(out, self.weather);
+                if !self.show_belt {
+                    out.push_str(", show belt off");
+                }
                 // The colour layers while one is on (`color_words`); none at the default.
                 if self.color.any() {
                     out.push_str(", ");

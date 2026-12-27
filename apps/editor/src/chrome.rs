@@ -118,6 +118,9 @@ pub struct Chrome {
     pub full: bool,
     /// User toggle (`View -> viewport pills`) hiding viewport overlay pills outside `F11`.
     pub hide_pills: bool,
+    /// User / source toggle (`View -> Creative belt`) hiding the 9-slot creative belt bar;
+    /// synced with `roles.belt_toggle` when advertised by the host (Plan 0199 Phase 5).
+    pub hide_belt: bool,
     /// The last line a panel sent and its first reply.
     pub status: String,
     /// The run's last frame's glance row.
@@ -217,6 +220,17 @@ impl Chrome {
     /// Whether viewport overlay pills, overlay bar, and axis gizmo are drawn this frame.
     pub fn pills_visible(&self) -> bool {
         !self.full && !self.hide_pills
+    }
+
+    /// Whether the 9-slot creative belt bar is drawn this frame: reads `roles.belt_toggle` from
+    /// the host tree when present, else falls back to `!self.hide_belt`.
+    pub fn belt_visible(&self) -> bool {
+        if let Some(label) = self.roles.belt_toggle
+            && let Some(entry) = self.model.tree.entries.iter().find(|e| e.label == label)
+        {
+            return !entry.words.trim_end().ends_with("off");
+        }
+        !self.hide_belt
     }
 
     /// Whether `pos` (in logical points) hits any viewport pill or overlay control.
@@ -490,9 +504,10 @@ impl Chrome {
             self.gizmo_rect = Some(egui::Rect::from_center_size(center, egui::vec2(68.0, 68.0)));
         }
 
-        // 5. Persistent 9-slot visual thumbnail belt + contextual Amber placement controls strip
-        // directly above it (replaces legacy text-only `draw_placement_bar`, Plan 0198 Phase 4).
+        // 5. Persistent 9-slot visual thumbnail belt (when `belt_visible()`) + contextual Amber
+        // placement controls strip directly above it (Plan 0198 Phase 4, Plan 0199 Phase 5).
         let active = self.model.active_placement(&self.roles);
+        let show_belt = self.belt_visible();
         let painted = draw_belt_and_controls(
             ui,
             r,
@@ -501,6 +516,7 @@ impl Chrome {
             &self.belt_icons,
             active.as_ref(),
             &self.model.tree.entries,
+            show_belt,
             send,
         );
         if let Some(rect) = painted.belt_rect {
@@ -538,9 +554,10 @@ impl Chrome {
             )
             .show(ui, |ui| self.model.draw_status(ui, &self.status));
         if l.dock > 0.0 {
+            let roles = self.roles;
             sized(egui::Panel::bottom("dock"), l.dock, l.resizable).show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
-                send.extend(self.model.draw_dock(ui));
+                send.extend(self.model.draw_dock_with_roles(ui, &roles));
             });
             self.splitter_dragging |= panel_resize_dragged(ui, "dock");
         }
@@ -595,7 +612,7 @@ impl Chrome {
         for &(name, groups) in self.roles.menus {
             ui.menu_button(name, |ui| {
                 match name {
-                    "View" => self.view_items(ui),
+                    "View" => self.view_items(ui, send),
                     "Run" => self.hold_items(ui, send),
                     _ => {}
                 }
@@ -651,8 +668,8 @@ impl Chrome {
         });
     }
 
-    /// The View menu's own rows: maximised pure view, viewport pills and floating Timing HUD.
-    fn view_items(&mut self, ui: &mut egui::Ui) {
+    /// The View menu's own rows: maximised pure view, viewport pills, creative belt and Timing HUD.
+    fn view_items(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
         let mut full = self.full;
         if ui.checkbox(&mut full, "the view maximised (F11)").changed() {
             self.set_full(full);
@@ -660,6 +677,15 @@ impl Chrome {
         let mut show_pills = !self.hide_pills;
         if ui.checkbox(&mut show_pills, "viewport pills").changed() {
             self.hide_pills = !show_pills;
+        }
+        let mut show_belt = self.belt_visible();
+        if ui.checkbox(&mut show_belt, "Creative belt").changed() {
+            self.hide_belt = !show_belt;
+            if let Some(label) = self.roles.belt_toggle
+                && self.model.tree.entries.iter().any(|e| e.label == label)
+            {
+                send.push(format!("flip\t{label}"));
+            }
         }
         ui.checkbox(&mut self.timing_hud.visible, "Timing HUD");
         ui.separator();

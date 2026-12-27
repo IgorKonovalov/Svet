@@ -352,6 +352,193 @@ impl MenuHost for Run {
         self.fill_belt();
     }
 
+    fn specimen_load(&mut self, id: &str, out: &mut Vec<String>) {
+        let Some(preset) = flora::preset_by_id(id) else {
+            out.push(session::err(3, format!("unknown specimen \"{id}\"")));
+            return;
+        };
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        stage.preset_id = preset.id.to_owned();
+        stage.params = preset.defaults;
+        if stage.view == flora::StudioView::Gallery {
+            stage.view = flora::StudioView::Single;
+        }
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        let res = if let Some(net) = self.net.as_mut() {
+            stage.restamp_server(&mut net.server, &pal)
+        } else {
+            stage.load_dry(id, &pal)
+        };
+        match res {
+            Ok(()) => {
+                if on_spec {
+                    self.fly.camera = match stage.view {
+                        flora::StudioView::Lifecycle => {
+                            crate::specimens::lifecycle_camera(stage.last_span_x, stage.last_max_h)
+                        }
+                        _ => crate::specimens::stage_camera(stage.last_max_h),
+                    };
+                }
+                self.still_frames = 0;
+                out.push(format!(
+                    "ok\tspecimen\tload\t{}\t{:016x}",
+                    stage.preset_id, stage.last_prefab_id
+                ));
+                stage.write_knobs_and_stats(out);
+                let label = preset.label;
+                self.bump_state_gen();
+                self.say(format!("specimen: {label}"));
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn specimen_set(&mut self, key: &str, val: &str, out: &mut Vec<String>) {
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        let mut next = stage.params;
+        if let Err(why) = next.set_knob(key, val) {
+            out.push(session::err(3, why));
+            return;
+        }
+        stage.params = next;
+        if stage.view == flora::StudioView::Gallery {
+            stage.view = flora::StudioView::Single;
+        }
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        let res = if let Some(net) = self.net.as_mut() {
+            stage.restamp_server(&mut net.server, &pal)
+        } else {
+            stage.set_dry(key, val, &pal)
+        };
+        match res {
+            Ok(()) => {
+                self.still_frames = 0;
+                out.push(format!("ok\tspecimen\tset\t{key}\t{val}"));
+                stage.write_knobs_and_stats(out);
+                self.bump_state_gen();
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn specimen_reset(&mut self, out: &mut Vec<String>) {
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        let Some(preset) = flora::preset_by_id(&stage.preset_id) else {
+            out.push(session::err(2, "no active specimen"));
+            return;
+        };
+        stage.params = preset.defaults;
+        if stage.view == flora::StudioView::Gallery {
+            stage.view = flora::StudioView::Single;
+        }
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        let res = if let Some(net) = self.net.as_mut() {
+            stage.restamp_server(&mut net.server, &pal)
+        } else {
+            stage.reset_dry(&pal)
+        };
+        match res {
+            Ok(()) => {
+                self.still_frames = 0;
+                out.push(format!(
+                    "ok\tspecimen\treset\t{}\t{:016x}",
+                    stage.preset_id, stage.last_prefab_id
+                ));
+                stage.write_knobs_and_stats(out);
+                self.bump_state_gen();
+            }
+            Err(why) => out.push(session::err(2, why)),
+        }
+    }
+
+    fn specimen_view(&mut self, mode: &str, out: &mut Vec<String>) {
+        let Some(view) = flora::StudioView::from_name(mode) else {
+            out.push(session::err(
+                3,
+                format!("unknown specimen view \"{mode}\"; use single, lifecycle or gallery"),
+            ));
+            return;
+        };
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        stage.view = view;
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        match view {
+            flora::StudioView::Gallery => {
+                if let Err(why) = stage.view_dry(view, &pal) {
+                    out.push(session::err(3, why));
+                    return;
+                }
+                if on_spec && self.args.specimens_shot == "stage" {
+                    let mut args = self.args.clone();
+                    args.specimens_shot = "all";
+                    args.eye = None;
+                    self.opened = Some(args);
+                    self.switch = true;
+                } else if on_spec && let Some(s) = flora::shot("all") {
+                    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+                    self.fly.camera = crate::camera_looking_at(center(s.eye), center(s.target));
+                }
+                self.still_frames = 0;
+                out.push(format!("ok\tspecimen\tlayout\t{}", view.name()));
+                if let Some(st) = &self.specimen_stage {
+                    st.write_knobs_and_stats(out);
+                }
+                self.bump_state_gen();
+                self.say("specimens: showcase gallery".to_owned());
+            }
+            flora::StudioView::Single | flora::StudioView::Lifecycle => {
+                let res = if let Some(net) = self.net.as_mut() {
+                    stage.restamp_server(&mut net.server, &pal)
+                } else {
+                    stage.view_dry(view, &pal)
+                };
+                match res {
+                    Ok(()) => {
+                        if on_spec {
+                            self.fly.camera = match view {
+                                flora::StudioView::Lifecycle => crate::specimens::lifecycle_camera(
+                                    stage.last_span_x,
+                                    stage.last_max_h,
+                                ),
+                                _ => crate::specimens::stage_camera(stage.last_max_h),
+                            };
+                        }
+                        self.still_frames = 0;
+                        out.push(format!("ok\tspecimen\tlayout\t{}", view.name()));
+                        stage.write_knobs_and_stats(out);
+                        self.bump_state_gen();
+                        self.say(format!("specimens: {}", view.name()));
+                    }
+                    Err(why) => out.push(session::err(3, why)),
+                }
+            }
+        }
+    }
+
     fn clear_placement(&mut self) {
         self.end_placement("placement off");
         self.bump_state_gen();
@@ -369,6 +556,13 @@ impl MenuHost for Run {
     fn set_variant(&mut self, name: &str) -> Result<String, String> {
         self.bump_state_gen();
         self.modes.walkers.select_variant(name)
+    }
+
+    fn set_time_minutes(&mut self, minutes: f64) -> bool {
+        self.modes.clock.minutes = minutes;
+        self.still_frames = 0;
+        self.bump_state_gen();
+        true
     }
 
     fn dump_profile(&mut self, root: Option<&str>) -> Result<std::path::PathBuf, String> {

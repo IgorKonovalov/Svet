@@ -910,3 +910,115 @@ fn conifer_grown_tree_is_one_piece() {
         assert!(one, "seed {seed}: {n} voxels in more than one piece");
     }
 }
+
+/// Plan 0199 Phase 1: `grow::scaffold` builds multi-leader broadleaf skeletons with open air
+/// windows (`>= 2` voxels) between `Tips::Plates` shelves and salted organ isolation (varying
+/// `PlateClusters` or `WoodDetail` settings leaves `Skeleton::hash` unchanged).
+#[test]
+fn scaffold_plates_open_air_windows_and_organ_isolation() {
+    let cfg = ScaffoldSettings {
+        root: [0, 0, 0],
+        height: 150,
+        radius: 52,
+        split_from_q8: 88,
+        leaders: 4,
+        boughs_per_leader: 3,
+        fork_depth: 2,
+        lift_q8: 72,
+        plate_flat_q8: 220,
+        lean: [6, -4],
+        lop_mask_q8: 0,
+        storm_dir_q8: None,
+        trunk_cap: 6 * FIXED_ONE,
+        pipe_tip: FIXED_HALF,
+    };
+    let skel_a = scaffold::grow_scaffold(17, cfg);
+    let skel_b = scaffold::grow_scaffold(17, cfg);
+    assert_eq!(skel_a.hash(), skel_b.hash());
+    // Must split into multiple leaders (`>= 2` nodes branching off bole).
+    let kids = skel_a.children();
+    assert!(
+        kids.iter().filter(|&&k| k >= 2).count() >= 3,
+        "expected multi-leader branching in scaffold"
+    );
+
+    let plates_a = Tips::Plates(PlateClusters {
+        seed: 17,
+        radius_xy: 6,
+        thickness_z: 3,
+        flatness_q8: 220,
+        roughness: 64,
+        min_z: 30,
+        palette: [LEAF, LEAF + 1, LEAF + 2],
+    });
+    let plates_b = Tips::Plates(PlateClusters {
+        seed: 99,
+        radius_xy: 9,
+        thickness_z: 4,
+        flatness_q8: 96,
+        roughness: 120,
+        min_z: 20,
+        palette: [LEAF, LEAF + 1, LEAF + 2],
+    });
+    let detail_a = WoodDetail::default();
+    let detail_b = WoodDetail {
+        collar_flare_q8: 112,
+        collar_span: 4,
+        scar_material: Some(WOOD + 10),
+        scar_density_q8: 24,
+        sapwood: Some(WOOD + 11),
+        heartwood: Some(WOOD + 12),
+        heart_q8: 136,
+        open_ends: false,
+        seed: 77,
+        ..WoodDetail::default()
+    };
+    let ga = rasterize_with(&skel_a, WOOD, &plates_a, detail_a);
+    let gb = rasterize_with(&skel_a, WOOD, &plates_b, detail_b);
+    assert_eq!(skel_a.hash(), skel_b.hash(), "organ isolation");
+    assert_ne!(ga.prefab.id(), gb.prefab.id());
+    assert!(
+        one_piece(&ga.prefab).0,
+        "scaffold + plates must be 6-connected"
+    );
+
+    // Check open air windows (`>= 2` consecutive unwritten voxels vertically between leaf shelves).
+    let sz = ga.prefab.size().map(|v| v as i32);
+    let mut windows = 0usize;
+    for y in 0..sz[1] {
+        for x in 0..sz[0] {
+            let mut in_leaf = false;
+            let mut air_run = 0i32;
+            for z in (ga.root[2] + 30)..sz[2] {
+                let is_leaf = ga
+                    .prefab
+                    .get([x, y, z])
+                    .is_some_and(|m| [LEAF, LEAF + 1, LEAF + 2].contains(&m));
+                if is_leaf {
+                    if in_leaf && air_run >= 2 {
+                        windows += 1;
+                    }
+                    in_leaf = true;
+                    air_run = 0;
+                } else if in_leaf {
+                    air_run += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        windows >= 20,
+        "expected >= 20 open vertical air windows (>= 2 voxels) between plate tiers, got {windows}"
+    );
+
+    // Uproot transform tilts the trunk, attaches a 17-spoke root-plate disc and clamps >= ground.
+    let uprooted = scaffold::uproot_skeleton(&skel_a, 17, 32, 53, 0, 12);
+    assert_eq!(uprooted.nodes.len(), skel_a.nodes.len() + 34);
+    assert!(
+        uprooted
+            .nodes
+            .iter()
+            .all(|n| n.pos.0[2].div_euclid(FIXED_ONE) >= 0),
+        "uprooted limbs and root plate must stay >= ground_z"
+    );
+}

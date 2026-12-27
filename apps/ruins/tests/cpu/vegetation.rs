@@ -358,8 +358,9 @@ fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
         let s = item.prefab.size();
         assert!(s[2] <= 70, "tree {idx} box height {} > 70", s[2]);
         let (mut z_lo, mut z_hi) = (i32::MAX, i32::MIN);
-        let (mut has_bark, mut has_leaf) = (false, false);
+        let (mut has_bark, mut has_leaf, mut has_wood_core) = (false, false, false);
         let want_leaf = if idx < 4 { rows.pine } else { rows.foliage };
+        let is_snag = idx == 3;
         for z in 0..s[2] as i32 {
             for y in 0..s[1] as i32 {
                 for x in 0..s[0] as i32 {
@@ -371,6 +372,9 @@ fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
                         }
                         if m == want_leaf {
                             has_leaf = true;
+                        }
+                        if m == rows.sapwood || m == rows.heartwood {
+                            has_wood_core = true;
                         }
                     }
                 }
@@ -389,10 +393,17 @@ fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
             (30..=65).contains(&h),
             "tree {idx} written height {h} outside 30..=65"
         );
-        if idx < 4 {
-            assert_pinyon_silhouette(idx, item, &rows, h);
+        if is_snag {
+            assert!(
+                has_bark && !has_leaf && has_wood_core,
+                "pinyon snag {idx} must carry bark + exposed heartwood/sapwood with 0 needles"
+            );
+        } else {
+            if idx < 4 {
+                assert_pinyon_silhouette(idx, item, &rows, h);
+            }
+            assert!(has_bark && has_leaf, "tree {idx} missing bark or foliage");
         }
-        assert!(has_bark && has_leaf, "tree {idx} missing bark or foliage");
         let fill = item.fill_columns().expect("tree has footing");
         assert!(!fill.is_empty(), "tree {idx} footing empty");
         assert!(
@@ -1057,12 +1068,12 @@ fn ruins_3d_box_hashes_match_baseline() {
          veg_halo={:#018x} col={:#018x} coarse={:#018x}",
         got[0], got[1], got[2], got[3], got[4], got[5]
     );
-    assert_eq!(got[0], 0x9f5ef157462b7af8, "veg chunk hash");
+    assert_eq!(got[0], 0xbd4989b0b5477beb, "veg chunk hash");
     assert_eq!(got[1], 0x60b925aaee1d4d9d, "raw chunk hash");
     assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
     assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");
     assert_eq!(got[4], 0x726b0a11f176e0fe, "column hash");
-    assert_eq!(got[5], 0x685a07ef70744214, "coarse_chunk hash");
+    assert_eq!(got[5], 0xcfac3bcefb4c8503, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));

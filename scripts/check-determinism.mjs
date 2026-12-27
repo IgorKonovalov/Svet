@@ -68,6 +68,7 @@ const CRATES = [
   "apps/notre-dame/",
   "apps/ruins/",
   "apps/atoll/",
+  "apps/flora/",
 ];
 const FLOAT_CRATES = CRATES.map((c) => `${c}src/`);
 // Albedo, census statistics, residency ratios and visual/preview modules are not integer edit/gen math.

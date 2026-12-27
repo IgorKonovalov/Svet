@@ -18,6 +18,7 @@ test-support = ["dep:png"]
 [dependencies]
 svet-world.workspace = true
 svet-assets.workspace = true
+flora = { path = "../flora" }
 # The eroded canyon: its octaves and the erosion filter.
 terrain = { path = "../terrain" }
 # The preview's PNGs, behind `test-support`.

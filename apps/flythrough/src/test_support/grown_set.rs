@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::trees::grown::{self, Built};
 use svet_world::grow::{GrowEnd, Node, Skeleton};
-use svet_world::plant::{Drape, FarCopy, Item};
+use svet_world::plant::{Drape, DrapeProfile, FarCopy, Item};
 use svet_world::wire::{Reader, WireError, Writer};
 use svet_world::{Fixed3, Prefab, Rot};
 
@@ -17,6 +17,7 @@ use super::fixtures;
 /// fly-through (rows, palettes, the far rule) and every module of `svet-world` (growth,
 /// rasterizing, far copies). A file the growth reaches outside these leaves the cache stale.
 pub const GROWTH_SOURCES: &[&str] = &[
+    "apps/flora/src",
     "apps/flythrough/src/trees.rs",
     "apps/flythrough/src/trees",
     "apps/flythrough/src/outdoor.rs",
@@ -25,7 +26,7 @@ pub const GROWTH_SOURCES: &[&str] = &[
 ];
 
 /// The codec's version, in the key: a change to the encoding below moves every key.
-const CODEC: u64 = 1;
+const CODEC: u64 = 2;
 
 fn key(parts: &[u64]) -> u64 {
     let mut h = svet_world::hash::Fnv1a::default();
@@ -125,6 +126,11 @@ fn encode_item(item: &Item, out: &mut Vec<u8>) {
     w.u16(item.weight);
     w.u8(u8::from(item.rest));
     w.u16(item.footing.map_or(0, |d| 0x100 | u16::from(d)));
+    let fm = item.fill_materials().unwrap_or(&[]);
+    w.u32(fm.len() as u32);
+    for &m in fm {
+        w.u16(m);
+    }
     w.u32(item.remaps.len() as u32);
     for m in &item.remaps {
         w.u32(m.len() as u32);
@@ -136,7 +142,17 @@ fn encode_item(item: &Item, out: &mut Vec<u8>) {
     match &item.drape {
         None => w.u8(0),
         Some(d) => {
-            w.u8(1);
+            match d.profile {
+                DrapeProfile::Round => w.u8(1),
+                DrapeProfile::Dorsal {
+                    crest_extra,
+                    shoulder,
+                } => {
+                    w.u8(2);
+                    w.u8(crest_extra);
+                    w.u8(shoulder);
+                }
+            }
             w.u16(d.material);
             w.i32(d.sink);
             w.u32(d.skeleton.rounds);
@@ -181,6 +197,13 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
     if footing & 0x100 != 0 {
         item = item.with_footing(footing as u8);
     }
+    let fm_len = r.u32()?;
+    if fm_len > 0 {
+        let fm: Vec<u16> = (0..fm_len)
+            .map(|_| r.u16())
+            .collect::<Result<Vec<_>, WireError>>()?;
+        item = item.with_fill_materials(fm);
+    }
     let remaps = (0..r.u32()?)
         .map(|_| {
             (0..r.u32()?)
@@ -191,7 +214,16 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
     if !remaps.is_empty() {
         item = item.with_remaps(remaps);
     }
-    if r.u8()? == 1 {
+    let drape_tag = r.u8()?;
+    if drape_tag == 1 || drape_tag == 2 {
+        let profile = if drape_tag == 2 {
+            DrapeProfile::Dorsal {
+                crest_extra: r.u8()?,
+                shoulder: r.u8()?,
+            }
+        } else {
+            DrapeProfile::Round
+        };
         let material = r.u16()?;
         let sink = r.i32()?;
         let rounds = r.u32()?;
@@ -217,6 +249,7 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
             skeleton: Skeleton { nodes, end, rounds },
             material,
             sink,
+            profile,
         });
     }
     let mut far: [Option<FarCopy>; 3] = Default::default();

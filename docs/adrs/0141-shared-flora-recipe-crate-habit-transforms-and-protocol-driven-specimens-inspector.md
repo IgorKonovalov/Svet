@@ -1,8 +1,8 @@
 # ADR-0141: Procedural flora and rock recipes live in `apps/flora` with habit transforms and a protocol-driven `Specimens` inspector
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-27
 > **Date:** 2026-12-26
-> **Related plan(s):** [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md); extends [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md), [ADR-0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md), [ADR-0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md)
+> **Related plan(s):** [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md); extends [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md), [ADR-0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md), [ADR-0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md)
 
 ## Context
 
@@ -98,3 +98,19 @@ file-size caps; hardcoding species names or knob schemas inside `apps/editor` br
 `apps/editor/tests/cpu/source.rs`.
 
 ## Outcome
+
+Accepted at [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md)'s close
+(2026-12-27, `eee09f737`): `crates/svet-world` gained plant-agnostic `grow::scaffold`, `Tips::Plates`,
+dorsal-ridged `Drape::dorsal_roots`, basal `Item::with_fill_materials`, and `FarCopy`'s L2/L3 porous
+crown-retention floor; `apps/flora` joined `default-members` and `check-determinism.mjs` (`0` floats,
+`0` `HashMap`, `0` wall clock) hosting 19 catalog presets, 7 ecological `Habit` transforms, analytical
+`L1..L3` far coconut palms, multi-plate corals and `SpecimensSource`; and `svet_runtime::inspect`
+`specimen` verbs (`list|load|set|reset|layout`) drive `svet-editor`'s protocol-driven `Tab::Specimens`
+(`0` hardcoded species, category, knob, or host entry literals, `+0` CLI flags or `RenderSettings` rows).
+Measured on ROG Zephyrus G15 GA503QS (`bc7c5a8d3` / `ce8ddd90f`): 4-thread release `outdoor` build
+`1.06 s <= 1.5 s`, 4-world bit-plane `Prefab` + `FarCopy` RAM `20.52 MB <= 30 MB` (`<= 40 MB` track cap),
+single-specimen live stage regrow `12.4–17.5 ms <= 30 ms`, RTX 3080 `Floor` 1080p `outdoor` `far + hit`
+`2.276 ms <= 3.0 ms`, and `svet-editor` `Tab::Specimens` `egui` GPU `0.040 ms < +0.3 ms` closed and open.
+`StoneField`, `Vessel`, 4-tier `10 cm` undergrowth, shoreline driftwood, woodland fungi and the sixth
+`Regions` fungal biome extend this architecture in
+[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
