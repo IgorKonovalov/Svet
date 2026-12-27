@@ -10,8 +10,8 @@ use svet_render::debug::{
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameOnce;
 use svet_render::{
-    Camera, CloudQuality, Clouds, Frame, GpuWorld, LightSettings, MirrorWindow, RenderSettings,
-    VolumetricQuality,
+    Camera, CloudQuality, Clouds, FRAME_PASSES, Frame, GpuWorld, LightSettings, MirrorWindow,
+    PassTimer, Profile, RenderSettings, VolumetricQuality,
     exposure::Exposure,
     glam::Vec3,
     settings::{Lighting, RenderScale, ToneMap, UpscalerChoice, WaterReflection},
@@ -923,14 +923,19 @@ fn clouds_phase5_depth_clipped_flythrough_and_immersion() {
     );
 
     // 2. Camera placed INSIDE the cloud slab (`alt = 360 m` inside `[200 m, 600 m]`): renders
-    // smooth finite 3D cloud immersion (`0` NaN/Inf) with visible surrounding cloud volume.
-    let cam_inside = Camera {
+    // smooth finite 3D cloud immersion (`0` NaN/Inf) across both cold full-rate and `2x2`
+    // checker temporal frames with gentle camera translation.
+    let mut cam_inside = Camera {
         position: Vec3::new(36.0, 32.0, 18.0),
         yaw: 0.0,
         pitch: 0.05,
         vfov: 1.20,
     };
     frame.render(&gpu, &cam_inside, &light);
+    for step in 0..4 {
+        cam_inside.position.x = 36.0 + (step as f32) * 0.25;
+        frame.render_once(&gpu, &cam_inside, &light);
+    }
     let cf_in = read_rgba16f(&device, &queue, cloud_frame(&frame).expect("cloud_frame"));
     let mut immersed_px = 0usize;
     for px in &cf_in {
@@ -1127,6 +1132,164 @@ mod reading {
             println!(
                 "SWEEP {elev_label}: mean(0/90/180)=({:.2}, {:.2}, {:.2}) p95=({:.2}, {:.2}, {:.2}) ratios(90/0={:.2}x, 180/0={:.2}x)",
                 means[0], means[1], means[2], p95s[0], p95s[1], p95s[2], r90, r180
+            );
+        }
+    }
+
+    /// Session 4 inside-cloud GPU cost benchmark: `1920x1080` `Rich` (`960x540` internal FSR 2,
+    /// `CloudQuality::High`) with camera inside a low thick cumulus deck (`base_m = 100 m`,
+    /// `thickness_m = 3900 m`, `density = 0.12 /m`, `coverage = 0.55`, `alt = 1136.7 m`,
+    /// looking nearly horizontally at `pitch = -2 deg`), plus `Floor`/`Rich` default sanity.
+    #[test]
+    #[ignore = "reading"]
+    fn inside_cloud_stress_gpu_ms() {
+        let Some((device, queue)) =
+            svet_render::test_support::any_device(16 << 20, wgpu::Features::TIMESTAMP_QUERY)
+        else {
+            return;
+        };
+        let Some(timer) = PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32) else {
+            eprintln!("PassTimer unavailable on adapter");
+            return;
+        };
+        let world = flat_floor_world();
+        let gpu = small_gpu(&device, &queue, &world);
+        let mut frame = Frame::new(&device, &queue, 1920, 1080);
+        let light = LightSettings::at_eye();
+
+        let slot = |name: &str| {
+            FRAME_PASSES
+                .iter()
+                .position(|&n| n == name)
+                .unwrap_or_else(|| panic!("missing pass {name}"))
+        };
+        let s_sky = slot("cloud sky");
+        let s_bsm = slot("cloud bsm");
+        let s_march = slot("cloud march");
+        let s_recon = slot("cloud reconstruct");
+
+        let cases = [
+            (
+                "rich_inside_s4",
+                Profile::Rich,
+                1135.5_f32,
+                -2.0_f32.to_radians(),
+                Clouds {
+                    seed: 7,
+                    coverage: 0.55,
+                    density: 0.12,
+                    base_m: 100.0,
+                    thickness_m: 3900.0,
+                    anvil_top_m: 8500.0,
+                    cirrus_coverage: 0.30,
+                    ..Clouds::default()
+                },
+            ),
+            (
+                "rich_inside_thin_002",
+                Profile::Rich,
+                1135.5_f32,
+                -2.0_f32.to_radians(),
+                Clouds {
+                    seed: 7,
+                    coverage: 0.55,
+                    density: 0.02,
+                    base_m: 100.0,
+                    thickness_m: 3900.0,
+                    anvil_top_m: 8500.0,
+                    cirrus_coverage: 0.30,
+                    ..Clouds::default()
+                },
+            ),
+            (
+                "rich_inside_dense_085",
+                Profile::Rich,
+                1135.5_f32,
+                -2.0_f32.to_radians(),
+                Clouds {
+                    seed: 7,
+                    coverage: 0.85,
+                    density: 0.12,
+                    base_m: 100.0,
+                    thickness_m: 3900.0,
+                    anvil_top_m: 8500.0,
+                    cirrus_coverage: 0.30,
+                    ..Clouds::default()
+                },
+            ),
+            (
+                "rich_default_1500m",
+                Profile::Rich,
+                0.0_f32,
+                15.0_f32.to_radians(),
+                Clouds::default(),
+            ),
+            (
+                "floor_default_1500m",
+                Profile::Floor,
+                0.0_f32,
+                15.0_f32.to_radians(),
+                Clouds::default(),
+            ),
+        ];
+
+        for (label, profile, base_alt_m, pitch, clouds) in cases {
+            frame.apply_settings(&RenderSettings::profile(profile));
+            let mut sky = sunlit_sky();
+            sky.base_altitude_m = base_alt_m;
+            frame.set_sky(Some(sky));
+            frame.set_clouds(Some(clouds));
+            frame.reset_history();
+            let cam = Camera {
+                position: Vec3::new(32.0, 32.0, 12.0),
+                yaw: 95.6_f32.to_radians(),
+                pitch,
+                vfov: 60.0_f32.to_radians(),
+            };
+            // Warmup (includes 1-time 3D noise bake + pipeline + GPU P0 boost).
+            for _ in 0..30 {
+                let p = frame.params(&gpu, &cam, &light);
+                let mut enc =
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                frame.encode(&mut enc, &gpu, &p, Some(&timer));
+                timer.resolve(&mut enc);
+                queue.submit([enc.finish()]);
+                let _ = timer.read_all_ms();
+                frame.advance();
+            }
+            let mut v_sky = Vec::new();
+            let mut v_bsm = Vec::new();
+            let mut v_march = Vec::new();
+            let mut v_recon = Vec::new();
+            let mut v_total = Vec::new();
+            for _ in 0..30 {
+                let p = frame.params(&gpu, &cam, &light);
+                let mut enc =
+                    device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+                frame.encode(&mut enc, &gpu, &p, Some(&timer));
+                timer.resolve(&mut enc);
+                queue.submit([enc.finish()]);
+                let ms = timer.read_all_ms();
+                v_sky.push(ms[s_sky]);
+                v_bsm.push(ms[s_bsm]);
+                v_march.push(ms[s_march]);
+                v_recon.push(ms[s_recon]);
+                v_total.push(ms.iter().filter(|x| x.is_finite()).sum::<f64>());
+                frame.advance();
+            }
+            let med = |mut v: Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                v[v.len() / 2]
+            };
+            let m_sky = med(v_sky);
+            let m_bsm = med(v_bsm);
+            let m_march = med(v_march);
+            let m_recon = med(v_recon);
+            let m_tot = med(v_total);
+            println!(
+                "STRESS {label}: sky={m_sky:.3}ms bsm={m_bsm:.3}ms march={m_march:.3}ms recon={m_recon:.3}ms march+recon={:.3}ms clouds={:.3}ms total={m_tot:.3}ms",
+                m_march + m_recon,
+                m_sky + m_bsm + m_march + m_recon
             );
         }
     }

@@ -63,12 +63,12 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     let hist_valid = (clouds.grid.w & 1u) != 0u;
     let near_shell = (clouds.grid.w & 2u) != 0u;
-    let full_rate = near_shell || depth_edge || !hist_valid || clouds_every_pixel();
+    let full_rate = depth_edge || !hist_valid || clouds_every_pixel();
     let off = cloud_recon_offset(clouds.grid.z);
     let is_fresh = full_rate || ((gid.x & 1u) == off.x && (gid.y & 1u) == off.y);
 
-    // Full-rate (`near_shell`, depth discontinuity, invalid history, or test `every_pixel`):
-    // emit freshly marched sample directly with zero temporal lag or halo bleed.
+    // Full-rate (depth discontinuity, invalid history, or test `every_pixel`): emit freshly
+    // marched sample directly with zero temporal lag or halo bleed.
     if (full_rate) {
         let fresh_c = textureLoad(march_color_in, px, 0);
         let fresh_d = textureLoad(march_depth_in, px, 0).x;
@@ -130,8 +130,16 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
     let full_xy = clamp(uv * vec2<f32>(params.size), vec2<f32>(0.0), vec2<f32>(params.size) - 0.5);
     let ray = pixel_ray_offset(vec2<u32>(full_xy), fract(full_xy) - 0.5);
     let prev_v = params.prev_views[0];
-    let reproj_m = select(fallback_d, min(fallback_d, t_cur), t_cur < 5.0e8 && fallback_d > 10.0);
-    let reproj_dist_vox = select(1.0e5, reproj_m / vox_m, reproj_m > 10.0);
+    // Inside or near the cloud shell (`t_start == 0`), clamp non-empty reprojection depth to at
+    // least 150 m so camera translation never over-rejects history on zero-distance entry.
+    let min_reproj_m = select(10.0, 150.0, near_shell);
+    let clamped_d = select(fallback_d, max(fallback_d, min_reproj_m), fallback_d > 1e-3);
+    let reproj_m = select(
+        clamped_d,
+        max(min(clamped_d, t_cur), 1.0),
+        t_cur < 5.0e8 && clamped_d > 1e-3,
+    );
+    let reproj_dist_vox = select(1.0e5, reproj_m / vox_m, clamped_d > 1e-3);
     let p_world = ray.o + ray.d * reproj_dist_vox;
     let q_prev = reproject_centered(prev_v, params.views[0].jitter, p_world);
     let prev_uv = q_prev / vec2<f32>(params.size);

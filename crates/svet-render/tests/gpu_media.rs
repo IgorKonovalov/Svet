@@ -2,18 +2,23 @@
 
 mod support;
 
+use std::sync::Arc;
 use support::{device, small, sync_now};
-use svet_render::sky::{Body, Sky};
+use svet_render::sky::{Body, Mist, Sky};
 use svet_render::test_support::FrameOnce;
 use svet_render::{
-    Camera, Frame, GpuWorld, Light, LightSettings, MediaVolume, MirrorWindow, RenderSettings,
-    VolumetricQuality,
+    Camera, Frame, GpuWorld, GpuWorldConfig, Light, LightSettings, MediaVolume, MirrorWindow,
+    RenderSettings, VolumetricQuality,
     exposure::Exposure,
     glam::Vec3,
     settings::{LightHooks, Lighting, RenderScale, ToneMap, UpscalerChoice},
     wgpu,
 };
-use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialFlags, MaterialTable, World};
+use svet_world::layout::{Brick, Chunk, brick_of_slot};
+use svet_world::lod::{ClipChunk, ClipCoord};
+use svet_world::{
+    AIR, ChunkExtent, FnSource, Material, MaterialFlags, MaterialTable, VoxelCoord, World,
+};
 
 const W: u32 = 96;
 const H: u32 = 54;
@@ -647,4 +652,145 @@ fn froxel_media_smoke_stained_glass_point_halo_five_cm_wall_and_temporal() {
     check_point_light_pillar_shadow_halo(&device, &queue, &mut frame);
     check_five_cm_wall_zero_bleed(&device, &queue, &mut frame);
     check_temporal_convergence_and_sun_jump_reset(&device, &queue, &mut frame);
+}
+
+/// Regression (`Plan 0187` Fix 2): a column inside the near XY `mirror_window` whose floor
+/// (`z < 16`) is loaded in near `GpuWorld` (`column_map`) while its high roof (`z ~ 200`) sits
+/// outside the near Z window and is only present in `L1` `FarField` (`level_columns`) must keep
+/// indoor froxels between floor and `L1` roof suppressed (`outdoors == 0`), blocking outdoor
+/// valley mist from leaking into the interior hall.
+#[test]
+fn froxel_indoor_under_far_l1_roof_suppresses_outdoor_mist() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let dark_stone = table.push(Material {
+        albedo: [0.02, 0.02, 0.02],
+        ..Material::named("dark_stone")
+    });
+    assert_eq!(dark_stone, 1);
+
+    // Near window: 2 x 2 x 1 chunks (`x,y in 0..128, z in 0..64` at 0.10 m/vox = 12.8 x 12.8 x 6.4 m)
+    // holding ONLY a floor (`z < 16`) and a dark back wall (`x >= 112, z < 60`), NO roof in near
+    // `column_map` (`top == 15` everywhere across the hall `x < 112`).
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(|[x, _, z]: [i32; 3]| {
+            if z < 16 || (x >= 112 && z < 60) {
+                1
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    // `L1` roof slab strictly above the near Z window (`ClipCoord(1, [0, 0, 1])` spans world
+    // `x,y in 0..128, z in 128..256`; brick `bz = 4` fills local cells `z in 32..40` -> world
+    // voxel `z in 192..207`).
+    let mut roof_chunk = Chunk::uniform(AIR);
+    for slot in 0..512 {
+        let b = brick_of_slot(slot);
+        if b[2] == 4 {
+            roof_chunk.set_brick(slot, Brick::Uniform(1));
+        }
+    }
+    let roof_clip = Arc::new(ClipChunk::Cells(Box::new(roof_chunk)));
+    for cy in -1..=1 {
+        for cx in -1..=1 {
+            world.insert_clip(ClipCoord::new(1, [cx, cy, 1]), Arc::clone(&roof_clip));
+        }
+    }
+
+    let far_switch = [128.0, f32::MAX, f32::MAX, 1.0e9];
+    let make_gpu = |far_on: bool| -> GpuWorld {
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                clip_window: 3,
+                clip_records: 128,
+                clip_quads: 1 << 18,
+                ..small(MirrorWindow::Fixed(world.extent()))
+            },
+        );
+        gpu.set_focus(VoxelCoord([64, 64, 32]));
+        if far_on {
+            gpu.set_far(1, far_switch);
+        }
+        sync_now(&mut gpu, &world).expect("sync hall world");
+        gpu
+    };
+
+    let gpu_open = make_gpu(false);
+    let gpu_l1_roofed = make_gpu(true);
+
+    // Sun sits behind the back wall (`+X`) so the back wall's `-X` face facing the camera is
+    // self-shadowed and dark without mist, isolating the froxel outdoor valley mist signal.
+    let elev = 35.0_f32.to_radians();
+    let sun_dir = [elev.cos(), 0.0, elev.sin()];
+    let sky = Sky {
+        altitude_zero_z: 16.0,
+        haze: 30.0,
+        mist: Mist {
+            density_per_km: 120.0,
+            falloff_m: 30.0,
+            base_m: 12.0,
+            g: 0.55,
+        },
+        ..Sky::new(Body::sun(sun_dir), Body::moon(sun_dir.map(|c| -c)))
+    };
+    let cam = Camera {
+        position: Vec3::new(16.0, 64.0, 30.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 50.0_f32.to_radians(),
+    };
+
+    let mut frame = Frame::new(&device, &queue, W, H);
+    let settings_on = base_settings(0.06, ToneMap::Aces, true);
+    let mut settings_off = base_settings(0.06, ToneMap::Aces, false);
+    settings_off.volumetrics = VolumetricQuality::Off;
+
+    reset_frame(&mut frame, &settings_off, true);
+    frame.set_far_field(true, far_switch);
+    frame.set_sky(Some(sky));
+    frame.render(&gpu_l1_roofed, &cam, &LightSettings::at_eye());
+    let base_rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    reset_frame(&mut frame, &settings_on, true);
+    frame.set_far_field(false, far_switch);
+    frame.set_sky(Some(sky));
+    frame.render(&gpu_open, &cam, &LightSettings::at_eye());
+    let open_rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    reset_frame(&mut frame, &settings_on, true);
+    frame.set_far_field(true, far_switch);
+    frame.set_sky(Some(sky));
+    frame.render(&gpu_l1_roofed, &cam, &LightSettings::at_eye());
+    let roofed_rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    // Center patch looks straight across the hall (`z = 30`, above near floor `z = 15`, below
+    // `L1`-only roof `z = 207`) at the self-shadowed dark back wall (`x = 112`, distance `9.6 m`).
+    let base_mid = patch_bytes_rgb(&base_rgba, W, [32, 64], [18, 36]);
+    let open_mid = patch_bytes_rgb(&open_rgba, W, [32, 64], [18, 36]);
+    let roofed_mid = patch_bytes_rgb(&roofed_rgba, W, [32, 64], [18, 36]);
+    let luma = |rgb: [f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    let base_luma = luma(base_mid);
+    let open_luma = luma(open_mid);
+    let roofed_luma = luma(roofed_mid);
+    let open_mist = open_luma - base_luma;
+    let roofed_mist = (roofed_luma - base_luma).max(0.0);
+    println!(
+        "far-L1-roof hall mist suppression sRGB: base={base_mid:?} (Y={base_luma:.2}), open={open_mid:?} (Y={open_luma:.2}), l1_roofed={roofed_mid:?} (Y={roofed_luma:.2}), mist_delta open={open_mist:.2} roofed={roofed_mist:.2}"
+    );
+    assert!(
+        open_mist > 60.0,
+        "unroofed control must show bright outdoor valley mist: base={base_mid:?}, open={open_mid:?}"
+    );
+    assert!(
+        roofed_mist < 8.0 && roofed_mist < 0.10 * open_mist,
+        "L1-only roof above near-window floor must suppress outdoor valley mist in indoor froxels: base={base_mid:?}, open={open_mid:?}, roofed={roofed_mid:?}"
+    );
 }
