@@ -46,6 +46,12 @@ The defining architectural feature of pre-2019 Notre-Dame is the vertical cut fr
 - **Files touched:** `docs/plans/logs/0178.md`
 - **Done when:** The owner approves the oak truss carpentry, dormer light shafts inside *"La Forêt"*, metallic lead sheen and `96 m` *flèche* silhouette from both close range and distant Seine quays.
 
+### Phase 6: Default `notre-dame` residency tuning (`r_full = 18`), `L1` roof/bake-slot headroom check and refreshed readings
+- **Owner skill:** dev
+- **What:** Lower `notre-dame`'s default `r_full` (`32 -> 18`, `58 m` `5 cm` near sphere + `10 cm` `L1` shell) to eliminate unmirrored nave roof gaps and `bake::Store` table-slot exhaustion on the West Towers, verify unbroken `coarse_chunk` `L1` roof coverage, and refresh Phase 4 RTX 3080 `Floor`/`Rich` readings.
+- **Files touched:** `apps/flythrough/src/`, `apps/notre-dame/src/`, `apps/notre-dame/tests/`, `apps/flythrough/tests/gpu_notre_dame.rs`, `docs/plans/logs/0178.md`
+- **Done when:** Headless CPU/lavapipe tests verify `notre-dame` defaults to `r_full = 18` (`r_lod >= 24`), `coarse_chunk` `L1` roof/tower geometry leaves `0` gaps across the nave/choir/West Towers outside `r_full = 18`, and a settled `parvis` + `west-towers` render at `r_full = 18` reports `0` `"no table slot free"` bake stalls and `0` pitch-black unlit stone tower chunks; refreshed RTX 3080 `Floor` & `Rich` 1080p readings (`forest`, `fleche`, `skyline`) hold `<= 16.6 ms` within `<= 4.0 GB` settled process RSS, and `ci-cheap.mjs` (`22/22`) exits `0`.
+
 ## Data shapes
 
 ```rust
@@ -84,6 +90,7 @@ pub struct TrussFrame {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-27 | owner | 5, 6 | Session 3 window (`live/session3.sh` Run 10): carpentry, lead roof and `96 m` *flèche* approved; added Phase 6 to lower `notre-dame` default `r_full` (`32 -> 18`) eliminating unmirrored nave roof gaps and `bake::Store` table-slot exhaustion on West Towers (while engine-wide streaming `GpuWorld::sync` / `BakeQueue` scaling is drafted in Plan 0204). |
 
 ## Implementation log
 
@@ -93,7 +100,8 @@ pub struct TrussFrame {
 | 2: Batten-seamed `metallic` lead roof, ridge cresting and shaft-lit lucarnes | dev | done (shared-Frame `gpu_notre_dame` `7.56 s < 9 s` lavapipe; see Notes) |
 | 3: Viollet-le-Duc's 1859 `96 m` crossing *flèche* and far-field spire silhouette | dev | done (`carpentry.rs` `0` mip islands L1..3, `gpu_notre_dame` `8.72 s < 9 s` lavapipe; see Notes) |
 | 4: Determinism update and `Floor`/`Rich` metallic roof and attic readings | dev | done (`determinism.rs` `1.91 s`, RTX `Floor` `7.23–8.28 ms` / `Rich` `8.57–10.16 ms <= 16.6 ms`, mirror `391–435 MB <= 3.0 GB`) |
-| 5: Owner window inside *"La Forêt"* and around the `96 m` *flèche* | human | not started |
+| 5: Owner window inside *"La Forêt"* and around the `96 m` *flèche* | human | done (2026-12-27, `live/session3.sh` Run 10; carpentry/roof/fleche approved; `r_full = 32` upload/bake-slot starvation addressed in Phase 6 + Plan 0204) |
+| 6: Default `notre-dame` residency tuning (`r_full = 18`), `L1` roof/bake-slot headroom check and refreshed readings | dev | not started |
 
 ### Notes
 
