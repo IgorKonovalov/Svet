@@ -12,7 +12,7 @@ Build Clouds 1 per redrafted [ADR-0030](../../adrs/0030-volumetric-cloud-shell-a
 
 ## Context & decision
 
-Outdoor worlds (`outdoor`, `ruins`, `castle`) have atmosphere, water, night sky and 3D sun shadows, yet cloudless skies with no cloud shadows or crepuscular shafts, blocking [Plan 0036](../0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) and Aurora. Per [ADR-0030](../../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), we bind all cloud resources through a dedicated `Group::Clouds` (`@group(1)`, zero `GpuWorld` layout churn, never compiled into `bake.wgsl`), bake seeded 3D noise once lazily (`0 B` when `Off`), and feed `E_sky`, `liquid.wgsl`, `sky_light.wgsl` and `sky_aerial.wgsl` from `cloud_sky` and the Beer Shadow Map.
+Outdoor worlds (`outdoor`, `ruins`, `castle`) have atmosphere, water, night sky and 3D sun shadows, yet cloudless skies with no cloud shadows or crepuscular shafts, blocking [Plan 0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) and Aurora. Per [ADR-0030](../../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), we bind all cloud resources through a dedicated `Group::Clouds` (`@group(1)`, zero `GpuWorld` layout churn, never compiled into `bake.wgsl`), bake seeded 3D noise once lazily (`0 B` when `Off`), and feed `E_sky`, `liquid.wgsl`, `sky_light.wgsl` and `sky_aerial.wgsl` from `cloud_sky` and the Beer Shadow Map.
 
 ## Architecture diagram
 
@@ -119,7 +119,7 @@ pub struct Clouds {
 
 ## What this plan does NOT do
 
-- **Precipitation, rain curtains, rainbows or storm-cloud lightning pockets:** Owned by [Plan 0036](../0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) (Weather 1) and [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (Weather 2), which drive `Clouds` coverage/wind and plug into `cloud_march`/`cloud_bsm`.
+- **Precipitation, rain curtains, rainbows or storm-cloud lightning pockets:** Owned by [Plan 0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) (Weather 1) and [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (Weather 2), which drive `Clouds` coverage/wind and plug into `cloud_march`/`cloud_bsm`.
 - **3D marched aurora curtain shell:** Night Sky Part 2 (parked in `docs/backlog/look-and-light.md`), reuses `cloud_reconstruct` and `cloud_sky` after this plan lands.
 - **Clouds 2 (local cloud-piercing mountain immersion / volumetric god-rays past `8 km`):** Future follow-up if [Plan 0166](0166-mountains-with-kilometre-relief.md) peaks pierce `base_m`.
 

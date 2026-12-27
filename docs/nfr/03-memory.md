@@ -943,7 +943,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
   0183's `166 MiB`), `frame targets` **`596.00 MB`** (`+0 B`); `specimens` isolated stage `mirror`
   live **`33.12 MB`**, `far levels` live **`93 MiB`**.
 
-## Cosmetic weather `FallMap` ([Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), 2026-12-27)
+## Cosmetic weather `FallMap` ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), 2026-12-27)
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
 `frame targets` comparing `--weather off` / `--weather clear` against `--weather storm` / `--weather snow`

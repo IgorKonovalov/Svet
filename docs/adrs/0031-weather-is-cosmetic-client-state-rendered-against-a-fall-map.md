@@ -1,8 +1,8 @@
 # ADR-0031: Weather is cosmetic client state stepped by the game's ticks, and rain, snow, wetness and snow cover are rendered against a fall map traced through the mirror, never written as voxels
 
-> **Status:** proposed (redrafted 2026-12-21 against ADR-0029, ADR-0086, ADR-0095, ADR-0113, ADR-0122, ADR-0129, ADR-0133)
+> **Status:** accepted 2026-12-27 (Plan 0036; redrafted 2026-12-21 against ADR-0029, ADR-0086, ADR-0095, ADR-0113, ADR-0122, ADR-0129, ADR-0133)
 > **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
+> **Related plan(s):** [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
 
 ## Context
 
@@ -128,5 +128,12 @@ lighting frames, smearing `30..50 ms` return strokes and resetting sheltered pix
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the
-body.)_
+- **2026-12-27 (Plan 0036 close):** Active `FallMap` adds a lazy `512 KiB` (`64 * 32^2 * 8 B`)
+  portable `fall_map_close` scratch storage buffer (`16.50 MiB` active total vs `16.00 MiB`
+  projected; `+0 B` clear/off) because WebGPU core forbids `read_write` `rg32float` storage
+  textures. Per the Phase 4 owner window, `KIND_PUFF` snow-ground contact dots were retired
+  (snowflakes settle silently into `snow_cover` with softened distant billboard falloff, while rain
+  `KIND_SPLASH` jets on solid ground and shoreline-checked `KIND_RING` ripples strictly on `LIQUID`
+  remain) and `WeatherState::storm().lightning_per_minute` defaults to `0.0` until Plan 0182 ships
+  3D forked lightning bolts (explicit `lightning_per_minute > 0` and forced `trigger_flash` stay
+  intact).

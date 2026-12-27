@@ -1,18 +1,18 @@
 # 0036: Weather 1: fall map, rain, snow, puddles, splashes and haze
 
-> **Status:** in-progress, 2026-12-27
+> **Status:** done 2026-12-27 (Weather 1 shipped: lazy 0.2 m FallMap, multi-rate drying, Sky-Fresnel puddles, 27-count snow, splashes, LIQUID rings & haze; 0.093–0.119 ms settled Floor / +16.50 MiB active / +0 B clear)
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
-> **Related ADRs:** ADR-0031 (proposed), ADR-0029, ADR-0033, ADR-0055, ADR-0061, ADR-0076, ADR-0086, ADR-0090, ADR-0095, ADR-0129, ADR-0133, ADR-0136
+> **Related ADRs:** ADR-0031 (accepted), ADR-0029, ADR-0033, ADR-0055, ADR-0061, ADR-0076, ADR-0086, ADR-0090, ADR-0095, ADR-0129, ADR-0133, ADR-0136
 > **Runs:** Look lane, after Plan 0034 (Water 1), Plan 0037 (Night sky 1) and Plan 0180 (Froxel volumetrics); ahead of Plan 0182 (Weather 2)
 
 ## TL;DR
 
-Build Weather 1 ([ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), [`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md)): a clock-free tick-stepped `Weather` state with multi-rate surface drying (fast `leaf_water` on foliage, slower `wetness` on porous rock/soil, lingering `puddles` drainage, rain-accelerated `snow_cover` melt, and rain `aerosol_washout` wet deposition clearing post-shower haze), a lazy `0.2 m` camera-centered dirty-tile `FallMap` traced through `GpuWorld` and far clip levels, closed-basin puddles reusing [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s `Sky` Fresnel, `27`-count slope snow cover, humidity haze driving [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels and `sky_aerial`, post-FSR 2 stateless rain streaks, snow, splashes and `LIQUID` rings, and live weather sliders, an autonomous `Weather Cycle` toggle and a derived moisture/washout readout in the `Tab` menu / `svet-editor` Inspector (`+1` `--weather` flag, `+1` `WeatherQuality` row).
+Build Weather 1 ([ADR-0031](../../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), [`weather-and-storm-systems.md`](../../references/weather-and-storm-systems.md)): a clock-free tick-stepped `Weather` state with multi-rate surface drying (fast `leaf_water` on foliage, slower `wetness` on porous rock/soil, lingering `puddles` drainage, rain-accelerated `snow_cover` melt, and rain `aerosol_washout` wet deposition clearing post-shower haze), a lazy `0.2 m` camera-centered dirty-tile `FallMap` traced through `GpuWorld` and far clip levels, closed-basin puddles reusing [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s `Sky` Fresnel, `27`-count slope snow cover, humidity haze driving [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels and `sky_aerial`, post-FSR 2 stateless rain streaks, snow, splashes and `LIQUID` rings, and live weather sliders, an autonomous `Weather Cycle` toggle and a derived moisture/washout readout in the `Tab` menu / `svet-editor` Inspector (`+1` `--weather` flag, `+1` `WeatherQuality` row).
 
 ## Context & decision
 
-Outdoor scenes (`outdoor`, `ruins`, `castle`) have sky, water, stars and froxel fog planned or landed, yet no precipitation, wet stone, snow cover or dynamic shelter test ensuring caves and dug roofs stay dry. Per [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), weather stays cosmetic client state in `svet-render` (`0` voxel writes, `0` `bake::Store` invalidations): one lazy `2 x 1024^2` `Rg32Float` `FallMap` (`world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` bumped by `+1` over pre-plan `device.rs`, `+0` storage buffers, `PassTimer` `64`-pass bitmask) gates surface shading in `composite.wgsl` and stateless post-FSR 2 streaks and ground/lake contacts in `precip.wgsl`, while moving storm fronts, 5-stage 3D forked lightning, cave `WeatherZone`s and procedural `svet-audio` synth follow in [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md).
+Outdoor scenes (`outdoor`, `ruins`, `castle`) have sky, water, stars and froxel fog planned or landed, yet no precipitation, wet stone, snow cover or dynamic shelter test ensuring caves and dug roofs stay dry. Per [ADR-0031](../../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), weather stays cosmetic client state in `svet-render` (`0` voxel writes, `0` `bake::Store` invalidations): one lazy `2 x 1024^2` `Rg32Float` `FallMap` (`world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` bumped by `+1` over pre-plan `device.rs`, `+0` storage buffers, `PassTimer` `64`-pass bitmask) gates surface shading in `composite.wgsl` and stateless post-FSR 2 streaks and ground/lake contacts in `precip.wgsl`, while moving storm fronts, 5-stage 3D forked lightning, cave `WeatherZone`s and procedural `svet-audio` synth follow in [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md).
 
 ## Architecture diagram
 
@@ -110,7 +110,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 ## What this plan does NOT do
 
-- **Weather 2 ([Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)):** Moving world-space `StormFront` cells, pre-rain wind-gust waves, distant rain curtains, antisolar rainbows, 5-stage 3D forked lightning & `DirectedStrike` arcs, cloud pocket afterglow, subterranean megacave `WeatherZone`s, and procedural `svet-audio` storm/thunder DSP follow in Plan 0182.
+- **Weather 2 ([Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)):** Moving world-space `StormFront` cells, pre-rain wind-gust waves, distant rain curtains, antisolar rainbows, 5-stage 3D forked lightning & `DirectedStrike` arcs, cloud pocket afterglow, subterranean megacave `WeatherZone`s, and procedural `svet-audio` storm/thunder DSP follow in Plan 0182.
 - **Physical snowdrifts or cellular water pooling:** `svet-world` voxels remain untouched (`ADR-0094` cellular fluids live on the Physics track).
 
 ## What this removes
@@ -149,11 +149,11 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::{Weather, WeatherState, SurfaceMoisture, WeatherEvent, WeatherQuality}`, `Frame::set_weather`, `RenderSettings::weather`
-- **Budget readings:** `docs/nfr.md` §2 (`Floor` storm delta `0.093–0.119 ms` settled / `0.378 ms` streaming `<= 0.80 ms`, `gpu frame` `10.704–12.125 ms` Floor / `12.715–12.723 ms` Rich `<= 16.6 ms`, snow `27`-count gradient `+0.127 ms` composite) and §3 (lazy `FallMap` `+0 B` clear/off, `+16.50 MiB` active) on RTX 3080 Laptop
-- **Tip check:** `scripts/lane.sh tip` exit 0 at `fd8dbfd65` (`7/7` sole gate tests on lavapipe + `22/22` `ci-cheap.mjs`)
+- **Public API changed:** `svet_render::{Weather, WeatherState, SurfaceMoisture, WeatherCycle, WeatherEvent, WeatherQuality}`, `Frame::set_weather`, `RenderSettings::weather`
+- **Budget readings:** `docs/nfr.md` §2 (`Floor` storm delta `0.093–0.119 ms` settled / `0.378 ms` streaming `<= 0.80 ms`, `gpu frame` `10.704–12.125 ms` Floor / `12.715–12.723 ms` Rich `<= 16.6 ms`, snow `27`-count gradient `+0.127 ms` composite) and §3 (lazy `FallMap` `+0 B` clear/off, `+16.50 MiB` active) on RTX 3080 Laptop (`fd8dbfd65`)
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `fd8dbfd65`; Mode 4 close gate on merged `c897e3339` (`fb563caee` + `main` `5aa0f3c1d`): `16/16` lavapipe `gpu_weather`/`gpu_weather_golden`/`gpu_shader_portability`, `1/1` `gpu_weather` soak (`8.21 s`), `7/7` sole changed gate tests, `cargo deny check` ok
 - **Outstanding `human` phases:** none (Phase 4 completed 2026-12-27)
 
 ## Followups
 
-- [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md): Weather 2 — moving world-space `StormFront`s, 5-stage 3D forked lightning & `DirectedStrike` arcs, subterranean `WeatherZone` micro-climates and procedural `svet-audio` storm/thunder DSP.
+- [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md): Weather 2 — moving world-space `StormFront`s, 5-stage 3D forked lightning & `DirectedStrike` arcs, subterranean `WeatherZone` micro-climates and procedural `svet-audio` storm/thunder DSP.
