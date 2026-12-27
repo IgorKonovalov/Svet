@@ -17,7 +17,7 @@ pub(crate) const QUEUE_SLOTS: usize = QUEUE_RESERVE;
 
 /// Slots kept free from out-of-view background jobs when all [`QUEUE_RESERVE`] rows are active,
 /// ensuring immediate slot availability for ring-1 digs and newly entering in-view chunks.
-const PRIORITY_SLOT_RESERVE: usize = 4;
+pub(crate) const PRIORITY_SLOT_RESERVE: usize = 4;
 
 // The one-shot loop's slots and the queue's reserve do not meet, and both of the queue's
 // counts lie inside its reserve.
@@ -540,15 +540,27 @@ impl JobLoop {
             let Some(next) = self.pending.front() else {
                 break;
             };
-            if reserve > 0
+            let urgent_idx = if reserve > 0
                 && !next.in_view
                 && next.class == JobClass::Other
                 && self.free.len() <= reserve
             {
-                break;
-            }
+                match self
+                    .pending
+                    .iter()
+                    .position(|j| j.in_view || j.class != JobClass::Other)
+                {
+                    Some(idx) => Some(idx),
+                    None => break,
+                }
+            } else {
+                None
+            };
             let Some(slot) = self.free.pop() else { break };
-            let next = self.pending.pop_front().expect("peeked above");
+            let next = match urgent_idx {
+                Some(idx) => self.pending.remove(idx).expect("positioned above"),
+                None => self.pending.pop_front().expect("peeked above"),
+            };
             let job_id = self.next_job_id;
             self.next_job_id += 1;
             let job = ctx.open(next, slot, job_id);

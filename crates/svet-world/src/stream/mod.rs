@@ -417,7 +417,19 @@ impl Streamer {
         q.coalesce_jobs();
         self.plan.rebuild_jobs(&mut q.jobs);
         q.index_unboosted();
-        q.view_epoch = self.shared.focus.view_epoch();
+        let epoch = self.shared.focus.view_epoch();
+        if q.view_epoch != epoch
+            && !q.clip.is_empty()
+            && let Some(clip) = &mut self.clip
+        {
+            clip.rekey(
+                &self.plan.focus,
+                self.plan.residency.r_full,
+                self.plan.view,
+                &mut q.clip,
+            );
+        }
+        q.view_epoch = epoch;
         drop(q);
         self.shared.wake.notify_all();
     }
@@ -776,8 +788,25 @@ impl Streamer {
         if plan.unsupported {
             return inserted;
         }
+        let mut requeue_clips = Vec::new();
         for at in clip_skipped {
-            plan.skipped(at);
+            if let Some(key) = plan.skipped(
+                at,
+                &self.plan.focus,
+                self.plan.residency.r_full,
+                self.plan.tick,
+            ) {
+                requeue_clips.push(key);
+            }
+        }
+        if !requeue_clips.is_empty() {
+            let mut q = lock(&self.shared.queue);
+            for key in requeue_clips {
+                let pos = q.clip.partition_point(|k| *k > key);
+                q.clip.insert(pos, key);
+            }
+            drop(q);
+            self.shared.wake.notify_all();
         }
         if plan.sweep_due() {
             for at in plan.sweep(oracle) {

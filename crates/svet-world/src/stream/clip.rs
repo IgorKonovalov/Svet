@@ -565,11 +565,30 @@ impl ClipPlan {
     }
 
     /// Clears in-flight bookkeeping for a clip job skipped by a worker via [`SharedFocus`].
-    pub(super) fn skipped(&mut self, at: ClipCoord) {
-        if let Some(l) = self.levels.get_mut(usize::from(at.level).saturating_sub(1)) {
+    /// If `at` is wanted again at the live focus (`!resident && d2 <= want2`), re-inserts it
+    /// into `in_flight` and returns its [`ClipKey`] so the caller can re-queue it (ADR-0143).
+    pub(super) fn skipped(
+        &mut self,
+        at: ClipCoord,
+        focus: &[ChunkCoord],
+        r_full: i32,
+        tick: u64,
+    ) -> Option<ClipKey> {
+        let want2 = self.want2();
+        let idx = usize::from(at.level).checked_sub(1)?;
+        let wanted = {
+            let l = self.levels.get_mut(idx)?;
             l.in_flight.remove(&at.chunk);
             l.wanted_since.remove(&at.chunk);
-        }
+            if !l.resident.contains(&at.chunk) && l.d2(at.chunk) <= want2 {
+                l.in_flight.insert(at.chunk);
+                l.wanted_since.entry(at.chunk).or_insert(tick);
+                true
+            } else {
+                false
+            }
+        };
+        wanted.then(|| self.key(at, focus, r_full))
     }
 
     /// The squared clip keep radius `(r_clip + h)^2`.

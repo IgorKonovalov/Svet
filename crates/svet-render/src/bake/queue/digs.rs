@@ -87,6 +87,36 @@ impl BakeQueue {
                 }
                 continue;
             }
+            if !store.words.contains_key(&c) {
+                // CPU `Store::words` was evicted while GPU `Store::blocks` stayed intact:
+                // - Ring 1 (`!near.is_empty()`): mark `e.whole = true` so `open_digs` re-bakes
+                //   every brick of `c` instead of keeping guessed/zeroed records from
+                //   `provisional_block`.
+                // - Ring 2 (`near.is_empty()`): route `c` to `self.reach` + `self.touched`
+                //   (whole re-bake) instead of `self.digs`, which needs CPU words for untouched
+                //   bricks (unless `c` already holds a pending ring-1 dig).
+                self.touched.insert(c);
+                if near.is_empty() && !self.digs.get(&c).is_some_and(|d| d.near) {
+                    self.digs.remove(&c);
+                    self.listed.remove(&c);
+                    self.reach.insert(c);
+                    continue;
+                }
+                let e = self.digs.entry(c).or_default();
+                if let Some(open) = self.dig_open.get(&c) {
+                    e.slots.extend(open.slots.iter().copied());
+                    e.near |= open.near;
+                    e.whole_rest |= open.whole_rest;
+                }
+                e.whole = true;
+                e.slots.extend(slots);
+                e.ring1.extend(near.iter().copied());
+                e.near |= !near.is_empty();
+                if !near.is_empty() {
+                    dug.push((c, near));
+                }
+                continue;
+            }
             let e = self.digs.entry(c).or_default();
             self.touched.insert(c);
             if let Some(open) = self.dig_open.get(&c) {
@@ -306,16 +336,25 @@ impl BakeQueue {
             };
             let split = self.split_dig(store, c, &mut d, record);
             let coord = ChunkCoord(c);
-            // A whole dig keeps no record: under `holds_whole` its block is the held one
-            // `take_boxes` placed, which its job replaces whole.
+            // A whole dig keeps no record: under `holds_whole` (or after CPU `Store::words`
+            // eviction) its block is the provisional one `take_boxes` placed, which its job
+            // replaces whole.
             let kept: KeptBricks = match store.words.get(&c) {
-                Some(_) if d.whole && self.holds_whole() => KeptBricks::default(),
+                Some(_) if d.whole => KeptBricks::default(),
                 Some(block) => records_of(block, record)
                     .into_iter()
                     .filter(|(slot, _)| !d.slots.contains(slot))
                     .collect(),
                 None if d.whole => KeptBricks::default(),
-                None => continue,
+                None => {
+                    if store.blocks.contains_key(&c) {
+                        self.reach.insert(c);
+                        self.touched.insert(c);
+                        self.digs.remove(&c);
+                        self.listed.remove(&c);
+                    }
+                    continue;
+                }
             };
             let faces = match self.listed.remove(&c) {
                 Some(f) => f,
@@ -395,6 +434,9 @@ impl BakeQueue {
     /// ring-1 bricks open first and the remaining bricks wait in `self.digs` until it lands.
     /// Returns `true` when split.
     fn split_dig(&mut self, store: &Store, c: [i32; 3], d: &mut DigChunk, record: usize) -> bool {
+        if !d.whole && !store.words.contains_key(&c) {
+            return false;
+        }
         let has_provisional = self
             .listed
             .get(&c)

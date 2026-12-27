@@ -982,6 +982,7 @@ pub(crate) fn start_streaming(
 ) -> Streamed {
     let work = svet_render::bake::ChunkWork::new(&world.materials());
     work.images().set_packing(pack);
+    work.images().set_focus(spawn.chunk());
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(ScopedPrep(work))));
     println!("{}", crate::hud::mirror_pack_row(pack));

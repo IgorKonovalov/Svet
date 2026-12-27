@@ -1450,7 +1450,7 @@ mod reading {
     }
 
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn streaming_sync_30_chunks_per_s() {
         let Some((device, queue)) =
             svet_render::test_support::any_device(512 << 20, wgpu::Features::empty())

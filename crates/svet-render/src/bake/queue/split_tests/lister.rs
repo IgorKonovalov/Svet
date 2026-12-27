@@ -939,3 +939,187 @@ fn store_words_cpu_cap_evicts_farthest_while_keeping_gpu_blocks() {
         "farthest chunk dropped its CPU words"
     );
 }
+
+/// Plan 0204 (ADR-0143): when `Store::evict_words_to_cap` evicts CPU `Store::words` while
+/// keeping GPU `Store::blocks`, both Ring-1 digs (`!near.is_empty()`) and Ring-2 digs
+/// (`near.is_empty()`) re-bake every brick cleanly without corrupting untouched bricks with
+/// provisional guesses or dropping the Ring-2 re-bake, and `open_digs` defense-in-depth routes
+/// evicted dig chunks to `reach`.
+#[test]
+fn digs_on_evicted_store_words_rebake_ring1_whole_and_route_ring2_to_reach() {
+    let (a, b) = ([0, 0, 0], [1, 0, 0]);
+    let settle = |rig: &mut Rig| {
+        rig.until("queue and fades settle", |r| {
+            r.store.block(ChunkCoord(a)).is_some()
+                && r.store.block(ChunkCoord(b)).is_some()
+                && r.queue.lp.open.is_empty()
+                && r.queue.lp.pending.is_empty()
+                && r.queue.digs.is_empty()
+                && r.queue.dig_open.is_empty()
+                && r.queue.reach.is_empty()
+                && r.half.flights.is_empty()
+                && r.queue.shader_fades.len() == 0
+        });
+    };
+
+    let mut ctrl = sliced_rig(2, 8, 64, 4.0, false);
+    let mut evicted = sliced_rig(2, 8, 64, 4.0, false);
+    settle(&mut ctrl);
+    settle(&mut evicted);
+
+    assert!(evicted.store.block(ChunkCoord(a)).is_some());
+    assert!(evicted.store.block(ChunkCoord(b)).is_some());
+    let dropped = evicted.store.evict_words_to_cap([100, 0, 0], 0, |_| false);
+    assert_eq!(dropped, 2, "both chunks dropped CPU Store::words");
+    assert!(evicted.store.block(ChunkCoord(a)).is_some());
+    assert!(evicted.store.block(ChunkCoord(b)).is_some());
+    assert!(evicted.store.block_words(ChunkCoord(a)).is_none());
+    assert!(evicted.store.block_words(ChunkCoord(b)).is_none());
+
+    // Carve brick 7 of chunk A (`[56..62, 0..7, 0..7]`): A is Ring 1 (brick 7 touched,
+    // bricks 0..7 untouched) and B (`x = 64..`) is Ring 2 (`near.is_empty()`, within DIG_REACH).
+    ctrl.carve([56, 0, 0], [62, 7, 7]);
+    evicted.carve([56, 0, 0], [62, 7, 7]);
+
+    let ring = crate::bake::job::dig_ring(&[[[56, 0, 0], [62, 7, 7]]], evicted.mirror.window());
+    assert!(ring.contains_key(&a), "chunk A is in dig_ring");
+    assert!(ring.contains_key(&b), "chunk B is in dig_ring (Ring 2)");
+
+    // On the first step, Ring-2 chunk B must route to `reach` (not dropped) and Ring-1 chunk A
+    // must schedule a full chunk re-bake (whole or split with `whole_rest`).
+    let landings_before: u64 = evicted.queue.stats.landings.iter().sum();
+    ctrl.step();
+    evicted.step();
+    assert!(
+        evicted.queue.reach.contains(&b)
+            || evicted.queue.lp.open.iter().any(|j| j.coord.0 == b)
+            || evicted.queue.lp.pending.iter().any(|j| j.coord.0 == b),
+        "Ring-2 chunk B with evicted Store::words must be scheduled for full re-bake via reach"
+    );
+
+    settle(&mut ctrl);
+    settle(&mut evicted);
+
+    let landings_after: u64 = evicted.queue.stats.landings.iter().sum();
+    assert!(
+        landings_after >= landings_before + 2,
+        "both Ring-1 chunk A and Ring-2 chunk B landed re-bakes ({landings_before} -> {landings_after})"
+    );
+    assert_eq!(
+        unfaded(
+            evicted
+                .store
+                .block_words(ChunkCoord(a))
+                .expect("Ring-1 chunk A restored CPU words")
+        ),
+        unfaded(
+            ctrl.store
+                .block_words(ChunkCoord(a))
+                .expect("control chunk A words")
+        ),
+        "Ring-1 dig on evicted Store::words must match non-evicted control bit-for-bit across all untouched bricks"
+    );
+    assert_eq!(
+        unfaded(
+            evicted
+                .store
+                .block_words(ChunkCoord(b))
+                .expect("Ring-2 chunk B restored CPU words")
+        ),
+        unfaded(
+            ctrl.store
+                .block_words(ChunkCoord(b))
+                .expect("control chunk B words")
+        ),
+        "Ring-2 dig on evicted Store::words must re-bake and restore CPU words matching control"
+    );
+
+    // Defense-in-depth in `open_digs`: if a non-whole dig waits in `self.digs` when
+    // `Store::words` is absent while `Store::blocks` is present, `open_digs` routes it to
+    // `self.reach` + `self.touched` instead of silently dropping it.
+    assert_eq!(
+        evicted.store.evict_words_to_cap([100, 0, 0], 0, |_| false),
+        2
+    );
+    let mut dig = DigChunk::default();
+    dig.slots.insert(0);
+    evicted.queue.digs.insert(b, dig);
+    evicted.step();
+    assert!(
+        evicted.queue.reach.contains(&b)
+            || evicted.queue.lp.open.iter().any(|j| j.coord.0 == b)
+            || evicted.queue.lp.pending.iter().any(|j| j.coord.0 == b),
+        "open_digs defense-in-depth must route evicted dig chunk B to reach"
+    );
+    settle(&mut evicted);
+    assert!(
+        evicted.store.block_words(ChunkCoord(b)).is_some(),
+        "defense-in-depth re-baked chunk B"
+    );
+}
+
+/// Plan 0204 (ADR-0143): when `JobLoop::plan_rounds` reaches the last `PRIORITY_SLOT_RESERVE`
+/// free slots and an out-of-view `JobClass::Other` job sits at the front of `pending`, a later
+/// `in_view` or dig job in `pending` is promoted past it instead of head-of-line blocking.
+#[test]
+fn priority_slot_reserve_does_not_head_of_line_block_urgent_pending_jobs() {
+    use crate::bake::job_loop::PRIORITY_SLOT_RESERVE;
+    let mut rig = sliced_rig(4, 2, 64, 4.0, false);
+    // Settle the 4 chunks first so `open()` has no other candidates to enqueue, then hold
+    // readbacks and narrow free slots to `PRIORITY_SLOT_RESERVE`.
+    rig.until("initial 4 chunks settle", |r| {
+        (0..4).all(|x| r.store.block(ChunkCoord([x, 0, 0])).is_some())
+            && r.queue.lp.open.is_empty()
+            && r.queue.lp.pending.is_empty()
+            && r.half.flights.is_empty()
+    });
+    rig.half.hold = true;
+    rig.queue.near = 0;
+    // Place eye at chunk 2 looking +x so chunk 0 is out-of-view (behind camera) and chunk 3 is
+    // in-view (in front of camera).
+    rig.view.eye = [2.0 * 64.0 + 32.0, 32.5, 32.5];
+    assert_eq!(rig.queue.lp.rows.len(), QUEUE_SLOTS);
+    rig.queue.lp.free.truncate(PRIORITY_SLOT_RESERVE);
+    assert_eq!(rig.queue.lp.free.len(), PRIORITY_SLOT_RESERVE);
+
+    let classes = rig.queue.classes(&rig.world.materials());
+    let make_job = |rig: &mut Rig, x: i32, in_view: bool, class: JobClass| {
+        let coord = ChunkCoord([x, 0, 0]);
+        let faces = rig.queue.list(&rig.world, coord, &classes).0;
+        let words = layout(&faces, rig.queue.record_words()).1;
+        let first_word = rig.store.alloc(words).expect("room");
+        Job {
+            coord,
+            faces,
+            first_word,
+            kept_bricks: KeptBricks::default(),
+            samples: 64,
+            brick_samples: None,
+            tier: 0,
+            class,
+            in_view,
+        }
+    };
+    // Place an out-of-view Other job (chunk 0) at the front, with an in-view job (chunk 3) behind it.
+    let blocked = make_job(&mut rig, 0, false, JobClass::Other);
+    let urgent = make_job(&mut rig, 3, true, JobClass::Other);
+    rig.queue.lp.pending.push_back(blocked);
+    rig.queue.lp.pending.push_back(urgent);
+    rig.step();
+    assert!(
+        rig.queue
+            .lp
+            .open
+            .iter()
+            .any(|j| j.coord == ChunkCoord([3, 0, 0])),
+        "urgent in-view job behind out-of-view Other job must open into priority reserve slot"
+    );
+    assert!(
+        rig.queue
+            .lp
+            .pending
+            .iter()
+            .any(|j| j.coord == ChunkCoord([0, 0, 0])),
+        "out-of-view Other job must stay pending while free slots <= PRIORITY_SLOT_RESERVE"
+    );
+}
