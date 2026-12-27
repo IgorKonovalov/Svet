@@ -1,9 +1,13 @@
 //! Species parameter rows for [`super::ROWS`] (tall and giant tree classes, Plan 0159,
-//! Plan 0188, Plan 0194).
+//! Plan 0188, Plan 0194, Plan 0199): broadleaves and columnar trees run on multi-leader
+//! [`super::Form::Scaffold`] (`grow::scaffold` + `Tips::Plates` + `Drape::dorsal_roots`),
+//! conifers on [`super::Form::Whorled`] and [`super::Form::PineScaffold`], and every row
+//! mixes ecological [`flora::Habit`] variants across its table (`v = 0` always `Natural`).
 
+use flora::Habit;
 use svet_world::{FIXED_ONE, fixed::FIXED_HALF};
 
-use super::{BarkDetail, Class, Colonize, ConiferSpec, Form, NO_COLONIZE, PineSpec, Row};
+use super::{BarkDetail, BroadleafSpec, Class, ConiferSpec, Form, PineSpec, Row};
 use crate::outdoor::{
     BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES,
     COLUMNAR_LEAVES, CONIFER_HEARTWOOD, CONIFER_SAPWOOD, GIANT_BROAD_LEAVES, GIANT_CONIFER_LEAVES,
@@ -11,36 +15,100 @@ use crate::outdoor::{
     TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
-/// A lobed broadleaf of 13 to 23 m.
+const TALL_BROAD_HABITS: [Habit; 6] = [
+    Habit::Natural,
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Ancient,
+    Habit::StormBroken,
+    Habit::DeadSnag,
+];
+
+const TALL_CONIFER_HABITS: [Habit; 6] = [
+    Habit::Natural,
+    Habit::Natural,
+    Habit::Ancient,
+    Habit::Sapling,
+    Habit::Windswept,
+    Habit::DeadSnag,
+];
+
+const COLUMNAR_HABITS: [Habit; 6] = [
+    Habit::Natural,
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Ancient,
+    Habit::StormBroken,
+    Habit::DeadSnag,
+];
+
+const GIANT_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Ancient,
+    Habit::Natural,
+    Habit::StormBroken,
+];
+
+const BROAD_4_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Ancient,
+    Habit::StormBroken,
+];
+
+const PINE_4_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Ancient,
+    Habit::StormBroken,
+];
+
+const SLIM_4_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Sapling,
+    Habit::Windswept,
+    Habit::DeadSnag,
+];
+
+const SCRUB_4_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Windswept,
+    Habit::Ancient,
+    Habit::DeadSnag,
+];
+
+const BLUE_4_HABITS: [Habit; 4] = [
+    Habit::Natural,
+    Habit::Natural,
+    Habit::Ancient,
+    Habit::Windswept,
+];
+
+/// A multi-leader woodland beech / broadleaf of 14 to 22 m with level foliage plates and
+/// dorsal buttress roots.
 pub const TALL_BROADLEAF: Row = Row {
     name: "tall broadleaf",
     class: Class::Tall,
-    form: Form::Lobed,
-    height: (130, 225),
-    radius: (34, 58),
-    parts: (2, 4),
-    crown_from: 0,
-    core: 150,
-    lean: 8,
-    tropism: (0, 160),
+    form: Form::Scaffold(BroadleafSpec {
+        split_from_q8: 88,
+        leaders: (3, 5),
+        boughs_per_leader: 4,
+        fork_depth: 2,
+        lift_q8: 68,
+        plate_flat_q8: 232,
+        plate_radius_xy: 8,
+        plate_thickness_z: 3,
+        plate_roughness: 74,
+        root_spokes: 5,
+        root_crest: 3,
+        root_shoulder: 2,
+    }),
+    height: (140, 215),
+    radius: (36, 56),
+    parts: (3, 5),
+    crown_from: 88,
+    lean: 6,
     cap: (5, 8),
-    scaffold: Colonize {
-        points: 500,
-        influence: 24,
-        kill: 8,
-        step: 4 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [8, 8, 6],
-    cluster_grow: Colonize {
-        points: 150,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [3, 3, 2],
-    clusters: 6,
     leaves: TALL_BROAD_LEAVES,
     bark: BARK,
     detail: BarkDetail {
@@ -51,16 +119,16 @@ pub const TALL_BROADLEAF: Row = Row {
         sapwood: Some(SAPWOOD),
         heartwood: Some(HEARTWOOD),
         heart_q8: 136,
+        bleached_bark: Some(BARK_PALE),
     },
-    roots: Some((36, 54)),
+    roots: Some((28, 44)),
     footing: 12,
     variants: 6,
+    habits: &TALL_BROAD_HABITS,
     weight: 3,
 };
 
-/// A whorled Norway / mountain spruce of 15 to 23.5 m: dense interleaved irregular whorls,
-/// continuous feathery chevron bough sprays, drooping mid/lower boughs with upturned tips and
-/// sharply ascending apical spire shoots finishing in a 1-voxel pointed needle tip.
+/// A whorled Norway / mountain spruce of 15 to 23.5 m.
 pub const TALL_CONIFER: Row = Row {
     name: "spruce",
     class: Class::Tall,
@@ -76,19 +144,12 @@ pub const TALL_CONIFER: Row = Row {
         pad_droop_outer: 1,
         pad_roughness: 72,
     }),
-    height: (150, 235),
-    radius: (34, 52),
-    parts: (22, 30),
+    height: (170, 238),
+    radius: (36, 54),
+    parts: (24, 30),
     crown_from: 38,
-    core: 0,
     lean: 2,
-    tropism: (0, 0),
     cap: (4, 6),
-    scaffold: NO_COLONIZE,
-    cluster: [0, 0, 0],
-    cluster_grow: NO_COLONIZE,
-    blob: [0, 0, 0],
-    clusters: 0,
     leaves: TALL_CONIFER_LEAVES,
     bark: BARK_DARK,
     detail: BarkDetail {
@@ -99,43 +160,39 @@ pub const TALL_CONIFER: Row = Row {
         sapwood: Some(CONIFER_SAPWOOD),
         heartwood: Some(CONIFER_HEARTWOOD),
         heart_q8: 132,
+        bleached_bark: Some(BARK_PALE),
     },
     roots: None,
     footing: 6,
     variants: 6,
+    habits: &TALL_CONIFER_HABITS,
     weight: 4,
 };
 
-/// A columnar tree of 14 to 22 m with pale bark and subtle dark bark eyes.
+/// A fastigiate columnar poplar / aspen of 14 to 21.5 m with pale bark and dark bark eyes.
 pub const COLUMNAR: Row = Row {
     name: "columnar",
     class: Class::Tall,
-    form: Form::Columnar,
-    height: (140, 220),
-    radius: (12, 19),
-    parts: (0, 0),
-    crown_from: 40,
-    core: 0,
+    form: Form::Scaffold(BroadleafSpec {
+        split_from_q8: 62,
+        leaders: (3, 4),
+        boughs_per_leader: 4,
+        fork_depth: 1,
+        lift_q8: 168,
+        plate_flat_q8: 132,
+        plate_radius_xy: 3,
+        plate_thickness_z: 4,
+        plate_roughness: 72,
+        root_spokes: 4,
+        root_crest: 2,
+        root_shoulder: 1,
+    }),
+    height: (140, 215),
+    radius: (12, 17),
+    parts: (3, 4),
+    crown_from: 62,
     lean: 3,
-    tropism: (200, 360),
     cap: (4, 6),
-    scaffold: Colonize {
-        points: 360,
-        influence: 14,
-        kill: 5,
-        step: 3 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [5, 5, 5],
-    cluster_grow: Colonize {
-        points: 90,
-        influence: 5,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [2, 2, 2],
-    clusters: 6,
     leaves: COLUMNAR_LEAVES,
     bark: BARK_PALE,
     detail: BarkDetail {
@@ -146,64 +203,60 @@ pub const COLUMNAR: Row = Row {
         sapwood: Some(SAPWOOD),
         heartwood: Some(HEARTWOOD),
         heart_q8: 132,
+        bleached_bark: Some(BARK_GRAY),
     },
     roots: None,
     footing: 12,
     variants: 6,
+    habits: &COLUMNAR_HABITS,
     weight: 1,
 };
 
-/// A lobed giant broadleaf of 38 to 52 m with roots, flared collars and a footing.
+/// A monumental multi-leader giant broadleaf of 37 to 49 m with layered foliage plates and
+/// heavy dorsal buttress roots.
 pub const GIANT_BROADLEAF: Row = Row {
     name: "giant broadleaf",
     class: Class::Giant,
-    form: Form::Lobed,
-    height: (380, 520),
-    radius: (110, 150),
-    parts: (3, 5),
-    crown_from: 0,
-    core: 160,
-    lean: 6,
-    tropism: (-60, 120),
-    cap: (16, 25),
-    scaffold: Colonize {
-        points: 1500,
-        influence: 36,
-        kill: 12,
-        step: 6 * FIXED_ONE,
-        rounds: 300,
-    },
-    cluster: [8, 8, 6],
-    cluster_grow: Colonize {
-        points: 150,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [3, 3, 2],
-    clusters: 6,
+    form: Form::Scaffold(BroadleafSpec {
+        split_from_q8: 80,
+        leaders: (4, 5),
+        boughs_per_leader: 4,
+        fork_depth: 2,
+        lift_q8: 64,
+        plate_flat_q8: 212,
+        plate_radius_xy: 11,
+        plate_thickness_z: 4,
+        plate_roughness: 84,
+        root_spokes: 7,
+        root_crest: 5,
+        root_shoulder: 3,
+    }),
+    height: (380, 505),
+    radius: (96, 126),
+    parts: (4, 5),
+    crown_from: 80,
+    lean: 5,
+    cap: (14, 20),
     leaves: GIANT_BROAD_LEAVES,
     bark: BARK_GRAY,
     detail: BarkDetail {
-        collar_flare_q8: 104,
+        collar_flare_q8: 112,
         collar_span: 6,
         scar_material: None,
         scar_density_q8: 0,
         sapwood: Some(SAPWOOD),
         heartwood: Some(HEARTWOOD),
-        heart_q8: 140,
+        heart_q8: 142,
+        bleached_bark: Some(BARK_PALE),
     },
-    roots: Some((80, 120)),
+    roots: Some((68, 96)),
     footing: 24,
     variants: 4,
+    habits: &GIANT_HABITS,
     weight: 1,
 };
 
-/// A monumental old-growth giant conifer / Ponderosa giant of 42 to 58 m: rugged red-brown
-/// trunk clear to ~34% height with snapped lower dead bark stubs, noticeable mid-crown S-bend
-/// dividing into diverging crooked ascending leaders, fewer heavy ascending scaffold boughs and
-/// plump 3D billowing multi-puff pine-needle clouds enveloping the upper crown.
+/// A monumental old-growth giant conifer / Ponderosa giant of 42 to 57.5 m.
 pub const GIANT_CONIFER: Row = Row {
     name: "giant conifer",
     class: Class::Giant,
@@ -225,15 +278,8 @@ pub const GIANT_CONIFER: Row = Row {
     radius: (92, 118),
     parts: (18, 22),
     crown_from: 80,
-    core: 0,
     lean: 7,
-    tropism: (0, 0),
     cap: (11, 15),
-    scaffold: NO_COLONIZE,
-    cluster: [0, 0, 0],
-    cluster_grow: NO_COLONIZE,
-    blob: [0, 0, 0],
-    clusters: 0,
     leaves: GIANT_CONIFER_LEAVES,
     bark: BARK_RED,
     detail: BarkDetail {
@@ -244,16 +290,16 @@ pub const GIANT_CONIFER: Row = Row {
         sapwood: Some(CONIFER_SAPWOOD),
         heartwood: Some(CONIFER_HEARTWOOD),
         heart_q8: 136,
+        bleached_bark: Some(BARK_PALE),
     },
     roots: None,
     footing: 24,
     variants: 4,
+    habits: &GIANT_HABITS,
     weight: 1,
 };
 
-/// A mature Ponderosa / Scots pine of 13 to 19.5 m: self-pruned furrowed red-brown lower trunk
-/// with snapped dead stubs, sinuous upper trunk dividing into diverging crooked ascending
-/// leaders, strong diagonal ascending boughs and plump 3D billowing pine-needle clouds.
+/// A mature Ponderosa / Scots pine of 13 to 19.5 m.
 pub const TALL_PINE: Row = Row {
     name: "scots pine",
     class: Class::Tall,
@@ -275,15 +321,8 @@ pub const TALL_PINE: Row = Row {
     radius: (36, 52),
     parts: (9, 13),
     crown_from: 88,
-    core: 0,
     lean: 9,
-    tropism: (0, 0),
     cap: (4, 6),
-    scaffold: NO_COLONIZE,
-    cluster: [0, 0, 0],
-    cluster_grow: NO_COLONIZE,
-    blob: [0, 0, 0],
-    clusters: 0,
     leaves: PINE_LEAVES,
     bark: BARK_RED,
     detail: BarkDetail {
@@ -294,15 +333,16 @@ pub const TALL_PINE: Row = Row {
         sapwood: Some(CONIFER_SAPWOOD),
         heartwood: Some(CONIFER_HEARTWOOD),
         heart_q8: 132,
+        bleached_bark: Some(BARK_PALE),
     },
     roots: None,
     footing: 12,
     variants: 4,
+    habits: &PINE_4_HABITS,
     weight: 3,
 };
 
-/// A slender mountain lodgepole / subalpine spire conifer of 14 to 20.5 m: dense serrated
-/// whorls, continuous feathery bough sprays and a razor-sharp upward-swept apical spire.
+/// A slender mountain lodgepole / subalpine spire conifer of 14 to 20.5 m.
 pub const SLIM_PINE: Row = Row {
     name: "lodgepole pine",
     class: Class::Tall,
@@ -322,15 +362,8 @@ pub const SLIM_PINE: Row = Row {
     radius: (18, 28),
     parts: (20, 28),
     crown_from: 64,
-    core: 0,
     lean: 4,
-    tropism: (0, 0),
     cap: (3, 4),
-    scaffold: NO_COLONIZE,
-    cluster: [0, 0, 0],
-    cluster_grow: NO_COLONIZE,
-    blob: [0, 0, 0],
-    clusters: 0,
     leaves: SLIM_PINE_LEAVES,
     bark: BARK_RED,
     detail: BarkDetail {
@@ -341,16 +374,16 @@ pub const SLIM_PINE: Row = Row {
         sapwood: Some(CONIFER_SAPWOOD),
         heartwood: Some(CONIFER_HEARTWOOD),
         heart_q8: 128,
+        bleached_bark: Some(BARK_PALE),
     },
     roots: None,
     footing: 12,
     variants: 4,
+    habits: &SLIM_4_HABITS,
     weight: 2,
 };
 
-/// A gnarled windswept alpine / bristlecone scrub pine of 7.2 to 11.2 m: twisting wind-bent
-/// multi-leader trunk, dead weathered windward wood, asymmetric leeward ascending boughs and
-/// plump 3D upturned sage-olive needle clusters.
+/// A gnarled windswept alpine / bristlecone scrub pine of 7.2 to 11.2 m.
 pub const SCRUB_PINE: Row = Row {
     name: "scrub pine",
     class: Class::Tall,
@@ -372,15 +405,8 @@ pub const SCRUB_PINE: Row = Row {
     radius: (24, 35),
     parts: (7, 9),
     crown_from: 70,
-    core: 0,
     lean: 26,
-    tropism: (0, 0),
     cap: (4, 6),
-    scaffold: NO_COLONIZE,
-    cluster: [0, 0, 0],
-    cluster_grow: NO_COLONIZE,
-    blob: [0, 0, 0],
-    clusters: 0,
     leaves: SCRUB_PINE_LEAVES,
     bark: BARK_DARK,
     detail: BarkDetail {
@@ -391,44 +417,40 @@ pub const SCRUB_PINE: Row = Row {
         sapwood: Some(CONIFER_SAPWOOD),
         heartwood: Some(CONIFER_HEARTWOOD),
         heart_q8: 132,
+        bleached_bark: Some(BARK_PALE),
     },
     roots: Some((22, 34)),
     footing: 10,
     variants: 4,
+    habits: &SCRUB_4_HABITS,
     weight: 1,
 };
 
-/// A silver birch of 13.5 to 21 m: slender pale-bark trunk with dark horizontal birch-eye
-/// lenticels, branch collars and an airy drooping fine-leaved crown.
+/// A silver birch of 13.5 to 20.5 m: pale-bark multi-leader trunk with dark horizontal
+/// birch-eye lenticels, branch collars and airy fine-leaved foliage plates.
 pub const BIRCH: Row = Row {
     name: "silver birch",
     class: Class::Tall,
-    form: Form::Lobed,
-    height: (135, 210),
-    radius: (22, 34),
-    parts: (3, 5),
+    form: Form::Scaffold(BroadleafSpec {
+        split_from_q8: 96,
+        leaders: (3, 4),
+        boughs_per_leader: 3,
+        fork_depth: 2,
+        lift_q8: 108,
+        plate_flat_q8: 148,
+        plate_radius_xy: 7,
+        plate_thickness_z: 3,
+        plate_roughness: 92,
+        root_spokes: 4,
+        root_crest: 2,
+        root_shoulder: 1,
+    }),
+    height: (135, 205),
+    radius: (24, 38),
+    parts: (3, 4),
     crown_from: 96,
-    core: 155,
     lean: 6,
-    tropism: (-140, -40),
     cap: (3, 5),
-    scaffold: Colonize {
-        points: 420,
-        influence: 20,
-        kill: 7,
-        step: 4 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [6, 6, 5],
-    cluster_grow: Colonize {
-        points: 95,
-        influence: 5,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 90,
-    },
-    blob: [2, 2, 2],
-    clusters: 6,
     leaves: BIRCH_LEAVES,
     bark: BARK_PALE,
     detail: BarkDetail {
@@ -439,44 +461,40 @@ pub const BIRCH: Row = Row {
         sapwood: Some(SAPWOOD),
         heartwood: Some(HEARTWOOD),
         heart_q8: 128,
+        bleached_bark: Some(BARK_GRAY),
     },
     roots: None,
     footing: 12,
     variants: 4,
+    habits: &BROAD_4_HABITS,
     weight: 2,
 };
 
-/// A weeping willow of 12.5 to 18.5 m: wide arching grey-bark crown with strong downward
-/// tropism, branch collars and hanging curtain foliage cascading below the boughs.
+/// A weeping willow of 12.5 to 18.5 m: wide arching grey-bark leaders with hanging foliage
+/// skirts and dorsal surface roots.
 pub const WILLOW: Row = Row {
     name: "weeping willow",
     class: Class::Tall,
-    form: Form::Lobed,
+    form: Form::Scaffold(BroadleafSpec {
+        split_from_q8: 104,
+        leaders: (4, 5),
+        boughs_per_leader: 4,
+        fork_depth: 2,
+        lift_q8: -72,
+        plate_flat_q8: 104,
+        plate_radius_xy: 7,
+        plate_thickness_z: 5,
+        plate_roughness: 96,
+        root_spokes: 5,
+        root_crest: 3,
+        root_shoulder: 2,
+    }),
     height: (125, 185),
-    radius: (50, 72),
-    parts: (4, 6),
-    crown_from: 130,
-    core: 145,
-    lean: 6,
-    tropism: (-340, -220),
+    radius: (44, 62),
+    parts: (4, 5),
+    crown_from: 104,
+    lean: 7,
     cap: (6, 9),
-    scaffold: Colonize {
-        points: 560,
-        influence: 28,
-        kill: 9,
-        step: 4 * FIXED_ONE,
-        rounds: 200,
-    },
-    cluster: [4, 4, 14],
-    cluster_grow: Colonize {
-        points: 110,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [2, 2, 4],
-    clusters: 6,
     leaves: WILLOW_LEAVES,
     bark: BARK_GRAY,
     detail: BarkDetail {
@@ -487,44 +505,40 @@ pub const WILLOW: Row = Row {
         sapwood: Some(SAPWOOD),
         heartwood: Some(HEARTWOOD),
         heart_q8: 136,
+        bleached_bark: Some(BARK_PALE),
     },
-    roots: Some((30, 46)),
+    roots: Some((26, 40)),
     footing: 12,
     variants: 4,
+    habits: &BROAD_4_HABITS,
     weight: 2,
 };
 
-/// A spreading buttressed ancient oak of 15.5 to 22.5 m: stout leaning trunk, flared branch
-/// collars, heavy root buttresses and a broad billowing crown.
+/// A spreading buttressed oak of 15 to 22 m: stout multi-leader crown with layered foliage
+/// plates and heavy dorsal buttress roots.
 pub const SPREADING_OAK: Row = Row {
     name: "spreading oak",
     class: Class::Tall,
-    form: Form::Lobed,
-    height: (155, 225),
-    radius: (56, 82),
-    parts: (4, 6),
-    crown_from: 88,
-    core: 155,
-    lean: 10,
-    tropism: (-40, 80),
-    cap: (9, 13),
-    scaffold: Colonize {
-        points: 620,
-        influence: 28,
-        kill: 9,
-        step: 4 * FIXED_ONE,
-        rounds: 220,
-    },
-    cluster: [9, 9, 6],
-    cluster_grow: Colonize {
-        points: 140,
-        influence: 6,
-        kill: 2,
-        step: 3 * FIXED_HALF,
-        rounds: 100,
-    },
-    blob: [3, 3, 2],
-    clusters: 6,
+    form: Form::Scaffold(BroadleafSpec {
+        split_from_q8: 72,
+        leaders: (4, 5),
+        boughs_per_leader: 3,
+        fork_depth: 2,
+        lift_q8: 56,
+        plate_flat_q8: 196,
+        plate_radius_xy: 9,
+        plate_thickness_z: 4,
+        plate_roughness: 84,
+        root_spokes: 6,
+        root_crest: 4,
+        root_shoulder: 2,
+    }),
+    height: (150, 220),
+    radius: (50, 74),
+    parts: (4, 5),
+    crown_from: 72,
+    lean: 8,
+    cap: (7, 9),
     leaves: OAK_LEAVES,
     bark: BARK_DARK,
     detail: BarkDetail {
@@ -535,15 +549,16 @@ pub const SPREADING_OAK: Row = Row {
         sapwood: Some(SAPWOOD),
         heartwood: Some(HEARTWOOD),
         heart_q8: 140,
+        bleached_bark: Some(BARK_PALE),
     },
-    roots: Some((45, 68)),
+    roots: Some((36, 54)),
     footing: 16,
     variants: 4,
+    habits: &BROAD_4_HABITS,
     weight: 2,
 };
 
-/// A whorled blue spruce / fir of 10.5 to 16.5 m: dense lush silvery-blue whorls, feathery
-/// chevron boughs with upturned tips and a crisp pointed upward-swept apical spire.
+/// A whorled blue spruce / fir of 10.5 to 16.5 m.
 pub const BLUE_SPRUCE: Row = Row {
     name: "blue spruce",
     class: Class::Tall,
@@ -559,19 +574,12 @@ pub const BLUE_SPRUCE: Row = Row {
         pad_droop_outer: 1,
         pad_roughness: 68,
     }),
-    height: (105, 165),
-    radius: (28, 44),
-    parts: (18, 25),
+    height: (132, 168),
+    radius: (30, 46),
+    parts: (20, 26),
     crown_from: 34,
-    core: 0,
     lean: 2,
-    tropism: (0, 0),
     cap: (3, 5),
-    scaffold: NO_COLONIZE,
-    cluster: [0, 0, 0],
-    cluster_grow: NO_COLONIZE,
-    blob: [0, 0, 0],
-    clusters: 0,
     leaves: BLUE_SPRUCE_LEAVES,
     bark: BARK_DARK,
     detail: BarkDetail {
@@ -582,10 +590,12 @@ pub const BLUE_SPRUCE: Row = Row {
         sapwood: Some(CONIFER_SAPWOOD),
         heartwood: Some(CONIFER_HEARTWOOD),
         heart_q8: 128,
+        bleached_bark: Some(BARK_PALE),
     },
     roots: None,
     footing: 5,
     variants: 4,
+    habits: &BLUE_4_HABITS,
     weight: 4,
 };
 

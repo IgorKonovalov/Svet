@@ -63,4 +63,6 @@ pub const ROLES: Roles = Roles {
     placement: PLACEMENT,
     fixed_keys: FIXED_ROWS,
     sim_group: Some(Group::Entities.name()),
+    belt_toggle: Some(crate::toggles::SHOW_BELT),
+    time_entry: Some("time"),
 };

@@ -54,6 +54,8 @@ ruins = { path = "../ruins" }
 terrain = { path = "../terrain" }
 # `--source notre-dame`: the 5 cm Notre-Dame de Paris and Ile de la Cite source.
 notre-dame = { path = "../notre-dame" }
+# `--source specimens`: shared tree, habit, palm, coral and plinth-studio recipes (ADR-0141).
+flora = { path = "../flora" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }
 svet-audio.workspace = true
 svet-assets.workspace = true

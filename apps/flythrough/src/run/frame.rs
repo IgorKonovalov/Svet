@@ -387,22 +387,27 @@ impl Run {
     }
 
     /// Whether the persistent free-fly creative belt renders (strictly interactive non-headless,
-    /// non-tester, non-embedded, non-`--take` sessions so stills and tester runs stay pure).
+    /// non-tester, non-embedded, non-`--take` sessions with `show_belt` enabled).
     pub(crate) fn show_free_fly_belt(&self) -> bool {
-        !self.args.headless && !self.args.tester && !self.embedded && self.args.still.take.is_none()
+        self.modes.show_belt
+            && !self.args.headless
+            && !self.args.tester
+            && !self.embedded
+            && self.args.still.take.is_none()
     }
 
     /// Appends the nine-slot pixel-card belt to the overlay's rows for a `size` window at the
     /// HUD's glyph scale (`entities::belt::append_belt`): to the banner's rows when `banner`,
-    /// else the stats'. Always shown in interactive free-fly (`!headless && !tester &&
-    /// !embedded && !take`, Slate in `SCULPT`, Amber/Red when armed); hidden under `--headless`,
-    /// `--tester`, `--take`, or `embedded` unless explicitly armed outside tester/embedded.
+    /// else the stats'. Shown in interactive free-fly when `modes.show_belt` is on (`!headless
+    /// && !tester && !embedded && !take`, Slate in `SCULPT`, Amber/Red when armed); hidden under
+    /// `--headless`, `--tester`, `--take`, `embedded`, or when `show_belt` is off.
     pub(crate) fn belt_rows(
         &mut self,
         size: [u32; 2],
         banner: bool,
     ) -> Option<svet_render::hud::HudBox> {
-        let armed = !self.args.tester
+        let armed = self.modes.show_belt
+            && !self.args.tester
             && !self.embedded
             && (self.modes.walkers.belt.on || self.modes.light_place.is_some());
         if !self.show_free_fly_belt() && !armed {

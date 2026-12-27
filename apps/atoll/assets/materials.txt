@@ -61,3 +61,8 @@ material coral-olive
 material sponge-amber
   color #b86b3d
   roughness 0.82
+
+# Dry brown hanging palm skirt fronds tucked directly beneath the live green crown.
+material dry-frond
+  color #9e7d4b
+  roughness 0.86

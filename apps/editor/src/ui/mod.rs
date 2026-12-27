@@ -14,6 +14,7 @@ pub mod profiler;
 pub mod readings;
 pub mod search;
 pub mod settings;
+pub mod specimens;
 pub mod timing_hud;
 
 use crate::line::{EntryRow, Line, hello_pages, parse};
@@ -75,6 +76,8 @@ pub struct Model {
     pub bottom: bottom::Bottom,
     /// Persistent 9-slot visual creative belt state synced from `belt` replies (Plan 0198 Phase 4).
     pub belt: belt::BeltState,
+    /// Protocol-driven live specimens catalog & knob inspector (ADR-0141, Plan 0199 Phase 2).
+    pub specimens: specimens::SpecimensState,
     /// Whether `hello` and `files` have completed against a live run.
     hello_done: bool,
     panel_cache: PanelCache,
@@ -120,6 +123,7 @@ impl Model {
         let replies = link.send(line);
         self.tree.begin(line);
         self.belt.begin(line);
+        self.specimens.begin(line);
         for r in &replies {
             let l = parse(r);
             match &l {
@@ -131,6 +135,7 @@ impl Model {
             }
             self.tree.take(&l);
             self.belt.take(&l);
+            self.specimens.take(&l);
             self.readings.take(&l);
         }
         replies

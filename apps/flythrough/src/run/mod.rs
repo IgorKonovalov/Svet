@@ -191,6 +191,8 @@ pub(crate) struct Run {
     pub(crate) still_frames: u32,
     /// Monotonic generation bumped on settings, hierarchy, or placement mutations (ADR-0124).
     pub(crate) state_gen: u64,
+    /// Active single-specimen live staging state (`specimen` inspect verbs, ADR-0141).
+    pub(crate) specimen_stage: Option<crate::specimens::SpecimenStage>,
     /// Embedded inside an editor shell (ADR-0124): skips bitmap HUD, meter, and in-engine menu.
     pub(crate) embedded: bool,
     /// Last known physical viewport size in pixels, used for pointer hit-testing.

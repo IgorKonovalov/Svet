@@ -1303,3 +1303,136 @@ fn timing_hud_renders_on_lavapipe() {
         "CPU time card must paint visible pixels over the scene"
     );
 }
+
+/// Plan 0199 Phase 2: `Tab::Specimens` renders its protocol-driven catalog, knob sliders and
+/// live stats bar on lavapipe (`< 8 s`) with 100 % finite non-uniform pixels.
+#[test]
+fn specimens_tab_renders_catalog_knobs_and_stats_on_lavapipe() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let solid = wgpu::Color {
+        r: 0.19,
+        g: 0.25,
+        b: 0.35,
+        a: 1.0,
+    };
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 24.0,
+        dock: 180.0,
+        left: 0.0,
+        right: 0.0,
+        resizable: false,
+    };
+    let mut editor = Editor::with_layout(SolidApp::new(solid), layout);
+    editor.model_mut().bottom.tab = svet_editor::ui::bottom::Tab::Specimens;
+    // Populate `SpecimensState` through the exact protocol parser (zero host coupling).
+    for line in [
+        "specimen\tlist",
+        "specimen\toak\tbroadleaf\tOak",
+        "specimen\tspruce\tconifer\tSpruce",
+        "end",
+    ] {
+        if line == "specimen\tlist" {
+            editor.model_mut().specimens.begin(line);
+        } else {
+            let parsed = svet_editor::line::parse(line);
+            editor.model_mut().specimens.take(&parsed);
+        }
+    }
+    editor.model_mut().specimens.begin("specimen\tload\toak");
+    for line in [
+        "ok\tspecimen\tload\toak\t0123456789abcdef",
+        "knob\theight\tint\t170\t10..560",
+        "knob\thabit\tenum\tnatural\tnatural|sapling|ancient|dead-snag",
+        "stat\tvoxels\t14200",
+        "stat\tbricks\t64",
+        "stat\tbytes\t48120",
+        "stat\tbuild_us\t4200",
+        "end",
+    ] {
+        let parsed = svet_editor::line::parse(line);
+        editor.model_mut().specimens.take(&parsed);
+    }
+
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("specimens_surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+    for _ in 0..2 {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let composed = read(&gpu, &surface, SIZE);
+    assert_eq!(composed.len(), (SIZE[0] * SIZE[1] * 4) as usize);
+
+    // Render the same dock geometry on `Tab::Log` so we verify `Tab::Specimens` actually paints
+    // its catalog, knobs and stats inside the dock band rather than only shared chrome.
+    editor.model_mut().bottom.tab = svet_editor::ui::bottom::Tab::Log;
+    for _ in 0..2 {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let log_composed = read(&gpu, &surface, SIZE);
+
+    // Bottom dock (`y in 156..336`, above the 24 px status bar) must contain painted UI widgets
+    // distinct from both flat panel fill and `Tab::Log`.
+    let fill = editor.panel_fill();
+    let dock_y0 = SIZE[1] - 24 - 180;
+    let dock_y1 = SIZE[1] - 24;
+    let dock_start = (SIZE[0] * dock_y0 * 4) as usize;
+    let dock_end = (SIZE[0] * dock_y1 * 4) as usize;
+    let painted = composed[dock_start..dock_end]
+        .chunks_exact(4)
+        .filter(|px| *px != fill)
+        .count();
+    let diff_from_log = composed[dock_start..dock_end]
+        .chunks_exact(4)
+        .zip(log_composed[dock_start..dock_end].chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert!(
+        painted > 500,
+        "Tab::Specimens dock must paint visible catalog, sliders and stats (painted={painted})"
+    );
+    assert!(
+        diff_from_log > 500,
+        "Tab::Specimens dock must differ substantially from Tab::Log (diff_from_log={diff_from_log})"
+    );
+}

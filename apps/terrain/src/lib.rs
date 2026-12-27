@@ -22,6 +22,10 @@ pub use erosion::{Eroder, Erosion, ErosionOctave, Pivots};
 pub use fbm::{
     CANYON, CANYON_ROTATED, HILLS, HILLS_SHIFT, Height2, Octave, fbm2, fbm2_damped, hills_seed,
 };
+pub use mountains::planting::{
+    TIMBERLINE_MIX_COUNT, TimberHabit, TimberZone, timber_zone, timberline_mix_index,
+    timberline_mixes,
+};
 pub use mountains::{
     LAKE_LEVEL as MOUNTAIN_LAKE_LEVEL, MAX_PEAK_Z as MOUNTAIN_MAX_PEAK_Z, MOUNTAIN_SHOT_NAMES,
     MountainColumn, MountainMaterials, MountainShot, MountainSource,

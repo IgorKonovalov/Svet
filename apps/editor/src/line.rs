@@ -79,6 +79,36 @@ pub struct SlotRow {
     pub armed: bool,
 }
 
+/// One `specimen` catalog row (`specimen\t<id>\t<category>\t<label>`, Plan 0199 Phase 2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpecimenRow {
+    pub id: String,
+    pub category: String,
+    pub label: String,
+}
+
+/// Control type of one `knob` row (`int` slider or `enum` selector).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KnobKind {
+    Int { min: i32, max: i32 },
+    Enum(Vec<String>),
+}
+
+/// One typed `knob` row (`knob\t<key>\t<int|enum>\t<val>\t<range_or_choices>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KnobRow {
+    pub key: String,
+    pub value: String,
+    pub kind: KnobKind,
+}
+
+/// One `stat` row (`stat\t<key>\t<val>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StatRow {
+    pub key: String,
+    pub value: String,
+}
+
 /// The pages a `hello` answer names (its sixth field), in its order; none for a line that is
 /// not one.
 pub fn hello_pages(fields: &[String]) -> Vec<String> {
@@ -121,6 +151,12 @@ pub enum Line {
     Row(RowLine),
     /// `slot N ITEM LABEL KIND TILE STATE`.
     Slot(SlotRow),
+    /// `specimen ID CATEGORY LABEL`.
+    Specimen(SpecimenRow),
+    /// `knob KEY KIND VAL RANGE_OR_CHOICES`.
+    Knob(KnobRow),
+    /// `stat KEY VAL`.
+    Stat(StatRow),
     /// The end of a multi-line answer.
     End,
     /// A line this client does not read, kept whole.
@@ -230,6 +266,39 @@ pub fn parse(line: &str) -> Line {
             }),
             _ => other(),
         },
+        "specimen" if f.len() == 4 => Line::Specimen(SpecimenRow {
+            id: f[1].to_owned(),
+            category: f[2].to_owned(),
+            label: dash(f[3]),
+        }),
+        "knob" if f.len() == 5 => match f[2] {
+            "int" => match f[4].split_once("..") {
+                Some((lo, hi)) => match (lo.parse::<i32>(), hi.parse::<i32>()) {
+                    (Ok(min), Ok(max)) => Line::Knob(KnobRow {
+                        key: f[1].to_owned(),
+                        value: f[3].to_owned(),
+                        kind: KnobKind::Int { min, max },
+                    }),
+                    _ => other(),
+                },
+                None => other(),
+            },
+            "enum" => Line::Knob(KnobRow {
+                key: f[1].to_owned(),
+                value: f[3].to_owned(),
+                kind: KnobKind::Enum(
+                    f[4].split('|')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                ),
+            }),
+            _ => other(),
+        },
+        "stat" if f.len() == 3 => Line::Stat(StatRow {
+            key: f[1].to_owned(),
+            value: f[2].to_owned(),
+        }),
         "end" => Line::End,
         _ => other(),
     }
