@@ -439,9 +439,10 @@ impl LiquidState {
     }
 
     /// Drops any allocated targets on resize; dry frames stay at `0 B`.
+    /// Drops screen-sized liquid targets on resize (the `512 x 512` world-space shallow-water
+    /// wave heightfield is resolution-independent and persists across window resizes).
     pub(super) fn clear_targets(&mut self) {
         self.targets = OnceLock::new();
-        self.waves.clear_targets();
     }
 
     /// The targets if allocated (for debug readback).

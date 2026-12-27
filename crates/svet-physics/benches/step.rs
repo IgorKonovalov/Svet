@@ -222,7 +222,9 @@ fn setup_128_sleeping_floating(world: &World, prefab: &Arc<Prefab>) -> BodyWorld
             QUAT_Q30_IDENTITY,
         );
     }
-    for _ in 0..260 {
+    // Allow initial simultaneous 128-body splash wave packets (`220`-tick TTL) to decay and all
+    // 128 floating crates to settle into hydrostatic equilibrium sleep.
+    for _ in 0..600 {
         bw.step(world);
         if bw.awake_count() == 0 {
             break;

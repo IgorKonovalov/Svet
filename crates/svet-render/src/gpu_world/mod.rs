@@ -1094,4 +1094,10 @@ impl GpuWorld {
         self.up.bytes_written += st.bytes;
         result.map(|()| st)
     }
+
+    /// Chunk XY columns uploaded since `since_seq` (or `None` on ring overflow), for incremental
+    /// shallow-water bathymetry refresh without scanning the entire 512 x 512 ring on far uploads.
+    pub(crate) fn chunk_xy_uploads_since(&self, since_seq: u64) -> (u64, Option<Vec<[i32; 2]>>) {
+        self.up.chunk_xy_since(since_seq)
+    }
 }

@@ -1025,6 +1025,7 @@ pub(crate) fn step_body_hydro(
         return;
     }
 
+    let pre_vz = body.lin_vel.0[2];
     let mut v_q8 = [0i128; 3];
     let mut w_q24 = [0i128; 3];
     for k in 0..3 {
@@ -1115,7 +1116,12 @@ pub(crate) fn step_body_hydro(
             dv_sub,
             vel_xy: [body.lin_vel.0[0], body.lin_vel.0[1]],
         };
-        waves.record_splash(&imp);
+        // Only genuine downward plunges (`pre_vz <= -24` Fixed3/tick ≈ `-0.56 m/s`) that are not
+        // themselves wave-driven seed authoritative radial wave packets, preventing perpetual
+        // wave-bobbing feedback loops among clustered floating bodies.
+        if !wave_forced && pre_vz <= -24 {
+            waves.record_splash(&imp);
+        }
         push_water_impulse(impulses, imp);
     }
 }

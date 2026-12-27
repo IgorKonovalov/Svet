@@ -88,7 +88,7 @@ fn eight_seeded_128_tick_liquid_runs_replay_sync_and_match_vector_pin() {
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform liquid buoyancy determinism vector pin (docs/nfr.md §6, Plan 0184 Phase 4
-    // rework: anisotropic progressive entry drag + 32-slot radial wave-packet coupling).
-    assert_eq!(batch_hash, 0x3b2b_a839_7863_941b);
+    // Cross-platform liquid buoyancy determinism vector pin (docs/nfr.md §6, Plan 0184 Phase 5:
+    // plunge-gated 32-slot radial wave-packet coupling preventing wave-bobbing feedback loops).
+    assert_eq!(batch_hash, 0xb2c7_42e0_dcb0_dc1d);
 }

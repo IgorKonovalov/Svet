@@ -111,7 +111,7 @@ impl WaterWaveTargets {
 struct WaterWaveInner {
     initialized: bool,
     world_id: u64,
-    bytes_written: u64,
+    chunk_xy_seq: u64,
     voxel_size_bits: u32,
     origin_tex: [i32; 2],
     cur: usize,
@@ -209,17 +209,6 @@ impl WaterWaveState {
         }
     }
 
-    pub(super) fn clear_targets(&mut self) {
-        self.targets = OnceLock::new();
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *inner = WaterWaveInner::default();
-        self.last_dispatches
-            .store(0, std::sync::atomic::Ordering::Relaxed);
-    }
-
     #[cfg(feature = "test-support")]
     pub(super) fn reset_state(&mut self) {
         let inner = self
@@ -309,7 +298,7 @@ impl WaterWaveState {
         let half = (WATER_WAVE_RES as i32) / 2;
         let origin_now = [snap_xy[0] - half, snap_xy[1] - half];
         let world_id = world.id();
-        let bytes_written = crate::debug::bytes_written(world);
+        let (chunk_xy_seq, uploaded_cols) = world.chunk_xy_uploads_since(inner.chunk_xy_seq);
         let vox_bits = vox_m.to_bits();
 
         let dx = origin_now[0].saturating_sub(inner.origin_tex[0]).abs();
@@ -321,31 +310,16 @@ impl WaterWaveState {
             || dx >= res_i
             || dy >= res_i;
         let scrolled = !full_reset && (dx > 0 || dy > 0);
-        let mirror_uploaded = !full_reset && bytes_written != inner.bytes_written;
 
-        let mut dirty_boxes = [[0i32; 4]; 16];
-        let mut dirty_count = 0usize;
-        let mut dirty_overflow = false;
-        if !full_reset {
-            for &[bmin, bmax] in boxes {
-                if dirty_count == 16 {
-                    dirty_overflow = true;
-                    break;
-                }
-                let min_x = (((bmin[0] as f32) * vox_m) / WATER_WAVE_TEXEL_M).floor() as i32 - 1;
-                let min_y = (((bmin[1] as f32) * vox_m) / WATER_WAVE_TEXEL_M).floor() as i32 - 1;
-                let max_x =
-                    ((((bmax[0] + 1) as f32) * vox_m) / WATER_WAVE_TEXEL_M).ceil() as i32 + 1;
-                let max_y =
-                    ((((bmax[1] + 1) as f32) * vox_m) / WATER_WAVE_TEXEL_M).ceil() as i32 + 1;
-                dirty_boxes[dirty_count] = [min_x, min_y, max_x, max_y];
-                dirty_count += 1;
-            }
-        }
+        let (dirty_boxes, dirty_count, dirty_overflow) = if full_reset {
+            ([[0i32; 4]; 16], 0, false)
+        } else {
+            collect_bathy_dirty_rects(origin_now, vox_m, boxes, uploaded_cols)
+        };
 
         let bathy_mode = if full_reset {
             1u32
-        } else if mirror_uploaded || dirty_overflow {
+        } else if dirty_overflow {
             2u32
         } else if scrolled || dirty_count > 0 {
             3u32
@@ -434,7 +408,7 @@ impl WaterWaveState {
 
         inner.initialized = true;
         inner.world_id = world_id;
-        inner.bytes_written = bytes_written;
+        inner.chunk_xy_seq = chunk_xy_seq;
         inner.voxel_size_bits = vox_bits;
         inner.origin_tex = origin_now;
         inner.cur = cur;
@@ -450,4 +424,56 @@ impl WaterWaveState {
             origin_tex: origin_now,
         })
     }
+}
+
+fn collect_bathy_dirty_rects(
+    origin_now: [i32; 2],
+    vox_m: f32,
+    boxes: &[[[i32; 3]; 2]],
+    uploaded_cols: Option<Vec<[i32; 2]>>,
+) -> ([[i32; 4]; 16], usize, bool) {
+    let mut dirty_boxes = [[0i32; 4]; 16];
+    let mut dirty_count = 0usize;
+    let mut dirty_overflow = false;
+    let res_i = WATER_WAVE_RES as i32;
+    let ring_max = [origin_now[0] + res_i, origin_now[1] + res_i];
+    let mut push_rect = |rect: [i32; 4]| {
+        if rect[2] < origin_now[0]
+            || rect[0] >= ring_max[0]
+            || rect[3] < origin_now[1]
+            || rect[1] >= ring_max[1]
+        {
+            return;
+        }
+        if dirty_boxes[..dirty_count].contains(&rect) {
+            return;
+        }
+        if dirty_count == 16 {
+            dirty_overflow = true;
+        } else {
+            dirty_boxes[dirty_count] = rect;
+            dirty_count += 1;
+        }
+    };
+    for &[bmin, bmax] in boxes {
+        let min_x = (((bmin[0] as f32) * vox_m) / WATER_WAVE_TEXEL_M).floor() as i32 - 1;
+        let min_y = (((bmin[1] as f32) * vox_m) / WATER_WAVE_TEXEL_M).floor() as i32 - 1;
+        let max_x = ((((bmax[0] + 1) as f32) * vox_m) / WATER_WAVE_TEXEL_M).ceil() as i32 + 1;
+        let max_y = ((((bmax[1] + 1) as f32) * vox_m) / WATER_WAVE_TEXEL_M).ceil() as i32 + 1;
+        push_rect([min_x, min_y, max_x, max_y]);
+    }
+    match uploaded_cols {
+        None => dirty_overflow = true,
+        Some(cols) => {
+            let chunk_m = (svet_world::CHUNK_EDGE as f32) * vox_m;
+            for [cx, cy] in cols {
+                let min_x = ((cx as f32) * chunk_m / WATER_WAVE_TEXEL_M).floor() as i32 - 1;
+                let min_y = ((cy as f32) * chunk_m / WATER_WAVE_TEXEL_M).floor() as i32 - 1;
+                let max_x = (((cx + 1) as f32) * chunk_m / WATER_WAVE_TEXEL_M).ceil() as i32 + 1;
+                let max_y = (((cy + 1) as f32) * chunk_m / WATER_WAVE_TEXEL_M).ceil() as i32 + 1;
+                push_rect([min_x, min_y, max_x, max_y]);
+            }
+        }
+    }
+    (dirty_boxes, dirty_count, dirty_overflow)
 }
