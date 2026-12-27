@@ -138,7 +138,7 @@ pub struct ContactEvent {
 | 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | done (surface pins in `scripts/check-surface.mjs`; `wire/body.rs` extracted) |
 | 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | done (`fracture_strength` & `cross_section_voxels` cached `pub(crate)` in `shape`/`solver`) |
 | 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | done (`server/tick_host.rs` & `world_steps/physics.rs` extracted; `structure_tests.rs` prop drop moved off `y=8` dig line) |
-| 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |
+| 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | done (2026-12-27, `live/session3.sh` Runs 8 & 9; off-grid prop carving, impact fracture & paging approved; initial tree-felling detach & split-brick anchor rework tracked in Plan 0197 Phase 5) |
 | 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | not started |
 
 ### Notes
