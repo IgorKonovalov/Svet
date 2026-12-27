@@ -151,7 +151,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 - **Public API changed:** `svet_render::{Weather, WeatherState, SurfaceMoisture, WeatherEvent, WeatherQuality}`, `Frame::set_weather`, `RenderSettings::weather`
 - **Budget readings:** `docs/nfr.md` §2 (`Floor` storm delta `0.093–0.119 ms` settled / `0.378 ms` streaming `<= 0.80 ms`, `gpu frame` `10.704–12.125 ms` Floor / `12.715–12.723 ms` Rich `<= 16.6 ms`, snow `27`-count gradient `+0.127 ms` composite) and §3 (lazy `FallMap` `+0 B` clear/off, `+16.50 MiB` active) on RTX 3080 Laptop
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `fd8dbfd65` (`7/7` sole gate tests on lavapipe + `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none (Phase 4 completed 2026-12-27)
 
 ## Followups
