@@ -469,7 +469,8 @@ pub(super) fn build_canyon_boulder(seed: u64, variant: usize, moss_cap: bool, ro
     let anchor = [grown.anchor[0], grown.anchor[1], lowest(&grown.prefab) - 1];
     let item = Item::new(Arc::new(grown.prefab), anchor, 2)
         .resting()
-        .with_far(FAR_RULE);
+        .with_far(FAR_RULE)
+        .with_footing(4);
     let _ = item.fill_columns();
     let _ = item.far_fill_columns();
     item
@@ -499,7 +500,8 @@ pub(super) fn build_wash_driftwood(seed: u64, variant: usize, rows: &Rows) -> It
     let anchor = [grown.anchor[0], grown.anchor[1], lowest(&grown.prefab) - 1];
     let item = Item::new(Arc::new(grown.prefab), anchor, 2)
         .resting()
-        .with_far(FAR_RULE);
+        .with_far(FAR_RULE)
+        .with_footing(4);
     let _ = item.fill_columns();
     let _ = item.far_fill_columns();
     item

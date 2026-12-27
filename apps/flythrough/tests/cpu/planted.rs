@@ -396,7 +396,7 @@ fn sparse_rasterize_is_the_dense_one() {
     assert_eq!(n, 20);
 }
 
-/// The far copies of the 38 small-class grown items (16 trees, 18 undergrowth/boulders/fungi,
+/// The far copies of the 43 small-class grown items (16 trees, 23 undergrowth/boulders/fungi,
 /// 4 logs) at seed 1, tile by tile, equal the cube build's at levels 1 to 3.
 #[test]
 fn tiled_far_copies_are_the_cube_ones() {

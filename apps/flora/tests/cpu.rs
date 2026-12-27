@@ -747,7 +747,7 @@ fn studio_coarse_chunks_emit_plinth_slabs_and_stage_is_isolated() {
     }
 }
 
-/// Plan 0199 Phase 5: across all 19 `CATALOG` presets and all 7 `Habit`s, `0` leaf/needle/frond
+/// Plan 0199 Phase 5: across all 35 `CATALOG` presets and all 7 `Habit`s, `0` leaf/needle/frond
 /// voxels appear in footing/resting fill columns, `Habit::Uprooted` restricts resting support
 /// strictly to basal wood contact columns (`z < anchor[2] + 4`), and stamping on a sized plinth
 /// leaves `0` overhanging curtain walls dropping to `z = 0`.

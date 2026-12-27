@@ -172,7 +172,7 @@ pub fn flora_palette() -> flora::FloraPalette {
         cushion_foliage: MOSS,
         cushion_bloom: FLOWER_VIOLET,
         stone_primary: ROCK,
-        stone_band: crate::cave::SHELL + 1,
+        stone_band: crate::logic::RUBBLE,
         moss: MOSS,
         driftwood_outer: BARK_PALE,
         driftwood_inner: SAPWOOD,

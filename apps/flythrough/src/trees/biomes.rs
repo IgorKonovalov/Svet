@@ -1,4 +1,4 @@
-//! `--woods biomes`: the region map ([`svet_world::regions::Regions`], ADR-0101) read as five kinds of
+//! `--woods biomes`: the region map ([`svet_world::regions::Regions`], ADR-0101) read as six kinds of
 //! place, each with its own densities per layer, its own species mix per layer and its own
 //! ground rows.
 //!

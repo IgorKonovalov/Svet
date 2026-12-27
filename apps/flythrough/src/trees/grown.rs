@@ -884,6 +884,8 @@ pub fn grow_bracket_log(seed: u64, variant: usize) -> Item {
     Item::new(Arc::new(prefab), [anchor[0], anchor[1], lowest - 1], 0)
         .resting()
         .with_far(CANOPY_RULE)
+        .with_footing(4)
+        .with_fill_materials(vec![BARK, BARK_PALE, SAPWOOD, HEARTWOOD])
 }
 
 /// Whether undergrowth slot `slot` builds its `FarCopy` under `MipRule::Half` (cushions,
@@ -892,7 +894,7 @@ pub const fn undergrowth_uses_half_rule(slot: usize) -> bool {
     slot >= 9
 }
 
-/// Small-class grown items (38 items: 16 trees, 18 undergrowth/boulders/fungi, 4 logs) built
+/// Small-class grown items (43 items: 16 trees, 23 undergrowth/boulders/fungi, 4 logs) built
 /// on up to `threads`.
 pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
     let b = build_classes(seed, threads, false);
