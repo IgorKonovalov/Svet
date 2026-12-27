@@ -2693,7 +2693,7 @@ All four cloud compute passes (`cloud_sky + cloud_bsm + cloud_march + cloud_reco
 `Rich` (`<= 1.6 ms` estimate **met**), adding `+0.39–0.49 ms` total `gpu frame` on `Floor`
 (`10.157–10.234 ms <= 16.6 ms`) and `+0.420 ms` on `Rich` (`12.393–12.397 ms <= 16.6 ms`).
 
-## Tree habits, broadleaf scaffolds, analytical far palms and `Tab::Specimens` ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+## Tree habits, broadleaf scaffolds, analytical far palms and `Tab::Specimens` ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
 
 Settled RTX 3080 Laptop `Floor` `1920x1080` (`960x540` internal FSR 2 scale 2, commit `bc7c5a8d3`,
 `--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken

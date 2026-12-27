@@ -825,7 +825,7 @@ GPU 8 GB, exclusive perf lock, commit `71212e75`;
   `placed at [-280, 680, 538] in 0 ms`, `streaming the far ground` **`476.7 ms`**, pre-roll done at **`4,211 ms`**,
   `--settle-far` `first frame after 31,272 ms`, GPU frame `6.846 ms` (`far raster 0.990 ms`).
 
-## Shared `apps/flora` multi-habit table builds and `Tab::Specimens` regrow ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), 2026-12-27)
+## Shared `apps/flora` multi-habit table builds and `Tab::Specimens` regrow ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), 2026-12-27)
 
 Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `bc7c5a8d3`,
 `--release`, `live/p5-ram-build.log`, `perf-lock.sh exclusive`; [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):

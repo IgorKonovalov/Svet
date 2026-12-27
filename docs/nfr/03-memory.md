@@ -926,7 +926,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
 - `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
   `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
 
-## Shared `apps/flora` multi-habit tables and analytical far palms ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+## Shared `apps/flora` multi-habit tables and analytical far palms ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
 8 GB, commit `bc7c5a8d3`, `--release`, `planted::reading::grown_library_build_and_ram` +

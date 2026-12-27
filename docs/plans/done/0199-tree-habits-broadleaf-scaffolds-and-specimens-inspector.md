@@ -1,9 +1,9 @@
 # 0199: Tree habits, broadleaf scaffolds and Specimens inspector
 
-> **Status:** in-progress 2026-12-27
+> **Status:** done 2026-12-27 (all 5 phases + Mode 4 close gate passed; +0 knobs, 1.06 s build, 20.52 MB 4-world RAM, 2.276 ms outdoor far+hit, 0.040 ms egui GPU)
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0141, ADR-0091, ADR-0101, ADR-0115, ADR-0136
+> **Related ADRs:** ADR-0141 (accepted), ADR-0091, ADR-0101, ADR-0115, ADR-0136
 > **Runs:** Headless World / Tools lane after Plans 0188, 0166, 0183 and 0194 merge (Phase 2 after or rebased onto Plan 0198); orthogonal to GPU sub-voxel Plans 0127 and 0174
 
 ## TL;DR
@@ -12,7 +12,7 @@ Review, refresh and diversify procedural trees, palms and reef corals across all
 
 ## Context & decision
 
-Once [Plans 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md), [0166](done/0166-mountains-with-kilometre-relief.md), [0183](done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and [0194](done/0194-interior-material-anatomy-in-trees-and-masonry.md) land, conifers and interior wood rings are sharp, but broadleaves still rely on single-leader ellipsoid colonisation and round root tubes, every tree stands in one prime-adult habit without saplings, snags or windthrow, thin `1–2`-voxel palm fronds risk vanishing at clip level 3, and tuning a tree requires recompiling Rust and hunting across a `1 km` forest. We adopt the shared `apps/flora` recipe crate, integer `Habit` transforms ([`treegen-native-survey-2026-12.md`](../references/treegen-native-survey-2026-12.md)) and protocol-driven `Specimens` editor inspector recorded in [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md).
+Once [Plans 0188](0188-whorled-conifer-grammar-and-trunk-collars.md), [0166](0166-mountains-with-kilometre-relief.md), [0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and [0194](0194-interior-material-anatomy-in-trees-and-masonry.md) land, conifers and interior wood rings are sharp, but broadleaves still rely on single-leader ellipsoid colonisation and round root tubes, every tree stands in one prime-adult habit without saplings, snags or windthrow, thin `1–2`-voxel palm fronds risk vanishing at clip level 3, and tuning a tree requires recompiling Rust and hunting across a `1 km` forest. We adopt the shared `apps/flora` recipe crate, integer `Habit` transforms ([`treegen-native-survey-2026-12.md`](../../references/treegen-native-survey-2026-12.md)) and protocol-driven `Specimens` editor inspector recorded in [ADR-0141](../../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md).
 
 ## Implementation phases
 
@@ -85,7 +85,7 @@ pub enum Habit {
 ## Budgets
 
 - **`docs/nfr.md` §7 Startup (`< 1.5 s` content table build):** Multi-leader `grow::scaffold` replaces 1,500-point spatial-hash colonisation on large oaks/broadleaves with direct fixed-point leader/bough evaluation, keeping parallel 4-thread release build of all tree, habit, palm and coral tables `<= 1.2 s` (`<= 1.5 s` gate) and single-specimen `Tab::Specimens` regrow `<= 30 ms` on Ryzen 9 5900HS.
-- **`docs/nfr.md` §3 Memory (`<= 40 MB` bit-plane `Prefab` + `FarCopy` tables across Plans 0199–0200):** Sharing leaf/bark palettes via `Item::with_remaps` and 24-way `Turned` orientations caps `Plan 0199`'s expanded multi-habit tree/palm/coral library at `<= 28–30 MB` RAM (`Plan 0188` baseline `15.69 MB`), leaving `>= 10 MB` inside the `40 MB` track budget for [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
+- **`docs/nfr.md` §3 Memory (`<= 40 MB` bit-plane `Prefab` + `FarCopy` tables across Plans 0199–0200):** Sharing leaf/bark palettes via `Item::with_remaps` and 24-way `Turned` orientations caps `Plan 0199`'s expanded multi-habit tree/palm/coral library at `<= 28–30 MB` RAM (`Plan 0188` baseline `15.69 MB`), leaving `>= 10 MB` inside the `40 MB` track budget for [Plan 0200](../0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 - **`docs/nfr.md` §2 Frame (`far raster + hit <= 3.0 ms` RTX `Floor` 1080p; `svet-editor` `< +0.3 ms` GPU):** `+0` shader changes; open sub-crown air windows in `grow::scaffold` and `Tips::Plates` bound porous far-copy quads, and `Tab::Specimens` performs zero work when closed and restamps only on user slider edits.
 - **`docs/nfr.md` §6 Determinism:** 100% integer/fixed-point arithmetic (`check-determinism.mjs` covers `apps/flora/`), salted per-organ streams, and pinned Linux/Windows/macOS hashes.
 
@@ -97,9 +97,9 @@ pub enum Habit {
 
 ## What this plan does NOT do
 
-- **Four-tier `10 cm` undergrowth (ferns, tussocks, bushes, cushions), planted boulders/scree, shoreline driftwood, woodland fungi and the `20–40 m` giant-mushroom biome:** Built immediately next on top of `apps/flora` and `Tab::Specimens` in [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
-- **Near-camera GPU sub-voxel grass, `5 cm`/`2.5 cm` leaf fringes, hanging vines and wind sway:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
-- **Voxel tree-felling physics hinges when chopping trunks:** Owned by [Plan 0197](done/0197-structural-cantilever-shear-and-cascading-world-crush.md) ([ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)).
+- **Four-tier `10 cm` undergrowth (ferns, tussocks, bushes, cushions), planted boulders/scree, shoreline driftwood, woodland fungi and the `20–40 m` giant-mushroom biome:** Built immediately next on top of `apps/flora` and `Tab::Specimens` in [Plan 0200](../0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
+- **Near-camera GPU sub-voxel grass, `5 cm`/`2.5 cm` leaf fringes, hanging vines and wind sway:** Owned by [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
+- **Voxel tree-felling physics hinges when chopping trunks:** Owned by [Plan 0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) ([ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)).
 
 ## What this removes
 
@@ -134,9 +134,9 @@ pub enum Habit {
 
 - **Public API changed:** `svet_world::grow::{scaffold, ScaffoldSettings, PlateClusters, Tips::Plates}`, `svet_world::plant::{DrapeProfile, FarCopy}` L3 crown retention & `Item::with_fill_materials`, `svet_runtime::inspect::Host` `specimen` verbs (`list|load|set|reset|layout`), new workspace app crate `apps/flora`, `flythrough::toggles::SHOW_BELT` (`H` key), `svet_editor::ui::bottom::Tab::Specimens` & `View -> Creative belt`
 - **Budget readings:** `docs/nfr.md` §7 (`build_classes` median `1.06 s <= 1.5 s`, single-specimen regrow `12.4–17.5 ms <= 30 ms`), §3 (4-world bit-plane `Prefab` + `FarCopy` RAM `20.52 MB <= 30 MB` / `<= 40 MB` track cap), §2 (RTX 3080 `Floor` 1080p `outdoor` `far raster + hit` `2.276 ms <= 3.0 ms`, `gpu frame` `10.840 ms`, `svet-editor` `Tab::Specimens` closed/open `egui GPU` `0.040 ms < +0.3 ms`)
-- **Tip check:** exit 0 at `bc7c5a8d3` (`scripts/lane.sh tip`: `7/7` sole gate + `22/22` `ci-cheap.mjs`, `live/p5-tip.log`)
+- **Tip check:** exit 0 at `eee09f737` (`97/97` lavapipe gate on `flora`/`atoll`/`svet-editor`, `7/7` sole lavapipe gate via `test-changed.mjs`, `cargo deny check` ok, `22/22` `ci-cheap.mjs`; `live/close-gate-0199.log`)
 - **Outstanding `human` phases:** none (Phase 4 done 2026-12-27; Phase 5 rework verified headlessly, ready for close review)
 
 ## Followups
 
-- [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) extends `apps/flora` and `Tab::Specimens` with 4-tier `10 cm` undergrowth, `StoneField` boulders/scree, shoreline driftwood, woodland fungi and the sixth `Regions` giant-mushroom biome.
+- [Plan 0200](../0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) extends `apps/flora` and `Tab::Specimens` with 4-tier `10 cm` undergrowth, `StoneField` boulders/scree, shoreline driftwood, woodland fungi and the sixth `Regions` giant-mushroom biome.
