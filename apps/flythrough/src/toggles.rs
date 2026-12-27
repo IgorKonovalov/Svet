@@ -213,6 +213,26 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("volumetrics {}", m.volumetrics.name()),
         flip: |m, _| m.volumetrics = m.volumetrics.next(),
     },
+    hud::clouds::CLOUDS_QUALITY,
+    hud::clouds::CLOUD_COVERAGE,
+    hud::clouds::CLOUD_DENSITY,
+    hud::clouds::CLOUD_BASE,
+    hud::clouds::CLOUD_THICKNESS,
+    hud::clouds::CLOUD_WIND_SPEED,
+    hud::clouds::CLOUD_WIND_DIR,
+    hud::clouds::CLOUD_CIRRUS_COVERAGE,
+    hud::clouds::CLOUD_CIRRUS_OPTICAL_DEPTH,
+    hud::weather::WEATHER_QUALITY,
+    hud::weather::WEATHER_PRESET,
+    hud::weather::WEATHER_CYCLE,
+    hud::weather::WEATHER_RAIN,
+    hud::weather::WEATHER_SNOW,
+    hud::weather::WEATHER_WIND_SPEED,
+    hud::weather::WEATHER_WIND_DIR,
+    hud::weather::WEATHER_CLOUDS,
+    hud::weather::WEATHER_HAZE,
+    hud::weather::WEATHER_LIGHTNING,
+    hud::weather::WEATHER_MOISTURE,
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",
@@ -584,7 +604,20 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("snap {}", m.snap.name()),
         flip: |m, _| m.snap = m.snap.other(),
     },
+    Toggle {
+        press: Press::Key(KeyCode::KeyH, None),
+        name: SHOW_BELT,
+        group: Group::Readings,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| format!("show belt {}", on(m.show_belt)),
+        flip: |m, _| m.show_belt = !m.show_belt,
+    },
 ];
+
+/// The `readings` group's creative-belt visibility toggle (`H` key; Plan 0199 Phase 5).
+pub const SHOW_BELT: &str = "show belt";
 
 /// The `structures` group's snap toggle's name: its key's press says its row in the notice.
 pub const SNAP: &str = "snap";

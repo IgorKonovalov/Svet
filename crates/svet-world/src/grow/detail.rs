@@ -77,6 +77,9 @@ pub struct WoodDetail {
     pub heart_q8: u8,
     /// Leave terminal root and tip capsule cut faces un-barked (for fallen logs).
     pub open_ends: bool,
+    /// Leave terminal tip cut faces un-barked while keeping the trunk root barked (for
+    /// standing `DeadSnag` / `StormBroken` trees with slope footings).
+    pub open_tip_ends: bool,
     /// Seed for deterministic outer trunk scars.
     pub seed: u64,
 }

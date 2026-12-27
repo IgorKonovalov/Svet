@@ -222,3 +222,42 @@ fn a_supplied_far_copy_is_written_as_given() {
     assert_eq!(c.origin, [2, 2, 0]);
     assert!((0..4).all(|z| c.cells.get([0, 0, z]) == Some(WOOD)));
 }
+
+/// Plan 0199 Phase 1: `FarCopy` L3 crown retention keeps `>= 1` solid crown cell on a thin
+/// `1`-voxel horizontal palm/plate prefab where raw `MipRule::Porous` drops to `0`.
+#[test]
+fn far_copy_retains_thin_one_voxel_crown_at_level_3() {
+    // A 1-voxel-thick horizontal plate (`12 x 12 x 1`) — find a placement/anchor where raw
+    // `Prefab::levels(..., MipRule::Porous)` drops level 3 completely to `None`.
+    let plate = Prefab::from_fn([12, 12, 1], |[x, y, _]| {
+        (((x as i32 - 6).abs() + (y as i32 - 6).abs()) <= 4).then_some(LEAF)
+    });
+    let mut found_raw_drop = false;
+    for ax in 0..8 {
+        for ay in 0..8 {
+            let anchor = [ax, ay, 0];
+            let raw = plate.levels(anchor, MipRule::Porous);
+            let built = FarCopy::build(&plate, anchor, MipRule::Porous);
+            let l3 = built[2]
+                .as_ref()
+                .expect("FarCopy::build must retain >= 1 solid crown cell at level 3");
+            let mut solid_l3 = 0usize;
+            l3.cells.for_each_written(|_, m| {
+                if m == LEAF {
+                    solid_l3 += 1;
+                }
+            });
+            assert!(
+                solid_l3 >= 1,
+                "anchor {anchor:?}: expected >= 1 LEAF cell at L3"
+            );
+            if raw[2].is_none() {
+                found_raw_drop = true;
+            }
+        }
+    }
+    assert!(
+        found_raw_drop,
+        "expected raw MipRule::Porous to drop level 3 to None for at least one anchor"
+    );
+}

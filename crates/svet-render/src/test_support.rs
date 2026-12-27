@@ -714,6 +714,10 @@ pub trait FrameSetters {
     fn set_water_reflection(&mut self, mode: crate::settings::WaterReflection);
     /// [`crate::RenderSettings::volumetrics`].
     fn set_volumetrics(&mut self, quality: crate::VolumetricQuality);
+    /// [`crate::RenderSettings::clouds`].
+    fn set_clouds_quality(&mut self, quality: crate::CloudQuality);
+    /// [`crate::RenderSettings::weather`].
+    fn set_weather_quality(&mut self, quality: crate::WeatherQuality);
 }
 
 impl FrameSetters for Frame {
@@ -780,6 +784,12 @@ impl FrameSetters for Frame {
     }
     fn set_volumetrics(&mut self, quality: crate::VolumetricQuality) {
         Frame::set_volumetrics(self, quality);
+    }
+    fn set_clouds_quality(&mut self, quality: crate::CloudQuality) {
+        Frame::set_clouds_quality(self, quality);
+    }
+    fn set_weather_quality(&mut self, quality: crate::WeatherQuality) {
+        Frame::set_weather_quality(self, quality);
     }
 }
 

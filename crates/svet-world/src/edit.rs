@@ -110,7 +110,7 @@ pub enum EditError {
     },
     /// A rigid-body physics op was applied without a [`Dynamics`](crate::Dynamics) handler.
     NoDynamics,
-    /// A [`Op::Settle`](crate::Op::Settle) named a rigid-body id that does not exist.
+    /// A rigid-body op (`Op::Settle` or `Op::CarveBody`) named a body id that does not exist.
     UnknownBody(u32),
 }
 

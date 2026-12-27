@@ -9,16 +9,16 @@ No upstream C++ code is linked or copied. Triangle-tube meshing, UV alpha-cutout
 `double` math (`exact::sin`) are rejected; the geometric grammars, per-organ seed isolation,
 recipe-to-recipe `Habit` transforms, mip retention floor and material-porosity rules below feed
 [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md),
-[Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
-[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and
-[Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md).
+[Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
+[Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and
+[Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md).
 
 ---
 
 ## 1. Conifer whorls, spire apex clothing and non-linear height scaling
 
 Informs [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md) and
-[Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
+[Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
 
 - **Opposite-jump whorl azimuths (`src/trees/branches.cpp` `branchStoreys`):** Stepping whorl
   limbs sequentially around the circle (`i * 2 * pi / count`) with vertical jitter winds up a
@@ -43,7 +43,7 @@ Informs [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars
 
 ## 2. Multi-leader broadleaf scaffolds, foliage plates, collars and dorsal roots
 
-Informs [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
+Informs [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
 
 - **Multi-leader woodland scaffold (`src/trees/scaffold.cpp` `growWoodland`):** Broadleaves split
   at staggered heights `t in [split, split + 0.64 * (1 - split)]` into `2..=5` ascending secondary
@@ -71,7 +71,7 @@ Informs [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-
 ## 3. Pure recipe-to-recipe `Habit` transforms and wood anatomy
 
 Informs [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md) and
-[Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
+[Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
 
 - **Pre-grow `Habit` transforms (`src/trees/condition.cpp` `specimenOf`, `conditionShape`,
   `isBroken`, `topple`):** One species definition yields seven distinct ecological states without
@@ -102,7 +102,7 @@ Informs [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-ma
 ## 4. Palms, reef corals, undergrowth, fungi and rock fields
 
 Informs [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and
-[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
+[Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 
 - **Palm bole bulb and dry frond skirt (`src/trees/wood.cpp`, `palms.cpp`):** Coconut boles layer a
   gentle taper (`0.87 - 0.22 * t`) with a strong basal root bulb (`+0.36 * (1 - t)^8`) and slight
@@ -137,8 +137,8 @@ Informs [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocea
 
 ## 5. Coarsest-mip crown floor and material wetting/transmission bounds
 
-Informs [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
-[Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) and
+Informs [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
+[Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) and
 [`../backlog/look-and-light.md`](../backlog/look-and-light.md).
 
 - **Coarsest-mip crown retention (`src/pictures.cpp` `picked` + `retainCrown`):** `picked` hashes

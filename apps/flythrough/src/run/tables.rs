@@ -115,6 +115,23 @@ pub(crate) fn set_sky_and_styles(
         &mut night_bodies,
     );
     frame.set_sky(sky);
+    let mut clouds =
+        modes
+            .cloud_modes
+            .clouds_at(modes.sky, modes.clouds, modes.cloud_modes.elapsed_s as f32);
+    if modes.weather_modes.couples_clouds(modes.weather)
+        && let Some(ref mut c) = clouds
+    {
+        let ws = modes.weather_modes.sim.state();
+        if ws.cloud_coverage > 0.0 {
+            c.coverage = c.coverage.max(ws.cloud_coverage);
+        }
+        if ws.wind_m_s[0] != 0.0 || ws.wind_m_s[1] != 0.0 {
+            c.wind_m_s = ws.wind_m_s;
+        }
+    }
+    frame.set_clouds(clouds);
+    frame.set_weather(&modes.weather_modes.sim);
     if mode == crate::cli::RunMode::Cave {
         if let Some((_, mist)) = modes
             .media
@@ -157,10 +174,21 @@ pub(crate) fn set_sky_and_styles(
             frame.set_media(&[]);
         }
     }
+    let (wave_dir, wave_speed) = if modes.weather_modes.couples_clouds(modes.weather) {
+        let w = modes.weather_modes.sim.state().wind_m_s;
+        let spd = (w[0] * w[0] + w[1] * w[1]).sqrt();
+        if spd > 0.2 {
+            ([w[0] / spd, w[1] / spd], spd.clamp(1.5, 14.0))
+        } else {
+            ([0.866, 0.5], 3.5)
+        }
+    } else {
+        ([0.866, 0.5], 3.5)
+    };
     frame.set_liquid(&svet_render::LiquidParams::wind_waves(
         modes.clock.elapsed_s as f32,
-        [0.866, 0.5],
-        3.5,
+        wave_dir,
+        wave_speed,
     ));
     let outdoor = mode.is_outdoor() || mode.is_mountains();
     if let Some(k) = tables.as_mut()

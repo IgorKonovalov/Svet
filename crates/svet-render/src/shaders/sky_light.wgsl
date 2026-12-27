@@ -11,6 +11,8 @@
 // A key light's shadow ray runs until it leaves the window (or MAX_STEPS).
 const KEY_RAY_LEN: f32 = 1.0e6;
 
+@group(1) @binding(1) var cloud_bsm_in: texture_2d<f32>;
+
 // Distance in metres along a level-0 3D sun shadow ray beyond which non-translucent,
 // non-absorbing Full bricks escalate to 8^3 coarse brick occupancy (ADR-0122, Plan 0156,
 // Plan 0176): `3.2 m`, equal to `32.0` voxels at `0.10 m` and `64.0` voxels at `0.05 m`.
@@ -278,6 +280,10 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
             rgb *= gt;
             tinted = 1.0;
         }
+    }
+    if (clouds_bsm_active()) {
+        let p_m = cloud_world_m_from_voxel(rec.p, params.voxel_size, clouds.bsm_right.w);
+        rgb *= cloud_bsm_transmittance(cloud_bsm_in, p_m);
     }
     return vec4<f32>(rgb, tinted);
 }

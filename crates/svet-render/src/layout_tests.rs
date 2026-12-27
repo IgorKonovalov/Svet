@@ -137,6 +137,30 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             liquid_mirror(name)
         }
         (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
+        (_, "CloudUniform") => cloud_mirror(),
+        (_, "WeatherUniform") => weather_mirror(),
+        (_, "FallTiles") => mirror!(crate::fall_map::FallTilesUniform {
+            header,
+            params,
+            tiles,
+        }),
+        (_, "PrecipUniform") => mirror!(crate::precip::PrecipUniform {
+            cam_origin,
+            cam_right,
+            cam_up,
+            cam_fwd,
+            cam_misc,
+            cam_misc2,
+            weather_rates,
+            wind_advect,
+            fall_origin,
+            fall_slant,
+            sky_lit,
+            counts,
+            window_min,
+            window_size,
+            mirror_info,
+        }),
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
@@ -180,6 +204,38 @@ fn liquid_mirror(name: &str) -> Mirror {
             impulses
         }),
     }
+}
+
+/// `CloudUniform` in `clouds_common.wgsl`.
+fn cloud_mirror() -> Mirror {
+    mirror!(crate::clouds::CloudUniform {
+        info,
+        shell,
+        upper,
+        wind,
+        grid,
+        bsm_origin,
+        bsm_right,
+        bsm_up,
+        bsm_dir,
+        bsm_prev_origin,
+        bsm_prev_right,
+        bsm_prev_up
+    })
+}
+
+/// `WeatherUniform` in `weather.wgsl`.
+fn weather_mirror() -> Mirror {
+    mirror!(crate::weather::WeatherUniform {
+        info,
+        precip,
+        moisture,
+        wind_wash,
+        flash,
+        fall_origin,
+        fall_slant,
+        precip_params
+    })
 }
 
 /// `NightUniform` in `night.wgsl`.

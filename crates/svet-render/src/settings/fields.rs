@@ -2,6 +2,7 @@
 //! structs' `Default` gives, as associated constants by name.
 
 pub use crate::bake::summary::MissingLight;
+pub use crate::clouds::CloudQuality;
 pub use crate::color::{
     ColorLayers, DRIFT_CELL_M, DRIFT_CELL_RANGE_M, DRIFT_OCTAVE_CELL_M, GRAIN_CELLS_RANGE,
     MaterialColor,
@@ -13,6 +14,7 @@ pub use crate::frame::{
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
 pub use crate::media::VolumetricQuality;
+pub use crate::weather::WeatherQuality;
 
 use super::{BuildSettings, QueueSettings, RenderSettings};
 

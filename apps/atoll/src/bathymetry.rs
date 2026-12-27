@@ -36,7 +36,7 @@ pub const CORAL_ROWS: usize = 5;
 pub const REEF_ROCK_THRESHOLD: u8 = 185;
 
 /// Names of every row in `assets/materials.txt`, in canonical order.
-pub const ROW_NAMES: [&str; 13] = [
+pub const ROW_NAMES: [&str; 14] = [
     "coral-sand",
     "wet-sand",
     "limestone",
@@ -50,6 +50,7 @@ pub const ROW_NAMES: [&str; 13] = [
     "coral-lavender",
     "coral-olive",
     "sponge-amber",
+    "dry-frond",
 ];
 
 const SHIFT: u32 = 15;
@@ -143,6 +144,7 @@ pub struct Rows {
     pub palm_bark: MaterialId,
     pub frond_sun: MaterialId,
     pub frond_shade: MaterialId,
+    pub dry_frond: MaterialId,
     pub scrub: MaterialId,
     pub coral: [MaterialId; CORAL_ROWS],
 }
@@ -170,6 +172,7 @@ impl Rows {
             palm_bark: id("palm-bark")?,
             frond_sun: id("frond-sun")?,
             frond_shade: id("frond-shade")?,
+            dry_frond: id("dry-frond")?,
             scrub: id("scrub")?,
             coral,
         })

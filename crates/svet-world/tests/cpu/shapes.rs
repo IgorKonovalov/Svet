@@ -260,3 +260,305 @@ fn the_extreme_accepted_capsule_does_not_overflow() {
     }
     check([0, 1, 2].map(|k| (lo[k] + hi[k]).div_euclid(2)), true);
 }
+
+/// Checks that a prefab is watertight (every air cell reaches the box exterior via 6-neighbours),
+/// has a single 6-connected solid component, and rests flush at `z = 0`.
+fn assert_watertight_six_connected_flush(p: &Prefab, label: &str) {
+    let sz = p.size();
+    assert!(
+        sz[0] > 0 && sz[1] > 0 && sz[2] > 0,
+        "{label}: empty prefab bounds"
+    );
+    let mut base_count = 0usize;
+    let mut total_solid = 0usize;
+    let mut first_solid: Option<[i32; 3]> = None;
+    for z in 0..sz[2] as i32 {
+        for y in 0..sz[1] as i32 {
+            for x in 0..sz[0] as i32 {
+                if p.get([x, y, z]).is_some() {
+                    total_solid += 1;
+                    if z == 0 {
+                        base_count += 1;
+                    }
+                    if first_solid.is_none() {
+                        first_solid = Some([x, y, z]);
+                    }
+                }
+            }
+        }
+    }
+    assert!(total_solid > 0, "{label}: zero solid voxels");
+    assert!(
+        base_count > 0,
+        "{label}: does not rest flush at z = 0 (base_count = 0)"
+    );
+
+    // 6-connected BFS over solid voxels.
+    let n = (sz[0] * sz[1] * sz[2]) as usize;
+    let idx = |v: [i32; 3]| -> usize {
+        v[0] as usize + sz[0] as usize * (v[1] as usize + sz[1] as usize * v[2] as usize)
+    };
+    let mut seen = vec![false; n];
+    let mut q = std::collections::VecDeque::new();
+    let start = first_solid.unwrap();
+    seen[idx(start)] = true;
+    q.push_back(start);
+    let mut reached_solid = 0usize;
+    while let Some(v) = q.pop_front() {
+        reached_solid += 1;
+        for d in [
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ] {
+            let u = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+            if (0..3).all(|k| u[k] >= 0 && u[k] < sz[k] as i32) {
+                let ui = idx(u);
+                if !seen[ui] && p.get(u).is_some() {
+                    seen[ui] = true;
+                    q.push_back(u);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        reached_solid, total_solid,
+        "{label}: solid voxels are not 6-connected ({reached_solid} of {total_solid})"
+    );
+
+    // 6-connected BFS from box-boundary air cells must reach every air cell (watertight).
+    let mut air_seen = vec![false; n];
+    let mut aq = std::collections::VecDeque::new();
+    let mut total_air = 0usize;
+    for z in 0..sz[2] as i32 {
+        for y in 0..sz[1] as i32 {
+            for x in 0..sz[0] as i32 {
+                if p.get([x, y, z]).is_none() {
+                    total_air += 1;
+                    let on_edge = x == 0
+                        || y == 0
+                        || z == 0
+                        || x + 1 == sz[0] as i32
+                        || y + 1 == sz[1] as i32
+                        || z + 1 == sz[2] as i32;
+                    if on_edge {
+                        let ui = idx([x, y, z]);
+                        air_seen[ui] = true;
+                        aq.push_back([x, y, z]);
+                    }
+                }
+            }
+        }
+    }
+    let mut reached_air = 0usize;
+    while let Some(v) = aq.pop_front() {
+        reached_air += 1;
+        for d in [
+            [1, 0, 0],
+            [-1, 0, 0],
+            [0, 1, 0],
+            [0, -1, 0],
+            [0, 0, 1],
+            [0, 0, -1],
+        ] {
+            let u = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+            if (0..3).all(|k| u[k] >= 0 && u[k] < sz[k] as i32) {
+                let ui = idx(u);
+                if !air_seen[ui] && p.get(u).is_none() {
+                    air_seen[ui] = true;
+                    aq.push_back(u);
+                }
+            }
+        }
+    }
+    assert_eq!(
+        reached_air, total_air,
+        "{label}: enclosed air pockets found ({reached_air} of {total_air} air cells reached)"
+    );
+}
+
+/// Plan 0200 Phase 1: `StoneField` builds watertight, 6-connected erratic boulders,
+/// horizontal-bedding outcrops and `0.22x` damped-bedding scree clasts resting flush at `z = 0`.
+#[test]
+fn stone_field_builds_watertight_erratic_outcrop_and_damped_scree() {
+    use svet_world::shape::{StoneSpec, stone_boulder};
+
+    let erratic_spec = StoneSpec {
+        seed: 17,
+        radii: [10, 8, 7],
+        cuts: 6,
+        strata_period: 0,
+        strata_ledge_q8: 0,
+        strata_weight_q8: 0,
+        primary: 1,
+        band: None,
+    };
+    let erratic = stone_boulder(&erratic_spec);
+    assert_eq!(erratic.id(), stone_boulder(&erratic_spec).id());
+    assert_watertight_six_connected_flush(&erratic, "erratic");
+
+    // Angular cuts carve volume compared to an uncut rounded cobble of identical radii.
+    let smooth = stone_boulder(&StoneSpec {
+        cuts: 0,
+        ..erratic_spec
+    });
+    assert_watertight_six_connected_flush(&smooth, "smooth");
+    assert!(
+        erratic.written_count() < smooth.written_count(),
+        "planar cuts should carve facets ({} vs {})",
+        erratic.written_count(),
+        smooth.written_count()
+    );
+
+    // Horizontal-bedding outcrop carries distinct continuous secondary bands.
+    let outcrop = stone_boulder(&StoneSpec {
+        seed: 23,
+        radii: [12, 10, 9],
+        cuts: 3,
+        strata_period: 3,
+        strata_ledge_q8: 44,
+        strata_weight_q8: 255,
+        primary: 1,
+        band: Some(2),
+    });
+    assert_watertight_six_connected_flush(&outcrop, "outcrop");
+    let (mut out_pri, mut out_band) = (0usize, 0usize);
+    outcrop.for_each_written(|_, m| {
+        if m == 1 {
+            out_pri += 1;
+        } else if m == 2 {
+            out_band += 1;
+        }
+    });
+    assert!(
+        out_band * 100 / (out_pri + out_band) >= 22,
+        "outcrop bedding bands too sparse: {out_band} / {}",
+        out_pri + out_band
+    );
+
+    // Damped-bedding (`0.22x` = 56/256) scree block suppresses secondary band share well below
+    // full horizontal bedding so rotated blocks never read as sawn wood grain.
+    let scree = stone_boulder(&StoneSpec {
+        seed: 31,
+        radii: [7, 6, 5],
+        cuts: 5,
+        strata_period: 3,
+        strata_ledge_q8: 36,
+        strata_weight_q8: 56,
+        primary: 1,
+        band: Some(2),
+    });
+    assert_watertight_six_connected_flush(&scree, "scree");
+    let (mut sc_pri, mut sc_band) = (0usize, 0usize);
+    scree.for_each_written(|_, m| {
+        if m == 1 {
+            sc_pri += 1;
+        } else if m == 2 {
+            sc_band += 1;
+        }
+    });
+    let sc_pct = sc_band * 100 / (sc_pri + sc_band).max(1);
+    assert!(
+        sc_pct <= 15,
+        "damped 0.22x scree band share too high ({sc_pct}%): {sc_band} / {}",
+        sc_pri + sc_band
+    );
+}
+
+/// Plan 0200 Phase 1: `vessel` builds hollow wavy-rimmed bowls and deterministic revolved forms;
+/// `frond` builds arched pinnate blades with distinct spine and blade materials resting at `z = 0`.
+#[test]
+fn vessel_and_frond_builders_are_deterministic_and_well_formed() {
+    use svet_world::shape::{FrondSpec, VesselRing, VesselSpec, frond, vessel};
+
+    let rings = [
+        VesselRing {
+            z: 0,
+            outer_q8: 2 * 256,
+            inner_q8: 0,
+            material: 1,
+        },
+        VesselRing {
+            z: 3,
+            outer_q8: 3 * 256,
+            inner_q8: 0,
+            material: 1,
+        },
+        VesselRing {
+            z: 5,
+            outer_q8: 6 * 256,
+            inner_q8: 4 * 256,
+            material: 2,
+        },
+        VesselRing {
+            z: 10,
+            outer_q8: 8 * 256,
+            inner_q8: 6 * 256 + 128,
+            material: 2,
+        },
+    ];
+    let spec = VesselSpec {
+        seed: 7,
+        rings: &rings,
+        wave_harmonic: 3,
+        wave_amp_q8: 220,
+        wave2_harmonic: 5,
+        wave2_amp_q8: 120,
+        rim_wave_q8: 320,
+        lean_q8: [0, 0],
+        cap_dimple_q8: 0,
+        inner_material: Some(3),
+    };
+    let cup = vessel(&spec);
+    assert_eq!(cup.id(), vessel(&spec).id());
+    let sz = cup.size();
+    // Hollow centre at upper bowl height.
+    assert!(
+        cup.get([sz[0] as i32 / 2, sz[1] as i32 / 2, 8]).is_none(),
+        "hollow vessel centre must stay air"
+    );
+    let mut saw_inner = false;
+    let mut saw_base = false;
+    cup.for_each_written(|l, m| {
+        if l[2] == 0 {
+            saw_base = true;
+        }
+        if m == 3 {
+            saw_inner = true;
+        }
+    });
+    assert!(saw_base && saw_inner, "vessel missing base or inner lining");
+
+    let fspec = FrondSpec {
+        seed: 11,
+        length: 12,
+        arch_height: 6,
+        tip_droop: 4,
+        azimuth_256: 32,
+        pinna_width: 3,
+        pinna_step: 2,
+        v_bank_q8: 64,
+        spine_material: 4,
+        blade_material: 5,
+    };
+    let f = frond(&fspec);
+    assert_eq!(f.id(), frond(&fspec).id());
+    let (mut spine, mut blade, mut at_z0) = (0usize, 0usize, 0usize);
+    f.for_each_written(|l, m| {
+        if l[2] == 0 {
+            at_z0 += 1;
+        }
+        if m == 4 {
+            spine += 1;
+        } else if m == 5 {
+            blade += 1;
+        }
+    });
+    assert!(
+        spine >= 8 && blade >= 20 && at_z0 > 0,
+        "frond geometry degenerate: spine={spine}, blade={blade}, z0={at_z0}"
+    );
+}

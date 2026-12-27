@@ -69,6 +69,8 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
             "bloom_levels",
             "water_reflection",
             "volumetrics",
+            "clouds",
+            "weather",
         ]
     );
     assert_eq!(

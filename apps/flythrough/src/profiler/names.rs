@@ -734,6 +734,11 @@ pub const NAMES: &[Name] = &[
     ),
     scope("gpu:sky view", Gpu, "the sky's view table toward the sun"),
     scope(
+        "gpu:cloud sky",
+        Gpu,
+        "192x64 upper-hemisphere cloud and cirrus LUT for E_sky and water reflections",
+    ),
+    scope(
         "gpu:sky irradiance",
         Gpu,
         "the sky's irradiance on the ground",
@@ -759,9 +764,29 @@ pub const NAMES: &[Name] = &[
         "3D froxel Beer-Lambert front-to-back slice integration",
     ),
     scope(
+        "gpu:cloud bsm",
+        Gpu,
+        "512 x 512 world-snapped Beer Shadow Map for altitude-aware cloud shadows and shafts",
+    ),
+    scope(
+        "gpu:cloud march",
+        Gpu,
+        "quarter-res 2x2 amortised volumetric cumulus shell raymarch",
+    ),
+    scope(
+        "gpu:cloud reconstruct",
+        Gpu,
+        "quarter-res temporal reconstruction of amortised cumulus frames",
+    ),
+    scope(
         "gpu:far raster",
         Gpu,
         "the far field's clip levels rasterised for the hit pass",
+    ),
+    scope(
+        "gpu:fall map",
+        Gpu,
+        "0.2 m dirty-tile weather FallMap slanted trace and 17x17 morphological closing",
     ),
     scope(
         "gpu:water wave",
@@ -815,6 +840,11 @@ pub const NAMES: &[Name] = &[
     scope("gpu:bloom up", Gpu, "bloom: the levels summed and added"),
     scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
     scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
+    scope(
+        "gpu:precip",
+        Gpu,
+        "post-FSR 2 stateless rain streaks, drifting snow, ground splashes and LIQUID rings",
+    ),
     scope("gpu:exposure", Gpu, "the exposure metered from the frame"),
     scope(
         "gpu:bake",

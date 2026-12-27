@@ -87,6 +87,7 @@ pub(crate) fn still_stem(args: &Args) -> String {
         RunMode::Beach => format!("beach-{}", args.beach_shot),
         RunMode::Mountains => format!("mountains-{}", args.mountain_shot),
         RunMode::NotreDame => format!("notre-dame-{}", args.notre_dame_shot),
+        RunMode::Specimens => format!("specimens-{}", args.specimens_shot),
         RunMode::Room(edge) => format!("room-{edge}"),
     }
 }

@@ -20,6 +20,8 @@ pub enum RunMode {
     Mountains,
     /// The streamed 5 cm Notre-Dame de Paris cathedral and Ile de la Cite site (`notre_dame`).
     NotreDame,
+    /// The streamed flora & coral specimens plinth studio (`flora`, ADR-0141).
+    Specimens,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
 }
@@ -53,9 +55,13 @@ impl RunMode {
         self == RunMode::NotreDame
     }
 
+    pub(crate) fn is_specimens(self) -> bool {
+        self == RunMode::Specimens
+    }
+
     /// The world lies under an open sky: the outdoor hills, the ruins, the atoll beach, the
-    /// mountains and Notre-Dame. A sky is set and the exposure starts from the sun's unless a
-    /// flag says otherwise.
+    /// mountains, Notre-Dame and the specimens studio. A sky is set and the exposure starts
+    /// from the sun's unless a flag says otherwise.
     pub(crate) fn open_sky(self) -> bool {
         matches!(
             self,
@@ -64,11 +70,12 @@ impl RunMode {
                 | RunMode::Beach
                 | RunMode::Mountains
                 | RunMode::NotreDame
+                | RunMode::Specimens
         )
     }
 
     /// The world streams around the camera: the cave, the outdoor hills, the ruins, the atoll
-    /// beach, the mountains and Notre-Dame.
+    /// beach, the mountains, Notre-Dame and the specimens studio.
     pub(crate) fn streams(self) -> bool {
         matches!(
             self,
@@ -78,6 +85,7 @@ impl RunMode {
                 | RunMode::Beach
                 | RunMode::Mountains
                 | RunMode::NotreDame
+                | RunMode::Specimens
         )
     }
 
@@ -92,6 +100,7 @@ impl RunMode {
             RunMode::Beach => Some("beach"),
             RunMode::Mountains => Some("mountains"),
             RunMode::NotreDame => Some("notre-dame"),
+            RunMode::Specimens => Some("specimens"),
             RunMode::Room(_) => None,
         }
     }

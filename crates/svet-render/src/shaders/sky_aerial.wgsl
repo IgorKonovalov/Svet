@@ -19,6 +19,7 @@
 //   2  texture_2d<f32>  aerial_hit_pos  the hit pass's rgba32float position + t
 //   3  uniform          aerial_sky_e    `E_sky` per direction (`array<vec4<f32>, 6>`)
 
+@group(1) @binding(1) var cloud_bsm_in: texture_2d<f32>;
 @group(2) @binding(0) var aerial_ms_lut: texture_2d<f32>;
 @group(2) @binding(1) var aerial_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(2) var aerial_hit_pos: texture_2d<f32>;
@@ -309,9 +310,10 @@ fn aerial_step(
     let p = vec3<f32>(0.0, 0.0, r) + d * s_mid;
     let rs = length(p);
     let h = rs - sky.bottom_radius;
+    let eff_sky_haze = weather_effective_sky_haze(sky.haze);
     var m = medium_at(h);
-    m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
-    m.mie *= sky.haze;
+    m.extinction += (eff_sky_haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
+    m.mie *= eff_sky_haze;
 
     var sun_s = BodyScatter(vec3<f32>(0.0), vec3<f32>(0.0));
     if (any(sky.sun_e > vec3<f32>(0.0))) {
@@ -351,6 +353,13 @@ fn aerial_step(
         }
     }
 
+    if (clouds_bsm_active() && has_key && any(direct_vis > vec3<f32>(0.0))) {
+        let inv_vox = 1000.0 / max(sky.voxel_size, 1e-4);
+        let w_mid = eye + d * (s_mid * inv_vox);
+        let p_mid_m = cloud_world_m_from_voxel(w_mid, sky.voxel_size, clouds.bsm_right.w);
+        direct_vis *= cloud_bsm_transmittance(cloud_bsm_in, p_mid_m);
+    }
+
     var total_ext = m.extinction;
     var total_s = ((sun_s.direct + moon_s.direct) * direct_vis
         + (sun_s.ambient + moon_s.ambient) * outdoors) * sky.view_scale;
@@ -365,7 +374,7 @@ fn aerial_step(
         if (mist_sig_km > 1e-6) {
             total_ext += vec3<f32>(mist_sig_km);
             let rm_share = clamp(
-                0.125 + 0.30 / (1.0 + 0.06 * max(sky.haze - 1.0, 0.0)),
+                0.125 + 0.30 / (1.0 + 0.06 * max(eff_sky_haze - 1.0, 0.0)),
                 0.0,
                 0.75,
             );

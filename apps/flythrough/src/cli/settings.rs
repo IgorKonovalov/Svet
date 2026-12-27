@@ -276,6 +276,8 @@ impl Args {
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
         self.look.volumetrics = s.volumetrics;
+        self.look.clouds = s.clouds;
+        self.look.weather = s.weather;
         self.output_hint = s.output_hint;
         self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
         self.extra = super::ExtraSettings {
@@ -427,6 +429,8 @@ impl Args {
                 "aerial" => self.look.aerial = s.aerial,
                 "water_reflection" => self.look.water_reflection = s.water_reflection,
                 "volumetrics" => self.look.volumetrics = s.volumetrics,
+                "clouds" => self.look.clouds = s.clouds,
+                "weather" => self.look.weather = s.weather,
                 _ => {}
             }
         }
@@ -498,6 +502,7 @@ impl Args {
         base.beach_shot = self.beach_shot;
         base.mountain_shot = self.mountain_shot;
         base.notre_dame_shot = self.notre_dame_shot;
+        base.specimens_shot = self.specimens_shot;
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
         base.settle_source(false, false, false);
@@ -615,6 +620,8 @@ impl Args {
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
             volumetrics: self.look.volumetrics,
+            clouds: self.look.clouds,
+            weather: self.look.weather,
         };
         self.settings_layers.apply_file_under_flags(&mut s);
         s
@@ -967,6 +974,7 @@ mod tests {
                 crate::cli::RunMode::Beach => atoll::SHOT_NAMES.to_vec(),
                 crate::cli::RunMode::Mountains => terrain::MOUNTAIN_SHOT_NAMES.to_vec(),
                 crate::cli::RunMode::NotreDame => ::notre_dame::SHOT_NAMES.to_vec(),
+                crate::cli::RunMode::Specimens => flora::SHOT_NAMES.to_vec(),
                 _ => vec![],
             }
         };

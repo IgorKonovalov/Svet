@@ -33,6 +33,8 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
     SKY_WGSL,
     NIGHT_WGSL,
     crate::color::COLOR_WGSL,
+    CLOUDS_COMMON_WGSL,
+    WEATHER_WGSL,
     COMPOSITE_TARGET_HDR_WGSL,
     COMPOSITE_WGSL,
 ];
@@ -81,6 +83,7 @@ fn composite_hdr_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 pub(super) fn composite_hdr_pass(
     device: &wgpu::Device,
     world_layout: &wgpu::BindGroupLayout,
+    clouds_layout: &wgpu::BindGroupLayout,
     overrides: &ModuleOverrides,
 ) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
     let layout = composite_hdr_layout(device);
@@ -89,7 +92,7 @@ pub(super) fn composite_hdr_pass(
         "composite hdr",
         COMPOSITE_HDR_MODULES,
         overrides,
-        &[Some(world_layout), None, Some(&layout)],
+        &[Some(world_layout), Some(clouds_layout), Some(&layout)],
         "composite",
         COMPOSITE_HDR_CONSTANTS,
     );
@@ -101,6 +104,7 @@ pub(super) fn composite_hdr_pass(
 pub(super) fn try_composite_hdr(
     device: &wgpu::Device,
     world_layout: &wgpu::BindGroupLayout,
+    clouds_layout: &wgpu::BindGroupLayout,
     layout: &wgpu::BindGroupLayout,
     overrides: &ModuleOverrides,
 ) -> Result<wgpu::ComputePipeline, String> {
@@ -108,7 +112,7 @@ pub(super) fn try_composite_hdr(
         device,
         "composite hdr",
         &compose_over(COMPOSITE_HDR_MODULES, overrides),
-        &[Some(world_layout), None, Some(layout)],
+        &[Some(world_layout), Some(clouds_layout), Some(layout)],
         "composite",
         COMPOSITE_HDR_CONSTANTS,
     )
@@ -137,7 +141,7 @@ impl Frame {
                 } else {
                     self.up.fsr = Some(Fsr2::new(
                         device,
-                        &self.pipes.world_layout,
+                        [&self.pipes.world_layout, &self.pipes.clouds_bsm_layout],
                         self.up.requested,
                         self.output,
                         s,
@@ -149,6 +153,7 @@ impl Frame {
                     self.up.composite_hdr = Some(composite_hdr_pass(
                         device,
                         &self.pipes.world_layout,
+                        &self.pipes.clouds_layout,
                         self.pipes.overrides(),
                     ));
                 }

@@ -142,6 +142,7 @@ fn parse_args_with_layers(
     base.beach_shot = p.args.beach_shot;
     base.mountain_shot = p.args.mountain_shot;
     base.notre_dame_shot = p.args.notre_dame_shot;
+    base.specimens_shot = p.args.specimens_shot;
     (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
     base.vox.clone_from(&p.args.vox);
     base.settle_source(pre_cli_exposure, false, pre_cli_residency);
@@ -201,6 +202,7 @@ impl Args {
                 | RunMode::Beach
                 | RunMode::Mountains
                 | RunMode::NotreDame
+                | RunMode::Specimens
         )
     }
 
@@ -223,6 +225,7 @@ impl Args {
             beach_shot: atoll::SHOT_NAMES[0],
             mountain_shot: terrain::MOUNTAIN_SHOT_NAMES[0],
             notre_dame_shot: ::notre_dame::SHOT_NAMES[0],
+            specimens_shot: flora::SHOT_NAMES[0],
             pose: None,
             eye: None,
             autopilot: false,
@@ -317,6 +320,11 @@ impl Args {
                 water_reflection: floor.water_reflection,
                 volumetrics: floor.volumetrics,
                 volumetrics_given: false,
+                clouds: floor.clouds,
+                clouds_given: false,
+                weather: floor.weather,
+                weather_preset: crate::hud::weather::WeatherPreset::Clear,
+                weather_given: false,
             },
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
@@ -375,6 +383,9 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.notre_dame && (g.level || g.room.is_some()) {
         return Err(NOTRE_DAME_REFUSES.to_owned());
     }
+    if g.specimens && (g.level || g.room.is_some()) {
+        return Err(SPECIMENS_REFUSES.to_owned());
+    }
     Ok(if let Some(edge) = g.room {
         RunMode::Room(edge)
     } else if g.showcase {
@@ -389,6 +400,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
         RunMode::Mountains
     } else if g.notre_dame {
         RunMode::NotreDame
+    } else if g.specimens {
+        RunMode::Specimens
     } else if g.level {
         RunMode::Level
     } else {
@@ -403,6 +416,8 @@ const BEACH_REFUSES: &str = "--source beach builds its own atoll; it does not ta
 const MOUNTAINS_REFUSES: &str = "--source mountains builds its own alpine range; it does not take \
      --level, --castle, --vault, --room, --save or --replay";
 const NOTRE_DAME_REFUSES: &str = "--source notre-dame builds its own 5 cm site; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
+const SPECIMENS_REFUSES: &str = "--source specimens builds its own plinth studio; it does not take \
      --level, --castle, --vault, --room, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
      --save, --replay, --vault, --autopilot, --room or --castle";
@@ -436,6 +451,9 @@ impl Args {
         }
         if mode.is_notre_dame() && !residency_given {
             self.residency = crate::notre_dame::default_residency(self.profile);
+        }
+        if mode.is_specimens() && !residency_given {
+            self.residency = crate::specimens::STUDIO_RESIDENCY;
         }
         self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
     }
@@ -473,10 +491,16 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
                 .find(|&n| n == name)
                 .ok_or_else(|| takes(&::notre_dame::SHOT_NAMES))?;
         }
+        RunMode::Specimens => {
+            args.specimens_shot = flora::SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&flora::SHOT_NAMES))?;
+        }
         _ => {
             return Err(
                 "--shot frames a source with shots; it needs --source showcase, --source ruins, \
-                 --source beach, --source mountains or --source notre-dame"
+                 --source beach, --source mountains, --source notre-dame or --source specimens"
                     .to_owned(),
             );
         }
@@ -524,6 +548,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if mode.is_notre_dame() && (saves || args.vault || args.castle) {
         return Err(NOTRE_DAME_REFUSES.to_owned());
+    }
+    if mode.is_specimens() && (saves || args.vault || args.castle) {
+        return Err(SPECIMENS_REFUSES.to_owned());
     }
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
@@ -633,6 +660,7 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         || args.mode.is_level()
         || args.mode.room().is_some()
         || args.mode.is_notre_dame()
+        || args.mode.is_specimens()
     {
         None
     } else {

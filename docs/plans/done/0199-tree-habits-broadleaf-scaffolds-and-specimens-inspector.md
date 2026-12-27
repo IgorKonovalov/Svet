@@ -1,9 +1,9 @@
 # 0199: Tree habits, broadleaf scaffolds and Specimens inspector
 
-> **Status:** approved 2026-12-26
+> **Status:** done 2026-12-27 (all 5 phases + Mode 4 close gate passed; +0 knobs, 1.06 s build, 20.52 MB 4-world RAM, 2.276 ms outdoor far+hit, 0.040 ms egui GPU)
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0141, ADR-0091, ADR-0101, ADR-0115, ADR-0136
+> **Related ADRs:** ADR-0141 (accepted), ADR-0091, ADR-0101, ADR-0115, ADR-0136
 > **Runs:** Headless World / Tools lane after Plans 0188, 0166, 0183 and 0194 merge (Phase 2 after or rebased onto Plan 0198); orthogonal to GPU sub-voxel Plans 0127 and 0174
 
 ## TL;DR
@@ -12,7 +12,7 @@ Review, refresh and diversify procedural trees, palms and reef corals across all
 
 ## Context & decision
 
-Once [Plans 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md), [0166](done/0166-mountains-with-kilometre-relief.md), [0183](done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and [0194](done/0194-interior-material-anatomy-in-trees-and-masonry.md) land, conifers and interior wood rings are sharp, but broadleaves still rely on single-leader ellipsoid colonisation and round root tubes, every tree stands in one prime-adult habit without saplings, snags or windthrow, thin `1–2`-voxel palm fronds risk vanishing at clip level 3, and tuning a tree requires recompiling Rust and hunting across a `1 km` forest. We adopt the shared `apps/flora` recipe crate, integer `Habit` transforms ([`treegen-native-survey-2026-12.md`](../references/treegen-native-survey-2026-12.md)) and protocol-driven `Specimens` editor inspector recorded in [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md).
+Once [Plans 0188](0188-whorled-conifer-grammar-and-trunk-collars.md), [0166](0166-mountains-with-kilometre-relief.md), [0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and [0194](0194-interior-material-anatomy-in-trees-and-masonry.md) land, conifers and interior wood rings are sharp, but broadleaves still rely on single-leader ellipsoid colonisation and round root tubes, every tree stands in one prime-adult habit without saplings, snags or windthrow, thin `1–2`-voxel palm fronds risk vanishing at clip level 3, and tuning a tree requires recompiling Rust and hunting across a `1 km` forest. We adopt the shared `apps/flora` recipe crate, integer `Habit` transforms ([`treegen-native-survey-2026-12.md`](../../references/treegen-native-survey-2026-12.md)) and protocol-driven `Specimens` editor inspector recorded in [ADR-0141](../../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md).
 
 ## Implementation phases
 
@@ -40,11 +40,11 @@ Once [Plans 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md), [0166
 - **Files touched:** `docs/plans/logs/0199.md`
 - **Done when:** The owner approves `Tab::Specimens` inspection and knob-tuning ergonomics, locks any tuned preset values, and confirms multi-leader broadleaves, dorsal buttress roots, saplings/ancients/snags/windthrow, windswept timberlines, dry palm skirts and multi-plate corals read naturally close-up and out to `1 km` in `docs/plans/logs/0199.md`.
 
-### Phase 5: Preset lock, determinism/golden refresh and NFR §2/§3/§7 readings
+### Phase 5: Studio/palm rework, belt visibility toggle, determinism/golden refresh and NFR §2/§3/§7 readings
 - **Owner skill:** dev
-- **What:** Fold Phase 4 preset tweaks into `apps/flora`, retire superseded app-local tree/root scaffold helpers, re-bless shifted determinism vectors and lavapipe goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), and record startup build time, `Prefab` RAM, `hit + far raster` and `svet-editor` overhead in `docs/nfr.md`.
-- **Files touched:** `apps/flora/src/`, `apps/flythrough/src/trees/{species,grown}.rs`, `apps/flythrough/tests/cpu/determinism.rs`, `apps/flythrough/tests/golden/`, `apps/ruins/tests/cpu/`, `apps/atoll/tests/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0199.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace `gate` and `ci-cheap.mjs` (`22/22`) exit `0`; Ryzen 9 5900HS release flora build stays `<= 1.5 s`, total bit-plane `Prefab` + `FarCopy` RAM stays `<= 30 MB` (`<= 40 MB` track cap, leaving headroom for [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)), RTX 3080 `Floor` 1080p `far raster + hit` stays `<= 3.0 ms`, and `svet-editor` with `Tab::Specimens` closed/open meets `docs/nfr.md` §2 (`< +0.3 ms` GPU).
+- **What:** Emit `StudioFloor::coarse_chunk` plinths and eliminate overhang drape curtains, default `--source specimens` to an isolated single-specimen stage with Specimen + Lifecycle/7-stage dropdowns, build analytical `L1..L3` coconut-palm `FarCopy` prefabs, add a live show/hide creative belt toggle (`flythrough` + `svet-editor`, hidden on `specimens`), re-bless vectors/goldens, and record NFR readings.
+- **Files touched:** `apps/flora/src/`, `apps/flythrough/src/`, `apps/editor/src/`, `apps/flythrough/tests/`, `apps/editor/tests/`, `apps/ruins/tests/cpu/`, `apps/atoll/tests/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0199.md`
+- **Done when:** Headless CPU/lavapipe tests verify: `StudioFloor::coarse_chunk` includes plinth slabs (`z = 1..=3`), `0` overhanging foliage/limb columns extrude curtain walls to `z = 0` across all specimens and all 7 `Habit`s, `--source specimens` defaults to the isolated single-specimen stage with `show belt = false` (and live belt toggle works in both `flythrough` and `svet-editor` while `Tab::Specimens` dropdown switches specimen, lifecycle stage, 7-stage comparison row and full showcase grid cleanly), and `atoll` coconut palm `L1..L3` `FarCopy` mips keep a continuous trunk + cohesive multi-cell crown umbrella; every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace `gate` and `ci-cheap.mjs` (`22/22`) exit `0`; Ryzen 9 5900HS release flora build stays `<= 1.5 s`, total bit-plane `Prefab` + `FarCopy` RAM stays `<= 30 MB` (`<= 40 MB` track cap), RTX 3080 `Floor` 1080p `far raster + hit` stays `<= 3.0 ms`, and `svet-editor` with `Tab::Specimens` closed/open meets `docs/nfr.md` §2 (`< +0.3 ms` GPU).
 
 ## Data shapes
 
@@ -98,8 +98,8 @@ pub enum Habit {
 ## What this plan does NOT do
 
 - **Four-tier `10 cm` undergrowth (ferns, tussocks, bushes, cushions), planted boulders/scree, shoreline driftwood, woodland fungi and the `20–40 m` giant-mushroom biome:** Built immediately next on top of `apps/flora` and `Tab::Specimens` in [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
-- **Near-camera GPU sub-voxel grass, `5 cm`/`2.5 cm` leaf fringes, hanging vines and wind sway:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
-- **Voxel tree-felling physics hinges when chopping trunks:** Owned by [Plan 0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) ([ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)).
+- **Near-camera GPU sub-voxel grass, `5 cm`/`2.5 cm` leaf fringes, hanging vines and wind sway:** Owned by [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
+- **Voxel tree-felling physics hinges when chopping trunks:** Owned by [Plan 0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) ([ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)).
 
 ## What this removes
 
@@ -111,25 +111,31 @@ pub enum Habit {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-27 | owner | 4, 5 | Session 3 window (`live/session3.sh` Runs 3, 5, 6, 7): `mountains` and `ruins` approved; added Phase 5 fixes for `StudioFloor::coarse_chunk` plinths, plinth overhang curtain elimination, isolated single-specimen dropdown + 7-habit lifecycle row in `Tab::Specimens`, direct analytical `L1..L3` far coconut-palm prefabs, and a live show/hide creative belt toggle (`flythrough` + `svet-editor`, hidden by default on `--source specimens`, `+0` knobs). |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `svet-world` scaffolds/roots/L3-floor, `apps/flora` `Habit`s & `--source specimens` | dev | not started |
-| 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | not started |
-| 3: Refresh trees, habits, palms & corals across `outdoor`, `mountains`, `ruins` & `beach` | dev | not started |
-| 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | not started |
-| 5: Preset lock, determinism/golden refresh & NFR §2/§3/§7 readings | dev | not started |
+| 1: Walking skeleton — `svet-world` scaffolds/roots/L3-floor, `apps/flora` `Habit`s & `--source specimens` | dev | done (2026-12-27; added `DrapeProfile` to `Drape` across `svet-world` and `flythrough` `grown_set` cache; wired `RunMode::Specimens` across `flythrough` CLI/materials/loading/still) |
+| 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | done (2026-12-27; added `specimen` verb & `specimen`/`knob`/`stat` replies to `svet-runtime::inspect`, live `WorldWriter` restamping in `flythrough::specimens`, protocol-driven `Tab::Specimens` in `svet-editor` with 0 hardcoded species/knob literals; placed CPU tests in new `apps/editor/tests/cpu/specimens.rs` to stay under `panel.rs`'s 2,000-line cap) |
+| 3: Refresh trees, habits, palms & corals across `outdoor`, `mountains`, `ruins` & `beach` | dev | done (2026-12-27; migrated `flythrough::trees`, `flythrough::mountains` + `terrain::mountains::planting`, `ruins::vegetation::plants`, and `atoll::{flora,corals}` onto `apps/flora`; added `WoodDetail::open_tip_ends` for standing snags and quadratic bole taper in `grow::scaffold`; added `dry-frond` row to `atoll` materials; lifted two camera-path keys in `flythrough::path` over refreshed crowns; parallel release `outdoor` build 1.12 s, 4-world RAM 20.56 MB) |
+| 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | done (2026-12-27, `live/session3.sh` Runs 3, 5, 6 & 7; `mountains`/`ruins` approved; `Specimens` isolated dropdown/lifecycle view, plinth fixes, far palm mips & belt toggle folded into Phase 5) |
+| 5: Studio/palm rework, belt visibility toggle, determinism/golden refresh & NFR §2/§3/§7 readings | dev | done (2026-12-27; added `Item::with_fill_materials` in `svet-world` for basal-only drape, split `apps/flora/src/specimens/{catalog,studio}.rs`, added `StudioFloor::coarse_chunk` plinths & isolated default stage + `specimen\tlayout`, analytical `L1..L3` palm `FarCopy`, live `H` / `View -> Creative belt` toggle hidden on `specimens`; refreshed 5 goldens & NFR §2/§3/§7 readings) |
 
 ### Notes
 
+- Phase 1: Added `DrapeProfile` to `svet_world::plant::Drape` and preserved it in `flythrough` `grown_set` cache; wired `RunMode::Specimens` across `flythrough` CLI/materials/loading/still.
+- Phase 2: Placed `svet-editor` `Tab::Specimens` CPU tests in `apps/editor/tests/cpu/specimens.rs` to keep `panel.rs` under the 2,000-line cap; added `grow_*_near` helpers in `apps/flora` for `<= 30 ms` live restamping (`12.4–17.5 ms`).
+- Phase 3: Added `WoodDetail::open_tip_ends` and quadratic bole taper in `svet-world::grow`, `dry-frond` material row in `apps/atoll`, and `apps/terrain/src/mountains/planting.rs`; lifted two `flythrough::path` keys (`OUTDOOR_KEYS` 11.0 s, `WOODS_KEYS` 34.0 s) over refreshed crowns.
+- Phase 5: Added `Item::with_fill_materials` in `svet-world::plant` to guarantee zero foliage/limb overhang curtains across all 19 presets x 7 `Habit`s; split `apps/flora/src/specimens.rs` into `specimens/{catalog,studio}.rs`; noted 8 flora-refreshed stale README shots from `shoot-images.mjs --check` in `docs/backlog.md`.
+
 ### Close triggers
 
-- **Public API changed:** `svet_world::grow::{scaffold, ScaffoldSettings, PlateClusters, Tips::Plates}`, `svet_world::plant::{DrapeProfile, FarCopy}` L3 crown retention, `svet_runtime::inspect::Host` `specimen` verbs, new workspace app crate `apps/flora`, `svet_editor::ui::bottom::Tab::Specimens`
-- **Budget readings:** `docs/nfr.md` §7 (parallel flora table build `<= 1.5 s`, single-specimen regrow `<= 30 ms`), §3 (bit-plane `Prefab` + `FarCopy` RAM `<= 30 MB`), §2 (`far raster + hit <= 3.0 ms` RTX 3080 `Floor` 1080p, `svet-editor` `< +0.3 ms` GPU)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_world::grow::{scaffold, ScaffoldSettings, PlateClusters, Tips::Plates}`, `svet_world::plant::{DrapeProfile, FarCopy}` L3 crown retention & `Item::with_fill_materials`, `svet_runtime::inspect::Host` `specimen` verbs (`list|load|set|reset|layout`), new workspace app crate `apps/flora`, `flythrough::toggles::SHOW_BELT` (`H` key), `svet_editor::ui::bottom::Tab::Specimens` & `View -> Creative belt`
+- **Budget readings:** `docs/nfr.md` §7 (`build_classes` median `1.06 s <= 1.5 s`, single-specimen regrow `12.4–17.5 ms <= 30 ms`), §3 (4-world bit-plane `Prefab` + `FarCopy` RAM `20.52 MB <= 30 MB` / `<= 40 MB` track cap), §2 (RTX 3080 `Floor` 1080p `outdoor` `far raster + hit` `2.276 ms <= 3.0 ms`, `gpu frame` `10.840 ms`, `svet-editor` `Tab::Specimens` closed/open `egui GPU` `0.040 ms < +0.3 ms`)
+- **Tip check:** exit 0 at `eee09f737` (`97/97` lavapipe gate on `flora`/`atoll`/`svet-editor`, `7/7` sole lavapipe gate via `test-changed.mjs`, `cargo deny check` ok, `22/22` `ci-cheap.mjs`; `live/close-gate-0199.log`)
+- **Outstanding `human` phases:** none (Phase 4 done 2026-12-27; Phase 5 rework verified headlessly, ready for close review)
 
 ## Followups
 

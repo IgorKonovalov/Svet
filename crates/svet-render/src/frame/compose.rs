@@ -18,6 +18,10 @@ use crate::bake::{
     BRICK_WORDS, DIG_HELD_SHIFT, SKY_STALE, SKY_TINT_BAKED, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
     TABLE_FADING, TABLE_FIRST, TINT_WORD, VIS_BAKED, VIS_WORD,
 };
+use crate::clouds::{
+    CLOUD_FLAG_ACTIVE, CLOUD_FLAG_BSM, CLOUD_FLAG_CIRRUS, CLOUD_FLAG_CUMULUS,
+    CLOUD_FLAG_EVERY_PIXEL, CLOUD_FLAG_SKY_LUT,
+};
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
@@ -33,6 +37,9 @@ use crate::night::{
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
+use crate::weather::{
+    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP,
+};
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
@@ -238,6 +245,18 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     // Toroidal shallow-water heightfield (`water_wave.rs`, ADR-0135).
     ("WATER_WAVE_RES", WATER_WAVE_RES),
     ("MAX_WATER_IMPULSES", MAX_WATER_IMPULSES as u32),
+    // Volumetric clouds (`clouds.rs`, ADR-0030).
+    ("CLOUD_FLAG_ACTIVE", CLOUD_FLAG_ACTIVE),
+    ("CLOUD_FLAG_CUMULUS", CLOUD_FLAG_CUMULUS),
+    ("CLOUD_FLAG_CIRRUS", CLOUD_FLAG_CIRRUS),
+    ("CLOUD_FLAG_BSM", CLOUD_FLAG_BSM),
+    ("CLOUD_FLAG_SKY_LUT", CLOUD_FLAG_SKY_LUT),
+    ("CLOUD_FLAG_EVERY_PIXEL", CLOUD_FLAG_EVERY_PIXEL),
+    // Cosmetic weather (`weather.rs`, ADR-0031).
+    ("WEATHER_FLAG_ACTIVE", WEATHER_FLAG_ACTIVE),
+    ("WEATHER_FLAG_FALL_MAP", WEATHER_FLAG_FALL_MAP),
+    ("WEATHER_FLAG_FLASH", WEATHER_FLAG_FLASH),
+    ("WEATHER_FLAG_PRECIP", WEATHER_FLAG_PRECIP),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -354,6 +373,27 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/froxel_integrate.wgsl"),
     ),
     ("froxel.wgsl", include_str!("../shaders/froxel.wgsl")),
+    (
+        "clouds_common.wgsl",
+        include_str!("../shaders/clouds_common.wgsl"),
+    ),
+    (
+        "cloud_noise.wgsl",
+        include_str!("../shaders/cloud_noise.wgsl"),
+    ),
+    (
+        "cloud_march.wgsl",
+        include_str!("../shaders/cloud_march.wgsl"),
+    ),
+    (
+        "cloud_reconstruct.wgsl",
+        include_str!("../shaders/cloud_reconstruct.wgsl"),
+    ),
+    ("cloud_sky.wgsl", include_str!("../shaders/cloud_sky.wgsl")),
+    ("cloud_bsm.wgsl", include_str!("../shaders/cloud_bsm.wgsl")),
+    ("weather.wgsl", include_str!("../shaders/weather.wgsl")),
+    ("fall_map.wgsl", include_str!("../shaders/fall_map.wgsl")),
+    ("precip.wgsl", include_str!("../shaders/precip.wgsl")),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),
@@ -554,6 +594,7 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         "exposure",
     ));
     out.push(s("far raster", super::far_field::raster_source(), "fs"));
+    out.push(s("precip", crate::precip::precip_source(), "fs_precip"));
     out
 }
 

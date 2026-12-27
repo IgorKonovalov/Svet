@@ -157,9 +157,10 @@ const STORAGE_BUFFERS_NEEDED: u32 = crate::gpu_world::MAX_SHARDS
 
 /// Sampled textures one shader stage of the frame binds at most: the world group's (the
 /// blue noise, the sky's two LUTs, the near column map, the clip levels' column tiles and the
-/// prefiltered store's two, `frame::pipelines`'s `world_layout`) beside the composite pass's
-/// own (including `spec_in`, ADR-0128); 21, five past `wgpu::Limits::default()`'s 16.
-const SAMPLED_TEXTURES_NEEDED: u32 = 21;
+/// prefiltered store's two, the weather FallMap at slot 23, `frame::pipelines`'s `world_layout`),
+/// the cloud group's two (`cloud_frame`, `cloud_sky`, ADR-0030) and the composite pass's own
+/// (including `spec_in`, ADR-0128); 24, eight past `wgpu::Limits::default()`'s 16.
+const SAMPLED_TEXTURES_NEEDED: u32 = 24;
 
 /// The bytes the store's pool binds by default (`bake::DEFAULT_BAKE_POOL_BYTES`): 256 MiB.
 const STORE_BINDING_BYTES: u64 = crate::bake::DEFAULT_BAKE_POOL_BYTES;
@@ -258,17 +259,17 @@ mod tests {
     #[test]
     fn an_offer_below_the_shaders_sampled_textures_is_refused_by_name() {
         let l = limits_within(&offer(16, 1 << 30), 16 << 20).expect("1 << 20 sampled textures");
-        assert_eq!(l.max_sampled_textures_per_shader_stage, 21);
+        assert_eq!(l.max_sampled_textures_per_shader_stage, 24);
         let e = limits_within(
             &wgpu::Limits {
-                max_sampled_textures_per_shader_stage: 20,
+                max_sampled_textures_per_shader_stage: 23,
                 ..offer(16, 1 << 30)
             },
             16 << 20,
         )
-        .expect_err("20 sampled textures");
+        .expect_err("23 sampled textures");
         assert_eq!(e.limit, "max_sampled_textures_per_shader_stage");
-        assert_eq!((e.needed, e.offered), (21, 20));
-        assert_eq!(e.requested.max_sampled_textures_per_shader_stage, 21);
+        assert_eq!((e.needed, e.offered), (24, 23));
+        assert_eq!(e.requested.max_sampled_textures_per_shader_stage, 24);
     }
 }

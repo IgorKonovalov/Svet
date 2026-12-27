@@ -104,6 +104,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | entities | `Down` | Pause or play that entity's or ghost's clip |
 | structures | `F` | Toggle structure `snap`: `ground` or `free` |
 | readings | `Enter` | Sample the next frames and print frame-time readings (menu closed) |
+| readings | `H` | Toggle `show belt` (hide or show the 9-slot creative belt; defaults off on `--source specimens`) |
 | debug | `F9` | Cycle view mode: shaded, normals, hitmask, steps, albedo |
 | debug | `X` | Cycle cutaway: auto, on, off |
 | debug | `F3` | `profiler freeze` (with `profiler` feature): arm, freeze immediately, or resume |
@@ -120,7 +121,9 @@ chunk sync; ADR-0069) and eye lights, audio mix, structures
 (`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `build in stages`,
 `foundation`, `next stage`, `reveal`, `demolish`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
-switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
+switching), `weather` (`--weather clear|rain|storm|snow|fog|cycle` plus live `Tab` / Inspector
+sliders for `weather`, `preset`, `weather cycle`, `rain`, `snow`, `wind`, `wind dir`, `overcast`,
+`haze`, `lightning`, and the derived `moisture` readout), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
 `key jitter`, `stair rules`, `queue freeze`). Run `flythrough --keys` to see the complete live tree.
 
 The HUD's entities row reads `entities <n>/512 parts <m>/2048 over <k> pool <used>/<total> KB`
@@ -145,10 +148,23 @@ know your active mode (ADR-0140):
   drag cards onto slots, swap slots, or drag outside to clear without entering world placement.
 
 In `svet-editor`, the same 9-slot visual thumbnail belt is driven over `svet-inspect` (`belt`,
-`belt\tassign\t<1..9>\t<item|none>`, `belt\tselect\t<1..9|off>`, `belt\tpick`): drag `.vox` or
-asset rows from the `Project` dock onto Cyan belt slots without entering viewport focus, click a
-slot to arm Amber `PLACING` with contextual controls above the belt, and quick-click `MMB`
-(`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without interrupting hold-`MMB` pan.
+`belt\tassign\t<1..9>\t<item|none>`, `belt\tselect\t<1..9|off>`, `belt\tpick`) and toggled live via
+`View -> Creative belt` (synced with the host's `show belt` entry, defaulting hidden on
+`--source specimens`): drag `.vox` or asset rows from the `Project` dock onto Cyan belt slots
+without entering viewport focus, click a slot to arm Amber `PLACING` with contextual controls above
+the belt, and quick-click `MMB` (`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without
+interrupting hold-`MMB` pan.
+
+### Specimens studio (`--source specimens`) and `Tab::Specimens`
+
+`--source specimens` (`--shot stage|trees|conifers|palms|all`, defaulting to the isolated single-specimen
+`stage` plinth with zero distant gallery shadows and `show belt` hidden) opens the flora studio built
+from `apps/flora` (ADR-0141). Launching `svet-editor --source specimens` auto-focuses `Tab::Specimens`.
+Over `svet-inspect`, `specimen\tlist` enumerates every registered catalog preset, `specimen\tload\t<id>`
+frames the active plinth and emits typed `knob` and `stat` rows, `specimen\tset\t<key>\t<val>` regrows
+and restamps via `WorldWriter`, `specimen\treset` restores defaults, and
+`specimen\tlayout\t<single|lifecycle|gallery>` switches between the isolated stage, a 7-stage lifecycle
+comparison row (`Sapling` through `Uprooted`), and the full multi-plinth showcase gallery.
 
 - **Entity ghost:** a lit live entity at the crosshair's first hit within 30 m (at least 3 m or
   1.5x longest extent), facing the camera and turned by `R`. Ground bodies drop to the floor;
@@ -210,7 +226,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Run | Help/key/library queries, seed, output size, frame cap, pacing, stills, offline takes, streaming budgets, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--pace`, `--dig-at`, `--sync-ms`, `--workers`, `--mirror-pack`, `--residency`, `--still`, `--still-at`, `--still-dir`, `--settled-start`, `--settle-far`, `--take`, `--profiler-dump` |
 | Session | Headless mode, adapter pick, HUD, save/replay logs, logic host, camera paths, reports, tester mode, gamepad | `--headless`, `--adapter`, `--hud`, `--save`, `--replay`, `--logic`, `--path`, `--path-mode`, `--report`, `--tester`, `--pad` |
 | World | Scene source, bounded level/room, named shots/poses, walk/glide start, vault and castle | `--source`, `--level`, `--room`, `--shot`, `--pose`, `--walk`, `--glide`, `--vault`, `--castle`, `--castle-shot` |
-| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, aerial haze, mist, water reflections, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--aerial`, `--mist`, `--water-reflection`, `--entity-sun-shadow` |
+| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, aerial haze, mist, water reflections, volumetric clouds, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--aerial`, `--mist`, `--water-reflection`, `--clouds`, `--entity-sun-shadow` |
 | Look | Look preset, debug views, cutaway, internal scale, upscaler, jitter and voxel colour layers | `--look`, `--far-normal`, `--view`, `--translucent-layers`, `--cutaway`, `--internal-scale`, `--upscaler`, `--sharpen`, `--jitter-phases`, `--color-speckle`, `--color-drift`, `--color-ramp`, `--color-grain` |
 | Lighting | Headlamp, probe bounce, spatial filter, dynamic lights, placed entities/wander and exposure | `--lamp`, `--lamp-bounce`, `--filter`, `--light-floor`, `--lights`, `--entities`, `--entities-walk`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll mode and pre-roll drain | `--bake-slice`, `--bake-thread`, `--pre-roll`, `--pre-roll-drain` |

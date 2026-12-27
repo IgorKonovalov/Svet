@@ -889,3 +889,89 @@ Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame 
   - `Rich`: `607,494,548 B` (`main`) -> `613,786,004 B` (`plan-0184`), **`+6,291,456 B` (`+6.00 MiB` exact)**
     (`40.9 %` of `1.5 GB` misc VRAM ceiling).
 - `SAMPLED_TEXTURES_NEEDED` (`21`) and `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0` limit raises).
+
+## `5 cm` Notre-Dame *La Forêt*, lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
+
+Settled `r_full = 32` readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, NVIDIA GeForce RTX 3080
+Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+
+- **Near mirror VRAM (`<= 3.0 GB`):** settled **`391.2–435.0 MB` (`0.39–0.44 GB`, met)** across
+  `forest` (`435.0 MB`, `831,196` full bricks), `fleche` (`429.5–429.8 MB`, `788,969` full bricks)
+  and `skyline` (`391.2–391.3 MB`, `531,562` full bricks; mirror pressure `0.603`).
+- **Far-field clipmap VRAM (`<= 0.72 GB`):** reserved **`0.655 GB`** (`<= 0.72 GB`, met) across
+  `L1..L3` including watertight analytical lead roof and `96 m` spire preservation.
+- **World ladder RAM & diagnostic `r_full = 18` RSS:** `World` resident ladder across `137,065`
+  full chunks at `r_full = 32` reads **`1.13–1.16 GB`** (with full-ball `BakeQueue` settled RSS
+  capping at `r_full = 32` owned by [Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md)).
+  Phase 6 diagnostic runs at `r_full = 18, r_lod = 24` measured `133.2–214.8 MB` mirror live,
+  `231.5–268.9 MiB` `World` ladder RAM, and **`2.08–2.89 GB <= 4.0 GB`** settled process peak RSS
+  (`pool_full == 0`, `refused == 0`, `in_view waiting == 0`).
+
+## Volumetric clouds, 3D noise and Beer Shadow Map ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), 2026-12-27)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
+`frame targets` comparing `--clouds off` against active defaults (`49ae2a1d8`, Plan 0187 Phase 5;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+- **`CloudQuality::Off` (or `set_clouds(None)` / caves):** `595,999,124 B` Floor / `613,786,004 B`
+  Rich -> **`+0 B` exact** (lazy 3D noise and cloud targets unallocated; matches pre-0187 `frame targets`
+  byte-for-byte).
+- **Active clouds (`Floor` `Medium` and `Rich` `High` at `1920x1080` from `960x540`, quarter-res `480x270`):**
+  - `Floor`: `595,999,124 B` -> `614,694,108 B`, **`+18,694,984 B` (`+17.83 MiB` exact)** across
+    mipped `128^3` base + `32^3` detail `Rgba8Unorm` noise (`9.29 MiB`), `2 x 512^2 Rgba16Float`
+    BSM (`4.00 MiB`), `192 x 64 Rgba16Float` `cloud_sky` (`0.09 MiB`), and quarter-res `480 x 270`
+    colour/depth ping-pong targets (`4.45 MiB`), `41.0 %` of `1.5 GB` misc VRAM ceiling.
+  - `Rich`: `613,786,004 B` -> `632,480,988 B`, **`+18,694,984 B` (`+17.83 MiB` exact)**,
+    `42.2 %` of `1.5 GB` misc VRAM ceiling.
+- `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
+  `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
+
+## Shared `apps/flora` multi-habit tables and analytical far palms ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB, commit `bc7c5a8d3`, `--release`, `planted::reading::grown_library_build_and_ram` +
+`phase3_all_worlds_build_and_ram`, and `live/p5-rtx/` exclusive perf lock;
+[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+
+- **4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 30 MB` Plan 0199 bar, `<= 40 MB` Plans 0199–0200 track cap):**
+  - `outdoor` (`82` items across 12 species + 7 ecological `Habit`s): **`17.30 MB`** (`14,578,044 B` / `13.90 MB` prefabs + `3,558,768 B` / `3.39 MB` far copies; `-1.45 MB` vs Plan 0194's `18.75 MB` while adding all 7 habits).
+  - `mountains`: **`2.06 MB`**; `ruins`: **`0.11 MB`**; `atoll` (with analytical `L1..L3` coconut-palm `FarCopy` prefabs + multi-plate corals): **`1.06 MB`**.
+  - **Combined total: `20.52 MB`** (**met** `<= 30 MB`, leaving **`19.48 MB`** inside the `40 MB` track cap for [Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)).
+- **Settled RTX 3080 Floor 1080p VRAM (`live/p5-rtx/`):** `outdoor 08:00` `mirror` live **`366.24 MB`**,
+  `far levels` live **`232 MiB`** (`<= 0.72 GB`), `frame targets` **`573.12 MB`** (`+0 B`); `beach
+  shore 12:00` `mirror` live **`194.53 MB`**, `far levels` live **`160 MiB`** (`-6 MiB` vs Plan
+  0183's `166 MiB`), `frame targets` **`596.00 MB`** (`+0 B`); `specimens` isolated stage `mirror`
+  live **`33.12 MB`**, `far levels` live **`93 MiB`**.
+
+## Cosmetic weather `FallMap` ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), 2026-12-27)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
+`frame targets` comparing `--weather off` / `--weather clear` against `--weather storm` / `--weather snow`
+(`fd8dbfd65`, Plan 0036 Phase 5; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+
+- **Clear weather (`WeatherState::default()`) or `WeatherQuality::Off`:** `614,694,108 B` Floor /
+  `632,480,988 B` Rich -> **`+0 B` exact** (`1 x 1` sentinel placeholder; matches `plan-0187`
+  `frame targets` byte-for-byte).
+- **Active weather (`Floor` `Medium` and `Rich` `High` storm or snow):**
+  - `Floor`: `614,694,108 B` -> `631,995,612 B`, **`+17,301,504 B` (`+16.50 MiB` exact)** across
+    double-buffered `2 x 1024 x 1024 Rg32Float` `FallMap` (`16.00 MiB`) + portable `512 KiB`
+    `fall_map_close` scratch buffer + `+0 B` `precip.wgsl` particle/vertex buffers (`42.1 %` of
+    `1.5 GB` misc VRAM ceiling).
+  - `Rich`: `632,480,988 B` -> `649,782,492 B`, **`+17,301,504 B` (`+16.50 MiB` exact)**,
+    `43.3 %` of `1.5 GB` misc VRAM ceiling.
+- `SAMPLED_TEXTURES_NEEDED` raised `23 -> 24 <= 24` (`world_layout` slot `23` `FallMap`);
+  `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
+
+## Combined `apps/flora` undergrowth, boulders, driftwood & fungal tables ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB, commit `43e718cdb`, `--release`, `live/p5-cpu-readings.log`, `live/p5-rtx/`,
+`live/p5-rtx-sizes/`, `perf-lock.sh exclusive`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+
+- **Combined 4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 40 MB` track cap):**
+  - `outdoor` (`108` items across 12 tree species + 7 `Habit`s + 4-tier undergrowth + boulders + woodland/glowing fungi + crooked buttressed `25–40 m` giant mushrooms + bracket snags/logs): **`18.63 MB`** (`15,700,120 B` / `14.97 MB` prefabs + `3,833,372 B` / `3.66 MB` far copies; `+1.33 MB` over Plan 0199).
+  - `mountains` (`31` items: conifers + alpine cushions + damped-bedding talus scree + glacial-lake shore boulders & bleached driftwood): **`2.08 MB`**.
+  - `ruins` (`35` items: canyon flora + boulders + driftwood + fern pockets): **`0.12 MB`**.
+  - `atoll` (palms + littoral scrub + corals + shore boulders & bleached driftwood): **`1.07 MB`**.
+  - **Combined total: `21.89 MB`** (**met** `<= 40 MB`, leaving **`18.11 MB`** headroom).
+- **Settled RTX 3080 1080p VRAM (`live/p5-rtx/` & `live/p5-rtx-sizes/`):** `outdoor 08:00` (`sizes`) `mirror` **`349.4 MB`**, `far levels` **`230 MiB`**; `outdoor 08:00` (`biomes`) `mirror` **`375.4 MB`**, `far levels` **`573 MiB`** (`<= 0.72 GB`); `FungalGrove 00:00` `mirror` **`388.9 MB`**, `far levels` **`573 MiB`**; `mountains lake` `mirror` **`225.8 MB`**, `far levels` **`494 MiB`**; `ruins lake` `mirror` **`254.9 MB`**, `far levels` **`258 MiB`**; `beach shore` `mirror` **`185.6 MB`**, `far levels` **`160 MiB`**.

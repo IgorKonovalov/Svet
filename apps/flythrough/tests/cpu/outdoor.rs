@@ -296,16 +296,14 @@ fn no_tree_stands_at_the_mouth() {
         'scan: for z in 0..size[2] {
             for y in 0..size[1] {
                 for x in 0..size[0] {
-                    if let Some(m) = t.local([x, y, z])
-                        && (is_bark(m) || is_leaf(m))
-                    {
+                    if t.local([x, y, z]).is_some_and(|m| m != AIR) {
                         found = true;
                         break 'scan;
                     }
                 }
             }
         }
-        assert!(found, "placement at {:?} has bark or leaf", t.axis);
+        assert!(found, "placement at {:?} has written voxels", t.axis);
         non_empty += 1;
     }
     assert_eq!(non_empty, 16);

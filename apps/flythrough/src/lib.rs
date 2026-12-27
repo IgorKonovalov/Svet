@@ -31,7 +31,7 @@ pub mod inspect;
 pub mod lights;
 mod look;
 pub mod materials;
-mod mountains;
+pub mod mountains;
 pub mod night;
 pub mod notre_dame;
 pub mod outdoor;
@@ -49,6 +49,7 @@ pub mod settings_file;
 pub mod setup;
 pub mod shaders;
 pub mod showcase;
+pub mod specimens;
 mod streaming;
 pub mod structures;
 #[cfg(any(test, feature = "test-support"))]

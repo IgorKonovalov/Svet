@@ -12,6 +12,8 @@ mod profiler;
 mod profiler_replay;
 #[path = "cpu/source.rs"]
 mod source;
+#[path = "cpu/specimens.rs"]
+mod specimens;
 #[path = "cpu/timing_hud.rs"]
 mod timing_hud;
 

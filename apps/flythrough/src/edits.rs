@@ -199,6 +199,9 @@ pub(crate) struct Net {
     /// Shared rigid-body dynamics world driven by `server` and read by `Run` for `EntityMirror`
     /// rendering (ADR-0127).
     pub(crate) bodies: Arc<Mutex<svet_physics::BodyWorld>>,
+    /// Sidecar paged-prop store retaining sleeping `Prop`s across `Tier::Full` chunk leave/enter
+    /// transitions (ADR-0137).
+    pub(crate) paged_props: svet_physics::PagedProps,
     /// Lazily registered interactive prop prefabs (`(spec, prefab_id)`) cycled by `KeyP` so
     /// sessions that drop no props append zero material rows to `LogFile::materials`.
     pub(crate) prop_prefabs:
@@ -233,6 +236,10 @@ impl Net {
             server,
             client,
             bodies,
+            paged_props: svet_physics::PagedProps::new(svet_world::persist::PersistConfig {
+                world_key: seed,
+                ..svet_world::persist::PersistConfig::default()
+            }),
             prop_prefabs: None,
             stop_printed: false,
         };

@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 pub mod drape;
 pub mod far;
 
-pub use drape::{ColumnReader, Cut, DRAPE_WINDOW, Drape, FillColumn, Laid};
+pub use drape::{ColumnReader, Cut, DRAPE_WINDOW, Drape, DrapeProfile, FillColumn, Laid};
 pub use far::FarCopy;
 
 use crate::brick::Brick;
@@ -76,8 +76,12 @@ pub struct Item {
     pub rest: bool,
     /// The item's footing: the columns whose lowest voxel lies under `anchor[2] + depth` are
     /// filled from the ground up to under it ([`drape::fill`]), so no trunk's foot hangs over
-    /// a slope; the branches over it are left alone.
+    /// a slope; the branches over it are left alone. When combined with [`Item::rest`], bounds
+    /// resting support strictly to basal contact columns under `anchor[2] + depth`.
     pub footing: Option<u8>,
+    /// Optional allow-list of basal materials (e.g. bark/wood/stone) permitted to extrude
+    /// downward fill columns; when `Some`, overhanging foliage/needle columns are never extruded.
+    fill_materials: Option<Arc<[MaterialId]>>,
     /// Row remaps a plant may wear: remap `k` (1 to the count) replaces each pair's first
     /// material with its second wherever the plant writes it, near and far; remap 0 is the
     /// item as built. A [`Scattered`] plant's pick hash chooses one ([`Plant::remap`]).
@@ -112,6 +116,7 @@ impl Item {
             drape: None,
             rest: false,
             footing: None,
+            fill_materials: None,
             remaps: Vec::new(),
             far: Default::default(),
             fill: OnceLock::new(),
@@ -169,6 +174,7 @@ impl Item {
     pub fn resting(mut self) -> Self {
         self.rest = true;
         self.fill = OnceLock::new();
+        self.fill_far = OnceLock::new();
         self
     }
 
@@ -178,6 +184,21 @@ impl Item {
         self.fill = OnceLock::new();
         self.fill_far = OnceLock::new();
         self
+    }
+
+    /// Restricts downward resting/footing column extrusion strictly to columns whose lowest
+    /// written voxel holds one of `materials` (e.g. basal bark/wood/stone, never foliage).
+    pub fn with_fill_materials(mut self, materials: impl Into<Vec<MaterialId>>) -> Self {
+        let v: Vec<MaterialId> = materials.into();
+        self.fill_materials = (!v.is_empty()).then(|| v.into());
+        self.fill = OnceLock::new();
+        self.fill_far = OnceLock::new();
+        self
+    }
+
+    /// Optional allow-list of basal materials permitted for resting/footing column extrusion.
+    pub fn fill_materials(&self) -> Option<&[MaterialId]> {
+        self.fill_materials.as_deref()
     }
 
     /// This item with `remaps` its plants may wear ([`Item::remaps`]).
@@ -203,21 +224,21 @@ impl Item {
     }
 
     /// The columns filled under the item in its prefab's frame: every column under a resting
-    /// item, the footing's under an item with one, none otherwise.
+    /// item (bounded by `footing` when set), the footing's under an item with one, none otherwise.
     pub fn fill_columns(&self) -> Option<&[FillColumn]> {
         let limit = self.fill_limit(self.anchor[2])?;
-        Some(
-            self.fill
-                .get_or_init(|| drape::fill_columns(&self.prefab, limit).into()),
-        )
+        Some(self.fill.get_or_init(|| {
+            drape::fill_columns_filtered(&self.prefab, limit, self.fill_materials.as_deref()).into()
+        }))
     }
 
     /// The local z a filled column's lowest voxel lies under, for an anchor at local z `a`:
-    /// none without a rest or a footing.
+    /// none without a rest or a footing. When both `rest` and `footing` are set, the footing
+    /// depth bounds resting support to basal ground-contact columns.
     fn fill_limit(&self, a: i32) -> Option<i32> {
         match (self.rest, self.footing) {
-            (true, _) => Some(i32::MAX),
-            (false, Some(d)) => Some(a + i32::from(d)),
+            (true, Some(d)) | (false, Some(d)) => Some(a + i32::from(d)),
+            (true, None) => Some(i32::MAX),
             (false, None) => None,
         }
     }
@@ -229,7 +250,7 @@ impl Item {
         let c = self.far[0].as_ref()?;
         Some(self.fill_far.get_or_init(|| {
             let limit = c.origin[2].div_euclid(2) + (i32::from(d) + 1) / 2;
-            drape::fill_columns(&c.cells, limit).into()
+            drape::fill_columns_filtered(&c.cells, limit, self.fill_materials.as_deref()).into()
         }))
     }
 
@@ -620,7 +641,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
                     let a = rotate_local(plant.rot, item.prefab.size(), item.anchor);
                     let turned = p.materialize();
                     let limit = item.fill_limit(a[2]).unwrap_or(i32::MAX);
-                    let own = drape::fill_columns(&turned, limit);
+                    let own = drape::fill_columns_filtered(&turned, limit, item.fill_materials());
                     let view = Turned::new(Arc::new(turned), Rot::IDENTITY);
                     drape::fill(&own, &view, plo, [lo, hi], reader, &is_ground, &mut writes);
                 }

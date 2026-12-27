@@ -7,6 +7,14 @@
 //! `capsule_axis_max`. Both hold for points within the shape's voxel bounds; `contains` on a
 //! point far outside them is not covered. [`Shape::check`] enforces the range.
 
+pub mod frond;
+pub mod stone;
+pub mod vessel;
+
+pub use frond::{FrondSpec, frond};
+pub use stone::{StoneSpec, stone_boulder};
+pub use vessel::{VesselRing, VesselSpec, vessel};
+
 use crate::fixed::{Fixed3, center, first_center_at_or_above, last_center_at_or_below};
 
 /// A region of space in fixed point.

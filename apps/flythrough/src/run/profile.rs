@@ -25,6 +25,8 @@ const PROFILE_CYCLE_FIELDS: &[&str] = &[
     "bloom_strength",
     "aerial",
     "water_reflection",
+    "clouds",
+    "weather",
     "scale",
     "bake.slice",
     "bake.tiers",
@@ -53,6 +55,8 @@ impl Run {
         s.aerial = m.aerial;
         s.water_reflection = m.water_reflection;
         s.volumetrics = m.volumetrics;
+        s.clouds = m.clouds;
+        s.weather = m.weather;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
         s.fsr2.sharpness = m.upscaler.sharpen;
@@ -94,6 +98,8 @@ impl Run {
         (self.args.look.water_reflection, self.modes.water_reflection) =
             (to.water_reflection, to.water_reflection);
         (self.args.look.volumetrics, self.modes.volumetrics) = (to.volumetrics, to.volumetrics);
+        (self.args.look.clouds, self.modes.clouds) = (to.clouds, to.clouds);
+        (self.args.look.weather, self.modes.weather) = (to.weather, to.weather);
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;
@@ -254,6 +260,10 @@ impl Run {
         (self.args.look.aerial, self.modes.aerial) = (target.aerial, target.aerial);
         (self.args.look.water_reflection, self.modes.water_reflection) =
             (target.water_reflection, target.water_reflection);
+        (self.args.look.volumetrics, self.modes.volumetrics) =
+            (target.volumetrics, target.volumetrics);
+        (self.args.look.clouds, self.modes.clouds) = (target.clouds, target.clouds);
+        (self.args.look.weather, self.modes.weather) = (target.weather, target.weather);
         self.args.extra.lod_r_full =
             (target.lod.r_full != self.args.residency.r_full).then_some(target.lod.r_full);
     }
@@ -320,10 +330,12 @@ impl Run {
             let (missing_light, mark_colors) =
                 (self.args.bake.missing_light, self.args.extra.mark_colors);
             let (lighting, look, color) = (self.modes.lighting, self.modes.look, self.modes.color);
-            let (bloom, aerial, water_reflection) = (
+            let (bloom, aerial, water_reflection, clouds, weather) = (
                 self.modes.bloom,
                 self.modes.aerial,
                 self.modes.water_reflection,
+                self.modes.clouds,
+                self.modes.weather,
             );
             let (bake, bake_thread) = (target.bake, target.bake_thread);
             g.apply(|s| {
@@ -336,7 +348,8 @@ impl Run {
                     (light_cap, probe_spacing, missing_light);
                 (s.bake, s.bake_thread, s.mark_colors) = (bake, bake_thread, mark_colors);
                 bloom.write_into(s);
-                (s.aerial, s.water_reflection) = (aerial, water_reflection);
+                (s.aerial, s.water_reflection, s.clouds, s.weather) =
+                    (aerial, water_reflection, clouds, weather);
             });
         }
     }

@@ -241,6 +241,34 @@ material wood conifer heartwood
   strength 1150
   debris "wood conifer heartwood"
 
+# Fungal biome and woodland/giant mushroom rows (Plan 0200 Phases 3 & 5: earthy Vvardenfell
+# Telvanni / Ascadian Isles palettes and restrained underside bioluminescence).
+material mycelium
+  albedo 0.18 0.19 0.17
+  roughness 0.90
+material fungus cap violet
+  albedo 0.27 0.19 0.13
+  roughness 0.84
+material fungus cap red
+  albedo 0.38 0.22 0.13
+  roughness 0.82
+material fungus gill
+  albedo 0.46 0.35 0.21
+  roughness 0.85
+material fungus stalk
+  albedo 0.48 0.43 0.34
+  roughness 0.88
+material fungus bracket
+  albedo 0.22 0.24 0.19
+  roughness 0.86
+material fungus coral
+  albedo 0.46 0.34 0.18
+  roughness 0.80
+material fungus glow
+  albedo 0.42 0.56 0.46
+  roughness 0.45
+  emission 1.22 1.95 1.30
+
 # The cave ore's other two kinds (--ore-kinds three, the default): a vein takes one of dim,
 # ore and beacon. Appended after the cave scene's rows (after the castle's under --castle);
 # `--emissive-ore off` clears all three, the ore pulse scales all three.

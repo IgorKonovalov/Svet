@@ -108,7 +108,14 @@ impl GpuWorld {
             (x[1] - c[1] * 64) / COLUMN_CELL,
         ];
         let z_range = min[2]..min[2] + size[2].max(1);
-        self.columns.cell_top(c, local, z_range)
+        let near_top = self.columns.cell_top(c, local, z_range);
+        if far_levels > 0 {
+            let far_top = self.far.as_ref().map_or(COLUMN_NONE, |f| {
+                f.level_cell_top(x, far_levels, far::clip_edge(&self.cfg))
+            });
+            return near_top.max(far_top);
+        }
+        near_top
     }
 
     /// Precomputes `composite.wgsl`'s 16-tap `open_cam` fraction for `eye` once per view on

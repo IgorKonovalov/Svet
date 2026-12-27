@@ -403,6 +403,18 @@ pub struct LookArgs {
     pub(crate) volumetrics: svet_render::VolumetricQuality,
     /// Whether `--volumetrics` was explicitly given on the command line (shown in start notice).
     pub(crate) volumetrics_given: bool,
+    /// `--clouds`: volumetric cloud quality tier (`RenderSettings::clouds`, ADR-0030), the
+    /// profile's by default.
+    pub(crate) clouds: svet_render::CloudQuality,
+    /// Whether `--clouds` was explicitly given on the command line (shown in start notice).
+    pub(crate) clouds_given: bool,
+    /// `--weather`: cosmetic weather quality tier (`RenderSettings::weather`, ADR-0031), the
+    /// profile's by default.
+    pub(crate) weather: svet_render::WeatherQuality,
+    /// `--weather clear|rain|storm|snow|fog|cycle`: starting weather preset.
+    pub(crate) weather_preset: crate::hud::weather::WeatherPreset,
+    /// Whether `--weather` was explicitly given on the command line (shown in start notice).
+    pub(crate) weather_given: bool,
 }
 
 /// The light store's and the live queue's flags.
@@ -613,6 +625,8 @@ pub struct Args {
     pub(crate) mountain_shot: &'static str,
     /// `--shot NAME` under `--source notre-dame`: the Notre-Dame shot (`notre_dame::SHOT_NAMES`).
     pub(crate) notre_dame_shot: &'static str,
+    /// `--shot NAME` under `--source specimens`: the specimens studio shot (`flora::SHOT_NAMES`).
+    pub(crate) specimens_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,
@@ -942,6 +956,7 @@ impl Args {
         m.media = self.media();
         self.color_modes(&mut m);
         m.vines = self.mode.is_outdoor() && self.outdoor.vines;
+        m.show_belt = !self.mode.is_specimens();
         m.light_cap = self.light_cap;
         // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and
         // stair rules flip two of them).

@@ -52,12 +52,14 @@ pub mod crowns;
 mod detail;
 pub mod envelopes;
 mod pine;
+pub mod scaffold;
 pub mod sparse;
 
 pub use conifer::{ConiferSettings, PineScaffoldSettings};
-pub use crowns::{Cluster, CrownStamp, Crowns, Tips};
+pub use crowns::{Cluster, CrownStamp, Crowns, PlateClusters, Tips};
 pub use detail::{NeedlePads, PineTufts, WoodDetail};
 pub use envelopes::{Revolved, Shell, Union};
+pub use scaffold::ScaffoldSettings;
 pub use sparse::SparseBricks;
 
 #[cfg(test)]
@@ -701,6 +703,9 @@ fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
         Tips::Tufts(tufts) => {
             stamp_pine_tufts(skel, &kids, *tufts, &mut out.pads);
         }
+        Tips::Plates(plates) => {
+            crowns::stamp_plate_clusters(skel, &kids, *plates, &mut out.pads);
+        }
     }
     out
 }
@@ -797,7 +802,7 @@ fn raster_writes(
 
     let collars_on = detail.collar_flare_q8 > 0 && detail.collar_span > 0;
     let has_rings = detail.has_rings();
-    let kids = if detail.open_ends {
+    let kids = if detail.open_ends || detail.open_tip_ends {
         skel.children()
     } else {
         Vec::new()
@@ -821,7 +826,7 @@ fn raster_writes(
         let dd = dot(d, d);
         let edge_trunk = !is_trunk.is_empty() && is_trunk[i];
         let clip_start = detail.open_ends && dd > 0 && parent.parent.is_none();
-        let clip_end = detail.open_ends && dd > 0 && kids[i] == 0;
+        let clip_end = (detail.open_ends || detail.open_tip_ends) && dd > 0 && kids[i] == 0;
 
         let collar = if collars_on {
             let dp = match parent.parent {

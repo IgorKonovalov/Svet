@@ -732,9 +732,10 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
     )));
     run.tick_server();
 
-    // Spawn a prop via `DigLogic` so `step_bodies` emits `op 0 stepped` during demolish.
+    // Spawn a prop via `DigLogic` (away from the `y = 8` terrain dig line so unified
+    // body-vs-world raycasting targets the floor) so `step_bodies` emits `op 0 stepped` during demolish.
     run.send(DigInput::DropProp {
-        origin: f([12, 12, 16]),
+        origin: f([12, 48, 16]),
         dir: [0, 0, -FIXED_ONE],
         prefab: prop_id,
         rot_q30: svet_physics::QUAT_Q30_IDENTITY,

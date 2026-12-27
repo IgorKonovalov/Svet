@@ -67,9 +67,15 @@ pub const DRY_GRASS: MaterialId = 32;
 /// The open ground's flowers, one column in 64 each in a glade ([`crate::trees::biomes`]).
 pub const FLOWER_YELLOW: MaterialId = 33;
 pub const FLOWER_VIOLET: MaterialId = 34;
-/// The region kinds' ground material ids (`NEEDLES..=FLOWER_VIOLET`).
-pub const GROUND_MATERIALS: [MaterialId; 5] =
-    [NEEDLES, MOSS, DRY_GRASS, FLOWER_YELLOW, FLOWER_VIOLET];
+/// The region kinds' ground material ids (`NEEDLES..=FLOWER_VIOLET` plus `MYCELIUM`).
+pub const GROUND_MATERIALS: [MaterialId; 6] = [
+    NEEDLES,
+    MOSS,
+    DRY_GRASS,
+    FLOWER_YELLOW,
+    FLOWER_VIOLET,
+    MYCELIUM,
+];
 /// Whether `m` is one of [`GROUND_MATERIALS`].
 pub fn is_ground(m: MaterialId) -> bool {
     GROUND_MATERIALS.contains(&m)
@@ -89,6 +95,16 @@ pub const SAPWOOD: MaterialId = 56;
 pub const HEARTWOOD: MaterialId = 57;
 pub const CONIFER_SAPWOOD: MaterialId = 58;
 pub const CONIFER_HEARTWOOD: MaterialId = 59;
+/// Fungal biome and woodland/giant mushroom rows (Plan 0200 Phase 3), appended after
+/// [`CONIFER_HEARTWOOD`] so every earlier outdoor id keeps its meaning.
+pub const MYCELIUM: MaterialId = 60;
+pub const FUNGUS_CAP_VIOLET: MaterialId = 61;
+pub const FUNGUS_CAP_RED: MaterialId = 62;
+pub const FUNGUS_GILL: MaterialId = 63;
+pub const FUNGUS_STALK: MaterialId = 64;
+pub const FUNGUS_BRACKET: MaterialId = 65;
+pub const FUNGUS_CORAL: MaterialId = 66;
+pub const FUNGUS_GLOW: MaterialId = 67;
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
 pub const SPECIES_LEAVES: [[MaterialId; 3]; 12] = [
     TALL_BROAD_LEAVES,
@@ -113,6 +129,62 @@ pub const ALL_LEAF_ROWS: [MaterialId; 39] = [
 /// Whether `m` is one of [`ALL_LEAF_ROWS`].
 pub fn is_leaf(m: MaterialId) -> bool {
     ALL_LEAF_ROWS.contains(&m)
+}
+
+/// Shared [`flora::FloraPalette`] wired to `outdoor`'s canonical material row ids.
+pub fn flora_palette() -> flora::FloraPalette {
+    flora::FloraPalette {
+        plinth_stone: ROCK,
+        label_ink: BARK_PALE,
+        studio_ground: GRASS,
+        bark: BARK,
+        bark_dark: BARK_DARK,
+        bark_pale: BARK_PALE,
+        bark_gray: BARK_GRAY,
+        bark_red: BARK_RED,
+        sapwood: SAPWOOD,
+        heartwood: HEARTWOOD,
+        conifer_sapwood: CONIFER_SAPWOOD,
+        conifer_heartwood: CONIFER_HEARTWOOD,
+        oak_leaves: OAK_LEAVES,
+        beech_leaves: TALL_BROAD_LEAVES,
+        birch_leaves: BIRCH_LEAVES,
+        willow_leaves: WILLOW_LEAVES,
+        columnar_leaves: COLUMNAR_LEAVES,
+        giant_broad_leaves: GIANT_BROAD_LEAVES,
+        spruce_leaves: TALL_CONIFER_LEAVES,
+        blue_spruce_leaves: BLUE_SPRUCE_LEAVES,
+        pine_leaves: PINE_LEAVES,
+        slim_pine_leaves: SLIM_PINE_LEAVES,
+        scrub_pine_leaves: SCRUB_PINE_LEAVES,
+        giant_conifer_leaves: GIANT_CONIFER_LEAVES,
+        palm_bark: BARK,
+        frond_sun: OAK_LEAVES[1],
+        frond_shade: OAK_LEAVES[2],
+        dry_frond: DRY_GRASS,
+        coastal_scrub: OAK_LEAVES[0],
+        limestone: ROCK,
+        coral: [DRY_GRASS, BARK_RED, BARK_PALE, OAK_LEAVES[0], SAPWOOD],
+        fern_stem: BARK_DARK,
+        fern_frond: TALL_BROAD_LEAVES[1],
+        tussock_blade: DRY_GRASS,
+        tussock_plume: FLOWER_YELLOW,
+        cushion_foliage: MOSS,
+        cushion_bloom: FLOWER_VIOLET,
+        stone_primary: ROCK,
+        stone_band: crate::logic::RUBBLE,
+        moss: MOSS,
+        driftwood_outer: BARK_PALE,
+        driftwood_inner: SAPWOOD,
+        fungus_cap_red: FUNGUS_CAP_RED,
+        fungus_cap_violet: FUNGUS_CAP_VIOLET,
+        fungus_gill: FUNGUS_GILL,
+        fungus_stalk: FUNGUS_STALK,
+        fungus_bracket: FUNGUS_BRACKET,
+        fungus_coral: FUNGUS_CORAL,
+        fungus_cup: FUNGUS_CORAL,
+        fungus_glow: FUNGUS_GLOW,
+    }
 }
 /// Soil voxels under the grass.
 pub const SOIL_DEPTH: i32 = 8;

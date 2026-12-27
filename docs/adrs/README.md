@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0144.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0145.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -48,8 +48,8 @@ the status.
 | [0027](0027-the-sun-shadow-is-one-per-pixel-ray-in-the-light-pass.md) | The sun's shadow is one per-pixel ray in the light pass, a dedicated directional sample beside the emissive one | accepted (Plan 0032), Outcome 2026-11-17: absent is sky, the sky ray at rest replaced by ADR-0070 |
 | [0028](0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) | The far field is a clipmap of coarse chunk levels that the source generates directly, with edits folded in from full detail | accepted 2026-12-11 (Plan 0033), render clauses under 0095, Outcome |
 | [0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) | Liquid surfaces use analytic metric waves, Fresnel reflection, Snell refraction, Beer-Lambert absorption and 4-corner chunk tints | accepted 2026-12-21 (Plan 0034), Outcome |
-| [0030](0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md) | Volumetric clouds use a quarter-res temporal cumulus shell, analytic cirrus, a Beer Shadow Map and a `cloud_sky` hemisphere LUT | proposed (redrafted 2026-12-24, Plan 0187) |
-| [0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) | Weather is cosmetic client state stepped by the game's ticks, and rain, snow, wetness and snow cover are rendered against a fall map traced through the mirror, never written as voxels | proposed (Plan 0036; redrafted 2026-12-21) |
+| [0030](0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md) | Volumetric clouds use a quarter-res temporal cumulus shell, analytic cirrus, a Beer Shadow Map and a `cloud_sky` hemisphere LUT | accepted 2026-12-27 (Plan 0187), Outcome |
+| [0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) | Weather is cosmetic client state stepped by the game's ticks, and rain, snow, wetness and snow cover are rendered against a fall map traced through the mirror, never written as voxels | accepted 2026-12-27 (Plan 0036), Outcome |
 | [0032](0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md) | Night sky draws flux-conserving stars, Milky Way, phased moon and sky bodies analytically with sky-LUT airglow and night tint | accepted 2026-12-21 (Plan 0037), Outcome |
 | [0033](0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md) | Exposure adapts like an eye: fast toward bright, slow toward dark in two stages, metered and stepped on the GPU, applied as pre-exposure | accepted, Outcome (Plan 0040), amended 2026-12-04 (partial compensation) |
 | [0034](0034-fsr-2-ported-to-wgsl-as-the-default-upscaler-candidate.md) | AMD FSR 2.2.1 ported to WGSL is the upscaler's default candidate; our own upscaler stays opt-in | accepted, Outcome (Plans 0041, 0055, 0061): at 1.5 the default; its opt-in clause superseded by ADR-0086 |
@@ -155,13 +155,14 @@ the status.
 | [0134](0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md) | Moving storm fronts, 5-stage forked lightning, subterranean weather zones and procedural storm audio | proposed (Plan 0182) |
 | [0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) | Rigid bodies take fixed-point sub-box Archimedes buoyancy and drag in svet-physics and drive a lazy toroidal GPU shallow-water heightfield | accepted 2026-12-27 (Plan 0184), Outcome |
 | [0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) | Discrete GPU frame budget without an iGPU gate, and Portable as a data preset | accepted 2026-12-25 (Plan 0190); amends ADR-0122 |
-| [0137](0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md) | Off-grid body carving uses wire op 13 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files | proposed (Plans 0195, 0196) |
+| [0137](0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md) | Off-grid body carving uses wire op 13 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files | accepted 2026-12-27 (Plan 0195; Tier 3 GPU rendering in Plan 0196), Outcome |
 | [0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md) | Tier 3 micro-rubble steps a sleeping GPU LRU ring against mirror bitmasks and draws instanced 3D boxes post-FSR 2 | proposed (Plan 0196) |
-| [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | proposed (Plan 0197) |
+| [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | accepted 2026-12-27 (Plan 0197), Outcome |
 | [0140](0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md) | Unified nine-slot creative belt, pointer-driven asset palette and pixel-card free-fly chrome | accepted 2026-12-27 (Plan 0198) |
-| [0141](0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md) | Procedural flora and rock recipes live in `apps/flora` with habit transforms and a protocol-driven `Specimens` inspector | proposed (Plans 0199, 0200) |
+| [0141](0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md) | Procedural flora and rock recipes live in `apps/flora` with habit transforms and a protocol-driven `Specimens` inspector | accepted 2026-12-27 (Plan 0199; extensions in Plan 0200), Outcome |
 | [0142](0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md) | Five-level 3D far clipmap and a 4-20 km toroidal 2.5D heightfield skirt | proposed (Plans 0201, 0202) |
 | [0143](0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md) | Bounded-time ring-bucketed mirror sync, distance-evicting worker image pool and active-ring bake store | proposed (Plan 0204) |
+| [0144](0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md) | Constitutive material mechanics, directed tributary load paths and dead-weight masonry crushing | proposed (Plan 0205) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

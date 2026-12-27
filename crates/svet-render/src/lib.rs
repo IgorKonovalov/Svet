@@ -17,10 +17,12 @@
 
 pub mod bake;
 mod camera;
+mod clouds;
 mod color;
 mod device;
 pub mod entities;
 pub mod exposure;
+mod fall_map;
 mod far_mesh;
 mod font8x8;
 mod frame;
@@ -36,6 +38,7 @@ mod light;
 pub mod loading;
 mod media;
 mod night;
+mod precip;
 mod present;
 mod probes;
 mod readback;
@@ -44,6 +47,7 @@ pub mod sky;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod threads;
+mod weather;
 
 /// Readings: the readbacks of a texture or buffer, the march's step histogram and timer, the
 /// bake queue step's stages and regimes, and the light summaries a getter returns. For tools
@@ -54,6 +58,10 @@ pub mod debug {
     pub use crate::bake::record::BRICK_CELL;
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
+    pub use crate::fall_map::{
+        FALL_CELL_M, FALL_MAP_BYTES, FALL_MAP_RES, FALL_SCRATCH_BYTES, FALL_SPAN_M, FALL_TILE_SIZE,
+        FALL_TILE_SPAN_M, FALL_TILES_EDGE, FallMapStats, quantize_fall_slant,
+    };
     pub use crate::frame::input_views;
     pub use crate::frame::readings::*;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data};
@@ -133,6 +141,7 @@ pub mod internals {
 
 pub use bake::{BakeError, BakeSettings};
 pub use camera::{Camera, View};
+pub use clouds::{CloudQuality, Clouds};
 pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
@@ -155,4 +164,7 @@ pub use night::{
 pub use present::Presenter;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;
+pub use weather::{
+    SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality, WeatherState,
+};
 pub use {glam, wgpu};

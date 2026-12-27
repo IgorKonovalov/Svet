@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use flythrough::cave::CaveSource;
-use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic, MAX_DETACH_CELLS};
+use flythrough::logic::{BENCH_CARVES, DigInput, DigLogic, MAX_DETACH_CELLS, MAX_PARTITION_CELLS};
 use flythrough::{LogicChoice, Mode as Replay, cave_materials, replay_file_with};
 use svet_net::{Client, Event, Logic, Server, mem_pair};
 use svet_world::*;
@@ -311,20 +311,31 @@ fn a_beach_dig_floods_at_sea_level_identically_natively_and_as_a_component() {
     }
 }
 
-/// An unsupported region larger than `MAX_DETACH_CELLS` emits `Op::Remove` (matching native
-/// `DigLogic`) through the Wasm component instead of spawning an oversized rigid body.
+/// An unsupported region between `MAX_DETACH_CELLS + 1` and `MAX_PARTITION_CELLS` partitions
+/// into bounded `Op::Detach` rigid sub-bodies (ADR-0139), while a mega-structure region above
+/// `MAX_PARTITION_CELLS` falls back to `Op::Remove`, identically across native and Wasm.
 #[test]
-fn the_component_falls_back_to_remove_for_an_oversized_unsupported_region() {
-    #[derive(Default)]
+fn the_component_partitions_oversized_region_and_falls_back_past_mega_cap() {
     struct OversizedHost {
+        n_cells: usize,
         ops: Vec<Op>,
     }
 
     impl svet_net::Host for OversizedHost {
         fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
             let res = match &op {
-                Op::Remove { .. } => OpResult::Remove(RemoveResult::default()),
-                Op::Detach { .. } => OpResult::Detach(DetachResult::default()),
+                Op::Remove { cells, .. } => {
+                    if cells.len() > svet_world::WorldLimits::DEFAULT.region_cells_max as usize {
+                        return Err(EditError::OutOfRange {
+                            what: svet_world::Field::RegionCells,
+                        });
+                    }
+                    OpResult::Remove(RemoveResult::default())
+                }
+                Op::Detach { .. } => OpResult::Detach(DetachResult {
+                    body_id: (self.ops.len() + 1) as u32,
+                    ..Default::default()
+                }),
                 _ => OpResult::Edit(EditResult {
                     changed_from: vec![(3, 1)],
                     touched: Vec::new(),
@@ -349,15 +360,14 @@ fn the_component_falls_back_to_remove_for_an_oversized_unsupported_region() {
         }
 
         fn unsupported(&self, _changed: &[CellCoord]) -> Vec<Region> {
-            let n = MAX_DETACH_CELLS + 1;
-            let cells = (0..n).map(|i| CellCoord([i as i32, 0, 1])).collect();
+            let n = self.n_cells;
+            let cells = (0..n)
+                .map(|i| CellCoord([(i % 8) as i32, ((i / 8) % 8) as i32, 1 + (i / 64) as i32]))
+                .collect();
             vec![Region {
                 cells,
                 counts: vec![(3, (n as u32) * 512)],
-                aabb: (
-                    VoxelCoord([0, 0, 8]),
-                    VoxelCoord([(n as i32) * 8 - 1, 7, 15]),
-                ),
+                aabb: (VoxelCoord([0, 0, 8]), VoxelCoord([63, 63, 15])),
             }]
         }
     }
@@ -372,8 +382,11 @@ fn the_component_falls_back_to_remove_for_an_oversized_unsupported_region() {
         bytes: dig.encode(),
     };
 
-    let run = |mut logic: Box<dyn Logic>| -> (Vec<Op>, Vec<String>) {
-        let mut host = OversizedHost::default();
+    let run = |n_cells: usize, mut logic: Box<dyn Logic>| -> (Vec<Op>, Vec<String>) {
+        let mut host = OversizedHost {
+            n_cells,
+            ops: Vec::new(),
+        };
         logic.init(&mut host, 0);
         assert_eq!(logic.take_error(), None);
         let out = logic.tick(&mut host, 0, std::slice::from_ref(&input));
@@ -386,28 +399,47 @@ fn the_component_falls_back_to_remove_for_an_oversized_unsupported_region() {
         (host.ops, lines)
     };
 
-    let (native_ops, native_lines) = run(Box::<DigLogic>::default());
-    let (wasm_ops, wasm_lines) = run(component());
-
+    // 1. `MAX_DETACH_CELLS + 1` (49 cells) partitions into 2 bounded `Op::Detach` sub-bodies.
+    let (native_ops, native_lines) = run(MAX_DETACH_CELLS + 1, Box::<DigLogic>::default());
+    let (wasm_ops, wasm_lines) = run(MAX_DETACH_CELLS + 1, component());
     assert_eq!(wasm_ops, native_ops);
     assert_eq!(wasm_lines, native_lines);
+    assert_eq!(wasm_ops.len(), 3, "carve + 2 partitioned Detach ops");
     assert!(
         matches!(
             wasm_ops.as_slice(),
-            [Op::Edit(_), Op::Remove { cells, .. }] if cells.len() == MAX_DETACH_CELLS + 1
+            [Op::Edit(_), Op::Detach { cells: a, .. }, Op::Detach { cells: b, .. }]
+                if a.len() <= MAX_DETACH_CELLS
+                    && b.len() <= MAX_DETACH_CELLS
+                    && a.len() + b.len() == MAX_DETACH_CELLS + 1
         ),
-        "expected carve followed by (MAX_DETACH_CELLS + 1)-cell Op::Remove, got {wasm_ops:?}"
+        "expected carve followed by 2 bounded Detach sub-bodies, got {wasm_ops:?}"
     );
+
+    // 2. `MAX_PARTITION_CELLS + 1` falls back to chunked `Op::Remove` (`<= region_cells_max`).
+    let max_remove = svet_world::WorldLimits::DEFAULT.region_cells_max as usize;
+    let (native_ops, native_lines) = run(MAX_PARTITION_CELLS + 1, Box::<DigLogic>::default());
+    let (wasm_ops, wasm_lines) = run(MAX_PARTITION_CELLS + 1, component());
+    assert_eq!(wasm_ops, native_ops);
+    assert_eq!(wasm_lines, native_lines);
+    assert!(matches!(wasm_ops.first(), Some(Op::Edit(_))));
+    let remove_ops = &wasm_ops[1..];
     assert_eq!(
-        wasm_lines,
-        [
-            "op 0 carved".to_owned(),
-            format!(
-                "region {} 3:{}",
-                MAX_DETACH_CELLS + 1,
-                (MAX_DETACH_CELLS + 1) * 512
-            ),
-            "op 1 removed".to_owned(),
-        ]
+        remove_ops.len(),
+        (MAX_PARTITION_CELLS + 1).div_ceil(max_remove),
+        "expected chunked Op::Remove ops past MAX_PARTITION_CELLS, got {wasm_ops:?}"
     );
+    let mut total_removed_cells = 0usize;
+    for op in remove_ops {
+        let Op::Remove { cells, .. } = op else {
+            panic!("expected Op::Remove chunk, got {op:?}");
+        };
+        assert!(
+            cells.len() <= max_remove,
+            "Op::Remove chunk {} exceeded WorldLimits::DEFAULT.region_cells_max ({max_remove})",
+            cells.len()
+        );
+        total_removed_cells += cells.len();
+    }
+    assert_eq!(total_removed_cells, MAX_PARTITION_CELLS + 1);
 }

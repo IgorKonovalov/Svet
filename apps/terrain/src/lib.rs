@@ -22,6 +22,12 @@ pub use erosion::{Eroder, Erosion, ErosionOctave, Pivots};
 pub use fbm::{
     CANYON, CANYON_ROTATED, HILLS, HILLS_SHIFT, Height2, Octave, fbm2, fbm2_damped, hills_seed,
 };
+pub use mountains::planting::{
+    ALPINE_CUSHION_MAX_Z, ALPINE_CUSHION_MIN_Z, AlpineGroundZone, LAKE_SHORE_MAX_Z,
+    LAKE_SHORE_MIN_Z, SCREE_MAX_Z, SCREE_MIN_Z, TIMBERLINE_MIX_COUNT, TimberHabit, TimberZone,
+    alpine_ground_sample, glacial_shore_density, timber_zone, timberline_mix_index,
+    timberline_mixes,
+};
 pub use mountains::{
     LAKE_LEVEL as MOUNTAIN_LAKE_LEVEL, MAX_PEAK_Z as MOUNTAIN_MAX_PEAK_Z, MOUNTAIN_SHOT_NAMES,
     MountainColumn, MountainMaterials, MountainShot, MountainSource,

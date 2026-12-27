@@ -930,25 +930,25 @@ fn verify_beach_logfile_round_trip(
     assert_eq!(replayed_world.voxel_hash(), live_hash);
 }
 
-const ATOLL_VECTOR: [u64; 2] = [0xfb26_7bbe_544b_fc69, 0x7e25_f2ff_10f1_65e9];
-const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x393c_adc8_9a52_17ef];
+const ATOLL_VECTOR: [u64; 2] = [0xd278_6fe5_552c_23f3, 0x494c_9d54_d47b_8e6d];
+const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x3789_ec4c_7568_b5b6];
 
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,
-    0x5eca_c323_afe7_3211,
+    0x94e3_5dd2_e5ed_d554,
     0xe57e_d514_076f_9345,
-    0x9990_9f04_d236_f0b2,
-    0xe270_13b4_ba1b_617b,
-    0x1e38_7347_e539_529d,
-    0xd503_c2aa_d4bd_85ee,
-    0xed00_37d0_06ff_2ff6,
-    0xed3a_a130_0615_aee8,
-    0x7f05_3319_ef4c_eca4,
-    0x2f69_e216_0ed0_fb66,
+    0x0809_8e03_3531_348f,
+    0xdebe_7d03_2057_b5ad,
+    0x0b70_518b_f09b_1993,
+    0x265c_437b_72a6_1004,
+    0x805d_4e47_4a53_a23b,
+    0x5fc2_ad4e_3506_7a8e,
+    0x832e_a562_4b84_f238,
+    0x5120_aaa1_61f3_3514,
 ];
 
-/// Grown-forest default (`Woods::Sizes`, Plan 0194 concentric wood rings), blessed on Linux x86_64.
-const FOREST_HASH: u64 = 0x55e0_b853_1519_0024;
+/// Grown-forest default (`Woods::Sizes`, Plan 0200 Phase 5 undergrowth, boulders & fungi), blessed on Linux x86_64.
+const FOREST_HASH: u64 = 0x216f_f41a_37b7_554a;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
@@ -959,12 +959,12 @@ const CASTLE_VOXEL_HASH: u64 = 0x244d_8dc9_fa0d_59e6;
 /// [`castle_outdoor_vector`]'s chunks, in extent order: outer gate chunks with rubble-core
 /// curtain/tower masonry and appended wood rows (Plan 0120, Plan 0159, Plan 0194).
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
-    0x274a_45fc_3189_5f6d,
-    0x252a_f683_d2a6_73c6,
-    0xa3f8_0a72_77cb_60a0,
-    0x3acd_b3c8_798f_0009,
-    0xe3a5_5d7d_d4d9_7f97,
-    0x9222_d459_4197_d52f,
-    0xd9fa_f4e4_5dcc_ba28,
-    0x96b0_dfbc_8a4d_fddc,
+    0x96c9_02d3_1c5b_90ed,
+    0x6351_1ac4_243e_6c06,
+    0xfc52_0f51_5e99_2730,
+    0x3a34_9cf3_5f2c_2959,
+    0x3e88_55d4_0718_9f17,
+    0xf5a4_4175_a79d_69f7,
+    0x8ba3_57e9_67fc_ba28,
+    0x8010_b682_cd33_da74,
 ];

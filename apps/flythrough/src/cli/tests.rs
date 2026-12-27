@@ -151,6 +151,29 @@ fn walk_mode_is_allowed_on_bounded_and_streamed_worlds() {
     assert!(bounded.walk && bounded.mode.is_level());
 }
 
+#[test]
+fn notre_dame_default_residency_is_32_34_and_allows_override() {
+    for profile in ["floor", "rich"] {
+        let nd = parse_args_from(argv(&["--source", "notre-dame", "--profile", profile]))
+            .expect("notre-dame profile parses");
+        assert_eq!(nd.residency.r_full, 32, "profile {profile}");
+        assert_eq!(nd.residency.r_lod, 34, "profile {profile}");
+        assert_eq!(nd.render_settings().lod.r_full, 32, "profile {profile}");
+    }
+    let portable = parse_args_from(argv(&["--source", "notre-dame", "--profile", "portable"]))
+        .expect("notre-dame portable profile parses");
+    assert_eq!(
+        (portable.residency.r_full, portable.residency.r_lod),
+        (16, 24)
+    );
+    let explicit = parse_args_from(argv(&["--source", "notre-dame", "--residency", "18,24"]))
+        .expect("explicit notre-dame --residency override parses");
+    assert_eq!(
+        (explicit.residency.r_full, explicit.residency.r_lod),
+        (18, 24)
+    );
+}
+
 /// `--save` and `--replay` take a path, need the bounded level, and do not combine.
 #[test]
 fn save_and_replay_need_the_level() {
@@ -401,7 +424,7 @@ fn source_showcase_parses_with_the_lamp_off_and_refuses_what_it_cannot_take() {
     assert_eq!(
         parse_args_from(argv(&["--source", "sky"])).err().as_deref(),
         Some(
-            "--source takes cave, level, showcase, outdoor, ruins, beach, notre-dame or mountains, not sky"
+            "--source takes cave, level, showcase, outdoor, ruins, beach, notre-dame, mountains or specimens, not sky"
         )
     );
     for extra in [

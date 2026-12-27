@@ -2644,3 +2644,137 @@ the 4-tap `grad(eta)` lookup on liquid hits, and total `march GPU` holds **`9.74
 (`+0.055 ms` pair mean) and **`11.759–11.828 ms`** Rich (`+0.068 ms` pair mean), both well under
 the `16.6 ms` frame budget. On dry `cave --profile floor` (`1920x1080`), `gpu:water wave` runs `0`
 dispatches (`0.000 ms`).
+
+## `5 cm` Notre-Dame *La Forêt*, metallic lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
+
+Settled `1920x1080` FSR 2 `scale=2` (from `960x540`) readings on ROG Zephyrus G15 GA503QS
+(AMD Ryzen 9 5900HS uncapped `75–83 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at P0 `1755 MHz`,
+driver `615.78.08`, `--source notre-dame --time 15:00 --settle-far --census --frames 60 --profiler-dump`,
+`r_full = 32` across `137,065` full chunks + `3 x 44,473` clip chunks, commit `983fc6af` / tip
+`5f159730e`, exclusive perf lock, 1-min load `3.90 -> 1.49`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+
+| cell | GPU p50 (`<=16.6`) | wall p50 | CPU p50 | `hit` | `far` | `sky` | `light+spec` | `denoise` | `comp` | `fsr2` | chunk prep | mirror live |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `floor-forest` | **7.233 ms** (met) | 10.08 ms | 2.01 ms | 1.137 | 0.172 | 1.503 | 0.611 | 1.078 | 0.176 | 0.980 | 21.8 us | 435.0 MB |
+| `floor-fleche` | **8.164 ms** (met) | 10.90 ms | 1.81 ms | 1.066 | 0.115 | 1.866 | 0.821 | 0.696 | 0.156 | 0.988 | 22.1 us | 429.5 MB |
+| `floor-skyline` | **8.277 ms** (met) | 11.34 ms | 1.92 ms | 1.074 | 0.158 | 1.752 | 0.954 | 0.762 | 0.175 | 1.005 | 18.8 us | 391.3 MB |
+| `rich-forest` | **8.569 ms** (met) | 11.66 ms | 2.05 ms | 1.135 | 0.166 | 1.502 | 1.130 | 1.078 | 0.178 | 0.979 | 21.8 us | 435.0 MB |
+| `rich-fleche` | **10.164 ms** (met) | 13.01 ms | 1.84 ms | 1.068 | 0.115 | 1.866 | 1.031 | 0.700 | 0.157 | 0.991 | 22.1 us | 429.8 MB |
+| `rich-skyline` | **10.123 ms** (met) | 13.27 ms | 1.88 ms | 1.074 | 0.160 | 1.754 | 1.050 | 0.762 | 0.177 | 1.009 | 18.8 us | 391.2 MB |
+
+All 6 `r_full = 32` cells stay well under §2's `16.6 ms` discrete gate (`7.233–8.277 ms` `Floor`,
+`8.569–10.164 ms` `Rich`; `light+spec` `0.611–1.130 ms` on metallic lead roof tables and `96 m`
+*flèche*). Diagnostic Phase 6 `r_full = 18, r_lod = 24` readings (`forest`, `fleche`, `skyline`,
+`parvis`) also held `7.454–7.837 ms` `Floor` and `9.116–9.586 ms` `Rich` (`<= 16.6 ms`) before
+default `RESIDENCY_FULL` was restored to `(32, 34)` (`RESIDENCY_PORTABLE = (16, 24)`).
+
+## Volumetric clouds, cirrus and `512^2` Beer Shadow Map (Plan 0187, ADR-0030, 2026-12-27)
+
+2-pair interleaved ABBA (`A = --clouds off`, `B = --clouds medium` Floor / `--clouds high` Rich,
+`49ae2a1d8`, Plan 0187 Phase 5) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1755 MHz P0`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames 180` + 30-frame P0
+warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `7.92–9.67` loaded: indicative;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+| cell | profile | `cloud sky` (ms) | `cloud bsm` (ms) | `cloud march` (ms) | `cloud recon` (ms) | clouds sum (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `floor-off-1` | Floor (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 9.769 | 595,999,124 |
+| `floor-on-1` | Floor (`Medium`) | 0.049 | 0.094 | 0.125 | 0.071 | **0.339** | **10.157** | 614,694,108 |
+| `floor-on-2` | Floor (`Medium`) | 0.049 | 0.094 | 0.125 | 0.071 | **0.339** | **10.234** | 614,694,108 |
+| `floor-off-2` | Floor (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 9.740 | 595,999,124 |
+| `rich-off-1` | Rich (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 11.974 | 613,786,004 |
+| `rich-on-1` | Rich (`High`) | 0.049 | 0.094 | 0.158 | 0.071 | **0.372** | **12.397** | 632,480,988 |
+| `rich-on-2` | Rich (`High`) | 0.049 | 0.093 | 0.158 | 0.071 | **0.371** | **12.393** | 632,480,988 |
+| `rich-off-2` | Rich (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 11.976 | 613,786,004 |
+
+All four cloud compute passes (`cloud_sky + cloud_bsm + cloud_march + cloud_reconstruct`) total
+**`0.339 ms`** on `Floor` (`<= 1.10 ms` bar **met**, 3.2x headroom) and **`0.371–0.372 ms`** on
+`Rich` (`<= 1.6 ms` estimate **met**), adding `+0.39–0.49 ms` total `gpu frame` on `Floor`
+(`10.157–10.234 ms <= 16.6 ms`) and `+0.420 ms` on `Rich` (`12.393–12.397 ms <= 16.6 ms`).
+
+## Tree habits, broadleaf scaffolds, analytical far palms and `Tab::Specimens` ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Settled RTX 3080 Laptop `Floor` `1920x1080` (`960x540` internal FSR 2 scale 2, commit `bc7c5a8d3`,
+`--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken
+`exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `83–96 C`, NVIDIA
+GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `6.88–11.66`, loaded: indicative;
+[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+
+| cell (`Floor` `1920x1080`) | binary | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `egui` GPU p50 / p99 (ms) | `gpu frame` / `march GPU` p50 (ms) | `frame CPU` p50 (ms) | `far levels` live (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `outdoor 08:00` | `flythrough` | 1.207 | 1.069 | **2.276** (met `<= 3.0`) | 1.018 | — | **10.840** / **10.857** (met) | 2.693 | 232 |
+| `beach shore 12:00` | `flythrough` | 0.635 | 2.706 | 3.341 (`-0.010` vs 0183) | 1.223 | — | **13.705** / **13.787** (met) | 3.426 | 160 |
+| `outdoor 08:00` (`Tab::Specimens` closed) | `svet-editor` | 1.137 | 1.002 | **2.139** (met `<= 3.0`) | 0.943 | **0.040** / 0.053 (met `< +0.3`) | **10.170** / **10.175** (met) | 2.113 | 232 |
+| `specimens` (isolated stage) | `flythrough` | 0.096 | 0.798 | **0.894** (met `<= 3.0`) | 0.966 | — | **6.749** / **6.750** (met) | 1.392 | 93 |
+| `specimens` (`Tab::Specimens` open) | `svet-editor` | 0.095 | 0.754 | **0.849** (met `<= 3.0`) | 0.914 | **0.040** / 0.041 (met `< +0.3`) | **6.459** / **6.467** (met) | 1.314 | 93 |
+
+Multi-leader broadleaf scaffolds, horizontal foliage plates and seven ecological `Habit`s keep
+`outdoor 08:00` `far raster + hit` at **`2.276 ms`** (`<= 3.0 ms` met, `+0.074 ms` vs Plan 0188's
+`2.202 ms`) and `far levels` live at **`232 MiB`** (down from Plan 0188's `241 MiB`); analytical
+`L1..L3` coconut-palm `FarCopy` prefabs keep `beach shore` `far levels` live at **`160 MiB`** (down
+from Plan 0183's `166 MiB`) and `far + hit` at **`3.341 ms`** (`-0.010 ms` vs Plan 0183); and
+`svet-editor` holds **`0.040 ms`** `egui` GPU p50 both with `Tab::Specimens` closed and open
+(`+0.000 ms` open-tab GPU overhead, `< +0.3 ms` met).
+
+## Cosmetic weather: `FallMap`, rain, snow, splashes and haze (Plan 0036, ADR-0031, 2026-12-27)
+
+2-pair interleaved ABBA (`A = --weather clear`, `B = --weather medium --weather storm` Floor /
+`--weather high --weather storm` Rich, plus `--weather snow` for the `27`-count slope gradient and
+`--weather off` identity, `fd8dbfd65`, Plan 0036 Phase 5) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0`, `1920x1080`
+output from `960x540` internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames
+180` + 30-frame P0 warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `13.13–23.72` Floor /
+`6.56–10.79` Rich loaded: indicative; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+
+| cell | profile | `fall map` med30 / p50 (ms) | `composite` (ms) | `precip` (ms) | weather delta (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `floor-clear-1` | Floor (`Clear`) | 0.000 / 0.000 | 0.332 | 0.000 | 0.000 | 12.005 | 614,694,108 |
+| `floor-storm-1` | Floor (`Medium`, storm) | 0.000 / 0.320 | 0.435 | 0.016 | **+0.119** (settled) | **12.125** | 631,995,612 |
+| `floor-storm-2` | Floor (`Medium`, storm) | 0.286 / 0.342 | 0.360 | 0.015 | **+0.378** (streaming) | **10.704** | 631,995,612 |
+| `floor-clear-2` | Floor (`Clear`) | 0.000 / 0.000 | 0.283 | 0.000 | 0.000 | 10.312 | 614,694,108 |
+| `floor-snow` | Floor (`Medium`, snow) | 0.000 / 0.286 | 0.410 | 0.007 | **+0.134** (`27`-grad) | **10.546** | 631,995,612 |
+| `floor-off` | Floor (`Off`) | 0.000 / 0.000 | 0.282 | 0.000 | 0.000 | 10.353 | 614,694,108 |
+| `rich-clear-1` | Rich (`Clear`) | 0.000 / 0.000 | 0.285 | 0.000 | 0.000 | 12.551 | 632,480,988 |
+| `rich-storm-1` | Rich (`High`, storm) | 0.000 / 0.000 | 0.372 | 0.018 | **+0.105** (settled) | **12.715** | 649,782,492 |
+| `rich-storm-2` | Rich (`High`, storm) | 0.000 / 0.000 | 0.373 | 0.018 | **+0.106** (settled) | **12.723** | 649,782,492 |
+| `rich-clear-2` | Rich (`Clear`) | 0.000 / 0.000 | 0.285 | 0.000 | 0.000 | 12.544 | 632,480,988 |
+| `rich-snow` | Rich (`High`, snow) | 0.000 / 0.000 | 0.412 | 0.008 | **+0.135** (`27`-grad) | **12.705** | 649,782,492 |
+
+On `Floor` 1080p storm, `fall_map` runs `0.000 ms` once settled (`0.286–0.342 ms` during active
+dirty-tile streaming), `precip` runs `0.015–0.016 ms` (`0.018 ms` `Rich`, `0.007–0.008 ms` snow),
+and `composite` weather terms add `+0.077..+0.103 ms` (`+0.087–0.088 ms` `Rich`; `+0.127 ms` snow
+`27`-count slope gradient): total `Floor` storm delta holds **`0.093–0.119 ms`** settled
+(**`0.378 ms`** while streaming dirty tiles, `<= 0.80 ms` bar **met**, 2.1–6.7x headroom), and total
+`gpu frame` holds **`10.704–12.125 ms`** `Floor` / **`12.715–12.723 ms`** `Rich` (`<= 16.6 ms`
+**met**).
+
+## Undergrowth, boulders, driftwood and Vvardenfell `FungalGrove` ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
+`--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, commit
+`43e718cdb`, unbroken `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped
+`84–90 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `3.91–8.31`,
+loaded: indicative; `live/p5-rtx/` & `live/p5-rtx-sizes/`, [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+
+| cell (`1920x1080`) | profile | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | `mirror` / `far` live |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `outdoor 08:00` (`sizes`) | Floor | 1.128 | 1.005 | **2.133** (met `<= 3.0`) | 0.920 | **10.153** (met) | 13.953 | 2.949 | 349.4 MB / 230 MiB |
+| `outdoor 08:00` (`sizes`) | Rich | 1.136 | 1.015 | 2.151 | 1.395 | **12.054** (met) | 15.626 | 2.832 | 349.4 MB / 230 MiB |
+| `outdoor 08:00` (`biomes`) | Floor | 3.172 | 1.054 | 4.226 | 0.780 | **12.068** (met) | 15.465 | 2.700 | 375.4 MB / 573 MiB |
+| `outdoor 08:00` (`biomes`) | Rich | 3.172 | 1.054 | 4.226 | 1.318 | **13.721** (met) | 17.242 | 2.709 | 375.4 MB / 573 MiB |
+| `FungalGrove 00:00` (`biomes`) | Floor | 2.889 | 0.908 | 3.797 | 0.966 | **10.200** (met) | 13.577 | 2.588 | 388.9 MB / 573 MiB |
+| `FungalGrove 00:00` (`biomes`) | Rich | 2.892 | 0.912 | 3.804 | 1.372 | **11.683** (met) | 15.007 | 2.622 | 388.9 MB / 573 MiB |
+| `mountains lake 12:00` | Floor | 1.672 | 2.902 | 4.574 | 2.056 | **14.413** (met) | 17.388 | 2.116 | 225.8 MB / 494 MiB |
+| `mountains lake 12:00` | Rich | 1.684 | 2.934 | 4.618 | 3.171 | 17.916 (a) | 20.948 | 2.203 | 225.8 MB / 494 MiB |
+| `ruins lake 12:00` | Floor | 0.972 | 1.111 | **2.083** (met `<= 3.0`) | 1.363 | **9.741** (met) | 12.560 | 2.095 | 254.9 MB / 258 MiB |
+| `ruins lake 12:00` | Rich | 0.986 | 1.127 | 2.113 | 1.980 | **11.425** (met) | 14.349 | 2.299 | 254.9 MB / 258 MiB |
+| `beach shore 12:00` | Floor | 0.580 | 2.451 | 3.031 (`-0.310` vs 0199) | 1.116 | **12.756** (met) | 15.344 | 1.862 | 185.6 MB / 160 MiB |
+| `beach shore 12:00` | Rich | 0.582 | 2.461 | 3.043 | 2.134 | **14.983** (met) | 17.621 | 1.903 | 185.6 MB / 160 MiB |
+
+(a) `mountains lake` `Rich` (`17.916 ms`) sits `1.32 ms` above `16.6 ms` due to post-Plan-0166
+temporal 3D froxels (`gpu:froxel scatter + depth + integrate = 2.736 ms`, Plan 0180) plus `Rich`
+`FullTrace` glacial-lake water (`gpu:liquid = 3.012 ms`, Plans 0034/0184), not Plan 0200's
+cushions/scree/driftwood (`gpu:far raster = 1.684 ms`, flat against Plan 0166). All `Floor`
+scenes and all other `Rich` scenes (`outdoor`, `FungalGrove 00:00`, `ruins`, `beach`) meet
+`<= 16.6 ms` with zero shader changes (`+0.00 ms`).

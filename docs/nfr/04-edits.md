@@ -503,3 +503,33 @@ loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 - **Wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `12` (`OP_EDIT_RAGGED`) is
   **`51 B`** for a ragged sphere carve (`+4 B` `u32` seed; rejects `seed == 0` with
   `WireError::NonCanonical`), while `ragged_seed == 0` stays byte-identical at **`47 B`**.
+
+## Off-grid body carving and body raycast ([Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md), [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), 2026-12-27)
+
+`cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-minute load `7.62 -> 4.30`
+loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
+
+- **`Op::CarveBody` wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `13`
+  (`OP_CARVE_BODY`) encodes a sphere body carve in **`42 B`** (**met** `<= 56 B`).
+- **`carve_body_16_split` (single `35 deg`-rotated `16^3` wooden `Prop` split cleanly into 2
+  waking `Prop` halves via inverse-pose scan, 1-voxel-apron dense BFS, single-pass `BodyShape`
+  and `Prefab::id()`):** median **`146.87 µs`** (`[145.11, 150.59] µs`, **met** `< 150 µs`;
+  down `-47.6 %` from `280.20 µs` before Phase 5 hot-path tuning).
+- **`raycast_body_128_sleeping` (`BodyWorld::raycast` AABB broadphase + exact rational local
+  DDA across `128` sleeping `Prop`s):** median **`2.3534 µs`** (`[2.3506, 2.3565] µs`, **met**
+  `< 15 µs` with `84.3 %` headroom).
+
+## Cantilever shear and voxel-hinge structural query ([Plan 0197](../plans/done/0197-structural-cantilever-shear-and-cascading-world-crush.md), [ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), 2026-12-27)
+
+`cargo bench -p svet-world --bench collapse` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped `4245 -> 3518 MHz`, CPU `92 -> 85 C`, exclusive perf lock, 1-minute load `3.06 -> 2.44`
+loaded: indicative, commit `1b1690a79`, Plan 0197 Phase 5; final `SupportSettings::DEFAULT.max_region = 8192`
+at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
+
+- **`find_unsupported` (`r = 1 m` sphere carve, solid `4^3` chunks, `32` changed cells):** median
+  **`381.61 µs`** (`[381.23, 382.04] µs`, **met** `< 1.0 ms`).
+- **`find_overstressed` (same carve, edit-seeded `45 deg` corbel cone + partial-brick hinge scan):**
+  median **`477.23 µs`** (`[476.09, 478.63] µs`, **met** `< 1.0 ms` with `52.3 %` headroom).
+- **Combined `find_unsupported + find_overstressed`:** **`858.84 µs`** (`0.859 ms`, **met**
+  `< 1.50 ms` with `42.7 %` headroom).

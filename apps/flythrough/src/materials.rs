@@ -35,7 +35,7 @@ pub const SHOWCASE_ROWS: [&str; 7] = [
 /// to the file's).
 pub const CASTLE_ROWS: [&str; crate::castle::ROW_NAMES.len()] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
-pub const OUTDOOR_ROWS: [&str; 55] = [
+pub const OUTDOOR_ROWS: [&str; 63] = [
     "grass",
     "soil",
     "bark",
@@ -91,6 +91,14 @@ pub const OUTDOOR_ROWS: [&str; 55] = [
     "wood heartwood",
     "wood conifer sapwood",
     "wood conifer heartwood",
+    "mycelium",
+    "fungus cap violet",
+    "fungus cap red",
+    "fungus gill",
+    "fungus stalk",
+    "fungus bracket",
+    "fungus coral",
+    "fungus glow",
 ];
 
 /// Seconds between two reads of the file's modified time.
@@ -430,7 +438,7 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
     if args.mode.is_showcase() {
         return Selection::base_and(&SHOWCASE_BASE_ROWS, &SHOWCASE_ROWS, args.light.emissive_ore);
     }
-    let extra: &[&'static str] = if args.mode.is_outdoor() {
+    let extra: &[&'static str] = if args.mode.is_outdoor() || args.mode.is_specimens() {
         &OUTDOOR_ROWS
     } else if args.castle {
         &CASTLE_ROWS
@@ -457,6 +465,7 @@ pub fn watch(args: &crate::cli::Args) -> Option<Watch> {
         || args.mode.is_beach()
         || args.mode.is_mountains()
         || args.mode.is_notre_dame()
+        || args.mode.is_specimens()
     {
         return None;
     }

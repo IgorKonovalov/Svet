@@ -33,6 +33,8 @@
 // pixels, and 1 where the hit lies in an edit box dilated by one voxel. A light change is
 // FSR's rectification's to take.
 
+@group(1) @binding(1) var cloud_bsm_in: texture_2d<f32>;
+@group(1) @binding(2) var cloud_bsm_prev_in: texture_2d<f32>;
 @group(2) @binding(0) var in_pos: texture_2d<f32>;
 @group(2) @binding(1) var in_info: texture_2d<u32>;
 @group(2) @binding(2) var in_layer: texture_2d<f32>;
@@ -138,6 +140,30 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (rec.translucent) {
         let layer = textureLoad(in_layer, px, 0);
         reactive = max(reactive, min(1.0, (1.0 - layer.w) * in_tuning.reactive_translucent));
+    }
+    if (clouds_bsm_active() && clouds.bsm_prev_origin.w > 0.5 && (rec.found || liquid_surf)) {
+        let p_hit = select(rec.p, p_surf, liquid_surf);
+        let p_cur_m = cloud_world_m_from_voxel(p_hit, params.voxel_size, clouds.bsm_right.w);
+        let p_prev_m = cloud_world_m_from_voxel(p_hit, params.voxel_size, clouds.bsm_prev_right.w);
+        let t_cur = cloud_bsm_transmittance(cloud_bsm_in, p_cur_m);
+        let t_prev = cloud_bsm_transmittance_prev(cloud_bsm_prev_in, p_prev_m);
+        let shadow_edge = smoothstep(0.04, 0.25, abs(t_cur - t_prev));
+        reactive = max(reactive, shadow_edge * 0.85);
+    }
+    if ((weather.info.x & WEATHER_FLAG_FLASH) != 0u) {
+        let flash_delta = abs(weather.precip_params.y - weather.flash.w);
+        if (flash_delta > 0.01) {
+            var open_f = 1.0;
+            if (liquid_surf) {
+                open_f = weather_fall_sample(p_surf, vec3<f32>(0.0, 0.0, 1.0)).x;
+            } else if (rec.found) {
+                open_f = weather_fall_sample(rec.p, rec.n).x;
+            }
+            if (open_f > 0.1) {
+                let w_flash = smoothstep(0.01, 0.15, flash_delta) * open_f;
+                reactive = max(reactive, clamp(w_flash, 0.0, 1.0));
+            }
+        }
     }
     textureStore(depth_out, px, vec4<f32>(depth, 0.0, 0.0, 0.0));
     textureStore(motion_out, px, vec4<f32>(motion, 0.0, 0.0));

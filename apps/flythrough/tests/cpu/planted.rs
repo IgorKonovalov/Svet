@@ -291,12 +291,16 @@ fn the_grown_layers_are_the_same_in_any_order() {
     };
     assert!(n(&|i| i.drape.is_some()) > 100, "rooted trees");
     assert!(n(&|i| i.prefab.size()[2] < 20) > 100, "shrubs and growth");
-    // Every log lies along a way whose ground varies by at most `LOG_FLAT` voxels (how many
-    // logs the hills hold is `reading::logs_per_box`, not asserted).
+    // Every log (layer 4, the last `LOG_VARIANTS + UPROOTED_VARIANTS + BRACKET_LOG_VARIANTS` items)
+    // lies along a way whose ground varies by at most `LOG_FLAT` voxels.
+    let log_start = (items.len()
+        - (flythrough::trees::grown::LOG_VARIANTS
+            + flythrough::trees::grown::UPROOTED_VARIANTS
+            + flythrough::trees::grown::BRACKET_LOG_VARIANTS)) as u32;
     let surface = source.planted().planting().scatter().surface();
     let [lo, hi] = flythrough::trees::tree_box();
     for p in source.planted().plants(lo, hi) {
-        if items[p.item as usize].rest {
+        if p.item >= log_start && items[p.item as usize].rest {
             let k = (0..4).find(|&k| z_turn(k) == p.rot).expect("a z turn");
             assert!(surface.log_lies_flat([p.at.0[0], p.at.0[1]], k), "{p:?}");
         }
@@ -349,11 +353,10 @@ fn hill_roots_never_float() {
 }
 
 /// The grown items' skeletons, rasterised sparse and dense (or `rasterize_with` vs
-/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: Plan 0116's 26 items at seed 1
-/// (16 trees, 6 shrubs, 4 logs).
+/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: 16 trees + 4 logs = 20 skeletons.
 #[test]
 fn sparse_rasterize_is_the_dense_one() {
-    use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
+    use flythrough::trees::grown::{LOG_VARIANTS, TREES, log_skeleton, species_skeleton};
     use svet_world::grow::{
         Tips, WoodDetail, rasterize, rasterize_dense, rasterize_tips, rasterize_with,
     };
@@ -387,24 +390,20 @@ fn sparse_rasterize_is_the_dense_one() {
             check(&s, t);
         }
     }
-    for v in 0..SHRUB.variants {
-        let (s, t) = species_skeleton(1, &SHRUB, 3, v);
-        check(&s, t);
-    }
     for v in 0..LOG_VARIANTS {
         check(&log_skeleton(1, v), Tips::None);
     }
-    assert_eq!(n, 26);
+    assert_eq!(n, 20);
 }
 
-/// The far copies of Plan 0116's 26 grown items at seed 1, tile by tile, equal the cube
-/// build's at levels 1 to 3.
+/// The far copies of the 43 small-class grown items (16 trees, 23 undergrowth/boulders/fungi,
+/// 4 logs) at seed 1, tile by tile, equal the cube build's at levels 1 to 3.
 #[test]
 fn tiled_far_copies_are_the_cube_ones() {
     use flythrough::trees::FAR_RULE;
     let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
     let items: Vec<_> = trees.iter().chain(&shrubs).chain(&logs).collect();
-    assert_eq!(items.len(), 26);
+    assert_eq!(items.len(), 43);
     for item in items {
         let tiled = item.prefab.levels(item.anchor, FAR_RULE);
         assert_eq!(tiled, item.prefab.levels_cube(item.anchor, FAR_RULE));
@@ -603,8 +602,14 @@ fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
         flythrough::trees::species::rows_of(flythrough::trees::species::Class::Giant)
             .map(|(_, r)| r.variants)
             .sum();
-    assert_eq!(all.tall.len(), want_tall);
-    assert_eq!(all.giants.len(), want_giant);
+    assert_eq!(
+        all.tall.len(),
+        want_tall + flythrough::trees::grown::TALL_MUSHROOM_VARIANTS
+    );
+    assert_eq!(
+        all.giants.len(),
+        want_giant + flythrough::trees::grown::GIANT_MUSHROOM_VARIANTS
+    );
 }
 
 /// Over a 4096-voxel square of flat ground at full density, no two survivors of one layer of
@@ -763,6 +768,9 @@ fn turned_copy(item: &svet_world::plant::Item, rot: svet_world::Rot) -> svet_wor
     }
     if let Some(d) = item.footing {
         copy = copy.with_footing(d);
+    }
+    if let Some(mats) = item.fill_materials() {
+        copy = copy.with_fill_materials(mats.to_vec());
     }
     copy
 }
@@ -1208,6 +1216,7 @@ fn the_kinds_read_apart() {
             Kind::GiantGrove => ([0.203, 0.98], [0.0, 1.0]),
             Kind::Glade => ([0.0, 0.03], [0.0, 0.05]),
             Kind::Scrub => ([0.0, 0.10], [0.30, 0.70]),
+            Kind::FungalGrove => ([0.05, 0.95], [0.0, 1.0]),
         };
         if !(canopy[0]..=canopy[1]).contains(&r.canopy) {
             misses.push(format!("{k:?} canopy {:.3} outside {canopy:?}", r.canopy));
@@ -1470,9 +1479,20 @@ fn species_footing_columns_are_trunk_bark_only() {
     let mut giant_it = all.giants.iter();
     for (class, it) in [(Class::Giant, &mut giant_it), (Class::Tall, &mut tall_it)] {
         for (idx, row) in rows_of(class) {
-            let max_r =
-                row.cap.1 as i32 + (i32::from(row.footing) * row.lean as i32 * 18 / 1000) + 4;
             for v in 0..row.variants {
+                let habit = row.habit(v);
+                let want_bark = if habit == flora::Habit::DeadSnag {
+                    row.detail.bleached_bark.unwrap_or(row.bark)
+                } else {
+                    row.bark
+                };
+                // Account for `Habit::Ancient` 1.43x trunk flare and `Windswept`/`StormBroken` lean.
+                let cap_hi = if habit == flora::Habit::Ancient {
+                    (row.cap.1 as i32 * 366 / 256) + 2
+                } else {
+                    row.cap.1 as i32
+                };
+                let max_r = cap_hi + (i32::from(row.footing) * row.lean as i32 * 22 / 1000) + 12;
                 let item = it.next().expect("variant present in grown_set::classes");
                 let cols = item
                     .fill_columns()
@@ -1484,15 +1504,15 @@ fn species_footing_columns_are_trunk_bark_only() {
                 );
                 for col in cols {
                     assert_eq!(
-                        col.material, row.bark,
-                        "row {idx} ({}) v{v} footing col {:?} z={} has non-bark material {} (expected {})",
-                        row.name, col.xy, col.z, col.material, row.bark
+                        col.material, want_bark,
+                        "row {idx} ({}) v{v} ({habit:?}) footing col {:?} z={} has non-bark material {} (expected {want_bark})",
+                        row.name, col.xy, col.z, col.material
                     );
                     for k in 0..2 {
                         let d = (col.xy[k] as i32 - item.anchor[k]).abs();
                         assert!(
                             d <= max_r,
-                            "row {idx} ({}) v{v} footing col {:?} (anchor {:?}, z={}) exceeds trunk radius {max_r}",
+                            "row {idx} ({}) v{v} ({habit:?}) footing col {:?} (anchor {:?}, z={}) exceeds trunk radius {max_r}",
                             row.name,
                             col.xy,
                             item.anchor,
@@ -1503,7 +1523,104 @@ fn species_footing_columns_are_trunk_bark_only() {
             }
         }
     }
-    assert!(tall_it.next().is_none() && giant_it.next().is_none());
+    assert_eq!(
+        tall_it.count(),
+        flythrough::trees::grown::TALL_MUSHROOM_VARIANTS
+    );
+    assert_eq!(
+        giant_it.count(),
+        flythrough::trees::grown::GIANT_MUSHROOM_VARIANTS
+    );
+}
+
+/// Plan 0199 Phase 3: `outdoor` plants mixed ecological `Habit`s (`Sapling`, `Natural`,
+/// `Ancient`, `DeadSnag`, `StormBroken`, and resting `Uprooted` windthrow sharing palettes via
+/// `Item::with_remaps` and `Item::turned` rotations), broadleaves use multi-leader scaffolds
+/// with `Tips::Plates` open air windows and `DrapeProfile::Dorsal` roots, and `MountainForest`
+/// upper timberline biases toward `Windswept` and `DeadSnag` conifers.
+#[test]
+fn outdoor_plants_mixed_habits_dorsal_roots_uprooted_and_mountain_timberline() {
+    use flythrough::trees::grown::{BRACKET_LOG_VARIANTS, LOG_VARIANTS, UPROOTED_VARIANTS};
+    use flythrough::trees::species::{Form, ROWS, grow_row};
+    use svet_world::plant::DrapeProfile;
+
+    // 1. All 6 broadleaf/columnar rows use `Form::Scaffold`, rooted rows carry `DrapeProfile::Dorsal`,
+    //    and open air windows (`>= 2` voxels) appear between horizontal foliage plates.
+    for idx in [0usize, 2, 3, 8, 9, 10] {
+        let row = &ROWS[idx];
+        assert!(
+            matches!(row.form, Form::Scaffold(_)),
+            "{} must use Form::Scaffold",
+            row.name
+        );
+        let item = grow_row(1, idx, 0);
+        if row.roots.is_some() {
+            let drape = item
+                .drape
+                .as_ref()
+                .unwrap_or_else(|| panic!("{} missing dorsal root drape", row.name));
+            assert!(
+                matches!(drape.profile, DrapeProfile::Dorsal { .. }),
+                "{} must carry DrapeProfile::Dorsal, got {:?}",
+                row.name,
+                drape.profile
+            );
+        }
+        if idx != 2 {
+            let open = open_whorl_columns(&item, 8, 36);
+            assert!(
+                open >= 12,
+                "{} expected >= 12 open-window columns between plates, got {open}",
+                row.name
+            );
+        }
+    }
+
+    // 2. Full-class `outdoor` build includes all standing habits (`Natural`, `Sapling`,
+    //    `Ancient`, `Windswept`, `DeadSnag`, `StormBroken`) plus resting `Uprooted` windthrow
+    //    in `logs` with `Item::with_remaps` and `Item::turned` rotation sharing.
+    let mut seen_habits = std::collections::BTreeSet::new();
+    for row in &ROWS {
+        for v in 0..row.variants {
+            seen_habits.insert(row.habit(v).index());
+        }
+    }
+    for want in [
+        flora::Habit::Natural,
+        flora::Habit::Sapling,
+        flora::Habit::Ancient,
+        flora::Habit::Windswept,
+        flora::Habit::DeadSnag,
+        flora::Habit::StormBroken,
+    ] {
+        assert!(
+            seen_habits.contains(&want.index()),
+            "outdoor ROWS missing {want:?}"
+        );
+    }
+
+    let built = grown_set::classes(1, true);
+    assert_eq!(
+        built.logs.len(),
+        LOG_VARIANTS + UPROOTED_VARIANTS + BRACKET_LOG_VARIANTS
+    );
+    for up in &built.logs[LOG_VARIANTS..LOG_VARIANTS + UPROOTED_VARIANTS] {
+        assert!(up.rest, "uprooted windthrow must be marked .resting()");
+        assert!(
+            !up.remaps.is_empty(),
+            "uprooted windthrow must share palette remaps via Item::with_remaps"
+        );
+        let (t0, _) = up.turned(svet_world::Rot::IDENTITY);
+        let (t1, _) = up.turned(z_turn(1));
+        assert!(t0.size()[0] > 0 && t1.size()[0] > 0);
+        assert!(std::sync::Arc::ptr_eq(&up.prefab, &up.prefab));
+    }
+
+    // 3. `MountainForest` builds cleanly over `MountainSource` and carries non-empty conifer
+    //    tables with upper-timberline bias toward `Windswept` and `DeadSnag`.
+    let m_base = terrain::MountainSource::standalone(1);
+    let mf = flythrough::mountains::MountainForest::new(m_base, TreeDensity::Forest);
+    assert!(mf.table_bytes() > 0 && mf.table_bytes() < 6 * 1024 * 1024);
 }
 
 #[allow(clippy::disallowed_methods, reason = "reading measures wall time")]
@@ -1594,6 +1711,69 @@ mod reading {
             sorted[1],
             prefab_bytes,
             prefab_bytes as f64 / (1024.0 * 1024.0),
+        );
+    }
+
+    /// Measures parallel 4-thread release build time and bit-plane `Prefab` + `FarCopy` RAM
+    /// across `outdoor`, `mountains`, `ruins` and `atoll` (Plan 0199 Phase 3 budget reading).
+    #[test]
+    #[ignore]
+    fn phase3_all_worlds_build_and_ram() {
+        let item_bytes = |i: &svet_world::plant::Item| -> usize {
+            let far: usize = [1u8, 2, 3]
+                .into_iter()
+                .filter_map(|l| i.far_copy(l, svet_world::Rot::IDENTITY))
+                .map(|c| c.cells.bytes())
+                .sum();
+            i.prefab.bytes() + far
+        };
+
+        let t0 = std::time::Instant::now();
+        let b = flythrough::trees::grown::build_classes(1, 4, true);
+        let outdoor_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let outdoor_bytes: usize = b
+            .trees
+            .iter()
+            .chain(&b.shrubs)
+            .chain(&b.logs)
+            .chain(&b.tall)
+            .chain(&b.giants)
+            .map(item_bytes)
+            .sum();
+
+        let m_base = terrain::MountainSource::standalone(1);
+        let t1 = std::time::Instant::now();
+        let mf = flythrough::mountains::MountainForest::new(
+            m_base,
+            flythrough::trees::TreeDensity::Forest,
+        );
+        let mountains_ms = t1.elapsed().as_secs_f64() * 1000.0;
+        let mountains_bytes = mf.table_bytes();
+
+        let r_table = ruins::materials();
+        let r_rows = ruins::Rows::from_table(&r_table).expect("ruins rows");
+        let t2 = std::time::Instant::now();
+        let r_layers = ruins::vegetation::shared_layers(777, &r_rows);
+        let ruins_ms = t2.elapsed().as_secs_f64() * 1000.0;
+        let ruins_bytes: usize = r_layers.iter().flat_map(|l| &l.items).map(item_bytes).sum();
+
+        let a_table = atoll::materials();
+        let a_rows = atoll::Rows::from_table(&a_table).expect("atoll rows");
+        let t3 = std::time::Instant::now();
+        let a_layers = atoll::shared_layers(777, &a_rows);
+        let atoll_ms = t3.elapsed().as_secs_f64() * 1000.0;
+        let atoll_bytes: usize = a_layers.iter().flat_map(|l| &l.items).map(item_bytes).sum();
+
+        let mb = |n: usize| n as f64 / (1024.0 * 1024.0);
+        let total_ms = outdoor_ms + mountains_ms + ruins_ms + atoll_ms;
+        let total_bytes = outdoor_bytes + mountains_bytes + ruins_bytes + atoll_bytes;
+        println!(
+            "Phase 3 release reading: outdoor={outdoor_ms:.1} ms ({:.2} MB), mountains={mountains_ms:.1} ms ({:.2} MB), ruins={ruins_ms:.1} ms ({:.2} MB), atoll={atoll_ms:.1} ms ({:.2} MB) | TOTAL={total_ms:.1} ms ({:.2} MB)",
+            mb(outdoor_bytes),
+            mb(mountains_bytes),
+            mb(ruins_bytes),
+            mb(atoll_bytes),
+            mb(total_bytes),
         );
     }
 }

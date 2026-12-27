@@ -32,6 +32,8 @@ mod path;
 mod picker;
 #[path = "cpu/planted.rs"]
 mod planted;
+#[path = "cpu/planted_fungal.rs"]
+mod planted_fungal;
 #[path = "cpu/queue_line.rs"]
 mod queue_line;
 #[path = "cpu/replay.rs"]

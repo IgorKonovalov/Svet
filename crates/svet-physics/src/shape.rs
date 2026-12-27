@@ -90,83 +90,245 @@ pub struct BodyShape {
     pub dominant_material: MaterialId,
     /// Bounding sphere radius around [`Self::com_local`], in `1/256` voxel.
     pub bound_radius: i64,
+    /// Mass-weighted average `Material::strength` across breakable voxels (`0` = unbreakable).
+    pub(crate) fracture_strength: u16,
+    /// Approximate cross-section area in voxels (`cbrt(solid_voxels^2)`), for impact stress.
+    pub(crate) cross_section_voxels: u32,
 }
 
-impl BodyShape {
-    /// Builds compound boxes and mass/inertia properties from `prefab` and `materials`.
-    ///
-    /// Returns `None` when `prefab` contains no non-air written voxels.
-    pub fn from_prefab(prefab: &Prefab, materials: &MaterialTable) -> Option<Self> {
-        let mut mass_sum: i128 = 0;
-        let mut com_num = [0i128; 3];
-        let mut fric_num: i128 = 0;
-        let mut rest_num: i128 = 0;
-        let mut solid_voxels: u32 = 0;
-        let mut mat_counts: std::collections::BTreeMap<MaterialId, u32> =
-            std::collections::BTreeMap::new();
+/// Single-pass accumulator for [`BodyShape`] mass properties, exact integer parallel-axis
+/// inertia moments, material counts and `8^3` brick occupancy masks.
+struct ShapeAccum<'a> {
+    materials: &'a MaterialTable,
+    mass_sum: i128,
+    breakable_mass: i128,
+    strength_num: i128,
+    com_num: [i128; 3],
+    s_xx: i128,
+    s_yy: i128,
+    s_zz: i128,
+    s_xy: i128,
+    s_xz: i128,
+    s_yz: i128,
+    fric_num: i128,
+    rest_num: i128,
+    solid_voxels: u32,
+    inline_mats: [(MaterialId, u32); 8],
+    inline_mat_len: usize,
+    extra_mats: Vec<(MaterialId, u32)>,
+    last_mat: MaterialId,
+    last_density: i64,
+    last_fric: i64,
+    last_rest: i64,
+    last_strength: i64,
+    last_mat_slot: usize,
+    fast_i64: bool,
+    grid: [u32; 3],
+    inline_bricks: [[u8; 64]; 8],
+    inline_brick_mask: u8,
+    use_inline_bricks: bool,
+    dense_bricks: Option<Vec<[u8; 64]>>,
+    sparse_bricks: std::collections::BTreeMap<[u32; 3], [u8; 64]>,
+}
 
-        prefab.for_each_written(|[x, y, z], mat| {
-            if mat == AIR {
-                return;
-            }
-            *mat_counts.entry(mat).or_insert(0) += 1;
-            let row = materials.get(mat);
-            let d = i128::from(row.map_or(1000u16, |m| m.density).max(1));
-            let f = i128::from(row.map_or(128u8, |m| m.friction));
-            let r = i128::from(row.map_or(25u8, |m| m.restitution));
-            mass_sum += d;
-            fric_num += d * f;
-            rest_num += d * r;
-            com_num[0] += d * (i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
-            com_num[1] += d * (i128::from(y) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
-            com_num[2] += d * (i128::from(z) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF));
-            solid_voxels += 1;
-        });
-        if solid_voxels == 0 || mass_sum <= 0 {
-            return None;
+/// Dense brick-mask grid cap (`8^3 = 512` bricks covers up to `64^3` voxel bodies).
+const DENSE_BRICK_GRID_CAP: usize = 512;
+
+impl<'a> ShapeAccum<'a> {
+    fn new(size: [u32; 3], materials: &'a MaterialTable) -> Self {
+        let grid = size.map(|s| s.div_ceil(8));
+        let n_bricks = (grid[0] as usize)
+            .saturating_mul(grid[1] as usize)
+            .saturating_mul(grid[2] as usize);
+        let use_inline_bricks = n_bricks > 0 && n_bricks <= 8;
+        let dense_bricks = (!use_inline_bricks && n_bricks > 0 && n_bricks <= DENSE_BRICK_GRID_CAP)
+            .then(|| vec![[0u8; 64]; n_bricks]);
+        let fast_i64 = size[0] <= 1024 && size[1] <= 1024 && size[2] <= 1024;
+        Self {
+            materials,
+            mass_sum: 0,
+            breakable_mass: 0,
+            strength_num: 0,
+            com_num: [0; 3],
+            s_xx: 0,
+            s_yy: 0,
+            s_zz: 0,
+            s_xy: 0,
+            s_xz: 0,
+            s_yz: 0,
+            fric_num: 0,
+            rest_num: 0,
+            solid_voxels: 0,
+            inline_mats: [(AIR, 0); 8],
+            inline_mat_len: 0,
+            extra_mats: Vec::new(),
+            last_mat: AIR,
+            last_density: 0,
+            last_fric: 0,
+            last_rest: 0,
+            last_strength: 0,
+            last_mat_slot: usize::MAX,
+            fast_i64,
+            grid,
+            inline_bricks: [[0u8; 64]; 8],
+            inline_brick_mask: 0,
+            use_inline_bricks,
+            dense_bricks,
+            sparse_bricks: std::collections::BTreeMap::new(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, [x, y, z]: [u32; 3], mat: MaterialId) {
+        if mat == AIR {
+            return;
+        }
+        if mat != self.last_mat {
+            self.last_mat = mat;
+            let row = self.materials.get(mat);
+            self.last_density = i64::from(row.map_or(1000u16, |m| m.density).max(1));
+            self.last_fric = i64::from(row.map_or(128u8, |m| m.friction));
+            self.last_rest = i64::from(row.map_or(25u8, |m| m.restitution));
+            self.last_strength = if self.materials.is_indestructible(mat) {
+                0
+            } else {
+                i64::from(row.map_or(1000u16, |m| m.strength))
+            };
+            self.last_mat_slot = if let Some(i) = self.inline_mats[..self.inline_mat_len]
+                .iter()
+                .position(|&(m, _)| m == mat)
+            {
+                i
+            } else if self.inline_mat_len < self.inline_mats.len() {
+                let i = self.inline_mat_len;
+                self.inline_mats[i] = (mat, 0);
+                self.inline_mat_len += 1;
+                i
+            } else if let Some(i) = self.extra_mats.iter().position(|&(m, _)| m == mat) {
+                8 + i
+            } else {
+                let i = 8 + self.extra_mats.len();
+                self.extra_mats.push((mat, 0));
+                i
+            };
+        }
+        if self.last_mat_slot < 8 {
+            self.inline_mats[self.last_mat_slot].1 += 1;
+        } else {
+            self.extra_mats[self.last_mat_slot - 8].1 += 1;
         }
 
-        let com_local = [
-            div_round(com_num[0], mass_sum) as i64,
-            div_round(com_num[1], mass_sum) as i64,
-            div_round(com_num[2], mass_sum) as i64,
-        ];
-        let friction = div_round(fric_num, mass_sum).clamp(0, 255) as u8;
-        let restitution = div_round(rest_num, mass_sum).clamp(0, 255) as u8;
-        let dominant_material = mat_counts
-            .into_iter()
-            .fold((AIR, 0u32), |(best_m, best_c), (m, c)| {
-                if c > best_c { (m, c) } else { (best_m, best_c) }
-            })
-            .0;
+        let d = self.last_density;
+        self.mass_sum += i128::from(d);
+        if self.last_strength > 0 {
+            self.breakable_mass += i128::from(d);
+            self.strength_num += i128::from(d * self.last_strength);
+        }
+        self.fric_num += i128::from(d * self.last_fric);
+        self.rest_num += i128::from(d * self.last_rest);
 
-        // Accumulate 12 * I_local in mass * fixed^2 to keep every per-voxel cube exact.
-        let mut i12 = [[0i128; 3]; 3];
-        let vox_self_12 = 2 * i128::from(FIXED_ONE) * i128::from(FIXED_ONE);
-        prefab.for_each_written(|[x, y, z], mat| {
-            if mat == AIR {
-                return;
+        let px = i64::from(x) * FIXED_ONE + FIXED_HALF;
+        let py = i64::from(y) * FIXED_ONE + FIXED_HALF;
+        let pz = i64::from(z) * FIXED_ONE + FIXED_HALF;
+        if self.fast_i64 {
+            let dpx = d * px;
+            let dpy = d * py;
+            let dpz = d * pz;
+            self.com_num[0] += i128::from(dpx);
+            self.com_num[1] += i128::from(dpy);
+            self.com_num[2] += i128::from(dpz);
+            self.s_xx += i128::from(dpx * px);
+            self.s_yy += i128::from(dpy * py);
+            self.s_zz += i128::from(dpz * pz);
+            self.s_xy += i128::from(dpx * py);
+            self.s_xz += i128::from(dpx * pz);
+            self.s_yz += i128::from(dpy * pz);
+        } else {
+            let d128 = i128::from(d);
+            let dpx = d128 * i128::from(px);
+            let dpy = d128 * i128::from(py);
+            let dpz = d128 * i128::from(pz);
+            self.com_num[0] += dpx;
+            self.com_num[1] += dpy;
+            self.com_num[2] += dpz;
+            self.s_xx += dpx * i128::from(px);
+            self.s_yy += dpy * i128::from(py);
+            self.s_zz += dpz * i128::from(pz);
+            self.s_xy += dpx * i128::from(py);
+            self.s_xz += dpx * i128::from(pz);
+            self.s_yz += dpy * i128::from(pz);
+        }
+        self.solid_voxels += 1;
+
+        let bx = x >> 3;
+        let by = y >> 3;
+        let bz = z >> 3;
+        let row_idx = ((z & 7) * 8 + (y & 7)) as usize;
+        let bit = 1u8 << (x & 7);
+        if self.use_inline_bricks {
+            let idx = ((bz * self.grid[1] + by) * self.grid[0] + bx) as usize;
+            self.inline_bricks[idx][row_idx] |= bit;
+            self.inline_brick_mask |= 1u8 << idx;
+        } else if let Some(dense) = self.dense_bricks.as_mut() {
+            let idx = (bz * self.grid[1] + by) * self.grid[0] + bx;
+            dense[idx as usize][row_idx] |= bit;
+        } else {
+            self.sparse_bricks.entry([bz, by, bx]).or_insert([0u8; 64])[row_idx] |= bit;
+        }
+    }
+
+    fn finish(mut self) -> Option<BodyShape> {
+        if self.solid_voxels == 0 || self.mass_sum <= 0 {
+            return None;
+        }
+        let fracture_strength = if self.breakable_mass > 0 && self.solid_voxels >= 10 {
+            div_round(self.strength_num, self.breakable_mass).clamp(1, i128::from(u16::MAX)) as u16
+        } else {
+            0
+        };
+        let cross_section_voxels =
+            cbrt_u64(u64::from(self.solid_voxels).saturating_mul(u64::from(self.solid_voxels)))
+                .max(1) as u32;
+
+        let com_local = [
+            div_round(self.com_num[0], self.mass_sum) as i64,
+            div_round(self.com_num[1], self.mass_sum) as i64,
+            div_round(self.com_num[2], self.mass_sum) as i64,
+        ];
+        let friction = div_round(self.fric_num, self.mass_sum).clamp(0, 255) as u8;
+        let restitution = div_round(self.rest_num, self.mass_sum).clamp(0, 255) as u8;
+        let mut best_m = AIR;
+        let mut best_c = 0u32;
+        for &(m, c) in self.inline_mats[..self.inline_mat_len]
+            .iter()
+            .chain(self.extra_mats.iter())
+        {
+            if c > best_c || (c == best_c && m < best_m) {
+                best_m = m;
+                best_c = c;
             }
-            let d = i128::from(materials.get(mat).map_or(1000u16, |m| m.density).max(1));
-            let dx = i128::from(x) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
-                - i128::from(com_local[0]);
-            let dy = i128::from(y) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
-                - i128::from(com_local[1]);
-            let dz = i128::from(z) * i128::from(FIXED_ONE) + i128::from(FIXED_HALF)
-                - i128::from(com_local[2]);
-            i12[0][0] += d * (vox_self_12 + 12 * (dy * dy + dz * dz));
-            i12[1][1] += d * (vox_self_12 + 12 * (dx * dx + dz * dz));
-            i12[2][2] += d * (vox_self_12 + 12 * (dx * dx + dy * dy));
-            let xy = -12 * d * dx * dy;
-            let xz = -12 * d * dx * dz;
-            let yz = -12 * d * dy * dz;
-            i12[0][1] += xy;
-            i12[1][0] += xy;
-            i12[0][2] += xz;
-            i12[2][0] += xz;
-            i12[1][2] += yz;
-            i12[2][1] += yz;
-        });
+        }
+        let dominant_material = best_m;
+
+        // Exact integer parallel-axis theorem in `i128`: bit-identical to summing `(p - com)`
+        // per voxel, without a second pass over the prefab.
+        let cx = i128::from(com_local[0]);
+        let cy = i128::from(com_local[1]);
+        let cz = i128::from(com_local[2]);
+        let dx2 = self.s_xx - 2 * cx * self.com_num[0] + cx * cx * self.mass_sum;
+        let dy2 = self.s_yy - 2 * cy * self.com_num[1] + cy * cy * self.mass_sum;
+        let dz2 = self.s_zz - 2 * cz * self.com_num[2] + cz * cz * self.mass_sum;
+        let dxy = self.s_xy - cx * self.com_num[1] - cy * self.com_num[0] + cx * cy * self.mass_sum;
+        let dxz = self.s_xz - cx * self.com_num[2] - cz * self.com_num[0] + cx * cz * self.mass_sum;
+        let dyz = self.s_yz - cy * self.com_num[2] - cz * self.com_num[1] + cy * cz * self.mass_sum;
+
+        let vox_self_12 = 2 * i128::from(FIXED_ONE) * i128::from(FIXED_ONE);
+        let self_term = self.mass_sum * vox_self_12;
+        let i12 = [
+            [self_term + 12 * (dy2 + dz2), -12 * dxy, -12 * dxz],
+            [-12 * dxy, self_term + 12 * (dx2 + dz2), -12 * dyz],
+            [-12 * dxz, -12 * dyz, self_term + 12 * (dx2 + dy2)],
+        ];
         let mut inertia = [[0i128; 3]; 3];
         for r in 0..3 {
             for c in 0..3 {
@@ -174,10 +336,56 @@ impl BodyShape {
             }
         }
         let inv_inertia_local = invert_symmetric_3x3(inertia);
-        let mass = mass_sum as i64;
-        let inv_mass = div_round(1i128 << INV_MASS_SHIFT, mass_sum) as i64;
+        let mass = self.mass_sum as i64;
+        let inv_mass = div_round(1i128 << INV_MASS_SHIFT, self.mass_sum) as i64;
 
-        let voxel_boxes = greedy_brick_boxes(prefab);
+        let mut voxel_boxes = Vec::with_capacity(32);
+        if self.use_inline_bricks {
+            let gx = self.grid[0];
+            let gy = self.grid[1];
+            let gz = self.grid[2];
+            let mut idx = 0usize;
+            for bz in 0..gz {
+                for by in 0..gy {
+                    for bx in 0..gx {
+                        if (self.inline_brick_mask >> idx) & 1 != 0 {
+                            greedy_merge_mask_8(
+                                &mut self.inline_bricks[idx],
+                                [bx * 8, by * 8, bz * 8],
+                                &mut voxel_boxes,
+                            );
+                        }
+                        idx += 1;
+                    }
+                }
+            }
+        } else if let Some(dense) = self.dense_bricks {
+            let gx = self.grid[0];
+            let gy = self.grid[1];
+            let gz = self.grid[2];
+            let mut idx = 0usize;
+            for bz in 0..gz {
+                for by in 0..gy {
+                    for bx in 0..gx {
+                        let mut mask = dense[idx];
+                        idx += 1;
+                        if mask.iter().any(|&b| b != 0) {
+                            greedy_merge_mask_8(
+                                &mut mask,
+                                [bx * 8, by * 8, bz * 8],
+                                &mut voxel_boxes,
+                            );
+                        }
+                    }
+                }
+            }
+        } else {
+            for ([bz, by, bx], mut mask) in self.sparse_bricks {
+                greedy_merge_mask_8(&mut mask, [bx * 8, by * 8, bz * 8], &mut voxel_boxes);
+            }
+        }
+        merge_adjacent_boxes_u32(&mut voxel_boxes);
+
         let mut boxes = Vec::with_capacity(voxel_boxes.len());
         let mut max_r2: u128 = 0;
         for [lo, hi] in voxel_boxes {
@@ -191,43 +399,65 @@ impl BodyShape {
         }
         let bound_radius = isqrt(max_r2) as i64 + 1;
 
-        Some(Self {
+        Some(BodyShape {
             boxes,
             com_local,
             mass,
             inv_mass,
             inv_inertia_local,
-            solid_voxels,
+            solid_voxels: self.solid_voxels,
             friction,
             restitution,
             dominant_material,
             bound_radius,
+            fracture_strength,
+            cross_section_voxels,
         })
     }
 }
 
-/// Decomposes solid voxels of `prefab` into greedy-merged boxes per `8^3` brick, then merges
-/// exact-matching adjacent boxes across brick boundaries. Iterates only written voxels via
-/// `Prefab::for_each_written` and visits bricks in ascending `(bz, by, bx)` order.
-fn greedy_brick_boxes(prefab: &Prefab) -> Vec<[[u32; 3]; 2]> {
-    let mut bricks: std::collections::BTreeMap<[u32; 3], [u8; 64]> =
-        std::collections::BTreeMap::new();
-    prefab.for_each_written(|[x, y, z], mat| {
-        if mat == AIR {
-            return;
-        }
-        let key = [z / 8, y / 8, x / 8];
-        let lx = (x & 7) as usize;
-        let ly = (y & 7) as usize;
-        let lz = (z & 7) as usize;
-        bricks.entry(key).or_insert([0u8; 64])[lz * 8 + ly] |= 1u8 << lx;
-    });
-    let mut out = Vec::new();
-    for ([bz, by, bx], mut mask) in bricks {
-        greedy_merge_mask_8(&mut mask, [bx * 8, by * 8, bz * 8], &mut out);
+impl BodyShape {
+    /// Builds compound boxes and mass/inertia properties from `prefab` and `materials`.
+    ///
+    /// Returns `None` when `prefab` contains no non-air written voxels.
+    pub fn from_prefab(prefab: &Prefab, materials: &MaterialTable) -> Option<Self> {
+        let mut acc = ShapeAccum::new(prefab.size(), materials);
+        prefab.for_each_written(|pos, mat| acc.push(pos, mat));
+        acc.finish()
     }
-    merge_adjacent_boxes_u32(&mut out);
-    out
+
+    /// Builds compound boxes and mass/inertia properties directly from cropped local voxels
+    /// shifted by `origin` (bit-identical to [`Self::from_prefab`] without decoding the prefab).
+    pub(crate) fn from_shifted_voxels(
+        size: [u32; 3],
+        origin: [i32; 3],
+        voxels: &[([u32; 3], MaterialId)],
+        materials: &MaterialTable,
+    ) -> Option<Self> {
+        let ox = origin[0] as u32;
+        let oy = origin[1] as u32;
+        let oz = origin[2] as u32;
+        let mut acc = ShapeAccum::new(size, materials);
+        for &(p, mat) in voxels {
+            acc.push([p[0] - ox, p[1] - oy, p[2] - oz], mat);
+        }
+        acc.finish()
+    }
+}
+
+/// Exact integer cube root `floor(n^(1/3))` for `u64`.
+fn cbrt_u64(n: u64) -> u64 {
+    let mut lo = 0u64;
+    let mut hi = 2_642_246u64; // floor(u64::MAX^(1/3)) + 1
+    while lo + 1 < hi {
+        let mid = lo + (hi - lo) / 2;
+        if mid.saturating_mul(mid).saturating_mul(mid) <= n {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
 }
 
 /// Greedy-merges set bits in an `8^3` mask (`mask[z * 8 + y]` holds X bits `0..8`) into boxes
@@ -419,6 +649,15 @@ pub(crate) fn div_round(n: i128, d: i128) -> i128 {
     } else {
         rounded as i128
     }
+}
+
+/// Right-shift by `shift` with round-half-away-from-zero (`i64` fast path, bit-identical to
+/// [`shr_round`] when `|n| <= i64::MAX - (1 << (shift - 1))`).
+#[inline]
+pub(crate) fn shr_round_i64(n: i64, shift: u32) -> i64 {
+    let half = 1u64 << (shift - 1);
+    let q = (n.unsigned_abs() + half) >> shift;
+    if n < 0 { -(q as i64) } else { q as i64 }
 }
 
 /// Right-shift by `shift` with round-half-away-from-zero.

@@ -12,18 +12,23 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 30] = [
+pub const FRAME_PASSES: [&str; 36] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
+    "cloud sky",
     "sky irradiance",
+    "cloud bsm",
     "far raster",
+    "fall map",
     "water wave",
     "hit",
     "sky aerial",
     "froxel depth",
     "froxel scatter",
     "froxel integrate",
+    "cloud march",
+    "cloud reconstruct",
     "light",
     "temporal",
     "atrous",
@@ -42,6 +47,7 @@ pub const FRAME_PASSES: [&str; 30] = [
     "bloom up",
     "fsr2 rcas",
     "fsr2 tone",
+    "precip",
     "exposure",
 ];
 
@@ -102,6 +108,9 @@ pub(super) struct Uniforms<'a> {
 /// The encode's bind groups.
 pub(super) struct Binds<'a> {
     pub(super) world_bind: wgpu::BindGroup,
+    pub(super) world_bind_no_fall: Option<wgpu::BindGroup>,
+    pub(super) fall_map: Option<crate::fall_map::FallMapPlan>,
+    pub(super) precip: Option<crate::precip::PrecipPlan>,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
     pub(super) hit_bind: wgpu::BindGroup,
@@ -113,6 +122,9 @@ pub(super) struct Binds<'a> {
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
+    pub(super) clouds_bind: wgpu::BindGroup,
+    pub(super) clouds_bsm_bind: wgpu::BindGroup,
+    pub(super) cloud_passes: Option<CloudPassBinds>,
     pub(super) out: OutputBinds<'a>,
 }
 
@@ -383,6 +395,8 @@ impl Frame {
     ) {
         self.binds.tick();
         let uni = self.write_uniforms(world, params, keep);
+        let fall_map = self.prepare_fall_map(world, uni.p.views[0].origin, &uni.boxes);
+        self.write_weather_uniform(fall_map.as_ref(), keep);
         for (slot, v) in self
             .state
             .last_flags
@@ -393,7 +407,7 @@ impl Frame {
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
         let views = &uni.p.views[..(uni.p.view_count as usize).min(MAX_VIEWS)];
-        let binds = self.bind_groups(encoder, world, views, &uni.boxes);
+        let binds = self.bind_groups(encoder, world, views, &uni, fall_map, keep);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
         let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
@@ -410,7 +424,7 @@ impl Frame {
     }
 
     fn fill_open_cam(&self, world: &GpuWorld, p: &mut Params) {
-        if !(self.sky.sky.is_some() && self.sky.aerial) {
+        if !((self.sky.sky.is_some() && self.sky.aerial) || self.weather.has_haze()) {
             return;
         }
         let far_levels = if self.far.on {
@@ -647,6 +661,36 @@ impl Frame {
         out
     }
 
+    /// Builds the `liquid` and `composite` dispatches that read `@group(1)` `Group::Clouds`.
+    fn liquid_and_composite<'a>(
+        &'a self,
+        binds: &'a Binds<'_>,
+        full: [u32; 2],
+    ) -> [Dispatches<'a>; 2] {
+        let world = &binds.world_bind;
+        let clouds = &binds.clouds_bind;
+        let liquid = if let Some(b) = &binds.liquid_bind
+            && self.state.look.view.shades()
+        {
+            Dispatches::one(Dispatch {
+                pipeline: self.pipes.pipeline(&self.device, P_LIQUID),
+                groups: [Some(world), Some(clouds), Some(b), None],
+                workgroups: [full[0], full[1], 1],
+                indirect: None,
+            })
+        } else {
+            Dispatches::default()
+        };
+        let out = &binds.out;
+        let composite = Dispatches::one(Dispatch {
+            pipeline: out.composite,
+            groups: [Some(world), Some(clouds), Some(&out.composite_bind), None],
+            workgroups: [full[0], full[1], 1],
+            indirect: None,
+        });
+        [liquid, composite]
+    }
+
     /// The encode's record stage: FSR 2's inputs, the dispatches of every pass, the frame's
     /// parameters written, each pass recorded in [`FRAME_PASSES`] order, and the exposure.
     fn record(
@@ -681,6 +725,7 @@ impl Frame {
         }
         let hit_pipeline = self.hit_pipeline(counting);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
+        let fall_map = self.fall_map_dispatches(binds);
         let water_wave = self.water_wave_dispatches(binds);
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
@@ -730,6 +775,7 @@ impl Frame {
         }
         let [froxel_depth, froxel_scatter, froxel_integrate] = self.froxel_dispatches(
             world,
+            &binds.clouds_bsm_bind,
             froxel_binds.as_ref(),
             &p,
             !uni.boxes.is_empty(),
@@ -738,69 +784,69 @@ impl Frame {
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));
         let [fsr_head @ .., rcas, tone] = fsr_binds
             .as_ref()
-            .map(|(f, b)| b.passes(f, world))
+            .map(|(f, b)| b.passes(f, world, &binds.clouds_bsm_bind))
             .unwrap_or_default();
         let bloom = match (&bloom_binds, self.bloom()) {
             (Some(b), Some(chain)) => b.passes(chain),
             _ => Default::default(),
         };
-        let out = &binds.out;
         let sky_binds = self.sky_binds([p.views[0].origin[2], binds.voxel_size], &t.hit_pos[c]);
-        let (sky, aerial) = self.sky_dispatches(world, sky_binds.as_ref());
-        let light = Dispatches::one(frame_pass(
+        let ([sky_t, sky_ms, sky_v, sky_irr], aerial) = self.sky_dispatches(
             world,
-            self.light_pipeline(),
-            &binds.light_bind,
-            2,
-            full,
-        ));
-        let liquid = if let Some(b) = &binds.liquid_bind
-            && self.state.look.view.shades()
-        {
+            sky_binds.as_ref(),
+            &binds.clouds_bind,
+            &binds.clouds_bsm_bind,
+        );
+        let [cloud_sky, cloud_bsm, cloud_march, cloud_reconstruct] =
+            self.cloud_dispatches(world, binds.cloud_passes.as_ref());
+        let light = Dispatches::one(Dispatch {
+            pipeline: self.light_pipeline(),
+            groups: [
+                Some(world),
+                Some(&binds.clouds_bsm_bind),
+                Some(&binds.light_bind),
+                None,
+            ],
+            workgroups: [full[0], full[1], 1],
+            indirect: None,
+        });
+        let [liquid, composite] = self.liquid_and_composite(binds, full);
+        let passes = [
+            sky_t,
+            sky_ms,
+            sky_v,
+            cloud_sky,
+            sky_irr,
+            cloud_bsm,
+            Dispatches::default(),
+            fall_map,
+            water_wave,
+            hit,
+            aerial,
+            froxel_depth,
+            froxel_scatter,
+            froxel_integrate,
+            cloud_march,
+            cloud_reconstruct,
+            light,
             Dispatches::one(frame_pass(
                 world,
-                self.pipes.pipeline(device, P_LIQUID),
-                b,
+                self.temporal_pipeline(),
+                &binds.temporal_bind,
                 2,
                 full,
-            ))
-        } else {
-            Dispatches::default()
-        };
-        let passes = sky
-            .into_iter()
-            .chain([
-                Dispatches::default(),
-                water_wave,
-                hit,
-                aerial,
-                froxel_depth,
-                froxel_scatter,
-                froxel_integrate,
-                light,
-                Dispatches::one(frame_pass(
-                    world,
-                    self.temporal_pipeline(),
-                    &binds.temporal_bind,
-                    2,
-                    full,
-                )),
-                atrous,
-                probes,
-                gather,
-                liquid,
-                Dispatches::one(frame_pass(
-                    world,
-                    out.composite,
-                    &out.composite_bind,
-                    2,
-                    full,
-                )),
-            ])
-            .chain(fsr_head)
-            .chain(bloom)
-            .chain([rcas, tone]);
-        self.record_passes(encoder, passes, &p, timer);
+            )),
+            atrous,
+            probes,
+            gather,
+            liquid,
+            composite,
+        ]
+        .into_iter()
+        .chain(fsr_head)
+        .chain(bloom)
+        .chain([rcas, tone]);
+        self.record_passes(encoder, passes, &p, binds.precip.as_ref(), timer);
     }
 
     /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
@@ -899,11 +945,13 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
+        precip: Option<&crate::precip::PrecipPlan>,
         timer: Option<&PassTimer>,
     ) {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
+        let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
         let mut pass_count = 0u32;
         if let Some(timer) = timer {
@@ -937,6 +985,13 @@ impl Frame {
                         capture.size(),
                     );
                 }
+            }
+            if let Some(plan) = precip {
+                self.encode_precip(
+                    encoder,
+                    plan,
+                    (timer.passes() > precip_pass).then(|| timer.render_writes_at(precip_pass)),
+                );
             }
             pass_count += 1;
             self.exposure.encode(
@@ -1009,6 +1064,9 @@ impl Frame {
                 }
             }
             self.exposure.finish(encoder);
+            if let Some(plan) = precip {
+                self.encode_precip(encoder, plan, None);
+            }
         }
         self.state
             .compute_passes

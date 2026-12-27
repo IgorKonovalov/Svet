@@ -156,14 +156,20 @@ impl<A: InspectApp> Editor<A> {
     pub fn with_layout(mut app: A, layout: Layout) -> Self {
         app.set_embedded(true);
         let roles = app.roles();
+        let specimens_launch = app.prefers_specimens_tab();
+        let mut chrome = Chrome {
+            layout,
+            roles,
+            hide_belt: specimens_launch,
+            ..Chrome::default()
+        };
+        if specimens_launch {
+            chrome.model.bottom.tab = crate::ui::bottom::Tab::Specimens;
+        }
         Self {
             app,
             session: Session::default(),
-            chrome: Chrome {
-                layout,
-                roles,
-                ..Chrome::default()
-            },
+            chrome,
             ctx: egui::Context::default(),
             winit: None,
             raw: None,
@@ -259,6 +265,24 @@ impl<A: InspectApp> Editor<A> {
     /// Toggles viewport overlay pills outside `F11`.
     pub fn set_pills_visible(&mut self, visible: bool) {
         self.chrome.hide_pills = !visible;
+        self.input_dirty = true;
+    }
+
+    /// Whether the 9-slot creative belt bar is currently visible in the viewport.
+    pub fn belt_visible(&self) -> bool {
+        self.chrome.belt_visible()
+    }
+
+    /// Shows or hides the 9-slot creative belt bar live, syncing with the host toggle when
+    /// advertised in [`Roles::belt_toggle`] (Plan 0199 Phase 5).
+    pub fn set_belt_visible(&mut self, visible: bool) {
+        self.chrome.hide_belt = !visible;
+        if let Some(label) = self.chrome.roles.belt_toggle {
+            let currently_visible = self.chrome.belt_visible();
+            if currently_visible != visible {
+                let _ = self.send_inspect_line(&format!("flip\t{label}"));
+            }
+        }
         self.input_dirty = true;
     }
 

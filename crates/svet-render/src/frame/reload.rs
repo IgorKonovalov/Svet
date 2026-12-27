@@ -69,13 +69,18 @@ impl Frame {
         let rebuilt = self.pipes.rebuild(&self.device, &changed, &next, hdr)?;
         let fsr = match self.up.fsr.as_ref() {
             Some(f) => f
-                .rebuild(&self.device, &self.pipes.world_layout, &changed, &next)
+                .rebuild(
+                    &self.device,
+                    [&self.pipes.world_layout, &self.pipes.clouds_bsm_layout],
+                    &changed,
+                    &next,
+                )
                 .map_err(&err)?,
             None => Vec::new(),
         };
         let sky = self
             .sky
-            .rebuild(&self.device, &changed, &next)
+            .rebuild(&self.device, &self.pipes.clouds_layout, &changed, &next)
             .map_err(&err)?;
         let far = self
             .far
@@ -87,6 +92,11 @@ impl Frame {
             .map_err(&err)?;
         let exposure = self
             .exposure
+            .rebuild(&self.device, &changed, &next)
+            .map_err(&err)?;
+        let precip = self
+            .weather
+            .precip
             .rebuild(&self.device, &changed, &next)
             .map_err(&err)?;
 
@@ -103,6 +113,9 @@ impl Frame {
         if exposure.is_some() {
             passes.push("exposure");
         }
+        if precip.is_some() {
+            passes.push("precip");
+        }
 
         if let Some(pipe) = self.pipes.swap(rebuilt, next.clone())
             && let Some((_, old)) = self.up.composite_hdr.as_mut()
@@ -118,6 +131,7 @@ impl Frame {
         if let Some(pipe) = exposure {
             self.exposure.swap(pipe);
         }
+        self.weather.precip.swap(precip, &next);
         Ok(Reloaded {
             passes,
             ms: ms_since(start),

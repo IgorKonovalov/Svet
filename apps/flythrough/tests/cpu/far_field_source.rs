@@ -841,8 +841,8 @@ fn plant_materials(forest: &ForestSource) -> Vec<MaterialId> {
 }
 
 /// `inner`'s plants with each item's far copies built here from its own prefab, in its own
-/// frame: under [`CANOPY_RULE`] (porous) for a tree, shrub or log, under [`FAR_RULE`] for the
-/// ground growth ([`grown::growth_items`]).
+/// frame: under [`CANOPY_RULE`] (porous) for trees, bushes, tussocks, ferns and logs, and
+/// under [`FAR_RULE`] (`MipRule::Half`) for cushions, boulders and fungi.
 #[derive(Clone)]
 struct Rebuilt<P> {
     inner: P,
@@ -851,15 +851,21 @@ struct Rebuilt<P> {
 
 impl<P: Planting> Rebuilt<P> {
     fn new(inner: P, seed: u64) -> Self {
-        let growth: Vec<u64> = grown::growth_items(seed)
-            .iter()
-            .map(|i| i.prefab.id())
+        let mut half_ids: Vec<u64> = (0..grown::UNDERGROWTH_COUNT)
+            .filter(|&slot| grown::undergrowth_uses_half_rule(slot))
+            .map(|slot| grown::grow_undergrowth_slot(seed, slot).prefab.id())
             .collect();
+        for v in 0..grown::GIANT_MUSHROOM_VARIANTS {
+            half_ids.push(grown::grow_giant_mushroom(seed, v).prefab.id());
+        }
+        for v in 0..grown::TALL_MUSHROOM_VARIANTS {
+            half_ids.push(grown::grow_tall_mushroom(seed, v).prefab.id());
+        }
         let items = inner
             .items()
             .iter()
             .map(|i| {
-                let rule = if growth.contains(&i.prefab.id()) {
+                let rule = if half_ids.contains(&i.prefab.id()) {
                     FAR_RULE
                 } else {
                     CANOPY_RULE
