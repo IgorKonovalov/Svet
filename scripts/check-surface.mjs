@@ -77,9 +77,9 @@ const PINS = {
     "find_unsupported_with_stats", "fixed", "grow", "hash", "layout", "lod", "log", "noise",
     "persist", "plant", "prefab", "regions", "reveal", "scatter", "stamp", "stream", "wire",
   ],
-  // 81
+  // 80
   "svet-render": [
-    "BakeError", "BakeSettings", "BodyLook", "Camera", "CloudQuality", "CloudStyle", "Clouds",
+    "BakeError", "BakeSettings", "BodyLook", "Camera", "CloudQuality", "Clouds",
     "DeviceError", "DevicePreference", "DisplayPose", "EntityMirror", "EntityUploadError",
     "FRAME_PASSES", "FarStats", "Frame", "FrameInput", "GpuWorld", "GpuWorldConfig",
     "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats", "Light", "LightSettings",

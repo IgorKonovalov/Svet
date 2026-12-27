@@ -889,3 +889,22 @@ Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame 
   - `Rich`: `607,494,548 B` (`main`) -> `613,786,004 B` (`plan-0184`), **`+6,291,456 B` (`+6.00 MiB` exact)**
     (`40.9 %` of `1.5 GB` misc VRAM ceiling).
 - `SAMPLED_TEXTURES_NEEDED` (`21`) and `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0` limit raises).
+
+## Volumetric clouds, 3D noise and Beer Shadow Map ([Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), 2026-12-27)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
+`frame targets` comparing `--clouds off` against active defaults (`plan-0187` Phase 5;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+- **`CloudQuality::Off` (or `set_clouds(None)` / caves):** `595,999,124 B` Floor / `613,786,004 B`
+  Rich -> **`+0 B` exact** (lazy 3D noise and cloud targets unallocated; matches pre-0187 `frame targets`
+  byte-for-byte).
+- **Active clouds (`Floor` `Medium` and `Rich` `High` at `1920x1080` from `960x540`, quarter-res `480x270`):**
+  - `Floor`: `595,999,124 B` -> `614,694,108 B`, **`+18,694,984 B` (`+17.83 MiB` exact)** across
+    mipped `128^3` base + `32^3` detail `Rgba8Unorm` noise (`9.29 MiB`), `2 x 512^2 Rgba16Float`
+    BSM (`4.00 MiB`), `192 x 64 Rgba16Float` `cloud_sky` (`0.09 MiB`), and quarter-res `480 x 270`
+    colour/depth ping-pong targets (`4.45 MiB`), `41.0 %` of `1.5 GB` misc VRAM ceiling.
+  - `Rich`: `613,786,004 B` -> `632,480,988 B`, **`+18,694,984 B` (`+17.83 MiB` exact)**,
+    `42.2 %` of `1.5 GB` misc VRAM ceiling.
+- `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
+  `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).

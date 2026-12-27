@@ -1,8 +1,11 @@
 // Quarter-res temporally amortised volumetric cumulus shell raymarch (`ADR-0030`, `Plan 0187`).
 // Compiled after `common.wgsl`, `sky_atmosphere.wgsl`, `sky.wgsl` and `clouds_common.wgsl`.
 // Uniform `2x2` checker amortisation across `Low`/`Medium`/`High` (`ADR-0136`; zero `4x4`
-// `Portable` branch), upgrading automatically to `1x1` when the camera is inside the cloud
-// shell, when temporal history is invalid, or when `CLOUD_FLAG_EVERY_PIXEL` is set.
+// `Portable` branch), upgrading automatically to `1x1` when the camera is inside or near the
+// cloud shell, on terrain/sky depth discontinuities, when temporal history is invalid, or when
+// `CLOUD_FLAG_EVERY_PIXEL` is set. Depth-clipped against primary `hit_pos_in` for true 3D
+// fly-through clouds around and above terrain, with near-concentrated progressive step spacing
+// and Nyquist detail-erosion LOD to prevent low-cloud horizon shimmer.
 //
 // Bindings, group 2:
 //   0  texture_3d<f32>      base_noise_in    128^3 mipped Perlin-Worley/Worley base volume
@@ -10,12 +13,21 @@
 //   2  uniform              cloud_sky_e      `E_sky` per direction (`array<vec4<f32>, 6>`)
 //   3  storage texture 2d   march_color_out  rgba16float: un-exposed cloud radiance + T
 //   4  storage texture 2d   march_depth_out  r32float: transmittance-weighted cloud depth (m)
+//   5  texture_2d<f32>      hit_pos_in       primary hit buffer (`w = t` in voxels, `BIG` miss)
 
 @group(2) @binding(0) var base_noise_in: texture_3d<f32>;
 @group(2) @binding(1) var detail_noise_in: texture_3d<f32>;
 @group(2) @binding(2) var<uniform> cloud_sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(3) var march_color_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(4) var march_depth_out: texture_storage_2d<r32float, write>;
+@group(2) @binding(5) var hit_pos_in: texture_2d<f32>;
+
+// Near-concentrated monotonic step warp `u in [0, 1] -> [0, 1]`: uniform (`w = 0`) for short
+// paths and progressively denser near `t_start` (`w -> 0.90`) for long low-cloud horizon spans.
+fn cloud_step_warp(u: f32, w: f32) -> f32 {
+    let u2 = u * u;
+    return (1.0 - w) * u + w * (0.55 * u2 + 0.45 * u2 * u);
+}
 
 // 2x2 Bayer/checker sub-pixel offset for `frame_idx % 4`: (0,0), (1,1), (1,0), (0,1).
 fn cloud_checker_offset(frame_idx: u32) -> vec2<u32> {
@@ -64,12 +76,17 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
+    let vox_m = max(params.voxel_size, 1e-4);
+    let hit_range = cloud_quarter_hit_range_m(hit_pos_in, px, vox_m);
+    let t_hit_m = hit_range.y;
+    let depth_edge = cloud_depth_is_edge(hit_range);
+
     let cam_alt_m = sky.camera_alt * 1000.0;
     let base_m = clouds.shell.z;
     let top_m = cloud_effective_top_m();
-    let inside_shell = cam_alt_m >= base_m && cam_alt_m <= top_m;
+    let near_shell = (clouds.grid.w & 2u) != 0u;
     let hist_valid = (clouds.grid.w & 1u) != 0u;
-    let full_rate = inside_shell || !hist_valid || clouds_every_pixel();
+    let full_rate = near_shell || depth_edge || !hist_valid || clouds_every_pixel();
     if (!full_rate) {
         let off = cloud_checker_offset(clouds.grid.z);
         if ((gid.x & 1u) != off.x || (gid.y & 1u) != off.y) {
@@ -90,18 +107,29 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    // Clamp extreme grazing horizon paths to 44 km (`ADR-0030`).
+    // Depth-clip the shell exit against primary terrain `t_hit_m` and cap grazing horizon paths
+    // to 30 km so low clouds stay well-sampled and dissolve smoothly into aerial haze.
     let t_start = max(bounds.x, 0.0);
-    let t_end = min(bounds.y, t_start + 44000.0);
+    let t_cap = min(bounds.y, t_start + 30000.0);
+    let t_end = min(t_cap, t_hit_m);
+    if (t_end <= t_start + 0.5) {
+        textureStore(march_color_out, px, vec4<f32>(0.0, 0.0, 0.0, 1.0));
+        textureStore(march_depth_out, px, vec4<f32>(0.0));
+        return;
+    }
     let path_m = max(t_end - t_start, 1.0);
     let n_steps = clamp(u32(clouds.wind.w), 16u, 64u);
-    let dt_m = path_m / f32(n_steps);
+    let inv_n = 1.0 / f32(n_steps);
+    let warp_w = clamp((path_m - 2000.0) / 12000.0, 0.0, 0.90);
+    let avg_dt_m = path_m * inv_n;
 
-    // Deterministic blue-noise jitter (zero wall clock, repeatable per pixel and frame).
-    let bn_px = vec2<i32>(i32((gid.x + clouds.grid.z * 17u) & 127u), i32((gid.y + clouds.grid.z * 31u) & 127u));
-    let jitter = select(textureLoad(blue_noise, bn_px, 0).x, 0.5, clouds_every_pixel());
+    // Spatially stable blue-noise dither with a bounded 4-phase sub-step offset damped to 0 at
+    // long horizon steps so low clouds never boil at rest (`Plan 0187 Phase 5`).
+    let bn_spatial = textureLoad(blue_noise, vec2<i32>(i32(gid.x & 127u), i32(gid.y & 127u)), 0).x;
+    let phase_4 = f32((clouds.grid.z >> 2u) & 3u) * 0.25;
+    let temporal_dither = 0.25 * (1.0 - smoothstep(60.0, 200.0, avg_dt_m));
+    let jitter = select(fract(bn_spatial + phase_4 * temporal_dither), 0.5, clouds_every_pixel());
 
-    let vox_m = max(params.voxel_size, 1e-4);
     let cam_xy_m = ray.o.xy * vox_m;
     let has_key = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > -0.02;
     let key_dir = sky.key_dir;
@@ -123,14 +151,29 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
     var depth_den = 0.0;
     let span_m = max(top_m - base_m, 100.0);
     let r_cam_km = sky.bottom_radius + max(cam_alt_m, 0.0) * 0.001;
+    let far_fade_start = t_start + 24000.0;
+    let far_fade_end = t_start + 30000.0;
 
     for (var i = 0u; i < n_steps; i++) {
-        let t_m = t_start + (f32(i) + jitter) * dt_m;
+        let s0 = cloud_step_warp(f32(i) * inv_n, warp_w);
+        let s1 = cloud_step_warp(f32(i + 1u) * inv_n, warp_w);
+        let t0_step = t_start + path_m * s0;
+        let t1_step = t_start + path_m * s1;
+        let dt_m = max(t1_step - t0_step, 1.0);
+        let t_m = t0_step + jitter * dt_m;
         let t_km = t_m * 0.001;
         // Exact curved-earth altitude above surface at distance `t_m`.
         let alt_m = (length(vec3<f32>(d.x * t_km, d.y * t_km, r_cam_km + d.z * t_km)) - sky.bottom_radius) * 1000.0;
         let p_m = vec3<f32>(cam_xy_m + d.xy * t_m, alt_m);
-        let sigma = cloud_density_at(p_m, base_noise_in, detail_noise_in, 0, true);
+        // Nyquist LOD: fade `32^3` detail erosion to 0 before `dt_m` aliases detail cells and
+        // raise base-noise mip proportionally to step length and angular pixel footprint.
+        let det_dt_fade = 1.0 - smoothstep(45.0, 130.0, dt_m);
+        let det_dist_fade = 1.0 - smoothstep(2500.0, 9000.0, t_m);
+        let detail_scale = det_dt_fade * det_dist_fade;
+        let foot_m = max(dt_m * 0.65, t_m * 0.0035);
+        let mip_f = clamp(log2(max(foot_m / 28.0, 1.0)), 0.0, 4.0);
+        let far_w = 1.0 - smoothstep(far_fade_start, far_fade_end, t_m);
+        let sigma = cloud_density_lod(p_m, base_noise_in, detail_noise_in, mip_f, detail_scale, true) * far_w;
         if (sigma > 1e-5) {
             let h_frac = clamp((alt_m - base_m) / span_m, 0.0, 1.0);
             let step_tr = exp(-sigma * dt_m);
@@ -155,12 +198,14 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    // Transmittance-weighted aerial haze toward distant horizons so clouds dissolve softly.
+    // Transmittance-weighted aerial haze toward distant horizons so clouds dissolve softly
+    // (gated off on steep downward rays over terrain below the cloud deck).
     let mean_t_m = select(t_start, depth_num / max(depth_den, 1e-5), depth_den > 1e-5);
     let alpha = 1.0 - tr;
     if (alpha > 1e-4) {
         let haze_fade = exp(-mean_t_m * 0.000032);
-        let aerial_mix = (1.0 - haze_fade) * smoothstep(0.30, 0.02, d.z);
+        let up_gate = smoothstep(-0.08, 0.01, d.z);
+        let aerial_mix = (1.0 - haze_fade) * smoothstep(0.30, 0.02, d.z) * up_gate;
         l_acc = mix(l_acc, horizon_l * alpha, aerial_mix * 0.85);
     }
 

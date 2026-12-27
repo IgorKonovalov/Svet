@@ -1,8 +1,8 @@
 // Quarter-res temporal reconstruction for the `2x2` amortised cumulus shell (`ADR-0030`,
-// `Plan 0187`). Compiled after `common.wgsl` and `clouds_common.wgsl`.
-// Reprojects non-marched sub-pixels using cloud front depth and wind velocity, clamps history
-// to the freshly marched spatial neighborhood, and falls back to spatial neighbor fill on
-// disocclusion or history invalidation (`0` `NaN`/`Inf`).
+// `Plan 0187`). Compiled after `common.wgsl`, `hitrec.wgsl` and `clouds_common.wgsl`.
+// Depth-aware bilateral neighborhood gather against primary `hit_pos_in` keeps mountain and
+// canyon silhouettes free of quarter-res halos, while tight variance clamping and fresh-pixel
+// temporal damping eliminate rest shimmer (`0` `NaN`/`Inf`).
 //
 // Bindings, group 2:
 //   0  texture_2d<f32>      march_color_in   this frame's freshly marched quarter-res colour + T
@@ -11,6 +11,7 @@
 //   3  texture_2d<f32>      hist_depth_in    previous frame's reconstructed depth (m)
 //   4  storage texture 2d   out_color        current frame's reconstructed colour + T
 //   5  storage texture 2d   out_depth        current frame's reconstructed depth (m)
+//   6  texture_2d<f32>      hit_pos_in       primary hit buffer (`w = t` in voxels, `BIG` miss)
 
 @group(2) @binding(0) var march_color_in: texture_2d<f32>;
 @group(2) @binding(1) var march_depth_in: texture_2d<f32>;
@@ -18,12 +19,27 @@
 @group(2) @binding(3) var hist_depth_in: texture_2d<f32>;
 @group(2) @binding(4) var out_color: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(5) var out_depth: texture_storage_2d<r32float, write>;
+@group(2) @binding(6) var hit_pos_in: texture_2d<f32>;
 
 fn cloud_recon_offset(frame_idx: u32) -> vec2<u32> {
     let m = frame_idx & 3u;
     let x = select(0u, 1u, m == 1u || m == 2u);
     let y = select(0u, 1u, m == 1u || m == 3u);
     return vec2<u32>(x, y);
+}
+
+// Bilateral depth agreement weight between current and neighbor primary hit distances (m).
+fn cloud_bilateral_depth_w(t_cur: f32, t_nb: f32) -> f32 {
+    let cur_sky = t_cur >= 5.0e8;
+    let nb_sky = t_nb >= 5.0e8;
+    if (cur_sky && nb_sky) {
+        return 1.0;
+    }
+    if (cur_sky != nb_sky) {
+        return 0.0;
+    }
+    let rel = abs(t_nb - t_cur) / max(t_cur * 0.15, 25.0);
+    return exp(-rel * rel);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -40,13 +56,20 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
+    let vox_m = max(params.voxel_size, 1e-4);
+    let hit_range = cloud_quarter_hit_range_m(hit_pos_in, px, vox_m);
+    let t_cur = hit_range.y;
+    let depth_edge = cloud_depth_is_edge(hit_range);
+
     let hist_valid = (clouds.grid.w & 1u) != 0u;
-    let inside_shell = (clouds.grid.w & 2u) != 0u;
-    let full_rate = inside_shell || !hist_valid || clouds_every_pixel();
+    let near_shell = (clouds.grid.w & 2u) != 0u;
+    let full_rate = near_shell || depth_edge || !hist_valid || clouds_every_pixel();
     let off = cloud_recon_offset(clouds.grid.z);
     let is_fresh = full_rate || ((gid.x & 1u) == off.x && (gid.y & 1u) == off.y);
 
-    if (is_fresh) {
+    // Full-rate (`near_shell`, depth discontinuity, invalid history, or test `every_pixel`):
+    // emit freshly marched sample directly with zero temporal lag or halo bleed.
+    if (full_rate) {
         let fresh_c = textureLoad(march_color_in, px, 0);
         let fresh_d = textureLoad(march_depth_in, px, 0).x;
         textureStore(out_color, px, fresh_c);
@@ -54,8 +77,8 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
 
-    // Gather freshly marched neighbors in the surrounding 2x2 blocks for spatial fallback and
-    // neighborhood clamping (eliminates disocclusion ghosts on fast camera turns).
+    // Gather freshly marched neighbors in the surrounding 2x2 blocks weighted bilaterally by
+    // primary terrain/sky depth so silhouettes never bleed across depth discontinuities.
     let max_q = vec2<i32>(i32(qw) - 1, i32(qh) - 1);
     let block_base = vec2<i32>(gid.xy & vec2<u32>(~1u)) + vec2<i32>(off);
     let c0 = clamp(block_base, vec2<i32>(0), max_q);
@@ -70,12 +93,17 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
             let nb = clamp(block_base + vec2<i32>(dx * 2, dy * 2), vec2<i32>(0), max_q);
+            let nb_t = cloud_quarter_hit_range_m(hit_pos_in, nb, vox_m).y;
+            let dw = cloud_bilateral_depth_w(t_cur, nb_t);
+            if (dw < 0.05) {
+                continue;
+            }
             let sc = textureLoad(march_color_in, nb, 0);
             let sd = textureLoad(march_depth_in, nb, 0).x;
             n_min = min(n_min, sc);
             n_max = max(n_max, sc);
             let dist2 = f32((nb.x - px.x) * (nb.x - px.x) + (nb.y - px.y) * (nb.y - px.y));
-            let w = 1.0 / (1.0 + dist2);
+            let w = dw / (1.0 + dist2);
             c_sum += sc * w;
             d_sum += sd * w;
             w_sum += w;
@@ -84,6 +112,17 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (w_sum > 0.0) {
         fallback_c = c_sum / w_sum;
         fallback_d = d_sum / w_sum;
+    } else if (is_fresh) {
+        fallback_c = textureLoad(march_color_in, px, 0);
+        fallback_d = textureLoad(march_depth_in, px, 0).x;
+        n_min = fallback_c;
+        n_max = fallback_c;
+    } else {
+        // No depth-consistent fresh neighbor: fail closed to clear/zero-bleed.
+        fallback_c = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        fallback_d = 0.0;
+        n_min = fallback_c;
+        n_max = fallback_c;
     }
 
     // Reproject world cloud point (or far sky direction when depth == 0) through `prev_views[0]`.
@@ -91,8 +130,8 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
     let full_xy = clamp(uv * vec2<f32>(params.size), vec2<f32>(0.0), vec2<f32>(params.size) - 0.5);
     let ray = pixel_ray_offset(vec2<u32>(full_xy), fract(full_xy) - 0.5);
     let prev_v = params.prev_views[0];
-    let vox_m = max(params.voxel_size, 1e-4);
-    let reproj_dist_vox = select(1.0e5, fallback_d / vox_m, fallback_d > 10.0);
+    let reproj_m = select(fallback_d, min(fallback_d, t_cur), t_cur < 5.0e8 && fallback_d > 10.0);
+    let reproj_dist_vox = select(1.0e5, reproj_m / vox_m, reproj_m > 10.0);
     let p_world = ray.o + ray.d * reproj_dist_vox;
     let q_prev = reproject_centered(prev_v, params.views[0].jitter, p_world);
     let prev_uv = q_prev / vec2<f32>(params.size);
@@ -103,12 +142,23 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var out_c = fallback_c;
     var out_d = fallback_d;
-    if (in_bounds) {
+    if (is_fresh) {
+        let fresh_c = textureLoad(march_color_in, px, 0);
+        let fresh_d = textureLoad(march_depth_in, px, 0).x;
+        out_c = fresh_c;
+        out_d = fresh_d;
+        if (in_bounds && w_sum > 0.0) {
+            let h_c = cloud_sample_2d_clamped(hist_color_in, prev_uv);
+            let pad = max((n_max - n_min) * 0.08, vec4<f32>(0.01));
+            let h_clamped = clamp(h_c, max(n_min - pad, vec4<f32>(0.0)), n_max + pad);
+            out_c = mix(h_clamped, fresh_c, 0.45);
+        }
+    } else if (in_bounds && w_sum > 0.0) {
         let h_c = cloud_sample_2d_clamped(hist_color_in, prev_uv);
         let h_d = cloud_sample_2d_clamped(hist_depth_in, prev_uv).x;
-        // Pad clamp box slightly so sub-pixel edges stay crisp without over-blurring.
-        let pad = max((n_max - n_min) * 0.15, vec4<f32>(0.02));
-        out_c = clamp(h_c, max(n_min - pad, vec4<f32>(0.0)), n_max + pad);
+        let pad = max((n_max - n_min) * 0.08, vec4<f32>(0.01));
+        let h_clamped = clamp(h_c, max(n_min - pad, vec4<f32>(0.0)), n_max + pad);
+        out_c = mix(h_clamped, fallback_c, 0.04);
         out_d = select(fallback_d, h_d, h_d > 0.0);
     }
 

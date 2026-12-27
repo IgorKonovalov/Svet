@@ -145,19 +145,20 @@ pub struct Clouds {
 | 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration) | dev | done |
 | 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults | dev | done |
 | 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts | human | done (2026-12-27, `live/session3.sh` Runs 1 & 2; `Smooth` picked, `Voxel` retired; 3D terrain depth-clip/fly-through, low-cloud shimmer & wind fixes recorded for Phase 5) |
-| 5: Apply picks, 3D depth-clipped fly-through clouds, shimmer/wind fixes, lavapipe goldens and NFR readings | dev | not started |
+| 5: Apply picks, 3D depth-clipped fly-through clouds, shimmer/wind fixes, lavapipe goldens and NFR readings | dev | done |
 
 ### Notes
 
 - Phase 1: `CloudUniform::info` replaces WGSL reserved keyword `meta`; cloud noise baking is skipped when `coverage == 0 || density == 0` (cirrus-only needs `0 B` 3D noise); live `Tab`/Inspector slider labels use compact `<= 13`-char names (`cloud cover`, `cloud thick`, `cloud wind`, `cloud dir`, `cirrus cover`, `cirrus depth`) so `svet-editor`'s 256 px inspector keeps its width.
 - Phase 2: `sky_irradiance.wgsl` gates `cloud_sky` coupling on `CLOUD_FLAG_CUMULUS` so cirrus-only preserves foreground terrain bit-identity while `liquid.wgsl` reflects both cumulus and cirrus; `cloud_sky` and sun optical-depth marches use single-tap nearest 3D noise at mip 1/2 while primary `Smooth` cumulus keeps trilinear base + detail erosion.
 - Phase 3: `@group(1)` `Group::CloudsBsm` (`cloud_bsm` + `cloud_bsm_prev`) keeps `SAMPLED_TEXTURES_NEEDED` at `23 <= 24`; cloud multi-scatter sun gain tuned from `2.6 -> 1.15` with cloud-belly height attenuation so overcast `E_sky` respects Lambertian energy conservation and never outshines direct sun; world-metre positions derive from `params.voxel_size` (`0.05 m` Notre-Dame, `0.10 m` elsewhere).
+- Phase 5: Retired `CloudStyle` / `Voxel` (`svet-render` surface `81 -> 80`); bound `hit_pos_in` to `cloud_march` and `cloud_reconstruct` for depth-clipped 3D fly-through compositing over `rec.found`/`is_liq`/`far_haze` with Beer-Lambert silhouette floor; added near-concentrated step warp, Nyquist detail-erosion LOD, continuous base-noise mip blending, and `CloudModes::elapsed_s` independent of `day cycle`; split heavy `gpu_clouds` tests so all 12 cloud gate tests run `4.12–5.57 s <= 10 s` solo on lavapipe.
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::{Clouds, CloudQuality, CloudStyle}`, `Frame::set_clouds`, `RenderSettings::clouds`
-- **Budget readings:** `docs/nfr.md` §2 (`cloud_march`, `cloud_reconstruct`, `cloud_bsm`, `cloud_sky`, frame wall p50) and §3 (lazy cloud VRAM) on RTX 3080 Laptop
+- **Public API changed:** `svet_render::{Clouds, CloudQuality}`, `Frame::set_clouds`, `RenderSettings::clouds`
+- **Budget readings:** RTX 3080 Laptop 1080p `ruins lake 09:30` (2-pair ABBA, `perf-lock exclusive`, loaded: indicative): `Floor` clouds **`0.339 ms <= 1.10 ms`** (`gpu frame` **`10.157–10.234 ms <= 16.6 ms`**), `Rich` clouds **`0.371–0.372 ms`** (`gpu frame` **`12.393–12.397 ms <= 16.6 ms`**); lazy cloud VRAM **`+0 B`** `Off`, **`+17.83 MiB`** (`+18,694,984 B`) active `Floor`/`Rich` (`docs/nfr.md` §2/§3)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 completed `2026-12-27`)
 
 ## Followups

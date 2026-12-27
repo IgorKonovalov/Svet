@@ -91,29 +91,6 @@ impl CloudQuality {
     }
 }
 
-/// Cumulus geometry sampling style (trialled in Plan 0187 Phase 4).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CloudStyle {
-    /// Smooth continuous 3D Perlin-Worley cumulus forms.
-    #[default]
-    Smooth,
-    /// Macro-voxel quantized cumulus forms matching voxel world geometry.
-    Voxel,
-}
-
-crate::frame::named_enum!(CloudStyle {
-    Smooth => "smooth",
-    Voxel => "voxel",
-});
-
-impl CloudStyle {
-    /// Next style in [`CloudStyle::ALL`] order, wrapping.
-    pub fn next(self) -> Self {
-        let i = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
-    }
-}
-
 /// Per-frame volumetric cloud and cirrus parameters handed to [`crate::Frame::set_clouds`]
 /// (Z-up, physical metres, no GPU types; ADR-0030).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -138,8 +115,6 @@ pub struct Clouds {
     pub cirrus_coverage: f32,
     /// High-altitude cirrus optical thickness (default `0.35`).
     pub cirrus_optical_depth: f32,
-    /// Cumulus sampling style (`Smooth` or `Voxel`).
-    pub style: CloudStyle,
 }
 
 impl Default for Clouds {
@@ -155,7 +130,6 @@ impl Default for Clouds {
             time_s: 0.0,
             cirrus_coverage: 0.30,
             cirrus_optical_depth: 0.35,
-            style: CloudStyle::Smooth,
         }
     }
 }
@@ -196,7 +170,7 @@ impl Clouds {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct CloudUniform {
-    /// `[flags, quality (0..3), style (0=Smooth, 1=Voxel), seed]`.
+    /// `[flags, quality (0..3), reserved (0), seed]`.
     pub(crate) info: [u32; 4],
     /// `[coverage, density, base_m, thickness_m]`.
     pub(crate) shell: [f32; 4],
@@ -343,7 +317,6 @@ mod tests {
             time_s: f32::NAN,
             cirrus_coverage: 2.5,
             cirrus_optical_depth: -0.5,
-            style: CloudStyle::Voxel,
         };
         let c = dirty.sanitize();
         assert_eq!(c.coverage, 0.0);

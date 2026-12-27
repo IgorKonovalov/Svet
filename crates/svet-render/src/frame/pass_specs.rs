@@ -655,7 +655,7 @@ pub(crate) const PASSES: [PassSpec; 32] = [
         groups: &[
             W,
             Group::CloudsUniform,
-            Group::Own(&[Io::Float3d, Io::Float3d, Io::Uniform, F16, R32]),
+            Group::Own(&[Io::Float3d, Io::Float3d, Io::Uniform, F16, R32, Io::Float]),
         ],
         lazy: true,
     },
@@ -673,7 +673,15 @@ pub(crate) const PASSES: [PassSpec; 32] = [
         groups: &[
             W,
             Group::CloudsUniform,
-            Group::Own(&[Io::Float, Io::Float, Io::Float, Io::Float, F16, R32]),
+            Group::Own(&[
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                F16,
+                R32,
+                Io::Float,
+            ]),
         ],
         lazy: true,
     },

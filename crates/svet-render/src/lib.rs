@@ -134,7 +134,7 @@ pub mod internals {
 
 pub use bake::{BakeError, BakeSettings};
 pub use camera::{Camera, View};
-pub use clouds::{CloudQuality, CloudStyle, Clouds};
+pub use clouds::{CloudQuality, Clouds};
 pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{

@@ -137,10 +137,6 @@ impl Run {
             out.push_str(", clouds ");
             out.push_str(self.modes.clouds.name());
         }
-        if self.modes.cloud_modes.enabled && self.modes.clouds != svet_render::CloudQuality::Off {
-            out.push_str(", cloud style ");
-            out.push_str(self.modes.cloud_modes.config.style.name());
-        }
         out.push_str("  ");
         out.push_str(super::hud_feed::KEYS_BANNER);
     }
