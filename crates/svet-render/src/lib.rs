@@ -38,6 +38,7 @@ mod light;
 pub mod loading;
 mod media;
 mod night;
+mod precip;
 mod present;
 mod probes;
 mod readback;

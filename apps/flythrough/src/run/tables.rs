@@ -174,10 +174,21 @@ pub(crate) fn set_sky_and_styles(
             frame.set_media(&[]);
         }
     }
+    let (wave_dir, wave_speed) = if modes.weather_modes.couples_clouds(modes.weather) {
+        let w = modes.weather_modes.sim.state().wind_m_s;
+        let spd = (w[0] * w[0] + w[1] * w[1]).sqrt();
+        if spd > 0.2 {
+            ([w[0] / spd, w[1] / spd], spd.clamp(1.5, 14.0))
+        } else {
+            ([0.866, 0.5], 3.5)
+        }
+    } else {
+        ([0.866, 0.5], 3.5)
+    };
     frame.set_liquid(&svet_render::LiquidParams::wind_waves(
         modes.clock.elapsed_s as f32,
-        [0.866, 0.5],
-        3.5,
+        wave_dir,
+        wave_speed,
     ));
     let outdoor = mode.is_outdoor() || mode.is_mountains();
     if let Some(k) = tables.as_mut()

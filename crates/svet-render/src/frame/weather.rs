@@ -6,6 +6,7 @@ use super::*;
 use crate::fall_map::{
     FALL_CELL_M, FALL_MAP_RES, FALL_SPAN_M, FallMapPlan, FallMapPrepare, FallMapState, FallMapStats,
 };
+use crate::precip::{PrecipPlan, PrecipPrepare, PrecipState};
 use crate::weather::{
     WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP, Weather,
     WeatherQuality, WeatherUniform,
@@ -20,6 +21,7 @@ pub(super) struct WeatherStateGpu {
     pub(super) weather: Weather,
     pub(super) uniform: wgpu::Buffer,
     pub(super) fall_map: FallMapState,
+    pub(super) precip: PrecipState,
     /// Previous frame's flash luminance for `fsr2/input.wgsl` reactive delta (Phase 2).
     prev_flash_luma: Mutex<f32>,
 }
@@ -37,6 +39,7 @@ impl WeatherStateGpu {
             weather: Weather::default(),
             uniform,
             fall_map: FallMapState::new(device, queue),
+            precip: PrecipState::new(device),
             prev_flash_luma: Mutex::new(0.0),
         }
     }
@@ -156,6 +159,68 @@ impl Frame {
             }
         }
         out
+    }
+
+    /// Prepares the post-FSR 2 precipitation render pass (`None` when clear, dry, or non-shaded).
+    pub(super) fn prepare_precip(
+        &self,
+        world: &GpuWorld,
+        params: &Params,
+        fall_map: Option<&FallMapPlan>,
+        liquid_active: bool,
+    ) -> Option<PrecipPlan> {
+        let active =
+            self.weather.is_active() && !self.state.look.cutaway && self.state.look.view.shades();
+        let output_size = [self.targets.output.width(), self.targets.output.height()];
+        let internal_size = [self.targets.width, self.targets.height];
+        let sky_ambient = match self.sky.sky.as_ref() {
+            Some(s) => match s.key_light() {
+                Some((_, b)) => {
+                    let elev = b.direction[2].clamp(0.05, 1.0);
+                    [
+                        (0.35 + 0.55 * elev) * b.illuminance[0].clamp(0.45, 1.5),
+                        (0.38 + 0.52 * elev) * b.illuminance[1].clamp(0.48, 1.5),
+                        (0.44 + 0.48 * elev) * b.illuminance[2].clamp(0.54, 1.5),
+                    ]
+                }
+                None => [0.55, 0.60, 0.68],
+            },
+            None => [0.45, 0.48, 0.55],
+        };
+        self.weather.precip.prepare(PrecipPrepare {
+            device: &self.device,
+            queue: &self.queue,
+            binds: &self.binds,
+            world,
+            params,
+            weather: &self.weather.weather,
+            quality: self.weather.quality,
+            fall_map,
+            fall_sentinel: self.weather.fall_map.sentinel(),
+            hit_pos: &self.targets.hit_pos[self.cur],
+            liquid_mul: self.liquid.composite_inputs(liquid_active)[1],
+            liquid_active,
+            sky_ambient,
+            output_size,
+            internal_size,
+            active,
+        })
+    }
+
+    /// Records the post-FSR 2 instanced precipitation pass onto `targets.output`.
+    pub(super) fn encode_precip(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        plan: &PrecipPlan,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
+        self.weather.precip.encode(
+            &self.device,
+            encoder,
+            &self.targets.output_view,
+            plan,
+            timestamp_writes,
+        );
     }
 
     /// Writes `WeatherUniform` for the current encode. When clear or `WeatherQuality::Off`,

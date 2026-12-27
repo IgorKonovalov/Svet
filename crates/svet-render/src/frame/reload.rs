@@ -94,6 +94,11 @@ impl Frame {
             .exposure
             .rebuild(&self.device, &changed, &next)
             .map_err(&err)?;
+        let precip = self
+            .weather
+            .precip
+            .rebuild(&self.device, &changed, &next)
+            .map_err(&err)?;
 
         let mut passes = rebuilt.labels();
         passes.extend(fsr.iter().map(|(_, label, _)| *label));
@@ -107,6 +112,9 @@ impl Frame {
         }
         if exposure.is_some() {
             passes.push("exposure");
+        }
+        if precip.is_some() {
+            passes.push("precip");
         }
 
         if let Some(pipe) = self.pipes.swap(rebuilt, next.clone())
@@ -123,6 +131,7 @@ impl Frame {
         if let Some(pipe) = exposure {
             self.exposure.swap(pipe);
         }
+        self.weather.precip.swap(precip, &next);
         Ok(Reloaded {
             passes,
             ms: ms_since(start),

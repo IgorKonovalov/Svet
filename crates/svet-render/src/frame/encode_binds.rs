@@ -119,11 +119,13 @@ impl Frame {
         let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
         let (clouds_bind, clouds_bsm_bind, cloud_passes) =
             self.prepare_clouds(encoder, &uni.p, keep);
+        let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
         let out = self.output_binds(filtering, liquid_active);
         Binds {
             world_bind,
             world_bind_no_fall,
             fall_map,
+            precip,
             voxel_size: world.voxel_size(),
             hit_bind,
             light_bind,

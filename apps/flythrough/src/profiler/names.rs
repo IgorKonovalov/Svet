@@ -840,6 +840,11 @@ pub const NAMES: &[Name] = &[
     scope("gpu:bloom up", Gpu, "bloom: the levels summed and added"),
     scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
     scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
+    scope(
+        "gpu:precip",
+        Gpu,
+        "post-FSR 2 stateless rain streaks, drifting snow, ground splashes, puffs and LIQUID rings",
+    ),
     scope("gpu:exposure", Gpu, "the exposure metered from the frame"),
     scope(
         "gpu:bake",

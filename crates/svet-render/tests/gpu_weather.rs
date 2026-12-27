@@ -1109,3 +1109,6 @@ fn fall_map_full_1024_tile_16_frame_fill_and_slant_swap() {
     assert_eq!(st_swap.active_idx, 1 - idx_before);
     assert_eq!(st_swap.pending_rebuild_tiles, 0);
 }
+
+#[path = "gpu_weather/precip.rs"]
+mod precip;

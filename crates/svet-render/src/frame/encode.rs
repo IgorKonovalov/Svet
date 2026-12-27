@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 35] = [
+pub const FRAME_PASSES: [&str; 36] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -47,6 +47,7 @@ pub const FRAME_PASSES: [&str; 35] = [
     "bloom up",
     "fsr2 rcas",
     "fsr2 tone",
+    "precip",
     "exposure",
 ];
 
@@ -109,6 +110,7 @@ pub(super) struct Binds<'a> {
     pub(super) world_bind: wgpu::BindGroup,
     pub(super) world_bind_no_fall: Option<wgpu::BindGroup>,
     pub(super) fall_map: Option<crate::fall_map::FallMapPlan>,
+    pub(super) precip: Option<crate::precip::PrecipPlan>,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
     pub(super) hit_bind: wgpu::BindGroup,
@@ -844,7 +846,7 @@ impl Frame {
         .chain(fsr_head)
         .chain(bloom)
         .chain([rcas, tone]);
-        self.record_passes(encoder, passes, &p, timer);
+        self.record_passes(encoder, passes, &p, binds.precip.as_ref(), timer);
     }
 
     /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
@@ -943,11 +945,13 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
+        precip: Option<&crate::precip::PrecipPlan>,
         timer: Option<&PassTimer>,
     ) {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
+        let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
         let mut pass_count = 0u32;
         if let Some(timer) = timer {
@@ -981,6 +985,13 @@ impl Frame {
                         capture.size(),
                     );
                 }
+            }
+            if let Some(plan) = precip {
+                self.encode_precip(
+                    encoder,
+                    plan,
+                    (timer.passes() > precip_pass).then(|| timer.render_writes_at(precip_pass)),
+                );
             }
             pass_count += 1;
             self.exposure.encode(
@@ -1053,6 +1064,9 @@ impl Frame {
                 }
             }
             self.exposure.finish(encoder);
+            if let Some(plan) = precip {
+                self.encode_precip(encoder, plan, None);
+            }
         }
         self.state
             .compute_passes

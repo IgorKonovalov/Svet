@@ -61,6 +61,8 @@ pub(super) struct Targets {
     /// The frame's display-encoded image (rgba8unorm): the composite's output at the
     /// internal size, or under FSR 2 FSR's image at the output size.
     pub(super) output: wgpu::Texture,
+    /// Cached attachment view over [`Targets::output`] for post-FSR 2 render passes (`precip`).
+    pub(super) output_view: wgpu::TextureView,
     /// The probe gather's indirect irradiance (rgba16float), on the lighting grid.
     pub(super) indirect: wgpu::Texture,
     /// The exposure meter's tiles: two `f32` per 8 x 8 workgroup of the internal target.
@@ -96,6 +98,27 @@ impl Targets {
         };
         let tex = |label, format| sized(label, format, width, height);
         use wgpu::TextureFormat::{R32Uint, Rgba8Unorm, Rgba16Float, Rgba16Uint, Rgba32Float};
+        let output = {
+            let [ow, oh] = upscaled.unwrap_or([width, height]);
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("frame target"),
+                size: wgpu::Extent3d {
+                    width: ow,
+                    height: oh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: Rgba8Unorm,
+                usage: wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        };
+        let output_view = output.create_view(&wgpu::TextureViewDescriptor::default());
         Self {
             width,
             height,
@@ -112,10 +135,8 @@ impl Targets {
             vis: tex("visibility samples", Rgba8Unorm),
             pair: [0, 1].map(|_| tex("visibility pair", Rgba16Float)),
             filter: [0, 1].map(|_| tex("filter", Rgba16Float)),
-            output: match upscaled {
-                Some([w, h]) => sized("frame target", Rgba8Unorm, w, h),
-                None => tex("frame target", Rgba8Unorm),
-            },
+            output,
+            output_view,
             indirect: tex("indirect irradiance", Rgba16Float),
             tiles: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("exposure meter tiles"),
