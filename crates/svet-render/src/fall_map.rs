@@ -179,13 +179,14 @@ impl TileMask {
         origin: [i32; 2],
         focus_tile: [i32; 2],
         max_count: usize,
+        candidates: &mut Vec<(i64, [i32; 2])>,
         out: &mut Vec<[i32; 2]>,
     ) {
         if max_count == 0 || self.is_empty() {
             return;
         }
         let edge = FALL_TILES_EDGE as i32;
-        let mut candidates: Vec<(i64, [i32; 2])> = Vec::new();
+        candidates.clear();
         for dy in 0..edge {
             let ty = origin[1] + dy;
             for dx in 0..edge {
@@ -280,6 +281,8 @@ struct FallMapInner {
     dirty_chunks: TileMask,
     dirty_full: TileMask,
     rebuilding: Option<SlantRebuild>,
+    chosen_scratch: Vec<[i32; 2]>,
+    cand_scratch: Vec<(i64, [i32; 2])>,
     last_stats: FallMapStats,
 }
 
@@ -620,37 +623,55 @@ impl FallMapInner {
         }
     }
 
-    /// Selects up to `budget` tiles in priority order, returning
-    /// `(chosen_tiles, target_idx, target_origin, target_slant, swapped)`.
-    fn choose_batch(&mut self, budget: usize) -> (Vec<[i32; 2]>, usize, [i32; 2], [f32; 2], bool) {
+    /// Selects up to `budget` tiles in priority order into `self.chosen_scratch`, returning
+    /// `(target_idx, target_origin, target_slant, swapped)`.
+    fn choose_batch(&mut self, budget: usize) -> (usize, [i32; 2], [f32; 2], bool) {
         let half = (FALL_TILES_EDGE / 2) as i32;
         let active_origin = self.active_origin;
         let focus_active = [active_origin[0] + half, active_origin[1] + half];
-        let mut chosen: Vec<[i32; 2]> = Vec::with_capacity(budget);
-        let take_from_active = |mask: &mut TileMask, chosen: &mut Vec<[i32; 2]>| {
+        self.chosen_scratch.clear();
+        let take_from_active = |mask: &mut TileMask,
+                                candidates: &mut Vec<(i64, [i32; 2])>,
+                                chosen: &mut Vec<[i32; 2]>| {
             let rem = budget.saturating_sub(chosen.len());
             if rem > 0 {
-                mask.take_nearest(active_origin, focus_active, rem, chosen);
+                mask.take_nearest(active_origin, focus_active, rem, candidates, chosen);
             }
         };
-        take_from_active(&mut self.dirty_edits, &mut chosen);
-        for &[tx, ty] in &chosen {
+        take_from_active(
+            &mut self.dirty_edits,
+            &mut self.cand_scratch,
+            &mut self.chosen_scratch,
+        );
+        for &[tx, ty] in &self.chosen_scratch {
             self.dirty_scroll.remove(tx, ty);
             self.dirty_chunks.remove(tx, ty);
             self.dirty_full.remove(tx, ty);
         }
-        let n_after_edits = chosen.len();
-        take_from_active(&mut self.dirty_scroll, &mut chosen);
-        for &[tx, ty] in &chosen[n_after_edits..] {
+        let n_after_edits = self.chosen_scratch.len();
+        take_from_active(
+            &mut self.dirty_scroll,
+            &mut self.cand_scratch,
+            &mut self.chosen_scratch,
+        );
+        for &[tx, ty] in &self.chosen_scratch[n_after_edits..] {
             self.dirty_chunks.remove(tx, ty);
             self.dirty_full.remove(tx, ty);
         }
-        let n_after_scroll = chosen.len();
-        take_from_active(&mut self.dirty_chunks, &mut chosen);
-        for &[tx, ty] in &chosen[n_after_scroll..] {
+        let n_after_scroll = self.chosen_scratch.len();
+        take_from_active(
+            &mut self.dirty_chunks,
+            &mut self.cand_scratch,
+            &mut self.chosen_scratch,
+        );
+        for &[tx, ty] in &self.chosen_scratch[n_after_scroll..] {
             self.dirty_full.remove(tx, ty);
         }
-        take_from_active(&mut self.dirty_full, &mut chosen);
+        take_from_active(
+            &mut self.dirty_full,
+            &mut self.cand_scratch,
+            &mut self.chosen_scratch,
+        );
 
         let mut target_idx = self.active_idx;
         let mut target_origin = self.active_origin;
@@ -658,12 +679,17 @@ impl FallMapInner {
         let mut swapped = false;
 
         let active_idx_now = self.active_idx;
-        if chosen.is_empty()
+        if self.chosen_scratch.is_empty()
             && let Some(rb) = self.rebuilding.as_mut()
         {
             let rb_focus = [rb.origin[0] + half, rb.origin[1] + half];
-            rb.remaining
-                .take_nearest(rb.origin, rb_focus, budget, &mut chosen);
+            rb.remaining.take_nearest(
+                rb.origin,
+                rb_focus,
+                budget,
+                &mut self.cand_scratch,
+                &mut self.chosen_scratch,
+            );
             target_idx = 1 - active_idx_now;
             target_origin = rb.origin;
             target_slant = rb.slant;
@@ -675,7 +701,7 @@ impl FallMapInner {
                 swapped = true;
             }
         }
-        (chosen, target_idx, target_origin, target_slant, swapped)
+        (target_idx, target_origin, target_slant, swapped)
     }
 }
 
@@ -705,16 +731,16 @@ impl FallMapState {
         g.ingest_updates(args.world, cam_m, args.boxes, target_slant, ceiling_z_m);
 
         let budget = (args.quality.tiles_per_frame() as usize).min(FALL_MAX_TILES_PER_FRAME);
-        let (chosen, target_idx, target_origin, batch_slant, swapped) = g.choose_batch(budget);
+        let (target_idx, target_origin, batch_slant, swapped) = g.choose_batch(budget);
 
-        let tile_count = chosen.len() as u32;
+        let tile_count = g.chosen_scratch.len() as u32;
         let (trace_bind, close_bind, scatter_bind) = if tile_count > 0 {
             let mut u = FallTilesUniform {
                 header: [target_origin[0], target_origin[1], tile_count as i32, 0],
                 params: [batch_slant[0], batch_slant[1], ceiling_z_m, FALL_CELL_M],
                 tiles: [[0; 4]; FALL_MAX_TILES_PER_FRAME / 2],
             };
-            for (i, &[tx, ty]) in chosen.iter().enumerate() {
+            for (i, &[tx, ty]) in g.chosen_scratch.iter().enumerate() {
                 let pair = i / 2;
                 if i % 2 == 0 {
                     u.tiles[pair][0] = tx;
@@ -818,7 +844,8 @@ mod tests {
         let mut mask = TileMask::all();
         let origin = [-16, -16];
         let mut batch = Vec::new();
-        mask.take_nearest(origin, [0, 0], 64, &mut batch);
+        let mut candidates = Vec::new();
+        mask.take_nearest(origin, [0, 0], 64, &mut candidates, &mut batch);
         assert_eq!(batch.len(), 64);
         assert_eq!(batch[0], [0, 0]);
         assert_eq!(mask.count(), (FALL_TILES_TOTAL - 64) as u32);

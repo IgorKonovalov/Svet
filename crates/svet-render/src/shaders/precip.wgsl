@@ -610,7 +610,8 @@ fn fs_precip(in: VOut) -> @location(0) vec4<f32> {
         let crown_r = 0.25 + 0.65 * sqrt(max(h, 0.0));
         let dx = abs(in.uv.x);
         let center_jet = exp(-dx * dx * 18.0) * (1.0 - 0.5 * h);
-        let rim = exp(-pow((dx - crown_r) * 5.5, 2.0)) * smoothstep(0.05, 0.45, h);
+        let rim_d = (dx - crown_r) * 5.5;
+        let rim = exp(-rim_d * rim_d) * smoothstep(0.05, 0.45, h);
         shape = clamp(center_jet + 0.8 * rim, 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.0, h));
         tint = vec3<f32>(0.88, 0.92, 0.98);
     } else {
@@ -619,8 +620,10 @@ fn fs_precip(in: VOut) -> @location(0) vec4<f32> {
         if (r > 1.0) {
             discard;
         }
-        let ring0 = exp(-pow((r - 0.78) * 11.0, 2.0));
-        let ring1 = 0.55 * exp(-pow((r - 0.48) * 13.0, 2.0));
+        let d0 = (r - 0.78) * 11.0;
+        let d1 = (r - 0.48) * 13.0;
+        let ring0 = exp(-d0 * d0);
+        let ring1 = 0.55 * exp(-d1 * d1);
         shape = clamp(ring0 + ring1, 0.0, 1.0);
         tint = vec3<f32>(0.86, 0.92, 0.98);
     }

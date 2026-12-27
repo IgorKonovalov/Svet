@@ -843,7 +843,7 @@ pub const NAMES: &[Name] = &[
     scope(
         "gpu:precip",
         Gpu,
-        "post-FSR 2 stateless rain streaks, drifting snow, ground splashes, puffs and LIQUID rings",
+        "post-FSR 2 stateless rain streaks, drifting snow, ground splashes and LIQUID rings",
     ),
     scope("gpu:exposure", Gpu, "the exposure metered from the frame"),
     scope(
