@@ -1,9 +1,11 @@
 // Post-FSR 2 stateless instanced precipitation and surface contacts (`ADR-0031`, `Plan 0036`
-// Phase 3). Compiled after the prelude (`frame/compose.rs`). Zero vertex or particle buffers:
-// draws rain streaks (Atlas 9..15 m/s speeds, 15 ms shutter stretch, sub-pixel width
-// compensation), fluttering snowflakes (0.68..1.65 m/s), and world-hashed surface contacts
-// (upward splash jets on solid ground, powder puffs on snow, and shoreline-checked concentric
-// ripple rings strictly on `MaterialFlags::LIQUID` voxels) onto `Targets::output` (`Rgba8Unorm`).
+// Phase 3 / Phase 5). Compiled after the prelude (`frame/compose.rs`). Zero vertex or particle
+// buffers: draws rain streaks (Atlas 9..15 m/s speeds, 15 ms shutter stretch, sub-pixel width
+// compensation), fluttering snowflakes (0.68..1.65 m/s with smooth distance/sub-pixel falloff),
+// and world-hashed rain contacts (upward splash jets on open non-snow solid ground and
+// shoreline-checked concentric ripple rings strictly on `MaterialFlags::LIQUID` voxels) onto
+// `Targets::output` (`Rgba8Unorm`). Snowflakes settle silently into `snow_cover` with zero
+// ground-contact flashes.
 //
 // Bindings, group 0 (VERTEX_FRAGMENT):
 //   0  uniform        precip         `PrecipUniform` (`precip.rs`)
@@ -29,8 +31,7 @@ const PF_FALL_MAP: u32 = 4u;
 const KIND_RAIN: u32 = 0u;
 const KIND_SNOW: u32 = 1u;
 const KIND_SPLASH: u32 = 2u;
-const KIND_PUFF: u32 = 3u;
-const KIND_RING: u32 = 4u;
+const KIND_RING: u32 = 3u;
 
 struct PrecipUniform {
     cam_origin: vec4<f32>,
@@ -349,12 +350,19 @@ fn emit_snow(ii: u32, corner: vec2<f32>) -> VOut {
         return collapsed_out();
     }
     let out_sz = precip.cam_misc.yz;
-    let flake_d_m = mix(0.012, 0.028, h3);
+    let flake_d_m = mix(0.012, 0.026, h3);
     let tan_v = precip.cam_fwd.w + precip.cam_misc.x;
     let px_per_m = out_sz.y / max(prj.z * tan_v, 1e-4);
-    let size_px = clamp(flake_d_m * px_per_m, 2.0, 10.0);
-    let dist_fade = 1.0 - smoothstep(14.0, 28.0, prj.z);
-    let alpha = clamp(0.75 * dist_fade * (0.45 + 0.55 * precip.weather_rates.y), 0.0, 0.90);
+    let raw_px = flake_d_m * px_per_m;
+    let size_px = clamp(raw_px, 2.0, 9.0);
+    let energy = pow(clamp(raw_px / size_px, 0.05, 1.0), 1.35);
+    let near_fade = smoothstep(0.25, 0.9, prj.z);
+    let dist_fade = 1.0 - smoothstep(6.0, 22.0, prj.z);
+    let alpha = clamp(
+        0.62 * energy * near_fade * dist_fade * (0.45 + 0.55 * precip.weather_rates.y),
+        0.0,
+        0.72,
+    );
     if (alpha < 0.01) {
         return collapsed_out();
     }
@@ -408,8 +416,10 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
     let cell_seed = precip.counts.w
         ^ p_hash(bitcast<u32>(cell.x) ^ p_hash(bitcast<u32>(cell.y) + 0x517CC1B7u));
     let rain = precip.weather_rates.x;
+    if (rain <= 0.0) {
+        return collapsed_out();
+    }
     let snow = precip.weather_rates.y;
-    let wetness = precip.weather_rates.z;
     let snow_cover = precip.weather_rates.w;
     let time_s = precip.cam_misc2.z;
 
@@ -424,9 +434,8 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
     let age = fract(cyc);
     let g_seed = cell_seed ^ p_hash(gen * 0x27D4EB2Du + 17u);
 
-    // Gate density proportionally to active precipitation rate.
-    let rate_prob = max(rain, snow);
-    if (p_rand(g_seed + 4u) > clamp(rate_prob * 1.15, 0.0, 1.0)) {
+    // Gate density proportionally to active rain rate.
+    if (p_rand(g_seed + 4u) > clamp(rain * 1.15, 0.0, 1.0)) {
         return collapsed_out();
     }
 
@@ -480,33 +489,13 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
         );
     }
 
-    // 2. Powder puff on snow-covered open ground (suppressed by wetness as snow turns to slush).
+    // 2. Snow-covered ground settles precipitation silently (`0` popping ground flashes).
     let is_snow_ground = snow_cover > 0.35 || (snow > 0.0 && snow_cover > 0.15);
     if (is_snow_ground) {
-        let slush_atten = clamp(1.0 - 0.67 * wetness, 0.15, 1.0);
-        let radius = mix(0.05, 0.15, sqrt(age));
-        let rise = 0.03 + 0.09 * age;
-        let wind_drift = precip.wind_advect.xy * (0.015 * age);
-        let center = vec3<f32>(p_hit.x + wind_drift.x, p_hit.y + wind_drift.y, z_top_m + rise);
-        let right = precip.cam_right.xyz;
-        let up = precip.cam_up.xyz;
-        let world_p = center + right * (corner.x * radius) + up * (corner.y * radius);
-        let prj = project_world_m(world_p);
-        if (prj.z <= 0.15) {
-            return collapsed_out();
-        }
-        let alpha = (1.0 - age) * smoothstep(0.0, 0.12, age) * slush_atten
-            * (1.0 - smoothstep(12.0, 22.0, dist_m)) * 0.58;
-        return VOut(
-            vec4<f32>(prj.xy, 0.0, 1.0),
-            corner,
-            world_p,
-            vec2<f32>(alpha, age),
-            vec2<u32>(KIND_PUFF, g_seed),
-        );
+        return collapsed_out();
     }
 
-    // 3. Upward splash jet on open non-liquid solid ground during rain.
+    // 3. Upward splash jet on open non-snow solid ground during rain.
     if (rain <= 0.0) {
         return collapsed_out();
     }
@@ -612,8 +601,9 @@ fn fs_precip(in: VOut) -> @location(0) vec4<f32> {
         if (r2 > 1.0) {
             discard;
         }
-        shape = exp(-r2 * 3.2) * (1.0 - r2);
-        tint = vec3<f32>(0.94, 0.96, 1.0);
+        let soft = 1.0 - r2;
+        shape = exp(-r2 * 2.4) * soft * soft;
+        tint = vec3<f32>(0.92, 0.94, 0.98);
     } else if (kind == KIND_SPLASH) {
         // Multi-crown upward bell jet (`uv.x in [-1, 1]`, `uv.y in [0, 1]`).
         let h = in.uv.y;
@@ -623,13 +613,6 @@ fn fs_precip(in: VOut) -> @location(0) vec4<f32> {
         let rim = exp(-pow((dx - crown_r) * 5.5, 2.0)) * smoothstep(0.05, 0.45, h);
         shape = clamp(center_jet + 0.8 * rim, 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.0, h));
         tint = vec3<f32>(0.88, 0.92, 0.98);
-    } else if (kind == KIND_PUFF) {
-        let r2 = dot(in.uv, in.uv);
-        if (r2 > 1.0) {
-            discard;
-        }
-        shape = (1.0 - r2) * (1.0 - r2);
-        tint = vec3<f32>(0.93, 0.95, 0.99);
     } else {
         // Concentric expanding damped ripple ring (`uv in [-1, 1]^2`).
         let r = length(in.uv);

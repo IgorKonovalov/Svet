@@ -908,3 +908,23 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
     `42.2 %` of `1.5 GB` misc VRAM ceiling.
 - `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
   `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
+
+## Cosmetic weather `FallMap` ([Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), 2026-12-27)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
+`frame targets` comparing `--weather off` / `--weather clear` against `--weather storm` / `--weather snow`
+(`plan-0036` Phase 5; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+
+- **Clear weather (`WeatherState::default()`) or `WeatherQuality::Off`:** `614,694,108 B` Floor /
+  `632,480,988 B` Rich -> **`+0 B` exact** (`1 x 1` sentinel placeholder; matches `plan-0187`
+  `frame targets` byte-for-byte).
+- **Active weather (`Floor` `Medium` and `Rich` `High` storm or snow):**
+  - `Floor`: `614,694,108 B` -> `631,995,612 B`, **`+17,301,504 B` (`+16.50 MiB` exact)** across
+    double-buffered `2 x 1024 x 1024 Rg32Float` `FallMap` (`16.00 MiB`) + portable `512 KiB`
+    `fall_map_close` scratch buffer + `+0 B` `precip.wgsl` particle/vertex buffers (`42.1 %` of
+    `1.5 GB` misc VRAM ceiling).
+  - `Rich`: `632,480,988 B` -> `649,782,492 B`, **`+17,301,504 B` (`+16.50 MiB` exact)**,
+    `43.3 %` of `1.5 GB` misc VRAM ceiling.
+- `SAMPLED_TEXTURES_NEEDED` raised `23 -> 24 <= 24` (`world_layout` slot `23` `FallMap`);
+  `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
+

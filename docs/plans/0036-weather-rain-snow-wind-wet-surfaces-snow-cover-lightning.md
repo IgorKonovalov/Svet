@@ -135,7 +135,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 | 2: `0.2 m` dirty-tile `FallMap`, `ADR-0029` puddles, slope snow and flash reactive mask | dev | done (2026-12-27; deviations: `apps/flythrough/src/profiler/names.rs` `"gpu:fall map"`, `512 KiB` portable `fall_map_close` scratch buffer, reused existing `GpuWorld::chunk_xy_uploads_since` leaving `gpu_world/mod.rs` and `liquid.wgsl` untouched) |
 | 3: Post-FSR 2 rain streaks, drifting snow, ground splashes, powder puffs and `LIQUID` rings | dev | done (2026-12-27; deviations: `apps/flythrough/src/profiler/names.rs` `"gpu:precip"`, `tests/gpu_weather/precip.rs` submodule to stay `< 1,200` lines, `ADR-0129` not yet on this branch so wind hand-off feeds `Clouds` + `LiquidParams::wind_waves`) |
 | 4: Owner Linux look window across storm, snow, cave mouth and canyon lake | human | done (2026-12-27, `live/session3.sh` Runs 1 & 2; rain/snow cover/menus approved; snow ground dots removal & storm auto-flash mute folded into Phase 5) |
-| 5: Snow-dot and bolt-less flash tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
+| 5: Snow-dot and bolt-less flash tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | done (2026-12-27; deviations: none — `docs/backlog.md` unchanged because clear weather shifts `0` pixels relative to `plan-0187`) |
 
 ### Notes
 
@@ -150,9 +150,9 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 ### Close triggers
 
 - **Public API changed:** `svet_render::{Weather, WeatherState, SurfaceMoisture, WeatherEvent, WeatherQuality}`, `Frame::set_weather`, `RenderSettings::weather`
-- **Budget readings:** `docs/nfr.md` §2 (`fall_map`, `precip`, `composite`, frame wall p50) and §3 (lazy `16 MiB` `FallMap` VRAM) on RTX 3080 Laptop
+- **Budget readings:** `docs/nfr.md` §2 (`Floor` storm delta `0.093–0.119 ms` settled / `0.378 ms` streaming `<= 0.80 ms`, `gpu frame` `10.704–12.125 ms` Floor / `12.715–12.723 ms` Rich `<= 16.6 ms`, snow `27`-count gradient `+0.127 ms` composite) and §3 (lazy `FallMap` `+0 B` clear/off, `+16.50 MiB` active) on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 completed 2026-12-27)
 
 ## Followups
 

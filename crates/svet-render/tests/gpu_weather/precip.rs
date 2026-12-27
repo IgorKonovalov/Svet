@@ -1,5 +1,6 @@
-//! Phase 3 GPU integration tests for post-FSR 2 precipitation streaks, snow, ground splashes,
-//! powder puffs and shoreline-checked `LIQUID` ripple rings (`ADR-0031`, `Plan 0036` Phase 3).
+//! Phase 3 / Phase 5 GPU integration tests for post-FSR 2 precipitation streaks, softened
+//! drifting snow, zero ground-contact flashes on snow, rain splash jets and shoreline-checked
+//! `LIQUID` ripple rings (`ADR-0031`, `Plan 0036`).
 
 use svet_render::debug::{hit_positions, read_rgba32f};
 use svet_render::exposure::Exposure;
@@ -209,7 +210,7 @@ fn render_at_zero(rig: &mut WorldRig, weather: &Weather, light: &LightSettings) 
 }
 
 #[test]
-fn precip_surface_contacts_splash_puff_zero_under_roof_and_shoreline_checked_liquid_rings() {
+fn precip_surface_contacts_splash_zero_snow_dots_zero_under_roof_and_liquid_rings() {
     let open_cam = Camera {
         position: [32.0, 32.0, 26.0].into(),
         yaw: 0.0,
@@ -251,7 +252,9 @@ fn precip_surface_contacts_splash_puff_zero_under_roof_and_shoreline_checked_liq
         "open solid ground must receive splash jets in rain: got {splash_px} pixels"
     );
 
-    // 2. Open snow-covered ground: snow = 1.0 emits powder puffs & flakes (moisture held constant).
+    // 2. Open snow-covered ground: snow = 1.0 settles silently with 0 ground-contact flashes
+    // (camera close above snow floor where ground contacts would project if emitted), while
+    // airborne drifting snowflakes render cleanly in open air.
     let mut w_snow_base = Weather::new(7);
     w_snow_base.set_moisture(SurfaceMoisture {
         snow_cover: 1.0,
@@ -267,12 +270,33 @@ fn precip_surface_contacts_splash_puff_zero_under_roof_and_shoreline_checked_liq
         snow_cover: 1.0,
         ..SurfaceMoisture::default()
     });
-    let snow_base = render_at_zero(&mut rig, &w_snow_base, &light);
-    let snow_puffs = render_at_zero(&mut rig, &w_snow, &light);
-    let puff_px = count_rgb_diff(&snow_base, &snow_puffs);
+    rig.camera = Camera {
+        position: [32.0, 32.0, 12.2].into(),
+        yaw: 0.0,
+        pitch: -1.52,
+        vfov: 60f32.to_radians(),
+    };
+    let snow_close_base = render_at_zero(&mut rig, &w_snow_base, &light);
+    let snow_close = render_at_zero(&mut rig, &w_snow, &light);
+    assert_eq!(
+        count_rgb_diff(&snow_close_base, &snow_close),
+        0,
+        "snow-covered ground must emit 0 popping ground-contact flashes"
+    );
+
+    // Looking horizontally across the open snowfield confirms airborne flakes still render.
+    rig.camera = Camera {
+        position: [8.0, 32.0, 18.0].into(),
+        yaw: 0.0,
+        pitch: -0.05,
+        vfov: 60f32.to_radians(),
+    };
+    let snow_air_base = render_at_zero(&mut rig, &w_snow_base, &light);
+    let snow_air = render_at_zero(&mut rig, &w_snow, &light);
+    let flake_px = count_rgb_diff(&snow_air_base, &snow_air);
     assert!(
-        puff_px >= 10,
-        "snow-covered ground must emit powder puffs and flakes: got {puff_px} pixels"
+        flake_px >= 10,
+        "airborne drifting snowflakes must still render over open snowfield: got {flake_px} pixels"
     );
 
     // 3. Under roof (x = 96, y = 32, z = 26 looking down at roofed floor): 0 contacts written.

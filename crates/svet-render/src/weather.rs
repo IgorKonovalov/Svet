@@ -127,7 +127,7 @@ impl WeatherState {
         }
     }
 
-    /// Heavy thunderstorm preset with wind and lightning.
+    /// Heavy storm preset with wind and rain (`lightning_per_minute = 0.0`; 3D bolts: `Plan 0182`).
     pub const fn storm() -> Self {
         Self {
             rain: 1.0,
@@ -135,7 +135,7 @@ impl WeatherState {
             wind_m_s: [11.0, 3.5],
             cloud_coverage: 0.96,
             haze: 0.65,
-            lightning_per_minute: 6.0,
+            lightning_per_minute: 0.0,
         }
     }
 
@@ -893,10 +893,6 @@ mod tests {
         for _ in 0..360 {
             strikes_b.extend(b.step(100));
         }
-        assert!(
-            !strikes_a.is_empty(),
-            "36_000 ticks with WeatherCycle should include storm epochs emitting strikes"
-        );
         assert_eq!(strikes_a, strikes_b);
         assert_eq!(a.state(), b.state());
         assert_eq!(a.target(), b.target());
@@ -904,5 +900,49 @@ mod tests {
         assert_eq!(a.tick(), b.tick());
         assert_eq!(a.wind_advect_m(), b.wind_advect_m());
         assert_eq!(a.flash_intensity(), b.flash_intensity());
+
+        // Explicit lightning_per_minute > 0 emits deterministic partition-invariant strike lists.
+        let lit_storm = WeatherState {
+            lightning_per_minute: 6.0,
+            ..WeatherState::storm()
+        };
+        let mut la = Weather::new(42);
+        la.set_state_immediate(lit_storm);
+        let mut lb = Weather::new(42);
+        lb.set_state_immediate(lit_storm);
+        let mut ls_a = Vec::new();
+        for _ in 0..36_000 {
+            ls_a.extend(la.step(1));
+        }
+        let mut ls_b = Vec::new();
+        for _ in 0..360 {
+            ls_b.extend(lb.step(100));
+        }
+        assert!(
+            !ls_a.is_empty(),
+            "explicit lightning_per_minute = 6.0 over 36_000 ticks must emit strikes"
+        );
+        assert_eq!(ls_a, ls_b);
+        assert_eq!(la.flash_intensity(), lb.flash_intensity());
+    }
+
+    #[test]
+    fn storm_preset_mutes_auto_lightning_while_forced_flash_stays_intact() {
+        assert_eq!(WeatherState::storm().lightning_per_minute, 0.0);
+        let mut storm = Weather::new(99);
+        storm.set_state_immediate(WeatherState::storm());
+        let events = storm.step(36_000);
+        assert!(
+            events.is_empty(),
+            "storm preset must emit 0 automatic lightning flashes until Plan 0182 ships 3D bolts"
+        );
+        assert_eq!(storm.flash_intensity(), 0.0);
+
+        let forced = storm.trigger_flash(1.2);
+        assert!(matches!(
+            forced,
+            WeatherEvent::LightningFlash { intensity, .. } if (intensity - 1.2).abs() < 1e-6
+        ));
+        assert!(storm.flash_intensity() >= 1.2);
     }
 }

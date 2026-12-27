@@ -619,5 +619,10 @@ mod tests {
             .start_modes(0.0);
         assert!(storm.weather_modes.couples_clouds(storm.weather));
         assert!(storm.weather_modes.sim.state().cloud_coverage > 0.9);
+        assert_eq!(
+            storm.weather_modes.sim.state().lightning_per_minute,
+            0.0,
+            "storm preset defaults to 0 auto-lightning until Plan 0182 ships 3D bolts"
+        );
     }
 }

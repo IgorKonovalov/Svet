@@ -1,11 +1,12 @@
 //! Post-FSR 2 zero-buffer instanced precipitation and surface contacts (`precip.wgsl`,
-//! `ADR-0031`, `Plan 0036` Phase 3).
+//! `ADR-0031`, `Plan 0036` Phase 3 / Phase 5).
 //!
 //! Draws camera-wrapped rain streaks (Atlas terminal speeds, shutter stretch, sub-pixel width
-//! compensation), fluttering snowflakes, and world-hashed surface contacts (upward splash jets
-//! on open solid ground, powder puffs on snow, shoreline-checked concentric ripple rings strictly
-//! on `MaterialFlags::LIQUID` hits) directly onto `Targets::output` (`Rgba8Unorm`) AFTER FSR 2
-//! and BEFORE HUD, with `+0 B` vertex/particle buffers and zero startup pipelines when clear.
+//! compensation), fluttering snowflakes (distance/sub-pixel softened; settling silently into
+//! `snow_cover` with zero ground flashes), and world-hashed rain contacts (upward splash jets on
+//! open non-snow solid ground and shoreline-checked concentric ripple rings strictly on
+//! `MaterialFlags::LIQUID` hits) directly onto `Targets::output` (`Rgba8Unorm`) AFTER FSR 2 and
+//! BEFORE HUD, with `+0 B` vertex/particle buffers and zero startup pipelines when clear.
 
 use std::sync::OnceLock;
 
@@ -200,6 +201,38 @@ fn build_precip_pipeline(
     })
 }
 
+/// Computes `(rain_count, snow_count, contact_edge)` for one frame's precipitation pass.
+/// Ground contact instances (splashes and `LIQUID` rings) are dispatched strictly during rain;
+/// pure snowfall emits `0` ground contact particles.
+pub(crate) fn precip_instance_counts(
+    quality: WeatherQuality,
+    rain: f32,
+    snow: f32,
+) -> (u32, u32, u32) {
+    let scale = quality.particle_scale();
+    let rain_count = if rain > 0.0 && scale > 0.0 {
+        ((rain * 5600.0 * scale).round() as u32).clamp(256, 9600)
+    } else {
+        0
+    };
+    let snow_count = if snow > 0.0 && scale > 0.0 {
+        ((snow * 3600.0 * scale).round() as u32).clamp(256, 6400)
+    } else {
+        0
+    };
+    let contact_edge: u32 = if rain > 0.0 {
+        match quality {
+            WeatherQuality::Off => 0,
+            WeatherQuality::Low => 32,
+            WeatherQuality::Medium => 44,
+            WeatherQuality::High => 56,
+        }
+    } else {
+        0
+    };
+    (rain_count, snow_count, contact_edge)
+}
+
 impl PrecipState {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let layout = precip_layout(device);
@@ -266,22 +299,8 @@ impl PrecipState {
             return None;
         }
         let scale = args.quality.particle_scale();
-        let rain_count = if st.rain > 0.0 {
-            ((st.rain * 5600.0 * scale).round() as u32).clamp(256, 9600)
-        } else {
-            0
-        };
-        let snow_count = if st.snow > 0.0 {
-            ((st.snow * 3600.0 * scale).round() as u32).clamp(256, 6400)
-        } else {
-            0
-        };
-        let contact_edge: u32 = match args.quality {
-            WeatherQuality::Off => 0,
-            WeatherQuality::Low => 32,
-            WeatherQuality::Medium => 44,
-            WeatherQuality::High => 56,
-        };
+        let (rain_count, snow_count, contact_edge) =
+            precip_instance_counts(args.quality, st.rain, st.snow);
         let contact_count = contact_edge * contact_edge;
         let total_instances = rain_count + snow_count + contact_count;
         if total_instances == 0 {
@@ -427,5 +446,29 @@ impl PrecipState {
         pass.set_pipeline(pipe);
         pass.set_bind_group(0, &plan.bind, &[]);
         pass.draw(0..6, 0..plan.total_instances);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pure_snow_dispatches_zero_ground_contacts_while_rain_dispatches_contacts() {
+        let (r, s, c_edge) = precip_instance_counts(WeatherQuality::High, 0.0, 1.0);
+        assert_eq!(r, 0);
+        assert!(s > 0);
+        assert_eq!(
+            c_edge, 0,
+            "pure snowfall must dispatch 0 ground contact particles"
+        );
+        let (r2, s2, c_edge2) = precip_instance_counts(WeatherQuality::High, 1.0, 0.0);
+        assert!(r2 > 0);
+        assert_eq!(s2, 0);
+        assert_eq!(c_edge2, 56);
+        assert!(
+            !PRECIP_WGSL.contains("KIND_PUFF"),
+            "precip.wgsl must not retain retired KIND_PUFF snow-ground contact dots"
+        );
     }
 }
