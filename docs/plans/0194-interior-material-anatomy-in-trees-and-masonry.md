@@ -110,7 +110,7 @@ pub struct WoodDetail {
 
 - **Public API changed:** `svet_world::grow::WoodDetail` (`sapwood`, `heartwood`, `heart_q8`, `open_ends`), `svet_world::EditOp::with_ragged`, `svet_assets` named `debris` resolution
 - **Budget readings:** `docs/nfr.md` §3 (80-item grown table `18.75 MB <= 25 MB`, `--castle --far-field on` peak RSS `2.18 GiB <= 4.0 GB`), §4 (`edits` bench smooth `0.869 ms`, `worst_ragged` `2.000 ms` at load `7.01`), §7 (`build_classes` `1,227.3 ms < 1.5 s`, `ruins::shared_layers` `142.2 ms <= 150 ms`, `--castle` `626 + 1,550 ms` loaded, `placed 0 ms`)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` (`7/7` sole + `22/22` `ci-cheap.mjs`), `scripts/lane.sh phase` (`2052/2052` quick + clippy + doctests), and `flythrough::component` (`4/4`) exit `0` at `71212e75`
 - **Outstanding `human` phases:** none
 
 ## Followups
