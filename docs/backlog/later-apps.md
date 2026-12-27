@@ -79,3 +79,9 @@ Sibling-repository consumer prototype (keeping `crates/` game-agnostic) bringing
 
 Promoted back from [`../backlog-archive.md`](../backlog-archive.md) (`A documentation site and project page / WebGPU demo`): build a unified public project website combining engine showcase media, architecture guides, rendered `rustdoc` / API reference and an embedded standalone browser WebGPU + Wasm interactive demo (`voxel.tsx.md` playable-card takeaway). Keep the web demo as its own bounded showcase target so native `flythrough` and `crates/` never trade native desktop performance or headless/CLI ergonomics for browser constraints.
 **Pick up:** later, once M8/M10 core features and the `crates.io` public API surface stabilise and the owner sets up the main project domain.
+
+
+## Studio sun-azimuth, lighting presets and live weather preview in `Tab::Specimens` (owner, 2026-12-27, session 4 Run 2)
+
+Extend `svet-editor`'s `Specimens` studio tab ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md)) beyond an inline `Time of Day` slider with studio lighting & environment preview controls: free `360 deg` sun-azimuth rotation around the stage plinth, quick look/time chips (`Dawn`, `Noon`, `Golden Hour`, `Midnight` for bioluminescent fungi), and live weather preview presets (`Clear`, `Rain` `leaf_water` sheen, `Snow` bough shelves, `Wind`) once [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) and [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) merge.
+**Pick up:** next `svet-editor` / `Specimens` polish pass after Plans `0036` and `0199`–`0200` merge.

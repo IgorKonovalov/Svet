@@ -45,6 +45,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Indoor small-aperture cathedral and cavern `bake::Store` Monte-Carlo variance and portal guidance](backlog/look-and-light.md#indoor-small-aperture-cathedral-and-cavern-bakestore-monte-carlo-variance-and-portal-guidance-owner-2026-12-27-session-4-run-7) (12-27) — portal-guided hemisphere sampling / variance-clamped smoothing for dark vaults lit by small bright window apertures
 - [Grazing-foreshortened ocean wave Nyquist filtering, finite-crest wind chop and nadir near-vs-L1 water transition](backlog/look-and-light.md#grazing-foreshortened-ocean-wave-nyquist-filtering-finite-crest-wind-chop-and-nadir-near-vs-l1-water-transition-owner-2026-12-27-session-3-runs-5--7) (12-27) — `1 / |d.z|` grazing wave Nyquist filter, modulated finite-crest wind chop & smooth nadir `switch_t[0]` water transition
 - [Rare transient full-white or full-black sky flash during high-speed turbo flight](backlog/look-and-light.md#rare-transient-full-white-or-full-black-sky-flash-during-high-speed-turbo-flight-owner-2026-12-26-window-0183) (12-26) — rare sky-only white/black flash under `Shift+Ctrl` `32x` turbo flight (`SkyLuts` / `NaN` / `AutoExposure` audit)
 - [Black sky with live aerial sun glow after a live setting toggle](backlog/look-and-light.md#black-sky-with-live-aerial-sun-glow-after-a-live-setting-toggle-1-off-profile-owner-2026-12-19-window-0154) (12-19) — live `0154` window bug (`1 off profile` turns sky black while `sky_aerial` stays lit)
@@ -128,6 +129,7 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 
 ## Later apps
 
+- [Studio sun-azimuth, lighting presets and live weather preview in `Tab::Specimens`](backlog/later-apps.md#studio-sun-azimuth-lighting-presets-and-live-weather-preview-in-tabspecimens-owner-2026-12-27-session-4-run-2) (12-27) — `360 deg` studio sun-azimuth scrub, `Dawn`/`Noon`/`Golden`/`Midnight` chips & `Rain`/`Snow` bough preview in `Specimens`
 - [Editor sculpting: material belt, integer-SDF/noise brushes, surface-paint and op-log undo](backlog/later-apps.md#editor-sculpting-material-belt-integer-sdfnoise-brushes-surface-paint-and-op-log-undo-owner-2026-12-01-updated-2026-12-19) (12-01, updated 12-19) — additive/subtractive/surface-paint brushes & undo over Plan 0170 3D ghosts
 - [Full editor placing interface and asset browser](backlog/later-apps.md#full-editor-placing-interface-and-asset-browser-owner-2026-11-18-2026-12-11) (11-18) — transform gizmos, clearance preview & region copy-as-prefab
 - [Editor setting tooltips and illustrated user manual](backlog/later-apps.md#editor-setting-tooltips-and-illustrated-user-manual-owner-2026-12-20) (12-20) — hover explanations for every Inspector setting + `docs/editor.md`
