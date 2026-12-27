@@ -282,7 +282,7 @@ impl PagedProps {
         if records.is_empty() {
             return Ok(());
         }
-        // Merge with any previously paged records for `coord` (RAM or spilled) by body_id.
+        // Merge with any existing paged records for `coord` (RAM or spilled) by body_id.
         let existing = self.take_chunk(coord)?;
         if !existing.is_empty() {
             let mut merged: BTreeMap<u32, PagedPropRecord> =
