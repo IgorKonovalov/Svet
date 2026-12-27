@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use svet_world::fixed::FIXED_HALF;
+use svet_world::grow::SparseBricks;
 use svet_world::hash::mix64;
 use svet_world::{
     AIR, CarveBodyResult, EditError, FIXED_ONE, Field, Fixed3, MaterialId, Prefab, Shape, World,
@@ -516,11 +517,12 @@ pub(crate) fn build_component_prefab(comp: &[([u32; 3], MaterialId)]) -> ([i32; 
             (m != AIR).then_some(m)
         })
     } else {
-        let map: BTreeMap<[u32; 3], MaterialId> = comp
-            .iter()
-            .map(|&(p, m)| ([p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]], m))
-            .collect();
-        Prefab::from_fn(size, |p| map.get(&p).copied())
+        let base = [lo[0] as i32, lo[1] as i32, lo[2] as i32];
+        let mut sparse = SparseBricks::new(base, size);
+        for &(p, m) in comp {
+            sparse.set([p[0] as i32, p[1] as i32, p[2] as i32], m);
+        }
+        sparse.prefab(base, size)
     };
     ([lo[0] as i32, lo[1] as i32, lo[2] as i32], Arc::new(prefab))
 }

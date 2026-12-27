@@ -295,7 +295,7 @@ fn an_oversized_unsupported_region_partitions_and_mega_region_falls_back_to_remo
         bytes: dig.encode(),
     };
 
-    // 1. `MAX_DETACH_CELLS + 1` (49 cells) partitions into 2 bounded `Op::Detach` sub-bodies.
+    // 1. `MAX_DETACH_CELLS + 1` (513 cells) partitions hinge-last into 2 bounded `Op::Detach` sub-bodies.
     let mut host = OversizedHost {
         n_cells: MAX_DETACH_CELLS + 1,
         saw_remove: false,
@@ -325,6 +325,49 @@ fn an_oversized_unsupported_region_partitions_and_mega_region_falls_back_to_remo
     assert!(mega.detach_parts.is_empty());
     let text = String::from_utf8(out.broadcast).unwrap();
     assert!(text.contains("op 1 removed"), "{text}");
+}
+
+/// Plan 0197 Phase 5: a tall 300-voxel (`38`-cell) tree within `MAX_DETACH_CELLS` stays ONE single
+/// rigid body, and an oversized `> MAX_DETACH_CELLS` partition always detaches outer parts BEFORE
+/// hinge-adjacent cells so sibling parts are carved to AIR before split-brick anchor checks.
+#[test]
+fn tall_tree_stays_single_body_and_mega_partition_detaches_hinge_last() {
+    let tall_tree: Vec<CellCoord> = (1..=38)
+        .flat_map(|cz| {
+            let r = if cz >= 24 { 2 } else { 0 };
+            (-r..=r).flat_map(move |cx| (-r..=r).map(move |cy| CellCoord([cx, cy, cz])))
+        })
+        .collect();
+    assert!(tall_tree.len() <= MAX_DETACH_CELLS);
+    let single = partition::partition_detach_cells(&tall_tree, &[CellCoord([0, 0, 1])]);
+    assert_eq!(
+        single.len(),
+        1,
+        "38-cell-tall tree must remain 1 single rigid body"
+    );
+    assert_eq!(single[0].len(), tall_tree.len());
+
+    // Oversized 600-cell vertical tower rooted at hinge z = 1: outer parts must run BEFORE hinge!
+    let mega: Vec<CellCoord> = (1..=25)
+        .flat_map(|cz| (0..5).flat_map(move |cx| (0..5).map(move |cy| CellCoord([cx, cy, cz]))))
+        .collect();
+    assert_eq!(mega.len(), 625);
+    let hinge = [CellCoord([2, 2, 0])];
+    let parts = partition::partition_detach_cells(&mega, &hinge);
+    assert!(parts.len() >= 2);
+    assert!(parts.iter().all(|p| p.len() <= MAX_DETACH_CELLS));
+    let last = parts.last().unwrap();
+    for part in &parts[..parts.len() - 1] {
+        assert!(
+            part.iter()
+                .all(|c| c.0[2] > 1 || (c.0[0] - 2).abs() > 1 || (c.0[1] - 2).abs() > 1),
+            "non-final part must not hold hinge-adjacent cells"
+        );
+    }
+    assert!(
+        last.contains(&CellCoord([2, 2, 1])),
+        "hinge-adjacent base cells must detach LAST after outer siblings are AIR"
+    );
 }
 
 /// A bench origin at the end of `i64`, as a damaged save can hold, gives its hundred

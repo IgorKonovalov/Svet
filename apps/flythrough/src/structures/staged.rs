@@ -13,9 +13,10 @@ use svet_world::{
     VoxelCoord, World, demolish, reveal,
 };
 
-/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`48` cells =
-/// up to `24,576` voxels). Oversized unsupported regions fall back to `Op::Remove` rubble.
-pub use crate::logic::MAX_DETACH_CELLS;
+/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body during staged
+/// `Erase` demolition (`48` cells = up to `24,576` voxels). Oversized unsupported regions fall
+/// back to `Op::Remove` rubble.
+pub const MAX_DETACH_CELLS: usize = 48;
 
 /// Maximum downward air-column depth filled beneath a structure overhang (`6.4 m` at 10 cm/voxel).
 pub const MAX_FOUNDATION_DEPTH: i32 = 64;

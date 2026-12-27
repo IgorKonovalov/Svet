@@ -136,16 +136,21 @@ pub struct BodyStepResult {
 | 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | done (2026-12-27) |
 | 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | done (2026-12-27) |
 | 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | done (2026-12-27, `live/session3.sh` Runs 8 & 9; roof-crush crater approved; whole-wood single-body tree toppling & zero-floating-remnant fixes moved to Phase 5) |
-| 5: Whole-wood single-body felling, split-brick floating-remnant fix, `ADR-0139` acceptance and NFR readings | dev | not started |
+| 5: Whole-wood single-body felling, split-brick floating-remnant fix, `ADR-0139` acceptance and NFR readings | dev | done (2026-12-27) |
 
 ### Notes
+
+- **Phase 5 deviations (same-crate / file-size hygiene, loosening no bar/API/ADR):**
+  - Raised `MAX_DETACH_AXIS` (`128 -> 512`) and `MAX_DETACH_VOXELS` (`65_536 -> 262_144`) in `crates/svet-world/src/support.rs` so hand-severed `30–50 m` trees and spires across split bricks match `svet-physics`'s `512`-axis sparse body cap.
+  - Replaced `Prefab::from_fn` with `SparseBricks` in `crates/svet-physics/src/carve.rs` and cached OBB world AABBs in `crates/svet-physics/src/manifold.rs` per the Phase 5 sparse-allocation audit.
+  - Extracted hinge-last partition helpers to `apps/flythrough/logic/src/partition.rs` to keep `apps/flythrough/logic/src/lib.rs` under the `1,200`-line file-size cap (`1,075` lines), and kept staged-structure `Erase` demolition's `MAX_DETACH_CELLS = 48` constant local to `apps/flythrough/src/structures/staged.rs`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{StressSettings, ShearFailure, find_overstressed, find_overstressed_with_stats, BodyStepResult}` (`crushed`, `touched`, `aabb`), `svet_net::Host::overstressed` (`logic.wit`)
-- **Budget readings:** `docs/nfr.md` §4 (`collapse` bench `find_overstressed < 1.0 ms`), §6 (native/Wasm `equality.rs` & `svet-dst` cascade hashes), §8 (`64`-body step `<= 1.50 ms` on Ryzen 9 5900HS)
+- **Budget readings:** Ryzen 9 5900HS (`perf-lock.sh exclusive`, uncapped `4245 -> 3518 MHz`, `92 -> 85 C`, load `3.06 -> 2.44` loaded: indicative): `collapse` `find_overstressed` **`477.23 µs`** (`< 1.0 ms`), `find_unsupported + find_overstressed` **`858.84 µs`** (`< 1.50 ms`); `step` `step_64_active_colliding` **`1.3330 ms`** (`<= 1.50 ms`), `step_world_crush_16` **`46.850 µs`**; §6 pins `0xd148_2e33_ff55_1ac6` (`svet-physics::replay`) & `0x0a21_238b_b6dc_81f1` (`svet-dst::physics`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none
 
 ## Followups
 

@@ -69,8 +69,8 @@ impl Default for WasmConfig {
 
 /// Maximum physics ticks accepted by a single `Op::BodyStep` call (matching `svet-physics`).
 const MAX_BODY_STEP_TICKS: u16 = 64;
-/// Upper-bound bounding-box voxel count pre-charged for `Stamp`, `SpawnBody` and `Settle`
-/// (`128^3`, matching `svet-physics`'s `MAX_BODY_BBOX_VOXELS`).
+/// Upper-bound voxel work pre-charged for `Stamp`, `SpawnBody` and `Settle` (covers up to
+/// `128^3` stamps and sparse `512`-axis bodies up to `svet-physics`'s `MAX_BODY_SOLID_VOXELS`).
 const BODY_OP_PRECHARGE_VOXELS: u64 = 128 * 128 * 128;
 /// Voxel-equivalent fuel pre-charged per tick of `Op::BodyStep`.
 const BODY_STEP_VOXELS_PER_TICK: u64 = 4096;
@@ -237,6 +237,25 @@ impl WorkRates {
             return self
                 .per_call
                 .saturating_add(self.per_voxel.saturating_mul(voxels));
+        }
+        if let (Op::Detach { cells, .. }, OpResult::Detach(d)) = (op, r) {
+            let voxels = (cells.len() as u64).saturating_mul(512);
+            let chunks = d.touched.len() as u64;
+            return self.per_call.saturating_add(
+                self.per_voxel
+                    .saturating_mul(voxels.saturating_add(chunks.saturating_mul(64))),
+            );
+        }
+        if let OpResult::Settle(s) = r {
+            let placed = s
+                .placed
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            let chunks = s.touched.len() as u64;
+            return self.per_call.saturating_add(
+                self.per_voxel
+                    .saturating_mul(placed.saturating_add(chunks.saturating_mul(64))),
+            );
         }
         let bounds = match op {
             Op::Edit(e) => e.shape.voxel_bounds(),

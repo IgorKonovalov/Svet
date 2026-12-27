@@ -342,3 +342,359 @@ fn partitioned_tree_sub_bodies_share_coherent_lateral_toppling_ang_vel() {
         b_right.lin_vel
     );
 }
+
+fn build_30m_tree_world() -> World {
+    use svet_world::FnSource;
+
+    let mut table = MaterialTable::new();
+    let bedrock = table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3_000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    let bark = table.push(Material {
+        density: 650,
+        friction: 160,
+        restitution: 20,
+        strength: 280,
+        ..Material::named("bark")
+    });
+    let heartwood = table.push(Material {
+        density: 780,
+        friction: 160,
+        restitution: 20,
+        strength: 340,
+        ..Material::named("heartwood")
+    });
+    let leaves = table.push(Material {
+        density: 220,
+        friction: 140,
+        restitution: 15,
+        strength: 80,
+        ..Material::named("leaves")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [4, 4, 6]);
+    World::generate_with_threads(
+        extent,
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                return bedrock;
+            }
+            let dx = x - 128;
+            let dy = y - 128;
+            let r2 = dx * dx + dy * dy;
+            if (8..224).contains(&z) && r2 <= 36 {
+                return if r2 >= 25 { bark } else { heartwood };
+            }
+            if ((196..204).contains(&z) && dy.abs() <= 3 && dx.abs() <= 56)
+                || ((216..224).contains(&z) && dx.abs() <= 3 && dy.abs() <= 56)
+                || ((224..308).contains(&z) && r2 <= 16)
+            {
+                return bark;
+            }
+            let outer_tufts = (200..216).contains(&z)
+                && dy.abs() <= 8
+                && ((58..74).contains(&x) || (182..198).contains(&x))
+                && (x + y + z) % 2 == 0;
+            let inner_canopy =
+                (220..244).contains(&z) && dx.abs() <= 24 && dy.abs() <= 24 && (x + y + z) % 3 != 0;
+            if outer_tufts || inner_canopy {
+                return leaves;
+            }
+            AIR
+        }),
+        &table,
+        1,
+    )
+}
+
+/// Plan 0197 Phase 5: chopping a 2/3-diameter felling notch at the base of a 30 m (300-voxel tall,
+/// 140-voxel crown wide) multi-bough wooden tree detaches the ENTIRE tree above the stump as ONE
+/// single `BodyKind::Prop` rigid body pivoting about its stump fulcrum (`lin_vel = omega x (com -
+/// hinge)`), leaves the rooted stump intact, leaves `0` floating boughs/leaves anywhere above the
+/// cut (`z > z_hinge`), and rotates smoothly sideways over 60 ticks under gravity.
+#[test]
+fn felled_30m_multi_bough_tree_detaches_single_prop_pivots_on_stump_with_zero_floating_voxels() {
+    use svet_world::{Anchors, CoarseGrid, StressSettings, find_overstressed};
+
+    let world = build_30m_tree_world();
+
+    let (mut writer, _res) = world.into_writer();
+    let mut coarse = CoarseGrid::build(writer.world());
+    let mut bw = BodyWorld::new(SolverSettings::default());
+
+    // Carve a 2/3-diameter felling notch on the -X side at z = 12..14 (`x = 120..130`), leaving
+    // a thin wood hinge at `x = 131..134, z = 13` inside brick `cz = 1` (`z = 8..16`).
+    let notch = box_op([120, 120, 12], [131, 136, 15], Mode::Carve);
+    let notch_res = writer.apply(&notch).unwrap();
+    let changes = coarse.update(writer.world(), &notch_res);
+    let changed: Vec<_> = changes.iter().map(|c| c.cell()).collect();
+    if let Some(aabb) = notch_res.aabb {
+        bw.on_world_edit(aabb);
+    }
+
+    let failures = find_overstressed(
+        writer.world(),
+        &coarse,
+        &StressSettings::DEFAULT,
+        &Anchors::default(),
+        &changed,
+    );
+    assert_eq!(
+        failures.len(),
+        1,
+        "felling notch on 30 m tree must emit 1 ShearFailure"
+    );
+    let failure = &failures[0];
+    assert!(failure.wood_prop, "felled tree must detach as wood Prop");
+
+    // Apply fracture seam, update CoarseGrid and notify BodyWorld of hinge aabb.
+    let seam_res = writer.apply(&failure.seam).unwrap();
+    let _ = coarse.update(writer.world(), &seam_res);
+    let seam_aabb = seam_res.aabb.expect("seam carved hinge voxels");
+    bw.on_world_edit(seam_aabb);
+    let z_hinge = seam_aabb.1.0[2];
+
+    // Detach the entire 30 m tree in ONE single `Op::Detach` (`kind = 0` = `BodyKind::Prop`).
+    let det = bw.detach(&mut writer, &failure.cells, 0).unwrap();
+    assert_ne!(det.body_id, 0);
+    assert_eq!(
+        bw.bodies().len(),
+        1,
+        "entire 30 m tree must detach as ONE single rigid body"
+    );
+    let bid = BodyId(det.body_id);
+    let body = bw.get(bid).unwrap();
+    assert_eq!(body.kind, BodyKind::Prop);
+    let psize = bw.prefab_of(bid).unwrap().size();
+    assert!(
+        psize[2] >= 285 && psize[0] >= 135,
+        "single tree prefab must span full 30 m height and 14 m crown: {psize:?}"
+    );
+
+    // Rooted stump below the cut (`z = 8..12`) stays 100 % intact in World.
+    let stump_solid: u64 = writer
+        .world()
+        .count_in_box([122, 122, 8], [134, 134, 11])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m != AIR)
+        .map(|(_, n)| n)
+        .sum();
+    assert!(
+        stump_solid >= 400,
+        "stump must remain intact: {stump_solid}"
+    );
+
+    // ZERO floating voxels anywhere above the stump cut (`z > z_hinge`) across the entire world!
+    let floating_above: u64 = writer
+        .world()
+        .count_in_box([0, 0, z_hinge + 1], [255, 255, 383])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m != AIR)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        floating_above, 0,
+        "0 floating boughs/leaves/half-trunk voxels may remain above z_hinge={z_hinge}"
+    );
+
+    // Initial tipping velocity pivots smoothly toward the -X felling notch (`lin_vel = omega x r`).
+    assert_ne!(body.ang_vel, [0; 3]);
+    assert!(
+        body.lin_vel.0[0] < 0,
+        "tree COM overhangs -X notch so it must tip toward -X: lin_vel={:?} ang_vel={:?}",
+        body.lin_vel,
+        body.ang_vel
+    );
+
+    // Step 60 ticks under gravity: verify smooth rotation sideways around the stump fulcrum.
+    let start_pos = body.pos;
+    for _ in 0..60 {
+        let _ = bw.body_step(&mut writer, 1).unwrap();
+    }
+    let after = bw.get(bid).unwrap();
+    assert_ne!(
+        after.rot_q30, QUAT_Q30_IDENTITY,
+        "felled tree must rotate sideways under gravity"
+    );
+    assert!(
+        after.pos.0[0] < start_pos.0[0] - 8 * FIXED_ONE,
+        "tree COM must arc sideways as it tips: start={start_pos:?} after={:?}",
+        after.pos
+    );
+    // Upright local +Z axis (`rot_mat[2][2]`) has tilted away from Q30_ONE (`1.0`).
+    assert!(
+        after.rotation_matrix()[2][2] < (1 << 30) - (1 << 24),
+        "tree trunk must visibly lean away from vertical after 60 ticks: rot_mat_zz={}",
+        after.rotation_matrix()[2][2]
+    );
+}
+
+/// Plan 0197 Phase 5: severing the base of a hollow 4-pier Gothic belfry spire where a split
+/// boundary brick touches the anchored lower tower wall must retain ALL 4 unanchored piers and
+/// any disconnected pinnacle/filigree (`0` floating pier voxels left in `World`), while leaving
+/// the anchored lower wall 100 % untouched.
+#[test]
+fn severed_hollow_four_pier_gothic_spire_leaves_zero_floating_pier_voxels() {
+    use svet_world::{CellCoord, FnSource};
+
+    let mats = crush_materials();
+    let stone = mats.tower_stone;
+    let bedrock = mats.bedrock;
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 2]);
+    // Lower anchored tower wall at z = 4..18 around ring x in 16..48, y in 16..48.
+    // Severed air gap at z = 18..20 inside brick cz = 2 (`z = 16..24`).
+    // Four separate hollow corner piers at z = 20..56 (each 4x4 voxels in corners of [16..48]),
+    // plus a disconnected side pinnacle at x=50..54, y=28..32, z=20..36 sharing cz=2!
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 4 {
+                return bedrock;
+            }
+            let in_wall_ring = (16..48).contains(&x)
+                && (16..48).contains(&y)
+                && (!(20..44).contains(&x) || !(20..44).contains(&y));
+            if (4..18).contains(&z) && in_wall_ring {
+                return stone;
+            }
+            let in_pier = ((16..20).contains(&x) || (44..48).contains(&x))
+                && ((16..20).contains(&y) || (44..48).contains(&y));
+            if (20..56).contains(&z) && in_pier {
+                return stone;
+            }
+            // Extra disconnected 5th pinnacle sharing the split brick layer cz = 2.
+            if (50..54).contains(&x) && (28..32).contains(&y) && (20..36).contains(&z) {
+                return stone;
+            }
+            AIR
+        }),
+        &mats.table,
+        1,
+    );
+    let (mut writer, _res) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+
+    let expected_lower_wall: u64 = writer
+        .world()
+        .count_in_box([0, 0, 4], [63, 63, 17])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m == stone)
+        .map(|(_, n)| n)
+        .sum();
+    let expected_spire: u64 = writer
+        .world()
+        .count_in_box([0, 0, 20], [63, 63, 63])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m == stone)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(expected_spire, 4 * 16 * 36 + 16 * 16);
+
+    let cells: Vec<CellCoord> = (2..7)
+        .flat_map(|cx| (2..7).flat_map(move |cy| (2..7).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+    let det = bw.detach(&mut writer, &cells, 1).unwrap();
+    assert_ne!(det.body_id, 0);
+    assert_eq!(det.detached, vec![(stone, expected_spire as u32)]);
+
+    // ZERO floating pier or pinnacle voxels remain anywhere above z = 19!
+    let remaining_above: u64 = writer
+        .world()
+        .count_in_box([0, 0, 20], [63, 63, 127])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m != AIR)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        remaining_above, 0,
+        "all 4 hollow spire piers and side pinnacle must detach with 0 floating remnants"
+    );
+
+    // Anchored lower tower wall below the cut stays 100 % intact!
+    let lower_after: u64 = writer
+        .world()
+        .count_in_box([0, 0, 4], [63, 63, 17])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m == stone)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(lower_after, expected_lower_wall);
+}
+
+/// Plan 0197 Phase 5: detaching a multi-part partitioned column top-down / hinge-last across a
+/// split-brick stump leaves `0` standing half-trunk voxels and preserves the rooted stump intact.
+#[test]
+fn hinge_last_multi_part_detach_never_anchors_sibling_half_trunk() {
+    use svet_world::{CellCoord, FnSource};
+
+    let mats = crush_materials();
+    let wood = mats.roof_wood;
+    let bedrock = mats.bedrock;
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 2]);
+    // Ground z = 0..4, stump z = 4..10, air cut z = 10..12 inside brick cz = 1 (`z = 8..16`),
+    // continuous trunk z = 12..96 across x = 24..40, y = 24..40.
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 4 {
+                return bedrock;
+            }
+            if (24..40).contains(&x)
+                && (24..40).contains(&y)
+                && ((4..10).contains(&z) || (12..96).contains(&z))
+            {
+                return wood;
+            }
+            AIR
+        }),
+        &mats.table,
+        1,
+    );
+    let (mut writer, _res) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+
+    // Detach upper sibling FIRST, then lower hinge part LAST (matching hinge-last partition).
+    let upper_part: Vec<CellCoord> = (3..5)
+        .flat_map(|cx| (3..5).flat_map(move |cy| (6..12).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+    let lower_hinge_part: Vec<CellCoord> = (3..5)
+        .flat_map(|cx| (3..5).flat_map(move |cy| (1..6).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+
+    let d_up = bw.detach(&mut writer, &upper_part, 0).unwrap();
+    let d_lo = bw.detach(&mut writer, &lower_hinge_part, 0).unwrap();
+    assert_ne!(d_up.body_id, 0);
+    assert_ne!(d_lo.body_id, 0);
+    assert_eq!(bw.bodies().len(), 2);
+
+    let remaining_above: u64 = writer
+        .world()
+        .count_in_box([24, 24, 12], [39, 39, 95])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m != AIR)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        remaining_above, 0,
+        "hinge-last multi-part detach must leave 0 standing half-trunk voxels"
+    );
+
+    let stump_intact: u64 = writer
+        .world()
+        .count_in_box([24, 24, 4], [39, 39, 9])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m == wood)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(stump_intact, 16 * 16 * 6, "rooted stump must stay intact");
+}

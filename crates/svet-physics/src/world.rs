@@ -42,12 +42,15 @@ pub const MAX_SLEEPING_DEBRIS: usize = 128;
 /// stall a tick with `u16::MAX` steps.
 pub(crate) const MAX_BODY_STEP_TICKS: u16 = 64;
 
-/// Maximum per-axis voxel span of a spawned or detached rigid body (matching `.vox`
-/// `MAX_MODEL_EDGE` and bounded below `WorldLimits::edit_axis_max`).
-pub(crate) const MAX_BODY_AXIS: u32 = 256;
-/// Maximum bounding-box voxel volume of a spawned or detached rigid body (`128^3`, matching
-/// `4096` dense `8^3` cells) so sparse far-apart detach cells cannot force huge allocations.
-pub(crate) const MAX_BODY_BBOX_VOXELS: u64 = 128 * 128 * 128;
+/// Maximum per-axis voxel span of a spawned or detached rigid body (`51.2 m` at `10 cm`,
+/// bounded below `WorldLimits::edit_axis_max`) so tall felled trees and Gothic spires topple
+/// whole as one sparse rigid body without dense `w * d * h` allocations (ADR-0139).
+pub(crate) const MAX_BODY_AXIS: u32 = 512;
+/// Maximum non-empty `8^3` source cells detached into a single rigid body (`768` sparse bricks).
+pub(crate) const MAX_BODY_BRICKS: usize = 768;
+/// Maximum solid voxel count of a spawned or detached rigid body (`768` full `8^3` bricks =
+/// `393,216` solid voxels) so sparse `512`-axis trees and spires stay bounded in RAM and SAT.
+pub(crate) const MAX_BODY_SOLID_VOXELS: usize = MAX_BODY_BRICKS * 512;
 
 /// Reusable per-tick scratch buffers so `BodyWorld::step` allocates nothing in steady state.
 #[derive(Clone, Debug, Default)]

@@ -954,9 +954,9 @@ pub(crate) fn generate_world_manifolds(
     if body.boxes.is_empty() {
         return;
     }
-    let mut obbs: Vec<Obb> = Vec::with_capacity(body.boxes.len());
     let mut total_min = [i64::MAX; 3];
     let mut total_max = [i64::MIN; 3];
+    let mut obbs: Vec<(Obb, [i64; 3], [i64; 3])> = Vec::with_capacity(body.boxes.len());
     for &lb in &body.boxes {
         let obb = Obb::from_local(body.pos, rot, lb);
         let (lo, hi) = obb.world_aabb();
@@ -964,7 +964,7 @@ pub(crate) fn generate_world_manifolds(
             total_min[k] = total_min[k].min(lo[k]);
             total_max[k] = total_max[k].max(hi[k]);
         }
-        obbs.push(obb);
+        obbs.push((obb, lo, hi));
     }
     collect_world_boxes(world, total_min, total_max, world_scratch);
     if world_scratch.is_empty() {
@@ -981,8 +981,7 @@ pub(crate) fn generate_world_manifolds(
     let mut groups: Vec<Group> = Vec::new();
     let cos_thresh = i128::from(Q30_ONE) * 252 / 256;
 
-    for (bi, obb) in obbs.iter().enumerate() {
-        let (olo, ohi) = obb.world_aabb();
+    for (bi, (obb, olo, ohi)) in obbs.iter().enumerate() {
         for (wi, wb) in world_scratch.iter().enumerate() {
             if (0..3).any(|k| ohi[k] < wb.min[k] || olo[k] > wb.max[k]) {
                 continue;

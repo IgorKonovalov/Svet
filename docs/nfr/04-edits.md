@@ -519,3 +519,16 @@ loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/log
 - **`raycast_body_128_sleeping` (`BodyWorld::raycast` AABB broadphase + exact rational local
   DDA across `128` sleeping `Prop`s):** median **`2.3534 µs`** (`[2.3506, 2.3565] µs`, **met**
   `< 15 µs` with `84.3 %` headroom).
+
+## Cantilever shear and voxel-hinge structural query ([Plan 0197](../plans/0197-structural-cantilever-shear-and-cascading-world-crush.md), [ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), 2026-12-27)
+
+`cargo bench -p svet-world --bench collapse` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped `4245 -> 3518 MHz`, CPU `92 -> 85 C`, exclusive perf lock, 1-minute load `3.06 -> 2.44`
+loaded: indicative, Plan 0197 Phase 5; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
+
+- **`find_unsupported` (`r = 1 m` sphere carve, solid `4^3` chunks, `32` changed cells):** median
+  **`381.61 µs`** (`[381.23, 382.04] µs`, **met** `< 1.0 ms`).
+- **`find_overstressed` (same carve, edit-seeded `45 deg` corbel cone + partial-brick hinge scan):**
+  median **`477.23 µs`** (`[476.09, 478.63] µs`, **met** `< 1.0 ms` with `52.3 %` headroom).
+- **Combined `find_unsupported + find_overstressed`:** **`858.84 µs`** (`0.859 ms`, **met**
+  `< 1.50 ms` with `42.7 %` headroom).

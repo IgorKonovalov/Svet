@@ -15,11 +15,13 @@ use svet_world::{
 };
 
 use crate::shape::{
-    ANG_SHIFT, BodyShape, Q30_ONE, Q30_SHIFT, QUAT_Q30_IDENTITY, cross64, normalize_quat_q30,
-    normalize_vec_q30, rotate_q30, shr_round,
+    ANG_SHIFT, BodyShape, LocalBox, Q30_ONE, Q30_SHIFT, QUAT_Q30_IDENTITY, cross64,
+    normalize_quat_q30, normalize_vec_q30, rotate_q30, shr_round,
 };
 use crate::solver::{SolverSettings, SolverStats};
-use crate::world::{BodyWorld, MAX_BODY_AXIS, MAX_BODY_BBOX_VOXELS, MAX_BODY_STEP_TICKS};
+use crate::world::{
+    BodyWorld, MAX_BODY_AXIS, MAX_BODY_BRICKS, MAX_BODY_SOLID_VOXELS, MAX_BODY_STEP_TICKS,
+};
 use crate::{BodyId, BodyKind};
 
 /// Decodes wire `kind` (`0 = Prop`, `1 = Debris`) into [`BodyKind`].
@@ -71,11 +73,49 @@ fn settled_voxel_bounds(
     (vlo, vhi)
 }
 
-/// Resamples `prefab` at posed `(pos, rot, com_local)` onto resident air voxels in `[vlo..=vhi]`,
-/// locking each resident chunk once rather than per voxel.
+/// Rotated inclusive world voxel bounds of a local box `[bmin..bmax]` relative to `com_local`
+/// placed at `(pos, rot)`, optionally expanded by `pad` voxels on each side.
+fn rotated_box_voxel_bounds(
+    bmin: [i64; 3],
+    bmax: [i64; 3],
+    pos: Fixed3,
+    rot: &crate::shape::Mat3Q30,
+    pad: i32,
+) -> ([i32; 3], [i32; 3]) {
+    let mut lo = [i64::MAX; 3];
+    let mut hi = [i64::MIN; 3];
+    for mask in 0..8usize {
+        let local = [
+            if mask & 1 == 0 { bmin[0] } else { bmax[0] },
+            if mask & 2 == 0 { bmin[1] } else { bmax[1] },
+            if mask & 4 == 0 { bmin[2] } else { bmax[2] },
+        ];
+        let r = rotate_q30(rot, local);
+        for k in 0..3 {
+            let w = pos.0[k] + r[k];
+            lo[k] = lo[k].min(w);
+            hi[k] = hi[k].max(w);
+        }
+    }
+    let vlo = lo.map(|v| (v.div_euclid(FIXED_ONE) as i32).saturating_sub(pad));
+    let vhi = hi.map(|v| {
+        ((v - 1).div_euclid(FIXED_ONE).max(v.div_euclid(FIXED_ONE)) as i32).saturating_add(pad)
+    });
+    (vlo, vhi)
+}
+
+/// Resamples `prefab` at posed `(pos, rot, com_local)` onto resident air voxels in `[vlo..=vhi]`.
+/// For compact bodies (`<= 65,536` bbox voxels) scans the bbox directly; for large sparse bodies
+/// (e.g. `512`-axis trees or spires) scans only the rotated AABBs of `boxes` so empty air inside
+/// the outer bounding box is never iterated.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "resampler needs world, posed prefab transform, compound boxes and clamped world bounds"
+)]
 fn bake_air_clipped(
     world: &World,
     prefab: &Prefab,
+    boxes: &[LocalBox],
     pos: Fixed3,
     rot: &crate::shape::Mat3Q30,
     com_local: [i64; 3],
@@ -85,44 +125,86 @@ fn bake_air_clipped(
     let size = [0, 1, 2].map(|k| (vhi[k] - vlo[k] + 1) as u32);
     let mut placed: BTreeMap<MaterialId, u32> = BTreeMap::new();
     let mut cells = SparseBricks::new(vlo, size);
-    let clo = vlo.map(|v| v.div_euclid(CHUNK_EDGE));
-    let chi = vhi.map(|v| v.div_euclid(CHUNK_EDGE));
-    for cz in clo[2]..=chi[2] {
-        for cy in clo[1]..=chi[1] {
-            for cx in clo[0]..=chi[0] {
-                let cc = ChunkCoord([cx, cy, cz]);
-                let Some(chunk_arc) = world.store().get(cc) else {
-                    continue;
-                };
-                let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
-                let cmin = [cx * CHUNK_EDGE, cy * CHUNK_EDGE, cz * CHUNK_EDGE];
-                let x0 = vlo[0].max(cmin[0]);
-                let x1 = vhi[0].min(cmin[0] + CHUNK_EDGE - 1);
-                let y0 = vlo[1].max(cmin[1]);
-                let y1 = vhi[1].min(cmin[1] + CHUNK_EDGE - 1);
-                let z0 = vlo[2].max(cmin[2]);
-                let z1 = vhi[2].min(cmin[2] + CHUNK_EDGE - 1);
-                for vz in z0..=z1 {
-                    for vy in y0..=y1 {
-                        for vx in x0..=x1 {
-                            let v = VoxelCoord([vx, vy, vz]);
-                            if chunk.brick(v.brick_slot()).get(v.index_in_brick()) != AIR {
-                                continue;
+    let bbox_vol = (size[0] as u64)
+        .saturating_mul(size[1] as u64)
+        .saturating_mul(size[2] as u64);
+
+    if bbox_vol <= 65_536 || boxes.is_empty() {
+        let clo = vlo.map(|v| v.div_euclid(CHUNK_EDGE));
+        let chi = vhi.map(|v| v.div_euclid(CHUNK_EDGE));
+        for cz in clo[2]..=chi[2] {
+            for cy in clo[1]..=chi[1] {
+                for cx in clo[0]..=chi[0] {
+                    let cc = ChunkCoord([cx, cy, cz]);
+                    let Some(chunk_arc) = world.store().get(cc) else {
+                        continue;
+                    };
+                    let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
+                    let cmin = [cx * CHUNK_EDGE, cy * CHUNK_EDGE, cz * CHUNK_EDGE];
+                    let x0 = vlo[0].max(cmin[0]);
+                    let x1 = vhi[0].min(cmin[0] + CHUNK_EDGE - 1);
+                    let y0 = vlo[1].max(cmin[1]);
+                    let y1 = vhi[1].min(cmin[1] + CHUNK_EDGE - 1);
+                    let z0 = vlo[2].max(cmin[2]);
+                    let z1 = vhi[2].min(cmin[2] + CHUNK_EDGE - 1);
+                    for vz in z0..=z1 {
+                        for vy in y0..=y1 {
+                            for vx in x0..=x1 {
+                                let v = VoxelCoord([vx, vy, vz]);
+                                if chunk.brick(v.brick_slot()).get(v.index_in_brick()) != AIR {
+                                    continue;
+                                }
+                                let p = center_of_voxel(v);
+                                let rel = [p.0[0] - pos.0[0], p.0[1] - pos.0[1], p.0[2] - pos.0[2]];
+                                // Transform world offset into prefab local coordinates via R^T.
+                                let loc = [0, 1, 2].map(|c| {
+                                    let dot = i128::from(rot[0][c]) * i128::from(rel[0])
+                                        + i128::from(rot[1][c]) * i128::from(rel[1])
+                                        + i128::from(rot[2][c]) * i128::from(rel[2]);
+                                    com_local[c] + shr_round(dot, Q30_SHIFT) as i64
+                                });
+                                let l = loc.map(|x| x.div_euclid(FIXED_ONE) as i32);
+                                if let Some(m) = prefab.get(l).filter(|&m| m != AIR) {
+                                    *placed.entry(m).or_insert(0) += 1;
+                                    cells.set([vx, vy, vz], m);
+                                }
                             }
-                            let p = center_of_voxel(v);
-                            let rel = [p.0[0] - pos.0[0], p.0[1] - pos.0[1], p.0[2] - pos.0[2]];
-                            // Transform world offset into prefab local coordinates via R^T.
-                            let loc = [0, 1, 2].map(|c| {
-                                let dot = i128::from(rot[0][c]) * i128::from(rel[0])
-                                    + i128::from(rot[1][c]) * i128::from(rel[1])
-                                    + i128::from(rot[2][c]) * i128::from(rel[2]);
-                                com_local[c] + shr_round(dot, Q30_SHIFT) as i64
-                            });
-                            let l = loc.map(|x| x.div_euclid(FIXED_ONE) as i32);
-                            if let Some(m) = prefab.get(l).filter(|&m| m != AIR) {
-                                *placed.entry(m).or_insert(0) += 1;
-                                cells.set([vx, vy, vz], m);
-                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        let mut cache = ChunkHandleCache::new(world);
+        for &lb in boxes {
+            let (blo, bhi) = rotated_box_voxel_bounds(lb.min(), lb.max(), pos, rot, 1);
+            let rlo = [0, 1, 2].map(|k| blo[k].max(vlo[k]));
+            let rhi = [0, 1, 2].map(|k| bhi[k].min(vhi[k]));
+            if (0..3).any(|k| rlo[k] > rhi[k]) {
+                continue;
+            }
+            for vz in rlo[2]..=rhi[2] {
+                for vy in rlo[1]..=rhi[1] {
+                    for vx in rlo[0]..=rhi[0] {
+                        if cells.get([vx, vy, vz]).is_some() {
+                            continue;
+                        }
+                        let v = VoxelCoord([vx, vy, vz]);
+                        if cache.material_at(v) != Some(AIR) {
+                            continue;
+                        }
+                        let p = center_of_voxel(v);
+                        let rel = [p.0[0] - pos.0[0], p.0[1] - pos.0[1], p.0[2] - pos.0[2]];
+                        let loc = [0, 1, 2].map(|c| {
+                            let dot = i128::from(rot[0][c]) * i128::from(rel[0])
+                                + i128::from(rot[1][c]) * i128::from(rel[1])
+                                + i128::from(rot[2][c]) * i128::from(rel[2]);
+                            com_local[c] + shr_round(dot, Q30_SHIFT) as i64
+                        });
+                        let l = loc.map(|x| x.div_euclid(FIXED_ONE) as i32);
+                        if let Some(m) = prefab.get(l).filter(|&m| m != AIR) {
+                            *placed.entry(m).or_insert(0) += 1;
+                            cells.set([vx, vy, vz], m);
                         }
                     }
                 }
@@ -172,10 +254,11 @@ const FACE_DIRS: [[i32; 3]; 6] = [
     [0, 0, 1],
 ];
 
-/// When `cells` straddles a voxel-level cut inside a brick, restricts `voxels` to the largest
-/// 6-connected floating component isolated from external solid/unknown/indestructible/extent
-/// anchors so anchored rock sharing a split boundary brick is never ripped out. When all voxels
-/// are isolated or all are externally connected, leaves `voxels` unchanged.
+/// When `cells` straddles a voxel-level cut inside a brick, strips every voxel 6-connected to an
+/// external solid/unknown/indestructible/extent anchor so anchored rock or tree stumps sharing a
+/// split boundary brick are never ripped out, while retaining ALL unanchored voxels across every
+/// disconnected bough, leaf cluster or hollow spire pier (`0` floating remnants left in `World`).
+/// When all voxels are isolated or all are externally connected, leaves `voxels` unchanged.
 fn retain_isolated_component_if_split(
     world: &World,
     materials: &MaterialTable,
@@ -228,34 +311,7 @@ fn retain_isolated_component_if_split(
     if anchored.is_empty() || anchored.len() == voxels.len() {
         return;
     }
-    let mut visited: BTreeSet<[i32; 3]> = BTreeSet::new();
-    let mut best: Vec<[i32; 3]> = Vec::new();
-    let mut best_min = [i32::MAX; 3];
-    for &start in voxels.keys() {
-        if anchored.contains(&start) || !visited.insert(start) {
-            continue;
-        }
-        let mut comp = vec![start];
-        let mut comp_min = start;
-        let mut head = 0usize;
-        while head < comp.len() {
-            let p = comp[head];
-            head += 1;
-            for &[dx, dy, dz] in &FACE_DIRS {
-                let q = [p[0] + dx, p[1] + dy, p[2] + dz];
-                if !anchored.contains(&q) && voxels.contains_key(&q) && visited.insert(q) {
-                    comp_min = comp_min.min(q);
-                    comp.push(q);
-                }
-            }
-        }
-        if comp.len() > best.len() || (comp.len() == best.len() && comp_min < best_min) {
-            best = comp;
-            best_min = comp_min;
-        }
-    }
-    let keep: BTreeSet<[i32; 3]> = best.into_iter().collect();
-    voxels.retain(|p, _| keep.contains(p));
+    voxels.retain(|p, _| !anchored.contains(p));
 }
 
 /// Greedily decomposes a subset of voxels inside one `8^3` brick (`base..base+8`) into disjoint
@@ -435,10 +491,11 @@ fn collect_detach_voxels(
     Ok((voxels, orig_cell_counts))
 }
 
-/// Initial lateral toppling angular speed (`Q16` rad/tick, ~`0.35 rad/s` at 60 Hz) imparted
-/// when a tall tree, Gothic spire or cantilevered span detaches off a felling/shear hinge
+/// Initial lateral toppling angular speed (`Q16` rad/tick, ~`0.23 rad/s` at 60 Hz) imparted
+/// when a tall tree, Gothic spire or cantilevered span detaches off a felling/shear hinge so
+/// the base pivots on the stump fulcrum and gravity accelerates the fall smoothly over ~1.8–2.5 s
 /// (ADR-0139).
-const TOPPLE_OMEGA_Q16: i64 = 384;
+const TOPPLE_OMEGA_Q16: i64 = 256;
 
 /// 16-entry unit horizontal directions in `Q30` for symmetric trunks/spires whose COM lies
 /// directly over their felling cut.
@@ -495,11 +552,14 @@ fn compute_detach_topple_vel(
     // Direction of tip:
     // - Cantilevered horizontal spans (`horiz_max >= r[2].abs()`) pitch down away from their
     //   cliff/pier abutment along `(com - hinge)_xy`.
-    // - Tall vertical forms above the cut (trees, Gothic spires) share one deterministic
-    //   hinge-hashed horizontal direction across every partitioned sub-body (trunk, left crown,
-    //   right crown, spire tip) so the whole form topples sideways together as one rigid piece
-    //   (`lin_vel = ang_vel x (com - hinge)`) instead of splitting apart.
-    let (dx, dy) = if is_cantilever {
+    // - Whole notched trunks whose COM overhangs the narrow felling hinge by `1..8` voxels tip
+    //   naturally into the felling notch along `(com - hinge)_xy`.
+    // - Symmetric trunks/spires (`horiz_max < 1` voxel) and wide partitioned sub-bodies
+    //   (`horiz_max >= 8` voxels) share one deterministic hinge-hashed horizontal direction so
+    //   every sub-body of a partitioned mega-form topples sideways together (`lin_vel = omega x
+    //   (com - hinge)`).
+    let is_notched_trunk = is_tall_above && (FIXED_ONE..8 * FIXED_ONE).contains(&horiz_max);
+    let (dx, dy) = if is_cantilever || is_notched_trunk {
         let dir =
             normalize_vec_q30([i128::from(r[0]), i128::from(r[1]), 0]).unwrap_or([Q30_ONE, 0, 0]);
         (dir[0], dir[1])
@@ -560,10 +620,13 @@ impl Dynamics for BodyWorld {
             .ok_or(EditError::UnknownPrefab(prefab))?;
         let axis_cap = limits.edit_axis_max.min(MAX_BODY_AXIS);
         let size = p.size();
-        let bbox_voxels = u64::from(size[0])
-            .saturating_mul(u64::from(size[1]))
-            .saturating_mul(u64::from(size[2]));
-        if size.iter().any(|&s| s == 0 || s > axis_cap) || bbox_voxels > MAX_BODY_BBOX_VOXELS {
+        if size.iter().any(|&s| s == 0 || s > axis_cap) {
+            return Err(EditError::OutOfRange {
+                what: Field::EditExtent,
+            });
+        }
+        let written = p.written_count();
+        if written == 0 || written > MAX_BODY_SOLID_VOXELS {
             return Err(EditError::OutOfRange {
                 what: Field::EditExtent,
             });
@@ -662,6 +725,11 @@ impl Dynamics for BodyWorld {
                 .or_default()
                 .push(p);
         }
+        if per_cell.len() > MAX_BODY_BRICKS || voxels.len() > MAX_BODY_SOLID_VOXELS {
+            return Err(EditError::OutOfRange {
+                what: Field::EditExtent,
+            });
+        }
         let axis_cap = i64::from(limits.edit_axis_max.min(MAX_BODY_AXIS));
         let mut size = [0u32; 3];
         for k in 0..3 {
@@ -673,18 +741,11 @@ impl Dynamics for BodyWorld {
             }
             size[k] = span as u32;
         }
-        let bbox_voxels = u64::from(size[0])
-            .saturating_mul(u64::from(size[1]))
-            .saturating_mul(u64::from(size[2]));
-        if bbox_voxels > MAX_BODY_BBOX_VOXELS {
-            return Err(EditError::OutOfRange {
-                what: Field::EditExtent,
-            });
+        let mut sparse = SparseBricks::new(vlo, size);
+        for (&p, &m) in &voxels {
+            sparse.set(p, m);
         }
-        let prefab = Arc::new(Prefab::from_fn(size, |[lx, ly, lz]| {
-            let p = [vlo[0] + lx as i32, vlo[1] + ly as i32, vlo[2] + lz as i32];
-            voxels.get(&p).copied()
-        }));
+        let prefab = Arc::new(sparse.prefab(vlo, size));
 
         let (detached, touched, aabb) = carve_detached_cells(writer, per_cell, &orig_cell_counts)?;
 
@@ -762,19 +823,33 @@ impl Dynamics for BodyWorld {
         body_id: u32,
     ) -> Result<SettleResult, EditError> {
         let bid = BodyId(body_id);
-        let (pos, rot, com_local, prefab) = {
+        let (pos, rot, com_local, boxes, prefab) = {
             let b = self.get(bid).ok_or(EditError::UnknownBody(body_id))?;
             let p = self
                 .prefabs
                 .get(&bid)
                 .ok_or(EditError::UnknownBody(body_id))?;
-            (b.pos, b.rotation_matrix(), b.com_local, Arc::clone(p))
+            (
+                b.pos,
+                b.rotation_matrix(),
+                b.com_local,
+                b.boxes.clone(),
+                Arc::clone(p),
+            )
         };
         let orig_counts: BTreeMap<MaterialId, u32> =
             prefab_voxel_counts(&prefab).into_iter().collect();
         let (vlo, vhi) = settled_voxel_bounds(&prefab, pos, &rot, com_local);
-        let (baked, placed_map) =
-            bake_air_clipped(writer.world(), &prefab, pos, &rot, com_local, vlo, vhi);
+        let (baked, placed_map) = bake_air_clipped(
+            writer.world(),
+            &prefab,
+            &boxes,
+            pos,
+            &rot,
+            com_local,
+            vlo,
+            vhi,
+        );
         let (touched, aabb) = if let Some(baked) = baked {
             let res = writer.stamp(&baked, VoxelCoord(vlo), Rot::IDENTITY)?;
             (res.touched, res.aabb)

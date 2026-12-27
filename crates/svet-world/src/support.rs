@@ -433,11 +433,13 @@ fn find_unsupported_with_stats_and_partial(
 /// Minimum solid voxel count for a voxel-level disconnected component (`2 x 2 x 2` = `20 cm`
 /// pebble at 10 cm voxels) so stray single-voxel surface specks do not spawn rigid bodies.
 const MIN_DETACH_VOXELS: u32 = 8;
-/// Maximum solid voxels in one voxel-level disconnected component (`4 m` cube of solid rock).
-const MAX_DETACH_VOXELS: u32 = 65_536;
-/// Maximum inclusive voxel span per axis of one voxel-level disconnected component (`12.8 m`),
-/// staying within rigid-body bounding-box limits.
-const MAX_DETACH_AXIS: i64 = 128;
+/// Maximum solid voxels in one voxel-level disconnected component (`512` full `8^3` bricks,
+/// matching `svet-physics` sparse body caps).
+const MAX_DETACH_VOXELS: u32 = 262_144;
+/// Maximum inclusive voxel span per axis of one voxel-level disconnected component (`51.2 m`,
+/// matching `svet-physics`'s `MAX_BODY_AXIS = 512`) so hand-severed tall trees and Gothic spires
+/// detach whole across split bricks.
+const MAX_DETACH_AXIS: i64 = 512;
 
 const FACE_X0: u64 = 0x0101_0101_0101_0101;
 const FACE_X7: u64 = 0x8080_8080_8080_8080;

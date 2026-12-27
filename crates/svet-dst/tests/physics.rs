@@ -128,6 +128,7 @@ fn eight_seeded_carve_fracture_step_scenarios_conserve_voxels_with_zero_desync()
 
 #[test]
 fn eight_seeded_shear_crush_cascade_runs_replay_with_zero_desync_and_sync_coarse() {
+    let mut batch = Fnv1a::default();
     for seed in 1u64..=8 {
         let run = svet_dst::world_steps::physics::run_shear_crush_cascade_seed(seed)
             .unwrap_or_else(|e| panic!("seed {seed} failed shear/crush cascade DST: {e}"));
@@ -146,5 +147,9 @@ fn eight_seeded_shear_crush_cascade_runs_replay_with_zero_desync_and_sync_coarse
             "seed {seed} expected primary + cascading secondary detach, got {}",
             run.detaches
         );
+        batch.write(&run.combined_hash.to_le_bytes());
     }
+    let batch_hash = batch.finish();
+    // Cross-platform shear/crush/cascade determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5).
+    assert_eq!(batch_hash, 0x0a21_238b_b6dc_81f1);
 }

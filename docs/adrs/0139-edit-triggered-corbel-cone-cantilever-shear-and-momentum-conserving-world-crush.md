@@ -1,6 +1,6 @@
 # ADR-0139: Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-27 (Plan 0197)
 > **Date:** 2026-12-25
 > **Related plan(s):** [Plan 0197](../plans/0197-structural-cantilever-shear-and-cascading-world-crush.md), [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), [Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md), [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md), [ADR-0016](0016-a-falling-region-crushes-the-sub-threshold-voxels-in-its-path.md).
 
@@ -39,3 +39,11 @@ Treat every cell without a solid cell directly beneath it (`dz == -1`) as a pure
 
 ### Alternative C: Infinite-strength static terrain (`inv_mass = 0`) with damage handled solely by game-script raycasts
 Keep `BodyWorld` world contacts unbreakable and let game logic poll body velocities to issue manual `Op::Edit` spheres. Rejected because by the time `Op::BodyStep` returns to `Logic`, the `inv_mass = 0` solver has already brought the falling tower's downward velocity to zero (or bounced it upward), destroying the physical plow-through trajectory and energy transfer.
+
+## Outcome
+
+Implemented across `svet-world` (`stress.rs`, `stress/hinge.rs`, `support.rs`), `svet-physics` (`crush.rs`, `dynamics.rs`, `world.rs`), `svet-net` (`logic.rs`, `world_host.rs`, `server/tick_host.rs`), `svet-script-wasm` (`wit/logic.wit`, `host.rs`, `guest.rs`) and `apps/flythrough/logic` in Plan 0197 (`+0` wire op kinds, `+0` knobs).
+
+- **Whole-body sparse timber/spire detachment (`MAX_BODY_AXIS = 512`, `MAX_DETACH_CELLS = 512`):** `svet-physics` bounds rigid bodies by sparse non-empty brick/solid counts (`<= 768` bricks / `393,216` solid voxels) using `SparseBricks` and sparse compound-box resampling (never dense `w * d * h`), so felled `15–51 m` trees and Gothic belfry spires detach as **one intact rigid body** pivoting about the felling/shear hinge (`lin_vel = omega x (com - hinge)`) instead of slicing into falling blocks.
+- **Zero floating remnants:** `< 64`-voxel non-empty fringe bricks (`leaves`, `bark`, `spire` filigree) are swept into both `SupportSettings::find_unsupported_or_disconnected_with_stats` and `find_overstressed_with_stats` (preserving pure `ADR-0016` `find_unsupported` hashes), `retain_isolated_component_if_split` retains **all** `!anchored` voxels across every unanchored bough and hollow spire pier (stripping only anchored stump/wall voxels in split bricks), oversized partitions detach hinge-last so siblings never falsely anchor each other, and `DigLogic::collapse` runs a same-tick `Host::unsupported` sweep over detached cells' 1-cell boundary.
+- **Determinism & verified cascading crush:** Cross-platform replay hashes pinned in `crates/svet-physics/tests/replay.rs` (`0xd148_2e33_ff55_1ac6`) and `crates/svet-dst/tests/physics.rs` (`0x0a21_238b_b6dc_81f1`) with `0` `Desync` errors, bit-identical native vs Wasm parity (`crates/svet-script-wasm/tests/cpu/equality.rs`), and owner Linux window approval of cascading church roof crush (`docs/plans/logs/0197.md`).
