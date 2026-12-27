@@ -40,21 +40,70 @@ pub struct StoreStats {
     pub parent_bytes: u64,
 }
 
+use std::collections::BTreeSet;
+
+/// `O(log F)` coalescing best-fit free-span allocator for [`Store`] (ADR-0143):
+/// keeps every free word span indexed both by start address (for `O(log F)` neighbor coalescing)
+/// and by `(len, first)` (for exact best-fit allocation with lowest-address tie-breaking), plus
+/// the cached sum of free words for `O(1)` [`Store::free_words`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct FreeTree {
+    by_addr: BTreeMap<u64, u64>,
+    by_size: BTreeSet<(u64, u64)>,
+    total_words: u64,
+}
+
+impl FreeTree {
+    pub(super) fn clear(&mut self) {
+        self.by_addr.clear();
+        self.by_size.clear();
+        self.total_words = 0;
+    }
+
+    pub(super) fn total_words(&self) -> u64 {
+        self.total_words
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.by_addr.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(super) fn iter(&self) -> impl Iterator<Item = (u64, u64)> + '_ {
+        self.by_addr.iter().map(|(&f, &w)| (f, w))
+    }
+
+    fn insert_span(&mut self, first: u64, words: u64) {
+        debug_assert!(words > 0);
+        let prev = self.by_addr.insert(first, words);
+        debug_assert!(prev.is_none(), "overlapping free span at {first}");
+        let inserted = self.by_size.insert((words, first));
+        debug_assert!(inserted, "duplicate free span ({words}, {first})");
+        self.total_words += words;
+    }
+
+    fn remove_span(&mut self, first: u64, words: u64) {
+        let removed_addr = self.by_addr.remove(&first);
+        debug_assert_eq!(removed_addr, Some(words));
+        let removed_size = self.by_size.remove(&(words, first));
+        debug_assert!(removed_size);
+        self.total_words -= words;
+    }
+}
+
 /// A place of `words` words from `free`'s smallest place that holds it (its rest left free),
 /// else at `end`, which moves past it; `None` when that would pass `capacity` words.
 pub(super) fn alloc_place(
-    free: &mut Vec<(u64, u64)>,
+    free: &mut FreeTree,
     end: &mut u64,
     words: u64,
     capacity: u64,
 ) -> Option<u64> {
-    let fit = (0..free.len())
-        .filter(|&i| free[i].1 >= words)
-        .min_by_key(|&i| (free[i].1, free[i].0));
-    if let Some(i) = fit {
-        let (first, have) = free.swap_remove(i);
+    if let Some(&(have, first)) = free.by_size.range((words, 0)..).next() {
+        free.remove_span(first, have);
         if have > words {
-            free.push((first + words, have - words));
+            free.insert_span(first + words, have - words);
         }
         return Some(first);
     }
@@ -69,27 +118,25 @@ pub(super) fn alloc_place(
 /// Frees `first .. first + words` into `free`, merged with the places it touches on either side;
 /// a place that reaches `end` moves `end` back to its first word instead. So no two free places
 /// touch and none ends at `end`.
-pub(super) fn free_place(
-    free: &mut Vec<(u64, u64)>,
-    end: &mut u64,
-    mut first: u64,
-    mut words: u64,
-) {
+pub(super) fn free_place(free: &mut FreeTree, end: &mut u64, mut first: u64, mut words: u64) {
     if words == 0 {
         return;
     }
-    if let Some(i) = free.iter().position(|&(f, w)| f + w == first) {
-        let (f, w) = free.swap_remove(i);
-        first = f;
-        words += w;
+    if let Some((&pf, &pw)) = free.by_addr.range(..first).next_back()
+        && pf + pw == first
+    {
+        free.remove_span(pf, pw);
+        first = pf;
+        words += pw;
     }
-    if let Some(i) = free.iter().position(|&(f, _)| f == first + words) {
-        words += free.swap_remove(i).1;
+    if let Some(&nw) = free.by_addr.get(&(first + words)) {
+        free.remove_span(first + words, nw);
+        words += nw;
     }
     if first + words == *end {
         *end = first;
     } else {
-        free.push((first, words));
+        free.insert_span(first, words);
     }
 }
 
@@ -103,7 +150,14 @@ pub struct Store {
     /// order, for the render half to write before the pool is next read.
     pub(super) direct: Vec<Write>,
     pub(super) blocks: BTreeMap<[i32; 3], (u64, u64)>,
+    /// Cached sum of `blocks.values().map(|b| b.1)` for `O(1)` [`Store::stats`].
+    pub(super) block_words_sum: u64,
     pub(super) words: BTreeMap<[i32; 3], Vec<u32>>,
+    /// Cached sum of `words.values().map(|w| w.len() * 4)` for active-ring CPU eviction.
+    pub(super) words_bytes: usize,
+    /// Chunks whose current block carries a running fade (`FADE_SHAPE & 31 != 0`): keeps
+    /// [`Store::table_value`] independent of evicted CPU `words` copies.
+    pub(super) fading: std::collections::HashSet<[i32; 3]>,
     /// The header's and the chunk table's words.
     pub(super) head_words: u64,
     /// The first word no block holds: a block that outgrows its place moves here.
@@ -114,9 +168,9 @@ pub struct Store {
     pub(super) window: Option<ChunkExtent>,
     /// The brick records' cells, in voxels: 8 or 4.
     pub(super) cell: u32,
-    /// Freed places, first word and words, for [`Store::alloc`]: no two touch, and none ends at
-    /// `end_words` ([`Store::free_place`]).
-    pub(super) free: Vec<(u64, u64)>,
+    /// Freed places, first word and words, for [`Store::alloc`]: `O(log F)` coalescing trees
+    /// where no two spans touch and none ends at `end_words` ([`Store::free_place`]).
+    pub(super) free: FreeTree,
     /// Chunks whose block is the live queue's coarse pass: their table word carries
     /// [`TABLE_COARSE`].
     pub(super) coarse: std::collections::HashSet<[i32; 3]>,
@@ -324,6 +378,7 @@ impl Store {
         let Some(&(first, _)) = self.blocks.get(&c).filter(|_| clear) else {
             return;
         };
+        self.fading.remove(&c);
         const _: () = assert!(FADE_SHAPE == FADE_AT + 1);
         if let Some(w) = self
             .words
@@ -430,13 +485,16 @@ impl Store {
             capacity,
             direct: Vec::new(),
             blocks: BTreeMap::new(),
+            block_words_sum: 0,
             words: BTreeMap::new(),
+            words_bytes: 0,
+            fading: Default::default(),
             head_words: 0,
             end_words: 0,
             piece: None,
             window: None,
             cell: BRICK_CELL,
-            free: Vec::new(),
+            free: FreeTree::default(),
             coarse: Default::default(),
             touched: Some(Vec::new()),
             books_touched: Some(Vec::new()),
@@ -450,6 +508,60 @@ impl Store {
             kept: BTreeMap::new(),
             held_whole: std::collections::BTreeSet::new(),
         }
+    }
+
+    /// Bytes currently held by CPU block copies (`Store::words`).
+    pub fn words_bytes(&self) -> usize {
+        self.words_bytes
+    }
+
+    /// Removes and returns `c`'s CPU block copy, updating [`Store::words_bytes`].
+    pub(crate) fn take_words(&mut self, c: &[i32; 3]) -> Option<Vec<u32>> {
+        let w = self.words.remove(c)?;
+        self.words_bytes = self.words_bytes.saturating_sub(w.len() * 4);
+        Some(w)
+    }
+
+    /// Inserts `block` as `c`'s CPU block copy, updating [`Store::words_bytes`].
+    fn set_words(&mut self, c: [i32; 3], block: Vec<u32>) {
+        self.words_bytes += block.len() * 4;
+        if let Some(old) = self.words.insert(c, block) {
+            self.words_bytes = self.words_bytes.saturating_sub(old.len() * 4);
+        }
+    }
+
+    /// Evicts farthest non-fading CPU block copies (`Store::words`) until `words_bytes` is at or
+    /// below 90% of `cap_bytes`, keeping GPU blocks in `Store::blocks` intact (ADR-0143).
+    pub(crate) fn evict_words_to_cap(
+        &mut self,
+        eye: [i32; 3],
+        cap_bytes: usize,
+        keep: impl Fn(&[i32; 3]) -> bool,
+    ) -> usize {
+        if self.words_bytes <= cap_bytes {
+            return 0;
+        }
+        let target = cap_bytes / 10 * 9;
+        let mut candidates: Vec<(i64, [i32; 3])> = self
+            .words
+            .keys()
+            .filter(|c| !self.fading.contains(*c) && !self.kept.contains_key(*c) && !keep(c))
+            .map(|&c| {
+                let d2: i64 = (0..3).map(|k| i64::from(c[k] - eye[k]).pow(2)).sum();
+                (d2, c)
+            })
+            .collect();
+        candidates.sort_unstable();
+        let mut evicted = 0usize;
+        while self.words_bytes > target {
+            let Some((_, c)) = candidates.pop() else {
+                break;
+            };
+            if self.take_words(&c).is_some() {
+                evicted += 1;
+            }
+        }
+        evicted
     }
 
     /// The pool's size in bytes.
@@ -468,8 +580,7 @@ impl Store {
     pub fn stats(&self, missing: u32, brick_reads: u32, coarse_reads: u32) -> StoreStats {
         StoreStats {
             chunks: self.blocks.len() as u64,
-            bytes: (self.head_words + self.blocks.values().map(|b| b.1).sum::<u64>()) * 4
-                + self.kept_bytes(),
+            bytes: (self.head_words + self.block_words_sum) * 4 + self.kept_bytes(),
             missing,
             brick_reads,
             coarse_reads,
@@ -501,11 +612,12 @@ impl Store {
     /// holds frames (a fade put and not ended: [`Store::end_fade`] writes the shape 0).
     pub(super) fn table_value(&self, coord: ChunkCoord, first: u64) -> u32 {
         let coarse = self.coarse.contains(&coord.0);
-        let shape = self
-            .words
-            .get(&coord.0)
-            .and_then(|w| w.get(FADE_SHAPE as usize));
-        let fading = shape.is_some_and(|s| s & 31 != 0);
+        let fading = self.fading.contains(&coord.0)
+            || self
+                .words
+                .get(&coord.0)
+                .and_then(|w| w.get(FADE_SHAPE as usize))
+                .is_some_and(|s| s & 31 != 0);
         debug_assert!(
             first <= u64::from(TABLE_FIRST),
             "store word offset {first} exceeds TABLE_FIRST"
@@ -534,7 +646,7 @@ impl Store {
     /// room past the last block. With no job open, this plus [`StoreStats::bytes`]' words is the
     /// pool's size.
     pub fn free_words(&self) -> u64 {
-        self.free.iter().map(|f| f.1).sum::<u64>() + self.capacity / 4 - self.end_words
+        self.free.total_words() + self.capacity / 4 - self.end_words
     }
 
     /// `coord`'s block as its words, the directory first, from the store's own copy.
@@ -559,7 +671,10 @@ impl Store {
         header[STORE_FLAGS as usize] = self.flags();
         self.emit(0, bytemuck::cast_slice(&header), W_TABLE, None);
         self.blocks.clear();
+        self.block_words_sum = 0;
         self.words.clear();
+        self.words_bytes = 0;
+        self.fading.clear();
         self.light.clear();
         self.parents = Some(parents);
         self.head_words = header.len() as u64;
@@ -608,11 +723,13 @@ impl Store {
         }
         for c in &dropped {
             if let Some((first, words)) = self.blocks.remove(c) {
+                self.block_words_sum -= words;
                 self.free_place(first, words);
                 note_change(&mut self.books_touched, *c);
             }
             self.free_kept(c);
-            self.words.remove(c);
+            self.take_words(c);
+            self.fading.remove(c);
             self.coarse.remove(c);
         }
         self.window = Some(window);
@@ -738,6 +855,7 @@ impl Store {
         }
         self.write_summary(coord.0, shown);
         self.free_kept(&coord.0);
+        self.fading.remove(&coord.0);
         let mark = self.landing_mark(coord.0, Stamp::End);
         self.emit(first * 4, bytemuck::cast_slice(shown), W_POOL, mark);
         if let Some(w) = self.words.get_mut(&coord.0) {
@@ -784,10 +902,19 @@ impl Store {
         self.summarize(coord.0, &mut block);
         let mark = self.landing_mark(coord.0, stamp);
         self.emit(first * 4, bytemuck::cast_slice(&block), W_POOL, mark);
-        self.end_words = self.end_words.max(first + block.len() as u64);
-        self.blocks.insert(coord.0, (first, block.len() as u64));
-        // The table word reads the copy's shape ([`Store::table_value`]).
-        self.words.insert(coord.0, block);
+        let len = block.len() as u64;
+        self.end_words = self.end_words.max(first + len);
+        if let Some((_, old_len)) = self.blocks.insert(coord.0, (first, len)) {
+            self.block_words_sum -= old_len;
+        }
+        self.block_words_sum += len;
+        if block.get(FADE_SHAPE as usize).is_some_and(|s| s & 31 != 0) {
+            self.fading.insert(coord.0);
+        } else {
+            self.fading.remove(&coord.0);
+        }
+        // The table word reads the fading flag ([`Store::table_value`]).
+        self.set_words(coord.0, block);
         self.emit(
             self.table_word(coord) * 4,
             bytemuck::bytes_of(&self.table_value(coord, first)),
@@ -801,11 +928,13 @@ impl Store {
     /// Drops `coord`'s block, its place freed: the chunk table reads none.
     pub(crate) fn remove(&mut self, coord: ChunkCoord) {
         if let Some((first, words)) = self.blocks.remove(&coord.0) {
+            self.block_words_sum -= words;
             self.begin_unit();
             self.touch(coord.0);
             self.free_place(first, words);
             self.free_kept(&coord.0);
-            self.words.remove(&coord.0);
+            self.take_words(&coord.0);
+            self.fading.remove(&coord.0);
             self.coarse.remove(&coord.0);
             self.held_whole.remove(&coord.0);
             self.emit(
@@ -902,7 +1031,7 @@ mod tests {
     #[test]
     fn freed_neighbors_merge_and_their_sum_reuses_them() {
         for order in [[0, 1, 2], [2, 0, 1], [1, 2, 0], [2, 1, 0]] {
-            let (mut free, mut end) = (Vec::new(), 100u64);
+            let (mut free, mut end) = (FreeTree::default(), 100u64);
             let places: Vec<u64> = [10, 20, 30, 5]
                 .iter()
                 .map(|&w| alloc_place(&mut free, &mut end, w, 1000).expect("room"))
@@ -913,7 +1042,11 @@ mod tests {
             for i in order {
                 free_place(&mut free, &mut end, places[i], sizes[i]);
             }
-            assert_eq!(free, [(100, 60)], "order {order:?}");
+            assert_eq!(
+                free.iter().collect::<Vec<_>>(),
+                [(100, 60)],
+                "order {order:?}"
+            );
             assert_eq!(end, 165);
             assert_eq!(alloc_place(&mut free, &mut end, 60, 1000), Some(100));
             assert!(free.is_empty());
@@ -925,12 +1058,79 @@ mod tests {
             assert_eq!(end, 100);
         }
         // Without the merge the 60 would not fit under a capacity of 165 words.
-        let (mut free, mut end) = (vec![], 165u64);
+        let (mut free, mut end) = (FreeTree::default(), 165u64);
         for (f, w) in [(100, 10), (130, 30), (110, 20)] {
             free_place(&mut free, &mut end, f, w);
         }
         assert_eq!(alloc_place(&mut free, &mut end, 60, 165), Some(100));
         assert_eq!(alloc_place(&mut free, &mut end, 1, 165), None, "full");
+    }
+
+    /// Plan 0204 Phase 3 (ADR-0143): random alloc/free sequences through `FreeTree` coalesce back
+    /// to `[0, pool_words)` with 0 leaked words, maintaining exact best-fit parity and tree
+    /// invariants at every step.
+    #[test]
+    fn random_store_alloc_free_coalesces_to_zero_leaked_words() {
+        const POOL_WORDS: u64 = 1_000_000;
+        let mut free = FreeTree::default();
+        let mut end = 0u64;
+        let mut live: Vec<(u64, u64)> = Vec::new();
+        let mut live_words = 0u64;
+        let mut seed = 0x0204_0301_u64;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            seed >> 33
+        };
+        for step in 0..20_000usize {
+            let do_alloc = live.is_empty() || (next() % 100 < 58 && live.len() < 2_500);
+            if do_alloc {
+                let words = 16 + (next() % 512);
+                if let Some(first) = alloc_place(&mut free, &mut end, words, POOL_WORDS) {
+                    live.push((first, words));
+                    live_words += words;
+                }
+            } else {
+                let idx = (next() as usize) % live.len();
+                let (first, words) = live.swap_remove(idx);
+                free_place(&mut free, &mut end, first, words);
+                live_words -= words;
+            }
+            if step % 500 == 0 {
+                assert_eq!(free.by_addr.len(), free.by_size.len());
+                assert_eq!(
+                    live_words + free.total_words() + (POOL_WORDS - end),
+                    POOL_WORDS
+                );
+                let mut prev_end = None;
+                for (&f, &w) in &free.by_addr {
+                    assert!(w > 0 && f + w < end);
+                    if let Some(pe) = prev_end {
+                        assert!(pe < f, "adjacent spans not coalesced at {pe}..{f}");
+                    }
+                    prev_end = Some(f + w);
+                }
+            }
+        }
+        // Free every remaining allocation in shuffled order.
+        while !live.is_empty() {
+            let idx = (next() as usize) % live.len();
+            let (first, words) = live.swap_remove(idx);
+            free_place(&mut free, &mut end, first, words);
+            live_words -= words;
+        }
+        assert_eq!(live_words, 0);
+        assert!(free.is_empty(), "all spans coalesced back into end");
+        assert_eq!(free.total_words(), 0);
+        assert_eq!(
+            end, 0,
+            "pool returned to [0, pool_words) with 0 leaked words"
+        );
+        assert_eq!(
+            alloc_place(&mut free, &mut end, POOL_WORDS, POOL_WORDS),
+            Some(0)
+        );
     }
 
     /// Plan 0149 Phase 5: `Store` caps word offsets below `1 << 30` (`4 GiB`) so `TABLE_FIRST`'s
@@ -944,7 +1144,7 @@ mod tests {
             let words = s.capacity() / 4;
             assert!(words < (1u64 << 30));
             assert_eq!(words, u64::from(TABLE_FIRST));
-            let (mut free, mut end) = (Vec::new(), words - 16);
+            let (mut free, mut end) = (FreeTree::default(), words - 16);
             let first = alloc_place(&mut free, &mut end, 16, words).expect("fits at top");
             assert!(first < (1u64 << 30));
             assert_eq!(

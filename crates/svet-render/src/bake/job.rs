@@ -176,6 +176,9 @@ pub(crate) struct Job {
     pub tier: u8,
     /// What the job re-bakes, for the live queue's price of a submit.
     pub class: JobClass,
+    /// Whether the job's chunk lies inside the camera's view cone or near shell (ADR-0143):
+    /// out-of-view jobs yield priority slots to in-view and ring-1 dig jobs.
+    pub in_view: bool,
 }
 
 /// What a job re-bakes, for the live queue's price of a submit (Plan 0099 Phase 2d): a sample
@@ -269,6 +272,7 @@ pub(crate) fn run(
                 brick_samples: None,
                 tier: 0,
                 class: JobClass::Other,
+                in_view: true,
             };
             at += words;
             job
@@ -380,6 +384,7 @@ pub(crate) fn rebake(
             brick_samples: None,
             tier: 0,
             class: JobClass::Other,
+            in_view: true,
         });
     }
     let bake = run_jobs(run, gpu, store, jobs, settings, progress)?;

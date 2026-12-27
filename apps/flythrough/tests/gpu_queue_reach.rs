@@ -1316,8 +1316,7 @@ fn job_samples(world: &World, c: [i32; 3], brick_samples: u32) -> u64 {
     let faces = svet_render::internals::list_world_chunk(world, ChunkCoord(c), &classes)
         .expect("the chunk is held");
     faces
-        .bricks
-        .iter()
+        .bricks()
         .map(|(_, keys)| {
             let mut dirs = [false; 6];
             for k in keys {
@@ -1774,5 +1773,90 @@ fn air_that_arrives_over_a_provisional_floor_clears_its_mark_with_no_job() {
         q.target(ROOF_FLOOR),
         before,
         "the floor's block, bit for bit"
+    );
+}
+
+/// Plan 0204 Phase 3 (ADR-0143): sweeping the camera across an active bake ring evicts
+/// `Store::blocks`, CPU `Store::words`, `Shells` and `Sealed` outside `r_bake + hysteresis`
+/// while coalescing every freed pool span back with `0` leaked words (`< 8 s` lavapipe).
+#[test]
+fn active_bake_ring_evicts_store_words_shells_and_sealed_with_zero_pool_leaks() {
+    use svet_render::internals::{FacePrep, face_classes};
+    use svet_world::stream::ChunkPrep;
+
+    let writer = rock_slab(12, 1);
+    let Some(mut q) = rig(
+        writer,
+        &Setup {
+            coarse: COARSE,
+            near: 0,
+            slice: svet_render::bake::Slice::flat(10.0),
+            ..Setup::at([32.5, 32.5, 60.5])
+        },
+    ) else {
+        return;
+    };
+    q.frame
+        .light_mut()
+        .set_bake_queue(|bq| bq.override_active_bake_radius(Some(Some(3))));
+    let prep = FacePrep::new(std::sync::Arc::new(face_classes(&q.world.materials())));
+    let prepared: Vec<_> = (0..12)
+        .filter_map(|x| {
+            let c = ChunkCoord([x, 0, 0]);
+            let ch = q.world.store().get(c)?;
+            let guard = ch.read().unwrap();
+            Some((c, prep.prepare(c, &guard)))
+        })
+        .collect();
+    q.frame.light_mut().take_prepared(&prepared, &q.world);
+    for _ in 0..24 {
+        q.step();
+        if q.q().empty() {
+            break;
+        }
+    }
+    assert!(
+        q.frame
+            .light()
+            .store()
+            .block(ChunkCoord([0, 0, 0]))
+            .is_some(),
+        "near chunk inside r_bake=3 is baked"
+    );
+    assert!(
+        q.frame
+            .light()
+            .store()
+            .block(ChunkCoord([10, 0, 0]))
+            .is_none(),
+        "far chunk outside r_bake=3 is not baked"
+    );
+    // Sweep camera to x = 11: chunks 0..5 leave r_evict = 5 (3 + 2 hysteresis) and must evict.
+    q.camera.position.x = 11.0 * 64.0 + 32.5;
+    for _ in 0..24 {
+        q.step();
+        if q.q().empty() {
+            break;
+        }
+    }
+    let store = q.frame.light().store();
+    for x in 0..=4 {
+        let c = ChunkCoord([x, 0, 0]);
+        assert!(
+            store.block(c).is_none() && store.block_words(c).is_none(),
+            "chunk {x} outside r_evict must be evicted from Store::blocks and Store::words"
+        );
+    }
+    let (shells_n, _) = q.q().shells();
+    assert!(
+        shells_n <= 8,
+        "Shells outside active ring pruned: {shells_n}"
+    );
+    assert_eq!(q.q().stats().slotless_stops, 0);
+    let used = store.stats(0, 0, 0).bytes / 4;
+    assert_eq!(
+        used + store.free_words() + q.q().job_words(),
+        store.capacity() / 4,
+        "0 leaked pool words after active-ring eviction"
     );
 }

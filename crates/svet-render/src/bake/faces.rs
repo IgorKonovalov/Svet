@@ -27,21 +27,66 @@ pub fn face_classes(materials: &MaterialTable) -> Vec<u8> {
     t
 }
 
-/// A chunk's exposed faces, by surface brick in slot order, each brick's keys ascending. A key is
+/// A chunk's exposed faces, flattened into contiguous buffers (ADR-0143): `brick_slots` holds
+/// each surface brick's slot ascending, `brick_offsets` (`len == brick_slots.len() + 1` when
+/// non-empty) indexes each brick's ascending face-key slice inside `face_words`. A key is
 /// `voxel in the brick << 3 | face`, face `2 axis + 1` toward `+axis`. `glass` holds the
 /// `(brick slot, key)` of every translucent voxel's face among them, ascending.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChunkFaces {
-    /// Each surface brick's slot and its face keys, ascending.
-    pub bricks: Vec<(u16, Vec<u16>)>,
+    /// Start offset in `face_words` for each brick in `brick_slots`, plus the end offset
+    /// (`len == brick_slots.len() + 1` when non-empty; empty when `brick_slots` is empty).
+    pub brick_offsets: Box<[u32]>,
+    /// Each surface brick's slot, ascending.
+    pub brick_slots: Box<[u16]>,
+    /// Concatenated sorted face keys across all surface bricks.
+    pub face_words: Box<[u16]>,
     /// The `(brick slot, key)` of every translucent voxel's face, ascending.
-    pub glass: Vec<(u16, u16)>,
+    pub glass: Box<[(u16, u16)]>,
 }
 
 impl ChunkFaces {
+    /// Builds flattened [`ChunkFaces`] from `(brick slot, face keys)` pairs and `glass` entries.
+    pub fn from_bricks(
+        bricks: impl IntoIterator<Item = (u16, Vec<u16>)>,
+        glass: Vec<(u16, u16)>,
+    ) -> Self {
+        let mut brick_slots = Vec::new();
+        let mut brick_offsets = Vec::new();
+        let mut face_words = Vec::new();
+        for (slot, keys) in bricks {
+            brick_offsets.push(face_words.len() as u32);
+            brick_slots.push(slot);
+            face_words.extend_from_slice(&keys);
+        }
+        if !brick_slots.is_empty() {
+            brick_offsets.push(face_words.len() as u32);
+        }
+        Self {
+            brick_offsets: brick_offsets.into_boxed_slice(),
+            brick_slots: brick_slots.into_boxed_slice(),
+            face_words: face_words.into_boxed_slice(),
+            glass: glass.into_boxed_slice(),
+        }
+    }
+
     /// Faces over the chunk's bricks.
-    pub(crate) fn faces(&self) -> usize {
-        self.bricks.iter().map(|(_, k)| k.len()).sum()
+    pub fn faces(&self) -> usize {
+        self.face_words.len()
+    }
+
+    /// Surface bricks listed in this chunk.
+    pub fn brick_count(&self) -> usize {
+        self.brick_slots.len()
+    }
+
+    /// Iterates `(brick_slot, face_keys)` for every listed surface brick in ascending slot order.
+    pub fn bricks(&self) -> impl ExactSizeIterator<Item = (u16, &[u16])> + '_ {
+        self.brick_slots.iter().enumerate().map(|(i, &slot)| {
+            let start = self.brick_offsets[i] as usize;
+            let end = self.brick_offsets[i + 1] as usize;
+            (slot, &self.face_words[start..end])
+        })
     }
 }
 
@@ -358,7 +403,10 @@ pub(crate) fn list_faces_by(
     beside: &dyn Fn(usize, usize) -> Option<Masks>,
 ) -> ChunkFaces {
     let masks: Vec<Masks> = (0..CHUNK_BRICKS).map(own).collect();
-    let mut out = ChunkFaces::default();
+    let mut brick_offsets: Vec<u32> = Vec::new();
+    let mut brick_slots: Vec<u16> = Vec::new();
+    let mut face_words: Vec<u16> = Vec::new();
+    let mut glass_vec: Vec<(u16, u16)> = Vec::new();
     for slot in 0..CHUNK_BRICKS {
         let (opaque, solid) = masks[slot];
         if solid == NO_VOXEL {
@@ -378,7 +426,7 @@ pub(crate) fn list_faces_by(
         if opaque == ALL_VOXELS && beside.iter().all(|m| m.0 == ALL_VOXELS) {
             continue;
         }
-        let mut keys = Vec::new();
+        let start = face_words.len();
         for i in 0..BRICK_VOXELS {
             let l = [i % 8, i / 8 % 8, i / 64];
             // An opaque voxel's face is closed by an opaque one; a translucent voxel's by any
@@ -394,18 +442,27 @@ pub(crate) fn list_faces_by(
                 let side = if glass { &side.1 } else { &side.0 };
                 if !beside_bit(own, side, l, face) {
                     let key = (i as u16) << 3 | face as u16;
-                    keys.push(key);
+                    face_words.push(key);
                     if glass {
-                        out.glass.push((slot as u16, key));
+                        glass_vec.push((slot as u16, key));
                     }
                 }
             }
         }
-        if !keys.is_empty() {
-            out.bricks.push((slot as u16, keys));
+        if face_words.len() > start {
+            brick_offsets.push(start as u32);
+            brick_slots.push(slot as u16);
         }
     }
-    out
+    if !brick_slots.is_empty() {
+        brick_offsets.push(face_words.len() as u32);
+    }
+    ChunkFaces {
+        brick_offsets: brick_offsets.into_boxed_slice(),
+        brick_slots: brick_slots.into_boxed_slice(),
+        face_words: face_words.into_boxed_slice(),
+        glass: glass_vec.into_boxed_slice(),
+    }
 }
 
 /// The faces of `coord` in `world`, whose absent neighbours list nothing across.
@@ -513,13 +570,13 @@ mod tests {
         let refs: [Option<&Chunk>; 6] = std::array::from_fn(|f| Some(&beside[f]));
         let faces = list_chunk_faces(&chunk, &refs, &classes);
         let mut listed: Vec<(usize, u16)> = Vec::new();
-        for (slot, keys) in &faces.bricks {
+        for (slot, keys) in faces.bricks() {
             assert!(!keys.is_empty(), "brick {slot} listed with no face");
             assert!(
                 keys.windows(2).all(|w| w[0] < w[1]),
                 "brick {slot} unsorted"
             );
-            listed.extend(keys.iter().map(|&k| (usize::from(*slot), k)));
+            listed.extend(keys.iter().map(|&k| (usize::from(slot), k)));
         }
         let mut scan: Vec<(usize, u16)> = Vec::new();
         let mut glass: Vec<(u16, u16)> = Vec::new();
@@ -573,7 +630,7 @@ mod tests {
         assert_eq!(listed, scan);
         glass.sort_unstable();
         assert!(!glass.is_empty());
-        assert_eq!(faces.glass, glass);
+        assert_eq!(&*faces.glass, glass.as_slice());
         // The stream workers' path lists the same faces from prepared masks: the chunk's and
         // its neighbours' all prepared, and again with half the neighbours decoded inline.
         let own = ChunkMasks::of(&chunk, &classes);

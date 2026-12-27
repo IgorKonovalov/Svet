@@ -332,12 +332,25 @@ pub fn shadow_notes(gpu: &GpuWorld) -> String {
     let mut n = crate::bake::queue::notes(gpu, None, None, None);
     // The notes list the mirror's maps in their iteration order: sorted, two mirrors holding
     // the same state print the same.
-    n.chunks.sort_unstable_by_key(|(c, _)| *c);
-    n.columns.sort_unstable_by_key(|(c, _)| *c);
+    let mut chunks: Vec<_> = n.chunks.into_iter().collect();
+    chunks.sort_unstable_by_key(|(c, _)| *c);
+    let mut columns: Vec<_> = n.columns.into_iter().collect();
+    columns.sort_unstable_by_key(|(c, _)| *c);
     if let Some(l) = n.lights.as_mut() {
         l.sort_unstable_by_key(|(c, _)| *c);
     }
-    format!("{n:?}")
+    format!(
+        "ShadowNotes {{ window: {:?}, from_window: {:?}, light_radius: {}, changed: {:?}, chunks: {:?}, columns: {:?}, lights: {:?}, lights_whole: {}, whole: {} }}",
+        n.window,
+        n.from_window,
+        n.light_radius,
+        n.changed,
+        chunks,
+        columns,
+        n.lights,
+        n.lights_whole,
+        n.whole
+    )
 }
 
 /// The chunk table's first level entry: the far field's level windows follow the near

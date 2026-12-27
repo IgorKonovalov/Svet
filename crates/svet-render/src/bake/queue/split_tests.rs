@@ -628,9 +628,13 @@ fn an_edit_reads_unsettled_before_the_next_step() {
     eager.carve(lo, hi);
     let arrivals = eager.inbox.take(1_000);
     eager.inbox.answered(1_000);
-    eager
-        .queue
-        .take_message(1_000, eager.settings, arrivals, &eager.world.materials());
+    eager.queue.take_message(
+        1_000,
+        eager.settings,
+        arrivals,
+        &eager.world.materials(),
+        eager.queue.eye,
+    );
     let (w, e) = (waits.read(), eager.read());
     assert_eq!(w.digs_settled(), e.digs_settled());
     assert_eq!(w.boxes_waiting(), e.boxes_waiting());
@@ -682,10 +686,8 @@ fn a_dig_job_is_planned_ahead_of_an_open_job_that_is_not_a_digs() {
     const OTHER: [i32; 3] = [1, 0, 0];
     // `bricks` bricks of five directions, one face each: each face draws `brick_samples`.
     let job = |c: [i32; 3], bricks: u16| {
-        let faces = ChunkFaces {
-            bricks: (0..bricks).map(|b| (b, (0..5u16).collect())).collect(),
-            glass: Vec::new(),
-        };
+        let faces =
+            ChunkFaces::from_bricks((0..bricks).map(|b| (b, (0..5u16).collect())), Vec::new());
         let samples = faces.faces() as u64 * 2000;
         Job {
             coord: ChunkCoord(c),
@@ -696,6 +698,7 @@ fn a_dig_job_is_planned_ahead_of_an_open_job_that_is_not_a_digs() {
             brick_samples: None,
             tier: 0,
             class: JobClass::Other,
+            in_view: true,
         }
     };
     let samples_of = |j: &OpenJob| j.states.iter().map(|s| u64::from(s.queued)).sum::<u64>();
@@ -717,7 +720,8 @@ fn a_dig_job_is_planned_ahead_of_an_open_job_that_is_not_a_digs() {
         };
         let other = job(OTHER, 400);
         assert_eq!(other.samples, 4_000_000);
-        rig.queue.lp.open = vec![ctx.open(other, 0)];
+        let id = rig.queue.lp.alloc_job_id();
+        rig.queue.lp.open = vec![ctx.open(other, 0, id)];
         rig.queue.lp.free = (1..=free).rev().collect();
         rig.queue.lp.pending.clear();
         let dig = job(DIG, 10);
@@ -807,10 +811,8 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
     const KEPT_AT: [i32; 3] = [1, 0, 0];
     // `bricks` bricks of five directions, one face each and one round a face.
     let job = |c: [i32; 3], bricks: u16| {
-        let faces = ChunkFaces {
-            bricks: (0..bricks).map(|b| (b, (0..5u16).collect())).collect(),
-            glass: Vec::new(),
-        };
+        let faces =
+            ChunkFaces::from_bricks((0..bricks).map(|b| (b, (0..5u16).collect())), Vec::new());
         Job {
             coord: ChunkCoord(c),
             samples: faces.faces() as u64 * 2000,
@@ -820,6 +822,7 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
             brick_samples: None,
             tier: 0,
             class: JobClass::Other,
+            in_view: true,
         }
     };
     let kept_mean = {
@@ -847,7 +850,8 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
         };
         let (big, small) = (job(GONE_AT, 20), job(KEPT_AT, 2));
         assert_eq!((big.samples, small.samples), (200_000, 20_000));
-        rig.queue.lp.open = vec![ctx.open(big, 0), ctx.open(small, 1)];
+        let (id0, id1) = (rig.queue.lp.alloc_job_id(), rig.queue.lp.alloc_job_id());
+        rig.queue.lp.open = vec![ctx.open(big, 0, id0), ctx.open(small, 1, id1)];
         rig.queue.lp.free.clear();
         rig.queue.lp.pending.clear();
         let mut sink = |_: &mut Store, _, _, _, _| {};

@@ -233,6 +233,11 @@ fn beside(c: [i32; 3], face: usize) -> [i32; 3] {
     n
 }
 
+/// Hard ceiling on worker [`Shells`] memory so unpruned bulk residency streaming never grows
+/// unboundedly before the live queue prunes shells outside its active bake ring (ADR-0143).
+const SHELLS_HARD_CAP_BYTES: usize = 64 << 20;
+const SHELLS_HARD_CAP_ENTRIES: usize = 131_072;
+
 impl Shells {
     fn verdict_of(&self, c: [i32; 3]) -> Option<bool> {
         let (shell, _) = self.chunks.get(&c)?;
@@ -244,7 +249,20 @@ impl Shells {
     pub(crate) fn admit(&mut self, c: [i32; 3], shell: Shell) -> Vec<Verdict> {
         self.seq += 1;
         let seq = self.seq;
-        self.bytes += shell.bytes();
+        let sb = shell.bytes();
+        if !self.chunks.contains_key(&c)
+            && (self.bytes + sb > SHELLS_HARD_CAP_BYTES
+                || self.chunks.len() >= SHELLS_HARD_CAP_ENTRIES)
+        {
+            // Cap reached before the queue pruned: conservatively treat as unsealed (never a
+            // false seal) so worker streaming stays strictly memory-bounded.
+            return vec![Verdict {
+                c,
+                sealed: false,
+                seq,
+            }];
+        }
+        self.bytes += sb;
         if let Some((old, _)) = self.chunks.insert(c, (shell, false)) {
             self.bytes -= old.bytes();
         }

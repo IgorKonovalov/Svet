@@ -223,8 +223,18 @@ impl QueueRead<'_> {
     }
 
     /// Whether `c` has had its first pass: it holds a block (coarse or full), is known to have
-    /// no face, or its reach or lights were not ready at its last check.
+    /// no face, lies outside the active bake ring (ADR-0143), or its reach or lights were not
+    /// ready at its last check.
     pub fn passed(&self, c: ChunkCoord) -> bool {
+        let outside_ring = match self.src {
+            Source::Live { queue, .. } => !queue.in_bake_ring(c.0),
+            Source::Books(b) => b
+                .active_ring
+                .is_some_and(|(eye, r)| !BakeQueue::in_ring_at(eye, Some(r), c.0)),
+        };
+        if outside_ring {
+            return true;
+        }
         let held = match self.src {
             Source::Live { store, .. } => store.blocks.contains_key(&c.0),
             Source::Books(b) => b.blocks.contains_key(&c.0),

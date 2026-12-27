@@ -12,10 +12,8 @@ const OTHER: [i32; 3] = [2, 0, 0];
 
 /// A job of `faces` faces (four directions a brick), each drawing 2 000 samples.
 fn job(c: [i32; 3], faces: u16) -> Job {
-    let faces = ChunkFaces {
-        bricks: (0..faces / 4).map(|b| (b, (0..4u16).collect())).collect(),
-        glass: Vec::new(),
-    };
+    let faces =
+        ChunkFaces::from_bricks((0..faces / 4).map(|b| (b, (0..4u16).collect())), Vec::new());
     let samples = faces.faces() as u64 * 2000;
     Job {
         coord: ChunkCoord(c),
@@ -26,6 +24,7 @@ fn job(c: [i32; 3], faces: u16) -> Job {
         brick_samples: None,
         tier: 0,
         class: JobClass::Other,
+        in_view: true,
     }
 }
 
@@ -55,7 +54,8 @@ fn plan(ring1: &[u64], stretch: f64) -> (u64, bool, Vec<u64>, u64) {
         let mut j = job(c, (n / 2000) as u16);
         assert_eq!(j.samples, n);
         j.class = JobClass::Ring1;
-        open.push(ctx.open(j, i + 1));
+        let id = rig.queue.lp.alloc_job_id();
+        open.push(ctx.open(j, i + 1, id));
         rig.queue.dig_open.insert(
             c,
             DigChunk {
@@ -66,7 +66,8 @@ fn plan(ring1: &[u64], stretch: f64) -> (u64, bool, Vec<u64>, u64) {
     }
     let other = job(OTHER, 2000);
     assert_eq!(other.samples, 4_000_000);
-    open.push(ctx.open(other, 0));
+    let id = rig.queue.lp.alloc_job_id();
+    open.push(ctx.open(other, 0, id));
     rig.queue.lp.open = open;
     rig.queue.lp.free.clear();
     rig.queue.lp.pending.clear();

@@ -32,7 +32,7 @@ fn listed_none(own: &ChunkMasks, beside: &[Option<ChunkMasks>; 6]) -> bool {
     list_faces_by(&|slot| own.get(slot), &|face, slot| {
         Some(beside[face].as_ref().map_or(air, |m| m.get(slot)))
     })
-    .bricks
+    .brick_slots
     .is_empty()
 }
 

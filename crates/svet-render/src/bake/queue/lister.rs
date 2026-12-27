@@ -208,12 +208,12 @@ impl BakeQueue {
         self.thread_depth = depth.max(1);
     }
 
-    /// A test's hook: sets the table slots the bake thread's steps open jobs into, [`QUEUE_SLOTS`]
+    /// A test's hook: sets the table slots the bake thread's steps open jobs into, `1`
     /// to [`QUEUE_RESERVE`] ([`crate::bake::THREAD_SLOTS`] by default); it takes hold at the pool's
     /// next start. Lockstep, the pre-roll and the one-shot bakes keep theirs whatever it is.
     #[cfg(test)]
     pub(crate) fn set_thread_slots(&mut self, slots: usize) {
-        self.thread_slots = slots.clamp(QUEUE_SLOTS, QUEUE_RESERVE);
+        self.thread_slots = slots.clamp(1, QUEUE_RESERVE);
     }
 
     /// Whether `c` is in the pool's hands.

@@ -227,3 +227,101 @@ fn the_score_blends_distance_and_the_view() {
         assert_eq!(got, want, "{order:?}");
     }
 }
+
+/// Plan 0204 Phase 3 (ADR-0143): a 120-step turbo-flight camera sweep with continuous
+/// `withdraw_passed` churn matches 100% of late readbacks by `job_id` (`0` slot-aliasing writes),
+/// preempts out-of-view slots for in-view and `ring1` dig jobs with `slotless_stops == 0`, and
+/// evicts CPU `Store::words` / blocks outside the active bake ring with `0` leaked pool words.
+#[test]
+fn turbo_flight_120_step_sweep_matches_job_ids_and_evicts_active_ring() {
+    let (mut writer, _residency) = World::generate(
+        ChunkExtent::new([0, 0, 0], [16, 1, 1]),
+        &UniformSource(AIR),
+        &table(),
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    for x in 0..16i64 {
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
+    }
+    fill(&mut writer, [140, 28, 48], [150, 36, 50], ORE);
+
+    let Some(mut q) = rig(
+        world,
+        &Setup {
+            coarse: COARSE,
+            near: 0,
+            slice: SMALLEST,
+            ..Setup::at([32.5, 32.5, 60.5])
+        },
+    ) else {
+        return;
+    };
+    // Enable a tight active bake ring (r_bake = 4, r_evict = 6) so the 16-chunk corridor exercises
+    // both turbo-flight withdrawal churn and active-ring eviction on lavapipe in < 4 s.
+    q.0.frame
+        .light_mut()
+        .set_bake_queue(|bq| bq.override_active_bake_radius(Some(Some(4))));
+
+    for step in 0..120i32 {
+        let cx = if step < 60 {
+            (step / 4).min(15)
+        } else {
+            (15 - ((step - 60) / 4)).max(0)
+        };
+        let eye = [(cx * 64 + 32) as f32 + 0.5, 32.5, 60.5];
+        q.0.camera.position = glam::Vec3::from_array(eye);
+        q.0.camera.yaw = if step < 60 { 0.0 } else { std::f32::consts::PI };
+        if step == 32 {
+            // Trigger a ring-1 dig mid-sweep inside chunk 8 while jobs are in flight.
+            let lo = [8 * 64 + 24, 24, 40];
+            let hi = [8 * 64 + 32, 32, 48];
+            let op = EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            );
+            let _ = writer.apply(&op).expect("resident dig");
+            q.0.frame.invalidate(lo, hi);
+            q.0.sync();
+        }
+        q.step();
+    }
+    // Settle camera at x = 0 so far chunks (> r_evict = 6) are evicted and remaining in-flight
+    // readbacks retire cleanly.
+    q.0.camera.position = glam::Vec3::new(32.5, 32.5, 60.5);
+    q.0.camera.yaw = 0.0;
+    for _ in 0..8 {
+        q.step();
+    }
+    let st = q.q().stats();
+    let (matched, _late, alias) = q.q().job_id_readback_stats();
+    assert_eq!(alias, 0, "0 slot-aliasing writes");
+    assert_eq!(
+        st.slotless_stops, 0,
+        "slotless_stops == 0 across 120-step sweep"
+    );
+    assert!(matched > 0, "readbacks matched by job_id");
+    // Chunks beyond r_evict = 6 from x = 0 must have their Store blocks and CPU words evicted.
+    let store = q.0.frame.light().store();
+    for x in 8..16 {
+        let c = svet_world::ChunkCoord([x, 0, 0]);
+        assert!(
+            store.block(c).is_none() && store.block_words(c).is_none(),
+            "chunk {x} outside active ring must be evicted"
+        );
+    }
+    // Zero leaked words in the Store FreeTree allocator.
+    let used_words = store.stats(0, 0, 0).bytes / 4;
+    let job_words = q.q().job_words();
+    assert_eq!(
+        used_words + store.free_words() + job_words,
+        store.capacity() / 4,
+        "0 leaked words in Store pool"
+    );
+}

@@ -145,13 +145,10 @@ pub(crate) const RING1_STRETCH: f64 = 1.5;
 /// a face's samples are drawn in sample order and a round past its stop is discarded.
 pub const THREAD_DEPTH: usize = 3;
 
-/// The live queue's table slots on the bake thread (ADR-0083): 16, lockstep's count. A job's
-/// rounds are all planned at its opening and it holds its slot three to four steps to its last
-/// read-back, so at 16 a share of the plans run out of rounds with no slot free; more rows
-/// (up to the reserve of 64) take that away but not the feed, which is bounded
-/// by the step's time against the frame, and they read a later ring 1 on a dig (Plan 0099
-/// Phase 4c2). The count changes no record.
-pub const THREAD_SLOTS: usize = 16;
+/// The live queue's table slots on the bake thread (ADR-0083, ADR-0143): all 64 slots of
+/// `QUEUE_RESERVE` so concurrent flight withdrawals and `THREAD_DEPTH` in-flight submits never
+/// starve in-view or ring-1 dig dispatches. The count changes no record.
+pub const THREAD_SLOTS: usize = 64;
 
 /// The least submit the live queue's cap sends, in samples.
 pub(crate) const CAP_FLOOR_SAMPLES: u64 = 16_384;

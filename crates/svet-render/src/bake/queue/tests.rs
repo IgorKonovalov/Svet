@@ -128,10 +128,7 @@ fn the_reach_bound_count_matches_the_exact_crossing_test() {
 /// A block of two one-cell bricks (cells of 8 voxels): each cell's six direction values,
 /// its mask of all six and material 3, its sky visibilities and chromatic tints, baked.
 fn two_cell_block(dirs: [[f32; 3]; 2], vis: [[f32; 6]; 2], tints: [[[f32; 3]; 6]; 2]) -> Vec<u32> {
-    let faces = ChunkFaces {
-        bricks: vec![(3, vec![1]), (9, vec![2])],
-        glass: Vec::new(),
-    };
+    let faces = ChunkFaces::from_bricks([(3, vec![1]), (9, vec![2])], Vec::new());
     let (dir, words) = layout(&faces, BRICK_WORDS);
     let mut b = dir;
     b.resize(words as usize, 0);

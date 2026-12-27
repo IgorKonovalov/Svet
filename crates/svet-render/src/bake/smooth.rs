@@ -355,7 +355,7 @@ fn smooth_block_sky_rgb(block: &mut [u32], idx: &SmoothIndex, coarse_or_far: boo
 pub(super) fn smooth_block_sky(
     block: &mut [u32],
     cell: u32,
-    bricks: &[(u16, Vec<u16>)],
+    brick_slots: &[u16],
     kept_bricks: &std::collections::HashMap<u16, Vec<u32>>,
     coarse_or_far: bool,
 ) {
@@ -414,7 +414,7 @@ pub(super) fn smooth_block_sky(
             }
         }
     }
-    for &(slot, _) in bricks {
+    for &slot in brick_slots {
         if kept_bricks.contains_key(&slot) {
             continue;
         }
@@ -458,7 +458,7 @@ mod tests {
                 .copy_from_slice(&visibility_words([0.0, 0.0, 0.0, 0.0, 0.0, vis_neg_z]));
             block.extend_from_slice(&rec);
             block[usize::from(slot)] = ((block.len() as u32) << 11) | 1;
-            bricks.push((slot, vec![]));
+            bricks.push(slot);
         };
         // Diagonal stepped vault (low noisy visibility) plus a sharp sunlit doorway brick.
         for (i, v) in [0.08f32, 0.16, 0.09, 0.17].into_iter().enumerate() {
@@ -506,7 +506,7 @@ mod tests {
                 .copy_from_slice(&visibility_words([vis_neg_x, 0.0, 0.0, 0.0, 0.0, 0.0]));
             block.extend_from_slice(&rec);
             block[usize::from(slot)] = ((block.len() as u32) << 11) | 1;
-            bricks.push((slot, vec![]));
+            bricks.push(slot);
         };
         // 3x3 flat interior wall at bx = 4 with a 0.0 drop-out at the center surrounded by 0.003,
         // plus an adjacent sunlit doorway at by = 4, bz = 2 (0.85).
@@ -532,7 +532,7 @@ mod tests {
             "sharp sunlit doorway jump beside dark wall must stay preserved: {door}"
         );
         // Unglazed chunk must keep SKY_TINT_BAKED == 0 on every brick.
-        for &(slot, _) in &bricks {
+        for &slot in &bricks {
             let run = (block[usize::from(slot)] >> 11) as usize;
             let rec = &block[run - BRICK_WORDS..run];
             assert!(!record_sky_tint_baked(rec));
@@ -559,7 +559,7 @@ mod tests {
             rec[TINT_WORD..TINT_WORD + 2].copy_from_slice(&tint_words(tints));
             block.extend_from_slice(&rec);
             block[usize::from(slot)] = ((block.len() as u32) << 11) | 1;
-            bricks.push((slot, vec![]));
+            bricks.push(slot);
         };
         // 5x5 flat glazed interior wall at bx = 4 with alternating 100%-saturated red and blue
         // polka-dots (`peak = 0.04`) and a 0-hit dark hole at the center (by=3, bz=3), plus an
@@ -645,7 +645,7 @@ mod tests {
                     rec[TINT_WORD..TINT_WORD + 2].copy_from_slice(&tint_words(tints));
                     block.extend_from_slice(&rec);
                     block[usize::from(slot)] = ((block.len() as u32) << 11) | 1;
-                    bricks.push((slot, vec![]));
+                    bricks.push(slot);
                 };
             // Glazed interior wall on face 0 (+X) at bz = 2.
             let tint = if glazed { [0.1, 0.2, 1.0] } else { [1.0; 3] };

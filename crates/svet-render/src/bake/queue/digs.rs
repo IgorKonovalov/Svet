@@ -322,7 +322,7 @@ impl BakeQueue {
                 None => self.list(run.world, coord, &classes).0,
             };
             if d.whole {
-                d.slots = faces.bricks.iter().map(|(slot, _)| *slot).collect();
+                d.slots = faces.brick_slots.iter().copied().collect();
             }
             if let Some(m) = self.prepared.remove(&c) {
                 self.prepared_bytes -= m.masks.bytes();
@@ -337,8 +337,7 @@ impl BakeQueue {
                 continue;
             }
             let samples = faces
-                .bricks
-                .iter()
+                .bricks()
                 .filter(|(slot, _)| d.slots.contains(slot))
                 .map(|(_, keys)| {
                     let mut dirs = [false; 6];
@@ -384,6 +383,7 @@ impl BakeQueue {
                 } else {
                     JobClass::Dig
                 },
+                in_view: true,
             });
             self.dig_open.insert(c, d);
         }
@@ -410,9 +410,9 @@ impl BakeQueue {
                 .listed
                 .get(&c)
                 .expect("checked above")
-                .bricks
+                .brick_slots
                 .iter()
-                .map(|(slot, _)| *slot)
+                .copied()
                 .collect();
             let r1: std::collections::BTreeSet<u16> =
                 d.ring1.intersection(&all_bricks).copied().collect();
@@ -489,15 +489,23 @@ impl BakeQueue {
         let want = withdraw_for.saturating_sub(self.lp.free.len());
         if want > 0 {
             let dig_open = &self.dig_open;
-            let mut out: Vec<(bool, usize, [i32; 3])> = self
+            let eye = self.eye;
+            // Preempt non-dig open jobs preferring those with no rounds in flight, then
+            // out-of-view jobs, then farthest camera distance (ADR-0143).
+            let mut out: Vec<_> = self
                 .lp
                 .open
                 .iter()
                 .enumerate()
                 .filter(|(_, j)| !dig_open.contains_key(&j.coord.0))
                 .map(|(k, j)| {
+                    let d2: i64 = (0..3)
+                        .map(|a| i64::from(j.coord.0[a] - eye[a]).pow(2))
+                        .sum();
                     (
                         j.states.iter().any(|s| s.queued > 0),
+                        j.in_view,
+                        std::cmp::Reverse(d2),
                         usize::MAX - k,
                         j.coord.0,
                     )
@@ -505,7 +513,7 @@ impl BakeQueue {
                 .collect();
             out.sort_unstable();
             let chunks: std::collections::HashSet<[i32; 3]> =
-                out.iter().take(want).map(|o| o.2).collect();
+                out.iter().take(want).map(|o| o.4).collect();
             self.withdraw_at(store, &chunks);
         }
         let settings = self.settings.clone();
@@ -524,8 +532,9 @@ impl BakeQueue {
                 break;
             };
             // A job with no live face closes in this step's submit, its block to the sink.
+            let job_id = self.lp.alloc_job_id();
             self.lp.new_tables.push((slot, job.coord));
-            self.lp.open.push(ctx.open(job, slot));
+            self.lp.open.push(ctx.open(job, slot, job_id));
         }
     }
 

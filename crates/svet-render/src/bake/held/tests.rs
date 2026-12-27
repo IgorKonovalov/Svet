@@ -28,13 +28,10 @@ fn dug() -> Opaque<'static> {
 /// Chunk [0, 0, 0]'s block before the dig: the surface bricks `slots` each one record of
 /// up visibility 0.9, sides 0.8 and a baked key, and a summary of up 0.9.
 fn surface(slots: &[[i32; 3]]) -> BTreeMap<[i32; 3], Vec<u32>> {
-    let faces = ChunkFaces {
-        bricks: slots
-            .iter()
-            .map(|b| (brick_slot(*b) as u16, vec![]))
-            .collect(),
-        glass: vec![],
-    };
+    let faces = ChunkFaces::from_bricks(
+        slots.iter().map(|b| (brick_slot(*b) as u16, vec![])),
+        vec![],
+    );
     let (mut block, words) = super::super::summary::layout(&faces, BRICK_WORDS);
     block.resize(words as usize, 0);
     let rec = |r: &mut [u32]| {
@@ -62,13 +59,7 @@ fn faces() -> (ChunkFaces, [u16; 2]) {
         (wall, vec![(7 + 64 * 4) << 3 | 1, (3 + 64 * 7) << 3 | 5]),
     ];
     bricks.sort_unstable();
-    (
-        ChunkFaces {
-            bricks,
-            glass: vec![],
-        },
-        [floor, wall],
-    )
+    (ChunkFaces::from_bricks(bricks, vec![]), [floor, wall])
 }
 
 fn held_of(held: &[(u16, Vec<Option<[f32; 6]>>)], slot: u16) -> [f32; 6] {
@@ -147,10 +138,10 @@ fn a_pit_floor_is_open_under_depth_only_where_its_rays_reach_the_summarys_height
     let words = surface(&[[0, 0, 7]]);
     let held = |deep: i32| {
         let floor = brick_slot([2, 2, (63 - deep) / 8]) as u16;
-        let faces = ChunkFaces {
-            bricks: vec![(floor, vec![((64 * ((63 - deep) % 8)) << 3 | 5) as _])],
-            glass: vec![],
-        };
+        let faces = ChunkFaces::from_bricks(
+            [(floor, vec![((64 * ((63 - deep) % 8)) << 3 | 5) as _])],
+            vec![],
+        );
         let boxes = [[[6, 6, 64 - deep], [25, 25, 63]]];
         held_of(
             &held_visibilities(
@@ -246,10 +237,7 @@ fn kept_faces_under_one_byte_beside_closed_dig_faces_hold_zero_under_depth() {
         .collect();
     keys.extend((21..24).flat_map(|x| (16..24).map(move |y| up(x, y))));
     assert_eq!(keys.len(), 62);
-    let faces = ChunkFaces {
-        bricks: vec![(slot as u16, keys)],
-        glass: vec![],
-    };
+    let faces = ChunkFaces::from_bricks([(slot as u16, keys)], vec![]);
     let boxes = [[[16, 16, 24], [19, 23, 24]]];
     let held = held_of(
         &held_visibilities(
@@ -292,10 +280,7 @@ fn a_kept_face_with_no_sky_value_takes_no_held_value_under_depth() {
         .collect();
     keys.push((64 * 7) << 3 | 1);
     keys.sort_unstable();
-    let faces = ChunkFaces {
-        bricks: vec![(slot as u16, keys)],
-        glass: vec![],
-    };
+    let faces = ChunkFaces::from_bricks([(slot as u16, keys)], vec![]);
     let boxes = [[[16, 16, 24], [19, 23, 24]]];
     let with = |edit: &dyn Fn(&mut [u32])| {
         let mut words = surface(&[[2, 2, 2]]);

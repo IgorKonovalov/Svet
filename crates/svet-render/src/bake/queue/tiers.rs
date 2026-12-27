@@ -101,6 +101,13 @@ impl BakeQueue {
             .copied()
             .collect();
         self.stats.retiered += moved.len() as u64;
+        self.books_keep.note_retier(
+            (old_bands, old_eye),
+            (bands, eye_c),
+            self.tiers,
+            self.settings.brick_samples,
+            &moved,
+        );
         if !moved.is_empty() {
             // A block whose band changed may be a refinement's candidate: the depth is counted
             // again and the next step opens.

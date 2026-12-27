@@ -126,7 +126,7 @@ pub struct ChunkFaces {
 |---|---|---|
 | 1: Walking skeleton — `O(1)` ring-bucketed `select`, pace-matched eviction and bitset `PoolAlloc` | dev | done |
 | 2: Stale worker cancellation, evicting `64 MiB` `ImagePool` and budgeted `far` / `time` updates | dev | done |
-| 3: Preemptible `64`-slot `JobLoop`, `O(log F)` `bake::Store` and `<= 4.0 GB` active-ring `BakeQueue` | dev | not started |
+| 3: Preemptible `64`-slot `JobLoop`, `O(log F)` `bake::Store` and `<= 4.0 GB` active-ring `BakeQueue` | dev | done |
 | 4: Tip RTX 3080 turbo-flight, `--time`-scrub and `r_full = 32` RSS readings plus lavapipe gate | dev | not started |
 | 5: Owner Linux turbo-flight and live sunset-scrub review window | human | not started |
 
@@ -139,6 +139,10 @@ pub struct ChunkFaces {
   - Split coarse level/distance ring-bucketed far upload scheduler (`FarOrder`, with deferred `sweeps_clip` caster evaluation once in-frustum/margin buckets drain) into `crates/svet-render/src/gpu_world/far/order.rs` and updated `far/{free,readings}.rs` + `gpu_world/{mod,window,readings}.rs` to wire `ImageHook::set_focus` and per-level `prepared`/`pending` maps.
   - Resolved the Phase 1 flagged `crates/svet-render/tests/gpu_mirror_two_views.rs` assertion per architect decision: `SIDE = 5` enclosing `r_lod = 2, h = 0` now asserts `entering == 0` (ADR-0143 `O(1)` fast path) alongside a new companion narrow-window (`SIDE = 3`) test asserting `entering > 0`.
   - Kept `crates/svet-runtime/src/streaming.rs::key_light_sweep` exact (preserving its pinned unit tests) and added the 1-chunk (`CHUNK_EDGE`) sweep-reach hysteresis directly in `StreamView::turned` (`crates/svet-world/src/stream/clip.rs`).
+- **Phase 3 deviations (same named crates `svet-render`, `flythrough`, zero bar/API loosening):**
+  - Updated same-crate helper modules (`bake/{held,job,seal,smooth,summary}.rs`, `bake/queue/{digs,fade_clock,list,message,reach,reads,rule,shadow,stats,tiers}.rs`, `gpu_world/readings.rs`) for flattened `ChunkFaces`, `Job::in_view`, `O(1)`/`O(newer)` `ShadowNotes` coalescing, `Shells` (`64 MiB` hard cap) and `Inbox` mask cap (`64 MiB`).
+  - Widened `apps/flythrough/tests/gpu_queue.rs::a_dig_jumps_every_open_job_and_withdraws_its_stale_one` rig from `[8, 6, 1]` (48 chunks) to `[12, 6, 1]` (72 chunks) so the 64-slot queue fills all `THREAD_SLOTS = 64` rows with pending overflow.
+  - Because the owner was gaming on the RTX 3080 during Phase 3, all Phase 3 GPU checks ran strictly on lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and the `r_full = 32` `notre-dame` peak RSS reading ran as a CPU world + `ChunkPrep` + active-ring `BakeQueue`/`Store` measurement (`1.388 GB` `VmHWM <= 4.0 GB`); the full windowed/headless RTX 3080 `notre-dame --settled-start` `VmHWM` reading runs at the start of Phase 4 once the gaming lock lifts.
 
 ### Close triggers
 
