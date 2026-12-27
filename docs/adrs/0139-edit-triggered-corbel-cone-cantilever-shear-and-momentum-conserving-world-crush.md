@@ -2,7 +2,7 @@
 
 > **Status:** accepted 2026-12-27 (Plan 0197)
 > **Date:** 2026-12-25
-> **Related plan(s):** [Plan 0197](../plans/0197-structural-cantilever-shear-and-cascading-world-crush.md), [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), [Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md), [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md), [ADR-0016](0016-a-falling-region-crushes-the-sub-threshold-voxels-in-its-path.md).
+> **Related plan(s):** [Plan 0197](../plans/0197-structural-cantilever-shear-and-cascading-world-crush.md), [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md), [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md), [ADR-0016](0016-a-falling-region-crushes-the-sub-threshold-voxels-in-its-path.md).
 
 ## Context
 

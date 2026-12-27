@@ -152,7 +152,7 @@ indicative, commit `13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md
   `step_128_sleeping` **`2.8805 ns`** (`[2.8645, 2.8995] ns`), `step_2_awake_300_sleeping` **`7.2096 µs`**
   (`[7.0130, 7.4041] µs`).
 
-## Off-grid body carving, impact fracture and body raycast ([Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md), [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), 2026-12-27)
+## Off-grid body carving, impact fracture and body raycast ([Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md), [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), 2026-12-27)
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-min load `7.62 -> 4.30`

@@ -16,7 +16,7 @@ use crate::carve::{
 use crate::manifold::Manifold;
 use crate::shape::{
     ANG_SHIFT, BodyShape, IMPULSE_SHIFT, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64,
-    normalize_vec_q30, rotate_q30, shr_round, shr_round_i64,
+    normalize_vec_q30, shr_round, shr_round_i64,
 };
 use crate::solver::RigidBody;
 use crate::world::BodyWorld;
@@ -644,6 +644,3 @@ fn fracture_plane_normals(
     });
     (p1, p2)
 }
-
-// Keep `rotate_q30` imported cleanly if needed by future extensions.
-const _: fn(&Mat3Q30, [i64; 3]) -> [i64; 3] = rotate_q30;
