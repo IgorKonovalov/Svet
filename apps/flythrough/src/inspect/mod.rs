@@ -560,6 +560,7 @@ impl MenuHost for Run {
 
     fn set_time_minutes(&mut self, minutes: f64) -> bool {
         self.modes.clock.minutes = minutes;
+        self.still_frames = 0;
         self.bump_state_gen();
         true
     }

@@ -294,8 +294,8 @@ pub fn clusters(_seed: u64, _index: usize) -> Option<Crowns> {
     None
 }
 
-/// Variant `v` of row `index`'s baseline (`Natural`) skeleton and tips for direct inspection /
-/// collar comparison tests.
+/// Variant `v` of row `index`'s skeleton and tips (`Form::Scaffold` uses `row.habit(v)`) for
+/// direct inspection / collar comparison tests.
 pub fn skeleton(seed: u64, index: usize, v: usize, _crowns: Option<&Crowns>) -> (Skeleton, Tips) {
     let row = &ROWS[index];
     let d = draw(seed, index, v);

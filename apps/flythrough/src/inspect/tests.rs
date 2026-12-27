@@ -847,7 +847,7 @@ fn specimen_protocol_and_world_writer_restamp_cleanly_with_wood_rings() {
 
 /// Plan 0199 Phase 5: `--source specimens` defaults `--shot stage` and `show_belt = false`,
 /// `--source outdoor` defaults `show_belt = true`, and `show belt` toggles live via protocol and
-/// `Digit0`, suppressing/restoring the free-fly creative belt.
+/// `H`, suppressing/restoring the free-fly creative belt.
 #[test]
 fn specimens_defaults_to_stage_hides_belt_and_toggles_live() {
     let spec_args =
