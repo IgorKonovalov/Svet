@@ -1,5 +1,5 @@
 //! Studio floor, coarse-mip plinth slabs, isolated single-specimen stage and multi-plinth
-//! gallery [`SpecimensSource`] (`--source specimens`; ADR-0141, Plan 0199 Phase 5).
+//! gallery [`SpecimensSource`] (`--source specimens`; ADR-0141, Plan 0199 Phase 5, Plan 0200).
 //!
 //! Pure integer / fixed-point math (`0` floats, `0` `HashMap`).
 
@@ -301,7 +301,8 @@ impl Planting for FixedPlanting {
 
 /// Plinth studio [`WorldSource`] supporting both an isolated single-specimen stage
 /// ([`Self::new_stage`], default for `--source specimens --shot stage`) and the full multi-plinth
-/// gallery ([`Self::new_gallery`] / [`Self::new`]; `--shot trees|conifers|palms|all`, ADR-0141).
+/// gallery ([`Self::new_gallery`] / [`Self::new`];
+/// `--shot trees|conifers|palms|undergrowth|rocks|fungi|all`, ADR-0141).
 #[derive(Clone, Debug)]
 pub struct SpecimensSource {
     planted: PlantedSource<StudioFloor, FixedPlanting>,
@@ -374,6 +375,139 @@ fn place_row(
     row_y + max_hw + row_gap
 }
 
+type GalleryRowSpec = (Vec<(&'static str, Habit, &'static str)>, i32, i32, i32);
+
+fn gallery_rows() -> Vec<GalleryRowSpec> {
+    let species_entries = |ids: &[&'static str], fallback: &'static str| {
+        ids.iter()
+            .map(|&id| {
+                let tag = preset_by_id(id).map_or(fallback, |p| p.plinth_tag);
+                (id, Habit::Natural, tag)
+            })
+            .collect::<Vec<_>>()
+    };
+    vec![
+        (
+            species_entries(&["oak", "beech", "birch", "willow", "poplar"], "TREE"),
+            40,
+            24,
+            32,
+        ),
+        (
+            LIFECYCLE_STAGES
+                .into_iter()
+                .map(|(h, tag)| ("oak", h, tag))
+                .collect(),
+            40,
+            24,
+            48,
+        ),
+        (
+            species_entries(
+                &[
+                    "spruce",
+                    "blue-spruce",
+                    "scots-pine",
+                    "lodgepole-pine",
+                    "scrub-pine",
+                    "pinyon",
+                ],
+                "CONIFER",
+            ),
+            36,
+            24,
+            32,
+        ),
+        (
+            LIFECYCLE_STAGES
+                .into_iter()
+                .filter(|&(h, _)| h != Habit::Natural)
+                .map(|(h, tag)| ("spruce", h, tag))
+                .collect(),
+            36,
+            24,
+            48,
+        ),
+        (
+            vec![
+                ("coconut-palm", Habit::Natural, "PALM"),
+                ("coconut-palm", Habit::Sapling, "YOUNG"),
+                ("coconut-palm", Habit::Windswept, "WIND"),
+                ("coconut-palm", Habit::DeadSnag, "SNAG"),
+                ("coconut-palm", Habit::Uprooted, "FALLEN"),
+            ],
+            40,
+            24,
+            32,
+        ),
+        (
+            species_entries(
+                &[
+                    "littoral-scrub",
+                    "table-coral",
+                    "staghorn-coral",
+                    "brain-coral",
+                    "barrel-sponge",
+                ],
+                "CORAL",
+            ),
+            28,
+            20,
+            32,
+        ),
+        (
+            species_entries(
+                &[
+                    "woody-bush",
+                    "woodland-fern",
+                    "sedge-tussock",
+                    "alpine-cushion",
+                ],
+                "PLANT",
+            ),
+            26,
+            20,
+            32,
+        ),
+        (
+            species_entries(
+                &[
+                    "erratic-boulder",
+                    "mossy-boulder",
+                    "stratified-outcrop",
+                    "talus-scree",
+                    "shore-boulder",
+                ],
+                "ROCK",
+            ),
+            30,
+            20,
+            32,
+        ),
+        (
+            species_entries(&["driftwood-log", "driftwood-root"], "DRIFT"),
+            34,
+            20,
+            40,
+        ),
+        (
+            species_entries(
+                &["toadstool", "shelf-bracket", "coral-club", "goblet-cup"],
+                "FUNGUS",
+            ),
+            26,
+            20,
+            32,
+        ),
+        (
+            vec![("giant-mushroom", Habit::Natural, "GIANT MSH")],
+            56,
+            24,
+            40,
+        ),
+    ]
+}
+
 impl SpecimensSource {
     /// Builds an isolated single-specimen stage centered on `STAGE_ORIGIN` (`0` distant gallery
     /// rows casting coarse shadows; default for `--source specimens --shot stage`).
@@ -416,9 +550,9 @@ impl SpecimensSource {
         }
     }
 
-    /// Builds the full labeled multi-plinth showcase studio (`--shot trees|conifers|palms|all`)
-    /// with dynamically sized non-overlapping plinths (`half_w >= reach + 8`) and coarse-mip
-    /// plinth rendering.
+    /// Builds the full labeled multi-plinth showcase studio
+    /// (`--shot trees|conifers|palms|undergrowth|rocks|fungi|all`) with dynamically sized
+    /// non-overlapping plinths (`half_w >= reach + 8`) and coarse-mip plinth rendering.
     pub fn new(seed: u64, palette: FloraPalette) -> Self {
         Self::new_gallery(seed, palette)
     }
@@ -430,89 +564,9 @@ impl SpecimensSource {
         let mut plants = Vec::new();
         let mut plinths = Vec::new();
 
-        let species_entries = |ids: &[&'static str], fallback: &'static str| {
-            ids.iter()
-                .map(|&id| {
-                    let tag = preset_by_id(id).map_or(fallback, |p| p.plinth_tag);
-                    (id, Habit::Natural, tag)
-                })
-                .collect::<Vec<_>>()
-        };
-        type RowSpec = (Vec<(&'static str, Habit, &'static str)>, i32, i32, i32);
-        let rows: Vec<RowSpec> = vec![
-            (
-                species_entries(&["oak", "beech", "birch", "willow", "poplar"], "TREE"),
-                40,
-                24,
-                32,
-            ),
-            (
-                LIFECYCLE_STAGES
-                    .into_iter()
-                    .map(|(h, tag)| ("oak", h, tag))
-                    .collect(),
-                40,
-                24,
-                48,
-            ),
-            (
-                species_entries(
-                    &[
-                        "spruce",
-                        "blue-spruce",
-                        "scots-pine",
-                        "lodgepole-pine",
-                        "scrub-pine",
-                        "pinyon",
-                    ],
-                    "CONIFER",
-                ),
-                36,
-                24,
-                32,
-            ),
-            (
-                LIFECYCLE_STAGES
-                    .into_iter()
-                    .filter(|&(h, _)| h != Habit::Natural)
-                    .map(|(h, tag)| ("spruce", h, tag))
-                    .collect(),
-                36,
-                24,
-                48,
-            ),
-            (
-                vec![
-                    ("coconut-palm", Habit::Natural, "PALM"),
-                    ("coconut-palm", Habit::Sapling, "YOUNG"),
-                    ("coconut-palm", Habit::Windswept, "WIND"),
-                    ("coconut-palm", Habit::DeadSnag, "SNAG"),
-                    ("coconut-palm", Habit::Uprooted, "FALLEN"),
-                ],
-                40,
-                24,
-                32,
-            ),
-            (
-                species_entries(
-                    &[
-                        "littoral-scrub",
-                        "table-coral",
-                        "staghorn-coral",
-                        "brain-coral",
-                        "barrel-sponge",
-                    ],
-                    "CORAL",
-                ),
-                28,
-                20,
-                32,
-            ),
-        ];
-
         // Start gallery rows well north of `STAGE_ORIGIN` (`y = -180`) so no plinth overlaps.
         let mut y_cursor = 0i32;
-        for (entries, min_half, gap, row_gap) in rows {
+        for (entries, min_half, gap, row_gap) in gallery_rows() {
             y_cursor = place_row(
                 &entries,
                 y_cursor,

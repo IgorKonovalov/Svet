@@ -936,7 +936,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
 - **4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 30 MB` Plan 0199 bar, `<= 40 MB` Plans 0199–0200 track cap):**
   - `outdoor` (`82` items across 12 species + 7 ecological `Habit`s): **`17.30 MB`** (`14,578,044 B` / `13.90 MB` prefabs + `3,558,768 B` / `3.39 MB` far copies; `-1.45 MB` vs Plan 0194's `18.75 MB` while adding all 7 habits).
   - `mountains`: **`2.06 MB`**; `ruins`: **`0.11 MB`**; `atoll` (with analytical `L1..L3` coconut-palm `FarCopy` prefabs + multi-plate corals): **`1.06 MB`**.
-  - **Combined total: `20.52 MB`** (**met** `<= 30 MB`, leaving **`19.48 MB`** inside the `40 MB` track cap for [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)).
+  - **Combined total: `20.52 MB`** (**met** `<= 30 MB`, leaving **`19.48 MB`** inside the `40 MB` track cap for [Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)).
 - **Settled RTX 3080 Floor 1080p VRAM (`live/p5-rtx/`):** `outdoor 08:00` `mirror` live **`366.24 MB`**,
   `far levels` live **`232 MiB`** (`<= 0.72 GB`), `frame targets` **`573.12 MB`** (`+0 B`); `beach
   shore 12:00` `mirror` live **`194.53 MB`**, `far levels` live **`160 MiB`** (`-6 MiB` vs Plan
@@ -961,3 +961,17 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
     `43.3 %` of `1.5 GB` misc VRAM ceiling.
 - `SAMPLED_TEXTURES_NEEDED` raised `23 -> 24 <= 24` (`world_layout` slot `23` `FallMap`);
   `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
+
+## Combined `apps/flora` undergrowth, boulders, driftwood & fungal tables ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
+8 GB, commit `43e718cdb`, `--release`, `live/p5-cpu-readings.log`, `live/p5-rtx/`,
+`live/p5-rtx-sizes/`, `perf-lock.sh exclusive`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+
+- **Combined 4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 40 MB` track cap):**
+  - `outdoor` (`108` items across 12 tree species + 7 `Habit`s + 4-tier undergrowth + boulders + woodland/glowing fungi + crooked buttressed `25–40 m` giant mushrooms + bracket snags/logs): **`18.63 MB`** (`15,700,120 B` / `14.97 MB` prefabs + `3,833,372 B` / `3.66 MB` far copies; `+1.33 MB` over Plan 0199).
+  - `mountains` (`31` items: conifers + alpine cushions + damped-bedding talus scree + glacial-lake shore boulders & bleached driftwood): **`2.08 MB`**.
+  - `ruins` (`35` items: canyon flora + boulders + driftwood + fern pockets): **`0.12 MB`**.
+  - `atoll` (palms + littoral scrub + corals + shore boulders & bleached driftwood): **`1.07 MB`**.
+  - **Combined total: `21.89 MB`** (**met** `<= 40 MB`, leaving **`18.11 MB`** headroom).
+- **Settled RTX 3080 1080p VRAM (`live/p5-rtx/` & `live/p5-rtx-sizes/`):** `outdoor 08:00` (`sizes`) `mirror` **`349.4 MB`**, `far levels` **`230 MiB`**; `outdoor 08:00` (`biomes`) `mirror` **`375.4 MB`**, `far levels` **`573 MiB`** (`<= 0.72 GB`); `FungalGrove 00:00` `mirror` **`388.9 MB`**, `far levels` **`573 MiB`**; `mountains lake` `mirror` **`225.8 MB`**, `far levels` **`494 MiB`**; `ruins lake` `mirror` **`254.9 MB`**, `far levels` **`258 MiB`**; `beach shore` `mirror` **`185.6 MB`**, `far levels` **`160 MiB`**.

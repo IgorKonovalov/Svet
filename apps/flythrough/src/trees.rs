@@ -445,7 +445,7 @@ impl ForestSource {
         built
             .trees
             .extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));
-        let layers = woods.layers(built, grown::growth_items(seed));
+        let layers = woods.layers(built, Vec::new());
         let mut surface = ForestSurface::woods(base, woods.densities(density), woods);
         if let Some((lo_xy, hi_xy)) = exclude_xy {
             let mut reaches = [0i32; 5];

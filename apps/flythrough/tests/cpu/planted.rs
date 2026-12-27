@@ -291,12 +291,16 @@ fn the_grown_layers_are_the_same_in_any_order() {
     };
     assert!(n(&|i| i.drape.is_some()) > 100, "rooted trees");
     assert!(n(&|i| i.prefab.size()[2] < 20) > 100, "shrubs and growth");
-    // Every log lies along a way whose ground varies by at most `LOG_FLAT` voxels (how many
-    // logs the hills hold is `reading::logs_per_box`, not asserted).
+    // Every log (layer 4, the last `LOG_VARIANTS + UPROOTED_VARIANTS + BRACKET_LOG_VARIANTS` items)
+    // lies along a way whose ground varies by at most `LOG_FLAT` voxels.
+    let log_start = (items.len()
+        - (flythrough::trees::grown::LOG_VARIANTS
+            + flythrough::trees::grown::UPROOTED_VARIANTS
+            + flythrough::trees::grown::BRACKET_LOG_VARIANTS)) as u32;
     let surface = source.planted().planting().scatter().surface();
     let [lo, hi] = flythrough::trees::tree_box();
     for p in source.planted().plants(lo, hi) {
-        if items[p.item as usize].rest {
+        if p.item >= log_start && items[p.item as usize].rest {
             let k = (0..4).find(|&k| z_turn(k) == p.rot).expect("a z turn");
             assert!(surface.log_lies_flat([p.at.0[0], p.at.0[1]], k), "{p:?}");
         }
@@ -349,11 +353,10 @@ fn hill_roots_never_float() {
 }
 
 /// The grown items' skeletons, rasterised sparse and dense (or `rasterize_with` vs
-/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: Plan 0116's 26 items at seed 1
-/// (16 trees, 6 shrubs, 4 logs).
+/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: 16 trees + 4 logs = 20 skeletons.
 #[test]
 fn sparse_rasterize_is_the_dense_one() {
-    use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
+    use flythrough::trees::grown::{LOG_VARIANTS, TREES, log_skeleton, species_skeleton};
     use svet_world::grow::{
         Tips, WoodDetail, rasterize, rasterize_dense, rasterize_tips, rasterize_with,
     };
@@ -387,24 +390,20 @@ fn sparse_rasterize_is_the_dense_one() {
             check(&s, t);
         }
     }
-    for v in 0..SHRUB.variants {
-        let (s, t) = species_skeleton(1, &SHRUB, 3, v);
-        check(&s, t);
-    }
     for v in 0..LOG_VARIANTS {
         check(&log_skeleton(1, v), Tips::None);
     }
-    assert_eq!(n, 26);
+    assert_eq!(n, 20);
 }
 
-/// The far copies of Plan 0116's 26 grown items at seed 1, tile by tile, equal the cube
-/// build's at levels 1 to 3.
+/// The far copies of the 43 small-class grown items (16 trees, 23 undergrowth/boulders/fungi,
+/// 4 logs) at seed 1, tile by tile, equal the cube build's at levels 1 to 3.
 #[test]
 fn tiled_far_copies_are_the_cube_ones() {
     use flythrough::trees::FAR_RULE;
     let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
     let items: Vec<_> = trees.iter().chain(&shrubs).chain(&logs).collect();
-    assert_eq!(items.len(), 26);
+    assert_eq!(items.len(), 43);
     for item in items {
         let tiled = item.prefab.levels(item.anchor, FAR_RULE);
         assert_eq!(tiled, item.prefab.levels_cube(item.anchor, FAR_RULE));
@@ -603,8 +602,14 @@ fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
         flythrough::trees::species::rows_of(flythrough::trees::species::Class::Giant)
             .map(|(_, r)| r.variants)
             .sum();
-    assert_eq!(all.tall.len(), want_tall);
-    assert_eq!(all.giants.len(), want_giant);
+    assert_eq!(
+        all.tall.len(),
+        want_tall + flythrough::trees::grown::TALL_MUSHROOM_VARIANTS
+    );
+    assert_eq!(
+        all.giants.len(),
+        want_giant + flythrough::trees::grown::GIANT_MUSHROOM_VARIANTS
+    );
 }
 
 /// Over a 4096-voxel square of flat ground at full density, no two survivors of one layer of
@@ -1211,6 +1216,7 @@ fn the_kinds_read_apart() {
             Kind::GiantGrove => ([0.203, 0.98], [0.0, 1.0]),
             Kind::Glade => ([0.0, 0.03], [0.0, 0.05]),
             Kind::Scrub => ([0.0, 0.10], [0.30, 0.70]),
+            Kind::FungalGrove => ([0.05, 0.95], [0.0, 1.0]),
         };
         if !(canopy[0]..=canopy[1]).contains(&r.canopy) {
             misses.push(format!("{k:?} canopy {:.3} outside {canopy:?}", r.canopy));
@@ -1517,7 +1523,14 @@ fn species_footing_columns_are_trunk_bark_only() {
             }
         }
     }
-    assert!(tall_it.next().is_none() && giant_it.next().is_none());
+    assert_eq!(
+        tall_it.count(),
+        flythrough::trees::grown::TALL_MUSHROOM_VARIANTS
+    );
+    assert_eq!(
+        giant_it.count(),
+        flythrough::trees::grown::GIANT_MUSHROOM_VARIANTS
+    );
 }
 
 /// Plan 0199 Phase 3: `outdoor` plants mixed ecological `Habit`s (`Sapling`, `Natural`,
@@ -1527,7 +1540,7 @@ fn species_footing_columns_are_trunk_bark_only() {
 /// upper timberline biases toward `Windswept` and `DeadSnag` conifers.
 #[test]
 fn outdoor_plants_mixed_habits_dorsal_roots_uprooted_and_mountain_timberline() {
-    use flythrough::trees::grown::{LOG_VARIANTS, UPROOTED_VARIANTS};
+    use flythrough::trees::grown::{BRACKET_LOG_VARIANTS, LOG_VARIANTS, UPROOTED_VARIANTS};
     use flythrough::trees::species::{Form, ROWS, grow_row};
     use svet_world::plant::DrapeProfile;
 
@@ -1587,8 +1600,11 @@ fn outdoor_plants_mixed_habits_dorsal_roots_uprooted_and_mountain_timberline() {
     }
 
     let built = grown_set::classes(1, true);
-    assert_eq!(built.logs.len(), LOG_VARIANTS + UPROOTED_VARIANTS);
-    for up in &built.logs[LOG_VARIANTS..] {
+    assert_eq!(
+        built.logs.len(),
+        LOG_VARIANTS + UPROOTED_VARIANTS + BRACKET_LOG_VARIANTS
+    );
+    for up in &built.logs[LOG_VARIANTS..LOG_VARIANTS + UPROOTED_VARIANTS] {
         assert!(up.rest, "uprooted windthrow must be marked .resting()");
         assert!(
             !up.remaps.is_empty(),

@@ -2,7 +2,7 @@
 
 > **Status:** accepted 2026-12-27
 > **Date:** 2026-12-26
-> **Related plan(s):** [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md); extends [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md), [ADR-0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md), [ADR-0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md)
+> **Related plan(s):** [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md); extends [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md), [ADR-0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md), [ADR-0102](0102-the-engines-terrain-primitives-are-integer-gradient-noise-with-derivatives-and-a-fixed-point-curve.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md)
 
 ## Context
 
@@ -111,6 +111,13 @@ Measured on ROG Zephyrus G15 GA503QS (`bc7c5a8d3` / `ce8ddd90f`): 4-thread relea
 `1.06 s <= 1.5 s`, 4-world bit-plane `Prefab` + `FarCopy` RAM `20.52 MB <= 30 MB` (`<= 40 MB` track cap),
 single-specimen live stage regrow `12.4–17.5 ms <= 30 ms`, RTX 3080 `Floor` 1080p `outdoor` `far + hit`
 `2.276 ms <= 3.0 ms`, and `svet-editor` `Tab::Specimens` `egui` GPU `0.040 ms < +0.3 ms` closed and open.
-`StoneField`, `Vessel`, 4-tier `10 cm` undergrowth, shoreline driftwood, woodland fungi and the sixth
-`Regions` fungal biome extend this architecture in
-[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
+`StoneField`, `Vessel` and `Frond` pure-integer builders (`svet_world::shape`), 4-tier `10 cm`
+undergrowth (`WoodyBush`, `WoodlandFern`, `SedgeTussock`, `AlpineCushion`), erratic/stratified/mossy
+boulders, `0.22x` damped-bedding talus scree, resting shoreline driftwood across `outdoor`,
+`mountains`, `ruins` and `beach`, woodland fungi, 16 additional `Specimens` catalog presets (`35`
+total, `0` `apps/editor` edits), and the rare sixth `Regions` Vvardenfell `FungalGrove` biome
+(`25–40 m` crooked buttressed giant mushrooms with restrained `2.33x` `00:00` night glow) shipped at
+[Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)'s close (2026-12-27,
+`f83f917c3`; `108`-item `outdoor` release build `1.40 s <= 1.5 s`, combined 4-world RAM `21.89 MB <= 40 MB`,
+`--woods biomes` near-chunk gen `1.12–1.64x <= 2.0x`, RTX 3080 `Floor` `far + hit` `2.133 ms` outdoor /
+`2.083 ms` ruins, `+0` knobs and `+0.00 ms` shader cost).

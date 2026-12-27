@@ -841,3 +841,16 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `bc
 - **Single-specimen `Tab::Specimens` live regrow + `WorldWriter` restamp (Phase 2, commit `ce8ddd90f`, `--release`):**
   `oak` load **`12.39 ms`**, `height=96` scrub **`15.50 ms`**, `reset` **`17.48 ms`** (`<= 30 ms`
   budget **met**).
+
+## Combined `apps/flora` undergrowth, boulders, driftwood & giant-mushroom builds ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), 2026-12-27)
+
+Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43e718cdb`,
+`--release`, `live/p5-cpu-readings.log`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`,
+`3519–3720 MHz`, `87–88 C`, loaded: indicative; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+
+- **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, `108` items, 4 threads):**
+  `1,410.23 / 1,398.47 / 1,400.20 ms`, median **`1,400.20 ms` (`1.40 s`, met** `<= 1.5 s` cap even
+  under `3.5–3.7 GHz` thermal/load throttling; `18.63 MB` bit-plane `Prefab` + `FarCopy`).
+- **All 4 worlds (`planted::reading::phase3_all_worlds_build_and_ram`):** `outdoor = 1,390.6 ms`
+  (`18.63 MB`), `mountains = 491.6 ms` (`2.08 MB`), `ruins = 279.3 ms` (`0.12 MB`; `shared_layers`
+  median `278.95 ms`), `atoll = 222.5 ms` (`1.07 MB`), combined **`21.89 MB <= 40 MB`**.

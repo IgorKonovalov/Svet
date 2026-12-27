@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use atoll::{
-    AtollSource, CORAL_ROWS, LAYER_PALMS, LAYER_SCRUB, LAYER_TALL_CORALS, ROW_NAMES, Rows,
-    SEA_LEVEL_Z, SHOT_NAMES, material_file, materials, planted, preview, shared_layers,
+    AtollSource, CORAL_ROWS, LAYER_PALMS, LAYER_SCRUB, LAYER_SHORE, LAYER_TALL_CORALS, ROW_NAMES,
+    Rows, SEA_LEVEL_Z, SHOT_NAMES, material_file, materials, planted, preview, shared_layers,
 };
 use svet_world::decorate::{Halo, chunk_hash};
 use svet_world::hash::Fnv1a;
@@ -575,7 +575,7 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
     let base = AtollSource::standalone(1);
     let rows = base.rows;
     let layers = shared_layers(1, &rows);
-    assert_eq!(layers.len(), 4);
+    assert_eq!(layers.len(), 5);
 
     // 1. Verify every item across palms, scrub, tall corals and low corals has non-empty
     //    level 1..=3 FarCopy mips under all 4 quarter-turns, and curved leaning coconut palms
@@ -621,14 +621,21 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
     let n_palms = layers[usize::from(LAYER_PALMS)].items.len() as u32;
     let n_scrub = layers[usize::from(LAYER_SCRUB)].items.len() as u32;
     let n_tall_c = layers[usize::from(LAYER_TALL_CORALS)].items.len() as u32;
+    let n_low_c = layers[usize::from(atoll::LAYER_LOW_CORALS)].items.len() as u32;
     let palm_end = n_palms;
     let scrub_end = palm_end + n_scrub;
     let coral_start = scrub_end;
     let tall_end = coral_start + n_tall_c;
+    let low_end = tall_end + n_low_c;
 
     let all_plants = inner.plants([-3_800, -3_800], [3_800, 3_800]);
-    let (mut palm_count, mut scrub_count, mut tall_coral_count, mut low_coral_count) =
-        (0usize, 0, 0, 0);
+    let (
+        mut palm_count,
+        mut scrub_count,
+        mut tall_coral_count,
+        mut low_coral_count,
+        mut shore_count,
+    ) = (0usize, 0, 0, 0, 0);
     let mut shared_rot_pairs = 0usize;
     let mut seen_by_item: Vec<Option<(Arc<svet_world::Prefab>, svet_world::Rot)>> =
         vec![None; items.len()];
@@ -663,7 +670,7 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
                 "scrub planted at/below sea level: at={:?}, box_lo={plo:?}",
                 p.at.0
             );
-        } else {
+        } else if p.item < low_end {
             if p.item < tall_end {
                 tall_coral_count += 1;
             } else {
@@ -674,8 +681,25 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
                 "coral breached z >= SEA_LEVEL_Z - 4: at={:?}, box_hi={phi:?}",
                 p.at.0
             );
+        } else {
+            // Plan 0200 Phase 2: coastal boulders and resting bleached driftwood logs plant
+            // strictly on dry beach berm above `SEA_LEVEL_Z` with `0` floating voxels.
+            shore_count += 1;
+            assert!(
+                items[p.item as usize].rest,
+                "atoll shore boulder/driftwood must rest"
+            );
+            assert!(
+                p.at.0[2] > SEA_LEVEL_Z && plo[2] > SEA_LEVEL_Z,
+                "atoll shore boulder/driftwood at/below sea level: at={:?}, box_lo={plo:?}",
+                p.at.0
+            );
         }
     }
+    assert!(
+        shore_count > 0 && layers[usize::from(LAYER_SHORE)].items.len() == 6,
+        "expected dry beach-berm coastal boulders & driftwood on atoll motus, got {shore_count}"
+    );
 
     assert!(
         palm_count >= 12 && scrub_count >= 20,

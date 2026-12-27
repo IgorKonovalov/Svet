@@ -47,6 +47,7 @@ pub const LAYER_PALMS: u8 = 0;
 pub const LAYER_SCRUB: u8 = 1;
 pub const LAYER_TALL_CORALS: u8 = 2;
 pub const LAYER_LOW_CORALS: u8 = 3;
+pub const LAYER_SHORE: u8 = 4;
 
 const LAYER_CACHE_LIMIT: usize = 8;
 
@@ -499,6 +500,7 @@ pub fn shared_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
     let scrub = flora::build_littoral_scrubs(seed, rows);
     let tall_corals = corals::build_tall_corals(seed, rows);
     let low_corals = corals::build_low_corals(seed, rows);
+    let shore = flora::build_shore_boulders_and_driftwood(seed, rows);
     let built: Arc<[Layer]> = Arc::from(vec![
         Layer {
             cell_log2: 5,
@@ -526,6 +528,13 @@ pub fn shared_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
             radius: 24,
             cross: vec![(LAYER_TALL_CORALS, 20)],
             items: low_corals,
+            mixes: Vec::new(),
+        },
+        Layer {
+            cell_log2: 5,
+            radius: 44,
+            cross: vec![(LAYER_PALMS, 22), (LAYER_SCRUB, 18)],
+            items: shore,
             mixes: Vec::new(),
         },
     ]);
@@ -714,6 +723,28 @@ impl PlantSurface for AtollSurface {
                 };
                 let density = (u16::from(base_w) * 250).max(24_000);
                 Some((top, density))
+            }
+            LAYER_SHORE => {
+                // Dry motu beach berm strictly above `SEA_LEVEL_Z` (`top in 4..=16`) for coastal
+                // shore boulders and resting bleached driftwood logs (`0` floating or submerged).
+                if !(4..=16).contains(&top) || top != col.bed_z || self.near_any_eye(xy, 54) {
+                    return None;
+                }
+                let (seg_d, _) =
+                    bathymetry::segment_distance(xy, self.shore_corridor.0, self.shore_corridor.1);
+                if seg_d < 44 {
+                    return None;
+                }
+                let (mut lo, mut hi) = (top, top);
+                for [ox, oy] in [[-10, 0], [10, 0], [0, -10], [0, 10]] {
+                    let g = self.source.solid_top(x + ox, y + oy);
+                    lo = lo.min(g);
+                    hi = hi.max(g);
+                }
+                if lo <= SEA_LEVEL_Z + 1 || hi - lo > 4 {
+                    return None;
+                }
+                Some((top, 46_000))
             }
             _ => None,
         }

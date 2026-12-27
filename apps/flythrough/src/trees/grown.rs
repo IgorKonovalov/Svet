@@ -1,8 +1,8 @@
-//! The grown trees (ADR-0091, ADR-0141, Plan 0199): small-class species rows built via
-//! `apps/flora` (`grow::scaffold` + `Tips::Plates` + dorsal roots for broadleaves, whorled
-//! `grow_conifer` + `Tips::Pads` for conifers, and `Habit::DeadSnag` snags with exposed Plan
-//! 0194 heartwood/sapwood ends), shrubs, sawn logs and resting `Habit::Uprooted` windthrow
-//! trees with 17-spoke root-plate discs.
+//! The grown trees and undergrowth (ADR-0091, ADR-0141, Plan 0199, Plan 0200): small-class
+//! species rows built via `apps/flora` (`grow::scaffold` + `Tips::Plates` + dorsal roots for
+//! broadleaves, whorled `grow_conifer` + `Tips::Pads` for conifers, and `Habit::DeadSnag` snags
+//! with exposed Plan 0194 heartwood/sapwood ends), 4-tier `10 cm` undergrowth, moss-capped
+//! erratic boulders, woodland fungi, sawn logs and resting `Habit::Uprooted` windthrow trees.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -10,17 +10,22 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use flora::Habit;
 use flora::broadleaf::{BroadleafOverrides, grow_broadleaf, oak_recipe};
 use flora::conifer::{ConiferOverrides, grow_conifer_recipe, spruce_recipe};
+use flora::fungi::{FungusForm, FungusOverrides, FungusRows, grow_fungus, grow_fungus_near};
+use flora::rocks::{RockKind, RockOverrides, RockRows, grow_rock};
+use flora::undergrowth::{
+    UndergrowthKind, UndergrowthOverrides, UndergrowthRows, grow_undergrowth,
+};
 use svet_world::grow::scaffold::grow_scaffold;
 use svet_world::grow::{
-    Capsule, ConiferSettings, Ellipsoid, GrowSettings, NeedlePads, Pipe, PlateClusters,
-    ScaffoldSettings, Skeleton, TipBlobs, Tips, WoodDetail, colonize, conifer, rasterize_with,
+    Capsule, ConiferSettings, GrowSettings, NeedlePads, Pipe, PlateClusters, ScaffoldSettings,
+    Skeleton, Tips, WoodDetail, colonize, conifer, rasterize_with,
 };
 use svet_world::hash::{hash3, mix64};
 use svet_world::plant::{Drape, Item, Layer};
 use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF};
 
+use super::CANOPY_RULE;
 use super::species::{self, Class};
-use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
     BARK, BARK_DARK, BARK_PALE, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES,
     CONIFER_HEARTWOOD, CONIFER_SAPWOOD, GIANT_CONIFER_LEAVES, HEARTWOOD, LEAF_ROWS, OAK_LEAVES,
@@ -46,8 +51,6 @@ pub enum Crown {
         height: u32,
         whorls: u32,
     },
-    /// A compact space-colonised ellipsoid (shrub layer).
-    Ellipsoid { z: i32, radii: [u32; 3] },
 }
 
 /// A species row.
@@ -142,25 +145,21 @@ pub const TREES: [Species; 3] = [
     },
 ];
 
-/// The shrub layer's grown species.
-pub const SHRUB: Species = Species {
-    name: "shrub",
-    crown: Crown::Ellipsoid {
-        z: 7,
-        radii: [8, 8, 6],
-    },
-    points: 150,
-    influence: 6,
-    kill: 2,
-    step: 3 * FIXED_HALF,
-    tips: Some(([3, 3, 2], 48)),
-    roots: None,
-    variants: 6,
-    weight: 2,
-    scale: FIXED_ONE,
-    pipe: FIXED_HALF,
-    footing: None,
-};
+/// Variant counts per undergrowth/boulder/fungi group in layer 3 (Plan 0200):
+/// `[woody_bush, tussock, fern, cushion, mossy_boulder, bare_boulder, woodland_fungi, fungal_grove_glow]`.
+pub const UNDERGROWTH_GROUPS: [usize; 8] = [3, 3, 3, 2, 2, 2, 3, 5];
+
+/// Total undergrowth, boulder and woodland/glowing-fungus variants built per seed (`23` items).
+pub const UNDERGROWTH_COUNT: usize = 23;
+
+/// Landmark `20–40 m` (`200..=400`-voxel) gilled giant mushroom variants appended to `Built.giants`.
+pub const GIANT_MUSHROOM_VARIANTS: usize = 3;
+
+/// Sub-canopy `14–20 m` glowing gilled mushroom variants appended to `Built.tall`.
+pub const TALL_MUSHROOM_VARIANTS: usize = 2;
+
+/// Bracket-dressed dead snag variants appended to `Built.trees` (small tree layer, `FungalGrove`).
+pub const BRACKET_SNAG_VARIANTS: usize = 2;
 
 /// Log variants per seed: grown in a capsule [`LOG_LENGTH`] voxels along x of radius 2.
 pub const LOG_VARIANTS: usize = 4;
@@ -169,6 +168,9 @@ pub const LOG_VARIANTS: usize = 4;
 /// (1 uprooted broadleaf + 1 uprooted conifer with 17-spoke root-plate discs).
 pub const UPROOTED_VARIANTS: usize = 2;
 
+/// Bracket-dressed resting log variants appended to the log layer in full-class builds (`FungalGrove`).
+pub const BRACKET_LOG_VARIANTS: usize = 2;
+
 /// A log's length along its axis (local `+x` from its root), in voxels.
 pub const LOG_LENGTH: i32 = 32;
 
@@ -176,6 +178,11 @@ const SPECIES_SALT: u64 = 0x6705_0000_0000_0001;
 const ROOT_SALT: u64 = 0x6705_0000_0000_0002;
 const LOG_SALT: u64 = 0x6705_0000_0000_0003;
 const UPROOTED_SALT: u64 = 0x6705_0000_0000_0004;
+const UNDERGROWTH_SALT: u64 = 0x6705_0000_0000_0005;
+const FUNGAL_GIANT_SALT: u64 = 0x6705_0000_0000_0006;
+const FUNGAL_TALL_SALT: u64 = 0x6705_0000_0000_0007;
+const BRACKET_SNAG_SALT: u64 = 0x6705_0000_0000_0008;
+const BRACKET_LOG_SALT: u64 = 0x6705_0000_0000_0009;
 
 const SMALL_BROAD_HABITS: [Habit; 8] = [
     Habit::Natural,
@@ -216,8 +223,8 @@ pub fn roots(seed: u64, radius: u32, _scale: i64, material: MaterialId) -> Drape
     Drape::dorsal_roots(seed, radius, spokes, material, crest, shoulder, 2)
 }
 
-/// The skeleton (radii set) and the tips of variant `v` of species row `index` (its place
-/// in [`TREES`], or 3 for [`SHRUB`]) for `seed`.
+/// The skeleton (radii set) and the tips of variant `v` of species row `index` in [`TREES`]
+/// for `seed`.
 pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Skeleton, Tips) {
     let s = variant_seed(seed, index, v);
     match sp.crown {
@@ -277,36 +284,6 @@ pub fn species_skeleton(seed: u64, sp: &Species, index: usize, v: usize) -> (Ske
             );
             let skel = grow_scaffold(s, tr.scaffold);
             let tips = tr.plates.map_or(Tips::None, Tips::Plates);
-            (skel, tips)
-        }
-        Crown::Ellipsoid { z, radii } => {
-            let env = Ellipsoid {
-                center: [0, 0, z],
-                radii,
-            };
-            let params = GrowSettings {
-                root: [0, 0, 0],
-                points: sp.points,
-                influence: sp.influence,
-                kill: sp.kill,
-                step: sp.step,
-                rounds: 200,
-                tropism: [0, 0, 0],
-            }
-            .scaled(sp.scale);
-            let mut skel = colonize(s, &env, params);
-            skel.radii(Pipe { tip: sp.pipe });
-            let tips = sp.tips.map_or(Tips::None, |(radii, roughness)| {
-                Tips::Blobs(
-                    TipBlobs {
-                        seed: s,
-                        radii,
-                        roughness,
-                        material: leaf_row(seed, v + 16 * index),
-                    }
-                    .scaled(sp.scale),
-                )
-            });
             (skel, tips)
         }
         Crown::Conifer {
@@ -501,10 +478,14 @@ fn lowest_z(p: &Prefab) -> i32 {
 #[derive(Clone, Copy)]
 enum Job {
     Tree(usize, usize),
+    BracketSnag(usize),
     Shrub(usize),
     Log(usize),
     Uprooted(usize),
+    BracketLog(usize),
     Class(usize, usize),
+    GiantMushroom(usize),
+    TallMushroom(usize),
 }
 
 /// The grown items of a build, by class.
@@ -520,7 +501,401 @@ pub struct Built {
     pub giants: Vec<Item>,
 }
 
-/// Small-class grown items (26 items: 16 trees, 6 shrubs, 4 logs) built on up to `threads`.
+/// Builds one moisture-/region-zonable undergrowth, mossy boulder or woodland-fungus item
+/// for `slot` (`0..UNDERGROWTH_COUNT`, Plan 0200).
+pub fn grow_undergrowth_slot(seed: u64, slot: usize) -> Item {
+    let s = mix64(seed ^ UNDERGROWTH_SALT ^ (slot as u64));
+    let pal = flora_palette();
+    let urows = UndergrowthRows {
+        bark: pal.bark,
+        bush_leaves: pal.oak_leaves,
+        fern_stem: pal.fern_stem,
+        fern_frond: pal.fern_frond,
+        tussock_blade: pal.tussock_blade,
+        tussock_plume: pal.tussock_plume,
+        cushion_foliage: pal.cushion_foliage,
+        cushion_bloom: pal.cushion_bloom,
+    };
+    let rrows = RockRows {
+        primary: pal.stone_primary,
+        band: pal.stone_band,
+        moss: pal.moss,
+    };
+    let frows = FungusRows {
+        cap: pal.fungus_cap_red,
+        gill: pal.fungus_gill,
+        stalk: pal.fungus_stalk,
+        bracket: pal.fungus_bracket,
+        coral: pal.fungus_coral,
+        cup: pal.fungus_cup,
+        glow: pal.fungus_glow,
+    };
+    let (mut item, weight) = match slot {
+        0..3 => (
+            grow_undergrowth(
+                UndergrowthKind::WoodyBush,
+                s,
+                slot,
+                urows,
+                UndergrowthOverrides::default(),
+            )
+            .item,
+            3,
+        ),
+        3..6 => (
+            grow_undergrowth(
+                UndergrowthKind::SedgeTussock,
+                s,
+                slot - 3,
+                urows,
+                UndergrowthOverrides::default(),
+            )
+            .item,
+            3,
+        ),
+        6..9 => (
+            grow_undergrowth(
+                UndergrowthKind::WoodlandFern,
+                s,
+                slot - 6,
+                urows,
+                UndergrowthOverrides::default(),
+            )
+            .item,
+            3,
+        ),
+        9..11 => (
+            grow_undergrowth(
+                UndergrowthKind::AlpineCushion,
+                s,
+                slot - 9,
+                urows,
+                UndergrowthOverrides::default(),
+            )
+            .item,
+            2,
+        ),
+        11..13 => (
+            grow_rock(
+                RockKind::ErraticBoulder,
+                s,
+                slot - 11,
+                rrows,
+                RockOverrides {
+                    moss_cap: true,
+                    ..Default::default()
+                },
+            )
+            .item,
+            2,
+        ),
+        13..15 => (
+            grow_rock(
+                RockKind::ErraticBoulder,
+                s,
+                slot - 13,
+                rrows,
+                RockOverrides {
+                    moss_cap: false,
+                    ..Default::default()
+                },
+            )
+            .item,
+            2,
+        ),
+        // Slots 15..23: woodland & `FungalGrove` understory fungi.
+        _ => grow_fungal_understory_slot(slot, s, frows, pal.fungus_cap_violet),
+    };
+    item.weight = weight;
+    item
+}
+
+/// Builds woodland (`15..18`) and `FungalGrove`-only glowing (`18..23`, `weight = 0` outside
+/// biome mixes) understory fungi slots for [`grow_undergrowth_slot`].
+fn grow_fungal_understory_slot(
+    slot: usize,
+    s: u64,
+    frows: FungusRows,
+    cap_violet: MaterialId,
+) -> (Item, u16) {
+    match slot {
+        15 => (
+            grow_fungus(
+                FungusForm::GilledCap,
+                s,
+                0,
+                frows,
+                FungusOverrides::default(),
+            )
+            .item,
+            2,
+        ),
+        16 => (
+            grow_fungus(
+                FungusForm::CoralClub,
+                s,
+                0,
+                frows,
+                FungusOverrides::default(),
+            )
+            .item,
+            2,
+        ),
+        17 => (
+            grow_fungus(
+                FungusForm::GobletCup,
+                s,
+                0,
+                frows,
+                FungusOverrides::default(),
+            )
+            .item,
+            2,
+        ),
+        18..20 => {
+            let glow_rows = FungusRows {
+                cap: cap_violet,
+                ..frows
+            };
+            (
+                grow_fungus(
+                    FungusForm::GilledCap,
+                    s,
+                    slot - 18,
+                    glow_rows,
+                    FungusOverrides {
+                        height: Some(16 + (slot as u32 - 18) * 5),
+                        radius: Some(8 + (slot as u32 - 18) * 3),
+                        emissive_spots: true,
+                        ..Default::default()
+                    },
+                )
+                .item,
+                0,
+            )
+        }
+        20 => (
+            grow_fungus(
+                FungusForm::CoralClub,
+                s,
+                1,
+                frows,
+                FungusOverrides {
+                    height: Some(16),
+                    emissive_spots: true,
+                    ..Default::default()
+                },
+            )
+            .item,
+            0,
+        ),
+        21 => (
+            grow_fungus(
+                FungusForm::GobletCup,
+                s,
+                1,
+                frows,
+                FungusOverrides {
+                    height: Some(13),
+                    emissive_spots: true,
+                    ..Default::default()
+                },
+            )
+            .item,
+            0,
+        ),
+        _ => (
+            grow_fungus(
+                FungusForm::ShelfCluster,
+                s,
+                0,
+                frows,
+                FungusOverrides::default(),
+            )
+            .item,
+            0,
+        ),
+    }
+}
+
+/// Grows one landmark `20–40 m` (`224..=392`-voxel) gilled giant mushroom (`FungalGrove`,
+/// `weight = 0` outside biome mixes, Plan 0200 Phase 3).
+pub fn grow_giant_mushroom(seed: u64, variant: usize) -> Item {
+    let s = mix64(seed ^ FUNGAL_GIANT_SALT ^ (variant as u64));
+    let pal = flora_palette();
+    let rows = FungusRows {
+        cap: pal.fungus_cap_violet,
+        gill: pal.fungus_gill,
+        stalk: pal.fungus_stalk,
+        bracket: pal.fungus_bracket,
+        coral: pal.fungus_coral,
+        cup: pal.fungus_coral,
+        glow: pal.fungus_glow,
+    };
+    let mut item = grow_fungus(
+        FungusForm::GiantMushroom,
+        s,
+        variant,
+        rows,
+        FungusOverrides {
+            emissive_spots: true,
+            ..Default::default()
+        },
+    )
+    .item
+    .with_remaps(vec![
+        vec![(pal.fungus_cap_violet, pal.fungus_cap_red)],
+        vec![(pal.fungus_cap_violet, pal.fungus_bracket)],
+        vec![(pal.fungus_cap_violet, pal.fungus_coral)],
+    ]);
+    item.weight = 0;
+    item
+}
+
+/// Grows one sub-canopy `14–20 m` glowing gilled mushroom for `FungalGrove`'s tall layer.
+pub fn grow_tall_mushroom(seed: u64, variant: usize) -> Item {
+    let s = mix64(seed ^ FUNGAL_TALL_SALT ^ (variant as u64));
+    let pal = flora_palette();
+    let rows = FungusRows {
+        cap: if variant.is_multiple_of(2) {
+            pal.fungus_cap_violet
+        } else {
+            pal.fungus_cap_red
+        },
+        gill: pal.fungus_gill,
+        stalk: pal.fungus_stalk,
+        bracket: pal.fungus_bracket,
+        coral: pal.fungus_coral,
+        cup: pal.fungus_coral,
+        glow: pal.fungus_glow,
+    };
+    let mut item = grow_fungus(
+        FungusForm::GiantMushroom,
+        s,
+        variant,
+        rows,
+        FungusOverrides {
+            height: Some(144 + (variant as u32 % 2) * 44),
+            radius: Some(40 + (variant as u32 % 2) * 12),
+            emissive_spots: true,
+            ..Default::default()
+        },
+    )
+    .item
+    .with_remaps(vec![
+        vec![(rows.cap, pal.fungus_bracket)],
+        vec![(rows.cap, pal.fungus_coral)],
+    ]);
+    item.weight = 0;
+    item
+}
+
+/// Attaches overlapping [`FungusForm::ShelfCluster`] brackets to a bark prefab.
+fn dress_with_brackets(
+    base: &Prefab,
+    anchor: [i32; 3],
+    seed: u64,
+    is_log: bool,
+) -> (Prefab, [i32; 3]) {
+    let pal = flora_palette();
+    let rows = FungusRows {
+        cap: pal.fungus_cap_red,
+        gill: pal.fungus_gill,
+        stalk: pal.fungus_stalk,
+        bracket: pal.fungus_bracket,
+        coral: pal.fungus_coral,
+        cup: pal.fungus_coral,
+        glow: pal.fungus_glow,
+    };
+    let shelf = grow_fungus_near(
+        FungusForm::ShelfCluster,
+        seed ^ 0xB4AC_0001,
+        0,
+        rows,
+        FungusOverrides {
+            height: Some(10),
+            radius: Some(5),
+            count: Some(3),
+            ..Default::default()
+        },
+    )
+    .prefab;
+    let bsz = base.size().map(|v| v as i32);
+    let pad = 6i32;
+    let lo = [-pad, -pad, 0];
+    let size = [
+        (bsz[0] + 2 * pad) as u32,
+        (bsz[1] + 2 * pad) as u32,
+        (bsz[2] + 4) as u32,
+    ];
+    let mut sparse = svet_world::grow::SparseBricks::new(lo, size);
+    base.for_each_written(|l, m| {
+        sparse.set([l[0] as i32, l[1] as i32, l[2] as i32], m);
+    });
+    let attach_pts: [[i32; 3]; 2] = if is_log {
+        [
+            [bsz[0] / 3, bsz[1] / 2, (bsz[2] / 2).max(1)],
+            [(bsz[0] * 2) / 3, bsz[1] / 2, (bsz[2] / 2).max(1)],
+        ]
+    } else {
+        [
+            [anchor[0], anchor[1], (bsz[2] / 5).max(8)],
+            [anchor[0], anchor[1], (bsz[2] * 2 / 5).max(18)],
+        ]
+    };
+    for (idx, pt) in attach_pts.into_iter().enumerate() {
+        let dir = if idx == 0 { 1 } else { -1 };
+        shelf.for_each_written(|l, m| {
+            let p = [
+                pt[0] + dir * (l[0] as i32 - shelf.size()[0] as i32 / 2),
+                pt[1] + dir * (l[1] as i32),
+                pt[2] + l[2] as i32,
+            ];
+            if sparse.get(p).is_none() {
+                sparse.set(p, m);
+            }
+        });
+    }
+    let prefab = sparse.prefab(lo, size);
+    let new_anchor = [anchor[0] - lo[0], anchor[1] - lo[1], anchor[2] - lo[2]];
+    (prefab, new_anchor)
+}
+
+/// Grows one bracket-dressed dead snag for `FungalGrove` (`weight = 0` outside biome mixes).
+pub fn grow_bracket_snag(seed: u64, variant: usize) -> Item {
+    let s = mix64(seed ^ BRACKET_SNAG_SALT ^ (variant as u64));
+    let snag = grow_species(s, &TREES[2], 2, variant % TREES[2].variants);
+    let (prefab, anchor) = dress_with_brackets(&snag.prefab, snag.anchor, s, false);
+    let mut item = Item::new(Arc::new(prefab), anchor, 0)
+        .with_far(CANOPY_RULE)
+        .with_footing(4);
+    if let Some(d) = snag.drape {
+        item = item.with_drape(d);
+    }
+    item
+}
+
+/// Grows one bracket-dressed resting fallen log for `FungalGrove` (`weight = 0` outside biome mixes).
+pub fn grow_bracket_log(seed: u64, variant: usize) -> Item {
+    let s = mix64(seed ^ BRACKET_LOG_SALT ^ (variant as u64));
+    let log = grow_log(s, variant % LOG_VARIANTS);
+    let (prefab, anchor) = dress_with_brackets(&log.prefab, log.anchor, s, true);
+    let lowest = lowest_z(&prefab);
+    Item::new(Arc::new(prefab), [anchor[0], anchor[1], lowest - 1], 0)
+        .resting()
+        .with_far(CANOPY_RULE)
+        .with_footing(4)
+        .with_fill_materials(vec![BARK, BARK_PALE, SAPWOOD, HEARTWOOD])
+}
+
+/// Whether undergrowth slot `slot` builds its `FarCopy` under `MipRule::Half` (cushions,
+/// boulders, fungi) rather than [`CANOPY_RULE`] (bushes, tussocks, ferns).
+pub const fn undergrowth_uses_half_rule(slot: usize) -> bool {
+    slot >= 9
+}
+
+/// Small-class grown items (43 items: 16 trees, 23 undergrowth/boulders/fungi, 4 logs) built
+/// on up to `threads`.
 pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
     let b = build_classes(seed, threads, false);
     (b.trees, b.shrubs, b.logs)
@@ -532,19 +907,26 @@ pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
 pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     let mut jobs = Vec::new();
     if classes {
-        for class in [Class::Giant, Class::Tall] {
-            for (i, row) in species::rows_of(class) {
-                jobs.extend((0..row.variants).map(|v| Job::Class(i, v)));
-            }
+        for (i, row) in species::rows_of(Class::Giant) {
+            jobs.extend((0..row.variants).map(|v| Job::Class(i, v)));
         }
+        jobs.extend((0..GIANT_MUSHROOM_VARIANTS).map(Job::GiantMushroom));
+        for (i, row) in species::rows_of(Class::Tall) {
+            jobs.extend((0..row.variants).map(|v| Job::Class(i, v)));
+        }
+        jobs.extend((0..TALL_MUSHROOM_VARIANTS).map(Job::TallMushroom));
     }
     for (i, sp) in TREES.iter().enumerate() {
         jobs.extend((0..sp.variants).map(|v| Job::Tree(i, v)));
     }
-    jobs.extend((0..SHRUB.variants).map(Job::Shrub));
+    if classes {
+        jobs.extend((0..BRACKET_SNAG_VARIANTS).map(Job::BracketSnag));
+    }
+    jobs.extend((0..UNDERGROWTH_COUNT).map(Job::Shrub));
     jobs.extend((0..LOG_VARIANTS).map(Job::Log));
     if classes {
         jobs.extend((0..UPROOTED_VARIANTS).map(Job::Uprooted));
+        jobs.extend((0..BRACKET_LOG_VARIANTS).map(Job::BracketLog));
     }
     let next = AtomicUsize::new(0);
     let mut built: Vec<Option<Item>> = vec![None; jobs.len()];
@@ -573,9 +955,11 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     for (job, item) in jobs.iter().zip(built) {
         let item = item.expect("every job built");
         match job {
-            Job::Tree(..) => out.trees.push(item),
+            Job::Tree(..) | Job::BracketSnag(_) => out.trees.push(item),
             Job::Shrub(_) => out.shrubs.push(item),
-            Job::Log(_) | Job::Uprooted(_) => out.logs.push(item),
+            Job::Log(_) | Job::Uprooted(_) | Job::BracketLog(_) => out.logs.push(item),
+            Job::GiantMushroom(_) => out.giants.push(item),
+            Job::TallMushroom(_) => out.tall.push(item),
             Job::Class(r, _) => match species::ROWS[*r].class {
                 Class::Tall => out.tall.push(item),
                 Class::Giant => out.giants.push(item),
@@ -588,10 +972,14 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
 fn grow_job(seed: u64, job: Job) -> Item {
     match job {
         Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
-        Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
+        Job::BracketSnag(v) => grow_bracket_snag(seed, v),
+        Job::Shrub(v) => grow_undergrowth_slot(seed, v),
         Job::Log(v) => grow_log(seed, v),
         Job::Uprooted(v) => grow_uprooted(seed, v),
+        Job::BracketLog(v) => grow_bracket_log(seed, v),
         Job::Class(r, v) => species::grow(seed, r, v, None),
+        Job::GiantMushroom(v) => grow_giant_mushroom(seed, v),
+        Job::TallMushroom(v) => grow_tall_mushroom(seed, v),
     }
 }
 
@@ -677,16 +1065,5 @@ pub fn layers(
             items: logs,
             mixes: Vec::new(),
         },
-    ]
-}
-
-/// The clump and the patch of [`crate::outdoor::vines::items`] as items.
-pub fn growth_items(seed: u64) -> Vec<Item> {
-    let [clump, patch] = crate::outdoor::vines::items(seed);
-    let c = clump.size().map(|v| v as i32);
-    let p = patch.size().map(|v| v as i32);
-    vec![
-        Item::new(clump, [c[0] / 2, c[1] / 2, 1], 2).with_far(FAR_RULE),
-        Item::new(patch, [p[0] / 2, p[1] / 2, -1], 2).with_far(FAR_RULE),
     ]
 }

@@ -9,18 +9,32 @@ use flora::conifer::{
     ConiferOverrides, blue_spruce_recipe, grow_conifer_recipe, lodgepole_pine_recipe,
     scrub_pine_recipe, spruce_recipe,
 };
+use flora::driftwood::{DriftwoodKind, DriftwoodOverrides, DriftwoodRows, grow_driftwood};
+use flora::rocks::{RockKind, RockOverrides, RockRows, grow_rock};
+use flora::undergrowth::{
+    UndergrowthKind, UndergrowthOverrides, UndergrowthRows, grow_undergrowth,
+};
 use svet_world::MaterialId;
-use terrain::{TimberHabit, timberline_mix_index, timberline_mixes};
+use terrain::{
+    AlpineGroundZone, LAKE_SHORE_MAX_Z, LAKE_SHORE_MIN_Z, SCREE_MAX_Z, TimberHabit,
+    alpine_ground_sample, glacial_shore_density, timberline_mix_index, timberline_mixes,
+};
 
-/// [`svet_world::scatter::PlantSurface`] driving subalpine conifers over a
-/// [`terrain::MountainSource`]: dense spruce/pine stands on the valley floor and lower talus
-/// aprons, thinning organically up steep slopes and shifting mix index toward `Windswept` and
-/// `DeadSnag` habits near upper timberline.
+/// Mountain scatter layer indices.
+pub const MOUNTAIN_LAYER_TALL: u8 = 0;
+pub const MOUNTAIN_LAYER_SCRUB: u8 = 1;
+pub const MOUNTAIN_LAYER_GROUND: u8 = 2;
+pub const MOUNTAIN_LAYER_SHORE: u8 = 3;
+
+/// [`svet_world::scatter::PlantSurface`] driving subalpine conifers, alpine cushions,
+/// damped-bedding (`0.22x`) talus scree and glacial-lake shoreline boulders/driftwood over a
+/// [`terrain::MountainSource`].
 #[derive(Clone, Debug)]
 struct MountainTimberSurface {
     base: terrain::MountainSource,
-    /// Per-layer density scale in `0..=65535` (layer 0 tall conifers, layer 1 timberline scrub).
-    scale: [u16; 2],
+    /// Per-layer density scale in `0..=65535`:
+    /// `[tall_conifers, timberline_scrub, alpine_cushions_and_scree, glacial_lake_shore]`.
+    scale: [u16; 4],
 }
 
 impl svet_world::scatter::PlantSurface for MountainTimberSurface {
@@ -30,22 +44,60 @@ impl svet_world::scatter::PlantSurface for MountainTimberSurface {
             return None;
         }
         let col = self.base.column(xy[0], xy[1]);
-        if col.timber_density == 0 {
-            return None;
+        match layer {
+            MOUNTAIN_LAYER_TALL | MOUNTAIN_LAYER_SCRUB => {
+                if col.timber_density == 0 {
+                    return None;
+                }
+                let base_d = if layer == MOUNTAIN_LAYER_SCRUB {
+                    col.timber_density
+                } else if col.terrain > terrain::MOUNTAIN_TIMBERLINE_Z - 150 {
+                    col.timber_density / 3
+                } else {
+                    col.timber_density
+                };
+                let d = (u32::from(base_d) * u32::from(s) / 65_535) as u16;
+                (d > 0).then_some((col.terrain, d))
+            }
+            MOUNTAIN_LAYER_GROUND => {
+                let (_, base_d) = alpine_ground_sample(&col)?;
+                let d = (u32::from(base_d) * u32::from(s) / 65_535) as u16;
+                (d > 0).then_some((col.terrain, d))
+            }
+            MOUNTAIN_LAYER_SHORE => {
+                let base_d = glacial_shore_density(&col);
+                if base_d == 0 {
+                    return None;
+                }
+                // Verify resting boulder/driftwood footprint stays strictly above glacial lake
+                // level (`>= LAKE_SHORE_MIN_Z`) and level (`<= 6` voxel span) so `0` voxels float
+                // or submerge.
+                let (mut lo, mut hi) = (col.terrain, col.terrain);
+                for [ox, oy] in [[-10, 0], [10, 0], [0, -10], [0, 10]] {
+                    let g = self.base.column(xy[0] + ox, xy[1] + oy).terrain;
+                    lo = lo.min(g);
+                    hi = hi.max(g);
+                }
+                if lo < LAKE_SHORE_MIN_Z || hi > LAKE_SHORE_MAX_Z + 4 || hi - lo > 6 {
+                    return None;
+                }
+                let d = (u32::from(base_d) * u32::from(s) / 65_535) as u16;
+                (d > 0).then_some((col.terrain, d))
+            }
+            _ => None,
         }
-        let base_d = if layer == 1 {
-            col.timber_density
-        } else if col.terrain > terrain::MOUNTAIN_TIMBERLINE_Z - 150 {
-            col.timber_density / 3
-        } else {
-            col.timber_density
-        };
-        let d = (u32::from(base_d) * u32::from(s) / 65_535) as u16;
-        (d > 0).then_some((col.terrain, d))
     }
 
-    fn mix(&self, _layer: u8, xy: [i32; 2]) -> u8 {
-        timberline_mix_index(&self.base.column(xy[0], xy[1])) as u8
+    fn mix(&self, layer: u8, xy: [i32; 2]) -> u8 {
+        let col = self.base.column(xy[0], xy[1]);
+        match layer {
+            MOUNTAIN_LAYER_TALL | MOUNTAIN_LAYER_SCRUB => timberline_mix_index(&col) as u8,
+            MOUNTAIN_LAYER_GROUND => match alpine_ground_sample(&col) {
+                Some((AlpineGroundZone::Scree, _)) => 1,
+                _ => 0,
+            },
+            _ => 0,
+        }
     }
 
     fn is_ground(&self, m: MaterialId) -> bool {
@@ -164,6 +216,11 @@ impl MountainForest {
             )
         });
 
+        let ground_items = build_mountain_ground_items(base.seed, &pal);
+        let shore_items = build_mountain_shore_items(base.seed, &pal);
+        // Mix 0 = alpine cushions, Mix 1 = damped-bedding (`0.22x`) talus scree + erratic boulders.
+        let ground_mixes = vec![vec![3, 3, 3, 0, 0, 0, 0, 0], vec![0, 0, 0, 4, 4, 4, 2, 2]];
+
         let layers = vec![
             Layer {
                 cell_log2: 6,
@@ -179,11 +236,25 @@ impl MountainForest {
                 items: scrub_items,
                 mixes: timberline_mixes(&scrub_habits),
             },
+            Layer {
+                cell_log2: 5,
+                radius: 26,
+                cross: vec![(0, 24), (1, 18)],
+                items: ground_items,
+                mixes: ground_mixes,
+            },
+            Layer {
+                cell_log2: 5,
+                radius: 32,
+                cross: vec![(0, 26), (1, 18), (2, 16)],
+                items: shore_items,
+                mixes: Vec::new(),
+            },
         ];
         let scale = match density {
-            crate::trees::TreeDensity::None => [0, 0],
-            crate::trees::TreeDensity::Sparse => [52_000, 36_000],
-            crate::trees::TreeDensity::Forest => [65_535, 58_000],
+            crate::trees::TreeDensity::None => [0, 0, 0, 0],
+            crate::trees::TreeDensity::Sparse => [52_000, 36_000, 48_000, 52_000],
+            crate::trees::TreeDensity::Forest => [65_535, 58_000, 65_535, 65_535],
         };
         let surface = MountainTimberSurface {
             base: base.clone(),
@@ -221,6 +292,17 @@ impl MountainForest {
         &self.base
     }
 
+    /// Exposes planted mountain items and scatter plants for headless verification.
+    pub fn plants_in(&self, xy_min: [i32; 2], xy_max: [i32; 2]) -> Vec<svet_world::plant::Plant> {
+        self.planted.plants(xy_min, xy_max)
+    }
+
+    /// All registered items across mountain layers (tall conifers, scrub, ground, lake shore).
+    pub fn items(&self) -> &[svet_world::plant::Item] {
+        use svet_world::plant::Planting;
+        self.planted.planting().items()
+    }
+
     /// Total bit-plane `Prefab` + `FarCopy` RAM bytes held by this forest's item table.
     pub fn table_bytes(&self) -> usize {
         use svet_world::plant::Planting;
@@ -252,7 +334,7 @@ impl MountainForest {
         z1: i32,
     ) -> bool {
         if z1 < terrain::MOUNTAIN_LAKE_LEVEL - self.max_down
-            || z0 > terrain::MOUNTAIN_TIMBERLINE_MAX_Z + self.max_up
+            || z0 > SCREE_MAX_Z.max(terrain::MOUNTAIN_TIMBERLINE_MAX_Z) + self.max_up
         {
             return false;
         }
@@ -302,4 +384,117 @@ impl svet_world::WorldSource for MountainForest {
         }
         self.planted.coarse_chunk(at, rule, out)
     }
+}
+
+fn build_mountain_ground_items(
+    seed: u64,
+    pal: &flora::FloraPalette,
+) -> Vec<svet_world::plant::Item> {
+    let urows = UndergrowthRows {
+        bark: pal.bark,
+        bush_leaves: pal.oak_leaves,
+        fern_stem: pal.fern_stem,
+        fern_frond: pal.fern_frond,
+        tussock_blade: pal.tussock_blade,
+        tussock_plume: pal.tussock_plume,
+        cushion_foliage: pal.cushion_foliage,
+        cushion_bloom: pal.cushion_bloom,
+    };
+    let rrows = RockRows {
+        primary: pal.stone_primary,
+        band: pal.stone_band,
+        moss: pal.moss,
+    };
+    let mut items = Vec::with_capacity(8);
+    for v in 0..3 {
+        items.push(
+            grow_undergrowth(
+                UndergrowthKind::AlpineCushion,
+                seed ^ 0xA1F1_0001,
+                v,
+                urows,
+                UndergrowthOverrides::default(),
+            )
+            .item,
+        );
+    }
+    for v in 0..3 {
+        items.push(
+            grow_rock(
+                RockKind::TalusScree,
+                seed ^ 0xA1F1_0002,
+                v,
+                rrows,
+                RockOverrides::default(),
+            )
+            .item,
+        );
+    }
+    for v in 0..2 {
+        items.push(
+            grow_rock(
+                RockKind::ErraticBoulder,
+                seed ^ 0xA1F1_0003,
+                v,
+                rrows,
+                RockOverrides::default(),
+            )
+            .item,
+        );
+    }
+    items
+}
+
+fn build_mountain_shore_items(
+    seed: u64,
+    pal: &flora::FloraPalette,
+) -> Vec<svet_world::plant::Item> {
+    let rrows = RockRows {
+        primary: pal.stone_primary,
+        band: pal.stone_band,
+        moss: pal.moss,
+    };
+    let drows = DriftwoodRows {
+        outer: pal.driftwood_outer,
+        inner: pal.driftwood_inner,
+    };
+    let mut items = Vec::with_capacity(6);
+    for v in 0..3 {
+        items.push(
+            grow_rock(
+                RockKind::ShoreBoulder,
+                seed ^ 0xA1F2_0001,
+                v,
+                rrows,
+                RockOverrides::default(),
+            )
+            .item,
+        );
+    }
+    for v in 0..2 {
+        items.push(
+            grow_driftwood(
+                DriftwoodKind::BleachedLog,
+                seed ^ 0xA1F2_0002,
+                v,
+                drows,
+                DriftwoodOverrides {
+                    length: Some(26 + v as u32 * 6),
+                    ..Default::default()
+                },
+            )
+            .item,
+        );
+    }
+    items.push(
+        grow_driftwood(
+            DriftwoodKind::RootButt,
+            seed ^ 0xA1F2_0003,
+            0,
+            drows,
+            DriftwoodOverrides::default(),
+        )
+        .item,
+    );
+    items
 }

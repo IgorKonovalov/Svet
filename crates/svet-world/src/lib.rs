@@ -59,7 +59,7 @@ mod query;
 mod raycast;
 pub mod regions;
 pub mod scatter;
-mod shape;
+pub mod shape;
 mod source;
 pub mod stamp;
 mod store;

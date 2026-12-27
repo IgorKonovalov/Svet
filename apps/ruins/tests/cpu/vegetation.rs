@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use ruins::overgrowth::{Moss, Stain, VINE_MIN, vines};
 use ruins::vegetation::{
     CLUMPS, FLOWERS, RIPARIAN, RIPARIAN_LAKE_REACH, RIPARIAN_MAX_Z, RIPARIAN_VARIANTS, RUIN_HALO,
-    SCRUB, SCRUB_VARIANTS, TREE_VARIANTS, TREES, shared_layers,
+    SCRUB, SCRUB_VARIANTS, SHORE_ROCKS, TREE_VARIANTS, TREES, shared_layers,
 };
 use ruins::{RuinsSource, Vegetated, vegetated};
 use svet_world::decorate::{DecoratedSource, Decoration, Halo, Neighborhood, order_check};
@@ -651,13 +651,19 @@ fn ecological_census_around_first_lake() {
     let lo = [lake.center[0] - 800, lake.center[1] - 800];
     let hi = [lake.center[0] + 800, lake.center[1] + 800];
     let mut sites = src.sites();
-    let mut layer_counts = [0usize; 5];
+    let mut layer_counts = [0usize; 6];
     let mut riparian_xy = Vec::new();
+    let mut shore_drift_or_rock = 0usize;
+    let mut fern_or_moss_rock = 0usize;
+    let shore_item_base: u32 = layer_defs[..usize::from(SHORE_ROCKS)]
+        .iter()
+        .map(|l| l.items.len() as u32)
+        .sum();
     for plant in planted.plants(lo, hi) {
         let li = layer_of_item[plant.item as usize];
         layer_counts[usize::from(li)] += 1;
         let [x, y, z] = plant.at.0;
-        if li == TREES || li == RIPARIAN || li == SCRUB {
+        if li == TREES || li == RIPARIAN || li == SCRUB || li == SHORE_ROCKS {
             let site = sites.site(x, y);
             let on_ruin = site
                 .ruin_top(x, y)
@@ -667,6 +673,25 @@ fn ecological_census_around_first_lake() {
                 "layer {li} planted on ruin roof at {:?}",
                 [x, y, z]
             );
+        }
+        if li == SHORE_ROCKS {
+            let slot = plant.item - shore_item_base;
+            let col = sites.column(x, y);
+            assert!(
+                col.water <= col.ground,
+                "canyon shore rock/driftwood/fern submerged at {:?}",
+                [x, y, z]
+            );
+            if slot < 4 {
+                shore_drift_or_rock += 1;
+                assert!(
+                    (1..=RIPARIAN_MAX_Z).contains(&(z - lake.level)),
+                    "ruins lake shore boulder/driftwood z={z} outside bank band above {}",
+                    lake.level
+                );
+            } else {
+                fern_or_moss_rock += 1;
+            }
         }
         if li == RIPARIAN {
             let col = sites.column(x, y);
@@ -681,14 +706,21 @@ fn ecological_census_around_first_lake() {
             riparian_xy.push([x, y]);
         }
     }
-    println!("lake-box plant counts [TREES, RIPARIAN, SCRUB, CLUMPS, FLOWERS] = {layer_counts:?}");
+    println!(
+        "lake-box plant counts [TREES, RIPARIAN, SCRUB, CLUMPS, FLOWERS, SHORE_ROCKS] = {layer_counts:?} (shore={shore_drift_or_rock}, pocket={fern_or_moss_rock})"
+    );
     for (name, c) in [
         ("TREES", layer_counts[0]),
         ("RIPARIAN", layer_counts[1]),
         ("SCRUB", layer_counts[2]),
+        ("SHORE_ROCKS", layer_counts[5]),
     ] {
         assert!(c > 0, "expected {name} plants around first lake");
     }
+    assert!(
+        shore_drift_or_rock > 0 && fern_or_moss_rock > 0,
+        "expected both shoreline boulders/driftwood ({shore_drift_or_rock}) and fern/moss pockets ({fern_or_moss_rock})"
+    );
 
     let reach = lake.radius + RIPARIAN_LAKE_REACH;
     let (mut shore_cols, mut open_shore_cols) = (0usize, 0usize);
@@ -898,7 +930,7 @@ const DEMO_VECTOR: [([i32; 3], u64); 8] = [
     ([18, 16, -10], 0x89e1a01de2628905),
     ([19, 16, -10], 0x896f532fb479facd),
     ([20, 16, -10], 0xf61180fc03f3a6f0),
-    ([18, 17, -10], 0x662c64bb4a7d305d),
+    ([18, 17, -10], 0x0c2f2aaa97b57162),
     ([19, 17, -10], 0x585be6507fc757dd),
 ];
 

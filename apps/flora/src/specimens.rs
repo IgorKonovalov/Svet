@@ -1,5 +1,6 @@
 //! Specimen catalog, parameter schema, camera shots and plinth-studio [`SpecimensSource`]
-//! (`--source specimens`, `--shot stage|trees|conifers|palms|all`; ADR-0141, Plan 0199).
+//! (`--source specimens`, `--shot stage|trees|conifers|palms|undergrowth|rocks|fungi|all`;
+//! ADR-0141, Plan 0199, Plan 0200).
 //!
 //! Pure integer / fixed-point math (`0` floats, `0` `HashMap`).
 
@@ -16,7 +17,16 @@ use crate::habit::Habit;
 
 /// `--shot` names accepted by `--source specimens` (`stage` is the default isolated single-specimen
 /// plinth view with zero distant gallery shadows).
-pub const SHOT_NAMES: [&str; 5] = ["stage", "trees", "conifers", "palms", "all"];
+pub const SHOT_NAMES: [&str; 8] = [
+    "stage",
+    "trees",
+    "conifers",
+    "palms",
+    "undergrowth",
+    "rocks",
+    "fungi",
+    "all",
+];
 
 /// World anchor `[x, y, z]` of the isolated single-specimen `stage` plinth top.
 pub const STAGE_ORIGIN: [i32; 3] = [0, -180, 3];
@@ -32,7 +42,7 @@ pub enum StudioView {
     Single,
     /// Side-by-side 7-stage lifecycle comparison row for the active specimen.
     Lifecycle,
-    /// Full multi-species showcase gallery (`--shot trees|conifers|palms|all`).
+    /// Full multi-species showcase gallery (`--shot trees|conifers|palms|undergrowth|rocks|fungi|all`).
     Gallery,
 }
 
@@ -63,7 +73,7 @@ impl StudioView {
 /// Camera shot pose on [`SpecimensSource`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpecimenShot {
-    /// Shot name (`stage`, `trees`, `conifers`, `palms`, or `all`).
+    /// Shot name (`stage`, `trees`, `conifers`, `palms`, `undergrowth`, `rocks`, `fungi`, or `all`).
     pub name: &'static str,
     /// Camera eye voxel.
     pub eye: [i32; 3],
@@ -94,6 +104,21 @@ pub fn shot(name: &str) -> Option<SpecimenShot> {
             eye: [0, 930, 96],
             target: [0, 1100, 58],
         }),
+        "undergrowth" => Some(SpecimenShot {
+            name: "undergrowth",
+            eye: [0, 880, 36],
+            target: [0, 960, 14],
+        }),
+        "rocks" => Some(SpecimenShot {
+            name: "rocks",
+            eye: [0, 960, 48],
+            target: [0, 1080, 18],
+        }),
+        "fungi" => Some(SpecimenShot {
+            name: "fungi",
+            eye: [0, 1140, 120],
+            target: [0, 1340, 88],
+        }),
         "all" => Some(SpecimenShot {
             name: "all",
             eye: [0, -160, 260],
@@ -114,6 +139,14 @@ pub enum SpecimenKind {
     Palm,
     /// Submerged reef coral or sponge.
     Coral,
+    /// Four-tier `10 cm` undergrowth archetype.
+    Undergrowth,
+    /// Erratic boulder, stratified outcrop, scree cluster or shore cobble.
+    Rock,
+    /// Sun-bleached shoreline driftwood log or root butt.
+    Driftwood,
+    /// Woodland or landmark giant fungus.
+    Fungus,
 }
 
 impl SpecimenKind {
@@ -124,6 +157,10 @@ impl SpecimenKind {
             Self::Conifer => "conifer",
             Self::Palm => "palm",
             Self::Coral => "coral",
+            Self::Undergrowth => "undergrowth",
+            Self::Rock => "rock",
+            Self::Driftwood => "driftwood",
+            Self::Fungus => "fungus",
         }
     }
 }
@@ -165,7 +202,7 @@ pub const HABIT_LABELS: [&str; 7] = [
 /// Metadata and default live-tuning knobs for one catalog specimen preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpecimenPreset {
-    /// Unique stable wire id (e.g. `"oak"`, `"spruce"`, `"table-coral"`).
+    /// Unique stable wire id (e.g. `"oak"`, `"woodland-fern"`, `"giant-mushroom"`).
     pub id: &'static str,
     /// Human-readable display label.
     pub label: &'static str,
@@ -184,19 +221,19 @@ pub struct SpecimenParams {
     pub seed: u64,
     /// Ecological habit.
     pub habit: Habit,
-    /// Height in voxels.
+    /// Height (or driftwood length) in voxels.
     pub height: i32,
-    /// Crown / plate radius in voxels.
+    /// Crown / plate / boulder / cap radius in voxels.
     pub radius: i32,
     /// Crown start height fraction (`0..=220`, in 1/256ths).
     pub crown_start: i32,
-    /// Secondary leaders (broadleaf) or whorls/limbs (conifer).
+    /// Secondary leaders, whorls, fronds, blades, fracture cuts or stubs.
     pub leaders_or_whorls: i32,
-    /// Horizontal lean magnitude in voxels.
+    /// Horizontal lean / bend magnitude in voxels.
     pub lean: i32,
     /// Vertical droop / pitch bias (`-180..=180`).
     pub droop: i32,
-    /// Basal dorsal root crest / palm bulb flare (`0..=8`).
+    /// Basal flare (`0..=8`; also toggles moss cap on rocks and emissive spots on fungi).
     pub flare: i32,
     /// Branch-collar junction flare (`0..=192`, Q8).
     pub collar_flare: i32,
@@ -221,12 +258,12 @@ impl SpecimenParams {
             (
                 "height",
                 self.height.to_string(),
-                KnobKind::Int { min: 10, max: 560 },
+                KnobKind::Int { min: 4, max: 560 },
             ),
             (
                 "radius",
                 self.radius.to_string(),
-                KnobKind::Int { min: 4, max: 150 },
+                KnobKind::Int { min: 2, max: 150 },
             ),
             (
                 "crown_start",
@@ -236,7 +273,7 @@ impl SpecimenParams {
             (
                 "leaders_or_whorls",
                 self.leaders_or_whorls.to_string(),
-                KnobKind::Int { min: 1, max: 32 },
+                KnobKind::Int { min: 0, max: 64 },
             ),
             (
                 "lean",
@@ -290,10 +327,10 @@ impl SpecimenParams {
                 self.habit =
                     Habit::from_name(val).ok_or_else(|| format!("unknown habit `{val}`"))?;
             }
-            "height" => self.height = parse_i32(10, 560)?,
-            "radius" => self.radius = parse_i32(4, 150)?,
+            "height" => self.height = parse_i32(4, 560)?,
+            "radius" => self.radius = parse_i32(2, 150)?,
             "crown_start" => self.crown_start = parse_i32(16, 200)?,
-            "leaders_or_whorls" => self.leaders_or_whorls = parse_i32(1, 32)?,
+            "leaders_or_whorls" => self.leaders_or_whorls = parse_i32(0, 64)?,
             "lean" => self.lean = parse_i32(0, 120)?,
             "droop" => self.droop = parse_i32(-180, 180)?,
             "flare" => self.flare = parse_i32(0, 8)?,

@@ -1,5 +1,5 @@
 //! Catalog presets and specimen growth entry points (`CATALOG`, `grow_specimen`,
-//! `grow_specimen_stage`; ADR-0141, Plan 0199).
+//! `grow_specimen_stage`; ADR-0141, Plan 0199, Plan 0200).
 //!
 //! Pure integer / fixed-point math (`0` floats, `0` `HashMap`).
 
@@ -19,13 +19,21 @@ use crate::conifer::{
     scrub_pine_recipe, spruce_recipe,
 };
 use crate::coral::{CoralKind, CoralRows, grow_coral};
+use crate::driftwood::{
+    DriftwoodKind, DriftwoodOverrides, DriftwoodRows, grow_driftwood, grow_driftwood_near,
+};
+use crate::fungi::{FungusForm, FungusOverrides, FungusRows, grow_fungus, grow_fungus_near};
 use crate::habit::Habit;
 use crate::palm::{
     PalmOverrides, PalmRows, grow_coconut_palm, grow_coconut_palm_near, grow_littoral_scrub,
 };
+use crate::rocks::{RockKind, RockOverrides, RockRows, grow_rock, grow_rock_near};
+use crate::undergrowth::{
+    UndergrowthKind, UndergrowthOverrides, UndergrowthRows, grow_undergrowth, grow_undergrowth_near,
+};
 
-/// Complete catalog of inspectable flora and reef specimens.
-pub const CATALOG: [SpecimenPreset; 19] = [
+/// Complete catalog of inspectable flora, undergrowth, rock, driftwood and fungal specimens.
+pub const CATALOG: [SpecimenPreset; 35] = [
     SpecimenPreset {
         id: "oak",
         label: "Oak",
@@ -387,6 +395,314 @@ pub const CATALOG: [SpecimenPreset; 19] = [
             scar_density: 0,
         },
     },
+    // Plan 0200: 4-tier `10 cm` undergrowth.
+    SpecimenPreset {
+        id: "woody-bush",
+        label: "Woody Bush",
+        kind: SpecimenKind::Undergrowth,
+        plinth_tag: "BUSH",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 15,
+            radius: 12,
+            crown_start: 32,
+            leaders_or_whorls: 5,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "woodland-fern",
+        label: "Woodland Fern",
+        kind: SpecimenKind::Undergrowth,
+        plinth_tag: "FERN",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 8,
+            radius: 12,
+            crown_start: 16,
+            leaders_or_whorls: 10,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "sedge-tussock",
+        label: "Sedge Tussock",
+        kind: SpecimenKind::Undergrowth,
+        plinth_tag: "TUSSOCK",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 10,
+            radius: 9,
+            crown_start: 16,
+            leaders_or_whorls: 36,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "alpine-cushion",
+        label: "Alpine Cushion",
+        kind: SpecimenKind::Undergrowth,
+        plinth_tag: "CUSHION",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 6,
+            radius: 10,
+            crown_start: 16,
+            leaders_or_whorls: 4,
+            lean: 2,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    // Plan 0200: Boulders, outcrops and damped-bedding scree.
+    SpecimenPreset {
+        id: "erratic-boulder",
+        label: "Erratic Boulder",
+        kind: SpecimenKind::Rock,
+        plinth_tag: "ERRATIC",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 16,
+            radius: 11,
+            crown_start: 16,
+            leaders_or_whorls: 6,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "mossy-boulder",
+        label: "Mossy Boulder",
+        kind: SpecimenKind::Rock,
+        plinth_tag: "MOSS ROCK",
+        defaults: SpecimenParams {
+            seed: 2,
+            habit: Habit::Natural,
+            height: 16,
+            radius: 11,
+            crown_start: 16,
+            leaders_or_whorls: 6,
+            lean: 0,
+            droop: 0,
+            flare: 1,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "stratified-outcrop",
+        label: "Stratified Outcrop",
+        kind: SpecimenKind::Rock,
+        plinth_tag: "OUTCROP",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 18,
+            radius: 14,
+            crown_start: 16,
+            leaders_or_whorls: 3,
+            lean: 0,
+            droop: 0,
+            flare: 1,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "talus-scree",
+        label: "Talus Scree",
+        kind: SpecimenKind::Rock,
+        plinth_tag: "SCREE",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 10,
+            radius: 12,
+            crown_start: 16,
+            leaders_or_whorls: 4,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "shore-boulder",
+        label: "Shore Boulder",
+        kind: SpecimenKind::Rock,
+        plinth_tag: "COBBLE",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 10,
+            radius: 10,
+            crown_start: 16,
+            leaders_or_whorls: 1,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    // Plan 0200: Shoreline driftwood.
+    SpecimenPreset {
+        id: "driftwood-log",
+        label: "Driftwood Log",
+        kind: SpecimenKind::Driftwood,
+        plinth_tag: "DRIFT LOG",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 36,
+            radius: 3,
+            crown_start: 16,
+            leaders_or_whorls: 2,
+            lean: 5,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "driftwood-root",
+        label: "Driftwood Root",
+        kind: SpecimenKind::Driftwood,
+        plinth_tag: "ROOT BUTT",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 24,
+            radius: 4,
+            crown_start: 16,
+            leaders_or_whorls: 4,
+            lean: 3,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    // Plan 0200: Woodland & landmark giant fungi.
+    SpecimenPreset {
+        id: "toadstool",
+        label: "Woodland Toadstool",
+        kind: SpecimenKind::Fungus,
+        plinth_tag: "TOADSTOOL",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 14,
+            radius: 7,
+            crown_start: 16,
+            leaders_or_whorls: 3,
+            lean: 2,
+            droop: 0,
+            flare: 1,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "shelf-bracket",
+        label: "Shelf Bracket",
+        kind: SpecimenKind::Fungus,
+        plinth_tag: "BRACKET",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 14,
+            radius: 8,
+            crown_start: 16,
+            leaders_or_whorls: 5,
+            lean: 0,
+            droop: 0,
+            flare: 0,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "coral-club",
+        label: "Coral Club",
+        kind: SpecimenKind::Fungus,
+        plinth_tag: "CORAL CL",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 14,
+            radius: 9,
+            crown_start: 16,
+            leaders_or_whorls: 4,
+            lean: 0,
+            droop: 0,
+            flare: 1,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "goblet-cup",
+        label: "Goblet Cup",
+        kind: SpecimenKind::Fungus,
+        plinth_tag: "ELF CUP",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 11,
+            radius: 7,
+            crown_start: 16,
+            leaders_or_whorls: 1,
+            lean: 0,
+            droop: 0,
+            flare: 1,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
+    SpecimenPreset {
+        id: "giant-mushroom",
+        label: "Giant Mushroom",
+        kind: SpecimenKind::Fungus,
+        plinth_tag: "GIANT MSH",
+        defaults: SpecimenParams {
+            seed: 1,
+            habit: Habit::Natural,
+            height: 300,
+            radius: 76,
+            crown_start: 16,
+            leaders_or_whorls: 1,
+            lean: 24,
+            droop: 0,
+            flare: 1,
+            collar_flare: 0,
+            scar_density: 0,
+        },
+    },
 ];
 
 /// Finds a catalog preset by wire `id`.
@@ -440,6 +756,10 @@ fn grow_specimen_opts(
         SpecimenKind::Conifer => grow_conifer_preset(preset.id, params, palette, with_far),
         SpecimenKind::Palm => grow_palm_preset(preset.id, params, palette, with_far),
         SpecimenKind::Coral => grow_coral_preset(preset.id, params, palette),
+        SpecimenKind::Undergrowth => grow_undergrowth_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Rock => grow_rock_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Driftwood => grow_driftwood_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Fungus => grow_fungus_preset(preset.id, params, palette, with_far),
     };
     let stats = measure_item(&item, &prefab, skel_hash);
     Some(SpecimenResult {
@@ -565,5 +885,139 @@ fn grow_coral_preset(
         _ => (CoralKind::BarrelSponge, None),
     };
     let g = grow_coral(kind, params.seed, 0, rows, rad);
+    (g.item, g.prefab, g.anchor, g.spec_hash)
+}
+
+fn grow_undergrowth_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let kind = match id {
+        "woody-bush" => UndergrowthKind::WoodyBush,
+        "woodland-fern" => UndergrowthKind::WoodlandFern,
+        "sedge-tussock" => UndergrowthKind::SedgeTussock,
+        _ => UndergrowthKind::AlpineCushion,
+    };
+    let rows = UndergrowthRows {
+        bark: palette.bark,
+        bush_leaves: palette.oak_leaves,
+        fern_stem: palette.fern_stem,
+        fern_frond: palette.fern_frond,
+        tussock_blade: palette.tussock_blade,
+        tussock_plume: palette.tussock_plume,
+        cushion_foliage: palette.cushion_foliage,
+        cushion_bloom: palette.cushion_bloom,
+    };
+    let ov = UndergrowthOverrides {
+        height: Some(params.height.clamp(4, 28) as u32),
+        radius: Some(params.radius.clamp(4, 24) as u32),
+        count: Some(params.leaders_or_whorls.clamp(2, 64) as u32),
+        lean_vox: Some(params.lean.clamp(0, 12)),
+        droop_q8: Some(params.droop.clamp(-180, 180)),
+    };
+    let g = if with_far {
+        grow_undergrowth(kind, params.seed, 0, rows, ov)
+    } else {
+        grow_undergrowth_near(kind, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
+}
+
+fn grow_rock_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let kind = match id {
+        "stratified-outcrop" => RockKind::StratifiedOutcrop,
+        "talus-scree" => RockKind::TalusScree,
+        "shore-boulder" => RockKind::ShoreBoulder,
+        _ => RockKind::ErraticBoulder,
+    };
+    let rows = RockRows {
+        primary: palette.stone_primary,
+        band: palette.stone_band,
+        moss: palette.moss,
+    };
+    let ov = RockOverrides {
+        height: Some(params.height.clamp(4, 36) as u32),
+        radius: Some(params.radius.clamp(4, 26) as u32),
+        cuts: Some(params.leaders_or_whorls.clamp(0, 12) as u8),
+        moss_cap: params.flare > 0,
+    };
+    let g = if with_far {
+        grow_rock(kind, params.seed, 0, rows, ov)
+    } else {
+        grow_rock_near(kind, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
+}
+
+fn grow_driftwood_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let kind = if id == "driftwood-root" {
+        DriftwoodKind::RootButt
+    } else {
+        DriftwoodKind::BleachedLog
+    };
+    let rows = DriftwoodRows {
+        outer: palette.driftwood_outer,
+        inner: palette.driftwood_inner,
+    };
+    let ov = DriftwoodOverrides {
+        length: Some(params.height.clamp(12, 72) as u32),
+        radius: Some(params.radius.clamp(2, 6) as u32),
+        bend: Some(params.lean.clamp(0, 16)),
+        stubs: Some(params.leaders_or_whorls.clamp(0, 6) as u8),
+    };
+    let g = if with_far {
+        grow_driftwood(kind, params.seed, 0, rows, ov)
+    } else {
+        grow_driftwood_near(kind, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
+}
+
+fn grow_fungus_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let (form, cap) = match id {
+        "shelf-bracket" => (FungusForm::ShelfCluster, palette.fungus_cap_red),
+        "coral-club" => (FungusForm::CoralClub, palette.fungus_cap_red),
+        "goblet-cup" => (FungusForm::GobletCup, palette.fungus_cap_red),
+        "giant-mushroom" => (FungusForm::GiantMushroom, palette.fungus_cap_violet),
+        _ => (FungusForm::GilledCap, palette.fungus_cap_red),
+    };
+    let rows = FungusRows {
+        cap,
+        gill: palette.fungus_gill,
+        stalk: palette.fungus_stalk,
+        bracket: palette.fungus_bracket,
+        coral: palette.fungus_coral,
+        cup: palette.fungus_cup,
+        glow: palette.fungus_glow,
+    };
+    let ov = FungusOverrides {
+        height: Some(params.height.clamp(6, 400) as u32),
+        radius: Some(params.radius.clamp(3, 112) as u32),
+        count: Some(params.leaders_or_whorls.clamp(1, 12) as u32),
+        lean_vox: Some(params.lean.clamp(0, 48)),
+        emissive_spots: params.flare > 0,
+    };
+    let g = if with_far {
+        grow_fungus(form, params.seed, 0, rows, ov)
+    } else {
+        grow_fungus_near(form, params.seed, 0, rows, ov)
+    };
     (g.item, g.prefab, g.anchor, g.spec_hash)
 }
