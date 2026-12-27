@@ -837,7 +837,7 @@ impl GpuWorld {
             };
             let need = match &guard {
                 Some(ch) if image => {
-                    let n = self.images.held[&coord].image.new;
+                    let n = self.images.held[&coord].meta.new;
                     #[cfg(debug_assertions)]
                     {
                         let inline = self.need(&Bricks::Chunk(ch, mask), rec);
@@ -886,8 +886,7 @@ impl GpuWorld {
             result = match (&src, guard.as_deref()) {
                 (_, Some(ch)) => {
                     profiling::scope!("mirror sync: write record");
-                    let image = image.as_mut().map(|h| &mut h.image);
-                    self.upload_record(coord, Bricks::Chunk(ch, mask), image, enc, st)
+                    self.upload_record(coord, Bricks::Chunk(ch, mask), image.as_mut(), enc, st)
                 }
                 (Src::Lod(mips), None) => {
                     profiling::scope!("mirror sync: write record");
@@ -896,13 +895,13 @@ impl GpuWorld {
                 (Src::Full(_), None) => unreachable!("a full chunk is locked above"),
             };
             // A written image's column sheet stands for the chunk's bricks in the column map.
-            let sheet = image.as_mut().map(|h| h.image.sheet.take());
+            let sheet = image.as_mut().map(|img| img.sheet.take());
             {
                 // Move consumed worker-allocated `SlotImage` buffers to the background dropper
                 // so cross-thread free contention stays off `Stage::Alloc`.
                 profiling::scope!("mirror sync: drop image");
-                if let Some(h) = image {
-                    self.images.defer_drop(h);
+                if let Some(img) = image {
+                    self.images.defer_drop_slot(img);
                 }
             }
             if result.is_err() {

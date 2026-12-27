@@ -52,26 +52,41 @@ impl GpuWorld {
             switch,
             view: None,
             held: HashMap::new(),
-            pending: HashSet::new(),
-            order: BTreeSet::new(),
-            order_at: None,
+            pending: Default::default(),
+            pending_cols: Default::default(),
+            order: order::FarOrder::new(self.cfg.clip_window),
             arrived: Vec::new(),
             held_back: HashSet::new(),
-            prepared: std::mem::take(&mut self.clip_meshes),
+            prepared: {
+                let mut by_level: [ClipMeshes; 3] = Default::default();
+                for (at, m) in std::mem::take(&mut self.clip_meshes) {
+                    let l = usize::from(at.level).saturating_sub(1);
+                    if l < 3 {
+                        by_level[l].insert(at, m);
+                    }
+                }
+                by_level
+            },
             sheets: Default::default(),
             column_cache: LevelColumnCache::new(w),
             dirty_columns: BTreeSet::new(),
-            urgent_columns: HashSet::new(),
+            uploaded_columns: HashSet::new(),
+            urgent_columns: BTreeSet::new(),
             table,
             table_dirty,
             absent: true,
+            absent_witness: None,
+            absent_focus: self.window.focus.0,
             absent_stale: true,
+            scroll_deferred: false,
             radius: self.cfg.clip_window,
             ball: None,
             marks: vec![1; 3 * square],
             marks_dirty: Vec::new(),
             marks_all: true,
             marks_stale: [true; 3],
+            marks_cursor: [0; 3],
+            flushed_uploaded_this_sync: false,
             liquid_chunks: HashSet::new(),
             stats: FarStats::default(),
         });
@@ -83,7 +98,10 @@ impl GpuWorld {
         for h in far.held.values() {
             self.free_clip_record(h.entry);
         }
-        self.clip_meshes = far.prepared;
+        self.clip_meshes.clear();
+        for map in far.prepared {
+            self.clip_meshes.extend(map);
+        }
     }
 
     /// Frees the record a clip chunk's table entry names, if any.
@@ -104,23 +122,34 @@ impl GpuWorld {
         far.view = events.view;
         if far.ball != events.clip_ball {
             far.ball = events.clip_ball;
-            far.marks_stale = [true; 3];
+            for l in 0..3 {
+                far.mark_level_stale(l);
+            }
         }
         for (at, p) in &events.clip_prepared {
             if let Ok(m) = p.0.clone().downcast::<ClipMesh>() {
-                far.prepared.insert(*at, m);
+                let l = usize::from(at.level).saturating_sub(1);
+                if l < 3 {
+                    far.prepared[l].insert(*at, m);
+                }
             }
         }
         for &at in events.clip_loaded.iter().chain(&events.clip_patched) {
             if events.clip_patched.contains(&at) {
-                far.prepared.remove(&at);
+                let l = usize::from(at.level).saturating_sub(1);
+                if l < 3 {
+                    far.prepared[l].remove(&at);
+                }
             }
             if at.level <= far.levels {
                 far.pend(at);
             }
         }
         for &at in &events.clip_evicted {
-            far.prepared.remove(&at);
+            let l = usize::from(at.level).saturating_sub(1);
+            if l < 3 {
+                far.prepared[l].remove(&at);
+            }
             far.unpend(at);
             far.dirty_columns
                 .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
@@ -172,10 +201,12 @@ impl GpuWorld {
         {
             far.column_cache.note_sheets_changed(at.level, col);
         }
-        // The column's tops or its absent mark may change.
-        far.dirty_columns.insert((at.level, col));
-        if h.draws && in_window(at.chunk.0, far.min[l], w) {
-            far.urgent_columns.insert((at.level, col));
+        // The column's tops or its absent mark may change if it lies inside the live window.
+        if in_window(at.chunk.0, far.min[l], w) {
+            far.dirty_columns.insert((at.level, col));
+            if h.draws {
+                far.urgent_columns.insert((at.level, col));
+            }
         }
         self.draw_uniform_beside(far, at);
     }
@@ -194,32 +225,40 @@ impl GpuWorld {
         };
         profiling::scope!("mirror sync: far field");
         let from = (self.clock.read)(SyncPoint::Start);
-        self.scroll(&mut far, world);
-        // The free entries' time is no part of the far field's budget.
-        let before = (self.clock.read)(SyncPoint::Start);
-        self.place_arrived(&mut far, world);
-        let from = from + (self.clock.read)(SyncPoint::Start).saturating_sub(before);
+        self.scroll(&mut far, world, from);
+        self.place_arrived(&mut far, world, from);
         self.upload_queue(&mut far, world, enc, st, from);
         self.flush_far(&mut far, from);
         self.far = Some(far);
     }
 
-    /// Moves each level's window to the focus's clip chunk of that level.
-    fn scroll(&mut self, far: &mut FarState, world: &World) {
+    /// Moves each level's window to the focus's clip chunk of that level, coarsest level first,
+    /// slicing multi-level shifts inside `sync_budget_time` (ADR-0143).
+    fn scroll(&mut self, far: &mut FarState, world: &World, from: std::time::Duration) {
         profiling::scope!("mirror sync: far scroll");
         let w = clip_edge(&self.cfg);
         let focus = self.window.focus.0;
-        for k in 1..=far.levels {
+        far.scroll_deferred = false;
+        let mut scrolled_any = false;
+        for k in (1..=far.levels).rev() {
             let l = usize::from(k) - 1;
             let n = 1i32 << k;
             let min = focus.map(|c| c.div_euclid(n) - self.cfg.clip_window);
             if far.placed[l] && far.min[l] == min {
                 continue;
             }
+            if scrolled_any && self.far_wall_spent_half(from) {
+                far.scroll_deferred = true;
+                break;
+            }
+            scrolled_any = true;
             let (old, was) = (far.min[l], far.placed[l]);
             far.min[l] = min;
             far.placed[l] = true;
-            far.marks_stale[l] = true;
+            far.mark_level_stale(l);
+            if k == far.levels {
+                far.absent_stale = true;
+            }
             far.stats.moves[l] += u64::from(was);
             let leaving: Vec<ClipCoord> = if was {
                 let old_box = ChunkExtent::new(old, old.map(|v| v + w));
@@ -261,21 +300,53 @@ impl GpuWorld {
                     .any(|at| at.level == k && !in_window(at.chunk.0, min, w)),
                 "slab eviction left out-of-window level-{k} clip chunks in far.held"
             );
-            let order_at = far.order_at;
-            far.pending.retain(|&at| {
-                let keep = at.level != k || in_window(at.chunk.0, min, w);
-                if !keep && let Some(o) = order_at {
-                    far.order.remove(&(order_key(at, o), at));
+            let pending_cols = &mut far.pending_cols[l];
+            far.pending[l].retain(|&at| {
+                let keep = in_window(at.chunk.0, min, w);
+                if !keep {
+                    let col = [at.chunk.0[0], at.chunk.0[1]];
+                    if let std::collections::hash_map::Entry::Occupied(mut e) =
+                        pending_cols.entry(col)
+                    {
+                        if *e.get() <= 1 {
+                            e.remove();
+                        } else {
+                            *e.get_mut() -= 1;
+                        }
+                    }
                 }
                 keep
             });
-            far.prepared
-                .retain(|at, _| at.level != k || in_window(at.chunk.0, min, w));
+            if !far.prepared[l].is_empty() {
+                far.prepared[l].retain(|at, _| in_window(at.chunk.0, min, w));
+            }
             self.sun_terms().place(k, [min[0], min[1]]);
             far.column_cache.place(k, [min[0], min[1]]);
-            for y in min[1]..min[1] + w {
-                for x in min[0]..min[0] + w {
-                    if !(was && in_window([x, y, old[2]], old, w)) {
+            // Dirty only the newly entering 2D column slab instead of scanning all W^2 columns.
+            if was {
+                let (x0, x1) = (min[0], min[0] + w);
+                let (y0, y1) = (min[1], min[1] + w);
+                let (ox0, ox1) = (old[0], old[0] + w);
+                let (oy0, oy1) = (old[1], old[1] + w);
+                for y in y0..y1 {
+                    if y >= oy0 && y < oy1 {
+                        let lo = ox0.clamp(x0, x1);
+                        let hi = ox1.clamp(x0, x1);
+                        for x in x0..lo {
+                            far.dirty_columns.insert((k, [x, y]));
+                        }
+                        for x in hi..x1 {
+                            far.dirty_columns.insert((k, [x, y]));
+                        }
+                    } else {
+                        for x in x0..x1 {
+                            far.dirty_columns.insert((k, [x, y]));
+                        }
+                    }
+                }
+            } else {
+                for y in min[1]..min[1] + w {
+                    for x in min[0]..min[0] + w {
                         far.dirty_columns.insert((k, [x, y]));
                     }
                 }
@@ -286,8 +357,8 @@ impl GpuWorld {
         }
     }
 
-    /// Uploads the queued clip chunks in [`OrderKey`]'s order until the sync's byte budget is
-    /// spent or the records or the quad pool are full.
+    /// Uploads the queued clip chunks in coarse ring-bucketed [`OrderKey`] order until the
+    /// sync's byte or time budget is spent or the records or the quad pool are full (ADR-0143).
     fn upload_queue(
         &mut self,
         far: &mut FarState,
@@ -296,52 +367,98 @@ impl GpuWorld {
         st: &mut SyncStats,
         from: std::time::Duration,
     ) {
-        if far.pending.is_empty() {
+        if far.pending_len() == 0 {
+            return;
+        }
+        if self.far_wall_spent(from) {
+            far.stats.stopped[0] += 1;
+            far.flushed_uploaded_this_sync = false;
             return;
         }
         profiling::scope!("mirror sync: far upload");
-        let at_now: OrderAt = (
+        let pending_lens = [
+            far.pending[0].len(),
+            far.pending[1].len(),
+            far.pending[2].len(),
+        ];
+        far.order.sync_params(
             self.window.focus.0,
             far.switch.map(f32::to_bits),
             far.view,
             far.levels,
+            pending_lens,
         );
-        if far.order_at != Some(at_now) {
-            profiling::scope!("mirror sync: far upload: order");
-            far.order_at = Some(at_now);
-            far.order = far
-                .pending
-                .iter()
-                .map(|&at| (order_key(at, at_now), at))
-                .collect();
-        }
         let budget = self.cfg.sync_budget_bytes;
+        let w = clip_edge(&self.cfg);
+        let mut uploaded_any = false;
+        let mut flushed_in_upload = false;
         loop {
             if st.bytes >= budget {
                 far.stats.stopped[1] += 1;
                 break;
             }
-            let Some(&(_, at)) = far.order.iter().find(|(_, at)| !far.held_back.contains(at))
-            else {
+            if uploaded_any && self.far_wall_spent(from) {
+                far.stats.stopped[0] += u64::from(far.pending_len() > 0);
+                break;
+            }
+            let at = {
+                profiling::scope!("mirror sync: far upload: order");
+                let time_budget = self.cfg.sync_budget_time;
+                let clock = &mut self.clock;
+                far.order
+                    .pop_next(far.levels, &far.pending, &far.held_back, || {
+                        time_budget.is_some_and(|b| {
+                            (clock.read)(SyncPoint::Start).saturating_sub(from) >= b
+                        })
+                    })
+            };
+            let Some(at) = at else {
+                if far.pending_len() > far.held_back.len() && self.far_wall_spent(from) {
+                    far.stats.stopped[0] += 1;
+                }
                 break;
             };
+            if self.far_wall_spent(from) {
+                far.order.push(at);
+                far.stats.stopped[0] += 1;
+                break;
+            }
             let up = {
                 profiling::scope!("mirror sync: far upload: writes");
                 self.upload_clip(far, world, at, enc, st)
             };
             match up {
-                Ok(()) => far.unpend(at),
+                Ok(()) => {
+                    far.unpend(at);
+                    uploaded_any = true;
+                    // Flush this drawn chunk's column inside `sync_budget_time` so column
+                    // texture uploads never pile up past the frame's time budget (ADR-0143).
+                    if !far.uploaded_columns.is_empty() {
+                        let mut cols: Vec<(u8, [i32; 2])> = far.uploaded_columns.drain().collect();
+                        cols.sort_unstable();
+                        for (k, col) in cols {
+                            far.urgent_columns.remove(&(k, col));
+                            far.dirty_columns.remove(&(k, col));
+                            if self.flush_column(far, k, col, w) {
+                                flushed_in_upload = true;
+                            }
+                        }
+                    }
+                }
                 Err(r) => {
                     far.stats.deferred_syncs += 1;
                     far.stats.refused[r as usize] += 1;
+                    // Put the refused chunk back for the next sync without re-scanning pending.
+                    far.order.push(at);
                     break;
                 }
             }
             if self.far_time_spent(from) {
-                far.stats.stopped[0] += u64::from(!far.pending.is_empty());
+                far.stats.stopped[0] += u64::from(far.pending_len() > 0);
                 break;
             }
         }
+        far.flushed_uploaded_this_sync = flushed_in_upload;
     }
 
     /// Uploads clip chunk `at` (again, when held): its entry, its record and slots for
@@ -366,10 +483,10 @@ impl GpuWorld {
         };
         self.mats.sync_flags(&world.materials());
         let prepared = match &*chunk {
-            ClipChunk::Cells(_) => match far.prepared.get(&at) {
+            ClipChunk::Cells(_) => match far.prepared[l].get(&at) {
                 Some(m) if m.flags_key == self.mats.key => Some(std::sync::Arc::clone(m)),
                 Some(_) => {
-                    far.prepared.remove(&at);
+                    far.prepared[l].remove(&at);
                     None
                 }
                 None => None,
@@ -417,13 +534,13 @@ impl GpuWorld {
                 self.free_clip_record(entry);
                 return Err(Refusal::Quads);
             }
-            far.urgent_columns
+            far.uploaded_columns
                 .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
         }
         let quad_bytes = quads.len() as u64 * QUAD_BYTES;
         let prep_entry = match quads_holder {
             ClipQuads::Prepared(m) => {
-                far.prepared.remove(&at);
+                far.prepared[l].remove(&at);
                 far.stats.worker_meshes += 1;
                 let has_liquid = m.has_liquid;
                 let sheet = match std::sync::Arc::try_unwrap(m) {
@@ -546,13 +663,35 @@ impl GpuWorld {
         })
     }
 
+    /// Wall-clock time check (`SyncPoint::Start`) for far-field bookkeeping (`scroll`,
+    /// `restale_marks`, `order` classification, freed `urgent_columns`) so real runs obey
+    /// `sync_budget_time` without advancing synthetic `SyncPoint::Uploaded` stepping clocks.
+    pub(super) fn far_wall_spent(&mut self, from: std::time::Duration) -> bool {
+        self.cfg.sync_budget_time.is_some_and(|budget| {
+            (self.clock.read)(SyncPoint::Start).saturating_sub(from) >= budget
+        })
+    }
+
+    /// Half-budget wall-clock check (`SyncPoint::Start`) used between clip levels in `scroll`
+    /// so multi-level shifts leave room for `place_arrived`, `upload_queue` and `flush_far`
+    /// inside `sync_budget_time` (ADR-0143).
+    pub(super) fn far_wall_spent_half(&mut self, from: std::time::Duration) -> bool {
+        self.cfg.sync_budget_time.is_some_and(|budget| {
+            (self.clock.read)(SyncPoint::Start).saturating_sub(from) >= budget / 2
+        })
+    }
+
     /// Gives or takes the draw of each uniform solid clip chunk beside `at`, whose table
     /// entry just changed: six fixed quads while one of its neighbours is `Cells` or uniform
     /// air ([`uniform_drawn`]), none otherwise. No mesh call; a full pool leaves it undrawn
     /// until a neighbour changes again.
     fn draw_uniform_beside(&self, far: &mut FarState, at: ClipCoord) {
         let w = clip_edge(&self.cfg);
+        let min = far.min[usize::from(at.level) - 1];
         for n in beside(at) {
+            if !in_window(n.chunk.0, min, w) {
+                continue;
+            }
             let Some(h) = far.held.get(&n).copied() else {
                 continue;
             };

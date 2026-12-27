@@ -242,7 +242,7 @@ pub fn column_tiles(gpu: &GpuWorld) -> [i32; 2] {
 
 /// Images waiting for their chunks' uploads.
 pub fn held_images(gpu: &GpuWorld) -> usize {
-    gpu.images.held.len()
+    gpu.images.held.values().filter(|h| h.is_live()).count()
 }
 
 /// Render-thread brick liquid scans performed by `upload_record` over the mirror's life

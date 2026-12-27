@@ -6,8 +6,8 @@
 //! the upload's words by construction.
 
 use super::*;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// A brick's bin in [`SlotImage::bins`] when it takes no slot (a uniform brick).
 pub(super) const NO_BIN: u8 = u8::MAX;
@@ -399,12 +399,71 @@ impl Packing {
 /// at ADR-0056's average of 50 KB, or 127 at the worst.
 pub(crate) const DEFAULT_IMAGE_CAP_BYTES: usize = 64 << 20;
 
-/// What the hook's images share: the flags they are packed under, the switch, the cap and the
-/// counters.
+/// Bit mask for a signed 21-bit chunk coordinate component (`[-1_048_576, 1_048_575]`).
+const FOCUS_COORD_MASK: u64 = (1u64 << 21) - 1;
+const FOCUS_COORD_MIN: i32 = -(1 << 20);
+const FOCUS_COORD_MAX: i32 = (1 << 20) - 1;
+const FOCUS_VALID_BIT: u64 = 1u64 << 63;
+
+fn pack_focus(c: ChunkCoord) -> u64 {
+    let [x, y, z] = c.0;
+    if !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&x)
+        || !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&y)
+        || !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&z)
+    {
+        return 0;
+    }
+    let ux = (i64::from(x) as u64) & FOCUS_COORD_MASK;
+    let uy = (i64::from(y) as u64) & FOCUS_COORD_MASK;
+    let uz = (i64::from(z) as u64) & FOCUS_COORD_MASK;
+    FOCUS_VALID_BIT | ux | (uy << 21) | (uz << 42)
+}
+
+fn unpack_focus(raw: u64) -> ChunkCoord {
+    if raw & FOCUS_VALID_BIT == 0 {
+        return ChunkCoord([0; 3]);
+    }
+    let sign_extend = |bits: u64| ((bits as i32) << 11) >> 11;
+    ChunkCoord([
+        sign_extend(raw & FOCUS_COORD_MASK),
+        sign_extend((raw >> 21) & FOCUS_COORD_MASK),
+        sign_extend((raw >> 42) & FOCUS_COORD_MASK),
+    ])
+}
+
+/// Lock-free sizing metadata cached on [`HeldImage`] so `select` reads image need in `O(1)`.
+#[derive(Clone, Copy)]
+pub(super) struct ImageMeta {
+    pub(super) key: u64,
+    pub(super) new: [u64; BIN_COUNT],
+    pub(super) bytes: u64,
+}
+
+struct PoolEntry {
+    image: SlotImage,
+    bytes: usize,
+    generation: u64,
+    live: Arc<AtomicBool>,
+}
+
+/// Distance-evicting bounded pool of worker-packed [`SlotImage`]s (ADR-0143): holds at most
+/// `cap` bytes of live images and evicts the farthest entries (`d2_far > d2_new`) whenever a
+/// nearer chunk arrives at a full pool.
+#[derive(Default)]
+struct ImagePool {
+    next_gen: u64,
+    entries: HashMap<ChunkCoord, PoolEntry>,
+    held_bytes: usize,
+}
+
+/// What the hook's images share: the flags they are packed under, the switch, the cap, the
+/// distance-evicting [`ImagePool`], the live camera focus and the counters.
 struct HookShared {
     flags: MaterialFlags,
     workers: AtomicBool,
     cap: usize,
+    focus: AtomicU64,
+    pool: Mutex<ImagePool>,
     held: AtomicUsize,
     peak: AtomicUsize,
     made: AtomicU64,
@@ -412,11 +471,25 @@ struct HookShared {
     ns: AtomicU64,
 }
 
-/// The stream workers' half of [`Packing::Workers`] (ADR-0056), a part of
+impl HookShared {
+    fn set_focus(&self, focus: ChunkCoord) {
+        self.focus.store(pack_focus(focus), Ordering::Relaxed);
+    }
+
+    fn focus(&self) -> ChunkCoord {
+        unpack_focus(self.focus.load(Ordering::Relaxed))
+    }
+
+    fn lock_pool(&self) -> std::sync::MutexGuard<'_, ImagePool> {
+        self.pool.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// The stream workers' half of [`Packing::Workers`] (ADR-0056, ADR-0143), a part of
 /// [`crate::bake::ChunkWork`]: under `Workers` it makes each full chunk's `SlotImage` under the
-/// flags of the table it was made with, while the bytes of the images alive (made and not yet
-/// dropped by the mirror) stay within its cap; under `Inline` it makes none. Clones share the
-/// switch, the cap and the counters.
+/// flags of the table it was made with inside a distance-evicting pool capped at `cap` bytes
+/// (evicting farthest entries when a nearer chunk arrives); under `Inline` it makes none. Clones
+/// share the switch, the pool, the focus and the counters.
 #[derive(Clone)]
 pub struct ImageHook(Arc<HookShared>);
 
@@ -453,12 +526,20 @@ impl ImageHook {
             flags,
             workers: AtomicBool::new(packing == Packing::Workers),
             cap,
+            focus: AtomicU64::new(pack_focus(ChunkCoord([0; 3]))),
+            pool: Mutex::new(ImagePool::default()),
             held: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             made: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             ns: AtomicU64::new(0),
         }))
+    }
+
+    /// Updates the camera focus chunk used for farthest-chunk eviction when the pool is full
+    /// (ADR-0143). [`GpuWorld::set_focus`] keeps registered hooks updated automatically.
+    pub fn set_focus(&self, focus: ChunkCoord) {
+        self.0.set_focus(focus);
     }
 
     /// Switches the hook from the next chunk on; under `Inline` the mirror drops the images
@@ -490,8 +571,9 @@ impl ImageHook {
         }
     }
 
-    /// `chunk`'s image at `coord`, or `None` under `Inline` or when it would take the bytes
-    /// alive past the cap (counted refused). The time is taken here, on the worker.
+    /// `chunk`'s image at `coord`, or `None` under `Inline` or when it cannot fit under `cap`
+    /// even after evicting strictly farther entries (`d2_far > d2_new`, ADR-0143). The time is
+    /// taken here, on the worker.
     pub(crate) fn make(
         &self,
         coord: ChunkCoord,
@@ -501,58 +583,197 @@ impl ImageHook {
         if !s.workers.load(Ordering::Relaxed) {
             return None;
         }
-        if s.held.load(Ordering::Relaxed) >= s.cap {
+        if s.cap == 0 {
             s.refused.fetch_add(1, Ordering::Relaxed);
             return None;
+        }
+        // Fast pre-check when the pool is already full: avoid packing a chunk that has no
+        // strictly farther resident image to evict.
+        if s.held.load(Ordering::Relaxed) >= s.cap {
+            let focus = s.focus();
+            let d2_new = coord.distance2(focus);
+            let pool = s.lock_pool();
+            if pool.held_bytes >= s.cap
+                && !pool.entries.contains_key(&coord)
+                && !pool.entries.keys().any(|c| c.distance2(focus) > d2_new)
+            {
+                drop(pool);
+                s.refused.fetch_add(1, Ordering::Relaxed);
+                return None;
+            }
         }
         let t = stopwatch();
         let image = SlotImage::of(coord, chunk, &s.flags);
         let ns = stopwatch().duration_since(t).as_nanos() as u64;
         let bytes = image.held_bytes();
-        let before = s.held.fetch_add(bytes, Ordering::Relaxed);
-        if before + bytes > s.cap {
-            s.held.fetch_sub(bytes, Ordering::Relaxed);
+        if bytes > s.cap {
             s.refused.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        s.peak.fetch_max(before + bytes, Ordering::Relaxed);
-        s.made.fetch_add(1, Ordering::Relaxed);
-        s.ns.fetch_add(ns, Ordering::Relaxed);
-        Some(HeldImage {
-            image,
-            cap: HeldCap {
-                bytes,
+        let meta = ImageMeta {
+            key: image.key,
+            new: image.new,
+            bytes: image.bytes,
+        };
+        let mut dropped = Vec::new();
+        let handle = {
+            let focus = s.focus();
+            let d2_new = coord.distance2(focus);
+            let mut pool = s.lock_pool();
+            let existing_bytes = pool.entries.get(&coord).map_or(0, |e| e.bytes);
+            let projected = pool.held_bytes - existing_bytes + bytes;
+            if projected > s.cap {
+                let need = projected - s.cap;
+                let mut candidates = Vec::new();
+                let mut evictable = 0usize;
+                for (&c, e) in &pool.entries {
+                    if c == coord {
+                        continue;
+                    }
+                    let d2 = c.distance2(focus);
+                    if d2 > d2_new {
+                        candidates.push((d2, c));
+                        evictable += e.bytes;
+                    }
+                }
+                if evictable < need {
+                    drop(pool);
+                    drop(image);
+                    s.refused.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+                candidates.sort_unstable_by(|a, b| b.cmp(a));
+                let mut freed = 0usize;
+                for (_, far_c) in candidates {
+                    if freed >= need {
+                        break;
+                    }
+                    if let Some(old) = pool.entries.remove(&far_c) {
+                        old.live.store(false, Ordering::Relaxed);
+                        pool.held_bytes -= old.bytes;
+                        freed += old.bytes;
+                        dropped.push(old.image);
+                    }
+                }
+            }
+            if let Some(old) = pool.entries.remove(&coord) {
+                old.live.store(false, Ordering::Relaxed);
+                pool.held_bytes -= old.bytes;
+                dropped.push(old.image);
+            }
+            pool.next_gen += 1;
+            let generation = pool.next_gen;
+            let live = Arc::new(AtomicBool::new(true));
+            pool.entries.insert(
+                coord,
+                PoolEntry {
+                    image,
+                    bytes,
+                    generation,
+                    live: live.clone(),
+                },
+            );
+            pool.held_bytes += bytes;
+            let now_held = pool.held_bytes;
+            s.held.store(now_held, Ordering::Relaxed);
+            s.peak.fetch_max(now_held, Ordering::Relaxed);
+            s.made.fetch_add(1, Ordering::Relaxed);
+            s.ns.fetch_add(ns, Ordering::Relaxed);
+            HeldImage {
+                coord,
+                generation,
+                meta,
+                live,
                 hook: self.0.clone(),
-            },
-        })
+            }
+        };
+        drop(dropped);
+        Some(handle)
     }
 }
 
-/// Cap-accounting guard for a live [`HeldImage`]: releases `bytes` from its hook on drop,
-/// letting the [`SlotImage`] buffers move to a background dropper without delaying the cap.
-struct HeldCap {
-    bytes: usize,
-    hook: Arc<HookShared>,
-}
-
-impl Drop for HeldCap {
-    fn drop(&mut self) {
-        self.hook.held.fetch_sub(self.bytes, Ordering::Relaxed);
-    }
-}
-
-/// A slot image alive: its bytes count against its hook's cap until it is dropped or sent to
-/// the background dropper ([`Images::defer_drop`]).
+/// Handle to a [`SlotImage`] held inside its hook's distance-evicting [`ImagePool`] (ADR-0143).
+/// Dropping or taking the handle releases its entry's bytes immediately; if a nearer chunk
+/// already evicted the entry from the pool, [`HeldImage::is_live`] is false and drop is `O(1)`.
 pub(crate) struct HeldImage {
-    pub(super) image: SlotImage,
-    cap: HeldCap,
+    coord: ChunkCoord,
+    generation: u64,
+    pub(super) meta: ImageMeta,
+    live: Arc<AtomicBool>,
+    hook: Arc<HookShared>,
 }
 
 impl HeldImage {
     /// Whether the hook that made it still packs on the workers: the mirror uses no image of
     /// a hook switched to [`Packing::Inline`].
     fn wanted(&self) -> bool {
-        self.cap.hook.workers.load(Ordering::Relaxed)
+        self.hook.workers.load(Ordering::Relaxed)
+    }
+
+    /// Whether this image is still resident in its [`ImagePool`] (not yet evicted or taken).
+    pub(super) fn is_live(&self) -> bool {
+        self.live.load(Ordering::Relaxed)
+    }
+
+    /// Removes and returns the owned [`SlotImage`] from its [`ImagePool`], releasing its bytes
+    /// immediately; returns `None` if already evicted or taken.
+    pub(super) fn take(&mut self) -> Option<SlotImage> {
+        if !self.live.load(Ordering::Relaxed) {
+            return None;
+        }
+        let mut pool = self.hook.lock_pool();
+        let matches = pool
+            .entries
+            .get(&self.coord)
+            .is_some_and(|e| e.generation == self.generation);
+        if !matches {
+            self.live.store(false, Ordering::Relaxed);
+            return None;
+        }
+        let entry = pool.entries.remove(&self.coord)?;
+        entry.live.store(false, Ordering::Relaxed);
+        pool.held_bytes -= entry.bytes;
+        self.hook.held.store(pool.held_bytes, Ordering::Relaxed);
+        Some(entry.image)
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_image<R>(&self, f: impl FnOnce(Option<&SlotImage>) -> R) -> R {
+        if !self.live.load(Ordering::Relaxed) {
+            return f(None);
+        }
+        let pool = self.hook.lock_pool();
+        let img = pool
+            .entries
+            .get(&self.coord)
+            .filter(|e| e.generation == self.generation)
+            .map(|e| &e.image);
+        f(img)
+    }
+}
+
+impl Drop for HeldImage {
+    fn drop(&mut self) {
+        if !self.live.load(Ordering::Relaxed) {
+            return;
+        }
+        let evicted = {
+            let mut pool = self.hook.lock_pool();
+            let matches = pool
+                .entries
+                .get(&self.coord)
+                .is_some_and(|e| e.generation == self.generation);
+            if matches {
+                let entry = pool.entries.remove(&self.coord).expect("checked present");
+                entry.live.store(false, Ordering::Relaxed);
+                pool.held_bytes -= entry.bytes;
+                self.hook.held.store(pool.held_bytes, Ordering::Relaxed);
+                Some(entry.image)
+            } else {
+                None
+            }
+        };
+        drop(evicted);
     }
 }
 
@@ -562,7 +783,8 @@ impl HeldImage {
 pub(super) struct Images {
     pub(super) held: HashMap<ChunkCoord, HeldImage>,
     /// Distinct hooks whose images live in `held` (usually one), checked in O(1) by
-    /// `prune_images` to skip full-map scans when no hook switched to `Inline`.
+    /// `prune_images` to skip full-map scans when no hook switched to `Inline` and updated by
+    /// `set_focus` so worker eviction always tracks the live camera.
     hooks: Vec<Arc<HookShared>>,
     /// Set whenever `take_images` adds an entry or the window moves; cleared after `prune_images`.
     pub(super) needs_prune: bool,
@@ -576,11 +798,23 @@ pub(super) struct Images {
 }
 
 impl Images {
+    /// Propagates the live camera focus chunk to every registered [`ImageHook`] (ADR-0143).
+    pub(super) fn set_focus(&self, focus: ChunkCoord) {
+        for h in &self.hooks {
+            h.set_focus(focus);
+        }
+    }
+
     /// Releases `h`'s hook cap immediately and queues its heap buffers for batched background
     /// drop ([`Images::flush_drops`]).
-    pub(super) fn defer_drop(&mut self, h: HeldImage) {
-        let HeldImage { image, cap } = h;
-        drop(cap);
+    pub(super) fn defer_drop(&mut self, mut h: HeldImage) {
+        if let Some(image) = h.take() {
+            self.pending_drops.push(image);
+        }
+    }
+
+    /// Queues an already-taken [`SlotImage`] for batched background drop.
+    pub(super) fn defer_drop_slot(&mut self, image: SlotImage) {
         self.pending_drops.push(image);
     }
 
@@ -627,20 +861,27 @@ impl GpuWorld {
                     .images
                     .hooks
                     .iter()
-                    .any(|h| Arc::ptr_eq(h, &image.cap.hook))
+                    .any(|h| Arc::ptr_eq(h, &image.hook))
                 {
-                    self.images.hooks.push(image.cap.hook.clone());
+                    image.hook.set_focus(self.window.focus);
+                    self.images.hooks.push(image.hook.clone());
+                }
+                if !image.is_live() {
+                    continue;
                 }
                 if !self.window.initialized || !self.in_window(*c) {
                     self.images.needs_prune = true;
                 }
-                self.images.held.insert(*c, image);
+                if let Some(old) = self.images.held.insert(*c, image) {
+                    self.images.defer_drop(old);
+                }
             }
         }
     }
 
-    /// Drops the images of chunks outside the window, which no upload takes, and those of a
-    /// hook switched to [`Packing::Inline`] ([`ImageHook::set_packing`]).
+    /// Drops the images of chunks outside the window, which no upload takes, those evicted by
+    /// the distance-evicting [`ImagePool`], and those of a hook switched to [`Packing::Inline`]
+    /// ([`ImageHook::set_packing`]).
     pub(super) fn prune_images(&mut self) {
         if self.images.held.is_empty() {
             self.images.needs_prune = false;
@@ -658,7 +899,7 @@ impl GpuWorld {
         let w = self.window();
         let mut drop_keys = Vec::new();
         for (&c, h) in &self.images.held {
-            if !(w.contains(c) && h.wanted()) {
+            if !(h.is_live() && w.contains(c) && h.wanted()) {
                 drop_keys.push(c);
             }
         }
@@ -667,25 +908,23 @@ impl GpuWorld {
                 self.images.defer_drop(h);
             }
         }
-        if self.images.held.is_empty() {
-            self.images.hooks.clear();
-        }
         self.images.flush_drops();
     }
 
     /// Selection's size of a new full record of `coord` from its held image, read with no
-    /// lock: its new slots per bin and slot bytes, when the image was packed under the
-    /// mirror's flags. Whether the chunk was edited since is the
-    /// backstop's check ([`GpuWorld::usable_image`]), which then sizes it inline.
+    /// lock: its new slots per bin and slot bytes, when the image is live and packed under the
+    /// mirror's flags. Whether the chunk was edited since is the backstop's check
+    /// ([`GpuWorld::usable_image`]), which then sizes it inline.
     pub(super) fn image_need(&self, coord: ChunkCoord) -> Option<([u64; BIN_COUNT], u64)> {
         let h = self.images.held.get(&coord)?;
-        (h.image.key == self.mats.key).then_some((h.image.new, h.image.bytes))
+        (h.is_live() && h.meta.key == self.mats.key).then_some((h.meta.new, h.meta.bytes))
     }
 
     /// Whether `coord`'s held image may stand in for a new full record of `chunk` (ADR-0056,
     /// Plan 0107's four conditions; the caller checked that no full record of the chunk exists,
-    /// and holds its read lock): packed under the mirror's flags, and the chunk never edited. A refused image is dropped and counted by its reason; a usable
-    /// one stays held until [`GpuWorld::take_image`], so a deferred chunk keeps it.
+    /// and holds its read lock): live in its pool, packed under the mirror's flags, and the
+    /// chunk never edited. A refused image is dropped and counted by its reason; a usable one
+    /// stays held until [`GpuWorld::take_image`], so a deferred chunk keeps it.
     pub(super) fn usable_image(
         &mut self,
         coord: ChunkCoord,
@@ -695,7 +934,11 @@ impl GpuWorld {
         let Some(h) = self.images.held.get(&coord) else {
             return false;
         };
-        let refused = if h.image.key != self.mats.key {
+        if !h.is_live() {
+            self.images.held.remove(&coord);
+            return false;
+        }
+        let refused = if h.meta.key != self.mats.key {
             &mut st.images_other_flags
         } else if chunk.is_edited() {
             &mut st.images_edited
@@ -714,10 +957,11 @@ impl GpuWorld {
         &mut self,
         coord: ChunkCoord,
         st: &mut SyncStats,
-    ) -> Option<HeldImage> {
-        let h = self.images.held.remove(&coord)?;
+    ) -> Option<SlotImage> {
+        let mut h = self.images.held.remove(&coord)?;
+        let img = h.take()?;
         st.images_used += 1;
-        Some(h)
+        Some(img)
     }
 
     /// Writes every brick of a new full record from `img` into `self.recs.entries` starting at

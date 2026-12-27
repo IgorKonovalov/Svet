@@ -270,7 +270,7 @@ fn the_hook_makes_no_image_past_the_cap() {
 
     let hook = ImageHook::new(&table, Packing::Workers, one);
     let first = hook.make(a, &chunks[0]).expect("the first image fits");
-    assert_eq!(first.image, SlotImage::of(a, &chunks[0], &flags));
+    first.with_image(|img| assert_eq!(img, Some(&SlotImage::of(a, &chunks[0], &flags))));
     let s = hook.stats();
     assert_eq!((s.made, s.refused, s.held_bytes), (1, 0, one as u64));
     assert!(
@@ -334,7 +334,7 @@ fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch
     let made = image_of(work.prepare(c, &chunk)).expect("the default packs on the workers");
     let mut flags = MaterialFlags::new();
     flags.read(&table);
-    assert_eq!(made.image, SlotImage::of(c, &chunk, &flags));
+    made.with_image(|img| assert_eq!(img, Some(&SlotImage::of(c, &chunk, &flags))));
     assert!(made.wanted(), "made under Workers");
 
     let switch = work.images().clone();
@@ -428,4 +428,94 @@ fn an_image_carries_the_column_sheet_of_its_bricks() {
         let want = sheet_by_voxels(&chunk, |m| m != AIR && !table.is_translucent(m));
         assert_eq!(image.sheet.map(|s| s.to_vec()), want, "chunk {c}");
     }
+}
+
+/// Plan 0204 Phase 2 (ADR-0143): inserting `32` near-camera (`d2 <= 4`) images into a full
+/// `ImagePool` evicts the `32` farthest entries with `0` near-camera refusals and keeps
+/// `held_bytes <= cap` and `peak_bytes <= cap` at every step.
+#[test]
+fn full_image_pool_evicts_32_farthest_entries_for_near_camera_chunks() {
+    let table = table();
+    let mut z = 0x0204_0002_u64;
+    let mut next = |n: u64| {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        svet_world::hash::mix64(z) % n
+    };
+    let mut template = Chunk::uniform(AIR);
+    for slot in 0..CHUNK_BRICKS {
+        template.set_brick(slot, brick(&mut next));
+    }
+    let mut flags = MaterialFlags::new();
+    flags.read(&table);
+    let one = SlotImage::of(ChunkCoord([0, 0, 0]), &template, &flags).held_bytes();
+    const POOL_SLOTS: usize = 64;
+    let cap = POOL_SLOTS * one;
+
+    let hook = ImageHook::new(&table, Packing::Workers, cap);
+    hook.set_focus(ChunkCoord([0, 0, 0]));
+
+    // Fill the pool completely with 64 distant chunks at strictly increasing distances
+    // (`x = 5..69`, `d2` in `25..=4624`).
+    let mut distant: Vec<(ChunkCoord, HeldImage)> = Vec::with_capacity(POOL_SLOTS);
+    for i in 0..POOL_SLOTS {
+        let coord = ChunkCoord([5 + i as i32, 0, 0]);
+        let h = hook
+            .make(coord, &template)
+            .expect("distant image fits before cap");
+        distant.push((coord, h));
+    }
+    let st_full = hook.stats();
+    assert_eq!(st_full.held_bytes, cap as u64);
+    assert_eq!(st_full.refused, 0);
+
+    // An even farther chunk (`x = 100`, `d2 = 10_000`) is refused without evicting anything.
+    assert!(hook.make(ChunkCoord([100, 0, 0]), &template).is_none());
+    let refused_before_near = hook.stats().refused;
+    assert_eq!(refused_before_near, 1);
+
+    // Collect 32 near-camera coords with `d2 <= 4`.
+    let mut near_coords = Vec::new();
+    for x in -2..=2 {
+        for y in -2..=2 {
+            for z in -2..=2 {
+                if x * x + y * y + z * z <= 4 && near_coords.len() < 32 {
+                    near_coords.push(ChunkCoord([x, y, z]));
+                }
+            }
+        }
+    }
+    assert_eq!(near_coords.len(), 32);
+
+    let mut near_held = Vec::with_capacity(32);
+    for coord in near_coords {
+        let h = hook
+            .make(coord, &template)
+            .unwrap_or_else(|| panic!("near-camera chunk {coord:?} must evict farthest"));
+        let st = hook.stats();
+        assert!(
+            st.held_bytes <= cap as u64 && st.peak_bytes <= cap as u64,
+            "pool exceeded cap: {st:?} > {cap}"
+        );
+        near_held.push(h);
+    }
+    assert_eq!(
+        hook.stats().refused,
+        refused_before_near,
+        "0 near-camera refusals"
+    );
+    // Closer 32 distant entries (`x = 5..37`) remain live; farthest 32 (`x = 37..69`) evicted.
+    for (i, (coord, h)) in distant.iter().enumerate() {
+        if i < 32 {
+            assert!(h.is_live(), "closer distant entry {i} ({coord:?}) kept");
+        } else {
+            assert!(
+                !h.is_live(),
+                "farthest distant entry {i} ({coord:?}) evicted"
+            );
+        }
+    }
+    assert!(near_held.iter().all(HeldImage::is_live));
+    drop(near_held);
+    drop(distant);
+    assert_eq!(hook.stats().held_bytes, 0);
 }

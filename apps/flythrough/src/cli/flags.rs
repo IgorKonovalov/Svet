@@ -411,8 +411,8 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             "move along the heading at V voxels a second",
             |p: &mut Parsing, v| {
                 p.args.glide = Some(v.parse_if(
-                    |g: &f32| (0.0..=1000.0).contains(g),
-                    "0 to 1000 voxels a second",
+                    |g: &f32| (0.0..=2000.0).contains(g),
+                    "0 to 2000 voxels a second",
                 )?);
                 Ok(())
             },

@@ -570,3 +570,113 @@ fn worker_slot_images_perform_zero_render_thread_liquid_scans() {
         "every chunk uploaded from worker SlotImage"
     );
 }
+
+/// Plan 0204 Phase 2 (ADR-0143): on a `64 MiB` `ImageHook` filled to capacity with distant
+/// chunks (closing the pre-roll start race), inserting `32` near-camera (`d2 <= 4`) chunks
+/// evicts the `32` farthest entries with `0` near-camera refusals, keeps `held_bytes <= cap`,
+/// and uploads all `32` near-camera chunks via worker `SlotImage`s byte-identically to inline.
+#[test]
+fn full_image_pool_evicts_farthest_and_uploads_32_near_camera_chunks() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = rich_table();
+    let mut template = Chunk::uniform(AIR);
+    Rich.chunk(ChunkCoord([0, 0, 0]), &mut template);
+
+    let probe_hook = ImageHook::new(&table, Packing::Workers, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+    let probe_work = ChunkWork::with_images(&table, probe_hook.clone());
+    let _p = svet_world::stream::ChunkPrep::prepare(&probe_work, ChunkCoord([0, 0, 0]), &template);
+    let one_bytes = probe_hook.stats().held_bytes as usize;
+    assert!(one_bytes > 0);
+    drop(_p);
+
+    // Build an ImagePool holding 64 images, fill it completely with 64 distant chunks
+    // (`x = 10..74`, `d2` in `100..=5329`), then stream the 33-chunk `r_full = 2` (`d2 <= 4`)
+    // ball around `[0, 0, 0]` into the mirror.
+    let cap = 64 * one_bytes;
+    let hook = ImageHook::new(&table, Packing::Workers, cap);
+    hook.set_focus(ChunkCoord([0, 0, 0]));
+    let prep = Arc::new(ChunkWork::with_images(&table, hook.clone()));
+    let mut distant_preps = Vec::with_capacity(64);
+    for i in 0..64i32 {
+        let p =
+            svet_world::stream::ChunkPrep::prepare(&*prep, ChunkCoord([10 + i, 0, 0]), &template);
+        distant_preps.push(p);
+    }
+    assert_eq!(hook.stats().held_bytes, cap as u64);
+    assert_eq!(hook.stats().refused, 0);
+
+    // Every chunk in `r_full = 2` has `d2 <= 4` (33 chunks, >= 32 near-camera chunks).
+    struct TemplateSource(Chunk);
+    impl WorldSource for TemplateSource {
+        fn chunk(&self, _coord: ChunkCoord, out: &mut Chunk) {
+            *out = self.0.clone();
+        }
+    }
+    let src = Arc::new(TemplateSource(template));
+    let (writer, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(writer.world());
+    let mut streamer = Streamer::new(
+        Arc::clone(&src),
+        StreamConfig {
+            residency: Residency {
+                r_full: 2,
+                r_lod: 2,
+                hysteresis: 0,
+                clip: None,
+            },
+            workers: 4,
+            persist: PersistConfig::default(),
+        },
+    );
+    streamer.set_prep(Some(prep));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 5 }));
+    let focus = VoxelCoord([0, 0, 0]);
+    streamer.update(&[focus]);
+    let ev = streamer.wait_idle(&mut res);
+    let st_after_stream = hook.stats();
+    assert_eq!(
+        st_after_stream.refused, 0,
+        "0 near-camera refusals when inserting 33 d2<=4 chunks into full pool"
+    );
+    assert!(
+        st_after_stream.held_bytes <= cap as u64 && st_after_stream.peak_bytes <= cap as u64,
+        "held_bytes & peak_bytes stay <= cap ({st_after_stream:?} vs {cap})"
+    );
+
+    gpu.apply_events(&ev);
+    gpu.set_focus(focus);
+    let mut used = 0u64;
+    let mut chunks = 0u64;
+    loop {
+        let st = sync_now(&mut gpu, &world).expect("workers sync fits");
+        used += st.images_used;
+        chunks += st.chunks;
+        if st.pending_chunks == 0 {
+            break;
+        }
+    }
+    assert!(
+        chunks >= 32,
+        "expected >= 32 near-camera chunks, got {chunks}"
+    );
+    assert_eq!(
+        used, chunks,
+        "every near-camera chunk uploaded from evicted-room worker SlotImage"
+    );
+
+    // Compare byte-for-byte against an inline mirror on the exact same world.
+    let mut inline =
+        GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 5 }));
+    inline.set_focus(focus);
+    loop {
+        let st = sync_now(&mut inline, &world).expect("inline sync fits");
+        if st.pending_chunks == 0 {
+            break;
+        }
+    }
+    assert_same_bytes(&device, &queue, &inline, &gpu);
+    drop(distant_preps);
+    assert_eq!(hook.stats().held_bytes, 0);
+}

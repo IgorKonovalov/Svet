@@ -125,7 +125,7 @@ pub struct ChunkFaces {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `O(1)` ring-bucketed `select`, pace-matched eviction and bitset `PoolAlloc` | dev | done |
-| 2: Stale worker cancellation, evicting `64 MiB` `ImagePool` and budgeted `far` / `time` updates | dev | not started |
+| 2: Stale worker cancellation, evicting `64 MiB` `ImagePool` and budgeted `far` / `time` updates | dev | done |
 | 3: Preemptible `64`-slot `JobLoop`, `O(log F)` `bake::Store` and `<= 4.0 GB` active-ring `BakeQueue` | dev | not started |
 | 4: Tip RTX 3080 turbo-flight, `--time`-scrub and `r_full = 32` RSS readings plus lavapipe gate | dev | not started |
 | 5: Owner Linux turbo-flight and live sunset-scrub review window | human | not started |
@@ -135,7 +135,10 @@ pub struct ChunkFaces {
 - **Phase 1 deviations (same named crate `svet-render`, zero bar/API loosening):**
   - Split `PendingSet`, `RingPending` and `RingCursor` into `crates/svet-render/src/gpu_world/pending.rs` so `window.rs` stays under `check-file-size.mjs`'s 1,200-line cap (`1,025` lines).
   - Updated `crates/svet-render/src/gpu_world/stage.rs` with zero-copy deferred `stage_run` coalescing into `Stage::Copy` (and `stage_shard_end` avoiding per-brick modulo) plus `crates/svet-render/src/gpu_world/readings.rs` (`free_pages()` bitset iterator, `debug::liquid_brick_scans`, `debug::liquid_near_chunks` test counters).
-  - Flagged for Phase 4 `tip` / architect review: `crates/svet-render/tests/gpu_mirror_two_views.rs:178` asserts `seen[k].entering > 0` on a `SIDE = 5` follow window that encloses `r_lod = 2, h = 0` residency; under ADR-0143 (`O(1)` no-op when mirror window encloses streamed residency), `entering_looked_up == 0`. Left untouched in Phase 1 (outside `Files touched`).
+- **Phase 2 deviations (same named crates `svet-world`, `svet-render`, `flythrough`, zero bar/API loosening):**
+  - Split coarse level/distance ring-bucketed far upload scheduler (`FarOrder`, with deferred `sweeps_clip` caster evaluation once in-frustum/margin buckets drain) into `crates/svet-render/src/gpu_world/far/order.rs` and updated `far/{free,readings}.rs` + `gpu_world/{mod,window,readings}.rs` to wire `ImageHook::set_focus` and per-level `prepared`/`pending` maps.
+  - Resolved the Phase 1 flagged `crates/svet-render/tests/gpu_mirror_two_views.rs` assertion per architect decision: `SIDE = 5` enclosing `r_lod = 2, h = 0` now asserts `entering == 0` (ADR-0143 `O(1)` fast path) alongside a new companion narrow-window (`SIDE = 3`) test asserting `entering > 0`.
+  - Kept `crates/svet-runtime/src/streaming.rs::key_light_sweep` exact (preserving its pinned unit tests) and added the 1-chunk (`CHUNK_EDGE`) sweep-reach hysteresis directly in `StreamView::turned` (`crates/svet-world/src/stream/clip.rs`).
 
 ### Close triggers
 

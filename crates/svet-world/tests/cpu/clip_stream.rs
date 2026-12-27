@@ -1243,3 +1243,55 @@ fn after_a_2km_jump_in_frustum_surface_full_chunks_drain_ahead_of_behind_and_dee
         );
     }
 }
+
+/// Plan 0204 Phase 2 (ADR-0143): `Streamer::turn_view` publishes `ViewEpoch` in `O(1)` without
+/// locking or sorting queues on the render thread; sub-chunk sweep reach jitter (`< 64` voxels)
+/// does not bump the epoch; workers observe the advanced epoch and lazily re-bucket on the
+/// worker thread so fill order still matches the turned view exactly.
+#[test]
+fn turn_view_publishes_view_epoch_in_o1_and_workers_rebucket_lazily() {
+    let at = [224, 224, 224];
+    let a = view(40.0, -10.0, 50.0);
+    let b = view(65.0, -10.0, 50.0);
+    let (source, mut s) = order_streamer(9);
+    let (_, mut res) = resident(World::new(&test_table()));
+
+    s.set_view(Some(a));
+    s.update(&[VoxelCoord(at)]);
+    let (pub0, q0) = s.view_epochs_for_test();
+    assert_eq!(pub0, q0, "refocus syncs queue epoch");
+
+    // Sub-chunk reach jitter on a sweep (< 64 voxels) must not bump view_epoch.
+    let s1 = a.with_sweep(toward(200.0, 30.0), 32);
+    let s2 = a.with_sweep(toward(200.0, 30.0), 48);
+    s.set_view(Some(s1));
+    s.update(&[VoxelCoord(at)]);
+    let (pub_s1, q_s1) = s.view_epochs_for_test();
+    assert_eq!(pub_s1, pub0 + 1, "setting sweep bumps view_epoch");
+    assert_eq!(q_s1, q0, "turn_view does not sort queue on render thread");
+    s.set_view(Some(s2));
+    s.update(&[VoxelCoord(at)]);
+    assert_eq!(
+        s.view_epochs_for_test().0,
+        pub_s1,
+        "sub-chunk sweep reach jitter (< 64 voxels) keeps view_epoch unchanged"
+    );
+
+    // Turning past 8 degrees bumps view_epoch in O(1) while leaving q.view_epoch untouched
+    // until workers run.
+    s.set_view(Some(b));
+    s.update(&[VoxelCoord(at)]);
+    let (pub1, q1) = s.view_epochs_for_test();
+    assert_eq!(pub1, pub_s1 + 1, "turn_view bumps published view_epoch");
+    assert_eq!(
+        q1, q0,
+        "render thread did not lock/re-sort worker queues during turn_view"
+    );
+
+    // Releasing workers lazily re-buckets on the worker thread and executes in view `b`'s order.
+    assert_eq!(s.wait_idle(&mut res).view, Some(b));
+    let (pub2, q2) = s.view_epochs_for_test();
+    assert_eq!(q2, pub2, "worker adopted published view_epoch");
+    let calls = source.calls.lock().unwrap().clone();
+    assert_fill_order(&calls, at, Some(b), None, "worker lazily re-bucketed for b");
+}

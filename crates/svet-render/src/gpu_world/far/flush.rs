@@ -69,31 +69,87 @@ fn write_level_material_tile(
 }
 
 impl GpuWorld {
+    /// Whether coarsest clip chunk `at` meets the far-limit ball around focus `f`.
+    fn clip_in_far_ball(at: ClipCoord, f: [f64; 3], r2: f64) -> bool {
+        let span = at.span() as f64;
+        let lo = at.min_voxel();
+        let d2: f64 = (0..3)
+            .map(|a| {
+                let l = lo[a] as f64;
+                (l - f[a]).max(f[a] - (l + span)).max(0.0).powi(2)
+            })
+            .sum();
+        d2 < r2
+    }
+
     /// [`GpuWorld::far_absent`] read from `far`'s table: an absent entry of the coarsest level
     /// whose clip chunk meets the ball of the far limit about the focus chunk's centre, the
     /// limit widened by half a chunk's diagonal (the eye lies anywhere in the focus chunk).
-    pub(super) fn coarsest_absent(&self, far: &FarState) -> bool {
+    /// Uses an `O(1)` witness fast path and an `O(dirty)` non-absent fast path before scanning
+    /// only the intersection of the coarsest window with the far-limit bounding box (ADR-0143).
+    pub(super) fn refresh_coarsest_absent(&self, far: &mut FarState) {
+        let focus = self.window.focus.0;
         let w = clip_edge(&self.cfg);
         let k = far.levels;
-        let min = far.min[usize::from(k) - 1];
-        let f = self.window.focus.0.map(|c| f64::from(c) * 64.0 + 32.0);
+        let l = usize::from(k) - 1;
+        let min = far.min[l];
+        let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
         let r = f64::from(far.switch[3]) + 32.0 * 3f64.sqrt();
-        let span = (64i64 << k) as f64;
-        (0..w * w * w).any(|i| {
-            let c = [min[0] + i % w, min[1] + i / w % w, min[2] + i / (w * w)];
-            let at = ClipCoord::new(k, c);
-            if far.table[slot_of(at, w) as usize] != ABSENT {
-                return false;
+        let r2 = r * r;
+        let stale = far.absent_stale || far.absent_focus != focus;
+        if far.absent
+            && let Some(wit) = far.absent_witness
+            && wit.level == k
+            && in_window(wit.chunk.0, min, w)
+            && far.table[slot_of(wit, w) as usize] == ABSENT
+            && Self::clip_in_far_ball(wit, f, r2)
+        {
+            far.absent_focus = focus;
+            far.absent_stale = false;
+            return;
+        }
+        if !stale && !far.absent {
+            let cube = (w * w * w) as u32;
+            let lo_slot = (u32::from(k) - 1) * cube;
+            let hi_slot = lo_slot + cube;
+            let any_newly_absent = far
+                .table_dirty
+                .iter()
+                .any(|&s| s >= lo_slot && s < hi_slot && far.table[s as usize] == ABSENT);
+            if !any_newly_absent {
+                return;
             }
-            let lo = at.min_voxel();
-            let d2: f64 = (0..3)
-                .map(|a| {
-                    let l = lo[a] as f64;
-                    (l - f[a]).max(f[a] - (l + span)).max(0.0).powi(2)
-                })
-                .sum();
-            d2 < r * r
-        })
+        }
+        far.absent_focus = focus;
+        far.absent_stale = false;
+        let span = (64i64 << k) as f64;
+        let mut lo_c = min;
+        let mut hi_c = min.map(|v| v + w);
+        if r.is_finite() && r < 1.0e12 {
+            for a in 0..3 {
+                let b0 = ((f[a] - r) / span).floor() as i32;
+                let b1 = ((f[a] + r) / span).ceil() as i32 + 1;
+                lo_c[a] = lo_c[a].max(b0);
+                hi_c[a] = hi_c[a].min(b1);
+            }
+        }
+        for z in lo_c[2]..hi_c[2] {
+            for y in lo_c[1]..hi_c[1] {
+                for x in lo_c[0]..hi_c[0] {
+                    let at = ClipCoord::new(k, [x, y, z]);
+                    if far.table[slot_of(at, w) as usize] != ABSENT {
+                        continue;
+                    }
+                    if Self::clip_in_far_ball(at, f, r2) {
+                        far.absent = true;
+                        far.absent_witness = Some(at);
+                        return;
+                    }
+                }
+            }
+        }
+        far.absent = false;
+        far.absent_witness = None;
     }
 
     /// The marked level tiles as the GPU holds them after the last flush
@@ -130,9 +186,11 @@ impl GpuWorld {
     /// urgent column flushed.
     pub(super) fn flush_far(&mut self, far: &mut FarState, from: std::time::Duration) {
         profiling::scope!("mirror sync: far flush");
-        if far.absent_stale || !far.table_dirty.is_empty() {
-            far.absent = self.coarsest_absent(far);
-            far.absent_stale = false;
+        if far.absent_stale
+            || far.absent_focus != self.window.focus.0
+            || !far.table_dirty.is_empty()
+        {
+            self.refresh_coarsest_absent(far);
         }
         if !far.table_dirty.is_empty() {
             profiling::scope!("mirror sync: far table");
@@ -157,19 +215,37 @@ impl GpuWorld {
         }
         profiling::scope!("mirror sync: far columns");
         let w = clip_edge(&self.cfg);
-        self.restale_marks(far);
-        let mut flushed_any = false;
-        let mut urgent: Vec<(u8, [i32; 2])> = far.urgent_columns.drain().collect();
-        urgent.sort_unstable();
-        for (k, col) in urgent {
+        self.restale_marks(far, from);
+        let mut flushed_any = std::mem::take(&mut far.flushed_uploaded_this_sync);
+        let mut uploaded: Vec<(u8, [i32; 2])> = far.uploaded_columns.drain().collect();
+        uploaded.sort_unstable();
+        for (k, col) in uploaded {
+            far.urgent_columns.remove(&(k, col));
             far.dirty_columns.remove(&(k, col));
             if self.flush_column(far, k, col, w) {
                 flushed_any = true;
             }
         }
-        if !flushed_any || !self.far_time_spent(from) {
+        if !flushed_any || !self.far_wall_spent(from) {
+            while let Some((k, col)) = far.urgent_columns.pop_last() {
+                far.dirty_columns.remove(&(k, col));
+                if !self.flush_column(far, k, col, w) {
+                    continue;
+                }
+                flushed_any = true;
+                if self.far_wall_spent(from) {
+                    break;
+                }
+            }
+        }
+        if (!flushed_any && !self.far_wall_spent(from)) || !self.far_time_spent(from) {
+            let mut skipped = 0usize;
             while let Some((k, col)) = far.dirty_columns.pop_first() {
                 if !self.flush_column(far, k, col, w) {
+                    skipped += 1;
+                    if skipped.is_multiple_of(8) && self.far_wall_spent(from) {
+                        break;
+                    }
                     continue;
                 }
                 if self.far_time_spent(from) {
@@ -185,7 +261,13 @@ impl GpuWorld {
     /// what is already in the wrapped slot (Plan 0161 Phase 3), updates its absent mark, and
     /// notifies `SunTerms` / clears its level store texels only when the slot column, texels or
     /// mark changed. Returns whether any GPU texture write ran (tile upload or store clear).
-    fn flush_column(&mut self, far: &mut FarState, k: u8, col: [i32; 2], w: i32) -> bool {
+    pub(super) fn flush_column(
+        &mut self,
+        far: &mut FarState,
+        k: u8,
+        col: [i32; 2],
+        w: i32,
+    ) -> bool {
         let l = usize::from(k) - 1;
         let min = far.min[l];
         if k > far.levels || !in_window([col[0], col[1], min[2]], min, w) {
@@ -246,33 +328,69 @@ impl GpuWorld {
     /// marked tile for the next coarser level (`key_horizon.wgsl`'s `level_box`).
     fn column_marked(&self, far: &FarState, k: u8, col: [i32; 2]) -> bool {
         let w = clip_edge(&self.cfg);
-        let min = far.min[usize::from(k) - 1];
-        (min[2]..min[2] + w).any(|z| {
-            let at = ClipCoord::new(k, [col[0], col[1], z]);
-            far.table[slot_of(at, w) as usize] == ABSENT
-                && (far.in_ball(at) || far.pending.contains(&at))
-        })
-    }
-
-    /// Dirties each column of a level whose marks went stale ([`FarState::marks_stale`])
-    /// whose mark now reads otherwise than the GPU holds it, so the flush writes it with its
-    /// tile.
-    fn restale_marks(&self, far: &mut FarState) {
-        let w = clip_edge(&self.cfg);
-        for k in 1..=far.levels {
-            let l = usize::from(k) - 1;
-            if !std::mem::take(&mut far.marks_stale[l]) || !far.placed[l] {
-                continue;
-            }
-            let min = far.min[l];
-            for y in min[1]..min[1] + w {
-                for x in min[0]..min[0] + w {
-                    let m = u32::from(self.column_marked(far, k, [x, y]));
-                    if far.marks[mark_slot(k, [x, y], w) as usize] != m {
-                        far.dirty_columns.insert((k, [x, y]));
+        let l = usize::from(k) - 1;
+        let min = far.min[l];
+        if let Some(r) = far.ball {
+            let dx = i64::from(col[0] - (min[0] + far.radius));
+            let dy = i64::from(col[1] - (min[1] + far.radius));
+            let rem = i64::from(r) * i64::from(r) - dx * dx - dy * dy;
+            if rem >= 0 {
+                let hz = (rem as u64).isqrt() as i32;
+                let cz = min[2] + far.radius;
+                let z0 = (cz - hz).max(min[2]);
+                let z1 = (cz + hz).min(min[2] + w - 1);
+                for z in z0..=z1 {
+                    let at = ClipCoord::new(k, [col[0], col[1], z]);
+                    if far.table[slot_of(at, w) as usize] == ABSENT {
+                        return true;
                     }
                 }
             }
+        }
+        if far.pending_cols[l].get(&col).copied().unwrap_or(0) > 0 {
+            for z in min[2]..min[2] + w {
+                let at = ClipCoord::new(k, [col[0], col[1], z]);
+                if far.table[slot_of(at, w) as usize] == ABSENT && far.pending[l].contains(&at) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Dirties each column of a level whose marks went stale ([`FarState::marks_stale`])
+    /// whose mark now reads otherwise than the GPU holds it, sliced across syncs via
+    /// [`FarState::marks_cursor`] inside `sync_budget_time` (ADR-0143).
+    fn restale_marks(&mut self, far: &mut FarState, from: std::time::Duration) {
+        if self.far_wall_spent(from) {
+            return;
+        }
+        const RESTALE_BATCH: usize = 32;
+        let w = clip_edge(&self.cfg);
+        let total = (w * w) as usize;
+        let mut checked = 0usize;
+        for k in (1..=far.levels).rev() {
+            let l = usize::from(k) - 1;
+            if !far.marks_stale[l] || !far.placed[l] {
+                continue;
+            }
+            let min = far.min[l];
+            let mut idx = far.marks_cursor[l];
+            while idx < total {
+                let col = [min[0] + (idx as i32 % w), min[1] + (idx as i32 / w)];
+                let m = u32::from(self.column_marked(far, k, col));
+                if far.marks[mark_slot(k, col, w) as usize] != m {
+                    far.dirty_columns.insert((k, col));
+                }
+                idx += 1;
+                checked += 1;
+                if checked.is_multiple_of(RESTALE_BATCH) && self.far_wall_spent(from) {
+                    far.marks_cursor[l] = idx;
+                    return;
+                }
+            }
+            far.marks_stale[l] = false;
+            far.marks_cursor[l] = 0;
         }
     }
 

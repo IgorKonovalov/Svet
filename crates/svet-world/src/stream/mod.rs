@@ -82,6 +82,7 @@ use crate::store::{World, read};
 use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
+use types::SharedFocus;
 pub use workers::{ChunkPrep, Prepared};
 use workers::{
     DemoteJob, Done, LodChunk, OverlayJob, Queue, Shared, SpillJob, chunk_is_non_uniform, lock,
@@ -142,6 +143,8 @@ struct Absorbed {
     requeue: Vec<ChunkCoord>,
     /// Finished coarse calls, in arrival order; `None` an `Unsupported` answer.
     clips: Vec<(ClipCoord, Option<ClipChunk>, Option<Prepared>)>,
+    /// Popped clip jobs skipped as stale via [`SharedFocus`].
+    clip_skipped: Vec<ClipCoord>,
     /// Finished overlay builds, in arrival order.
     overlays: Vec<(ChunkCoord, u64, Arc<ChunkMips>)>,
     /// Generated chunks of the LOD-only loads inserted, for the keep.
@@ -162,6 +165,8 @@ impl Streamer {
             prep: RwLock::new(None),
             clip_rule: cfg.residency.clip.unwrap_or_default().rule,
             keep_cap: DEFAULT_KEEP_CAP_BYTES.into(),
+            focus: SharedFocus::new(),
+            pending_view: Mutex::new(None),
         });
         let water_tint: crate::store::WaterTintFn = {
             let source = Arc::clone(&source);
@@ -250,6 +255,7 @@ impl Streamer {
         r.r_full = r_full;
         r.r_lod = r_lod;
         self.plan.set_residency(*r);
+        self.publish_shared_focus();
         self.rebuild_queue();
     }
 
@@ -296,6 +302,43 @@ impl Streamer {
         self.clip.as_ref().map_or((0, 0), |c| c.oracle_checks)
     }
 
+    /// Test support: publishes `focus` directly into atomic [`SharedFocus`] without draining
+    /// already-queued jobs, so tests verify worker-side stale-job skipping directly (ADR-0143).
+    #[cfg(any(test, feature = "stream-oracle"))]
+    #[doc(hidden)]
+    pub fn advance_shared_focus_for_test(&self, focus: VoxelCoord) {
+        let clip_r2 = self
+            .clip
+            .as_ref()
+            .filter(|c| !c.unsupported)
+            .map(ClipPlan::keep_r2);
+        self.shared
+            .focus
+            .publish(&[focus.chunk()], self.plan.residency.keep_lod2(), clip_r2);
+    }
+
+    /// Test support: `(published_view_epoch, queue_view_epoch)` for asserting that
+    /// `Streamer::turn_view` publishes in `O(1)` without sorting queues on the render thread.
+    #[cfg(any(test, feature = "stream-oracle"))]
+    #[doc(hidden)]
+    pub fn view_epochs_for_test(&self) -> (u64, u64) {
+        (
+            self.shared.focus.view_epoch(),
+            lock(&self.shared.queue).view_epoch,
+        )
+    }
+
+    fn publish_shared_focus(&self) {
+        let clip_r2 = self
+            .clip
+            .as_ref()
+            .filter(|c| !c.unsupported)
+            .map(ClipPlan::keep_r2);
+        self.shared
+            .focus
+            .publish(&self.plan.focus, self.plan.residency.keep_lod2(), clip_r2);
+    }
+
     /// What the last [`Streamer::update`] did.
     pub fn last_update(&self) -> UpdateCounts {
         self.last_update
@@ -311,6 +354,7 @@ impl Streamer {
         if refocus == Refocus::Same {
             return self.turn_view();
         }
+        self.publish_shared_focus();
         self.plan.view = self.wanted_view;
         let mut q = lock(&self.shared.queue);
         q.coalesce_jobs();
@@ -338,6 +382,7 @@ impl Streamer {
                 &mut q.clip,
             );
         }
+        q.view_epoch = self.shared.focus.view_epoch();
         drop(q);
         self.shared.wake.notify_all();
     }
@@ -372,6 +417,7 @@ impl Streamer {
         q.coalesce_jobs();
         self.plan.rebuild_jobs(&mut q.jobs);
         q.index_unboosted();
+        q.view_epoch = self.shared.focus.view_epoch();
         drop(q);
         self.shared.wake.notify_all();
     }
@@ -539,7 +585,12 @@ impl Streamer {
         };
         let mut absorbed = self.absorb_done(world, done, &mut ev);
         let changed = self.commit_overlays(std::mem::take(&mut absorbed.overlays));
-        let inserted = self.commit_clips(world, std::mem::take(&mut absorbed.clips), &mut ev);
+        let inserted = self.commit_clips(
+            world,
+            std::mem::take(&mut absorbed.clips),
+            std::mem::take(&mut absorbed.clip_skipped),
+            &mut ev,
+        );
         self.patch_clips(world, &changed, &inserted, &mut ev);
         let (evict, demoting, placed) =
             self.commit_residency(world, absorbed.inserts, absorbed.outside);
@@ -563,6 +614,7 @@ impl Streamer {
         let mut outside = Vec::new();
         let mut requeue = Vec::new();
         let mut clips = Vec::new();
+        let mut clip_skipped = Vec::new();
         let mut overlays = Vec::new();
         let mut kept = Vec::new();
         for d in done {
@@ -682,6 +734,14 @@ impl Streamer {
                     prepared,
                 } => clips.push((at, chunk, prepared)),
                 Done::Overlay { coord, seq, mips } => overlays.push((coord, seq, mips)),
+                Done::Skipped { coord } => {
+                    self.plan.in_flight.remove(&coord);
+                    self.plan.wanted_since.remove(&coord);
+                    if !self.shared.focus.is_stale_near(coord) {
+                        requeue.push(coord);
+                    }
+                }
+                Done::ClipSkipped { at } => clip_skipped.push(at),
                 Done::Panicked(e) => std::panic::resume_unwind(e),
             }
         }
@@ -690,6 +750,7 @@ impl Streamer {
             outside,
             requeue,
             clips,
+            clip_skipped,
             overlays,
             kept,
         }
@@ -704,6 +765,7 @@ impl Streamer {
         &mut self,
         world: &World,
         clips: Vec<(ClipCoord, Option<ClipChunk>, Option<Prepared>)>,
+        clip_skipped: Vec<ClipCoord>,
         ev: &mut StreamEvents,
     ) -> HashSet<ClipCoord> {
         let oracle = oracle(&self.plan);
@@ -713,6 +775,9 @@ impl Streamer {
         };
         if plan.unsupported {
             return inserted;
+        }
+        for at in clip_skipped {
+            plan.skipped(at);
         }
         if plan.sweep_due() {
             for at in plan.sweep(oracle) {

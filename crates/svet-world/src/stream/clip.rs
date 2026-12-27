@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::residency::{ShellKey, shell_offsets};
-use super::workers::lock;
+use super::workers::{ViewSnapshot, lock};
 use super::{Streamer, unit_step};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::{CHUNK_EDGE, ChunkCoord};
@@ -108,7 +108,9 @@ impl StreamView {
         let swept = match (self.sweep, to.sweep) {
             (None, None) => false,
             (Some((a, ra)), Some((b, rb))) => {
-                dot(a, b) < step || u64::from(ra.abs_diff(rb)) * 8 > u64::from(ra.max(rb))
+                let dr = ra.abs_diff(rb);
+                dot(a, b) < step
+                    || (dr >= CHUNK_EDGE as u32 && u64::from(dr) * 8 > u64::from(ra.max(rb)))
             }
             _ => true,
         };
@@ -552,59 +554,27 @@ impl ClipPlan {
 
     /// The queue key of `at` for the focus full chunks `focus` and the live `r_full`.
     fn key(&self, at: ClipCoord, focus: &[ChunkCoord], r_full: i32) -> ClipKey {
-        let k = i64::from(at.level);
-        let under = if at.level == 1 {
-            r_full
-        } else {
-            self.cfg.r_clip
-        };
-        let switch = ((i64::from(under) - 2).max(0) * i64::from(CHUNK_EDGE)) << (k - 1);
-        let lo = at.min_voxel();
-        let span = at.span();
-        let mut best: Option<(i64, i64)> = None;
-        for f in focus {
-            let p =
-                f.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE) + i64::from(CHUNK_EDGE) / 2);
-            let (mut d2, mut far2) = (0, 0);
-            for a in 0..3 {
-                let c = lo[a] + span / 2 - p[a];
-                d2 += c * c;
-                let (n, x) = (lo[a] - p[a], lo[a] + span - p[a]);
-                far2 += (n * n).max(x * x);
-            }
-            if best.is_none_or(|b| d2 < b.0) {
-                best = Some((d2, far2));
-            }
-        }
-        let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
-        let finer = self.levels.len() as u8 - at.level;
-        let (place, margin) = match self.view {
-            Some(v) => {
-                let in_frustum = focus.iter().any(|f| v.frustum_holds_clip(*f, at));
-                let in_cone = in_frustum || focus.iter().any(|f| v.holds_clip(*f, at));
-                if !in_cone {
-                    if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
-                        (PLACE_CASTER, false)
-                    } else {
-                        (PLACE_OUTSIDE, false)
-                    }
-                } else if finer == 0 {
-                    (PLACE_COARSEST, !in_frustum)
-                } else {
-                    (PLACE_FINER, !in_frustum)
-                }
-            }
-            None if finer == 0 => (PLACE_COARSEST, false),
-            None => (PLACE_FINER, false),
-        };
-        ClipKey {
-            place,
-            finer,
-            margin,
-            fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
-            d2,
+        key_of(
             at,
+            focus,
+            r_full,
+            self.levels.len() as u8,
+            self.cfg.r_clip,
+            self.view,
+        )
+    }
+
+    /// Clears in-flight bookkeeping for a clip job skipped by a worker via [`SharedFocus`].
+    pub(super) fn skipped(&mut self, at: ClipCoord) {
+        if let Some(l) = self.levels.get_mut(usize::from(at.level).saturating_sub(1)) {
+            l.in_flight.remove(&at.chunk);
+            l.wanted_since.remove(&at.chunk);
         }
+    }
+
+    /// The squared clip keep radius `(r_clip + h)^2`.
+    pub(super) fn keep_r2(&self) -> i64 {
+        self.keep2()
     }
 
     /// A finished coarse call for `at`: whether to insert it, with its latency in ticks. A clip
@@ -748,8 +718,9 @@ impl Streamer {
         self.plan.view
     }
 
-    /// An update whose focus chunks did not change: keys the near and clip queues again when
-    /// the view turned past the step.
+    /// An update whose focus chunks did not change: publishes the turned view and bumps
+    /// [`SharedFocus::view_epoch`] in `O(1)` without locking or sorting the worker queues on
+    /// the render thread (ADR-0143); workers lazily re-bucket when they next take a job.
     pub(super) fn turn_view(&mut self) {
         let turned = match (self.plan.view, self.wanted_view) {
             (Some(a), Some(b)) => a.turned(&b),
@@ -759,22 +730,88 @@ impl Streamer {
             return;
         }
         self.plan.view = self.wanted_view;
-        let mut q = lock(&self.shared.queue);
-        q.coalesce_jobs();
-        self.plan.rekey_jobs(&mut q.jobs);
-        q.index_unboosted();
-        if let Some(clip) = self.clip.as_mut()
-            && !clip.unsupported
-        {
-            clip.rekey(
-                &self.plan.focus,
-                self.plan.residency.r_full,
-                self.plan.view,
-                &mut q.clip,
-            );
-        }
-        drop(q);
+        let (clip_levels, clip_r_clip) = match self.clip.as_mut() {
+            Some(clip) => {
+                clip.view = self.wanted_view;
+                if clip.unsupported {
+                    (0, 0)
+                } else {
+                    (clip.levels.len() as u8, clip.cfg.r_clip)
+                }
+            }
+            None => (0, 0),
+        };
+        let snap = ViewSnapshot {
+            focus: self.plan.focus.clone(),
+            r_full: self.plan.residency.r_full,
+            view: self.plan.view,
+            clip_levels,
+            clip_r_clip,
+        };
+        *lock(&self.shared.pending_view) = Some(snap);
+        self.shared.focus.bump_view_epoch();
         self.shared.wake.notify_all();
+    }
+}
+
+/// Pure [`ClipKey`] computation shared by [`ClipPlan`] and off-thread worker view re-bucketing
+/// (ADR-0143).
+pub(super) fn key_of(
+    at: ClipCoord,
+    focus: &[ChunkCoord],
+    r_full: i32,
+    levels: u8,
+    r_clip: i32,
+    view: Option<StreamView>,
+) -> ClipKey {
+    let k = i64::from(at.level);
+    let under = if at.level == 1 { r_full } else { r_clip };
+    let switch = ((i64::from(under) - 2).max(0) * i64::from(CHUNK_EDGE)) << (k - 1);
+    let lo = at.min_voxel();
+    let span = at.span();
+    let mut best: Option<(i64, i64)> = None;
+    for f in focus {
+        let p =
+            f.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE) + i64::from(CHUNK_EDGE) / 2);
+        let (mut d2, mut far2) = (0, 0);
+        for a in 0..3 {
+            let c = lo[a] + span / 2 - p[a];
+            d2 += c * c;
+            let (n, x) = (lo[a] - p[a], lo[a] + span - p[a]);
+            far2 += (n * n).max(x * x);
+        }
+        if best.is_none_or(|b| d2 < b.0) {
+            best = Some((d2, far2));
+        }
+    }
+    let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
+    let finer = levels.saturating_sub(at.level);
+    let (place, margin) = match view {
+        Some(v) => {
+            let in_frustum = focus.iter().any(|f| v.frustum_holds_clip(*f, at));
+            let in_cone = in_frustum || focus.iter().any(|f| v.holds_clip(*f, at));
+            if !in_cone {
+                if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
+                    (PLACE_CASTER, false)
+                } else {
+                    (PLACE_OUTSIDE, false)
+                }
+            } else if finer == 0 {
+                (PLACE_COARSEST, !in_frustum)
+            } else {
+                (PLACE_FINER, !in_frustum)
+            }
+        }
+        None if finer == 0 => (PLACE_COARSEST, false),
+        None => (PLACE_FINER, false),
+    };
+    ClipKey {
+        place,
+        finer,
+        margin,
+        fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
+        d2,
+        at,
     }
 }
 

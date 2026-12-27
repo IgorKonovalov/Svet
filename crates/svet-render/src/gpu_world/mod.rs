@@ -657,6 +657,7 @@ impl GpuWorld {
         if next != self.window.focus {
             self.window.focus = next;
             self.window.rings.invalidate();
+            self.images.set_focus(next);
         }
     }
 

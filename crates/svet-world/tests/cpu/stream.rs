@@ -1226,3 +1226,145 @@ fn a_120_step_30_chunk_sweep_scales_evictions_with_zero_removals_lost() {
     );
     assert!(total_evicted > 120 * EVICT_PER_POLL);
 }
+
+/// Plan 0204 Phase 2 (ADR-0143): advancing atomic `SharedFocus` past `4,096` queued load jobs
+/// skips `100%` of popped out-of-ball unedited jobs (`0` `source.chunk` calls and `0`
+/// `ChunkPrep::prepare` calls) while dirty/edited chunks still persist through RAM/spill and
+/// restore bit-identically when the focus returns.
+#[test]
+fn shared_focus_skips_4096_popped_stale_jobs_and_persists_dirty_chunks() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::persist::{PersistConfig, SpillIo};
+    use svet_world::stream::{ChunkPrep, Prepared};
+
+    struct CountingSource {
+        calls: AtomicUsize,
+    }
+    impl WorldSource for CountingSource {
+        fn chunk(&self, _coord: ChunkCoord, out: &mut Chunk) {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            *out = Chunk::uniform(3);
+        }
+    }
+
+    struct CountingPrep {
+        calls: AtomicUsize,
+    }
+    impl ChunkPrep for CountingPrep {
+        fn prepare(&self, _coord: ChunkCoord, _chunk: &Chunk) -> Prepared {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            Prepared(Arc::new(()))
+        }
+    }
+
+    #[derive(Default)]
+    struct MemSpill(std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, Vec<u8>>>);
+    impl SpillIo for MemSpill {
+        fn write(
+            &self,
+            path: &std::path::Path,
+            bytes: &[u8],
+        ) -> Result<(), svet_world::persist::SpillError> {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(path.to_path_buf(), bytes.to_vec());
+            Ok(())
+        }
+        fn read(&self, path: &std::path::Path) -> Result<Vec<u8>, svet_world::persist::SpillError> {
+            self.0
+                .lock()
+                .unwrap()
+                .get(path)
+                .cloned()
+                .ok_or(svet_world::persist::SpillError::Io)
+        }
+        fn remove(&self, path: &std::path::Path) {
+            self.0.lock().unwrap().remove(path);
+        }
+    }
+
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let src = Arc::new(CountingSource {
+        calls: AtomicUsize::new(0),
+    });
+    let prep = Arc::new(CountingPrep {
+        calls: AtomicUsize::new(0),
+    });
+    let spill = Arc::new(MemSpill::default());
+    let mut cfg = config(0, 0, 0, 4);
+    cfg.persist = PersistConfig {
+        ram_cap_bytes: 0,
+        spill_dir: Some(std::path::PathBuf::from("mem-spill")),
+        world_key: 0x0204_0002,
+    };
+    let mut s = Streamer::new(Arc::clone(&src), cfg);
+    s.set_prep(Some(Arc::clone(&prep) as Arc<dyn ChunkPrep>));
+    s.set_spill_io(Arc::clone(&spill) as Arc<dyn SpillIo>);
+    s.set_lockstep(true);
+
+    // 1. Settle and edit chunk [0, 0, 0].
+    s.update(&[at_chunk([0, 0, 0])]);
+    s.wait_idle(&mut res);
+    writer
+        .apply(&EditOp::box_(
+            center_of_voxel([4, 4, 4]),
+            center_of_voxel([12, 12, 12]),
+            Mode::Carve,
+        ))
+        .expect("edit chunk [0, 0, 0]");
+    assert_eq!(world.material_at([8, 8, 8]), Some(AIR));
+
+    // 2. Move focus to [100, 0, 0] with r_full = 10 (`chunks_in_ball(10) = 4,169 > 4,096`),
+    // keeping workers paused under lockstep so all 4,169 jobs remain queued while we evict and
+    // spill the edited chunk [0, 0, 0].
+    s.set_radii(10, 10);
+    s.update(&[at_chunk([100, 0, 0])]);
+    let queued = s.stats().queued;
+    assert!(
+        queued > 4096,
+        "expected > 4,096 queued jobs at r_full = 10, got {queued}"
+    );
+    // Reset source & prep counters right before advancing SharedFocus past all 4,169 queued jobs.
+    src.calls.store(0, Ordering::Relaxed);
+    prep.calls.store(0, Ordering::Relaxed);
+    s.advance_shared_focus_for_test(at_chunk([500, 0, 0]));
+
+    // Release workers under lockstep: every single one of the 4,169 queued jobs is popped by
+    // workers and skipped before `source.chunk` / `ChunkPrep::prepare`, while the edited chunk
+    // [0, 0, 0] is still evicted and spilled to persistence.
+    let ev = s.wait_idle(&mut res);
+    assert!(ev.errors.is_empty(), "spill errors: {:?}", ev.errors);
+    assert_eq!(
+        src.calls.load(Ordering::Relaxed),
+        0,
+        "100% of {queued} popped out-of-ball unedited jobs must skip source.chunk"
+    );
+    assert_eq!(
+        prep.calls.load(Ordering::Relaxed),
+        0,
+        "100% of {queued} popped out-of-ball unedited jobs must skip ChunkPrep::prepare"
+    );
+    assert_eq!(
+        s.stats().spilled_chunks,
+        1,
+        "dirty edited chunk [0, 0, 0] must still spill to persistence"
+    );
+
+    // 3. Return focus to [0, 0, 0] at r_full = 0 and verify the edited chunk restores intact.
+    s.set_radii(0, 0);
+    s.update(&[at_chunk([0, 0, 0])]);
+    let ev_back = s.wait_idle(&mut res);
+    assert!(ev_back.errors.is_empty());
+    assert_eq!(
+        world.material_at([8, 8, 8]),
+        Some(AIR),
+        "edited voxel restored bit-identically from spill"
+    );
+    assert_eq!(
+        src.calls.load(Ordering::Relaxed),
+        0,
+        "restored from spill without regenerating from source"
+    );
+}

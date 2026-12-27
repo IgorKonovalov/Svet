@@ -266,16 +266,6 @@ impl ResidencyPlan {
         }
     }
 
-    /// Re-keys every queued job in `jobs` for the current focus, view and surface adjacency,
-    /// sorting descending so `pop` takes the highest-priority job.
-    pub(super) fn rekey_jobs(&self, jobs: &mut [Job]) {
-        for job in jobs.iter_mut() {
-            let c = job.key.coord;
-            job.key = self.key(c, job.key.tier, job.key.d2);
-        }
-        jobs.sort_unstable_by_key(|j| std::cmp::Reverse(j.key));
-    }
-
     /// Nearest focus chunk to `c`, or none with no focus.
     fn nearest_focus(&self, c: ChunkCoord) -> Option<ChunkCoord> {
         self.focus.iter().copied().min_by_key(|&f| c.distance2(f))
