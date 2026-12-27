@@ -1,4 +1,4 @@
-# ADR-0137: Off-grid body carving uses wire op 12 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files
+# ADR-0137: Off-grid body carving uses wire op 13 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files
 
 > **Status:** proposed
 > **Date:** 2026-12-25
@@ -16,7 +16,7 @@
 
 We extend `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` with four deterministic mechanisms:
 
-1. **Targeted body carving (`Op::CarveBody`, wire kind `12`) and WIT body raycast:** `Op::CarveBody { body_id, shape, ragged_seed }` transforms a world-space `EditShape` through the target body's inverse `Fixed3` + `Q30` pose into local body voxels, removes non-`INDESTRUCTIBLE` voxels (applying deterministic staggered boundary teeth when `ragged_seed != 0`), reports exact per-material `removed` counts, and splits disconnected 6-connected components into child bodies inheriting `v + w x r`. `Host` and `logic.wit` gain `raycast_body(origin, dir, max_dist)` returning the closest `BodyHit { body_id, t_fixed, local_voxel, normal, material }` so native and Wasm `Logic` compare world vs body hit distance cleanly.
+1. **Targeted body carving (`Op::CarveBody`, wire kind `13`) and WIT body raycast:** `Op::CarveBody { body_id, shape, ragged_seed }` transforms a world-space `Shape` through the target body's inverse `Fixed3` + `Q30` pose into local body voxels, removes non-`INDESTRUCTIBLE` voxels (applying deterministic staggered boundary teeth when `ragged_seed != 0`), reports exact per-material `removed` counts, and splits disconnected 6-connected components into child bodies inheriting `v + w x r`. `Host` and `logic.wit` gain `raycast_body(origin, dir, max_dist)` returning the closest `BodyHit { body_id, t_fixed, local_voxel, normal, material }` so native and Wasm `Logic` compare world vs body hit distance cleanly.
 2. **Crumb routing (`<= 4` solid voxels) and seeded impact-plane fracture:** During both `Op::CarveBody` component splitting and `Op::BodyStep` impact fracture (triggered when peak manifold `normal_impulse` exceeds `Material::strength` scaled by contact cross-section, bounded by a per-tick fracture cap), components with `> 4` solid voxels remain or spawn authoritative `RigidBody` instances, while components of `1..=4` voxels and fracture-seam voxels emit deterministic `RubbleBurst` records into a non-authoritative per-tick sink (`+0` wire bytes) for Tier 3 GPU micro-rubble ([ADR-0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)) alongside `ContactEvent` telemetry.
 3. **Host-chunk sidecar paging (`.vxp`) on `Tier::Full` transitions:** Whenever a `ChunkCoord` leaves `Tier::Full` (`evicted` or `demoted`), sleeping `Debris` hosted in that chunk queues immediate `Op::Settle` before brick removal, while sleeping `Prop`s page out of `BodyWorld` into a `svet-physics` paged-prop table backed by `svet_world::persist::SpillIo` (`props_{x}_{y}_{z}.vxp`, `MAGIC = b"VXEPROP\0"`, `world_key` + FNV-1a trailer, written regardless of `chunk.is_edited()`) and page back into `BodyWorld` when the chunk re-enters `Tier::Full`.
 
@@ -28,7 +28,7 @@ We extend `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` with f
 - Sidecar `.vxp` paging keeps `svet-world` free of `svet-physics` types, works on unedited procedural chunks, and prevents bodies from falling through `Full -> LodOnly` demoted floors.
 
 ### Negative
-- Adds one WIT host import (`raycast-body`, requiring guest `.wasm` rebuild via `scripts/build-guests.sh`), wire op kind `12`, and exhaustive fuel-accounting arms in `svet-script-wasm`.
+- Adds one WIT host import (`raycast-body`, requiring guest `.wasm` rebuild via `scripts/build-guests.sh`), wire op kind `13`, and exhaustive fuel-accounting arms in `svet-script-wasm`.
 - Local-space carving on large `64^3` compound `Prop`s rebuilds greedy per-brick `LocalBox` lists and `Tensor3` inertia on touched bricks (`~40–120 us` CPU per carved body).
 
 ## Alternatives considered

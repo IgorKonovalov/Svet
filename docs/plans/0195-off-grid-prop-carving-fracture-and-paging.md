@@ -8,17 +8,17 @@
 
 ## TL;DR
 
-Build Physics Slice 2a across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md)): carve off-grid `RigidBody` instances in local space via wire op `12` (`Op::CarveBody`) and a WIT `Host::raycast_body` query so native and Wasm digging chops fallen logs and masonry `Prop`s cleanly into child bodies, fracture over-stressed bodies on high-impulse collisions using `Material::strength` while routing `<= 4`-voxel crumbs and seam chips into non-authoritative `RubbleBurst` and `ContactEvent` sinks (`+0` wire bytes), and page sleeping `Prop`s to `.vxp` sidecar spill files whenever host chunks leave `Tier::Full` (`+0` knobs).
+Build Physics Slice 2a across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md)): carve off-grid `RigidBody` instances in local space via wire op `13` (`Op::CarveBody`) and a WIT `Host::raycast_body` query so native and Wasm digging chops fallen logs and masonry `Prop`s cleanly into child bodies, fracture over-stressed bodies on high-impulse collisions using `Material::strength` while routing `<= 4`-voxel crumbs and seam chips into non-authoritative `RubbleBurst` and `ContactEvent` sinks (`+0` wire bytes), and page sleeping `Prop`s to `.vxp` sidecar spill files whenever host chunks leave `Tier::Full` (`+0` knobs).
 
 ## Context & decision
 
-After [Plan 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and [Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md), off-grid `Prop`s and `Debris` collide and sleep at `O(active)` cost, yet player digging rays pass right through them, high-speed masonry drops bounce intact regardless of `Material::strength`, and chunk eviction or `Full -> LodOnly` demotion neither pages sleeping `Prop`s on unedited terrain nor settles evicted `Debris`. Per [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), we add `Op::CarveBody` (wire kind `12`), `Host::raycast_body` (`logic.wit`), deterministic seeded impact-plane fracture routing `<= 4`-voxel slivers to `RubbleBurst`s, and `SpillIo`-backed `.vxp` sidecar paging on `Tier::Full` transitions.
+After [Plan 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and [Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md), off-grid `Prop`s and `Debris` collide and sleep at `O(active)` cost, yet player digging rays pass right through them, high-speed masonry drops bounce intact regardless of `Material::strength`, and chunk eviction or `Full -> LodOnly` demotion neither pages sleeping `Prop`s on unedited terrain nor settles evicted `Debris`. Per [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), we add `Op::CarveBody` (wire kind `13`), `Host::raycast_body` (`logic.wit`), deterministic seeded impact-plane fracture routing `<= 4`-voxel slivers to `RubbleBurst`s, and `SpillIo`-backed `.vxp` sidecar paging on `Tier::Full` transitions.
 
 ```mermaid
 flowchart LR
   subgraph logic["flythrough-logic (native / Wasm)"]
     RAY["host.raycast vs host.raycast_body"]
-    OP["Op::CarveBody (kind 12)\n& Op::BodyStep (kind 9)"]
+    OP["Op::CarveBody (kind 13)\n& Op::BodyStep (kind 9)"]
   end
   subgraph physics["svet-physics (i64/i128 deterministic)"]
     CARVE["carve.rs: inverse pose carve,\n6-connected split, >4 vox children"]
@@ -35,9 +35,9 @@ flowchart LR
 
 ## Implementation phases
 
-### Phase 1: Walking skeleton — wire kind `12` `Op::CarveBody`, 6-connected body splitting and crumb routing
+### Phase 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing
 - **Owner skill:** dev
-- **What:** Add `Op::CarveBody { body_id, shape, ragged_seed }` (wire kind `12`, `CarveBodyResult`) in `svet-world`, implement inverse-pose local voxel carving, 6-connected component splitting (`> 4` voxels -> child bodies inheriting `v + w x r`; `1..=4` voxels -> `RubbleBurst` sink) in `crates/svet-physics/src/carve.rs`, and add `svet-script-wasm` `WorkRates` fuel arms.
+- **What:** Add `Op::CarveBody { body_id, shape, ragged_seed }` (wire kind `13`, `CarveBodyResult`) in `svet-world`, implement inverse-pose local voxel carving, 6-connected component splitting (`> 4` voxels -> child bodies inheriting `v + w x r`; `1..=4` voxels -> `RubbleBurst` sink) in `crates/svet-physics/src/carve.rs`, and add `svet-script-wasm` `WorkRates` fuel arms.
 - **Files touched:** `crates/svet-world/src/{dynamics,log,wire}.rs`, `crates/svet-world/tests/cpu/log.rs`, `crates/svet-physics/src/{lib,carve,dynamics,world}.rs`, `crates/svet-physics/tests/carve.rs`, `crates/svet-script-wasm/src/host.rs`, `scripts/surface/{svet-world,svet-physics}.txt`
 - **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`< 1,200` lines) exit `0`; wire round-trip tests (`< 1 s`) pin `Op::CarveBody` and `CarveBodyResult` bytes and reject unknown `BodyId` with `EditError::UnknownBody`; in `crates/svet-physics/tests/carve.rs` (`< 2 s`), carving the middle out of a `30 x 6 x 6` rotated (`35 deg` `Q30`) wooden `Prop` beam removes the exact world-space capsule voxels, preserves `INDESTRUCTIBLE` voxels, splits the two `> 4`-voxel ends into waking `Prop` bodies whose summed `(removed + child_a + child_b + burst_crumbs)` per-material counts equal the original beam `100 %`, routes a `3`-voxel corner chip strictly into `drain_rubble_bursts` (`+0` bodies spawned), and sets `sleep_dirty = true` while waking resting riders.
 
@@ -68,10 +68,10 @@ flowchart LR
 ## Data shapes
 
 ```rust
-// illustrative: crates/svet-world/src/log.rs (wire op kind 12)
+// illustrative: crates/svet-world/src/log.rs (wire op kind 13; trait Dynamics in log.rs)
 Op::CarveBody {
     body_id: u32,
-    shape: EditShape,
+    shape: Shape,
     ragged_seed: u32, // 0 = smooth shape, >0 = deterministic staggered boundary teeth
 }
 pub struct CarveBodyResult {
@@ -129,12 +129,13 @@ pub struct ContactEvent {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-27 | architect | 1 | Bumped `Op::CarveBody` from wire kind `12` to `13` after Plan 0194 claimed kind `12` for `OP_EDIT_RAGGED`. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — wire kind `12` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | not started |
+| 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | not started |
 | 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | not started |
 | 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | not started |
 | 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |
