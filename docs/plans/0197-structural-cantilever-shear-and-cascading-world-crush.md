@@ -1,6 +1,6 @@
 # 0197: Structural cantilever shear and cascading world crush
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-27
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0139 (proposed), ADR-0137 (proposed), ADR-0138 (proposed), ADR-0127, ADR-0008
@@ -51,7 +51,7 @@ flowchart LR
 ### Phase 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants
 - **Owner skill:** dev
 - **What:** Expose `Host::overstressed` across `svet-net` and `svet-script-wasm` (`logic.wit`), wire `seam + Detach`, lateral toppling hinge `ang_vel`, oversized-crown/spire rigid sub-body partitioning (avoiding instant vertical drop) and `step.aabb -> collapse` cascading demolition in `apps/flythrough/logic`, and extend `svet-dst`.
-- **Files touched:** `crates/svet-net/src/{logic,server,world_host}.rs`, `crates/svet-script-wasm/{wit/logic.wit,src/host.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/edits.rs`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`, `scripts/surface/svet-net.txt`
+- **Files touched:** `crates/svet-net/src/{logic,server,world_host}.rs`, `crates/svet-script-wasm/{wit/logic.wit,src/host.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/{edits.rs,structures/staged.rs}`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`, `scripts/surface/svet-net.txt`
 - **Done when:** `crates/svet-net/src/server.rs` stays `< 1,200` lines (`TickHost::apply_seq` updates `self.coarse` automatically via `BodyStepResult::edit_result()`); native vs Wasm `equality.rs` (`cargo test -p svet-script-wasm`) passes bit-identical two-tier bridge/roof cascade and tree-felling scenarios (an upper stone block detached by pier shear falls onto a lower wooden span, crushes its middle, and triggers secondary `Op::Detach` of the lower span's broken halves!); and `crates/svet-dst/tests/physics.rs` (`< 5 s`) passes `8` seeded shear + crush + replay runs with `0` `Desync` errors and `CoarseGrid::build(&world) == *server.coarse()`.
 
 ### Phase 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration
@@ -125,12 +125,13 @@ pub struct BodyStepResult {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-26 | owner | 1, 3, 4 | Sweep attached `< 64`-voxel non-empty fringe bricks (`leaves`, `bark`, `spire` filigree) into detached regions (`0` floating Swiss-cheese remnants), add deterministic lateral toppling hinge `ang_vel`, and partition oversized trees/spires into rigid sub-bodies instead of instant vertical drop. |
+| 2026-12-27 | orchestrator | 1, 3 | Taken on recommendation: apply `< 64`-voxel fringe sweep in `SupportSettings::find_unsupported_or_disconnected_with_stats` (plus `staged::collapse_after_erases`) and `find_overstressed_with_stats`, keeping `ADR-0016` `find_unsupported` + `drop_region_through` sliver hashes intact. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | not started |
+| 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | done (2026-12-27) |
 | 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | not started |
 | 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | not started |
 | 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | not started |

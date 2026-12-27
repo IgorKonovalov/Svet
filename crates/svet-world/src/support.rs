@@ -124,7 +124,7 @@ pub(crate) type CellMap<V> = HashMap<CellKey, V, BuildHasherDefault<CellHasher>>
 /// The neighbours of `c` in flood order: -x, +x, -y, +y, -z, +z. One past the `i32` range
 /// does not exist and is left out: the changed cells are the caller's (a hosted logic's
 /// among them), so `c` may lie on the edge of the range.
-fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
+pub(crate) fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
     (0..6).filter_map(move |i| {
         let mut n = c.0;
         let k = i / 2;
@@ -139,7 +139,7 @@ fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
 
 /// A cell as the flood sees it.
 #[derive(Clone, Copy)]
-enum Seen {
+pub(crate) enum Seen {
     /// In a chunk the grid or the world lacks, inside the extent or in an unbounded world: an
     /// anchor.
     Unknown,
@@ -156,7 +156,7 @@ static OUTSIDE: [CoarseCell; CHUNK_BRICKS] = [CoarseCell {
 /// and the world hold it, `OUTSIDE` for a chunk outside a non-empty extent, `None` (unknown)
 /// otherwise. When `has_liquid` is set, cells with enough solid voxels are filtered against
 /// the brick so `LIQUID` voxels never count as load-bearing or anchor material.
-struct Cells<'g> {
+pub(crate) struct Cells<'g> {
     grid: &'g CoarseGrid,
     world: &'g World,
     chunks: HashMap<ChunkCoord, Option<&'g [CoarseCell; CHUNK_BRICKS]>>,
@@ -165,7 +165,7 @@ struct Cells<'g> {
 }
 
 impl<'g> Cells<'g> {
-    fn new(world: &'g World, grid: &'g CoarseGrid) -> Self {
+    pub(crate) fn new(world: &'g World, grid: &'g CoarseGrid) -> Self {
         Self {
             grid,
             world,
@@ -175,7 +175,7 @@ impl<'g> Cells<'g> {
         }
     }
 
-    fn get(
+    pub(crate) fn get(
         &mut self,
         c: CellCoord,
         solid_min: u16,
@@ -251,7 +251,7 @@ fn non_liquid_cell(brick: &Brick, mats: &MaterialTable) -> CoarseCell {
 
 /// The anchor rules that need the cell itself: an indestructible dominant material, the
 /// extent's faces, the caller's list (sorted, for a binary search).
-struct AnchorRules<'a> {
+pub(crate) struct AnchorRules<'a> {
     materials: &'a MaterialTable,
     /// Inclusive cell bounds of the extent when its faces anchor.
     faces: Option<([i64; 3], [i64; 3])>,
@@ -259,7 +259,7 @@ struct AnchorRules<'a> {
 }
 
 impl<'a> AnchorRules<'a> {
-    fn new(
+    pub(crate) fn new(
         world: &World,
         materials: &'a MaterialTable,
         params: &SupportSettings,
@@ -283,7 +283,7 @@ impl<'a> AnchorRules<'a> {
         }
     }
 
-    fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
+    pub(crate) fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
         self.materials.is_indestructible(cell.dominant)
             || self.faces.is_some_and(|(lo, hi)| {
                 (0..3).any(|k| i64::from(c.0[k]) == lo[k] || i64::from(c.0[k]) == hi[k])
@@ -703,10 +703,12 @@ impl<'a> VoxelMasks<'a> {
 }
 
 impl SupportSettings {
-    /// Runs [`find_unsupported_with_stats`] first, and when coarse brick connectivity reports no
-    /// regions while touching at least one partial brick (`0 < solid < 512`), falls back to
-    /// [`SupportSettings::find_disconnected_voxels_with_stats`] to detect voxel-level severing
-    /// across split bricks, non-touching adjacent brick faces and small floating pieces.
+    /// Runs [`find_unsupported_with_stats`] first, sweeping attached `< solid_min` non-empty
+    /// fringe bricks lacking a supported path into each coarse region (ADR-0139). When coarse
+    /// brick connectivity reports no regions while touching at least one partial brick
+    /// (`0 < solid < 512`), falls back to [`SupportSettings::find_disconnected_voxels_with_stats`]
+    /// to detect voxel-level severing across split bricks, non-touching adjacent brick faces and
+    /// small floating pieces.
     pub fn find_unsupported_or_disconnected_with_stats(
         &self,
         world: &World,
@@ -714,9 +716,14 @@ impl SupportSettings {
         anchors: &Anchors<'_>,
         changed: &[CellCoord],
     ) -> (Vec<Region>, u64) {
-        let (regions, coarse_steps, saw_partial) =
+        let (mut regions, coarse_steps, saw_partial) =
             find_unsupported_with_stats_and_partial(world, grid, self, anchors, changed);
-        if !regions.is_empty() || !saw_partial {
+        if !regions.is_empty() {
+            let fringe_steps =
+                crate::stress::sweep_fringe_into_regions(world, grid, self, anchors, &mut regions);
+            return (regions, coarse_steps.saturating_add(fringe_steps));
+        }
+        if !saw_partial {
             return (regions, coarse_steps);
         }
         let (voxel_regions, voxel_steps) =
@@ -1001,7 +1008,7 @@ fn measure_masked(
 /// Per-material solid voxel counts (ascending by material) and the inclusive bounds of the
 /// solid voxels of the bricks of `cells` (ascending); the cells' own bounds when no voxel is
 /// solid. Bricks in chunks that are not resident count as air; `LIQUID` voxels are ignored.
-fn measure(
+pub(crate) fn measure(
     map: &ChunkMap,
     mats: &MaterialTable,
     cells: &[CellCoord],
