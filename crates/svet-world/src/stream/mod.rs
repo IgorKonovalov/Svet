@@ -1174,7 +1174,4 @@ fn oracle(plan: &ResidencyPlan) -> bool {
     }
 }
 
-/// Whether `d` moves each axis by at most one chunk.
-fn unit_step(d: [i32; 3]) -> bool {
-    d.iter().all(|v| v.abs() <= 1)
-}
+use types::{MAX_INCREMENTAL_STEP, incremental_step, unit_step, unit_steps};

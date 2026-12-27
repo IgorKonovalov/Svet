@@ -9,7 +9,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::clip::StreamView;
 use super::types::EVICT_MAX_PER_POLL;
-use super::{EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, Residency, Tier, unit_step};
+use super::{
+    EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, MAX_INCREMENTAL_STEP, Residency, Tier,
+    incremental_step, unit_step, unit_steps,
+};
 use crate::coords::{ChunkCoord, VoxelCoord};
 
 /// Monotonic per-instance id for [`ResidencyPlan`]'s full-residency change log.
@@ -345,7 +348,10 @@ impl ResidencyPlan {
             self.evict_pace_boost = true;
         }
         let step = match (self.focus.as_slice(), chunks.as_slice()) {
-            ([a], [b]) => Some([0, 1, 2].map(|k| b.0[k] - a.0[k])).filter(|d| unit_step(*d)),
+            ([a], [b]) => {
+                let d = [0, 1, 2].map(|k| b.0[k] - a.0[k]);
+                incremental_step(d).then_some(d)
+            }
             _ => None,
         };
         self.focus = chunks;
@@ -584,7 +590,9 @@ impl ResidencyPlan {
         let keep_lod2 = self.residency.keep_lod2();
         let step = match (self.focus.as_slice(), self.swept_focus) {
             ([f], Some(g)) if !self.sweep_full => {
-                Some((*f, [0, 1, 2].map(|k| f.0[k] - g.0[k]))).filter(|(_, d)| unit_step(*d))
+                let d = [0, 1, 2].map(|k| f.0[k] - g.0[k]);
+                let m = d[0].abs().max(d[1].abs()).max(d[2].abs());
+                (m <= MAX_INCREMENTAL_STEP).then_some((g, d))
             }
             _ => None,
         };
@@ -611,15 +619,19 @@ impl ResidencyPlan {
             (evict, demote)
         };
         let lists = match step {
-            Some((f, d)) => {
+            Some((g, d)) => {
                 let mut visit: HashSet<ChunkCoord> = std::mem::take(&mut self.recheck);
                 let (mut evict, mut demote) = std::mem::take(&mut self.deferred);
                 if d != [0; 3] {
                     visit.extend(evict.drain(..).map(|(c, _)| c));
                     visit.extend(demote.drain(..));
-                    for r2 in [keep_lod2, keep_full2] {
-                        for o in self.shell(r2, d, false).iter() {
-                            visit.insert(ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k])));
+                    let mut cur = g;
+                    for s in unit_steps(d) {
+                        cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
+                        for r2 in [keep_lod2, keep_full2] {
+                            for o in self.shell(r2, s, false).iter() {
+                                visit.insert(ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k])));
+                            }
                         }
                     }
                 }
@@ -820,35 +832,74 @@ impl Shift {
                 }
             }
             1 => {
-                let len2 = |o: &[i32; 3]| o.iter().map(|&v| i64::from(v).pow(2)).sum::<i64>();
-                let was = |o: &[i32; 3]| len2(&[0, 1, 2].map(|k| o[k] + self.d[k]));
-                let (leaving_full, entering_lod, entering_full) = (
-                    p.shell(full2, self.d, false),
-                    p.shell(lod2, self.d, true),
-                    p.shell(full2, self.d, true),
-                );
-                for o in leaving_full.iter() {
-                    p.wanted_since.remove(&at(o));
-                }
-                let both = entering_lod
-                    .iter()
-                    .filter(|o| enters(full2, was(o), len2(o)))
-                    .count();
-                for o in leaving_full
-                    .iter()
-                    .chain(entering_lod.iter())
-                    .chain(entering_full.iter())
-                {
-                    let c = at(o);
-                    if p.in_flight.contains_key(&c) {
-                        continue;
+                if unit_step(self.d) {
+                    let len2 = |o: &[i32; 3]| o.iter().map(|&v| i64::from(v).pow(2)).sum::<i64>();
+                    let was = |o: &[i32; 3]| len2(&[0, 1, 2].map(|k| o[k] + self.d[k]));
+                    let (leaving_full, entering_lod, entering_full) = (
+                        p.shell(full2, self.d, false),
+                        p.shell(lod2, self.d, true),
+                        p.shell(full2, self.d, true),
+                    );
+                    for o in leaving_full.iter() {
+                        p.wanted_since.remove(&at(o));
                     }
-                    if let Some(key) = p.requeue_key(c) {
-                        self.shifted.push(Job { key });
+                    let both = entering_lod
+                        .iter()
+                        .filter(|o| enters(full2, was(o), len2(o)))
+                        .count();
+                    for o in leaving_full
+                        .iter()
+                        .chain(entering_lod.iter())
+                        .chain(entering_full.iter())
+                    {
+                        let c = at(o);
+                        if p.in_flight.contains_key(&c) {
+                            continue;
+                        }
+                        if let Some(key) = p.requeue_key(c) {
+                            self.shifted.push(Job { key });
+                        }
                     }
+                    let shells =
+                        leaving_full.len() + entering_lod.len() + entering_full.len() - both;
+                    self.counts.1 = self.counts.0 + shells as u64 - self.in_shells;
+                } else {
+                    // Multi-chunk step (`2..=MAX_INCREMENTAL_STEP`, ADR-0143): walk cached unit
+                    // steps from `old_f` to `f`. By discrete IVT every chunk entering or leaving
+                    // either ball crosses at least one unit-step shell, and checking final
+                    // `d2`/`requeue_key` keeps the result bit-identical to `rebuild_jobs`.
+                    let mut cur = ChunkCoord([0, 1, 2].map(|k| f.0[k] - self.d[k]));
+                    let mut visited = 0u64;
+                    for s in unit_steps(self.d) {
+                        cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
+                        let (leaving_full, entering_lod, entering_full) = (
+                            p.shell(full2, s, false),
+                            p.shell(lod2, s, true),
+                            p.shell(full2, s, true),
+                        );
+                        for o in leaving_full.iter() {
+                            let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                            if p.d2(c) > full2 {
+                                p.wanted_since.remove(&c);
+                            }
+                        }
+                        for o in leaving_full
+                            .iter()
+                            .chain(entering_lod.iter())
+                            .chain(entering_full.iter())
+                        {
+                            let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                            if p.in_flight.contains_key(&c) {
+                                continue;
+                            }
+                            visited += 1;
+                            if let Some(key) = p.requeue_key(c) {
+                                self.shifted.push(Job { key });
+                            }
+                        }
+                    }
+                    self.counts.1 = self.counts.0 + visited;
                 }
-                let shells = leaving_full.len() + entering_lod.len() + entering_full.len() - both;
-                self.counts.1 = self.counts.0 + shells as u64 - self.in_shells;
             }
             _ => self
                 .shifted
@@ -1017,157 +1068,4 @@ impl QueuePlan {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn plan(r_full: i32, r_lod: i32) -> ResidencyPlan {
-        ResidencyPlan::new(Residency {
-            r_full,
-            r_lod,
-            hysteresis: 1,
-            clip: None,
-        })
-    }
-
-    /// The full set follows every tier change, and a snapshot taken before a change keeps its
-    /// answers.
-    #[test]
-    fn the_full_set_is_the_full_tier_and_a_snapshot_keeps_its_answers() {
-        let mut p = plan(2, 2);
-        let (a, b) = (ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0]));
-        p.set_resident(a, Tier::Full);
-        p.set_resident(b, Tier::LodOnly);
-        let snap = p.full.clone();
-        p.set_resident(b, Tier::Full);
-        p.set_resident(a, Tier::LodOnly);
-        assert!(
-            snap.contains(&a) && !snap.contains(&b),
-            "the snapshot is unchanged"
-        );
-        assert!(!p.full.contains(&a) && p.full.contains(&b));
-        p.unset_resident(b);
-        assert!(p.full.is_empty());
-        assert_eq!(p.resident_full, 0);
-    }
-
-    #[test]
-    fn queue_runs_nearest_first_with_ties_by_coordinate() {
-        let mut p = plan(2, 2);
-        p.focus = vec![ChunkCoord([0, 0, 0])];
-        let order: Vec<[i32; 3]> = p.wanted().iter().map(|k| k.coord.0).collect();
-        assert_eq!(order.len(), 33);
-        assert_eq!(order[0], [0, 0, 0]);
-        assert_eq!(
-            order[1..7],
-            [
-                [-1, 0, 0],
-                [0, -1, 0],
-                [0, 0, -1],
-                [0, 0, 1],
-                [0, 1, 0],
-                [1, 0, 0]
-            ]
-        );
-        let ring2: Vec<[i32; 3]> = order[7..19].to_vec();
-        let mut expect: Vec<[i32; 3]> = Vec::new();
-        for x in -1..=1 {
-            for y in -1..=1 {
-                for z in -1..=1i32 {
-                    if x * x + y * y + z * z == 2 {
-                        expect.push([x, y, z]);
-                    }
-                }
-            }
-        }
-        expect.sort_unstable();
-        assert_eq!(ring2, expect);
-
-        // The queue the workers pop from holds the same order.
-        let mut jobs = Vec::new();
-        p.rebuild_jobs(&mut jobs);
-        let popped: Vec<[i32; 3]> = jobs.iter().rev().map(|j| j.key.coord.0).collect();
-        assert_eq!(popped, order);
-    }
-
-    #[test]
-    fn full_loads_come_before_every_lod_load() {
-        let mut p = plan(1, 2);
-        p.focus = vec![ChunkCoord([0, 0, 0])];
-        let mut jobs = Vec::new();
-        p.rebuild_jobs(&mut jobs);
-        let tiers: Vec<Tier> = jobs.iter().rev().map(|j| j.key.tier).collect();
-        assert_eq!(tiers.len(), 33);
-        assert!(tiers[..7].iter().all(|&t| t == Tier::Full));
-        assert!(tiers[7..].iter().all(|&t| t == Tier::LodOnly));
-    }
-
-    /// One focus stepped by one chunk along each kind of step (an axis, a face diagonal, a
-    /// corner diagonal), with chunks resident, running and queued: the shifted queue, the
-    /// in-flight set and `wanted_since` equal a rebuild's from the same state.
-    #[test]
-    fn a_one_step_shift_gives_the_rebuilds_queue() {
-        let mut p = plan(2, 4);
-        assert_eq!(p.refocus(&[VoxelCoord([0, 0, 0])]), Refocus::Jump);
-        let mut jobs = Vec::new();
-        p.rebuild_jobs(&mut jobs);
-        // The nearest twelve jobs taken by workers: nine loaded, three still running.
-        for i in 0..12 {
-            let key = jobs.pop().expect("a queued job").key;
-            if i < 9 {
-                p.in_flight.remove(&key.coord);
-                p.wanted_since.remove(&key.coord);
-                p.set_resident(key.coord, key.tier);
-            }
-        }
-        let mut at = [0, 0, 0];
-        for d in [[1, 0, 0], [0, -1, 1], [1, 1, 1]] {
-            at = [0, 1, 2].map(|k| at[k] + d[k]);
-            assert_eq!(
-                p.refocus(&[VoxelCoord(at.map(|c| c * 64))]),
-                Refocus::Step(d)
-            );
-            let (mut fresh, mut fresh_jobs) = (p.clone(), jobs.clone());
-            p.shift_jobs(&mut jobs, d);
-            fresh.rebuild_jobs(&mut fresh_jobs);
-            let keys = |jobs: &[Job]| jobs.iter().map(|j| j.key).collect::<Vec<_>>();
-            assert!(!jobs.is_empty(), "step {d:?}");
-            assert_eq!(keys(&jobs), keys(&fresh_jobs), "step {d:?}");
-            assert_eq!(p.in_flight, fresh.in_flight, "step {d:?}");
-            assert_eq!(p.wanted_since, fresh.wanted_since, "step {d:?}");
-        }
-    }
-
-    /// A one-step move evaluates the union of the drained jobs' chunks and the three shells
-    /// (the full ball's leaving and entering, the LOD ball's entering), and counts the jobs
-    /// drained; a rebuild counts its drained jobs.
-    #[test]
-    fn a_step_counts_the_chunks_it_evaluates() {
-        let mut p = plan(2, 4);
-        assert_eq!(p.refocus(&[VoxelCoord([0, 0, 0])]), Refocus::Jump);
-        let mut jobs = Vec::new();
-        assert_eq!(p.rebuild_jobs(&mut jobs), 0);
-        // The nearest five taken by workers and loaded.
-        for _ in 0..5 {
-            let key = jobs.pop().expect("a queued job").key;
-            p.in_flight.remove(&key.coord);
-            p.wanted_since.remove(&key.coord);
-            p.set_resident(key.coord, key.tier);
-        }
-        let d = [1, 0, 0];
-        assert_eq!(p.refocus(&[VoxelCoord([64, 0, 0])]), Refocus::Step(d));
-        let f = p.focus[0];
-        let (full2, lod2) = (p.residency.full2(), p.residency.lod2());
-        let mut union: HashSet<ChunkCoord> = jobs.iter().map(|j| j.key.coord).collect();
-        for (r2, entering) in [(full2, false), (lod2, true), (full2, true)] {
-            for o in p.shell(r2, d, entering).iter() {
-                union.insert(ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k])));
-            }
-        }
-        let drained = jobs.len() as u64;
-        assert!(drained > 0 && union.len() as u64 > drained);
-        assert_eq!(p.shift_jobs(&mut jobs, d), (drained, union.len() as u64));
-        let queued = jobs.len() as u64;
-        assert_eq!(p.refocus(&[VoxelCoord([640, 0, 0])]), Refocus::Jump);
-        assert_eq!(p.rebuild_jobs(&mut jobs), queued);
-    }
-}
+mod tests;

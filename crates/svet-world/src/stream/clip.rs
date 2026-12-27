@@ -27,7 +27,7 @@ use std::sync::Arc;
 
 use super::residency::{ShellKey, shell_offsets};
 use super::workers::{ViewSnapshot, lock};
-use super::{Streamer, unit_step};
+use super::{MAX_INCREMENTAL_STEP, Streamer, incremental_step, unit_steps};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::{CHUNK_EDGE, ChunkCoord};
 
@@ -428,7 +428,10 @@ impl ClipPlan {
                 continue;
             }
             let step = match (l.focus.as_slice(), chunks.as_slice()) {
-                ([a], [b]) => Some([0, 1, 2].map(|k| b.0[k] - a.0[k])).filter(|d| unit_step(*d)),
+                ([a], [b]) => {
+                    let d = [0, 1, 2].map(|k| b.0[k] - a.0[k]);
+                    incremental_step(d).then_some(d)
+                }
                 _ => None,
             };
             l.focus = chunks;
@@ -467,42 +470,52 @@ impl ClipPlan {
         queued
     }
 
-    /// Level `level`'s jobs after its single focus stepped by `d`: the queued jobs whose clip
-    /// chunk left the ball dropped, the entering shell queued where it needs a job. The jobs
-    /// queued.
+    /// Level `level`'s jobs after its single focus stepped by `d` (`1..=MAX_INCREMENTAL_STEP`
+    /// per axis): the queued jobs whose clip chunk left the ball dropped, the entering shell(s)
+    /// queued where they need a job. The jobs queued.
     fn shift_level(&mut self, level: u8, d: [i32; 3], tick: u64, jobs: &mut Vec<ClipKey>) -> u64 {
         let want2 = self.want2();
-        let entering = self.shell(want2, d, true);
-        let leaving = self.shell(want2, d, false);
-        let l = &mut self.levels[usize::from(level) - 1];
-        let f = l.focus[0];
-        let at = |o: &[i32; 3]| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k]));
-        jobs.retain(|k| {
-            if k.at.level != level || l.d2(k.at.chunk) <= want2 {
-                return true;
-            }
-            l.in_flight.remove(&k.at.chunk);
-            false
-        });
-        for o in leaving.iter() {
-            l.wanted_since.remove(&at(o));
+        let f = self.levels[usize::from(level) - 1].focus[0];
+        let old_f = ChunkCoord([0, 1, 2].map(|k| f.0[k] - d[k]));
+        {
+            let l = &mut self.levels[usize::from(level) - 1];
+            jobs.retain(|k| {
+                if k.at.level != level || l.d2(k.at.chunk) <= want2 {
+                    return true;
+                }
+                l.in_flight.remove(&k.at.chunk);
+                false
+            });
         }
         let kept = jobs.len();
-        for o in entering.iter() {
-            let c = at(o);
-            if l.resident.contains(&c) || l.in_flight.contains(&c) {
-                continue;
+        let mut cur = old_f;
+        for s in unit_steps(d) {
+            cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
+            let entering = self.shell(want2, s, true);
+            let leaving = self.shell(want2, s, false);
+            let l = &mut self.levels[usize::from(level) - 1];
+            for o in leaving.iter() {
+                let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                if l.d2(c) > want2 {
+                    l.wanted_since.remove(&c);
+                }
             }
-            l.in_flight.insert(c);
-            l.wanted_since.entry(c).or_insert(tick);
-            jobs.push(ClipKey {
-                place: PLACE_COARSEST,
-                finer: 0,
-                margin: false,
-                fallback: false,
-                d2: 0,
-                at: ClipCoord { level, chunk: c },
-            });
+            for o in entering.iter() {
+                let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                if l.d2(c) > want2 || l.resident.contains(&c) || l.in_flight.contains(&c) {
+                    continue;
+                }
+                l.in_flight.insert(c);
+                l.wanted_since.entry(c).or_insert(tick);
+                jobs.push(ClipKey {
+                    place: PLACE_COARSEST,
+                    finer: 0,
+                    margin: false,
+                    fallback: false,
+                    d2: 0,
+                    at: ClipCoord { level, chunk: c },
+                });
+            }
         }
         (jobs.len() - kept) as u64
     }
@@ -625,7 +638,9 @@ impl ClipPlan {
             let l = &self.levels[i];
             let step = match (l.focus.as_slice(), l.swept_focus) {
                 ([f], Some(g)) if !l.sweep_full => {
-                    Some((*f, [0, 1, 2].map(|k| f.0[k] - g.0[k]))).filter(|(_, d)| unit_step(*d))
+                    let d = [0, 1, 2].map(|k| f.0[k] - g.0[k]);
+                    let m = d[0].abs().max(d[1].abs()).max(d[2].abs());
+                    (m <= MAX_INCREMENTAL_STEP).then_some((g, d))
                 }
                 _ => None,
             };
@@ -640,22 +655,25 @@ impl ClipPlan {
                 v
             };
             let gone = match step {
-                Some((f, d)) => {
-                    let shell = if d == [0; 3] {
-                        Arc::new(Vec::new())
-                    } else {
-                        self.shell(keep2, d, false)
-                    };
-                    let l = &self.levels[i];
-                    let mut v: Vec<ChunkCoord> = shell
-                        .iter()
-                        .map(|o| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k])))
-                        .filter(|c| l.resident.contains(c))
-                        .collect();
+                Some((g, d)) => {
+                    let mut v = Vec::new();
+                    let mut cur = g;
+                    for s in unit_steps(d) {
+                        cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
+                        let shell = self.shell(keep2, s, false);
+                        let l = &self.levels[i];
+                        for o in shell.iter() {
+                            let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                            if l.resident.contains(&c) && l.d2(c) > keep2 {
+                                v.push(c);
+                            }
+                        }
+                    }
                     v.sort_unstable();
+                    v.dedup();
                     #[cfg(any(test, feature = "stream-oracle"))]
                     if oracle {
-                        assert_eq!(v, full_scan(l), "incremental clip sweep");
+                        assert_eq!(v, full_scan(&self.levels[i]), "incremental clip sweep");
                         self.oracle_checks.1 += 1;
                     }
                     v

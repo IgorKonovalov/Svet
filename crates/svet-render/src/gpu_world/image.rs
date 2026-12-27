@@ -399,37 +399,8 @@ impl Packing {
 /// at ADR-0056's average of 50 KB, or 127 at the worst.
 pub(crate) const DEFAULT_IMAGE_CAP_BYTES: usize = 64 << 20;
 
-/// Bit mask for a signed 21-bit chunk coordinate component (`[-1_048_576, 1_048_575]`).
-const FOCUS_COORD_MASK: u64 = (1u64 << 21) - 1;
-const FOCUS_COORD_MIN: i32 = -(1 << 20);
-const FOCUS_COORD_MAX: i32 = (1 << 20) - 1;
-const FOCUS_VALID_BIT: u64 = 1u64 << 63;
-
-fn pack_focus(c: ChunkCoord) -> u64 {
-    let [x, y, z] = c.0;
-    if !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&x)
-        || !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&y)
-        || !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&z)
-    {
-        return 0;
-    }
-    let ux = (i64::from(x) as u64) & FOCUS_COORD_MASK;
-    let uy = (i64::from(y) as u64) & FOCUS_COORD_MASK;
-    let uz = (i64::from(z) as u64) & FOCUS_COORD_MASK;
-    FOCUS_VALID_BIT | ux | (uy << 21) | (uz << 42)
-}
-
-fn unpack_focus(raw: u64) -> ChunkCoord {
-    if raw & FOCUS_VALID_BIT == 0 {
-        return ChunkCoord([0; 3]);
-    }
-    let sign_extend = |bits: u64| ((bits as i32) << 11) >> 11;
-    ChunkCoord([
-        sign_extend(raw & FOCUS_COORD_MASK),
-        sign_extend((raw >> 21) & FOCUS_COORD_MASK),
-        sign_extend((raw >> 42) & FOCUS_COORD_MASK),
-    ])
-}
+mod pool;
+use pool::*;
 
 /// Lock-free sizing metadata cached on [`HeldImage`] so `select` reads image need in `O(1)`.
 #[derive(Clone, Copy)]
@@ -437,52 +408,6 @@ pub(super) struct ImageMeta {
     pub(super) key: u64,
     pub(super) new: [u64; BIN_COUNT],
     pub(super) bytes: u64,
-}
-
-struct PoolEntry {
-    image: SlotImage,
-    bytes: usize,
-    generation: u64,
-    live: Arc<AtomicBool>,
-}
-
-/// Distance-evicting bounded pool of worker-packed [`SlotImage`]s (ADR-0143): holds at most
-/// `cap` bytes of live images and evicts the farthest entries (`d2_far > d2_new`) whenever a
-/// nearer chunk arrives at a full pool.
-#[derive(Default)]
-struct ImagePool {
-    next_gen: u64,
-    entries: HashMap<ChunkCoord, PoolEntry>,
-    held_bytes: usize,
-}
-
-/// What the hook's images share: the flags they are packed under, the switch, the cap, the
-/// distance-evicting [`ImagePool`], the live camera focus and the counters.
-struct HookShared {
-    flags: MaterialFlags,
-    workers: AtomicBool,
-    cap: usize,
-    focus: AtomicU64,
-    pool: Mutex<ImagePool>,
-    held: AtomicUsize,
-    peak: AtomicUsize,
-    made: AtomicU64,
-    refused: AtomicU64,
-    ns: AtomicU64,
-}
-
-impl HookShared {
-    fn set_focus(&self, focus: ChunkCoord) {
-        self.focus.store(pack_focus(focus), Ordering::Relaxed);
-    }
-
-    fn focus(&self) -> ChunkCoord {
-        unpack_focus(self.focus.load(Ordering::Relaxed))
-    }
-
-    fn lock_pool(&self) -> std::sync::MutexGuard<'_, ImagePool> {
-        self.pool.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 /// The stream workers' half of [`Packing::Workers`] (ADR-0056, ADR-0143), a part of
@@ -522,18 +447,34 @@ impl ImageHook {
     pub fn new(table: &MaterialTable, packing: Packing, cap: usize) -> Self {
         let mut flags = MaterialFlags::new();
         flags.read(table);
+        let shard_count = if cap >= IMAGE_POOL_SHARDS * MIN_SHARD_CAP_BYTES {
+            IMAGE_POOL_SHARDS
+        } else {
+            1
+        };
+        let shards = (0..shard_count)
+            .map(|_| PoolShard {
+                pool: Mutex::new(ImagePool::default()),
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
         Self(Arc::new(HookShared {
             flags,
             workers: AtomicBool::new(packing == Packing::Workers),
             cap,
             focus: AtomicU64::new(pack_focus(ChunkCoord([0; 3]))),
-            pool: Mutex::new(ImagePool::default()),
+            shards,
             held: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             made: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             ns: AtomicU64::new(0),
         }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shard_count(&self) -> usize {
+        self.0.shards.len()
     }
 
     /// Updates the camera focus chunk used for farthest-chunk eviction when the pool is full
@@ -587,19 +528,28 @@ impl ImageHook {
             s.refused.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        // Fast pre-check when the pool is already full: avoid packing a chunk that has no
-        // strictly farther resident image to evict.
+        let (shard_idx, shard) = s.shard_of(coord);
+        // Fast pre-check when the global pool is already full: avoid packing an outer-rim chunk
+        // whose shard holds no strictly farther entry to evict.
         if s.held.load(Ordering::Relaxed) >= s.cap {
             let focus = s.focus();
             let d2_new = coord.distance2(focus);
-            let pool = s.lock_pool();
-            if pool.held_bytes >= s.cap
-                && !pool.entries.contains_key(&coord)
-                && !pool.entries.keys().any(|c| c.distance2(focus) > d2_new)
-            {
-                drop(pool);
-                s.refused.fetch_add(1, Ordering::Relaxed);
-                return None;
+            if s.shards.len() == 1 || d2_new > 16 {
+                let pool = shard.lock_pool();
+                let reject = if s.shards.len() == 1 {
+                    pool.held_bytes >= s.cap
+                        && !pool.entries.contains_key(&coord)
+                        && !pool.entries.keys().any(|c| c.distance2(focus) > d2_new)
+                } else {
+                    pool.entries.len() >= 4
+                        && !pool.entries.contains_key(&coord)
+                        && !pool.entries.keys().any(|c| c.distance2(focus) > d2_new)
+                };
+                if reject {
+                    drop(pool);
+                    s.refused.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
             }
         }
         let t = stopwatch();
@@ -619,42 +569,33 @@ impl ImageHook {
         let handle = {
             let focus = s.focus();
             let d2_new = coord.distance2(focus);
-            let mut pool = s.lock_pool();
+            let mut pool = shard.lock_pool();
+            // Replacing an existing entry for `coord` credits its bytes first.
             let existing_bytes = pool.entries.get(&coord).map_or(0, |e| e.bytes);
-            let projected = pool.held_bytes - existing_bytes + bytes;
-            if projected > s.cap {
-                let need = projected - s.cap;
-                let mut candidates = Vec::new();
-                let mut evictable = 0usize;
-                for (&c, e) in &pool.entries {
-                    if c == coord {
-                        continue;
-                    }
-                    let d2 = c.distance2(focus);
-                    if d2 > d2_new {
-                        candidates.push((d2, c));
-                        evictable += e.bytes;
-                    }
-                }
-                if evictable < need {
+            let mut now_held = s.held.load(Ordering::Relaxed);
+            if bytes > existing_bytes {
+                let Some(h) = s.reserve_or_evict(
+                    shard_idx,
+                    &mut pool,
+                    focus,
+                    coord,
+                    d2_new,
+                    bytes - existing_bytes,
+                    &mut dropped,
+                ) else {
                     drop(pool);
                     drop(image);
+                    drop(dropped);
                     s.refused.fetch_add(1, Ordering::Relaxed);
                     return None;
-                }
-                candidates.sort_unstable_by(|a, b| b.cmp(a));
-                let mut freed = 0usize;
-                for (_, far_c) in candidates {
-                    if freed >= need {
-                        break;
-                    }
-                    if let Some(old) = pool.entries.remove(&far_c) {
-                        old.live.store(false, Ordering::Relaxed);
-                        pool.held_bytes -= old.bytes;
-                        freed += old.bytes;
-                        dropped.push(old.image);
-                    }
-                }
+                };
+                now_held = h;
+            } else if existing_bytes > bytes {
+                let excess = existing_bytes - bytes;
+                now_held = s
+                    .held
+                    .fetch_sub(excess, Ordering::Relaxed)
+                    .saturating_sub(excess);
             }
             if let Some(old) = pool.entries.remove(&coord) {
                 old.live.store(false, Ordering::Relaxed);
@@ -674,13 +615,12 @@ impl ImageHook {
                 },
             );
             pool.held_bytes += bytes;
-            let now_held = pool.held_bytes;
-            s.held.store(now_held, Ordering::Relaxed);
             s.peak.fetch_max(now_held, Ordering::Relaxed);
             s.made.fetch_add(1, Ordering::Relaxed);
             s.ns.fetch_add(ns, Ordering::Relaxed);
             HeldImage {
                 coord,
+                shard: shard_idx,
                 generation,
                 meta,
                 live,
@@ -697,6 +637,7 @@ impl ImageHook {
 /// already evicted the entry from the pool, [`HeldImage::is_live`] is false and drop is `O(1)`.
 pub(crate) struct HeldImage {
     coord: ChunkCoord,
+    shard: usize,
     generation: u64,
     pub(super) meta: ImageMeta,
     live: Arc<AtomicBool>,
@@ -721,7 +662,8 @@ impl HeldImage {
         if !self.live.load(Ordering::Relaxed) {
             return None;
         }
-        let mut pool = self.hook.lock_pool();
+        let shard = &self.hook.shards[self.shard];
+        let mut pool = shard.lock_pool();
         let matches = pool
             .entries
             .get(&self.coord)
@@ -733,7 +675,7 @@ impl HeldImage {
         let entry = pool.entries.remove(&self.coord)?;
         entry.live.store(false, Ordering::Relaxed);
         pool.held_bytes -= entry.bytes;
-        self.hook.held.store(pool.held_bytes, Ordering::Relaxed);
+        self.hook.held.fetch_sub(entry.bytes, Ordering::Relaxed);
         Some(entry.image)
     }
 
@@ -742,7 +684,7 @@ impl HeldImage {
         if !self.live.load(Ordering::Relaxed) {
             return f(None);
         }
-        let pool = self.hook.lock_pool();
+        let pool = self.hook.shards[self.shard].lock_pool();
         let img = pool
             .entries
             .get(&self.coord)
@@ -758,7 +700,8 @@ impl Drop for HeldImage {
             return;
         }
         let evicted = {
-            let mut pool = self.hook.lock_pool();
+            let shard = &self.hook.shards[self.shard];
+            let mut pool = shard.lock_pool();
             let matches = pool
                 .entries
                 .get(&self.coord)
@@ -767,7 +710,7 @@ impl Drop for HeldImage {
                 let entry = pool.entries.remove(&self.coord).expect("checked present");
                 entry.live.store(false, Ordering::Relaxed);
                 pool.held_bytes -= entry.bytes;
-                self.hook.held.store(pool.held_bytes, Ordering::Relaxed);
+                self.hook.held.fetch_sub(entry.bytes, Ordering::Relaxed);
                 Some(entry.image)
             } else {
                 None

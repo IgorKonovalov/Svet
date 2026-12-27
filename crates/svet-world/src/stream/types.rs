@@ -388,3 +388,33 @@ impl SharedFocus {
         self.view_epoch.load(Ordering::Acquire)
     }
 }
+
+/// Maximum per-axis chunk delta (Chebyshev distance) handled incrementally by sequential unit
+/// steps before falling back to a full queue rebuild / full residency scan (ADR-0143).
+pub(super) const MAX_INCREMENTAL_STEP: i32 = 8;
+
+/// Whether `d` moves each axis by at most one chunk.
+pub(super) fn unit_step(d: [i32; 3]) -> bool {
+    d.iter().all(|v| v.abs() <= 1)
+}
+
+/// Whether `d` is a non-zero multi-chunk move within [`MAX_INCREMENTAL_STEP`] per axis.
+pub(super) fn incremental_step(d: [i32; 3]) -> bool {
+    let m = d[0].abs().max(d[1].abs()).max(d[2].abs());
+    (1..=MAX_INCREMENTAL_STEP).contains(&m)
+}
+
+/// Decomposes a chunk delta `d` into `max(|dx|, |dy|, |dz|)` unit steps (`|s[k]| <= 1`) whose
+/// sum equals `d`, reusing the cached 26 unit-step shells (ADR-0143).
+pub(super) fn unit_steps(mut d: [i32; 3]) -> impl Iterator<Item = [i32; 3]> {
+    std::iter::from_fn(move || {
+        if d == [0; 3] {
+            return None;
+        }
+        let s = d.map(i32::signum);
+        for k in 0..3 {
+            d[k] -= s[k];
+        }
+        Some(s)
+    })
+}

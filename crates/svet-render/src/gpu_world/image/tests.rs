@@ -519,3 +519,63 @@ fn full_image_pool_evicts_32_farthest_entries_for_near_camera_chunks() {
     drop(distant);
     assert_eq!(hook.stats().held_bytes, 0);
 }
+
+/// Plan 0204 (ADR-0143): at production caps (`>= 64 MiB`), [`ImageHook`] partitions its pool
+/// across `32` coordinate-hashed mutex shards (`cap / 32` each), enforces `held_bytes <= cap`
+/// and `peak_bytes <= cap` under concurrent workers, and evicts farthest-in-shard entries for
+/// near-camera chunks with 0 near-camera refusals.
+#[test]
+fn sharded_image_pool_enforces_cap_and_evicts_farthest_per_shard() {
+    let table = table();
+    let mut z = 0x0204_0004_u64;
+    let mut next = |n: u64| {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        svet_world::hash::mix64(z) % n
+    };
+    let mut template = Chunk::uniform(AIR);
+    for slot in 0..CHUNK_BRICKS {
+        template.set_brick(slot, brick(&mut next));
+    }
+    let cap = DEFAULT_IMAGE_CAP_BYTES; // 64 MiB -> 32 shards of 2 MiB each
+    let hook = ImageHook::new(&table, Packing::Workers, cap);
+    assert_eq!(hook.shard_count(), IMAGE_POOL_SHARDS);
+    hook.set_focus(ChunkCoord([0, 0, 0]));
+
+    // Saturate shards with distant chunks (`d2 >= 100`), then verify near-camera chunks
+    // (`d2 <= 4`) always evict farthest-in-shard with 0 refusals and held_bytes <= cap.
+    let mut distant = Vec::new();
+    for x in 10..42i32 {
+        for y in 0..16i32 {
+            if let Some(h) = hook.make(ChunkCoord([x, y, 0]), &template) {
+                distant.push(h);
+            }
+        }
+    }
+    let st_after_far = hook.stats();
+    assert!(st_after_far.held_bytes <= cap as u64);
+    assert!(st_after_far.peak_bytes <= cap as u64);
+    let refused_before_near = st_after_far.refused;
+
+    let mut near = Vec::new();
+    for x in -2..=2 {
+        for y in -2..=2 {
+            for z in -2..=2 {
+                if x * x + y * y + z * z <= 4 {
+                    let h = hook
+                        .make(ChunkCoord([x, y, z]), &template)
+                        .expect("near chunk evicts farthest-in-shard");
+                    near.push(h);
+                }
+            }
+        }
+    }
+    assert_eq!(hook.stats().refused, refused_before_near);
+    assert!(hook.stats().held_bytes <= cap as u64);
+    assert!(hook.stats().peak_bytes <= cap as u64);
+    for h in &mut near {
+        assert!(h.take().is_some(), "near chunk image remains live");
+    }
+    drop(near);
+    drop(distant);
+    assert_eq!(hook.stats().held_bytes, 0);
+}
