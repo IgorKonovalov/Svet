@@ -33,6 +33,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `WaterReflection::Off` expires `2026-12-28` (`--water-reflection off` dropped in [Plan 0189](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), enum variant in [Plan 0190](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) followup); `EntitySunShadow::Off` is permanent.
+- **Sunday soak baseline (`2026-12-27`, `e951b1c4`)** ([full entry](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27)) — 8 of 169 failed (`cpu` castle rubble-core check, 2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far); baseline exclusion list for Mode 4 area soaks.
 - **The README's images** — all current as of v0.101.0 (2026-12-26).
 
 ## Next up
@@ -117,6 +118,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-wayland-clipboard-paste-and-vox-drag-and-drop-in-svet-editor-owner-2026-12-21-updated-2026-12-22) (12-21, updated 12-22) — `egui-winit` Wayland `Ctrl+V` clipboard, `rfd` / portal pickers & Wayland `.vox` drops
 - [Headless asset, rig and op-log project doctor (`check` subcommand)](backlog/tooling-and-process.md#headless-asset-rig-and-op-log-project-doctor-check-subcommand-owner-2026-12-22) (12-22) — windowless `.vox`/`.rig`/material/log linter with JSON diagnostics
 - [Offline generated crate API digest and `llms-full.txt`](backlog/tooling-and-process.md#offline-generated-crate-api-digest-and-llms-fulltxt-owner-2026-12-23) (12-23) — compact per-crate public API summaries + compiled recipe index
+- [Sunday weekly soak baseline failures on lavapipe (`2026-12-27`, `e951b1c4`)](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27) (12-27) — 8 red soak tests (`cpu` castle rubble-core check, 2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far)
 
 ## Close-review leftovers, by plan
 
