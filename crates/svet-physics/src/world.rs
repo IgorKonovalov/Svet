@@ -9,6 +9,7 @@ use svet_world::hash::Fnv1a;
 use svet_world::{FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoord, World};
 
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
+use crate::carve::RubbleBurst;
 use crate::dynamics::prefab_voxel_counts;
 use crate::hydro::{HydroBodyState, WaterImpulse, WavePacketRing, step_body_hydro};
 use crate::island::{IslandScratch, evaluate_islands_active, wake_connected_aabbs};
@@ -60,6 +61,7 @@ pub struct BodyWorld {
     hydro: Vec<HydroBodyState>,
     waves: WavePacketRing,
     water_impulses: Vec<WaterImpulse>,
+    rubble_bursts: Vec<RubbleBurst>,
     manifolds: Vec<Manifold>,
     pub(crate) settings: SolverSettings,
     pub(crate) next_id: u32,
@@ -93,6 +95,7 @@ impl BodyWorld {
             hydro: Vec::new(),
             waves: WavePacketRing::default(),
             water_impulses: Vec::new(),
+            rubble_bursts: Vec::new(),
             manifolds: Vec::new(),
             settings,
             next_id: 1,
@@ -242,6 +245,78 @@ impl BodyWorld {
     /// emitted since the previous drain (`+0` wire bytes, outside [`Self::state_hash`]).
     pub fn drain_water_impulses(&mut self) -> Vec<WaterImpulse> {
         std::mem::take(&mut self.water_impulses)
+    }
+
+    /// Drains and returns non-authoritative Tier 3 micro-rubble [`RubbleBurst`] events emitted
+    /// by body carving or impact fracture since the previous drain (`+0` wire bytes, outside
+    /// [`Self::state_hash`]; ADR-0137, ADR-0138).
+    pub fn drain_rubble_bursts(&mut self) -> Vec<RubbleBurst> {
+        std::mem::take(&mut self.rubble_bursts)
+    }
+
+    /// Appends one non-authoritative [`RubbleBurst`] to the per-tick sink.
+    pub(crate) fn push_rubble_burst(&mut self, burst: RubbleBurst) {
+        self.rubble_bursts.push(burst);
+    }
+
+    /// Replaces body `id`'s shape, prefab, COM position and linear velocity in place, wakes it,
+    /// clears stale manifolds and marks `sleep_dirty`.
+    pub(crate) fn replace_body_in_place(
+        &mut self,
+        id: BodyId,
+        prefab: Arc<Prefab>,
+        shape: &BodyShape,
+        pos: Fixed3,
+        lin_vel: Fixed3,
+    ) {
+        let Some(idx) = self.index_of(id) else {
+            return;
+        };
+        let b = &mut self.bodies[idx];
+        b.pos = pos;
+        b.lin_vel = lin_vel;
+        b.boxes = shape.boxes.clone();
+        b.com_local = shape.com_local;
+        b.mass = shape.mass;
+        b.inv_mass = shape.inv_mass;
+        b.inv_inertia_local = shape.inv_inertia_local;
+        b.bound_radius = shape.bound_radius;
+        b.friction = shape.friction;
+        b.restitution = shape.restitution;
+        b.dominant_material = shape.dominant_material;
+        b.prefab_id = prefab.id();
+        b.sleeping = false;
+        b.sleep_ticks = 0;
+        self.aabbs[idx] = b.world_aabb();
+        self.hydro[idx] = HydroBodyState::default();
+        self.prefabs.insert(id, prefab);
+        self.manifolds
+            .retain(|m| m.body_a != Some(id) && m.body_b != id);
+        self.debris_lru.retain(|&bid| bid != id);
+        self.pending_settle.retain(|&bid| bid != id);
+        self.sync_awake_and_lru();
+    }
+
+    /// Marks the sleeping interval cache dirty so the next step rebuilds it.
+    pub(crate) fn mark_sleep_dirty(&mut self) {
+        self.sleep_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn force_sleep_for_test(&mut self, id: BodyId) {
+        if let Some(idx) = self.index_of(id) {
+            self.bodies[idx].sleeping = true;
+            self.bodies[idx].sleep_ticks = self.settings.sleep_ticks;
+            self.bodies[idx].lin_vel = Fixed3([0; 3]);
+            self.bodies[idx].ang_vel = [0; 3];
+            self.sync_awake_and_lru();
+            self.rebuild_active_cache();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_sleep_dirty(&self) -> bool {
+        self.sleep_dirty
     }
 
     /// Number of awake bodies.

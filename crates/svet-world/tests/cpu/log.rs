@@ -685,7 +685,7 @@ fn a_cut_inside_an_entry_is_truncated_at_that_entry() {
 #[test]
 fn an_unknown_op_kind_is_reported() {
     let mut bytes = three_entry_log().encode();
-    for k in [0u8, 13, KIND_BOUNDARY - 1, 200] {
+    for k in [0u8, 14, KIND_BOUNDARY - 1, 200] {
         bytes[47 + 12] = k;
         assert_eq!(OpLog::decode(&bytes), Err(WireError::UnknownKind(k)));
     }
@@ -1186,6 +1186,77 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
     let (mut w, _r) = solid3_world().into_writer();
     assert_eq!(
         Op::BodyStep { ticks: 1 }.apply(&mut w, &PrefabRegistry::new()),
+        Err(EditError::NoDynamics)
+    );
+}
+
+#[test]
+fn carve_body_op_and_result_round_trip_on_wire() {
+    use svet_world::wire::{
+        OP_CARVE_BODY, decode_op, decode_op_result, encode_op, encode_op_result,
+    };
+    use svet_world::{CarveBodyResult, Shape};
+
+    let sphere_op = Op::CarveBody {
+        body_id: 7,
+        shape: Shape::Sphere {
+            c: Fixed3([256, -128, 512]),
+            r: 384,
+        },
+        ragged_seed: 0,
+    };
+    let mut buf = Vec::new();
+    encode_op(&mut buf, &sphere_op);
+    assert_eq!(buf[0], OP_CARVE_BODY);
+    // Plan 0195 NFR §4: sphere Op::CarveBody wire encoding <= 56 B.
+    assert_eq!(buf.len(), 42);
+    let mut r = Reader::new(&buf);
+    assert_eq!(decode_op(&mut r), Ok(sphere_op.clone()));
+    assert!(r.is_empty());
+
+    let capsule_op = Op::CarveBody {
+        body_id: 9,
+        shape: Shape::Capsule {
+            a: Fixed3([0, 0, 0]),
+            b: Fixed3([1024, 0, 0]),
+            r: 512,
+        },
+        ragged_seed: 0x1234_5678,
+    };
+    buf.clear();
+    encode_op(&mut buf, &capsule_op);
+    assert_eq!(buf[0], OP_CARVE_BODY);
+    let mut r = Reader::new(&buf);
+    assert_eq!(decode_op(&mut r), Ok(capsule_op));
+    assert!(r.is_empty());
+
+    for res in [
+        OpResult::CarveBody(CarveBodyResult {
+            body_id: 7,
+            removed: vec![(1, 18), (4, 6)],
+            spawned: vec![9, 10],
+            survived: true,
+            world_aabb: ([1, 2, 3], [8, 9, 10]),
+        }),
+        OpResult::CarveBody(CarveBodyResult {
+            body_id: 11,
+            removed: vec![(2, 4)],
+            spawned: vec![],
+            survived: false,
+            world_aabb: ([-3, -2, -1], [0, 1, 2]),
+        }),
+    ] {
+        buf.clear();
+        encode_op_result(&mut buf, &res);
+        assert_eq!(buf[0], OP_CARVE_BODY);
+        let mut r = Reader::new(&buf);
+        assert_eq!(decode_op_result(&mut r), Ok(res));
+        assert!(r.is_empty());
+    }
+
+    let (mut w, _r) = solid3_world().into_writer();
+    assert_eq!(
+        sphere_op.apply(&mut w, &PrefabRegistry::new()),
         Err(EditError::NoDynamics)
     );
 }

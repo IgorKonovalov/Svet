@@ -10,6 +10,7 @@
 #![deny(clippy::iter_over_hash_type)]
 
 mod broadphase;
+mod carve;
 mod dynamics;
 mod hydro;
 mod island;
@@ -19,6 +20,7 @@ mod shape;
 mod solver;
 mod world;
 
+pub use carve::RubbleBurst;
 pub use hydro::{DEFAULT_LIQUID_DENSITY, WaterImpulse};
 pub use manifold::{ContactPoint, Manifold};
 pub use proxy::PropProxy;

@@ -533,6 +533,7 @@ fn not_the_result(want: &str, got: &OpResult) -> String {
         OpResult::Detach(_) => "a detach",
         OpResult::BodyStep(_) => "a body step",
         OpResult::Settle(_) => "a settle",
+        OpResult::CarveBody(_) => "a body carve",
     };
     format!("the host answered a {want} with {kind} result")
 }

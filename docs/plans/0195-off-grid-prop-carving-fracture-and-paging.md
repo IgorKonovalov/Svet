@@ -1,6 +1,6 @@
 # 0195: Off-grid prop carving, fracture and paging
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-27
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0137 (proposed), ADR-0127, ADR-0003, ADR-0007, ADR-0010
@@ -135,7 +135,7 @@ pub struct ContactEvent {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | not started |
+| 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | done (surface pins in `scripts/check-surface.mjs`; `wire/body.rs` extracted) |
 | 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | not started |
 | 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | not started |
 | 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |

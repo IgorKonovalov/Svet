@@ -170,6 +170,17 @@ impl WorkRates {
                     u64::from((*ticks).max(1)).saturating_mul(BODY_STEP_VOXELS_PER_TICK)
                 }
             }
+            Op::CarveBody { shape, .. } => {
+                if shape.check(&limits).is_err() {
+                    0
+                } else {
+                    shape.voxel_bounds().map_or(0, |(lo, hi)| {
+                        (0..3)
+                            .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
+                            .fold(1u64, u64::saturating_mul)
+                    })
+                }
+            }
         };
         self.per_call
             .saturating_add(self.per_voxel.saturating_mul(voxels))
@@ -196,6 +207,24 @@ impl WorkRates {
                 .voxels
                 .iter()
                 .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            return self
+                .per_call
+                .saturating_add(self.per_voxel.saturating_mul(voxels));
+        }
+        if let OpResult::CarveBody(cb) = r {
+            let removed = cb
+                .removed
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            let shape_voxels = match op {
+                Op::CarveBody { shape, .. } => shape.voxel_bounds().map_or(0, |(lo, hi)| {
+                    (0..3)
+                        .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
+                        .fold(1u64, u64::saturating_mul)
+                }),
+                _ => 0,
+            };
+            let voxels = removed.max(shape_voxels);
             return self
                 .per_call
                 .saturating_add(self.per_voxel.saturating_mul(voxels));

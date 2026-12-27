@@ -48,6 +48,7 @@ use crate::fixed::Fixed3;
 use crate::limits::Field;
 use crate::material::{MAX_MATERIALS, Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
+use crate::shape::Shape;
 use crate::stamp::StampPolicy;
 use crate::store::World;
 use crate::wire::{KIND_BOUNDARY, Reader, WireError, Writer, decode_op, encode_op};
@@ -157,6 +158,17 @@ pub enum Op {
         /// Identifier of the body to settle.
         body_id: u32,
     },
+    /// Carves solid voxels of rigid body `body_id` matching world-space `shape`, splitting
+    /// disconnected `> 4`-voxel components into child bodies and routing `1..=4`-voxel crumbs to
+    /// client-side rubble bursts (ADR-0137). Wire kind 13.
+    CarveBody {
+        /// Identifier of the target rigid body.
+        body_id: u32,
+        /// World-space carve shape (evaluated against posed body voxel centres).
+        shape: Shape,
+        /// `0` = smooth shape, `> 0` = deterministic staggered boundary teeth.
+        ragged_seed: u32,
+    },
 }
 
 /// Pluggable deterministic rigid-body dynamics handler (ADR-0127), implemented by
@@ -195,6 +207,15 @@ pub trait Dynamics: Send {
     /// Applies [`Op::Settle`].
     fn settle(&mut self, writer: &mut WorldWriter, body_id: u32)
     -> Result<SettleResult, EditError>;
+
+    /// Applies [`Op::CarveBody`] (ADR-0137).
+    fn carve_body(
+        &mut self,
+        writer: &mut WorldWriter,
+        body_id: u32,
+        shape: Shape,
+        ragged_seed: u32,
+    ) -> Result<CarveBodyResult, EditError>;
 }
 
 impl Op {
@@ -252,6 +273,16 @@ impl Op {
             Self::Settle { body_id } => {
                 let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
                 dyn_h.settle(writer, *body_id).map(OpResult::Settle)
+            }
+            Self::CarveBody {
+                body_id,
+                shape,
+                ragged_seed,
+            } => {
+                let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
+                dyn_h
+                    .carve_body(writer, *body_id, *shape, *ragged_seed)
+                    .map(OpResult::CarveBody)
             }
             _ => {
                 let res = self.apply_to(writer.world(), prefabs)?;
@@ -311,7 +342,8 @@ impl Op {
             Self::SpawnBody { .. }
             | Self::Detach { .. }
             | Self::BodyStep { .. }
-            | Self::Settle { .. } => Err(EditError::NoDynamics),
+            | Self::Settle { .. }
+            | Self::CarveBody { .. } => Err(EditError::NoDynamics),
         }
     }
 }
@@ -372,6 +404,21 @@ pub struct SettleResult {
     pub aabb: Option<(VoxelCoord, VoxelCoord)>,
 }
 
+/// What [`Op::CarveBody`] carved from a rigid body (ADR-0137).
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct CarveBodyResult {
+    /// Target rigid-body identifier.
+    pub body_id: u32,
+    /// Solid voxels removed directly by the carve shape, ascending by material.
+    pub removed: Vec<(MaterialId, u32)>,
+    /// Child body identifiers spawned for disconnected `> 4`-voxel components, ascending.
+    pub spawned: Vec<u32>,
+    /// `false` when the target shrunk to `<= 4` solid voxels (routed to rubble) or emptied.
+    pub survived: bool,
+    /// Inclusive world-space voxel bounds affected by the carve.
+    pub world_aabb: ([i32; 3], [i32; 3]),
+}
+
 /// What an applied op changed: an edit's or a stamp's [`EditResult`], a collapse op's result,
 /// or a rigid-body physics op's result.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -392,6 +439,8 @@ pub enum OpResult {
     BodyStep(BodyStepResult),
     /// A rigid-body settle result.
     Settle(SettleResult),
+    /// A rigid-body carve result.
+    CarveBody(CarveBodyResult),
 }
 
 impl OpResult {
@@ -403,7 +452,7 @@ impl OpResult {
             Self::Drop(d) => d.edit_result(),
             Self::Remove(r) => r.edit_result(),
             Self::Pile(p) => p.edit_result(),
-            Self::SpawnBody(_) | Self::BodyStep(_) => EditResult::default(),
+            Self::SpawnBody(_) | Self::BodyStep(_) | Self::CarveBody(_) => EditResult::default(),
             Self::Detach(d) => EditResult {
                 changed_from: d.detached.clone(),
                 touched: d.touched.clone(),
@@ -437,7 +486,7 @@ impl OpResult {
             Self::Drop(d) => d.aabb,
             Self::Remove(r) => r.aabb,
             Self::Pile(p) => p.aabb,
-            Self::SpawnBody(_) | Self::BodyStep(_) => None,
+            Self::SpawnBody(_) | Self::BodyStep(_) | Self::CarveBody(_) => None,
             Self::Detach(d) => d.aabb,
             Self::Settle(s) => s.aabb,
         }

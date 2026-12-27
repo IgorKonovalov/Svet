@@ -286,6 +286,16 @@ impl Dynamics for SharedDynamics {
     ) -> Result<SettleResult, EditError> {
         self.lock().settle(writer, body_id)
     }
+
+    fn carve_body(
+        &mut self,
+        writer: &mut WorldWriter,
+        body_id: u32,
+        shape: svet_world::Shape,
+        ragged_seed: u32,
+    ) -> Result<svet_world::CarveBodyResult, EditError> {
+        self.lock().carve_body(writer, body_id, shape, ragged_seed)
+    }
 }
 
 /// Converts a rigid body's prefab and `com_local` into a `svet_entity::Model` (tiling volumes
