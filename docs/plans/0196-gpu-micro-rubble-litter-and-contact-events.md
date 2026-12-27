@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Implement `ADR-0127` Tier 3 WGSL micro-rubble ([ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)) so destruction is both physically conserved and visually visceral: feed exact removed-material `5 cm` tool-carve chips/sawdust and `10 cm` fracture bricks (`RubbleBurst`s from [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) plus world `EditOp::Carve` shells) into a lazy profile-sized GPU storage ring (`65,536` chips = `4.00 MiB` `Floor`/`Rich`, `16,384` = `1.00 MiB` `Portable`, `+0 B` idle), collide chips in `"rubble step"` directly against `mirror.wgsl`'s 64-byte brick occupancy bitmasks with floor sleeping (`CHIP_SLEEPING`, woken when undermined by a new dig), and draw them post-FSR 2 in `"rubble draw"` as hardware-depth-buffered instanced 3D oriented boxes lit by `MaterialTable`, 3D sun shadows and `bake::Store` irradiance (`+0` knobs).
+Implement `ADR-0127` Tier 3 WGSL micro-rubble ([ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)) so destruction is both physically conserved and visually visceral: feed exact removed-material `5 cm` tool-carve chips/sawdust and `10 cm` fracture bricks (`RubbleBurst`s from [Plan 0195](done/0195-off-grid-prop-carving-fracture-and-paging.md) plus world `EditOp::Carve` shells) into a lazy profile-sized GPU storage ring (`65,536` chips = `4.00 MiB` `Floor`/`Rich`, `16,384` = `1.00 MiB` `Portable`, `+0 B` idle), collide chips in `"rubble step"` directly against `mirror.wgsl`'s 64-byte brick occupancy bitmasks with floor sleeping (`CHIP_SLEEPING`, woken when undermined by a new dig), and draw them post-FSR 2 in `"rubble draw"` as hardware-depth-buffered instanced 3D oriented boxes lit by `MaterialTable`, 3D sun shadows and `bake::Store` irradiance (`+0` knobs).
 
 ## Context & decision
 
@@ -94,7 +94,7 @@ pub struct GpuRubbleSpawn {
 ## What this plan does NOT do
 
 - **Secondary water-reflection or shadow-map casting from `5–10 cm` micro-rubble:** Chips read world sun/store shadows and self-occlude via `Depth16Unorm`, while only Tier 2 `svet-physics` `RigidBody` slabs cast dynamic entity sun shadows (`ADR-0117`).
-- **Procedural `svet-audio` impact/scrape foley synthesis:** [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) exposes `BodyWorld::drain_contact_events`; wiring audio synthesis hooks stays tracked in `docs/backlog/world-and-streaming.md` for consumer foley.
+- **Procedural `svet-audio` impact/scrape foley synthesis:** [Plan 0195](done/0195-off-grid-prop-carving-fracture-and-paging.md) exposes `BodyWorld::drain_contact_events`; wiring audio synthesis hooks stays tracked in `docs/backlog/world-and-streaming.md` for consumer foley.
 
 ## What this removes
 

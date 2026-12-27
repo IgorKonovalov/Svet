@@ -78,7 +78,7 @@ pub struct WoodDetail {
 ## What this plan does NOT do
 
 - **Notre-Dame `5 cm` masonry cores:** Owned by open [Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (which can reuse the rubble-core convention when built).
-- **Rigid-body impact fracture, off-grid `Prop` chopping or GPU rubble chips:** Built immediately on top of these material layers and `strength`/`debris` rows in [Plan 0195](../0195-off-grid-prop-carving-fracture-and-paging.md) and [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md).
+- **Rigid-body impact fracture, off-grid `Prop` chopping or GPU rubble chips:** Built immediately on top of these material layers and `strength`/`debris` rows in [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) and [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md).
 
 ## What this removes
 
@@ -116,4 +116,4 @@ pub struct WoodDetail {
 
 ## Followups
 
-- Feeds multi-material off-grid log chopping and masonry impact fracture in [Plan 0195](../0195-off-grid-prop-carving-fracture-and-paging.md) and exact-material `5 cm`/`10 cm` GPU micro-rubble piles in [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md).
+- Feeds multi-material off-grid log chopping and masonry impact fracture in [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) and exact-material `5 cm`/`10 cm` GPU micro-rubble piles in [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md).

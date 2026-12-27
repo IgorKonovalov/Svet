@@ -504,7 +504,7 @@ loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
   **`51 B`** for a ragged sphere carve (`+4 B` `u32` seed; rejects `seed == 0` with
   `WireError::NonCanonical`), while `ragged_seed == 0` stays byte-identical at **`47 B`**.
 
-## Off-grid body carving and body raycast ([Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md), [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), 2026-12-27)
+## Off-grid body carving and body raycast ([Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md), [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), 2026-12-27)
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-minute load `7.62 -> 4.30`
