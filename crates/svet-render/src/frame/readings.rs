@@ -153,14 +153,14 @@ pub fn liquid_rec(frame: &Frame) -> Option<&wgpu::Buffer> {
 
 /// The active toroidal shallow-water heightfield texture (`512 x 512` `Rg32Float`:
 /// `(eta_m, v_z_m_s)`, ADR-0135), `None` on dry worlds.
-pub fn water_wave_height(frame: &Frame) -> Option<&wgpu::Texture> {
+pub fn water_wave_height(frame: &Frame) -> Option<wgpu::Texture> {
     frame.liquid.waves.active_height_texture()
 }
 
 /// The toroidal shallow-water bathymetry cache (`512 x 512` `Rg32Float`:
 /// `(z_surf_m, depth_H_m)`, ADR-0135), `None` on dry worlds.
-pub fn water_wave_bathy(frame: &Frame) -> Option<&wgpu::Texture> {
-    frame.liquid.waves.targets().map(|t| &t.bathy)
+pub fn water_wave_bathy(frame: &Frame) -> Option<wgpu::Texture> {
+    frame.liquid.waves.bathy_texture()
 }
 
 /// Compute dispatches recorded inside the `"water wave"` pass slot on the last encode (`0` on dry

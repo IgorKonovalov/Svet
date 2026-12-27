@@ -438,7 +438,6 @@ impl LiquidState {
             .get_or_init(|| LiquidTargets::new(device, size[0], size[1]))
     }
 
-    /// Drops any allocated targets on resize; dry frames stay at `0 B`.
     /// Drops screen-sized liquid targets on resize (the `512 x 512` world-space shallow-water
     /// wave heightfield is resolution-independent and persists across window resizes).
     pub(super) fn clear_targets(&mut self) {
@@ -478,10 +477,13 @@ impl LiquidState {
     }
 
     /// The `(water_wave_tex, water_bathy_tex)` textures bound to `hit.wgsl` bindings 10 and 11.
-    pub(super) fn hit_wave_inputs(&self, plan: Option<&WaterWavePlan>) -> [&wgpu::Texture; 2] {
-        match (plan, self.waves.targets()) {
-            (Some(p), Some(t)) => [&t.ping_pong[p.active_tex_idx], &t.bathy],
-            _ => [self.waves.placeholder(), self.waves.placeholder()],
+    pub(super) fn hit_wave_inputs<'a>(
+        &'a self,
+        plan: Option<&'a WaterWavePlan>,
+    ) -> [&'a wgpu::Texture; 2] {
+        match plan {
+            Some(p) => [&p.targets.ping_pong[p.active_tex_idx], &p.targets.bathy],
+            None => [self.waves.placeholder(), self.waves.placeholder()],
         }
     }
 

@@ -307,7 +307,7 @@ fn central_impulse_radiates_isotropic_crest_absorbs_in_sponge_and_survives_50ms_
     }
 
     let tex = water_wave_height(&frame).expect("water wave height allocated");
-    let raw = read_f32_texels(&device, &queue, tex);
+    let raw = read_f32_texels(&device, &queue, &tex);
     assert_eq!(raw.len(), (WATER_WAVE_RES * WATER_WAVE_RES * 2) as usize);
     let non_finite = raw.iter().filter(|v| !v.is_finite()).count();
     assert_eq!(
@@ -404,7 +404,7 @@ fn deep_basin_propagates_crest_at_least_1_8x_farther_than_shallow_sandbar() {
             frame.render_once(&gpu, &cam, &light);
         }
         let tex = water_wave_height(frame).expect("water wave height");
-        let raw = read_f32_texels(&device, &queue, tex);
+        let raw = read_f32_texels(&device, &queue, &tex);
         let mut best_r = 0.0_f32;
         let mut best_eta = 0.0_f32;
         // Scan along +x (`gy = 0`, `y = +0.075 m`) past the central trough (`gx >= 3`).
@@ -487,7 +487,7 @@ fn solid_stone_pier_reflects_waves_with_under_1e_4_leakage_behind_wall() {
             frame.render_once(&gpu, &cam, &light);
         }
         let tex = water_wave_height(frame).expect("water wave height");
-        read_f32_texels(&device, &queue, tex)
+        read_f32_texels(&device, &queue, &tex)
     };
 
     let raw_pier = run_pond(&mut frame, true);

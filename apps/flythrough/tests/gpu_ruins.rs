@@ -1,6 +1,6 @@
-//! `ruins_lake.png` and `water_waves_splash.png`: the ruins demo world's `lake` shot at the Floor
-//! profile and Plan 0184's shallow-water splash/floating-prop golden on the software adapter
-//! (lavapipe), 320 x 180, blessed with `SVET_BLESS=1`.
+//! `ruins_lake.png` (`320 x 180`, the ruins demo world's `lake` shot at the Floor profile) and
+//! `water_waves_splash.png` (`160 x 90`, Plan 0184's shallow-water splash/floating-prop golden)
+//! on the software adapter (lavapipe), blessed with `SVET_BLESS=1`.
 
 use std::sync::Arc;
 

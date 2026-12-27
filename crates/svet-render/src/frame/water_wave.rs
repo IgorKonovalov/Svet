@@ -3,10 +3,10 @@
 //!
 //! Dry worlds allocate zero shallow-water textures (`bytes() == 0`) and record zero dispatches.
 //! On the first encode over a [`crate::GpuWorld`] with a `LIQUID` material row,
-//! [`WaterWaveState::ensure`] allocates `wave_ping_pong` (`2 x 2.00 MiB` `Rg32Float` `(eta, v_z)`)
+//! [`WaterWaveState::prepare`] allocates `wave_ping_pong` (`2 x 2.00 MiB` `Rg32Float` `(eta, v_z)`)
 //! and `wave_bathy` (`2.00 MiB` `Rg32Float` `(z_surf_m, depth_H_m)`), `6.00 MiB` total.
 
-use std::sync::{Mutex, OnceLock, atomic::AtomicU32};
+use std::sync::{Arc, Mutex, atomic::AtomicU32};
 
 use super::liquid::LiquidParams;
 use crate::gpu_util::{BindCache, Res};
@@ -109,6 +109,7 @@ impl WaterWaveTargets {
 
 #[derive(Default)]
 struct WaterWaveInner {
+    targets: Option<Arc<WaterWaveTargets>>,
     initialized: bool,
     world_id: u64,
     chunk_xy_seq: u64,
@@ -120,6 +121,7 @@ struct WaterWaveInner {
 
 /// Prepared bind groups for one frame's `"water wave"` slot.
 pub(super) struct WaterWavePlan {
+    pub(super) targets: Arc<WaterWaveTargets>,
     pub(super) bathy_bind: Option<wgpu::BindGroup>,
     pub(super) step_binds: Vec<wgpu::BindGroup>,
     pub(super) active_tex_idx: usize,
@@ -128,7 +130,6 @@ pub(super) struct WaterWavePlan {
 
 /// Lazy shallow-water heightfield state owned by [`super::LiquidState`].
 pub(super) struct WaterWaveState {
-    targets: OnceLock<WaterWaveTargets>,
     placeholder: wgpu::Texture,
     uniform: wgpu::Buffer,
     inner: Mutex<WaterWaveInner>,
@@ -158,7 +159,6 @@ impl WaterWaveState {
             mapped_at_creation: false,
         });
         Self {
-            targets: OnceLock::new(),
             placeholder,
             uniform,
             inner: Mutex::new(WaterWaveInner::default()),
@@ -221,25 +221,36 @@ impl WaterWaveState {
     }
 
     pub(super) fn bytes(&self) -> u64 {
-        self.targets.get().map_or(0, WaterWaveTargets::bytes)
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .targets
+            .as_ref()
+            .map_or(0, |t| t.bytes())
     }
 
     pub(super) fn placeholder(&self) -> &wgpu::Texture {
         &self.placeholder
     }
 
-    pub(super) fn targets(&self) -> Option<&WaterWaveTargets> {
-        self.targets.get()
-    }
-
-    pub(super) fn active_height_texture(&self) -> Option<&wgpu::Texture> {
-        let t = self.targets.get()?;
-        let cur = self
-            .inner
+    pub(super) fn bathy_texture(&self) -> Option<wgpu::Texture> {
+        self.inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .cur;
-        Some(&t.ping_pong[cur])
+            .targets
+            .as_ref()
+            .map(|t| t.bathy.clone())
+    }
+
+    pub(super) fn active_height_texture(&self) -> Option<wgpu::Texture> {
+        let inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        inner
+            .targets
+            .as_ref()
+            .map(|t| t.ping_pong[inner.cur].clone())
     }
 
     pub(super) fn last_dispatches(&self) -> u32 {
@@ -252,10 +263,6 @@ impl WaterWaveState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .origin_tex
-    }
-
-    fn ensure(&self, device: &wgpu::Device) -> &WaterWaveTargets {
-        self.targets.get_or_init(|| WaterWaveTargets::new(device))
     }
 
     /// Prepares the per-frame bathymetry refresh and CFL-clamped shallow-water PDE substeps on
@@ -283,12 +290,18 @@ impl WaterWaveState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !world.has_liquid() {
+            inner.targets = None;
+            inner.initialized = false;
             inner.queued.clear();
             self.last_dispatches
                 .store(0, std::sync::atomic::Ordering::Relaxed);
             return None;
         }
-        let targets = self.ensure(device);
+        let targets = Arc::clone(
+            inner
+                .targets
+                .get_or_insert_with(|| Arc::new(WaterWaveTargets::new(device))),
+        );
         let vox_m = world.voxel_size().max(1e-4);
         let cam_xy_m = [cam_origin_vox[0] * vox_m, cam_origin_vox[1] * vox_m];
         let snap_xy = cam_xy_m.map(|m| {
@@ -418,6 +431,7 @@ impl WaterWaveState {
             .store(total_dispatches, std::sync::atomic::Ordering::Relaxed);
 
         Some(WaterWavePlan {
+            targets,
             bathy_bind,
             step_binds,
             active_tex_idx: cur,
