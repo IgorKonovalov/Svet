@@ -214,7 +214,6 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| m.volumetrics = m.volumetrics.next(),
     },
     hud::clouds::CLOUDS_QUALITY,
-    hud::clouds::CLOUD_STYLE,
     hud::clouds::CLOUD_COVERAGE,
     hud::clouds::CLOUD_DENSITY,
     hud::clouds::CLOUD_BASE,

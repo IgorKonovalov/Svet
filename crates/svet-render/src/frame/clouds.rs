@@ -332,7 +332,6 @@ impl Frame {
         let reset = match (self.clouds.config, next) {
             (Some(old), Some(new)) => {
                 old.seed != new.seed
-                    || old.style != new.style
                     || (old.coverage - new.coverage).abs() > 0.08
                     || (old.base_m - new.base_m).abs() > 50.0
                     || (old.thickness_m - new.thickness_m).abs() > 50.0
@@ -443,7 +442,7 @@ impl Frame {
             flags |= CLOUD_FLAG_EVERY_PIXEL;
         }
 
-        let inside_shell = cam_m[2] >= cfg.base_m && cam_m[2] <= eff_top;
+        let near_shell = cam_m[2] >= (cfg.base_m - 150.0) && cam_m[2] <= (eff_top + 150.0);
         let hist_valid = if keep == Keep::History && has_cumulus {
             let frame_ok = (p.history & 1) != 0 && (p.lighting & LIGHTING_SKY_CHANGED) == 0;
             let was_ready = self.clouds.history_ready.swap(true, Ordering::Relaxed);
@@ -470,7 +469,7 @@ impl Frame {
         };
         drop(prev_slot);
 
-        let grid_flags = u32::from(hist_valid) | (u32::from(inside_shell) << 1);
+        let grid_flags = u32::from(hist_valid) | (u32::from(near_shell) << 1);
         let (bsm_origin, bsm_right, bsm_up, bsm_dir) = match bsm_frame {
             Some(f) => (f.origin, f.right, f.up, f.dir),
             None => ([0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4]),
@@ -484,12 +483,7 @@ impl Frame {
             None => ([0.0; 4], [0.0; 4], [0.0; 4]),
         };
         let u = CloudUniform {
-            info: [
-                flags,
-                self.clouds.quality as u32,
-                cfg.style as u32,
-                cfg.seed,
-            ],
+            info: [flags, self.clouds.quality as u32, 0, cfg.seed],
             shell: [cfg.coverage, cfg.density, cfg.base_m, cfg.thickness_m],
             upper: [
                 cfg.anvil_top_m,
@@ -591,6 +585,7 @@ impl Frame {
                         Res::Buf(&self.sky.irradiance),
                         Res::Tex(&ct.march_color),
                         Res::Tex(&ct.march_depth),
+                        Res::Tex(&self.targets.hit_pos[c]),
                     ],
                 );
                 let r = self.binds.io(
@@ -603,6 +598,7 @@ impl Frame {
                         Res::Tex(&ct.hist_depth[q]),
                         Res::Tex(&ct.hist_color[c]),
                         Res::Tex(&ct.hist_depth[c]),
+                        Res::Tex(&self.targets.hit_pos[c]),
                     ],
                 );
                 (Some(m), Some(r))

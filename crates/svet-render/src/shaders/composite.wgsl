@@ -713,6 +713,45 @@ fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
     return out;
 }
 
+// Depth-gated 3D cumulus compositing over pre-exposed scene radiance `c` at primary hit
+// distance `t_scene_m` (metres). Skips foreground surfaces in front of the cloud shell entry
+// and enforces a physical Beer-Lambert transmittance floor along `t_scene_m - t_enter` so
+// quarter-res silhouettes against sky never bleed onto near geometry (`Plan 0187 Phase 5`).
+fn composite_cumulus_over_scene(
+    px: vec2<i32>,
+    ray: Ray,
+    t_scene_m: f32,
+    c: vec3<f32>,
+    ex: f32,
+) -> vec3<f32> {
+    if (!clouds_cumulus_active() || !sky_on() || (sky.flags & SKY_UNIFORM) != 0u) {
+        return c;
+    }
+    let bounds = cloud_shell_bounds_m(
+        sky.camera_alt * 1000.0,
+        ray.d.z,
+        clouds.shell.z,
+        cloud_effective_top_m(),
+        sky.bottom_radius,
+    );
+    let t_enter = max(bounds.x, 0.0);
+    if (bounds.y <= bounds.x || t_scene_m <= t_enter + 0.5) {
+        return c;
+    }
+    let c_uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
+    let cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
+    let path_in_shell = max(t_scene_m - t_enter, 0.0);
+    let t_min = exp(-path_in_shell * clouds.shell.y * 1.15);
+    var cum_t = clamp(cum.a, 0.0, 1.0);
+    var cum_rgb = max(cum.rgb, vec3<f32>(0.0));
+    if (cum_t < t_min && cum_t < 0.9999) {
+        let scale = (1.0 - t_min) / max(1.0 - cum_t, 1e-4);
+        cum_rgb *= scale;
+        cum_t = t_min;
+    }
+    return c * cum_t + cum_rgb * ex;
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let hit_info = textureLoad(hit_info_in, px, 0);
@@ -755,6 +794,8 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let ray = pixel_ray(vec2<u32>(px));
     let vox_m = froxel_voxel_size_m();
     var c = vec3<f32>(0.0);
+    var sky_cumulus_done = false;
+    var t_haze_m = 0.0;
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && !is_liq) {
@@ -766,6 +807,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 && d.z < 0.0) {
                 c = far_haze(px, ray, ex);
                 t_miss_m = max(params.far_seam.w * vox_m, FROXEL_FAR_M);
+                t_haze_m = t_miss_m;
             } else {
                 var sky_l = sky_radiance(d) + night_body_disc(d);
                 if (night_on()) {
@@ -795,6 +837,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                     let c_uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
                     let cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
                     sky_l = sky_l * cum.a + cum.rgb;
+                    sky_cumulus_done = true;
                 }
                 c = media_at(px, rec, ray, sky_l * ex, ex);
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
@@ -917,6 +960,16 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
+    }
+    if (!sky_cumulus_done && (params.flags & FLAG_CUTAWAY) == 0u && view == VIEW_SHADED) {
+        let t_scene_m = select(
+            select(t_haze_m, rec.t * vox_m, rec.found),
+            l_mul.a * vox_m,
+            is_liq,
+        );
+        if (t_scene_m > 0.0) {
+            c = composite_cumulus_over_scene(px, ray, t_scene_m, c, ex);
+        }
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);
     // Post-meter lightning flash (`ADR-0031`): added after `meter_of` so `meter_tiles` and

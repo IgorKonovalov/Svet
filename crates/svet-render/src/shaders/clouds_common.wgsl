@@ -9,7 +9,7 @@
 // binding unused textures into consumer layouts.
 
 struct CloudUniform {
-    // [flags, quality (0..3), style (0=Smooth, 1=Voxel), seed]
+    // [flags, quality (0..3), reserved (0), seed]
     info: vec4<u32>,
     // [coverage, density, base_m, thickness_m]
     shell: vec4<f32>,
@@ -146,7 +146,8 @@ fn cloud_shell_bounds_m(
     let r_lo = bottom_radius_km + alt_lo_m * 0.001;
     let r_hi = bottom_radius_km + alt_hi_m * 0.001;
     if (cam_alt_m < alt_lo_m) {
-        if (dz <= -0.02) {
+        let horizon_dip = -sqrt(max(2.0 * max(cam_alt_m, 0.0) * 0.001 / bottom_radius_km, 0.0));
+        if (dz <= horizon_dip + 0.002) {
             return vec2<f32>(-1.0);
         }
         let t0 = cloud_sphere_hit_km(r, dz, r_lo, true);
@@ -207,6 +208,55 @@ fn cloud_sample_3d(tex: texture_3d<f32>, uvw: vec3<f32>, mip: i32) -> vec4<f32> 
     let x01 = mix(c001, c101, f.x);
     let x11 = mix(c011, c111, f.x);
     return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+
+// Repeating trilinear `textureLoad` on a power-of-two 3D texture at continuous mip level
+// `mip_f` in `[0, 4]`, blending integer mips only when `fract(mip_f) > 0.01`.
+fn cloud_sample_3d_lod(tex: texture_3d<f32>, uvw: vec3<f32>, mip_f: f32) -> vec4<f32> {
+    let m = clamp(mip_f, 0.0, 4.0);
+    let m0 = i32(floor(m));
+    let f = m - f32(m0);
+    let c0 = cloud_sample_3d(tex, uvw, m0);
+    if (f <= 0.01 || m0 >= 4) {
+        return c0;
+    }
+    let c1 = cloud_sample_3d(tex, uvw, m0 + 1);
+    return mix(c0, c1, f);
+}
+
+// Returns `vec2(t_min_m, t_max_m)` across the 2x2 full-res pixels covered by quarter-res
+// texel `qpx`. Sky misses (`hit_pos.w >= 1e20`) map to `1e9` metres.
+fn cloud_quarter_hit_range_m(hit_pos: texture_2d<f32>, qpx: vec2<i32>, vox_m: f32) -> vec2<f32> {
+    let full_dims = vec2<i32>(textureDimensions(hit_pos));
+    let max_p = full_dims - vec2<i32>(1);
+    let p0 = clamp(qpx * 2, vec2<i32>(0), max_p);
+    let p1 = min(p0 + vec2<i32>(1, 0), max_p);
+    let p2 = min(p0 + vec2<i32>(0, 1), max_p);
+    let p3 = min(p0 + vec2<i32>(1, 1), max_p);
+    let s = max(vox_m, 1e-4);
+    let w0 = textureLoad(hit_pos, p0, 0).w;
+    let w1 = textureLoad(hit_pos, p1, 0).w;
+    let w2 = textureLoad(hit_pos, p2, 0).w;
+    let w3 = textureLoad(hit_pos, p3, 0).w;
+    let t0 = select(w0 * s, 1.0e9, w0 >= 1.0e20);
+    let t1 = select(w1 * s, 1.0e9, w1 >= 1.0e20);
+    let t2 = select(w2 * s, 1.0e9, w2 >= 1.0e20);
+    let t3 = select(w3 * s, 1.0e9, w3 >= 1.0e20);
+    return vec2<f32>(min(min(t0, t1), min(t2, t3)), max(max(t0, t1), max(t2, t3)));
+}
+
+// Whether a quarter-res 2x2 depth span `(t_min_m, t_max_m)` crosses a terrain/sky or large
+// foreground/background depth discontinuity (forces `1x1` march + sharp reconstruct).
+fn cloud_depth_is_edge(range_m: vec2<f32>) -> bool {
+    let hi_sky = range_m.y >= 5.0e8;
+    let lo_sky = range_m.x >= 5.0e8;
+    if (hi_sky != lo_sky) {
+        return true;
+    }
+    if (hi_sky) {
+        return false;
+    }
+    return (range_m.y - range_m.x) > max(range_m.x * 0.25, 25.0);
 }
 
 // Clamped bilinear `textureLoad` on a 2D texture at normalized `uv` in `[0, 1]^2`.
@@ -308,32 +358,25 @@ fn cloud_height_profile(h: f32, w_type: f32, fair_frac: f32) -> f32 {
     return clamp(bot * top + 0.45 * anvil_shelf, 0.0, 1.0);
 }
 
-// Evaluates cumulus extinction coefficient (`m^-1`) at world-metre position `p_m` (`p_m.z` is
-// altitude above sea level in metres). Supports both `CloudStyle::Smooth` (0) and
-// `CloudStyle::Voxel` (1).
-fn cloud_density_at(
+// Evaluates smooth cumulus extinction coefficient (`m^-1`) at world-metre position `p_m`
+// (`p_m.z` is altitude above sea level in metres) with continuous base-noise mip `mip_f` and
+// Nyquist-scaled detail erosion weight `detail_scale` in `[0, 1]`.
+fn cloud_density_lod(
     p_m: vec3<f32>,
     base_tex: texture_3d<f32>,
     detail_tex: texture_3d<f32>,
-    mip: i32,
-    do_detail: bool,
+    mip_f: f32,
+    detail_scale: f32,
+    trilinear: bool,
 ) -> f32 {
     let base_m = clouds.shell.z;
     let eff_top_m = cloud_effective_top_m();
     let span_m = max(eff_top_m - base_m, 100.0);
-    var p = p_m;
-    let is_voxel = clouds.info.z == 1u;
-    if (is_voxel) {
-        // Macro-voxel quantization (`160 m` horizontal x `110 m` vertical cells) for chunky
-        // voxel-stepped cumulus silhouettes trialled in Phase 4.
-        let cell = vec3<f32>(160.0, 160.0, 110.0);
-        p = (floor(p / cell) + 0.5) * cell;
-    }
-    let h = (p.z - base_m) / span_m;
+    let h = (p_m.z - base_m) / span_m;
     if (h <= 0.0 || h >= 1.0) {
         return 0.0;
     }
-    let weather = cloud_weather(p.xy);
+    let weather = cloud_weather(p_m.xy);
     let cov = weather.x;
     if (cov <= 0.005) {
         return 0.0;
@@ -346,16 +389,16 @@ fn cloud_density_at(
 
     // Wind advection + gentle upper shear tilt.
     let adv = vec3<f32>(
-        p.x - clouds.wind.x * clouds.upper.w + h * 180.0,
-        p.y - clouds.wind.y * clouds.upper.w,
-        p.z - base_m,
+        p_m.x - clouds.wind.x * clouds.upper.w + h * 180.0,
+        p_m.y - clouds.wind.y * clouds.upper.w,
+        p_m.z - base_m,
     );
     let base_uvw = adv * vec3<f32>(0.00028, 0.00028, 0.00034);
     var bn: vec4<f32>;
-    if (do_detail && !is_voxel) {
-        bn = cloud_sample_3d(base_tex, base_uvw, mip);
+    if (trilinear) {
+        bn = cloud_sample_3d_lod(base_tex, base_uvw, mip_f);
     } else {
-        bn = cloud_sample_3d_nearest(base_tex, base_uvw, mip);
+        bn = cloud_sample_3d_nearest(base_tex, base_uvw, i32(mip_f));
     }
     let low_fbm = 0.625 * bn.y + 0.25 * bn.z + 0.125 * bn.w;
     let base_shape = clamp(0.65 * bn.x + 0.35 * low_fbm, 0.0, 1.0);
@@ -366,22 +409,39 @@ fn cloud_density_at(
         return 0.0;
     }
 
-    if (do_detail && !is_voxel && clouds.wind.z > 0.0) {
+    let det_w = clouds.wind.z * detail_scale;
+    if (det_w > 0.01) {
         let det_uvw = adv * 0.00145 + vec3<f32>(0.0, 0.0, clouds.upper.w * 0.004);
         let dn = cloud_sample_3d(detail_tex, det_uvw, 0);
         let det_fbm = 0.625 * dn.x + 0.25 * dn.y + 0.125 * dn.z;
         // Billowy wisps at the base, crisp cauliflower erosion near the top.
         let det_mod = mix(det_fbm, 1.0 - det_fbm, clamp(h * 1.4, 0.0, 1.0));
-        let erode = det_mod * 0.55 * clouds.wind.z * (1.0 - d * 0.65);
+        let erode = det_mod * 0.55 * det_w * (1.0 - d * 0.65);
         d = clamp((d - erode) / max(1.0 - erode, 0.25), 0.0, 1.0);
-    } else if (is_voxel) {
-        // Crisp step threshold for voxel clouds so individual macro-voxels read solidly.
-        d = smoothstep(0.08, 0.22, d) * mix(0.65, 1.0, d);
     }
 
     // Slight altitude density ramp: softer fluffy bases, denser sunlit upper cores.
     let alt_boost = mix(0.65, 1.15, smoothstep(0.0, 0.55, h));
     return d * clouds.shell.y * alt_boost;
+}
+
+// Coarse integer-mip cumulus extinction helper used by sun optical-depth integrals, `cloud_sky`
+// hemisphere LUT and `cloud_bsm`.
+fn cloud_density_at(
+    p_m: vec3<f32>,
+    base_tex: texture_3d<f32>,
+    detail_tex: texture_3d<f32>,
+    mip: i32,
+    do_detail: bool,
+) -> f32 {
+    return cloud_density_lod(
+        p_m,
+        base_tex,
+        detail_tex,
+        f32(mip),
+        select(0.0, 1.0, do_detail),
+        do_detail,
+    );
 }
 
 // 3-octave Wrenninge/Hillaire multi-scattering sun contribution from sun optical depth
@@ -457,7 +517,7 @@ fn cloud_cirrus_eval(
     let field = clamp(patch_n * 0.48 + wisps * 0.68, 0.0, 1.0);
     let lo = clamp(1.0 - cov * 0.92, 0.02, 0.96);
     let hi = clamp(lo + 0.36, lo + 0.08, 1.0);
-    let horizon_fade = smoothstep(0.005, 0.10, d.z);
+    let horizon_fade = smoothstep(0.06, 0.22, d.z);
     let density = smoothstep(lo, hi, field) * horizon_fade;
     if (density <= 1e-4) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);

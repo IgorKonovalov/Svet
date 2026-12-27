@@ -118,7 +118,7 @@ pub(crate) fn set_sky_and_styles(
     let mut clouds =
         modes
             .cloud_modes
-            .clouds_at(modes.sky, modes.clouds, modes.clock.elapsed_s as f32);
+            .clouds_at(modes.sky, modes.clouds, modes.cloud_modes.elapsed_s as f32);
     if modes.weather_modes.couples_clouds(modes.weather)
         && let Some(ref mut c) = clouds
     {

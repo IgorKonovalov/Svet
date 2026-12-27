@@ -319,6 +319,7 @@ impl Run {
         let period = self.tick_step.period_us();
         let clock_dt = self.held.clock_s(step, period);
         self.modes.clock.advance(clock_dt);
+        self.modes.cloud_modes.advance(clock_dt);
         self.modes.weather_modes.step_dt(clock_dt);
         let castle_stone = self
             .args

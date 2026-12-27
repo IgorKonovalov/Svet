@@ -137,10 +137,6 @@ impl Run {
             out.push_str(", clouds ");
             out.push_str(self.modes.clouds.name());
         }
-        if self.modes.cloud_modes.enabled && self.modes.clouds != svet_render::CloudQuality::Off {
-            out.push_str(", cloud style ");
-            out.push_str(self.modes.cloud_modes.config.style.name());
-        }
         if self.args.look.weather_given {
             out.push_str(", weather ");
             if self.modes.weather_modes.preset != crate::hud::weather::WeatherPreset::Clear {
