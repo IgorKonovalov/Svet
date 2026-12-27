@@ -808,16 +808,15 @@ post-`sparse.rs`/`detail.rs` tightening, 1-minute load `8.96 -> 8.41`, CPU `82 -
   `148.76 / 145.14 / 145.55 ms`, median **`145.55 ms <= 150 ms` (met**, faster than pre-0188
   `146.17 ms` at `980dc187`).
 
-## Interior material anatomy startup readings ([Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
+## Interior material anatomy startup readings ([Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
 
 Release readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop
-GPU 8 GB, exclusive perf lock, base merge `95c5cf90` + Phase 4 `ragged.rs`;
+GPU 8 GB, exclusive perf lock, commit `71212e75`;
 [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 80 items, 4 threads; load `7.01 -> 6.39`, CPU `79 -> 87 C`, `3211 -> 3819 MHz`, loaded: indicative):**
   `1239.87 / 1227.26 / 1225.58 ms`, median **`1,227.26 ms < 1.5 s` (met** against §7's post-Plan
-  0188 `< 1.5 s` grown-library line; faster than Plan 0188's `1,291.66 ms` at `88 C / 3.88 GHz`;
-  note Plan 0194's pre-0188 body cited `<= 1.0 s`).
+  0188 `< 1.5 s` grown-library line; faster than Plan 0188's `1,291.66 ms` at `88 C / 3.88 GHz`).
 - **`ruins::shared_layers` (`planted::reading::ruins_shared_layers_build_time`, 27 items, 3 cold seeds; same hold):**
   `150.16 / 142.17 / 141.61 ms`, median **`142.17 ms <= 150 ms` (met**).
 - **`--source outdoor --castle --castle-shot skyline --far-field on` (`1280x720` Floor, `--settle-far`, warm shader cache; load `13.50 -> 13.88`, CPU `88 -> 89 C`, `3267 -> 3539 MHz`, loaded: indicative):**

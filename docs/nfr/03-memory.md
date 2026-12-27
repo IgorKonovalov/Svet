@@ -838,10 +838,10 @@ Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scene
     `590,905,748 B` castle/forest, `607,494,548 B` wet ruins, `588,967,012 B` cave).
 - All tiers stay well within §3's `1.5 GB` misc VRAM ceiling (`38.2–40.5%`).
 
-## Interior material anatomy in trees and masonry ([Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
+## Interior material anatomy in trees and masonry ([Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
 
 Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
-exclusive perf lock, base merge `95c5cf90` + Phase 4 `ragged.rs`; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
+exclusive perf lock, commit `71212e75`; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 
 - **80-item grown flora table (`build_classes(1, 4, true)`, concentric bark/sapwood/heartwood bit-plane `Prefab`s):**
   **`15,728,940 B` (`15.00 MB`)** prefabs + **`3,926,676 B` (`3.74 MB`)** far copies =

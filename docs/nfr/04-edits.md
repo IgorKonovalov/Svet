@@ -485,10 +485,10 @@ carves of 1 m) 846.15 / 859.62 us (+1.6 %), `worst_warm` 846.06 / 862.68 us, `mi
 An index move and a ring append per changed chunk replace the dirty-set insert; under the
 2.0 ms line, no rise over 10 %.
 
-## Ragged boundary carving ([Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
+## Ragged boundary carving ([Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md), 2026-12-26)
 
 `cargo bench -p svet-world --bench edits -- "^(worst|worst_ragged|mixed)$"` (dev reference,
-AMD Ryzen 9 5900HS, exclusive perf lock, base merge `95c5cf90` + Phase 4 branchless `2x2x2`
+AMD Ryzen 9 5900HS, exclusive perf lock, commit `71212e75` branchless `2x2x2`
 row-bitmask `mask_sphere`, 1-minute load `10.13 -> 7.01`, CPU `89 -> 79 C`, `3152 -> 3974 MHz`,
 loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 
