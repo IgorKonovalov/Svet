@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use svet_world::log::BodyHit;
 use svet_world::{
     BRICK_EDGE, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, MaterialId, Op, OpLog,
-    OpResult, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
+    OpResult, PrefabRegistry, Region, ShearFailure, SupportSettings, VoxelCoord, World,
+    WorldWriter,
 };
 
 use crate::channel::Channel;
@@ -152,6 +153,14 @@ impl Host for TickHost<'_> {
 
     fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
         self.view().unsupported_with_steps(changed)
+    }
+
+    fn overstressed(&self, changed: &[CellCoord]) -> Vec<ShearFailure> {
+        self.view().overstressed_with_steps(changed).0
+    }
+
+    fn overstressed_with_steps(&self, changed: &[CellCoord]) -> (Vec<ShearFailure>, u64) {
+        self.view().overstressed_with_steps(changed)
     }
 }
 

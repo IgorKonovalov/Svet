@@ -11,6 +11,7 @@
 
 mod broadphase;
 mod carve;
+mod crush;
 mod dynamics;
 mod fracture;
 mod hydro;

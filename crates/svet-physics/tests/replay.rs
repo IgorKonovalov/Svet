@@ -998,3 +998,178 @@ fn carve_fracture_and_vxp_paging_replay_and_sync_bit_identically() {
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5, ADR-0137).
     assert_eq!(pin, 0x119f_97e6_9ccc_43c8);
 }
+
+fn build_shear_cascade_world(extent: ChunkExtent, table: &MaterialTable) -> World {
+    let (bedrock, stone, wood) = (1, 2, 3);
+    World::generate_with_threads(
+        extent,
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            let y_mid = (16..32).contains(&y);
+            let y_span = (24..32).contains(&y);
+            let is_wood = ((64..128).contains(&x) && y_span && (24..26).contains(&z))
+                || ((88..96).contains(&x) && y_span && (8..24).contains(&z));
+            let is_stone = ((88..104).contains(&x) && y_mid && (26..152).contains(&z))
+                || ((48..88).contains(&x) && y_span && (128..136).contains(&z))
+                || ((0..48).contains(&x) && (16..40).contains(&y) && (8..168).contains(&z));
+            if is_wood {
+                wood
+            } else if is_stone {
+                stone
+            } else if (0..8).contains(&z) {
+                bedrock
+            } else {
+                AIR
+            }
+        }),
+        table,
+        1,
+    )
+}
+
+fn build_shear_cascade_table() -> MaterialTable {
+    let mut table = MaterialTable::new();
+    table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3_000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    table.push(Material {
+        density: 2_600,
+        friction: 170,
+        restitution: 20,
+        strength: 1_800,
+        ..Material::named("tower stone")
+    });
+    table.push(Material {
+        density: 650,
+        friction: 150,
+        restitution: 20,
+        strength: 220,
+        ..Material::named("roof wood")
+    });
+    table
+}
+
+/// Plan 0197 Phase 5: cross-platform deterministic replay pin for cantilever-shear seam +
+/// `Op::Detach`, momentum-conserving `RigidBody`-into-world impact crushing, `LogFile` byte
+/// round-trip and `svet_net::mem_pair()` lockstep (`docs/nfr.md` §6, ADR-0139).
+#[test]
+fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
+    use svet_world::{Anchors, CoarseGrid, EditOp, Mode, StressSettings, find_overstressed};
+
+    let table = build_shear_cascade_table();
+    let extent = ChunkExtent::new([0, 0, 0], [3, 1, 3]);
+    let make_world = || build_shear_cascade_world(extent, &table);
+
+    struct Run {
+        writer: svet_world::WorldWriter,
+        coarse: CoarseGrid,
+        bw: BodyWorld,
+        prefabs: PrefabRegistry,
+        log: OpLog,
+        ops: Vec<Op>,
+        tick: u64,
+    }
+    impl Run {
+        fn apply(&mut self, op: Op) -> OpResult {
+            let res = op
+                .apply_with_dynamics(&mut self.writer, &self.prefabs, Some(&mut self.bw))
+                .unwrap();
+            let _ = self.coarse.update(self.writer.world(), &res.edit_result());
+            self.log.push(self.tick, op.clone());
+            self.ops.push(op);
+            self.tick += 1;
+            res
+        }
+    }
+
+    let (writer, _r) = make_world().into_writer();
+    let coarse = CoarseGrid::build(writer.world());
+    let mut run = Run {
+        writer,
+        coarse,
+        bw: BodyWorld::new(SolverSettings::default()),
+        prefabs: PrefabRegistry::new(),
+        log: OpLog::new(),
+        ops: Vec::new(),
+        tick: 0,
+    };
+
+    let cut = Op::Edit(EditOp::box_(
+        Fixed3([88 * FIXED_ONE, 16 * FIXED_ONE, 26 * FIXED_ONE]),
+        Fixed3([104 * FIXED_ONE, 32 * FIXED_ONE, 120 * FIXED_ONE]),
+        Mode::Carve,
+    ));
+    let cut_res = run.apply(cut);
+    let changed = svet_net::cells_in(cut_res.aabb());
+    let failures = find_overstressed(
+        run.writer.world(),
+        &run.coarse,
+        &StressSettings::DEFAULT,
+        &Anchors::default(),
+        &changed,
+    );
+    assert!(!failures.is_empty(), "pier cut must trigger abutment shear");
+    for f in &failures {
+        run.apply(Op::Edit(f.seam));
+        run.apply(Op::Detach {
+            cells: f.cells.clone(),
+            kind: u8::from(!f.wood_prop),
+        });
+    }
+
+    let (mut crushes, mut secondary_detaches) = (0usize, 0usize);
+    for _ in 0..130 {
+        if let OpResult::BodyStep(bs) = run.apply(Op::BodyStep { ticks: 1 }) {
+            crushes += usize::from(!bs.crushed.is_empty());
+            if let Some(aabb) = bs.aabb {
+                let c = svet_net::cells_in(Some(aabb));
+                let (regs, _) = svet_world::SupportSettings::DEFAULT
+                    .find_unsupported_or_disconnected_with_stats(
+                        run.writer.world(),
+                        &run.coarse,
+                        &Anchors::default(),
+                        &c,
+                    );
+                for r in regs {
+                    run.apply(Op::Detach {
+                        cells: r.cells,
+                        kind: 1,
+                    });
+                    secondary_detaches += 1;
+                }
+            }
+        }
+    }
+    assert!(crushes >= 1 && secondary_detaches >= 1);
+
+    let (voxel_hash, body_hash) = (run.writer.world().voxel_hash(), run.bw.state_hash());
+    let bytes = LogFile {
+        seed: 0x0197_0005,
+        source_version: 1,
+        extent,
+        prefabs: run.prefabs.subset(run.log.prefab_ids()),
+        ops: run.log,
+        inputs: InputLog::new(),
+        materials: Vec::new(),
+    }
+    .encode();
+    let decoded = LogFile::decode(&bytes).expect("LogFile decodes");
+    let (mut rw, _rr) = make_world().into_writer();
+    let mut rbw = BodyWorld::new(SolverSettings::default());
+    for res in decoded.replay(&mut rw, Some(&mut rbw)) {
+        res.expect("replayed op succeeds");
+    }
+    assert_eq!(rw.world().voxel_hash(), voxel_hash);
+    assert_eq!(rbw.state_hash(), body_hash);
+    verify_net_sync(0x0197_0005, &make_world, &run.prefabs, &run.ops, voxel_hash);
+
+    let mut h = Fnv1a::default();
+    h.write(&voxel_hash.to_le_bytes());
+    h.write(&body_hash.to_le_bytes());
+    h.write(&bytes);
+    let pin = h.finish();
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139).
+    assert_eq!(pin, 0xd148_2e33_ff55_1ac6);
+}

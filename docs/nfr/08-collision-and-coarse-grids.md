@@ -170,3 +170,21 @@ loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/log
   (`[194.07, 195.07] µs`, **met** `< 250 µs` with `22.2 %` headroom).
 - `raycast_body_128_sleeping` (`BodyWorld::raycast` over `128` sleeping `Prop`s): median
   **`2.3534 µs`** (`[2.3506, 2.3565] µs`, **met** `< 15 µs` with `84.3 %` headroom).
+
+## World-crush rigid-body step and sparse 720-axis detachment ([Plan 0197](../plans/done/0197-structural-cantilever-shear-and-cascading-world-crush.md), [ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), 2026-12-27)
+
+`cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped `4245 -> 3518 MHz`, CPU `92 -> 85 C`, exclusive perf lock, 1-min load `3.06 -> 2.44`
+loaded: indicative, commit `1b1690a79`, Plan 0197 Phase 5; final sparse body caps `MAX_BODY_AXIS = 720`,
+`MAX_BODY_BRICKS = 3072`, `MAX_BODY_SOLID_VOXELS = 1_572_864`, `SupportSettings::DEFAULT.max_region = 8192`
+at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
+
+- `step_64_active_colliding` (`64` active colliding `8^3` bodies, non-crushing): median
+  **`1.3330 ms`** (`[1.3296, 1.3370] ms`, **met** `<= 1.50 ms` with `11.1 %` headroom; `0`
+  regression vs Plan 0184 `1.3361 ms` and Plan 0195 `1.3443 ms`).
+- `step_128_sleeping` (`128` sleeping `Prop`s): median **`11.918 ns`** (`[11.771, 12.059] ns`,
+  **met** `< 20 µs`).
+- `step_world_crush_16` (heavy `16^3` stone tower block smashing through a `2`-voxel wooden roof
+  via `Dynamics::body_step` with ragged impact crater carve, `(J_stop - J_break)` velocity refund,
+  `RubbleBurst` emission and `BodyStepResult::edit_result()`): median **`46.850 µs`**
+  (`[46.535, 47.177] µs`).

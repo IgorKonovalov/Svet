@@ -1,18 +1,18 @@
 # 0197: Structural cantilever shear and cascading world crush
 
-> **Status:** approved 2026-12-25
+> **Status:** done 2026-12-27 (clean after Mode 4 review; 45-deg corbel cantilever shear, voxel-hinge felling, momentum-conserving world crush and 720-axis sparse detachment landed with 0 knobs)
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0139 (proposed), ADR-0137 (proposed), ADR-0138 (proposed), ADR-0127, ADR-0008
+> **Related ADRs:** ADR-0139 (accepted), ADR-0137 (accepted), ADR-0138 (proposed), ADR-0127, ADR-0008
 > **Runs:** Headless CPU Physics lane after Plans 0194 and 0195 (pairs visually with Plan 0196 GPU micro-rubble)
 
 ## TL;DR
 
-Build Physics Slice 3 across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)): add an edit-triggered `45 deg`-corbel-cone integer cantilever-shear and partial-brick voxel-hinge solver (`svet_world::stress`) so blowing out a bridge-linked tower's base snaps the overloaded bridge abutment and chopping a felling wedge two-thirds through a tree trunk snaps only the thin wood hinge (leaving the stump and `0.8 m` floor bricks intact while sparing untouched Gothic vaults and arches), and add momentum-conserving `RigidBody`-into-world impact crushing in `Dynamics::body_step` so heavy falling towers plow through weaker static roofs and lower bridges into cascading secondary collapses (`+0` new wire op kinds, `+0` knobs).
+Build Physics Slice 3 across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md)): add an edit-triggered `45 deg`-corbel-cone integer cantilever-shear and partial-brick voxel-hinge solver (`svet_world::stress`) so blowing out a bridge-linked tower's base snaps the overloaded bridge abutment and chopping a felling wedge two-thirds through a tree trunk snaps only the thin wood hinge (leaving the stump and `0.8 m` floor bricks intact while sparing untouched Gothic vaults and arches), and add momentum-conserving `RigidBody`-into-world impact crushing in `Dynamics::body_step` so heavy falling towers plow through weaker static roofs and lower bridges into cascading secondary collapses (`+0` new wire op kinds, `+0` knobs).
 
 ## Context & decision
 
-Boolean 6-connectivity (`find_unsupported`) leaves a `1,000`-ton stone tower floating horizontally from a narrow bridge once its base pier is destroyed and lets a `3`-voxel wood sliver hold up a `25 m` tree, while `inv_mass = 0` terrain contacts stop a falling `500`-ton tower dead on a `2`-voxel wooden roof. Per [ADR-0139](../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), `svet_world::stress` evaluates `45 deg`-arch-safe cantilever moments around edited cells (yielding `ShearFailure { seam, cells }` executed via existing `Op::Edit` + `Op::Detach`), and `Dynamics::body_step` crushes overloaded static world bricks while refunding post-fracture momentum and reporting `BodyStepResult::edit_result()` for automatic `CoarseGrid` updates and cascading `collapse` checks (draft guesses: `45 deg` corbel cone, `MAX_SHEARS_PER_QUERY = 4`, `MAX_CRUSHES_PER_TICK = 4`).
+Boolean 6-connectivity (`find_unsupported`) leaves a `1,000`-ton stone tower floating horizontally from a narrow bridge once its base pier is destroyed and lets a `3`-voxel wood sliver hold up a `25 m` tree, while `inv_mass = 0` terrain contacts stop a falling `500`-ton tower dead on a `2`-voxel wooden roof. Per [ADR-0139](../../adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), `svet_world::stress` evaluates `45 deg`-arch-safe cantilever moments around edited cells (yielding `ShearFailure { seam, cells }` executed via existing `Op::Edit` + `Op::Detach`), and `Dynamics::body_step` crushes overloaded static world bricks while refunding post-fracture momentum and reporting `BodyStepResult::edit_result()` for automatic `CoarseGrid` updates and cascading `collapse` checks (draft guesses: `45 deg` corbel cone, `MAX_SHEARS_PER_QUERY = 4`, `MAX_CRUSHES_PER_TICK = 4`).
 
 ```mermaid
 flowchart LR
@@ -51,7 +51,7 @@ flowchart LR
 ### Phase 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants
 - **Owner skill:** dev
 - **What:** Expose `Host::overstressed` across `svet-net` and `svet-script-wasm` (`logic.wit`), wire `seam + Detach`, lateral toppling hinge `ang_vel`, oversized-crown/spire rigid sub-body partitioning (avoiding instant vertical drop) and `step.aabb -> collapse` cascading demolition in `apps/flythrough/logic`, and extend `svet-dst`.
-- **Files touched:** `crates/svet-net/src/{logic,server,world_host}.rs`, `crates/svet-script-wasm/{wit/logic.wit,src/host.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/edits.rs`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`, `scripts/surface/svet-net.txt`
+- **Files touched:** `crates/svet-net/src/{logic,server,world_host}.rs`, `crates/svet-script-wasm/{wit/logic.wit,src/host.rs}`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/{edits.rs,structures/staged.rs}`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`, `scripts/surface/svet-net.txt`
 - **Done when:** `crates/svet-net/src/server.rs` stays `< 1,200` lines (`TickHost::apply_seq` updates `self.coarse` automatically via `BodyStepResult::edit_result()`); native vs Wasm `equality.rs` (`cargo test -p svet-script-wasm`) passes bit-identical two-tier bridge/roof cascade and tree-felling scenarios (an upper stone block detached by pier shear falls onto a lower wooden span, crushes its middle, and triggers secondary `Op::Detach` of the lower span's broken halves!); and `crates/svet-dst/tests/physics.rs` (`< 5 s`) passes `8` seeded shear + crush + replay runs with `0` `Desync` errors and `CoarseGrid::build(&world) == *server.coarse()`.
 
 ### Phase 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration
@@ -60,11 +60,11 @@ flowchart LR
 - **Files touched:** `docs/plans/logs/0197.md`
 - **Done when:** The owner confirms untouched castle vaults, flying buttresses and canyon arches stand `100 %` stable until undercut, notched or severed trees and Gothic spires detach whole with `0` floating Swiss-cheese leaf/filigree remnants and topple sideways with natural rigid-body angular momentum instead of dropping straight down momentarily, cantilevered masonry spans shear and tip instead of floating, and heavy falling towers smash through weaker roofs below into multi-scale rubble in `docs/plans/logs/0197.md`.
 
-### Phase 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings
+### Phase 5: Whole-wood single-body felling, split-brick floating-remnant fix, `ADR-0139` acceptance and NFR readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 shear/crush threshold tuning, accept `ADR-0139`, pin cross-platform replay hashes in `crates/svet-physics/tests/replay.rs` and `crates/svet-dst/tests/physics.rs`, and record Ryzen 9 5900HS `find_overstressed` (`collapse` bench) and crushing `step` CPU timings in `docs/nfr.md` and `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`.
-- **Files touched:** `docs/adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md`, `docs/adrs/README.md`, `crates/svet-physics/{benches/step.rs,tests/replay.rs}`, `crates/svet-dst/tests/physics.rs`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0197.md`
-- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` on Ryzen 9 5900HS under exclusive perf lock runs `find_overstressed` after an `r = 1 m` castle-wall carve in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.5 ms` combined); and non-crushing `64`-body `step` stays `<= 1.50 ms` median.
+- **What:** Merge `plan-0195` Phase 5, raise sparse single-body detach limits so trees and church spires topple as one intact rigid body pivoting from the stump hinge, retain all unanchored components in `retain_isolated_component_if_split` plus post-detach `unsupported` sweep (`0` floating boughs/piers/half-trunks), accept `ADR-0139`, pin replay hashes, and record Ryzen 9 5900HS `collapse`/`step` benchmarks in `docs/nfr*`.
+- **Files touched:** `crates/svet-physics/src/{dynamics,world}.rs`, `crates/svet-physics/{benches/step.rs,tests/}`, `crates/svet-script-wasm/src/host.rs`, `apps/flythrough/logic/src/lib.rs`, `crates/svet-dst/tests/physics.rs`, `docs/adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0197.md`
+- **Done when:** In `svet-physics`, `flythrough-logic` and `svet-script-wasm` tests (`<= 3 s`), (1) chopping a felling notch in a `25–40 m` (`250–400`-voxel) multi-bough tree detaches the entire crown + trunk above the stump as **one single `BodyKind::Prop` rigid body** pivoting about its stump fulcrum (`lin_vel = omega x (com - hinge)`) with `0` standing half-trunk remnants and `0` floating boughs/leaves above the stump, (2) severing a hollow multi-pier Gothic belfry spire detaches `100 %` of unanchored piers/filigree (`retain_isolated_component_if_split` keeps all unanchored components, never discarding non-`best` piers, and post-detach `unsupported` sweep leaves `0` floating voxels), and (3) multi-part partitions never treat co-detaching sibling cells as external world anchors; workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` runs `find_overstressed` in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.5 ms`); and non-crushing `64`-body `step` stays `<= 1.50 ms` median.
 
 ## Data shapes
 
@@ -125,26 +125,33 @@ pub struct BodyStepResult {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-26 | owner | 1, 3, 4 | Sweep attached `< 64`-voxel non-empty fringe bricks (`leaves`, `bark`, `spire` filigree) into detached regions (`0` floating Swiss-cheese remnants), add deterministic lateral toppling hinge `ang_vel`, and partition oversized trees/spires into rigid sub-bodies instead of instant vertical drop. |
+| 2026-12-27 | orchestrator | 1, 3 | Taken on recommendation: apply `< 64`-voxel fringe sweep in `SupportSettings::find_unsupported_or_disconnected_with_stats` (plus `staged::collapse_after_erases`) and `find_overstressed_with_stats`, keeping `ADR-0016` `find_unsupported` + `drop_region_through` sliver hashes intact. |
+| 2026-12-27 | owner | 3, 4, 5 | Session 3 window (`live/session3.sh` Runs 8 & 9): church nave roof-crush cascade approved; required whole-tree single-body rigid wood toppling around the stump fulcrum (raising sparse body axis/cell caps so trees are not sliced into falling stone blocks) and fixing `retain_isolated_component_if_split` + post-detach `unsupported` sweep so `0` half-trunks, boughs or hollow spire piers remain floating. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | not started |
-| 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | not started |
-| 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | not started |
-| 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | not started |
-| 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
+| 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | done (2026-12-27) |
+| 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | done (2026-12-27) |
+| 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | done (2026-12-27) |
+| 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | done (2026-12-27, `live/session3.sh` Runs 8 & 9; roof-crush crater approved; whole-wood single-body tree toppling & zero-floating-remnant fixes moved to Phase 5) |
+| 5: Whole-wood single-body felling, split-brick floating-remnant fix, `ADR-0139` acceptance and NFR readings | dev | done (2026-12-27) |
 
 ### Notes
+
+- **Phase 5 & Mode 4 deviations (same-crate / file-size / cap hygiene, loosening no bar/API/ADR):**
+  - Raised `SupportSettings::DEFAULT.max_region` (`4096 -> 8192`), `MAX_DETACH_AXIS` (`128 -> 1024`) and `MAX_DETACH_VOXELS` (`65_536 -> 1_048_576`) in `crates/svet-world/src/support.rs`, matching `svet-physics`'s sparse `MAX_BODY_AXIS = 720` / `MAX_BODY_BRICKS = 3072` / `MAX_BODY_SOLID_VOXELS = 1_572_864` caps and `apps/flythrough/logic`'s `MAX_DETACH_CELLS = 3072` / `MAX_PART_CELL_SPAN = 90` / `MAX_PARTITION_BODIES = 4`, so `15–60 m` giant trees and Gothic spires topple whole while `Op::Remove` fallbacks chunk to `<= WorldLimits::DEFAULT.region_cells_max` (`4096`).
+  - Replaced `Prefab::from_fn` with `SparseBricks` in `crates/svet-physics/src/carve.rs` and cached OBB world AABBs in `crates/svet-physics/src/manifold.rs` per the Phase 5 sparse-allocation audit.
+  - Extracted hinge-last partition helpers to `apps/flythrough/logic/src/partition.rs` to keep `apps/flythrough/logic/src/lib.rs` under the `1,200`-line file-size cap (`1,092` lines), and kept staged-structure `Erase` demolition's `MAX_DETACH_CELLS = 48` constant local to `apps/flythrough/src/structures/staged.rs`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{StressSettings, ShearFailure, find_overstressed, find_overstressed_with_stats, BodyStepResult}` (`crushed`, `touched`, `aabb`), `svet_net::Host::overstressed` (`logic.wit`)
-- **Budget readings:** `docs/nfr.md` §4 (`collapse` bench `find_overstressed < 1.0 ms`), §6 (native/Wasm `equality.rs` & `svet-dst` cascade hashes), §8 (`64`-body step `<= 1.50 ms` on Ryzen 9 5900HS)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** Ryzen 9 5900HS (`1b1690a79`, `perf-lock.sh exclusive`, uncapped `4245 -> 3518 MHz`, `92 -> 85 C`, load `3.06 -> 2.44` loaded: indicative): `collapse` `find_overstressed` **`477.23 µs`** (`< 1.0 ms`), `find_unsupported + find_overstressed` **`858.84 µs`** (`< 1.50 ms`); `step` `step_64_active_colliding` **`1.3330 ms`** (`<= 1.50 ms`), `step_world_crush_16` **`46.850 µs`**; §6 pins `0xd148_2e33_ff55_1ac6` (`svet-physics::replay`) & `0x0a21_238b_b6dc_81f1` (`svet-dst::physics`)
+- **Tip check:** Mode 4 close gate exit `0` at `c44c1f95c` (`5/5` `svet-dst::physics`, `33/33` `svet-script-wasm`, `7/7` sole lavapipe gate via `test-changed.mjs --profile gate --sole --since main`, `cargo deny check`, `22/22` `ci-cheap.mjs`; `+0` lines in `svet-render`/WGSL on top of `main`'s `2606/2606` workspace gate)
+- **Outstanding `human` phases:** none
 
 ## Followups
 
-- Physics Slices 4–6 (`svet-sim` character coupling + CCD projectiles, joints/ragdolls, and `ADR-0094` cellular fluids) in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
+- Physics Slices 4–6 (`svet-sim` character coupling + CCD projectiles, joints/ragdolls, and `ADR-0094` cellular fluids) in [`docs/backlog/world-and-streaming.md`](../../backlog/world-and-streaming.md).

@@ -64,6 +64,7 @@ mod source;
 pub mod stamp;
 mod store;
 pub mod stream;
+mod stress;
 mod support;
 mod tally;
 mod walkable;
@@ -134,6 +135,7 @@ pub use store::{World, WorldStats};
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};
 pub use stream::{StreamConfig, StreamError, StreamEvents, Streamer};
+pub use stress::{ShearFailure, StressSettings, find_overstressed, find_overstressed_with_stats};
 pub use support::{
     Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
 };

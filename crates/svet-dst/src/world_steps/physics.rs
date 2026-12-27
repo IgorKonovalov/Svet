@@ -355,3 +355,343 @@ fn verify_vxp_prop_round_trip(
     }
     Ok(paged_restored)
 }
+
+/// Summary of one Plan 0197 Phase 3 shear + world-crush + cascading-collapse DST run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShearCrushCascadeRun {
+    /// Scenario seed.
+    pub seed: u64,
+    /// Number of shear seam cuts triggered via `Host::overstressed`.
+    pub shears: usize,
+    /// Number of `Op::BodyStep` ticks that crushed static world voxels (`!crushed.is_empty()`).
+    pub crushes: usize,
+    /// Total `Op::Detach` ops applied (primary sheared upper block + cascading lower-span halves).
+    pub detaches: usize,
+    /// Final world voxel hash.
+    pub voxel_hash: u64,
+    /// Final `BodyWorld::state_hash()`.
+    pub body_hash: u64,
+    /// Combined deterministic hash over voxel hash, body hash and encoded `LogFile`.
+    pub combined_hash: u64,
+}
+
+/// Minimal deterministic cascade logic exercising `Host::overstressed`, `Op::Edit(seam)`,
+/// `Op::Detach`, `Op::BodyStep`, and `step.aabb -> Host::unsupported` secondary detachment
+/// inside `svet_net::Server`.
+struct CascadeDstLogic {
+    pier_cut: svet_world::EditOp,
+    bodies_live: u32,
+    shears: usize,
+    crushes: usize,
+    detaches: usize,
+}
+
+impl svet_net::Logic for CascadeDstLogic {
+    fn init(&mut self, _host: &mut dyn svet_net::Host, _seed: u64) {}
+
+    fn tick(
+        &mut self,
+        host: &mut dyn svet_net::Host,
+        tick: u64,
+        _inputs: &[svet_net::ClientInput],
+    ) -> svet_net::TickOutput {
+        if tick == 0 {
+            if let Ok(r) = host.apply(Op::Edit(self.pier_cut)) {
+                self.run_collapse(host, r.aabb());
+            }
+            return svet_net::TickOutput::default();
+        }
+        if self.bodies_live > 0
+            && let Ok(OpResult::BodyStep(step)) = host.apply(Op::BodyStep { ticks: 1 })
+        {
+            if !step.crushed.is_empty() {
+                self.crushes += 1;
+            }
+            if step.aabb.is_some() {
+                self.run_collapse(host, step.aabb);
+            }
+        }
+        svet_net::TickOutput::default()
+    }
+}
+
+impl CascadeDstLogic {
+    fn run_collapse(
+        &mut self,
+        host: &mut dyn svet_net::Host,
+        aabb: Option<(svet_world::VoxelCoord, svet_world::VoxelCoord)>,
+    ) {
+        let changed = svet_net::cells_in(aabb);
+        if changed.is_empty() {
+            return;
+        }
+        for region in host.unsupported(&changed) {
+            if let Ok(OpResult::Detach(d)) = host.apply(Op::Detach {
+                cells: region.cells,
+                kind: 1,
+            }) && d.body_id != 0
+            {
+                self.bodies_live += 1;
+                self.detaches += 1;
+            }
+        }
+        for failure in host.overstressed(&changed) {
+            if host.apply(Op::Edit(failure.seam)).is_ok() {
+                self.shears += 1;
+                let kind = u8::from(!failure.wood_prop);
+                if let Ok(OpResult::Detach(d)) = host.apply(Op::Detach {
+                    cells: failure.cells,
+                    kind,
+                }) && d.body_id != 0
+                {
+                    self.bodies_live += 1;
+                    self.detaches += 1;
+                }
+            }
+        }
+    }
+}
+
+struct SharedBw(Arc<Mutex<BodyWorld>>);
+
+impl svet_world::Dynamics for SharedBw {
+    fn on_world_edit(&mut self, aabb: (svet_world::VoxelCoord, svet_world::VoxelCoord)) {
+        self.0.lock().unwrap().on_world_edit(aabb);
+    }
+    fn spawn_body(
+        &mut self,
+        w: &mut svet_world::WorldWriter,
+        p: &PrefabRegistry,
+        prefab: u64,
+        kind: u8,
+        pose: (Fixed3, [i32; 4]),
+        vel: (Fixed3, [i32; 3]),
+    ) -> Result<svet_world::SpawnBodyResult, svet_world::EditError> {
+        self.0
+            .lock()
+            .unwrap()
+            .spawn_body(w, p, prefab, kind, pose, vel)
+    }
+    fn detach(
+        &mut self,
+        w: &mut svet_world::WorldWriter,
+        cells: &[svet_world::CellCoord],
+        kind: u8,
+    ) -> Result<svet_world::DetachResult, svet_world::EditError> {
+        self.0.lock().unwrap().detach(w, cells, kind)
+    }
+    fn body_step(
+        &mut self,
+        w: &mut svet_world::WorldWriter,
+        ticks: u16,
+    ) -> Result<svet_world::BodyStepResult, svet_world::EditError> {
+        self.0.lock().unwrap().body_step(w, ticks)
+    }
+    fn settle(
+        &mut self,
+        w: &mut svet_world::WorldWriter,
+        body_id: u32,
+    ) -> Result<svet_world::SettleResult, svet_world::EditError> {
+        self.0.lock().unwrap().settle(w, body_id)
+    }
+    fn carve_body(
+        &mut self,
+        w: &mut svet_world::WorldWriter,
+        body_id: u32,
+        shape: Shape,
+        ragged_seed: u32,
+    ) -> Result<svet_world::CarveBodyResult, svet_world::EditError> {
+        self.0
+            .lock()
+            .unwrap()
+            .carve_body(w, body_id, shape, ragged_seed)
+    }
+}
+
+struct TrackedCascadeLogic {
+    inner: CascadeDstLogic,
+    out: Arc<Mutex<(usize, usize, usize)>>,
+}
+
+impl svet_net::Logic for TrackedCascadeLogic {
+    fn init(&mut self, host: &mut dyn svet_net::Host, seed: u64) {
+        self.inner.init(host, seed);
+    }
+    fn tick(
+        &mut self,
+        host: &mut dyn svet_net::Host,
+        tick: u64,
+        inputs: &[svet_net::ClientInput],
+    ) -> svet_net::TickOutput {
+        let res = self.inner.tick(host, tick, inputs);
+        *self.out.lock().unwrap() = (self.inner.shears, self.inner.crushes, self.inner.detaches);
+        res
+    }
+}
+
+/// Runs one seeded Plan 0197 shear + world-crush + cascading secondary detachment + replay DST
+/// scenario through `svet_net::Server` + real `BodyWorld` + `OwnedClient`/`SharedClient` +
+/// `LogFile` byte replay, asserting `0` `Desync` errors and `CoarseGrid::build(&world) ==
+/// *server.coarse()` after every tick.
+pub fn run_shear_crush_cascade_seed(seed: u64) -> Result<ShearCrushCascadeRun, String> {
+    use svet_world::{CoarseGrid, EditOp, Mode};
+
+    let mut table = MaterialTable::new();
+    let bedrock = table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3_000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    let stone = table.push(Material {
+        density: 2_600,
+        friction: 170,
+        restitution: 20,
+        strength: 1_800,
+        ..Material::named("tower stone")
+    });
+    let wood = table.push(Material {
+        density: 650,
+        friction: 150,
+        restitution: 20,
+        strength: 220,
+        ..Material::named("roof wood")
+    });
+
+    let mut rng = SplitMix64(seed ^ 0x0197_0003_cafe_babe);
+    let y_shift = (rng.range(0, 1) * 8) as i32; // 0 or 8 voxels along y
+    let extra_h = (rng.range(0, 1) * 8) as i32; // 0 or 8 voxels extra drop height
+    let extent = ChunkExtent::new([0, 0, 0], [3, 1, 3]);
+
+    let box_op = |lo: [i32; 3], hi: [i32; 3], mode: Mode| {
+        EditOp::box_(
+            Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+            Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+            mode,
+        )
+    };
+    let bz = 128 + extra_h;
+    let make_world = || -> World {
+        World::generate_with_threads(
+            extent,
+            &FnSource(|[x, y, z]: [i32; 3]| {
+                let y_mid = (16 + y_shift..32 + y_shift).contains(&y);
+                let y_span = (24 + y_shift..32 + y_shift).contains(&y);
+                // Lower 2-voxel wooden deck across x = 64..128, 1 cell wide in y directly under
+                // the upper bridge+tower (`128` voxels/cell >= solid_min=64).
+                if (64..128).contains(&x) && y_span && (24..26).contains(&z) {
+                    return wood;
+                }
+                // Central 1-cell wooden pillar x = 88..96, y = 24+y_shift..32+y_shift, z = 8..24
+                // supporting the deck so when the falling stone tower smashes through the deck
+                // near x = 80..104, the severed outer wing(s) detach in a secondary collapse.
+                if (88..96).contains(&x) && y_span && (8..24).contains(&z) {
+                    return wood;
+                }
+                // Heavy upper right stone tower block + removable pier resting on the wooden deck
+                // (`x = 88..104, z = 26..bz+24`, anchored to bedrock through the wooden deck +
+                // pillar at `z = 8..26` until `pier_cut` severs `z = 26..bz-8`).
+                if (88..104).contains(&x) && y_mid && (26..bz + 24).contains(&z) {
+                    return stone;
+                }
+                // Upper stone bridge x = 48..88 (5 cells), y = 24+y_shift..32+y_shift, z = bz..bz+8.
+                if (48..88).contains(&x) && y_span && (bz..bz + 8).contains(&z) {
+                    return stone;
+                }
+                // Left cliff wall x = 0..48, y = 16+y_shift..40+y_shift, z = 8..168.
+                if (0..48).contains(&x)
+                    && (16 + y_shift..40 + y_shift).contains(&y)
+                    && (8..168).contains(&z)
+                {
+                    return stone;
+                }
+                // Bedrock floor z = 0..8.
+                if (0..8).contains(&z) {
+                    return bedrock;
+                }
+                AIR
+            }),
+            &table,
+            1,
+        )
+    };
+
+    let pier_cut = box_op(
+        [88, 16 + y_shift, 26],
+        [104, 32 + y_shift, bz - 8],
+        Mode::Carve,
+    );
+
+    let bw_shared = Arc::new(Mutex::new(BodyWorld::new(SolverSettings::default())));
+    let logic_stats = Arc::new(Mutex::new((0usize, 0usize, 0usize)));
+
+    let (writer, _) = make_world().into_writer();
+    let mut server = svet_net::Server::new(
+        writer,
+        Box::new(TrackedCascadeLogic {
+            inner: CascadeDstLogic {
+                pier_cut,
+                bodies_live: 0,
+                shears: 0,
+                crushes: 0,
+                detaches: 0,
+            },
+            out: Arc::clone(&logic_stats),
+        }),
+        seed,
+    )
+    .with_dynamics(Box::new(SharedBw(Arc::clone(&bw_shared))));
+    server.set_support(svet_world::SupportSettings::DEFAULT, &[]);
+
+    for t in 0..115 {
+        let rep = server.tick();
+        if rep.logic_error.is_some() {
+            return Err(format!(
+                "seed {seed} tick {t} logic error: {:?}",
+                rep.logic_error
+            ));
+        }
+        if *server.coarse() != CoarseGrid::build(server.world()) {
+            return Err(format!(
+                "seed {seed} tick {t}: Server::coarse drifted from CoarseGrid::build"
+            ));
+        }
+    }
+
+    let (shears, crushes, detaches) = *logic_stats.lock().unwrap();
+    let voxel_hash = server.world().voxel_hash();
+    let body_hash = bw_shared.lock().unwrap().state_hash();
+
+    // Extract applied ops and verify LogFile byte replay + OwnedClient/SharedClient sync (0 Desync).
+    let ops: Vec<Op> = server
+        .ops()
+        .entries()
+        .iter()
+        .filter_map(|e| e.op().cloned())
+        .collect();
+    let op_log = server.ops().clone();
+    let prefabs = PrefabRegistry::new();
+    let encoded = verify_physics_replay_and_net(
+        seed,
+        extent,
+        &prefabs,
+        &ops,
+        op_log,
+        (voxel_hash, body_hash),
+        &make_world,
+    )?;
+
+    let mut h = Fnv1a::default();
+    h.write(&voxel_hash.to_le_bytes());
+    h.write(&body_hash.to_le_bytes());
+    h.write(&encoded);
+    Ok(ShearCrushCascadeRun {
+        seed,
+        shears,
+        crushes,
+        detaches,
+        voxel_hash,
+        body_hash,
+        combined_hash: h.finish(),
+    })
+}

@@ -4,8 +4,8 @@
 
 use svet_world::{
     Anchors, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
-    PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
-    find_unsupported_with_stats,
+    PrefabRegistry, Region, ShearFailure, StressSettings, SupportSettings, VoxelCoord, World,
+    WorldWriter, find_overstressed_with_stats, find_unsupported_with_stats,
 };
 
 use crate::logic::Host;
@@ -93,6 +93,28 @@ impl<'a> WorldView<'a> {
         } else {
             find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
         }
+    }
+
+    /// Overloaded cantilever abutments and partial-brick voxel hinges triggered by editing
+    /// `changed` (`svet_world::find_overstressed_with_stats`, ADR-0139).
+    pub(crate) fn overstressed_with_steps(
+        &self,
+        changed: &[CellCoord],
+    ) -> (Vec<ShearFailure>, u64) {
+        let Some(s) = self.support else {
+            return (Vec::new(), 0);
+        };
+        if changed.len() as u64 > max_changed_cells(self.world) {
+            return (Vec::new(), 0);
+        }
+        let anchors = Anchors {
+            explicit: s.anchors,
+        };
+        let stress = StressSettings {
+            support: *s.params,
+            ..StressSettings::DEFAULT
+        };
+        find_overstressed_with_stats(self.world, s.grid, &stress, &anchors, changed)
     }
 }
 
@@ -242,5 +264,13 @@ impl Host for WorldHost<'_> {
 
     fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
         self.view().unsupported_with_steps(changed)
+    }
+
+    fn overstressed(&self, changed: &[CellCoord]) -> Vec<ShearFailure> {
+        self.overstressed_with_steps(changed).0
+    }
+
+    fn overstressed_with_steps(&self, changed: &[CellCoord]) -> (Vec<ShearFailure>, u64) {
+        self.view().overstressed_with_steps(changed)
     }
 }

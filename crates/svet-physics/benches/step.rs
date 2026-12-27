@@ -5,6 +5,8 @@
 //! - `carve_body_16_split`: single `16^3` `Op::CarveBody` split into two child `Prop`s (`< 150 us`).
 //! - `fracture_16_impact`: single `16^3` brittle masonry impact fracture (`< 250 us`).
 //! - `raycast_body_128_sleeping`: `BodyWorld::raycast` over 128 sleeping `Prop`s (`< 15 us`).
+//! - `step_world_crush_16`: single heavy `16^3` stone tower block smashing through a `2`-voxel
+//!   wooden roof via `Dynamics::body_step` (ADR-0139).
 
 use std::hint::black_box;
 use std::sync::Arc;
@@ -14,8 +16,9 @@ use svet_physics::{
     BodyKind, BodyWorld, QUAT_Q30_IDENTITY, SolverSettings, quat_q30_from_axis_angle,
 };
 use svet_world::{
-    AIR, ChunkExtent, FIXED_ONE, Fixed3, FnSource, LiquidOptics, Material, MaterialFlags,
-    MaterialTable, Op, OpResult, Prefab, PrefabRegistry, Shape, World,
+    AIR, ChunkExtent, Dynamics, EditOp, FIXED_ONE, Fixed3, FnSource, LiquidOptics, Material,
+    MaterialFlags, MaterialTable, Mode, Op, OpResult, Prefab, PrefabRegistry, Shape, World,
+    WorldWriter,
 };
 
 fn bench_world() -> (MaterialTable, World, Arc<Prefab>) {
@@ -376,6 +379,85 @@ fn setup_fracture_16_impact() -> (World, BodyWorld) {
     panic!("16^3 brittle masonry block did not fracture within 200 ticks");
 }
 
+fn setup_world_crush_16() -> (MaterialTable, BodyWorld) {
+    let mut table = MaterialTable::new();
+    let bedrock = table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3_000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    let tower_stone = table.push(Material {
+        density: 2_600,
+        friction: 170,
+        restitution: 20,
+        strength: 1_800,
+        ..Material::named("tower stone")
+    });
+    let roof_wood = table.push(Material {
+        density: 650,
+        friction: 150,
+        restitution: 25,
+        strength: 220,
+        ..Material::named("roof wood")
+    });
+    let make_writer = |t: &MaterialTable| -> WorldWriter {
+        let extent = ChunkExtent::new([0, 0, 0], [1, 1, 3]);
+        let (mut writer, _res) = World::generate(extent, &FnSource(|_| AIR), t).into_writer();
+        let box_op = |lo: [i32; 3], hi: [i32; 3], m| {
+            EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Fill(m),
+            )
+        };
+        writer
+            .apply(&box_op([0, 0, 0], [64, 64, 4], bedrock))
+            .unwrap();
+        writer
+            .apply(&box_op([8, 8, 24], [56, 56, 26], roof_wood))
+            .unwrap();
+        writer
+    };
+
+    let block = Arc::new(Prefab::from_fn([16, 16, 16], |_| Some(tower_stone)));
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    bw.spawn(
+        BodyKind::Debris,
+        block,
+        &table,
+        Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, (26 + 100 + 8) * FIXED_ONE]),
+        QUAT_Q30_IDENTITY,
+    )
+    .expect("16^3 tower block spawns");
+
+    let mut probe_writer = make_writer(&table);
+    for _ in 0..120 {
+        let mut next = bw.clone();
+        let step = next.body_step(&mut probe_writer, 1).unwrap();
+        if !step.crushed.is_empty() {
+            return (table, bw);
+        }
+        bw = next;
+    }
+    panic!("16^3 tower block did not crush roof within 120 ticks");
+}
+
+fn make_crush_writer(table: &MaterialTable) -> WorldWriter {
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 3]);
+    let (mut writer, _res) = World::generate(extent, &FnSource(|_| AIR), table).into_writer();
+    let box_op = |lo: [i32; 3], hi: [i32; 3], m| {
+        EditOp::box_(
+            Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+            Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+            Mode::Fill(m),
+        )
+    };
+    writer.apply(&box_op([0, 0, 0], [64, 64, 4], 1)).unwrap();
+    writer.apply(&box_op([8, 8, 24], [56, 56, 26], 3)).unwrap();
+    writer
+}
+
 fn bench_step(c: &mut Criterion) {
     let (_table, world, prefab) = bench_world();
     let template_64 = setup_64_active(&world, &prefab);
@@ -387,6 +469,7 @@ fn bench_step(c: &mut Criterion) {
     let (mut carve_writer, template_carve_16, carve_op) = setup_carve_16_split();
     let empty_prefabs = PrefabRegistry::new();
     let (frac_world, template_frac_16) = setup_fracture_16_impact();
+    let (crush_table, template_crush_16) = setup_world_crush_16();
 
     let ray_origin = Fixed3([0, 12 * FIXED_ONE, 12 * FIXED_ONE]);
     let ray_dir = [240i64, 88, 0];
@@ -454,6 +537,14 @@ fn bench_step(c: &mut Criterion) {
 
     c.bench_function("raycast_body_128_sleeping", |b| {
         b.iter(|| black_box(sleeping_128.raycast(ray_origin, ray_dir, ray_max_t)));
+    });
+
+    c.bench_function("step_world_crush_16", |b| {
+        b.iter_batched(
+            || (make_crush_writer(&crush_table), template_crush_16.clone()),
+            |(mut w, mut bw)| black_box(bw.body_step(&mut w, 1).unwrap()),
+            BatchSize::SmallInput,
+        );
     });
 }
 

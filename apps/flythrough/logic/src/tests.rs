@@ -231,24 +231,35 @@ fn an_event_with_no_matching_op_is_an_error() {
     }
 }
 
-/// An unsupported region larger than `MAX_DETACH_CELLS` falls back to `Op::Remove` even
-/// when crumble mode is off, preventing giant compound rigid bodies from stalling SAT.
+/// A region above `MAX_DETACH_CELLS` and within `MAX_PARTITION_CELLS` partitions into bounded
+/// coherent `Op::Detach` sub-bodies (ADR-0139); a mega-structure region above
+/// `MAX_PARTITION_CELLS` falls back to `Op::Remove` so SAT never stalls.
 #[test]
-fn an_oversized_unsupported_region_falls_back_to_remove() {
+fn an_oversized_unsupported_region_partitions_and_mega_region_falls_back_to_remove() {
+    let max_remove = svet_world::WorldLimits::DEFAULT.region_cells_max as usize;
     struct OversizedHost {
-        saw_remove: bool,
-        saw_detach: bool,
+        n_cells: usize,
+        remove_parts: Vec<usize>,
+        detach_parts: Vec<usize>,
     }
     impl Host for OversizedHost {
         fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
             match op {
-                Op::Remove { .. } => {
-                    self.saw_remove = true;
+                Op::Remove { cells, .. } => {
+                    if cells.len() > svet_world::WorldLimits::DEFAULT.region_cells_max as usize {
+                        return Err(EditError::OutOfRange {
+                            what: svet_world::Field::RegionCells,
+                        });
+                    }
+                    self.remove_parts.push(cells.len());
                     Ok(OpResult::Remove(svet_world::RemoveResult::default()))
                 }
-                Op::Detach { .. } => {
-                    self.saw_detach = true;
-                    Ok(OpResult::Detach(DetachResult::default()))
+                Op::Detach { cells, .. } => {
+                    self.detach_parts.push(cells.len());
+                    Ok(OpResult::Detach(DetachResult {
+                        body_id: self.detach_parts.len() as u32,
+                        ..Default::default()
+                    }))
                 }
                 _ => Ok(OpResult::Edit(EditResult {
                     changed_from: vec![(3, 1)],
@@ -268,50 +279,109 @@ fn an_oversized_unsupported_region_falls_back_to_remove() {
             Vec::new()
         }
         fn unsupported(&self, _changed: &[CellCoord]) -> Vec<Region> {
-            let n = MAX_DETACH_CELLS + 1;
-            let cells = (0..n).map(|i| CellCoord([i as i32, 0, 1])).collect();
+            let n = self.n_cells;
+            let cells = (0..n)
+                .map(|i| CellCoord([(i % 8) as i32, ((i / 8) % 8) as i32, 1 + (i / 64) as i32]))
+                .collect();
             vec![Region {
                 cells,
                 counts: vec![(3, (n as u32) * 512)],
-                aabb: (
-                    VoxelCoord([0, 0, 8]),
-                    VoxelCoord([(n as i32) * 8 - 1, 7, 15]),
-                ),
+                aabb: (VoxelCoord([0, 0, 8]), VoxelCoord([63, 63, 15])),
             }]
         }
     }
 
-    let mut host = OversizedHost {
-        saw_remove: false,
-        saw_detach: false,
-    };
-    let mut logic = DigLogic::default();
-    logic.init(&mut host, 0);
     let dig = DigInput::Dig {
         origin: Fixed3([0; 3]),
         dir: [256, 0, 0],
         radius: FIXED_ONE,
     };
-    let out = logic.tick(
-        &mut host,
-        0,
-        &[ClientInput {
-            client: 0,
-            bytes: dig.encode(),
-        }],
+    let input = ClientInput {
+        client: 0,
+        bytes: dig.encode(),
+    };
+
+    // 1. `MAX_DETACH_CELLS + 1` (513 cells) partitions hinge-last into 2 bounded `Op::Detach` sub-bodies.
+    let mut host = OversizedHost {
+        n_cells: MAX_DETACH_CELLS + 1,
+        remove_parts: Vec::new(),
+        detach_parts: Vec::new(),
+    };
+    let mut logic = DigLogic::default();
+    logic.init(&mut host, 0);
+    let _ = logic.tick(&mut host, 0, std::slice::from_ref(&input));
+    assert!(host.remove_parts.is_empty());
+    assert_eq!(host.detach_parts.len(), 2);
+    assert!(host.detach_parts.iter().all(|&k| k <= MAX_DETACH_CELLS));
+    assert_eq!(
+        host.detach_parts.iter().sum::<usize>(),
+        MAX_DETACH_CELLS + 1
     );
-    let lines: Vec<String> = String::from_utf8(out.broadcast)
-        .unwrap()
-        .lines()
-        .map(str::to_owned)
+
+    // 2. `MAX_PARTITION_CELLS + 1` falls back to chunked `Op::Remove` (`<= region_cells_max`).
+    let mut mega = OversizedHost {
+        n_cells: MAX_PARTITION_CELLS + 1,
+        remove_parts: Vec::new(),
+        detach_parts: Vec::new(),
+    };
+    let mut logic = DigLogic::default();
+    logic.init(&mut mega, 0);
+    let out = logic.tick(&mut mega, 0, &[input]);
+    assert_eq!(
+        mega.remove_parts.len(),
+        (MAX_PARTITION_CELLS + 1).div_ceil(max_remove)
+    );
+    assert!(mega.remove_parts.iter().all(|&k| k <= max_remove));
+    assert_eq!(
+        mega.remove_parts.iter().sum::<usize>(),
+        MAX_PARTITION_CELLS + 1
+    );
+    assert!(mega.detach_parts.is_empty());
+    let text = String::from_utf8(out.broadcast).unwrap();
+    assert!(text.contains("op 1 removed"), "{text}");
+}
+
+/// Plan 0197 Phase 5: a tall 300-voxel (`38`-cell) tree within `MAX_DETACH_CELLS` stays ONE single
+/// rigid body, and an oversized `> MAX_DETACH_CELLS` partition always detaches outer parts BEFORE
+/// hinge-adjacent cells so sibling parts are carved to AIR before split-brick anchor checks.
+#[test]
+fn tall_tree_stays_single_body_and_mega_partition_detaches_hinge_last() {
+    let tall_tree: Vec<CellCoord> = (1..=38)
+        .flat_map(|cz| {
+            let r = if cz >= 24 { 2 } else { 0 };
+            (-r..=r).flat_map(move |cx| (-r..=r).map(move |cy| CellCoord([cx, cy, cz])))
+        })
         .collect();
-    assert!(host.saw_remove, "oversized region must emit Op::Remove");
-    assert!(
-        !host.saw_detach,
-        "oversized region must not emit Op::Detach"
+    assert!(tall_tree.len() <= MAX_DETACH_CELLS);
+    let single = partition::partition_detach_cells(&tall_tree, &[CellCoord([0, 0, 1])]);
+    assert_eq!(
+        single.len(),
+        1,
+        "38-cell-tall tree must remain 1 single rigid body"
     );
-    assert_eq!(lines[0], "op 0 carved");
-    assert_eq!(lines[2], "op 1 removed");
+    assert_eq!(single[0].len(), tall_tree.len());
+
+    // Oversized > MAX_DETACH_CELLS vertical tower rooted at hinge z = 1: outer parts run BEFORE hinge!
+    let mega: Vec<CellCoord> = (1..=130)
+        .flat_map(|cz| (0..5).flat_map(move |cx| (0..5).map(move |cy| CellCoord([cx, cy, cz]))))
+        .collect();
+    assert_eq!(mega.len(), 3250);
+    let hinge = [CellCoord([2, 2, 0])];
+    let parts = partition::partition_detach_cells(&mega, &hinge);
+    assert!(parts.len() >= 2);
+    assert!(parts.iter().all(|p| p.len() <= MAX_DETACH_CELLS));
+    let last = parts.last().unwrap();
+    for part in &parts[..parts.len() - 1] {
+        assert!(
+            part.iter()
+                .all(|c| c.0[2] > 1 || (c.0[0] - 2).abs() > 1 || (c.0[1] - 2).abs() > 1),
+            "non-final part must not hold hinge-adjacent cells"
+        );
+    }
+    assert!(
+        last.contains(&CellCoord([2, 2, 1])),
+        "hinge-adjacent base cells must detach LAST after outer siblings are AIR"
+    );
 }
 
 /// A bench origin at the end of `i64`, as a damaged save can hold, gives its hundred

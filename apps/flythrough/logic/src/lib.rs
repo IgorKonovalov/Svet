@@ -50,12 +50,15 @@
 
 use std::collections::VecDeque;
 
+mod partition;
+use partition::partition_detach_cells;
+
 use svet_net::{ClientInput, Host, Logic, TickOutput, cells_in};
 use svet_world::hash::mix64;
 use svet_world::wire::{Reader, WireError, put_fixed3};
 use svet_world::{
     BRICK_EDGE, CellCoord, EditOp, FIXED_ONE, Fixed3, MaterialId, Mode, Op, OpResult, Region, Rot,
-    Shape, VoxelCoord,
+    Shape, VoxelCoord, WorldLimits,
 };
 
 /// Reach of the dig and fill rays: 10 m.
@@ -232,10 +235,20 @@ pub const YIELD_BELOW: u16 = svet_world::SupportSettings::DEFAULT.solid_min;
 pub const STUCK_MAX: usize = 64;
 /// The material a removed region's rubble is made of (the fly-through's table row 4).
 pub const RUBBLE: MaterialId = 4;
-/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`48` cells =
-/// up to `24,576` voxels). Oversized undercut regions crumble immediately via `Op::Remove` so
-/// SAT never stalls on a whole mega-structure compound body (Plan 0084 Run 6).
-pub const MAX_DETACH_CELLS: usize = 48;
+/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`3072` sparse
+/// bricks = up to `1,572,864` voxels) so every `15–60 m` felled tree and Gothic belfry spire
+/// topples intact as one continuous rigid body instead of slicing into falling stone blocks
+/// (ADR-0139). Regions above `MAX_DETACH_CELLS` up to [`MAX_PARTITION_CELLS`] partition
+/// deterministically hinge-last into bounded sub-bodies; mega-regions above
+/// [`MAX_PARTITION_CELLS`] fall back to `Op::Remove`.
+pub const MAX_DETACH_CELLS: usize = 3072;
+/// Maximum coherent rigid sub-bodies emitted when partitioning one mega-structure.
+pub const MAX_PARTITION_BODIES: usize = 4;
+/// Maximum total coarse cells partitioned into rigid sub-bodies before `Op::Remove` fallback.
+pub const MAX_PARTITION_CELLS: usize = MAX_DETACH_CELLS * MAX_PARTITION_BODIES;
+/// Maximum per-axis coarse-cell span of one detached rigid body (`90` cells = `720` voxels =
+/// `72.0 m`, matching `svet-physics`'s sparse `MAX_BODY_AXIS = 720`).
+pub(crate) const MAX_PART_CELL_SPAN: i32 = 90;
 /// A removed region's rubble: a quarter of each column's volume, on ground within 6.4 m.
 pub const RUBBLE_FRACTION: (u32, u32) = (1, 4);
 pub const RUBBLE_DEPTH: i32 = 64;
@@ -687,7 +700,13 @@ impl DigLogic {
                 Err(e) => lines.push(format!("settle refused: {e}")),
             }
         }
-        if step.active_bodies == 0 {
+        // Cascading secondary collapse when a heavy falling body crushed static terrain voxels
+        // (`TickHost::apply_seq` already updated `CoarseGrid` from `BodyStepResult::edit_result`;
+        // ADR-0139).
+        if step.aabb.is_some() {
+            self.collapse(host, step.aabb, lines);
+        }
+        if step.active_bodies == 0 && step.aabb.is_none() {
             self.step_needed = false;
         }
     }
@@ -700,17 +719,110 @@ impl DigLogic {
         }
     }
 
-    /// After a dig that changed the voxels in `aabb`: asks the host which regions lost their
-    /// support, reports each, and detaches it as a rigid `Debris` body (`Op::Detach`, kind 1)
-    /// when within [`MAX_DETACH_CELLS`], or removes it with rubble in crumble mode or when
-    /// oversized.
+    /// Emits `Op::Remove` in chunks of at most [`WorldLimits::DEFAULT.region_cells_max`] (`4096`)
+    /// cells so mega-structure fallbacks never exceed `World::remove_region`'s per-op cell cap.
+    fn emit_chunked_remove(
+        &mut self,
+        host: &mut dyn Host,
+        cells: &[CellCoord],
+        lines: &mut Vec<String>,
+    ) {
+        let max_cells = WorldLimits::DEFAULT.region_cells_max as usize;
+        for chunk in cells.chunks(max_cells) {
+            let _ = host.apply(Op::Remove {
+                cells: chunk.to_vec(),
+                rubble: RUBBLE,
+                fraction: RUBBLE_FRACTION,
+                max_depth: RUBBLE_DEPTH,
+            });
+            self.announce(OpVerb::Removed, lines);
+        }
+    }
+
+    /// Detaches `cells` as one intact rigid body (up to [`MAX_DETACH_CELLS`] /
+    /// [`MAX_PART_CELL_SPAN`], or hinge-last bounded sub-bodies up to [`MAX_PARTITION_CELLS`] /
+    /// [`MAX_PARTITION_BODIES`]), falling back to chunked `Op::Remove` in crumble mode or past
+    /// the mega-structure cap (ADR-0139). Appends detached cells with non-empty `aabb` to
+    /// `sweep_seeds` so `collapse` can sweep any residual `< 64`-voxel fringe or secondary
+    /// fragment in the same tick.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "helper coordinates region cells, counts, hinge boundary, kind, broadcast and sweep seeds"
+    )]
+    fn detach_or_remove(
+        &mut self,
+        host: &mut dyn Host,
+        cells: Vec<CellCoord>,
+        counts: &[(MaterialId, u32)],
+        hinge_cells: &[CellCoord],
+        kind: u8,
+        sweep_always: bool,
+        lines: &mut Vec<String>,
+        sweep_seeds: &mut Vec<CellCoord>,
+    ) {
+        if self.crumble || cells.len() > MAX_PARTITION_CELLS {
+            self.emit_chunked_remove(host, &cells, lines);
+            return;
+        }
+        let parts = partition_detach_cells(&cells, hinge_cells);
+        if parts.len() > MAX_PARTITION_BODIES {
+            self.emit_chunked_remove(host, &cells, lines);
+            return;
+        }
+        let mut any_refused = false;
+        let record_sweep = parts.len() > 1 || sweep_always;
+        for part in parts {
+            let r = host.apply(Op::Detach {
+                cells: part.clone(),
+                kind,
+            });
+            self.announce(OpVerb::Detached, lines);
+            match r {
+                Ok(OpResult::Detach(d)) => {
+                    if d.body_id != 0 {
+                        self.bodies_live = self.bodies_live.saturating_add(1);
+                        self.step_needed = true;
+                        if record_sweep && d.aabb.is_some() {
+                            sweep_seeds.extend(part);
+                        }
+                    }
+                }
+                Ok(other) => {
+                    lines.push(format!(
+                        "detach refused: {}",
+                        not_the_result("detach", &other)
+                    ));
+                    any_refused = true;
+                }
+                Err(e) => {
+                    lines.push(format!("detach refused: {e}"));
+                    any_refused = true;
+                }
+            }
+        }
+        if any_refused && !counts.is_empty() {
+            self.remember_region(&cells, counts);
+        }
+    }
+
+    /// After a dig or terrain crush that changed the voxels in `aabb`: detaches newly
+    /// unsupported regions (`Host::unsupported`), checks edit-triggered structural cantilevers
+    /// and voxel hinges (`Host::overstressed`), snaps each overloaded seam and detaches its
+    /// region, then runs a same-tick `Host::unsupported` sweep across the detached cells'
+    /// 1-cell boundary so `0` floating leaf/filigree fringe or secondary fragments remain
+    /// (ADR-0139).
     fn collapse(
         &mut self,
         host: &mut dyn Host,
         aabb: Option<(VoxelCoord, VoxelCoord)>,
         lines: &mut Vec<String>,
     ) {
-        for region in host.unsupported(&cells_in(aabb)) {
+        let changed = cells_in(aabb);
+        if changed.is_empty() {
+            return;
+        }
+        let mut sweep_seeds: Vec<CellCoord> = Vec::new();
+        for region in host.unsupported(&changed) {
             if self
                 .stuck
                 .contains(&stuck_key(&region.cells, &region.counts))
@@ -718,38 +830,66 @@ impl DigLogic {
                 continue;
             }
             lines.push(region_line(&region));
-            if self.crumble || region.cells.len() > MAX_DETACH_CELLS {
-                let _ = host.apply(Op::Remove {
-                    cells: region.cells,
-                    rubble: RUBBLE,
-                    fraction: RUBBLE_FRACTION,
-                    max_depth: RUBBLE_DEPTH,
-                });
-                self.announce(OpVerb::Removed, lines);
-            } else {
-                let r = host.apply(Op::Detach {
-                    cells: region.cells.clone(),
-                    kind: 1,
-                });
-                self.announce(OpVerb::Detached, lines);
-                match r {
-                    Ok(OpResult::Detach(d)) => {
-                        if d.body_id != 0 {
-                            self.bodies_live = self.bodies_live.saturating_add(1);
-                            self.step_needed = true;
-                        }
+            self.detach_or_remove(
+                host,
+                region.cells,
+                &region.counts,
+                &changed,
+                1,
+                false,
+                lines,
+                &mut sweep_seeds,
+            );
+        }
+        if self.crumble {
+            return;
+        }
+        for failure in host.overstressed(&changed) {
+            let seam_res = host.apply(Op::Edit(failure.seam));
+            self.announce(OpVerb::Carved, lines);
+            if let Ok(sr) = seam_res {
+                let seam_cells = cells_in(sr.aabb());
+                let hinge = if seam_cells.is_empty() {
+                    &changed
+                } else {
+                    &seam_cells
+                };
+                let kind = u8::from(!failure.wood_prop);
+                self.detach_or_remove(
+                    host,
+                    failure.cells,
+                    &[],
+                    hinge,
+                    kind,
+                    true,
+                    lines,
+                    &mut sweep_seeds,
+                );
+            }
+        }
+        if !sweep_seeds.is_empty() {
+            sweep_seeds.sort_unstable();
+            sweep_seeds.dedup();
+            if sweep_seeds.len() <= MAX_PARTITION_CELLS {
+                let mut ignored = Vec::new();
+                for region in host.unsupported(&sweep_seeds) {
+                    if self
+                        .stuck
+                        .contains(&stuck_key(&region.cells, &region.counts))
+                    {
+                        continue;
                     }
-                    Ok(other) => {
-                        lines.push(format!(
-                            "detach refused: {}",
-                            not_the_result("detach", &other)
-                        ));
-                        self.remember_region(&region.cells, &region.counts);
-                    }
-                    Err(e) => {
-                        lines.push(format!("detach refused: {e}"));
-                        self.remember_region(&region.cells, &region.counts);
-                    }
+                    lines.push(region_line(&region));
+                    self.detach_or_remove(
+                        host,
+                        region.cells,
+                        &region.counts,
+                        &sweep_seeds,
+                        1,
+                        false,
+                        lines,
+                        &mut ignored,
+                    );
                 }
             }
         }

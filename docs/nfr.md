@@ -116,9 +116,13 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
   **`1.988 ms`** + `stamp` **`0.120 ms`**, Ryzen 9 5900HS, `be2e9ad3`, loaded: indicative, Plan
   0192). Castle's 21 runtime stamps: 120.1 ms (`7a7a6f19`); live `.vox` `import` parse + slab
   append `1.44 ms` (`2013c007`, debug build).
-- **Collapse cost:** `find_unsupported` after r=10 carve < 1 ms (**met** 337–395 µs); 9-cell slab
-  drop < 100 µs (**met** 78–82 µs); removal with rubble < 200 µs (**met** 154–160 µs); 4096-cell
-  cube drop < 20 ms (**met** 7.4–8.7 ms, `7e42bbf`; `cargo bench -p svet-world --bench collapse`).
+- **Collapse cost:** `find_unsupported` after r=10 carve < 1 ms (**met** 337–395 µs; **381.61 µs**
+  on Ryzen 9 5900HS, `1b1690a79`, Plan 0197, exclusive perf lock, loaded: indicative;
+  `SupportSettings::DEFAULT.max_region = 8192`); `find_overstressed` (ADR-0139, Plan 0197) < 1 ms
+  (**met** **477.23 µs**, `1b1690a79`; combined `find_unsupported + find_overstressed`
+  **858.84 µs** < 1.5 ms); 9-cell slab drop < 100 µs (**met** 78–82 µs); removal with rubble
+  < 200 µs (**met** 154–160 µs); 4096-cell cube drop < 20 ms (**met** 7.4–8.7 ms, `7e42bbf`;
+  `cargo bench -p svet-world --bench collapse`).
 - **Logs & replay:** wire sizes (47 B smooth / 51 B kind-12 ragged sphere carve, 42 B kind-13
   sphere `Op::CarveBody` `<= 56 B`, 34 B kind-2 stamp, 35 B / 59 B kind-11 policy/region stamp,
   `21 + 12n` B drop) pinned by `crates/svet-world/tests/cpu/log.rs` (`60,062 B` `Prefab` table
@@ -245,10 +249,10 @@ history: [`docs/nfr/08-collision-and-coarse-grids.md`](nfr/08-collision-and-coar
 | Coarse grid update after r=1 m carve | 50 µs | **met** 13.5 µs (`b94622a`); 12.2–14.9 on server (`a9014d0`) | `cargo bench -p svet-world --bench coarse` |
 | Walkable update after same carve | 20 µs | **met** 8.1 µs (`b94622a`) | same bench |
 | Coarse grid RAM | 4 B/brick, 2048 B/chunk | **met** 6 553 600 B at level (`fe50d6d`) | `world_budget --chunks` |
-| Rigid-body step, 64 active colliding | 1.5 ms (proposal) | **met** **1.245 ms** (`3ae7c778`, Plan 0172; `1.344 ms` loaded at `4432261d6`, Plan 0195; `1.289 ms` at load 4.49->1.96) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body step, 64 active colliding | 1.5 ms (proposal) | **met** **1.245 ms** (`3ae7c778`, Plan 0172; `1.344 ms` loaded at `4432261d6`, Plan 0195; **`1.333 ms`** at `1b1690a79`, Plan 0197, Ryzen 9 5900HS, loaded: indicative) | `cargo bench -p svet-physics --bench step` |
 | Rigid-body step, 64 active buoyant colliding | 1.75 ms (proposal) | **met** **1.123 ms** (`4432261d6`, Plan 0195, loaded; `1.090 ms` at load 4.49->1.96; `1.116 ms` at `13880005`, Plan 0184) | `cargo bench -p svet-physics --bench step` |
-| Rigid-body step, 128 sleeping / 128 floating / 2 awake + 300 sleeping | 20 µs / 25 µs (proposal) | **met** **2.46 ns** (128 dry, `3ae7c778`; `3.10 ns` `4432261d6`); **2.88 ns** (128 floating, `13880005`; `2.97 ns` `4432261d6`); **7.21 µs** (2 awake + 300 sleeping, `13880005`; `7.33 µs` `4432261d6`) | `cargo bench -p svet-physics --bench step` |
-| Rigid-body carve split (`16^3`) / impact fracture (`16^3`) / raycast (`128` sleeping) | `< 150 µs` / `< 250 µs` / `< 15 µs` (ADR-0137) | **met** **146.87 µs** (`carve_body_16_split`), **194.58 µs** (`fracture_16_impact`), **2.35 µs** (`raycast_body_128_sleeping`) (Ryzen 9 5900HS, `4432261d6`, Plan 0195, loaded: indicative) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body step, 128 sleeping / 128 floating / 2 awake + 300 sleeping | 20 µs / 25 µs (proposal) | **met** **2.46 ns** (128 dry, `3ae7c778`; `11.92 ns` `1b1690a79`, Plan 0197); **2.88 ns** (128 floating, `13880005`; `2.97 ns` `4432261d6`); **7.21 µs** (2 awake + 300 sleeping, `13880005`; `7.33 µs` `4432261d6`) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body carve split (`16^3`) / impact fracture (`16^3`) / raycast (`128` sleeping) / world crush (`16^3`) | `< 150 µs` / `< 250 µs` / `< 15 µs` (ADR-0137) / ADR-0139 | **met** **146.87 µs** (`carve_body_16_split`), **194.58 µs** (`fracture_16_impact`), **2.35 µs** (`raycast_body_128_sleeping`, `4432261d6`, Plan 0195), **46.85 µs** (`step_world_crush_16`, `1b1690a79`, Plan 0197, Ryzen 9 5900HS, loaded: indicative) | `cargo bench -p svet-physics --bench step` |
 
 Open misses: none.
 
