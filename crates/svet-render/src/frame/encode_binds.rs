@@ -144,6 +144,7 @@ impl Frame {
                 ],
             )
         });
+        let clouds_bind = self.prepare_clouds(encoder);
         let out = self.output_binds(filtering, liquid_active);
         Binds {
             world_bind,
@@ -157,6 +158,7 @@ impl Frame {
             liquid_active,
             liquid_bind,
             water_wave,
+            clouds_bind,
             out,
         }
     }

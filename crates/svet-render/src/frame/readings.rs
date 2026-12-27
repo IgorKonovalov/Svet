@@ -119,6 +119,23 @@ pub fn hit_records(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.hit_info[frame.cur]
 }
 
+/// The lazy `128^3` `Rgba8Unorm` Perlin-Worley base cloud noise volume, or `None` while
+/// clouds are off or not yet baked (ADR-0030).
+pub fn cloud_noise_base(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.clouds.noise_base()
+}
+
+/// The lazy `32^3` `Rgba8Unorm` Worley detail cloud noise volume, or `None` while clouds are
+/// off or not yet baked (ADR-0030).
+pub fn cloud_noise_detail(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.clouds.noise_detail()
+}
+
+/// Forces `1x1` primary cloud marching when `on` (test hook for deterministic comparisons).
+pub fn set_clouds_every_pixel(frame: &mut Frame, on: bool) {
+    frame.clouds.every_pixel = on;
+}
+
 /// The light pass's irradiance (rgba16float: the emissive sample in rgb; in a 1 at a fresh
 /// pixel, one whose shadow ray entered the box of an entity with a moved part or whose hit
 /// is a moved part's voxel, else 0; in the steps view the list's shadow rays' counters, the

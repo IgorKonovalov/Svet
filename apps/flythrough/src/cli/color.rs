@@ -28,6 +28,10 @@ impl Args {
         m.aerial = self.look.aerial;
         m.water_reflection = self.look.water_reflection;
         m.volumetrics = self.look.volumetrics;
+        m.clouds = self.look.clouds;
+        if self.look.clouds_given && self.look.clouds != svet_render::CloudQuality::Off {
+            m.cloud_modes.enabled = true;
+        }
         m.color = self.color_layers();
         m.color_rows = self.color_rows();
         m.speckle = self.look.color.speckle_amount;

@@ -1,6 +1,6 @@
 # 0187: Volumetric clouds, cirrus and Beer Shadow Map
 
-> **Status:** approved, 2026-12-24
+> **Status:** in-progress, 2026-12-27
 > **Created:** 2026-12-24
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030 (proposed), ADR-0026, ADR-0029, ADR-0031, ADR-0032, ADR-0055, ADR-0070, ADR-0086, ADR-0090, ADR-0122, ADR-0133, ADR-0136
@@ -140,13 +140,15 @@ pub struct Clouds {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `Clouds` API, `CloudQuality`, 3D noise bake, cirrus and live sliders | dev | not started |
+| 1: Walking skeleton — `Clouds` API, `CloudQuality`, 3D noise bake, cirrus and live sliders | dev | done |
 | 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration) | dev | not started |
 | 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults | dev | not started |
 | 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts | human | not started |
 | 5: Apply picks, lavapipe goldens, RTX 3080 NFR readings and docs | dev | not started |
 
 ### Notes
+
+- Phase 1: `CloudUniform::info` replaces WGSL reserved keyword `meta`; cloud noise baking is skipped when `coverage == 0 || density == 0` (cirrus-only needs `0 B` 3D noise); live `Tab`/Inspector slider labels use compact `<= 13`-char names (`cloud cover`, `cloud thick`, `cloud wind`, `cloud dir`, `cirrus cover`, `cirrus depth`) so `svet-editor`'s 256 px inspector keeps its width.
 
 ### Close triggers
 

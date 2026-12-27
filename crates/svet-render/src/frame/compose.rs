@@ -18,6 +18,10 @@ use crate::bake::{
     BRICK_WORDS, DIG_HELD_SHIFT, SKY_STALE, SKY_TINT_BAKED, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
     TABLE_FADING, TABLE_FIRST, TINT_WORD, VIS_BAKED, VIS_WORD,
 };
+use crate::clouds::{
+    CLOUD_FLAG_ACTIVE, CLOUD_FLAG_BSM, CLOUD_FLAG_CIRRUS, CLOUD_FLAG_CUMULUS,
+    CLOUD_FLAG_EVERY_PIXEL, CLOUD_FLAG_SKY_LUT,
+};
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
@@ -238,6 +242,13 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     // Toroidal shallow-water heightfield (`water_wave.rs`, ADR-0135).
     ("WATER_WAVE_RES", WATER_WAVE_RES),
     ("MAX_WATER_IMPULSES", MAX_WATER_IMPULSES as u32),
+    // Volumetric clouds (`clouds.rs`, ADR-0030).
+    ("CLOUD_FLAG_ACTIVE", CLOUD_FLAG_ACTIVE),
+    ("CLOUD_FLAG_CUMULUS", CLOUD_FLAG_CUMULUS),
+    ("CLOUD_FLAG_CIRRUS", CLOUD_FLAG_CIRRUS),
+    ("CLOUD_FLAG_BSM", CLOUD_FLAG_BSM),
+    ("CLOUD_FLAG_SKY_LUT", CLOUD_FLAG_SKY_LUT),
+    ("CLOUD_FLAG_EVERY_PIXEL", CLOUD_FLAG_EVERY_PIXEL),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -354,6 +365,14 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/froxel_integrate.wgsl"),
     ),
     ("froxel.wgsl", include_str!("../shaders/froxel.wgsl")),
+    (
+        "clouds_common.wgsl",
+        include_str!("../shaders/clouds_common.wgsl"),
+    ),
+    (
+        "cloud_noise.wgsl",
+        include_str!("../shaders/cloud_noise.wgsl"),
+    ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),

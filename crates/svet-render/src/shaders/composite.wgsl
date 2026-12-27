@@ -70,6 +70,9 @@
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
 
+@group(1) @binding(1) var cloud_frame_in: texture_2d<f32>;
+@group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
+
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
 @group(2) @binding(2) var layer_in: texture_2d<f32>;
@@ -638,6 +641,26 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 var sky_l = sky_radiance(d) + night_body_disc(d);
                 if (night_on()) {
                     sky_l += night_sky_at(vec2<u32>(px), d);
+                }
+                if (clouds_cirrus_active() && sky_on() && (sky.flags & SKY_UNIFORM) == 0u) {
+                    let cam_xy_m = ray.o.xy * vox_m;
+                    let cam_alt_m = sky.camera_alt * 1000.0;
+                    let key_l = select(
+                        vec3<f32>(0.0),
+                        sky.key_e * transmittance(CIRRUS_ALT_M, sky.key_dir.z),
+                        (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > -0.02,
+                    );
+                    let amb_l = sky_e[5].xyz * (1.0 / PI);
+                    let cir = cloud_cirrus_eval(
+                        cam_xy_m,
+                        cam_alt_m,
+                        d,
+                        sky.key_dir,
+                        key_l,
+                        amb_l,
+                        sky.bottom_radius,
+                    );
+                    sky_l = sky_l * cir.a + cir.rgb;
                 }
                 c = media_at(px, rec, ray, sky_l * ex, ex);
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {

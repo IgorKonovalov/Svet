@@ -18,6 +18,10 @@ pub(crate) enum Group {
     SharedWith(usize),
     /// The probe volume's buffers and uniform.
     Probes,
+    /// Cloud uniform + `cloud_frame` + `cloud_sky` (`@group(1)`, 2 sampled textures, ADR-0030).
+    Clouds,
+    /// Cloud uniform only (`@group(1)`, 0 textures) for cloud producer passes.
+    CloudsUniform,
 }
 
 /// One frame pass: its label, the WGSL modules its source joins in order, its entry point, its
@@ -41,6 +45,7 @@ impl PassSpec {
 
 const F16: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
 const F16_3D: Io = Io::Store3d(wgpu::TextureFormat::Rgba16Float);
+const RGBA8_3D: Io = Io::Store3d(wgpu::TextureFormat::Rgba8Unorm);
 const RG32: Io = Io::Store(wgpu::TextureFormat::Rg32Float);
 const W: Group = Group::World;
 const E: Group = Group::Empty;
@@ -70,6 +75,9 @@ pub(super) const P_FROXEL_SCATTER: usize = 21;
 pub(super) const P_FROXEL_INTEGRATE: usize = 22;
 pub(super) const P_WATER_BATHY: usize = 23;
 pub(super) const P_WATER_WAVE: usize = 24;
+pub(super) const P_CLOUD_NOISE_BASE: usize = 25;
+pub(super) const P_CLOUD_NOISE_DETAIL: usize = 26;
+pub(super) const P_CLOUD_NOISE_MIP: usize = 27;
 
 /// Toroidal 2D shallow-water heightfield and bathymetry refresh modules (`water_wave.wgsl`,
 /// ADR-0135, Plan 0184 Phase 2).
@@ -143,7 +151,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 25] = [
+pub(crate) const PASSES: [PassSpec; 28] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -299,6 +307,7 @@ pub(crate) const PASSES: [PassSpec; 25] = [
             SKY_WGSL,
             NIGHT_WGSL,
             crate::color::COLOR_WGSL,
+            CLOUDS_COMMON_WGSL,
             COMPOSITE_TARGET_LDR_WGSL,
             COMPOSITE_WGSL,
         ],
@@ -306,7 +315,7 @@ pub(crate) const PASSES: [PassSpec; 25] = [
         constants: &[],
         groups: &[
             W,
-            E,
+            Group::Clouds,
             Group::Own(&[
                 Io::Float,
                 Io::Uint,
@@ -561,6 +570,39 @@ pub(crate) const PASSES: [PassSpec; 25] = [
             W,
             E,
             Group::OwnAt(&[(1, Io::Float), (2, RG32), (3, Io::Uniform), (5, Io::Float)]),
+        ],
+        lazy: true,
+    },
+    // One-time seeded 3D cloud noise generators and mip downsampler (`cloud_noise.wgsl`, ADR-0030).
+    PassSpec {
+        label: "cloud noise base",
+        modules: &[CLOUDS_COMMON_WGSL, CLOUD_NOISE_WGSL],
+        entry: "cloud_noise_base",
+        constants: &[],
+        groups: &[E, Group::CloudsUniform, Group::OwnAt(&[(0, RGBA8_3D)])],
+        lazy: true,
+    },
+    PassSpec {
+        label: "cloud noise detail",
+        modules: &[CLOUDS_COMMON_WGSL, CLOUD_NOISE_WGSL],
+        entry: "cloud_noise_detail",
+        constants: &[],
+        groups: &[
+            E,
+            Group::CloudsUniform,
+            Group::SharedWith(P_CLOUD_NOISE_BASE),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "cloud noise mip",
+        modules: &[CLOUDS_COMMON_WGSL, CLOUD_NOISE_WGSL],
+        entry: "cloud_noise_mip",
+        constants: &[],
+        groups: &[
+            E,
+            Group::CloudsUniform,
+            Group::OwnAt(&[(1, Io::Float3d), (2, RGBA8_3D)]),
         ],
         lazy: true,
     },

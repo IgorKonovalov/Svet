@@ -113,6 +113,7 @@ pub(super) struct Binds<'a> {
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
+    pub(super) clouds_bind: wgpu::BindGroup,
     pub(super) out: OutputBinds<'a>,
 }
 
@@ -789,13 +790,17 @@ impl Frame {
                 probes,
                 gather,
                 liquid,
-                Dispatches::one(frame_pass(
-                    world,
-                    out.composite,
-                    &out.composite_bind,
-                    2,
-                    full,
-                )),
+                Dispatches::one(Dispatch {
+                    pipeline: out.composite,
+                    groups: [
+                        Some(world),
+                        Some(&binds.clouds_bind),
+                        Some(&out.composite_bind),
+                        None,
+                    ],
+                    workgroups: [full[0], full[1], 1],
+                    indirect: None,
+                }),
             ])
             .chain(fsr_head)
             .chain(bloom)

@@ -11,6 +11,10 @@ pub(super) struct Pipelines {
     pub(super) hit: Marcher,
     /// The probe volume's group-3 layout, which the probe passes and the gather bind.
     pub(super) probe_layout: wgpu::BindGroupLayout,
+    /// `@group(1)` cloud consumer layout (`CloudUniform`, `cloud_frame`, `cloud_sky`).
+    pub(super) clouds_layout: wgpu::BindGroupLayout,
+    /// `@group(1)` cloud producer layout (`CloudUniform` only).
+    pub(super) clouds_uniform_layout: wgpu::BindGroupLayout,
     /// Each pass's own group layout, `None` for a pass with no group of its own.
     layouts: [Option<wgpu::BindGroupLayout>; PASSES.len()],
     /// Each pass's pipeline, built with the frame unless the pass is lazy.
@@ -65,6 +69,8 @@ impl Pipelines {
             })
         });
         let probe_layout = probe_layout(device);
+        let clouds_layout = clouds_layout(device);
+        let clouds_uniform_layout = clouds_uniform_layout(device);
         let built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()] =
             std::array::from_fn(|_| OnceLock::new());
         let bare: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
@@ -83,7 +89,14 @@ impl Pipelines {
             }
             Job::Pass(p) => {
                 built[p].get_or_init(|| {
-                    let groups = pass_groups(p, &world_layout, &probe_layout, &layouts);
+                    let groups = pass_groups(
+                        p,
+                        &world_layout,
+                        &probe_layout,
+                        &clouds_layout,
+                        &clouds_uniform_layout,
+                        &layouts,
+                    );
                     build_pass(device, p, &groups, &NO_OVERRIDES)
                 });
             }
@@ -94,6 +107,8 @@ impl Pipelines {
             world_layout,
             hit: Marcher::from_parts(hit_layout, bare),
             probe_layout,
+            clouds_layout,
+            clouds_uniform_layout,
             layouts,
             built,
             threads,
@@ -197,7 +212,14 @@ impl Pipelines {
     /// Pass `p`'s pipeline, built on its first use.
     pub(super) fn pipeline(&self, device: &wgpu::Device, p: usize) -> &wgpu::ComputePipeline {
         self.built[p].get_or_init(|| {
-            let groups = pass_groups(p, &self.world_layout, &self.probe_layout, &self.layouts);
+            let groups = pass_groups(
+                p,
+                &self.world_layout,
+                &self.probe_layout,
+                &self.clouds_layout,
+                &self.clouds_uniform_layout,
+                &self.layouts,
+            );
             build_pass(device, p, &groups, &self.overrides)
         })
     }
@@ -248,13 +270,20 @@ impl Pipelines {
                     overrides,
                 ),
                 Job::Pass(p) => {
-                    let groups =
-                        pass_groups(p, &self.world_layout, &self.probe_layout, &self.layouts);
+                    let groups = pass_groups(
+                        p,
+                        &self.world_layout,
+                        &self.probe_layout,
+                        &self.clouds_layout,
+                        &self.clouds_uniform_layout,
+                        &self.layouts,
+                    );
                     try_build_pass(device, p, &groups, overrides)
                 }
                 Job::CompositeHdr => try_composite_hdr(
                     device,
                     &self.world_layout,
+                    &self.clouds_layout,
                     hdr.expect("a CompositeHdr job has its layout"),
                     overrides,
                 ),
@@ -344,11 +373,14 @@ fn pass_layout(
         .expect("PASSES gives every pass whose layout is read a group of its own")
 }
 
-/// Pass `p`'s bind group layouts over the world's, the probe volume's and the passes'.
+/// Pass `p`'s bind group layouts over the world's, the cloud group's, the probe volume's and
+/// the passes'.
 fn pass_groups<'a>(
     p: usize,
     world_layout: &'a wgpu::BindGroupLayout,
     probe_layout: &'a wgpu::BindGroupLayout,
+    clouds_layout: &'a wgpu::BindGroupLayout,
+    clouds_uniform_layout: &'a wgpu::BindGroupLayout,
     layouts: &'a [Option<wgpu::BindGroupLayout>; PASSES.len()],
 ) -> Vec<Option<&'a wgpu::BindGroupLayout>> {
     PASSES[p]
@@ -359,6 +391,8 @@ fn pass_groups<'a>(
             Group::Empty => None,
             Group::Own(_) | Group::OwnAt(_) | Group::SharedWith(_) => Some(pass_layout(layouts, p)),
             Group::Probes => Some(probe_layout),
+            Group::Clouds => Some(clouds_layout),
+            Group::CloudsUniform => Some(clouds_uniform_layout),
         })
         .collect()
 }

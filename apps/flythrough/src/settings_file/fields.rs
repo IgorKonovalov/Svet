@@ -8,7 +8,7 @@ use super::{chunks_to_meters, far_limit_m, voxels_to_meters};
 use crate::cli::{parse_far_normal, parse_residency};
 use std::str::FromStr;
 use svet_render::{
-    Profile, RenderSettings, VolumetricQuality,
+    CloudQuality, Profile, RenderSettings, VolumetricQuality,
     bake::{ReachMode, Slice},
     exposure::{AutoExposure, Exposure, Metering},
     settings::{
@@ -1108,6 +1108,16 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--volumetrics")
     .with_menu("volumetrics"),
+    choice_row!(
+        "clouds",
+        Live,
+        &["off", "low", "medium", "high"],
+        CloudQuality::name,
+        CloudQuality::from_name,
+        clouds
+    )
+    .with_flag("--clouds")
+    .with_menu("clouds"),
 ];
 
 #[cfg(test)]

@@ -137,6 +137,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             liquid_mirror(name)
         }
         (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
+        (_, "CloudUniform") => cloud_mirror(),
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
@@ -180,6 +181,24 @@ fn liquid_mirror(name: &str) -> Mirror {
             impulses
         }),
     }
+}
+
+/// `CloudUniform` in `clouds_common.wgsl`.
+fn cloud_mirror() -> Mirror {
+    mirror!(crate::clouds::CloudUniform {
+        info,
+        shell,
+        upper,
+        wind,
+        grid,
+        bsm_origin,
+        bsm_right,
+        bsm_up,
+        bsm_dir,
+        bsm_prev_origin,
+        bsm_prev_right,
+        bsm_prev_up
+    })
 }
 
 /// `NightUniform` in `night.wgsl`.

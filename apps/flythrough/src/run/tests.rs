@@ -550,6 +550,7 @@ fn profile_rich_prewarms_rich_light_pipeline_in_gfx_plan() {
         water_reflection,
         aerial: true,
         volumetrics: svet_render::VolumetricQuality::Medium,
+        clouds: svet_render::CloudQuality::Medium,
         threads: svet_render::ThreadPlan::for_logical(4, None),
     };
     assert!(plan_for(WaterReflection::FullTrace).prewarms_rich_light());

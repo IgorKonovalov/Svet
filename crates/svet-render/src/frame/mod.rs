@@ -22,6 +22,7 @@ mod apply;
 mod bake_thread;
 mod baked;
 mod bloom;
+mod clouds;
 mod compose;
 mod dispatch;
 mod encode;
@@ -53,6 +54,8 @@ mod water_wave;
 
 use self::baked::*;
 pub use self::bloom::*;
+pub(crate) use self::clouds::{CLOUD_NOISE_WGSL, CLOUDS_COMMON_WGSL};
+use self::clouds::{CloudState, clouds_layout, clouds_uniform_layout};
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
@@ -146,6 +149,8 @@ pub struct Frame {
     liquid: LiquidState,
     /// Local participating media emitters and 3D froxel targets (ADR-0133).
     media: MediaState,
+    /// Volumetric clouds, cirrus and lazy 3D noise volumes (ADR-0030).
+    clouds: CloudState,
 }
 
 impl Frame {
@@ -232,6 +237,7 @@ impl Frame {
             far_sun: far_sun::FarSun::new(device),
             liquid: LiquidState::new(device, queue),
             media: MediaState::new(device, queue),
+            clouds: CloudState::new(device, queue),
         }
     }
 
@@ -673,6 +679,7 @@ impl Frame {
             + self.night.bytes()
             + self.liquid.bytes()
             + self.media.bytes()
+            + self.clouds.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {
