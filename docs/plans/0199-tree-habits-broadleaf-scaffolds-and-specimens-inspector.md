@@ -40,11 +40,11 @@ Once [Plans 0188](done/0188-whorled-conifer-grammar-and-trunk-collars.md), [0166
 - **Files touched:** `docs/plans/logs/0199.md`
 - **Done when:** The owner approves `Tab::Specimens` inspection and knob-tuning ergonomics, locks any tuned preset values, and confirms multi-leader broadleaves, dorsal buttress roots, saplings/ancients/snags/windthrow, windswept timberlines, dry palm skirts and multi-plate corals read naturally close-up and out to `1 km` in `docs/plans/logs/0199.md`.
 
-### Phase 5: Preset lock, determinism/golden refresh and NFR §2/§3/§7 readings
+### Phase 5: Studio/palm rework, belt visibility toggle, determinism/golden refresh and NFR §2/§3/§7 readings
 - **Owner skill:** dev
-- **What:** Fold Phase 4 preset tweaks into `apps/flora`, retire superseded app-local tree/root scaffold helpers, re-bless shifted determinism vectors and lavapipe goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), and record startup build time, `Prefab` RAM, `hit + far raster` and `svet-editor` overhead in `docs/nfr.md`.
-- **Files touched:** `apps/flora/src/`, `apps/flythrough/src/trees/{species,grown}.rs`, `apps/flythrough/tests/cpu/determinism.rs`, `apps/flythrough/tests/golden/`, `apps/ruins/tests/cpu/`, `apps/atoll/tests/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0199.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace `gate` and `ci-cheap.mjs` (`22/22`) exit `0`; Ryzen 9 5900HS release flora build stays `<= 1.5 s`, total bit-plane `Prefab` + `FarCopy` RAM stays `<= 30 MB` (`<= 40 MB` track cap, leaving headroom for [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)), RTX 3080 `Floor` 1080p `far raster + hit` stays `<= 3.0 ms`, and `svet-editor` with `Tab::Specimens` closed/open meets `docs/nfr.md` §2 (`< +0.3 ms` GPU).
+- **What:** Emit `StudioFloor::coarse_chunk` plinths and eliminate overhang drape curtains, default `--source specimens` to an isolated single-specimen stage with Specimen + Lifecycle/7-stage dropdowns, build analytical `L1..L3` coconut-palm `FarCopy` prefabs, add a live show/hide creative belt toggle (`flythrough` + `svet-editor`, hidden on `specimens`), re-bless vectors/goldens, and record NFR readings.
+- **Files touched:** `apps/flora/src/`, `apps/flythrough/src/`, `apps/editor/src/`, `apps/flythrough/tests/`, `apps/editor/tests/`, `apps/ruins/tests/cpu/`, `apps/atoll/tests/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0199.md`
+- **Done when:** Headless CPU/lavapipe tests verify: `StudioFloor::coarse_chunk` includes plinth slabs (`z = 1..=3`), `0` overhanging foliage/limb columns extrude curtain walls to `z = 0` across all specimens and all 7 `Habit`s, `--source specimens` defaults to the isolated single-specimen stage with `show belt = false` (and live belt toggle works in both `flythrough` and `svet-editor` while `Tab::Specimens` dropdown switches specimen, lifecycle stage, 7-stage comparison row and full showcase grid cleanly), and `atoll` coconut palm `L1..L3` `FarCopy` mips keep a continuous trunk + cohesive multi-cell crown umbrella; every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace `gate` and `ci-cheap.mjs` (`22/22`) exit `0`; Ryzen 9 5900HS release flora build stays `<= 1.5 s`, total bit-plane `Prefab` + `FarCopy` RAM stays `<= 30 MB` (`<= 40 MB` track cap), RTX 3080 `Floor` 1080p `far raster + hit` stays `<= 3.0 ms`, and `svet-editor` with `Tab::Specimens` closed/open meets `docs/nfr.md` §2 (`< +0.3 ms` GPU).
 
 ## Data shapes
 
@@ -111,6 +111,7 @@ pub enum Habit {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-27 | owner | 4, 5 | Session 3 window (`live/session3.sh` Runs 3, 5, 6, 7): `mountains` and `ruins` approved; added Phase 5 fixes for `StudioFloor::coarse_chunk` plinths, plinth overhang curtain elimination, isolated single-specimen dropdown + 7-habit lifecycle row in `Tab::Specimens`, direct analytical `L1..L3` far coconut-palm prefabs, and a live show/hide creative belt toggle (`flythrough` + `svet-editor`, hidden by default on `--source specimens`, `+0` knobs). |
 
 ## Implementation log
 
@@ -119,8 +120,8 @@ pub enum Habit {
 | 1: Walking skeleton — `svet-world` scaffolds/roots/L3-floor, `apps/flora` `Habit`s & `--source specimens` | dev | done (2026-12-27; added `DrapeProfile` to `Drape` across `svet-world` and `flythrough` `grown_set` cache; wired `RunMode::Specimens` across `flythrough` CLI/materials/loading/still) |
 | 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | done (2026-12-27; added `specimen` verb & `specimen`/`knob`/`stat` replies to `svet-runtime::inspect`, live `WorldWriter` restamping in `flythrough::specimens`, protocol-driven `Tab::Specimens` in `svet-editor` with 0 hardcoded species/knob literals; placed CPU tests in new `apps/editor/tests/cpu/specimens.rs` to stay under `panel.rs`'s 2,000-line cap) |
 | 3: Refresh trees, habits, palms & corals across `outdoor`, `mountains`, `ruins` & `beach` | dev | done (2026-12-27; migrated `flythrough::trees`, `flythrough::mountains` + `terrain::mountains::planting`, `ruins::vegetation::plants`, and `atoll::{flora,corals}` onto `apps/flora`; added `WoodDetail::open_tip_ends` for standing snags and quadratic bole taper in `grow::scaffold`; added `dry-frond` row to `atoll` materials; lifted two camera-path keys in `flythrough::path` over refreshed crowns; parallel release `outdoor` build 1.12 s, 4-world RAM 20.56 MB) |
-| 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | not started |
-| 5: Preset lock, determinism/golden refresh & NFR §2/§3/§7 readings | dev | not started |
+| 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | done (2026-12-27, `live/session3.sh` Runs 3, 5, 6 & 7; `mountains`/`ruins` approved; `Specimens` isolated dropdown/lifecycle view, plinth fixes, far palm mips & belt toggle folded into Phase 5) |
+| 5: Studio/palm rework, belt visibility toggle, determinism/golden refresh & NFR §2/§3/§7 readings | dev | not started |
 
 ### Notes
 
