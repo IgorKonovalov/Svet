@@ -2,11 +2,11 @@
 
 > **Status:** proposed
 > **Date:** 2026-12-21
-> **Related plan(s):** [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)
+> **Related plan(s):** [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)
 
 ## Context
 
-[ADR-0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) ([Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md))
+[ADR-0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md))
 establishes Svet's view-uniform outdoor weather, `0.2 m` `FallMap`, multi-rate surface drying,
 puddles, surface splashes/`LIQUID` rings and humidity haze. Four capabilities remain beyond a
 view-uniform outdoor pass ([`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md)):

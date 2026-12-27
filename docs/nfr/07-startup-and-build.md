@@ -825,10 +825,10 @@ GPU 8 GB, exclusive perf lock, commit `71212e75`;
   `placed at [-280, 680, 538] in 0 ms`, `streaming the far ground` **`476.7 ms`**, pre-roll done at **`4,211 ms`**,
   `--settle-far` `first frame after 31,272 ms`, GPU frame `6.846 ms` (`far raster 0.990 ms`).
 
-## Shared `apps/flora` multi-habit table builds and `Tab::Specimens` regrow ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), 2026-12-27)
+## Shared `apps/flora` multi-habit table builds and `Tab::Specimens` regrow ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), 2026-12-27)
 
-Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, `--release`,
-`live/p5-ram-build.log`, `perf-lock.sh exclusive`; [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `bc7c5a8d3`,
+`--release`, `live/p5-ram-build.log`, `perf-lock.sh exclusive`; [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 82 items, 4 threads):**
   `1,071.18 / 1,060.31 / 1,062.04 ms`, median **`1,062.04 ms` (`1.06 s`, met** `<= 1.2 s` target /
@@ -838,15 +838,15 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, `--release
   median (`1,590.1 ms` cold single shot), `mountains = 341.1 ms`, `ruins = 135.4 ms` (`<= 150 ms`),
   `atoll = 150.5 ms` (down from `547.1 ms` in Phase 3 after replacing palm mip resampling with
   direct analytical `L1..L3` `FarCopy` prefabs).
-- **Single-specimen `Tab::Specimens` live regrow + `WorldWriter` restamp (Phase 2, `--release`):**
+- **Single-specimen `Tab::Specimens` live regrow + `WorldWriter` restamp (Phase 2, commit `ce8ddd90f`, `--release`):**
   `oak` load **`12.39 ms`**, `height=96` scrub **`15.50 ms`**, `reset` **`17.48 ms`** (`<= 30 ms`
   budget **met**).
 
 ## Combined `apps/flora` undergrowth, boulders, driftwood & giant-mushroom builds ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), 2026-12-27)
 
-Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, `--release`,
-`live/p5-cpu-readings.log`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`, `3519–3720 MHz`,
-`87–88 C`, loaded: indicative; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43e718cdb`,
+`--release`, `live/p5-cpu-readings.log`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`,
+`3519–3720 MHz`, `87–88 C`, loaded: indicative; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
 
 - **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, `108` items, 4 threads):**
   `1,410.23 / 1,398.47 / 1,400.20 ms`, median **`1,400.20 ms` (`1.40 s`, met** `<= 1.5 s` cap even

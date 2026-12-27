@@ -22,6 +22,7 @@ mod apply;
 mod bake_thread;
 mod baked;
 mod bloom;
+mod clouds;
 mod compose;
 mod dispatch;
 mod encode;
@@ -50,9 +51,17 @@ mod timer;
 pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
 mod upscale;
 mod water_wave;
+mod weather;
 
 use self::baked::*;
 pub use self::bloom::*;
+pub(crate) use self::clouds::{
+    CLOUD_BSM_WGSL, CLOUD_MARCH_WGSL, CLOUD_NOISE_WGSL, CLOUD_RECONSTRUCT_WGSL, CLOUD_SKY_WGSL,
+    CLOUDS_COMMON_WGSL,
+};
+use self::clouds::{
+    CloudPassBinds, CloudState, clouds_bsm_layout, clouds_layout, clouds_uniform_layout,
+};
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
@@ -85,6 +94,8 @@ pub(crate) use self::upscale::*;
 #[cfg(test)]
 pub(crate) use self::water_wave::WaterWaveUniform;
 pub use self::water_wave::{MAX_WATER_IMPULSES, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, WaveImpulse};
+use self::weather::WeatherStateGpu;
+pub(crate) use self::weather::{FALL_MAP_WGSL, WEATHER_WGSL};
 
 /// One frame of the renderer: the hit pass (`Marcher`), the light pass, the temporal pass
 /// and the composite, with their targets at one internal resolution. [`Frame::target`] is the
@@ -146,6 +157,10 @@ pub struct Frame {
     liquid: LiquidState,
     /// Local participating media emitters and 3D froxel targets (ADR-0133).
     media: MediaState,
+    /// Volumetric clouds, cirrus and lazy 3D noise volumes (ADR-0030).
+    clouds: CloudState,
+    /// Cosmetic weather state, uniform and lazy `FallMap` (ADR-0031).
+    weather: WeatherStateGpu,
 }
 
 impl Frame {
@@ -232,6 +247,8 @@ impl Frame {
             far_sun: far_sun::FarSun::new(device),
             liquid: LiquidState::new(device, queue),
             media: MediaState::new(device, queue),
+            clouds: CloudState::new(device, queue),
+            weather: WeatherStateGpu::new(device, queue),
         }
     }
 
@@ -293,6 +310,8 @@ impl Frame {
         self.liquid.waves.reset_state();
         self.exposure.restore_initial(&self.queue);
         self.media.restore_initial();
+        self.clouds.reset_temporal();
+        self.weather.reset_temporal();
         self.reset_exposure();
     }
 
@@ -377,6 +396,8 @@ impl Frame {
         h.valid = false;
         h.encoded = false;
         self.media.reset_temporal();
+        self.clouds.reset_temporal();
+        self.weather.reset_temporal();
     }
 
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
@@ -673,6 +694,8 @@ impl Frame {
             + self.night.bytes()
             + self.liquid.bytes()
             + self.media.bytes()
+            + self.clouds.bytes()
+            + self.weather.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {
@@ -706,6 +729,7 @@ impl Frame {
         self.sync_bloom();
         self.far.fit(device, [w, h]);
         self.liquid.clear_targets();
+        self.clouds.clear_targets();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

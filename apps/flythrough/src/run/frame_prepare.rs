@@ -317,7 +317,10 @@ impl Run {
         gfx.frame.set_dt(step);
         // The testbed's clock moves by the loop's step (none while held); the engine holds none.
         let period = self.tick_step.period_us();
-        self.modes.clock.advance(self.held.clock_s(step, period));
+        let clock_dt = self.held.clock_s(step, period);
+        self.modes.clock.advance(clock_dt);
+        self.modes.cloud_modes.advance(clock_dt);
+        self.modes.weather_modes.step_dt(clock_dt);
         let castle_stone = self
             .args
             .castle
@@ -350,6 +353,8 @@ impl Run {
             s.aerial = m.aerial;
             s.water_reflection = m.water_reflection;
             s.volumetrics = m.volumetrics;
+            s.clouds = m.clouds;
+            s.weather = m.weather;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row and `--pre-roll-drain`'s closing line.

@@ -50,7 +50,7 @@ pub(crate) const SKY_PASSES: [(&str, &[&str], &str); 4] = [
     ),
     (
         "sky irradiance",
-        &[SKY_ATMOSPHERE_WGSL, SKY_IRRADIANCE_WGSL],
+        &[SKY_ATMOSPHERE_WGSL, CLOUDS_COMMON_WGSL, SKY_IRRADIANCE_WGSL],
         "sky_irradiance",
     ),
 ];
@@ -207,7 +207,7 @@ impl SkyState {
         }
     }
 
-    fn pipes(&self, device: &wgpu::Device) -> &SkyPipes {
+    fn pipes(&self, device: &wgpu::Device, clouds_layout: &wgpu::BindGroupLayout) -> &SkyPipes {
         self.pipes.get_or_init(|| {
             let ios: [&[Io]; 4] = [
                 &[Io::Uniform, Io::Store(F16)],
@@ -223,16 +223,14 @@ impl SkyState {
             let pipes = SKY_PASSES
                 .iter()
                 .zip(&layouts)
-                .map(|((label, modules, entry), layout)| {
-                    pipeline_over(
-                        device,
-                        label,
-                        modules,
-                        &self.overrides,
-                        &[Some(layout)],
-                        entry,
-                        &[],
-                    )
+                .enumerate()
+                .map(|(i, ((label, modules, entry), layout))| {
+                    let groups: Vec<Option<&wgpu::BindGroupLayout>> = if i == 3 {
+                        vec![Some(layout), Some(clouds_layout)]
+                    } else {
+                        vec![Some(layout)]
+                    };
+                    pipeline_over(device, label, modules, &self.overrides, &groups, entry, &[])
                 })
                 .collect();
             SkyPipes { layouts, pipes }
@@ -244,6 +242,7 @@ impl SkyState {
     pub(super) fn rebuild(
         &self,
         device: &wgpu::Device,
+        clouds_layout: &wgpu::BindGroupLayout,
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Vec<(usize, &'static str, wgpu::ComputePipeline)>, String> {
@@ -253,11 +252,16 @@ impl SkyState {
         let mut out = Vec::new();
         for (i, &(label, modules, entry)) in SKY_PASSES.iter().enumerate() {
             if joins(modules, changed) {
+                let groups: Vec<Option<&wgpu::BindGroupLayout>> = if i == 3 {
+                    vec![Some(&p.layouts[i]), Some(clouds_layout)]
+                } else {
+                    vec![Some(&p.layouts[i])]
+                };
                 let pipe = checked_pipeline(
                     device,
                     label,
                     &compose_over(modules, overrides),
-                    &[Some(&p.layouts[i])],
+                    &groups,
                     entry,
                     &[],
                 )?;
@@ -315,6 +319,7 @@ impl SkyState {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         binds: &BindCache,
+        clouds_layout: &wgpu::BindGroupLayout,
         [camera_z, voxel_size]: [f32; 2],
         airglow: [f32; 3],
     ) -> Option<[wgpu::BindGroup; 4]> {
@@ -325,7 +330,7 @@ impl SkyState {
             .with_airglow(airglow);
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
-        let p = self.pipes(device);
+        let p = self.pipes(device, clouds_layout);
         Some([
             binds.io(
                 device,
@@ -371,13 +376,15 @@ impl SkyState {
     pub(super) fn dispatches<'a>(
         &'a self,
         device: &wgpu::Device,
+        clouds_layout: &wgpu::BindGroupLayout,
         groups: Option<&'a [wgpu::BindGroup; 4]>,
+        clouds_bind: &'a wgpu::BindGroup,
     ) -> [Dispatches<'a>; 4] {
         let mut out = [Dispatches::default(); 4];
         let Some(groups) = groups else {
             return out;
         };
-        let p = self.pipes(device);
+        let p = self.pipes(device, clouds_layout);
         let sizes = [
             TRANSMITTANCE_SIZE,
             MULTISCATTER_SIZE,
@@ -392,7 +399,12 @@ impl SkyState {
             let w = sizes[i].map(|n| n.div_ceil(WORKGROUP));
             slot.push(Dispatch {
                 pipeline: &p.pipes[i],
-                groups: [Some(&groups[i]), None, None, None],
+                groups: [
+                    Some(&groups[i]),
+                    (i == 3).then_some(clouds_bind),
+                    None,
+                    None,
+                ],
                 workgroups: [w[0], w[1], 1],
                 indirect: None,
             });
@@ -465,6 +477,7 @@ impl Frame {
             &self.device,
             &self.queue,
             &self.binds,
+            &self.pipes.clouds_layout,
             [camera_z, voxel_size],
             self.night.background(),
         )?;
@@ -490,8 +503,15 @@ impl Frame {
         &'a self,
         world: &'a wgpu::BindGroup,
         binds: Option<&'a ([wgpu::BindGroup; 4], wgpu::BindGroup)>,
+        clouds_bind: &'a wgpu::BindGroup,
+        clouds_bsm_bind: &'a wgpu::BindGroup,
     ) -> ([Dispatches<'a>; 4], Dispatches<'a>) {
-        let luts = self.sky.dispatches(&self.device, binds.map(|b| &b.0));
+        let luts = self.sky.dispatches(
+            &self.device,
+            &self.pipes.clouds_layout,
+            binds.map(|b| &b.0),
+            clouds_bind,
+        );
         let mut aerial = Dispatches::default();
         if let Some((_, aerial_bind)) = binds
             && self.sky.aerial
@@ -499,23 +519,23 @@ impl Frame {
             match self.sky.brute {
                 Some(_) => {
                     let pipe = self.pipes.pipeline(&self.device, P_SKY_AERIAL_BRUTE);
-                    aerial.push(frame_pass(
-                        world,
-                        pipe,
-                        aerial_bind,
-                        2,
-                        self.internal_size().map(|n| n.div_ceil(WORKGROUP)),
-                    ));
+                    let wgs = self.internal_size().map(|n| n.div_ceil(WORKGROUP));
+                    aerial.push(Dispatch {
+                        pipeline: pipe,
+                        groups: [Some(world), Some(clouds_bsm_bind), Some(aerial_bind), None],
+                        workgroups: [wgs[0], wgs[1], 1],
+                        indirect: None,
+                    });
                 }
                 None => {
                     let pipe = self.pipes.pipeline(&self.device, P_SKY_AERIAL);
-                    aerial.push(frame_pass(
-                        world,
-                        pipe,
-                        aerial_bind,
-                        2,
-                        [AERIAL_XY; 2].map(|n| n.div_ceil(WORKGROUP)),
-                    ));
+                    let wgs = [AERIAL_XY; 2].map(|n| n.div_ceil(WORKGROUP));
+                    aerial.push(Dispatch {
+                        pipeline: pipe,
+                        groups: [Some(world), Some(clouds_bsm_bind), Some(aerial_bind), None],
+                        workgroups: [wgs[0], wgs[1], 1],
+                        indirect: None,
+                    });
                 }
             }
         }

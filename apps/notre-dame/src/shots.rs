@@ -7,8 +7,8 @@
 //! (`PARVIS_Z = -6` on the Parvis, `SEINE_WATER_Z = -110` on the Seine).
 
 /// Named shots available on `--source notre-dame`.
-pub const SHOT_NAMES: [&str; 7] = [
-    "parvis", "quai", "skyline", "nave", "crossing", "tribune", "towers",
+pub const SHOT_NAMES: [&str; 9] = [
+    "parvis", "quai", "skyline", "nave", "crossing", "tribune", "towers", "forest", "fleche",
 ];
 
 /// A named camera viewpoint in `5 cm` integer voxels: eye position and look-at target.
@@ -72,6 +72,20 @@ pub fn shot(name: &str) -> Option<Shot> {
             name,
             eye: [-620, 240, 1020],
             target: [140, -40, 1060],
+        },
+        // Inside "La Foret" standing on the walkable oak inspection catwalk above the 33 m
+        // vaults, looking east down primary/secondary oak trusses, king-posts and wind braces.
+        "forest" => Shot {
+            name,
+            eye: [420, 22, 718],
+            target: [1280, 0, 742],
+        },
+        // Elevated south-west three-quarter view at 63 m framing the 55 deg metallic lead
+        // roof, ornate ridge cresting, two open-work octagonal lantern tiers and 96 m fleche.
+        "fleche" => Shot {
+            name,
+            eye: [720, -680, 1260],
+            target: [1416, 0, 1340],
         },
         _ => return None,
     })

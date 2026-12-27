@@ -64,6 +64,7 @@ mod source;
 pub mod stamp;
 mod store;
 pub mod stream;
+mod stress;
 mod support;
 mod tally;
 mod walkable;
@@ -117,8 +118,8 @@ pub use fixed::{FIXED_ONE, Fixed3, center_of_voxel};
 pub use flood::MAX_HYDROSTATIC_FLOOD;
 pub use limits::{Field, WorldLimits};
 pub use log::{
-    BodyStepResult, DetachResult, Dynamics, InputLog, LogFile, Op, OpLog, OpResult, SettleResult,
-    SpawnBodyResult,
+    BodyStepResult, CarveBodyResult, DetachResult, Dynamics, InputLog, LogFile, Op, OpLog,
+    OpResult, SettleResult, SpawnBodyResult,
 };
 pub use material::{
     AIR, LiquidOptics, MAX_MATERIALS, Material, MaterialFlags, MaterialId, MaterialTable,
@@ -134,6 +135,7 @@ pub use store::{World, WorldStats};
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};
 pub use stream::{StreamConfig, StreamError, StreamEvents, Streamer};
+pub use stress::{ShearFailure, StressSettings, find_overstressed, find_overstressed_with_stats};
 pub use support::{
     Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
 };

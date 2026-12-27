@@ -1320,8 +1320,8 @@ fn specimens_tab_renders_catalog_knobs_and_stats_on_lavapipe() {
     let layout = Layout {
         top: 24.0,
         tools: 0.0,
-        bottom: 180.0,
-        dock: 0.0,
+        bottom: 24.0,
+        dock: 180.0,
         left: 0.0,
         right: 0.0,
         resizable: false,
@@ -1398,15 +1398,41 @@ fn specimens_tab_renders_catalog_knobs_and_stats_on_lavapipe() {
     }
     let composed = read(&gpu, &surface, SIZE);
     assert_eq!(composed.len(), (SIZE[0] * SIZE[1] * 4) as usize);
-    // Bottom dock (`y >= 180`) must contain painted UI widgets distinct from flat panel fill.
+
+    // Render the same dock geometry on `Tab::Log` so we verify `Tab::Specimens` actually paints
+    // its catalog, knobs and stats inside the dock band rather than only shared chrome.
+    editor.model_mut().bottom.tab = svet_editor::ui::bottom::Tab::Log;
+    for _ in 0..2 {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let log_composed = read(&gpu, &surface, SIZE);
+
+    // Bottom dock (`y in 156..336`, above the 24 px status bar) must contain painted UI widgets
+    // distinct from both flat panel fill and `Tab::Log`.
     let fill = editor.panel_fill();
-    let dock_start = (SIZE[0] * 180 * 4) as usize;
-    let painted = composed[dock_start..]
+    let dock_y0 = SIZE[1] - 24 - 180;
+    let dock_y1 = SIZE[1] - 24;
+    let dock_start = (SIZE[0] * dock_y0 * 4) as usize;
+    let dock_end = (SIZE[0] * dock_y1 * 4) as usize;
+    let painted = composed[dock_start..dock_end]
         .chunks_exact(4)
         .filter(|px| *px != fill)
+        .count();
+    let diff_from_log = composed[dock_start..dock_end]
+        .chunks_exact(4)
+        .zip(log_composed[dock_start..dock_end].chunks_exact(4))
+        .filter(|(a, b)| a != b)
         .count();
     assert!(
         painted > 500,
         "Tab::Specimens dock must paint visible catalog, sliders and stats (painted={painted})"
+    );
+    assert!(
+        diff_from_log > 500,
+        "Tab::Specimens dock must differ substantially from Tab::Log (diff_from_log={diff_from_log})"
     );
 }

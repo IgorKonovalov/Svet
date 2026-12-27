@@ -4,7 +4,9 @@
 //! and a logic compiled as a component receives the host as imports. Inputs and the
 //! broadcast are opaque bytes the logic defines.
 
-use svet_world::{CellCoord, EditError, Fixed3, Hit, MaterialId, Op, OpResult, Region, VoxelCoord};
+use svet_world::{
+    CellCoord, EditError, Fixed3, Hit, MaterialId, Op, OpResult, Region, ShearFailure, VoxelCoord,
+};
 
 /// One client input, as the server hands it to the logic.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +115,26 @@ pub trait Host {
     fn raycast_with_steps(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> (Option<Hit>, u64) {
         (self.raycast(origin, dir, max), 0)
     }
+    /// The first non-air voxel of any off-grid rigid body along `origin + dir * t / 256`,
+    /// `0 <= t <= max` (ADR-0137). Returns `None` when no dynamics handler is attached or the
+    /// ray misses all bodies.
+    fn raycast_body(
+        &self,
+        _origin: Fixed3,
+        _dir: [i64; 3],
+        _max: i64,
+    ) -> Option<svet_world::log::BodyHit> {
+        None
+    }
+    /// [`Host::raycast_body`] plus the deterministic step count for Wasm fuel accounting.
+    fn raycast_body_with_steps(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        (self.raycast_body(origin, dir, max), 0)
+    }
     /// Voxels per material in the inclusive box `lo..=hi`, ascending by material.
     fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)>;
     /// The regions that lost their support after an edit that changed the cells `changed`
@@ -125,6 +147,18 @@ pub trait Host {
     /// a logic for its calls' work reads the count here. The default reports 0.
     fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
         (self.unsupported(changed), 0)
+    }
+    /// Overloaded cantilever abutments and partial-brick voxel hinges triggered by editing
+    /// `changed` (`svet_world::find_overstressed` over the server's coarse grid; ADR-0139).
+    /// Returns empty when no support view is attached.
+    fn overstressed(&self, _changed: &[CellCoord]) -> Vec<ShearFailure> {
+        Vec::new()
+    }
+    /// [`Host::overstressed`] plus the deterministic cell-step work count
+    /// (`svet_world::find_overstressed_with_stats`) for Wasm fuel accounting. The default
+    /// reports 0.
+    fn overstressed_with_steps(&self, changed: &[CellCoord]) -> (Vec<ShearFailure>, u64) {
+        (self.overstressed(changed), 0)
     }
 }
 

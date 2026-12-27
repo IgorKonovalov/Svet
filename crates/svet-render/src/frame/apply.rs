@@ -41,6 +41,8 @@ impl Frame {
             aerial: self.sky.aerial,
             water_reflection: self.state.water_reflection,
             volumetrics: self.media.quality,
+            clouds: self.clouds.quality,
+            weather: self.weather.quality,
         }
     }
 
@@ -133,6 +135,12 @@ impl Frame {
         }
         if any("volumetrics") {
             self.set_volumetrics(s.volumetrics);
+        }
+        if any("clouds") {
+            self.set_clouds_quality(s.clouds);
+        }
+        if any("weather") {
+            self.set_weather_quality(s.weather);
         }
         if any("bake.") {
             let b = s.bake;

@@ -1,9 +1,8 @@
 # ADR-0030: Volumetric clouds use a quarter-res temporal cumulus shell, analytic cirrus, a Beer Shadow Map and a `cloud_sky` hemisphere LUT
 
-> **Status:** proposed (redrafted 2026-12-24 for Plan 0187 against the post-0156/0180 pipeline;
-> Plan 0035 closed 2026-12-15 on aerial perspective alone without building clouds)
+> **Status:** accepted 2026-12-27 (Plan 0187; redrafted 2026-12-24 against the post-0156/0180 pipeline)
 > **Date:** 2026-10-22 (redrafted 2026-12-24)
-> **Related plan(s):** [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
+> **Related plan(s):** [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
 
 ## Context
 
@@ -54,4 +53,8 @@ Replacing 3-octave analytic multi-scattering with a tiny scalar MLP (`13 -> 16 -
 
 ## Outcome
 
-_(Pending implementation in Plan 0187.)_
+Accepted `2026-12-27` on close of [Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) (`6abae0da4`). All four compute passes (`cloud_sky`, `cloud_bsm`, `cloud_march`, `cloud_reconstruct`) plus one-time lazy `128^3`/`32^3` 3D noise baking (`cloud_noise`) and analytic upper cirrus shipped behind `@group(1)` (`Group::Clouds` / `Group::CloudsBsm`, `SAMPLED_TEXTURES_NEEDED` `21 -> 23 <= 24`, `FRAME_PASSES` `30 -> 34 <= 64`). Two Phase 4–5 refinements landed over the initial draft:
+
+- **`Smooth` cumulus won; `CloudStyle::Voxel` retired:** owner window picked smooth volumetric cumulus and dropped the voxel-stepped arm (`svet-render` public surface `+2`: `Clouds`, `CloudQuality`).
+- **3D depth-clipped fly-through compositing with `2x2` checker retained inside the deck:** `cloud_march` and `cloud_reconstruct` bind `hit_pos_in` and composite over primary terrain/liquid/far-haze hits with a Beer-Lambert silhouette floor (`t_min = exp(-path_in_shell * density * 1.15)`), near-concentrated progressive step warp, Nyquist detail-erosion LOD, and `>= 150 m` minimum reprojection depth while keeping `2x2` checker amortisation inside/near the cloud shell (`0.544 ms` `march + recon` at `1920x1080` internal stress vs `59.4 ms` full-rate).
+- **Measured budgets (`49ae2a1d8`, RTX 3080 Laptop 1080p `ruins lake 09:30`, `docs/nfr.md` §2/§3):** `Floor` clouds **`0.339 ms <= 1.10 ms`** (`gpu frame` `10.157–10.234 ms <= 16.6 ms`), `Rich` clouds **`0.371–0.372 ms`** (`gpu frame` `12.393–12.397 ms <= 16.6 ms`); lazy VRAM **`+0 B`** when `Off` / caves and **`+17.83 MiB`** (`+18,694,984 B`) active `Floor`/`Rich`.

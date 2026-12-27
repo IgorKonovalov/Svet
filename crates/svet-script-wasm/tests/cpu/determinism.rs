@@ -38,7 +38,7 @@ fn wasm_config_defaults() {
                 per_call: 100,
                 per_byte: 1,
             },
-            support_max_region: 4096,
+            support_max_region: 8192,
         }
     );
     assert_eq!(WorkRates::default(), WorkRates::DEFAULT);

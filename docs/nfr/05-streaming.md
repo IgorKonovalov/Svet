@@ -309,7 +309,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 
 ## Undergrowth, boulders, driftwood and `FungalGrove` near-chunk generation ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), 2026-12-27)
 
-- **`--woods biomes` near-chunk generation vs bare hills (`planted_fungal::reading::biomes_near_chunk_gen_vs_bare_hills`, Ryzen 9 5900HS, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`, `3519–3720 MHz`, `87–88 C`, loaded: indicative, `live/p5-cpu-readings.log`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):**
+- **`--woods biomes` near-chunk generation vs bare hills (`planted_fungal::reading::biomes_near_chunk_gen_vs_bare_hills`, commit `43e718cdb`, Ryzen 9 5900HS, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`, `3519–3720 MHz`, `87–88 C`, loaded: indicative, `live/p5-cpu-readings.log`; [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):**
   Interleaved ABBA median of 64 surface chunks (`z = (hills.height - 16) / 64`) per biome core/border on `seed = 1`, bare `OutdoorSource` vs `ForestSource` (`Woods::Biomes`, `TreeDensity::Forest`):
   - `grove_core`: `1.962 ms` bare -> `3.078 ms` biomes (**`1.57x`**, met `<= 2.0x`)
   - `conifer_core`: `2.167 ms` bare -> `2.873 ms` biomes (**`1.33x`**, met `<= 2.0x`)

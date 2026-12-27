@@ -7,9 +7,10 @@
 //! ```
 
 use svet_net::{ClientInput, Host, Logic};
-use svet_world::wire::encode_op;
+use svet_world::wire::{Reader, decode_op, encode_op};
 use svet_world::{
-    CellCoord, EditError, Face, Fixed3, Hit, MaterialId, Op, OpResult, Region, VoxelCoord,
+    CellCoord, EditError, Face, Fixed3, Hit, MaterialId, Op, OpResult, Region, ShearFailure,
+    VoxelCoord,
 };
 
 /// The generated bindings of the `logic` world.
@@ -79,6 +80,23 @@ impl Host for ImportHost {
         })
     }
 
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> Option<svet_world::log::BodyHit> {
+        wit::raycast_body(wit_fixed3(origin), wit_fixed3(Fixed3(dir)), max).map(|h| {
+            svet_world::log::BodyHit {
+                body_id: h.body_id,
+                t_fixed: h.t_fixed,
+                local_voxel: [h.local_voxel.x, h.local_voxel.y, h.local_voxel.z],
+                normal: [h.normal.x, h.normal.y, h.normal.z],
+                material: h.material,
+            }
+        })
+    }
+
     fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
         wit::count_in_box(wit_voxel(lo), wit_voxel(hi))
     }
@@ -101,6 +119,37 @@ impl Host for ImportHost {
                     .collect(),
                 counts: g.counts,
                 aabb: (voxel(g.lo), voxel(g.hi)),
+            })
+            .collect()
+    }
+
+    fn overstressed(&self, changed: &[CellCoord]) -> Vec<ShearFailure> {
+        let changed: Vec<wit::Cell> = changed
+            .iter()
+            .map(|c| {
+                let [x, y, z] = c.0;
+                wit::Cell { x, y, z }
+            })
+            .collect();
+        wit::overstressed(&changed)
+            .into_iter()
+            .filter_map(|f| {
+                let mut r = Reader::new(&f.seam);
+                let Ok(Op::Edit(seam)) = decode_op(&mut r) else {
+                    return None;
+                };
+                if !r.is_empty() {
+                    return None;
+                }
+                Some(ShearFailure {
+                    seam,
+                    cells: f
+                        .cells
+                        .into_iter()
+                        .map(|c| CellCoord([c.x, c.y, c.z]))
+                        .collect(),
+                    wood_prop: f.wood_prop,
+                })
             })
             .collect()
     }

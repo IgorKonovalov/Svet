@@ -1,18 +1,18 @@
 # 0195: Off-grid prop carving, fracture and paging
 
-> **Status:** approved 2026-12-25
+> **Status:** done 2026-12-27 (wire kind 13 body carving, WIT raycast-body, seeded fracture & .vxp prop paging met all budgets)
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0137 (proposed), ADR-0127, ADR-0003, ADR-0007, ADR-0010
+> **Related ADRs:** ADR-0137 (accepted), ADR-0127, ADR-0003, ADR-0007, ADR-0010
 > **Runs:** Headless CPU Physics lane after Plans 0172 and 0191, parallel to GPU Look plans and modularised beside Plan 0184
 
 ## TL;DR
 
-Build Physics Slice 2a across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md)): carve off-grid `RigidBody` instances in local space via wire op `13` (`Op::CarveBody`) and a WIT `Host::raycast_body` query so native and Wasm digging chops fallen logs and masonry `Prop`s cleanly into child bodies, fracture over-stressed bodies on high-impulse collisions using `Material::strength` while routing `<= 4`-voxel crumbs and seam chips into non-authoritative `RubbleBurst` and `ContactEvent` sinks (`+0` wire bytes), and page sleeping `Prop`s to `.vxp` sidecar spill files whenever host chunks leave `Tier::Full` (`+0` knobs).
+Build Physics Slice 2a across `svet-world`, `svet-physics`, `svet-net` and `svet-script-wasm` ([ADR-0137](../../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md)): carve off-grid `RigidBody` instances in local space via wire op `13` (`Op::CarveBody`) and a WIT `Host::raycast_body` query so native and Wasm digging chops fallen logs and masonry `Prop`s cleanly into child bodies, fracture over-stressed bodies on high-impulse collisions using `Material::strength` while routing `<= 4`-voxel crumbs and seam chips into non-authoritative `RubbleBurst` and `ContactEvent` sinks (`+0` wire bytes), and page sleeping `Prop`s to `.vxp` sidecar spill files whenever host chunks leave `Tier::Full` (`+0` knobs).
 
 ## Context & decision
 
-After [Plan 0172](done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and [Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md), off-grid `Prop`s and `Debris` collide and sleep at `O(active)` cost, yet player digging rays pass right through them, high-speed masonry drops bounce intact regardless of `Material::strength`, and chunk eviction or `Full -> LodOnly` demotion neither pages sleeping `Prop`s on unedited terrain nor settles evicted `Debris`. Per [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), we add `Op::CarveBody` (wire kind `13`), `Host::raycast_body` (`logic.wit`), deterministic seeded impact-plane fracture routing `<= 4`-voxel slivers to `RubbleBurst`s, and `SpillIo`-backed `.vxp` sidecar paging on `Tier::Full` transitions.
+After [Plan 0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and [Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md), off-grid `Prop`s and `Debris` collide and sleep at `O(active)` cost, yet player digging rays pass right through them, high-speed masonry drops bounce intact regardless of `Material::strength`, and chunk eviction or `Full -> LodOnly` demotion neither pages sleeping `Prop`s on unedited terrain nor settles evicted `Debris`. Per [ADR-0137](../../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), we add `Op::CarveBody` (wire kind `13`), `Host::raycast_body` (`logic.wit`), deterministic seeded impact-plane fracture routing `<= 4`-voxel slivers to `RubbleBurst`s, and `SpillIo`-backed `.vxp` sidecar paging on `Tier::Full` transitions.
 
 ```mermaid
 flowchart LR
@@ -105,19 +105,19 @@ pub struct ContactEvent {
 
 - **`docs/nfr.md` §8 Collision/physics (`64` active bodies `<= 1.5 ms`, `128` sleeping `< 20 us`):** Fracture check scans only active manifolds from the current tick (`O(contacts_solved)` integer multiply/compare) and triggers at most `MAX_FRACTURES_PER_TICK = 4`, keeping non-fracturing `64`-body step within `1.25–1.50 ms` and sleeping bodies at `< 10 us` on Ryzen 9 5900HS.
 - **`docs/nfr.md` §4 Edits & Wasm boundary:** `Op::CarveBody` wire encoding `<= 56 B`; single `16^3` body carve + component BFS `< 150 us` CPU; `Host::raycast_body` over `128` sleeping `Prop`s `< 15 us` via `BodyWorld` AABB broadphase.
-- **`docs/nfr.md` §3 Memory:** Paged `.vxp` sidecars reuse bit-plane `Prefab` encoding ([Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)) and cap in-RAM paged props before spilling through `SpillIo`.
+- **`docs/nfr.md` §3 Memory:** Paged `.vxp` sidecars reuse bit-plane `Prefab` encoding ([Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)) and cap in-RAM paged props before spilling through `SpillIo`.
 
 ## Risks & open questions
 
 - **`crates/svet-net/src/server.rs` (`1,189/1,200` lines) and `crates/svet-physics/src/manifold.rs` (`1,123/1,200` lines):** Do not add lines to `manifold.rs`, and extract `Server` host/paging helpers into `crates/svet-net/src/world_host.rs` (or a `server/` submodule) in Phase 3 so every file stays comfortably below `1,200` lines.
-- **Clean merge with open [Plan 0184](done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md):** Keep carving, fracture, raycast and paging in dedicated `carve.rs`, `fracture.rs`, `raycast.rs` and `paging.rs` modules with 1-line delegation hooks in `world.rs` / `dynamics.rs` so `0184`'s `hydro.rs` merges without conflict.
+- **Clean merge with open [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md):** Keep carving, fracture, raycast and paging in dedicated `carve.rs`, `fracture.rs`, `raycast.rs` and `paging.rs` modules with 1-line delegation hooks in `world.rs` / `dynamics.rs` so `0184`'s `hydro.rs` merges without conflict.
 - **Same-tick fracture cascade:** A heavy slab landing on multiple corners could exceed threshold across child fragments repeatedly; stamp newly fractured child bodies with a `4`-tick fracture cooldown and cap total fractures to `4` per `BodyWorld::step`.
 
 ## What this plan does NOT do
 
 - **Sub-voxel (`5 cm` / `2.5 cm` `detail: 2 | 4`) authoring on off-grid `Prop`s:** Tracked separately in `docs/backlog/world-and-streaming.md` until `.vox` prop assets author multi-grain physical props.
 - **Static world overhang tensile/shear load collapse (bridges/cantilevers failing under gravity or falling-debris overload):** Remains Physics Slice 3 in `docs/backlog/world-and-streaming.md`.
-- **GPU rendering of `RubbleBurst` chips or `svet-audio` foley synthesis from `ContactEvent`:** `0195` populates and tests the deterministic-source `RubbleBurst` and `ContactEvent` buffers; [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md) renders the GPU micro-rubble piles.
+- **GPU rendering of `RubbleBurst` chips or `svet-audio` foley synthesis from `ContactEvent`:** `0195` populates and tests the deterministic-source `RubbleBurst` and `ContactEvent` buffers; [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md) renders the GPU micro-rubble piles.
 
 ## What this removes
 
@@ -135,21 +135,26 @@ pub struct ContactEvent {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | not started |
-| 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | not started |
-| 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | not started |
-| 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |
-| 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | not started |
+| 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | done (surface pins in `scripts/check-surface.mjs`; `wire/body.rs` extracted) |
+| 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | done (`fracture_strength` & `cross_section_voxels` cached `pub(crate)` in `shape`/`solver`) |
+| 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | done (`server/tick_host.rs` & `world_steps/physics.rs` extracted; `structure_tests.rs` prop drop moved off `y=8` dig line) |
+| 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | done (2026-12-27, `live/session3.sh` Runs 8 & 9; off-grid prop carving, impact fracture & paging approved; initial tree-felling detach & split-brick anchor rework tracked in Plan 0197 Phase 5) |
+| 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | done (hot-path tuning in `svet-world/src/prefab{,/packed}.rs` & `svet-physics/src/{shape,carve,fracture}.rs`, 100 % bit-identical hashes) |
 
 ### Notes
+
+- Surface pins live in `scripts/check-surface.mjs` (`--write-pins`); updated for `svet-world::CarveBodyResult` and `svet-physics::{BodyHit, ContactEvent, PagedProps, RubbleBurst}` (`BodyHit` defined in `svet_world::log` and re-exported at `svet_physics` root to keep root surfaces disjoint).
+- Extracted `crates/svet-world/src/wire/body.rs` (`wire.rs` = `939` lines), `crates/svet-net/src/server/tick_host.rs` (`server.rs` = `1,053` lines) and `crates/svet-dst/src/world_steps/physics.rs` (`world_steps.rs` = `1,115` lines); added `0` lines to `manifold.rs` and `hydro.rs`.
+- `apps/flythrough/src/run/structure_tests.rs`: moved `DropProp` origin from `[12, 12, 16]` to `[12, 48, 16]` (away from the test's `y = 8` floor dig line) now that unified `raycast_body` hits off-grid crates instead of passing through them; all assertions unchanged.
+- Phase 5 hot-path tuning (`svet-world/src/{hash,prefab,prefab/packed}.rs`, `svet-physics/src/{shape,carve,fracture}.rs`, no public API changes, 100 % bit-identical hashes): cut `carve_body_16_split` `280.20 -> 146.87 us` (`< 150 us`) and `fracture_16_impact` `337.58 -> 194.58 us` (`< 250 us`) on Ryzen 9 5900HS; `raycast_body_128_sleeping = 2.35 us` (`< 15 us`), `step_64_active_colliding = 1.344 ms` (`<= 1.50 ms`).
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{Op::CarveBody, OpResult::CarveBody, CarveBodyResult, Dynamics::carve_body}`, `svet_physics::{BodyHit, ContactEvent, RubbleBurst, PagedProps}` + `BodyWorld::{raycast, drain_rubble_bursts, drain_contact_events, page_out_chunk, page_in_chunk}`, `svet_net::Host::raycast_body` (`logic.wit`)
-- **Budget readings:** `docs/nfr.md` §4 (`Op::CarveBody` wire size & `< 150 us` split), §6 (`replay.rs` & `svet-dst` Wasm/native hashes), §8 (`64`-body step `<= 1.50 ms`, `< 250 us` fracture on Ryzen 9 5900HS)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §4 (`Op::CarveBody` wire `42 B <= 56 B`, `carve_body_16_split = 146.87 us < 150 us`, `raycast_body_128_sleeping = 2.35 us < 15 us`), §6 (`replay.rs` `0x119f_97e6_9ccc_43c8`, `svet-dst` `0x2045_3547_d755_304e`, native vs Wasm `32/32`), §8 (`step_64_active_colliding = 1.344 ms <= 1.50 ms`, `fracture_16_impact = 194.58 us < 250 us` on Ryzen 9 5900HS)
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `4432261d6` (`7/7` lavapipe sole gate tests + `22/22` `ci-cheap.mjs`; `scripts/lane.sh phase` `2106/2106` quick + clippy + doctests; `cargo test -p svet-script-wasm` `32/32`)
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-27)
 
 ## Followups
 
-- [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md) drains `RubbleBurst` into the `64K` GPU micro-rubble ring, and `svet-audio` can drain `ContactEvent` for material-pair impact/scrape foley (`docs/backlog/world-and-streaming.md`).
+- [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md) drains `RubbleBurst` into the `64K` GPU micro-rubble ring, and `svet-audio` can drain `ContactEvent` for material-pair impact/scrape foley (`docs/backlog/world-and-streaming.md`).

@@ -2,7 +2,7 @@
 
 An annotated reading note collected 2026-12-25 from Charles Grassi's volumetric cloud neural
 shader study and Finn Fahrenkrug's (`@FinnFahrenkrug`) Bevy WGSL implementation, evaluated
-against Clouds 1 ([Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md),
+against Clouds 1 ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md),
 [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md))
 and parked Clouds 2 ideas ([`../backlog/look-and-light.md`](../backlog/look-and-light.md)).
 Archived reference media:
@@ -54,7 +54,7 @@ Numbers reported below are the sources' own on their hardware; `docs/nfr.md` hol
 ## What we take for Svet
 
 1. **Analytic front-lit (`0 deg`) backscatter floor alongside the `180 deg` sunset clamp
-   ([Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) Phase 2):**
+   ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) Phase 2):**
    Cloud droplets scatter weakly backward on bounce 1, so virtually all front-lit (`cos(view, sun)`
    near `-1`, sun behind the camera) cumulus brightness comes from high-order multiple scattering
    that 3-octave Wrenninge under-predicts by ~5x (`0.21x`). Pair `cloud_march.wgsl`'s low-angle
@@ -63,7 +63,7 @@ Numbers reported below are the sources' own on their hardware; `docs/nfr.md` hol
    taps) so sunlit cumulus towers read bright white when looking *away* from the sun, not only
    when backlit.
 2. **Full `0 / 90 / 180 deg` sun-azimuth sweep in evaluation, not a single sunset angle
-   ([Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) Phases 2 & 4):**
+   ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) Phases 2 & 4):**
    A single hero sunset angle hides a 10x phase-curve error elsewhere. Log cumulus luminance
    across front-lit (`0 deg`), side-lit (`90 deg`) and backlit (`180 deg`) views in Phase 2's
    exploration reading table and inspect both front-lit and backlit cumulus in Phase 4's window.

@@ -403,6 +403,18 @@ pub struct LookArgs {
     pub(crate) volumetrics: svet_render::VolumetricQuality,
     /// Whether `--volumetrics` was explicitly given on the command line (shown in start notice).
     pub(crate) volumetrics_given: bool,
+    /// `--clouds`: volumetric cloud quality tier (`RenderSettings::clouds`, ADR-0030), the
+    /// profile's by default.
+    pub(crate) clouds: svet_render::CloudQuality,
+    /// Whether `--clouds` was explicitly given on the command line (shown in start notice).
+    pub(crate) clouds_given: bool,
+    /// `--weather`: cosmetic weather quality tier (`RenderSettings::weather`, ADR-0031), the
+    /// profile's by default.
+    pub(crate) weather: svet_render::WeatherQuality,
+    /// `--weather clear|rain|storm|snow|fog|cycle`: starting weather preset.
+    pub(crate) weather_preset: crate::hud::weather::WeatherPreset,
+    /// Whether `--weather` was explicitly given on the command line (shown in start notice).
+    pub(crate) weather_given: bool,
 }
 
 /// The light store's and the live queue's flags.

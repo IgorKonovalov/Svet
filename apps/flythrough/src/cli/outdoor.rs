@@ -187,6 +187,47 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+        Flag::value(
+            &["--clouds"],
+            "off|low|medium|high",
+            "volumetric cloud quality tier (ADR-0030): off (disabled, 0 B), low (32 steps, \
+             portable), medium (48 steps, floor/high), high (64 steps, rich); the menu's clouds \
+             entry cycles the tiers [the profile's: medium, low at portable, high at rich]",
+            |p: &mut Parsing, v| {
+                p.args.look.clouds = v.named(
+                    svet_render::CloudQuality::from_name,
+                    "off, low, medium or high",
+                )?;
+                p.args.look.clouds_given = true;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--weather"],
+            "off|low|medium|high|clear|rain|storm|snow|fog|cycle",
+            "cosmetic weather quality tier or starting preset (ADR-0031): quality off|low|medium|high \
+             [the profile's: medium, low at portable, high at rich], or preset \
+             clear|rain|storm|snow|fog|cycle; live sliders and moisture readout sit in the \
+             weather menu group",
+            |p: &mut Parsing, v| {
+                if let Some(q) = svet_render::WeatherQuality::from_name(v.text) {
+                    p.args.look.weather = q;
+                    p.args.look.weather_given = true;
+                    return Ok(());
+                }
+                if let Some(preset) = crate::hud::weather::WeatherPreset::from_name(v.text) {
+                    p.args.look.weather_preset = preset;
+                    if preset != crate::hud::weather::WeatherPreset::Clear
+                        && p.args.look.weather == svet_render::WeatherQuality::Off
+                    {
+                        p.args.look.weather = svet_render::WeatherQuality::Medium;
+                    }
+                    p.args.look.weather_given = true;
+                    return Ok(());
+                }
+                Err(v.takes("off, low, medium, high, clear, rain, storm, snow, fog or cycle"))
+            },
+        ),
     ]
 }
 

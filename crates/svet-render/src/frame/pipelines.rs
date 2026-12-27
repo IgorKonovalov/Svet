@@ -11,6 +11,12 @@ pub(super) struct Pipelines {
     pub(super) hit: Marcher,
     /// The probe volume's group-3 layout, which the probe passes and the gather bind.
     pub(super) probe_layout: wgpu::BindGroupLayout,
+    /// `@group(1)` cloud consumer layout (`CloudUniform`, `cloud_frame`, `cloud_sky`).
+    pub(super) clouds_layout: wgpu::BindGroupLayout,
+    /// `@group(1)` Beer Shadow Map layout (`CloudUniform`, `cloud_bsm`, `cloud_bsm_prev`).
+    pub(super) clouds_bsm_layout: wgpu::BindGroupLayout,
+    /// `@group(1)` cloud producer layout (`CloudUniform` only).
+    pub(super) clouds_uniform_layout: wgpu::BindGroupLayout,
     /// Each pass's own group layout, `None` for a pass with no group of its own.
     layouts: [Option<wgpu::BindGroupLayout>; PASSES.len()],
     /// Each pass's pipeline, built with the frame unless the pass is lazy.
@@ -65,6 +71,9 @@ impl Pipelines {
             })
         });
         let probe_layout = probe_layout(device);
+        let clouds_layout = clouds_layout(device);
+        let clouds_bsm_layout = clouds_bsm_layout(device);
+        let clouds_uniform_layout = clouds_uniform_layout(device);
         let built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()] =
             std::array::from_fn(|_| OnceLock::new());
         let bare: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
@@ -83,7 +92,15 @@ impl Pipelines {
             }
             Job::Pass(p) => {
                 built[p].get_or_init(|| {
-                    let groups = pass_groups(p, &world_layout, &probe_layout, &layouts);
+                    let groups = pass_groups(
+                        p,
+                        &world_layout,
+                        &probe_layout,
+                        &clouds_layout,
+                        &clouds_bsm_layout,
+                        &clouds_uniform_layout,
+                        &layouts,
+                    );
                     build_pass(device, p, &groups, &NO_OVERRIDES)
                 });
             }
@@ -94,6 +111,9 @@ impl Pipelines {
             world_layout,
             hit: Marcher::from_parts(hit_layout, bare),
             probe_layout,
+            clouds_layout,
+            clouds_bsm_layout,
+            clouds_uniform_layout,
             layouts,
             built,
             threads,
@@ -197,7 +217,15 @@ impl Pipelines {
     /// Pass `p`'s pipeline, built on its first use.
     pub(super) fn pipeline(&self, device: &wgpu::Device, p: usize) -> &wgpu::ComputePipeline {
         self.built[p].get_or_init(|| {
-            let groups = pass_groups(p, &self.world_layout, &self.probe_layout, &self.layouts);
+            let groups = pass_groups(
+                p,
+                &self.world_layout,
+                &self.probe_layout,
+                &self.clouds_layout,
+                &self.clouds_bsm_layout,
+                &self.clouds_uniform_layout,
+                &self.layouts,
+            );
             build_pass(device, p, &groups, &self.overrides)
         })
     }
@@ -248,13 +276,21 @@ impl Pipelines {
                     overrides,
                 ),
                 Job::Pass(p) => {
-                    let groups =
-                        pass_groups(p, &self.world_layout, &self.probe_layout, &self.layouts);
+                    let groups = pass_groups(
+                        p,
+                        &self.world_layout,
+                        &self.probe_layout,
+                        &self.clouds_layout,
+                        &self.clouds_bsm_layout,
+                        &self.clouds_uniform_layout,
+                        &self.layouts,
+                    );
                     try_build_pass(device, p, &groups, overrides)
                 }
                 Job::CompositeHdr => try_composite_hdr(
                     device,
                     &self.world_layout,
+                    &self.clouds_layout,
                     hdr.expect("a CompositeHdr job has its layout"),
                     overrides,
                 ),
@@ -344,11 +380,15 @@ fn pass_layout(
         .expect("PASSES gives every pass whose layout is read a group of its own")
 }
 
-/// Pass `p`'s bind group layouts over the world's, the probe volume's and the passes'.
+/// Pass `p`'s bind group layouts over the world's, the cloud group's, the probe volume's and
+/// the passes'.
 fn pass_groups<'a>(
     p: usize,
     world_layout: &'a wgpu::BindGroupLayout,
     probe_layout: &'a wgpu::BindGroupLayout,
+    clouds_layout: &'a wgpu::BindGroupLayout,
+    clouds_bsm_layout: &'a wgpu::BindGroupLayout,
+    clouds_uniform_layout: &'a wgpu::BindGroupLayout,
     layouts: &'a [Option<wgpu::BindGroupLayout>; PASSES.len()],
 ) -> Vec<Option<&'a wgpu::BindGroupLayout>> {
     PASSES[p]
@@ -359,6 +399,9 @@ fn pass_groups<'a>(
             Group::Empty => None,
             Group::Own(_) | Group::OwnAt(_) | Group::SharedWith(_) => Some(pass_layout(layouts, p)),
             Group::Probes => Some(probe_layout),
+            Group::Clouds => Some(clouds_layout),
+            Group::CloudsBsm => Some(clouds_bsm_layout),
+            Group::CloudsUniform => Some(clouds_uniform_layout),
         })
         .collect()
 }
@@ -501,14 +544,25 @@ pub(super) fn ms_since(t: std::time::Instant) -> f64 {
 }
 
 impl Frame {
-    /// Group 0 of the frame's shaders over `world`.
+    /// Group 0 of the frame's shaders over `world`, binding the `1 x 1` fall-map sentinel at
+    /// slot 23 (used by bake and producer passes that never sample `FallMap`).
     pub(super) fn world_bind(&self, world: &GpuWorld) -> wgpu::BindGroup {
+        self.world_bind_with(world, self.weather.fall_map.sentinel())
+    }
+
+    /// Group 0 of the frame's shaders over `world`, binding `fall_tex` at slot 23.
+    pub(super) fn world_bind_with(
+        &self,
+        world: &GpuWorld,
+        fall_tex: &wgpu::Texture,
+    ) -> wgpu::BindGroup {
         let device = &self.device;
         self.binds.io_at(
             device,
             &self.pipes.world_layout,
             &[
-                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25,
+                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                25, 26,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -532,8 +586,10 @@ impl Frame {
                 Res::Buf(&self.far.uniform),
                 Res::Tex(world.level_columns()),
                 Res::Tex(world.sun_store()[0]),
+                Res::Tex(fall_tex),
                 Res::Tex(world.sun_store()[1]),
                 Res::Buf(&self.night.uniform),
+                Res::Buf(&self.weather.uniform),
             ],
         )
     }
@@ -583,6 +639,7 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             sampled_texture(17, FLOAT),
             sampled_texture(18, FLOAT),
             sampled_texture(19, wgpu::TextureSampleType::Sint),
+            sampled_texture(23, FLOAT),
             sampled_texture(24, wgpu::TextureSampleType::Uint),
             wgpu::BindGroupLayoutEntry {
                 binding: 22,
@@ -646,6 +703,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 25,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 26,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,

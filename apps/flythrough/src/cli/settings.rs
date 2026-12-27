@@ -276,6 +276,8 @@ impl Args {
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
         self.look.volumetrics = s.volumetrics;
+        self.look.clouds = s.clouds;
+        self.look.weather = s.weather;
         self.output_hint = s.output_hint;
         self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
         self.extra = super::ExtraSettings {
@@ -427,6 +429,8 @@ impl Args {
                 "aerial" => self.look.aerial = s.aerial,
                 "water_reflection" => self.look.water_reflection = s.water_reflection,
                 "volumetrics" => self.look.volumetrics = s.volumetrics,
+                "clouds" => self.look.clouds = s.clouds,
+                "weather" => self.look.weather = s.weather,
                 _ => {}
             }
         }
@@ -616,6 +620,8 @@ impl Args {
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
             volumetrics: self.look.volumetrics,
+            clouds: self.look.clouds,
+            weather: self.look.weather,
         };
         self.settings_layers.apply_file_under_flags(&mut s);
         s

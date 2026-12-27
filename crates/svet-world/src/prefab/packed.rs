@@ -83,21 +83,128 @@ impl<'a> FullBrickRef<'a> {
         }
     }
 
-    /// Reads up to `len` (`1..=8`) voxels of brick row `(ly, lz)` into `out[..len]` (`AIR` where
-    /// unwritten) and returns the row's low `len` write-mask bits.
+    /// Folds `len` (`1..=8`) voxels of brick row `(ly, lz)` directly into `fnv_state` (tracking
+    /// deferred zero-byte runs in `zeros`), avoiding intermediate `[MaterialId; 8]` fills and
+    /// `trailing_zeros` branches in [`crate::Prefab::id`].
     #[inline]
-    pub(crate) fn row(&self, ly: u32, lz: u32, len: usize, out: &mut [MaterialId; 8]) -> u8 {
-        let lz = lz as usize;
+    pub(crate) fn hash_row_fnv(
+        &self,
+        ly: u32,
+        lz: usize,
+        len: usize,
+        fnv_state: &mut u64,
+        zeros: &mut u64,
+        flush_zeros: impl FnOnce(&mut u64, u64),
+    ) {
+        const PRIME: u64 = 0x0000_0100_0000_01b3;
         let yshift = (ly * PREFAB_BRICK_EDGE) as usize;
         let row_bits = ((self.0[1 + lz] >> yshift) as u8) & (((1u16 << len) - 1) as u8);
-        out[..len].fill(AIR);
-        let mut bits = row_bits;
-        while bits != 0 {
-            let lx = bits.trailing_zeros() as usize;
-            bits &= bits - 1;
-            out[lx] = self.material_at(lz, yshift + lx);
+        if row_bits == 0 {
+            *zeros += 2 * len as u64;
+            return;
         }
-        row_bits
+        let z_run = std::mem::take(zeros);
+        if z_run > 0 {
+            flush_zeros(fnv_state, z_run);
+        }
+        let h = self.0[0];
+        let mut s = *fnv_state;
+        match h & 0x7 {
+            FB_MASK => {
+                let m0 = (h >> 16) & 0xFFFF;
+                let lo = m0 & 0xFF;
+                let hi = m0 >> 8;
+                for lx in 0..len {
+                    if (row_bits >> lx) & 1 != 0 {
+                        s = (s ^ lo).wrapping_mul(PRIME);
+                        s = (s ^ hi).wrapping_mul(PRIME);
+                    } else {
+                        s = s.wrapping_mul(PRIME).wrapping_mul(PRIME);
+                    }
+                }
+            }
+            FB_PLANE1 => {
+                let m0 = (h >> 16) & 0xFFFF;
+                let m1 = (h >> 32) & 0xFFFF;
+                let p0_row = (self.0[9 + lz] >> yshift) as u8;
+                for lx in 0..len {
+                    let m = if (row_bits >> lx) & 1 == 0 {
+                        0u64
+                    } else if (p0_row >> lx) & 1 == 0 {
+                        m0
+                    } else {
+                        m1
+                    };
+                    s = (s ^ (m & 0xFF)).wrapping_mul(PRIME);
+                    s = (s ^ (m >> 8)).wrapping_mul(PRIME);
+                }
+            }
+            _ => {
+                for lx in 0..len {
+                    let m = if (row_bits >> lx) & 1 == 0 {
+                        0u64
+                    } else {
+                        u64::from(self.material_at(lz, yshift + lx))
+                    };
+                    s = (s ^ (m & 0xFF)).wrapping_mul(PRIME);
+                    s = (s ^ (m >> 8)).wrapping_mul(PRIME);
+                }
+            }
+        }
+        *fnv_state = s;
+    }
+
+    /// Visits every written voxel in this brick with `f(lx, ly, lz, material)`, hoisting the
+    /// brick class switch outside the bit loop.
+    #[inline]
+    pub(crate) fn for_each_written(
+        &self,
+        z_len: usize,
+        mut f: impl FnMut(u32, u32, u32, MaterialId),
+    ) {
+        let h = self.0[0];
+        match h & 0x7 {
+            FB_MASK => {
+                let m0 = ((h >> 16) & 0xFFFF) as MaterialId;
+                for lz in 0..z_len {
+                    let mut bits = self.0[1 + lz];
+                    while bits != 0 {
+                        let bit = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        f((bit & 7) as u32, (bit >> 3) as u32, lz as u32, m0);
+                    }
+                }
+            }
+            FB_PLANE1 => {
+                let m0 = ((h >> 16) & 0xFFFF) as MaterialId;
+                let m1 = ((h >> 32) & 0xFFFF) as MaterialId;
+                for lz in 0..z_len {
+                    let mut bits = self.0[1 + lz];
+                    let p0 = self.0[9 + lz];
+                    while bits != 0 {
+                        let bit = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        let mat = if (p0 >> bit) & 1 == 0 { m0 } else { m1 };
+                        f((bit & 7) as u32, (bit >> 3) as u32, lz as u32, mat);
+                    }
+                }
+            }
+            _ => {
+                for lz in 0..z_len {
+                    let mut bits = self.0[1 + lz];
+                    while bits != 0 {
+                        let bit = bits.trailing_zeros() as usize;
+                        bits &= bits - 1;
+                        f(
+                            (bit & 7) as u32,
+                            (bit >> 3) as u32,
+                            lz as u32,
+                            self.material_at(lz, bit),
+                        );
+                    }
+                }
+            }
+        }
     }
 
     /// Expands this packed brick back to its canonical 512-voxel + 8-mask-word form for wire
@@ -121,14 +228,70 @@ pub(crate) fn encode_full_brick(raw: &RawBrick, out: &mut Vec<u64>) -> u32 {
     let offset = u32::try_from(out.len()).expect("prefab full brick arena fits 31-bit offset");
     assert!(offset < FULL, "prefab full brick arena exceeded 2^31 words");
 
-    let mut pal = [0u16; 17];
+    // Fast single-pass path for 1–2 material bricks (the common case): builds `p0` while
+    // discovering materials and falls through to the general palette path only on a 3rd material.
+    let mut m0 = 0u16;
+    let mut m1 = 0u16;
     let mut n = 0usize;
-    'collect: for z in 0..8 {
+    let mut p0 = [0u64; 8];
+    let mut overflow_z = 8usize;
+    'fast: for (z, p0z) in p0.iter_mut().enumerate() {
         let mut bits = raw.mask[z];
+        let base = z * 64;
+        let mut plane = 0u64;
         while bits != 0 {
             let b = bits.trailing_zeros() as usize;
             bits &= bits - 1;
-            let m = raw.voxels[z * 64 + b];
+            let m = raw.voxels[base + b];
+            if n == 0 {
+                m0 = m;
+                n = 1;
+            } else if m == m0 {
+                // bit stays 0 in p0
+            } else if n == 1 {
+                m1 = m;
+                n = 2;
+                plane |= 1u64 << b;
+            } else if m == m1 {
+                plane |= 1u64 << b;
+            } else {
+                overflow_z = z;
+                break 'fast;
+            }
+        }
+        *p0z = plane;
+    }
+
+    if overflow_z == 8 {
+        debug_assert!(n >= 1, "non-uniform brick has at least one written voxel");
+        if n == 1 {
+            out.push(FB_MASK | (u64::from(m0) << 16));
+            out.extend_from_slice(&raw.mask);
+        } else {
+            if m1 < m0 {
+                std::mem::swap(&mut m0, &mut m1);
+                for (z, p0z) in p0.iter_mut().enumerate() {
+                    *p0z = raw.mask[z] & !*p0z;
+                }
+            }
+            out.push(FB_PLANE1 | (u64::from(m0) << 16) | (u64::from(m1) << 32));
+            out.extend_from_slice(&raw.mask);
+            out.extend_from_slice(&p0);
+        }
+        return offset;
+    }
+
+    let mut pal = [0u16; 17];
+    pal[0] = m0;
+    pal[1] = m1;
+    let mut n = 2usize;
+    'collect: for z in overflow_z..8 {
+        let mut bits = raw.mask[z];
+        let base = z * 64;
+        while bits != 0 {
+            let b = bits.trailing_zeros() as usize;
+            bits &= bits - 1;
+            let m = raw.voxels[base + b];
             if !pal[..n].contains(&m) {
                 if n == 16 {
                     n = 17;
@@ -139,33 +302,12 @@ pub(crate) fn encode_full_brick(raw: &RawBrick, out: &mut Vec<u64>) -> u32 {
             }
         }
     }
-    debug_assert!(n >= 1, "non-uniform brick has at least one written voxel");
 
     if n <= 16 {
         pal[..n].sort_unstable();
     }
 
     match n {
-        1 => {
-            out.push(FB_MASK | (u64::from(pal[0]) << 16));
-            out.extend_from_slice(&raw.mask);
-        }
-        2 => {
-            out.push(FB_PLANE1 | (u64::from(pal[0]) << 16) | (u64::from(pal[1]) << 32));
-            out.extend_from_slice(&raw.mask);
-            let mut p0 = [0u64; 8];
-            for (z, p0z) in p0.iter_mut().enumerate() {
-                let mut bits = raw.mask[z];
-                while bits != 0 {
-                    let b = bits.trailing_zeros() as usize;
-                    bits &= bits - 1;
-                    if raw.voxels[z * 64 + b] == pal[1] {
-                        *p0z |= 1u64 << b;
-                    }
-                }
-            }
-            out.extend_from_slice(&p0);
-        }
         3..=4 => {
             out.push(FB_PLANE2 | ((n as u64) << 8));
             out.extend_from_slice(&raw.mask);

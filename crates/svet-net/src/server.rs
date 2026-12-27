@@ -22,20 +22,23 @@
 //! [`TickReport::restart`]) or, its restarts spent, answers with [`LogicError::Stopped`]
 //! without running.
 
+mod tick_host;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::layout::{Bricks, ChangeCursor, ChunkState};
 use svet_world::{
-    BRICK_EDGE, CellCoord, ChunkCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, InputLog,
-    MaterialId, Op, OpLog, OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord,
-    World, WorldWriter, log::LogEntry, prefab::PrefabCollision,
+    CellCoord, ChunkCoord, CoarseGrid, Dynamics, EditError, InputLog, MaterialId, Op, OpLog,
+    Prefab, PrefabRegistry, SupportSettings, World, WorldWriter, log::LogEntry,
+    prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
-use crate::logic::{ClientInput, Host, Logic, LogicError};
-use crate::message::{Message, encode_applied, encode_refused};
-use crate::world_host::WorldView;
+use crate::logic::{ClientInput, Logic, LogicError};
+use crate::message::Message;
+pub use tick_host::max_changed_cells;
+use tick_host::{Support, TickHost, broadcast};
 
 /// What one tick did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -141,22 +144,6 @@ pub struct Server {
     seq_spent: bool,
 }
 
-/// The support query's configuration: its parameters and the explicit anchors, ascending.
-#[derive(Clone, Debug)]
-struct Support {
-    params: SupportSettings,
-    anchors: Vec<CellCoord>,
-}
-
-impl Default for Support {
-    fn default() -> Self {
-        Self {
-            params: SupportSettings::DEFAULT,
-            anchors: Vec::new(),
-        }
-    }
-}
-
 impl std::fmt::Debug for Server {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Server")
@@ -165,135 +152,6 @@ impl std::fmt::Debug for Server {
             .field("inputs", &self.inputs.len())
             .field("clients", &self.clients.len())
             .finish_non_exhaustive()
-    }
-}
-
-/// The host a logic sees during [`Logic::init`] and [`Logic::tick`].
-struct TickHost<'a> {
-    writer: &'a mut WorldWriter,
-    prefabs: &'a PrefabRegistry,
-    coarse: &'a mut CoarseGrid,
-    coarse_voxel_arrays_read: &'a mut u64,
-    support: &'a Support,
-    dynamics: Option<&'a mut (dyn Dynamics + 'static)>,
-    ops: &'a mut OpLog,
-    clients: &'a [Box<dyn Channel + Send + Sync>],
-    next_seq: &'a AtomicU32,
-    tick: u64,
-    applied: u32,
-    refused: u32,
-    seq_spent: bool,
-}
-
-impl TickHost<'_> {
-    /// Whether the op log takes an entry under `seq`: it ascends past the last one. It does
-    /// not once the seq counter has wrapped, which is recorded in `seq_spent` so the caller
-    /// reports it ([`Server::tick`] panics, [`Server::resimulate`] returns
-    /// [`ResimError::SeqSpace`]) instead of the log's own assertion firing mid-tick.
-    fn takes(&mut self, seq: u32) -> bool {
-        let fits = self.ops.entries().last().is_none_or(|e| seq > e.seq());
-        self.seq_spent |= !fits;
-        fits
-    }
-
-    /// Applies `op` under `seq`, keeps the coarse grid current, logs the op when it applied,
-    /// and announces the outcome.
-    /// The announcement is encoded from the op and the result in place, and only when a
-    /// client is attached; the op then moves into the log.
-    fn apply_seq(&mut self, seq: u32, op: Op) -> Result<OpResult, EditError> {
-        let dyn_ref = self.dynamics.as_deref_mut();
-        let result = op.apply_with_dynamics(self.writer, self.prefabs, dyn_ref);
-        match &result {
-            Ok(r) => {
-                let (_, stats) = self
-                    .coarse
-                    .update_with_stats(self.writer.world(), &r.edit_result());
-                *self.coarse_voxel_arrays_read += stats.voxel_arrays_read;
-                self.applied += 1;
-            }
-            Err(_) => self.refused += 1,
-        }
-        if !self.clients.is_empty() {
-            let bytes = match &result {
-                Ok(r) => encode_applied(self.tick, seq, &op, r),
-                Err(e) => encode_refused(self.tick, seq, &op, e),
-            };
-            send_all(self.clients, bytes);
-        }
-        if result.is_ok() && self.takes(seq) {
-            self.ops.record(self.tick, seq, op);
-        }
-        result
-    }
-}
-
-impl TickHost<'_> {
-    /// The world-backed host the queries read through: the tick's prefabs, its coarse grid
-    /// as `apply_seq` keeps it, and the server's support parameters and anchors.
-    fn view(&self) -> WorldView<'_> {
-        WorldView::new(
-            self.writer.world(),
-            Some((
-                self.coarse,
-                &self.support.params,
-                &self.support.anchors,
-                self.dynamics.is_some(),
-            )),
-        )
-    }
-}
-
-impl Host for TickHost<'_> {
-    fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
-        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
-        self.apply_seq(seq, op)
-    }
-
-    fn material_at(&self, v: VoxelCoord) -> Option<MaterialId> {
-        self.view().material_at(v)
-    }
-
-    fn raycast(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> Option<Hit> {
-        self.view().raycast(origin, dir, max)
-    }
-
-    fn raycast_with_steps(&self, origin: Fixed3, dir: [i64; 3], max: i64) -> (Option<Hit>, u64) {
-        self.view().raycast_with_steps(origin, dir, max)
-    }
-
-    fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
-        self.view().count_in_box(lo, hi)
-    }
-
-    fn unsupported(&self, changed: &[CellCoord]) -> Vec<Region> {
-        self.view().unsupported_with_steps(changed).0
-    }
-
-    fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
-        self.view().unsupported_with_steps(changed)
-    }
-}
-
-/// The most cells one edit within `world`'s limits can change: its voxel bounds span at most
-/// `edit_axis_max` voxels per axis, so at most `edit_axis_max / BRICK_EDGE + 1` cells per axis
-/// (129³ = 2 146 689 at the defaults).
-pub fn max_changed_cells(world: &World) -> u64 {
-    let per_axis = u64::from(world.limits().edit_axis_max / BRICK_EDGE.unsigned_abs()) + 1;
-    per_axis.saturating_mul(per_axis).saturating_mul(per_axis)
-}
-
-fn broadcast(clients: &[Box<dyn Channel + Send + Sync>], msg: &Message) {
-    if clients.is_empty() {
-        return;
-    }
-    send_all(clients, msg.encode());
-}
-
-/// One encode, shared: every client's queue holds the same allocation.
-fn send_all(clients: &[Box<dyn Channel + Send + Sync>], bytes: Vec<u8>) {
-    let bytes: Arc<[u8]> = bytes.into();
-    for c in clients {
-        c.send(Arc::clone(&bytes));
     }
 }
 
@@ -420,7 +278,7 @@ impl Server {
             .take()
     }
 
-    /// Sets what the support query ([`Host::unsupported`]) holds as anchored: `params`, and
+    /// Sets what the support query ([`crate::Host::unsupported`]) holds as anchored: `params`, and
     /// `anchors` on top of the anchors every query knows. Until called, the query runs with
     /// [`SupportSettings::default`] and no explicit anchors.
     pub fn set_support(&mut self, params: SupportSettings, anchors: &[CellCoord]) {
@@ -841,9 +699,9 @@ mod tests {
     use super::*;
     use crate::channel::mem_pair;
     use crate::client::{Client, Event};
-    use crate::logic::TickOutput;
+    use crate::logic::{Host, TickOutput};
     use crate::test_logic::{EchoLogic, seeded_carves, solid3_world};
-    use svet_world::{EditOp, Field, Mode, center_of_voxel};
+    use svet_world::{EditOp, Field, Fixed3, Hit, Mode, Region, VoxelCoord, center_of_voxel};
 
     /// A sphere whose radius is past the world's limits.
     fn out_of_range() -> Op {

@@ -2645,12 +2645,60 @@ the 4-tap `grad(eta)` lookup on liquid hits, and total `march GPU` holds **`9.74
 the `16.6 ms` frame budget. On dry `cave --profile floor` (`1920x1080`), `gpu:water wave` runs `0`
 dispatches (`0.000 ms`).
 
-## Tree habits, broadleaf scaffolds, analytical far palms and `Tab::Specimens` ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+## `5 cm` Notre-Dame *La Forêt*, metallic lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
 
-Settled RTX 3080 Laptop `Floor` `1920x1080` (`960x540` internal FSR 2 scale 2, `--settle-far
---frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken `exclusive` perf
-lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `83–96 C`, NVIDIA GeForce RTX 3080
-Laptop GPU 8 GB, driver `615.78.08`, 1-min load `6.88–11.66`, loaded: indicative;
+Settled `1920x1080` FSR 2 `scale=2` (from `960x540`) readings on ROG Zephyrus G15 GA503QS
+(AMD Ryzen 9 5900HS uncapped `75–83 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at P0 `1755 MHz`,
+driver `615.78.08`, `--source notre-dame --time 15:00 --settle-far --census --frames 60 --profiler-dump`,
+`r_full = 32` across `137,065` full chunks + `3 x 44,473` clip chunks, commit `983fc6af` / tip
+`5f159730e`, exclusive perf lock, 1-min load `3.90 -> 1.49`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+
+| cell | GPU p50 (`<=16.6`) | wall p50 | CPU p50 | `hit` | `far` | `sky` | `light+spec` | `denoise` | `comp` | `fsr2` | chunk prep | mirror live |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `floor-forest` | **7.233 ms** (met) | 10.08 ms | 2.01 ms | 1.137 | 0.172 | 1.503 | 0.611 | 1.078 | 0.176 | 0.980 | 21.8 us | 435.0 MB |
+| `floor-fleche` | **8.164 ms** (met) | 10.90 ms | 1.81 ms | 1.066 | 0.115 | 1.866 | 0.821 | 0.696 | 0.156 | 0.988 | 22.1 us | 429.5 MB |
+| `floor-skyline` | **8.277 ms** (met) | 11.34 ms | 1.92 ms | 1.074 | 0.158 | 1.752 | 0.954 | 0.762 | 0.175 | 1.005 | 18.8 us | 391.3 MB |
+| `rich-forest` | **8.569 ms** (met) | 11.66 ms | 2.05 ms | 1.135 | 0.166 | 1.502 | 1.130 | 1.078 | 0.178 | 0.979 | 21.8 us | 435.0 MB |
+| `rich-fleche` | **10.164 ms** (met) | 13.01 ms | 1.84 ms | 1.068 | 0.115 | 1.866 | 1.031 | 0.700 | 0.157 | 0.991 | 22.1 us | 429.8 MB |
+| `rich-skyline` | **10.123 ms** (met) | 13.27 ms | 1.88 ms | 1.074 | 0.160 | 1.754 | 1.050 | 0.762 | 0.177 | 1.009 | 18.8 us | 391.2 MB |
+
+All 6 `r_full = 32` cells stay well under §2's `16.6 ms` discrete gate (`7.233–8.277 ms` `Floor`,
+`8.569–10.164 ms` `Rich`; `light+spec` `0.611–1.130 ms` on metallic lead roof tables and `96 m`
+*flèche*). Diagnostic Phase 6 `r_full = 18, r_lod = 24` readings (`forest`, `fleche`, `skyline`,
+`parvis`) also held `7.454–7.837 ms` `Floor` and `9.116–9.586 ms` `Rich` (`<= 16.6 ms`) before
+default `RESIDENCY_FULL` was restored to `(32, 34)` (`RESIDENCY_PORTABLE = (16, 24)`).
+
+## Volumetric clouds, cirrus and `512^2` Beer Shadow Map (Plan 0187, ADR-0030, 2026-12-27)
+
+2-pair interleaved ABBA (`A = --clouds off`, `B = --clouds medium` Floor / `--clouds high` Rich,
+`49ae2a1d8`, Plan 0187 Phase 5) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1755 MHz P0`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames 180` + 30-frame P0
+warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `7.92–9.67` loaded: indicative;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+| cell | profile | `cloud sky` (ms) | `cloud bsm` (ms) | `cloud march` (ms) | `cloud recon` (ms) | clouds sum (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `floor-off-1` | Floor (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 9.769 | 595,999,124 |
+| `floor-on-1` | Floor (`Medium`) | 0.049 | 0.094 | 0.125 | 0.071 | **0.339** | **10.157** | 614,694,108 |
+| `floor-on-2` | Floor (`Medium`) | 0.049 | 0.094 | 0.125 | 0.071 | **0.339** | **10.234** | 614,694,108 |
+| `floor-off-2` | Floor (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 9.740 | 595,999,124 |
+| `rich-off-1` | Rich (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 11.974 | 613,786,004 |
+| `rich-on-1` | Rich (`High`) | 0.049 | 0.094 | 0.158 | 0.071 | **0.372** | **12.397** | 632,480,988 |
+| `rich-on-2` | Rich (`High`) | 0.049 | 0.093 | 0.158 | 0.071 | **0.371** | **12.393** | 632,480,988 |
+| `rich-off-2` | Rich (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 11.976 | 613,786,004 |
+
+All four cloud compute passes (`cloud_sky + cloud_bsm + cloud_march + cloud_reconstruct`) total
+**`0.339 ms`** on `Floor` (`<= 1.10 ms` bar **met**, 3.2x headroom) and **`0.371–0.372 ms`** on
+`Rich` (`<= 1.6 ms` estimate **met**), adding `+0.39–0.49 ms` total `gpu frame` on `Floor`
+(`10.157–10.234 ms <= 16.6 ms`) and `+0.420 ms` on `Rich` (`12.393–12.397 ms <= 16.6 ms`).
+
+## Tree habits, broadleaf scaffolds, analytical far palms and `Tab::Specimens` ([Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Settled RTX 3080 Laptop `Floor` `1920x1080` (`960x540` internal FSR 2 scale 2, commit `bc7c5a8d3`,
+`--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken
+`exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `83–96 C`, NVIDIA
+GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `6.88–11.66`, loaded: indicative;
 [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
 
 | cell (`Floor` `1920x1080`) | binary | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `egui` GPU p50 / p99 (ms) | `gpu frame` / `march GPU` p50 (ms) | `frame CPU` p50 (ms) | `far levels` live (MiB) |
@@ -2669,13 +2717,45 @@ from Plan 0183's `166 MiB`) and `far + hit` at **`3.341 ms`** (`-0.010 ms` vs Pl
 `svet-editor` holds **`0.040 ms`** `egui` GPU p50 both with `Tab::Specimens` closed and open
 (`+0.000 ms` open-tab GPU overhead, `< +0.3 ms` met).
 
+## Cosmetic weather: `FallMap`, rain, snow, splashes and haze (Plan 0036, ADR-0031, 2026-12-27)
+
+2-pair interleaved ABBA (`A = --weather clear`, `B = --weather medium --weather storm` Floor /
+`--weather high --weather storm` Rich, plus `--weather snow` for the `27`-count slope gradient and
+`--weather off` identity, `fd8dbfd65`, Plan 0036 Phase 5) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0`, `1920x1080`
+output from `960x540` internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames
+180` + 30-frame P0 warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `13.13–23.72` Floor /
+`6.56–10.79` Rich loaded: indicative; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+
+| cell | profile | `fall map` med30 / p50 (ms) | `composite` (ms) | `precip` (ms) | weather delta (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `floor-clear-1` | Floor (`Clear`) | 0.000 / 0.000 | 0.332 | 0.000 | 0.000 | 12.005 | 614,694,108 |
+| `floor-storm-1` | Floor (`Medium`, storm) | 0.000 / 0.320 | 0.435 | 0.016 | **+0.119** (settled) | **12.125** | 631,995,612 |
+| `floor-storm-2` | Floor (`Medium`, storm) | 0.286 / 0.342 | 0.360 | 0.015 | **+0.378** (streaming) | **10.704** | 631,995,612 |
+| `floor-clear-2` | Floor (`Clear`) | 0.000 / 0.000 | 0.283 | 0.000 | 0.000 | 10.312 | 614,694,108 |
+| `floor-snow` | Floor (`Medium`, snow) | 0.000 / 0.286 | 0.410 | 0.007 | **+0.134** (`27`-grad) | **10.546** | 631,995,612 |
+| `floor-off` | Floor (`Off`) | 0.000 / 0.000 | 0.282 | 0.000 | 0.000 | 10.353 | 614,694,108 |
+| `rich-clear-1` | Rich (`Clear`) | 0.000 / 0.000 | 0.285 | 0.000 | 0.000 | 12.551 | 632,480,988 |
+| `rich-storm-1` | Rich (`High`, storm) | 0.000 / 0.000 | 0.372 | 0.018 | **+0.105** (settled) | **12.715** | 649,782,492 |
+| `rich-storm-2` | Rich (`High`, storm) | 0.000 / 0.000 | 0.373 | 0.018 | **+0.106** (settled) | **12.723** | 649,782,492 |
+| `rich-clear-2` | Rich (`Clear`) | 0.000 / 0.000 | 0.285 | 0.000 | 0.000 | 12.544 | 632,480,988 |
+| `rich-snow` | Rich (`High`, snow) | 0.000 / 0.000 | 0.412 | 0.008 | **+0.135** (`27`-grad) | **12.705** | 649,782,492 |
+
+On `Floor` 1080p storm, `fall_map` runs `0.000 ms` once settled (`0.286–0.342 ms` during active
+dirty-tile streaming), `precip` runs `0.015–0.016 ms` (`0.018 ms` `Rich`, `0.007–0.008 ms` snow),
+and `composite` weather terms add `+0.077..+0.103 ms` (`+0.087–0.088 ms` `Rich`; `+0.127 ms` snow
+`27`-count slope gradient): total `Floor` storm delta holds **`0.093–0.119 ms`** settled
+(**`0.378 ms`** while streaming dirty tiles, `<= 0.80 ms` bar **met**, 2.1–6.7x headroom), and total
+`gpu frame` holds **`10.704–12.125 ms`** `Floor` / **`12.715–12.723 ms`** `Rich` (`<= 16.6 ms`
+**met**).
+
 ## Undergrowth, boulders, driftwood and Vvardenfell `FungalGrove` ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
 
 Settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
-`--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken
-`exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `84–90 C`, NVIDIA
-GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `3.91–8.31`, loaded: indicative;
-`live/p5-rtx/` & `live/p5-rtx-sizes/`, [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
+`--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, commit
+`43e718cdb`, unbroken `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped
+`84–90 C`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, 1-min load `3.91–8.31`,
+loaded: indicative; `live/p5-rtx/` & `live/p5-rtx-sizes/`, [`docs/plans/logs/0200.md`](../plans/logs/0200.md)):
 
 | cell (`1920x1080`) | profile | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) | `mirror` / `far` live |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|

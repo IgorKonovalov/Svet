@@ -1,8 +1,8 @@
 # ADR-0137: Off-grid body carving uses wire op 13 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-27 (Plan 0195; Tier 3 GPU rendering in Plan 0196)
 > **Date:** 2026-12-25
-> **Related plan(s):** [Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md), [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0003](0003-sphere-residency-with-lod-ring-and-edit-persistence.md), [ADR-0007](0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0010](0010-game-logic-as-a-component-behind-a-logic-trait.md).
+> **Related plan(s):** [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md), [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0003](0003-sphere-residency-with-lod-ring-and-edit-persistence.md), [ADR-0007](0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0010](0010-game-logic-as-a-component-behind-a-logic-trait.md).
 
 ## Context
 
@@ -41,3 +41,10 @@ Keep every single-voxel fracture splinter in `BodyWorld` until the `128`-body sl
 
 ### Alternative C: Embed sleeping `Prop` records inside `svet-world`'s `.vxs` chunk spill files
 Extend `SPILL_VERSION` in `crates/svet-world/src/persist.rs` with an opaque byte blob for `svet-physics`. Rejected because `Streamer::persist` skips unedited procedural chunks (`!chunk.is_edited()`), forcing full `64^3` terrain brick spills just to save one resting crate, and blurs ownership between `svet-world` brick storage and `svet-physics` body state.
+
+## Outcome
+
+Accepted 2026-12-27 at [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md) Phase 5 (Tier 3 GPU micro-rubble rendering in [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md)):
+
+- `BodyHit` is defined in `svet_world::log` and re-exported at `svet_physics::BodyHit` so `svet-net` and `svet-script-wasm` share the type without introducing a `svet-world -> svet-physics` dependency or root-name collision (`scripts/check-surface.mjs`).
+- `BodyShape` and `RigidBody` cache `pub(crate)` `fracture_strength` and `cross_section_voxels` for `O(1)` per-manifold stress evaluation; single-pass exact integer parallel-axis `BodyShape` construction, 1-voxel `AIR`-apron dense BFS, and direct FNV-1a row hashing in `Prefab::id()` hold Ryzen 9 5900HS exclusive-lock medians at `carve_body_16_split = 146.87 us` (`< 150 us`), `fracture_16_impact = 194.58 us` (`< 250 us`), `raycast_body_128_sleeping = 2.35 us` (`< 15 us`), and `step_64_active_colliding = 1.344 ms` (`<= 1.50 ms`).

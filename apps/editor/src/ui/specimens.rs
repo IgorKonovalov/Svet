@@ -17,7 +17,7 @@ enum Reading {
     State,
 }
 
-/// Wire studio view modes supported by `specimen\tview\t<mode>`.
+/// Wire studio view modes supported by `specimen\tlayout\t<mode>`.
 const STUDIO_VIEWS: [(&str, &str); 3] = [
     ("single", "Single Stage"),
     ("lifecycle", "Lifecycle Row (All 7)"),

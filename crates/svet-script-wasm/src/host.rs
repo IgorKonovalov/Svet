@@ -12,9 +12,9 @@ use std::path::Path;
 use std::ptr::NonNull;
 
 use svet_net::{ClientInput, Host, Logic, LogicError, TickOutput};
-use svet_world::wire::{Reader, decode_op};
+use svet_world::wire::{Reader, decode_op, encode_op};
 use svet_world::{
-    CellCoord, EditError, Face, Fixed3, MaterialId, Op, OpResult, Region, VoxelCoord,
+    CellCoord, EditError, Face, Fixed3, MaterialId, Op, OpResult, Region, ShearFailure, VoxelCoord,
 };
 use wasmtime::StoreContextMut;
 use wasmtime::component::{Component, Linker, LinkerInstance, ResourceTable};
@@ -69,8 +69,8 @@ impl Default for WasmConfig {
 
 /// Maximum physics ticks accepted by a single `Op::BodyStep` call (matching `svet-physics`).
 const MAX_BODY_STEP_TICKS: u16 = 64;
-/// Upper-bound bounding-box voxel count pre-charged for `Stamp`, `SpawnBody` and `Settle`
-/// (`128^3`, matching `svet-physics`'s `MAX_BODY_BBOX_VOXELS`).
+/// Upper-bound voxel work pre-charged for `Stamp`, `SpawnBody` and `Settle` (covers up to
+/// `128^3` stamps and sparse `720`-axis bodies up to `svet-physics`'s `MAX_BODY_SOLID_VOXELS`).
 const BODY_OP_PRECHARGE_VOXELS: u64 = 128 * 128 * 128;
 /// Voxel-equivalent fuel pre-charged per tick of `Op::BodyStep`.
 const BODY_STEP_VOXELS_PER_TICK: u64 = 4096;
@@ -170,6 +170,17 @@ impl WorkRates {
                     u64::from((*ticks).max(1)).saturating_mul(BODY_STEP_VOXELS_PER_TICK)
                 }
             }
+            Op::CarveBody { shape, .. } => {
+                if shape.check(&limits).is_err() {
+                    0
+                } else {
+                    shape.voxel_bounds().map_or(0, |(lo, hi)| {
+                        (0..3)
+                            .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
+                            .fold(1u64, u64::saturating_mul)
+                    })
+                }
+            }
         };
         self.per_call
             .saturating_add(self.per_voxel.saturating_mul(voxels))
@@ -187,9 +198,18 @@ impl WorkRates {
                     .saturating_mul(64)
                     .saturating_add(u64::from(bs.contacts_solved).saturating_mul(8)),
             );
+            let crushed_voxels = bs
+                .crushed
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            let chunks = bs.touched.len() as u64;
             return self
                 .per_call
-                .saturating_add(self.per_step.saturating_mul(steps));
+                .saturating_add(self.per_step.saturating_mul(steps))
+                .saturating_add(
+                    self.per_voxel
+                        .saturating_mul(crushed_voxels.saturating_add(chunks.saturating_mul(64))),
+                );
         }
         if let OpResult::SpawnBody(sb) = r {
             let voxels = sb
@@ -199,6 +219,43 @@ impl WorkRates {
             return self
                 .per_call
                 .saturating_add(self.per_voxel.saturating_mul(voxels));
+        }
+        if let OpResult::CarveBody(cb) = r {
+            let removed = cb
+                .removed
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            let shape_voxels = match op {
+                Op::CarveBody { shape, .. } => shape.voxel_bounds().map_or(0, |(lo, hi)| {
+                    (0..3)
+                        .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
+                        .fold(1u64, u64::saturating_mul)
+                }),
+                _ => 0,
+            };
+            let voxels = removed.max(shape_voxels);
+            return self
+                .per_call
+                .saturating_add(self.per_voxel.saturating_mul(voxels));
+        }
+        if let (Op::Detach { cells, .. }, OpResult::Detach(d)) = (op, r) {
+            let voxels = (cells.len() as u64).saturating_mul(512);
+            let chunks = d.touched.len() as u64;
+            return self.per_call.saturating_add(
+                self.per_voxel
+                    .saturating_mul(voxels.saturating_add(chunks.saturating_mul(64))),
+            );
+        }
+        if let OpResult::Settle(s) = r {
+            let placed = s
+                .placed
+                .iter()
+                .fold(0u64, |acc, &(_, n)| acc.saturating_add(u64::from(n)));
+            let chunks = s.touched.len() as u64;
+            return self.per_call.saturating_add(
+                self.per_voxel
+                    .saturating_mul(placed.saturating_add(chunks.saturating_mul(64))),
+            );
         }
         let bounds = match op {
             Op::Edit(e) => e.shape.voxel_bounds(),
@@ -400,6 +457,23 @@ fn wit_region(g: Region) -> wit::Region {
     }
 }
 
+fn wit_shear_failure(f: ShearFailure) -> wit::ShearFailure {
+    let mut seam = Vec::new();
+    encode_op(&mut seam, &Op::Edit(f.seam));
+    wit::ShearFailure {
+        seam,
+        cells: f
+            .cells
+            .into_iter()
+            .map(|c| {
+                let [x, y, z] = c.0;
+                wit::Cell { x, y, z }
+            })
+            .collect(),
+        wood_prop: f.wood_prop,
+    }
+}
+
 fn wit_face(f: Face) -> wit::Face {
     match f {
         Face::NegX => wit::Face::NegX,
@@ -501,8 +575,10 @@ fn add_host(
     add_apply(&mut host, rates)?;
     add_material_at(&mut host, rates)?;
     add_raycast(&mut host, rates)?;
+    add_raycast_body(&mut host, rates)?;
     add_count_in_box(&mut host, rates)?;
     add_unsupported(&mut host, rates, support_max_region)?;
+    add_overstressed(&mut host, rates, support_max_region)?;
     Ok(())
 }
 
@@ -571,6 +647,42 @@ fn add_raycast(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Resul
     )
 }
 
+/// `raycast-body`: pre-charged the ray's bound, settled by the steps its broadphase + local
+/// voxel DDA walked (ADR-0137).
+fn add_raycast_body(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Result<()> {
+    host.func_wrap(
+        "raycast-body",
+        move |mut store: StoreContextMut<'_, State>,
+              (origin, dir, max): (wit::Fixed3, wit::Fixed3, i64)| {
+            let bound = rates.ray_bound(fixed3(dir), max);
+            precharge(&mut store, "raycast-body", bound)?;
+            let (hit, steps) = guarded(|| {
+                Ok(store.data_mut().host()?.raycast_body_with_steps(
+                    fixed3(origin),
+                    fixed3(dir).0,
+                    max,
+                ))
+            })?;
+            settle(&mut store, bound, rates.steps_cost(steps))?;
+            Ok((hit.map(|h| wit::BodyHit {
+                body_id: h.body_id,
+                t_fixed: h.t_fixed,
+                local_voxel: wit::Voxel {
+                    x: h.local_voxel[0],
+                    y: h.local_voxel[1],
+                    z: h.local_voxel[2],
+                },
+                normal: wit::Fixed3 {
+                    x: h.normal[0],
+                    y: h.normal[1],
+                    z: h.normal[2],
+                },
+                material: h.material,
+            }),))
+        },
+    )
+}
+
 /// `count-in-box`: pre-charged the box's bound, settled by the counts it found.
 fn add_count_in_box(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Result<()> {
     host.func_wrap(
@@ -610,6 +722,37 @@ fn add_unsupported(
                 guarded(|| Ok(store.data_mut().host()?.unsupported_with_steps(&changed)))?;
             settle(&mut store, bound, rates.steps_cost(steps))?;
             Ok((regions.into_iter().map(wit_region).collect::<Vec<_>>(),))
+        },
+    )
+}
+
+/// `overstressed`: charged by argument bytes and pre-charged like `unsupported`, settled by the
+/// stress query's deterministic step count (ADR-0139).
+fn add_overstressed(
+    host: &mut HostInstance<'_>,
+    rates: WorkRates,
+    support_max_region: u32,
+) -> wasmtime::Result<()> {
+    host.func_wrap(
+        "overstressed",
+        move |mut store: StoreContextMut<'_, State>, (changed,): (Vec<wit::Cell>,)| {
+            charge(
+                &mut store,
+                rates.bytes_cost(changed.len().saturating_mul(12)),
+            )?;
+            let changed: Vec<CellCoord> = changed
+                .into_iter()
+                .map(|c| CellCoord([c.x, c.y, c.z]))
+                .collect();
+            let bound = rates.support_bound(&changed, support_max_region);
+            precharge(&mut store, "overstressed", bound)?;
+            let (failures, steps) =
+                guarded(|| Ok(store.data_mut().host()?.overstressed_with_steps(&changed)))?;
+            settle(&mut store, bound, rates.steps_cost(steps))?;
+            Ok((failures
+                .into_iter()
+                .map(wit_shear_failure)
+                .collect::<Vec<_>>(),))
         },
     )
 }

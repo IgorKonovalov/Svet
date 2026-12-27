@@ -42,7 +42,7 @@ Seen at 20 m above the sunset forest (`logs/0093.md` candidate 9) and over the c
 
 `Half` mip downsampling checks air exposure within its own chunk only, so a 1-voxel surface decoration (`moss`, `snow`, `sand`) lying exactly on a `64`-voxel chunk boundary (`z = 64 * k`) falls back to the underlying rock majority at LOD mips.
 
-*Archived 2026-12-25: no `6.4 m` mip seam observed on screen, `Tier::LodOnly` is empty on far-field worlds, and [Plan 0036](plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) snow cover is shader-side cosmetic state ([ADR-0031](adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md)).*
+*Archived 2026-12-25: no `6.4 m` mip seam observed on screen, `Tier::LodOnly` is empty on far-field worlds, and [Plan 0036](plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) snow cover is shader-side cosmetic state ([ADR-0031](adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md)).*
 
 #### The fired lights' grain: list lights' visibility on a running mean (2026-11-18)
 

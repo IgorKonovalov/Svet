@@ -643,7 +643,7 @@ impl Session {
             },
             Some(other) => out.push(err(
                 2,
-                format!("no specimen action \"{other}\"; use list, load, set, reset, view"),
+                format!("no specimen action \"{other}\"; use list, load, set, reset, layout"),
             )),
         }
     }
