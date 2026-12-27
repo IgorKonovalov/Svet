@@ -61,11 +61,11 @@ flowchart LR
 - **Files touched:** `docs/plans/logs/0036.md`
 - **Done when:** The owner confirms `0.2 m` drip-line softness, streak/flake optical brightness, rock splash jets vs snow powder puffs vs `LIQUID`-only lake rings, `15`-deg slope snow cover on honest cubes, fast `leaf_water` drying vs lingering wet stone/puddles, humidity haze density, and FSR 2 flash stability in `docs/plans/logs/0036.md`.
 
-### Phase 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates
+### Phase 5: Snow-dot and bolt-less flash tuning, lavapipe goldens, NFR §2/§3 readings and doc updates
 - **Owner skill:** dev
-- **What:** Apply Phase 4 tuning, bless `gpu_weather` and `apps/flythrough/tests/gpu_weather_golden.rs` goldens (`weather_cave_mouth`, `weather_snow_hillside`, `weather_lake_rings`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record 2-pair RTX 3080 (`Floor`, `Rich`) ABBA timings and lazy `16 MiB` `FallMap` VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag stale README stills.
-- **Files touched:** `crates/svet-render/tests/gpu_weather.rs`, `apps/flythrough/tests/gpu_weather_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0036.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all weather goldens pass at `0.0000 %` while clear-weather goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 `Floor` 1080p storm delta (`fall_map + precip + composite`) holds `<= 0.80 ms` (total `<= 16.6 ms`, `Rich <= 16.6 ms`).
+- **What:** Merge `plan-0187` Phase 5, remove popping `KIND_PUFF` snow-ground contact dots and soften distant flake falloff in `precip.wgsl`, set the `storm` preset's `lightning_per_minute = 0.0` until `Plan 0182` renders 3D bolts, bless `gpu_weather` and `gpu_weather_golden` on lavapipe, and record 2-pair RTX 3080 ABBA timings and lazy `FallMap` VRAM in `docs/nfr*`.
+- **Files touched:** `crates/svet-render/src/{weather,precip}.rs`, `crates/svet-render/src/shaders/precip.wgsl`, `crates/svet-render/tests/gpu_weather.rs`, `crates/svet-render/tests/gpu_weather/precip.rs`, `apps/flythrough/src/hud/modes/`, `apps/flythrough/tests/gpu_weather_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0036.md`
+- **Done when:** `KIND_PUFF` snow-ground popping dots are removed (rain `KIND_SPLASH` jets on rock/soil and `KIND_RING` ripples strictly on `LIQUID` remain intact, while falling snow settles silently without ground flashes) and the `storm` preset defaults to `lightning_per_minute = 0.0` (while explicit `lightning_per_minute > 0` and forced-strike API/tests stay green); every gate test runs `<= 10 s` on lavapipe and all weather goldens pass at `0.0000 %` while clear-weather goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 `Floor` 1080p storm delta (`fall_map + precip + composite`) holds `<= 0.80 ms` (total `<= 16.6 ms`, `Rich <= 16.6 ms`).
 
 ## Data shapes
 
@@ -125,6 +125,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 |---|---|---|---|
 | 2026-12-21 | architect | all | Redrafted as Weather 1 against post-0156/0180 tree (`ADR-0029`, `ADR-0086`, `ADR-0129`, `ADR-0133`): 5-phase lane, multi-rate `wetness`/`leaf_water`/`snow_cover` drying, GPU splash/powder/`LIQUID`-ring contacts, froxel humidity haze, `+1` flag/row; split storm fronts, 3D forked lightning, cave `WeatherZone`s and `svet-audio` synth into Plan 0182. |
 | 2026-12-22 | architect | 1 | Added slower `puddles` drainage lag, rain `aerosol_washout` wet deposition clearing post-shower `sky_aerial` haze, and live `Tab`/Inspector weather sliders, `WeatherCycle` toggle and derived moisture/washout readout (`+0` extra CLI flags or `RenderSettings` rows). |
+| 2026-12-27 | owner | 3, 4, 5 | Session 3 window (`live/session3.sh` Runs 1 & 2): weather, snow cover, wind-cloud coupling and menus approved; removed popping `KIND_PUFF` snow-ground contact dots (softening distant snow billboard falloff) and muted bolt-less `storm` preset auto-lightning (`lightning_per_minute = 0.0`) until Plan 0182 ships 3D forked bolts. |
 
 ## Implementation log
 
@@ -133,8 +134,8 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 | 1: Walking skeleton — `Weather` multi-rate drying, washout, live controls and haze | dev | done (2026-12-27; deviations: `apps/editor/tests/cpu/panel.rs` tab count 13->14 for new `Group::Weather`, `scripts/check-surface.mjs` pins, `apps/flythrough/src/inspect/scene.rs` node group) |
 | 2: `0.2 m` dirty-tile `FallMap`, `ADR-0029` puddles, slope snow and flash reactive mask | dev | done (2026-12-27; deviations: `apps/flythrough/src/profiler/names.rs` `"gpu:fall map"`, `512 KiB` portable `fall_map_close` scratch buffer, reused existing `GpuWorld::chunk_xy_uploads_since` leaving `gpu_world/mod.rs` and `liquid.wgsl` untouched) |
 | 3: Post-FSR 2 rain streaks, drifting snow, ground splashes, powder puffs and `LIQUID` rings | dev | done (2026-12-27; deviations: `apps/flythrough/src/profiler/names.rs` `"gpu:precip"`, `tests/gpu_weather/precip.rs` submodule to stay `< 1,200` lines, `ADR-0129` not yet on this branch so wind hand-off feeds `Clouds` + `LiquidParams::wind_waves`) |
-| 4: Owner Linux look window across storm, snow, cave mouth and canyon lake | human | not started |
-| 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
+| 4: Owner Linux look window across storm, snow, cave mouth and canyon lake | human | done (2026-12-27, `live/session3.sh` Runs 1 & 2; rain/snow cover/menus approved; snow ground dots removal & storm auto-flash mute folded into Phase 5) |
+| 5: Snow-dot and bolt-less flash tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
 
 ### Notes
 
