@@ -2564,7 +2564,7 @@ Open-air low-sun `ruins` and `forest` trace full `[0.5 m, 96 m]` sun shadow walk
 ridges and multi-layer canopy (`1.407–1.448 ms` Floor / `2.332–2.511 ms` Rich; far-slice shadow
 amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md)).
 
-## Unified creative belt, asset palette and chrome ([Plan 0198](../plans/0198-unified-creative-belt-asset-palette-and-chrome.md), [ADR-0140](../adrs/0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md), 2026-12-26)
+## Unified creative belt, asset palette and chrome ([Plan 0198](../plans/done/0198-unified-creative-belt-asset-palette-and-chrome.md), [ADR-0140](../adrs/0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md), 2026-12-26)
 
 2-pair interleaved RTX 3080 Laptop ABBA (`fly-a1`, `ed-b1`, `ed-b2`, `fly-a2`; ROG Zephyrus G15
 GA503QS, AMD Ryzen 9 5900HS **uncapped** `3546–4002 MHz`, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB

@@ -1,6 +1,6 @@
 # 0198: Unified creative belt, asset palette and chrome
 
-> **Status:** in-progress 2026-12-26
+> **Status:** done 2026-12-27 (All 6 phases and Mode-4 UTF-8/viewport polish landed cleanly: 9-slot pixel-card belt, Cursor::Free Unified Asset Palette with drag-and-drop, MMB eyedropper, left-docked Tab settings drawer and svet-editor belt parity proved on lavapipe goldens and RTX 3080 ABBA within NFR §2/§3 budgets at +0 knobs.)
 > **Created:** 2026-12-25
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0140, ADR-0009, ADR-0061, ADR-0075, ADR-0115, ADR-0124
@@ -12,7 +12,7 @@ Replace the hidden, modal ASCII-pipe belt and split text choosers with one intui
 
 ## Context & decision
 
-Today a human cannot tell whether clicking or pressing a key assigns an entity/structure to a belt slot or places it in the world (`belt.on` hides the belt out of placement mode, fades its label after `3 s`, keeps `Cursor::Grabbed` inside menus so `LMB` immediately closes the chooser and overwrites the active slot, splits Entities/Structures/Lights/Props across separate mechanisms, and lacks a visual hotbar in `svet-editor`). We build the two-mode pointer and pixel-card architecture recorded in [ADR-0140](../adrs/0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md), extending `svet-app` with cursor coordinates and `svet-render::HudOverlay` with single-word pixel borders, semantic card tints, a `64`-tile icon atlas and a pixel-smooth `drag_tile` sprite while keeping `crates/` game-agnostic and `flythrough` zero-UI-library.
+Today a human cannot tell whether clicking or pressing a key assigns an entity/structure to a belt slot or places it in the world (`belt.on` hides the belt out of placement mode, fades its label after `3 s`, keeps `Cursor::Grabbed` inside menus so `LMB` immediately closes the chooser and overwrites the active slot, splits Entities/Structures/Lights/Props across separate mechanisms, and lacks a visual hotbar in `svet-editor`). We build the two-mode pointer and pixel-card architecture recorded in [ADR-0140](../../adrs/0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md), extending `svet-app` with cursor coordinates and `svet-render::HudOverlay` with single-word pixel borders, semantic card tints, a `64`-tile icon atlas and a pixel-smooth `drag_tile` sprite while keeping `crates/` game-agnostic and `flythrough` zero-UI-library.
 
 ## Implementation phases
 
