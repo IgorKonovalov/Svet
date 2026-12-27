@@ -60,11 +60,11 @@ flowchart LR
 - **Files touched:** `docs/plans/logs/0197.md`
 - **Done when:** The owner confirms untouched castle vaults, flying buttresses and canyon arches stand `100 %` stable until undercut, notched or severed trees and Gothic spires detach whole with `0` floating Swiss-cheese leaf/filigree remnants and topple sideways with natural rigid-body angular momentum instead of dropping straight down momentarily, cantilevered masonry spans shear and tip instead of floating, and heavy falling towers smash through weaker roofs below into multi-scale rubble in `docs/plans/logs/0197.md`.
 
-### Phase 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings
+### Phase 5: Whole-wood single-body felling, split-brick floating-remnant fix, `ADR-0139` acceptance and NFR readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 shear/crush threshold tuning, accept `ADR-0139`, pin cross-platform replay hashes in `crates/svet-physics/tests/replay.rs` and `crates/svet-dst/tests/physics.rs`, and record Ryzen 9 5900HS `find_overstressed` (`collapse` bench) and crushing `step` CPU timings in `docs/nfr.md` and `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`.
-- **Files touched:** `docs/adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md`, `docs/adrs/README.md`, `crates/svet-physics/{benches/step.rs,tests/replay.rs}`, `crates/svet-dst/tests/physics.rs`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0197.md`
-- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` on Ryzen 9 5900HS under exclusive perf lock runs `find_overstressed` after an `r = 1 m` castle-wall carve in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.5 ms` combined); and non-crushing `64`-body `step` stays `<= 1.50 ms` median.
+- **What:** Merge `plan-0195` Phase 5, raise sparse single-body detach limits so trees and church spires topple as one intact rigid body pivoting from the stump hinge, retain all unanchored components in `retain_isolated_component_if_split` plus post-detach `unsupported` sweep (`0` floating boughs/piers/half-trunks), accept `ADR-0139`, pin replay hashes, and record Ryzen 9 5900HS `collapse`/`step` benchmarks in `docs/nfr*`.
+- **Files touched:** `crates/svet-physics/src/{dynamics,world}.rs`, `crates/svet-physics/{benches/step.rs,tests/}`, `crates/svet-script-wasm/src/host.rs`, `apps/flythrough/logic/src/lib.rs`, `crates/svet-dst/tests/physics.rs`, `docs/adrs/0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0197.md`
+- **Done when:** In `svet-physics`, `flythrough-logic` and `svet-script-wasm` tests (`<= 3 s`), (1) chopping a felling notch in a `25–40 m` (`250–400`-voxel) multi-bough tree detaches the entire crown + trunk above the stump as **one single `BodyKind::Prop` rigid body** pivoting about its stump fulcrum (`lin_vel = omega x (com - hinge)`) with `0` standing half-trunk remnants and `0` floating boughs/leaves above the stump, (2) severing a hollow multi-pier Gothic belfry spire detaches `100 %` of unanchored piers/filigree (`retain_isolated_component_if_split` keeps all unanchored components, never discarding non-`best` piers, and post-detach `unsupported` sweep leaves `0` floating voxels), and (3) multi-part partitions never treat co-detaching sibling cells as external world anchors; workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` runs `find_overstressed` in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.5 ms`); and non-crushing `64`-body `step` stays `<= 1.50 ms` median.
 
 ## Data shapes
 
@@ -126,6 +126,7 @@ pub struct BodyStepResult {
 |---|---|---|---|
 | 2026-12-26 | owner | 1, 3, 4 | Sweep attached `< 64`-voxel non-empty fringe bricks (`leaves`, `bark`, `spire` filigree) into detached regions (`0` floating Swiss-cheese remnants), add deterministic lateral toppling hinge `ang_vel`, and partition oversized trees/spires into rigid sub-bodies instead of instant vertical drop. |
 | 2026-12-27 | orchestrator | 1, 3 | Taken on recommendation: apply `< 64`-voxel fringe sweep in `SupportSettings::find_unsupported_or_disconnected_with_stats` (plus `staged::collapse_after_erases`) and `find_overstressed_with_stats`, keeping `ADR-0016` `find_unsupported` + `drop_region_through` sliver hashes intact. |
+| 2026-12-27 | owner | 3, 4, 5 | Session 3 window (`live/session3.sh` Runs 8 & 9): church nave roof-crush cascade approved; required whole-tree single-body rigid wood toppling around the stump fulcrum (raising sparse body axis/cell caps so trees are not sliced into falling stone blocks) and fixing `retain_isolated_component_if_split` + post-detach `unsupported` sweep so `0` half-trunks, boughs or hollow spire piers remain floating. |
 
 ## Implementation log
 
@@ -134,8 +135,8 @@ pub struct BodyStepResult {
 | 1: Walking skeleton — `45 deg`-corbel-cone cantilever shear and voxel-hinge felling in `svet-world` | dev | done (2026-12-27) |
 | 2: Momentum-conserving `RigidBody`-into-world impact crushing in `svet-physics` | dev | done (2026-12-27) |
 | 3: `Host::overstressed` (`logic.wit`), cascading `DigLogic` demolition and `svet-dst` invariants | dev | done (2026-12-27) |
-| 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | not started |
-| 5: Threshold tuning, `ADR-0139` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
+| 4: Owner Linux window on tree felling, bridge-tower shear and cascading roof obliteration | human | done (2026-12-27, `live/session3.sh` Runs 8 & 9; roof-crush crater approved; whole-wood single-body tree toppling & zero-floating-remnant fixes moved to Phase 5) |
+| 5: Whole-wood single-body felling, split-brick floating-remnant fix, `ADR-0139` acceptance and NFR readings | dev | not started |
 
 ### Notes
 
