@@ -890,3 +890,81 @@ fn specimens_defaults_to_stage_hides_belt_and_toggles_live() {
     assert!(!run.show_free_fly_belt());
     assert!(run.belt_rows([1280, 720], false).is_none());
 }
+
+/// Plan 0199 Phase 5: `STUDIO_RESIDENCY` keeps the full stage plinth, 7-stage lifecycle row and
+/// long low-sun shadow rays inside `Tier::Full` (`r_full == 24`), and switching `SpecimenStage`
+/// from the initial `SpecimensSource::new_stage` oak to `birch` or `table-coral` leaves `0`
+/// ghost oak voxels in either `L0` `World` or `L1` `coarse_chunk`.
+#[test]
+fn stage_residency_and_specimen_switch_leave_zero_l0_or_l1_ghost_voxels() {
+    use svet_world::WorldSource as _;
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    assert_eq!(crate::specimens::STUDIO_RESIDENCY.r_full, 24);
+    assert_eq!(crate::specimens::STUDIO_RESIDENCY.r_lod, 28);
+
+    let args = crate::cli::parse_args_from(crate::test_support::argv(&["--source", "specimens"]))
+        .expect("parses specimens");
+    let table = crate::setup::materials(&args).expect("specimens materials");
+    let pal = crate::specimens::palette_from_table(&table);
+    let src = flora::SpecimensSource::new_stage(args.seed, pal);
+    let stage = flora::STAGE_ORIGIN;
+    let c0 = svet_world::VoxelCoord([stage[0] - 128, stage[1] - 128, 0]).chunk();
+    let c1 = svet_world::VoxelCoord([stage[0] + 128, stage[1] + 128, stage[2] + 240]).chunk();
+    let extent = svet_world::ChunkExtent::new(
+        c0.0,
+        [
+            c1.0[0] - c0.0[0] + 1,
+            c1.0[1] - c0.0[1] + 1,
+            c1.0[2] - c0.0[2] + 1,
+        ],
+    );
+    let (mut writer, _residency) = svet_world::World::generate(extent, &src, &table).into_writer();
+    let mut st = crate::specimens::SpecimenStage::new(true);
+
+    // Switch from initial `new_stage` oak to `birch`, then to small `table-coral`.
+    st.load_on_writer("birch", &mut writer, &pal)
+        .expect("load birch");
+    st.load_on_writer("table-coral", &mut writer, &pal)
+        .expect("load table-coral");
+
+    // 0 voxels from the initial oak or birch remain above the coral's height (`z >= stage[2] + 20`)
+    // anywhere inside `[-128..=128]` around `STAGE_ORIGIN`.
+    let world = std::sync::Arc::clone(writer.world());
+    let mut leftover = 0usize;
+    for z in (stage[2] + 20)..=(stage[2] + 220) {
+        for y in (stage[1] - 120)..=(stage[1] + 120) {
+            for x in (stage[0] - 120)..=(stage[0] + 120) {
+                let v = svet_world::VoxelCoord([x, y, z]);
+                if let Some(ch) = world.store().get(v.chunk()) {
+                    let ch = ch.read().unwrap();
+                    if ch.brick(v.brick_slot()).get(v.index_in_brick()) != svet_world::AIR {
+                        leftover += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        leftover, 0,
+        "switching from initial new_stage oak left {leftover} ghost L0 voxels"
+    );
+
+    // `new_stage` L1 `coarse_chunk` emits 0 voxels above plinth (`wz >= 4`).
+    let mut l1 = svet_world::layout::Chunk::default();
+    let l1_cc = svet_world::ChunkCoord([stage[0].div_euclid(128), stage[1].div_euclid(128), 0]);
+    if src.coarse_chunk(ClipCoord::new(1, l1_cc), MipRule::AnySolid, &mut l1) == ClipFill::Cells {
+        for z in 2..64 {
+            for y in 0..64 {
+                for x in 0..64 {
+                    let v = svet_world::VoxelCoord([x, y, z]);
+                    assert_eq!(
+                        l1.brick(v.brick_slot()).get(v.index_in_brick()),
+                        svet_world::AIR,
+                        "L1 stage coarse_chunk must not retain ghost oak voxels"
+                    );
+                }
+            }
+        }
+    }
+}

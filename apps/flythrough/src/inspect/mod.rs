@@ -558,6 +558,12 @@ impl MenuHost for Run {
         self.modes.walkers.select_variant(name)
     }
 
+    fn set_time_minutes(&mut self, minutes: f64) -> bool {
+        self.modes.clock.minutes = minutes;
+        self.bump_state_gen();
+        true
+    }
+
     fn dump_profile(&mut self, root: Option<&str>) -> Result<std::path::PathBuf, String> {
         let dir = self.write_latest_profile_bundle(root.map(std::path::Path::new))?;
         self.say(format!(

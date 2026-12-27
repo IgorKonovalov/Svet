@@ -554,3 +554,77 @@ fn coconut_palm_analytical_far_copies_keep_continuous_trunk_and_umbrella_crown()
         }
     }
 }
+
+/// Plan 0199 Phase 5: `SpecimensSource::new_stage` emits `0` above-plinth (`z >= 4`) tree voxels
+/// across `L1..L3` `coarse_chunk` so live `L0` specimen restamps never collide with a stale `L1`
+/// ghost shadow, while `L0` `chunk` still places the default initial `oak` specimen cleanly.
+#[test]
+fn stage_coarse_chunks_emit_zero_tree_voxels_above_plinth() {
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    let pal = FloraPalette::test_palette();
+    let stage = SpecimensSource::new_stage(1, pal);
+
+    // L0 `chunk` still places the default oak specimen above `z = 3`.
+    let mut l0 = Chunk::default();
+    let sc = VoxelCoord(STAGE_ORIGIN).chunk();
+    stage.chunk(sc, &mut l0);
+    let mut l0_above = 0usize;
+    for z in 4..64 {
+        for y in 0..64 {
+            for x in 0..64 {
+                let v = VoxelCoord([sc.0[0] * 64 + x, sc.0[1] * 64 + y, sc.0[2] * 64 + z]);
+                if l0.brick(v.brick_slot()).get(v.index_in_brick()) != svet_world::AIR {
+                    l0_above += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        l0_above > 0,
+        "new_stage L0 chunk must still place the default initial oak specimen"
+    );
+
+    // L1..L3 `coarse_chunk` must emit `0` non-air cells at any world `wz >= 4`.
+    for level in 1u8..=3 {
+        let e = 1i32 << level;
+        let span = 64 * e;
+        let cx = STAGE_ORIGIN[0].div_euclid(span);
+        let cy = STAGE_ORIGIN[1].div_euclid(span);
+        for cz in 0..=2 {
+            let mut chunk = Chunk::default();
+            let fill = stage.coarse_chunk(
+                ClipCoord::new(level, ChunkCoord([cx, cy, cz])),
+                MipRule::AnySolid,
+                &mut chunk,
+            );
+            if cz > 0 {
+                assert_eq!(
+                    fill,
+                    ClipFill::Uniform(svet_world::AIR),
+                    "L{level} cz={cz} above stage must be uniform AIR"
+                );
+                continue;
+            }
+            if fill == ClipFill::Cells {
+                for z in 0..64 {
+                    let wz = z * e;
+                    if wz < 4 {
+                        continue;
+                    }
+                    for y in 0..64 {
+                        for x in 0..64 {
+                            let v = VoxelCoord([x, y, z]);
+                            let m = chunk.brick(v.brick_slot()).get(v.index_in_brick());
+                            assert_eq!(
+                                m,
+                                svet_world::AIR,
+                                "L{level} stage coarse_chunk emitted non-air {m} at wz={wz} ({x},{y},{z})"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

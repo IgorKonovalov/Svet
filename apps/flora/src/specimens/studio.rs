@@ -305,6 +305,10 @@ impl Planting for FixedPlanting {
 #[derive(Clone, Debug)]
 pub struct SpecimensSource {
     planted: PlantedSource<StudioFloor, FixedPlanting>,
+    /// True for [`Self::new_stage`]: `coarse_chunk` / `coarse_halo` emit only [`StudioFloor`]
+    /// (`0` static `FarCopy` tree voxels in `L1..L3`) so live `L0` specimen restamps never clash
+    /// with a stale `L1` ghost shadow.
+    stage: bool,
     /// Material palette for growing specimens on this source.
     pub palette: FloraPalette,
 }
@@ -405,7 +409,11 @@ impl SpecimensSource {
             plinths: plinths.into(),
         };
         let planted = PlantedSource::new(floor, FixedPlanting { items, plants });
-        Self { planted, palette }
+        Self {
+            planted,
+            stage: true,
+            palette,
+        }
     }
 
     /// Builds the full labeled multi-plinth showcase studio (`--shot trees|conifers|palms|all`)
@@ -548,7 +556,11 @@ impl SpecimensSource {
             plinths: plinths.into(),
         };
         let planted = PlantedSource::new(floor, FixedPlanting { items, plants });
-        Self { planted, palette }
+        Self {
+            planted,
+            stage: false,
+            palette,
+        }
     }
 
     /// Number of plinth specimens placed in this studio world.
@@ -577,10 +589,18 @@ impl WorldSource for SpecimensSource {
     }
 
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
-        self.planted.coarse_chunk(at, rule, out)
+        if self.stage {
+            self.planted.inner().coarse_chunk(at, rule, out)
+        } else {
+            self.planted.coarse_chunk(at, rule, out)
+        }
     }
 
     fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.planted.coarse_halo(at, rule, out)
+        if self.stage {
+            self.planted.inner().coarse_halo(at, rule, out)
+        } else {
+            self.planted.coarse_halo(at, rule, out)
+        }
     }
 }

@@ -196,6 +196,9 @@ pub struct Roles {
     /// Optional host toggle entry label controlling visibility of the 9-slot creative belt
     /// (e.g. `"show belt"`), keeping editor source free of host entry literals (ADR-0115).
     pub belt_toggle: Option<&'static str>,
+    /// Optional host number entry label controlling the sky clock / time of day (e.g. `"time"`),
+    /// keeping editor source free of host entry literals (ADR-0115).
+    pub time_entry: Option<&'static str>,
 }
 
 /// What `pause`, `play` and a bare `step` ask of the host's simulation tick.
