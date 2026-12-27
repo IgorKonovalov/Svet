@@ -906,3 +906,22 @@ Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e
   Phase 6 diagnostic runs at `r_full = 18, r_lod = 24` measured `133.2–214.8 MB` mirror live,
   `231.5–268.9 MiB` `World` ladder RAM, and **`2.08–2.89 GB <= 4.0 GB`** settled process peak RSS
   (`pool_full == 0`, `refused == 0`, `in_view waiting == 0`).
+
+## Volumetric clouds, 3D noise and Beer Shadow Map ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), 2026-12-27)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
+`frame targets` comparing `--clouds off` against active defaults (`49ae2a1d8`, Plan 0187 Phase 5;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+- **`CloudQuality::Off` (or `set_clouds(None)` / caves):** `595,999,124 B` Floor / `613,786,004 B`
+  Rich -> **`+0 B` exact** (lazy 3D noise and cloud targets unallocated; matches pre-0187 `frame targets`
+  byte-for-byte).
+- **Active clouds (`Floor` `Medium` and `Rich` `High` at `1920x1080` from `960x540`, quarter-res `480x270`):**
+  - `Floor`: `595,999,124 B` -> `614,694,108 B`, **`+18,694,984 B` (`+17.83 MiB` exact)** across
+    mipped `128^3` base + `32^3` detail `Rgba8Unorm` noise (`9.29 MiB`), `2 x 512^2 Rgba16Float`
+    BSM (`4.00 MiB`), `192 x 64 Rgba16Float` `cloud_sky` (`0.09 MiB`), and quarter-res `480 x 270`
+    colour/depth ping-pong targets (`4.45 MiB`), `41.0 %` of `1.5 GB` misc VRAM ceiling.
+  - `Rich`: `613,786,004 B` -> `632,480,988 B`, **`+18,694,984 B` (`+17.83 MiB` exact)**,
+    `42.2 %` of `1.5 GB` misc VRAM ceiling.
+- `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
+  `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).

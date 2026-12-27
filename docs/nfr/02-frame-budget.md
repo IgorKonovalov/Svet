@@ -2667,3 +2667,28 @@ All 6 `r_full = 32` cells stay well under §2's `16.6 ms` discrete gate (`7.233�
 *flèche*). Diagnostic Phase 6 `r_full = 18, r_lod = 24` readings (`forest`, `fleche`, `skyline`,
 `parvis`) also held `7.454–7.837 ms` `Floor` and `9.116–9.586 ms` `Rich` (`<= 16.6 ms`) before
 default `RESIDENCY_FULL` was restored to `(32, 34)` (`RESIDENCY_PORTABLE = (16, 24)`).
+
+## Volumetric clouds, cirrus and `512^2` Beer Shadow Map (Plan 0187, ADR-0030, 2026-12-27)
+
+2-pair interleaved ABBA (`A = --clouds off`, `B = --clouds medium` Floor / `--clouds high` Rich,
+`49ae2a1d8`, Plan 0187 Phase 5) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce
+RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1755 MHz P0`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames 180` + 30-frame P0
+warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `7.92–9.67` loaded: indicative;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+| cell | profile | `cloud sky` (ms) | `cloud bsm` (ms) | `cloud march` (ms) | `cloud recon` (ms) | clouds sum (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `floor-off-1` | Floor (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 9.769 | 595,999,124 |
+| `floor-on-1` | Floor (`Medium`) | 0.049 | 0.094 | 0.125 | 0.071 | **0.339** | **10.157** | 614,694,108 |
+| `floor-on-2` | Floor (`Medium`) | 0.049 | 0.094 | 0.125 | 0.071 | **0.339** | **10.234** | 614,694,108 |
+| `floor-off-2` | Floor (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 9.740 | 595,999,124 |
+| `rich-off-1` | Rich (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 11.974 | 613,786,004 |
+| `rich-on-1` | Rich (`High`) | 0.049 | 0.094 | 0.158 | 0.071 | **0.372** | **12.397** | 632,480,988 |
+| `rich-on-2` | Rich (`High`) | 0.049 | 0.093 | 0.158 | 0.071 | **0.371** | **12.393** | 632,480,988 |
+| `rich-off-2` | Rich (`Off`) | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 | 11.976 | 613,786,004 |
+
+All four cloud compute passes (`cloud_sky + cloud_bsm + cloud_march + cloud_reconstruct`) total
+**`0.339 ms`** on `Floor` (`<= 1.10 ms` bar **met**, 3.2x headroom) and **`0.371–0.372 ms`** on
+`Rich` (`<= 1.6 ms` estimate **met**), adding `+0.39–0.49 ms` total `gpu frame` on `Floor`
+(`10.157–10.234 ms <= 16.6 ms`) and `+0.420 ms` on `Rich` (`12.393–12.397 ms <= 16.6 ms`).

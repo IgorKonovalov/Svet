@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 68;
+const FRAME_PUB_FNS: usize = 69;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
@@ -33,6 +33,7 @@ const FRAME_FILES: &[&str] = &[
     "src/frame/bake_thread.rs",
     "src/frame/baked.rs",
     "src/frame/bloom.rs",
+    "src/frame/clouds.rs",
     "src/frame/encode.rs",
     "src/frame/light_store.rs",
     "src/frame/lights.rs",

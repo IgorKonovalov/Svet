@@ -252,6 +252,9 @@ pub struct RenderSettings {
     /// starts at `Medium` with lazy `0 B` target allocation until sky aerial perspective or
     /// local media is active.
     pub volumetrics: VolumetricQuality,
+    /// Quality tier of the volumetric cloud pipeline (ADR-0030, ADR-0136); `Live`.
+    /// `Portable` uses `Low`, `Floor`/`Performance`/`High` use `Medium`, and `Rich` uses `High`.
+    pub clouds: CloudQuality,
 }
 
 impl Default for RenderSettings {
@@ -365,6 +368,7 @@ impl RenderSettings {
             aerial: true,
             water_reflection: WaterReflection::CoarseTrace,
             volumetrics: VolumetricQuality::Medium,
+            clouds: CloudQuality::Medium,
         };
         match p {
             Profile::Floor => floor,
@@ -380,6 +384,7 @@ impl RenderSettings {
                 s.bloom_levels = 0;
                 s.water_reflection = WaterReflection::Sky;
                 s.volumetrics = VolumetricQuality::Low;
+                s.clouds = CloudQuality::Low;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -408,6 +413,7 @@ impl RenderSettings {
                 s.bloom_levels = 5;
                 s.water_reflection = WaterReflection::FullTrace;
                 s.volumetrics = VolumetricQuality::High;
+                s.clouds = CloudQuality::High;
                 s
             }
         }
@@ -483,6 +489,7 @@ impl RenderSettings {
         ("aerial", Live),
         ("water_reflection", Live),
         ("volumetrics", Settle),
+        ("clouds", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -516,6 +523,7 @@ impl RenderSettings {
         ("set_aerial", &["aerial"]),
         ("set_water_reflection", &["water_reflection"]),
         ("set_volumetrics", &["volumetrics"]),
+        ("set_clouds_quality", &["clouds"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -572,6 +580,14 @@ impl RenderSettings {
         (
             "set_media",
             "a per-frame input: bounded local participating-media emitters (ADR-0133)",
+        ),
+        (
+            "set_clouds",
+            "a per-frame input: volumetric cloud and cirrus parameters (ADR-0030)",
+        ),
+        (
+            "set_clouds_every_pixel",
+            "a test hook (svet_render::debug): forces 1x1 primary cloud marching",
         ),
         (
             "set_entity_mirror",
@@ -858,6 +874,7 @@ impl RenderSettings {
                 VolumetricQuality::Medium,
                 VolumetricQuality::Off,
             ),
+            "clouds" => other(&mut s.clouds, CloudQuality::Medium, CloudQuality::Off),
             _ => return None,
         }
         Some(s)

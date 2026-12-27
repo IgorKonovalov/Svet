@@ -73,9 +73,45 @@ fn level_column_top(x: vec2<i32>) -> i32 {
     return -2147483647 - 1;
 }
 
-// The column map's top at `p`'s voxel column if that column is loaded (near `column_map` inside
-// the mirror window, else `level_columns` in far clip levels), or `COLUMN_NONE_I` when unloaded
-// without clamping to the near window's edge (Plan 0155).
+// Conservative mip-5 maximum of `level_columns` across `[q_min, q_max]` for the finest clip
+// level `k` whose XY window covers `[q_min, q_max]`, `2147483647` when `[q_min, q_max]`
+// straddles a clip-level border (caller falls back to exact mip-0 taps), or `COLUMN_NONE_I`
+// when `far.levels == 0u` or outside all clip levels (Plan 0187).
+fn level_columns_mip5_max(q_min: vec2<i32>, q_max: vec2<i32>) -> i32 {
+    let fw = far.window;
+    if (far.levels == 0u || fw <= 0) {
+        return COLUMN_NONE_I;
+    }
+    let fw2 = vec2<i32>(fw);
+    for (var k = 1u; k <= far.levels; k++) {
+        let s = 6u + k;
+        let cmin = clip_min(k).xy;
+        let k_lo = vec2<i32>(cmin.x << s, cmin.y << s);
+        let k_hi = vec2<i32>((cmin.x + fw) << s, (cmin.y + fw) << s) - vec2<i32>(1);
+        if (all(q_min >= k_lo) && all(q_max <= k_hi)) {
+            let c_lo = vec2<i32>(q_min.x >> s, q_min.y >> s);
+            let c_hi = vec2<i32>(q_max.x >> s, q_max.y >> s);
+            let m = clip_min_mod(k).xy;
+            var mx = COLUMN_NONE_I;
+            for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
+                for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
+                    let tile = wrap_rel2(vec2<i32>(cx, cy) - cmin, m, fw2);
+                    mx = max(mx, textureLoad(level_columns, tile, i32(k - 1u), 5).x);
+                }
+            }
+            return mx;
+        }
+        if (q_max.x >= k_lo.x && q_min.x <= k_hi.x && q_max.y >= k_lo.y && q_min.y <= k_hi.y) {
+            return 2147483647;
+        }
+    }
+    return COLUMN_NONE_I;
+}
+
+// The column map's top at `p`'s voxel column if that column is loaded (max of near `column_map`
+// and far `level_columns` inside the mirror window so `r_lod`-clipped `L1+` roofs are preserved
+// over near floors, else `level_columns`), or `COLUMN_NONE_I` when unloaded without clamping to
+// the near window's edge (Plan 0155, Plan 0187).
 fn column_top_if_loaded(p: vec3<f32>) -> i32 {
     let lo = params.window_min.xy * 64;
     let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
@@ -84,14 +120,19 @@ fn column_top_if_loaded(p: vec3<f32>) -> i32 {
         let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
         let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
         let local = (raw - c * 64) / COLUMN_CELL;
-        return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
+        let near_top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
+        if (far.levels > 0u) {
+            return max(near_top, level_column_top(raw));
+        }
+        return near_top;
     }
     return level_column_top(raw);
 }
 
-// The column map's top at `p`'s voxel column: inside the near window reads `column_map`; outside
-// it reads `level_columns` when clip levels are placed (Plan 0153 Phase 2), else clamps into the
-// near window's footprint.
+// The column map's top at `p`'s voxel column: inside the near window takes the max of near
+// `column_map` and `level_columns` when clip levels are placed so `r_lod`-clipped far roofs
+// stay visible above near floors; outside it reads `level_columns` (Plan 0153 Phase 2,
+// Plan 0187), else clamps into the near window's footprint.
 fn column_top(p: vec3<f32>) -> i32 {
     let lo = params.window_min.xy * 64;
     let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
@@ -103,7 +144,11 @@ fn column_top(p: vec3<f32>) -> i32 {
     let c = vec2<i32>(x.x >> 6u, x.y >> 6u);
     let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
     let local = (x - c * 64) / COLUMN_CELL;
-    return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
+    let near_top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
+    if (far.levels > 0u) {
+        return max(near_top, level_column_top(x));
+    }
+    return near_top;
 }
 
 // ADR-0070's amendment: a sky ray that ended without a hit at `p` reached the sky iff `p` lies

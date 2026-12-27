@@ -25,6 +25,8 @@
 //                                        `(W*32)x(W*32)x3`, matching `level_columns`)
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 
+@group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
+
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
 @group(2) @binding(2) var<storage, read> liquid_rec_in: array<vec4<u32>>;
@@ -161,6 +163,10 @@ fn liquid_sky_and_glint(r_dir: vec3<f32>, m: u32, px: vec2<u32>) -> vec3<f32> {
     }
     if (night_on()) {
         out += night_sky_reflected(r_dir, px, sigma_wave);
+    }
+    if (clouds_sky_lut_active() && r_dir.z > 0.0) {
+        let cs = cloud_sky_sample(cloud_sky_in, r_dir);
+        out = out * cs.a + cs.rgb;
     }
     return out;
 }

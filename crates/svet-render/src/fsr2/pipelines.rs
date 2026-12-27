@@ -3,8 +3,8 @@
 use super::*;
 use crate::ModuleOverrides;
 use crate::frame::{
-    COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES, checked_pipeline, compose_over,
-    join_with_header, joins, touches,
+    CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES,
+    checked_pipeline, compose_over, join_with_header, joins, touches,
 };
 
 /// One FSR pass: its group-1 layout (group 2 for ours) and pipeline.
@@ -41,6 +41,7 @@ impl Fsr2Binds {
         &'a self,
         fsr: &'a Fsr2,
         world: &'a wgpu::BindGroup,
+        clouds_bsm: &'a wgpu::BindGroup,
     ) -> [Dispatches<'a>; FSR2_PASSES.len()] {
         let fsr_pass = |p: &'a Pass, b: &'a wgpu::BindGroup, workgroups: [u32; 2]| {
             Dispatches::one(Dispatch {
@@ -83,7 +84,7 @@ impl Fsr2Binds {
         let passes = [
             Dispatches::one(Dispatch {
                 pipeline: &fsr.input.pipeline,
-                groups: [Some(world), None, Some(&self.input), None],
+                groups: [Some(world), Some(clouds_bsm), Some(&self.input), None],
                 workgroups: [self.render_groups[0], self.render_groups[1], 1],
                 indirect: None,
             }),
@@ -149,7 +150,13 @@ const RGBA16F: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
 pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     FsrPassSpec {
         label: "fsr2 input",
-        modules: &[COMMON_WGSL, HITREC_WGSL, EDITS_WGSL, FSR2_INPUT_WGSL],
+        modules: &[
+            COMMON_WGSL,
+            HITREC_WGSL,
+            EDITS_WGSL,
+            CLOUDS_COMMON_WGSL,
+            FSR2_INPUT_WGSL,
+        ],
         entry: "fsr2_input",
         side: Side::Ours,
         io: &[
@@ -265,7 +272,7 @@ impl Fsr2 {
     /// Plan 0190 Phase 2).
     pub(crate) fn new(
         device: &wgpu::Device,
-        world_layout: &wgpu::BindGroupLayout,
+        [world_layout, clouds_bsm_layout]: [&wgpu::BindGroupLayout; 2],
         render: [u32; 2],
         display: [u32; 2],
         settings: Fsr2Settings,
@@ -281,7 +288,11 @@ impl Fsr2 {
         crate::frame::run_jobs(threads.max(1), FSR2_PIPES.len(), |i| {
             let spec = &FSR2_PIPES[i];
             let groups = match spec.side {
-                Side::Ours => vec![Some(world_layout), None, Some(&layouts[i])],
+                Side::Ours => vec![
+                    Some(world_layout),
+                    (i == 0).then_some(clouds_bsm_layout),
+                    Some(&layouts[i]),
+                ],
                 Side::Amd => vec![Some(&cb_layout), Some(&layouts[i])],
             };
             let pipeline = if touches(spec.modules, overrides)
@@ -379,7 +390,7 @@ impl Fsr2 {
     pub(crate) fn rebuild(
         &self,
         device: &wgpu::Device,
-        world_layout: &wgpu::BindGroupLayout,
+        [world_layout, clouds_bsm_layout]: [&wgpu::BindGroupLayout; 2],
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Vec<(usize, &'static str, wgpu::ComputePipeline)>, String> {
@@ -390,7 +401,11 @@ impl Fsr2 {
             }
             let layout = &self.pass(i).layout;
             let groups = match spec.side {
-                Side::Ours => vec![Some(world_layout), None, Some(layout)],
+                Side::Ours => vec![
+                    Some(world_layout),
+                    (i == 0).then_some(clouds_bsm_layout),
+                    Some(layout),
+                ],
                 Side::Amd => vec![Some(&self.cb_layout), Some(layout)],
             };
             let pipe = checked_pipeline(

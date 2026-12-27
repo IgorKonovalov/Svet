@@ -185,6 +185,21 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+        Flag::value(
+            &["--clouds"],
+            "off|low|medium|high",
+            "volumetric cloud quality tier (ADR-0030): off (disabled, 0 B), low (32 steps, \
+             portable), medium (48 steps, floor/high), high (64 steps, rich); the menu's clouds \
+             entry cycles the tiers [the profile's: medium, low at portable, high at rich]",
+            |p: &mut Parsing, v| {
+                p.args.look.clouds = v.named(
+                    svet_render::CloudQuality::from_name,
+                    "off, low, medium or high",
+                )?;
+                p.args.look.clouds_given = true;
+                Ok(())
+            },
+        ),
     ]
 }
 
