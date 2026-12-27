@@ -85,6 +85,20 @@ pub(super) const P_CLOUD_SKY: usize = 28;
 pub(super) const P_CLOUD_MARCH: usize = 29;
 pub(super) const P_CLOUD_RECONSTRUCT: usize = 30;
 pub(super) const P_CLOUD_BSM: usize = 31;
+pub(super) const P_FALL_MAP_TRACE: usize = 32;
+pub(super) const P_FALL_MAP_CLOSE: usize = 33;
+pub(super) const P_FALL_MAP_SCATTER: usize = 34;
+
+/// Dirty-tile 0.2 m weather `FallMap` trace, `17 x 17` closing and scatter modules
+/// (`fall_map.wgsl`, ADR-0031, Plan 0036 Phase 2).
+const FALL_MAP_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    WEATHER_WGSL,
+    FALL_MAP_WGSL,
+];
 
 /// Toroidal 2D shallow-water heightfield and bathymetry refresh modules (`water_wave.wgsl`,
 /// ADR-0135, Plan 0184 Phase 2).
@@ -137,6 +151,7 @@ const PROBE_UPDATE: &[&str] = &[
     LIGHT_WGSL,
     LIGHT_TABLE_FRAME_WGSL,
     EMISSIVE_WGSL,
+    WEATHER_WGSL,
     PROBE_GATHER_WGSL,
     PROBE_UPDATE_WGSL,
 ];
@@ -163,7 +178,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 32] = [
+pub(crate) const PASSES: [PassSpec; 35] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -693,6 +708,39 @@ pub(crate) const PASSES: [PassSpec; 32] = [
         entry: "cloud_bsm",
         constants: &[],
         groups: &[W, Group::CloudsUniform, Group::SharedWith(P_CLOUD_SKY)],
+        lazy: true,
+    },
+    // Dirty-tile 0.2 m weather FallMap trace, 17x17 closing and scatter (`fall_map.wgsl`, ADR-0031).
+    PassSpec {
+        label: "fall map trace",
+        modules: FALL_MAP_MODULES,
+        entry: "fall_map_trace",
+        constants: &[],
+        groups: &[W, E, Group::OwnAt(&[(0, RG32), (1, Io::Uniform)])],
+        lazy: true,
+    },
+    PassSpec {
+        label: "fall map close",
+        modules: FALL_MAP_MODULES,
+        entry: "fall_map_close",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[(1, Io::Uniform), (2, Io::Float), (3, Io::Storage)]),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "fall map scatter",
+        modules: FALL_MAP_MODULES,
+        entry: "fall_map_scatter",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[(0, RG32), (1, Io::Uniform), (4, Io::ReadStorage)]),
+        ],
         lazy: true,
     },
 ];

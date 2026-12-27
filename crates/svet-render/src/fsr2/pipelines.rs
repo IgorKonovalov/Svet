@@ -3,7 +3,7 @@
 use super::*;
 use crate::ModuleOverrides;
 use crate::frame::{
-    CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES,
+    CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES, WEATHER_WGSL,
     checked_pipeline, compose_over, join_with_header, joins, touches,
 };
 
@@ -155,6 +155,7 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
             HITREC_WGSL,
             EDITS_WGSL,
             CLOUDS_COMMON_WGSL,
+            WEATHER_WGSL,
             FSR2_INPUT_WGSL,
         ],
         entry: "fsr2_input",

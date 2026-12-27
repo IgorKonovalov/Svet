@@ -150,6 +150,21 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
         let shadow_edge = smoothstep(0.04, 0.25, abs(t_cur - t_prev));
         reactive = max(reactive, shadow_edge * 0.85);
     }
+    if ((weather.info.x & WEATHER_FLAG_FLASH) != 0u) {
+        let flash_delta = abs(weather.precip_params.y - weather.flash.w);
+        if (flash_delta > 0.01) {
+            var open_f = 1.0;
+            if (liquid_surf) {
+                open_f = weather_fall_sample(p_surf, vec3<f32>(0.0, 0.0, 1.0)).x;
+            } else if (rec.found) {
+                open_f = weather_fall_sample(rec.p, rec.n).x;
+            }
+            if (open_f > 0.1) {
+                let w_flash = smoothstep(0.01, 0.15, flash_delta) * open_f;
+                reactive = max(reactive, clamp(w_flash, 0.0, 1.0));
+            }
+        }
+    }
     textureStore(depth_out, px, vec4<f32>(depth, 0.0, 0.0, 0.0));
     textureStore(motion_out, px, vec4<f32>(motion, 0.0, 0.0));
     textureStore(reactive_out, px, vec4<f32>(reactive, 0.0, edit, 0.0));

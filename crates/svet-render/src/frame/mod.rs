@@ -94,8 +94,8 @@ pub(crate) use self::upscale::*;
 #[cfg(test)]
 pub(crate) use self::water_wave::WaterWaveUniform;
 pub use self::water_wave::{MAX_WATER_IMPULSES, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, WaveImpulse};
-pub(crate) use self::weather::WEATHER_WGSL;
 use self::weather::WeatherStateGpu;
+pub(crate) use self::weather::{FALL_MAP_WGSL, WEATHER_WGSL};
 
 /// One frame of the renderer: the hit pass (`Marcher`), the light pass, the temporal pass
 /// and the composite, with their targets at one internal resolution. [`Frame::target`] is the
@@ -248,7 +248,7 @@ impl Frame {
             liquid: LiquidState::new(device, queue),
             media: MediaState::new(device, queue),
             clouds: CloudState::new(device, queue),
-            weather: WeatherStateGpu::new(device),
+            weather: WeatherStateGpu::new(device, queue),
         }
     }
 

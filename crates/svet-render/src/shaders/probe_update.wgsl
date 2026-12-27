@@ -136,7 +136,25 @@ fn probe_trace(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_i
                     e += PI * light_lit(li, p, n, n) * li.color;
                 }
             }
-            radiance = materials[h.material * 4u].xyz * (1.0 / PI) * e;
+            var albedo = materials[h.material * 4u].xyz;
+            if (weather_active() && weather.moisture.w > 0.0) {
+                let sky_open = weather_fall_sample(p, n).x;
+                if (sky_open > 0.0) {
+                    let n_slope = gradient27_normal(h, n);
+                    albedo = weather_shade_albedo(
+                        albedo,
+                        h.material,
+                        p,
+                        n_slope,
+                        false,
+                        false,
+                        sky_open,
+                        sky_open,
+                        0.0,
+                    );
+                }
+            }
+            radiance = albedo * (1.0 / PI) * e;
         }
     }
     let at = ray_word(k, lane);

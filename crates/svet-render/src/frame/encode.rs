@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 34] = [
+pub const FRAME_PASSES: [&str; 35] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -20,6 +20,7 @@ pub const FRAME_PASSES: [&str; 34] = [
     "sky irradiance",
     "cloud bsm",
     "far raster",
+    "fall map",
     "water wave",
     "hit",
     "sky aerial",
@@ -106,6 +107,8 @@ pub(super) struct Uniforms<'a> {
 /// The encode's bind groups.
 pub(super) struct Binds<'a> {
     pub(super) world_bind: wgpu::BindGroup,
+    pub(super) world_bind_no_fall: Option<wgpu::BindGroup>,
+    pub(super) fall_map: Option<crate::fall_map::FallMapPlan>,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
     pub(super) hit_bind: wgpu::BindGroup,
@@ -390,7 +393,8 @@ impl Frame {
     ) {
         self.binds.tick();
         let uni = self.write_uniforms(world, params, keep);
-        self.write_weather_uniform(keep);
+        let fall_map = self.prepare_fall_map(world, uni.p.views[0].origin, &uni.boxes);
+        self.write_weather_uniform(fall_map.as_ref(), keep);
         for (slot, v) in self
             .state
             .last_flags
@@ -401,7 +405,7 @@ impl Frame {
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
         let views = &uni.p.views[..(uni.p.view_count as usize).min(MAX_VIEWS)];
-        let binds = self.bind_groups(encoder, world, views, &uni.boxes, &uni.p, keep);
+        let binds = self.bind_groups(encoder, world, views, &uni, fall_map, keep);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
         let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
@@ -719,6 +723,7 @@ impl Frame {
         }
         let hit_pipeline = self.hit_pipeline(counting);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
+        let fall_map = self.fall_map_dispatches(binds);
         let water_wave = self.water_wave_dispatches(binds);
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
@@ -812,6 +817,7 @@ impl Frame {
             sky_irr,
             cloud_bsm,
             Dispatches::default(),
+            fall_map,
             water_wave,
             hit,
             aerial,

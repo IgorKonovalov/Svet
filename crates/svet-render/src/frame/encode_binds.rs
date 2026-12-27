@@ -11,13 +11,13 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
         views: &[View],
-        boxes: &[[[i32; 3]; 2]],
-        p: &Params,
+        uni: &Uniforms<'_>,
+        fall_map: Option<crate::fall_map::FallMapPlan>,
         keep: Keep,
     ) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
-        let world_bind = self.world_bind(world);
+        let (world_bind, world_bind_no_fall) = self.world_binds_for_fall(world, fall_map.as_ref());
         let (c, q) = (self.cur, self.cur ^ 1);
         let rec = &t.hit_info[c];
         let liquid_active = world.liquid_visible_in(views);
@@ -30,7 +30,7 @@ impl Frame {
             self.pipes.layout(P_WATER_WAVE),
             world,
             views[0].origin,
-            boxes,
+            &uni.boxes,
             self.dt,
             self.liquid.params(),
         );
@@ -116,40 +116,14 @@ impl Frame {
         } else {
             &t.accum[c]
         };
-        let liquid_bind = liquid_targets.map(|lt| {
-            let tints = world
-                .water_tints()
-                .unwrap_or_else(|| self.liquid.placeholder_tints());
-            let level_mats = world
-                .level_materials()
-                .unwrap_or_else(|| self.liquid.placeholder_level_mats());
-            self.binds.io_at(
-                device,
-                self.pipes.layout(P_LIQUID),
-                &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17],
-                &[
-                    Res::Tex(&t.hit_pos[c]),
-                    Res::Tex(&t.hit_info[c]),
-                    Res::Buf(&lt.rec),
-                    Res::Tex(lit),
-                    Res::Tex(&t.direct_accum[c]),
-                    Res::Tex(&t.vis),
-                    Res::Tex(&t.pair[c]),
-                    Res::Tex(&t.indirect),
-                    Res::Buf(&self.sky.irradiance),
-                    Res::Tex(&lt.add),
-                    Res::Tex(&lt.mul),
-                    Res::Tex(tints),
-                    Res::Buf(&self.baked.pool),
-                    Res::Tex(level_mats),
-                    Res::Buf(self.night.data_buffer()),
-                ],
-            )
-        });
-        let (clouds_bind, clouds_bsm_bind, cloud_passes) = self.prepare_clouds(encoder, p, keep);
+        let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
+        let (clouds_bind, clouds_bsm_bind, cloud_passes) =
+            self.prepare_clouds(encoder, &uni.p, keep);
         let out = self.output_binds(filtering, liquid_active);
         Binds {
             world_bind,
+            world_bind_no_fall,
+            fall_map,
             voxel_size: world.voxel_size(),
             hit_bind,
             light_bind,
@@ -165,6 +139,58 @@ impl Frame {
             cloud_passes,
             out,
         }
+    }
+
+    fn world_binds_for_fall(
+        &self,
+        world: &GpuWorld,
+        fall_map: Option<&crate::fall_map::FallMapPlan>,
+    ) -> (wgpu::BindGroup, Option<wgpu::BindGroup>) {
+        let sentinel = self.weather.fall_map.sentinel();
+        let active_fall_tex = fall_map.map_or(sentinel, |f| &f.gpu.maps[f.active_idx]);
+        let world_bind = self.world_bind_with(world, active_fall_tex);
+        let world_bind_no_fall = fall_map
+            .filter(|f| f.tile_count > 0)
+            .map(|_| self.world_bind_with(world, sentinel));
+        (world_bind, world_bind_no_fall)
+    }
+
+    fn build_liquid_bind(
+        &self,
+        world: &GpuWorld,
+        lt: &super::liquid::LiquidTargets,
+        lit: &wgpu::Texture,
+    ) -> wgpu::BindGroup {
+        let t = &self.targets;
+        let c = self.cur;
+        let tints = world
+            .water_tints()
+            .unwrap_or_else(|| self.liquid.placeholder_tints());
+        let level_mats = world
+            .level_materials()
+            .unwrap_or_else(|| self.liquid.placeholder_level_mats());
+        self.binds.io_at(
+            &self.device,
+            self.pipes.layout(P_LIQUID),
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17],
+            &[
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(&t.hit_info[c]),
+                Res::Buf(&lt.rec),
+                Res::Tex(lit),
+                Res::Tex(&t.direct_accum[c]),
+                Res::Tex(&t.vis),
+                Res::Tex(&t.pair[c]),
+                Res::Tex(&t.indirect),
+                Res::Buf(&self.sky.irradiance),
+                Res::Tex(&lt.add),
+                Res::Tex(&lt.mul),
+                Res::Tex(tints),
+                Res::Buf(&self.baked.pool),
+                Res::Tex(level_mats),
+                Res::Buf(self.night.data_buffer()),
+            ],
+        )
     }
 
     /// The probe passes' bind groups (the volume's, and the gather's) when the channel runs,

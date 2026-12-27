@@ -22,6 +22,7 @@ mod color;
 mod device;
 pub mod entities;
 pub mod exposure;
+mod fall_map;
 mod far_mesh;
 mod font8x8;
 mod frame;
@@ -56,6 +57,10 @@ pub mod debug {
     pub use crate::bake::record::BRICK_CELL;
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
+    pub use crate::fall_map::{
+        FALL_CELL_M, FALL_MAP_BYTES, FALL_MAP_RES, FALL_SCRATCH_BYTES, FALL_SPAN_M, FALL_TILE_SIZE,
+        FALL_TILE_SPAN_M, FALL_TILES_EDGE, FallMapStats, quantize_fall_slant,
+    };
     pub use crate::frame::input_views;
     pub use crate::frame::readings::*;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data};

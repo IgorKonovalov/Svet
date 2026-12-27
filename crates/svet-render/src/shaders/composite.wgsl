@@ -235,10 +235,56 @@ fn undisplay(d: vec3<f32>) -> vec3<f32> {
     return (-b + sqrt(b * b + 4.0 * a * 0.14 * m)) / (2.0 * a);
 }
 
+// Weather surface parameters resolved once per pixel in `composite.wgsl` (`ADR-0031`).
+struct WeatherSurface {
+    sky_open: f32,
+    snow_open: f32,
+    basin_depth_m: f32,
+    puddle_mask: f32,
+    n_slope: vec3<f32>,
+};
+
+fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> WeatherSurface {
+    var ws = WeatherSurface(1.0, 1.0, 0.0, 0.0, rec.n);
+    if (!weather_active() || !rec.found) {
+        return ws;
+    }
+    let fall = weather_fall_sample(rec.p, rec.n);
+    ws.sky_open = fall.x;
+    ws.snow_open = fall.x;
+    ws.basin_depth_m = fall.z;
+    // Outer conifer boughs beneath upper foliage whorls still catch snow shelves when open
+    // to local upward sky visibility (`pair_in`), while caves and roofed interiors stay dry.
+    if (weather.moisture.w > 0.0 && weather_is_foliage(rec.material) && rec.n.z > 0.25) {
+        let pair = textureLoad(pair_in, px, 0);
+        if (pair.a > 0.0) {
+            let bough_open = smoothstep(0.40, 0.75, pair.x) * smoothstep(0.25, 0.60, rec.n.z);
+            ws.snow_open = max(ws.snow_open, bough_open);
+        }
+    }
+    let excluded = weather_surface_excluded(rec.material, rec.entity, rec.under_liquid);
+    if (weather.moisture.w > 0.0 && ws.snow_open > 0.0 && !excluded && rec.level == 0u) {
+        let nf = shadow_normal_of(rec, ray_d);
+        let v = store_voxel(rec.p, nf);
+        ws.n_slope = gradient27_normal(Hit(true, v, 0, 0.0, 0u), rec.n);
+    }
+    let snow_w = weather_snow_weight(rec.p, ws.n_slope, ws.snow_open);
+    ws.puddle_mask = weather_puddle_mask(
+        rec.material,
+        rec.n,
+        rec.entity,
+        rec.under_liquid,
+        ws.sky_open,
+        ws.basin_depth_m,
+        snow_w,
+    );
+    return ws;
+}
+
 // The albedo of hit `rec` at pixel `px`: its material row's, times the colour layers
 // (color.wgsl) at the voxel behind the hit's entry face where `color_on` finds one, the grain
 // faded by the voxel's size on screen in output pixels. An entity hit keeps its row's albedo.
-fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
+fn hit_albedo(rec: HitRecord, px: vec2<i32>, ws: WeatherSurface) -> vec3<f32> {
     let base = materials[rec.material * 4u].xyz;
     var a = base;
     if (!rec.entity && color_on(rec.material)) {
@@ -254,7 +300,17 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
         );
     }
     if (weather_active()) {
-        a = weather_shade_albedo(a, rec.material, rec.n, rec.entity, rec.under_liquid, 1.0);
+        a = weather_shade_albedo(
+            a,
+            rec.material,
+            rec.p,
+            ws.n_slope,
+            rec.entity,
+            rec.under_liquid,
+            ws.sky_open,
+            ws.snow_open,
+            ws.puddle_mask,
+        );
     }
     return a;
 }
@@ -674,7 +730,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     if (view == VIEW_ALBEDO) {
         var a = vec3<f32>(0.0);
         if (rec.found) {
-            a = hit_albedo(rec, px);
+            let ray_a = pixel_ray(vec2<u32>(px));
+            let ws_a = resolve_weather_surface(rec, px, ray_a.d);
+            a = hit_albedo(rec, px, ws_a);
         }
         if (rec.translucent) {
             let layer = textureLoad(layer_in, px, 0);
@@ -762,12 +820,14 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             c = apply_froxel_and_weather(px, w_miss_m, false, w_open, c, ex);
         }
     }
+    var ws = WeatherSurface(1.0, 1.0, 0.0, 0.0, rec.n);
     if (rec.found) {
         if (view == VIEW_NORMALS) {
             textureStore(target_tex, px, vec4<f32>(rec.n * 0.5 + 0.5, 1.0));
             return vec4<f32>(0.0);
         }
-        let albedo = hit_albedo(rec, px);
+        ws = resolve_weather_surface(rec, px, ray.d);
+        let albedo = hit_albedo(rec, px, ws);
         let indirect_mul = select(
             vec3<f32>(1.0),
             clamp(l_mul.xyz, vec3<f32>(0.0), vec3<f32>(1.0)),
@@ -804,6 +864,27 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             }
             let e = emission_of(rec.material);
             c += e * ex;
+            // Closed-basin puddles (`ADR-0031`, reusing `ADR-0029` exact dielectric Fresnel
+            // in `Sky` mode with rain-ripple normals, attenuated by `sky_open^2`).
+            if (ws.puddle_mask > 0.0) {
+                let p_m = rec.p * vox_m;
+                let n_pud = weather_puddle_normal(p_m.xy, weather.wind_wash.w, weather.precip.x);
+                let f_pud = weather_dielectric_fresnel(dot(-ray.d, n_pud), 1.0, WEATHER_WATER_IOR);
+                var r_dir = reflect(ray.d, n_pud);
+                r_dir.z = max(r_dir.z, 0.01);
+                r_dir = normalize(r_dir);
+                var sky_refl = sky_e[5].xyz * (1.0 / PI);
+                if (sky_on()) {
+                    sky_refl = sky_radiance(r_dir);
+                    if (clouds_cumulus_active() && (sky.flags & SKY_UNIFORM) == 0u) {
+                        let c_sky = cloud_sky_sample(cloud_sky_in, r_dir);
+                        sky_refl = sky_refl * c_sky.a + c_sky.rgb;
+                    }
+                }
+                let lip_atten = ws.sky_open * ws.sky_open;
+                let refl_w = ws.puddle_mask * f_pud;
+                c = c * (1.0 - refl_w) + sky_refl * (ex * refl_w * lip_atten);
+            }
         } else {
             c = albedo * irradiance_at(px, indirect_mul) * (1.0 / PI);
         }
@@ -838,6 +919,26 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);
+    // Post-meter lightning flash (`ADR-0031`): added after `meter_of` so `meter_tiles` and
+    // `AutoExposure` stay bit-identical while open ground and sky brighten on return strokes.
+    if ((weather.info.x & WEATHER_FLAG_FLASH) != 0u && (params.flags & FLAG_CUTAWAY) == 0u) {
+        let flash_rgb = weather.flash.rgb;
+        if (any(flash_rgb > vec3<f32>(0.0))) {
+            var flash_open = 1.0;
+            if (rec.found) {
+                flash_open = ws.sky_open;
+            } else if (is_liq) {
+                let p_liq = ray.o + ray.d * l_mul.a;
+                flash_open = weather_fall_sample(p_liq, vec3<f32>(0.0, 0.0, 1.0)).x;
+            }
+            let flash_term = select(
+                flash_rgb * (0.35 * flash_open),
+                flash_rgb * (flash_open * max(rec.n.z, 0.25) * (1.0 / PI)),
+                rec.found,
+            );
+            c += flash_term * ex;
+        }
+    }
     c = apply_night_tint(c, ex);
     if (HDR_TARGET) {
         if ((params.flags & FLAG_ANY_MARKS) != 0u) {

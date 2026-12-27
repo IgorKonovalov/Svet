@@ -3,24 +3,29 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::fall_map::{
+    FALL_CELL_M, FALL_MAP_RES, FALL_SPAN_M, FallMapPlan, FallMapPrepare, FallMapState, FallMapStats,
+};
 use crate::weather::{
-    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP, Weather, WeatherQuality,
-    WeatherUniform,
+    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP, Weather,
+    WeatherQuality, WeatherUniform,
 };
 
 pub(crate) const WEATHER_WGSL: &str = include_str!("../shaders/weather.wgsl");
+pub(crate) const FALL_MAP_WGSL: &str = include_str!("../shaders/fall_map.wgsl");
 
 /// Per-frame weather state owned by [`Frame`].
 pub(super) struct WeatherStateGpu {
     pub(super) quality: WeatherQuality,
     pub(super) weather: Weather,
     pub(super) uniform: wgpu::Buffer,
+    pub(super) fall_map: FallMapState,
     /// Previous frame's flash luminance for `fsr2/input.wgsl` reactive delta (Phase 2).
     prev_flash_luma: Mutex<f32>,
 }
 
 impl WeatherStateGpu {
-    pub(super) fn new(device: &wgpu::Device) -> Self {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("weather uniform"),
             size: size_of::<WeatherUniform>() as u64,
@@ -31,13 +36,14 @@ impl WeatherStateGpu {
             quality: WeatherQuality::Medium,
             weather: Weather::default(),
             uniform,
+            fall_map: FallMapState::new(device, queue),
             prev_flash_luma: Mutex::new(0.0),
         }
     }
 
     /// Bytes occupied by weather resources (`0 B` while clear / `WeatherQuality::Off`).
     pub(super) fn bytes(&self) -> u64 {
-        0
+        self.fall_map.bytes()
     }
 
     pub(super) fn is_active(&self) -> bool {
@@ -53,6 +59,15 @@ impl WeatherStateGpu {
             .prev_flash_luma
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = 0.0;
+        self.fall_map.reset();
+    }
+
+    pub(super) fn fall_map_texture(&self) -> Option<wgpu::Texture> {
+        self.fall_map.active_texture()
+    }
+
+    pub(super) fn fall_map_stats(&self) -> FallMapStats {
+        self.fall_map.stats()
     }
 }
 
@@ -71,12 +86,81 @@ impl Frame {
         self.weather.quality = quality;
         if quality == WeatherQuality::Off {
             self.weather.reset_temporal();
+            self.weather.fall_map.release();
         }
+    }
+
+    /// Prepares the dirty-tile `FallMap` batch for this frame (`None` when clear or cutaway).
+    pub(super) fn prepare_fall_map(
+        &self,
+        world: &GpuWorld,
+        cam_origin_vox: [f32; 3],
+        boxes: &[[[i32; 3]; 2]],
+    ) -> Option<FallMapPlan> {
+        let active = self.weather.is_active() && !self.state.look.cutaway;
+        self.weather.fall_map.prepare(FallMapPrepare {
+            device: &self.device,
+            queue: &self.queue,
+            binds: &self.binds,
+            layouts: [
+                self.pipes.layout(P_FALL_MAP_TRACE),
+                self.pipes.layout(P_FALL_MAP_CLOSE),
+                self.pipes.layout(P_FALL_MAP_SCATTER),
+            ],
+            world,
+            cam_origin_vox,
+            boxes,
+            wind_m_s: self.weather.weather.state().wind_m_s,
+            quality: self.weather.quality,
+            active,
+        })
+    }
+
+    /// Builds the `"fall map"` pass dispatches (`trace` -> `close` -> `scatter`) for the frame.
+    pub(super) fn fall_map_dispatches<'a>(
+        &'a self,
+        binds: &'a super::encode::Binds<'a>,
+    ) -> Dispatches<'a> {
+        let mut out = Dispatches::default();
+        if let (Some(plan), Some(world_no_fall)) = (&binds.fall_map, &binds.world_bind_no_fall)
+            && plan.tile_count > 0
+        {
+            let device = &self.device;
+            let wgs = [plan.tile_count, 4, 4];
+            if let Some(b) = &plan.trace_bind {
+                out.push(super::encode::frame_pass_3d(
+                    world_no_fall,
+                    self.pipes.pipeline(device, P_FALL_MAP_TRACE),
+                    b,
+                    2,
+                    wgs,
+                ));
+            }
+            if let Some(b) = &plan.close_bind {
+                out.push(super::encode::frame_pass_3d(
+                    world_no_fall,
+                    self.pipes.pipeline(device, P_FALL_MAP_CLOSE),
+                    b,
+                    2,
+                    wgs,
+                ));
+            }
+            if let Some(b) = &plan.scatter_bind {
+                out.push(super::encode::frame_pass_3d(
+                    world_no_fall,
+                    self.pipes.pipeline(device, P_FALL_MAP_SCATTER),
+                    b,
+                    2,
+                    wgs,
+                ));
+            }
+        }
+        out
     }
 
     /// Writes `WeatherUniform` for the current encode. When clear or `WeatherQuality::Off`,
     /// writes all zeros (`WEATHER_FLAG_ACTIVE == 0`) so shaders skip every weather branch.
-    pub(super) fn write_weather_uniform(&self, keep: Keep) {
+    pub(super) fn write_weather_uniform(&self, fall: Option<&FallMapPlan>, keep: Keep) {
         let mut prev_slot = self
             .weather
             .prev_flash_luma
@@ -108,12 +192,19 @@ impl Frame {
         drop(prev_slot);
 
         let mut flags = WEATHER_FLAG_ACTIVE;
+        if fall.is_some() {
+            flags |= WEATHER_FLAG_FALL_MAP;
+        }
         if flash_luma > 0.0 || prev_luma > 0.0 {
             flags |= WEATHER_FLAG_FLASH;
         }
         if st.rain > 0.0 || st.snow > 0.0 {
             flags |= WEATHER_FLAG_PRECIP;
         }
+        let (origin_m, slant, ceiling_z_m) = match fall {
+            Some(f) => (f.active_origin_m, f.active_slant, f.ceiling_z_m),
+            None => ([0.0, 0.0], [0.0, 0.0], 64.0),
+        };
         let adv = w.wind_advect_m();
         let u = WeatherUniform {
             info: [
@@ -131,8 +222,8 @@ impl Frame {
                 w.time_s(),
             ],
             flash: [flash_rgb[0], flash_rgb[1], flash_rgb[2], prev_luma],
-            fall_origin: [0.0, 0.0, 0.2, 1024.0],
-            fall_slant: [0.0, 0.0, 0.0, 1.0 / 204.8],
+            fall_origin: [origin_m[0], origin_m[1], FALL_CELL_M, FALL_MAP_RES as f32],
+            fall_slant: [slant[0], slant[1], ceiling_z_m, 1.0 / FALL_SPAN_M],
             precip_params: [
                 self.weather.quality.particle_scale(),
                 flash_luma,

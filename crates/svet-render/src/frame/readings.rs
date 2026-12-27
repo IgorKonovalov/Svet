@@ -499,3 +499,14 @@ pub fn lights_over_cap(frame: &Frame) -> u32 {
         .saturating_sub(usize::from(frame.state.lighting.lamp));
     frame.state.lights.given_len.saturating_sub(cap) as u32
 }
+
+/// Active `1024 x 1024` `Rg32Float` weather `FallMap` texture (`.r` `z_top_m`, `.g` `17x17`
+/// closed height), or `None` while weather is clear / `WeatherQuality::Off` (`ADR-0031`).
+pub fn fall_map(frame: &Frame) -> Option<wgpu::Texture> {
+    frame.weather.fall_map_texture()
+}
+
+/// Snapshot of `FallMap` dirty-tile and slant-rebuild counters from the last encode.
+pub fn fall_map_stats(frame: &Frame) -> crate::fall_map::FallMapStats {
+    frame.weather.fall_map_stats()
+}

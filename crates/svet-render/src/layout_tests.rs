@@ -139,6 +139,11 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
         (_, "CloudUniform") => cloud_mirror(),
         (_, "WeatherUniform") => weather_mirror(),
+        (_, "FallTiles") => mirror!(crate::fall_map::FallTilesUniform {
+            header,
+            params,
+            tiles,
+        }),
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
