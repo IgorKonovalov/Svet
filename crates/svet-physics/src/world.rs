@@ -6,17 +6,27 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use svet_world::hash::Fnv1a;
-use svet_world::{FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoord, World};
+use svet_world::log::BodyHit;
+use svet_world::persist::SpillError;
+use svet_world::{
+    ChunkCoord, FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoord, World,
+    WorldWriter,
+};
 
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
+use crate::carve::RubbleBurst;
+use crate::crush::{WorldCrushOutcome, evaluate_world_crushes};
 use crate::dynamics::prefab_voxel_counts;
+use crate::fracture::{ContactEvent, evaluate_contacts_and_fracture};
 use crate::hydro::{HydroBodyState, WaterImpulse, WavePacketRing, step_body_hydro};
 use crate::island::{IslandScratch, evaluate_islands_active, wake_connected_aabbs};
 use crate::manifold::{
     Manifold, WorldBox, generate_body_body_manifolds, generate_world_manifolds,
     warm_start_manifolds,
 };
+use crate::paging::{PagedProps, page_in_chunk_in_world, page_out_chunk_in_world};
 use crate::proxy::PropProxy;
+use crate::raycast::raycast_bodies;
 use crate::shape::BodyShape;
 use crate::solver::{
     RigidBody, SolverScratch, SolverSettings, SolverStats, apply_gravity_and_damping,
@@ -32,12 +42,18 @@ pub const MAX_SLEEPING_DEBRIS: usize = 128;
 /// stall a tick with `u16::MAX` steps.
 pub(crate) const MAX_BODY_STEP_TICKS: u16 = 64;
 
-/// Maximum per-axis voxel span of a spawned or detached rigid body (matching `.vox`
-/// `MAX_MODEL_EDGE` and bounded below `WorldLimits::edit_axis_max`).
-pub(crate) const MAX_BODY_AXIS: u32 = 256;
-/// Maximum bounding-box voxel volume of a spawned or detached rigid body (`128^3`, matching
-/// `4096` dense `8^3` cells) so sparse far-apart detach cells cannot force huge allocations.
-pub(crate) const MAX_BODY_BBOX_VOXELS: u64 = 128 * 128 * 128;
+/// Maximum per-axis voxel span of a spawned or detached rigid body (`72.0 m` at `10 cm`,
+/// bounded below `WorldLimits::edit_axis_max`) so `60 m` giant felled trees and Gothic spires
+/// topple whole as one sparse rigid body without dense `w * d * h` allocations (ADR-0139).
+pub(crate) const MAX_BODY_AXIS: u32 = 720;
+/// Maximum non-empty `8^3` source cells detached into a single rigid body (`3072` sparse bricks).
+pub(crate) const MAX_BODY_BRICKS: usize = 3072;
+/// Maximum solid voxel count of a spawned or detached rigid body (`3072` full `8^3` bricks =
+/// `1,572,864` solid voxels) so sparse `720`-axis giant trees and spires stay bounded in RAM/SAT.
+pub(crate) const MAX_BODY_SOLID_VOXELS: usize = MAX_BODY_BRICKS * 512;
+
+/// Maximum buffered [`RubbleBurst`]s kept before dropping new bursts when unread.
+const MAX_RUBBLE_BURSTS: usize = 4096;
 
 /// Reusable per-tick scratch buffers so `BodyWorld::step` allocates nothing in steady state.
 #[derive(Clone, Debug, Default)]
@@ -58,8 +74,11 @@ pub struct BodyWorld {
     bodies: Vec<RigidBody>,
     aabbs: Vec<([i64; 3], [i64; 3])>,
     hydro: Vec<HydroBodyState>,
+    fracture_cooldown: Vec<u8>,
     waves: WavePacketRing,
     water_impulses: Vec<WaterImpulse>,
+    rubble_bursts: Vec<RubbleBurst>,
+    pub(crate) contact_events: Vec<ContactEvent>,
     manifolds: Vec<Manifold>,
     pub(crate) settings: SolverSettings,
     pub(crate) next_id: u32,
@@ -75,6 +94,10 @@ pub struct BodyWorld {
     debris_lru: VecDeque<BodyId>,
     pub(crate) pending_settle: Vec<BodyId>,
     pub(crate) prefabs: BTreeMap<BodyId, Arc<Prefab>>,
+    /// Inclusive voxel bounds of the most recent world edit (`Dynamics::on_world_edit`), used as
+    /// the deterministic hinge fulcrum when computing lateral toppling velocity on subsequent
+    /// `Op::Detach` sub-bodies (ADR-0139).
+    pub(crate) last_world_edit_aabb: Option<(VoxelCoord, VoxelCoord)>,
     scratch: StepScratch,
 }
 
@@ -91,8 +114,11 @@ impl BodyWorld {
             bodies: Vec::new(),
             aabbs: Vec::new(),
             hydro: Vec::new(),
+            fracture_cooldown: Vec::new(),
             waves: WavePacketRing::default(),
             water_impulses: Vec::new(),
+            rubble_bursts: Vec::new(),
+            contact_events: Vec::new(),
             manifolds: Vec::new(),
             settings,
             next_id: 1,
@@ -104,6 +130,7 @@ impl BodyWorld {
             debris_lru: VecDeque::new(),
             pending_settle: Vec::new(),
             prefabs: BTreeMap::new(),
+            last_world_edit_aabb: None,
             scratch: StepScratch::default(),
         }
     }
@@ -177,10 +204,39 @@ impl BodyWorld {
         self.bodies.insert(insert_at, body);
         self.aabbs.insert(insert_at, aabb);
         self.hydro.insert(insert_at, HydroBodyState::default());
+        self.fracture_cooldown.insert(insert_at, 0);
         self.prefabs.insert(id, prefab);
         self.next_id = self.next_id.max(id.0.saturating_add(1));
         self.awake_count += 1;
         self.sleep_dirty = true;
+        true
+    }
+
+    /// Inserts a sleeping body directly (for `.vxp` sidecar prop paging restore) at zero solver
+    /// cost, preserving its exact `Fixed3` + `Q30` pose.
+    pub(crate) fn spawn_sleeping_with_shape(
+        &mut self,
+        id: BodyId,
+        kind: BodyKind,
+        prefab: Arc<Prefab>,
+        shape: &BodyShape,
+        pose: (Fixed3, [i32; 4]),
+    ) -> bool {
+        if self.index_of(id).is_some() {
+            return false;
+        }
+        let mut body = RigidBody::from_shape(id, kind, prefab.id(), shape, pose.0, pose.1);
+        body.sleeping = true;
+        body.sleep_ticks = self.settings.sleep_ticks;
+        let aabb = body.world_aabb();
+        let insert_at = self.bodies.binary_search_by_key(&id, |b| b.id).unwrap_err();
+        self.bodies.insert(insert_at, body);
+        self.aabbs.insert(insert_at, aabb);
+        self.hydro.insert(insert_at, HydroBodyState::default());
+        self.fracture_cooldown.insert(insert_at, 0);
+        self.prefabs.insert(id, prefab);
+        self.next_id = self.next_id.max(id.0.saturating_add(1));
+        self.sync_awake_and_lru();
         true
     }
 
@@ -190,6 +246,7 @@ impl BodyWorld {
         let body = self.bodies.remove(idx);
         self.aabbs.remove(idx);
         self.hydro.remove(idx);
+        self.fracture_cooldown.remove(idx);
         if !body.sleeping {
             self.awake_count = self.awake_count.saturating_sub(1);
         }
@@ -205,6 +262,49 @@ impl BodyWorld {
     /// All bodies in ascending [`BodyId`] order.
     pub fn bodies(&self) -> &[RigidBody] {
         &self.bodies
+    }
+
+    /// Cached world AABBs parallel to [`Self::bodies`].
+    pub(crate) fn aabbs(&self) -> &[([i64; 3], [i64; 3])] {
+        &self.aabbs
+    }
+
+    /// Raycasts all off-grid rigid bodies along `origin + dir * t / 256`, `0 <= t <= max_t`
+    /// (ADR-0137).
+    pub fn raycast(&self, origin: Fixed3, dir: [i64; 3], max_t: i64) -> Option<BodyHit> {
+        raycast_bodies(self, origin, dir, max_t).0
+    }
+
+    /// [`Self::raycast`] plus deterministic integer step count for Wasm fuel accounting.
+    pub fn raycast_with_steps(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max_t: i64,
+    ) -> (Option<BodyHit>, u64) {
+        raycast_bodies(self, origin, dir, max_t)
+    }
+
+    /// Pages out all sleeping [`BodyKind::Prop`] bodies hosted in `coord` into `paged` (`.vxp`
+    /// sidecar) and queues sleeping [`BodyKind::Debris`] hosted in `coord` into
+    /// [`Self::pending_settle`], returning `(paged_props_count, settle_debris_ids)` (ADR-0137).
+    pub fn page_out_chunk(
+        &mut self,
+        coord: ChunkCoord,
+        paged: &mut PagedProps,
+    ) -> Result<(usize, Vec<BodyId>), SpillError> {
+        page_out_chunk_in_world(self, coord, paged)
+    }
+
+    /// Restores any paged sleeping [`BodyKind::Prop`] bodies hosted in `coord` from `paged`
+    /// back into this physics world with bit-identical pose and prefab (ADR-0137).
+    pub fn page_in_chunk(
+        &mut self,
+        coord: ChunkCoord,
+        materials: &MaterialTable,
+        paged: &mut PagedProps,
+    ) -> Result<usize, SpillError> {
+        page_in_chunk_in_world(self, coord, materials, paged)
     }
 
     /// Looks up body `id`.
@@ -242,6 +342,123 @@ impl BodyWorld {
     /// emitted since the previous drain (`+0` wire bytes, outside [`Self::state_hash`]).
     pub fn drain_water_impulses(&mut self) -> Vec<WaterImpulse> {
         std::mem::take(&mut self.water_impulses)
+    }
+
+    /// Drains and returns non-authoritative Tier 3 micro-rubble [`RubbleBurst`] events emitted
+    /// by body carving or impact fracture since the previous drain (`+0` wire bytes, outside
+    /// [`Self::state_hash`]; ADR-0137, ADR-0138).
+    pub fn drain_rubble_bursts(&mut self) -> Vec<RubbleBurst> {
+        std::mem::take(&mut self.rubble_bursts)
+    }
+
+    /// Drains and returns non-authoritative impact/slide [`ContactEvent`] records emitted during
+    /// [`Self::step`] since the previous drain (`+0` wire bytes, outside [`Self::state_hash`];
+    /// ADR-0137).
+    pub fn drain_contact_events(&mut self) -> Vec<ContactEvent> {
+        std::mem::take(&mut self.contact_events)
+    }
+
+    /// Appends one non-authoritative [`RubbleBurst`] to the per-tick sink.
+    pub(crate) fn push_rubble_burst(&mut self, burst: RubbleBurst) {
+        if self.rubble_bursts.len() < MAX_RUBBLE_BURSTS {
+            self.rubble_bursts.push(burst);
+        }
+    }
+
+    /// Fracture cooldown ticks remaining for body at index `idx`.
+    pub(crate) fn fracture_cooldown_at(&self, idx: usize) -> u8 {
+        self.fracture_cooldown[idx]
+    }
+
+    /// Sets the fracture cooldown ticks for body `id`.
+    pub(crate) fn set_fracture_cooldown(&mut self, id: BodyId, ticks: u8) {
+        if let Some(idx) = self.index_of(id) {
+            self.fracture_cooldown[idx] = ticks;
+        }
+    }
+
+    /// Replaces body `id`'s shape, prefab, COM position and linear velocity in place, wakes it,
+    /// clears stale manifolds and marks `sleep_dirty`.
+    pub(crate) fn replace_body_in_place(
+        &mut self,
+        id: BodyId,
+        prefab: Arc<Prefab>,
+        shape: &BodyShape,
+        pos: Fixed3,
+        lin_vel: Fixed3,
+    ) {
+        let Some(idx) = self.index_of(id) else {
+            return;
+        };
+        let b = &mut self.bodies[idx];
+        b.pos = pos;
+        b.lin_vel = lin_vel;
+        b.boxes = shape.boxes.clone();
+        b.com_local = shape.com_local;
+        b.mass = shape.mass;
+        b.inv_mass = shape.inv_mass;
+        b.inv_inertia_local = shape.inv_inertia_local;
+        b.bound_radius = shape.bound_radius;
+        b.friction = shape.friction;
+        b.restitution = shape.restitution;
+        b.dominant_material = shape.dominant_material;
+        b.prefab_id = prefab.id();
+        b.fracture_strength = shape.fracture_strength;
+        b.cross_section_voxels = shape.cross_section_voxels;
+        b.sleeping = false;
+        b.sleep_ticks = 0;
+        self.aabbs[idx] = b.world_aabb();
+        self.hydro[idx] = HydroBodyState::default();
+        self.fracture_cooldown[idx] = 0;
+        self.prefabs.insert(id, prefab);
+        self.manifolds
+            .retain(|m| m.body_a != Some(id) && m.body_b != id);
+        self.debris_lru.retain(|&bid| bid != id);
+        self.pending_settle.retain(|&bid| bid != id);
+        self.sync_awake_and_lru();
+    }
+
+    /// Refunds post-fracture linear/angular velocity delta `(dv, d_ang)` onto body `id` after
+    /// static world impact crushing (ADR-0139), waking it and refreshing its AABB.
+    pub(crate) fn apply_crush_refund(&mut self, id: BodyId, dv: [i64; 3], d_ang: [i32; 3]) {
+        let Some(idx) = self.index_of(id) else {
+            return;
+        };
+        let max_lin = self.settings.max_linear_speed;
+        let max_ang = self.settings.max_angular_speed;
+        let b = &mut self.bodies[idx];
+        for (k, &dvk) in dv.iter().enumerate() {
+            b.lin_vel.0[k] = b.lin_vel.0[k].saturating_add(dvk).clamp(-max_lin, max_lin);
+        }
+        for (k, &dwk) in d_ang.iter().enumerate() {
+            b.ang_vel[k] = b.ang_vel[k].saturating_add(dwk).clamp(-max_ang, max_ang);
+        }
+        b.sleeping = false;
+        b.sleep_ticks = 0;
+        self.aabbs[idx] = b.world_aabb();
+        self.sleep_dirty = true;
+    }
+
+    /// Marks the sleeping interval cache dirty so the next step rebuilds it.
+    pub(crate) fn mark_sleep_dirty(&mut self) {
+        self.sleep_dirty = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn force_sleep_for_test(&mut self, id: BodyId) {
+        if let Some(idx) = self.index_of(id) {
+            self.bodies[idx].sleeping = true;
+            self.bodies[idx].sleep_ticks = self.settings.sleep_ticks;
+            self.bodies[idx].lin_vel = Fixed3([0; 3]);
+            self.bodies[idx].ang_vel = [0; 3];
+            self.sync_awake_and_lru();
+            self.rebuild_active_cache();
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_sleep_dirty(&self) -> bool {
+        self.sleep_dirty
     }
 
     /// Number of awake bodies.
@@ -337,45 +554,43 @@ impl BodyWorld {
     /// Scales `O(active)` alongside sleeping props and performs zero broadphase or contact work
     /// when every body is asleep (`0` active islands, `0` contacts solved).
     pub fn step(&mut self, world: &World) -> SolverStats {
+        self.step_inner(world, None).0
+    }
+
+    /// [`Self::step`] with a [`WorldWriter`] enabling momentum-conserving impact crushing of
+    /// overloaded static world voxels (ADR-0139).
+    pub(crate) fn step_with_writer(
+        &mut self,
+        writer: &mut WorldWriter,
+    ) -> (SolverStats, WorldCrushOutcome) {
+        let world = Arc::clone(writer.world());
+        self.step_inner(&world, Some(writer))
+    }
+
+    fn step_inner(
+        &mut self,
+        world: &World,
+        writer: Option<&mut WorldWriter>,
+    ) -> (SolverStats, WorldCrushOutcome) {
         if self.awake_count == 0 && !self.waves.has_active() {
-            return SolverStats::default();
+            return (SolverStats::default(), WorldCrushOutcome::default());
         }
         let has_liquid = world.materials().has_liquid();
         if has_liquid && self.waves.has_active() {
             self.advance_wave_packets();
         }
         if self.awake_count == 0 {
-            return SolverStats::default();
+            return (SolverStats::default(), WorldCrushOutcome::default());
         }
         if self.sleep_dirty {
             self.rebuild_active_cache();
             if self.awake_indices.is_empty() {
-                return SolverStats::default();
+                return (SolverStats::default(), WorldCrushOutcome::default());
             }
         }
 
-        // 1. Apply gravity/damping (plus Archimedes buoyancy, anisotropic drag and radial
-        //    wave-packet forcing on liquid worlds) to awake bodies and refresh their cached AABBs.
-        let mut active_bodies = self.awake_indices.len();
-        if has_liquid {
-            for &i in &self.awake_indices {
-                step_body_hydro(
-                    world,
-                    &mut self.bodies[i],
-                    &mut self.hydro[i],
-                    &self.settings,
-                    &mut self.waves,
-                    &mut self.water_impulses,
-                );
-                self.aabbs[i] = self.bodies[i].world_aabb();
-            }
-        } else {
-            for &i in &self.awake_indices {
-                let b = &mut self.bodies[i];
-                apply_gravity_and_damping(b, &self.settings);
-                self.aabbs[i] = b.world_aabb();
-            }
-        }
+        // 1. Decrement fracture cooldowns, apply gravity/damping/hydrodynamics and refresh AABBs.
+        let mut active_bodies = self.apply_forces_and_cooldowns(world, has_liquid);
 
         // 2. Broadphase pairs (`O(A log A + A log S + K)`, ID-ordered; skips sleep-vs-sleep).
         find_pairs_active(
@@ -468,6 +683,23 @@ impl BodyWorld {
             }
         }
 
+        // 4a. Evaluate overloaded body-vs-world impacts for momentum-conserving terrain crushing
+        //     before body self-fracture (ADR-0139).
+        let crush_outcome = if let Some(w) = writer {
+            let mut solved = std::mem::take(&mut self.scratch.next_manifolds);
+            let out = evaluate_world_crushes(self, w, &mut solved);
+            self.scratch.next_manifolds = solved;
+            out
+        } else {
+            WorldCrushOutcome::default()
+        };
+
+        // 4b. Emit ContactEvent telemetry and fracture over-stressed brittle bodies (capped per
+        //     tick; ADR-0137).
+        if let Some(stats) = self.run_post_solve_fracture(world, contacts_solved) {
+            return (stats, crush_outcome);
+        }
+
         // 5. Connected-island sleeping (`O(active)`) and 128-body Debris LRU eviction.
         let active_islands = evaluate_islands_active(
             &mut self.bodies,
@@ -496,15 +728,78 @@ impl BodyWorld {
                 .binary_search_by_key(&m.body_b, |b| b.id)
                 .ok()
                 .is_some_and(|i| !bodies[i].sleeping);
-            a_awake || b_awake
+            m.len > 0 && (a_awake || b_awake)
         });
         std::mem::swap(&mut self.manifolds, &mut self.scratch.next_manifolds);
 
-        SolverStats {
-            active_bodies,
-            active_islands,
-            contacts_solved,
+        (
+            SolverStats {
+                active_bodies,
+                active_islands,
+                contacts_solved,
+            },
+            crush_outcome,
+        )
+    }
+
+    /// Decrements fracture cooldowns, integrates external forces (gravity, damping, liquid
+    /// buoyancy/drag) for awake bodies and refreshes their cached world AABBs.
+    fn apply_forces_and_cooldowns(&mut self, world: &World, has_liquid: bool) -> usize {
+        for &i in &self.awake_indices {
+            if self.fracture_cooldown[i] > 0 {
+                self.fracture_cooldown[i] -= 1;
+            }
         }
+        if has_liquid {
+            for &i in &self.awake_indices {
+                step_body_hydro(
+                    world,
+                    &mut self.bodies[i],
+                    &mut self.hydro[i],
+                    &self.settings,
+                    &mut self.waves,
+                    &mut self.water_impulses,
+                );
+                self.aabbs[i] = self.bodies[i].world_aabb();
+            }
+        } else {
+            for &i in &self.awake_indices {
+                let b = &mut self.bodies[i];
+                apply_gravity_and_damping(b, &self.settings);
+                self.aabbs[i] = b.world_aabb();
+            }
+        }
+        self.awake_indices.len()
+    }
+
+    /// Emits `ContactEvent`s and runs capped impact fracture on solved manifolds; returns
+    /// `Some(SolverStats)` to finish the tick early when at least one body fractured.
+    fn run_post_solve_fracture(
+        &mut self,
+        world: &World,
+        contacts_solved: usize,
+    ) -> Option<SolverStats> {
+        let solved = std::mem::take(&mut self.scratch.next_manifolds);
+        let fractured = evaluate_contacts_and_fracture(self, world, &solved);
+        self.scratch.next_manifolds = solved;
+        if fractured == 0 {
+            return None;
+        }
+        let bodies = &self.bodies;
+        self.scratch.next_manifolds.retain(|m| {
+            let a_ok = m
+                .body_a
+                .is_none_or(|id| bodies.binary_search_by_key(&id, |b| b.id).is_ok());
+            let b_ok = bodies.binary_search_by_key(&m.body_b, |b| b.id).is_ok();
+            a_ok && b_ok
+        });
+        std::mem::swap(&mut self.manifolds, &mut self.scratch.next_manifolds);
+        self.rebuild_active_cache();
+        Some(SolverStats {
+            active_bodies: self.awake_indices.len(),
+            active_islands: usize::from(!self.awake_indices.is_empty()),
+            contacts_solved,
+        })
     }
 
     /// Transitively wakes sleeping stacks hit by awake bodies, applies gravity (and hydrodynamics
@@ -649,11 +944,17 @@ impl BodyWorld {
                 }
             }
         }
+        if self.fracture_cooldown.iter().any(|&c| c > 0) {
+            h.write(&0x4652_4143_5f43_4431_u64.to_le_bytes());
+            for &c in &self.fracture_cooldown {
+                h.write(&[c]);
+            }
+        }
         self.waves.hash_into(&mut h);
         h.finish()
     }
 
-    fn index_of(&self, id: BodyId) -> Option<usize> {
+    pub(crate) fn index_of(&self, id: BodyId) -> Option<usize> {
         self.bodies.binary_search_by_key(&id, |b| b.id).ok()
     }
 
@@ -667,5 +968,28 @@ impl BodyWorld {
                 .ok()
                 .is_some_and(|i| bodies[i].sleeping && bodies[i].kind == BodyKind::Debris)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rubble_bursts_capped_without_draining() {
+        let mut bw = BodyWorld::new(SolverSettings::default());
+        for i in 0..4200u32 {
+            bw.push_rubble_burst(RubbleBurst {
+                pos: Fixed3([0; 3]),
+                base_vel: Fixed3([0; 3]),
+                radius_fixed: 0,
+                full_voxel: false,
+                seed: i,
+                counts: vec![(1, 1)],
+            });
+        }
+        let drained = bw.drain_rubble_bursts();
+        assert_eq!(drained.len(), MAX_RUBBLE_BURSTS);
+        assert!(bw.drain_rubble_bursts().is_empty());
     }
 }

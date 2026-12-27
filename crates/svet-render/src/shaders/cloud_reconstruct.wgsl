@@ -81,18 +81,21 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
     // primary terrain/sky depth so silhouettes never bleed across depth discontinuities.
     let max_q = vec2<i32>(i32(qw) - 1, i32(qh) - 1);
     let block_base = vec2<i32>(gid.xy & vec2<u32>(~1u)) + vec2<i32>(off);
-    let c0 = clamp(block_base, vec2<i32>(0), max_q);
     var n_min = vec4<f32>(1e9);
     var n_max = vec4<f32>(-1e9);
-    var fallback_c = textureLoad(march_color_in, c0, 0);
-    var fallback_d = textureLoad(march_depth_in, c0, 0).x;
+    var fallback_c = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    var fallback_d = 0.0;
     var w_sum = 0.0;
     var c_sum = vec4<f32>(0.0);
     var d_sum = 0.0;
 
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-            let nb = clamp(block_base + vec2<i32>(dx * 2, dy * 2), vec2<i32>(0), max_q);
+            let raw_nb = block_base + vec2<i32>(dx * 2, dy * 2);
+            if (any(raw_nb < vec2<i32>(0)) || any(raw_nb > max_q)) {
+                continue;
+            }
+            let nb = raw_nb;
             let nb_t = cloud_quarter_hit_range_m(hit_pos_in, nb, vox_m).y;
             let dw = cloud_bilateral_depth_w(t_cur, nb_t);
             if (dw < 0.05) {

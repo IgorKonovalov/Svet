@@ -46,5 +46,7 @@ mod shapes;
 mod stamp;
 #[path = "cpu/stream.rs"]
 mod stream;
+#[path = "cpu/stress.rs"]
+mod stress;
 #[path = "cpu/walkable.rs"]
 mod walkable;

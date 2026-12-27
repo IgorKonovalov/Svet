@@ -4,40 +4,48 @@
 
 use crate::Rows;
 use crate::buttresses::{PINNACLE_TOP_Z, flying_buttresses_at};
+use crate::carpentry::{ATTIC_X_START, WALL_PLATE_Z, carpentry_at};
 use crate::chapels::{chevet_chapel_at, straight_chapel_at};
 use crate::facade::{
     STAIR_X_HI, STAIR_X_LO, STAIR_Y_HI, STAIR_Y_LO, north_tower_stair_at, transept_rose_facade_at,
     west_facade_upper_at,
 };
+use crate::fleche::{FLECHE_MAX_HALF_EXTENT, fleche_at};
 use crate::piers::{apse_piers_and_ambulatory_at, straight_piers_and_aisles_at};
 use crate::plan::{
     APSE_CX, APSE_CY, ARCADE_SPRING_Z, CATHEDRAL_MAX, CATHEDRAL_MIN, CENTRAL_PORTAL_Y,
     CHAPEL_CLEAR_A_HI, CHAPEL_WALL_A_HI, CHOIR_END_X, CHOIR_START_X, CROSSING_END_X,
-    CROSSING_START_X, GROUND_STORY_TOP_Z, INNER_AISLE_A_HI, INTER_ARCADE_A_HI, MAIN_ARCADE_A_HI,
-    MAIN_ARCADE_A_LO, NAVE_END_X, NAVE_START_X, NORTH_PORTAL_Y, NORTH_TOWER_Y_HI, NORTH_TOWER_Y_LO,
-    OUTER_AISLE_A_HI, OUTER_WALL_A_HI, PIER_XS, SOUTH_PORTAL_Y, SOUTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO,
-    TOWER_TOP_Z, TRANSEPT_INNER_Y, TRANSEPT_OUTER_Y, WEST_INNER_X, WEST_MASSIF_END_X, WEST_OUTER_X,
-    apse_two_r, two_dy,
+    CROSSING_MID_X, CROSSING_START_X, FLECHE_TOP_Z, GROUND_STORY_TOP_Z, INNER_AISLE_A_HI,
+    INTER_ARCADE_A_HI, MAIN_ARCADE_A_HI, MAIN_ARCADE_A_LO, NAVE_END_X, NAVE_START_X,
+    NORTH_PORTAL_Y, NORTH_TOWER_Y_HI, NORTH_TOWER_Y_LO, OUTER_AISLE_A_HI, OUTER_WALL_A_HI, PIER_XS,
+    SOUTH_PORTAL_Y, SOUTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO, TOWER_TOP_Z, TRANSEPT_INNER_Y,
+    TRANSEPT_OUTER_Y, WEST_INNER_X, WEST_MASSIF_END_X, WEST_OUTER_X, apse_two_r, two_dy,
 };
+use crate::roof::{ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W, TRANSEPT_PARAPET_HALF_W, roof_at};
 use crate::vaults::{HIGH_EXTRADO_TOP_Z, TRIBUNE_ROOF_TOP_Z, upper_vessel_and_vaults_at};
 use svet_world::{AIR, MaterialId};
 
-/// Exact `8`-voxel (`1`-brick) vertical band mask (`192 * 8 = 1,536` voxels = `76.8 m`,
-/// covering `z = 0..1,536` across the `69 m` West Towers at single-brick vertical resolution).
+/// Exact `8`-voxel (`1`-brick) vertical band mask (`256 * 8 = 2,048` voxels = `102.4 m`,
+/// covering `z = 0..2,048` across the `69 m` West Towers and `96 m` crossing *fleche* at
+/// single-brick vertical resolution).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ZBandMask(pub [u64; 3]);
+pub struct ZBandMask(pub [u64; 4]);
 
 impl ZBandMask {
-    pub const EMPTY: Self = Self([0; 3]);
+    pub const EMPTY: Self = Self([0; 4]);
 
     #[inline]
     pub const fn is_empty(self) -> bool {
-        (self.0[0] | self.0[1] | self.0[2]) == 0
+        (self.0[0] | self.0[1] | self.0[2] | self.0[3]) == 0
     }
 
     #[inline]
     pub const fn intersects(self, other: Self) -> bool {
-        ((self.0[0] & other.0[0]) | (self.0[1] & other.0[1]) | (self.0[2] & other.0[2])) != 0
+        ((self.0[0] & other.0[0])
+            | (self.0[1] & other.0[1])
+            | (self.0[2] & other.0[2])
+            | (self.0[3] & other.0[3]))
+            != 0
     }
 
     #[inline]
@@ -46,6 +54,7 @@ impl ZBandMask {
             self.0[0] | other.0[0],
             self.0[1] | other.0[1],
             self.0[2] | other.0[2],
+            self.0[3] | other.0[3],
         ])
     }
 }
@@ -59,13 +68,13 @@ pub const fn band_mask(z_lo: i32, z_hi: i32) -> ZBandMask {
     }
     let b0 = (if z_lo < 0 { 0 } else { z_lo } / 8) as u32;
     let b1 = (z_hi / 8) as u32;
-    if b0 >= 192 {
+    if b0 >= 256 {
         return ZBandMask::EMPTY;
     }
-    let hi = if b1 >= 191 { 191 } else { b1 };
-    let mut words = [0u64; 3];
+    let hi = if b1 >= 255 { 255 } else { b1 };
+    let mut words = [0u64; 4];
     let mut w = 0u32;
-    while w < 3 {
+    while w < 4 {
         let w_lo = w * 64;
         let w_hi = w_lo + 63;
         if hi >= w_lo && b0 <= w_hi {
@@ -286,7 +295,7 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
         || x > CATHEDRAL_MAX[0] + pad
         || y < CATHEDRAL_MIN[1] - pad
         || y > CATHEDRAL_MAX[1] + pad
-        || z > TOWER_TOP_Z + pad
+        || z > FLECHE_TOP_Z + pad
     {
         return None;
     }
@@ -328,7 +337,8 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
     }
 
     // Upper stories (`z >= 236`): West Facade & `69 m` Towers, Transept Roses, Vaulted Tribunes,
-    // Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, and Two-Tier `15 m` Flying Buttresses.
+    // Clerestory Bar Tracery, `33 m` Sexpartite Rib Vaults, La Foret Oak Carpentry, and Two-Tier
+    // `15 m` Flying Buttresses.
     if let Some(m) = west_facade_upper_at(x, y, z, pad, rows) {
         return Some(m);
     }
@@ -336,6 +346,15 @@ pub fn cathedral_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Mat
         return Some(m);
     }
     if let Some(m) = upper_vessel_and_vaults_at(x, y, tdy, tr, z, pad, rows) {
+        return Some(m);
+    }
+    if let Some(m) = fleche_at(x, y, z, pad, rows) {
+        return Some(m);
+    }
+    if let Some(m) = roof_at(x, y, tdy, tr, z, pad, rows) {
+        return Some(m);
+    }
+    if let Some(m) = carpentry_at(x, y, tdy, tr, z, pad, rows) {
         return Some(m);
     }
     flying_buttresses_at(x, y, tdy, tr, z, pad, rows)
@@ -365,6 +384,9 @@ fn straight_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
 
     if a_min < MAIN_ARCADE_A_LO + 24 {
         mask = mask.or(high_vault_band);
+    }
+    if x1 >= ATTIC_X_START - 8 - pad && a_min <= ROOF_PARAPET_HALF_W * 2 + p2 + 8 {
+        mask = mask.or(band_mask(WALL_PLATE_Z - 4 - pad, ROOF_CREST_TOP_Z + pad));
     }
 
     let near_pier = PIER_XS
@@ -512,6 +534,9 @@ fn apse_z_bands(x0: i32, x1: i32, y0: i32, y1: i32, pad: i32) -> ZBandMask {
     if r_min < MAIN_ARCADE_A_LO + 16 {
         mask = mask.or(high_vault_band);
     }
+    if r_min <= ROOF_PARAPET_HALF_W * 2 + p2 + 8 {
+        mask = mask.or(band_mask(WALL_PLATE_Z - 4 - pad, ROOF_CREST_TOP_Z + pad));
+    }
     if r_max >= MAIN_ARCADE_A_LO - p2 && r_min < MAIN_ARCADE_A_HI + p2 {
         mask = mask.or(full_ground).or(clerestory_band);
     }
@@ -580,6 +605,18 @@ pub fn cathedral_z_bands_for_xy_box(
         let max_ay = y0.abs().max(y1.abs());
         if min_ay < TRANSEPT_INNER_Y + pad {
             mask = mask.or(high_vault_band);
+        }
+        if x1 >= CROSSING_MID_X - TRANSEPT_PARAPET_HALF_W - pad
+            && x0 <= CROSSING_MID_X + TRANSEPT_PARAPET_HALF_W + pad
+            && min_ay < TRANSEPT_INNER_Y + 18 + pad
+        {
+            mask = mask.or(band_mask(WALL_PLATE_Z - 4 - pad, ROOF_CREST_TOP_Z + pad));
+        }
+        if x1 >= CROSSING_MID_X - FLECHE_MAX_HALF_EXTENT - pad
+            && x0 <= CROSSING_MID_X + FLECHE_MAX_HALF_EXTENT + pad
+            && min_ay <= FLECHE_MAX_HALF_EXTENT + pad
+        {
+            mask = mask.or(band_mask(WALL_PLATE_Z - pad, FLECHE_TOP_Z + pad));
         }
         let on_transept_flank = x0 < CROSSING_START_X + pad || x1 >= CROSSING_END_X - pad;
         if on_transept_flank

@@ -285,31 +285,38 @@ impl Prefab {
                         bricks.push(uniform_word(m, w));
                         continue;
                     }
-                    fb.voxels = [AIR; BRICK_CELLS];
                     fb.mask = [0; 8];
-                    let mut first = None;
-                    let mut same = true;
+                    let brick_cells =
+                        (hi[0] - lo[0] + 1) * (hi[1] - lo[1] + 1) * (hi[2] - lo[2] + 1);
+                    let mut written_count = 0u32;
+                    let mut first_m = AIR;
+                    let mut same_m = true;
                     for z in lo[2]..=hi[2] {
+                        let lz = (z - lo[2]) as usize;
+                        let z_base = lz * 64;
+                        let mut z_mask = 0u64;
                         for y in lo[1]..=hi[1] {
+                            let y_off = ((y - lo[1]) * e) as usize;
                             for x in lo[0]..=hi[0] {
-                                let c = cell([x, y, z]);
-                                let v = (c.unwrap_or(AIR), c.is_some());
-                                match first {
-                                    None => first = Some(v),
-                                    Some(f) if f != v => same = false,
-                                    Some(_) => {}
-                                }
-                                if let Some(m) = c {
-                                    let i = cell_index([x - lo[0], y - lo[1], z - lo[2]]);
-                                    fb.voxels[i] = m;
-                                    fb.mask[i / 64] |= 1 << (i % 64);
+                                if let Some(m) = cell([x, y, z]) {
+                                    if written_count == 0 {
+                                        first_m = m;
+                                    } else if m != first_m {
+                                        same_m = false;
+                                    }
+                                    written_count += 1;
+                                    let bit = y_off + (x - lo[0]) as usize;
+                                    fb.voxels[z_base + bit] = m;
+                                    z_mask |= 1u64 << bit;
                                 }
                             }
                         }
+                        fb.mask[lz] = z_mask;
                     }
-                    if same {
-                        let (m, w) = first.expect("a brick of the grid holds a voxel");
-                        bricks.push(uniform_word(m, w));
+                    if written_count == 0 {
+                        bricks.push(uniform_word(AIR, false));
+                    } else if written_count == brick_cells && same_m {
+                        bricks.push(uniform_word(first_m, true));
                     } else {
                         let off = encode_full_brick(&fb, &mut full_words);
                         bricks.push(FULL | off);
@@ -582,16 +589,9 @@ impl Prefab {
                             }
                         }
                         BrickRef::Full(fb) => {
-                            for lz in 0..(z1 - z0) as usize {
-                                let mut bits = fb.mask_word(lz);
-                                while bits != 0 {
-                                    let bit = bits.trailing_zeros() as usize;
-                                    bits &= bits - 1;
-                                    let lx = (bit & 7) as u32;
-                                    let ly = (bit >> 3) as u32;
-                                    f([x0 + lx, y0 + ly, z0 + lz as u32], fb.material_at(lz, bit));
-                                }
-                            }
+                            fb.for_each_written((z1 - z0) as usize, |lx, ly, lz, mat| {
+                                f([x0 + lx, y0 + ly, z0 + lz], mat);
+                            });
                         }
                     }
                 }
@@ -631,53 +631,6 @@ impl Prefab {
         n
     }
 
-    /// Visits every voxel in the dense order `x + sx (y + sy z)`: a whole line along x at once
-    /// when every brick it crosses is uniform with one value ([`Line::Same`]), else a row of up
-    /// to eight voxels at a time ([`Line::Cells`]).
-    fn rows(&self, mut f: impl FnMut(Line<'_>)) {
-        let e = PREFAB_BRICK_EDGE;
-        let g = self.grid.map(|v| v as usize);
-        // Per brick row (by, bz), the one value of every brick along x, when they share one.
-        let mut same = Vec::with_capacity(g[1] * g[2]);
-        for bz in 0..self.grid[2] {
-            for by in 0..self.grid[1] {
-                let mut v = None;
-                for bx in 0..self.grid[0] {
-                    match self.brick([bx, by, bz]) {
-                        BrickRef::Uniform(m, w) if v.is_none_or(|s| s == (m, w)) => {
-                            v = Some((m, w));
-                        }
-                        _ => {
-                            v = None;
-                            break;
-                        }
-                    }
-                }
-                same.push(v);
-            }
-        }
-        let mut row = [AIR; 8];
-        for z in 0..self.size[2] {
-            for y in 0..self.size[1] {
-                if let Some((m, w)) = same[(y / e) as usize + g[1] * (z / e) as usize] {
-                    f(Line::Same(m, w, self.size[0]));
-                    continue;
-                }
-                for bx in 0..self.grid[0] {
-                    let len = ((bx * e + e).min(self.size[0]) - bx * e) as usize;
-                    let bits = match self.brick([bx, y / e, z / e]) {
-                        BrickRef::Uniform(m, w) => {
-                            row[..len].fill(m);
-                            if w { ((1u16 << len) - 1) as u8 } else { 0 }
-                        }
-                        BrickRef::Full(fb) => fb.row(y % e, z % e, len, &mut row),
-                    };
-                    f(Line::Cells(&row[..len], bits));
-                }
-            }
-        }
-    }
-
     /// FNV-1a 64 over the dense form: the size (three little-endian `u32`), the voxels
     /// (little-endian `u16`, x fastest, [`AIR`] where the mask is clear) and the mask words
     /// (little-endian `u64`, bit `i % 64` of word `i / 64` for voxel `i`, bits past the last
@@ -688,32 +641,83 @@ impl Prefab {
             for s in self.size {
                 h.write(&s.to_le_bytes());
             }
-            let mut buf = [0u8; 16];
-            // A run of air voxels is a run of zero bytes, each of which only multiplies the
-            // state by the prime: the run is one multiplication by the prime's power.
+            let e = PREFAB_BRICK_EDGE;
+            let g = self.grid.map(|v| v as usize);
+            let same_len = g[1] * g[2];
+            let mut same_stack = [None; 64];
+            let mut same_heap = Vec::new();
+            let same: &mut [Option<(MaterialId, bool)>] = if same_len <= same_stack.len() {
+                &mut same_stack[..same_len]
+            } else {
+                same_heap.resize(same_len, None);
+                &mut same_heap
+            };
+            for bz in 0..self.grid[2] {
+                for by in 0..self.grid[1] {
+                    let mut v = None;
+                    for bx in 0..self.grid[0] {
+                        match self.brick([bx, by, bz]) {
+                            BrickRef::Uniform(m, w) if v.is_none_or(|s| s == (m, w)) => {
+                                v = Some((m, w));
+                            }
+                            _ => {
+                                v = None;
+                                break;
+                            }
+                        }
+                    }
+                    same[by as usize + g[1] * bz as usize] = v;
+                }
+            }
+
+            // Pass 1: voxel materials (x fastest, AIR where unwritten).
             let mut zeros = 0u64;
-            self.rows(|line| match line {
-                Line::Same(AIR, _, n) => zeros += 2 * u64::from(n),
-                Line::Same(m, _, n) => {
-                    fnv_zeros(&mut h, std::mem::take(&mut zeros));
-                    for _ in 0..n {
-                        h.write(&m.to_le_bytes());
+            for z in 0..self.size[2] {
+                let bz = z / e;
+                let lz = (z % e) as usize;
+                for y in 0..self.size[1] {
+                    let by = y / e;
+                    let ly = y % e;
+                    if let Some((m, _)) = same[by as usize + g[1] * bz as usize] {
+                        if m == AIR {
+                            zeros += 2 * u64::from(self.size[0]);
+                        } else {
+                            fnv_zeros(&mut h, std::mem::take(&mut zeros));
+                            let b = m.to_le_bytes();
+                            for _ in 0..self.size[0] {
+                                h.write(&b);
+                            }
+                        }
+                        continue;
+                    }
+                    for bx in 0..self.grid[0] {
+                        let len = ((bx * e + e).min(self.size[0]) - bx * e) as usize;
+                        match self.brick([bx, by, bz]) {
+                            BrickRef::Uniform(AIR, _) | BrickRef::Uniform(_, false) => {
+                                zeros += 2 * len as u64;
+                            }
+                            BrickRef::Uniform(m, true) => {
+                                fnv_zeros(&mut h, std::mem::take(&mut zeros));
+                                let b = m.to_le_bytes();
+                                for _ in 0..len {
+                                    h.write(&b);
+                                }
+                            }
+                            BrickRef::Full(fb) => {
+                                fb.hash_row_fnv(ly, lz, len, &mut h.0, &mut zeros, |st, n| {
+                                    let mut tmp = Fnv1a(*st);
+                                    fnv_zeros(&mut tmp, n);
+                                    *st = tmp.0;
+                                });
+                            }
+                        }
                     }
                 }
-                Line::Cells(row, _) if row.iter().all(|&v| v == AIR) => {
-                    zeros += 2 * row.len() as u64;
-                }
-                Line::Cells(row, _) => {
-                    fnv_zeros(&mut h, std::mem::take(&mut zeros));
-                    for (k, v) in row.iter().enumerate() {
-                        buf[2 * k..2 * k + 2].copy_from_slice(&v.to_le_bytes());
-                    }
-                    h.write(&buf[..2 * row.len()]);
-                }
-            });
+            }
             fnv_zeros(&mut h, zeros);
+
+            // Pass 2: write-mask bit stream (reads only brick mask words, never decodes voxels).
             let (mut word, mut filled) = (0u64, 0u32);
-            // Appends the `len` (at most 64) low bits of `bits`, writing each full word.
             let mut push = |h: &mut Fnv1a, bits: u64, len: u32| {
                 word |= bits << filled;
                 if filled + len >= 64 {
@@ -725,17 +729,36 @@ impl Prefab {
                     filled += len;
                 }
             };
-            self.rows(|line| match line {
-                Line::Same(_, w, mut n) => {
-                    while n > 0 {
-                        let len = n.min(64);
-                        let bits = if w { u64::MAX >> (64 - len) } else { 0 };
+            for z in 0..self.size[2] {
+                let bz = z / e;
+                let lz = (z % e) as usize;
+                for y in 0..self.size[1] {
+                    let by = y / e;
+                    let yshift = ((y % e) * e) as usize;
+                    if let Some((_, w)) = same[by as usize + g[1] * bz as usize] {
+                        let mut n = self.size[0];
+                        while n > 0 {
+                            let len = n.min(64);
+                            let bits = if w { u64::MAX >> (64 - len) } else { 0 };
+                            push(&mut h, bits, len);
+                            n -= len;
+                        }
+                        continue;
+                    }
+                    for bx in 0..self.grid[0] {
+                        let len = (bx * e + e).min(self.size[0]) - bx * e;
+                        let mask_lim = ((1u16 << len) - 1) as u64;
+                        let bits = match self.brick([bx, by, bz]) {
+                            BrickRef::Uniform(_, true) => mask_lim,
+                            BrickRef::Uniform(_, false) => 0,
+                            BrickRef::Full(fb) => {
+                                ((fb.mask_word(lz) >> yshift) as u8 as u64) & mask_lim
+                            }
+                        };
                         push(&mut h, bits, len);
-                        n -= len;
                     }
                 }
-                Line::Cells(row, bits) => push(&mut h, u64::from(bits), row.len() as u32),
-            });
+            }
             if filled > 0 {
                 h.write(&word.to_le_bytes());
             }
@@ -1049,13 +1072,6 @@ impl Turned {
     pub fn materialize(&self) -> Prefab {
         self.prefab.rotated(self.rot)
     }
-}
-
-/// One step of [`Prefab::rows`]: a whole line of one material and write bit and its length,
-/// or up to eight voxels of a brick row and their write bits.
-enum Line<'a> {
-    Same(MaterialId, bool, u32),
-    Cells(&'a [MaterialId], u8),
 }
 
 /// FNV-1a 64 over `n` zero bytes: XOR with zero leaves the state, so it is the state times

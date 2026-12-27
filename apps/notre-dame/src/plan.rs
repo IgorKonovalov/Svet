@@ -118,10 +118,13 @@ pub const VAULT_CROWN_Z: i32 = 660;
 pub const CHIMERA_GALLERY_Z: i32 = 920;
 /// Crown of the twin `69.0 m` West Towers (`1,380` voxels).
 pub const TOWER_TOP_Z: i32 = 1380;
+/// Apex of Viollet-le-Duc's 1859 crossing *fleche* gilded rooster (`96.0 m`).
+pub const FLECHE_TOP_Z: i32 = 1920;
 
-/// Conservative 3D bounding box `[min, max]` (inclusive) enclosing all cathedral masonry.
+/// Conservative 3D bounding box `[min, max]` (inclusive) enclosing all cathedral masonry,
+/// pitched lead roof and `96 m` crossing *fleche*.
 pub const CATHEDRAL_MIN: [i32; 3] = [-32, -576, -24];
-pub const CATHEDRAL_MAX: [i32; 3] = [2672, 592, 1400];
+pub const CATHEDRAL_MAX: [i32; 3] = [2672, 592, 1940];
 
 /// Architectural zone of a longitudinal bay in [`BAYS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

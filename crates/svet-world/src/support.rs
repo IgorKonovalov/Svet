@@ -42,11 +42,11 @@ pub struct SupportSettings {
 
 impl SupportSettings {
     /// [`SupportSettings::default`] as a constant: a cell is load-bearing at 64 solid voxels
-    /// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
+    /// (an eighth of its brick), a flood gives up past 8 192 cells, and the cells on the world
     /// extent's faces are anchors.
     pub const DEFAULT: Self = Self {
         solid_min: 64,
-        max_region: 4096,
+        max_region: 8192,
         boundary_anchors: true,
     };
 }
@@ -124,7 +124,7 @@ pub(crate) type CellMap<V> = HashMap<CellKey, V, BuildHasherDefault<CellHasher>>
 /// The neighbours of `c` in flood order: -x, +x, -y, +y, -z, +z. One past the `i32` range
 /// does not exist and is left out: the changed cells are the caller's (a hosted logic's
 /// among them), so `c` may lie on the edge of the range.
-fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
+pub(crate) fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
     (0..6).filter_map(move |i| {
         let mut n = c.0;
         let k = i / 2;
@@ -139,7 +139,7 @@ fn neighbors(c: CellCoord) -> impl Iterator<Item = CellCoord> {
 
 /// A cell as the flood sees it.
 #[derive(Clone, Copy)]
-enum Seen {
+pub(crate) enum Seen {
     /// In a chunk the grid or the world lacks, inside the extent or in an unbounded world: an
     /// anchor.
     Unknown,
@@ -156,7 +156,7 @@ static OUTSIDE: [CoarseCell; CHUNK_BRICKS] = [CoarseCell {
 /// and the world hold it, `OUTSIDE` for a chunk outside a non-empty extent, `None` (unknown)
 /// otherwise. When `has_liquid` is set, cells with enough solid voxels are filtered against
 /// the brick so `LIQUID` voxels never count as load-bearing or anchor material.
-struct Cells<'g> {
+pub(crate) struct Cells<'g> {
     grid: &'g CoarseGrid,
     world: &'g World,
     chunks: HashMap<ChunkCoord, Option<&'g [CoarseCell; CHUNK_BRICKS]>>,
@@ -165,7 +165,7 @@ struct Cells<'g> {
 }
 
 impl<'g> Cells<'g> {
-    fn new(world: &'g World, grid: &'g CoarseGrid) -> Self {
+    pub(crate) fn new(world: &'g World, grid: &'g CoarseGrid) -> Self {
         Self {
             grid,
             world,
@@ -175,7 +175,7 @@ impl<'g> Cells<'g> {
         }
     }
 
-    fn get(
+    pub(crate) fn get(
         &mut self,
         c: CellCoord,
         solid_min: u16,
@@ -251,7 +251,7 @@ fn non_liquid_cell(brick: &Brick, mats: &MaterialTable) -> CoarseCell {
 
 /// The anchor rules that need the cell itself: an indestructible dominant material, the
 /// extent's faces, the caller's list (sorted, for a binary search).
-struct AnchorRules<'a> {
+pub(crate) struct AnchorRules<'a> {
     materials: &'a MaterialTable,
     /// Inclusive cell bounds of the extent when its faces anchor.
     faces: Option<([i64; 3], [i64; 3])>,
@@ -259,7 +259,7 @@ struct AnchorRules<'a> {
 }
 
 impl<'a> AnchorRules<'a> {
-    fn new(
+    pub(crate) fn new(
         world: &World,
         materials: &'a MaterialTable,
         params: &SupportSettings,
@@ -283,7 +283,7 @@ impl<'a> AnchorRules<'a> {
         }
     }
 
-    fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
+    pub(crate) fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
         self.materials.is_indestructible(cell.dominant)
             || self.faces.is_some_and(|(lo, hi)| {
                 (0..3).any(|k| i64::from(c.0[k]) == lo[k] || i64::from(c.0[k]) == hi[k])
@@ -433,11 +433,13 @@ fn find_unsupported_with_stats_and_partial(
 /// Minimum solid voxel count for a voxel-level disconnected component (`2 x 2 x 2` = `20 cm`
 /// pebble at 10 cm voxels) so stray single-voxel surface specks do not spawn rigid bodies.
 const MIN_DETACH_VOXELS: u32 = 8;
-/// Maximum solid voxels in one voxel-level disconnected component (`4 m` cube of solid rock).
-const MAX_DETACH_VOXELS: u32 = 65_536;
-/// Maximum inclusive voxel span per axis of one voxel-level disconnected component (`12.8 m`),
-/// staying within rigid-body bounding-box limits.
-const MAX_DETACH_AXIS: i64 = 128;
+/// Maximum solid voxels in one voxel-level disconnected component (`2048` full `8^3` bricks,
+/// covering `60 m` giant trees and tall Gothic spires).
+const MAX_DETACH_VOXELS: u32 = 1_048_576;
+/// Maximum inclusive voxel span per axis of one voxel-level disconnected component (`102.4 m`,
+/// matching `WorldLimits::edit_axis_max = 1024`) so hand-severed giant trees and Gothic spires
+/// detach whole across split bricks.
+const MAX_DETACH_AXIS: i64 = 1024;
 
 const FACE_X0: u64 = 0x0101_0101_0101_0101;
 const FACE_X7: u64 = 0x8080_8080_8080_8080;
@@ -703,10 +705,12 @@ impl<'a> VoxelMasks<'a> {
 }
 
 impl SupportSettings {
-    /// Runs [`find_unsupported_with_stats`] first, and when coarse brick connectivity reports no
-    /// regions while touching at least one partial brick (`0 < solid < 512`), falls back to
-    /// [`SupportSettings::find_disconnected_voxels_with_stats`] to detect voxel-level severing
-    /// across split bricks, non-touching adjacent brick faces and small floating pieces.
+    /// Runs [`find_unsupported_with_stats`] first, sweeping attached `< solid_min` non-empty
+    /// fringe bricks lacking a supported path into each coarse region (ADR-0139). When coarse
+    /// brick connectivity reports no regions while touching at least one partial brick
+    /// (`0 < solid < 512`), falls back to [`SupportSettings::find_disconnected_voxels_with_stats`]
+    /// to detect voxel-level severing across split bricks, non-touching adjacent brick faces and
+    /// small floating pieces.
     pub fn find_unsupported_or_disconnected_with_stats(
         &self,
         world: &World,
@@ -714,14 +718,32 @@ impl SupportSettings {
         anchors: &Anchors<'_>,
         changed: &[CellCoord],
     ) -> (Vec<Region>, u64) {
-        let (regions, coarse_steps, saw_partial) =
+        let (mut regions, coarse_steps, saw_partial) =
             find_unsupported_with_stats_and_partial(world, grid, self, anchors, changed);
-        if !regions.is_empty() || !saw_partial {
+        if !regions.is_empty() {
+            let fringe_steps =
+                crate::stress::sweep_fringe_into_regions(world, grid, self, anchors, &mut regions);
+            return (regions, coarse_steps.saturating_add(fringe_steps));
+        }
+        if !saw_partial {
             return (regions, coarse_steps);
         }
-        let (voxel_regions, voxel_steps) =
+        let (mut voxel_regions, voxel_steps) =
             self.find_disconnected_voxels_with_stats(world, grid, anchors, changed);
-        (voxel_regions, coarse_steps.saturating_add(voxel_steps))
+        let fringe_steps = crate::stress::sweep_isolated_fringe_regions(
+            world,
+            grid,
+            self,
+            anchors,
+            changed,
+            &mut voxel_regions,
+        );
+        (
+            voxel_regions,
+            coarse_steps
+                .saturating_add(voxel_steps)
+                .saturating_add(fringe_steps),
+        )
     }
 
     /// Finds 6-disconnected floating solid voxel components in `changed` and their 6-neighbours
@@ -729,7 +751,7 @@ impl SupportSettings {
     ///
     /// Returns `(regions, steps)` in deterministic ascending seed order. Each returned [`Region`]
     /// holds the cells covering one disconnected component (`>= min(solid_min, 8).max(1)` solid
-    /// voxels, capped at `max_region` cells, `65_536` voxels and `128`-voxel axis span), its exact
+    /// voxels, capped at `max_region` cells, `1_048_576` voxels and `1024`-voxel axis span), its exact
     /// per-material voxel counts (excluding anchored voxels in split bricks and `LIQUID` voxels),
     /// and its tight inclusive voxel bounds.
     pub fn find_disconnected_voxels_with_stats(
@@ -1001,7 +1023,7 @@ fn measure_masked(
 /// Per-material solid voxel counts (ascending by material) and the inclusive bounds of the
 /// solid voxels of the bricks of `cells` (ascending); the cells' own bounds when no voxel is
 /// solid. Bricks in chunks that are not resident count as air; `LIQUID` voxels are ignored.
-fn measure(
+pub(crate) fn measure(
     map: &ChunkMap,
     mats: &MaterialTable,
     cells: &[CellCoord],

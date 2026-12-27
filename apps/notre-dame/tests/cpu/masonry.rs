@@ -381,8 +381,8 @@ fn sexpartite_33m_vaults_are_unbroken_with_zero_sky_leaks_and_shots_stand_in_air
     }
     assert!(columns_checked > 5000);
 
-    // 3. All `7` named viewpoints in `SHOT_NAMES` resolve and place the camera eye in open `AIR`.
-    assert_eq!(SHOT_NAMES.len(), 7);
+    // 3. All named viewpoints in `SHOT_NAMES` resolve and place the camera eye in open `AIR`.
+    assert!(SHOT_NAMES.len() >= 7);
     for name in SHOT_NAMES {
         let s = shot(name).unwrap_or_else(|| panic!("missing shot {name}"));
         assert_eq!(
