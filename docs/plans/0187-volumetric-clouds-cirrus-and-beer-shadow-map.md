@@ -158,7 +158,7 @@ pub struct Clouds {
 
 - **Public API changed:** `svet_render::{Clouds, CloudQuality}`, `Frame::set_clouds`, `RenderSettings::clouds`
 - **Budget readings:** RTX 3080 Laptop 1080p `ruins lake 09:30` (2-pair ABBA, `perf-lock exclusive`, loaded: indicative): `Floor` clouds **`0.339 ms <= 1.10 ms`** (`gpu frame` **`10.157–10.234 ms <= 16.6 ms`**), `Rich` clouds **`0.371–0.372 ms`** (`gpu frame` **`12.393–12.397 ms <= 16.6 ms`**); lazy cloud VRAM **`+0 B`** `Off`, **`+17.83 MiB`** (`+18,694,984 B`) active `Floor`/`Rich` (`docs/nfr.md` §2/§3)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `49ae2a1d8` (`7/7` sole gate + `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none (Phase 4 completed `2026-12-27`)
 
 ## Followups
