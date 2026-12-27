@@ -117,6 +117,10 @@ pub(crate) trait MenuHost {
     fn specimen_reset(&mut self, out: &mut Vec<String>) {
         out.push(err(1, "specimen not supported"));
     }
+    /// Switches studio layout (`single`, `lifecycle`, `gallery`).
+    fn specimen_view(&mut self, _mode: &str, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
 }
 
 /// Encodes all 9 belt slots as game-agnostic `slot` protocol rows (Plan 0198 Phase 4).
@@ -475,6 +479,10 @@ macro_rules! impl_menu_host_as_inspect_host {
             fn specimen_reset(&mut self, out: &mut Vec<String>) {
                 $crate::inspect::session::MenuHost::specimen_reset(self, out);
             }
+
+            fn specimen_view(&mut self, mode: &str, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::specimen_view(self, mode, out);
+            }
         }
     };
 }
@@ -678,6 +686,24 @@ impl MenuHost for Sink {
                 self.specimen_stage.write_knobs_and_stats(out);
             }
             Err(why) => out.push(err(2, why)),
+        }
+    }
+
+    fn specimen_view(&mut self, mode: &str, out: &mut Vec<String>) {
+        let Some(view) = flora::StudioView::from_name(mode) else {
+            out.push(err(
+                3,
+                format!("unknown specimen view \"{mode}\"; use single, lifecycle or gallery"),
+            ));
+            return;
+        };
+        let pal = flora::FloraPalette::test_palette();
+        match self.specimen_stage.view_dry(view, &pal) {
+            Ok(()) => {
+                out.push(format!("ok\tspecimen\tlayout\t{}", view.name()));
+                self.specimen_stage.write_knobs_and_stats(out);
+            }
+            Err(why) => out.push(err(3, why)),
         }
     }
 }

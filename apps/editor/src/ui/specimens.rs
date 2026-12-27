@@ -1,8 +1,9 @@
-//! Protocol-driven `Specimens` dock tab for `svet-editor` (ADR-0141, Plan 0199 Phase 2).
+//! Protocol-driven `Specimens` dock tab for `svet-editor` (ADR-0141, Plan 0199 Phases 2 & 5).
 //!
-//! Populates its searchable catalog, dynamic category filters, typed parameter sliders/enums
-//! and live stats exclusively from `specimen`, `knob` and `stat` protocol replies (`0` hardcoded
-//! species, category or knob literals, ADR-0115 part 4).
+//! Populates its specimen dropdown, searchable catalog, dynamic category filters, view-mode
+//! switcher (`single | lifecycle | gallery`), typed lifecycle/parameter controls and live stats
+//! exclusively from `specimen`, `knob` and `stat` protocol replies (`0` hardcoded species,
+//! category or knob literals, ADR-0115 part 4).
 
 use crate::line::{KnobKind, KnobRow, Line, SpecimenRow, StatRow};
 
@@ -13,13 +14,22 @@ enum Reading {
     State,
 }
 
+/// Wire studio view modes supported by `specimen\tview\t<mode>`.
+const STUDIO_VIEWS: [(&str, &str); 3] = [
+    ("single", "Single Stage"),
+    ("lifecycle", "Lifecycle Row (All 7)"),
+    ("gallery", "All Specimens Showcase"),
+];
+
 /// Cached state of the protocol-driven `Specimens` dock tab.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct SpecimensState {
     /// Registered catalog presets from `specimen\tlist`.
     pub catalog: Vec<SpecimenRow>,
     /// Currently loaded preset id (if any).
     pub active_id: Option<String>,
+    /// Active studio view mode (`"single"`, `"lifecycle"`, or `"gallery"`).
+    pub view: String,
     /// Typed parameter knobs for the active specimen.
     pub knobs: Vec<KnobRow>,
     /// Measured stats (`voxels`, `bricks`, `bytes`, `build_us`, ...) for the active specimen.
@@ -30,11 +40,36 @@ pub struct SpecimensState {
     pub category: Option<String>,
     /// Whether the tab has already requested an initial `specimen\tlist`.
     requested_list: bool,
+    /// Whether the tab has auto-loaded the first catalog entry on initial population.
+    auto_loaded: bool,
     reading: Option<Reading>,
     pending_catalog: Vec<SpecimenRow>,
     pending_knobs: Vec<KnobRow>,
     pending_stats: Vec<StatRow>,
     pending_active: Option<String>,
+    pending_view: Option<String>,
+}
+
+impl Default for SpecimensState {
+    fn default() -> Self {
+        Self {
+            catalog: Vec::new(),
+            active_id: None,
+            view: "single".to_owned(),
+            knobs: Vec::new(),
+            stats: Vec::new(),
+            search: String::new(),
+            category: None,
+            requested_list: false,
+            auto_loaded: false,
+            reading: None,
+            pending_catalog: Vec::new(),
+            pending_knobs: Vec::new(),
+            pending_stats: Vec::new(),
+            pending_active: None,
+            pending_view: None,
+        }
+    }
 }
 
 impl SpecimensState {
@@ -58,6 +93,11 @@ impl SpecimensState {
         "specimen\treset".to_owned()
     }
 
+    /// Protocol line to switch the studio layout (`single`, `lifecycle`, `gallery`).
+    pub fn view_command(mode: &str) -> String {
+        format!("specimen\tlayout\t{mode}")
+    }
+
     /// Begins collecting replies for an outgoing `specimen` command line.
     pub fn begin(&mut self, line: &str) {
         if line == "specimen\tlist" || line == "specimen" {
@@ -65,12 +105,14 @@ impl SpecimensState {
             self.pending_catalog.clear();
         } else if line.starts_with("specimen\tload\t")
             || line.starts_with("specimen\tset\t")
+            || line.starts_with("specimen\tlayout\t")
             || line == "specimen\treset"
         {
             self.reading = Some(Reading::State);
             self.pending_knobs.clear();
             self.pending_stats.clear();
             self.pending_active = None;
+            self.pending_view = None;
         }
     }
 
@@ -86,22 +128,36 @@ impl SpecimensState {
                 self.catalog = std::mem::take(&mut self.pending_catalog);
             }
             (Reading::State, Line::Ok(fields)) => {
-                if fields.first().map(String::as_str) == Some("specimen")
-                    && matches!(
-                        fields.get(1).map(String::as_str),
-                        Some("load") | Some("reset")
-                    )
-                    && let Some(id) = fields.get(2)
-                {
-                    self.pending_active = Some(id.clone());
+                if fields.first().map(String::as_str) == Some("specimen") {
+                    match fields.get(1).map(String::as_str) {
+                        Some("load") | Some("reset") => {
+                            if let Some(id) = fields.get(2) {
+                                self.pending_active = Some(id.clone());
+                            }
+                        }
+                        Some("layout") => {
+                            if let Some(v) = fields.get(2) {
+                                self.pending_view = Some(v.clone());
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
             (Reading::State, Line::Knob(k)) => self.pending_knobs.push(k.clone()),
-            (Reading::State, Line::Stat(s)) => self.pending_stats.push(s.clone()),
+            (Reading::State, Line::Stat(s)) => {
+                if s.key == "studio_view" {
+                    self.pending_view = Some(s.value.clone());
+                }
+                self.pending_stats.push(s.clone());
+            }
             (Reading::State, Line::End) => {
                 self.reading = None;
                 if let Some(id) = self.pending_active.take() {
                     self.active_id = Some(id);
+                }
+                if let Some(v) = self.pending_view.take() {
+                    self.view = v;
                 }
                 if !self.pending_knobs.is_empty() {
                     self.knobs = std::mem::take(&mut self.pending_knobs);
@@ -116,6 +172,7 @@ impl SpecimensState {
                 self.pending_knobs.clear();
                 self.pending_stats.clear();
                 self.pending_active = None;
+                self.pending_view = None;
             }
             _ => {}
         }
@@ -165,16 +222,79 @@ impl SpecimensState {
             .map(|k| k.value.as_str())
     }
 
-    /// Renders the dock tab: left searchable catalog, right live parameter sliders/selectors and
-    /// stats bar. Returns any outgoing `specimen` protocol lines triggered by user edits.
+    /// Display label of the currently loaded catalog entry, if any.
+    fn active_label(&self) -> String {
+        let Some(id) = self.active_id.as_deref() else {
+            return "Select specimen...".to_owned();
+        };
+        self.catalog.iter().find(|r| r.id == id).map_or_else(
+            || id.to_owned(),
+            |r| format!("{}  [{}]", r.label, r.category),
+        )
+    }
+
+    /// Renders the dock tab: top specimen `ComboBox` + studio view-mode switcher (`Single Stage`
+    /// / `Lifecycle Row (All 7)` / `All Specimens Showcase`) + prominent enum/lifecycle selector,
+    /// followed by left searchable catalog and right live numeric parameter sliders and stats.
     pub fn draw(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
         if self.catalog.is_empty() && !self.requested_list {
             self.requested_list = true;
             send.push(Self::list_command());
+        } else if self.active_id.is_none()
+            && !self.auto_loaded
+            && let Some(first) = self.catalog.first()
+        {
+            self.auto_loaded = true;
+            send.push(Self::load_command(&first.id));
         }
+
+        self.draw_top_bar(ui, send);
+        ui.separator();
         ui.columns(2, |cols| {
             self.draw_catalog(&mut cols[0], send);
             self.draw_inspector(&mut cols[1], send);
+        });
+    }
+
+    fn draw_top_bar(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
+        let active_label = self.active_label();
+        let active_id = self.active_id.clone();
+        let cats = self.categories();
+        let catalog = self.catalog.clone();
+
+        ui.horizontal_wrapped(|ui| {
+            ui.strong("Specimen:");
+            egui::ComboBox::from_id_salt("specimens_picker_combo")
+                .selected_text(active_label)
+                .width(190.0)
+                .show_ui(ui, |ui| {
+                    for cat in &cats {
+                        ui.weak(cat.as_str());
+                        for row in catalog.iter().filter(|r| &r.category == cat) {
+                            let selected = active_id.as_deref() == Some(row.id.as_str());
+                            if ui.selectable_label(selected, row.label.as_str()).clicked() {
+                                send.push(Self::load_command(&row.id));
+                            }
+                        }
+                        ui.separator();
+                    }
+                });
+
+            ui.separator();
+            ui.strong("View:");
+            for (wire, label) in STUDIO_VIEWS {
+                let selected = self.view == wire;
+                if ui.selectable_label(selected, label).clicked() && !selected {
+                    send.push(Self::view_command(wire));
+                }
+            }
+
+            if self.active_id.is_some() {
+                ui.separator();
+                if ui.small_button("Reset").clicked() {
+                    send.push(Self::reset_command());
+                }
+            }
         });
     }
 
@@ -227,13 +347,6 @@ impl SpecimensState {
     }
 
     fn draw_inspector(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
-        ui.horizontal(|ui| {
-            let title = self.active_id.as_deref().unwrap_or("No item loaded");
-            ui.strong(title);
-            if self.active_id.is_some() && ui.small_button("Reset").clicked() {
-                send.push(Self::reset_command());
-            }
-        });
         if !self.stats.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 for s in &self.stats {
@@ -241,37 +354,40 @@ impl SpecimensState {
                     ui.separator();
                 }
             });
+            ui.separator();
         }
-        ui.separator();
         let knobs = self.knobs.clone();
         egui::ScrollArea::vertical()
             .id_salt("specimens_knobs")
             .show(ui, |ui| {
-                for k in knobs {
-                    match k.kind {
-                        KnobKind::Int { min, max } => {
-                            let mut val = k.value.parse::<i32>().unwrap_or(min).clamp(min, max);
-                            let prev = val;
-                            ui.horizontal(|ui| {
-                                ui.label(k.key.as_str());
-                                ui.add(egui::Slider::new(&mut val, min..=max));
-                            });
-                            if val != prev {
-                                send.push(Self::set_command(&k.key, &val.to_string()));
-                            }
-                        }
-                        KnobKind::Enum(choices) => {
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label(k.key.as_str());
-                                for ch in choices {
-                                    let selected = k.value == ch;
-                                    if ui.selectable_label(selected, ch.as_str()).clicked()
-                                        && !selected
-                                    {
-                                        send.push(Self::set_command(&k.key, &ch));
-                                    }
+                // Draw enum/lifecycle selectors prominently at top before numeric sliders.
+                for k in knobs.iter().filter(|k| matches!(k.kind, KnobKind::Enum(_))) {
+                    if let KnobKind::Enum(choices) = &k.kind {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.strong(k.key.as_str());
+                            for ch in choices {
+                                let selected = k.value == *ch;
+                                if ui.selectable_label(selected, ch.as_str()).clicked() && !selected
+                                {
+                                    send.push(Self::set_command(&k.key, ch));
                                 }
-                            });
+                            }
+                        });
+                    }
+                }
+                for k in knobs
+                    .iter()
+                    .filter(|k| matches!(k.kind, KnobKind::Int { .. }))
+                {
+                    if let KnobKind::Int { min, max } = k.kind {
+                        let mut val = k.value.parse::<i32>().unwrap_or(min).clamp(min, max);
+                        let prev = val;
+                        ui.horizontal(|ui| {
+                            ui.label(k.key.as_str());
+                            ui.add(egui::Slider::new(&mut val, min..=max));
+                        });
+                        if val != prev {
+                            send.push(Self::set_command(&k.key, &val.to_string()));
                         }
                     }
                 }

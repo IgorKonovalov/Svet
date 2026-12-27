@@ -1,12 +1,14 @@
 //! `--source specimens` wiring for `apps/flythrough`: palette resolution, `--shot
-//! trees|conifers|palms|stage` cameras and streamed studio world construction (ADR-0141, Plan 0199).
+//! stage|trees|conifers|palms|all` cameras, live single-specimen + 7-stage lifecycle restamping
+//! and streamed studio world construction (ADR-0141, Plan 0199).
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use flora::{
-    CATALOG, FloraPalette, KnobKind, STAGE_ORIGIN, SpecimenParams, SpecimenResult, SpecimenStats,
-    SpecimensSource, grow_specimen_stage, preset_by_id,
+    CATALOG, FloraPalette, KnobKind, LIFECYCLE_STAGES, STAGE_ORIGIN, STAGE_PLINTH_HALF,
+    SpecimenParams, SpecimenResult, SpecimenStats, SpecimensSource, StudioView,
+    build_plinth_prefab, grow_specimen_stage, preset_by_id, specimen_plinth_half,
 };
 use svet_render::Camera;
 use svet_world::grow::SparseBricks;
@@ -18,48 +20,48 @@ use svet_world::{
     persist::PersistConfig, stream::Residency,
 };
 
-/// Half-width of the stage plinth top (`z = STAGE_ORIGIN[2]`) in voxels.
-const STAGE_PLINTH_HALF: i32 = 44;
-
-/// Live single-specimen staging state for `specimen` inspect verbs (`list`, `load`, `set`,
-/// `reset`; ADR-0141, Plan 0199 Phase 2).
+/// Live specimen staging state for `specimen` inspect verbs (`list`, `load`, `set`, `reset`,
+/// `view`; ADR-0141, Plan 0199 Phases 2 & 5).
 #[derive(Clone, Debug)]
 pub struct SpecimenStage {
     /// Active catalog preset id (e.g. `"oak"`).
     pub preset_id: String,
     /// Active live-tunable parameters.
     pub params: SpecimenParams,
+    /// Active viewing layout (`single`, `lifecycle`, or `gallery`).
+    pub view: StudioView,
     /// Last regrown near [`Prefab::id`].
     pub last_prefab_id: u64,
     /// Last regrown resource stats.
     pub last_stats: SpecimenStats,
     /// Wall CPU time of the last regrow + restamp in microseconds.
     pub last_build_us: u64,
-    /// Inclusive world voxel box `[lo, hi]` strictly above `STAGE_ORIGIN[2]` written by the
-    /// active specimen, cleared to `AIR` before restamping the next regrow.
+    /// Horizontal span of the active stage layout in voxels (for lifecycle framing).
+    pub last_span_x: i32,
+    /// Maximum vertical height of the active stage layout in voxels (for camera framing).
+    pub last_max_h: i32,
+    /// Inclusive world voxel box `[lo, hi]` strictly above grass (`z >= 1`) written by the
+    /// active plinth(s) and specimen(s), cleared to `AIR` before restamping the next layout.
     pub active_box: Option<[[i32; 3]; 2]>,
 }
 
 impl SpecimenStage {
     /// Creates an initial stage positioned on `CATALOG[0]` (`oak`), optionally priming
-    /// `active_box` to cover the default specimen placed by [`SpecimensSource::new`].
+    /// `active_box` to cover the default specimen and plinth placed by [`SpecimensSource`].
     pub fn new(on_specimens_source: bool) -> Self {
         let preset = &CATALOG[0];
         let active_box = on_specimens_source.then_some([
+            [STAGE_ORIGIN[0] - 128, STAGE_ORIGIN[1] - 128, 1],
             [
-                STAGE_ORIGIN[0] - 88,
-                STAGE_ORIGIN[1] - 88,
-                STAGE_ORIGIN[2] + 1,
-            ],
-            [
-                STAGE_ORIGIN[0] + 88,
-                STAGE_ORIGIN[1] + 88,
+                STAGE_ORIGIN[0] + 128,
+                STAGE_ORIGIN[1] + 128,
                 STAGE_ORIGIN[2] + 240,
             ],
         ]);
         Self {
             preset_id: preset.id.to_owned(),
             params: preset.defaults,
+            view: StudioView::Single,
             last_prefab_id: 0,
             last_stats: SpecimenStats {
                 voxels: 0,
@@ -68,6 +70,8 @@ impl SpecimenStage {
                 skeleton_hash: 0,
             },
             last_build_us: 0,
+            last_span_x: STAGE_PLINTH_HALF * 2,
+            last_max_h: preset.defaults.height,
             active_box,
         }
     }
@@ -101,6 +105,7 @@ impl SpecimenStage {
         out.push(format!("stat\tbytes\t{}", self.last_stats.bytes));
         out.push(format!("stat\tbuild_us\t{}", self.last_build_us));
         out.push(format!("stat\tprefab_id\t{:016x}", self.last_prefab_id));
+        out.push(format!("stat\tstudio_view\t{}", self.view.name()));
     }
 
     /// Loads catalog preset `id` into the stage without touching a world (for headless `Sink`
@@ -128,6 +133,12 @@ impl SpecimenStage {
         self.regrow_dry(palette)
     }
 
+    /// Updates the active view mode (`single`, `lifecycle`, `gallery`) without touching a world.
+    pub fn view_dry(&mut self, view: StudioView, palette: &FloraPalette) -> Result<(), String> {
+        self.view = view;
+        self.regrow_dry(palette)
+    }
+
     #[allow(
         clippy::disallowed_methods,
         reason = "reports UI build_us telemetry only; never enters world generation"
@@ -138,12 +149,14 @@ impl SpecimenStage {
             .ok_or_else(|| format!("failed to grow specimen \"{}\"", self.preset_id))?;
         self.last_prefab_id = res.prefab.id();
         self.last_stats = res.stats;
+        self.last_max_h = res.prefab.size()[2] as i32;
+        self.last_span_x = specimen_plinth_half(&res.item, STAGE_PLINTH_HALF) * 2;
         self.last_build_us = t0.elapsed().as_micros() as u64;
         Ok(())
     }
 
     /// Loads preset `id`, regrows and restamps the stage plinth directly through `writer`
-    /// (clearing any prior bounding box strictly above `STAGE_ORIGIN[2]`).
+    /// (clearing any prior bounding box strictly above grass `z = 0`).
     pub fn load_on_writer(
         &mut self,
         id: &str,
@@ -182,6 +195,17 @@ impl SpecimenStage {
         self.restamp_writer(writer, palette)
     }
 
+    /// Switches view mode and restamps the stage plinth(s) through `writer`.
+    pub fn view_on_writer(
+        &mut self,
+        view: StudioView,
+        writer: &mut WorldWriter,
+        palette: &FloraPalette,
+    ) -> Result<(), String> {
+        self.view = view;
+        self.restamp_writer(writer, palette)
+    }
+
     #[allow(
         clippy::disallowed_methods,
         reason = "reports UI build_us telemetry only; never enters world generation"
@@ -192,32 +216,34 @@ impl SpecimenStage {
         palette: &FloraPalette,
     ) -> Result<(), String> {
         let t0 = Instant::now();
-        let res = grow_specimen_stage(&self.preset_id, self.params, palette)
-            .ok_or_else(|| format!("failed to grow specimen \"{}\"", self.preset_id))?;
+        let layout = self.build_stage_layout(palette)?;
         let world = Arc::clone(writer.world());
         if let Some(prev) = self.active_box {
             for op in clear_box_ops(&world, prev) {
                 let _ = writer.apply(&op);
             }
         }
-        let (stamps, new_box) = build_stage_stamps(&res);
-        for (prefab, origin, region) in stamps {
-            let _ = writer.stamp_with(
-                &prefab,
-                origin,
-                Rot::IDENTITY,
-                StampPolicy::Overwrite,
-                region,
-            );
+        for (prefab, origin, region) in layout.stamps {
+            for sub in chunk_clipped_regions(&world, &prefab, origin, region) {
+                let _ = writer.stamp_with(
+                    &prefab,
+                    origin,
+                    Rot::IDENTITY,
+                    StampPolicy::Overwrite,
+                    Some(sub),
+                );
+            }
         }
-        self.active_box = Some(new_box);
-        self.last_prefab_id = res.prefab.id();
-        self.last_stats = res.stats;
+        self.active_box = Some(layout.world_box);
+        self.last_prefab_id = layout.prefab_id;
+        self.last_stats = layout.stats;
+        self.last_span_x = layout.span_x;
+        self.last_max_h = layout.max_h;
         self.last_build_us = t0.elapsed().as_micros() as u64;
         Ok(())
     }
 
-    /// Regrows and restamps the stage plinth through `server`'s live [`WorldWriter`] + tick.
+    /// Regrows and restamps the stage plinth(s) through `server`'s live [`WorldWriter`] + tick.
     #[allow(
         clippy::disallowed_methods,
         reason = "reports UI build_us telemetry only; never enters world generation"
@@ -228,34 +254,164 @@ impl SpecimenStage {
         palette: &FloraPalette,
     ) -> Result<(), String> {
         let t0 = Instant::now();
-        let res = grow_specimen_stage(&self.preset_id, self.params, palette)
-            .ok_or_else(|| format!("failed to grow specimen \"{}\"", self.preset_id))?;
+        let layout = self.build_stage_layout(palette)?;
         let world = Arc::clone(server.world());
         if let Some(prev) = self.active_box {
             for op in clear_box_ops(&world, prev) {
                 server.submit(Op::Edit(op));
             }
         }
-        let (stamps, new_box) = build_stage_stamps(&res);
-        for (prefab, origin, region) in stamps {
+        for (prefab, origin, region) in layout.stamps {
+            let subs = chunk_clipped_regions(&world, &prefab, origin, region);
+            if subs.is_empty() {
+                continue;
+            }
             let arc = Arc::new(prefab);
             let id = arc.id();
             let _ = server.register_prefab(arc);
-            server.submit(Op::Stamp {
-                prefab: id,
-                origin: VoxelCoord(origin),
-                rot: Rot::IDENTITY,
-                policy: StampPolicy::Overwrite,
-                region,
-            });
+            for sub in subs {
+                server.submit(Op::Stamp {
+                    prefab: id,
+                    origin: VoxelCoord(origin),
+                    rot: Rot::IDENTITY,
+                    policy: StampPolicy::Overwrite,
+                    region: Some(sub),
+                });
+            }
         }
         let _ = server.tick();
-        self.active_box = Some(new_box);
-        self.last_prefab_id = res.prefab.id();
-        self.last_stats = res.stats;
+        self.active_box = Some(layout.world_box);
+        self.last_prefab_id = layout.prefab_id;
+        self.last_stats = layout.stats;
+        self.last_span_x = layout.span_x;
+        self.last_max_h = layout.max_h;
         self.last_build_us = t0.elapsed().as_micros() as u64;
         Ok(())
     }
+
+    /// Builds either the isolated single-specimen layout (`StudioView::Single`) or the 7-stage
+    /// side-by-side lifecycle comparison row (`StudioView::Lifecycle`).
+    fn build_stage_layout(&self, palette: &FloraPalette) -> Result<StageLayout, String> {
+        let preset = preset_by_id(&self.preset_id)
+            .ok_or_else(|| format!("unknown specimen \"{}\"", self.preset_id))?;
+        if self.view == StudioView::Lifecycle {
+            return self.build_lifecycle_layout(preset.id, palette);
+        }
+        let res = grow_specimen_stage(preset.id, self.params, palette)
+            .ok_or_else(|| format!("failed to grow specimen \"{}\"", preset.id))?;
+        let half_w = specimen_plinth_half(&res.item, 24).min(200);
+        let (plinth, plinth_origin) = build_plinth_prefab(
+            [STAGE_ORIGIN[0], STAGE_ORIGIN[1]],
+            half_w,
+            preset.plinth_tag,
+            palette,
+        );
+        let (mut stamps, mut box_lo_hi) = build_stage_stamps_at(&res, STAGE_ORIGIN, half_w);
+        let mut all_stamps = Vec::with_capacity(stamps.len() + 1);
+        all_stamps.push((plinth, plinth_origin, None));
+        all_stamps.append(&mut stamps);
+        let plo = [STAGE_ORIGIN[0] - half_w, STAGE_ORIGIN[1] - half_w, 1];
+        let phi = [
+            STAGE_ORIGIN[0] + half_w,
+            STAGE_ORIGIN[1] + half_w,
+            STAGE_ORIGIN[2],
+        ];
+        for k in 0..3 {
+            box_lo_hi[0][k] = box_lo_hi[0][k].min(plo[k]);
+            box_lo_hi[1][k] = box_lo_hi[1][k].max(phi[k]);
+        }
+        Ok(StageLayout {
+            stamps: all_stamps,
+            world_box: box_lo_hi,
+            prefab_id: res.prefab.id(),
+            stats: res.stats,
+            span_x: half_w * 2,
+            max_h: res.prefab.size()[2] as i32,
+        })
+    }
+
+    fn build_lifecycle_layout(
+        &self,
+        preset_id: &str,
+        palette: &FloraPalette,
+    ) -> Result<StageLayout, String> {
+        // Keep giant presets compact enough in the 7-stage row so all 7 plinths fit cleanly
+        // inside `STUDIO_RESIDENCY` `Tier::Full` (`[-512..512]`).
+        let mut base_params = self.params;
+        if base_params.height > 200 {
+            base_params.height = 170;
+            base_params.radius = base_params.radius.min(54);
+        }
+        let mut stages: Vec<(SpecimenResult, i32, &'static str)> = Vec::with_capacity(7);
+        let mut active_id = 0u64;
+        let mut active_stats = SpecimenStats {
+            voxels: 0,
+            bricks: 0,
+            bytes: 0,
+            skeleton_hash: 0,
+        };
+        for &(habit, tag) in &LIFECYCLE_STAGES {
+            let mut p = base_params;
+            p.habit = habit;
+            let res = grow_specimen_stage(preset_id, p, palette)
+                .ok_or_else(|| format!("failed to grow lifecycle stage for \"{preset_id}\""))?;
+            if habit == self.params.habit {
+                active_id = res.prefab.id();
+                active_stats = res.stats;
+            }
+            let half_w = specimen_plinth_half(&res.item, 20).min(88);
+            stages.push((res, half_w, tag));
+        }
+        if active_id == 0
+            && let Some((first, _, _)) = stages.first()
+        {
+            active_id = first.prefab.id();
+            active_stats = first.stats;
+        }
+        let gap = 14i32;
+        let total_w: i32 = stages.iter().map(|(_, hw, _)| hw * 2).sum::<i32>()
+            + gap * (stages.len().saturating_sub(1) as i32);
+        let mut cursor = STAGE_ORIGIN[0] - total_w / 2;
+        let mut all_stamps = Vec::with_capacity(stages.len() * 3);
+        let mut world_lo = [i32::MAX; 3];
+        let mut world_hi = [i32::MIN; 3];
+        let mut max_h = 16i32;
+
+        for (res, half_w, tag) in stages {
+            let cx = cursor + half_w;
+            let anchor = [cx, STAGE_ORIGIN[1], STAGE_ORIGIN[2]];
+            let (plinth, plinth_origin) =
+                build_plinth_prefab([cx, STAGE_ORIGIN[1]], half_w, tag, palette);
+            all_stamps.push((plinth, plinth_origin, None));
+            let (mut stamps, [slo, shi]) = build_stage_stamps_at(&res, anchor, half_w);
+            all_stamps.append(&mut stamps);
+            max_h = max_h.max(res.prefab.size()[2] as i32);
+            let plo = [cx - half_w, STAGE_ORIGIN[1] - half_w, 1];
+            let phi = [cx + half_w, STAGE_ORIGIN[1] + half_w, STAGE_ORIGIN[2]];
+            for k in 0..3 {
+                world_lo[k] = world_lo[k].min(plo[k]).min(slo[k]);
+                world_hi[k] = world_hi[k].max(phi[k]).max(shi[k]);
+            }
+            cursor += half_w * 2 + gap;
+        }
+        Ok(StageLayout {
+            stamps: all_stamps,
+            world_box: [world_lo, world_hi],
+            prefab_id: active_id,
+            stats: active_stats,
+            span_x: total_w,
+            max_h,
+        })
+    }
+}
+
+struct StageLayout {
+    stamps: Vec<StageStamp>,
+    world_box: [[i32; 3]; 2],
+    prefab_id: u64,
+    stats: SpecimenStats,
+    span_x: i32,
+    max_h: i32,
 }
 
 /// Camera pose framing the isolated `stage` plinth cleanly for a specimen of `height` voxels.
@@ -275,10 +431,28 @@ pub(crate) fn stage_camera(height: i32) -> Camera {
     crate::camera_looking_at(eye, target)
 }
 
-/// Builds per-resident-chunk carve ops covering inclusive box `[lo, hi]` strictly above the
-/// plinth top (`z >= STAGE_ORIGIN[2] + 1`).
+/// Camera pose framing the 7-stage lifecycle comparison row centered on `STAGE_ORIGIN`.
+pub(crate) fn lifecycle_camera(span_x: i32, max_h: i32) -> Camera {
+    let w = span_x.clamp(120, 960) as f32;
+    let h = max_h.clamp(16, 260) as f32;
+    let dist = (w * 0.58).max(h * 1.3).clamp(120.0, 460.0);
+    let eye = [
+        STAGE_ORIGIN[0] as f32 + 0.5,
+        STAGE_ORIGIN[1] as f32 - dist,
+        STAGE_ORIGIN[2] as f32 + (h * 0.65).clamp(48.0, 180.0),
+    ];
+    let target = [
+        STAGE_ORIGIN[0] as f32 + 0.5,
+        STAGE_ORIGIN[1] as f32 + 0.5,
+        STAGE_ORIGIN[2] as f32 + (h * 0.35).clamp(8.0, 110.0),
+    ];
+    crate::camera_looking_at(eye, target)
+}
+
+/// Builds per-resident-chunk carve ops covering inclusive box `[lo, hi]` strictly above grass
+/// (`z >= 1`) so both plinths (`z = 1..=3`) and specimen voxels (`z >= 4`) clear cleanly.
 fn clear_box_ops(world: &World, [mut lo, hi]: [[i32; 3]; 2]) -> Vec<EditOp> {
-    lo[2] = lo[2].max(STAGE_ORIGIN[2] + 1);
+    lo[2] = lo[2].max(1);
     if (0..3).any(|k| lo[k] > hi[k]) {
         return Vec::new();
     }
@@ -306,7 +480,51 @@ fn clear_box_ops(world: &World, [mut lo, hi]: [[i32; 3]; 2]) -> Vec<EditOp> {
     ops
 }
 
-struct StagePlinthGround;
+/// Splits a prefab stamp into per-resident-chunk local `region` slices so large plinths or
+/// giant trees never exceed `WorldLimits::edit_axis_max` or fail on un-resident chunks.
+fn chunk_clipped_regions(
+    world: &World,
+    prefab: &Prefab,
+    origin: [i32; 3],
+    region: Option<([i32; 3], [i32; 3])>,
+) -> Vec<([i32; 3], [i32; 3])> {
+    let sz = prefab.size().map(|v| v as i32);
+    if sz.iter().any(|&v| v <= 0) {
+        return Vec::new();
+    }
+    let (rlo, rhi) = region.unwrap_or(([0, 0, 0], [sz[0] - 1, sz[1] - 1, sz[2] - 1]));
+    if (0..3).any(|k| rlo[k] > rhi[k]) {
+        return Vec::new();
+    }
+    let wlo = [0, 1, 2].map(|k| origin[k] + rlo[k]);
+    let whi = [0, 1, 2].map(|k| origin[k] + rhi[k]);
+    let clo = wlo.map(|v| v.div_euclid(CHUNK_EDGE));
+    let chi = whi.map(|v| v.div_euclid(CHUNK_EDGE));
+    let mut out = Vec::new();
+    for cz in clo[2]..=chi[2] {
+        for cy in clo[1]..=chi[1] {
+            for cx in clo[0]..=chi[0] {
+                if world.store().get(ChunkCoord([cx, cy, cz])).is_none() {
+                    continue;
+                }
+                let b0 = [cx * CHUNK_EDGE, cy * CHUNK_EDGE, cz * CHUNK_EDGE];
+                let b1 = b0.map(|v| v + CHUNK_EDGE - 1);
+                let slo = [0, 1, 2].map(|k| wlo[k].max(b0[k]) - origin[k]);
+                let shi = [0, 1, 2].map(|k| whi[k].min(b1[k]) - origin[k]);
+                if (0..3).all(|k| slo[k] <= shi[k]) {
+                    out.push((slo, shi));
+                }
+            }
+        }
+    }
+    out
+}
+
+struct StagePlinthGround {
+    center: [i32; 2],
+    top_z: i32,
+    half_w: i32,
+}
 
 impl WorldSource for StagePlinthGround {
     fn direct_column(&self) -> bool {
@@ -318,9 +536,9 @@ impl WorldSource for StagePlinthGround {
     }
 
     fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
-        let on_plinth = (xy[0] - STAGE_ORIGIN[0]).abs() <= STAGE_PLINTH_HALF
-            && (xy[1] - STAGE_ORIGIN[1]).abs() <= STAGE_PLINTH_HALF;
-        let top = if on_plinth { STAGE_ORIGIN[2] } else { 0 };
+        let on_plinth = (xy[0] - self.center[0]).abs() <= self.half_w
+            && (xy[1] - self.center[1]).abs() <= self.half_w;
+        let top = if on_plinth { self.top_z } else { 0 };
         for (dst, zz) in out.iter_mut().zip(z) {
             *dst = if zz <= top { 1 } else { svet_world::AIR };
         }
@@ -330,20 +548,24 @@ impl WorldSource for StagePlinthGround {
 type StageStamp = (Prefab, [i32; 3], Option<([i32; 3], [i32; 3])>);
 
 /// Converts a regrown [`SpecimenResult`] into `(stamps, world_aabb)` clipped strictly above the
-/// plinth top (`z >= STAGE_ORIGIN[2] + 1`).
-fn build_stage_stamps(res: &SpecimenResult) -> (Vec<StageStamp>, [[i32; 3]; 2]) {
-    let origin = [0, 1, 2].map(|k| STAGE_ORIGIN[k] - res.anchor[k]);
+/// plinth top (`z >= anchor_world[2] + 1`).
+fn build_stage_stamps_at(
+    res: &SpecimenResult,
+    anchor_world: [i32; 3],
+    half_w: i32,
+) -> (Vec<StageStamp>, [[i32; 3]; 2]) {
+    let origin = [0, 1, 2].map(|k| anchor_world[k] - res.anchor[k]);
     let sz = res.prefab.size().map(|v| v as i32);
-    let min_local_z = (STAGE_ORIGIN[2] + 1 - origin[2]).max(0);
+    let min_local_z = (anchor_world[2] + 1 - origin[2]).max(0);
     let mut lo = [
         origin[0],
         origin[1],
-        (origin[2] + min_local_z).max(STAGE_ORIGIN[2] + 1),
+        (origin[2] + min_local_z).max(anchor_world[2] + 1),
     ];
     let mut hi = [
         origin[0] + sz[0] - 1,
         origin[1] + sz[1] - 1,
-        (origin[2] + sz[2] - 1).max(STAGE_ORIGIN[2] + 1),
+        (origin[2] + sz[2] - 1).max(anchor_world[2] + 1),
     ];
     let mut stamps = Vec::with_capacity(2);
     if min_local_z < sz[2] {
@@ -351,18 +573,22 @@ fn build_stage_stamps(res: &SpecimenResult) -> (Vec<StageStamp>, [[i32; 3]; 2]) 
         stamps.push((res.prefab.clone(), origin, region));
     }
     if let Some(drape) = &res.item.drape {
-        let ground = StagePlinthGround;
+        let ground = StagePlinthGround {
+            center: [anchor_world[0], anchor_world[1]],
+            top_z: anchor_world[2],
+            half_w,
+        };
         let mut reader = ColumnReader::new(&ground);
         let laid = lay(
             drape,
-            VoxelCoord(STAGE_ORIGIN),
+            VoxelCoord(anchor_world),
             Rot::IDENTITY,
             &mut reader,
             &|m| m != svet_world::AIR,
         );
         let mut voxels = Vec::new();
         laid.voxels(drape.material, &mut voxels);
-        voxels.retain(|&(v, _)| v[2] > STAGE_ORIGIN[2]);
+        voxels.retain(|&(v, _)| v[2] > anchor_world[2]);
         if !voxels.is_empty() {
             let mut dlo = [i32::MAX; 3];
             let mut dhi = [i32::MIN; 3];
@@ -387,11 +613,12 @@ fn build_stage_stamps(res: &SpecimenResult) -> (Vec<StageStamp>, [[i32; 3]; 2]) 
     (stamps, [lo, hi])
 }
 
-/// Compact studio residency for `--source specimens` when `--residency` is unset (`~512 m`
-/// full-detail gallery radius without 10 km far-field overhead).
+/// Compact studio residency for `--source specimens` when `--residency` is unset (`~576 m`
+/// full-detail studio radius without 10 km far-field overhead, keeping isolated stage and
+/// 7-stage lifecycle rows completely inside `Tier::Full`).
 pub const STUDIO_RESIDENCY: Residency = Residency {
-    r_full: 8,
-    r_lod: 10,
+    r_full: 9,
+    r_lod: 11,
     hysteresis: 1,
     clip: None,
 };
@@ -466,15 +693,22 @@ pub(crate) fn camera(args: &Args) -> Camera {
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     match flora::shot(args.specimens_shot) {
         Some(s) => crate::camera_looking_at(center(s.eye), center(s.target)),
-        None => crate::camera_looking_at(center([0, -105, 82]), center([0, 30, 56])),
+        None => crate::camera_looking_at(center([0, -370, 95]), center([0, -180, 71])),
     }
 }
 
 /// Builds the streamed plinth-studio world and `Streamer` for `--source specimens`.
+/// `--shot stage` (the default) constructs an isolated single-specimen plinth inside `Tier::Full`
+/// with zero distant gallery shadows; `--shot trees|conifers|palms|all` constructs the full
+/// multi-plinth showcase gallery.
 pub(crate) fn world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
     let table = world_table(args, &materials(args)?);
     let palette = palette_from_table(&table);
-    let source = SpecimensSource::new(args.seed, palette);
+    let source = if args.specimens_shot == "stage" {
+        SpecimensSource::new_stage(args.seed, palette)
+    } else {
+        SpecimensSource::new_gallery(args.seed, palette)
+    };
     let cam = camera(args);
     let spawn = eye_voxel(args).unwrap_or_else(|| {
         let p = cam.position;

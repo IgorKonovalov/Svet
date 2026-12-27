@@ -104,6 +104,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | entities | `Down` | Pause or play that entity's or ghost's clip |
 | structures | `F` | Toggle structure `snap`: `ground` or `free` |
 | readings | `Enter` | Sample the next frames and print frame-time readings (menu closed) |
+| readings | `H` | Toggle `show belt` (hide or show the 9-slot creative belt; defaults off on `--source specimens`) |
 | debug | `F9` | Cycle view mode: shaded, normals, hitmask, steps, albedo |
 | debug | `X` | Cycle cutaway: auto, on, off |
 | debug | `F3` | `profiler freeze` (with `profiler` feature): arm, freeze immediately, or resume |
@@ -145,20 +146,23 @@ know your active mode (ADR-0140):
   drag cards onto slots, swap slots, or drag outside to clear without entering world placement.
 
 In `svet-editor`, the same 9-slot visual thumbnail belt is driven over `svet-inspect` (`belt`,
-`belt\tassign\t<1..9>\t<item|none>`, `belt\tselect\t<1..9|off>`, `belt\tpick`): drag `.vox` or
-asset rows from the `Project` dock onto Cyan belt slots without entering viewport focus, click a
-slot to arm Amber `PLACING` with contextual controls above the belt, and quick-click `MMB`
-(`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without interrupting hold-`MMB` pan.
+`belt\tassign\t<1..9>\t<item|none>`, `belt\tselect\t<1..9|off>`, `belt\tpick`) and toggled live via
+`View -> Creative belt` (synced with the host's `show belt` entry, defaulting hidden on
+`--source specimens`): drag `.vox` or asset rows from the `Project` dock onto Cyan belt slots
+without entering viewport focus, click a slot to arm Amber `PLACING` with contextual controls above
+the belt, and quick-click `MMB` (`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without
+interrupting hold-`MMB` pan.
 
 ### Specimens studio (`--source specimens`) and `Tab::Specimens`
 
-`--source specimens` (`--shot trees|conifers|palms|stage`) opens the plinth-grid flora studio
-built from `apps/flora` (ADR-0141). Over `svet-inspect` (and in `svet-editor`'s `Specimens` dock
-tab), `specimen\tlist` enumerates every registered catalog preset, `specimen\tload\t<id>` frames
-the isolated `stage` plinth and emits typed `knob` and `stat` rows, `specimen\tset\t<key>\t<val>`
-regrows and restamps the stage plinth cleanly via `WorldWriter` (clearing the prior bounding box
-above the plinth top and preserving concentric wood rings on carve), and `specimen\treset` restores
-the preset defaults.
+`--source specimens` (`--shot stage|trees|conifers|palms|all`, defaulting to the isolated single-specimen
+`stage` plinth with zero distant gallery shadows and `show belt` hidden) opens the flora studio built
+from `apps/flora` (ADR-0141). Launching `svet-editor --source specimens` auto-focuses `Tab::Specimens`.
+Over `svet-inspect`, `specimen\tlist` enumerates every registered catalog preset, `specimen\tload\t<id>`
+frames the active plinth and emits typed `knob` and `stat` rows, `specimen\tset\t<key>\t<val>` regrows
+and restamps via `WorldWriter`, `specimen\treset` restores defaults, and
+`specimen\tlayout\t<single|lifecycle|gallery>` switches between the isolated stage, a 7-stage lifecycle
+comparison row (`Sapling` through `Uprooted`), and the full multi-plinth showcase gallery.
 
 - **Entity ghost:** a lit live entity at the crosshair's first hit within 30 m (at least 3 m or
   1.5x longest extent), facing the camera and turned by `R`. Ground bodies drop to the floor;

@@ -834,4 +834,59 @@ fn specimen_protocol_and_world_writer_restamp_cleanly_with_wood_rings() {
     let reset_us = st.last_build_us;
     assert_eq!(st.last_prefab_id, oak_id);
     println!("specimen stage build_us: oak={oak_us} scrub={scrub_us} reset={reset_us}");
+
+    // Switch to 7-stage lifecycle comparison row and back to isolated single stage.
+    st.view_on_writer(flora::StudioView::Lifecycle, &mut writer, &pal)
+        .expect("lifecycle view");
+    assert_eq!(st.view, flora::StudioView::Lifecycle);
+    assert!(st.last_span_x > 160, "lifecycle row spans multiple plinths");
+    st.view_on_writer(flora::StudioView::Single, &mut writer, &pal)
+        .expect("single view");
+    assert_eq!(st.view, flora::StudioView::Single);
+}
+
+/// Plan 0199 Phase 5: `--source specimens` defaults `--shot stage` and `show_belt = false`,
+/// `--source outdoor` defaults `show_belt = true`, and `show belt` toggles live via protocol and
+/// `Digit0`, suppressing/restoring the free-fly creative belt.
+#[test]
+fn specimens_defaults_to_stage_hides_belt_and_toggles_live() {
+    let spec_args =
+        crate::cli::parse_args_from(crate::test_support::argv(&["--source", "specimens"]))
+            .expect("parses specimens");
+    assert_eq!(spec_args.specimens_shot, "stage");
+    let spec_modes = spec_args.start_modes(0.0);
+    assert!(
+        !spec_modes.show_belt,
+        "--source specimens must hide creative belt by default"
+    );
+
+    let out_args = crate::cli::parse_args_from(crate::test_support::argv(&["--source", "outdoor"]))
+        .expect("parses outdoor");
+    let out_modes = out_args.start_modes(0.0);
+    assert!(
+        out_modes.show_belt,
+        "--source outdoor must show creative belt by default"
+    );
+
+    // Live toggle via `svet-inspect` protocol (`flip\tshow belt`) and `Run::show_free_fly_belt`.
+    let mut run = bare_run(carved_rock());
+    run.args.headless = false;
+    run.modes.show_belt = false;
+    assert!(!run.show_free_fly_belt());
+    assert!(run.belt_rows([1280, 720], false).is_none());
+
+    let mut s = Session::default();
+    let mut r1 = Vec::new();
+    s.handle("flip\tshow belt", &mut run, &mut r1);
+    assert_eq!(r1, vec!["ok\tshow belt\tshow belt on"]);
+    assert!(run.modes.show_belt);
+    assert!(run.show_free_fly_belt());
+    assert!(run.belt_rows([1280, 720], false).is_some());
+
+    let mut r2 = Vec::new();
+    s.handle("flip\tshow belt", &mut run, &mut r2);
+    assert_eq!(r2, vec!["ok\tshow belt\tshow belt off"]);
+    assert!(!run.modes.show_belt);
+    assert!(!run.show_free_fly_belt());
+    assert!(run.belt_rows([1280, 720], false).is_none());
 }

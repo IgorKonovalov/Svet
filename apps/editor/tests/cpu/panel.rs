@@ -553,6 +553,7 @@ fn external_inspect_app_embeds_editor_without_flythrough() {
                 placement: &[],
                 fixed_keys: &[("F", "toggle torch")],
                 sim_group: None,
+                belt_toggle: None,
             }
         }
     }
@@ -1355,6 +1356,7 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
                 placement: &[],
                 fixed_keys: &[],
                 sim_group: None,
+                belt_toggle: None,
             }
         }
 

@@ -6,8 +6,10 @@
 //! at local `z >= 0` (`z >= 4` for fronds/skirts) so anchoring at `local z = 2` on dry sand
 //! (`top >= 5`) guarantees `plo[2] >= 3 > SEA_LEVEL_Z`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use svet_world::grow::SparseBricks;
 use svet_world::hash::{hash3, mix64};
 use svet_world::lod::MipRule;
 use svet_world::plant::{FarCopy, Item};
@@ -228,12 +230,20 @@ fn grow_coconut_palm_inner(
         rasterize_palm(&spec, rows)
     };
     let mut item = if habit == Habit::Uprooted {
-        Item::new(Arc::new(prefab.clone()), anchor, 2).resting()
+        Item::new(Arc::new(prefab.clone()), anchor, 2)
+            .resting()
+            .with_footing(4)
+            .with_fill_materials(vec![spec.bark])
     } else {
         Item::new(Arc::new(prefab.clone()), anchor, 3)
     };
     if with_far {
-        item = item.with_far_copies(FarCopy::build(&prefab, anchor, CANOPY_RULE));
+        let copies = if habit == Habit::Uprooted {
+            FarCopy::build(&prefab, anchor, CANOPY_RULE)
+        } else {
+            build_palm_far_copies(&spec, rows)
+        };
+        item = item.with_far_copies(copies);
     }
     GrownPalm {
         item,
@@ -342,6 +352,255 @@ fn rasterize_palm(spec: &PalmSpec, rows: PalmRows) -> (Prefab, [i32; 3]) {
     // Anchor at `local z = 2` so flared root bulb seats cleanly into dry sand (`top >= 5`) while
     // keeping every voxel strictly at `plo[2] >= 3 > SEA_LEVEL_Z`.
     (prefab, [-ox, -oy, 2])
+}
+
+/// Builds direct analytical `L1`, `L2` and `L3` [`FarCopy`] prefabs for a standing coconut palm
+/// (Plan 0199 Phase 5): guarantees a 6-connected unbroken curved trunk from base to crown collar
+/// and a cohesive arching frond-umbrella dome + dry-skirt collar with `0` floating confetti dots.
+fn build_palm_far_copies(spec: &PalmSpec, rows: PalmRows) -> [Option<FarCopy>; 3] {
+    [
+        Some(build_palm_far_level(spec, rows, 1)),
+        Some(build_palm_far_level(spec, rows, 2)),
+        Some(build_palm_far_level(spec, rows, 3)),
+    ]
+}
+
+fn put_far_cell(
+    cells: &mut BTreeMap<[i32; 3], MaterialId>,
+    c: [i32; 3],
+    m: MaterialId,
+    overwrite: bool,
+) {
+    if c[2] < 0 {
+        return;
+    }
+    if overwrite {
+        cells.insert(c, m);
+    } else {
+        cells.entry(c).or_insert(m);
+    }
+}
+
+/// Steps 6-connected (one axis at a time) from `from` to `to`, writing `m` at every cell.
+fn connect6_far(
+    cells: &mut BTreeMap<[i32; 3], MaterialId>,
+    mut p: [i32; 3],
+    to: [i32; 3],
+    m: MaterialId,
+    overwrite: bool,
+) {
+    put_far_cell(cells, p, m, overwrite);
+    while p != to {
+        if p[0] != to[0] {
+            p[0] += (to[0] - p[0]).signum();
+            put_far_cell(cells, p, m, overwrite);
+        }
+        if p[1] != to[1] {
+            p[1] += (to[1] - p[1]).signum();
+            put_far_cell(cells, p, m, overwrite);
+        }
+        if p[2] != to[2] {
+            p[2] += (to[2] - p[2]).signum();
+            put_far_cell(cells, p, m, overwrite);
+        }
+    }
+}
+
+fn build_palm_far_level(spec: &PalmSpec, rows: PalmRows, level: u8) -> FarCopy {
+    let e = 1i32 << level;
+    let mut cells: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
+
+    // 1. Continuous 6-connected curved monocot trunk from base (`z = 0`) to crown collar.
+    let mut prev = [0, 0, 0];
+    put_far_cell(&mut cells, prev, spec.bark, true);
+    for z in 0..=spec.trunk_h {
+        let [tx, ty] = spec.trunk_offset(z);
+        let c = [tx.div_euclid(e), ty.div_euclid(e), z.div_euclid(e)];
+        connect6_far(&mut cells, prev, c, spec.bark, true);
+        if (level == 1 && z < 16) || (level == 2 && z < 8) {
+            for d in [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0]] {
+                put_far_cell(
+                    &mut cells,
+                    [c[0] + d[0], c[1] + d[1], c[2]],
+                    spec.bark,
+                    true,
+                );
+            }
+        }
+        prev = c;
+    }
+    let apex_c = prev;
+
+    // 2. Dry brown skirt collar tucked directly beneath the green crownshaft.
+    if spec.dry_skirt > 0 && apex_c[2] >= 2 {
+        add_palm_far_skirt(spec, rows, level, e, apex_c, &mut cells);
+    }
+
+    // 3. Cohesive arching frond-umbrella dome + connected radiating frond arms.
+    if spec.fronds > 0 {
+        add_palm_far_crown(spec, rows, level, e, apex_c, &mut cells);
+    }
+
+    let mut lo = [i32::MAX; 3];
+    let mut hi = [i32::MIN; 3];
+    for &c in cells.keys() {
+        for k in 0..3 {
+            lo[k] = lo[k].min(c[k]);
+            hi[k] = hi[k].max(c[k]);
+        }
+    }
+    let size = [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32);
+    let mut sparse = SparseBricks::new(lo, size);
+    for (c, m) in cells {
+        sparse.set(c, m);
+    }
+    let p = sparse.prefab(lo, size);
+    let origin = [-lo[0] * e, -lo[1] * e, 2 - lo[2] * e];
+    FarCopy::new(Arc::new(p), origin)
+}
+
+fn add_palm_far_skirt(
+    spec: &PalmSpec,
+    rows: PalmRows,
+    level: u8,
+    e: i32,
+    apex_c: [i32; 3],
+    cells: &mut BTreeMap<[i32; 3], MaterialId>,
+) {
+    let skirt_drop = match level {
+        1 => (spec.frond_len * 2 / 3 / e).clamp(5, 10),
+        2 => (spec.frond_len * 2 / 5 / e).clamp(2, 4),
+        _ => 1,
+    };
+    for d in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+        let mut sp = [apex_c[0] + d[0], apex_c[1] + d[1], (apex_c[2] - 1).max(1)];
+        connect6_far(cells, apex_c, sp, rows.dry_frond, false);
+        for k in 1..skirt_drop {
+            let next = [
+                apex_c[0] + d[0] * (1 + i32::from(level == 1 && k >= 2)),
+                apex_c[1] + d[1] * (1 + i32::from(level == 1 && k >= 2)),
+                (apex_c[2] - 1 - k).max(1),
+            ];
+            connect6_far(cells, sp, next, rows.dry_frond, false);
+            sp = next;
+        }
+    }
+}
+
+fn add_palm_far_crown(
+    spec: &PalmSpec,
+    rows: PalmRows,
+    level: u8,
+    e: i32,
+    apex_c: [i32; 3],
+    cells: &mut BTreeMap<[i32; 3], MaterialId>,
+) {
+    let hub_r = match level {
+        1 => (spec.frond_len * 36 / 100 / e).clamp(5, 9),
+        2 => (spec.frond_len * 52 / 100 / e).clamp(4, 6),
+        _ => (spec.frond_len * 60 / 100 / e).clamp(2, 4),
+    };
+    let hub_r2 = hub_r * hub_r;
+    put_far_cell(
+        cells,
+        [apex_c[0], apex_c[1], apex_c[2] + 1],
+        rows.frond_sun,
+        true,
+    );
+    let dome_dz = |rad: i32| {
+        if rad * 3 <= hub_r {
+            1
+        } else if rad * 4 <= hub_r * 3 {
+            0
+        } else {
+            -1
+        }
+    };
+    for r in 1..=hub_r {
+        let arch_dz = dome_dz(r);
+        let prev_dz = dome_dz(r - 1);
+        for dy in -r..=r {
+            for dx in -r..=r {
+                let d2 = dx * dx + dy * dy;
+                if d2 > hub_r2 || dx.abs().max(dy.abs()) != r {
+                    continue;
+                }
+                let z_top = (apex_c[2] + arch_dz).max(1);
+                let cell = [apex_c[0] + dx, apex_c[1] + dy, z_top];
+                let in_dx = if dx != 0 { dx - dx.signum() } else { 0 };
+                let in_dy = if dy != 0 { dy - dy.signum() } else { 0 };
+                let inner = [
+                    apex_c[0] + in_dx,
+                    apex_c[1] + in_dy,
+                    (apex_c[2] + prev_dz).max(1),
+                ];
+                let top_mat = if arch_dz >= 0 {
+                    rows.frond_sun
+                } else {
+                    rows.frond_shade
+                };
+                connect6_far(cells, inner, cell, top_mat, false);
+                if level <= 2 && z_top > 1 && d2 * 2 <= hub_r2 {
+                    put_far_cell(
+                        cells,
+                        [cell[0], cell[1], z_top - 1],
+                        rows.frond_shade,
+                        false,
+                    );
+                }
+            }
+        }
+    }
+
+    let arms = if spec.fronds <= 10 {
+        6usize
+    } else {
+        match level {
+            1 => 14,
+            2 => 8,
+            _ => 6,
+        }
+    };
+    let arm_len = (spec.frond_len / e).max(hub_r + 1);
+    let droop_div = (44 * 256 / spec.droop_scale_q8).max(18);
+    for k in 0..arms {
+        let ang = spec.az_offset.wrapping_add(((k * 64) / arms) as u8) & 63;
+        let dir = dir64(ang);
+        let perp = [-dir[1], dir[0]];
+        let mut ap = [apex_c[0], apex_c[1], apex_c[2] + 1];
+        let rise_q8 = if k.is_multiple_of(2) { 196 } else { 112 };
+        for step in 1..=arm_len {
+            let s_vox = step * e;
+            let dz_vox = ((s_vox * rise_q8) >> 8) - (s_vox * s_vox) / droop_div;
+            let rx = apex_c[0] + (((i64::from(dir[0]) * i64::from(step)) + 2048) >> 12) as i32;
+            let ry = apex_c[1] + (((i64::from(dir[1]) * i64::from(step)) + 2048) >> 12) as i32;
+            let rz = (apex_c[2] + 1 + dz_vox.div_euclid(e)).max(1);
+            let mat = if step * 3 <= arm_len * 2 && k.is_multiple_of(2) {
+                rows.frond_sun
+            } else {
+                rows.frond_shade
+            };
+            connect6_far(cells, ap, [rx, ry, rz], mat, false);
+            if level == 1 && step >= 3 && step < arm_len {
+                let spread = if step * 2 < arm_len { 2 } else { 1 };
+                for side in [-1i32, 1] {
+                    let mut lp = [rx, ry, rz];
+                    for w in 1..=spread {
+                        let lx =
+                            rx + (((i64::from(perp[0] * side) * i64::from(w)) + 2048) >> 12) as i32;
+                        let ly =
+                            ry + (((i64::from(perp[1] * side) * i64::from(w)) + 2048) >> 12) as i32;
+                        let lz = (rz - w).max(1);
+                        connect6_far(cells, lp, [lx, ly, lz], rows.frond_shade, false);
+                        lp = [lx, ly, lz];
+                    }
+                }
+            } else if level == 2 && step >= 2 && step < arm_len && rz > 1 {
+                put_far_cell(cells, [rx, ry, rz - 1], rows.frond_shade, false);
+            }
+            ap = [rx, ry, rz];
+        }
+    }
 }
 
 fn rasterize_crownshaft(

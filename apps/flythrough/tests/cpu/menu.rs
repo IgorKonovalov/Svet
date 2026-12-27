@@ -630,7 +630,7 @@ fn f1_opens_the_keys_page() {
 /// a fixed row, and enter no mode), the mirror's packing (Plan 0107 Phase 3) and the
 /// profiler freeze's `F3` (Plan 0091 Phase 13): each entry that keeps a bind and its binds as
 /// the menu shows them.
-const SHORTCUTS: [(&str, &str); 22] = [
+const SHORTCUTS: [(&str, &str); 23] = [
     ("profile", "F4"),
     ("profiler freeze", "F3"),
     ("walk", "G / pad North"),
@@ -650,6 +650,7 @@ const SHORTCUTS: [(&str, &str); 22] = [
     ("clip pause", "Down"),
     ("knock", "pad East"),
     ("frame readings", "Enter"),
+    ("show belt", "H"),
     ("view", "F9"),
     ("snap", "F / pad D-pad up"),
     ("mirror pack", "U"),

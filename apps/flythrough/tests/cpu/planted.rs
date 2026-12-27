@@ -764,6 +764,9 @@ fn turned_copy(item: &svet_world::plant::Item, rot: svet_world::Rot) -> svet_wor
     if let Some(d) = item.footing {
         copy = copy.with_footing(d);
     }
+    if let Some(mats) = item.fill_materials() {
+        copy = copy.with_fill_materials(mats.to_vec());
+    }
     copy
 }
 

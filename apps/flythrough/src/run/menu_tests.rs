@@ -252,9 +252,10 @@ fn the_overlay_is_chosen_by_tester_menu_and_stats() {
 /// rows; the profile's `PageDown`, the source's `Home`, the hour's `PageUp`, the day cycle's
 /// `End` and the trees' `CapsLock`): text here, bound to nothing now (`Delete` is bound again,
 /// to the remove key of the entities; `F3` to the profiler's freeze; `2`, `3`, `5`, `7`, `8` and `R` to the belt's
-/// placement mode and turn; `F` to the structures' snap; `E` places only in the mode).
+/// placement mode and turn; `F` to the structures' snap; `E` places only in the mode; `H` toggles
+/// `show belt` for Plan 0199 Phase 5).
 // keys:typed-begin
-const FORMER_KEYS: [KeyCode; 34] = [
+const FORMER_KEYS: [KeyCode; 33] = [
     KeyCode::PageDown,
     KeyCode::Home,
     KeyCode::PageUp,
@@ -281,7 +282,6 @@ const FORMER_KEYS: [KeyCode; 34] = [
     KeyCode::KeyK,
     KeyCode::F11,
     KeyCode::F12,
-    KeyCode::KeyH,
     KeyCode::KeyJ,
     KeyCode::KeyE,
     KeyCode::KeyY,

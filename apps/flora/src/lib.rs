@@ -13,9 +13,10 @@ pub mod specimens;
 
 pub use habit::Habit;
 pub use specimens::{
-    CATALOG, KnobDef, KnobKind, SHOT_NAMES, STAGE_ORIGIN, SpecimenKind, SpecimenParams,
-    SpecimenPreset, SpecimenResult, SpecimenShot, SpecimenStats, SpecimensSource, grow_specimen,
-    grow_specimen_stage, preset_by_id, shot,
+    CATALOG, KnobDef, KnobKind, LIFECYCLE_STAGES, SHOT_NAMES, STAGE_ORIGIN, STAGE_PLINTH_HALF,
+    SpecimenKind, SpecimenParams, SpecimenPreset, SpecimenResult, SpecimenShot, SpecimenStats,
+    SpecimensSource, StudioView, build_plinth_prefab, grow_specimen, grow_specimen_stage,
+    preset_by_id, shot, specimen_plinth_half,
 };
 
 use std::sync::Arc;
@@ -111,6 +112,22 @@ pub fn footing_item(prefab: Prefab, anchor: [i32; 3], weight: u16, footing: u8) 
     } else {
         item
     }
+}
+
+/// Basal structural wood/bark material set permitted to extrude downward footing/resting
+/// columns (strictly excludes leaves, needles and fronds so overhanging crowns never drape
+/// curtain walls down slopes or plinth edges).
+pub(crate) fn wood_fill_materials(bark: MaterialId, detail: &WoodDetail) -> Vec<MaterialId> {
+    let mut mats = vec![bark];
+    for m in [detail.scar_material, detail.sapwood, detail.heartwood]
+        .into_iter()
+        .flatten()
+    {
+        if !mats.contains(&m) {
+            mats.push(m);
+        }
+    }
+    mats
 }
 
 /// Bark, collar, scar and concentric interior wood anatomy specification (Plan 0194).

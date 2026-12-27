@@ -577,12 +577,25 @@ pub struct FillColumn {
 /// The columns of `prefab` whose lowest written voxel lies under local z `limit`, y then x
 /// ascending: every column for a resting item, the foot's for a footing.
 pub fn fill_columns(prefab: &Prefab, limit: i32) -> Vec<FillColumn> {
+    fill_columns_filtered(prefab, limit, None)
+}
+
+/// Like [`fill_columns`], additionally restricting emitted columns to those whose lowest written
+/// voxel holds one of `allowed` when `Some` (e.g. basal bark/wood/stone, never overhanging
+/// foliage or needle crowns).
+pub fn fill_columns_filtered(
+    prefab: &Prefab,
+    limit: i32,
+    allowed: Option<&[MaterialId]>,
+) -> Vec<FillColumn> {
     let s = prefab.size().map(|v| v as i32);
     let top = s[2].min(limit.max(0));
     let mut out = Vec::new();
     for y in 0..s[1] {
         for x in 0..s[0] {
-            if let Some((z, m)) = (0..top).find_map(|z| prefab.get([x, y, z]).map(|m| (z, m))) {
+            if let Some((z, m)) = (0..top).find_map(|z| prefab.get([x, y, z]).map(|m| (z, m)))
+                && allowed.is_none_or(|mats| mats.contains(&m))
+            {
                 out.push(FillColumn {
                     xy: [x as u32, y as u32],
                     z: z as u32,

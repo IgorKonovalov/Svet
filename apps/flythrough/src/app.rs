@@ -414,6 +414,16 @@ impl Flythrough {
         self.run.as_ref().map_or(0, |r| r.state_gen)
     }
 
+    /// Whether the fly-through is currently configured for `--source specimens` so `svet-editor`
+    /// can auto-focus `Tab::Specimens` and default the creative belt hidden on launch.
+    pub fn is_specimens_mode(&self) -> bool {
+        self.run
+            .as_ref()
+            .map_or(self.args.mode.is_specimens(), |r| {
+                r.args.mode.is_specimens()
+            })
+    }
+
     /// Marks the fly-through as embedded inside an editor window (ADR-0124), suppressing bitmap
     /// `HudOverlay`, `fps_meter`, and the in-engine `Tab` menu overlay.
     pub fn set_embedded(&mut self, embedded: bool) {

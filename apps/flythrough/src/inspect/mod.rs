@@ -363,6 +363,9 @@ impl MenuHost for Run {
             .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
         stage.preset_id = preset.id.to_owned();
         stage.params = preset.defaults;
+        if stage.view == flora::StudioView::Gallery {
+            stage.view = flora::StudioView::Single;
+        }
         let pal = {
             let table = self.world.materials();
             crate::specimens::palette_from_table(&table)
@@ -375,7 +378,12 @@ impl MenuHost for Run {
         match res {
             Ok(()) => {
                 if on_spec {
-                    self.fly.camera = crate::specimens::stage_camera(stage.params.height);
+                    self.fly.camera = match stage.view {
+                        flora::StudioView::Lifecycle => {
+                            crate::specimens::lifecycle_camera(stage.last_span_x, stage.last_max_h)
+                        }
+                        _ => crate::specimens::stage_camera(stage.last_max_h),
+                    };
                 }
                 self.still_frames = 0;
                 out.push(format!(
@@ -402,6 +410,9 @@ impl MenuHost for Run {
             return;
         }
         stage.params = next;
+        if stage.view == flora::StudioView::Gallery {
+            stage.view = flora::StudioView::Single;
+        }
         let pal = {
             let table = self.world.materials();
             crate::specimens::palette_from_table(&table)
@@ -432,6 +443,9 @@ impl MenuHost for Run {
             return;
         };
         stage.params = preset.defaults;
+        if stage.view == flora::StudioView::Gallery {
+            stage.view = flora::StudioView::Single;
+        }
         let pal = {
             let table = self.world.materials();
             crate::specimens::palette_from_table(&table)
@@ -452,6 +466,76 @@ impl MenuHost for Run {
                 self.bump_state_gen();
             }
             Err(why) => out.push(session::err(2, why)),
+        }
+    }
+
+    fn specimen_view(&mut self, mode: &str, out: &mut Vec<String>) {
+        let Some(view) = flora::StudioView::from_name(mode) else {
+            out.push(session::err(
+                3,
+                format!("unknown specimen view \"{mode}\"; use single, lifecycle or gallery"),
+            ));
+            return;
+        };
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        stage.view = view;
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        match view {
+            flora::StudioView::Gallery => {
+                if let Err(why) = stage.view_dry(view, &pal) {
+                    out.push(session::err(3, why));
+                    return;
+                }
+                if on_spec && self.args.specimens_shot == "stage" {
+                    let mut args = self.args.clone();
+                    args.specimens_shot = "all";
+                    args.eye = None;
+                    self.opened = Some(args);
+                    self.switch = true;
+                } else if on_spec && let Some(s) = flora::shot("all") {
+                    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+                    self.fly.camera = crate::camera_looking_at(center(s.eye), center(s.target));
+                }
+                self.still_frames = 0;
+                out.push(format!("ok\tspecimen\tlayout\t{}", view.name()));
+                if let Some(st) = &self.specimen_stage {
+                    st.write_knobs_and_stats(out);
+                }
+                self.bump_state_gen();
+                self.say("specimens: showcase gallery".to_owned());
+            }
+            flora::StudioView::Single | flora::StudioView::Lifecycle => {
+                let res = if let Some(net) = self.net.as_mut() {
+                    stage.restamp_server(&mut net.server, &pal)
+                } else {
+                    stage.view_dry(view, &pal)
+                };
+                match res {
+                    Ok(()) => {
+                        if on_spec {
+                            self.fly.camera = match view {
+                                flora::StudioView::Lifecycle => crate::specimens::lifecycle_camera(
+                                    stage.last_span_x,
+                                    stage.last_max_h,
+                                ),
+                                _ => crate::specimens::stage_camera(stage.last_max_h),
+                            };
+                        }
+                        self.still_frames = 0;
+                        out.push(format!("ok\tspecimen\tlayout\t{}", view.name()));
+                        stage.write_knobs_and_stats(out);
+                        self.bump_state_gen();
+                        self.say(format!("specimens: {}", view.name()));
+                    }
+                    Err(why) => out.push(session::err(3, why)),
+                }
+            }
         }
     }
 

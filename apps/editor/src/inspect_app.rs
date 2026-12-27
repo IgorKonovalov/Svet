@@ -74,6 +74,11 @@ pub trait InspectApp: App {
     fn tile_rgba(&self, _tile_id: u32) -> Option<&[u8]> {
         None
     }
+    /// Whether the hosted app launches in specimen-studio mode so `svet-editor` auto-focuses
+    /// `Tab::Specimens` and defaults the creative belt hidden on launch (Plan 0199 Phase 5).
+    fn prefers_specimens_tab(&self) -> bool {
+        false
+    }
 }
 
 #[cfg(feature = "flythrough")]
@@ -132,6 +137,10 @@ impl InspectApp for flythrough::app::Flythrough {
 
     fn tile_rgba(&self, tile_id: u32) -> Option<&[u8]> {
         flythrough::app::Flythrough::tile_rgba(self, tile_id)
+    }
+
+    fn prefers_specimens_tab(&self) -> bool {
+        flythrough::app::Flythrough::is_specimens_mode(self)
     }
 }
 

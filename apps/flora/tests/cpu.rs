@@ -288,8 +288,13 @@ fn specimens_source_generates_labeled_plinths() {
             }
         }
     }
-    // Check neighbour chunk south of STAGE_ORIGIN where the front-apron tag sits (`y = -180 - 44 + 1`).
-    let tag_c = VoxelCoord([STAGE_ORIGIN[0], STAGE_ORIGIN[1] - 42, 3]).chunk();
+    // Check neighbour chunk south of STAGE_ORIGIN where the front-apron tag sits (`y = STAGE_ORIGIN[1] - half_w + 2`).
+    let stage_hw = src
+        .plinth_bounds()
+        .into_iter()
+        .find(|&(c, _)| c == [STAGE_ORIGIN[0], STAGE_ORIGIN[1]])
+        .map_or(44, |(_, hw)| hw);
+    let tag_c = VoxelCoord([STAGE_ORIGIN[0], STAGE_ORIGIN[1] - stage_hw + 2, 3]).chunk();
     if tag_c != sc {
         let mut tchunk = Chunk::default();
         src.chunk(tag_c, &mut tchunk);
@@ -314,4 +319,238 @@ fn specimens_source_generates_labeled_plinths() {
     // Verify chunk generation at trees gallery origin `[0, 30, 3]`.
     let mut gchunk = Chunk::default();
     src.chunk(ChunkCoord([0, 0, 0]), &mut gchunk);
+}
+
+/// Plan 0199 Phase 5: `StudioFloor::coarse_chunk` emits plinth slabs (`z = 1..=3`) across L1..L3,
+/// `SpecimensSource::new_stage` isolates a single specimen (`0` distant gallery rows), and
+/// `SpecimensSource::new_gallery` places non-overlapping dynamically sized plinths.
+#[test]
+fn studio_coarse_chunks_emit_plinth_slabs_and_stage_is_isolated() {
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    let pal = FloraPalette::test_palette();
+    let stage = SpecimensSource::new_stage(1, pal);
+    assert_eq!(
+        stage.specimen_count(),
+        1,
+        "isolated stage must place exactly 1 specimen (0 distant gallery rows)"
+    );
+    let stage_plinths = stage.plinth_bounds();
+    assert_eq!(stage_plinths.len(), 1);
+    assert_eq!(stage_plinths[0].0, [STAGE_ORIGIN[0], STAGE_ORIGIN[1]]);
+
+    // Verify L1, L2 and L3 coarse_chunk all emit `plinth_stone` on the exposed plinth apron
+    // (away from the central tree trunk at `STAGE_ORIGIN`).
+    let half_w = stage_plinths[0].1;
+    let probe_x = STAGE_ORIGIN[0] + half_w - 4;
+    let probe_y = STAGE_ORIGIN[1] + half_w - 4;
+    for level in 1u8..=3 {
+        let e = 1i32 << level;
+        let cc = ChunkCoord([probe_x.div_euclid(64 * e), probe_y.div_euclid(64 * e), 0]);
+        let mut chunk = Chunk::default();
+        let fill = stage.coarse_chunk(ClipCoord::new(level, cc), MipRule::AnySolid, &mut chunk);
+        assert_eq!(
+            fill,
+            ClipFill::Cells,
+            "L{level} stage floor must emit cells"
+        );
+        let cell_x = (probe_x.div_euclid(e)).rem_euclid(64);
+        let cell_y = (probe_y.div_euclid(e)).rem_euclid(64);
+        let top_cell_z = if level == 1 { 1 } else { 0 }; // L1 z=2..3, L2 z=0..3, L3 z=0..7
+        let v = VoxelCoord([cell_x, cell_y, top_cell_z]);
+        let m = chunk.brick(v.brick_slot()).get(v.index_in_brick());
+        assert_eq!(
+            m, pal.plinth_stone,
+            "L{level} coarse_chunk missing plinth stone at plinth apron ({probe_x},{probe_y}) (got {m})"
+        );
+    }
+
+    // Verify gallery plinths never overlap each other.
+    let gallery = SpecimensSource::new_gallery(1, pal);
+    let bounds = gallery.plinth_bounds();
+    assert!(bounds.len() >= 25);
+    for i in 0..bounds.len() {
+        for j in (i + 1)..bounds.len() {
+            let (ci, hi) = bounds[i];
+            let (cj, hj) = bounds[j];
+            let sep_x = (ci[0] - cj[0]).abs() > hi + hj;
+            let sep_y = (ci[1] - cj[1]).abs() > hi + hj;
+            assert!(
+                sep_x || sep_y,
+                "gallery plinths {i} ({ci:?}, hw={hi}) and {j} ({cj:?}, hw={hj}) overlap"
+            );
+        }
+    }
+}
+
+/// Plan 0199 Phase 5: across all 19 `CATALOG` presets and all 7 `Habit`s, `0` leaf/needle/frond
+/// voxels appear in footing/resting fill columns, `Habit::Uprooted` restricts resting support
+/// strictly to basal wood contact columns (`z < anchor[2] + 4`), and stamping on a sized plinth
+/// leaves `0` overhanging curtain walls dropping to `z = 0`.
+#[test]
+fn no_catalog_specimen_extrudes_foliage_or_overhang_curtains_across_all_habits() {
+    let pal = FloraPalette::test_palette();
+    let mut foliage = BTreeSet::new();
+    for arr in [
+        pal.oak_leaves,
+        pal.beech_leaves,
+        pal.birch_leaves,
+        pal.willow_leaves,
+        pal.columnar_leaves,
+        pal.giant_broad_leaves,
+        pal.spruce_leaves,
+        pal.blue_spruce_leaves,
+        pal.pine_leaves,
+        pal.slim_pine_leaves,
+        pal.scrub_pine_leaves,
+        pal.giant_conifer_leaves,
+    ] {
+        foliage.extend(arr);
+    }
+    foliage.insert(pal.frond_sun);
+    foliage.insert(pal.frond_shade);
+    foliage.insert(pal.dry_frond);
+    foliage.insert(pal.coastal_scrub);
+
+    for preset in CATALOG {
+        for habit in Habit::ALL {
+            let mut params = preset.defaults;
+            params.habit = habit;
+            if params.height > 200 {
+                params.height = 140;
+                params.radius = 44;
+            }
+            let res = flora::grow_specimen_stage(preset.id, params, &pal).expect("preset builds");
+            if let Some(cols) = res.item.fill_columns() {
+                for col in cols {
+                    assert!(
+                        !foliage.contains(&col.material),
+                        "preset {} habit {:?} extruded foliage material {} in fill_columns",
+                        preset.id,
+                        habit,
+                        col.material
+                    );
+                    if habit == Habit::Uprooted {
+                        assert!(
+                            (col.z as i32) < res.anchor[2] + 4,
+                            "preset {} Uprooted extruded elevated limb at z={} (anchor_z={})",
+                            preset.id,
+                            col.z,
+                            res.anchor[2]
+                        );
+                    }
+                }
+            }
+            let half_w = flora::specimen_plinth_half(&res.item, 24);
+            assert!(
+                half_w >= res.item.reach() + 8,
+                "preset {} habit {:?} plinth half_w={half_w} smaller than reach+8={}",
+                preset.id,
+                habit,
+                res.item.reach() + 8
+            );
+        }
+    }
+}
+
+/// Plan 0199 Phase 5: analytical coconut palm `L1..L3` `FarCopy` prefabs guarantee an unbroken
+/// 6-connected curved trunk from base to crown collar, a single 6-connected component (`0`
+/// floating confetti dots), and `>= 24` L2 / `>= 6` L3 solid crown cells on leafy habits.
+#[test]
+fn coconut_palm_analytical_far_copies_keep_continuous_trunk_and_umbrella_crown() {
+    use std::collections::VecDeque;
+
+    let pal = FloraPalette::test_palette();
+    let rows = PalmRows {
+        palm_bark: pal.palm_bark,
+        bleached_bark: pal.bark_pale,
+        frond_sun: pal.frond_sun,
+        frond_shade: pal.frond_shade,
+        dry_frond: pal.dry_frond,
+        scrub: pal.coastal_scrub,
+    };
+    let habits = [
+        Habit::Natural,
+        Habit::Sapling,
+        Habit::Ancient,
+        Habit::Windswept,
+        Habit::DeadSnag,
+        Habit::StormBroken,
+    ];
+    for v in 0..4usize {
+        for habit in habits {
+            let g = grow_coconut_palm(1, v, habit, rows, PalmOverrides::default());
+            for level in 1u8..=3 {
+                let fc = g
+                    .item
+                    .far_copy(level, Rot::IDENTITY)
+                    .expect("standing palm must have L1..L3 FarCopy");
+                let mut all: BTreeSet<[i32; 3]> = BTreeSet::new();
+                let mut trunk_zs: BTreeSet<i32> = BTreeSet::new();
+                let mut crown_cells = 0usize;
+                fc.cells.for_each_written(|l, m| {
+                    let p = l.map(|c| c as i32);
+                    all.insert(p);
+                    if m == pal.palm_bark || m == pal.bark_pale {
+                        trunk_zs.insert(p[2]);
+                    }
+                    if m == pal.frond_sun || m == pal.frond_shade {
+                        crown_cells += 1;
+                    }
+                });
+                assert!(!all.is_empty(), "v={v} {habit:?} L{level} empty");
+                // Continuous trunk Z coverage from base to top bark cell (`0` vertical breaks).
+                let z_min = *trunk_zs.iter().next().expect("trunk base");
+                let z_max = *trunk_zs.iter().next_back().expect("trunk top");
+                assert!(
+                    z_max > z_min + 2,
+                    "v={v} {habit:?} L{level} trunk too short: {z_min}..={z_max}"
+                );
+                for z in z_min..=z_max {
+                    assert!(
+                        trunk_zs.contains(&z),
+                        "v={v} {habit:?} L{level} trunk broken at cz={z} (span {z_min}..={z_max})"
+                    );
+                }
+                // Single 6-connected component (`0` disconnected floating confetti dots).
+                let start = *all.iter().next().unwrap();
+                let mut seen = BTreeSet::from([start]);
+                let mut q = VecDeque::from([start]);
+                while let Some(cur) = q.pop_front() {
+                    for d in [
+                        [1, 0, 0],
+                        [-1, 0, 0],
+                        [0, 1, 0],
+                        [0, -1, 0],
+                        [0, 0, 1],
+                        [0, 0, -1],
+                    ] {
+                        let nb = [cur[0] + d[0], cur[1] + d[1], cur[2] + d[2]];
+                        if all.contains(&nb) && seen.insert(nb) {
+                            q.push_back(nb);
+                        }
+                    }
+                }
+                assert_eq!(
+                    seen.len(),
+                    all.len(),
+                    "v={v} {habit:?} L{level} has {} disconnected cells",
+                    all.len() - seen.len()
+                );
+                if habit != Habit::DeadSnag {
+                    if level == 2 {
+                        assert!(
+                            crown_cells >= 24,
+                            "v={v} {habit:?} L2 crown cells {crown_cells} < 24"
+                        );
+                    } else if level == 3 {
+                        assert!(
+                            crown_cells >= 6,
+                            "v={v} {habit:?} L3 crown cells {crown_cells} < 6"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

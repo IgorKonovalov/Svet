@@ -2644,3 +2644,27 @@ the 4-tap `grad(eta)` lookup on liquid hits, and total `march GPU` holds **`9.74
 (`+0.055 ms` pair mean) and **`11.759–11.828 ms`** Rich (`+0.068 ms` pair mean), both well under
 the `16.6 ms` frame budget. On dry `cave --profile floor` (`1920x1080`), `gpu:water wave` runs `0`
 dispatches (`0.000 ms`).
+
+## Tree habits, broadleaf scaffolds, analytical far palms and `Tab::Specimens` ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+
+Settled RTX 3080 Laptop `Floor` `1920x1080` (`960x540` internal FSR 2 scale 2, `--settle-far
+--frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, unbroken `exclusive` perf
+lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS uncapped `83–96 C`, NVIDIA GeForce RTX 3080
+Laptop GPU 8 GB, driver `615.78.08`, 1-min load `6.88–11.66`, loaded: indicative;
+[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+
+| cell (`Floor` `1920x1080`) | binary | `far raster` (ms) | `hit` (ms) | `far + hit` (ms) | `light` (ms) | `egui` GPU p50 / p99 (ms) | `gpu frame` / `march GPU` p50 (ms) | `frame CPU` p50 (ms) | `far levels` live (MiB) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `outdoor 08:00` | `flythrough` | 1.207 | 1.069 | **2.276** (met `<= 3.0`) | 1.018 | — | **10.840** / **10.857** (met) | 2.693 | 232 |
+| `beach shore 12:00` | `flythrough` | 0.635 | 2.706 | 3.341 (`-0.010` vs 0183) | 1.223 | — | **13.705** / **13.787** (met) | 3.426 | 160 |
+| `outdoor 08:00` (`Tab::Specimens` closed) | `svet-editor` | 1.137 | 1.002 | **2.139** (met `<= 3.0`) | 0.943 | **0.040** / 0.053 (met `< +0.3`) | **10.170** / **10.175** (met) | 2.113 | 232 |
+| `specimens` (isolated stage) | `flythrough` | 0.096 | 0.798 | **0.894** (met `<= 3.0`) | 0.966 | — | **6.749** / **6.750** (met) | 1.392 | 93 |
+| `specimens` (`Tab::Specimens` open) | `svet-editor` | 0.095 | 0.754 | **0.849** (met `<= 3.0`) | 0.914 | **0.040** / 0.041 (met `< +0.3`) | **6.459** / **6.467** (met) | 1.314 | 93 |
+
+Multi-leader broadleaf scaffolds, horizontal foliage plates and seven ecological `Habit`s keep
+`outdoor 08:00` `far raster + hit` at **`2.276 ms`** (`<= 3.0 ms` met, `+0.074 ms` vs Plan 0188's
+`2.202 ms`) and `far levels` live at **`232 MiB`** (down from Plan 0188's `241 MiB`); analytical
+`L1..L3` coconut-palm `FarCopy` prefabs keep `beach shore` `far levels` live at **`160 MiB`** (down
+from Plan 0183's `166 MiB`) and `far + hit` at **`3.341 ms`** (`-0.010 ms` vs Plan 0183); and
+`svet-editor` holds **`0.040 ms`** `egui` GPU p50 both with `Tab::Specimens` closed and open
+(`+0.000 ms` open-tab GPU overhead, `< +0.3 ms` met).

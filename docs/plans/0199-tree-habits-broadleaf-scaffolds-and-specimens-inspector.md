@@ -121,16 +121,21 @@ pub enum Habit {
 | 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | done (2026-12-27; added `specimen` verb & `specimen`/`knob`/`stat` replies to `svet-runtime::inspect`, live `WorldWriter` restamping in `flythrough::specimens`, protocol-driven `Tab::Specimens` in `svet-editor` with 0 hardcoded species/knob literals; placed CPU tests in new `apps/editor/tests/cpu/specimens.rs` to stay under `panel.rs`'s 2,000-line cap) |
 | 3: Refresh trees, habits, palms & corals across `outdoor`, `mountains`, `ruins` & `beach` | dev | done (2026-12-27; migrated `flythrough::trees`, `flythrough::mountains` + `terrain::mountains::planting`, `ruins::vegetation::plants`, and `atoll::{flora,corals}` onto `apps/flora`; added `WoodDetail::open_tip_ends` for standing snags and quadratic bole taper in `grow::scaffold`; added `dry-frond` row to `atoll` materials; lifted two camera-path keys in `flythrough::path` over refreshed crowns; parallel release `outdoor` build 1.12 s, 4-world RAM 20.56 MB) |
 | 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | done (2026-12-27, `live/session3.sh` Runs 3, 5, 6 & 7; `mountains`/`ruins` approved; `Specimens` isolated dropdown/lifecycle view, plinth fixes, far palm mips & belt toggle folded into Phase 5) |
-| 5: Studio/palm rework, belt visibility toggle, determinism/golden refresh & NFR §2/§3/§7 readings | dev | not started |
+| 5: Studio/palm rework, belt visibility toggle, determinism/golden refresh & NFR §2/§3/§7 readings | dev | done (2026-12-27; added `Item::with_fill_materials` in `svet-world` for basal-only drape, split `apps/flora/src/specimens/{catalog,studio}.rs`, added `StudioFloor::coarse_chunk` plinths & isolated default stage + `specimen\tlayout`, analytical `L1..L3` palm `FarCopy`, live `H` / `View -> Creative belt` toggle hidden on `specimens`; refreshed 5 goldens & NFR §2/§3/§7 readings) |
 
 ### Notes
 
+- Phase 1: Added `DrapeProfile` to `svet_world::plant::Drape` and preserved it in `flythrough` `grown_set` cache; wired `RunMode::Specimens` across `flythrough` CLI/materials/loading/still.
+- Phase 2: Placed `svet-editor` `Tab::Specimens` CPU tests in `apps/editor/tests/cpu/specimens.rs` to keep `panel.rs` under the 2,000-line cap; added `grow_*_near` helpers in `apps/flora` for `<= 30 ms` live restamping (`12.4–17.5 ms`).
+- Phase 3: Added `WoodDetail::open_tip_ends` and quadratic bole taper in `svet-world::grow`, `dry-frond` material row in `apps/atoll`, and `apps/terrain/src/mountains/planting.rs`; lifted two `flythrough::path` keys (`OUTDOOR_KEYS` 11.0 s, `WOODS_KEYS` 34.0 s) over refreshed crowns.
+- Phase 5: Added `Item::with_fill_materials` in `svet-world::plant` to guarantee zero foliage/limb overhang curtains across all 19 presets x 7 `Habit`s; split `apps/flora/src/specimens.rs` into `specimens/{catalog,studio}.rs`; noted 8 flora-refreshed stale README shots from `shoot-images.mjs --check` in `docs/backlog.md`.
+
 ### Close triggers
 
-- **Public API changed:** `svet_world::grow::{scaffold, ScaffoldSettings, PlateClusters, Tips::Plates}`, `svet_world::plant::{DrapeProfile, FarCopy}` L3 crown retention, `svet_runtime::inspect::Host` `specimen` verbs, new workspace app crate `apps/flora`, `svet_editor::ui::bottom::Tab::Specimens`
-- **Budget readings:** `docs/nfr.md` §7 (parallel flora table build `<= 1.5 s`, single-specimen regrow `<= 30 ms`), §3 (bit-plane `Prefab` + `FarCopy` RAM `<= 30 MB`), §2 (`far raster + hit <= 3.0 ms` RTX 3080 `Floor` 1080p, `svet-editor` `< +0.3 ms` GPU)
+- **Public API changed:** `svet_world::grow::{scaffold, ScaffoldSettings, PlateClusters, Tips::Plates}`, `svet_world::plant::{DrapeProfile, FarCopy}` L3 crown retention & `Item::with_fill_materials`, `svet_runtime::inspect::Host` `specimen` verbs (`list|load|set|reset|layout`), new workspace app crate `apps/flora`, `flythrough::toggles::SHOW_BELT` (`H` key), `svet_editor::ui::bottom::Tab::Specimens` & `View -> Creative belt`
+- **Budget readings:** `docs/nfr.md` §7 (`build_classes` median `1.06 s <= 1.5 s`, single-specimen regrow `12.4–17.5 ms <= 30 ms`), §3 (4-world bit-plane `Prefab` + `FarCopy` RAM `20.52 MB <= 30 MB` / `<= 40 MB` track cap), §2 (RTX 3080 `Floor` 1080p `outdoor` `far raster + hit` `2.276 ms <= 3.0 ms`, `gpu frame` `10.840 ms`, `svet-editor` `Tab::Specimens` closed/open `egui GPU` `0.040 ms < +0.3 ms`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 done 2026-12-27; Phase 5 rework verified headlessly, ready for close review)
 
 ## Followups
 

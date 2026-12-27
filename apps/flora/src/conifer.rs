@@ -251,8 +251,9 @@ fn grow_conifer_inner(
 
     let skeleton_hash = skel.hash();
     let g = rasterize_with(&skel, bark, &tips, detail);
-    let mut item =
-        Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight).with_footing(recipe.footing);
+    let mut item = Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight)
+        .with_footing(recipe.footing)
+        .with_fill_materials(crate::wood_fill_materials(bark, &detail));
     if with_far {
         item = item.with_far(CANOPY_RULE);
     }
