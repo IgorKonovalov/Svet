@@ -1,16 +1,17 @@
 //! Specimen catalog, parameter schema and plinth-grid [`SpecimensSource`] (`--source specimens`,
-//! `--shot trees|conifers|palms|stage`; ADR-0141, Plan 0199).
+//! `--shot trees|conifers|palms|undergrowth|rocks|fungi|stage`; ADR-0141, Plan 0199, Plan 0200).
 //!
 //! Pure integer / fixed-point math (`0` floats, `0` `HashMap`).
 
-use std::sync::Arc;
+mod catalog;
+mod studio;
 
-use svet_world::decorate::Halo;
-use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
-use svet_world::lod::{ClipCoord, ClipFill, MipRule};
-use svet_world::plant::{Item, Plant, PlantedSource, Planting};
+pub use catalog::CATALOG;
+pub use studio::SpecimensSource;
+
+use svet_world::Prefab;
+use svet_world::plant::Item;
 use svet_world::prefab::Rot;
-use svet_world::{BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, VoxelCoord, WorldSource};
 
 use crate::FloraPalette;
 use crate::broadleaf::{
@@ -23,13 +24,29 @@ use crate::conifer::{
     scrub_pine_recipe, spruce_recipe,
 };
 use crate::coral::{CoralKind, CoralRows, grow_coral};
+use crate::driftwood::{
+    DriftwoodKind, DriftwoodOverrides, DriftwoodRows, grow_driftwood, grow_driftwood_near,
+};
+use crate::fungi::{FungusForm, FungusOverrides, FungusRows, grow_fungus, grow_fungus_near};
 use crate::habit::Habit;
 use crate::palm::{
     PalmOverrides, PalmRows, grow_coconut_palm, grow_coconut_palm_near, grow_littoral_scrub,
 };
+use crate::rocks::{RockKind, RockOverrides, RockRows, grow_rock, grow_rock_near};
+use crate::undergrowth::{
+    UndergrowthKind, UndergrowthOverrides, UndergrowthRows, grow_undergrowth, grow_undergrowth_near,
+};
 
 /// `--shot` names accepted by `--source specimens`.
-pub const SHOT_NAMES: [&str; 4] = ["trees", "conifers", "palms", "stage"];
+pub const SHOT_NAMES: [&str; 7] = [
+    "trees",
+    "conifers",
+    "palms",
+    "undergrowth",
+    "rocks",
+    "fungi",
+    "stage",
+];
 
 /// World anchor `[x, y, z]` of the isolated single-specimen `stage` plinth top.
 pub const STAGE_ORIGIN: [i32; 3] = [0, -180, 3];
@@ -37,7 +54,7 @@ pub const STAGE_ORIGIN: [i32; 3] = [0, -180, 3];
 /// Camera shot pose on [`SpecimensSource`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpecimenShot {
-    /// Shot name (`trees`, `conifers`, `palms` or `stage`).
+    /// Shot name (`trees`, `conifers`, `palms`, `undergrowth`, `rocks`, `fungi` or `stage`).
     pub name: &'static str,
     /// Camera eye voxel.
     pub eye: [i32; 3],
@@ -63,6 +80,21 @@ pub fn shot(name: &str) -> Option<SpecimenShot> {
             eye: [0, 695, 84],
             target: [0, 820, 58],
         }),
+        "undergrowth" => Some(SpecimenShot {
+            name: "undergrowth",
+            eye: [0, 1140, 34],
+            target: [0, 1220, 14],
+        }),
+        "rocks" => Some(SpecimenShot {
+            name: "rocks",
+            eye: [0, 1410, 48],
+            target: [0, 1545, 18],
+        }),
+        "fungi" => Some(SpecimenShot {
+            name: "fungi",
+            eye: [0, 1780, 116],
+            target: [0, 1995, 88],
+        }),
         "stage" => Some(SpecimenShot {
             name: "stage",
             eye: [0, STAGE_ORIGIN[1] - 190, STAGE_ORIGIN[2] + 92],
@@ -83,6 +115,14 @@ pub enum SpecimenKind {
     Palm,
     /// Submerged reef coral or sponge.
     Coral,
+    /// Four-tier `10 cm` undergrowth archetype.
+    Undergrowth,
+    /// Erratic boulder, stratified outcrop, scree cluster or shore cobble.
+    Rock,
+    /// Sun-bleached shoreline driftwood log or root butt.
+    Driftwood,
+    /// Woodland or landmark giant fungus.
+    Fungus,
 }
 
 impl SpecimenKind {
@@ -93,6 +133,10 @@ impl SpecimenKind {
             Self::Conifer => "conifer",
             Self::Palm => "palm",
             Self::Coral => "coral",
+            Self::Undergrowth => "undergrowth",
+            Self::Rock => "rock",
+            Self::Driftwood => "driftwood",
+            Self::Fungus => "fungus",
         }
     }
 }
@@ -120,7 +164,7 @@ pub struct KnobDef {
     pub kind: KnobKind,
 }
 
-/// Canonical knob definitions shared by every specimen preset.
+/// Canonical habit labels shared by every specimen preset.
 pub const HABIT_LABELS: [&str; 7] = [
     "natural",
     "sapling",
@@ -134,7 +178,7 @@ pub const HABIT_LABELS: [&str; 7] = [
 /// Metadata and default live-tuning knobs for one catalog specimen preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SpecimenPreset {
-    /// Unique stable wire id (e.g. `"oak"`, `"spruce"`, `"table-coral"`).
+    /// Unique stable wire id (e.g. `"oak"`, `"woodland-fern"`, `"giant-mushroom"`).
     pub id: &'static str,
     /// Human-readable display label.
     pub label: &'static str,
@@ -153,19 +197,19 @@ pub struct SpecimenParams {
     pub seed: u64,
     /// Ecological habit.
     pub habit: Habit,
-    /// Height in voxels.
+    /// Height (or driftwood length) in voxels.
     pub height: i32,
-    /// Crown / plate radius in voxels.
+    /// Crown / plate / boulder / cap radius in voxels.
     pub radius: i32,
     /// Crown start height fraction (`0..=220`, in 1/256ths).
     pub crown_start: i32,
-    /// Secondary leaders (broadleaf) or whorls/limbs (conifer).
+    /// Secondary leaders, whorls, fronds, blades, fracture cuts or stubs.
     pub leaders_or_whorls: i32,
-    /// Horizontal lean magnitude in voxels.
+    /// Horizontal lean / bend magnitude in voxels.
     pub lean: i32,
     /// Vertical droop / pitch bias (`-180..=180`).
     pub droop: i32,
-    /// Basal dorsal root crest / palm bulb flare (`0..=8`).
+    /// Basal flare (`0..=8`; also toggles moss cap on rocks and emissive spots on fungi).
     pub flare: i32,
     /// Branch-collar junction flare (`0..=192`, Q8).
     pub collar_flare: i32,
@@ -190,12 +234,12 @@ impl SpecimenParams {
             (
                 "height",
                 self.height.to_string(),
-                KnobKind::Int { min: 10, max: 560 },
+                KnobKind::Int { min: 4, max: 560 },
             ),
             (
                 "radius",
                 self.radius.to_string(),
-                KnobKind::Int { min: 4, max: 150 },
+                KnobKind::Int { min: 2, max: 150 },
             ),
             (
                 "crown_start",
@@ -205,7 +249,7 @@ impl SpecimenParams {
             (
                 "leaders_or_whorls",
                 self.leaders_or_whorls.to_string(),
-                KnobKind::Int { min: 1, max: 32 },
+                KnobKind::Int { min: 0, max: 64 },
             ),
             (
                 "lean",
@@ -259,10 +303,10 @@ impl SpecimenParams {
                 self.habit =
                     Habit::from_name(val).ok_or_else(|| format!("unknown habit `{val}`"))?;
             }
-            "height" => self.height = parse_i32(10, 560)?,
-            "radius" => self.radius = parse_i32(4, 150)?,
+            "height" => self.height = parse_i32(4, 560)?,
+            "radius" => self.radius = parse_i32(2, 150)?,
             "crown_start" => self.crown_start = parse_i32(16, 200)?,
-            "leaders_or_whorls" => self.leaders_or_whorls = parse_i32(1, 32)?,
+            "leaders_or_whorls" => self.leaders_or_whorls = parse_i32(0, 64)?,
             "lean" => self.lean = parse_i32(0, 120)?,
             "droop" => self.droop = parse_i32(-180, 180)?,
             "flare" => self.flare = parse_i32(0, 8)?,
@@ -273,371 +317,6 @@ impl SpecimenParams {
         Ok(())
     }
 }
-
-/// Complete catalog of inspectable flora and reef specimens.
-pub const CATALOG: [SpecimenPreset; 19] = [
-    SpecimenPreset {
-        id: "oak",
-        label: "Oak",
-        kind: SpecimenKind::Broadleaf,
-        plinth_tag: "OAK",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 170,
-            radius: 58,
-            crown_start: 72,
-            leaders_or_whorls: 4,
-            lean: 8,
-            droop: 56,
-            flare: 4,
-            collar_flare: 112,
-            scar_density: 16,
-        },
-    },
-    SpecimenPreset {
-        id: "beech",
-        label: "Beech",
-        kind: SpecimenKind::Broadleaf,
-        plinth_tag: "BEECH",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 180,
-            radius: 48,
-            crown_start: 88,
-            leaders_or_whorls: 4,
-            lean: 6,
-            droop: 68,
-            flare: 3,
-            collar_flare: 104,
-            scar_density: 14,
-        },
-    },
-    SpecimenPreset {
-        id: "birch",
-        label: "Birch",
-        kind: SpecimenKind::Broadleaf,
-        plinth_tag: "BIRCH",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 165,
-            radius: 34,
-            crown_start: 96,
-            leaders_or_whorls: 3,
-            lean: 8,
-            droop: 108,
-            flare: 2,
-            collar_flare: 88,
-            scar_density: 34,
-        },
-    },
-    SpecimenPreset {
-        id: "willow",
-        label: "Willow",
-        kind: SpecimenKind::Broadleaf,
-        plinth_tag: "WILLOW",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 150,
-            radius: 50,
-            crown_start: 68,
-            leaders_or_whorls: 4,
-            lean: 8,
-            droop: -116,
-            flare: 3,
-            collar_flare: 96,
-            scar_density: 16,
-        },
-    },
-    SpecimenPreset {
-        id: "poplar",
-        label: "Poplar",
-        kind: SpecimenKind::Broadleaf,
-        plinth_tag: "POPLAR",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 180,
-            radius: 18,
-            crown_start: 60,
-            leaders_or_whorls: 3,
-            lean: 4,
-            droop: 168,
-            flare: 2,
-            collar_flare: 84,
-            scar_density: 20,
-        },
-    },
-    SpecimenPreset {
-        id: "giant-oak",
-        label: "Giant Oak",
-        kind: SpecimenKind::Broadleaf,
-        plinth_tag: "GIANT OAK",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 410,
-            radius: 112,
-            crown_start: 80,
-            leaders_or_whorls: 5,
-            lean: 10,
-            droop: 64,
-            flare: 5,
-            collar_flare: 112,
-            scar_density: 12,
-        },
-    },
-    SpecimenPreset {
-        id: "spruce",
-        label: "Spruce",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "SPRUCE",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 190,
-            radius: 42,
-            crown_start: 38,
-            leaders_or_whorls: 24,
-            lean: 3,
-            droop: 92,
-            flare: 2,
-            collar_flare: 88,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "blue-spruce",
-        label: "Blue Spruce",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "BLUE SPR",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 180,
-            radius: 40,
-            crown_start: 34,
-            leaders_or_whorls: 22,
-            lean: 3,
-            droop: 84,
-            flare: 2,
-            collar_flare: 88,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "scots-pine",
-        label: "Scots Pine",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "SCOTS PN",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 165,
-            radius: 44,
-            crown_start: 88,
-            leaders_or_whorls: 11,
-            lean: 10,
-            droop: -38,
-            flare: 2,
-            collar_flare: 112,
-            scar_density: 20,
-        },
-    },
-    SpecimenPreset {
-        id: "lodgepole-pine",
-        label: "Lodgepole Pine",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "LODGEPOLE",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 175,
-            radius: 24,
-            crown_start: 72,
-            leaders_or_whorls: 20,
-            lean: 4,
-            droop: 44,
-            flare: 1,
-            collar_flare: 84,
-            scar_density: 12,
-        },
-    },
-    SpecimenPreset {
-        id: "scrub-pine",
-        label: "Scrub Pine",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "SCRUB PN",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 96,
-            radius: 34,
-            crown_start: 68,
-            leaders_or_whorls: 9,
-            lean: 16,
-            droop: -24,
-            flare: 2,
-            collar_flare: 96,
-            scar_density: 16,
-        },
-    },
-    SpecimenPreset {
-        id: "giant-conifer",
-        label: "Giant Conifer",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "GIANT CON",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 460,
-            radius: 102,
-            crown_start: 80,
-            leaders_or_whorls: 18,
-            lean: 14,
-            droop: -34,
-            flare: 3,
-            collar_flare: 104,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "pinyon",
-        label: "Pinyon",
-        kind: SpecimenKind::Conifer,
-        plinth_tag: "PINYON",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 76,
-            radius: 28,
-            crown_start: 60,
-            leaders_or_whorls: 8,
-            lean: 10,
-            droop: -18,
-            flare: 2,
-            collar_flare: 88,
-            scar_density: 12,
-        },
-    },
-    SpecimenPreset {
-        id: "coconut-palm",
-        label: "Coconut Palm",
-        kind: SpecimenKind::Palm,
-        plinth_tag: "PALM",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 220,
-            radius: 48,
-            crown_start: 200,
-            leaders_or_whorls: 18,
-            lean: 56,
-            droop: 0,
-            flare: 2,
-            collar_flare: 0,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "littoral-scrub",
-        label: "Littoral Scrub",
-        kind: SpecimenKind::Palm,
-        plinth_tag: "SCRUB",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 24,
-            radius: 22,
-            crown_start: 16,
-            leaders_or_whorls: 7,
-            lean: 0,
-            droop: 0,
-            flare: 0,
-            collar_flare: 0,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "table-coral",
-        label: "Table Coral",
-        kind: SpecimenKind::Coral,
-        plinth_tag: "TABLE COR",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 12,
-            radius: 10,
-            crown_start: 32,
-            leaders_or_whorls: 3,
-            lean: 0,
-            droop: 0,
-            flare: 0,
-            collar_flare: 0,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "staghorn-coral",
-        label: "Staghorn Coral",
-        kind: SpecimenKind::Coral,
-        plinth_tag: "STAGHORN",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 20,
-            radius: 9,
-            crown_start: 24,
-            leaders_or_whorls: 8,
-            lean: 0,
-            droop: 0,
-            flare: 0,
-            collar_flare: 0,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "brain-coral",
-        label: "Brain Coral",
-        kind: SpecimenKind::Coral,
-        plinth_tag: "BRAIN COR",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 12,
-            radius: 7,
-            crown_start: 16,
-            leaders_or_whorls: 1,
-            lean: 0,
-            droop: 0,
-            flare: 0,
-            collar_flare: 0,
-            scar_density: 0,
-        },
-    },
-    SpecimenPreset {
-        id: "barrel-sponge",
-        label: "Barrel Sponge",
-        kind: SpecimenKind::Coral,
-        plinth_tag: "SPONGE",
-        defaults: SpecimenParams {
-            seed: 1,
-            habit: Habit::Natural,
-            height: 12,
-            radius: 6,
-            crown_start: 16,
-            leaders_or_whorls: 1,
-            lean: 0,
-            droop: 0,
-            flare: 0,
-            collar_flare: 0,
-            scar_density: 0,
-        },
-    },
-];
 
 /// Finds a catalog preset by wire `id`.
 pub fn preset_by_id(id: &str) -> Option<&'static SpecimenPreset> {
@@ -716,6 +395,10 @@ fn grow_specimen_opts(
         SpecimenKind::Conifer => grow_conifer_preset(preset.id, params, palette, with_far),
         SpecimenKind::Palm => grow_palm_preset(preset.id, params, palette, with_far),
         SpecimenKind::Coral => grow_coral_preset(preset.id, params, palette),
+        SpecimenKind::Undergrowth => grow_undergrowth_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Rock => grow_rock_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Driftwood => grow_driftwood_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Fungus => grow_fungus_preset(preset.id, params, palette, with_far),
     };
     let stats = measure_item(&item, &prefab, skel_hash);
     Some(SpecimenResult {
@@ -844,327 +527,136 @@ fn grow_coral_preset(
     (g.item, g.prefab, g.anchor, g.spec_hash)
 }
 
-/// 3x5 bitmap font rows (MSB = left pixel, 3 bits per row) for plinth front-apron labels.
-fn glyph_3x5(ch: u8) -> [u8; 5] {
-    match ch.to_ascii_uppercase() {
-        b'A' => [0b010, 0b101, 0b111, 0b101, 0b101],
-        b'B' => [0b110, 0b101, 0b110, 0b101, 0b110],
-        b'C' => [0b011, 0b100, 0b100, 0b100, 0b011],
-        b'D' => [0b110, 0b101, 0b101, 0b101, 0b110],
-        b'E' => [0b111, 0b100, 0b110, 0b100, 0b111],
-        b'F' => [0b111, 0b100, 0b110, 0b100, 0b100],
-        b'G' => [0b011, 0b100, 0b101, 0b101, 0b011],
-        b'H' => [0b101, 0b101, 0b111, 0b101, 0b101],
-        b'I' => [0b111, 0b010, 0b010, 0b010, 0b111],
-        b'J' => [0b001, 0b001, 0b001, 0b101, 0b010],
-        b'K' => [0b101, 0b101, 0b110, 0b101, 0b101],
-        b'L' => [0b100, 0b100, 0b100, 0b100, 0b111],
-        b'M' => [0b101, 0b111, 0b101, 0b101, 0b101],
-        b'N' => [0b111, 0b101, 0b101, 0b101, 0b101],
-        b'O' => [0b111, 0b101, 0b101, 0b101, 0b111],
-        b'P' => [0b110, 0b101, 0b110, 0b100, 0b100],
-        b'Q' => [0b010, 0b101, 0b101, 0b111, 0b001],
-        b'R' => [0b110, 0b101, 0b110, 0b101, 0b101],
-        b'S' => [0b011, 0b100, 0b010, 0b001, 0b110],
-        b'T' => [0b111, 0b010, 0b010, 0b010, 0b010],
-        b'U' => [0b101, 0b101, 0b101, 0b101, 0b111],
-        b'V' => [0b101, 0b101, 0b101, 0b101, 0b010],
-        b'W' => [0b101, 0b101, 0b101, 0b111, 0b101],
-        b'X' => [0b101, 0b101, 0b010, 0b101, 0b101],
-        b'Y' => [0b101, 0b101, 0b010, 0b010, 0b010],
-        b'Z' => [0b111, 0b001, 0b010, 0b100, 0b111],
-        b'-' => [0b000, 0b000, 0b111, 0b000, 0b000],
-        _ => [0; 5],
-    }
+fn grow_undergrowth_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let kind = match id {
+        "woody-bush" => UndergrowthKind::WoodyBush,
+        "woodland-fern" => UndergrowthKind::WoodlandFern,
+        "sedge-tussock" => UndergrowthKind::SedgeTussock,
+        _ => UndergrowthKind::AlpineCushion,
+    };
+    let rows = UndergrowthRows {
+        bark: palette.bark,
+        bush_leaves: palette.oak_leaves,
+        fern_stem: palette.fern_stem,
+        fern_frond: palette.fern_frond,
+        tussock_blade: palette.tussock_blade,
+        tussock_plume: palette.tussock_plume,
+        cushion_foliage: palette.cushion_foliage,
+        cushion_bloom: palette.cushion_bloom,
+    };
+    let ov = UndergrowthOverrides {
+        height: Some(params.height.clamp(4, 28) as u32),
+        radius: Some(params.radius.clamp(4, 24) as u32),
+        count: Some(params.leaders_or_whorls.clamp(2, 64) as u32),
+        lean_vox: Some(params.lean.clamp(0, 12)),
+        droop_q8: Some(params.droop.clamp(-180, 180)),
+    };
+    let g = if with_far {
+        grow_undergrowth(kind, params.seed, 0, rows, ov)
+    } else {
+        grow_undergrowth_near(kind, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
 }
 
-/// One labeled stone plinth in the studio floor.
-#[derive(Clone, Debug)]
-struct Plinth {
-    center: [i32; 2],
-    half_w: i32,
-    tag: &'static str,
+fn grow_rock_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let kind = match id {
+        "stratified-outcrop" => RockKind::StratifiedOutcrop,
+        "talus-scree" => RockKind::TalusScree,
+        "shore-boulder" => RockKind::ShoreBoulder,
+        _ => RockKind::ErraticBoulder,
+    };
+    let rows = RockRows {
+        primary: palette.stone_primary,
+        band: palette.stone_band,
+        moss: palette.moss,
+    };
+    let ov = RockOverrides {
+        height: Some(params.height.clamp(4, 36) as u32),
+        radius: Some(params.radius.clamp(4, 26) as u32),
+        cuts: Some(params.leaders_or_whorls.clamp(0, 12) as u8),
+        moss_cap: params.flare > 0,
+    };
+    let g = if with_far {
+        grow_rock(kind, params.seed, 0, rows, ov)
+    } else {
+        grow_rock_near(kind, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
 }
 
-/// Base studio floor + raised stone plinths with inlaid 3x5 voxel tags on each plinth's front apron.
-#[derive(Clone, Debug)]
-struct StudioFloor {
-    ground: MaterialId,
-    plinth: MaterialId,
-    ink: MaterialId,
-    plinths: Arc<[Plinth]>,
+fn grow_driftwood_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let kind = if id == "driftwood-root" {
+        DriftwoodKind::RootButt
+    } else {
+        DriftwoodKind::BleachedLog
+    };
+    let rows = DriftwoodRows {
+        outer: palette.driftwood_outer,
+        inner: palette.driftwood_inner,
+    };
+    let ov = DriftwoodOverrides {
+        length: Some(params.height.clamp(12, 72) as u32),
+        radius: Some(params.radius.clamp(2, 6) as u32),
+        bend: Some(params.lean.clamp(0, 16)),
+        stubs: Some(params.leaders_or_whorls.clamp(0, 6) as u8),
+    };
+    let g = if with_far {
+        grow_driftwood(kind, params.seed, 0, rows, ov)
+    } else {
+        grow_driftwood_near(kind, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
 }
 
-impl StudioFloor {
-    fn sample(&self, x: i32, y: i32, z: i32) -> MaterialId {
-        if z < 0 {
-            return self.plinth;
-        }
-        if z == 0 {
-            return self.ground;
-        }
-        if z > 3 {
-            return svet_world::AIR;
-        }
-        for p in self.plinths.iter() {
-            let dx = x - p.center[0];
-            let dy = y - p.center[1];
-            if dx.abs() <= p.half_w && dy.abs() <= p.half_w {
-                if z == 3 && dy > -p.half_w && dy <= -p.half_w + 5 {
-                    let row = (p.half_w + dy - 1) as usize; // 0 = bottom of glyph, 4 = top
-                    let bytes = p.tag.as_bytes();
-                    let total_w = (bytes.len() as i32) * 4 - 1;
-                    let lx = dx + total_w / 2;
-                    if lx >= 0 && lx < total_w && (lx % 4) < 3 {
-                        let ch = bytes[(lx / 4) as usize];
-                        let col = (lx % 4) as u8;
-                        let bits = glyph_3x5(ch)[4 - row];
-                        if (bits >> (2 - col)) & 1 == 1 {
-                            return self.ink;
-                        }
-                    }
-                }
-                return self.plinth;
-            }
-        }
-        svet_world::AIR
-    }
-}
-
-impl WorldSource for StudioFloor {
-    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        let base = coord.0.map(|c| c * CHUNK_EDGE);
-        if base[2] >= CHUNK_EDGE {
-            *out = Chunk::uniform(svet_world::AIR);
-            return;
-        }
-        if base[2] + CHUNK_EDGE <= 0 {
-            *out = Chunk::uniform(self.plinth);
-            return;
-        }
-        for slot in 0..CHUNK_BRICKS {
-            let b = brick_of_slot(slot).map(|v| v * BRICK_EDGE);
-            let brick = Brick::from_fn(|l| {
-                self.sample(
-                    base[0] + b[0] + l[0],
-                    base[1] + b[1] + l[1],
-                    base[2] + b[2] + l[2],
-                )
-            });
-            out.set_brick(slot, brick);
-        }
-    }
-
-    fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
-        let lo = at.min_voxel();
-        let e = at.cell_edge();
-        if lo[2] >= i64::from(4 * e) {
-            return ClipFill::Uniform(svet_world::AIR);
-        }
-        if lo[2] + i64::from(64 * e) <= 0 {
-            return ClipFill::Uniform(self.plinth);
-        }
-        for slot in 0..CHUNK_BRICKS {
-            let b = brick_of_slot(slot).map(|v| v * BRICK_EDGE);
-            let brick = Brick::from_fn(|l| {
-                let wz = (lo[2] + i64::from((b[2] + l[2]) * e)) as i32;
-                if wz < 0 {
-                    self.plinth
-                } else if wz == 0 {
-                    self.ground
-                } else {
-                    svet_world::AIR
-                }
-            });
-            out.set_brick(slot, brick);
-        }
-        ClipFill::Cells
-    }
-}
-
-#[derive(Clone, Debug)]
-struct FixedPlanting {
-    items: Vec<Item>,
-    plants: Vec<Plant>,
-}
-
-impl Planting for FixedPlanting {
-    fn items(&self) -> &[Item] {
-        &self.items
-    }
-
-    fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>) {
-        for &p in &self.plants {
-            let r = self.items[p.item as usize].reach() + 4;
-            if p.at.0[0] + r >= xy_min[0]
-                && p.at.0[0] - r < xy_max[0]
-                && p.at.0[1] + r >= xy_min[1]
-                && p.at.0[1] - r < xy_max[1]
-            {
-                out.push(p);
-            }
-        }
-    }
-}
-
-/// Plinth-grid studio [`WorldSource`] displaying labeled broadleaves, conifers, palms, corals,
-/// ecological habits and the live-editable `stage` plinth (`--source specimens`, ADR-0141).
-#[derive(Clone, Debug)]
-pub struct SpecimensSource {
-    planted: PlantedSource<StudioFloor, FixedPlanting>,
-    /// Material palette for growing specimens on this source.
-    pub palette: FloraPalette,
-}
-
-impl SpecimensSource {
-    /// Builds the full labeled plinth studio for `seed` and `palette`.
-    pub fn new(seed: u64, palette: FloraPalette) -> Self {
-        let mut items = Vec::new();
-        let mut plants = Vec::new();
-        let mut plinths = Vec::new();
-
-        let mut place =
-            |id: &str, habit: Habit, cx: i32, cy: i32, half_w: i32, tag: &'static str| {
-                let Some(preset) = preset_by_id(id) else {
-                    return;
-                };
-                let mut params = preset.defaults;
-                params.seed = seed;
-                params.habit = habit;
-                if let Some(res) = grow_specimen(id, params, &palette) {
-                    let idx = items.len() as u32;
-                    items.push(res.item);
-                    plants.push(Plant {
-                        item: idx,
-                        at: VoxelCoord([cx, cy, 3]),
-                        rot: Rot::IDENTITY,
-                        remap: 0,
-                    });
-                    plinths.push(Plinth {
-                        center: [cx, cy],
-                        half_w,
-                        tag,
-                    });
-                }
-            };
-
-        // Gallery 1 (`trees`, y = 20..160): broadleaf species row + oak 7-habit row.
-        for (i, id) in ["oak", "beech", "birch", "willow", "poplar"]
-            .into_iter()
-            .enumerate()
-        {
-            let tag = preset_by_id(id).map_or("TREE", |p| p.plinth_tag);
-            place(id, Habit::Natural, (i as i32 - 2) * 140, 30, 38, tag);
-        }
-        let habit_tags = [
-            (Habit::Natural, "NATURAL"),
-            (Habit::Sapling, "SAPLING"),
-            (Habit::Ancient, "ANCIENT"),
-            (Habit::Windswept, "WIND"),
-            (Habit::DeadSnag, "SNAG"),
-            (Habit::StormBroken, "BROKEN"),
-            (Habit::Uprooted, "UPROOT"),
-        ];
-        for (i, (h, tag)) in habit_tags.into_iter().enumerate() {
-            place("oak", h, (i as i32 - 3) * 140, 170, 38, tag);
-        }
-
-        // Gallery 2 (`conifers`, y = 420..560): conifer species + spruce habit showcase.
-        for (i, id) in [
-            "spruce",
-            "blue-spruce",
-            "scots-pine",
-            "lodgepole-pine",
-            "scrub-pine",
-            "pinyon",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let tag = preset_by_id(id).map_or("CONIFER", |p| p.plinth_tag);
-            place(id, Habit::Natural, (i as i32 - 2) * 120, 420, 34, tag);
-        }
-        for (i, (h, tag)) in [
-            (Habit::Sapling, "SAPLING"),
-            (Habit::Ancient, "ANCIENT"),
-            (Habit::Windswept, "WIND"),
-            (Habit::DeadSnag, "SNAG"),
-            (Habit::StormBroken, "BROKEN"),
-            (Habit::Uprooted, "UPROOT"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            place("spruce", h, (i as i32 - 2) * 120, 560, 34, tag);
-        }
-
-        // Gallery 3 (`palms`, y = 820..940): coconut palms + scrub + multi-plate corals.
-        for (i, (h, tag)) in [
-            (Habit::Natural, "PALM"),
-            (Habit::Sapling, "YOUNG"),
-            (Habit::Windswept, "WIND"),
-            (Habit::DeadSnag, "SNAG"),
-            (Habit::Uprooted, "FALLEN"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            place("coconut-palm", h, (i as i32 - 2) * 130, 820, 36, tag);
-        }
-        for (i, id) in [
-            "littoral-scrub",
-            "table-coral",
-            "staghorn-coral",
-            "brain-coral",
-            "barrel-sponge",
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let tag = preset_by_id(id).map_or("CORAL", |p| p.plinth_tag);
-            place(id, Habit::Natural, (i as i32 - 2) * 90, 940, 26, tag);
-        }
-
-        // Isolated live stage plinth (`--shot stage`, `Tab::Specimens`).
-        place(
-            "oak",
-            Habit::Natural,
-            STAGE_ORIGIN[0],
-            STAGE_ORIGIN[1],
-            44,
-            "STAGE",
-        );
-
-        let floor = StudioFloor {
-            ground: palette.studio_ground,
-            plinth: palette.plinth_stone,
-            ink: palette.label_ink,
-            plinths: plinths.into(),
-        };
-        let planted = PlantedSource::new(floor, FixedPlanting { items, plants });
-        Self { planted, palette }
-    }
-
-    /// Number of plinth specimens placed across all galleries (including the stage plinth).
-    pub fn specimen_count(&self) -> usize {
-        self.planted.planting().items().len()
-    }
-}
-
-impl WorldSource for SpecimensSource {
-    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        self.planted.chunk(coord, out);
-    }
-
-    fn halo(&self, out: &mut Halo) {
-        self.planted.halo(out);
-    }
-
-    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
-        self.planted.coarse_chunk(at, rule, out)
-    }
-
-    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.planted.coarse_halo(at, rule, out)
-    }
+fn grow_fungus_preset(
+    id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> (Item, Prefab, [i32; 3], u64) {
+    let (form, cap) = match id {
+        "shelf-bracket" => (FungusForm::ShelfCluster, palette.fungus_cap_red),
+        "coral-club" => (FungusForm::CoralClub, palette.fungus_cap_red),
+        "goblet-cup" => (FungusForm::GobletCup, palette.fungus_cap_red),
+        "giant-mushroom" => (FungusForm::GiantMushroom, palette.fungus_cap_violet),
+        _ => (FungusForm::GilledCap, palette.fungus_cap_red),
+    };
+    let rows = FungusRows {
+        cap,
+        gill: palette.fungus_gill,
+        stalk: palette.fungus_stalk,
+        bracket: palette.fungus_bracket,
+        coral: palette.fungus_coral,
+        cup: palette.fungus_cup,
+        glow: palette.fungus_glow,
+    };
+    let ov = FungusOverrides {
+        height: Some(params.height.clamp(6, 400) as u32),
+        radius: Some(params.radius.clamp(3, 112) as u32),
+        count: Some(params.leaders_or_whorls.clamp(1, 12) as u32),
+        lean_vox: Some(params.lean.clamp(0, 48)),
+        emissive_spots: params.flare > 0,
+    };
+    let g = if with_far {
+        grow_fungus(form, params.seed, 0, rows, ov)
+    } else {
+        grow_fungus_near(form, params.seed, 0, rows, ov)
+    };
+    (g.item, g.prefab, g.anchor, g.spec_hash)
 }

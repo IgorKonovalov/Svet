@@ -728,6 +728,45 @@ fn assert_specimen_protocol_verbs() {
         "{reset:?}"
     );
     assert_eq!(host.specimen_stage.last_prefab_id, default_id);
+
+    // Plan 0200 Phase 1: every new undergrowth, rock, driftwood and fungal preset loads,
+    // live-tunes and resets cleanly over the exact same protocol with 0 `apps/editor` edits.
+    for (id, knob, val) in [
+        ("woody-bush", "height", "20"),
+        ("woodland-fern", "radius", "16"),
+        ("sedge-tussock", "leaders_or_whorls", "48"),
+        ("alpine-cushion", "lean", "4"),
+        ("erratic-boulder", "leaders_or_whorls", "8"),
+        ("talus-scree", "radius", "16"),
+        ("driftwood-log", "height", "48"),
+        ("toadstool", "flare", "0"),
+        ("goblet-cup", "height", "15"),
+        ("giant-mushroom", "height", "220"),
+    ] {
+        let ld = ask(&mut s, &mut host, &format!("specimen\tload\t{id}"));
+        assert!(
+            ld[0].starts_with(&format!("ok\tspecimen\tload\t{id}\t")),
+            "load {id}: {ld:?}"
+        );
+        let base_id = host.specimen_stage.last_prefab_id;
+        assert_ne!(base_id, 0, "{id} produced zero prefab id");
+        let ed = ask(&mut s, &mut host, &format!("specimen\tset\t{knob}\t{val}"));
+        assert_eq!(
+            ed[0],
+            format!("ok\tspecimen\tset\t{knob}\t{val}"),
+            "set {id} {knob}={val}: {ed:?}"
+        );
+        assert_ne!(
+            host.specimen_stage.last_prefab_id, base_id,
+            "{id} {knob}={val} did not mutate prefab"
+        );
+        let rs = ask(&mut s, &mut host, "specimen\treset");
+        assert!(
+            rs[0].starts_with(&format!("ok\tspecimen\treset\t{id}\t")),
+            "reset {id}: {rs:?}"
+        );
+        assert_eq!(host.specimen_stage.last_prefab_id, base_id);
+    }
 }
 
 #[test]

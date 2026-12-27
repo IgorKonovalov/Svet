@@ -400,9 +400,10 @@ use crate::app::Pending;
 use crate::cli::Args;
 use crate::outdoor::{
     BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES,
-    COLUMNAR_LEAVES, CONIFER_HEARTWOOD, CONIFER_SAPWOOD, DRY_GRASS, GIANT_BROAD_LEAVES,
-    GIANT_CONIFER_LEAVES, GRASS, HEARTWOOD, OAK_LEAVES, PINE_LEAVES, SAPWOOD, SCRUB_PINE_LEAVES,
-    SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
+    COLUMNAR_LEAVES, CONIFER_HEARTWOOD, CONIFER_SAPWOOD, DRY_GRASS, FLOWER_VIOLET, FLOWER_YELLOW,
+    GIANT_BROAD_LEAVES, GIANT_CONIFER_LEAVES, GRASS, HEARTWOOD, MOSS, OAK_LEAVES, PINE_LEAVES,
+    SAPWOOD, SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
+    WILLOW_LEAVES,
 };
 use crate::setup::{
     default_workers, eye_camera, eye_voxel, far_config, materials, start_streaming, world_table,
@@ -455,6 +456,25 @@ pub fn palette_from_table(table: &MaterialTable) -> FloraPalette {
             find_row(table, "coral-olive", OAK_LEAVES[0]),
             find_row(table, "sponge-amber", SAPWOOD),
         ],
+        fern_stem: BARK_DARK,
+        fern_frond: find_row(table, "fern-frond", TALL_BROAD_LEAVES[1]),
+        tussock_blade: DRY_GRASS,
+        tussock_plume: FLOWER_YELLOW,
+        cushion_foliage: MOSS,
+        cushion_bloom: FLOWER_VIOLET,
+        stone_primary: crate::cave::ROCK,
+        stone_band: find_row(table, "rubble", crate::cave::ROCK),
+        moss: MOSS,
+        driftwood_outer: find_row(table, "driftwood", BARK_PALE),
+        driftwood_inner: SAPWOOD,
+        fungus_cap_red: find_row(table, "fungus cap red", BARK_RED),
+        fungus_cap_violet: find_row(table, "fungus cap violet", FLOWER_VIOLET),
+        fungus_gill: find_row(table, "fungus gill", SAPWOOD),
+        fungus_stalk: find_row(table, "fungus stalk", BARK_PALE),
+        fungus_bracket: find_row(table, "fungus bracket", BARK),
+        fungus_coral: find_row(table, "fungus coral", FLOWER_YELLOW),
+        fungus_cup: find_row(table, "fungus cup", BARK_RED),
+        fungus_glow: find_row(table, "fungus glow", crate::cave::ORE),
     }
 }
 

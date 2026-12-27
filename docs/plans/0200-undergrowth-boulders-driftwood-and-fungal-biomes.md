@@ -1,6 +1,6 @@
 # 0200: Undergrowth, boulders, driftwood and fungal biomes
 
-> **Status:** approved 2026-12-26
+> **Status:** in-progress 2026-12-27
 > **Created:** 2026-12-26
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0141, ADR-0091, ADR-0097, ADR-0101, ADR-0136
@@ -105,7 +105,7 @@ pub enum FungusForm {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `StoneField`/`Vessel` shapes, `apps/flora` undergrowth/rocks/fungi & `Specimens` | dev | not started |
+| 1: Walking skeleton — `StoneField`/`Vessel` shapes, `apps/flora` undergrowth/rocks/fungi & `Specimens` | dev | done (split `flora/src/specimens/{catalog,studio}.rs` for 1,200-line cap; updated `outdoor::flora_palette` and `check-surface.mjs`) |
 | 2: Moisture-zoned undergrowth, boulders, scree & shoreline driftwood across four worlds | dev | not started |
 | 3: Sixth `Regions` giant-mushroom biome and spore-dusted floor | dev | not started |
 | 4: Owner Linux review window across `Specimens`, `FungalGrove` day/night and four worlds | human | not started |

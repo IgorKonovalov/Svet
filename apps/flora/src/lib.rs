@@ -7,9 +7,13 @@
 pub mod broadleaf;
 pub mod conifer;
 pub mod coral;
+pub mod driftwood;
+pub mod fungi;
 pub mod habit;
 pub mod palm;
+pub mod rocks;
 pub mod specimens;
+pub mod undergrowth;
 
 pub use habit::Habit;
 pub use specimens::{
@@ -217,10 +221,48 @@ pub struct FloraPalette {
     pub limestone: MaterialId,
     /// Five coral / sponge rows (`[ochre, rose, lavender, olive, sponge_amber]`).
     pub coral: [MaterialId; 5],
+    /// Woodland fern rachis/stem row.
+    pub fern_stem: MaterialId,
+    /// Woodland fern pinna/frond green row.
+    pub fern_frond: MaterialId,
+    /// Sedge / tussock grass blade row.
+    pub tussock_blade: MaterialId,
+    /// Sedge / tussock central seed plume row.
+    pub tussock_plume: MaterialId,
+    /// Low alpine / coastal cushion foliage row.
+    pub cushion_foliage: MaterialId,
+    /// Sparse alpine flower bloom fleck on cushion tops.
+    pub cushion_bloom: MaterialId,
+    /// Primary boulder / erratic / scree stone row.
+    pub stone_primary: MaterialId,
+    /// Secondary bedded stratum / clast stone row.
+    pub stone_band: MaterialId,
+    /// Damp woodland / outcrop top-face moss row.
+    pub moss: MaterialId,
+    /// Sun-bleached weathered shoreline driftwood outer wood.
+    pub driftwood_outer: MaterialId,
+    /// Pale exposed inner heartwood at snapped driftwood ends.
+    pub driftwood_inner: MaterialId,
+    /// Woodland toadstool warm cap row.
+    pub fungus_cap_red: MaterialId,
+    /// Landmark giant-mushroom violet/indigo cap row.
+    pub fungus_cap_violet: MaterialId,
+    /// Distinct underside gill lamellae / pore row.
+    pub fungus_gill: MaterialId,
+    /// Pale fibrous mushroom stalk / stipe row.
+    pub fungus_stalk: MaterialId,
+    /// Shelf bracket woody top row.
+    pub fungus_bracket: MaterialId,
+    /// Coral / antler club warm amber row.
+    pub fungus_coral: MaterialId,
+    /// Goblet / elf cup bowl row.
+    pub fungus_cup: MaterialId,
+    /// Night-emissive bioluminescent cap / gill spot row.
+    pub fungus_glow: MaterialId,
 }
 
 impl FloraPalette {
-    /// Deterministic placeholder palette (`1..=48`) for standalone headless unit tests.
+    /// Deterministic placeholder palette (`1..=78`) for standalone headless unit tests.
     pub const fn test_palette() -> Self {
         Self {
             studio_ground: 1,
@@ -254,6 +296,25 @@ impl FloraPalette {
             coastal_scrub: 53,
             limestone: 54,
             coral: [55, 56, 57, 58, 59],
+            fern_stem: 60,
+            fern_frond: 61,
+            tussock_blade: 62,
+            tussock_plume: 63,
+            cushion_foliage: 64,
+            cushion_bloom: 65,
+            stone_primary: 66,
+            stone_band: 67,
+            moss: 68,
+            driftwood_outer: 69,
+            driftwood_inner: 70,
+            fungus_cap_red: 71,
+            fungus_cap_violet: 72,
+            fungus_gill: 73,
+            fungus_stalk: 74,
+            fungus_bracket: 75,
+            fungus_coral: 76,
+            fungus_cup: 77,
+            fungus_glow: 78,
         }
     }
 }
