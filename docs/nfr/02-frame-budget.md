@@ -2779,7 +2779,7 @@ cushions/scree/driftwood (`gpu:far raster = 1.684 ms`, flat against Plan 0166). 
 scenes and all other `Rich` scenes (`outdoor`, `FungalGrove 00:00`, `ruins`, `beach`) meet
 `<= 16.6 ms` with zero shader changes (`+0.00 ms`).
 
-## Bounded streaming sync, 32-shard `ImagePool` and `64`-slot preemptible `JobLoop` ([Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
+## Bounded streaming sync, 32-shard `ImagePool` and `64`-slot preemptible `JobLoop` ([Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-lock.sh exclusive`,

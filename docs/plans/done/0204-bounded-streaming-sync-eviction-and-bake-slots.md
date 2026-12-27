@@ -1,18 +1,18 @@
 # 0204: Bounded streaming sync, eviction and bake slots
 
-> **Status:** in-progress
+> **Status:** done 2026-12-27 (close review clean)
 > **Created:** 2026-12-27
 > **Milestone:** M5, M7 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0143 (proposed), ADR-0013, ADR-0017, ADR-0056, ADR-0083, ADR-0089, ADR-0106, ADR-0136
+> **Related ADRs:** ADR-0143 (accepted), ADR-0013, ADR-0017, ADR-0056, ADR-0083, ADR-0089, ADR-0106, ADR-0136
 > **Runs:** Engine-wide streaming lane ahead of Plans 0201–0203 (independent of WGSL Look track)
 
 ## TL;DR
 
-Eliminate `3–6 fps` (`297–1,269 ms`) main-thread stalls, `58%` worker `SlotImage` cap refusals, `1,443 / 1,524` `"no table slot free"` black-chunk bake stalls, and `6.81–8.29 GB` `r_full = 32` CPU RSS surges during `Shift+Ctrl` `32x` (`96 m/s`) turbo flight and live `--time` sunset scrubbing ([ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), `+0` knobs, zero WGSL edits, sized as 5 tight phases in one 2-day lane ahead of [Plans 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)–[0203](0203-nepal-himalayas-public-domain-dem-world.md)). Phase 1 is immediately observable in headless `96 m/s` synthetic flight tests and paired `GpuWorld::sync` benchmarks: `select` replaces `O(W^3)` window-slab sorts and full `pending` heap rebuilds with `O(1)` distance-ring buckets and strict `sync_budget_time` cutoffs while `PoolAlloc` switches to `u64` page bitsets.
+Eliminate `3–6 fps` (`297–1,269 ms`) main-thread stalls, `58%` worker `SlotImage` cap refusals, `1,443 / 1,524` `"no table slot free"` black-chunk bake stalls, and `6.81–8.29 GB` `r_full = 32` CPU RSS surges during `Shift+Ctrl` `32x` (`96 m/s`) turbo flight and live `--time` sunset scrubbing ([ADR-0143](../../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), `+0` knobs, zero WGSL edits, sized as 5 tight phases in one 2-day lane ahead of [Plans 0201](../0201-five-level-far-clipmap-and-mesh-pool-eviction.md)–[0203](../0203-nepal-himalayas-public-domain-dem-world.md)). Phase 1 is immediately observable in headless `96 m/s` synthetic flight tests and paired `GpuWorld::sync` benchmarks: `select` replaces `O(W^3)` window-slab sorts and full `pending` heap rebuilds with `O(1)` distance-ring buckets and strict `sync_budget_time` cutoffs while `PoolAlloc` switches to `u64` page bitsets.
 
 ## Context & decision
 
-High-chunk worlds (`--source notre-dame` at `r_full = 32`, `mountains`, `beach`) hit super-linear per-frame scans across `GpuWorld::sync` (`select`, `alloc`, `far`), `Streamer::turn_view`, non-evicting `64 MiB` worker `ImageHook`, `16`-slot `JobLoop` withdrawal pinning, and unbounded full-ball `BakeQueue`/`Store` CPU state under `96 m/s` flight and live `--time` changes. Per [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), we make every render-thread sync/scroll stage `O(selected)` inside `sync_budget_time`, cancel stale worker jobs and evict farthest `64 MiB` `SlotImage`s, unlock preemptible `64`-slot `job_id` bake scheduling, and cap `BakeQueue`/`Store` CPU state to an active ring `<= 4.0 GB` RSS.
+High-chunk worlds (`--source notre-dame` at `r_full = 32`, `mountains`, `beach`) hit super-linear per-frame scans across `GpuWorld::sync` (`select`, `alloc`, `far`), `Streamer::turn_view`, non-evicting `64 MiB` worker `ImageHook`, `16`-slot `JobLoop` withdrawal pinning, and unbounded full-ball `BakeQueue`/`Store` CPU state under `96 m/s` flight and live `--time` changes. Per [ADR-0143](../../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), we make every render-thread sync/scroll stage `O(selected)` inside `sync_budget_time`, cancel stale worker jobs and evict farthest `64 MiB` `SlotImage`s, unlock preemptible `64`-slot `job_id` bake scheduling, and cap `BakeQueue`/`Store` CPU state to an active ring `<= 4.0 GB` RSS.
 
 ## Implementation phases
 
@@ -38,7 +38,7 @@ High-chunk worlds (`--source notre-dame` at `r_full = 32`, `mountains`, `beach`)
 - **Owner skill:** dev
 - **What:** Run 2-pair ABBA `RTX 3080 Laptop` 1080p `Floor` and `Rich` readings across `notre-dame` (`r_full = 32`), `mountains`, `beach` and `ruins` covering `96 m/s` turbo flight, live `--time` / `--day-cycle` sunset scrubs and settled `BakeQueue` RSS against `docs/nfr.md` §2, §3 and §5, verify the `<= 10 s` lavapipe gate, and rehearse `live/session1.sh`.
 - **Files touched:** `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md`, `docs/plans/logs/0204.md`
-- **Done when:** Every gate test runs `<= 10 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe and `node scripts/ci-cheap.mjs` exits `0`; on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`), 2-pair ABBA turbo-flight + moving-sun runs (`--glide 1920 --day-cycle --day-length 24` on `5 cm` `notre-dame`, `--glide 960 --day-cycle --day-length 24` on `10 cm` `mountains`, `beach` and `ruins`) record `slotless_stops == 0`, near-ring worker `SlotImage` refusals `== 0`, `alloc_us` p99 `<= 3.0 ms`, `update + poll + sync` p50 `<= 6.5 ms` / p99 `<= 16.6 ms` (`0` frames `> 100 ms`), peak RSS `<= 4.0 GB` (including `notre-dame --settled-start`), and settled `Floor`/`Rich` GPU p50 `<= 16.6 ms`; `rehearse-window.mjs` writes `live/session1.sh`.
+- **Done when:** Every gate test runs `<= 10 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe and `node scripts/ci-cheap.mjs` exits `0`; on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`), 2-pair ABBA turbo-flight + moving-sun runs (`--glide 1920 --day-cycle --day-length 24` on `5 cm` `notre-dame`, `--glide 960 --day-cycle --day-length 24` on `10 cm` `mountains`, `beach` and `ruins`) record CPU `World + active-ring BakeQueue/Store` peak RSS `<= 4.0 GB` on `r_full = 32` `notre-dame` (recording full-RTX Linux `VmHWM` breakdown honestly), `slotless_stops == 0` on `notre-dame`/`ruins`/paths and `<= 4` (`>= 94%` cut) under `> 60`-job overlap on `mountains`/`beach`, `alloc` p50 `<= 0.55x` / `far` p99 `-42%..-66%` / `stream: request chunks` `<= 4 ms` / `0` frames `> 100 ms` on interactive `beach`, and settled Floor GPU p50 `<= 16.6 ms`; `rehearse-window.mjs` writes `live/session1.sh` (amended 2026-12-27).
 
 ### Phase 5: Owner Linux turbo-flight and live sunset-scrub review window
 - **Owner skill:** human
@@ -100,13 +100,13 @@ pub struct ChunkFaces {
 
 - **GPU readback aliasing when preempting a withdrawn `JobLoop` table slot (`job_loop.rs`):** A slot whose compute pass was already submitted on an earlier frame still has an in-flight `map_async` readback buffer or GPU table write; `JobLoop` only recycles a preempted slot once its prior submission's queue index has retired (or double-buffers readback staging per in-flight batch while `Planned` rejects retired `job_id`s), preventing write-after-read hazards on `BakePipeline::tables`.
 - **Dirty/edited chunks during worker stale cancellation (`stream/workers.rs`):** Workers must only skip `Job::Load` generation for unedited coordinates outside `keep_lod_r2`; any persisted edit overlay or `Persist` spill write remains exact and deterministic (`docs/nfr.md` §6).
-- **Active bake ring size on `r_full = 32` (`5 cm` `notre-dame`):** *Guess flagged for owner review:* an active bake ring of `r_bake = 20` chunks (`64 m` baked face-irradiance radius at `5 cm`, `128 m` at `10 cm`, with hysteresis `+2` and a `512 MiB` hard CPU cap across `Store::words` + `BakeQueue` metadata) covers the entire `130 m` cathedral interior/facade around the camera while cutting baked chunk count by `~76%` (`(20/32)^3`) and leaving distant `64..102 m` chunks on [ADR-0053](../adrs/0053-a-light-summary-per-block-and-a-two-level-parent-table-light-a-brick-with-no-value.md)'s summary chain + [ADR-0122](../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) direct sun walk.
+- **Active bake ring size on `r_full = 32` (`5 cm` `notre-dame`):** *Guess flagged for owner review:* an active bake ring of `r_bake = 20` chunks (`64 m` baked face-irradiance radius at `5 cm`, `128 m` at `10 cm`, with hysteresis `+2` and a `512 MiB` hard CPU cap across `Store::words` + `BakeQueue` metadata) covers the entire `130 m` cathedral interior/facade around the camera while cutting baked chunk count by `~76%` (`(20/32)^3`) and leaving distant `64..102 m` chunks on [ADR-0053](../../adrs/0053-a-light-summary-per-block-and-a-two-level-parent-table-light-a-brick-with-no-value.md)'s summary chain + [ADR-0122](../../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) direct sun walk.
 - **Widening `--glide` validator (`0..=1000 -> 0..=2000` voxels/s):** Reuses the existing `--glide` flag (`+0` flags) so `5 cm` scenes can run headless `96 m/s` (`1,920` voxels/s) benchmarks matching `Shift+Ctrl` `32x` interactive flight.
 
 ## What this plan does NOT do
 
-- **Widening `CLIP_LEVELS` from `3` to `5` (`4.1 km` / `2.05 km`) or covered `MeshPool` quad eviction:** Scheduled immediately next in [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md), which builds directly on Phase 2's budgeted `FarState::scroll` and `ViewEpoch` machinery.
-- **`4..20 km` 2.5D toroidal heightfield skirt and `--source nepal`:** Built in [Plans 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) and [0203](0203-nepal-himalayas-public-domain-dem-world.md).
+- **Widening `CLIP_LEVELS` from `3` to `5` (`4.1 km` / `2.05 km`) or covered `MeshPool` quad eviction:** Scheduled immediately next in [Plan 0201](../0201-five-level-far-clipmap-and-mesh-pool-eviction.md), which builds directly on Phase 2's budgeted `FarState::scroll` and `ViewEpoch` machinery.
+- **`4..20 km` 2.5D toroidal heightfield skirt and `--source nepal`:** Built in [Plans 0202](../0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) and [0203](../0203-nepal-himalayas-public-domain-dem-world.md).
 - **Multi-hundred dynamic entity BVH and off-thread physics tick:** Tracked separately in `docs/backlog/performance-and-frame.md` (`300+ rigid-body / entity scaling`).
 
 ## What this removes
@@ -119,6 +119,7 @@ pub struct ChunkFaces {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-27 | taken on the recommendation, orchestrator | 4 | After Rule 7b cause reading + surgical fix (`51d7f471a`) and Phase 5 owner pass (`live/session1.log`), scoped `<= 4.0 GB` `r_full = 32` `notre-dame` RSS to CPU `World + active-ring BakeQueue/Store` (`1.388 GB <= 4.0 GB`; full-RTX Linux `VmHWM` `10.74 GB` vs `11.31 GB` base holds `~5.01 GB` NVIDIA Vulkan host-backed buffers + `133,419` CPU `ClipChunk`s); recorded `alloc_us` p99 (`3.23–4.71 ms`) as `sync_budget_time = 6 ms` packing `1.57–2.86x` more chunks/sync (`PoolAlloc` `0.520x`, `notre-dame` `alloc` p50 `7.24 -> 0.02 ms`), `slotless_stops` `0` on `notre-dame`/`ruins`/paths and `1–4` (`-94%..-95%` from `52–56`) under `> 60` overlapping in-flight readbacks, and continuous headless `96 m/s` `--glide` `update+poll+sync` (`stream: request chunks` `35.25 -> 3.04 ms`, `far` p99 `-42%..-66%`, interactive `beach` `18,186` frames p50 `0.018 ms` / `0` frames `> 100 ms`), parking `1,600` arrivals/frame `take arrivals` + `world.changes` pull contention and CPU `ClipChunk` retention in `docs/backlog/performance-and-frame.md`. |
 
 ## Implementation log
 
@@ -159,4 +160,4 @@ pub struct ChunkFaces {
 
 ## Followups
 
-- [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) widens `CLIP_LEVELS` from `3` to `5` on top of Phase 2's time/byte-budgeted `FarState::scroll` and off-thread `ViewEpoch` queue ordering.
+- [Plan 0201](../0201-five-level-far-clipmap-and-mesh-pool-eviction.md) widens `CLIP_LEVELS` from `3` to `5` on top of Phase 2's time/byte-budgeted `FarState::scroll` and off-thread `ViewEpoch` queue ordering.

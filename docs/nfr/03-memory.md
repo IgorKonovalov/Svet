@@ -902,7 +902,7 @@ Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e
   `L1..L3` including watertight analytical lead roof and `96 m` spire preservation.
 - **World ladder RAM & diagnostic `r_full = 18` RSS:** `World` resident ladder across `137,065`
   full chunks at `r_full = 32` reads **`1.13–1.16 GB`** (with full-ball `BakeQueue` settled RSS
-  capping at `r_full = 32` owned by [Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md)).
+  capping at `r_full = 32` owned by [Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md)).
   Phase 6 diagnostic runs at `r_full = 18, r_lod = 24` measured `133.2–214.8 MB` mirror live,
   `231.5–268.9 MiB` `World` ladder RAM, and **`2.08–2.89 GB <= 4.0 GB`** settled process peak RSS
   (`pool_full == 0`, `refused == 0`, `in_view waiting == 0`).
@@ -976,7 +976,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
   - **Combined total: `21.89 MB`** (**met** `<= 40 MB`, leaving **`18.11 MB`** headroom).
 - **Settled RTX 3080 1080p VRAM (`live/p5-rtx/` & `live/p5-rtx-sizes/`):** `outdoor 08:00` (`sizes`) `mirror` **`349.4 MB`**, `far levels` **`230 MiB`**; `outdoor 08:00` (`biomes`) `mirror` **`375.4 MB`**, `far levels` **`573 MiB`** (`<= 0.72 GB`); `FungalGrove 00:00` `mirror` **`388.9 MB`**, `far levels` **`573 MiB`**; `mountains lake` `mirror` **`225.8 MB`**, `far levels` **`494 MiB`**; `ruins lake` `mirror` **`254.9 MB`**, `far levels` **`258 MiB`**; `beach shore` `mirror` **`185.6 MB`**, `far levels` **`160 MiB`**.
 
-## Active-ring `BakeQueue` RSS and `r_full = 32` `VmHWM` breakdown ([Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
+## Active-ring `BakeQueue` RSS and `r_full = 32` `VmHWM` breakdown ([Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68ef`;

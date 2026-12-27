@@ -317,7 +317,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
   - `fungal_core` (`FungalGrove`): `2.119 ms` bare -> `3.474 ms` biomes (**`1.64x`**, met `<= 2.0x`)
   - `grove_glade_edge`: `1.952 ms` bare -> `2.927 ms` biomes (**`1.50x`**, met `<= 2.0x`)
 
-## `96 m/s` turbo-flight, moving-sun and `32`-shard `ImagePool` streaming ([Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
+## `96 m/s` turbo-flight, moving-sun and `32`-shard `ImagePool` streaming ([Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
 
 - **Headless RTX 3080 Laptop 1080p 2-pair ABBA (`51d7f471a` vs `main` `5c7ca68ef`, Ryzen 9 5900HS, `--release --features profiler`, `perf-lock.sh exclusive`, load `2.21–11.23`, loaded: indicative; `live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/logs/0204.md)):**
   - **Worker `SlotImage` cap refusals (`32`-shard evicting `64 MiB` `ImagePool`):** `mountains` `--glide 960` **`12,333 -> 5,051–5,076`** (`-59%`), `beach` `--glide 960` **`12,044–12,052 -> 4,728`** (`-61%`), `ruins` `--glide 960` **`13,391 -> 8,381–8,387`** (`-37%`), `path-ruins` **`12,503 -> 4,963`** (`-60%`); all remaining refusals are outer-rim `d2 > 16` fast-skips while near chunks (`d2 <= 16`) evict farthest entries.
