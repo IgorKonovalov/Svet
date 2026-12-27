@@ -18,11 +18,12 @@
 //! | 9    | body step | ticks `u16` (never 0) |
 //! | 10   | settle   | body id `u32` |
 //! | 11   | stamp policy | prefab id `u64`, origin `VoxelCoord`, rotation index `u8`, flags `u8` (`0..=2` policy + `0x80` region), optional rotated-local region 6 × `i32` |
+//! | 12   | ragged edit  | edit payload (as kind 1), `ragged_seed` `u32` (never 0) |
 //!
-//! Each op has one canonical encoding: a drop is kind 3 when `yield_below == 0` and kind 5
-//! otherwise, a stamp is kind 2 when `policy == StampPolicy::Overwrite && region.is_none()` and
-//! kind 11 otherwise, and a kind-9 body step requires `ticks > 0`. Non-canonical encodings are
-//! [`WireError::NonCanonical`].
+//! Each op has one canonical encoding: an edit is kind 1 when `ragged_seed == 0` and kind 12
+//! otherwise, a drop is kind 3 when `yield_below == 0` and kind 5 otherwise, a stamp is kind 2
+//! when `policy == StampPolicy::Overwrite && region.is_none()` and kind 11 otherwise, and a
+//! kind-9 body step requires `ticks > 0`. Non-canonical encodings are [`WireError::NonCanonical`].
 //!
 //! An edit's modes and shapes:
 //!
@@ -73,6 +74,9 @@ pub const OP_SETTLE: u8 = 10;
 /// Op kind of a prefab stamp with a write policy and/or rotated-local sub-box (ADR-0067); a
 /// whole-prefab `Overwrite` stamp is [`OP_STAMP`].
 pub const OP_STAMP_POLICY: u8 = 11;
+/// Op kind of an edit with a non-zero `ragged_seed` (Plan 0194 Phase 1); a smooth edit
+/// (`ragged_seed == 0`) is [`OP_EDIT`].
+pub const OP_EDIT_RAGGED: u8 = 12;
 /// Policy bits for [`StampPolicy::Overwrite`] in [`OP_STAMP_POLICY`].
 pub const STAMP_POLICY_OVERWRITE: u8 = 0;
 /// Policy bits for [`StampPolicy::IntoAir`] in [`OP_STAMP_POLICY`].
@@ -475,9 +479,14 @@ fn read_extent(r: &mut Reader<'_>) -> Result<Extent, WireError> {
 pub fn encode_op(out: &mut Vec<u8>, op: &Op) {
     let w = &mut Writer::new(out);
     match op {
-        Op::Edit(e) => {
+        Op::Edit(e) if e.ragged_seed == 0 => {
             w.u8(OP_EDIT);
             encode_edit(w, e);
+        }
+        Op::Edit(e) => {
+            w.u8(OP_EDIT_RAGGED);
+            encode_edit(w, e);
+            w.u32(e.ragged_seed);
         }
         Op::Stamp {
             prefab,
@@ -634,7 +643,15 @@ fn encode_edit(w: &mut Writer<'_>, e: &EditOp) {
 /// [`WireError::NonCanonical`].
 pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
     match r.u8()? {
-        OP_EDIT => Ok(Op::Edit(decode_edit(r)?)),
+        OP_EDIT => Ok(Op::Edit(decode_edit(r, 0)?)),
+        OP_EDIT_RAGGED => {
+            let e = decode_edit(r, 0)?;
+            let ragged_seed = r.u32()?;
+            if ragged_seed == 0 {
+                return Err(WireError::NonCanonical { at: r.entry() });
+            }
+            Ok(Op::Edit(EditOp { ragged_seed, ..e }))
+        }
         OP_STAMP => {
             let prefab = r.u64()?;
             let origin = VoxelCoord(r.i32x3()?);
@@ -762,7 +779,7 @@ pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
     }
 }
 
-fn decode_edit(r: &mut Reader<'_>) -> Result<EditOp, WireError> {
+fn decode_edit(r: &mut Reader<'_>, ragged_seed: u32) -> Result<EditOp, WireError> {
     let mode = match r.u8()? {
         MODE_CARVE => Mode::Carve,
         MODE_FILL => Mode::Fill(r.u16()?),
@@ -788,7 +805,11 @@ fn decode_edit(r: &mut Reader<'_>) -> Result<EditOp, WireError> {
         },
         k => return Err(WireError::UnknownKind(k)),
     };
-    Ok(EditOp { shape, mode })
+    Ok(EditOp {
+        shape,
+        mode,
+        ragged_seed,
+    })
 }
 
 /// Appends an edit result: a `u16` count of `(material u16, voxels u32)` pairs, a `u16` count

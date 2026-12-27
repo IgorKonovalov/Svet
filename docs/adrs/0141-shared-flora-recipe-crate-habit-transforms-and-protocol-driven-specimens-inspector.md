@@ -8,12 +8,12 @@
 
 `crates/svet-world` already owns plant-agnostic space colonisation (`grow::colonize`), whorled and
 crooked conifer builders ([Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md)),
-concentric wood anatomy (`WoodDetail`, [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md)),
+concentric wood anatomy (`WoodDetail`, [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md)),
 pull-safe `PlantedSource` ([ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md))
 and warped Voronoi `Regions` ([ADR-0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md)).
 However, actual plant and rock recipes are fragmented across `apps/flythrough/src/trees/`,
 `apps/ruins/src/vegetation/`, `apps/atoll/src/{flora,corals}.rs`
-([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)) and `apps/terrain`
+([Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md)) and `apps/terrain`
 ([Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md)).
 
 Four limitations show up across those scenes:
@@ -57,7 +57,7 @@ selected specimen through `WorldWriter` without naming any species or knob in `a
   catalog (`apps/flora`) without duplicating trigonometry, footing or habit logic.
 - **High ecological variety per megabyte:** One species row produces saplings, ancient gnarled
   trees, windswept timberline forms, barkless dead snags, storm-snapped trunks (exposing
-  [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md)'s wood rings) and
+  [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md)'s wood rings) and
   uprooted windthrow logs with root plates, sharing palettes and rotations inside `<= 40 MB` RAM.
 - **First-class human and agent tuning:** Humans scrub live tree, rock and fungus knobs in
   `svet-editor`'s `Specimens` tab (`< 30 ms` CPU regrow + live GI/sun view) and compare entire
@@ -80,7 +80,7 @@ selected specimen through `WorldWriter` without naming any species or knob in `a
 Rejected. `treegen-native` requires a C++23 toolchain, evaluates geometry in `double` (`exact::sin`)
 outside `check-determinism.mjs`, models foliage as UV alpha-cutout cards that alias at `10 cm`
 voxel resolution, and outputs hollow surface shells that cannot carry concentric bark, sapwood and
-heartwood `MaterialId` interiors for [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md)
+heartwood `MaterialId` interiors for [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md)
 carving or [Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md) fracture.
 
 ### Alternative B: Put species rows, `Habit` rules, fungi and rock recipes inside `crates/svet-world`

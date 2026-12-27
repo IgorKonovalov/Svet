@@ -144,12 +144,14 @@ fn face_shade(composed: &ComposedPose<'_>, part: usize, face: Face) -> Option<i6
 }
 
 /// One entry's icon: the model it was asked for (by [`Model::id`]), whether the worker's
-/// answer has arrived and held an icon, and its pixels waiting for the overlay.
+/// answer has arrived and held an icon, the cached RGBA8 bytes (for in-process queries such as
+/// `svet-editor`), and its pixels waiting for the overlay's one-time upload.
 #[derive(Clone, Debug, Default)]
 struct Slot {
     model: Option<u64>,
     arrived: bool,
     made: bool,
+    pixels: Option<Arc<[u8]>>,
     upload: Option<Vec<u8>>,
 }
 
@@ -159,6 +161,7 @@ impl Slot {
         if self.model == Some(id) {
             self.arrived = true;
             self.made = pixels.is_some();
+            self.pixels = pixels.as_deref().map(Arc::from);
             self.upload = pixels;
         }
     }
@@ -228,6 +231,32 @@ impl Icons {
         }
     }
 
+    /// Ensures static icon slot `i` is populated once (used for deterministic light and prop
+    /// thumbnails at fixed atlas slots). Steady-frame calls do nothing and allocate 0 bytes.
+    pub fn ensure_static(&mut self, i: usize, make: impl FnOnce() -> Option<Vec<u8>>) {
+        if i >= svet_render::hud::MAX_TILES as usize {
+            return;
+        }
+        if self.slots.get(i).is_some_and(|s| s.arrived) {
+            return;
+        }
+        if self.slots.len() <= i {
+            self.slots.resize(i + 1, Slot::default());
+        }
+        let pixels = make();
+        let slot = &mut self.slots[i];
+        slot.model = None;
+        slot.arrived = true;
+        slot.made = pixels.is_some();
+        slot.pixels = pixels.as_deref().map(Arc::from);
+        slot.upload = pixels;
+    }
+
+    /// Cached 64 x 64 RGBA8 pixel bytes for atlas slot `i`, once ready.
+    pub fn pixels(&self, i: usize) -> Option<&[u8]> {
+        self.slots.get(i)?.pixels.as_deref()
+    }
+
     /// Whether entry `i`'s icon has arrived and fits the overlay's atlas: its tile is `i`.
     pub fn ready(&self, i: usize) -> bool {
         i < svet_render::hud::MAX_TILES as usize && self.slots.get(i).is_some_and(|s| s.made)
@@ -262,10 +291,46 @@ fn spawn() -> Worker {
     (tx, Arc::new(Mutex::new(rx)))
 }
 
+/// Deterministic 64 x 64 RGBA8 icon for an analytic point light: a warm golden orb with crisp
+/// cardinal and diagonal light rays (integer math, platform-identical).
+pub fn analytic_light_icon() -> Vec<u8> {
+    let side = ICON_PX as i32;
+    let c = side / 2;
+    let mut out = vec![0u8; (ICON_PX * ICON_PX * 4) as usize];
+    for y in 0..side {
+        for x in 0..side {
+            let dx = x - c;
+            let dy = y - c;
+            let r2 = dx * dx + dy * dy;
+            let adx = dx.abs();
+            let ady = dy.abs();
+            let on_ray = (14 * 14..=26 * 26).contains(&r2)
+                && ((adx <= 1) || (ady <= 1) || (adx - ady).abs() <= 1);
+            let rgb = if r2 <= 8 * 8 {
+                Some([255u8, 250, 215])
+            } else if r2 <= 13 * 13 {
+                Some([255u8, 210, 70])
+            } else if on_ray {
+                Some([255u8, 175, 40])
+            } else {
+                None
+            };
+            if let Some([r, g, b]) = rgb {
+                let at = ((y * side + x) * 4) as usize;
+                out[at] = r;
+                out[at + 1] = g;
+                out[at + 2] = b;
+                out[at + 3] = 255;
+            }
+        }
+    }
+    out
+}
+
 impl super::Walkers {
     /// Takes the icons made since the last call, then asks for the icon of every entry whose
-    /// model is built and not yet pictured: an icon asked for in one call arrives at a later
-    /// one.
+    /// model is built and not yet pictured, and ensures built-in light and rigid-body prop
+    /// icons exist at their fixed atlas slots.
     pub fn refresh_icons(&mut self, table: &MaterialTable) {
         self.icons.poll();
         for i in 0..self.library.entries.len() {
@@ -275,6 +340,31 @@ impl super::Walkers {
             };
             if let Some(m) = model {
                 self.icons.want(i, &m, table);
+            }
+        }
+        self.icons
+            .ensure_static(super::belt::TILE_LIGHT_ANALYTIC, || {
+                Some(analytic_light_icon())
+            });
+        self.icons.ensure_static(super::belt::TILE_LIGHT_VOXEL, || {
+            let mut lamp_table = MaterialTable::new();
+            let mat = lamp_table.push(crate::lights::lamp_material("warm", [1.0, 0.85, 0.45]));
+            let prefab = Arc::new(crate::lights::lamp_prefab(mat));
+            let model = super::bodies::model_from_prefab(&prefab, [0; 3])?;
+            icon(&model, &lamp_table)
+        });
+        let prop_missing = (0..super::bodies::PROP_COUNT)
+            .any(|k| !self.icons.ready(super::belt::TILE_PROP_BASE + k));
+        if prop_missing {
+            let mut prop_table = MaterialTable::new();
+            let ids = super::bodies::prop_material_rows().map(|m| prop_table.push(m));
+            let prefabs = super::bodies::prop_prefabs_from_ids(ids);
+            for (k, (_, prefab)) in prefabs.iter().enumerate() {
+                self.icons
+                    .ensure_static(super::belt::TILE_PROP_BASE + k, || {
+                        let model = super::bodies::model_from_prefab(prefab, [0; 3])?;
+                        icon(&model, &prop_table)
+                    });
             }
         }
     }

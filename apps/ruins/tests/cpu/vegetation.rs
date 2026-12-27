@@ -336,8 +336,8 @@ fn assert_pinyon_silhouette(
 #[test]
 fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
     let table = ruins::materials();
-    assert_eq!(ruins::ROW_NAMES.len(), 16);
-    let rows = ruins::Rows::from_table(&table).expect("all 16 ruins rows resolve");
+    assert_eq!(ruins::ROW_NAMES.len(), 19);
+    let rows = ruins::Rows::from_table(&table).expect("all 19 ruins rows resolve");
     assert_eq!(rows.stone, 1);
     assert_eq!(rows.flower, 13);
     assert_eq!(rows.bark, 14);
@@ -886,7 +886,7 @@ const DEMO_VECTOR: [([i32; 3], u64); 8] = [
     ([21, 15, -10], 0x1eccec44c10be192),
     ([18, 16, -10], 0x89e1a01de2628905),
     ([19, 16, -10], 0x896f532fb479facd),
-    ([20, 16, -10], 0xa57b56d845ebbac0),
+    ([20, 16, -10], 0xf61180fc03f3a6f0),
     ([18, 17, -10], 0x662c64bb4a7d305d),
     ([19, 17, -10], 0x585be6507fc757dd),
 ];
@@ -1057,7 +1057,7 @@ fn ruins_3d_box_hashes_match_baseline() {
          veg_halo={:#018x} col={:#018x} coarse={:#018x}",
         got[0], got[1], got[2], got[3], got[4], got[5]
     );
-    assert_eq!(got[0], 0x44bd0df064327f02, "veg chunk hash");
+    assert_eq!(got[0], 0x9f5ef157462b7af8, "veg chunk hash");
     assert_eq!(got[1], 0x60b925aaee1d4d9d, "raw chunk hash");
     assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
     assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");

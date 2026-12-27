@@ -35,7 +35,7 @@ pub const SHOWCASE_ROWS: [&str; 7] = [
 /// to the file's).
 pub const CASTLE_ROWS: [&str; crate::castle::ROW_NAMES.len()] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
-pub const OUTDOOR_ROWS: [&str; 51] = [
+pub const OUTDOOR_ROWS: [&str; 55] = [
     "grass",
     "soil",
     "bark",
@@ -87,6 +87,10 @@ pub const OUTDOOR_ROWS: [&str; 51] = [
     "blue spruce leaf 1",
     "blue spruce leaf 2",
     "blue spruce leaf 3",
+    "wood sapwood",
+    "wood heartwood",
+    "wood conifer sapwood",
+    "wood conifer heartwood",
 ];
 
 /// Seconds between two reads of the file's modified time.
@@ -126,24 +130,43 @@ impl Selection {
     /// names; `emissive_ore` off clears the emission of the row at the ore's id (the second)
     /// and of the rows named [`crate::cave::ORE_KIND_ROWS`].
     pub fn compose(&self, file: &MaterialFile) -> Result<MaterialTable, String> {
-        let row = |n: &str, slot: Option<usize>| {
-            let (_, row) = file
+        let mut picked: Vec<(svet_world::Material, Option<&str>)> =
+            Vec::with_capacity(self.names.len());
+        for (i, &n) in self.names.iter().enumerate() {
+            let slot = (i < CAVE_ROWS.len()).then_some(i);
+            let (_, orig) = file
                 .row(n)
                 .ok_or_else(|| format!("materials: no row `{n}`, which the scene takes"))?;
-            let mut row = row.clone();
-            if let Some(i) = slot {
-                row.name = CAVE_ROWS[i].to_owned();
+            let debris_target = file.debris_name(orig);
+            let mut row = orig.clone();
+            if let Some(k) = slot {
+                row.name = CAVE_ROWS[k].to_owned();
             }
             let ore =
                 slot == Some(1) || (slot.is_none() && crate::cave::ORE_KIND_ROWS.contains(&n));
             if ore && !self.emissive_ore {
                 row.emission = [0.0; 3];
             }
-            Ok::<_, String>(row)
-        };
+            picked.push((row, debris_target));
+        }
         let mut t = MaterialTable::new();
-        for (i, &n) in self.names.iter().enumerate() {
-            t.push(row(n, (i < CAVE_ROWS.len()).then_some(i))?);
+        for (mut row, target) in picked {
+            if let Some(name) = target {
+                row.debris = self
+                    .names
+                    .iter()
+                    .enumerate()
+                    .find_map(|(k, &sel_name)| {
+                        let table_name = if k < CAVE_ROWS.len() {
+                            CAVE_ROWS[k]
+                        } else {
+                            sel_name
+                        };
+                        (sel_name == name || table_name == name).then_some(k as MaterialId + 1)
+                    })
+                    .unwrap_or(svet_world::AIR);
+            }
+            t.push(row);
         }
         Ok(t)
     }
@@ -178,11 +201,7 @@ pub fn load(path: Option<&Path>) -> Result<(MaterialFile, Option<PathBuf>), Stri
 /// crate's built-in rows) that `file` has no row of the name of appended, in the castle file's
 /// order. A file that names a castle row keeps its own; the castle's file is not watched.
 pub fn with_castle_rows(mut file: MaterialFile) -> MaterialFile {
-    for row in crate::castle::material_file().rows {
-        if file.row(&row.name).is_none() {
-            file.rows.push(row);
-        }
-    }
+    file.append_missing(&crate::castle::material_file());
     file
 }
 
@@ -334,14 +353,34 @@ pub fn append_named<'a>(
     file: &MaterialFile,
     names: impl IntoIterator<Item = &'a str>,
 ) -> usize {
-    let mut added = 0;
+    let mut pending: Vec<(svet_world::Material, Option<&str>)> = Vec::new();
     for n in names {
-        let held =
-            (1..table.len()).any(|i| table.get(i as MaterialId).is_some_and(|m| m.name == n));
+        let held = (1..table.len())
+            .any(|i| table.get(i as MaterialId).is_some_and(|m| m.name == n))
+            || pending.iter().any(|(m, _)| m.name == n);
         if !held && let Some((_, row)) = file.row(n) {
-            table.push(row.clone());
-            added += 1;
+            pending.push((row.clone(), file.debris_name(row)));
         }
+    }
+    let base = table.len() as MaterialId;
+    let added = pending.len();
+    let names_added: Vec<String> = pending.iter().map(|(m, _)| m.name.clone()).collect();
+    for (mut row, target) in pending {
+        if let Some(name) = target {
+            let resolved = (1..table.len())
+                .find_map(|i| {
+                    let id = i as MaterialId;
+                    table.get(id).filter(|m| m.name == name).map(|_| id)
+                })
+                .or_else(|| {
+                    names_added
+                        .iter()
+                        .position(|added_name| added_name == name)
+                        .map(|i| base + i as MaterialId)
+                });
+            row.debris = resolved.unwrap_or(svet_world::AIR);
+        }
+        table.push(row);
     }
     added
 }
@@ -414,7 +453,11 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
 /// ruins' rows come from the `ruins` crate's built-in file, which no watch reads, so the ruins
 /// run without one.
 pub fn watch(args: &crate::cli::Args) -> Option<Watch> {
-    if args.mode.is_ruins() || args.mode.is_mountains() || args.mode.is_notre_dame() {
+    if args.mode.is_ruins()
+        || args.mode.is_beach()
+        || args.mode.is_mountains()
+        || args.mode.is_notre_dame()
+    {
         return None;
     }
     let (file, path) = load(args.materials.as_deref()).ok()?;

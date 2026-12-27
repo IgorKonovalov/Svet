@@ -153,11 +153,16 @@ impl RuinsSource {
         self.canyon.seed
     }
 
-    /// The material of voxel `p`: a structure's stone, else the column's.
+    /// The material of voxel `p`: a structure's dressed stone or interior rubble core, else
+    /// the column's.
     pub fn material(&self, p: [i32; 3]) -> MaterialId {
         self.with_site(p[0], p[1], |site| {
-            if site.ruin(p) {
-                return self.rows.stone;
+            if let Some(m) = site
+                .structures
+                .iter()
+                .find_map(|s| s.material(p[0], p[1], p[2], self.rows.stone, self.rows.rubble_core))
+            {
+                return m;
             }
             let m = site
                 .column(&self.canyon, p[0], p[1])
@@ -456,11 +461,16 @@ impl RuinsSource {
         }
         Brick::from_fn(|l| {
             let p = [b[0] + l[0], b[1] + l[1], b[2] + l[2]];
-            if ruins
-                .iter()
-                .any(|&i| site.structures[i].solid(p[0], p[1], p[2]))
-            {
-                return self.rows.stone;
+            if let Some(m) = ruins.iter().find_map(|&i| {
+                site.structures[i].material(
+                    p[0],
+                    p[1],
+                    p[2],
+                    self.rows.stone,
+                    self.rows.rubble_core,
+                )
+            }) {
+                return m;
             }
             let m = cols[(l[0] + BRICK_EDGE * l[1]) as usize].material(p[2], &self.rows);
             if m == self.rows.stone && p[2] >= lut.floor {
@@ -658,16 +668,17 @@ impl WorldSource for RuinsSource {
             .collect();
         out.fill_with(|p| {
             let c = &cols[(p[0] - min[0] + w * (p[1] - min[1])) as usize];
-            match &c.ruin {
-                Some(s) if s.solid(p[0], p[1], p[2]) => rows.stone,
-                _ => {
-                    let m = c.column.material(p[2], &rows);
-                    if m == rows.stone && p[2] >= c.rock {
-                        rock_lut[(Canyon::dip_z(p[0], p[1], p[2]) - dip_lo) as usize]
-                    } else {
-                        m
-                    }
-                }
+            if let Some(m) = c
+                .ruin
+                .and_then(|s| s.material(p[0], p[1], p[2], rows.stone, rows.rubble_core))
+            {
+                return m;
+            }
+            let m = c.column.material(p[2], &rows);
+            if m == rows.stone && p[2] >= c.rock {
+                rock_lut[(Canyon::dip_z(p[0], p[1], p[2]) - dip_lo) as usize]
+            } else {
+                m
             }
         });
     }
@@ -681,8 +692,12 @@ impl WorldSource for RuinsSource {
         self.with_site(x, y, |site| {
             let col = site.column(&self.canyon, x, y);
             for (m, zz) in out.iter_mut().zip(z) {
-                *m = if site.ruin([x, y, zz]) {
-                    self.rows.stone
+                *m = if let Some(rm) = site
+                    .structures
+                    .iter()
+                    .find_map(|s| s.material(x, y, zz, self.rows.stone, self.rows.rubble_core))
+                {
+                    rm
                 } else {
                     let base = col.material(zz, &self.rows);
                     if base == self.rows.stone && zz >= floor {

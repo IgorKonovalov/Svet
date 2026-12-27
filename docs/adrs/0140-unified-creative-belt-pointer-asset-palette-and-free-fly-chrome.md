@@ -1,8 +1,8 @@
 # ADR-0140: Unified nine-slot creative belt, pointer-driven asset palette and pixel-card free-fly chrome
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-25
-> **Related plan(s):** [Plan 0198](../plans/0198-unified-creative-belt-asset-palette-and-chrome.md); extends [ADR-0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md), [ADR-0061](0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md), [ADR-0075](0075-the-overlay-draws-image-tiles-in-its-cells-and-an-entitys-icon-is-a-still-made-once-on-the-cpu-through-the-entity-raycast.md), [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) and [ADR-0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)
+> **Related plan(s):** [Plan 0198](../plans/done/0198-unified-creative-belt-asset-palette-and-chrome.md); extends [ADR-0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md), [ADR-0061](0061-the-apps-input-is-menu-first-a-minimal-fixed-key-set-one-overlay-menu-with-a-palette-from-one-key-table.md), [ADR-0075](0075-the-overlay-draws-image-tiles-in-its-cells-and-an-entitys-icon-is-a-still-made-once-on-the-cpu-through-the-entity-raycast.md), [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) and [ADR-0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)
 
 ## Context
 

@@ -534,3 +534,127 @@ fn unchanged_hud_updates_issue_zero_buffer_writes() {
     hud.set_scale(1);
     assert_eq!(hud.buffer_writes(), after_first + 5);
 }
+
+/// Plan 0198 Phase 1: 4-bit pixel card borders, semantic card fills, 64-tile atlas indexing
+/// (`CELL_BYTES == 131_072`, tile 63), smooth pixel-positioned `drag_tile` sprite, and 0
+/// steady-frame allocations / buffer writes on repeated painted updates.
+#[test]
+fn pixel_card_borders_fills_64_tile_atlas_and_drag_sprite() {
+    use svet_render::hud::{
+        ATLAS_BYTES, CELL_BYTES, DragSprite, HudBorder, HudBox, HudFill, HudPaint, HudTile,
+        MAX_TILES,
+    };
+    assert_eq!(CELL_BYTES, 131_072);
+    assert_eq!(MAX_TILES, 64);
+    assert_eq!(ATLAS_BYTES, 1_048_576);
+
+    let Some((device, queue)) = software_device() else {
+        return;
+    };
+    let (w, h) = (192, 128);
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
+
+    // Upload a distinctive pattern to tile 63 (the last slot of the 64-tile atlas).
+    let pattern = |x: u32, y: u32| [40 + (x * 3) as u8, 220 - (y * 2) as u8, 180, 255];
+    let rgba: Vec<u8> = (0..64 * 64).flat_map(|i| pattern(i % 64, i / 64)).collect();
+    hud.set_tile(63, &rgba);
+
+    let card = HudBox {
+        col: 1,
+        row: 1,
+        cols: 6,
+        rows: 5,
+    };
+    let fills = [(card, HudFill::Cyan)];
+    let borders = [HudBorder::frame(card, HudColor::Cyan)];
+    let tiles = [HudTile {
+        col: 2,
+        row: 1,
+        index: 63,
+    }];
+    let paint = HudPaint {
+        fills: &fills,
+        borders: &borders,
+        tiles: &tiles,
+        ..Default::default()
+    };
+    hud.set_lines_painted("", &[], paint);
+
+    // Repeated identical painted frames allocate nothing and write 0 buffers.
+    let writes_before = hud.buffer_writes();
+    let allocs_before = hud.allocations();
+    for _ in 0..8 {
+        hud.set_lines_painted("", &[], paint);
+        hud.set_drag_sprite(None);
+    }
+    assert_eq!(hud.buffer_writes(), writes_before);
+    assert_eq!(hud.allocations(), allocs_before);
+
+    let img = draw(
+        &device,
+        &queue,
+        &hud,
+        &cleared_target(&device, &queue, w, h),
+    );
+    let px = |img: &[u8], x: u32, y: u32| -> [u8; 4] {
+        img[((y * w + x) * 4) as usize..][..4].try_into().unwrap()
+    };
+    let cyan: [u8; 3] = [64, 230, 255];
+    // Top-left card corner (cell (1,1) => px (16, 16), border thickness 2 px at scale 2).
+    assert_eq!(px(&img, 16, 16)[..3], cyan, "top-left pixel border");
+    assert_eq!(px(&img, 17, 17)[..3], cyan, "2-px border at scale 2");
+    assert_eq!(px(&img, 15, 16), CLEAR, "outside card left border");
+    assert_eq!(
+        px(&img, 16 + 6 * 16 - 1, 16 + 5 * 16 - 1)[..3],
+        cyan,
+        "bottom-right pixel border"
+    );
+    // Inside card (away from border and tile): Cyan fill blended over CLEAR.
+    let inner = px(&img, 20, 24);
+    assert_ne!(inner, CLEAR, "card fill must tint interior");
+    assert!(
+        inner[2] > inner[0],
+        "Cyan fill must have higher blue than red: {inner:?}"
+    );
+    // Tile 63 inside cell block (2..6, 1..5) => px (32..96, 16..80), below top border (y >= 18).
+    assert_eq!(
+        px(&img, 40, 24),
+        pattern(8, 8),
+        "tile 63 must sample exact atlas pixel"
+    );
+
+    // Smooth non-cell-aligned drag sprite at pixel (123, 29) (outside card cols 1..7 => 16..112).
+    let sprite = DragSprite {
+        tile: 63,
+        origin_px: [123, 29],
+    };
+    hud.set_drag_sprite(Some(sprite));
+    let after_drag = hud.buffer_writes();
+    hud.set_drag_sprite(Some(sprite));
+    assert_eq!(
+        hud.buffer_writes(),
+        after_drag,
+        "unchanged drag sprite must not re-upload params"
+    );
+    let img_drag = draw(
+        &device,
+        &queue,
+        &hud,
+        &cleared_target(&device, &queue, w, h),
+    );
+    assert_eq!(
+        px(&img_drag, 123, 29),
+        pattern(0, 0),
+        "drag sprite top-left pixel at non-cell-aligned origin"
+    );
+    assert_eq!(
+        px(&img_drag, 123 + 63, 29 + 63),
+        pattern(63, 63),
+        "drag sprite bottom-right pixel"
+    );
+    assert_eq!(
+        px(&img_drag, 122, 29),
+        CLEAR,
+        "1 px left of drag sprite untouched"
+    );
+}

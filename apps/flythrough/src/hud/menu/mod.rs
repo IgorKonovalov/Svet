@@ -3,15 +3,22 @@
 //! ([`crate::toggles::ACTIONS`]) are its entries; the fixed keys ([`FIXED_KEYS`]) stay bound
 //! and are not entries. `flythrough --keys` prints the tree ([`write_tree`]).
 
+pub mod drawer;
 mod entries;
 mod filter;
 mod page;
+pub mod palette;
 mod route;
 mod write;
 
+pub use drawer::{DRAWER_COLS, DrawerState};
 pub use entries::*;
 pub use filter::*;
 pub use page::*;
+pub use palette::{
+    DOUBLE_CLICK_MS, DRAG_THRESHOLD_PX, DragSource, DragState, PaletteOption, PaletteState,
+    PaletteTab,
+};
 pub use route::*;
 pub use write::*;
 
@@ -106,8 +113,10 @@ pub const FIXED_ROWS: &[(&str, &str)] = &[
     ("E", "in placement mode, place the ghost"),
     ("right click / L2", "fill; in placement mode, leave it"),
     ("wheel", "the belt's slot, into placement mode"),
-    ("1-9", "the belt's slots while the belt is shown"),
-    ("Tab / pad Start", "the menu; type on any page to search"),
+    ("1-9", "the belt's slots (arm or holster)"),
+    ("MMB", "eyedropper pick from the 3D scene"),
+    ("B / `", "unified asset palette (drag to belt)"),
+    ("Tab / pad Start", "the settings drawer; type to search"),
     ("F1", "this page, the keys"),
     ("F2 / pad Select", "the stats overlay"),
     ("Esc", "back, close; placing, leave the mode; else quit"),

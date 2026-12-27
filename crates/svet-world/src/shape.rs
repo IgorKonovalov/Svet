@@ -330,7 +330,7 @@ fn walk_sphere_span(cx: i64, rem: i64, prev: i64, mut lo: i64, mut hi: i64) -> (
 }
 
 /// Squared distance from `p` to the segment `a..b` as the exact fraction `num / den`, `den > 0`.
-fn segment_dist2(p: [i64; 3], a: [i64; 3], b: [i64; 3]) -> (i128, i128) {
+pub(crate) fn segment_dist2(p: [i64; 3], a: [i64; 3], b: [i64; 3]) -> (i128, i128) {
     let d = [0, 1, 2].map(|k| i128::from(b[k] - a[k]));
     let w = [0, 1, 2].map(|k| i128::from(p[k] - a[k]));
     let len2: i128 = (0..3).map(|k| d[k] * d[k]).sum();

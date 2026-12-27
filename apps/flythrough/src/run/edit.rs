@@ -206,6 +206,18 @@ impl Run {
     /// Planks spawn tilted at `~40 deg` with gentle horizontal drift to showcase metacentric
     /// self-righting and bow wakes; boulders toss forward and sink under Morison drag.
     pub(crate) fn drop_prop(&mut self) {
+        if self.net.is_none() {
+            return;
+        }
+        let idx = self.modes.walkers.bodies.next_prop % crate::entities::bodies::PROP_COUNT;
+        self.modes.walkers.bodies.next_prop = self.modes.walkers.bodies.next_prop.wrapping_add(1);
+        self.drop_prop_kind(idx);
+    }
+
+    /// Drops built-in rigid-body prop `prop_idx` (`0 = crate`, `1 = plank`, `2 = boulder`) in
+    /// front of the camera (used by both `KeyP` and `BeltItem::Prop` placement, Plan 0184 &
+    /// Plan 0198 Phase 1).
+    pub(crate) fn drop_prop_kind(&mut self, prop_idx: usize) {
         let props = {
             let Some(net) = self.net.as_mut() else {
                 return;
@@ -215,9 +227,7 @@ impl Run {
                 Err(e) => return self.say(e),
             }
         };
-        let idx = self.modes.walkers.bodies.next_prop % props.len();
-        let (spec, prefab) = props[idx];
-        self.modes.walkers.bodies.next_prop = self.modes.walkers.bodies.next_prop.wrapping_add(1);
+        let (spec, prefab) = props[prop_idx % props.len()];
         let (mut origin, dir) = self.camera_ray();
         // When dropping from air toward a water surface within the 3.0 m drop reach, lift `origin`
         // so the prop always spawns ~1.0 m above the water surface and produces an aerial splash.

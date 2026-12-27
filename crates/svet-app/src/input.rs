@@ -105,6 +105,9 @@ pub struct Input {
     pressed: Vec<KeyCode>,
     clicked: Vec<MouseButton>,
     mouse_delta: [f64; 2],
+    /// Physical window pixel coordinates of the pointer (`CursorMoved`), `None` before the
+    /// first move or after `CursorLeft` (Plan 0198 Phase 1). Persists across frames.
+    cursor_pos: Option<[f32; 2]>,
     scroll: f32,
     /// Indexed by `Axis as usize`; persists across frames like a held key.
     axes: [f32; 6],
@@ -137,6 +140,17 @@ impl Input {
     /// Relative mouse motion since the last frame, in device units (x right, y down).
     pub fn mouse_delta(&self) -> [f64; 2] {
         self.mouse_delta
+    }
+
+    /// Physical window pixel coordinates of the pointer (`x` right, `y` down), or `None` when
+    /// the cursor is outside the window or has not moved yet. Persists across [`end_frame`](Self::end_frame).
+    pub fn cursor_pos(&self) -> Option<[f32; 2]> {
+        self.cursor_pos
+    }
+
+    /// Updates the pointer's physical window pixel position (`None` on `CursorLeft`).
+    pub fn set_cursor_pos(&mut self, pos: Option<[f32; 2]>) {
+        self.cursor_pos = pos;
     }
 
     /// Scroll since the last frame, in lines; positive away from the user.
@@ -311,6 +325,23 @@ mod tests {
         i.release_pad();
         assert_eq!(i.axis(Axis::MoveY), 0.0);
         assert!(!i.pad_held(PadButton::R3));
+    }
+
+    #[test]
+    fn cursor_pos_persists_across_frames_and_clears_on_none() {
+        let mut i = Input::default();
+        assert_eq!(i.cursor_pos(), None);
+        i.set_cursor_pos(Some([320.5, 180.25]));
+        assert_eq!(i.cursor_pos(), Some([320.5, 180.25]));
+        assert_eq!(i.mouse_delta(), [0.0, 0.0]);
+        i.end_frame();
+        assert_eq!(
+            i.cursor_pos(),
+            Some([320.5, 180.25]),
+            "cursor_pos persists across end_frame"
+        );
+        i.set_cursor_pos(None);
+        assert_eq!(i.cursor_pos(), None);
     }
 
     #[test]

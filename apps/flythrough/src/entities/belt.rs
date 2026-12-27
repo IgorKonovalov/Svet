@@ -1,43 +1,81 @@
 //! The belt and placement mode: nine slots, each holding a library entry or nothing, one
 //! selected; while the mode is on the selected slot's entry stands at the aim as the ghost (a
 //! real instance in the set, `super::Walkers::preview`) and a click places it. The belt is
-//! drawn along the bottom of the window only in the mode ([`append_belt`]). Where the ghost
+//! always visible along the bottom of the window in interactive free-fly (`!headless && !tester
+//! && !embedded && !take`, [`append_belt`]). Where the ghost
 //! stands is [`stand`]: the camera ray's first world hit within [`PLACE_REACH`], never nearer
 //! than the model's own size allows, dropped to the floor under a wall or a ceiling hit (a
 //! surface body's on the face it hits, [`Stand::Surface`]). A slot holds an entity or a
 //! structure ([`Item`]); a structure's box stands by [`stand_box`].
 
-use svet_render::hud::{HudBox, HudColor, HudTile};
+use svet_render::hud::{BORDER_LEFT, BORDER_RIGHT, HudBorder, HudBox, HudColor, HudFill, HudTile};
 
 use super::library::WALKER_NAME;
 use crate::hud::Modes;
+use crate::lights::LightPlaceKind;
 
-/// What a belt slot holds: an entities library entry, or a structures library entry
-/// (`crate::structures::Library`), by index.
+/// Fixed atlas tile indices reserved for built-in light and rigid-body prop items inside
+/// `svet_render::hud::MAX_TILES = 64` (ADR-0140).
+pub const TILE_LIGHT_ANALYTIC: usize = 59;
+pub const TILE_LIGHT_VOXEL: usize = 60;
+pub const TILE_PROP_BASE: usize = 61;
+
+/// Built-in rigid-body prop display names (matches `crate::entities::bodies::PROP_SPECS`).
+pub const PROP_NAMES: [&str; crate::entities::bodies::PROP_COUNT] = ["crate", "plank", "boulder"];
+
+/// Display name for rigid-body prop index `p`.
+pub fn prop_name(p: usize) -> &'static str {
+    PROP_NAMES[p % PROP_NAMES.len()]
+}
+
+/// What a belt slot holds: an entity, a `.vox` structure, a wall/surface light kind, or a
+/// rigid-body physics prop (ADR-0140).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Item {
+pub enum BeltItem {
     Entity(usize),
     Structure(usize),
+    Light(LightPlaceKind),
+    Prop(usize),
+}
+
+/// Alias for [`BeltItem`] kept for internal callers.
+pub type Item = BeltItem;
+
+/// Visual chrome mode of the nine-slot creative belt (ADR-0140).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BeltVisualMode {
+    /// Holstered in free-fly / sculpt (`Slate` cards; `LMB` carve, `RMB` fill, `1..9` equips).
+    SculptHolstered,
+    /// Active world placement (`Amber` active card + non-expiring pill, or `Red` on refusal).
+    WorldPlacing,
+    /// Asset palette open (`Cyan` drop-target frames + free pointer drag-and-drop).
+    PaletteAssign,
 }
 
 /// What the overlay lays over a belt's or a chooser's rows (`svet_render::hud::HudPaint`): the
-/// spans recoloured and the icons' tiles, kept across frames.
+/// semantic fills, pixel borders, spans recoloured and the icons' tiles, kept across frames.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paint {
+    pub fills: Vec<(HudBox, HudFill)>,
+    pub borders: Vec<HudBorder>,
     pub spans: Vec<(HudBox, HudColor)>,
     pub tiles: Vec<HudTile>,
 }
 
 impl Paint {
     pub fn clear(&mut self) {
+        self.fills.clear();
+        self.borders.clear();
         self.spans.clear();
         self.tiles.clear();
     }
 
-    /// The overlay's paint over these spans and tiles, with the `backdrops`' boxes.
+    /// The overlay's paint over these fills, borders, spans and tiles, with the `backdrops`' boxes.
     pub fn with<'a>(&'a self, backdrops: &'a [HudBox]) -> svet_render::hud::HudPaint<'a> {
         svet_render::hud::HudPaint {
             backdrops,
+            fills: &self.fills,
+            borders: &self.borders,
             spans: &self.spans,
             tiles: &self.tiles,
         }
@@ -84,6 +122,18 @@ impl Belt {
     /// and then `structures` (the structures library's), the first nine; later calls change
     /// nothing, so a slot keeps its item for the run.
     pub fn fill(&mut self, entities: &[usize], structures: &[usize]) {
+        self.fill_unified(entities, structures, &[], 0);
+    }
+
+    /// Fills the slots once with entities, then structures, then lights, then built-in props
+    /// up to [`SLOTS`]; later calls change nothing, so custom belt assignments persist.
+    pub fn fill_unified(
+        &mut self,
+        entities: &[usize],
+        structures: &[usize],
+        lights: &[LightPlaceKind],
+        props: usize,
+    ) {
         if self.filled {
             return;
         }
@@ -91,7 +141,9 @@ impl Belt {
         let items = entities
             .iter()
             .map(|&i| Item::Entity(i))
-            .chain(structures.iter().map(|&j| Item::Structure(j)));
+            .chain(structures.iter().map(|&j| Item::Structure(j)))
+            .chain(lights.iter().map(|&k| Item::Light(k)))
+            .chain((0..props).map(Item::Prop));
         for (s, i) in self.slots.iter_mut().zip(items) {
             *s = Some(i);
         }
@@ -111,7 +163,7 @@ impl Belt {
     pub fn entry(&self) -> Option<usize> {
         match self.item()? {
             Item::Entity(i) => Some(i),
-            Item::Structure(_) => None,
+            Item::Structure(_) | Item::Light(_) | Item::Prop(_) => None,
         }
     }
 
@@ -119,7 +171,23 @@ impl Belt {
     pub fn structure(&self) -> Option<usize> {
         match self.item()? {
             Item::Structure(j) => Some(j),
-            Item::Entity(_) => None,
+            Item::Entity(_) | Item::Light(_) | Item::Prop(_) => None,
+        }
+    }
+
+    /// The selected slot's light kind, when it holds one.
+    pub fn light(&self) -> Option<LightPlaceKind> {
+        match self.item()? {
+            Item::Light(k) => Some(k),
+            Item::Entity(_) | Item::Structure(_) | Item::Prop(_) => None,
+        }
+    }
+
+    /// The selected slot's rigid-body prop index, when it holds one.
+    pub fn prop(&self) -> Option<usize> {
+        match self.item()? {
+            Item::Prop(p) => Some(p),
+            Item::Entity(_) | Item::Structure(_) | Item::Light(_) => None,
         }
     }
 
@@ -138,6 +206,24 @@ impl Belt {
     pub fn select(&mut self, s: usize, now: f64) {
         self.point(s, now);
         self.on = true;
+    }
+
+    /// Equips and arms slot `s` (0-based), or holsters back to sculpt mode if slot `s` was
+    /// already armed. Returns `true` when placement mode is armed after the call.
+    pub fn select_or_holster(&mut self, s: usize, now: f64) -> bool {
+        let s = s % SLOTS;
+        if self.on && self.selected == s {
+            self.end();
+            false
+        } else {
+            self.select(s, now);
+            true
+        }
+    }
+
+    /// Clears slot `s` (0-based) to empty.
+    pub fn clear_slot(&mut self, s: usize) {
+        self.slots[s % SLOTS] = None;
     }
 
     /// The selection moved `d` slots (positive the next), wrapping at nine, the mode on.
@@ -397,46 +483,51 @@ pub fn entity_order(lib: &super::library::Library) -> Vec<usize> {
     order
 }
 
-/// The name row's words for the selected slot: the entry's name (grey with its error after
-/// it for an entry in error, and where the error starts in the words), a structure's name and
-/// size (`crate::structures::words::write_name`), or `slot <n> empty (choose with `)`.
-fn name_words(m: &Modes, out: &mut String) -> (HudColor, Option<usize>) {
-    use std::fmt::Write as _;
-    let (belt, lib) = (&m.walkers.belt, &m.walkers.library);
+/// Describes the active placement item's label and optional refusal reason (when placement is
+/// impossible: empty slot, entity/structure error, scale refusal, castle building, or entity cap).
+fn active_pill_info(m: &Modes) -> (String, Option<String>) {
+    let belt = &m.walkers.belt;
+    if let Some(kind) = m.light_place {
+        return (kind.name().to_owned(), None);
+    }
     match belt.item() {
-        None => {
-            let _ = write!(out, "slot {} empty  (choose with `)", belt.selected + 1);
-            (HudColor::Yellow, None)
-        }
+        None => (
+            format!("slot {} empty", belt.selected + 1),
+            Some(format!("slot {} empty (B Palette)", belt.selected + 1)),
+        ),
+        Some(Item::Light(kind)) => (kind.name().to_owned(), None),
+        Some(Item::Prop(p)) => (prop_name(p).to_owned(), None),
         Some(Item::Structure(j)) => {
-            let (gray, reason) = crate::structures::words::write_name(m, j, out);
-            let c = if gray {
-                HudColor::Gray
-            } else {
-                HudColor::Yellow
-            };
-            (c, reason)
-        }
-        Some(Item::Entity(i)) => match lib.entries.get(i) {
-            None => {
-                out.push_str(WALKER_NAME);
-                (HudColor::Yellow, None)
+            if let Some(why) = crate::structures::words::refusal(m, j) {
+                return (why.clone(), Some(why));
             }
+            let mut label = String::new();
+            let (gray, _) = crate::structures::words::write_name(m, j, &mut label);
+            if gray {
+                (label.clone(), Some(label))
+            } else if m.walkers.placed.len() >= svet_render::entities::MAX_ENTITIES {
+                (label, Some(super::picker::full_words()))
+            } else {
+                (label, None)
+            }
+        }
+        Some(Item::Entity(i)) => match m.walkers.library.entries.get(i) {
+            None => (WALKER_NAME.to_owned(), None),
             Some(e) => match e.error() {
                 Some(err) => {
-                    let _ = write!(out, "{}: {err}", e.name);
-                    (HudColor::Gray, Some(e.name.len() + 2))
+                    let why = format!("{}: {err}", e.name);
+                    (e.name.clone(), Some(why))
                 }
-                None => {
-                    out.push_str(&e.name);
-                    (HudColor::Yellow, None)
+                None if m.walkers.placed.len() >= svet_render::entities::MAX_ENTITIES => {
+                    (e.name.clone(), Some(super::picker::full_words()))
                 }
+                None => (e.name.clone(), None),
             },
         },
     }
 }
 
-/// A slot's words on its second row: its item's name, cut to the slot's six inner cells.
+/// Short label shown inside a slot card when its icon has not yet arrived (at most 6 chars).
 fn slot_words(m: &Modes, i: Item) -> &str {
     let name = match i {
         Item::Entity(i) => m
@@ -446,35 +537,53 @@ fn slot_words(m: &Modes, i: Item) -> &str {
             .get(i)
             .map_or("", |e| e.name.as_str()),
         Item::Structure(j) => m.structures.entries.get(j).map_or("", |e| e.name.as_str()),
+        Item::Light(LightPlaceKind::Analytic) => "light",
+        Item::Light(LightPlaceKind::VoxelLamp) => "lamp",
+        Item::Prop(p) => prop_name(p),
     };
-    let mut end = name.len().min(SLOT_COLS - 2);
-    while !name.is_char_boundary(end) {
-        end -= 1;
+    match name.char_indices().nth(SLOT_COLS - 2) {
+        Some((end, _)) => &name[..end],
+        None => name,
     }
-    &name[..end]
 }
 
-/// The overlay tile an item's icon takes: an entity's its index, a structure's after the
-/// entities' (`entities::icon::Icons` holds both).
+/// Single-character kind badge drawn in the top-right corner of an occupied belt card.
+fn slot_badge(i: Item) -> char {
+    match i {
+        Item::Entity(_) => 'E',
+        Item::Structure(_) => 'S',
+        Item::Light(_) => 'L',
+        Item::Prop(_) => 'P',
+    }
+}
+
+/// The overlay tile an item's icon takes: entities at `0..E`, structures at `E..E+S`, and
+/// built-in lights/props at fixed high atlas indices (`59..64` inside `MAX_TILES = 64`).
 pub fn tile_of(m: &Modes, i: Item) -> usize {
     match i {
         Item::Entity(i) => i,
         Item::Structure(j) => m.walkers.library.entries.len().max(1) + j,
+        Item::Light(LightPlaceKind::Analytic) => TILE_LIGHT_ANALYTIC,
+        Item::Light(LightPlaceKind::VoxelLamp) => TILE_LIGHT_VOXEL,
+        Item::Prop(p) => TILE_PROP_BASE + (p % crate::entities::bodies::PROP_COUNT),
     }
 }
 
-/// Appends the belt to the overlay's `text` and `colors` (one colour per line) for a grid of
-/// `grid` = (columns, rows) cells: the text is cut to leave the grid's last [`BELT_ROWS`]
-/// rows and padded down to them, then the belt's rows, centred: the selected slot's name
-/// (shown for `banner_ms` after the belt's `changed_at`, and while a structure refused at the
-/// scale is selected; blank after), the selected slot's
-/// frame top (`+------+`), the four slot rows (each slot's digit, then its name on the next
-/// row, or its entry's icon from the slot's third column once made; `|` at the selected
-/// slot's sides; the digits' row ends with `free` in yellow while the modes' snap is
-/// [`Snap::Free`]), the frame's bottom. `paint` gains the frame's cells as yellow spans (the
-/// rows are white) and the icons' tiles, after what it holds (a chooser's tiles above the
-/// belt). Gives the backdrop's box: the slots' rows, the belt's columns plus one each side,
-/// cut to the grid.
+/// Cell box of belt slot `slot` (`0..SLOTS`) for a grid of `(cols, rows)` cells.
+pub fn slot_box(grid: (usize, usize), slot: usize) -> HudBox {
+    let (cols, rows) = grid;
+    let x0 = cols.saturating_sub(BELT_COLS) / 2;
+    let card_top = rows.saturating_sub(BELT_ROWS) + 2;
+    HudBox {
+        col: (x0 + (slot % SLOTS) * SLOT_COLS) as u32,
+        row: card_top as u32,
+        cols: SLOT_COLS as u32,
+        rows: 5,
+    }
+}
+
+/// Appends the nine-slot pixel-card belt for `m` in its current visual mode (`WorldPlacing`
+/// when armed, `SculptHolstered` otherwise).
 pub fn append_belt(
     text: &mut String,
     colors: &mut Vec<HudColor>,
@@ -484,10 +593,144 @@ pub fn append_belt(
     banner_ms: f64,
     paint: &mut Paint,
 ) -> HudBox {
+    let mode = if m.walkers.belt.on || m.light_place.is_some() {
+        BeltVisualMode::WorldPlacing
+    } else {
+        BeltVisualMode::SculptHolstered
+    };
+    append_belt_mode(text, colors, grid, m, mode, None, now_ms, banner_ms, paint)
+}
+
+/// Semantic action pill text, foreground/border colour, card fill and refusal flag for `mode`.
+fn belt_pill_style(m: &Modes, mode: BeltVisualMode) -> (String, HudColor, HudFill, bool) {
+    let belt = &m.walkers.belt;
+    match mode {
+        BeltVisualMode::SculptHolstered => (
+            "  SCULPT | LMB Carve  RMB Fill  1-9 Belt  B Palette  Tab Menu  ".to_owned(),
+            HudColor::Slate,
+            HudFill::Slate,
+            false,
+        ),
+        BeltVisualMode::PaletteAssign => (
+            "  FILLING BELT | Drag card or click slot 1-9 | Hover + 1-9  ".to_owned(),
+            HudColor::Cyan,
+            HudFill::Cyan,
+            false,
+        ),
+        BeltVisualMode::WorldPlacing => {
+            let (label, refusal) = active_pill_info(m);
+            match refusal {
+                Some(why) => (
+                    format!("  CANNOT PLACE: {why}  "),
+                    HudColor::Red,
+                    HudFill::Red,
+                    true,
+                ),
+                None => {
+                    let free_tag = if belt.structure().is_some() && m.snap == Snap::Free {
+                        " [FREE]"
+                    } else {
+                        ""
+                    };
+                    let hint = match belt.item() {
+                        Some(Item::Light(_) | Item::Prop(_)) if m.light_place.is_none() => {
+                            "LMB/E Place  RMB/Esc Holster"
+                        }
+                        _ if m.light_place.is_some() => "LMB/E Place  RMB/Esc Holster",
+                        _ => "LMB/E Place  RMB/Esc Holster  R Turn",
+                    };
+                    (
+                        format!("  PLACING: {label}{free_tag} | {hint}  "),
+                        HudColor::Amber,
+                        HudFill::Amber,
+                        false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// Paints the 9 slot cards' semantic fills, 4-bit pixel borders and ready 4x4 icon tiles.
+fn paint_belt_cards(
+    m: &Modes,
+    mode: BeltVisualMode,
+    hover_slot: Option<usize>,
+    refused: bool,
+    x0: usize,
+    card_top: usize,
+    paint: &mut Paint,
+) {
+    let (walkers, belt) = (&m.walkers, &m.walkers.belt);
+    for s in 0..SLOTS {
+        let card = HudBox {
+            col: (x0 + s * SLOT_COLS) as u32,
+            row: card_top as u32,
+            cols: SLOT_COLS as u32,
+            rows: 5,
+        };
+        let (fill, border_color) = match mode {
+            BeltVisualMode::SculptHolstered => (HudFill::Card, HudColor::Slate),
+            BeltVisualMode::WorldPlacing => {
+                if s == belt.selected && m.light_place.is_none() {
+                    if refused {
+                        (HudFill::Red, HudColor::Red)
+                    } else {
+                        (HudFill::Amber, HudColor::Amber)
+                    }
+                } else {
+                    (HudFill::Card, HudColor::Slate)
+                }
+            }
+            BeltVisualMode::PaletteAssign => {
+                let highlighted =
+                    hover_slot == Some(s) || (hover_slot.is_none() && s == belt.selected);
+                if highlighted {
+                    (HudFill::Cyan, HudColor::Cyan)
+                } else {
+                    (HudFill::Card, HudColor::Cyan)
+                }
+            }
+        };
+        paint.fills.push((card, fill));
+        paint.borders.push(HudBorder::frame(card, border_color));
+        if let Some(i) = belt.slots[s]
+            .map(|item| tile_of(m, item))
+            .filter(|&t| walkers.icons.ready(t))
+        {
+            paint.tiles.push(HudTile {
+                col: (x0 + s * SLOT_COLS + 2) as u32,
+                row: (card_top + 1) as u32,
+                index: i as u32,
+            });
+        }
+    }
+}
+
+/// Appends the nine-slot pixel-card belt in `mode` (`SculptHolstered`, `WorldPlacing`, or
+/// `PaletteAssign`) with optional hovered slot `hover_slot` (0-based) for drag/click targets:
+/// row 0 is the persistent semantic action pill (`Slate` / `Amber` / `Red` / `Cyan`), row 1 is
+/// a 1-row visual gap, and rows 2..7 are nine pixel-bordered cards (`8 x 5` cells each) with
+/// top-left slot digit `1..9`, top-right kind badge (`E`/`S`/`L`/`P`), and a centred `4 x 4`
+/// 3D voxel icon (or fallback name until ready). Uses zero ASCII `+`/`-`/`|` borders.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "shared HUD belt painter for free-fly, placement and palette assign modes"
+)]
+pub fn append_belt_mode(
+    text: &mut String,
+    colors: &mut Vec<HudColor>,
+    grid: (usize, usize),
+    m: &Modes,
+    mode: BeltVisualMode,
+    hover_slot: Option<usize>,
+    _now_ms: f64,
+    _banner_ms: f64,
+    paint: &mut Paint,
+) -> HudBox {
     let (walkers, belt) = (&m.walkers, &m.walkers.belt);
     let (cols, rows) = grid;
     let first = rows.saturating_sub(BELT_ROWS);
-    // Keep at most `first` of the rows there (rows are joined by `\n`).
     if first == 0 {
         text.clear();
     } else if let Some((at, _)) = text.match_indices('\n').nth(first - 1) {
@@ -510,126 +753,108 @@ pub fn append_belt(
         push_row(text, colors, "", HudColor::White);
     }
     let x0 = cols.saturating_sub(BELT_COLS) / 2;
+    let card_top = first + 2;
+
+    let (pill_words, pill_color, pill_fill, refused) = belt_pill_style(m, mode);
+    let pill_cut = cut_to(&pill_words, cols);
+    let pill_chars = pill_cut.chars().count();
+    let pill_col = cols.saturating_sub(pill_chars) / 2;
     let mut row = String::with_capacity(cols);
-    // The name row.
-    // A structure refused at the modes' scale keeps its row: the refusal stays in view.
-    let shown = belt.changed_at.is_some_and(|at| now_ms - at < banner_ms)
-        || belt
-            .structure()
-            .is_some_and(|j| crate::structures::words::refusal(m, j).is_some());
-    let mut color = HudColor::White;
-    let mut reason = None;
-    if shown {
-        let mut words = String::new();
-        (color, reason) = name_words(m, &mut words);
-        let at = x0 + BELT_COLS.saturating_sub(words.len()) / 2;
-        row.extend(std::iter::repeat_n(' ', at));
-        row.push_str(&words);
-        reason = reason.map(|r| at + r);
-    }
-    push_row(text, colors, &cut_to(&row, cols), color);
-    // An entry's error after its grey name is red.
-    if let Some(col) = reason.filter(|&c| c < row.len().min(cols)) {
-        let cell = HudBox {
-            col: col as u32,
+    row.extend(std::iter::repeat_n(' ', pill_col));
+    row.push_str(&pill_cut);
+    push_row(text, colors, &cut_to(&row, cols), pill_color);
+    if !pill_cut.is_empty() && first < rows {
+        let pill_box = HudBox {
+            col: pill_col as u32,
             row: first as u32,
-            cols: (row.len().min(cols) - col) as u32,
+            cols: pill_chars.min(cols.saturating_sub(pill_col)) as u32,
             rows: 1,
         };
-        paint.spans.push((cell, HudColor::Red));
+        paint.fills.push((pill_box, pill_fill));
+        paint.borders.push(HudBorder {
+            box_: pill_box,
+            color: pill_color,
+            edges: BORDER_LEFT | BORDER_RIGHT,
+        });
     }
-    let sel = x0 + belt.selected * SLOT_COLS;
-    let frame = |row: &mut String| {
-        row.clear();
-        row.extend(std::iter::repeat_n(' ', sel));
-        row.push('+');
-        row.extend(std::iter::repeat_n('-', SLOT_COLS - 2));
-        row.push('+');
-    };
-    frame(&mut row);
-    push_row(text, colors, &cut_to(&row, cols), HudColor::White);
-    let icon = |s: usize| {
+
+    push_row(text, colors, "", HudColor::White);
+
+    let icon_ready = |s: usize| {
         belt.slots[s]
             .map(|i| tile_of(m, i))
-            .filter(|&t| walkers.icons.ready(t))
+            .is_some_and(|t| walkers.icons.ready(t))
     };
-    let mut free = None;
-    for r in 0..4 {
+    let mut free_col = None;
+    for r in 0..5 {
         row.clear();
         row.extend(std::iter::repeat_n(' ', x0));
+        let mut cell_col = x0;
         for s in 0..SLOTS {
-            let side = if s == belt.selected { '|' } else { ' ' };
-            let start = row.len();
-            row.push(side);
+            let start = cell_col;
             match r {
-                0 => row.push(char::from(b'1' + s as u8)),
-                1 if icon(s).is_none() => {
+                1 => {
+                    row.push(' ');
+                    row.push(char::from(b'1' + s as u8));
+                    cell_col += 2;
+                    if let Some(item) = belt.slots[s] {
+                        row.push_str("    ");
+                        row.push(slot_badge(item));
+                        cell_col += 5;
+                    }
+                }
+                2 if !icon_ready(s) => {
+                    row.push(' ');
+                    cell_col += 1;
                     if let Some(i) = belt.slots[s] {
-                        row.push_str(slot_words(m, i));
+                        let w = slot_words(m, i);
+                        row.push_str(w);
+                        cell_col += w.chars().count();
                     }
                 }
                 _ => {}
             }
-            while row.len() < start + SLOT_COLS - 1 {
+            while cell_col < start + SLOT_COLS {
                 row.push(' ');
+                cell_col += 1;
             }
-            row.push(side);
         }
-        if r == 0 && m.snap == Snap::Free {
+        if r == 0 && mode == BeltVisualMode::WorldPlacing && m.snap == Snap::Free {
             row.push(' ');
-            free = Some(row.len());
+            free_col = Some(cell_col + 1);
             row.push_str(Snap::Free.name());
         }
         push_row(text, colors, &cut_to(&row, cols), HudColor::White);
     }
-    frame(&mut row);
-    push_row(text, colors, &cut_to(&row, cols), HudColor::White);
-    let top = first + 1;
-    let cell = |col: usize, row: usize, cols: usize, rows: usize| HudBox {
-        col: col as u32,
-        row: row as u32,
-        cols: cols as u32,
-        rows: rows as u32,
-    };
-    for (b, c) in [
-        cell(sel, top, SLOT_COLS, 1),
-        cell(sel, top + 5, SLOT_COLS, 1),
-        cell(sel, top + 1, 1, 4),
-        cell(sel + SLOT_COLS - 1, top + 1, 1, 4),
-    ]
-    .into_iter()
-    .zip(std::iter::repeat(HudColor::Yellow))
-    {
-        paint.spans.push((b, c));
-    }
-    if let Some(col) = free.filter(|&c| c < cols) {
+
+    paint_belt_cards(m, mode, hover_slot, refused, x0, card_top, paint);
+    if let Some(col) = free_col.filter(|&c| c < cols) {
         let n = Snap::Free.name().len().min(cols - col);
-        paint
-            .spans
-            .push((cell(col, top + 1, n, 1), HudColor::Yellow));
+        paint.spans.push((
+            HudBox {
+                col: col as u32,
+                row: card_top as u32,
+                cols: n as u32,
+                rows: 1,
+            },
+            HudColor::Amber,
+        ));
     }
-    for s in 0..SLOTS {
-        if let Some(i) = icon(s) {
-            paint.tiles.push(HudTile {
-                col: (x0 + s * SLOT_COLS + 2) as u32,
-                row: (top + 1) as u32,
-                index: i as u32,
-            });
-        }
-    }
-    let col = x0.saturating_sub(1);
-    let end = (x0 + BELT_COLS + 1).min(cols);
+
     HudBox {
-        col: col as u32,
-        row: top as u32,
-        cols: end.saturating_sub(col) as u32,
-        rows: rows.saturating_sub(top).min(BELT_ROWS - 1) as u32,
+        col: x0 as u32,
+        row: card_top as u32,
+        cols: BELT_COLS.min(cols.saturating_sub(x0)) as u32,
+        rows: rows.saturating_sub(card_top).min(5) as u32,
     }
 }
 
-/// `row` cut to `cols` bytes (its cells are ASCII).
+/// `row` cut to at most `cols` characters on a UTF-8 char boundary.
 fn cut_to(row: &str, cols: usize) -> String {
-    row[..row.len().min(cols)].to_owned()
+    match row.char_indices().nth(cols) {
+        Some((idx, _)) => row[..idx].to_owned(),
+        None => row.to_owned(),
+    }
 }
 
 #[cfg(test)]

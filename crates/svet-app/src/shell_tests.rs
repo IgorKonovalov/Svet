@@ -41,6 +41,31 @@ fn consumed_presses_stay_out_while_releases_always_reach_input() {
     );
 }
 
+/// Plan 0198 Phase 1: `CursorMoved` and `CursorLeft` update `Input::cursor_pos()` cleanly
+/// (even if an overlay consumes the window event) and never add `mouse_delta` under
+/// `Cursor::Free`.
+#[test]
+fn cursor_moved_and_left_update_cursor_pos_without_mouse_delta_under_free_cursor() {
+    let gate = WindowGate::new([1280, 720]);
+    assert!(
+        !gate.accept_mouse_motion(Cursor::Free),
+        "raw DeviceEvent::MouseMotion stays out of Input under Cursor::Free"
+    );
+    let mut input = Input::default();
+    assert_eq!(input.cursor_pos(), None);
+    deliver(&mut input, Raw::CursorMoved([412.0, 298.5]), false);
+    assert_eq!(input.cursor_pos(), Some([412.0, 298.5]));
+    assert_eq!(input.mouse_delta(), [0.0, 0.0]);
+    deliver(&mut input, Raw::CursorMoved([500.0, 310.0]), true);
+    assert_eq!(input.cursor_pos(), Some([500.0, 310.0]));
+    assert_eq!(input.mouse_delta(), [0.0, 0.0]);
+    input.end_frame();
+    assert_eq!(input.cursor_pos(), Some([500.0, 310.0]));
+    deliver(&mut input, Raw::CursorLeft, false);
+    assert_eq!(input.cursor_pos(), None);
+    assert_eq!(input.mouse_delta(), [0.0, 0.0]);
+}
+
 /// Losing focus releases held input and ignores raw mouse motion until focus returns, at which
 /// point cursor grab is re-requested when `lock_cursor` and `Cursor::Grabbed` are active.
 #[test]

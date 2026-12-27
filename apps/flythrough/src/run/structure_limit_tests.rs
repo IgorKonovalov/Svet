@@ -16,9 +16,9 @@ use svet_assets::VoxScene;
 use svet_render::hud::HudColor;
 use svet_world::WorldLimits;
 
-/// The belt drawn on an 80 x 45 grid at `now_ms`: its name row, the row's colour, and whether
-/// a red span starts at `col` on it.
-fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColor, bool) {
+/// The belt drawn on an 80 x 45 grid at `now_ms`: its pill row, the row's colour, and whether
+/// a Red fill covers the pill.
+fn name_row(run: &Run, now_ms: f64) -> (String, HudColor, bool) {
     let (mut text, mut colors, mut paint) = (String::new(), Vec::new(), belt::Paint::default());
     belt::append_belt(
         &mut text,
@@ -31,13 +31,10 @@ fn name_row(run: &Run, now_ms: f64, col: Option<usize>) -> (String, HudColor, bo
     );
     let row = 45 - BELT_ROWS;
     let line = text.lines().nth(row).unwrap_or("").to_owned();
-    let red = col.is_some_and(|c| {
-        let at = line.len() - line.trim_start().len() + c;
-        paint
-            .spans
-            .iter()
-            .any(|(b, k)| *k == HudColor::Red && b.row as usize == row && b.col as usize == at)
-    });
+    let red = paint
+        .fills
+        .iter()
+        .any(|(b, f)| b.row as usize == row && *f == svet_render::hud::HudFill::Red);
     (line.trim().to_owned(), colors[row], red)
 }
 
@@ -103,13 +100,18 @@ fn a_structure_over_the_edit_limit_is_refused_on_the_hud() {
     assert!(run.hud.text.lines().any(|l| l == words), "{}", run.hud.text);
 
     let late = run.modes.walkers.belt.changed_at.expect("a change") + 2.0 * crate::hud::BANNER_MS;
-    let reason = words.find(": ").map(|c| c + 2);
-    let (row, color, red) = name_row(&run, late, reason);
-    assert_eq!(row, words);
-    assert_eq!(color, HudColor::Gray);
-    assert!(red, "the reason in red");
+    let (row, color, red) = name_row(&run, late);
+    assert!(
+        row.contains("CANNOT PLACE:") && row.contains(words),
+        "{row}"
+    );
+    assert_eq!(color, HudColor::Red);
+    assert!(red, "the refusal pill carries Red fill");
     run.modes.structure_scale = 1;
-    assert_eq!(name_row(&run, late, None).0, "");
+    let (ok_row, ok_color, ok_red) = name_row(&run, late);
+    assert!(ok_row.contains("PLACING: chapel"), "{ok_row}");
+    assert_eq!(ok_color, HudColor::Amber);
+    assert!(!ok_red);
 
     let castle = structure(&run, st::CASTLE_NAME);
     let e = &mut run.modes.structures.entries[castle];

@@ -59,6 +59,61 @@ impl Panel {
             rows,
         }
     }
+
+    /// Left-docked panel for the `Tab` settings drawer (`col = 0, row = 0`, width
+    /// `<= DRAWER_COLS`, leaving the live 3D viewport visible on the right).
+    pub fn drawer(width: u32, height: u32) -> Self {
+        let scale = panel_scale(width, height);
+        let cols = (width / (8 * scale)) as usize;
+        let rows = (height / (8 * scale)) as usize;
+        Self {
+            scale,
+            col: 0,
+            row: 0,
+            cols,
+            rows,
+        }
+    }
+}
+
+/// Places a left-docked `Tab` settings drawer (`<= DRAWER_COLS` wide) at `(0, 0)` with
+/// `readout` right-aligned on row 0, returning the drawer's `HudBox` (`cols <= DRAWER_COLS`).
+pub fn place_drawer(
+    page: &str,
+    page_colors: &[HudColor],
+    panel: Panel,
+    readout: &str,
+    text: &mut String,
+    colors: &mut Vec<HudColor>,
+) -> HudBox {
+    text.clear();
+    colors.clear();
+    let readout_at = panel.cols.saturating_sub(readout.len());
+    for (i, line) in page.lines().enumerate() {
+        if i > 0 {
+            text.push('\n');
+        }
+        let start = text.len();
+        text.push_str(line);
+        if i == 0 && !readout.is_empty() && readout_at > 2 {
+            let room = readout_at.saturating_sub(2);
+            if text.len() - start > room {
+                let row = text[start..].to_owned();
+                text.truncate(start);
+                push_cut(text, &row, room);
+            }
+            pad_to(text, start, readout_at);
+            text.push_str(readout);
+        }
+        colors.push(page_colors.get(i).copied().unwrap_or_default());
+    }
+    let used = page.lines().count().min(panel.rows);
+    HudBox {
+        col: 0,
+        row: 0,
+        cols: super::DRAWER_COLS.min(panel.cols) as u32,
+        rows: used as u32,
+    }
 }
 
 /// Writes `page` (the menu's rows from [`Menu::write`], at the top-left) into `text` and
@@ -177,6 +232,15 @@ impl Menu {
         colors.clear();
         paint.clear();
         let Some(page) = self.page() else { return };
+        if page == PageId::Palette {
+            let items = super::filter::palette_items(self.palette.tab, self.filter(), m);
+            super::palette::write_palette(self, &items, m, notice, text, colors, paint);
+            return;
+        }
+        if self.is_drawer() {
+            super::drawer::write_drawer(self, m, v, notice, text, colors, paint);
+            return;
+        }
         let rows = self.rows(m, v);
         let n = rows.iter().filter(|r| r.selectable()).count();
         let sel = self.selected().min(n.saturating_sub(1));
@@ -211,8 +275,7 @@ impl Menu {
                 let _ = write!(text, "  >  {}", g.name());
             }
             PageId::Keys => text.push_str("  >  keys"),
-            PageId::Entities => text.push_str("  >  entities"),
-            PageId::Structures => text.push_str("  >  structures"),
+            PageId::Palette => text.push_str("  >  palette"),
         }
         if searching {
             let _ = write!(text, "  search: {}", self.filter());
@@ -374,6 +437,8 @@ fn write_row(
             match i {
                 Item::Entity(i) => crate::entities::picker::write_item(m, i, text, width),
                 Item::Structure(j) => crate::structures::words::write_item(m, j, text, width),
+                Item::Light(k) => push_cut(text, k.name(), width),
+                Item::Prop(p) => push_cut(text, crate::entities::belt::prop_name(p), width),
             }
         }
         Row::Fixed(keys, does) => {
@@ -419,9 +484,7 @@ fn footer(page: PageId, searching: bool) -> &'static str {
         PageId::Root => "Enter opens  Esc closes  Tab closes  type to search",
         PageId::Group(_) => "Enter acts  Esc back  Tab closes  type to search",
         PageId::Keys => "F1 closes  Tab the menu  Enter acts  type to search",
-        PageId::Entities | PageId::Structures => {
-            "Enter places it  1-9 into a slot  Esc closes  type to search"
-        }
+        PageId::Palette => "Drag card -> slot 1-9 | Click slot | Hover + 1-9 | Enter Place",
     }
 }
 
@@ -440,6 +503,12 @@ fn write_item_tail(
     match item {
         Item::Entity(i) => crate::entities::picker::write_item_clips(m, i, text),
         Item::Structure(j) => crate::structures::words::write_item_rows(m, j, text),
+        Item::Light(_) | Item::Prop(_) => match m.walkers.belt.slot_of(item) {
+            Some(s) => {
+                let _ = write!(text, "slot {}", s + 1);
+            }
+            None => text.push_str("no slot"),
+        },
     }
     cut_row(text, start);
     colors.push(color);
@@ -454,6 +523,7 @@ fn item_gray(m: &Modes, item: Item) -> bool {
     match item {
         Item::Entity(i) => crate::entities::picker::item_error(m, i).is_some(),
         Item::Structure(j) => crate::structures::words::gray(m, j),
+        Item::Light(_) | Item::Prop(_) => false,
     }
 }
 
@@ -462,5 +532,6 @@ fn item_reason_at(m: &Modes, item: Item) -> Option<usize> {
     match item {
         Item::Entity(i) => crate::entities::picker::reason_at(m, i),
         Item::Structure(j) => crate::structures::words::reason_at(m, j),
+        Item::Light(_) | Item::Prop(_) => None,
     }
 }

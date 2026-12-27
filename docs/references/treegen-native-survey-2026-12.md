@@ -70,7 +70,7 @@ Informs [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-
 
 ## 3. Pure recipe-to-recipe `Habit` transforms and wood anatomy
 
-Informs [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry.md) and
+Informs [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md) and
 [Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md).
 
 - **Pre-grow `Habit` transforms (`src/trees/condition.cpp` `specimenOf`, `conditionShape`,
@@ -101,7 +101,7 @@ Informs [Plan 0194](../plans/0194-interior-material-anatomy-in-trees-and-masonry
 
 ## 4. Palms, reef corals, undergrowth, fungi and rock fields
 
-Informs [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and
+Informs [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and
 [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 
 - **Palm bole bulb and dry frond skirt (`src/trees/wood.cpp`, `palms.cpp`):** Coconut boles layer a

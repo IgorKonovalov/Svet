@@ -67,6 +67,18 @@ pub struct RowLine {
     pub text: String,
 }
 
+/// One `slot` line of a `belt` answer (Plan 0198 Phase 4):
+/// `slot\t<1..9>\t<item_id|none>\t<label>\t<kind>\t<tile_id|none>\t<armed|holstered>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotRow {
+    pub slot: u32,
+    pub item_id: Option<String>,
+    pub label: String,
+    pub kind: String,
+    pub tile_id: Option<u32>,
+    pub armed: bool,
+}
+
 /// The pages a `hello` answer names (its sixth field), in its order; none for a line that is
 /// not one.
 pub fn hello_pages(fields: &[String]) -> Vec<String> {
@@ -107,6 +119,8 @@ pub enum Line {
     Notice(String),
     /// `row PAGE N COLOUR TEXT`.
     Row(RowLine),
+    /// `slot N ITEM LABEL KIND TILE STATE`.
+    Slot(SlotRow),
     /// The end of a multi-line answer.
     End,
     /// A line this client does not read, kept whole.
@@ -204,6 +218,17 @@ pub fn parse(line: &str) -> Line {
                 text: f[4].to_owned(),
             }),
             Err(_) => other(),
+        },
+        "slot" if f.len() == 7 => match f[1].parse::<u32>() {
+            Ok(slot) if (1..=9).contains(&slot) => Line::Slot(SlotRow {
+                slot,
+                item_id: (f[2] != "none" && f[2] != "-").then(|| f[2].to_owned()),
+                label: dash(f[3]),
+                kind: dash(f[4]),
+                tile_id: f[5].parse::<u32>().ok(),
+                armed: f[6] == "armed",
+            }),
+            _ => other(),
         },
         "end" => Line::End,
         _ => other(),

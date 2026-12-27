@@ -812,6 +812,7 @@ fn pine_scaffold_and_tufts_are_one_piece_with_bare_dead_stubs() {
             scar_material: Some(WOOD + 10),
             scar_density_q8: 18,
             seed,
+            ..WoodDetail::default()
         };
         let g = rasterize_with(&skel, WOOD, &tufts, detail);
         assert_eq!(g.prefab.get(g.root), Some(WOOD), "seed {seed} root");
@@ -901,6 +902,7 @@ fn conifer_grown_tree_is_one_piece() {
             scar_material: Some(WOOD + 10),
             scar_density_q8: 24,
             seed,
+            ..WoodDetail::default()
         };
         let g = rasterize_with(&skel, WOOD, &tips, detail);
         assert_eq!(g.prefab.get(g.root), Some(WOOD), "seed {seed} root");

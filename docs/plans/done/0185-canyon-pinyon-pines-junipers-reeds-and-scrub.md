@@ -92,7 +92,7 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 ## What this plan does NOT do
 
 - **Near-camera `5 cm` sub-voxel needle fringes, swaying reeds and crown wind:** Belong to [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
-- **Tropical coconut palms, littoral scrub and submerged corals:** Belong to `apps/atoll` ([Plan 0183](../0183-tropical-atoll-coral-lagoon-and-open-ocean.md)).
+- **Tropical coconut palms, littoral scrub and submerged corals:** Belong to `apps/atoll` ([Plan 0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md)).
 - **Flowing creek drainage or Water 2 shoreline ripples:** Tracked under Water 2 in `docs/backlog/look-and-light.md`.
 - **Engine crate (`crates/*`) changes:** Every change lives in `apps/ruins` (plus test pins / goldens in `apps/flythrough` and docs).
 

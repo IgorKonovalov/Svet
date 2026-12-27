@@ -10,6 +10,10 @@
 
 use std::collections::BTreeMap;
 
+mod ragged;
+
+use self::ragged::RaggedMask;
+
 use crate::brick::Brick;
 #[cfg(feature = "bench-internals")]
 use crate::brick::{RawBrick, SpareArrays, Voxels};
@@ -51,13 +55,17 @@ pub enum Mode {
     },
 }
 
-/// An edit: a shape and what it does to the voxels whose centres lie inside.
+/// An edit: a shape, what it does to the voxels whose centres lie inside, and an optional
+/// boundary raggedness seed (`0` = smooth exact shape; `> 0` = deterministic staggered
+/// brick-course teeth in the outer `1..=2`-voxel boundary band, Plan 0194 Phase 1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EditOp {
     /// The region, in fixed point.
     pub shape: Shape,
     /// What the op does to the voxels inside.
     pub mode: Mode,
+    /// Boundary raggedness seed (`0` = smooth analytic shape).
+    pub ragged_seed: u32,
 }
 
 /// What an op changed.
@@ -134,6 +142,7 @@ impl EditOp {
         Self {
             shape: Shape::Sphere { c, r },
             mode,
+            ragged_seed: 0,
         }
     }
 
@@ -142,6 +151,7 @@ impl EditOp {
         Self {
             shape: Shape::Box_ { min, max },
             mode,
+            ragged_seed: 0,
         }
     }
 
@@ -150,7 +160,15 @@ impl EditOp {
         Self {
             shape: Shape::Capsule { a, b, r },
             mode,
+            ragged_seed: 0,
         }
+    }
+
+    /// Attaches a deterministic boundary raggedness seed (`0` = smooth exact analytic shape;
+    /// `> 0` = staggered `1..=2`-voxel masonry teeth along the outer boundary shell).
+    pub const fn with_ragged(mut self, seed: u32) -> Self {
+        self.ragged_seed = seed;
+        self
     }
 
     /// A capsule of radius `r` from `origin` to where the ray `origin + dir * t / 256` enters
@@ -571,6 +589,7 @@ impl World {
         let mut tally = Tally::new(mat_len);
         let mut stats = PackedStats::default();
         let mut touched = Vec::new();
+        let ragged = RaggedMask::new(op.shape, op.ragged_seed);
         st.at(Stage::Scan);
         let mut op_rows = OpRows::new(&op.shape, lo, hi);
         st.at(Stage::Spans);
@@ -614,6 +633,7 @@ impl World {
                             bmin,
                             elo,
                             ehi,
+                            ragged,
                         };
                         let cx = BrickCx {
                             targets: &targets,
@@ -707,14 +727,15 @@ impl Capture for Vec<CapturedBrickEdit> {
     }
 }
 
-/// Where an op meets one brick: the brick's coverage, its minimum voxel, and the voxels
-/// `elo..=ehi` of it inside the op's bounds.
+/// Where an op meets one brick: the brick's coverage, its minimum voxel, the voxels
+/// `elo..=ehi` of it inside the op's bounds, and an optional ragged boundary mask.
 #[derive(Clone, Copy)]
 struct BrickEdit {
     cov: Coverage,
     bmin: [i64; 3],
     elo: [i64; 3],
     ehi: [i64; 3],
+    ragged: Option<RaggedMask>,
 }
 
 /// Applies the op to the voxels `elo..=ehi` of the brick whose minimum voxel is `bmin`.
@@ -740,13 +761,14 @@ fn edit_brick<C: Capture, S: Stamps>(
         bmin,
         elo,
         ehi,
+        ragged,
     } = edit;
     let whole = (0..3).all(|k| elo[k] == bmin[k] && ehi[k] == bmin[k] + i64::from(BRICK_EDGE) - 1);
     if let Brick::Uniform(m) = *brick {
         let Some(n) = targets.kernel_mode().target(m) else {
             return false;
         };
-        if whole && cov == Coverage::Inside {
+        if whole && cov == Coverage::Inside && ragged.is_none_or(|r| r.brick_inside(elo, ehi)) {
             *brick = Brick::Uniform(n);
             tally.count(m, BRICK_VOXELS as u32);
             st.at(Stage::Kernel);
@@ -758,13 +780,16 @@ fn edit_brick<C: Capture, S: Stamps>(
     // The edit's voxels of this brick as eight shape words: the whole edit box when the brick
     // is `Inside`, else the brick row's spans clipped to the brick's `x` extent. Either way
     // no bit lies outside the edit box `elo..=ehi`.
-    let shape = if cov == Coverage::Inside {
+    let mut shape = if cov == Coverage::Inside {
         let lo = [0, 1, 2].map(|k| (elo[k] - bmin[k]) as u8);
         let hi = [0, 1, 2].map(|k| (ehi[k] - bmin[k]) as u8);
         box_words(lo, hi)
     } else {
         rows.words(bmin, elo, ehi)
     };
+    if let Some(r) = ragged {
+        r.mask_brick(bmin, elo, ehi, &mut shape);
+    }
     st.at(Stage::Clip);
     if shape.iter().all(|&w| w == 0) {
         return false;

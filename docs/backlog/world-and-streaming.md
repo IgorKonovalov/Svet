@@ -1,6 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 4–6, far-detail, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0183`, `0184`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`, `0201`, `0202`, `0203`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 4–6, far-detail, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0184`, `0194`, `0195`, `0196`, `0197`, `0199`, `0200`, `0201`, `0202`, `0203`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Full-stack engine physics slices 4–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -61,5 +61,5 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 
 ## High-contrast macro geological landmarks: sheer valleys, sea arches and colossal caverns (owner, 2026-12-23)
 
-Visual reference (`@jj3maj` *Infinite* 3-month progress shots, `2026-12-22`): landscapes read as monumental when calm flat planes contrast sharply against abrupt vertical features. While open [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`--source beach`) already builds 3D karst limestone sea-stacks, coastal headlands and submerged reef arches, build deterministic integer macro-feature recipes in `apps/terrain` and inland demo worlds for Yosemite-scale sheer river valley cuts, basalt sea/lake stacks, terraced plateaus and cathedral-scale glow-vine megacaverns, pairing with [Plans 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md)–[0202](../plans/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) and `Water 2`.
-**Pick up:** after [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md) and [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) when expanding `apps/terrain` and inland/subterranean biomes.
+Visual reference (`@jj3maj` *Infinite* 3-month progress shots, `2026-12-22`): landscapes read as monumental when calm flat planes contrast sharply against abrupt vertical features. While [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`--source beach`) already builds 3D karst limestone sea-stacks, coastal headlands and submerged reef arches, build deterministic integer macro-feature recipes in `apps/terrain` and inland demo worlds for Yosemite-scale sheer river valley cuts, basalt sea/lake stacks, terraced plateaus and cathedral-scale glow-vine megacaverns, pairing with [Plans 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md)–[0202](../plans/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) and `Water 2`.
+**Pick up:** after [Plan 0166](../plans/done/0166-mountains-with-kilometre-relief.md) and [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) when expanding `apps/terrain` and inland/subterranean biomes.

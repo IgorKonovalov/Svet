@@ -15,8 +15,8 @@ use crate::fortress::{GATE_V, INNER_T, OUTER_T, hash3, ramp_at};
 use crate::parts::{Part, Stage, d2, merlon, oct, pointed_arch, turn};
 use crate::{
     BASALT, BLOOM, CLOTH_RED, CLOTH_WHITE, CYPRESS, EARTH, GOLD, INNER, IRON, LIMESTONE,
-    LIMESTONE_OCHRE, LIMESTONE_PALE, OUTER, PALM_BARK, PALM_FROND, SPRING, STONE, TORCH, TRIM,
-    WOOD, ramp_top,
+    LIMESTONE_OCHRE, LIMESTONE_PALE, OUTER, PALM_BARK, PALM_FROND, RUBBLE_CORE, SPRING, STONE,
+    TORCH, TRIM, WOOD, ramp_top,
 };
 
 /// The west towers' square body: `u` from the west front's outer face, 48 square, over the
@@ -89,6 +89,10 @@ fn west_tower(u: i32, v: i32, w: i32) -> Option<(u8, Stage)> {
     if !inner && ax.max(ay) >= 44 && pointed_arch(along, w - 204, 8, 56) {
         return Some((0, Stage::Towers));
     }
+    let near_inner_open = w < SPRING + 2 && y < 0 && ay >= ax - 4;
+    if !inner && !near_inner_open && (104..194).contains(&w) && (35..=43).contains(&ax.max(ay)) {
+        return towers(RUBBLE_CORE);
+    }
     towers(STONE)
 }
 
@@ -135,7 +139,7 @@ fn spire(x: i32, y: i32, w: i32) -> Option<u8> {
 fn west_towers() -> Part {
     let reach = AISLE_OUT + WALL + 8;
     Part::staged(
-        &[STONE, TRIM, WOOD, GOLD],
+        &[STONE, TRIM, WOOD, GOLD, RUBBLE_CORE],
         [WEST - 8, NAVE_V - reach, 100],
         [WEST + 56, NAVE_V + reach, CROSS_TOP],
         west_tower,

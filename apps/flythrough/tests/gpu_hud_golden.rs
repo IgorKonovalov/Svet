@@ -11,11 +11,7 @@ use flythrough::test_support as support;
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;
 use svet_render::test_support::FrameOnce;
-use svet_render::{
-    GpuWorld, HudOverlay, LightSettings,
-    hud::{HudBox, HudColor},
-    wgpu,
-};
+use svet_render::{GpuWorld, HudOverlay, LightSettings, hud::HudColor, wgpu};
 
 /// Glyph cells are 8 pixels; the overlay is drawn at scale 1.
 const CELL: u32 = 8;
@@ -62,12 +58,102 @@ fn render(hud: bool) -> Option<Frame> {
 }
 
 /// The menu's text as the overlay draws it: the rows, their colours, the paint laid over
-/// them (the backdrop's box, spans and tiles) and the tiles' pixels by atlas index.
+/// them (the backdrop's box, fills, borders, spans and tiles), optional floating `DragSprite`,
+/// and the tiles' pixels by atlas index.
 struct MenuText<'a> {
     text: &'a str,
     colors: &'a [HudColor],
     paint: svet_render::hud::HudPaint<'a>,
     tiles: &'a [(u32, Vec<u8>)],
+    drag: Option<svet_render::hud::DragSprite>,
+}
+
+/// Renders one or more `640 x 360` (`80 x 45` cells at scale 1) HUD overlays over a single
+/// lavapipe march of the carved scene so Plan 0198's full-grid goldens stay `< 8 s`.
+const FULL_W: u32 = 640;
+const FULL_H: u32 = 360;
+
+struct FullBatch<'a> {
+    march: Vec<u8>,
+    rendered: Vec<(&'a str, Vec<u8>)>,
+}
+
+fn render_full_batch<'a>(items: &[(&'a str, MenuText<'a>)]) -> Option<FullBatch<'a>> {
+    let world = carved_world();
+    let full = world.stats().full_bricks as u64;
+    let (device, queue) = software_device((full + 4096) * 512)?;
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
+    let marcher = svet_render::Frame::new(&device, &queue, WIDTH, HEIGHT);
+    marcher.render(&gpu, &scene_camera(), &LightSettings::at_eye());
+    let small = svet_render::debug::read_rgba8(&device, &queue, marcher.target());
+    let mut march = vec![0u8; (FULL_W * FULL_H * 4) as usize];
+    for y in 0..FULL_H {
+        for x in 0..FULL_W {
+            let s = (((y / 2) * WIDTH + (x / 2)) * 4) as usize;
+            let d = ((y * FULL_W + x) * 4) as usize;
+            march[d..d + 4].copy_from_slice(&small[s..s + 4]);
+        }
+    }
+
+    let size = wgpu::Extent3d {
+        width: FULL_W,
+        height: FULL_H,
+        depth_or_array_layers: 1,
+    };
+    let bg = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hud golden 640x360 bg"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    queue.write_texture(
+        bg.as_image_copy(),
+        &march,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(FULL_W * 4),
+            rows_per_image: Some(FULL_H),
+        },
+        size,
+    );
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("hud golden 640x360 target"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let mut overlay = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let mut out = Vec::with_capacity(items.len());
+    for (name, m) in items {
+        for (i, px) in m.tiles {
+            overlay.set_tile(*i, px);
+        }
+        overlay.set_drag_sprite(m.drag);
+        overlay.set_lines_painted(m.text, m.colors, m.paint);
+        overlay.set_samples(&[], 0.0);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_texture(bg.as_image_copy(), target.as_image_copy(), size);
+        let view = target.create_view(&Default::default());
+        overlay.encode(&mut encoder, &view, FULL_W, FULL_H);
+        queue.submit([encoder.finish()]);
+        let composed = svet_render::debug::read_rgba8(&device, &queue, &target);
+        out.push((*name, composed));
+    }
+    Some(FullBatch {
+        march,
+        rendered: out,
+    })
 }
 
 /// The profiler page as the overlay draws it: its rows and their colours, the strip's bars
@@ -133,6 +219,7 @@ fn render_overlay(
         for (i, px) in m.tiles {
             overlay.set_tile(*i, px);
         }
+        overlay.set_drag_sprite(m.drag);
         overlay.set_lines_painted(m.text, m.colors, m.paint);
         overlay.set_samples(&[], 0.0);
     }
@@ -291,137 +378,78 @@ fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
     assert!(changed > 0);
 }
 
-/// `menu.png`: the menu's root page at the start's modes over the carved view, at scale 1
-/// (40 x 22 cells), placed by `menu::place` at the window's top-left with a fixed readout
-/// on its title row (the `audio` group grey: the run has no audio): the backdrop dims the
-/// page's rows plus one row below the footer, the
-/// whole width. Only those rows change; on the padding row below the footer (clear of the
-/// footer's shadow) every pixel is the march target's at `1 - BACKDROP_ALPHA` within 1/255.
-#[test]
-fn menu_over_the_carved_view() {
-    use flythrough::hud::menu::{Menu, Panel, RunView, place, step};
-    let m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
-    let mut menu = Menu::default();
-    let mut input = svet_app::Input::default();
-    input.key_down(svet_app::KeyCode::Tab);
-    step(&mut menu, &input, &m, &RunView::default());
-    let (mut page, mut page_colors) = (String::new(), Vec::new());
-    menu.write(&m, &RunView::default(), &mut page, &mut page_colors);
-    let panel = Panel {
-        scale: 1,
-        col: 0,
-        row: 0,
-        cols: (WIDTH / CELL) as usize,
-        rows: (HEIGHT / CELL) as usize,
-    };
-    let (mut text, mut colors) = (String::new(), Vec::new());
-    let backdrop = place(
-        &page,
-        &page_colors,
-        panel,
-        "fps 59.9  frame 16.7 ms p99 16.7",
-        &mut text,
-        &mut colors,
-    );
-    let rows = page.lines().count() as u32;
-    assert_eq!(
-        backdrop,
-        HudBox {
-            col: 0,
-            row: 0,
-            cols: WIDTH / CELL,
-            rows: rows + 1,
-        }
-    );
-    let menu = MenuText {
-        text: &text,
-        colors: &colors,
-        paint: svet_render::hud::HudPaint {
-            backdrops: std::slice::from_ref(&backdrop),
-            ..Default::default()
-        },
-        tiles: &[],
-    };
-    let Some(frame) = render_overlay(false, None, Some(menu), None) else {
-        return;
-    };
-    let img = &frame.composed;
-    let path = golden_path("menu.png");
-    if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
-        write_png(&path, img, WIDTH, HEIGHT);
-        println!("blessed {path:?}");
-    } else {
-        let differing = differing_bytes(img, &read_png(&path).0);
-        assert_eq!(differing, 0, "menu.png: {differing} bytes differ");
-    }
-    let pad = rows * CELL + 1..(rows + 1) * CELL;
-    let (mut outside, mut dimmed) = (0, 0);
-    for (i, (p, q)) in img.chunks(4).zip(frame.march.chunks(4)).enumerate() {
-        let y = i as u32 / WIDTH;
-        if y >= (rows + 1) * CELL {
-            assert_eq!(p, q, "pixel row {y} below the backdrop changed");
-            outside += 1;
-        } else if pad.contains(&y) {
-            for k in 0..3 {
-                let want = f32::from(q[k]) * (1.0 - svet_render::hud::BACKDROP_ALPHA);
-                assert!(
-                    (f32::from(p[k]) - want).abs() <= 1.0,
-                    "row {y}: {p:?} over {q:?}"
-                );
-            }
-            dimmed += 1;
-        }
-    }
-    println!("{rows} rows; {dimmed} dimmed padding pixels, {outside} untouched");
-    assert!(outside > 0 && dimmed > 0);
-    let yellow = img.chunks(4).filter(|p| p[..3] == [255, 204, 0]).count();
-    assert!(yellow > 0, "the selected group is yellow");
-    let gray = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
-    assert!(
-        gray > 0,
-        "the audio group, with no audio in the run, is grey"
-    );
+struct BuiltOverlay {
+    text: String,
+    colors: Vec<HudColor>,
+    paint: flythrough::entities::belt::Paint,
+    drag: Option<svet_render::hud::DragSprite>,
 }
 
-/// Plan 0077 Phase 7 done-when 6: `chooser.png`, the chooser (the menu's entities page) over
-/// the carved view at scale 1 with every library entry's icon (the showcase's table with the
-/// walker's rows, so all default rigs build), placed at the window's top-left; and `belt.png`,
-/// the belt in placement mode at slot 1 with its icons in the slots and slot 1's frame
-/// yellow, the grid's 40 x 22 cells (the belt cut at the window's right edge). Pixel exact
-/// against goldens blessed on lavapipe.
-#[test]
-fn the_belt_and_the_chooser_over_the_carved_view() {
-    use flythrough::entities::{self, belt, library};
-    use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
-    let table =
-        flythrough::entities::library::with_entity_materials(&flythrough::showcase_materials());
-    let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
-    let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
-    m.walkers = entities::Walkers::default().with_library(lib);
-    let expected = m.walkers.library.entries.len();
-    assert!(expected >= 2, "the default library is populated");
-    assert_eq!(m.walkers.poll_viewer(0.0, &table), None, "all build");
-    m.walkers.refresh_icons(&table);
-    m.walkers.icons.wait();
-    let order = m.walkers.library.order();
-    m.walkers.belt.fill(&order, &[]);
-    let pixels: Vec<(u32, Vec<u8>)> = m.walkers.icons.uploads().collect();
-    assert_eq!(pixels.len(), expected, "an icon per library entry");
-    let grid = ((WIDTH / CELL) as usize, (HEIGHT / CELL) as usize);
+impl BuiltOverlay {
+    fn as_menu<'a>(&'a self, tiles: &'a [(u32, Vec<u8>)]) -> MenuText<'a> {
+        MenuText {
+            text: &self.text,
+            colors: &self.colors,
+            paint: self.paint.with(&[]),
+            tiles,
+            drag: self.drag,
+        }
+    }
+}
 
+fn build_belt_overlay(
+    m: &flythrough::hud::Modes,
+    grid: (usize, usize),
+    mode: flythrough::entities::belt::BeltVisualMode,
+) -> BuiltOverlay {
+    let mut out = BuiltOverlay {
+        text: String::new(),
+        colors: Vec::new(),
+        paint: flythrough::entities::belt::Paint::default(),
+        drag: None,
+    };
+    flythrough::entities::belt::append_belt_mode(
+        &mut out.text,
+        &mut out.colors,
+        grid,
+        m,
+        mode,
+        None,
+        0.0,
+        flythrough::hud::BANNER_MS,
+        &mut out.paint,
+    );
+    out
+}
+
+fn build_palette_overlay(
+    m: &flythrough::hud::Modes,
+    grid: (usize, usize),
+    structures: bool,
+    hover_slot: Option<usize>,
+    drag: Option<svet_render::hud::DragSprite>,
+) -> BuiltOverlay {
+    use flythrough::entities::belt;
+    use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
     let mut menu = Menu::default();
-    menu.open_at(PageId::Entities);
-    let (mut page, mut page_colors) = (String::new(), Vec::new());
-    let mut page_paint = belt::Paint::default();
+    if structures {
+        menu.open_structures(0);
+    } else {
+        menu.open_at(PageId::Palette);
+    }
+    let (mut page, mut pcols) = (String::new(), Vec::new());
+    let mut paint = belt::Paint::default();
     menu.write_with(
-        &m,
+        m,
         &RunView::default(),
         None,
         &mut page,
-        &mut page_colors,
-        &mut page_paint,
+        &mut pcols,
+        &mut paint,
     );
-    assert_eq!(page_paint.tiles.len(), expected, "a tile per entry");
+    if structures {
+        assert!(page.contains("chapel") && page.contains("castle"), "{page}");
+    }
     let panel = Panel {
         scale: 1,
         col: 0,
@@ -430,142 +458,151 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
         rows: grid.1,
     };
     let (mut text, mut colors) = (String::new(), Vec::new());
-    let backdrop = place(&page, &page_colors, panel, "", &mut text, &mut colors);
-    let chooser = MenuText {
-        text: &text,
-        colors: &colors,
-        paint: svet_render::hud::HudPaint {
-            backdrops: std::slice::from_ref(&backdrop),
-            tiles: &page_paint.tiles,
-            ..Default::default()
-        },
-        tiles: &pixels,
-    };
-    let (mut belt_text, mut belt_colors) = (String::new(), Vec::new());
-    let mut paint = belt::Paint::default();
-    let belt_box = belt::append_belt(
-        &mut belt_text,
-        &mut belt_colors,
+    let _ = place(&page, &pcols, panel, "", &mut text, &mut colors);
+    belt::append_belt_mode(
+        &mut text,
+        &mut colors,
         grid,
-        &m,
+        m,
+        belt::BeltVisualMode::PaletteAssign,
+        hover_slot,
         0.0,
         flythrough::hud::BANNER_MS,
         &mut paint,
     );
-    assert_eq!(
-        paint.tiles.len(),
-        expected,
-        "every filled slot shows its icon"
-    );
-    let belt = MenuText {
-        text: &belt_text,
-        colors: &belt_colors,
-        paint: paint.with(std::slice::from_ref(&belt_box)),
-        tiles: &pixels,
-    };
-    for (name, overlay) in [("chooser.png", chooser), ("belt.png", belt)] {
-        let Some(frame) = render_overlay(false, None, Some(overlay), None) else {
-            return;
-        };
-        let img = &frame.composed;
-        let path = golden_path(name);
-        if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
-            write_png(&path, img, WIDTH, HEIGHT);
-            println!("blessed {path:?}");
-        } else {
-            let differing = differing_bytes(img, &read_png(&path).0);
-            assert_eq!(differing, 0, "{name}: {differing} bytes differ");
-        }
-        let yellow = img.chunks(4).filter(|p| p[..3] == [255, 204, 0]).count();
-        assert!(yellow > 0, "{name}: the selection or the frame is yellow");
+    BuiltOverlay {
+        text,
+        colors,
+        paint,
+        drag,
     }
 }
 
-/// Plan 0083 Phase 8 (the Phase 6 amendment's addition): `structures.png`, the menu's
-/// Structures page over the carved view at scale 1, placed at the window's top-left: the
-/// committed library's chapel with its icon and its rows, the castle before its build in grey
-/// (`castle: building`), against the cave's table with the walker's and the library's rows.
-/// Pixel exact against the golden blessed on lavapipe.
+/// Plan 0198 Phase 3 lavapipe goldens at `640 x 360` (`80 x 45` cells at scale 1, matching
+/// `1280 x 720` scale 2 cell-for-cell):
+/// - `menu.png`: left-docked `56`-col `Tab` settings drawer (`Lighting` tab with `[ ON ]` /
+///   `[ OFF ]` pills, collapsed `[+] Diagnostics`, leaving right `30%` live 3D scene untouched)
+/// - `belt_holstered.png`: 9-slot pixel-card belt in Slate `SCULPT` holstered state
+/// - `belt.png`: 9-slot pixel-card belt in Amber `PLACING` armed state + action pill
+/// - `chooser.png`: Unified Asset Palette (`All` tab) + Cyan `FILLING BELT` belt + `DragSprite`
+/// - `structures.png`: Unified Asset Palette (`Structures` tab) with `chapel` icon + gray castle
 #[test]
-fn the_structures_chooser() {
+fn plan_0198_belt_palette_and_settings_drawer_goldens() {
     use flythrough::entities::{self, belt, library};
-    use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
+    use flythrough::hud::menu::{DRAWER_COLS, Group, Menu, PageId, Panel, RunView, place_drawer};
     use flythrough::structures as st;
-    let base = flythrough::entities::library::with_entity_materials(&flythrough::cave_materials());
+    use svet_render::hud::DragSprite;
+
+    let base =
+        flythrough::entities::library::with_entity_materials(&flythrough::showcase_materials());
     let mut table = base.clone();
     let dir = std::path::Path::new(st::LIBRARY);
     st::add_library_rows(dir, None, &mut table);
     let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     m.walkers = entities::Walkers::default().with_library(lib);
+    assert!(m.walkers.library.entries.len() >= 2);
+    assert_eq!(m.walkers.poll_viewer(0.0, &table), None, "all build");
     m.structures = st::Library::load(dir, &table, &base);
-    let names: Vec<&str> = m
-        .structures
-        .entries
-        .iter()
-        .map(|e| e.name.as_str())
-        .collect();
-    assert_eq!(names, ["chapel", st::CASTLE_NAME]);
+    m.walkers.refresh_icons(&table);
     st::refresh_icons(&mut m, &table);
     m.walkers.icons.wait();
-    let chapel_tile = belt::tile_of(&m, belt::Item::Structure(0));
-    assert!(m.walkers.icons.ready(chapel_tile), "the chapel's icon");
+    let order = m.walkers.library.order();
+    m.walkers.belt.fill(&order, &[]);
     let pixels: Vec<(u32, Vec<u8>)> = m.walkers.icons.uploads().collect();
-    let grid = ((WIDTH / CELL) as usize, (HEIGHT / CELL) as usize);
+    let grid = ((FULL_W / CELL) as usize, (FULL_H / CELL) as usize);
+    assert_eq!(grid, (80, 45));
 
-    let mut menu = Menu::default();
-    menu.open_at(PageId::Structures);
-    let (mut page, mut page_colors) = (String::new(), Vec::new());
-    let mut page_paint = belt::Paint::default();
-    menu.write_with(
+    // 1. Left-docked `Tab` settings drawer (`menu.png`) on `Lighting` tab (`<= 56` cols wide).
+    let mut drawer_menu = Menu::default();
+    drawer_menu.open_at(PageId::Group(Group::Lighting));
+    let (mut dpage, mut dpcols) = (String::new(), Vec::new());
+    let mut dpaint = belt::Paint::default();
+    drawer_menu.write_with(
         &m,
         &RunView::default(),
         None,
-        &mut page,
-        &mut page_colors,
-        &mut page_paint,
+        &mut dpage,
+        &mut dpcols,
+        &mut dpaint,
     );
-    assert!(page.contains("castle: building"), "{page}");
-    assert!(
-        page_paint
-            .tiles
-            .iter()
-            .any(|t| t.index == chapel_tile as u32),
-        "the chapel's tile on the page"
-    );
-    let panel = Panel {
+    let dpanel = Panel {
         scale: 1,
         col: 0,
         row: 0,
         cols: grid.0,
         rows: grid.1,
     };
-    let (mut text, mut colors) = (String::new(), Vec::new());
-    let backdrop = place(&page, &page_colors, panel, "", &mut text, &mut colors);
-    let chooser = MenuText {
-        text: &text,
-        colors: &colors,
-        paint: svet_render::hud::HudPaint {
-            backdrops: std::slice::from_ref(&backdrop),
-            tiles: &page_paint.tiles,
-            ..Default::default()
-        },
-        tiles: &pixels,
-    };
-    let Some(frame) = render_overlay(false, None, Some(chooser), None) else {
+    let (mut dtext, mut dcolors) = (String::new(), Vec::new());
+    let dbox = place_drawer(
+        &dpage,
+        &dpcols,
+        dpanel,
+        "fps 59.9  frame 16.7 ms p99 16.7",
+        &mut dtext,
+        &mut dcolors,
+    );
+    assert!(dbox.cols as usize <= DRAWER_COLS);
+
+    m.walkers.belt.on = false;
+    let holstered = build_belt_overlay(&m, grid, belt::BeltVisualMode::SculptHolstered);
+    m.walkers.belt.on = true;
+    let armed = build_belt_overlay(&m, grid, belt::BeltVisualMode::WorldPlacing);
+    let drag = Some(DragSprite {
+        tile: belt::tile_of(&m, belt::Item::Entity(0)) as u32,
+        origin_px: [280, 260],
+    });
+    let chooser = build_palette_overlay(&m, grid, false, Some(3), drag);
+    let structures = build_palette_overlay(&m, grid, true, None, None);
+
+    let batch = [
+        (
+            "menu.png",
+            MenuText {
+                text: &dtext,
+                colors: &dcolors,
+                paint: dpaint.with(&[]),
+                tiles: &[],
+                drag: None,
+            },
+        ),
+        ("belt_holstered.png", holstered.as_menu(&pixels)),
+        ("belt.png", armed.as_menu(&pixels)),
+        ("chooser.png", chooser.as_menu(&pixels)),
+        ("structures.png", structures.as_menu(&pixels)),
+    ];
+
+    let Some(FullBatch { march, rendered }) = render_full_batch(&batch) else {
         return;
     };
-    let img = &frame.composed;
-    let path = golden_path("structures.png");
-    if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
-        write_png(&path, img, WIDTH, HEIGHT);
-        println!("blessed {path:?}");
-    } else {
-        let differing = differing_bytes(img, &read_png(&path).0);
-        assert_eq!(differing, 0, "structures.png: {differing} bytes differ");
+    let bless = std::env::var("SVET_BLESS").as_deref() == Ok("1");
+    for (name, img) in rendered {
+        let path = golden_path(name);
+        if bless {
+            write_png(&path, &img, FULL_W, FULL_H);
+            println!("blessed {path:?}");
+        } else {
+            let (golden, w, h) = read_png(&path);
+            assert_eq!((w, h), (FULL_W, FULL_H), "{name} dimensions");
+            let differing = differing_bytes(&img, &golden);
+            assert_eq!(differing, 0, "{name}: {differing} bytes differ");
+        }
+        if name == "menu.png" {
+            let mut untouched = 0usize;
+            for y in 16..FULL_H {
+                for x in (DRAWER_COLS as u32 * CELL)..FULL_W {
+                    let i = ((y * FULL_W + x) * 4) as usize;
+                    assert_eq!(
+                        &img[i..i + 4],
+                        &march[i..i + 4],
+                        "menu.png: 3D scene pixel ({x}, {y}) outside 56-col drawer changed"
+                    );
+                    untouched += 1;
+                }
+            }
+            assert!(untouched > 60_000);
+        }
     }
-    let gray = img.chunks(4).filter(|p| p[..3] == [153, 153, 153]).count();
-    assert!(gray > 0, "the castle before its build is grey");
 }
 
 /// Plan 0091 Phase 13: `profiler_page.png`, the profiler page frozen on a spike over the

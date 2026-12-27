@@ -27,10 +27,10 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
     // The running table: the castle scene's rows, then rows the start added after them.
     let mut running = selection.compose(&file).unwrap();
     running.push(svet_world::Material::named("walker"));
-    // Air, the cave's 4, the castle's 31, the kinds' 2 and the walker.
-    assert_eq!(running.len(), 39);
-    assert_eq!(running.get(36).unwrap().name, "ore dim");
-    assert_eq!(running.get(37).unwrap().name, "ore beacon");
+    // Air, the cave's 4, the castle's 32, the kinds' 2 and the walker.
+    assert_eq!(running.len(), 40);
+    assert_eq!(running.get(37).unwrap().name, "ore dim");
+    assert_eq!(running.get(38).unwrap().name, "ore beacon");
 
     let r = reload(&file, &selection, &running, &text);
     let Reload::Rewrite { changed, .. } = &r else {
@@ -67,7 +67,7 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
     else {
         panic!("{r:?}")
     };
-    let beacon_id = 37;
+    let beacon_id = 38;
     assert_eq!(
         (changed.as_slice(), emission.as_slice()),
         (&[beacon_id][..], &[beacon_id][..])
@@ -90,4 +90,59 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
         matches!(&r, Reload::Error(e) if e.contains("line") && e.contains("6 hex digits")),
         "{r:?}"
     );
+}
+
+#[test]
+fn append_named_clears_unresolved_debris_and_resolves_present_targets() {
+    use flythrough::materials::append_named;
+    use svet_assets::MaterialFile;
+    use svet_world::{AIR, Material, MaterialTable};
+
+    let file = MaterialFile::parse(
+        "\
+material filler
+  albedo 0.2 0.2 0.2
+material rubble
+  albedo 0.4 0.4 0.4
+  debris \"rubble\"
+material ashlar
+  albedo 0.5 0.5 0.5
+  debris \"rubble\"
+material slate
+  albedo 0.3 0.3 0.3
+  debris \"slate\"
+material brick
+  albedo 0.6 0.3 0.2
+  debris \"filler\"
+",
+    )
+    .expect("parse material file");
+
+    // Partial subset without `rubble`: `ashlar` must clear its stale file index to `AIR`
+    // rather than pointing at unrelated row 2 (`other`), while `slate` (self) and `brick`
+    // (already in `table`) still resolve to their IDs in `table`.
+    let mut partial = MaterialTable::new();
+    let filler_id = partial.push(Material::named("filler"));
+    let _other_id = partial.push(Material::named("other"));
+    let _extra_id = partial.push(Material::named("extra"));
+    assert_eq!(
+        append_named(&mut partial, &file, ["ashlar", "slate", "brick"]),
+        3
+    );
+    let ashlar_id = 4;
+    let slate_id = 5;
+    let brick_id = 6;
+    assert_eq!(partial.get(ashlar_id).unwrap().name, "ashlar");
+    assert_eq!(partial.get(ashlar_id).unwrap().debris, AIR);
+    assert_eq!(partial.get(slate_id).unwrap().name, "slate");
+    assert_eq!(partial.get(slate_id).unwrap().debris, slate_id);
+    assert_eq!(partial.get(brick_id).unwrap().name, "brick");
+    assert_eq!(partial.get(brick_id).unwrap().debris, filler_id);
+
+    // Forward reference within the appended subset resolves to the newly assigned ID.
+    let mut paired = MaterialTable::new();
+    let _other = paired.push(Material::named("other"));
+    assert_eq!(append_named(&mut paired, &file, ["ashlar", "rubble"]), 2);
+    assert_eq!(paired.get(2).unwrap().debris, 3);
+    assert_eq!(paired.get(3).unwrap().debris, 3);
 }

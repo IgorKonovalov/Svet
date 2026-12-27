@@ -1,4 +1,4 @@
-//! A structure's words: its rows in the Structures chooser (`hud::menu::PageId::Structures`)
+//! A structure's words: its rows in the Asset Palette (`hud::menu::PageId::Palette`)
 //! and its name in the belt's name row, at the modes' scale.
 
 use std::fmt::Write as _;

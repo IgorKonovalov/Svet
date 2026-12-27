@@ -218,6 +218,22 @@ pub fn prop_prefabs_from_ids(ids: [MaterialId; 6]) -> [(PropSpec, Arc<Prefab>); 
     ]
 }
 
+/// Builds the three interactive prop prefabs using existing named material rows in `table` if
+/// present, or falling back to `[1, trim]` for lightweight preview/ghost rendering before any
+/// prop has been spawned into the world (so previewing appends zero materials to `LogFile`).
+pub fn prop_preview_prefabs(table: &MaterialTable) -> [(PropSpec, Arc<Prefab>); PROP_COUNT] {
+    let fallback_trim = if table.len() > 2 { 2u16 } else { 1u16 };
+    let wanted = prop_material_rows();
+    let ids = std::array::from_fn(|i| {
+        find_material_by_name(table, &wanted[i].name).unwrap_or(if i % 2 == 0 {
+            1
+        } else {
+            fallback_trim
+        })
+    });
+    prop_prefabs_from_ids(ids)
+}
+
 /// Adapter letting `Server` drive a `BodyWorld` through [`Dynamics`] while the fly-through's
 /// render loop reads live body poses without duplicating simulation state.
 pub struct SharedDynamics(pub Arc<Mutex<BodyWorld>>);

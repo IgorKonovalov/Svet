@@ -401,7 +401,7 @@ fn source_showcase_parses_with_the_lamp_off_and_refuses_what_it_cannot_take() {
     assert_eq!(
         parse_args_from(argv(&["--source", "sky"])).err().as_deref(),
         Some(
-            "--source takes cave, level, showcase, outdoor, ruins, notre-dame or mountains, not sky"
+            "--source takes cave, level, showcase, outdoor, ruins, beach, notre-dame or mountains, not sky"
         )
     );
     for extra in [
