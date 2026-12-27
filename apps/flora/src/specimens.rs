@@ -14,16 +14,19 @@ use svet_world::{BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, VoxelCo
 
 use crate::FloraPalette;
 use crate::broadleaf::{
-    BroadleafOverrides, beech_recipe, birch_recipe, giant_oak_recipe, grow_broadleaf, oak_recipe,
-    poplar_recipe, willow_recipe,
+    BroadleafOverrides, beech_recipe, birch_recipe, giant_oak_recipe, grow_broadleaf,
+    grow_broadleaf_near, oak_recipe, poplar_recipe, willow_recipe,
 };
 use crate::conifer::{
     ConiferOverrides, blue_spruce_recipe, giant_conifer_recipe, grow_conifer_recipe,
-    lodgepole_pine_recipe, pinyon_recipe, scots_pine_recipe, scrub_pine_recipe, spruce_recipe,
+    grow_conifer_recipe_near, lodgepole_pine_recipe, pinyon_recipe, scots_pine_recipe,
+    scrub_pine_recipe, spruce_recipe,
 };
 use crate::coral::{CoralKind, CoralRows, grow_coral};
 use crate::habit::Habit;
-use crate::palm::{PalmOverrides, PalmRows, grow_coconut_palm, grow_littoral_scrub};
+use crate::palm::{
+    PalmOverrides, PalmRows, grow_coconut_palm, grow_coconut_palm_near, grow_littoral_scrub,
+};
 
 /// `--shot` names accepted by `--source specimens`.
 pub const SHOT_NAMES: [&str; 4] = ["trees", "conifers", "palms", "stage"];
@@ -682,17 +685,36 @@ fn measure_item(item: &Item, prefab: &Prefab, skeleton_hash: u64) -> SpecimenSta
     }
 }
 
-/// Grows catalog specimen `preset_id` under `params` and `palette`.
+/// Grows catalog specimen `preset_id` under `params` and `palette`, including L1..L3 far copies.
 pub fn grow_specimen(
     preset_id: &str,
     params: SpecimenParams,
     palette: &FloraPalette,
 ) -> Option<SpecimenResult> {
+    grow_specimen_opts(preset_id, params, palette, true)
+}
+
+/// Like [`grow_specimen`] but skips L1..L3 far-copy mips for sub-30 ms live `stage` plinth
+/// restamping in `Tab::Specimens` (produces identical near [`Prefab::id`]).
+pub fn grow_specimen_stage(
+    preset_id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+) -> Option<SpecimenResult> {
+    grow_specimen_opts(preset_id, params, palette, false)
+}
+
+fn grow_specimen_opts(
+    preset_id: &str,
+    params: SpecimenParams,
+    palette: &FloraPalette,
+    with_far: bool,
+) -> Option<SpecimenResult> {
     let preset = preset_by_id(preset_id)?;
     let (item, prefab, anchor, skel_hash) = match preset.kind {
-        SpecimenKind::Broadleaf => grow_broadleaf_preset(preset.id, params, palette),
-        SpecimenKind::Conifer => grow_conifer_preset(preset.id, params, palette),
-        SpecimenKind::Palm => grow_palm_preset(preset.id, params, palette),
+        SpecimenKind::Broadleaf => grow_broadleaf_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Conifer => grow_conifer_preset(preset.id, params, palette, with_far),
+        SpecimenKind::Palm => grow_palm_preset(preset.id, params, palette, with_far),
         SpecimenKind::Coral => grow_coral_preset(preset.id, params, palette),
     };
     let stats = measure_item(&item, &prefab, skel_hash);
@@ -708,6 +730,7 @@ fn grow_broadleaf_preset(
     id: &str,
     params: SpecimenParams,
     palette: &FloraPalette,
+    with_far: bool,
 ) -> (Item, Prefab, [i32; 3], u64) {
     let recipe = match id {
         "oak" => oak_recipe(palette),
@@ -728,7 +751,11 @@ fn grow_broadleaf_preset(
         collar_flare_q8: Some(params.collar_flare.clamp(0, 192) as u16),
         scar_density_q8: Some(params.scar_density.clamp(0, 64) as u8),
     };
-    let g = grow_broadleaf(&recipe, params.seed, params.habit, ov);
+    let g = if with_far {
+        grow_broadleaf(&recipe, params.seed, params.habit, ov)
+    } else {
+        grow_broadleaf_near(&recipe, params.seed, params.habit, ov)
+    };
     (g.item, g.prefab, g.anchor, g.skeleton_hash)
 }
 
@@ -736,6 +763,7 @@ fn grow_conifer_preset(
     id: &str,
     params: SpecimenParams,
     palette: &FloraPalette,
+    with_far: bool,
 ) -> (Item, Prefab, [i32; 3], u64) {
     let recipe = match id {
         "spruce" => spruce_recipe(palette),
@@ -756,7 +784,11 @@ fn grow_conifer_preset(
         collar_flare_q8: Some(params.collar_flare.clamp(0, 192) as u16),
         scar_density_q8: Some(params.scar_density.clamp(0, 64) as u8),
     };
-    let g = grow_conifer_recipe(&recipe, params.seed, params.habit, ov);
+    let g = if with_far {
+        grow_conifer_recipe(&recipe, params.seed, params.habit, ov)
+    } else {
+        grow_conifer_recipe_near(&recipe, params.seed, params.habit, ov)
+    };
     (g.item, g.prefab, g.anchor, g.skeleton_hash)
 }
 
@@ -764,6 +796,7 @@ fn grow_palm_preset(
     id: &str,
     params: SpecimenParams,
     palette: &FloraPalette,
+    with_far: bool,
 ) -> (Item, Prefab, [i32; 3], u64) {
     let rows = PalmRows {
         palm_bark: palette.palm_bark,
@@ -783,7 +816,11 @@ fn grow_palm_preset(
             droop_q8: Some(params.droop.clamp(-120, 160)),
             flare: Some(params.flare.clamp(0, 6) as u8),
         };
-        grow_coconut_palm(params.seed, 0, params.habit, rows, ov)
+        if with_far {
+            grow_coconut_palm(params.seed, 0, params.habit, rows, ov)
+        } else {
+            grow_coconut_palm_near(params.seed, 0, params.habit, rows, ov)
+        }
     };
     (g.item, g.prefab, g.anchor, g.spec_hash)
 }
@@ -975,7 +1012,7 @@ impl Planting for FixedPlanting {
 #[derive(Clone, Debug)]
 pub struct SpecimensSource {
     planted: PlantedSource<StudioFloor, FixedPlanting>,
-    /// Palette used to grow specimens on this source.
+    /// Material palette for growing specimens on this source.
     pub palette: FloraPalette,
 }
 

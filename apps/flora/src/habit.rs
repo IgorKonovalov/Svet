@@ -442,7 +442,7 @@ pub fn lop_skeleton(skel: &Skeleton, seed: u64, habit: Habit) -> Skeleton {
 /// disc and ground-clamped limbs (`z >= 0`), rasterised and anchored at `lowest_z - 1`.
 #[allow(
     clippy::too_many_arguments,
-    reason = "uprooted windthrow item needs skeleton, seed, root plate radius, bark, tips, detail and weight"
+    reason = "uprooted windthrow item needs skeleton, seed, root plate radius, bark, tips, detail, weight and far flag"
 )]
 pub fn build_uprooted_item(
     skel: &Skeleton,
@@ -452,6 +452,7 @@ pub fn build_uprooted_item(
     tips: &Tips,
     detail: WoodDetail,
     weight: u16,
+    with_far: bool,
 ) -> (Prefab, [i32; 3], Item, u64) {
     let dir = wind_dir(seed);
     let uprooted = uproot_skeleton(skel, seed, dir, 53, 0, plate_radius);
@@ -459,8 +460,9 @@ pub fn build_uprooted_item(
     let g = rasterize_with(&uprooted, bark, tips, detail);
     let low = lowest_z(&g.prefab);
     let anchor = [g.root[0], g.root[1], low - 1];
-    let item = Item::new(Arc::new(g.prefab.clone()), anchor, weight)
-        .resting()
-        .with_far(CANOPY_RULE);
+    let mut item = Item::new(Arc::new(g.prefab.clone()), anchor, weight).resting();
+    if with_far {
+        item = item.with_far(CANOPY_RULE);
+    }
     (g.prefab, anchor, item, skel_hash)
 }

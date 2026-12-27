@@ -150,6 +150,16 @@ asset rows from the `Project` dock onto Cyan belt slots without entering viewpor
 slot to arm Amber `PLACING` with contextual controls above the belt, and quick-click `MMB`
 (`< 180 ms`, `< 4 px`) in the viewport to eyedropper-pick without interrupting hold-`MMB` pan.
 
+### Specimens studio (`--source specimens`) and `Tab::Specimens`
+
+`--source specimens` (`--shot trees|conifers|palms|stage`) opens the plinth-grid flora studio
+built from `apps/flora` (ADR-0141). Over `svet-inspect` (and in `svet-editor`'s `Specimens` dock
+tab), `specimen\tlist` enumerates every registered catalog preset, `specimen\tload\t<id>` frames
+the isolated `stage` plinth and emits typed `knob` and `stat` rows, `specimen\tset\t<key>\t<val>`
+regrows and restamps the stage plinth cleanly via `WorldWriter` (clearing the prior bounding box
+above the plinth top and preserving concentric wood rings on carve), and `specimen\treset` restores
+the preset defaults.
+
 - **Entity ghost:** a lit live entity at the crosshair's first hit within 30 m (at least 3 m or
   1.5x longest extent), facing the camera and turned by `R`. Ground bodies drop to the floor;
   surface bodies attach to the aimed face and rotate around its normal. Left click, `E` or `R2`

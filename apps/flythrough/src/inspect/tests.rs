@@ -655,3 +655,183 @@ fn variant_control_lists_choices_and_switches_live() {
         "expected field 3 error, got: {out:?}"
     );
 }
+
+/// Plan 0199 Phase 2: `specimen` protocol verbs (`list`, `load`, `set`, `reset`) enumerate every
+/// catalog preset, emit all 11 typed `knob` and `stat` rows, restamp the `stage` plinth cleanly
+/// via `WorldWriter` leaving `0` leftover voxels when shrinking, preserve concentric Plan 0194
+/// wood rings on carve, and restore the exact preset `Prefab::id` on `reset`.
+fn assert_specimen_protocol_verbs() {
+    let mut host = super::Sink::new(
+        crate::hud::Modes::new(Default::default(), 0.0),
+        crate::hud::menu::RunView::default(),
+    );
+    let mut s = Session::default();
+    fn ask(s: &mut Session, host: &mut super::Sink, line: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        s.handle(line, host, &mut out);
+        out
+    }
+    let listed = ask(&mut s, &mut host, "specimen\tlist");
+    assert_eq!(listed.last().map(String::as_str), Some("end"));
+    let spec_rows: Vec<&String> = listed
+        .iter()
+        .filter(|l| l.starts_with("specimen\t"))
+        .collect();
+    assert_eq!(spec_rows.len(), flora::CATALOG.len());
+
+    let loaded = ask(&mut s, &mut host, "specimen\tload\toak");
+    assert!(
+        loaded[0].starts_with("ok\tspecimen\tload\toak\t"),
+        "{loaded:?}"
+    );
+    let default_id = host.specimen_stage.last_prefab_id;
+    assert_ne!(default_id, 0);
+    for key in [
+        "seed",
+        "habit",
+        "height",
+        "radius",
+        "crown_start",
+        "leaders_or_whorls",
+        "lean",
+        "droop",
+        "flare",
+        "collar_flare",
+        "scar_density",
+    ] {
+        assert!(
+            loaded
+                .iter()
+                .any(|l| l.starts_with(&format!("knob\t{key}\t"))),
+            "missing knob {key} in {loaded:?}"
+        );
+    }
+    for stat in ["voxels", "bricks", "bytes", "build_us", "prefab_id"] {
+        assert!(
+            loaded
+                .iter()
+                .any(|l| l.starts_with(&format!("stat\t{stat}\t"))),
+            "missing stat {stat} in {loaded:?}"
+        );
+    }
+
+    let edited = ask(&mut s, &mut host, "specimen\tset\thabit\tdead-snag");
+    assert!(
+        edited[0] == "ok\tspecimen\tset\thabit\tdead-snag",
+        "{edited:?}"
+    );
+    assert_ne!(host.specimen_stage.last_prefab_id, default_id);
+
+    let reset = ask(&mut s, &mut host, "specimen\treset");
+    assert!(
+        reset[0].starts_with("ok\tspecimen\treset\toak\t"),
+        "{reset:?}"
+    );
+    assert_eq!(host.specimen_stage.last_prefab_id, default_id);
+}
+
+#[test]
+fn specimen_protocol_and_world_writer_restamp_cleanly_with_wood_rings() {
+    // 1. Protocol coverage through `Session` + `Sink`: list, load, set, reset.
+    assert_specimen_protocol_verbs();
+
+    // 2. Live `WorldWriter` restamping on a stage plinth: shrinking leaves 0 leftover voxels,
+    //    and carving into the trunk exposes concentric sapwood/heartwood wood rings.
+    let args = crate::cli::parse_args_from(crate::test_support::argv(&["--source", "specimens"]))
+        .expect("parses specimens");
+    let table = crate::setup::materials(&args).expect("specimens materials");
+    let pal = crate::specimens::palette_from_table(&table);
+    let stage = flora::STAGE_ORIGIN;
+    let c0 = svet_world::VoxelCoord([stage[0] - 64, stage[1] - 64, 0]).chunk();
+    let c1 = svet_world::VoxelCoord([stage[0] + 64, stage[1] + 64, 192]).chunk();
+    let extent = svet_world::ChunkExtent::new(
+        c0.0,
+        [
+            c1.0[0] - c0.0[0] + 1,
+            c1.0[1] - c0.0[1] + 1,
+            c1.0[2] - c0.0[2] + 1,
+        ],
+    );
+    let floor = svet_world::FnSource(|v: [i32; 3]| {
+        if v[2] <= stage[2] && (v[0] - stage[0]).abs() <= 44 && (v[1] - stage[1]).abs() <= 44 {
+            pal.plinth_stone
+        } else if v[2] <= 0 {
+            pal.studio_ground
+        } else {
+            svet_world::AIR
+        }
+    });
+    let (mut writer, _residency) =
+        svet_world::World::generate(extent, &floor, &table).into_writer();
+    let mut st = crate::specimens::SpecimenStage::new(false);
+    st.load_on_writer("oak", &mut writer, &pal)
+        .expect("load oak");
+    let oak_id = st.last_prefab_id;
+    let tall_box = st.active_box.expect("tall oak box");
+
+    // Carve a slice across the lower oak bole (`z = 12..=24`) and verify concentric sapwood &
+    // heartwood wood rings are present inside the stamped trunk.
+    let carve = svet_world::EditOp::box_(
+        svet_world::Fixed3(
+            [stage[0] - 12, stage[1] - 12, stage[2] + 12]
+                .map(|v| i64::from(v) * svet_world::FIXED_ONE),
+        ),
+        svet_world::Fixed3(
+            [stage[0] + 12, stage[1] + 12, stage[2] + 24]
+                .map(|v| i64::from(v) * svet_world::FIXED_ONE),
+        ),
+        svet_world::Mode::Carve,
+    );
+    let carved = writer.apply(&carve).expect("carve oak trunk");
+    let had_sap = carved
+        .changed_from
+        .iter()
+        .any(|&(m, n)| m == pal.sapwood && n > 0);
+    let had_heart = carved
+        .changed_from
+        .iter()
+        .any(|&(m, n)| m == pal.heartwood && n > 0);
+    assert!(
+        had_sap && had_heart,
+        "carving stage oak trunk must expose sapwood & heartwood rings: {:?}",
+        carved.changed_from
+    );
+
+    // Shrink to a small coral (`table-coral`, height 12) and assert 0 leftover voxels remain
+    // anywhere above the coral's height inside the prior oak bounding box.
+    st.load_on_writer("table-coral", &mut writer, &pal)
+        .expect("load table-coral");
+    let mut leftover = 0usize;
+    let world = std::sync::Arc::clone(writer.world());
+    for z in (stage[2] + 16)..=tall_box[1][2].min(190) {
+        for y in tall_box[0][1].max(stage[1] - 60)..=tall_box[1][1].min(stage[1] + 60) {
+            for x in tall_box[0][0].max(stage[0] - 60)..=tall_box[1][0].min(stage[0] + 60) {
+                let v = svet_world::VoxelCoord([x, y, z]);
+                if let Some(ch) = world.store().get(v.chunk()) {
+                    let ch = ch.read().unwrap();
+                    if ch.brick(v.brick_slot()).get(v.index_in_brick()) != svet_world::AIR {
+                        leftover += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        leftover, 0,
+        "shrinking stage specimen left {leftover} stale voxels"
+    );
+
+    // Reload oak, edit height, then reset: exact original `Prefab::id` is restored.
+    st.load_on_writer("oak", &mut writer, &pal)
+        .expect("reload oak");
+    let oak_us = st.last_build_us;
+    assert_eq!(st.last_prefab_id, oak_id);
+    st.set_on_writer("height", "96", &mut writer, &pal)
+        .expect("set height");
+    let scrub_us = st.last_build_us;
+    assert_ne!(st.last_prefab_id, oak_id);
+    st.reset_on_writer(&mut writer, &pal).expect("reset oak");
+    let reset_us = st.last_build_us;
+    assert_eq!(st.last_prefab_id, oak_id);
+    println!("specimen stage build_us: oak={oak_us} scrub={scrub_us} reset={reset_us}");
+}

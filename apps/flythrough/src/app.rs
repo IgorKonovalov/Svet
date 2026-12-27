@@ -305,6 +305,7 @@ impl Flythrough {
             prev_camera: None,
             still_frames: 0,
             state_gen: next_gen,
+            specimen_stage: None,
             embedded: self.embedded,
             last_size: self.args.surface_size(),
         });

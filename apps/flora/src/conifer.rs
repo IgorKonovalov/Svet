@@ -151,6 +151,27 @@ pub fn grow_conifer_recipe(
     habit: Habit,
     overrides: ConiferOverrides,
 ) -> GrownConifer {
+    grow_conifer_inner(recipe, seed, habit, overrides, true)
+}
+
+/// Like [`grow_conifer_recipe`] but skips L1..L3 [`svet_world::plant::FarCopy`] generation for
+/// sub-30 ms live stage restamping (identical near [`Prefab::id`]).
+pub fn grow_conifer_recipe_near(
+    recipe: &ConiferRecipe,
+    seed: u64,
+    habit: Habit,
+    overrides: ConiferOverrides,
+) -> GrownConifer {
+    grow_conifer_inner(recipe, seed, habit, overrides, false)
+}
+
+fn grow_conifer_inner(
+    recipe: &ConiferRecipe,
+    seed: u64,
+    habit: Habit,
+    overrides: ConiferOverrides,
+    with_far: bool,
+) -> GrownConifer {
     let s = mix64(seed ^ CONIFER_RECIPE_SALT ^ habit.salt());
     let h = |k: i32| hash3(s, [k, 0, 0]);
     let pick = |k: i32, (lo, hi): (u32, u32)| pick_range(h(k), i64::from(lo), i64::from(hi)) as u32;
@@ -205,8 +226,16 @@ pub fn grow_conifer_recipe(
 
     if habit == Habit::Uprooted {
         let plate_r = (trunk_cap / FIXED_ONE).clamp(4, 14) as u32 * 2;
-        let (prefab, anchor, item, skeleton_hash) =
-            build_uprooted_item(&skel, s, plate_r, bark, &tips, detail, recipe.weight);
+        let (prefab, anchor, item, skeleton_hash) = build_uprooted_item(
+            &skel,
+            s,
+            plate_r,
+            bark,
+            &tips,
+            detail,
+            recipe.weight,
+            with_far,
+        );
         let item = if !matches!(tips, Tips::None) {
             item.with_remaps(crown_remaps(recipe.leaves))
         } else {
@@ -222,9 +251,11 @@ pub fn grow_conifer_recipe(
 
     let skeleton_hash = skel.hash();
     let g = rasterize_with(&skel, bark, &tips, detail);
-    let mut item = Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight)
-        .with_far(CANOPY_RULE)
-        .with_footing(recipe.footing);
+    let mut item =
+        Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight).with_footing(recipe.footing);
+    if with_far {
+        item = item.with_far(CANOPY_RULE);
+    }
     if !matches!(tips, Tips::None) {
         item = item.with_remaps(crown_remaps(recipe.leaves));
     }

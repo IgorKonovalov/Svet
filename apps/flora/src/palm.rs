@@ -198,20 +198,43 @@ pub fn grow_coconut_palm(
     rows: PalmRows,
     overrides: PalmOverrides,
 ) -> GrownPalm {
+    grow_coconut_palm_inner(seed, variant, habit, rows, overrides, true)
+}
+
+/// Like [`grow_coconut_palm`] but skips L1..L3 [`FarCopy`] mip generation for live stage
+/// restamping (identical near [`Prefab::id`]).
+pub fn grow_coconut_palm_near(
+    seed: u64,
+    variant: usize,
+    habit: Habit,
+    rows: PalmRows,
+    overrides: PalmOverrides,
+) -> GrownPalm {
+    grow_coconut_palm_inner(seed, variant, habit, rows, overrides, false)
+}
+
+fn grow_coconut_palm_inner(
+    seed: u64,
+    variant: usize,
+    habit: Habit,
+    rows: PalmRows,
+    overrides: PalmOverrides,
+    with_far: bool,
+) -> GrownPalm {
     let spec = PalmSpec::of(seed, variant, habit, rows, overrides);
     let (prefab, anchor) = if habit == Habit::Uprooted {
         rasterize_uprooted_palm(&spec, rows)
     } else {
         rasterize_palm(&spec, rows)
     };
-    let far = FarCopy::build(&prefab, anchor, CANOPY_RULE);
-    let item = if habit == Habit::Uprooted {
-        Item::new(Arc::new(prefab.clone()), anchor, 2)
-            .resting()
-            .with_far_copies(far)
+    let mut item = if habit == Habit::Uprooted {
+        Item::new(Arc::new(prefab.clone()), anchor, 2).resting()
     } else {
-        Item::new(Arc::new(prefab.clone()), anchor, 3).with_far_copies(far)
+        Item::new(Arc::new(prefab.clone()), anchor, 3)
     };
+    if with_far {
+        item = item.with_far_copies(FarCopy::build(&prefab, anchor, CANOPY_RULE));
+    }
     GrownPalm {
         item,
         prefab,

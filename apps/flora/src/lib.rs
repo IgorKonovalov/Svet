@@ -15,7 +15,7 @@ pub use habit::Habit;
 pub use specimens::{
     CATALOG, KnobDef, KnobKind, SHOT_NAMES, STAGE_ORIGIN, SpecimenKind, SpecimenParams,
     SpecimenPreset, SpecimenResult, SpecimenShot, SpecimenStats, SpecimensSource, grow_specimen,
-    preset_by_id, shot,
+    grow_specimen_stage, preset_by_id, shot,
 };
 
 use std::sync::Arc;

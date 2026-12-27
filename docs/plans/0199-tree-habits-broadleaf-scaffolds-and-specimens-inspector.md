@@ -117,7 +117,7 @@ pub enum Habit {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `svet-world` scaffolds/roots/L3-floor, `apps/flora` `Habit`s & `--source specimens` | dev | done (2026-12-27; added `DrapeProfile` to `Drape` across `svet-world` and `flythrough` `grown_set` cache; wired `RunMode::Specimens` across `flythrough` CLI/materials/loading/still) |
-| 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | not started |
+| 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | done (2026-12-27; added `specimen` verb & `specimen`/`knob`/`stat` replies to `svet-runtime::inspect`, live `WorldWriter` restamping in `flythrough::specimens`, protocol-driven `Tab::Specimens` in `svet-editor` with 0 hardcoded species/knob literals; placed CPU tests in new `apps/editor/tests/cpu/specimens.rs` to stay under `panel.rs`'s 2,000-line cap) |
 | 3: Refresh trees, habits, palms & corals across `outdoor`, `mountains`, `ruins` & `beach` | dev | not started |
 | 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | not started |
 | 5: Preset lock, determinism/golden refresh & NFR §2/§3/§7 readings | dev | not started |

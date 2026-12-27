@@ -110,6 +110,27 @@ pub fn grow_broadleaf(
     habit: Habit,
     overrides: BroadleafOverrides,
 ) -> GrownBroadleaf {
+    grow_broadleaf_inner(recipe, seed, habit, overrides, true)
+}
+
+/// Like [`grow_broadleaf`] but skips L1..L3 [`svet_world::plant::FarCopy`] mip generation for
+/// sub-30 ms single-specimen live stage restamping (identical near [`Prefab::id`]).
+pub fn grow_broadleaf_near(
+    recipe: &BroadleafRecipe,
+    seed: u64,
+    habit: Habit,
+    overrides: BroadleafOverrides,
+) -> GrownBroadleaf {
+    grow_broadleaf_inner(recipe, seed, habit, overrides, false)
+}
+
+fn grow_broadleaf_inner(
+    recipe: &BroadleafRecipe,
+    seed: u64,
+    habit: Habit,
+    overrides: BroadleafOverrides,
+    with_far: bool,
+) -> GrownBroadleaf {
     let s = mix64(seed ^ BROADLEAF_SALT ^ habit.salt());
     let h = |k: i32| hash3(s, [k, 0, 0]);
     let pick_u32 =
@@ -197,8 +218,16 @@ pub fn grow_broadleaf(
     let tips = tr.plates.map_or(Tips::None, Tips::Plates);
     if habit == Habit::Uprooted {
         let plate_r = (tr.scaffold.trunk_cap / FIXED_ONE).clamp(5, 16) as u32 * 2;
-        let (prefab, anchor, item, skeleton_hash) =
-            build_uprooted_item(&skel, s, plate_r, tr.bark, &tips, tr.detail, recipe.weight);
+        let (prefab, anchor, item, skeleton_hash) = build_uprooted_item(
+            &skel,
+            s,
+            plate_r,
+            tr.bark,
+            &tips,
+            tr.detail,
+            recipe.weight,
+            with_far,
+        );
         let item = if tr.plates.is_some() {
             item.with_remaps(crown_remaps(recipe.leaves))
         } else {
@@ -214,9 +243,11 @@ pub fn grow_broadleaf(
 
     let skeleton_hash = skel.hash();
     let g = rasterize_with(&skel, tr.bark, &tips, tr.detail);
-    let mut item = Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight)
-        .with_far(CANOPY_RULE)
-        .with_footing(recipe.footing);
+    let mut item =
+        Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight).with_footing(recipe.footing);
+    if with_far {
+        item = item.with_far(CANOPY_RULE);
+    }
     if tr.plates.is_some() {
         item = item.with_remaps(crown_remaps(recipe.leaves));
     }

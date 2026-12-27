@@ -352,6 +352,109 @@ impl MenuHost for Run {
         self.fill_belt();
     }
 
+    fn specimen_load(&mut self, id: &str, out: &mut Vec<String>) {
+        let Some(preset) = flora::preset_by_id(id) else {
+            out.push(session::err(3, format!("unknown specimen \"{id}\"")));
+            return;
+        };
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        stage.preset_id = preset.id.to_owned();
+        stage.params = preset.defaults;
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        let res = if let Some(net) = self.net.as_mut() {
+            stage.restamp_server(&mut net.server, &pal)
+        } else {
+            stage.load_dry(id, &pal)
+        };
+        match res {
+            Ok(()) => {
+                if on_spec {
+                    self.fly.camera = crate::specimens::stage_camera(stage.params.height);
+                }
+                self.still_frames = 0;
+                out.push(format!(
+                    "ok\tspecimen\tload\t{}\t{:016x}",
+                    stage.preset_id, stage.last_prefab_id
+                ));
+                stage.write_knobs_and_stats(out);
+                let label = preset.label;
+                self.bump_state_gen();
+                self.say(format!("specimen: {label}"));
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn specimen_set(&mut self, key: &str, val: &str, out: &mut Vec<String>) {
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        let mut next = stage.params;
+        if let Err(why) = next.set_knob(key, val) {
+            out.push(session::err(3, why));
+            return;
+        }
+        stage.params = next;
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        let res = if let Some(net) = self.net.as_mut() {
+            stage.restamp_server(&mut net.server, &pal)
+        } else {
+            stage.set_dry(key, val, &pal)
+        };
+        match res {
+            Ok(()) => {
+                self.still_frames = 0;
+                out.push(format!("ok\tspecimen\tset\t{key}\t{val}"));
+                stage.write_knobs_and_stats(out);
+                self.bump_state_gen();
+            }
+            Err(why) => out.push(session::err(3, why)),
+        }
+    }
+
+    fn specimen_reset(&mut self, out: &mut Vec<String>) {
+        let on_spec = self.args.mode.is_specimens();
+        let stage = self
+            .specimen_stage
+            .get_or_insert_with(|| crate::specimens::SpecimenStage::new(on_spec));
+        let Some(preset) = flora::preset_by_id(&stage.preset_id) else {
+            out.push(session::err(2, "no active specimen"));
+            return;
+        };
+        stage.params = preset.defaults;
+        let pal = {
+            let table = self.world.materials();
+            crate::specimens::palette_from_table(&table)
+        };
+        let res = if let Some(net) = self.net.as_mut() {
+            stage.restamp_server(&mut net.server, &pal)
+        } else {
+            stage.reset_dry(&pal)
+        };
+        match res {
+            Ok(()) => {
+                self.still_frames = 0;
+                out.push(format!(
+                    "ok\tspecimen\treset\t{}\t{:016x}",
+                    stage.preset_id, stage.last_prefab_id
+                ));
+                stage.write_knobs_and_stats(out);
+                self.bump_state_gen();
+            }
+            Err(why) => out.push(session::err(2, why)),
+        }
+    }
+
     fn clear_placement(&mut self) {
         self.end_placement("placement off");
         self.bump_state_gen();

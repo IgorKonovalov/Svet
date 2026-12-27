@@ -101,6 +101,22 @@ pub(crate) trait MenuHost {
     fn belt_pick(&mut self) -> Result<String, String> {
         Err("belt pick not supported".to_owned())
     }
+    /// Lists registered flora specimens (`specimen\t<id>\t<category>\t<label>`).
+    fn specimen_list(&mut self, out: &mut Vec<String>) {
+        crate::specimens::SpecimenStage::write_list(out);
+    }
+    /// Loads a catalog specimen onto the stage, returning `ok`, `knob` and `stat` lines.
+    fn specimen_load(&mut self, _id: &str, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
+    /// Mutates one specimen knob, regrows and restamps the stage.
+    fn specimen_set(&mut self, _key: &str, _val: &str, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
+    /// Restores the active specimen's default preset parameters.
+    fn specimen_reset(&mut self, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
 }
 
 /// Encodes all 9 belt slots as game-agnostic `slot` protocol rows (Plan 0198 Phase 4).
@@ -443,6 +459,22 @@ macro_rules! impl_menu_host_as_inspect_host {
                     Err(why) => $crate::inspect::session::err(1, why),
                 }
             }
+
+            fn specimen_list(&mut self, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::specimen_list(self, out);
+            }
+
+            fn specimen_load(&mut self, id: &str, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::specimen_load(self, id, out);
+            }
+
+            fn specimen_set(&mut self, key: &str, val: &str, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::specimen_set(self, key, val, out);
+            }
+
+            fn specimen_reset(&mut self, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::specimen_reset(self, out);
+            }
         }
     };
 }
@@ -465,6 +497,8 @@ pub struct Sink {
     /// `pause`'s hold and the tick a `step` moves, in place of the run's.
     pub paused: bool,
     pub tick: u64,
+    /// Headless specimen staging state for protocol tests (`Plan 0199 Phase 2`).
+    pub specimen_stage: crate::specimens::SpecimenStage,
 }
 
 impl Sink {
@@ -479,6 +513,7 @@ impl Sink {
             opens: Vec::new(),
             paused: false,
             tick: 0,
+            specimen_stage: crate::specimens::SpecimenStage::new(false),
         }
     }
 }
@@ -604,6 +639,45 @@ impl MenuHost for Sink {
                 let item = self.modes.walkers.belt.slots[idx].unwrap();
                 Ok(belt_item_id(&self.modes, item))
             }
+        }
+    }
+
+    fn specimen_load(&mut self, id: &str, out: &mut Vec<String>) {
+        let pal = flora::FloraPalette::test_palette();
+        match self.specimen_stage.load_dry(id, &pal) {
+            Ok(()) => {
+                out.push(format!(
+                    "ok\tspecimen\tload\t{}\t{:016x}",
+                    self.specimen_stage.preset_id, self.specimen_stage.last_prefab_id
+                ));
+                self.specimen_stage.write_knobs_and_stats(out);
+            }
+            Err(why) => out.push(err(3, why)),
+        }
+    }
+
+    fn specimen_set(&mut self, key: &str, val: &str, out: &mut Vec<String>) {
+        let pal = flora::FloraPalette::test_palette();
+        match self.specimen_stage.set_dry(key, val, &pal) {
+            Ok(()) => {
+                out.push(format!("ok\tspecimen\tset\t{key}\t{val}"));
+                self.specimen_stage.write_knobs_and_stats(out);
+            }
+            Err(why) => out.push(err(3, why)),
+        }
+    }
+
+    fn specimen_reset(&mut self, out: &mut Vec<String>) {
+        let pal = flora::FloraPalette::test_palette();
+        match self.specimen_stage.reset_dry(&pal) {
+            Ok(()) => {
+                out.push(format!(
+                    "ok\tspecimen\treset\t{}\t{:016x}",
+                    self.specimen_stage.preset_id, self.specimen_stage.last_prefab_id
+                ));
+                self.specimen_stage.write_knobs_and_stats(out);
+            }
+            Err(why) => out.push(err(2, why)),
         }
     }
 }

@@ -29,12 +29,13 @@ pub const VERBS: &[&str] = &[
     "focus",
     "dump-profile",
     "belt",
+    "specimen",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
 pub const REPLIES: &[&str] = &[
     "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "contour", "slot",
-    "end",
+    "specimen", "knob", "stat", "end",
 ];
 
 /// Default sample grid size and voxel spacing for `contour [SIZE] [STEP]`.
@@ -368,6 +369,28 @@ pub trait Host {
     fn belt_pick(&mut self) -> String {
         err(1, "belt not supported")
     }
+
+    /// Pushes `specimen\t<id>\t<category>\t<label>` rows for `specimen\tlist` (`Session` appends
+    /// `end`; ADR-0141, Plan 0199 Phase 2).
+    fn specimen_list(&mut self, _out: &mut Vec<String>) {}
+
+    /// Handles `specimen\tload\t<id>`: frames the specimen stage, loads preset `id`, and pushes
+    /// `ok\tspecimen\tload\t<id>`, typed `knob` rows and `stat` rows (or an `err` line).
+    fn specimen_load(&mut self, _id: &str, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
+
+    /// Handles `specimen\tset\t<key>\t<val>`: mutates knob `key`, regrows and restamps the stage,
+    /// and pushes `ok\tspecimen\tset\t<key>\t<val>`, updated `knob` and `stat` rows (or `err`).
+    fn specimen_set(&mut self, _key: &str, _val: &str, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
+
+    /// Handles `specimen\treset`: restores default knobs for the active specimen, restamps the
+    /// stage, and pushes `ok\tspecimen\treset\t<id>`, updated `knob` and `stat` rows (or `err`).
+    fn specimen_reset(&mut self, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
 }
 
 /// One client's protocol state: watched streams, last seen notice, and reused page buffers.
@@ -417,6 +440,7 @@ impl Session {
             "focus" => out.push(host.focus(arg(1))),
             "dump-profile" => out.push(host.dump_profile(arg(1))),
             "belt" => self.belt(arg(1), arg(2), arg(3), host, out),
+            "specimen" => self.specimen(arg(1), arg(2), arg(3), host, out),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,
@@ -552,6 +576,54 @@ impl Session {
             Some(other) => out.push(err(
                 2,
                 format!("no belt action \"{other}\"; use assign, select, pick"),
+            )),
+        }
+    }
+
+    fn specimen(
+        &mut self,
+        sub: Option<&str>,
+        a: Option<&str>,
+        b: Option<&str>,
+        host: &mut dyn Host,
+        out: &mut Vec<String>,
+    ) {
+        let finish = |out: &mut Vec<String>, start: usize| {
+            let has_err = out[start..].iter().any(|l| l.starts_with("err\t"));
+            if !has_err {
+                out.push("end".to_owned());
+            }
+        };
+        match sub {
+            None | Some("list") => {
+                host.specimen_list(out);
+                out.push("end".to_owned());
+            }
+            Some("load") => match a {
+                Some(id) => {
+                    let start = out.len();
+                    host.specimen_load(id, out);
+                    finish(out, start);
+                }
+                None => out.push(err(3, "specimen load needs a preset id")),
+            },
+            Some("set") => match (a, b) {
+                (Some(key), Some(val)) => {
+                    let start = out.len();
+                    host.specimen_set(key, val, out);
+                    finish(out, start);
+                }
+                (None, _) => out.push(err(3, "specimen set needs a knob key")),
+                (Some(_), None) => out.push(err(4, "specimen set needs a value")),
+            },
+            Some("reset") => {
+                let start = out.len();
+                host.specimen_reset(out);
+                finish(out, start);
+            }
+            Some(other) => out.push(err(
+                2,
+                format!("no specimen action \"{other}\"; use list, load, set, reset"),
             )),
         }
     }
@@ -740,6 +812,24 @@ mod tests {
             ["err\t3\tbelt select needs slot 1..9 or off"]
         );
         assert_eq!(ask("belt\tpick"), ["err\t1\tbelt not supported"]);
+        assert_eq!(ask("specimen\tlist"), ["end"]);
+        assert_eq!(
+            ask("specimen\tload"),
+            ["err\t3\tspecimen load needs a preset id"]
+        );
+        assert_eq!(
+            ask("specimen\tload\toak"),
+            ["err\t1\tspecimen not supported"]
+        );
+        assert_eq!(
+            ask("specimen\tset\theight"),
+            ["err\t4\tspecimen set needs a value"]
+        );
+        assert_eq!(
+            ask("specimen\tset\theight\t150"),
+            ["err\t1\tspecimen not supported"]
+        );
+        assert_eq!(ask("specimen\treset"), ["err\t1\tspecimen not supported"]);
         let mut stream = Vec::new();
         let g = Glance {
             frame_ms: 10.0,
