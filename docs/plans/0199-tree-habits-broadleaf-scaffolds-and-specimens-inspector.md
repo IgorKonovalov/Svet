@@ -134,7 +134,7 @@ pub enum Habit {
 
 - **Public API changed:** `svet_world::grow::{scaffold, ScaffoldSettings, PlateClusters, Tips::Plates}`, `svet_world::plant::{DrapeProfile, FarCopy}` L3 crown retention & `Item::with_fill_materials`, `svet_runtime::inspect::Host` `specimen` verbs (`list|load|set|reset|layout`), new workspace app crate `apps/flora`, `flythrough::toggles::SHOW_BELT` (`H` key), `svet_editor::ui::bottom::Tab::Specimens` & `View -> Creative belt`
 - **Budget readings:** `docs/nfr.md` §7 (`build_classes` median `1.06 s <= 1.5 s`, single-specimen regrow `12.4–17.5 ms <= 30 ms`), §3 (4-world bit-plane `Prefab` + `FarCopy` RAM `20.52 MB <= 30 MB` / `<= 40 MB` track cap), §2 (RTX 3080 `Floor` 1080p `outdoor` `far raster + hit` `2.276 ms <= 3.0 ms`, `gpu frame` `10.840 ms`, `svet-editor` `Tab::Specimens` closed/open `egui GPU` `0.040 ms < +0.3 ms`)
-- **Tip check:** pending
+- **Tip check:** exit 0 at `bc7c5a8d3` (`scripts/lane.sh tip`: `7/7` sole gate + `22/22` `ci-cheap.mjs`, `live/p5-tip.log`)
 - **Outstanding `human` phases:** none (Phase 4 done 2026-12-27; Phase 5 rework verified headlessly, ready for close review)
 
 ## Followups
