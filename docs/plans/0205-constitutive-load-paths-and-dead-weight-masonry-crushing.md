@@ -1,6 +1,6 @@
 # 0205: Constitutive load paths and dead-weight masonry crushing
 
-> **Status:** draft 2026-12-27
+> **Status:** approved 2026-12-27
 > **Created:** 2026-12-27
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0144 (proposed), ADR-0139 (proposed), ADR-0138 (proposed), ADR-0137 (proposed), ADR-0127, ADR-0065
@@ -33,11 +33,11 @@ flowchart LR
 
 ## Implementation phases
 
-### Phase 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`) and tributary pier-crush DAG
+### Phase 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium
 - **Owner skill:** dev
-- **What:** Replace scalar `Material::strength` and float `hardness` with integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, `.rig` grammar and calibrated `.materials` tables), delete `is_wood_name`, and add a localized directed tributary load-path DAG (`stress/load_graph.rs`) detecting compressive pier crushing, unbuttressed arch thrust and slender sliver failure.
+- **What:** Replace scalar `Material::strength` and float `hardness` with integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, `.rig` tables), delete `is_wood_name`, and build a localized tributary load-path and opposing-arch thrust solver (`stress/load_graph.rs`) catching pier/keystone-neck crushing, 4-hinge keystone/abutment bridge collapse and blast-edge sliver failure.
 - **Files touched:** `crates/svet-world/src/{lib,material,log}.rs`, `crates/svet-world/src/stress/{mod,load_graph,hinge}.rs`, `crates/svet-world/tests/cpu/{log,edits,stress,load_graph}.rs`, `crates/svet-assets/src/materials.rs`, `crates/svet-assets/tests/cpu/materials.rs`, `apps/{castle,flythrough,notre-dame,ruins,atoll}/assets/materials.txt`, `apps/flythrough/tests/cpu/anatomy.rs`, `scripts/check-surface.mjs`
-- **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`< 1,200` lines) exit `0`, and `is_wood_name` is gone from `crates/`; `.rig` parse/canonical round-trips and `LogFile` formats `4..=7` backward-decode tests (`< 1 s`) pin `hardness`, `compressive_strength` and `tensile_strength`; and in `crates/svet-world/tests/cpu/load_graph.rs` (`< 2 s`), (1) an intact 4-pier ashlar belfry (`density = 2450, sigma_c = 2600, sigma_t = 190`) conserves tributary dead weight across its 4 piers to the single unit (`sum(anchor_loads) == total_weight`) with `0` failures alongside untouched `apps/castle` and `apps/notre-dame` vaults/buttresses, (2) carving out 3 of the 4 piers redirects `> 90 %` of belfry `tributary_weight` onto the lone ashlar pier and emits a compressive pier-crush `ShearFailure` (`wood_prop == false`), whereas an identical lone wrought-iron pier (`sigma_c = 6500`) holds (`0` failures), and (3) a `24`-voxel horizontal oak cantilever (`density = 720, sigma_t = 1800`) holds while an identical limestone cantilever or an unbraced `24`-voxel-tall, `3 x 3`-voxel blast-edge stone sliver snaps cleanly (`0` standing needles).
+- **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`< 1,200` lines) exit `0`, and `is_wood_name` is gone from `crates/`; `.rig` parse/canonical round-trips and `LogFile` formats `4..=7` backward-decode tests (`< 1 s`) pin `hardness`, `compressive_strength` and `tensile_strength`; and in `crates/svet-world/tests/cpu/load_graph.rs` (`< 2 s`), (1) an intact 4-pier ashlar belfry (`density = 2450, sigma_c = 2600, sigma_t = 190`) conserves tributary dead weight across its 4 piers to the single unit (`sum(anchor_loads) == total_weight`) with `0` failures alongside untouched `apps/castle` and `apps/notre-dame` vaults/buttresses, (2) carving out 3 of the 4 piers redirects `> 90 %` of belfry `tributary_weight` onto the lone ashlar pier and emits a compressive pier-crush `ShearFailure` (`wood_prop == false`), whereas an identical lone wrought-iron pier (`sigma_c = 6500`) holds (`0` failures), (3) a `32 m` (`320`-voxel) shallow stone arch bridge (`rise = 64` voxels, slope `< 45 deg` across the central `160` voxels) stands with `0` failures when intact or when a `20`-voxel parapet hole is carved above the deck, yet thinning the crown keystone by `80 %` crushes the remaining keystone neck under concentrated horizontal thrust `|H| > sigma_c * area` and severing either the keystone or one bank's springer abutment drops counter-thrust to `0` and collapses both half-spans (`0` floating half-bridges), and (4) a `24`-voxel horizontal oak cantilever (`density = 720, sigma_t = 1800`) holds while an identical limestone cantilever or an unbraced `24`-voxel-tall, `3 x 3`-voxel blast-edge stone sliver snaps cleanly (`0` standing needles).
 
 ### Phase 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation
 - **Owner skill:** dev
@@ -51,11 +51,11 @@ flowchart LR
 - **Files touched:** `crates/svet-physics/src/{lib,buckle,fracture,world}.rs`, `crates/svet-physics/tests/{buckle,fracture}.rs`, `crates/svet-script-wasm/tests/cpu/equality.rs`, `crates/svet-dst/src/{world_steps/physics.rs,invariants.rs}`, `crates/svet-dst/tests/physics.rs`
 - **Done when:** `check-determinism.mjs` and `check-file-size.mjs` exit `0`; in `crates/svet-physics/tests/buckle.rs` (`< 3 s`), a severed `30 m` (`300`-voxel-tall, `24 x 24` ashlar+rubble-core) stone spire (`density = 2450, sigma_c = 2600, sigma_t = 190`) tipping from vertical buckles mid-fall before `45 deg` tilt into `>= 3` cascading drums and comminutes on ground/wall impact and bridging self-weight so **zero** resting `Debris` body exceeds `64` voxels along any axis, `0` intact leaning spire monoliths survive, and `100 %` of per-material voxels are conserved across `(surviving_debris + crushed_world + rubble_bursts)`, whereas a felled `30 m` oak/conifer tree (`density = 680, sigma_c = 1300, sigma_t = 1750`) topples to rest across a `6 m` trench as **one intact `BodyKind::Prop` log** (`0` buckles); and native vs Wasm `equality.rs` plus `8` seeded `svet-dst` scenarios pass with `0` `Desync` or voxel-loss errors.
 
-### Phase 4: Owner Linux window on castle spire buckling, pier crushing, timber logs and rubble talus
+### Phase 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus
 - **Owner skill:** human
-- **What:** Run `flythrough` on Linux across `--source outdoor --castle`, `--source outdoor --woods sizes` and `--source ruins` to judge tributary pier crushing, mid-air spire buckling, inelastic dead-weight impact comminution into multi-scale rubble talus, and intact timber log felling.
+- **What:** Run `flythrough` on Linux across `--source ruins`, `--source outdoor --castle` and `--source outdoor --woods sizes` to judge stone arch-bridge keystone vs parapet edits, tributary pier crushing, mid-air spire buckling, dead-weight rubble comminution, and intact timber log felling.
 - **Files touched:** `docs/plans/logs/0205.md`
-- **Done when:** Watching Session 4 Run 6's castle west-spire breach, 3-of-4 belfry pier undercuts, courtyard boulder drops (with [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md) micro-rubble active) and `30 m` forest tree felling on Linux, the owner confirms in `docs/plans/logs/0205.md`: (1) no thin unbraced stone slivers remain standing beside breaches, (2) overloaded single masonry piers crush under superstructure weight, (3) falling stone spires buckle mid-air and crush dead without bouncing into small boulders + `5/10 cm` rubble piles (`0` leaning `30 m` stone tubes), and (4) felled trees still topple whole as coherent logs.
+- **Done when:** Watching a wide stone arch bridge in `--source ruins`, Session 4 Run 6's castle west-spire breach, 3-of-4 belfry pier undercuts, courtyard boulder drops (with [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md) micro-rubble active) and `30 m` forest tree felling on Linux, the owner confirms in `docs/plans/logs/0205.md`: (1) carving a bridge parapet leaves the bridge intact while cutting/thinning the crown keystone or one abutment collapses the entire span, (2) no thin unbraced stone slivers remain standing beside breaches and overloaded single piers crush under superstructure weight, (3) falling stone spires buckle mid-air and crush dead without bouncing into small boulders + `5/10 cm` rubble piles (`0` leaning `30 m` stone tubes), and (4) felled trees still topple whole as coherent logs.
 
 ### Phase 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings
 - **Owner skill:** dev
@@ -129,10 +129,10 @@ pub struct LoadGraph {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`) and tributary pier-crush DAG | dev | not started |
+| 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | not started |
 | 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | not started |
 | 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | not started |
-| 4: Owner Linux window on castle spire buckling, pier crushing, timber logs and rubble talus | human | not started |
+| 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | not started |
 | 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
 
 ### Notes
