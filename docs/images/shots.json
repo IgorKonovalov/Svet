@@ -12,7 +12,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "Wide morning panorama over grown woods, conifer spires, valley mist and the 1 km far field (Hero banner)",
-      "note": "refreshed for v0.101.0 after Plans 0180 and 0188 (RTX 3080 Laptop, 2026-12-26); wide 2:1 vista over grown woods, whorled conifer spires, 3D froxel valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27); wide 2:1 vista over multi-habit woods, whorled conifer spires, 4-tier undergrowth, volumetric cumulus/cirrus, 3D froxel valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
     },
     "dig": {
       "kind": "loop",
@@ -28,7 +28,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Three successive spheres carved into a cave wall under the headlamp at fixed exposure, without white blowout (World and edits)",
-      "note": "refreshed for v0.101.0 (RTX 3080 Laptop, 2026-12-26): fixed --exposure 0.30, red carve ghost silhouette, three digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 (RTX 3080 Laptop, 2026-12-27): fixed --exposure 0.30, red carve ghost silhouette, three ragged digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
     },
     "hall": {
       "kind": "still",
@@ -56,7 +56,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "Grown woods and biomes in golden morning light with ground mist and the 1 km far field (Outdoors)",
-      "note": "refreshed for v0.101.0 after Plans 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): --woods biomes --spawn grove at 07:00 with whorled conifers and 3D froxel dawn mist, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): --woods biomes --spawn grove at 07:00 with multi-habit woods, 4-tier undergrowth, volumetric dawn clouds and 3D froxel mist, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
     },
     "hills-sunset": {
       "kind": "still",
@@ -70,7 +70,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "Low-sun late-afternoon light across sculpted rolling hills, golden valley mist and the 1 km far-field forest horizon (Outdoors)",
-      "note": "refreshed for v0.101.0 after Plans 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): low-sun far-field hills vista at 17:30 with 3D froxel valley mist and whorled conifers, --settle-far + frame 1999; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): low-sun far-field hills vista at 17:30 with volumetric sunset cumulus/cirrus, crepuscular shafts, 3D froxel valley mist and multi-habit woods, --settle-far + frame 1999; tolerance 0.04 cell share at C 8, L 4"
     },
     "spider-walk": {
       "kind": "loop",
@@ -86,7 +86,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Voxel spider crawling smoothly in 3/4 side-front profile over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
-      "note": "refreshed for v0.101.0 after Plans 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
     },
     "walker-walk": {
       "kind": "loop",
@@ -114,7 +114,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
-      "note": "refreshed for v0.101.0 after Plans 0173, 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0194, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): still at frame 1999 past light queue empty with partly-cloudy noon sky and refreshed cypresses; tolerance 0.04 cell share at C 8, L 4"
     },
     "castle-skyline": {
       "kind": "still",
@@ -128,7 +128,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "refreshed for v0.101.0 after Plans 0173, 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): seed 1 at 18:30 with twilight stars, rising moon, Purkinje dusk tint, 3D froxel mist and 1 km castle far-field hills; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): seed 1 at 18:30 with dusk clouds, twilight stars, rising moon, Purkinje dusk tint, 3D froxel mist and 1 km castle far-field hills; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",
@@ -170,7 +170,7 @@
       "tolerance": 0.01,
       "cap_bytes": 300000,
       "shows": "Outdoor castle church nave at sunset: golden volumetric sun shaft streaming through the west portal below the glowing stained-glass rose window (Lighting)",
-      "note": "refreshed for v0.101.0 after Plans 0173 and 0180 (RTX 3080 Laptop, 2026-12-26): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) with 3D temporal froxel stained-glass and west-portal shafts; tolerance 0.01 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plan 0187 (RTX 3080 Laptop, 2026-12-27): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) with 3D temporal froxel stained-glass and west-portal shafts; tolerance 0.01 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
@@ -198,7 +198,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
-      "note": "refreshed for v0.101.0 after Plans 0166, 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): rippled/reflective turquoise-rim LIQUID lake, gnarled canyon pinyons and 3D froxel valley haze (--settle-far --frames 1200); tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): rippled/reflective turquoise-rim LIQUID lake reflecting volumetric cumulus/cirrus, gnarled canyon pinyons, shoreline boulders/driftwood and 3D froxel valley haze (--settle-far --frames 1200); tolerance 0.05 cell share at C 8, L 4"
     },
     "ruins-canyon": {
       "kind": "still",
@@ -212,7 +212,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
-      "note": "refreshed for v0.101.0 after Plans 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): gnarled canyon pinyon pines, twisted junipers, desert scrub and 3D froxel canyon mist at frame 4799; tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): gnarled canyon pinyon pines, twisted junipers, boulders, desert scrub, volumetric clouds and 3D froxel canyon mist at frame 4799; tolerance 0.05 cell share at C 8, L 4"
     },
     "ruins-night": {
       "kind": "still",
@@ -240,7 +240,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The 1.5 km alpine mountain range's U-shaped glacial valley, subalpine conifer timberline, couloir snow pockets and deep lake reflections (Outdoors)",
-      "note": "added for v0.101.0 after Plans 0166, 0180 and 0188 (RTX 3080 Laptop, 2026-12-26): --source mountains --shot lake --time 09:30 with 1.5 km alpine granite relief, whorled subalpine conifer timberline, couloir snow pockets and deep LIQUID glacial lake reflections; tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): --source mountains --shot lake --time 09:30 with 1.5 km alpine granite relief, windswept subalpine conifer timberline, alpine cushions/scree, couloir snow pockets and deep LIQUID glacial lake cloud reflections; tolerance 0.05 cell share at C 8, L 4"
     },
     "notre-dame": {
       "kind": "still",
@@ -254,7 +254,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "Notre-Dame de Paris at 5 cm voxel scale: unequal 69 m West Towers, 12.9 m West Rose bar tracery, two-tier 15 m flying buttresses, Parvis and Petit Bras Seine (Cathedrals)",
-      "note": "added for v0.101.0 after Plans 0177 and 0180 (RTX 3080 Laptop, 2026-12-26): 5 cm pull-evaluated Gothic limestone West Front, 69 m bell-louvered towers, 12.9 m West and South Roses, two-tier 15 m flying buttresses, Parvis and Petit Bras Seine (--eye -740,-1060,200,45,14 at 16:45); tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0178, 0187 and 0204 (RTX 3080 Laptop, 2026-12-27): 5 cm pull-evaluated Gothic limestone West Front, 69 m bell-louvered towers, metallic lead roof, 96 m 1859 fleche, 12.9 m West and South Roses, two-tier 15 m flying buttresses, Parvis and Petit Bras Seine (--eye -740,-1060,200,45,14 at 16:45); tolerance 0.04 cell share at C 8, L 4"
     },
     "take-ruins-canyon": {
       "kind": "take",

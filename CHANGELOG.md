@@ -5,6 +5,148 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.102.0] - 2026-12-27
+
+Everything merged since 0.101.0, one entry for the release: volumetric 3D fly-through clouds,
+cirrus, `cloud_sky` and the `512^2` Beer Shadow Map (Plan 0187), Weather 1 `0.2 m` `FallMap`,
+multi-rate drying, puddles, slope snow, splashes, `LIQUID` rings and humidity haze (Plan 0036),
+the `apps/atoll` tropical lagoon and `1 km` pelagic ocean (Plan 0183), fixed-point `C_b`
+Archimedes buoyancy, character wading/swimming and toroidal GPU shallow-water waves (Plan 0184),
+Notre-Dame *"La Foret"* oak roof trusses, `metallic` lead roof and `96 m` *fleche* (Plan 0178),
+interior wood-ring and rubble-core anatomy with ragged boundary carving (Plan 0194), off-grid
+`Op::CarveBody`, WIT `raycast-body`, seeded impact fracture and `.vxp` prop paging (Plan 0195),
+`45 deg` corbel-cone cantilever shear, single-body tree-felling hinges and cascading world
+impact crushing (Plan 0197), the unified 9-slot pixel-card creative belt, `Cursor::Free` Asset
+Palette and left-docked `Tab` settings drawer (Plan 0198), shared `apps/flora` tree habits,
+multi-leader broadleaf scaffolds, dorsal roots and the `Tab::Specimens` live inspector (Plan
+0199), 4-tier `10 cm` undergrowth, `StoneField` boulders, shoreline driftwood and the
+`FungalGrove` giant-mushroom biome (Plan 0200), bounded `O(1)` streaming sync, 32-shard
+distance-evicting `ImagePool` and `64`-slot active-ring `BakeQueue` scaling (Plan 0204), and the
+`docs/images/` gallery refresh.
+
+- **Added (`svet-render`, ADR-0030, ADR-0031, ADR-0135, Plans 0036, 0184, 0187):** Clouds 1
+  (`Clouds`, `CloudQuality::{Off, Low, Medium, High}`, `Frame::set_clouds`,
+  `RenderSettings::clouds: CloudQuality`) with lazy `@group(1)` seeded `128^3`+`32^3` 3D
+  Perlin-Worley/Worley noise volumes, quarter-res `2x2` temporally reconstructed depth-clipped
+  3D fly-through cumulus (`1.5-9 km`) and upper cirrus (`9-11 km`), a `192x64` `cloud_sky`
+  hemisphere LUT feeding `E_sky` ambient light and `liquid.wgsl` water reflections, and a
+  `512^2` `Rgba16Float` Beer Shadow Map casting altitude-aware sun shadows and `sky_aerial`
+  crepuscular shafts; Weather 1 (`Weather`, `WeatherState`, `SurfaceMoisture`, `WeatherCycle`,
+  `WeatherEvent`, `WeatherQuality::{Off, Low, Medium, High}`, `Frame::set_weather`,
+  `RenderSettings::weather: WeatherQuality`) with clock-free tick-stepped multi-rate surface
+  drying (`leaf_water`, `wetness`, `puddles`, rain-accelerated `snow_cover` melt, rain
+  `aerosol_washout`), a lazy `0.2 m` `2 x 1024^2` `Rg32Float` dirty-tile `FallMap`
+  (`fall_map.wgsl` slanted trace + `17x17` morphological close), closed-basin Sky-Fresnel
+  puddles, `27`-count slope snow cover, Koschmieder humidity haze across `froxel_scatter` and
+  `sky_aerial`, and zero-buffer post-FSR 2 `precip.wgsl` rain streaks, fluttering snow, ground
+  splash jets and shoreline-checked `LIQUID` ripple rings; and lazy `512x512` (`0.15 m` texel,
+  `6.00 MiB`, `+0 B` on dry worlds) toroidal GPU 2D shallow-water waves (`WaveImpulse`,
+  `WATER_WAVE_RES`, `WATER_WAVE_TEXEL_M`, `MAX_WATER_IMPULSES`, `Frame::push_wave_impulses`,
+  `water_wave.wgsl`) with `c = sqrt(g * H)` depth shoaling, solid-shoreline Neumann reflections
+  and `hit.wgsl`/`liquid.wgsl` normal perturbation.
+- **Added (`svet-physics`, `svet-sim`, `svet-world`, `svet-net`, `svet-script-wasm`,
+  `svet-assets`, ADR-0135, ADR-0137, ADR-0139, Plans 0184, 0194, 0195, 0197):** fixed-point
+  sub-octant Archimedes buoyancy at submerged centroid `C_b` (`(C_b - C_m) x F_b` torque),
+  anisotropic Morison drag, deterministic 32-slot radial wave-packet body coupling, hydrostatic
+  sleep and non-authoritative `WaterImpulse` (`BodyWorld::drain_water_impulses`,
+  `DEFAULT_LIQUID_DENSITY`, `+0` wire bytes) in `svet-physics`, paired with character wading
+  drag, submerged swimming lift and surface-crossing flags (`CharacterState::{in_liquid,
+  liquid_depth, liquid_surface_z}`, `MoveResult::{liquid_depth, entered_liquid, exited_liquid}`)
+  in `svet-sim`; off-grid rigid-body carving via wire kind `13` `Op::CarveBody`
+  (`OpResult::CarveBody`, `CarveBodyResult`, `Dynamics::carve_body`, `EditError::UnknownBody`)
+  with 6-connected component splitting, `BodyHit` / `BodyWorld::raycast` /
+  `svet_net::Host::{raycast_body, raycast_body_with_steps}` (`logic.wit` `raycast-body`),
+  seeded staggered-plane impact fracture (`Material::strength`), non-authoritative
+  `RubbleBurst` and `ContactEvent` sinks (`BodyWorld::{drain_rubble_bursts,
+  drain_contact_events}`, `+0` wire bytes), and `.vxp` `SpillIo` sidecar prop paging
+  (`PagedProps`, `BodyWorld::{page_out_chunk, page_in_chunk}`) on `Tier::Full` transitions;
+  edit-triggered `45 deg`-corbel-cone integer cantilever-shear and partial-brick voxel-hinge
+  felling `svet_world::{StressSettings, ShearFailure, find_overstressed,
+  find_overstressed_with_stats}` (`svet_net::Host::{overstressed, overstressed_with_steps}`,
+  `logic.wit` `overstressed`) with `< 64`-voxel fringe sweeps and momentum-conserving
+  `RigidBody`-into-world impact crushing in `Dynamics::body_step` (`BodyStepResult::{crushed,
+  touched, aabb}` feeding `OpResult::edit_result()`); and concentric `WoodDetail` (`sapwood`,
+  `heartwood`, `heart_q8`, `open_ends`, `open_tip_ends`) bark/sapwood/heartwood rings,
+  deterministic boundary teeth `EditOp::with_ragged` (wire kind `12`), and name-resolved
+  `debris "<row name>"` (`MaterialFile::{debris_name, append_missing}`) in `svet-assets`.
+- **Added (`svet-world`, `svet-app`, `svet-render`, `svet-runtime`, ADR-0140, ADR-0141, Plans
+  0198, 0199, 0200):** generic multi-leader broadleaf scaffolds (`grow::scaffold::{grow_scaffold,
+  uproot_skeleton, ScaffoldSettings}`), horizontal foliage shelves (`PlateClusters`,
+  `Tips::Plates`), buttress-aligned dorsal-ridged surface roots (`plant::{DrapeProfile,
+  fill_columns_filtered}`, `Item::with_fill_materials`), `FarCopy` level-3 crown retention, and
+  public fixed-point `svet_world::shape` volume builders (`StoneSpec`, `stone_boulder`,
+  `VesselSpec`, `VesselRing`, `vessel`, `FrondSpec`, `frond`); `svet_app::Input::{cursor_pos,
+  set_cursor_pos}`; 4-bit pixel card borders (`BORDER_TOP`, `BORDER_RIGHT`, `BORDER_BOTTOM`,
+  `BORDER_LEFT`, `BORDER_ALL`), semantic foreground and fill palettes (`HudColor::{Amber, Cyan,
+  Green, Slate}`, `HudFill`, `HudFrame`, `HudPaint`), `64`-tile `1 MiB` icon atlas
+  (`MAX_TILES = 64`, `ATLAS_BYTES`, `CELL_BYTES`), and pixel-smooth `DragSprite`
+  (`HudOverlay::set_drag_sprite`) in `svet-render::hud`; plus game-agnostic `belt` (`assign`,
+  `select`, `pick`) and `specimen` (`list`, `load`, `set`, `reset`, `layout`) inspect verbs on
+  `svet_runtime::inspect::Host`.
+- **Breaking (`svet-world`, `svet-render`, `svet-sim`, `svet-net`, `svet-script-wasm`,
+  ADR-0030, ADR-0031, ADR-0135, ADR-0137, ADR-0139, ADR-0140, ADR-0141, ADR-0143, Plans 0036,
+  0184, 0187, 0194, 0195, 0197, 0198, 0199, 0204):** `Op` and `OpResult` add `CarveBody` (wire
+  kind `13`; `EditOp::with_ragged` adds wire kind `12`, `EditError` adds `UnknownBody`),
+  `BodyStepResult` adds `crushed`, `touched` and `aabb`, `WoodDetail` adds `sapwood`,
+  `heartwood`, `heart_q8`, `open_ends` and `open_tip_ends`, `Tips` adds `Plates(PlateClusters)`,
+  `Drape` adds `profile: DrapeProfile`, and `SupportSettings::DEFAULT.max_region` widens
+  `4,096 -> 8,192` (`MAX_DETACH_AXIS` `128 -> 1,024`, `MAX_DETACH_VOXELS`
+  `65,536 -> 1,048,576`). `MoveResult` adds `liquid_depth`, `entered_liquid` and
+  `exited_liquid` (characters enter `MaterialFlags::LIQUID` rather than walking on liquid top
+  faces), and `logic.wit` `host` adds `raycast-body` and `overstressed` imports (defaulted on
+  `svet_net::Host`). `RenderSettings` adds `clouds: CloudQuality` and `weather: WeatherQuality`
+  (`65` `RenderSettings::FIELDS` rows), `FRAME_PASSES` widens from `[&str; 29]` to `[&str; 36]`
+  (adding `"cloud sky"`, `"cloud bsm"`, `"fall map"`, `"water wave"`, `"cloud march"`, `"cloud
+  reconstruct"`, `"precip"`), `SAMPLED_TEXTURES_NEEDED` increases from `21` to `24`,
+  `bake::ChunkFaces` flattens `bricks` and `glass` into contiguous `brick_offsets`,
+  `brick_slots`, `face_words` and `glass` boxed slices (`ChunkFaces::{from_bricks, bricks}`),
+  `hud::MAX_TILES` widens `32 -> 64` (shifting `TILE_POS_SHIFT` `23 -> 24`), and
+  `HudColor::Yellow` renames to `HudColor::Amber` (retaining a `HudColor::Yellow` `const`
+  compatibility alias).
+- **Changed (`svet-world`, `svet-render`, `svet-physics`, ADR-0143, Plans 0184, 0195, 0197,
+  0204):** `GpuWorld::sync` replaces `O(W^3)` window-slab sorts and full `pending` heap
+  rebuilds with `O(1)` squared-distance `RingPending` buckets, immediate out-of-window pruning,
+  strict `sync_budget_time` cutoffs, 3-level `u64` bitset `PoolAlloc`, and worker-precomputed
+  `SlotImage::has_liquid`; `Streamer` and `ImageHook` add atomic `SharedFocus` stale worker job
+  cancellation, `O(1)` `ViewEpoch` `turn_view`, `MAX_INCREMENTAL_STEP = 8` incremental focus
+  steps, a 32-shard distance-evicting `64 MiB` `ImagePool` (`ImageHook::set_focus`),
+  time/byte-budgeted `FarOrder` clipmap scrolling, and continuous `SkyKey` sun-scrub smoothing;
+  `svet-render::bake` unlocks preemptible `64`-slot `job_id`-keyed `JobLoop` scheduling,
+  `O(log F)` `FreeTree` `bake::Store` allocation with a `128 MiB` CPU `words` cap, 256-shard COW
+  `Arc<Books>`, and an `r_bake = 20` active-ring `BakeQueue` holding `5 cm` `r_full = 32`
+  `notre-dame` CPU `World + BakeQueue` RSS at `1.39 GB <= 4.0 GB`; `WaterWave` culls bathymetry
+  uploads incrementally via `GpuWorld::chunk_xy_uploads_since`; and `svet-physics` switches body
+  carving to `SparseBricks`, caches OBB world AABBs, and raises sparse single-body axes to `720`
+  voxels for whole-tree and spire toppling.
+- **Added & changed (`apps/atoll`, `apps/flora`, `apps/notre-dame`, `apps/flythrough`,
+  `apps/editor`, `apps/castle`, `apps/ruins`, `apps/terrain`, scripts, docs, ADR-0029,
+  ADR-0091, ADR-0132, ADR-0140, ADR-0141, Plans 0036, 0178, 0183, 0184, 0187, 0194, 0195, 0197,
+  0198, 0199, 0200, 0204):** new `apps/atoll` demo world crate (`--source beach`, `--shot
+  shore|lagoon|reef|overlook`) streaming a `1 km` pelagic ocean, turquoise-to-cobalt 4-corner
+  `water_tint`, 3D Seychelles karst sea-stacks, submerged coral arches, `18-28 m` leaning
+  coconut palms with dry skirts and analytical `L1..L3` `FarCopy` mips, multi-plate table
+  corals, and hydrostatic shoreline digging; new `apps/flora` recipe crate (`--source
+  specimens`, `--shot trees|conifers|palms|undergrowth|rocks|fungi|stage`) with 7 ecological
+  `Habit` transforms (`Natural`, `Sapling`, `Ancient`, `Windswept`, `DeadSnag`, `StormBroken`,
+  `Uprooted` windthrow), 4-tier `10 cm` undergrowth (bushes, ferns, tussocks, cushions),
+  `StoneField` boulders/scree, bleached shoreline driftwood, woodland fungi, and `outdoor`'s
+  sixth `Regions` biome (`FungalGrove`: `25-45 m` crooked buttressed giant mushrooms with earthy
+  umber/ochre/olive-slate caps and night-emissive underside gills), refreshing flora across
+  `outdoor`, `mountains`, `ruins` and `beach`; Notre-Dame Slice 2 (`apps/notre-dame`, `--shot
+  forest|fleche`, `RESIDENCY_FULL = (32, 34)`) adding walkable 13th-century *"La Foret"* oak
+  roof trusses and catwalk, `55 deg` batten-seamed `metallic` lead roof and dormer lucarnes, and
+  Viollet-le-Duc's `96 m` 1859 *fleche*; dressed-ashlar over mortar-rubble masonry cores and
+  joists in `castle` and `ruins`; unified world-vs-prop digging, whole-tree/spire hinge felling,
+  cascading roof-crush demolition and chunked `<= 4,096`-cell `Op::Remove` fallbacks in
+  `flythrough-logic`; floating crate/plank and sinking boulder drops, `--clouds` (partly-cloudy
+  `0.45` outdoor default), `--weather` and `--glide` up to `2,000` voxels/s; the 9-slot
+  pixel-card creative belt (`H` toggle), `Cursor::Free` Unified Asset Palette (`B` / `` ` ``)
+  with drag-and-drop, `MMB` eyedropper and left-docked `56`-col `Tab` Settings Drawer in
+  `flythrough`, paired with the persistent 9-slot `egui` thumbnail belt, inline `Sun:` time bar
+  and protocol-driven `Tab::Specimens` live inspector (`<= 30 ms` CPU regrow) in `svet-editor`;
+  `SVET_SHOOT_MEMORY` in `scripts/shoot-images.mjs`; and the refreshed 18-shot `docs/images/`
+  gallery.
+
 ## [0.101.0] - 2026-12-26
 
 Everything merged since 0.100.0, one entry for the release: temporal 3D froxel volumetrics,

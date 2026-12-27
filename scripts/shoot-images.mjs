@@ -62,7 +62,7 @@ export const CELL_LEVEL = 4;
 export const HOLD_S = 600;
 /** One render's timeout (seconds). */
 export const TIMEOUT_S = 300;
-const MEMORY = "6G";
+export const MEMORY = process.env.SVET_SHOOT_MEMORY || "6G";
 /** Where `--candidates` writes, and its sheets' shape. */
 export const CANDIDATES = `${SHOTS}/candidates`;
 export const TILE_W = 640;
