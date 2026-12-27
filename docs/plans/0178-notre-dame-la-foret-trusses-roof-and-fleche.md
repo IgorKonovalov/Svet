@@ -91,7 +91,7 @@ pub struct TrussFrame {
 |---|---|---|
 | 1: Walkable *"La Forêt"* 13th-century oak trusses and inspection catwalk | dev | done (same-crate vault extrados cap removal & `SHOT_NAMES`/`determinism` updates; see Notes) |
 | 2: Batten-seamed `metallic` lead roof, ridge cresting and shaft-lit lucarnes | dev | done (shared-Frame `gpu_notre_dame` `7.56 s < 9 s` lavapipe; see Notes) |
-| 3: Viollet-le-Duc's 1859 `96 m` crossing *flèche* and far-field spire silhouette | dev | not started |
+| 3: Viollet-le-Duc's 1859 `96 m` crossing *flèche* and far-field spire silhouette | dev | done (`carpentry.rs` `0` mip islands L1..3, `gpu_notre_dame` `8.72 s < 9 s` lavapipe; see Notes) |
 | 4: Determinism update and `Floor`/`Rich` metallic roof and attic readings | dev | not started |
 | 5: Owner window inside *"La Forêt"* and around the `96 m` *flèche* | human | not started |
 
@@ -99,6 +99,7 @@ pub struct TrussFrame {
 
 - **Phase 1 same-crate deviations:** Removed Slice 1's flat `.max(668)` extrados weather-cap in `apps/notre-dame/src/vaults.rs` (plan "What this removes"), wired `carpentry_at` + attic `ZBandMask` in `apps/notre-dame/src/bays.rs`, registered `mod carpentry;` in `apps/notre-dame/tests/cpu.rs`, updated `apps/notre-dame/tests/cpu/masonry.rs` (`SHOT_NAMES.len() >= 7`), and updated interim `apps/notre-dame/tests/cpu/determinism.rs` hashes so Phase 1 passes `lane.sh phase` cleanly ahead of Phase 4's final pin.
 - **Phase 2 same-crate deviations:** Exported `roof` + `lead_*` `Rows` in `apps/notre-dame/src/lib.rs`, wired `roof_at` + roof `ZBandMask` in `apps/notre-dame/src/bays.rs`, updated interim `determinism.rs` pins, and reused one `software_device` + `Frame` in `apps/flythrough/tests/gpu_notre_dame.rs` so `parvis`, `nave` and `forest` complete together in `7.563 s < 9 s` on lavapipe.
+- **Phase 3 same-crate deviations:** Added `nd-gilt` in `apps/notre-dame/assets/materials.txt`, `FLECHE_TOP_Z = 1920` / `CATHEDRAL_MAX[2] = 1940` in `apps/notre-dame/src/plan.rs`, `TOP_SPAN = 1920` in `apps/notre-dame/src/lib.rs`, and widened `ZBandMask` to `[u64; 4]` (`z = 0..2,048`) + wired `fleche_at` in `apps/notre-dame/src/bays.rs`.
 
 ### Close triggers
 

@@ -1,13 +1,14 @@
 //! Headless GPU verification of `--source notre-dame` (`0.05 m` voxels, `Plan 0177 Phase 3`,
-//! `Plan 0178 Phase 2`): renders `parvis`, `nave` and `--shot forest` on a single shared
-//! software/test device + `Frame` so lavapipe completes well inside `< 9 s`.
+//! `Plan 0178 Phases 2 and 3`): renders `parvis`, `nave`, `--shot forest` and `96 m` *fleche*
+//! silhouette views (`parvis` near + `quai` `~260 m` clip level 3) on one shared software/test
+//! device + `Frame` so lavapipe completes inside `< 9 s`.
 
 use flythrough::test_support as support;
 use support::{software_device, sync_now};
 use svet_render::exposure::{AutoExposure, Exposure};
 use svet_render::test_support::FrameSetters;
 use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
-use svet_world::{ChunkExtent, VoxelCoord, World};
+use svet_world::{ChunkExtent, VoxelCoord, World, lod::MipRule};
 
 /// Compact `160 x 90` render target so lavapipe renders all cathedral viewpoints `< 9 s`.
 const OUT_W: u32 = 160;
@@ -17,12 +18,144 @@ const OUT_H: u32 = 90;
 /// Parvis threshold, West Front portals, Gallery of Kings, `12.9 m` West Rose, first two
 /// vaulted Nave double-bays, double aisles, tribunes, open Clerestory bar tracery and `33 m`
 /// (`z = 660`) sexpartite limestone rib vaults.
-const EXTENT: ([i32; 3], [i32; 3]) = ([-1, -5, -1], [10, 5, 11]);
+const EXTENT: ([i32; 3], [i32; 3]) = ([-1, -4, -1], [10, 4, 11]);
 
 /// Compact `192`-chunk Nave attic slice (`[4, -3, 10] .. [12, 3, 14]`, `x in [256, 768)`,
 /// `y in [-192, 192)`, `z in [640, 896)`) enclosing `--shot forest`, *"La Foret"* oak trusses,
 /// walkable catwalk, `55 deg` metallic lead roof, ridge cresting and South/North dormer lucarnes.
-const ATTIC_EXTENT: ([i32; 3], [i32; 3]) = ([5, -3, 10], [12, 3, 14]);
+const ATTIC_EXTENT: ([i32; 3], [i32; 3]) = ([5, -3, 10], [11, 3, 14]);
+
+/// Compact `102`-chunk near *fleche* slice (`[21, -1, 14] .. [24, 1, 31]`, `x in [1344, 1536)`,
+/// `y in [-64, 64)`, `z in [896, 1984)`) enclosing Viollet-le-Duc's `96 m` crossing spire.
+const FLECHE_NEAR_EXTENT: ([i32; 3], [i32; 3]) = ([21, -1, 14], [24, 1, 31]);
+
+fn read_spire_hits(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &Frame,
+    want_level: u16,
+) -> (usize, usize) {
+    let pos =
+        svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(frame));
+    let info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+    let mut spire_hits = 0usize;
+    let mut upper_needle_hits = 0usize;
+    for (p, r) in pos.iter().zip(&info) {
+        let found = (r[3] & 1) != 0;
+        let level = (r[3] >> 7) & 3;
+        let on_crossing_spire =
+            (p[0] - 1416.0).abs() < 120.0 && p[1].abs() < 120.0 && p[2] > 920.0 && p[2] <= 1940.0;
+        if found && level == want_level && on_crossing_spire {
+            spire_hits += 1;
+            if p[2] > 1400.0 {
+                upper_needle_hits += 1;
+            }
+        }
+    }
+    (spire_hits, upper_needle_hits)
+}
+
+fn verify_fleche_silhouette_from_quai_l3_and_parvis_near(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    s: &svet_render::RenderSettings,
+    source: &notre_dame::NotreDameSource,
+) {
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let table = notre_dame::materials();
+
+    // 1. `parvis` (`near`, level 0): South Parvis vantage (`~97 m` < `r_full = 32`) framing
+    // the full `96 m` crossing *fleche* in exact `5 cm` near voxels.
+    let near_world = World::generate(
+        ChunkExtent::new(FLECHE_NEAR_EXTENT.0, FLECHE_NEAR_EXTENT.1),
+        source,
+        &table,
+    )
+    .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+    let near_pool = flythrough::level_pool_units(&near_world) * svet_render::internals::UNIT_BYTES;
+    let near_cfg = GpuWorldConfig {
+        budget_bytes: s.build.mirror_budget_bytes.max(near_pool),
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(near_world.extent()))
+    };
+    let mut near_gpu = GpuWorld::with_config(device, queue, near_cfg);
+    near_gpu.set_focus(VoxelCoord([1416, 0, 1200]));
+    sync_world(&mut near_gpu, &near_world, "fleche-near");
+
+    // Spire silhouette checks read only Pass 0 `hit_positions` + `hit_records` (near march and
+    // far raster); skip sky and FSR2 post-passes on these hit-buffer frames.
+    frame.set_sky(None);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Off);
+    frame.set_far_field(false, [f32::MAX; 4]);
+    frame.reset_history();
+    let parvis_spire_cam =
+        flythrough::camera_looking_at(center([-400, -680, 124]), center([1416, 0, 1380]));
+    frame.render_once(&near_gpu, &parvis_spire_cam, &LightSettings::default());
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let (parvis_hits, parvis_upper) = read_spire_hits(device, queue, frame, 0);
+    assert!(
+        parvis_hits >= 8 && parvis_upper >= 3,
+        "parvis near view missed 96 m fleche silhouette (hits={parvis_hits}, upper_needle={parvis_upper})"
+    );
+    drop(near_gpu);
+    drop(near_world);
+
+    // 2. `quai` (`~260 m`, clip level 3): distant Quai de Montebello sightline along the open
+    // Petit Bras corridor (`[-3400, -1820, 120]`, `5,148` voxels = `257.4 m` from the crossing)
+    // hitting the analytical level-3 coarse *fleche* silhouette (`[2, -1, 1]..[4, 1, 5]`, `16` L3
+    // chunks around the crossing roof & spire inside a tight `clip_window = 2` ring).
+    let far_world = World::new(&table).with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+    far_world.generate_clip(
+        3,
+        ChunkExtent::new([2, -1, 1], [3, 1, 4]),
+        MipRule::AnySolid,
+        source,
+        4,
+    );
+    let far_cfg = GpuWorldConfig {
+        budget_bytes: 16 * 1024 * 1024,
+        clip_window: 2,
+        clip_records: 256,
+        clip_quads: 256 << 10,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1])))
+    };
+    let switch = [100.0, 200.0, 400.0, 1.0e9];
+    let mut far_gpu = GpuWorld::with_config(device, queue, far_cfg);
+    far_gpu.set_focus(VoxelCoord([1416, 0, 1400]));
+    far_gpu.set_far(3, switch);
+    let mut far_synced = false;
+    for _ in 0..64 {
+        let near_done = sync_now(&mut far_gpu, &far_world)
+            .expect("fleche far mirror fits")
+            .pending_chunks
+            == 0;
+        let clip_done = svet_render::debug::far_stats(&far_gpu).is_none_or(|st| st.pending == 0);
+        if near_done && clip_done {
+            far_synced = true;
+            break;
+        }
+    }
+    assert!(far_synced, "fleche L3 far-field sync did not converge");
+
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(frame, 0.0, 0.0);
+    frame.reset_history();
+    // Telephoto 14 deg vfov at 80 x 45 internal (0.31 deg/px, still ~2.4x coarser than 1080p)
+    // so the 1.6 m upper needle at ~257 m spans > 1 internal raster pixel instead of slipping
+    // between adjacent pixel column centers.
+    let mut quai_far_cam =
+        flythrough::camera_looking_at(center([-3400, -1820, 120]), center([1416, 0, 1450]));
+    quai_far_cam.vfov = 14f32.to_radians();
+    frame.render_once(&far_gpu, &quai_far_cam, &LightSettings::default());
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let (quai_hits, quai_upper) = read_spire_hits(device, queue, frame, 3);
+    assert!(
+        quai_hits >= 5 && quai_upper >= 2,
+        "quai ~260 m L3 view missed 96 m fleche silhouette (hits={quai_hits}, upper_needle={quai_upper}, drawn={:?})",
+        frame.far_raster_reading()
+    );
+}
 
 fn mean_luma(rgba: &[u8]) -> f32 {
     let px = (rgba.len() / 4).max(1) as f32;
@@ -272,4 +405,8 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     drop(gpu);
     drop(world);
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
+
+    // 4. Verify nonzero `96 m` crossing *fleche* silhouette hits from `parvis` (`near`, L0)
+    // and `quai` (`~260 m`, clip level 3).
+    verify_fleche_silhouette_from_quai_l3_and_parvis_near(&device, &queue, &mut frame, &s, &source);
 }

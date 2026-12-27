@@ -83,3 +83,9 @@ material nd-lead-crest
   albedo 0.50 0.52 0.54
   roughness 0.48
   metallic 0.88
+
+# Gilded copper finial cross, crown ornaments and 96 m fleche rooster (coq dore).
+material nd-gilt
+  albedo 0.88 0.72 0.28
+  roughness 0.26
+  metallic 0.96

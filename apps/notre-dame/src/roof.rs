@@ -325,8 +325,9 @@ pub fn roof_at(
         return Some(m);
     }
 
-    // 4. Ornate pierced lead ridge cresting (*faitage*) along Nave/Choir and Transept ridges.
-    if z >= ROOF_RIDGE_Z {
+    // 4. Ornate pierced lead ridge cresting (*faitage*) along Nave/Choir and Transept ridges,
+    // stopping cleanly at the octagonal crossing *fleche* pedestal (`|x - 1416| <= 54, |y| <= 54`).
+    if z >= ROOF_RIDGE_Z && !(ux <= 54 && ay <= 54) {
         if (ATTIC_X_START..CHOIR_END_X + 2).contains(&x)
             && let Some(m) = ridge_cresting_at(x, v, z, pad, rows)
         {

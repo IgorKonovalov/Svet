@@ -17,6 +17,7 @@ pub mod buttresses;
 pub mod carpentry;
 pub mod chapels;
 pub mod facade;
+pub mod fleche;
 pub mod island;
 pub mod piers;
 pub mod plan;
@@ -48,15 +49,15 @@ use svet_world::{
 /// integer constant (`VOXELS_PER_METER = 20`) inside `notre-dame`.
 pub const VOXELS_PER_METER: i32 = 20;
 
-/// Vertical relief span in `5 cm` voxels across the cathedral and urban basin (`70 m` = `1,400`
-/// voxels), driving key-light far-field view sweeps.
-pub const TOP_SPAN: i32 = 1400;
+/// Vertical relief span in `5 cm` voxels across the cathedral and `96 m` crossing *fleche*
+/// (`96.0 m` = `1,920` voxels), driving key-light far-field view sweeps.
+pub const TOP_SPAN: i32 = 1920;
 
 /// Built-in `.rig` material definitions for Notre-Dame and Ile de la Cite.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
 /// Canonical row names in [`MATERIALS`] order.
-pub const ROW_NAMES: [&str; 14] = [
+pub const ROW_NAMES: [&str; 15] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -71,6 +72,7 @@ pub const ROW_NAMES: [&str; 14] = [
     "nd-lead-plate",
     "nd-lead-batten",
     "nd-lead-crest",
+    "nd-gilt",
 ];
 
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
@@ -100,6 +102,7 @@ pub struct Rows {
     pub lead_plate: MaterialId,
     pub lead_batten: MaterialId,
     pub lead_crest: MaterialId,
+    pub gilt: MaterialId,
 }
 
 impl Rows {
@@ -126,6 +129,7 @@ impl Rows {
             lead_plate: find("nd-lead-plate")?,
             lead_batten: find("nd-lead-batten")?,
             lead_crest: find("nd-lead-crest")?,
+            gilt: find("nd-gilt")?,
         })
     }
 }

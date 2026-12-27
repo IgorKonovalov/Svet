@@ -1,7 +1,10 @@
-//! Phase 1 and 2 verification of *"La Foret"* 13th-century oak trusses, vault extrados
-//! clearance, `60 m` `0.05 m` `CharacterController` catwalk walkability, and batten-seamed
-//! `metallic` weathered-lead roof enclosure with ridge cresting and dormer lucarnes
-//! (`Plan 0178 Phases 1 and 2`).
+//! Phase 1, 2 and 3 verification of *"La Foret"* 13th-century oak trusses, vault extrados
+//! clearance, `60 m` `0.05 m` `CharacterController` catwalk walkability, batten-seamed
+//! `metallic` weathered-lead roof enclosure with ridge cresting and dormer lucarnes, and
+//! Viollet-le-Duc's `96 m` (`z = 1,920`) 1859 crossing *fleche* with unbroken `coarse_chunk`
+//! preservation across clip levels `1..3` (`Plan 0178 Phases 1-3`).
+
+use std::collections::VecDeque;
 
 use notre_dame::{
     NotreDameSource,
@@ -10,15 +13,18 @@ use notre_dame::{
         ROOF_RIDGE_Z, SECONDARY_SPACING, TRUSS_X0, UPPER_COLLAR_Z, WALL_PLATE_Z,
         nave_and_choir_trusses, roof_slope_z,
     },
-    centerline_y, materials,
+    centerline_y,
+    fleche::{FLECHE_BASE_Z, FLECHE_TOP_Z},
+    materials,
     plan::{APSE_CX, APSE_CY, CROSSING_MID_X, VAULT_CROWN_Z},
     roof::{DORMER_FACE_V, DORMER_SILL_Z, DORMER_XS, ROOF_CREST_TOP_Z, in_dormer_aperture},
     shot,
 };
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{
-    AIR, ChunkCoord, ChunkExtent, FIXED_ONE, Fixed3, World, WorldSource,
+    AIR, CHUNK_EDGE, ChunkCoord, ChunkExtent, FIXED_ONE, Fixed3, World, WorldSource,
     layout::{Chunk, brick_slot},
+    lod::{ClipCoord, ClipFill, MipRule},
 };
 
 fn is_oak(src: &NotreDameSource, m: u16) -> bool {
@@ -422,5 +428,211 @@ fn metallic_lead_roof_batten_seams_cresting_and_watertight_enclosure_outside_dor
                 }
             }
         }
+    }
+}
+
+fn assert_coarse_fleche_connected(src: &NotreDameSource, level: u8) {
+    let e = 1i32 << level;
+    let cx0 = CROSSING_MID_X.div_euclid(e);
+    let cy0 = 0;
+    let cz_base = (FLECHE_BASE_Z + 16).div_euclid(e);
+    let cz_top = FLECHE_TOP_Z.div_euclid(e);
+    let r_cells = (88 + e - 1) / e;
+
+    let sx = (2 * r_cells + 1) as usize;
+    let sy = sx;
+    let sz = (cz_top + 3 - cz_base) as usize;
+    let idx = |ix: usize, iy: usize, iz: usize| (iz * sy + iy) * sx + ix;
+    let mut solid = vec![false; sx * sy * sz];
+    let mut total_solid = 0usize;
+
+    let ccx_lo = (cx0 - r_cells).div_euclid(CHUNK_EDGE);
+    let ccx_hi = (cx0 + r_cells).div_euclid(CHUNK_EDGE);
+    let ccy_lo = (cy0 - r_cells).div_euclid(CHUNK_EDGE);
+    let ccy_hi = (cy0 + r_cells).div_euclid(CHUNK_EDGE);
+    let ccz_lo = cz_base.div_euclid(CHUNK_EDGE);
+    let ccz_hi = (cz_top + 2).div_euclid(CHUNK_EDGE);
+    let mut coarse = Chunk::uniform(AIR);
+
+    for ccz in ccz_lo..=ccz_hi {
+        for ccy in ccy_lo..=ccy_hi {
+            for ccx in ccx_lo..=ccx_hi {
+                let fill = src.coarse_chunk(
+                    ClipCoord::new(level, [ccx, ccy, ccz]),
+                    MipRule::AnySolid,
+                    &mut coarse,
+                );
+                if matches!(fill, ClipFill::Uniform(m) if m == AIR) {
+                    continue;
+                }
+                assert!(
+                    !matches!(fill, ClipFill::Unsupported),
+                    "coarse_chunk unsupported"
+                );
+                let gx0 = (ccx * CHUNK_EDGE).max(cx0 - r_cells);
+                let gx1 = (ccx * CHUNK_EDGE + CHUNK_EDGE - 1).min(cx0 + r_cells);
+                let gy0 = (ccy * CHUNK_EDGE).max(cy0 - r_cells);
+                let gy1 = (ccy * CHUNK_EDGE + CHUNK_EDGE - 1).min(cy0 + r_cells);
+                let gz0 = (ccz * CHUNK_EDGE).max(cz_base);
+                let gz1 = (ccz * CHUNK_EDGE + CHUNK_EDGE - 1).min(cz_top + 2);
+                for cz in gz0..=gz1 {
+                    let lz = cz.rem_euclid(CHUNK_EDGE);
+                    let iz = (cz - cz_base) as usize;
+                    for cy in gy0..=gy1 {
+                        let ly = cy.rem_euclid(CHUNK_EDGE);
+                        let iy = (cy - (cy0 - r_cells)) as usize;
+                        for cx in gx0..=gx1 {
+                            let m = match fill {
+                                ClipFill::Uniform(m) => m,
+                                ClipFill::Cells => {
+                                    let lx = cx.rem_euclid(CHUNK_EDGE);
+                                    let slot = brick_slot([lx / 8, ly / 8, lz / 8]);
+                                    let vi = ((lx % 8) + 8 * (ly % 8) + 64 * (lz % 8)) as usize;
+                                    coarse.brick(slot).get(vi)
+                                }
+                                ClipFill::Unsupported => unreachable!(),
+                            };
+                            if m != AIR {
+                                let ix = (cx - (cx0 - r_cells)) as usize;
+                                solid[idx(ix, iy, iz)] = true;
+                                total_solid += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mid_ix = r_cells as usize;
+    let mid_iy = r_cells as usize;
+    for cz in cz_base..=cz_top {
+        let iz = (cz - cz_base) as usize;
+        assert!(
+            solid[idx(mid_ix, mid_iy, iz)],
+            "clip L{level} broke 96 m fleche column at cz={cz} (z={})",
+            cz * e
+        );
+    }
+
+    let mut visited = vec![false; sx * sy * sz];
+    let mut q = VecDeque::new();
+    for iy in 0..sy {
+        for ix in 0..sx {
+            let id = idx(ix, iy, 0);
+            if solid[id] {
+                visited[id] = true;
+                q.push_back((ix, iy, 0usize));
+            }
+        }
+    }
+    let mut reached = 0usize;
+    while let Some((ix, iy, iz)) = q.pop_front() {
+        reached += 1;
+        let nbrs = [
+            (ix.wrapping_sub(1), iy, iz),
+            (ix + 1, iy, iz),
+            (ix, iy.wrapping_sub(1), iz),
+            (ix, iy + 1, iz),
+            (ix, iy, iz.wrapping_sub(1)),
+            (ix, iy, iz + 1),
+        ];
+        for (nx, ny, nz) in nbrs {
+            if nx < sx && ny < sy && nz < sz {
+                let nid = idx(nx, ny, nz);
+                if solid[nid] && !visited[nid] {
+                    visited[nid] = true;
+                    q.push_back((nx, ny, nz));
+                }
+            }
+        }
+    }
+    assert!(total_solid > 20, "clip L{level} spire has too few cells");
+    assert_eq!(
+        reached,
+        total_solid,
+        "clip L{level} has {} detached floating mip island cell(s) above the crossing roof",
+        total_solid - reached
+    );
+}
+
+#[test]
+fn fleche_96m_spire_is_continuous_and_unbroken_across_clip_levels_1_to_3() {
+    let table = materials();
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Gilded copper row (`nd-gilt`) carries high metallic specular for finial cross & rooster.
+    let gilt = table.get(rows.gilt).expect("nd-gilt row");
+    assert!(gilt.metallic > 0.9, "gilt metallic={}", gilt.metallic);
+
+    // 2. Continuous unbroken solid spire column along `(CROSSING_MID_X, 0)` from the crossing
+    // roof ridge (`z = 866`) all the way to the exact `96.0 m` (`z = 1,920`) gilded rooster apex!
+    assert_eq!(FLECHE_TOP_Z, 1920);
+    for z in FLECHE_BASE_Z..=FLECHE_TOP_Z {
+        let m = src.material([CROSSING_MID_X, 0, z]);
+        assert_ne!(
+            m,
+            AIR,
+            "96 m fleche central column broken at z={z} ({:.2} m)",
+            z as f32 * 0.05
+        );
+    }
+    assert_eq!(src.material([CROSSING_MID_X, 0, FLECHE_TOP_Z]), rows.gilt);
+    assert_eq!(src.material([CROSSING_MID_X, 0, FLECHE_TOP_Z + 1]), AIR);
+
+    // Verify open-work Gothic lancets on both octagonal lantern tiers (east face `dy = 0`):
+    assert_eq!(
+        src.material([CROSSING_MID_X + 36, 0, 1060]),
+        rows.lead_batten,
+        "tier 1 lancet central mullion"
+    );
+    assert_eq!(
+        src.material([CROSSING_MID_X + 36, 4, 1060]),
+        AIR,
+        "tier 1 lancet opening must be open air"
+    );
+    assert_eq!(
+        src.material([CROSSING_MID_X + 25, 2, 1230]),
+        AIR,
+        "tier 2 lancet opening must be open air"
+    );
+    // Verify gilded cross arms (`z = 1,882`) and radial oak crossing base stool (`z = 800`):
+    assert_eq!(src.material([CROSSING_MID_X + 8, 0, 1882]), rows.gilt);
+    assert_eq!(src.material([CROSSING_MID_X, 0, 800]), rows.oak_beam);
+
+    // 3. `--shot fleche` resolves and stands in open `AIR`.
+    let fl = shot("fleche").expect("fleche shot exists");
+    assert_eq!(src.material(fl.eye), AIR, "fleche shot eye sits in solid");
+
+    // 4. Chunk-vs-point soundness on upper *fleche* chunks (lanterns, needle spire, rooster):
+    let mut chunk = Chunk::uniform(AIR);
+    for coord in [
+        ChunkCoord([22, 0, 16]), // Tier 1 open-work octagonal lantern (`z = 1024..1088`)
+        ChunkCoord([22, 0, 22]), // Crocketed tapered needle spire (`z = 1408..1472`)
+        ChunkCoord([22, 0, 29]), // Upper needle & gilded cross (`z = 1856..1920`)
+        ChunkCoord([22, 0, 30]), // Exact `z = 1,920` gilded rooster apex (`z = 1920..1984`)
+    ] {
+        src.chunk(coord, &mut chunk);
+        let base = coord.min_voxel().0;
+        for dz in (0..64).step_by(4) {
+            for dy in (0..64).step_by(4) {
+                for dx in (0..64).step_by(4) {
+                    let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                    let slot = brick_slot([dx / 8, dy / 8, dz / 8]);
+                    let vi = ((dx % 8) + 8 * (dy % 8) + 64 * (dz % 8)) as usize;
+                    assert_eq!(
+                        chunk.brick(slot).get(vi),
+                        src.material(p),
+                        "fleche chunk diverged from point eval at {p:?} in {coord:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    // 5. Analytical `coarse_chunk` spire preservation across clip levels `1`, `2` and `3`:
+    for level in 1..=3u8 {
+        assert_coarse_fleche_connected(&src, level);
     }
 }
