@@ -1,8 +1,12 @@
-//! Benchmarks for `svet-physics` (Plan 0172, `docs/nfr.md` §8):
-//! - `64_active_colliding`: 64 active colliding `8^3` bodies stepped against world & peers
-//!   (budget `<= 1.5 ms`).
-//! - `128_sleeping`: 128 sleeping bodies stepped with zero active islands (budget `< 20 us`).
+//! Benchmarks for `svet-physics` (Plans 0172, 0184, 0195; `docs/nfr.md` §4 & §8):
+//! - `step_64_active_colliding`: 64 active colliding `8^3` bodies stepped against world & peers
+//!   (budget `<= 1.50 ms`).
+//! - `step_128_sleeping`: 128 sleeping bodies stepped with zero active islands (budget `< 20 us`).
+//! - `carve_body_16_split`: single `16^3` `Op::CarveBody` split into two child `Prop`s (`< 150 us`).
+//! - `fracture_16_impact`: single `16^3` brittle masonry impact fracture (`< 250 us`).
+//! - `raycast_body_128_sleeping`: `BodyWorld::raycast` over 128 sleeping `Prop`s (`< 15 us`).
 
+use std::hint::black_box;
 use std::sync::Arc;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
@@ -10,8 +14,8 @@ use svet_physics::{
     BodyKind, BodyWorld, QUAT_Q30_IDENTITY, SolverSettings, quat_q30_from_axis_angle,
 };
 use svet_world::{
-    AIR, ChunkExtent, FIXED_ONE, Fixed3, FnSource, LiquidOptics, Material, MaterialTable, Prefab,
-    World,
+    AIR, ChunkExtent, FIXED_ONE, Fixed3, FnSource, LiquidOptics, Material, MaterialFlags,
+    MaterialTable, Op, OpResult, Prefab, PrefabRegistry, Shape, World,
 };
 
 fn bench_world() -> (MaterialTable, World, Arc<Prefab>) {
@@ -235,6 +239,143 @@ fn setup_128_sleeping_floating(world: &World, prefab: &Arc<Prefab>) -> BodyWorld
     bw
 }
 
+fn setup_carve_16_split() -> (svet_world::WorldWriter, BodyWorld, Op) {
+    let mut table = MaterialTable::new();
+    let bedrock = table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    let bark = table.push(Material {
+        density: 700,
+        friction: 150,
+        restitution: 25,
+        strength: 2_400,
+        ..Material::named("bark")
+    });
+    let heart = table.push(Material {
+        density: 850,
+        friction: 150,
+        restitution: 25,
+        strength: 2_400,
+        ..Material::named("heartwood")
+    });
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |[_x, _y, z]: [i32; 3]| if z < 8 { bedrock } else { AIR }),
+        &table,
+    );
+    let block = Arc::new(Prefab::from_fn([16, 16, 16], |[x, y, z]| {
+        let shell = x == 0 || x == 15 || y == 0 || y == 15 || z == 0 || z == 15;
+        Some(if shell { bark } else { heart })
+    }));
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let pos = Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 20 * FIXED_ONE]);
+    let rot = quat_q30_from_axis_angle([0, 0, 1], 40_035);
+    let bid = bw
+        .spawn(BodyKind::Prop, block, &world.materials(), pos, rot)
+        .expect("16^3 prop spawns");
+    let op = Op::CarveBody {
+        body_id: bid.0,
+        shape: Shape::Box_ {
+            min: Fixed3([
+                pos.0[0] - FIXED_ONE,
+                pos.0[1] - 16 * FIXED_ONE,
+                pos.0[2] - 16 * FIXED_ONE,
+            ]),
+            max: Fixed3([
+                pos.0[0] + FIXED_ONE,
+                pos.0[1] + 16 * FIXED_ONE,
+                pos.0[2] + 16 * FIXED_ONE,
+            ]),
+        },
+        ragged_seed: 0,
+    };
+    let (mut writer, _res) = world.into_writer();
+    let prefabs = PrefabRegistry::new();
+    let mut probe = bw.clone();
+    let OpResult::CarveBody(res) = op
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut probe))
+        .expect("carve_body probe succeeds")
+    else {
+        panic!("expected CarveBody result");
+    };
+    assert!(res.survived, "primary half must survive");
+    assert!(
+        !res.spawned.is_empty(),
+        "16^3 carve must split into >= 2 bodies"
+    );
+    assert!(!res.removed.is_empty(), "carve must remove voxels");
+    (writer, bw, op)
+}
+
+fn setup_fracture_16_impact() -> (World, BodyWorld) {
+    let mut table = MaterialTable::new();
+    let bedrock = table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    let rubble = table.push(Material {
+        density: 1800,
+        friction: 160,
+        restitution: 15,
+        strength: 250,
+        ..Material::named("rubble_core")
+    });
+    let ashlar = table.push(Material {
+        density: 2200,
+        friction: 160,
+        restitution: 20,
+        strength: 250,
+        debris: rubble,
+        ..Material::named("ashlar")
+    });
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 2]),
+        &FnSource(move |[_x, _y, z]: [i32; 3]| if z < 8 { bedrock } else { AIR }),
+        &table,
+    );
+    let block = Arc::new(Prefab::from_fn([16, 16, 16], |[x, y, z]| {
+        let shell = !(2..14).contains(&x) || !(2..14).contains(&y) || !(2..14).contains(&z);
+        Some(if shell { ashlar } else { rubble })
+    }));
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    // Drop brittle 16^3 masonry from 8 m above z = 8 bedrock floor.
+    bw.spawn(
+        BodyKind::Prop,
+        block,
+        &world.materials(),
+        Fixed3([40 * FIXED_ONE, 40 * FIXED_ONE, (8 + 80 + 8) * FIXED_ONE]),
+        QUAT_Q30_IDENTITY,
+    )
+    .expect("16^3 masonry spawns");
+
+    // Advance until the exact tick immediately preceding impact fracture.
+    for _ in 0..200 {
+        let mut next = bw.clone();
+        next.step(&world);
+        let fractured = next.drain_contact_events().iter().any(|e| e.fractured);
+        if fractured {
+            assert!(
+                next.bodies().len() >= 2,
+                "16^3 impact must split into >= 2 bodies, got {}",
+                next.bodies().len()
+            );
+            assert!(
+                !next.drain_rubble_bursts().is_empty(),
+                "16^3 impact fracture must emit RubbleBursts"
+            );
+            return (world, bw);
+        }
+        bw = next;
+        let _ = bw.drain_rubble_bursts();
+    }
+    panic!("16^3 brittle masonry block did not fracture within 200 ticks");
+}
+
 fn bench_step(c: &mut Criterion) {
     let (_table, world, prefab) = bench_world();
     let template_64 = setup_64_active(&world, &prefab);
@@ -243,6 +384,19 @@ fn bench_step(c: &mut Criterion) {
     let (liq_world, wood_prefab) = liquid_bench_world();
     let template_64_buoyant = setup_64_active_buoyant(&liq_world, &wood_prefab);
     let mut sleeping_128_floating = setup_128_sleeping_floating(&liq_world, &wood_prefab);
+    let (mut carve_writer, template_carve_16, carve_op) = setup_carve_16_split();
+    let empty_prefabs = PrefabRegistry::new();
+    let (frac_world, template_frac_16) = setup_fracture_16_impact();
+
+    let ray_origin = Fixed3([0, 12 * FIXED_ONE, 12 * FIXED_ONE]);
+    let ray_dir = [240i64, 88, 0];
+    let ray_max_t = 256 * FIXED_ONE;
+    assert!(
+        sleeping_128
+            .raycast(ray_origin, ray_dir, ray_max_t)
+            .is_some(),
+        "raycast bench over 128 sleeping Props must hit a body"
+    );
 
     c.bench_function("step_64_active_colliding", |b| {
         b.iter_batched(
@@ -274,6 +428,32 @@ fn bench_step(c: &mut Criterion) {
             |mut bw| bw.step(&world),
             BatchSize::SmallInput,
         );
+    });
+
+    c.bench_function("carve_body_16_split", |b| {
+        b.iter_batched(
+            || template_carve_16.clone(),
+            |mut bw| {
+                black_box(
+                    carve_op
+                        .apply_with_dynamics(&mut carve_writer, &empty_prefabs, Some(&mut bw))
+                        .unwrap(),
+                )
+            },
+            BatchSize::SmallInput,
+        );
+    });
+
+    c.bench_function("fracture_16_impact", |b| {
+        b.iter_batched(
+            || template_frac_16.clone(),
+            |mut bw| black_box(bw.step(&frac_world)),
+            BatchSize::SmallInput,
+        );
+    });
+
+    c.bench_function("raycast_body_128_sleeping", |b| {
+        b.iter(|| black_box(sleeping_128.raycast(ray_origin, ray_dir, ray_max_t)));
     });
 }
 

@@ -13,7 +13,8 @@ use svet_world::{
 
 use crate::BodyId;
 use crate::shape::{
-    ANG_SHIFT, BodyShape, Mat3Q30, cross64, div_round, normalize_vec_q30, rotate_q30, shr_round,
+    ANG_SHIFT, BodyShape, Mat3Q30, Q30_SHIFT, cross64, div_round, normalize_vec_q30, rotate_q30,
+    shr_round, shr_round_i64,
 };
 use crate::world::BodyWorld;
 
@@ -59,7 +60,7 @@ pub struct RubbleBurst {
 }
 
 struct CarveScan {
-    removed: BTreeMap<MaterialId, u32>,
+    removed: Vec<(MaterialId, u32)>,
     kept: Vec<([u32; 3], MaterialId)>,
     rlo: [i32; 3],
     rhi: [i32; 3],
@@ -80,31 +81,71 @@ fn scan_carved_voxels(
     ragged_seed: u32,
 ) -> CarveScan {
     let max_inset = ragged_max_inset(shape, ragged_seed);
-    let mut removed: BTreeMap<MaterialId, u32> = BTreeMap::new();
-    let mut kept: Vec<([u32; 3], MaterialId)> = Vec::new();
+    let mut removed: Vec<(MaterialId, u32)> = Vec::with_capacity(8);
+    let mut kept: Vec<([u32; 3], MaterialId)> = Vec::with_capacity(prefab.written_count());
     let mut rlo = [i32::MAX; 3];
     let mut rhi = [i32::MIN; 3];
     let mut removed_sum = [0i128; 3];
     let mut removed_total = 0u64;
+    let mut last_mat = AIR;
+    let mut last_indest = false;
+    let psize = prefab.size();
+    let fast_rot = psize[0] <= 4096
+        && psize[1] <= 4096
+        && psize[2] <= 4096
+        && old_com.iter().all(|&c| c.abs() <= 4096 * FIXED_ONE);
+    let rot_dx = [0, 1, 2].map(|r| old_rot_mat[r][0] * FIXED_ONE);
+    let rot_dy = [0, 1, 2].map(|r| old_rot_mat[r][1] * FIXED_ONE);
+    let rot_dz = [0, 1, 2].map(|r| old_rot_mat[r][2] * FIXED_ONE);
+    let rot_base = if fast_rot {
+        let c0 = FIXED_HALF - old_com[0];
+        let c1 = FIXED_HALF - old_com[1];
+        let c2 = FIXED_HALF - old_com[2];
+        [0, 1, 2].map(|r| old_rot_mat[r][0] * c0 + old_rot_mat[r][1] * c1 + old_rot_mat[r][2] * c2)
+    } else {
+        [0; 3]
+    };
+    let mut cached_yz = (u32::MAX, u32::MAX);
+    let mut row_base = [0i64; 3];
 
     prefab.for_each_written(|l, mat| {
         if mat == AIR {
             return;
         }
-        let local_rel = [
-            i64::from(l[0]) * FIXED_ONE + FIXED_HALF - old_com[0],
-            i64::from(l[1]) * FIXED_ONE + FIXED_HALF - old_com[1],
-            i64::from(l[2]) * FIXED_ONE + FIXED_HALF - old_com[2],
-        ];
-        let world_p = add_fixed(old_pos.0, rotate_q30(old_rot_mat, local_rel));
-        let carve = !materials.is_indestructible(mat)
+        if mat != last_mat {
+            last_mat = mat;
+            last_indest = materials.is_indestructible(mat);
+        }
+        let rot_v = if fast_rot {
+            if cached_yz != (l[1], l[2]) {
+                cached_yz = (l[1], l[2]);
+                let y = i64::from(l[1]);
+                let z = i64::from(l[2]);
+                row_base = [0, 1, 2].map(|r| rot_base[r] + y * rot_dy[r] + z * rot_dz[r]);
+            }
+            let x = i64::from(l[0]);
+            [0, 1, 2].map(|r| shr_round_i64(row_base[r] + x * rot_dx[r], Q30_SHIFT))
+        } else {
+            let local_rel = [
+                i64::from(l[0]) * FIXED_ONE + FIXED_HALF - old_com[0],
+                i64::from(l[1]) * FIXED_ONE + FIXED_HALF - old_com[1],
+                i64::from(l[2]) * FIXED_ONE + FIXED_HALF - old_com[2],
+            ];
+            rotate_q30(old_rot_mat, local_rel)
+        };
+        let world_p = add_fixed(old_pos.0, rot_v);
+        let carve = !last_indest
             && shape.contains(world_p)
             && (max_inset == 0 || ragged_carves_voxel(shape, ragged_seed, max_inset, l, world_p));
         if carve {
-            *removed.entry(mat).or_insert(0) += 1;
+            if let Some(entry) = removed.iter_mut().find(|(m, _)| *m == mat) {
+                entry.1 += 1;
+            } else {
+                removed.push((mat, 1));
+            }
             removed_total += 1;
             for k in 0..3 {
-                let v = world_p[k].div_euclid(FIXED_ONE) as i32;
+                let v = (world_p[k] >> 8) as i32;
                 rlo[k] = rlo[k].min(v);
                 rhi[k] = rhi[k].max(v);
                 removed_sum[k] += i128::from(world_p[k]);
@@ -113,6 +154,7 @@ fn scan_carved_voxels(
             kept.push((l, mat));
         }
     });
+    removed.sort_unstable_by_key(|&(m, _)| m);
 
     let carve_center = if removed_total > 0 {
         Fixed3(removed_sum.map(|s| div_round(s, i128::from(removed_total)) as i64))
@@ -216,9 +258,10 @@ pub(crate) fn carve_body_in_world(
     } else {
         let (main_min, main_prefab) = build_component_prefab(&large[0]);
         let main_shape =
-            BodyShape::from_prefab(&main_prefab, &materials).ok_or(EditError::OutOfRange {
-                what: Field::EditExtent,
-            })?;
+            BodyShape::from_shifted_voxels(main_prefab.size(), main_min, &large[0], &materials)
+                .ok_or(EditError::OutOfRange {
+                    what: Field::EditExtent,
+                })?;
         let (main_pos, main_r) = component_world_com(
             old_pos,
             &old_rot_mat,
@@ -231,7 +274,9 @@ pub(crate) fn carve_body_in_world(
 
         for child_comp in &large[1..] {
             let (cmin, cprefab) = build_component_prefab(child_comp);
-            let Some(cshape) = BodyShape::from_prefab(&cprefab, &materials) else {
+            let Some(cshape) =
+                BodyShape::from_shifted_voxels(cprefab.size(), cmin, child_comp, &materials)
+            else {
                 continue;
             };
             let (cpos, cr) =
@@ -284,7 +329,7 @@ pub(crate) fn carve_body_in_world(
 
     Ok(CarveBodyResult {
         body_id,
-        removed: scan.removed.into_iter().collect(),
+        removed: scan.removed,
         spawned,
         survived,
         world_aabb: (scan.rlo, scan.rhi),
@@ -313,82 +358,90 @@ fn split_components_dense(
     size: [u32; 3],
     voxels: &[([u32; 3], MaterialId)],
 ) -> Vec<Vec<([u32; 3], MaterialId)>> {
-    let sx = size[0] as usize;
-    let sy = size[1] as usize;
-    let sz = size[2] as usize;
-    let stride_y = sx;
-    let stride_z = sx * sy;
-    let mut grid = vec![AIR; stride_z * sz];
+    // 1-voxel AIR apron on all 6 sides eliminates all boundary checks from the 6-neighbor loop.
+    let psx = size[0] as usize + 2;
+    let psy = size[1] as usize + 2;
+    let psz = size[2] as usize + 2;
+    let stride_y = psx;
+    let stride_z = psx * psy;
+    let vol = stride_z * psz;
+    let mut stack_grid = [AIR; 5832]; // (16 + 2)^3 = 5,832 covers up to 16^3 on stack
+    let mut heap_grid = Vec::new();
+    let grid: &mut [MaterialId] = if vol <= stack_grid.len() {
+        &mut stack_grid[..vol]
+    } else {
+        heap_grid.resize(vol, AIR);
+        &mut heap_grid
+    };
     for &([x, y, z], m) in voxels {
-        grid[z as usize * stride_z + y as usize * stride_y + x as usize] = m;
+        grid[(z as usize + 1) * stride_z + (y as usize + 1) * stride_y + (x as usize + 1)] = m;
     }
 
-    let mut visited = vec![0u8; grid.len()];
-    let mut queue: Vec<usize> = Vec::new();
+    let mut queue: Vec<(u16, u16, u16, u32)> = Vec::with_capacity(voxels.len());
     let mut components = Vec::new();
+    let mut remaining = voxels.len();
 
     for &([x0, y0, z0], _) in voxels {
-        let start = z0 as usize * stride_z + y0 as usize * stride_y + x0 as usize;
-        if visited[start] != 0 || grid[start] == AIR {
+        let start = (z0 as usize + 1) * stride_z + (y0 as usize + 1) * stride_y + (x0 as usize + 1);
+        let m0 = grid[start];
+        if m0 == AIR {
             continue;
         }
-        visited[start] = 1;
+        grid[start] = AIR;
         queue.clear();
-        queue.push(start);
+        queue.push((x0 as u16, y0 as u16, z0 as u16, start as u32));
         let mut head = 0usize;
-        let mut comp = Vec::new();
+        let mut comp = Vec::with_capacity(remaining.min(4096));
+        comp.push(([x0, y0, z0], m0));
         while head < queue.len() {
-            let idx = queue[head];
+            let (xu, yu, zu, idx_u32) = queue[head];
             head += 1;
-            let z = idx / stride_z;
-            let rem = idx - z * stride_z;
-            let y = rem / stride_y;
-            let x = rem - y * stride_y;
-            comp.push(([x as u32, y as u32, z as u32], grid[idx]));
+            let idx = idx_u32 as usize;
 
-            if x > 0 {
-                let n = idx - 1;
-                if visited[n] == 0 && grid[n] != AIR {
-                    visited[n] = 1;
-                    queue.push(n);
-                }
+            let n = idx - 1;
+            let m = grid[n];
+            if m != AIR {
+                grid[n] = AIR;
+                comp.push(([u32::from(xu - 1), u32::from(yu), u32::from(zu)], m));
+                queue.push((xu - 1, yu, zu, n as u32));
             }
-            if x + 1 < sx {
-                let n = idx + 1;
-                if visited[n] == 0 && grid[n] != AIR {
-                    visited[n] = 1;
-                    queue.push(n);
-                }
+            let n = idx + 1;
+            let m = grid[n];
+            if m != AIR {
+                grid[n] = AIR;
+                comp.push(([u32::from(xu + 1), u32::from(yu), u32::from(zu)], m));
+                queue.push((xu + 1, yu, zu, n as u32));
             }
-            if y > 0 {
-                let n = idx - stride_y;
-                if visited[n] == 0 && grid[n] != AIR {
-                    visited[n] = 1;
-                    queue.push(n);
-                }
+            let n = idx - stride_y;
+            let m = grid[n];
+            if m != AIR {
+                grid[n] = AIR;
+                comp.push(([u32::from(xu), u32::from(yu - 1), u32::from(zu)], m));
+                queue.push((xu, yu - 1, zu, n as u32));
             }
-            if y + 1 < sy {
-                let n = idx + stride_y;
-                if visited[n] == 0 && grid[n] != AIR {
-                    visited[n] = 1;
-                    queue.push(n);
-                }
+            let n = idx + stride_y;
+            let m = grid[n];
+            if m != AIR {
+                grid[n] = AIR;
+                comp.push(([u32::from(xu), u32::from(yu + 1), u32::from(zu)], m));
+                queue.push((xu, yu + 1, zu, n as u32));
             }
-            if z > 0 {
-                let n = idx - stride_z;
-                if visited[n] == 0 && grid[n] != AIR {
-                    visited[n] = 1;
-                    queue.push(n);
-                }
+            let n = idx - stride_z;
+            let m = grid[n];
+            if m != AIR {
+                grid[n] = AIR;
+                comp.push(([u32::from(xu), u32::from(yu), u32::from(zu - 1)], m));
+                queue.push((xu, yu, zu - 1, n as u32));
             }
-            if z + 1 < sz {
-                let n = idx + stride_z;
-                if visited[n] == 0 && grid[n] != AIR {
-                    visited[n] = 1;
-                    queue.push(n);
-                }
+            let n = idx + stride_z;
+            let m = grid[n];
+            if m != AIR {
+                grid[n] = AIR;
+                comp.push(([u32::from(xu), u32::from(yu), u32::from(zu + 1)], m));
+                queue.push((xu, yu, zu + 1, n as u32));
             }
         }
+        remaining = remaining.saturating_sub(comp.len());
         components.push(comp);
     }
     components
@@ -444,7 +497,14 @@ pub(crate) fn build_component_prefab(comp: &[([u32; 3], MaterialId)]) -> ([i32; 
     let prefab = if vol <= DENSE_BFS_LIMIT {
         let sx = size[0] as usize;
         let stride_z = sx * size[1] as usize;
-        let mut dense = vec![AIR; vol];
+        let mut stack_dense = [AIR; 4096];
+        let mut heap_dense = Vec::new();
+        let dense: &mut [MaterialId] = if vol <= stack_dense.len() {
+            &mut stack_dense[..vol]
+        } else {
+            heap_dense.resize(vol, AIR);
+            &mut heap_dense
+        };
         for &(p, m) in comp {
             let lx = (p[0] - lo[0]) as usize;
             let ly = (p[1] - lo[1]) as usize;

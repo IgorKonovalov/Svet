@@ -3,7 +3,7 @@
 > **Status:** in-progress 2026-12-27
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0137 (proposed), ADR-0127, ADR-0003, ADR-0007, ADR-0010
+> **Related ADRs:** ADR-0137 (accepted), ADR-0127, ADR-0003, ADR-0007, ADR-0010
 > **Runs:** Headless CPU Physics lane after Plans 0172 and 0191, parallel to GPU Look plans and modularised beside Plan 0184
 
 ## TL;DR
@@ -138,21 +138,22 @@ pub struct ContactEvent {
 | 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | done (surface pins in `scripts/check-surface.mjs`; `wire/body.rs` extracted) |
 | 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | done (`fracture_strength` & `cross_section_voxels` cached `pub(crate)` in `shape`/`solver`) |
 | 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | done (`server/tick_host.rs` & `world_steps/physics.rs` extracted; `structure_tests.rs` prop drop moved off `y=8` dig line) |
-| 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |
-| 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | not started |
+| 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | done (2026-12-27, `live/session3.sh` Runs 8 & 9; off-grid prop carving, impact fracture & paging approved; initial tree-felling detach & split-brick anchor rework tracked in Plan 0197 Phase 5) |
+| 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | done (hot-path tuning in `svet-world/src/prefab{,/packed}.rs` & `svet-physics/src/{shape,carve,fracture}.rs`, 100 % bit-identical hashes) |
 
 ### Notes
 
 - Surface pins live in `scripts/check-surface.mjs` (`--write-pins`); updated for `svet-world::CarveBodyResult` and `svet-physics::{BodyHit, ContactEvent, PagedProps, RubbleBurst}` (`BodyHit` defined in `svet_world::log` and re-exported at `svet_physics` root to keep root surfaces disjoint).
 - Extracted `crates/svet-world/src/wire/body.rs` (`wire.rs` = `939` lines), `crates/svet-net/src/server/tick_host.rs` (`server.rs` = `1,053` lines) and `crates/svet-dst/src/world_steps/physics.rs` (`world_steps.rs` = `1,115` lines); added `0` lines to `manifold.rs` and `hydro.rs`.
 - `apps/flythrough/src/run/structure_tests.rs`: moved `DropProp` origin from `[12, 12, 16]` to `[12, 48, 16]` (away from the test's `y = 8` floor dig line) now that unified `raycast_body` hits off-grid crates instead of passing through them; all assertions unchanged.
+- Phase 5 hot-path tuning (`svet-world/src/{hash,prefab,prefab/packed}.rs`, `svet-physics/src/{shape,carve,fracture}.rs`, no public API changes, 100 % bit-identical hashes): cut `carve_body_16_split` `280.20 -> 146.87 us` (`< 150 us`) and `fracture_16_impact` `337.58 -> 194.58 us` (`< 250 us`) on Ryzen 9 5900HS; `raycast_body_128_sleeping = 2.35 us` (`< 15 us`), `step_64_active_colliding = 1.344 ms` (`<= 1.50 ms`).
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{Op::CarveBody, OpResult::CarveBody, CarveBodyResult, Dynamics::carve_body}`, `svet_physics::{BodyHit, ContactEvent, RubbleBurst, PagedProps}` + `BodyWorld::{raycast, drain_rubble_bursts, drain_contact_events, page_out_chunk, page_in_chunk}`, `svet_net::Host::raycast_body` (`logic.wit`)
-- **Budget readings:** `docs/nfr.md` §4 (`Op::CarveBody` wire size & `< 150 us` split), §6 (`replay.rs` & `svet-dst` Wasm/native hashes), §8 (`64`-body step `<= 1.50 ms`, `< 250 us` fracture on Ryzen 9 5900HS)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §4 (`Op::CarveBody` wire `42 B <= 56 B`, `carve_body_16_split = 146.87 us < 150 us`, `raycast_body_128_sleeping = 2.35 us < 15 us`), §6 (`replay.rs` `0x119f_97e6_9ccc_43c8`, `svet-dst` `0x2045_3547_d755_304e`, native vs Wasm `32/32`), §8 (`step_64_active_colliding = 1.344 ms <= 1.50 ms`, `fracture_16_impact = 194.58 us < 250 us` on Ryzen 9 5900HS)
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `4432261d6` (`7/7` lavapipe sole gate tests + `22/22` `ci-cheap.mjs`; `scripts/lane.sh phase` `2106/2106` quick + clippy + doctests; `cargo test -p svet-script-wasm` `32/32`)
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-27)
 
 ## Followups
 

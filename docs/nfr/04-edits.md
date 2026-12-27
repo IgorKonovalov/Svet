@@ -503,3 +503,19 @@ loaded: indicative; [`docs/plans/logs/0194.md`](../plans/logs/0194.md)):
 - **Wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `12` (`OP_EDIT_RAGGED`) is
   **`51 B`** for a ragged sphere carve (`+4 B` `u32` seed; rejects `seed == 0` with
   `WireError::NonCanonical`), while `ragged_seed == 0` stays byte-identical at **`47 B`**.
+
+## Off-grid body carving and body raycast ([Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md), [ADR-0137](../adrs/0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), 2026-12-27)
+
+`cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped `3294–4237 MHz`, CPU `96 -> 86 C`, exclusive perf lock, 1-minute load `7.62 -> 4.30`
+loaded: indicative, commit `4432261d6`; [`docs/plans/logs/0195.md`](../plans/logs/0195.md)):
+
+- **`Op::CarveBody` wire size (`crates/svet-world/tests/cpu/log.rs`):** wire kind `13`
+  (`OP_CARVE_BODY`) encodes a sphere body carve in **`42 B`** (**met** `<= 56 B`).
+- **`carve_body_16_split` (single `35 deg`-rotated `16^3` wooden `Prop` split cleanly into 2
+  waking `Prop` halves via inverse-pose scan, 1-voxel-apron dense BFS, single-pass `BodyShape`
+  and `Prefab::id()`):** median **`146.87 µs`** (`[145.11, 150.59] µs`, **met** `< 150 µs`;
+  down `-47.6 %` from `280.20 µs` before Phase 5 hot-path tuning).
+- **`raycast_body_128_sleeping` (`BodyWorld::raycast` AABB broadphase + exact rational local
+  DDA across `128` sleeping `Prop`s):** median **`2.3534 µs`** (`[2.3506, 2.3565] µs`, **met**
+  `< 15 µs` with `84.3 %` headroom).
