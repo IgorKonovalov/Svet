@@ -19,6 +19,7 @@
 //! | 10   | settle   | body id `u32` |
 //! | 11   | stamp policy | prefab id `u64`, origin `VoxelCoord`, rotation index `u8`, flags `u8` (`0..=2` policy + `0x80` region), optional rotated-local region 6 × `i32` |
 //! | 12   | ragged edit  | edit payload (as kind 1), `ragged_seed` `u32` (never 0) |
+//! | 13   | carve body   | body id `u32`, shape `u8` and the shape's payload, `ragged_seed` `u32` |
 //!
 //! Each op has one canonical encoding: an edit is kind 1 when `ragged_seed == 0` and kind 12
 //! otherwise, a drop is kind 3 when `yield_below == 0` and kind 5 otherwise, a stamp is kind 2
@@ -38,13 +39,15 @@
 //!
 //! Tag value 0 is never assigned, so a zeroed buffer never decodes as a valid op.
 
+mod body;
+
 use crate::coarse::CellCoord;
 use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::coords::{ChunkCoord, VoxelCoord};
 use crate::edit::{EditError, EditOp, EditResult, Mode};
 use crate::fixed::Fixed3;
 use crate::limits::Field;
-use crate::log::{BodyStepResult, DetachResult, Op, OpResult, SettleResult, SpawnBodyResult};
+use crate::log::{Op, OpResult};
 use crate::material::MaterialId;
 use crate::prefab::Rot;
 use crate::shape::Shape;
@@ -77,6 +80,8 @@ pub const OP_STAMP_POLICY: u8 = 11;
 /// Op kind of an edit with a non-zero `ragged_seed` (Plan 0194 Phase 1); a smooth edit
 /// (`ragged_seed == 0`) is [`OP_EDIT`].
 pub const OP_EDIT_RAGGED: u8 = 12;
+/// Op kind of a rigid-body local-space carve (ADR-0137).
+pub const OP_CARVE_BODY: u8 = 13;
 /// Policy bits for [`StampPolicy::Overwrite`] in [`OP_STAMP_POLICY`].
 pub const STAMP_POLICY_OVERWRITE: u8 = 0;
 /// Policy bits for [`StampPolicy::IntoAir`] in [`OP_STAMP_POLICY`].
@@ -569,37 +574,11 @@ pub fn encode_op(out: &mut Vec<u8>, op: &Op) {
             w.i32(*max_depth);
             put_cells(w, cells);
         }
-        Op::SpawnBody {
-            prefab,
-            kind,
-            pos,
-            rot_q30,
-            lin_vel,
-            ang_vel,
-        } => {
-            w.u8(OP_SPAWN_BODY);
-            w.u64(*prefab);
-            w.u8(*kind);
-            w.fixed3(*pos);
-            for &q in rot_q30 {
-                w.i32(q);
-            }
-            w.fixed3(*lin_vel);
-            w.i32x3(*ang_vel);
-        }
-        Op::Detach { cells, kind } => {
-            w.u8(OP_DETACH);
-            w.u8(*kind);
-            put_cells(w, cells);
-        }
-        Op::BodyStep { ticks } => {
-            w.u8(OP_BODY_STEP);
-            w.u16(*ticks);
-        }
-        Op::Settle { body_id } => {
-            w.u8(OP_SETTLE);
-            w.u32(*body_id);
-        }
+        Op::SpawnBody { .. }
+        | Op::Detach { .. }
+        | Op::BodyStep { .. }
+        | Op::Settle { .. }
+        | Op::CarveBody { .. } => body::encode_body_op(w, op),
     }
 }
 
@@ -617,7 +596,12 @@ fn encode_edit(w: &mut Writer<'_>, e: &EditOp) {
             w.u16(to);
         }
     }
-    match e.shape {
+    encode_shape(w, e.shape);
+}
+
+/// Encodes a [`Shape`] tag and payload.
+fn encode_shape(w: &mut Writer<'_>, shape: Shape) {
+    match shape {
         Shape::Sphere { c, r } => {
             w.u8(SHAPE_SPHERE);
             w.fixed3(c);
@@ -738,43 +722,9 @@ pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
                 max_depth,
             })
         }
-        OP_SPAWN_BODY => {
-            let prefab = r.u64()?;
-            let kind = r.u8()?;
-            if kind > 1 {
-                return Err(WireError::UnknownKind(kind));
-            }
-            let pos = r.fixed3()?;
-            let rot_q30 = [r.i32()?, r.i32()?, r.i32()?, r.i32()?];
-            let lin_vel = r.fixed3()?;
-            let ang_vel = r.i32x3()?;
-            Ok(Op::SpawnBody {
-                prefab,
-                kind,
-                pos,
-                rot_q30,
-                lin_vel,
-                ang_vel,
-            })
+        k @ (OP_SPAWN_BODY | OP_DETACH | OP_BODY_STEP | OP_SETTLE | OP_CARVE_BODY) => {
+            body::decode_body_op(k, r)
         }
-        OP_DETACH => {
-            let kind = r.u8()?;
-            if kind > 1 {
-                return Err(WireError::UnknownKind(kind));
-            }
-            Ok(Op::Detach {
-                cells: read_cells(r)?,
-                kind,
-            })
-        }
-        OP_BODY_STEP => {
-            let ticks = r.u16()?;
-            if ticks == 0 {
-                return Err(WireError::NonCanonical { at: r.entry() });
-            }
-            Ok(Op::BodyStep { ticks })
-        }
-        OP_SETTLE => Ok(Op::Settle { body_id: r.u32()? }),
         k => Err(WireError::UnknownKind(k)),
     }
 }
@@ -789,27 +739,31 @@ fn decode_edit(r: &mut Reader<'_>, ragged_seed: u32) -> Result<EditOp, WireError
         },
         k => return Err(WireError::UnknownKind(k)),
     };
-    let shape = match r.u8()? {
-        SHAPE_SPHERE => Shape::Sphere {
-            c: r.fixed3()?,
-            r: r.i64()?,
-        },
-        SHAPE_BOX => Shape::Box_ {
-            min: r.fixed3()?,
-            max: r.fixed3()?,
-        },
-        SHAPE_CAPSULE => Shape::Capsule {
-            a: r.fixed3()?,
-            b: r.fixed3()?,
-            r: r.i64()?,
-        },
-        k => return Err(WireError::UnknownKind(k)),
-    };
+    let shape = decode_shape(r)?;
     Ok(EditOp {
         shape,
         mode,
         ragged_seed,
     })
+}
+
+fn decode_shape(r: &mut Reader<'_>) -> Result<Shape, WireError> {
+    match r.u8()? {
+        SHAPE_SPHERE => Ok(Shape::Sphere {
+            c: r.fixed3()?,
+            r: r.i64()?,
+        }),
+        SHAPE_BOX => Ok(Shape::Box_ {
+            min: r.fixed3()?,
+            max: r.fixed3()?,
+        }),
+        SHAPE_CAPSULE => Ok(Shape::Capsule {
+            a: r.fixed3()?,
+            b: r.fixed3()?,
+            r: r.i64()?,
+        }),
+        k => Err(WireError::UnknownKind(k)),
+    }
 }
 
 /// Appends an edit result: a `u16` count of `(material u16, voxels u32)` pairs, a `u16` count
@@ -869,36 +823,11 @@ pub fn encode_op_result(out: &mut Vec<u8>, r: &OpResult) {
             w.u32(p.placed);
             put_extent(w, &p.touched, p.aabb);
         }
-        OpResult::SpawnBody(s) => {
-            w.u8(OP_SPAWN_BODY);
-            w.u32(s.body_id);
-            put_counts(w, &s.voxels);
-        }
-        OpResult::Detach(d) => {
-            w.u8(OP_DETACH);
-            w.u32(d.body_id);
-            put_counts(w, &d.detached);
-            put_extent(w, &d.touched, d.aabb);
-        }
-        OpResult::BodyStep(b) => {
-            w.u8(OP_BODY_STEP);
-            w.u32(b.active_bodies);
-            w.u32(b.active_islands);
-            w.u32(b.contacts_solved);
-            w.u64(b.state_hash);
-            put_count(w, b.pending_settle.len());
-            for &id in &b.pending_settle {
-                w.u32(id);
-            }
-        }
-        OpResult::Settle(s) => {
-            w.u8(OP_SETTLE);
-            w.u32(s.body_id);
-            put_counts(w, &s.placed);
-            put_counts(w, &s.gained);
-            put_counts(w, &s.lost);
-            put_extent(w, &s.touched, s.aabb);
-        }
+        OpResult::SpawnBody(_)
+        | OpResult::Detach(_)
+        | OpResult::BodyStep(_)
+        | OpResult::Settle(_)
+        | OpResult::CarveBody(_) => body::encode_body_op_result(w, r),
     }
 }
 
@@ -939,57 +868,8 @@ pub fn decode_op_result(r: &mut Reader<'_>) -> Result<OpResult, WireError> {
                 aabb,
             }))
         }
-        OP_SPAWN_BODY => {
-            let body_id = r.u32()?;
-            let voxels = read_counts(r)?;
-            Ok(OpResult::SpawnBody(SpawnBodyResult { body_id, voxels }))
-        }
-        OP_DETACH => {
-            let body_id = r.u32()?;
-            let detached = read_counts(r)?;
-            let (touched, aabb) = read_extent(r)?;
-            Ok(OpResult::Detach(DetachResult {
-                body_id,
-                detached,
-                touched,
-                aabb,
-            }))
-        }
-        OP_BODY_STEP => {
-            let active_bodies = r.u32()?;
-            let active_islands = r.u32()?;
-            let contacts_solved = r.u32()?;
-            let state_hash = r.u64()?;
-            let n = r.u16()?;
-            if usize::from(n).saturating_mul(4) > r.remaining() {
-                return Err(WireError::Truncated { at: r.entry() });
-            }
-            let mut pending_settle = Vec::with_capacity(usize::from(n));
-            for _ in 0..n {
-                pending_settle.push(r.u32()?);
-            }
-            Ok(OpResult::BodyStep(BodyStepResult {
-                active_bodies,
-                active_islands,
-                contacts_solved,
-                state_hash,
-                pending_settle,
-            }))
-        }
-        OP_SETTLE => {
-            let body_id = r.u32()?;
-            let placed = read_counts(r)?;
-            let gained = read_counts(r)?;
-            let lost = read_counts(r)?;
-            let (touched, aabb) = read_extent(r)?;
-            Ok(OpResult::Settle(SettleResult {
-                body_id,
-                placed,
-                gained,
-                lost,
-                touched,
-                aabb,
-            }))
+        k @ (OP_SPAWN_BODY | OP_DETACH | OP_BODY_STEP | OP_SETTLE | OP_CARVE_BODY) => {
+            body::decode_body_op_result(k, r)
         }
         k => Err(WireError::UnknownKind(k)),
     }

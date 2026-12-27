@@ -1,6 +1,7 @@
 //! Cross-thread `1`-worker vs `4`-worker determinism verification and canonical 64-bit hash
-//! pin for `NotreDameSource` near chunks (`chunk`) and coarse clip levels `1..3`
-//! (`coarse_chunk`, `Plan 0177 Phase 4`).
+//! pins for `NotreDameSource` near chunks (`chunk`) and coarse clip levels `1..3`
+//! (`coarse_chunk`) across site/masonry, *"La Foret"* oak carpentry, metallic lead roof,
+//! dormer lucarnes and the `96 m` crossing *fleche* (`Plan 0177 Phase 4`, `Plan 0178 Phase 4`).
 
 use std::sync::Arc;
 
@@ -79,8 +80,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     let table = materials();
 
     // 1. Direct `World::generate_with_threads` (`1` vs `4` threads) + `generate_clip` (`1..=3`)
-    // across a representative slice spanning West Rose, Nave sexpartite vaults, flying buttresses
-    // and Petit Bras Seine water.
+    // across West Rose, Nave sexpartite vaults, flying buttresses and Petit Bras Seine water.
     let near_ext = ChunkExtent::new([-1, -2, -2], [3, 3, 11]);
     let clip_ext = ChunkExtent::new([-2, -2, -1], [2, 2, 2]);
 
@@ -103,11 +103,11 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "1-thread vs 4-thread clip L1..3 hash mismatch"
     );
     assert_eq!(
-        near_1, 0x5602_6a1d_151b_bbbb,
+        near_1, 0x49b3_e4b1_230a_a62e,
         "pinned near chunk hash drifted"
     );
     assert_eq!(
-        clip_1, 0xcf4d_2c87_95de_11ec,
+        clip_1, 0x1d40_5928_c757_6498,
         "pinned clip L1..3 hash drifted"
     );
 
@@ -147,5 +147,75 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
     assert_eq!(
         s_clip_1, s_clip_4,
         "Streamer 1-worker vs 4-worker clip L1..3 hash mismatch"
+    );
+}
+
+#[test]
+fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
+    let src = NotreDameSource::standalone(1);
+    let table = materials();
+
+    // Superstructure slice (`Plan 0178 Phase 4`): `1`-thread vs `4`-thread hashes across
+    // *"La Foret"* oak carpentry + catwalk + dormer lucarnes + metallic lead roof (`[7,-2,10]..[8,2,14]`)
+    // AND the `96 m` crossing *fleche* (`[22,-1,13]..[23,1,31]` near + L1..3 coarse spire).
+    let attic_ext = ChunkExtent::new([7, -2, 10], [8, 2, 14]);
+    let fleche_ext = ChunkExtent::new([22, -1, 13], [23, 1, 31]);
+    let build_super = |threads: usize| -> (u64, u64, u64) {
+        let w_attic =
+            World::generate_with_threads(attic_ext, &src, &table, threads).with_voxel_size(0.05);
+        let (attic_h, _) = hash_world_store_and_clips(&w_attic);
+
+        let w_fleche =
+            World::generate_with_threads(fleche_ext, &src, &table, threads).with_voxel_size(0.05);
+        w_fleche.generate_clip(
+            1,
+            ChunkExtent::new([11, -1, 6], [12, 1, 16]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        w_fleche.generate_clip(
+            2,
+            ChunkExtent::new([5, -1, 3], [6, 1, 8]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        w_fleche.generate_clip(
+            3,
+            ChunkExtent::new([2, -1, 1], [3, 1, 4]),
+            MipRule::AnySolid,
+            &src,
+            threads,
+        );
+        let (fleche_near_h, fleche_clip_h) = hash_world_store_and_clips(&w_fleche);
+        (attic_h, fleche_near_h, fleche_clip_h)
+    };
+
+    let (attic_1, fl_near_1, fl_clip_1) = build_super(1);
+    let (attic_4, fl_near_4, fl_clip_4) = build_super(4);
+    assert_eq!(
+        attic_1, attic_4,
+        "1-thread vs 4-thread carpentry/roof hash mismatch"
+    );
+    assert_eq!(
+        fl_near_1, fl_near_4,
+        "1-thread vs 4-thread fleche near hash mismatch"
+    );
+    assert_eq!(
+        fl_clip_1, fl_clip_4,
+        "1-thread vs 4-thread fleche clip L1..3 hash mismatch"
+    );
+    assert_eq!(
+        attic_1, 0x8236_7dc5_391e_a350,
+        "pinned carpentry/roof hash drifted"
+    );
+    assert_eq!(
+        fl_near_1, 0x8b4e_ee57_d24f_6cdd,
+        "pinned fleche near hash drifted"
+    );
+    assert_eq!(
+        fl_clip_1, 0xe233_23a4_2221_09f3,
+        "pinned fleche clip L1..3 hash drifted"
     );
 }

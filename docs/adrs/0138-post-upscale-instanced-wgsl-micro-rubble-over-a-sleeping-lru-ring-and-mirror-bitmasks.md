@@ -2,7 +2,7 @@
 
 > **Status:** proposed
 > **Date:** 2026-12-25
-> **Related plan(s):** [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0012](0012-mask-first-brick-with-per-brick-palette-planes.md), [ADR-0086](0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md).
+> **Related plan(s):** [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0012](0012-mask-first-brick-with-per-brick-palette-planes.md), [ADR-0086](0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md).
 
 ## Context
 

@@ -19,6 +19,7 @@ impl Default for Fnv1a {
 
 impl Fnv1a {
     /// Folds `bytes` into the hash.
+    #[inline]
     pub fn write(&mut self, bytes: &[u8]) {
         for &b in bytes {
             self.0 ^= u64::from(b);

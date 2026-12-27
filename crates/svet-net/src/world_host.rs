@@ -4,8 +4,8 @@
 
 use svet_world::{
     Anchors, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
-    PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
-    find_unsupported_with_stats,
+    PrefabRegistry, Region, ShearFailure, StressSettings, SupportSettings, VoxelCoord, World,
+    WorldWriter, find_overstressed_with_stats, find_unsupported_with_stats,
 };
 
 use crate::logic::Host;
@@ -93,6 +93,28 @@ impl<'a> WorldView<'a> {
         } else {
             find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
         }
+    }
+
+    /// Overloaded cantilever abutments and partial-brick voxel hinges triggered by editing
+    /// `changed` (`svet_world::find_overstressed_with_stats`, ADR-0139).
+    pub(crate) fn overstressed_with_steps(
+        &self,
+        changed: &[CellCoord],
+    ) -> (Vec<ShearFailure>, u64) {
+        let Some(s) = self.support else {
+            return (Vec::new(), 0);
+        };
+        if changed.len() as u64 > max_changed_cells(self.world) {
+            return (Vec::new(), 0);
+        }
+        let anchors = Anchors {
+            explicit: s.anchors,
+        };
+        let stress = StressSettings {
+            support: *s.params,
+            ..StressSettings::DEFAULT
+        };
+        find_overstressed_with_stats(self.world, s.grid, &stress, &anchors, changed)
     }
 }
 
@@ -203,6 +225,35 @@ impl Host for WorldHost<'_> {
         self.view().raycast_with_steps(origin, dir, max)
     }
 
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> Option<svet_world::log::BodyHit> {
+        self.raycast_body_with_steps(origin, dir, max).0
+    }
+
+    fn raycast_body_with_steps(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        if self
+            .writer
+            .world()
+            .limits()
+            .check_ray(origin, dir, max)
+            .is_err()
+        {
+            return (None, 0);
+        }
+        self.dynamics
+            .as_deref()
+            .map_or((None, 0), |d| d.raycast_body(origin, dir, max))
+    }
+
     fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
         self.view().count_in_box(lo, hi)
     }
@@ -213,5 +264,13 @@ impl Host for WorldHost<'_> {
 
     fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
         self.view().unsupported_with_steps(changed)
+    }
+
+    fn overstressed(&self, changed: &[CellCoord]) -> Vec<ShearFailure> {
+        self.overstressed_with_steps(changed).0
+    }
+
+    fn overstressed_with_steps(&self, changed: &[CellCoord]) -> (Vec<ShearFailure>, u64) {
+        self.view().overstressed_with_steps(changed)
     }
 }
