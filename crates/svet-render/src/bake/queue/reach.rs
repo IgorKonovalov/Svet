@@ -255,7 +255,7 @@ impl BakeQueue {
         if changed.is_empty() || self.reach_cache.is_empty() {
             return;
         }
-        if changed.len().saturating_mul(self.reach_cache.len()) > 1 << 22 {
+        if changed.len().saturating_mul(self.reach_cache.len()) > 1 << 15 {
             self.reach_cache.clear();
             return;
         }
@@ -309,11 +309,23 @@ pub(in crate::bake) struct Blocked {
 /// its blocker changes ([`BlockedMarks::changed`], [`BlockedMarks::lights_changed`]) or
 /// [`QUEUE_RECHECK`] steps pass, with the index from each blocker to the candidates it holds:
 /// a step's changed chunk costs one lookup, and no walk of the marks.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(in crate::bake) struct BlockedMarks {
     marks: ChunkMap<Blocked>,
     by_chunk: ChunkMap<ChunkSet>,
     by_lights: ChunkSet,
+    books_touched: Option<Vec<[i32; 3]>>,
+}
+
+impl Default for BlockedMarks {
+    fn default() -> Self {
+        Self {
+            marks: Default::default(),
+            by_chunk: Default::default(),
+            by_lights: Default::default(),
+            books_touched: Some(Vec::new()),
+        }
+    }
 }
 
 impl BlockedMarks {
@@ -321,6 +333,8 @@ impl BlockedMarks {
     pub(super) fn insert(&mut self, c: [i32; 3], b: Blocked) {
         if let Some(old) = self.marks.insert(c, b) {
             self.unindex(c, old.by);
+        } else {
+            crate::bake::store::note_change(&mut self.books_touched, c);
         }
         match b.by {
             Blocker::Chunk(n) => {
@@ -351,7 +365,13 @@ impl BlockedMarks {
     pub(super) fn remove(&mut self, c: &[i32; 3]) -> Option<Blocked> {
         let b = self.marks.remove(c)?;
         self.unindex(*c, b.by);
+        crate::bake::store::note_change(&mut self.books_touched, *c);
         Some(b)
+    }
+
+    /// Chunks whose blocked membership changed since the last snapshot (`None`: full rebuild).
+    pub(super) fn take_books_touched(&mut self) -> Option<Vec<[i32; 3]>> {
+        self.books_touched.replace(Vec::new())
     }
 
     #[cfg(test)]
@@ -398,7 +418,9 @@ impl BlockedMarks {
         for c in changed {
             if let Some(held) = self.by_chunk.remove(&c.0) {
                 for h in held {
-                    self.marks.remove(&h);
+                    if self.marks.remove(&h).is_some() {
+                        crate::bake::store::note_change(&mut self.books_touched, h);
+                    }
                     n += 1;
                 }
             }
@@ -410,7 +432,9 @@ impl BlockedMarks {
     pub(super) fn lights_changed(&mut self) -> usize {
         let held = std::mem::take(&mut self.by_lights);
         for h in &held {
-            self.marks.remove(h);
+            if self.marks.remove(h).is_some() {
+                crate::bake::store::note_change(&mut self.books_touched, *h);
+            }
         }
         held.len()
     }
@@ -423,6 +447,9 @@ impl BlockedMarks {
         for h in held.into_values().flatten() {
             self.marks.remove(&h);
             n += 1;
+        }
+        if n > 0 {
+            self.books_touched = None;
         }
         n
     }

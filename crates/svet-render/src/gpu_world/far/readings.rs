@@ -59,10 +59,11 @@ impl GpuWorld {
             return Vec::new();
         };
         let mut by = BTreeMap::<u32, u64>::new();
-        for at in &f.pending {
-            let n = match f.prepared.get(at) {
+        for at in f.iter_pending() {
+            let l = usize::from(at.level).saturating_sub(1);
+            let n = match f.prepared.get(l).and_then(|m| m.get(&at)) {
                 Some(m) => m.quads.len(),
-                None => clip_quads(world, *at).unwrap_or(0),
+                None => clip_quads(world, at).unwrap_or(0),
             };
             if let Some(r) = range_quads(n as u32).filter(|_| n > 0) {
                 *by.entry(r).or_default() += 1;
@@ -81,7 +82,7 @@ impl GpuWorld {
     /// Calls `f` with each clip chunk waiting for an upload.
     pub(crate) fn for_each_pending_clip(&self, mut f: impl FnMut(ClipCoord)) {
         if let Some(far) = self.far.as_ref() {
-            far.pending.iter().copied().for_each(&mut f);
+            far.iter_pending().for_each(&mut f);
         }
     }
 
@@ -99,6 +100,9 @@ impl GpuWorld {
             far.pend(at);
         } else {
             far.held_back.remove(&at);
+            if far.pending_contains(at) {
+                far.order.push(at);
+            }
         }
         self.far = Some(far);
     }
@@ -108,28 +112,30 @@ impl GpuWorld {
     pub fn clip_mirrored(&self, at: ClipCoord) -> bool {
         self.far
             .as_ref()
-            .is_some_and(|f| f.held.contains_key(&at) && !f.pending.contains(&at))
+            .is_some_and(|f| f.held.contains_key(&at) && !f.pending_contains(at))
     }
 
     /// Pending far-field clip uploads plus dirty far-field column tiles, in O(1)
     /// (matches `FarStats::pending` without scanning `held`).
     pub fn far_pending(&self) -> u64 {
-        self.far
-            .as_ref()
-            .map_or(0, |f| (f.pending.len() + f.dirty_columns.len()) as u64)
+        self.far.as_ref().map_or(0, FarState::total_pending)
     }
 
     /// Pending far-field clip uploads plus dirty far-field column tiles per clip level
     /// (`[L1, L2, L3]`); `None` when the far field is not set.
     pub fn far_pending_by_level(&self) -> Option<[u64; 3]> {
         let f = self.far.as_ref()?;
-        let mut out = [0u64; 3];
-        for at in &f.pending {
-            if let Some(slot) = out.get_mut(usize::from(at.level).saturating_sub(1)) {
-                *slot += 1;
-            }
-        }
-        for &(k, _) in &f.dirty_columns {
+        let mut out = [
+            f.pending[0].len() as u64,
+            f.pending[1].len() as u64,
+            f.pending[2].len() as u64,
+        ];
+        for &(k, _) in f
+            .dirty_columns
+            .iter()
+            .chain(&f.urgent_columns)
+            .chain(&f.uploaded_columns)
+        {
             if let Some(slot) = out.get_mut(usize::from(k).saturating_sub(1)) {
                 *slot += 1;
             }
@@ -151,7 +157,7 @@ impl GpuWorld {
         let f = self.far.as_ref()?;
         let mut s = f.stats.clone();
         s.levels = f.levels;
-        s.pending = (f.pending.len() + f.dirty_columns.len()) as u64;
+        s.pending = f.total_pending();
         s.cells = [0; 3];
         s.solid = [0; 3];
         s.air = [0; 3];

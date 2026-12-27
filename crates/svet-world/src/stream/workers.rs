@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
-use super::clip::ClipKey;
+use super::clip::{ClipKey, StreamView, key_of as clip_key_of};
 use super::residency::for_neighbors_26;
+use super::types::SharedFocus;
 use super::{Job, Key, Streamer, Tier};
 use crate::brick::Brick;
 use crate::chunk::Chunk;
@@ -100,7 +101,26 @@ pub(super) enum Done {
         seq: u64,
         mips: Arc<ChunkMips>,
     },
+    /// A popped out-of-ball unedited load job skipped via [`SharedFocus`] (ADR-0143).
+    Skipped {
+        coord: ChunkCoord,
+    },
+    /// A popped out-of-ball clip job skipped via [`SharedFocus`] (ADR-0143).
+    ClipSkipped {
+        at: ClipCoord,
+    },
     Panicked(Box<dyn std::any::Any + Send>),
+}
+
+/// Snapshot published in `O(1)` by [`Streamer::turn_view`] so stream workers re-bucket queued
+/// near and clip jobs lazily off the render thread (ADR-0143).
+#[derive(Clone)]
+pub(super) struct ViewSnapshot {
+    pub(super) focus: Vec<ChunkCoord>,
+    pub(super) r_full: i32,
+    pub(super) view: Option<StreamView>,
+    pub(super) clip_levels: u8,
+    pub(super) clip_r_clip: i32,
 }
 
 #[derive(Default)]
@@ -138,6 +158,8 @@ pub(super) struct Queue {
     pub(super) released: bool,
     /// Jobs a worker has taken and not yet sent the result of.
     pub(super) running: usize,
+    /// Last [`SharedFocus::view_epoch`] applied to `jobs` and `clip`.
+    pub(super) view_epoch: u64,
 }
 
 /// The chunks LOD-only loads generated, kept for their promotion (ADR-0111). The streamer
@@ -254,6 +276,10 @@ pub(super) struct Shared {
     /// The keep's cap in bytes ([`Streamer::set_keep_cap_bytes`]): at 0 a LOD-only load drops
     /// the chunk it generated, as the keep is off.
     pub(super) keep_cap: AtomicU64,
+    /// Atomic focus and view-epoch snapshot (ADR-0143).
+    pub(super) focus: SharedFocus,
+    /// Latest view snapshot for off-thread worker re-bucketing on [`SharedFocus::view_epoch`].
+    pub(super) pending_view: Mutex<Option<ViewSnapshot>>,
 }
 
 pub(super) fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -264,10 +290,14 @@ enum Work {
     /// A load, with its take ordinal when it is a full one (0 for a LOD load), and the
     /// chunk a full one took from the keep.
     Load(Key, u64, Option<Box<Chunk>>),
+    /// A popped load skipped as stale via [`SharedFocus`].
+    SkipLoad(ChunkCoord),
     Spill(SpillJob),
     Demote(DemoteJob),
     Overlay(OverlayJob),
     Clip(ClipCoord),
+    /// A popped clip job skipped as stale via [`SharedFocus`].
+    SkipClip(ClipCoord),
 }
 
 /// Work the caller has the stream workers do on each full chunk they load (ADR-0017): a pure
@@ -417,7 +447,12 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 if let Some(job) = q.overlay.pop_front() {
                     break Work::Overlay(job);
                 }
-                if let Some(work) = q.take() {
+                let epoch = shared.focus.view_epoch();
+                if q.view_epoch != epoch {
+                    let snap = lock(&shared.pending_view).clone();
+                    q.apply_view_rekey(epoch, snap);
+                }
+                if let Some(work) = q.take(&shared.focus) {
                     break work;
                 }
                 q.running -= 1;
@@ -426,6 +461,11 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             }
         };
         let r = std::panic::catch_unwind(AssertUnwindSafe(|| match work {
+            Work::SkipLoad(coord) => Done::Skipped { coord },
+            Work::SkipClip(at) => Done::ClipSkipped { at },
+            Work::Load(key, _, _) if shared.focus.is_stale_near(key.coord) => {
+                Done::Skipped { coord: key.coord }
+            }
             Work::Load(key, taken, Some(chunk)) => {
                 let non_uniform = chunk_is_non_uniform(&chunk);
                 prepare(
@@ -442,7 +482,21 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 )
             }
             Work::Load(key, taken, None) if key.tier == Tier::Full => {
-                prepare(shared, load_full(shared, source, key.coord, taken))
+                let loaded = load_full(shared, source, key.coord, taken);
+                // Re-check SharedFocus after generation so a freshly generated unedited chunk
+                // that moved out of ball during `source.chunk` skips `ChunkPrep::prepare` too.
+                if matches!(
+                    loaded,
+                    Done::Full {
+                        restored: false,
+                        ..
+                    }
+                ) && shared.focus.is_stale_near(key.coord)
+                {
+                    Done::Skipped { coord: key.coord }
+                } else {
+                    prepare(shared, loaded)
+                }
             }
             Work::Load(key, ..) => load_lod(shared, source, key.coord),
             Work::Spill(job) => spill(shared, job),
@@ -455,7 +509,15 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
                 seq,
                 mips: Arc::new(ChunkMips::build_with(&read(&chunk), shared.clip_rule)),
             },
-            Work::Clip(at) => prepare(shared, load_clip(shared, source, at)),
+            Work::Clip(at) if shared.focus.is_stale_clip(at) => Done::ClipSkipped { at },
+            Work::Clip(at) => {
+                let loaded = load_clip(shared, source, at);
+                if shared.focus.is_stale_clip(at) {
+                    Done::ClipSkipped { at }
+                } else {
+                    prepare(shared, loaded)
+                }
+            }
         }));
         let done = r.unwrap_or_else(Done::Panicked);
         let promote_full = match &done {
@@ -623,19 +685,81 @@ impl Queue {
         self.jobs.len() - self.promoted.len() + self.boosted.len()
     }
 
+    /// Lazily re-keys queued near and clip jobs on a worker thread when [`SharedFocus::view_epoch`]
+    /// advances after [`Streamer::turn_view`] (ADR-0143). Preserves each job's `outside` and
+    /// `not_surface_adj` flags while updating view-dependent band and score.
+    fn apply_view_rekey(&mut self, epoch: u64, snap: Option<ViewSnapshot>) {
+        self.view_epoch = epoch;
+        let Some(snap) = snap else {
+            return;
+        };
+        if !self.jobs.is_empty() || !self.boosted.is_empty() {
+            self.coalesce_jobs();
+            for job in &mut self.jobs {
+                if job.key.tier != Tier::Full {
+                    continue;
+                }
+                let c = job.key.coord;
+                let d2 = job.key.d2;
+                let (view_band, score) = match snap.view {
+                    None => (0, d2),
+                    Some(v) => {
+                        let band = if snap.focus.iter().any(|&f| v.frustum_holds_chunk(f, c)) {
+                            0
+                        } else if snap.focus.iter().any(|&f| v.holds_chunk(f, c)) {
+                            1
+                        } else {
+                            2
+                        };
+                        let score = match snap.focus.iter().copied().min_by_key(|&f| c.distance2(f))
+                        {
+                            Some(f) => v.chunk_score(f, c, d2),
+                            None => d2,
+                        };
+                        (band, score)
+                    }
+                };
+                job.key.view_band = view_band;
+                job.key.score = score;
+            }
+            self.jobs.sort_unstable_by_key(|j| std::cmp::Reverse(j.key));
+            self.index_unboosted();
+        }
+        if !self.clip.is_empty() && snap.clip_levels > 0 {
+            for k in &mut self.clip {
+                *k = clip_key_of(
+                    k.at,
+                    &snap.focus,
+                    snap.r_full,
+                    snap.clip_levels,
+                    snap.clip_r_clip,
+                    snap.view,
+                );
+            }
+            self.clip.sort_unstable_by(|a, b| b.cmp(a));
+        }
+    }
+
     /// The next load or clip job in the workers' order (ADR-0116), each queue nearest first
     /// inside a class: the full loads inside the priority footprint (ADR-0104), the coarsest
     /// level's clip jobs in view (exact frustum before turn margin, Plan 0161), the other full
     /// loads (in-frustum surface-adjacent first), the coarsest level's casters under a swept
     /// view (ADR-0119), the finer levels' clip jobs in view (coarser first, exact frustum
     /// before turn margin), the LOD-only loads, the clip jobs out of view (coarser first).
-    fn take(&mut self) -> Option<Work> {
+    fn take(&mut self, focus: &SharedFocus) -> Option<Work> {
         let near = self.peek_near().map(|k| k.class());
         let clip = self.clip.last().map(ClipKey::class);
         if clip.is_some_and(|c| near.is_none_or(|n| c < n)) {
-            return self.clip.pop().map(|key| Work::Clip(key.at));
+            let key = self.clip.pop()?;
+            if focus.is_stale_clip(key.at) {
+                return Some(Work::SkipClip(key.at));
+            }
+            return Some(Work::Clip(key.at));
         }
         let job = self.pop_near()?;
+        if focus.is_stale_near(job.key.coord) {
+            return Some(Work::SkipLoad(job.key.coord));
+        }
         if job.key.tier != Tier::Full {
             return Some(Work::Load(job.key, 0, None));
         }

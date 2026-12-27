@@ -9,9 +9,10 @@ use std::collections::HashMap;
 
 use super::*;
 use crate::bake::seal::{self, SharedShells, Verdict};
+use crate::bake::store::note_change;
 
 /// The verdicts the queue holds and the shells' handle.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Sealed {
     verdicts: HashMap<[i32; 3], (bool, u64)>,
     shells: Option<SharedShells>,
@@ -23,6 +24,21 @@ pub(crate) struct Sealed {
     /// The chunks a prune still walks, the verdicts' and the shells' as the prune began, at
     /// most [`PRUNE_PER_STEP`] a step: no step pays the whole map.
     prune_walk: Vec<[i32; 3]>,
+    /// Chunks whose sealed bit changed since the last [`Books`] snapshot (`None`: full rebuild).
+    books_touched: Option<Vec<[i32; 3]>>,
+}
+
+impl Default for Sealed {
+    fn default() -> Self {
+        Self {
+            verdicts: HashMap::new(),
+            shells: None,
+            pending: Vec::new(),
+            count: 0,
+            prune_walk: Vec::new(),
+            books_touched: Some(Vec::new()),
+        }
+    }
 }
 
 /// The chunks [`Sealed::prune`] walks a step.
@@ -89,6 +105,11 @@ impl Sealed {
         self.count
     }
 
+    /// Chunks whose sealed state changed since the last snapshot (`None`: full rebuild).
+    pub(crate) fn take_books_touched(&mut self) -> Option<Vec<[i32; 3]>> {
+        self.books_touched.replace(Vec::new())
+    }
+
     /// Takes a worker result's verdicts (and its shells' handle, the first time or when the
     /// hook changed): the chunks whose sealing changed.
     pub(crate) fn take(&mut self, m: &PreparedMasks) -> Vec<[i32; 3]> {
@@ -103,6 +124,7 @@ impl Sealed {
                 changed.extend(self.verdicts.drain().filter(|e| e.1.0).map(|e| e.0));
                 self.count = 0;
                 self.prune_walk.clear();
+                self.books_touched = None;
             }
             self.shells = Some(m.shells.clone());
             for [min, max] in std::mem::take(&mut self.pending) {
@@ -111,6 +133,9 @@ impl Sealed {
         }
         let (c, delta) = apply(&mut self.verdicts, &m.verdicts);
         self.count = self.count.saturating_add_signed(delta);
+        for &ch in &c {
+            note_change(&mut self.books_touched, ch);
+        }
         changed.extend(c);
         changed
     }
@@ -130,6 +155,7 @@ impl Sealed {
             let e = self.verdicts.entry(c).or_insert((false, 0));
             if e.0 {
                 self.count -= 1;
+                note_change(&mut self.books_touched, c);
             }
             // A pending edit's `u64::MAX` gives way to the point its forget takes later.
             *e = (false, if e.1 == u64::MAX { at } else { at.max(e.1) });
@@ -140,12 +166,34 @@ impl Sealed {
     /// chunks `keep` holds, in the queue and in the workers' shells: the chunks held as the
     /// prune begins are walked [`PRUNE_PER_STEP`] a call, so the walk spans calls. The chunks
     /// walked this call.
+    #[cfg(test)]
     pub(crate) fn prune(&mut self, mirrored: usize, keep: impl Fn([i32; 3]) -> bool) -> usize {
+        self.prune_capped(2 * mirrored + 8192, usize::MAX, false, keep)
+    }
+
+    /// Bounded active-ring prune (ADR-0143): triggers whenever `force` is set (camera moved),
+    /// `verdicts` exceeds `max_entries`, or worker `Shells` exceed `max_shell_bytes`, walking up
+    /// to [`PRUNE_PER_STEP`] chunks per call so CPU memory stays bounded without frame spikes.
+    pub(crate) fn prune_capped(
+        &mut self,
+        max_entries: usize,
+        max_shell_bytes: usize,
+        force: bool,
+        keep: impl Fn([i32; 3]) -> bool,
+    ) -> usize {
         if !self.pending.is_empty() {
             return 0;
         }
         if self.prune_walk.is_empty() {
-            if self.verdicts.len() <= 2 * mirrored + 8192 {
+            let shells_over = self.shells.as_ref().is_some_and(|s| {
+                let s = seal::lock(s);
+                s.bytes() > max_shell_bytes || s.len() > max_entries
+            });
+            let verdicts_over = self.verdicts.len() > max_entries;
+            if !force && !verdicts_over && !shells_over {
+                return 0;
+            }
+            if self.verdicts.is_empty() && !shells_over {
                 return 0;
             }
             self.prune_walk.extend(self.verdicts.keys().copied());
@@ -162,6 +210,7 @@ impl Sealed {
             }
             if self.verdicts.remove(&c).is_some_and(|v| v.0) {
                 self.count -= 1;
+                note_change(&mut self.books_touched, c);
             }
             if let Some(s) = shells.as_mut() {
                 s.remove(c);

@@ -1,8 +1,8 @@
 # ADR-0143: Bounded-time ring-bucketed mirror sync, distance-evicting worker image pool and active-ring bake store
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-27
 > **Date:** 2026-12-27
-> **Related plan(s):** [Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md); refines [ADR-0017](0017-mirror-cpu-work-bounded-in-the-frame-loop-narrowing-on-stream-workers.md), [ADR-0056](0056-the-mirrors-slot-image-is-packed-on-the-stream-workers-and-the-render-thread-only-allocates-and-copies.md), [ADR-0083](0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md) and [ADR-0089](0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
+> **Related plan(s):** [Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md); refines [ADR-0017](0017-mirror-cpu-work-bounded-in-the-frame-loop-narrowing-on-stream-workers.md), [ADR-0056](0056-the-mirrors-slot-image-is-packed-on-the-stream-workers-and-the-render-thread-only-allocates-and-copies.md), [ADR-0083](0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md) and [ADR-0089](0089-the-streamed-mirrors-sync-takes-a-6-ms-budget-a-frame-on-top-of-the-workers-slot-image.md)
 
 ## Context
 
@@ -47,3 +47,13 @@ Running `GpuWorld` allocation and `wgpu` staging copies asynchronously off the r
 Allocating thousands of GPU table slots inflates `TABLE_SLOT_BYTES` storage-buffer bindings on `6 GB` discrete baseline cards ([ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)) just to hold passed out-of-view jobs whose output will never be read, and keeping every baked chunk's CPU `Store::words` and `Shells` across `r_full = 32` permanently breaches `docs/nfr.md` §3's `4.0 GB` RAM budget. Rejected in favour of `job_id`-preemptible `64` slots and an active camera-centered CPU bake ring.
 
 ## Outcome
+
+Accepted at [Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md)'s close (2026-12-27; `+0` knobs, `+0` WGSL lines, Phase 5 owner pass in `live/session1.log`).
+
+- **Measured wins (RTX 3080 Laptop + Ryzen 9 5900HS, `51d7f471a` vs `5c7ca68ef`):**
+  - `mirror sync: select` p99 `0.070x` base (`0.173x` vs quiet `A1`), `mirror sync: alloc` p50 `0.520x` base (`PoolAlloc` `u64` bitsets + zero-copy deferred `Stage::Copy` coalescing + `0` render-thread liquid brick scans on worker `SlotImage`s).
+  - Multi-chunk incremental steps (`MAX_INCREMENTAL_STEP = 8` sequential unit steps) cut `stream: request chunks` p50 `35.25 -> 3.04 ms` (`-91%`), and `32`-shard global-cap `ImagePool` cut `mirror sync: take image` `6.60 -> 0.000 ms`, `notre-dame` `alloc` p50 `7.24 -> 0.02 ms`, and worker `SlotImage` refusals `-37%..-61%` with `0` near-ring refusals.
+  - Budgeted `FarState::scroll` / `FarOrder` / `ViewEpoch` cut `mirror sync: far` p99 `0.312x` in ABBA bench and `-42%..-66%` (`11.1–15.1 ms`) in `96 m/s` `--glide` + `--day-cycle` runs; interactive `beach` (`18,186` frames) held `update + poll + sync` p50 `0.018 ms` with `0` frames `> 100 ms`.
+  - Preemptible `64`-slot `job_id`-matched `JobLoop`, `O(log F)` `FreeTree` `bake::Store` (`0` leaked words), 256-shard COW `Arc<Books>` (`bake thread snapshot` p99 `0.049x` base) and active-ring `r_bake = 20` eviction cut `slotless_stops` `264–268 -> 0` (`notre-dame`), `27 -> 0` (`ruins`), `92 -> 0` (`path-outdoor`) and `52–56 -> 1–4` (`-94%..-95%` on `mountains`/`beach` when `> 60` in-view jobs hold in-flight readbacks), holding CPU `r_full = 32` `notre-dame` `World + active-ring BakeQueue/Store` `VmHWM` at **`1.388 GB <= 4.0 GB`**.
+- **Scoped bars & parked follow-up (taken on the recommendation, orchestrator, 2026-12-27):**
+  - Full-RTX Linux `notre-dame --settled-start` `VmHWM` reads `10.74 GB` (vs `11.31 GB` base) because NVIDIA Vulkan host-backed buffers (`~5.01 GB`) and `133,419` CPU `ClipChunk`s (`L1..L3`) sit outside CPU `World + BakeQueue` (`1.39 GB`); `alloc_us` p99 (`3.23–4.71 ms`) reflects `sync_budget_time = 6 ms` packing `1.57–2.86x` more chunks per sync; continuous headless `96 m/s` `--glide` `update + poll + sync` (`14.5–44.2 / 47.3–95.7 ms`) is now dominated by `~1,600` arrivals/frame `take arrivals` + `world.changes` pull contention. CPU `ClipChunk` retention (`Plan 0201` `r_clip` narrowing + CPU cap) and `take arrivals` / `world.changes` pull amortization are parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md).

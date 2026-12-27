@@ -61,6 +61,33 @@ impl PageFree {
         Some(slot)
     }
 
+    /// Pops up to `max_count` contiguous free slots starting at the lowest free slot on this
+    /// page in O(1), returning `(first_slot, taken_count)` (at least 1 when non-empty).
+    fn alloc_run(&mut self, max_count: u32) -> Option<(u32, u32)> {
+        debug_assert!(max_count > 0);
+        if self.non_empty == 0 {
+            return None;
+        }
+        let w = self.non_empty.trailing_zeros() as usize;
+        let word = self.words[w];
+        let b = word.trailing_zeros();
+        let shifted = word >> b;
+        let avail_run = (!shifted).trailing_zeros();
+        let run = avail_run.min(max_count);
+        let mask = if run == 64 {
+            u64::MAX
+        } else {
+            ((1u64 << run) - 1) << b
+        };
+        self.words[w] &= !mask;
+        if self.words[w] == 0 {
+            self.non_empty &= !(1u64 << w);
+        }
+        let first = (w as u32) * 64 + b;
+        self.hwm = self.hwm.max((first + run) as u16);
+        Some((first, run))
+    }
+
     /// Marks `slot` free in O(1).
     fn free_slot(&mut self, slot: u32) {
         let w = (slot / 64) as usize;
@@ -108,6 +135,168 @@ impl PageFree {
     }
 }
 
+/// Hierarchical 3-level `u64` bitset of page indices (`l0` -> `l1` -> `l2`), covering up to
+/// `64^3 = 262,144` pages (64 GiB) with O(1) insert, remove, lowest-page lookup and pop, and
+/// ascending set-bit iteration (ADR-0143).
+#[derive(Clone, Debug, Default)]
+pub(super) struct PageBitset {
+    /// Bit `g` is set iff `l1[g] != 0`.
+    l0: u64,
+    /// Bit `o` of `l1[g]` is set iff `l2[g * 64 + o] != 0`.
+    l1: Vec<u64>,
+    /// Bit `b` of `l2[w]` is set iff page `w * 64 + b` is present.
+    l2: Vec<u64>,
+    len: usize,
+}
+
+impl PageBitset {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Inserts `page`; returns true if it was newly added.
+    pub(super) fn insert(&mut self, page: u32) -> bool {
+        let w = (page / 64) as usize;
+        let b = page % 64;
+        let g = w / 64;
+        let o = w % 64;
+        debug_assert!(g < 64, "page index {page} exceeds 3-level u64 bitset");
+        if w >= self.l2.len() {
+            self.l2.resize(w + 1, 0);
+        }
+        if g >= self.l1.len() {
+            self.l1.resize(g + 1, 0);
+        }
+        let bit = 1u64 << b;
+        if self.l2[w] & bit != 0 {
+            return false;
+        }
+        self.l2[w] |= bit;
+        self.l1[g] |= 1u64 << o;
+        self.l0 |= 1u64 << g;
+        self.len += 1;
+        true
+    }
+
+    /// Removes `page`; returns true if it was present.
+    pub(super) fn remove(&mut self, page: u32) -> bool {
+        let w = (page / 64) as usize;
+        let b = page % 64;
+        if w >= self.l2.len() {
+            return false;
+        }
+        let bit = 1u64 << b;
+        if self.l2[w] & bit == 0 {
+            return false;
+        }
+        self.l2[w] &= !bit;
+        if self.l2[w] == 0 {
+            let g = w / 64;
+            let o = w % 64;
+            self.l1[g] &= !(1u64 << o);
+            if self.l1[g] == 0 {
+                self.l0 &= !(1u64 << g);
+            }
+        }
+        self.len -= 1;
+        true
+    }
+
+    /// The lowest set page index in O(1), or `None` when empty.
+    pub(super) fn first(&self) -> Option<u32> {
+        if self.l0 == 0 {
+            return None;
+        }
+        let g = self.l0.trailing_zeros() as usize;
+        let o = self.l1[g].trailing_zeros() as usize;
+        let w = g * 64 + o;
+        let b = self.l2[w].trailing_zeros();
+        Some((w as u32) * 64 + b)
+    }
+
+    /// Removes and returns the lowest set page index in O(1).
+    pub(super) fn pop_first(&mut self) -> Option<u32> {
+        if self.l0 == 0 {
+            return None;
+        }
+        let g = self.l0.trailing_zeros() as usize;
+        let o = self.l1[g].trailing_zeros() as usize;
+        let w = g * 64 + o;
+        let b = self.l2[w].trailing_zeros();
+        self.l2[w] &= !(1u64 << b);
+        if self.l2[w] == 0 {
+            self.l1[g] &= !(1u64 << o);
+            if self.l1[g] == 0 {
+                self.l0 &= !(1u64 << g);
+            }
+        }
+        self.len -= 1;
+        Some((w as u32) * 64 + b)
+    }
+
+    #[cfg(test)]
+    pub(super) fn contains(&self, page: u32) -> bool {
+        let w = (page / 64) as usize;
+        let b = page % 64;
+        self.l2.get(w).is_some_and(|&word| word & (1u64 << b) != 0)
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.len
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Every set page index, ascending, visiting only non-zero words.
+    pub(super) fn iter(&self) -> PageBitsetIter<'_> {
+        PageBitsetIter {
+            set: self,
+            l0: self.l0,
+            g: 0,
+            l1: 0,
+            w: 0,
+            l2: 0,
+        }
+    }
+}
+
+/// Ascending iterator over set pages of a [`PageBitset`].
+pub(super) struct PageBitsetIter<'a> {
+    set: &'a PageBitset,
+    l0: u64,
+    g: usize,
+    l1: u64,
+    w: usize,
+    l2: u64,
+}
+
+impl Iterator for PageBitsetIter<'_> {
+    type Item = u32;
+
+    fn next(&mut self) -> Option<u32> {
+        while self.l2 == 0 {
+            while self.l1 == 0 {
+                if self.l0 == 0 {
+                    return None;
+                }
+                self.g = self.l0.trailing_zeros() as usize;
+                self.l0 &= self.l0 - 1;
+                self.l1 = self.set.l1[self.g];
+            }
+            let o = self.l1.trailing_zeros() as usize;
+            self.l1 &= self.l1 - 1;
+            self.w = self.g * 64 + o;
+            self.l2 = self.set.l2[self.w];
+        }
+        let b = self.l2.trailing_zeros();
+        self.l2 &= self.l2 - 1;
+        Some((self.w as u32) * 64 + b)
+    }
+}
+
 /// The pool's pages and the allocator of each bin.
 pub(super) struct PoolAlloc {
     /// The device's layout and the reservation: `reserved_units` and `reserved_records`.
@@ -120,11 +309,13 @@ pub(super) struct PoolAlloc {
     pub(super) page_live: Vec<u16>,
     pub(super) page_free: Vec<PageFree>,
     /// Pages handed out whose live slots fell to zero, taken lowest first by any bin.
-    pub(super) free_pages: BTreeSet<u32>,
+    pub(super) free_pages: PageBitset,
     /// The next page never handed out: the pool's high-water mark in pages.
     pub(super) next_page: u32,
     /// Reusable [`Fit`] scratch state kept across syncs to avoid per-chunk `HashMap` churn.
     pub(super) fit: Fit,
+    /// Reusable `(first_unit, run_slots)` scratch buffer for [`PoolAlloc::alloc_runs`].
+    pub(super) batch_runs: Vec<(u32, u32)>,
 }
 
 impl PoolAlloc {
@@ -135,9 +326,10 @@ impl PoolAlloc {
             page_bin: Vec::new(),
             page_live: Vec::new(),
             page_free: Vec::new(),
-            free_pages: BTreeSet::new(),
+            free_pages: PageBitset::new(),
             next_page: 0,
             fit: Fit::default(),
+            batch_runs: Vec::new(),
         }
     }
 }
@@ -176,7 +368,7 @@ impl Records {
     }
 }
 
-/// The slot allocator of one bin: owned pages and the ordered set of non-full pages.
+/// The slot allocator of one bin: owned pages and the bitset of non-full pages.
 #[derive(Debug, Default)]
 pub(super) struct BinAlloc {
     /// Slots of this bin holding a brick.
@@ -184,7 +376,7 @@ pub(super) struct BinAlloc {
     /// Pages currently owned by this bin (full and non-full).
     pub(super) pages: u32,
     /// Owned pages of this bin with at least one free slot, allocated lowest page first.
-    pub(super) non_full: BTreeSet<u32>,
+    pub(super) non_full: PageBitset,
 }
 
 impl BinAlloc {
@@ -259,6 +451,50 @@ impl Fit {
         self.freed.clear();
         self.local.clear();
         self.took = [false; BIN_COUNT];
+    }
+
+    /// Fast single-chunk fit check when `frees` is `None` (no tier-change frees): checks
+    /// record capacity and per-bin pages directly without resetting `freed`/`local` maps.
+    pub(super) fn check_new_only(
+        pool: &PoolAlloc,
+        recs: &Records,
+        new: [u64; BIN_COUNT],
+        new_record: bool,
+    ) -> Result<(), GpuWorldError> {
+        let reserved = u64::from(pool.layout.reserved_records);
+        let records = recs.mirrored.len() as u64;
+        if new_record && records + 1 > reserved {
+            return Err(GpuWorldError::RecordsTooLarge {
+                needed: (records + 1) * RECORD_BYTES,
+                limit: reserved * RECORD_BYTES,
+            });
+        }
+        let mut free_pages = pool.free_pages.len() as u64;
+        let mut fresh = 0u64;
+        for (k, &n) in new.iter().enumerate() {
+            if n == 0 {
+                continue;
+            }
+            let avail = pool.bins[k].available(k);
+            if n <= avail {
+                continue;
+            }
+            let rest = n - avail;
+            let per = u64::from(slots_per_page(k));
+            let pages = rest.div_ceil(per);
+            let take_free = pages.min(free_pages);
+            free_pages -= take_free;
+            fresh += pages - take_free;
+        }
+        let need = u64::from(pool.next_page) + fresh;
+        let limit = u64::from(pool.layout.reserved_pages());
+        if need > limit {
+            return Err(GpuWorldError::PoolTooLarge {
+                needed: need * PAGE_BYTES,
+                limit: limit * PAGE_BYTES,
+            });
+        }
+        Ok(())
     }
 
     /// Places one chunk: `frees` (the record of a tier change's old record), `new` slots of
@@ -388,14 +624,14 @@ impl PoolAlloc {
         self.page_live[p] == 0
     }
 
-    /// Frees page `p`, which holds no live slot, in O(1) bitset work and O(log P) page-set work.
+    /// Frees page `p`, which holds no live slot, in O(1) bitset work.
     pub(super) fn release_page(&mut self, p: u32) {
         let k = self.page_bin[p as usize]
             .take()
             .expect("a page released once") as usize;
         debug_assert_eq!(self.page_live[p as usize], 0);
         self.bins[k].pages -= 1;
-        self.bins[k].non_full.remove(&p);
+        self.bins[k].non_full.remove(p);
         self.page_free[p as usize].clear();
         self.free_pages.insert(p);
     }
@@ -430,25 +666,98 @@ impl PoolAlloc {
 
     /// One slot of bin `k`, lowest non-full page and lowest free slot first.
     pub(super) fn alloc(&mut self, k: usize) -> Result<u32, GpuWorldError> {
-        let page = match self.bins[k].non_full.first().copied() {
+        let page = match self.bins[k].non_full.first() {
             Some(p) => p,
             None => self.take_page(k)?,
         };
         let pf = &mut self.page_free[page as usize];
         let slot = pf.alloc_lowest().expect("non_full page has a free slot");
         if pf.is_full() {
-            self.bins[k].non_full.remove(&page);
+            self.bins[k].non_full.remove(page);
         }
         self.page_live[page as usize] += 1;
         self.bins[k].live += 1;
         Ok(page * PAGE_UNITS + slot * BINS[k])
     }
 
+    /// Allocates `count` slots of bin `k` as coalesced contiguous `(first_unit, run_slots)` runs
+    /// into `runs` (cleared first), lowest non-full page and lowest free slot first (ADR-0143).
+    /// Expanding each run `(u0, n)` to `[u0, u0 + BINS[k], ..., u0 + (n - 1) * BINS[k]]` yields
+    /// the exact sequence of `count` calls to [`PoolAlloc::alloc`].
+    pub(super) fn alloc_runs(
+        &mut self,
+        k: usize,
+        count: usize,
+        runs: &mut Vec<(u32, u32)>,
+    ) -> Result<(), GpuWorldError> {
+        runs.clear();
+        if count == 0 {
+            return Ok(());
+        }
+        let bin_units = BINS[k];
+        let mut rem = count as u32;
+        while rem > 0 {
+            let page = match self.bins[k].non_full.first() {
+                Some(p) => p,
+                None => self.take_page(k)?,
+            };
+            let page_base = page * PAGE_UNITS;
+            let pf = &mut self.page_free[page as usize];
+            let mut page_taken = 0u32;
+            while rem > 0 {
+                let Some((first_slot, run)) = pf.alloc_run(rem) else {
+                    break;
+                };
+                let first_unit = page_base + first_slot * bin_units;
+                if let Some((prev_u, prev_n)) = runs.last_mut()
+                    && *prev_u + *prev_n * bin_units == first_unit
+                {
+                    *prev_n += run;
+                } else {
+                    runs.push((first_unit, run));
+                }
+                page_taken += run;
+                rem -= run;
+            }
+            if pf.is_full() {
+                self.bins[k].non_full.remove(page);
+            }
+            self.page_live[page as usize] += page_taken as u16;
+            self.bins[k].live += page_taken;
+        }
+        Ok(())
+    }
+
+    /// Allocates `count` slots of bin `k` into `out` (cleared first), lowest non-full page and
+    /// lowest free slot first, extracting contiguous slot runs per `u64` bitset word (ADR-0143).
+    /// Produces the exact sequence of `count` calls to [`PoolAlloc::alloc`].
+    #[cfg(test)]
+    pub(super) fn alloc_batch(
+        &mut self,
+        k: usize,
+        count: usize,
+        out: &mut Vec<u32>,
+    ) -> Result<(), GpuWorldError> {
+        let mut runs = Vec::new();
+        self.alloc_runs(k, count, &mut runs)?;
+        out.clear();
+        out.reserve(count);
+        let bin_units = BINS[k];
+        for (first_unit, run) in runs {
+            let mut u = first_unit;
+            for _ in 0..run {
+                out.push(u);
+                u += bin_units;
+            }
+        }
+        Ok(())
+    }
+
     /// Freed slots (`slot < hwm`) of bin `k`, ascending by unit (`debug::free_slots`).
     pub(super) fn free_slots(&self, k: usize) -> Vec<u32> {
         let mut out = Vec::new();
         let b = BINS[k];
-        for &p in &self.bins[k].non_full {
+        for p in self.bins[k].non_full.iter() {
             self.page_free[p as usize].collect_freed(p, b, &mut out);
         }
         out
@@ -544,7 +853,7 @@ mod tests {
             p0.push(u);
         }
         assert_eq!(pool.spare_in_page(k2, 0), 0);
-        assert!(!pool.bins[k2].non_full.contains(&0));
+        assert!(!pool.bins[k2].non_full.contains(0));
         assert_eq!(pool.bins[k2].available(k2), 0);
 
         let mut p1 = Vec::new();
@@ -563,7 +872,7 @@ mod tests {
         }
         assert_eq!(pool.page_bin[0], None);
         assert_eq!(pool.page_live[0], 0);
-        assert!(pool.free_pages.contains(&0));
+        assert!(pool.free_pages.contains(0));
         assert_eq!(pool.bins[k2].pages, 1);
         assert_eq!(pool.bins[k2].available(k2), u64::from(cap2 - 5));
 
@@ -581,7 +890,7 @@ mod tests {
         assert_eq!(pool.bins[k2].pages, 0);
         assert_eq!(pool.bins[k2].live, 0);
         assert_eq!(pool.bins[k2].available(k2), 0);
-        assert!(pool.free_pages.contains(&1));
+        assert!(pool.free_pages.contains(1));
     }
 
     /// Freshly uploaded chunks receive strictly contiguous ascending slots within the lowest
@@ -731,5 +1040,91 @@ mod tests {
             Err(GpuWorldError::PoolTooLarge { .. })
         ));
         assert_eq!((fit.avail, fit.free_pages, fit.fresh), before);
+    }
+
+    /// `PageBitset` matches `BTreeSet<u32>` over seeded insert, remove, first, pop_first and
+    /// ascending iteration sequences spanning `0..16_384` pages (all three hierarchy levels).
+    #[test]
+    fn page_bitset_matches_btreeset_across_all_levels() {
+        let mut z = 0x0204_0001_u64;
+        let mut next = |n: u64| {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            svet_world::hash::mix64(z) % n
+        };
+        let mut bits = PageBitset::new();
+        let mut tree = BTreeSet::new();
+        // Exercise boundary pages around 64-word and 4096-word transitions.
+        for p in [0u32, 1, 63, 64, 4095, 4096, 8191, 8192, 16383] {
+            assert_eq!(bits.insert(p), tree.insert(p));
+        }
+        for step in 0..4_000 {
+            let p = next(16_384) as u32;
+            match next(5) {
+                0 | 1 => assert_eq!(bits.insert(p), tree.insert(p), "step {step} insert {p}"),
+                2 => assert_eq!(bits.remove(p), tree.remove(&p), "step {step} remove {p}"),
+                3 => assert_eq!(bits.pop_first(), tree.pop_first(), "step {step} pop_first"),
+                _ => {
+                    assert_eq!(bits.first(), tree.first().copied(), "step {step} first");
+                    assert_eq!(bits.contains(p), tree.contains(&p), "step {step} contains");
+                }
+            }
+            assert_eq!(bits.len(), tree.len(), "step {step} len");
+            assert_eq!(bits.is_empty(), tree.is_empty(), "step {step} is_empty");
+        }
+        assert_eq!(
+            bits.iter().collect::<Vec<_>>(),
+            tree.iter().copied().collect::<Vec<_>>()
+        );
+        while let Some(p) = bits.pop_first() {
+            assert_eq!(Some(p), tree.pop_first());
+        }
+        assert!(bits.is_empty() && tree.is_empty());
+    }
+
+    /// `PoolAlloc::alloc_batch` returns the exact unit sequence and leaves the exact pool state
+    /// as repeated single-slot `PoolAlloc::alloc` calls across fragmented pages and page wraps.
+    #[test]
+    fn alloc_batch_matches_single_alloc_under_fragmented_churn() {
+        let layout = test_layout(16, 64);
+        let mut single = PoolAlloc::new(layout);
+        let mut batched = PoolAlloc::new(layout);
+        let mut z = 0x0204_0002_u64;
+        let mut next = |n: u64| {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            svet_world::hash::mix64(z) % n
+        };
+        let mut live: [Vec<u32>; BIN_COUNT] = Default::default();
+        let mut buf = Vec::new();
+        for round in 0..80 {
+            let k = next(BIN_COUNT as u64) as usize;
+            let n = (1 + next(90)) as usize;
+            let mut want = Vec::with_capacity(n);
+            for _ in 0..n {
+                want.push(single.alloc(k).expect("single alloc"));
+            }
+            batched.alloc_batch(k, n, &mut buf).expect("batched alloc");
+            assert_eq!(buf, want, "round {round} bin {k} count {n}");
+            live[k].extend_from_slice(&want);
+            // Randomly free ~half of this bin's slots to create holes and emptied pages.
+            let fk = next(BIN_COUNT as u64) as usize;
+            let drop_n = live[fk].len() / 2;
+            for _ in 0..drop_n {
+                let idx = next(live[fk].len() as u64) as usize;
+                let u = live[fk].swap_remove(idx);
+                single.free_slot(u);
+                batched.free_slot(u);
+            }
+            assert_eq!(single.next_page, batched.next_page, "round {round}");
+            assert_eq!(
+                single.free_pages.iter().collect::<Vec<_>>(),
+                batched.free_pages.iter().collect::<Vec<_>>(),
+                "round {round} free_pages"
+            );
+            for b in 0..BIN_COUNT {
+                assert_eq!(single.bins[b].live, batched.bins[b].live);
+                assert_eq!(single.bins[b].pages, batched.bins[b].pages);
+                assert_eq!(single.free_slots(b), batched.free_slots(b));
+            }
+        }
     }
 }

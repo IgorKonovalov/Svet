@@ -26,8 +26,8 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::residency::{ShellKey, shell_offsets};
-use super::workers::lock;
-use super::{Streamer, unit_step};
+use super::workers::{ViewSnapshot, lock};
+use super::{MAX_INCREMENTAL_STEP, Streamer, incremental_step, unit_steps};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::{CHUNK_EDGE, ChunkCoord};
 
@@ -108,7 +108,9 @@ impl StreamView {
         let swept = match (self.sweep, to.sweep) {
             (None, None) => false,
             (Some((a, ra)), Some((b, rb))) => {
-                dot(a, b) < step || u64::from(ra.abs_diff(rb)) * 8 > u64::from(ra.max(rb))
+                let dr = ra.abs_diff(rb);
+                dot(a, b) < step
+                    || (dr >= CHUNK_EDGE as u32 && u64::from(dr) * 8 > u64::from(ra.max(rb)))
             }
             _ => true,
         };
@@ -426,7 +428,10 @@ impl ClipPlan {
                 continue;
             }
             let step = match (l.focus.as_slice(), chunks.as_slice()) {
-                ([a], [b]) => Some([0, 1, 2].map(|k| b.0[k] - a.0[k])).filter(|d| unit_step(*d)),
+                ([a], [b]) => {
+                    let d = [0, 1, 2].map(|k| b.0[k] - a.0[k]);
+                    incremental_step(d).then_some(d)
+                }
                 _ => None,
             };
             l.focus = chunks;
@@ -465,42 +470,52 @@ impl ClipPlan {
         queued
     }
 
-    /// Level `level`'s jobs after its single focus stepped by `d`: the queued jobs whose clip
-    /// chunk left the ball dropped, the entering shell queued where it needs a job. The jobs
-    /// queued.
+    /// Level `level`'s jobs after its single focus stepped by `d` (`1..=MAX_INCREMENTAL_STEP`
+    /// per axis): the queued jobs whose clip chunk left the ball dropped, the entering shell(s)
+    /// queued where they need a job. The jobs queued.
     fn shift_level(&mut self, level: u8, d: [i32; 3], tick: u64, jobs: &mut Vec<ClipKey>) -> u64 {
         let want2 = self.want2();
-        let entering = self.shell(want2, d, true);
-        let leaving = self.shell(want2, d, false);
-        let l = &mut self.levels[usize::from(level) - 1];
-        let f = l.focus[0];
-        let at = |o: &[i32; 3]| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k]));
-        jobs.retain(|k| {
-            if k.at.level != level || l.d2(k.at.chunk) <= want2 {
-                return true;
-            }
-            l.in_flight.remove(&k.at.chunk);
-            false
-        });
-        for o in leaving.iter() {
-            l.wanted_since.remove(&at(o));
+        let f = self.levels[usize::from(level) - 1].focus[0];
+        let old_f = ChunkCoord([0, 1, 2].map(|k| f.0[k] - d[k]));
+        {
+            let l = &mut self.levels[usize::from(level) - 1];
+            jobs.retain(|k| {
+                if k.at.level != level || l.d2(k.at.chunk) <= want2 {
+                    return true;
+                }
+                l.in_flight.remove(&k.at.chunk);
+                false
+            });
         }
         let kept = jobs.len();
-        for o in entering.iter() {
-            let c = at(o);
-            if l.resident.contains(&c) || l.in_flight.contains(&c) {
-                continue;
+        let mut cur = old_f;
+        for s in unit_steps(d) {
+            cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
+            let entering = self.shell(want2, s, true);
+            let leaving = self.shell(want2, s, false);
+            let l = &mut self.levels[usize::from(level) - 1];
+            for o in leaving.iter() {
+                let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                if l.d2(c) > want2 {
+                    l.wanted_since.remove(&c);
+                }
             }
-            l.in_flight.insert(c);
-            l.wanted_since.entry(c).or_insert(tick);
-            jobs.push(ClipKey {
-                place: PLACE_COARSEST,
-                finer: 0,
-                margin: false,
-                fallback: false,
-                d2: 0,
-                at: ClipCoord { level, chunk: c },
-            });
+            for o in entering.iter() {
+                let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                if l.d2(c) > want2 || l.resident.contains(&c) || l.in_flight.contains(&c) {
+                    continue;
+                }
+                l.in_flight.insert(c);
+                l.wanted_since.entry(c).or_insert(tick);
+                jobs.push(ClipKey {
+                    place: PLACE_COARSEST,
+                    finer: 0,
+                    margin: false,
+                    fallback: false,
+                    d2: 0,
+                    at: ClipCoord { level, chunk: c },
+                });
+            }
         }
         (jobs.len() - kept) as u64
     }
@@ -552,59 +567,46 @@ impl ClipPlan {
 
     /// The queue key of `at` for the focus full chunks `focus` and the live `r_full`.
     fn key(&self, at: ClipCoord, focus: &[ChunkCoord], r_full: i32) -> ClipKey {
-        let k = i64::from(at.level);
-        let under = if at.level == 1 {
-            r_full
-        } else {
-            self.cfg.r_clip
-        };
-        let switch = ((i64::from(under) - 2).max(0) * i64::from(CHUNK_EDGE)) << (k - 1);
-        let lo = at.min_voxel();
-        let span = at.span();
-        let mut best: Option<(i64, i64)> = None;
-        for f in focus {
-            let p =
-                f.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE) + i64::from(CHUNK_EDGE) / 2);
-            let (mut d2, mut far2) = (0, 0);
-            for a in 0..3 {
-                let c = lo[a] + span / 2 - p[a];
-                d2 += c * c;
-                let (n, x) = (lo[a] - p[a], lo[a] + span - p[a]);
-                far2 += (n * n).max(x * x);
-            }
-            if best.is_none_or(|b| d2 < b.0) {
-                best = Some((d2, far2));
-            }
-        }
-        let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
-        let finer = self.levels.len() as u8 - at.level;
-        let (place, margin) = match self.view {
-            Some(v) => {
-                let in_frustum = focus.iter().any(|f| v.frustum_holds_clip(*f, at));
-                let in_cone = in_frustum || focus.iter().any(|f| v.holds_clip(*f, at));
-                if !in_cone {
-                    if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
-                        (PLACE_CASTER, false)
-                    } else {
-                        (PLACE_OUTSIDE, false)
-                    }
-                } else if finer == 0 {
-                    (PLACE_COARSEST, !in_frustum)
-                } else {
-                    (PLACE_FINER, !in_frustum)
-                }
-            }
-            None if finer == 0 => (PLACE_COARSEST, false),
-            None => (PLACE_FINER, false),
-        };
-        ClipKey {
-            place,
-            finer,
-            margin,
-            fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
-            d2,
+        key_of(
             at,
-        }
+            focus,
+            r_full,
+            self.levels.len() as u8,
+            self.cfg.r_clip,
+            self.view,
+        )
+    }
+
+    /// Clears in-flight bookkeeping for a clip job skipped by a worker via [`SharedFocus`].
+    /// If `at` is wanted again at the live focus (`!resident && d2 <= want2`), re-inserts it
+    /// into `in_flight` and returns its [`ClipKey`] so the caller can re-queue it (ADR-0143).
+    pub(super) fn skipped(
+        &mut self,
+        at: ClipCoord,
+        focus: &[ChunkCoord],
+        r_full: i32,
+        tick: u64,
+    ) -> Option<ClipKey> {
+        let want2 = self.want2();
+        let idx = usize::from(at.level).checked_sub(1)?;
+        let wanted = {
+            let l = self.levels.get_mut(idx)?;
+            l.in_flight.remove(&at.chunk);
+            l.wanted_since.remove(&at.chunk);
+            if !l.resident.contains(&at.chunk) && l.d2(at.chunk) <= want2 {
+                l.in_flight.insert(at.chunk);
+                l.wanted_since.entry(at.chunk).or_insert(tick);
+                true
+            } else {
+                false
+            }
+        };
+        wanted.then(|| self.key(at, focus, r_full))
+    }
+
+    /// The squared clip keep radius `(r_clip + h)^2`.
+    pub(super) fn keep_r2(&self) -> i64 {
+        self.keep2()
     }
 
     /// A finished coarse call for `at`: whether to insert it, with its latency in ticks. A clip
@@ -636,7 +638,9 @@ impl ClipPlan {
             let l = &self.levels[i];
             let step = match (l.focus.as_slice(), l.swept_focus) {
                 ([f], Some(g)) if !l.sweep_full => {
-                    Some((*f, [0, 1, 2].map(|k| f.0[k] - g.0[k]))).filter(|(_, d)| unit_step(*d))
+                    let d = [0, 1, 2].map(|k| f.0[k] - g.0[k]);
+                    let m = d[0].abs().max(d[1].abs()).max(d[2].abs());
+                    (m <= MAX_INCREMENTAL_STEP).then_some((g, d))
                 }
                 _ => None,
             };
@@ -651,22 +655,25 @@ impl ClipPlan {
                 v
             };
             let gone = match step {
-                Some((f, d)) => {
-                    let shell = if d == [0; 3] {
-                        Arc::new(Vec::new())
-                    } else {
-                        self.shell(keep2, d, false)
-                    };
-                    let l = &self.levels[i];
-                    let mut v: Vec<ChunkCoord> = shell
-                        .iter()
-                        .map(|o| ChunkCoord([0, 1, 2].map(|k| f.0[k] + o[k])))
-                        .filter(|c| l.resident.contains(c))
-                        .collect();
+                Some((g, d)) => {
+                    let mut v = Vec::new();
+                    let mut cur = g;
+                    for s in unit_steps(d) {
+                        cur = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + s[k]));
+                        let shell = self.shell(keep2, s, false);
+                        let l = &self.levels[i];
+                        for o in shell.iter() {
+                            let c = ChunkCoord([0, 1, 2].map(|k| cur.0[k] + o[k]));
+                            if l.resident.contains(&c) && l.d2(c) > keep2 {
+                                v.push(c);
+                            }
+                        }
+                    }
                     v.sort_unstable();
+                    v.dedup();
                     #[cfg(any(test, feature = "stream-oracle"))]
                     if oracle {
-                        assert_eq!(v, full_scan(l), "incremental clip sweep");
+                        assert_eq!(v, full_scan(&self.levels[i]), "incremental clip sweep");
                         self.oracle_checks.1 += 1;
                     }
                     v
@@ -748,8 +755,9 @@ impl Streamer {
         self.plan.view
     }
 
-    /// An update whose focus chunks did not change: keys the near and clip queues again when
-    /// the view turned past the step.
+    /// An update whose focus chunks did not change: publishes the turned view and bumps
+    /// [`SharedFocus::view_epoch`] in `O(1)` without locking or sorting the worker queues on
+    /// the render thread (ADR-0143); workers lazily re-bucket when they next take a job.
     pub(super) fn turn_view(&mut self) {
         let turned = match (self.plan.view, self.wanted_view) {
             (Some(a), Some(b)) => a.turned(&b),
@@ -759,22 +767,88 @@ impl Streamer {
             return;
         }
         self.plan.view = self.wanted_view;
-        let mut q = lock(&self.shared.queue);
-        q.coalesce_jobs();
-        self.plan.rekey_jobs(&mut q.jobs);
-        q.index_unboosted();
-        if let Some(clip) = self.clip.as_mut()
-            && !clip.unsupported
-        {
-            clip.rekey(
-                &self.plan.focus,
-                self.plan.residency.r_full,
-                self.plan.view,
-                &mut q.clip,
-            );
-        }
-        drop(q);
+        let (clip_levels, clip_r_clip) = match self.clip.as_mut() {
+            Some(clip) => {
+                clip.view = self.wanted_view;
+                if clip.unsupported {
+                    (0, 0)
+                } else {
+                    (clip.levels.len() as u8, clip.cfg.r_clip)
+                }
+            }
+            None => (0, 0),
+        };
+        let snap = ViewSnapshot {
+            focus: self.plan.focus.clone(),
+            r_full: self.plan.residency.r_full,
+            view: self.plan.view,
+            clip_levels,
+            clip_r_clip,
+        };
+        *lock(&self.shared.pending_view) = Some(snap);
+        self.shared.focus.bump_view_epoch();
         self.shared.wake.notify_all();
+    }
+}
+
+/// Pure [`ClipKey`] computation shared by [`ClipPlan`] and off-thread worker view re-bucketing
+/// (ADR-0143).
+pub(super) fn key_of(
+    at: ClipCoord,
+    focus: &[ChunkCoord],
+    r_full: i32,
+    levels: u8,
+    r_clip: i32,
+    view: Option<StreamView>,
+) -> ClipKey {
+    let k = i64::from(at.level);
+    let under = if at.level == 1 { r_full } else { r_clip };
+    let switch = ((i64::from(under) - 2).max(0) * i64::from(CHUNK_EDGE)) << (k - 1);
+    let lo = at.min_voxel();
+    let span = at.span();
+    let mut best: Option<(i64, i64)> = None;
+    for f in focus {
+        let p =
+            f.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE) + i64::from(CHUNK_EDGE) / 2);
+        let (mut d2, mut far2) = (0, 0);
+        for a in 0..3 {
+            let c = lo[a] + span / 2 - p[a];
+            d2 += c * c;
+            let (n, x) = (lo[a] - p[a], lo[a] + span - p[a]);
+            far2 += (n * n).max(x * x);
+        }
+        if best.is_none_or(|b| d2 < b.0) {
+            best = Some((d2, far2));
+        }
+    }
+    let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
+    let finer = levels.saturating_sub(at.level);
+    let (place, margin) = match view {
+        Some(v) => {
+            let in_frustum = focus.iter().any(|f| v.frustum_holds_clip(*f, at));
+            let in_cone = in_frustum || focus.iter().any(|f| v.holds_clip(*f, at));
+            if !in_cone {
+                if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
+                    (PLACE_CASTER, false)
+                } else {
+                    (PLACE_OUTSIDE, false)
+                }
+            } else if finer == 0 {
+                (PLACE_COARSEST, !in_frustum)
+            } else {
+                (PLACE_FINER, !in_frustum)
+            }
+        }
+        None if finer == 0 => (PLACE_COARSEST, false),
+        None => (PLACE_FINER, false),
+    };
+    ClipKey {
+        place,
+        finer,
+        margin,
+        fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
+        d2,
+        at,
     }
 }
 

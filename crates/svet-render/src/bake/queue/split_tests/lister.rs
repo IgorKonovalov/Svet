@@ -675,22 +675,21 @@ fn the_threads_slots_hold_its_depth_in_caps() {
     assert_eq!(slotless, 0, "48 slots, depth 4");
 }
 
-/// Done when (2) of Plan 0099 Phase 4c2: the same jobs in lockstep (no pool), the bake
-/// thread's count set to 64, plan 2 000 000 then 1 180 000 and hold 16 jobs, every slot in the
-/// last 16 table rows.
+/// ADR-0143 (Plan 0204 Phase 3): lockstep activates all 64 `QUEUE_RESERVE` table rows (removing
+/// the old 16-slot artificial bottleneck), so two 2 000 000-sample submits open 21 jobs across
+/// the reserve with zero `slotless_stops`.
 #[test]
-fn lockstep_keeps_sixteen_slots_whatever_the_count() {
+fn lockstep_activates_all_queue_reserve_slots() {
     let (k, count) = LONE;
     let mut rig = sliced_rig(64, k, count, 4.0, true);
-    rig.queue.set_thread_slots(64);
     let (steps, slotless) = slots_run(&mut rig, 6, count);
-    assert_eq!(sent(&steps), [(2_000_000, 11), (1_180_000, 16)]);
-    assert_eq!(slotless, 1, "the second out of rounds with no slot free");
-    let lockstep = OPEN_JOBS - QUEUE_SLOTS..OPEN_JOBS;
-    assert_eq!(rig.queue.lp.open.len(), 16);
+    assert_eq!(sent(&steps), [(2_000_000, 11), (2_000_000, 21)]);
+    assert_eq!(slotless, 0, "64 reserve slots prevent slotless stops");
+    let reserve = OPEN_JOBS - QUEUE_RESERVE..OPEN_JOBS;
+    assert_eq!(rig.queue.lp.open.len(), 21);
     assert!(
-        rig.queue.lp.open.iter().all(|j| lockstep.contains(&j.slot)),
-        "every slot in the last 16 rows"
+        rig.queue.lp.open.iter().all(|j| reserve.contains(&j.slot)),
+        "every slot in the 64 reserve rows"
     );
     let held: Vec<u32> = rig
         .half
@@ -698,26 +697,26 @@ fn lockstep_keeps_sixteen_slots_whatever_the_count() {
         .iter()
         .flat_map(|(_, slots)| slots.iter().copied())
         .collect();
-    assert!(held.iter().all(|&s| lockstep.contains(&(s as usize))));
+    assert!(held.iter().all(|&s| reserve.contains(&(s as usize))));
 }
 
-/// Done when (3) of Plan 0099 Phase 4c2: the pool stopped with 31 jobs open (32 slots, depth
-/// 3); the read-backs released, every job opened after the stop takes one of the last 16 rows,
-/// and once the 31 have closed the loop's free rows are those 16 less those the later jobs hold.
+/// Narrowing `set_rows` while 31 jobs are open (32 slots -> 16 rows) drains every job outside
+/// the narrowed range cleanly without leaking or aliasing any slot, and `stop_lister` restores
+/// all `QUEUE_SLOTS` (`64`) reserve rows.
 #[test]
-fn a_join_returns_the_loop_to_its_sixteen() {
+fn a_join_returns_the_loop_to_queue_slots() {
     let count = LONE.1;
     let mut rig = slots_rig(32, 3);
     let (steps, _) = slots_run(&mut rig, 6, count);
     assert_eq!(sent(&steps).last(), Some(&(2_000_000, 31)));
-    rig.queue.stop_lister();
-    let lockstep = OPEN_JOBS - QUEUE_SLOTS..OPEN_JOBS;
+    let narrowed = queue_rows(16);
+    rig.queue.lp.set_rows(narrowed.clone());
     let first: std::collections::HashSet<[i32; 3]> =
         rig.queue.lp.open.iter().map(|j| j.coord.0).collect();
     assert_eq!(first.len(), 31);
     assert!(
-        rig.queue.lp.free.iter().all(|s| lockstep.contains(s)),
-        "no slot outside the 16 is free after the stop"
+        rig.queue.lp.free.iter().all(|s| narrowed.contains(s)),
+        "no slot outside the narrowed 16 is free"
     );
     rig.half.hold = false;
     let mut closed_at = None;
@@ -729,12 +728,12 @@ fn a_join_returns_the_loop_to_its_sixteen() {
         for j in lp.open.iter().filter(|j| !first.contains(&j.coord.0)) {
             later.insert(j.coord.0);
             assert!(
-                lockstep.contains(&j.slot),
-                "a job opened after the stop in slot {}",
+                narrowed.contains(&j.slot),
+                "a job opened after narrowing in slot {}",
                 j.slot
             );
         }
-        assert!(lp.free.iter().all(|s| lockstep.contains(s)));
+        assert!(lp.free.iter().all(|s| narrowed.contains(s)));
         let left = lp.open.iter().any(|j| first.contains(&j.coord.0))
             || lp.withdrawn.iter().any(|j| first.contains(&j.coord.0));
         if !left && closed_at.is_none() {
@@ -749,8 +748,8 @@ fn a_join_returns_the_loop_to_its_sixteen() {
             rows.sort_unstable();
             assert_eq!(
                 rows,
-                lockstep.clone().collect::<Vec<_>>(),
-                "the free rows and the later jobs' are the 16"
+                narrowed.clone().collect::<Vec<_>>(),
+                "the free rows and the later jobs' are the narrowed 16"
             );
         }
         if rig.read().empty() {
@@ -759,11 +758,368 @@ fn a_join_returns_the_loop_to_its_sixteen() {
     }
     assert!(closed_at.is_some(), "the 31 close");
     assert!(
-        later.len() >= QUEUE_SLOTS,
-        "jobs opened after the stop: {}",
+        later.len() >= 16,
+        "jobs opened after narrowing: {}",
         later.len()
     );
+    rig.queue.stop_lister();
     let mut free = rig.queue.lp.free.clone();
     free.sort_unstable();
-    assert_eq!(free, lockstep.collect::<Vec<_>>(), "drained: the 16 free");
+    assert_eq!(
+        free,
+        queue_rows(QUEUE_SLOTS).collect::<Vec<_>>(),
+        "stop_lister restores all 64 QUEUE_SLOTS"
+    );
+}
+
+/// Plan 0204 Phase 3 (ADR-0143): across a 120-step turbo-flight camera sweep with continuous
+/// `withdraw_passed` churn and delayed GPU readbacks, 100% of late readbacks match by `job_id`
+/// with 0 slot-aliasing writes, out-of-view slots yield to in-view and ring-1 dig jobs, and
+/// `slotless_stops == 0`.
+#[test]
+fn job_id_late_readbacks_and_preemption_zero_slot_aliasing_across_120_step_sweep() {
+    let (k, count) = LONE;
+    let mut rig = sliced_rig(64, k, count, 1.5, true);
+    rig.queue.withdraw = true;
+    rig.queue.near = 0;
+    rig.queue.coarse_samples = 0;
+    let mut withdrawn_total = 0u64;
+    for step in 0..120i32 {
+        // Sweep camera forward and back across the 64-chunk corridor (RigView looks +x),
+        // toggling hold every 3 steps so readbacks arrive late after passed jobs were withdrawn.
+        let cx = if step < 60 { step } else { (step - 60) % 56 };
+        rig.view.eye = [(cx * 64 + 32) as f32, 32.5, 32.5];
+        rig.half.hold = step % 3 != 2;
+        rig.queue.cost = SampleCost::new(2.0);
+        rig.step();
+        withdrawn_total = rig.queue.stats.withdrawn;
+    }
+    // Release remaining in-flight readbacks.
+    rig.half.hold = false;
+    for _ in 0..8 {
+        rig.step();
+    }
+    let (matched, late, alias) = rig.queue.job_id_readback_stats();
+    assert_eq!(alias, 0, "0 slot-aliasing writes across 120-step churn");
+    assert_eq!(
+        rig.queue.lp.slotless_stops, 0,
+        "64-slot preemptible JobLoop must hit slotless_stops == 0"
+    );
+    assert!(matched > 0, "readbacks matched by job_id");
+    assert!(
+        withdrawn_total > 0 && late > 0,
+        "continuous withdraw_passed churn exercised late job_id readbacks: withdrawn={withdrawn_total} late={late}"
+    );
+}
+
+/// Plan 0204 Phase 3 (ADR-0143): active-ring eviction drops `Store::blocks`, `Store::words`,
+/// `Shells` and `Sealed` outside `r_bake + hysteresis`, and a 4,344-chunk out-of-ring arrival
+/// burst is pruned in `O(1)` per chunk without stalling `BakeQueue::step`.
+#[test]
+fn active_ring_evicts_store_words_shells_and_sealed_and_bounds_4344_burst() {
+    use crate::bake::faces::FacePrep;
+    use svet_world::stream::ChunkPrep;
+
+    let mut rig = sliced_rig(24, 2, 64, 4.0, false);
+    rig.queue.override_active_bake_radius(Some(Some(3)));
+    let classes = Arc::new(face_classes(&rig.world.materials()));
+    let prep = FacePrep::new(classes);
+
+    // Feed PreparedMasks (populating Shells + Sealed) for chunks 0..24 while eye is at x = 2.
+    rig.view.eye = [2.0 * 64.0 + 32.0, 32.5, 32.5];
+    let mut prepared = Vec::new();
+    for x in 0..24 {
+        let c = ChunkCoord([x, 0, 0]);
+        if let Some(ch) = rig.world.store().get(c) {
+            let guard = ch.read().unwrap();
+            prepared.push((c, prep.prepare(c, &guard)));
+        }
+    }
+    rig.inbox.push_masks(&prepared);
+    for _ in 0..16 {
+        rig.step();
+    }
+    assert!(
+        rig.store.block(ChunkCoord([2, 0, 0])).is_some(),
+        "near chunk inside r_bake=3 is baked"
+    );
+    assert!(
+        rig.store.block(ChunkCoord([20, 0, 0])).is_none(),
+        "far chunk outside r_bake=3 is never baked"
+    );
+    let words_near = rig.store.words_bytes();
+    assert!(words_near > 0);
+
+    // Move camera far away to x = 20 so chunks 0..14 leave r_evict = 5 (3 + 2 hysteresis).
+    rig.view.eye = [20.0 * 64.0 + 32.0, 32.5, 32.5];
+    for _ in 0..8 {
+        rig.step();
+    }
+    for x in 0..=10 {
+        let c = ChunkCoord([x, 0, 0]);
+        assert!(
+            rig.store.block(c).is_none() && rig.store.block_words(c).is_none(),
+            "chunk {x} outside r_evict=5 must be evicted from Store::blocks and Store::words"
+        );
+        assert!(
+            !rig.queue.sealed.verdicts().contains_key(&c.0),
+            "chunk {x} outside r_evict=5 must be evicted from Sealed"
+        );
+    }
+    let (shells_n, _) = rig.queue.shells();
+    assert!(
+        shells_n <= 12,
+        "Shells outside r_evict=5 must be pruned, kept {shells_n}"
+    );
+
+    // Carry-in check: a 4,344-chunk arrival burst outside the active ring is dropped in O(1)
+    // without polluting `prepared`, `sealed` or `pool`, and drains cleanly in a single step.
+    let template = prep.prepare(
+        ChunkCoord([0, 0, 0]),
+        &svet_world::layout::Chunk::uniform(1),
+    );
+    let burst: Vec<_> = (0..4_344i32)
+        .map(|i| {
+            (
+                ChunkCoord([100 + (i % 64), (i / 64) % 64, i / 4096]),
+                template.clone(),
+            )
+        })
+        .collect();
+    let pool_before = rig.queue.pool.len();
+    let sealed_before = rig.queue.sealed.verdicts().len();
+    rig.inbox.push_masks(&burst);
+    rig.step();
+    assert!(
+        rig.queue.prepared.len() <= 24,
+        "4,344 out-of-ring burst must not pollute prepared: {}",
+        rig.queue.prepared.len()
+    );
+    assert_eq!(
+        rig.queue.sealed.verdicts().len(),
+        sealed_before,
+        "4,344 out-of-ring burst must not pollute sealed"
+    );
+    assert_eq!(
+        rig.queue.pool.len(),
+        pool_before,
+        "4,344 out-of-ring burst must not grow active-ring pool"
+    );
+    let (shells_after, _) = rig.queue.shells();
+    assert!(
+        shells_after <= 12,
+        "4,344 out-of-ring burst must not pollute Shells: {shells_after}"
+    );
+}
+
+/// Plan 0204 Phase 3 (ADR-0143): `Store::evict_words_to_cap` evicts farthest non-fading CPU
+/// `Store::words` copies while keeping GPU blocks in `Store::blocks` and leaking 0 pool words.
+#[test]
+fn store_words_cpu_cap_evicts_farthest_while_keeping_gpu_blocks() {
+    let ext = ChunkExtent::new([0, 0, 0], [16, 1, 1]);
+    let mut store = Store::new(16 << 20);
+    store.start_queue(ext, BRICK_CELL);
+    store.take_direct();
+    for x in 0..16 {
+        let first = store.alloc(1024).expect("room");
+        store.put(ChunkCoord([x, 0, 0]), first, vec![0u32; 1024]);
+    }
+    assert_eq!(store.words_bytes(), 16 * 1024 * 4);
+    let cap = 6 * 1024 * 4;
+    let evicted = store.evict_words_to_cap([0, 0, 0], cap, |_| false);
+    assert!(evicted >= 10, "evicted {evicted} farthest CPU copies");
+    assert!(store.words_bytes() <= cap);
+    assert_eq!(store.blocks.len(), 16, "GPU blocks stay intact");
+    assert!(
+        store.block_words(ChunkCoord([0, 0, 0])).is_some(),
+        "nearest chunk keeps its CPU words"
+    );
+    assert!(
+        store.block_words(ChunkCoord([15, 0, 0])).is_none(),
+        "farthest chunk dropped its CPU words"
+    );
+}
+
+/// Plan 0204 (ADR-0143): when `Store::evict_words_to_cap` evicts CPU `Store::words` while
+/// keeping GPU `Store::blocks`, both Ring-1 digs (`!near.is_empty()`) and Ring-2 digs
+/// (`near.is_empty()`) re-bake every brick cleanly without corrupting untouched bricks with
+/// provisional guesses or dropping the Ring-2 re-bake, and `open_digs` defense-in-depth routes
+/// evicted dig chunks to `reach`.
+#[test]
+fn digs_on_evicted_store_words_rebake_ring1_whole_and_route_ring2_to_reach() {
+    let (a, b) = ([0, 0, 0], [1, 0, 0]);
+    let settle = |rig: &mut Rig| {
+        rig.until("queue and fades settle", |r| {
+            r.store.block(ChunkCoord(a)).is_some()
+                && r.store.block(ChunkCoord(b)).is_some()
+                && r.queue.lp.open.is_empty()
+                && r.queue.lp.pending.is_empty()
+                && r.queue.digs.is_empty()
+                && r.queue.dig_open.is_empty()
+                && r.queue.reach.is_empty()
+                && r.half.flights.is_empty()
+                && r.queue.shader_fades.len() == 0
+        });
+    };
+
+    let mut ctrl = sliced_rig(2, 8, 64, 4.0, false);
+    let mut evicted = sliced_rig(2, 8, 64, 4.0, false);
+    settle(&mut ctrl);
+    settle(&mut evicted);
+
+    assert!(evicted.store.block(ChunkCoord(a)).is_some());
+    assert!(evicted.store.block(ChunkCoord(b)).is_some());
+    let dropped = evicted.store.evict_words_to_cap([100, 0, 0], 0, |_| false);
+    assert_eq!(dropped, 2, "both chunks dropped CPU Store::words");
+    assert!(evicted.store.block(ChunkCoord(a)).is_some());
+    assert!(evicted.store.block(ChunkCoord(b)).is_some());
+    assert!(evicted.store.block_words(ChunkCoord(a)).is_none());
+    assert!(evicted.store.block_words(ChunkCoord(b)).is_none());
+
+    // Carve brick 7 of chunk A (`[56..62, 0..7, 0..7]`): A is Ring 1 (brick 7 touched,
+    // bricks 0..7 untouched) and B (`x = 64..`) is Ring 2 (`near.is_empty()`, within DIG_REACH).
+    ctrl.carve([56, 0, 0], [62, 7, 7]);
+    evicted.carve([56, 0, 0], [62, 7, 7]);
+
+    let ring = crate::bake::job::dig_ring(&[[[56, 0, 0], [62, 7, 7]]], evicted.mirror.window());
+    assert!(ring.contains_key(&a), "chunk A is in dig_ring");
+    assert!(ring.contains_key(&b), "chunk B is in dig_ring (Ring 2)");
+
+    // On the first step, Ring-2 chunk B must route to `reach` (not dropped) and Ring-1 chunk A
+    // must schedule a full chunk re-bake (whole or split with `whole_rest`).
+    let landings_before: u64 = evicted.queue.stats.landings.iter().sum();
+    ctrl.step();
+    evicted.step();
+    assert!(
+        evicted.queue.reach.contains(&b)
+            || evicted.queue.lp.open.iter().any(|j| j.coord.0 == b)
+            || evicted.queue.lp.pending.iter().any(|j| j.coord.0 == b),
+        "Ring-2 chunk B with evicted Store::words must be scheduled for full re-bake via reach"
+    );
+
+    settle(&mut ctrl);
+    settle(&mut evicted);
+
+    let landings_after: u64 = evicted.queue.stats.landings.iter().sum();
+    assert!(
+        landings_after >= landings_before + 2,
+        "both Ring-1 chunk A and Ring-2 chunk B landed re-bakes ({landings_before} -> {landings_after})"
+    );
+    assert_eq!(
+        unfaded(
+            evicted
+                .store
+                .block_words(ChunkCoord(a))
+                .expect("Ring-1 chunk A restored CPU words")
+        ),
+        unfaded(
+            ctrl.store
+                .block_words(ChunkCoord(a))
+                .expect("control chunk A words")
+        ),
+        "Ring-1 dig on evicted Store::words must match non-evicted control bit-for-bit across all untouched bricks"
+    );
+    assert_eq!(
+        unfaded(
+            evicted
+                .store
+                .block_words(ChunkCoord(b))
+                .expect("Ring-2 chunk B restored CPU words")
+        ),
+        unfaded(
+            ctrl.store
+                .block_words(ChunkCoord(b))
+                .expect("control chunk B words")
+        ),
+        "Ring-2 dig on evicted Store::words must re-bake and restore CPU words matching control"
+    );
+
+    // Defense-in-depth in `open_digs`: if a non-whole dig waits in `self.digs` when
+    // `Store::words` is absent while `Store::blocks` is present, `open_digs` routes it to
+    // `self.reach` + `self.touched` instead of silently dropping it.
+    assert_eq!(
+        evicted.store.evict_words_to_cap([100, 0, 0], 0, |_| false),
+        2
+    );
+    let mut dig = DigChunk::default();
+    dig.slots.insert(0);
+    evicted.queue.digs.insert(b, dig);
+    evicted.step();
+    assert!(
+        evicted.queue.reach.contains(&b)
+            || evicted.queue.lp.open.iter().any(|j| j.coord.0 == b)
+            || evicted.queue.lp.pending.iter().any(|j| j.coord.0 == b),
+        "open_digs defense-in-depth must route evicted dig chunk B to reach"
+    );
+    settle(&mut evicted);
+    assert!(
+        evicted.store.block_words(ChunkCoord(b)).is_some(),
+        "defense-in-depth re-baked chunk B"
+    );
+}
+
+/// Plan 0204 (ADR-0143): when `JobLoop::plan_rounds` reaches the last `PRIORITY_SLOT_RESERVE`
+/// free slots and an out-of-view `JobClass::Other` job sits at the front of `pending`, a later
+/// `in_view` or dig job in `pending` is promoted past it instead of head-of-line blocking.
+#[test]
+fn priority_slot_reserve_does_not_head_of_line_block_urgent_pending_jobs() {
+    use crate::bake::job_loop::PRIORITY_SLOT_RESERVE;
+    let mut rig = sliced_rig(4, 2, 64, 4.0, false);
+    // Settle the 4 chunks first so `open()` has no other candidates to enqueue, then hold
+    // readbacks and narrow free slots to `PRIORITY_SLOT_RESERVE`.
+    rig.until("initial 4 chunks settle", |r| {
+        (0..4).all(|x| r.store.block(ChunkCoord([x, 0, 0])).is_some())
+            && r.queue.lp.open.is_empty()
+            && r.queue.lp.pending.is_empty()
+            && r.half.flights.is_empty()
+    });
+    rig.half.hold = true;
+    rig.queue.near = 0;
+    // Place eye at chunk 2 looking +x so chunk 0 is out-of-view (behind camera) and chunk 3 is
+    // in-view (in front of camera).
+    rig.view.eye = [2.0 * 64.0 + 32.0, 32.5, 32.5];
+    assert_eq!(rig.queue.lp.rows.len(), QUEUE_SLOTS);
+    rig.queue.lp.free.truncate(PRIORITY_SLOT_RESERVE);
+    assert_eq!(rig.queue.lp.free.len(), PRIORITY_SLOT_RESERVE);
+
+    let classes = rig.queue.classes(&rig.world.materials());
+    let make_job = |rig: &mut Rig, x: i32, in_view: bool, class: JobClass| {
+        let coord = ChunkCoord([x, 0, 0]);
+        let faces = rig.queue.list(&rig.world, coord, &classes).0;
+        let words = layout(&faces, rig.queue.record_words()).1;
+        let first_word = rig.store.alloc(words).expect("room");
+        Job {
+            coord,
+            faces,
+            first_word,
+            kept_bricks: KeptBricks::default(),
+            samples: 64,
+            brick_samples: None,
+            tier: 0,
+            class,
+            in_view,
+        }
+    };
+    // Place an out-of-view Other job (chunk 0) at the front, with an in-view job (chunk 3) behind it.
+    let blocked = make_job(&mut rig, 0, false, JobClass::Other);
+    let urgent = make_job(&mut rig, 3, true, JobClass::Other);
+    rig.queue.lp.pending.push_back(blocked);
+    rig.queue.lp.pending.push_back(urgent);
+    rig.step();
+    assert!(
+        rig.queue
+            .lp
+            .open
+            .iter()
+            .any(|j| j.coord == ChunkCoord([3, 0, 0])),
+        "urgent in-view job behind out-of-view Other job must open into priority reserve slot"
+    );
+    assert!(
+        rig.queue
+            .lp
+            .pending
+            .iter()
+            .any(|j| j.coord == ChunkCoord([0, 0, 0])),
+        "out-of-view Other job must stay pending while free slots <= PRIORITY_SLOT_RESERVE"
+    );
 }

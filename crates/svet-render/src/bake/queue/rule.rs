@@ -40,8 +40,8 @@ pub(crate) fn zero_block(
     let (dir, words) = layout(faces, record_words(cell));
     let mut block = dir;
     block.reserve(words as usize);
-    for (slot, keys) in &faces.bricks {
-        let b = brick_of_slot(usize::from(*slot));
+    for (slot, keys) in faces.bricks() {
+        let b = brick_of_slot(usize::from(slot));
         let states: Vec<FaceState> = keys
             .iter()
             .map(|&k| {
@@ -81,13 +81,27 @@ pub(crate) fn relisted(
     lr: i32,
     mut still: impl FnMut([i32; 3]) -> bool,
 ) -> Vec<[i32; 3]> {
-    let near = |z: &[i32; 3]| {
-        changed.is_none_or(|ch| {
-            ch.iter()
-                .any(|c| (c[0] - z[0]).abs() <= lr && (c[1] - z[1]).abs() <= lr)
-        })
+    let mut out: Vec<[i32; 3]> = match changed {
+        None => zeroed.iter().copied().collect(),
+        Some(ch) if ch.len() <= 16 => zeroed
+            .iter()
+            .filter(|z| {
+                ch.iter()
+                    .any(|c| (c[0] - z[0]).abs() <= lr && (c[1] - z[1]).abs() <= lr)
+            })
+            .copied()
+            .collect(),
+        Some(ch) => {
+            let cols: std::collections::HashSet<[i32; 2]> = ch.iter().copied().collect();
+            zeroed
+                .iter()
+                .filter(|z| {
+                    (-lr..=lr).any(|dy| (-lr..=lr).any(|dx| cols.contains(&[z[0] + dx, z[1] + dy])))
+                })
+                .copied()
+                .collect()
+        }
     };
-    let mut out: Vec<[i32; 3]> = zeroed.iter().filter(|z| near(z)).copied().collect();
     out.sort_unstable();
     out.retain(|z| !still(*z));
     out

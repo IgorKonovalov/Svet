@@ -28,8 +28,13 @@ pub(super) const WHOLE: [u64; 8] = [u64::MAX; 8];
 #[derive(Default)]
 pub(super) struct FeedReader {
     pub(super) cursor: ChangeCursor,
-    /// Chunks of the window's entering slabs not yet looked up; nearest the focus last when
-    /// `entering_sorted` is the focus.
+    /// Resident chunks observed outside the mirror window (either pulled while outside the
+    /// window or left behind when the window moved over a pre-populated or wider-residency
+    /// world). Stays empty when the window encloses streamed residency so window moves pay O(1)
+    /// entering work instead of sorting `W^3` empty coordinates (ADR-0143).
+    pub(super) outside_resident: HashSet<ChunkCoord>,
+    /// Resident chunks that crossed from `outside_resident` into the window and await lookup;
+    /// nearest the focus last when `entering_sorted` is the focus.
     pub(super) entering: Vec<ChunkCoord>,
     entering_sorted: Option<ChunkCoord>,
     /// The held-set check after `removals_lost`.
@@ -107,6 +112,11 @@ impl GpuWorld {
                     self.feed
                         .held
                         .start(held.collect::<Vec<_>>(), self.window.focus);
+                    if !self.feed.outside_resident.is_empty() {
+                        self.feed
+                            .outside_resident
+                            .retain(|&c| world.store().contains(c) || world.lod(c).is_some());
+                    }
                 }
                 // A pull's removals are dropped in coordinate order, not the feed's: the order of
                 // the freed slots and records, which later allocations follow, is then the same
@@ -120,6 +130,7 @@ impl GpuWorld {
                 }
                 gone.sort_unstable();
                 for c in gone {
+                    self.feed.outside_resident.remove(&c);
                     self.drop_chunk(c);
                 }
                 more = changes.more;
@@ -148,11 +159,14 @@ impl GpuWorld {
         }
     }
 
-    /// One pulled `Full` or `Lod` entry: queued when inside the window.
+    /// One pulled `Full` or `Lod` entry: queued when inside the window, or tracked in
+    /// `outside_resident` when outside so a later window move finds it in O(resident outside)
+    /// instead of scanning `W^3` window slabs (ADR-0143).
     fn take_change(&mut self, c: ChunkCoord, state: ChunkState, bricks: Changed) {
         match state {
             ChunkState::Gone => {}
             ChunkState::Full | ChunkState::Lod if self.in_window(c) => {
+                self.feed.outside_resident.remove(&c);
                 self.forget_size(c);
                 let mask = match bricks {
                     Changed::Union(u) => u,
@@ -160,14 +174,45 @@ impl GpuWorld {
                 };
                 self.enqueue_bricks(c, mask);
             }
-            ChunkState::Full | ChunkState::Lod => {}
+            ChunkState::Full | ChunkState::Lod => {
+                self.feed.outside_resident.insert(c);
+            }
         }
     }
 
-    /// A window move brought in `coords`: they wait for a lookup.
-    pub(super) fn note_entering(&mut self, coords: Vec<ChunkCoord>) {
-        self.feed.entering.extend(coords);
-        self.feed.entering_sorted = None;
+    /// Intersects `outside_resident` with the new window `new` after a window move (ADR-0143):
+    /// O(1) no-op when `outside_resident` is empty (the common case when the mirror window
+    /// encloses streamed residency). Any still-queued `entering` coordinates that moved back
+    /// outside `new` return to `outside_resident` if still resident in `world`.
+    pub(super) fn collect_entering(&mut self, world: &World, new: ChunkExtent) {
+        if !self.feed.entering.is_empty() {
+            let mut kept = Vec::new();
+            for c in self.feed.entering.drain(..) {
+                if new.contains(c) {
+                    kept.push(c);
+                } else if world.store().contains(c) || world.lod(c).is_some() {
+                    self.feed.outside_resident.insert(c);
+                }
+            }
+            self.feed.entering = kept;
+            self.feed.entering_sorted = None;
+        }
+        if self.feed.outside_resident.is_empty() {
+            return;
+        }
+        let mut entered = Vec::new();
+        self.feed.outside_resident.retain(|&c| {
+            if new.contains(c) {
+                entered.push(c);
+                false
+            } else {
+                true
+            }
+        });
+        if !entered.is_empty() {
+            self.feed.entering.extend(entered);
+            self.feed.entering_sorted = None;
+        }
     }
 
     /// Looks up at most `n` entering chunks, nearest the focus first, and queues each the
@@ -212,6 +257,7 @@ impl GpuWorld {
     pub fn apply_events(&mut self, events: &StreamEvents) {
         self.take_images(&events.prepared);
         for &c in &events.evicted {
+            self.feed.outside_resident.remove(&c);
             self.drop_chunk(c);
         }
         self.take_clip_events(events);

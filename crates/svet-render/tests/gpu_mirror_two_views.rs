@@ -177,9 +177,12 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
             "view {k}: full and LOD-only chunks compared: {n:?}"
         );
         assert!(seen[k].carried > 0, "view {k}: no pull was carried over");
-        assert!(
-            seen[k].entering > 0,
-            "view {k}: the move's entering chunks were not looked up"
+        // ADR-0143: `SIDE = 5` completely encloses `r_lod = 2, h = 0` streamed residency, so
+        // `FeedReader::outside_resident` is an O(1) no-op and all streamed arrivals enter via
+        // the change feed / events.
+        assert_eq!(
+            seen[k].entering, 0,
+            "view {k}: enclosing window skips O(W^3) entering lookups"
         );
     }
     assert!(seen[1].syncs < seen[0].syncs, "{seen:?}");
@@ -187,4 +190,80 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
     assert!(evicted > 0, "the move evicted nothing");
     assert!(loaded_after_move > 0, "the move loaded nothing");
     println!("touched {touched:?}, evicted {evicted}, loaded after the move {loaded_after_move}");
+}
+
+/// Companion narrow-window case (ADR-0143): when the mirror window (`SIDE = 3`) is narrower
+/// than the streamed residency ball (`r_lod = 2, h = 0`, diameter `5`), moving the focus into
+/// already-resident chunks outside the old window triggers `FeedReader::outside_resident`
+/// (`entering > 0`) and still drains byte-identically to a fresh oracle mirror.
+#[test]
+fn narrow_window_move_looks_up_entering_resident_chunks() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    const NARROW_SIDE: i32 = 3;
+    let table = table();
+    let (writer, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(writer.world());
+    let mut streamer = Streamer::new(
+        Arc::new(NoiseSource(Schedule::generate(7, 1).world)),
+        StreamConfig {
+            residency: Residency {
+                r_full: 1,
+                r_lod: 2,
+                hysteresis: 0,
+                clip: None,
+            },
+            workers: 2,
+            persist: PersistConfig::default(),
+        },
+    );
+    streamer.set_prep(Some(Arc::new(ChunkWork::new(&table))));
+    let focus0 = ChunkCoord([0; 3]);
+    streamer.update(&[focus_voxel(focus0)]);
+    let ev0 = streamer.wait_idle(&mut res);
+    assert!(ev0.errors.is_empty());
+
+    let cfg = GpuWorldConfig {
+        sync_budget_bytes: SYNC_BYTES,
+        pull_max: PULL_MAX,
+        ..small(MirrorWindow::Follow { side: NARROW_SIDE })
+    };
+    let mut views = [
+        GpuWorld::with_config(&device, &queue, cfg),
+        GpuWorld::with_config(&device, &queue, cfg),
+    ];
+    let mut seen = [Seen::default(); 2];
+    views[0].apply_events(&ev0);
+    for (k, gpu) in views.iter_mut().enumerate() {
+        gpu.set_focus(focus_voxel(focus0));
+        drain(gpu, &world, &mut seen[k]);
+    }
+
+    // Shift focus by +1 in x inside the already-settled `r_lod = 2` ball so chunks at x = +2
+    // were resident before the move and outside the old `SIDE = 3` (`-1..=1`) window.
+    let focus1 = ChunkCoord([1, 0, 0]);
+    for (k, gpu) in views.iter_mut().enumerate() {
+        seen[k].entering = 0;
+        gpu.set_focus(focus_voxel(focus1));
+        drain(gpu, &world, &mut seen[k]);
+    }
+
+    let mut oracle = GpuWorld::with_config(
+        &device,
+        &queue,
+        small(MirrorWindow::Follow { side: NARROW_SIDE }),
+    );
+    oracle.set_focus(focus_voxel(focus1));
+    let st = sync_now(&mut oracle, &world).expect("narrow oracle sync");
+    assert_eq!((st.pending_chunks, st.unread_changes), (0, 0));
+    for (k, gpu) in views.iter().enumerate() {
+        let n = compare_mirrors(&device, &queue, gpu, &oracle)
+            .unwrap_or_else(|e| panic!("narrow view {k}: {e}"));
+        assert!(n.full > 0 && n.lod > 0, "narrow view {k}: {n:?}");
+        assert!(
+            seen[k].entering > 0,
+            "narrow view {k}: entering resident chunks must be discovered via outside_resident"
+        );
+    }
 }

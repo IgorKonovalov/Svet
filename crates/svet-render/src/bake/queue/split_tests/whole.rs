@@ -114,7 +114,7 @@ fn a_box_into_a_chunk_with_no_block_holds_records_under_depth() {
             .open
             .iter()
             .find(|j| j.coord == ChunkCoord(LOW))
-            .map(|j| (j.kept_bricks.len(), j.faces.bricks.len()))
+            .map(|j| (j.kept_bricks.len(), j.faces.brick_count()))
     };
     rig.until("LOW's job open", |r| job(r).is_some());
     let (kept, bricks) = job(&rig).expect("open");
@@ -238,13 +238,13 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
     let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(GROUND), &classes).0;
     let mut untouched = 0;
-    for (slot, _) in &faces.bricks {
-        let b = brick_of_slot(usize::from(*slot));
+    for &slot in &faces.brick_slots {
+        let b = brick_of_slot(usize::from(slot));
         if (0..3).all(|k| b[k] * 8 + 7 >= lo[k] - 1 && b[k] * 8 <= hi[k] + 1) {
             continue;
         }
         untouched += 1;
-        let r = brick_record(&block, usize::from(*slot)).expect("a listed brick's record");
+        let r = brick_record(&block, usize::from(slot)).expect("a listed brick's record");
         let vis: Vec<_> = (0..6).map(|f| record_visibility(r, f)).collect();
         assert!(
             vis.iter().all(Option::is_none),
@@ -350,13 +350,13 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
     // Per touched brick and direction: (slot, direction, kept faces, dig faces, the record's
     // visibility, VIS_BAKED, SKY_STALE).
     let mut rows = Vec::new();
-    for (slot, keys) in &faces.bricks {
-        let b = brick_of_slot(usize::from(*slot));
+    for (slot, keys) in faces.bricks() {
+        let b = brick_of_slot(usize::from(slot));
         let touched = (0..3).all(|k| b[k] * 8 + 7 >= lo[k] - 1 && b[k] * 8 <= hi[k] + 1);
         if !touched {
             continue;
         }
-        let r = brick_record(&held, usize::from(*slot)).expect("a touched brick's record");
+        let r = brick_record(&held, usize::from(slot)).expect("a touched brick's record");
         for f in 0..6 {
             let (mut kept, mut dug) = (0, 0);
             for &key in keys.iter().filter(|&&k| usize::from(k & 7) == f) {
@@ -371,7 +371,7 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
             if kept + dug > 0 {
                 let w = r[VIS_WORD + 1];
                 rows.push((
-                    *slot,
+                    slot,
                     f,
                     kept,
                     dug,
@@ -413,9 +413,8 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
     let [lo, hi] = carve_box(&mut rig, [16, 20, 4], [20, 24, 8]);
     let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(GROUND), &classes).0;
-    let keys = &faces
-        .bricks
-        .iter()
+    let keys = faces
+        .bricks()
         .find(|(s, _)| usize::from(*s) == kerb)
         .expect("the kerb's brick lists faces")
         .1;
@@ -482,8 +481,8 @@ fn touched_directions(
 ) -> Vec<(usize, usize, usize, usize)> {
     let inside = |g: [i32; 3]| (0..3).all(|k| (lo[k] - 1..=hi[k] + 1).contains(&g[k]));
     let mut rows = Vec::new();
-    for (slot, keys) in &faces.bricks {
-        let b = brick_of_slot(usize::from(*slot));
+    for (slot, keys) in faces.bricks() {
+        let b = brick_of_slot(usize::from(slot));
         if !(0..3).all(|k| b[k] * 8 + 7 >= lo[k] - 1 && b[k] * 8 <= hi[k] + 1) {
             continue;
         }
@@ -499,7 +498,7 @@ fn touched_directions(
                 }
             }
             if kept + dug > 0 {
-                rows.push((usize::from(*slot), f, kept, dug));
+                rows.push((usize::from(slot), f, kept, dug));
             }
         }
     }

@@ -92,7 +92,8 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         let image = SlotImage::of(coord, &chunk, &flags);
         assert_eq!(image.key, flags.key);
 
-        let mut at = 0;
+        let mut word_at = image.bin_word_ranges;
+        let mut slot_at = image.bin_slot_ranges;
         let mut want = Vec::new();
         let mut emits = false;
         for (i, b) in chunk.bricks().iter().enumerate() {
@@ -102,14 +103,22 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                     let k = bin_of(slot_units(p, |m| table.is_translucent(m)));
                     assert_eq!(usize::from(image.bins[i]), k, "chunk {c} brick {i} bin");
                     want.resize(BINS[k] as usize * UNIT_WORDS, u32::MAX);
-                    let got = &image.words[at..at + want.len()];
+                    let off = word_at[k] as usize;
+                    let got = &image.words[off..off + want.len()];
                     assert_eq!(got, &want[..], "chunk {c} brick {i} words");
-                    at += want.len();
+                    word_at[k] += want.len() as u32;
+                    assert_eq!(
+                        image.bin_slots[usize::from(slot_at[k])],
+                        i as u16,
+                        "chunk {c} brick {i} bin_slots"
+                    );
+                    slot_at[k] += 1;
                     assert_eq!(
                         image.entries[i],
                         FULL_BIT | flag | class_code(p.class()) << CLASS_SHIFT,
                         "chunk {c} brick {i} entry"
                     );
+                    assert_ne!(image.brick_bits[i / 32] & (1u32 << (i % 32)), 0);
                     classes[class_code(p.class()) as usize - 1] += 1;
                     glassy += usize::from(flag != 0);
                     emits |= materials_of(p, |m| table.rows()[usize::from(m)].emission[0] > 0.0);
@@ -119,6 +128,10 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                     let glass = table.is_translucent(*m);
                     let want = u32::from(*m) | if glass { TRANSLUCENT_BIT } else { 0 };
                     assert_eq!(image.entries[i], want, "chunk {c} brick {i} entry");
+                    assert_eq!(
+                        image.brick_bits[i / 32] & (1u32 << (i % 32)) != 0,
+                        want != 0
+                    );
                     match (*m == AIR, glass) {
                         (true, _) => uni_air += 1,
                         (false, true) => uni_glass += 1,
@@ -127,11 +140,18 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
                 }
             }
         }
-        assert_eq!(
-            at,
-            image.words.len(),
-            "chunk {c}: no words past the last slot"
-        );
+        for k in 0..BIN_COUNT {
+            assert_eq!(
+                word_at[k],
+                image.bin_word_ranges[k + 1],
+                "chunk {c} bin {k}: exact word span"
+            );
+            assert_eq!(
+                slot_at[k],
+                image.bin_slot_ranges[k + 1],
+                "chunk {c} bin {k}: exact slot span"
+            );
+        }
 
         let bricks = Bricks::Chunk(&chunk, [0; 8]);
         let need = need_of(
@@ -144,6 +164,8 @@ fn an_image_holds_the_inline_paths_words_sizes_and_emitters() {
         assert_eq!((image.new, image.bytes), need, "chunk {c} need");
 
         assert_eq!(image.emits, emits, "chunk {c} emits");
+        let want_liquid = chunk.bricks().iter().any(|b| flags.brick_has_liquid(b));
+        assert_eq!(image.has_liquid, want_liquid, "chunk {c} has_liquid");
         let mut lists = Vec::new();
         for slot in 0..CHUNK_BRICKS {
             let b = brick_of_slot(slot);
@@ -248,7 +270,7 @@ fn the_hook_makes_no_image_past_the_cap() {
 
     let hook = ImageHook::new(&table, Packing::Workers, one);
     let first = hook.make(a, &chunks[0]).expect("the first image fits");
-    assert_eq!(first.image, SlotImage::of(a, &chunks[0], &flags));
+    first.with_image(|img| assert_eq!(img, Some(&SlotImage::of(a, &chunks[0], &flags))));
     let s = hook.stats();
     assert_eq!((s.made, s.refused, s.held_bytes), (1, 0, one as u64));
     assert!(
@@ -312,7 +334,7 @@ fn the_chunk_work_packs_on_the_workers_by_default_and_its_hook_is_the_one_switch
     let made = image_of(work.prepare(c, &chunk)).expect("the default packs on the workers");
     let mut flags = MaterialFlags::new();
     flags.read(&table);
-    assert_eq!(made.image, SlotImage::of(c, &chunk, &flags));
+    made.with_image(|img| assert_eq!(img, Some(&SlotImage::of(c, &chunk, &flags))));
     assert!(made.wanted(), "made under Workers");
 
     let switch = work.images().clone();
@@ -406,4 +428,154 @@ fn an_image_carries_the_column_sheet_of_its_bricks() {
         let want = sheet_by_voxels(&chunk, |m| m != AIR && !table.is_translucent(m));
         assert_eq!(image.sheet.map(|s| s.to_vec()), want, "chunk {c}");
     }
+}
+
+/// Plan 0204 Phase 2 (ADR-0143): inserting `32` near-camera (`d2 <= 4`) images into a full
+/// `ImagePool` evicts the `32` farthest entries with `0` near-camera refusals and keeps
+/// `held_bytes <= cap` and `peak_bytes <= cap` at every step.
+#[test]
+fn full_image_pool_evicts_32_farthest_entries_for_near_camera_chunks() {
+    let table = table();
+    let mut z = 0x0204_0002_u64;
+    let mut next = |n: u64| {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        svet_world::hash::mix64(z) % n
+    };
+    let mut template = Chunk::uniform(AIR);
+    for slot in 0..CHUNK_BRICKS {
+        template.set_brick(slot, brick(&mut next));
+    }
+    let mut flags = MaterialFlags::new();
+    flags.read(&table);
+    let one = SlotImage::of(ChunkCoord([0, 0, 0]), &template, &flags).held_bytes();
+    const POOL_SLOTS: usize = 64;
+    let cap = POOL_SLOTS * one;
+
+    let hook = ImageHook::new(&table, Packing::Workers, cap);
+    hook.set_focus(ChunkCoord([0, 0, 0]));
+
+    // Fill the pool completely with 64 distant chunks at strictly increasing distances
+    // (`x = 5..69`, `d2` in `25..=4624`).
+    let mut distant: Vec<(ChunkCoord, HeldImage)> = Vec::with_capacity(POOL_SLOTS);
+    for i in 0..POOL_SLOTS {
+        let coord = ChunkCoord([5 + i as i32, 0, 0]);
+        let h = hook
+            .make(coord, &template)
+            .expect("distant image fits before cap");
+        distant.push((coord, h));
+    }
+    let st_full = hook.stats();
+    assert_eq!(st_full.held_bytes, cap as u64);
+    assert_eq!(st_full.refused, 0);
+
+    // An even farther chunk (`x = 100`, `d2 = 10_000`) is refused without evicting anything.
+    assert!(hook.make(ChunkCoord([100, 0, 0]), &template).is_none());
+    let refused_before_near = hook.stats().refused;
+    assert_eq!(refused_before_near, 1);
+
+    // Collect 32 near-camera coords with `d2 <= 4`.
+    let mut near_coords = Vec::new();
+    for x in -2..=2 {
+        for y in -2..=2 {
+            for z in -2..=2 {
+                if x * x + y * y + z * z <= 4 && near_coords.len() < 32 {
+                    near_coords.push(ChunkCoord([x, y, z]));
+                }
+            }
+        }
+    }
+    assert_eq!(near_coords.len(), 32);
+
+    let mut near_held = Vec::with_capacity(32);
+    for coord in near_coords {
+        let h = hook
+            .make(coord, &template)
+            .unwrap_or_else(|| panic!("near-camera chunk {coord:?} must evict farthest"));
+        let st = hook.stats();
+        assert!(
+            st.held_bytes <= cap as u64 && st.peak_bytes <= cap as u64,
+            "pool exceeded cap: {st:?} > {cap}"
+        );
+        near_held.push(h);
+    }
+    assert_eq!(
+        hook.stats().refused,
+        refused_before_near,
+        "0 near-camera refusals"
+    );
+    // Closer 32 distant entries (`x = 5..37`) remain live; farthest 32 (`x = 37..69`) evicted.
+    for (i, (coord, h)) in distant.iter().enumerate() {
+        if i < 32 {
+            assert!(h.is_live(), "closer distant entry {i} ({coord:?}) kept");
+        } else {
+            assert!(
+                !h.is_live(),
+                "farthest distant entry {i} ({coord:?}) evicted"
+            );
+        }
+    }
+    assert!(near_held.iter().all(HeldImage::is_live));
+    drop(near_held);
+    drop(distant);
+    assert_eq!(hook.stats().held_bytes, 0);
+}
+
+/// Plan 0204 (ADR-0143): at production caps (`>= 64 MiB`), [`ImageHook`] partitions its pool
+/// across `32` coordinate-hashed mutex shards (`cap / 32` each), enforces `held_bytes <= cap`
+/// and `peak_bytes <= cap` under concurrent workers, and evicts farthest-in-shard entries for
+/// near-camera chunks with 0 near-camera refusals.
+#[test]
+fn sharded_image_pool_enforces_cap_and_evicts_farthest_per_shard() {
+    let table = table();
+    let mut z = 0x0204_0004_u64;
+    let mut next = |n: u64| {
+        z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        svet_world::hash::mix64(z) % n
+    };
+    let mut template = Chunk::uniform(AIR);
+    for slot in 0..CHUNK_BRICKS {
+        template.set_brick(slot, brick(&mut next));
+    }
+    let cap = DEFAULT_IMAGE_CAP_BYTES; // 64 MiB -> 32 shards of 2 MiB each
+    let hook = ImageHook::new(&table, Packing::Workers, cap);
+    assert_eq!(hook.shard_count(), IMAGE_POOL_SHARDS);
+    hook.set_focus(ChunkCoord([0, 0, 0]));
+
+    // Saturate shards with distant chunks (`d2 >= 100`), then verify near-camera chunks
+    // (`d2 <= 4`) always evict farthest-in-shard with 0 refusals and held_bytes <= cap.
+    let mut distant = Vec::new();
+    for x in 10..42i32 {
+        for y in 0..16i32 {
+            if let Some(h) = hook.make(ChunkCoord([x, y, 0]), &template) {
+                distant.push(h);
+            }
+        }
+    }
+    let st_after_far = hook.stats();
+    assert!(st_after_far.held_bytes <= cap as u64);
+    assert!(st_after_far.peak_bytes <= cap as u64);
+    let refused_before_near = st_after_far.refused;
+
+    let mut near = Vec::new();
+    for x in -2..=2 {
+        for y in -2..=2 {
+            for z in -2..=2 {
+                if x * x + y * y + z * z <= 4 {
+                    let h = hook
+                        .make(ChunkCoord([x, y, z]), &template)
+                        .expect("near chunk evicts farthest-in-shard");
+                    near.push(h);
+                }
+            }
+        }
+    }
+    assert_eq!(hook.stats().refused, refused_before_near);
+    assert!(hook.stats().held_bytes <= cap as u64);
+    assert!(hook.stats().peak_bytes <= cap as u64);
+    for h in &mut near {
+        assert!(h.take().is_some(), "near chunk image remains live");
+    }
+    drop(near);
+    drop(distant);
+    assert_eq!(hook.stats().held_bytes, 0);
 }

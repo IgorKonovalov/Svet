@@ -126,6 +126,7 @@ struct Held {
 /// (ADR-0116, Plan 0161): in view first, then the coarser level first, then exact camera
 /// frustum before turn margin (or casters after the coarsest level in view, ADR-0119), then
 /// in a finer level the ring before the fallback, then nearest the focus first.
+#[cfg(test)]
 type OrderKey = (bool, std::cmp::Reverse<u8>, u8, bool, u64);
 
 /// What the upload order was keyed against: the focus chunk, the switch's bits, the view and
@@ -138,6 +139,7 @@ type OrderAt = ([i32; 3], [u32; 4], Option<StreamView>, u8);
 /// ahead of turn-margin chunks (`band = 1`) ahead of coarsest casters (`band = 2`); fallback
 /// when it is finer than the coarsest level and its farthest corner lies inside its level's
 /// start; by its centre's squared distance from the focus chunk's centre.
+#[cfg(test)]
 fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey {
     let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
     let span = at.span() as f64;
@@ -186,35 +188,44 @@ pub(crate) struct FarState {
     /// it ([`StreamEvents::view`]), so both sides fill in one order (ADR-0116).
     view: Option<StreamView>,
     held: HashMap<ClipCoord, Held>,
-    pending: HashSet<ClipCoord>,
-    /// The pending clip chunks in upload order, kept across syncs: keyed once against
-    /// `order_at`, rebuilt when the focus chunk, the switch or the keyed view moves (or a
-    /// window's move drops a slab of them), so a sync takes the next ones without sorting
-    /// the whole set.
-    order: BTreeSet<(OrderKey, ClipCoord)>,
-    order_at: Option<OrderAt>,
+    /// Pending clip chunks partitioned per clip level (`[L1, L2, L3]`).
+    pending: [HashSet<ClipCoord>; 3],
+    /// Per level, count of pending clip chunks in each `[x, y]` column for `O(1)` empty-column
+    /// skips in `column_marked` / `restale_marks`.
+    pending_cols: [HashMap<[i32; 2], u32>; 3],
+    /// Coarse level/distance ring-bucketed upload order replacing `BTreeSet` rebuilds (ADR-0143).
+    order: order::FarOrder,
     /// The clip chunks queued since the last sync, in `pending` and not yet in `order`: the
-    /// next sync writes the entries that cost no upload and keys the rest.
+    /// next sync writes the entries that cost no upload and pushes the rest into `order`.
     arrived: Vec<ClipCoord>,
     /// Clip chunks a test holds out of the mirror (`debug::hold_clip`): pending, never uploaded.
     held_back: HashSet<ClipCoord>,
-    prepared: ClipMeshes,
+    /// Worker-precomputed `Cells` clip meshes partitioned per clip level (`[L1, L2, L3]`).
+    prepared: [ClipMeshes; 3],
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
     /// Per wrapped tile slot across all three levels: last uploaded `level_columns` version
     /// and column identity so unchanged arrivals skip GPU tile writes (Plan 0161 Phase 3).
     column_cache: LevelColumnCache,
     dirty_columns: BTreeSet<(u8, [i32; 2])>,
-    /// Columns whose drawn clip chunk changed in this sync (Plan 0145 Phase 5): flushed in the
-    /// same sync ahead of the time-budgeted `dirty_columns` backlog.
-    urgent_columns: HashSet<(u8, [i32; 2])>,
+    /// Columns whose drawn clip chunk uploaded in this sync (Plan 0145 Phase 5): flushed in the
+    /// same sync ahead of the time-budgeted backlog.
+    uploaded_columns: HashSet<(u8, [i32; 2])>,
+    /// Columns whose drawn clip chunk was freed in-window: flushed ahead of `dirty_columns`
+    /// inside `sync_budget_time` (ADR-0143).
+    urgent_columns: BTreeSet<(u8, [i32; 2])>,
     /// The levels' table entries as the GPU holds them after the next flush.
     table: Vec<u32>,
     table_dirty: Vec<u32>,
     /// Whether an entry of the coarsest level inside the far limit's ball is absent
-    /// ([`GpuWorld::far_absent`]), and whether the table or the limit changed since it was read.
+    /// ([`GpuWorld::far_absent`]), a cached witness cell for `O(1)` re-checks, the focus chunk
+    /// it was evaluated at, and whether the table, focus or limit changed since it was read.
     absent: bool,
+    absent_witness: Option<ClipCoord>,
+    absent_focus: [i32; 3],
     absent_stale: bool,
+    /// Set when `scroll` deferred a finer level's window move to the next sync on `sync_budget_time`.
+    scroll_deferred: bool,
     /// The level windows' radius in clip chunks (`GpuWorldConfig::clip_window`).
     radius: i32,
     /// The streamer's clip ball radius ([`StreamEvents::clip_ball`]): the clip chunks a level
@@ -230,6 +241,10 @@ pub(crate) struct FarState {
     /// Per level, whether every column's mark is read again at the next flush: the window
     /// moved or the ball changed.
     marks_stale: [bool; 3],
+    /// Per-level resumable column cursor inside `restale_marks` when sliced by `sync_budget_time`.
+    marks_cursor: [usize; 3],
+    /// Whether `upload_queue` already flushed a drawn clip chunk's column in this sync.
+    flushed_uploaded_this_sync: bool,
     /// Resident far clip chunks holding at least one `LIQUID` material (Plan 0190 Phase 2).
     pub(crate) liquid_chunks: HashSet<ClipCoord>,
     stats: FarStats,
@@ -270,13 +285,47 @@ impl FarState {
         columns::COLUMN_NONE
     }
 
+    /// Total pending clip chunks across all clip levels.
+    pub(super) fn pending_len(&self) -> usize {
+        self.pending.iter().map(HashSet::len).sum()
+    }
+
+    /// Pending count for every work queue counted in `GpuWorld::far_pending` and `FarStats::pending`.
+    pub(super) fn total_pending(&self) -> u64 {
+        let restale_unfinished = (0..usize::from(self.levels))
+            .filter(|&l| self.marks_stale[l] && self.placed[l])
+            .count();
+        (self.pending_len()
+            + self.dirty_columns.len()
+            + self.urgent_columns.len()
+            + self.uploaded_columns.len()
+            + restale_unfinished
+            + usize::from(self.scroll_deferred)) as u64
+    }
+
+    /// Whether clip chunk `at` is currently pending an upload.
+    pub(super) fn pending_contains(&self, at: ClipCoord) -> bool {
+        let l = usize::from(at.level).saturating_sub(1);
+        l < 3 && self.pending[l].contains(&at)
+    }
+
+    /// Iterates every pending clip chunk across all levels.
+    pub(super) fn iter_pending(&self) -> impl Iterator<Item = ClipCoord> + '_ {
+        self.pending.iter().flat_map(|s| s.iter().copied())
+    }
+
     /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
     fn pend(&mut self, at: ClipCoord) {
-        if self.pending.insert(at) {
+        let l = usize::from(at.level).saturating_sub(1);
+        if l >= 3 {
+            return;
+        }
+        if self.pending[l].insert(at) {
+            let col = [at.chunk.0[0], at.chunk.0[1]];
+            *self.pending_cols[l].entry(col).or_default() += 1;
             self.arrived.push(at);
             if !self.held.contains_key(&at) && !self.in_ball(at) {
-                self.dirty_columns
-                    .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
+                self.dirty_columns.insert((at.level, col));
             }
         }
     }
@@ -294,13 +343,27 @@ impl FarState {
         d2 <= i64::from(r).pow(2)
     }
 
-    /// Takes clip chunk `at` off the upload queue.
+    /// Takes clip chunk `at` off the upload queue; stale bucket entries skip lazily on pop.
     fn unpend(&mut self, at: ClipCoord) {
-        if self.pending.remove(&at)
-            && let Some(o) = self.order_at
-        {
-            self.order.remove(&(order_key(at, o), at));
+        let l = usize::from(at.level).saturating_sub(1);
+        if l < 3 && self.pending[l].remove(&at) {
+            let col = [at.chunk.0[0], at.chunk.0[1]];
+            if let std::collections::hash_map::Entry::Occupied(mut e) =
+                self.pending_cols[l].entry(col)
+            {
+                if *e.get() <= 1 {
+                    e.remove();
+                } else {
+                    *e.get_mut() -= 1;
+                }
+            }
         }
+    }
+
+    /// Marks level `l`'s absent-mark scan stale and resets its resumable column cursor.
+    pub(super) fn mark_level_stale(&mut self, l: usize) {
+        self.marks_stale[l] = true;
+        self.marks_cursor[l] = 0;
     }
 }
 
@@ -521,6 +584,7 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
 
 mod flush;
 mod free;
+mod order;
 mod pool;
 mod ranges;
 mod readings;

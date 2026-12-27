@@ -6,8 +6,8 @@
 //! the upload's words by construction.
 
 use super::*;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 /// A brick's bin in [`SlotImage::bins`] when it takes no slot (a uniform brick).
 pub(super) const NO_BIN: u8 = u8::MAX;
@@ -224,15 +224,29 @@ pub(crate) struct SlotImage {
     pub(super) key: u64,
     /// Per brick slot its record entry without the slot's unit ([`BrickWords::entry`]).
     pub(super) entries: Box<[u32; CHUNK_BRICKS]>,
+    /// Precomputed record brick-presence bits (`entries[slot] != 0`, ADR-0143).
+    pub(super) brick_bits: [u32; BITS_WORDS],
+    /// Whether every entry is uniform air (`brick_bits == [0; BITS_WORDS]`).
+    pub(super) empty: bool,
     /// Per brick slot its slot's bin, [`NO_BIN`] for a uniform brick.
     pub(super) bins: Box<[u8; CHUNK_BRICKS]>,
-    /// Each `Full` brick's slot words padded to its bin, in ascending brick slot.
+    /// Brick slot indices grouped by bin `0..BIN_COUNT`, ascending within each bin.
+    pub(super) bin_slots: Vec<u16>,
+    /// Start index in `bin_slots` for each bin `k`, plus sentinel `bin_slots.len()`.
+    pub(super) bin_slot_ranges: [u16; BIN_COUNT + 1],
+    /// Each `Full` brick's slot words padded to its bin, grouped contiguously by bin
+    /// `0..BIN_COUNT` in ascending brick slot order within each bin (ADR-0143).
     pub(super) words: Vec<u32>,
+    /// Start word offset in `words` for each bin `k`, plus sentinel `words.len()`.
+    pub(super) bin_word_ranges: [u32; BIN_COUNT + 1],
     /// What [`need_of`] gives a new record: new slots per bin, and slot bytes.
     pub(super) new: [u64; BIN_COUNT],
     pub(super) bytes: u64,
     /// Whether a brick's palette holds an emissive material ([`MaterialFlags::emits`]).
     pub(super) emits: bool,
+    /// Whether any brick in the chunk holds a `LIQUID` voxel (precomputed on stream workers so
+    /// `upload_record` performs zero render-thread 512-brick liquid scans, ADR-0143).
+    pub(super) has_liquid: bool,
     /// The exposed emitters of each brick that has any, by ascending brick slot; empty when
     /// not `emits`.
     pub(super) lights: Vec<(u16, Vec<LightSample>)>,
@@ -250,23 +264,49 @@ impl SlotImage {
     ) -> Self {
         let bricks = chunk.bricks();
         let mut entries = Box::new([0u32; CHUNK_BRICKS]);
+        let mut brick_bits = [0u32; BITS_WORDS];
         let mut bins = Box::new([NO_BIN; CHUNK_BRICKS]);
-        let mut words = Vec::new();
+        let mut per_bin_words: [Vec<u32>; BIN_COUNT] = Default::default();
+        let mut per_bin_slots: [Vec<u16>; BIN_COUNT] = Default::default();
         let mut new = [0u64; BIN_COUNT];
         let mut bytes = 0;
         let mut emits = false;
+        let mut has_liquid = false;
         let mut buf = Vec::new();
         for (i, brick) in bricks.iter().enumerate() {
             let packed = flags.pack_brick(brick, &mut buf);
-            entries[i] = packed.entry();
+            let entry = packed.entry();
+            entries[i] = entry;
+            if entry != 0 {
+                brick_bits[i / 32] |= 1u32 << (i % 32);
+            }
             if let BrickWords::Slot { bin, .. } = packed {
                 bins[i] = bin as u8;
                 new[bin] += 1;
                 bytes += u64::from(BINS[bin]) * UNIT_BYTES;
-                words.extend_from_slice(&buf);
+                per_bin_slots[bin].push(i as u16);
+                per_bin_words[bin].extend_from_slice(&buf);
             }
             emits |= matches!(brick, Brick::Full(p) if flags.emits(p));
+            if !has_liquid && flags.brick_has_liquid(brick) {
+                has_liquid = true;
+            }
         }
+        let total_slots: usize = per_bin_slots.iter().map(Vec::len).sum();
+        let total_words: usize = per_bin_words.iter().map(Vec::len).sum();
+        let mut bin_slots = Vec::with_capacity(total_slots);
+        let mut bin_slot_ranges = [0u16; BIN_COUNT + 1];
+        let mut words = Vec::with_capacity(total_words);
+        let mut bin_word_ranges = [0u32; BIN_COUNT + 1];
+        for k in 0..BIN_COUNT {
+            bin_slot_ranges[k] = bin_slots.len() as u16;
+            bin_slots.extend_from_slice(&per_bin_slots[k]);
+            bin_word_ranges[k] = words.len() as u32;
+            words.extend_from_slice(&per_bin_words[k]);
+        }
+        bin_slot_ranges[BIN_COUNT] = bin_slots.len() as u16;
+        bin_word_ranges[BIN_COUNT] = words.len() as u32;
+        let empty = brick_bits.iter().all(|&w| w == 0);
         let lights = if emits {
             (0..CHUNK_BRICKS)
                 .filter_map(|i| {
@@ -280,21 +320,28 @@ impl SlotImage {
         Self {
             key: flags.key,
             entries,
+            brick_bits,
+            empty,
             bins,
+            bin_slots,
+            bin_slot_ranges,
             words,
+            bin_word_ranges,
             new,
             bytes,
             emits,
+            has_liquid,
             lights,
             sheet: super::columns::full_sheet(bricks, flags),
         }
     }
 
-    /// The bytes the image holds while it waits for the mirror: its words, its entries and
-    /// bins, and its samples.
+    /// The bytes the image holds while it waits for the mirror: its words, its entries, bins,
+    /// slot indices, and its samples.
     pub(crate) fn held_bytes(&self) -> usize {
         std::mem::size_of::<Self>()
             + self.words.capacity() * 4
+            + self.bin_slots.capacity() * 2
             + CHUNK_BRICKS * 5
             + self
                 .sheet
@@ -352,24 +399,22 @@ impl Packing {
 /// at ADR-0056's average of 50 KB, or 127 at the worst.
 pub(crate) const DEFAULT_IMAGE_CAP_BYTES: usize = 64 << 20;
 
-/// What the hook's images share: the flags they are packed under, the switch, the cap and the
-/// counters.
-struct HookShared {
-    flags: MaterialFlags,
-    workers: AtomicBool,
-    cap: usize,
-    held: AtomicUsize,
-    peak: AtomicUsize,
-    made: AtomicU64,
-    refused: AtomicU64,
-    ns: AtomicU64,
+mod pool;
+use pool::*;
+
+/// Lock-free sizing metadata cached on [`HeldImage`] so `select` reads image need in `O(1)`.
+#[derive(Clone, Copy)]
+pub(super) struct ImageMeta {
+    pub(super) key: u64,
+    pub(super) new: [u64; BIN_COUNT],
+    pub(super) bytes: u64,
 }
 
-/// The stream workers' half of [`Packing::Workers`] (ADR-0056), a part of
+/// The stream workers' half of [`Packing::Workers`] (ADR-0056, ADR-0143), a part of
 /// [`crate::bake::ChunkWork`]: under `Workers` it makes each full chunk's `SlotImage` under the
-/// flags of the table it was made with, while the bytes of the images alive (made and not yet
-/// dropped by the mirror) stay within its cap; under `Inline` it makes none. Clones share the
-/// switch, the cap and the counters.
+/// flags of the table it was made with inside a distance-evicting pool capped at `cap` bytes
+/// (evicting farthest entries when a nearer chunk arrives); under `Inline` it makes none. Clones
+/// share the switch, the pool, the focus and the counters.
 #[derive(Clone)]
 pub struct ImageHook(Arc<HookShared>);
 
@@ -402,16 +447,40 @@ impl ImageHook {
     pub fn new(table: &MaterialTable, packing: Packing, cap: usize) -> Self {
         let mut flags = MaterialFlags::new();
         flags.read(table);
+        let shard_count = if cap >= IMAGE_POOL_SHARDS * MIN_SHARD_CAP_BYTES {
+            IMAGE_POOL_SHARDS
+        } else {
+            1
+        };
+        let shards = (0..shard_count)
+            .map(|_| PoolShard {
+                pool: Mutex::new(ImagePool::default()),
+            })
+            .collect::<Vec<_>>()
+            .into_boxed_slice();
         Self(Arc::new(HookShared {
             flags,
             workers: AtomicBool::new(packing == Packing::Workers),
             cap,
+            focus: AtomicU64::new(pack_focus(ChunkCoord([0; 3]))),
+            shards,
             held: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             made: AtomicU64::new(0),
             refused: AtomicU64::new(0),
             ns: AtomicU64::new(0),
         }))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn shard_count(&self) -> usize {
+        self.0.shards.len()
+    }
+
+    /// Updates the camera focus chunk used for farthest-chunk eviction when the pool is full
+    /// (ADR-0143). [`GpuWorld::set_focus`] keeps registered hooks updated automatically.
+    pub fn set_focus(&self, focus: ChunkCoord) {
+        self.0.set_focus(focus);
     }
 
     /// Switches the hook from the next chunk on; under `Inline` the mirror drops the images
@@ -443,8 +512,9 @@ impl ImageHook {
         }
     }
 
-    /// `chunk`'s image at `coord`, or `None` under `Inline` or when it would take the bytes
-    /// alive past the cap (counted refused). The time is taken here, on the worker.
+    /// `chunk`'s image at `coord`, or `None` under `Inline` or when it cannot fit under `cap`
+    /// even after evicting strictly farther entries (`d2_far > d2_new`, ADR-0143). The time is
+    /// taken here, on the worker.
     pub(crate) fn make(
         &self,
         coord: ChunkCoord,
@@ -454,58 +524,199 @@ impl ImageHook {
         if !s.workers.load(Ordering::Relaxed) {
             return None;
         }
-        if s.held.load(Ordering::Relaxed) >= s.cap {
+        if s.cap == 0 {
             s.refused.fetch_add(1, Ordering::Relaxed);
             return None;
+        }
+        let (shard_idx, shard) = s.shard_of(coord);
+        // Fast pre-check when the global pool is already full: avoid packing an outer-rim chunk
+        // whose shard holds no strictly farther entry to evict.
+        if s.held.load(Ordering::Relaxed) >= s.cap {
+            let focus = s.focus();
+            let d2_new = coord.distance2(focus);
+            if s.shards.len() == 1 || d2_new > 16 {
+                let pool = shard.lock_pool();
+                let reject = if s.shards.len() == 1 {
+                    pool.held_bytes >= s.cap
+                        && !pool.entries.contains_key(&coord)
+                        && !pool.entries.keys().any(|c| c.distance2(focus) > d2_new)
+                } else {
+                    pool.entries.len() >= 4
+                        && !pool.entries.contains_key(&coord)
+                        && !pool.entries.keys().any(|c| c.distance2(focus) > d2_new)
+                };
+                if reject {
+                    drop(pool);
+                    s.refused.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                }
+            }
         }
         let t = stopwatch();
         let image = SlotImage::of(coord, chunk, &s.flags);
         let ns = stopwatch().duration_since(t).as_nanos() as u64;
         let bytes = image.held_bytes();
-        let before = s.held.fetch_add(bytes, Ordering::Relaxed);
-        if before + bytes > s.cap {
-            s.held.fetch_sub(bytes, Ordering::Relaxed);
+        if bytes > s.cap {
             s.refused.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        s.peak.fetch_max(before + bytes, Ordering::Relaxed);
-        s.made.fetch_add(1, Ordering::Relaxed);
-        s.ns.fetch_add(ns, Ordering::Relaxed);
-        Some(HeldImage {
-            image,
-            cap: HeldCap {
-                bytes,
+        let meta = ImageMeta {
+            key: image.key,
+            new: image.new,
+            bytes: image.bytes,
+        };
+        let mut dropped = Vec::new();
+        let handle = {
+            let focus = s.focus();
+            let d2_new = coord.distance2(focus);
+            let mut pool = shard.lock_pool();
+            // Replacing an existing entry for `coord` credits its bytes first.
+            let existing_bytes = pool.entries.get(&coord).map_or(0, |e| e.bytes);
+            let mut now_held = s.held.load(Ordering::Relaxed);
+            if bytes > existing_bytes {
+                let Some(h) = s.reserve_or_evict(
+                    shard_idx,
+                    &mut pool,
+                    focus,
+                    coord,
+                    d2_new,
+                    bytes - existing_bytes,
+                    &mut dropped,
+                ) else {
+                    drop(pool);
+                    drop(image);
+                    drop(dropped);
+                    s.refused.fetch_add(1, Ordering::Relaxed);
+                    return None;
+                };
+                now_held = h;
+            } else if existing_bytes > bytes {
+                let excess = existing_bytes - bytes;
+                now_held = s
+                    .held
+                    .fetch_sub(excess, Ordering::Relaxed)
+                    .saturating_sub(excess);
+            }
+            if let Some(old) = pool.entries.remove(&coord) {
+                old.live.store(false, Ordering::Relaxed);
+                pool.held_bytes -= old.bytes;
+                dropped.push(old.image);
+            }
+            pool.next_gen += 1;
+            let generation = pool.next_gen;
+            let live = Arc::new(AtomicBool::new(true));
+            pool.entries.insert(
+                coord,
+                PoolEntry {
+                    image,
+                    bytes,
+                    generation,
+                    live: live.clone(),
+                },
+            );
+            pool.held_bytes += bytes;
+            s.peak.fetch_max(now_held, Ordering::Relaxed);
+            s.made.fetch_add(1, Ordering::Relaxed);
+            s.ns.fetch_add(ns, Ordering::Relaxed);
+            HeldImage {
+                coord,
+                shard: shard_idx,
+                generation,
+                meta,
+                live,
                 hook: self.0.clone(),
-            },
-        })
+            }
+        };
+        drop(dropped);
+        Some(handle)
     }
 }
 
-/// Cap-accounting guard for a live [`HeldImage`]: releases `bytes` from its hook on drop,
-/// letting the [`SlotImage`] buffers move to a background dropper without delaying the cap.
-struct HeldCap {
-    bytes: usize,
-    hook: Arc<HookShared>,
-}
-
-impl Drop for HeldCap {
-    fn drop(&mut self) {
-        self.hook.held.fetch_sub(self.bytes, Ordering::Relaxed);
-    }
-}
-
-/// A slot image alive: its bytes count against its hook's cap until it is dropped or sent to
-/// the background dropper ([`Images::defer_drop`]).
+/// Handle to a [`SlotImage`] held inside its hook's distance-evicting [`ImagePool`] (ADR-0143).
+/// Dropping or taking the handle releases its entry's bytes immediately; if a nearer chunk
+/// already evicted the entry from the pool, [`HeldImage::is_live`] is false and drop is `O(1)`.
 pub(crate) struct HeldImage {
-    pub(super) image: SlotImage,
-    cap: HeldCap,
+    coord: ChunkCoord,
+    shard: usize,
+    generation: u64,
+    pub(super) meta: ImageMeta,
+    live: Arc<AtomicBool>,
+    hook: Arc<HookShared>,
 }
 
 impl HeldImage {
     /// Whether the hook that made it still packs on the workers: the mirror uses no image of
     /// a hook switched to [`Packing::Inline`].
     fn wanted(&self) -> bool {
-        self.cap.hook.workers.load(Ordering::Relaxed)
+        self.hook.workers.load(Ordering::Relaxed)
+    }
+
+    /// Whether this image is still resident in its [`ImagePool`] (not yet evicted or taken).
+    pub(super) fn is_live(&self) -> bool {
+        self.live.load(Ordering::Relaxed)
+    }
+
+    /// Removes and returns the owned [`SlotImage`] from its [`ImagePool`], releasing its bytes
+    /// immediately; returns `None` if already evicted or taken.
+    pub(super) fn take(&mut self) -> Option<SlotImage> {
+        if !self.live.load(Ordering::Relaxed) {
+            return None;
+        }
+        let shard = &self.hook.shards[self.shard];
+        let mut pool = shard.lock_pool();
+        let matches = pool
+            .entries
+            .get(&self.coord)
+            .is_some_and(|e| e.generation == self.generation);
+        if !matches {
+            self.live.store(false, Ordering::Relaxed);
+            return None;
+        }
+        let entry = pool.entries.remove(&self.coord)?;
+        entry.live.store(false, Ordering::Relaxed);
+        pool.held_bytes -= entry.bytes;
+        self.hook.held.fetch_sub(entry.bytes, Ordering::Relaxed);
+        Some(entry.image)
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_image<R>(&self, f: impl FnOnce(Option<&SlotImage>) -> R) -> R {
+        if !self.live.load(Ordering::Relaxed) {
+            return f(None);
+        }
+        let pool = self.hook.shards[self.shard].lock_pool();
+        let img = pool
+            .entries
+            .get(&self.coord)
+            .filter(|e| e.generation == self.generation)
+            .map(|e| &e.image);
+        f(img)
+    }
+}
+
+impl Drop for HeldImage {
+    fn drop(&mut self) {
+        if !self.live.load(Ordering::Relaxed) {
+            return;
+        }
+        let evicted = {
+            let shard = &self.hook.shards[self.shard];
+            let mut pool = shard.lock_pool();
+            let matches = pool
+                .entries
+                .get(&self.coord)
+                .is_some_and(|e| e.generation == self.generation);
+            if matches {
+                let entry = pool.entries.remove(&self.coord).expect("checked present");
+                entry.live.store(false, Ordering::Relaxed);
+                pool.held_bytes -= entry.bytes;
+                self.hook.held.fetch_sub(entry.bytes, Ordering::Relaxed);
+                Some(entry.image)
+            } else {
+                None
+            }
+        };
+        drop(evicted);
     }
 }
 
@@ -514,6 +725,12 @@ impl HeldImage {
 #[derive(Default)]
 pub(super) struct Images {
     pub(super) held: HashMap<ChunkCoord, HeldImage>,
+    /// Distinct hooks whose images live in `held` (usually one), checked in O(1) by
+    /// `prune_images` to skip full-map scans when no hook switched to `Inline` and updated by
+    /// `set_focus` so worker eviction always tracks the live camera.
+    hooks: Vec<Arc<HookShared>>,
+    /// Set whenever `take_images` adds an entry or the window moves; cleared after `prune_images`.
+    pub(super) needs_prune: bool,
     /// Consumed `SlotImage`s queued during a sync and handed off in one batch per sync to the
     /// background dropper thread so `Stage::Alloc` pays neither cross-thread `free()` nor
     /// per-image channel wakeups.
@@ -524,11 +741,23 @@ pub(super) struct Images {
 }
 
 impl Images {
+    /// Propagates the live camera focus chunk to every registered [`ImageHook`] (ADR-0143).
+    pub(super) fn set_focus(&self, focus: ChunkCoord) {
+        for h in &self.hooks {
+            h.set_focus(focus);
+        }
+    }
+
     /// Releases `h`'s hook cap immediately and queues its heap buffers for batched background
     /// drop ([`Images::flush_drops`]).
-    pub(super) fn defer_drop(&mut self, h: HeldImage) {
-        let HeldImage { image, cap } = h;
-        drop(cap);
+    pub(super) fn defer_drop(&mut self, mut h: HeldImage) {
+        if let Some(image) = h.take() {
+            self.pending_drops.push(image);
+        }
+    }
+
+    /// Queues an already-taken [`SlotImage`] for batched background drop.
+    pub(super) fn defer_drop_slot(&mut self, image: SlotImage) {
         self.pending_drops.push(image);
     }
 
@@ -571,25 +800,52 @@ impl GpuWorld {
             if let Some(image) = image
                 && image.wanted()
             {
-                self.images.held.insert(*c, image);
+                if !self
+                    .images
+                    .hooks
+                    .iter()
+                    .any(|h| Arc::ptr_eq(h, &image.hook))
+                {
+                    image.hook.set_focus(self.window.focus);
+                    self.images.hooks.push(image.hook.clone());
+                }
+                if !image.is_live() {
+                    continue;
+                }
+                if !self.window.initialized || !self.in_window(*c) {
+                    self.images.needs_prune = true;
+                }
+                if let Some(old) = self.images.held.insert(*c, image) {
+                    self.images.defer_drop(old);
+                }
             }
         }
     }
 
-    /// Drops the images of chunks outside the window, which no upload takes, and those of a
-    /// hook switched to [`Packing::Inline`] ([`ImageHook::set_packing`]).
+    /// Drops the images of chunks outside the window, which no upload takes, those evicted by
+    /// the distance-evicting [`ImagePool`], and those of a hook switched to [`Packing::Inline`]
+    /// ([`ImageHook::set_packing`]).
     pub(super) fn prune_images(&mut self) {
         if self.images.held.is_empty() {
+            self.images.needs_prune = false;
             return;
         }
-        let w = self.window();
-        let drop_keys: Vec<ChunkCoord> = self
+        let any_disabled = self
             .images
-            .held
+            .hooks
             .iter()
-            .filter(|&(&c, h)| !(w.contains(c) && h.wanted()))
-            .map(|(&c, _)| c)
-            .collect();
+            .any(|h| !h.workers.load(Ordering::Relaxed));
+        if !self.images.needs_prune && !any_disabled {
+            return;
+        }
+        self.images.needs_prune = false;
+        let w = self.window();
+        let mut drop_keys = Vec::new();
+        for (&c, h) in &self.images.held {
+            if !(h.is_live() && w.contains(c) && h.wanted()) {
+                drop_keys.push(c);
+            }
+        }
         for c in drop_keys {
             if let Some(h) = self.images.held.remove(&c) {
                 self.images.defer_drop(h);
@@ -599,18 +855,19 @@ impl GpuWorld {
     }
 
     /// Selection's size of a new full record of `coord` from its held image, read with no
-    /// lock: its new slots per bin and slot bytes, when the image was packed under the
-    /// mirror's flags. Whether the chunk was edited since is the
-    /// backstop's check ([`GpuWorld::usable_image`]), which then sizes it inline.
+    /// lock: its new slots per bin and slot bytes, when the image is live and packed under the
+    /// mirror's flags. Whether the chunk was edited since is the backstop's check
+    /// ([`GpuWorld::usable_image`]), which then sizes it inline.
     pub(super) fn image_need(&self, coord: ChunkCoord) -> Option<([u64; BIN_COUNT], u64)> {
         let h = self.images.held.get(&coord)?;
-        (h.image.key == self.mats.key).then_some((h.image.new, h.image.bytes))
+        (h.is_live() && h.meta.key == self.mats.key).then_some((h.meta.new, h.meta.bytes))
     }
 
     /// Whether `coord`'s held image may stand in for a new full record of `chunk` (ADR-0056,
     /// Plan 0107's four conditions; the caller checked that no full record of the chunk exists,
-    /// and holds its read lock): packed under the mirror's flags, and the chunk never edited. A refused image is dropped and counted by its reason; a usable
-    /// one stays held until [`GpuWorld::take_image`], so a deferred chunk keeps it.
+    /// and holds its read lock): live in its pool, packed under the mirror's flags, and the
+    /// chunk never edited. A refused image is dropped and counted by its reason; a usable one
+    /// stays held until [`GpuWorld::take_image`], so a deferred chunk keeps it.
     pub(super) fn usable_image(
         &mut self,
         coord: ChunkCoord,
@@ -620,7 +877,11 @@ impl GpuWorld {
         let Some(h) = self.images.held.get(&coord) else {
             return false;
         };
-        let refused = if h.image.key != self.mats.key {
+        if !h.is_live() {
+            self.images.held.remove(&coord);
+            return false;
+        }
+        let refused = if h.meta.key != self.mats.key {
             &mut st.images_other_flags
         } else if chunk.is_edited() {
             &mut st.images_edited
@@ -639,60 +900,110 @@ impl GpuWorld {
         &mut self,
         coord: ChunkCoord,
         st: &mut SyncStats,
-    ) -> Option<HeldImage> {
-        let h = self.images.held.remove(&coord)?;
+    ) -> Option<SlotImage> {
+        let mut h = self.images.held.remove(&coord)?;
+        let img = h.take()?;
         st.images_used += 1;
-        Some(h)
+        Some(img)
     }
 
-    /// Writes brick `slot` of a new record from `img` into entry `i`: a uniform brick's entry,
-    /// or a `Full` brick's words, at `at` in the image's words, copied into a new slot of its
-    /// bin. With `debug_assertions` the brick is packed inline as well and must match.
-    #[allow(
-        clippy::too_many_arguments,
-        reason = "the image, the brick's place and the image's read offset"
-    )]
-    pub(super) fn upload_image_brick(
+    /// Writes every brick of a new full record from `img` into `self.recs.entries` starting at
+    /// `base`, using contiguous-run batch allocation ([`PoolAlloc::alloc_runs`]) and bulk
+    /// per-run staging ([`GpuWorld::stage_run`]) whenever at most one bin needs a new page
+    /// (preserving exact per-brick page-taking order, ADR-0143).
+    pub(super) fn upload_image_bricks(
         &mut self,
         img: &SlotImage,
-        slot: usize,
-        i: usize,
-        at: &mut usize,
-        brick: &Brick,
+        base: usize,
+        bricks: &Bricks<'_>,
         enc: &mut wgpu::CommandEncoder,
         st: &mut SyncStats,
     ) -> Result<(), GpuWorldError> {
-        debug_assert_eq!(self.recs.entries[i], 0, "a new record's entry");
-        let entry = img.entries[slot];
-        let bin = img.bins[slot];
-        let n = if bin == NO_BIN {
-            0
-        } else {
-            BINS[usize::from(bin)] as usize * UNIT_WORDS
-        };
-        let words = &img.words[*at..*at + n];
-        *at += n;
+        self.recs.entries[base..base + ENTRY_WORD].copy_from_slice(&img.brick_bits);
+        self.recs.entries[base + ENTRY_WORD..base + RECORD_WORDS].copy_from_slice(&*img.entries);
         #[cfg(debug_assertions)]
         {
-            let mut inline = Vec::new();
-            let packed = self.mats.pack_brick(brick, &mut inline);
-            assert_eq!(packed.entry(), entry, "brick {slot}: the image's entry");
-            if bin != NO_BIN {
-                assert_eq!(words, &inline[..], "brick {slot}: the image's words");
+            let mut word_at = img.bin_word_ranges;
+            for slot in 0..CHUNK_BRICKS {
+                let mut inline = Vec::new();
+                let packed = self.mats.pack_brick(bricks.get(slot), &mut inline);
+                assert_eq!(packed.entry(), img.entries[slot], "brick {slot}: entry");
+                let bin = img.bins[slot];
+                if bin != NO_BIN {
+                    let k = usize::from(bin);
+                    let n = BINS[k] as usize * UNIT_WORDS;
+                    let off = word_at[k] as usize;
+                    assert_eq!(&img.words[off..off + n], &inline[..], "brick {slot}: words");
+                    word_at[k] += n as u32;
+                }
             }
         }
         #[cfg(not(debug_assertions))]
-        let _ = brick;
-        if bin == NO_BIN {
-            self.recs.entries[i] = entry;
+        let _ = bricks;
+
+        let bins_needing_page = img
+            .new
+            .iter()
+            .enumerate()
+            .filter(|&(k, &n)| n > 0 && n > self.pool.bins[k].available(k))
+            .count();
+        if bins_needing_page <= 1 {
+            let mut runs = std::mem::take(&mut self.pool.batch_runs);
+            for (k, &count) in img.new.iter().enumerate() {
+                if count == 0 {
+                    continue;
+                }
+                if let Err(e) = self.pool.alloc_runs(k, count as usize, &mut runs) {
+                    self.pool.batch_runs = runs;
+                    return Err(e);
+                }
+                let bin_units = BINS[k];
+                let slot_words = bin_units as usize * UNIT_WORDS;
+                let slots = &img.bin_slots
+                    [usize::from(img.bin_slot_ranges[k])..usize::from(img.bin_slot_ranges[k + 1])];
+                let mut slot_i = 0usize;
+                let mut word_off = img.bin_word_ranges[k] as usize;
+                let entries = &mut self.recs.entries[base + ENTRY_WORD..base + RECORD_WORDS];
+                for &(first_unit, run_slots) in &runs {
+                    let n = run_slots as usize;
+                    let mut u = first_unit;
+                    for &brick_slot in &slots[slot_i..slot_i + n] {
+                        entries[usize::from(brick_slot)] |= u;
+                        u += bin_units;
+                    }
+                    slot_i += n;
+                }
+                for &(first_unit, run_slots) in &runs {
+                    let run_words = run_slots as usize * slot_words;
+                    let slice = &img.words[word_off..word_off + run_words];
+                    word_off += run_words;
+                    self.stage_run(k, first_unit, slice, enc, st);
+                }
+                st.bytes += count * u64::from(bin_units) * UNIT_BYTES;
+                st.bricks += count;
+            }
+            self.pool.batch_runs = runs;
             return Ok(());
         }
-        let k = usize::from(bin);
-        let u = self.pool.alloc(k)?;
-        self.stage(k, u, words, enc, st);
-        st.bytes += (words.len() * 4) as u64;
-        self.recs.entries[i] = entry | u;
-        st.bricks += 1;
+
+        // Fallback when >= 2 bins simultaneously require new pages in the same chunk: allocate
+        // in ascending brick slot order so page-taking order stays bit-identical to inline.
+        let mut word_at = img.bin_word_ranges;
+        for slot in 0..CHUNK_BRICKS {
+            let bin = img.bins[slot];
+            if bin == NO_BIN {
+                continue;
+            }
+            let k = usize::from(bin);
+            let n = BINS[k] as usize * UNIT_WORDS;
+            let off = word_at[k] as usize;
+            word_at[k] += n as u32;
+            let u = self.pool.alloc(k)?;
+            self.stage(k, u, &img.words[off..off + n], enc, st);
+            st.bytes += (n * 4) as u64;
+            self.recs.entries[base + ENTRY_WORD + slot] |= u;
+            st.bricks += 1;
+        }
         Ok(())
     }
 }

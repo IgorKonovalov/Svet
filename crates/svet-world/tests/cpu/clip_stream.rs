@@ -1243,3 +1243,151 @@ fn after_a_2km_jump_in_frustum_surface_full_chunks_drain_ahead_of_behind_and_dee
         );
     }
 }
+
+/// Plan 0204 Phase 2 (ADR-0143): `Streamer::turn_view` publishes `ViewEpoch` in `O(1)` without
+/// locking or sorting queues on the render thread; sub-chunk sweep reach jitter (`< 64` voxels)
+/// does not bump the epoch; workers observe the advanced epoch and lazily re-bucket on the
+/// worker thread so fill order still matches the turned view exactly.
+#[test]
+fn turn_view_publishes_view_epoch_in_o1_and_workers_rebucket_lazily() {
+    let at = [224, 224, 224];
+    let a = view(40.0, -10.0, 50.0);
+    let b = view(65.0, -10.0, 50.0);
+    let (source, mut s) = order_streamer(9);
+    let (_, mut res) = resident(World::new(&test_table()));
+
+    s.set_view(Some(a));
+    s.update(&[VoxelCoord(at)]);
+    let (pub0, q0) = s.view_epochs_for_test();
+    assert_eq!(pub0, q0, "refocus syncs queue epoch");
+
+    // Sub-chunk reach jitter on a sweep (< 64 voxels) must not bump view_epoch.
+    let s1 = a.with_sweep(toward(200.0, 30.0), 32);
+    let s2 = a.with_sweep(toward(200.0, 30.0), 48);
+    s.set_view(Some(s1));
+    s.update(&[VoxelCoord(at)]);
+    let (pub_s1, q_s1) = s.view_epochs_for_test();
+    assert_eq!(pub_s1, pub0 + 1, "setting sweep bumps view_epoch");
+    assert_eq!(q_s1, q0, "turn_view does not sort queue on render thread");
+    s.set_view(Some(s2));
+    s.update(&[VoxelCoord(at)]);
+    assert_eq!(
+        s.view_epochs_for_test().0,
+        pub_s1,
+        "sub-chunk sweep reach jitter (< 64 voxels) keeps view_epoch unchanged"
+    );
+
+    // Turning past 8 degrees bumps view_epoch in O(1) while leaving q.view_epoch untouched
+    // until workers run.
+    s.set_view(Some(b));
+    s.update(&[VoxelCoord(at)]);
+    let (pub1, q1) = s.view_epochs_for_test();
+    assert_eq!(pub1, pub_s1 + 1, "turn_view bumps published view_epoch");
+    assert_eq!(
+        q1, q0,
+        "render thread did not lock/re-sort worker queues during turn_view"
+    );
+
+    // Releasing workers lazily re-buckets on the worker thread and executes in view `b`'s order.
+    assert_eq!(s.wait_idle(&mut res).view, Some(b));
+    let (pub2, q2) = s.view_epochs_for_test();
+    assert_eq!(q2, pub2, "worker adopted published view_epoch");
+    let calls = source.calls.lock().unwrap().clone();
+    assert_fill_order(&calls, at, Some(b), None, "worker lazily re-bucketed for b");
+}
+
+/// Plan 0204 (ADR-0143): when a worker skips a clip job via `SharedFocus` (`Done::ClipSkipped`)
+/// and the live focus bounces back before `poll` commits it, `commit_clips` re-inserts the clip
+/// chunk into `in_flight` and `q.clip` so no far-field hole is left behind.
+#[test]
+fn clip_skipped_requeues_when_focus_bounces_back() {
+    let source = Arc::new(Recording {
+        inner: Hills { seed: 11 },
+        calls: Mutex::new(Vec::new()),
+    });
+    let mut cfg = config(0, Some(clip(1, 2)), 1);
+    cfg.residency.r_lod = 0;
+    cfg.residency.hysteresis = 0;
+    if let Some(c) = cfg.residency.clip.as_mut() {
+        c.hysteresis = 0;
+    }
+    let mut s = Streamer::new(Arc::clone(&source), cfg);
+    s.set_lockstep(true);
+    let (world, mut res) = resident(World::new(&test_table()));
+
+    let origin = VoxelCoord([0, 0, 0]);
+    let far = VoxelCoord([64 * 100, 0, 0]);
+    s.update(&[origin]);
+
+    // Move only atomic SharedFocus far away while live plan.focus stays at origin: lockstep
+    // pops the near chunk and then skips clip jobs as Done::ClipSkipped, and commit_clips must
+    // re-queue each skipped clip chunk because it is still wanted at live focus `origin`.
+    s.advance_shared_focus_for_test(far);
+    for _ in 0..4 {
+        s.poll(&mut res);
+    }
+    assert_eq!(
+        source.calls.lock().unwrap().len(),
+        0,
+        "out-of-ball SharedFocus skipped popped jobs without calling WorldSource"
+    );
+
+    // Bounce SharedFocus back to origin and drain: every clip chunk in r_clip = 2 must load.
+    s.advance_shared_focus_for_test(origin);
+    s.wait_idle(&mut res);
+    let expected_clips = chunks_in_ball(2);
+    let mut loaded = 0u64;
+    for dx in -2..=2 {
+        for dy in -2..=2 {
+            for dz in -2..=2 {
+                if dx * dx + dy * dy + dz * dz <= 4 {
+                    let at = ClipCoord {
+                        level: 1,
+                        chunk: ChunkCoord([dx, dy, dz]),
+                    };
+                    assert!(
+                        world.clip(at).is_some(),
+                        "bounced-back skipped clip chunk {at:?} must be re-queued and resident"
+                    );
+                    loaded += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(loaded, expected_clips);
+}
+
+/// Plan 0204 (ADR-0143): `Streamer::rebuild_queue` (via `set_priority` / `set_radii`) rekeys
+/// pending `q.clip` jobs before advancing `q.view_epoch` when a `turn_view` epoch is pending.
+#[test]
+fn rebuild_queue_rekeys_pending_clip_jobs_before_advancing_view_epoch() {
+    let at = [224, 224, 224];
+    let a = view(40.0, -10.0, 50.0);
+    let b = view(160.0, -10.0, 50.0);
+    let (source, mut s) = order_streamer(10);
+    let (_, mut res) = resident(World::new(&test_table()));
+
+    s.set_view(Some(a));
+    s.update(&[VoxelCoord(at)]);
+    // Turn the view in O(1) (leaves q.view_epoch behind published view_epoch), then call
+    // `set_priority` which invokes `rebuild_queue` before workers pop anything.
+    s.set_view(Some(b));
+    s.update(&[VoxelCoord(at)]);
+    let (pub1, q1) = s.view_epochs_for_test();
+    assert_ne!(pub1, q1, "turn_view left q.view_epoch pending");
+
+    let fp = Footprint { half: 0, reach: 1 };
+    s.set_priority(Some(fp));
+    let (pub2, q2) = s.view_epochs_for_test();
+    assert_eq!(pub2, q2, "rebuild_queue synced q.view_epoch");
+
+    s.wait_idle(&mut res);
+    let calls = source.calls.lock().unwrap().clone();
+    assert_fill_order(
+        &calls,
+        at,
+        Some(b),
+        Some(fp),
+        "rebuild_queue rekeyed clip jobs for turned view b",
+    );
+}

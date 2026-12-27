@@ -116,6 +116,7 @@ impl Overlay {
 #[derive(Default)]
 pub(crate) struct Inbox {
     arrivals: Vec<Arrival>,
+    masks_bytes: usize,
     waiting: Overlay,
     /// The messages sent and not yet answered: their frame and their overlay.
     sent: std::collections::VecDeque<(u64, Overlay)>,
@@ -150,8 +151,29 @@ impl Inbox {
             })
             .collect();
         if !masks.is_empty() {
+            let batch_bytes: usize = masks.iter().map(|(_, m)| m.masks.bytes()).sum();
             self.waiting.masked.extend(masks.iter().map(|(c, _)| c.0));
             self.arrivals.push(Arrival::Masks(masks));
+            self.masks_bytes += batch_bytes;
+            // Bound queued mask arrivals during bulk residency streaming (ADR-0143) by dropping
+            // the oldest mask batches once above INBOX_MASKS_CAP_BYTES while keeping every Box,
+            // Residency and Set arrival intact.
+            if self.masks_bytes > INBOX_MASKS_CAP_BYTES {
+                for a in &mut self.arrivals {
+                    if self.masks_bytes <= INBOX_MASKS_CAP_BYTES {
+                        break;
+                    }
+                    if let Arrival::Masks(v) = a
+                        && !v.is_empty()
+                    {
+                        let dropped: usize = v.iter().map(|(_, m)| m.masks.bytes()).sum();
+                        v.clear();
+                        self.masks_bytes = self.masks_bytes.saturating_sub(dropped);
+                    }
+                }
+                self.arrivals
+                    .retain(|a| !matches!(a, Arrival::Masks(v) if v.is_empty()));
+            }
         }
     }
 
@@ -174,6 +196,7 @@ impl Inbox {
         if !o.is_empty() {
             self.sent.push_back((frame, o));
         }
+        self.masks_bytes = 0;
         std::mem::take(&mut self.arrivals)
     }
 
@@ -265,6 +288,7 @@ impl BakeQueue {
         settings: StepSettings,
         arrivals: Vec<Arrival>,
         materials: &MaterialTable,
+        next_eye: [i32; 3],
     ) {
         let s = settings;
         self.frame = frame;
@@ -274,7 +298,7 @@ impl BakeQueue {
         for a in arrivals {
             match a {
                 Arrival::Box([min, max]) => self.take_box(min, max),
-                Arrival::Masks(m) => self.take_masks(m, materials),
+                Arrival::Masks(m) => self.take_masks(m, materials, next_eye),
                 Arrival::Residency(delta) => self.take_residency(delta),
                 Arrival::Set(set) => set(self),
             }
@@ -304,14 +328,18 @@ impl BakeQueue {
         }
     }
 
-    /// A stream result: one made under other classes than `materials`' is dropped.
+    /// A stream result: one made under other classes than `materials`' is dropped; chunks
+    /// outside the active bake eviction ring drop their mask payload in `O(1)` (ADR-0143).
     fn take_masks(
         &mut self,
         prepared: Vec<(ChunkCoord, Arc<PreparedMasks>)>,
         materials: &MaterialTable,
+        eye: [i32; 3],
     ) {
         let classes = self.classes(materials);
         let classes = classes.as_slice();
+        let bake_r = self.active_radius;
+        let evict_r = bake_r.map(|r| r + ACTIVE_BAKE_HYSTERESIS);
         for (c, m) in prepared {
             self.stats.hook_chunks += 1;
             self.stats.hook_ns += m.ns;
@@ -321,19 +349,41 @@ impl BakeQueue {
             if m.classes.as_slice() != classes {
                 continue;
             }
+            if !Self::in_ring_at(eye, evict_r, c.0) {
+                continue;
+            }
             let changed = self.sealed.take(&m);
-            self.touched.extend(changed);
+            for ch in changed {
+                if Self::in_ring_at(eye, bake_r, ch) {
+                    self.touched.insert(ch);
+                }
+            }
             self.prepared_bytes += m.masks.bytes();
             if let Some(old) = self.prepared.insert(c.0, m) {
                 self.prepared_bytes -= old.masks.bytes();
             }
             self.faceless.remove(&c.0);
-            self.touched.insert(c.0);
+            if Self::in_ring_at(eye, bake_r, c.0) {
+                self.touched.insert(c.0);
+            }
             self.blocked.remove(&c.0);
         }
         if self.prepared_bytes > PREPARED_BYTES_MAX {
-            // The farthest from the last step's eye go first, to nine tenths of the cap.
-            let eye = self.eye;
+            // First drop anything outside the active eviction ring in O(N) without sorting.
+            if evict_r.is_some() {
+                let mut bytes = self.prepared_bytes;
+                self.prepared.retain(|c, m| {
+                    let keep = Self::in_ring_at(eye, evict_r, *c);
+                    if !keep {
+                        bytes = bytes.saturating_sub(m.masks.bytes());
+                    }
+                    keep
+                });
+                self.prepared_bytes = bytes;
+            }
+        }
+        if self.prepared_bytes > PREPARED_BYTES_MAX {
+            // The farthest from the eye go first, to nine tenths of the cap.
             let mut by: Vec<(i64, [i32; 3])> = self
                 .prepared
                 .keys()

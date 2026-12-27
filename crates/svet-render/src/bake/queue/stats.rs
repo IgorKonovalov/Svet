@@ -753,11 +753,10 @@ impl BakeQueue {
                 Some(d) => {
                     let n = u64::from(j.brick_samples.unwrap_or(self.settings.brick_samples));
                     j.faces
-                        .bricks
-                        .iter()
+                        .bricks()
                         .filter(|(slot, _)| d.slots.contains(slot))
                         .map(|(slot, keys)| {
-                            let b = brick_of_slot(usize::from(*slot));
+                            let b = brick_of_slot(usize::from(slot));
                             let mut dirs = [false; 6];
                             for k in keys {
                                 dirs[usize::from(k & 7)] = true;

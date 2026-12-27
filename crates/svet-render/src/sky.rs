@@ -243,10 +243,11 @@ impl SkyKey {
         }
     }
 
-    /// Whether the sky jumped from `old` to `self` (Plan 0032's change rule): it was set or
+    /// Whether the sky jumped from `old` to `self` (Plan 0032, ADR-0143): it was set or
     /// cleared, its scale changed, the key light appeared, went or switched body, its
-    /// illuminance or radius changed, or it turned by more than its angular radius. A slower
-    /// turn is a drift, which the direct part's blend follows alone.
+    /// illuminance or radius changed, or it turned by a discrete jump (`>= 2.0 deg` or past
+    /// its angular radius when larger). Continuous sub-degree clock scrubs return `false` so
+    /// the direct blend tracks them without full history or bake resets.
     pub(crate) fn jumped_from(&self, old: &SkyKey) -> bool {
         if self.set != old.set || self.scale != old.scale {
             return true;
@@ -254,10 +255,13 @@ impl SkyKey {
         match (self.key, old.key) {
             (None, None) => false,
             (Some((a, x)), Some((b, y))) => {
+                // `2.0 deg` discrete jump floor (tiny `1e-5` rad slack for f32 direction rounding).
+                const DISCRETE_JUMP_RAD: f64 = 2.0 * std::f64::consts::PI / 180.0 - 1.0e-5;
+                let threshold = f64::from(x.angular_radius).max(DISCRETE_JUMP_RAD);
                 a != b
                     || x.illuminance != y.illuminance
                     || x.angular_radius != y.angular_radius
-                    || turn(x.direction, y.direction) > f64::from(x.angular_radius)
+                    || turn(x.direction, y.direction) >= threshold
             }
             _ => true,
         }
@@ -542,10 +546,28 @@ mod tests {
             assert!(!now.jumped_from(&old), "frame {i}");
             old = now;
         }
+        // Continuous sub-degree clock scrubs (ADR-0143) trigger 0 resets across 120 steps.
+        let mut scrub = sun(10.0);
+        for step in [0.35_f32, 0.5, 0.95] {
+            let mut cur = scrub;
+            for i in 1..=40 {
+                let now = sun(10.0 + step * i as f32);
+                assert!(
+                    !now.jumped_from(&cur),
+                    "sub-degree scrub step {step} deg frame {i}"
+                );
+                cur = now;
+            }
+            scrub = sun(10.0);
+        }
         assert!(sun(40.0).jumped_from(&sun(30.0)), "a 10-degree turn");
         assert!(
-            sun(30.0 + 1.2 * r).jumped_from(&sun(30.0)),
-            "past the radius"
+            sun(32.0).jumped_from(&sun(30.0)),
+            "a discrete 2.0-degree jump resets"
+        );
+        assert!(
+            !sun(30.99).jumped_from(&sun(30.0)),
+            "a sub-degree 0.99-degree step does not reset"
         );
         assert!(sun(-1.0).jumped_from(&sun(1.0)), "sun to moon");
         let none = SkyKey::of(None);

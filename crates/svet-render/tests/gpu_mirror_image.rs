@@ -473,3 +473,210 @@ fn an_image_under_other_flags_is_ignored() {
     assert_eq!(workers.total(|s| s.images_other_flags), chunks);
     assert_eq!(workers.total(|s| s.images_used), 0);
 }
+
+/// Plan 0204 Phase 1 (ADR-0143): on a liquid-capable world, stream workers precompute
+/// `SlotImage::has_liquid`, so `upload_record` registers the exact same `liquid_near` chunks
+/// and byte-identical mirror buffers as `Packing::Inline` while performing `0` render-thread
+/// 512-brick liquid scans.
+#[test]
+fn worker_slot_images_perform_zero_render_thread_liquid_scans() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+
+    struct PatchyLiquid {
+        rock: MaterialId,
+        water: MaterialId,
+    }
+    impl WorldSource for PatchyLiquid {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            let has_water = (coord.0[0] + coord.0[1] + coord.0[2]).rem_euclid(3) == 0;
+            for slot in 0..CHUNK_BRICKS {
+                let b = brick_of_slot(slot);
+                if b[2] == 0 {
+                    let mat = if has_water && slot == 37 {
+                        self.water
+                    } else {
+                        self.rock
+                    };
+                    out.set_brick(slot, Brick::from_fn(|l| if l[2] < 4 { mat } else { AIR }));
+                }
+            }
+        }
+    }
+
+    let build = |packing: Packing| {
+        let (writer, res) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
+        let hook = ImageHook::new(&table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+        let mut streamer = Streamer::new(
+            Arc::new(PatchyLiquid { rock, water }),
+            StreamConfig {
+                residency: Residency {
+                    r_full: 2,
+                    r_lod: 2,
+                    hysteresis: 1,
+                    clip: None,
+                },
+                workers: 4,
+                persist: PersistConfig::default(),
+            },
+        );
+        streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook.clone()))));
+        let gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
+        Arm {
+            world,
+            writer,
+            res,
+            streamer,
+            gpu,
+            hook,
+            stats: Vec::new(),
+        }
+    };
+
+    let mut inline = build(Packing::Inline);
+    let mut workers = build(Packing::Workers);
+    for focus in [VoxelCoord([0, 0, 0]), VoxelCoord([128, 0, 0])] {
+        for arm in [&mut inline, &mut workers] {
+            arm.stream(focus);
+            arm.sync();
+        }
+        assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
+        let liq_in = svet_render::debug::liquid_near_chunks(&inline.gpu);
+        let liq_wk = svet_render::debug::liquid_near_chunks(&workers.gpu);
+        assert_eq!(liq_wk, liq_in, "liquid_near chunks must match at {focus:?}");
+        assert!(!liq_wk.is_empty(), "liquid chunks present");
+        assert!(
+            liq_wk.len() < workers.gpu.mirrored_chunks(),
+            "dry chunks excluded from liquid_near"
+        );
+    }
+    assert!(
+        svet_render::debug::liquid_brick_scans(&inline.gpu) > 0,
+        "inline path scans bricks for liquid"
+    );
+    assert_eq!(
+        svet_render::debug::liquid_brick_scans(&workers.gpu),
+        0,
+        "worker SlotImage uploads perform 0 render-thread brick liquid scans"
+    );
+    assert_eq!(
+        workers.total(|s| s.images_used),
+        workers.total(|s| s.chunks),
+        "every chunk uploaded from worker SlotImage"
+    );
+}
+
+/// Plan 0204 Phase 2 (ADR-0143): on a `64 MiB` `ImageHook` filled to capacity with distant
+/// chunks (closing the pre-roll start race), inserting `32` near-camera (`d2 <= 4`) chunks
+/// evicts the `32` farthest entries with `0` near-camera refusals, keeps `held_bytes <= cap`,
+/// and uploads all `32` near-camera chunks via worker `SlotImage`s byte-identically to inline.
+#[test]
+fn full_image_pool_evicts_farthest_and_uploads_32_near_camera_chunks() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = rich_table();
+    let mut template = Chunk::uniform(AIR);
+    Rich.chunk(ChunkCoord([0, 0, 0]), &mut template);
+
+    let probe_hook = ImageHook::new(&table, Packing::Workers, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+    let probe_work = ChunkWork::with_images(&table, probe_hook.clone());
+    let _p = svet_world::stream::ChunkPrep::prepare(&probe_work, ChunkCoord([0, 0, 0]), &template);
+    let one_bytes = probe_hook.stats().held_bytes as usize;
+    assert!(one_bytes > 0);
+    drop(_p);
+
+    // Build an ImagePool holding 64 images, fill it completely with 64 distant chunks
+    // (`x = 10..74`, `d2` in `100..=5329`), then stream the 33-chunk `r_full = 2` (`d2 <= 4`)
+    // ball around `[0, 0, 0]` into the mirror.
+    let cap = 64 * one_bytes;
+    let hook = ImageHook::new(&table, Packing::Workers, cap);
+    hook.set_focus(ChunkCoord([0, 0, 0]));
+    let prep = Arc::new(ChunkWork::with_images(&table, hook.clone()));
+    let mut distant_preps = Vec::with_capacity(64);
+    for i in 0..64i32 {
+        let p =
+            svet_world::stream::ChunkPrep::prepare(&*prep, ChunkCoord([10 + i, 0, 0]), &template);
+        distant_preps.push(p);
+    }
+    assert_eq!(hook.stats().held_bytes, cap as u64);
+    assert_eq!(hook.stats().refused, 0);
+
+    // Every chunk in `r_full = 2` has `d2 <= 4` (33 chunks, >= 32 near-camera chunks).
+    struct TemplateSource(Chunk);
+    impl WorldSource for TemplateSource {
+        fn chunk(&self, _coord: ChunkCoord, out: &mut Chunk) {
+            *out = self.0.clone();
+        }
+    }
+    let src = Arc::new(TemplateSource(template));
+    let (writer, mut res) = World::new(&table).into_writer();
+    let world = Arc::clone(writer.world());
+    let mut streamer = Streamer::new(
+        Arc::clone(&src),
+        StreamConfig {
+            residency: Residency {
+                r_full: 2,
+                r_lod: 2,
+                hysteresis: 0,
+                clip: None,
+            },
+            workers: 4,
+            persist: PersistConfig::default(),
+        },
+    );
+    streamer.set_prep(Some(prep));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 5 }));
+    let focus = VoxelCoord([0, 0, 0]);
+    streamer.update(&[focus]);
+    let ev = streamer.wait_idle(&mut res);
+    let st_after_stream = hook.stats();
+    assert_eq!(
+        st_after_stream.refused, 0,
+        "0 near-camera refusals when inserting 33 d2<=4 chunks into full pool"
+    );
+    assert!(
+        st_after_stream.held_bytes <= cap as u64 && st_after_stream.peak_bytes <= cap as u64,
+        "held_bytes & peak_bytes stay <= cap ({st_after_stream:?} vs {cap})"
+    );
+
+    gpu.apply_events(&ev);
+    gpu.set_focus(focus);
+    let mut used = 0u64;
+    let mut chunks = 0u64;
+    loop {
+        let st = sync_now(&mut gpu, &world).expect("workers sync fits");
+        used += st.images_used;
+        chunks += st.chunks;
+        if st.pending_chunks == 0 {
+            break;
+        }
+    }
+    assert!(
+        chunks >= 32,
+        "expected >= 32 near-camera chunks, got {chunks}"
+    );
+    assert_eq!(
+        used, chunks,
+        "every near-camera chunk uploaded from evicted-room worker SlotImage"
+    );
+
+    // Compare byte-for-byte against an inline mirror on the exact same world.
+    let mut inline =
+        GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 5 }));
+    inline.set_focus(focus);
+    loop {
+        let st = sync_now(&mut inline, &world).expect("inline sync fits");
+        if st.pending_chunks == 0 {
+            break;
+        }
+    }
+    assert_same_bytes(&device, &queue, &inline, &gpu);
+    drop(distant_preps);
+    assert_eq!(hook.stats().held_bytes, 0);
+}

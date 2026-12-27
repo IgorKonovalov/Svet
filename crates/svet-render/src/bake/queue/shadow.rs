@@ -61,7 +61,7 @@ pub(crate) struct ShadowNotes {
     /// Every chunk the mirror's change list named, each once, with its state now; `None` when
     /// the list went untracked (the first frame, an overflow): `whole` holds every chunk then.
     pub(crate) changed: Option<Vec<ChunkCoord>>,
-    pub(crate) chunks: Vec<([i32; 3], ChunkNote)>,
+    pub(crate) chunks: ChunkMap<ChunkNote>,
     /// The chunk columns inside the window a change touched (every one in the window when
     /// `whole`), with the lowest top the column map holds over each and its tops' version. A
     /// move of the window's z range adds none: the column map holds the sheets of the window's
@@ -69,7 +69,7 @@ pub(crate) struct ShadowNotes {
     /// column's tops change only with a sheet set or removed, and each of those notes its chunk.
     /// A column noted while its change waits for the map's write carries version 0 (unknown)
     /// until a later change names it again.
-    pub(crate) columns: Vec<([i32; 2], ColumnNote)>,
+    pub(crate) columns: std::collections::HashMap<[i32; 2], ColumnNote>,
     /// The chunks whose light note changed, each once, with the note now (`None`: the chunk
     /// holds no lights); every chunk with lights when `lights_whole`. `None` when no light
     /// note changed.
@@ -90,8 +90,12 @@ impl ShadowNotes {
         }
         self.changed = match (self.changed, newer.changed) {
             (Some(mut a), Some(b)) => {
-                let seen: std::collections::HashSet<ChunkCoord> = a.iter().copied().collect();
-                a.extend(b.into_iter().filter(|c| !seen.contains(c)));
+                let mut b_seen = ChunkSet::default();
+                for c in b {
+                    if !self.chunks.contains_key(&c.0) && b_seen.insert(c.0) {
+                        a.push(c);
+                    }
+                }
                 Some(a)
             }
             _ => None,
@@ -104,16 +108,16 @@ impl ShadowNotes {
             if let (Some(a), Some(b)) = (a, b)
                 && a != b
             {
-                newest(&mut self.columns, columns_left(a, b));
+                self.columns.extend(columns_left(a, b));
             }
         }
         self.from_window = newer.window;
         self.window = newer.window;
         self.light_radius = newer.light_radius;
-        // Each chunk's and column's newest state, once: a stalled bake half's inbox stays within
-        // the chunks and columns sent.
-        newest(&mut self.chunks, newer.chunks);
-        newest(&mut self.columns, newer.columns);
+        // Each chunk's and column's newest state in O(newer), avoiding quadratic rebuilds across
+        // coalesced frames (ADR-0143).
+        self.chunks.extend(newer.chunks);
+        self.columns.extend(newer.columns);
         if let Some(b) = newer.lights {
             match &mut self.lights {
                 // A whole list stays whole with the newer notes in it: the shadow clears, then
@@ -195,17 +199,17 @@ pub(crate) fn notes(
     };
     let all_columns = || {
         let size = window.size();
-        let mut cols = Vec::new();
+        let mut cols = std::collections::HashMap::with_capacity((size[0] * size[1]) as usize);
         for y in window.min.0[1]..window.min.0[1] + size[1] {
             for x in window.min.0[0]..window.min.0[0] + size[0] {
-                cols.push(([x, y], column_note(m, x, y)));
+                cols.insert([x, y], column_note(m, x, y));
             }
         }
         cols
     };
     let (chunks, columns) = if whole {
         profiling::scope!("light queue: whole notes");
-        let chunks: Vec<_> = m
+        let chunks: ChunkMap<ChunkNote> = m
             .chunks()
             .into_iter()
             .map(|c| (c.0, m.chunk_note(c)))
@@ -213,25 +217,22 @@ pub(crate) fn notes(
         (chunks, all_columns())
     } else {
         let ch = changed.as_deref().unwrap_or_default();
-        let mut seen = ChunkSet::default();
-        let mut cols = std::collections::BTreeSet::new();
-        let mut chunks = Vec::with_capacity(ch.len());
+        let mut chunks = ChunkMap::with_capacity_and_hasher(ch.len(), Default::default());
+        let mut cols = std::collections::HashSet::new();
         {
             profiling::scope!("light queue: chunk notes");
             for c in ch {
-                if seen.insert(c.0) {
-                    chunks.push((c.0, m.chunk_note(*c)));
-                    // A column outside the window holds no sheet, and the shadow answers it
-                    // `COLUMN_NONE` as the mirror does once `take` has pruned it.
+                chunks.entry(c.0).or_insert_with(|| {
                     let col = [c.0[0], c.0[1]];
                     if (0..2).all(|a| col[a] >= window.min.0[a] && col[a] < window.max.0[a]) {
                         cols.insert(col);
                     }
-                }
+                    m.chunk_note(*c)
+                });
             }
         }
         profiling::scope!("light queue: column notes");
-        let columns = cols
+        let columns: std::collections::HashMap<[i32; 2], ColumnNote> = cols
             .into_iter()
             .map(|col| (col, column_note(m, col[0], col[1])))
             .collect();
@@ -974,7 +975,7 @@ mod tests {
                 );
                 // Every move alike, z too: the columns noted are the named chunks' columns
                 // inside the window, each once, and no other.
-                let mut cols: Vec<[i32; 2]> = n.columns.iter().map(|(k, _)| *k).collect();
+                let mut cols: Vec<[i32; 2]> = n.columns.keys().copied().collect();
                 cols.sort_unstable();
                 let mut want: Vec<[i32; 2]> = named
                     .iter()

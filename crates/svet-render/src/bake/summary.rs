@@ -458,9 +458,9 @@ impl LightSummaries {
 pub(super) fn layout(faces: &ChunkFaces, record: usize) -> (Vec<u32>, u64) {
     let mut dir = vec![0u32; BLOCK_HEAD_WORDS as usize];
     let mut at = BLOCK_HEAD_WORDS as u32;
-    for (slot, _) in &faces.bricks {
+    for &slot in &faces.brick_slots {
         at += record as u32;
-        dir[usize::from(*slot)] = at << 11;
+        dir[usize::from(slot)] = at << 11;
     }
     (dir, u64::from(at))
 }
@@ -505,9 +505,9 @@ pub(super) fn provisional_block(
         let run = (d >> 11) as usize;
         Some(&b[run - record..run])
     };
-    for (slot, _) in &faces.bricks {
-        let touched = touched.contains(slot);
-        let slot = usize::from(*slot);
+    for &slot in &faces.brick_slots {
+        let touched = touched.contains(&slot);
+        let slot = usize::from(slot);
         if let Some(r) = record_at(c, slot) {
             let mut r = r.to_vec();
             if touched && record == BRICK_WORDS {
@@ -806,10 +806,7 @@ mod tests {
 
     #[test]
     fn the_directory_points_past_each_bricks_record() {
-        let faces = ChunkFaces {
-            bricks: vec![(3, vec![1, 2, 3]), (9, vec![4])],
-            glass: Vec::new(),
-        };
+        let faces = ChunkFaces::from_bricks([(3, vec![1, 2, 3]), (9, vec![4])], Vec::new());
         // The directory's 512 words, then the summary's 11 (ADR-0053; seven words, ADR-0070's
         // two of sky visibility and ADR-0131's two of chromatic sky tint), then the 14 fade words
         // (ADR-0108: the stamp, the shape, the from block and the chain's record), then the records.
@@ -832,10 +829,7 @@ mod tests {
     /// and neither is stale, keeping the target's flags, and takes the target's otherwise.
     #[test]
     fn a_fade_mixes_the_sky_tints() {
-        let faces = ChunkFaces {
-            bricks: vec![(3, vec![1])],
-            glass: Vec::new(),
-        };
+        let faces = ChunkFaces::from_bricks([(3, vec![1])], Vec::new());
         let (dir, words) = layout(&faces, BRICK_WORDS);
         let mut from = dir.clone();
         from.resize(words as usize, 0);
@@ -895,10 +889,8 @@ mod tests {
     #[test]
     fn a_block_summary_is_its_cells_mean_by_direction() {
         // Three bricks of one cell: +x on two (1.0 and 0.5 red), -y on one, material 5 twice.
-        let faces = ChunkFaces {
-            bricks: vec![(3, vec![1]), (9, vec![2]), (40, vec![3])],
-            glass: Vec::new(),
-        };
+        let faces =
+            ChunkFaces::from_bricks([(3, vec![1]), (9, vec![2]), (40, vec![3])], Vec::new());
         let (mut block, _) = layout(&faces, BRICK_WORDS);
         block.extend(cell_record(&[(1, [1.0, 0.25, 0.0])], 5));
         block.extend(cell_record(
@@ -925,10 +917,7 @@ mod tests {
         dark.extend([0u32; 3 * BRICK_WORDS]);
         assert_eq!(block_summary(&dark, BRICK_WORDS), None);
         // Cells of 4 voxels: every cell of a brick's eight counts.
-        let one = ChunkFaces {
-            bricks: vec![(0, vec![1])],
-            glass: Vec::new(),
-        };
+        let one = ChunkFaces::from_bricks([(0, vec![1])], Vec::new());
         let (mut b4, _) = layout(&one, record_words(4));
         for i in 0..8 {
             b4.extend(cell_record(&[(0, [i as f32, 0.0, 0.0])], 2));

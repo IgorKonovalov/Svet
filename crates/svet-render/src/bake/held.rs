@@ -496,11 +496,11 @@ pub(crate) fn held_cells(
         any_visibility(&b[at..at + BRICK_WORDS], 5)
     });
     let mut out = Vec::new();
-    for (slot, keys) in &faces.bricks {
-        if !touched.contains(slot) {
+    for (slot, keys) in faces.bricks() {
+        if !touched.contains(&slot) {
             continue;
         }
-        let b = brick_of_slot(usize::from(*slot));
+        let b = brick_of_slot(usize::from(slot));
         let gb = [0, 1, 2].map(|k| c[k] * 8 + b[k]);
         let mut cells = Vec::with_capacity((per * per * per) as usize);
         for sub in 0..per * per * per {
@@ -621,7 +621,7 @@ pub(crate) fn held_cells(
                     let (radiance_from, old_radiance) = radiance_source(own, f);
                     t.push(HeldPart {
                         chunk: c,
-                        slot: *slot,
+                        slot,
                         sub: sub as u16,
                         face: f as u8,
                         value: written(vis[f]),
@@ -657,7 +657,7 @@ pub(crate) fn held_cells(
                 });
             cells.push((Some(vis), dig));
         }
-        out.push((*slot, cells));
+        out.push((slot, cells));
     }
     out
 }

@@ -575,6 +575,214 @@ impl BakeQueue {
         self.quiet_until = self.steps;
     }
 
+    /// Updates `in_view` on every open/pending job against `view` and, when urgent (in-view or
+    /// dig) pending jobs outnumber free table slots, preempts the farthest out-of-view non-dig
+    /// open jobs (preferring those with zero rounds in flight so their slots recycle immediately,
+    /// ADR-0143).
+    pub(in crate::bake) fn preempt_out_of_view(&mut self, store: &mut Store, view: &QueueView) {
+        let eye = self.eye;
+        let near = self.near;
+        let in_view_of = |c: [i32; 3], class: JobClass| {
+            if class != JobClass::Other {
+                return true;
+            }
+            let o = [0, 1, 2].map(|k| c[k] - eye[k]);
+            in_near_shell(o, near) || angle_term(o, view.forward, view.half_angle, near) <= 0.0
+        };
+        for j in &mut self.lp.open {
+            j.in_view = in_view_of(j.coord.0, j.class);
+        }
+        let mut urgent_pending = 0usize;
+        for j in &mut self.lp.pending {
+            j.in_view = in_view_of(j.coord.0, j.class);
+            urgent_pending += usize::from(j.in_view);
+        }
+        if !self.withdraw || view.samples.is_some() {
+            return;
+        }
+        let want = urgent_pending.saturating_sub(self.lp.free.len());
+        if want == 0 {
+            return;
+        }
+        let dig_open = &self.dig_open;
+        let mut victims: Vec<(bool, std::cmp::Reverse<i64>, [i32; 3])> = self
+            .lp
+            .open
+            .iter()
+            .filter(|j| !j.in_view && !dig_open.contains_key(&j.coord.0))
+            .map(|j| {
+                let d2: i64 = (0..3)
+                    .map(|k| i64::from(j.coord.0[k] - eye[k]).pow(2))
+                    .sum();
+                (
+                    j.states.iter().any(|s| s.queued > 0),
+                    std::cmp::Reverse(d2),
+                    j.coord.0,
+                )
+            })
+            .collect();
+        if victims.is_empty() {
+            return;
+        }
+        victims.sort_unstable();
+        let drop_set: ChunkSet = victims.into_iter().take(want).map(|v| v.2).collect();
+        let record = self.record_words();
+        for w in self.lp.withdraw(|c| drop_set.contains(&c.0), record) {
+            store.release(w.first_word, w.words);
+            self.job_coarse.remove(&w.coord.0);
+            self.job_count.remove(&w.coord.0);
+            self.job_eye.remove(&w.coord.0);
+            self.job_partial.remove(&w.coord.0);
+            self.job_provisional.remove(&w.coord.0);
+            self.stale.remove(&w.coord.0);
+            self.touched.insert(w.coord.0);
+            self.stats.withdrawn += 1;
+            self.stats.withdrawn_samples += w.drawn;
+        }
+        self.counted_idle = false;
+        self.quiet_until = self.steps;
+    }
+
+    /// Evicts CPU/pool bake state (`Store::blocks`, `Store::words`, pending/open non-dig jobs,
+    /// `prepared`, `faceless`, `blocked`, `pool`) outside the active camera-centered eviction
+    /// ring `r_bake + ACTIVE_BAKE_HYSTERESIS`, and incrementally touches newly-entering chunks in
+    /// the `r_bake` sphere crescent in `O(r_bake^2)` time on flight steps (ADR-0143).
+    pub(in crate::bake) fn evict_outside_active_ring(
+        &mut self,
+        gpu: &Shadow,
+        store: &mut Store,
+        prev_eye: [i32; 3],
+        eye: [i32; 3],
+        r_bake: i32,
+        eye_changed: bool,
+    ) {
+        let evict_r = Some(r_bake + ACTIVE_BAKE_HYSTERESIS);
+        let in_evict = |c: &[i32; 3]| Self::in_ring_at(eye, evict_r, *c);
+
+        // 1. Evict baked blocks (and their CPU `Store::words` copies) outside `r_evict`.
+        let mut drop_blocks: Vec<[i32; 3]> = store
+            .blocks
+            .keys()
+            .copied()
+            .filter(|c| !in_evict(c))
+            .collect();
+        if !drop_blocks.is_empty() {
+            drop_blocks.sort_unstable();
+            for c in &drop_blocks {
+                store.remove(ChunkCoord(*c));
+                self.shader_fades.forget(c);
+                self.zeroed.remove(c);
+                self.zeroed_open.remove(c);
+                self.block_count.remove(c);
+                self.partial.remove(c);
+                self.partial_due.remove(c);
+                self.provisional.remove(c);
+                self.provisional_due.remove(c);
+                self.provisional_stamps.remove(c);
+                self.reach.remove(c);
+                self.listed.remove(c);
+            }
+            self.counted_idle = false;
+            self.quiet_until = self.steps;
+        }
+
+        // 2. Withdraw non-dig pending/open jobs outside `r_evict` so they do not land outside.
+        let dig_open = &self.dig_open;
+        let out_jobs: ChunkSet = self
+            .lp
+            .chunks()
+            .map(|c| c.0)
+            .filter(|c| !dig_open.contains_key(c) && !in_evict(c))
+            .collect();
+        if !out_jobs.is_empty() {
+            let record = self.record_words();
+            for w in self.lp.withdraw(|c| out_jobs.contains(&c.0), record) {
+                store.release(w.first_word, w.words);
+                self.job_coarse.remove(&w.coord.0);
+                self.job_count.remove(&w.coord.0);
+                self.job_eye.remove(&w.coord.0);
+                self.job_partial.remove(&w.coord.0);
+                self.job_provisional.remove(&w.coord.0);
+                self.stale.remove(&w.coord.0);
+                self.stats.withdrawn += 1;
+                self.stats.withdrawn_samples += w.drawn;
+            }
+        }
+
+        // 3. Evict cached per-chunk metadata outside `r_evict`.
+        let mut prepared_bytes = self.prepared_bytes;
+        self.prepared.retain(|c, m| {
+            let keep = in_evict(c);
+            if !keep {
+                prepared_bytes = prepared_bytes.saturating_sub(m.masks.bytes());
+            }
+            keep
+        });
+        self.prepared_bytes = prepared_bytes;
+        self.faceless.retain(in_evict);
+        self.blocked.retain(in_evict);
+        self.listing.retain(|c, _| in_evict(c));
+
+        // 4. Keep `pool` / `ordered` in sync with the shifted `r_bake` sphere in O(r_bake^2).
+        if !self.pool_stale && eye_changed {
+            let leave: Vec<[i32; 3]> = self
+                .pool
+                .keys()
+                .copied()
+                .filter(|c| !Self::in_ring_at(eye, Some(r_bake), *c))
+                .collect();
+            for c in leave {
+                self.pool_remove(c);
+            }
+            let shift = (0..3)
+                .map(|k| (eye[k] - prev_eye[k]).abs())
+                .max()
+                .unwrap_or(0);
+            if shift > 6 {
+                self.pool_stale = true;
+            } else if shift > 0 {
+                let r2 = i64::from(r_bake) * i64::from(r_bake);
+                for dz in -r_bake..=r_bake {
+                    let cz = eye[2] + dz;
+                    let dz2 = i64::from(dz) * i64::from(dz);
+                    let old_dz2 = i64::from(cz - prev_eye[2]).pow(2);
+                    for dy in -r_bake..=r_bake {
+                        let cy = eye[1] + dy;
+                        let dyz2 = dz2 + i64::from(dy) * i64::from(dy);
+                        if dyz2 > r2 {
+                            continue;
+                        }
+                        let new_dx = ((r2 - dyz2) as f64).sqrt() as i32;
+                        let (new_lo, new_hi) = (eye[0] - new_dx, eye[0] + new_dx);
+                        let old_dyz2 = old_dz2 + i64::from(cy - prev_eye[1]).pow(2);
+                        let mut touch_range = |lo: i32, hi: i32| {
+                            for cx in lo..=hi {
+                                let cc = ChunkCoord([cx, cy, cz]);
+                                if gpu.is_mirrored(cc) && !gpu.is_lod(cc) {
+                                    self.touched.insert([cx, cy, cz]);
+                                }
+                            }
+                        };
+                        if old_dyz2 > r2 {
+                            touch_range(new_lo, new_hi);
+                        } else {
+                            let old_dx = ((r2 - old_dyz2) as f64).sqrt() as i32;
+                            let (old_lo, old_hi) = (prev_eye[0] - old_dx, prev_eye[0] + old_dx);
+                            if new_lo < old_lo {
+                                touch_range(new_lo, new_hi.min(old_lo - 1));
+                            }
+                            if new_hi > old_hi {
+                                touch_range(new_lo.max(old_hi + 1), new_hi);
+                            }
+                        }
+                    }
+                }
+            }
+            self.counted_idle = false;
+            self.quiet_until = self.steps;
+        }
+    }
+
     /// The view's counters over the candidates of an opening ([`QueueStats::view_waiting`] and
     /// the rest), and the chunks entering the view cone or the near shell with no full block.
     /// `jobs` (each chunk, its class and whether its block is coarse) join the in-view count

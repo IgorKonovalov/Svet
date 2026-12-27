@@ -435,7 +435,7 @@ mod tests {
         }
         assert_eq!(opened, [14], "ring 2 opened at {opened:?}");
         assert!(store.kept.is_empty(), "the kept place is freed with it");
-        assert!(store.free.iter().any(|&(f, w)| f <= old && old < f + w));
+        assert!(store.free.iter().any(|(f, w)| f <= old && old < f + w));
         let (mut store, mut fades, _) = landed(FADE, false);
         fades.retire(&mut store, 11);
         assert_eq!(fades.len(), 1, "the landing's fade runs");

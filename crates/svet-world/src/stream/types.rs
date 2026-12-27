@@ -1,17 +1,24 @@
 //! Public configuration, event, counter and error types of [`super::Streamer`].
 
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+
 use super::clip::StreamView;
 use super::workers::Prepared;
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::ChunkCoord;
 use crate::persist::{PersistConfig, SpillError};
 
-/// The most evictions and demotions one [`super::Streamer::poll`] performs under the store's write
-/// lock, and so the most evictions its events carry from the sweep. A sweep that finds more
-/// (a focus jump, new radii) performs the first this many in the sweep's order and leaves the
-/// rest resident for the next polls: such a chunk lingers outside its band for a few polls,
-/// and nothing that reads the bands sees it.
+/// The base evictions and demotions one [`super::Streamer::poll`] performs under the store's
+/// write lock (ADR-0143). Under large residency radii or sustained focus motion, `poll` scales
+/// the eviction slice up to `2048` (`EVICT_MAX_PER_POLL`) to keep pace with focus-step
+/// departures within a sub-millisecond slice; remaining removals stay deferred in sweep order.
 pub const EVICT_PER_POLL: usize = 256;
+
+/// Upper bound on evictions and demotions one [`super::Streamer::poll`] performs when scaling
+/// its eviction slice to match focus-step departures (ADR-0143): matches half of
+/// `FeedCaps::DEFAULT.gone` (`4096`) and `GpuWorldConfig::DEFAULT_PULL_MAX` (`2048`) so one
+/// poll stays sub-millisecond and never overflows `FeedCaps::gone`.
+pub(super) const EVICT_MAX_PER_POLL: usize = 2048;
 
 /// The keep's cap a streamer starts with ([`super::Streamer::set_keep_cap_bytes`]): 512 MiB.
 pub const DEFAULT_KEEP_CAP_BYTES: u64 = 512 << 20;
@@ -275,4 +282,139 @@ pub enum FullResidencyDelta {
     },
     /// Initial sync or log overflow: replace the tracked full set with these sorted coordinates.
     Whole(Vec<ChunkCoord>),
+}
+
+/// Bit mask for a signed 21-bit chunk coordinate component (`[-1_048_576, 1_048_575]`).
+const FOCUS_COORD_MASK: u64 = (1u64 << 21) - 1;
+/// Minimum signed 21-bit chunk coordinate.
+const FOCUS_COORD_MIN: i32 = -(1 << 20);
+/// Maximum signed 21-bit chunk coordinate.
+const FOCUS_COORD_MAX: i32 = (1 << 20) - 1;
+/// High bit marking a valid single-focus snapshot in [`SharedFocus::packed_focus`].
+const FOCUS_VALID_BIT: u64 = 1u64 << 63;
+
+fn pack_focus_coord(c: ChunkCoord) -> Option<u64> {
+    let [x, y, z] = c.0;
+    if !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&x)
+        || !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&y)
+        || !(FOCUS_COORD_MIN..=FOCUS_COORD_MAX).contains(&z)
+    {
+        return None;
+    }
+    let ux = (i64::from(x) as u64) & FOCUS_COORD_MASK;
+    let uy = (i64::from(y) as u64) & FOCUS_COORD_MASK;
+    let uz = (i64::from(z) as u64) & FOCUS_COORD_MASK;
+    Some(FOCUS_VALID_BIT | ux | (uy << 21) | (uz << 42))
+}
+
+fn unpack_focus_coord(raw: u64) -> Option<ChunkCoord> {
+    if raw & FOCUS_VALID_BIT == 0 {
+        return None;
+    }
+    let sign_extend = |bits: u64| ((bits as i32) << 11) >> 11;
+    let x = sign_extend(raw & FOCUS_COORD_MASK);
+    let y = sign_extend((raw >> 21) & FOCUS_COORD_MASK);
+    let z = sign_extend((raw >> 42) & FOCUS_COORD_MASK);
+    Some(ChunkCoord([x, y, z]))
+}
+
+/// Atomic focus and view-epoch snapshot shared between [`super::Streamer`] and its worker
+/// threads (ADR-0143): workers read `(packed_focus, keep_lod_r2)` to skip already-passed
+/// unedited load jobs before generation or `ChunkPrep::prepare`, and watch `view_epoch` to
+/// lazily re-bucket queues off the render thread.
+pub(super) struct SharedFocus {
+    packed_focus: AtomicU64,
+    keep_lod_r2: AtomicI32,
+    keep_clip_r2: AtomicI32,
+    view_epoch: AtomicU64,
+}
+
+impl SharedFocus {
+    pub(super) fn new() -> Self {
+        Self {
+            packed_focus: AtomicU64::new(0),
+            keep_lod_r2: AtomicI32::new(-1),
+            keep_clip_r2: AtomicI32::new(-1),
+            view_epoch: AtomicU64::new(0),
+        }
+    }
+
+    /// Publishes the live focus and retention radii. Multi-focus or out-of-range coordinates
+    /// clear the valid bit so workers never falsely cancel a chunk wanted by another focus.
+    pub(super) fn publish(&self, focus: &[ChunkCoord], keep_lod2: i64, keep_clip2: Option<i64>) {
+        if let [single] = focus
+            && let Some(packed) = pack_focus_coord(*single)
+            && let Ok(lod_r2) = i32::try_from(keep_lod2)
+        {
+            let clip_r2 = keep_clip2.and_then(|v| i32::try_from(v).ok()).unwrap_or(-1);
+            self.keep_lod_r2.store(lod_r2, Ordering::Relaxed);
+            self.keep_clip_r2.store(clip_r2, Ordering::Relaxed);
+            self.packed_focus.store(packed, Ordering::Release);
+        } else {
+            self.packed_focus.store(0, Ordering::Release);
+        }
+    }
+
+    /// Whether near chunk `coord` is outside the live single-focus retention ball `keep_lod_r2`.
+    pub(super) fn is_stale_near(&self, coord: ChunkCoord) -> bool {
+        let Some(focus) = unpack_focus_coord(self.packed_focus.load(Ordering::Acquire)) else {
+            return false;
+        };
+        let keep = self.keep_lod_r2.load(Ordering::Relaxed);
+        keep >= 0 && coord.distance2(focus) > i64::from(keep)
+    }
+
+    /// Whether clip chunk `at` is outside its level's live single-focus retention ball.
+    pub(super) fn is_stale_clip(&self, at: ClipCoord) -> bool {
+        let Some(focus) = unpack_focus_coord(self.packed_focus.load(Ordering::Acquire)) else {
+            return false;
+        };
+        let keep = self.keep_clip_r2.load(Ordering::Relaxed);
+        if keep < 0 {
+            return false;
+        }
+        let level_focus = ChunkCoord(focus.0.map(|c| c >> at.level));
+        at.chunk.distance2(level_focus) > i64::from(keep)
+    }
+
+    /// Bumps the view epoch in `O(1)` so workers re-bucket queued jobs lazily off the render
+    /// thread (ADR-0143).
+    pub(super) fn bump_view_epoch(&self) -> u64 {
+        self.view_epoch.fetch_add(1, Ordering::Release) + 1
+    }
+
+    /// Current view epoch published by [`super::Streamer::turn_view`].
+    pub(super) fn view_epoch(&self) -> u64 {
+        self.view_epoch.load(Ordering::Acquire)
+    }
+}
+
+/// Maximum per-axis chunk delta (Chebyshev distance) handled incrementally by sequential unit
+/// steps before falling back to a full queue rebuild / full residency scan (ADR-0143).
+pub(super) const MAX_INCREMENTAL_STEP: i32 = 8;
+
+/// Whether `d` moves each axis by at most one chunk.
+pub(super) fn unit_step(d: [i32; 3]) -> bool {
+    d.iter().all(|v| v.abs() <= 1)
+}
+
+/// Whether `d` is a non-zero multi-chunk move within [`MAX_INCREMENTAL_STEP`] per axis.
+pub(super) fn incremental_step(d: [i32; 3]) -> bool {
+    let m = d[0].abs().max(d[1].abs()).max(d[2].abs());
+    (1..=MAX_INCREMENTAL_STEP).contains(&m)
+}
+
+/// Decomposes a chunk delta `d` into `max(|dx|, |dy|, |dz|)` unit steps (`|s[k]| <= 1`) whose
+/// sum equals `d`, reusing the cached 26 unit-step shells (ADR-0143).
+pub(super) fn unit_steps(mut d: [i32; 3]) -> impl Iterator<Item = [i32; 3]> {
+    std::iter::from_fn(move || {
+        if d == [0; 3] {
+            return None;
+        }
+        let s = d.map(i32::signum);
+        for k in 0..3 {
+            d[k] -= s[k];
+        }
+        Some(s)
+    })
 }

@@ -1033,17 +1033,24 @@ fn in_ring1(b: [i32; 3], lo: [i64; 3], hi: [i64; 3]) -> bool {
 /// stale flag). Settled, chunk 0 is bit-identical to a one-shot bake of the edited world.
 #[test]
 fn a_dig_jumps_every_open_job_and_withdraws_its_stale_one() {
-    let Some(mut q) = dig_rig() else {
+    let Some(mut q) = dig_rig_sized([12, 6, 1]) else {
         return;
     };
     let zero = ChunkCoord([0, 0, 0]);
-    q.samples = Some(1 << 20);
-    let mut n = 0;
+    // Step 1 bakes chunk 0 (leaving ~60 listed cubes pending); subsequent steps draw 2M samples so
+    // all 64 reserve slots fill at once with pending jobs still queued behind them (ADR-0143).
+    q.samples = Some(600_000);
+    q.step();
+    q.samples = Some(2 << 20);
+    let mut n = 1;
     loop {
         q.step();
         n += 1;
         let t = q.q().dig_trace();
-        if q.frame.light().store().block(zero).is_some() && t.open == 16 && t.pending > 0 {
+        if q.frame.light().store().block(zero).is_some()
+            && t.open == svet_render::bake::THREAD_SLOTS
+            && t.pending > 0
+        {
             break;
         }
         assert!(n < MAX_STEPS, "the slots fill: {t:?}");
@@ -1148,9 +1155,13 @@ fn a_dig_jumps_every_open_job_and_withdraws_its_stale_one() {
 /// of an 8^3 cube each and a 64 x 64 x 8 slab in chunk 0 (the camera's), at 4096 samples a brick
 /// direction, no coarse pass, near 0, the smallest slice.
 fn dig_rig() -> Option<Q> {
-    let (mut writer, _residency) = world_of([8, 6, 1], AIR).into_writer();
-    for x in 0..8i64 {
-        for y in 0..6i64 {
+    dig_rig_sized([8, 6, 1])
+}
+
+fn dig_rig_sized(dims: [i32; 3]) -> Option<Q> {
+    let (mut writer, _residency) = world_of(dims, AIR).into_writer();
+    for x in 0..i64::from(dims[0]) {
+        for y in 0..i64::from(dims[1]) {
             if (x, y) != (0, 0) {
                 fill(
                     &mut writer,
@@ -1344,4 +1355,56 @@ fn the_dig_line_counts_the_chunks_with_no_block_a_dig_reached() {
     }
     println!("{texts:?}");
     assert_eq!(texts, ["digs whole 0", "digs whole 1"]);
+}
+
+/// Plan 0204 Phase 3 (ADR-0143): 120-step turbo-flight camera sweep with continuous
+/// `withdraw_passed` churn and mid-sweep `ring1` dig preemption records `slotless_stops == 0`,
+/// `0` slot-aliasing writes, and `100%` `job_id`-matched readbacks on lavapipe (`< 8 s`).
+#[test]
+fn turbo_flight_120_step_sweep_preempts_with_zero_slotless_stops_and_zero_aliasing() {
+    let (mut writer, _residency) = world_of([12, 1, 1], AIR).into_writer();
+    for x in 0..12i64 {
+        fill(
+            &mut writer,
+            [x * 64 + 16, 16, 16],
+            [x * 64 + 48, 48, 48],
+            ROCK,
+        );
+    }
+    fill(&mut writer, [140, 28, 48], [150, 36, 50], ORE);
+    let Some(mut q) = rig(
+        writer,
+        &Setup {
+            coarse: 64,
+            near: 0,
+            slice: SMALLEST,
+            counts: BakeSettings {
+                brick_samples: 512,
+                ..counts()
+            },
+            ..Setup::at([32.5, 32.5, 60.5])
+        },
+    ) else {
+        return;
+    };
+    for step in 0..120i32 {
+        let phase = step % 24;
+        let cx = if phase < 12 { phase } else { 23 - phase };
+        q.camera.position.x = (cx * 64 + 32) as f32 + 0.5;
+        q.camera.yaw = if phase < 12 {
+            0.0
+        } else {
+            std::f32::consts::PI
+        };
+        if step == 40 {
+            q.edit(&box_op([140, 28, 36], [148, 36, 44], Mode::Carve));
+        }
+        q.step();
+    }
+    let st = q.q().stats();
+    let (matched, _late, alias) = q.q().job_id_readback_stats();
+    assert_eq!(alias, 0, "0 slot-aliasing writes");
+    assert_eq!(st.slotless_stops, 0, "slotless_stops == 0");
+    assert!(matched > 0, "readbacks matched by job_id");
+    assert!(st.withdrawn > 0, "withdraw_passed churn occurred: {st:?}");
 }

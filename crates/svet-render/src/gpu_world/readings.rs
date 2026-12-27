@@ -249,7 +249,20 @@ pub fn column_tiles(gpu: &GpuWorld) -> [i32; 2] {
 
 /// Images waiting for their chunks' uploads.
 pub fn held_images(gpu: &GpuWorld) -> usize {
-    gpu.images.held.len()
+    gpu.images.held.values().filter(|h| h.is_live()).count()
+}
+
+/// Render-thread brick liquid scans performed by `upload_record` over the mirror's life
+/// (0 on worker-packed `SlotImage` uploads, ADR-0143).
+pub fn liquid_brick_scans(gpu: &GpuWorld) -> u64 {
+    gpu.liquid_brick_scans
+}
+
+/// Mirrored near-window chunks recorded as holding at least one `LIQUID` voxel, sorted.
+pub fn liquid_near_chunks(gpu: &GpuWorld) -> Vec<ChunkCoord> {
+    let mut out: Vec<ChunkCoord> = gpu.liquid_near.iter().copied().collect();
+    out.sort_unstable();
+    out
 }
 
 /// The freed slots of bin `k` (`slot < hwm`, in pages still owned by bin `k`), ascending.
@@ -302,7 +315,7 @@ impl GpuWorld {
 
     /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
     pub fn free_pages(&self) -> Vec<u32> {
-        self.pool.free_pages.iter().copied().collect()
+        self.pool.free_pages.iter().collect()
     }
 
     /// The staging belt's chunks, active, closed, in flight and free, each
@@ -326,12 +339,25 @@ pub fn shadow_notes(gpu: &GpuWorld) -> String {
     let mut n = crate::bake::queue::notes(gpu, None, None, None);
     // The notes list the mirror's maps in their iteration order: sorted, two mirrors holding
     // the same state print the same.
-    n.chunks.sort_unstable_by_key(|(c, _)| *c);
-    n.columns.sort_unstable_by_key(|(c, _)| *c);
+    let mut chunks: Vec<_> = n.chunks.into_iter().collect();
+    chunks.sort_unstable_by_key(|(c, _)| *c);
+    let mut columns: Vec<_> = n.columns.into_iter().collect();
+    columns.sort_unstable_by_key(|(c, _)| *c);
     if let Some(l) = n.lights.as_mut() {
         l.sort_unstable_by_key(|(c, _)| *c);
     }
-    format!("{n:?}")
+    format!(
+        "ShadowNotes {{ window: {:?}, from_window: {:?}, light_radius: {}, changed: {:?}, chunks: {:?}, columns: {:?}, lights: {:?}, lights_whole: {}, whole: {} }}",
+        n.window,
+        n.from_window,
+        n.light_radius,
+        n.changed,
+        chunks,
+        columns,
+        n.lights,
+        n.lights_whole,
+        n.whole
+    )
 }
 
 /// The chunk table's first level entry: the far field's level windows follow the near

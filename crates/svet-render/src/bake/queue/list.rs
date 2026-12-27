@@ -197,8 +197,7 @@ impl BakeQueue {
         let coarse = count < near;
         let brick_samples = count;
         let samples = faces
-            .bricks
-            .iter()
+            .bricks()
             .map(|(_, keys)| {
                 let mut dirs = [false; 6];
                 for k in keys {
@@ -216,6 +215,7 @@ impl BakeQueue {
             brick_samples: (count != self.settings.brick_samples).then_some(count),
             tier,
             class: JobClass::Other,
+            in_view: true,
         });
         self.job_coarse.insert(c, coarse);
         self.job_count.insert(c, count);

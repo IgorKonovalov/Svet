@@ -8,13 +8,16 @@ use super::*;
 pub(super) const LOOP_SLOTS: usize = OPEN_JOBS - QUEUE_RESERVE;
 
 /// The live queue's reserve of slots, the last of [`OPEN_JOBS`]: the most its loop opens into
-/// ([`crate::bake::THREAD_SLOTS`] takes at most this many).
+/// ([`crate::bake::THREAD_SLOTS`] activates all 64, ADR-0143).
 pub(crate) const QUEUE_RESERVE: usize = 64;
 
-/// Slots the live queue's open jobs take in lockstep and the pre-roll, the last 16 of
-/// [`OPEN_JOBS`]; the bake thread's steps take [`crate::bake::THREAD_SLOTS`] of the reserve
-/// ([`JobLoop::set_rows`]).
-pub(crate) const QUEUE_SLOTS: usize = 16;
+/// Slots the live queue's open jobs take in lockstep and the pre-roll (all [`QUEUE_RESERVE`]
+/// rows, ADR-0143); tests may narrow threaded rows via `set_thread_slots`.
+pub(crate) const QUEUE_SLOTS: usize = QUEUE_RESERVE;
+
+/// Slots kept free from out-of-view background jobs when all [`QUEUE_RESERVE`] rows are active,
+/// ensuring immediate slot availability for ring-1 digs and newly entering in-view chunks.
+pub(crate) const PRIORITY_SLOT_RESERVE: usize = 4;
 
 // The one-shot loop's slots and the queue's reserve do not meet, and both of the queue's
 // counts lie inside its reserve.
@@ -22,10 +25,9 @@ const _: () = assert!(LOOP_SLOTS + QUEUE_RESERVE <= OPEN_JOBS);
 const _: () = assert!(LOOP_SLOTS == 192);
 const _: () = assert!(QUEUE_SLOTS <= QUEUE_RESERVE && crate::bake::THREAD_SLOTS <= QUEUE_RESERVE);
 
-/// The last `n` slots of [`OPEN_JOBS`], `n` clamped to the queue's slots by mode
-/// ([`QUEUE_SLOTS`] to [`QUEUE_RESERVE`]).
+/// The last `n` slots of [`OPEN_JOBS`], `n` clamped to `1..=QUEUE_RESERVE`.
 pub(crate) fn queue_rows(n: usize) -> std::ops::Range<usize> {
-    OPEN_JOBS - n.clamp(QUEUE_SLOTS, QUEUE_RESERVE)..OPEN_JOBS
+    OPEN_JOBS - n.clamp(1, QUEUE_RESERVE)..OPEN_JOBS
 }
 
 /// What one submit of a [`JobLoop`] did.
@@ -110,11 +112,22 @@ pub(crate) const IN_FLIGHT: usize = 2;
 /// Bytes at the head of a submit's readback: its dispatch's two timestamps.
 pub(super) const STAMP_BYTES: u64 = 16;
 
-/// A submit's entries: each `(job slot, face, rounds)`.
-pub(super) type Entries = Vec<(usize, usize, u32)>;
+/// One dispatched face-round entry in [`Planned`], keyed by monotonic `job_id` so late GPU
+/// readbacks after slot withdrawal or preemption never alias onto a recycled slot (ADR-0143).
+#[derive(Clone, Copy, Debug)]
+pub(super) struct PlannedEntry {
+    pub(super) job_id: u64,
+    pub(super) slot: usize,
+    pub(super) face: usize,
+    pub(super) rounds: u32,
+    pub(super) class: JobClass,
+}
 
-/// A submit planned and not read back yet: its entries in dispatch order (job slot, face,
-/// rounds); the render half holds its buffers ([`Issuer`]).
+/// A submit's entries in dispatch order.
+pub(super) type Entries = Vec<PlannedEntry>;
+
+/// A submit planned and not read back yet: its entries in dispatch order; the render half holds
+/// its buffers ([`Issuer`]).
 pub(super) struct Planned {
     pub(super) entries: Entries,
 }
@@ -156,6 +169,14 @@ pub(crate) struct JobLoop {
     pub plan_stops: [u64; 3],
     /// Of the plans out of rounds, those that found no table slot free.
     pub slotless_stops: u64,
+    /// Monotonic identifier assigned to each opened job (never recycled across slot reuse).
+    pub(super) next_job_id: u64,
+    /// Readback entries matched by `job_id` (`open` or `withdrawn`).
+    pub readbacks_matched: u64,
+    /// Late readback entries whose `job_id` belonged to a withdrawn or retired job.
+    pub late_readbacks: u64,
+    /// Defensive counter of slot-aliasing writes (always 0 by `job_id` matching).
+    pub slot_alias_writes: u64,
     /// Each ended job's chunk and the samples its faces drew, where the loop keeps them
     /// (`Some`); the owner drains it.
     pub ended: Option<Vec<(ChunkCoord, u64)>>,
@@ -192,6 +213,10 @@ impl JobLoop {
             last_samples: 0,
             plan_stops: [0; 3],
             slotless_stops: 0,
+            next_job_id: 1,
+            readbacks_matched: 0,
+            late_readbacks: 0,
+            slot_alias_writes: 0,
             ended: None,
         }
     }
@@ -211,6 +236,13 @@ impl JobLoop {
         let new: Vec<usize> = rows.clone().filter(|s| !held.contains(s)).collect();
         self.free.splice(0..0, new);
         self.rows = rows;
+    }
+
+    /// Allocates the next monotonic `job_id`.
+    pub(super) fn alloc_job_id(&mut self) -> u64 {
+        let id = self.next_job_id;
+        self.next_job_id += 1;
+        id
     }
 
     /// The jobs open.
@@ -317,6 +349,7 @@ impl JobLoop {
                     .sum(),
             });
             if job.states.iter().all(|s| s.queued == 0) {
+                self.new_tables.retain(|&(s, _)| s != job.slot);
                 Self::release(&mut self.free, &self.rows, job.slot);
             } else {
                 self.withdrawn.push(job);
@@ -498,15 +531,42 @@ impl JobLoop {
         };
         let mut plan: Vec<Vec<(usize, u32)>> =
             open.iter().map(|job| ctx.plan(job, &mut budget)).collect();
+        let reserve = if self.rows.len() >= QUEUE_RESERVE {
+            PRIORITY_SLOT_RESERVE
+        } else {
+            0
+        };
         while budget.room() {
-            let Some(slot) = self.free.pop() else { break };
-            let Some(next) = self.pending.pop_front() else {
-                self.free.push(slot);
+            let Some(next) = self.pending.front() else {
                 break;
             };
-            let job = ctx.open(next, slot);
+            let urgent_idx = if reserve > 0
+                && !next.in_view
+                && next.class == JobClass::Other
+                && self.free.len() <= reserve
+            {
+                match self
+                    .pending
+                    .iter()
+                    .position(|j| j.in_view || j.class != JobClass::Other)
+                {
+                    Some(idx) => Some(idx),
+                    None => break,
+                }
+            } else {
+                None
+            };
+            let Some(slot) = self.free.pop() else { break };
+            let next = match urgent_idx {
+                Some(idx) => self.pending.remove(idx).expect("positioned above"),
+                None => self.pending.pop_front().expect("peeked above"),
+            };
+            let job_id = self.next_job_id;
+            self.next_job_id += 1;
+            let job = ctx.open(next, slot, job_id);
             self.new_tables.push((slot, job.coord));
             if job.live.is_empty() {
+                self.new_tables.retain(|&(s, _)| s != slot);
                 self.free.push(slot);
                 let (coord, first, block) = ctx.close(job, report);
                 let stamp = self.stamps.remove(&coord.0).unwrap_or(self.stamp);
@@ -571,7 +631,13 @@ impl JobLoop {
                     input.push(s.input(first, samples, job.slot));
                     s.queued += samples;
                 }
-                entries.push((job.slot, i, r));
+                entries.push(PlannedEntry {
+                    job_id: job.job_id,
+                    slot: job.slot,
+                    face: i,
+                    rounds: r,
+                    class: job.class,
+                });
             }
         }
         (input, entries, jobs_in)
@@ -620,29 +686,53 @@ impl JobLoop {
             let mut class_samples = [0u64; 2];
             // Every round's samples drawn, kept or not, by its job's class.
             let mut drawn = Drawn::default();
-            for &(slot, i, r) in &f.entries {
-                if self.open.get(at).is_none_or(|j| j.slot != slot) {
-                    match self.open.iter().position(|j| j.slot == slot) {
+            for &PlannedEntry {
+                job_id,
+                slot,
+                face: i,
+                rounds: r,
+                class: entry_class,
+            } in &f.entries
+            {
+                if self.open.get(at).is_none_or(|j| j.job_id != job_id) {
+                    match self.open.iter().position(|j| j.job_id == job_id) {
                         Some(k) => at = k,
                         None => {
-                            // A withdrawn job's rounds: read into nothing.
-                            let z = self
-                                .withdrawn
-                                .iter_mut()
-                                .find(|j| j.slot == slot)
-                                .expect("a job with entries in flight stays open or withdrawn");
-                            for _ in 0..r {
-                                let words = &out_words[e * FACE_WORDS..(e + 1) * FACE_WORDS];
-                                let samples = words[5];
-                                drawn.add(z.class, words);
-                                e += 1;
-                                z.states[i].queued -= samples;
-                                report.wasted += u64::from(samples);
+                            // A withdrawn or retired job's late readback: matched strictly by
+                            // `job_id`, never by `slot`, so a recycled slot is never aliased.
+                            self.late_readbacks += 1;
+                            if let Some(z) = self.withdrawn.iter_mut().find(|j| j.job_id == job_id)
+                            {
+                                self.readbacks_matched += 1;
+                                for _ in 0..r {
+                                    let words = &out_words[e * FACE_WORDS..(e + 1) * FACE_WORDS];
+                                    let samples = words[5];
+                                    drawn.add(z.class, words);
+                                    e += 1;
+                                    z.states[i].queued -= samples;
+                                    report.wasted += u64::from(samples);
+                                }
+                            } else {
+                                for _ in 0..r {
+                                    let words = &out_words[e * FACE_WORDS..(e + 1) * FACE_WORDS];
+                                    let samples = words[5];
+                                    drawn.add(entry_class, words);
+                                    e += 1;
+                                    report.wasted += u64::from(samples);
+                                }
                             }
                             continue;
                         }
                     }
                 }
+                debug_assert_eq!(self.open[at].job_id, job_id);
+                debug_assert_eq!(self.open[at].slot, slot);
+                if self.open[at].job_id != job_id {
+                    self.slot_alias_writes += 1;
+                    e += r as usize;
+                    continue;
+                }
+                self.readbacks_matched += 1;
                 let class = usize::from(self.open[at].own_count);
                 let job_class = self.open[at].class;
                 let s = &mut self.open[at].states[i];
@@ -801,6 +891,7 @@ impl SubmitRoom {
 
 /// A chunk's job while its faces run.
 pub(super) struct OpenJob {
+    pub(super) job_id: u64,
     pub(super) coord: ChunkCoord,
     pub(super) faces: ChunkFaces,
     pub(super) first_word: u64,
@@ -812,6 +903,8 @@ pub(super) struct OpenJob {
     pub(super) tier: u8,
     /// [`Job::class`]: its samples' class in [`SubmitDone::dig_drawn`].
     pub(super) class: JobClass,
+    /// Whether this job's chunk is in the camera's view cone or near shell (ADR-0143).
+    pub(super) in_view: bool,
     pub(super) states: Vec<FaceState>,
     /// The faces still running.
     pub(super) live: Vec<usize>,
@@ -827,9 +920,9 @@ pub(super) struct JobCtx<'a, 'b> {
 }
 
 impl JobCtx<'_, '_> {
-    /// The job at `coord` in `slot`: its faces' states. The caller hands `(slot, coord)` to the
-    /// render half, which writes its candidate table ([`JobLoop::new_tables`]).
-    pub(super) fn open(&self, job: Job, slot: usize) -> OpenJob {
+    /// The job at `coord` in `slot` with monotonic `job_id`: its faces' states. The caller hands
+    /// `(slot, coord)` to the render half, which writes its candidate table ([`JobLoop::new_tables`]).
+    pub(super) fn open(&self, job: Job, slot: usize, job_id: u64) -> OpenJob {
         let Job {
             coord,
             faces,
@@ -839,6 +932,7 @@ impl JobCtx<'_, '_> {
             brick_samples,
             tier,
             class,
+            in_view,
         } = job;
         // A job's own count (the live queue's coarse pass) on cells of a brick draws each
         // direction's samples on `ceil(count / BAKE_LANES)` of its faces, spread evenly through
@@ -847,9 +941,9 @@ impl JobCtx<'_, '_> {
         let subset = brick_samples.is_some() && self.settings.cell == 8;
         let brick_samples = brick_samples.unwrap_or(self.settings.brick_samples);
         let mut states: Vec<FaceState> = Vec::with_capacity(faces.faces());
-        for (brick_at, keys) in &faces.bricks {
-            let b = brick_of_slot(usize::from(*brick_at));
-            let record_kept = kept_bricks.contains_key(brick_at);
+        for (brick_at, keys) in faces.bricks() {
+            let b = brick_of_slot(usize::from(brick_at));
+            let record_kept = kept_bricks.contains_key(&brick_at);
             // A brick-level direction's samples, spread over its faces, a translucent voxel's
             // among them.
             let mut per_dir = [0u32; 6];
@@ -917,6 +1011,7 @@ impl JobCtx<'_, '_> {
         }
         let live = (0..states.len()).filter(|&i| !states[i].done).collect();
         OpenJob {
+            job_id,
             coord,
             faces,
             first_word,
@@ -924,6 +1019,7 @@ impl JobCtx<'_, '_> {
             own_count,
             tier,
             class,
+            in_view,
             states,
             live,
             slot,
@@ -965,7 +1061,7 @@ impl JobCtx<'_, '_> {
         let mut block: Vec<u32> = dir;
         block.reserve(words as usize);
         let mut at = 0usize;
-        for (slot, keys) in &job.faces.bricks {
+        for (slot, keys) in job.faces.bricks() {
             let states = &job.states[at..at + keys.len()];
             at += keys.len();
             let baked = || {
@@ -977,7 +1073,7 @@ impl JobCtx<'_, '_> {
                     job.tier,
                 )
             };
-            let record = match job.kept_bricks.get(slot) {
+            let record = match job.kept_bricks.get(&slot) {
                 Some(kept) => kept.clone(),
                 None => baked(),
             };
@@ -989,7 +1085,7 @@ impl JobCtx<'_, '_> {
             smooth_block_sky(
                 &mut block,
                 cell,
-                &job.faces.bricks,
+                &job.faces.brick_slots,
                 &job.kept_bricks,
                 coarse_or_far,
             );

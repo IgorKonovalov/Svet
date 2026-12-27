@@ -1474,3 +1474,334 @@ fn level_one_to_two_transition_is_smooth_across_switch_t1() {
         luma_rel * 100.0
     );
 }
+
+/// Plan 0204 Phase 2 (ADR-0143): multi-level far clipmap scroll + sun-sweep updates under
+/// `sync_budget_time` and `sync_budget_bytes` keep `far_pending() == far_stats().pending`,
+/// advance all three level windows cleanly, and drain to the exact same mirrored clip state
+/// as an unbudgeted control mirror.
+#[test]
+fn budgeted_far_scroll_and_sun_step_bounds_per_sync_work() {
+    use std::time::Duration;
+    use svet_runtime::streaming::key_light_sweep;
+    use svet_world::StreamEvents;
+    use svet_world::stream::StreamView;
+
+    let Some((device, queue)) = software_device(128 << 20) else {
+        return;
+    };
+    let source = PlaneBoxSource::new(GROUND)
+        .with_box([128, -256, 0], [1600, 256, 160], GROUND)
+        .with_box([256, -128, 0], [1400, 128, 220], STONE);
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &source,
+        &cave_table(),
+    );
+    for level in 1..=3u8 {
+        world.generate_clip(
+            level,
+            ChunkExtent::new([-6, -6, -2], [12, 7, 3]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+    }
+
+    let switch = [192.0, 512.0, 1024.0, 2048.0];
+    let make_gpu = |budget_time: Option<Duration>, budget_bytes: u64| {
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                budget_bytes: 128 << 20,
+                sync_budget_bytes: budget_bytes,
+                sync_budget_time: budget_time,
+                clip_window: 5,
+                clip_records: 2048,
+                clip_quads: 2 << 20,
+                ..GpuWorldConfig::new(MirrorWindow::Follow { side: 1 })
+            },
+        );
+        gpu.set_focus(VoxelCoord([32, 32, 64]));
+        gpu.set_far(3, switch);
+        gpu
+    };
+
+    let mut budgeted = make_gpu(Some(Duration::from_millis(6)), 256 << 10);
+    let base_view = StreamView::new([16384, 0, 0], 8192);
+    for step in 0..16i32 {
+        let focus = VoxelCoord([32 + step * 128, 32, 64]);
+        let el = (15.0 + step as f32 * 2.5).to_radians();
+        let az = (180.0 + step as f32 * 5.0).to_radians();
+        let toward = [el.cos() * az.cos(), el.cos() * az.sin(), el.sin()];
+        let view = key_light_sweep(base_view, Some(toward), 220.0, 2048.0);
+        budgeted.apply_events(&StreamEvents {
+            view: Some(view),
+            clip_ball: Some(5),
+            ..StreamEvents::default()
+        });
+        budgeted.set_focus(focus);
+        svet_render::test_support::sync_now(&mut budgeted, &world).expect("budgeted sync fits");
+        let st = svet_render::debug::far_stats(&budgeted).expect("far set");
+        assert_eq!(
+            budgeted.far_pending(),
+            st.pending,
+            "step {step}: O(1) far_pending matches far_stats().pending"
+        );
+    }
+
+    // Drain budgeted mirror at the final focus.
+    let final_focus = VoxelCoord([32 + 15 * 128, 32, 64]);
+    let mut drain_syncs = 0usize;
+    while budgeted.far_pending() > 0 {
+        svet_render::test_support::sync_now(&mut budgeted, &world).expect("drain sync fits");
+        drain_syncs += 1;
+        assert!(drain_syncs < 512, "budgeted far field failed to drain");
+    }
+    let st_b = svet_render::debug::far_stats(&budgeted).expect("far set");
+    assert!(
+        st_b.moves[0] > 0 && st_b.moves[1] > 0 && st_b.moves[2] > 0,
+        "all 3 clip levels scrolled: {:?}",
+        st_b.moves
+    );
+
+    // Compare settled cell/solid/air counts against a fresh unbudgeted mirror at final_focus.
+    let mut oracle = make_gpu(None, u64::MAX);
+    oracle.apply_events(&StreamEvents {
+        clip_ball: Some(5),
+        ..StreamEvents::default()
+    });
+    oracle.set_focus(final_focus);
+    loop {
+        svet_render::test_support::sync_now(&mut oracle, &world).expect("oracle sync fits");
+        if oracle.far_pending() == 0 {
+            break;
+        }
+    }
+    let st_o = svet_render::debug::far_stats(&oracle).expect("oracle far set");
+    assert_eq!(st_b.cells, st_o.cells, "settled cells match oracle");
+    assert_eq!(st_b.solid, st_o.solid, "settled solid match oracle");
+    assert_eq!(st_b.air, st_o.air, "settled air match oracle");
+    assert_eq!(st_b.quads, st_o.quads, "settled quads match oracle");
+}
+
+mod reading {
+    use super::*;
+    use std::collections::HashMap;
+    use std::time::Duration;
+    use svet_render::bake::ChunkWork;
+    use svet_runtime::streaming::key_light_sweep;
+    use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
+    use svet_world::lod::ClipFill;
+    use svet_world::stream::{ChunkPrep as _, StreamView};
+    use svet_world::{ChunkCoord, StreamEvents, WorldSource};
+
+    /// Multi-height terraced terrain whose `Cells` clip chunks have realistic surface quad
+    /// counts (~400–1,200 quads/chunk) so `upload_queue` hits `sync_budget_bytes` cleanly
+    /// instead of uploading hundreds of 1-quad planes.
+    struct TerracedHills;
+
+    impl WorldSource for TerracedHills {
+        fn chunk(&self, _coord: ChunkCoord, _out: &mut Chunk) {}
+
+        fn coarse_chunk(&self, at: ClipCoord, _rule: MipRule, out: &mut Chunk) -> ClipFill {
+            let lo = at.min_voxel();
+            if lo[2] >= 512 {
+                return ClipFill::Uniform(svet_world::AIR);
+            }
+            if lo[2] + at.span() <= -64 {
+                return ClipFill::Uniform(GROUND);
+            }
+            let e = at.cell_edge();
+            let mut any_solid = false;
+            let mut any_air = false;
+            for slot in 0..CHUNK_BRICKS {
+                let b = brick_of_slot(slot);
+                let bmin = [0, 1, 2].map(|k| lo[k] as i32 + b[k] * 8 * e);
+                let bx = bmin[0] >> 5;
+                let by = bmin[1] >> 5;
+                let h = (bx.wrapping_mul(37) ^ by.wrapping_mul(59)).rem_euclid(11) * 32;
+                let brick = if bmin[2] + 8 * e <= h {
+                    any_solid = true;
+                    Brick::Uniform(GROUND)
+                } else if bmin[2] >= h + 8 * e {
+                    any_air = true;
+                    Brick::Uniform(svet_world::AIR)
+                } else {
+                    any_solid = true;
+                    any_air = true;
+                    Brick::from_fn(|l| {
+                        let vx = bmin[0] + l[0] * e;
+                        let vy = bmin[1] + l[1] * e;
+                        let vz = bmin[2] + l[2] * e;
+                        let ridge = (((vx / e) ^ (vy / e)) & 7) * e;
+                        if vz < h + ridge {
+                            if ((vx + vy) & 64) == 0 { GROUND } else { STONE }
+                        } else {
+                            svet_world::AIR
+                        }
+                    })
+                };
+                out.set_brick(slot, brick);
+            }
+            if !any_solid {
+                ClipFill::Uniform(svet_world::AIR)
+            } else if !any_air {
+                ClipFill::Uniform(GROUND)
+            } else {
+                ClipFill::Cells
+            }
+        }
+    }
+
+    /// Plan 0204 Phase 2 ABBA reading: 120 frames of 3-level `clip_window = 22` (`W = 45`)
+    /// clipmap scrolling + sun-sweep stepping under `sync_budget_bytes = 512 KiB` and
+    /// `sync_budget_time = 2 ms`, with realistic multi-height terrain and worker-prepared
+    /// `ClipMesh`es (`ChunkWork::prepare_clip`, fed per frame as the window scrolls just like
+    /// `Streamer::poll`). With an empty 1x1x1 near window, `GpuWorld::sync` measures
+    /// `mirror sync: far` directly (`p50`, `p95`, `p99`, `max` in microseconds).
+    #[test]
+    #[ignore = "Plan 0204 Phase 2 ABBA far-scroll + sun-step reading; run under perf-lock.sh exclusive"]
+    fn far_scroll_and_sun_step_abba_reading() {
+        let (device, queue) =
+            svet_render::headless_device(svet_render::DevicePreference::HighPerformance)
+                .expect("hardware adapter required for Phase 2 ABBA reading");
+        let table = cave_table();
+        let source = TerracedHills;
+        let world = World::new(&table);
+        world.generate_clip(
+            1,
+            ChunkExtent::new([-24, -22, -4], [86, 23, 5]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+        world.generate_clip(
+            2,
+            ChunkExtent::new([-24, -22, -4], [56, 23, 5]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+        world.generate_clip(
+            3,
+            ChunkExtent::new([-24, -22, -4], [40, 23, 5]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+
+        let prep = ChunkWork::new(&table);
+        let mut by_lx: HashMap<(u8, i32), Vec<(ClipCoord, svet_world::stream::Prepared)>> =
+            HashMap::new();
+        for at in world.clip_coords() {
+            if let Some(chunk) = world.clip(at)
+                && let Some(p) = prep.prepare_clip(at, &chunk)
+            {
+                by_lx
+                    .entry((at.level, at.chunk.0[0]))
+                    .or_default()
+                    .push((at, p));
+            }
+        }
+
+        let switch = [192.0, 768.0, 1536.0, 4096.0];
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                budget_bytes: 256 << 20,
+                sync_budget_bytes: 512 << 10,
+                sync_budget_time: Some(Duration::from_millis(2)),
+                clip_window: 22,
+                clip_records: 8192,
+                clip_quads: 4 << 20,
+                record_chunks: Some(128),
+                ..GpuWorldConfig::new(MirrorWindow::Follow { side: 1 })
+            },
+        );
+        let base_view = StreamView::new([16384, 0, 0], 8192);
+        let mut init_prep = Vec::new();
+        for level in 1..=3u8 {
+            for x in -22..=22 {
+                if let Some(v) = by_lx.get(&(level, x)) {
+                    init_prep.extend(v.iter().cloned());
+                }
+            }
+        }
+        gpu.apply_events(&StreamEvents {
+            clip_prepared: init_prep,
+            view: Some(key_light_sweep(
+                base_view,
+                Some([-0.7, 0.2, 0.68]),
+                260.0,
+                4096.0,
+            )),
+            clip_ball: Some(22),
+            ..StreamEvents::default()
+        });
+        gpu.set_focus(VoxelCoord([32, 32, 64]));
+        gpu.set_far(3, switch);
+
+        for _ in 0..4 {
+            let mut enc = device.create_command_encoder(&Default::default());
+            gpu.sync(&world, &mut enc).expect("warmup sync fits");
+            queue.submit([enc.finish()]);
+        }
+
+        const FRAMES: usize = 120;
+        let mut far_us = Vec::with_capacity(FRAMES);
+        let mut last_x = [0i32; 3];
+        for frame in 0..FRAMES {
+            let focus_chunk_x = frame as i32 + 1;
+            let focus = VoxelCoord([32 + focus_chunk_x * 64, 32, 64]);
+            let mut step_prep = Vec::new();
+            for (l, prev_x) in last_x.iter_mut().enumerate() {
+                let cx = focus_chunk_x.div_euclid(1 << (l + 1));
+                if cx != *prev_x {
+                    for x in (*prev_x + 23)..=(cx + 22) {
+                        if let Some(v) = by_lx.get(&(l as u8 + 1, x)) {
+                            step_prep.extend(v.iter().cloned());
+                        }
+                    }
+                    *prev_x = cx;
+                }
+            }
+            let step_idx = (frame / 6) as f32;
+            let el = (12.0 + step_idx * 3.0).to_radians();
+            let az = (160.0 + step_idx * 10.0).to_radians();
+            let toward = [el.cos() * az.cos(), el.cos() * az.sin(), el.sin()];
+            let view = key_light_sweep(base_view, Some(toward), 260.0, 4096.0);
+            gpu.apply_events(&StreamEvents {
+                clip_prepared: step_prep,
+                view: Some(view),
+                clip_ball: Some(22),
+                ..StreamEvents::default()
+            });
+            gpu.set_focus(focus);
+
+            let mut enc = device.create_command_encoder(&Default::default());
+            let sync_st = gpu.sync(&world, &mut enc).expect("flight sync fits");
+            queue.submit([enc.finish()]);
+            far_us.push(sync_st.far_us as f64);
+        }
+
+        far_us.sort_by(|a, b| a.total_cmp(b));
+        let pct = |p: usize| far_us[(far_us.len() * p / 100).min(far_us.len() - 1)];
+        let mean = far_us.iter().sum::<f64>() / far_us.len() as f64;
+        let st = svet_render::debug::far_stats(&gpu).expect("far set");
+        println!(
+            "FAR_ABBA frames={FRAMES} p50_us={:.1} p95_us={:.1} p99_us={:.1} max_us={:.1} mean_us={:.1} uploaded={} worker_meshes={} meshed={} moves={:?} pending={}",
+            pct(50),
+            pct(95),
+            pct(99),
+            far_us[far_us.len() - 1],
+            mean,
+            st.uploaded,
+            st.worker_meshes,
+            st.meshed,
+            st.moves,
+            st.pending,
+        );
+    }
+}

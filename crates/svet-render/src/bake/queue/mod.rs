@@ -79,6 +79,26 @@ pub(crate) const WAITING_EVERY: u64 = 8;
 /// Bytes of prepared masks the queue holds at most; the farthest from the camera go first.
 pub(super) const PREPARED_BYTES_MAX: usize = 64 << 20;
 
+/// Active camera-centered bake radius in chunks on streamed worlds (ADR-0143): `64 m` at `5 cm`
+/// (`notre-dame`) and `128 m` at `10 cm`. Distant chunks beyond the active ring fall back to
+/// ADR-0053's summary chain and ADR-0122's direct sun walk so `r_full = 32` RSS stays `<= 4 GB`.
+pub(crate) const ACTIVE_BAKE_RADIUS: i32 = 20;
+
+/// Hysteresis added to [`ACTIVE_BAKE_RADIUS`] before evicting baked CPU/pool state on movement.
+pub(crate) const ACTIVE_BAKE_HYSTERESIS: i32 = 2;
+
+/// Hard CPU byte cap on [`Store::words`] copies kept in RAM (ADR-0143).
+pub(crate) const STORE_WORDS_CAP_BYTES: usize = 128 << 20;
+
+/// Hard CPU byte cap on queued `Arrival::Masks` in [`Inbox`] during bulk residency streaming.
+pub(crate) const INBOX_MASKS_CAP_BYTES: usize = 64 << 20;
+
+/// Soft CPU byte cap on worker [`Shells`] before active-ring pruning runs.
+pub(crate) const SHELLS_CAP_BYTES: usize = 32 << 20;
+
+/// Entry cap on [`sealed::Sealed`] verdicts before active-ring pruning runs.
+pub(crate) const SEALED_CAP_ENTRIES: usize = 40_960;
+
 /// The live queue's settings: the default's brick level ([`BRICK_CELL`], [`QUEUE_BRICK_SAMPLES`]
 /// a brick direction), a face's round one entry's lanes.
 pub fn queue_settings() -> BakeSettings {
@@ -290,7 +310,7 @@ pub struct BakeQueue {
     /// the camera's chunk has changed since (ADR-0048's Outcome), so a still camera withdraws
     /// nothing and the queue drains.
     pub(super) job_eye: ChunkMap<u64>,
-    pub(super) faceless: ChunkSet,
+    pub(super) faceless: books::TrackedSet,
     /// The stream workers' no-face verdicts ([`crate::bake::seal`]), each with its point of the
     /// shells' order, and their handle once a result brought it ([`sealed::Sealed`]).
     pub(super) sealed: sealed::Sealed,
@@ -468,6 +488,11 @@ pub struct BakeQueue {
     /// [`Arrival::Residency`] deltas so the streamer's `Arc<HashSet>` is never shared across
     /// threads (Plan 0151 Phase 1).
     pub(super) resident_full: ChunkSet,
+    /// Active camera-centered bake ring radius in chunks (`Some(ACTIVE_BAKE_RADIUS)` on streamed
+    /// worlds; `None` on small bounded extents, ADR-0143).
+    pub(super) active_radius: Option<i32>,
+    /// Optional explicit active-ring override for tests (`None` = automatic from `QueueView`).
+    pub(super) active_radius_override: Option<Option<i32>>,
 }
 
 /// Whether every chunk whose box lies within `lr` chunks of `coord`'s (the candidate table's
@@ -722,7 +747,33 @@ impl BakeQueue {
             partial_checked: Default::default(),
             partial_due: Default::default(),
             resident_full: Default::default(),
+            active_radius: None,
+            active_radius_override: None,
         }
+    }
+
+    /// Sets an explicit active bake ring radius in chunks (`Some(Some(r))` enables radius `r`,
+    /// `Some(None)` disables the ring, `None` restores automatic streamed-world gating).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn override_active_bake_radius(&mut self, radius: Option<Option<i32>>) {
+        self.active_radius_override = radius;
+        if let Some(r) = radius {
+            self.active_radius = r;
+        }
+    }
+
+    /// Whether `c` lies inside the active bake ring about `eye` at `radius` (`None` = unbounded).
+    pub(super) fn in_ring_at(eye: [i32; 3], radius: Option<i32>, c: [i32; 3]) -> bool {
+        let Some(r) = radius else {
+            return true;
+        };
+        let d2: i64 = (0..3).map(|k| i64::from(c[k] - eye[k]).pow(2)).sum();
+        d2 <= i64::from(r) * i64::from(r)
+    }
+
+    /// Whether `c` lies inside the active bake ring about `self.eye` (ADR-0143).
+    pub(super) fn in_bake_ring(&self, c: [i32; 3]) -> bool {
+        Self::in_ring_at(self.eye, self.active_radius, c)
     }
 
     /// Whether `c` is in the bake-side delta-fed full-residency set.
@@ -740,7 +791,7 @@ impl BakeQueue {
         c: [i32; 3],
     ) -> Option<(u8, bool)> {
         let cc = ChunkCoord(c);
-        if !gpu.is_mirrored(cc) || gpu.is_lod(cc) {
+        if !self.in_bake_ring(c) || !gpu.is_mirrored(cc) || gpu.is_lod(cc) {
             return None;
         }
         let has = store.blocks.contains_key(&c);
@@ -1050,6 +1101,17 @@ impl BakeQueue {
         (
             self.list_pool.threads_spawned(),
             self.list_pool.batches_run(),
+        )
+    }
+
+    /// Monotonic `job_id` readback accounting `(matched, late_readbacks, slot_alias_writes)`
+    /// (Plan 0204 Phase 3, ADR-0143).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn job_id_readback_stats(&self) -> (u64, u64, u64) {
+        (
+            self.lp.readbacks_matched,
+            self.lp.late_readbacks,
+            self.lp.slot_alias_writes,
         )
     }
 

@@ -77,7 +77,9 @@
 //! [`GpuWorldConfig::light_chunk_cap`] keeps every `k`-th sample by index, `k` the least that
 //! fits. Freed ranges are zeroed, so a sample of material 0 is a hole the light pass skips.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[cfg(test)]
+use std::collections::BTreeSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::PoisonError;
 
 use svet_world::packed::{Packed, PackedClass};
@@ -96,6 +98,7 @@ mod feed;
 mod format;
 mod image;
 mod lights;
+mod pending;
 pub(crate) mod readings;
 mod slot;
 mod stage;
@@ -121,6 +124,7 @@ pub(crate) use self::image::HeldImage;
 use self::image::*;
 pub use self::image::{ImageHook, ImageHookStats, Packing, slot_image_maker};
 pub use self::lights::*;
+pub(crate) use self::pending::*;
 #[cfg(test)]
 pub(crate) use self::slot::MaterialFlags;
 use self::slot::*;
@@ -482,6 +486,9 @@ pub struct GpuWorld {
     water_tints: Option<WaterTints>,
     /// Mirrored near-window chunks holding at least one `LIQUID` voxel (Plan 0190 Phase 2).
     liquid_near: HashSet<ChunkCoord>,
+    /// Render-thread brick liquid scans performed in `upload_record` (0 on `SlotImage` uploads,
+    /// ADR-0143).
+    liquid_brick_scans: u64,
 }
 
 impl Default for GpuWorldConfig {
@@ -572,6 +579,7 @@ impl GpuWorld {
             })),
             water_tints: None,
             liquid_near: HashSet::new(),
+            liquid_brick_scans: 0,
         }
     }
 
@@ -645,7 +653,12 @@ impl GpuWorld {
 
     /// Moves the focus to the chunk holding `v`. Takes effect on the next `sync`.
     pub fn set_focus(&mut self, v: VoxelCoord) {
-        self.window.focus = v.chunk();
+        let next = v.chunk();
+        if next != self.window.focus {
+            self.window.focus = next;
+            self.window.rings.invalidate();
+            self.images.set_focus(next);
+        }
     }
 
     /// Pool shard `k`, for `k < MAX_SHARDS`; a shard holding no reserved unit is a one-unit
@@ -976,7 +989,7 @@ impl GpuWorld {
         let mut st = SyncStats::default();
         {
             profiling::scope!("mirror sync: select chunks");
-            self.reconcile_window();
+            self.reconcile_window(world);
             {
                 profiling::scope!("mirror sync: pull changes");
                 self.pull_changes(world, &mut st);
@@ -1000,12 +1013,6 @@ impl GpuWorld {
             return Err(e);
         }
 
-        {
-            // Keep material flags current before staging slots so newly appended translucent or
-            // emissive rows pack and register emitters in the same sync (ADR-0125).
-            profiling::scope!("mirror sync: select chunks");
-            self.mats.sync_flags(&world.materials());
-        }
         let mut short = short;
         self.lap(Stage::Alloc);
         let result = {
@@ -1048,9 +1055,7 @@ impl GpuWorld {
         self.lap(Stage::Copy);
         profiling::scope!("mirror sync: belt copies");
         // Staged runs are written even after a failed allocation: their records name them.
-        for k in 0..BIN_COUNT {
-            self.flush_stage(k, enc, &mut st);
-        }
+        self.flush_all_stages(enc, &mut st);
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
         st.column_tiles = self

@@ -87,6 +87,36 @@ impl BakeQueue {
                 }
                 continue;
             }
+            if !store.words.contains_key(&c) {
+                // CPU `Store::words` was evicted while GPU `Store::blocks` stayed intact:
+                // - Ring 1 (`!near.is_empty()`): mark `e.whole = true` so `open_digs` re-bakes
+                //   every brick of `c` instead of keeping guessed/zeroed records from
+                //   `provisional_block`.
+                // - Ring 2 (`near.is_empty()`): route `c` to `self.reach` + `self.touched`
+                //   (whole re-bake) instead of `self.digs`, which needs CPU words for untouched
+                //   bricks (unless `c` already holds a pending ring-1 dig).
+                self.touched.insert(c);
+                if near.is_empty() && !self.digs.get(&c).is_some_and(|d| d.near) {
+                    self.digs.remove(&c);
+                    self.listed.remove(&c);
+                    self.reach.insert(c);
+                    continue;
+                }
+                let e = self.digs.entry(c).or_default();
+                if let Some(open) = self.dig_open.get(&c) {
+                    e.slots.extend(open.slots.iter().copied());
+                    e.near |= open.near;
+                    e.whole_rest |= open.whole_rest;
+                }
+                e.whole = true;
+                e.slots.extend(slots);
+                e.ring1.extend(near.iter().copied());
+                e.near |= !near.is_empty();
+                if !near.is_empty() {
+                    dug.push((c, near));
+                }
+                continue;
+            }
             let e = self.digs.entry(c).or_default();
             self.touched.insert(c);
             if let Some(open) = self.dig_open.get(&c) {
@@ -306,23 +336,32 @@ impl BakeQueue {
             };
             let split = self.split_dig(store, c, &mut d, record);
             let coord = ChunkCoord(c);
-            // A whole dig keeps no record: under `holds_whole` its block is the held one
-            // `take_boxes` placed, which its job replaces whole.
+            // A whole dig keeps no record: under `holds_whole` (or after CPU `Store::words`
+            // eviction) its block is the provisional one `take_boxes` placed, which its job
+            // replaces whole.
             let kept: KeptBricks = match store.words.get(&c) {
-                Some(_) if d.whole && self.holds_whole() => KeptBricks::default(),
+                Some(_) if d.whole => KeptBricks::default(),
                 Some(block) => records_of(block, record)
                     .into_iter()
                     .filter(|(slot, _)| !d.slots.contains(slot))
                     .collect(),
                 None if d.whole => KeptBricks::default(),
-                None => continue,
+                None => {
+                    if store.blocks.contains_key(&c) {
+                        self.reach.insert(c);
+                        self.touched.insert(c);
+                        self.digs.remove(&c);
+                        self.listed.remove(&c);
+                    }
+                    continue;
+                }
             };
             let faces = match self.listed.remove(&c) {
                 Some(f) => f,
                 None => self.list(run.world, coord, &classes).0,
             };
             if d.whole {
-                d.slots = faces.bricks.iter().map(|(slot, _)| *slot).collect();
+                d.slots = faces.brick_slots.iter().copied().collect();
             }
             if let Some(m) = self.prepared.remove(&c) {
                 self.prepared_bytes -= m.masks.bytes();
@@ -337,8 +376,7 @@ impl BakeQueue {
                 continue;
             }
             let samples = faces
-                .bricks
-                .iter()
+                .bricks()
                 .filter(|(slot, _)| d.slots.contains(slot))
                 .map(|(_, keys)| {
                     let mut dirs = [false; 6];
@@ -384,6 +422,7 @@ impl BakeQueue {
                 } else {
                     JobClass::Dig
                 },
+                in_view: true,
             });
             self.dig_open.insert(c, d);
         }
@@ -395,6 +434,9 @@ impl BakeQueue {
     /// ring-1 bricks open first and the remaining bricks wait in `self.digs` until it lands.
     /// Returns `true` when split.
     fn split_dig(&mut self, store: &Store, c: [i32; 3], d: &mut DigChunk, record: usize) -> bool {
+        if !d.whole && !store.words.contains_key(&c) {
+            return false;
+        }
         let has_provisional = self
             .listed
             .get(&c)
@@ -410,9 +452,9 @@ impl BakeQueue {
                 .listed
                 .get(&c)
                 .expect("checked above")
-                .bricks
+                .brick_slots
                 .iter()
-                .map(|(slot, _)| *slot)
+                .copied()
                 .collect();
             let r1: std::collections::BTreeSet<u16> =
                 d.ring1.intersection(&all_bricks).copied().collect();
@@ -489,15 +531,23 @@ impl BakeQueue {
         let want = withdraw_for.saturating_sub(self.lp.free.len());
         if want > 0 {
             let dig_open = &self.dig_open;
-            let mut out: Vec<(bool, usize, [i32; 3])> = self
+            let eye = self.eye;
+            // Preempt non-dig open jobs preferring those with no rounds in flight, then
+            // out-of-view jobs, then farthest camera distance (ADR-0143).
+            let mut out: Vec<_> = self
                 .lp
                 .open
                 .iter()
                 .enumerate()
                 .filter(|(_, j)| !dig_open.contains_key(&j.coord.0))
                 .map(|(k, j)| {
+                    let d2: i64 = (0..3)
+                        .map(|a| i64::from(j.coord.0[a] - eye[a]).pow(2))
+                        .sum();
                     (
                         j.states.iter().any(|s| s.queued > 0),
+                        j.in_view,
+                        std::cmp::Reverse(d2),
                         usize::MAX - k,
                         j.coord.0,
                     )
@@ -505,7 +555,7 @@ impl BakeQueue {
                 .collect();
             out.sort_unstable();
             let chunks: std::collections::HashSet<[i32; 3]> =
-                out.iter().take(want).map(|o| o.2).collect();
+                out.iter().take(want).map(|o| o.4).collect();
             self.withdraw_at(store, &chunks);
         }
         let settings = self.settings.clone();
@@ -524,8 +574,9 @@ impl BakeQueue {
                 break;
             };
             // A job with no live face closes in this step's submit, its block to the sink.
+            let job_id = self.lp.alloc_job_id();
             self.lp.new_tables.push((slot, job.coord));
-            self.lp.open.push(ctx.open(job, slot));
+            self.lp.open.push(ctx.open(job, slot, job_id));
         }
     }
 

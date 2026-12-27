@@ -47,7 +47,7 @@ pub(super) fn is_free(store: &Store, (first, words): (u64, u64)) -> bool {
         || store
             .free
             .iter()
-            .any(|&(f, w)| f <= first && first + words <= f + w)
+            .any(|(f, w)| f <= first && first + words <= f + w)
 }
 
 /// The pool's word `at` as the applied writes left it.

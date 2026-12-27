@@ -39,10 +39,19 @@ impl BakeQueue {
         // another (the placement, the summaries) is a scope nested where that time is spent.
         {
             profiling::scope!("light queue: setup");
+            let next_eye = view.eye.map(|v| (v / 64.0).floor() as i32);
+            let want_ring = self.active_radius_override.unwrap_or_else(|| {
+                (view.full_radius.is_some() || view.resident.is_some())
+                    .then_some(ACTIVE_BAKE_RADIUS)
+            });
+            if want_ring != self.active_radius {
+                self.active_radius = want_ring;
+                self.pool_stale = true;
+            }
             for stamp in landed {
                 self.shader_fades.stamped(store, stamp);
             }
-            self.take_message(frame, settings, arrivals, &world.materials());
+            self.take_message(frame, settings, arrivals, &world.materials(), next_eye);
             // A light key changed: the candidates the lights refused are checked at the next
             // opening.
             if notes.lights.is_some() && self.blocked.lights_changed() > 0 {
@@ -106,7 +115,7 @@ impl BakeQueue {
         t0: StepStart,
     ) -> Result<(), BakeError> {
         self.laps.lap(S_SETUP);
-        let (changes, unheld) = self.follow_window(run, store, view);
+        let (changes, unheld, eye_changed) = self.follow_window(run, store, view);
         let changed = changes.as_ref().is_none_or(|c| !c.is_empty());
         {
             profiling::scope!("light queue: forget unheld");
@@ -120,9 +129,19 @@ impl BakeQueue {
             }
             profiling::scope!("light queue: prune sealed");
             let world = run.world.store();
-            self.sealed.prune(run.mirror.mirrored_chunks(), |c| {
-                world.contains(ChunkCoord(c))
-            });
+            let ring_cap = if self.active_radius.is_some() {
+                SEALED_CAP_ENTRIES
+            } else {
+                2 * run.mirror.mirrored_chunks() + 8192
+            };
+            let eye = self.eye;
+            let evict_r = self.active_radius.map(|r| r + ACTIVE_BAKE_HYSTERESIS);
+            self.sealed.prune_capped(
+                ring_cap,
+                SHELLS_CAP_BYTES,
+                self.active_radius.is_some() && eye_changed,
+                |c| world.contains(ChunkCoord(c)) && Self::in_ring_at(eye, evict_r, c),
+            );
         }
         self.forget_unheld(run.mirror, changes, &unheld);
         {
@@ -164,19 +183,29 @@ impl BakeQueue {
         run: &BakeRun<'_>,
         store: &mut Store,
         view: &QueueView,
-    ) -> (Option<Vec<ChunkCoord>>, Vec<[i32; 3]>) {
+    ) -> (Option<Vec<ChunkCoord>>, Vec<[i32; 3]>, bool) {
         let gpu = run.mirror;
-        let window = {
+        let (window, eye_changed) = {
             profiling::scope!("light queue: follow window");
             self.steps += 1;
             // A job that joins the loop in this step is stamped with the newest message's
             // frame.
             self.lp.stamp = self.frame;
+            let prev_eye = self.eye;
             let eye = view.eye.map(|v| (v / 64.0).floor() as i32);
-            if eye != self.eye {
+            let eye_changed = eye != self.eye;
+            if eye_changed {
                 self.eye_moves += 1;
             }
             self.eye = eye;
+            if let Some(r_bake) = self.active_radius
+                && (eye_changed || self.steps == 1)
+            {
+                self.evict_outside_active_ring(gpu, store, prev_eye, eye, r_bake, eye_changed);
+            }
+            store.evict_words_to_cap(self.eye, STORE_WORDS_CAP_BYTES, |c| {
+                self.digs.contains_key(c) || self.dig_open.contains_key(c)
+            });
             self.retier(store, view, eye);
             self.stats.scanned = 0;
             self.stats.reach_checks = 0;
@@ -184,7 +213,7 @@ impl BakeQueue {
             let window = gpu.window();
             let dropped = store.rewindow(window);
             self.rewindowed(dropped);
-            window
+            (window, eye_changed)
         };
         self.laps.lap(S_REWINDOW);
         profiling::scope!("light queue: mirror changes");
@@ -243,7 +272,7 @@ impl BakeQueue {
             self.block_count.remove(&c);
         }
         self.laps.lap(S_GONE);
-        (changes, unheld_changes)
+        (changes, unheld_changes, eye_changed)
     }
 
     /// The step's forget, reach-drop and touched stages over the mirror's changes.
@@ -318,7 +347,11 @@ impl BakeQueue {
                 }
                 self.laps.lap(S_DROP_REACH);
                 profiling::scope!("light queue: catch up edits");
-                self.touched.extend(ch.iter().map(|c| c.0));
+                for c in &ch {
+                    if self.in_bake_ring(c.0) || self.pool.contains_key(&c.0) {
+                        self.touched.insert(c.0);
+                    }
+                }
                 self.requeue_partial(gpu, Some(ch.as_slice()));
             }
             None => {
@@ -473,6 +506,9 @@ impl BakeQueue {
         let ring1 = self.ring1_chunks();
         let (cell, clamp) = (self.settings.cell, self.settings.clamp);
         let sky = run.sky & BAKE_SKY_ON != 0;
+        // Refresh live in-view flags on open/pending jobs and preempt farthest out-of-view
+        // non-dig open jobs when in-view pending jobs need table slots (ADR-0143).
+        self.preempt_out_of_view(store, view);
         self.hold_third_links();
         let mut placement = Placement {
             gpu: run.mirror,
@@ -567,8 +603,9 @@ impl BakeQueue {
                         break;
                     };
                     let job = self.lp.pending.remove(k).expect("found above");
+                    let job_id = self.lp.alloc_job_id();
                     self.lp.new_tables.push((slot, job.coord));
-                    self.lp.open.push(ctx.open(job, slot));
+                    self.lp.open.push(ctx.open(job, slot, job_id));
                 }
                 self.lp.promote(|c| ring1.contains(&c.0));
                 // A ring-1 job opened with no live face (every brick it re-bakes left faceless by
@@ -852,11 +889,11 @@ impl Placement<'_> {
         if let Some(n) = count {
             self.block_count.insert(coord.0, n);
         }
-        let old = store.blocks.get(&coord.0).and_then(|&(f, _)| {
-            store.words.get(&coord.0).map(|w| {
-                let same = w.len() == block.len() && w[..CHUNK_BRICKS] == block[..CHUNK_BRICKS];
-                (f, w.len() as u64, same)
-            })
+        let old = store.blocks.get(&coord.0).map(|&(f, old_words)| {
+            let same = store.words.get(&coord.0).is_some_and(|w| {
+                w.len() == block.len() && w[..CHUNK_BRICKS] == block[..CHUNK_BRICKS]
+            });
+            (f, old_words, same)
         });
         match old {
             Some((f, _, true)) => {
@@ -961,16 +998,14 @@ impl Placement<'_> {
                 super::fade_clock::shown_now(store, &coord.0, self.shader_frame, self.record);
             let mut shown = shown.unwrap_or_else(|| {
                 store
-                    .words
-                    .remove(&coord.0)
+                    .take_words(&coord.0)
                     .expect("checked in Placement::place")
             });
             store.flatten(coord, &mut shown);
             shown
         } else {
             store
-                .words
-                .remove(&coord.0)
+                .take_words(&coord.0)
                 .expect("checked in Placement::place")
         };
         let linked = running == 1;

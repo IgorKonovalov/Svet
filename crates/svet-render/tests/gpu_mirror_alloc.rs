@@ -1090,3 +1090,85 @@ fn a_slot_holds_the_packed_brick_s_own_words() {
         .collect();
     assert_eq!(ids, v);
 }
+
+/// Plan 0204 Phase 1 (ADR-0143): `PoolAlloc`'s hierarchical `u64` page bitsets and contiguous
+/// batch allocation (`Packing::Workers` `SlotImage` upload path) produce byte-identical pool
+/// shards, chunk records, and chunk table as per-brick `PoolAlloc::alloc` (`Packing::Inline`)
+/// across initial uploads, evictions, and mixed-bin reuse.
+#[test]
+fn pool_alloc_bitsets_and_batch_upload_are_byte_identical_across_churn() {
+    use svet_render::{ImageHook, Packing, bake::ChunkWork};
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::Residency;
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = seeded_table();
+    let build = |packing: Packing| {
+        let (_writer, res) = World::new(&table).into_writer();
+        let world = Arc::clone(res.world());
+        let hook = ImageHook::new(&table, packing, ImageHook::DEFAULT_IMAGE_CAP_BYTES);
+        let mut streamer = Streamer::new(
+            Arc::new(Seeded256),
+            StreamConfig {
+                residency: Residency {
+                    r_full: 2,
+                    r_lod: 2,
+                    hysteresis: 1,
+                    clip: None,
+                },
+                workers: 2,
+                persist: PersistConfig::default(),
+            },
+        );
+        streamer.set_lockstep(true);
+        streamer.set_prep(Some(Arc::new(ChunkWork::with_images(&table, hook))));
+        let gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                budget_bytes: 128 << 20,
+                ..small(MirrorWindow::Follow { side: 7 })
+            },
+        );
+        (world, res, streamer, gpu)
+    };
+    let (w_in, mut res_in, mut s_in, mut g_in) = build(Packing::Inline);
+    let (w_wk, mut res_wk, mut s_wk, mut g_wk) = build(Packing::Workers);
+
+    for step in 0..4 {
+        let focus = VoxelCoord([step * 128, 0, 0]);
+        for (world, res, streamer, gpu) in [
+            (&w_in, &mut res_in, &mut s_in, &mut g_in),
+            (&w_wk, &mut res_wk, &mut s_wk, &mut g_wk),
+        ] {
+            streamer.update(&[focus]);
+            let ev = streamer.poll(res);
+            gpu.apply_events(&ev);
+            gpu.set_focus(focus);
+            while sync_now(gpu, world).unwrap().pending_chunks > 0 {}
+        }
+        assert_eq!(g_in.live_units(), g_wk.live_units(), "step {step}");
+        assert_eq!(g_in.live_bricks(), g_wk.live_bricks(), "step {step}");
+        assert_eq!(g_in.pages_issued(), g_wk.pages_issued(), "step {step}");
+        assert_eq!(g_in.free_pages(), g_wk.free_pages(), "step {step}");
+        assert_eq!(g_in.bin_stats(), g_wk.bin_stats(), "step {step}");
+        let read =
+            |b: &wgpu::Buffer| svet_render::debug::read_buffer(&device, &queue, b, 0, b.size());
+        for k in 0..4 {
+            assert!(
+                read(g_in.pool_shard(k)) == read(g_wk.pool_shard(k)),
+                "step {step}: pool shard {k} differs"
+            );
+        }
+        assert!(
+            read(g_in.records()) == read(g_wk.records()),
+            "step {step}: records differ"
+        );
+        assert!(
+            read(g_in.table()) == read(g_wk.table()),
+            "step {step}: tables differ"
+        );
+    }
+}

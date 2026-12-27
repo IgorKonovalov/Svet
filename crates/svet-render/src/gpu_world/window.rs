@@ -201,10 +201,11 @@ pub(super) struct WindowQueue {
     pub(super) table: Vec<u32>,
     pub(super) table_changed: Vec<u32>,
     /// Chunks waiting for an upload, held by place; `select` walks them nearest the focus
-    /// first ([`PendingWalk`]).
+    /// first through squared-distance ring buckets ([`RingPending`]).
     pub(super) pending: PendingSet,
-    /// The walk's heaps, kept for their capacity.
-    pub(super) walk: PendingWalk,
+    /// Squared-distance ring buckets around `focus` (`ADR-0143`), updated O(1) on steady
+    /// frames and rebuilt once when `focus` changes.
+    pub(super) rings: RingPending,
     /// Every waiting chunk's changed bricks (bit `s` of word `s / 64` is slot `s`), the union
     /// of what the feed named since its upload; all of them for a chunk queued whole.
     pub(super) bricks: HashMap<ChunkCoord, [u64; 8]>,
@@ -230,147 +231,13 @@ impl WindowQueue {
             table: vec![ABSENT; n],
             table_changed: Vec::new(),
             pending: PendingSet::default(),
-            walk: PendingWalk::default(),
+            rings: RingPending::default(),
             bricks: HashMap::new(),
             changes: Default::default(),
             sizes: HashMap::new(),
             selected: Vec::new(),
             stale: Vec::new(),
         }
-    }
-}
-
-/// Chunks per axis of a [`PendingSet`] cell.
-const CELL: i32 = 4;
-
-/// A set of chunks held by place: a 64-bit mask per 4-chunk cell (each axis `>> 2`), bit
-/// `x + 4 y + 16 z` of the chunk's place in its cell, and a count. A chunk's insert and
-/// removal touch one mask; nothing in it depends on a focus, so a focus change costs nothing.
-#[derive(Debug, Default)]
-pub(super) struct PendingSet {
-    cells: HashMap<[i32; 3], u64>,
-    len: usize,
-}
-
-impl PendingSet {
-    fn place(c: ChunkCoord) -> ([i32; 3], u64) {
-        let r = c.0.map(|v| v & (CELL - 1));
-        let bit = r[0] + CELL * (r[1] + CELL * r[2]);
-        (c.0.map(|v| v >> 2), 1 << bit)
-    }
-
-    /// The chunk of `cell` at bit `bit`.
-    fn chunk(cell: [i32; 3], bit: u32) -> ChunkCoord {
-        let b = bit as i32;
-        let r = [b % CELL, (b / CELL) % CELL, b / (CELL * CELL)];
-        ChunkCoord([0, 1, 2].map(|k| cell[k] * CELL + r[k]))
-    }
-
-    /// Adds `c`; false when it was in already.
-    pub(super) fn insert(&mut self, c: ChunkCoord) -> bool {
-        let (cell, bit) = Self::place(c);
-        let m = self.cells.entry(cell).or_default();
-        let new = *m & bit == 0;
-        *m |= bit;
-        self.len += usize::from(new);
-        new
-    }
-
-    /// Takes `c` out; false when it was not in.
-    pub(super) fn remove(&mut self, c: ChunkCoord) -> bool {
-        let (cell, bit) = Self::place(c);
-        let Some(m) = self.cells.get_mut(&cell) else {
-            return false;
-        };
-        if *m & bit == 0 {
-            return false;
-        }
-        *m &= !bit;
-        if *m == 0 {
-            self.cells.remove(&cell);
-        }
-        self.len -= 1;
-        true
-    }
-
-    pub(super) fn contains(&self, c: ChunkCoord) -> bool {
-        let (cell, bit) = Self::place(c);
-        self.cells.get(&cell).is_some_and(|m| m & bit != 0)
-    }
-
-    pub(super) fn len(&self) -> usize {
-        self.len
-    }
-
-    /// Every chunk, in no order.
-    pub(super) fn iter(&self) -> impl Iterator<Item = ChunkCoord> + '_ {
-        self.cells.iter().flat_map(|(&cell, &m)| {
-            let mut m = m;
-            std::iter::from_fn(move || {
-                (m != 0).then(|| {
-                    let bit = m.trailing_zeros();
-                    m &= m - 1;
-                    Self::chunk(cell, bit)
-                })
-            })
-        })
-    }
-}
-
-/// A walk of a [`PendingSet`] in `(distance2 to the focus, coord)` order with no stored order:
-/// a min-heap of the set's cells keyed by the least squared distance from the focus to the
-/// cell's box, and a min-heap of the opened cells' chunks. A cell is opened while its bound is
-/// not above the nearest chunk opened, so the nearest opened chunk is the nearest of the set.
-/// The walk costs one bound and one push a cell at its start, then what it yields.
-#[derive(Debug, Default)]
-pub(super) struct PendingWalk {
-    focus: ChunkCoord,
-    cells: std::collections::BinaryHeap<std::cmp::Reverse<(i64, [i32; 3])>>,
-    chunks: std::collections::BinaryHeap<std::cmp::Reverse<(i64, ChunkCoord)>>,
-}
-
-impl PendingWalk {
-    /// Starts a walk of `set` around `focus`, dropping any walk in progress.
-    pub(super) fn start(&mut self, set: &PendingSet, focus: ChunkCoord) {
-        self.focus = focus;
-        self.chunks.clear();
-        let mut cells = std::mem::take(&mut self.cells).into_vec();
-        cells.clear();
-        cells.extend(set.cells.keys().map(|&cell| {
-            let d2 = (0..3)
-                .map(|k| {
-                    let lo = i64::from(cell[k]) * i64::from(CELL);
-                    let hi = lo + i64::from(CELL) - 1;
-                    let f = i64::from(focus.0[k]);
-                    let d = (lo - f).max(f - hi).max(0);
-                    d * d
-                })
-                .sum();
-            std::cmp::Reverse((d2, cell))
-        }));
-        self.cells = cells.into();
-    }
-
-    /// The next chunk of `set`, which must be the set the walk started on, unchanged.
-    pub(super) fn next(&mut self, set: &PendingSet) -> Option<ChunkCoord> {
-        while let Some(&std::cmp::Reverse((bound, cell))) = self.cells.peek() {
-            if self
-                .chunks
-                .peek()
-                .is_some_and(|std::cmp::Reverse((d2, _))| *d2 < bound)
-            {
-                break;
-            }
-            self.cells.pop();
-            let mut m = set.cells.get(&cell).copied().unwrap_or(0);
-            while m != 0 {
-                let c = PendingSet::chunk(cell, m.trailing_zeros());
-                m &= m - 1;
-                self.chunks
-                    .push(std::cmp::Reverse((c.distance2(self.focus), c)));
-            }
-        }
-        self.chunks.pop().map(|std::cmp::Reverse((_, c))| c)
     }
 }
 
@@ -558,6 +425,7 @@ impl Changes {
 /// held chunk lies in `old`. When the slab `old - new` has no more chunks than the `count`
 /// held, it is looked up chunk by chunk; otherwise the held chunks (`keys`, possibly with
 /// repeats) are filtered. Either way the result holds each leaving chunk once.
+#[cfg(test)]
 pub(super) fn leaving_window<K: Iterator<Item = ChunkCoord>>(
     old: ChunkExtent,
     new: ChunkExtent,
@@ -574,35 +442,43 @@ pub(super) fn leaving_window<K: Iterator<Item = ChunkCoord>>(
         .product();
     let volume: i64 = old.size().iter().map(|&v| i64::from(v)).product();
     if (volume - overlap) as u64 <= count as u64 {
-        box_difference(old, new)
-            .into_iter()
-            .filter(|&c| held(c))
-            .collect()
+        let mut out = Vec::new();
+        for_box_difference(old, new, |c| {
+            if held(c) {
+                out.push(c);
+            }
+        });
+        out
     } else {
         let set: HashSet<ChunkCoord> = keys().filter(|&c| !new.contains(c)).collect();
         set.into_iter().collect()
     }
 }
 
-/// The chunks of `a` that are not in `b`.
-pub(super) fn box_difference(a: ChunkExtent, b: ChunkExtent) -> Vec<ChunkCoord> {
+/// Visits every chunk of `a` that is not in `b` without allocating an intermediate vector.
+fn for_box_difference(a: ChunkExtent, b: ChunkExtent, mut f: impl FnMut(ChunkCoord)) {
     let inside = |k: usize, v: i32| v >= b.min.0[k] && v < b.max.0[k];
-    let mut out = Vec::new();
     for x in a.min.0[0]..a.max.0[0] {
         for y in a.min.0[1]..a.max.0[1] {
             if inside(0, x) && inside(1, y) {
                 for z in a.min.0[2]..a.max.0[2] {
                     if !inside(2, z) {
-                        out.push(ChunkCoord([x, y, z]));
+                        f(ChunkCoord([x, y, z]));
                     }
                 }
             } else {
                 for z in a.min.0[2]..a.max.0[2] {
-                    out.push(ChunkCoord([x, y, z]));
+                    f(ChunkCoord([x, y, z]));
                 }
             }
         }
     }
+}
+
+/// The chunks of `a` that are not in `b`.
+pub(super) fn box_difference(a: ChunkExtent, b: ChunkExtent) -> Vec<ChunkCoord> {
+    let mut out = Vec::new();
+    for_box_difference(a, b, |c| out.push(c));
     out
 }
 
@@ -619,18 +495,24 @@ impl GpuWorld {
             *w |= m;
         }
         if self.window.pending.insert(c) {
+            self.window.rings.on_insert(c, self.window.focus);
             self.note_change(c);
         }
     }
 
     pub(super) fn unqueue(&mut self, c: ChunkCoord) {
-        self.window.sizes.remove(&c);
-        if let Some(h) = self.images.held.remove(&c) {
-            self.images.defer_drop(h);
-        }
-        self.window.bricks.remove(&c);
         if self.window.pending.remove(c) {
+            self.window.rings.on_remove(c, self.window.focus);
+            if !self.window.sizes.is_empty() {
+                self.window.sizes.remove(&c);
+            }
+            self.window.bricks.remove(&c);
             self.note_change(c);
+        }
+        if !self.images.held.is_empty()
+            && let Some(h) = self.images.held.remove(&c)
+        {
+            self.images.defer_drop(h);
         }
     }
 
@@ -669,10 +551,12 @@ impl GpuWorld {
         self.lights.noted.take()
     }
 
-    /// Moves the window to follow the focus. Chunks leaving the window are dropped; the chunks
-    /// entering it wait for the sliced lookup (`feed.rs`). The first call only places the
-    /// window: the mirror's first pulls of the change feed name every resident chunk.
-    pub(super) fn reconcile_window(&mut self) {
+    /// Moves the window to follow the focus. Chunks leaving the window are dropped immediately;
+    /// still-resident leaving chunks enter `outside_resident` and entering chunks are intersected
+    /// against `outside_resident` (`O(1)` when the window encloses streamed residency, ADR-0143).
+    /// The first call only places the window: the mirror's first pulls of the change feed name
+    /// every resident chunk.
+    pub(super) fn reconcile_window(&mut self, world: &World) {
         let new_min = match self.cfg.window {
             MirrorWindow::Fixed(e) => e.min.0,
             MirrorWindow::Follow { side } => self.window.focus.0.map(|v| v - side.max(1) / 2),
@@ -687,26 +571,52 @@ impl GpuWorld {
         }
         let old = self.window();
         let new = ChunkExtent::new(new_min, [0, 1, 2].map(|k| new_min[k] + self.window.size[k]));
-        let leaving = leaving_window(
-            old,
-            new,
-            self.recs.mirrored.len() + self.window.pending.len(),
-            |c| self.recs.mirrored.contains_key(&c) || self.window.pending.contains(c),
-            || {
-                self.recs
-                    .mirrored
-                    .keys()
-                    .copied()
-                    .chain(self.window.pending.iter())
-            },
-        );
+        let mut leaving = Vec::new();
+        if !self.window.pending.cells.is_empty() {
+            self.window.pending.collect_outside(new, &mut leaving);
+        }
+        let pending_left = leaving.len();
+        if !self.recs.mirrored.is_empty() {
+            let overlap: i64 = (0..3)
+                .map(|k| {
+                    let lo = old.min.0[k].max(new.min.0[k]);
+                    let hi = old.max.0[k].min(new.max.0[k]);
+                    i64::from((hi - lo).max(0))
+                })
+                .product();
+            let volume: i64 = old.size().iter().map(|&v| i64::from(v)).product();
+            if ((volume - overlap) as u64).saturating_mul(8) <= self.recs.mirrored.len() as u64 {
+                for_box_difference(old, new, |c| {
+                    if self.recs.mirrored.contains_key(&c) {
+                        leaving.push(c);
+                    }
+                });
+            } else {
+                for &c in self.recs.mirrored.keys() {
+                    if !new.contains(c) {
+                        leaving.push(c);
+                    }
+                }
+            }
+        }
+        if pending_left > 0 && leaving.len() > pending_left {
+            leaving.sort_unstable();
+            leaving.dedup();
+        }
         // Dropped while the window is still the old one, so their table entries are cleared;
         // the entering chunks wrap onto the same entries.
         for c in leaving {
+            let still_resident = world.store().contains(c) || world.lod(c).is_some();
             self.drop_chunk(c);
+            if still_resident {
+                self.feed.outside_resident.insert(c);
+            }
         }
         self.window.min = new_min;
-        self.note_entering(box_difference(new, old));
+        if !self.images.held.is_empty() {
+            self.images.needs_prune = true;
+        }
+        self.collect_entering(world, new);
     }
 
     /// Drops the kept size of `c`, which changed.
@@ -749,12 +659,15 @@ impl GpuWorld {
         fit.reset(&self.pool, &self.recs);
         let mut short = None;
         let mut sizes = std::mem::take(&mut self.window.sizes);
-        let mut out_of_time = false;
+        let mut out_of_time = self.time_spent(SyncPoint::Start);
         // The set is not changed during the walk: the stale chunks are unqueued after it.
-        let mut walk = std::mem::take(&mut self.window.walk);
-        walk.start(&self.window.pending, self.window.focus);
-        while let Some(coord) = walk.next(&self.window.pending) {
+        let mut rings = std::mem::take(&mut self.window.rings);
+        let mut cursor = rings.start_walk(&self.window.pending, self.window.focus);
+        while let Some(coord) = cursor.next(&mut rings, &self.window.pending) {
             if bytes >= budget && !self.window.selected.is_empty() {
+                break;
+            }
+            if out_of_time && (!self.window.selected.is_empty() || short.is_some()) {
                 break;
             }
             st.chunks_visited += 1;
@@ -798,16 +711,20 @@ impl GpuWorld {
             let sizing = match (kept, image) {
                 (Some(z), _) => {
                     st.kept_sizes += 1;
+                    out_of_time |= self.time_spent(SyncPoint::Start);
                     z
                 }
-                (None, Some((new, need_bytes))) => Sizing {
-                    lod,
-                    rec,
-                    new,
-                    bytes: RECORD_BYTES + 4 + need_bytes,
-                },
+                (None, Some((new, need_bytes))) => {
+                    out_of_time |= self.time_spent(SyncPoint::Start);
+                    Sizing {
+                        lod,
+                        rec,
+                        new,
+                        bytes: RECORD_BYTES + 4 + need_bytes,
+                    }
+                }
                 (None, None) => {
-                    if out_of_time {
+                    if out_of_time && !self.window.selected.is_empty() {
                         break;
                     }
                     let (new, need_bytes) = match &src {
@@ -840,7 +757,7 @@ impl GpuWorld {
                     };
                     sizes.insert(coord, z);
                     st.sized_chunks += 1;
-                    out_of_time = self.time_spent(SyncPoint::Sized);
+                    out_of_time |= self.time_spent(SyncPoint::Sized);
                     z
                 }
             };
@@ -862,7 +779,7 @@ impl GpuWorld {
         }
         self.pool.fit = fit;
         self.window.sizes = sizes;
-        self.window.walk = walk;
+        self.window.rings = rings;
         let mut stale = std::mem::take(&mut self.window.stale);
         for &c in &stale {
             self.unqueue(c);
@@ -920,7 +837,7 @@ impl GpuWorld {
             };
             let need = match &guard {
                 Some(ch) if image => {
-                    let n = self.images.held[&coord].image.new;
+                    let n = self.images.held[&coord].meta.new;
                     #[cfg(debug_assertions)]
                     {
                         let inline = self.need(&Bricks::Chunk(ch, mask), rec);
@@ -945,8 +862,12 @@ impl GpuWorld {
             // and a moved brick's free, which follows its allocation, is never credited.
             let fit = {
                 profiling::scope!("mirror sync: fit chunk");
-                fit_scratch.reset(&self.pool, &self.recs);
-                fit_scratch.place(self, frees, need, new_record)
+                if frees.is_none() {
+                    Fit::check_new_only(&self.pool, &self.recs, need, new_record)
+                } else {
+                    fit_scratch.reset(&self.pool, &self.recs);
+                    fit_scratch.place(self, frees, need, new_record)
+                }
             };
             if let Err(e) = fit {
                 short.get_or_insert(e);
@@ -965,8 +886,7 @@ impl GpuWorld {
             result = match (&src, guard.as_deref()) {
                 (_, Some(ch)) => {
                     profiling::scope!("mirror sync: write record");
-                    let image = image.as_mut().map(|h| &mut h.image);
-                    self.upload_record(coord, Bricks::Chunk(ch, mask), image, enc, st)
+                    self.upload_record(coord, Bricks::Chunk(ch, mask), image.as_mut(), enc, st)
                 }
                 (Src::Lod(mips), None) => {
                     profiling::scope!("mirror sync: write record");
@@ -975,13 +895,13 @@ impl GpuWorld {
                 (Src::Full(_), None) => unreachable!("a full chunk is locked above"),
             };
             // A written image's column sheet stands for the chunk's bricks in the column map.
-            let sheet = image.as_mut().map(|h| h.image.sheet.take());
+            let sheet = image.as_mut().map(|img| img.sheet.take());
             {
                 // Move consumed worker-allocated `SlotImage` buffers to the background dropper
                 // so cross-thread free contention stays off `Stage::Alloc`.
                 profiling::scope!("mirror sync: drop image");
-                if let Some(h) = image {
-                    self.images.defer_drop(h);
+                if let Some(img) = image {
+                    self.images.defer_drop_slot(img);
                 }
             }
             if result.is_err() {
@@ -1086,65 +1006,6 @@ mod tests {
             assert_eq!(table(&got_set), table(&want), "shift {shift}");
         }
         assert!(slab_used >= 25, "the slab path ran {slab_used} of 50 times");
-    }
-
-    /// A seeded set of waiting chunks in a 21-chunk cube around the origin (negative
-    /// coordinates among them), walked from eight foci in turn with chunks queued and unqueued
-    /// between: each walk yields exactly the set sorted by `(distance2, coord)`, and the count
-    /// and membership follow every insert and removal.
-    #[test]
-    fn the_walk_by_place_yields_the_set_nearest_first() {
-        let mut z = 0x0132_007b_u64;
-        let mut next = |n: u64| {
-            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            svet_world::hash::mix64(z) % n
-        };
-        let coord =
-            |next: &mut dyn FnMut(u64) -> u64| ChunkCoord([0; 3].map(|_| next(21) as i32 - 10));
-        let mut set = PendingSet::default();
-        let mut want = BTreeSet::new();
-        let mut walk = PendingWalk::default();
-        let mut negative = 0;
-        for round in 0..8 {
-            for _ in 0..600 {
-                let c = coord(&mut next);
-                if next(3) == 0 {
-                    assert_eq!(
-                        set.remove(c),
-                        want.remove(&c),
-                        "round {round}: remove {c:?}"
-                    );
-                } else {
-                    assert_eq!(set.insert(c), want.insert(c), "round {round}: insert {c:?}");
-                }
-            }
-            assert_eq!(set.len(), want.len(), "round {round}");
-            let mut listed: Vec<ChunkCoord> = set.iter().collect();
-            listed.sort_unstable();
-            assert_eq!(
-                listed,
-                want.iter().copied().collect::<Vec<_>>(),
-                "round {round}"
-            );
-            let focus = coord(&mut next);
-            let mut sorted: Vec<(i64, ChunkCoord)> =
-                want.iter().map(|&c| (c.distance2(focus), c)).collect();
-            sorted.sort_unstable();
-            walk.start(&set, focus);
-            let got: Vec<ChunkCoord> = std::iter::from_fn(|| walk.next(&set)).collect();
-            let sorted: Vec<ChunkCoord> = sorted.into_iter().map(|(_, c)| c).collect();
-            assert_eq!(got, sorted, "round {round}, focus {focus:?}");
-            negative += want.iter().filter(|c| c.0.iter().any(|&v| v < 0)).count();
-            assert!(want.iter().all(|&c| set.contains(c)), "round {round}");
-        }
-        assert!(negative > 0, "no negative coordinate drawn");
-        // A walk stopped early starts again from the nearest.
-        let focus = ChunkCoord([-3, 2, -7]);
-        walk.start(&set, focus);
-        let first = walk.next(&set);
-        walk.next(&set);
-        walk.start(&set, focus);
-        assert_eq!(walk.next(&set), first);
     }
 
     #[test]

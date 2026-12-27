@@ -2778,3 +2778,25 @@ temporal 3D froxels (`gpu:froxel scatter + depth + integrate = 2.736 ms`, Plan 0
 cushions/scree/driftwood (`gpu:far raster = 1.684 ms`, flat against Plan 0166). All `Floor`
 scenes and all other `Rich` scenes (`outdoor`, `FungalGrove 00:00`, `ruins`, `beach`) meet
 `<= 16.6 ms` with zero shader changes (`+0.00 ms`).
+
+## Bounded streaming sync, 32-shard `ImagePool` and `64`-slot preemptible `JobLoop` ([Plan 0204](../plans/done/0204-bounded-streaming-sync-eviction-and-bake-slots.md), [ADR-0143](../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), 2026-12-27)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-lock.sh exclusive`,
+1-min load `2.21–11.23`, loaded: indicative; tip `51d7f471a` vs `main` base `5c7ca68ef`;
+`live/p4-rtx/`, [`docs/plans/logs/0204.md`](../plans/logs/0204.md)):
+
+- **Settled 1080p `Floor` / `Rich` GPU p50 (`--settled-start --frames 30`, tip `51d7f471a`):**
+  - `notre-dame` (`5 cm`, `r_full = 32`): Floor **`9.48–11.20 ms`** (vs base `9.16–11.92 ms`), Rich **`11.36 ms`** (**met** `<= 16.6 ms`); `slotless_stops` **`264–268 -> 0`**; `far` p99 **`10.83–11.16 -> 6.21–6.35 ms`**.
+  - `ruins`: Floor **`10.65 ms`**, Rich **`12.20 ms`** (**met** `<= 16.6 ms`); `slotless_stops = 0`.
+  - `beach`: Floor **`14.35 ms`** (**met** `<= 16.6 ms`), Rich **`16.80 ms`** (`+0.20 ms` over 16.6 ms post-Wave-2 clouds/weather/flora).
+  - `mountains`: Floor **`15.44 ms`** (**met** `<= 16.6 ms`), Rich **`19.10 ms`** (known post-Plan-0180/0187/0200 Rich froxels + clouds + liquid).
+- **2-pair ABBA `96 m/s` turbo-flight + moving-sun (`--day-cycle --day-length 24`, Floor ABBA base `5c7ca68ef` vs tip `51d7f471a`, plus Rich tip):**
+  - `notre-dame` (`5 cm`, base `--glide 1000` 300f vs tip `--glide 1920` 1800f): `alloc` p50 **`2.49–2.92 -> 0.02 ms`** (`146x`, p99 `3.23–3.72 ms`), `far` p99 **`18.25–47.50 -> 12.62–14.56 ms`** (`-59%`), `stream: request chunks` p50 `35.25 -> 3.04 ms`, `mirror sync: take image` p50 `6.60 -> 0.000 ms`, `slotless_stops = 0`; `ups` p50/p99 `43.2–44.2 / 79.9–88.6 ms` (base half-speed p99 `88.0–162.5 ms`, max `281.8 ms`; remaining `stream: take arrivals` `15.70 ms` + `mirror sync: pull` `12.09 ms` at `~1,600` arrivals/frame).
+  - `mountains` (`--glide 960` 600f): `far` p99 **`26.95–39.08 -> 12.64–12.80 ms`** (`-61%`), `slotless_stops` **`52 -> 1–4`** (`-94%`), `ups` p50/p99 Floor `14.85–14.94 / 55.40–56.15 ms` (base `13.69–15.25 / 55.78–60.30 ms`), Rich `14.46–14.96 / 49.78–56.95 ms`.
+  - `beach` (`--glide 960` 600f): `far` p99 **`20.41–22.57 -> 11.09–13.96 ms`** (`-42%`), `slotless_stops` **`55–56 -> 2–3`** (`-95%`), `ups` p50/p99 Floor `15.73–15.88 / 49.29–49.94 ms` (base `16.45–16.64 / 54.01–58.12 ms`), max `60.0–63.1 ms` (`0` frames `> 100 ms`).
+  - `ruins` (`--glide 960` 600f): `far` p99 **`21.78–64.72 -> 14.02–15.12 ms`** (`-66%`), `slotless_stops` **`27 -> 0`**, `ups` p50/p99 Floor `20.53–20.69 / 64.80–66.77 ms` (base `21.40–22.69 / 57.91–67.93 ms`, max `158.42 ms`).
+- **Tester `--path` Floor 1080p (`run.json`, base `5c7ca68ef` vs tip `51d7f471a`):**
+  - `outdoor`: `GPU p50` **`10.68 ms`** (base `10.89`), `slotless_stops` **`92 -> 0`**, `ups` p50/p99 `0.02 / 18.69 ms` (`max 52.76 ms < 100 ms`, base `20.13`), `run.json` `sync_us` p99 **`14.68 ms`** (base `16.23`), `alloc_us` p99 `4.62 ms` (base `4.53`, bounded by `sync_budget_time = 6 ms`), `far_us` p99 **`6.12 ms`** (base `6.63`, max `10.19` vs `13.30`).
+  - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
+- **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
