@@ -9,8 +9,8 @@ use crate::edits::{
 };
 use crate::hud::EditLine;
 use crate::logic::{
-    BENCH_CARVES, BENCH_VERB, BODY_STEP_VERB, DETACH_VERB, DIG_VERB, DROP_VERB, DigEvent, DigInput,
-    PILE_VERB, REACH, SETTLE_VERB, SPAWN_BODY_VERB, UnmatchedOp, pair_op,
+    BENCH_CARVES, BENCH_VERB, BODY_STEP_VERB, CARVE_BODY_VERB, DETACH_VERB, DIG_VERB, DROP_VERB,
+    DigEvent, DigInput, PILE_VERB, REACH, SETTLE_VERB, SPAWN_BODY_VERB, UnmatchedOp, pair_op,
 };
 use crate::now;
 use crate::run::Run;
@@ -673,6 +673,24 @@ impl Run {
                     self.note_edit(verb, &OpResult::Settle(s).edit_result(), ms);
                 }
             }
+            Ok(OpResult::CarveBody(cb)) => {
+                if !cb.removed.is_empty() {
+                    println!(
+                        "carved body #{}: {} (spawned {}, survived {}, {ms:.2} ms)",
+                        cb.body_id,
+                        crate::edits::counts_line(&self.world.materials(), &cb.removed),
+                        cb.spawned.len(),
+                        cb.survived
+                    );
+                    let r = EditResult {
+                        changed_from: cb.removed,
+                        touched: Vec::new(),
+                        aabb: None,
+                        skipped: 0,
+                    };
+                    self.note_edit(verb, &r, ms);
+                }
+            }
             // The logic's refused line reports these.
             Err(_)
                 if verb == DROP_VERB
@@ -680,7 +698,8 @@ impl Run {
                     || verb == DETACH_VERB
                     || verb == SPAWN_BODY_VERB
                     || verb == BODY_STEP_VERB
-                    || verb == SETTLE_VERB => {}
+                    || verb == SETTLE_VERB
+                    || verb == CARVE_BODY_VERB => {}
             Ok(OpResult::Remove(r)) => {
                 println!("{}", removed_line(&self.world.materials(), &r));
                 self.note_edit(verb, &r.edit_result(), ms);
@@ -724,6 +743,39 @@ impl Run {
                 s.bytes, s.bricks, s.chunks, s.chunks_visited, s.writes, sync_ms
             ),
             Err(e) => println!("bench: sync failed, {e}"),
+        }
+    }
+
+    /// Pages sleeping `Prop`s out when host chunks leave `Tier::Full` (`demoted` / `evicted`),
+    /// queues sleeping `Debris` for settle, and restores paged `Prop`s when chunks enter
+    /// `Tier::Full` (ADR-0137).
+    pub(crate) fn sync_paged_props(&mut self, events: &svet_world::StreamEvents) {
+        let Some(net) = self.net.as_mut() else {
+            return;
+        };
+        let mut settle_ids = Vec::new();
+        {
+            let mut bw = net
+                .bodies
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for &coord in events.demoted.iter().chain(&events.evicted) {
+                match bw.page_out_chunk(coord, &mut net.paged_props) {
+                    Ok((_, debris)) => settle_ids.extend(debris),
+                    Err(e) => eprintln!("props: page-out {:?} failed: {e}", coord.0),
+                }
+            }
+            let materials = self.world.materials();
+            for &(coord, tier) in &events.loaded {
+                if tier == svet_world::stream::Tier::Full
+                    && let Err(e) = bw.page_in_chunk(coord, &materials, &mut net.paged_props)
+                {
+                    eprintln!("props: page-in {:?} failed: {e}", coord.0);
+                }
+            }
+        }
+        for id in settle_ids {
+            self.submit_direct(svet_world::Op::Settle { body_id: id.0 });
         }
     }
 

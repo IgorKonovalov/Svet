@@ -211,3 +211,232 @@ fn echo_component_equals_native_echo_logic_on_every_kind() {
     assert_eq!(ops.encode(), native.ops().encode());
     assert_eq!(fresh.voxel_hash(), SLAB_SESSION_HASH);
 }
+
+/// Deterministic mock rigid-body dynamics for testing unified `Host::raycast` vs
+/// `Host::raycast_body` and `Op::CarveBody` parity between native `DigLogic` and its
+/// `flythrough-logic.wasm` component without adding a `svet-physics` crate dependency.
+#[derive(Clone, Copy)]
+struct MockBody {
+    id: u32,
+    lo: [i64; 3],
+    hi: [i64; 3],
+    mat: u16,
+    left: u32,
+}
+
+struct MockBodyDynamics {
+    body: Option<MockBody>,
+}
+
+impl svet_world::Dynamics for MockBodyDynamics {
+    fn on_world_edit(&mut self, _aabb: (VoxelCoord, VoxelCoord)) {}
+
+    fn spawn_body(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        _prefabs: &PrefabRegistry,
+        _prefab: u64,
+        _kind: u8,
+        pose: (svet_world::Fixed3, [i32; 4]),
+        _vel: (svet_world::Fixed3, [i32; 3]),
+    ) -> Result<svet_world::SpawnBodyResult, EditError> {
+        let f = svet_world::FIXED_ONE;
+        let c = pose.0.0;
+        let lo = [c[0] - 2 * f, c[1] - 2 * f, c[2] - 2 * f];
+        let hi = [c[0] + 2 * f, c[1] + 2 * f, c[2] + 2 * f];
+        self.body = Some(MockBody {
+            id: 1,
+            lo,
+            hi,
+            mat: 3,
+            left: 64,
+        });
+        Ok(svet_world::SpawnBodyResult {
+            body_id: 1,
+            voxels: vec![(3, 64)],
+        })
+    }
+
+    fn detach(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        _cells: &[svet_world::CellCoord],
+        _kind: u8,
+    ) -> Result<svet_world::DetachResult, EditError> {
+        Ok(svet_world::DetachResult::default())
+    }
+
+    fn body_step(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        _ticks: u16,
+    ) -> Result<svet_world::BodyStepResult, EditError> {
+        Ok(svet_world::BodyStepResult {
+            active_bodies: u32::from(self.body.is_some()),
+            active_islands: u32::from(self.body.is_some()),
+            contacts_solved: 0,
+            state_hash: self.body.map_or(0, |b| u64::from(b.left)),
+            pending_settle: Vec::new(),
+        })
+    }
+
+    fn settle(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        body_id: u32,
+    ) -> Result<svet_world::SettleResult, EditError> {
+        if self.body.is_some_and(|b| b.id == body_id) {
+            self.body = None;
+            Ok(svet_world::SettleResult {
+                body_id,
+                ..Default::default()
+            })
+        } else {
+            Err(EditError::UnknownBody(body_id))
+        }
+    }
+
+    fn carve_body(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        body_id: u32,
+        _shape: svet_world::Shape,
+        _ragged_seed: u32,
+    ) -> Result<svet_world::CarveBodyResult, EditError> {
+        let Some(b) = self.body else {
+            return Err(EditError::UnknownBody(body_id));
+        };
+        if b.id != body_id {
+            return Err(EditError::UnknownBody(body_id));
+        }
+        let removed = b.left.min(16);
+        let rem = b.left - removed;
+        let survived = rem > 4;
+        if survived {
+            self.body = Some(MockBody { left: rem, ..b });
+        } else {
+            self.body = None;
+        }
+        Ok(svet_world::CarveBodyResult {
+            body_id,
+            removed: vec![(b.mat, removed)],
+            spawned: Vec::new(),
+            survived,
+            world_aabb: (
+                b.lo.map(|v| (v / svet_world::FIXED_ONE) as i32),
+                b.hi.map(|v| (v / svet_world::FIXED_ONE) as i32),
+            ),
+        })
+    }
+
+    fn raycast_body(
+        &self,
+        origin: svet_world::Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        let Some(b) = self.body else {
+            return (None, 1);
+        };
+        if dir[0] <= 0 {
+            return (None, 1);
+        }
+        if origin.0[1] < b.lo[1]
+            || origin.0[1] > b.hi[1]
+            || origin.0[2] < b.lo[2]
+            || origin.0[2] > b.hi[2]
+        {
+            return (None, 1);
+        }
+        let t = ((b.lo[0] - origin.0[0]) * svet_world::FIXED_ONE / dir[0]).max(0);
+        if t > max {
+            return (None, 1);
+        }
+        (
+            Some(svet_world::log::BodyHit {
+                body_id: b.id,
+                t_fixed: t,
+                local_voxel: [0, 2, 2],
+                normal: [-(1 << 30), 0, 0],
+                material: b.mat,
+            }),
+            2,
+        )
+    }
+}
+
+/// Native `flythrough_logic::DigLogic` and its `flythrough-logic.wasm` component agree bit-for-bit
+/// on unified world-vs-body `Host::raycast` / `Host::raycast_body` and wire kind `13`
+/// `Op::CarveBody` (Plan 0195 Phase 3).
+#[test]
+fn flythrough_component_equals_native_on_unified_body_raycast_and_carve_body() {
+    use flythrough_logic::{DigInput, DigLogic};
+    use svet_world::{FIXED_ONE, Fixed3};
+
+    let drive_dig = |logic: Box<dyn Logic>| -> (Server, Vec<Event>) {
+        let (writer, _) = slab_world().into_writer();
+        let world = Arc::clone(writer.world());
+        let dyn_box = Box::new(MockBodyDynamics {
+            body: Some(MockBody {
+                id: 1,
+                lo: [10 * FIXED_ONE, 10 * FIXED_ONE, 10 * FIXED_ONE],
+                hi: [14 * FIXED_ONE, 14 * FIXED_ONE, 14 * FIXED_ONE],
+                mat: 3,
+                left: 64,
+            }),
+        });
+        let mut server = Server::new(writer, logic, 7).with_dynamics(dyn_box);
+        let (near, far) = mem_pair();
+        server.attach(far);
+        let mut client = Client::shared(world, near);
+        let mut events = Vec::new();
+
+        // Tick 0: Dig aimed directly at the off-grid body (hits raycast_body before world wall).
+        let dig_body = DigInput::Dig {
+            origin: Fixed3([2 * FIXED_ONE, 12 * FIXED_ONE, 12 * FIXED_ONE]),
+            dir: [FIXED_ONE, 0, 0],
+            radius: 3 * FIXED_ONE,
+        };
+        client.send_input(dig_body.encode());
+        let r0 = server.tick();
+        assert_eq!(r0.logic_error, None, "{r0:?}");
+        events.extend(client.poll());
+
+        // Tick 1: Dig aimed away from the body into the floor (hits world raycast -> Op::Edit).
+        let dig_world = DigInput::Dig {
+            origin: Fixed3([40 * FIXED_ONE, 40 * FIXED_ONE, 20 * FIXED_ONE]),
+            dir: [0, 0, -FIXED_ONE],
+            radius: 3 * FIXED_ONE,
+        };
+        client.send_input(dig_world.encode());
+        let r1 = server.tick();
+        assert_eq!(r1.logic_error, None, "{r1:?}");
+        events.extend(client.poll());
+
+        (server, events)
+    };
+
+    let wasm_logic = WasmLogic::load(&guest("flythrough-logic"), &WasmConfig::default())
+        .expect("flythrough-logic component loads");
+    let (native, native_events) = drive_dig(Box::<DigLogic>::default());
+    let (wasm, wasm_events) = drive_dig(Box::new(wasm_logic));
+
+    assert!(
+        wasm.ops()
+            .entries()
+            .iter()
+            .any(|e| matches!(e.op(), Some(Op::CarveBody { body_id: 1, .. }))),
+        "Wasm DigLogic must emit Op::CarveBody when body is closer than terrain"
+    );
+    assert!(
+        wasm.ops()
+            .entries()
+            .iter()
+            .any(|e| matches!(e.op(), Some(Op::Edit(_)))),
+        "Wasm DigLogic must emit Op::Edit when world terrain is struck"
+    );
+    assert_eq!(wasm.ops().encode(), native.ops().encode());
+    assert_eq!(wasm.inputs().encode(), native.inputs().encode());
+    assert_eq!(wasm_events, native_events);
+    assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
+}

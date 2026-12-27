@@ -1,6 +1,8 @@
 //! The runner for world steps: each op goes through [`Op::apply`], into the op log, and
 //! through the checks against a snapshot of the whole world before and after it.
 
+pub mod physics;
+
 use std::collections::BTreeMap;
 use std::mem;
 

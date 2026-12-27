@@ -7,10 +7,10 @@ use std::sync::{Arc, RwLock};
 use svet_world::grow::SparseBricks;
 use svet_world::layout::{Brick, Chunk};
 use svet_world::{
-    AIR, BRICK_EDGE, BodyStepResult, CHUNK_EDGE, CellCoord, ChunkCoord, DetachResult, Dynamics,
-    EditError, EditOp, FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable, Mode, Prefab,
-    PrefabRegistry, Rot, SettleResult, SpawnBodyResult, VoxelCoord, World, WorldWriter,
-    center_of_voxel,
+    AIR, BRICK_EDGE, BodyStepResult, CHUNK_EDGE, CarveBodyResult, CellCoord, ChunkCoord,
+    DetachResult, Dynamics, EditError, EditOp, FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable,
+    Mode, Prefab, PrefabRegistry, Rot, SettleResult, Shape, SpawnBodyResult, VoxelCoord, World,
+    WorldWriter, center_of_voxel,
 };
 
 use crate::shape::{
@@ -702,5 +702,24 @@ impl Dynamics for BodyWorld {
             touched,
             aabb,
         })
+    }
+
+    fn carve_body(
+        &mut self,
+        writer: &mut WorldWriter,
+        body_id: u32,
+        shape: Shape,
+        ragged_seed: u32,
+    ) -> Result<CarveBodyResult, EditError> {
+        crate::carve::carve_body_in_world(self, writer.world(), body_id, shape, ragged_seed)
+    }
+
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        self.raycast_with_steps(origin, dir, max)
     }
 }

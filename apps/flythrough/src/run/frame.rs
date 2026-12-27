@@ -182,6 +182,7 @@ impl Run {
             );
             println!("{}", bins_line(&gfx.mirror));
         }
+        self.sync_paged_props(&stepped.events);
         Ok(())
     }
 

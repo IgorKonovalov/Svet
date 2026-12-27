@@ -117,8 +117,8 @@ pub use fixed::{FIXED_ONE, Fixed3, center_of_voxel};
 pub use flood::MAX_HYDROSTATIC_FLOOD;
 pub use limits::{Field, WorldLimits};
 pub use log::{
-    BodyStepResult, DetachResult, Dynamics, InputLog, LogFile, Op, OpLog, OpResult, SettleResult,
-    SpawnBodyResult,
+    BodyStepResult, CarveBodyResult, DetachResult, Dynamics, InputLog, LogFile, Op, OpLog,
+    OpResult, SettleResult, SpawnBodyResult,
 };
 pub use material::{
     AIR, LiquidOptics, MAX_MATERIALS, Material, MaterialFlags, MaterialId, MaterialTable,
