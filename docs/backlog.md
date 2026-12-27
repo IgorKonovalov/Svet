@@ -105,6 +105,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Tooling, tests and process
 
+- [Post-roster codebase-wide deep architectural, lean and end-to-end performance audit](backlog/tooling-and-process.md#post-roster-codebase-wide-deep-architectural-lean-and-end-to-end-performance-audit-owner-2026-12-27) (12-27) — full lean/anti-pattern codebase review + end-to-end RTX/VRAM/RSS/startup benchmark sweep once all active plans close
 - [Residual CLI topic split and `svet-script-wasm` test-guest decoupling](backlog/tooling-and-process.md#residual-cli-topic-split-and-svet-script-wasm-test-guest-decoupling-2026-12-02-updated-2026-12-25) (12-02, updated 12-25) — after Plan 0189 decouples `svet-tester`
 - [CI `llvmpipe` Mesa 26.2.6 tarball note](backlog/tooling-and-process.md#llvmpipe-on-ci-is-built-from-the-pinned-mesa-2626-tarball-2026-11-08) (11-08) — drop when runner ships Mesa >= 26.2.6
 - [Windows draws 2–3x darker than Linux](backlog/tooling-and-process.md#windows-draws-23x-darker-than-linux-on-the-laptop-display-2026-11-15) (11-15) — next Windows boot check
