@@ -430,6 +430,7 @@ mod tests {
                 "source beach",
                 "source notre-dame",
                 "source mountains",
+                "source specimens",
                 "source cave"
             ]
         );

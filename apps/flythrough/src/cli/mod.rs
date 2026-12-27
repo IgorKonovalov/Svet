@@ -613,6 +613,8 @@ pub struct Args {
     pub(crate) mountain_shot: &'static str,
     /// `--shot NAME` under `--source notre-dame`: the Notre-Dame shot (`notre_dame::SHOT_NAMES`).
     pub(crate) notre_dame_shot: &'static str,
+    /// `--shot NAME` under `--source specimens`: the specimens studio shot (`flora::SHOT_NAMES`).
+    pub(crate) specimens_shot: &'static str,
     /// `--pose NAME`: the settle rig's still camera the bounded level starts at (its exposure
     /// is not applied).
     pub(crate) pose: Option<crate::Pose>,

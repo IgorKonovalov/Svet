@@ -21,7 +21,7 @@ use std::sync::{Arc, OnceLock};
 pub mod drape;
 pub mod far;
 
-pub use drape::{ColumnReader, Cut, DRAPE_WINDOW, Drape, FillColumn, Laid};
+pub use drape::{ColumnReader, Cut, DRAPE_WINDOW, Drape, DrapeProfile, FillColumn, Laid};
 pub use far::FarCopy;
 
 use crate::brick::Brick;

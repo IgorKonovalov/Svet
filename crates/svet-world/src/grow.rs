@@ -52,12 +52,14 @@ pub mod crowns;
 mod detail;
 pub mod envelopes;
 mod pine;
+pub mod scaffold;
 pub mod sparse;
 
 pub use conifer::{ConiferSettings, PineScaffoldSettings};
-pub use crowns::{Cluster, CrownStamp, Crowns, Tips};
+pub use crowns::{Cluster, CrownStamp, Crowns, PlateClusters, Tips};
 pub use detail::{NeedlePads, PineTufts, WoodDetail};
 pub use envelopes::{Revolved, Shell, Union};
+pub use scaffold::ScaffoldSettings;
 pub use sparse::SparseBricks;
 
 #[cfg(test)]
@@ -700,6 +702,9 @@ fn tip_stamps(skel: &Skeleton, tips: &Tips) -> Stamps {
         }
         Tips::Tufts(tufts) => {
             stamp_pine_tufts(skel, &kids, *tufts, &mut out.pads);
+        }
+        Tips::Plates(plates) => {
+            crowns::stamp_plate_clusters(skel, &kids, *plates, &mut out.pads);
         }
     }
     out

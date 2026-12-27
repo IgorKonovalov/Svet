@@ -49,6 +49,7 @@ pub mod settings_file;
 pub mod setup;
 pub mod shaders;
 pub mod showcase;
+pub mod specimens;
 mod streaming;
 pub mod structures;
 #[cfg(any(test, feature = "test-support"))]

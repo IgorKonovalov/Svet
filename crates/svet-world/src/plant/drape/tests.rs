@@ -69,6 +69,7 @@ pub(crate) fn roots(seed: u64) -> Drape {
         skeleton: s,
         material: ROOT,
         sink: 2,
+        profile: DrapeProfile::Round,
     }
 }
 
@@ -95,6 +96,7 @@ fn line(x0: i32, x1: i32) -> Drape {
         },
         material: ROOT,
         sink: 2,
+        profile: DrapeProfile::Round,
     }
 }
 
@@ -513,6 +515,7 @@ fn wide_roots(seed: u64) -> Drape {
         skeleton: s,
         material: ROOT,
         sink: 2,
+        profile: DrapeProfile::Round,
     }
 }
 
@@ -625,4 +628,74 @@ fn a_pruned_lay_equals_the_whole() {
     assert_eq!(narrow, 0, "flat drapes under 3 by 3 chunks");
     assert!(pruned * 10 > boxes * 9, "{pruned} of {boxes} boxes pruned");
     assert_eq!(mismatches, 0);
+}
+
+/// Plan 0199 Phase 1: dorsal `Drape` roots taper vertically by `1 - (d/L)^2`, fork mid-run on
+/// major roots, leave `0` air voxels beneath any root column on sloped terrain, and match
+/// `lay_in` pruning voxel for voxel.
+#[test]
+fn dorsal_roots_taper_fork_and_hug_sloped_terrain() {
+    let drape = Drape::dorsal_roots(11, 24, 5, ROOT, 4, 2, 2);
+    let kids = drape.skeleton.children();
+    // Root node has 5 major spokes, and major roots fork mid-run (`>= 5` internal forks).
+    assert_eq!(kids[0], 5);
+    assert!(
+        kids[1..].iter().filter(|&&k| k >= 2).count() >= 5,
+        "expected every major root to fork mid-run"
+    );
+
+    // Check `1 - (d/L)^2` taper on flat ground: inner crest strictly thicker than outer tips.
+    let flat_g = |_: i32, _: i32| 10;
+    let flat_src = solid(&flat_g);
+    let mut reader = ColumnReader::new(&flat_src);
+    let at = VoxelCoord([0, 0, 10]);
+    let flat_laid = lay(&drape, at, Rot::IDENTITY, &mut reader, &any);
+    let inner_max = flat_laid
+        .columns
+        .iter()
+        .filter(|&(c, _)| c[0] * c[0] + c[1] * c[1] <= 9)
+        .map(|(_, &(g, _, hi))| hi - g + 1)
+        .max()
+        .unwrap_or(0);
+    let outer_max = flat_laid
+        .columns
+        .iter()
+        .filter(|&(c, _)| c[0] * c[0] + c[1] * c[1] >= 18 * 18)
+        .map(|(_, &(g, _, hi))| hi - g + 1)
+        .max()
+        .unwrap_or(0);
+    assert!(
+        inner_max >= outer_max + 3,
+        "expected dorsal root crest to taper by 1-(d/L)^2 (inner {inner_max} vs outer {outer_max})"
+    );
+
+    // On steep sloped terrain, every laid root column fills down to `g - sink` leaving `0` air
+    // voxels beneath any root column, and `lay_in` matches `lay` exactly.
+    let slope_g = |x: i32, y: i32| 20 + (x + y) / 2;
+    let slope_src = solid(&slope_g);
+    let mut sreader = ColumnReader::new(&slope_src);
+    let sat = VoxelCoord([0, 0, 20]);
+    let slaid = lay(&drape, sat, crate::plant::z_turn(1), &mut sreader, &any);
+    assert!(slaid.columns.len() > 80);
+    for (&[x, y], &(g, lo, hi)) in &slaid.columns {
+        assert_eq!(g, slope_g(x, y));
+        assert!(
+            lo <= g,
+            "root column [{x},{y}] floats above ground {g}: lo={lo}"
+        );
+        assert!(hi >= g, "root column [{x},{y}] below ground {g}: hi={hi}");
+    }
+    let cut = Cut::new(&drape);
+    let box_b = [[-12, -12, 0], [12, 12, 48]];
+    let mut preader = ColumnReader::new(&slope_src);
+    let pruned = lay_in(
+        &drape,
+        &cut,
+        sat,
+        crate::plant::z_turn(1),
+        box_b,
+        &mut preader,
+        &any,
+    );
+    assert_eq!(clipped(&pruned, box_b), clipped(&slaid, box_b));
 }

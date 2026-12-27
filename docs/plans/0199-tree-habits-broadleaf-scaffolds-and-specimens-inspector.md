@@ -1,6 +1,6 @@
 # 0199: Tree habits, broadleaf scaffolds and Specimens inspector
 
-> **Status:** approved 2026-12-26
+> **Status:** in-progress 2026-12-27
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0141, ADR-0091, ADR-0101, ADR-0115, ADR-0136
@@ -116,7 +116,7 @@ pub enum Habit {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `svet-world` scaffolds/roots/L3-floor, `apps/flora` `Habit`s & `--source specimens` | dev | not started |
+| 1: Walking skeleton — `svet-world` scaffolds/roots/L3-floor, `apps/flora` `Habit`s & `--source specimens` | dev | done (2026-12-27; added `DrapeProfile` to `Drape` across `svet-world` and `flythrough` `grown_set` cache; wired `RunMode::Specimens` across `flythrough` CLI/materials/loading/still) |
 | 2: Protocol-driven `Specimens` live inspector tab in `svet-editor` | dev | not started |
 | 3: Refresh trees, habits, palms & corals across `outdoor`, `mountains`, `ruins` & `beach` | dev | not started |
 | 4: Owner Linux review window in `svet-editor` `Specimens` tab and refreshed worlds | human | not started |

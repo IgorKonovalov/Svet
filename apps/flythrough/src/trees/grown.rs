@@ -195,6 +195,7 @@ pub fn roots(seed: u64, radius: u32, scale: i64, material: MaterialId) -> Drape 
         skeleton: s,
         material,
         sink: 2,
+        profile: svet_world::plant::DrapeProfile::Round,
     }
 }
 

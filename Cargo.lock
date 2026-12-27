@@ -1165,6 +1165,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "flora"
+version = "0.101.0"
+dependencies = [
+ "svet-world",
+]
+
+[[package]]
 name = "flythrough"
 version = "0.101.0"
 dependencies = [
@@ -1172,6 +1179,7 @@ dependencies = [
  "castle",
  "criterion",
  "env_logger",
+ "flora",
  "flythrough",
  "flythrough-logic",
  "gilrs",

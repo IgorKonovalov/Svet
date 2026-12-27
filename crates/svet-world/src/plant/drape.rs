@@ -32,14 +32,32 @@ use std::ops::Range;
 
 use crate::chunk::Chunk;
 use crate::coords::{ChunkCoord, VoxelCoord};
-use crate::fixed::FIXED_ONE;
-use crate::grow::Skeleton;
+use crate::fixed::{FIXED_HALF, FIXED_ONE, Fixed3};
+use crate::grow::conifer::{TRIG_ONE, dir256, finish_skeleton, pick_range};
+use crate::grow::{Node, Skeleton};
+use crate::hash::{hash3, mix64};
 use crate::material::{AIR, MaterialId};
 use crate::prefab::{Prefab, Rot, Turned};
 use crate::source::WorldSource;
 
 /// Voxels above and below a plant's base a drape's ground is searched in.
 pub const DRAPE_WINDOW: i32 = 32;
+
+/// Cross-section profile of a [`Drape`] laid on the ground (ADR-0141, Plan 0199).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DrapeProfile {
+    /// Uniform cylindrical column thickness along each node.
+    #[default]
+    Round,
+    /// Dorsal-ridged surface root: flat ground-hugging underside with a raised central crest
+    /// tapering vertically by `1 - (d / L)^2` from collar to tip and lower flanking shoulders.
+    Dorsal {
+        /// Extra central crest height at the root collar (`d = 0`), in voxels.
+        crest_extra: u8,
+        /// Horizontal flanking shoulder width per side at the collar (`0..=3` voxels).
+        shoulder: u8,
+    },
+}
 
 /// A drape: a flat skeleton (node positions relative to the anchor voxel's centre, in fixed
 /// point; z is not read), laid in `material`, `sink` voxels into the ground.
@@ -51,9 +69,122 @@ pub struct Drape {
     pub material: MaterialId,
     /// Voxels the drape sinks into the ground.
     pub sink: i32,
+    /// Cross-section profile (round tube or dorsal-ridged buttress root).
+    pub profile: DrapeProfile,
 }
 
+const DORSAL_ROOT_SALT: u64 = 0xD045_A100_0000_0001;
+
 impl Drape {
+    /// Builds a buttress-aligned dorsal-ridged surface root [`Drape`]: `spokes` major roots
+    /// radiating from the collar out to `radius`, forking mid-run on major roots, with dorsal
+    /// crest tapering vertically by `1 - (d / L)^2`.
+    pub fn dorsal_roots(
+        seed: u64,
+        radius: u32,
+        spokes: u8,
+        material: MaterialId,
+        crest_extra: u8,
+        shoulder: u8,
+        sink: i32,
+    ) -> Self {
+        let s = mix64(seed ^ DORSAL_ROOT_SALT);
+        let spokes = usize::from(spokes.clamp(3, 8));
+        let r_fp = i64::from(radius.max(4)) * FIXED_ONE;
+        let root_fp = [FIXED_HALF, FIXED_HALF, FIXED_HALF];
+        let mut nodes = vec![Node {
+            pos: Fixed3(root_fp),
+            parent: None,
+            radius: 0,
+        }];
+        let phase = (hash3(s, [0, 0, 1]) & 0xFF) as i32;
+        for k in 0..spokes {
+            let hk = hash3(s, [k as i32, 0, 2]);
+            let az = (phase + (k as i32) * 256 / (spokes as i32) + pick_range(hk, -10, 10) as i32)
+                .rem_euclid(256);
+            let run_fp = r_fp * (76 + pick_range(hk >> 8, 0, 28)) / 100;
+            let [dx, dy] = dir256(az);
+            let [px, py] = [-dy, dx];
+            let bend_sign = if (hk >> 16) & 1 == 0 { 1i64 } else { -1i64 };
+            let bend_fp = bend_sign * (run_fp * pick_range(hk >> 20, 4, 14) / 100);
+            let segs = 4usize;
+            let mut parent = 0u32;
+            let mut fork_node = 0u32;
+            for seg in 1..=segs {
+                let t_q8 = (seg as i64) * 256 / (segs as i64);
+                let arch = 4 * t_q8 * (256 - t_q8) / 256;
+                let dist = run_fp * t_q8 / 256;
+                let lat = bend_fp * arch / 256;
+                let x = root_fp[0] + (dx * dist + px * lat) / TRIG_ONE;
+                let y = root_fp[1] + (dy * dist + py * lat) / TRIG_ONE;
+                let idx = nodes.len() as u32;
+                nodes.push(Node {
+                    pos: Fixed3([x, y, FIXED_HALF]),
+                    parent: Some(parent),
+                    radius: 0,
+                });
+                if seg == 2 {
+                    fork_node = idx;
+                }
+                parent = idx;
+            }
+            // Mid-run lateral fork (`23..47%` length at `25..58 deg`) on every major root.
+            if fork_node != 0 && radius >= 6 {
+                let hf = hash3(s, [k as i32, 1, 3]);
+                let f_side = if (hf & 1) == 0 { 1i32 } else { -1i32 };
+                let f_ang = f_side * (18 + pick_range(hf >> 4, 0, 22) as i32);
+                let [fx, fy] = dir256(az + f_ang);
+                let f_len = (run_fp * (24 + pick_range(hf >> 12, 0, 22)) / 100).max(2 * FIXED_ONE);
+                let f_from = nodes[fork_node as usize].pos.0;
+                let mid_idx = nodes.len() as u32;
+                nodes.push(Node {
+                    pos: Fixed3([
+                        f_from[0] + fx * (f_len / 2) / TRIG_ONE,
+                        f_from[1] + fy * (f_len / 2) / TRIG_ONE,
+                        FIXED_HALF,
+                    ]),
+                    parent: Some(fork_node),
+                    radius: 0,
+                });
+                nodes.push(Node {
+                    pos: Fixed3([
+                        f_from[0] + fx * f_len / TRIG_ONE,
+                        f_from[1] + fy * f_len / TRIG_ONE,
+                        FIXED_HALF,
+                    ]),
+                    parent: Some(mid_idx),
+                    radius: 0,
+                });
+            }
+        }
+        let tip = (FIXED_HALF * i64::from(radius.clamp(8, 64)) / 16).max(FIXED_HALF);
+        let cap = (i64::from(crest_extra.max(1)) + 2) * FIXED_ONE;
+        let skeleton = finish_skeleton(nodes, spokes as u32, tip, cap);
+        Self {
+            skeleton,
+            material,
+            sink: sink.max(1),
+            profile: DrapeProfile::Dorsal {
+                crest_extra,
+                shoulder: shoulder.min(3),
+            },
+        }
+    }
+
+    fn shoulder_pad(&self) -> i32 {
+        match self.profile {
+            DrapeProfile::Round => 0,
+            DrapeProfile::Dorsal { shoulder, .. } => i32::from(shoulder),
+        }
+    }
+
+    fn crest_extra(&self) -> i32 {
+        match self.profile {
+            DrapeProfile::Round => 0,
+            DrapeProfile::Dorsal { crest_extra, .. } => i32::from(crest_extra),
+        }
+    }
+
     /// A node's voxel offset from the anchor in xy, before the plant's turn.
     fn offset(&self, i: usize) -> [i32; 2] {
         let p = self.skeleton.nodes[i].pos.0;
@@ -67,6 +198,19 @@ impl Drape {
             .map(i32::abs)
             .max()
             .unwrap_or(0)
+            + self.shoulder_pad()
+    }
+
+    /// Maximum squared radial distance from the anchor to any skeleton node, in voxels².
+    fn max_dist2(&self) -> i64 {
+        (0..self.skeleton.nodes.len())
+            .map(|i| {
+                let o = self.offset(i);
+                i64::from(o[0]) * i64::from(o[0]) + i64::from(o[1]) * i64::from(o[1])
+            })
+            .max()
+            .unwrap_or(1)
+            .max(1)
     }
 
     /// The thickest column's fill over the ground, in voxels.
@@ -75,10 +219,32 @@ impl Drape {
             .map(|i| self.thickness(i))
             .max()
             .unwrap_or(1)
+            + self.crest_extra()
     }
 
     fn thickness(&self, i: usize) -> i32 {
         ((self.skeleton.nodes[i].radius + FIXED_ONE / 2) / FIXED_ONE).max(1) as i32
+    }
+
+    /// Dorsal vertical thickness over ground at column `c` relative to anchor `at` (exact
+    /// `1 - (d / L)^2` integer taper) and active lateral shoulder half-width.
+    fn dorsal_at(&self, base_t: i32, c: [i32; 2], anchor: [i32; 2], max_r2: i64) -> (i32, i32) {
+        match self.profile {
+            DrapeProfile::Round => (base_t, 0),
+            DrapeProfile::Dorsal {
+                crest_extra,
+                shoulder,
+            } => {
+                let dx = i64::from(c[0] - anchor[0]);
+                let dy = i64::from(c[1] - anchor[1]);
+                let d2 = dx * dx + dy * dy;
+                let taper_q8 = ((max_r2 - d2).max(0) * 256 / max_r2) as i32;
+                let peak = (base_t - 1 + i32::from(crest_extra)).max(0);
+                let h = 1 + (peak * taper_q8 + 128) / 256;
+                let sw = (i32::from(shoulder) * taper_q8) / 256;
+                (h, sw)
+            }
+        }
     }
 }
 
@@ -111,13 +277,14 @@ impl Cut {
     /// The cut of `drape`.
     pub fn new(drape: &Drape) -> Self {
         let nodes = &drape.skeleton.nodes;
+        let pad = drape.shoulder_pad();
         let mut boxes: Vec<XyBox> = (0..nodes.len())
             .map(|i| {
                 let o = drape.offset(i);
                 let p = nodes[i].parent.map_or(o, |p| drape.offset(p as usize));
                 [
-                    [0, 1].map(|k| o[k].min(p[k])),
-                    [0, 1].map(|k| o[k].max(p[k])),
+                    [0, 1].map(|k| o[k].min(p[k]) - pad),
+                    [0, 1].map(|k| o[k].max(p[k]) + pad),
                 ]
             })
             .collect();
@@ -321,6 +488,8 @@ fn lay_cut<S: WorldSource>(
         [at.0[0] + r[0], at.0[1] + r[1]]
     };
     let sink = drape.sink;
+    let anchor_xy = [at.0[0], at.0[1]];
+    let max_r2 = drape.max_dist2();
     let mut laid = Laid::default();
     // Each node's laid column and ground, `None` when it is not laid.
     let mut placed: Vec<Option<([i32; 2], i32)>> = vec![None; nodes.len()];
@@ -335,8 +504,9 @@ fn lay_cut<S: WorldSource>(
             if !left_out(i)
                 && let Some(g) = ground(c, reader)
             {
+                let (h, _) = drape.dorsal_at(t, c, anchor_xy, max_r2);
                 placed[i] = Some((c, g));
-                laid.fill(c, g, g - sink, g + t - 1);
+                laid.fill(c, g, g - sink, g + h - 1);
             }
             continue;
         };
@@ -352,11 +522,33 @@ fn lay_cut<S: WorldSource>(
                 ok = false;
                 break;
             };
-            laid.fill(step, g, g - sink, g + t - 1);
+            let (h, sw) = drape.dorsal_at(t, step, anchor_xy, max_r2);
+            laid.fill(step, g, g - sink, g + h - 1);
             if g < prev.1 {
                 laid.fill(prev.0, prev.1, g, prev.1);
             } else if g > prev.1 {
                 laid.fill(step, g, prev.1, g);
+            }
+            if sw > 0 {
+                let perp = if (step[0] - prev.0[0]).abs() >= (step[1] - prev.0[1]).abs() {
+                    [0, 1]
+                } else {
+                    [1, 0]
+                };
+                for s in 1..=sw {
+                    let sh = (h - s).max(1);
+                    for side in [-1, 1] {
+                        let sc = [step[0] + perp[0] * side * s, step[1] + perp[1] * side * s];
+                        if let Some(sg) = ground(sc, reader) {
+                            laid.fill(sc, sg, sg - sink, sg + sh - 1);
+                            if sg < g {
+                                laid.fill(step, g, sg, g);
+                            } else if sg > g {
+                                laid.fill(sc, sg, g, sg);
+                            }
+                        }
+                    }
+                }
             }
             prev = (step, g);
         }

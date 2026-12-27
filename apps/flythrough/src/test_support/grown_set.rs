@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::trees::grown::{self, Built};
 use svet_world::grow::{GrowEnd, Node, Skeleton};
-use svet_world::plant::{Drape, FarCopy, Item};
+use svet_world::plant::{Drape, DrapeProfile, FarCopy, Item};
 use svet_world::wire::{Reader, WireError, Writer};
 use svet_world::{Fixed3, Prefab, Rot};
 
@@ -136,7 +136,17 @@ fn encode_item(item: &Item, out: &mut Vec<u8>) {
     match &item.drape {
         None => w.u8(0),
         Some(d) => {
-            w.u8(1);
+            match d.profile {
+                DrapeProfile::Round => w.u8(1),
+                DrapeProfile::Dorsal {
+                    crest_extra,
+                    shoulder,
+                } => {
+                    w.u8(2);
+                    w.u8(crest_extra);
+                    w.u8(shoulder);
+                }
+            }
             w.u16(d.material);
             w.i32(d.sink);
             w.u32(d.skeleton.rounds);
@@ -191,7 +201,16 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
     if !remaps.is_empty() {
         item = item.with_remaps(remaps);
     }
-    if r.u8()? == 1 {
+    let drape_tag = r.u8()?;
+    if drape_tag == 1 || drape_tag == 2 {
+        let profile = if drape_tag == 2 {
+            DrapeProfile::Dorsal {
+                crest_extra: r.u8()?,
+                shoulder: r.u8()?,
+            }
+        } else {
+            DrapeProfile::Round
+        };
         let material = r.u16()?;
         let sink = r.i32()?;
         let rounds = r.u32()?;
@@ -217,6 +236,7 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
             skeleton: Skeleton { nodes, end, rounds },
             material,
             sink,
+            profile,
         });
     }
     let mut far: [Option<FarCopy>; 3] = Default::default();
