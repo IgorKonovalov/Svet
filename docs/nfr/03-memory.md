@@ -838,7 +838,7 @@ Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scene
     `590,905,748 B` castle/forest, `607,494,548 B` wet ruins, `588,967,012 B` cave).
 - All tiers stay well within §3's `1.5 GB` misc VRAM ceiling (`38.2–40.5%`).
 
-## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
+## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
 
 Settled `--source beach --shot shore|overlook --time 12:00 --settle-far` readings on ROG Zephyrus
 G15 GA503QS (RTX 3080 Laptop 8 GB, `1920x1080` `Floor` & `Rich`, exclusive perf lock, commit

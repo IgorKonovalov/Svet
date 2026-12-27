@@ -2564,7 +2564,7 @@ Open-air low-sun `ruins` and `forest` trace full `[0.5 m, 96 m]` sun shadow walk
 ridges and multi-layer canopy (`1.407–1.448 ms` Floor / `2.332–2.511 ms` Rich; far-slice shadow
 amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md)).
 
-## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
+## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
 
 2-pair interleaved ABBA (`shore-floor-1`, `shore-rich-1`, `shore-rich-2`, `shore-floor-2`) plus
 `overlook` (`Floor`, `Rich`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `88–96 C`,

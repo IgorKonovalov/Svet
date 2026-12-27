@@ -288,7 +288,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     `[44473, 44473, 44473]` far clip chunks settled with `0` refused/deferred and `0` blocking reads;
     steady-state `update + poll + sync` p50 **`0.014 ms`** (`p99 0.025–0.028 ms`).
 
-## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
+## Tropical atoll, coral lagoon and open ocean ([Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md), 2026-12-26)
 
 - **`--source beach --shot shore|overlook --time 12:00 --settle-far` (2026-12-26, ROG Zephyrus G15
   GA503QS, Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB, 8 workers, release, exclusive perf lock,
