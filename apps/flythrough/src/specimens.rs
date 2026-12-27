@@ -613,12 +613,12 @@ fn build_stage_stamps_at(
     (stamps, [lo, hi])
 }
 
-/// Compact studio residency for `--source specimens` when `--residency` is unset (`~576 m`
-/// full-detail studio radius without 10 km far-field overhead, keeping isolated stage and
-/// 7-stage lifecycle rows completely inside `Tier::Full`).
+/// Studio residency for `--source specimens` when `--residency` is unset (`~153.6 m`
+/// full-detail studio radius without 10 km far-field overhead, keeping the isolated stage
+/// plinth, 7-stage lifecycle row, and long low-sun shadow rays completely inside `Tier::Full`).
 pub const STUDIO_RESIDENCY: Residency = Residency {
-    r_full: 9,
-    r_lod: 11,
+    r_full: 24,
+    r_lod: 28,
     hysteresis: 1,
     clip: None,
 };

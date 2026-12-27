@@ -177,6 +177,12 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
                     | Act::VariantSelect
             )
     );
+    if e.label == "time"
+        && let Ok(mins) = crate::daylight::parse_time(want.trim())
+        && host.set_time_minutes(mins)
+    {
+        return done(&e, host, &[]);
+    }
     if !is_picker && reads(&e, want, host) {
         return done(&e, host, &[]);
     }

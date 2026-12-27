@@ -51,6 +51,16 @@ pub struct Bottom {
 impl Model {
     /// The dock for one frame; gives the lines its clicks and the console send.
     pub fn draw_dock(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        self.draw_dock_with_roles(ui, &svet_runtime::inspect::Roles::default())
+    }
+
+    /// The dock for one frame with host [`svet_runtime::inspect::Roles`] (used by
+    /// `Tab::Specimens` to wire its inline sun/clock bar without hardcoding host entry names).
+    pub fn draw_dock_with_roles(
+        &mut self,
+        ui: &mut egui::Ui,
+        roles: &svet_runtime::inspect::Roles,
+    ) -> Vec<String> {
         let mut send = Vec::new();
         ui.horizontal(|ui| {
             for t in Tab::ALL {
@@ -64,7 +74,12 @@ impl Model {
             Tab::Log => log::draw(ui, &self.log),
             Tab::Readings => readings::draw(ui, &self.readings),
             Tab::Profiler => self.profiler.draw(ui),
-            Tab::Specimens => self.specimens.draw(ui, &mut send),
+            Tab::Specimens => {
+                let time_entry = roles
+                    .time_entry
+                    .and_then(|label| self.tree.entries.iter().find(|e| e.label == label));
+                self.specimens.draw_with_time(ui, time_entry, &mut send);
+            }
         }
         send
     }

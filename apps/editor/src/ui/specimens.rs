@@ -5,7 +5,10 @@
 //! exclusively from `specimen`, `knob` and `stat` protocol replies (`0` hardcoded species,
 //! category or knob literals, ADR-0115 part 4).
 
-use crate::line::{KnobKind, KnobRow, Line, SpecimenRow, StatRow};
+use crate::line::{EntryRow, KnobKind, KnobRow, Line, SpecimenRow, StatRow};
+
+/// Quick lighting presets shown in the `Tab::Specimens` inline sun bar (`(hour, label)`).
+pub const SUN_PRESETS: [(u8, &str); 4] = [(6, "Dawn"), (12, "Noon"), (17, "Golden"), (22, "Night")];
 
 /// Active reply stream being accumulated by [`SpecimensState`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +99,28 @@ impl SpecimensState {
     /// Protocol line to switch the studio layout (`single`, `lifecycle`, `gallery`).
     pub fn view_command(mode: &str) -> String {
         format!("specimen\tlayout\t{mode}")
+    }
+
+    /// Protocol line to set the host's sky clock entry (`label`, supplied by `Roles::time_entry`)
+    /// to whole-hour `HH:00` (`00:00..=23:00`).
+    pub fn time_command(label: &str, hour: u8) -> String {
+        format!("set\t{label}\t{:02}:00", hour.min(23))
+    }
+
+    /// Parses the hour (`0..=23`) from a host clock entry's words (e.g. `"... 12:00"`).
+    pub fn parse_hour(words: &str) -> Option<u8> {
+        for tok in words.split_whitespace() {
+            if let Some((hh, mm)) = tok.split_once(':')
+                && hh.len() == 2
+                && mm.len() == 2
+                && mm.chars().all(|c| c.is_ascii_digit())
+                && let Ok(h) = hh.parse::<u8>()
+                && h < 24
+            {
+                return Some(h);
+            }
+        }
+        None
     }
 
     /// Begins collecting replies for an outgoing `specimen` command line.
@@ -234,9 +259,21 @@ impl SpecimensState {
     }
 
     /// Renders the dock tab: top specimen `ComboBox` + studio view-mode switcher (`Single Stage`
-    /// / `Lifecycle Row (All 7)` / `All Specimens Showcase`) + prominent enum/lifecycle selector,
-    /// followed by left searchable catalog and right live numeric parameter sliders and stats.
+    /// / `Lifecycle Row (All 7)` / `All Specimens Showcase`) + optional inline sun/clock bar +
+    /// prominent enum/lifecycle selector, followed by left searchable catalog and right live
+    /// numeric parameter sliders and stats.
     pub fn draw(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
+        self.draw_with_time(ui, None, send);
+    }
+
+    /// Like [`Self::draw`], additionally rendering an inline sun/clock slider and quick presets
+    /// (`Dawn`, `Noon`, `Golden`, `Night`) in the header bar when `time_entry` is available.
+    pub fn draw_with_time(
+        &mut self,
+        ui: &mut egui::Ui,
+        time_entry: Option<&EntryRow>,
+        send: &mut Vec<String>,
+    ) {
         if self.catalog.is_empty() && !self.requested_list {
             self.requested_list = true;
             send.push(Self::list_command());
@@ -248,7 +285,7 @@ impl SpecimensState {
             send.push(Self::load_command(&first.id));
         }
 
-        self.draw_top_bar(ui, send);
+        self.draw_top_bar(ui, time_entry, send);
         ui.separator();
         ui.columns(2, |cols| {
             self.draw_catalog(&mut cols[0], send);
@@ -256,7 +293,12 @@ impl SpecimensState {
         });
     }
 
-    fn draw_top_bar(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
+    fn draw_top_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        time_entry: Option<&EntryRow>,
+        send: &mut Vec<String>,
+    ) {
         let active_label = self.active_label();
         let active_id = self.active_id.clone();
         let cats = self.categories();
@@ -286,6 +328,29 @@ impl SpecimensState {
                 let selected = self.view == wire;
                 if ui.selectable_label(selected, label).clicked() && !selected {
                     send.push(Self::view_command(wire));
+                }
+            }
+
+            if let Some(entry) = time_entry
+                && entry.needs.is_none()
+            {
+                let cur = Self::parse_hour(&entry.words).unwrap_or(12);
+                let mut hour = cur;
+                ui.separator();
+                ui.strong("Sun:");
+                ui.spacing_mut().slider_width = 88.0;
+                ui.add(
+                    egui::Slider::new(&mut hour, 0..=23)
+                        .custom_formatter(|v, _| format!("{:02}:00", v.round() as u8)),
+                );
+                for (preset_h, label) in SUN_PRESETS {
+                    let selected = cur == preset_h;
+                    if ui.selectable_label(selected, label).clicked() && !selected {
+                        hour = preset_h;
+                    }
+                }
+                if hour != cur {
+                    send.push(Self::time_command(&entry.label, hour));
                 }
             }
 

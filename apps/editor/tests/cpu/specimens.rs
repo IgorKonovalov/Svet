@@ -244,3 +244,61 @@ fn specimens_launch_auto_opens_tab_hides_belt_and_toggles_live() {
         "showing creative belt must restore belt_rect live"
     );
 }
+
+/// Plan 0199 Phase 5: inline sun / time-of-day bar in `Tab::Specimens` emits `set\ttime\tHH:00`
+/// over the inspect protocol using `Roles::time_entry` (zero host entry literals in editor src)
+/// and stays synced with the host clock across Dawn / Noon / Golden / Night presets.
+#[cfg(feature = "flythrough")]
+#[test]
+fn specimens_tab_inline_sun_bar_controls_host_time_of_day() {
+    use svet_editor::ui::specimens::SUN_PRESETS;
+
+    assert_eq!(SpecimensState::parse_hour("time 12:00"), Some(12));
+    assert_eq!(SpecimensState::parse_hour("time 06:30"), Some(6));
+    assert_eq!(SpecimensState::parse_hour("sun 10/180 fixed"), None);
+    assert_eq!(SpecimensState::time_command("time", 6), "set\ttime\t06:00");
+    assert_eq!(SpecimensState::time_command("time", 17), "set\ttime\t17:00");
+    assert_eq!(SpecimensState::time_command("time", 99), "set\ttime\t23:00");
+
+    let mut modes = flythrough::hud::Modes::new(Default::default(), 0.0);
+    // Enable sky on the sink so the `"time"` entry is available (`Needs::Sky`).
+    modes.sky = true;
+    let mut link = FlySinkLink {
+        session: flythrough::inspect::Session::default(),
+        sink: flythrough::inspect::Sink::new(modes, flythrough::hud::menu::RunView::default()),
+    };
+    let mut model = Model::default();
+    model.bottom.tab = Tab::Specimens;
+    model.refresh(&mut link);
+
+    let time_label = flythrough::inspect::roles::ROLES
+        .time_entry
+        .expect("flythrough advertises time_entry role");
+    for (hour, _name) in SUN_PRESETS {
+        let cmd = SpecimensState::time_command(time_label, hour);
+        let replies = model.send(&cmd, &mut link);
+        assert!(
+            replies
+                .iter()
+                .any(|r| r == &format!("ok\t{time_label}\ttime {hour:02}:00")),
+            "expected ok reply for {cmd}, got {replies:?}"
+        );
+        let words = model
+            .tree
+            .entries
+            .iter()
+            .find(|e| e.label == time_label)
+            .map(|e| e.words.as_str())
+            .expect("time entry in tree");
+        assert_eq!(SpecimensState::parse_hour(words), Some(hour));
+    }
+
+    // Rendering `draw_dock_with_roles` with `ROLES` draws the inline Sun bar cleanly.
+    let ctx = egui::Context::default();
+    let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+        egui::Panel::bottom("dock").show(ui, |ui| {
+            let _ = model.draw_dock_with_roles(ui, &flythrough::inspect::roles::ROLES);
+        });
+    });
+    out.textures_delta.clear();
+}

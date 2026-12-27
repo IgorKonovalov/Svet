@@ -62,6 +62,10 @@ pub(crate) trait MenuHost {
     fn set_variant(&mut self, _name: &str) -> Result<String, String> {
         Err("variant selection not supported".to_owned())
     }
+    /// Sets the sky clock directly to `minutes` (`0.0..1440.0`) for `set\ttime\tHH:MM`.
+    fn set_time_minutes(&mut self, _minutes: f64) -> bool {
+        false
+    }
     /// Monotonic generation bumped when host settings, scene hierarchy, or placements mutate.
     fn state_generation(&self) -> u64 {
         0
@@ -595,6 +599,11 @@ impl MenuHost for Sink {
 
     fn set_variant(&mut self, name: &str) -> Result<String, String> {
         self.modes.walkers.select_variant(name)
+    }
+
+    fn set_time_minutes(&mut self, minutes: f64) -> bool {
+        self.modes.clock.minutes = minutes;
+        true
     }
 
     fn show(&mut self, _label: &str, text: String) {

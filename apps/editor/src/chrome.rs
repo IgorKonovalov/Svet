@@ -554,9 +554,10 @@ impl Chrome {
             )
             .show(ui, |ui| self.model.draw_status(ui, &self.status));
         if l.dock > 0.0 {
+            let roles = self.roles;
             sized(egui::Panel::bottom("dock"), l.dock, l.resizable).show(ui, |ui| {
                 ui.set_min_height(ui.available_height());
-                send.extend(self.model.draw_dock(ui));
+                send.extend(self.model.draw_dock_with_roles(ui, &roles));
             });
             self.splitter_dragging |= panel_resize_dragged(ui, "dock");
         }
