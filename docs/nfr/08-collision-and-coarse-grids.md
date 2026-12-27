@@ -135,7 +135,7 @@ exclusive perf lock, `13f92267` / `16a6316c`, 2026-12-25; [`docs/plans/logs/0191
   step_2_awake_300_sleeping`):** median dropped from `40.55 µs` (`[40.15, 41.05] µs`) to
   **`9.13 µs`** (`[8.61, 9.51] µs`, **`4.44x` faster**, Criterion `-80.8%`).
 
-## Fixed-point sub-octant buoyancy and hydrostatic sleep ([Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
+## Fixed-point sub-octant buoyancy and hydrostatic sleep ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
 
 `cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
 uncapped `3589–3681 MHz`, CPU `93 C`, exclusive perf lock, 1-min load `14.67 -> 7.80` loaded:

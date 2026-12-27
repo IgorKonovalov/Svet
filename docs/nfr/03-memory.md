@@ -838,13 +838,14 @@ Measured via `flythrough` `frame targets` across all 4 RTX 3080 1080p ABBA scene
     `590,905,748 B` castle/forest, `607,494,548 B` wet ruins, `588,967,012 B` cave).
 - All tiers stay well within §3's `1.5 GB` misc VRAM ceiling (`38.2–40.5%`).
 
-## Toroidal shallow-water wave heightfield ([Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
+## Toroidal shallow-water wave heightfield ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
 
 Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame targets` comparing
 `main` (`5ab3932a`) against `plan-0184` (`13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
 
 - **Dry worlds (`--source cave --profile floor`):** `551,931,892 B` (`main`) vs `551,931,892 B`
-  (`plan-0184`) -> **`+0 B` exact** (lazy `WaterWave` targets unallocated on `!world.has_liquid()`).
+  (`plan-0184`) -> **`+0 B` exact** (lazy `WaterWave` targets unallocated on `!world.has_liquid()`,
+  and released on wet-to-dry world switch at `f6798403`).
 - **Liquid worlds (`--source ruins --shot lake`):**
   - `Floor`: `589,707,668 B` (`main`) -> `595,999,124 B` (`plan-0184`), **`+6,291,456 B` (`+6.00 MiB` exact)**
     across `2 x 512 x 512 Rg32Float` ping-pong height/velocity textures + `1 x 512 x 512 Rg32Float`

@@ -1,8 +1,8 @@
 # ADR-0135: Rigid bodies take fixed-point sub-box Archimedes buoyancy and drag in svet-physics and drive a lazy toroidal GPU shallow-water heightfield
 
-> **Status:** proposed
+> **Status:** accepted 2026-12-27 (Plan 0184)
 > **Date:** 2026-12-21
-> **Related plan(s):** [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md); builds on [ADR-0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)) and [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md))
+> **Related plan(s):** [Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md); builds on [ADR-0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)) and [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md))
 
 ## Context
 
@@ -45,4 +45,8 @@ Run a full 3D incompressible Eulerian grid or Smoothed Particle Hydrodynamics so
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted 2026-12-27 at [Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) close (`13880005`, `f6798403`):
+
+- `svet_physics::WaterImpulse` stores integer `Fixed3`/tick fields (`pos_xy`, `z_surf`, `radius`, `dv_sub`, `vel_xy`) so `crates/svet-physics/src/hydro.rs` stays 100 % float-free under `check-determinism.mjs`, with `apps/flythrough` converting to metric `svet_render::WaveImpulse` at drain time.
+- `GpuWorld::chunk_xy_uploads_since` tracks uploaded chunk XY columns in a 128-entry monotonic ring so `WaterWaveState::prepare` refreshes bathymetry only for columns overlapping the `76.8 m` wave ring (holding streaming RTX 3080 `gpu:water wave` p50 at `0.033–0.034 ms`), and holds `Option<Arc<WaterWaveTargets>>` so switching to a dry world (`!world.has_liquid()`) immediately drops the `6.00 MiB` textures while `Frame::set_sizes` preserves them across liquid-world resizes.
+- `WavePacketRing::record_splash` gates seeding on genuine non-wave-driven plunges (`!wave_forced && pre_vz <= -24`) so clustered floating props wake and push on splashes without sustaining perpetual bobbing loops (`step_128_sleeping_floating = 2.88 ns`, `step_64_active_buoyant = 1.116 ms`).

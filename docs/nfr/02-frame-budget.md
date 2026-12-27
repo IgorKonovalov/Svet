@@ -2564,7 +2564,7 @@ Open-air low-sun `ruins` and `forest` trace full `[0.5 m, 96 m]` sun shadow walk
 ridges and multi-layer canopy (`1.407–1.448 ms` Floor / `2.332–2.511 ms` Rich; far-slice shadow
 amortization parked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md)).
 
-## Water buoyancy and toroidal shallow-water waves ([Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
+## Water buoyancy and toroidal shallow-water waves ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
 
 2-pair interleaved ABBA (`A = main 5ab3932a`, `B = plan-0184 13880005`) on ROG Zephyrus G15
 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`,

@@ -84,7 +84,7 @@ pub struct BathymetryColumn {
 
 - **Aquatic and amphibious entity rigs:** Fish schools, reef sharks, sea turtles and beach crabs belong to follow-on `svet-entity` / `svet-sim` aquatic locomotion plans (`M8`), which will use `--source beach` (`lagoon` and `reef`) as their primary open-water testbed.
 - **Shore surf foam and Water 2 wave flow:** Breaking surf foam, swash run-up, shallow wave shoaling and interactive wake/ripple rings belong to Water 2 (`docs/backlog/look-and-light.md`), which will use `--source beach` (`shore`) as its primary coastal testbed.
-- **Archimedes boat and driftwood buoyancy (`Plan 0184`):** Fixed-point rigid-body buoyancy, hydrodynamic drag and shallow-water waves are built in [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), which uses `--source beach` alongside `ruins --shot lake` as its coastal testbed.
+- **Archimedes boat and driftwood buoyancy (`Plan 0184`):** Fixed-point rigid-body buoyancy, hydrodynamic drag and shallow-water waves are built in [Plan 0184](done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), which uses `--source beach` alongside `ruins --shot lake` as its coastal testbed.
 - **Clip octaves past `1 km` (`CLIP_LEVELS > 3`) or underwater caustics:** Tracked in `docs/backlog/world-and-streaming.md` and `docs/backlog/look-and-light.md`.
 
 ## What this removes
