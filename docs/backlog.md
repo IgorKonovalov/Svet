@@ -44,6 +44,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Grazing-foreshortened ocean wave Nyquist filtering, finite-crest wind chop and nadir near-vs-L1 water transition](backlog/look-and-light.md#grazing-foreshortened-ocean-wave-nyquist-filtering-finite-crest-wind-chop-and-nadir-near-vs-l1-water-transition-owner-2026-12-27-session-3-runs-5--7) (12-27) — `1 / |d.z|` grazing wave Nyquist filter, modulated finite-crest wind chop & smooth nadir `switch_t[0]` water transition
 - [Rare transient full-white or full-black sky flash during high-speed turbo flight](backlog/look-and-light.md#rare-transient-full-white-or-full-black-sky-flash-during-high-speed-turbo-flight-owner-2026-12-26-window-0183) (12-26) — rare sky-only white/black flash under `Shift+Ctrl` `32x` turbo flight (`SkyLuts` / `NaN` / `AutoExposure` audit)
 - [Black sky with live aerial sun glow after a live setting toggle](backlog/look-and-light.md#black-sky-with-live-aerial-sun-glow-after-a-live-setting-toggle-1-off-profile-owner-2026-12-19-window-0154) (12-19) — live `0154` window bug (`1 off profile` turns sky black while `sky_aerial` stays lit)
 - [Zoom-gated per-voxel face bevels (`fwidth`-driven)](backlog/look-and-light.md#zoom-gated-per-voxel-face-bevels-fwidth-driven-jj3maj-2026-12-23) (12-23) — close-up tactile voxel edge darkening gated by pixel footprint (`@jj3maj` reference)
@@ -65,6 +66,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Performance and the frame
 
+- [High-chunk turbo-flight `GpuWorld::sync` `select`/`alloc`/`far` main-thread stall and live `time`-step GPU burst](backlog/performance-and-frame.md#high-chunk-turbo-flight-gpuworldsync-selectallocfar-main-thread-stall-and-live-time-step-gpu-burst-owner-2026-12-27-session-3-run-10) (12-27) — `O(1)` ring-bucketed `select`, size-classed `alloc` free lists & budgeted `far` scroll / `time`-step invalidation ahead of `20 km` plans
 - [300+ rigid-body / entity scaling: partitioned SAH BVH, `WorldBox` cache & off-thread tick](backlog/performance-and-frame.md#300-rigid-body--entity-scaling-partitioned-sah-bvh-per-brick-worldbox-cache-and-off-thread-solver-owner-2026-12-21-updated-2026-12-25) (12-21, updated 12-25) — partitioned binned SAH entity BVH, swept sun-shadow caster culling + Plan 0140 sun-walk micro-levers, cached brick `WorldBox` extraction & off-render-thread tick
 - [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Shader VGPR and subgroup occupancy register-pressure audit](backlog/performance-and-frame.md#shader-vgpr-and-subgroup-occupancy-register-pressure-audit-owner-2026-12-25) (12-25) — RADV `shaderstats` / Nsight VGPR & wave-occupancy pass alongside Plan 0110
@@ -94,6 +96,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Shared rotated bough/foliage-cluster bricks (CLAS analog)](backlog/world-and-streaming.md#shared-rotated-bough-and-foliage-cluster-bricks-clas-analog-owner-2026-12-23) (12-23) — only if multi-biome flora tables outgrow Plan 0191's bit-plane `Prefab` compression
 - [Moisture-zoned sub-voxel wildflower carpets](backlog/world-and-streaming.md#moisture-zoned-sub-voxel-wildflower-carpets-owner-2026-12-22) (12-22) — macro moisture/shore zoning on `ADR-0129` sub-brick wildflowers after Plans 0127 & 0200
 - [High-contrast macro geological landmarks: sheer valleys, sea arches and colossal caverns](backlog/world-and-streaming.md#high-contrast-macro-geological-landmarks-sheer-valleys-sea-arches-and-colossal-caverns-owner-2026-12-23) (12-23) — inland sheer river valleys, basalt stacks & glow-vine megacaverns beyond Plan 0183's coastal karst
+- [Morrowind Vvardenfell-inspired underground giant-mushroom megacavern showcase](backlog/world-and-streaming.md#morrowind-vvardenfell-inspired-underground-giant-mushroom-megacavern-showcase-owner-2026-12-27-session-3-run-4) (12-27) — `40–80 m` subterranean Telvanni/Vvardenfell giant-mushroom cavern vault with dark pools, earthy umber/olive caps & froxel spore mist
 
 ## Entities
 
