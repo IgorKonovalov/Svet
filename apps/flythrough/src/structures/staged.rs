@@ -10,7 +10,7 @@ use svet_world::grow::SparseBricks;
 use svet_world::stamp::Axis;
 use svet_world::{
     AIR, Anchors, CoarseGrid, MaterialId, Op, Prefab, Rot, StampPolicy, SupportSettings,
-    VoxelCoord, World, demolish, find_unsupported, reveal,
+    VoxelCoord, World, demolish, reveal,
 };
 
 /// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`48` cells =
@@ -297,10 +297,9 @@ pub fn collapse_after_erases(
     if changed.is_empty() {
         return Vec::new();
     }
-    let regions = find_unsupported(
+    let (regions, _) = SupportSettings::default().find_unsupported_or_disconnected_with_stats(
         world,
         coarse,
-        &SupportSettings::default(),
         &Anchors::default(),
         &changed,
     );

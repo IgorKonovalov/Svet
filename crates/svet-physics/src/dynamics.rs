@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, RwLock};
 
 use svet_world::grow::SparseBricks;
+use svet_world::hash::mix64;
 use svet_world::layout::{Brick, Chunk};
 use svet_world::{
     AIR, BRICK_EDGE, BodyStepResult, CHUNK_EDGE, CarveBodyResult, CellCoord, ChunkCoord,
@@ -14,9 +15,10 @@ use svet_world::{
 };
 
 use crate::shape::{
-    BodyShape, Q30_SHIFT, QUAT_Q30_IDENTITY, normalize_quat_q30, rotate_q30, shr_round,
+    ANG_SHIFT, BodyShape, Q30_ONE, Q30_SHIFT, QUAT_Q30_IDENTITY, cross64, normalize_quat_q30,
+    normalize_vec_q30, rotate_q30, shr_round,
 };
-use crate::solver::SolverStats;
+use crate::solver::{SolverSettings, SolverStats};
 use crate::world::{BodyWorld, MAX_BODY_AXIS, MAX_BODY_BBOX_VOXELS, MAX_BODY_STEP_TICKS};
 use crate::{BodyId, BodyKind};
 
@@ -433,8 +435,104 @@ fn collect_detach_voxels(
     Ok((voxels, orig_cell_counts))
 }
 
+/// Initial lateral toppling angular speed (`Q16` rad/tick, ~`0.35 rad/s` at 60 Hz) imparted
+/// when a tall tree, Gothic spire or cantilevered span detaches off a felling/shear hinge
+/// (ADR-0139).
+const TOPPLE_OMEGA_Q16: i64 = 384;
+
+/// 16-entry unit horizontal directions in `Q30` for symmetric trunks/spires whose COM lies
+/// directly over their felling cut.
+const TOPPLE_DIRS_Q30: [(i64, i64); 16] = [
+    (1_073_741_824, 0),
+    (992_008_094, 410_903_207),
+    (759_250_125, 759_250_125),
+    (410_903_207, 992_008_094),
+    (0, 1_073_741_824),
+    (-410_903_207, 992_008_094),
+    (-759_250_125, 759_250_125),
+    (-992_008_094, 410_903_207),
+    (-1_073_741_824, 0),
+    (-992_008_094, -410_903_207),
+    (-759_250_125, -759_250_125),
+    (-410_903_207, -992_008_094),
+    (0, -1_073_741_824),
+    (410_903_207, -992_008_094),
+    (759_250_125, -759_250_125),
+    (992_008_094, -410_903_207),
+];
+
+/// Computes deterministic rigid-body lateral toppling `(lin_vel, ang_vel)` for a detached body
+/// pivoting away from the preceding edit/seam hinge `hinge_aabb` (ADR-0139).
+///
+/// Every partitioned sub-body of an oversized felled tree or spire receives the same `ang_vel`
+/// and rigid-body `lin_vel = ang_vel x (com - hinge)` so upper crown and lower trunk start
+/// toppling sideways together as one coherent falling form. Small flat slabs centered over the
+/// edit (`size[2] < 16`, horizontal offset `< 8` voxels) and detaches without a preceding edit
+/// keep zero initial velocity so existing vertical-drop tests and replay pins stay unchanged.
+fn compute_detach_topple_vel(
+    pos: Fixed3,
+    size: [u32; 3],
+    hinge_aabb: Option<(VoxelCoord, VoxelCoord)>,
+    settings: &SolverSettings,
+) -> (Fixed3, [i32; 3]) {
+    let Some((hlo, hhi)) = hinge_aabb else {
+        return (Fixed3([0; 3]), [0; 3]);
+    };
+    let hinge =
+        [0, 1, 2].map(|k| ((i64::from(hlo.0[k]) + i64::from(hhi.0[k]) + 1) * FIXED_ONE) / 2);
+    let r = [0, 1, 2].map(|k| pos.0[k] - hinge[k]);
+    let max_reach = 512 * FIXED_ONE;
+    if r.iter().any(|&v| v.abs() > max_reach) {
+        return (Fixed3([0; 3]), [0; 3]);
+    }
+    let horiz_max = r[0].abs().max(r[1].abs());
+    let is_tall_above = r[2] >= 10 * FIXED_ONE && (size[2] >= 16 || r[2] >= 24 * FIXED_ONE);
+    let is_cantilever = horiz_max >= 8 * FIXED_ONE && horiz_max >= r[2].abs();
+    if !is_cantilever && !is_tall_above {
+        return (Fixed3([0; 3]), [0; 3]);
+    }
+
+    // Direction of tip:
+    // - Cantilevered horizontal spans (`horiz_max >= r[2].abs()`) pitch down away from their
+    //   cliff/pier abutment along `(com - hinge)_xy`.
+    // - Tall vertical forms above the cut (trees, Gothic spires) share one deterministic
+    //   hinge-hashed horizontal direction across every partitioned sub-body (trunk, left crown,
+    //   right crown, spire tip) so the whole form topples sideways together as one rigid piece
+    //   (`lin_vel = ang_vel x (com - hinge)`) instead of splitting apart.
+    let (dx, dy) = if is_cantilever {
+        let dir =
+            normalize_vec_q30([i128::from(r[0]), i128::from(r[1]), 0]).unwrap_or([Q30_ONE, 0, 0]);
+        (dir[0], dir[1])
+    } else {
+        let mut h = mix64(0x7099_1E00_0197_0003);
+        for v in hlo.0.into_iter().chain(hhi.0) {
+            h = mix64(h ^ u64::from(v as u32));
+        }
+        TOPPLE_DIRS_Q30[(h & 15) as usize]
+    };
+
+    // Right-hand rotation axis `(0, 0, 1) x (dx, dy, 0) = (-dy, dx, 0)`:
+    // `ang_vel x (0, 0, +h)` tips `+Z` along `(+dx, +dy)` and `ang_vel x (+L*dx, +L*dy, 0)`
+    // pitches a cantilevered span downward (`-Z`).
+    let max_ang = settings.max_angular_speed;
+    let max_lin = settings.max_linear_speed / 2;
+    let wx = shr_round(i128::from(-dy) * i128::from(TOPPLE_OMEGA_Q16), Q30_SHIFT)
+        .clamp(i128::from(-max_ang), i128::from(max_ang)) as i32;
+    let wy = shr_round(i128::from(dx) * i128::from(TOPPLE_OMEGA_Q16), Q30_SHIFT)
+        .clamp(i128::from(-max_ang), i128::from(max_ang)) as i32;
+    let ang_vel = [wx, wy, 0];
+
+    let wr = cross64(ang_vel.map(i64::from), r);
+    let lin_vel =
+        Fixed3(wr.map(|c| {
+            shr_round(c, ANG_SHIFT).clamp(i128::from(-max_lin), i128::from(max_lin)) as i64
+        }));
+    (lin_vel, ang_vel)
+}
+
 impl Dynamics for BodyWorld {
     fn on_world_edit(&mut self, aabb: (VoxelCoord, VoxelCoord)) {
+        self.last_world_edit_aabb = Some(aabb);
         self.wake_region(aabb.0, aabb.1);
     }
 
@@ -602,13 +700,15 @@ impl Dynamics for BodyWorld {
                 .next_id
                 .checked_add(1)
                 .ok_or(EditError::OutOfRange { what: Field::Coord })?;
+            let (lin_vel, ang_vel) =
+                compute_detach_topple_vel(pos, size, self.last_world_edit_aabb, &self.settings);
             let ok = self.spawn_with_shape(
                 id,
                 body_kind,
                 prefab,
                 &shape,
                 (pos, QUAT_Q30_IDENTITY),
-                (Fixed3([0; 3]), [0; 3]),
+                (lin_vel, ang_vel),
             );
             if !ok {
                 return Err(EditError::OutOfRange {

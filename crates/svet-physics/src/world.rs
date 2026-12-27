@@ -88,6 +88,10 @@ pub struct BodyWorld {
     debris_lru: VecDeque<BodyId>,
     pub(crate) pending_settle: Vec<BodyId>,
     pub(crate) prefabs: BTreeMap<BodyId, Arc<Prefab>>,
+    /// Inclusive voxel bounds of the most recent world edit (`Dynamics::on_world_edit`), used as
+    /// the deterministic hinge fulcrum when computing lateral toppling velocity on subsequent
+    /// `Op::Detach` sub-bodies (ADR-0139).
+    pub(crate) last_world_edit_aabb: Option<(VoxelCoord, VoxelCoord)>,
     scratch: StepScratch,
 }
 
@@ -120,6 +124,7 @@ impl BodyWorld {
             debris_lru: VecDeque::new(),
             pending_settle: Vec::new(),
             prefabs: BTreeMap::new(),
+            last_world_edit_aabb: None,
             scratch: StepScratch::default(),
         }
     }

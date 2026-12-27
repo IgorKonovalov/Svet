@@ -12,9 +12,9 @@ use std::path::Path;
 use std::ptr::NonNull;
 
 use svet_net::{ClientInput, Host, Logic, LogicError, TickOutput};
-use svet_world::wire::{Reader, decode_op};
+use svet_world::wire::{Reader, decode_op, encode_op};
 use svet_world::{
-    CellCoord, EditError, Face, Fixed3, MaterialId, Op, OpResult, Region, VoxelCoord,
+    CellCoord, EditError, Face, Fixed3, MaterialId, Op, OpResult, Region, ShearFailure, VoxelCoord,
 };
 use wasmtime::StoreContextMut;
 use wasmtime::component::{Component, Linker, LinkerInstance, ResourceTable};
@@ -438,6 +438,23 @@ fn wit_region(g: Region) -> wit::Region {
     }
 }
 
+fn wit_shear_failure(f: ShearFailure) -> wit::ShearFailure {
+    let mut seam = Vec::new();
+    encode_op(&mut seam, &Op::Edit(f.seam));
+    wit::ShearFailure {
+        seam,
+        cells: f
+            .cells
+            .into_iter()
+            .map(|c| {
+                let [x, y, z] = c.0;
+                wit::Cell { x, y, z }
+            })
+            .collect(),
+        wood_prop: f.wood_prop,
+    }
+}
+
 fn wit_face(f: Face) -> wit::Face {
     match f {
         Face::NegX => wit::Face::NegX,
@@ -542,6 +559,7 @@ fn add_host(
     add_raycast_body(&mut host, rates)?;
     add_count_in_box(&mut host, rates)?;
     add_unsupported(&mut host, rates, support_max_region)?;
+    add_overstressed(&mut host, rates, support_max_region)?;
     Ok(())
 }
 
@@ -685,6 +703,37 @@ fn add_unsupported(
                 guarded(|| Ok(store.data_mut().host()?.unsupported_with_steps(&changed)))?;
             settle(&mut store, bound, rates.steps_cost(steps))?;
             Ok((regions.into_iter().map(wit_region).collect::<Vec<_>>(),))
+        },
+    )
+}
+
+/// `overstressed`: charged by argument bytes and pre-charged like `unsupported`, settled by the
+/// stress query's deterministic step count (ADR-0139).
+fn add_overstressed(
+    host: &mut HostInstance<'_>,
+    rates: WorkRates,
+    support_max_region: u32,
+) -> wasmtime::Result<()> {
+    host.func_wrap(
+        "overstressed",
+        move |mut store: StoreContextMut<'_, State>, (changed,): (Vec<wit::Cell>,)| {
+            charge(
+                &mut store,
+                rates.bytes_cost(changed.len().saturating_mul(12)),
+            )?;
+            let changed: Vec<CellCoord> = changed
+                .into_iter()
+                .map(|c| CellCoord([c.x, c.y, c.z]))
+                .collect();
+            let bound = rates.support_bound(&changed, support_max_region);
+            precharge(&mut store, "overstressed", bound)?;
+            let (failures, steps) =
+                guarded(|| Ok(store.data_mut().host()?.overstressed_with_steps(&changed)))?;
+            settle(&mut store, bound, rates.steps_cost(steps))?;
+            Ok((failures
+                .into_iter()
+                .map(wit_shear_failure)
+                .collect::<Vec<_>>(),))
         },
     )
 }

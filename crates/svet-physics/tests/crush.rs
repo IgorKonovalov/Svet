@@ -269,3 +269,76 @@ fn indestructible_bedrock_and_strong_foundation_stone_crush_zero_voxels() {
     }
     assert_eq!(writer.world().voxel_hash(), hash_before);
 }
+
+#[test]
+fn partitioned_tree_sub_bodies_share_coherent_lateral_toppling_ang_vel() {
+    use svet_world::{CellCoord, VoxelCoord};
+
+    let mats = crush_materials();
+    let mut writer = make_arena(&mats);
+    // Trunk at x=24..40, y=24..40, z=8..56, left crown at x=8..24, z=48..80, right crown at
+    // x=40..56, z=48..80.
+    writer
+        .apply(&box_op(
+            [24, 24, 8],
+            [40, 40, 56],
+            Mode::Fill(mats.roof_wood),
+        ))
+        .unwrap();
+    writer
+        .apply(&box_op(
+            [8, 24, 48],
+            [24, 40, 80],
+            Mode::Fill(mats.roof_wood),
+        ))
+        .unwrap();
+    writer
+        .apply(&box_op(
+            [40, 24, 48],
+            [56, 40, 80],
+            Mode::Fill(mats.roof_wood),
+        ))
+        .unwrap();
+
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    // Record the base felling cut at z = 4..8.
+    bw.on_world_edit((VoxelCoord([24, 24, 4]), VoxelCoord([39, 39, 7])));
+
+    let trunk_cells: Vec<CellCoord> = (3..5)
+        .flat_map(|cx| (3..5).flat_map(move |cy| (1..7).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+    let left_crown: Vec<CellCoord> = (1..3)
+        .flat_map(|cx| (3..5).flat_map(move |cy| (6..10).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+    let right_crown: Vec<CellCoord> = (5..7)
+        .flat_map(|cx| (3..5).flat_map(move |cy| (6..10).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+
+    let d_trunk = bw.detach(&mut writer, &trunk_cells, 0).unwrap();
+    let d_left = bw.detach(&mut writer, &left_crown, 0).unwrap();
+    let d_right = bw.detach(&mut writer, &right_crown, 0).unwrap();
+
+    let b_trunk = bw.get(BodyId(d_trunk.body_id)).unwrap();
+    let b_left = bw.get(BodyId(d_left.body_id)).unwrap();
+    let b_right = bw.get(BodyId(d_right.body_id)).unwrap();
+
+    // All three partitioned sub-bodies must receive identical non-zero lateral toppling `ang_vel`
+    // and coherent horizontal velocity in the same direction (higher crown faster than trunk).
+    assert_ne!(
+        b_trunk.ang_vel, [0; 3],
+        "felled trunk must topple laterally"
+    );
+    assert_eq!(b_left.ang_vel, b_trunk.ang_vel);
+    assert_eq!(b_right.ang_vel, b_trunk.ang_vel);
+    let h_dot_left = i128::from(b_left.lin_vel.0[0]) * i128::from(b_trunk.lin_vel.0[0])
+        + i128::from(b_left.lin_vel.0[1]) * i128::from(b_trunk.lin_vel.0[1]);
+    let h_dot_right = i128::from(b_right.lin_vel.0[0]) * i128::from(b_trunk.lin_vel.0[0])
+        + i128::from(b_right.lin_vel.0[1]) * i128::from(b_trunk.lin_vel.0[1]);
+    assert!(
+        h_dot_left > 0 && h_dot_right > 0,
+        "crown halves must sway in the same horizontal direction as the trunk: trunk={:?} left={:?} right={:?}",
+        b_trunk.lin_vel,
+        b_left.lin_vel,
+        b_right.lin_vel
+    );
+}

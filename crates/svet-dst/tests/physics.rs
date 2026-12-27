@@ -120,3 +120,26 @@ fn eight_seeded_carve_fracture_step_scenarios_conserve_voxels_with_zero_desync()
         );
     }
 }
+
+#[test]
+fn eight_seeded_shear_crush_cascade_runs_replay_with_zero_desync_and_sync_coarse() {
+    for seed in 1u64..=8 {
+        let run = svet_dst::world_steps::physics::run_shear_crush_cascade_seed(seed)
+            .unwrap_or_else(|e| panic!("seed {seed} failed shear/crush cascade DST: {e}"));
+        assert!(
+            run.shears >= 1,
+            "seed {seed} expected >= 1 abutment shear, got {}",
+            run.shears
+        );
+        assert!(
+            run.crushes >= 1,
+            "seed {seed} expected >= 1 lower-bridge world crush, got {}",
+            run.crushes
+        );
+        assert!(
+            run.detaches >= 2,
+            "seed {seed} expected primary + cascading secondary detach, got {}",
+            run.detaches
+        );
+    }
+}

@@ -11,8 +11,8 @@ use svet_net::test_logic::*;
 use svet_net::*;
 use svet_script_wasm::{ANSWER_REFUSED, WasmConfig, WasmLogic, decode_answer, encode_answer};
 use svet_world::{
-    Anchors, CellChange, CoarseGrid, EditError, Mode, Op, PrefabRegistry, Rot, VoxelCoord,
-    find_unsupported,
+    AIR, Anchors, CellChange, CellCoord, ChunkExtent, CoarseGrid, EditError, EditOp, MaterialId,
+    Mode, Op, PrefabRegistry, Rot, UniformSource, VoxelCoord, World, find_unsupported,
 };
 
 /// The world hash of `EchoLogic`'s run on `seeded_carves(0xEC40, 100)`, ten a tick, from
@@ -440,4 +440,361 @@ fn flythrough_component_equals_native_on_unified_body_raycast_and_carve_body() {
     assert_eq!(wasm.inputs().encode(), native.inputs().encode());
     assert_eq!(wasm_events, native_events);
     assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
+}
+
+/// Deterministic dynamics mock for `equality.rs`: carves detached cells out of `WorldWriter`,
+/// tracks one falling upper body, and smashes through the lower wooden span on tick 2, returning
+/// `BodyStepResult::{crushed, touched, aabb}` so `TickHost::apply_seq` updates `CoarseGrid` and
+/// `DigLogic` cascades secondary `Op::Detach` on the broken lower span's halves (Plan 0197).
+struct CascadeMockDynamics {
+    next_id: u32,
+    upper_body: Option<u32>,
+    fall_ticks: u32,
+    lower_crater: ([i32; 3], [i32; 3]),
+}
+
+impl svet_world::Dynamics for CascadeMockDynamics {
+    fn on_world_edit(&mut self, _aabb: (VoxelCoord, VoxelCoord)) {}
+
+    fn spawn_body(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        _prefabs: &PrefabRegistry,
+        _prefab: u64,
+        _kind: u8,
+        _pose: (svet_world::Fixed3, [i32; 4]),
+        _vel: (svet_world::Fixed3, [i32; 3]),
+    ) -> Result<svet_world::SpawnBodyResult, EditError> {
+        Ok(svet_world::SpawnBodyResult::default())
+    }
+
+    fn detach(
+        &mut self,
+        writer: &mut svet_world::WorldWriter,
+        cells: &[CellCoord],
+        _kind: u8,
+    ) -> Result<svet_world::DetachResult, EditError> {
+        use svet_world::{BRICK_EDGE, FIXED_ONE, Fixed3, Mode};
+        let mut counts = std::collections::BTreeMap::<MaterialId, u32>::new();
+        let mut touched = std::collections::BTreeSet::new();
+        let mut aabb: Option<(VoxelCoord, VoxelCoord)> = None;
+        for &c in cells {
+            let lo = c.min_voxel().0;
+            let hi = lo.map(|v| v + BRICK_EDGE);
+            let op = EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            );
+            let r = writer.apply(&op)?;
+            for (m, n) in r.changed_from {
+                *counts.entry(m).or_insert(0) += n;
+            }
+            touched.extend(r.touched);
+            if let Some((rlo, rhi)) = r.aabb {
+                aabb = Some(match aabb {
+                    None => (rlo, rhi),
+                    Some((alo, ahi)) => (
+                        VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
+                        VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
+                    ),
+                });
+            }
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        if self.upper_body.is_none() {
+            self.upper_body = Some(id);
+        }
+        Ok(svet_world::DetachResult {
+            body_id: id,
+            detached: counts.into_iter().collect(),
+            touched: touched.into_iter().collect(),
+            aabb,
+        })
+    }
+
+    fn body_step(
+        &mut self,
+        writer: &mut svet_world::WorldWriter,
+        _ticks: u16,
+    ) -> Result<svet_world::BodyStepResult, EditError> {
+        use svet_world::{FIXED_ONE, Fixed3, Mode};
+        if self.upper_body.is_none() {
+            return Ok(svet_world::BodyStepResult::default());
+        }
+        self.fall_ticks += 1;
+        if self.fall_ticks == 2 {
+            let (lo, hi) = self.lower_crater;
+            let r = writer.apply(&EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            ))?;
+            return Ok(svet_world::BodyStepResult {
+                active_bodies: 1,
+                active_islands: 1,
+                contacts_solved: 4,
+                state_hash: 0x0197_0003_0000_0002,
+                pending_settle: Vec::new(),
+                crushed: r.changed_from,
+                touched: r.touched,
+                aabb: r.aabb,
+            });
+        }
+        let active = u32::from(self.fall_ticks < 4);
+        Ok(svet_world::BodyStepResult {
+            active_bodies: active,
+            active_islands: active,
+            contacts_solved: 0,
+            state_hash: u64::from(self.fall_ticks),
+            pending_settle: Vec::new(),
+            ..Default::default()
+        })
+    }
+
+    fn settle(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        body_id: u32,
+    ) -> Result<svet_world::SettleResult, EditError> {
+        Ok(svet_world::SettleResult {
+            body_id,
+            ..Default::default()
+        })
+    }
+
+    fn carve_body(
+        &mut self,
+        _writer: &mut svet_world::WorldWriter,
+        body_id: u32,
+        _shape: svet_world::Shape,
+        _ragged_seed: u32,
+    ) -> Result<svet_world::CarveBodyResult, EditError> {
+        Ok(svet_world::CarveBodyResult {
+            body_id,
+            ..Default::default()
+        })
+    }
+}
+
+fn cascade_box_op(lo: [i32; 3], hi: [i32; 3], mode: Mode) -> EditOp {
+    use svet_world::{FIXED_ONE, Fixed3};
+    EditOp::box_(
+        Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+        Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+        mode,
+    )
+}
+
+fn drive_two_tier_cascade(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
+    use flythrough_logic::DigInput;
+    use svet_world::{FIXED_ONE, Fixed3, Material, MaterialTable};
+
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2450,
+        strength: 2600,
+        ..Material::named("castle stone")
+    });
+    let wood = table.push(Material {
+        density: 650,
+        strength: 220,
+        ..Material::named("roof wood")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [3, 1, 2]);
+    let (mut writer, _) = World::generate(extent, &UniformSource(AIR), &table).into_writer();
+    // Ground floor z = 0..8, left cliff castle x = 0..48, upper bridge x = 48..96 + right tower
+    // x = 96..120, and lower wooden span z = 24..32 on central pillar x = 104..112.
+    writer
+        .apply(&cascade_box_op([0, 0, 0], [192, 64, 8], Mode::Fill(stone)))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op([0, 16, 8], [48, 48, 88], Mode::Fill(stone)))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [48, 24, 64],
+            [96, 40, 72],
+            Mode::Fill(stone),
+        ))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [96, 16, 48],
+            [120, 48, 88],
+            Mode::Fill(stone),
+        ))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [104, 24, 8],
+            [112, 40, 24],
+            Mode::Fill(wood),
+        ))
+        .unwrap();
+    writer
+        .apply(&cascade_box_op(
+            [80, 24, 24],
+            [136, 40, 32],
+            Mode::Fill(wood),
+        ))
+        .unwrap();
+
+    let world = Arc::clone(writer.world());
+    let dyn_box = Box::new(CascadeMockDynamics {
+        next_id: 1,
+        upper_body: None,
+        fall_ticks: 0,
+        lower_crater: ([96, 24, 24], [120, 40, 32]),
+    });
+    let mut server = Server::new(writer, logic, 11).with_dynamics(dyn_box);
+    server.set_support(svet_world::SupportSettings::DEFAULT, &[]);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(world, near);
+    let mut events = Vec::new();
+
+    let dig = DigInput::Dig {
+        origin: Fixed3([108 * FIXED_ONE, 32 * FIXED_ONE, 40 * FIXED_ONE]),
+        dir: [0, 0, FIXED_ONE],
+        radius: 3 * FIXED_ONE,
+    };
+    client.send_input(dig.encode());
+    for _ in 0..4 {
+        let r = server.tick();
+        assert_eq!(r.logic_error, None, "{r:?}");
+        events.extend(client.poll());
+    }
+    assert_eq!(*server.coarse(), CoarseGrid::build(server.world()));
+    (server, events)
+}
+
+fn drive_tree_felling_hinge(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
+    use flythrough_logic::DigInput;
+    use svet_world::{FIXED_ONE, Fixed3, Material, MaterialTable};
+
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2450,
+        strength: 2600,
+        ..Material::named("castle stone")
+    });
+    let wood = table.push(Material {
+        density: 720,
+        strength: 1100,
+        ..Material::named("wood heartwood")
+    });
+    let leaf = table.push(Material {
+        density: 320,
+        strength: 200,
+        ..Material::named("oak leaf 1")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [2, 2, 4]);
+    let cx = 64i32;
+    let cy = 64i32;
+    let source = svet_world::FnSource(move |[x, y, z]: [i32; 3]| {
+        if z < 2 {
+            return stone;
+        }
+        let r2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+        if (2..210).contains(&z) && r2 <= 36 {
+            return wood;
+        }
+        if (180..220).contains(&z) && r2 <= 14 * 14 {
+            return leaf;
+        }
+        AIR
+    });
+    let (mut writer, _) = World::generate_with_threads(extent, &source, &table, 1).into_writer();
+    writer
+        .apply(&cascade_box_op(
+            [cx - 6, cy - 6, 4],
+            [cx, cy + 7, 7],
+            Mode::Carve,
+        ))
+        .unwrap();
+
+    let world = Arc::clone(writer.world());
+    let dyn_box = Box::new(CascadeMockDynamics {
+        next_id: 1,
+        upper_body: None,
+        fall_ticks: 0,
+        lower_crater: ([0; 3], [0; 3]),
+    });
+    let mut server = Server::new(writer, logic, 19).with_dynamics(dyn_box);
+    server.set_support(svet_world::SupportSettings::DEFAULT, &[]);
+    let (near, far) = mem_pair();
+    server.attach(far);
+    let mut client = Client::shared(world, near);
+    let mut events = Vec::new();
+
+    let dig = DigInput::Dig {
+        origin: Fixed3([
+            i64::from(cx - 4) * FIXED_ONE,
+            i64::from(cy) * FIXED_ONE,
+            5 * FIXED_ONE + 128,
+        ]),
+        dir: [FIXED_ONE, 0, 0],
+        radius: 3 * FIXED_ONE,
+    };
+    client.send_input(dig.encode());
+    let r = server.tick();
+    assert_eq!(r.logic_error, None, "{r:?}");
+    events.extend(client.poll());
+    (server, events)
+}
+
+/// Native `flythrough_logic::DigLogic` and `flythrough-logic.wasm` produce bit-identical ops,
+/// broadcasts, coarse grids and voxel hashes on (1) a two-tier bridge-tower shear -> crush ->
+/// secondary lower-span detach cascade, and (2) a `z = 5` tree-felling voxel hinge (Plan 0197
+/// Phase 3).
+#[test]
+fn flythrough_component_equals_native_on_two_tier_shear_crush_cascade_and_tree_felling() {
+    use flythrough_logic::DigLogic;
+
+    let wasm_logic = WasmLogic::load(&guest("flythrough-logic"), &WasmConfig::default())
+        .expect("flythrough-logic component loads");
+    let (native, native_events) = drive_two_tier_cascade(Box::<DigLogic>::default());
+    let (wasm, wasm_events) = drive_two_tier_cascade(Box::new(wasm_logic));
+
+    let detach_count = wasm
+        .ops()
+        .entries()
+        .iter()
+        .filter(|e| matches!(e.op(), Some(Op::Detach { .. })))
+        .count();
+    let step_count = wasm
+        .ops()
+        .entries()
+        .iter()
+        .filter(|e| matches!(e.op(), Some(Op::BodyStep { .. })))
+        .count();
+    assert!(
+        detach_count >= 3,
+        "expected upper tower detach + secondary lower-span broken halves detach, got {detach_count}"
+    );
+    assert!(step_count >= 2, "expected BodyStep ticks, got {step_count}");
+    assert_eq!(wasm.ops().encode(), native.ops().encode());
+    assert_eq!(wasm.inputs().encode(), native.inputs().encode());
+    assert_eq!(wasm_events, native_events);
+    assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
+
+    let wasm_logic = WasmLogic::load(&guest("flythrough-logic"), &WasmConfig::default())
+        .expect("flythrough-logic component loads");
+    let (native_t, native_t_events) = drive_tree_felling_hinge(Box::<DigLogic>::default());
+    let (wasm_t, wasm_t_events) = drive_tree_felling_hinge(Box::new(wasm_logic));
+
+    assert!(
+        wasm_t
+            .ops()
+            .entries()
+            .iter()
+            .any(|e| matches!(e.op(), Some(Op::Detach { kind: 0, .. }))),
+        "felled tree hinge must emit wood Prop (kind = 0) Op::Detach"
+    );
+    assert_eq!(wasm_t.ops().encode(), native_t.ops().encode());
+    assert_eq!(wasm_t.inputs().encode(), native_t.inputs().encode());
+    assert_eq!(wasm_t_events, native_t_events);
+    assert_eq!(wasm_t.world().voxel_hash(), native_t.world().voxel_hash());
 }

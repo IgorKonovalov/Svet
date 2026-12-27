@@ -4,7 +4,9 @@
 //! and a logic compiled as a component receives the host as imports. Inputs and the
 //! broadcast are opaque bytes the logic defines.
 
-use svet_world::{CellCoord, EditError, Fixed3, Hit, MaterialId, Op, OpResult, Region, VoxelCoord};
+use svet_world::{
+    CellCoord, EditError, Fixed3, Hit, MaterialId, Op, OpResult, Region, ShearFailure, VoxelCoord,
+};
 
 /// One client input, as the server hands it to the logic.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -145,6 +147,18 @@ pub trait Host {
     /// a logic for its calls' work reads the count here. The default reports 0.
     fn unsupported_with_steps(&self, changed: &[CellCoord]) -> (Vec<Region>, u64) {
         (self.unsupported(changed), 0)
+    }
+    /// Overloaded cantilever abutments and partial-brick voxel hinges triggered by editing
+    /// `changed` (`svet_world::find_overstressed` over the server's coarse grid; ADR-0139).
+    /// Returns empty when no support view is attached.
+    fn overstressed(&self, _changed: &[CellCoord]) -> Vec<ShearFailure> {
+        Vec::new()
+    }
+    /// [`Host::overstressed`] plus the deterministic cell-step work count
+    /// (`svet_world::find_overstressed_with_stats`) for Wasm fuel accounting. The default
+    /// reports 0.
+    fn overstressed_with_steps(&self, changed: &[CellCoord]) -> (Vec<ShearFailure>, u64) {
+        (self.overstressed(changed), 0)
     }
 }
 

@@ -7,9 +7,10 @@
 //! ```
 
 use svet_net::{ClientInput, Host, Logic};
-use svet_world::wire::encode_op;
+use svet_world::wire::{Reader, decode_op, encode_op};
 use svet_world::{
-    CellCoord, EditError, Face, Fixed3, Hit, MaterialId, Op, OpResult, Region, VoxelCoord,
+    CellCoord, EditError, Face, Fixed3, Hit, MaterialId, Op, OpResult, Region, ShearFailure,
+    VoxelCoord,
 };
 
 /// The generated bindings of the `logic` world.
@@ -118,6 +119,37 @@ impl Host for ImportHost {
                     .collect(),
                 counts: g.counts,
                 aabb: (voxel(g.lo), voxel(g.hi)),
+            })
+            .collect()
+    }
+
+    fn overstressed(&self, changed: &[CellCoord]) -> Vec<ShearFailure> {
+        let changed: Vec<wit::Cell> = changed
+            .iter()
+            .map(|c| {
+                let [x, y, z] = c.0;
+                wit::Cell { x, y, z }
+            })
+            .collect();
+        wit::overstressed(&changed)
+            .into_iter()
+            .filter_map(|f| {
+                let mut r = Reader::new(&f.seam);
+                let Ok(Op::Edit(seam)) = decode_op(&mut r) else {
+                    return None;
+                };
+                if !r.is_empty() {
+                    return None;
+                }
+                Some(ShearFailure {
+                    seam,
+                    cells: f
+                        .cells
+                        .into_iter()
+                        .map(|c| CellCoord([c.x, c.y, c.z]))
+                        .collect(),
+                    wood_prop: f.wood_prop,
+                })
             })
             .collect()
     }
