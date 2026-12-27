@@ -134,3 +134,20 @@ exclusive perf lock, `13f92267` / `16a6316c`, 2026-12-25; [`docs/plans/logs/0191
 - **`O(active)` `BodyWorld::step` (`cargo bench -p svet-physics --bench step --
   step_2_awake_300_sleeping`):** median dropped from `40.55 µs` (`[40.15, 41.05] µs`) to
   **`9.13 µs`** (`[8.61, 9.51] µs`, **`4.44x` faster**, Criterion `-80.8%`).
+
+## Fixed-point sub-octant buoyancy and hydrostatic sleep ([Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
+
+`cargo bench -p svet-physics --bench step` on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped `3589–3681 MHz`, CPU `93 C`, exclusive perf lock, 1-min load `14.67 -> 7.80` loaded:
+indicative, commit `13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
+
+- `step_64_active_buoyant` (`8 x 8 = 64` active colliding tilted `8^3` `600 kg/m^3` wooden crates
+  straddling `z = 32` waterplane with sub-octant Archimedes buoyancy, anisotropic Morison drag,
+  and peer contact manifolds): median **`1.1164 ms`** (`[1.1132, 1.1196] ms`, **met** `<= 1.75 ms`
+  bar with `36.2 %` headroom).
+- `step_128_sleeping_floating` (`128` hydrostatically sleeping floating `8^3` wooden crates on
+  `z = 32` water, `0` active islands, plunge-gated `WavePacketRing`): median **`2.8767 ns`**
+  (`[2.8610, 2.8956] ns`, **met** `< 25 µs` bar).
+- Dry reference controls on the same run: `step_64_active_colliding` **`1.3361 ms`** (`[1.3274, 1.3465] ms`),
+  `step_128_sleeping` **`2.8805 ns`** (`[2.8645, 2.8995] ns`), `step_2_awake_300_sleeping` **`7.2096 µs`**
+  (`[7.0130, 7.4041] µs`).
