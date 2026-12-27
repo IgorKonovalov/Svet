@@ -8,7 +8,9 @@
 //! (`Rgba16Float`, `8 B/px`) = `32 B/px` total at the internal resolution.
 
 use std::f32::consts::TAU;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
+
+use super::water_wave::{WaterWavePlan, WaterWaveState, WaveImpulse};
 
 /// One directional metric Gerstner wave (ADR-0029).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,19 +143,30 @@ pub(crate) struct LiquidWaveGpu {
     pub(crate) q_k_w_pad: [f32; 4],
 }
 
-/// GPU uniform block for [`LiquidParams`] (`hit.wgsl`'s `LiquidUniform`, ADR-0029).
+/// GPU uniform block for [`LiquidParams`] (`hit.wgsl`'s `LiquidUniform`, ADR-0029, ADR-0135).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct LiquidUniform {
     pub(crate) time_s: f32,
     pub(crate) gravity_m_s2: f32,
     pub(crate) wave_count: u32,
-    pub(crate) _pad: u32,
+    pub(crate) wave_active: u32,
     pub(crate) waves: [LiquidWaveGpu; 8],
+    pub(crate) wave_origin_x: i32,
+    pub(crate) wave_origin_y: i32,
+    pub(crate) _wave_pad: [i32; 2],
 }
 
 impl LiquidUniform {
     pub(crate) fn from_params(params: &LiquidParams) -> Self {
+        Self::from_params_with_wave(params, false, [0, 0])
+    }
+
+    pub(crate) fn from_params_with_wave(
+        params: &LiquidParams,
+        wave_active: bool,
+        wave_origin_xy: [i32; 2],
+    ) -> Self {
         let g = if params.gravity_m_s2.is_finite() {
             params.gravity_m_s2.max(0.0)
         } else {
@@ -201,8 +214,11 @@ impl LiquidUniform {
             time_s,
             gravity_m_s2: g,
             wave_count: count,
-            _pad: 0,
+            wave_active: u32::from(wave_active),
             waves,
+            wave_origin_x: wave_origin_xy[0],
+            wave_origin_y: wave_origin_xy[1],
+            _wave_pad: [0, 0],
         }
     }
 }
@@ -261,15 +277,18 @@ impl LiquidTargets {
     }
 }
 
-/// The frame's lazy liquid resources, wave uniform and dry-world placeholders.
+/// The frame's lazy liquid resources, shallow-water wave heightfield, wave uniform and dry-world
+/// placeholders.
 pub(super) struct LiquidState {
     targets: OnceLock<LiquidTargets>,
+    pub(super) waves: WaterWaveState,
     placeholder_rec: wgpu::Buffer,
     placeholder_f16: wgpu::Texture,
     placeholder_tints: wgpu::Texture,
     placeholder_level_mats: wgpu::Texture,
     uniform: wgpu::Buffer,
     params: LiquidParams,
+    last_wave_meta: Mutex<(bool, [i32; 2])>,
 }
 
 impl LiquidState {
@@ -348,12 +367,14 @@ impl LiquidState {
         );
         Self {
             targets: OnceLock::new(),
+            waves: WaterWaveState::new(device),
             placeholder_rec,
             placeholder_f16,
             placeholder_tints,
             placeholder_level_mats,
             uniform,
             params,
+            last_wave_meta: Mutex::new((false, [0, 0])),
         }
     }
 
@@ -363,8 +384,37 @@ impl LiquidState {
             return;
         }
         self.params = *params;
-        let u = LiquidUniform::from_params(params);
+        let &mut (active, origin) = self
+            .last_wave_meta
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let u = LiquidUniform::from_params_with_wave(params, active, origin);
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+    }
+
+    /// Queues surface wave impulses for the next encoded frame.
+    pub(super) fn push_wave_impulses(&mut self, impulses: &[WaveImpulse]) {
+        self.waves.push_impulses(impulses);
+    }
+
+    /// Syncs the shallow-water grid active flag and toroidal origin into `LiquidUniform` when
+    /// changed.
+    pub(super) fn sync_wave_uniform(&self, queue: &wgpu::Queue, plan: Option<&WaterWavePlan>) {
+        let next = plan.map_or((false, [0, 0]), |p| (true, p.origin_tex));
+        let mut meta = self
+            .last_wave_meta
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *meta == next {
+            return;
+        }
+        *meta = next;
+        let u = LiquidUniform::from_params_with_wave(&self.params, next.0, next.1);
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+    }
+
+    pub(super) fn params(&self) -> &LiquidParams {
+        &self.params
     }
 
     /// The `LiquidUniform` buffer bound to `hit.wgsl` group 1 binding 4.
@@ -388,7 +438,8 @@ impl LiquidState {
             .get_or_init(|| LiquidTargets::new(device, size[0], size[1]))
     }
 
-    /// Drops any allocated targets on resize; dry frames stay at `0 B`.
+    /// Drops screen-sized liquid targets on resize (the `512 x 512` world-space shallow-water
+    /// wave heightfield is resolution-independent and persists across window resizes).
     pub(super) fn clear_targets(&mut self) {
         self.targets = OnceLock::new();
     }
@@ -425,9 +476,21 @@ impl LiquidState {
         }
     }
 
-    /// Bytes occupied by the liquid targets: `0` on dry worlds, `32 B/px` once allocated.
+    /// The `(water_wave_tex, water_bathy_tex)` textures bound to `hit.wgsl` bindings 10 and 11.
+    pub(super) fn hit_wave_inputs<'a>(
+        &'a self,
+        plan: Option<&'a WaterWavePlan>,
+    ) -> [&'a wgpu::Texture; 2] {
+        match plan {
+            Some(p) => [&p.targets.ping_pong[p.active_tex_idx], &p.targets.bathy],
+            None => [self.waves.placeholder(), self.waves.placeholder()],
+        }
+    }
+
+    /// Bytes occupied by the liquid targets and shallow-water heightfield: `0` on dry worlds,
+    /// `32 B/px + 6.00 MiB` once allocated.
     pub(super) fn bytes(&self) -> u64 {
-        self.targets.get().map_or(0, LiquidTargets::bytes)
+        self.targets.get().map_or(0, LiquidTargets::bytes) + self.waves.bytes()
     }
 }
 

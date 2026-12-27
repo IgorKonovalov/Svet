@@ -369,15 +369,11 @@ impl Run {
         let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
         let hit = self.cast_world(eye, fwd, reach);
         let (pos, _) = crate::lights::aim_surface_at(eye, fwd, hit, 5.0, 25.0);
-        let half = if prop_idx.is_multiple_of(crate::entities::bodies::PROP_COUNT) {
-            4
-        } else {
-            5
-        };
-        let corner = pos.map(|v| v.round() as i32 - half);
         let table = self.world.materials();
-        let prefabs = crate::entities::bodies::prop_prefabs(&table);
+        let prefabs = crate::entities::bodies::prop_preview_prefabs(&table);
         let prefab = prefabs[prop_idx % prefabs.len()].1.clone();
+        let half = prefab.size().map(|s| (s / 2) as i32);
+        let corner = [0, 1, 2].map(|k| pos[k].round() as i32 - half[k]);
         if let Some(model) = crate::entities::bodies::model_from_prefab(&prefab, [0; 3]) {
             self.modes.walkers.show_overlay(
                 crate::entities::OverlayKey::Prop(prop_idx % prefabs.len()),
@@ -907,12 +903,14 @@ impl Run {
                     body_candidates.push((b.prefab_id, pos, 5.5));
                 }
             }
-            for (prefab_id, center, half) in body_candidates {
-                if let Some(prop_idx) = net.prop_prefabs.iter().position(|&(_, id)| id == prefab_id)
-                    && let Some(t) = ray_aabb_hit(eye, fwd, center, half, best_t)
-                {
-                    best_t = t;
-                    picked = Some(belt::Item::Prop(prop_idx));
+            if let Some(prop_prefabs) = net.prop_prefabs {
+                for (prefab_id, center, half) in body_candidates {
+                    if let Some(prop_idx) = prop_prefabs.iter().position(|&(_, id)| id == prefab_id)
+                        && let Some(t) = ray_aabb_hit(eye, fwd, center, half, best_t)
+                    {
+                        best_t = t;
+                        picked = Some(belt::Item::Prop(prop_idx));
+                    }
                 }
             }
         }

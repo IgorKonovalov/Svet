@@ -65,6 +65,81 @@ impl Run {
         if let Some(c) = self.coarse.as_mut() {
             c.last = Some((notes.coarse_changes.len(), ms_since(t) * 1e3));
         }
+        self.record_edit_wave_impulse(r);
+    }
+
+    /// Emits a shallow-water [`svet_render::WaveImpulse`] when a `Mode::Fill` displaces `LIQUID`
+    /// voxels or a shoreline `Mode::Carve` floods/disturbs an adjacent water surface
+    /// (ADR-0135, Plan 0184 Phase 3).
+    fn record_edit_wave_impulse(&mut self, r: &EditResult) {
+        let Some((lo, hi)) = r.aabb else {
+            return;
+        };
+        let mats = self.world.materials();
+        if !mats.has_liquid() {
+            return;
+        }
+        let displaced_liq: u32 = r
+            .changed_from
+            .iter()
+            .filter(|&&(m, _)| mats.is_liquid(m))
+            .map(|&(_, n)| n)
+            .sum();
+        let mid = [0, 1, 2].map(|k| (lo.0[k] + hi.0[k]) / 2);
+        let xs = [lo.0[0] - 1, mid[0], hi.0[0] + 1];
+        let ys = [lo.0[1] - 1, mid[1], hi.0[1] + 1];
+        let z_lo = lo.0[2].saturating_sub(1);
+        let z_hi = hi.0[2].saturating_add(2);
+        let mut best_surf_z: Option<i32> = None;
+        let mut liq_samples = 0u32;
+        for y in ys {
+            for x in xs {
+                for z in (z_lo..=z_hi).rev() {
+                    let Some(m) = self.world.material_at(svet_world::VoxelCoord([x, y, z])) else {
+                        continue;
+                    };
+                    if mats.is_liquid(m) {
+                        liq_samples += 1;
+                        let above = self
+                            .world
+                            .material_at(svet_world::VoxelCoord([x, y, z + 1]))
+                            .unwrap_or(svet_world::AIR);
+                        if !mats.is_liquid(above) {
+                            let top = z + 1;
+                            best_surf_z = Some(best_surf_z.map_or(top, |cur| cur.max(top)));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if displaced_liq == 0 && liq_samples == 0 {
+            return;
+        }
+        let vs = self.world.voxel_size();
+        let z_surf_vox = best_surf_z.unwrap_or(hi.0[2] + 1);
+        let cx_m = 0.5 * (lo.0[0] as f32 + hi.0[0] as f32 + 1.0) * vs;
+        let cy_m = 0.5 * (lo.0[1] as f32 + hi.0[1] as f32 + 1.0) * vs;
+        let span_x = (hi.0[0] - lo.0[0] + 1).max(1) as f32;
+        let span_y = (hi.0[1] - lo.0[1] + 1).max(1) as f32;
+        let radius_m = (0.35 * span_x.hypot(span_y) * vs).clamp(0.25, 2.5);
+        let changed_total: u32 = r.changed_from.iter().map(|&(_, n)| n).sum();
+        let vol_m3 = if displaced_liq > 0 {
+            (displaced_liq as f32 * vs * vs * vs * 2.2).clamp(0.06, 0.75)
+        } else {
+            -((changed_total.max(8) as f32) * vs * vs * vs * 0.85).clamp(0.06, 0.55)
+        };
+        self.modes
+            .walkers
+            .bodies
+            .push_wave_impulse(svet_render::WaveImpulse {
+                pos_xy_m: [cx_m, cy_m],
+                z_surf_m: z_surf_vox as f32 * vs,
+                radius_m,
+                dv_dt_m3_s: vol_m3 * (TICK_HZ as f32),
+                vel_xy_m_s: [0.0, 0.0],
+                _pad: 0.0,
+            });
     }
 
     pub(crate) fn coarse_line(&self) -> String {
@@ -126,43 +201,83 @@ impl Run {
         });
     }
 
-    /// `P`: drop an interactive rigid-body prop (`crate` / `boulder`) in front of the camera
-    /// (ADR-0127). Crates drop gently for stacking; boulders receive a slight forward roll.
+    /// `P`: drop an interactive rigid-body prop (`wooden crate` `600 kg/m^3`, `wooden plank`
+    /// `550 kg/m^3`, or `stone boulder` `2600 kg/m^3`) in front of the camera (ADR-0127, ADR-0135).
+    /// Planks spawn tilted at `~40 deg` with gentle horizontal drift to showcase metacentric
+    /// self-righting and bow wakes; boulders toss forward and sink under Morison drag.
     pub(crate) fn drop_prop(&mut self) {
-        let count = self.net.as_ref().map_or(0, |n| n.prop_prefabs.len());
-        if count == 0 {
+        if self.net.is_none() {
             return;
         }
-        let idx = self.modes.walkers.bodies.next_prop % count;
+        let idx = self.modes.walkers.bodies.next_prop % crate::entities::bodies::PROP_COUNT;
         self.modes.walkers.bodies.next_prop = self.modes.walkers.bodies.next_prop.wrapping_add(1);
         self.drop_prop_kind(idx);
     }
 
-    /// Drops built-in rigid-body prop `prop_idx` (`0 = crate`, `1 = boulder`) in front of the
-    /// camera (used by both `KeyP` and `BeltItem::Prop` placement, Plan 0198 Phase 1).
+    /// Drops built-in rigid-body prop `prop_idx` (`0 = crate`, `1 = plank`, `2 = boulder`) in
+    /// front of the camera (used by both `KeyP` and `BeltItem::Prop` placement, Plan 0184 &
+    /// Plan 0198 Phase 1).
     pub(crate) fn drop_prop_kind(&mut self, prop_idx: usize) {
-        let Some(net) = &self.net else { return };
-        if net.prop_prefabs.is_empty() {
-            return;
+        let props = {
+            let Some(net) = self.net.as_mut() else {
+                return;
+            };
+            match net.ensure_props() {
+                Ok(res) => res,
+                Err(e) => return self.say(e),
+            }
+        };
+        let (spec, prefab) = props[prop_idx % props.len()];
+        let (mut origin, dir) = self.camera_ray();
+        // When dropping from air toward a water surface within the 3.0 m drop reach, lift `origin`
+        // so the prop always spawns ~1.0 m above the water surface and produces an aerial splash.
+        if dir[2] < 0 && self.world.materials().has_liquid() {
+            let mats = self.world.materials();
+            let cam_v = crate::edits::voxel_of(self.fly.camera.position);
+            let cam_in_liq = self
+                .world
+                .material_at(cam_v)
+                .is_some_and(|m| mats.is_liquid(m));
+            if !cam_in_liq
+                && let Ok(runs) =
+                    self.world
+                        .trace_materials(origin, dir, crate::logic::PROP_DROP_DEFAULT)
+                && let Some(first_liq) = runs.into_iter().find(|run| mats.is_liquid(run.material))
+            {
+                let below = ((crate::logic::PROP_DROP_DEFAULT - first_liq.t0).max(0) * (-dir[2]))
+                    / FIXED_ONE;
+                origin.0[2] = origin.0[2].saturating_add(below + 10 * FIXED_ONE);
+            }
         }
-        let idx = prop_idx % net.prop_prefabs.len();
-        let (name, prefab) = net.prop_prefabs[idx];
-        let (origin, dir) = self.camera_ray();
-        let (lin_vel, ang_vel) = if name == "boulder" {
-            // Gentle forward toss (0.5 voxel/tick) + slight tumble spin for rolling down slopes.
-            (Fixed3(dir.map(|c| c / 2)), [900, 600, 0])
-        } else {
-            (Fixed3([0; 3]), [0; 3])
+        let (rot_q30, lin_vel, ang_vel) = match spec.slug {
+            "plank" => (
+                svet_physics::quat_q30_from_axis_angle([1, 0, 0], 46_000),
+                Fixed3([dir[0] / 3, dir[1] / 3, 0]),
+                [1200, 350, 0],
+            ),
+            "boulder" => (
+                svet_physics::QUAT_Q30_IDENTITY,
+                Fixed3(dir.map(|c| c / 2)),
+                [900, 600, 0],
+            ),
+            _ => (
+                svet_physics::QUAT_Q30_IDENTITY,
+                Fixed3([dir[0] / 3, dir[1] / 3, 0]),
+                [300, 150, 0],
+            ),
         };
         let next_total = self.modes.walkers.bodies.total + 1;
         self.send(DigInput::DropProp {
             origin,
             dir,
             prefab,
+            rot_q30,
             lin_vel,
             ang_vel,
         });
-        self.say(format!("dropped {name} ({next_total} bodies)"));
+        let words = format!("dropped {} ({next_total} bodies)", spec.hud_label);
+        self.modes.show_lights(words.clone(), ms_since(self.start));
+        self.say(words);
     }
 
     /// Right click: a fill where the camera ray hits.

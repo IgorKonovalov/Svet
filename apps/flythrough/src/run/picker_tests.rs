@@ -175,10 +175,10 @@ fn the_wheel_and_the_digits_enter_the_mode() {
     assert_eq!(run.modes.walkers.belt.selected, 0);
     assert!(run.modes.walkers.preview.is_some());
 
-    // Slot 8 is empty in `picker_run` (3 entities + 2 lights + 2 props = 7 default items).
-    frame_keys(&mut run, &pressed(KeyCode::Digit8));
+    // Slot 9 is empty in `picker_run` (3 entities + 2 lights + 3 props = 8 default items).
+    frame_keys(&mut run, &pressed(KeyCode::Digit9));
     let w = &run.modes.walkers;
-    assert_eq!((w.belt.selected, w.belt.item()), (7, None));
+    assert_eq!((w.belt.selected, w.belt.item()), (8, None));
     assert!(w.preview.is_none() && w.set.is_empty());
     let (mut text, mut colors) = (String::new(), Vec::new());
     let now = w.belt.changed_at.expect("a change");
@@ -193,7 +193,7 @@ fn the_wheel_and_the_digits_enter_the_mode() {
     );
     let name_row = text.lines().nth(45 - BELT_ROWS).expect("the name row");
     assert!(
-        name_row.contains("CANNOT PLACE: slot 8 empty"),
+        name_row.contains("CANNOT PLACE: slot 9 empty"),
         "{name_row:?}"
     );
 

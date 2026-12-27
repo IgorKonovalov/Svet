@@ -151,7 +151,7 @@ Informs [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars
 
 ## 4. Water caustics, zero-readback wave buoyancy, lake budgets and granular soil
 
-Informs [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)
+Informs [Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)
 ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)),
 `Water 2` ([`../backlog/look-and-light.md`](../backlog/look-and-light.md)), offline/region drainage
 ([`../backlog/world-and-streaming.md`](../backlog/world-and-streaming.md)) and chunk-scale cellular

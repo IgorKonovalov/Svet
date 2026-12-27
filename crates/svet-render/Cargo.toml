@@ -37,4 +37,6 @@ svet-render = { workspace = true, features = ["test-support"] }
 svet-world = { workspace = true, features = ["test-support"] }
 # The seeded schedule the mirror oracle drives; it links no GPU API.
 svet-dst.workspace = true
+# Rigid-body splash -> shallow-water Fresnel wave integration test in `gpu_water_waves`.
+svet-physics.workspace = true
 criterion.workspace = true

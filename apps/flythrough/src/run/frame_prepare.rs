@@ -252,18 +252,34 @@ impl Run {
                 .gfx
                 .as_ref()
                 .is_some_and(|g| g.mirror.pending_chunks() == 0);
-            let bw = net
+            let mut bw = net
                 .bodies
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
+            let vs = self.world.voxel_size();
+            for imp in bw.drain_water_impulses() {
+                let wave = crate::entities::bodies::water_impulse_to_wave(
+                    &imp,
+                    vs,
+                    crate::fly::TICK_HZ,
+                    step,
+                );
+                self.modes.walkers.bodies.push_wave_impulse(wave);
+            }
         }
         // Streamed `GpuWorld::sync` slices the change feed (`pull_changes`), so while
         // `unread_changes > 0` a stamped chunk may not have entered `mirror` pending yet.
         let unread = self.hud.sync.0.unread_changes > 0;
         let Some(gfx) = self.gfx.as_mut() else {
+            self.modes.walkers.bodies.wave_impulses.clear();
             return;
         };
+        if !self.modes.walkers.bodies.wave_impulses.is_empty() {
+            gfx.frame
+                .push_wave_impulses(&self.modes.walkers.bodies.wave_impulses);
+            self.modes.walkers.bodies.wave_impulses.clear();
+        }
         self.modes
             .walkers
             .retire_synced_stamps(|c| unread || gfx.mirror.is_pending(c));

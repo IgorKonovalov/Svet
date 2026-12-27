@@ -11,6 +11,7 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
         views: &[View],
+        boxes: &[[[i32; 3]; 2]],
     ) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
@@ -19,10 +20,25 @@ impl Frame {
         let rec = &t.hit_info[c];
         let liquid_active = world.liquid_visible_in(views);
         let liquid_targets = liquid_active.then(|| self.liquid.ensure(device, [t.width, t.height]));
+        let water_wave = self.liquid.waves.prepare(
+            device,
+            &self.queue,
+            &self.binds,
+            self.pipes.layout(P_WATER_BATHY),
+            self.pipes.layout(P_WATER_WAVE),
+            world,
+            views[0].origin,
+            boxes,
+            self.dt,
+            self.liquid.params(),
+        );
+        self.liquid
+            .sync_wave_uniform(&self.queue, water_wave.as_ref());
+        let hit_waves = self.liquid.hit_wave_inputs(water_wave.as_ref());
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
@@ -34,6 +50,8 @@ impl Frame {
                 Res::Tex(self.far.hit_inputs()[0]),
                 Res::Tex(self.far.hit_inputs()[1]),
                 Res::Buf(&self.sky.irradiance),
+                Res::Tex(hit_waves[0]),
+                Res::Tex(hit_waves[1]),
             ],
         );
         // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.
@@ -138,6 +156,7 @@ impl Frame {
             atrous_binds,
             liquid_active,
             liquid_bind,
+            water_wave,
             out,
         }
     }

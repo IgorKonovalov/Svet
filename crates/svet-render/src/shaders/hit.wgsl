@@ -30,6 +30,10 @@
 //                                      only: a translucent entry face's brick record
 //   9  storage  glass_sky_e            `E_sky` per direction (ADR-0121), read only: live sky
 //                                      irradiance reflected off exterior translucent panes
+//  10  texture_2d<f32> water_wave_tex  toroidal `512 x 512` `Rg32Float` `(eta_m, v_z_m_s)`
+//                                      shallow-water heightfield (ADR-0135)
+//  11  texture_2d<f32> water_bathy_tex toroidal `512 x 512` `Rg32Float` `(z_surf_m, depth_H_m)`
+//                                      bathymetry cache (ADR-0135)
 
 @group(1) @binding(0) var hit_pos_out: texture_storage_2d<rgba32float, write>;
 
@@ -48,8 +52,12 @@ struct LiquidUniform {
     time_s: f32,
     gravity_m_s2: f32,
     wave_count: u32,
-    _pad: u32,
+    wave_active: u32,
     waves: array<LiquidWave, 8>,
+    wave_origin_x: i32,
+    wave_origin_y: i32,
+    _wave_pad0: i32,
+    _wave_pad1: i32,
 };
 
 @group(1) @binding(4) var<uniform> liquid_params: LiquidUniform;
@@ -59,6 +67,10 @@ struct LiquidUniform {
 @group(1) @binding(6) var<storage, read> glass_store: array<u32>;
 
 @group(1) @binding(9) var<storage, read> glass_sky_e: array<vec4<f32>, 6>;
+
+@group(1) @binding(10) var water_wave_tex: texture_2d<f32>;
+
+@group(1) @binding(11) var water_bathy_tex: texture_2d<f32>;
 
 // What direction `face` of the record at `rec` of the fading block at `block` fades from
 // (store_read.wgsl's `store_link_rgb` over this binding): the same word of the block it
@@ -364,11 +376,90 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool, check_li
     return out;
 }
 
-// Analytic normal of up to eight footprint-faded metric Gerstner waves on a `+z` liquid
-// surface at world voxel point `p_s`, ray distance `t_s` voxels, view ray `d` and material `m`
-// (ADR-0029). Each wave fades smoothly to zero under 2..4 pixel footprints (`smoothstep(2f, 4f,
-// wavelength_m)`), returning exact `(0, 0, 1)` when `wave_scale == 0` or past 4-px footprints.
+// Analytic normal of up to eight footprint-faded metric Gerstner waves plus the toroidal 2D
+// shallow-water heightfield `nabla eta` (ADR-0029, ADR-0135) on a `+z` liquid surface at world
+// voxel point `p_s`, ray distance `t_s` voxels, view ray `d` and material `m`.
 const FAR_WATER_DEPTH_M: f32 = 6.0;
+const HIT_WW_TEXEL_M: f32 = 0.15;
+const HIT_WW_INV_2DX: f32 = 1.0 / 0.30;
+const HIT_WW_NORMAL_GAIN: f32 = 1.55;
+const HIT_WW_MAX_SLOPE: f32 = 0.46;
+
+fn hit_ww_eta_at(g: vec2<i32>, origin: vec2<i32>, z_ref: f32, eta_fallback: f32) -> f32 {
+    let rel = g - origin;
+    let res_i = i32(WATER_WAVE_RES);
+    if (rel.x <= 0 || rel.x >= res_i - 1 || rel.y <= 0 || rel.y >= res_i - 1) {
+        return 0.0;
+    }
+    let uv = g & vec2<i32>(res_i - 1);
+    let b = textureLoad(water_bathy_tex, uv, 0);
+    if (b.y <= 0.0 || abs(b.x - z_ref) >= 0.35) {
+        return eta_fallback;
+    }
+    return textureLoad(water_wave_tex, uv, 0).x;
+}
+
+fn hit_ww_grad_corner(c: vec2<i32>, origin: vec2<i32>, z_ref: f32) -> vec2<f32> {
+    let mask = vec2<i32>(i32(WATER_WAVE_RES) - 1);
+    let uv_c = c & mask;
+    let b_c = textureLoad(water_bathy_tex, uv_c, 0);
+    let eta_c = select(
+        0.0,
+        textureLoad(water_wave_tex, uv_c, 0).x,
+        b_c.y > 0.0 && abs(b_c.x - z_ref) < 0.35,
+    );
+    let ex_p = hit_ww_eta_at(c + vec2<i32>(1, 0), origin, z_ref, eta_c);
+    let ex_m = hit_ww_eta_at(c - vec2<i32>(1, 0), origin, z_ref, eta_c);
+    let ey_p = hit_ww_eta_at(c + vec2<i32>(0, 1), origin, z_ref, eta_c);
+    let ey_m = hit_ww_eta_at(c - vec2<i32>(0, 1), origin, z_ref, eta_c);
+    return vec2<f32>(ex_p - ex_m, ey_p - ey_m) * HIT_WW_INV_2DX;
+}
+
+fn hit_ww_sample_grad(p_s: vec3<f32>, fade_lo: f32, fade_hi: f32) -> vec2<f32> {
+    if (liquid_params.wave_active == 0u) {
+        return vec2<f32>(0.0);
+    }
+    let foot_fade = smoothstep(fade_lo, fade_hi, 10.0 * HIT_WW_TEXEL_M);
+    if (foot_fade <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let p_m = p_s * params.voxel_size;
+    let origin = vec2<i32>(liquid_params.wave_origin_x, liquid_params.wave_origin_y);
+    let res_f = f32(WATER_WAVE_RES);
+    let half_span_m = 0.5 * res_f * HIT_WW_TEXEL_M;
+    let center_m = (vec2<f32>(origin) + 0.5 * res_f) * HIT_WW_TEXEL_M;
+    let rel_m = abs(p_m.xy - center_m);
+    let max_rel_m = max(rel_m.x, rel_m.y);
+    if (max_rel_m >= half_span_m - 2.0 * HIT_WW_TEXEL_M) {
+        return vec2<f32>(0.0);
+    }
+    let edge_fade =
+        1.0 - smoothstep(half_span_m - 4.0, half_span_m - 2.0 * HIT_WW_TEXEL_M, max_rel_m);
+    let res_i = i32(WATER_WAVE_RES);
+    let near_g = vec2<i32>(floor(p_m.xy / HIT_WW_TEXEL_M));
+    let near_rel = near_g - origin;
+    if (near_rel.x < 2 || near_rel.x >= res_i - 2 || near_rel.y < 2 || near_rel.y >= res_i - 2) {
+        return vec2<f32>(0.0);
+    }
+    let near_b = textureLoad(water_bathy_tex, near_g & vec2<i32>(res_i - 1), 0);
+    if (near_b.y <= 0.0 || abs(p_m.z - near_b.x) >= 0.35) {
+        return vec2<f32>(0.0);
+    }
+    let g = p_m.xy / HIT_WW_TEXEL_M - vec2<f32>(0.5);
+    let c0 = vec2<i32>(floor(g));
+    let f = clamp(g - vec2<f32>(c0), vec2<f32>(0.0), vec2<f32>(1.0));
+    let g00 = hit_ww_grad_corner(c0, origin, near_b.x);
+    let g10 = hit_ww_grad_corner(c0 + vec2<i32>(1, 0), origin, near_b.x);
+    let g01 = hit_ww_grad_corner(c0 + vec2<i32>(0, 1), origin, near_b.x);
+    let g11 = hit_ww_grad_corner(c0 + vec2<i32>(1, 1), origin, near_b.x);
+    let grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y)
+        * (HIT_WW_NORMAL_GAIN * foot_fade * edge_fade);
+    // Smooth Stokes slope saturation keeps bold splash crests below ~25 deg so reflected rays
+    // stay well-behaved and never produce dark downward-facing cliff bands.
+    let g2 = dot(grad, grad);
+    let m2 = HIT_WW_MAX_SLOPE * HIT_WW_MAX_SLOPE;
+    return grad * (HIT_WW_MAX_SLOPE * inverseSqrt(m2 + g2));
+}
 
 fn liquid_wave_normal(
     p_s: vec3<f32>,
@@ -379,7 +470,7 @@ fn liquid_wave_normal(
 ) -> vec3<f32> {
     let ws = liquid_wave_scale(m);
     let n_waves = min(liquid_params.wave_count, 8u);
-    if (ws <= 0.0 || n_waves == 0u) {
+    if (ws <= 0.0 || (n_waves == 0u && liquid_params.wave_active == 0u)) {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
     let v = params.views[view_of(px)];
@@ -387,9 +478,13 @@ fn liquid_wave_normal(
     let footprint_m = max(t_s, 1e-3) * pixel_angle * params.voxel_size;
     let fade_lo = max(2.0 * footprint_m, 1e-6);
     let fade_hi = max(4.0 * footprint_m, 2e-6);
+    let sw_grad = hit_ww_sample_grad(p_s, fade_lo, fade_hi) * ws;
+    if (n_waves == 0u && all(sw_grad == vec2<f32>(0.0))) {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
     let p_m = p_s.xy * params.voxel_size;
-    var tx = vec3<f32>(1.0, 0.0, 0.0);
-    var ty = vec3<f32>(0.0, 1.0, 0.0);
+    var tx = vec3<f32>(1.0, 0.0, sw_grad.x);
+    var ty = vec3<f32>(0.0, 1.0, sw_grad.y);
     for (var i = 0u; i < n_waves; i++) {
         let w = liquid_params.waves[i];
         let dir = w.dir_len_amp.xy;

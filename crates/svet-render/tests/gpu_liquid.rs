@@ -384,10 +384,12 @@ fn dry_worlds_keep_zero_liquid_frame_bytes() {
     let wet_gpu = sync_world(&device, &queue, &wet_world);
     assert!(wet_gpu.has_liquid());
     frame.render(&wet_gpu, &camera, &LightSettings::at_eye());
+    let water_wave_bytes =
+        3 * u64::from(svet_render::WATER_WAVE_RES) * u64::from(svet_render::WATER_WAVE_RES) * 8;
     assert_eq!(
         frame.frame_bytes(),
-        base_bytes + u64::from(w) * u64::from(h) * 32,
-        "wet world must allocate exactly 32 B/px"
+        base_bytes + u64::from(w) * u64::from(h) * 32 + water_wave_bytes,
+        "wet world must allocate 32 B/px plus 6.00 MiB toroidal shallow-water heightfield"
     );
     assert!(liquid_add(&frame).is_some());
     assert!(liquid_mul(&frame).is_some());

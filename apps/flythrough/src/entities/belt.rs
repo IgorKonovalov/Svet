@@ -16,12 +16,12 @@ use crate::lights::LightPlaceKind;
 
 /// Fixed atlas tile indices reserved for built-in light and rigid-body prop items inside
 /// `svet_render::hud::MAX_TILES = 64` (ADR-0140).
-pub const TILE_LIGHT_ANALYTIC: usize = 60;
-pub const TILE_LIGHT_VOXEL: usize = 61;
-pub const TILE_PROP_BASE: usize = 62;
+pub const TILE_LIGHT_ANALYTIC: usize = 59;
+pub const TILE_LIGHT_VOXEL: usize = 60;
+pub const TILE_PROP_BASE: usize = 61;
 
-/// Built-in rigid-body prop display names (matches `crate::entities::bodies::prop_prefabs`).
-pub const PROP_NAMES: [&str; crate::entities::bodies::PROP_COUNT] = ["crate", "boulder"];
+/// Built-in rigid-body prop display names (matches `crate::entities::bodies::PROP_SPECS`).
+pub const PROP_NAMES: [&str; crate::entities::bodies::PROP_COUNT] = ["crate", "plank", "boulder"];
 
 /// Display name for rigid-body prop index `p`.
 pub fn prop_name(p: usize) -> &'static str {
@@ -558,7 +558,7 @@ fn slot_badge(i: Item) -> char {
 }
 
 /// The overlay tile an item's icon takes: entities at `0..E`, structures at `E..E+S`, and
-/// built-in lights/props at fixed high atlas indices (`60..64` inside `MAX_TILES = 64`).
+/// built-in lights/props at fixed high atlas indices (`59..64` inside `MAX_TILES = 64`).
 pub fn tile_of(m: &Modes, i: Item) -> usize {
     match i {
         Item::Entity(i) => i,

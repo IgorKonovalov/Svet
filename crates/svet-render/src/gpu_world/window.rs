@@ -990,6 +990,7 @@ impl GpuWorld {
             {
                 profiling::scope!("mirror sync: note columns");
                 self.note_columns(coord, &src, guard.as_deref(), sheet);
+                self.up.note_chunk_xy([coord.0[0], coord.0[1]]);
             }
             // The time budget is read after each chunk written: the chunk that crosses it is
             // whole, and the rest stay pending, nearest first, with their kept sizes, for the

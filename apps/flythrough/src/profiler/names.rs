@@ -764,6 +764,11 @@ pub const NAMES: &[Name] = &[
         "the far field's clip levels rasterised for the hit pass",
     ),
     scope(
+        "gpu:water wave",
+        Gpu,
+        "the toroidal 2D shallow-water heightfield and bathymetry cache stepped",
+    ),
+    scope(
         "gpu:hit",
         Gpu,
         "the primary rays marched through the world to their hits",

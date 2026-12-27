@@ -48,6 +48,7 @@ pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
 pub(crate) const LIQUID_WGSL: &str = include_str!("../shaders/liquid.wgsl");
+pub(crate) const WATER_WAVE_WGSL: &str = include_str!("../shaders/water_wave.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
@@ -234,6 +235,9 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("BODY_LIT", BODY_LIT),
     ("BODY_HAS_TAIL", BODY_HAS_TAIL),
     ("BODY_TAIL_AWAY_FROM_SUN", BODY_TAIL_AWAY_FROM_SUN),
+    // Toroidal shallow-water heightfield (`water_wave.rs`, ADR-0135).
+    ("WATER_WAVE_RES", WATER_WAVE_RES),
+    ("MAX_WATER_IMPULSES", MAX_WATER_IMPULSES as u32),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -292,6 +296,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
     ("liquid.wgsl", include_str!("../shaders/liquid.wgsl")),
+    (
+        "water_wave.wgsl",
+        include_str!("../shaders/water_wave.wgsl"),
+    ),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
     ("edits.wgsl", include_str!("../shaders/edits.wgsl")),

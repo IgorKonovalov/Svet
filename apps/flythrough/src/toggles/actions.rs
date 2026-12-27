@@ -430,12 +430,8 @@ pub static ACTIONS: &[Action] = &[
         label: "drop a prop",
         group: Group::Entities,
         mode: Some(|m, _| {
-            let next = if m.walkers.bodies.next_prop.is_multiple_of(2) {
-                "crate"
-            } else {
-                "boulder"
-            };
-            format!("{next} ({} live)", m.walkers.bodies.total)
+            let spec = crate::entities::bodies::next_prop_spec(m.walkers.bodies.next_prop);
+            format!("{} ({} live)", spec.hud_label, m.walkers.bodies.total)
         }),
         act: Act::DropProp,
         needs: None,

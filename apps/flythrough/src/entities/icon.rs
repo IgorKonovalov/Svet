@@ -356,12 +356,14 @@ impl super::Walkers {
         let prop_missing = (0..super::bodies::PROP_COUNT)
             .any(|k| !self.icons.ready(super::belt::TILE_PROP_BASE + k));
         if prop_missing {
-            let prefabs = super::bodies::prop_prefabs(table);
+            let mut prop_table = MaterialTable::new();
+            let ids = super::bodies::prop_material_rows().map(|m| prop_table.push(m));
+            let prefabs = super::bodies::prop_prefabs_from_ids(ids);
             for (k, (_, prefab)) in prefabs.iter().enumerate() {
                 self.icons
                     .ensure_static(super::belt::TILE_PROP_BASE + k, || {
                         let model = super::bodies::model_from_prefab(prefab, [0; 3])?;
-                        icon(&model, table)
+                        icon(&model, &prop_table)
                     });
             }
         }

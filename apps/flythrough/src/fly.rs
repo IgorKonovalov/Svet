@@ -9,7 +9,7 @@
 
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::{Vec2, Vec3};
-use svet_render::{Camera, settings::LookSettings};
+use svet_render::{Camera, WaveImpulse, settings::LookSettings};
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
 use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, World};
 
@@ -232,6 +232,9 @@ pub struct Walk {
     pending: f32,
     /// The last tick found the body embedded, so `walk: embedded` prints once per episode.
     embedded: bool,
+    /// Pending client-side surface wave impulses emitted by wading/swimming ticks this frame.
+    waves: [WaveImpulse; MAX_TICKS_PER_FRAME as usize],
+    wave_count: u8,
 }
 
 /// Checks whether every chunk overlapping the half-open fixed-point box `[lo, hi)` (`1/256`
@@ -292,7 +295,23 @@ impl Walk {
             voxel_size,
             pending: 0.0,
             embedded: false,
+            waves: [WaveImpulse::default(); MAX_TICKS_PER_FRAME as usize],
+            wave_count: 0,
         })
+    }
+
+    /// Drains surface wave impulses emitted by character wading and swimming over the frame.
+    pub fn drain_wave_impulses(&mut self, out: &mut Vec<WaveImpulse>, step_s: f32) {
+        let dt = step_s.max(1.0 / 240.0);
+        let n = usize::from(self.wave_count);
+        for imp in &self.waves[..n] {
+            // `imp.dv_dt_m3_s` stores single-tick displaced volume `dv_m3` prior to frame scaling.
+            out.push(WaveImpulse {
+                dv_dt_m3_s: imp.dv_dt_m3_s / dt,
+                ..*imp
+            });
+        }
+        self.wave_count = 0;
     }
 
     /// The tick input from held keys and the move stick at 10 cm voxels: `W`/`S`/`A`/`D` walk
@@ -382,9 +401,11 @@ impl Walk {
         if !chunks_resident(world, lo, hi) {
             return Vec::new();
         }
-
         let (was_grounded, was_climbing) = (self.state.grounded, self.state.is_climbing());
+        let prev_sub = self.state.liquid_depth();
+        let prev_z_surf = self.state.liquid_surface_z();
         let r = self.controller.tick(world, &mut self.state, input);
+        self.record_liquid_wave(&r, prev_sub, prev_z_surf);
         let mut lines = Vec::new();
         if r.lifted != Fixed3::default() {
             lines.push("walk: lifted out of solid");
@@ -393,6 +414,12 @@ impl Walk {
             lines.push("walk: embedded");
         }
         self.embedded = r.embedded;
+        if r.entered_liquid {
+            lines.push("walk: entered water");
+        }
+        if r.exited_liquid {
+            lines.push("walk: left water");
+        }
         if r.stepped {
             lines.push("walk: stepped");
         }
@@ -406,6 +433,55 @@ impl Walk {
             lines.push("walk: grounded");
         }
         lines
+    }
+
+    fn record_liquid_wave(
+        &mut self,
+        r: &svet_sim::MoveResult,
+        prev_sub: i64,
+        prev_z_surf: Option<i64>,
+    ) {
+        let Some(zf) = self.state.liquid_surface_z().or(prev_z_surf) else {
+            return;
+        };
+        if usize::from(self.wave_count) >= self.waves.len() {
+            return;
+        }
+        let m_per_fixed = self.voxel_size / (FIXED_ONE as f32);
+        let rad_m = (self.controller.params.radius as f32 * m_per_fixed).max(0.25);
+        let area_m2 = std::f32::consts::PI * rad_m * rad_m;
+        let d_sub_m = (self.state.liquid_depth() - prev_sub) as f32 * m_per_fixed;
+        let mut dv_m3 = area_m2 * d_sub_m * 2.4;
+        if r.entered_liquid {
+            dv_m3 = dv_m3.max(0.095);
+        } else if r.exited_liquid {
+            dv_m3 = dv_m3.min(-0.060);
+        }
+        let vx = r.moved.0[0] as f32 * m_per_fixed * TICK_HZ * 2.2;
+        let vy = r.moved.0[1] as f32 * m_per_fixed * TICK_HZ * 2.2;
+        let near_surface =
+            (zf - self.state.foot.0[2]) <= self.controller.params.height + 15 * FIXED_ONE;
+        let moving_xy = vx.hypot(vy) > 0.20;
+        if !r.entered_liquid
+            && !r.exited_liquid
+            && dv_m3.abs() < 4e-4
+            && !(near_surface && moving_xy)
+        {
+            return;
+        }
+        let idx = usize::from(self.wave_count);
+        self.waves[idx] = WaveImpulse {
+            pos_xy_m: [
+                self.state.foot.0[0] as f32 * m_per_fixed,
+                self.state.foot.0[1] as f32 * m_per_fixed,
+            ],
+            z_surf_m: zf as f32 * m_per_fixed,
+            radius_m: rad_m,
+            dv_dt_m3_s: dv_m3,
+            vel_xy_m_s: if near_surface { [vx, vy] } else { [0.0, 0.0] },
+            _pad: 0.0,
+        };
+        self.wave_count += 1;
     }
 
     /// The eye position in voxels.
@@ -703,6 +779,8 @@ mod tests {
             voxel_size: World::DEFAULT_VOXEL_SIZE,
             pending: 0.0,
             embedded: false,
+            waves: [WaveImpulse::default(); MAX_TICKS_PER_FRAME as usize],
+            wave_count: 0,
         };
         let idle = MoveInput::default();
         for _ in 0..5 {
@@ -765,6 +843,8 @@ mod tests {
             voxel_size: World::DEFAULT_VOXEL_SIZE,
             pending: 0.0,
             embedded: false,
+            waves: [WaveImpulse::default(); MAX_TICKS_PER_FRAME as usize],
+            wave_count: 0,
         };
         let mut cam = Camera {
             yaw: 30f32.to_radians(),

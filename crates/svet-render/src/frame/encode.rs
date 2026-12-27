@@ -12,12 +12,13 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 29] = [
+pub const FRAME_PASSES: [&str; 30] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "sky irradiance",
     "far raster",
+    "water wave",
     "hit",
     "sky aerial",
     "froxel depth",
@@ -111,6 +112,7 @@ pub(super) struct Binds<'a> {
     pub(super) atrous_binds: Vec<wgpu::BindGroup>,
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
+    pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) out: OutputBinds<'a>,
 }
 
@@ -391,7 +393,7 @@ impl Frame {
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
         let views = &uni.p.views[..(uni.p.view_count as usize).min(MAX_VIEWS)];
-        let binds = self.bind_groups(encoder, world, views);
+        let binds = self.bind_groups(encoder, world, views, &uni.boxes);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
         let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
@@ -618,6 +620,33 @@ impl Frame {
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
     }
 
+    /// Builds the `"water wave"` pass dispatches for the active frame (empty on dry worlds).
+    fn water_wave_dispatches<'a>(&'a self, binds: &'a Binds<'a>) -> Dispatches<'a> {
+        let mut out = Dispatches::default();
+        if let Some(plan) = &binds.water_wave {
+            let device = &self.device;
+            let world = &binds.world_bind;
+            let wave_wgs = [
+                WATER_WAVE_RES.div_ceil(WORKGROUP),
+                WATER_WAVE_RES.div_ceil(WORKGROUP),
+            ];
+            if let Some(b) = &plan.bathy_bind {
+                out.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(device, P_WATER_BATHY),
+                    b,
+                    2,
+                    wave_wgs,
+                ));
+            }
+            let step_pipe = self.pipes.pipeline(device, P_WATER_WAVE);
+            for b in &plan.step_binds {
+                out.push(frame_pass(world, step_pipe, b, 2, wave_wgs));
+            }
+        }
+        out
+    }
+
     /// The encode's record stage: FSR 2's inputs, the dispatches of every pass, the frame's
     /// parameters written, each pass recorded in [`FRAME_PASSES`] order, and the exposure.
     fn record(
@@ -652,6 +681,7 @@ impl Frame {
         }
         let hit_pipeline = self.hit_pipeline(counting);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
+        let water_wave = self.water_wave_dispatches(binds);
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
         let mut gather = Dispatches::default();
@@ -741,6 +771,7 @@ impl Frame {
             .into_iter()
             .chain([
                 Dispatches::default(),
+                water_wave,
                 hit,
                 aerial,
                 froxel_depth,

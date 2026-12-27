@@ -49,6 +49,7 @@ mod targets;
 mod timer;
 pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
 mod upscale;
+mod water_wave;
 
 use self::baked::*;
 pub use self::bloom::*;
@@ -81,6 +82,9 @@ pub(crate) use self::state::*;
 use self::targets::*;
 pub use self::timer::*;
 pub(crate) use self::upscale::*;
+#[cfg(test)]
+pub(crate) use self::water_wave::WaterWaveUniform;
+pub use self::water_wave::{MAX_WATER_IMPULSES, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, WaveImpulse};
 
 /// One frame of the renderer: the hit pass (`Marcher`), the light pass, the temporal pass
 /// and the composite, with their targets at one internal resolution. [`Frame::target`] is the
@@ -236,6 +240,13 @@ impl Frame {
         self.liquid.set_params(&self.queue, params);
     }
 
+    /// Queues up to [`MAX_WATER_IMPULSES`] surface wave impulses for the next encoded frame's
+    /// `"water wave"` shallow-water heightfield step (ADR-0135); overflow coalesces into nearby
+    /// impulses and dry worlds ignore them at zero GPU cost.
+    pub fn push_wave_impulses(&mut self, impulses: &[WaveImpulse]) {
+        self.liquid.push_wave_impulses(impulses);
+    }
+
     /// Sets the optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
     pub(crate) fn set_water_reflection(&mut self, mode: WaterReflection) {
         self.state.water_reflection = mode;
@@ -279,6 +290,7 @@ impl Frame {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         *self.history() = History::default();
         self.state.frame = 0;
+        self.liquid.waves.reset_state();
         self.exposure.restore_initial(&self.queue);
         self.media.restore_initial();
         self.reset_exposure();

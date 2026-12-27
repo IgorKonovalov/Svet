@@ -4,7 +4,8 @@
 //! hash pinning (Plan 0172, `docs/nfr.md` §6).
 
 use svet_dst::world_steps::{
-    generate_physics_ops, physics_arena, run_physics_seed, shrink_physics_ops,
+    generate_physics_ops, physics_arena, run_liquid_physics_seed, run_physics_seed,
+    shrink_physics_ops,
 };
 use svet_world::Op;
 use svet_world::hash::Fnv1a;
@@ -57,4 +58,37 @@ fn ddmin_shrinks_failing_physics_op_sequence_to_minimal_trigger() {
         shrunk.len()
     );
     assert!(fails(&shrunk));
+}
+
+#[test]
+fn eight_seeded_128_tick_liquid_runs_replay_sync_and_match_vector_pin() {
+    let mut batch = Fnv1a::default();
+    for seed in 1u64..=8 {
+        let run = run_liquid_physics_seed(seed, 128)
+            .unwrap_or_else(|e| panic!("seed {seed} failed liquid physics DST invariants: {e}"));
+        assert!(
+            run.spawns >= 4,
+            "seed {seed} expected spawns, got {}",
+            run.spawns
+        );
+        assert!(
+            run.detaches >= 1,
+            "seed {seed} expected detaches, got {}",
+            run.detaches
+        );
+        assert!(
+            run.settles >= 2,
+            "seed {seed} expected settles, got {}",
+            run.settles
+        );
+        assert!(
+            run.water_impulses > 0,
+            "seed {seed} expected client WaterImpulse emissions, got 0"
+        );
+        batch.write(&run.combined_hash.to_le_bytes());
+    }
+    let batch_hash = batch.finish();
+    // Cross-platform liquid buoyancy determinism vector pin (docs/nfr.md §6, Plan 0184 Phase 5:
+    // plunge-gated 32-slot radial wave-packet coupling preventing wave-bobbing feedback loops).
+    assert_eq!(batch_hash, 0xb2c7_42e0_dcb0_dc1d);
 }

@@ -660,6 +660,139 @@ fn greedy_merge_multi_material(
     }
 }
 
+/// Submergence of a [`Body`] in resident [`MaterialFlags::LIQUID`](svet_world::MaterialFlags::LIQUID)
+/// voxels (Plan 0184 Phase 3), in `1/256`-voxel fixed-point units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LiquidContact {
+    /// Vertical extent of `body` overlapped by liquid, in `1..=body.height`.
+    pub submerged: i64,
+    /// Local liquid surface elevation `Z` above/across `body`, in `1/256` voxel.
+    pub z_surf: i64,
+}
+
+/// Scans resident `LIQUID` bricks and voxels overlapping `body`. Returns `None` immediately on dry
+/// worlds (`!world.materials().has_liquid()`) or when no `LIQUID` voxel overlaps the cylinder
+/// interior, keeping dry sweeps and controller courses bit-identical.
+pub(crate) fn liquid_submergence(world: &World, body: &Body) -> Option<LiquidContact> {
+    if body.radius <= 0 || body.height <= 0 {
+        return None;
+    }
+    let materials = world.materials();
+    if !materials.has_liquid() {
+        return None;
+    }
+    let store = world.store();
+    if store.is_empty() {
+        return None;
+    }
+    let one = FIXED_ONE;
+    let (ce, be) = (i64::from(CHUNK_EDGE), i64::from(BRICK_EDGE));
+    let f = body.foot.0;
+    let top_z = f[2].saturating_add(body.height);
+    let lo = [
+        f[0].saturating_sub(body.radius),
+        f[1].saturating_sub(body.radius),
+        f[2],
+    ];
+    let hi = [
+        f[0].saturating_add(body.radius),
+        f[1].saturating_add(body.radius),
+        top_z,
+    ];
+    if (0..3).any(|k| lo[k] >= hi[k]) {
+        return None;
+    }
+    let vlo = lo.map(|v| v.div_euclid(one));
+    let vhi = hi.map(|v| v.saturating_sub(1).div_euclid(one));
+    let clo = vlo.map(|v| v.div_euclid(ce).max(i64::from(i32::MIN)));
+    let chi = vhi.map(|v| v.div_euclid(ce).min(i64::from(i32::MAX)));
+
+    let mut min_ov_z = i64::MAX;
+    let mut max_ov_z = i64::MIN;
+    for cz in clo[2]..=chi[2] {
+        for cy in clo[1]..=chi[1] {
+            for cx in clo[0]..=chi[0] {
+                let Some(chunk) = store.get(ChunkCoord([cx as i32, cy as i32, cz as i32])) else {
+                    continue;
+                };
+                let chunk = read(&chunk);
+                let cv = [cx * ce, cy * ce, cz * ce];
+                let blo = [0, 1, 2].map(|k| (vlo[k].max(cv[k]) - cv[k]) / be);
+                let bhi = [0, 1, 2].map(|k| (vhi[k].min(cv[k] + ce - 1) - cv[k]) / be);
+                for bz in blo[2]..=bhi[2] {
+                    for by in blo[1]..=bhi[1] {
+                        for bx in blo[0]..=bhi[0] {
+                            let bv = [cv[0] + bx * be, cv[1] + by * be, cv[2] + bz * be];
+                            let slot = brick_slot([bx as i32, by as i32, bz as i32]);
+                            match chunk.brick(slot) {
+                                Brick::Uniform(m) if *m != AIR && materials.is_liquid(*m) => {
+                                    let b = SolidBox {
+                                        min: bv.map(|v| v * one),
+                                        max: bv.map(|v| (v + be) * one),
+                                        material: *m,
+                                    };
+                                    if b.overlaps(body) {
+                                        min_ov_z = min_ov_z.min(b.min[2]);
+                                        max_ov_z = max_ov_z.max(b.max[2]);
+                                    }
+                                }
+                                Brick::Uniform(_) => {}
+                                full @ Brick::Full(_) => {
+                                    let elo = [0, 1, 2].map(|k| (vlo[k].max(bv[k]) - bv[k]) as u8);
+                                    let ehi = [0, 1, 2]
+                                        .map(|k| (vhi[k].min(bv[k] + be - 1) - bv[k]) as u8);
+                                    full.for_each_solid_in(elo, ehi, |i, m| {
+                                        if !materials.is_liquid(m) {
+                                            return;
+                                        }
+                                        let lx = (i & 7) as i64;
+                                        let ly = ((i >> 3) & 7) as i64;
+                                        let lz = (i >> 6) as i64;
+                                        let vmin = [bv[0] + lx, bv[1] + ly, bv[2] + lz];
+                                        let b = SolidBox {
+                                            min: vmin.map(|v| v * one),
+                                            max: vmin.map(|v| (v + 1) * one),
+                                            material: m,
+                                        };
+                                        if b.overlaps(body) {
+                                            min_ov_z = min_ov_z.min(b.min[2]);
+                                            max_ov_z = max_ov_z.max(b.max[2]);
+                                        }
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if max_ov_z == i64::MIN {
+        return None;
+    }
+
+    let mut z_surf = max_ov_z;
+    if z_surf >= top_z {
+        let vx = f[0].div_euclid(one) as i32;
+        let vy = f[1].div_euclid(one) as i32;
+        let vz0 = z_surf.div_euclid(one) as i32;
+        for dz in 0..512 {
+            let vz = vz0.saturating_add(dz);
+            let Some(m) = world.material_at(VoxelCoord([vx, vy, vz])) else {
+                break;
+            };
+            if !materials.is_liquid(m) {
+                break;
+            }
+            z_surf = i64::from(vz.saturating_add(1)) * one;
+        }
+    }
+    let lo_z = min_ov_z.max(f[2]);
+    let hi_z = z_surf.min(top_z);
+    let submerged = (hi_z - lo_z).clamp(1, body.height);
+    Some(LiquidContact { submerged, z_surf })
+}
+
 /// The solid boxes of a region, collected once and read by every query inside it.
 ///
 /// `Brick::Full` 3D greedy sub-box merging runs over the collected window (in ascending

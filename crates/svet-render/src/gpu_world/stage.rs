@@ -37,9 +37,47 @@ pub(super) struct Uploader {
     pub(super) rec_start: u32,
     pub(super) rec_stage: Vec<u32>,
     pub(super) bytes_written: u64,
+    /// Monotonic ring of uploaded chunk XY columns so `WaterWave` refreshes bathymetry only for
+    /// columns overlapping the 76.8 m wave ring instead of rescanning 512 x 512 on every upload.
+    pub(super) chunk_xy_ring: [(u64, [i32; 2]); 128],
+    pub(super) chunk_xy_seq: u64,
 }
 
 impl Uploader {
+    /// Records an uploaded chunk's XY column in the monotonic ring, deduplicating consecutive
+    /// vertically stacked chunks in the same column.
+    pub(super) fn note_chunk_xy(&mut self, xy: [i32; 2]) {
+        if self.chunk_xy_seq > 0 {
+            let last_idx = ((self.chunk_xy_seq - 1) as usize) % self.chunk_xy_ring.len();
+            if self.chunk_xy_ring[last_idx].1 == xy {
+                return;
+            }
+        }
+        let seq = self.chunk_xy_seq;
+        let idx = (seq as usize) % self.chunk_xy_ring.len();
+        self.chunk_xy_ring[idx] = (seq + 1, xy);
+        self.chunk_xy_seq = seq + 1;
+    }
+
+    /// Returns `(current_seq, Some(columns))` for chunk XY columns uploaded since `since_seq`, or
+    /// `(current_seq, None)` when more than 128 distinct columns arrived since `since_seq`.
+    pub(super) fn chunk_xy_since(&self, since_seq: u64) -> (u64, Option<Vec<[i32; 2]>>) {
+        let now = self.chunk_xy_seq;
+        if now <= since_seq {
+            return (now, Some(Vec::new()));
+        }
+        let delta = now - since_seq;
+        if delta > self.chunk_xy_ring.len() as u64 {
+            return (now, None);
+        }
+        let mut out = Vec::with_capacity(delta as usize);
+        for s in since_seq..now {
+            let idx = (s as usize) % self.chunk_xy_ring.len();
+            out.push(self.chunk_xy_ring[idx].1);
+        }
+        (now, Some(out))
+    }
+
     /// The buffers of `layout`'s reservation beside the chunk `table`, one material row.
     pub(super) fn new(device: &wgpu::Device, layout: ShardLayout, table: wgpu::Buffer) -> Self {
         let ups = u64::from(layout.units_per_shard);
@@ -57,6 +95,8 @@ impl Uploader {
             rec_start: 0,
             rec_stage: Vec::new(),
             bytes_written: 0,
+            chunk_xy_ring: [(0, [0, 0]); 128],
+            chunk_xy_seq: 0,
         }
     }
 }

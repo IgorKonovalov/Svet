@@ -64,7 +64,7 @@ struct FullBrick {
 ## What this plan does NOT do
 
 - Change `ChunkStore::get` signature across `svet-render`/`apps` (follow-up 3-file commit post-merge).
-- Add water Archimedes buoyancy forces (owned by approved [Plan 0184](../0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), which this plan's `LIQUID` pass-through unblocks).
+- Add water Archimedes buoyancy forces (owned by approved [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), which this plan's `LIQUID` pass-through unblocks).
 
 ## What this removes
 

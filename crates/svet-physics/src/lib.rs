@@ -11,6 +11,7 @@
 
 mod broadphase;
 mod dynamics;
+mod hydro;
 mod island;
 mod manifold;
 mod proxy;
@@ -18,6 +19,7 @@ mod shape;
 mod solver;
 mod world;
 
+pub use hydro::{DEFAULT_LIQUID_DENSITY, WaterImpulse};
 pub use manifold::{ContactPoint, Manifold};
 pub use proxy::PropProxy;
 pub use shape::{

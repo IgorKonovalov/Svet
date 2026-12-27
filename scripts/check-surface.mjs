@@ -77,20 +77,21 @@ const PINS = {
     "find_unsupported_with_stats", "fixed", "grow", "hash", "layout", "lod", "log", "noise",
     "persist", "plant", "prefab", "regions", "reveal", "scatter", "stamp", "stream", "wire",
   ],
-  // 74
+  // 78
   "svet-render": [
     "BakeError", "BakeSettings", "BodyLook", "Camera", "DeviceError", "DevicePreference",
     "DisplayPose", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "FarStats", "Frame",
     "FrameInput", "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook",
     "ImageHookStats", "Light", "LightSettings", "LightStore", "LightStoreMut", "LimitsError",
-    "LiquidParams", "MAX_LIGHTS", "MAX_MEDIA_VOLUMES", "MAX_SKY_BODIES", "Mark", "MediaVolume",
-    "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night", "NightTint",
-    "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings",
-    "SHADER_MODULES", "ShaderError", "SkyBodiesFull", "SkyBody", "Star", "StarBand", "StarCatalog",
-    "StarParams", "SunTermRun", "SyncStats", "Tail", "TailAxis", "ThreadPlan", "View",
-    "VolumetricQuality", "Wave", "bake", "celestial_to_world", "debug", "entities", "exposure",
-    "glam", "headless_device", "hud", "loading", "moon_phase_illuminance", "phase_angle",
-    "settings", "sky", "threads", "wgpu",
+    "LiquidParams", "MAX_LIGHTS", "MAX_MEDIA_VOLUMES", "MAX_SKY_BODIES", "MAX_WATER_IMPULSES",
+    "Mark", "MediaVolume", "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides",
+    "Night", "NightTint", "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn",
+    "Reloaded", "RenderSettings", "SHADER_MODULES", "ShaderError", "SkyBodiesFull", "SkyBody",
+    "Star", "StarBand", "StarCatalog", "StarParams", "SunTermRun", "SyncStats", "Tail",
+    "TailAxis", "ThreadPlan", "View", "VolumetricQuality", "WATER_WAVE_RES",
+    "WATER_WAVE_TEXEL_M", "Wave", "WaveImpulse", "bake", "celestial_to_world", "debug",
+    "entities", "exposure", "glam", "headless_device", "hud", "loading",
+    "moon_phase_illuminance", "phase_angle", "settings", "sky", "threads", "wgpu",
   ],
   // 10
   "svet-runtime": [
@@ -106,13 +107,13 @@ const PINS = {
     "distance2_with_stats", "overlaps", "overlaps_with_occupancy", "probe_ahead",
     "sphere_overlaps", "sweep", "sweep_sphere", "sweep_with_occupancy", "sweep_with_stats",
   ],
-  // 24
+  // 26
   "svet-physics": [
-    "ANG_ONE", "BodyId", "BodyKind", "BodyShape", "BodyWorld", "ContactPoint", "LocalBox",
-    "MAX_SLEEPING_DEBRIS", "Manifold", "Mat3Q30", "PropProxy", "Q30_ONE", "QUAT_Q30_IDENTITY",
-    "RigidBody", "SolverSettings", "SolverStats", "Tensor3", "integrate_quat_q30",
-    "quat_q14_to_q30", "quat_q30_from_axis_angle", "quat_q30_matrix", "quat_q30_to_q14",
-    "rotate_q30", "step_world_bodies",
+    "ANG_ONE", "BodyId", "BodyKind", "BodyShape", "BodyWorld", "ContactPoint",
+    "DEFAULT_LIQUID_DENSITY", "LocalBox", "MAX_SLEEPING_DEBRIS", "Manifold", "Mat3Q30",
+    "PropProxy", "Q30_ONE", "QUAT_Q30_IDENTITY", "RigidBody", "SolverSettings", "SolverStats",
+    "Tensor3", "WaterImpulse", "integrate_quat_q30", "quat_q14_to_q30", "quat_q30_from_axis_angle",
+    "quat_q30_matrix", "quat_q30_to_q14", "rotate_q30", "step_world_bodies",
   ],
   // 37
   "svet-entity": [

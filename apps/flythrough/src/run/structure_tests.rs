@@ -668,7 +668,7 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
             net.client.register_prefab(p.clone()).unwrap();
         }
     }
-    let prop_id = run.net.as_ref().unwrap().prop_prefabs[0].1;
+    let prop_id = run.net.as_mut().unwrap().ensure_props().unwrap()[0].1;
 
     run.staged_structures.push(st::StagedStructure {
         name: "tower".into(),
@@ -737,6 +737,7 @@ fn staged_demolish_and_simultaneous_dig_do_not_collide_in_tick_server() {
         origin: f([12, 12, 16]),
         dir: [0, 0, -FIXED_ONE],
         prefab: prop_id,
+        rot_q30: svet_physics::QUAT_Q30_IDENTITY,
         lin_vel: Fixed3([0; 3]),
         ang_vel: [0; 3],
     });

@@ -38,6 +38,8 @@ impl Marcher {
                 (7, Io::Float),
                 (8, Io::Uint),
                 (9, Io::ReadStorage),
+                (10, Io::Float),
+                (11, Io::Float),
             ],
         )
     }

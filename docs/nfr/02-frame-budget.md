@@ -2617,3 +2617,30 @@ allocations after frame 1 and `0` `queue.write_buffer` writes on unchanged frame
 persistent 9-slot thumbnail belt holds **`0.042 ms`** `egui` GPU p50 (`< +0.3 ms` met),
 `+0.061..+0.239 ms` `frame CPU` delta (`0.748–0.781 ms` egui CPU scopes, within `+0.3–1.0 ms`),
 and `0` duplicate steady-frame icon uploads.
+
+## Water buoyancy and toroidal shallow-water waves ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
+
+2-pair interleaved ABBA (`A = main 5ab3932a`, `B = plan-0184 13880005`) on ROG Zephyrus G15
+GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`,
+`1740–1755 MHz P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `--source ruins
+--shot lake --pre-roll near --frames 120` + 30-frame P0 warmup via `batch-lib.sh`, exclusive perf
+lock, 1-min load `8.35–11.34` loaded: indicative; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
+
+| cell | profile | `gpu:water wave` p50 (ms) | `gpu:hit` p50 (ms) | `gpu:liquid` p50 (ms) | `gpu:light` p50 (ms) | `march GPU` p50 (ms) | `wall` p50 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `floor-a1` (`main`) | Floor | 0.000 | 1.168 | 0.209 | 1.105 | 9.663 | 13.892 | 589,707,668 |
+| `floor-b1` (`0184`) | Floor | **0.034** | 1.196 | 0.210 | 1.109 | **9.741** | 14.503 | 595,999,124 |
+| `floor-b2` (`0184`) | Floor | **0.033** | 1.202 | 0.212 | 1.114 | **9.799** | 14.095 | 595,999,124 |
+| `floor-a2` (`main`) | Floor | 0.000 | 1.187 | 0.210 | 1.119 | 9.768 | 13.921 | 589,707,668 |
+| `rich-a1` (`main`) | Rich | 0.000 | 1.176 | 0.264 | 2.454 | 11.656 | 16.145 | 607,494,548 |
+| `rich-b1` (`0184`) | Rich | **0.034** | 1.202 | 0.268 | 2.469 | **11.759** | 16.328 | 613,786,004 |
+| `rich-b2` (`0184`) | Rich | **0.033** | 1.220 | 0.267 | 2.483 | **11.828** | 16.346 | 613,786,004 |
+| `rich-a2` (`main`) | Rich | 0.000 | 1.210 | 0.268 | 2.493 | 11.796 | 16.116 | 607,494,548 |
+
+With incremental chunk-column bathymetry culling (`GpuWorld::chunk_xy_uploads_since` skipping far
+streaming uploads outside the `76.8 m` wave ring), `gpu:water wave` holds **`0.033–0.034 ms`** p50
+(`<= 0.15 ms` bar, 4.5x headroom) on both `Floor` and `Rich`, `gpu:hit` adds `+0.018–0.022 ms` for
+the 4-tap `grad(eta)` lookup on liquid hits, and total `march GPU` holds **`9.741–9.799 ms`** Floor
+(`+0.055 ms` pair mean) and **`11.759–11.828 ms`** Rich (`+0.068 ms` pair mean), both well under
+the `16.6 ms` frame budget. On dry `cave --profile floor` (`1920x1080`), `gpu:water wave` runs `0`
+dispatches (`0.000 ms`).

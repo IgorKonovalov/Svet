@@ -14,7 +14,7 @@
 //! | `Bench`    | 3   | origin voxel 3 × `i64`, seed `u64`                                            | 33    |
 //! | `Stamp`    | 4   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`                               | 57    |
 //! | `Crumble`  | 5   | none                                                                          | 1     |
-//! | `DropProp` | 6   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`, lin_vel `Fixed3`, ang 3 × `i32` | 93    |
+//! | `DropProp` | 6   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`, rot 4 × `i32`, lin_vel `Fixed3`, ang 3 × `i32` | 109   |
 //! | `SeaLevel` | 7   | z `i32`, water `u16`                                                          | 7     |
 //!
 //! After every applied dig the logic asks the host which regions lost their support (over the
@@ -286,11 +286,12 @@ pub enum DigInput {
     /// Flip between detaching unsupported regions as rigid bodies and removing them with rubble.
     Crumble,
     /// Spawn a persistent rigid-body `Prop` (`kind = 0`) of registered `prefab` in front of
-    /// `origin` along `dir` with initial `(lin_vel, ang_vel)` (ADR-0127).
+    /// `origin` along `dir` with initial `rot_q30` and `(lin_vel, ang_vel)` (ADR-0127, ADR-0135).
     DropProp {
         origin: Fixed3,
         dir: [i64; 3],
         prefab: u64,
+        rot_q30: [i32; 4],
         lin_vel: Fixed3,
         ang_vel: [i32; 3],
     },
@@ -301,7 +302,7 @@ pub enum DigInput {
 
 impl DigInput {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(96);
+        let mut out = Vec::with_capacity(112);
         match *self {
             Self::Dig {
                 origin,
@@ -345,6 +346,7 @@ impl DigInput {
                 origin,
                 dir,
                 prefab,
+                rot_q30,
                 lin_vel,
                 ang_vel,
             } => {
@@ -352,6 +354,9 @@ impl DigInput {
                 put_fixed3(&mut out, origin);
                 put_fixed3(&mut out, Fixed3(dir));
                 out.extend_from_slice(&prefab.to_le_bytes());
+                for q in rot_q30 {
+                    out.extend_from_slice(&q.to_le_bytes());
+                }
                 put_fixed3(&mut out, lin_vel);
                 for a in ang_vel {
                     out.extend_from_slice(&a.to_le_bytes());
@@ -395,6 +400,7 @@ impl DigInput {
                 origin: r.fixed3()?,
                 dir: r.fixed3()?.0,
                 prefab: r.u64()?,
+                rot_q30: [r.i32()?, r.i32()?, r.i32()?, r.i32()?],
                 lin_vel: r.fixed3()?,
                 ang_vel: r.i32x3()?,
             },
@@ -838,6 +844,7 @@ impl Logic for DigLogic {
                     origin,
                     dir,
                     prefab,
+                    rot_q30,
                     lin_vel,
                     ang_vel,
                 }) => {
@@ -851,7 +858,7 @@ impl Logic for DigLogic {
                         prefab,
                         kind: 0,
                         pos,
-                        rot_q30: QUAT_Q30_IDENTITY,
+                        rot_q30,
                         lin_vel,
                         ang_vel,
                     });

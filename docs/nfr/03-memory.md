@@ -873,3 +873,19 @@ exclusive perf lock, commit `71212e75`; [`docs/plans/logs/0194.md`](../plans/log
   - Process peak RSS: **`2,343,841,792 B` (`2,235.3 MiB` / `2.18 GiB <= 4.0 GB`**, **met**; below Plan 0160's `2,412 MiB` pre-bit-plane reading).
   - Settled VRAM (`44,473/44,473` far chunks): `mirror` live **`344.83 MB`** (`<= 3.0 GB`, `763,894` full bricks, `pressure 0.548`), `far levels` live **`229 MiB`** (`<= 0.72 GB`), `frame targets` **`430.98 MB`** (`1280x720` Floor).
   - Bare `--trees none` run (cold `light (arms)` compile): `mirror` live **`322.50 MB`** (`703,487` full bricks), `far levels` live **`186 MiB`**, peak RSS `3,113,431,040 B` (`2.90 GiB`, cold shader-compile peak).
+
+## Toroidal shallow-water wave heightfield ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), 2026-12-26)
+
+Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame targets` comparing
+`main` (`5ab3932a`) against `plan-0184` (`13880005`; [`docs/plans/logs/0184.md`](../plans/logs/0184.md)):
+
+- **Dry worlds (`--source cave --profile floor`):** `551,931,892 B` (`main`) vs `551,931,892 B`
+  (`plan-0184`) -> **`+0 B` exact** (lazy `WaterWave` targets unallocated on `!world.has_liquid()`,
+  and released on wet-to-dry world switch at `f6798403`).
+- **Liquid worlds (`--source ruins --shot lake`):**
+  - `Floor`: `589,707,668 B` (`main`) -> `595,999,124 B` (`plan-0184`), **`+6,291,456 B` (`+6.00 MiB` exact)**
+    across `2 x 512 x 512 Rg32Float` ping-pong height/velocity textures + `1 x 512 x 512 Rg32Float`
+    bathymetry cache (`39.7 %` of `1.5 GB` misc VRAM ceiling).
+  - `Rich`: `607,494,548 B` (`main`) -> `613,786,004 B` (`plan-0184`), **`+6,291,456 B` (`+6.00 MiB` exact)**
+    (`40.9 %` of `1.5 GB` misc VRAM ceiling).
+- `SAMPLED_TEXTURES_NEEDED` (`21`) and `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0` limit raises).

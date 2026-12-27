@@ -6,6 +6,8 @@ mod support;
 mod controller;
 #[path = "cpu/course.rs"]
 mod course;
+#[path = "cpu/liquid.rs"]
+mod liquid;
 #[path = "cpu/surface.rs"]
 mod surface;
 #[path = "cpu/sweep.rs"]

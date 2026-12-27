@@ -110,7 +110,7 @@ pub struct ContactEvent {
 ## Risks & open questions
 
 - **`crates/svet-net/src/server.rs` (`1,189/1,200` lines) and `crates/svet-physics/src/manifold.rs` (`1,123/1,200` lines):** Do not add lines to `manifold.rs`, and extract `Server` host/paging helpers into `crates/svet-net/src/world_host.rs` (or a `server/` submodule) in Phase 3 so every file stays comfortably below `1,200` lines.
-- **Clean merge with open [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md):** Keep carving, fracture, raycast and paging in dedicated `carve.rs`, `fracture.rs`, `raycast.rs` and `paging.rs` modules with 1-line delegation hooks in `world.rs` / `dynamics.rs` so `0184`'s `hydro.rs` merges without conflict.
+- **Clean merge with open [Plan 0184](done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md):** Keep carving, fracture, raycast and paging in dedicated `carve.rs`, `fracture.rs`, `raycast.rs` and `paging.rs` modules with 1-line delegation hooks in `world.rs` / `dynamics.rs` so `0184`'s `hydro.rs` merges without conflict.
 - **Same-tick fracture cascade:** A heavy slab landing on multiple corners could exceed threshold across child fragments repeatedly; stamp newly fractured child bodies with a `4`-tick fracture cooldown and cap total fractures to `4` per `BodyWorld::step`.
 
 ## What this plan does NOT do

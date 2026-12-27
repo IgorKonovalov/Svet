@@ -3521,6 +3521,7 @@ dependencies = [
  "profiling",
  "svet-dst",
  "svet-entity",
+ "svet-physics",
  "svet-render",
  "svet-world",
  "wgpu",

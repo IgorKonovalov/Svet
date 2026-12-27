@@ -684,34 +684,112 @@ pub fn generate_physics_ops(seed: u64, ticks: usize, prefab_ids: &[u64]) -> Vec<
     ops
 }
 
-/// Runs `ops` through `Server` + `OwnedClient` + `SharedClient` over `svet_net::mem_pair()`,
-/// checks voxel census conservation after every op up to `SettleResult::{gained, lost}`,
-/// verifies `0` `Desync` errors on `OwnedClient`, and replays from encoded `LogFile` bytes
-/// asserting bit-identical world and `BodyWorld` hashes.
-pub fn run_physics_ops(seed: u64, ops: &[Op]) -> Result<PhysicsRun, String> {
+fn verify_physics_replay_and_net(
+    seed: u64,
+    extent: svet_world::ChunkExtent,
+    prefabs: &PrefabRegistry,
+    ops: &[Op],
+    op_log: OpLog,
+    hashes: (u64, u64),
+    make_world: &impl Fn() -> World,
+) -> Result<Vec<u8>, String> {
     use svet_net::{Client, Event, NoLogic, Server, mem_pair};
+    use svet_physics::{BodyWorld, SolverSettings};
+
+    let (direct_voxel_hash, direct_body_hash) = hashes;
+    let file = LogFile {
+        seed,
+        source_version: SOURCE_VERSION,
+        extent,
+        prefabs: prefabs.subset(op_log.prefab_ids()),
+        ops: op_log,
+        inputs: InputLog::new(),
+        materials: Vec::new(),
+    };
+    let encoded = file.encode();
+    let decoded = LogFile::decode(&encoded).map_err(|e| format!("LogFile::decode: {e}"))?;
+    let (mut replay_writer, _r2) = make_world().into_writer();
+    let mut replay_bw = BodyWorld::new(SolverSettings::default());
+    for r in decoded.replay(&mut replay_writer, Some(&mut replay_bw)) {
+        r.map_err(|e| format!("LogFile::replay op failed: {e}"))?;
+    }
+    if replay_writer.world().voxel_hash() != direct_voxel_hash {
+        return Err("LogFile replay voxel hash mismatch".into());
+    }
+    if replay_bw.state_hash() != direct_body_hash {
+        return Err("LogFile replay BodyWorld state_hash mismatch".into());
+    }
+
+    let (srv_writer, _r3) = make_world().into_writer();
+    let mut server = Server::with_prefabs(srv_writer, prefabs.clone(), Box::new(NoLogic), seed)
+        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
+    let (s_own, c_own) = mem_pair();
+    let (s_shr, c_shr) = mem_pair();
+    server.attach(s_own);
+    server.attach(s_shr);
+    let mut owned = Client::owned(make_world(), c_own)
+        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
+    for (_, p) in prefabs.iter() {
+        owned
+            .register_prefab(std::sync::Arc::clone(p))
+            .map_err(|e| format!("register_prefab: {e}"))?;
+    }
+    let mut shared = Client::shared(std::sync::Arc::clone(server.world()), c_shr);
+
+    for op in ops {
+        server.submit(op.clone());
+        server.tick();
+        for ev in owned.poll() {
+            if let Event::Desync { seq, ours, theirs } = ev {
+                return Err(format!(
+                    "OwnedClient Desync at seq {seq}: ours={ours:?} theirs={theirs:?}"
+                ));
+            }
+        }
+        let _ = shared.poll();
+    }
+    if owned.desynced() {
+        return Err("OwnedClient ended desynced".into());
+    }
+    if server.world().voxel_hash() != direct_voxel_hash
+        || owned.world().voxel_hash() != direct_voxel_hash
+    {
+        return Err("svet-net voxel hash mismatch against direct run".into());
+    }
+    Ok(encoded)
+}
+
+fn execute_physics_scenario(
+    seed: u64,
+    extent: svet_world::ChunkExtent,
+    prefabs: &PrefabRegistry,
+    ops: &[Op],
+    drain_impulses: bool,
+    make_world: impl Fn() -> World,
+) -> Result<(PhysicsRun, usize), String> {
     use svet_physics::{BodyWorld, SolverSettings};
     use svet_world::hash::Fnv1a;
 
-    let (extent, table, prefabs, _) = physics_arena(seed);
-    let make_world = || build_physics_world(seed, extent, &table);
-
-    // 1. Direct execution with per-op voxel census conservation invariant.
     let (mut direct_writer, _res) = make_world().into_writer();
     let mut direct_bw = BodyWorld::new(SolverSettings::default());
     let mut op_log = OpLog::new();
     let mut spawns = 0usize;
     let mut detaches = 0usize;
     let mut settles = 0usize;
+    let mut water_impulses = 0usize;
 
     for (i, op) in ops.iter().enumerate() {
         let before_world = invariants::world_voxel_census(direct_writer.world());
         let before_bodies = direct_bw.voxel_census();
-        let res = op.apply_with_dynamics(&mut direct_writer, &prefabs, Some(&mut direct_bw));
+        let res = op.apply_with_dynamics(&mut direct_writer, prefabs, Some(&mut direct_bw));
         let Ok(ok_res) = res else {
             continue;
         };
         op_log.push(i as u64, op.clone());
+        if drain_impulses {
+            water_impulses += direct_bw.drain_water_impulses().len();
+            invariants::physics_bodies_bounded(&direct_bw, direct_writer.world())?;
+        }
         let after_world = invariants::world_voxel_census(direct_writer.world());
         let after_bodies = direct_bw.voxel_census();
         match &ok_res {
@@ -764,83 +842,45 @@ pub fn run_physics_ops(seed: u64, ops: &[Op]) -> Result<PhysicsRun, String> {
 
     let direct_voxel_hash = direct_writer.world().voxel_hash();
     let direct_body_hash = direct_bw.state_hash();
-
-    // 2. Encode to LogFile bytes, decode, and replay bit-identically.
-    let file = LogFile {
+    let encoded = verify_physics_replay_and_net(
         seed,
-        source_version: SOURCE_VERSION,
         extent,
-        prefabs: prefabs.subset(op_log.prefab_ids()),
-        ops: op_log,
-        inputs: InputLog::new(),
-        materials: Vec::new(),
-    };
-    let encoded = file.encode();
-    let decoded = LogFile::decode(&encoded).map_err(|e| format!("LogFile::decode: {e}"))?;
-    let (mut replay_writer, _r2) = make_world().into_writer();
-    let mut replay_bw = BodyWorld::new(SolverSettings::default());
-    for r in decoded.replay(&mut replay_writer, Some(&mut replay_bw)) {
-        r.map_err(|e| format!("LogFile::replay op failed: {e}"))?;
-    }
-    if replay_writer.world().voxel_hash() != direct_voxel_hash {
-        return Err("LogFile replay voxel hash mismatch".into());
-    }
-    if replay_bw.state_hash() != direct_body_hash {
-        return Err("LogFile replay BodyWorld state_hash mismatch".into());
-    }
-
-    // 3. Replicate through svet_net::mem_pair() (Server + OwnedClient + SharedClient) with 0 Desync.
-    let (srv_writer, _r3) = make_world().into_writer();
-    let mut server = Server::with_prefabs(srv_writer, prefabs.clone(), Box::new(NoLogic), seed)
-        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
-    let (s_own, c_own) = mem_pair();
-    let (s_shr, c_shr) = mem_pair();
-    server.attach(s_own);
-    server.attach(s_shr);
-    let mut owned = Client::owned(make_world(), c_own)
-        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
-    for (_, p) in prefabs.iter() {
-        owned
-            .register_prefab(std::sync::Arc::clone(p))
-            .map_err(|e| format!("register_prefab: {e}"))?;
-    }
-    let mut shared = Client::shared(std::sync::Arc::clone(server.world()), c_shr);
-
-    for op in ops {
-        server.submit(op.clone());
-        server.tick();
-        for ev in owned.poll() {
-            if let Event::Desync { seq, ours, theirs } = ev {
-                return Err(format!(
-                    "OwnedClient Desync at seq {seq}: ours={ours:?} theirs={theirs:?}"
-                ));
-            }
-        }
-        let _ = shared.poll();
-    }
-    if owned.desynced() {
-        return Err("OwnedClient ended desynced".into());
-    }
-    if server.world().voxel_hash() != direct_voxel_hash
-        || owned.world().voxel_hash() != direct_voxel_hash
-    {
-        return Err("svet-net voxel hash mismatch against direct run".into());
-    }
+        prefabs,
+        ops,
+        op_log,
+        (direct_voxel_hash, direct_body_hash),
+        &make_world,
+    )?;
 
     let mut h = Fnv1a::default();
     h.write(&direct_voxel_hash.to_le_bytes());
     h.write(&direct_body_hash.to_le_bytes());
     h.write(&encoded);
-    Ok(PhysicsRun {
-        seed,
-        ops: ops.len(),
-        voxel_hash: direct_voxel_hash,
-        body_hash: direct_body_hash,
-        combined_hash: h.finish(),
-        settles,
-        detaches,
-        spawns,
+    Ok((
+        PhysicsRun {
+            seed,
+            ops: ops.len(),
+            voxel_hash: direct_voxel_hash,
+            body_hash: direct_body_hash,
+            combined_hash: h.finish(),
+            settles,
+            detaches,
+            spawns,
+        },
+        water_impulses,
+    ))
+}
+
+/// Runs `ops` through `Server` + `OwnedClient` + `SharedClient` over `svet_net::mem_pair()`,
+/// checks voxel census conservation after every op up to `SettleResult::{gained, lost}`,
+/// verifies `0` `Desync` errors on `OwnedClient`, and replays from encoded `LogFile` bytes
+/// asserting bit-identical world and `BodyWorld` hashes.
+pub fn run_physics_ops(seed: u64, ops: &[Op]) -> Result<PhysicsRun, String> {
+    let (extent, table, prefabs, _) = physics_arena(seed);
+    execute_physics_scenario(seed, extent, &prefabs, ops, false, || {
+        build_physics_world(seed, extent, &table)
     })
+    .map(|(run, _)| run)
 }
 
 /// Runs a seeded `ticks`-tick physics DST scenario (generation + conservation + replay + net).
@@ -848,6 +888,192 @@ pub fn run_physics_seed(seed: u64, ticks: usize) -> Result<PhysicsRun, String> {
     let (_, _, _, ids) = physics_arena(seed);
     let ops = generate_physics_ops(seed, ticks, &ids);
     run_physics_ops(seed, &ops)
+}
+
+/// Summary of one deterministic liquid-buoyancy physics DST run (Plan 0184 Phase 1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiquidPhysicsRun {
+    /// Seed that generated the op sequence.
+    pub seed: u64,
+    /// Number of ops executed.
+    pub ops: usize,
+    /// Final world voxel hash.
+    pub voxel_hash: u64,
+    /// Final [`svet_physics::BodyWorld::state_hash`].
+    pub body_hash: u64,
+    /// Combined FNV-1a hash of `(voxel_hash, body_hash, log_bytes)`.
+    pub combined_hash: u64,
+    /// Total non-authoritative `WaterImpulse` events emitted on the direct run (`+0` wire bytes).
+    pub water_impulses: usize,
+    /// Number of `SpawnBody` ops applied.
+    pub spawns: usize,
+    /// Number of `Detach` ops applied.
+    pub detaches: usize,
+    /// Number of `Settle` ops applied.
+    pub settles: usize,
+}
+
+/// Builds the deterministic 1x1x1 chunk liquid basin arena and registered prefabs (wooden crate,
+/// wooden plank, stone boulder) for `seed` (Plan 0184 Phase 1).
+pub fn liquid_physics_arena(
+    seed: u64,
+) -> (
+    svet_world::ChunkExtent,
+    svet_world::MaterialTable,
+    svet_world::PrefabRegistry,
+    Vec<u64>,
+) {
+    use svet_world::{LiquidOptics, Material, MaterialTable, Prefab};
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2600,
+        friction: 145,
+        restitution: 20,
+        ..Material::named("stone")
+    });
+    let wood = table.push(Material {
+        density: 600,
+        friction: 140,
+        restitution: 25,
+        ..Material::named("wood")
+    });
+    let _water = table.push(Material::liquid("water", LiquidOptics::default()));
+    let _ = seed;
+
+    let mut prefabs = PrefabRegistry::new();
+    let p_crate = std::sync::Arc::new(Prefab::new([6, 6, 6], vec![wood; 216], None));
+    let p_plank = std::sync::Arc::new(Prefab::new([10, 6, 2], vec![wood; 120], None));
+    let p_boulder = std::sync::Arc::new(Prefab::new([4, 4, 4], vec![stone; 64], None));
+    let ids = vec![
+        prefabs.register(p_crate).unwrap(),
+        prefabs.register(p_plank).unwrap(),
+        prefabs.register(p_boulder).unwrap(),
+    ];
+    let extent = svet_world::ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    (extent, table, prefabs, ids)
+}
+
+/// Generates a seeded stone basin filled with water (`z in 6..18`), an adjacent dry shelf for
+/// shoreline `Mode::Carve` hydrostatic flooding, and detachable pillars overhanging the water.
+pub fn build_liquid_physics_world(
+    seed: u64,
+    extent: svet_world::ChunkExtent,
+    table: &svet_world::MaterialTable,
+) -> World {
+    use svet_world::FnSource;
+    let mut rng = svet_world::hash::SplitMix64(seed ^ 0x4859_4452_0001);
+    let shift = rng.range(0, 2) as i32 * 8;
+    World::generate_with_threads(
+        extent,
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < 6 || !(4..60).contains(&x) || !(4..60).contains(&y) {
+                if z < 24 { 1 } else { AIR }
+            } else if x >= 46 && z < 18 {
+                1
+            } else if (18..26).contains(&z)
+                && ((x >= 16 + shift && x < 24 + shift && (16..24).contains(&y))
+                    || ((32..40).contains(&x) && (32..40).contains(&y)))
+            {
+                2
+            } else if z < 18 {
+                3
+            } else {
+                AIR
+            }
+        }),
+        table,
+        1,
+    )
+}
+
+/// Generates a seeded `ticks`-tick sequence of `SpawnBody`, `Detach`, shoreline `Mode::Carve`
+/// flood edits, `BodyStep` and `Settle` ops over a liquid basin.
+pub fn generate_liquid_physics_ops(seed: u64, ticks: usize, prefab_ids: &[u64]) -> Vec<Op> {
+    use svet_physics::quat_q30_from_axis_angle;
+    use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
+
+    let mut world_rng = svet_world::hash::SplitMix64(seed ^ 0x4859_4452_0001);
+    let first_x = 2 + (world_rng.range(0, 2) as i32);
+    let mut rng = svet_world::hash::SplitMix64(seed ^ 0x4859_4452_0002);
+    let mut ops = Vec::with_capacity(ticks * 2);
+    let mut next_body_id = 1u32;
+    let mut live_ids: Vec<u32> = Vec::new();
+    let detach_cells = [CellCoord([first_x, 2, 2]), CellCoord([4, 4, 2])];
+    let mut detach_idx = 0usize;
+
+    for tick in 0..ticks {
+        if tick == 0 || (tick % 18 == 0 && live_ids.len() < 7) {
+            let pid = prefab_ids[(rng.next_u64() as usize) % prefab_ids.len()];
+            let kind = (rng.next_u64() & 1) as u8;
+            let x = rng.range(12, 42) * FIXED_ONE;
+            let y = rng.range(12, 44) * FIXED_ONE;
+            let z = rng.range(20, 34) * FIXED_ONE;
+            let angle = rng.range(-28_000, 28_000) as i32;
+            let axis_pick = (rng.next_u64() % 3) as usize;
+            let mut axis = [0i64; 3];
+            axis[axis_pick] = 1;
+            let rot_q30 = quat_q30_from_axis_angle(axis, angle);
+            let vx = rng.range(-24, 24);
+            let vy = rng.range(-24, 24);
+            ops.push(Op::SpawnBody {
+                prefab: pid,
+                kind,
+                pos: Fixed3([x, y, z]),
+                rot_q30,
+                lin_vel: Fixed3([vx, vy, 0]),
+                ang_vel: [0, 0, 0],
+            });
+            live_ids.push(next_body_id);
+            next_body_id += 1;
+        }
+        if (tick == 12 || tick == 48 || tick == 84) && detach_idx < detach_cells.len() {
+            ops.push(Op::Detach {
+                cells: vec![detach_cells[detach_idx]],
+                kind: 1,
+            });
+            detach_idx += 1;
+            live_ids.push(next_body_id);
+            next_body_id += 1;
+        }
+        if tick == 64 {
+            ops.push(Op::Edit(EditOp::box_(
+                Fixed3([45 * FIXED_ONE, 20 * FIXED_ONE, 12 * FIXED_ONE]),
+                Fixed3([52 * FIXED_ONE, 36 * FIXED_ONE, 19 * FIXED_ONE]),
+                Mode::Carve,
+            )));
+        }
+        ops.push(Op::BodyStep { ticks: 1 });
+        if tick > 36 && tick % 28 == 0 && !live_ids.is_empty() {
+            let idx = (rng.next_u64() as usize) % live_ids.len();
+            let bid = live_ids.remove(idx);
+            ops.push(Op::Settle { body_id: bid });
+        }
+    }
+    ops
+}
+
+/// Executes `ops` on the liquid physics arena, checking per-step body bounds, solid-material
+/// voxel conservation across physics ops, `WaterImpulse` emission at `+0` wire bytes, bit-exact
+/// `LogFile` byte replay (without draining impulses), and `svet_net::mem_pair()` lockstep
+/// replication (`Server` + `OwnedClient` + `SharedClient`) with `0` `Desync` errors.
+pub fn run_liquid_physics_seed(seed: u64, ticks: usize) -> Result<LiquidPhysicsRun, String> {
+    let (extent, table, prefabs, ids) = liquid_physics_arena(seed);
+    let ops = generate_liquid_physics_ops(seed, ticks, &ids);
+    let (run, water_impulses) =
+        execute_physics_scenario(seed, extent, &prefabs, &ops, true, || {
+            build_liquid_physics_world(seed, extent, &table)
+        })?;
+    Ok(LiquidPhysicsRun {
+        seed: run.seed,
+        ops: run.ops,
+        voxel_hash: run.voxel_hash,
+        body_hash: run.body_hash,
+        combined_hash: run.combined_hash,
+        water_impulses,
+        spawns: run.spawns,
+        detaches: run.detaches,
+        settles: run.settles,
+    })
 }
 
 /// Delta-debugging (ddmin) shrinker over a failing physics op sequence: returns a 1-minimal

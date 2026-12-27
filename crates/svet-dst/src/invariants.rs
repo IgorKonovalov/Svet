@@ -620,3 +620,35 @@ pub fn physics_census_conserved(
     }
     Ok(())
 }
+
+/// Verifies every live rigid body in `bw` stays within world coordinate/velocity limits and
+/// maintains a unit `Q30` orientation quaternion (Plan 0184 Phase 1).
+pub fn physics_bodies_bounded(bw: &svet_physics::BodyWorld, world: &World) -> Result<(), String> {
+    let lim = world.limits();
+    let max_c = lim.coord_max.abs();
+    let q30_one = i128::from(svet_physics::Q30_ONE);
+    let q30_norm2 = q30_one * q30_one;
+    let q30_tol = q30_one * 16; // <= 8 LSBs of Q30 unit norm
+    for b in bw.bodies() {
+        for (axis, &c) in b.pos.0.iter().enumerate() {
+            if c.abs() > max_c {
+                return Err(format!(
+                    "body {:?} pos[{axis}] = {c} exceeded coord_max {max_c}",
+                    b.id
+                ));
+            }
+        }
+        let n2: i128 = b
+            .rot_q30
+            .iter()
+            .map(|&q| i128::from(q) * i128::from(q))
+            .sum();
+        if (n2 - q30_norm2).abs() > q30_tol {
+            return Err(format!(
+                "body {:?} rot_q30 {:?} drifted from unit norm (n2={n2}, want={q30_norm2})",
+                b.id, b.rot_q30
+            ));
+        }
+    }
+    Ok(())
+}

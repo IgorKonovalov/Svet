@@ -1,36 +1,179 @@
-//! Rigid-body prop shapes, `SharedDynamics` adapter, and GPU visual cache for `svet-physics`
-//! bodies inside the fly-through testbed (ADR-0127, Plan 0172 Phase 4).
+//! Rigid-body prop shapes, `SharedDynamics` adapter, `WaterImpulse -> WaveImpulse` conversion,
+//! and GPU visual cache for `svet-physics` bodies inside the fly-through testbed (ADR-0127,
+//! ADR-0135, Plan 0172 Phase 4, Plan 0184 Phase 3).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_entity::{EntityId, MAX_EDGE, MAX_PARTS, Model, Part, Pose};
-use svet_physics::{BodyId, BodyWorld};
-use svet_render::ModelHandle;
+use svet_physics::{BodyId, BodyWorld, WaterImpulse};
+use svet_render::{MAX_WATER_IMPULSES, ModelHandle, WaveImpulse};
 use svet_world::{
-    AIR, BodyStepResult, CellCoord, DetachResult, Dynamics, EditError, Fixed3, MaterialTable,
-    Prefab, PrefabRegistry, SettleResult, SpawnBodyResult, VoxelCoord, WorldWriter,
+    AIR, BodyStepResult, CellCoord, DetachResult, Dynamics, EditError, FIXED_ONE, Fixed3, Material,
+    MaterialId, MaterialTable, Prefab, PrefabRegistry, SettleResult, SpawnBodyResult, VoxelCoord,
+    WorldWriter,
 };
 
-/// Number of built-in interactive rigid-body props registered on the server (`crate`, `boulder`).
-pub const PROP_COUNT: usize = 2;
+/// Number of built-in interactive rigid-body props cycled by `KeyP`:
+/// wooden crate (`600 kg/m^3`), wooden plank (`550 kg/m^3`), and stone boulder (`2600 kg/m^3`).
+pub const PROP_COUNT: usize = 3;
+
+/// Descriptor for one built-in rigid-body prop archetype (Plan 0184 Phase 3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PropSpec {
+    pub slug: &'static str,
+    pub hud_label: &'static str,
+    pub density_kg_m3: u16,
+}
+
+/// Built-in prop cycle in `KeyP` drop order.
+pub const PROP_SPECS: [PropSpec; PROP_COUNT] = [
+    PropSpec {
+        slug: "crate",
+        hud_label: "wooden crate (600 kg/m^3)",
+        density_kg_m3: 600,
+    },
+    PropSpec {
+        slug: "plank",
+        hud_label: "wooden plank (550 kg/m^3)",
+        density_kg_m3: 550,
+    },
+    PropSpec {
+        slug: "boulder",
+        hud_label: "stone boulder (2600 kg/m^3)",
+        density_kg_m3: 2600,
+    },
+];
+
+/// Returns the [`PropSpec`] for `next_prop` modulo [`PROP_COUNT`].
+pub fn next_prop_spec(next_prop: usize) -> PropSpec {
+    PROP_SPECS[next_prop % PROP_COUNT]
+}
 
 /// High-bit tag separating physics-body `EntityId`s from `Walkers::set` entities.
 const BODY_ENTITY_BIT: u32 = 0x8000_0000;
+
+/// Visual coupling gain on displaced-volume entry/exit splashes so realistic `0.14..0.52 m^3`
+/// body plunges raise bold, unmistakable concentric wave crests without clipping `WW_MAX_ETA_M`.
+const BODY_SPLASH_GAIN: f32 = 2.2;
+
+/// Visual coupling gain on lateral waterplane motion for drifting bow wakes.
+const BODY_WAKE_GAIN: f32 = 2.0;
 
 /// Maps a rigid body's [`BodyId`] to a disjoint [`EntityId`] for [`svet_render::EntityMirror`].
 pub fn body_entity_id(id: BodyId) -> EntityId {
     EntityId(BODY_ENTITY_BIT | id.0)
 }
 
-/// Built-in rigid-body prop prefabs registered on `Server` and `Client`:
-/// - `crate` (`8^3` framed wooden/stone crate with high-contrast corner/edge bands so rotation
-///   and stacking alignment read clearly)
-/// - `boulder` (`10^3` rounded stone boulder with banded speckles for slope rolling)
-pub fn prop_prefabs(table: &MaterialTable) -> [(&'static str, Arc<Prefab>); PROP_COUNT] {
-    let base = 1u16;
-    let trim = if table.len() > 2 { 2u16 } else { 1u16 };
+/// Converts one fixed-point [`svet_physics::WaterImpulse`] (`1/256`-voxel coordinates and per-tick
+/// volume/velocity at `tick_hz`) into a metric [`svet_render::WaveImpulse`] integrated over frame
+/// interval `step_s` (ADR-0135, Plan 0184 Phase 3).
+pub fn water_impulse_to_wave(
+    imp: &WaterImpulse,
+    voxel_size: f32,
+    tick_hz: f32,
+    step_s: f32,
+) -> WaveImpulse {
+    let vs = if voxel_size.is_finite() && voxel_size > 0.0 {
+        voxel_size
+    } else {
+        0.10
+    };
+    let m_per_fixed = vs / (FIXED_ONE as f32);
+    let dt = step_s.max(1.0 / 240.0);
+    let dv_m3 = (imp.dv_sub as f32) * m_per_fixed * m_per_fixed * m_per_fixed;
+    WaveImpulse {
+        pos_xy_m: [
+            imp.pos_xy[0] as f32 * m_per_fixed,
+            imp.pos_xy[1] as f32 * m_per_fixed,
+        ],
+        z_surf_m: imp.z_surf as f32 * m_per_fixed,
+        radius_m: (imp.radius as f32 * m_per_fixed).max(0.15),
+        dv_dt_m3_s: (dv_m3 * BODY_SPLASH_GAIN) / dt,
+        vel_xy_m_s: [
+            imp.vel_xy[0] as f32 * m_per_fixed * tick_hz * BODY_WAKE_GAIN,
+            imp.vel_xy[1] as f32 * m_per_fixed * tick_hz * BODY_WAKE_GAIN,
+        ],
+        _pad: 0.0,
+    }
+}
+
+/// Six dedicated material rows (`2` per prop archetype: base + trim/grain/speckle) carrying exact
+/// physical densities (`600`, `550`, `2600 kg/m^3`) so buoyant wooden crates (`60 %` draft),
+/// metacentric wooden planks (`55 %` draft) and sinking stone boulders (`2.6x` water density)
+/// behave identically across every world source.
+pub fn prop_material_rows() -> [Material; 6] {
+    [
+        Material {
+            albedo: [0.46, 0.30, 0.15],
+            roughness: 0.78,
+            density: 600,
+            friction: 145,
+            restitution: 25,
+            ..Material::named("prop_crate_oak")
+        },
+        Material {
+            albedo: [0.22, 0.14, 0.08],
+            roughness: 0.72,
+            density: 600,
+            friction: 145,
+            restitution: 25,
+            ..Material::named("prop_crate_trim")
+        },
+        Material {
+            albedo: [0.58, 0.41, 0.22],
+            roughness: 0.76,
+            density: 550,
+            friction: 140,
+            restitution: 22,
+            ..Material::named("prop_plank_pine")
+        },
+        Material {
+            albedo: [0.36, 0.24, 0.12],
+            roughness: 0.76,
+            density: 550,
+            friction: 140,
+            restitution: 22,
+            ..Material::named("prop_plank_grain")
+        },
+        Material {
+            albedo: [0.38, 0.39, 0.41],
+            roughness: 0.85,
+            density: 2600,
+            friction: 165,
+            restitution: 20,
+            ..Material::named("prop_boulder_granite")
+        },
+        Material {
+            albedo: [0.23, 0.24, 0.26],
+            roughness: 0.82,
+            density: 2600,
+            friction: 165,
+            restitution: 20,
+            ..Material::named("prop_boulder_speckle")
+        },
+    ]
+}
+
+/// Finds an existing material row in `table` by exact `name`.
+pub fn find_material_by_name(table: &MaterialTable, name: &str) -> Option<MaterialId> {
+    (1..table.len() as MaterialId).find(|&id| table.get(id).is_some_and(|m| m.name == name))
+}
+
+/// Builds the three interactive prop prefabs from their 6 resolved material IDs:
+/// - `wooden crate` (`8 x 8 x 8` framed oak crate, `600 kg/m^3`)
+/// - `wooden plank` (`16 x 8 x 2` pine board with lengthwise grain bands, `550 kg/m^3`)
+/// - `stone boulder` (`10 x 10 x 10` rounded granite boulder, `2600 kg/m^3`)
+pub fn prop_prefabs_from_ids(ids: [MaterialId; 6]) -> [(PropSpec, Arc<Prefab>); PROP_COUNT] {
+    let [
+        crate_oak,
+        crate_trim,
+        plank_pine,
+        plank_grain,
+        boulder_base,
+        boulder_speck,
+    ] = ids;
 
     let crate_prefab = Arc::new(Prefab::from_fn([8, 8, 8], |[x, y, z]| {
         let on_x = x == 0 || x == 7;
@@ -38,9 +181,18 @@ pub fn prop_prefabs(table: &MaterialTable) -> [(&'static str, Arc<Prefab>); PROP
         let on_z = z == 0 || z == 7;
         let edge_count = u8::from(on_x) + u8::from(on_y) + u8::from(on_z);
         if edge_count >= 2 {
-            Some(trim)
+            Some(crate_trim)
         } else {
-            Some(base)
+            Some(crate_oak)
+        }
+    }));
+
+    let plank_prefab = Arc::new(Prefab::from_fn([16, 8, 2], |[x, y, _z]| {
+        let border = x == 0 || x == 15 || y == 0 || y == 7;
+        if border || y == 3 {
+            Some(plank_grain)
+        } else {
+            Some(plank_pine)
         }
     }));
 
@@ -53,13 +205,33 @@ pub fn prop_prefabs(table: &MaterialTable) -> [(&'static str, Arc<Prefab>); PROP
         if r2 > 85 {
             None
         } else if (x + y + z).is_multiple_of(5) {
-            Some(trim)
+            Some(boulder_speck)
         } else {
-            Some(base)
+            Some(boulder_base)
         }
     }));
 
-    [("crate", crate_prefab), ("boulder", boulder_prefab)]
+    [
+        (PROP_SPECS[0], crate_prefab),
+        (PROP_SPECS[1], plank_prefab),
+        (PROP_SPECS[2], boulder_prefab),
+    ]
+}
+
+/// Builds the three interactive prop prefabs using existing named material rows in `table` if
+/// present, or falling back to `[1, trim]` for lightweight preview/ghost rendering before any
+/// prop has been spawned into the world (so previewing appends zero materials to `LogFile`).
+pub fn prop_preview_prefabs(table: &MaterialTable) -> [(PropSpec, Arc<Prefab>); PROP_COUNT] {
+    let fallback_trim = if table.len() > 2 { 2u16 } else { 1u16 };
+    let wanted = prop_material_rows();
+    let ids = std::array::from_fn(|i| {
+        find_material_by_name(table, &wanted[i].name).unwrap_or(if i % 2 == 0 {
+            1
+        } else {
+            fallback_trim
+        })
+    });
+    prop_prefabs_from_ids(ids)
 }
 
 /// Adapter letting `Server` drive a `BodyWorld` through [`Dynamics`] while the fly-through's
@@ -206,11 +378,20 @@ pub struct BodyVisuals {
     pub awake: usize,
     /// Sleeping `Debris` bodies count in the 128-body LRU ring.
     pub sleeping_debris: usize,
-    /// Index of the next built-in prop to drop (`crate` / `boulder` cycle).
+    /// Index of the next built-in prop to drop (`wooden crate` / `wooden plank` / `stone boulder`).
     pub next_prop: usize,
+    /// Client-side surface wave impulses queued this frame from rigid bodies, character wading /
+    /// swimming, and shoreline carve/fill edits (Plan 0184 Phase 3).
+    pub wave_impulses: Vec<WaveImpulse>,
 }
 
 impl BodyVisuals {
+    /// Queues one [`WaveImpulse`] for the current frame, bounded by [`MAX_WATER_IMPULSES`].
+    pub fn push_wave_impulse(&mut self, impulse: WaveImpulse) {
+        if self.wave_impulses.len() < MAX_WATER_IMPULSES {
+            self.wave_impulses.push(impulse);
+        }
+    }
     /// Whether no live or settling rigid body visuals exist.
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -285,11 +466,89 @@ impl BodyVisuals {
     /// Appends rigid-body summary to the entities HUD row when any body is live.
     pub fn write_hud_suffix(&self, out: &mut String) {
         if self.total > 0 {
+            let next = next_prop_spec(self.next_prop).hud_label;
             let _ = write!(
                 out,
-                " bodies {} ({} awake, {} debris)",
+                " bodies {} ({} awake, {} debris, next {next})",
                 self.total, self.awake, self.sleeping_debris
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svet_physics::BodyKind;
+
+    #[test]
+    fn prop_cycle_exposes_hud_labeled_crate_plank_and_boulder_densities() {
+        assert_eq!(PROP_COUNT, 3);
+        assert_eq!(
+            PROP_SPECS.map(|s| (s.hud_label, s.density_kg_m3)),
+            [
+                ("wooden crate (600 kg/m^3)", 600),
+                ("wooden plank (550 kg/m^3)", 550),
+                ("stone boulder (2600 kg/m^3)", 2600),
+            ]
+        );
+        assert_eq!(next_prop_spec(3), PROP_SPECS[0]);
+
+        let mut table = MaterialTable::new();
+        let rows = prop_material_rows();
+        let ids = rows.map(|m| table.push(m));
+        let prefabs = prop_prefabs_from_ids(ids);
+        let mut bw = BodyWorld::default();
+        for (spec, prefab) in prefabs {
+            let id = bw
+                .spawn(
+                    BodyKind::Prop,
+                    Arc::clone(&prefab),
+                    &table,
+                    Fixed3([0, 0, 0]),
+                    svet_physics::QUAT_Q30_IDENTITY,
+                )
+                .expect("spawned prop id");
+            let body = bw.get(id).expect("spawned prop");
+            let [sx, sy, sz] = prefab.size();
+            let mut voxels = 0i64;
+            for z in 0..(sz as i32) {
+                for y in 0..(sy as i32) {
+                    for x in 0..(sx as i32) {
+                        if prefab.get([x, y, z]).unwrap_or(AIR) != AIR {
+                            voxels += 1;
+                        }
+                    }
+                }
+            }
+            let expected_mass = voxels * i64::from(spec.density_kg_m3);
+            assert_eq!(
+                body.mass, expected_mass,
+                "{}: mass must match {} kg/m^3 across {voxels} voxels",
+                spec.hud_label, spec.density_kg_m3
+            );
+        }
+    }
+
+    #[test]
+    fn water_impulse_converts_fixed_point_splash_and_wake_to_meters() {
+        let imp = WaterImpulse {
+            body_id: BodyId(1),
+            pos_xy: [10 * FIXED_ONE, -20 * FIXED_ONE],
+            z_surf: 40 * FIXED_ONE,
+            radius: 5 * FIXED_ONE,
+            dv_sub: 64 * FIXED_ONE * FIXED_ONE * FIXED_ONE,
+            vel_xy: [128, -64],
+        };
+        let wave = water_impulse_to_wave(&imp, 0.10, 60.0, 1.0 / 60.0);
+        assert!((wave.pos_xy_m[0] - 1.0).abs() < 1e-5);
+        assert!((wave.pos_xy_m[1] + 2.0).abs() < 1e-5);
+        assert!((wave.z_surf_m - 4.0).abs() < 1e-5);
+        assert!((wave.radius_m - 0.5).abs() < 1e-5);
+        // 64 voxels at 0.10 m = 0.064 m^3 over 1/60 s * 1.35 gain = 5.184 m^3/s.
+        assert!((wave.dv_dt_m3_s - 0.064 * 60.0 * BODY_SPLASH_GAIN).abs() < 1e-3);
+        // 128 fixed/tick = 0.5 vox/tick = 3.0 m/s * 1.5 gain = 4.5 m/s.
+        assert!((wave.vel_xy_m_s[0] - 3.0 * BODY_WAKE_GAIN).abs() < 1e-4);
+        assert!((wave.vel_xy_m_s[1] + 1.5 * BODY_WAKE_GAIN).abs() < 1e-4);
     }
 }

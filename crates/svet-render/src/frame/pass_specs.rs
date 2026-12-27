@@ -68,6 +68,18 @@ pub(super) const P_LIGHT_RICH_BARE_ARMS: usize = 19;
 pub(super) const P_FROXEL_DEPTH: usize = 20;
 pub(super) const P_FROXEL_SCATTER: usize = 21;
 pub(super) const P_FROXEL_INTEGRATE: usize = 22;
+pub(super) const P_WATER_BATHY: usize = 23;
+pub(super) const P_WATER_WAVE: usize = 24;
+
+/// Toroidal 2D shallow-water heightfield and bathymetry refresh modules (`water_wave.wgsl`,
+/// ADR-0135, Plan 0184 Phase 2).
+const WATER_WAVE_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    WATER_WAVE_WGSL,
+];
 
 /// Walk-free modules composed by `froxel_depth` and `froxel_integrate` (ADR-0133).
 const FROXEL_UTIL_MODULES: &[&str] = &[COMMON_WGSL, FROXEL_INTEGRATE_WGSL];
@@ -131,7 +143,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 23] = [
+pub(crate) const PASSES: [PassSpec; 25] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -523,6 +535,32 @@ pub(crate) const PASSES: [PassSpec; 23] = [
             W,
             E,
             Group::OwnAt(&[(3, Io::Uniform), (9, Io::Float3d), (10, F16_3D)]),
+        ],
+        lazy: true,
+    },
+    // Toroidal 2D shallow-water bathymetry refresh and PDE step (`water_wave.wgsl`, ADR-0135):
+    // lazy-built only on liquid worlds (`+0` startup pipelines on dry worlds).
+    PassSpec {
+        label: "water bathy",
+        modules: WATER_WAVE_MODULES,
+        entry: "water_bathy",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[(0, RG32), (1, Io::Float), (2, RG32), (3, Io::Uniform)]),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "water wave",
+        modules: WATER_WAVE_MODULES,
+        entry: "water_wave_step",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::OwnAt(&[(1, Io::Float), (2, RG32), (3, Io::Uniform), (5, Io::Float)]),
         ],
         lazy: true,
     },
