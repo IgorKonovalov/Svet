@@ -4,22 +4,23 @@ mod support;
 
 use support::{device, small, sync_now};
 use svet_render::debug::{
-    cloud_noise_base, cloud_noise_detail, hit_positions, read_rgba8, read_rgba32f,
+    cloud_frame, cloud_noise_base, cloud_noise_detail, hit_positions, read_buffer, read_rgba8,
+    read_rgba16f, read_rgba32f, set_clouds_every_pixel, sky_irradiance,
 };
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameOnce;
 use svet_render::{
-    Camera, CloudQuality, Clouds, Frame, GpuWorld, LightSettings, MirrorWindow, RenderSettings,
-    VolumetricQuality,
+    Camera, CloudQuality, CloudStyle, Clouds, Frame, GpuWorld, LightSettings, MirrorWindow,
+    RenderSettings, VolumetricQuality,
     exposure::Exposure,
     glam::Vec3,
-    settings::{Lighting, RenderScale, ToneMap, UpscalerChoice},
+    settings::{Lighting, RenderScale, ToneMap, UpscalerChoice, WaterReflection},
     wgpu,
 };
-use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialTable, World};
+use svet_world::{AIR, ChunkExtent, FnSource, LiquidOptics, Material, MaterialTable, World};
 
-const W: u32 = 96;
-const H: u32 = 64;
+const W: u32 = 64;
+const H: u32 = 48;
 
 fn small_gpu(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> GpuWorld {
     let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(world.extent())));
@@ -288,4 +289,332 @@ fn clouds_phase1_off_cirrus_and_noise_bake() {
     check_off_zero_bytes_and_pixels(&mut frame, &gpu, sky);
     check_cirrus_brightens_zenith_and_preserves_foreground(&device, &queue, &mut frame, &gpu, sky);
     check_noise_bake_non_degenerate_and_deterministic(&device, &queue, &mut frame, &gpu, sky);
+}
+
+fn flat_lake_world() -> World {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.12, 0.14, 0.15],
+        ..Material::named("stone")
+    });
+    let water = table.push(Material::liquid(
+        "water",
+        LiquidOptics {
+            ior: 1.333,
+            absorption_m: [0.95, 0.55, 0.38],
+            scattering_m: 0.02,
+            wave_scale: 0.0,
+        },
+    ));
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| {
+            if z < 2 {
+                stone
+            } else if z < 12 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+}
+
+fn read_esky_plus_z(device: &wgpu::Device, queue: &wgpu::Queue, frame: &Frame) -> [f32; 3] {
+    let bytes = read_buffer(device, queue, sky_irradiance(frame), 0, 6 * 16);
+    let vals: &[[f32; 4]] = bytemuck::cast_slice(&bytes);
+    [vals[5][0], vals[5][1], vals[5][2]]
+}
+
+fn check_cumulus_smooth_and_voxel_finite_and_deterministic(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    sky: Sky,
+) {
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 14.0),
+        yaw: 0.0,
+        pitch: 0.65,
+        vfov: 1.25,
+    };
+    let light = LightSettings::at_eye();
+    frame.apply_settings(&base_settings(CloudQuality::Low, 0.008));
+    frame.set_sky(Some(sky));
+    set_clouds_every_pixel(frame, true);
+
+    let mut style_images = Vec::new();
+    for style in [CloudStyle::Smooth, CloudStyle::Voxel] {
+        let cfg = Clouds {
+            seed: 7,
+            coverage: 0.6,
+            cirrus_coverage: 0.0,
+            time_s: 0.0,
+            style,
+            ..Clouds::default()
+        };
+        frame.set_clouds(Some(cfg));
+        frame.render(gpu, &cam, &light);
+        let img1 = frame.read_rgba8();
+        let cf_tex = cloud_frame(frame).expect("cloud_frame allocated");
+        let cf = read_rgba16f(device, queue, cf_tex);
+        let mut opaque_count = 0usize;
+        let mut lit_sum = 0.0f64;
+        for px in &cf {
+            for &ch in px {
+                assert!(
+                    ch.is_finite(),
+                    "non-finite cloud_frame texel in {style:?}: {px:?}"
+                );
+            }
+            if px[3] < 0.92 {
+                opaque_count += 1;
+                lit_sum += 0.2126 * f64::from(px[0])
+                    + 0.7152 * f64::from(px[1])
+                    + 0.0722 * f64::from(px[2]);
+            }
+        }
+        assert!(
+            opaque_count > cf.len() / 12,
+            "expected lit cumulus over sky misses in {style:?}, got {opaque_count}/{}",
+            cf.len()
+        );
+        let mean_lit = lit_sum / (opaque_count as f64);
+        assert!(
+            mean_lit > 1.0,
+            "expected positive lit cumulus radiance in {style:?}, got {mean_lit:.4}"
+        );
+
+        // Second render at identical (seed, time) must be bit-identical.
+        frame.render(gpu, &cam, &light);
+        let img2 = frame.read_rgba8();
+        assert_eq!(
+            img1, img2,
+            "cumulus output in {style:?} must be deterministic across repeated frames"
+        );
+        style_images.push(img1);
+    }
+    assert_ne!(
+        style_images[0], style_images[1],
+        "Smooth and Voxel cloud styles must produce distinct sky silhouettes"
+    );
+
+    // Exercise 2x2 temporal reconstruction path across 2 frames (cold + hist_valid): 0 NaN/Inf.
+    set_clouds_every_pixel(frame, false);
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.6,
+        cirrus_coverage: 0.0,
+        style: CloudStyle::Smooth,
+        ..Clouds::default()
+    }));
+    for _ in 0..2 {
+        frame.render_once(gpu, &cam, &light);
+    }
+    let cf = read_rgba16f(device, queue, cloud_frame(frame).expect("cloud_frame"));
+    for px in &cf {
+        assert!(
+            px.iter().all(|c| c.is_finite()),
+            "non-finite 2x2 reconstructed texel: {px:?}"
+        );
+    }
+}
+
+fn check_cloud_sky_shifts_esky_under_overcast(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    sky: Sky,
+) {
+    let cam = sky_and_floor_camera();
+    let light = LightSettings::at_eye();
+    frame.apply_settings(&base_settings(CloudQuality::Low, 0.008));
+    frame.set_sky(Some(sky));
+
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.0,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+    let esky_clear = read_esky_plus_z(device, queue, frame);
+
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.95,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+    let esky_overcast = read_esky_plus_z(device, queue, frame);
+
+    assert!(
+        esky_overcast.iter().all(|v| v.is_finite() && *v > 0.0),
+        "overcast E_sky[+z] must be finite and positive: {esky_overcast:?}"
+    );
+    let y_clear = 0.2126 * esky_clear[0] + 0.7152 * esky_clear[1] + 0.0722 * esky_clear[2];
+    let y_overcast =
+        0.2126 * esky_overcast[0] + 0.7152 * esky_overcast[1] + 0.0722 * esky_overcast[2];
+    let rel_shift = (y_overcast - y_clear).abs() / y_clear.max(1e-5);
+    assert!(
+        rel_shift > 0.05,
+        "expected overcast cloud_sky to shift E_sky[+z]: clear={esky_clear:?} (Y={y_clear:.2}), overcast={esky_overcast:?} (Y={y_overcast:.2}), shift={rel_shift:.3}"
+    );
+}
+
+fn check_water_reflects_cloud_modulation(frame: &mut Frame, gpu: &GpuWorld, sky: Sky) {
+    let cam = Camera {
+        position: Vec3::new(64.0, 64.0, 14.0),
+        yaw: 0.0,
+        pitch: -0.14,
+        vfov: 1.10,
+    };
+    let light = LightSettings::at_eye();
+    let mut s = base_settings(CloudQuality::Low, 0.008);
+    s.water_reflection = WaterReflection::Sky;
+    frame.apply_settings(&s);
+    frame.set_sky(Some(sky));
+
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.0,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+    let clear_lake = frame.read_rgba8();
+
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.7,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+    let cloud_lake = frame.read_rgba8();
+
+    // Lower half of the frame looks across the flat water surface reflecting the upper sky.
+    let mut water_px = 0usize;
+    let mut modulated_px = 0usize;
+    let mut min_delta = i32::MAX;
+    let mut max_delta = i32::MIN;
+    for y in (H / 2)..H {
+        for x in 0..W {
+            let idx = ((y * W + x) * 4) as usize;
+            let la = i32::from(clear_lake[idx])
+                + i32::from(clear_lake[idx + 1])
+                + i32::from(clear_lake[idx + 2]);
+            let lb = i32::from(cloud_lake[idx])
+                + i32::from(cloud_lake[idx + 1])
+                + i32::from(cloud_lake[idx + 2]);
+            let delta = lb - la;
+            min_delta = min_delta.min(delta);
+            max_delta = max_delta.max(delta);
+            if delta.abs() >= 3 {
+                modulated_px += 1;
+            }
+            water_px += 1;
+        }
+    }
+    assert!(
+        modulated_px > water_px / 5 && (max_delta - min_delta) > 8,
+        "expected flat LIQUID tile to reflect cloud luminance modulation: modulated={modulated_px}/{water_px}, delta range=[{min_delta}, {max_delta}]"
+    );
+}
+
+#[test]
+fn clouds_phase2_cumulus_smooth_voxel_esky_and_water_reflection() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let world = flat_lake_world();
+    let gpu = small_gpu(&device, &queue, &world);
+    let sky = sunlit_sky();
+    let mut frame = Frame::new(&device, &queue, W, H);
+
+    check_cumulus_smooth_and_voxel_finite_and_deterministic(&device, &queue, &mut frame, &gpu, sky);
+    check_cloud_sky_shifts_esky_under_overcast(&device, &queue, &mut frame, &gpu, sky);
+    check_water_reflects_cloud_modulation(&mut frame, &gpu, sky);
+}
+
+mod reading {
+    use super::*;
+
+    /// Phase 2 exploration reading (`Lane Rule 2b`): measures lit cumulus luminance across
+    /// `0 deg` (front-lit, sun behind camera), `90 deg` (side-lit), and `180 deg` (backlit,
+    /// looking toward sun) for both `CloudStyle::Smooth` and `CloudStyle::Voxel`.
+    #[test]
+    #[ignore = "reading"]
+    fn sun_azimuth_sweep() {
+        let Some((device, queue)) = device() else {
+            return;
+        };
+        let world = flat_floor_world();
+        let gpu = small_gpu(&device, &queue, &world);
+        let mut frame = Frame::new(&device, &queue, 128, 72);
+        frame.apply_settings(&base_settings(CloudQuality::Medium, 0.008));
+        set_clouds_every_pixel(&mut frame, true);
+        let light = LightSettings::at_eye();
+
+        let cam = Camera {
+            position: Vec3::new(32.0, 32.0, 14.0),
+            yaw: 0.0, // looks along +X (`Camera::basis`)
+            pitch: 0.35,
+            vfov: 1.15,
+        };
+        for (elev_label, elev_deg) in [("mid_25deg", 25.0f32), ("sunset_10deg", 10.0f32)] {
+            let er = elev_deg.to_radians();
+            // Fixed camera looking along +X so all three azimuths measure the exact same
+            // clouds: 0 deg = sun behind camera (-X, front-lit), 90 deg = side (+Y),
+            // 180 deg = sun ahead (+X, backlit).
+            let sun_dirs = [
+                Vec3::new(-er.cos(), 0.0, er.sin()).normalize(),
+                Vec3::new(0.0, er.cos(), er.sin()).normalize(),
+                Vec3::new(er.cos(), 0.0, er.sin()).normalize(),
+            ];
+
+            for style in [CloudStyle::Smooth, CloudStyle::Voxel] {
+                frame.set_clouds(Some(Clouds {
+                    seed: 7,
+                    coverage: 0.60,
+                    cirrus_coverage: 0.0,
+                    style,
+                    ..Clouds::default()
+                }));
+                let mut means = [0.0f64; 3];
+                let mut p95s = [0.0f64; 3];
+                for (idx, sun_v) in sun_dirs.into_iter().enumerate() {
+                    let sun_dir = sun_v.to_array();
+                    let moon_dir = sun_dir.map(|c| -c);
+                    frame.set_sky(Some(Sky::new(Body::sun(sun_dir), Body::moon(moon_dir))));
+                    frame.render(&gpu, &cam, &light);
+                    let cf =
+                        read_rgba16f(&device, &queue, cloud_frame(&frame).expect("cloud_frame"));
+                    let mut lumas: Vec<f64> = cf
+                        .iter()
+                        .filter(|p| p[3] < 0.80)
+                        .map(|p| {
+                            0.2126 * f64::from(p[0])
+                                + 0.7152 * f64::from(p[1])
+                                + 0.0722 * f64::from(p[2])
+                        })
+                        .collect();
+                    lumas.sort_by(f64::total_cmp);
+                    let n = lumas.len().max(1);
+                    means[idx] = lumas.iter().sum::<f64>() / (n as f64);
+                    p95s[idx] = lumas.get((n * 95) / 100).copied().unwrap_or(0.0);
+                }
+                let r90 = means[1] / means[0].max(1e-4);
+                let r180 = means[2] / means[0].max(1e-4);
+                println!(
+                    "SWEEP {elev_label} {style:?}: mean(0/90/180)=({:.2}, {:.2}, {:.2}) p95=({:.2}, {:.2}, {:.2}) ratios(90/0={:.2}x, 180/0={:.2}x)",
+                    means[0], means[1], means[2], p95s[0], p95s[1], p95s[2], r90, r180
+                );
+            }
+        }
+    }
 }

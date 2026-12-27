@@ -16,6 +16,9 @@ pub(crate) const CLOUD_DETAIL_RES: u32 = 32;
 /// Detail 3D noise volume mip levels (`32 -> 1`).
 pub(crate) const CLOUD_DETAIL_MIPS: u32 = 6;
 
+/// Low-res hemisphere cloud sky LUT dimensions (`192 x 64`, `Rgba16Float`).
+pub(crate) const CLOUD_SKY_SIZE: [u32; 2] = [192, 64];
+
 /// `CloudUniform::info[0]` bit: cloud system active this frame.
 pub(crate) const CLOUD_FLAG_ACTIVE: u32 = 1 << 0;
 /// `CloudUniform::info[0]` bit: quarter-res cumulus shell active this frame.

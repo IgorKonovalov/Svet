@@ -46,6 +46,7 @@ impl PassSpec {
 const F16: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
 const F16_3D: Io = Io::Store3d(wgpu::TextureFormat::Rgba16Float);
 const RGBA8_3D: Io = Io::Store3d(wgpu::TextureFormat::Rgba8Unorm);
+const R32: Io = Io::Store(wgpu::TextureFormat::R32Float);
 const RG32: Io = Io::Store(wgpu::TextureFormat::Rg32Float);
 const W: Group = Group::World;
 const E: Group = Group::Empty;
@@ -78,6 +79,9 @@ pub(super) const P_WATER_WAVE: usize = 24;
 pub(super) const P_CLOUD_NOISE_BASE: usize = 25;
 pub(super) const P_CLOUD_NOISE_DETAIL: usize = 26;
 pub(super) const P_CLOUD_NOISE_MIP: usize = 27;
+pub(super) const P_CLOUD_SKY: usize = 28;
+pub(super) const P_CLOUD_MARCH: usize = 29;
+pub(super) const P_CLOUD_RECONSTRUCT: usize = 30;
 
 /// Toroidal 2D shallow-water heightfield and bathymetry refresh modules (`water_wave.wgsl`,
 /// ADR-0135, Plan 0184 Phase 2).
@@ -151,7 +155,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 28] = [
+pub(crate) const PASSES: [PassSpec; 31] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -432,13 +436,14 @@ pub(crate) const PASSES: [PassSpec; 28] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             NIGHT_WGSL,
+            CLOUDS_COMMON_WGSL,
             LIQUID_WGSL,
         ],
         entry: "liquid",
         constants: &[],
         groups: &[
             W,
-            E,
+            Group::Clouds,
             Group::OwnAt(&[
                 (0, Io::Float),
                 (1, Io::Uint),
@@ -603,6 +608,62 @@ pub(crate) const PASSES: [PassSpec; 28] = [
             E,
             Group::CloudsUniform,
             Group::OwnAt(&[(1, Io::Float3d), (2, RGBA8_3D)]),
+        ],
+        lazy: true,
+    },
+    // Low-res 192 x 64 upper-hemisphere cloud + cirrus LUT (`cloud_sky.wgsl`, ADR-0030).
+    PassSpec {
+        label: "cloud sky",
+        modules: &[
+            COMMON_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            CLOUDS_COMMON_WGSL,
+            CLOUD_SKY_WGSL,
+        ],
+        entry: "cloud_sky",
+        constants: &[],
+        groups: &[
+            W,
+            Group::CloudsUniform,
+            Group::Own(&[Io::Float3d, Io::Float3d, F16]),
+        ],
+        lazy: true,
+    },
+    // Quarter-res 2x2 amortised volumetric cumulus march (`cloud_march.wgsl`, ADR-0030).
+    PassSpec {
+        label: "cloud march",
+        modules: &[
+            COMMON_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            CLOUDS_COMMON_WGSL,
+            CLOUD_MARCH_WGSL,
+        ],
+        entry: "cloud_march",
+        constants: &[],
+        groups: &[
+            W,
+            Group::CloudsUniform,
+            Group::Own(&[Io::Float3d, Io::Float3d, Io::Uniform, F16, R32]),
+        ],
+        lazy: true,
+    },
+    // Quarter-res temporal cloud reconstruction (`cloud_reconstruct.wgsl`, ADR-0030).
+    PassSpec {
+        label: "cloud reconstruct",
+        modules: &[
+            COMMON_WGSL,
+            HITREC_WGSL,
+            CLOUDS_COMMON_WGSL,
+            CLOUD_RECONSTRUCT_WGSL,
+        ],
+        entry: "cloud_reconstruct",
+        constants: &[],
+        groups: &[
+            W,
+            Group::CloudsUniform,
+            Group::Own(&[Io::Float, Io::Float, Io::Float, Io::Float, F16, R32]),
         ],
         lazy: true,
     },

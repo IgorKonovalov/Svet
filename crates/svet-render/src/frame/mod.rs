@@ -54,8 +54,10 @@ mod water_wave;
 
 use self::baked::*;
 pub use self::bloom::*;
-pub(crate) use self::clouds::{CLOUD_NOISE_WGSL, CLOUDS_COMMON_WGSL};
-use self::clouds::{CloudState, clouds_layout, clouds_uniform_layout};
+pub(crate) use self::clouds::{
+    CLOUD_MARCH_WGSL, CLOUD_NOISE_WGSL, CLOUD_RECONSTRUCT_WGSL, CLOUD_SKY_WGSL, CLOUDS_COMMON_WGSL,
+};
+use self::clouds::{CloudPassBinds, CloudState, clouds_layout, clouds_uniform_layout};
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
@@ -299,6 +301,7 @@ impl Frame {
         self.liquid.waves.reset_state();
         self.exposure.restore_initial(&self.queue);
         self.media.restore_initial();
+        self.clouds.reset_temporal();
         self.reset_exposure();
     }
 
@@ -383,6 +386,7 @@ impl Frame {
         h.valid = false;
         h.encoded = false;
         self.media.reset_temporal();
+        self.clouds.reset_temporal();
     }
 
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
@@ -713,6 +717,7 @@ impl Frame {
         self.sync_bloom();
         self.far.fit(device, [w, h]);
         self.liquid.clear_targets();
+        self.clouds.clear_targets();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

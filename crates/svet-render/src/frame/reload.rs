@@ -75,7 +75,7 @@ impl Frame {
         };
         let sky = self
             .sky
-            .rebuild(&self.device, &changed, &next)
+            .rebuild(&self.device, &self.pipes.clouds_layout, &changed, &next)
             .map_err(&err)?;
         let far = self
             .far

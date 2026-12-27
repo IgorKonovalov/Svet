@@ -1,5 +1,6 @@
-// Shared volumetric cloud uniform, flag helpers, planetary shell intersection and analytic
-// upper cirrus evaluation (`ADR-0030`, `Plan 0187`).
+// Shared volumetric cloud uniform, flag helpers, planetary shell intersection, procedural
+// weather/density/multi-scatter evaluation, `cloud_sky` hemisphere LUT lookup and analytic
+// upper cirrus (`ADR-0030`, `Plan 0187`).
 //
 // Standalone module: declares only `@group(1) @binding(0) var<uniform> clouds: CloudUniform;`
 // and pure helpers so both cloud producer passes (`cloud_noise`, `cloud_march`,
@@ -59,6 +60,10 @@ fn clouds_sky_lut_active() -> bool {
     return (clouds.info.x & CLOUD_FLAG_SKY_LUT) != 0u;
 }
 
+fn clouds_every_pixel() -> bool {
+    return (clouds.info.x & CLOUD_FLAG_EVERY_PIXEL) != 0u;
+}
+
 // Fast integer hash (PCG finalizer), bit-identical across backends.
 fn cloud_pcg(v_in: u32) -> u32 {
     let state = v_in * 747796405u + 2891336453u;
@@ -89,6 +94,21 @@ fn cloud_hg(cos_theta: f32, g: f32) -> f32 {
     return (1.0 - g2) / (4.0 * CLOUD_PI * denom * sqrt(denom));
 }
 
+// Dual-lobe HG phase with low-angle 180-deg sunset forward clamp and front-lit 0-deg
+// multi-scatter backscatter compensation (ADR-0030, volumetric-cloud-multiple-scattering.md).
+fn cloud_phase(cos_theta: f32, g_scale: f32) -> f32 {
+    let g_fwd = 0.74 * g_scale;
+    let g_back = -0.32 * g_scale;
+    let p_fwd = min(cloud_hg(cos_theta, g_fwd), 0.72);
+    let p_back = cloud_hg(cos_theta, g_back);
+    let dual = mix(p_back, p_fwd, 0.62);
+    // Sun behind camera (cos_theta -> -1): gentle backscatter floor compensates 3-octave
+    // under-prediction without overpowering side-lit/backlit contrast.
+    let front_w = smoothstep(0.15, -0.95, cos_theta);
+    let iso_floor = 0.024 * (1.0 - 0.5 * g_scale);
+    return dual + iso_floor + 0.048 * front_w;
+}
+
 // Distance in km along a ray from planetary radius `r_km` at zenith cosine `mu` to a sphere of
 // radius `target_km` (positive near or far root). Returns -1.0 when the ray misses.
 fn cloud_sphere_hit_km(r_km: f32, mu: f32, target_km: f32, take_far: bool) -> f32 {
@@ -101,6 +121,15 @@ fn cloud_sphere_hit_km(r_km: f32, mu: f32, target_km: f32, take_far: bool) -> f3
         return -r_km * mu + s;
     }
     return -r_km * mu - s;
+}
+
+// Effective cumulus top altitude in metres: stays at `base_m + thickness_m` in fair weather
+// (`coverage <= 0.55`) to skip empty upper altitude, rising smoothly to `anvil_top_m` under
+// heavy/stormy coverage (`0.55..0.95`).
+fn cloud_effective_top_m() -> f32 {
+    let fair_top = clouds.shell.z + clouds.shell.w;
+    let anvil_w = smoothstep(0.55, 0.90, clouds.shell.x);
+    return mix(fair_top, clouds.upper.x, anvil_w);
 }
 
 // Ray entry and exit distances `(t_enter_m, t_exit_m)` in metres through the planetary shell
@@ -145,6 +174,226 @@ fn cloud_shell_bounds_m(
         return vec2<f32>(-1.0);
     }
     return vec2<f32>(0.0, t1 * 1000.0);
+}
+
+// Single-tap repeating nearest `textureLoad` on a power-of-two 3D texture at integer mip
+// level `mip` (used by sun optical-depth integrals and the coarse `cloud_sky` hemisphere LUT).
+fn cloud_sample_3d_nearest(tex: texture_3d<f32>, uvw: vec3<f32>, mip: i32) -> vec4<f32> {
+    let dims = vec3<i32>(textureDimensions(tex, mip));
+    let mask = vec3<u32>(dims - vec3<i32>(1));
+    let b = vec3<u32>(vec3<i32>(floor(uvw * vec3<f32>(dims)))) & mask;
+    return textureLoad(tex, vec3<i32>(i32(b.x), i32(b.y), i32(b.z)), mip);
+}
+
+// Repeating trilinear `textureLoad` on a power-of-two 3D texture at integer mip level `mip`.
+fn cloud_sample_3d(tex: texture_3d<f32>, uvw: vec3<f32>, mip: i32) -> vec4<f32> {
+    let dims = vec3<i32>(textureDimensions(tex, mip));
+    let mask = vec3<u32>(dims - vec3<i32>(1));
+    let p = uvw * vec3<f32>(dims) - 0.5;
+    let i0 = vec3<i32>(floor(p));
+    let f = p - floor(p);
+    let b0 = vec3<u32>(i0) & mask;
+    let b1 = (b0 + vec3<u32>(1u)) & mask;
+    let c000 = textureLoad(tex, vec3<i32>(i32(b0.x), i32(b0.y), i32(b0.z)), mip);
+    let c100 = textureLoad(tex, vec3<i32>(i32(b1.x), i32(b0.y), i32(b0.z)), mip);
+    let c010 = textureLoad(tex, vec3<i32>(i32(b0.x), i32(b1.y), i32(b0.z)), mip);
+    let c110 = textureLoad(tex, vec3<i32>(i32(b1.x), i32(b1.y), i32(b0.z)), mip);
+    let c001 = textureLoad(tex, vec3<i32>(i32(b0.x), i32(b0.y), i32(b1.z)), mip);
+    let c101 = textureLoad(tex, vec3<i32>(i32(b1.x), i32(b0.y), i32(b1.z)), mip);
+    let c011 = textureLoad(tex, vec3<i32>(i32(b0.x), i32(b1.y), i32(b1.z)), mip);
+    let c111 = textureLoad(tex, vec3<i32>(i32(b1.x), i32(b1.y), i32(b1.z)), mip);
+    let x00 = mix(c000, c100, f.x);
+    let x10 = mix(c010, c110, f.x);
+    let x01 = mix(c001, c101, f.x);
+    let x11 = mix(c011, c111, f.x);
+    return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+
+// Clamped bilinear `textureLoad` on a 2D texture at normalized `uv` in `[0, 1]^2`.
+fn cloud_sample_2d_clamped(tex: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {
+    let dims = vec2<i32>(textureDimensions(tex));
+    let p = clamp(uv, vec2<f32>(0.0), vec2<f32>(1.0)) * vec2<f32>(dims) - 0.5;
+    let i0 = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let q00 = clamp(i0, vec2<i32>(0), dims - vec2<i32>(1));
+    let q10 = clamp(i0 + vec2<i32>(1, 0), vec2<i32>(0), dims - vec2<i32>(1));
+    let q01 = clamp(i0 + vec2<i32>(0, 1), vec2<i32>(0), dims - vec2<i32>(1));
+    let q11 = clamp(i0 + vec2<i32>(1, 1), vec2<i32>(0), dims - vec2<i32>(1));
+    let a = mix(textureLoad(tex, q00, 0), textureLoad(tex, q10, 0), f.x);
+    let b = mix(textureLoad(tex, q01, 0), textureLoad(tex, q11, 0), f.x);
+    return mix(a, b, f.y);
+}
+
+// Upper-hemisphere `cloud_sky` LUT parameterization (`192 x 64`): azimuth wraps X, `sqrt(dz)`
+// concentrates resolution near the horizon where cloud banks and lake reflections sit.
+fn cloud_sky_uv(d: vec3<f32>) -> vec2<f32> {
+    var az = atan2(d.y, d.x);
+    if (az < 0.0) {
+        az += 2.0 * CLOUD_PI;
+    }
+    let u = az / (2.0 * CLOUD_PI);
+    let v = sqrt(clamp(d.z, 0.0, 1.0));
+    return vec2<f32>(u, v);
+}
+
+fn cloud_sky_dir(uv: vec2<f32>) -> vec3<f32> {
+    let az = uv.x * (2.0 * CLOUD_PI);
+    let dz = uv.y * uv.y;
+    let horiz = sqrt(max(1.0 - dz * dz, 0.0));
+    return vec3<f32>(cos(az) * horiz, sin(az) * horiz, dz);
+}
+
+// Bilinear tap of the `192 x 64` `cloud_sky` hemisphere LUT (wrapping X, clamped Y).
+fn cloud_sky_sample(csky: texture_2d<f32>, d: vec3<f32>) -> vec4<f32> {
+    if (d.z <= 0.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let uv = cloud_sky_uv(d);
+    let dims = vec2<i32>(textureDimensions(csky));
+    let p = uv * vec2<f32>(dims) - 0.5;
+    let i0 = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let x0 = ((i0.x % dims.x) + dims.x) % dims.x;
+    let x1 = (x0 + 1) % dims.x;
+    let y0 = clamp(i0.y, 0, dims.y - 1);
+    let y1 = clamp(i0.y + 1, 0, dims.y - 1);
+    let a = mix(textureLoad(csky, vec2<i32>(x0, y0), 0), textureLoad(csky, vec2<i32>(x1, y0), 0), f.x);
+    let b = mix(textureLoad(csky, vec2<i32>(x0, y1), 0), textureLoad(csky, vec2<i32>(x1, y1), 0), f.x);
+    return mix(a, b, f.y);
+}
+
+// Procedural weather map at world-metre horizontal position `xy_m`:
+// returns `vec2(local_coverage, archetype_type)` in `[0, 1]^2`.
+fn cloud_weather(xy_m: vec2<f32>) -> vec2<f32> {
+    let seed = clouds.info.w ^ 0x3C6Eu;
+    let adv = xy_m - clouds.wind.xy * clouds.upper.w;
+    let p0 = adv * 0.00014;
+    let n_macro = 0.62 * cloud_value2d(p0, seed)
+        + 0.38 * cloud_value2d(p0 * 2.17 + vec2<f32>(11.3, -5.7), seed ^ 29u);
+    let n_cell = cloud_value2d(p0 * 4.35 + vec2<f32>(-4.2, 9.8), seed ^ 61u);
+    let weather_n = clamp(0.72 * n_macro + 0.28 * n_cell, 0.0, 1.0);
+    // Stretch bilinear value-noise range `[0.22..0.78]` cleanly to `[0..1]`.
+    let w = clamp((weather_n - 0.22) / 0.56, 0.0, 1.0);
+
+    // Map global coverage slider smoothly into local cloud mask (`0.45` -> ~45% puffy cover).
+    let g_cov = clouds.shell.x;
+    let thresh = clamp(1.0 - g_cov * 1.15, 0.0, 0.98);
+    let local_cov = clamp((w - thresh) / max(1.0 - thresh, 0.22), 0.0, 1.0);
+    let puff = smoothstep(0.0, 0.55, local_cov);
+    // High coverage (>0.78) fills gaps smoothly into a solid overcast deck.
+    let overcast_fill = smoothstep(0.75, 0.98, g_cov);
+    let cov = mix(puff, max(puff, 0.72 + 0.28 * w), overcast_fill);
+
+    // Storm-cell archetype (towering congestus / anvil) active only where coverage is high.
+    let anvil_gate = smoothstep(0.55, 0.90, g_cov);
+    let storm_n = cloud_value2d(adv * 0.000095 + vec2<f32>(23.1, -17.4), seed ^ 107u);
+    let w_type = clamp(storm_n * anvil_gate, 0.0, 1.0);
+    return vec2<f32>(cov, w_type);
+}
+
+// Vertical cumulus / anvil height profile for normalized altitude `h` in `[0, 1]` and
+// archetype `w_type` in `[0, 1]`.
+fn cloud_height_profile(h: f32, w_type: f32, fair_frac: f32) -> f32 {
+    if (h <= 0.0 || h >= 1.0) {
+        return 0.0;
+    }
+    let bot = smoothstep(0.0, 0.14, h);
+    let top_h = mix(fair_frac, 0.98, w_type);
+    let top = 1.0 - smoothstep(top_h * 0.68, top_h, h);
+    // Anvil canopy spread near the top of tall storm cells (`w_type > 0.5`).
+    let anvil_shelf = w_type * smoothstep(0.68, 0.84, h) * (1.0 - smoothstep(0.88, 0.99, h));
+    return clamp(bot * top + 0.45 * anvil_shelf, 0.0, 1.0);
+}
+
+// Evaluates cumulus extinction coefficient (`m^-1`) at world-metre position `p_m` (`p_m.z` is
+// altitude above sea level in metres). Supports both `CloudStyle::Smooth` (0) and
+// `CloudStyle::Voxel` (1).
+fn cloud_density_at(
+    p_m: vec3<f32>,
+    base_tex: texture_3d<f32>,
+    detail_tex: texture_3d<f32>,
+    mip: i32,
+    do_detail: bool,
+) -> f32 {
+    let base_m = clouds.shell.z;
+    let eff_top_m = cloud_effective_top_m();
+    let span_m = max(eff_top_m - base_m, 100.0);
+    var p = p_m;
+    let is_voxel = clouds.info.z == 1u;
+    if (is_voxel) {
+        // Macro-voxel quantization (`160 m` horizontal x `110 m` vertical cells) for chunky
+        // voxel-stepped cumulus silhouettes trialled in Phase 4.
+        let cell = vec3<f32>(160.0, 160.0, 110.0);
+        p = (floor(p / cell) + 0.5) * cell;
+    }
+    let h = (p.z - base_m) / span_m;
+    if (h <= 0.0 || h >= 1.0) {
+        return 0.0;
+    }
+    let weather = cloud_weather(p.xy);
+    let cov = weather.x;
+    if (cov <= 0.005) {
+        return 0.0;
+    }
+    let fair_frac = clamp(clouds.shell.w / span_m, 0.2, 1.0);
+    let h_prof = cloud_height_profile(h, weather.y, fair_frac);
+    if (h_prof <= 0.005) {
+        return 0.0;
+    }
+
+    // Wind advection + gentle upper shear tilt.
+    let adv = vec3<f32>(
+        p.x - clouds.wind.x * clouds.upper.w + h * 180.0,
+        p.y - clouds.wind.y * clouds.upper.w,
+        p.z - base_m,
+    );
+    let base_uvw = adv * vec3<f32>(0.00028, 0.00028, 0.00034);
+    var bn: vec4<f32>;
+    if (do_detail && !is_voxel) {
+        bn = cloud_sample_3d(base_tex, base_uvw, mip);
+    } else {
+        bn = cloud_sample_3d_nearest(base_tex, base_uvw, mip);
+    }
+    let low_fbm = 0.625 * bn.y + 0.25 * bn.z + 0.125 * bn.w;
+    let base_shape = clamp(0.65 * bn.x + 0.35 * low_fbm, 0.0, 1.0);
+    let shape = base_shape * h_prof;
+    let shape_erode = mix(0.66, 0.18, cov);
+    var d = clamp((shape - shape_erode) / max(1.0 - shape_erode, 0.25), 0.0, 1.0) * cov;
+    if (d <= 0.002) {
+        return 0.0;
+    }
+
+    if (do_detail && !is_voxel && clouds.wind.z > 0.0) {
+        let det_uvw = adv * 0.00145 + vec3<f32>(0.0, 0.0, clouds.upper.w * 0.004);
+        let dn = cloud_sample_3d(detail_tex, det_uvw, 0);
+        let det_fbm = 0.625 * dn.x + 0.25 * dn.y + 0.125 * dn.z;
+        // Billowy wisps at the base, crisp cauliflower erosion near the top.
+        let det_mod = mix(det_fbm, 1.0 - det_fbm, clamp(h * 1.4, 0.0, 1.0));
+        let erode = det_mod * 0.55 * clouds.wind.z * (1.0 - d * 0.65);
+        d = clamp((d - erode) / max(1.0 - erode, 0.25), 0.0, 1.0);
+    } else if (is_voxel) {
+        // Crisp step threshold for voxel clouds so individual macro-voxels read solidly.
+        d = smoothstep(0.08, 0.22, d) * mix(0.65, 1.0, d);
+    }
+
+    // Slight altitude density ramp: softer fluffy bases, denser sunlit upper cores.
+    let alt_boost = mix(0.65, 1.15, smoothstep(0.0, 0.55, h));
+    return d * clouds.shell.y * alt_boost;
+}
+
+// 3-octave Wrenninge/Hillaire multi-scattering sun contribution from sun optical depth
+// `tau_sun`, view-sun cosine `cos_theta`, and local height fraction `h_frac`.
+fn cloud_multi_scatter(tau_sun: f32, cos_theta: f32, h_frac: f32) -> f32 {
+    let front_w = smoothstep(0.15, -0.95, cos_theta);
+    // Octave 0: single scatter; octaves 1 & 2: progressively wider phase & softer extinction.
+    let ms0 = exp(-tau_sun) * cloud_phase(cos_theta, 1.0);
+    let ms1 = 0.60 * exp(-tau_sun * 0.32) * cloud_phase(cos_theta, 0.50);
+    let ms2 = 0.40 * exp(-tau_sun * 0.10) * cloud_phase(cos_theta, 0.16);
+    // Shallow-depth front-lit diffuse bounce prevents flat grey drop at 0 deg azimuth.
+    let front_bounce = 0.030 * front_w * exp(-tau_sun * 0.25) * mix(0.6, 1.0, h_frac);
+    // Gentle powder darkening on backlit/side-lit edges (disabled when front-lit).
+    let powder = mix(1.0, 0.68 + 0.32 * (1.0 - exp(-2.0 * tau_sun)), 0.32 * smoothstep(-0.20, 0.85, cos_theta));
+    return (ms0 + ms1 + ms2) * powder + front_bounce;
 }
 
 // Analytic upper-troposphere cirrus sheet (`9-11 km`, centred at `CIRRUS_ALT_M`): wispy

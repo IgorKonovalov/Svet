@@ -141,7 +141,7 @@ pub struct Clouds {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `Clouds` API, `CloudQuality`, 3D noise bake, cirrus and live sliders | dev | done |
-| 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration) | dev | not started |
+| 2: Quarter-res temporal cumulus shell, voxel-stepped arm and `cloud_sky` LUT (exploration) | dev | done |
 | 3: `512^2` Beer Shadow Map, altitude-aware sun shadows, crepuscular shafts and outdoor defaults | dev | not started |
 | 4: Owner Linux look window across smooth vs voxel cumulus, cirrus, lakes and sunset shafts | human | not started |
 | 5: Apply picks, lavapipe goldens, RTX 3080 NFR readings and docs | dev | not started |
@@ -149,6 +149,7 @@ pub struct Clouds {
 ### Notes
 
 - Phase 1: `CloudUniform::info` replaces WGSL reserved keyword `meta`; cloud noise baking is skipped when `coverage == 0 || density == 0` (cirrus-only needs `0 B` 3D noise); live `Tab`/Inspector slider labels use compact `<= 13`-char names (`cloud cover`, `cloud thick`, `cloud wind`, `cloud dir`, `cirrus cover`, `cirrus depth`) so `svet-editor`'s 256 px inspector keeps its width.
+- Phase 2: `sky_irradiance.wgsl` gates `cloud_sky` coupling on `CLOUD_FLAG_CUMULUS` so cirrus-only preserves foreground terrain bit-identity while `liquid.wgsl` reflects both cumulus and cirrus; `cloud_sky` and sun optical-depth marches use single-tap nearest 3D noise at mip 1/2 while primary `Smooth` cumulus keeps trilinear base + detail erosion.
 
 ### Close triggers
 

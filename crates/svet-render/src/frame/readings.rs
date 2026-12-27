@@ -136,6 +136,18 @@ pub fn set_clouds_every_pixel(frame: &mut Frame, on: bool) {
     frame.clouds.every_pixel = on;
 }
 
+/// The `192 x 64` `Rgba16Float` upper-hemisphere `cloud_sky` LUT, or `None` while clouds are
+/// inactive (ADR-0030).
+pub fn cloud_sky_lut(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.clouds.sky_lut()
+}
+
+/// The reconstructed quarter-res `Rgba16Float` cumulus frame texture, or `None` while clouds
+/// are inactive (ADR-0030).
+pub fn cloud_frame(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.clouds.frame_tex(frame.cur)
+}
+
 /// The light pass's irradiance (rgba16float: the emissive sample in rgb; in a 1 at a fresh
 /// pixel, one whose shadow ray entered the box of an entity with a moved part or whose hit
 /// is a moved part's voxel, else 0; in the steps view the list's shadow rays' counters, the

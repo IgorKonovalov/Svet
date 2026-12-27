@@ -734,6 +734,11 @@ pub const NAMES: &[Name] = &[
     ),
     scope("gpu:sky view", Gpu, "the sky's view table toward the sun"),
     scope(
+        "gpu:cloud sky",
+        Gpu,
+        "192x64 upper-hemisphere cloud and cirrus LUT for E_sky and water reflections",
+    ),
+    scope(
         "gpu:sky irradiance",
         Gpu,
         "the sky's irradiance on the ground",
@@ -757,6 +762,16 @@ pub const NAMES: &[Name] = &[
         "gpu:froxel integrate",
         Gpu,
         "3D froxel Beer-Lambert front-to-back slice integration",
+    ),
+    scope(
+        "gpu:cloud march",
+        Gpu,
+        "quarter-res 2x2 amortised volumetric cumulus shell raymarch",
+    ),
+    scope(
+        "gpu:cloud reconstruct",
+        Gpu,
+        "quarter-res temporal reconstruction of amortised cumulus frames",
     ),
     scope(
         "gpu:far raster",

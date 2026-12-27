@@ -662,6 +662,11 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                     );
                     sky_l = sky_l * cir.a + cir.rgb;
                 }
+                if (clouds_cumulus_active() && sky_on() && (sky.flags & SKY_UNIFORM) == 0u) {
+                    let c_uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
+                    let cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
+                    sky_l = sky_l * cum.a + cum.rgb;
+                }
                 c = media_at(px, rec, ray, sky_l * ex, ex);
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
                     let h = sky_altitude(ray.o);
