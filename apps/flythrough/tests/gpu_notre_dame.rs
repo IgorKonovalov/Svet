@@ -1,5 +1,5 @@
 //! Headless GPU verification of `--source notre-dame` (`0.05 m` voxels, `Plan 0177 Phase 3`,
-//! `Plan 0178 Phases 2, 3 and 6`): verifies default `r_full = 18` (`r_lod >= 24`), renders
+//! `Plan 0178 Phases 2, 3 and 6`): verifies default `r_full = 32` (`r_lod = 34`), renders
 //! `parvis`, `nave`, `--shot forest`, settled upper West Tower `BakeQueue` headroom (`pool_full == 0`,
 //! `in_view waiting == 0`, zero pitch-black sunlit tower stone) and `96 m` *fleche* silhouette
 //! views (`parvis` near + `quai` `~260 m` clip level 3) on one shared software/test device +
@@ -287,7 +287,7 @@ fn verify_forest_dormer_shafts(
 }
 
 /// Phase 6 Done-when: settles the upper North West Tower (`TOWERS_EXTENT`) through the live
-/// `BakeQueue` at `notre-dame`'s default `r_full = 18` (`r_lod = 24`), asserting `pool_full == 0`,
+/// `BakeQueue` at `notre-dame`'s default `r_full = 32` (`r_lod = 34`), asserting `pool_full == 0`,
 /// `drain_waiting == 0`, `unbaked == 0` (`q.empty()`), and `0` pitch-black unlit stone pixels on
 /// the sunlit West Tower facade under afternoon daylight.
 fn verify_west_towers_settled_bake_headroom(
@@ -467,13 +467,12 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
         .expect("notre-dame flags parse")
         .render_settings();
     assert_eq!(
-        s.build.residency.r_full, 18,
-        "notre-dame default r_full must be 18"
+        s.build.residency.r_full, 32,
+        "notre-dame default r_full must be 32"
     );
-    assert!(
-        s.build.residency.r_lod >= 24,
-        "notre-dame default r_lod must be >= 24 (got {})",
-        s.build.residency.r_lod
+    assert_eq!(
+        s.build.residency.r_lod, 34,
+        "notre-dame default r_lod must be 34"
     );
     let Exposure::Auto(auto) = s.lighting.exposure else {
         panic!("notre-dame starts under auto exposure");
@@ -592,7 +591,7 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     drop(world);
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
 
-    // 4. Settle the upper North West Tower through the live `BakeQueue` at `r_full = 18`
+    // 4. Settle the upper North West Tower through the live `BakeQueue` at `r_full = 32`
     // and assert `pool_full == 0`, `drain_waiting == 0`, `unbaked == 0` and `0` pitch-black stone.
     verify_west_towers_settled_bake_headroom(&device, &queue, &mut frame, &s, &source);
 

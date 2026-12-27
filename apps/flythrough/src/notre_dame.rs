@@ -1,6 +1,7 @@
-//! `--source notre-dame` wiring for `apps/flythrough`: `0.05 m` voxel edge, `r_full = 18`
-//! (`Floor`+) / `16` (`Portable`) with `r_lod = 24` residency defaults (`Plan 0178 Phase 6`),
-//! material composition, camera shots and streamed world construction (`ADR-0132`, `Plan 0177`).
+//! `--source notre-dame` wiring for `apps/flythrough`: `0.05 m` voxel edge, `r_full = 32, r_lod = 34`
+//! (`Floor`+) / `r_full = 16, r_lod = 24` (`Portable`) residency defaults (`ADR-0132`,
+//! `Plan 0178 Phase 6`), material composition, camera shots and streamed world construction
+//! (`Plan 0177`).
 
 use crate::app::Pending;
 use crate::cli::Args;
@@ -17,11 +18,12 @@ use svet_world::{
 /// Metric edge of one voxel on `--source notre-dame` (`5 cm`).
 pub const VOXEL_SIZE_M: f32 = 0.05;
 
-/// Default `5 cm` near residency on `Floor`, `Performance`, `High` and `Rich` (`57.6 m` full
-/// radius, `~24.4K` chunks + `10 cm` `L1` coarse shell across the `130 m` cathedral, `Plan 0178 Phase 6`).
+/// Default `5 cm` near residency on `Floor`, `Performance`, `High` and `Rich` (`102.4 m` full
+/// radius, `switch_t[0] ~97.6 m` clearing the West Facade from `parvis`; `ADR-0132`,
+/// `Plan 0178 Phase 6`).
 pub const RESIDENCY_FULL: Residency = Residency {
-    r_full: 18,
-    r_lod: 24,
+    r_full: 32,
+    r_lod: 34,
     hysteresis: 1,
     clip: None,
 };
