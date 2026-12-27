@@ -286,8 +286,11 @@ fn cloud_weather(xy_m: vec2<f32>) -> vec2<f32> {
 
     // Storm-cell archetype (towering congestus / anvil) active only where coverage is high.
     let anvil_gate = smoothstep(0.55, 0.90, g_cov);
-    let storm_n = cloud_value2d(adv * 0.000095 + vec2<f32>(23.1, -17.4), seed ^ 107u);
-    let w_type = clamp(storm_n * anvil_gate, 0.0, 1.0);
+    var w_type = 0.0;
+    if (anvil_gate > 0.0) {
+        let storm_n = cloud_value2d(adv * 0.000095 + vec2<f32>(23.1, -17.4), seed ^ 107u);
+        w_type = clamp(storm_n * anvil_gate, 0.0, 1.0);
+    }
     return vec2<f32>(cov, w_type);
 }
 
@@ -382,18 +385,25 @@ fn cloud_density_at(
 }
 
 // 3-octave Wrenninge/Hillaire multi-scattering sun contribution from sun optical depth
-// `tau_sun`, view-sun cosine `cos_theta`, and local height fraction `h_frac`.
+// `tau_sun`, view-sun cosine `cos_theta`, and local height fraction `h_frac`. Bounded by
+// physical Lambertian energy conservation (`<= 1 / pi`) so cloud bases sculpt naturally and
+// overcast `E_sky` never exceeds direct sunlight.
 fn cloud_multi_scatter(tau_sun: f32, cos_theta: f32, h_frac: f32) -> f32 {
     let front_w = smoothstep(0.15, -0.95, cos_theta);
+    // Natural cloud-belly self-shadowing: deep undersides (`h_frac -> 0`, high `tau_sun`)
+    // darken softly while sunlit tops and edges (`h_frac -> 1`) stay bright white.
+    let base_shade = mix(0.28, 1.0, smoothstep(0.0, 0.55, h_frac));
+    let deep_w = smoothstep(0.5, 4.0, tau_sun);
+    let belly = mix(1.0, base_shade, deep_w);
     // Octave 0: single scatter; octaves 1 & 2: progressively wider phase & softer extinction.
     let ms0 = exp(-tau_sun) * cloud_phase(cos_theta, 1.0);
-    let ms1 = 0.60 * exp(-tau_sun * 0.32) * cloud_phase(cos_theta, 0.50);
-    let ms2 = 0.40 * exp(-tau_sun * 0.10) * cloud_phase(cos_theta, 0.16);
+    let ms1 = 0.55 * exp(-tau_sun * 0.35) * cloud_phase(cos_theta, 0.50);
+    let ms2 = 0.30 * exp(-tau_sun * 0.14) * cloud_phase(cos_theta, 0.16) * belly;
     // Shallow-depth front-lit diffuse bounce prevents flat grey drop at 0 deg azimuth.
-    let front_bounce = 0.030 * front_w * exp(-tau_sun * 0.25) * mix(0.6, 1.0, h_frac);
+    let front_bounce = 0.028 * front_w * exp(-tau_sun * 0.28) * mix(0.55, 1.0, h_frac);
     // Gentle powder darkening on backlit/side-lit edges (disabled when front-lit).
     let powder = mix(1.0, 0.68 + 0.32 * (1.0 - exp(-2.0 * tau_sun)), 0.32 * smoothstep(-0.20, 0.85, cos_theta));
-    return (ms0 + ms1 + ms2) * powder + front_bounce;
+    return ((ms0 + ms1) * mix(1.0, base_shade, 0.5 * deep_w) + ms2) * powder + front_bounce;
 }
 
 // Analytic upper-troposphere cirrus sheet (`9-11 km`, centred at `CIRRUS_ALT_M`): wispy
@@ -466,4 +476,73 @@ fn cloud_cirrus_eval(
     let dist_fade = exp(-t_km * 0.0045);
     let scatter = (key_l * phase * 3.2 + amb_l * 0.32) * (1.0 - tr) * dist_fade;
     return vec4<f32>(max(scatter, vec3<f32>(0.0)), tr);
+}
+
+// Converts a voxel-space position `p_vox` into world-metre `(x_m, y_m, alt_m)` coordinates
+// using `vox_m` (`params.voxel_size`) and `alt_offset_m` (`base_altitude_m - altitude_zero_z * vox_m`).
+fn cloud_world_m_from_voxel(p_vox: vec3<f32>, vox_m: f32, alt_offset_m: f32) -> vec3<f32> {
+    let s = max(vox_m, 1e-4);
+    return vec3<f32>(p_vox.x * s, p_vox.y * s, p_vox.z * s + alt_offset_m);
+}
+
+// Altitude-aware Beer Shadow Map transmittance at world-metre position `p_world_m` against
+// light-space frame `(origin, right, up)` (`ADR-0030`, `Plan 0187`). Receivers above
+// `front_alt_m` receive `1.0`, receivers below the cloud base receive `total_T`, and points
+// inside the cloud deck attenuate smoothly by Beer-Lambert optical depth.
+fn cloud_bsm_transmittance_with(
+    bsm: texture_2d<f32>,
+    origin: vec4<f32>,
+    right: vec4<f32>,
+    up: vec4<f32>,
+    p_world_m: vec3<f32>,
+) -> f32 {
+    let extent_m = origin.z;
+    if (extent_m <= 1.0) {
+        return 1.0;
+    }
+    let u_m = dot(p_world_m, right.xyz);
+    let v_m = dot(p_world_m, up.xyz);
+    let uv = (vec2<f32>(u_m, v_m) - origin.xy) / extent_m + 0.5;
+    let edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+    let border_w = smoothstep(0.0, 0.06, edge);
+    if (border_w <= 0.0) {
+        return 1.0;
+    }
+    let b = cloud_sample_2d_clamped(bsm, uv);
+    let front_alt_m = b.x;
+    let mean_ext = b.y;
+    let opt_span_m = b.z;
+    let total_t = clamp(b.w, 0.0, 1.0);
+    if (total_t >= 0.999 || front_alt_m <= 0.0) {
+        return 1.0;
+    }
+    let depth_m = front_alt_m - p_world_m.z;
+    if (depth_m <= 0.0) {
+        return 1.0;
+    }
+    var tr = total_t;
+    if (depth_m < opt_span_m) {
+        tr = max(exp(-depth_m * mean_ext), total_t);
+    }
+    return mix(1.0, tr, border_w);
+}
+
+fn cloud_bsm_transmittance(bsm: texture_2d<f32>, p_world_m: vec3<f32>) -> f32 {
+    return cloud_bsm_transmittance_with(
+        bsm,
+        clouds.bsm_origin,
+        clouds.bsm_right,
+        clouds.bsm_up,
+        p_world_m,
+    );
+}
+
+fn cloud_bsm_transmittance_prev(bsm_prev: texture_2d<f32>, p_world_m: vec3<f32>) -> f32 {
+    return cloud_bsm_transmittance_with(
+        bsm_prev,
+        clouds.bsm_prev_origin,
+        clouds.bsm_prev_right,
+        clouds.bsm_prev_up,
+        p_world_m,
+    );
 }

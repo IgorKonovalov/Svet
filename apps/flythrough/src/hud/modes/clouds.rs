@@ -383,4 +383,35 @@ mod tests {
         assert!((m.cloud_modes.config.cirrus_optical_depth - 0.40).abs() < 1e-5);
         assert_eq!(m.cloud_modes.config.style, CloudStyle::Voxel);
     }
+
+    #[test]
+    fn outdoor_scenes_default_to_partly_cloudy_and_cave_stays_disabled() {
+        for src in ["outdoor", "ruins", "beach", "notre-dame", "mountains"] {
+            let m = parse_args_from(argv(&["--source", src]))
+                .expect("parses")
+                .start_modes(0.0);
+            let c = m
+                .cloud_modes
+                .clouds_at(m.sky, m.clouds, 0.0)
+                .unwrap_or_else(|| panic!("expected default clouds on --source {src}"));
+            assert!((c.coverage - 0.45).abs() < 1e-4, "{src}: {c:?}");
+            assert!((c.base_m - 1500.0).abs() < 1e-4, "{src}: {c:?}");
+        }
+        let cave = parse_args_from(argv(&["--source", "cave"]))
+            .expect("parses")
+            .start_modes(0.0);
+        assert!(
+            cave.cloud_modes
+                .clouds_at(cave.sky, cave.clouds, 0.0)
+                .is_none()
+        );
+        let off = parse_args_from(argv(&["--source", "outdoor", "--clouds", "off"]))
+            .expect("parses")
+            .start_modes(0.0);
+        assert!(
+            off.cloud_modes
+                .clouds_at(off.sky, off.clouds, 0.0)
+                .is_none()
+        );
+    }
 }

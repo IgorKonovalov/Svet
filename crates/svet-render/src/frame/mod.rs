@@ -55,9 +55,12 @@ mod water_wave;
 use self::baked::*;
 pub use self::bloom::*;
 pub(crate) use self::clouds::{
-    CLOUD_MARCH_WGSL, CLOUD_NOISE_WGSL, CLOUD_RECONSTRUCT_WGSL, CLOUD_SKY_WGSL, CLOUDS_COMMON_WGSL,
+    CLOUD_BSM_WGSL, CLOUD_MARCH_WGSL, CLOUD_NOISE_WGSL, CLOUD_RECONSTRUCT_WGSL, CLOUD_SKY_WGSL,
+    CLOUDS_COMMON_WGSL,
 };
-use self::clouds::{CloudPassBinds, CloudState, clouds_layout, clouds_uniform_layout};
+use self::clouds::{
+    CloudPassBinds, CloudState, clouds_bsm_layout, clouds_layout, clouds_uniform_layout,
+};
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;

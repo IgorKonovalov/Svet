@@ -69,7 +69,12 @@ impl Frame {
         let rebuilt = self.pipes.rebuild(&self.device, &changed, &next, hdr)?;
         let fsr = match self.up.fsr.as_ref() {
             Some(f) => f
-                .rebuild(&self.device, &self.pipes.world_layout, &changed, &next)
+                .rebuild(
+                    &self.device,
+                    [&self.pipes.world_layout, &self.pipes.clouds_bsm_layout],
+                    &changed,
+                    &next,
+                )
                 .map_err(&err)?,
             None => Vec::new(),
         };

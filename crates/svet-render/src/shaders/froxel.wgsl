@@ -13,6 +13,7 @@
 // stored in `scatter_hist` is pre-exposed (`* exposure_now()`, ADR-0033) and clamped to
 // `[0, HDR_MAX]`.
 
+@group(1) @binding(1) var cloud_bsm_in: texture_2d<f32>;
 @group(2) @binding(4) var<uniform> froxel_sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(5) var froxel_ms_lut: texture_2d<f32>;
 @group(2) @binding(6) var froxel_depth_in: texture_2d<f32>;
@@ -805,6 +806,10 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 vis = vec3<f32>(far_v);
             }
             if (any(vis > vec3<f32>(0.0))) {
+                if (clouds_bsm_active()) {
+                    let p_frox_m = cloud_world_m_from_voxel(w, vox_m, clouds.bsm_right.w);
+                    vis *= cloud_bsm_transmittance(cloud_bsm_in, p_frox_m);
+                }
                 if (has_sky_scatter) {
                     let peak = max(vis.x, max(vis.y, vis.z));
                     let trough = min(vis.x, min(vis.y, vis.z));

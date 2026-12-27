@@ -764,6 +764,11 @@ pub const NAMES: &[Name] = &[
         "3D froxel Beer-Lambert front-to-back slice integration",
     ),
     scope(
+        "gpu:cloud bsm",
+        Gpu,
+        "512 x 512 world-snapped Beer Shadow Map for altitude-aware cloud shadows and shafts",
+    ),
+    scope(
         "gpu:cloud march",
         Gpu,
         "quarter-res 2x2 amortised volumetric cumulus shell raymarch",

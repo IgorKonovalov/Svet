@@ -382,6 +382,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/cloud_reconstruct.wgsl"),
     ),
     ("cloud_sky.wgsl", include_str!("../shaders/cloud_sky.wgsl")),
+    ("cloud_bsm.wgsl", include_str!("../shaders/cloud_bsm.wgsl")),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
     ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),

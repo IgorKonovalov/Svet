@@ -19,6 +19,12 @@ pub(crate) const CLOUD_DETAIL_MIPS: u32 = 6;
 /// Low-res hemisphere cloud sky LUT dimensions (`192 x 64`, `Rgba16Float`).
 pub(crate) const CLOUD_SKY_SIZE: [u32; 2] = [192, 64];
 
+/// World-snapped Beer Shadow Map resolution (`512 x 512`, `Rgba16Float`, `ADR-0030`).
+pub(crate) const CLOUD_BSM_RES: u32 = 512;
+
+/// Beer Shadow Map orthographic light-plane extent in metres (`8 km` centred on camera).
+pub(crate) const CLOUD_BSM_EXTENT_M: f32 = 8000.0;
+
 /// `CloudUniform::info[0]` bit: cloud system active this frame.
 pub(crate) const CLOUD_FLAG_ACTIVE: u32 = 1 << 0;
 /// `CloudUniform::info[0]` bit: quarter-res cumulus shell active this frame.
@@ -220,6 +226,46 @@ const _: () = assert!(size_of::<CloudUniform>() == 192);
 const _: () = assert!(size_of::<CloudUniform>() <= 256);
 const _: () = assert!(size_of::<CloudUniform>().is_multiple_of(16));
 const _: () = assert!(align_of::<CloudUniform>() == 4);
+
+/// World-snapped orthographic light-space frame for one Beer Shadow Map (`ADR-0030`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BsmFrame {
+    pub origin: [f32; 4],
+    pub right: [f32; 4],
+    pub up: [f32; 4],
+    pub dir: [f32; 4],
+}
+
+/// Computes the world-snapped orthographic light-space BSM frame centred on `cam_m` (metres)
+/// along key light direction `key_dir` (toward sun). Returns `None` when `key_dir.z <= 0.02`.
+pub(crate) fn compute_bsm_frame(
+    cam_m: [f32; 3],
+    key_dir: [f32; 3],
+    alt_offset_m: f32,
+    top_m: f32,
+) -> Option<BsmFrame> {
+    let d = glam::Vec3::from_array(key_dir).normalize_or_zero();
+    if d.z <= 0.02 || !d.is_finite() {
+        return None;
+    }
+    let ref_axis = if d.z.abs() > 0.92 {
+        glam::Vec3::X
+    } else {
+        glam::Vec3::Z
+    };
+    let right = ref_axis.cross(d).normalize();
+    let up = d.cross(right).normalize();
+    let cam = glam::Vec3::from_array(cam_m);
+    let texel_m = CLOUD_BSM_EXTENT_M / (CLOUD_BSM_RES as f32);
+    let ox = (cam.dot(right) / texel_m).round() * texel_m;
+    let oy = (cam.dot(up) / texel_m).round() * texel_m;
+    Some(BsmFrame {
+        origin: [ox, oy, CLOUD_BSM_EXTENT_M, CLOUD_BSM_RES as f32],
+        right: [right.x, right.y, right.z, alt_offset_m],
+        up: [up.x, up.y, up.z, d.z],
+        dir: [d.x, d.y, d.z, top_m],
+    })
+}
 
 #[cfg(test)]
 mod tests {

@@ -12,15 +12,15 @@
 @group(2) @binding(1) var csky_detail_noise: texture_3d<f32>;
 @group(2) @binding(2) var csky_out: texture_storage_2d<rgba16float, write>;
 
-// 2-step coarse sun optical depth for hemisphere LUT lighting.
+// 3-step coarse sun optical depth for hemisphere LUT lighting (`~1.7 km` reach into deck).
 fn cloud_sky_sun_tau(p_m: vec3<f32>, key_dir: vec3<f32>, base_m: f32, top_m: f32) -> f32 {
     if (key_dir.z <= -0.02) {
         return 10.0;
     }
     var tau = 0.0;
-    var ds = 220.0;
+    var ds = 200.0;
     var dist = 0.0;
-    for (var s = 0u; s < 2u; s++) {
+    for (var s = 0u; s < 3u; s++) {
         dist += ds * 0.5;
         let q = p_m + key_dir * dist;
         if (q.z > top_m || q.z < base_m) {
@@ -28,7 +28,7 @@ fn cloud_sky_sun_tau(p_m: vec3<f32>, key_dir: vec3<f32>, base_m: f32, top_m: f32
         }
         tau += cloud_density_at(q, csky_base_noise, csky_detail_noise, 2, false) * ds;
         dist += ds * 0.5;
-        ds *= 2.4;
+        ds *= 2.2;
     }
     return tau;
 }
@@ -112,7 +112,7 @@ fn cloud_sky(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let ms = select(0.0, cloud_multi_scatter(tau_sun, cos_sun, h_frac), has_key);
                     let amb_vis = mix(0.42, 1.0, h_frac) * exp(-sigma * 18.0);
                     let amb_l = mix(amb_bot, amb_top, h_frac) * amb_vis;
-                    let step_l = (key_l * (ms * 2.6) + amb_l) * 0.96 * (1.0 - step_tr);
+                    let step_l = (key_l * (ms * 1.15) + amb_l) * 0.96 * (1.0 - step_tr);
                     l_cum += tr_cum * step_l;
                     tr_cum *= step_tr;
                     if (tr_cum < 0.02) {

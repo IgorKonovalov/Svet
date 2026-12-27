@@ -29,7 +29,9 @@ impl Args {
         m.water_reflection = self.look.water_reflection;
         m.volumetrics = self.look.volumetrics;
         m.clouds = self.look.clouds;
-        if self.look.clouds_given && self.look.clouds != svet_render::CloudQuality::Off {
+        if m.clouds != svet_render::CloudQuality::Off
+            && (self.look.clouds_given || self.mode.open_sky())
+        {
             m.cloud_modes.enabled = true;
         }
         m.color = self.color_layers();

@@ -504,6 +504,7 @@ impl Frame {
         world: &'a wgpu::BindGroup,
         binds: Option<&'a ([wgpu::BindGroup; 4], wgpu::BindGroup)>,
         clouds_bind: &'a wgpu::BindGroup,
+        clouds_bsm_bind: &'a wgpu::BindGroup,
     ) -> ([Dispatches<'a>; 4], Dispatches<'a>) {
         let luts = self.sky.dispatches(
             &self.device,
@@ -518,23 +519,23 @@ impl Frame {
             match self.sky.brute {
                 Some(_) => {
                     let pipe = self.pipes.pipeline(&self.device, P_SKY_AERIAL_BRUTE);
-                    aerial.push(frame_pass(
-                        world,
-                        pipe,
-                        aerial_bind,
-                        2,
-                        self.internal_size().map(|n| n.div_ceil(WORKGROUP)),
-                    ));
+                    let wgs = self.internal_size().map(|n| n.div_ceil(WORKGROUP));
+                    aerial.push(Dispatch {
+                        pipeline: pipe,
+                        groups: [Some(world), Some(clouds_bsm_bind), Some(aerial_bind), None],
+                        workgroups: [wgs[0], wgs[1], 1],
+                        indirect: None,
+                    });
                 }
                 None => {
                     let pipe = self.pipes.pipeline(&self.device, P_SKY_AERIAL);
-                    aerial.push(frame_pass(
-                        world,
-                        pipe,
-                        aerial_bind,
-                        2,
-                        [AERIAL_XY; 2].map(|n| n.div_ceil(WORKGROUP)),
-                    ));
+                    let wgs = [AERIAL_XY; 2].map(|n| n.div_ceil(WORKGROUP));
+                    aerial.push(Dispatch {
+                        pipeline: pipe,
+                        groups: [Some(world), Some(clouds_bsm_bind), Some(aerial_bind), None],
+                        workgroups: [wgs[0], wgs[1], 1],
+                        indirect: None,
+                    });
                 }
             }
         }

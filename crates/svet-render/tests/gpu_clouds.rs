@@ -4,8 +4,8 @@ mod support;
 
 use support::{device, small, sync_now};
 use svet_render::debug::{
-    cloud_frame, cloud_noise_base, cloud_noise_detail, hit_positions, read_buffer, read_rgba8,
-    read_rgba16f, read_rgba32f, set_clouds_every_pixel, sky_irradiance,
+    aerial_volume, cloud_bsm, cloud_frame, cloud_noise_base, cloud_noise_detail, hit_positions,
+    read_buffer, read_rgba8, read_rgba16f, read_rgba32f, set_clouds_every_pixel, sky_irradiance,
 };
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameOnce;
@@ -341,7 +341,7 @@ fn check_cumulus_smooth_and_voxel_finite_and_deterministic(
         vfov: 1.25,
     };
     let light = LightSettings::at_eye();
-    frame.apply_settings(&base_settings(CloudQuality::Low, 0.008));
+    frame.apply_settings(&base_settings(CloudQuality::Low, 0.0012));
     frame.set_sky(Some(sky));
     set_clouds_every_pixel(frame, true);
 
@@ -431,7 +431,7 @@ fn check_cloud_sky_shifts_esky_under_overcast(
 ) {
     let cam = sky_and_floor_camera();
     let light = LightSettings::at_eye();
-    frame.apply_settings(&base_settings(CloudQuality::Low, 0.008));
+    frame.apply_settings(&base_settings(CloudQuality::Low, 0.0012));
     frame.set_sky(Some(sky));
 
     frame.set_clouds(Some(Clouds {
@@ -539,6 +539,247 @@ fn clouds_phase2_cumulus_smooth_voxel_esky_and_water_reflection() {
     check_cumulus_smooth_and_voxel_finite_and_deterministic(&device, &queue, &mut frame, &gpu, sky);
     check_cloud_sky_shifts_esky_under_overcast(&device, &queue, &mut frame, &gpu, sky);
     check_water_reflects_cloud_modulation(&mut frame, &gpu, sky);
+}
+
+fn wide_floor_world() -> World {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.55, 0.54, 0.52],
+        ..Material::named("stone")
+    });
+    // 1x1x1 chunk at 50 m/voxel = 3,200 m x 3,200 m floor spanning ~205 x 205 BSM texels
+    // (15.625 m/texel) so cloud shadows and moving shadow edges span multiple cloud cells.
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| if z < 4 { stone } else { AIR }),
+        &table,
+    )
+    .with_voxel_size(50.0)
+}
+
+fn check_bsm_ground_shadow_and_altitude_shading(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+) {
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 22.0),
+        yaw: 0.0,
+        pitch: -0.95,
+        vfov: 1.15,
+    };
+    let light = LightSettings::at_eye();
+    frame.apply_settings(&base_settings(CloudQuality::Low, 0.0012));
+
+    let sun_dir = Vec3::new(0.25, 0.15, 0.95).normalize().to_array();
+    let moon_dir = sun_dir.map(|c| -c);
+    let low_sky = Sky::new(Body::sun(sun_dir), Body::moon(moon_dir));
+    let mut high_sky = low_sky;
+    high_sky.base_altitude_m = 9000.0;
+
+    // 1. Ground below the cloud deck (`alt ~ 80 m` < `base_m = 1500 m`).
+    frame.set_sky(Some(low_sky));
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.0,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+    let low_clear = mean_luma(&frame.read_rgba8());
+
+    let heavy = Clouds {
+        seed: 7,
+        coverage: 0.85,
+        density: 0.06,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    };
+    frame.set_clouds(Some(heavy));
+    frame.render(gpu, &cam, &light);
+    let low_cloud = mean_luma(&frame.read_rgba8());
+
+    let bsm_tex = cloud_bsm(frame).expect("cloud_bsm allocated when cumulus active");
+    assert_eq!(bsm_tex.width(), 512);
+    assert_eq!(bsm_tex.height(), 512);
+    let bsm = read_rgba16f(device, queue, bsm_tex);
+    let mut shadow_texels = 0usize;
+    let mut max_front_alt = 0.0f32;
+    for px in &bsm {
+        assert!(
+            px.iter().all(|c| c.is_finite()),
+            "non-finite BSM texel: {px:?}"
+        );
+        if px[3] < 0.75 {
+            shadow_texels += 1;
+            max_front_alt = max_front_alt.max(px[0]);
+        }
+    }
+    assert!(
+        shadow_texels > bsm.len() / 5,
+        "expected widespread BSM cloud shadow at coverage=0.85, got {shadow_texels}/{}",
+        bsm.len()
+    );
+    assert!(
+        max_front_alt > 1500.0 && max_front_alt < 9000.0,
+        "expected BSM front_alt_m inside cloud shell, got {max_front_alt:.1} m"
+    );
+
+    let low_ratio = low_cloud / low_clear.max(1e-5);
+    assert!(
+        low_ratio < 0.75 && low_cloud > 0.05,
+        "expected ground direct sun attenuation with E_sky > 0: clear={low_clear:.4}, cloud={low_cloud:.4}, ratio={low_ratio:.3}"
+    );
+
+    // 2. High-altitude receiver above BSM `front_alt_m` (`alt ~ 9080 m` > `8500 m`).
+    frame.set_sky(Some(high_sky));
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.0,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+    let high_clear = mean_luma(&frame.read_rgba8());
+
+    frame.set_clouds(Some(heavy));
+    frame.render(gpu, &cam, &light);
+    let high_cloud = mean_luma(&frame.read_rgba8());
+    let high_ratio = high_cloud / high_clear.max(1e-5);
+    assert!(
+        high_ratio > low_ratio + 0.15 && high_ratio > 0.85,
+        "expected high-altitude receiver above BSM front_alt to receive higher sun transmittance: low_ratio={low_ratio:.3}, high_ratio={high_ratio:.3}"
+    );
+}
+
+fn check_aerial_crepuscular_shafts(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+) {
+    let elev = 10.0_f32.to_radians();
+    let sun_dir = Vec3::new(elev.cos(), 0.0, elev.sin())
+        .normalize()
+        .to_array();
+    let moon_dir = sun_dir.map(|c| -c);
+    let mut sky = Sky::new(Body::sun(sun_dir), Body::moon(moon_dir));
+    sky.haze = 4.0;
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 12.0),
+        yaw: 0.0,
+        pitch: 0.14,
+        vfov: 1.15,
+    };
+    let light = LightSettings::at_eye();
+    let mut s = base_settings(CloudQuality::Low, 0.008);
+    s.aerial = true;
+    frame.apply_settings(&s);
+    frame.set_sky(Some(sky));
+    frame.set_clouds(Some(Clouds {
+        seed: 7,
+        coverage: 0.55,
+        density: 0.06,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    }));
+    frame.render(gpu, &cam, &light);
+
+    let aerial_tex = aerial_volume(frame).expect("aerial volume allocated");
+    let aerial = read_rgba16f(device, queue, aerial_tex);
+    let w = aerial_tex.width() as usize;
+    // Slice k = 10 (`~3.1 km`, inside the 8 km BSM) across horizontal columns x = 2..30 at mid-sky y = 12.
+    let slice_k = 10usize;
+    let y = 12usize;
+    let mut min_l = f64::INFINITY;
+    let mut max_l = 0.0f64;
+    for x in 2..30 {
+        let px = aerial[y * w + slice_k * 32 + x];
+        assert!(px.iter().all(|c| c.is_finite()), "non-finite aerial texel");
+        let l = 0.2126 * f64::from(px[0]) + 0.7152 * f64::from(px[1]) + 0.0722 * f64::from(px[2]);
+        min_l = min_l.min(l);
+        max_l = max_l.max(l);
+    }
+    let ratio = max_l / min_l.max(1e-6);
+    assert!(
+        ratio > 1.25,
+        "expected sky_aerial crepuscular variation under 10 deg sun (max/min > 1.25): min={min_l:.4}, max={max_l:.4}, ratio={ratio:.3}"
+    );
+}
+
+fn check_fsr2_shadow_edge_reactive_mask(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+) {
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 26.0),
+        yaw: 0.0,
+        pitch: -0.85,
+        vfov: 1.20,
+    };
+    let light = LightSettings::at_eye();
+    let sun_dir = Vec3::new(0.25, 0.15, 0.95).normalize().to_array();
+    let moon_dir = sun_dir.map(|c| -c);
+    let sky = Sky::new(Body::sun(sun_dir), Body::moon(moon_dir));
+    let mut s = base_settings(CloudQuality::Low, 0.008);
+    s.upscaler = UpscalerChoice::Fsr2;
+    frame.apply_settings(&s);
+    frame.set_sky(Some(sky));
+
+    let base_clouds = Clouds {
+        seed: 7,
+        coverage: 0.55,
+        density: 0.07,
+        wind_m_s: [25.0, 0.0],
+        time_s: 0.0,
+        cirrus_coverage: 0.0,
+        ..Clouds::default()
+    };
+    // Frame 0: warm history (`bsm[0]` + `prev_bsm`).
+    frame.set_clouds(Some(base_clouds));
+    frame.render_once(gpu, &cam, &light);
+
+    // Frame 1: stationary clouds (`time_s = 0.0`) -> 0 shadow-edge reactive pixels.
+    frame.render_once(gpu, &cam, &light);
+    let react_still = read_rgba8(device, queue, frame.fsr2().expect("fsr2").reactive());
+    let still_reactive = react_still.chunks_exact(4).filter(|px| px[0] > 0).count();
+    assert_eq!(
+        still_reactive, 0,
+        "stationary clouds must mark 0 pixels reactive, got {still_reactive}"
+    );
+
+    // Frame 2: shift clouds via wind (`time_s = 60.0`, 1,500 m shift across 3,200 m floor) ->
+    // only moving shadow-edge pixels become reactive while steady sunlit/shadowed pixels stay 0.
+    frame.set_clouds(Some(Clouds {
+        time_s: 60.0,
+        ..base_clouds
+    }));
+    frame.render_once(gpu, &cam, &light);
+    let react_moved = read_rgba8(device, queue, frame.fsr2().expect("fsr2").reactive());
+    let total_px = react_moved.len() / 4;
+    let moved_reactive = react_moved.chunks_exact(4).filter(|px| px[0] > 8).count();
+    let moved_zero = react_moved.chunks_exact(4).filter(|px| px[0] == 0).count();
+    assert!(
+        moved_reactive > 0 && moved_zero > total_px / 10,
+        "expected only moving shadow-edge pixels reactive under cloud wind: reactive={moved_reactive}/{total_px}, zero={moved_zero}/{total_px}"
+    );
+}
+
+#[test]
+fn clouds_phase3_bsm_altitude_crepuscular_and_fsr2_reactive() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let world = wide_floor_world();
+    let gpu = small_gpu(&device, &queue, &world);
+    let mut frame = Frame::new(&device, &queue, W, H);
+
+    check_bsm_ground_shadow_and_altitude_shading(&device, &queue, &mut frame, &gpu);
+    check_aerial_crepuscular_shafts(&device, &queue, &mut frame, &gpu);
+    check_fsr2_shadow_edge_reactive_mask(&device, &queue, &mut frame, &gpu);
 }
 
 mod reading {

@@ -19,6 +19,7 @@
 //   2  texture_2d<f32>  aerial_hit_pos  the hit pass's rgba32float position + t
 //   3  uniform          aerial_sky_e    `E_sky` per direction (`array<vec4<f32>, 6>`)
 
+@group(1) @binding(1) var cloud_bsm_in: texture_2d<f32>;
 @group(2) @binding(0) var aerial_ms_lut: texture_2d<f32>;
 @group(2) @binding(1) var aerial_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(2) var aerial_hit_pos: texture_2d<f32>;
@@ -349,6 +350,13 @@ fn aerial_step(
         } else {
             direct_vis = vec3<f32>(cv.y * direct_share);
         }
+    }
+
+    if (clouds_bsm_active() && has_key && any(direct_vis > vec3<f32>(0.0))) {
+        let inv_vox = 1000.0 / max(sky.voxel_size, 1e-4);
+        let w_mid = eye + d * (s_mid * inv_vox);
+        let p_mid_m = cloud_world_m_from_voxel(w_mid, sky.voxel_size, clouds.bsm_right.w);
+        direct_vis *= cloud_bsm_transmittance(cloud_bsm_in, p_mid_m);
     }
 
     var total_ext = m.extinction;

@@ -140,7 +140,7 @@ impl Frame {
                 } else {
                     self.up.fsr = Some(Fsr2::new(
                         device,
-                        &self.pipes.world_layout,
+                        [&self.pipes.world_layout, &self.pipes.clouds_bsm_layout],
                         self.up.requested,
                         self.output,
                         s,

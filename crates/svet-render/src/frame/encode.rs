@@ -12,12 +12,13 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 33] = [
+pub const FRAME_PASSES: [&str; 34] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "cloud sky",
     "sky irradiance",
+    "cloud bsm",
     "far raster",
     "water wave",
     "hit",
@@ -117,6 +118,7 @@ pub(super) struct Binds<'a> {
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) clouds_bind: wgpu::BindGroup,
+    pub(super) clouds_bsm_bind: wgpu::BindGroup,
     pub(super) cloud_passes: Option<CloudPassBinds>,
     pub(super) out: OutputBinds<'a>,
 }
@@ -765,6 +767,7 @@ impl Frame {
         }
         let [froxel_depth, froxel_scatter, froxel_integrate] = self.froxel_dispatches(
             world,
+            &binds.clouds_bsm_bind,
             froxel_binds.as_ref(),
             &p,
             !uni.boxes.is_empty(),
@@ -773,24 +776,32 @@ impl Frame {
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));
         let [fsr_head @ .., rcas, tone] = fsr_binds
             .as_ref()
-            .map(|(f, b)| b.passes(f, world))
+            .map(|(f, b)| b.passes(f, world, &binds.clouds_bsm_bind))
             .unwrap_or_default();
         let bloom = match (&bloom_binds, self.bloom()) {
             (Some(b), Some(chain)) => b.passes(chain),
             _ => Default::default(),
         };
         let sky_binds = self.sky_binds([p.views[0].origin[2], binds.voxel_size], &t.hit_pos[c]);
-        let ([sky_t, sky_ms, sky_v, sky_irr], aerial) =
-            self.sky_dispatches(world, sky_binds.as_ref(), &binds.clouds_bind);
-        let [cloud_sky, cloud_march, cloud_reconstruct] =
-            self.cloud_dispatches(world, binds.cloud_passes.as_ref());
-        let light = Dispatches::one(frame_pass(
+        let ([sky_t, sky_ms, sky_v, sky_irr], aerial) = self.sky_dispatches(
             world,
-            self.light_pipeline(),
-            &binds.light_bind,
-            2,
-            full,
-        ));
+            sky_binds.as_ref(),
+            &binds.clouds_bind,
+            &binds.clouds_bsm_bind,
+        );
+        let [cloud_sky, cloud_bsm, cloud_march, cloud_reconstruct] =
+            self.cloud_dispatches(world, binds.cloud_passes.as_ref());
+        let light = Dispatches::one(Dispatch {
+            pipeline: self.light_pipeline(),
+            groups: [
+                Some(world),
+                Some(&binds.clouds_bsm_bind),
+                Some(&binds.light_bind),
+                None,
+            ],
+            workgroups: [full[0], full[1], 1],
+            indirect: None,
+        });
         let [liquid, composite] = self.liquid_and_composite(binds, full);
         let passes = [
             sky_t,
@@ -798,6 +809,7 @@ impl Frame {
             sky_v,
             cloud_sky,
             sky_irr,
+            cloud_bsm,
             Dispatches::default(),
             water_wave,
             hit,

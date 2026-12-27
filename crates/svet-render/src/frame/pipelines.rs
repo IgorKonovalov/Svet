@@ -13,6 +13,8 @@ pub(super) struct Pipelines {
     pub(super) probe_layout: wgpu::BindGroupLayout,
     /// `@group(1)` cloud consumer layout (`CloudUniform`, `cloud_frame`, `cloud_sky`).
     pub(super) clouds_layout: wgpu::BindGroupLayout,
+    /// `@group(1)` Beer Shadow Map layout (`CloudUniform`, `cloud_bsm`, `cloud_bsm_prev`).
+    pub(super) clouds_bsm_layout: wgpu::BindGroupLayout,
     /// `@group(1)` cloud producer layout (`CloudUniform` only).
     pub(super) clouds_uniform_layout: wgpu::BindGroupLayout,
     /// Each pass's own group layout, `None` for a pass with no group of its own.
@@ -70,6 +72,7 @@ impl Pipelines {
         });
         let probe_layout = probe_layout(device);
         let clouds_layout = clouds_layout(device);
+        let clouds_bsm_layout = clouds_bsm_layout(device);
         let clouds_uniform_layout = clouds_uniform_layout(device);
         let built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()] =
             std::array::from_fn(|_| OnceLock::new());
@@ -94,6 +97,7 @@ impl Pipelines {
                         &world_layout,
                         &probe_layout,
                         &clouds_layout,
+                        &clouds_bsm_layout,
                         &clouds_uniform_layout,
                         &layouts,
                     );
@@ -108,6 +112,7 @@ impl Pipelines {
             hit: Marcher::from_parts(hit_layout, bare),
             probe_layout,
             clouds_layout,
+            clouds_bsm_layout,
             clouds_uniform_layout,
             layouts,
             built,
@@ -217,6 +222,7 @@ impl Pipelines {
                 &self.world_layout,
                 &self.probe_layout,
                 &self.clouds_layout,
+                &self.clouds_bsm_layout,
                 &self.clouds_uniform_layout,
                 &self.layouts,
             );
@@ -275,6 +281,7 @@ impl Pipelines {
                         &self.world_layout,
                         &self.probe_layout,
                         &self.clouds_layout,
+                        &self.clouds_bsm_layout,
                         &self.clouds_uniform_layout,
                         &self.layouts,
                     );
@@ -380,6 +387,7 @@ fn pass_groups<'a>(
     world_layout: &'a wgpu::BindGroupLayout,
     probe_layout: &'a wgpu::BindGroupLayout,
     clouds_layout: &'a wgpu::BindGroupLayout,
+    clouds_bsm_layout: &'a wgpu::BindGroupLayout,
     clouds_uniform_layout: &'a wgpu::BindGroupLayout,
     layouts: &'a [Option<wgpu::BindGroupLayout>; PASSES.len()],
 ) -> Vec<Option<&'a wgpu::BindGroupLayout>> {
@@ -392,6 +400,7 @@ fn pass_groups<'a>(
             Group::Own(_) | Group::OwnAt(_) | Group::SharedWith(_) => Some(pass_layout(layouts, p)),
             Group::Probes => Some(probe_layout),
             Group::Clouds => Some(clouds_layout),
+            Group::CloudsBsm => Some(clouds_bsm_layout),
             Group::CloudsUniform => Some(clouds_uniform_layout),
         })
         .collect()

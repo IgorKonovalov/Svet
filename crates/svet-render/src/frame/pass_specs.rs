@@ -20,6 +20,8 @@ pub(crate) enum Group {
     Probes,
     /// Cloud uniform + `cloud_frame` + `cloud_sky` (`@group(1)`, 2 sampled textures, ADR-0030).
     Clouds,
+    /// Cloud uniform + `cloud_bsm` + `cloud_bsm_prev` (`@group(1)`, 2 sampled textures, ADR-0030).
+    CloudsBsm,
     /// Cloud uniform only (`@group(1)`, 0 textures) for cloud producer passes.
     CloudsUniform,
 }
@@ -82,6 +84,7 @@ pub(super) const P_CLOUD_NOISE_MIP: usize = 27;
 pub(super) const P_CLOUD_SKY: usize = 28;
 pub(super) const P_CLOUD_MARCH: usize = 29;
 pub(super) const P_CLOUD_RECONSTRUCT: usize = 30;
+pub(super) const P_CLOUD_BSM: usize = 31;
 
 /// Toroidal 2D shallow-water heightfield and bathymetry refresh modules (`water_wave.wgsl`,
 /// ADR-0135, Plan 0184 Phase 2).
@@ -104,6 +107,7 @@ const FROXEL_SCATTER_MODULES: &[&str] = &[
     WALK_WGSL,
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
+    CLOUDS_COMMON_WGSL,
     FROXEL_INTEGRATE_WGSL,
     FROXEL_WGSL,
 ];
@@ -116,6 +120,7 @@ const SKY_AERIAL: &[&str] = &[
     WALK_WGSL,
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
+    CLOUDS_COMMON_WGSL,
     SKY_AERIAL_WGSL,
 ];
 
@@ -148,6 +153,7 @@ const LIGHT_MODULES: &[&str] = &[
     EMISSIVE_WGSL,
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
+    CLOUDS_COMMON_WGSL,
     SKY_LIGHT_WGSL,
     KEY_HORIZON_WGSL,
     SHADE_WGSL,
@@ -155,7 +161,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 31] = [
+pub(crate) const PASSES: [PassSpec; 32] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -231,7 +237,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         constants: &[("ENTITY_SHADOWS", 1.0)],
         groups: &[
             W,
-            E,
+            Group::CloudsBsm,
             Group::Own(&[
                 Io::Float,
                 Io::Uint,
@@ -377,7 +383,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: LIGHT_MODULES,
         entry: "shade",
         constants: &[("ENTITIES", 0.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     // The light pass with `COUNT_STEPS` and `WALK_ARMS` on, for the steps view, built on first use.
@@ -386,7 +392,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: LIGHT_MODULES,
         entry: "shade",
         constants: &[("COUNT_STEPS", 1.0), ("WALK_ARMS", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     // The light pass with `WALK_ARMS` on (the absorbing step in `walk.wgsl`), built when picked.
@@ -395,7 +401,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: LIGHT_MODULES,
         entry: "shade",
         constants: &[("ENTITY_SHADOWS", 1.0), ("WALK_ARMS", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     PassSpec {
@@ -403,7 +409,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: LIGHT_MODULES,
         entry: "shade",
         constants: &[("ENTITIES", 0.0), ("WALK_ARMS", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     // The aerial-perspective volume, built while a sky is set and the aerial perspective on,
@@ -413,7 +419,11 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: SKY_AERIAL,
         entry: "sky_aerial",
         constants: &[],
-        groups: &[W, E, Group::Own(&[Io::Float, F16, Io::Float, Io::Uniform])],
+        groups: &[
+            W,
+            Group::CloudsBsm,
+            Group::Own(&[Io::Float, F16, Io::Float, Io::Uniform]),
+        ],
         lazy: true,
     },
     PassSpec {
@@ -421,7 +431,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: SKY_AERIAL,
         entry: "sky_aerial_brute",
         constants: &[],
-        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_SKY_AERIAL)],
         lazy: true,
     },
     // Optical liquid shading pass (`liquid.wgsl`, ADR-0029): lazy-built only on liquid worlds.
@@ -472,7 +482,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: LIGHT_MODULES,
         entry: "shade",
         constants: &[("ENTITY_SHADOWS", 1.0), ("GLOSSY_REFLECT", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     PassSpec {
@@ -480,7 +490,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         modules: LIGHT_MODULES,
         entry: "shade",
         constants: &[("ENTITIES", 0.0), ("GLOSSY_REFLECT", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     PassSpec {
@@ -492,7 +502,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
             ("WALK_ARMS", 1.0),
             ("GLOSSY_REFLECT", 1.0),
         ],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     PassSpec {
@@ -504,7 +514,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
             ("WALK_ARMS", 1.0),
             ("GLOSSY_REFLECT", 1.0),
         ],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
+        groups: &[W, Group::CloudsBsm, Group::SharedWith(P_LIGHT)],
         lazy: true,
     },
     // World-meter 3D froxel participating-media passes (`froxel_integrate.wgsl` + `froxel.wgsl`,
@@ -528,7 +538,7 @@ pub(crate) const PASSES: [PassSpec; 31] = [
         constants: &[],
         groups: &[
             W,
-            E,
+            Group::CloudsBsm,
             Group::OwnAt(&[
                 (3, Io::Uniform),
                 (4, Io::Uniform),
@@ -665,6 +675,21 @@ pub(crate) const PASSES: [PassSpec; 31] = [
             Group::CloudsUniform,
             Group::Own(&[Io::Float, Io::Float, Io::Float, Io::Float, F16, R32]),
         ],
+        lazy: true,
+    },
+    // World-snapped 512 x 512 Beer Shadow Map (`cloud_bsm.wgsl`, ADR-0030).
+    PassSpec {
+        label: "cloud bsm",
+        modules: &[
+            COMMON_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            CLOUDS_COMMON_WGSL,
+            CLOUD_BSM_WGSL,
+        ],
+        entry: "cloud_bsm",
+        constants: &[],
+        groups: &[W, Group::CloudsUniform, Group::SharedWith(P_CLOUD_SKY)],
         lazy: true,
     },
 ];

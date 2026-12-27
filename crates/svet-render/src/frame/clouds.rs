@@ -2,14 +2,15 @@
 //! `cloud_sky` LUT and `@group(1)` bind groups for the volumetric cloud pipeline (ADR-0030,
 //! Plan 0187).
 
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 use super::*;
 use crate::clouds::{
-    CLOUD_BASE_MIPS, CLOUD_BASE_RES, CLOUD_DETAIL_MIPS, CLOUD_DETAIL_RES, CLOUD_FLAG_ACTIVE,
-    CLOUD_FLAG_CIRRUS, CLOUD_FLAG_CUMULUS, CLOUD_FLAG_EVERY_PIXEL, CLOUD_FLAG_SKY_LUT,
-    CLOUD_SKY_SIZE, CloudQuality, CloudUniform, Clouds,
+    BsmFrame, CLOUD_BASE_MIPS, CLOUD_BASE_RES, CLOUD_BSM_RES, CLOUD_DETAIL_MIPS, CLOUD_DETAIL_RES,
+    CLOUD_FLAG_ACTIVE, CLOUD_FLAG_BSM, CLOUD_FLAG_CIRRUS, CLOUD_FLAG_CUMULUS,
+    CLOUD_FLAG_EVERY_PIXEL, CLOUD_FLAG_SKY_LUT, CLOUD_SKY_SIZE, CloudQuality, CloudUniform, Clouds,
+    compute_bsm_frame,
 };
 
 pub(crate) const CLOUDS_COMMON_WGSL: &str = include_str!("../shaders/clouds_common.wgsl");
@@ -17,6 +18,7 @@ pub(crate) const CLOUD_NOISE_WGSL: &str = include_str!("../shaders/cloud_noise.w
 pub(crate) const CLOUD_MARCH_WGSL: &str = include_str!("../shaders/cloud_march.wgsl");
 pub(crate) const CLOUD_RECONSTRUCT_WGSL: &str = include_str!("../shaders/cloud_reconstruct.wgsl");
 pub(crate) const CLOUD_SKY_WGSL: &str = include_str!("../shaders/cloud_sky.wgsl");
+pub(crate) const CLOUD_BSM_WGSL: &str = include_str!("../shaders/cloud_bsm.wgsl");
 
 /// Compute workgroup edge for 3D noise bake passes (`@workgroup_size(4, 4, 4)`).
 const NOISE_WG: u32 = 4;
@@ -102,8 +104,8 @@ impl CloudNoise {
     }
 }
 
-/// Quarter-res temporal cumulus targets and `192 x 64` `cloud_sky` hemisphere LUT, lazily
-/// allocated on the first active cloud frame.
+/// Quarter-res temporal cumulus targets, `192 x 64` `cloud_sky` hemisphere LUT and double-buffered
+/// `512^2` Beer Shadow Maps, lazily allocated on the first active cloud frame.
 pub(super) struct CloudTargets {
     pub(super) size: [u32; 2],
     pub(super) march_color: wgpu::Texture,
@@ -111,12 +113,14 @@ pub(super) struct CloudTargets {
     pub(super) hist_color: [wgpu::Texture; 2],
     pub(super) hist_depth: [wgpu::Texture; 2],
     pub(super) sky_lut: wgpu::Texture,
+    pub(super) bsm: [wgpu::Texture; 2],
 }
 
 impl CloudTargets {
     fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
         let f16 = wgpu::TextureFormat::Rgba16Float;
         let r32 = wgpu::TextureFormat::R32Float;
+        let bsm_size = [CLOUD_BSM_RES, CLOUD_BSM_RES];
         Self {
             size,
             march_color: tex_2d(device, "cloud march color", size, f16),
@@ -130,13 +134,20 @@ impl CloudTargets {
                 tex_2d(device, "cloud hist depth 1", size, r32),
             ],
             sky_lut: tex_2d(device, "cloud sky lut", CLOUD_SKY_SIZE, f16),
+            bsm: [
+                tex_2d(device, "cloud bsm 0", bsm_size, f16),
+                tex_2d(device, "cloud bsm 1", bsm_size, f16),
+            ],
         }
     }
 
     fn bytes(&self) -> u64 {
         let q = u64::from(self.size[0]) * u64::from(self.size[1]);
-        // 3 x rgba16float (8 B/px) + 3 x r32float (4 B/px) + 192 x 64 rgba16float (8 B/px)
-        q * (3 * 8 + 3 * 4) + u64::from(CLOUD_SKY_SIZE[0]) * u64::from(CLOUD_SKY_SIZE[1]) * 8
+        let bsm = u64::from(CLOUD_BSM_RES) * u64::from(CLOUD_BSM_RES);
+        // 3 x rgba16float + 3 x r32float + 192 x 64 rgba16float + 2 x 512^2 rgba16float
+        q * (3 * 8 + 3 * 4)
+            + u64::from(CLOUD_SKY_SIZE[0]) * u64::from(CLOUD_SKY_SIZE[1]) * 8
+            + bsm * 2 * 8
     }
 }
 
@@ -186,6 +197,8 @@ pub(super) struct CloudState {
     placeholder_3d: wgpu::Texture,
     /// Whether `hist_color[prev]` holds valid reconstructed cumulus history.
     pub(super) history_ready: AtomicBool,
+    /// Previous frame's Beer Shadow Map frame for `fsr2/input.wgsl` shadow-edge reactive mask.
+    prev_bsm: Mutex<Option<BsmFrame>>,
     /// Test hook forcing `1x1` cloud march when enabled.
     pub(super) every_pixel: bool,
 }
@@ -212,6 +225,7 @@ impl CloudState {
             placeholder_frame,
             placeholder_3d,
             history_ready: AtomicBool::new(false),
+            prev_bsm: Mutex::new(None),
             every_pixel: false,
         }
     }
@@ -245,8 +259,16 @@ impl CloudState {
         self.targets.get().map(|t| &t.hist_color[cur])
     }
 
+    pub(super) fn bsm_tex(&self, cur: usize) -> Option<&wgpu::Texture> {
+        self.targets.get().map(|t| &t.bsm[cur])
+    }
+
     pub(super) fn reset_temporal(&self) {
         self.history_ready.store(false, Ordering::Relaxed);
+        *self
+            .prev_bsm
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     pub(super) fn clear_targets(&mut self) {
@@ -259,6 +281,7 @@ impl CloudState {
 pub(super) struct CloudPassBinds {
     pub(super) uniform_bind: wgpu::BindGroup,
     pub(super) sky_bind: Option<wgpu::BindGroup>,
+    pub(super) bsm_bind: Option<wgpu::BindGroup>,
     pub(super) march_bind: Option<wgpu::BindGroup>,
     pub(super) recon_bind: Option<wgpu::BindGroup>,
     pub(super) quarter_size: [u32; 2],
@@ -271,6 +294,17 @@ pub(super) fn clouds_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     io_layout_at(
         device,
         "clouds",
+        &[(0, Io::Uniform), (1, Io::Float), (2, Io::Float)],
+    )
+}
+
+/// `@group(1)` layout for `sky_light`, `sky_aerial`, `froxel_scatter` and `fsr2/input`:
+/// `CloudUniform` plus current and previous `512^2` Beer Shadow Maps (`2` sampled textures,
+/// ADR-0030).
+pub(super) fn clouds_bsm_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    io_layout_at(
+        device,
+        "clouds bsm",
         &[(0, Io::Uniform), (1, Io::Float), (2, Io::Float)],
     )
 }
@@ -341,26 +375,56 @@ impl Frame {
             && !self.state.look.cutaway
     }
 
-    /// Builds the `CloudUniform` payload for this encode and reports whether cumulus and
-    /// `cloud_sky` LUT passes should run.
+    /// Builds the `CloudUniform` payload for this encode and reports `(uniform, want_cumulus,
+    /// want_sky_lut, want_bsm)`.
     fn build_cloud_uniform(
         &self,
         p: &Params,
         keep: Keep,
         qw: u32,
         qh: u32,
-    ) -> (CloudUniform, bool, bool) {
+    ) -> (CloudUniform, bool, bool, bool) {
         if !self.clouds_active() {
             self.clouds.reset_temporal();
-            return (CloudUniform::default(), false, false);
+            return (CloudUniform::default(), false, false, false);
         }
         let Some(cfg) = self.clouds.config else {
             self.clouds.reset_temporal();
-            return (CloudUniform::default(), false, false);
+            return (CloudUniform::default(), false, false, false);
         };
         let has_cumulus = cfg.coverage > 0.0 && cfg.density > 0.0;
         let has_cirrus = cfg.cirrus_coverage > 0.0 && cfg.cirrus_optical_depth > 0.0;
         let want_sky_lut = has_cumulus || has_cirrus;
+
+        let vox_m = p.voxel_size.max(1e-4);
+        let alt_offset_m = self
+            .sky
+            .sky
+            .as_ref()
+            .map_or(0.0, |s| s.base_altitude_m - s.altitude_zero_z * vox_m);
+        let cam_m = [
+            p.views[0].origin[0] * vox_m,
+            p.views[0].origin[1] * vox_m,
+            p.views[0].origin[2] * vox_m + alt_offset_m,
+        ];
+        let eff_top = {
+            let fair = cfg.base_m + cfg.thickness_m;
+            let t = ((cfg.coverage - 0.55) / 0.35).clamp(0.0, 1.0);
+            let s = t * t * (3.0 - 2.0 * t);
+            fair + (cfg.anvil_top_m - fair) * s
+        };
+        let bsm_frame = if has_cumulus {
+            self.sky
+                .sky
+                .as_ref()
+                .and_then(|s| s.key_light())
+                .and_then(|(_, body)| {
+                    compute_bsm_frame(cam_m, body.direction, alt_offset_m, eff_top)
+                })
+        } else {
+            None
+        };
+        let want_bsm = bsm_frame.is_some();
 
         let mut flags = CLOUD_FLAG_ACTIVE;
         if has_cumulus {
@@ -369,6 +433,9 @@ impl Frame {
         if has_cirrus {
             flags |= CLOUD_FLAG_CIRRUS;
         }
+        if want_bsm {
+            flags |= CLOUD_FLAG_BSM;
+        }
         if want_sky_lut {
             flags |= CLOUD_FLAG_SKY_LUT;
         }
@@ -376,17 +443,7 @@ impl Frame {
             flags |= CLOUD_FLAG_EVERY_PIXEL;
         }
 
-        let cam_alt_m = self.sky.sky.as_ref().map_or(0.0, |s| {
-            (p.views[0].origin[2] - s.altitude_zero_z) * p.voxel_size + s.base_altitude_m
-        });
-        let eff_top = {
-            let fair = cfg.base_m + cfg.thickness_m;
-            let t = ((cfg.coverage - 0.55) / 0.35).clamp(0.0, 1.0);
-            let s = t * t * (3.0 - 2.0 * t);
-            fair + (cfg.anvil_top_m - fair) * s
-        };
-        let inside_shell = cam_alt_m >= cfg.base_m && cam_alt_m <= eff_top;
-
+        let inside_shell = cam_m[2] >= cfg.base_m && cam_m[2] <= eff_top;
         let hist_valid = if keep == Keep::History && has_cumulus {
             let frame_ok = (p.history & 1) != 0 && (p.lighting & LIGHTING_SKY_CHANGED) == 0;
             let was_ready = self.clouds.history_ready.swap(true, Ordering::Relaxed);
@@ -396,7 +453,36 @@ impl Frame {
             false
         };
 
+        let mut prev_slot = self
+            .clouds
+            .prev_bsm
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let prev_bsm = if keep == Keep::History && (p.history & 1) != 0 {
+            *prev_slot
+        } else {
+            None
+        };
+        *prev_slot = if keep == Keep::History {
+            bsm_frame
+        } else {
+            None
+        };
+        drop(prev_slot);
+
         let grid_flags = u32::from(hist_valid) | (u32::from(inside_shell) << 1);
+        let (bsm_origin, bsm_right, bsm_up, bsm_dir) = match bsm_frame {
+            Some(f) => (f.origin, f.right, f.up, f.dir),
+            None => ([0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4]),
+        };
+        let (bsm_prev_origin, bsm_prev_right, bsm_prev_up) = match prev_bsm {
+            Some(f) => (
+                [f.origin[0], f.origin[1], f.origin[2], 1.0],
+                f.right,
+                [f.up[0], f.up[1], f.up[2], 0.0],
+            ),
+            None => ([0.0; 4], [0.0; 4], [0.0; 4]),
+        };
         let u = CloudUniform {
             info: [
                 flags,
@@ -418,23 +504,30 @@ impl Frame {
                 self.clouds.quality.march_steps() as f32,
             ],
             grid: [qw, qh, self.state.frame, grid_flags],
-            ..CloudUniform::default()
+            bsm_origin,
+            bsm_right,
+            bsm_up,
+            bsm_dir,
+            bsm_prev_origin,
+            bsm_prev_right,
+            bsm_prev_up,
         };
-        (u, has_cumulus, want_sky_lut)
+        (u, has_cumulus, want_sky_lut, want_bsm)
     }
 
     /// Writes `CloudUniform`, encodes the one-time lazy 3D noise bake when needed, and returns
-    /// the `@group(1)` `Group::Clouds` bind group plus optional producer pass bind groups.
+    /// the `@group(1)` `Group::Clouds` and `Group::CloudsBsm` bind groups plus optional producer
+    /// pass bind groups.
     pub(super) fn prepare_clouds(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         p: &Params,
         keep: Keep,
-    ) -> (wgpu::BindGroup, Option<CloudPassBinds>) {
+    ) -> (wgpu::BindGroup, wgpu::BindGroup, Option<CloudPassBinds>) {
         let device = &self.device;
         let qw = self.targets.width.div_ceil(2);
         let qh = self.targets.height.div_ceil(2);
-        let (u, want_cumulus, want_sky_lut) = self.build_cloud_uniform(p, keep, qw, qh);
+        let (u, want_cumulus, want_sky_lut, want_bsm) = self.build_cloud_uniform(p, keep, qw, qh);
         self.queue
             .write_buffer(&self.clouds.uniform, 0, bytemuck::bytes_of(&u));
 
@@ -452,10 +545,16 @@ impl Frame {
         let (c, q) = (self.cur, self.cur ^ 1);
         let mut frame_tex = &self.clouds.placeholder_frame;
         let mut sky_tex = &self.clouds.placeholder_frame;
+        let mut bsm_cur_tex = &self.clouds.placeholder_frame;
+        let mut bsm_prev_tex = &self.clouds.placeholder_frame;
         let pass_binds = if want_sky_lut {
             let ct = self.clouds.ensure_targets(device, [qw, qh]);
             frame_tex = &ct.hist_color[c];
             sky_tex = &ct.sky_lut;
+            if want_bsm {
+                bsm_cur_tex = &ct.bsm[c];
+                bsm_prev_tex = &ct.bsm[q];
+            }
             let uniform_bind = self.binds.io_at(
                 device,
                 &self.pipes.clouds_uniform_layout,
@@ -471,6 +570,17 @@ impl Frame {
                     Res::Tex(&ct.sky_lut),
                 ],
             ));
+            let bsm_bind = want_bsm.then(|| {
+                self.binds.io(
+                    device,
+                    self.pipes.layout(P_CLOUD_BSM),
+                    &[
+                        Res::Tex(base_noise_tex),
+                        Res::Tex(detail_noise_tex),
+                        Res::Tex(&ct.bsm[c]),
+                    ],
+                )
+            });
             let (march_bind, recon_bind) = if want_cumulus {
                 let m = self.binds.io(
                     device,
@@ -502,6 +612,7 @@ impl Frame {
             Some(CloudPassBinds {
                 uniform_bind,
                 sky_bind,
+                bsm_bind,
                 march_bind,
                 recon_bind,
                 quarter_size: ct.size,
@@ -520,17 +631,27 @@ impl Frame {
                 Res::Tex(sky_tex),
             ],
         );
-        (clouds_bind, pass_binds)
+        let clouds_bsm_bind = self.binds.io_at(
+            device,
+            &self.pipes.clouds_bsm_layout,
+            &[0, 1, 2],
+            &[
+                Res::Buf(&self.clouds.uniform),
+                Res::Tex(bsm_cur_tex),
+                Res::Tex(bsm_prev_tex),
+            ],
+        );
+        (clouds_bind, clouds_bsm_bind, pass_binds)
     }
 
-    /// Builds the dispatches for `cloud sky`, `cloud march`, and `cloud reconstruct`.
+    /// Builds the dispatches for `cloud sky`, `cloud bsm`, `cloud march`, and `cloud reconstruct`.
     pub(super) fn cloud_dispatches<'a>(
         &'a self,
         world: &'a wgpu::BindGroup,
         binds: Option<&'a CloudPassBinds>,
-    ) -> [Dispatches<'a>; 3] {
+    ) -> [Dispatches<'a>; 4] {
         let Some(cb) = binds else {
-            return [Dispatches::default(); 3];
+            return [Dispatches::default(); 4];
         };
         let device = &self.device;
         let sky_d = cb.sky_bind.as_ref().map_or_else(Dispatches::default, |b| {
@@ -539,6 +660,15 @@ impl Frame {
                 pipeline: self.pipes.pipeline(device, P_CLOUD_SKY),
                 groups: [Some(world), Some(&cb.uniform_bind), Some(b), None],
                 workgroups: [wgs[0], wgs[1], 1],
+                indirect: None,
+            })
+        });
+        let bsm_d = cb.bsm_bind.as_ref().map_or_else(Dispatches::default, |b| {
+            let wg = CLOUD_BSM_RES.div_ceil(WORKGROUP);
+            Dispatches::one(Dispatch {
+                pipeline: self.pipes.pipeline(device, P_CLOUD_BSM),
+                groups: [Some(world), Some(&cb.uniform_bind), Some(b), None],
+                workgroups: [wg, wg, 1],
                 indirect: None,
             })
         });
@@ -565,7 +695,7 @@ impl Frame {
                     indirect: None,
                 })
             });
-        [sky_d, march_d, recon_d]
+        [sky_d, bsm_d, march_d, recon_d]
     }
 
     /// Records the one-time seeded 3D Perlin-Worley base (`128^3` + 7 mips) and Worley detail
