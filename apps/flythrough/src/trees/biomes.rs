@@ -21,9 +21,14 @@
 use svet_world::hash::hash3;
 use svet_world::{MaterialId, regions::RegionSample, regions::Regions};
 
-use super::grown::{TREES, UNDERGROWTH_GROUPS};
+use super::grown::{
+    BRACKET_LOG_VARIANTS, BRACKET_SNAG_VARIANTS, GIANT_MUSHROOM_VARIANTS, LOG_VARIANTS,
+    TALL_MUSHROOM_VARIANTS, TREES, UNDERGROWTH_GROUPS, UPROOTED_VARIANTS,
+};
 use super::species::{Class, rows_of};
-use crate::outdoor::{DRY_GRASS, FLOWER_VIOLET, FLOWER_YELLOW, GRASS, MOSS, NEEDLES, SOIL};
+use crate::outdoor::{
+    DRY_GRASS, FLOWER_VIOLET, FLOWER_YELLOW, GRASS, MOSS, MYCELIUM, NEEDLES, SOIL,
+};
 
 /// A kind of place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -33,6 +38,9 @@ pub enum Kind {
     GiantGrove,
     Glade,
     Scrub,
+    /// Rare sixth biome (Plan 0200 Phase 3): `20–40 m` night-spotted giant mushrooms, glowing
+    /// toadstool/coral/cup clusters, bracket-dressed snags & logs over spore-dusted mycelium.
+    FungalGrove,
 }
 
 /// A kind's row.
@@ -44,31 +52,34 @@ pub struct KindRow {
     pub weight: u64,
     /// Per layer (giants, tall, small, shrubs, logs), the density (of 65535).
     pub densities: [u16; 5],
-    /// The species' weights in the giant, tall and small layers, in their rows' order:
-    /// `tall` follows `species::rows_of(Class::Tall)`:
-    /// `[broadleaf, spruce, columnar, scots pine, lodgepole pine, scrub pine, birch, willow, oak, blue spruce]`.
-    pub giants: [u16; 2],
-    pub tall: [u16; 10],
-    pub small: [u16; 3],
+    /// Giant-layer weights: `[giant_broadleaf, giant_conifer, giant_mushroom]`.
+    pub giants: [u16; 3],
+    /// Tall-layer weights (`species::rows_of(Class::Tall)` + `tall_mushroom`).
+    pub tall: [u16; 11],
+    /// Small-tree layer weights: `[broadleaf, conifer, bare, bracket_snag]`.
+    pub small: [u16; 4],
     /// Moisture- and shade-zoned undergrowth/boulder/fungi weights for layer 3:
-    /// `[woody_bush, tussock, fern, cushion, mossy_boulder, bare_boulder, woodland_fungi]`.
-    pub undergrowth: [u16; 7],
+    /// `[woody_bush, tussock, fern, cushion, mossy_boulder, bare_boulder, woodland_fungi, fungal_grove_glow]`.
+    pub undergrowth: [u16; 8],
+    /// Log-layer weights: `[normal_and_uprooted_logs, bracket_logs]`.
+    pub logs: [u16; 2],
     /// The hills' top rows and their weights of 64 (summing to 64), one picked per column by
     /// the column's own hash ([`ground_at`]).
     pub ground: &'static [(MaterialId, u8)],
 }
 
 /// The kinds, in [`Kind`]'s order: a site's kind and a column's mix index.
-pub const KINDS: [KindRow; 5] = [
+pub const KINDS: [KindRow; 6] = [
     KindRow {
         kind: Kind::MixedWood,
         name: "mixed wood",
         weight: 4,
         densities: [0, 22000, 65535, 36000, 8192],
-        giants: [0, 0],
-        tall: [2, 2, 1, 1, 0, 0, 3, 0, 3, 1],
-        small: [3, 3, 1],
-        undergrowth: [3, 2, 4, 0, 2, 0, 2],
+        giants: [0, 0, 0],
+        tall: [2, 2, 1, 1, 0, 0, 3, 0, 3, 1, 0],
+        small: [3, 3, 1, 0],
+        undergrowth: [3, 2, 4, 0, 2, 0, 2, 0],
+        logs: [1, 0],
         ground: &[(GRASS, 64)],
     },
     KindRow {
@@ -76,10 +87,11 @@ pub const KINDS: [KindRow; 5] = [
         name: "conifer stand",
         weight: 3,
         densities: [0, 65535, 32000, 24000, 8192],
-        giants: [0, 0],
-        tall: [0, 6, 0, 3, 3, 0, 0, 0, 0, 4],
-        small: [0, 1, 0],
-        undergrowth: [1, 0, 5, 0, 3, 0, 3],
+        giants: [0, 0, 0],
+        tall: [0, 6, 0, 3, 3, 0, 0, 0, 0, 4, 0],
+        small: [0, 1, 0, 0],
+        undergrowth: [1, 0, 5, 0, 3, 0, 3, 0],
+        logs: [1, 0],
         ground: &[(NEEDLES, 64)],
     },
     KindRow {
@@ -87,10 +99,11 @@ pub const KINDS: [KindRow; 5] = [
         name: "giant grove",
         weight: 2,
         densities: [65535, 3000, 3500, 32000, 16384],
-        giants: [1, 1],
-        tall: [2, 2, 0, 1, 0, 0, 0, 0, 1, 0],
-        small: [3, 1, 0],
-        undergrowth: [0, 0, 6, 0, 4, 0, 5],
+        giants: [1, 1, 0],
+        tall: [2, 2, 0, 1, 0, 0, 0, 0, 1, 0, 0],
+        small: [3, 1, 0, 0],
+        undergrowth: [0, 0, 6, 0, 4, 0, 5, 0],
+        logs: [1, 0],
         ground: &[(MOSS, 64)],
     },
     KindRow {
@@ -98,10 +111,11 @@ pub const KINDS: [KindRow; 5] = [
         name: "glade",
         weight: 5,
         densities: [0, 1800, 300, 1000, 256],
-        giants: [0, 0],
-        tall: [0, 0, 1, 0, 0, 0, 2, 4, 1, 0],
-        small: [2, 0, 1],
-        undergrowth: [4, 6, 0, 1, 0, 2, 0],
+        giants: [0, 0, 0],
+        tall: [0, 0, 1, 0, 0, 0, 2, 4, 1, 0, 0],
+        small: [2, 0, 1, 0],
+        undergrowth: [4, 6, 0, 1, 0, 2, 0, 0],
+        logs: [1, 0],
         ground: &[(GRASS, 62), (FLOWER_YELLOW, 1), (FLOWER_VIOLET, 1)],
     },
     KindRow {
@@ -109,11 +123,24 @@ pub const KINDS: [KindRow; 5] = [
         name: "scrub",
         weight: 2,
         densities: [0, 2500, 4000, 65535, 2048],
-        giants: [0, 0],
-        tall: [0, 0, 0, 1, 0, 5, 0, 0, 0, 0],
-        small: [0, 0, 1],
-        undergrowth: [5, 5, 0, 3, 0, 2, 0],
+        giants: [0, 0, 0],
+        tall: [0, 0, 0, 1, 0, 5, 0, 0, 0, 0, 0],
+        small: [0, 0, 1, 0],
+        undergrowth: [5, 5, 0, 3, 0, 2, 0, 0],
+        logs: [1, 0],
         ground: &[(DRY_GRASS, 48), (SOIL, 16)],
+    },
+    KindRow {
+        kind: Kind::FungalGrove,
+        name: "fungal grove",
+        weight: 2,
+        densities: [65535, 36000, 18000, 44000, 20000],
+        giants: [0, 0, 1],
+        tall: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        small: [0, 0, 0, 1],
+        undergrowth: [0, 0, 2, 0, 2, 0, 0, 9],
+        logs: [0, 1],
+        ground: &[(MYCELIUM, 52), (MOSS, 10), (FLOWER_VIOLET, 2)],
     },
 ];
 
@@ -137,17 +164,24 @@ pub fn regions(seed: u64) -> Regions {
     }
 }
 
-/// The kind a site's hash draws.
+/// The kind a site's hash draws: the five-biome weighted draw, with rare `FungalGrove`
+/// (`1/8` of non-glade sites => `11/128 ≈ 8.6 %` expected world share, drawn from upper hash
+/// bits so open glades and existing biome spawns stay intact).
 pub fn kind_of_hash(h: u64) -> Kind {
-    let sum: u64 = KINDS.iter().map(|k| k.weight).sum();
+    let sum: u64 = KINDS[..5].iter().map(|k| k.weight).sum();
     let mut t = (h >> 16) % sum;
-    for k in &KINDS {
+    let mut base = Kind::MixedWood;
+    for k in &KINDS[..5] {
         if t < k.weight {
-            return k.kind;
+            base = k.kind;
+            break;
         }
         t -= k.weight;
     }
-    Kind::MixedWood
+    if base != Kind::Glade && (h >> 48).is_multiple_of(8) {
+        return Kind::FungalGrove;
+    }
+    base
 }
 
 /// The row of `kind`.
@@ -266,9 +300,13 @@ pub fn mixes() -> [Vec<Vec<u16>>; 5] {
             .flat_map(|(&w, &n)| std::iter::repeat_n(w, n))
             .collect()
     };
-    let giants: Vec<usize> = rows_of(Class::Giant).map(|(_, r)| r.variants).collect();
-    let tall: Vec<usize> = rows_of(Class::Tall).map(|(_, r)| r.variants).collect();
-    let small: Vec<usize> = TREES.iter().map(|r| r.variants).collect();
+    let mut giants: Vec<usize> = rows_of(Class::Giant).map(|(_, r)| r.variants).collect();
+    giants.push(GIANT_MUSHROOM_VARIANTS);
+    let mut tall: Vec<usize> = rows_of(Class::Tall).map(|(_, r)| r.variants).collect();
+    tall.push(TALL_MUSHROOM_VARIANTS);
+    let mut small: Vec<usize> = TREES.iter().map(|r| r.variants).collect();
+    small.push(BRACKET_SNAG_VARIANTS);
+    let logs = [LOG_VARIANTS + UPROOTED_VARIANTS, BRACKET_LOG_VARIANTS];
     [
         KINDS.iter().map(|k| spread(&k.giants, &giants)).collect(),
         KINDS.iter().map(|k| spread(&k.tall, &tall)).collect(),
@@ -277,7 +315,7 @@ pub fn mixes() -> [Vec<Vec<u16>>; 5] {
             .iter()
             .map(|k| spread(&k.undergrowth, &UNDERGROWTH_GROUPS))
             .collect(),
-        Vec::new(),
+        KINDS.iter().map(|k| spread(&k.logs, &logs)).collect(),
     ]
 }
 
@@ -369,7 +407,7 @@ mod tests {
     #[test]
     fn the_kinds_and_mixes() {
         let map = regions(1);
-        let mut seen = [0u32; 5];
+        let mut seen = [0u32; KINDS.len()];
         for y in -8..8 {
             for x in -8..8 {
                 seen[kind_of_hash(map.site([x, y]).hash) as usize] += 1;
@@ -377,11 +415,15 @@ mod tests {
         }
         assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
         let m = mixes();
-        let giants_n: usize = rows_of(Class::Giant).map(|(_, r)| r.variants).sum();
-        let tall_n: usize = rows_of(Class::Tall).map(|(_, r)| r.variants).sum();
+        let giants_n: usize = rows_of(Class::Giant)
+            .map(|(_, r)| r.variants)
+            .sum::<usize>()
+            + GIANT_MUSHROOM_VARIANTS;
+        let tall_n: usize =
+            rows_of(Class::Tall).map(|(_, r)| r.variants).sum::<usize>() + TALL_MUSHROOM_VARIANTS;
         assert_eq!(m[0][0].len(), giants_n);
         assert_eq!(m[1][0].len(), tall_n);
-        assert_eq!(m[2][0].len(), 16);
+        assert_eq!(m[2][0].len(), 16 + BRACKET_SNAG_VARIANTS);
         assert_eq!(m[0].len(), KINDS.len());
         // Multi-species mixes for ConiferStand, MixedWood, Glade and Scrub.
         for kind in [

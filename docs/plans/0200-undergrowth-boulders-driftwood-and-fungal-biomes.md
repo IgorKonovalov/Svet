@@ -107,7 +107,7 @@ pub enum FungusForm {
 |---|---|---|
 | 1: Walking skeleton — `StoneField`/`Vessel` shapes, `apps/flora` undergrowth/rocks/fungi & `Specimens` | dev | done (split `flora/src/specimens/{catalog,studio}.rs` for 1,200-line cap; updated `outdoor::flora_palette` and `check-surface.mjs`) |
 | 2: Moisture-zoned undergrowth, boulders, scree & shoreline driftwood across four worlds | dev | done (`outdoor` release build 1.11 s, 4-world RAM 20.62 / 40 MB; added `planted_fungal.rs` & used `mountains/planting.rs` for file-size caps) |
-| 3: Sixth `Regions` giant-mushroom biome and spore-dusted floor | dev | not started |
+| 3: Sixth `Regions` giant-mushroom biome and spore-dusted floor | dev | done (`gpu_outdoor_fungal` 5.42 s lavapipe, 4.94x 00:00 luma; `outdoor` release 1.36 s, 4-world RAM 21.73 / 40 MB) |
 | 4: Owner Linux review window across `Specimens`, `FungalGrove` day/night and four worlds | human | not started |
 | 5: Tuning, determinism/golden refresh, backlog retirement & NFR §2/§3/§5/§7 readings | dev | not started |
 

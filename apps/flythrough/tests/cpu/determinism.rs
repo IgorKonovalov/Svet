@@ -935,20 +935,20 @@ const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x3789_ec4c_7568_b5b6];
 
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,
-    0x8901_8f31_07a1_4029,
+    0x173f_17b0_6a28_c205,
     0xe57e_d514_076f_9345,
-    0x48cc_436b_f02e_b961,
-    0x3ab6_79a3_a9c9_2491,
-    0x76ec_4387_728b_0950,
-    0x7bf4_df5c_e9b5_2e84,
+    0x240c_ffbe_e529_c4c6,
+    0x11e9_3a6e_803b_93cd,
+    0x0b70_518b_f09b_1993,
+    0x265c_437b_72a6_1004,
     0xbec3_76ad_9a7d_217b,
-    0x9d93_f689_89bc_8e32,
-    0xc9d0_c492_f319_34f5,
+    0x0d68_9a5f_410e_f841,
+    0x5ced_361b_190d_1391,
     0x5120_aaa1_61f3_3514,
 ];
 
 /// Grown-forest default (`Woods::Sizes`, Plan 0200 undergrowth, boulders & fungi), blessed on Linux x86_64.
-const FOREST_HASH: u64 = 0x1668_ecbc_717c_02e1;
+const FOREST_HASH: u64 = 0xf2c7_a3ce_1090_4345;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
@@ -959,12 +959,12 @@ const CASTLE_VOXEL_HASH: u64 = 0x244d_8dc9_fa0d_59e6;
 /// [`castle_outdoor_vector`]'s chunks, in extent order: outer gate chunks with rubble-core
 /// curtain/tower masonry and appended wood rows (Plan 0120, Plan 0159, Plan 0194).
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
-    0x274a_45fc_3189_5f6d,
-    0x252a_f683_d2a6_73c6,
-    0xa3f8_0a72_77cb_60a0,
-    0x3acd_b3c8_798f_0009,
-    0xe3a5_5d7d_d4d9_7f97,
-    0x9222_d459_4197_d52f,
-    0xd9fa_f4e4_5dcc_ba28,
-    0x96b0_dfbc_8a4d_fddc,
+    0x96c9_02d3_1c5b_90ed,
+    0x6351_1ac4_243e_6c06,
+    0xfc52_0f51_5e99_2730,
+    0x3a34_9cf3_5f2c_2959,
+    0x3e88_55d4_0718_9f17,
+    0xf5a4_4175_a79d_69f7,
+    0x8ba3_57e9_67fc_ba28,
+    0x8010_b682_cd33_da74,
 ];

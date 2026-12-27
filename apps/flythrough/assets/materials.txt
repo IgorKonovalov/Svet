@@ -241,6 +241,33 @@ material wood conifer heartwood
   strength 1150
   debris "wood conifer heartwood"
 
+# Fungal biome and woodland/giant mushroom rows (Plan 0200 Phase 3).
+material mycelium
+  albedo 0.20 0.17 0.24
+  roughness 0.88
+material fungus cap violet
+  albedo 0.22 0.12 0.34
+  roughness 0.78
+material fungus cap red
+  albedo 0.44 0.13 0.10
+  roughness 0.76
+material fungus gill
+  albedo 0.52 0.46 0.42
+  roughness 0.82
+material fungus stalk
+  albedo 0.56 0.52 0.45
+  roughness 0.85
+material fungus bracket
+  albedo 0.36 0.22 0.12
+  roughness 0.82
+material fungus coral
+  albedo 0.62 0.34 0.12
+  roughness 0.76
+material fungus glow
+  albedo 0.28 0.78 0.68
+  roughness 0.40
+  emission 2.6 5.2 4.2
+
 # The cave ore's other two kinds (--ore-kinds three, the default): a vein takes one of dim,
 # ore and beacon. Appended after the cave scene's rows (after the castle's under --castle);
 # `--emissive-ore off` clears all three, the ore pulse scales all three.

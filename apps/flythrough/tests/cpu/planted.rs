@@ -291,11 +291,12 @@ fn the_grown_layers_are_the_same_in_any_order() {
     };
     assert!(n(&|i| i.drape.is_some()) > 100, "rooted trees");
     assert!(n(&|i| i.prefab.size()[2] < 20) > 100, "shrubs and growth");
-    // Every log (layer 4, the last `LOG_VARIANTS + UPROOTED_VARIANTS` items) lies along a way
-    // whose ground varies by at most `LOG_FLAT` voxels.
+    // Every log (layer 4, the last `LOG_VARIANTS + UPROOTED_VARIANTS + BRACKET_LOG_VARIANTS` items)
+    // lies along a way whose ground varies by at most `LOG_FLAT` voxels.
     let log_start = (items.len()
-        - (flythrough::trees::grown::LOG_VARIANTS + flythrough::trees::grown::UPROOTED_VARIANTS))
-        as u32;
+        - (flythrough::trees::grown::LOG_VARIANTS
+            + flythrough::trees::grown::UPROOTED_VARIANTS
+            + flythrough::trees::grown::BRACKET_LOG_VARIANTS)) as u32;
     let surface = source.planted().planting().scatter().surface();
     let [lo, hi] = flythrough::trees::tree_box();
     for p in source.planted().plants(lo, hi) {
@@ -402,7 +403,7 @@ fn tiled_far_copies_are_the_cube_ones() {
     use flythrough::trees::FAR_RULE;
     let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
     let items: Vec<_> = trees.iter().chain(&shrubs).chain(&logs).collect();
-    assert_eq!(items.len(), 38);
+    assert_eq!(items.len(), 43);
     for item in items {
         let tiled = item.prefab.levels(item.anchor, FAR_RULE);
         assert_eq!(tiled, item.prefab.levels_cube(item.anchor, FAR_RULE));
@@ -601,8 +602,14 @@ fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
         flythrough::trees::species::rows_of(flythrough::trees::species::Class::Giant)
             .map(|(_, r)| r.variants)
             .sum();
-    assert_eq!(all.tall.len(), want_tall);
-    assert_eq!(all.giants.len(), want_giant);
+    assert_eq!(
+        all.tall.len(),
+        want_tall + flythrough::trees::grown::TALL_MUSHROOM_VARIANTS
+    );
+    assert_eq!(
+        all.giants.len(),
+        want_giant + flythrough::trees::grown::GIANT_MUSHROOM_VARIANTS
+    );
 }
 
 /// Over a 4096-voxel square of flat ground at full density, no two survivors of one layer of
@@ -1206,6 +1213,7 @@ fn the_kinds_read_apart() {
             Kind::GiantGrove => ([0.203, 0.98], [0.0, 1.0]),
             Kind::Glade => ([0.0, 0.03], [0.0, 0.05]),
             Kind::Scrub => ([0.0, 0.10], [0.30, 0.70]),
+            Kind::FungalGrove => ([0.05, 0.95], [0.0, 1.0]),
         };
         if !(canopy[0]..=canopy[1]).contains(&r.canopy) {
             misses.push(format!("{k:?} canopy {:.3} outside {canopy:?}", r.canopy));
@@ -1512,7 +1520,14 @@ fn species_footing_columns_are_trunk_bark_only() {
             }
         }
     }
-    assert!(tall_it.next().is_none() && giant_it.next().is_none());
+    assert_eq!(
+        tall_it.count(),
+        flythrough::trees::grown::TALL_MUSHROOM_VARIANTS
+    );
+    assert_eq!(
+        giant_it.count(),
+        flythrough::trees::grown::GIANT_MUSHROOM_VARIANTS
+    );
 }
 
 /// Plan 0199 Phase 3: `outdoor` plants mixed ecological `Habit`s (`Sapling`, `Natural`,
@@ -1522,7 +1537,7 @@ fn species_footing_columns_are_trunk_bark_only() {
 /// upper timberline biases toward `Windswept` and `DeadSnag` conifers.
 #[test]
 fn outdoor_plants_mixed_habits_dorsal_roots_uprooted_and_mountain_timberline() {
-    use flythrough::trees::grown::{LOG_VARIANTS, UPROOTED_VARIANTS};
+    use flythrough::trees::grown::{BRACKET_LOG_VARIANTS, LOG_VARIANTS, UPROOTED_VARIANTS};
     use flythrough::trees::species::{Form, ROWS, grow_row};
     use svet_world::plant::DrapeProfile;
 
@@ -1582,8 +1597,11 @@ fn outdoor_plants_mixed_habits_dorsal_roots_uprooted_and_mountain_timberline() {
     }
 
     let built = grown_set::classes(1, true);
-    assert_eq!(built.logs.len(), LOG_VARIANTS + UPROOTED_VARIANTS);
-    for up in &built.logs[LOG_VARIANTS..] {
+    assert_eq!(
+        built.logs.len(),
+        LOG_VARIANTS + UPROOTED_VARIANTS + BRACKET_LOG_VARIANTS
+    );
+    for up in &built.logs[LOG_VARIANTS..LOG_VARIANTS + UPROOTED_VARIANTS] {
         assert!(up.rest, "uprooted windthrow must be marked .resting()");
         assert!(
             !up.remaps.is_empty(),

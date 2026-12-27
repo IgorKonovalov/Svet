@@ -67,9 +67,15 @@ pub const DRY_GRASS: MaterialId = 32;
 /// The open ground's flowers, one column in 64 each in a glade ([`crate::trees::biomes`]).
 pub const FLOWER_YELLOW: MaterialId = 33;
 pub const FLOWER_VIOLET: MaterialId = 34;
-/// The region kinds' ground material ids (`NEEDLES..=FLOWER_VIOLET`).
-pub const GROUND_MATERIALS: [MaterialId; 5] =
-    [NEEDLES, MOSS, DRY_GRASS, FLOWER_YELLOW, FLOWER_VIOLET];
+/// The region kinds' ground material ids (`NEEDLES..=FLOWER_VIOLET` plus `MYCELIUM`).
+pub const GROUND_MATERIALS: [MaterialId; 6] = [
+    NEEDLES,
+    MOSS,
+    DRY_GRASS,
+    FLOWER_YELLOW,
+    FLOWER_VIOLET,
+    MYCELIUM,
+];
 /// Whether `m` is one of [`GROUND_MATERIALS`].
 pub fn is_ground(m: MaterialId) -> bool {
     GROUND_MATERIALS.contains(&m)
@@ -89,6 +95,16 @@ pub const SAPWOOD: MaterialId = 56;
 pub const HEARTWOOD: MaterialId = 57;
 pub const CONIFER_SAPWOOD: MaterialId = 58;
 pub const CONIFER_HEARTWOOD: MaterialId = 59;
+/// Fungal biome and woodland/giant mushroom rows (Plan 0200 Phase 3), appended after
+/// [`CONIFER_HEARTWOOD`] so every earlier outdoor id keeps its meaning.
+pub const MYCELIUM: MaterialId = 60;
+pub const FUNGUS_CAP_VIOLET: MaterialId = 61;
+pub const FUNGUS_CAP_RED: MaterialId = 62;
+pub const FUNGUS_GILL: MaterialId = 63;
+pub const FUNGUS_STALK: MaterialId = 64;
+pub const FUNGUS_BRACKET: MaterialId = 65;
+pub const FUNGUS_CORAL: MaterialId = 66;
+pub const FUNGUS_GLOW: MaterialId = 67;
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
 pub const SPECIES_LEAVES: [[MaterialId; 3]; 12] = [
     TALL_BROAD_LEAVES,
@@ -160,14 +176,14 @@ pub fn flora_palette() -> flora::FloraPalette {
         moss: MOSS,
         driftwood_outer: BARK_PALE,
         driftwood_inner: SAPWOOD,
-        fungus_cap_red: BARK_RED,
-        fungus_cap_violet: FLOWER_VIOLET,
-        fungus_gill: SAPWOOD,
-        fungus_stalk: BARK_PALE,
-        fungus_bracket: BARK,
-        fungus_coral: FLOWER_YELLOW,
-        fungus_cup: BARK_RED,
-        fungus_glow: crate::cave::ORE,
+        fungus_cap_red: FUNGUS_CAP_RED,
+        fungus_cap_violet: FUNGUS_CAP_VIOLET,
+        fungus_gill: FUNGUS_GILL,
+        fungus_stalk: FUNGUS_STALK,
+        fungus_bracket: FUNGUS_BRACKET,
+        fungus_coral: FUNGUS_CORAL,
+        fungus_cup: FUNGUS_CORAL,
+        fungus_glow: FUNGUS_GLOW,
     }
 }
 /// Soil voxels under the grass.

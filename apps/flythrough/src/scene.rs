@@ -315,7 +315,78 @@ pub fn outdoor_materials() -> MaterialTable {
         };
         assert_eq!(t.push(m), id);
     }
+    push_fungal_materials(&mut t);
     t
+}
+
+/// Appends Plan 0200 Phase 3 fungal and mycelium rows (`MYCELIUM..=FUNGUS_GLOW`) to `t`.
+fn push_fungal_materials(t: &mut MaterialTable) {
+    use crate::outdoor::{
+        FUNGUS_BRACKET, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_CORAL, FUNGUS_GILL, FUNGUS_GLOW,
+        FUNGUS_STALK, MYCELIUM,
+    };
+    type FungalRow = (&'static str, [f32; 3], f32, [f32; 3], MaterialId);
+    const ROWS: [FungalRow; 8] = [
+        ("mycelium", [0.20, 0.17, 0.24], 0.88, [0.0; 3], MYCELIUM),
+        (
+            "fungus cap violet",
+            [0.22, 0.12, 0.34],
+            0.78,
+            [0.0; 3],
+            FUNGUS_CAP_VIOLET,
+        ),
+        (
+            "fungus cap red",
+            [0.44, 0.13, 0.10],
+            0.76,
+            [0.0; 3],
+            FUNGUS_CAP_RED,
+        ),
+        (
+            "fungus gill",
+            [0.52, 0.46, 0.42],
+            0.82,
+            [0.0; 3],
+            FUNGUS_GILL,
+        ),
+        (
+            "fungus stalk",
+            [0.56, 0.52, 0.45],
+            0.85,
+            [0.0; 3],
+            FUNGUS_STALK,
+        ),
+        (
+            "fungus bracket",
+            [0.36, 0.22, 0.12],
+            0.82,
+            [0.0; 3],
+            FUNGUS_BRACKET,
+        ),
+        (
+            "fungus coral",
+            [0.62, 0.34, 0.12],
+            0.76,
+            [0.0; 3],
+            FUNGUS_CORAL,
+        ),
+        (
+            "fungus glow",
+            [0.28, 0.78, 0.68],
+            0.40,
+            [2.6, 5.2, 4.2],
+            FUNGUS_GLOW,
+        ),
+    ];
+    for (name, albedo, roughness, emission, id) in ROWS {
+        let m = Material {
+            albedo,
+            roughness,
+            emission,
+            ..Material::named(name)
+        };
+        assert_eq!(t.push(m), id);
+    }
 }
 
 /// The region kinds' ground rows after the species' (`outdoor::NEEDLES`, `outdoor::MOSS`,
@@ -571,7 +642,7 @@ pub fn color_preset(
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
         RunMode::Outdoor => {
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
-            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 4;
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 12;
             let species = (first..first + n).map(|m| m as MaterialId);
             [crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK]
                 .into_iter()
@@ -581,7 +652,7 @@ pub fn color_preset(
         RunMode::Mountains => {
             let (_, mats) = mountain_materials();
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
-            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 4;
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 12;
             let species = (first..first + n).map(|m| m as MaterialId);
             [
                 mats.bedrock,

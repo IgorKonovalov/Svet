@@ -851,10 +851,16 @@ struct Rebuilt<P> {
 
 impl<P: Planting> Rebuilt<P> {
     fn new(inner: P, seed: u64) -> Self {
-        let half_ids: Vec<u64> = (0..grown::UNDERGROWTH_COUNT)
+        let mut half_ids: Vec<u64> = (0..grown::UNDERGROWTH_COUNT)
             .filter(|&slot| grown::undergrowth_uses_half_rule(slot))
             .map(|slot| grown::grow_undergrowth_slot(seed, slot).prefab.id())
             .collect();
+        for v in 0..grown::GIANT_MUSHROOM_VARIANTS {
+            half_ids.push(grown::grow_giant_mushroom(seed, v).prefab.id());
+        }
+        for v in 0..grown::TALL_MUSHROOM_VARIANTS {
+            half_ids.push(grown::grow_tall_mushroom(seed, v).prefab.id());
+        }
         let items = inner
             .items()
             .iter()

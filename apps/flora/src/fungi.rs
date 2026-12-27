@@ -532,8 +532,8 @@ fn build_giant_mushroom(
     let pick = |k: i32, lo: i32, hi: i32| {
         pick_range(hash3(s, [k, 0, 0]), i64::from(lo), i64::from(hi)) as i32
     };
-    const GIANT_H: [u32; 4] = [224, 268, 316, 368];
-    const GIANT_R: [u32; 4] = [56, 68, 80, 92];
+    const GIANT_H: [u32; 4] = [224, 296, 368, 384];
+    const GIANT_R: [u32; 4] = [52, 64, 76, 82];
     let height = ov
         .height
         .map_or(GIANT_H[variant % 4] + pick(0, 0, 24) as u32, |h| {
@@ -623,9 +623,20 @@ fn build_giant_mushroom(
         },
     ];
 
-    let pad = cap_r as i32 + lean_mag + 10;
-    let lo = [-pad, -pad, 0];
-    let box_sz = [(2 * pad + 1) as u32, (2 * pad + 1) as u32, height + 10];
+    let cap_cx = lean_q8[0] >> 8;
+    let cap_cy = lean_q8[1] >> 8;
+    let wave_pad = ((cap_r as i32) * 14).min(900) + ((cap_r as i32) * 8).min(520);
+    let r_margin = cap_r as i32 + (wave_pad >> 8) + 4;
+    let min_x = (-(stalk_base_r as i32 + 5)).min(cap_cx - r_margin);
+    let max_x = (stalk_base_r as i32 + 5).max(cap_cx + r_margin);
+    let min_y = (-(stalk_base_r as i32 + 5)).min(cap_cy - r_margin);
+    let max_y = (stalk_base_r as i32 + 5).max(cap_cy + r_margin);
+    let lo = [min_x, min_y, 0];
+    let box_sz = [
+        (max_x - min_x + 1) as u32,
+        (max_y - min_y + 1) as u32,
+        height + 1,
+    ];
     let mut sparse = SparseBricks::new(lo, box_sz);
 
     let stalk_spec = VesselSpec {
@@ -642,9 +653,6 @@ fn build_giant_mushroom(
     };
     paint_vessel(&stalk_spec, [0, 0, 0], &mut sparse);
 
-    // Compute cap centre offset matching stalk top (`t = cap_base_z / height` -> quadratic lean).
-    let cap_cx = lean_q8[0] >> 8;
-    let cap_cy = lean_q8[1] >> 8;
     let cap_spec = VesselSpec {
         seed: mix64(s ^ 0xCA90_0001),
         rings: &cap_rings,
@@ -676,7 +684,33 @@ fn build_giant_mushroom(
         paint_giant_spots(&mut sparse, gill_geom, variant, pick(5, 0, 255), rows);
     }
 
-    finish_fungus(sparse, lo, box_sz, s, with_far, 8)
+    finish_giant_mushroom(sparse, lo, box_sz, s, with_far)
+}
+
+/// Single `sparse.prefab` pass on analytic bounds (avoids double-packing 10M+ voxels).
+fn finish_giant_mushroom(
+    sparse: SparseBricks,
+    lo: [i32; 3],
+    box_sz: [u32; 3],
+    spec_hash: u64,
+    with_far: bool,
+) -> GrownFungus {
+    let prefab = sparse.prefab(lo, box_sz);
+    let anchor = [
+        (-lo[0]).clamp(0, box_sz[0] as i32 - 1),
+        (-lo[1]).clamp(0, box_sz[1] as i32 - 1),
+        0,
+    ];
+    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1).with_footing(8);
+    if with_far {
+        item = item.with_far(MipRule::Half);
+    }
+    GrownFungus {
+        item,
+        prefab,
+        anchor,
+        spec_hash,
+    }
 }
 
 #[derive(Clone, Copy)]

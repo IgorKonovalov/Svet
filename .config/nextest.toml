@@ -83,6 +83,7 @@ test(=determinism::castle_vector) | test(=determinism::showcase_vector)
 | test(=castle::the_castle_encodes_to_the_same_bytes_on_any_thread_count)
 | test(=run::structure_tests::the_ghost_is_a_coarse_copy_in_its_frame)
 | test(=run::structure_tests::the_built_castle_has_an_icon)
+| test(=run::structure_tests::the_cave_and_outdoor_worlds_map_the_structures)
 | test(=tests::castle_avenue_level_walk)
 | test(=storm::a_feed_that_skips_the_eviction_is_caught_and_shrunk_to_a_file)
 """

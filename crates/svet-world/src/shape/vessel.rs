@@ -205,6 +205,21 @@ fn paint_vessel_tracked(
     let dimple = i64::from(spec.cap_dimple_q8);
     let has_wave = (h1 > 0 && a1 > 0) || (h2 > 0 && a2 > 0) || rim_amp > 0;
 
+    // Precompute azimuthal wave LUTs once per vessel so the inner voxel loop skips trig.
+    let mut w_unit_lut = [0i64; 256];
+    let mut w_rim_lut = [0i64; 256];
+    if has_wave {
+        for ang in 0..256usize {
+            let a = ang as i32;
+            let w1 = if h1 > 0 { dir256(a * h1 + p1)[0] } else { 0 };
+            let w2 = if h2 > 0 { dir256(a * h2 + p2)[0] } else { 0 };
+            w_unit_lut[ang] = (w1 * a1 + w2 * a2) / TRIG_ONE;
+            if rim_amp > 0 {
+                w_rim_lut[ang] = ((w1 * 3 + w2 * 2) * rim_amp) / (5 * TRIG_ONE);
+            }
+        }
+    }
+
     let mut b_lo = [i32::MAX; 3];
     let mut b_hi = [i32::MIN; 3];
     let mut wrote = false;
@@ -225,26 +240,34 @@ fn paint_vessel_tracked(
 
         // Scale radial wave proportionally to ring radius so narrow feet stay clean.
         let scale_q8 = (i64::from(outer_q8) * 256 / max_outer_q8).min(256);
-        let max_wave = ((a1 + a2) * scale_q8) >> 8;
+        let max_wave = (((a1 + a2) * scale_q8) >> 8) + 2;
         let r_lim = ((i64::from(outer_q8) + max_wave) >> 8) as i32 + 2;
+        let outer_hi = i64::from(outer_q8) + max_wave + 2;
+        let outer_hi2 = outer_hi * outer_hi;
+        let inner_lo = if inner_q8 > 0 {
+            (i64::from(inner_q8) - (max_wave * 3) / 4 - 2).max(0)
+        } else {
+            0
+        };
+        let inner_lo2 = inner_lo * inner_lo;
 
         for dy in -r_lim..=r_lim {
             let vy_q8 = i64::from(cy_i + dy) * 256 - cy_q8;
+            let vy2 = vy_q8 * vy_q8;
+            if vy2 >= outer_hi2 {
+                continue;
+            }
             for dx in -r_lim..=r_lim {
                 let vx_q8 = i64::from(cx_i + dx) * 256 - cx_q8;
-                let r_q8 = isqrt((vx_q8 * vx_q8 + vy_q8 * vy_q8) as u128) as i64;
+                let r2 = vx_q8 * vx_q8 + vy2;
+                if r2 >= outer_hi2 || (inner_lo > 0 && r2 < inner_lo2) {
+                    continue;
+                }
+                let r_q8 = isqrt(r2 as u128) as i64;
 
                 let (w_rad, w_rim) = if has_wave {
-                    let ang = atan2_256(vy_q8, vx_q8);
-                    let w1 = if h1 > 0 { dir256(ang * h1 + p1)[0] } else { 0 };
-                    let w2 = if h2 > 0 { dir256(ang * h2 + p2)[0] } else { 0 };
-                    let wr = (((w1 * a1 + w2 * a2) / TRIG_ONE) * scale_q8) >> 8;
-                    let rim = if rim_amp > 0 {
-                        ((w1 * 3 + w2 * 2) * rim_amp) / (5 * TRIG_ONE)
-                    } else {
-                        0
-                    };
-                    (wr, rim)
+                    let ang = atan2_256(vy_q8, vx_q8) as usize;
+                    ((w_unit_lut[ang] * scale_q8) >> 8, w_rim_lut[ang])
                 } else {
                     (0, 0)
                 };

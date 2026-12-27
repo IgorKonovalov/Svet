@@ -3,13 +3,19 @@
 //! bleached driftwood in `MountainSource`, and combined `apps/flora` RAM/build budget checks.
 
 use flythrough::mountains::MountainForest;
-use flythrough::outdoor::{FOREST, MOSS, OutdoorSource};
+use flythrough::outdoor::{
+    FOREST, FUNGUS_BRACKET, FUNGUS_CAP_RED, FUNGUS_CAP_VIOLET, FUNGUS_GILL, FUNGUS_GLOW,
+    FUNGUS_STALK, GRASS, MOSS, MYCELIUM, OutdoorSource,
+};
 use flythrough::test_support::grown_set;
-use flythrough::trees::biomes::{Kind, core_column, regions};
+use flythrough::trees::biomes::{BAND, Kind, core_column, kind_at, kind_of_hash, regions};
 use flythrough::trees::grown::UNDERGROWTH_COUNT;
-use flythrough::trees::{ForestSource, TreeDensity, Woods};
-use svet_world::plant::Item;
+use flythrough::trees::{FAR_RULE, ForestSource, TreeDensity, Woods};
+use svet_world::layout::Chunk;
+use svet_world::lod::{ClipCoord, ClipFill};
+use svet_world::plant::{Item, Planting};
 use svet_world::prefab::Rot;
+use svet_world::{BRICK_EDGE, CHUNK_EDGE, ChunkCoord, WorldSource};
 
 fn item_bytes(items: &[Item]) -> usize {
     items
@@ -249,5 +255,191 @@ fn combined_four_world_flora_tables_fit_under_40_mb_ram() {
         total <= 40 * 1_048_576,
         "combined 4-world flora RAM {:.2} MB exceeds 40 MB cap",
         total as f64 / 1_048_576.0
+    );
+}
+
+/// Plan 0200 Phase 3: sixth `Regions` kind (`FungalGrove`) covers `5..=12 %` of sites across a
+/// `16 x 16`-site scan on `seed = 1` with dithered `RegionSample::blend` borders, plants
+/// `200+`-voxel gilled giant mushrooms with distinct cap/gill/stalk + sparse emissive spots,
+/// glowing floor fungi, bracket-dressed snags & logs, and spore-dusted `MYCELIUM` ground with
+/// near-to-far `coarse_chunk` + `FarCopy` colour parity without bare-grass seams.
+#[test]
+fn fungal_grove_site_share_borders_giant_mushrooms_and_coarse_parity() {
+    let map = regions(1);
+    let mut total_sites = 0usize;
+    let mut fungal_sites = 0usize;
+    for y in -8..8 {
+        for x in -8..8 {
+            total_sites += 1;
+            if kind_of_hash(map.site([x, y]).hash) == Kind::FungalGrove {
+                fungal_sites += 1;
+            }
+        }
+    }
+    let pct = (fungal_sites as f64) * 100.0 / (total_sites as f64);
+    println!("FungalGrove 16x16 site scan (seed=1): {fungal_sites}/{total_sites} ({pct:.2}%)");
+    assert!(
+        (5.0..=12.0).contains(&pct),
+        "FungalGrove site share {pct:.2}% ({fungal_sites}/{total_sites}) outside 5..=12%"
+    );
+
+    // Verify dithered `RegionSample::blend` borders transition between FungalGrove and neighbour.
+    let core = core_column(&map, Kind::FungalGrove, FOREST).expect("FungalGrove core on seed 1");
+    assert_eq!(kind_at(&map, core), Kind::FungalGrove);
+    let mut border_fungal = 0usize;
+    let mut border_other = 0usize;
+    for step in (0..4_800).step_by(24) {
+        let xy = [core[0] + step, core[1]];
+        let s = map.sample(xy);
+        let a = kind_of_hash(s.site.hash);
+        let b = kind_of_hash(s.next.hash);
+        if s.edge < BAND as i32 && (a == Kind::FungalGrove) != (b == Kind::FungalGrove) {
+            if kind_at(&map, xy) == Kind::FungalGrove {
+                border_fungal += 1;
+            } else {
+                border_other += 1;
+            }
+        }
+    }
+    assert!(
+        border_fungal > 0 && border_other > 0,
+        "FungalGrove border must dither via RegionSample::blend (fungal={border_fungal}, other={border_other})"
+    );
+
+    // Inspect planted `FungalGrove` on `seed = 1`.
+    let built = grown_set::classes(1, true);
+    let source = ForestSource::woods_built(
+        OutdoorSource::new(1),
+        TreeDensity::Forest,
+        Woods::Biomes,
+        built,
+        Vec::new(),
+    );
+    let planted = source.planted();
+    let items = planted.planting().items();
+    let plants = planted.plants(
+        [core[0] - 640, core[1] - 640],
+        [core[0] + 640, core[1] + 640],
+    );
+
+    let mut giant_mush = 0usize;
+    let mut sample_giant_at = None;
+    let mut saw_bracket_wood = false;
+    let mut saw_glow_understory = false;
+    for p in &plants {
+        let it = &items[p.item as usize];
+        let h = it.prefab.size()[2];
+        let (mut cap, mut gill, mut stalk, mut glow, mut bracket) = (0usize, 0, 0, 0, 0);
+        it.prefab.for_each_written(|_, m| {
+            if m == FUNGUS_CAP_VIOLET || m == FUNGUS_CAP_RED {
+                cap += 1;
+            } else if m == FUNGUS_GILL {
+                gill += 1;
+            } else if m == FUNGUS_STALK {
+                stalk += 1;
+            } else if m == FUNGUS_GLOW {
+                glow += 1;
+            } else if m == FUNGUS_BRACKET {
+                bracket += 1;
+            }
+        });
+        if h >= 200 && cap > 0 && gill > 0 && stalk > 0 && glow > 0 {
+            giant_mush += 1;
+            if sample_giant_at.is_none() {
+                sample_giant_at = Some(p.at.0);
+            }
+            for lvl in 1..=3 {
+                assert!(
+                    it.far_copy(lvl, p.rot).is_some(),
+                    "giant mushroom missing L{lvl} FarCopy"
+                );
+            }
+        }
+        if bracket > 0 {
+            saw_bracket_wood = true;
+        }
+        if h < 40 && glow > 0 {
+            saw_glow_understory = true;
+        }
+    }
+    let anchor = sample_giant_at.expect("at least one 200+ voxel giant mushroom in FungalGrove");
+    println!(
+        "FungalGrove core={core:?}, sample giant mushroom at {anchor:?} (total giants={giant_mush})"
+    );
+    assert!(giant_mush >= 1);
+    assert!(
+        saw_bracket_wood,
+        "FungalGrove missing bracket-dressed snags/logs"
+    );
+    assert!(
+        saw_glow_understory,
+        "FungalGrove missing glowing floor fungi"
+    );
+
+    assert_fungal_coarse_parity(&source, anchor);
+}
+
+/// Checks interior `FungalGrove` near chunk and level-1 `coarse_chunk` carry spore-dusted
+/// `MYCELIUM` ground (0 bare `GRASS` seams) and `FarCopy` mushroom cap cells.
+fn assert_fungal_coarse_parity(source: &ForestSource, anchor: [i32; 3]) {
+    let mut near_grass = 0usize;
+    let mut near_mycelium = 0usize;
+    let cc = ChunkCoord([
+        anchor[0].div_euclid(CHUNK_EDGE),
+        anchor[1].div_euclid(CHUNK_EDGE),
+        anchor[2].div_euclid(CHUNK_EDGE),
+    ]);
+    let mut chunk = Chunk::default();
+    source.chunk(cc, &mut chunk);
+    for brick in chunk.bricks() {
+        for i in 0..(BRICK_EDGE * BRICK_EDGE * BRICK_EDGE) as usize {
+            let m = brick.get(i);
+            if m == GRASS {
+                near_grass += 1;
+            } else if m == MYCELIUM {
+                near_mycelium += 1;
+            }
+        }
+    }
+    assert_eq!(
+        near_grass, 0,
+        "FungalGrove interior near chunk leaked bare GRASS"
+    );
+    assert!(near_mycelium > 100, "FungalGrove missing MYCELIUM floor");
+
+    let span = 2 * CHUNK_EDGE;
+    let clip_at = ClipCoord::new(
+        1,
+        [
+            anchor[0].div_euclid(span),
+            anchor[1].div_euclid(span),
+            anchor[2].div_euclid(span),
+        ],
+    );
+    let mut clip = Chunk::default();
+    assert_eq!(
+        source.coarse_chunk(clip_at, FAR_RULE, &mut clip),
+        ClipFill::Cells
+    );
+    let (mut far_grass, mut far_mycelium, mut far_cap) = (0usize, 0, 0);
+    for brick in clip.bricks() {
+        for i in 0..(BRICK_EDGE * BRICK_EDGE * BRICK_EDGE) as usize {
+            let m = brick.get(i);
+            if m == GRASS {
+                far_grass += 1;
+            } else if m == MYCELIUM || m == MOSS {
+                far_mycelium += 1;
+            } else if m == FUNGUS_CAP_VIOLET || m == FUNGUS_CAP_RED || m == FUNGUS_STALK {
+                far_cap += 1;
+            }
+        }
+    }
+    assert_eq!(
+        far_grass, 0,
+        "FungalGrove coarse_chunk leaked bare GRASS seam"
+    );
+    assert!(
+        far_mycelium > 50 && far_cap > 10,
+        "FungalGrove coarse_chunk missing mycelium/cap parity: myc={far_mycelium} cap={far_cap}"
     );
 }
