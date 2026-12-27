@@ -890,11 +890,48 @@ Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame 
     (`40.9 %` of `1.5 GB` misc VRAM ceiling).
 - `SAMPLED_TEXTURES_NEEDED` (`21`) and `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0` limit raises).
 
+## `5 cm` Notre-Dame *La Forêt*, lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
+
+Settled `r_full = 32` readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, NVIDIA GeForce RTX 3080
+Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+
+- **Near mirror VRAM (`<= 3.0 GB`):** settled **`391.2–435.0 MB` (`0.39–0.44 GB`, met)** across
+  `forest` (`435.0 MB`, `831,196` full bricks), `fleche` (`429.5–429.8 MB`, `788,969` full bricks)
+  and `skyline` (`391.2–391.3 MB`, `531,562` full bricks; mirror pressure `0.603`).
+- **Far-field clipmap VRAM (`<= 0.72 GB`):** reserved **`0.655 GB`** (`<= 0.72 GB`, met) across
+  `L1..L3` including watertight analytical lead roof and `96 m` spire preservation.
+- **World ladder RAM & diagnostic `r_full = 18` RSS:** `World` resident ladder across `137,065`
+  full chunks at `r_full = 32` reads **`1.13–1.16 GB`** (with full-ball `BakeQueue` settled RSS
+  capping at `r_full = 32` owned by [Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md)).
+  Phase 6 diagnostic runs at `r_full = 18, r_lod = 24` measured `133.2–214.8 MB` mirror live,
+  `231.5–268.9 MiB` `World` ladder RAM, and **`2.08–2.89 GB <= 4.0 GB`** settled process peak RSS
+  (`pool_full == 0`, `refused == 0`, `in_view waiting == 0`).
+
+## Volumetric clouds, 3D noise and Beer Shadow Map ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), 2026-12-27)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
+`frame targets` comparing `--clouds off` against active defaults (`49ae2a1d8`, Plan 0187 Phase 5;
+[`docs/plans/logs/0187.md`](../plans/logs/0187.md)):
+
+- **`CloudQuality::Off` (or `set_clouds(None)` / caves):** `595,999,124 B` Floor / `613,786,004 B`
+  Rich -> **`+0 B` exact** (lazy 3D noise and cloud targets unallocated; matches pre-0187 `frame targets`
+  byte-for-byte).
+- **Active clouds (`Floor` `Medium` and `Rich` `High` at `1920x1080` from `960x540`, quarter-res `480x270`):**
+  - `Floor`: `595,999,124 B` -> `614,694,108 B`, **`+18,694,984 B` (`+17.83 MiB` exact)** across
+    mipped `128^3` base + `32^3` detail `Rgba8Unorm` noise (`9.29 MiB`), `2 x 512^2 Rgba16Float`
+    BSM (`4.00 MiB`), `192 x 64 Rgba16Float` `cloud_sky` (`0.09 MiB`), and quarter-res `480 x 270`
+    colour/depth ping-pong targets (`4.45 MiB`), `41.0 %` of `1.5 GB` misc VRAM ceiling.
+  - `Rich`: `613,786,004 B` -> `632,480,988 B`, **`+18,694,984 B` (`+17.83 MiB` exact)**,
+    `42.2 %` of `1.5 GB` misc VRAM ceiling.
+- `SAMPLED_TEXTURES_NEEDED` raised `21 -> 23 <= 24` (`+2` via `@group(1)` `Group::Clouds`);
+  `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
+
 ## Shared `apps/flora` multi-habit tables and analytical far palms ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
-8 GB, `--release`, `planted::reading::grown_library_build_and_ram` + `phase3_all_worlds_build_and_ram`,
-and `live/p5-rtx/` exclusive perf lock; [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+8 GB, commit `bc7c5a8d3`, `--release`, `planted::reading::grown_library_build_and_ram` +
+`phase3_all_worlds_build_and_ram`, and `live/p5-rtx/` exclusive perf lock;
+[`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
 
 - **4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 30 MB` Plan 0199 bar, `<= 40 MB` Plans 0199–0200 track cap):**
   - `outdoor` (`82` items across 12 species + 7 ecological `Habit`s): **`17.30 MB`** (`14,578,044 B` / `13.90 MB` prefabs + `3,558,768 B` / `3.39 MB` far copies; `-1.45 MB` vs Plan 0194's `18.75 MB` while adding all 7 habits).

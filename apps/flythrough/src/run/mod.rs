@@ -248,6 +248,8 @@ pub(crate) struct GfxPlan {
     /// The 3D froxel volumetrics tier at start (`ADR-0133`): allocates froxel targets and
     /// pre-warms froxel pipelines on the start-up worker when active.
     pub(crate) volumetrics: svet_render::VolumetricQuality,
+    /// Volumetric cloud quality tier at start (`ADR-0030`).
+    pub(crate) clouds: svet_render::CloudQuality,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
     pub(crate) threads: svet_render::ThreadPlan,
@@ -393,6 +395,7 @@ fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.aerial = plan.aerial;
         s.water_reflection = plan.water_reflection;
         s.volumetrics = plan.volumetrics;
+        s.clouds = plan.clouds;
         s.lod = plan.lod.unwrap_or_default();
         s.mark_colors = plan.mark_colors;
     });
@@ -596,6 +599,7 @@ impl Run {
             water_reflection: self.modes.water_reflection,
             aerial: self.modes.aerial,
             volumetrics: self.modes.volumetrics,
+            clouds: self.modes.clouds,
             threads: self.args.thread_plan(),
         }
     }

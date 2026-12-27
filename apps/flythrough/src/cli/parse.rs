@@ -320,6 +320,8 @@ impl Args {
                 water_reflection: floor.water_reflection,
                 volumetrics: floor.volumetrics,
                 volumetrics_given: false,
+                clouds: floor.clouds,
+                clouds_given: false,
             },
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,

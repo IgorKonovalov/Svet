@@ -304,6 +304,7 @@ impl Frame {
     pub(super) fn froxel_dispatches<'a>(
         &'a self,
         world: &'a wgpu::BindGroup,
+        clouds_bsm_bind: &'a wgpu::BindGroup,
         binds: Option<&'a FroxelBinds>,
         p: &Params,
         edits_landed: bool,
@@ -384,13 +385,12 @@ impl Frame {
                 2,
                 xy_wg,
             )),
-            Dispatches::one(frame_pass_3d(
-                world,
-                self.pipes.pipeline(device, P_FROXEL_SCATTER),
-                &fb.scatter,
-                2,
-                xyz_wg,
-            )),
+            Dispatches::one(Dispatch {
+                pipeline: self.pipes.pipeline(device, P_FROXEL_SCATTER),
+                groups: [Some(world), Some(clouds_bsm_bind), Some(&fb.scatter), None],
+                workgroups: xyz_wg,
+                indirect: None,
+            }),
             Dispatches::one(frame_pass(
                 world,
                 self.pipes.pipeline(device, P_FROXEL_INTEGRATE),

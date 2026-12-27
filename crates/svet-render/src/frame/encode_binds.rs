@@ -12,6 +12,8 @@ impl Frame {
         world: &GpuWorld,
         views: &[View],
         boxes: &[[[i32; 3]; 2]],
+        p: &Params,
+        keep: Keep,
     ) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
@@ -144,6 +146,7 @@ impl Frame {
                 ],
             )
         });
+        let (clouds_bind, clouds_bsm_bind, cloud_passes) = self.prepare_clouds(encoder, p, keep);
         let out = self.output_binds(filtering, liquid_active);
         Binds {
             world_bind,
@@ -157,6 +160,9 @@ impl Frame {
             liquid_active,
             liquid_bind,
             water_wave,
+            clouds_bind,
+            clouds_bsm_bind,
+            cloud_passes,
             out,
         }
     }

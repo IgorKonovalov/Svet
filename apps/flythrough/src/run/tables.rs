@@ -115,6 +115,11 @@ pub(crate) fn set_sky_and_styles(
         &mut night_bodies,
     );
     frame.set_sky(sky);
+    frame.set_clouds(modes.cloud_modes.clouds_at(
+        modes.sky,
+        modes.clouds,
+        modes.cloud_modes.elapsed_s as f32,
+    ));
     if mode == crate::cli::RunMode::Cave {
         if let Some((_, mist)) = modes
             .media

@@ -15,12 +15,24 @@ interface host {
     /// A ray's first non-air voxel: `face` is none when the ray starts inside it, `t` the
     /// ray parameter where it enters, rounded down.
     record hit { voxel: voxel, face: option<face>, t: s64, material: u16 }
+    /// Closest hit of a ray against an off-grid rigid body (ADR-0137).
+    record body-hit {
+        body-id: u32,
+        t-fixed: s64,
+        local-voxel: voxel,
+        normal: fixed3,
+        material: u16,
+    }
     /// A coarse cell: one 8³-voxel brick, at voxel coordinates divided by 8, rounded down.
     record cell { x: s32, y: s32, z: s32 }
     /// A connected set of load-bearing cells that reaches no anchor: its cells ascending,
     /// its solid voxels per material ascending by material, and the inclusive bounds of
     /// those voxels.
     record region { cells: list<cell>, counts: list<tuple<u16, u32>>, lo: voxel, hi: voxel }
+    /// An overloaded cantilever abutment or partial-brick voxel hinge (ADR-0139): `seam` is the
+    /// wire-encoded `Op::Edit(seam)` fracture carve, `cells` the detached cells ascending, and
+    /// `wood-prop` true when the fractured neck is timber/wood.
+    record shear-failure { seam: list<u8>, cells: list<cell>, wood-prop: bool }
 
     /// Applies one op of any kind given in wire bytes. The answer is a tag byte, then the
     /// wire bytes of the op result (tag 0: its kind byte, then the result) or of the error
@@ -30,11 +42,17 @@ interface host {
     material-at: func(v: voxel) -> option<u16>;
     /// The first non-air voxel along `origin + dir * t / 256`, `0 <= t <= max`.
     raycast: func(origin: fixed3, dir: fixed3, max: s64) -> option<hit>;
+    /// The first non-air voxel of any off-grid rigid body along `origin + dir * t / 256`,
+    /// `0 <= t <= max` (ADR-0137).
+    raycast-body: func(origin: fixed3, dir: fixed3, max: s64) -> option<body-hit>;
     /// Voxels per material in the inclusive box `lo..=hi`, ascending by material.
     count-in-box: func(lo: voxel, hi: voxel) -> list<tuple<u16, u64>>;
     /// The regions that lost their support after an edit that changed the cells `changed`,
     /// over the server's coarse grid with the support parameters it is configured with.
     unsupported: func(changed: list<cell>) -> list<region>;
+    /// Overloaded cantilever abutments and partial-brick voxel hinges triggered by editing
+    /// `changed` (ADR-0139).
+    overstressed: func(changed: list<cell>) -> list<shear-failure>;
 }
 
 world logic {

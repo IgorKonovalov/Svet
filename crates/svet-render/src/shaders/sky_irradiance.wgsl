@@ -19,6 +19,7 @@
 @group(0) @binding(1) var sky_view_in: texture_2d<f32>;
 @group(0) @binding(2) var<storage, read_write> sky_e_out: array<vec4<f32>, 6>;
 @group(0) @binding(3) var sky_trans_in: texture_2d<f32>;
+@group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
 
 // Strata a side: IRR_SIDE^2 directions a hemisphere.
 const IRR_SIDE: u32 = 32u;
@@ -54,7 +55,12 @@ fn sky_irradiance(
     for (var k = lane; k < IRR_SIDE * IRR_SIDE; k += 64u) {
         let d = stratum_direction(n, k % IRR_SIDE, k / IRR_SIDE);
         if (d.z > 0.0) {
-            sum += sky_view_radiance(sky_view_in, d);
+            var rad = sky_view_radiance(sky_view_in, d);
+            if (clouds_cumulus_active() && clouds_sky_lut_active()) {
+                let cs = cloud_sky_sample(cloud_sky_in, d);
+                rad = rad * cs.a + cs.rgb;
+            }
+            sum += rad;
         }
     }
     irr_sum[lane] = sum;

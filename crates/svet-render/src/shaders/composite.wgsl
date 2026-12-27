@@ -70,6 +70,9 @@
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
 
+@group(1) @binding(1) var cloud_frame_in: texture_2d<f32>;
+@group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
+
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
 @group(2) @binding(2) var layer_in: texture_2d<f32>;
@@ -438,35 +441,22 @@ fn footprint_all_above_mip5(q: vec3<f32>) -> bool {
                 mx = max(mx, textureLoad(column_map, tile, 5).x);
             }
         }
+        if (far.levels > 0u) {
+            let far_mx = level_columns_mip5_max(q_min, q_max);
+            if (far_mx == 2147483647) {
+                return false;
+            }
+            mx = max(mx, far_mx);
+        }
         return q.z >= f32(mx + 1);
     }
     if ((q_max.x < lo.x || q_min.x > hi.x || q_max.y < lo.y || q_min.y > hi.y)
         && far.levels > 0u && far.window > 0) {
-        let fw = far.window;
-        let fw2 = vec2<i32>(fw);
-        for (var k = 1u; k <= far.levels; k++) {
-            let s = 6u + k;
-            let cmin = clip_min(k).xy;
-            let k_lo = vec2<i32>(cmin.x << s, cmin.y << s);
-            let k_hi = vec2<i32>((cmin.x + fw) << s, (cmin.y + fw) << s) - vec2<i32>(1);
-            if (all(q_min >= k_lo) && all(q_max <= k_hi)) {
-                let c_lo = vec2<i32>(q_min.x >> s, q_min.y >> s);
-                let c_hi = vec2<i32>(q_max.x >> s, q_max.y >> s);
-                let m = clip_min_mod(k).xy;
-                var mx = COLUMN_NONE_I;
-                for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
-                    for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
-                        let tile = wrap_rel2(vec2<i32>(cx, cy) - cmin, m, fw2);
-                        mx = max(mx, textureLoad(level_columns, tile, i32(k - 1u), 5).x);
-                    }
-                }
-                return q.z >= f32(mx + 1);
-            }
-            if (q_max.x >= k_lo.x && q_min.x <= k_hi.x && q_max.y >= k_lo.y && q_min.y <= k_hi.y) {
-                return false;
-            }
+        let far_mx = level_columns_mip5_max(q_min, q_max);
+        if (far_mx == 2147483647) {
+            return false;
         }
-        return q.z >= f32(COLUMN_NONE_I + 1);
+        return q.z >= f32(far_mx + 1);
     }
     return false;
 }
@@ -583,6 +573,45 @@ fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
     return out;
 }
 
+// Depth-gated 3D cumulus compositing over pre-exposed scene radiance `c` at primary hit
+// distance `t_scene_m` (metres). Skips foreground surfaces in front of the cloud shell entry
+// and enforces a physical Beer-Lambert transmittance floor along `t_scene_m - t_enter` so
+// quarter-res silhouettes against sky never bleed onto near geometry (`Plan 0187 Phase 5`).
+fn composite_cumulus_over_scene(
+    px: vec2<i32>,
+    ray: Ray,
+    t_scene_m: f32,
+    c: vec3<f32>,
+    ex: f32,
+) -> vec3<f32> {
+    if (!clouds_cumulus_active() || !sky_on() || (sky.flags & SKY_UNIFORM) != 0u) {
+        return c;
+    }
+    let bounds = cloud_shell_bounds_m(
+        sky.camera_alt * 1000.0,
+        ray.d.z,
+        clouds.shell.z,
+        cloud_effective_top_m(),
+        sky.bottom_radius,
+    );
+    let t_enter = max(bounds.x, 0.0);
+    if (bounds.y <= bounds.x || t_scene_m <= t_enter + 0.5) {
+        return c;
+    }
+    let c_uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
+    let cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
+    let path_in_shell = max(t_scene_m - t_enter, 0.0);
+    let t_min = exp(-path_in_shell * clouds.shell.y * 1.15);
+    var cum_t = clamp(cum.a, 0.0, 1.0);
+    var cum_rgb = max(cum.rgb, vec3<f32>(0.0));
+    if (cum_t < t_min && cum_t < 0.9999) {
+        let scale = (1.0 - t_min) / max(1.0 - cum_t, 1e-4);
+        cum_rgb *= scale;
+        cum_t = t_min;
+    }
+    return c * cum_t + cum_rgb * ex;
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let hit_info = textureLoad(hit_info_in, px, 0);
@@ -623,6 +652,8 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let ray = pixel_ray(vec2<u32>(px));
     let vox_m = froxel_voxel_size_m();
     var c = vec3<f32>(0.0);
+    var sky_cumulus_done = false;
+    var t_haze_m = 0.0;
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && !is_liq) {
@@ -634,10 +665,37 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 && d.z < 0.0) {
                 c = far_haze(px, ray, ex);
                 t_miss_m = max(params.far_seam.w * vox_m, FROXEL_FAR_M);
+                t_haze_m = t_miss_m;
             } else {
                 var sky_l = sky_radiance(d) + night_body_disc(d);
                 if (night_on()) {
                     sky_l += night_sky_at(vec2<u32>(px), d);
+                }
+                if (clouds_cirrus_active() && sky_on() && (sky.flags & SKY_UNIFORM) == 0u) {
+                    let cam_xy_m = ray.o.xy * vox_m;
+                    let cam_alt_m = sky.camera_alt * 1000.0;
+                    let key_l = select(
+                        vec3<f32>(0.0),
+                        sky.key_e * transmittance(CIRRUS_ALT_M, sky.key_dir.z),
+                        (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > -0.02,
+                    );
+                    let amb_l = sky_e[5].xyz * (1.0 / PI);
+                    let cir = cloud_cirrus_eval(
+                        cam_xy_m,
+                        cam_alt_m,
+                        d,
+                        sky.key_dir,
+                        key_l,
+                        amb_l,
+                        sky.bottom_radius,
+                    );
+                    sky_l = sky_l * cir.a + cir.rgb;
+                }
+                if (clouds_cumulus_active() && sky_on() && (sky.flags & SKY_UNIFORM) == 0u) {
+                    let c_uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
+                    let cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
+                    sky_l = sky_l * cum.a + cum.rgb;
+                    sky_cumulus_done = true;
                 }
                 c = media_at(px, rec, ray, sky_l * ex, ex);
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
@@ -729,6 +787,16 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
+    }
+    if (!sky_cumulus_done && (params.flags & FLAG_CUTAWAY) == 0u && view == VIEW_SHADED) {
+        let t_scene_m = select(
+            select(t_haze_m, rec.t * vox_m, rec.found),
+            l_mul.a * vox_m,
+            is_liq,
+        );
+        if (t_scene_m > 0.0) {
+            c = composite_cumulus_over_scene(px, ray, t_scene_m, c, ex);
+        }
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);
     c = apply_night_tint(c, ex);

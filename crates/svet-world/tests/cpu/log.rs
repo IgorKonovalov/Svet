@@ -685,7 +685,7 @@ fn a_cut_inside_an_entry_is_truncated_at_that_entry() {
 #[test]
 fn an_unknown_op_kind_is_reported() {
     let mut bytes = three_entry_log().encode();
-    for k in [0u8, 13, KIND_BOUNDARY - 1, 200] {
+    for k in [0u8, 14, KIND_BOUNDARY - 1, 200] {
         bytes[47 + 12] = k;
         assert_eq!(OpLog::decode(&bytes), Err(WireError::UnknownKind(k)));
     }
@@ -1156,6 +1156,19 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
             contacts_solved: 16,
             state_hash: 0xdead_beef_cafe_babe,
             pending_settle: vec![1, 3],
+            crushed: Vec::new(),
+            touched: Vec::new(),
+            aabb: None,
+        }),
+        OpResult::BodyStep(BodyStepResult {
+            active_bodies: 3,
+            active_islands: 1,
+            contacts_solved: 8,
+            state_hash: 0x0197_0002_cafe_babe,
+            pending_settle: vec![],
+            crushed: vec![(2, 128), (5, 16)],
+            touched: vec![ChunkCoord([0, 0, 0])],
+            aabb: Some((VoxelCoord([8, 8, 16]), VoxelCoord([23, 23, 19]))),
         }),
         OpResult::Settle(SettleResult {
             body_id: 7,
@@ -1174,6 +1187,45 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
         assert!(r.is_empty());
     }
 
+    // Non-crushing BodyStepResult adds exactly 1 trailing zero byte (compact wire format),
+    // while crushing BodyStepResult exposes (crushed, touched, aabb) via OpResult::edit_result().
+    let quiet_step = OpResult::BodyStep(BodyStepResult {
+        active_bodies: 1,
+        active_islands: 1,
+        contacts_solved: 2,
+        state_hash: 99,
+        pending_settle: vec![],
+        crushed: vec![],
+        touched: vec![],
+        aabb: None,
+    });
+    let mut quiet_buf = Vec::new();
+    encode_op_result(&mut quiet_buf, &quiet_step);
+    // 1 kind + 4+4+4+8 + 2 (0 pending_settle) + 1 (0 crush flag) = 24 bytes.
+    assert_eq!(quiet_buf.len(), 24);
+    assert_eq!(*quiet_buf.last().unwrap(), 0);
+    assert_eq!(quiet_step.edit_result(), EditResult::default());
+    assert_eq!(quiet_step.aabb(), None);
+
+    let crush_step = OpResult::BodyStep(BodyStepResult {
+        active_bodies: 1,
+        active_islands: 1,
+        contacts_solved: 4,
+        state_hash: 100,
+        pending_settle: vec![],
+        crushed: vec![(2, 64)],
+        touched: vec![ChunkCoord([0, 0, 0])],
+        aabb: Some((VoxelCoord([0, 0, 0]), VoxelCoord([7, 7, 1]))),
+    });
+    let er = crush_step.edit_result();
+    assert_eq!(er.changed_from, vec![(2, 64)]);
+    assert_eq!(er.touched, vec![ChunkCoord([0, 0, 0])]);
+    assert_eq!(
+        er.aabb,
+        Some((VoxelCoord([0, 0, 0]), VoxelCoord([7, 7, 1])))
+    );
+    assert_eq!(crush_step.aabb(), er.aabb);
+
     for err in [EditError::NoDynamics, EditError::UnknownBody(99)] {
         let mut buf = Vec::new();
         encode_error(&mut buf, &err);
@@ -1186,6 +1238,77 @@ fn physics_ops_results_and_errors_round_trip_on_wire() {
     let (mut w, _r) = solid3_world().into_writer();
     assert_eq!(
         Op::BodyStep { ticks: 1 }.apply(&mut w, &PrefabRegistry::new()),
+        Err(EditError::NoDynamics)
+    );
+}
+
+#[test]
+fn carve_body_op_and_result_round_trip_on_wire() {
+    use svet_world::wire::{
+        OP_CARVE_BODY, decode_op, decode_op_result, encode_op, encode_op_result,
+    };
+    use svet_world::{CarveBodyResult, Shape};
+
+    let sphere_op = Op::CarveBody {
+        body_id: 7,
+        shape: Shape::Sphere {
+            c: Fixed3([256, -128, 512]),
+            r: 384,
+        },
+        ragged_seed: 0,
+    };
+    let mut buf = Vec::new();
+    encode_op(&mut buf, &sphere_op);
+    assert_eq!(buf[0], OP_CARVE_BODY);
+    // Plan 0195 NFR §4: sphere Op::CarveBody wire encoding <= 56 B.
+    assert_eq!(buf.len(), 42);
+    let mut r = Reader::new(&buf);
+    assert_eq!(decode_op(&mut r), Ok(sphere_op.clone()));
+    assert!(r.is_empty());
+
+    let capsule_op = Op::CarveBody {
+        body_id: 9,
+        shape: Shape::Capsule {
+            a: Fixed3([0, 0, 0]),
+            b: Fixed3([1024, 0, 0]),
+            r: 512,
+        },
+        ragged_seed: 0x1234_5678,
+    };
+    buf.clear();
+    encode_op(&mut buf, &capsule_op);
+    assert_eq!(buf[0], OP_CARVE_BODY);
+    let mut r = Reader::new(&buf);
+    assert_eq!(decode_op(&mut r), Ok(capsule_op));
+    assert!(r.is_empty());
+
+    for res in [
+        OpResult::CarveBody(CarveBodyResult {
+            body_id: 7,
+            removed: vec![(1, 18), (4, 6)],
+            spawned: vec![9, 10],
+            survived: true,
+            world_aabb: ([1, 2, 3], [8, 9, 10]),
+        }),
+        OpResult::CarveBody(CarveBodyResult {
+            body_id: 11,
+            removed: vec![(2, 4)],
+            spawned: vec![],
+            survived: false,
+            world_aabb: ([-3, -2, -1], [0, 1, 2]),
+        }),
+    ] {
+        buf.clear();
+        encode_op_result(&mut buf, &res);
+        assert_eq!(buf[0], OP_CARVE_BODY);
+        let mut r = Reader::new(&buf);
+        assert_eq!(decode_op_result(&mut r), Ok(res));
+        assert!(r.is_empty());
+    }
+
+    let (mut w, _r) = solid3_world().into_writer();
+    assert_eq!(
+        sphere_op.apply(&mut w, &PrefabRegistry::new()),
         Err(EditError::NoDynamics)
     );
 }

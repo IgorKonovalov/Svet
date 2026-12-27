@@ -88,7 +88,7 @@ pub(crate) struct FarUniform {
 ## What this plan does NOT do
 
 - **Macro horizons past `4.1 km` (`4..20 km` 2.5D toroidal heightfield skirt):** Built immediately next in [Plan 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md).
-- **`1:1` Nepal Public-Domain DEM Himalayas (`apps/nepal`, `--source nepal`):** Built in [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) once [Plans 0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) land.
+- **`1:1` Nepal Public-Domain DEM Himalayas (`apps/nepal`, `--source nepal`):** Built in [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) once [Plans 0187](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) land.
 - **Transmittance-matched porous foliage quad merging:** Tracked in `docs/backlog/performance-and-frame.md` (`Outdoor porous far-raster quad count past 1 km`) only if `far raster` exceeds §2's `3.0 ms` primary budget.
 
 ## What this removes

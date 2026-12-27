@@ -12,7 +12,7 @@ Create `apps/notre-dame` (`MIT OR Apache-2.0`) and wire `--source notre-dame` in
 
 ## Context & decision
 
-As recorded in [ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
+As recorded in [ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), pre-materializing a `3,000 x 1,300 x 2,000`-voxel (`7.8B`-voxel) `5 cm` cathedral into `.vox` tiles at startup would blow `docs/nfr.md` §7's `< 3 s` startup budget, while external photogrammetry meshes fail `MIT OR Apache-2.0` cleanliness. Slice 1 builds the headless integer-only `NotreDameSource` over measured Viollet-le-Duc / Lassus bay and medieval-asymmetry tables, proves `G` (`KeyG`) walkability up to the `46 m` chimera gallery, and validates `r_full = 32` VRAM/RAM budgets before Slice 2 ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) adds *"La Forêt"* and the *flèche*.
 
 ## Implementation phases
 
@@ -71,7 +71,7 @@ pub struct BaySpec {
 
 ## What this plan does NOT do
 
-- Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](../0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
+- Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
 - Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](../0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
 - Does not widen `CLIP_LEVELS` past `3` (`docs/backlog/world-and-streaming.md`).
 

@@ -102,6 +102,21 @@ fn support(c: &mut Criterion) {
             })
         },
     );
+    let stress_params = StressSettings::DEFAULT;
+    group.bench_function(
+        format!(
+            "find_overstressed after a radius-10 carve, solid 4^3 chunks, {} changed cells",
+            changes.len()
+        ),
+        |b| {
+            b.iter(|| {
+                let failures =
+                    find_overstressed(&world, &grid, &stress_params, &Anchors::default(), &cells);
+                assert!(failures.is_empty());
+                failures
+            })
+        },
+    );
     group.finish();
 }
 
