@@ -427,6 +427,7 @@ mod tests {
                 "source showcase",
                 "source outdoor",
                 "source ruins",
+                "source beach",
                 "source notre-dame",
                 "source mountains",
                 "source cave"

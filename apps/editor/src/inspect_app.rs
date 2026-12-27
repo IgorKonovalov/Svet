@@ -69,6 +69,11 @@ pub trait InspectApp: App {
         let _ = pose;
         Err("profiler: pose jump unsupported".to_owned())
     }
+    /// Returns the cached `64x64` RGBA8 icon bytes for belt `tile_id` when ready (`None` while
+    /// still rendering or unsupported; Plan 0198 Phase 4).
+    fn tile_rgba(&self, _tile_id: u32) -> Option<&[u8]> {
+        None
+    }
 }
 
 #[cfg(feature = "flythrough")]
@@ -123,6 +128,10 @@ impl InspectApp for flythrough::app::Flythrough {
 
     fn jump_viewport_to_pose(&mut self, pose: FramePose) -> Result<(), String> {
         flythrough::app::Flythrough::jump_viewport_to_pose(self, pose)
+    }
+
+    fn tile_rgba(&self, tile_id: u32) -> Option<&[u8]> {
+        flythrough::app::Flythrough::tile_rgba(self, tile_id)
     }
 }
 

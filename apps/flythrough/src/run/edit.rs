@@ -129,10 +129,24 @@ impl Run {
     /// `P`: drop an interactive rigid-body prop (`crate` / `boulder`) in front of the camera
     /// (ADR-0127). Crates drop gently for stacking; boulders receive a slight forward roll.
     pub(crate) fn drop_prop(&mut self) {
-        let Some(net) = &self.net else { return };
-        let idx = self.modes.walkers.bodies.next_prop % net.prop_prefabs.len();
-        let (name, prefab) = net.prop_prefabs[idx];
+        let count = self.net.as_ref().map_or(0, |n| n.prop_prefabs.len());
+        if count == 0 {
+            return;
+        }
+        let idx = self.modes.walkers.bodies.next_prop % count;
         self.modes.walkers.bodies.next_prop = self.modes.walkers.bodies.next_prop.wrapping_add(1);
+        self.drop_prop_kind(idx);
+    }
+
+    /// Drops built-in rigid-body prop `prop_idx` (`0 = crate`, `1 = boulder`) in front of the
+    /// camera (used by both `KeyP` and `BeltItem::Prop` placement, Plan 0198 Phase 1).
+    pub(crate) fn drop_prop_kind(&mut self, prop_idx: usize) {
+        let Some(net) = &self.net else { return };
+        if net.prop_prefabs.is_empty() {
+            return;
+        }
+        let idx = prop_idx % net.prop_prefabs.len();
+        let (name, prefab) = net.prop_prefabs[idx];
         let (origin, dir) = self.camera_ray();
         let (lin_vel, ang_vel) = if name == "boulder" {
             // Gentle forward toss (0.5 voxel/tick) + slight tumble spin for rolling down slopes.

@@ -2,11 +2,18 @@
 //! edit mode of a number (`Enter` on it; the arrows step it, `Enter` or `Esc` leave). A page
 //! is a list of rows built from the key tables when it is shown, so its values are live.
 
-use super::filter::palette;
+use super::filter::{palette, palette_items};
+use super::palette::{
+    DOUBLE_CLICK_MS, DRAG_THRESHOLD_PX, DragSource, DragState, GRID_CARD_COLS, GRID_CARD_ROWS,
+    PLACE_BTN_BOX, PaletteState, PaletteTab, SEARCH_BOX, cell_of_px, hit_belt_slot, hit_card,
+    option_activation, option_buttons,
+};
+use super::write::Panel;
 use super::{Entry, EntryKind, FIXED_ROWS, Group, RunView, entries, group_entries};
 use crate::entities::belt::Item;
 use crate::hud::Modes;
 use crate::toggles::{Act, Toggle};
+use svet_app::{Input, MouseButton};
 
 /// A page of the menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,15 +24,10 @@ pub enum PageId {
     Group(Group),
     /// Every entry of every group with its binds, under the fixed keys (`F1`).
     Keys,
-    /// The chooser, a dynamic page, its rows built each frame from the run: the entities
-    /// library's entries in [`crate::entities::library::Library::order`]
-    /// (`crate::entities::picker`). `` ` `` and the `entities` group's `choose an entity`
-    /// open it.
-    Entities,
-    /// The structures' chooser, a dynamic page as [`PageId::Entities`] is: the structures
-    /// library's entries in its order (`crate::structures::words`). The `structures` group's
-    /// `choose a structure` opens it.
-    Structures,
+    /// Pointer-driven Unified Asset Palette (`B` or `` ` ``, ADR-0140): category tabs
+    /// (`All`, `Entities`, `Structures`, `Lights & Props`), 3D-icon card grid, asset-scoped
+    /// search, contextual inspector options and drag-and-drop onto the 9-slot Cyan belt.
+    Palette,
 }
 
 /// One row of a page.
@@ -73,6 +75,16 @@ pub enum Activated {
         item: Item,
         slot: usize,
     },
+    /// Swaps belt slots `a` and `b` (0-based) from a slot-to-slot drag while keeping the
+    /// palette open.
+    SwapSlots {
+        a: usize,
+        b: usize,
+    },
+    /// Clears belt slot `slot` (0-based) when dragged outside the belt.
+    ClearSlot {
+        slot: usize,
+    },
 }
 
 impl std::fmt::Debug for Activated {
@@ -84,6 +96,8 @@ impl std::fmt::Debug for Activated {
             Self::Refused(why) => write!(f, "Refused({why})"),
             Self::Choose { item } => write!(f, "Choose({item:?})"),
             Self::Assign { item, slot } => write!(f, "Assign({item:?}, slot {slot})"),
+            Self::SwapSlots { a, b } => write!(f, "SwapSlots({a}, {b})"),
+            Self::ClearSlot { slot } => write!(f, "ClearSlot({slot})"),
         }
     }
 }
@@ -109,8 +123,9 @@ pub enum MenuInput {
     Type(char),
     /// `Backspace`: the filter's last letter.
     Erase,
-    /// `` ` `` while open: on the chooser hands the selected entry over as `Enter` does,
-    /// elsewhere shows the chooser.
+    /// `/` while on the Asset Palette: focuses the search input so digits filter names.
+    FocusSearch,
+    /// `` ` `` while open: toggles the Unified Asset Palette.
     Entities,
     /// Wheel lines, positive away from the user (up the list).
     Scroll(i32),
@@ -128,11 +143,50 @@ pub struct Menu {
     /// The arrow held in the edit mode: its direction, when it was pressed (the run's clock,
     /// ms) and the repeats it has given (`route::step_at`).
     pub(crate) hold: Option<(i32, f64, u32)>,
+    /// Unified Asset Palette category tab, hover, search focus and pointer drag state.
+    pub palette: PaletteState,
+    /// Left-docked `Tab` settings drawer hover, Diagnostics collapse and numeric-bar scrub state.
+    pub drawer: super::drawer::DrawerState,
 }
 
 impl Menu {
     pub fn is_open(&self) -> bool {
         !self.stack.is_empty()
+    }
+
+    /// Whether the left-docked `Tab` settings drawer (`Root` or `Group`) is open.
+    pub fn is_drawer(&self) -> bool {
+        matches!(self.page(), Some(PageId::Root | PageId::Group(_)))
+    }
+
+    /// Switches the left-docked drawer directly to `group`'s controls column (clearing any
+    /// search filter and keeping `Root` underneath so `Esc` steps back cleanly).
+    pub fn select_group(&mut self, group: Group) {
+        self.filter.clear();
+        self.found = 0;
+        self.edit = false;
+        self.hold = None;
+        self.drawer.scrub = None;
+        let at = Group::ALL.iter().position(|&x| x == group).unwrap_or(0);
+        self.stack.clear();
+        self.stack.push((PageId::Root, at));
+        self.stack.push((PageId::Group(group), 0));
+    }
+
+    /// Focuses entry `idx` inside the right controls column of the settings drawer.
+    pub fn focus_drawer_entry(&mut self, group: Group, idx: usize) {
+        if !self.filter.is_empty() {
+            self.found = idx;
+            return;
+        }
+        if self.page() != Some(PageId::Group(group)) {
+            let at = Group::ALL.iter().position(|&x| x == group).unwrap_or(0);
+            self.stack.clear();
+            self.stack.push((PageId::Root, at));
+            self.stack.push((PageId::Group(group), idx));
+        } else if let Some(top) = self.stack.last_mut() {
+            top.1 = idx;
+        }
     }
 
     /// The page shown, under the filter when one is typed.
@@ -149,21 +203,34 @@ impl Menu {
         self.edit
     }
 
-    /// Opens the chooser alone (so `Esc` closes it), its selection on its `selected`th row.
+    /// Opens the Unified Asset Palette on category `tab` with `selected` highlighted.
+    pub fn open_palette(&mut self, tab: PaletteTab, selected: usize) {
+        self.close();
+        self.palette.reset(tab);
+        self.stack.push((PageId::Palette, selected));
+    }
+
+    /// Opens the Unified Asset Palette on `PaletteTab::Entities` with `selected` highlighted.
     pub fn open_entities(&mut self, selected: usize) {
-        self.close();
-        self.stack.push((PageId::Entities, selected));
+        self.open_palette(PaletteTab::Entities, selected);
     }
 
-    /// Opens the structures' chooser alone, its selection on its `selected`th row.
+    /// Opens the Unified Asset Palette on `PaletteTab::Structures` with `selected` highlighted.
     pub fn open_structures(&mut self, selected: usize) {
-        self.close();
-        self.stack.push((PageId::Structures, selected));
+        self.open_palette(PaletteTab::Structures, selected);
     }
 
-    /// Whether a chooser (the entities' or the structures') is the page shown, no filter typed.
+    /// Whether the Unified Asset Palette is currently open.
     pub fn choosing(&self) -> bool {
-        matches!(self.page(), Some(PageId::Entities | PageId::Structures)) && self.filter.is_empty()
+        self.page() == Some(PageId::Palette)
+    }
+
+    /// Floating `DragSprite` while dragging an asset card or belt slot inside the palette.
+    pub fn drag_sprite(&self, m: &Modes, scale: u32) -> Option<svet_render::hud::DragSprite> {
+        if self.page() != Some(PageId::Palette) {
+            return None;
+        }
+        self.palette.drag_sprite(m, scale)
     }
 
     /// The selected row shown at `m` and `v`, when one is.
@@ -178,9 +245,18 @@ impl Menu {
     }
 
     /// Opens the menu on `page`, with no filter: a group's page over the root, so `Esc` goes
-    /// back to it; the root or the Keys page alone.
+    /// back to it; the root, Keys or Palette alone.
     pub fn open_at(&mut self, page: PageId) {
         self.close();
+        if page == PageId::Palette {
+            self.palette.reset(PaletteTab::All);
+        }
+        if matches!(page, PageId::Root | PageId::Group(_)) {
+            self.drawer.diag_open = matches!(
+                page,
+                PageId::Group(g) if super::drawer::is_diag_group(g)
+            );
+        }
         if let PageId::Group(g) = page {
             let at = Group::ALL.iter().position(|&x| x == g).unwrap_or(0);
             self.stack.push((PageId::Root, at));
@@ -194,11 +270,25 @@ impl Menu {
         self.found = 0;
         self.edit = false;
         self.hold = None;
+        self.palette.drag = None;
+        self.palette.hover_card = None;
+        self.palette.hover_slot = None;
+        self.palette.search_focused = false;
+        self.drawer.hover_group = None;
+        self.drawer.hover_entry = None;
+        self.drawer.scrub = None;
     }
 
-    /// The rows shown at `m` and `v`: the palette's matches while a filter is typed, else the
+    /// The rows shown at `m` and `v`: on [`PageId::Palette`] always the asset-scoped filtered
+    /// items (never settings); elsewhere the settings palette when a filter is typed, else the
     /// page's rows; none while closed.
     pub fn rows(&self, m: &Modes, v: &RunView) -> Vec<Row> {
+        if self.page() == Some(PageId::Palette) {
+            return palette_items(self.palette.tab, &self.filter, m)
+                .into_iter()
+                .map(Row::Item)
+                .collect();
+        }
         if !self.filter.is_empty() {
             return palette(&self.filter, m, v)
                 .into_iter()
@@ -209,22 +299,7 @@ impl Menu {
             None => Vec::new(),
             Some(PageId::Root) => Group::ALL.into_iter().map(Row::Group).collect(),
             Some(PageId::Group(g)) => group_entries(g).map(Row::Entry).collect(),
-            Some(PageId::Entities) => {
-                let order = m.walkers.library.order();
-                if order.is_empty() {
-                    return vec![Row::Item(Item::Entity(0))];
-                }
-                order
-                    .into_iter()
-                    .map(|i| Row::Item(Item::Entity(i)))
-                    .collect()
-            }
-            Some(PageId::Structures) => m
-                .structures
-                .order()
-                .into_iter()
-                .map(|j| Row::Item(Item::Structure(j)))
-                .collect(),
+            Some(PageId::Palette) => unreachable!("handled above"),
             Some(PageId::Keys) => {
                 let mut rows: Vec<Row> = FIXED_ROWS
                     .iter()
@@ -241,7 +316,7 @@ impl Menu {
 
     /// The selection among the selectable rows shown.
     pub fn selected(&self) -> usize {
-        if self.filter.is_empty() {
+        if self.page() == Some(PageId::Palette) || self.filter.is_empty() {
             self.stack.last().map_or(0, |&(_, s)| s)
         } else {
             self.found
@@ -249,11 +324,172 @@ impl Menu {
     }
 
     fn select(&mut self, s: usize) {
-        if !self.filter.is_empty() {
+        if self.page() == Some(PageId::Palette) {
+            if let Some(top) = self.stack.last_mut() {
+                top.1 = s;
+            }
+            let row = s / GRID_CARD_COLS;
+            if row < self.palette.scroll_row {
+                self.palette.scroll_row = row;
+            } else if row >= self.palette.scroll_row + GRID_CARD_ROWS {
+                self.palette.scroll_row = row + 1 - GRID_CARD_ROWS;
+            }
+        } else if !self.filter.is_empty() {
             self.found = s;
         } else if let Some(top) = self.stack.last_mut() {
             top.1 = s;
         }
+    }
+
+    /// Processes pointer hover, click, double-click and drag-and-drop on `PageId::Palette`.
+    pub fn pointer_step(
+        &mut self,
+        input: &Input,
+        m: &Modes,
+        size: [u32; 2],
+        now_ms: f64,
+    ) -> Vec<Activated> {
+        let mut acts = Vec::new();
+        if self.page() != Some(PageId::Palette) {
+            return acts;
+        }
+        let panel = Panel::of(size[0], size[1]);
+        let items = palette_items(self.palette.tab, &self.filter, m);
+        let sel_item = items
+            .get(self.selected().min(items.len().saturating_sub(1)))
+            .copied();
+
+        let pos = input.cursor_pos();
+        let (hover_card, hover_slot, local_cell) = match pos {
+            Some(p) => {
+                let (wx, wy) = cell_of_px(p, panel);
+                let slot = hit_belt_slot(panel, wx, wy);
+                let local = if wx >= panel.col as u32 && wy >= panel.row as u32 {
+                    Some((wx - panel.col as u32, wy - panel.row as u32))
+                } else {
+                    None
+                };
+                let card = local
+                    .and_then(|(px, py)| hit_card(self.palette.scroll_row, items.len(), px, py));
+                (card, slot, local)
+            }
+            None => (None, None, None),
+        };
+        self.palette.hover_card = hover_card;
+        self.palette.hover_slot = hover_slot;
+
+        if input.clicked(MouseButton::Left)
+            && let Some(p) = pos
+        {
+            if let Some((px, py)) = local_cell {
+                if SEARCH_BOX.contains(px, py) {
+                    self.palette.search_focused = true;
+                    self.palette.last_click = None;
+                    return acts;
+                }
+                self.palette.search_focused = false;
+                if let Some(tab) = PaletteTab::ALL
+                    .into_iter()
+                    .find(|t| t.box_().contains(px, py))
+                {
+                    self.palette.tab = tab;
+                    self.palette.scroll_row = 0;
+                    self.palette.last_click = None;
+                    self.select(0);
+                    return acts;
+                }
+                if PLACE_BTN_BOX.contains(px, py) {
+                    self.palette.last_click = None;
+                    if let Some(item) = sel_item {
+                        acts.push(Activated::Choose { item });
+                    }
+                    return acts;
+                }
+                if let Some(item) = sel_item
+                    && let Some((opt, _)) = option_buttons(item)
+                        .into_iter()
+                        .find(|(_, bx)| bx.contains(px, py))
+                {
+                    self.palette.last_click = None;
+                    if let Some(act) = option_activation(opt) {
+                        acts.push(act);
+                    }
+                    return acts;
+                }
+            } else {
+                self.palette.search_focused = false;
+            }
+            if let Some(idx) = hover_card
+                && let Some(&item) = items.get(idx)
+            {
+                let double = self
+                    .palette
+                    .last_click
+                    .is_some_and(|(prev, at)| prev == item && now_ms - at <= DOUBLE_CLICK_MS);
+                self.select(idx);
+                if double {
+                    self.palette.last_click = None;
+                    self.palette.drag = None;
+                    acts.push(Activated::Choose { item });
+                } else {
+                    self.palette.last_click = Some((item, now_ms));
+                    self.palette.drag = Some(DragState {
+                        source: DragSource::Card(item),
+                        start_px: p,
+                        current_px: p,
+                        active: false,
+                    });
+                }
+                return acts;
+            }
+            self.palette.last_click = None;
+            if let Some(slot) = hover_slot {
+                if let Some(slot_item) = m.walkers.belt.slots[slot] {
+                    self.palette.drag = Some(DragState {
+                        source: DragSource::BeltSlot(slot, slot_item),
+                        start_px: p,
+                        current_px: p,
+                        active: false,
+                    });
+                } else if let Some(item) = sel_item {
+                    acts.push(Activated::Assign { item, slot });
+                }
+                return acts;
+            }
+        }
+
+        if input.button_held(MouseButton::Left) {
+            if let (Some(d), Some(p)) = (self.palette.drag.as_mut(), pos) {
+                d.current_px = p;
+                let dist = (p[0] - d.start_px[0]).hypot(p[1] - d.start_px[1]);
+                if dist >= DRAG_THRESHOLD_PX {
+                    d.active = true;
+                }
+            }
+        } else if let Some(d) = self.palette.drag.take() {
+            if d.active {
+                match d.source {
+                    DragSource::Card(item) => {
+                        if let Some(slot) = hover_slot {
+                            acts.push(Activated::Assign { item, slot });
+                        }
+                    }
+                    DragSource::BeltSlot(from, _) => match hover_slot {
+                        Some(to) if to != from => {
+                            acts.push(Activated::SwapSlots { a: from, b: to });
+                        }
+                        Some(_) => {}
+                        None => acts.push(Activated::ClearSlot { slot: from }),
+                    },
+                }
+            } else if let DragSource::BeltSlot(slot, _) = d.source
+                && hover_slot == Some(slot)
+                && let Some(item) = sel_item
+            {
+                acts.push(Activated::Assign { item, slot });
+            }
+        }
+        acts
     }
 
     /// Takes one input at `m` and `v`; gives what the run does, if anything.
@@ -274,25 +510,41 @@ impl Menu {
                 return None;
             }
             _ if !self.is_open() => return None,
-            MenuInput::Entities => {
-                if self.choosing() {
-                    return match self.selected_row(m, v) {
-                        Some(Row::Item(item)) => Some(Activated::Choose { item }),
-                        _ if self.page() == Some(PageId::Entities) => Some(Activated::Choose {
-                            item: Item::Entity(m.walkers.library.selected),
-                        }),
-                        _ => None,
-                    };
+            MenuInput::FocusSearch => {
+                if self.page() == Some(PageId::Palette) {
+                    self.palette.search_focused = true;
                 }
-                self.open_entities(0);
                 return None;
             }
-            MenuInput::Type(c) if self.choosing() && ('1'..='9').contains(&c) => {
+            MenuInput::Entities => {
+                if self.page() == Some(PageId::Palette) {
+                    self.close();
+                } else {
+                    self.open_palette(PaletteTab::All, 0);
+                }
+                return None;
+            }
+            MenuInput::Type('b')
+                if self.page() == Some(PageId::Palette)
+                    && !self.palette.search_focused
+                    && self.filter.is_empty() =>
+            {
+                self.close();
+                return None;
+            }
+            MenuInput::Type(c)
+                if self.page() == Some(PageId::Palette)
+                    && !self.palette.search_focused
+                    && ('1'..='9').contains(&c) =>
+            {
                 let slot = usize::from(c as u8 - b'1');
-                return match self.selected_row(m, v) {
-                    Some(Row::Item(item)) => Some(Activated::Assign { item, slot }),
-                    _ => None,
-                };
+                let items = palette_items(self.palette.tab, &self.filter, m);
+                let idx = self
+                    .palette
+                    .hover_card
+                    .filter(|&i| i < items.len())
+                    .unwrap_or_else(|| self.selected().min(items.len().saturating_sub(1)));
+                return items.get(idx).map(|&item| Activated::Assign { item, slot });
             }
             _ => {}
         }
@@ -337,6 +589,9 @@ impl Menu {
                 Some(Row::Item(item)) if i == MenuInput::Activate => {
                     return Some(Activated::Choose { item: *item });
                 }
+                Some(Row::Item(_)) if i == MenuInput::Right => {
+                    self.select((s + 1).min(n.saturating_sub(1)));
+                }
                 Some(Row::Entry(e)) if i == MenuInput::Activate => {
                     if let Err(why) = e.available(m, v) {
                         return Some(Activated::Refused(why));
@@ -354,28 +609,47 @@ impl Menu {
             },
             MenuInput::Back => self.back(),
             MenuInput::Left => {
-                if self.filter.is_empty() && self.stack.len() > 1 {
+                if self.page() == Some(PageId::Palette) {
+                    self.select(s.saturating_sub(1));
+                } else if self.filter.is_empty() && self.stack.len() > 1 {
                     self.stack.pop();
                 }
             }
             MenuInput::Type(c) => {
                 self.filter.push(c);
                 self.found = 0;
+                if self.page() == Some(PageId::Palette) {
+                    self.palette.scroll_row = 0;
+                    self.select(0);
+                }
             }
             MenuInput::Erase => {
                 self.filter.pop();
                 self.found = 0;
+                if self.page() == Some(PageId::Palette) {
+                    self.palette.scroll_row = 0;
+                    self.select(0);
+                }
             }
-            MenuInput::Menu | MenuInput::Keys | MenuInput::Entities => {}
+            MenuInput::Menu | MenuInput::Keys | MenuInput::Entities | MenuInput::FocusSearch => {}
         }
         None
     }
 
-    /// `Esc`: clears the filter, else goes back a page, else closes.
+    /// `Esc`: cancels active drag or search focus, else clears the filter, else goes back a
+    /// page, else closes.
     fn back(&mut self) {
+        if self.palette.drag.take().is_some() {
+            return;
+        }
+        if self.palette.search_focused {
+            self.palette.search_focused = false;
+            return;
+        }
         if !self.filter.is_empty() {
             self.filter.clear();
             self.found = 0;
+            self.palette.scroll_row = 0;
         } else {
             self.stack.pop();
         }

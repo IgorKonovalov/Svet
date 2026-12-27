@@ -15,6 +15,7 @@
 //! | `Stamp`    | 4   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`                               | 57    |
 //! | `Crumble`  | 5   | none                                                                          | 1     |
 //! | `DropProp` | 6   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`, lin_vel `Fixed3`, ang 3 × `i32` | 93    |
+//! | `SeaLevel` | 7   | z `i32`, water `u16`                                                          | 7     |
 //!
 //! After every applied dig the logic asks the host which regions lost their support (over the
 //! cells of the dig's aabb, [`svet_net::cells_in`]). By default each unsupported region
@@ -241,6 +242,7 @@ pub const INPUT_BENCH: u8 = 3;
 pub const INPUT_STAMP: u8 = 4;
 pub const INPUT_CRUMBLE: u8 = 5;
 pub const INPUT_DROP_PROP: u8 = 6;
+pub const INPUT_SEA_LEVEL: u8 = 7;
 
 /// Raycast distance used when dropping a rigid-body prop in front of the camera (4 m).
 pub const PROP_DROP_REACH: i64 = 40 * FIXED_ONE;
@@ -292,6 +294,9 @@ pub enum DigInput {
         lin_vel: Fixed3,
         ang_vel: [i32; 3],
     },
+    /// Configure hydrostatic sea-level flooding for beach worlds (Plan 0183 Phase 3): any
+    /// carved air left at `voxel.z <= z` after a dig fills with `water` (`AIR` disables it).
+    SeaLevel { z: i32, water: MaterialId },
 }
 
 impl DigInput {
@@ -352,6 +357,11 @@ impl DigInput {
                     out.extend_from_slice(&a.to_le_bytes());
                 }
             }
+            Self::SeaLevel { z, water } => {
+                out.push(INPUT_SEA_LEVEL);
+                out.extend_from_slice(&z.to_le_bytes());
+                out.extend_from_slice(&water.to_le_bytes());
+            }
         }
         out
     }
@@ -387,6 +397,10 @@ impl DigInput {
                 prefab: r.u64()?,
                 lin_vel: r.fixed3()?,
                 ang_vel: r.i32x3()?,
+            },
+            INPUT_SEA_LEVEL => Self::SeaLevel {
+                z: r.i32()?,
+                water: r.u16()?,
             },
             k => return Err(WireError::UnknownKind(k)),
         };
@@ -552,11 +566,64 @@ pub struct DigLogic {
     /// Whether the next tick should advance rigid bodies via `Op::BodyStep`. Cleared once all
     /// bodies sleep and set again on any body spawn, detach, or world edit while bodies exist.
     step_needed: bool,
+    /// Optional hydrostatic sea-level cap `(sea_z, water)` for beach digs (Plan 0183 Phase 3).
+    sea_level: Option<(i32, MaterialId)>,
     /// The ops this tick has asked of the host so far: the next `op` event's index.
     ops: u32,
 }
 
 impl DigLogic {
+    /// Creates [`DigLogic`] pre-configured to flood carved air at `voxel.z <= z` with `water`.
+    pub fn with_sea_level(z: i32, water: MaterialId) -> Self {
+        Self {
+            sea_level: (water != svet_world::AIR).then_some((z, water)),
+            ..Self::default()
+        }
+    }
+
+    /// Floods any carved `AIR` remaining at `voxel.z <= sea_z` inside `aabb` with `water`
+    /// when [`Self::sea_level`] is active (covering inland water-table pits that did not touch
+    /// an adjacent resident `LIQUID` column during `Mode::Carve`).
+    fn flood_sea_level(
+        &mut self,
+        host: &mut dyn Host,
+        aabb: Option<(VoxelCoord, VoxelCoord)>,
+        lines: &mut Vec<String>,
+    ) {
+        let Some((sea_z, water)) = self.sea_level else {
+            return;
+        };
+        let Some((lo, hi)) = aabb else {
+            return;
+        };
+        if lo.0[2] > sea_z {
+            return;
+        }
+        let top_z = hi.0[2].min(sea_z);
+        let below_hi = VoxelCoord([hi.0[0], hi.0[1], top_z]);
+        let has_air = host
+            .count_in_box(lo, below_hi)
+            .iter()
+            .any(|&(m, n)| m == svet_world::AIR && n > 0);
+        if !has_air {
+            return;
+        }
+        let min_fp = Fixed3(lo.0.map(|c| i64::from(c) * FIXED_ONE));
+        let max_fp = Fixed3([
+            (i64::from(hi.0[0]) + 1) * FIXED_ONE,
+            (i64::from(hi.0[1]) + 1) * FIXED_ONE,
+            (i64::from(top_z) + 1) * FIXED_ONE,
+        ]);
+        let _ = host.apply(Op::Edit(EditOp::box_(
+            min_fp,
+            max_fp,
+            Mode::Replace {
+                from: svet_world::AIR,
+                to: water,
+            },
+        )));
+        self.announce(OpVerb::Filled, lines);
+    }
     /// Announces the op just asked of the host: the event `op <index> <verb>`, the tick's next
     /// index.
     fn announce(&mut self, verb: OpVerb, lines: &mut Vec<String>) {
@@ -706,10 +773,12 @@ impl Logic for DigLogic {
                     let r = host.apply(Op::Edit(op));
                     self.announce(OpVerb::Carved, &mut lines);
                     if let Ok(r) = r {
+                        let aabb = r.aabb();
+                        self.flood_sea_level(host, aabb, &mut lines);
                         if self.bodies_live > 0 {
                             self.step_needed = true;
                         }
-                        self.collapse(host, r.aabb(), &mut lines);
+                        self.collapse(host, aabb, &mut lines);
                     }
                 }
                 Ok(DigInput::Fill {
@@ -731,8 +800,11 @@ impl Logic for DigLogic {
                 },
                 Ok(DigInput::Bench { origin, seed }) => {
                     for op in bench_ops(origin, seed) {
-                        let _ = host.apply(Op::Edit(op));
+                        let r = host.apply(Op::Edit(op));
                         self.announce(OpVerb::Bench, &mut lines);
+                        if let Ok(r) = r {
+                            self.flood_sea_level(host, r.aabb(), &mut lines);
+                        }
                     }
                     if self.bodies_live > 0 {
                         self.step_needed = true;
@@ -796,6 +868,9 @@ impl Logic for DigLogic {
                         Err(e) => lines.push(format!("spawn refused: {e}")),
                     }
                 }
+                Ok(DigInput::SeaLevel { z, water }) => {
+                    self.sea_level = (water != svet_world::AIR).then_some((z, water));
+                }
                 Err(_) => {}
             }
         }
@@ -806,340 +881,7 @@ impl Logic for DigLogic {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use svet_world::{BodyStepResult, DetachResult, EditError, EditResult, Hit, PileResult};
-
-    /// A host that carves for any edit, reports one region after it, and answers detach,
-    /// body-step and settle with the results it holds, of whatever kind.
-    struct Answers {
-        detach: OpResult,
-        step: OpResult,
-        settle: OpResult,
-    }
-
-    impl Host for Answers {
-        fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
-            Ok(match op {
-                Op::Detach { .. } => self.detach.clone(),
-                Op::BodyStep { .. } => self.step.clone(),
-                Op::Settle { .. } => self.settle.clone(),
-                _ => OpResult::Edit(EditResult {
-                    changed_from: vec![(3, 1)],
-                    touched: Vec::new(),
-                    aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
-                    skipped: 0,
-                }),
-            })
-        }
-
-        fn material_at(&self, _v: VoxelCoord) -> Option<MaterialId> {
-            None
-        }
-
-        fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
-            None
-        }
-
-        fn count_in_box(&self, _lo: VoxelCoord, _hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
-            Vec::new()
-        }
-
-        fn unsupported(&self, _changed: &[CellCoord]) -> Vec<Region> {
-            vec![Region {
-                cells: vec![CellCoord([0, 0, 1])],
-                counts: vec![(3, 512)],
-                aabb: (VoxelCoord([0, 0, 8]), VoxelCoord([7, 7, 15])),
-            }]
-        }
-    }
-
-    #[test]
-    fn surface_dig_applies_deterministic_ragged_seed() {
-        struct RecordingHost {
-            applied: Vec<Op>,
-        }
-        impl Host for RecordingHost {
-            fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
-                self.applied.push(op);
-                Ok(OpResult::Edit(EditResult::default()))
-            }
-            fn material_at(&self, _v: VoxelCoord) -> Option<MaterialId> {
-                Some(1)
-            }
-            fn raycast(&self, _o: Fixed3, _d: [i64; 3], _m: i64) -> Option<Hit> {
-                Some(Hit {
-                    voxel: VoxelCoord([10, 20, 30]),
-                    face: Some(svet_world::Face::NegX),
-                    material: 1,
-                    t: 8 * FIXED_ONE,
-                })
-            }
-            fn count_in_box(&self, _lo: VoxelCoord, _hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
-                Vec::new()
-            }
-            fn unsupported(&self, _cells: &[CellCoord]) -> Vec<Region> {
-                Vec::new()
-            }
-        }
-        let mut host = RecordingHost {
-            applied: Vec::new(),
-        };
-        let mut logic = DigLogic::default();
-        logic.init(&mut host, 0);
-        let dig = DigInput::Dig {
-            origin: Fixed3([0; 3]),
-            dir: [FIXED_ONE, 0, 0],
-            radius: 5 * FIXED_ONE,
-        };
-        let _ = logic.tick(
-            &mut host,
-            4,
-            &[ClientInput {
-                client: 0,
-                bytes: dig.encode(),
-            }],
-        );
-        let Some(Op::Edit(op)) = host.applied.first() else {
-            panic!("expected Edit op");
-        };
-        assert_ne!(op.ragged_seed, 0, "surface dig >= 3 voxels must be ragged");
-        assert_eq!(op.ragged_seed, ragged_dig_seed(4, VoxelCoord([10, 20, 30])));
-    }
-
-    /// A detach answered with a pile result is refused like an error, not a panic.
-    #[test]
-    fn a_detach_answered_with_a_pile_result_is_refused() {
-        let mut host = Answers {
-            detach: OpResult::Pile(PileResult::default()),
-            step: OpResult::Pile(PileResult::default()),
-            settle: OpResult::Pile(PileResult::default()),
-        };
-        let mut logic = DigLogic::default();
-        logic.init(&mut host, 0);
-        let dig = DigInput::Dig {
-            origin: Fixed3([0; 3]),
-            dir: [256, 0, 0],
-            radius: FIXED_ONE,
-        };
-        let out = logic.tick(
-            &mut host,
-            0,
-            &[ClientInput {
-                client: 0,
-                bytes: dig.encode(),
-            }],
-        );
-        let lines: Vec<String> = String::from_utf8(out.broadcast)
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                "op 0 carved",
-                "region 1 3:512",
-                "op 1 detached",
-                "detach refused: the host answered a detach with a pile result"
-            ]
-        );
-    }
-
-    /// A pending settle answered with a pile result is refused without panicking.
-    #[test]
-    fn a_settle_answered_with_a_pile_result_is_refused() {
-        let mut host = Answers {
-            detach: OpResult::Detach(DetachResult {
-                body_id: 7,
-                detached: vec![(3, 512)],
-                ..DetachResult::default()
-            }),
-            step: OpResult::BodyStep(BodyStepResult {
-                active_bodies: 0,
-                pending_settle: vec![7],
-                ..BodyStepResult::default()
-            }),
-            settle: OpResult::Pile(PileResult::default()),
-        };
-        let mut logic = DigLogic::default();
-        logic.init(&mut host, 0);
-        let dig = DigInput::Dig {
-            origin: Fixed3([0; 3]),
-            dir: [256, 0, 0],
-            radius: FIXED_ONE,
-        };
-        let _ = logic.tick(
-            &mut host,
-            0,
-            &[ClientInput {
-                client: 0,
-                bytes: dig.encode(),
-            }],
-        );
-        let out = logic.tick(&mut host, 1, &[]);
-        let lines: Vec<String> = String::from_utf8(out.broadcast)
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(
-            lines,
-            [
-                "op 0 stepped",
-                "op 1 settled",
-                "settle refused: the host answered a settle with a pile result"
-            ]
-        );
-    }
-
-    /// An `op` event names its tick's op by index: one that names an op the client received
-    /// for that tick pairs with it (whatever other ticks' ops arrived between), and one whose
-    /// index names none is an `UnmatchedOp` error, not a skipped line. The event round-trips
-    /// through its line, and any other line decodes as itself.
-    #[test]
-    fn an_event_with_no_matching_op_is_an_error() {
-        let ticks = [5, 5, 6, 5];
-        assert_eq!(pair_op(&ticks, 5, 0, OpVerb::Carved), Ok(0));
-        assert_eq!(pair_op(&ticks, 5, 2, OpVerb::Dropped), Ok(3));
-        assert_eq!(pair_op(&ticks, 6, 0, OpVerb::Piled), Ok(2));
-        let e = pair_op(&ticks, 5, 3, OpVerb::Bench);
-        assert_eq!(
-            e,
-            Err(UnmatchedOp {
-                tick: 5,
-                index: 3,
-                verb: OpVerb::Bench,
-                ops: 3
-            })
-        );
-        assert_eq!(
-            e.unwrap_err().to_string(),
-            "the logic's event `op 3 bench` of tick 5 names none of its 3 ops"
-        );
-        assert!(pair_op(&ticks, 7, 0, OpVerb::Carved).is_err());
-        for verb in OpVerb::ALL {
-            let ev = DigEvent::Op { index: 12, verb };
-            assert_eq!(DigEvent::decode(&ev.encode()), ev);
-        }
-        assert_eq!(
-            DigEvent::Op {
-                index: 1,
-                verb: OpVerb::Piled
-            }
-            .encode(),
-            "op 1 piled"
-        );
-        for line in [
-            "region 9 1:4608",
-            "op carved",
-            "op x carved",
-            "op 1 sculpted",
-        ] {
-            assert_eq!(DigEvent::decode(line), DigEvent::Line(line.to_owned()));
-        }
-    }
-
-    /// An unsupported region larger than `MAX_DETACH_CELLS` falls back to `Op::Remove` even
-    /// when crumble mode is off, preventing giant compound rigid bodies from stalling SAT.
-    #[test]
-    fn an_oversized_unsupported_region_falls_back_to_remove() {
-        struct OversizedHost {
-            saw_remove: bool,
-            saw_detach: bool,
-        }
-        impl Host for OversizedHost {
-            fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
-                match op {
-                    Op::Remove { .. } => {
-                        self.saw_remove = true;
-                        Ok(OpResult::Remove(svet_world::RemoveResult::default()))
-                    }
-                    Op::Detach { .. } => {
-                        self.saw_detach = true;
-                        Ok(OpResult::Detach(DetachResult::default()))
-                    }
-                    _ => Ok(OpResult::Edit(EditResult {
-                        changed_from: vec![(3, 1)],
-                        touched: Vec::new(),
-                        aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
-                        skipped: 0,
-                    })),
-                }
-            }
-            fn material_at(&self, _v: VoxelCoord) -> Option<MaterialId> {
-                None
-            }
-            fn raycast(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> Option<Hit> {
-                None
-            }
-            fn count_in_box(&self, _lo: VoxelCoord, _hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
-                Vec::new()
-            }
-            fn unsupported(&self, _changed: &[CellCoord]) -> Vec<Region> {
-                let n = MAX_DETACH_CELLS + 1;
-                let cells = (0..n).map(|i| CellCoord([i as i32, 0, 1])).collect();
-                vec![Region {
-                    cells,
-                    counts: vec![(3, (n as u32) * 512)],
-                    aabb: (
-                        VoxelCoord([0, 0, 8]),
-                        VoxelCoord([(n as i32) * 8 - 1, 7, 15]),
-                    ),
-                }]
-            }
-        }
-
-        let mut host = OversizedHost {
-            saw_remove: false,
-            saw_detach: false,
-        };
-        let mut logic = DigLogic::default();
-        logic.init(&mut host, 0);
-        let dig = DigInput::Dig {
-            origin: Fixed3([0; 3]),
-            dir: [256, 0, 0],
-            radius: FIXED_ONE,
-        };
-        let out = logic.tick(
-            &mut host,
-            0,
-            &[ClientInput {
-                client: 0,
-                bytes: dig.encode(),
-            }],
-        );
-        let lines: Vec<String> = String::from_utf8(out.broadcast)
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        assert!(host.saw_remove, "oversized region must emit Op::Remove");
-        assert!(
-            !host.saw_detach,
-            "oversized region must not emit Op::Detach"
-        );
-        assert_eq!(lines[0], "op 0 carved");
-        assert_eq!(lines[2], "op 1 removed");
-    }
-
-    /// A bench origin at the end of `i64`, as a damaged save can hold, gives its hundred
-    /// carves at the saturated centre (half a voxel up from `i64::MIN`) instead of
-    /// overflowing.
-    #[test]
-    fn a_bench_origin_at_the_end_of_the_range_saturates() {
-        for (end, center) in [(i64::MAX, i64::MAX), (i64::MIN, i64::MIN + FIXED_ONE / 2)] {
-            let ops = bench_ops([end; 3], 7);
-            assert_eq!(ops.len(), BENCH_CARVES);
-            for op in ops {
-                assert_eq!(
-                    op,
-                    EditOp::sphere(Fixed3([center; 3]), BENCH_RADIUS, Mode::Carve)
-                );
-            }
-        }
-    }
-}
+mod tests;
 
 #[cfg(feature = "component")]
 svet_script_wasm::export_logic!(DigLogic);

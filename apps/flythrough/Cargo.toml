@@ -30,7 +30,7 @@ flight-trace = []
 
 # Shared test fixtures compiled once in `libflythrough.rlib` for integration tests and reading
 # examples (Plan 0147 Phase 2). Enabled by the self-dev-dependency below.
-test-support = ["svet-render/test-support", "svet-world/test-support", "dep:pollster"]
+test-support = ["svet-render/test-support", "svet-world/test-support", "atoll/test-support", "dep:pollster"]
 
 [dependencies]
 env_logger.workspace = true
@@ -46,6 +46,8 @@ svet-app.workspace = true
 flythrough-logic = { path = "logic" }
 # `--castle`: the generated castle, its palette, sites and shots.
 castle = { path = "../castle" }
+# `--source beach`: the tropical atoll, coral lagoon and open ocean demo world.
+atoll = { path = "../atoll" }
 # `--source ruins`: the demo world's source, rows and shots.
 ruins = { path = "../ruins" }
 # `--source mountains`: kilometre-relief alpine mountain source (Plan 0166).

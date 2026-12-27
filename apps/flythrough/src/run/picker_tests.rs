@@ -175,9 +175,10 @@ fn the_wheel_and_the_digits_enter_the_mode() {
     assert_eq!(run.modes.walkers.belt.selected, 0);
     assert!(run.modes.walkers.preview.is_some());
 
-    frame_keys(&mut run, &pressed(KeyCode::Digit4));
+    // Slot 8 is empty in `picker_run` (3 entities + 2 lights + 2 props = 7 default items).
+    frame_keys(&mut run, &pressed(KeyCode::Digit8));
     let w = &run.modes.walkers;
-    assert_eq!((w.belt.selected, w.belt.entry()), (3, None));
+    assert_eq!((w.belt.selected, w.belt.item()), (7, None));
     assert!(w.preview.is_none() && w.set.is_empty());
     let (mut text, mut colors) = (String::new(), Vec::new());
     let now = w.belt.changed_at.expect("a change");
@@ -191,9 +192,12 @@ fn the_wheel_and_the_digits_enter_the_mode() {
         &mut belt::Paint::default(),
     );
     let name_row = text.lines().nth(45 - BELT_ROWS).expect("the name row");
-    assert_eq!(name_row.trim(), "slot 4 empty  (choose with `)");
+    assert!(
+        name_row.contains("CANNOT PLACE: slot 8 empty"),
+        "{name_row:?}"
+    );
 
-    // In the mode every digit is the belt's: `4`, `1` and `6` too.
+    // Every digit 1..9 addresses its belt slot directly (never drops/fires/removes lights).
     let ids = three_in_a_row(&mut run);
     let newest = |run: &Run| run.modes.walkers.newest.len();
     let placed = |run: &Run| {
@@ -220,21 +224,31 @@ fn the_wheel_and_the_digits_enter_the_mode() {
     assert!(!w.belt.on && w.preview.is_none());
     assert_eq!(w.set.len(), 2);
 
-    // Out of the mode no digit enters it; `1`, `4` and `6` keep their binds.
-    for key in [2, 3, 5, 7, 8, 9].map(|d| crate::toggles::BELT_KEYS[d - 1]) {
-        frame_keys(&mut run, &pressed(key));
-        let w = &run.modes.walkers;
-        assert!(!w.belt.on && w.preview.is_none(), "{key:?}");
-        assert_eq!((w.set.len(), newest(&run)), (2, 2), "{key:?}");
-        assert_eq!(placed(&run), [ids[0], ids[2]], "{key:?}");
-    }
+    // Out of placement mode, any digit 1..9 equips/arms its belt slot directly, and re-pressing
+    // the armed digit holsters back to SCULPT; Backspace removes newest and menu actions drop/fire.
     frame_keys(&mut run, &pressed(KeyCode::Digit4));
-    assert_eq!(placed(&run), [ids[0]], "`4` removes the newest");
-    frame_keys(&mut run, &pressed(KeyCode::Digit1));
-    assert_eq!(run.modes.walkers.newest.last(), Some(&false), "`1` drops");
+    assert!(run.modes.walkers.belt.on && run.modes.walkers.belt.selected == 3);
+    assert_eq!(
+        placed(&run),
+        [ids[0], ids[2]],
+        "4 arms slot 4, removes nothing"
+    );
+    frame_keys(&mut run, &pressed(KeyCode::Digit4));
+    assert!(
+        !run.modes.walkers.belt.on,
+        "re-pressing armed digit holsters"
+    );
+    frame_keys(&mut run, &pressed(KeyCode::Backspace));
+    assert_eq!(placed(&run), [ids[0]], "Backspace removes newest");
+    run.act(crate::toggles::Act::DropLight);
+    assert_eq!(
+        run.modes.walkers.newest.last(),
+        Some(&false),
+        "DropLight drops"
+    );
     assert_eq!(newest(&run), 2);
-    frame_keys(&mut run, &pressed(KeyCode::Digit6));
-    assert_eq!(newest(&run), 3, "`6` fires");
+    run.act(crate::toggles::Act::FireLight);
+    assert_eq!(newest(&run), 3, "FireLight fires");
     assert!(!run.modes.walkers.belt.on);
     frame_keys(&mut run, &wheel_down());
     assert!(run.modes.walkers.belt.on, "the wheel enters");
@@ -272,19 +286,35 @@ fn chooser_overlay(
     (rows, menu, belt)
 }
 
-/// Asserts the chooser's overlay ends in the belt's seven rows with the frame on slot `slot`
-/// (0-based), the menu's backdrop ending above the belt's name row.
+/// Asserts the chooser's overlay ends in the belt's seven rows in Cyan `FILLING BELT` mode
+/// with the selected drop-target card highlighted on `slot` (0-based), the menu's backdrop
+/// ending above the belt's pill row.
 fn assert_belt_under(run: &mut Run, slot: usize) {
+    use svet_render::hud::{HudColor, HudFill};
     let (rows, menu, belt) = chooser_overlay(run);
     assert_eq!(rows.len(), 45);
     let first = 45 - BELT_ROWS;
-    let top = format!("{}+------+", " ".repeat(4 + belt::SLOT_COLS * slot));
-    assert_eq!(rows[first + 1], top, "slot {}", slot + 1);
-    assert_eq!(rows[first + 6], top);
-    let digits: String = (1..=9).map(|d| format!(" {d}      ")).collect();
-    assert_eq!(
-        rows[first + 2].replace('|', " ").trim_end(),
-        format!("    {}", digits.trim_end())
+    assert!(
+        rows[first].contains("FILLING BELT"),
+        "palette belt pill: {:?}",
+        rows[first]
+    );
+    let want_col = (4 + belt::SLOT_COLS * slot) as u32;
+    assert!(
+        run.hud.paint.fills.iter().any(|(bx, fill)| {
+            bx.col == want_col && bx.row == (first + 2) as u32 && *fill == HudFill::Cyan
+        }),
+        "slot {} must have Cyan highlight fill",
+        slot + 1
+    );
+    assert!(
+        run.hud
+            .paint
+            .borders
+            .iter()
+            .any(|bd| bd.box_.col == want_col && bd.color == HudColor::Cyan),
+        "slot {} must have Cyan border",
+        slot + 1
     );
     assert!(
         menu.row + menu.rows <= first as u32,
@@ -293,10 +323,10 @@ fn assert_belt_under(run: &mut Run, slot: usize) {
     assert_eq!(
         belt,
         svet_render::hud::HudBox {
-            col: 3,
-            row: first as u32 + 1,
-            cols: 74,
-            rows: 6
+            col: 4,
+            row: first as u32 + 2,
+            cols: 72,
+            rows: 5
         }
     );
 }
@@ -313,7 +343,7 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     let mut run = picker_run();
     let (walker, spider) = (entry(&run, "walker"), entry(&run, "spider"));
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     assert_belt_under(&mut run, 0);
     let v = run.run_view();
     let row = |run: &Run| run.menu.selected_row(&run.modes, &v);
@@ -324,15 +354,12 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     frame_keys(&mut run, &pressed(KeyCode::Digit3));
     assert_eq!(run.modes.walkers.belt.slots[2], Some(Item::Entity(spider)));
     assert_eq!(run.modes.walkers.belt.selected, 2);
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     assert_eq!(notice(&run), Some("spider in slot 3"));
     assert_belt_under(&mut run, 2);
     frame_keys(&mut run, &pressed(KeyCode::Digit5));
     let b = &run.modes.walkers.belt;
-    assert_eq!(
-        (b.slots[2], b.slots[4], b.selected),
-        (None, Some(Item::Entity(spider)), 4)
-    );
+    assert_eq!((b.slots[4], b.selected), (Some(Item::Entity(spider)), 4));
     assert_eq!(run.menu.filter(), "");
     assert!(!b.on && run.modes.walkers.preview.is_none());
     assert_belt_under(&mut run, 4);
@@ -350,7 +377,7 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     assert_eq!(run.chooser_belt([1280, 720]), None, "closed");
 
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     let w = &run.modes.walkers;
     assert!(!w.belt.on && w.preview.is_none() && w.set.is_empty());
     assert_belt_under(&mut run, 0);
@@ -399,7 +426,7 @@ fn the_chooser_swaps_an_occupied_slot() {
         (Some(Item::Structure(castle)), Some(Item::Entity(walker)), 4)
     );
     assert_eq!(notice(&run), Some("slot 5 walker, slot 1 castle"));
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     let mut rows = String::new();
     st::words::write_item_rows(&run.modes, castle, &mut rows);
     assert!(rows.ends_with("   slot 1"), "{rows}");
@@ -433,12 +460,15 @@ fn a_model_rig_from_the_library_fills_one_slot() {
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
     let b = &run.modes.walkers.belt;
     assert_eq!(
-        b.slots[..4],
+        b.slots[..7],
         [
             Some(Item::Entity(walker)),
             Some(Item::Entity(slime)),
             Some(Item::Entity(spider)),
-            None,
+            Some(Item::Light(crate::lights::LightPlaceKind::Analytic)),
+            Some(Item::Light(crate::lights::LightPlaceKind::VoxelLamp)),
+            Some(Item::Prop(0)),
+            Some(Item::Prop(1)),
         ]
     );
     let v = run.run_view();
@@ -446,7 +476,7 @@ fn a_model_rig_from_the_library_fills_one_slot() {
     let items: Vec<Item> = items
         .iter()
         .filter_map(|r| match r {
-            Row::Item(i) => Some(*i),
+            Row::Item(Item::Entity(i)) => Some(Item::Entity(*i)),
             _ => None,
         })
         .collect();
@@ -458,6 +488,198 @@ fn a_model_rig_from_the_library_fills_one_slot() {
             Item::Entity(spider)
         ]
     );
+}
+
+fn click_at(run: &mut Run, pos: [f32; 2]) {
+    let mut down = Input::default();
+    down.set_cursor_pos(Some(pos));
+    down.button_down(MouseButton::Left);
+    frame_keys(run, &down);
+}
+
+fn release_at(run: &mut Run, pos: [f32; 2]) {
+    let mut up = Input::default();
+    up.set_cursor_pos(Some(pos));
+    frame_keys(run, &up);
+}
+
+fn drag_hold(run: &mut Run, from: [f32; 2], to: [f32; 2]) {
+    click_at(run, from);
+    let mut mv = Input::default();
+    mv.set_cursor_pos(Some(to));
+    mv.button_down(MouseButton::Left);
+    mv.end_frame();
+    frame_keys(run, &mv);
+}
+
+fn drag_drop(run: &mut Run, from: [f32; 2], to: [f32; 2]) {
+    drag_hold(run, from, to);
+    release_at(run, to);
+}
+
+/// Plan 0198 Phase 2: pointer-driven Unified Asset Palette (`B` / `` ` ``) unlocks
+/// `Cursor::Free`, pauses `MouseLook` and world clicks, switches tabs, selects cards &
+/// previews options without closing, drags `>= 6 px` with `drag_sprite` onto belt slots,
+/// swaps slot-to-slot, clears on drag-outside, assigns on click-slot and hover+`1..9` under
+/// an active filter, and enters Amber `PLACING` with `Cursor::Grabbed` on `[Place]` or
+/// double-click.
+#[test]
+fn unified_asset_palette_pointer_drag_drop_tabs_and_place() {
+    use crate::hud::menu::{
+        PaletteTab, Panel,
+        palette::{PLACE_BTN_BOX, card_box, option_buttons},
+    };
+    use crate::structures as st;
+    use std::path::Path;
+
+    let mut table = cave_table();
+    st::add_library_rows(Path::new(st::LIBRARY), None, &mut table);
+    let mut run = run_in(rock_box(&table, 60));
+    run.modes.structures = st::Library::load(Path::new(st::LIBRARY), &table, &cave_table());
+    run.modes.walkers.refresh_icons(&table);
+    st::refresh_icons(&mut run.modes, &table);
+    run.modes.walkers.icons.wait();
+
+    let walker = entry(&run, "walker");
+    let chapel = run
+        .modes
+        .structures
+        .entries
+        .iter()
+        .position(|e| e.name == "chapel")
+        .expect("chapel");
+    let panel = Panel::of(1280, 720);
+    let cell_px = (8 * panel.scale) as f32;
+    let center_of = |bx: svet_render::hud::HudBox| -> [f32; 2] {
+        [
+            (panel.col as f32 + bx.col as f32 + bx.cols as f32 * 0.5) * cell_px,
+            (panel.row as f32 + bx.row as f32 + bx.rows as f32 * 0.5) * cell_px,
+        ]
+    };
+    let slot_center = |s: usize| -> [f32; 2] {
+        let bx = belt::slot_box((panel.cols, panel.rows), s);
+        [
+            (bx.col as f32 + bx.cols as f32 * 0.5) * cell_px,
+            (bx.row as f32 + bx.rows as f32 * 0.5) * cell_px,
+        ]
+    };
+
+    // Opening with `B` unlocks Cursor::Free and pauses MouseLook.
+    assert!(!run.wants_free_cursor());
+    frame_keys(&mut run, &pressed(KeyCode::KeyB));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
+    assert!(run.wants_free_cursor(), "palette unlocks Cursor::Free");
+    let yaw0 = run.fly.camera.yaw;
+    let mut look_move = Input::default();
+    look_move.add_mouse_delta(120.0, 40.0);
+    frame_keys(&mut run, &look_move);
+    assert_eq!(
+        run.fly.camera.yaw, yaw0,
+        "MouseLook paused while palette open"
+    );
+
+    // Click Structures tab -> single-click chapel card -> selects without closing & shows options.
+    click_at(&mut run, center_of(PaletteTab::Structures.box_()));
+    assert_eq!(run.menu.palette.tab, PaletteTab::Structures);
+    assert!(run.menu.is_open());
+
+    let card0 = center_of(card_box(0, 0));
+    click_at(&mut run, card0);
+    release_at(&mut run, card0);
+    assert!(run.menu.is_open(), "single-click selects without closing");
+    assert!(!run.modes.walkers.belt.on);
+
+    // Click contextual `Clear box` option in inspector without closing palette.
+    let opts = option_buttons(Item::Structure(chapel));
+    let clear_box_btn = opts
+        .iter()
+        .find(|(o, _)| *o == crate::hud::menu::PaletteOption::ClearBox)
+        .unwrap()
+        .1;
+    let before_clear = run.modes.clear_box;
+    click_at(&mut run, center_of(clear_box_btn));
+    assert_eq!(run.modes.clear_box, !before_clear);
+    assert!(run.menu.is_open());
+
+    // Drag chapel card >= 6 px -> renders drag_sprite -> drop onto slot 8 assigns without closing.
+    let slot8_px = slot_center(7);
+    drag_hold(&mut run, card0, slot8_px);
+    let sprite = run
+        .menu
+        .drag_sprite(&run.modes, panel.scale)
+        .expect("drag_sprite active once dragged >= 6 px");
+    assert_eq!(
+        sprite.tile,
+        belt::tile_of(&run.modes, Item::Structure(chapel)) as u32
+    );
+    release_at(&mut run, slot8_px);
+    assert_eq!(
+        run.modes.walkers.belt.slots[7],
+        Some(Item::Structure(chapel))
+    );
+    assert!(run.menu.is_open(), "drop onto slot keeps palette open");
+    assert_eq!(run.menu.drag_sprite(&run.modes, panel.scale), None);
+
+    // Slot-to-slot drag: drag slot 8 onto slot 1 -> swaps slot 8 and slot 1.
+    let s1_before = run.modes.walkers.belt.slots[0];
+    let slot1_px = slot_center(0);
+    drag_drop(&mut run, slot8_px, slot1_px);
+    assert_eq!(
+        run.modes.walkers.belt.slots[0],
+        Some(Item::Structure(chapel))
+    );
+    assert_eq!(run.modes.walkers.belt.slots[7], s1_before);
+    assert!(run.menu.is_open());
+
+    // Drag slot 8 outside belt -> clears slot 8.
+    drag_drop(&mut run, slot8_px, [20.0, 20.0]);
+    assert_eq!(
+        run.modes.walkers.belt.slots[7], None,
+        "drag outside clears slot"
+    );
+
+    // Click empty slot 8 -> assigns currently selected card (chapel) without closing.
+    click_at(&mut run, slot8_px);
+    assert_eq!(
+        run.modes.walkers.belt.slots[7],
+        Some(Item::Structure(chapel))
+    );
+    assert!(run.menu.is_open());
+
+    // Switch to All tab, type filter "walk" (asset-scoped), hover card 0 + press `9` -> slot 9.
+    click_at(&mut run, center_of(PaletteTab::All.box_()));
+    // keys:typed-begin
+    for k in [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyL, KeyCode::KeyK] {
+        frame_keys(&mut run, &pressed(k));
+    }
+    // keys:typed-end
+    assert_eq!(run.menu.filter(), "walk");
+    let mut hover_bind = Input::default();
+    hover_bind.set_cursor_pos(Some(card0));
+    hover_bind.key_down(KeyCode::Digit9);
+    frame_keys(&mut run, &hover_bind);
+    assert_eq!(run.modes.walkers.belt.slots[8], Some(Item::Entity(walker)));
+    assert!(run.menu.is_open());
+
+    // Click [ Place ] -> closes palette, restores Cursor::Grabbed, enters Amber PLACING.
+    click_at(&mut run, center_of(PLACE_BTN_BOX));
+    assert!(!run.menu.is_open());
+    assert!(
+        !run.wants_free_cursor(),
+        "Cursor::Grabbed restored on Place"
+    );
+    assert!(run.modes.walkers.belt.on);
+    assert_eq!(run.modes.walkers.belt.item(), Some(Item::Entity(walker)));
+
+    // Double-click card 0 -> closes palette, restores Cursor::Grabbed, enters Amber PLACING.
+    frame_keys(&mut run, &pressed(KeyCode::KeyB));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
+    click_at(&mut run, card0);
+    assert!(run.menu.is_open(), "first click selects");
+    click_at(&mut run, card0);
+    assert!(!run.menu.is_open(), "second click within 400 ms places");
+    assert!(!run.wants_free_cursor());
+    assert!(run.modes.walkers.belt.on);
 }
 
 /// The ghost's feet with the camera at `at`, `pitch_deg` above the horizon along +x, in
@@ -476,11 +698,10 @@ fn ghost_feet(run: &mut Run, name: &str, at: [f32; 3], pitch_deg: f32) -> [f32; 
     run.modes.walkers.preview.as_ref().expect("a ghost").feet
 }
 
-/// Placement mode at slot `s` (0-based): a wheel step in when out of it, then the slot's
-/// digit.
+/// Placement mode at slot `s` (0-based): directly equips slot `s` with its digit key.
 pub(super) fn enter_slot(run: &mut Run, s: usize) {
-    if !run.modes.walkers.belt.on {
-        frame_keys(run, &wheel_down());
+    if run.modes.walkers.belt.on && run.modes.walkers.belt.selected == s {
+        return;
     }
     frame_keys(run, &pressed(crate::toggles::BELT_KEYS[s]));
 }

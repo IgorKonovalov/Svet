@@ -30,24 +30,57 @@ fn cell_words(
     cells
 }
 
-/// Phase 5 done-when, re-asserted whole at Phase 7: in the mode at 1280 x 720 (80 x 45 cells
-/// at the HUD's scale 2) the belt's rows are the overlay's last seven, centred: the name row,
-/// slot 1's frame top, the nine slots' digits, their names, two blank rows, the frame's
-/// bottom; slot 1 framed by `+ - |`, and in the cell words the overlay writes every `+`, `-`
-/// and `|` cell yellow and every other belt cell white; the backdrop's box under the slot
-/// rows; the name row reads `walker` (yellow) for `BANNER_MS` after a wheel step and is blank
-/// after; out of the mode the overlay has no belt rows and the stats overlay is as `F2` left
-/// it.
+/// Plan 0198 Phase 1: free-fly (`!headless && !tester`) draws the always-visible 9-slot
+/// pixel-card belt at 1280 x 720 (80 x 45 cells at scale 2) with zero ASCII `+ - |` frames:
+/// Slate `SCULPT` pill and Slate card borders when holstered, non-expiring Amber `PLACING:`
+/// pill and Amber active card when `1..9` or `Wheel` arms a valid slot, Red `CANNOT PLACE:`
+/// pill and Red card on refusal/empty, and pressing the armed digit, `RMB` or `Esc` holsters
+/// back to `SCULPT`; `--headless` and `--tester` suppress the holstered belt.
 #[test]
 fn the_belt_draws_its_slots() {
+    use svet_render::hud::{HudColor, HudFill};
     let mut run = picker_run();
     let stats = run.hud.visible;
+
+    // Headless and tester runs do not draw the holstered free-fly belt.
+    run.args.headless = true;
+    assert_eq!(run.belt_rows([1280, 720], true), None);
+    run.args.headless = false;
+    run.args.tester = true;
+    assert_eq!(run.belt_rows([1280, 720], true), None);
+    run.args.tester = false;
+
+    // Interactive free-fly draws the holstered Slate belt with SCULPT pill and 9 pixel cards.
+    assert!(run.belt_rows([1280, 720], false).is_some());
+    assert!(
+        run.hud
+            .text
+            .lines()
+            .nth(45 - BELT_ROWS)
+            .is_some_and(|l| l.contains("SCULPT")),
+        "{}",
+        run.hud.text
+    );
+    assert!(
+        run.hud
+            .paint
+            .borders
+            .iter()
+            .any(|b| b.color == HudColor::Slate),
+        "holstered cards carry Slate pixel borders"
+    );
+    assert!(
+        !run.hud.text.contains("+------+"),
+        "no legacy ASCII frame in belt"
+    );
+
+    // Arming slot 1 via wheel or digit 1 enters Amber PLACING (non-expiring past BANNER_MS).
     frame_keys(&mut run, &wheel_down());
     let w = &run.modes.walkers;
     let at = w.belt.changed_at.expect("a change");
-    let draw = |now: f64| {
+    let draw = |run: &Run, now: f64| {
         let mut text = String::from("row a\nrow b");
-        let mut colors = vec![svet_render::hud::HudColor::White; 2];
+        let mut colors = vec![HudColor::White; 2];
         let mut paint = belt::Paint::default();
         let b = belt::append_belt(
             &mut text,
@@ -60,68 +93,91 @@ fn the_belt_draws_its_slots() {
         );
         (text, colors, b, paint)
     };
-    let (text, colors, b, paint) = draw(at + crate::hud::BANNER_MS - 1.0);
+    let (text, colors, b, paint) = draw(&run, at + crate::hud::BANNER_MS * 10.0);
     let rows: Vec<&str> = text.split('\n').collect();
     assert_eq!((rows.len(), colors.len()), (45, 45));
     assert_eq!(&rows[..3], ["row a", "row b", ""]);
-    let belt = &rows[45 - BELT_ROWS..];
-    let pad = |n: usize| " ".repeat(n);
-    assert_eq!(belt[0], format!("{}walker", pad(4 + (72 - 6) / 2)));
-    assert_eq!(belt[1], format!("{}+------+", pad(4)));
-    let digits: String = (1..=9).map(|d| format!(" {d}      ")).collect();
-    assert_eq!(
-        belt[2],
-        format!("{}|1     |{}", pad(4), &digits[8..]).trim_end()
+    let belt_slice = &rows[45 - BELT_ROWS..];
+    assert!(
+        belt_slice[0].contains("PLACING: walker"),
+        "non-expiring Amber action pill: {:?}",
+        belt_slice[0]
+    );
+    assert_eq!(colors[45 - BELT_ROWS], HudColor::Amber);
+    assert!(
+        paint
+            .fills
+            .iter()
+            .any(|(bx, f)| bx.row == (45 - BELT_ROWS + 2) as u32 && *f == HudFill::Amber),
+        "active slot card carries Amber fill"
     );
     assert!(
-        belt[3].starts_with(&format!("{}|walker|", pad(4))),
-        "{}",
-        belt[3]
+        paint
+            .borders
+            .iter()
+            .any(|bd| bd.box_.row == (45 - BELT_ROWS + 2) as u32 && bd.color == HudColor::Amber),
+        "active slot card carries Amber border"
     );
-    assert_eq!(&belt[3][12..], " slime   spider");
-    assert_eq!(belt[4], format!("{}|      |", pad(4)));
-    assert_eq!(belt[5], belt[4]);
-    assert_eq!(belt[6], belt[1]);
-    use svet_render::hud::HudColor::{White, Yellow};
-    assert_eq!(
-        &colors[45 - BELT_ROWS..],
-        [Yellow, White, White, White, White, White, White]
+    assert!(
+        belt_slice[3].contains("1") && belt_slice[3].contains("9"),
+        "card header row shows digits 1..9: {:?}",
+        belt_slice[3]
     );
-    assert!(paint.tiles.is_empty(), "no icon has arrived");
-    let cells = cell_words(&text, &colors, paint.with(&[b]));
-    let cols = svet_render::hud::GRID_COLS as usize;
-    let mut framed = 0;
-    for (r, line) in rows.iter().enumerate().skip(45 - BELT_ROWS + 1) {
-        for c in 0..80 {
-            let byte = line.as_bytes().get(c).copied().unwrap_or(b' ');
-            let color = (cells[r * cols + c] >> 8) & 0xff;
-            let frame = matches!(byte, b'+' | b'-' | b'|');
-            framed += usize::from(frame);
-            let want = if frame { Yellow } else { White } as u32;
-            assert_eq!(color, want, "cell ({c}, {r}) {:?}", byte as char);
-        }
-    }
-    assert_eq!(framed, 2 * 8 + 2 * 4, "the selected slot's frame");
+    assert!(
+        belt_slice[4].contains("walker"),
+        "fallback label before icon arrives: {:?}",
+        belt_slice[4]
+    );
+    assert!(
+        !belt_slice[1..]
+            .iter()
+            .any(|r| r.contains('+') || r.contains('|')),
+        "no ASCII frame pipes in card rows: {:?}",
+        &belt_slice[1..]
+    );
     assert_eq!(
         b,
         svet_render::hud::HudBox {
-            col: 3,
-            row: 39,
-            cols: 74,
-            rows: 6
+            col: 4,
+            row: 40,
+            cols: 72,
+            rows: 5
         }
     );
-    let (text, _, _, _) = draw(at + crate::hud::BANNER_MS + 1.0);
-    assert_eq!(text.split('\n').nth(45 - BELT_ROWS), Some(""));
 
-    let (text, colors) = (run.hud.text.clone(), run.hud.colors.clone());
-    assert!(run.belt_rows([1280, 720], false).is_some());
-    frame_keys(&mut run, &pressed(KeyCode::Escape));
-    run.hud.text = text.clone();
-    run.hud.colors = colors.clone();
-    assert_eq!(run.belt_rows([1280, 720], false), None);
-    assert_eq!((&run.hud.text, &run.hud.colors), (&text, &colors));
+    // Slot 2 (slime, missing jade in cave_table) renders a Red CANNOT PLACE pill & card.
+    frame_keys(&mut run, &pressed(KeyCode::Digit2));
+    let (err_text, err_colors, _, err_paint) = draw(&run, at + crate::hud::BANNER_MS * 10.0);
+    assert!(
+        err_text
+            .lines()
+            .nth(45 - BELT_ROWS)
+            .is_some_and(|l| l.contains("CANNOT PLACE:")),
+        "{err_text}"
+    );
+    assert_eq!(err_colors[45 - BELT_ROWS], HudColor::Red);
+    assert!(
+        err_paint.fills.iter().any(|(_, f)| *f == HudFill::Red),
+        "refused slot carries Red fill"
+    );
+
+    // Pressing the already-armed digit holsters back to SCULPT.
+    frame_keys(&mut run, &pressed(KeyCode::Digit2));
+    assert!(
+        !run.modes.walkers.belt.on,
+        "re-pressing armed digit holsters"
+    );
     assert_eq!(run.hud.visible, stats);
+
+    // Arming again and pressing RMB or Esc also holsters to SCULPT.
+    frame_keys(&mut run, &pressed(KeyCode::Digit1));
+    assert!(run.modes.walkers.belt.on);
+    frame_keys(&mut run, &click(MouseButton::Right));
+    assert!(!run.modes.walkers.belt.on, "RMB holsters to SCULPT");
+    frame_keys(&mut run, &pressed(KeyCode::Digit1));
+    assert!(run.modes.walkers.belt.on);
+    frame_keys(&mut run, &pressed(KeyCode::Escape));
+    assert!(!run.modes.walkers.belt.on, "Esc holsters to SCULPT");
 }
 
 /// Phase 7 done-when 3: on the first frame in the mode the walker's icon has not arrived
@@ -169,30 +225,44 @@ fn the_icon_arrives_after_the_words() {
     };
     let (text, _, _, paint) = belt_of(&run);
     assert!(!run.modes.walkers.icons.ready(wi));
-    assert!(paint.tiles.is_empty());
-    assert!(text.split('\n').nth(45 - 4).unwrap().contains("|walker|"));
+    assert!(
+        !paint.tiles.iter().any(|t| t.index == wi as u32),
+        "walker icon has not arrived yet"
+    );
+    assert!(
+        text.split('\n')
+            .nth(45 - BELT_ROWS + 4)
+            .unwrap()
+            .contains("walker")
+    );
 
     run.modes.walkers.icons.wait();
     assert!(run.modes.walkers.icons.ready(wi));
     let (text, colors, b, paint) = belt_of(&run);
     let tile = svet_render::hud::HudTile {
         col: 4 + 2,
-        row: (45 - BELT_ROWS + 2) as u32,
+        row: (45 - BELT_ROWS + 3) as u32,
         index: wi as u32,
     };
-    assert_eq!(paint.tiles, [tile]);
-    assert!(!text.split('\n').nth(45 - 4).unwrap().contains("walker"));
+    assert!(paint.tiles.contains(&tile), "{:?}", paint.tiles);
+    assert!(
+        !text
+            .split('\n')
+            .nth(45 - BELT_ROWS + 4)
+            .unwrap()
+            .contains("walker")
+    );
     let cells = cell_words(&text, &colors, paint.with(&[b]));
     let cols = svet_render::hud::GRID_COLS as usize;
-    for r in 0..45 {
-        for c in 0..80 {
-            let inside = (6..10).contains(&c) && (40..44).contains(&r);
+    for r in 40..45 {
+        for c in 4..12 {
+            let inside = (6..10).contains(&c) && (41..45).contains(&r);
             let bit = cells[r * cols + c] & svet_render::hud::TILE_BIT != 0;
-            assert_eq!(bit, inside, "cell ({c}, {r})");
+            assert_eq!(bit, inside, "slot 1 cell ({c}, {r})");
         }
     }
     let ups: Vec<u32> = run.modes.walkers.icons.uploads().map(|(i, _)| i).collect();
-    assert_eq!(ups, [wi as u32]);
+    assert!(ups.contains(&(wi as u32)), "{ups:?}");
     assert_eq!(
         run.modes.walkers.icons.uploads().count(),
         0,
@@ -208,13 +278,10 @@ fn the_icon_arrives_after_the_words() {
         &mut Vec::new(),
         &mut paint,
     );
-    assert_eq!(
-        paint
-            .tiles
-            .iter()
-            .map(|t| (t.col, t.index))
-            .collect::<Vec<_>>(),
-        [(2, wi as u32)]
+    assert!(
+        paint.tiles.iter().any(|t| t.index == wi as u32),
+        "palette card shows walker icon: {:?}",
+        paint.tiles
     );
     frame_keys(&mut run, &pressed(KeyCode::Escape));
 
@@ -286,14 +353,12 @@ fn the_pad_places_from_the_view() {
         run.hud
             .text
             .lines()
-            .nth(1)
-            .unwrap()
-            .starts_with("> choose an entity"),
+            .any(|l| l.contains("> choose an entity")),
         "{}",
         run.hud.text
     );
     frame_keys(&mut run, &pad(PadButton::South));
-    assert_eq!(run.menu.page(), Some(PageId::Entities));
+    assert_eq!(run.menu.page(), Some(PageId::Palette));
     frame_keys(&mut run, &pad(PadButton::DpadDown));
     frame_keys(&mut run, &pad(PadButton::DpadDown));
     frame_keys(&mut run, &pad(PadButton::South));
@@ -331,17 +396,106 @@ fn the_remove_key_takes_the_aimed_entity() {
         assert_eq!(run.menu.is_open(), state == "open");
         assert_eq!(run.modes.walkers.belt.on, state == "placing");
         if state == "open" {
-            // `4` types into the open menu's search: close it first.
+            // Close open menu before testing free-fly `Backspace` / `Digit4`.
             frame_keys(&mut run, &pressed(KeyCode::Escape));
         }
         frame_keys(&mut run, &pressed(KeyCode::Digit4));
-        if state == "placing" {
-            assert_eq!(placed(&run), [ids[0], ids[2]], "{state}");
-            assert_eq!(run.modes.walkers.belt.selected, 3);
-        } else {
-            assert_eq!(placed(&run), [ids[0]], "{state}");
-        }
+        assert_eq!(placed(&run), [ids[0], ids[2]], "{state}: 4 arms slot 4");
+        assert!(run.modes.walkers.belt.on);
+        assert_eq!(run.modes.walkers.belt.selected, 3);
+        frame_keys(&mut run, &pressed(KeyCode::Backspace));
+        assert_eq!(placed(&run), [ids[0]], "{state}: Backspace removes newest");
     }
+}
+
+/// Plan 0198 Phase 1: Middle-Click (`MMB`) eyedropper picks an aimed placed entity, a live
+/// rigid-body prop, or a stamped structure onto the belt and arms placement.
+#[test]
+fn middle_click_eyedropper_picks_entity_prop_and_stamped_structure() {
+    use crate::structures as st;
+    use std::path::Path;
+
+    let mut table = cave_table();
+    st::add_library_rows(Path::new(st::LIBRARY), None, &mut table);
+    let mut run = super::picker_tests::run_in(rock_box(&table, 120));
+    run.modes.structures = st::Library::load(Path::new(st::LIBRARY), &table, &cave_table());
+    let walker = entry(&run, "walker");
+    let chapel = run
+        .modes
+        .structures
+        .entries
+        .iter()
+        .position(|e| e.name == "chapel")
+        .expect("chapel");
+
+    // 1. Aimed placed entity -> MMB picks BeltItem::Entity(walker) and arms placement.
+    run.modes
+        .walkers
+        .place_entry(&table, walker, [20.0, 0.5, -8.0], 0.0)
+        .expect("placed walker");
+    run.modes.walkers.belt.end();
+    look(&mut run, [0.5, 0.5, 0.5], 0.0);
+    frame_keys(&mut run, &click(MouseButton::Middle));
+    assert!(run.modes.walkers.belt.on);
+    assert_eq!(run.modes.walkers.belt.item(), Some(Item::Entity(walker)));
+
+    // 2. Clear entity, drop a crate prop ahead, step once, then MMB picks BeltItem::Prop(0).
+    run.modes.walkers.remove_newest();
+    run.modes.walkers.belt.end();
+    run.drop_prop_kind(0);
+    let _ = run.tick_server();
+    // Mirror BodyWorld pose into BodyVisuals and aim directly at the spawned crate.
+    let prop_pos = {
+        let net = run.net.as_ref().unwrap();
+        let bw = net.bodies.lock().unwrap();
+        run.modes.walkers.bodies.sync_from(&bw, true);
+        bw.bodies()[0]
+            .pos
+            .0
+            .map(|v| v as f32 / svet_world::FIXED_ONE as f32)
+    };
+    look(
+        &mut run,
+        [prop_pos[0] - 18.0, prop_pos[1], prop_pos[2]],
+        0.0,
+    );
+    frame_keys(&mut run, &click(MouseButton::Middle));
+    assert!(run.modes.walkers.belt.on);
+    assert_eq!(run.modes.walkers.belt.item(), Some(Item::Prop(0)));
+
+    // 3. Stamp a chapel structure onto the world, look at it, and MMB picks BeltItem::Structure(chapel).
+    run.modes.walkers.bodies.entries.clear();
+    if let Some(net) = run.net.as_ref() {
+        *net.bodies.lock().unwrap() = svet_physics::BodyWorld::default();
+    }
+    look(&mut run, [0.5, 0.5, 9.0], -40.0);
+    run.fill_belt();
+    let chapel_slot = run
+        .modes
+        .walkers
+        .belt
+        .slot_of(Item::Structure(chapel))
+        .expect("chapel on belt");
+    enter_slot(&mut run, chapel_slot);
+    let corner = run.modes.walkers.frame.as_ref().expect("frame").corner;
+    frame_keys(&mut run, &click(MouseButton::Left));
+    let _ = run.tick_server();
+    // Holster to SCULPT and move selection off chapel, then MMB while aiming at the chapel's base.
+    frame_keys(&mut run, &pressed(KeyCode::Escape));
+    run.modes.walkers.belt.selected = 0;
+    assert!(!run.modes.walkers.belt.on);
+    look(
+        &mut run,
+        [
+            corner[0] as f32 - 20.0,
+            corner[1] as f32 + 16.0,
+            corner[2] as f32 + 6.0,
+        ],
+        0.0,
+    );
+    frame_keys(&mut run, &click(MouseButton::Middle));
+    assert!(run.modes.walkers.belt.on);
+    assert_eq!(run.modes.walkers.belt.item(), Some(Item::Structure(chapel)));
 }
 
 /// Three walkers standing on the floor across the view, the second dead ahead; `4`'s marks
@@ -372,7 +526,7 @@ fn the_overlay_shows_one_panel() {
         frame_keys(&mut run, &pressed(KeyCode::F1));
         assert_eq!(run.menu.page(), Some(PageId::Keys));
         frame_keys(&mut run, &pressed(KeyCode::Backquote));
-        assert_eq!(run.menu.page(), Some(PageId::Entities));
+        assert_eq!(run.menu.page(), Some(PageId::Palette));
         assert!(run.modes.walkers.preview.is_none());
         assert_eq!(Overlay::of(false, run.menu.is_open(), stats), Overlay::Menu);
         frame_keys(&mut run, &pressed(KeyCode::F1));

@@ -522,6 +522,10 @@ impl RenderSettings {
     pub const NOT_SETTINGS: &'static [(&'static str, &'static str)] = &[
         ("set_dt", "a per-frame input: the frame's step in seconds"),
         (
+            "set_drag_sprite",
+            "a per-frame HUD input: optional pixel-positioned floating atlas tile (ADR-0140)",
+        ),
+        (
             "set_packing",
             "where the mirror's new records are packed (ImageHook's switch, ADR-0056): the \
              mirror's bytes are the same under either, so the image does not depend on it",

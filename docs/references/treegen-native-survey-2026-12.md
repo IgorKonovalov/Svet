@@ -101,7 +101,7 @@ Informs [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-ma
 
 ## 4. Palms, reef corals, undergrowth, fungi and rock fields
 
-Informs [Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and
+Informs [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and
 [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 
 - **Palm bole bulb and dry frond skirt (`src/trees/wood.cpp`, `palms.cpp`):** Coconut boles layer a

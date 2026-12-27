@@ -21,6 +21,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`crates/svet-dst`](../crates/svet-dst) | Deterministic simulation testing: seeded scenarios with invariants after every step and a shrinker to a `.dst` file. Dev-only, a default member. |
 | [`apps/flythrough`](../apps/flythrough) | The engine's own testbed binary; `logic/` is its dig logic, built natively or as a component; `assets/entities/` is the entities library. |
 | [`apps/editor`](../apps/editor) | `svet-editor`: one window of egui panels around the fly-through's run, and the line protocol an agent drives the same run through ([Editor](#editor)). |
+| [`apps/atoll`](../apps/atoll) | The tropical atoll, coral lagoon and open-ocean demo world (`Plan 0183`): pull-evaluated integer bathymetry, 3D karst sea-stacks and submerged coral arches, leaning coconut palms and corals, its material file, named shots (`shore`, `lagoon`, `reef`, `overlook`) and CPU preview PNGs. The fly-through opens it as `--source beach`. |
 | [`apps/castle`](../apps/castle) | The generated castle: its parts as boxes and integer rules, each on a stage, written as a `.vox` scene of one model per tile and stage on the stage's layer; its material file, sites and named shots. The fly-through stamps it under `--castle`, in the cave's hall or on the outdoor hills. |
 | [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon carved by erosion, with lakes, as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
 | [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), and the relief example (a hillshade PNG, no GPU). |
@@ -90,6 +91,8 @@ cargo run --release -p flythrough -- --level                  # the bounded leve
 cargo run --release -p flythrough -- --source showcase        # a 72 m hall lit by four ores
 cargo run --release -p flythrough -- --source outdoor         # hills and a cave mouth under a sky
 cargo run --release -p flythrough -- --source ruins --shot lake  # the ruins demo's canyon and a lake
+cargo run --release -p flythrough -- --source beach --shot shore # the tropical atoll, lagoon and open ocean
+cargo run -p atoll --example preview -- --seed 1 --out live/atoll # its bathymetry, water-tint and slice PNGs
 cargo run -p ruins --example preview -- --seed 1 --out live/preview  # its height, slope and slice PNGs
 cargo run --release -p terrain --example relief -- --out live/relief  # the hills' hillshade
 cargo run --release -p flythrough -- --help                   # every flag

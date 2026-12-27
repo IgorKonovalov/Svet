@@ -193,6 +193,8 @@ pub(crate) struct Run {
     pub(crate) state_gen: u64,
     /// Embedded inside an editor shell (ADR-0124): skips bitmap HUD, meter, and in-engine menu.
     pub(crate) embedded: bool,
+    /// Last known physical viewport size in pixels, used for pointer hit-testing.
+    pub(crate) last_size: [u32; 2],
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of

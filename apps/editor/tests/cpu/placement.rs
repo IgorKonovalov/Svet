@@ -562,3 +562,306 @@ fn embedded_flythrough_hides_belt_and_clip_step_and_drops_vox_live() {
 
     let _ = std::fs::remove_file(&vox_path);
 }
+
+struct BeltMockHost {
+    slots: [Option<(String, String, String, u32)>; 9],
+    armed: Option<usize>,
+    commands: Vec<String>,
+    state_gen: u64,
+    tile_pixels: Vec<u8>,
+}
+
+impl BeltMockHost {
+    fn new() -> Self {
+        let mut slots: [Option<(String, String, String, u32)>; 9] = Default::default();
+        slots[0] = Some((
+            "item:alpha".to_owned(),
+            "alpha".to_owned(),
+            "E".to_owned(),
+            1,
+        ));
+        slots[1] = Some(("item:beta".to_owned(), "beta".to_owned(), "S".to_owned(), 2));
+        Self {
+            slots,
+            armed: None,
+            commands: Vec::new(),
+            state_gen: 1,
+            tile_pixels: vec![180u8; 64 * 64 * 4],
+        }
+    }
+}
+
+impl Host for BeltMockHost {
+    fn hello(&self) -> Hello {
+        Hello {
+            app: "mock",
+            label: "mock",
+            version: "0.1.0",
+            pages: &[],
+        }
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.state_gen
+    }
+
+    fn tree(&mut self, out: &mut Vec<String>) {
+        let active = self
+            .armed
+            .and_then(|i| self.slots[i].as_ref())
+            .map(|(_, l, _, _)| l.as_str())
+            .unwrap_or("none");
+        out.push(format!(
+            "entry\tstructures\tchoose a structure\taction\tchoose a structure: {active}\t-\t-\t-\tnone|alpha|beta|demo"
+        ));
+        out.push("entry\tstructures\tclear box\tflip\tclear box on\t-\t-\t-".to_owned());
+    }
+
+    fn files(&mut self, _dir: Option<&str>, out: &mut Vec<String>) {
+        out.push("file\tscene\tassets/structures/demo.vox".to_owned());
+    }
+
+    fn belt(&mut self, out: &mut Vec<String>) {
+        for (i, slot) in self.slots.iter().enumerate() {
+            let num = i + 1;
+            let state = if self.armed == Some(i) {
+                "armed"
+            } else {
+                "holstered"
+            };
+            match slot {
+                Some((id, label, kind, tile)) => {
+                    out.push(format!(
+                        "slot\t{num}\t{id}\t{label}\t{kind}\t{tile}\t{state}"
+                    ));
+                }
+                None => out.push(format!("slot\t{num}\tnone\t-\t-\tnone\t{state}")),
+            }
+        }
+    }
+
+    fn belt_assign(&mut self, slot: u32, item: Option<&str>) -> String {
+        let idx = (slot - 1) as usize;
+        let tok = item.unwrap_or("none");
+        self.commands.push(format!("belt\tassign\t{slot}\t{tok}"));
+        self.state_gen += 1;
+        if tok == "none" {
+            self.slots[idx] = None;
+            return format!("ok\tbelt\tassign\t{slot}\tnone");
+        }
+        let stem = std::path::Path::new(tok)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(tok)
+            .to_owned();
+        self.slots[idx] = Some((tok.to_owned(), stem, "S".to_owned(), 3));
+        format!("ok\tbelt\tassign\t{slot}\t{tok}")
+    }
+
+    fn belt_select(&mut self, slot: Option<u32>) -> String {
+        self.state_gen += 1;
+        match slot {
+            None => {
+                self.armed = None;
+                self.commands.push("belt\tselect\toff".to_owned());
+                "ok\tbelt\tselect\toff\toff".to_owned()
+            }
+            Some(s) => {
+                self.armed = Some((s - 1) as usize);
+                self.commands.push(format!("belt\tselect\t{s}"));
+                format!("ok\tbelt\tselect\t{s}\tselected")
+            }
+        }
+    }
+
+    fn belt_pick(&mut self) -> String {
+        self.commands.push("belt\tpick".to_owned());
+        self.armed = Some(0);
+        self.state_gen += 1;
+        "ok\tbelt\tpick\titem:alpha".to_owned()
+    }
+}
+
+struct BeltMockApp {
+    host: BeltMockHost,
+}
+
+impl App for BeltMockApp {
+    fn init(&mut self, _gpu: &Gpu) {}
+    fn frame(&mut self, _gpu: &Gpu, _input: &Input, _dt: f32, _s: &wgpu::TextureView) -> Flow {
+        Flow::Continue
+    }
+}
+
+impl InspectApp for BeltMockApp {
+    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
+        session.handle(line, &mut self.host, out);
+    }
+    fn glance(&self, _dt: f32) -> Option<Glance> {
+        None
+    }
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((false, 1))
+    }
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+    fn roles(&self) -> Roles {
+        Roles {
+            placement: &[("choose a structure", &["clear box"])],
+            ..Roles::default()
+        }
+    }
+    fn state_generation(&self) -> u64 {
+        self.host.state_gen
+    }
+    fn tile_rgba(&self, tile_id: u32) -> Option<&[u8]> {
+        (1..=3)
+            .contains(&tile_id)
+            .then_some(self.host.tile_pixels.as_slice())
+    }
+}
+
+/// Plan 0198 Phase 4:
+/// - Steady frames upload `0` duplicate belt icon textures after initial upload.
+/// - Dragging a `.vox` asset onto slot `4` emits `belt\tassign\t4\t...` without entering `Latched`.
+/// - Clicking slot `1` arms Amber `PLACING` with the contextual controls strip directly above the belt.
+/// - Quick `MMB` (`< 180 ms`, `< 4 px`) emits `belt\tpick`; hold-`MMB` (`>= 180 ms`) or dragged
+///   `MMB` (`>= 4 px`) pans cleanly without triggering `belt\tpick`.
+#[test]
+fn visual_belt_caches_icons_drops_onto_slot_4_arms_and_quick_mmb_picks() {
+    let surface = [1280, 720];
+    let mut editor = Editor::new(BeltMockApp {
+        host: BeltMockHost::new(),
+    });
+    editor.init_layout_for(surface);
+    editor.step_ui_cpu(raw_input(surface, 0.0, Vec::new()), surface, 1.0 / 60.0);
+    editor.step_ui_cpu(raw_input(surface, 0.02, Vec::new()), surface, 1.0 / 60.0);
+
+    // 2 ready tiles uploaded once; 10 steady frames upload 0 duplicate icon textures.
+    assert_eq!(editor.belt_icon_uploads(), 2);
+    for f in 1..=10 {
+        editor.step_ui_cpu(
+            raw_input(surface, 0.02 + f as f64 * 0.016, Vec::new()),
+            surface,
+            1.0 / 60.0,
+        );
+    }
+    assert_eq!(
+        editor.belt_icon_uploads(),
+        2,
+        "steady frames must upload 0 duplicate belt icon textures"
+    );
+    let belt_rect = editor.belt_rect().expect("persistent 9-slot belt painted");
+    let slot4 = editor.belt_slot_rect(4).expect("slot 4 rect");
+    let slot1 = editor.belt_slot_rect(1).expect("slot 1 rect");
+
+    // Drag `.vox` asset onto slot 4 -> assigns slot 4 without entering Latched placement.
+    editor.belt_state_mut().dragging = Some("assets/structures/demo.vox".to_owned());
+    editor.step_ui_cpu(
+        raw_input(
+            surface,
+            0.30,
+            vec![
+                egui::Event::PointerMoved(slot4.center()),
+                egui::Event::PointerButton {
+                    pos: slot4.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        editor.app().host.commands.last().map(String::as_str),
+        Some("belt\tassign\t4\tassets/structures/demo.vox")
+    );
+    assert_eq!(
+        editor.cursor(),
+        Cursor::Free,
+        "drop must not latch viewport"
+    );
+    assert!(
+        editor.belt_state().armed_slot().is_none(),
+        "drop must not arm placement"
+    );
+    // Refresh picks up tile 3 for slot 4 -> exactly 1 new upload (3 total).
+    editor.step_ui_cpu(raw_input(surface, 0.32, Vec::new()), surface, 1.0 / 60.0);
+    assert_eq!(editor.belt_icon_uploads(), 3);
+
+    // Click slot 1 -> arms Amber PLACING with contextual strip directly above the belt.
+    editor.step_ui_cpu(
+        raw_input(
+            surface,
+            0.34,
+            vec![
+                egui::Event::PointerMoved(slot1.center()),
+                egui::Event::PointerButton {
+                    pos: slot1.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+                egui::Event::PointerButton {
+                    pos: slot1.center(),
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        editor.app().host.commands.last().map(String::as_str),
+        Some("belt\tselect\t1")
+    );
+    editor.step_ui_cpu(raw_input(surface, 0.36, Vec::new()), surface, 1.0 / 60.0);
+    let strip = editor
+        .placement_bar_rect()
+        .expect("contextual strip shown above belt when armed");
+    assert!(
+        strip.max.y <= belt_rect.min.y + 1.0,
+        "contextual strip {strip:?} sits above belt {belt_rect:?}"
+    );
+
+    // Quick MMB (< 180 ms, < 4 px) in bare viewport triggers eyedropper (`belt\tpick`), while
+    // hold-MMB (>= 180 ms) or dragged MMB (>= 4 px) pans cleanly without picking.
+    let bare = egui::pos2(belt_rect.center().x, belt_rect.min.y - 120.0);
+    let mmb = |ed: &mut Editor<BeltMockApp>, t0: f64, t1: f64, p0: egui::Pos2, p1: egui::Pos2| {
+        ed.set_ui_time(t0);
+        ed.handle_viewport_event(ViewportEvent::CursorMoved(p0));
+        ed.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Middle,
+            state: ElementState::Pressed,
+        });
+        ed.set_ui_time(t1);
+        if p1 != p0 {
+            ed.handle_viewport_event(ViewportEvent::CursorMoved(p1));
+        }
+        ed.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Middle,
+            state: ElementState::Released,
+        });
+    };
+    let picks = |ed: &Editor<BeltMockApp>| {
+        ed.app()
+            .host
+            .commands
+            .iter()
+            .filter(|c| c.as_str() == "belt\tpick")
+            .count()
+    };
+    mmb(&mut editor, 1.00, 1.08, bare, bare);
+    assert_eq!(picks(&editor), 1, "quick MMB triggers eyedropper");
+    mmb(&mut editor, 2.00, 2.30, bare, bare);
+    mmb(&mut editor, 3.00, 3.05, bare, bare + egui::vec2(12.0, 0.0));
+    assert_eq!(picks(&editor), 1, "hold/drag MMB pan must not pick");
+}

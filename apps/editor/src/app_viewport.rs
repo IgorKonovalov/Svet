@@ -179,6 +179,39 @@ impl<A: InspectApp> Editor<A> {
         true
     }
 
+    fn handle_dropped_file(&mut self, path: std::path::PathBuf) {
+        self.chrome.hovered_file = None;
+        if is_vox_path(&path) {
+            let cmd = import_command(&path, false);
+            self.send(&[cmd]);
+        } else {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string_lossy().into_owned());
+            let msg = format!("drop ignored: {name} is not a .vox file");
+            self.chrome.status = msg.clone();
+            self.chrome.model.last_err = Some(msg);
+        }
+    }
+
+    fn finish_mmb_pan(&mut self, is_release: bool) {
+        self.chrome.view_input = ViewInput::Free;
+        self.release = true;
+        if let Some((t0, p0)) = self.mmb_down.take()
+            && is_release
+        {
+            let dt_ms = (self.ui_time - t0) * 1000.0;
+            let pos = self
+                .pointer_pos
+                .or_else(|| self.ctx.input(|i| i.pointer.latest_pos()))
+                .unwrap_or(p0);
+            if dt_ms < 180.0 && pos.distance(p0) < 4.0 {
+                self.send(&["belt\tpick".to_owned()]);
+            }
+        }
+    }
+
     /// Routes one normalized viewport event through the LMB-focus / RMB-hold / MMB-pan /
     /// `Tab`-latch / `F11`-maximised state machine (ADR-0124, Plan 0169 Phase 4b). Returns
     /// `Some(consumed)` when handled without forwarding to `egui`, or `None` when `egui` should
@@ -209,19 +242,7 @@ impl<A: InspectApp> Editor<A> {
                 return Some(true);
             }
             ViewportEvent::DroppedFile(path) => {
-                self.chrome.hovered_file = None;
-                if is_vox_path(&path) {
-                    let cmd = import_command(&path, false);
-                    self.send(&[cmd]);
-                } else {
-                    let name = path
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| path.to_string_lossy().into_owned());
-                    let msg = format!("drop ignored: {name} is not a .vox file");
-                    self.chrome.status = msg.clone();
-                    self.chrome.model.last_err = Some(msg);
-                }
+                self.handle_dropped_file(path);
                 return Some(true);
             }
             ViewportEvent::Key {
@@ -270,8 +291,14 @@ impl<A: InspectApp> Editor<A> {
                         state: ElementState::Pressed,
                     }
                 ) {
-                    self.chrome.view_input = ViewInput::Free;
-                    self.release = true;
+                    let is_release = matches!(
+                        event,
+                        ViewportEvent::MouseButton {
+                            button: MouseButton::Middle,
+                            state: ElementState::Released,
+                        }
+                    );
+                    self.finish_mmb_pan(is_release);
                     return Some(true);
                 }
                 Some(false)
@@ -322,6 +349,7 @@ impl<A: InspectApp> Editor<A> {
                         button: MouseButton::Middle,
                         state: ElementState::Pressed,
                     } if in_scene => {
+                        self.mmb_down = pos.map(|p| (self.ui_time, p));
                         self.chrome.view_input = ViewInput::MmbPan;
                         Some(false)
                     }

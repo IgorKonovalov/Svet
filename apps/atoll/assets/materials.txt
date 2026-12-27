@@ -1,0 +1,63 @@
+# The tropical atoll demo's material table, in the .rig line grammar.
+# The source looks up rows by name (`atoll::Rows`), so a consumer or testbed may append them
+# after its own base rows without coupling numeric ids.
+
+# Sun-bleached aragonite coral sand on dry motu beaches and shallow lagoon carbonate beds,
+# paired with damp intertidal swash sand along the waterline.
+material coral-sand
+  color #eadbc2
+  roughness 0.88
+material wet-sand
+  color #c7ae88
+  roughness 0.36
+
+# Weathered tropical karst reef limestone and warm sun-baked coastal granite headlands:
+# sea-stacks, Seychelles-scale coastal massifs, volcanic ridges, reef arches and subsea bedrock.
+material limestone
+  color #aea28d
+  roughness 0.84
+
+# Oligotrophic tropical sea-water with metric Beer-Lambert optics (ADR-0029): selective red
+# absorption turns 1-5 m white-sand carbonate shallows luminous turquoise while 20-40 m
+# pelagic columns and 4-corner `water_tint` grade into deep oceanic cobalt.
+material water
+  color #4ec4dc
+  flags translucent liquid
+  ior 1.333
+  absorption 0.36 0.048 0.016
+  scattering 0.022
+  wave_scale 1.0
+
+# Ringed fibrous coconut palm trunk bark, sunlit upper pinnate fronds, shaded lower fronds,
+# and coastal littoral scrub foliage.
+material palm-bark
+  color #7d6b58
+  roughness 0.88
+material frond-sun
+  color #5f8736
+  roughness 0.68
+material frond-shade
+  color #385c28
+  roughness 0.74
+material scrub
+  color #496e32
+  roughness 0.78
+
+# Five muted-natural Indo-Pacific coral and sponge carbonate rows (`atoll::CORAL_ROWS`):
+# warm mustard-ochre staghorn, terracotta-rose table acropora, slate-lavender encrusting
+# montipora, olive-chartreuse brain coral and burnt-amber barrel sponge.
+material coral-ochre
+  color #c48d52
+  roughness 0.78
+material coral-rose
+  color #b56c63
+  roughness 0.76
+material coral-lavender
+  color #867499
+  roughness 0.78
+material coral-olive
+  color #7d8c54
+  roughness 0.80
+material sponge-amber
+  color #b86b3d
+  roughness 0.82

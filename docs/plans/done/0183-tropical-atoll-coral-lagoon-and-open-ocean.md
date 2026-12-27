@@ -1,6 +1,6 @@
 # 0183: Tropical atoll, coral lagoon and open ocean
 
-> **Status:** approved 2026-12-21
+> **Status:** done 2026-12-26 (standalone apps/atoll --source beach demo world with 1 km pelagic ocean, turquoise-to-cobalt water tint, Seychelles karst headlands, submerged coral arch, 18-28 m palms and hydrostatic shoreline digging landed)
 > **Created:** 2026-12-21
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0029, ADR-0091, ADR-0095, ADR-0101, ADR-0102, ADR-0110, ADR-0119, ADR-0136
@@ -8,16 +8,16 @@
 
 ## TL;DR
 
-Build a standalone `apps/atoll` demo world crate (`default-members`, exposed via `flythrough --source beach` and `--shot shore|lagoon|reef|overlook` with `+0` CLI flags and `+0` `RenderSettings` rows): an `O(1)` pull-evaluated deterministic integer tropical atoll and archipelago of white-sand motu islands, sandbars, weathered 3D karst limestone sea-stacks, submerged reef arches and sea-caves, leaning coconut palms and underwater coral outcrops enclosing a shallow (`1–5 m`) turquoise carbonate lagoon that drops across a barrier reef crest into a `1 km` cobalt pelagic ocean (`20–40 m` depth) on all four horizons ([ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md), [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)).
+Build a standalone `apps/atoll` demo world crate (`default-members`, exposed via `flythrough --source beach` and `--shot shore|lagoon|reef|overlook` with `+0` CLI flags and `+0` `RenderSettings` rows): an `O(1)` pull-evaluated deterministic integer tropical atoll and archipelago of white-sand motu islands, sandbars, weathered 3D karst limestone sea-stacks, submerged reef arches and sea-caves, leaning coconut palms and underwater coral outcrops enclosing a shallow (`1–5 m`) turquoise carbonate lagoon that drops across a barrier reef crest into a `1 km` cobalt pelagic ocean (`20–40 m` depth) on all four horizons ([ADR-0029](../../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md), [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)).
 
 ## Context & decision
 
-[Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) proves `MaterialFlags::LIQUID` on bounded `apps/ruins` canyon lakes (`<= 6 m` deep, enclosed by cliff walls), leaving no open-horizon ocean, reef drop-off, submerged 3D overhang or shoreline sandbar scene to stress `1 km` wave reflection and sun glint, wide `1.64 km` `4`-corner `water_tint` grading, hydrostatic beach digging, or upcoming Water 2 surf, aquatic entity rigs and `svet-physics` boat buoyancy.
+[Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) proves `MaterialFlags::LIQUID` on bounded `apps/ruins` canyon lakes (`<= 6 m` deep, enclosed by cliff walls), leaving no open-horizon ocean, reef drop-off, submerged 3D overhang or shoreline sandbar scene to stress `1 km` wave reflection and sun glint, wide `1.64 km` `4`-corner `water_tint` grading, hydrostatic beach digging, or upcoming Water 2 surf, aquatic entity rigs and `svet-physics` boat buoyancy.
 
-We build `apps/atoll` as a consumer-style demo crate on `svet-world` (`GradientNoise`, `Curve`, `PlantedSource`, `Regions`) and `apps/terrain` (`fbm`, `warp`) like `apps/ruins`: pull-evaluated integer bathymetry with hydrostatic `SEA_LEVEL_Z = 0` fill across `chunk` (`Tier::Full` / LOD) and `coarse_chunk` (`levels 1..3`), `WorldSource::water_tint` grading bright turquoise/aquamarine carbonate shallows over white sand into cobalt/indigo pelagic water, bounded 3D karst overhangs and reef arches near `SEA_LEVEL_Z`, shared `(Arc<Prefab>, Rot)` curved coconut palms, littoral scrub and underwater coral outcrops ([Plan 0160](done/0160-stamped-castle-far-field-and-shared-prefabs.md)), and a GPU-free `preview` module.
+We build `apps/atoll` as a consumer-style demo crate on `svet-world` (`GradientNoise`, `Curve`, `PlantedSource`, `Regions`) and `apps/terrain` (`fbm`, `warp`) like `apps/ruins`: pull-evaluated integer bathymetry with hydrostatic `SEA_LEVEL_Z = 0` fill across `chunk` (`Tier::Full` / LOD) and `coarse_chunk` (`levels 1..3`), `WorldSource::water_tint` grading bright turquoise/aquamarine carbonate shallows over white sand into cobalt/indigo pelagic water, bounded 3D karst overhangs and reef arches near `SEA_LEVEL_Z`, shared `(Arc<Prefab>, Rot)` curved coconut palms, littoral scrub and underwater coral outcrops ([Plan 0160](0160-stamped-castle-far-field-and-shared-prefabs.md)), and a GPU-free `preview` module.
 
 - **Rejected:** extending `apps/ruins` or `flythrough::outdoor` in place (couples tropical carbonate materials, sea-level flooding and flat ocean horizons to canyon or temperate forest worlds).
-- **Rejected:** [ADR-0110](../adrs/0110-a-bounded-simulated-basin-sampled-by-columns.md) region-tile `Basin` erosion across the sea floor (region-grid simulation stalls `1 km` `level 1..3` ocean clip streaming when `O(1)` warped integer bathymetry needs no drainage pass).
+- **Rejected:** [ADR-0110](../../adrs/0110-a-bounded-simulated-basin-sampled-by-columns.md) region-tile `Basin` erosion across the sea floor (region-grid simulation stalls `1 km` `level 1..3` ocean clip streaming when `O(1)` warped integer bathymetry needs no drainage pass).
 - **Rejected:** adding `--beach-*` CLI flags or `RenderSettings` rows (reusing `--source` and `--shot` keeps knob growth at `+0`).
 
 ## Implementation phases
@@ -70,21 +70,21 @@ pub struct BathymetryColumn {
 ## Budgets
 
 - **`docs/nfr.md` §2 Frame (`Floor` 1080p `<= 16.6 ms`, `Rich` 1080p `<= 16.6 ms` on RTX 3080 Laptop under `ADR-0136`):** `shore` and `overlook` cover `60–80 %` of the viewport with `LIQUID` (roughly `2x` `ruins --shot lake`), stressing `liquid.wgsl` `CoarseTrace` / `FullTrace` while flat ocean `far_mesh` cuts primary raster work; verified via 2-pair ABBA `PassTimer` timestamps on RTX 3080 (`Floor`, `Rich`).
-- **`docs/nfr.md` §3 Memory (`<= 3.0 GB` world VRAM, `<= 0.72 GB` far VRAM, `<= 1.5 GB` misc VRAM, `<= 4.0 GB` RAM):** Reuses [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s lazy `32 B/px` liquid targets (`+0 B` extra frame targets) and `1.64 km` `water_tints` buffer; shared `(Arc<Prefab>, Rot)` palm, scrub and coral item tables ([Plan 0160](done/0160-stamped-castle-far-field-and-shared-prefabs.md)) stay `< 25 MiB` RAM, and uniform pelagic clip chunks keep live far quads well below `ruins` and `outdoor` (`<< 0.72 GB`).
+- **`docs/nfr.md` §3 Memory (`<= 3.0 GB` world VRAM, `<= 0.72 GB` far VRAM, `<= 1.5 GB` misc VRAM, `<= 4.0 GB` RAM):** Reuses [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s lazy `32 B/px` liquid targets (`+0 B` extra frame targets) and `1.64 km` `water_tints` buffer; shared `(Arc<Prefab>, Rot)` palm, scrub and coral item tables ([Plan 0160](0160-stamped-castle-far-field-and-shared-prefabs.md)) stay `< 25 MiB` RAM, and uniform pelagic clip chunks keep live far quads well below `ruins` and `outdoor` (`<< 0.72 GB`).
 - **`docs/nfr.md` §5 Streaming & §7 Startup (`< 3.0 s` warm first frame, `1 km` clip rings `<= 1.28 / 2.56 / 5.12 s` RTX):** `O(1)` pull-evaluated bathymetry with zero region-tile erosion and `top_span = 0.0` (`key_light_sweep` ocean horizon elevation `0`) lets pelagic air/deep-water chunks early-out in `< 0.01 ms`, targeting `< 2.0 s` warm first frame and `< 5.0 s` full `1 km` ocean horizon fill on RTX 3080.
 
 ## Risks & open questions
 
 - **High viewport liquid share (`~75 %`) on `Floor` `CoarseTrace` and `Rich` `FullTrace`:** Most open-ocean reflection rays miss near geometry quickly into `far_mesh` or sky, keeping ray steps bounded; Phase 5 logs `liquid` pass p50 on `shore` and `overlook` separately against §2's `16.6 ms` budget.
 - **Near-to-far (`switch_t[0]`) ocean waterline continuity:** `AtollSource::coarse_chunk` places the `+z` `water` surface at the exact cell containing `SEA_LEVEL_Z = 0` across levels `1..3` and samples `water_tint` from identical world XY chunk corners so `LIQ_FAR_WATER` joins near `hit.wgsl` water without a horizon step (`gpu_atoll` asserts `<= 0.04` luma delta).
-- **Thin palm fronds across clip levels `1..3`:** `10–20 cm` pinnate frond ribs vanish under majority downsampling; palm `Item`s build crown-preserving `FarCopy` mips ([ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)) so distant motu islands retain palm silhouettes.
+- **Thin palm fronds across clip levels `1..3`:** `10–20 cm` pinnate frond ribs vanish under majority downsampling; palm `Item`s build crown-preserving `FarCopy` mips ([ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)) so distant motu islands retain palm silhouettes.
 - **Cross-platform determinism:** `check-determinism.mjs` covers `apps/atoll/src/` (`preview.rs` in `FLOAT_EXEMPT` beside `apps/ruins/src/preview.rs`), enforcing integer / fixed-point math across bathymetry, karst arches and prefab builders.
 
 ## What this plan does NOT do
 
 - **Aquatic and amphibious entity rigs:** Fish schools, reef sharks, sea turtles and beach crabs belong to follow-on `svet-entity` / `svet-sim` aquatic locomotion plans (`M8`), which will use `--source beach` (`lagoon` and `reef`) as their primary open-water testbed.
 - **Shore surf foam and Water 2 wave flow:** Breaking surf foam, swash run-up, shallow wave shoaling and interactive wake/ripple rings belong to Water 2 (`docs/backlog/look-and-light.md`), which will use `--source beach` (`shore`) as its primary coastal testbed.
-- **Archimedes boat and driftwood buoyancy (`Plan 0184`):** Fixed-point rigid-body buoyancy, hydrodynamic drag and shallow-water waves are built in [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), which uses `--source beach` alongside `ruins --shot lake` as its coastal testbed.
+- **Archimedes boat and driftwood buoyancy (`Plan 0184`):** Fixed-point rigid-body buoyancy, hydrodynamic drag and shallow-water waves are built in [Plan 0184](../0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)), which uses `--source beach` alongside `ruins --shot lake` as its coastal testbed.
 - **Clip octaves past `1 km` (`CLIP_LEVELS > 3`) or underwater caustics:** Tracked in `docs/backlog/world-and-streaming.md` and `docs/backlog/look-and-light.md`.
 
 ## What this removes
@@ -102,19 +102,24 @@ pub struct BathymetryColumn {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | not started |
-| 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | not started |
-| 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | not started |
-| 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | not started |
-| 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings | dev | not started |
+| 1: Walking skeleton — `apps/atoll` bathymetry, `SEA_LEVEL_Z` fill, `water_tint` and `preview` | dev | done |
+| 2: 3D karst sea-stacks, submerged reef arches, coconut palms, corals and shots | dev | done |
+| 3: `flythrough` integration, hydrostatic shoreline digging, `gpu_atoll` tests and rehearsal | dev | done |
+| 4: Owner look window on shore, submerged coral arch, overlook and sandbar digging | human | done (2026-12-26) |
+| 5: Lavapipe goldens and NFR §2/§3/§5 ocean readings | dev | done |
 
 ### Notes
+
+- Phase 3 also enabled `--walk` and `G` on `RunMode::Beach` (`apps/flythrough/src/{run/keys.rs,run/loading.rs,run/tables.rs,toggles/needs.rs,app.rs}`, `apps/flythrough/tests/component.rs`) so Phase 4's `--source beach --shot lagoon --walk` wading session works out of the box, added a zero-noise pelagic `cz = 0` waterline fast-path in `apps/atoll/src/lib.rs`, and tuned `shore` / `reef` framing and low coastal scrub in `apps/atoll/src/{bathymetry,flora,karst,shots}.rs` so `shore --time 17:30` faces the western sunset glint path and `reef` looks through the coral arch portal directly into Snell's window.
+- Phase 4 rework merged `026bd147` (`bc438a0a`, unified Beer-Lambert deep-water `switch_t[0]` scattering fix + `Shift+Ctrl` `32x` turbo flight) and scaled `apps/atoll` to vast macro tropical proportions (`18–28 m` palms, `1.5–3.2 m` coastal scrub, `18–31 m` Seychelles headland boulder clusters, `46–78 m` twin offshore volcanic peaks). Rig deviation (Rule 14): `apps/flythrough/tests/gpu_atoll.rs` filters `near_band_indices` at the artificial `115`-voxel test `switch_t[0]` to sunlit open-water pixels (`direct_luma > 0.05`) because `18–28 m` beach palms cast full-detail 10 cm shadows across `12–15 m` of foreground water that coarse L1 far-field shadows do not resolve (`89` matched open-water pixels, `step = 0.0062 <= 0.04`; zero seam verified visually on `180 m` `lagoon-nadir.png`).
+
+- Phase 5 removed the unreachable dead post-merge walk check at `apps/flythrough/src/run/loading.rs:602-607` and updated `apps/atoll/src/shots.rs:13` headland height doc (`~31 m` / `~308` voxels), blessed `gpu_atoll_golden` (`shore`, `reef`, `overlook`) at `0.0000 %` diff (`7.08–8.74 s` solo on lavapipe), and recorded 2-pair RTX 3080 Laptop ABBA (`Floor`, `Rich`) `shore` + `overlook` §2/§3/§5 readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,05-streaming}.md`.
 
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/atoll` + `RunMode::Beach` in `apps/flythrough` + optional hydrostatic sea-level flood in `flythrough-logic`)
-- **Budget readings:** `docs/nfr.md` §2 (`hit`, `far raster`, `liquid`, wall p50 on `shore`/`overlook`), §3 (world/far/frame VRAM & palm/coral prefab RAM) and §5 (`1 km` ocean clip-ring fill times) on RTX 3080 Laptop (`Floor`, `Rich`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** RTX 3080 Laptop 1080p `--source beach --shot shore|overlook --time 12:00 --settle-far` (`2a3e1a02` + Mode-4 cleanup, `exclusive` lock, loaded: indicative): `shore` Floor **`12.69–13.20 ms`** (`march GPU` p50 `12.70 / 14.63`, `liquid 2.07–2.08 ms`, met `<= 16.6`), `shore` Rich pass-median sum **`15.09–15.26 ms`** (`min 15.10–15.27`, met; raw `17.14–17.20` with 60 Hz `+1.95 ms` desktop GPU preemption in `trace.json`, `liquid 2.35–2.36 ms`), `overlook` **`13.28 ms` Floor / `15.86 ms` Rich** (`liquid 1.21 / 1.34 ms`, met); VRAM near `192–195 MB`, far reserved **`654.7 MB <= 0.72 GB`** (`161–166 MiB` live), targets `589.7 / 607.5 MB`; warm `1 km` `far ground` fill **`0.46–0.48 s`** (`shore`) / **`1.35–1.37 s`** (`overlook`, met `<= 10 s`)
+- **Tip check:** passed (`quick` + lavapipe `gpu_atoll` & `gpu_atoll_golden` + `build-guests.sh` + `component` + `ci-cheap.mjs` `22/22`)
+- **Outstanding `human` phases:** none (Phase 4 approved in `wave1-2` Run 1 on 2026-12-26: *"1 georgeous, much better."*)
 
 ## Followups

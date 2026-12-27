@@ -12,6 +12,7 @@
 
 pub mod app;
 pub mod assets;
+pub(crate) mod atoll;
 mod audio;
 mod autopilot;
 pub mod beacons;

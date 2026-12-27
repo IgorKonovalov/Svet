@@ -107,7 +107,7 @@ Informs [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-an
 ## 3. Seeded organ-isolated trees, branch collars and coral crowns
 
 Informs [Plan 0188](../plans/done/0188-whorled-conifer-grammar-and-trunk-collars.md) and
-[Plan 0183](../plans/0183-tropical-atoll-coral-lagoon-and-open-ocean.md).
+[Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md).
 
 ### Salted per-organ RNG isolation (`SamG-Coder/hearth-and-levy`, `4f5f70ded263`, MIT)
 

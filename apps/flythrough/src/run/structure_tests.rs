@@ -136,10 +136,10 @@ pub(super) fn structure(run: &Run, name: &str) -> usize {
         .unwrap_or_else(|| panic!("{name} in the structures"))
 }
 
-/// Into placement mode at slot `s` (0-based): the wheel, then the slot's digit.
+/// Into placement mode at slot `s` (0-based): directly equips slot `s` with its digit key.
 pub(super) fn enter_slot(run: &mut Run, s: usize) {
-    if !run.modes.walkers.belt.on {
-        frame_keys(run, &wheel_down());
+    if run.modes.walkers.belt.on && run.modes.walkers.belt.selected == s {
+        return;
     }
     frame_keys(run, &pressed(crate::toggles::BELT_KEYS[s]));
 }

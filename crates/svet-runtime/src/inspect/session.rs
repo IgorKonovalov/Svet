@@ -28,11 +28,13 @@ pub const VERBS: &[&str] = &[
     "contour",
     "focus",
     "dump-profile",
+    "belt",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
 pub const REPLIES: &[&str] = &[
-    "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "contour", "end",
+    "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "contour", "slot",
+    "end",
 ];
 
 /// Default sample grid size and voxel spacing for `contour [SIZE] [STEP]`.
@@ -346,6 +348,26 @@ pub trait Host {
     fn dump_profile(&mut self, _root: Option<&str>) -> String {
         err(1, "dump-profile not supported")
     }
+
+    /// Pushes `slot\t<1..9>\t<item_id|none>\t<label>\t<kind>\t<tile_id|none>\t<armed|holstered>`
+    /// rows for `belt` (`Session` appends `end`; Plan 0198 Phase 4).
+    fn belt(&mut self, _out: &mut Vec<String>) {}
+
+    /// Handles `belt\tassign\t<1..9>\t<item|none>`: assigns or clears belt slot `slot` (1-based)
+    /// without entering world placement.
+    fn belt_assign(&mut self, _slot: u32, _item: Option<&str>) -> String {
+        err(1, "belt not supported")
+    }
+
+    /// Handles `belt\tselect\t<1..9|off>`: arms 1-based slot `Some(n)` or holsters (`None`).
+    fn belt_select(&mut self, _slot: Option<u32>) -> String {
+        err(1, "belt not supported")
+    }
+
+    /// Handles `belt\tpick`: triggers world eyedropper pick onto the belt.
+    fn belt_pick(&mut self) -> String {
+        err(1, "belt not supported")
+    }
 }
 
 /// One client's protocol state: watched streams, last seen notice, and reused page buffers.
@@ -394,6 +416,7 @@ impl Session {
             "contour" => self.contour(arg(1), arg(2), host, out),
             "focus" => out.push(host.focus(arg(1))),
             "dump-profile" => out.push(host.dump_profile(arg(1))),
+            "belt" => self.belt(arg(1), arg(2), arg(3), host, out),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,
@@ -500,6 +523,39 @@ impl Session {
         }
     }
 
+    fn belt(
+        &mut self,
+        sub: Option<&str>,
+        a: Option<&str>,
+        b: Option<&str>,
+        host: &mut dyn Host,
+        out: &mut Vec<String>,
+    ) {
+        match sub {
+            None => {
+                host.belt(out);
+                out.push("end".to_owned());
+            }
+            Some("assign") => match a.and_then(|s| s.parse::<u32>().ok()) {
+                Some(slot) if (1..=9).contains(&slot) => out.push(host.belt_assign(slot, b)),
+                _ => out.push(err(3, "belt assign needs slot 1..9")),
+            },
+            Some("select") => match a {
+                Some("off" | "none") => out.push(host.belt_select(None)),
+                Some(s) => match s.parse::<u32>() {
+                    Ok(slot) if (1..=9).contains(&slot) => out.push(host.belt_select(Some(slot))),
+                    _ => out.push(err(3, "belt select needs slot 1..9 or off")),
+                },
+                None => out.push(err(3, "belt select needs slot 1..9 or off")),
+            },
+            Some("pick") => out.push(host.belt_pick()),
+            Some(other) => out.push(err(
+                2,
+                format!("no belt action \"{other}\"; use assign, select, pick"),
+            )),
+        }
+    }
+
     fn watch(&mut self, on: bool, stream: Option<&str>) -> String {
         let verb = if on { "watch" } else { "unwatch" };
         match stream {
@@ -550,9 +606,12 @@ fn hello(h: Hello, version: Option<&str>) -> String {
 fn color_name(c: HudColor) -> &'static str {
     match c {
         HudColor::White => "white",
-        HudColor::Yellow => "yellow",
+        HudColor::Amber => "yellow",
         HudColor::Red => "red",
         HudColor::Gray => "gray",
+        HudColor::Cyan => "cyan",
+        HudColor::Green => "green",
+        HudColor::Slate => "slate",
     }
 }
 
@@ -671,6 +730,16 @@ mod tests {
         );
 
         assert_eq!(ask("watch\tglance"), ["ok\twatch\tglance"]);
+        assert_eq!(ask("belt"), ["end"]);
+        assert_eq!(
+            ask("belt\tassign\t0\tx"),
+            ["err\t3\tbelt assign needs slot 1..9"]
+        );
+        assert_eq!(
+            ask("belt\tselect\t99"),
+            ["err\t3\tbelt select needs slot 1..9 or off"]
+        );
+        assert_eq!(ask("belt\tpick"), ["err\t1\tbelt not supported"]);
         let mut stream = Vec::new();
         let g = Glance {
             frame_ms: 10.0,
