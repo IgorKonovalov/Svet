@@ -684,7 +684,7 @@ fn build_giant_mushroom(
         paint_giant_spots(&mut sparse, gill_geom, variant, pick(5, 0, 255), rows);
     }
 
-    finish_giant_mushroom(sparse, lo, box_sz, s, with_far)
+    finish_giant_mushroom(sparse, lo, box_sz, s, with_far, rows.stalk)
 }
 
 /// Single `sparse.prefab` pass on analytic bounds (avoids double-packing 10M+ voxels).
@@ -694,6 +694,7 @@ fn finish_giant_mushroom(
     box_sz: [u32; 3],
     spec_hash: u64,
     with_far: bool,
+    stalk: MaterialId,
 ) -> GrownFungus {
     let prefab = sparse.prefab(lo, box_sz);
     let anchor = [
@@ -701,7 +702,9 @@ fn finish_giant_mushroom(
         (-lo[1]).clamp(0, box_sz[1] as i32 - 1),
         0,
     ];
-    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1).with_footing(8);
+    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1)
+        .with_footing(8)
+        .with_fill_materials(vec![stalk]);
     if with_far {
         item = item.with_far(MipRule::Half);
     }

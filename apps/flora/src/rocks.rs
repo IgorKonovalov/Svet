@@ -116,7 +116,10 @@ fn grow_rock_opts(
     }
     let sz = prefab.size();
     let anchor = [(sz[0] / 2) as i32, (sz[1] / 2) as i32, 0];
-    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1).resting();
+    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1)
+        .resting()
+        .with_footing(3)
+        .with_fill_materials(vec![rows.primary, rows.band]);
     if with_far {
         item = item.with_far(MipRule::Half);
     }

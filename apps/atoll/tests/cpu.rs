@@ -477,19 +477,61 @@ fn assert_palm_item(item_idx: usize, item: &svet_world::plant::Item, rows: &Rows
         dry_voxels >= 40 && dry_max_z < green_max_z,
         "palm {item_idx} needs dry brown hanging skirt fronds beneath green crown (dry={dry_voxels}, dry_max_z={dry_max_z}, green_max_z={green_max_z})"
     );
-    let l3 = item
-        .far_copy(3, svet_world::Rot::IDENTITY)
-        .expect("palm level-3 FarCopy");
-    let mut l3_crown = 0usize;
-    l3.cells.for_each_written(|_, m| {
-        if m == rows.frond_sun || m == rows.frond_shade || m == rows.dry_frond {
-            l3_crown += 1;
+    for level in 1u8..=3 {
+        let fc = item
+            .far_copy(level, svet_world::Rot::IDENTITY)
+            .unwrap_or_else(|| panic!("palm {item_idx} missing L{level} FarCopy"));
+        let mut all = std::collections::BTreeSet::new();
+        let mut trunk_zs = std::collections::BTreeSet::new();
+        let mut crown = 0usize;
+        fc.cells.for_each_written(|l, m| {
+            let p = l.map(|v| v as i32);
+            all.insert(p);
+            if m == rows.palm_bark {
+                trunk_zs.insert(p[2]);
+            }
+            if m == rows.frond_sun || m == rows.frond_shade {
+                crown += 1;
+            }
+        });
+        let z_min = *trunk_zs.iter().next().expect("palm trunk base");
+        let z_max = *trunk_zs.iter().next_back().expect("palm trunk top");
+        for z in z_min..=z_max {
+            assert!(
+                trunk_zs.contains(&z),
+                "palm {item_idx} L{level} trunk broken at cz={z} ({z_min}..={z_max})"
+            );
         }
-    });
-    assert!(
-        l3_crown >= 1,
-        "palm {item_idx} must retain >= 1 solid L3 FarCopy crown cell"
-    );
+        let start = *all.iter().next().unwrap();
+        let mut seen = std::collections::BTreeSet::from([start]);
+        let mut q = std::collections::VecDeque::from([start]);
+        while let Some(c) = q.pop_front() {
+            for d in [
+                [1, 0, 0],
+                [-1, 0, 0],
+                [0, 1, 0],
+                [0, -1, 0],
+                [0, 0, 1],
+                [0, 0, -1],
+            ] {
+                let nb = [c[0] + d[0], c[1] + d[1], c[2] + d[2]];
+                if all.contains(&nb) && seen.insert(nb) {
+                    q.push_back(nb);
+                }
+            }
+        }
+        assert_eq!(
+            seen.len(),
+            all.len(),
+            "palm {item_idx} L{level} has {} floating confetti cells",
+            all.len() - seen.len()
+        );
+        if level == 2 {
+            assert!(crown >= 24, "palm {item_idx} L2 crown cells {crown} < 24");
+        } else if level == 3 {
+            assert!(crown >= 6, "palm {item_idx} L3 crown cells {crown} < 6");
+        }
+    }
 }
 
 fn assert_table_coral_item(item_idx: usize, item: &svet_world::plant::Item, rows: &Rows) {

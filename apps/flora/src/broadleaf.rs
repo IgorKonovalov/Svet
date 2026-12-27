@@ -273,8 +273,9 @@ fn grow_broadleaf_inner(
 
     let skeleton_hash = skel.hash();
     let g = rasterize_with(&skel, tr.bark, &tips, tr.detail);
-    let mut item =
-        Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight).with_footing(recipe.footing);
+    let mut item = Item::new(Arc::new(g.prefab.clone()), g.root, recipe.weight)
+        .with_footing(recipe.footing)
+        .with_fill_materials(crate::wood_fill_materials(tr.bark, &tr.detail));
     if with_far {
         item = item.with_far(CANOPY_RULE);
     }

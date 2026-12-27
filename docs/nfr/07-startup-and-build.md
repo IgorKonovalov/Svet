@@ -824,3 +824,20 @@ GPU 8 GB, exclusive perf lock, commit `71212e75`;
   (`2,176 ms` combined under `13.50` load / `3.27 GHz` thermal throttle vs `4.68 GHz` peak; `~1.52 s` full-clock equivalent),
   `placed at [-280, 680, 538] in 0 ms`, `streaming the far ground` **`476.7 ms`**, pre-roll done at **`4,211 ms`**,
   `--settle-far` `first frame after 31,272 ms`, GPU frame `6.846 ms` (`far raster 0.990 ms`).
+
+## Shared `apps/flora` multi-habit table builds and `Tab::Specimens` regrow ([Plan 0199](../plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md), 2026-12-27)
+
+Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, `--release`,
+`live/p5-ram-build.log`, `perf-lock.sh exclusive`; [`docs/plans/logs/0199.md`](../plans/logs/0199.md)):
+
+- **`build_classes(1, 4, true)` (`planted::reading::grown_library_build_and_ram`, 82 items, 4 threads):**
+  `1,071.18 / 1,060.31 / 1,062.04 ms`, median **`1,062.04 ms` (`1.06 s`, met** `<= 1.2 s` target /
+  `<= 1.5 s` cap; faster than Plan 0194's `1,227.26 ms` and Plan 0188's `1,291.66 ms` after
+  replacing 1,500-point broadleaf colonisation with direct fixed-point `grow::scaffold`).
+- **All 4 worlds (`planted::reading::phase3_all_worlds_build_and_ram`):** `outdoor = 1,062.04 ms`
+  median (`1,590.1 ms` cold single shot), `mountains = 341.1 ms`, `ruins = 135.4 ms` (`<= 150 ms`),
+  `atoll = 150.5 ms` (down from `547.1 ms` in Phase 3 after replacing palm mip resampling with
+  direct analytical `L1..L3` `FarCopy` prefabs).
+- **Single-specimen `Tab::Specimens` live regrow + `WorldWriter` restamp (Phase 2, `--release`):**
+  `oak` load **`12.39 ms`**, `height=96` scrub **`15.50 ms`**, `reset` **`17.48 ms`** (`<= 30 ms`
+  budget **met**).

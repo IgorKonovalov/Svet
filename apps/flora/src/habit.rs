@@ -460,7 +460,13 @@ pub fn build_uprooted_item(
     let g = rasterize_with(&uprooted, bark, tips, detail);
     let low = lowest_z(&g.prefab);
     let anchor = [g.root[0], g.root[1], low - 1];
-    let mut item = Item::new(Arc::new(g.prefab.clone()), anchor, weight).resting();
+    // Restrict resting downward support strictly to basal wood/root-plate contact columns near
+    // the ground (`z < anchor[2] + 4`), never overhanging branches or foliage crowns.
+    let fill_mats = crate::wood_fill_materials(bark, &detail);
+    let mut item = Item::new(Arc::new(g.prefab.clone()), anchor, weight)
+        .resting()
+        .with_footing(4)
+        .with_fill_materials(fill_mats);
     if with_far {
         item = item.with_far(CANOPY_RULE);
     }

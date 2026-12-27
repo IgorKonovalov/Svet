@@ -159,11 +159,88 @@ fn specimens_tab_drives_list_load_scrub_habit_and_reset_over_protocol() {
     assert_eq!(model.specimens.stat("prefab_id"), Some(base_id.as_str()));
     assert_eq!(model.specimens.knob("habit"), Some("natural"));
 
-    // 6. Drawing the populated `Specimens` dock tab completes cleanly with sliders & stats.
+    // 6. Switching studio layout emits `specimen\tlayout\t...` and updates `model.specimens.view`.
+    let lc_cmd = SpecimensState::view_command("lifecycle");
+    assert_eq!(lc_cmd, "specimen\tlayout\tlifecycle");
+    model.send(&lc_cmd, &mut link);
+    assert_eq!(model.specimens.view, "lifecycle");
+    let gal_cmd = SpecimensState::view_command("gallery");
+    model.send(&gal_cmd, &mut link);
+    assert_eq!(model.specimens.view, "gallery");
+    model.send(&SpecimensState::view_command("single"), &mut link);
+    assert_eq!(model.specimens.view, "single");
+
+    // 7. Drawing the populated `Specimens` dock tab completes cleanly with dropdown, stages,
+    //    sliders & stats.
     let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
         egui::Panel::bottom("dock").show(ui, |ui| {
             let _ = model.draw_dock(ui);
         });
     });
     out.textures_delta.clear();
+}
+
+/// Plan 0199 Phase 5: `svet-editor` auto-focuses `Tab::Specimens` and hides the creative belt by
+/// default on `--source specimens`, shows the belt by default on standard worlds, and live-toggles
+/// `belt_visible` / `belt_rect()` cleanly.
+#[cfg(feature = "flythrough")]
+#[test]
+fn specimens_launch_auto_opens_tab_hides_belt_and_toggles_live() {
+    use svet_editor::app::{Editor, Layout};
+
+    let spec_args =
+        flythrough::cli::parse_args_from(["--source", "specimens"].map(String::from).to_vec())
+            .expect("parses specimens");
+    let spec_fly =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), spec_args).expect("spec fly");
+    let spec_ed = Editor::with_layout(spec_fly, Layout::default());
+    assert_eq!(
+        spec_ed.model().bottom.tab,
+        Tab::Specimens,
+        "svet-editor --source specimens must auto-focus Tab::Specimens"
+    );
+    assert!(
+        !spec_ed.belt_visible(),
+        "svet-editor --source specimens must hide creative belt by default"
+    );
+
+    // On a standard bounded world, the belt defaults visible and toggles live.
+    let std_args = flythrough::cli::parse_args_from(["--level"].map(String::from).to_vec())
+        .expect("parses level");
+    let mut app =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), std_args).expect("std fly");
+    app.start_cpu_run().expect("starts cpu run");
+    let mut ed = Editor::with_layout(app, Layout::default());
+    assert_eq!(ed.model().bottom.tab, Tab::Project);
+    assert!(ed.belt_visible());
+
+    let raw = || egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1280.0, 720.0),
+        )),
+        ..Default::default()
+    };
+    ed.step_ui_cpu(raw(), [1280, 720], 0.016);
+    ed.step_ui_cpu(raw(), [1280, 720], 0.016);
+    assert!(
+        ed.belt_rect().is_some(),
+        "creative belt must render on standard world by default"
+    );
+
+    ed.set_belt_visible(false);
+    assert!(!ed.belt_visible());
+    ed.step_ui_cpu(raw(), [1280, 720], 0.016);
+    assert!(
+        ed.belt_rect().is_none(),
+        "hiding creative belt must suppress belt_rect live"
+    );
+
+    ed.set_belt_visible(true);
+    assert!(ed.belt_visible());
+    ed.step_ui_cpu(raw(), [1280, 720], 0.016);
+    assert!(
+        ed.belt_rect().is_some(),
+        "showing creative belt must restore belt_rect live"
+    );
 }

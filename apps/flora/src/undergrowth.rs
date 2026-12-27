@@ -256,6 +256,7 @@ fn build_woody_bush(
         with_far,
         true,
         Some(rows.bush_leaves),
+        Some(vec![rows.bark]),
     )
 }
 
@@ -332,7 +333,16 @@ fn build_woodland_fern(
         paint_frond(&spec, [0, 0, 0], &mut sparse);
     }
 
-    finish_undergrowth(sparse, lo, box_sz, s, with_far, true, None)
+    finish_undergrowth(
+        sparse,
+        lo,
+        box_sz,
+        s,
+        with_far,
+        true,
+        None,
+        Some(vec![rows.fern_stem]),
+    )
 }
 
 /// Parabolic `q = sqrt(i / N)` sedge/tussock mound sending up taller central seed plumes.
@@ -432,7 +442,16 @@ fn build_sedge_tussock(
         }
     }
 
-    finish_undergrowth(sparse, lo, box_sz, s, with_far, true, None)
+    finish_undergrowth(
+        sparse,
+        lo,
+        box_sz,
+        s,
+        with_far,
+        true,
+        None,
+        Some(vec![rows.tussock_blade]),
+    )
 }
 
 /// Low wind-clipped hemispherical alpine / coastal cushion built from `3..=5` overlapping
@@ -519,9 +538,22 @@ fn build_alpine_cushion(
         sparse.set(v, rows.cushion_bloom);
     }
 
-    finish_undergrowth(sparse, lo, box_sz, s, with_far, false, None)
+    finish_undergrowth(
+        sparse,
+        lo,
+        box_sz,
+        s,
+        with_far,
+        false,
+        None,
+        Some(vec![rows.cushion_foliage]),
+    )
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "undergrowth finaliser binds bounds, hash, far/footing flags, leaf remaps and basal fill filter"
+)]
 fn finish_undergrowth(
     sparse: SparseBricks,
     lo: [i32; 3],
@@ -530,6 +562,7 @@ fn finish_undergrowth(
     with_far: bool,
     footing_mode: bool,
     leaf_palette: Option<[MaterialId; 3]>,
+    fill_materials: Option<Vec<MaterialId>>,
 ) -> GrownUndergrowth {
     let raw = sparse.prefab(lo, box_sz);
     let mut b_lo = [i32::MAX; 3];
@@ -571,8 +604,11 @@ fn finish_undergrowth(
     item = if footing_mode {
         item.with_footing(2)
     } else {
-        item.resting()
+        item.resting().with_footing(2)
     };
+    if let Some(mats) = fill_materials {
+        item = item.with_fill_materials(mats);
+    }
     if let Some(leaves) = leaf_palette {
         item = item.with_remaps(crown_remaps(leaves));
     }

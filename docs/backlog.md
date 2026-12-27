@@ -33,7 +33,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `WaterReflection::Off` expires `2026-12-28` (`--water-reflection off` dropped in [Plan 0189](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), enum variant in [Plan 0190](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) followup); `EntitySunShadow::Off` is permanent.
-- **The README's images** — all current as of v0.101.0 (2026-12-26).
+- **The README's images** — `8/18` within tolerance after [Plan 0199](plans/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md) (`2026-12-27`, `shoot-images.mjs --check`): flora-refreshed shots stale (`banner`, `woods-dawn`, `hills-sunset`, `castle-skyline`, `castle-portal`, `ruins-lake`, `ruins-canyon`, `mountains-lake`, plus pre-existing `dig` & `spider-walk`); re-shoot at release.
 
 ## Next up
 

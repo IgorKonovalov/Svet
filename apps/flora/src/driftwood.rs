@@ -201,7 +201,10 @@ fn grow_driftwood_opts(
     let tight_sz = [0, 1, 2].map(|k| (b_hi[k] - b_lo[k] + 1) as u32);
     let prefab = sparse.prefab(tight_from, tight_sz);
     let anchor = [(tight_sz[0] / 2) as i32, (tight_sz[1] / 2) as i32, 0];
-    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1).resting();
+    let mut item = Item::new(Arc::new(prefab.clone()), anchor, 1)
+        .resting()
+        .with_footing(3)
+        .with_fill_materials(vec![rows.outer, rows.inner]);
     if with_far {
         item = item.with_far(MipRule::Half);
     }

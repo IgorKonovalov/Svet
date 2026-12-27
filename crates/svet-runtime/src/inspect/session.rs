@@ -193,6 +193,9 @@ pub struct Roles {
     /// Inspector group name that hosts the simulation clock (`Pause`/`Play` + `Step +1 tick`),
     /// if any (e.g. `entities`), keeping editor source free of host group literals (ADR-0115).
     pub sim_group: Option<&'static str>,
+    /// Optional host toggle entry label controlling visibility of the 9-slot creative belt
+    /// (e.g. `"show belt"`), keeping editor source free of host entry literals (ADR-0115).
+    pub belt_toggle: Option<&'static str>,
 }
 
 /// What `pause`, `play` and a bare `step` ask of the host's simulation tick.
@@ -389,6 +392,12 @@ pub trait Host {
     /// Handles `specimen\treset`: restores default knobs for the active specimen, restamps the
     /// stage, and pushes `ok\tspecimen\treset\t<id>`, updated `knob` and `stat` rows (or `err`).
     fn specimen_reset(&mut self, out: &mut Vec<String>) {
+        out.push(err(1, "specimen not supported"));
+    }
+
+    /// Handles `specimen\tview\t<single|lifecycle|gallery>`: switches studio layout between
+    /// isolated single-specimen stage, 7-stage lifecycle comparison row, and full showcase gallery.
+    fn specimen_view(&mut self, _mode: &str, out: &mut Vec<String>) {
         out.push(err(1, "specimen not supported"));
     }
 }
@@ -621,9 +630,17 @@ impl Session {
                 host.specimen_reset(out);
                 finish(out, start);
             }
+            Some("view" | "layout") => match a {
+                Some(mode) => {
+                    let start = out.len();
+                    host.specimen_view(mode, out);
+                    finish(out, start);
+                }
+                None => out.push(err(3, "specimen view needs single, lifecycle or gallery")),
+            },
             Some(other) => out.push(err(
                 2,
-                format!("no specimen action \"{other}\"; use list, load, set, reset"),
+                format!("no specimen action \"{other}\"; use list, load, set, reset, view"),
             )),
         }
     }
