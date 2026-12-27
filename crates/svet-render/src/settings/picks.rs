@@ -89,6 +89,7 @@ impl RenderSettings {
         ),
         ("volumetrics", ["Medium", "Low", "Medium", "Medium", "High"]),
         ("clouds", ["Medium", "Low", "Medium", "Medium", "High"]),
+        ("weather", ["Medium", "Low", "Medium", "Medium", "High"]),
     ];
 
     /// The fields whose [`super::Profile::Rich`] value differs from [`super::Profile::Floor`]'s: the rows of
@@ -100,5 +101,6 @@ impl RenderSettings {
         "water_reflection",
         "volumetrics",
         "clouds",
+        "weather",
     ];
 }

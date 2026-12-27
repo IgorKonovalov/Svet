@@ -784,6 +784,11 @@ pub const NAMES: &[Name] = &[
         "the far field's clip levels rasterised for the hit pass",
     ),
     scope(
+        "gpu:fall map",
+        Gpu,
+        "0.2 m dirty-tile weather FallMap slanted trace and 17x17 morphological closing",
+    ),
+    scope(
         "gpu:water wave",
         Gpu,
         "the toroidal 2D shallow-water heightfield and bathymetry cache stepped",
@@ -835,6 +840,11 @@ pub const NAMES: &[Name] = &[
     scope("gpu:bloom up", Gpu, "bloom: the levels summed and added"),
     scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
     scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
+    scope(
+        "gpu:precip",
+        Gpu,
+        "post-FSR 2 stateless rain streaks, drifting snow, ground splashes and LIQUID rings",
+    ),
     scope("gpu:exposure", Gpu, "the exposure metered from the frame"),
     scope(
         "gpu:bake",

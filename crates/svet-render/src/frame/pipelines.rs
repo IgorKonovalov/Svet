@@ -544,14 +544,25 @@ pub(super) fn ms_since(t: std::time::Instant) -> f64 {
 }
 
 impl Frame {
-    /// Group 0 of the frame's shaders over `world`.
+    /// Group 0 of the frame's shaders over `world`, binding the `1 x 1` fall-map sentinel at
+    /// slot 23 (used by bake and producer passes that never sample `FallMap`).
     pub(super) fn world_bind(&self, world: &GpuWorld) -> wgpu::BindGroup {
+        self.world_bind_with(world, self.weather.fall_map.sentinel())
+    }
+
+    /// Group 0 of the frame's shaders over `world`, binding `fall_tex` at slot 23.
+    pub(super) fn world_bind_with(
+        &self,
+        world: &GpuWorld,
+        fall_tex: &wgpu::Texture,
+    ) -> wgpu::BindGroup {
         let device = &self.device;
         self.binds.io_at(
             device,
             &self.pipes.world_layout,
             &[
-                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25,
+                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                25, 26,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -575,8 +586,10 @@ impl Frame {
                 Res::Buf(&self.far.uniform),
                 Res::Tex(world.level_columns()),
                 Res::Tex(world.sun_store()[0]),
+                Res::Tex(fall_tex),
                 Res::Tex(world.sun_store()[1]),
                 Res::Buf(&self.night.uniform),
+                Res::Buf(&self.weather.uniform),
             ],
         )
     }
@@ -626,6 +639,7 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             sampled_texture(17, FLOAT),
             sampled_texture(18, FLOAT),
             sampled_texture(19, wgpu::TextureSampleType::Sint),
+            sampled_texture(23, FLOAT),
             sampled_texture(24, wgpu::TextureSampleType::Uint),
             wgpu::BindGroupLayoutEntry {
                 binding: 22,
@@ -689,6 +703,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 25,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 26,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,

@@ -14,6 +14,7 @@ pub use crate::frame::{
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
 pub use crate::media::VolumetricQuality;
+pub use crate::weather::WeatherQuality;
 
 use super::{BuildSettings, QueueSettings, RenderSettings};
 

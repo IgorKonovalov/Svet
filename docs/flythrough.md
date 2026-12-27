@@ -121,7 +121,9 @@ chunk sync; ADR-0069) and eye lights, audio mix, structures
 (`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `build in stages`,
 `foundation`, `next stage`, `reveal`, `demolish`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
-switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
+switching), `weather` (`--weather clear|rain|storm|snow|fog|cycle` plus live `Tab` / Inspector
+sliders for `weather`, `preset`, `weather cycle`, `rain`, `snow`, `wind`, `wind dir`, `overcast`,
+`haze`, `lightning`, and the derived `moisture` readout), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
 `key jitter`, `stair rules`, `queue freeze`). Run `flythrough --keys` to see the complete live tree.
 
 The HUD's entities row reads `entities <n>/512 parts <m>/2048 over <k> pool <used>/<total> KB`

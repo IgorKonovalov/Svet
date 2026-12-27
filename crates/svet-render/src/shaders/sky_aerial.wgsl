@@ -310,9 +310,10 @@ fn aerial_step(
     let p = vec3<f32>(0.0, 0.0, r) + d * s_mid;
     let rs = length(p);
     let h = rs - sky.bottom_radius;
+    let eff_sky_haze = weather_effective_sky_haze(sky.haze);
     var m = medium_at(h);
-    m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
-    m.mie *= sky.haze;
+    m.extinction += (eff_sky_haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
+    m.mie *= eff_sky_haze;
 
     var sun_s = BodyScatter(vec3<f32>(0.0), vec3<f32>(0.0));
     if (any(sky.sun_e > vec3<f32>(0.0))) {
@@ -373,7 +374,7 @@ fn aerial_step(
         if (mist_sig_km > 1e-6) {
             total_ext += vec3<f32>(mist_sig_km);
             let rm_share = clamp(
-                0.125 + 0.30 / (1.0 + 0.06 * max(sky.haze - 1.0, 0.0)),
+                0.125 + 0.30 / (1.0 + 0.06 * max(eff_sky_haze - 1.0, 0.0)),
                 0.0,
                 0.75,
             );

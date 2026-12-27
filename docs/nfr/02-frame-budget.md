@@ -2716,3 +2716,35 @@ Multi-leader broadleaf scaffolds, horizontal foliage plates and seven ecological
 from Plan 0183's `166 MiB`) and `far + hit` at **`3.341 ms`** (`-0.010 ms` vs Plan 0183); and
 `svet-editor` holds **`0.040 ms`** `egui` GPU p50 both with `Tab::Specimens` closed and open
 (`+0.000 ms` open-tab GPU overhead, `< +0.3 ms` met).
+
+## Cosmetic weather: `FallMap`, rain, snow, splashes and haze (Plan 0036, ADR-0031, 2026-12-27)
+
+2-pair interleaved ABBA (`A = --weather clear`, `B = --weather medium --weather storm` Floor /
+`--weather high --weather storm` Rich, plus `--weather snow` for the `27`-count slope gradient and
+`--weather off` identity, `fd8dbfd65`, Plan 0036 Phase 5) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS
+uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0`, `1920x1080`
+output from `960x540` internal FSR 2 scale 2, `--source ruins --shot lake --time 09:30 --frames
+180` + 30-frame P0 warmup via `batch-lib.sh`, exclusive perf lock, 1-min load `13.13–23.72` Floor /
+`6.56–10.79` Rich loaded: indicative; [`docs/plans/logs/0036.md`](../plans/logs/0036.md)):
+
+| cell | profile | `fall map` med30 / p50 (ms) | `composite` (ms) | `precip` (ms) | weather delta (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `floor-clear-1` | Floor (`Clear`) | 0.000 / 0.000 | 0.332 | 0.000 | 0.000 | 12.005 | 614,694,108 |
+| `floor-storm-1` | Floor (`Medium`, storm) | 0.000 / 0.320 | 0.435 | 0.016 | **+0.119** (settled) | **12.125** | 631,995,612 |
+| `floor-storm-2` | Floor (`Medium`, storm) | 0.286 / 0.342 | 0.360 | 0.015 | **+0.378** (streaming) | **10.704** | 631,995,612 |
+| `floor-clear-2` | Floor (`Clear`) | 0.000 / 0.000 | 0.283 | 0.000 | 0.000 | 10.312 | 614,694,108 |
+| `floor-snow` | Floor (`Medium`, snow) | 0.000 / 0.286 | 0.410 | 0.007 | **+0.134** (`27`-grad) | **10.546** | 631,995,612 |
+| `floor-off` | Floor (`Off`) | 0.000 / 0.000 | 0.282 | 0.000 | 0.000 | 10.353 | 614,694,108 |
+| `rich-clear-1` | Rich (`Clear`) | 0.000 / 0.000 | 0.285 | 0.000 | 0.000 | 12.551 | 632,480,988 |
+| `rich-storm-1` | Rich (`High`, storm) | 0.000 / 0.000 | 0.372 | 0.018 | **+0.105** (settled) | **12.715** | 649,782,492 |
+| `rich-storm-2` | Rich (`High`, storm) | 0.000 / 0.000 | 0.373 | 0.018 | **+0.106** (settled) | **12.723** | 649,782,492 |
+| `rich-clear-2` | Rich (`Clear`) | 0.000 / 0.000 | 0.285 | 0.000 | 0.000 | 12.544 | 632,480,988 |
+| `rich-snow` | Rich (`High`, snow) | 0.000 / 0.000 | 0.412 | 0.008 | **+0.135** (`27`-grad) | **12.705** | 649,782,492 |
+
+On `Floor` 1080p storm, `fall_map` runs `0.000 ms` once settled (`0.286–0.342 ms` during active
+dirty-tile streaming), `precip` runs `0.015–0.016 ms` (`0.018 ms` `Rich`, `0.007–0.008 ms` snow),
+and `composite` weather terms add `+0.077..+0.103 ms` (`+0.087–0.088 ms` `Rich`; `+0.127 ms` snow
+`27`-count slope gradient): total `Floor` storm delta holds **`0.093–0.119 ms`** settled
+(**`0.378 ms`** while streaming dirty tiles, `<= 0.80 ms` bar **met**, 2.1–6.7x headroom), and total
+`gpu frame` holds **`10.704–12.125 ms`** `Floor` / **`12.715–12.723 ms`** `Rich` (`<= 16.6 ms`
+**met**).

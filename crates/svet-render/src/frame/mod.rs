@@ -51,6 +51,7 @@ mod timer;
 pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
 mod upscale;
 mod water_wave;
+mod weather;
 
 use self::baked::*;
 pub use self::bloom::*;
@@ -93,6 +94,8 @@ pub(crate) use self::upscale::*;
 #[cfg(test)]
 pub(crate) use self::water_wave::WaterWaveUniform;
 pub use self::water_wave::{MAX_WATER_IMPULSES, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, WaveImpulse};
+use self::weather::WeatherStateGpu;
+pub(crate) use self::weather::{FALL_MAP_WGSL, WEATHER_WGSL};
 
 /// One frame of the renderer: the hit pass (`Marcher`), the light pass, the temporal pass
 /// and the composite, with their targets at one internal resolution. [`Frame::target`] is the
@@ -156,6 +159,8 @@ pub struct Frame {
     media: MediaState,
     /// Volumetric clouds, cirrus and lazy 3D noise volumes (ADR-0030).
     clouds: CloudState,
+    /// Cosmetic weather state, uniform and lazy `FallMap` (ADR-0031).
+    weather: WeatherStateGpu,
 }
 
 impl Frame {
@@ -243,6 +248,7 @@ impl Frame {
             liquid: LiquidState::new(device, queue),
             media: MediaState::new(device, queue),
             clouds: CloudState::new(device, queue),
+            weather: WeatherStateGpu::new(device, queue),
         }
     }
 
@@ -305,6 +311,7 @@ impl Frame {
         self.exposure.restore_initial(&self.queue);
         self.media.restore_initial();
         self.clouds.reset_temporal();
+        self.weather.reset_temporal();
         self.reset_exposure();
     }
 
@@ -390,6 +397,7 @@ impl Frame {
         h.encoded = false;
         self.media.reset_temporal();
         self.clouds.reset_temporal();
+        self.weather.reset_temporal();
     }
 
     /// Encodes and submits one frame of `camera` over `world` with history, after advancing
@@ -687,6 +695,7 @@ impl Frame {
             + self.liquid.bytes()
             + self.media.bytes()
             + self.clouds.bytes()
+            + self.weather.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {

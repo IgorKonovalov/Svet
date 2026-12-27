@@ -135,6 +135,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.look.water_reflection = s.water_reflection;
     a.look.volumetrics = s.volumetrics;
     a.look.clouds = s.clouds;
+    a.look.weather = s.weather;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.slice = s.bake.slice;

@@ -11,7 +11,7 @@ recipe-to-recipe `Habit` transforms, mip retention floor and material-porosity r
 [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md),
 [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
 [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and
-[Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md).
+[Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md).
 
 ---
 
@@ -138,7 +138,7 @@ Informs [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocea
 ## 5. Coarsest-mip crown floor and material wetting/transmission bounds
 
 Informs [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
-[Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) and
+[Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) and
 [`../backlog/look-and-light.md`](../backlog/look-and-light.md).
 
 - **Coarsest-mip crown retention (`src/pictures.cpp` `picked` + `retainCrown`):** `picked` hashes

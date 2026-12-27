@@ -320,6 +320,7 @@ impl Run {
         let clock_dt = self.held.clock_s(step, period);
         self.modes.clock.advance(clock_dt);
         self.modes.cloud_modes.advance(clock_dt);
+        self.modes.weather_modes.step_dt(clock_dt);
         let castle_stone = self
             .args
             .castle
@@ -353,6 +354,7 @@ impl Run {
             s.water_reflection = m.water_reflection;
             s.volumetrics = m.volumetrics;
             s.clouds = m.clouds;
+            s.weather = m.weather;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row and `--pre-roll-drain`'s closing line.

@@ -137,6 +137,14 @@ impl Run {
             out.push_str(", clouds ");
             out.push_str(self.modes.clouds.name());
         }
+        if self.args.look.weather_given {
+            out.push_str(", weather ");
+            if self.modes.weather_modes.preset != crate::hud::weather::WeatherPreset::Clear {
+                out.push_str(self.modes.weather_modes.preset.name());
+            } else {
+                out.push_str(self.modes.weather.name());
+            }
+        }
         out.push_str("  ");
         out.push_str(super::hud_feed::KEYS_BANNER);
     }

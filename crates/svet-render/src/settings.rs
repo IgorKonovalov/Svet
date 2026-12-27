@@ -255,6 +255,10 @@ pub struct RenderSettings {
     /// Quality tier of the volumetric cloud pipeline (ADR-0030, ADR-0136); `Live`.
     /// `Portable` uses `Low`, `Floor`/`Performance`/`High` use `Medium`, and `Rich` uses `High`.
     pub clouds: CloudQuality,
+    /// Quality tier of cosmetic weather (`FallMap` refresh budget and precipitation density,
+    /// ADR-0031); `Live`. `Portable` uses `Low`, `Floor`/`Performance`/`High` use `Medium`, and
+    /// `Rich` uses `High`.
+    pub weather: WeatherQuality,
 }
 
 impl Default for RenderSettings {
@@ -369,6 +373,7 @@ impl RenderSettings {
             water_reflection: WaterReflection::CoarseTrace,
             volumetrics: VolumetricQuality::Medium,
             clouds: CloudQuality::Medium,
+            weather: WeatherQuality::Medium,
         };
         match p {
             Profile::Floor => floor,
@@ -385,6 +390,7 @@ impl RenderSettings {
                 s.water_reflection = WaterReflection::Sky;
                 s.volumetrics = VolumetricQuality::Low;
                 s.clouds = CloudQuality::Low;
+                s.weather = WeatherQuality::Low;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -414,6 +420,7 @@ impl RenderSettings {
                 s.water_reflection = WaterReflection::FullTrace;
                 s.volumetrics = VolumetricQuality::High;
                 s.clouds = CloudQuality::High;
+                s.weather = WeatherQuality::High;
                 s
             }
         }
@@ -490,6 +497,7 @@ impl RenderSettings {
         ("water_reflection", Live),
         ("volumetrics", Settle),
         ("clouds", Live),
+        ("weather", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -524,6 +532,7 @@ impl RenderSettings {
         ("set_water_reflection", &["water_reflection"]),
         ("set_volumetrics", &["volumetrics"]),
         ("set_clouds_quality", &["clouds"]),
+        ("set_weather_quality", &["weather"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -584,6 +593,26 @@ impl RenderSettings {
         (
             "set_clouds",
             "a per-frame input: volumetric cloud and cirrus parameters (ADR-0030)",
+        ),
+        (
+            "set_weather",
+            "a per-frame input: cosmetic client weather state (ADR-0031)",
+        ),
+        (
+            "set_target",
+            "Weather's own method: sets the target meteorological state",
+        ),
+        (
+            "set_state_immediate",
+            "Weather's own method: snaps instantaneous meteorological state",
+        ),
+        (
+            "set_moisture",
+            "Weather's own method: sets multi-rate surface moisture reservoirs",
+        ),
+        (
+            "set_cycle",
+            "Weather's own method: configures the autonomous weather cycle",
         ),
         (
             "set_clouds_every_pixel",
@@ -875,6 +904,7 @@ impl RenderSettings {
                 VolumetricQuality::Off,
             ),
             "clouds" => other(&mut s.clouds, CloudQuality::Medium, CloudQuality::Off),
+            "weather" => other(&mut s.weather, WeatherQuality::Medium, WeatherQuality::Off),
             _ => return None,
         }
         Some(s)

@@ -591,9 +591,10 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     var env_light_g = 0.45;
     if (sky_aerial_on) {
         let h_m = sky_altitude(w);
+        let eff_sky_haze = weather_effective_sky_haze(sky.haze);
         let rm_share = clamp(
             0.5 * froxel_u.tune_params.x
-                + 0.30 / (1.0 + 0.06 * max(sky.haze - 1.0, 0.0)),
+                + 0.30 / (1.0 + 0.06 * max(eff_sky_haze - 1.0, 0.0)),
             0.0,
             0.75,
         );
@@ -637,8 +638,8 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             let r_km = sky.bottom_radius + h_km;
             let p_planet = vec3<f32>(0.0, 0.0, r_km);
             var m = medium_at(h_km);
-            m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-h_km / sky.mie_scale_height);
-            m.mie *= sky.haze;
+            m.extinction += (eff_sky_haze - 1.0) * sky.mie_extinction * exp(-h_km / sky.mie_scale_height);
+            m.mie *= eff_sky_haze;
             let ks = body_scatter_split(
                 sky_transmittance_lut,
                 froxel_ms_lut,
@@ -664,6 +665,22 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let mist_phase = froxel_hg_phase(cos_sun, sky.mist.w);
                 let slant = exp(-mist_depth(max(h_m, sky.mist.z), sky.key_dir.z, MIST_FAR_M));
                 sky_direct_per_vis += sky.key_e * sun_tr * sun_tint * (mist_phase * slant * mist_sig);
+            }
+        }
+    }
+
+    // 2b. Weather Koschmieder humidity haze (`ADR-0031`, `150 m` range floor at `haze = 1.0`).
+    let w_haze_sig = weather_haze_sigma_m();
+    if (outdoors && w_haze_sig > 0.0) {
+        total_sigma_t += w_haze_sig;
+        if (has_sky) {
+            mist_ambient += w_haze_sig * (0.60 * froxel_sky_e[5].xyz * (1.0 / PI));
+            if (has_key) {
+                let h_m = sky_altitude(w);
+                let cos_sun = dot(d, sky.key_dir);
+                let sun_tr = transmittance(max(h_m, 0.0), sky.key_dir.z);
+                let w_phase = froxel_hg_phase(cos_sun, 0.62);
+                sky_direct_per_vis += sky.key_e * sun_tr * (w_phase * w_haze_sig * 0.28);
             }
         }
     }

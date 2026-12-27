@@ -239,6 +239,7 @@ impl Frame {
             && self.state.look.view.shades()
             && !self.state.look.cutaway
             && (self.media.has_volumes()
+                || self.weather.has_haze()
                 || (self.sky.sky.is_some() && self.sky.aerial && self.sky.brute.is_none()))
     }
 
