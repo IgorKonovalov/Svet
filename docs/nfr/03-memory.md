@@ -936,7 +936,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 30
 - **4-world bit-plane `Prefab` + `FarCopy` RAM (`<= 30 MB` Plan 0199 bar, `<= 40 MB` Plans 0199–0200 track cap):**
   - `outdoor` (`82` items across 12 species + 7 ecological `Habit`s): **`17.30 MB`** (`14,578,044 B` / `13.90 MB` prefabs + `3,558,768 B` / `3.39 MB` far copies; `-1.45 MB` vs Plan 0194's `18.75 MB` while adding all 7 habits).
   - `mountains`: **`2.06 MB`**; `ruins`: **`0.11 MB`**; `atoll` (with analytical `L1..L3` coconut-palm `FarCopy` prefabs + multi-plate corals): **`1.06 MB`**.
-  - **Combined total: `20.52 MB`** (**met** `<= 30 MB`, leaving **`19.48 MB`** inside the `40 MB` track cap for [Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)).
+  - **Combined total: `20.52 MB`** (**met** `<= 30 MB`, leaving **`19.48 MB`** inside the `40 MB` track cap for [Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md)).
 - **Settled RTX 3080 Floor 1080p VRAM (`live/p5-rtx/`):** `outdoor 08:00` `mirror` live **`366.24 MB`**,
   `far levels` live **`232 MiB`** (`<= 0.72 GB`), `frame targets` **`573.12 MB`** (`+0 B`); `beach
   shore 12:00` `mirror` live **`194.53 MB`**, `far levels` live **`160 MiB`** (`-6 MiB` vs Plan
@@ -962,7 +962,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ru
 - `SAMPLED_TEXTURES_NEEDED` raised `23 -> 24 <= 24` (`world_layout` slot `23` `FallMap`);
   `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0`).
 
-## Combined `apps/flora` undergrowth, boulders, driftwood & fungal tables ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+## Combined `apps/flora` undergrowth, boulders, driftwood & fungal tables ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS & NVIDIA GeForce RTX 3080 Laptop GPU
 8 GB, commit `43e718cdb`, `--release`, `live/p5-cpu-readings.log`, `live/p5-rtx/`,

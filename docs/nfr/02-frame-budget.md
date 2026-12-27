@@ -2749,7 +2749,7 @@ and `composite` weather terms add `+0.077..+0.103 ms` (`+0.087–0.088 ms` `Rich
 `gpu frame` holds **`10.704–12.125 ms`** `Floor` / **`12.715–12.723 ms`** `Rich` (`<= 16.6 ms`
 **met**).
 
-## Undergrowth, boulders, driftwood and Vvardenfell `FungalGrove` ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
+## Undergrowth, boulders, driftwood and Vvardenfell `FungalGrove` ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), 2026-12-27)
 
 Settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
 `--settle-far --frames 120 --profiler-dump` + 30-frame P0 warmup via `batch-lib.sh`, commit

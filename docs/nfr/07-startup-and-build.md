@@ -842,7 +842,7 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `bc
   `oak` load **`12.39 ms`**, `height=96` scrub **`15.50 ms`**, `reset` **`17.48 ms`** (`<= 30 ms`
   budget **met**).
 
-## Combined `apps/flora` undergrowth, boulders, driftwood & giant-mushroom builds ([Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), 2026-12-27)
+## Combined `apps/flora` undergrowth, boulders, driftwood & giant-mushroom builds ([Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md), 2026-12-27)
 
 Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43e718cdb`,
 `--release`, `live/p5-cpu-readings.log`, `perf-lock.sh exclusive`, load `5.59 -> 4.55`,

@@ -1,6 +1,6 @@
 # 0200: Undergrowth, boulders, driftwood and fungal biomes
 
-> **Status:** in-progress 2026-12-27
+> **Status:** done 2026-12-27 (approved; 0 stopping findings; 745/745 lavapipe gate + 7/7 sole, cargo deny & NFR budgets met)
 > **Created:** 2026-12-26
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0141, ADR-0091, ADR-0097, ADR-0101, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Complete the procedural natural-forms refresh on top of [Plan 0199](done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md)'s `apps/flora` catalog and `svet-editor` `Specimens` inspector (`+0` CLI flags, `+0` `RenderSettings` rows, `+0.00 ms` shader cost): add plant-agnostic integer cube-projected `StoneField` and revolved/wavy `Vessel` and `Frond` builders in `svet-world`; bake four distinct `10 cm` undergrowth archetypes (multi-stem woody bushes, pinnate woodland ferns, clumping sedge/tussock plumes, wind-clipped alpine/coastal cushions), erratic/stratified boulders, talus scree, bleached shoreline driftwood, and woodland + landmark fungi (gilled toadstools, trunk/cliff shelf brackets, bowed binary coral clubs, wavy-rimmed cups, and `20–40 m` night-spotted giant mushrooms) into `apps/flora`; zone undergrowth, boulders and shoreline driftwood across `outdoor`, `mountains`, `ruins` and `beach`; and ship a rare sixth `Regions` biome (`FungalGrove`) in `--source outdoor --woods biomes`.
+Complete the procedural natural-forms refresh on top of [Plan 0199](0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md)'s `apps/flora` catalog and `svet-editor` `Specimens` inspector (`+0` CLI flags, `+0` `RenderSettings` rows, `+0.00 ms` shader cost): add plant-agnostic integer cube-projected `StoneField` and revolved/wavy `Vessel` and `Frond` builders in `svet-world`; bake four distinct `10 cm` undergrowth archetypes (multi-stem woody bushes, pinnate woodland ferns, clumping sedge/tussock plumes, wind-clipped alpine/coastal cushions), erratic/stratified boulders, talus scree, bleached shoreline driftwood, and woodland + landmark fungi (gilled toadstools, trunk/cliff shelf brackets, bowed binary coral clubs, wavy-rimmed cups, and `20–40 m` night-spotted giant mushrooms) into `apps/flora`; zone undergrowth, boulders and shoreline driftwood across `outdoor`, `mountains`, `ruins` and `beach`; and ship a rare sixth `Regions` biome (`FungalGrove`) in `--source outdoor --woods biomes`.
 
 ## Context & decision
 
-Even after [Plan 0199](done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md) refreshes trees, palms and corals, `outdoor`'s understory still consists of a single generic ellipsoid `SHRUB` plus `Plan 0115`'s `clump`/`patch` placeholders with zero planted boulders or fungi, mountain and beach shorelines lack cobble/boulder and bleached driftwood belts, and `docs/backlog/next-up.md`'s ripe `Giant mushrooms` fungal region remains unbuilt. We extend `svet-world` with generic integer `StoneField`, `Vessel` and `Frond` volume builders ([`treegen-native-survey-2026-12.md`](../references/treegen-native-survey-2026-12.md) §4) and build all consumer recipes and biome mixes in `apps/flora` and the four scene crates under [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md).
+Even after [Plan 0199](0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md) refreshes trees, palms and corals, `outdoor`'s understory still consists of a single generic ellipsoid `SHRUB` plus `Plan 0115`'s `clump`/`patch` placeholders with zero planted boulders or fungi, mountain and beach shorelines lack cobble/boulder and bleached driftwood belts, and `docs/backlog/next-up.md`'s ripe `Giant mushrooms` fungal region remains unbuilt. We extend `svet-world` with generic integer `StoneField`, `Vessel` and `Frond` volume builders ([`treegen-native-survey-2026-12.md`](../../references/treegen-native-survey-2026-12.md) §4) and build all consumer recipes and biome mixes in `apps/flora` and the four scene crates under [ADR-0141](../../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md).
 
 ## Implementation phases
 
@@ -86,8 +86,8 @@ pub enum FungusForm {
 
 ## What this plan does NOT do
 
-- **Cosmetic GPU sub-voxel grass blades, tiny `2.5–5 cm` wildflowers and wind shear:** Owned by [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
-- **Rigid-body floating driftwood advection on waves:** Planted shoreline driftwood is static world geometry; dynamic floating `Prop` logs ride [Plan 0184](done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)'s Archimedes buoyancy when detached or spawned as `svet-physics` bodies.
+- **Cosmetic GPU sub-voxel grass blades, tiny `2.5–5 cm` wildflowers and wind shear:** Owned by [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
+- **Rigid-body floating driftwood advection on waves:** Planted shoreline driftwood is static world geometry; dynamic floating `Prop` logs ride [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md)'s Archimedes buoyancy when detached or spawned as `svet-physics` bodies.
 - **Hot-reloaded external text biome recipe files:** Tracked separately under `Two-stage world source helper and declarative biome/ecotone recipes` in `docs/backlog/world-and-streaming.md`.
 
 ## What this removes
@@ -117,12 +117,13 @@ pub enum FungusForm {
 - Merged `plan-0199` (`aa62a9df9`) cleanly at `cb5490890` and added basal-only `with_footing` / `with_fill_materials` filters across `rocks.rs`, `driftwood.rs`, `undergrowth.rs` and `fungi.rs` so all `35` combined `0199 + 0200` catalog presets pass `0` foliage/overhang-curtain extrusion across all `7` `Habit`s.
 - Updated `apps/flythrough/src/scene.rs::push_fungal_materials` in lockstep with `apps/flythrough/assets/materials.txt` for the earthy Vvardenfell palette and restrained `fungus glow` emission (`[1.22, 1.95, 1.30]`), and tightened `build_giant_mushroom` analytic XY bounds + `dress_with_brackets` near-only shelf build so `build_classes(1, 4, true)` stays `1,400.20 ms <= 1.5 s`.
 - `mountains lake 12:00` `Rich` reads `17.916 ms` (`+1.32 ms` above `16.6 ms`) due to post-Plan-0166 temporal 3D froxels (`2.736 ms`, Plan 0180) and `FullTrace` liquid (`3.012 ms`, Plans 0034/0184), not Plan 0200 (`gpu:far raster = 1.684 ms` flat); all `Floor` scenes and all other `Rich` scenes meet `<= 16.6 ms`.
+- Session 4 Run 3 (`a20f3b461`) halved lower `FungalGrove` snag/undergrowth/log densities (`[24000, 11000, 5500, 14000, 7000]`) while keeping giant umbrellas intact; `283f2eaad` synced `main` (`1f45186ea`, adding `43e718cdb` SHAs across `docs/nfr*`), and `f83f917c3` landed all Mode 4 Small fixes (`.with_footing(4)` on `grow_bracket_log` & `ruins` boulders/driftwood, stale doc/constant cleanups).
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::shape::{StoneSpec, stone_boulder, VesselSpec, vessel, FrondSpec, frond}`, `apps/flora::{undergrowth, rocks, driftwood, fungi}`, `flythrough::trees::biomes` `FungalGrove` region kind
 - **Budget readings:** `docs/nfr.md` §7 (`1,400.20 ms <= 1.5 s` release `108`-item `outdoor` build), §3 (`21.89 MB <= 40 MB` combined 4-world `Prefab` + `FarCopy` RAM), §5 (`1.12–1.64x <= 2.0x` `--woods biomes` near-chunk gen vs bare hills; `fungal_core 1.64x`), §2 (RTX 3080 1080p `Floor` `far+hit`: `2.133 ms` outdoor `08:00`, `2.083 ms` ruins `lake`; `march GPU`: `Floor` `9.741–14.413 ms <= 16.6`, `Rich` `11.425–14.983 ms <= 16.6` across outdoor/FungalGrove/ruins/beach, `mountains lake Rich 17.916 ms` attributed to Plan 0180/0184 passes)
-- **Tip check:** `scripts/lane.sh tip` exit `0` at `43e718cdb` (`7/7` sole tests in reach on lavapipe + `22/22` `ci-cheap.mjs`)
+- **Tip check:** lavapipe close gate exit `0` at `f83f917c3` (`745/745` `flora`/`ruins`/`atoll`/`flythrough` `cpu` + `gpu_outdoor_fungal`, `7/7` `test-changed --sole --since main`, `cargo deny check` ok, `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none
 
 ## Followups

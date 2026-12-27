@@ -10,7 +10,7 @@ No upstream C++ code is linked or copied. Triangle-tube meshing, UV alpha-cutout
 recipe-to-recipe `Habit` transforms, mip retention floor and material-porosity rules below feed
 [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md),
 [Plan 0199](../plans/done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md),
-[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and
+[Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and
 [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md).
 
 ---
@@ -102,7 +102,7 @@ Informs [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-ma
 ## 4. Palms, reef corals, undergrowth, fungi and rock fields
 
 Informs [Plan 0183](../plans/done/0183-tropical-atoll-coral-lagoon-and-open-ocean.md) and
-[Plan 0200](../plans/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
+[Plan 0200](../plans/done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md).
 
 - **Palm bole bulb and dry frond skirt (`src/trees/wood.cpp`, `palms.cpp`):** Coconut boles layer a
   gentle taper (`0.87 - 0.22 * t`) with a strong basal root bulb (`+0.36 * (1 - t)^8`) and slight
