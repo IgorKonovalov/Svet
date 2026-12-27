@@ -7,7 +7,7 @@ In a hurry: [What we are building](#what-we-are-building) is the engine in a scr
 heading under [Milestones](#milestones) carries its status. What the engine does today is the [README](../README.md)'s feature list; how a game calls it is [the consumer guide](consumer-guide.md).
 
 Written 2026-10-16 from the founding interview; condensed to capability summaries on 2026-12-25 (per-plan historical close narratives live in `docs/plans/done/`, `CHANGELOG.md` and
-`docs/nfr/0N-*.md`). Revise this file when a milestone closes or a decision changes; a changed decision also gets an ADR. External references live in [`references/voxel-optimizations.md`](references/voxel-optimizations.md).
+`docs/nfr/0N-*.md`). Revise this file when a milestone closes or a decision changes; a changed decision also gets an ADR. External references live in [`references/voxel-optimizations.md`](references/voxel-optimizations.md) and [`references/anti-patterns.md`](references/anti-patterns.md) (audited in weekly reviews and plan interviews).
 
 ## What we are building
 
