@@ -107,14 +107,14 @@ const PINS = {
     "distance2_with_stats", "overlaps", "overlaps_with_occupancy", "probe_ahead",
     "sphere_overlaps", "sweep", "sweep_sphere", "sweep_with_occupancy", "sweep_with_stats",
   ],
-  // 28
+  // 30
   "svet-physics": [
-    "ANG_ONE", "BodyId", "BodyKind", "BodyShape", "BodyWorld", "ContactEvent", "ContactPoint",
-    "DEFAULT_LIQUID_DENSITY", "LocalBox", "MAX_SLEEPING_DEBRIS", "Manifold", "Mat3Q30",
-    "PropProxy", "Q30_ONE", "QUAT_Q30_IDENTITY", "RigidBody", "RubbleBurst", "SolverSettings",
-    "SolverStats", "Tensor3", "WaterImpulse", "integrate_quat_q30", "quat_q14_to_q30",
-    "quat_q30_from_axis_angle", "quat_q30_matrix", "quat_q30_to_q14", "rotate_q30",
-    "step_world_bodies",
+    "ANG_ONE", "BodyHit", "BodyId", "BodyKind", "BodyShape", "BodyWorld", "ContactEvent",
+    "ContactPoint", "DEFAULT_LIQUID_DENSITY", "LocalBox", "MAX_SLEEPING_DEBRIS", "Manifold",
+    "Mat3Q30", "PagedProps", "PropProxy", "Q30_ONE", "QUAT_Q30_IDENTITY", "RigidBody",
+    "RubbleBurst", "SolverSettings", "SolverStats", "Tensor3", "WaterImpulse",
+    "integrate_quat_q30", "quat_q14_to_q30", "quat_q30_from_axis_angle", "quat_q30_matrix",
+    "quat_q30_to_q14", "rotate_q30", "step_world_bodies",
   ],
   // 37
   "svet-entity": [

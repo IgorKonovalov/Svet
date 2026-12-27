@@ -16,7 +16,9 @@ mod fracture;
 mod hydro;
 mod island;
 mod manifold;
+mod paging;
 mod proxy;
+mod raycast;
 mod shape;
 mod solver;
 mod world;
@@ -25,12 +27,14 @@ pub use carve::RubbleBurst;
 pub use fracture::ContactEvent;
 pub use hydro::{DEFAULT_LIQUID_DENSITY, WaterImpulse};
 pub use manifold::{ContactPoint, Manifold};
+pub use paging::PagedProps;
 pub use proxy::PropProxy;
 pub use shape::{
     ANG_ONE, BodyShape, LocalBox, Mat3Q30, Q30_ONE, QUAT_Q30_IDENTITY, Tensor3, integrate_quat_q30,
     quat_q14_to_q30, quat_q30_from_axis_angle, quat_q30_matrix, quat_q30_to_q14, rotate_q30,
 };
 pub use solver::{RigidBody, SolverSettings, SolverStats, step_world_bodies};
+pub use svet_world::log::BodyHit;
 pub use world::{BodyWorld, MAX_SLEEPING_DEBRIS};
 
 /// Identifier of one rigid body in a physics world.

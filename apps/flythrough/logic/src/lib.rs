@@ -55,7 +55,7 @@ use svet_world::hash::mix64;
 use svet_world::wire::{Reader, WireError, put_fixed3};
 use svet_world::{
     BRICK_EDGE, CellCoord, EditOp, FIXED_ONE, Fixed3, MaterialId, Mode, Op, OpResult, Region, Rot,
-    VoxelCoord,
+    Shape, VoxelCoord,
 };
 
 /// Reach of the dig and fill rays: 10 m.
@@ -87,6 +87,8 @@ pub const SPAWN_BODY_VERB: &str = "spawned";
 pub const BODY_STEP_VERB: &str = "stepped";
 /// The verb of a sleeping debris body settled back into world voxels (ADR-0127).
 pub const SETTLE_VERB: &str = "settled";
+/// The verb of an off-grid rigid-body carve (ADR-0137).
+pub const CARVE_BODY_VERB: &str = "carved_body";
 
 /// The kind of op an `op` event names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,10 +104,11 @@ pub enum OpVerb {
     Spawned,
     Stepped,
     Settled,
+    CarvedBody,
 }
 
 impl OpVerb {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Carved,
         Self::Filled,
         Self::Bench,
@@ -117,6 +120,7 @@ impl OpVerb {
         Self::Spawned,
         Self::Stepped,
         Self::Settled,
+        Self::CarvedBody,
     ];
 
     /// The verb as the event writes it: [`DIG_VERB`], [`FILL_VERB`] and the others.
@@ -133,6 +137,7 @@ impl OpVerb {
             Self::Spawned => SPAWN_BODY_VERB,
             Self::Stepped => BODY_STEP_VERB,
             Self::Settled => SETTLE_VERB,
+            Self::CarvedBody => CARVE_BODY_VERB,
         }
     }
 
@@ -749,6 +754,73 @@ impl DigLogic {
             }
         }
     }
+    /// Unified world-vs-body digging: compares `Host::raycast` against `Host::raycast_body`
+    /// and applies `Op::CarveBody` when an off-grid rigid body is closer than terrain, or
+    /// `Op::Edit(Carve)` + collapse otherwise (ADR-0137).
+    fn handle_dig(
+        &mut self,
+        host: &mut dyn Host,
+        tick: u64,
+        origin: Fixed3,
+        dir: [i64; 3],
+        radius: i64,
+        lines: &mut Vec<String>,
+    ) {
+        let world_hit = host.raycast(origin, dir, REACH);
+        let body_hit = host.raycast_body(origin, dir, REACH);
+        let hit_body_first = match (world_hit, body_hit) {
+            (Some(wh), Some(bh)) => bh.t_fixed <= wh.t,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        if hit_body_first && let Some(bh) = body_hit {
+            let start = along(origin, dir, bh.t_fixed);
+            let end = along(origin, dir, (bh.t_fixed + radius).min(REACH));
+            let shape = Shape::Capsule {
+                a: start,
+                b: end,
+                r: radius,
+            };
+            let ragged_seed = if radius >= 3 * FIXED_ONE {
+                ragged_dig_seed(tick, VoxelCoord(bh.local_voxel))
+            } else {
+                0
+            };
+            let r = host.apply(Op::CarveBody {
+                body_id: bh.body_id,
+                shape,
+                ragged_seed,
+            });
+            self.announce(OpVerb::CarvedBody, lines);
+            if let Ok(OpResult::CarveBody(cb)) = r {
+                if !cb.survived {
+                    self.bodies_live = self.bodies_live.saturating_sub(1);
+                }
+                self.bodies_live = self.bodies_live.saturating_add(cb.spawned.len() as u32);
+                self.step_needed = true;
+            }
+            return;
+        }
+        let t = world_hit.map_or(REACH, |h| h.t);
+        let end = along(origin, dir, t);
+        let mut op = EditOp::capsule(origin, end, radius, Mode::Carve);
+        if let Some(h) = world_hit
+            && h.t > 0
+            && radius >= 3 * FIXED_ONE
+        {
+            op = op.with_ragged(ragged_dig_seed(tick, h.voxel));
+        }
+        let r = host.apply(Op::Edit(op));
+        self.announce(OpVerb::Carved, lines);
+        if let Ok(r) = r {
+            let aabb = r.aabb();
+            self.flood_sea_level(host, aabb, lines);
+            if self.bodies_live > 0 {
+                self.step_needed = true;
+            }
+            self.collapse(host, aabb, lines);
+        }
+    }
 }
 
 impl Logic for DigLogic {
@@ -767,26 +839,7 @@ impl Logic for DigLogic {
                     dir,
                     radius,
                 }) => {
-                    let hit = host.raycast(origin, dir, REACH);
-                    let t = hit.map_or(REACH, |h| h.t);
-                    let end = along(origin, dir, t);
-                    let mut op = EditOp::capsule(origin, end, radius, Mode::Carve);
-                    if let Some(h) = hit
-                        && h.t > 0
-                        && radius >= 3 * FIXED_ONE
-                    {
-                        op = op.with_ragged(ragged_dig_seed(tick, h.voxel));
-                    }
-                    let r = host.apply(Op::Edit(op));
-                    self.announce(OpVerb::Carved, &mut lines);
-                    if let Ok(r) = r {
-                        let aabb = r.aabb();
-                        self.flood_sea_level(host, aabb, &mut lines);
-                        if self.bodies_live > 0 {
-                            self.step_needed = true;
-                        }
-                        self.collapse(host, aabb, &mut lines);
-                    }
+                    self.handle_dig(host, tick, origin, dir, radius, &mut lines);
                 }
                 Ok(DigInput::Fill {
                     origin,

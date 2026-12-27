@@ -713,4 +713,13 @@ impl Dynamics for BodyWorld {
     ) -> Result<CarveBodyResult, EditError> {
         crate::carve::carve_body_in_world(self, writer.world(), body_id, shape, ragged_seed)
     }
+
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        self.raycast_with_steps(origin, dir, max)
+    }
 }

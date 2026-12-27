@@ -137,11 +137,15 @@ pub struct ContactEvent {
 |---|---|---|
 | 1: Walking skeleton — wire kind `13` `Op::CarveBody`, 6-connected body splitting and crumb routing | dev | done (surface pins in `scripts/check-surface.mjs`; `wire/body.rs` extracted) |
 | 2: Seeded impact-plane fracture (`Material::strength`) and `ContactEvent` telemetry | dev | done (`fracture_strength` & `cross_section_voxels` cached `pub(crate)` in `shape`/`solver`) |
-| 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | not started |
+| 3: `.vxp` sidecar prop paging on `Tier::Full` leave/enter, WIT `raycast-body` and `flythrough` digging | dev | done (`server/tick_host.rs` & `world_steps/physics.rs` extracted; `structure_tests.rs` prop drop moved off `y=8` dig line) |
 | 4: Owner Linux window chopping off-grid logs, fracturing castle masonry and testing prop paging | human | not started |
 | 5: Tuning, replay vector pins and NFR §4, §6 and §8 readings | dev | not started |
 
 ### Notes
+
+- Surface pins live in `scripts/check-surface.mjs` (`--write-pins`); updated for `svet-world::CarveBodyResult` and `svet-physics::{BodyHit, ContactEvent, PagedProps, RubbleBurst}` (`BodyHit` defined in `svet_world::log` and re-exported at `svet_physics` root to keep root surfaces disjoint).
+- Extracted `crates/svet-world/src/wire/body.rs` (`wire.rs` = `939` lines), `crates/svet-net/src/server/tick_host.rs` (`server.rs` = `1,053` lines) and `crates/svet-dst/src/world_steps/physics.rs` (`world_steps.rs` = `1,115` lines); added `0` lines to `manifold.rs` and `hydro.rs`.
+- `apps/flythrough/src/run/structure_tests.rs`: moved `DropProp` origin from `[12, 12, 16]` to `[12, 48, 16]` (away from the test's `y = 8` floor dig line) now that unified `raycast_body` hits off-grid crates instead of passing through them; all assertions unchanged.
 
 ### Close triggers
 

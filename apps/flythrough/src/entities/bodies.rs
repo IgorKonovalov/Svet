@@ -296,6 +296,15 @@ impl Dynamics for SharedDynamics {
     ) -> Result<svet_world::CarveBodyResult, EditError> {
         self.lock().carve_body(writer, body_id, shape, ragged_seed)
     }
+
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        self.lock().raycast_with_steps(origin, dir, max)
+    }
 }
 
 /// Converts a rigid body's prefab and `com_local` into a `svet_entity::Model` (tiling volumes

@@ -530,6 +530,7 @@ fn add_host(
     add_apply(&mut host, rates)?;
     add_material_at(&mut host, rates)?;
     add_raycast(&mut host, rates)?;
+    add_raycast_body(&mut host, rates)?;
     add_count_in_box(&mut host, rates)?;
     add_unsupported(&mut host, rates, support_max_region)?;
     Ok(())
@@ -594,6 +595,42 @@ fn add_raycast(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Resul
                 voxel: wit_voxel(h.voxel),
                 face: h.face.map(wit_face),
                 t: h.t,
+                material: h.material,
+            }),))
+        },
+    )
+}
+
+/// `raycast-body`: pre-charged the ray's bound, settled by the steps its broadphase + local
+/// voxel DDA walked (ADR-0137).
+fn add_raycast_body(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Result<()> {
+    host.func_wrap(
+        "raycast-body",
+        move |mut store: StoreContextMut<'_, State>,
+              (origin, dir, max): (wit::Fixed3, wit::Fixed3, i64)| {
+            let bound = rates.ray_bound(fixed3(dir), max);
+            precharge(&mut store, "raycast-body", bound)?;
+            let (hit, steps) = guarded(|| {
+                Ok(store.data_mut().host()?.raycast_body_with_steps(
+                    fixed3(origin),
+                    fixed3(dir).0,
+                    max,
+                ))
+            })?;
+            settle(&mut store, bound, rates.steps_cost(steps))?;
+            Ok((hit.map(|h| wit::BodyHit {
+                body_id: h.body_id,
+                t_fixed: h.t_fixed,
+                local_voxel: wit::Voxel {
+                    x: h.local_voxel[0],
+                    y: h.local_voxel[1],
+                    z: h.local_voxel[2],
+                },
+                normal: wit::Fixed3 {
+                    x: h.normal[0],
+                    y: h.normal[1],
+                    z: h.normal[2],
+                },
                 material: h.material,
             }),))
         },

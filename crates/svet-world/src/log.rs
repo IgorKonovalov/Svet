@@ -171,6 +171,22 @@ pub enum Op {
     },
 }
 
+/// Closest hit of a ray against an off-grid rigid body (ADR-0137).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BodyHit {
+    /// Identifier of the struck rigid body.
+    pub body_id: u32,
+    /// Ray parameter `t` in `1/256` units along `origin + dir * t / 256` where the ray enters
+    /// the body (`0 <= t_fixed <= max`, directly comparable to [`crate::Hit::t`]).
+    pub t_fixed: i64,
+    /// Struck voxel coordinate inside the body's local prefab frame.
+    pub local_voxel: [i32; 3],
+    /// Outward world-space surface normal at the struck voxel face, in `Q30` (`2^30 = 1`).
+    pub normal: [i64; 3],
+    /// Material of the struck solid voxel.
+    pub material: MaterialId,
+}
+
 /// Pluggable deterministic rigid-body dynamics handler (ADR-0127), implemented by
 /// `svet-physics::BodyWorld`.
 pub trait Dynamics: Send {
@@ -216,6 +232,12 @@ pub trait Dynamics: Send {
         shape: Shape,
         ragged_seed: u32,
     ) -> Result<CarveBodyResult, EditError>;
+
+    /// Raycasts all off-grid rigid bodies along `origin + dir * t / 256`, `0 <= t <= max`,
+    /// returning the closest [`BodyHit`] and the deterministic integer step count (ADR-0137).
+    fn raycast_body(&self, _origin: Fixed3, _dir: [i64; 3], _max: i64) -> (Option<BodyHit>, u64) {
+        (None, 0)
+    }
 }
 
 impl Op {

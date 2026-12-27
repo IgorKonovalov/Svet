@@ -6,7 +6,11 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use svet_world::hash::Fnv1a;
-use svet_world::{FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoord, World};
+use svet_world::log::BodyHit;
+use svet_world::persist::SpillError;
+use svet_world::{
+    ChunkCoord, FIXED_ONE, Fixed3, MaterialId, MaterialTable, Prefab, VoxelCoord, World,
+};
 
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
 use crate::carve::RubbleBurst;
@@ -18,7 +22,9 @@ use crate::manifold::{
     Manifold, WorldBox, generate_body_body_manifolds, generate_world_manifolds,
     warm_start_manifolds,
 };
+use crate::paging::{PagedProps, page_in_chunk_in_world, page_out_chunk_in_world};
 use crate::proxy::PropProxy;
+use crate::raycast::raycast_bodies;
 use crate::shape::BodyShape;
 use crate::solver::{
     RigidBody, SolverScratch, SolverSettings, SolverStats, apply_gravity_and_damping,
@@ -193,6 +199,34 @@ impl BodyWorld {
         true
     }
 
+    /// Inserts a sleeping body directly (for `.vxp` sidecar prop paging restore) at zero solver
+    /// cost, preserving its exact `Fixed3` + `Q30` pose.
+    pub(crate) fn spawn_sleeping_with_shape(
+        &mut self,
+        id: BodyId,
+        kind: BodyKind,
+        prefab: Arc<Prefab>,
+        shape: &BodyShape,
+        pose: (Fixed3, [i32; 4]),
+    ) -> bool {
+        if self.index_of(id).is_some() {
+            return false;
+        }
+        let mut body = RigidBody::from_shape(id, kind, prefab.id(), shape, pose.0, pose.1);
+        body.sleeping = true;
+        body.sleep_ticks = self.settings.sleep_ticks;
+        let aabb = body.world_aabb();
+        let insert_at = self.bodies.binary_search_by_key(&id, |b| b.id).unwrap_err();
+        self.bodies.insert(insert_at, body);
+        self.aabbs.insert(insert_at, aabb);
+        self.hydro.insert(insert_at, HydroBodyState::default());
+        self.fracture_cooldown.insert(insert_at, 0);
+        self.prefabs.insert(id, prefab);
+        self.next_id = self.next_id.max(id.0.saturating_add(1));
+        self.sync_awake_and_lru();
+        true
+    }
+
     /// Removes body `id`, returning it and its source prefab if present.
     pub fn remove(&mut self, id: BodyId) -> Option<(RigidBody, Arc<Prefab>)> {
         let idx = self.index_of(id)?;
@@ -215,6 +249,49 @@ impl BodyWorld {
     /// All bodies in ascending [`BodyId`] order.
     pub fn bodies(&self) -> &[RigidBody] {
         &self.bodies
+    }
+
+    /// Cached world AABBs parallel to [`Self::bodies`].
+    pub(crate) fn aabbs(&self) -> &[([i64; 3], [i64; 3])] {
+        &self.aabbs
+    }
+
+    /// Raycasts all off-grid rigid bodies along `origin + dir * t / 256`, `0 <= t <= max_t`
+    /// (ADR-0137).
+    pub fn raycast(&self, origin: Fixed3, dir: [i64; 3], max_t: i64) -> Option<BodyHit> {
+        raycast_bodies(self, origin, dir, max_t).0
+    }
+
+    /// [`Self::raycast`] plus deterministic integer step count for Wasm fuel accounting.
+    pub fn raycast_with_steps(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max_t: i64,
+    ) -> (Option<BodyHit>, u64) {
+        raycast_bodies(self, origin, dir, max_t)
+    }
+
+    /// Pages out all sleeping [`BodyKind::Prop`] bodies hosted in `coord` into `paged` (`.vxp`
+    /// sidecar) and queues sleeping [`BodyKind::Debris`] hosted in `coord` into
+    /// [`Self::pending_settle`], returning `(paged_props_count, settle_debris_ids)` (ADR-0137).
+    pub fn page_out_chunk(
+        &mut self,
+        coord: ChunkCoord,
+        paged: &mut PagedProps,
+    ) -> Result<(usize, Vec<BodyId>), SpillError> {
+        page_out_chunk_in_world(self, coord, paged)
+    }
+
+    /// Restores any paged sleeping [`BodyKind::Prop`] bodies hosted in `coord` from `paged`
+    /// back into this physics world with bit-identical pose and prefab (ADR-0137).
+    pub fn page_in_chunk(
+        &mut self,
+        coord: ChunkCoord,
+        materials: &MaterialTable,
+        paged: &mut PagedProps,
+    ) -> Result<usize, SpillError> {
+        page_in_chunk_in_world(self, coord, materials, paged)
     }
 
     /// Looks up body `id`.

@@ -79,6 +79,23 @@ impl Host for ImportHost {
         })
     }
 
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> Option<svet_world::log::BodyHit> {
+        wit::raycast_body(wit_fixed3(origin), wit_fixed3(Fixed3(dir)), max).map(|h| {
+            svet_world::log::BodyHit {
+                body_id: h.body_id,
+                t_fixed: h.t_fixed,
+                local_voxel: [h.local_voxel.x, h.local_voxel.y, h.local_voxel.z],
+                normal: [h.normal.x, h.normal.y, h.normal.z],
+                material: h.material,
+            }
+        })
+    }
+
     fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
         wit::count_in_box(wit_voxel(lo), wit_voxel(hi))
     }

@@ -143,6 +143,7 @@ test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
     "carve",
     "cpu",
     "fracture",
+    "paging",
     "physics",
     "replay",
     "solver",

@@ -203,6 +203,35 @@ impl Host for WorldHost<'_> {
         self.view().raycast_with_steps(origin, dir, max)
     }
 
+    fn raycast_body(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> Option<svet_world::log::BodyHit> {
+        self.raycast_body_with_steps(origin, dir, max).0
+    }
+
+    fn raycast_body_with_steps(
+        &self,
+        origin: Fixed3,
+        dir: [i64; 3],
+        max: i64,
+    ) -> (Option<svet_world::log::BodyHit>, u64) {
+        if self
+            .writer
+            .world()
+            .limits()
+            .check_ray(origin, dir, max)
+            .is_err()
+        {
+            return (None, 0);
+        }
+        self.dynamics
+            .as_deref()
+            .map_or((None, 0), |d| d.raycast_body(origin, dir, max))
+    }
+
     fn count_in_box(&self, lo: VoxelCoord, hi: VoxelCoord) -> Vec<(MaterialId, u64)> {
         self.view().count_in_box(lo, hi)
     }
