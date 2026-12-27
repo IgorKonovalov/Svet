@@ -751,7 +751,7 @@ impl SupportSettings {
     ///
     /// Returns `(regions, steps)` in deterministic ascending seed order. Each returned [`Region`]
     /// holds the cells covering one disconnected component (`>= min(solid_min, 8).max(1)` solid
-    /// voxels, capped at `max_region` cells, `65_536` voxels and `128`-voxel axis span), its exact
+    /// voxels, capped at `max_region` cells, `1_048_576` voxels and `1024`-voxel axis span), its exact
     /// per-material voxel counts (excluding anchored voxels in split bricks and `LIQUID` voxels),
     /// and its tight inclusive voxel bounds.
     pub fn find_disconnected_voxels_with_stats(

@@ -58,7 +58,7 @@ use svet_world::hash::mix64;
 use svet_world::wire::{Reader, WireError, put_fixed3};
 use svet_world::{
     BRICK_EDGE, CellCoord, EditOp, FIXED_ONE, Fixed3, MaterialId, Mode, Op, OpResult, Region, Rot,
-    Shape, VoxelCoord,
+    Shape, VoxelCoord, WorldLimits,
 };
 
 /// Reach of the dig and fill rays: 10 m.
@@ -719,10 +719,30 @@ impl DigLogic {
         }
     }
 
+    /// Emits `Op::Remove` in chunks of at most [`WorldLimits::DEFAULT.region_cells_max`] (`4096`)
+    /// cells so mega-structure fallbacks never exceed `World::remove_region`'s per-op cell cap.
+    fn emit_chunked_remove(
+        &mut self,
+        host: &mut dyn Host,
+        cells: &[CellCoord],
+        lines: &mut Vec<String>,
+    ) {
+        let max_cells = WorldLimits::DEFAULT.region_cells_max as usize;
+        for chunk in cells.chunks(max_cells) {
+            let _ = host.apply(Op::Remove {
+                cells: chunk.to_vec(),
+                rubble: RUBBLE,
+                fraction: RUBBLE_FRACTION,
+                max_depth: RUBBLE_DEPTH,
+            });
+            self.announce(OpVerb::Removed, lines);
+        }
+    }
+
     /// Detaches `cells` as one intact rigid body (up to [`MAX_DETACH_CELLS`] /
     /// [`MAX_PART_CELL_SPAN`], or hinge-last bounded sub-bodies up to [`MAX_PARTITION_CELLS`] /
-    /// [`MAX_PARTITION_BODIES`]), falling back to `Op::Remove` in crumble mode or past the
-    /// mega-structure cap (ADR-0139). Appends detached cells with non-empty `aabb` to
+    /// [`MAX_PARTITION_BODIES`]), falling back to chunked `Op::Remove` in crumble mode or past
+    /// the mega-structure cap (ADR-0139). Appends detached cells with non-empty `aabb` to
     /// `sweep_seeds` so `collapse` can sweep any residual `< 64`-voxel fringe or secondary
     /// fragment in the same tick.
     #[allow(
@@ -741,24 +761,12 @@ impl DigLogic {
         sweep_seeds: &mut Vec<CellCoord>,
     ) {
         if self.crumble || cells.len() > MAX_PARTITION_CELLS {
-            let _ = host.apply(Op::Remove {
-                cells,
-                rubble: RUBBLE,
-                fraction: RUBBLE_FRACTION,
-                max_depth: RUBBLE_DEPTH,
-            });
-            self.announce(OpVerb::Removed, lines);
+            self.emit_chunked_remove(host, &cells, lines);
             return;
         }
         let parts = partition_detach_cells(&cells, hinge_cells);
         if parts.len() > MAX_PARTITION_BODIES {
-            let _ = host.apply(Op::Remove {
-                cells,
-                rubble: RUBBLE,
-                fraction: RUBBLE_FRACTION,
-                max_depth: RUBBLE_DEPTH,
-            });
-            self.announce(OpVerb::Removed, lines);
+            self.emit_chunked_remove(host, &cells, lines);
             return;
         }
         let mut any_refused = false;

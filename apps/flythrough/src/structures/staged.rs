@@ -10,7 +10,7 @@ use svet_world::grow::SparseBricks;
 use svet_world::stamp::Axis;
 use svet_world::{
     AIR, Anchors, CoarseGrid, MaterialId, Op, Prefab, Rot, StampPolicy, SupportSettings,
-    VoxelCoord, World, demolish, reveal,
+    VoxelCoord, World, WorldLimits, demolish, reveal,
 };
 
 /// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body during staged
@@ -304,22 +304,24 @@ pub fn collapse_after_erases(
         &Anchors::default(),
         &changed,
     );
-    regions
-        .into_iter()
-        .map(|region| {
-            if use_detach && region.cells.len() <= MAX_DETACH_CELLS {
-                Op::Detach {
-                    cells: region.cells,
-                    kind: 1,
-                }
-            } else {
-                Op::Remove {
-                    cells: region.cells,
+    let max_remove = WorldLimits::DEFAULT.region_cells_max as usize;
+    let mut ops = Vec::new();
+    for region in regions {
+        if use_detach && region.cells.len() <= MAX_DETACH_CELLS {
+            ops.push(Op::Detach {
+                cells: region.cells,
+                kind: 1,
+            });
+        } else {
+            for chunk in region.cells.chunks(max_remove) {
+                ops.push(Op::Remove {
+                    cells: chunk.to_vec(),
                     rubble,
                     fraction: (1, 4),
                     max_depth: 64,
-                }
+                });
             }
-        })
-        .collect()
+        }
+    }
+    ops
 }

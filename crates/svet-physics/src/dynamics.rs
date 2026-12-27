@@ -106,7 +106,7 @@ fn rotated_box_voxel_bounds(
 
 /// Resamples `prefab` at posed `(pos, rot, com_local)` onto resident air voxels in `[vlo..=vhi]`.
 /// For compact bodies (`<= 65,536` bbox voxels) scans the bbox directly; for large sparse bodies
-/// (e.g. `512`-axis trees or spires) scans only the rotated AABBs of `boxes` so empty air inside
+/// (e.g. `720`-axis trees or spires) scans only the rotated AABBs of `boxes` so empty air inside
 /// the outer bounding box is never iterated.
 #[allow(
     clippy::too_many_arguments,
@@ -538,7 +538,7 @@ fn compute_detach_topple_vel(
     let hinge =
         [0, 1, 2].map(|k| ((i64::from(hlo.0[k]) + i64::from(hhi.0[k]) + 1) * FIXED_ONE) / 2);
     let r = [0, 1, 2].map(|k| pos.0[k] - hinge[k]);
-    let max_reach = 512 * FIXED_ONE;
+    let max_reach = i64::from(MAX_BODY_AXIS) * FIXED_ONE;
     if r.iter().any(|&v| v.abs() > max_reach) {
         return (Fixed3([0; 3]), [0; 3]);
     }

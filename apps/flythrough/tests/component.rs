@@ -324,7 +324,14 @@ fn the_component_partitions_oversized_region_and_falls_back_past_mega_cap() {
     impl svet_net::Host for OversizedHost {
         fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
             let res = match &op {
-                Op::Remove { .. } => OpResult::Remove(RemoveResult::default()),
+                Op::Remove { cells, .. } => {
+                    if cells.len() > svet_world::WorldLimits::DEFAULT.region_cells_max as usize {
+                        return Err(EditError::OutOfRange {
+                            what: svet_world::Field::RegionCells,
+                        });
+                    }
+                    OpResult::Remove(RemoveResult::default())
+                }
                 Op::Detach { .. } => OpResult::Detach(DetachResult {
                     body_id: (self.ops.len() + 1) as u32,
                     ..Default::default()
@@ -409,16 +416,30 @@ fn the_component_partitions_oversized_region_and_falls_back_past_mega_cap() {
         "expected carve followed by 2 bounded Detach sub-bodies, got {wasm_ops:?}"
     );
 
-    // 2. `MAX_PARTITION_CELLS + 1` falls back to `Op::Remove`.
+    // 2. `MAX_PARTITION_CELLS + 1` falls back to chunked `Op::Remove` (`<= region_cells_max`).
+    let max_remove = svet_world::WorldLimits::DEFAULT.region_cells_max as usize;
     let (native_ops, native_lines) = run(MAX_PARTITION_CELLS + 1, Box::<DigLogic>::default());
     let (wasm_ops, wasm_lines) = run(MAX_PARTITION_CELLS + 1, component());
     assert_eq!(wasm_ops, native_ops);
     assert_eq!(wasm_lines, native_lines);
-    assert!(
-        matches!(
-            wasm_ops.as_slice(),
-            [Op::Edit(_), Op::Remove { cells, .. }] if cells.len() == MAX_PARTITION_CELLS + 1
-        ),
-        "expected carve followed by Op::Remove past MAX_PARTITION_CELLS, got {wasm_ops:?}"
+    assert!(matches!(wasm_ops.first(), Some(Op::Edit(_))));
+    let remove_ops = &wasm_ops[1..];
+    assert_eq!(
+        remove_ops.len(),
+        (MAX_PARTITION_CELLS + 1).div_ceil(max_remove),
+        "expected chunked Op::Remove ops past MAX_PARTITION_CELLS, got {wasm_ops:?}"
     );
+    let mut total_removed_cells = 0usize;
+    for op in remove_ops {
+        let Op::Remove { cells, .. } = op else {
+            panic!("expected Op::Remove chunk, got {op:?}");
+        };
+        assert!(
+            cells.len() <= max_remove,
+            "Op::Remove chunk {} exceeded WorldLimits::DEFAULT.region_cells_max ({max_remove})",
+            cells.len()
+        );
+        total_removed_cells += cells.len();
+    }
+    assert_eq!(total_removed_cells, MAX_PARTITION_CELLS + 1);
 }

@@ -236,16 +236,22 @@ fn an_event_with_no_matching_op_is_an_error() {
 /// `MAX_PARTITION_CELLS` falls back to `Op::Remove` so SAT never stalls.
 #[test]
 fn an_oversized_unsupported_region_partitions_and_mega_region_falls_back_to_remove() {
+    let max_remove = svet_world::WorldLimits::DEFAULT.region_cells_max as usize;
     struct OversizedHost {
         n_cells: usize,
-        saw_remove: bool,
+        remove_parts: Vec<usize>,
         detach_parts: Vec<usize>,
     }
     impl Host for OversizedHost {
         fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
             match op {
-                Op::Remove { .. } => {
-                    self.saw_remove = true;
+                Op::Remove { cells, .. } => {
+                    if cells.len() > svet_world::WorldLimits::DEFAULT.region_cells_max as usize {
+                        return Err(EditError::OutOfRange {
+                            what: svet_world::Field::RegionCells,
+                        });
+                    }
+                    self.remove_parts.push(cells.len());
                     Ok(OpResult::Remove(svet_world::RemoveResult::default()))
                 }
                 Op::Detach { cells, .. } => {
@@ -298,13 +304,13 @@ fn an_oversized_unsupported_region_partitions_and_mega_region_falls_back_to_remo
     // 1. `MAX_DETACH_CELLS + 1` (513 cells) partitions hinge-last into 2 bounded `Op::Detach` sub-bodies.
     let mut host = OversizedHost {
         n_cells: MAX_DETACH_CELLS + 1,
-        saw_remove: false,
+        remove_parts: Vec::new(),
         detach_parts: Vec::new(),
     };
     let mut logic = DigLogic::default();
     logic.init(&mut host, 0);
     let _ = logic.tick(&mut host, 0, std::slice::from_ref(&input));
-    assert!(!host.saw_remove);
+    assert!(host.remove_parts.is_empty());
     assert_eq!(host.detach_parts.len(), 2);
     assert!(host.detach_parts.iter().all(|&k| k <= MAX_DETACH_CELLS));
     assert_eq!(
@@ -312,16 +318,24 @@ fn an_oversized_unsupported_region_partitions_and_mega_region_falls_back_to_remo
         MAX_DETACH_CELLS + 1
     );
 
-    // 2. `MAX_PARTITION_CELLS + 1` falls back to `Op::Remove`.
+    // 2. `MAX_PARTITION_CELLS + 1` falls back to chunked `Op::Remove` (`<= region_cells_max`).
     let mut mega = OversizedHost {
         n_cells: MAX_PARTITION_CELLS + 1,
-        saw_remove: false,
+        remove_parts: Vec::new(),
         detach_parts: Vec::new(),
     };
     let mut logic = DigLogic::default();
     logic.init(&mut mega, 0);
     let out = logic.tick(&mut mega, 0, &[input]);
-    assert!(mega.saw_remove);
+    assert_eq!(
+        mega.remove_parts.len(),
+        (MAX_PARTITION_CELLS + 1).div_ceil(max_remove)
+    );
+    assert!(mega.remove_parts.iter().all(|&k| k <= max_remove));
+    assert_eq!(
+        mega.remove_parts.iter().sum::<usize>(),
+        MAX_PARTITION_CELLS + 1
+    );
     assert!(mega.detach_parts.is_empty());
     let text = String::from_utf8(out.broadcast).unwrap();
     assert!(text.contains("op 1 removed"), "{text}");

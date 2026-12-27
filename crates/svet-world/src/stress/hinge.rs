@@ -104,19 +104,19 @@ impl StressCtx<'_> {
             cy_hi = cy_hi.max(c.0[1]);
         }
         // Expand by 1 cell around the edited group so a full trunk/pier cross-section fits inside
-        // the window; skip huge horizontal edits (floors/long walls).
-        let wx0 = cx_lo - 1;
-        let wx1 = cx_hi + 1;
-        let wy0 = cy_lo - 1;
-        let wy1 = cy_hi + 1;
-        let cw = wx1 - wx0 + 1;
-        let ch = wy1 - wy0 + 1;
+        // the window; skip huge horizontal edits (floors/long walls) and extreme coordinate edges.
+        let wx0 = cx_lo.checked_sub(1)?;
+        let wx1 = cx_hi.checked_add(1)?;
+        let wy0 = cy_lo.checked_sub(1)?;
+        let wy1 = cy_hi.checked_add(1)?;
+        let cw = wx1.checked_sub(wx0)?.checked_add(1)?;
+        let ch = wy1.checked_sub(wy0)?.checked_add(1)?;
         if cw > MAX_HINGE_WINDOW_AXIS || ch > MAX_HINGE_WINDOW_AXIS {
             return None;
         }
-        let vx0 = wx0 * BRICK_EDGE;
-        let vy0 = wy0 * BRICK_EDGE;
-        let vz0 = cz * BRICK_EDGE;
+        let vx0 = wx0.checked_mul(BRICK_EDGE)?;
+        let vy0 = wy0.checked_mul(BRICK_EDGE)?;
+        let vz0 = cz.checked_mul(BRICK_EDGE)?;
         let nx = (cw * BRICK_EDGE) as usize;
         let ny = (ch * BRICK_EDGE) as usize;
         // 3 brick layers vertically (`cz - 1`, `cz`, `cz + 1`) so every slice in `cz` (`lz = 8..16`)

@@ -22,10 +22,9 @@ use crate::carve::RubbleBurst;
 use crate::fracture::ContactEvent;
 use crate::manifold::Manifold;
 use crate::shape::{
-    ANG_SHIFT, IMPULSE_SHIFT, INV_INERTIA_SHIFT, Q30_SHIFT, cross64, div_round, shr_round,
-    tensor_mul_vec, world_inv_inertia,
+    ANG_SHIFT, IMPULSE_SHIFT, INV_INERTIA_SHIFT, Q30_SHIFT, div_round, shr_round, tensor_mul_vec,
+    world_inv_inertia,
 };
-use crate::solver::RigidBody;
 use crate::world::BodyWorld;
 
 /// Maximum static world impact craters carved in a single physics tick (ADR-0139).
@@ -240,7 +239,7 @@ fn apply_world_crush(
     cand: &CrushCandidate,
     outcome: &mut WorldCrushOutcome,
 ) -> bool {
-    let (body_aabb, body_pos, body_mass, body_lin, body_ang, body_inv_i, body_rot, body_mat) = {
+    let (body_aabb, body_pos, body_mass, body_inv_i, body_rot, body_mat) = {
         let Some(b) = bw.get(cand.body_id) else {
             return false;
         };
@@ -251,8 +250,6 @@ fn apply_world_crush(
             b.world_aabb(),
             b.pos,
             b.mass,
-            b.lin_vel,
-            b.ang_vel,
             b.inv_inertia_local,
             b.rotation_matrix(),
             b.dominant_material,
@@ -373,7 +370,6 @@ fn apply_world_crush(
         shr_round(c, ang_shift).clamp(i128::from(i32::MIN / 2), i128::from(i32::MAX / 2)) as i32
     });
 
-    let _ = (body_lin, body_ang, cross64);
     bw.apply_crush_refund(cand.body_id, dv, d_ang);
 
     // Clear every crushed manifold in this contact group so post-solve body fracture does not
@@ -532,6 +528,3 @@ fn crush_seed(body_id: u32, lo: [i32; 3], hi: [i32; 3], j_stop: i128) -> u32 {
     h = mix64(h ^ (j_stop as u64));
     (h as u32).max(1)
 }
-
-// Keep `RigidBody` imported cleanly for docs/type clarity.
-const _: usize = std::mem::size_of::<RigidBody>();

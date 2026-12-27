@@ -842,6 +842,11 @@ fn undermined_spire_with_four_brick_tapered_finial_sweeps_to_zero_floating_voxel
             if (72..76).contains(&z) && x == 32 && y == 32 {
                 return stone;
             }
+            // Brick cz = 10 (z = 80..84): diagonally offset 1x1 finial tip speck = 4 voxels (< 8),
+            // disconnected at voxel level from cz = 9 so `sweep_isolated_fringe_regions` must catch it.
+            if (80..84).contains(&z) && x == 33 && y == 33 {
+                return stone;
+            }
             AIR
         }),
         &mats.table,
@@ -859,9 +864,9 @@ fn undermined_spire_with_four_brick_tapered_finial_sweeps_to_zero_floating_voxel
     assert_ne!(det.body_id, 0);
     let grid = CoarseGrid::build(writer.world());
 
-    // Post-detach multi-hop fringe sweep seeded from the newly cleared spire cells must find
-    // all 4 finial bricks (`cz = 6..10`, 60 voxels total) even though every brick has `< 64`
-    // voxels and the top brick has only 4 voxels.
+    // Post-detach multi-hop fringe sweep seeded from the newly cleared spire cells and voxel
+    // regions must find both the 4-brick finial (`cz = 6..10`, 60 voxels) and the diagonally
+    // offset `< 8`-voxel finial tip speck (`cz = 10`, 4 voxels).
     let (sweep_regions, _) = SupportSettings::DEFAULT.find_unsupported_or_disconnected_with_stats(
         writer.world(),
         &grid,
@@ -870,8 +875,8 @@ fn undermined_spire_with_four_brick_tapered_finial_sweeps_to_zero_floating_voxel
     );
     assert_eq!(
         sweep_regions.len(),
-        1,
-        "4-brick tapered finial must sweep as 1 unsupported region (got {sweep_regions:?})"
+        2,
+        "4-brick tapered finial + isolated <8-voxel tip speck must sweep as 2 unsupported regions (got {sweep_regions:?})"
     );
     assert_eq!(sweep_regions[0].counts, vec![(stone, 60)]);
     assert_eq!(
@@ -883,9 +888,13 @@ fn undermined_spire_with_four_brick_tapered_finial_sweeps_to_zero_floating_voxel
             CellCoord([4, 4, 9]),
         ]
     );
+    assert_eq!(sweep_regions[1].counts, vec![(stone, 4)]);
+    assert_eq!(sweep_regions[1].cells, vec![CellCoord([4, 4, 10])]);
 
-    let finial_det = bw.detach(&mut writer, &sweep_regions[0].cells, 1).unwrap();
-    assert_ne!(finial_det.body_id, 0);
+    for region in &sweep_regions {
+        let finial_det = bw.detach(&mut writer, &region.cells, 1).unwrap();
+        assert_ne!(finial_det.body_id, 0);
+    }
 
     let remaining_above: u64 = writer
         .world()
