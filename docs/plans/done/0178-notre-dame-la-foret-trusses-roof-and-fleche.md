@@ -1,6 +1,6 @@
 # 0178: Notre-Dame La Foret trusses, roof and fleche
 
-> **Status:** in-progress, 2026-12-27
+> **Status:** done 2026-12-27 (verified in fresh Mode 4 review: 686/686 touched + 6/6 sole lavapipe gate, 22/22 ci-cheap, RTX Floor 7.23-8.28 ms / Rich 8.57-10.16 ms <= 16.6 ms, mirror 391-435 MB <= 3.0 GB)
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0121, ADR-0128
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Crown `apps/notre-dame`'s `5 cm` Gothic stone shell with the lost pre-April-2019 timber and lead superstructure ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): generate walkable *"La Forêt"* 13th-century oak roof trusses (`fermes principales` and `secondaires` from the Fromont & Trentesaux pre-fire survey) with its longitudinal inspection catwalk above the `33 m` stone vault extrados, clad the `55 deg` roof in batten-seamed `metallic` weathered lead with ridge cresting and shaft-lit attic lucarnes ([Plan 0173](done/0173-opaque-metallic-and-ggx-specular-shading.md), [Plan 0155](done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), and raise Viollet-le-Duc's `96 m` 1859 oak-and-lead *flèche* over the crossing (`+0` knobs).
+Crown `apps/notre-dame`'s `5 cm` Gothic stone shell with the lost pre-April-2019 timber and lead superstructure ([ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): generate walkable *"La Forêt"* 13th-century oak roof trusses (`fermes principales` and `secondaires` from the Fromont & Trentesaux pre-fire survey) with its longitudinal inspection catwalk above the `33 m` stone vault extrados, clad the `55 deg` roof in batten-seamed `metallic` weathered lead with ridge cresting and shaft-lit attic lucarnes ([Plan 0173](0173-opaque-metallic-and-ggx-specular-shading.md), [Plan 0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), and raise Viollet-le-Duc's `96 m` 1859 oak-and-lead *flèche* over the crossing (`+0` knobs).
 
 ## Context & decision
 
-The defining architectural feature of pre-2019 Notre-Dame is the vertical cut from the `33 m` limestone vault intrados into *"La Forêt"* (`~1,300` medieval oak timbers forming `55 deg` trusses) beneath the metallic lead roof and `96 m` 1859 *flèche*. Per [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), all trusses, lead plates and spire stages evaluate deterministically per chunk in `5 cm` integers (`10–30 cm` = `2–6` voxel timbers, impossible to resolve cleanly at `10 cm`), while `coarse_chunk` preserves the thin `96 m` needle spire across all three clip levels out to `512 m`.
+The defining architectural feature of pre-2019 Notre-Dame is the vertical cut from the `33 m` limestone vault intrados into *"La Forêt"* (`~1,300` medieval oak timbers forming `55 deg` trusses) beneath the metallic lead roof and `96 m` 1859 *flèche*. Per [ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), all trusses, lead plates and spire stages evaluate deterministically per chunk in `5 cm` integers (`10–30 cm` = `2–6` voxel timbers, impossible to resolve cleanly at `10 cm`), while `coarse_chunk` preserves the thin `96 m` needle spire across all three clip levels out to `512 m`.
 
 ## Implementation phases
 
@@ -46,11 +46,11 @@ The defining architectural feature of pre-2019 Notre-Dame is the vertical cut fr
 - **Files touched:** `docs/plans/logs/0178.md`
 - **Done when:** The owner approves the oak truss carpentry, dormer light shafts inside *"La Forêt"*, metallic lead sheen and `96 m` *flèche* silhouette from both close range and distant Seine quays.
 
-### Phase 6: Default `notre-dame` residency tuning (`r_full = 18`), `L1` roof/bake-slot headroom check and refreshed readings
+### Phase 6: Default `notre-dame` residency (`RESIDENCY_FULL = (32, 34)`), `L1..L3` roof/bake-slot headroom check and refreshed readings
 - **Owner skill:** dev
-- **What:** Lower `notre-dame`'s default `r_full` (`32 -> 18`, `58 m` `5 cm` near sphere + `10 cm` `L1` shell) to eliminate unmirrored nave roof gaps and `bake::Store` table-slot exhaustion on the West Towers, verify unbroken `coarse_chunk` `L1` roof coverage, and refresh Phase 4 RTX 3080 `Floor`/`Rich` readings.
+- **What:** Verify `notre-dame` default residency (`RESIDENCY_FULL = (32, 34)` clearing the West Facade from `parvis`, `RESIDENCY_PORTABLE = (16, 24)`), audit unbroken `coarse_chunk` `L1..L3` roof/tower/buttress coverage and settled West Tower `BakeQueue` headroom, and log refreshed RTX 3080 `Floor`/`Rich` readings (while `Plan 0204` caps `r_full = 32` `BakeQueue` RSS `<= 4.0 GB` and scales `JobLoop` slots `16 -> 64`).
 - **Files touched:** `apps/flythrough/src/`, `apps/notre-dame/src/`, `apps/notre-dame/tests/`, `apps/flythrough/tests/gpu_notre_dame.rs`, `docs/plans/logs/0178.md`
-- **Done when:** Headless CPU/lavapipe tests verify `notre-dame` defaults to `r_full = 18` (`r_lod >= 24`), `coarse_chunk` `L1` roof/tower geometry leaves `0` gaps across the nave/choir/West Towers outside `r_full = 18`, and a settled `parvis` + West Towers render at `r_full = 18` reports `pool_full == 0`, `refused == 0`, `in_view waiting == 0` (`0` unbaked chunks) and `0` pitch-black unlit stone tower chunks (`JobLoop` `16 -> 64` open-slot scaling owned by Plan 0204 Phase 3); refreshed RTX 3080 `Floor` & `Rich` 1080p readings (`forest`, `fleche`, `skyline`, `parvis`) hold `<= 16.6 ms` within `<= 4.0 GB` settled process RSS, and `ci-cheap.mjs` (`22/22`) exits `0`.
+- **Done when:** Headless CPU/lavapipe tests verify `notre-dame` defaults to `RESIDENCY_FULL = (32, 34)` (`RESIDENCY_PORTABLE = (16, 24)`, `--residency` override preserved), `coarse_chunk` `L1..L3` roof/tower/buttress geometry leaves `0` vertical sky-leak holes across Nave/Crossing/Transepts/Choir/Apse and West Towers, and a settled upper North West Tower `BakeQueue` render reports `pool_full == 0`, `drain_waiting == 0`, `depth == 0`, `jobs == 0` and `0` pitch-black unlit stone pixels (`JobLoop` `16 -> 64` open-slot scaling and `r_full = 32` `BakeQueue` `<= 4.0 GB` RSS cap owned by Plan 0204); RTX 3080 `Floor` & `Rich` 1080p readings hold `<= 16.6 ms` (Phase 4 `r_full = 32` and Phase 6 `r_full = 18` diagnostic), and `ci-cheap.mjs` (`22/22`) exits `0`.
 
 ## Data shapes
 
@@ -77,7 +77,7 @@ pub struct TrussFrame {
 
 ## What this plan does NOT do
 
-- Does not place the `16` figurative oxidized-copper apostle and evangelist statues around the *flèche* base (stamped as bespoke shared `.vox` prefabs in [Plan 0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) Phase 2).
+- Does not place the `16` figurative oxidized-copper apostle and evangelist statues around the *flèche* base (stamped as bespoke shared `.vox` prefabs in [Plan 0179](../0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) Phase 2).
 - Does not add structural burn/collapse scripting of the trusses (engine stays game-agnostic; physics collapse belongs to `ADR-0127` slices).
 
 ## What this removes
@@ -92,6 +92,7 @@ pub struct TrussFrame {
 |---|---|---|---|
 | 2026-12-27 | owner | 5, 6 | Session 3 window (`live/session3.sh` Run 10): carpentry, lead roof and `96 m` *flèche* approved; added Phase 6 to lower `notre-dame` default `r_full` (`32 -> 18`) eliminating unmirrored nave roof gaps and `bake::Store` table-slot exhaustion on West Towers (while engine-wide streaming `GpuWorld::sync` / `BakeQueue` scaling is drafted in Plan 0204). |
 | 2026-12-27 | orchestrator | 6 | Taken on the recommendation, orchestrator, 2026-12-27: test `bake::Store` headroom via `pool_full == 0`, `refused == 0`, `in_view waiting == 0` and `0` pitch-black stone tower squares in `0178` while `JobLoop` `16 -> 64` open-slot dispatch scaling stays in Plan 0204 Phase 3. |
+| 2026-12-27 | owner | 6 | Session 4 Run 7: restored `notre_dame::RESIDENCY_FULL` from `(18, 24)` back to `(32, 34)` (`RESIDENCY_PORTABLE` kept at `(16, 24)`) so `switch_t[0]` (`~97.6 m`) clears the West Facade from `parvis` without putting the `L0 -> L1` seam across the belfry louvers; `r_full = 32` `BakeQueue` `<= 4.0 GB` RSS cap and `64`-slot `JobLoop` scaling stay in Plan 0204 while all `L1..L3` zero-gap roof/tower proofs remain intact. |
 
 ## Implementation log
 
