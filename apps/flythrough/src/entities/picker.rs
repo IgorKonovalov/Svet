@@ -1,4 +1,4 @@
-//! The chooser (the menu's dynamic page, `hud::menu::PageId::Entities`): each library entry's
+//! The chooser (the menu's dynamic page, `hud::menu::PageId::Palette`): each library entry's
 //! rows as the page draws them; and the ghost, placement mode's selected entry standing at
 //! the aim (`super::belt::stand`; a surface body on the aimed face) facing the camera turned
 //! by the belt's turn, a real entity in the set that a click leaves placed under its own id.

@@ -46,7 +46,7 @@ can click controls directly without accidental camera drift:
 - **`Tab` settings drawer:** left-docked two-column drawer (`<= 56` cols wide at `>= 1280x720`,
   leaving the live 3D viewport visible on the right) generated directly from `TOGGLES` and
   `ACTIONS`. Click category tabs on the left rail (with `Diagnostics` collapsed by default under
-  `[+] Diagnostics`), flip `[ ON ]`/`[OFF ]` pills, click/drag numeric bars, or type anywhere to
+  `[+] Diagnostics`), flip `[ ON ]`/`[ OFF ]` pills, click/drag numeric bars, or type anywhere to
   search every setting; full keyboard (`Up`/`Down`/`Left`/`Right`/`Enter`/`Esc`) and gamepad
   parity remain active.
 - **`B` / `` ` `` Unified Asset Palette:** category tabs (`All`, `Entities`, `Structures`,

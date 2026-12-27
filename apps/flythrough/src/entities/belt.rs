@@ -1,7 +1,8 @@
 //! The belt and placement mode: nine slots, each holding a library entry or nothing, one
 //! selected; while the mode is on the selected slot's entry stands at the aim as the ghost (a
 //! real instance in the set, `super::Walkers::preview`) and a click places it. The belt is
-//! drawn along the bottom of the window only in the mode ([`append_belt`]). Where the ghost
+//! always visible along the bottom of the window in interactive free-fly (`!headless && !tester
+//! && !embedded && !take`, [`append_belt`]). Where the ghost
 //! stands is [`stand`]: the camera ray's first world hit within [`PLACE_REACH`], never nearer
 //! than the model's own size allows, dropped to the floor under a wall or a ceiling hit (a
 //! surface body's on the face it hits, [`Stand::Surface`]). A slot holds an entity or a
@@ -540,11 +541,10 @@ fn slot_words(m: &Modes, i: Item) -> &str {
         Item::Light(LightPlaceKind::VoxelLamp) => "lamp",
         Item::Prop(p) => prop_name(p),
     };
-    let mut end = name.len().min(SLOT_COLS - 2);
-    while !name.is_char_boundary(end) {
-        end -= 1;
+    match name.char_indices().nth(SLOT_COLS - 2) {
+        Some((end, _)) => &name[..end],
+        None => name,
     }
-    &name[..end]
 }
 
 /// Single-character kind badge drawn in the top-right corner of an occupied belt card.
@@ -757,7 +757,8 @@ pub fn append_belt_mode(
 
     let (pill_words, pill_color, pill_fill, refused) = belt_pill_style(m, mode);
     let pill_cut = cut_to(&pill_words, cols);
-    let pill_col = cols.saturating_sub(pill_cut.len()) / 2;
+    let pill_chars = pill_cut.chars().count();
+    let pill_col = cols.saturating_sub(pill_chars) / 2;
     let mut row = String::with_capacity(cols);
     row.extend(std::iter::repeat_n(' ', pill_col));
     row.push_str(&pill_cut);
@@ -766,7 +767,7 @@ pub fn append_belt_mode(
         let pill_box = HudBox {
             col: pill_col as u32,
             row: first as u32,
-            cols: pill_cut.len().min(cols.saturating_sub(pill_col)) as u32,
+            cols: pill_chars.min(cols.saturating_sub(pill_col)) as u32,
             rows: 1,
         };
         paint.fills.push((pill_box, pill_fill));
@@ -788,32 +789,39 @@ pub fn append_belt_mode(
     for r in 0..5 {
         row.clear();
         row.extend(std::iter::repeat_n(' ', x0));
+        let mut cell_col = x0;
         for s in 0..SLOTS {
-            let start = row.len();
+            let start = cell_col;
             match r {
                 1 => {
                     row.push(' ');
                     row.push(char::from(b'1' + s as u8));
+                    cell_col += 2;
                     if let Some(item) = belt.slots[s] {
                         row.push_str("    ");
                         row.push(slot_badge(item));
+                        cell_col += 5;
                     }
                 }
                 2 if !icon_ready(s) => {
                     row.push(' ');
+                    cell_col += 1;
                     if let Some(i) = belt.slots[s] {
-                        row.push_str(slot_words(m, i));
+                        let w = slot_words(m, i);
+                        row.push_str(w);
+                        cell_col += w.chars().count();
                     }
                 }
                 _ => {}
             }
-            while row.len() < start + SLOT_COLS {
+            while cell_col < start + SLOT_COLS {
                 row.push(' ');
+                cell_col += 1;
             }
         }
         if r == 0 && mode == BeltVisualMode::WorldPlacing && m.snap == Snap::Free {
             row.push(' ');
-            free_col = Some(row.len());
+            free_col = Some(cell_col + 1);
             row.push_str(Snap::Free.name());
         }
         push_row(text, colors, &cut_to(&row, cols), HudColor::White);
@@ -841,9 +849,12 @@ pub fn append_belt_mode(
     }
 }
 
-/// `row` cut to `cols` bytes (its cells are ASCII).
+/// `row` cut to at most `cols` characters on a UTF-8 char boundary.
 fn cut_to(row: &str, cols: usize) -> String {
-    row[..row.len().min(cols)].to_owned()
+    match row.char_indices().nth(cols) {
+        Some((idx, _)) => row[..idx].to_owned(),
+        None => row.to_owned(),
+    }
 }
 
 #[cfg(test)]

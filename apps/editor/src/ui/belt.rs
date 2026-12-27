@@ -165,7 +165,7 @@ pub fn draw_belt_and_controls(
     let mut out = BeltPaint::default();
     belt.slot_rects = [None; BELT_SLOTS];
     belt.belt_rect = None;
-    if viewport.height() <= 64.0 {
+    if viewport.height() <= 64.0 || viewport.width() <= 64.0 {
         return out;
     }
 
@@ -227,7 +227,7 @@ fn draw_belt_bar(
     let gap = 4.0f32;
     let count = belt.slots.len().min(BELT_SLOTS);
     let total_w = (count as f32 * slot_w + (count.saturating_sub(1)) as f32 * gap + 18.0)
-        .min(viewport.width() - 16.0);
+        .min((viewport.width() - 16.0).max(0.0));
     let bar_h = slot_h + 10.0;
     let bar_rect = egui::Rect::from_min_size(
         egui::pos2(viewport.center().x - total_w * 0.5, bottom_y - bar_h),

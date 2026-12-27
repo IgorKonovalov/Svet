@@ -263,13 +263,43 @@ pub fn option_activation(opt: PaletteOption) -> Option<Activated> {
     }
 }
 
+fn ascii_cell(ch: char) -> u8 {
+    if ch.is_ascii() && (32..=126).contains(&(ch as u8)) {
+        ch as u8
+    } else if ch.is_ascii_control() {
+        b' '
+    } else {
+        b'?'
+    }
+}
+
+/// Truncates `s` to at most `max_chars` Unicode scalar values on a UTF-8 char boundary.
+fn cut_head(s: &str, max_chars: usize) -> &str {
+    match s.char_indices().nth(max_chars) {
+        Some((idx, _)) => &s[..idx],
+        None => s,
+    }
+}
+
+/// Keeps the trailing `max_chars` Unicode scalar values of `s` on a UTF-8 char boundary.
+fn cut_tail(s: &str, max_chars: usize) -> &str {
+    let count = s.chars().count();
+    if count <= max_chars {
+        return s;
+    }
+    match s.char_indices().nth(count - max_chars) {
+        Some((idx, _)) => &s[idx..],
+        None => s,
+    }
+}
+
 fn put_str(grid: &mut [Vec<u8>], r: usize, c: usize, s: &str) {
     if r >= grid.len() {
         return;
     }
-    for (i, b) in s.bytes().enumerate() {
+    for (i, ch) in s.chars().enumerate() {
         if c + i < grid[r].len() {
-            grid[r][c + i] = b;
+            grid[r][c + i] = ascii_cell(ch);
         }
     }
 }
@@ -323,11 +353,7 @@ fn write_palette_header(
         }
     } else {
         let max_len = (SEARCH_BOX.cols as usize).saturating_sub(6);
-        let tail = if filter.len() > max_len {
-            &filter[filter.len() - max_len..]
-        } else {
-            filter
-        };
+        let tail = cut_tail(filter, max_len);
         format!("/ {tail}")
     };
     put_str(
@@ -397,8 +423,8 @@ fn write_palette_cards(
             }
             let name = item_display_name(m, item);
             let max_n = (cb.cols as usize).saturating_sub(2);
-            let cut = &name[..name.len().min(max_n)];
-            let pad = (cb.cols as usize).saturating_sub(cut.len()) / 2;
+            let cut = cut_head(&name, max_n);
+            let pad = (cb.cols as usize).saturating_sub(cut.chars().count()) / 2;
             put_str(
                 grid,
                 (cb.row + cb.rows - 2) as usize,
@@ -452,13 +478,13 @@ pub fn write_palette(
     }
 
     if let Some(line) = notice {
-        let cut = &line[..line.len().min(cols.saturating_sub(6))];
+        let cut = cut_head(line, cols.saturating_sub(6));
         put_str(&mut grid, 33, 3, cut);
         paint.spans.push((
             HudBox {
                 col: 3,
                 row: 33,
-                cols: cut.len() as u32,
+                cols: cut.chars().count() as u32,
                 rows: 1,
             },
             HudColor::Amber,
@@ -494,25 +520,15 @@ pub fn write_palette(
 
 /// Writes the selected asset's inspector details, contextual options and `[ Place ]` button.
 fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Paint) {
-    let put = |grid: &mut [Vec<u8>], r: usize, c: usize, s: &str| {
-        if r >= grid.len() {
-            return;
-        }
-        for (i, b) in s.bytes().enumerate() {
-            if c + i < grid[r].len() {
-                grid[r][c + i] = b;
-            }
-        }
-    };
     let name = item_display_name(m, item);
-    put(grid, 7, 59, &name[..name.len().min(16)]);
+    put_str(grid, 7, 59, cut_head(&name, 16));
     let kind_label = match item {
         Item::Entity(_) => "Entity",
         Item::Structure(_) => "Structure",
         Item::Light(_) => "Light",
         Item::Prop(_) => "Rigid Prop",
     };
-    put(grid, 8, 59, kind_label);
+    put_str(grid, 8, 59, kind_label);
     paint.spans.push((
         HudBox {
             col: 59,
@@ -534,15 +550,16 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
         Some(s) => format!("Belt: Slot {}", s + 1),
         None => "Belt: unassigned".to_owned(),
     };
-    put(grid, 14, 59, &slot_str);
+    put_str(grid, 14, 59, &slot_str);
 
     if let Some(err) = item_error_msg(m, item) {
-        put(grid, 15, 59, &err[..err.len().min(16)]);
+        let cut = cut_head(&err, 16);
+        put_str(grid, 15, 59, cut);
         paint.spans.push((
             HudBox {
                 col: 59,
                 row: 15,
-                cols: err.len().min(16) as u32,
+                cols: cut.chars().count() as u32,
                 rows: 1,
             },
             HudColor::Red,
@@ -553,8 +570,8 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
         let label = option_label(opt, item, m);
         paint.fills.push((bx, HudFill::Slate));
         paint.borders.push(HudBorder::frame(bx, HudColor::Slate));
-        let cut = &label[..label.len().min((bx.cols as usize).saturating_sub(4))];
-        put(grid, (bx.row + 1) as usize, bx.col as usize + 2, cut);
+        let cut = cut_head(&label, (bx.cols as usize).saturating_sub(4));
+        put_str(grid, (bx.row + 1) as usize, bx.col as usize + 2, cut);
     }
 
     // Primary [ Place ] CTA button.
@@ -562,7 +579,7 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
     paint
         .borders
         .push(HudBorder::frame(PLACE_BTN_BOX, HudColor::Amber));
-    put(
+    put_str(
         grid,
         (PLACE_BTN_BOX.row + 1) as usize,
         PLACE_BTN_BOX.col as usize + 2,
@@ -628,5 +645,89 @@ pub fn item_error_msg(m: &Modes, item: Item) -> Option<String> {
             .map(str::to_owned)
             .or_else(|| crate::structures::words::refusal(m, j)),
         Item::Light(_) | Item::Prop(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entities::belt::{BeltVisualMode, append_belt_mode};
+    use crate::entities::library::Entry;
+    use crate::hud::menu::{Menu, MenuInput, PageId, RunView};
+    use svet_render::settings::Lighting;
+
+    #[test]
+    fn utf8_asset_name_and_notice_never_panic_or_blank_rows() {
+        let mut m = Modes::new(Lighting::default(), 0.0);
+        m.walkers.library.entries.push(Entry {
+            name: "château_étoile".to_owned(),
+            source: Err("échec_château_très_long".to_owned()),
+            flagged: false,
+        });
+        let item = Item::Entity(0);
+        m.walkers.belt.slots[0] = Some(item);
+        m.walkers.belt.selected = 0;
+        m.walkers.belt.on = true;
+
+        let mut menu = Menu::default();
+        menu.open_at(PageId::Palette);
+        let view = RunView::default();
+        for ch in "château_étoile_filtre_très_long".chars() {
+            menu.input(MenuInput::Type(ch), &m, &view);
+        }
+
+        let mut text = String::new();
+        let mut colors = Vec::new();
+        let mut paint = Paint::default();
+        write_palette(
+            &menu,
+            &[item],
+            &m,
+            Some("château_étoile — notice très longue"),
+            &mut text,
+            &mut colors,
+            &mut paint,
+        );
+        let lines: Vec<&str> = text.lines().collect();
+        // Inspector name row (7), card name row (12), inspector error row (15), notice row (33).
+        assert!(
+            lines.get(7).is_some_and(|l| l.contains("ch?teau_?toile")),
+            "inspector row should contain sanitized name, got: {:?}",
+            lines.get(7)
+        );
+        assert!(
+            lines.get(12).is_some_and(|l| l.contains("ch?teau_?toile")),
+            "card row should contain sanitized name, got: {:?}",
+            lines.get(12)
+        );
+        assert!(
+            lines.get(15).is_some_and(|l| l.contains("?chec_ch?teau")),
+            "error row should be non-blank, got: {:?}",
+            lines.get(15)
+        );
+        assert!(
+            lines.get(33).is_some_and(|l| l.contains("ch?teau_?toile")),
+            "notice row should be non-blank, got: {:?}",
+            lines.get(33)
+        );
+
+        let mut belt_text = String::new();
+        let mut belt_colors = Vec::new();
+        let mut belt_paint = Paint::default();
+        append_belt_mode(
+            &mut belt_text,
+            &mut belt_colors,
+            (80, 45),
+            &m,
+            BeltVisualMode::WorldPlacing,
+            None,
+            0.0,
+            crate::hud::BANNER_MS,
+            &mut belt_paint,
+        );
+        assert!(
+            belt_text.contains("château") || belt_text.contains("châtea"),
+            "belt should include UTF-8 asset name without panic: {belt_text}"
+        );
     }
 }
