@@ -100,7 +100,7 @@ pub trait WorldSource {
 ## Risks & open questions
 
 - **Seam mismatch between discrete `L5` voxel steps (`3.2 m` / `1.6 m`) and smooth heightfield interpolation:** Within the `256 m` overlap `[far_limit - overlap, far_limit]`, `far_skirt.wgsl` blends skirt depth/radiance behind `L5` only past `far_limit - overlap` and matches `L5`'s `sun_term` + `E_sky` + `sky_aerial` formulation so no brightness band appears at `4.1 km` (`gpu_far_skirt` asserts `<= 0.025` luma step).
-- **Coordination with `Plan 0187` (`Group::Clouds` BSM):** If `Plan 0202` lands before `Plan 0187`, `far_skirt.wgsl` multiplies sun visibility by a clean `skirt_cloud_transmittance(world_p)` stub returning `1.0` that `Plan 0187` (or `0202` when rebased after `0187`) wires directly to `cloud_bsm`; zero duplicate shadow maps.
+- **Coordination with `Plan 0187` (`Group::Clouds` BSM & low-cloud peak depth clipping):** `far_skirt.wgsl` multiplies sun visibility by `cloud_bsm` transmittance (zero duplicate shadow maps) and runs before `cloud_march` (or writes skirt hit distance into `hit_pos.w` / skirt depth) so `4..20 km` mountain peaks rising *above* a low valley cloud sea cleanly occlude clouds behind the ridge while clouds in front of the ridge composite over the lower slopes.
 - **Large coordinate precision (`20 km` = `200,000` voxels at `10 cm`, `400,000` at `5 cm`):** Well within `WorldLimits::DEFAULT.coord_max` (`+-4,194,304` voxels) and `i32` (`+-2.14e9`); WGSL skirt intersection and projection run in camera-relative float offsets `p - origin` so `f32` precision stays sub-centimetre out to `20 km`.
 
 ## What this plan does NOT do
