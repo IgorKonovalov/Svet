@@ -151,6 +151,27 @@ fn walk_mode_is_allowed_on_bounded_and_streamed_worlds() {
     assert!(bounded.walk && bounded.mode.is_level());
 }
 
+#[test]
+fn notre_dame_default_residency_is_18_with_r_lod_at_least_24_and_allows_override() {
+    for profile in ["floor", "rich"] {
+        let nd = parse_args_from(argv(&["--source", "notre-dame", "--profile", profile]))
+            .expect("notre-dame profile parses");
+        assert_eq!(nd.residency.r_full, 18, "profile {profile}");
+        assert!(
+            nd.residency.r_lod >= 24,
+            "profile {profile}: r_lod={}",
+            nd.residency.r_lod
+        );
+        assert_eq!(nd.render_settings().lod.r_full, 18, "profile {profile}");
+    }
+    let explicit = parse_args_from(argv(&["--source", "notre-dame", "--residency", "32,40"]))
+        .expect("explicit notre-dame --residency override parses");
+    assert_eq!(
+        (explicit.residency.r_full, explicit.residency.r_lod),
+        (32, 40)
+    );
+}
+
 /// `--save` and `--replay` take a path, need the bounded level, and do not combine.
 #[test]
 fn save_and_replay_need_the_level() {

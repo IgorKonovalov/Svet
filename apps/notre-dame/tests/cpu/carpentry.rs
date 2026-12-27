@@ -636,3 +636,358 @@ fn fleche_96m_spire_is_continuous_and_unbroken_across_clip_levels_1_to_3() {
         assert_coarse_fleche_connected(&src, level);
     }
 }
+
+/// Samples a coarse clip level `level` (`1..=3`) across a 3D cell box `[cx0..=cx1, cy0..=cy1, cz0..=cz1]`
+/// using `NotreDameSource::coarse_chunk` only (caching each touched coarse chunk once).
+fn sample_coarse_box(
+    src: &NotreDameSource,
+    level: u8,
+    min: [i32; 3],
+    max: [i32; 3],
+) -> (Vec<svet_world::MaterialId>, [usize; 3]) {
+    let sx = (max[0] - min[0] + 1) as usize;
+    let sy = (max[1] - min[1] + 1) as usize;
+    let sz = (max[2] - min[2] + 1) as usize;
+    let mut grid = vec![AIR; sx * sy * sz];
+    let idx = |ix: usize, iy: usize, iz: usize| ix + sx * (iy + sy * iz);
+    let cmin = min.map(|v| v.div_euclid(CHUNK_EDGE));
+    let cmax = max.map(|v| v.div_euclid(CHUNK_EDGE));
+    let mut chunk = Chunk::uniform(AIR);
+
+    for ccz in cmin[2]..=cmax[2] {
+        for ccy in cmin[1]..=cmax[1] {
+            for ccx in cmin[0]..=cmax[0] {
+                let fill = src.coarse_chunk(
+                    ClipCoord::new(level, [ccx, ccy, ccz]),
+                    MipRule::AnySolid,
+                    &mut chunk,
+                );
+                assert!(
+                    !matches!(fill, ClipFill::Unsupported),
+                    "coarse_chunk unsupported at L{level} [{ccx}, {ccy}, {ccz}]"
+                );
+                if matches!(fill, ClipFill::Uniform(m) if m == AIR) {
+                    continue;
+                }
+                let gx0 = (ccx * CHUNK_EDGE).max(min[0]);
+                let gx1 = (ccx * CHUNK_EDGE + CHUNK_EDGE - 1).min(max[0]);
+                let gy0 = (ccy * CHUNK_EDGE).max(min[1]);
+                let gy1 = (ccy * CHUNK_EDGE + CHUNK_EDGE - 1).min(max[1]);
+                let gz0 = (ccz * CHUNK_EDGE).max(min[2]);
+                let gz1 = (ccz * CHUNK_EDGE + CHUNK_EDGE - 1).min(max[2]);
+                for cz in gz0..=gz1 {
+                    let lz = cz.rem_euclid(CHUNK_EDGE);
+                    let iz = (cz - min[2]) as usize;
+                    for cy in gy0..=gy1 {
+                        let ly = cy.rem_euclid(CHUNK_EDGE);
+                        let iy = (cy - min[1]) as usize;
+                        for cx in gx0..=gx1 {
+                            let m = match fill {
+                                ClipFill::Uniform(m) => m,
+                                ClipFill::Cells => {
+                                    let lx = cx.rem_euclid(CHUNK_EDGE);
+                                    let slot = brick_slot([lx / 8, ly / 8, lz / 8]);
+                                    let vi = ((lx % 8) + 8 * (ly % 8) + 64 * (lz % 8)) as usize;
+                                    chunk.brick(slot).get(vi)
+                                }
+                                ClipFill::Unsupported => unreachable!(),
+                            };
+                            if m != AIR {
+                                grid[idx((cx - min[0]) as usize, iy, iz)] = m;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    (grid, [sx, sy, sz])
+}
+
+fn assert_coarse_roof_sealed(src: &NotreDameSource, level: u8) {
+    use notre_dame::carpentry::{ATTIC_X_START, TRANSEPT_HALF_SPAN};
+    use notre_dame::plan::{
+        APSE_CX, CHOIR_END_X, CROSSING_MID_X, TRANSEPT_INNER_Y, WEST_MASSIF_END_X, apse_two_r,
+        two_dy,
+    };
+    use notre_dame::roof::{ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W};
+
+    let rows = src.rows;
+    let is_lead_or_gilt =
+        |m| m == rows.lead_plate || m == rows.lead_batten || m == rows.lead_crest || m == rows.gilt;
+    let is_stone = |m| m == rows.ashlar || m == rows.trim || m == rows.plinth || m == rows.slate;
+    let e = 1i32 << level;
+    let pad = e / 2;
+    let off = e / 2 - 1;
+    let cell_of = |v: i32| v.div_euclid(e);
+
+    let nave_min = [
+        cell_of(ATTIC_X_START),
+        cell_of(-ROOF_PARAPET_HALF_W - 4),
+        cell_of(WALL_PLATE_Z - 4),
+    ];
+    let nave_max = [
+        cell_of(APSE_CX + ROOF_HALF_SPAN),
+        cell_of(ROOF_PARAPET_HALF_W + 40),
+        cell_of(ROOF_CREST_TOP_Z + 8),
+    ];
+    let (roof_grid, [rsx, rsy, rsz]) = sample_coarse_box(src, level, nave_min, nave_max);
+    let ridx = |ix: usize, iy: usize, iz: usize| ix + rsx * (iy + rsy * iz);
+
+    let mut roof_cols_checked = 0usize;
+    let mut roof_holes = 0usize;
+    for cy in nave_min[1]..=nave_max[1] {
+        let vy = cy * e + off;
+        let iy = (cy - nave_min[1]) as usize;
+        for cx in nave_min[0]..=nave_max[0] {
+            let vx = cx * e + off;
+            let ix = (cx - nave_min[0]) as usize;
+            let in_straight = (ATTIC_X_START..CHOIR_END_X).contains(&vx)
+                && two_dy(vx, vy).abs() / 2 <= ROOF_HALF_SPAN;
+            let in_apse = vx >= APSE_CX && apse_two_r(vx, vy) / 2 <= ROOF_HALF_SPAN;
+            if !(in_straight || in_apse) {
+                continue;
+            }
+            roof_cols_checked += 1;
+            let inside_west_tower_wall = vx < WEST_MASSIF_END_X - 8 + pad && vy.abs() >= 124 - pad;
+            let sealed = (0..rsz).any(|iz| {
+                let m = roof_grid[ridx(ix, iy, iz)];
+                is_lead_or_gilt(m) || (inside_west_tower_wall && is_stone(m))
+            });
+            if !sealed {
+                roof_holes += 1;
+            }
+        }
+    }
+
+    let tr_min = [
+        cell_of(CROSSING_MID_X - TRANSEPT_HALF_SPAN),
+        cell_of(-TRANSEPT_INNER_Y),
+        cell_of(WALL_PLATE_Z - 4),
+    ];
+    let tr_max = [
+        cell_of(CROSSING_MID_X + TRANSEPT_HALF_SPAN),
+        cell_of(TRANSEPT_INNER_Y),
+        cell_of(ROOF_CREST_TOP_Z + 8),
+    ];
+    let (tr_grid, [trsx, trsy, trsz]) = sample_coarse_box(src, level, tr_min, tr_max);
+    let tridx = |ix: usize, iy: usize, iz: usize| ix + trsx * (iy + trsy * iz);
+    for cy in tr_min[1]..=tr_max[1] {
+        let vy = cy * e + off;
+        if vy.abs() >= TRANSEPT_INNER_Y {
+            continue;
+        }
+        let iy = (cy - tr_min[1]) as usize;
+        let on_transept_gable = vy.abs() >= TRANSEPT_INNER_Y - pad;
+        for cx in tr_min[0]..=tr_max[0] {
+            let vx = cx * e + off;
+            if (vx - CROSSING_MID_X).abs() > TRANSEPT_HALF_SPAN {
+                continue;
+            }
+            let ix = (cx - tr_min[0]) as usize;
+            roof_cols_checked += 1;
+            let sealed = (0..trsz).any(|iz| {
+                let m = tr_grid[tridx(ix, iy, iz)];
+                is_lead_or_gilt(m) || (on_transept_gable && is_stone(m))
+            });
+            if !sealed {
+                roof_holes += 1;
+            }
+        }
+    }
+    assert!(
+        roof_cols_checked > 500,
+        "L{level} checked too few roof columns ({roof_cols_checked})"
+    );
+    assert_eq!(
+        roof_holes, 0,
+        "coarse_chunk L{level} left {roof_holes} vertical sky-leak hole(s) across {roof_cols_checked} roof columns"
+    );
+
+    if level == 1 {
+        assert_coarse_l1_crest_and_parapets(src, nave_min, &roof_grid, [rsx, rsy, rsz]);
+    }
+}
+
+fn assert_coarse_l1_crest_and_parapets(
+    src: &NotreDameSource,
+    nave_min: [i32; 3],
+    roof_grid: &[svet_world::MaterialId],
+    [rsx, rsy, _rsz]: [usize; 3],
+) {
+    use notre_dame::roof::{ROOF_CREST_TOP_Z, ROOF_PARAPET_HALF_W};
+
+    let rows = src.rows;
+    let is_stone = |m| m == rows.ashlar || m == rows.trim || m == rows.plinth || m == rows.slate;
+    let cell_of = |v: i32| v.div_euclid(2);
+    let ridx = |ix: usize, iy: usize, iz: usize| ix + rsx * (iy + rsy * iz);
+
+    let mut crest_missing = 0usize;
+    for vx in (200..1240).step_by(2).chain((1600..2100).step_by(2)) {
+        let ix = (cell_of(vx) - nave_min[0]) as usize;
+        let iy = (cell_of(notre_dame::centerline_y(vx)) - nave_min[1]) as usize;
+        let cz_lo = (cell_of(ROOF_RIDGE_Z) - nave_min[2]) as usize;
+        let cz_hi = (cell_of(ROOF_CREST_TOP_Z) - nave_min[2]) as usize;
+        let has_crest = (cz_lo..=cz_hi).any(|iz| {
+            let m = roof_grid[ridx(ix, iy, iz)];
+            m == rows.lead_crest || m == rows.lead_batten
+        });
+        if !has_crest {
+            crest_missing += 1;
+        }
+    }
+    assert_eq!(
+        crest_missing, 0,
+        "coarse_chunk L1 dropped {crest_missing} ridge cresting station(s)"
+    );
+
+    let mut parapet_missing = 0usize;
+    for vx in (320..1200).step_by(4).chain((1620..2100).step_by(4)) {
+        let cy_c = notre_dame::centerline_y(vx);
+        for sign in [-1, 1] {
+            let vy = cy_c + sign * (ROOF_PARAPET_HALF_W - 3);
+            let ix = (cell_of(vx) - nave_min[0]) as usize;
+            let iy = (cell_of(vy) - nave_min[1]) as usize;
+            let cz_lo = (cell_of(WALL_PLATE_Z) - nave_min[2]) as usize;
+            let cz_hi = (cell_of(WALL_PLATE_Z + 14) - nave_min[2]) as usize;
+            if !(cz_lo..=cz_hi).any(|iz| is_stone(roof_grid[ridx(ix, iy, iz)])) {
+                parapet_missing += 1;
+            }
+        }
+    }
+    assert_eq!(
+        parapet_missing, 0,
+        "coarse_chunk L1 dropped {parapet_missing} eave parapet column(s)"
+    );
+}
+
+fn assert_coarse_west_towers_sealed(src: &NotreDameSource, level: u8) {
+    use notre_dame::plan::{
+        CHIMERA_GALLERY_Z, NORTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO, TOWER_TOP_Z, WEST_MASSIF_END_X,
+        WEST_OUTER_X,
+    };
+
+    let rows = src.rows;
+    let is_stone = |m| m == rows.ashlar || m == rows.trim || m == rows.plinth || m == rows.slate;
+    let e = 1i32 << level;
+    let off = e / 2 - 1;
+    let cell_of = |v: i32| v.div_euclid(e);
+    let tower_x_hi = WEST_MASSIF_END_X - 8;
+
+    let mut tower_cols_checked = 0usize;
+    let mut tower_roof_holes = 0usize;
+    let mut tower_wall_holes = 0usize;
+    for (y_lo, y_hi) in [(SOUTH_TOWER_Y_LO, -132), (132, NORTH_TOWER_Y_HI)] {
+        let t_min = [
+            cell_of(WEST_OUTER_X),
+            cell_of(y_lo),
+            cell_of(if level == 1 { CHIMERA_GALLERY_Z } else { 1328 }),
+        ];
+        let t_max = [
+            cell_of(tower_x_hi - 1),
+            cell_of(y_hi - 1),
+            cell_of(TOWER_TOP_Z),
+        ];
+        let (t_grid, [tsx, tsy, tsz]) = sample_coarse_box(src, level, t_min, t_max);
+        let tidx = |ix: usize, iy: usize, iz: usize| ix + tsx * (iy + tsy * iz);
+        let cz_slab_lo = (cell_of(1332) - t_min[2]).max(0) as usize;
+        let cz_slab_hi = (cell_of(1352) - t_min[2]).min(tsz as i32 - 1) as usize;
+        for cy in t_min[1]..=t_max[1] {
+            let vy = cy * e + off;
+            if !(y_lo..y_hi).contains(&vy) {
+                continue;
+            }
+            let iy = (cy - t_min[1]) as usize;
+            for cx in t_min[0]..=t_max[0] {
+                let vx = cx * e + off;
+                if !(WEST_OUTER_X..tower_x_hi).contains(&vx) {
+                    continue;
+                }
+                let ix = (cx - t_min[0]) as usize;
+                tower_cols_checked += 1;
+                if !(cz_slab_lo..=cz_slab_hi).any(|iz| is_stone(t_grid[tidx(ix, iy, iz)])) {
+                    tower_roof_holes += 1;
+                }
+                if level == 1 {
+                    let edge_d = (vx - WEST_OUTER_X)
+                        .min((tower_x_hi - 1) - vx)
+                        .min(vy - y_lo)
+                        .min((y_hi - 1) - vy);
+                    if edge_d < 20 {
+                        for cz in cell_of(CHIMERA_GALLERY_Z + 8)..cell_of(1332) {
+                            let iz = (cz - t_min[2]) as usize;
+                            if !is_stone(t_grid[tidx(ix, iy, iz)]) {
+                                tower_wall_holes += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        tower_cols_checked > 400,
+        "L{level} checked too few West Tower columns ({tower_cols_checked})"
+    );
+    assert_eq!(
+        tower_roof_holes, 0,
+        "coarse_chunk L{level} left {tower_roof_holes} vertical sky-leak hole(s) on West Tower roofs"
+    );
+    assert_eq!(
+        tower_wall_holes, 0,
+        "coarse_chunk L{level} left {tower_wall_holes} perimeter wall hole(s) on West Towers"
+    );
+}
+
+fn assert_coarse_l1_flyers_sealed(src: &NotreDameSource) {
+    use notre_dame::buttresses::{FLYER_INNER_Y, FLYER_OUTER_Y};
+    use notre_dame::plan::PIER_XS;
+
+    let rows = src.rows;
+    let is_stone = |m| m == rows.ashlar || m == rows.trim || m == rows.plinth || m == rows.slate;
+    let cell_of = |v: i32| v.div_euclid(2);
+
+    for px in [PIER_XS[3], PIER_XS[11]] {
+        let cy_c = notre_dame::centerline_y(px);
+        let f_min = [
+            cell_of(px - 2),
+            cell_of(cy_c + FLYER_INNER_Y + 20),
+            cell_of(340),
+        ];
+        let f_max = [
+            cell_of(px + 2),
+            cell_of(cy_c + FLYER_OUTER_Y - 20),
+            cell_of(660),
+        ];
+        let (f_grid, [fsx, fsy, fsz]) = sample_coarse_box(src, 1, f_min, f_max);
+        let fidx = |ix: usize, iy: usize, iz: usize| ix + fsx * (iy + fsy * iz);
+        let ix = (cell_of(px) - f_min[0]) as usize;
+        let mut flyer_gaps = 0usize;
+        for iy in 0..fsy {
+            let hits = (0..fsz)
+                .filter(|&iz| is_stone(f_grid[fidx(ix, iy, iz)]))
+                .count();
+            if hits < 2 {
+                flyer_gaps += 1;
+            }
+        }
+        assert_eq!(
+            flyer_gaps, 0,
+            "coarse_chunk L1 flying buttress at px={px} has {flyer_gaps} broken column(s)"
+        );
+    }
+}
+
+/// Phase 6 Done-when: `coarse_chunk` at clip levels `1`, `2` and `3` (`10 cm`, `20 cm`, `40 cm`)
+/// emits a completely watertight pitched lead roof across Nave, Crossing, Transepts, Choir and
+/// Apse (`x = 164..2258`), unbroken `L1` ridge cresting, parapets and flying buttresses, and
+/// watertight West Tower roof slabs + upper bell-chamber walls with `0` vertical sky-leak holes.
+#[test]
+fn coarse_chunk_l1_to_l3_roof_parapets_buttresses_and_west_towers_have_zero_gaps() {
+    let src = NotreDameSource::standalone(1);
+    for level in 1..=3u8 {
+        assert_coarse_roof_sealed(&src, level);
+        assert_coarse_west_towers_sealed(&src, level);
+    }
+    assert_coarse_l1_flyers_sealed(&src);
+}

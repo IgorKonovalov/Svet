@@ -50,7 +50,7 @@ The defining architectural feature of pre-2019 Notre-Dame is the vertical cut fr
 - **Owner skill:** dev
 - **What:** Lower `notre-dame`'s default `r_full` (`32 -> 18`, `58 m` `5 cm` near sphere + `10 cm` `L1` shell) to eliminate unmirrored nave roof gaps and `bake::Store` table-slot exhaustion on the West Towers, verify unbroken `coarse_chunk` `L1` roof coverage, and refresh Phase 4 RTX 3080 `Floor`/`Rich` readings.
 - **Files touched:** `apps/flythrough/src/`, `apps/notre-dame/src/`, `apps/notre-dame/tests/`, `apps/flythrough/tests/gpu_notre_dame.rs`, `docs/plans/logs/0178.md`
-- **Done when:** Headless CPU/lavapipe tests verify `notre-dame` defaults to `r_full = 18` (`r_lod >= 24`), `coarse_chunk` `L1` roof/tower geometry leaves `0` gaps across the nave/choir/West Towers outside `r_full = 18`, and a settled `parvis` + `west-towers` render at `r_full = 18` reports `0` `"no table slot free"` bake stalls and `0` pitch-black unlit stone tower chunks; refreshed RTX 3080 `Floor` & `Rich` 1080p readings (`forest`, `fleche`, `skyline`) hold `<= 16.6 ms` within `<= 4.0 GB` settled process RSS, and `ci-cheap.mjs` (`22/22`) exits `0`.
+- **Done when:** Headless CPU/lavapipe tests verify `notre-dame` defaults to `r_full = 18` (`r_lod >= 24`), `coarse_chunk` `L1` roof/tower geometry leaves `0` gaps across the nave/choir/West Towers outside `r_full = 18`, and a settled `parvis` + West Towers render at `r_full = 18` reports `pool_full == 0`, `refused == 0`, `in_view waiting == 0` (`0` unbaked chunks) and `0` pitch-black unlit stone tower chunks (`JobLoop` `16 -> 64` open-slot scaling owned by Plan 0204 Phase 3); refreshed RTX 3080 `Floor` & `Rich` 1080p readings (`forest`, `fleche`, `skyline`, `parvis`) hold `<= 16.6 ms` within `<= 4.0 GB` settled process RSS, and `ci-cheap.mjs` (`22/22`) exits `0`.
 
 ## Data shapes
 
@@ -91,6 +91,7 @@ pub struct TrussFrame {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-27 | owner | 5, 6 | Session 3 window (`live/session3.sh` Run 10): carpentry, lead roof and `96 m` *flèche* approved; added Phase 6 to lower `notre-dame` default `r_full` (`32 -> 18`) eliminating unmirrored nave roof gaps and `bake::Store` table-slot exhaustion on West Towers (while engine-wide streaming `GpuWorld::sync` / `BakeQueue` scaling is drafted in Plan 0204). |
+| 2026-12-27 | orchestrator | 6 | Taken on the recommendation, orchestrator, 2026-12-27: test `bake::Store` headroom via `pool_full == 0`, `refused == 0`, `in_view waiting == 0` and `0` pitch-black stone tower squares in `0178` while `JobLoop` `16 -> 64` open-slot dispatch scaling stays in Plan 0204 Phase 3. |
 
 ## Implementation log
 
@@ -101,7 +102,7 @@ pub struct TrussFrame {
 | 3: Viollet-le-Duc's 1859 `96 m` crossing *flèche* and far-field spire silhouette | dev | done (`carpentry.rs` `0` mip islands L1..3, `gpu_notre_dame` `8.72 s < 9 s` lavapipe; see Notes) |
 | 4: Determinism update and `Floor`/`Rich` metallic roof and attic readings | dev | done (`determinism.rs` `1.91 s`, RTX `Floor` `7.23–8.28 ms` / `Rich` `8.57–10.16 ms <= 16.6 ms`, mirror `391–435 MB <= 3.0 GB`) |
 | 5: Owner window inside *"La Forêt"* and around the `96 m` *flèche* | human | done (2026-12-27, `live/session3.sh` Run 10; carpentry/roof/fleche approved; `r_full = 32` upload/bake-slot starvation addressed in Phase 6 + Plan 0204) |
-| 6: Default `notre-dame` residency tuning (`r_full = 18`), `L1` roof/bake-slot headroom check and refreshed readings | dev | not started |
+| 6: Default `notre-dame` residency tuning (`r_full = 18`), `L1` roof/bake-slot headroom check and refreshed readings | dev | done (`(18, 24)` default, `L1..L3` `0` roof/tower holes, `gpu_notre_dame` `8.994 s < 9 s` lavapipe, RTX `Floor` `7.45–7.84 ms` / `Rich` `9.12–9.59 ms <= 16.6 ms`, peak RSS `2.08–2.89 GB <= 4.0 GB`, `pool_full == 0`, `in_view waiting == 0`) |
 
 ### Notes
 
@@ -111,9 +112,9 @@ pub struct TrussFrame {
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (`apps/notre-dame` adds `carpentry`, `roof`, `fleche`, `nd-oak-*`/`nd-lead-*`/`nd-gilt` material rows and `forest`/`fleche` shots)
-- **Budget readings:** RTX 3080 Laptop / Ryzen 9 5900HS, `1920x1080` FSR 2 scale 2, `r_full = 32` (`137,065` full + `3 x 44,473` far chunks), `--settle-far`: `Floor` `7.23–8.28 ms` / `Rich` `8.57–10.16 ms <= 16.6 ms` (`light+spec` `0.61–1.13 ms`), near mirror live VRAM `391.2–435.0 MB <= 3.0 GB` (far clipmap `0.655 GB <= 0.72 GB`), chunk prep `18.8–22.1 us/chunk` (`docs/plans/logs/0178.md`)
-- **Tip check:** pending Phase 5 owner approval (Phase 4 `lane.sh phase` + `ci-cheap.mjs 22/22` pass)
-- **Outstanding `human` phases:** Phase 5
+- **Public API changed:** none in `crates/*` (`apps/notre-dame` adds `carpentry`, `roof`, `fleche`, `nd-oak-*`/`nd-lead-*`/`nd-gilt` material rows and `forest`/`fleche` shots; `apps/flythrough` lowers `notre_dame::RESIDENCY_FULL` to `(18, 24)` and `RESIDENCY_PORTABLE` to `(16, 24)`)
+- **Budget readings:** RTX 3080 Laptop / Ryzen 9 5900HS, `1920x1080` FSR 2 scale 2, `r_full = 18, r_lod = 24` (`24,405` full + `33,372` lod + `3 x 44,473` far chunks), `--settle-far`, standard `lane-run.sh auto` caps: `Floor` `7.45–7.84 ms` / `Rich` `9.12–9.59 ms <= 16.6 ms` (`light+spec` `0.61–1.18 ms`), near mirror live VRAM `133.2–214.8 MB <= 3.0 GB` (far clipmap `0.655 GB <= 0.72 GB`), settled process peak RSS `2.08–2.89 GB <= 4.0 GB`, `pool_full == 0`, `refused == 0`, `in_view waiting == 0` (`docs/plans/logs/0178.md`)
+- **Tip check:** `scripts/lane.sh tip` exit `0` (`6/6` sole gate + `node scripts/ci-cheap.mjs` `22/22`) and `scripts/lane.sh phase gpu_notre_dame` exit `0` (`752/752` quick, clippy clean, `gpu_notre_dame` `8.994 s < 9 s` lavapipe)
+- **Outstanding `human` phases:** none (Phase 5 approved 2026-12-27; Phase 6 `r_full = 18` residency verified headlessly and ready for close review)
 
 ## Followups

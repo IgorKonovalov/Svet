@@ -1,13 +1,18 @@
 //! Headless GPU verification of `--source notre-dame` (`0.05 m` voxels, `Plan 0177 Phase 3`,
-//! `Plan 0178 Phases 2 and 3`): renders `parvis`, `nave`, `--shot forest` and `96 m` *fleche*
-//! silhouette views (`parvis` near + `quai` `~260 m` clip level 3) on one shared software/test
-//! device + `Frame` so lavapipe completes inside `< 9 s`.
+//! `Plan 0178 Phases 2, 3 and 6`): verifies default `r_full = 18` (`r_lod >= 24`), renders
+//! `parvis`, `nave`, `--shot forest`, settled upper West Tower `BakeQueue` headroom (`pool_full == 0`,
+//! `in_view waiting == 0`, zero pitch-black sunlit tower stone) and `96 m` *fleche* silhouette
+//! views (`parvis` near + `quai` `~260 m` clip level 3) on one shared software/test device +
+//! `Frame` so lavapipe completes inside `< 9 s`.
 
 use flythrough::test_support as support;
 use support::{software_device, sync_now};
+use svet_render::bake::{QueueView, Slice};
 use svet_render::exposure::{AutoExposure, Exposure};
-use svet_render::test_support::FrameSetters;
-use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
+use svet_render::test_support::{FrameSetters, LightSetters};
+use svet_render::{
+    BakeSettings, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu,
+};
 use svet_world::{ChunkExtent, VoxelCoord, World, lod::MipRule};
 
 /// Compact `160 x 90` render target so lavapipe renders all cathedral viewpoints `< 9 s`.
@@ -28,6 +33,12 @@ const ATTIC_EXTENT: ([i32; 3], [i32; 3]) = ([5, -3, 10], [11, 3, 14]);
 /// Compact `102`-chunk near *fleche* slice (`[21, -1, 14] .. [24, 1, 31]`, `x in [1344, 1536)`,
 /// `y in [-64, 64)`, `z in [896, 1984)`) enclosing Viollet-le-Duc's `96 m` crossing spire.
 const FLECHE_NEAR_EXTENT: ([i32; 3], [i32; 3]) = ([21, -1, 14], [24, 1, 31]);
+
+/// Compact `8`-chunk upper North West Tower facade slice (`[0, 2, 20] .. [1, 6, 22]`,
+/// `x in [0, 64)`, `y in [128, 384)`, `z in [1280, 1408)`) enclosing the upper `69 m` West
+/// bell-chamber masonry, cornice and crown balustrade verified for `BakeQueue` headroom and
+/// zero pitch-black stone squares (`Plan 0178 Phase 6`).
+const TOWERS_EXTENT: ([i32; 3], [i32; 3]) = ([0, 2, 20], [1, 6, 22]);
 
 fn read_spire_hits(
     device: &wgpu::Device,
@@ -275,6 +286,172 @@ fn verify_forest_dormer_shafts(
     );
 }
 
+/// Phase 6 Done-when: settles the upper North West Tower (`TOWERS_EXTENT`) through the live
+/// `BakeQueue` at `notre-dame`'s default `r_full = 18` (`r_lod = 24`), asserting `pool_full == 0`,
+/// `drain_waiting == 0`, `unbaked == 0` (`q.empty()`), and `0` pitch-black unlit stone pixels on
+/// the sunlit West Tower facade under afternoon daylight.
+fn verify_west_towers_settled_bake_headroom(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    s: &svet_render::RenderSettings,
+    source: &notre_dame::NotreDameSource,
+) {
+    let world = World::generate(
+        ChunkExtent::new(TOWERS_EXTENT.0, TOWERS_EXTENT.1),
+        source,
+        &notre_dame::materials(),
+    )
+    .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+
+    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let cfg = GpuWorldConfig {
+        budget_bytes: s.build.mirror_budget_bytes.max(pool),
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let cam = flythrough::camera_looking_at(center([-240, 260, 1340]), center([16, 260, 1340]));
+    gpu.set_focus(VoxelCoord([16, 260, 1340]));
+    sync_world(&mut gpu, &world, "west-towers");
+
+    frame.reset_history();
+    frame.reset_exposure();
+    let clock = flythrough::daylight::Clock {
+        minutes: 15.5 * 60.0,
+        ..flythrough::daylight::Clock::default()
+    };
+    let media = flythrough::hud::Media {
+        level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
+        ..flythrough::hud::Media::default()
+    };
+    frame.set_sky(Some(media.on(clock.sky(notre_dame::PARVIS_Z as f32))));
+    frame.set_dt(1.0 / 60.0);
+
+    let bake_cfg = BakeSettings {
+        round: 64,
+        brick_samples: 4,
+        ..BakeSettings::default()
+    };
+    frame
+        .light_mut()
+        .start_bake_queue(&gpu, bake_cfg, Slice::flat(500.0));
+    frame.light_mut().set_bake_coarse(0, 0);
+
+    let [w, h] = frame.output_size();
+    let half_angle = svet_render::internals::view_half_angle(cam.vfov, w as f32 / h as f32);
+    let view = QueueView {
+        eye: cam.position.to_array(),
+        forward: cam.basis().0.to_array(),
+        resident: None,
+        samples: None,
+        hold: None,
+        half_angle,
+        frustum: None,
+        full_radius: Some(s.build.residency.r_full),
+        lod_radius: Some(s.build.residency.r_lod),
+        focal_px: None,
+    };
+
+    let mut last_stats = svet_render::bake::QueueStats::default();
+    let mut settled = false;
+    for _ in 0..128 {
+        last_stats = frame
+            .light_mut()
+            .bake_queue_step(&mut gpu, &world, &view)
+            .expect("west-towers bake queue runs")
+            .expect("west-towers bake queue step");
+        let _ = device.poll(wgpu::PollType::wait_indefinitely());
+        if frame
+            .light()
+            .bake_queue()
+            .expect("bake queue started")
+            .empty()
+        {
+            settled = true;
+            break;
+        }
+    }
+    assert!(
+        settled,
+        "west-towers BakeQueue did not settle within 128 steps (stats={last_stats:?})"
+    );
+    assert!(
+        last_stats.baked > 0,
+        "west-towers BakeQueue baked 0 chunks (stats={last_stats:?})"
+    );
+    assert_eq!(
+        last_stats.pool_full, 0,
+        "west-towers BakeQueue exhausted store pool (pool_full={})",
+        last_stats.pool_full
+    );
+    assert_eq!(
+        last_stats.drain_waiting, 0,
+        "west-towers BakeQueue left in-view chunks waiting (drain_waiting={})",
+        last_stats.drain_waiting
+    );
+    assert_eq!(
+        last_stats.depth, 0,
+        "west-towers BakeQueue left unbaked chunks in depth (depth={})",
+        last_stats.depth
+    );
+    assert_eq!(
+        last_stats.jobs, 0,
+        "west-towers BakeQueue left open jobs (jobs={})",
+        last_stats.jobs
+    );
+
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let pos =
+        svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(frame));
+    let info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+
+    let [iw, ih] = s.scale.internal([OUT_W, OUT_H]);
+    let sx = (OUT_W / iw.max(1)).max(1) as usize;
+    let sy = (OUT_H / ih.max(1)).max(1) as usize;
+    let mut outer_stone_hits = 0usize;
+    let mut black_stone_hits = 0usize;
+    let mut stone_luma_sum = 0.0f32;
+    for iy in 0..ih as usize {
+        for ix in 0..iw as usize {
+            let hi = iy * iw as usize + ix;
+            let found = (info[hi][3] & 1) != 0;
+            let p = pos[hi];
+            // Sunlit outer West limestone face of the upper North Tower (`x < 10`, excluding
+            // recessed dark slate belfry louvers inside `x >= 10` and edge grazing hits).
+            if found
+                && p[0] < 10.0
+                && (144.0..380.0).contains(&p[1])
+                && (1288.0..1372.0).contains(&p[2])
+            {
+                let ox = (ix * sx).min(OUT_W as usize - 1);
+                let oy = (iy * sy).min(OUT_H as usize - 1);
+                let pi = (oy * OUT_W as usize + ox) * 4;
+                let luma = 0.2126 * f32::from(rgba[pi])
+                    + 0.7152 * f32::from(rgba[pi + 1])
+                    + 0.0722 * f32::from(rgba[pi + 2]);
+                outer_stone_hits += 1;
+                stone_luma_sum += luma;
+                if luma < 20.0 {
+                    black_stone_hits += 1;
+                }
+            }
+        }
+    }
+    let mean_stone_luma = stone_luma_sum / outer_stone_hits.max(1) as f32;
+    assert!(
+        outer_stone_hits >= 150 && mean_stone_luma > 65.0,
+        "west-towers view missed sunlit outer North Tower limestone (hits={outer_stone_hits}, mean_luma={mean_stone_luma:.1})"
+    );
+    assert_eq!(
+        black_stone_hits, 0,
+        "settled west-towers view had {black_stone_hits}/{outer_stone_hits} pitch-black unlit stone tower pixels (mean_luma={mean_stone_luma:.1})"
+    );
+}
+
 #[test]
 fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     let argv = [
@@ -289,6 +466,15 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     let mut s = flythrough::cli::parse_args_from(argv)
         .expect("notre-dame flags parse")
         .render_settings();
+    assert_eq!(
+        s.build.residency.r_full, 18,
+        "notre-dame default r_full must be 18"
+    );
+    assert!(
+        s.build.residency.r_lod >= 24,
+        "notre-dame default r_lod must be >= 24 (got {})",
+        s.build.residency.r_lod
+    );
     let Exposure::Auto(auto) = s.lighting.exposure else {
         panic!("notre-dame starts under auto exposure");
     };
@@ -406,7 +592,11 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     drop(world);
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
 
-    // 4. Verify nonzero `96 m` crossing *fleche* silhouette hits from `parvis` (`near`, L0)
+    // 4. Settle the upper North West Tower through the live `BakeQueue` at `r_full = 18`
+    // and assert `pool_full == 0`, `drain_waiting == 0`, `unbaked == 0` and `0` pitch-black stone.
+    verify_west_towers_settled_bake_headroom(&device, &queue, &mut frame, &s, &source);
+
+    // 5. Verify nonzero `96 m` crossing *fleche* silhouette hits from `parvis` (`near`, L0)
     // and `quai` (`~260 m`, clip level 3).
     verify_fleche_silhouette_from_quai_l3_and_parvis_near(&device, &queue, &mut frame, &s, &source);
 }
