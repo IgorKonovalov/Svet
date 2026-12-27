@@ -32,7 +32,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) | Five-level far clipmap and MeshPool eviction | approved 12-26 | M5/M10, ADR-0142 (proposed). `CLIP_LEVELS 3->5` (`~4.1 km` at `10 cm`, `~2.05 km` at `5 cm`), pixel-footprint `r_clip` & `MeshPool` eviction `<= 0.72 GB`. +0 knobs. |
 | [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) | Toroidal heightfield far skirt to twenty kilometres | approved 12-26 | M5/M10, ADR-0142 (proposed). After 0201: `4..20 km` 2.5D toroidal skirt (`< 4 MiB`, `< 0.30 ms` RTX), `sky_aerial` `0..32 km`, deep water & `0187` BSM. +0 knobs. |
 | [0203](0203-nepal-himalayas-public-domain-dem-world.md) | Nepal Himalayas public-domain DEM world | approved 12-26 | M7/M10, ADR-0142 & 0141 (proposed). After 0187, 0200 & 0202: `apps/nepal` (`--source nepal`), `<= 320 KiB` NASADEM Khumbu tile, `10 cm` crags/tarns & `20 km` peaks. +0 knobs. |
-| [0204](0204-bounded-streaming-sync-eviction-and-bake-slots.md) | Bounded streaming sync, eviction and bake slots | draft 12-27 | M5/M7/M10, ADR-0143 (proposed). Ahead of 0201-0203: `O(1)` ring-bucketed `sync`, evicting `64 MiB` `ImagePool`, `64`-slot `bake::Store` & `<= 4.0 GB` RSS. +0 knobs. |
+| [0204](0204-bounded-streaming-sync-eviction-and-bake-slots.md) | Bounded streaming sync, eviction and bake slots | approved 12-27 | M5/M7/M10, ADR-0143 (proposed). Ahead of 0201-0203: `O(1)` ring-bucketed `sync`, evicting `64 MiB` `ImagePool`, `64`-slot `bake::Store` & `<= 4.0 GB` RSS. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

@@ -1,6 +1,6 @@
 # 0204: Bounded streaming sync, eviction and bake slots
 
-> **Status:** draft 2026-12-27
+> **Status:** approved 2026-12-27
 > **Created:** 2026-12-27
 > **Milestone:** M5, M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0143 (proposed), ADR-0013, ADR-0017, ADR-0056, ADR-0083, ADR-0089, ADR-0106, ADR-0136
