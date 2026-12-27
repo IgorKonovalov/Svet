@@ -10,9 +10,8 @@ use svet_physics::{BodyId, BodyKind, BodyWorld, PagedProps, QUAT_Q30_IDENTITY, S
 use svet_world::hash::{Fnv1a, SplitMix64};
 use svet_world::persist::{PersistConfig, SpillError, SpillIo};
 use svet_world::{
-    AIR, ChunkCoord, ChunkExtent, FIXED_ONE, Fixed3, FnSource, InputLog, LogFile, Material,
-    MaterialFlags, MaterialId, MaterialTable, Op, OpLog, OpResult, Prefab, PrefabRegistry, Shape,
-    World,
+    AIR, ChunkCoord, ChunkExtent, FIXED_ONE, Fixed3, FnSource, Material, MaterialFlags, MaterialId,
+    MaterialTable, Op, OpLog, OpResult, Prefab, PrefabRegistry, Shape, World,
 };
 
 use super::verify_physics_replay_and_net;
@@ -71,7 +70,7 @@ fn add_u32(map: &mut BTreeMap<MaterialId, u64>, counts: &[(MaterialId, u32)]) {
     }
 }
 
-fn make_arena(seed: u64) -> (ChunkExtent, MaterialTable, PrefabRegistry, [u64; 2]) {
+fn make_arena() -> (ChunkExtent, MaterialTable, PrefabRegistry, [u64; 2]) {
     let mut table = MaterialTable::new();
     let _bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
@@ -110,7 +109,6 @@ fn make_arena(seed: u64) -> (ChunkExtent, MaterialTable, PrefabRegistry, [u64; 2
     }));
     let pid_beam = prefabs.register(beam).expect("beam registers");
     let pid_masonry = prefabs.register(masonry).expect("masonry registers");
-    let _ = seed;
     (
         ChunkExtent::new([0, 0, 0], [1, 1, 2]),
         table,
@@ -135,7 +133,7 @@ fn build_world(extent: ChunkExtent, table: &MaterialTable) -> World {
 /// checks `LogFile` byte replay + `OwnedClient`/`SharedClient` sync with `0` `Desync`, and
 /// verifies `.vxp` `PagedProps` round-trip bit-equality on sleeping props.
 pub fn run_carve_fracture_seed(seed: u64) -> Result<CarveFractureRun, String> {
-    let (extent, table, prefabs, [pid_beam, pid_masonry]) = make_arena(seed);
+    let (extent, table, prefabs, [pid_beam, pid_masonry]) = make_arena();
     let make_world = || build_world(extent, &table);
     let mut rng = SplitMix64(seed ^ 0x0195_cafe_babe_0003);
 
@@ -282,7 +280,6 @@ pub fn run_carve_fracture_seed(seed: u64) -> Result<CarveFractureRun, String> {
     h.write(&direct_voxel_hash.to_le_bytes());
     h.write(&direct_body_hash.to_le_bytes());
     h.write(&encoded);
-    let _ = (InputLog::new(), LogFile::decode);
     Ok(CarveFractureRun {
         seed,
         ops: ops.len(),

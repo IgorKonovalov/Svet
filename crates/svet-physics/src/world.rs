@@ -47,6 +47,9 @@ pub(crate) const MAX_BODY_AXIS: u32 = 256;
 /// `4096` dense `8^3` cells) so sparse far-apart detach cells cannot force huge allocations.
 pub(crate) const MAX_BODY_BBOX_VOXELS: u64 = 128 * 128 * 128;
 
+/// Maximum buffered [`RubbleBurst`]s kept before dropping new bursts when unread.
+const MAX_RUBBLE_BURSTS: usize = 4096;
+
 /// Reusable per-tick scratch buffers so `BodyWorld::step` allocates nothing in steady state.
 #[derive(Clone, Debug, Default)]
 struct StepScratch {
@@ -347,7 +350,9 @@ impl BodyWorld {
 
     /// Appends one non-authoritative [`RubbleBurst`] to the per-tick sink.
     pub(crate) fn push_rubble_burst(&mut self, burst: RubbleBurst) {
-        self.rubble_bursts.push(burst);
+        if self.rubble_bursts.len() < MAX_RUBBLE_BURSTS {
+            self.rubble_bursts.push(burst);
+        }
     }
 
     /// Fracture cooldown ticks remaining for body at index `idx`.
@@ -900,5 +905,28 @@ impl BodyWorld {
                 .ok()
                 .is_some_and(|i| bodies[i].sleeping && bodies[i].kind == BodyKind::Debris)
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rubble_bursts_capped_without_draining() {
+        let mut bw = BodyWorld::new(SolverSettings::default());
+        for i in 0..4200u32 {
+            bw.push_rubble_burst(RubbleBurst {
+                pos: Fixed3([0; 3]),
+                base_vel: Fixed3([0; 3]),
+                radius_fixed: 0,
+                full_voxel: false,
+                seed: i,
+                counts: vec![(1, 1)],
+            });
+        }
+        let drained = bw.drain_rubble_bursts();
+        assert_eq!(drained.len(), MAX_RUBBLE_BURSTS);
+        assert!(bw.drain_rubble_bursts().is_empty());
     }
 }
