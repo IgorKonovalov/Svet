@@ -40,11 +40,11 @@ Even after [Plan 0199](0199-tree-habits-broadleaf-scaffolds-and-specimens-inspec
 - **Files touched:** `docs/plans/logs/0200.md`
 - **Done when:** The owner approves `10 cm` undergrowth stratification, boulder/scree/shoreline driftwood placement, small woodland fungi and day/night `20–40 m` `FungalGrove` look and proportions in `docs/plans/logs/0200.md`.
 
-### Phase 5: Tuning, determinism/golden refresh, backlog retirement and NFR §2/§3/§5/§7 readings
+### Phase 5: Vvardenfell `FungalGrove` tuning, determinism/golden refresh, backlog retirement and NFR readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 tuning, re-bless shifted determinism vectors and lavapipe goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), remove closed fungal, shoreline and `10 cm` undergrowth backlog entries, and record startup, RAM, streaming chunk-gen and RTX 3080 `Floor`/`Rich` frame readings in `docs/nfr.md`.
-- **Files touched:** `apps/flora/src/`, `apps/flythrough/tests/cpu/determinism.rs`, `apps/flythrough/tests/golden/`, `apps/ruins/tests/cpu/`, `apps/atoll/tests/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,05-streaming,07-startup-and-build}.md`, `docs/backlog.md`, `docs/backlog/{next-up,world-and-streaming}.md`, `docs/plans/logs/0200.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens and determinism vectors pass at `0.0000 %`; workspace `gate` and `ci-cheap.mjs` (`22/22`) exit `0`; Ryzen 9 5900HS release full `apps/flora` table build stays `<= 1.5 s` within `<= 40 MB` total bit-plane `Prefab` + `FarCopy` RAM, planted `--woods biomes` near-chunk generation stays `<= 2.0x` bare hills (`nfr.md` §5), and RTX 3080 1080p `Floor` (`far raster + hit <= 3.0 ms`, frame `<= 16.6 ms`) and `Rich` (`<= 16.6 ms`) meet `docs/nfr.md` §2 across `outdoor` (`biomes` + `FungalGrove`), `mountains`, `ruins` and `beach`.
+- **What:** Merge `plan-0199` Phase 5, retune `FungalGrove` to Morrowind Vvardenfell spacing, crooked buttressed stalks, earthy umber/ochre/olive-slate caps and restrained underside gill glow (`~2.2–2.8x` night ambient, zero blown-out white floor carpet), re-bless vectors and lavapipe goldens, retire closed fungal/shoreline/undergrowth backlog entries, and record NFR §2/§3/§5/§7 readings.
+- **Files touched:** `apps/flora/src/`, `apps/flythrough/assets/materials.txt`, `apps/flythrough/src/{materials.rs,trees/biomes.rs}`, `apps/flythrough/tests/{cpu/determinism.rs,gpu_outdoor_fungal.rs,golden/}`, `apps/ruins/tests/cpu/`, `apps/atoll/tests/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,05-streaming,07-startup-and-build}.md`, `docs/backlog.md`, `docs/backlog/{next-up,world-and-streaming}.md`, `docs/plans/logs/0200.md`
+- **Done when:** `FungalGrove` spaces monumental crooked/S-curved `25–45 m` giant mushrooms with gnarled root buttresses and side shelf-caps widely across open mossy/rocky clearings (`<= 0.45x` prior giant-mushroom & glowing-floor-cluster density), uses earthy Vvardenfell umber/ochre/olive-slate cap palettes instead of neon violet, and keeps `00:00` night luminance restrained (`2.05..=3.0x` zero-emission control in `gpu_outdoor_fungal`, down from `4.94x`); every gate test runs `<= 10 s` on lavapipe and all goldens and determinism vectors pass at `0.0000 %`; workspace `gate` and `ci-cheap.mjs` (`22/22`) exit `0`; Ryzen 9 5900HS release `apps/flora` build stays `<= 1.5 s` within `<= 40 MB` RAM, `--woods biomes` near-chunk gen stays `<= 2.0x` bare hills, and RTX 3080 1080p `Floor`/`Rich` meet `docs/nfr.md` §2.
 
 ## Data shapes
 
@@ -100,6 +100,7 @@ pub enum FungusForm {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-27 | owner | 3, 4, 5 | Session 3 window (`live/session3.sh` Runs 4, 5, 6 & 7): undergrowth, boulders and shoreline driftwood approved across `mountains`, `ruins` and `beach`; retune `FungalGrove` in Phase 5 to Morrowind Vvardenfell proportions (widely spaced crooked buttressed `25–45 m` giant mushrooms, earthy umber/ochre/olive-slate caps, and restrained `2.05..=3.0x` underside gill glow; underground megacavern showcase parked in `docs/backlog/world-and-streaming.md`). |
 
 ## Implementation log
 
@@ -108,8 +109,8 @@ pub enum FungusForm {
 | 1: Walking skeleton — `StoneField`/`Vessel` shapes, `apps/flora` undergrowth/rocks/fungi & `Specimens` | dev | done (split `flora/src/specimens/{catalog,studio}.rs` for 1,200-line cap; updated `outdoor::flora_palette` and `check-surface.mjs`) |
 | 2: Moisture-zoned undergrowth, boulders, scree & shoreline driftwood across four worlds | dev | done (`outdoor` release build 1.11 s, 4-world RAM 20.62 / 40 MB; added `planted_fungal.rs` & used `mountains/planting.rs` for file-size caps) |
 | 3: Sixth `Regions` giant-mushroom biome and spore-dusted floor | dev | done (`gpu_outdoor_fungal` 5.42 s lavapipe, 4.94x 00:00 luma; `outdoor` release 1.36 s, 4-world RAM 21.73 / 40 MB) |
-| 4: Owner Linux review window across `Specimens`, `FungalGrove` day/night and four worlds | human | not started |
-| 5: Tuning, determinism/golden refresh, backlog retirement & NFR §2/§3/§5/§7 readings | dev | not started |
+| 4: Owner Linux review window across `Specimens`, `FungalGrove` day/night and four worlds | human | done (2026-12-27, `live/session3.sh` Runs 3–7; undergrowth/boulders/driftwood approved; Vvardenfell `FungalGrove` density/palette/glow retune folded into Phase 5) |
+| 5: Vvardenfell `FungalGrove` tuning, determinism/golden refresh, backlog retirement & NFR readings | dev | not started |
 
 ### Notes
 
