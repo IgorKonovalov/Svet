@@ -13,6 +13,56 @@ pub const TIMBERLINE_MIX_COUNT: usize = 3;
 /// Vertical band below [`TIMBERLINE_BASE_Z`] classified as exposed upper timberline (voxels).
 pub const UPPER_TIMBERLINE_BAND: i32 = 180;
 
+/// Lower bound of the glacial lake shoreline elevation band (voxels strictly above [`LAKE_LEVEL`]).
+pub const LAKE_SHORE_MIN_Z: i32 = LAKE_LEVEL + 1;
+/// Upper bound of the glacial lake shoreline elevation band (voxels).
+pub const LAKE_SHORE_MAX_Z: i32 = LAKE_LEVEL + 24;
+
+/// Lower elevation bound for wind-clipped alpine cushions across upper timberline and tundra.
+pub const ALPINE_CUSHION_MIN_Z: i32 = TIMBERLINE_BASE_Z - 260;
+/// Upper elevation bound for wind-clipped alpine cushions.
+pub const ALPINE_CUSHION_MAX_Z: i32 = TIMBERLINE_BASE_Z + 480;
+
+/// Lower elevation bound for damped-bedding (`0.22x`) talus scree aprons and alpine boulders.
+pub const SCREE_MIN_Z: i32 = LAKE_LEVEL + 30;
+/// Upper elevation bound for damped-bedding (`0.22x`) talus scree aprons and alpine boulders.
+pub const SCREE_MAX_Z: i32 = TIMBERLINE_BASE_Z + 520;
+
+/// Alpine ground-layer zone for cushions vs damped-bedding talus scree (Plan 0200).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlpineGroundZone {
+    /// Wind-clipped alpine tundra cushions on exposed upper shelves.
+    Cushion = 0,
+    /// Damped-bedding (`0.22x`) talus scree & erratic boulder slopes.
+    Scree = 1,
+}
+
+/// Classifies `col` into an alpine ground zone (`Some((zone, density))`) or `None`.
+#[inline]
+pub fn alpine_ground_sample(col: &MountainColumn) -> Option<(AlpineGroundZone, u16)> {
+    if col.terrain <= LAKE_LEVEL {
+        return None;
+    }
+    if (SCREE_MIN_Z..=SCREE_MAX_Z).contains(&col.terrain) && (92..=196).contains(&col.slope_q8) {
+        return Some((AlpineGroundZone::Scree, 38_000));
+    }
+    if (ALPINE_CUSHION_MIN_Z..=ALPINE_CUSHION_MAX_Z).contains(&col.terrain) && col.slope_q8 <= 136 {
+        return Some((AlpineGroundZone::Cushion, 32_000));
+    }
+    None
+}
+
+/// Returns shore boulder/driftwood scatter density when `col` sits inside the dry glacial
+/// lake littoral shoreline belt (`LAKE_SHORE_MIN_Z..=LAKE_SHORE_MAX_Z`) on gentle banks.
+#[inline]
+pub fn glacial_shore_density(col: &MountainColumn) -> u16 {
+    if (LAKE_SHORE_MIN_Z..=LAKE_SHORE_MAX_Z).contains(&col.terrain) && col.slope_q8 <= 96 {
+        44_000
+    } else {
+        0
+    }
+}
+
 /// Alpine conifer ecological zone derived from elevation, slope and aspect.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimberZone {

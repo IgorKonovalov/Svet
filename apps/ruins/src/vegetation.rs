@@ -142,6 +142,10 @@ pub const SCRUB: u8 = 2;
 pub const CLUMPS: u8 = 3;
 /// The patches' layer index.
 pub const FLOWERS: u8 = 4;
+/// Canyon boulders, lake/wash bleached driftwood and shaded damp fern pockets (Plan 0200).
+pub const SHORE_ROCKS: u8 = 5;
+/// Number of variants in [`SHORE_ROCKS`] (`2` shore boulders, `2` driftwood, `2` mossy boulders, `2` ferns).
+pub const SHORE_ROCK_VARIANTS: usize = 8;
 
 const ITEM_SALT: u64 = 0x5E6E_0000_0000_0000;
 const RIPARIAN_STAND_SALT: u64 = 0x5E6E_0700_0000_0001;
@@ -485,23 +489,17 @@ fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
     };
     let trees: Vec<Item> = grown.by_ref().take(TREE_VARIANTS).collect();
 
-    let mut riparian = Vec::with_capacity(RIPARIAN_VARIANTS);
-    for v in 0..4 {
-        riparian.push(plants::build_reed_clump(seed, v, rows));
-    }
+    let mut riparian: Vec<Item> = (0..4)
+        .map(|v| plants::build_reed_clump(seed, v, rows))
+        .collect();
     riparian.extend(grown.by_ref().take(4));
-    // Mix 0: wet sand edge (0..=6) pure reeds; Mix 1: transition (7..=11) reeds + shrubs;
-    // Mix 2: low bank (12..=18) bushy multi-stemmed willow/tamarisk shrubs.
     let riparian_mixes = vec![
         vec![3, 3, 3, 3, 0, 0, 0, 0],
         vec![2, 2, 2, 2, 3, 3, 3, 3],
         vec![0, 0, 0, 0, 3, 3, 3, 3],
     ];
 
-    let mut scrub = Vec::with_capacity(SCRUB_VARIANTS);
-    for v in 0..3 {
-        scrub.push(plants::build_agave(seed, v, rows));
-    }
+    let mut scrub: Vec<Item> = (0..3).map(|v| plants::build_agave(seed, v, rows)).collect();
     scrub.extend(grown);
 
     let clumps = CLUMP_RADII
@@ -574,6 +572,7 @@ fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
             items: patches,
             mixes: Vec::new(),
         },
+        plants::build_shore_rocks_layer(seed, rows),
     ])
 }
 
@@ -885,7 +884,8 @@ impl RuinsSurface {
     /// footprint, rejecting water, ruin roofs (for `TREES`/`RIPARIAN`/`SCRUB`), or slopes
     /// steeper than the layer's seat limit.
     pub fn seat(&self, layer: u8, xy: [i32; 2]) -> Option<i32> {
-        let natural_only = layer == TREES || layer == RIPARIAN || layer == SCRUB;
+        let natural_only =
+            layer == TREES || layer == RIPARIAN || layer == SCRUB || layer == SHORE_ROCKS;
         let max_seat = match layer {
             TREES => TREE_MAX_SEAT,
             RIPARIAN => RIPARIAN_MAX_SEAT,
@@ -955,6 +955,29 @@ impl PlantSurface for RuinsSurface {
                     return None;
                 }
             }
+            SHORE_ROCKS => {
+                if on_ruin
+                    || self.eye_clear.iter().any(|z| z.contains(xy))
+                    || self.near_ruin(xy, LOW_RUIN_HALO)
+                {
+                    return None;
+                }
+                let on_lake_shore = self
+                    .lake_within(xy, RIPARIAN_LAKE_REACH + 24)
+                    .is_some_and(|l| (1..=RIPARIAN_MAX_Z).contains(&(t - l.level)));
+                let in_fern_pocket = !on_lake_shore && self.moss.grows([xy[0], xy[1], t]);
+                if !on_lake_shore && !in_fern_pocket {
+                    return None;
+                }
+                let seat = self.seat(layer, xy)?;
+                if on_lake_shore {
+                    let lake = self.lake_within(xy, RIPARIAN_LAKE_REACH + 24)?;
+                    if !(1..=RIPARIAN_MAX_Z).contains(&(seat - lake.level)) {
+                        return None;
+                    }
+                }
+                return Some((seat, 42_000));
+            }
             _ => {
                 if !self.moss.grows([xy[0], xy[1], t]) {
                     return None;
@@ -972,16 +995,21 @@ impl PlantSurface for RuinsSurface {
     /// Trees, riparian plants and desert scrub rotate across all 4 quarter turns about z;
     /// clumps and flower patches stay unturned.
     fn turn(&self, layer: u8, _at: [i32; 3], picked: u8) -> Option<u8> {
-        if layer == TREES || layer == RIPARIAN || layer == SCRUB {
+        if layer == TREES || layer == RIPARIAN || layer == SCRUB || layer == SHORE_ROCKS {
             Some(picked)
         } else {
             Some(0)
         }
     }
 
-    /// Selects the riparian item mix by height above `lake.level`: pure reeds on the wet sand
-    /// edge (`0..=5`), blended reeds and willow shrubs (`6..=9`), and bank shrubs (`10..=18`).
     fn mix(&self, layer: u8, xy: [i32; 2]) -> u8 {
+        if layer == SHORE_ROCKS {
+            let (t, _, _) = self.top_info(xy[0], xy[1]);
+            let on_shore = self
+                .lake_within(xy, RIPARIAN_LAKE_REACH + 24)
+                .is_some_and(|l| (1..=RIPARIAN_MAX_Z).contains(&(t - l.level)));
+            return u8::from(!on_shore);
+        }
         if layer != RIPARIAN {
             return 0;
         }

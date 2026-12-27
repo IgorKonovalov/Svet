@@ -327,9 +327,9 @@ fn a_fixture_is_rebuilt_when_its_key_changes() {
 /// tree with its palette remaps, and a log (it rests), each with its far copies.
 #[test]
 fn a_grown_item_round_trips_through_the_cache() {
-    use crate::trees::grown::{SHRUB, TREES, grow_log, grow_species, remap_small};
+    use crate::trees::grown::{TREES, grow_log, grow_species, grow_undergrowth_slot, remap_small};
     let tree = remap_small(1, vec![grow_species(1, &TREES[0], 0, 0)]);
-    let items: Vec<_> = [grow_species(1, &SHRUB, 3, 0), grow_log(1, 0)]
+    let items: Vec<_> = [grow_undergrowth_slot(1, 0), grow_log(1, 0)]
         .into_iter()
         .chain(tree)
         .collect();

@@ -26,7 +26,7 @@
 use std::sync::Arc;
 
 use svet_world::hash::{hash3, mix64};
-use svet_world::prefab::build::{blob, sprinkle, strand};
+use svet_world::prefab::build::strand;
 use svet_world::{
     AIR, ChunkCoord, MaterialId, Prefab, PrefabRegistry, Rot, VoxelCoord, WorldSource,
     decorate::DecoratedSource, decorate::Decoration, decorate::Halo, decorate::Neighborhood,
@@ -34,7 +34,7 @@ use svet_world::{
     lod::ClipFill, lod::MipRule,
 };
 
-use super::{GRASS, LEAF, LEAF_2, LEAF_3, SOIL};
+use super::{GRASS, LEAF, SOIL};
 
 /// The vines' row: the trees' first leaf row.
 pub const VINE: MaterialId = LEAF;
@@ -72,7 +72,6 @@ const TOPS: [[i8; 3]; LENGTHS] = {
 };
 const VINE_SALT: u64 = 0x7144_E000_0000_0000;
 const STRAND_SALT: u64 = 0x57A4_0000_0000_0000;
-const ITEM_SALT: u64 = 0x17E4_0000_0000_0000;
 
 /// The four side faces' offsets.
 const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -290,15 +289,4 @@ impl Decoration for Vines {
         }
         None
     }
-}
-
-/// The free-standing growth for the scatter (ADR-0091) to place, not placed here: a clump
-/// ([`blob`] of radii (6, 6, 4), roughness 0, [`LEAF_2`]) and a patch ([`sprinkle`] of 24 over
-/// 12 by 12, [`LEAF_3`]; the outdoor rows have no flower row yet), seeded by `seed`.
-pub fn items(seed: u64) -> [Arc<Prefab>; 2] {
-    let s = mix64(seed ^ ITEM_SALT);
-    [
-        Arc::new(blob(s, [6, 6, 4], 0, LEAF_2)),
-        Arc::new(sprinkle(s ^ 1, [12, 12], 24, LEAF_3)),
-    ]
 }

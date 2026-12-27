@@ -291,12 +291,15 @@ fn the_grown_layers_are_the_same_in_any_order() {
     };
     assert!(n(&|i| i.drape.is_some()) > 100, "rooted trees");
     assert!(n(&|i| i.prefab.size()[2] < 20) > 100, "shrubs and growth");
-    // Every log lies along a way whose ground varies by at most `LOG_FLAT` voxels (how many
-    // logs the hills hold is `reading::logs_per_box`, not asserted).
+    // Every log (layer 4, the last `LOG_VARIANTS + UPROOTED_VARIANTS` items) lies along a way
+    // whose ground varies by at most `LOG_FLAT` voxels.
+    let log_start = (items.len()
+        - (flythrough::trees::grown::LOG_VARIANTS + flythrough::trees::grown::UPROOTED_VARIANTS))
+        as u32;
     let surface = source.planted().planting().scatter().surface();
     let [lo, hi] = flythrough::trees::tree_box();
     for p in source.planted().plants(lo, hi) {
-        if items[p.item as usize].rest {
+        if p.item >= log_start && items[p.item as usize].rest {
             let k = (0..4).find(|&k| z_turn(k) == p.rot).expect("a z turn");
             assert!(surface.log_lies_flat([p.at.0[0], p.at.0[1]], k), "{p:?}");
         }
@@ -349,11 +352,10 @@ fn hill_roots_never_float() {
 }
 
 /// The grown items' skeletons, rasterised sparse and dense (or `rasterize_with` vs
-/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: Plan 0116's 26 items at seed 1
-/// (16 trees, 6 shrubs, 4 logs).
+/// `rasterize_tips` for `Tips::Pads`), give equal prefabs: 16 trees + 4 logs = 20 skeletons.
 #[test]
 fn sparse_rasterize_is_the_dense_one() {
-    use flythrough::trees::grown::{LOG_VARIANTS, SHRUB, TREES, log_skeleton, species_skeleton};
+    use flythrough::trees::grown::{LOG_VARIANTS, TREES, log_skeleton, species_skeleton};
     use svet_world::grow::{
         Tips, WoodDetail, rasterize, rasterize_dense, rasterize_tips, rasterize_with,
     };
@@ -387,24 +389,20 @@ fn sparse_rasterize_is_the_dense_one() {
             check(&s, t);
         }
     }
-    for v in 0..SHRUB.variants {
-        let (s, t) = species_skeleton(1, &SHRUB, 3, v);
-        check(&s, t);
-    }
     for v in 0..LOG_VARIANTS {
         check(&log_skeleton(1, v), Tips::None);
     }
-    assert_eq!(n, 26);
+    assert_eq!(n, 20);
 }
 
-/// The far copies of Plan 0116's 26 grown items at seed 1, tile by tile, equal the cube
-/// build's at levels 1 to 3.
+/// The far copies of the 38 small-class grown items (16 trees, 18 undergrowth/boulders/fungi,
+/// 4 logs) at seed 1, tile by tile, equal the cube build's at levels 1 to 3.
 #[test]
 fn tiled_far_copies_are_the_cube_ones() {
     use flythrough::trees::FAR_RULE;
     let (trees, shrubs, logs) = flythrough::trees::grown::build(1, 4);
     let items: Vec<_> = trees.iter().chain(&shrubs).chain(&logs).collect();
-    assert_eq!(items.len(), 26);
+    assert_eq!(items.len(), 38);
     for item in items {
         let tiled = item.prefab.levels(item.anchor, FAR_RULE);
         assert_eq!(tiled, item.prefab.levels_cube(item.anchor, FAR_RULE));

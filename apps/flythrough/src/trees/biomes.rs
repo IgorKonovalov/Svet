@@ -21,7 +21,7 @@
 use svet_world::hash::hash3;
 use svet_world::{MaterialId, regions::RegionSample, regions::Regions};
 
-use super::grown::TREES;
+use super::grown::{TREES, UNDERGROWTH_GROUPS};
 use super::species::{Class, rows_of};
 use crate::outdoor::{DRY_GRASS, FLOWER_VIOLET, FLOWER_YELLOW, GRASS, MOSS, NEEDLES, SOIL};
 
@@ -50,6 +50,9 @@ pub struct KindRow {
     pub giants: [u16; 2],
     pub tall: [u16; 10],
     pub small: [u16; 3],
+    /// Moisture- and shade-zoned undergrowth/boulder/fungi weights for layer 3:
+    /// `[woody_bush, tussock, fern, cushion, mossy_boulder, bare_boulder, woodland_fungi]`.
+    pub undergrowth: [u16; 7],
     /// The hills' top rows and their weights of 64 (summing to 64), one picked per column by
     /// the column's own hash ([`ground_at`]).
     pub ground: &'static [(MaterialId, u8)],
@@ -61,30 +64,33 @@ pub const KINDS: [KindRow; 5] = [
         kind: Kind::MixedWood,
         name: "mixed wood",
         weight: 4,
-        densities: [0, 22000, 65535, 32768, 8192],
+        densities: [0, 22000, 65535, 36000, 8192],
         giants: [0, 0],
         tall: [2, 2, 1, 1, 0, 0, 3, 0, 3, 1],
         small: [3, 3, 1],
+        undergrowth: [3, 2, 4, 0, 2, 0, 2],
         ground: &[(GRASS, 64)],
     },
     KindRow {
         kind: Kind::ConiferStand,
         name: "conifer stand",
         weight: 3,
-        densities: [0, 65535, 32000, 4096, 8192],
+        densities: [0, 65535, 32000, 24000, 8192],
         giants: [0, 0],
         tall: [0, 6, 0, 3, 3, 0, 0, 0, 0, 4],
         small: [0, 1, 0],
+        undergrowth: [1, 0, 5, 0, 3, 0, 3],
         ground: &[(NEEDLES, 64)],
     },
     KindRow {
         kind: Kind::GiantGrove,
         name: "giant grove",
         weight: 2,
-        densities: [65535, 3000, 3500, 12000, 16384],
+        densities: [65535, 3000, 3500, 32000, 16384],
         giants: [1, 1],
         tall: [2, 2, 0, 1, 0, 0, 0, 0, 1, 0],
         small: [3, 1, 0],
+        undergrowth: [0, 0, 6, 0, 4, 0, 5],
         ground: &[(MOSS, 64)],
     },
     KindRow {
@@ -95,6 +101,7 @@ pub const KINDS: [KindRow; 5] = [
         giants: [0, 0],
         tall: [0, 0, 1, 0, 0, 0, 2, 4, 1, 0],
         small: [2, 0, 1],
+        undergrowth: [4, 6, 0, 1, 0, 2, 0],
         ground: &[(GRASS, 62), (FLOWER_YELLOW, 1), (FLOWER_VIOLET, 1)],
     },
     KindRow {
@@ -105,6 +112,7 @@ pub const KINDS: [KindRow; 5] = [
         giants: [0, 0],
         tall: [0, 0, 0, 1, 0, 5, 0, 0, 0, 0],
         small: [0, 0, 1],
+        undergrowth: [5, 5, 0, 3, 0, 2, 0],
         ground: &[(DRY_GRASS, 48), (SOIL, 16)],
     },
 ];
@@ -265,7 +273,10 @@ pub fn mixes() -> [Vec<Vec<u16>>; 5] {
         KINDS.iter().map(|k| spread(&k.giants, &giants)).collect(),
         KINDS.iter().map(|k| spread(&k.tall, &tall)).collect(),
         KINDS.iter().map(|k| spread(&k.small, &small)).collect(),
-        Vec::new(),
+        KINDS
+            .iter()
+            .map(|k| spread(&k.undergrowth, &UNDERGROWTH_GROUPS))
+            .collect(),
         Vec::new(),
     ]
 }

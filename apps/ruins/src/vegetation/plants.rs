@@ -442,3 +442,118 @@ pub(super) fn grow_sagebrush(seed: u64, variant: usize, rows: &Rows) -> Item {
     let g = rasterize(&skel, rows.bark, Some(tips));
     low_footing_item(g.prefab, g.root[0], g.root[1], 2, 2)
 }
+
+/// Builds a canyon shoreline or mossy erratic boulder (`.resting()`, Plan 0200 Phase 2).
+pub(super) fn build_canyon_boulder(seed: u64, variant: usize, moss_cap: bool, rows: &Rows) -> Item {
+    use flora::rocks::{RockKind, RockOverrides, RockRows, grow_rock};
+    let kind = if moss_cap {
+        RockKind::ErraticBoulder
+    } else {
+        RockKind::ShoreBoulder
+    };
+    let grown = grow_rock(
+        kind,
+        seed ^ 0x5E6E_0800_0000_0001,
+        variant,
+        RockRows {
+            primary: rows.stain,
+            band: rows.stain,
+            moss: rows.moss,
+        },
+        RockOverrides {
+            radius: Some(7 + (variant as u32 % 3) * 2),
+            moss_cap,
+            ..Default::default()
+        },
+    );
+    let anchor = [grown.anchor[0], grown.anchor[1], lowest(&grown.prefab) - 1];
+    let item = Item::new(Arc::new(grown.prefab), anchor, 2)
+        .resting()
+        .with_far(FAR_RULE);
+    let _ = item.fill_columns();
+    let _ = item.far_fill_columns();
+    item
+}
+
+/// Builds a resting bleached canyon-lake / wash driftwood log (Plan 0200 Phase 2).
+pub(super) fn build_wash_driftwood(seed: u64, variant: usize, rows: &Rows) -> Item {
+    use flora::driftwood::{DriftwoodKind, DriftwoodOverrides, DriftwoodRows, grow_driftwood};
+    let kind = if variant.is_multiple_of(2) {
+        DriftwoodKind::BleachedLog
+    } else {
+        DriftwoodKind::RootButt
+    };
+    let grown = grow_driftwood(
+        kind,
+        seed ^ 0x5E6E_0900_0000_0001,
+        variant,
+        DriftwoodRows {
+            outer: rows.sapwood,
+            inner: rows.heartwood,
+        },
+        DriftwoodOverrides {
+            length: Some(20 + (variant as u32 % 2) * 8),
+            ..Default::default()
+        },
+    );
+    let anchor = [grown.anchor[0], grown.anchor[1], lowest(&grown.prefab) - 1];
+    let item = Item::new(Arc::new(grown.prefab), anchor, 2)
+        .resting()
+        .with_far(FAR_RULE);
+    let _ = item.fill_columns();
+    let _ = item.far_fill_columns();
+    item
+}
+
+/// Builds a shaded canyon damp-pocket woodland fern rosette via `apps/flora` (Plan 0200 Phase 2).
+pub(super) fn build_fern_pocket(seed: u64, variant: usize, rows: &Rows) -> Item {
+    use flora::undergrowth::{
+        UndergrowthKind, UndergrowthOverrides, UndergrowthRows, grow_undergrowth,
+    };
+    let grown = grow_undergrowth(
+        UndergrowthKind::WoodlandFern,
+        seed ^ 0x5E6E_0A00_0000_0001,
+        variant,
+        UndergrowthRows {
+            bark: rows.bark,
+            bush_leaves: [rows.foliage; 3],
+            fern_stem: rows.bark,
+            fern_frond: rows.foliage,
+            tussock_blade: rows.reed,
+            tussock_plume: rows.flower,
+            cushion_foliage: rows.moss,
+            cushion_bloom: rows.flower,
+        },
+        UndergrowthOverrides::default(),
+    );
+    low_footing_item(grown.prefab, grown.anchor[0], grown.anchor[1], 3, 2)
+}
+
+/// Builds the 6th scatter layer (`SHORE_ROCKS`): lake/wash shore boulders & bleached driftwood
+/// (mix 0) and shaded damp canyon mossy boulders & pinnate fern pockets (mix 1).
+pub(super) fn build_shore_rocks_layer(seed: u64, rows: &Rows) -> svet_world::plant::Layer {
+    let mut shore_rocks = Vec::with_capacity(super::SHORE_ROCK_VARIANTS);
+    for v in 0..2 {
+        shore_rocks.push(build_canyon_boulder(seed, v, false, rows));
+    }
+    for v in 0..2 {
+        shore_rocks.push(build_wash_driftwood(seed, v, rows));
+    }
+    for v in 0..2 {
+        shore_rocks.push(build_canyon_boulder(seed, v + 2, true, rows));
+    }
+    for v in 0..2 {
+        shore_rocks.push(build_fern_pocket(seed, v, rows));
+    }
+    svet_world::plant::Layer {
+        cell_log2: 5,
+        radius: 34,
+        cross: vec![
+            (super::TREES, 26),
+            (super::RIPARIAN, 16),
+            (super::SCRUB, 16),
+        ],
+        items: shore_rocks,
+        mixes: vec![vec![3, 3, 2, 2, 0, 0, 0, 0], vec![0, 0, 0, 0, 2, 2, 4, 4]],
+    }
+}
