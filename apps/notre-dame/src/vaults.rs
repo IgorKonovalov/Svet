@@ -199,9 +199,7 @@ pub fn upper_vessel_and_vaults_at(
     };
     if let Some((web_z, on_rib)) = high_surface {
         let rib_soffit = if on_rib { web_z - 6 } else { web_z } - pad;
-        let extrados = (web_z + 15 + pad)
-            .max(668 + pad)
-            .min(HIGH_EXTRADO_TOP_Z + pad);
+        let extrados = (web_z + 15 + pad).min(HIGH_EXTRADO_TOP_Z - 1 + pad);
         if z >= rib_soffit && z <= extrados {
             if z >= extrados - 3 {
                 return Some(rows.plinth);

@@ -889,3 +889,20 @@ Measured via `flythrough --headless --adapter NVIDIA --render 1920x1080` `frame 
   - `Rich`: `607,494,548 B` (`main`) -> `613,786,004 B` (`plan-0184`), **`+6,291,456 B` (`+6.00 MiB` exact)**
     (`40.9 %` of `1.5 GB` misc VRAM ceiling).
 - `SAMPLED_TEXTURES_NEEDED` (`21`) and `STORAGE_BUFFERS_NEEDED` (`13`) unchanged (`+0` limit raises).
+
+## `5 cm` Notre-Dame *La Forêt*, lead roof and `96 m` *flèche* ([Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-27)
+
+Settled `r_full = 32` readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, NVIDIA GeForce RTX 3080
+Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e`; [`docs/plans/logs/0178.md`](../plans/logs/0178.md)):
+
+- **Near mirror VRAM (`<= 3.0 GB`):** settled **`391.2–435.0 MB` (`0.39–0.44 GB`, met)** across
+  `forest` (`435.0 MB`, `831,196` full bricks), `fleche` (`429.5–429.8 MB`, `788,969` full bricks)
+  and `skyline` (`391.2–391.3 MB`, `531,562` full bricks; mirror pressure `0.603`).
+- **Far-field clipmap VRAM (`<= 0.72 GB`):** reserved **`0.655 GB`** (`<= 0.72 GB`, met) across
+  `L1..L3` including watertight analytical lead roof and `96 m` spire preservation.
+- **World ladder RAM & diagnostic `r_full = 18` RSS:** `World` resident ladder across `137,065`
+  full chunks at `r_full = 32` reads **`1.13–1.16 GB`** (with full-ball `BakeQueue` settled RSS
+  capping at `r_full = 32` owned by [Plan 0204](../plans/0204-bounded-streaming-sync-eviction-and-bake-slots.md)).
+  Phase 6 diagnostic runs at `r_full = 18, r_lod = 24` measured `133.2–214.8 MB` mirror live,
+  `231.5–268.9 MiB` `World` ladder RAM, and **`2.08–2.89 GB <= 4.0 GB`** settled process peak RSS
+  (`pool_full == 0`, `refused == 0`, `in_view waiting == 0`).
