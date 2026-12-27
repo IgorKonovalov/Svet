@@ -568,35 +568,22 @@ fn footprint_all_above_mip5(q: vec3<f32>) -> bool {
                 mx = max(mx, textureLoad(column_map, tile, 5).x);
             }
         }
+        if (far.levels > 0u) {
+            let far_mx = level_columns_mip5_max(q_min, q_max);
+            if (far_mx == 2147483647) {
+                return false;
+            }
+            mx = max(mx, far_mx);
+        }
         return q.z >= f32(mx + 1);
     }
     if ((q_max.x < lo.x || q_min.x > hi.x || q_max.y < lo.y || q_min.y > hi.y)
         && far.levels > 0u && far.window > 0) {
-        let fw = far.window;
-        let fw2 = vec2<i32>(fw);
-        for (var k = 1u; k <= far.levels; k++) {
-            let s = 6u + k;
-            let cmin = clip_min(k).xy;
-            let k_lo = vec2<i32>(cmin.x << s, cmin.y << s);
-            let k_hi = vec2<i32>((cmin.x + fw) << s, (cmin.y + fw) << s) - vec2<i32>(1);
-            if (all(q_min >= k_lo) && all(q_max <= k_hi)) {
-                let c_lo = vec2<i32>(q_min.x >> s, q_min.y >> s);
-                let c_hi = vec2<i32>(q_max.x >> s, q_max.y >> s);
-                let m = clip_min_mod(k).xy;
-                var mx = COLUMN_NONE_I;
-                for (var cy = c_lo.y; cy <= c_hi.y; cy++) {
-                    for (var cx = c_lo.x; cx <= c_hi.x; cx++) {
-                        let tile = wrap_rel2(vec2<i32>(cx, cy) - cmin, m, fw2);
-                        mx = max(mx, textureLoad(level_columns, tile, i32(k - 1u), 5).x);
-                    }
-                }
-                return q.z >= f32(mx + 1);
-            }
-            if (q_max.x >= k_lo.x && q_min.x <= k_hi.x && q_max.y >= k_lo.y && q_min.y <= k_hi.y) {
-                return false;
-            }
+        let far_mx = level_columns_mip5_max(q_min, q_max);
+        if (far_mx == 2147483647) {
+            return false;
         }
-        return q.z >= f32(COLUMN_NONE_I + 1);
+        return q.z >= f32(far_mx + 1);
     }
     return false;
 }

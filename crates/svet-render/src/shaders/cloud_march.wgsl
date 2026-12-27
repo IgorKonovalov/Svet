@@ -1,11 +1,11 @@
 // Quarter-res temporally amortised volumetric cumulus shell raymarch (`ADR-0030`, `Plan 0187`).
 // Compiled after `common.wgsl`, `sky_atmosphere.wgsl`, `sky.wgsl` and `clouds_common.wgsl`.
 // Uniform `2x2` checker amortisation across `Low`/`Medium`/`High` (`ADR-0136`; zero `4x4`
-// `Portable` branch), upgrading automatically to `1x1` when the camera is inside or near the
-// cloud shell, on terrain/sky depth discontinuities, when temporal history is invalid, or when
-// `CLOUD_FLAG_EVERY_PIXEL` is set. Depth-clipped against primary `hit_pos_in` for true 3D
-// fly-through clouds around and above terrain, with near-concentrated progressive step spacing
-// and Nyquist detail-erosion LOD to prevent low-cloud horizon shimmer.
+// `Portable` branch), upgrading automatically to `1x1` on terrain/sky depth discontinuities,
+// when temporal history is invalid, or when `CLOUD_FLAG_EVERY_PIXEL` is set. Depth-clipped
+// against primary `hit_pos_in` for true 3D fly-through clouds around and above terrain, with
+// near-concentrated progressive step spacing, bounded near-shell step lengths, 2-step sun
+// optical-depth reuse and Nyquist detail-erosion LOD to prevent low-cloud horizon shimmer.
 //
 // Bindings, group 2:
 //   0  texture_3d<f32>      base_noise_in    128^3 mipped Perlin-Worley/Worley base volume
@@ -86,7 +86,7 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
     let top_m = cloud_effective_top_m();
     let near_shell = (clouds.grid.w & 2u) != 0u;
     let hist_valid = (clouds.grid.w & 1u) != 0u;
-    let full_rate = near_shell || depth_edge || !hist_valid || clouds_every_pixel();
+    let full_rate = depth_edge || !hist_valid || clouds_every_pixel();
     if (!full_rate) {
         let off = cloud_checker_offset(clouds.grid.z);
         if ((gid.x & 1u) != off.x || (gid.y & 1u) != off.y) {
@@ -118,9 +118,12 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let path_m = max(t_end - t_start, 1.0);
-    let n_steps = clamp(u32(clouds.wind.w), 16u, 64u);
+    let max_steps = clamp(u32(clouds.wind.w), 16u, 64u);
+    let min_step_m = select(12.0, 22.0, near_shell);
+    let n_steps = clamp(u32(ceil(path_m / min_step_m)), 4u, max_steps);
     let inv_n = 1.0 / f32(n_steps);
-    let warp_w = clamp((path_m - 2000.0) / 12000.0, 0.0, 0.90);
+    let max_warp = select(0.90, 0.55, near_shell);
+    let warp_w = clamp((path_m - 2000.0) / 12000.0, 0.0, max_warp);
     let avg_dt_m = path_m * inv_n;
 
     // Spatially stable blue-noise dither with a bounded 4-phase sub-step offset damped to 0 at
@@ -153,6 +156,9 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
     let r_cam_km = sky.bottom_radius + max(cam_alt_m, 0.0) * 0.001;
     let far_fade_start = t_start + 24000.0;
     let far_fade_end = t_start + 30000.0;
+    var dense_steps = 0u;
+    var cached_tau_sun = 12.0;
+    var cached_seg_tau = -1.0;
 
     for (var i = 0u; i < n_steps; i++) {
         let s0 = cloud_step_warp(f32(i) * inv_n, warp_w);
@@ -176,8 +182,22 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
         let sigma = cloud_density_lod(p_m, base_noise_in, detail_noise_in, mip_f, detail_scale, true) * far_w;
         if (sigma > 1e-5) {
             let h_frac = clamp((alt_m - base_m) / span_m, 0.0, 1.0);
-            let step_tr = exp(-sigma * dt_m);
-            let tau_sun = select(12.0, cloud_sun_optical_depth(p_m, key_dir, base_m, top_m), has_key);
+            let seg_tau = sigma * dt_m;
+            let step_tr = exp(-seg_tau);
+            // Reuse `tau_sun` on odd dense steps when step spacing is well within the sun-march
+            // correlation length (`dt_m < 120 m`) and local optical depth changed gently.
+            let need_sun = has_key && (
+                (dense_steps & 1u) == 0u
+                || dt_m >= 120.0
+                || cached_seg_tau < 0.0
+                || abs(seg_tau - cached_seg_tau) > max(cached_seg_tau * 0.35, 0.25)
+            );
+            if (need_sun) {
+                cached_tau_sun = cloud_sun_optical_depth(p_m, key_dir, base_m, top_m);
+                cached_seg_tau = seg_tau;
+            }
+            dense_steps += 1u;
+            let tau_sun = select(12.0, cached_tau_sun, has_key);
             let ms = select(0.0, cloud_multi_scatter(tau_sun, cos_sun, h_frac), has_key);
             // Energy-conserving sky ambient modulated by height & cloud interior depth.
             let amb_vis = mix(0.42, 1.0, h_frac) * exp(-sigma * 18.0);

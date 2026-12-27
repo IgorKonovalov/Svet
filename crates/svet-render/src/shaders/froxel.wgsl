@@ -51,8 +51,10 @@ fn froxel_column_open(p: vec3<f32>) -> bool {
     return top == COLUMN_NONE_I || p.z >= f32(top) + 1.0;
 }
 
-// Maximum opaque voxel z from mip 5 of `column_map` across `[p_min, p_max]` when the box lies
-// wholly inside the near mirror window, or `2147483647` when it straddles the window border.
+// Maximum opaque voxel z from mip 5 of `column_map` (folded with `level_columns` mip 5 when
+// `far.levels > 0u` so `r_lod`-clipped `L1+` roofs are never skipped as open sky) across
+// `[p_min, p_max]` when the box lies wholly inside the near mirror window, or `2147483647`
+// when it straddles the near or clip-level window border.
 fn froxel_window_mip5_max(p_min: vec2<f32>, p_max: vec2<f32>) -> i32 {
     let q_min = vec2<i32>(floor(p_min));
     let q_max = vec2<i32>(floor(p_max));
@@ -71,6 +73,13 @@ fn froxel_window_mip5_max(p_min: vec2<f32>, p_max: vec2<f32>) -> i32 {
             let tile = wrap_rel2(vec2<i32>(cx, cy) - params.window_min.xy, m, w);
             mx = max(mx, textureLoad(column_map, tile, 5).x);
         }
+    }
+    if (far.levels > 0u) {
+        let far_mx = level_columns_mip5_max(q_min, q_max);
+        if (far_mx == 2147483647) {
+            return 2147483647;
+        }
+        mx = max(mx, far_mx);
     }
     return mx;
 }

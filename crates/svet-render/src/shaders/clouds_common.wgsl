@@ -394,8 +394,20 @@ fn cloud_density_lod(
         p_m.z - base_m,
     );
     let base_uvw = adv * vec3<f32>(0.00028, 0.00028, 0.00034);
+    let shape_erode = mix(0.66, 0.18, cov);
     var bn: vec4<f32>;
     if (trilinear) {
+        // Single-tap coarse-mip empty-air pre-check on expensive mip-0/1 lookups skips 8..16
+        // trilinear `128^3` loads in clear gaps inside/near the cloud deck without clipping edges.
+        if (mip_f < 1.5) {
+            let coarse_mip = i32(mip_f) + 1;
+            let cb = cloud_sample_3d_nearest(base_tex, base_uvw, coarse_mip);
+            let c_fbm = 0.625 * cb.y + 0.25 * cb.z + 0.125 * cb.w;
+            let c_shape = clamp(0.65 * cb.x + 0.35 * c_fbm, 0.0, 1.0) * h_prof;
+            if (c_shape < shape_erode - 0.26) {
+                return 0.0;
+            }
+        }
         bn = cloud_sample_3d_lod(base_tex, base_uvw, mip_f);
     } else {
         bn = cloud_sample_3d_nearest(base_tex, base_uvw, i32(mip_f));
@@ -403,7 +415,6 @@ fn cloud_density_lod(
     let low_fbm = 0.625 * bn.y + 0.25 * bn.z + 0.125 * bn.w;
     let base_shape = clamp(0.65 * bn.x + 0.35 * low_fbm, 0.0, 1.0);
     let shape = base_shape * h_prof;
-    let shape_erode = mix(0.66, 0.18, cov);
     var d = clamp((shape - shape_erode) / max(1.0 - shape_erode, 0.25), 0.0, 1.0) * cov;
     if (d <= 0.002) {
         return 0.0;
