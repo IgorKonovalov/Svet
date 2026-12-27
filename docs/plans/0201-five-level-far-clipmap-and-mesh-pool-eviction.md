@@ -3,8 +3,8 @@
 > **Status:** approved 2026-12-26
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0142 (proposed), ADR-0028, ADR-0095, ADR-0116, ADR-0119, ADR-0122, ADR-0132, ADR-0136
-> **Runs:** World / Render lane after Plans 0166 and 0177 (closed); ahead of Plans 0202 and 0203
+> **Related ADRs:** ADR-0142 (proposed), ADR-0028, ADR-0095, ADR-0116, ADR-0119, ADR-0122, ADR-0132, ADR-0136, ADR-0143
+> **Runs:** World / Render lane after Plans 0166, 0177, 0187, 0036 and 0204 (closed); ahead of Plans 0202 and 0203
 
 ## TL;DR
 
@@ -19,13 +19,13 @@ Build Tier 1 of the multi-kilometre horizon ([ADR-0142](../adrs/0142-two-tier-fa
 ### Phase 1: Walking skeleton — `CLIP_LEVELS = 5`, sub-brick edit mips and 5-ring shaders
 - **Owner skill:** dev
 - **What:** Widen `CLIP_LEVELS` and `MIP_LEVELS` from `3` to `5` (`3.2 m` L5 cells at `10 cm`, `1.6 m` at `5 cm`) with sub-brick `4^3`/`2^3` `ClipChunk::patch` edit overlays, 3-bit `hit_info`/`far_record` level packing, 5-layer `FarUniform`/`level_columns`/`level_store`, and `far.levels <= 5u` shader guards.
-- **Files touched:** `crates/svet-world/src/{clip,mips,plant/far,source/stamped}.rs`, `crates/svet-world/src/stream/{clip,mod,types}.rs`, `crates/svet-world/tests/cpu/{clip,clip_edits,clip_stream}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/gpu_world/{columns,sun_term,far/mod,far/sync,far/flush,far/readings}.rs`, `crates/svet-render/src/frame/{far_field,far_sun}.rs`, `crates/svet-render/src/shaders/{common,hitrec,far_raster,far_field,sun_term,far_sun,hit,shade,temporal,composite,liquid,sky_aerial,froxel,bake}.wgsl`
+- **Files touched:** `crates/svet-world/src/{clip,mips,prefab,prefab/levels,plant/far,source/stamped}.rs`, `crates/svet-world/src/stream/{clip,mod,types}.rs`, `crates/svet-world/tests/cpu/{clip,clip_edits,clip_stream}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/fall_map.rs`, `crates/svet-render/src/gpu_world/{format,mod,slot,columns,sun_term,far/mod,far/order,far/sync,far/flush,far/free,far/readings}.rs`, `crates/svet-render/src/frame/{far_field,far_sun}.rs`, `crates/svet-render/src/shaders/{common,hitrec,mirror,pair,far_raster,far_field,sun_term,far_sun,fall_map,hit,shade,temporal,composite,liquid,sky_aerial,froxel,bake}.wgsl`, `apps/flythrough/src/{run/far,settings_file/mod,hud/stats,hud/stats/tests}.rs`, `apps/flythrough/tests/gpu_atoll.rs`
 - **Done when:** CPU tests (`< 3 s`) verify `ChunkMips` reduces `64^3` chunks across levels `1..=5` (`32^3..2^3` cells), `ClipChunk::patch` writes disjoint `4^3` (L4) and `2^3` (L5) sub-brick regions byte-identically to `downsample_clip`, and `FarCopy::build` / `StampedSource` populate `5` coarse levels; on lavapipe (`< 8 s`), a 5-level `PlaneBoxSource` world renders finite (`0` `NaN`/`Inf`) hits across all `5` `FLAG_FAR_LEVELS` tint bands out to `far_limit` while `Profile::Portable` continues drawing `2` levels.
 
 ### Phase 2: Pixel-footprint `r_clip` sizing and `MeshPool` covered/far-limit eviction
 - **Owner skill:** dev
 - **What:** Size inner clip rings `L1..L4` to pixel-footprint `r_clip = 17` while keeping outer `L5` at `r_clip = 22` (`4.096 km` at `10 cm`, `2.048 km` at `5 cm`), and release `MeshPool` draws outside `far_limit` or wholly beneath mirrored finer-level chunks to hold far VRAM `<= 0.72 GB`.
-- **Files touched:** `crates/svet-world/src/{clip,stream/clip}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/gpu_world/far/{mod,pool,sync,free,readings,tests}.rs`, `apps/flythrough/src/{run/far,settings_file/mod}.rs`, `apps/flythrough/tests/gpu_far_field/`
+- **Files touched:** `crates/svet-world/src/{clip,stream/clip,stream/types}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/gpu_world/far/{mod,order,pool,sync,free,readings,tests}.rs`, `apps/flythrough/src/{run/far,settings_file/mod}.rs`, `apps/flythrough/tests/gpu_far_field/`
 - **Done when:** `switch_t` with inner `r_clip = 17` and outer `r_clip = 22` places `5`-level switches monotonically out to `40,960` voxels (`4,096 m` at `10 cm`, `2,048 m` at `5 cm`) while cutting total 5-level ball residency below `130,000` clip chunks (`< 3 * chunks_in_ball(22)`); in `gpu_world/far/tests.rs` and `gpu_far_field` (`< 8 s` lavapipe), `MeshPool` holds `0` live draws for `L5` chunks whose nearest point exceeds `far_limit` and releases a level-`k` chunk's quads once every covering level-`(k-1)` (or level-`0` near) chunk is mirrored, re-queuing the draw with `0` sky holes if a finer chunk evicts, and keeps reserved far VRAM `<= 680 MB` (`<= 0.72 GB`).
 
 ### Phase 3: Watertight L1..L5 `fs_clip` stitch, liquid/aerial continuity and `4 km` scene horizons
@@ -80,10 +80,10 @@ pub(crate) struct FarUniform {
 
 ## Risks & open questions
 
-- **Sub-brick edit overlay patching at `L4` and `L5` (`clip.rs`):** `write_bricks` currently computes `e = 8 >> at.level`, which underflows to `0` at `level = 4` because one `64^3` full chunk maps to `4^3` cells (`level 4`) or `2^3` cells (`level 5`) inside a single `8^3` `ClipChunk` brick; Phase 1 decodes, overwrites only the `[4^3]` or `[2^3]` sub-box of the target brick, and re-encodes `Brick::encode`.
-- **`hit_info.w` bit-field overlap (`hitrec.wgsl`):** `HIT_LEVEL_SHIFT = 7u` currently occupies bits `7..8` right below `HIT_REFRACTED` (`bit 9`) and `HIT_UNDER_LIQUID` (`bit 10`); Phase 1 shifts `HIT_REFRACTED` to `1024u` (`bit 10`) and `HIT_UNDER_LIQUID` to `2048u` (`bit 11`) when `HIT_ENTITY == 0`, keeping `bits 7..9` (`0..=7`) clean for `L0..L5` (and Tier 2).
+- **Sub-brick edit overlay patching and prefab mip aprons at `L4` and `L5` (`clip.rs`, `prefab/levels.rs`, `gpu_world/format.rs`):** `write_bricks` currently computes `e = 8 >> at.level`, which underflows to `0` at `level = 4` because one `64^3` full chunk maps to `4^3` cells (`level 4`) or `2^3` cells (`level 5`) inside a single `8^3` `ClipChunk` brick; Phase 1 decodes, overwrites only the `[4^3]` or `[2^3]` sub-box of the target brick, re-encodes `Brick::encode`, widens `prefab/levels.rs`'s `LEVEL_APRON` from `8` (`1+2+4`) to `32` (`1+2+4+8+16 = 31` rounded to a brick) so tiled `Prefab::levels` matches untiled `cube_levels_at`, and widens `LOD_LEVEL_ENTRY` (`[0, 64, 72, 73, 74]`, `75 <= 512` record entries).
+- **`hit_info.w` bit-field overlap (`hitrec.wgsl`, `gpu_atoll.rs`):** `HIT_LEVEL_SHIFT = 7u` currently masks `& 3u` across bits `7..8` right below `HIT_REFRACTED` (`bit 9`) and `HIT_UNDER_LIQUID` (`bit 10`); Phase 1 widens the mask to `& 7u` and shifts `HIT_REFRACTED` to `1024u` (`bit 10`) and `HIT_UNDER_LIQUID` to `2048u` (`bit 11`) when `HIT_ENTITY == 0` (updating matching constants in `apps/flythrough/tests/gpu_atoll.rs`), keeping `bits 7..9` (`0..=7`) clean for `L0..L5` (and Tier 2).
 - **Eviction race when a finer chunk drops:** A covered level-`k` chunk keeps its `chunk_table` record/uniform entry and `ClipSheet` in `FarState::held` (`draws = false`) when its `MeshPool` quads are released; if any covering finer chunk transitions back to `ABSENT`, `sync_far` immediately re-allocates its `MeshPool` quads from `world.clip(at)` before flushing `chunk_table` so `fs_clip` never sees an uncovered gap.
-- **Shader uniform-control-flow guards:** Eight WGSL entry points (`hit`, `shade`, `temporal`, `composite`, `liquid`, `sky_aerial`, `froxel`, `bake`) early-return on `if (far.levels > 3u)`; Phase 1 updates every site together to `5u` (`CLIP_LEVELS`).
+- **All 3-level Rust and WGSL sites from `Plans 0187`, `0036` and `0204`:** Phase 1 widens every hardcoded 3-level assumption together: (1) `Plan 0204`'s `FarOrder` (`gpu_world/far/order.rs`: 3-element level arrays, `OrderAt` switch bits, `.min(3)` / `l < 3`) and `FarState` (`far/mod.rs`: `min`, `placed`, `switch`, `pending`, `pending_cols`, `prepared`, `sheets`, `marks_stale`, `marks_cursor`, `level_cell_top`), plus Phase 2 splitting `SharedFocus::keep_clip_r2` (`stream/types.rs`) into inner (`L1..L4`, `r_clip = 17`) vs outer (`L5`, `r_clip = 22`) alongside `stream/clip.rs`'s `MAX_INCREMENTAL_STEP = 8` shell sweeps; (2) `Plan 0187`'s `mirror.wgsl` (`level_column_top`, `level_columns_mip5_max`, `max(near_top, level_column_top)` reading `clip_min(1..=5)`), `pair.wgsl` (`far_sky_horizon` `u_ring` across `L2..L5`), and `sun_term.wgsl` (`k = min(layer, 5u)`, `level_store` layers `1..=5` + 2 mips over `L5` at `layer 6..=7`, `top = 7u`); (3) `Plan 0036`'s `fall_map.rs::ceiling_for` (`.min(3) -> CLIP_LEVELS`) and `fall_map.wgsl::fall_far_z_m` (`level_column_top` over `1..=far.levels`); and (4) the eight `if (far.levels > 3u)` WGSL entry-point guards (`hit`, `shade`, `temporal`, `composite`, `liquid`, `sky_aerial`, `froxel`, `bake`) plus `hud/stats.rs` (`far.resident` `.min(3)`).
 
 ## What this plan does NOT do
 
@@ -101,6 +101,7 @@ pub(crate) struct FarUniform {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-28 | architect | 1, 2 | Pre-lane drift sync at `v0.102.0`: listed all `Plan 0204` (`far/order.rs`, `FarState` 3-level arrays, `SharedFocus::keep_clip_r2`, `MAX_INCREMENTAL_STEP`), `Plan 0187` (`mirror.wgsl` `level_columns_mip5_max`), `Plan 0036` (`fall_map.rs`/`.wgsl`), `prefab/levels.rs` `LEVEL_APRON`, `pair.wgsl`/`sun_term.wgsl` and `gpu_atoll.rs` sites. |
 
 ## Implementation log
 
@@ -116,7 +117,7 @@ pub(crate) struct FarUniform {
 
 ### Close triggers
 
-- **Public API changed:** `svet_world::lod::{CLIP_LEVELS, MIP_LEVELS, ClipResidency}` (`3 -> 5`, per-level/inner-outer `r_clip`), `svet_runtime::far::switch_t` (`5` levels + `far_limit`), `svet_render::{GpuWorld::set_far, Frame::set_far_field, FarStats, RasterDrawn}` widened to `5` levels
+- **Public API changed:** `svet_world::lod::{CLIP_LEVELS, MIP_LEVELS, ClipResidency}` (`3 -> 5`, per-level/inner-outer `r_clip`), `svet_runtime::far::switch_t` (`5` levels + `far_limit`), `svet_render::{GpuWorld::set_far, GpuWorld::far_pending_by_level, Frame::set_far_field, FarStats, RasterDrawn}` widened to `5` levels
 - **Budget readings:** `docs/nfr.md` §2 (`far raster`, `hit`, `sky aerial`, GPU/wall p50 on `mountains`, `ruins`, `notre-dame`) and §3 (5-level reserved/live far VRAM `<= 0.72 GB`) on RTX 3080 Laptop (`Floor`, `Rich`)
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 5

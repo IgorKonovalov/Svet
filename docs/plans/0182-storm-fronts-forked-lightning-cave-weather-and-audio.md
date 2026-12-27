@@ -1,10 +1,10 @@
 # 0182: Storm fronts, forked lightning, cave weather and audio
 
-> **Status:** approved, 2026-12-21
+> **Status:** approved 2026-12-21
 > **Created:** 2026-12-21
 > **Milestone:** M4, M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0134 (proposed), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133, ADR-0136
-> **Runs:** after Plan 0036 (Weather 1) and Plan 0187 (Clouds 1, ADR-0030)
+> **Runs:** after Plan 0036 (Weather 1, closed) and Plan 0187 (Clouds 1, ADR-0030, closed)
 
 ## TL;DR
 
@@ -40,19 +40,19 @@ flowchart LR
 ### Phase 1: Walking skeleton — Z-up `StormFront`, pre-rain wind wave, rain curtain and rainbow
 - **Owner skill:** dev
 - **What:** Add renderer-free Z-up `StormFront::sample(tick, x_m, y_m)` in `svet-render::weather` (regional `front` vs undulating local `rain` cells, analytic smoothstep `area` cloud travel, pre-rain wind-gust wave into `ADR-0129` foliage wind), add 6-tap Beer-Lambert distant rain curtains and antisolar primary rainbow (`~42 deg` RGB dispersion + Alexander's inner band) to the cloud/sky pass, and extend `--weather` with `front`.
-- **Files touched:** `crates/svet-render/src/weather/{mod,storm_front}.rs`, `crates/svet-render/src/frame/weather.rs`, `crates/svet-render/src/shaders/{weather,clouds,composite}.wgsl`, `crates/svet-render/tests/gpu_storm_front.rs`, `apps/flythrough/src/{cli/outdoor.rs,hud/modes/,run/frame.rs}`
+- **Files touched:** `crates/svet-render/src/{lib,weather}.rs`, `crates/svet-render/src/weather/storm_front.rs`, `crates/svet-render/src/frame/{clouds,weather}.rs`, `crates/svet-render/src/shaders/{weather,clouds_common,cloud_march,cloud_sky,composite}.wgsl`, `crates/svet-render/tests/gpu_storm_front.rs`, `apps/flythrough/src/{cli/outdoor.rs,hud/modes/weather.rs,run/frame.rs}`, `scripts/check-surface.mjs`
 - **Done when:** CPU unit tests (`< 1 s`, zero `wgpu` types) verify Z-up `(x_m, y_m)` kinematics (`gust` peaks strictly ahead of local `rain` arrival at `(0, 0)`, and integrated cloud `travel` agrees within `1e-5` across `1`-tick vs `60`-tick steps); in `gpu_storm_front` (`< 8 s` on lavapipe; RTX per-phase), an approaching shower cell `800 m` off dims distant sky through the rain curtain while local `precip` stays `0`, and receding drops under low sun (`sun_cos < -0.69`) render an antisolar primary bow peaking at `41.5 +- 1.0` deg (`R > B` outer-to-inner) strictly behind foreground rock.
 
 ### Phase 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s
 - **Owner skill:** dev
 - **What:** Add seeded 5-stage discharge (`leader` `116 ms` descent -> recursive 3D midpoint-displaced forked `bolt` `<= 1,500` segments + `return_stroke` pulses -> local `impact` -> `2.4 s` `afterglow`), point-to-point `DirectedStrike`, post-FSR 2 depth-tested core+halo ribbons (`lightning.wgsl`), analytic 3D cloud-pocket afterglow (`+0 B` light volume), and `Frame::set_weather_zones` (`MAX_WEATHER_ZONES = 16`, `ceiling_z_m` `FallMap` trace for `Drip | Snow | Spores | Arcs`).
-- **Files touched:** `crates/svet-render/src/weather/{channel,lightning,zones}.rs`, `crates/svet-render/src/{fall_map,lightning}.rs`, `crates/svet-render/src/frame/{weather,pipelines,encode}.rs`, `crates/svet-render/src/shaders/{fall_map,weather,precip,lightning,clouds,composite}.wgsl`, `crates/svet-render/tests/gpu_weather_zones.rs`, `apps/flythrough/src/{cave.rs,cli/outdoor.rs,run/frame.rs}`
+- **Files touched:** `crates/svet-render/src/{lib,fall_map,precip,lightning,weather}.rs`, `crates/svet-render/src/weather/{channel,lightning,zones}.rs`, `crates/svet-render/src/fsr2/mod.rs`, `crates/svet-render/src/frame/{mod,clouds,weather,pipelines,encode}.rs`, `crates/svet-render/src/shaders/{fall_map,weather,precip,lightning,clouds_common,cloud_march,cloud_sky,composite}.wgsl`, `crates/svet-render/tests/gpu_weather_zones.rs`, `apps/flythrough/src/{cave.rs,cli/outdoor.rs,hud/modes/weather.rs,run/frame.rs}`, `scripts/check-surface.mjs`
 - **Done when:** CPU tests (`< 1 s`) pin deterministic forked polylines (`<= 1,500` segments, monotonic leader `t0 < t1` to `1.0`, exact `DirectedStrike` endpoints, `stroke_at == 0` at `t >= 2.4 s`); in `gpu_weather_zones` (`< 9 s` on lavapipe; RTX per-phase), `t = -0.05 s` draws descending leader forks without ground impact, `t = 0` lights depth-tested bolt ribbons + post-meter `impact` (`meter_tiles` unchanged), `t = 0.6 s` glows only the cloud's 3D charge pocket, and a sealed `60 m` cavern with `WeatherZone { ceiling_z_m: 58.0, .. }` forms floor puddles, `LIQUID` rings, frost, spores and vault `Arcs` while a `z = 20 m` bridge shelters the floor below and outside tunnels stay 100 % dry.
 
 ### Phase 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio`
 - **Owner skill:** dev
 - **What:** Add pre-allocated, zero-allocation `WeatherSynth` to `crates/svet-audio` (`Command::SetWeatherAudio`, `Command::TriggerThunder`): 5-band noise + whistle rain/wind bed, equal-power `wind_pan` gusts, `0..1` shelter muffling, `20`-slot swept-bubble post-rain drip pool, snow HF damping, and `343 m/s` delayed, `430 m` air-absorbed stereo thunder (`crack` + `31..220 Hz` `pressure` rumble + 8-tap valley echoes + `77 %` rain ducking + cave `Reverb` send), wired into `--audio`.
-- **Files touched:** `crates/svet-audio/src/{lib,command,weather}.rs`, `crates/svet-audio/src/mixer/{mod,render}.rs`, `crates/svet-audio/tests/cpu.rs`, `crates/svet-audio/tests/cpu/weather_rain.rs`, `crates/svet-audio/benches/mixer.rs`, `apps/flythrough/src/{audio.rs,run/frame.rs}`, `docs/flythrough.md`
+- **Files touched:** `crates/svet-audio/src/{lib,command,weather}.rs`, `crates/svet-audio/src/mixer/{mod,render}.rs`, `crates/svet-audio/tests/cpu.rs`, `crates/svet-audio/tests/cpu/weather_rain.rs`, `crates/svet-audio/benches/mixer.rs`, `apps/flythrough/src/{audio.rs,run/frame.rs}`, `docs/flythrough.md`, `scripts/check-surface.mjs`
 - **Done when:** Headless `svet-audio` unit tests (`< 1 s`, no device) verify exact `0.0` output when idle, `0` heap allocations per `render_block`, `shelter = 1.0` cutting `> 2.5 kHz` spray energy by `>= 12 dB` while sustaining `2.4 s` runoff drips after `rain -> 0`, `snow = 1.0` damping HF rustle, and a `1,029 m` strike emitting `0.0` thunder before `3.00 s` (`144,000` frames at `48 kHz`), stronger HF roll-off than `200 m`, and `>= 40 %` rain-bed ducking; paired `ADR-0020` `mixer` bench logs block cost in `docs/plans/logs/0182.md`.
 
 ### Phase 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves
@@ -112,7 +112,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 ## Risks & open questions
 
 - **Overlapping subterranean `WeatherZone`s:** When two zone AABBs overlap in XY, `fall_map.wgsl` picks the lowest `ceiling_z_m` whose `[aabb_min.z, ceiling_z_m]` brackets the camera/surface band so nested alcove overrides win deterministically.
-- **Bright bolt ribbons and `AutoExposure` / bloom (`ADR-0096`):** Like Plan 0036's sky flash, `lightning.wgsl` draws after `composite.wgsl` (`meter_of` never sees it) and scales HDR ribbon core energy by `exposure_now()` with pre-baked ionised halo quads so thunderbolts never pump auto-exposure.
+- **Bright bolt ribbons, post-FSR 2 pass order, `PassTimer` and `world_layout` (`ADR-0096`):** Like Plan 0036's `"precip"`, `"lightning"` (`lightning.wgsl`, standalone `VERTEX_FRAGMENT` pass) slots into `FRAME_PASSES` (`36 -> 37`, within `PassTimer`'s `64`-pass `u64` bitmask) after `"fsr2 tone"` and before `"precip"`/`"exposure"` (`fsrs_passes_close_the_frame_passes` in `fsr2/mod.rs`), scaling HDR core+halo ribbons by `exposure_now()` so `meter_of` never sees thunderbolts (`0` `AutoExposure` pumping); `WeatherZone[<= 16]` packs into `@group(0)` binding `26`'s `WeatherUniform` (`+0` `world_layout` slots, keeping `SAMPLED_TEXTURES_NEEDED = 24` and `STORAGE_BUFFERS_NEEDED = 13` unchanged).
 - **Subnormal float decay in `WeatherSynth` filters:** Reusing `mixer/render.rs`'s `settle(x, target)` and `reverb::flush` on all 5-band noise states, resonator poles and valley-echo states prevents CPU subnormal spikes as storms fade to silence.
 
 ## What this plan does NOT do
@@ -130,6 +130,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-28 | architect | 1, 2, 3 | Pre-lane drift sync at `v0.102.0`: updated cloud/weather paths to shipped `Plan 0187`/`0036` files (`weather.rs` + `weather/*`, `precip.rs`, `hud/modes/weather.rs`, `clouds_common`/`cloud_march`/`cloud_sky.wgsl`, `check-surface.mjs`), and pinned post-`"fsr2 tone"` `"lightning"` ordering (`FRAME_PASSES` `36 -> 37 <= 64`) with `+0` `world_layout` bindings. |
 
 ## Implementation log
 

@@ -3,8 +3,8 @@
 > **Status:** approved 2026-12-26
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0142 (proposed), ADR-0026, ADR-0028, ADR-0029, ADR-0030 (proposed), ADR-0095, ADR-0136
-> **Runs:** World / Render lane after Plan 0201; ahead of Plan 0203 (cloud-shadow hook lights up automatically when Plan 0187 is active)
+> **Related ADRs:** ADR-0142 (proposed), ADR-0026, ADR-0028, ADR-0029, ADR-0030, ADR-0031, ADR-0095, ADR-0136
+> **Runs:** World / Render lane after Plan 0201 (and closed Plans 0187 and 0036); ahead of Plan 0203
 
 ## TL;DR
 
@@ -42,13 +42,13 @@ flowchart LR
 ### Phase 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings
 - **Owner skill:** dev
 - **What:** Add optional integer `WorldSource::macro_surface` (`None` default for bounded/indoor worlds, forwarded through `StampedSource`/`PlantedSource`/`DecoratedSource`), implement it on `MountainSource`, `RuinsSource`, `NotreDameSource` and `flythrough::outdoor`, and stream four camera-centered toroidal `320^2` `Rg32Uint` rings (`3.13 MiB`, `2..20.5 km`) incrementally on camera steps.
-- **Files touched:** `crates/svet-world/src/{lib,source/mod,source/stamped,plant,decorate}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/gpu_world/{mod,far/skirt}.rs`, `apps/terrain/src/mountains.rs`, `apps/ruins/src/lib.rs`, `apps/notre-dame/src/{lib,island}.rs`, `apps/flythrough/src/outdoor.rs`, `crates/svet-world/tests/cpu/clip.rs`
+- **Files touched:** `crates/svet-world/src/{lib,source/mod,source/stamped,plant,decorate/mod}.rs`, `crates/svet-runtime/src/far.rs`, `crates/svet-render/src/gpu_world/{mod,far/skirt}.rs`, `apps/terrain/src/mountains.rs`, `apps/ruins/src/lib.rs`, `apps/notre-dame/src/{lib,island}.rs`, `apps/flythrough/src/outdoor.rs`, `crates/svet-world/tests/cpu/clip.rs`, `scripts/check-surface.mjs`
 - **Done when:** Headless CPU tests (`< 2 s`, `check-determinism.mjs` clean) verify `UniformSource`/`Cave` return `None` (`0 B` GPU ring allocation), `MountainSource` and `NotreDameSource` return deterministic `MacroSurface` elevations and `LIQUID` water columns matching `coarse_chunk` within half an `L5` cell, and scrolling the camera by one ring cell updates only the entering `1 x 320` toroidal strip (`<= 640` column queries/step, bit-identical to a fresh full-ring build).
 
 ### Phase 2: Curved WGSL heightfield skirt pass, `0..32 km` `sky_aerial` and BSM hook
 - **Owner skill:** dev
 - **What:** Add `far_skirt.wgsl` compositing planetary-curved heightfield rings behind `L5` across `[far_limit - overlap, 20 km]` with central-difference macro normals, 6-tap heightfield sun self-shadow, `E_sky` irradiance, Beer-Lambert deep water, `0..32 km` `sky_aerial` transmittance/inscatter, and `Plan 0187` `cloud_bsm` transmittance when active.
-- **Files touched:** `crates/svet-render/src/frame/{far_field,far_skirt,encode,pass_specs,pipelines,timer}.rs`, `crates/svet-render/src/shaders/{far_skirt,sky_aerial,composite}.wgsl`, `crates/svet-render/tests/gpu_far_skirt.rs`
+- **Files touched:** `crates/svet-render/src/device.rs`, `crates/svet-render/src/frame/{clouds,encode_binds,far_field,far_skirt,encode,output_binds,pass_specs,pipelines,targets,timer}.rs`, `crates/svet-render/src/shaders/{clouds_common,cloud_march,cloud_reconstruct,far_skirt,sky_aerial,composite}.wgsl`, `crates/svet-render/tests/gpu_far_skirt.rs`
 - **Done when:** In `gpu_far_skirt` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), a `12 km` distant ridge in `MacroSurface` renders past `far_limit` with finite (`0` `NaN`/`Inf`) pixels, planetary curvature drop `-d^2 / (2 R_earth)` matching `sky.bottom_radius`, self-shadow darkening on the anti-sun slope (`lit / shadowed > 1.8`), Beer-Lambert deep-water absorption + Fresnel sky reflection where `liquid.is_some()`, and monotone `sky_aerial` haze convergence toward horizon sky radiance from `4 km` to `20 km`.
 
 ### Phase 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading
@@ -59,7 +59,7 @@ flowchart LR
 
 ### Phase 4: Owner Linux review window across `20 km` mountain and Paris horizons
 - **Owner skill:** human
-- **What:** Fly `live/session1.sh` on Linux across `--source mountains` (`lake`, `ridge`), `--source ruins` (`overlook`) and `--source notre-dame` (`west-towers`) on `Floor` and `Rich` to confirm seamless `L5 -> 20 km` skirt handoff, curved horizon haze, macro water, and zero scroll pops.
+- **What:** Fly `live/session1.sh` on Linux across `--source mountains` (`lake`, `ridge`), `--source ruins` (`overlook`) and `--source notre-dame` (`towers`, `skyline`) on `Floor` and `Rich` to confirm seamless `L5 -> 20 km` skirt handoff, curved horizon haze, macro water, and zero scroll pops.
 - **Files touched:** `docs/plans/logs/0202.md`
 - **Done when:** The owner confirms seamless `L5 -> Tier 2` visual continuity across terrain and water, natural `4..20 km` aerial perspective and sun shadows, and pop-free toroidal scrolling in `docs/plans/logs/0202.md`.
 
@@ -100,7 +100,7 @@ pub trait WorldSource {
 ## Risks & open questions
 
 - **Seam mismatch between discrete `L5` voxel steps (`3.2 m` / `1.6 m`) and smooth heightfield interpolation:** Within the `256 m` overlap `[far_limit - overlap, far_limit]`, `far_skirt.wgsl` blends skirt depth/radiance behind `L5` only past `far_limit - overlap` and matches `L5`'s `sun_term` + `E_sky` + `sky_aerial` formulation so no brightness band appears at `4.1 km` (`gpu_far_skirt` asserts `<= 0.025` luma step).
-- **Coordination with `Plan 0187` (`Group::Clouds` BSM & low-cloud peak depth clipping):** `far_skirt.wgsl` multiplies sun visibility by `cloud_bsm` transmittance (zero duplicate shadow maps) and runs before `cloud_march` (or writes skirt hit distance into `hit_pos.w` / skirt depth) so `4..20 km` mountain peaks rising *above* a low valley cloud sea cleanly occlude clouds behind the ridge while clouds in front of the ridge composite over the lower slopes.
+- **Bindings, `FRAME_PASSES`, `Plan 0187` cloud depth clipping and `Plan 0036` `FallMap`:** Keep `@group(0)` `world_layout` untouched (`25` entries across slots `0..=4, 7..=26`): bind `skirt_rings` (`4 x 320^2 Rg32Uint`) and `FarSkirtUniform` in `far_skirt`'s own `@group(2)` alongside `@group(1)` `Group::CloudsBsm` (`cloud_bsm` sun transmittance, zero duplicate shadow maps), and bind `far_skirt`'s lazy `Rgba16Float` output (`1 x 1` sentinel when `None`) in `composite` `@group(2)` (`output_binds.rs`), raising `SAMPLED_TEXTURES_NEEDED` in `device.rs` from `24` to `25` (or `26` if skirt depth is separate) and `FRAME_PASSES` from `36` to `37` (`<= 64` `PassTimer` bitmask). Slot `"far skirt"` after `"sky aerial"` and before `"cloud march"` so `cloud_march.wgsl` / `cloud_reconstruct.wgsl` (`cloud_quarter_hit_range_m`) and `composite.wgsl` (`composite_cumulus_over_scene`) depth-clip clouds against `min(hit_pos.w, skirt_t_vox)` (without setting `HIT_FOUND` in `hit_info`), letting `4..20 km` peaks occlude valley clouds behind them while foreground clouds composite over lower slopes. `Plan 0036`'s `204.8 m` `FallMap` (`fall_map.wgsl`) stays strictly inside `L0..L1` (`<< far_limit`, zero Tier 2 trace changes), while `far_skirt.wgsl` reads `@group(0)` `weather` (`snow_cover`, `wetness`) for `L5 -> skirt` parity.
 - **Large coordinate precision (`20 km` = `200,000` voxels at `10 cm`, `400,000` at `5 cm`):** Well within `WorldLimits::DEFAULT.coord_max` (`+-4,194,304` voxels) and `i32` (`+-2.14e9`); WGSL skirt intersection and projection run in camera-relative float offsets `p - origin` so `f32` precision stays sub-centimetre out to `20 km`.
 
 ## What this plan does NOT do
@@ -118,6 +118,7 @@ pub trait WorldSource {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-28 | architect | 1, 2, 4 | Pre-lane drift sync at `v0.102.0`: fixed `decorate/mod.rs`, `check-surface.mjs` and `notre-dame` `towers`/`skyline` shot names, pinned `@group(2)` skirt bindings + `SAMPLED_TEXTURES_NEEDED` (`24 -> 25/26` in `device.rs`) + `FRAME_PASSES` (`36 -> 37`), and specified pre-`cloud_march` skirt depth clipping and `FallMap` scope. |
 
 ## Implementation log
 

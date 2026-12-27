@@ -3,8 +3,8 @@
 > **Status:** approved 2026-12-25
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0138 (proposed), ADR-0137 (proposed), ADR-0127, ADR-0012, ADR-0076, ADR-0086, ADR-0136
-> **Runs:** Physics / Render lane after Plan 0195 (and best after Plan 0194); disjoint from `composite.wgsl` M10 Look plans
+> **Related ADRs:** ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0012, ADR-0076, ADR-0086, ADR-0136
+> **Runs:** Physics / Render lane after Plans 0194 and 0195 (closed); disjoint from `composite.wgsl` M10 Look plans
 
 ## TL;DR
 
@@ -22,7 +22,7 @@ flowchart LR
   end
   subgraph gpu["svet-render (lazy on first burst, +0 B idle)"]
     STEP["rubble_step.wgsl (pre-composite)\nmirror.wgsl 64-B mask bounce + CHIP_SLEEPING\n+ dirty-edit AABB wake"]
-    DRAW["rubble_draw.wgsl (post-fsr2 tone, pre-exposure)\ninstanced 3D boxes + Depth16Unorm\n+ hit_pos.w cull + sun/store/MaterialTable"]
+    DRAW["rubble_draw.wgsl (post-fsr2 tone, pre-precip/exposure)\ninstanced 3D boxes + Depth16Unorm\n+ hit_pos.w cull + sun/store/MaterialTable"]
   end
   CARVE --> STEP
   BURST --> STEP
@@ -34,19 +34,19 @@ flowchart LR
 ### Phase 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep
 - **Owner skill:** dev
 - **What:** Add `GpuRubbleSpawn`, `Frame::push_rubble` (`NOT_SETTINGS`) and a lazy profile-sized `64 B`-per-chip GPU ring (`65,536` `Floor`/`Rich`, `16,384` `Portable`, `+0 B` idle) stepped by `rubble_step.wgsl` before `"composite"` against `mirror.wgsl` 64-byte brick masks (`3x3x3` mask-gradient bounce normal, `restitution`, Coulomb `friction`, `CHIP_SLEEPING`, and dirty-edit-AABB wake-up).
-- **Files touched:** `crates/svet-render/src/{lib,rubble}.rs`, `crates/svet-render/src/frame/{mod,pass_specs,pipelines,encode,settings}.rs`, `crates/svet-render/src/shaders/rubble_step.wgsl`, `crates/svet-render/tests/{gpu_rubble,gpu_shader_portability}.rs`, `scripts/surface/svet-render.txt`
+- **Files touched:** `crates/svet-render/src/{lib,rubble}.rs`, `crates/svet-render/src/frame/{mod,pass_specs,pipelines,encode,settings}.rs`, `crates/svet-render/src/shaders/rubble_step.wgsl`, `crates/svet-render/tests/{gpu_rubble,gpu_shader_portability}.rs`, `scripts/check-surface.mjs`
 - **Done when:** `check-surface.mjs` (`GpuRubbleSpawn` distinct from `svet_physics::RubbleBurst`), `check-budgets.mjs` (`+0` knobs) and `gpu_shader_portability` (`< 1.5 s`, incl. MSL 2.4) pass with `STORAGE_BUFFERS_NEEDED` and `SAMPLED_TEXTURES_NEEDED` unchanged; in `gpu_rubble` (`< 8 s` on lavapipe), unedited frames allocate `+0 B` and run `0` `"rubble step"` dispatches; `256` spawned chips above a solid stone floor bounce with material `restitution`, slide to rest within `120` frames with `>= 98 %` marked `CHIP_SLEEPING` and `0` chips penetrating solid bricks (`z >= z_floor + half_extent`), and carving a hole under the resting pile wakes only chips inside the carved AABB so they fall into the pit while distant sleeping chips stay bit-identical.
 
 ### Phase 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity
 - **Owner skill:** dev
-- **What:** Add `rubble_draw.wgsl` as an instanced 12-triangle oriented-3D-box render pass slotted after `"fsr2 tone"` and before `"exposure"` onto `targets.output` with a lazy `Depth16Unorm` z-buffer, culling against `hit_pos[cur].w` and shading cube faces from `MaterialTable`, `column_map`/3D sun visibility, `bake::Store` irradiance and `exposure_now()`.
+- **What:** Add `rubble_draw.wgsl` as an instanced 12-triangle oriented-3D-box render pass slotted after `"fsr2 tone"` and before `"precip"` and `"exposure"` onto `targets.output` with a lazy `Depth16Unorm` z-buffer, culling against `hit_pos[cur].w` and shading cube faces from `MaterialTable`, `column_map`/3D sun visibility, `bake::Store` irradiance and `exposure_now()`.
 - **Files touched:** `crates/svet-render/src/{rubble,fsr2/mod}.rs`, `crates/svet-render/src/frame/{pipelines,encode,targets}.rs`, `crates/svet-render/src/shaders/rubble_draw.wgsl`, `crates/svet-render/tests/{gpu_rubble,gpu_frame,gpu_shader_portability}.rs`
-- **Done when:** `fsrs_passes_close_the_frame_passes` passes with `"rubble draw"` cleanly accounted between `"fsr2 tone"` and `"exposure"` (and `"composite"` unchanged right before `FSR2_PASSES`); in `gpu_rubble` (`< 9 s` on lavapipe), a foreground `10 cm` red chip cleanly occludes a further blue chip behind it via `Depth16Unorm` regardless of spawn ring order, a chip behind a solid stone pillar draws `0` pixels (`hit_pos[cur].w` occlusion), chips in direct sun vs roof shadow reflect `>= 3x` luminance ratio matching surrounding floor voxels without altering `tiles` `AutoExposure` meter bytes (`0` exposure pumping), and `5 cm` carve chips render at half the linear screen footprint of `10 cm` fracture bricks.
+- **Done when:** `fsrs_passes_close_the_frame_passes` (`fsr2/mod.rs`) passes with `"rubble draw"` cleanly accounted after `"fsr2 tone"` and before `"precip"` and `"exposure"` (`FRAME_PASSES` `36 -> 38 <= 64` `PassTimer` bitmask, `"composite"` unchanged right before `FSR2_PASSES`); in `gpu_rubble` (`< 9 s` on lavapipe), a foreground `10 cm` red chip cleanly occludes a further blue chip behind it via `Depth16Unorm` regardless of spawn ring order, a chip behind a solid stone pillar draws `0` pixels (`hit_pos[cur].w` occlusion), chips in direct sun vs roof shadow reflect `>= 3x` luminance ratio matching surrounding floor voxels without altering `tiles` `AutoExposure` meter bytes (`0` exposure pumping), and `5 cm` carve chips render at half the linear screen footprint of `10 cm` fracture bricks.
 
 ### Phase 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal
 - **Owner skill:** dev
 - **What:** Wire `Frame::push_rubble` in `apps/flythrough` and `apps/editor` (`+0` flags/settings): emit `5 cm` shell chips from `EditResult` / `CarveBodyResult` removed counts (mapping `Material::debris` when non-`AIR`, else the material itself) and `10 cm` bricks from `BodyWorld::drain_rubble_bursts` (capped at `4,096` spawns/frame proportionally by material), and rehearse `live/session1.sh`.
-- **Files touched:** `apps/flythrough/src/{edits,run/edit,run/frame,hud/stats/}.rs`, `apps/editor/src/app.rs`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `docs/plans/logs/0196.md`
+- **Files touched:** `apps/flythrough/src/{edits,run/edit,run/frame,hud/stats}.rs`, `apps/editor/src/app.rs`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `docs/plans/logs/0196.md`
 - **Done when:** CPU and lavapipe scene tests (`gpu_rubble_scene`, `< 9 s` on lavapipe) verify: carving a multi-layer trunk or castle wall spawns exact conserved per-material `5 cm` chips (`bark` + `sapwood` + `heartwood`, or `ashlar` + `rubble_core` `debris`), fracturing an off-grid masonry `Prop` spawns `10 cm` tumbled bricks matching `drain_rubble_bursts` counts, mega-carves exceeding `4,096` voxels scale chip counts proportionally without dropping minority core/trim materials, and `docs/plans/logs/0196.md` logs the rehearsed sheet and `live/session1.sh`.
 
 ### Phase 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse
@@ -89,7 +89,7 @@ pub struct GpuRubbleSpawn {
 
 - **Internal-res `hit_pos[cur].w` vs output-res `1080p` silhouette edges at `RenderScale::Two`:** Naive nearest-texel `hit_pos` depth sampling can clip or leak 1 pixel of a rubble chip along foreground wall edges; sample the `2 x 2` internal `hit_pos[cur].w` footprint around the pixel ray and compare against the conservative nearest/bilinear ray `t` so foreground pillar silhouettes occlude cleanly without 2-pixel halos.
 - **Chunk scroll / out-of-window chips:** When the camera flies away so a sleeping chip falls outside `params.window_min .. window_min + window_size * 64`, `rubble_step.wgsl` clears `CHIP_ALIVE` cleanly instead of reading wrapped toroidal bricks (`mirror_solid_at` already bounds-checks the window).
-- **Zero conflict with open GPU Look plans (`0173`, `0180`, `0187`, `0036`, `0167`):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; if [Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (`Frame::set_media`) lands before or after `0196`, large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` in `flythrough` with zero shader coupling.
+- **Zero conflict with GPU Look plans (`0173`, `0167`) and landed post-FSR 2 passes ([`0180`](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [`0187`](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [`0036`](done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; `"rubble draw"` runs right before `Plan 0036`'s `"precip"` so translucent rain streaks composite over grounded chips, and large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` via `Plan 0180`'s `Frame::set_media` in `flythrough` with zero shader coupling.
 
 ## What this plan does NOT do
 
@@ -106,6 +106,7 @@ pub struct GpuRubbleSpawn {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-28 | architect | 1, 2, 3 | Pre-lane drift sync at `v0.102.0`: replaced `scripts/surface/svet-render.txt` with `scripts/check-surface.mjs`, fixed `hud/stats.rs` path, marked `ADR-0137` and `Plans 0180`/`0187`/`0036` landed, and ordered `"rubble draw"` after `"fsr2 tone"` and before `Plan 0036`'s `"precip"` and `"exposure"` (`FRAME_PASSES` `36 -> 38 <= 64`). |
 
 ## Implementation log
 

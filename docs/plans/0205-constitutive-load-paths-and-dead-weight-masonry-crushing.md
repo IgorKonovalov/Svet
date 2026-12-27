@@ -3,8 +3,8 @@
 > **Status:** approved 2026-12-27
 > **Created:** 2026-12-27
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0144 (proposed), ADR-0139 (proposed), ADR-0138 (proposed), ADR-0137 (proposed), ADR-0127, ADR-0065
-> **Runs:** Headless CPU Physics lane after Plans 0195, 0196 and 0197
+> **Related ADRs:** ADR-0144 (proposed), ADR-0139, ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0065
+> **Runs:** Headless CPU Physics lane after Plans 0195 and 0197 (closed) and Plan 0196
 
 ## TL;DR
 
@@ -36,7 +36,7 @@ flowchart LR
 ### Phase 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium
 - **Owner skill:** dev
 - **What:** Replace scalar `Material::strength` and float `hardness` with integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, `.rig` tables), delete `is_wood_name`, and build a localized tributary load-path and opposing-arch thrust solver (`stress/load_graph.rs`) catching pier/keystone-neck crushing, 4-hinge keystone/abutment bridge collapse and blast-edge sliver failure.
-- **Files touched:** `crates/svet-world/src/{lib,material,log}.rs`, `crates/svet-world/src/stress/{mod,load_graph,hinge}.rs`, `crates/svet-world/tests/cpu/{log,edits,stress,load_graph}.rs`, `crates/svet-assets/src/materials.rs`, `crates/svet-assets/tests/cpu/materials.rs`, `apps/{castle,flythrough,notre-dame,ruins,atoll}/assets/materials.txt`, `apps/flythrough/tests/cpu/anatomy.rs`, `scripts/check-surface.mjs`
+- **Files touched:** `crates/svet-world/src/{lib,material,log,stress}.rs`, `crates/svet-world/src/stress/{load_graph,hinge}.rs`, `crates/svet-world/tests/cpu/{log,edits,stress,load_graph}.rs`, `crates/svet-assets/src/materials.rs`, `crates/svet-assets/tests/cpu/materials.rs`, `crates/svet-physics/src/{shape,crush}.rs`, `apps/flythrough/src/scene.rs`, `apps/{castle,flythrough,notre-dame,ruins,atoll}/assets/materials.txt`, `apps/flythrough/tests/cpu/anatomy.rs`, `scripts/check-surface.mjs`
 - **Done when:** `check-determinism.mjs`, `check-surface.mjs` and `check-file-size.mjs` (`< 1,200` lines) exit `0`, and `is_wood_name` is gone from `crates/`; `.rig` parse/canonical round-trips and `LogFile` formats `4..=7` backward-decode tests (`< 1 s`) pin `hardness`, `compressive_strength` and `tensile_strength`; and in `crates/svet-world/tests/cpu/load_graph.rs` (`< 2 s`), (1) an intact 4-pier ashlar belfry (`density = 2450, sigma_c = 2600, sigma_t = 190`) conserves tributary dead weight across its 4 piers to the single unit (`sum(anchor_loads) == total_weight`) with `0` failures alongside untouched `apps/castle` and `apps/notre-dame` vaults/buttresses, (2) carving out 3 of the 4 piers redirects `> 90 %` of belfry `tributary_weight` onto the lone ashlar pier and emits a compressive pier-crush `ShearFailure` (`wood_prop == false`), whereas an identical lone wrought-iron pier (`sigma_c = 6500`) holds (`0` failures), (3) a `32 m` (`320`-voxel) shallow stone arch bridge (`rise = 64` voxels, slope `< 45 deg` across the central `160` voxels) stands with `0` failures when intact or when a `20`-voxel parapet hole is carved above the deck, yet thinning the crown keystone by `80 %` crushes the remaining keystone neck under concentrated horizontal thrust `|H| > sigma_c * area` and severing either the keystone or one bank's springer abutment drops counter-thrust to `0` and collapses both half-spans (`0` floating half-bridges), (4) mining a cavern roof to near-limit (`utilization_permille` in `750..999`, `0` failures yet) and stamping a vertical timber shoring post beneath the crown reroutes tributary load into the post and drops roof `utilization_permille` by `>= 40 %` (while chopping out that shoring post + one more pillar notch crosses `>= 1000` into cave-in), and (5) a `24`-voxel horizontal oak cantilever (`density = 720, sigma_t = 1800`) holds while an identical limestone cantilever or an unbraced `24`-voxel-tall, `3 x 3`-voxel blast-edge stone sliver snaps cleanly (`0` standing needles).
 
 ### Phase 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation
@@ -125,6 +125,7 @@ pub struct LoadGraph {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-28 | architect | 1 | Pre-lane drift sync at `v0.102.0`: marked `ADR-0137`/`ADR-0139` accepted (`Plans 0195`/`0197` closed), fixed `stress.rs` + `stress/{load_graph,hinge}.rs` module layout, and added compile-coupled `Material::strength` callers (`svet-physics/src/{shape,crush}.rs`, `flythrough/src/scene.rs`) alongside all five `apps/*/assets/materials.txt` tables. |
 
 ## Implementation log
 
