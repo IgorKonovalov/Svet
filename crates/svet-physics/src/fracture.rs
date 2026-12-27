@@ -16,7 +16,7 @@ use crate::carve::{
 use crate::manifold::Manifold;
 use crate::shape::{
     ANG_SHIFT, BodyShape, IMPULSE_SHIFT, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64,
-    normalize_vec_q30, rotate_q30, shr_round,
+    normalize_vec_q30, rotate_q30, shr_round, shr_round_i64,
 };
 use crate::solver::RigidBody;
 use crate::world::BodyWorld;
@@ -308,13 +308,32 @@ fn partition_fracture_voxels(
     seed1: u32,
     seed2: u32,
 ) -> Option<FracturePartition> {
-    let mut buckets: [Vec<([u32; 3], MaterialId)>; 4] = Default::default();
-    let mut seam_voxels: Vec<([u32; 3], MaterialId)> = Vec::new();
+    let mut buckets: [Vec<([u32; 3], MaterialId)>; 4] = [
+        Vec::with_capacity(256),
+        Vec::with_capacity(256),
+        Vec::with_capacity(256),
+        Vec::with_capacity(256),
+    ];
+    let mut seam_voxels: Vec<([u32; 3], MaterialId)> = Vec::with_capacity(256);
     let mut solid_total = 0usize;
+    let mut last_mat = AIR;
+    let mut last_indest = false;
+    let psize = prefab.size();
+    let fast_dot = psize[0] <= 4096
+        && psize[1] <= 4096
+        && psize[2] <= 4096
+        && plane_origin.iter().all(|&c| c.abs() <= 4096 * FIXED_ONE);
+    // `tooth` lies in `{-FIXED_ONE, 0, +FIXED_ONE}`, so whenever `|base_d| >= FIXED_ONE +
+    // SEAM_HALF_WIDTH`, the voxel can neither fall inside the seam nor change plane sign.
+    const TOOTH_BAND: i64 = FIXED_ONE + SEAM_HALF_WIDTH;
 
     prefab.for_each_written(|l, mat| {
         if mat == AIR {
             return;
+        }
+        if mat != last_mat {
+            last_mat = mat;
+            last_indest = materials.is_indestructible(mat);
         }
         solid_total += 1;
         let p = [
@@ -322,32 +341,49 @@ fn partition_fracture_voxels(
             i64::from(l[1]) * FIXED_ONE + FIXED_HALF - plane_origin[1],
             i64::from(l[2]) * FIXED_ONE + FIXED_HALF - plane_origin[2],
         ];
-        let tooth1 = (i64::from(ragged_block_inset(
-            seed1,
-            2,
-            i64::from(l[0]),
-            i64::from(l[1]),
-            i64::from(l[2]),
-        )) - 1)
-            * FIXED_ONE;
-        let d1 = shr_round(dot64(p, p1), Q30_SHIFT) as i64 + tooth1;
-        let indest = materials.is_indestructible(mat);
-        if !indest && d1.abs() < SEAM_HALF_WIDTH {
-            seam_voxels.push((l, mat));
-            return;
-        }
-        let mut q = usize::from(d1 > 0);
-        if let Some(p2) = p2_opt {
-            let tooth2 = (i64::from(ragged_block_inset(
-                seed2,
+        let base_d1 = if fast_dot {
+            shr_round_i64(p[0] * p1[0] + p[1] * p1[1] + p[2] * p1[2], Q30_SHIFT)
+        } else {
+            shr_round(dot64(p, p1), Q30_SHIFT) as i64
+        };
+        let d1 = if base_d1.abs() < TOOTH_BAND {
+            let tooth1 = (i64::from(ragged_block_inset(
+                seed1,
                 2,
                 i64::from(l[0]),
                 i64::from(l[1]),
                 i64::from(l[2]),
             )) - 1)
                 * FIXED_ONE;
-            let d2 = shr_round(dot64(p, p2), Q30_SHIFT) as i64 + tooth2;
-            if !indest && d2.abs() < SEAM_HALF_WIDTH {
+            base_d1 + tooth1
+        } else {
+            base_d1
+        };
+        if !last_indest && d1.abs() < SEAM_HALF_WIDTH {
+            seam_voxels.push((l, mat));
+            return;
+        }
+        let mut q = usize::from(d1 > 0);
+        if let Some(p2) = p2_opt {
+            let base_d2 = if fast_dot {
+                shr_round_i64(p[0] * p2[0] + p[1] * p2[1] + p[2] * p2[2], Q30_SHIFT)
+            } else {
+                shr_round(dot64(p, p2), Q30_SHIFT) as i64
+            };
+            let d2 = if base_d2.abs() < TOOTH_BAND {
+                let tooth2 = (i64::from(ragged_block_inset(
+                    seed2,
+                    2,
+                    i64::from(l[0]),
+                    i64::from(l[1]),
+                    i64::from(l[2]),
+                )) - 1)
+                    * FIXED_ONE;
+                base_d2 + tooth2
+            } else {
+                base_d2
+            };
+            if !last_indest && d2.abs() < SEAM_HALF_WIDTH {
                 seam_voxels.push((l, mat));
                 return;
             }
@@ -443,7 +479,8 @@ fn fracture_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: FractureCa
 
     for (pi, piece) in large.iter().enumerate() {
         let (pmin, pprefab) = build_component_prefab(piece);
-        let Some(pshape) = BodyShape::from_prefab(&pprefab, materials) else {
+        let Some(pshape) = BodyShape::from_shifted_voxels(pprefab.size(), pmin, piece, materials)
+        else {
             crumbs.push(piece.clone());
             continue;
         };
