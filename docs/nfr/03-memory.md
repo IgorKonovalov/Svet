@@ -907,7 +907,7 @@ Laptop GPU 8 GB, `1920x1080` FSR 2 `scale=2`, commit `983fc6af` / tip `5f159730e
   `231.5–268.9 MiB` `World` ladder RAM, and **`2.08–2.89 GB <= 4.0 GB`** settled process peak RSS
   (`pool_full == 0`, `refused == 0`, `in_view waiting == 0`).
 
-## Volumetric clouds, 3D noise and Beer Shadow Map ([Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), 2026-12-27)
+## Volumetric clouds, 3D noise and Beer Shadow Map ([Plan 0187](../plans/done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), 2026-12-27)
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080 --source ruins --shot lake`
 `frame targets` comparing `--clouds off` against active defaults (`49ae2a1d8`, Plan 0187 Phase 5;
