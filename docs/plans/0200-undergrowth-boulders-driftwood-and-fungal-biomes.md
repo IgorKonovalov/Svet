@@ -122,7 +122,7 @@ pub enum FungusForm {
 
 - **Public API changed:** `svet_world::shape::{StoneSpec, stone_boulder, VesselSpec, vessel, FrondSpec, frond}`, `apps/flora::{undergrowth, rocks, driftwood, fungi}`, `flythrough::trees::biomes` `FungalGrove` region kind
 - **Budget readings:** `docs/nfr.md` §7 (`1,400.20 ms <= 1.5 s` release `108`-item `outdoor` build), §3 (`21.89 MB <= 40 MB` combined 4-world `Prefab` + `FarCopy` RAM), §5 (`1.12–1.64x <= 2.0x` `--woods biomes` near-chunk gen vs bare hills; `fungal_core 1.64x`), §2 (RTX 3080 1080p `Floor` `far+hit`: `2.133 ms` outdoor `08:00`, `2.083 ms` ruins `lake`; `march GPU`: `Floor` `9.741–14.413 ms <= 16.6`, `Rich` `11.425–14.983 ms <= 16.6` across outdoor/FungalGrove/ruins/beach, `mountains lake Rich 17.916 ms` attributed to Plan 0180/0184 passes)
-- **Tip check:** pending `scripts/lane.sh tip`
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `43e718cdb` (`7/7` sole tests in reach on lavapipe + `22/22` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none
 
 ## Followups
