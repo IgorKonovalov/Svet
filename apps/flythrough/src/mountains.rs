@@ -1,13 +1,21 @@
-//! Planted subalpine conifer forest over [`terrain::MountainSource`] (Plan 0166): wraps
-//! Plan 0188 whorled conifers (`TALL_CONIFER`, `SLIM_PINE`, `BLUE_SPRUCE`, `SCRUB_PINE`) behind
-//! tight per-chunk `z`-band bounds derived from the planted items so air, deep-rock and
-//! upper-wall chunks bypass scatter completely.
+//! Planted subalpine conifer forest over [`terrain::MountainSource`] (Plan 0166, Plan 0199):
+//! builds `apps/flora` spruce, lodgepole pine, blue spruce and timberline scrub pine across
+//! ecological [`flora::Habit`]s (`Natural`, `Sapling`, `Ancient`, `Windswept`, `DeadSnag`,
+//! `StormBroken`), biasing upper timberline and wind-scoured ridges toward `Windswept` and
+//! `DeadSnag` conifers via [`terrain::timberline_mix_index`].
 
+use flora::Habit;
+use flora::conifer::{
+    ConiferOverrides, blue_spruce_recipe, grow_conifer_recipe, lodgepole_pine_recipe,
+    scrub_pine_recipe, spruce_recipe,
+};
 use svet_world::MaterialId;
+use terrain::{TimberHabit, timberline_mix_index, timberline_mixes};
 
-/// [`svet_world::scatter::PlantSurface`] driving Plan 0188 whorled conifers over a
-/// [`terrain::MountainSource`]: dense subalpine spruce/pine stands on the valley floor and
-/// lower talus aprons, thinning organically up steep slopes and vanishing above timberline.
+/// [`svet_world::scatter::PlantSurface`] driving subalpine conifers over a
+/// [`terrain::MountainSource`]: dense spruce/pine stands on the valley floor and lower talus
+/// aprons, thinning organically up steep slopes and shifting mix index toward `Windswept` and
+/// `DeadSnag` habits near upper timberline.
 #[derive(Clone, Debug)]
 struct MountainTimberSurface {
     base: terrain::MountainSource,
@@ -25,7 +33,6 @@ impl svet_world::scatter::PlantSurface for MountainTimberSurface {
         if col.timber_density == 0 {
             return None;
         }
-        // Layer 1 (krummholz / scrub pine) thrives higher and on steeper talus margins.
         let base_d = if layer == 1 {
             col.timber_density
         } else if col.terrain > terrain::MOUNTAIN_TIMBERLINE_Z - 150 {
@@ -37,15 +44,29 @@ impl svet_world::scatter::PlantSurface for MountainTimberSurface {
         (d > 0).then_some((col.terrain, d))
     }
 
+    fn mix(&self, _layer: u8, xy: [i32; 2]) -> u8 {
+        timberline_mix_index(&self.base.column(xy[0], xy[1])) as u8
+    }
+
     fn is_ground(&self, m: MaterialId) -> bool {
         m != svet_world::AIR && m != self.base.materials.water
     }
 }
 
-/// [`terrain::MountainSource`] clothed in Plan 0188 grown whorled conifers (`TALL_CONIFER`,
-/// `SLIM_PINE`, `BLUE_SPRUCE`, `SCRUB_PINE`) across near chunks and far-field clip levels
-/// `1..=3`, behind tight `z`-band bounds derived from the planted items so air, deep-rock and
-/// upper-wall chunks bypass scatter completely.
+fn timber_habit(h: Habit) -> TimberHabit {
+    match h {
+        Habit::Natural => TimberHabit::Natural,
+        Habit::Sapling => TimberHabit::Sapling,
+        Habit::Ancient => TimberHabit::Ancient,
+        Habit::Windswept => TimberHabit::Windswept,
+        Habit::DeadSnag => TimberHabit::DeadSnag,
+        Habit::StormBroken | Habit::Uprooted => TimberHabit::StormBroken,
+    }
+}
+
+/// [`terrain::MountainSource`] clothed in `apps/flora` conifers (`spruce`, `lodgepole_pine`,
+/// `blue_spruce`, `scrub_pine`) across ecological [`Habit`]s and elevation-driven timberline
+/// mixes, behind tight `z`-band bounds so air, deep-rock and upper-wall chunks bypass scatter.
 #[derive(Clone, Debug)]
 pub struct MountainForest {
     base: terrain::MountainSource,
@@ -62,25 +83,86 @@ pub struct MountainForest {
 }
 
 impl MountainForest {
-    /// Builds the planted alpine conifer forest over `base` at `density` (reusing Plan 0188's
-    /// whorled conifers with `MipRule::Porous` far copies and deep trunk footings).
+    /// Builds the planted alpine conifer forest over `base` at `density` using `apps/flora`
+    /// recipes and elevation-biased [`terrain::timberline_mixes`].
     pub fn new(base: terrain::MountainSource, density: crate::trees::TreeDensity) -> Self {
-        use crate::trees::species::{ROWS, grow_row};
         use svet_world::plant::{Layer, PlantedSource, Planting, Scattered, drape};
 
-        // Indices in `species::ROWS`: 1 = TALL_CONIFER (spruce), 6 = SLIM_PINE,
-        // 7 = SCRUB_PINE (timberline pine), 11 = BLUE_SPRUCE.
-        let mut tall_items = Vec::new();
-        for &idx in &[1usize, 6, 11] {
-            let n = ROWS[idx].variants.min(4);
-            for v in 0..n {
-                tall_items.push(grow_row(base.seed, idx, v));
-            }
-        }
-        let mut scrub_items = Vec::new();
-        for v in 0..ROWS[7].variants.min(4) {
-            scrub_items.push(grow_row(base.seed, 7, v));
-        }
+        let pal = crate::outdoor::flora_palette();
+        let spruce = spruce_recipe(&pal);
+        let lodgepole = lodgepole_pine_recipe(&pal);
+        let blue = blue_spruce_recipe(&pal);
+        let scrub = scrub_pine_recipe(&pal);
+
+        // Tall subalpine conifer layer: spruce, lodgepole and blue spruce across ecological
+        // habits, weighted per elevation zone (`Valley` / `Subalpine` / `UpperTimberline`).
+        let tall_specs: [(&flora::conifer::ConiferRecipe, Habit, u64); 12] = [
+            (&spruce, Habit::Natural, 0x01),
+            (&spruce, Habit::Sapling, 0x02),
+            (&spruce, Habit::Ancient, 0x03),
+            (&spruce, Habit::Windswept, 0x04),
+            (&spruce, Habit::DeadSnag, 0x05),
+            (&lodgepole, Habit::Natural, 0x11),
+            (&lodgepole, Habit::Windswept, 0x12),
+            (&lodgepole, Habit::DeadSnag, 0x13),
+            (&lodgepole, Habit::StormBroken, 0x14),
+            (&blue, Habit::Natural, 0x21),
+            (&blue, Habit::Sapling, 0x22),
+            (&blue, Habit::Windswept, 0x23),
+        ];
+        let scrub_specs: [(Habit, u64); 5] = [
+            (Habit::Natural, 0x31),
+            (Habit::Windswept, 0x32),
+            (Habit::Windswept, 0x33),
+            (Habit::Ancient, 0x34),
+            (Habit::DeadSnag, 0x35),
+        ];
+
+        let tall_habits: Vec<TimberHabit> = tall_specs
+            .iter()
+            .map(|(_, h, _)| timber_habit(*h))
+            .collect();
+        let scrub_habits: Vec<TimberHabit> =
+            scrub_specs.iter().map(|(h, _)| timber_habit(*h)).collect();
+
+        let (tall_items, scrub_items) = std::thread::scope(|s| {
+            let t_jobs = &tall_specs;
+            let s_jobs = &scrub_specs;
+            let base_seed = base.seed;
+            let scrub_ref = &scrub;
+            let h1 = s.spawn(move || {
+                t_jobs
+                    .iter()
+                    .map(|&(rec, habit, salt)| {
+                        grow_conifer_recipe(
+                            rec,
+                            base_seed ^ salt,
+                            habit,
+                            ConiferOverrides::default(),
+                        )
+                        .item
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let h2 = s.spawn(move || {
+                s_jobs
+                    .iter()
+                    .map(|&(habit, salt)| {
+                        grow_conifer_recipe(
+                            scrub_ref,
+                            base_seed ^ salt,
+                            habit,
+                            ConiferOverrides::default(),
+                        )
+                        .item
+                    })
+                    .collect::<Vec<_>>()
+            });
+            (
+                h1.join().expect("mountain tall worker"),
+                h2.join().expect("mountain scrub worker"),
+            )
+        });
 
         let layers = vec![
             Layer {
@@ -88,14 +170,14 @@ impl MountainForest {
                 radius: 56,
                 cross: Vec::new(),
                 items: tall_items,
-                mixes: Vec::new(),
+                mixes: timberline_mixes(&tall_habits),
             },
             Layer {
                 cell_log2: 5,
                 radius: 36,
                 cross: vec![(0, 42)],
                 items: scrub_items,
-                mixes: Vec::new(),
+                mixes: timberline_mixes(&scrub_habits),
             },
         ];
         let scale = match density {
@@ -137,6 +219,24 @@ impl MountainForest {
 
     pub fn base(&self) -> &terrain::MountainSource {
         &self.base
+    }
+
+    /// Total bit-plane `Prefab` + `FarCopy` RAM bytes held by this forest's item table.
+    pub fn table_bytes(&self) -> usize {
+        use svet_world::plant::Planting;
+        self.planted
+            .planting()
+            .items()
+            .iter()
+            .map(|i| {
+                let far: usize = [1u8, 2, 3]
+                    .into_iter()
+                    .filter_map(|l| i.far_copy(l, svet_world::Rot::IDENTITY))
+                    .map(|c| c.cells.bytes())
+                    .sum();
+                i.prefab.bytes() + far
+            })
+            .sum()
     }
 
     /// Whether a vertical voxel band `z0..=z1` over `[x0..x0+span, y0..y0+span]` (widened by

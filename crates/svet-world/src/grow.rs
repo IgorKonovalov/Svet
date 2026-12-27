@@ -802,7 +802,7 @@ fn raster_writes(
 
     let collars_on = detail.collar_flare_q8 > 0 && detail.collar_span > 0;
     let has_rings = detail.has_rings();
-    let kids = if detail.open_ends {
+    let kids = if detail.open_ends || detail.open_tip_ends {
         skel.children()
     } else {
         Vec::new()
@@ -826,7 +826,7 @@ fn raster_writes(
         let dd = dot(d, d);
         let edge_trunk = !is_trunk.is_empty() && is_trunk[i];
         let clip_start = detail.open_ends && dd > 0 && parent.parent.is_none();
-        let clip_end = detail.open_ends && dd > 0 && kids[i] == 0;
+        let clip_end = (detail.open_ends || detail.open_tip_ends) && dd > 0 && kids[i] == 0;
 
         let collar = if collars_on {
             let dp = match parent.parent {

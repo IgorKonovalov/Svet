@@ -124,13 +124,27 @@ pub fn grow_broadleaf_near(
     grow_broadleaf_inner(recipe, seed, habit, overrides, false)
 }
 
-fn grow_broadleaf_inner(
+/// Builds the deterministic broadleaf [`svet_world::grow::Skeleton`] and [`Tips`] for `recipe`,
+/// `seed`, `habit` and `overrides` without rasterising (identical to the skeleton used by
+/// [`grow_broadleaf`]).
+pub fn scaffold_and_tips(
     recipe: &BroadleafRecipe,
     seed: u64,
     habit: Habit,
     overrides: BroadleafOverrides,
-    with_far: bool,
-) -> GrownBroadleaf {
+) -> (svet_world::grow::Skeleton, Tips) {
+    let (s, tr) = prepare_broadleaf(recipe, seed, habit, overrides);
+    let skel = grow_scaffold(s, tr.scaffold);
+    let tips = tr.plates.map_or(Tips::None, Tips::Plates);
+    (skel, tips)
+}
+
+fn prepare_broadleaf(
+    recipe: &BroadleafRecipe,
+    seed: u64,
+    habit: Habit,
+    overrides: BroadleafOverrides,
+) -> (u64, crate::habit::BroadleafHabit) {
     let s = mix64(seed ^ BROADLEAF_SALT ^ habit.salt());
     let h = |k: i32| hash3(s, [k, 0, 0]);
     let pick_u32 =
@@ -189,7 +203,9 @@ fn grow_broadleaf_inner(
         trunk_cap,
         pipe_tip: FIXED_HALF,
     };
-    let min_plate_z = (height * u32::from(split_from_q8) / 256).saturating_sub(2) as i32;
+    let footing_floor = (u32::from(recipe.footing) + recipe.plate_thickness_z + 3) as i32;
+    let min_plate_z =
+        ((height * u32::from(split_from_q8) / 256).saturating_sub(2) as i32).max(footing_floor);
     let base_plates = Some(PlateClusters {
         seed: s,
         radius_xy: recipe.plate_radius_xy,
@@ -201,7 +217,7 @@ fn grow_broadleaf_inner(
     });
     let bleached = detail_spec.bleached_bark.unwrap_or(recipe.bark);
     let crest = overrides.flare.unwrap_or(recipe.root_crest);
-    let tr = transform_broadleaf(
+    let mut tr = transform_broadleaf(
         habit,
         s,
         base_cfg,
@@ -213,6 +229,20 @@ fn grow_broadleaf_inner(
         crest,
         recipe.root_shoulder,
     );
+    if let Some(p) = &mut tr.plates {
+        p.min_z = p.min_z.max(footing_floor);
+    }
+    (s, tr)
+}
+
+fn grow_broadleaf_inner(
+    recipe: &BroadleafRecipe,
+    seed: u64,
+    habit: Habit,
+    overrides: BroadleafOverrides,
+    with_far: bool,
+) -> GrownBroadleaf {
+    let (s, tr) = prepare_broadleaf(recipe, seed, habit, overrides);
 
     let skel = grow_scaffold(s, tr.scaffold);
     let tips = tr.plates.map_or(Tips::None, Tips::Plates);

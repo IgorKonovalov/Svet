@@ -463,7 +463,26 @@ pub fn grow_scaffold(seed: u64, settings: ScaffoldSettings) -> Skeleton {
         }
     });
     if settings.trunk_cap > 0 {
-        skel.cap_root(settings.trunk_cap);
+        let cur = skel.nodes[0].radius.max(FIXED_ONE);
+        if cur < settings.trunk_cap {
+            let extra = i128::from(settings.trunk_cap - cur);
+            let cur128 = i128::from(cur);
+            for (i, n) in skel.nodes.iter_mut().enumerate() {
+                // Quadratic taper `r + (trunk_cap - cur) * (r / cur)^2`: keeps the primary
+                // bole monumental at `trunk_cap` and main leaders stout while outer sub-boughs
+                // and twigs stay slender and fast to rasterise.
+                let r128 = i128::from(n.radius);
+                let boost = extra * r128 * r128 / (cur128 * cur128);
+                let scaled = (r128 + boost) as i64;
+                n.radius = if snapped[i] {
+                    scaled.max(snap_tip).min(settings.trunk_cap)
+                } else {
+                    scaled.min(settings.trunk_cap)
+                };
+            }
+        } else {
+            skel.cap_root(settings.trunk_cap);
+        }
     }
     skel
 }

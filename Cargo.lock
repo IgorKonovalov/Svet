@@ -201,6 +201,7 @@ name = "atoll"
 version = "0.101.0"
 dependencies = [
  "atoll",
+ "flora",
  "png",
  "svet-assets",
  "svet-world",
@@ -3102,6 +3103,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 name = "ruins"
 version = "0.101.0"
 dependencies = [
+ "flora",
  "png",
  "ruins",
  "svet-assets",

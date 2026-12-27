@@ -9,6 +9,8 @@
 
 use std::cell::RefCell;
 
+pub mod planting;
+
 use svet_world::curve::{Curve, CurveKind};
 use svet_world::hash::hash3;
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};

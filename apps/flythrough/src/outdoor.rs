@@ -114,6 +114,43 @@ pub const ALL_LEAF_ROWS: [MaterialId; 39] = [
 pub fn is_leaf(m: MaterialId) -> bool {
     ALL_LEAF_ROWS.contains(&m)
 }
+
+/// Shared [`flora::FloraPalette`] wired to `outdoor`'s canonical material row ids.
+pub fn flora_palette() -> flora::FloraPalette {
+    flora::FloraPalette {
+        plinth_stone: ROCK,
+        label_ink: BARK_PALE,
+        studio_ground: GRASS,
+        bark: BARK,
+        bark_dark: BARK_DARK,
+        bark_pale: BARK_PALE,
+        bark_gray: BARK_GRAY,
+        bark_red: BARK_RED,
+        sapwood: SAPWOOD,
+        heartwood: HEARTWOOD,
+        conifer_sapwood: CONIFER_SAPWOOD,
+        conifer_heartwood: CONIFER_HEARTWOOD,
+        oak_leaves: OAK_LEAVES,
+        beech_leaves: TALL_BROAD_LEAVES,
+        birch_leaves: BIRCH_LEAVES,
+        willow_leaves: WILLOW_LEAVES,
+        columnar_leaves: COLUMNAR_LEAVES,
+        giant_broad_leaves: GIANT_BROAD_LEAVES,
+        spruce_leaves: TALL_CONIFER_LEAVES,
+        blue_spruce_leaves: BLUE_SPRUCE_LEAVES,
+        pine_leaves: PINE_LEAVES,
+        slim_pine_leaves: SLIM_PINE_LEAVES,
+        scrub_pine_leaves: SCRUB_PINE_LEAVES,
+        giant_conifer_leaves: GIANT_CONIFER_LEAVES,
+        palm_bark: BARK,
+        frond_sun: OAK_LEAVES[1],
+        frond_shade: OAK_LEAVES[2],
+        dry_frond: DRY_GRASS,
+        coastal_scrub: OAK_LEAVES[0],
+        limestone: ROCK,
+        coral: [DRY_GRASS, BARK_RED, BARK_PALE, OAK_LEAVES[0], SAPWOOD],
+    }
+}
 /// Soil voxels under the grass.
 pub const SOIL_DEPTH: i32 = 8;
 /// Caverns open only deeper than this under the surface.

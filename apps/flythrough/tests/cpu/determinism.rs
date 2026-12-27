@@ -930,25 +930,25 @@ fn verify_beach_logfile_round_trip(
     assert_eq!(replayed_world.voxel_hash(), live_hash);
 }
 
-const ATOLL_VECTOR: [u64; 2] = [0xfb26_7bbe_544b_fc69, 0x7e25_f2ff_10f1_65e9];
-const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x393c_adc8_9a52_17ef];
+const ATOLL_VECTOR: [u64; 2] = [0xc488_2f24_76fd_1d28, 0x3064_4bbe_7b5e_78f2];
+const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x7c57_dfad_82fc_5220];
 
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,
     0x5eca_c323_afe7_3211,
     0xe57e_d514_076f_9345,
-    0x9990_9f04_d236_f0b2,
-    0xe270_13b4_ba1b_617b,
-    0x1e38_7347_e539_529d,
-    0xd503_c2aa_d4bd_85ee,
+    0x2180_dc58_cde5_97aa,
+    0xb5e3_118a_a71f_8e82,
+    0x1d57_963c_06de_7b6d,
+    0xff2a_0e27_dfb9_ce0c,
     0xed00_37d0_06ff_2ff6,
     0xed3a_a130_0615_aee8,
     0x7f05_3319_ef4c_eca4,
-    0x2f69_e216_0ed0_fb66,
+    0x5120_aaa1_61f3_3514,
 ];
 
-/// Grown-forest default (`Woods::Sizes`, Plan 0194 concentric wood rings), blessed on Linux x86_64.
-const FOREST_HASH: u64 = 0x55e0_b853_1519_0024;
+/// Grown-forest default (`Woods::Sizes`, Plan 0199 multi-leader broadleaves & habits), blessed on Linux x86_64.
+const FOREST_HASH: u64 = 0x55e7_9123_c5da_3943;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;

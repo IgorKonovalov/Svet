@@ -146,6 +146,7 @@ impl BarkDetail {
             heartwood: self.heartwood,
             heart_q8: self.heart_q8,
             open_ends,
+            open_tip_ends: false,
             seed,
         }
     }

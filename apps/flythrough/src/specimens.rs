@@ -445,7 +445,7 @@ pub fn palette_from_table(table: &MaterialTable) -> FloraPalette {
         palm_bark: find_row(table, "palm-bark", BARK),
         frond_sun: find_row(table, "frond-sun", OAK_LEAVES[1]),
         frond_shade: find_row(table, "frond-shade", OAK_LEAVES[2]),
-        dry_frond: DRY_GRASS,
+        dry_frond: find_row(table, "dry-frond", DRY_GRASS),
         coastal_scrub: find_row(table, "coastal-scrub", OAK_LEAVES[0]),
         limestone,
         coral: [

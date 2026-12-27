@@ -971,6 +971,7 @@ fn scaffold_plates_open_air_windows_and_organ_isolation() {
         heart_q8: 136,
         open_ends: false,
         seed: 77,
+        ..WoodDetail::default()
     };
     let ga = rasterize_with(&skel_a, WOOD, &plates_a, detail_a);
     let gb = rasterize_with(&skel_a, WOOD, &plates_b, detail_b);

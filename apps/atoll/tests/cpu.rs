@@ -421,6 +421,113 @@ fn karst_sea_stack_exceeds_twelve_meters_and_submerged_reef_arch_holds_two_meter
     );
 }
 
+fn assert_palm_item(item_idx: usize, item: &svet_world::plant::Item, rows: &Rows) {
+    let sz = item.prefab.size().map(|v| v as i32);
+    assert!(
+        sz[2] >= 180 && sz[0].max(sz[1]) >= 80,
+        "palm item {item_idx} size {sz:?} below majestic 18+ m height / 8+ m crown span"
+    );
+    let mut base_xy = None;
+    let mut high_xy = None;
+    let mut has_sun = false;
+    let mut has_shade = false;
+    let mut dry_voxels = 0usize;
+    let mut dry_max_z = 0i32;
+    let mut green_max_z = 0i32;
+    for z in 0..sz[2] {
+        for y in 0..sz[1] {
+            for x in 0..sz[0] {
+                let Some(m) = item.prefab.get([x, y, z]) else {
+                    continue;
+                };
+                if m == rows.palm_bark {
+                    if z <= 2 && base_xy.is_none() {
+                        base_xy = Some([x, y]);
+                    }
+                    if z >= (sz[2] * 3) / 5 {
+                        high_xy = Some([x, y]);
+                    }
+                } else if m == rows.frond_sun {
+                    has_sun = true;
+                    green_max_z = green_max_z.max(z);
+                } else if m == rows.frond_shade {
+                    has_shade = true;
+                    green_max_z = green_max_z.max(z);
+                } else if m == rows.dry_frond {
+                    dry_voxels += 1;
+                    dry_max_z = dry_max_z.max(z);
+                }
+            }
+        }
+    }
+    let (bxy, hxy) = (
+        base_xy.expect("palm base"),
+        high_xy.expect("palm upper trunk"),
+    );
+    let lean2 = (hxy[0] - bxy[0]).pow(2) + (hxy[1] - bxy[1]).pow(2);
+    assert!(
+        lean2 >= 100,
+        "palm {item_idx} must lean gracefully (lean2={lean2})"
+    );
+    assert!(
+        has_sun && has_shade,
+        "palm {item_idx} needs sun & shade frond ribs"
+    );
+    assert!(
+        dry_voxels >= 40 && dry_max_z < green_max_z,
+        "palm {item_idx} needs dry brown hanging skirt fronds beneath green crown (dry={dry_voxels}, dry_max_z={dry_max_z}, green_max_z={green_max_z})"
+    );
+    let l3 = item
+        .far_copy(3, svet_world::Rot::IDENTITY)
+        .expect("palm level-3 FarCopy");
+    let mut l3_crown = 0usize;
+    l3.cells.for_each_written(|_, m| {
+        if m == rows.frond_sun || m == rows.frond_shade || m == rows.dry_frond {
+            l3_crown += 1;
+        }
+    });
+    assert!(
+        l3_crown >= 1,
+        "palm {item_idx} must retain >= 1 solid L3 FarCopy crown cell"
+    );
+}
+
+fn assert_table_coral_item(item_idx: usize, item: &svet_world::plant::Item, rows: &Rows) {
+    let sz = item.prefab.size().map(|v| v as i32);
+    assert!(
+        sz[2] <= atoll::corals::MAX_LOW_CORAL_H,
+        "table coral {item_idx} height {} exceeds MAX_LOW_CORAL_H",
+        sz[2]
+    );
+    let mut plate_tiers = 0usize;
+    let mut branchlets = 0usize;
+    for z in 4..sz[2] {
+        let mut plate_cells = 0usize;
+        for y in 0..sz[1] {
+            for x in 0..sz[0] {
+                if let Some(m) = item.prefab.get([x, y, z]) {
+                    if m == rows.coral[1] || m == rows.coral[0] {
+                        plate_cells += 1;
+                    } else if m == rows.coral[2] {
+                        branchlets += 1;
+                    }
+                }
+            }
+        }
+        if plate_cells >= 24 {
+            plate_tiers += 1;
+        }
+    }
+    assert!(
+        (2..=3).contains(&plate_tiers),
+        "table coral {item_idx} expected 2..=3 offset scalloped plates, got {plate_tiers}"
+    );
+    assert!(
+        branchlets >= 8,
+        "table coral {item_idx} expected golden-angle branchlets, got {branchlets}"
+    );
+}
+
 #[test]
 fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefabs_and_mips() {
     let base = AtollSource::standalone(1);
@@ -452,49 +559,10 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
                 }
             }
             if layer_idx == usize::from(LAYER_PALMS) {
-                let sz = item.prefab.size().map(|v| v as i32);
-                assert!(
-                    sz[2] >= 180 && sz[0].max(sz[1]) >= 80,
-                    "palm item {item_idx} size {sz:?} below majestic 18+ m height / 8+ m crown span"
-                );
-                let mut base_xy = None;
-                let mut high_xy = None;
-                let mut has_sun = false;
-                let mut has_shade = false;
-                for z in 0..sz[2] {
-                    for y in 0..sz[1] {
-                        for x in 0..sz[0] {
-                            let Some(m) = item.prefab.get([x, y, z]) else {
-                                continue;
-                            };
-                            if m == rows.palm_bark {
-                                if z <= 2 && base_xy.is_none() {
-                                    base_xy = Some([x, y]);
-                                }
-                                if z >= (sz[2] * 3) / 5 {
-                                    high_xy = Some([x, y]);
-                                }
-                            } else if m == rows.frond_sun {
-                                has_sun = true;
-                            } else if m == rows.frond_shade {
-                                has_shade = true;
-                            }
-                        }
-                    }
-                }
-                let (bxy, hxy) = (
-                    base_xy.expect("palm base"),
-                    high_xy.expect("palm upper trunk"),
-                );
-                let lean2 = (hxy[0] - bxy[0]).pow(2) + (hxy[1] - bxy[1]).pow(2);
-                assert!(
-                    lean2 >= 100,
-                    "palm {item_idx} must lean gracefully (lean2={lean2})"
-                );
-                assert!(
-                    has_sun && has_shade,
-                    "palm {item_idx} needs sun & shade frond ribs"
-                );
+                assert_palm_item(item_idx, item, &rows);
+            }
+            if layer_idx == usize::from(atoll::LAYER_LOW_CORALS) && item_idx < 3 {
+                assert_table_coral_item(item_idx, item, &rows);
             }
         }
     }
@@ -765,4 +833,4 @@ fn atoll_one_thread_matches_four_threads_and_pins_hash_vector() {
     assert_eq!(digest, ATOLL_PLANTED_VECTOR);
 }
 
-const ATOLL_PLANTED_VECTOR: u64 = 0xdef1_d4a9_5e3c_0f2f;
+const ATOLL_PLANTED_VECTOR: u64 = 0xba25_db99_0f5f_ced1;

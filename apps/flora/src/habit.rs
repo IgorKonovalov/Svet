@@ -206,7 +206,7 @@ pub fn transform_broadleaf(
             cfg.fork_depth = cfg.fork_depth.min(1);
             cfg.lean = [cfg.lean[0] * 332 / 256, cfg.lean[1] * 332 / 256];
             cfg.lop_mask_q8 = 136;
-            detail.open_ends = true;
+            detail.open_tip_ends = true;
             detail.scar_density_q8 = detail.scar_density_q8.saturating_add(16);
         }
         Habit::StormBroken => {
@@ -219,7 +219,7 @@ pub fn transform_broadleaf(
             if let Some(p) = &mut plates {
                 p.radius_xy = scale_u32_q8(p.radius_xy, 160, 2);
             }
-            detail.open_ends = true;
+            detail.open_tip_ends = true;
         }
         Habit::Uprooted => {
             root_radius = None;
@@ -278,7 +278,7 @@ pub fn transform_conifer(
             bark = bleached_bark;
             cfg.twig_pairs = 0;
             cfg.whorls = (cfg.whorls / 2).max(4);
-            detail.open_ends = true;
+            detail.open_tip_ends = true;
         }
         Habit::StormBroken => {
             let push = (i64::from(cfg.height) * 19 / 100).max(8);
@@ -289,7 +289,7 @@ pub fn transform_conifer(
             if let Some(p) = &mut pads {
                 p.radius_xy = scale_u32_q8(p.radius_xy, 160, 2);
             }
-            detail.open_ends = true;
+            detail.open_tip_ends = true;
         }
         Habit::Uprooted => {
             if let Some(p) = &mut pads {
@@ -345,7 +345,7 @@ pub fn transform_pine(
             bark = bleached_bark;
             cfg.forks = 0;
             cfg.trunk_crook = cfg.trunk_crook.saturating_mul(4).saturating_div(3);
-            detail.open_ends = true;
+            detail.open_tip_ends = true;
         }
         Habit::StormBroken => {
             let push = (i64::from(cfg.height) * 19 / 100).max(8);
@@ -356,7 +356,7 @@ pub fn transform_pine(
             if let Some(t) = &mut tufts {
                 t.radius_xy = scale_u32_q8(t.radius_xy, 160, 2);
             }
-            detail.open_ends = true;
+            detail.open_tip_ends = true;
         }
         Habit::Uprooted => {
             if let Some(t) = &mut tufts {
