@@ -77,7 +77,7 @@ fn cloud_sky(@builtin(global_invocation_id) gid: vec3<u32>) {
         tr_total = cir.a;
     }
 
-    // 2. Coarse 14-step cumulus shell march composited in front of cirrus.
+    // 2. Coarse 10-step cumulus shell march composited in front of cirrus.
     if (clouds_cumulus_active()) {
         let base_m = clouds.shell.z;
         let top_m = cloud_effective_top_m();

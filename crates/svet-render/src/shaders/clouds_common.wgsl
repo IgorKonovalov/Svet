@@ -17,7 +17,7 @@ struct CloudUniform {
     upper: vec4<f32>,
     // [wind_x_m_s, wind_y_m_s, detail_weight, march_steps]
     wind: vec4<f32>,
-    // [quarter_w, quarter_h, frame_idx, history_valid (bit 0)]
+    // [quarter_w, quarter_h, frame_idx, history_valid (bit 0) | near_shell (bit 1)]
     grid: vec4<u32>,
     // Current BSM frame: [origin_x_m, origin_y_m, extent_m, bsm_res]
     bsm_origin: vec4<f32>,

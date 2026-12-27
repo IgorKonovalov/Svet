@@ -178,7 +178,7 @@ pub(crate) struct CloudUniform {
     pub(crate) upper: [f32; 4],
     /// `[wind_x_m_s, wind_y_m_s, detail_weight, march_steps]`.
     pub(crate) wind: [f32; 4],
-    /// `[quarter_w, quarter_h, frame_idx, history_valid (bit 0)]`.
+    /// `[quarter_w, quarter_h, frame_idx, history_valid (bit 0) | near_shell (bit 1)]`.
     pub(crate) grid: [u32; 4],
     /// Current Beer Shadow Map frame: `[origin_x_m, origin_y_m, extent_m, bsm_res]`.
     pub(crate) bsm_origin: [f32; 4],

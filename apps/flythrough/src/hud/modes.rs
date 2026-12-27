@@ -155,7 +155,7 @@ pub struct Modes {
     pub volumetrics: svet_render::VolumetricQuality,
     /// Volumetric cloud quality tier (`--clouds` and its menu entry), on the look row.
     pub clouds: svet_render::CloudQuality,
-    /// Live cloud sliders and cumulus style (`hud/modes/clouds.rs`, ADR-0030).
+    /// Live cloud sliders (`hud/modes/clouds.rs`, ADR-0030).
     pub cloud_modes: CloudModes,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
@@ -557,7 +557,7 @@ impl Modes {
                 if self.volumetrics != svet_render::VolumetricQuality::default() {
                     let _ = write!(out, ", volumetrics {}", self.volumetrics.name());
                 }
-                clouds::write_look_words(out, self.clouds, &self.cloud_modes);
+                clouds::write_look_words(out, self.clouds);
                 // The colour layers while one is on (`color_words`); none at the default.
                 if self.color.any() {
                     out.push_str(", ");

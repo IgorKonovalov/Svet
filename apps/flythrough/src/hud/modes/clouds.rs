@@ -267,7 +267,7 @@ pub const CLOUD_CIRRUS_OPTICAL_DEPTH: Toggle = Toggle {
 };
 
 /// Formats a non-default cloud quality suffix onto `HudRow::Look`.
-pub fn write_look_words(out: &mut String, quality: CloudQuality, _modes: &CloudModes) {
+pub fn write_look_words(out: &mut String, quality: CloudQuality) {
     use std::fmt::Write as _;
     if quality != CloudQuality::default() {
         let _ = write!(out, ", clouds {}", quality.name());
