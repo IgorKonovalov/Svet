@@ -698,3 +698,205 @@ fn hinge_last_multi_part_detach_never_anchors_sibling_half_trunk() {
         .sum();
     assert_eq!(stump_intact, 16 * 16 * 6, "rooted stump must stay intact");
 }
+
+/// Plan 0197 Phase 5 (Session 4 Run 5): a `58 m` (`580`-voxel) giant tree with a wide broadleaf
+/// canopy (`> 1,200` non-empty bricks) detaches as ONE intact toppling wooden rigid body when its
+/// trunk base is severed, leaving `0` floating crown or trunk voxels in `World`.
+#[test]
+fn felled_58m_giant_tree_detaches_single_prop_with_zero_floating_crown_voxels() {
+    use svet_world::{
+        Anchors, CellChange, CellCoord, CoarseGrid, FnSource, SupportSettings, VoxelCoord,
+    };
+
+    let mats = crush_materials();
+    let wood = mats.roof_wood;
+    let bedrock = mats.bedrock;
+    // 256 x 256 x 640 voxels (`4 x 4 x 10` chunks): fits a 58 m (580-voxel) giant tree cleanly.
+    let extent = ChunkExtent::new([0, 0, 0], [4, 4, 10]);
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 4 {
+                return bedrock;
+            }
+            let dx = x - 128;
+            let dy = y - 128;
+            // 16x16 trunk from z = 4..584 (580 voxels tall -> exceeds old 512-voxel axis cap).
+            if (4..584).contains(&z) && (-8..8).contains(&dx) && (-8..8).contains(&dy) {
+                return wood;
+            }
+            // Three wide tiered canopy plates (160x160 = 20x20 bricks each, 1 brick thick = 400
+            // bricks/tier => > 1,200 non-empty bricks total across trunk + canopy).
+            let in_plate = (-80..80).contains(&dx) && (-80..80).contains(&dy);
+            if in_plate
+                && ((432..434).contains(&z) || (480..482).contains(&z) || (528..530).contains(&z))
+            {
+                return wood;
+            }
+            AIR
+        }),
+        &mats.table,
+        1,
+    );
+    let (mut writer, _res) = world.into_writer();
+    let mut grid = CoarseGrid::build(writer.world());
+    let mut bw = BodyWorld::new(SolverSettings::default());
+
+    // Carve an asymmetric felling cut across the trunk base (`z = 10..14`), then sever the
+    // remaining hinge so the whole 58 m giant tree detaches.
+    let notch = writer
+        .apply(&box_op([120, 120, 10], [136, 136, 14], Mode::Carve))
+        .unwrap();
+    let changed: Vec<CellCoord> = grid
+        .update(writer.world(), &notch)
+        .iter()
+        .map(CellChange::cell)
+        .collect();
+    bw.on_world_edit((VoxelCoord([120, 120, 10]), VoxelCoord([127, 135, 13])));
+
+    let (regions, _) = SupportSettings::DEFAULT.find_unsupported_or_disconnected_with_stats(
+        writer.world(),
+        &grid,
+        &Anchors::default(),
+        &changed,
+    );
+    assert_eq!(
+        regions.len(),
+        1,
+        "severed 58 m giant tree must yield 1 unsupported region"
+    );
+    assert!(
+        regions[0].cells.len() > 1200,
+        "giant tree must span > 1,200 non-empty bricks (got {})",
+        regions[0].cells.len()
+    );
+    let tree_height = regions[0].aabb.1.0[2] - regions[0].aabb.0.0[2] + 1;
+    assert!(
+        tree_height >= 570,
+        "detached giant tree must span >= 570 voxels vertically (got {tree_height})"
+    );
+
+    let det = bw.detach(&mut writer, &regions[0].cells, 0).unwrap();
+    assert_ne!(det.body_id, 0);
+    assert_eq!(
+        bw.bodies().len(),
+        1,
+        "58 m giant tree must spawn 1 intact wooden rigid body"
+    );
+    let body = bw.get(BodyId(det.body_id)).unwrap();
+    assert_ne!(
+        body.ang_vel, [0; 3],
+        "felled 58 m giant tree must receive lateral toppling angular velocity"
+    );
+
+    let remaining_above: u64 = writer
+        .world()
+        .count_in_box([0, 0, 14], [255, 255, 639])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m != AIR)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        remaining_above, 0,
+        "felled 58 m giant tree must leave 0 floating crown or trunk voxels in World"
+    );
+}
+
+/// Plan 0197 Phase 5 (Session 4 Run 6): undermining a stone spire topped by a 4-brick
+/// (`32`-voxel-high) narrow `< 64`-voxel finial needle above the detach boundary sweeps the
+/// entire multi-hop needle cleanly to `0` floating sky specks (including `< 8`-voxel tips).
+#[test]
+fn undermined_spire_with_four_brick_tapered_finial_sweeps_to_zero_floating_voxels() {
+    use svet_world::{Anchors, CellCoord, CoarseGrid, FnSource, SupportSettings};
+
+    let mats = crush_materials();
+    let stone = mats.tower_stone;
+    let bedrock = mats.bedrock;
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 2]);
+    // Ground z = 0..4 (bedrock), lower tower z = 4..16 (stone), load-bearing spire z = 16..48
+    // (16x16 stone in cz = 2..6), plus a 4-brick (32-voxel-high, cz = 6..10) narrow tapered
+    // finial needle whose bricks collectively hold 32 + 16 + 8 + 4 = 60 (< 64) stone voxels.
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 4 {
+                return bedrock;
+            }
+            if (4..48).contains(&z) && (24..40).contains(&x) && (24..40).contains(&y) {
+                return stone;
+            }
+            // Brick cz = 6 (z = 48..56): 2x2 column = 32 voxels (< 64).
+            if (48..56).contains(&z) && (32..34).contains(&x) && (32..34).contains(&y) {
+                return stone;
+            }
+            // Brick cz = 7 (z = 56..64): 2x1 column = 16 voxels (< 64).
+            if (56..64).contains(&z) && (32..34).contains(&x) && y == 32 {
+                return stone;
+            }
+            // Brick cz = 8 (z = 64..72): 1x1 needle = 8 voxels (< 64).
+            if (64..72).contains(&z) && x == 32 && y == 32 {
+                return stone;
+            }
+            // Brick cz = 9 (z = 72..76): 1x1 tip = 4 voxels (< 8).
+            if (72..76).contains(&z) && x == 32 && y == 32 {
+                return stone;
+            }
+            AIR
+        }),
+        &mats.table,
+        1,
+    );
+    let (mut writer, _res) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+
+    // Detach only the load-bearing spire body (cz = 2..6), simulating a shear/partition boundary
+    // directly beneath the 4-brick tapered finial needle (cz = 6..10).
+    let spire_cells: Vec<CellCoord> = (3..5)
+        .flat_map(|cx| (3..5).flat_map(move |cy| (2..6).map(move |cz| CellCoord([cx, cy, cz]))))
+        .collect();
+    let det = bw.detach(&mut writer, &spire_cells, 1).unwrap();
+    assert_ne!(det.body_id, 0);
+    let grid = CoarseGrid::build(writer.world());
+
+    // Post-detach multi-hop fringe sweep seeded from the newly cleared spire cells must find
+    // all 4 finial bricks (`cz = 6..10`, 60 voxels total) even though every brick has `< 64`
+    // voxels and the top brick has only 4 voxels.
+    let (sweep_regions, _) = SupportSettings::DEFAULT.find_unsupported_or_disconnected_with_stats(
+        writer.world(),
+        &grid,
+        &Anchors::default(),
+        &spire_cells,
+    );
+    assert_eq!(
+        sweep_regions.len(),
+        1,
+        "4-brick tapered finial must sweep as 1 unsupported region (got {sweep_regions:?})"
+    );
+    assert_eq!(sweep_regions[0].counts, vec![(stone, 60)]);
+    assert_eq!(
+        sweep_regions[0].cells,
+        vec![
+            CellCoord([4, 4, 6]),
+            CellCoord([4, 4, 7]),
+            CellCoord([4, 4, 8]),
+            CellCoord([4, 4, 9]),
+        ]
+    );
+
+    let finial_det = bw.detach(&mut writer, &sweep_regions[0].cells, 1).unwrap();
+    assert_ne!(finial_det.body_id, 0);
+
+    let remaining_above: u64 = writer
+        .world()
+        .count_in_box([0, 0, 16], [63, 63, 127])
+        .unwrap()
+        .into_iter()
+        .filter(|&(m, _)| m != AIR)
+        .map(|(_, n)| n)
+        .sum();
+    assert_eq!(
+        remaining_above, 0,
+        "0 floating finial voxels may remain in World after spire detach + multi-hop fringe sweep"
+    );
+}

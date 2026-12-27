@@ -42,11 +42,11 @@ pub struct SupportSettings {
 
 impl SupportSettings {
     /// [`SupportSettings::default`] as a constant: a cell is load-bearing at 64 solid voxels
-    /// (an eighth of its brick), a flood gives up past 4 096 cells, and the cells on the world
+    /// (an eighth of its brick), a flood gives up past 8 192 cells, and the cells on the world
     /// extent's faces are anchors.
     pub const DEFAULT: Self = Self {
         solid_min: 64,
-        max_region: 4096,
+        max_region: 8192,
         boundary_anchors: true,
     };
 }
@@ -433,13 +433,13 @@ fn find_unsupported_with_stats_and_partial(
 /// Minimum solid voxel count for a voxel-level disconnected component (`2 x 2 x 2` = `20 cm`
 /// pebble at 10 cm voxels) so stray single-voxel surface specks do not spawn rigid bodies.
 const MIN_DETACH_VOXELS: u32 = 8;
-/// Maximum solid voxels in one voxel-level disconnected component (`512` full `8^3` bricks,
-/// matching `svet-physics` sparse body caps).
-const MAX_DETACH_VOXELS: u32 = 262_144;
-/// Maximum inclusive voxel span per axis of one voxel-level disconnected component (`51.2 m`,
-/// matching `svet-physics`'s `MAX_BODY_AXIS = 512`) so hand-severed tall trees and Gothic spires
+/// Maximum solid voxels in one voxel-level disconnected component (`2048` full `8^3` bricks,
+/// covering `60 m` giant trees and tall Gothic spires).
+const MAX_DETACH_VOXELS: u32 = 1_048_576;
+/// Maximum inclusive voxel span per axis of one voxel-level disconnected component (`102.4 m`,
+/// matching `WorldLimits::edit_axis_max = 1024`) so hand-severed giant trees and Gothic spires
 /// detach whole across split bricks.
-const MAX_DETACH_AXIS: i64 = 512;
+const MAX_DETACH_AXIS: i64 = 1024;
 
 const FACE_X0: u64 = 0x0101_0101_0101_0101;
 const FACE_X7: u64 = 0x8080_8080_8080_8080;
@@ -728,9 +728,22 @@ impl SupportSettings {
         if !saw_partial {
             return (regions, coarse_steps);
         }
-        let (voxel_regions, voxel_steps) =
+        let (mut voxel_regions, voxel_steps) =
             self.find_disconnected_voxels_with_stats(world, grid, anchors, changed);
-        (voxel_regions, coarse_steps.saturating_add(voxel_steps))
+        let fringe_steps = crate::stress::sweep_isolated_fringe_regions(
+            world,
+            grid,
+            self,
+            anchors,
+            changed,
+            &mut voxel_regions,
+        );
+        (
+            voxel_regions,
+            coarse_steps
+                .saturating_add(voxel_steps)
+                .saturating_add(fringe_steps),
+        )
     }
 
     /// Finds 6-disconnected floating solid voxel components in `changed` and their 6-neighbours

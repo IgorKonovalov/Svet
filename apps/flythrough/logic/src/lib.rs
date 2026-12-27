@@ -235,20 +235,20 @@ pub const YIELD_BELOW: u16 = svet_world::SupportSettings::DEFAULT.solid_min;
 pub const STUCK_MAX: usize = 64;
 /// The material a removed region's rubble is made of (the fly-through's table row 4).
 pub const RUBBLE: MaterialId = 4;
-/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`512` sparse
-/// bricks = up to `262,144` voxels) so every `15–51 m` felled tree and Gothic belfry spire
+/// Maximum coarse (`8^3`) cell count detached as a single dynamic rigid body (`3072` sparse
+/// bricks = up to `1,572,864` voxels) so every `15–60 m` felled tree and Gothic belfry spire
 /// topples intact as one continuous rigid body instead of slicing into falling stone blocks
 /// (ADR-0139). Regions above `MAX_DETACH_CELLS` up to [`MAX_PARTITION_CELLS`] partition
 /// deterministically hinge-last into bounded sub-bodies; mega-regions above
 /// [`MAX_PARTITION_CELLS`] fall back to `Op::Remove`.
-pub const MAX_DETACH_CELLS: usize = 512;
+pub const MAX_DETACH_CELLS: usize = 3072;
 /// Maximum coherent rigid sub-bodies emitted when partitioning one mega-structure.
-pub const MAX_PARTITION_BODIES: usize = 8;
+pub const MAX_PARTITION_BODIES: usize = 4;
 /// Maximum total coarse cells partitioned into rigid sub-bodies before `Op::Remove` fallback.
 pub const MAX_PARTITION_CELLS: usize = MAX_DETACH_CELLS * MAX_PARTITION_BODIES;
-/// Maximum per-axis coarse-cell span of one detached rigid body (`64` cells = `512` voxels =
-/// `51.2 m`, matching `svet-physics`'s sparse `MAX_BODY_AXIS = 512`).
-pub(crate) const MAX_PART_CELL_SPAN: i32 = 64;
+/// Maximum per-axis coarse-cell span of one detached rigid body (`90` cells = `720` voxels =
+/// `72.0 m`, matching `svet-physics`'s sparse `MAX_BODY_AXIS = 720`).
+pub(crate) const MAX_PART_CELL_SPAN: i32 = 90;
 /// A removed region's rubble: a quarter of each column's volume, on ground within 6.4 m.
 pub const RUBBLE_FRACTION: (u32, u32) = (1, 4);
 pub const RUBBLE_DEPTH: i32 = 64;

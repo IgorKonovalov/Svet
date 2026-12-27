@@ -347,11 +347,11 @@ fn tall_tree_stays_single_body_and_mega_partition_detaches_hinge_last() {
     );
     assert_eq!(single[0].len(), tall_tree.len());
 
-    // Oversized 600-cell vertical tower rooted at hinge z = 1: outer parts must run BEFORE hinge!
-    let mega: Vec<CellCoord> = (1..=25)
+    // Oversized > MAX_DETACH_CELLS vertical tower rooted at hinge z = 1: outer parts run BEFORE hinge!
+    let mega: Vec<CellCoord> = (1..=130)
         .flat_map(|cz| (0..5).flat_map(move |cx| (0..5).map(move |cy| CellCoord([cx, cy, cz]))))
         .collect();
-    assert_eq!(mega.len(), 625);
+    assert_eq!(mega.len(), 3250);
     let hinge = [CellCoord([2, 2, 0])];
     let parts = partition::partition_detach_cells(&mega, &hinge);
     assert!(parts.len() >= 2);

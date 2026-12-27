@@ -70,7 +70,7 @@ impl Default for WasmConfig {
 /// Maximum physics ticks accepted by a single `Op::BodyStep` call (matching `svet-physics`).
 const MAX_BODY_STEP_TICKS: u16 = 64;
 /// Upper-bound voxel work pre-charged for `Stamp`, `SpawnBody` and `Settle` (covers up to
-/// `128^3` stamps and sparse `512`-axis bodies up to `svet-physics`'s `MAX_BODY_SOLID_VOXELS`).
+/// `128^3` stamps and sparse `720`-axis bodies up to `svet-physics`'s `MAX_BODY_SOLID_VOXELS`).
 const BODY_OP_PRECHARGE_VOXELS: u64 = 128 * 128 * 128;
 /// Voxel-equivalent fuel pre-charged per tick of `Op::BodyStep`.
 const BODY_STEP_VOXELS_PER_TICK: u64 = 4096;

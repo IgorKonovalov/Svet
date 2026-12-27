@@ -59,7 +59,7 @@ const DIRS_6: [[i32; 3]; 6] = [
 /// Configuration of the edit-triggered cantilever-shear and voxel-hinge query (ADR-0139).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StressSettings {
-    /// Underlying coarse support settings (`solid_min = 64`, `max_region = 4096`, boundary
+    /// Underlying coarse support settings (`solid_min = 64`, `max_region = 8192`, boundary
     /// anchors).
     pub support: SupportSettings,
     /// Calibrated dead-weight shear factor against `voxels * strength * 256`.
@@ -206,6 +206,122 @@ pub(crate) fn sweep_fringe_into_regions(
             let (counts, aabb) = measure(&map, &mats, &r.cells);
             r.counts = counts;
             r.aabb = aabb;
+        }
+    }
+    steps
+}
+
+/// Maximum 6-connected brick hops walked outward/upward from newly cleared `changed` cells
+/// when sweeping isolated `< solid_min` unsupported spire finials and needle tips (`Plan 0197`).
+const MAX_FRINGE_SWEEP_HOPS: u32 = 16;
+
+/// Bounded multi-hop (`<= MAX_FRINGE_SWEEP_HOPS`) BFS sweeping isolated `< solid_min` non-empty
+/// unanchored fringe components (such as tapered 2–4-brick spire finials) adjacent to `changed`
+/// that reach no load-bearing (`>= solid_min`) brick, anchor, or unknown chunk.
+pub(crate) fn sweep_isolated_fringe_regions(
+    world: &World,
+    grid: &CoarseGrid,
+    params: &SupportSettings,
+    anchors: &Anchors<'_>,
+    changed: &[CellCoord],
+    regions: &mut Vec<Region>,
+) -> u64 {
+    if changed.is_empty() || params.solid_min <= 1 {
+        return 0;
+    }
+    let map: std::sync::RwLockReadGuard<'_, ChunkMap> = read(&world.store.chunks);
+    let mats = read(&world.materials);
+    let mut reader = mats.has_liquid().then(|| ChunkReader::new(&map));
+    let mut cells = Cells::new(world, grid);
+    let rules = AnchorRules::new(world, &mats, params, anchors);
+    let cap = usize::try_from(params.max_region).unwrap_or(usize::MAX);
+
+    let mut settled: CellMap<bool> = CellMap::default();
+    for r in regions.iter() {
+        for &c in &r.cells {
+            settled.insert(CellKey(c), false);
+        }
+    }
+
+    let mut seeds: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
+    for &c in changed {
+        seeds.push(c);
+        seeds.extend(neighbors(c));
+    }
+    seeds.sort_unstable();
+    seeds.dedup();
+
+    let mut steps = 0u64;
+    let mut flood: CellSet = CellSet::default();
+    let mut order: Vec<CellCoord> = Vec::new();
+    let mut queue: VecDeque<(CellCoord, u32)> = VecDeque::new();
+
+    for start in seeds {
+        if settled.contains_key(&CellKey(start)) {
+            continue;
+        }
+        let Seen::Cell(sc) = cells.get(start, 1, &mats, &mut reader) else {
+            continue;
+        };
+        if sc.solid == 0 || sc.solid >= params.solid_min || rules.holds(start, sc) {
+            continue;
+        }
+        flood.clear();
+        order.clear();
+        queue.clear();
+        flood.insert(CellKey(start));
+        order.push(start);
+        queue.push_back((start, 0));
+        let mut supported = false;
+        'bfs: while let Some((u, hop)) = queue.pop_front() {
+            for n in neighbors(u) {
+                let key = CellKey(n);
+                if flood.contains(&key) {
+                    continue;
+                }
+                if let Some(&sup) = settled.get(&key) {
+                    if sup {
+                        supported = true;
+                        break 'bfs;
+                    }
+                    continue;
+                }
+                let Seen::Cell(nc) = cells.get(n, 1, &mats, &mut reader) else {
+                    supported = true;
+                    break 'bfs;
+                };
+                if nc.solid == 0 {
+                    continue;
+                }
+                if nc.solid >= params.solid_min || rules.holds(n, nc) {
+                    supported = true;
+                    break 'bfs;
+                }
+                let next_hop = hop + 1;
+                if next_hop > MAX_FRINGE_SWEEP_HOPS || order.len() >= cap {
+                    supported = true;
+                    break 'bfs;
+                }
+                flood.insert(key);
+                order.push(n);
+                queue.push_back((n, next_hop));
+            }
+        }
+        steps = steps.saturating_add(order.len() as u64);
+        for &c in &order {
+            settled.insert(CellKey(c), supported);
+        }
+        if !supported {
+            let mut region_cells = order.clone();
+            region_cells.sort_unstable();
+            let (counts, aabb) = measure(&map, &mats, &region_cells);
+            if !counts.is_empty() {
+                regions.push(Region {
+                    cells: region_cells,
+                    counts,
+                    aabb,
+                });
+            }
         }
     }
     steps
