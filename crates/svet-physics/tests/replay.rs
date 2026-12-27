@@ -736,3 +736,265 @@ fn boundary_fixes_quat_overflow_wake_region_max_and_settle_changed_from() {
     assert_eq!(er.touched, vec![svet_world::ChunkCoord([0, 0, 0])]);
     assert!(er.aabb.is_some());
 }
+
+#[derive(Default)]
+struct ReplaySpill(std::sync::Mutex<BTreeMap<std::path::PathBuf, Vec<u8>>>);
+
+impl svet_world::persist::SpillIo for ReplaySpill {
+    fn write(
+        &self,
+        path: &std::path::Path,
+        bytes: &[u8],
+    ) -> Result<(), svet_world::persist::SpillError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(path.to_path_buf(), bytes.to_vec());
+        Ok(())
+    }
+
+    fn read(&self, path: &std::path::Path) -> Result<Vec<u8>, svet_world::persist::SpillError> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or(svet_world::persist::SpillError::Io)
+    }
+
+    fn remove(&self, path: &std::path::Path) {
+        self.0.lock().unwrap().remove(path);
+    }
+}
+
+fn build_carve_fracture_scenario() -> (ChunkExtent, MaterialTable, PrefabRegistry, Vec<Op>) {
+    let mut table = MaterialTable::new();
+    let _bedrock = table.push(Material {
+        flags: MaterialFlags::INDESTRUCTIBLE,
+        density: 3000,
+        strength: u16::MAX,
+        ..Material::named("bedrock")
+    });
+    let rubble = table.push(Material {
+        density: 1800,
+        friction: 160,
+        restitution: 15,
+        strength: 250,
+        ..Material::named("rubble_core")
+    });
+    let ashlar = table.push(Material {
+        density: 2200,
+        friction: 160,
+        restitution: 20,
+        strength: 250,
+        debris: rubble,
+        ..Material::named("ashlar")
+    });
+    let wood = table.push(Material {
+        density: 800,
+        friction: 150,
+        restitution: 30,
+        strength: 2_400,
+        ..Material::named("oak")
+    });
+
+    let mut prefabs = PrefabRegistry::new();
+    let beam = Arc::new(Prefab::from_fn([20, 4, 4], |_| Some(wood)));
+    let masonry = Arc::new(Prefab::from_fn([12, 12, 12], |[x, y, z]| {
+        let shell = !(2..10).contains(&x) || !(2..10).contains(&y) || !(2..10).contains(&z);
+        Some(if shell { ashlar } else { rubble })
+    }));
+    let pid_beam = prefabs.register(beam).unwrap();
+    let pid_masonry = prefabs.register(masonry).unwrap();
+
+    let rot_beam = quat_q30_from_axis_angle([0, 0, 1], 40_035); // ~35 deg around Z
+    let mut ops = vec![
+        Op::SpawnBody {
+            prefab: pid_beam,
+            kind: 0,
+            pos: Fixed3([18 * FIXED_ONE, 18 * FIXED_ONE, 11 * FIXED_ONE]),
+            rot_q30: rot_beam,
+            lin_vel: Fixed3([0; 3]),
+            ang_vel: [0; 3],
+        },
+        Op::SpawnBody {
+            prefab: pid_masonry,
+            kind: 0,
+            pos: Fixed3([44 * FIXED_ONE, 44 * FIXED_ONE, (8 + 80 + 6) * FIXED_ONE]),
+            rot_q30: QUAT_Q30_IDENTITY,
+            lin_vel: Fixed3([0; 3]),
+            ang_vel: [0; 3],
+        },
+    ];
+    for _ in 0..8 {
+        ops.push(Op::BodyStep { ticks: 1 });
+    }
+    // Smooth carve splitting the rotated beam in half, followed by a ragged bite on one end.
+    ops.push(Op::CarveBody {
+        body_id: 1,
+        shape: svet_world::Shape::Sphere {
+            c: Fixed3([18 * FIXED_ONE, 18 * FIXED_ONE, 10 * FIXED_ONE]),
+            r: 3 * FIXED_ONE,
+        },
+        ragged_seed: 0,
+    });
+    ops.push(Op::CarveBody {
+        body_id: 1,
+        shape: svet_world::Shape::Sphere {
+            c: Fixed3([12 * FIXED_ONE, 14 * FIXED_ONE, 10 * FIXED_ONE]),
+            r: 3 * FIXED_ONE,
+        },
+        ragged_seed: 0x0195_0005,
+    });
+    for _ in 0..160 {
+        ops.push(Op::BodyStep { ticks: 1 });
+    }
+    (ChunkExtent::new([0, 0, 0], [1, 1, 2]), table, prefabs, ops)
+}
+
+fn verify_replay_vxp_round_trip(bw: &mut BodyWorld, world: &World) -> (u64, Vec<u8>) {
+    for _ in 0..160 {
+        bw.step(world);
+        if bw.awake_count() == 0 {
+            break;
+        }
+    }
+    let pre_page_hash = bw.state_hash();
+    let spill = Arc::new(ReplaySpill::default());
+    let cfg = svet_world::persist::PersistConfig {
+        ram_cap_bytes: 0,
+        spill_dir: Some(std::path::PathBuf::from("replay-vxp")),
+        world_key: 0x0195_0005,
+    };
+    let mut paged = svet_physics::PagedProps::with_io(cfg.clone(), spill.clone());
+    let host_cc = svet_world::ChunkCoord([0, 0, 0]);
+    let (n_paged, debris_to_settle) = bw.page_out_chunk(host_cc, &mut paged).unwrap();
+    assert!(
+        n_paged >= 2,
+        "expected >= 2 sleeping split beam Props paged out, got {n_paged}"
+    );
+    let vxp_bytes = spill
+        .0
+        .lock()
+        .unwrap()
+        .get(&std::path::PathBuf::from("replay-vxp/props_0_0_0.vxp"))
+        .expect(".vxp sidecar written")
+        .clone();
+    let mut fresh_paged = svet_physics::PagedProps::with_io(cfg, spill);
+    let restored = bw
+        .page_in_chunk(host_cc, &world.materials(), &mut fresh_paged)
+        .unwrap();
+    assert_eq!(restored, n_paged);
+    if debris_to_settle.is_empty() {
+        assert_eq!(bw.state_hash(), pre_page_hash);
+    }
+    (bw.state_hash(), vxp_bytes)
+}
+
+/// Plan 0195 Phase 5: cross-platform deterministic replay pin for `Op::CarveBody` (smooth +
+/// ragged), seeded `Material::strength` impact-plane fracture, `LogFile` byte round-trip,
+/// `svet_net::mem_pair()` lockstep (`Server` + `OwnedClient` + `SharedClient`), and `.vxp`
+/// `PagedProps` sidecar paging (`docs/nfr.md` §6, ADR-0137).
+#[test]
+fn carve_fracture_and_vxp_paging_replay_and_sync_bit_identically() {
+    let (extent, table, prefabs, ops) = build_carve_fracture_scenario();
+    let make_world = || {
+        World::generate_with_threads(
+            extent,
+            &FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 1 } else { AIR }),
+            &table,
+            1,
+        )
+    };
+
+    // 1. Direct execution verifying exact per-op voxel conservation (world + bodies + carved + bursts).
+    let (mut writer, _r) = make_world().into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let mut log = OpLog::new();
+    let mut saw_split = false;
+    let mut saw_fracture = false;
+    let mut total_bursts = 0usize;
+    for (i, op) in ops.iter().enumerate() {
+        let w_before = world_census(writer.world());
+        let bw_before = bw.voxel_census();
+        let res = op
+            .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+            .expect("op succeeds");
+        log.push(i as u64, op.clone());
+        let w_after = world_census(writer.world());
+        let bw_after = bw.voxel_census();
+        let bursts = bw.drain_rubble_bursts();
+        total_bursts += bursts.len();
+        let events = bw.drain_contact_events();
+        if events.iter().any(|e| e.fractured) {
+            saw_fracture = true;
+        }
+        let mut lost: BTreeMap<MaterialId, u32> = BTreeMap::new();
+        for b in &bursts {
+            for &(m, n) in &b.counts {
+                *lost.entry(m).or_insert(0) += n;
+            }
+        }
+        match &res {
+            OpResult::SpawnBody(s) => {
+                check_conservation(&w_before, &bw_before, &w_after, &bw_after, &s.voxels, &[]);
+            }
+            OpResult::CarveBody(c) => {
+                if !c.spawned.is_empty() {
+                    saw_split = true;
+                }
+                for &(m, n) in &c.removed {
+                    *lost.entry(m).or_insert(0) += n;
+                }
+                let lost_vec: Vec<(MaterialId, u32)> = lost.into_iter().collect();
+                check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &lost_vec);
+            }
+            OpResult::BodyStep(_) => {
+                let lost_vec: Vec<(MaterialId, u32)> = lost.into_iter().collect();
+                check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &lost_vec);
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_split, "beam carve must split into child Prop");
+    assert!(saw_fracture, "8 m masonry drop must fracture on impact");
+    assert!(total_bursts > 0, "expected RubbleBurst emissions");
+    let voxel_hash = writer.world().voxel_hash();
+    let body_hash = bw.state_hash();
+
+    // 2. LogFile byte round-trip + bit-identical replay.
+    let file = LogFile {
+        seed: 0x0195_0005,
+        source_version: 1,
+        extent,
+        prefabs: prefabs.subset(log.prefab_ids()),
+        ops: log,
+        inputs: InputLog::new(),
+        materials: Vec::new(),
+    };
+    let bytes = file.encode();
+    let decoded = LogFile::decode(&bytes).expect("LogFile decodes");
+    let (mut rw, _rr) = make_world().into_writer();
+    let mut rbw = BodyWorld::new(SolverSettings::default());
+    for res in decoded.replay(&mut rw, Some(&mut rbw)) {
+        res.expect("replayed op succeeds");
+    }
+    assert_eq!(rw.world().voxel_hash(), voxel_hash);
+    assert_eq!(rbw.state_hash(), body_hash);
+
+    // 3. svet_net::mem_pair() lockstep replication (Server + OwnedClient + SharedClient).
+    verify_net_sync(0x0195_0005, &make_world, &prefabs, &ops, voxel_hash);
+
+    // 4. .vxp sidecar paging round-trip on sleeping carved Props; hash .vxp bytes too.
+    let (post_page_hash, vxp_bytes) = verify_replay_vxp_round_trip(&mut bw, writer.world());
+
+    let mut h = Fnv1a::default();
+    h.write(&voxel_hash.to_le_bytes());
+    h.write(&body_hash.to_le_bytes());
+    h.write(&post_page_hash.to_le_bytes());
+    h.write(&bytes);
+    h.write(&vxp_bytes);
+    let pin = h.finish();
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5, ADR-0137).
+    assert_eq!(pin, 0x119f_97e6_9ccc_43c8);
+}

@@ -92,3 +92,36 @@ fn eight_seeded_128_tick_liquid_runs_replay_sync_and_match_vector_pin() {
     // plunge-gated 32-slot radial wave-packet coupling preventing wave-bobbing feedback loops).
     assert_eq!(batch_hash, 0xb2c7_42e0_dcb0_dc1d);
 }
+
+#[test]
+fn eight_seeded_carve_fracture_step_scenarios_conserve_voxels_with_zero_desync() {
+    let mut batch = Fnv1a::default();
+    for seed in 1u64..=8 {
+        let run = svet_dst::world_steps::physics::run_carve_fracture_seed(seed)
+            .unwrap_or_else(|e| panic!("seed {seed} failed carve/fracture DST invariants: {e}"));
+        assert!(
+            run.carves >= 1,
+            "seed {seed} expected carved beam, got {}",
+            run.carves
+        );
+        assert!(
+            run.fractures >= 1,
+            "seed {seed} expected masonry impact fracture, got {}",
+            run.fractures
+        );
+        assert!(
+            run.rubble_bursts >= 1,
+            "seed {seed} expected RubbleBursts, got {}",
+            run.rubble_bursts
+        );
+        assert!(
+            run.paged_restored >= 1,
+            "seed {seed} expected sleeping Prop .vxp restore, got {}",
+            run.paged_restored
+        );
+        batch.write(&run.combined_hash.to_le_bytes());
+    }
+    let batch_hash = batch.finish();
+    // Cross-platform carve/fracture/paging determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5).
+    assert_eq!(batch_hash, 0x2045_3547_d755_304e);
+}

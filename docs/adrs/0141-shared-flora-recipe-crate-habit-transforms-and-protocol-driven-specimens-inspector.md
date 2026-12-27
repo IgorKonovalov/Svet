@@ -81,7 +81,7 @@ Rejected. `treegen-native` requires a C++23 toolchain, evaluates geometry in `do
 outside `check-determinism.mjs`, models foliage as UV alpha-cutout cards that alias at `10 cm`
 voxel resolution, and outputs hollow surface shells that cannot carry concentric bark, sapwood and
 heartwood `MaterialId` interiors for [Plan 0194](../plans/done/0194-interior-material-anatomy-in-trees-and-masonry.md)
-carving or [Plan 0195](../plans/0195-off-grid-prop-carving-fracture-and-paging.md) fracture.
+carving or [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md) fracture.
 
 ### Alternative B: Put species rows, `Habit` rules, fungi and rock recipes inside `crates/svet-world`
 Rejected. Embedding botanical species, fungal biomes and geological palettes in `crates/svet-world`
