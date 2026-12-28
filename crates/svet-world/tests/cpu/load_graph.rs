@@ -775,3 +775,63 @@ fn oak_cantilever_holds_while_limestone_cantilever_and_blast_edge_sliver_snap() 
         "0 standing needle voxels may remain after sliver snap: {rem:?}"
     );
 }
+
+#[test]
+fn thin_hanging_upper_breach_cross_lip_snaps_cleanly() {
+    let mats = constitutive_table();
+    let settings = StressSettings::default();
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let (mut writer, _res) =
+        World::generate(extent, &UniformSource(AIR), &mats.table).into_writer();
+    let world = Arc::clone(writer.world());
+    // Solid bedrock floor + thick tower wall (`x = 16..32, y = 16..48, z = 8..48`).
+    writer
+        .apply(&box_op([0, 0, 0], [64, 64, 8], Mode::Fill(mats.bedrock)))
+        .unwrap();
+    writer
+        .apply(&box_op([16, 16, 8], [32, 48, 48], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    // Add an upper-breach thin (`2`-voxel thick) cross-shaped stone tooth sticking out and
+    // hanging down from the tower upper rim (`x = 34..36, y = 30..32, z = 24..40` with a
+    // crossbar at `x = 34..36, y = 27..35, z = 32..34`, attached to an upper overhang at
+    // `x = 32..36, y = 28..36, z = 40..48`), matching Run 5's `05b` hanging breach lip.
+    writer
+        .apply(&box_op([32, 28, 40], [36, 36, 48], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    writer
+        .apply(&box_op([34, 30, 24], [36, 32, 40], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    writer
+        .apply(&box_op([34, 27, 32], [36, 35, 34], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    let mut grid = CoarseGrid::build(&world);
+    // Carve the breach cavity right below and around the hanging cross-lip.
+    let res = writer
+        .apply(&box_op([32, 24, 8], [44, 40, 24], Mode::Carve))
+        .unwrap();
+    let mut changed: Vec<CellCoord> = grid.update(&world, &res).iter().map(|c| c.cell()).collect();
+    // Seed with the adjacent breach cells touching the hanging lip (`x = 32..40, z = 24..40`).
+    changed.push(CellCoord([4, 3, 3]));
+    changed.push(CellCoord([4, 3, 4]));
+    let failures = find_overstressed(&world, &grid, &settings, &Anchors::default(), &changed);
+    assert!(
+        !failures.is_empty(),
+        "thin hanging upper breach cross-lip must emit a ShearFailure"
+    );
+    assert!(failures.iter().all(|f| !f.wood_prop));
+    for f in &failures {
+        writer.apply(&f.seam).unwrap();
+        for &c in &f.cells {
+            let bmin = c.min_voxel().0;
+            writer
+                .apply(&box_op(bmin, bmin.map(|v| v + 8), Mode::Carve))
+                .unwrap();
+        }
+    }
+    let rem = world.count_in_box([32, 26, 24], [36, 36, 39]).unwrap();
+    assert_eq!(
+        rem.iter().filter(|&&(m, _)| m != AIR).count(),
+        0,
+        "0 hanging cross-lip voxels may remain after snapping: {rem:?}"
+    );
+}

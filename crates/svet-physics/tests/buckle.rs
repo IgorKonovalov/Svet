@@ -258,6 +258,27 @@ fn severed_30m_stone_spire_buckles_mid_fall_and_comminutes_to_small_debris_conse
         "crushed curtain-wall count must match world delta"
     );
 
+    let spire_vox_total: u64 = spire_orig.values().sum();
+    let debris_vox_total: u64 = surviving_debris.values().sum();
+    let rubble_vox_total: u64 = total_rubble
+        .iter()
+        .filter(|&(&mat, _)| mat != m.curtain_stone)
+        .map(|(_, &n)| n)
+        .sum();
+    // Surviving physical Debris masonry blocks plus 60% settled surface talus of RubbleBursts
+    // must keep 70-80%+ of collapsed spire volume visibly present as solid 3D mass (`0` vanished
+    // towers; Plan 0205 Phase 5).
+    let visible_3d_mass_pct =
+        ((debris_vox_total + (rubble_vox_total * 3) / 5) * 100) / spire_vox_total;
+    assert!(
+        debris_vox_total * 100 >= spire_vox_total * 45,
+        "surviving Debris masonry blocks must retain >= 45% of spire volume ({debris_vox_total}/{spire_vox_total})"
+    );
+    assert!(
+        visible_3d_mass_pct >= 70,
+        "surviving Debris + 60% settled talus must retain >= 70% visible 3D mass, got {visible_3d_mass_pct}% (debris={debris_vox_total}, rubble={rubble_vox_total}, orig={spire_vox_total})"
+    );
+
     let mut expected_total = spire_orig;
     if expected_curtain_crushed > 0 {
         *expected_total.entry(m.curtain_stone).or_insert(0) += expected_curtain_crushed;

@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 mod arch;
 mod hinge;
+mod lip;
 mod load_graph;
 
 pub use load_graph::{LoadCell, LoadGraph, compute_load_graph};
@@ -131,7 +132,18 @@ pub fn find_overstressed_with_stats(
     // crush, flat-span cavern cave-in, and tensile cantilever shear (ADR-0144).
     if out.len() < max_shears {
         let analysis = load_graph::analyze_load_graph(&mut ctx, changed);
-        emit_load_graph_failures(&mut ctx, &analysis, max_shears, &mut out);
+        emit_load_graph_failures(&mut ctx, &analysis, changed, max_shears, &mut out);
+    }
+
+    // 3. Sub-`solid_min` hanging brittle masonry breach lips (Plan 0205 Phase 5).
+    if out.len() < max_shears {
+        let mut claimed = CellSet::default();
+        for f in &out {
+            for &c in &f.cells {
+                claimed.insert(CellKey(c));
+            }
+        }
+        lip::find_hanging_fringe_lips(&mut ctx, changed, max_shears, &mut claimed, &mut out);
     }
 
     (out, ctx.steps)
@@ -656,6 +668,7 @@ pub(super) fn is_ductile_material(m: &Material) -> bool {
 fn emit_load_graph_failures(
     ctx: &mut StressCtx<'_>,
     analysis: &load_graph::LoadAnalysis,
+    changed: &[CellCoord],
     max_shears: usize,
     out: &mut Vec<ShearFailure>,
 ) {
@@ -694,7 +707,14 @@ fn emit_load_graph_failures(
         );
     }
     if out.len() < max_shears {
-        emit_cantilever_failures(ctx, analysis, max_shears, &mut claimed, out);
+        let mut changed_near = CellSet::default();
+        for &c in changed {
+            changed_near.insert(CellKey(c));
+            for nb in neighbors(c) {
+                changed_near.insert(CellKey(nb));
+            }
+        }
+        emit_cantilever_failures(ctx, analysis, &changed_near, max_shears, &mut claimed, out);
     }
 }
 
@@ -877,6 +897,7 @@ fn emit_band_failures(
 fn emit_cantilever_failures(
     ctx: &mut StressCtx<'_>,
     analysis: &load_graph::LoadAnalysis,
+    changed_near: &CellSet,
     max_shears: usize,
     claimed: &mut CellSet,
     out: &mut Vec<ShearFailure>,
@@ -944,6 +965,14 @@ fn emit_cantilever_failures(
                 cant_w,
                 cant_m,
             ) >= 1000
+                || lip::is_thin_or_pendant_breach_lip(
+                    ctx,
+                    neck,
+                    &comp,
+                    &grounded_core,
+                    analysis,
+                    changed_near,
+                )
             {
                 let failure =
                     build_seam_failure(ctx, neck, &comp, &grounded_core, analysis, claimed);
@@ -991,6 +1020,14 @@ fn emit_cantilever_failures(
                 cant_w = cant_w.saturating_add(w);
                 cant_m = cant_m.saturating_add(w.saturating_mul(u128::from(lc.lever.max(1))));
             }
+            let mut ref_support = CellSet::default();
+            for &u in &neck {
+                for nb in neighbors(u) {
+                    if grounded_core.contains(&CellKey(nb)) || core0.contains(&CellKey(nb)) {
+                        ref_support.insert(CellKey(nb));
+                    }
+                }
+            }
             if load_graph::cantilever_neck_util(
                 ctx,
                 &neck,
@@ -999,16 +1036,16 @@ fn emit_cantilever_failures(
                 cant_w,
                 cant_m,
             ) < 1000
+                && !lip::is_thin_or_pendant_breach_lip(
+                    ctx,
+                    &neck,
+                    &wing,
+                    &ref_support,
+                    analysis,
+                    changed_near,
+                )
             {
                 continue;
-            }
-            let mut ref_support = CellSet::default();
-            for &u in &neck {
-                for nb in neighbors(u) {
-                    if grounded_core.contains(&CellKey(nb)) || core0.contains(&CellKey(nb)) {
-                        ref_support.insert(CellKey(nb));
-                    }
-                }
             }
             let failure = build_seam_failure(ctx, &neck, &wing, &ref_support, analysis, claimed);
             for &c in &failure.cells {

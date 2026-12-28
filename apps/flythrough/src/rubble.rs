@@ -33,11 +33,12 @@ pub const CARVE_TALUS_MIN_VOXELS: usize = 96;
 pub const CARVE_TALUS_MAX_VOXELS: usize = 96;
 
 /// Maximum world surface talus voxels settled from a single fracture `RubbleBurst`.
-pub const BURST_TALUS_MAX_VOXELS: usize = 1_024;
+pub const BURST_TALUS_MAX_VOXELS: usize = 2_048;
 
-/// Default fracture `RubbleBurst` share (`40 %`) settled directly onto solid terrain below so
-/// `bake::Store` recalculates surface light over the rubble mound; the rest spawns as GPU bricks.
-pub const BURST_TALUS_FRAC: (u32, u32) = (2, 5);
+/// Default fracture `RubbleBurst` share (`60 %`) settled directly onto solid terrain below so
+/// collapsed spires/towers build real lit 3D stone rubble mounds alongside surviving `Debris`
+/// boulders (`70–80 %+` physical 3D mass), accented by `40 %` `10 cm` GPU bricks.
+pub const BURST_TALUS_FRAC: (u32, u32) = (3, 5);
 
 /// Maximum downward search distance (voxels) when landing settled talus onto solid terrain.
 const MAX_TALUS_DROP_SEARCH: i32 = 160;
@@ -489,8 +490,8 @@ pub fn build_surface_talus_prefab(
 
     let center_xy = spec.center_xy;
     let start_z = spec.start_z;
-    let r = spec.spread_radius.clamp(2, 24);
-    let max_pile_h = (r / 2 + 1).clamp(2, 16);
+    let r = spec.spread_radius.clamp(2, 28);
+    let max_pile_h = (r / 2 + 2).clamp(3, 20);
     let mut base_surface: BTreeMap<(i32, i32), Option<i32>> = BTreeMap::new();
     let mut top_z: BTreeMap<(i32, i32), i32> = BTreeMap::new();
     let mut placed: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
@@ -836,7 +837,7 @@ mod tests {
         let (origin, prefab) = talus.expect("full-voxel burst deposits surface talus on floor");
         assert_eq!(origin.0[2], 9, "talus lands directly on solid floor z = 8");
         let settled = prefab.written_count();
-        assert_eq!(settled, 40, "40% of 100 burst voxels settle as world talus");
+        assert_eq!(settled, 60, "60% of 100 burst voxels settle as world talus");
         assert_eq!(
             settled + spawns.len(),
             100,

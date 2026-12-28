@@ -3,7 +3,7 @@
 > **Status:** in-progress 2026-12-28
 > **Created:** 2026-12-27
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0144 (proposed), ADR-0139, ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0065
+> **Related ADRs:** ADR-0144 (accepted), ADR-0139, ADR-0138 (accepted), ADR-0137, ADR-0127, ADR-0065
 > **Runs:** Headless CPU Physics lane after Plans 0195 and 0197 (closed) and Plan 0196
 
 ## TL;DR
@@ -136,19 +136,20 @@ pub struct LoadGraph {
 | 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | done (2026-12-28) |
 | 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | done (2026-12-28) |
 | 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | done (morning window 2026-12-28; Run 5 polish routed to Phase 5) |
-| 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
+| 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | done (2026-12-28) |
 
 ### Notes
 
 - Phases 1–3 complete (`LOG_FORMAT = 7`, `compute_load_graph`, series-compliance restitution + yield clamping + `hardness`-gated indentation, mid-topple flexural chimney buckling + progressive Brazilian/contact-patch comminution). Stopped at `human` Phase 4 for owner Linux window checks; Phase 5 will record final post-Phase-4 replay pins, `ADR-0144` acceptance, and Ryzen 9 5900HS NFR §4/§8 benchmarks.
 - Pre-Phase-4 Mode 4 review fixes landed: extracted `crates/svet-world/src/stress/arch.rs` with per-station X/Y/Z-face continuity so sub-brick vertical keystone/springer cuts drop arch counter-thrust to `[0, 0]` and collapse both half-spans (including Test 3c's 2-voxel crush seam cascade and 4-voxel straddling/interior cuts), symmetrized dynamic-body Hertzian yield area in `solver.rs` (re-pinning the 2 affected replay hashes), calibrated `rock`/`rubble`/`grass`/`soil` and `castle floor *` material tables, cleared stale `Material::strength` / `LogFile::decode` doc comments, routed unspawned buckle/fracture pieces into conserved `crumbs`, widened arch-sign/offset arithmetic, and added a `hardness_word > u16::MAX` wire-decode test.
+- Phase 5 completed after merging `main` (`4e9de10c0`) and `plan-0196` (`4a1c27ad8`): tuned `fracture.rs` (`SOFT_DEBRIS_BODY_CAP = 84`, `> 512`-voxel / `<= 64`-span boulder preservation) + `flythrough/src/rubble.rs` (`60 %` settled `StampPolicy::IntoAir` world talus mounds + `40 %` `10 cm` GPU chips) so collapsed towers/spires retain `>= 70 %` visible 3D stone mass (`100 %` conserved, `0` resting bodies `> 64` voxels), added `crates/svet-world/src/stress/lip.rs` snapping thin hanging upper breach cross-lips (`0` false positives on `apps/castle` and `apps/notre-dame`), visually verified deep pit + castle spire buckling/collapse on RTX 3080 (`live/p5-stills/`), rebuilt Wasm guests and re-pinned `replay.rs` / `svet-dst::physics` / `rubble_scene.png`, accepted `ADR-0144`, and recorded Ryzen 9 5900HS exclusive benchmarks.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{Material, LOG_FORMAT}` (`hardness: u16`, `compressive_strength: u16`, `tensile_strength: u16`, retiring `strength`), `svet_world::{LoadCell, LoadGraph, compute_load_graph}`
-- **Budget readings:** `docs/nfr.md` §4 (`compute_load_graph + find_overstressed < 1.0 ms`, combined `< 1.50 ms`), §6 (`LogFile` `4..=7`, `replay.rs` & `svet-dst` Wasm/native hashes), §8 (`64`-body step `<= 1.50 ms`, `128` sleeping `< 10 us` on Ryzen 9 5900HS)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §4 (`find_unsupported` `399.38 µs`, `compute_load_graph` `323.13 µs`, `find_overstressed` `569.46 µs < 1.0 ms`, combined `968.84 µs < 1.50 ms`), §6 (`LogFile` `4..=7`, `replay.rs` `0x10f5_a496_5fb5_5b35`, `svet-dst::physics` `0x9235_a9eb_86ba_eff7`, `svet-script-wasm` `33/33` `0` desyncs), §8 (`step_64_active_colliding` `1.4904 ms <= 1.50 ms`, `step_128_sleeping` `11.751 ns < 10 µs` on Ryzen 9 5900HS)
+- **Tip check:** `scripts/lane.sh tip` + `node scripts/ci-cheap.mjs` (`23/23`) + `cargo test -p svet-script-wasm` (`33/33`)
+- **Outstanding `human` phases:** none (Phase 4 completed morning window 2026-12-28)
 
 ## Followups
 

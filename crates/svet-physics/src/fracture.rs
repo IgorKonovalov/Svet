@@ -28,16 +28,22 @@ use crate::{BodyId, BodyKind};
 pub(crate) const MAX_FRACTURES_PER_TICK: usize = 4;
 
 /// Ticks after a body fractures during which newly spawned fragments cannot fracture again.
-pub(crate) const FRACTURE_COOLDOWN_TICKS: u8 = 4;
+pub(crate) const FRACTURE_COOLDOWN_TICKS: u8 = 8;
 
-/// Soft active-body cap above which already-small (`<= 64`-voxel) fractured brittle masonry
-/// boulders pulverize directly into `10 cm` `RubbleBurst`s instead of crowding `MAX_ENTITIES`
-/// and `MAX_SLEEPING_DEBRIS` with hundreds of tiny shards (ADR-0144).
-const SOFT_DEBRIS_BODY_CAP: usize = 36;
+/// Soft active-body cap (`<= MAX_SLEEPING_DEBRIS = 128`) above which small fractured brittle
+/// masonry spalls (`<= SMALL_PULVERIZE_VOXELS`) pulverize directly into `10 cm` `RubbleBurst`s,
+/// while substantial `<= 64`-voxel masonry blocks stay intact as physical 3D boulders
+/// (ADR-0144, Plan 0205 Phase 5).
+const SOFT_DEBRIS_BODY_CAP: usize = 84;
+
+/// Maximum voxel count of a small brittle masonry shard eligible for full pulverization above
+/// [`SOFT_DEBRIS_BODY_CAP`]; larger blocks (`> 512` voxels) stay physical so fallen towers never
+/// vanish on impact.
+const SMALL_PULVERIZE_VOXELS: u32 = 512;
 
 /// Minimum voxel count for a spall piece of a brittle masonry fracture to spawn as a child
-/// `RigidBody` once multiple debris bodies exist; smaller spalls route straight to `RubbleBurst`.
-const BRITTLE_SPALL_MIN_VOXELS: usize = 128;
+/// `RigidBody` once many debris bodies exist; smaller spalls route straight to `RubbleBurst`.
+const BRITTLE_SPALL_MIN_VOXELS: usize = 48;
 
 /// Multiplier converting `eff_contact_area * FIXED_ONE * Material::compressive_strength` into the
 /// unshifted `mass * Fixed3 / tick` impact-impulse threshold.
@@ -425,9 +431,9 @@ fn partition_fracture_voxels(
             let h = [vx - hit_local[0], vy - hit_local[1], vz - hit_local[2]];
             let dn = shr_round(dot64(h, n_local), Q30_SHIFT) as i64;
             if (0..=2 * FIXED_ONE).contains(&dn)
-                && h[0].abs() <= 6 * FIXED_ONE
-                && h[1].abs() <= 6 * FIXED_ONE
-                && h[2].abs() <= 6 * FIXED_ONE
+                && h[0].abs() <= 4 * FIXED_ONE
+                && h[1].abs() <= 4 * FIXED_ONE
+                && h[2].abs() <= 4 * FIXED_ONE
             {
                 seam_voxels.push((l, mat));
                 return;
@@ -541,6 +547,7 @@ fn fracture_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: FractureCa
         old_aabb,
         brittle,
         shaft,
+        solid_voxels,
         prefab,
     ) = {
         let Some(b) = bw.get(bid) else {
@@ -559,6 +566,7 @@ fn fracture_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: FractureCa
             b.world_aabb(),
             is_brittle_body(b),
             shaft_metrics(b),
+            b.solid_voxels,
             p,
         )
     };
@@ -572,33 +580,35 @@ fn fracture_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: FractureCa
     let (p1, p2_opt) =
         fracture_plane_normals(shaft, local_n, seed, cand.normal_impulse, cand.threshold);
     let crush_zone = (brittle
-        && (shaft.1 > 24 || i128::from(cand.normal_impulse) >= cand.threshold.saturating_mul(2)))
+        && shaft.1 > 20
+        && (shaft.1 > 32 || i128::from(cand.normal_impulse) >= cand.threshold.saturating_mul(2)))
     .then_some((local_hit, local_n));
     let seed1 = (seed ^ 0x51a7_0001) as u32;
     let seed2 = ((seed >> 32) ^ 0x9b3e_0002) as u32;
 
-    // Once the scene already holds many debris boulders, a fractured small (`<= 64`-voxel)
-    // brittle masonry boulder pulverizes directly into conserved `10 cm` `RubbleBurst`s instead
-    // of multiplying tiny colliding rigid bodies past `MAX_SLEEPING_DEBRIS` (ADR-0144).
-    if brittle
-        && shaft.1 <= MAX_COMMINUTED_AXIS
-        && bw.bodies().len() >= SOFT_DEBRIS_BODY_CAP
-        && pulverize_brittle_body(
-            bw,
-            bid,
-            materials,
-            &prefab,
-            old_pos,
-            &old_rot_mat,
-            old_com,
-            old_lin,
-            old_ang,
-            old_aabb,
-            cand.pos,
-            seed1,
-        )
-    {
-        return true;
+    // Once the scene already holds many debris boulders (`>= SOFT_DEBRIS_BODY_CAP`):
+    // - small brittle shards (`<= 512` voxels, `<= 24` span) pulverize into `10 cm` `RubbleBurst`s
+    //   so we never crowd `MAX_SLEEPING_DEBRIS = 128`,
+    // - substantial compliant boulders (`> 512` voxels and `<= 64` span) survive intact as
+    //   physical 3D masonry blocks instead of vanishing on impact (Plan 0205 Phase 5).
+    if brittle && shaft.1 <= MAX_COMMINUTED_AXIS && bw.bodies().len() >= SOFT_DEBRIS_BODY_CAP {
+        if solid_voxels <= SMALL_PULVERIZE_VOXELS && shaft.1 <= 24 {
+            return pulverize_brittle_body(
+                bw,
+                bid,
+                materials,
+                &prefab,
+                old_pos,
+                &old_rot_mat,
+                old_com,
+                old_lin,
+                old_ang,
+                old_aabb,
+                cand.pos,
+                seed1,
+            );
+        }
+        return false;
     }
 
     let Some(FracturePartition {
@@ -619,7 +629,7 @@ fn fracture_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: FractureCa
         return false;
     };
 
-    if brittle && bw.bodies().len() >= 12 {
+    if brittle && bw.bodies().len() >= 32 {
         let mut kept = Vec::with_capacity(large.len());
         for piece in large {
             if piece.len() < BRITTLE_SPALL_MIN_VOXELS {

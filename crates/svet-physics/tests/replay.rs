@@ -1180,6 +1180,6 @@ fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
     h.write(&bytes);
     let pin = h.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139,
-    // updated for Plan 0205 Mode 4 review fix: symmetric dynamic-body Hertzian yield area).
-    assert_eq!(pin, 0xbf0e_c85a_4b48_a382);
+    // updated for Plan 0205 Phase 5 masonry boulder preservation and fracture cooldown tuning).
+    assert_eq!(pin, 0x10f5_a496_5fb5_5b35);
 }
