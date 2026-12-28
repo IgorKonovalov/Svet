@@ -73,8 +73,9 @@ fn world_frames(stderr: &str) -> usize {
 
 /// A 12 m room headless with `--loading-screen on` and a 0.05 ms slice, so the pre-roll steps
 /// once a loading frame, against the same run with the screen off (the pre-roll run in one
-/// call): the same steps, the same chunks baked and the same samples, at least 3 loading
-/// frames on in the pre-roll's stages, none off, and exactly 3 world frames in both.
+/// call): the same steps, the same chunks baked and the same samples, one loading frame per
+/// pre-roll step (at least 2) on in the pre-roll's stages, none off, and exactly 3 world
+/// frames in both.
 #[test]
 fn a_sliced_pre_roll_bakes_what_an_unsliced_one_bakes() {
     if !support::has_software_adapter() {
@@ -103,7 +104,11 @@ fn a_sliced_pre_roll_bakes_what_an_unsliced_one_bakes() {
         .filter(|(stage, _)| stage.starts_with("lighting"))
         .count();
     println!("{lighting} loading frames stepped the pre-roll");
-    assert!(lighting >= 3, "at least 3 loading frames in the pre-roll");
+    assert!(
+        lighting >= 2 && lighting as u64 == off.0,
+        "expected at least 2 lighting loading frames and 1 per pre-roll step: lighting={lighting}, steps={}",
+        off.0
+    );
     assert!(
         loading_frames(&off_err).is_empty(),
         "the screen off draws no loading frame"

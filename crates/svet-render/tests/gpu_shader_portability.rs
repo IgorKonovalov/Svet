@@ -1,11 +1,11 @@
 //! Shader constructs that validate under naga and run on Vulkan but fail to compile on one of
 //! the backends we ship, caught headless on any host.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use naga::{
-    AddressSpace, Block, Expression, ImageClass, ShaderStage, Statement, StorageAccess, TypeInner,
-    back::msl,
+    AddressSpace, Block, Expression, Handle, ImageClass, ShaderStage, Statement, StorageAccess,
+    TypeInner, back::msl,
 };
 
 /// Every shader the renderer compiles: the composed compute sources from the renderer's own
@@ -390,4 +390,189 @@ fn every_shader_translates_to_msl_within_metal_limits() {
         translated >= 20,
         "expected every composed and standalone shader entry point, got {translated}"
     );
+}
+
+/// Metal compiler inlining budget (ADR-0130): Apple's Metal backend inlines the full static
+/// call graph of an entry point and emits `force_loop_bounding` guards on every loop and
+/// `Restrict` bounds clamps on every `textureLoad`/`textureSample`. Keeping call-graph-expanded
+/// loops, image ops and their combined total well below the 212-loop / 228-load (440 combined)
+/// cliff that timed out `macos-latest` on `composite` prevents any shader from silently
+/// regressing Metal pipeline creation time.
+const METAL_MAX_INLINED_LOOPS: usize = 200;
+const METAL_MAX_INLINED_IMAGE_OPS: usize = 176;
+const METAL_MAX_INLINED_COMBINED: usize = 320;
+
+struct CallGraphFunc {
+    loops: usize,
+    image_ops: usize,
+    calls: Vec<Handle<naga::Function>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ExpandedOps {
+    loops: usize,
+    image_ops: usize,
+}
+
+fn scan_call_graph_block(block: &Block, stats: &mut CallGraphFunc) {
+    for stmt in block.iter() {
+        match stmt {
+            Statement::Block(b) => scan_call_graph_block(b, stats),
+            Statement::If { accept, reject, .. } => {
+                scan_call_graph_block(accept, stats);
+                scan_call_graph_block(reject, stats);
+            }
+            Statement::Switch { cases, .. } => {
+                for c in cases {
+                    scan_call_graph_block(&c.body, stats);
+                }
+            }
+            Statement::Loop {
+                body, continuing, ..
+            } => {
+                stats.loops += 1;
+                scan_call_graph_block(body, stats);
+                scan_call_graph_block(continuing, stats);
+            }
+            Statement::Call { function, .. } => {
+                stats.calls.push(*function);
+            }
+            _ => {}
+        }
+    }
+}
+
+fn call_graph_func(func: &naga::Function) -> CallGraphFunc {
+    let mut stats = CallGraphFunc {
+        loops: 0,
+        image_ops: func
+            .expressions
+            .iter()
+            .filter(|(_, e)| {
+                matches!(
+                    e,
+                    Expression::ImageLoad { .. } | Expression::ImageSample { .. }
+                )
+            })
+            .count(),
+        calls: Vec::new(),
+    };
+    scan_call_graph_block(&func.body, &mut stats);
+    stats
+}
+
+fn expand_call_graph(
+    f: Handle<naga::Function>,
+    all: &BTreeMap<Handle<naga::Function>, CallGraphFunc>,
+    memo: &mut BTreeMap<Handle<naga::Function>, ExpandedOps>,
+) -> ExpandedOps {
+    if let Some(&cached) = memo.get(&f) {
+        return cached;
+    }
+    let st = &all[&f];
+    let mut total = ExpandedOps {
+        loops: st.loops,
+        image_ops: st.image_ops,
+    };
+    for &callee in &st.calls {
+        let sub = expand_call_graph(callee, all, memo);
+        total.loops += sub.loops;
+        total.image_ops += sub.image_ops;
+    }
+    memo.insert(f, total);
+    total
+}
+
+/// Every entry point's fully inlined call graph stays within the Metal loop and texture-op
+/// budgets after pipeline-override resolution.
+#[test]
+fn every_shader_stays_within_call_graph_inlining_budget() {
+    let mut seen = BTreeSet::new();
+    let mut checked = 0usize;
+    let mut max_loops = (0usize, String::new());
+    let mut max_image_ops = (0usize, String::new());
+    let mut offenders = Vec::new();
+    let constants = naga::back::PipelineConstants::default();
+
+    for (name, source) in shaders() {
+        let module =
+            naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let info = naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::default(),
+        )
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+
+        for ep in &module.entry_points {
+            if !seen.insert((source.clone(), ep.stage, ep.name.clone())) {
+                continue;
+            }
+            let (resolved, _) = naga::back::pipeline_constants::process_overrides(
+                &module,
+                &info,
+                Some((ep.stage, &ep.name)),
+                &constants,
+            )
+            .unwrap_or_else(|e| panic!("{name} ({}): overrides: {e}", ep.name));
+            let ep_resolved = resolved
+                .entry_points
+                .iter()
+                .find(|e| e.stage == ep.stage && e.name == ep.name)
+                .unwrap_or_else(|| panic!("{name} ({}): missing entry point", ep.name));
+
+            let all: BTreeMap<_, _> = resolved
+                .functions
+                .iter()
+                .map(|(h, f)| (h, call_graph_func(f)))
+                .collect();
+            let ep_stats = call_graph_func(&ep_resolved.function);
+            let mut memo = BTreeMap::new();
+            let mut total = ExpandedOps {
+                loops: ep_stats.loops,
+                image_ops: ep_stats.image_ops,
+            };
+            for &callee in &ep_stats.calls {
+                let sub = expand_call_graph(callee, &all, &mut memo);
+                total.loops += sub.loops;
+                total.image_ops += sub.image_ops;
+            }
+
+            let tag = format!("{name}::{}", ep.name);
+            let combined = total.loops + total.image_ops;
+            if total.loops > max_loops.0 {
+                max_loops = (total.loops, tag.clone());
+            }
+            if total.image_ops > max_image_ops.0 {
+                max_image_ops = (total.image_ops, tag.clone());
+            }
+            if ep.name == "composite" {
+                println!(
+                    "  {tag}: loops={}, image_ops={}, combined={combined}",
+                    total.loops, total.image_ops
+                );
+            }
+            if total.loops > METAL_MAX_INLINED_LOOPS
+                || total.image_ops > METAL_MAX_INLINED_IMAGE_OPS
+                || combined > METAL_MAX_INLINED_COMBINED
+            {
+                offenders.push(format!(
+                    "{tag}: loops={} (cap {METAL_MAX_INLINED_LOOPS}), image_ops={} (cap {METAL_MAX_INLINED_IMAGE_OPS}), combined={combined} (cap {METAL_MAX_INLINED_COMBINED})",
+                    total.loops, total.image_ops
+                ));
+            }
+            checked += 1;
+        }
+    }
+
+    println!(
+        "inlined call-graph budget checked {checked} entry points; peaks: loops={} ({}), image_ops={} ({})",
+        max_loops.0, max_loops.1, max_image_ops.0, max_image_ops.1
+    );
+    assert!(
+        offenders.is_empty(),
+        "shaders exceeding Metal call-graph inlining budget:\n{}",
+        offenders.join("\n")
+    );
+    assert!(checked >= 20, "expected >= 20 entry points, got {checked}");
 }

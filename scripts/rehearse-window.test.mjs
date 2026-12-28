@@ -9,6 +9,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 import {
+  RUNNER_PATTERN,
   applyPairs,
   carvedLine,
   commandOf,
@@ -45,6 +46,15 @@ function image(w, h, fill) {
   }
   return { width: w, height: h, data };
 }
+
+test("RUNNER_PATTERN matches live session runners and ignores compound shell commands", () => {
+  const re = new RegExp(RUNNER_PATTERN);
+  assert.equal(re.test("bash live/session1.sh"), true);
+  assert.equal(re.test("bash -x live/session12b.sh"), true);
+  assert.equal(re.test('bash -c "chmod +x live/session1.sh && ls"'), false);
+  assert.equal(re.test("bash -c 'echo ok; bash live/session1.sh'"), false);
+  assert.equal(re.test("bash -c 'cat live/session1.sh | head'"), false);
+});
 
 test("tokenize splits on whitespace and groups quoted words", () => {
   assert.deepEqual(tokenize(`a --x "b c" 'd "e"' f`), ["a", "--x", "b c", 'd "e"', "f"]);

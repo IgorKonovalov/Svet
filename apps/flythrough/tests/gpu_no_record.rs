@@ -701,3 +701,210 @@ fn a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap() {
         px.len()
     );
 }
+
+const CANYON_FLOOR_Z: i32 = -560;
+const CANYON_WALL_X: i32 = 176;
+const CANYON_WALL_TOP: i32 = -514;
+const CANYON_HELD: [i32; 3] = [3, 3, -9];
+
+fn canyon_held_out(c: ChunkCoord) -> bool {
+    c.0 != CANYON_HELD
+}
+
+/// Builds a negative-`z` open canyon rig with `clip_window > 0`, a west wall shadowing the floor
+/// of [`CANYON_HELD`], and the live queue started before `GpuWorld::set_far`.
+fn negative_z_canyon_rig() -> Option<Q> {
+    let ext = ChunkExtent::new([0, 0, -10], [7, 7, 3]);
+    let world = World::generate(
+        ext,
+        &FnSource(|p: [i32; 3]| {
+            if p[2] < CANYON_FLOOR_Z || (p[0] < CANYON_WALL_X && p[2] < CANYON_WALL_TOP) {
+                ROCK
+            } else {
+                AIR
+            }
+        }),
+        &support::cave_table(),
+    );
+    let (writer, _residency) = world.into_writer();
+    let (device, queue) = support::software_device(64 << 20)?;
+    let eye = [224.0f32, 224.0, (CANYON_FLOOR_Z + 40) as f32];
+    let world_arc = std::sync::Arc::clone(writer.world());
+    let cfg = svet_render::GpuWorldConfig {
+        budget_bytes: 64 << 20,
+        light_radius: 1,
+        clip_window: 2,
+        clip_records: 128,
+        clip_quads: 1 << 16,
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(ext))
+    };
+    let mut gpu = svet_render::GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v.floor() as i32)));
+    support::sync_now(&mut gpu, &world_arc).expect("mirror fits");
+    let setup = Setup {
+        light_radius: 1,
+        ..Setup::at(eye)
+    };
+    let mut frame = new_frame(&device, &queue, setup.pool_bytes);
+    frame.set_lighting(svet_render::settings::Lighting {
+        lamp: false,
+        lamp_bounce: false,
+        exposure: svet_render::exposure::Exposure::Manual(0.01),
+        bake_pool_bytes: setup.pool_bytes,
+        ..svet_render::settings::Lighting::default()
+    });
+    frame
+        .light_mut()
+        .start_bake_queue(&gpu, setup.counts.clone(), setup.slice);
+    frame.light_mut().set_count_store(true);
+    frame.set_sky(Some(Sky {
+        altitude_zero_z: CANYON_FLOOR_Z as f32,
+        ..Sky::new(Body::sun([-0.866, 0.0, 0.5]), Body::moon([0.0, 0.0, -1.0]))
+    }));
+    let mut cam = camera_at(eye);
+    cam.pitch = -1.3;
+    Some(Q {
+        device,
+        queue,
+        gpu,
+        world: world_arc,
+        writer,
+        frame,
+        cfg,
+        camera: cam,
+        counts: setup.counts,
+        samples: None,
+        last_step_ms: 0.0,
+        resident: Some(canyon_held_out),
+        full_radius: Some(8),
+        lod_radius: Some(8),
+        focal_px: None,
+    })
+}
+
+/// Regression test for negative-`z` open canyon floors baked or rendered after `GpuWorld::set_far`
+/// replaces `level_columns`:
+/// 1. `Frame::bake_queue_step` must bind the live `level_columns` texture through `BindCache`
+///    instead of holding a stale pre-`set_far` `1 x 1 x 3` sentinel whose zero texel acted as a
+///    `z = 0` ceiling over negative-`z` worlds (`z <= -512` baked to 0.0 sky / `#000000`).
+/// 2. Newly created `level_columns` textures must initialize to `COLUMN_NONE` (`i32::MIN`) rather
+///    than `0` so unflushed tiles never shadow negative-`z` worlds before their first flush.
+#[test]
+fn a_negative_z_open_canyon_keeps_sky_after_far_field_enables() {
+    let Some(mut q) = negative_z_canyon_rig() else {
+        return;
+    };
+
+    // Phase 1: pre-roll a chunk before `set_far` so `BakeQueue`'s world bind group is warm.
+    let pre_roll_chunk = [5, 3, -9];
+    for _ in 0..MAX_STEPS {
+        q.step();
+        if q.target(pre_roll_chunk).is_some() {
+            break;
+        }
+    }
+    assert!(
+        q.target(pre_roll_chunk).is_some(),
+        "pre-roll neighbor chunk did not bake: {:?}",
+        q.q().stats()
+    );
+    assert!(
+        q.target(CANYON_HELD).is_none(),
+        "held canyon chunk must remain unbaked during pre-roll"
+    );
+
+    // Phase 2: enable far field after pre-roll (replaces `level_columns`) and verify the unbaked
+    // sun-shadowed open floor inside `switch_t[0]` receives sky light even before tiles flush.
+    let switch_t = [200.0, 400.0, 800.0, 1600.0];
+    q.gpu.set_far(1, switch_t);
+    q.frame.set_far_field(true, switch_t);
+    q.frame.reset_history();
+    let before = render_read(&mut q);
+    let canyon_px: Vec<usize> = before
+        .iter()
+        .enumerate()
+        .filter(|(_, (h, _, _))| {
+            h[3] < 1e30
+                && (h[2] - CANYON_FLOOR_Z as f32).abs() < 1e-3
+                && (196.0..252.0).contains(&h[0])
+                && (196.0..252.0).contains(&h[1])
+        })
+        .map(|(i, _)| i)
+        .collect();
+    assert!(
+        canyon_px.len() >= 20,
+        "rig fault: only {} canyon floor pixels in held chunk",
+        canyon_px.len()
+    );
+    let before_min = canyon_px
+        .iter()
+        .map(|&i| before[i].1)
+        .fold(f32::MAX, f32::min);
+    assert!(
+        before_min >= 0.35,
+        "unbaked negative-z canyon floor inside switch_t[0] collapsed to vis {before_min:.4}"
+    );
+
+    // Phase 3: release the held chunk and bake it after `set_far` replaced `level_columns`.
+    q.resident = Some(every);
+    let chunk = q
+        .world
+        .store()
+        .remove(ChunkCoord(CANYON_HELD))
+        .expect("held canyon chunk");
+    let chunk = chunk.read().expect("chunk lock").clone();
+    q.world.store().insert(ChunkCoord(CANYON_HELD), chunk);
+
+    let mut after = Vec::new();
+    let mut landed = false;
+    for _ in 0..MAX_STEPS {
+        q.step();
+        if q.target(CANYON_HELD).is_some() {
+            q.frame.reset_history();
+            let read = render_read(&mut q);
+            if canyon_px.iter().all(|&i| read[i].2 == debug::SOURCE_RECORD) {
+                after = read;
+                landed = true;
+                break;
+            }
+        }
+    }
+    assert!(
+        landed,
+        "held canyon chunk did not land after set_far: {:?}",
+        q.q().stats()
+    );
+
+    let pair = debug::read_rgba16f(&q.device, &q.queue, debug::visibility_pair(&q.frame));
+    let rgba = debug::read_rgba8(&q.device, &q.queue, q.frame.target());
+    let mut min_vis = f32::MAX;
+    let mut max_sun = 0.0f32;
+    let mut min_rgb = u8::MAX;
+    for &i in &canyon_px {
+        assert_eq!(
+            after[i].2,
+            debug::SOURCE_RECORD,
+            "canyon floor pixel {i} must read its post-set_far baked record"
+        );
+        min_vis = min_vis.min(after[i].1);
+        max_sun = max_sun.max(pair[i][1]);
+        let peak = rgba[4 * i].max(rgba[4 * i + 1]).max(rgba[4 * i + 2]);
+        min_rgb = min_rgb.min(peak);
+    }
+    println!(
+        "negative-z canyon ({} shadowed floor px): unbaked min vis {before_min:.4}, post-set_far baked min vis {min_vis:.4}, max sun vis {max_sun:.4}, min shaded rgb peak {min_rgb}",
+        canyon_px.len()
+    );
+    assert!(
+        max_sun < 0.01,
+        "rig fault: shadowed canyon floor received direct sun ({max_sun:.4})"
+    );
+    assert!(
+        min_vis >= 0.35,
+        "post-set_far baked negative-z canyon floor collapsed to vis {min_vis:.4}"
+    );
+    assert!(
+        min_rgb >= 8,
+        "post-set_far baked negative-z canyon floor rendered pitch black (rgb peak {min_rgb})"
+    );
+}

@@ -4,8 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+documentation = "https://docs.rs/svet-entity"
 description = "Headless, deterministic voxel-model entities: rigid parts, fixed-point poses and a ray query"
+keywords = ["voxel", "entity", "animation", "game-engine", "deterministic"]
+categories = ["game-engines", "simulation"]
+exclude = ["tests/**", "guests/**", "assets/*.py", "live/**"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
