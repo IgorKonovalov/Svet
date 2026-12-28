@@ -100,13 +100,15 @@ function checkSiteSources(root, findings) {
   for (const abs of astroFiles) {
     const rel = relative(root, abs).split("\\").join("/");
     const text = readFileSync(abs, "utf8");
-    const lines = text.split("\n").length - 1;
+    const lines = text.length === 0 ? 0 : text.replace(/\r?\n$/, "").split(/\r?\n/).length;
     if (lines > MAX_ASTRO_LINES) {
       findings.push(`${rel}: ${lines} lines exceeds cap of ${MAX_ASTRO_LINES}`);
     }
   }
 
   const textFiles = walkFiles(srcDir, (name) => /\.(astro|ts|js|mjs|css)$/.test(name));
+  const syncSitePath = join(root, "scripts", "sync-site.mjs");
+  if (existsSync(syncSitePath)) textFiles.push(syncSitePath);
   for (const abs of textFiles) {
     const rel = relative(root, abs).split("\\").join("/");
     if (rel.startsWith("site/src/generated/")) continue;

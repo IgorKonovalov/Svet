@@ -146,6 +146,7 @@ const INTERACTIVE_VALUE_FLAGS = new Set([
   "--source",
   "--shot",
   "--castle-shot",
+  "--eye",
   "--trees",
   "--woods",
   "--spawn",
@@ -271,13 +272,13 @@ export function generateMinimalJpeg(width = OG_WIDTH, height = OG_HEIGHT) {
     0x02, 0x11, 0x01, // Cb
     0x03, 0x11, 0x01, // Cr
   );
-  // Minimal canonical Huffman tables covering DC category 0 (00), DC category 6 (01 -> -63..63)
-  // and AC EOB symbol 0x00 (0).
-  // DC table 0 and 1: two 1-bit codes -> 0 = cat 0 (diff 0), 1 = cat 6 (first Y DC diff = -52)
+  // Minimal canonical Huffman tables covering DC category 0 (0), DC category 6 (10 -> -63..63)
+  // and AC EOB symbol 0x00 (0). Code 11 is left unassigned per JPEG Annex C.
+  // DC table 0 and 1: one 1-bit code (0 = cat 0) and one 2-bit code (10 = cat 6).
   for (const clsId of [0x00, 0x01]) {
     pushBytes(
       0xff, 0xc4, 0x00, 0x15, clsId,
-      2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0x00, 0x06,
     );
   }
@@ -315,9 +316,9 @@ export function generateMinimalJpeg(width = OG_WIDTH, height = OG_HEIGHT) {
   };
 
   const mcus = Math.ceil(width / 8) * Math.ceil(height / 8);
-  // First MCU: Y DC diff = -56 (cat 6: code 1, bits = (-56 + 63) = 7 = 000111b) -> deep slate
+  // First MCU: Y DC diff = -56 (cat 6: code 10b, bits = (-56 + 63) = 7 = 000111b) -> deep slate
   // Cb DC diff = 0 (code 0), Cr DC diff = 0 (code 0); all AC = EOB (code 0).
-  writeBits(1, 1);
+  writeBits(2, 2);
   writeBits(7, 6);
   writeBits(0, 1); // Y AC EOB
   writeBits(0, 1); // Cb DC 0
@@ -464,14 +465,89 @@ function rustBraceDelta(line, state) {
   return delta;
 }
 
+/** Strip a trailing `// ...` line comment outside string literals. */
+function stripLineComment(line) {
+  let inString = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (inString) {
+      if (c === "\\") i++;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') {
+      inString = true;
+      continue;
+    }
+    if (c === "/" && line[i + 1] === "/") {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+/** Check whether a Rust item header has reached its top-level terminator (`;` or `{`). */
+function hasTopLevelTerminator(text, isUse) {
+  let inString = false;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === "\\") i++;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') {
+      inString = true;
+      continue;
+    }
+    if (c === "(") parenDepth++;
+    else if (c === ")" && parenDepth > 0) parenDepth--;
+    else if (c === "[") bracketDepth++;
+    else if (c === "]" && bracketDepth > 0) bracketDepth--;
+    else if (c === "{") {
+      if (!isUse && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) return true;
+      braceDepth++;
+    } else if (c === "}" && braceDepth > 0) {
+      braceDepth--;
+    } else if (c === ";" && parenDepth === 0 && bracketDepth === 0 && braceDepth === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Return true if a joined `#[...]` attribute string marks an internal or test-only item/module. */
+function isHiddenAttr(attrJoined) {
+  return (
+    attrJoined.includes("cfg(test)") ||
+    attrJoined.includes("cfg(doctest)") ||
+    attrJoined.includes("doc(hidden)") ||
+    /feature\s*=\s*"(?:test-support|bench-internals)"/.test(attrJoined)
+  );
+}
+
 /** Collapse a Rust item header into a clean single-line signature. */
-function cleanSignature(raw) {
-  const compact = raw.replace(/\s+/g, " ").trim();
+function cleanSignature(raw, { isUse = false } = {}) {
+  const compact = raw
+    .replace(/\s+/g, " ")
+    .replace(/\(\s+/g, "(")
+    .replace(/,\s*\)/g, ")")
+    .replace(/\{\s+/g, "{")
+    .replace(/,\s*\}/g, "}")
+    .replace(/\s+\}/g, "}")
+    .trim();
+  if (isUse) {
+    const withoutSemi = compact.replace(/\s*;$/, "");
+    return withoutSemi.length > 600 ? `${withoutSemi.slice(0, 597).trimEnd()}...` : withoutSemi;
+  }
   // Trim trailing opening brace or `where ...` clause for concise index rows.
   const withoutBrace = compact.replace(/\s*\{\s*$/, "").replace(/\s*;$/, "");
   const whereIdx = withoutBrace.indexOf(" where ");
   const clipped = whereIdx > 0 ? withoutBrace.slice(0, whereIdx).trim() : withoutBrace;
-  return clipped.length > 140 ? `${clipped.slice(0, 137).trimEnd()}...` : clipped;
+  return clipped.length > 320 ? `${clipped.slice(0, 317).trimEnd()}...` : clipped;
 }
 
 /** Extract crate-level `//!` first paragraph from src/lib.rs. */
@@ -499,6 +575,50 @@ function extractCrateDoc(libText) {
 
 const PUB_ITEM_RE =
   /^pub\s+(?!\()(?:(?:async|unsafe|const)\s+)*(fn|struct|enum|trait|type|const|static|mod|use)\b/;
+const MOD_DECL_RE = /^(pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;/;
+
+/** Parse top-level external `mod <name>;` declarations and their visibility/hidden attributes. */
+function parseModuleDecls(text) {
+  const decls = new Map();
+  const lines = text.split(/\r?\n/);
+  const state = { blockComment: 0, inString: false };
+  let depth = 0;
+  let attrs = [];
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (depth === 0 && state.blockComment === 0 && !state.inString) {
+      if (trimmed === "") {
+        attrs = [];
+        continue;
+      }
+      if (trimmed.startsWith("//")) continue;
+      if (trimmed.startsWith("#[")) {
+        attrs.push(trimmed);
+        depth += rustBraceDelta(line, state);
+        continue;
+      }
+      const m = MOD_DECL_RE.exec(trimmed);
+      if (m) {
+        const vis = (m[1] ?? "").trim();
+        const name = m[2];
+        const attrJoined = attrs.join(" ");
+        decls.set(name, {
+          isPub: vis === "pub",
+          hidden: isHiddenAttr(attrJoined),
+        });
+      }
+      attrs = [];
+    }
+    depth += rustBraceDelta(line, state);
+    if (depth < 0) depth = 0;
+  }
+  return decls;
+}
+
+function fileRelToModKey(rel) {
+  if (rel === "lib.rs") return "";
+  return rel.replace(/\/mod\.rs$/, "").replace(/\.rs$/, "").replace(/\//g, "::");
+}
 
 // Extract deterministic public API items across crates/<crate>/src/ Rust files.
 export function extractCrateApi(crateDir) {
@@ -513,11 +633,47 @@ export function extractCrateApi(crateDir) {
     return a.rel.localeCompare(b.rel);
   });
 
+  // First pass: map external `mod <name>;` declarations in every file to resolve visibility & hides.
+  const fileTexts = new Map();
+  const declsByParent = new Map();
+  for (const file of files) {
+    const text = readFileSync(file.abs, "utf8");
+    fileTexts.set(file.rel, text);
+    const key = fileRelToModKey(file.rel);
+    declsByParent.set(key, parseModuleDecls(text));
+  }
+
+  const resolveModuleMeta = (modKey) => {
+    if (modKey === "") {
+      return { hidden: false, isPublicPath: true, publicParent: "" };
+    }
+    const segs = modKey.split("::");
+    let isPublicPath = true;
+    let publicParent = "";
+    for (let idx = 0; idx < segs.length; idx++) {
+      const parentKey = segs.slice(0, idx).join("::");
+      const decl = declsByParent.get(parentKey)?.get(segs[idx]);
+      if (decl?.hidden) {
+        return { hidden: true, isPublicPath: false, publicParent: "" };
+      }
+      if (isPublicPath && decl?.isPub) {
+        publicParent = segs.slice(0, idx + 1).join("::");
+      } else {
+        isPublicPath = false;
+      }
+    }
+    return { hidden: false, isPublicPath, publicParent };
+  };
+
   const modules = [];
   let totalItems = 0;
 
   for (const file of files) {
-    const text = readFileSync(file.abs, "utf8");
+    const modKey = fileRelToModKey(file.rel);
+    const modMeta = resolveModuleMeta(modKey);
+    if (modMeta.hidden) continue;
+
+    const text = fileTexts.get(file.rel);
     const lines = text.split(/\r?\n/);
     const state = { blockComment: 0, inString: false };
     let depth = 0;
@@ -555,10 +711,7 @@ export function extractCrateApi(crateDir) {
         }
 
         const attrJoined = attrs.join(" ");
-        const hidden =
-          attrJoined.includes("cfg(test)") ||
-          attrJoined.includes("cfg(doctest)") ||
-          attrJoined.includes("doc(hidden)");
+        const hidden = isHiddenAttr(attrJoined);
 
         const featureMatches = [...attrJoined.matchAll(/feature\s*=\s*"([^"]+)"/g)].map(
           (m) => m[1],
@@ -570,26 +723,29 @@ export function extractCrateApi(crateDir) {
         const isExportedMacro = !hidden && pendingMacroExport && trimmed.startsWith("macro_rules!");
 
         if (isPubItem || isExportedMacro) {
-          let header = trimmed;
+          const isUse = /^pub\s+use\b/.test(trimmed);
+          let header = stripLineComment(trimmed).trim();
           let j = i;
-          // Gather multi-line signatures (`pub fn`, `pub use`, `pub type`, `pub const`) up to `{` or `;`.
+          // Gather multi-line signatures (`pub use` until `;`; other items until top-level `{` or `;`).
           if (
-            !header.includes("{") &&
-            !header.includes(";") &&
+            !hasTopLevelTerminator(header, isUse) &&
             /^pub\s+(?:(?:async|unsafe|const)\s+)*(?:fn|use|type|const|static|struct|enum|trait)\b/.test(
               header,
             )
           ) {
-            while (j + 1 < lines.length && j - i < 8) {
-              const nextLine = lines[j + 1].trim();
-              if (!nextLine || nextLine.startsWith("//")) break;
-              header += " " + nextLine;
+            const maxLookahead = isUse ? 64 : 32;
+            while (j + 1 < lines.length && j - i < maxLookahead) {
+              const rawNext = lines[j + 1].trim();
+              if (!rawNext) break;
               j++;
-              if (nextLine.includes("{") || nextLine.includes(";")) break;
+              if (rawNext.startsWith("//")) continue;
+              const cleanedNext = stripLineComment(rawNext).trim();
+              if (!cleanedNext) continue;
+              header += " " + cleanedNext;
+              if (hasTopLevelTerminator(header, isUse)) break;
             }
           }
-          // Skip `pub use` lines that span deeply nested brace lists already captured cleanly.
-          const sig = cleanSignature(header);
+          const sig = cleanSignature(header, { isUse });
           const doc = docLines.join(" ").replace(/\s+/g, " ").trim();
           items.push({ sig, doc, featureTag });
           totalItems++;
@@ -614,11 +770,13 @@ export function extractCrateApi(crateDir) {
     }
 
     if (items.length > 0) {
-      const modName =
-        file.rel === "lib.rs"
-          ? "lib"
-          : file.rel.replace(/\/mod\.rs$/, "").replace(/\.rs$/, "").replace(/\//g, "::");
-      modules.push({ modName, items });
+      const modName = file.rel === "lib.rs" ? "lib" : modKey;
+      modules.push({
+        modName,
+        isPublicPath: modMeta.isPublicPath,
+        publicParent: modMeta.publicParent,
+        items,
+      });
     }
   }
 
@@ -798,7 +956,7 @@ function buildLlmsTxt(meta) {
     "",
     "- 5 cm and 10 cm voxels streamed around a 5-level far-field clipmap (4.1 km at 10 cm, 2.05 km at 5 cm) plus a 4-20 km toroidal `FarSkirt` (`1:1` NASADEM Khumbu Himalayas and `5 cm` Notre-Dame de Paris).",
     "- Deterministic fixed-point integer edits, collapse, coarse/walkable grids, sweeps, rigid-body physics (`svet-physics`) and `wasm32-wasip2` logic hosting (`svet-script-wasm`).",
-    "- Dev reference (NVIDIA RTX 3080 Laptop 8 GB, AMD Ryzen 9 5900HS): 1080p `Floor` (FSR 2 2x) settled GPU p50 `2.7-12.7 ms` across cave, Notre-Dame, castle, outdoor, ruins and Nepal; 6 GB discrete GPU baseline target (`<= 16.6 ms` at 1080p); `Portable` low-VRAM preset `<= 1.26 GiB` at 720p.",
+    "- Dev reference (NVIDIA RTX 3080 Laptop 8 GB, AMD Ryzen 9 5900HS): 1080p `Floor` (FSR 2 2x) settled GPU p50 `2.7-13.3 ms` and `Rich` `4.9-16.0 ms` across cave, castle, `5 cm` Notre-Dame, outdoor, ruins, beach and Nepal (`16.4 ms` Floor `mountains lake`); 6 GB discrete GPU baseline target (`<= 16.6 ms` at 1080p); `Portable` low-VRAM preset `<= 1.26 GiB` at 720p.",
     "- Headless CI and agent CLI: `--headless`, `--settled-start`, `--settle-far`, `--inspect 127.0.0.1:8586`, `--profiler-dump DIR`.",
     "",
     `## Published Crates (${meta.crates.length})`,
@@ -844,7 +1002,17 @@ function buildLlmsFullTxt(meta, apiByCrate, consumerGuide) {
     }
     lines.push("");
     for (const mod of api.modules) {
-      lines.push(`#### \`${c.name}::${mod.modName}\``);
+      if (mod.isPublicPath) {
+        lines.push(`#### \`${c.name}::${mod.modName}\``);
+      } else if (mod.publicParent) {
+        lines.push(
+          `#### \`${c.name}::${mod.publicParent}\` (items defined in private \`mod ${mod.modName}\`; import via re-export)`,
+        );
+      } else {
+        lines.push(
+          `#### \`${c.name}\` (items defined in private \`mod ${mod.modName}\`; import from crate root)`,
+        );
+      }
       for (const item of mod.items) {
         const docSuffix = item.doc ? ` — ${item.doc}` : "";
         lines.push(`- ${item.featureTag}\`${item.sig}\`${docSuffix}`);

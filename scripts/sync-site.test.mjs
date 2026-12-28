@@ -10,6 +10,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -49,6 +50,7 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
 
   const data = buildSiteData(REPO_ROOT);
   assert.equal(data.engineMeta.version, expectedVersion);
+  assert.equal(data.engineMeta.version, "0.103.0");
   assert.equal(data.engineMeta.crates.length, PUBLISHED_CRATES.length);
 
   const names = data.engineMeta.crates.map((c) => c.name).sort();
@@ -64,6 +66,35 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
     );
   }
 
+  // Zero dangling `pub use foo::` stubs from truncated multi-line re-exports.
+  assert.equal(
+    /`pub use [^`]*::`/.test(data.llmsFullTxt),
+    false,
+    "llms-full.txt must not contain truncated `pub use ...::` stubs",
+  );
+  // Hidden / test-only modules must never leak into llms-full.txt.
+  assert.equal(
+    data.llmsFullTxt.includes("svet-world::packed"),
+    false,
+    "llms-full.txt must exclude #[doc(hidden)] svet-world::packed",
+  );
+  assert.equal(
+    data.llmsFullTxt.includes("svet-render::test_support"),
+    false,
+    "llms-full.txt must exclude test-support svet-render::test_support",
+  );
+  // Multi-line root re-exports must be preserved in full.
+  for (const sym of ["MaterialTable", "Frame", "CharacterController"]) {
+    assert.ok(
+      data.llmsFullTxt.includes(sym),
+      `llms-full.txt must include re-exported symbol ${sym}`,
+    );
+  }
+  // Interactive CLI commands must preserve --eye viewpoints from shots.json.
+  const notreDame = data.engineMeta.shots.find((s) => s.id === "notre-dame");
+  assert.ok(notreDame, "missing notre-dame shot");
+  assert.match(notreDame.cli, /--eye\s+/);
+
   assert.ok(
     Buffer.byteLength(data.llmsTxt, "utf8") <= LLMS_TXT_MAX_BYTES,
     "llms.txt must stay <= 16 KiB",
@@ -71,7 +102,7 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   assert.ok(data.llmsFullTxt.includes("## Consumer Guide & Verified Recipes"));
 });
 
-test("generateMinimalJpeg emits a valid 1200x630 baseline JPEG under budget", () => {
+test("generateMinimalJpeg emits a valid 1200x630 baseline JPEG under budget", async () => {
   const buf = generateMinimalJpeg(OG_WIDTH, OG_HEIGHT);
   const info = inspectJpeg(buf);
   assert.equal(info.valid, true, info.reason);
@@ -81,6 +112,19 @@ test("generateMinimalJpeg emits a valid 1200x630 baseline JPEG under budget", ()
   assert.equal(buf[0], 0xff);
   assert.equal(buf[1], 0xd8);
   assert.equal(buf[2], 0xff);
+
+  const sitePkg = join(REPO_ROOT, "site", "package.json");
+  if (existsSync(sitePkg) && existsSync(join(REPO_ROOT, "site", "node_modules", "sharp"))) {
+    const req = createRequire(sitePkg);
+    const sharp = req("sharp");
+    const meta = await sharp(buf).metadata();
+    assert.equal(meta.format, "jpeg");
+    assert.equal(meta.width, OG_WIDTH);
+    assert.equal(meta.height, OG_HEIGHT);
+    // Decode pixels to confirm libjpeg-turbo accepts the Huffman tables cleanly.
+    const raw = await sharp(buf).raw().toBuffer();
+    assert.equal(raw.length, OG_WIDTH * OG_HEIGHT * 3);
+  }
 });
 
 test("syncSite is byte-identical across back-to-back runs and --check detects disk drift", async () => {
