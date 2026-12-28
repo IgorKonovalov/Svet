@@ -12,27 +12,27 @@ Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](
 
 ## Context & decision
 
-[Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) delivers the temporal 3D froxel volume and `MediaVolume` slab (`params: [f32; 3]` reserved for thermal curves), while [Plan 0170](done/0170-live-vox-import-and-3d-ghost-placement.md) establishes `svet-editor`'s viewport placement bar and protocol-driven scene editing. Per [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), this second 2-day slice turns `MediaVolume::SHAPE_PLUME` into full blackbody volumetric fire and rising self-shadowed smoke (zero new textures, zero gameplay nouns in `crates/`), adds a deterministic `svet-runtime::media` coupled thermal-light helper, upgrades castle braziers/torches and cave vents, and exposes live media placement and tuning in `svet-editor`.
+[Plan 0180](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) delivers the temporal 3D froxel volume and `MediaVolume` slab (`params: [f32; 3]` reserved for thermal curves), while [Plan 0170](done/0170-live-vox-import-and-3d-ghost-placement.md) and [Plan 0198](done/0198-unified-creative-belt-asset-palette-and-chrome.md) establish `svet-editor`'s 9-slot creative belt, contextual placement strip and protocol-driven scene editing. Per [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), this second 2-day slice turns `MediaVolume::SHAPE_PLUME` into full blackbody volumetric fire and rising self-shadowed smoke (zero new textures, zero gameplay nouns in `crates/`), adds a deterministic `svet-runtime::media` coupled thermal-light helper, upgrades castle braziers/torches and cave vents, and exposes live media placement and tuning in `svet-editor`.
 
 ## Implementation phases
 
 ### Phase 1: Planck blackbody fire emission, rising smoke advection and ceiling deflection
 - **Owner skill:** dev
 - **What:** Implement `SHAPE_PLUME | THERMAL_BLACKBODY` in `froxel.wgsl`: buoyant upward curl-turbulence temperature field (`peak_temp_k` white-yellow core -> orange flame tongues -> `< 900 K` dark soot smoke), rational Planck RGB curve, 3-tap analytic self-extinction toward sun and flame core (`Rich`/`Floor`), and `solid_at` ceiling deflection so smoke spreads under arches instead of piercing roofs.
-- **Files touched:** `crates/svet-render/src/media.rs`, `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/tests/gpu_media.rs`
+- **Files touched:** `crates/svet-render/src/media.rs`, `crates/svet-render/src/frame/media.rs`, `crates/svet-render/src/shaders/froxel.wgsl` (kept `< 1,200` lines), `crates/svet-render/tests/gpu_media.rs`
 - **Done when:** CPU unit tests in `crates/svet-render/src/media.rs` (`< 1 s`) verify `MediaVolume::thermal_plume` parameter clamping (`peak_temp_k`, `smoke_ratio`, `buoyancy_m_s`) and exact `bytemuck` packing; in `gpu_media` (`< 9 s` on lavapipe; RTX per-phase), a `3000 K` plume renders an incandescent base (`R > G > B` and luminance `> 4x` upper column), darkens a white back wall behind its upper smoke column (`T < 0.75`), and under a `2 m`-high stone ceiling produces `0` smoke emission or extinction (`delta < 1/255`) in the closed room above the ceiling.
 
 ### Phase 2: `svet-runtime` coupled thermal light driver and castle/cave showcase integration
 - **Owner skill:** dev
 - **What:** Add `svet_runtime::media::ThermalEmitter` (game-agnostic coupled `MediaVolume` + synchronized flickering `svet_render::Light` slot driven by explicit time `t_s` and seed) and wire it into `apps/castle` braziers/torches and `apps/flythrough` cave/outdoor thermal demo presets.
-- **Files touched:** `crates/svet-runtime/src/media.rs`, `crates/svet-runtime/src/lib.rs`, `crates/svet-runtime/tests/media.rs`, `apps/castle/src/dressing.rs`, `apps/castle/src/lib.rs`, `apps/flythrough/src/lights.rs`, `apps/flythrough/src/run/frame_prepare.rs`
+- **Files touched:** `crates/svet-runtime/src/media.rs`, `crates/svet-runtime/src/lib.rs`, `crates/svet-runtime/tests/media.rs`, `apps/castle/src/dressing.rs`, `apps/castle/src/lib.rs`, `apps/flythrough/src/lights.rs`, `apps/flythrough/src/run/{frame_prepare,tables}.rs`, `apps/flythrough/tests/gpu_castle_golden.rs`
 - **Done when:** In `crates/svet-runtime/tests/media.rs` (`< 1 s`), `ThermalEmitter::sample(t_s)` is deterministic for identical `(seed, t_s)`, modulates light intensity smoothly within bounded `[0.75, 1.25]` (zero `NaN` or negative radiance), respects `MAX_LIGHTS` prioritization by distance to the camera, and keeps static fog/smoke emitters strictly constant at rest (`ADR-0076`); in `apps/flythrough/tests/gpu_castle_golden.rs` (`< 9 s` on lavapipe), dusk castle courtyard braziers show bright warm fire cores, rising smoke plumes and warm stone bounce on adjacent masonry.
 
 ### Phase 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls
 - **Owner skill:** dev
-- **What:** Add the `media\tadd|move|set|remove|list` inspect verb in `apps/flythrough` (with 3D wireframe bounds preview matching `Plan 0170`'s placement bar) and wire `Fog Box`, `Smoke Plume` and `Fire Plume` placement, Hierarchy selection and Inspector sliders (`density`, `albedo`, `peak_temp_k`, `buoyancy`, `radius`, `height`, `coupled_light`) in `apps/editor`.
-- **Files touched:** `apps/flythrough/src/inspect/verbs.rs`, `apps/flythrough/src/inspect/tree.rs`, `apps/flythrough/src/inspect/tests.rs`, `apps/flythrough/src/run/placement.rs`, `apps/editor/src/ui/bottom.rs`, `apps/editor/src/ui/settings.rs`, `apps/editor/src/app/`, `apps/editor/src/app.rs` (kept `< 1,200` lines), `apps/editor/tests/cpu/panel.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/flythrough.md`
-- **Done when:** In `apps/flythrough/src/inspect/tests.rs` (`< 2 s`), `media\tadd\tfire\t...`, `media\tset\t...`, `media\tlist` and `media\tremove\t...` mutate the live `Run`'s media list without reloading the world and refuse volumes past `MAX_MEDIA_VOLUMES`; in `apps/editor/tests/cpu/panel.rs` (`< 2 s`), selecting `Fire Plume` in the placement bar and dragging Inspector temperature/density sliders emits exact `media\t...` protocol commands; in `gpu_editor` (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase), clicking in the viewport spawns a live glowing fire plume visible in `scene_texture`.
+- **What:** Add the `media\tadd|move|set|remove|list` inspect verb in `svet-runtime::inspect` and `apps/flythrough` (with 3D wireframe bounds preview matching `Plan 0170`/`0198`'s belt and contextual placement strip) and wire `Fog Box`, `Smoke Plume` and `Fire Plume` placement, Hierarchy selection and Inspector sliders (`density`, `albedo`, `peak_temp_k`, `buoyancy`, `radius`, `height`, `coupled_light`) in `apps/editor`.
+- **Files touched:** `crates/svet-runtime/src/inspect/session.rs`, `apps/flythrough/src/inspect/{mod,session,scene,roles,verbs,tree,tests}.rs`, `apps/flythrough/src/entities/belt.rs`, `apps/flythrough/src/run/placement.rs` (split submodule if needed so all `src/` files stay `< 1,200` lines), `apps/editor/src/{app,app_viewport,chrome,line,tree}.rs`, `apps/editor/src/ui/{mod,belt,settings}.rs`, `apps/editor/tests/cpu/placement.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/flythrough.md`
+- **Done when:** In `apps/flythrough/src/inspect/tests.rs` (`< 2 s`), `media\tadd\tfire\t...`, `media\tset\t...`, `media\tlist` and `media\tremove\t...` mutate the live `Run`'s media list without reloading the world and refuse volumes past `MAX_MEDIA_VOLUMES`; in `apps/editor/tests/cpu/placement.rs` (`< 2 s`), selecting `Fire Plume` in the placement strip/belt and dragging Inspector temperature/density sliders emits exact `media\t...` protocol commands (keeping zero host entry literals in `apps/editor/src/` per `ADR-0115`); in `gpu_editor` (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase), clicking in the viewport spawns a live glowing fire plume visible in `scene_texture`.
 
 ### Phase 4: Owner window on volumetric fire, smoke plumes and live editor placement
 - **Owner skill:** human
@@ -40,11 +40,11 @@ Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](
 - **Files touched:** `docs/plans/logs/0181.md`
 - **Done when:** The owner approves the volumetric fire core-to-flame-to-smoke gradient, under-lit smoke self-shadowing, ceiling deflection, flickering torchlight coupling, and live `svet-editor` media placement feel.
 
-### Phase 5: Accept `ADR-0133`, bless goldens and file NFR delta readings
+### Phase 5: Record `ADR-0133` outcome, bless goldens and file NFR delta readings
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 blackbody/plume tuning, accept `ADR-0133`, re-bless `gpu_media` and `gpu_castle_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) active-fire NFR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md`.
-- **Files touched:** `docs/adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md`, `docs/adrs/README.md`, `crates/svet-render/tests/golden/`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/plans/logs/0181.md`
-- **Done when:** `gpu_media` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `8` simultaneous volumetric fire plumes stay within `+0.25 ms` on RTX 3080 `Floor` (`+0.45 ms` `Rich`).
+- **What:** Apply any Phase 4 blackbody/plume tuning, append Plan 0181's dated `## Outcome` to accepted `ADR-0133`, re-bless `gpu_castle_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) active-fire NFR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md`.
+- **Files touched:** `docs/adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md`, `crates/svet-render/tests/gpu_media.rs`, `apps/flythrough/tests/gpu_castle_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/plans/logs/0181.md`
+- **Done when:** `gpu_media` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` exit 0, and `8` simultaneous volumetric fire plumes stay within `+0.25 ms` on RTX 3080 `Floor` (`+0.45 ms` `Rich`).
 
 ## Data shapes
 
@@ -91,6 +91,7 @@ pub struct ThermalEmitter {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-29 | architect | 1, 2, 3, 5 | Pre-lane drift refresh against `main`: wired `run/tables.rs` (`set_media`), `svet-runtime::inspect` (`session.rs`) + `flythrough/src/inspect/{mod,session,scene,roles}.rs`, Plan 0189/0198 editor modules (`app_viewport.rs`, `chrome.rs`, `ui/belt.rs`, `tests/cpu/placement.rs` avoiding `panel.rs`'s 1,988/2,000-line cap), accepted `ADR-0133` outcome append, and `ci-cheap.mjs` exit 0. |
 
 ## Implementation log
 
@@ -100,7 +101,7 @@ pub struct ThermalEmitter {
 | 2: `svet-runtime` coupled thermal light driver and castle/cave showcase integration | dev | not started |
 | 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | not started |
 | 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | not started |
-| 5: Accept `ADR-0133`, bless goldens and file NFR delta readings | dev | not started |
+| 5: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
 
 ### Notes
 

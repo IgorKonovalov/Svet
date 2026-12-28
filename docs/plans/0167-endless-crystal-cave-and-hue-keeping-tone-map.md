@@ -12,7 +12,7 @@ Build an endless streamed multi-hue crystal-cave scene (`--source crystals`, sca
 
 ## Context & decision
 
-Today `--source cave` streams infinitely with only orange ore veins, while the seven-hue crystal clusters sit inside `--source showcase`'s bounded 72 m hall; whenever two bright coloured lights or beacons overlap under auto-exposure's `+4 EV` ceiling, per-channel tone-map clipping shifts hues (e.g. cyan/amber clipping to flat white with harsh fringes, `docs/backlog/next-up.md:38`). Scattering all seven crystal hues through an endless streamed cave creates the ideal visual testbed and `docs/nfr.md` bake/emitter stress reading to judge a hue-keeping display operator (such as AgX-like or Oklab/ICtCp luminance-shoulder desaturation) in one live window.
+Today `--source cave` streams infinitely with only orange ore veins, while the seven-hue crystal clusters sit inside `--source showcase`'s bounded 72 m hall; whenever two bright coloured lights or beacons overlap under auto-exposure's `+4 EV` ceiling, per-channel tone-map clipping shifts hues (e.g. cyan/amber clipping to flat white with harsh fringes, `docs/backlog/next-up.md`). Scattering all seven crystal hues through an endless streamed cave creates the ideal visual testbed and `docs/nfr.md` bake/emitter stress reading to judge a hue-keeping display operator (such as AgX-like or Oklab/ICtCp luminance-shoulder desaturation) in one live window.
 
 - **Rejected:** adding a new CLI flag for the crystal cave (`--source crystals` extends existing `--source` with `+0` flag growth).
 - **Rejected:** changing pre-exposed HDR `LightStore` or `Bloom` buffers (hue preservation belongs strictly in the final display tone-mapping operator in `composite.wgsl` / `fsr2/rcas` tone output).
@@ -21,15 +21,15 @@ Today `--source cave` streams infinitely with only orange ore veins, while the s
 
 ### Phase 1: Streamed 7-hue `--source crystals` scene, flight path and emitter stress reading
 - **Owner skill:** dev
-- **What:** Add `--source crystals` in `apps/flythrough` (streaming wide caverns populated with seeded seven-hue emissive crystal clusters and a deterministic air-checked camera path) and log `BakeQueue` drain, `lights.rs` range churn and frame timings in `docs/plans/logs/0167.md`.
-- **Files touched:** `apps/flythrough/src/{scene.rs,setup.rs}`, `apps/flythrough/src/cave.rs` (or `crystals.rs`), `apps/flythrough/src/path/`, `apps/flythrough/src/cli/{run_mode,parse}.rs`, `apps/flythrough/tests/cpu/{determinism,path}.rs`, `docs/plans/logs/0167.md`
-- **Done when:** `crystals` chunk generation is integer-only and deterministic (`tests/cpu/determinism.rs` and `check-determinism.mjs`, `< 2 s`), its camera path flies 100% in air (`tests/cpu/path.rs`, `< 2 s`), and `docs/plans/logs/0167.md` records RTX 3080 emitter counts, `light place` p99, bake drain rate and GPU pass times (`+0` CLI flags, `setup.rs < 1,200` lines).
+- **What:** Add `--source crystals` (`RunMode::Crystals`) in `apps/flythrough` (streaming wide caverns populated with seeded seven-hue emissive crystal clusters in `crystals.rs` and a deterministic air-checked camera path) and log `BakeQueue` drain, `lights.rs` range churn and frame timings in `docs/plans/logs/0167.md`.
+- **Files touched:** `apps/flythrough/src/crystals.rs`, `apps/flythrough/src/{lib,scene,setup}.rs` (keep `scene.rs` and `setup.rs` `< 1,200` lines; `scene.rs` is at `1,196` lines so crystal helpers live in `crystals.rs`), `apps/flythrough/src/path/`, `apps/flythrough/src/cli/{outdoor,flags,mod,run_mode,parse,settings}.rs`, `apps/flythrough/src/run/{loading,still,switch}.rs`, `apps/flythrough/tests/cpu/{determinism,path}.rs`, `docs/plans/logs/0167.md`
+- **Done when:** `crystals` chunk generation is integer-only and deterministic (`tests/cpu/determinism.rs` and `check-determinism.mjs`, `< 2 s`), its camera path flies 100% in air (`tests/cpu/path.rs`, `< 2 s`), and `docs/plans/logs/0167.md` records RTX 3080 emitter counts, `light place` p99, bake drain rate and GPU pass times (`+0` CLI flags, `scene.rs` and `setup.rs < 1,200` lines).
 
 ### Phase 2: Hue-keeping tone-map shoulder trial arm
 - **Owner skill:** dev
-- **What:** Implement a hue-preserving high-luminance shoulder operator identically in `composite.wgsl::display` and `fsr2/tone.wgsl` alongside the current per-channel tone curve, verifying chroma angle preservation on overlapping `600`-intensity coloured point lights and multi-hue crystal clusters.
-- **Files touched:** `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/shaders/fsr2/tone.wgsl`, `crates/svet-render/tests/gpu_color.rs`, `docs/plans/logs/0167.md`
-- **Done when:** `gpu_color` (`< 5 s` on lavapipe) verifies monotonic luminance mapping, `< 5` degrees hue-angle skew across `0.1x..32x` exposure on primary and secondary RGB mixes, neutral-grey invariance (`R == G == B`), and `<= 1` LSB parity between `UpscalerChoice::Fsr2` (`fsr2/tone.wgsl`) and `Off` (`composite.wgsl::display`); contact sheets comparing current vs hue-keeping tone mapping on `crystals`, `showcase` (`hall`), `cave` (`ore_beacon`) and `ruins` (`09:00`, `17:30`) are logged.
+- **What:** Implement a hue-preserving high-luminance shoulder operator identically across `composite.wgsl::display`, `fsr2/{tone,rcas}.wgsl` and post-upscale display passes (via a shared `tone_map.wgsl` helper) alongside the current per-channel curve, verifying chroma angle preservation on overlapping `600`-intensity coloured point lights and multi-hue crystal clusters.
+- **Files touched:** `crates/svet-render/src/shaders/tone_map.wgsl`, `crates/svet-render/src/shaders/composite.wgsl` (kept `< 1,200` lines; currently `1,188`), `crates/svet-render/src/shaders/fsr2/{tone,rcas}.wgsl`, `crates/svet-render/src/shaders/{lightning,precip,rubble_draw}.wgsl`, `crates/svet-render/src/frame/compose.rs`, `crates/svet-render/src/fsr2/pipelines.rs`, `crates/svet-render/tests/gpu_color.rs`, `docs/plans/logs/0167.md`
+- **Done when:** `gpu_color` (`< 5 s` on lavapipe) verifies monotonic luminance mapping, `< 5` degrees hue-angle skew across `0.1x..32x` exposure on primary and secondary RGB mixes, neutral-grey invariance (`R == G == B`), and `<= 1` LSB parity between `UpscalerChoice::Fsr2` (`fsr2/tone.wgsl` and `fsr2/rcas.wgsl`) and `Off` (`composite.wgsl::display`); contact sheets comparing current vs hue-keeping tone mapping on `crystals`, `showcase` (`hall`), `cave` (`ore_beacon`) and `ruins` (`09:00`, `17:30`) are logged.
 
 ### Phase 3: Owner window on `--source crystals` and hue-keeping tone map
 - **Owner skill:** human
@@ -39,13 +39,13 @@ Today `--source cave` streams infinitely with only orange ore veins, while the s
 
 ### Phase 4: Lock picked tone map, remove losing arm and re-bless goldens
 - **Owner skill:** dev
-- **What:** Make the Phase 3 tone-map pick the sole shipped operator (zero permanent tone-map knob), re-bless affected lavapipe goldens (`gpu_golden`, `gpu_bloom_golden`, `crystals_golden`), and record NFR §2 readings.
-- **Files touched:** `crates/svet-render/src/shaders/`, `crates/svet-render/tests/golden/`, `apps/flythrough/tests/golden/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0167.md`
-- **Done when:** Only one tone-map path remains (`check-budgets.mjs` `+0` knobs); all lavapipe `gate` and `gpu_bloom_golden` tests pass (`ci-cheap.mjs` `22/22`); and RTX 3080 `--source crystals` stress figures are recorded in `docs/nfr.md` §2.
+- **What:** Make the Phase 3 tone-map pick the sole shipped operator (zero permanent tone-map knob), re-bless affected lavapipe goldens (`gpu_golden`, `gpu_bloom_golden`, `gpu_crystals_golden`, plus any shifted scene goldens), and record NFR §2 readings.
+- **Files touched:** `crates/svet-render/src/shaders/`, `apps/flythrough/tests/gpu_crystals_golden.rs`, `apps/flythrough/tests/golden/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/plans/logs/0167.md`
+- **Done when:** Only one tone-map path remains (`check-budgets.mjs` `+0` knobs); all lavapipe `gate` and `gpu_bloom_golden` tests pass (`ci-cheap.mjs` exits 0); and RTX 3080 `--source crystals` stress figures are recorded in `docs/nfr.md` §2.
 
 ## Data shapes
 
-No public `crates/*` structs change; `flythrough`'s `Source` enum gains `Crystals`.
+No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCES`) gains `Crystals`.
 
 ## Budgets
 
@@ -69,6 +69,7 @@ No public `crates/*` structs change; `flythrough`'s `Source` enum gains `Crystal
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-29 | architect | 1, 2, 4 | Pre-lane drift refresh against `main`: updated `RunMode`/`cli::SOURCES` split modules (`cli/outdoor.rs`, `run/{loading,still,switch}.rs`) and `crystals.rs` so `scene.rs` (`1,196` lines) stays `< 1,200`, included `fsr2/rcas.wgsl` + shared `tone_map.wgsl` + post-upscale `{lightning,precip,rubble_draw}.wgsl` so `composite.wgsl` (`1,188` lines) stays `< 1,200`, prefixed `gpu_crystals_golden`, and replaced `ci-cheap.mjs` `22/22` with exit 0. |
 
 ## Implementation log
 
