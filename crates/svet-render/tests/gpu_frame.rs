@@ -1147,7 +1147,7 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
         .1;
     let fast_open =
         "let cam_w = smoothstep(0.5, 0.9, select(params.open_cam_0, params.open_cam_1, vi != 0u));";
-    assert_eq!(builtin.matches(fast_open).count(), 1);
+    assert_eq!(builtin.matches(fast_open).count(), 2);
     let per_pixel_open = r#"let eye = params.views[vi].origin;
     var open = 0.0;
     for (var i = 0u; i < 16u; i++) {
@@ -1156,7 +1156,7 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
         open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
     }
     let cam_w = smoothstep(0.5, 0.9, open / 16.0);"#;
-    let ref_src = builtin.replacen(fast_open, per_pixel_open, 1);
+    let ref_src = builtin.replace(fast_open, per_pixel_open);
     frame
         .reload_shaders(&ModuleOverrides::from([(
             "composite.wgsl".to_string(),

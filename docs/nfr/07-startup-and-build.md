@@ -855,13 +855,14 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43
   (`18.63 MB`), `mountains = 491.6 ms` (`2.08 MB`), `ruins = 279.3 ms` (`0.12 MB`; `shared_layers`
   median `278.95 ms`), `atoll = 222.5 ms` (`1.07 MB`), combined **`21.89 MB <= 40 MB`**.
 
-## Five-level far clipmap startup `far ground` and lavapipe gate ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+## Five-level far clipmap startup `far ground` and lavapipe gate ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `b6e97c2f2`, 2026-12-28)
 
 - **Coarsest `L5` `far ground` settle (`--settle-far`, RTX 3080 Laptop, 8 workers, `live/p4-abba/`):**
   `outdoor` **`524–1,052 ms`** (base L3 `395–504 ms`), `notre-dame` **`685–794 ms`** (base L3
   `461–462 ms`), `mountains` **`1,116–1,387 ms`** (base L3 `547–993 ms`) — all **met `<= 3 s`**.
   `ruins` reads `47.0–47.2 s` due to `apps/ruins/src/lib.rs`'s 16-entry `SITE_CACHE_LIMIT` across
-  `1,024` regions over `8.2 km` (follow-up outside Plan 0201 scope).
+  `1,024` regions over `8.2 km` (outside Plan 0201 scope; `cb45e751d` on `main` subsequently
+  sharded `SITE_CACHE` to `8,192` regions).
 - **Lavapipe goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `perf-lock.sh shared`):** `atoll_shore.png`,
   `atoll_overlook.png` (Plan 0201 `liquid.wgsl` `L2..L5` reflection & bed-probe updates) and
   `menu.png` (stale pre-Plan-0201 golden missing Plan 0036's `Weather` settings tab) re-blessed

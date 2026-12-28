@@ -2804,7 +2804,7 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
 ## Five-level far clipmap (`4.096 km` @ 10 cm, `2.048 km` @ 5 cm) and `MeshPool` eviction ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 2-pair interleaved ABBA (`A = base 51d7f471a` runtime-identical to `main f1a39de76`, 3 clip levels;
-`B = plan-0201` tip, 5 clip levels with `r_clip = 17` on `L1..L4`, `22` on `L5`, and covered +
+`B = b6e97c2f2`, 5 clip levels with `r_clip = 17` on `L1..L4`, `22` on `L5`, and covered +
 past-`far_limit` `MeshPool` eviction) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped,
 NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver `615.78.08`, `1920x1080` output from
 `960x540` internal FSR 2 scale 2, `--settle-far --frames 120` via `batch-lib.sh`, `--profiler-dump`

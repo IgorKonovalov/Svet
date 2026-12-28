@@ -29,6 +29,9 @@ pub use ruins::{Kind, MAX_HEIGHT, Structure};
 pub use sites::{MAX_WADE, Site, Sites};
 pub use vegetation::{Bounded, Stack, Vegetated, vegetated};
 
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
+
 use svet_assets::MaterialFile;
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, MaterialTable, WorldSource,
@@ -62,12 +65,73 @@ pub struct Shot {
     pub target: [i32; 3],
 }
 
-/// Per-worker LRU cache capacity for region [`Site`]s (`4 x 4` regions = `1 km x 1 km`).
+/// Per-worker L1 LRU cache capacity for region [`Site`]s (`4 x 4` regions = `1 km x 1 km`),
+/// avoiding shard mutex traffic in inner column loops.
 const SITE_CACHE_LIMIT: usize = 16;
+/// Shard count for the process-wide bounded `Arc<Site>` cache (power of two).
+const SITE_CACHE_SHARDS: usize = 32;
+/// Per-shard capacity (`32 * 256 = 8,192` regions, covering `~23 km x 23 km` of `256 m` regions
+/// without thrashing across multi-kilometre far horizons and skirts).
+const SITE_CACHE_SHARD_LIMIT: usize = 256;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SiteCacheKey {
+    seed: u64,
+    cells: u32,
+    ruins: bool,
+    region: [i32; 2],
+}
+
+fn site_shard_index(key: SiteCacheKey) -> usize {
+    let mut h = key.seed
+        ^ u64::from(key.cells).wrapping_mul(0x9E37_79B9_7F4A_7C15)
+        ^ (u64::from(key.ruins) << 63)
+        ^ u64::from(key.region[0] as u32).wrapping_mul(0xBF58_476D_1CE4_E5B9)
+        ^ u64::from(key.region[1] as u32).wrapping_mul(0x94D0_49BB_1331_11EB);
+    h ^= h >> 30;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    h ^= h >> 27;
+    (h as usize) & (SITE_CACHE_SHARDS - 1)
+}
+
+struct SiteShard {
+    entries: HashMap<SiteCacheKey, Arc<Site>>,
+    order: VecDeque<SiteCacheKey>,
+}
+
+impl SiteShard {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&self, key: &SiteCacheKey) -> Option<Arc<Site>> {
+        self.entries.get(key).map(Arc::clone)
+    }
+
+    fn insert(&mut self, key: SiteCacheKey, site: Arc<Site>) -> Arc<Site> {
+        if let Some(existing) = self.entries.get(&key) {
+            return Arc::clone(existing);
+        }
+        if self.order.len() == SITE_CACHE_SHARD_LIMIT
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(key);
+        self.entries.insert(key, Arc::clone(&site));
+        site
+    }
+}
+
+static SHARED_SITE_CACHE: LazyLock<[Mutex<SiteShard>; SITE_CACHE_SHARDS]> =
+    LazyLock::new(|| std::array::from_fn(|_| Mutex::new(SiteShard::new())));
 
 struct SiteCache {
     key: (u64, u32, bool),
-    entries: Vec<([i32; 2], Site)>,
+    entries: Vec<([i32; 2], Arc<Site>)>,
 }
 
 thread_local! {
@@ -97,13 +161,15 @@ impl RuinsSource {
         }
     }
 
-    /// Runs `f` with the cached [`Site`] of region `r` on this worker thread.
-    pub(crate) fn with_region_site<R>(&self, r: [i32; 2], f: impl FnOnce(&Site) -> R) -> R {
+    /// Returns the shared cached [`Site`] of region `r` (checking the thread-local L1 cache
+    /// first, then the process-wide sharded L2 cache, computing outside locks on a miss).
+    pub(crate) fn region_site(&self, r: [i32; 2]) -> Arc<Site> {
         let key = (self.canyon.seed, self.canyon.cells, self.ruins);
-        SITE_CACHE.with_borrow_mut(|cache| {
+        let l1 = SITE_CACHE.with_borrow_mut(|cache| {
             if cache.key != key {
                 cache.key = key;
                 cache.entries.clear();
+                return None;
             }
             if let Some(pos) = cache.entries.iter().rposition(|(reg, _)| *reg == r) {
                 let last = cache.entries.len() - 1;
@@ -111,18 +177,76 @@ impl RuinsSource {
                     let entry = cache.entries.remove(pos);
                     cache.entries.push(entry);
                 }
-                return f(&cache.entries[last].1);
+                return Some(Arc::clone(&cache.entries[last].1));
             }
-            let mut site = self.canyon.site(r);
+            None
+        });
+        if let Some(site) = l1 {
+            return site;
+        }
+        let shared_key = SiteCacheKey {
+            seed: self.canyon.seed,
+            cells: self.canyon.cells,
+            ruins: self.ruins,
+            region: r,
+        };
+        let shard = &SHARED_SITE_CACHE[site_shard_index(shared_key)];
+        let site = if let Some(hit) = shard
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&shared_key)
+        {
+            hit
+        } else {
+            let mut built = self.canyon.site(r);
             if !self.ruins {
-                site.structures.clear();
+                built.structures.clear();
             }
-            if cache.entries.len() == SITE_CACHE_LIMIT {
+            let built = Arc::new(built);
+            shard
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(shared_key, built)
+        };
+        SITE_CACHE.with_borrow_mut(|cache| {
+            if cache.key != key {
+                cache.key = key;
+                cache.entries.clear();
+            }
+            if let Some(pos) = cache.entries.iter().rposition(|(reg, _)| *reg == r) {
+                cache.entries.remove(pos);
+            } else if cache.entries.len() == SITE_CACHE_LIMIT {
                 cache.entries.remove(0);
             }
-            cache.entries.push((r, site));
-            f(&cache.entries.last().expect("pushed above").1)
-        })
+            cache.entries.push((r, Arc::clone(&site)));
+        });
+        site
+    }
+
+    /// Runs `f` with the cached [`Site`] of region `r` on this worker thread.
+    pub(crate) fn with_region_site<R>(&self, r: [i32; 2], f: impl FnOnce(&Site) -> R) -> R {
+        let key = (self.canyon.seed, self.canyon.cells, self.ruins);
+        let mut f = Some(f);
+        if let Some(res) = SITE_CACHE.with_borrow_mut(|cache| {
+            if cache.key != key {
+                cache.key = key;
+                cache.entries.clear();
+                return None;
+            }
+            if let Some(pos) = cache.entries.iter().rposition(|(reg, _)| *reg == r) {
+                let last = cache.entries.len() - 1;
+                if pos != last {
+                    let entry = cache.entries.remove(pos);
+                    cache.entries.push(entry);
+                }
+                return Some(f.take().expect("called once")(&cache.entries[last].1));
+            }
+            None
+        }) {
+            return res;
+        }
+        let site = self.region_site(r);
+        f.take().expect("called once")(&site)
     }
 
     /// Runs `f` with the cached [`Site`] of the region holding column `(x, y)` on this worker.
@@ -271,11 +395,11 @@ impl RuinsSource {
     /// The sites of the regions `regions` names, each built once, for a pass over a box's
     /// columns (the far path's, the halo's); with [`RuinsSource::ruins`] off, their lakes
     /// alone.
-    fn far_sites(&self, regions: impl Iterator<Item = [i32; 2]>) -> Vec<Site> {
-        let mut sites: Vec<Site> = Vec::new();
+    fn far_sites(&self, regions: impl Iterator<Item = [i32; 2]>) -> Vec<Arc<Site>> {
+        let mut sites: Vec<Arc<Site>> = Vec::new();
         for r in regions {
             if sites.iter().all(|s| s.region != r) {
-                sites.push(self.with_region_site(r, Site::clone));
+                sites.push(self.region_site(r));
             }
         }
         sites
@@ -899,5 +1023,42 @@ mod tests {
             cached, 0,
             "macro_surface must not populate or thrash SITE_CACHE"
         );
+    }
+
+    #[test]
+    fn shared_site_cache_reuses_sites_across_threads_and_keys() {
+        let mut src = RuinsSource::standalone(42);
+        src.canyon.cells = 256;
+        let regions: Vec<[i32; 2]> = (-4..4).flat_map(|y| (-4..4).map(move |x| [x, y])).collect();
+        // Populate 64 regions (> SITE_CACHE_LIMIT = 16) on this thread.
+        let first: Vec<Arc<Site>> = regions.iter().map(|&r| src.region_site(r)).collect();
+
+        // Another worker thread must hit the shared L2 cache (identical Arc pointers) without
+        // recomputing, even after L1 eviction.
+        let second = std::thread::spawn(move || {
+            regions
+                .iter()
+                .map(|&r| src.region_site(r))
+                .collect::<Vec<_>>()
+        })
+        .join()
+        .expect("worker thread");
+        for (a, b) in first.iter().zip(second.iter()) {
+            assert!(
+                Arc::ptr_eq(a, b),
+                "expected shared Arc<Site> across threads"
+            );
+        }
+
+        // Key isolation: `ruins = false` must not alias `ruins = true` and must match direct
+        // `canyon.site(r)` with structures cleared.
+        let mut bare = src;
+        bare.ruins = false;
+        let r0 = [0, 0];
+        let with_ruins = src.region_site(r0);
+        let without_ruins = bare.region_site(r0);
+        assert!(!Arc::ptr_eq(&with_ruins, &without_ruins));
+        assert!(without_ruins.structures.is_empty());
+        assert_eq!(with_ruins.as_ref(), &src.canyon.site(r0));
     }
 }
