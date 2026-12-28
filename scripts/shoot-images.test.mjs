@@ -27,6 +27,7 @@ import {
   selectIds,
   shell,
   TAKE_REQUIRED,
+  TIMEOUT_S,
   validate,
   verdict,
 } from "./shoot-images.mjs";
@@ -144,7 +145,7 @@ test("--print gives the clear, the locked render and the encode, copy-pasteable"
   assert.deepEqual(printLines("still", FIXTURE.shots.still), [
     "# still: from the repository root",
     "rm -rf target/shots/still",
-    `${LOCKED} timeout 300 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --seed 3 --still-at 7 --still-dir target/shots/still`,
+    `${LOCKED} timeout ${TIMEOUT_S} systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --seed 3 --still-at 7 --still-dir target/shots/still`,
     "ffmpeg -v error -y -pattern_type glob -i 'target/shots/still/*.png' -frames:v 1 -vf scale=800:-1:flags=lanczos -c:v libwebp -quality 80 -compression_level 6 docs/images/still.webp",
   ]);
   const loop = printLines("loop-a", FIXTURE.shots["loop-a"]);
@@ -222,7 +223,7 @@ test("--print ID --candidate N prints the commands that make that tile alone", (
     "# still candidate 2: from the repository root",
     "rm -rf target/shots/candidates/still/2",
     "mkdir -p target/shots/candidates/still/2",
-    `${LOCKED} timeout 300 systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --eye 1,2,3,90,-10 --lamp on --seed 3 --still-at 7 --still-dir target/shots/candidates/still/2`,
+    `${LOCKED} timeout ${TIMEOUT_S} systemd-run --user --scope --quiet -p MemoryMax=6G -p MemorySwapMax=2G -- target/release/flythrough --headless --settled-start --source showcase --render 320x180 --frames 8 --eye 1,2,3,90,-10 --lamp on --seed 3 --still-at 7 --still-dir target/shots/candidates/still/2`,
     "ffmpeg -v error -y -pattern_type glob -i 'target/shots/candidates/still/2/*.png' -vf 'select=eq(n\\,0)' -frames:v 1 target/shots/candidates/still/2.png",
   ]);
   const loop = { ...FIXTURE.shots["loop-a"], still_at: "36..96", fps: 20, candidates: [[], ["--shot", "chasm"]] };

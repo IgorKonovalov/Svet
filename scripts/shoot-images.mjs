@@ -61,7 +61,7 @@ export const CELL_LEVEL = 4;
 /** No render starts once a hold of the lock is this old (seconds). */
 export const HOLD_S = 600;
 /** One render's timeout (seconds). */
-export const TIMEOUT_S = 300;
+export const TIMEOUT_S = Number(process.env.SVET_SHOOT_TIMEOUT) || 600;
 export const MEMORY = process.env.SVET_SHOOT_MEMORY || "6G";
 /** Where `--candidates` writes, and its sheets' shape. */
 export const CANDIDATES = `${SHOTS}/candidates`;
