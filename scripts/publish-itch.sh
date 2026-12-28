@@ -5,7 +5,7 @@
 #   scripts/publish-itch.sh --live    (--dir <DIR> | --tag v<X.Y.Z>) [--version <X.Y.Z>]
 #
 # Environment:
-#   SVET_ITCH_TARGET  itch.io target "<owner>/<project>" (default: svet-voxel/svet)
+#   SVET_ITCH_TARGET  itch.io target "<owner>/<project>" (default: svetengine/svet)
 #   SVET_GH_REPO      GitHub repo for `gh release download` (default: IgorKonovalov/Svet)
 #   SVET_BUTLER_BIN   path to butler executable (default: butler)
 #
@@ -78,7 +78,7 @@ if [ -z "$src_dir" ] && [ -z "$tag" ]; then
 fi
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-target=${SVET_ITCH_TARGET:-svet-voxel/svet}
+target=${SVET_ITCH_TARGET:-svetengine/svet}
 gh_repo=${SVET_GH_REPO:-IgorKonovalov/Svet}
 butler_bin=${SVET_BUTLER_BIN:-butler}
 

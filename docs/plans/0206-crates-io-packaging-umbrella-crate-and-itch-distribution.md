@@ -49,13 +49,13 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** Add idempotent `scripts/publish-itch.sh` (`--dry-run` and `--live`) pulling or reading `v*` `release.yml` `svet-tester` archives and pushing unpacked `linux-x86_64`, `windows-x86_64`, `macos-aarch64` and `macos-x86_64` channels via `butler push --userversion`, plus `dist/ITCH-PAGE.md` showcase copy and `docs/images/` screenshot manifest.
 - **Files touched:** `scripts/publish-itch.sh`, `scripts/publish-itch.test.mjs`, `dist/ITCH-PAGE.md`, `docs/development.md`
-- **Done when:** `scripts/publish-itch.sh` accepts `--dry-run` or `--live` with `--dir <DIR>` or `--tag v<X.Y.Z>` (downloading via `gh release download` when `--tag` is given) and `SVET_ITCH_TARGET` (default `svet-voxel/svet`), validates all four archives (`svet-tester-<ver>-linux-x86_64.tar.gz`, `svet-tester-<ver>-windows-x86_64.zip`, `svet-tester-<ver>-macos-aarch64.tar.gz`, `svet-tester-<ver>-macos-x86_64.tar.gz`), unpacks each archive's inner `svet-tester-<ver>-*` payload directory into a clean staging folder verifying `svet-tester[.exe]`, `flythrough[.exe]`, `assets/materials.txt`, `README-TESTER.txt` and `THIRD-PARTY-NOTICES.txt` sit at top level with executable permissions preserved on Unix binaries, and pushes channels `linux-x86_64`, `windows-x86_64`, `macos-aarch64` and `macos-x86_64` with `--userversion <ver>`; `node --test scripts/publish-itch.test.mjs` verifies seeded archives in `--dry-run` and mocked-`butler` `--live` mode plus non-zero failure on missing binaries or mismatched versions; `dist/ITCH-PAGE.md` provides ready-to-paste `itch.io` tagline (`<= 120` chars), overview, scene list, controls, 6 GB discrete-GPU baseline notes, macOS `xattr -cr .` / Windows SmartScreen instructions, local report privacy note and cover/gallery paths under `docs/images/`; and `node scripts/ci-cheap.mjs` exits `0`.
+- **Done when:** `scripts/publish-itch.sh` accepts `--dry-run` or `--live` with `--dir <DIR>` or `--tag v<X.Y.Z>` (downloading via `gh release download` when `--tag` is given) and `SVET_ITCH_TARGET` (default `svetengine/svet`), validates all four archives (`svet-tester-<ver>-linux-x86_64.tar.gz`, `svet-tester-<ver>-windows-x86_64.zip`, `svet-tester-<ver>-macos-aarch64.tar.gz`, `svet-tester-<ver>-macos-x86_64.tar.gz`), unpacks each archive's inner `svet-tester-<ver>-*` payload directory into a clean staging folder verifying `svet-tester[.exe]`, `flythrough[.exe]`, `assets/materials.txt`, `README-TESTER.txt` and `THIRD-PARTY-NOTICES.txt` sit at top level with executable permissions preserved on Unix binaries, and pushes channels `linux-x86_64`, `windows-x86_64`, `macos-aarch64` and `macos-x86_64` with `--userversion <ver>`; `node --test scripts/publish-itch.test.mjs` verifies seeded archives in `--dry-run` and mocked-`butler` `--live` mode plus non-zero failure on missing binaries or mismatched versions; `dist/ITCH-PAGE.md` provides ready-to-paste `itch.io` tagline (`<= 120` chars), overview, scene list, controls, 6 GB discrete-GPU baseline notes, macOS `xattr -cr .` / Windows SmartScreen instructions, local report privacy note and cover/gallery paths under `docs/images/`; and `node scripts/ci-cheap.mjs` exits `0`.
 
 ### Phase 4: Owner `crates.io` publication and `itch.io` project page launch
 - **Owner skill:** human
-- **What:** Run `cargo login` and `scripts/publish-crates.sh --live` right after `v0.102.0` to claim and publish all 12 crates on `crates.io` and `docs.rs`, register `svet-voxel` (or `svet-engine`) on `itch.io` with `butler login`, and run `scripts/publish-itch.sh --live` to populate the draft `itch.io` page.
+- **What:** Run `cargo login` and `scripts/publish-crates.sh --live` right after `v0.102.0` to claim and publish all 12 crates on `crates.io` and `docs.rs`, register `svetengine` on `itch.io` with `butler login`, and run `scripts/publish-itch.sh --live` to populate the `itch.io` page (`https://svetengine.itch.io/svet`).
 - **Files touched:** `docs/plans/logs/0206.md`
-- **Done when:** All 12 crates (`svet`, `svet-world`, `svet-app`, `svet-sim`, `svet-entity`, `svet-audio`, `svet-net`, `svet-assets`, `svet-physics`, `svet-script-wasm`, `svet-render`, `svet-runtime`) are live on `crates.io` at the `v0.102.x` release version with green `docs.rs` builds and `cargo add svet` verified in a scratch directory; `svet-voxel.itch.io/svet` (or `svet-engine.itch.io/svet`) holds all four `butler` channels (`linux-x86_64`, `windows-x86_64`, `macos-aarch64`, `macos-x86_64`) populated with `dist/ITCH-PAGE.md` copy and `docs/images/` screenshots; and URLs plus publication notes are recorded in `docs/plans/logs/0206.md`.
+- **Done when:** All 12 crates (`svet`, `svet-world`, `svet-app`, `svet-sim`, `svet-entity`, `svet-audio`, `svet-net`, `svet-assets`, `svet-physics`, `svet-script-wasm`, `svet-render`, `svet-runtime`) are live on `crates.io` at the `v0.102.x` release version with green `docs.rs` builds and `cargo add svet` verified in a scratch directory; `https://svetengine.itch.io/svet` holds all four `butler` channels (`linux-x86_64`, `windows-x86_64`, `macos-aarch64`, `macos-x86_64`) populated with `dist/ITCH-PAGE.md` copy and `docs/images/` screenshots; and URLs plus publication notes are recorded in `docs/plans/logs/0206.md`.
 
 ## Data shapes
 
@@ -90,7 +90,7 @@ world = ["dep:svet-world"]
 4. svet-runtime
 5. svet
 
-# itch.io butler channels (scripts/publish-itch.sh, default SVET_ITCH_TARGET=svet-voxel/svet)
+# itch.io butler channels (scripts/publish-itch.sh, default SVET_ITCH_TARGET=svetengine/svet)
 linux-x86_64   <- svet-tester-<ver>-linux-x86_64.tar.gz   (unpacked inner folder)
 windows-x86_64 <- svet-tester-<ver>-windows-x86_64.zip    (unpacked inner folder)
 macos-aarch64  <- svet-tester-<ver>-macos-aarch64.tar.gz  (unpacked inner folder)
@@ -127,6 +127,7 @@ macos-x86_64   <- svet-tester-<ver>-macos-x86_64.tar.gz   (unpacked inner folder
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-27 | owner / orchestrator | 1, 3 | Pinned `[workspace.package]` `homepage = "https://svetengine.com"` (owner registered `svetengine.com` and `svetengine.org`) and linked `https://svetengine.com` in `dist/ITCH-PAGE.md` and `README.md`. |
+| 2026-12-28 | owner / orchestrator | 3, 4 | Updated default `itch.io` target from `svet-voxel/svet` to `svetengine/svet` (`https://svetengine.itch.io/svet`, matching `svetengine.com` and `svetengine.org`) across `publish-itch.sh`, `dist/ITCH-PAGE.md` and `README.md`. |
 
 ## Implementation log
 

@@ -1,7 +1,7 @@
 # Svet — itch.io Project Page Copy
 
 Ready-to-paste copy and screenshot manifest for the `svet-tester` itch.io project page
-(`svet-voxel.itch.io/svet` or `svet-engine.itch.io/svet`, ADR-0145).
+(`https://svetengine.itch.io/svet`, ADR-0145).
 
 ## Tagline (<= 120 characters)
 
@@ -11,7 +11,8 @@ Ready-to-paste copy and screenshot manifest for the `svet-tester` itch.io projec
 
 ## Project Links
 
-- **Website:** https://svetengine.com
+- **Website:** https://svetengine.com (and https://svetengine.org)
+- **itch.io:** https://svetengine.itch.io/svet
 - **Source & Releases:** https://github.com/IgorKonovalov/Svet
 - **Rust Crates:** https://crates.io/crates/svet · https://docs.rs/svet
 - **Updates:** https://x.com/svet_voxel
@@ -45,6 +46,10 @@ yourself and dig) or **Benchmark** (identical fixed flight across machines):
    froxel mist.
 6. **ruins** — Eroded red-rock canyon with stratified cliffs, lakeside pines, ruined tower and
    rippled Fresnel water.
+
+The extracted folder also includes the standalone `flythrough` testbed binary for direct CLI
+scenes such as `./flythrough --source mountains --shot lake --time 09:30`,
+`./flythrough --source notre-dame --shot parvis --time 16:45`, and `./flythrough --source beach`.
 
 ## Controls
 

@@ -152,7 +152,7 @@ test("dry_run_validates_all_four_seeded_archives_and_prints_butler_commands", (t
     });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     for (const ch of ["linux-x86_64", "windows-x86_64", "macos-aarch64", "macos-x86_64"]) {
-      assert.ok(r.stdout.includes(`svet-voxel/svet:${ch}`), r.stdout);
+      assert.ok(r.stdout.includes(`svetengine/svet:${ch}`), r.stdout);
       assert.ok(r.stdout.includes(`--userversion "0.102.0"`), r.stdout);
       assert.ok(r.stdout.includes(`svet-tester-0.102.0-${ch}`), r.stdout);
     }

@@ -5,11 +5,13 @@
 **A native Rust voxel engine for worlds you dig, ray-marched on the GPU.**
 
 [![CI](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml/badge.svg)](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/svet.svg)](https://crates.io/crates/svet)
 [![Release](https://img.shields.io/github/v/release/IgorKonovalov/Svet)](https://github.com/IgorKonovalov/Svet/releases)
+[![itch.io](https://img.shields.io/badge/itch.io-svetengine-FA5C5C.svg?logo=itchdotio&logoColor=white)](https://svetengine.itch.io/svet)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![X: @svet_voxel](https://img.shields.io/badge/X-@svet__voxel-black.svg?logo=x)](https://x.com/svet_voxel)
 
-[Website](https://svetengine.com) · [Download](#try-it-now) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
+[Website](https://svetengine.com) · [Download](#try-it-now) · [itch.io](https://svetengine.itch.io/svet) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
 
 <img src="docs/images/banner.webp" alt="Morning panorama over grown voxel woods, conifer spires, valley mist and 1 km hills" width="100%">
 
@@ -27,7 +29,7 @@ Svet streams worlds of small voxels (5 cm and 10 cm) you dig, fill and stamp at 
 
 ### Pre-built tester build (no Rust toolchain needed)
 
-Download the Linux, Windows or macOS archive from **[GitHub Releases](https://github.com/IgorKonovalov/Svet/releases)**, unpack it, and run `svet-tester` to open every scene interactively or run the camera-path benchmark suite.
+Download the Linux, Windows or macOS build from **[itch.io](https://svetengine.itch.io/svet)** (or grab the standalone archives from **[GitHub Releases](https://github.com/IgorKonovalov/Svet/releases)**), unpack it, and run `svet-tester` to open every scene interactively or run the camera-path benchmark suite.
 
 ### Build from source
 
@@ -157,7 +159,7 @@ Built first-class for humans and automated agents:
 
 ## Use it as a library
 
-Add the [`svet`](https://docs.rs/svet) umbrella crate (`cargo add svet`) or depend on individual `svet-*` crates ([docs/consumer-guide.md](docs/consumer-guide.md)):
+Add the [`svet`](https://crates.io/crates/svet) umbrella crate (`cargo add svet`, [API docs on docs.rs](https://docs.rs/svet)) or depend on individual `svet-*` crates ([docs/consumer-guide.md](docs/consumer-guide.md)):
 
 ```toml
 [dependencies]
