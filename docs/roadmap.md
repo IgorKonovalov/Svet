@@ -306,6 +306,8 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
     toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind).
   - **Landscapes, liquids, media & flagships:** [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (volumetric fire/smoke plumes
     & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
+    [`Plan 0207`](plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) (coastal surf foam, beach swash, caustics & submerged shafts, [ADR-0146](adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md)),
+    [`Plan 0209`](plans/0209-lro-moon-albedo-relief-and-disc-exposure.md) (5-mip NASA LRO / procedural `MoonMap`, LOLA terminator relief & decoupled `Night::moon_disc`, [ADR-0148](adrs/0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md)),
     [`Plan 0179`](plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame CC0 stained glass, shared `.vox` sculptures & `--path notre-dame`, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
     and [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
     (post-M10 shader math & `SHADER_F16`); Water 2 rivers/waterfalls and [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids follow in `docs/backlog/`.
