@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 37] = [
+pub const FRAME_PASSES: [&str; 38] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -48,6 +48,7 @@ pub const FRAME_PASSES: [&str; 37] = [
     "bloom up",
     "fsr2 rcas",
     "fsr2 tone",
+    "rubble draw",
     "precip",
     "exposure",
 ];
@@ -124,6 +125,7 @@ pub(super) struct Binds<'a> {
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
     pub(super) rubble_step: Option<crate::rubble::RubbleStepPlan>,
+    pub(super) rubble_draw: Option<crate::rubble::RubbleDrawPlan>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) clouds_bind: wgpu::BindGroup,
     pub(super) clouds_bsm_bind: wgpu::BindGroup,
@@ -665,6 +667,21 @@ impl Frame {
         out
     }
 
+    /// Builds the `"light"` compute dispatch for the active frame.
+    fn light_dispatch<'a>(&'a self, binds: &'a Binds<'_>, full: [u32; 2]) -> Dispatches<'a> {
+        Dispatches::one(Dispatch {
+            pipeline: self.light_pipeline(),
+            groups: [
+                Some(&binds.world_bind),
+                Some(&binds.clouds_bsm_bind),
+                Some(&binds.light_bind),
+                None,
+            ],
+            workgroups: [full[0], full[1], 1],
+            indirect: None,
+        })
+    }
+
     /// Builds the `"rubble step"` compute dispatch for the active frame (empty while idle).
     fn rubble_step_dispatches<'a>(&'a self, binds: &'a Binds<'_>) -> Dispatches<'a> {
         let Some(plan) = &binds.rubble_step else {
@@ -817,17 +834,7 @@ impl Frame {
         );
         let [cloud_sky, cloud_bsm, cloud_march, cloud_reconstruct] =
             self.cloud_dispatches(world, binds.cloud_passes.as_ref());
-        let light = Dispatches::one(Dispatch {
-            pipeline: self.light_pipeline(),
-            groups: [
-                Some(world),
-                Some(&binds.clouds_bsm_bind),
-                Some(&binds.light_bind),
-                None,
-            ],
-            workgroups: [full[0], full[1], 1],
-            indirect: None,
-        });
+        let light = self.light_dispatch(binds, full);
         let [liquid, composite] = self.liquid_and_composite(binds, full);
         let rubble_step = self.rubble_step_dispatches(binds);
         let passes = [
@@ -866,7 +873,14 @@ impl Frame {
         .chain(fsr_head)
         .chain(bloom)
         .chain([rcas, tone]);
-        self.record_passes(encoder, passes, &p, binds.precip.as_ref(), timer);
+        self.record_passes(
+            encoder,
+            passes,
+            &p,
+            binds.rubble_draw.as_ref(),
+            binds.precip.as_ref(),
+            timer,
+        );
     }
 
     /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
@@ -965,12 +979,14 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
+        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
         precip: Option<&crate::precip::PrecipPlan>,
         timer: Option<&PassTimer>,
     ) {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
+        let rubble_draw_pass = FRAME_PASSES.len() as u32 - 3;
         let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
         let mut pass_count = 0u32;
@@ -1005,6 +1021,16 @@ impl Frame {
                         capture.size(),
                     );
                 }
+            }
+            if let Some(plan) = rubble_draw {
+                self.rubble.encode_draw(
+                    device,
+                    encoder,
+                    &t.output_view,
+                    plan,
+                    (timer.passes() > rubble_draw_pass)
+                        .then(|| timer.render_writes_at(rubble_draw_pass)),
+                );
             }
             if let Some(plan) = precip {
                 self.encode_precip(
@@ -1084,6 +1110,10 @@ impl Frame {
                 }
             }
             self.exposure.finish(encoder);
+            if let Some(plan) = rubble_draw {
+                self.rubble
+                    .encode_draw(device, encoder, &t.output_view, plan, None);
+            }
             if let Some(plan) = precip {
                 self.encode_precip(encoder, plan, None);
             }

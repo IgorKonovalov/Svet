@@ -251,7 +251,7 @@ impl Frame {
             media: MediaState::new(device, queue),
             clouds: CloudState::new(device, queue),
             weather: WeatherStateGpu::new(device, queue),
-            rubble: crate::rubble::RubbleState::new(),
+            rubble: crate::rubble::RubbleState::new(device),
         }
     }
 
@@ -753,6 +753,7 @@ impl Frame {
         self.far.fit(device, [w, h]);
         self.liquid.clear_targets();
         self.clouds.clear_targets();
+        self.rubble.clear_depth();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

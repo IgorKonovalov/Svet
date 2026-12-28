@@ -99,6 +99,10 @@ impl Frame {
             .precip
             .rebuild(&self.device, &changed, &next)
             .map_err(&err)?;
+        let rubble_draw = self
+            .rubble
+            .rebuild_draw(&self.device, &changed, &next)
+            .map_err(&err)?;
 
         let mut passes = rebuilt.labels();
         passes.extend(fsr.iter().map(|(_, label, _)| *label));
@@ -116,6 +120,9 @@ impl Frame {
         if precip.is_some() {
             passes.push("precip");
         }
+        if rubble_draw.is_some() {
+            passes.push("rubble draw");
+        }
 
         if let Some(pipe) = self.pipes.swap(rebuilt, next.clone())
             && let Some((_, old)) = self.up.composite_hdr.as_mut()
@@ -132,6 +139,7 @@ impl Frame {
             self.exposure.swap(pipe);
         }
         self.weather.precip.swap(precip, &next);
+        self.rubble.swap_draw(rubble_draw, &next);
         Ok(Reloaded {
             passes,
             ms: ms_since(start),

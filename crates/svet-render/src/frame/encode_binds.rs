@@ -117,17 +117,7 @@ impl Frame {
             &t.accum[c]
         };
         let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
-        let rubble_step = self.rubble.prepare_step(crate::rubble::RubbleStepArgs {
-            device,
-            queue: &self.queue,
-            binds: &self.binds,
-            step_layout: self.pipes.layout(P_RUBBLE_STEP),
-            world,
-            dt: self.dt,
-            frame: uni.p.frame,
-            wake_boxes: &uni.boxes,
-            wake_overflow: uni.edit_overflow,
-        });
+        let (rubble_step, rubble_draw) = self.prepare_rubble(world, uni);
         let (clouds_bind, clouds_bsm_bind, cloud_passes) =
             self.prepare_clouds(encoder, &uni.p, keep);
         let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
@@ -147,12 +137,52 @@ impl Frame {
             liquid_active,
             liquid_bind,
             rubble_step,
+            rubble_draw,
             water_wave,
             clouds_bind,
             clouds_bsm_bind,
             cloud_passes,
             out,
         }
+    }
+
+    fn prepare_rubble(
+        &self,
+        world: &GpuWorld,
+        uni: &Uniforms<'_>,
+    ) -> (
+        Option<crate::rubble::RubbleStepPlan>,
+        Option<crate::rubble::RubbleDrawPlan>,
+    ) {
+        let t = &self.targets;
+        let step = self.rubble.prepare_step(crate::rubble::RubbleStepArgs {
+            device: &self.device,
+            queue: &self.queue,
+            binds: &self.binds,
+            step_layout: self.pipes.layout(P_RUBBLE_STEP),
+            world,
+            dt: self.dt,
+            frame: uni.p.frame,
+            wake_boxes: &uni.boxes,
+            wake_overflow: uni.edit_overflow,
+        });
+        let draw = self.rubble.prepare_draw(crate::rubble::RubbleDrawArgs {
+            device: &self.device,
+            queue: &self.queue,
+            binds: &self.binds,
+            world,
+            params: &uni.p,
+            sky: self.sky.sky.as_ref(),
+            exposure_state: self.exposure.state_uniform(),
+            emission_scale: &self.state.emission_scale,
+            store_pool: &self.baked.pool,
+            hit_pos: &t.hit_pos[self.cur],
+            sky_e: &self.sky.irradiance,
+            output_size: [t.output.width(), t.output.height()],
+            internal_size: [t.width, t.height],
+            active: self.state.look.view.shades() && !self.state.look.cutaway,
+        });
+        (step, draw)
     }
 
     fn world_binds_for_fall(

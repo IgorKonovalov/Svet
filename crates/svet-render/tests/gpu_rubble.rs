@@ -6,9 +6,10 @@ mod support;
 
 use support::device;
 use svet_render::debug::{
-    CHIP_ALIVE, CHIP_SLEEPING, RUBBLE_CAPACITY_FULL, RUBBLE_CAPACITY_PORTABLE, read_rubble_chips,
-    rubble_bytes, rubble_capacity, rubble_step_dispatches,
+    CHIP_ALIVE, CHIP_SLEEPING, RUBBLE_CAPACITY_FULL, RUBBLE_CAPACITY_PORTABLE, exposure_tiles,
+    read_buffer, read_rubble_chips, rubble_bytes, rubble_capacity, rubble_step_dispatches,
 };
+use svet_render::sky::{Body as SkyBody, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Frame, GpuRubbleSpawn, GpuWorld, LightSettings, Profile, RenderSettings, ThreadPlan,
@@ -370,4 +371,323 @@ fn lazy_ring_restitution_sleep_and_crater_wake() {
     check_lazy_and_profile_sizing(&mut rig, stone);
     check_material_restitution(&mut rig, stone, bouncy);
     check_pile_sleep_and_crater_wake(&mut rig, stone);
+}
+
+/// Builds a 1-chunk test courtyard (`z <= 15` stone floor) with:
+/// - a solid stone pillar at `x in 14..=18, y in 26..=30, z in 16..=30`,
+/// - an opaque roof over the right half (`x >= 36, y in 16..=44, z in 28..=30`).
+///
+/// Includes distinct red, blue, and white materials for rendering checks.
+fn render_test_world() -> (World, MaterialId, MaterialId, MaterialId, MaterialId) {
+    let mut mats = MaterialTable::new();
+    let stone = mats.push(Material {
+        albedo: [0.35, 0.35, 0.35],
+        ..Material::named("stone")
+    });
+    let red = mats.push(Material {
+        albedo: [0.95, 0.05, 0.05],
+        emission: [0.6, 0.0, 0.0],
+        ..Material::named("red")
+    });
+    let blue = mats.push(Material {
+        albedo: [0.05, 0.05, 0.95],
+        emission: [0.0, 0.0, 0.6],
+        ..Material::named("blue")
+    });
+    let chalk = mats.push(Material {
+        albedo: [0.85, 0.85, 0.85],
+        ..Material::named("chalk")
+    });
+    let src = FnSource(move |v: [i32; 3]| {
+        let floor = v[2] <= 15;
+        let pillar =
+            (14..=18).contains(&v[0]) && (26..=30).contains(&v[1]) && (16..=30).contains(&v[2]);
+        let roof = v[0] >= 36 && (16..=48).contains(&v[1]) && (28..=30).contains(&v[2]);
+        if floor || pillar || roof { stone } else { AIR }
+    });
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &src, &mats);
+    (world, stone, red, blue, chalk)
+}
+
+fn rgb_at(img: &[u8], w: u32, x: u32, y: u32) -> [u8; 3] {
+    let i = ((y * w + x) * 4) as usize;
+    [img[i], img[i + 1], img[i + 2]]
+}
+
+fn linear_luma(rgb: [u8; 3]) -> f32 {
+    let c = rgb.map(|b| (f32::from(b) / 255.0).powf(2.2));
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+fn check_depth_order_independence(
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    red: MaterialId,
+    blue: MaterialId,
+    w: u32,
+    h: u32,
+) {
+    let cam = Camera {
+        position: Vec3::new(26.0, 12.0, 20.0),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.9,
+    };
+    let light = LightSettings::default();
+    let near_red = GpuRubbleSpawn {
+        pos_voxels: [26.0, 18.0, 20.0],
+        half_voxels: 0.5,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(red),
+    };
+    let far_blue = GpuRubbleSpawn {
+        pos_voxels: [26.0, 21.0, 20.0],
+        half_voxels: 0.5,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(blue),
+    };
+
+    for (label, order) in [
+        ("near-first", [near_red, far_blue]),
+        ("far-first", [far_blue, near_red]),
+    ] {
+        frame.restart_as_new();
+        frame.push_rubble(&order);
+        frame.render_once(gpu, &cam, &light);
+        let img = frame.read_rgba8();
+        let center = rgb_at(&img, w, w / 2, h / 2);
+        assert!(
+            center[0] > 120 && center[0] > center[2].saturating_add(80),
+            "{label}: foreground red chip must occlude further blue chip via Depth16Unorm, center={center:?}"
+        );
+    }
+}
+
+fn check_pillar_occlusion(frame: &mut Frame, gpu: &GpuWorld, red: MaterialId) {
+    let cam = Camera {
+        position: Vec3::new(16.0, 18.0, 21.0),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.9,
+    };
+    let light = LightSettings::default();
+
+    frame.restart_as_new();
+    frame.render_once(gpu, &cam, &light);
+    let baseline = frame.read_rgba8();
+
+    // Place a bright emissive red chip squarely behind the stone pillar (y in 26..=30).
+    frame.restart_as_new();
+    frame.push_rubble(&[GpuRubbleSpawn {
+        pos_voxels: [16.0, 34.0, 21.0],
+        half_voxels: 0.5,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(red),
+    }]);
+    frame.render_once(gpu, &cam, &light);
+    let with_occluded = frame.read_rgba8();
+
+    let diff_px = baseline
+        .chunks_exact(4)
+        .zip(with_occluded.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        diff_px, 0,
+        "chip behind solid stone pillar must draw 0 pixels (hit_pos.w occlusion), drew {diff_px}"
+    );
+}
+
+fn check_sun_vs_roof_shadow_and_zero_exposure_pump(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    chalk: MaterialId,
+    w: u32,
+    h: u32,
+) {
+    let sun = SkyBody {
+        direction: Vec3::new(0.15, -0.35, 0.924).normalize().to_array(),
+        illuminance: [100.0; 3],
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let moon = SkyBody {
+        direction: [0.0, 0.0, -1.0],
+        illuminance: [0.0; 3],
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let sky = Sky::new(sun, moon);
+    frame.set_sky(Some(sky));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.025),
+        ..Lighting::default()
+    });
+    let light = LightSettings::default();
+
+    let sun_cam = Camera {
+        position: Vec3::new(26.0, 24.0, 19.5),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: -0.75,
+        vfov: 0.9,
+    };
+    let shadow_cam = Camera {
+        position: Vec3::new(46.0, 24.0, 19.5),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: -0.75,
+        vfov: 0.9,
+    };
+
+    // Baseline exposure meter tiles with 0 chips.
+    frame.restart_as_new();
+    frame.render_once(gpu, &sun_cam, &light);
+    let tiles_sz = exposure_tiles(frame).size();
+    let tiles_before = read_buffer(device, queue, exposure_tiles(frame), 0, tiles_sz);
+
+    // Identical chalk chips: one in direct sun (x = 26), one under roof shadow (x = 46).
+    let spawns = [
+        GpuRubbleSpawn {
+            pos_voxels: [26.0, 27.5, 16.5],
+            half_voxels: 0.5,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(chalk),
+        },
+        GpuRubbleSpawn {
+            pos_voxels: [46.0, 27.5, 16.5],
+            half_voxels: 0.5,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(chalk),
+        },
+    ];
+
+    frame.restart_as_new();
+    frame.push_rubble(&spawns);
+    frame.render_once(gpu, &sun_cam, &light);
+    let tiles_after = read_buffer(device, queue, exposure_tiles(frame), 0, tiles_sz);
+    assert_eq!(
+        tiles_before, tiles_after,
+        "rubble draw must not alter AutoExposure meter tiles (0 exposure pumping)"
+    );
+    let sun_img = frame.read_rgba8();
+
+    frame.render_once(gpu, &shadow_cam, &light);
+    let shadow_img = frame.read_rgba8();
+
+    // Sample the center 3x3 patch on each chip.
+    let patch_luma = |img: &[u8]| -> f32 {
+        let mut sum = 0.0f32;
+        for dy in -1i32..=1 {
+            for dx in -1i32..=1 {
+                let px = (w as i32 / 2 + dx) as u32;
+                let py = (h as i32 / 2 + dy) as u32;
+                sum += linear_luma(rgb_at(img, w, px, py));
+            }
+        }
+        sum / 9.0
+    };
+    let l_sun = patch_luma(&sun_img);
+    let l_shadow = patch_luma(&shadow_img);
+    assert!(
+        l_sun > 0.20,
+        "sunlit chip must be clearly bright, got l_sun={l_sun:.4}"
+    );
+    assert!(
+        l_sun >= l_shadow.max(1e-4) * 3.0,
+        "sunlit chip ({l_sun:.4}) must be >= 3x brighter than roof-shadowed chip ({l_shadow:.4})"
+    );
+    frame.set_sky(None);
+}
+
+fn check_five_cm_vs_ten_cm_footprint(
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    red: MaterialId,
+    w: u32,
+    h: u32,
+) {
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
+    });
+    let cam = Camera {
+        position: Vec3::new(26.0, 10.0, 22.0),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.9,
+    };
+    let light = LightSettings::default();
+
+    let measure_span = |frame: &mut Frame, half: f32| -> (u32, u32, usize) {
+        frame.restart_as_new();
+        frame.push_rubble(&[GpuRubbleSpawn {
+            pos_voxels: [26.0, 16.0, 22.0],
+            half_voxels: half,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(red),
+        }]);
+        frame.render_once(gpu, &cam, &light);
+        let img = frame.read_rgba8();
+        let (mut x0, mut x1, mut y0, mut y1, mut count) = (w, 0, h, 0, 0usize);
+        for y in 0..h {
+            for x in 0..w {
+                let rgb = rgb_at(&img, w, x, y);
+                if rgb[0] > 100 && rgb[0] > rgb[2].saturating_add(60) {
+                    x0 = x0.min(x);
+                    x1 = x1.max(x);
+                    y0 = y0.min(y);
+                    y1 = y1.max(y);
+                    count += 1;
+                }
+            }
+        }
+        assert!(count > 0, "chip half={half} drew 0 pixels");
+        (x1 - x0 + 1, y1 - y0 + 1, count)
+    };
+
+    let (w10, h10, c10) = measure_span(frame, 0.50);
+    let (w5, h5, c5) = measure_span(frame, 0.25);
+    let linear_ratio = (c5 as f32 / c10 as f32).sqrt();
+    assert!(
+        w10 >= 12 && h10 >= 12,
+        "10 cm chip should cover >= 12x12 px, got {w10}x{h10} ({c10} px)"
+    );
+    assert!(
+        (0.42..=0.58).contains(&linear_ratio),
+        "5 cm chip linear footprint ({w5}x{h5}, {c5} px) must be ~0.5x of 10 cm chip ({w10}x{h10}, {c10} px), ratio={linear_ratio:.3}"
+    );
+}
+
+/// Phase 2 post-FSR 2 `"rubble draw"` checks sharing one `Frame` (`< 9 s` on lavapipe):
+/// 1. Foreground red chip occludes further blue chip via `Depth16Unorm` regardless of ring order.
+/// 2. Chip behind solid stone pillar draws `0` pixels (`hit_pos[cur].w` occlusion).
+/// 3. Sunlit vs roof-shadowed chips have `>= 3x` luminance ratio and `0` `AutoExposure` meter change.
+/// 4. `5 cm` carve chips render at half the linear screen footprint of `10 cm` fracture bricks.
+#[test]
+fn rubble_draw_depth_occlusion_lighting_and_footprint() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (w, h) = (160, 120);
+    let (world, _stone, red, blue, chalk) = render_test_world();
+    let gpu = sync_world(&device, &queue, &world);
+    let mut frame = Frame::with_threads(&device, &queue, [w, h], [w, h], ThreadPlan::here(None));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
+    });
+    frame.set_dt(0.0);
+
+    check_depth_order_independence(&mut frame, &gpu, red, blue, w, h);
+    check_pillar_occlusion(&mut frame, &gpu, red);
+    check_sun_vs_roof_shadow_and_zero_exposure_pump(&device, &queue, &mut frame, &gpu, chalk, w, h);
+    check_five_cm_vs_ten_cm_footprint(&mut frame, &gpu, red, w, h);
 }

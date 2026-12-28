@@ -846,6 +846,11 @@ pub const NAMES: &[Name] = &[
     scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
     scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
     scope(
+        "gpu:rubble draw",
+        Gpu,
+        "post-FSR 2 depth-buffered instanced 3D micro-rubble boxes",
+    ),
+    scope(
         "gpu:precip",
         Gpu,
         "post-FSR 2 stateless rain streaks, drifting snow, ground splashes and LIQUID rings",

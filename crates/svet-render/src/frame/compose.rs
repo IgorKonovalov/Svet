@@ -36,7 +36,10 @@ use crate::night::{
     NIGHT_TINT_ON,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
-use crate::rubble::{CHIP_ALIVE, CHIP_SLEEPING, RUBBLE_MAX_WAKE_BOXES};
+use crate::rubble::{
+    CHIP_ALIVE, CHIP_SLEEPING, RD_AUTO_EXPOSURE, RD_IDENTITY_TONE, RD_LAMP_ON, RD_SHADOWS,
+    RD_SKY_UNIFORM, RUBBLE_MAX_WAKE_BOXES,
+};
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use crate::weather::{
     WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP,
@@ -262,6 +265,11 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("CHIP_ALIVE", CHIP_ALIVE),
     ("CHIP_SLEEPING", CHIP_SLEEPING),
     ("RUBBLE_MAX_WAKE_BOXES", RUBBLE_MAX_WAKE_BOXES as u32),
+    ("RD_AUTO_EXPOSURE", RD_AUTO_EXPOSURE),
+    ("RD_IDENTITY_TONE", RD_IDENTITY_TONE),
+    ("RD_LAMP_ON", RD_LAMP_ON),
+    ("RD_SHADOWS", RD_SHADOWS),
+    ("RD_SKY_UNIFORM", RD_SKY_UNIFORM),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -402,6 +410,10 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     (
         "rubble_step.wgsl",
         include_str!("../shaders/rubble_step.wgsl"),
+    ),
+    (
+        "rubble_draw.wgsl",
+        include_str!("../shaders/rubble_draw.wgsl"),
     ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
@@ -604,6 +616,11 @@ pub fn shader_sources() -> Vec<ShaderSource> {
     ));
     out.push(s("far raster", super::far_field::raster_source(), "fs"));
     out.push(s("precip", crate::precip::precip_source(), "fs_precip"));
+    out.push(s(
+        "rubble draw",
+        crate::rubble::rubble_draw_source(),
+        "fs_rubble",
+    ));
     out
 }
 

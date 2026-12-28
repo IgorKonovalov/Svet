@@ -4,16 +4,28 @@
 //! `16,384` = `1.00 MiB` on `Portable`, `+0 B` idle until the first non-empty
 //! [`crate::Frame::push_rubble`]), stepped in compute by `rubble_step.wgsl` against `mirror.wgsl`
 //! 64-byte brick occupancy bitmasks with floor sleeping (`CHIP_SLEEPING`) and dirty-edit AABB
-//! wake-up.
+//! wake-up, and rendered post-FSR 2 by `rubble_draw.wgsl` as hardware-depth-buffered
+//! (`Depth16Unorm`) instanced 3D oriented boxes onto `Targets::output`.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
 
+use crate::frame::{
+    FLAG_SHADOWS, LIGHTING_AUTO_EXPOSURE, LIGHTING_IDENTITY_TONE_MAP, LIGHTING_LAMP,
+    ModuleOverrides, NO_OVERRIDES, Params, compose_over, joins, locate_message, touches,
+};
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
 
 /// WGSL source of the `"rubble step"` compute pass (`ADR-0138`).
 pub(crate) const RUBBLE_STEP_WGSL: &str = include_str!("shaders/rubble_step.wgsl");
+/// WGSL source of the post-FSR 2 `"rubble draw"` instanced 3D-box render pass (`ADR-0138`).
+pub(crate) const RUBBLE_DRAW_WGSL: &str = include_str!("shaders/rubble_draw.wgsl");
+
+/// Composed WGSL source (`prelude` + `rubble_draw.wgsl`) for `shader_sources()` and portability.
+pub(crate) fn rubble_draw_source() -> String {
+    compose_over(&[RUBBLE_DRAW_WGSL], &NO_OVERRIDES).source
+}
 
 /// Chip flag bit 0: slot holds a live chip.
 pub const CHIP_ALIVE: u32 = 1 << 0;
@@ -30,6 +42,18 @@ pub(crate) const RUBBLE_MAX_SPAWNS_PER_FRAME: usize = 4_096;
 pub(crate) const RUBBLE_MAX_WAKE_BOXES: usize = 16;
 /// Compute workgroup size of `rubble_step.wgsl`.
 pub(crate) const RUBBLE_WORKGROUP: u32 = 64;
+
+/// Flag bits packed into `RubbleDrawUniform::draw_info[0]`.
+pub(crate) const RD_AUTO_EXPOSURE: u32 = 1 << 0;
+pub(crate) const RD_IDENTITY_TONE: u32 = 1 << 1;
+pub(crate) const RD_LAMP_ON: u32 = 1 << 2;
+pub(crate) const RD_SHADOWS: u32 = 1 << 3;
+pub(crate) const RD_SKY_UNIFORM: u32 = 1 << 4;
+
+/// Reverse-Z near plane for `rubble_draw.wgsl` in voxels (`2.5 cm` at `0.10 m` scale).
+const RUBBLE_NEAR_Z: f32 = 0.25;
+/// Maximum draw distance for `rubble_draw.wgsl` in voxels (`40 m` at `0.10 m` scale).
+const RUBBLE_MAX_DRAW_DIST: f32 = 400.0;
 
 /// One GPU micro-rubble spawn submitted via [`crate::Frame::push_rubble`] (`ADR-0138`).
 #[repr(C)]
@@ -85,10 +109,57 @@ pub(crate) struct RubbleStepUniform {
 
 const _: () = assert!(size_of::<RubbleStepUniform>().is_multiple_of(16));
 
+/// Uniform block uploaded to `rubble_draw.wgsl` (`@group(0) @binding(0)`).
+#[repr(C)]
+#[derive(Clone, Copy, Default, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct RubbleDrawUniform {
+    /// `[cam_origin_x, y, z (voxels), voxel_size_m]`
+    pub(crate) cam_origin: [f32; 4],
+    /// `[cam_right_x, y, z, tan_left]`
+    pub(crate) cam_right: [f32; 4],
+    /// `[cam_up_x, y, z, tan_right]`
+    pub(crate) cam_up: [f32; 4],
+    /// `[cam_fwd_x, y, z, tan_up]`
+    pub(crate) cam_fwd: [f32; 4],
+    /// `[tan_down, output_w, output_h, internal_w]`
+    pub(crate) cam_misc: [f32; 4],
+    /// `[internal_h, manual_exposure, near_z, max_dist]`
+    pub(crate) cam_misc2: [f32; 4],
+    /// `[key_dir_x, y, z, has_key]`
+    pub(crate) key_dir: [f32; 4],
+    /// `[key_e_r, g, b (surface-attenuated), sky_on]`
+    pub(crate) key_e: [f32; 4],
+    /// `[lamp_pos_x, y, z, lamp_intensity]`
+    pub(crate) lamp_pos: [f32; 4],
+    /// `[lamp_dir_x, y, z, lamp_cos_inner]`
+    pub(crate) lamp_dir: [f32; 4],
+    /// `[lamp_col_r, g, b, lamp_cos_outer]`
+    pub(crate) lamp_col: [f32; 4],
+    /// `[window_min_x, y, z, window_min_mod]`
+    pub(crate) window_min: [i32; 4],
+    /// `[window_size_x, y, z, units_per_shard]`
+    pub(crate) window_size: [i32; 4],
+    /// `[store_origin_x, y, z, store_shift]`
+    pub(crate) store_origin: [i32; 4],
+    /// `[store_size_x, y, z, shard_magic]`
+    pub(crate) store_size: [i32; 4],
+    /// `[flags, frame, populated, _pad]`
+    pub(crate) draw_info: [u32; 4],
+}
+
+const _: () = assert!(size_of::<RubbleDrawUniform>().is_multiple_of(16));
+
 /// Prepared dispatch for one frame's `"rubble step"` compute pass.
 pub(crate) struct RubbleStepPlan {
     pub(crate) bind: wgpu::BindGroup,
     pub(crate) workgroups: u32,
+}
+
+/// Prepared draw call for one frame's post-FSR 2 `"rubble draw"` render pass.
+pub(crate) struct RubbleDrawPlan {
+    pub(crate) bind: wgpu::BindGroup,
+    pub(crate) depth_view: wgpu::TextureView,
+    pub(crate) instances: u32,
 }
 
 /// Arguments for [`RubbleState::prepare_step`].
@@ -104,9 +175,64 @@ pub(crate) struct RubbleStepArgs<'a> {
     pub(crate) wake_overflow: bool,
 }
 
+/// Arguments for [`RubbleState::prepare_draw`].
+pub(crate) struct RubbleDrawArgs<'a> {
+    pub(crate) device: &'a wgpu::Device,
+    pub(crate) queue: &'a wgpu::Queue,
+    pub(crate) binds: &'a BindCache,
+    pub(crate) world: &'a GpuWorld,
+    pub(crate) params: &'a Params,
+    pub(crate) sky: Option<&'a crate::sky::Sky>,
+    pub(crate) exposure_state: &'a wgpu::Buffer,
+    pub(crate) emission_scale: &'a wgpu::Buffer,
+    pub(crate) store_pool: &'a wgpu::Buffer,
+    pub(crate) hit_pos: &'a wgpu::Texture,
+    pub(crate) sky_e: &'a wgpu::Buffer,
+    pub(crate) output_size: [u32; 2],
+    pub(crate) internal_size: [u32; 2],
+    pub(crate) active: bool,
+}
+
+struct RubbleDepth {
+    _tex: wgpu::Texture,
+    view: wgpu::TextureView,
+    size: [u32; 2],
+}
+
+impl RubbleDepth {
+    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        let tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("rubble depth"),
+            size: wgpu::Extent3d {
+                width: size[0].max(1),
+                height: size[1].max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth16Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        Self {
+            _tex: tex,
+            view,
+            size,
+        }
+    }
+
+    fn bytes(&self) -> u64 {
+        u64::from(self.size[0]) * u64::from(self.size[1]) * 2
+    }
+}
+
 struct RubbleGpu {
     chips: wgpu::Buffer,
     step_uniform: wgpu::Buffer,
+    draw_uniform: wgpu::Buffer,
+    depth: Option<RubbleDepth>,
     capacity: u32,
 }
 
@@ -118,17 +244,165 @@ struct RubbleInner {
     populated: u32,
 }
 
-/// Lazy GPU micro-rubble ring state owned by [`crate::Frame`].
+fn rubble_draw_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
+    let uniform = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: vf,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let storage = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: vf,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    };
+    let tex = |binding, sample_type| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: vf,
+        ty: wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("rubble draw"),
+        entries: &[
+            uniform(0),
+            uniform(1),
+            storage(2),
+            storage(3),
+            storage(4),
+            storage(5),
+            storage(6),
+            storage(7),
+            storage(8),
+            storage(9),
+            storage(10),
+            storage(11),
+            tex(12, wgpu::TextureSampleType::Float { filterable: false }),
+            tex(13, wgpu::TextureSampleType::Sint),
+            uniform(14),
+        ],
+    })
+}
+
+fn build_rubble_draw_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    source: &str,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("rubble draw"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipe_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("rubble draw"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("rubble draw"),
+        layout: Some(&pipe_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs_rubble"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs_rubble"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            strip_index_format: None,
+            front_face: wgpu::FrontFace::Ccw,
+            cull_mode: None,
+            unclipped_depth: false,
+            polygon_mode: wgpu::PolygonMode::Fill,
+            conservative: false,
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: wgpu::TextureFormat::Depth16Unorm,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// Builds the `"rubble draw"` render pipeline as the renderer builds it (its layout, targets and
+/// `Depth16Unorm` state), for `internals::render_pipeline` (`examples/pipeline_times.rs`).
+pub(crate) fn rubble_draw_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    build_rubble_draw_pipeline(device, &rubble_draw_layout(device), &rubble_draw_source())
+}
+
+/// Evaluates Hillaire 2020 atmospheric transmittance along zenith cosine `mu` from `alt_km`
+/// above the planet surface so `rubble_draw.wgsl` matches `sky.wgsl::key_light_at`.
+fn sky_sun_transmittance(sky: &crate::sky::Sky, cam_z: f32, voxel_size: f32, mu: f32) -> [f32; 3] {
+    if mu <= 0.0 {
+        return [0.0; 3];
+    }
+    let a = &sky.atmosphere;
+    let alt_km = ((cam_z - sky.altitude_zero_z) * voxel_size + sky.base_altitude_m).max(0.0) * 1e-3;
+    let r0 = a.bottom_radius_km + alt_km;
+    let disc = (r0 * r0 * (mu * mu - 1.0) + a.top_radius_km * a.top_radius_km).max(0.0);
+    let t_top = (-r0 * mu + disc.sqrt()).max(0.0);
+    let steps = 16usize;
+    let dt = t_top / steps as f32;
+    let mut od = [0.0f32; 3];
+    for s in 0..steps {
+        let t = (s as f32 + 0.5) * dt;
+        let h = ((r0 * r0 + t * t + 2.0 * r0 * t * mu).sqrt() - a.bottom_radius_km).max(0.0);
+        let dr = (-h / a.rayleigh_scale_height_km.max(1e-3)).exp();
+        let dm = (-h / a.mie_scale_height_km.max(1e-3)).exp();
+        let doz = (1.0 - (h - 25.0).abs() / 15.0).max(0.0);
+        for (c, slot) in od.iter_mut().enumerate() {
+            let ext = a.rayleigh_scattering[c] * 1000.0 * dr
+                + a.mie_extinction[c] * 1000.0 * dm
+                + a.ozone_absorption[c] * 1000.0 * doz;
+            *slot += ext * dt;
+        }
+    }
+    od.map(|d| (-d).exp())
+}
+
+/// Lazy GPU micro-rubble ring and draw pipeline state owned by [`crate::Frame`].
 ///
-/// Allocates `0 B` and records `0` dispatches until the first non-empty
+/// Allocates `0 B` and records `0` dispatches/draws until the first non-empty
 /// [`crate::Frame::push_rubble`] call.
 pub(crate) struct RubbleState {
     inner: Mutex<RubbleInner>,
+    draw_layout: wgpu::BindGroupLayout,
+    draw_pipeline: OnceLock<wgpu::RenderPipeline>,
+    overrides: ModuleOverrides,
     last_step_dispatches: AtomicU32,
 }
 
 impl RubbleState {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(device: &wgpu::Device) -> Self {
         Self {
             inner: Mutex::new(RubbleInner {
                 pending: Vec::new(),
@@ -137,7 +411,53 @@ impl RubbleState {
                 cursor: 0,
                 populated: 0,
             }),
+            draw_layout: rubble_draw_layout(device),
+            draw_pipeline: OnceLock::new(),
+            overrides: ModuleOverrides::new(),
             last_step_dispatches: AtomicU32::new(0),
+        }
+    }
+
+    fn draw_pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+        self.draw_pipeline.get_or_init(|| {
+            let src = if touches(&[RUBBLE_DRAW_WGSL], &self.overrides) {
+                compose_over(&[RUBBLE_DRAW_WGSL], &self.overrides).source
+            } else {
+                rubble_draw_source()
+            };
+            build_rubble_draw_pipeline(device, &self.draw_layout, &src)
+        })
+    }
+
+    /// Rebuilds the `"rubble draw"` render pipeline during `Frame::reload_shaders` if already built.
+    pub(crate) fn rebuild_draw(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+    ) -> Result<Option<wgpu::RenderPipeline>, String> {
+        if self.draw_pipeline.get().is_none() || !joins(&[RUBBLE_DRAW_WGSL], changed) {
+            return Ok(None);
+        }
+        let composed = compose_over(&[RUBBLE_DRAW_WGSL], overrides);
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let pipe = build_rubble_draw_pipeline(device, &self.draw_layout, &composed.source);
+        match pollster::block_on(scope.pop()) {
+            None => Ok(Some(pipe)),
+            Some(e) => Err(locate_message(&composed, "rubble draw", &e.to_string())),
+        }
+    }
+
+    pub(crate) fn swap_draw(
+        &mut self,
+        pipe: Option<wgpu::RenderPipeline>,
+        overrides: &ModuleOverrides,
+    ) {
+        self.overrides = overrides.clone();
+        if let Some(p) = pipe {
+            let cell = OnceLock::new();
+            let _ = cell.set(p);
+            self.draw_pipeline = cell;
         }
     }
 
@@ -151,6 +471,17 @@ impl RubbleState {
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         inner.pending.extend_from_slice(spawns);
+    }
+
+    /// Releases the lazy `Depth16Unorm` texture on resize so the next active draw recreates it.
+    pub(crate) fn clear_depth(&mut self) {
+        let inner = self
+            .inner
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(g) = inner.gpu.as_mut() {
+            g.depth = None;
+        }
     }
 
     /// Updates the profile-derived chip ring capacity; drops any existing ring whose capacity
@@ -185,16 +516,18 @@ impl RubbleState {
         self.last_step_dispatches.store(0, Ordering::Relaxed);
     }
 
-    /// Bytes occupied by allocated micro-rubble GPU buffers (`0` while idle).
+    /// Bytes occupied by allocated micro-rubble GPU buffers and lazy depth target (`0` while idle).
     pub(crate) fn bytes(&self) -> u64 {
         let inner = self
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inner
-            .gpu
-            .as_ref()
-            .map_or(0, |g| g.chips.size() + g.step_uniform.size())
+        inner.gpu.as_ref().map_or(0, |g| {
+            g.chips.size()
+                + g.step_uniform.size()
+                + g.draw_uniform.size()
+                + g.depth.as_ref().map_or(0, RubbleDepth::bytes)
+        })
     }
 
     /// Active ring capacity (slots) derived from the frame's profile.
@@ -272,9 +605,17 @@ impl RubbleState {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            let draw_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("rubble draw uniform"),
+                size: size_of::<RubbleDrawUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
             inner.gpu = Some(RubbleGpu {
                 chips,
                 step_uniform,
+                draw_uniform,
+                depth: None,
                 capacity,
             });
         }
@@ -349,6 +690,177 @@ impl RubbleState {
             workgroups: populated.div_ceil(RUBBLE_WORKGROUP),
         })
     }
+
+    /// Prepares the post-FSR 2 `"rubble draw"` render pass (`None` when idle or non-shaded).
+    pub(crate) fn prepare_draw(&self, args: RubbleDrawArgs<'_>) -> Option<RubbleDrawPlan> {
+        if !args.active {
+            return None;
+        }
+        let mut inner = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let populated = inner.populated;
+        let gpu = inner.gpu.as_mut()?;
+        if populated == 0 {
+            return None;
+        }
+        if gpu
+            .depth
+            .as_ref()
+            .is_none_or(|d| d.size != args.output_size)
+        {
+            gpu.depth = Some(RubbleDepth::new(args.device, args.output_size));
+        }
+        let depth_view = gpu.depth.as_ref().expect("depth allocated").view.clone();
+
+        let v = &args.params.views[0];
+        let vox_m = args.world.voxel_size();
+        let (key_dir, key_e, sky_on, sky_uniform) = match args.sky {
+            Some(s) => match s.key_light() {
+                Some((_, b)) => {
+                    let tr = sky_sun_transmittance(s, v.origin[2], vox_m, b.direction[2]);
+                    (
+                        [b.direction[0], b.direction[1], b.direction[2], 1.0],
+                        [
+                            b.illuminance[0] * tr[0],
+                            b.illuminance[1] * tr[1],
+                            b.illuminance[2] * tr[2],
+                            1.0,
+                        ],
+                        true,
+                        false,
+                    )
+                }
+                None => ([0.0; 4], [0.0, 0.0, 0.0, 1.0], true, s.uniform.is_some()),
+            },
+            None => ([0.0; 4], [0.0; 4], false, false),
+        };
+        let mut flags = 0u32;
+        if (args.params.lighting & LIGHTING_AUTO_EXPOSURE) != 0 {
+            flags |= RD_AUTO_EXPOSURE;
+        }
+        if (args.params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0 {
+            flags |= RD_IDENTITY_TONE;
+        }
+        if (args.params.lighting & LIGHTING_LAMP) != 0 {
+            flags |= RD_LAMP_ON;
+        }
+        if (args.params.flags & FLAG_SHADOWS) != 0 {
+            flags |= RD_SHADOWS;
+        }
+        if sky_on && sky_uniform {
+            flags |= RD_SKY_UNIFORM;
+        }
+        let lamp = &args.params.lamp;
+        let u = RubbleDrawUniform {
+            cam_origin: [v.origin[0], v.origin[1], v.origin[2], vox_m],
+            cam_right: [v.right[0], v.right[1], v.right[2], v.tan_left],
+            cam_up: [v.up[0], v.up[1], v.up[2], v.tan_right],
+            cam_fwd: [v.fwd[0], v.fwd[1], v.fwd[2], v.tan_up],
+            cam_misc: [
+                v.tan_down,
+                args.output_size[0] as f32,
+                args.output_size[1] as f32,
+                args.internal_size[0] as f32,
+            ],
+            cam_misc2: [
+                args.internal_size[1] as f32,
+                args.params.exposure.max(1e-6),
+                RUBBLE_NEAR_Z,
+                RUBBLE_MAX_DRAW_DIST,
+            ],
+            key_dir,
+            key_e,
+            lamp_pos: [lamp.pos[0], lamp.pos[1], lamp.pos[2], lamp.intensity],
+            lamp_dir: [lamp.dir[0], lamp.dir[1], lamp.dir[2], lamp.cos_inner],
+            lamp_col: [lamp.color[0], lamp.color[1], lamp.color[2], lamp.cos_outer],
+            window_min: [
+                args.params.window_min[0],
+                args.params.window_min[1],
+                args.params.window_min[2],
+                args.params.window_min_mod as i32,
+            ],
+            window_size: [
+                args.params.window_size[0],
+                args.params.window_size[1],
+                args.params.window_size[2],
+                args.params.units_per_shard as i32,
+            ],
+            store_origin: args.params.store_origin,
+            store_size: args.params.store_size,
+            draw_info: [flags, args.params.frame, populated, 48],
+        };
+        args.queue
+            .write_buffer(&gpu.draw_uniform, 0, bytemuck::bytes_of(&u));
+
+        let bind = args.binds.io_at(
+            args.device,
+            &self.draw_layout,
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
+            &[
+                Res::Buf(&gpu.draw_uniform),
+                Res::Buf(args.exposure_state),
+                Res::Buf(&gpu.chips),
+                Res::Buf(args.world.materials()),
+                Res::Buf(args.emission_scale),
+                Res::Buf(args.store_pool),
+                Res::Buf(args.world.table()),
+                Res::Buf(args.world.records()),
+                Res::Buf(args.world.pool_shard(0)),
+                Res::Buf(args.world.pool_shard(1)),
+                Res::Buf(args.world.pool_shard(2)),
+                Res::Buf(args.world.pool_shard(3)),
+                Res::Tex(args.hit_pos),
+                Res::Tex(args.world.column_map()),
+                Res::Buf(args.sky_e),
+            ],
+        );
+        Some(RubbleDrawPlan {
+            bind,
+            depth_view,
+            instances: populated,
+        })
+    }
+
+    /// Records the post-FSR 2 depth-buffered instanced 3D-box micro-rubble render pass onto
+    /// `output_view`.
+    pub(crate) fn encode_draw(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        output_view: &wgpu::TextureView,
+        plan: &RubbleDrawPlan,
+        timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
+        let pipe = self.draw_pipeline(device);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("rubble draw"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: output_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &plan.depth_view,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(0.0),
+                    store: wgpu::StoreOp::Discard,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipe);
+        pass.set_bind_group(0, &plan.bind, &[]);
+        pass.draw(0..36, 0..plan.instances);
+    }
 }
 
 /// Low-bias 32-bit hash matching `common.wgsl::hash_u32`.
@@ -374,20 +886,26 @@ fn build_chip(s: GpuRubbleSpawn, slot: u32, restitution: u8, friction: u8) -> Ru
     let h2 = hash_u32(h1 ^ 0x9FB2_1C65);
     let h3 = hash_u32(h2 ^ 0x27D4_EB2D);
 
-    // Uniform-ish random initial orientation from seed/slot.
-    let u1 = hash_unit(h0);
-    let u2 = hash_unit(h1) * std::f32::consts::TAU;
-    let u3 = hash_unit(h2) * std::f32::consts::TAU;
-    let r1 = (1.0 - u1).max(0.0).sqrt();
-    let r2 = u1.max(0.0).sqrt();
-    let rot_q = [r1 * u2.sin(), r1 * u2.cos(), r2 * u3.sin(), r2 * u3.cos()];
+    let rot_q = if seed == 0 {
+        [0.0, 0.0, 0.0, 1.0]
+    } else {
+        let u1 = hash_unit(h0);
+        let u2 = hash_unit(h1) * std::f32::consts::TAU;
+        let u3 = hash_unit(h2) * std::f32::consts::TAU;
+        let r1 = (1.0 - u1).max(0.0).sqrt();
+        let r2 = u1.max(0.0).sqrt();
+        [r1 * u2.sin(), r1 * u2.cos(), r2 * u3.sin(), r2 * u3.cos()]
+    };
 
-    // Deterministic angular velocity scaled mildly by launch speed.
     let speed = (s.vel_voxels_s[0] * s.vel_voxels_s[0]
         + s.vel_voxels_s[1] * s.vel_voxels_s[1]
         + s.vel_voxels_s[2] * s.vel_voxels_s[2])
         .sqrt();
-    let spin_amp = (speed * 0.25).clamp(1.5, 9.0);
+    let spin_amp = if seed == 0 && speed == 0.0 {
+        0.0
+    } else {
+        (speed * 0.25).clamp(1.5, 9.0)
+    };
     let ang_vel = [
         (hash_unit(h3) * 2.0 - 1.0) * spin_amp,
         (hash_unit(hash_u32(h3 ^ 1)) * 2.0 - 1.0) * spin_amp,
