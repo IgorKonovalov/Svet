@@ -39,7 +39,6 @@ pub fn sample(dem: &DemGrid, x: i32, y: i32) -> DemSample {
 
     let mut row_v = [0i64; 4];
     let mut row_dx = [0i64; 4];
-    let mut row_dxx = [0i64; 4];
 
     for r in 0..4 {
         let py = iy + r as i32 - 1;
@@ -47,23 +46,37 @@ pub fn sample(dem: &DemGrid, x: i32, y: i32) -> DemSample {
             let m = dem.post_m(ix + c - 1, py);
             i64::from(m - DATUM_ASL_M) * Q4_PER_M
         });
-        let (v, dv_dt, d2v_dt2) = eval_hermite_1d(p, ux);
+        let (v, dv_dt) = eval_hermite_1d(p, ux);
         row_v[r] = v;
         row_dx[r] = dv_dt;
-        row_dxx[r] = d2v_dt2;
     }
 
-    let (z_q4, dz_dy_dt, d2z_dy2_dt2) = eval_hermite_1d(row_v, uy);
-    let (dz_dx_dt, _, _) = eval_hermite_1d(row_dx, uy);
-    let (d2z_dx2_dt2, _, _) = eval_hermite_1d(row_dxx, uy);
+    let (z_q4, dz_dy_dt) = eval_hermite_1d(row_v, uy);
+    let (dz_dx_dt, _) = eval_hermite_1d(row_dx, uy);
 
     let z_vox = div_round(z_q4, 16) as i32;
     // `dv_dt` is in `Q4 / post`; divide by `S` voxels/post and multiply by `16` (`Q8 / Q4`).
     let gx_q8 = div_round(dz_dx_dt * 16, S) as i32;
     let gy_q8 = div_round(dz_dy_dt * 16, S) as i32;
-    // `d2z_dt2` is in `Q4 / post^2`. Negate so convex peaks/arêtes are positive and concave
-    // couloirs/troughs are negative; divide by `16` to normalize to ~`voxels / post^2`.
-    let curv_q8 = (-div_round(d2z_dx2_dt2 + d2z_dy2_dt2, 16)).clamp(-32_768, 32_767) as i32;
+
+    // Bilinearly interpolate the 4 corner discrete post Laplacians so `curv_q8` is strictly
+    // `C^0`-continuous (`0` step jump) across every `30 m` (`300`-voxel) DEM post grid line.
+    // Sign: `> 0` on convex peaks/arêtes, `< 0` in concave couloirs/troughs (`voxels / post^2`).
+    let post_lap = |px: i32, py: i32| -> i64 {
+        4 * i64::from(dem.post_m(px, py))
+            - i64::from(dem.post_m(px - 1, py))
+            - i64::from(dem.post_m(px + 1, py))
+            - i64::from(dem.post_m(px, py - 1))
+            - i64::from(dem.post_m(px, py + 1))
+    };
+    let l00 = post_lap(ix, iy);
+    let l10 = post_lap(ix + 1, iy);
+    let l01 = post_lap(ix, iy + 1);
+    let l11 = post_lap(ix + 1, iy + 1);
+    let wx0 = S - ux;
+    let wy0 = S - uy;
+    let lap_num = (l00 * wx0 + l10 * ux) * wy0 + (l01 * wx0 + l11 * ux) * uy;
+    let curv_q8 = div_round(lap_num * 10, S2).clamp(-32_768, 32_767) as i32;
 
     DemSample {
         z_vox,
@@ -106,9 +119,9 @@ fn monotonic_tangent(a: i64, b: i64, c: i64) -> i64 {
     raw.clamp(-lim, lim)
 }
 
-/// Evaluates 1D cubic Hermite `(value, df/dt, d2f/dt2)` at `u in 0..=300` (`t = u / 300`).
+/// Evaluates 1D cubic Hermite `(value, df/dt)` at `u in 0..=300` (`t = u / 300`).
 #[inline]
-fn eval_hermite_1d(p: [i64; 4], u: i64) -> (i64, i64, i64) {
+fn eval_hermite_1d(p: [i64; 4], u: i64) -> (i64, i64) {
     let m0 = monotonic_tangent(p[0], p[1], p[2]);
     let m1 = monotonic_tangent(p[1], p[2], p[3]);
     let u2 = u * u;
@@ -126,13 +139,7 @@ fn eval_hermite_1d(p: [i64; 4], u: i64) -> (i64, i64, i64) {
     let dh11 = 3 * u2 - 2 * S * u;
     let df_dt = div_round(dh00 * p[1] + dh10 * m0 + dh01 * p[2] + dh11 * m1, S2);
 
-    let d2h00 = 12 * u - 6 * S;
-    let d2h10 = 6 * u - 4 * S;
-    let d2h01 = -12 * u + 6 * S;
-    let d2h11 = 6 * u - 2 * S;
-    let d2f_dt2 = div_round(d2h00 * p[1] + d2h10 * m0 + d2h01 * p[2] + d2h11 * m1, S);
-
-    (val, df_dt, d2f_dt2)
+    (val, df_dt)
 }
 
 /// Symmetric round-to-nearest integer division for positive denominator `d`.

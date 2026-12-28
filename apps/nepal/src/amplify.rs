@@ -137,7 +137,7 @@ pub fn macro_column(seed: u64, dem: &DemGrid, x: i32, y: i32) -> AmplifiedColumn
     let slope_q8 =
         (i64::from(base.grad_q8[0]).pow(2) + i64::from(base.grad_q8[1]).pow(2)).isqrt() as i32;
     let tarn_hit = tarns::sample(seed, x, y, base.z_vox);
-    let in_tarn_water = tarn_hit.is_some_and(|(bed, lvl)| bed < lvl);
+    let in_tarn_water = tarn_hit.is_some_and(|t| t.water_z > t.bed_z);
     // Smooth spire sharpening on high convex ridges (`curv_q8 > 14`, `z > 5,400 m`) without
     // high-frequency 1.6-6.4 m crag noise or 10 cm blue-ice crevasses.
     let spire_z = if !in_tarn_water && base.z_vox > 14_000 && base.curv_q8 > 14 {
@@ -148,13 +148,15 @@ pub fn macro_column(seed: u64, dem: &DemGrid, x: i32, y: i32) -> AmplifiedColumn
         0
     };
     let glacier = GlacierSample::default();
-    let (solid_z, water_z) = if let Some((bed_z, level_z)) = tarn_hit {
-        let dry_z = base.z_vox + spire_z;
-        if bed_z < level_z {
-            (bed_z, level_z)
+    let (solid_z, water_z) = if let Some(tarn) = tarn_hit {
+        if tarn.water_z > tarn.bed_z {
+            (tarn.bed_z, tarn.water_z)
+        } else if tarn.in_basin {
+            let blend_q8 = ((tarn.bed_z - tarn.level_z) * 256 / 40).clamp(0, 256);
+            let s = (tarn.bed_z + ((spire_z * blend_q8) >> 8)).max(tarn.level_z);
+            (s, s)
         } else {
-            let blend_q8 = ((bed_z - level_z) * 256 / 40).clamp(0, 256);
-            let s = bed_z + (((dry_z - bed_z) * blend_q8) >> 8);
+            let s = tarn.bed_z + ((spire_z * tarn.outer_amp_q8) >> 8);
             (s, s)
         }
     } else {
@@ -279,7 +281,7 @@ pub fn column_with_pivots(
 
     // Evaluate tarn basin first: calm water bowls dampen sub-30 m rock erosion smoothly.
     let tarn_hit = tarns::sample(seed, x, y, base.z_vox);
-    let in_tarn_water = tarn_hit.is_some_and(|(bed, lvl)| bed < lvl);
+    let in_tarn_water = tarn_hit.is_some_and(|t| t.water_z > t.bed_z);
 
     // Sub-30 m branching couloir & rib erosion (skipped on flat tarn beds for speed & cleanliness).
     let (erode_vox, erode_grad_q8) = if in_tarn_water || base_slope_q8 < 24 {
@@ -315,18 +317,23 @@ pub fn column_with_pivots(
         glacier::sample(seed, x, y, &base, slope_q8)
     };
 
-    let (solid_z, water_z) = if let Some((bed_z, level_z)) = tarn_hit {
-        let dry_z = base.z_vox + erode_vox + crag_z + glacier.delta_z;
-        if bed_z < level_z {
-            (bed_z, level_z)
+    let amp_delta = erode_vox + crag_z + glacier.delta_z;
+    let (solid_z, water_z) = if let Some(tarn) = tarn_hit {
+        if tarn.water_z > tarn.bed_z {
+            (tarn.bed_z, tarn.water_z)
+        } else if tarn.in_basin {
+            // Smooth shoreline blend from basin lip to amplified surrounding moraine without
+            // letting negative erosion drop the inner rim below hydrostatic `level_z`.
+            let blend_q8 = ((tarn.bed_z - tarn.level_z) * 256 / 40).clamp(0, 256);
+            let s = (tarn.bed_z + ((amp_delta * blend_q8) >> 8)).max(tarn.level_z);
+            (s, s)
         } else {
-            // Smooth shoreline blend from basin lip to amplified surrounding moraine.
-            let blend_q8 = ((bed_z - level_z) * 256 / 40).clamp(0, 256);
-            let s = bed_z + (((dry_z - bed_z) * blend_q8) >> 8);
+            // Outer terminal-moraine embankment tapers smoothly back to natural `base_z + amp_delta`.
+            let s = tarn.bed_z + ((amp_delta * tarn.outer_amp_q8) >> 8);
             (s, s)
         }
     } else {
-        let s = base.z_vox + erode_vox + crag_z + glacier.delta_z;
+        let s = base.z_vox + amp_delta;
         (s, s)
     };
 
@@ -364,7 +371,7 @@ pub fn column_with_pivots(
 /// uniform without per-voxel noise evaluation.
 pub fn footprint_z_bounds(dem: &DemGrid, lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i32, i32) {
     let (dem_lo, dem_hi) = dem.footprint_z_bounds(lo_xy, hi_xy);
-    let (tarn_down, tarn_water_max) = tarns::footprint_bounds(lo_xy, hi_xy);
+    let (tarn_down, tarn_top_max) = tarns::footprint_bounds(lo_xy, hi_xy);
 
     let glacier_active = dem_hi >= glacier::GLACIER_MIN_Z - 400;
     let max_up = MAX_CRAG_UP + if glacier_active { MAX_GLACIER_UP } else { 0 };
@@ -372,7 +379,7 @@ pub fn footprint_z_bounds(dem: &DemGrid, lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i
         (MAX_CRAG_DOWN + if glacier_active { MAX_GLACIER_DOWN } else { 0 }).max(tarn_down + 16);
 
     let z_lo = dem_lo - max_down;
-    let z_hi = (dem_hi + max_up).max(tarn_water_max);
+    let z_hi = dem_hi.max(tarn_top_max) + max_up;
     (z_lo, z_hi)
 }
 
@@ -487,11 +494,10 @@ fn granite_strata(seed: u64, rows: &Rows, x: i32, y: i32, z: i32, curv_q8: i32) 
         .value;
 
     let vein_ridge = 32_768 - n_vein.abs();
-    // Convex arêtes expose more pale leucogranite; shaded concave faces read darker gneiss.
-    let score = (n_patch >> 1)
-        + ((vein_ridge - 16_384) >> 1)
-        + (n_streak >> 2)
-        + if curv_q8 > 6 { 3_600 } else { -1_800 };
+    // Smooth clamped linear ramp: convex arêtes expose more pale leucogranite; shaded concave
+    // faces read darker gneiss (zero binary curvature step).
+    let curv_bias = ((curv_q8 + 6) * 225 - 1_800).clamp(-1_800, 3_600);
+    let score = (n_patch >> 1) + ((vein_ridge - 16_384) >> 1) + (n_streak >> 2) + curv_bias;
     if score >= 1_200 {
         rows.granite
     } else {
@@ -561,26 +567,32 @@ fn surface_weights(
     let n_snow = GradientNoise::new(seed ^ SNOW_JITTER_SALT, 9)
         .sample2([x, y])
         .value;
-    let snow_jitter = (n_snow * 520) >> 15;
+    let n_snow_fine = GradientNoise::new(seed ^ SNOW_JITTER_SALT ^ 0x3C, 6)
+        .sample2([x, y])
+        .value;
+    let snow_jitter = (n_snow * 520 + n_snow_fine * 160) >> 15;
     let aspect_shift = (aspect_north_q8 * 1_600) >> 8;
 
-    // Concave chutes (`curv_q8 < -4` or `erode_vox < -4`) collect windblown snow couloirs!
-    let concavity = (-erode_vox).max(0) * 95 + (-curv_q8).max(0) * 35;
+    // Multi-scale organic curvature perturbation so snow-to-scree iso-contours curve naturally
+    // with zero axis-aligned 30 m grid lines.
+    let curv_eff = curv_q8 + ((n_snow >> 12) + (n_snow_fine >> 13));
+
+    // Concave chutes (`curv_eff < 0` or `erode_vox < 0`) collect windblown snow couloirs.
+    let concavity = (-erode_vox).max(0) * 95 + (-curv_eff).max(0) * 35;
     let couloir_bonus = concavity.min(3_200);
     let eff_z = solid_z + snow_jitter + aspect_shift + couloir_bonus;
 
-    // Steep convex granite walls (`slope > 50 deg`, `slope_q8 >= 305`, `curv_q8 >= 0`, `erode_vox >= 0`)
-    // shed snow cleanly so fluted leucogranite & dark gneiss strata stand exposed, while
-    // concave chutes (`erode_vox < -4` or `curv_q8 < -8`) retain snow couloirs up to ~63 deg!
-    let in_concave_chute = erode_vox <= -4 || curv_q8 <= -8;
-    let max_snow_slope = if in_concave_chute {
-        560
-    } else if curv_q8 > 6 {
-        // Convex arêtes shed snow aggressively past 46 deg (`slope_q8 > 265`).
-        265 + ((solid_z - 28_000).max(0) / 160).min(30)
-    } else {
-        310 + ((solid_z - 20_000).max(0) / 140).min(60)
-    };
+    // Smooth clamped linear ramps for snow retention slope: steep convex granite walls
+    // (`slope_q8 >= 305`, `curv_eff > 2`) shed snow cleanly while concave chutes smoothly ramp
+    // retention up to ~65 deg (`slope_q8 = 560`) with zero binary curvature/erosion steps.
+    let erode_chute_q8 = ((-erode_vox - 1) * 48).clamp(0, 256);
+    let curv_chute_q8 = ((-curv_eff - 2) * 24).clamp(0, 256);
+    let chute_q8 = erode_chute_q8.max(curv_chute_q8);
+    let convex_q8 = ((curv_eff - 2) * 20).clamp(0, 256);
+    let neutral_slope = 310 + ((solid_z - 20_000).max(0) / 140).min(60);
+    let convex_slope = 265 + ((solid_z - 28_000).max(0) / 160).min(30);
+    let base_slope = neutral_slope - (((neutral_slope - convex_slope) * convex_q8) >> 8);
+    let max_snow_slope = base_slope + (((560 - base_slope) * chute_q8) >> 8);
     let slope_keep = ((max_snow_slope - slope_q8) * 4).clamp(0, 256);
     let alt_snow = ((eff_z - (SNOWLINE_BASE_Z - 600)) * 256 / 1_200).clamp(0, 256);
     let mut snow_q8 = ((alt_snow * slope_keep) >> 8).clamp(0, 256);

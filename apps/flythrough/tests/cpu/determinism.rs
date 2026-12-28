@@ -1036,7 +1036,7 @@ fn verify_beach_logfile_round_trip(
 }
 
 const ATOLL_VECTOR: [u64; 2] = [0xd278_6fe5_552c_23f3, 0x494c_9d54_d47b_8e6d];
-const NEPAL_VECTOR: [u64; 2] = [0xddd3_e0d1_2f92_e4b1, 0xe706_b7b5_0d93_6dab];
+const NEPAL_VECTOR: [u64; 2] = [0xc3fd_6224_b097_39e6, 0x9652_2fae_3f02_af92];
 const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x3789_ec4c_7568_b5b6];
 
 const BIOMES_VECTOR: [u64; 11] = [
