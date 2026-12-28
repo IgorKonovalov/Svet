@@ -33,7 +33,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn each_choice_gives_its_exact_flag_list() {
     let r = Path::new("R");
-    let table: [(RunSpec, &str); 10] = [
+    let table: [(RunSpec, &str); 11] = [
         (
             RunSpec {
                 scene: Scene::Cave,
@@ -124,6 +124,15 @@ fn each_choice_gives_its_exact_flag_list() {
             },
             "--source ruins --time 16:45 --lamp off --tester --path ruins --path-mode bench --render 1920x1080 --profile rich --report R",
         ),
+        (
+            RunSpec {
+                scene: Scene::NotreDame,
+                mode: PathMode::Tour,
+                output: Output::Hd1080,
+                profile: Profile::Rich,
+            },
+            "--source notre-dame --tester --path notre-dame --path-mode tour --render 1920x1080 --profile rich --report R",
+        ),
     ];
     for (spec, want) in table {
         let want: Vec<&str> = want.split(' ').collect();
@@ -165,13 +174,13 @@ fn the_menu_keys_make_the_run() {
     assert_eq!(m.key(KeyCode::Digit9), Some(MenuCommand::Quit));
 }
 
-/// The scene row cycles the tester's seven scenes in order and wraps, including `castle-sun`
-/// between `castle` and `outdoor`.
+/// The scene row cycles the tester's scenes in order and wraps, including `castle-sun`
+/// between `castle` and `outdoor` and `notre-dame` after `ruins`.
 #[test]
-fn the_scene_row_cycles_the_testers_seven_scenes() {
+fn the_scene_row_cycles_the_testers_scenes() {
     let mut m = Menu::default();
     let mut seen = vec![m.scene.name()];
-    for _ in 0..7 {
+    for _ in 0..Scene::TESTER.len() {
         assert_eq!(m.key(KeyCode::Digit1), None);
         seen.push(m.scene.name());
     }
@@ -184,8 +193,9 @@ fn the_scene_row_cycles_the_testers_seven_scenes() {
             "outdoor",
             "woods",
             "ruins",
+            "notre-dame",
             "cave",
-            "showcase"
+            "showcase",
         ]
     );
 }

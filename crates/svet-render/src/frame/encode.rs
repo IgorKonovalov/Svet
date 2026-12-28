@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 38] = [
+pub const FRAME_PASSES: [&str; 39] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -24,6 +24,7 @@ pub const FRAME_PASSES: [&str; 38] = [
     "water wave",
     "hit",
     "sky aerial",
+    "far skirt",
     "froxel depth",
     "froxel scatter",
     "froxel integrate",
@@ -117,6 +118,7 @@ pub(super) struct Binds<'a> {
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
     pub(super) hit_bind: wgpu::BindGroup,
+    pub(super) far_skirt_bind: Option<wgpu::BindGroup>,
     pub(super) light_bind: wgpu::BindGroup,
     pub(super) temporal_bind: wgpu::BindGroup,
     pub(super) filtering: bool,
@@ -640,33 +642,6 @@ impl Frame {
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
     }
 
-    /// Builds the `"water wave"` pass dispatches for the active frame (empty on dry worlds).
-    fn water_wave_dispatches<'a>(&'a self, binds: &'a Binds<'a>) -> Dispatches<'a> {
-        let mut out = Dispatches::default();
-        if let Some(plan) = &binds.water_wave {
-            let device = &self.device;
-            let world = &binds.world_bind;
-            let wave_wgs = [
-                WATER_WAVE_RES.div_ceil(WORKGROUP),
-                WATER_WAVE_RES.div_ceil(WORKGROUP),
-            ];
-            if let Some(b) = &plan.bathy_bind {
-                out.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_WATER_BATHY),
-                    b,
-                    2,
-                    wave_wgs,
-                ));
-            }
-            let step_pipe = self.pipes.pipeline(device, P_WATER_WAVE);
-            for b in &plan.step_binds {
-                out.push(frame_pass(world, step_pipe, b, 2, wave_wgs));
-            }
-        }
-        out
-    }
-
     /// Builds the `"light"` compute dispatch for the active frame.
     fn light_dispatch<'a>(&'a self, binds: &'a Binds<'_>, full: [u32; 2]) -> Dispatches<'a> {
         Dispatches::one(Dispatch {
@@ -680,20 +655,6 @@ impl Frame {
             workgroups: [full[0], full[1], 1],
             indirect: None,
         })
-    }
-
-    /// Builds the `"rubble step"` compute dispatch for the active frame (empty while idle).
-    fn rubble_step_dispatches<'a>(&'a self, binds: &'a Binds<'_>) -> Dispatches<'a> {
-        let Some(plan) = &binds.rubble_step else {
-            return Dispatches::default();
-        };
-        Dispatches::one(frame_pass(
-            &binds.world_bind,
-            self.pipes.pipeline(&self.device, P_RUBBLE_STEP),
-            &plan.bind,
-            2,
-            [plan.workgroups, 1],
-        ))
     }
 
     /// Builds the `liquid` and `composite` dispatches that read `@group(1)` `Group::Clouds`.
@@ -726,6 +687,48 @@ impl Frame {
         [liquid, composite]
     }
 
+    /// Probe trace, blend and gather dispatches plus counter update for `record`.
+    fn probe_dispatches<'a>(
+        &'a self,
+        world: &'a wgpu::BindGroup,
+        probe_bind: Option<&'a wgpu::BindGroup>,
+        gather_bind: Option<&'a wgpu::BindGroup>,
+        updates: u32,
+        full: [u32; 2],
+    ) -> [Dispatches<'a>; 2] {
+        let mut gather = Dispatches::default();
+        let mut probes = Dispatches::default();
+        if let (Some(b), Some(g)) = (probe_bind, gather_bind) {
+            gather.push(Dispatch {
+                pipeline: self.pipes.pipeline(&self.device, P_GATHER),
+                groups: [Some(world), None, Some(g), Some(b)],
+                workgroups: [full[0], full[1], 1],
+                indirect: None,
+            });
+            if updates > 0 {
+                probes.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(&self.device, P_PROBE_TRACE),
+                    b,
+                    3,
+                    [updates, 1],
+                ));
+                probes.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(&self.device, P_PROBE_BLEND),
+                    b,
+                    3,
+                    [updates, 1],
+                ));
+            }
+        }
+        self.probe.dispatches.store(
+            (gather.len() + probes.len()) as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        [probes, gather]
+    }
+
     /// The encode's record stage: FSR 2's inputs, the dispatches of every pass, the frame's
     /// parameters written, each pass recorded in [`FRAME_PASSES`] order, and the exposure.
     fn record(
@@ -736,7 +739,6 @@ impl Frame {
         timer: Option<&PassTimer>,
         keep: Keep,
     ) {
-        let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
         let c = self.cur;
@@ -764,36 +766,13 @@ impl Frame {
         let water_wave = self.water_wave_dispatches(binds);
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
-        let mut gather = Dispatches::default();
-        let mut probes = Dispatches::default();
         let (probe_bind, gather_bind, updates) = self.probe_binds(encoder, uni, &mut p);
-        if let (Some(b), Some(g)) = (&probe_bind, &gather_bind) {
-            gather.push(Dispatch {
-                pipeline: self.pipes.pipeline(device, P_GATHER),
-                groups: [Some(world), None, Some(g), Some(b)],
-                workgroups: [full[0], full[1], 1],
-                indirect: None,
-            });
-            if updates > 0 {
-                probes.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_PROBE_TRACE),
-                    b,
-                    3,
-                    [updates, 1],
-                ));
-                probes.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_PROBE_BLEND),
-                    b,
-                    3,
-                    [updates, 1],
-                ));
-            }
-        }
-        self.probe.dispatches.store(
-            (gather.len() + probes.len()) as u32,
-            std::sync::atomic::Ordering::Relaxed,
+        let [probes, gather] = self.probe_dispatches(
+            world,
+            probe_bind.as_ref(),
+            gather_bind.as_ref(),
+            updates,
+            full,
         );
         p.cam_chunk = cam_chunk(&p.views[0]);
         p.voxel_size = binds.voxel_size;
@@ -832,6 +811,12 @@ impl Frame {
             &binds.clouds_bind,
             &binds.clouds_bsm_bind,
         );
+        let far_skirt = self.far_skirt_dispatches(
+            world,
+            &binds.clouds_bsm_bind,
+            binds.far_skirt_bind.as_ref(),
+            full,
+        );
         let [cloud_sky, cloud_bsm, cloud_march, cloud_reconstruct] =
             self.cloud_dispatches(world, binds.cloud_passes.as_ref());
         let light = self.light_dispatch(binds, full);
@@ -849,6 +834,7 @@ impl Frame {
             water_wave,
             hit,
             aerial,
+            far_skirt,
             froxel_depth,
             froxel_scatter,
             froxel_integrate,

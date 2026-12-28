@@ -606,7 +606,7 @@ fn belt_pill_style(m: &Modes, mode: BeltVisualMode) -> (String, HudColor, HudFil
     let belt = &m.walkers.belt;
     match mode {
         BeltVisualMode::SculptHolstered => (
-            "  SCULPT | LMB Carve  RMB Fill  1-9 Belt  B Palette  Tab Menu  ".to_owned(),
+            "  SCULPT | LMB Carve  RMB Fill  1-9 Belt  B Palette  H Hide  Tab Menu  ".to_owned(),
             HudColor::Slate,
             HudFill::Slate,
             false,

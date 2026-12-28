@@ -62,11 +62,6 @@ Production `unsafe` is concentrated in a handful of audited sites (`bake/queue/b
 From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (`jasperengine-editor check --project`): a fast windowless lint command over `.vox`, `.rig`, `.voxtext`, material tables and saved op-logs that flags unreferenced or duplicate palette rows, out-of-range optical/physical material parameters, unreachable/overlapping rig sockets or degenerate clip keys, and stale format versions with structured JSON diagnostics for humans, CI and AI agents.
 **Pick up:** alongside `svet-editor` asset browser work or before the first external consumer asset pipeline lock.
 
-## Offline generated crate API digest and `llms-full.txt` (owner, 2026-12-23)
-
-From the `2026-12-23` `georgevibing/raysynapse` teardown (`tools/digest.mjs`, `docs/api/index.md`, `llms-full.txt`): generate compact (~40–200 line) per-crate public API digests directly from `crates/*/src/` (or `rustdoc` JSON) alongside `docs/consumer-guide.md`'s CI-compiled recipes, plus a single concatenated `llms-full.txt` / offline lookup index so external humans and AI agents building games on `svet` can read every public type and method without scanning multi-thousand-line crates.
-**Pick up:** alongside the `crates.io` / `docs.rs` publish pass or public documentation site.
-
 ## Sunday weekly soak baseline failures on lavapipe (`e951b1c4`, 2026-12-27)
 
 The `2026-12-27` Sunday weekly soak (`e951b1c4` in `~/Work/svet-soak-logs/2026-12-27.log`, `161/169` passed in `6095.4 s`; baseline exclusion list for Mode 4 area soaks after the three `2026-12-20` `02ce173b` failures had re-verified `3/3` green at `fdafa4f8` on `2026-12-25`) left 8 red soak tests (2 recurred from prior Sunday soaks, 2 recurred from `2026-12-16` after passing on `2026-12-20`, and 4 newly observed at `e951b1c4`):

@@ -77,7 +77,7 @@ pub struct TrussFrame {
 
 ## What this plan does NOT do
 
-- Does not place the `16` figurative oxidized-copper apostle and evangelist statues around the *flèche* base (stamped as bespoke shared `.vox` prefabs in [Plan 0179](../0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) Phase 2).
+- Does not place the `16` figurative oxidized-copper apostle and evangelist statues around the *flèche* base (stamped as bespoke shared `.vox` prefabs in [Plan 0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) Phase 2).
 - Does not add structural burn/collapse scripting of the trusses (engine stays game-agnostic; physics collapse belongs to `ADR-0127` slices).
 
 ## What this removes

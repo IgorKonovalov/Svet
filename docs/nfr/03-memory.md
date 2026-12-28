@@ -1001,3 +1001,69 @@ Measured via `Frame::frame_bytes` and `svet_render::debug::rubble_bytes` on NVID
   `1.5 GB` misc VRAM ceiling).
 - **Active `Portable` (`16,384`-chip ring):** `~1.00 MiB` chip ring (`+1.76 MiB` 720p `Depth16Unorm`).
 - `STORAGE_BUFFERS_NEEDED` (`13`) and `SAMPLED_TEXTURES_NEEDED` (`24`) unchanged (`+0`).
+
+## Notre-Dame `5 cm` stained glass, shared prefabs and post-Plan-0204 settled RSS ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+`--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `1920x1080`,
+`b0e85f8c5`, `perf-lock.sh exclusive`, `live/p5-nfr/*/run.log`,
+[`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+
+- **Committed assets & `PackedClass::Wide` share:** `4` RLE stained-glass maps total **`126,500 B`
+  (`123.5 KiB < 128 KiB`)**; `13` unique `.vox` prefabs (`89` `(Arc<Prefab>, Rot)` placements) total
+  **`2.09 MiB < 5 MiB`** (`< 16 MiB` runtime `Prefab` RAM); `Wide` bricks hold **`369` (`0.04 %`)** on
+  `parvis` and **`2,699` (`0.27–0.29 % << 3.0 %`)** inside `nave` / `south-rose` / `choir`.
+- **VRAM (`Floor` & `Rich` 1080p):** settled near mirror live **`538.1–569.5 MB <= 3.0 GB`**, far
+  clipmap live **`110–118 MiB`** (`654.6 MB <= 0.72 GB` reserved), frame targets **`619.7–619.9 MB`**
+  `Floor` / **`637.5–637.7 MB`** `Rich` (`<= 1.5 GB`).
+- **RAM (`VmHWM`, after Plan 0204 active-ring `BakeQueue`):** World ladder holds **`1,195.9–1,211.9 MiB`**
+  and full-RTX settled process peak RSS reads **`3.29–3.45 GB <= 4.0 GB`** across all 8 `Floor` and
+  `Rich` cells (down from `6.19–6.79 GB` pre-Plan-0204 in Phase 3).
+
+## Five-level far clipmap VRAM and `MeshPool` covered/far-limit eviction ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+Measured across all 32 settled 1080p RTX 3080 Laptop ABBA cells (`live/p4-abba/`, base `51d7f471a`
+vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+
+- **Reserved 5-level far-field VRAM (`<= 0.72 GB` / `720 MB`):** **`647.0–647.2 MB`** across all
+  four worlds (`column_bytes = 156.44 MB` across 5 layers of `level_columns` + `level_store` +
+  2 mips, `table_bytes = 2.12 MB`, `mesh_bytes = 488.45–488.63 MB` for `60.0 M` `MeshPool` quads),
+  **`-7.7 MB` below 3-level `main` (`654.6–655.0 MB`)** with **`refused == [0, 0, 0]`** and
+  **`deferred_syncs == 0`** across all 32 cells.
+- **Settled live `MeshPool` quads (base 3-level -> tip 5-level with `r_clip = 17/22` and covered + past-`far_limit` eviction):**
+  - `outdoor 08:00`: `18.07 M` -> **`15.53 M`** (`-14.1%`)
+  - `ruins lake`: `21.73 M` -> **`19.81 M`** (`-8.8%`)
+  - `notre-dame parvis` (`5 cm`, `2.048 km`): `1.97 M` -> **`1.78 M`** (`-9.6%`)
+  - `mountains lake` (`4.096 km` alpine massifs): `52.64 M` -> **`53.63 M`** (`+1.9%`, `58.90 M` top of `60.0 M` cap)
+- **Settled Floor `VmHWM` (`10 cm` scenes `<= 4.0 GB`):** `mountains` **`2.81–2.83 GB`**,
+  `outdoor` **`2.97–3.03 GB`**, `ruins` **`3.48–3.49 GB`** (all **met `<= 4.0 GB`**); `5 cm`
+  `notre-dame` (`r_full = 32`) `6.78–6.79 GB` (base `6.53–6.78 GB`).
+
+## Toroidal heightfield far skirt VRAM ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `b6e97c2f2` vs
+`plan-0202` tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
+
+- **Toroidal heightfield ring array (`< 4.0 MiB` budget):** **`3,276,800 B` (`3.125 MiB`)** for
+  `4 x 320 x 320` `Rg32Uint` rings (`16/32/64/128 m` cells spanning `+-20.48 km`) + `112 B`
+  `FarSkirtUniform` on active `macro_surface = Some` worlds (`mountains`, `ruins`, `outdoor`,
+  `notre-dame`); **`0 B`** on `macro_surface = None` worlds (`cave`, `showcase`, `room`, `level`).
+- **Lazy `"far skirt"` output target (`frame targets` delta at `960x540` internal FSR 2 scale 2):**
+  - `mountains` / `ruins` Floor: `614,694,108 B` -> **`618,841,308 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
+  - `mountains` / `ruins` Rich: `632,480,988 B` -> **`636,628,188 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
+  - `cave` Floor (`macro_surface = None`): `551,931,892 B` -> **`551,931,892 B`** (**`+0 B`** exact, `0` dispatches).
+
+## Nepal Himalayas public-domain DEM asset and VRAM/RAM ([Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB)
+across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
+[`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+
+- **Committed DEM asset (`<= 320 KiB` budget):** `apps/nepal/assets/khumbu_dem.bin` = **`177,726 B`
+  (`173.6 KiB`, met)** (`576 x 576` planar-predicted Golomb-Rice `k=2` US Public-Domain
+  `NASADEM_HGT v001` Upper Khumbu `3,575..8,779 m` ASL); decoded `Arc<[i16]>` RAM = `~664 KiB`.
+- **Settled VRAM (`--source nepal --time 14:00 --settle-far`):**
+  - Near `mirror` live (`<= 3.0 GB`): **`138.9 MB`** (`summit`), **`205.1 MB`** (`tarn`), **`220.9 MB`** (`amadablam`), **`245.8 MB`** (`glacier`).
+  - 5-level far clipmap reserved (`<= 0.72 GB`): **`647.1 MB`** across all 12 cells (`10.43–27.39 M` live quads of `60.0 M` pool, `refused = [0, 0, 0]`, `deferred_syncs = 0`).
+  - `frame targets` (`<= 1.5 GB`): **`602.3–618.8 MB`** Floor / **`620.0–636.6 MB`** Rich (including `3.125 MiB` `FarSkirt` rings + `3.955 MiB` skirt target).
+- **Peak RSS (`VmHWM`, `--release --features profiler --profiler-dump`):** **`2.68–3.92 GB <= 4.0 GB`** across `summit` (`2.68 / 3.15 GB`), `tarn` (`3.57–3.64 GB`), and `amadablam` (`3.79–3.92 GB`); `glacier` reads `4.01 / 4.04 GB` with `--profiler-dump` active.

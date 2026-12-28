@@ -89,6 +89,7 @@ pub(super) const P_FALL_MAP_TRACE: usize = 32;
 pub(super) const P_FALL_MAP_CLOSE: usize = 33;
 pub(super) const P_FALL_MAP_SCATTER: usize = 34;
 pub(super) const P_RUBBLE_STEP: usize = 35;
+pub(super) const P_FAR_SKIRT: usize = 36;
 
 /// Tier 3 GPU micro-rubble collision and floor-sleep compute modules (`rubble_step.wgsl`,
 /// ADR-0138, Plan 0196 Phase 1).
@@ -188,7 +189,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 36] = [
+pub(crate) const PASSES: [PassSpec; 37] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -374,6 +375,7 @@ pub(crate) const PASSES: [PassSpec; 36] = [
                 Io::Float3d,
                 Io::ReadStorage,
                 Io::Float,
+                Io::Float,
             ]),
         ],
         lazy: false,
@@ -497,6 +499,7 @@ pub(crate) const PASSES: [PassSpec; 36] = [
                 (11, Io::Uint),
                 (12, Io::ReadStorage),
                 (13, Io::UintArray),
+                (14, Io::Float),
                 (17, Io::ReadStorage),
             ]),
         ],
@@ -683,7 +686,15 @@ pub(crate) const PASSES: [PassSpec; 36] = [
         groups: &[
             W,
             Group::CloudsUniform,
-            Group::Own(&[Io::Float3d, Io::Float3d, Io::Uniform, F16, R32, Io::Float]),
+            Group::Own(&[
+                Io::Float3d,
+                Io::Float3d,
+                Io::Uniform,
+                F16,
+                R32,
+                Io::Float,
+                Io::Float,
+            ]),
         ],
         lazy: true,
     },
@@ -708,6 +719,7 @@ pub(crate) const PASSES: [PassSpec; 36] = [
                 Io::Float,
                 F16,
                 R32,
+                Io::Float,
                 Io::Float,
             ]),
         ],
@@ -769,6 +781,36 @@ pub(crate) const PASSES: [PassSpec; 36] = [
         entry: "rubble_step",
         constants: &[],
         groups: &[W, E, Group::Own(&[Io::Uniform, Io::Storage])],
+        lazy: true,
+    },
+    // Tier 2 toroidal 2.5D heightfield far skirt (`far_skirt.wgsl`, ADR-0142, Plan 0202).
+    PassSpec {
+        label: "far skirt",
+        modules: &[
+            COMMON_WGSL,
+            HITREC_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            CLOUDS_COMMON_WGSL,
+            WEATHER_WGSL,
+            FAR_SKIRT_WGSL,
+        ],
+        entry: "far_skirt",
+        constants: &[],
+        groups: &[
+            W,
+            Group::CloudsBsm,
+            Group::Own(&[
+                Io::UintArray,
+                Io::Uniform,
+                Io::Float,
+                Io::Uint,
+                Io::Float,
+                Io::Uniform,
+                F16,
+                Io::Uint,
+            ]),
+        ],
         lazy: true,
     },
 ];

@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0147.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0148.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -160,11 +160,12 @@ the status.
 | [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | accepted 2026-12-27 (Plan 0197), Outcome |
 | [0140](0140-unified-creative-belt-pointer-asset-palette-and-free-fly-chrome.md) | Unified nine-slot creative belt, pointer-driven asset palette and pixel-card free-fly chrome | accepted 2026-12-27 (Plan 0198) |
 | [0141](0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md) | Procedural flora and rock recipes live in `apps/flora` with habit transforms and a protocol-driven `Specimens` inspector | accepted 2026-12-27 (Plan 0199; extensions in Plan 0200), Outcome |
-| [0142](0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md) | Five-level 3D far clipmap and a 4-20 km toroidal 2.5D heightfield skirt | proposed (Plans 0201, 0202) |
+| [0142](0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md) | Five-level 3D far clipmap and a 4-20 km toroidal 2.5D heightfield skirt | accepted 2026-12-28 (Plans 0201–0203), Outcome; amends ADR-0028 |
 | [0143](0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md) | Bounded-time ring-bucketed mirror sync, distance-evicting worker image pool and active-ring bake store | accepted 2026-12-27 (Plan 0204), Outcome |
 | [0144](0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md) | Constitutive material mechanics, directed tributary load paths and dead-weight masonry crushing | accepted 2026-12-28 (Plan 0205), Outcome |
 | [0145](0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md) | Crates.io workspace packaging, svet umbrella crate and itch.io butler distribution | accepted 2026-12-28 (Plan 0206), Outcome |
 | [0146](0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md) | Coastal surf foam, gentle-slope beach swash, seabed caustics and submerged sun shafts evaluate statelessly inline in liquid.wgsl | proposed (Plan 0207) |
+| [0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md) | In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy | proposed (Plan 0208) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

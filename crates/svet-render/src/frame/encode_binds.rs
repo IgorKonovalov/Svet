@@ -1,9 +1,49 @@
 //! Bind group assembly and probe/exposure uniform preparation for [`Frame::encode`].
 
-use super::encode::{Binds, Uniforms};
+use super::encode::{Binds, Uniforms, frame_pass};
 use super::*;
 
 impl Frame {
+    /// Builds the `"water wave"` pass dispatches for the active frame (empty on dry worlds).
+    pub(super) fn water_wave_dispatches<'a>(&'a self, binds: &'a Binds<'a>) -> Dispatches<'a> {
+        let mut out = Dispatches::default();
+        if let Some(plan) = &binds.water_wave {
+            let device = &self.device;
+            let world = &binds.world_bind;
+            let wave_wgs = [
+                WATER_WAVE_RES.div_ceil(WORKGROUP),
+                WATER_WAVE_RES.div_ceil(WORKGROUP),
+            ];
+            if let Some(b) = &plan.bathy_bind {
+                out.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(device, P_WATER_BATHY),
+                    b,
+                    2,
+                    wave_wgs,
+                ));
+            }
+            let step_pipe = self.pipes.pipeline(device, P_WATER_WAVE);
+            for b in &plan.step_binds {
+                out.push(frame_pass(world, step_pipe, b, 2, wave_wgs));
+            }
+        }
+        out
+    }
+
+    /// Builds the `"rubble step"` compute dispatch for the active frame (empty while idle).
+    pub(super) fn rubble_step_dispatches<'a>(&'a self, binds: &'a Binds<'_>) -> Dispatches<'a> {
+        let Some(plan) = &binds.rubble_step else {
+            return Dispatches::default();
+        };
+        Dispatches::one(frame_pass(
+            &binds.world_bind,
+            self.pipes.pipeline(&self.device, P_RUBBLE_STEP),
+            &plan.bind,
+            2,
+            [plan.workgroups, 1],
+        ))
+    }
     /// The encode's bind groups of the hit, light and temporal passes, of the filter and of
     /// the output passes. Clears the store's counters.
     pub(super) fn bind_groups(
@@ -116,12 +156,13 @@ impl Frame {
         } else {
             &t.accum[c]
         };
+        let (far_skirt_bind, skirt_tex) = self.prepare_far_skirt(world);
+        let (clouds_bind, clouds_bsm_bind, cloud_passes) =
+            self.prepare_clouds(encoder, &uni.p, skirt_tex, keep);
         let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
         let (rubble_step, rubble_draw) = self.prepare_rubble(world, uni);
-        let (clouds_bind, clouds_bsm_bind, cloud_passes) =
-            self.prepare_clouds(encoder, &uni.p, keep);
         let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
-        let out = self.output_binds(filtering, liquid_active);
+        let out = self.output_binds(filtering, liquid_active, skirt_tex);
         Binds {
             world_bind,
             world_bind_no_fall,
@@ -129,6 +170,7 @@ impl Frame {
             precip,
             voxel_size: world.voxel_size(),
             hit_bind,
+            far_skirt_bind,
             light_bind,
             temporal_bind,
             filtering,
@@ -216,7 +258,7 @@ impl Frame {
         self.binds.io_at(
             &self.device,
             self.pipes.layout(P_LIQUID),
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(&t.hit_info[c]),
@@ -232,6 +274,7 @@ impl Frame {
                 Res::Tex(tints),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(level_mats),
+                Res::Tex(self.clouds.bsm_tex_or_placeholder(c)),
                 Res::Buf(self.night.data_buffer()),
             ],
         )

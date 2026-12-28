@@ -86,9 +86,9 @@ pub struct Item {
     /// material with its second wherever the plant writes it, near and far; remap 0 is the
     /// item as built. A [`Scattered`] plant's pick hash chooses one ([`Plant::remap`]).
     pub remaps: Vec<Arc<[(MaterialId, MaterialId)]>>,
-    /// Per clip level 1 to 3, the far copy as built ([`far`]); none until [`Item::with_far`]
-    /// or [`Item::with_far_copies`].
-    far: [Option<FarCopy>; 3],
+    /// Per clip level 1 to [`crate::clip::CLIP_LEVELS`], the far copy as built ([`far`]); none
+    /// until [`Item::with_far`] or [`Item::with_far_copies`].
+    far: [Option<FarCopy>; crate::clip::CLIP_LEVELS as usize],
     /// The columns the fill writes under, in the prefab's frame, built on first use.
     fill: OnceLock<Arc<[FillColumn]>>,
     /// The same for the level-1 far copy's cells.
@@ -132,20 +132,33 @@ impl Item {
         self.with_far_copies(copies)
     }
 
-    /// This item with the far copies `copies` at levels 1 to 3, supplied as given (a level of
-    /// `None` writes nothing there).
-    pub fn with_far_copies(mut self, copies: [Option<FarCopy>; 3]) -> Self {
+    /// This item with the far copies `copies` at levels 1 to [`crate::clip::CLIP_LEVELS`],
+    /// supplied as given (a level of `None` writes nothing there).
+    pub fn with_far_copies(
+        mut self,
+        copies: [Option<FarCopy>; crate::clip::CLIP_LEVELS as usize],
+    ) -> Self {
         self.far = copies;
         self.fill_far = OnceLock::new();
         self
     }
 
-    /// The far copy at clip level `level` (1 to 3) under `rot`, a view of the copy as built
-    /// ([`FarCopy::turned`]), or `None`: none supplied or built, or a level the rule left
-    /// empty.
+    /// The far copy at clip level `level` (`1..=CLIP_LEVELS`) under `rot`, a view of the copy
+    /// as built ([`FarCopy::turned`]), or `None`: none supplied or built, or a level the rule
+    /// left empty.
     pub fn far_copy(&self, level: u8, rot: Rot) -> Option<FarCopy> {
         let c = self.far.get(usize::from(level).checked_sub(1)?)?.as_ref()?;
         Some(c.turned(level, rot))
+    }
+
+    /// Whether this item can write anything into clip level `level` (`1..=CLIP_LEVELS`): a
+    /// level-1 drape, or a non-empty far copy at `level`.
+    pub(crate) fn writes_at_level(&self, level: u8) -> bool {
+        (level == 1 && self.drape.is_some())
+            || usize::from(level)
+                .checked_sub(1)
+                .and_then(|i| self.far.get(i))
+                .is_some_and(Option::is_some)
     }
 
     /// This item with `drape` laid per plant. Builds the drape's cuts ([`Cut`]), near and at
@@ -346,6 +359,19 @@ pub trait Planting: Sync {
     /// listed alike whatever box meets it.
     fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>);
 
+    /// Like [`Planting::plants_near`], narrowed to plants whose item writes into clip `level`
+    /// (`1..=CLIP_LEVELS`, via a level-1 drape or a far copy at `level`). Defaults to
+    /// [`Planting::plants_near`].
+    fn plants_near_level(
+        &self,
+        _level: u8,
+        xy_min: [i32; 2],
+        xy_max: [i32; 2],
+        out: &mut Vec<Plant>,
+    ) {
+        self.plants_near(xy_min, xy_max, out);
+    }
+
     /// Whether a drape or a resting item may rest on `m` (default: anything but air).
     fn is_ground(&self, m: MaterialId) -> bool {
         m != AIR
@@ -537,6 +563,43 @@ impl<P: PlantSurface> Planting for Scattered<P> {
             }
         }
     }
+
+    fn plants_near_level(
+        &self,
+        level: u8,
+        xy_min: [i32; 2],
+        xy_max: [i32; 2],
+        out: &mut Vec<Plant>,
+    ) {
+        let mut memo = ScatterMemo::default();
+        let mut found = Vec::new();
+        for (layer, &(first, n, _, reach)) in self.tables.iter().enumerate() {
+            if !self.plants_any(layer) {
+                continue;
+            }
+            let slice = &self.items[first as usize..(first + n) as usize];
+            if !slice.iter().any(|item| item.writes_at_level(level)) {
+                continue;
+            }
+            found.clear();
+            let lo = xy_min.map(|v| v.saturating_sub(reach));
+            let hi = xy_max.map(|v| v.saturating_add(reach));
+            // `Scatter::survivors` lazily populates `memo` for any earlier cross-layer `j`, so
+            // skipping layers whose items write nothing at `level` is bit-identical.
+            self.scatter
+                .survivors(layer as u8, lo, hi, &mut memo, &mut found);
+            for c in &found {
+                let Some(p) = self.plant_of(c) else { continue };
+                if !self.items[p.item as usize].writes_at_level(level) {
+                    continue;
+                }
+                let [blo, bhi] = xy_box(&self.items, &p);
+                if (0..2).all(|k| blo[k] < xy_max[k] && bhi[k] >= xy_min[k]) {
+                    out.push(p);
+                }
+            }
+        }
+    }
 }
 
 /// A source whose chunks are `inner`'s with a planting's plants written over them
@@ -573,6 +636,23 @@ impl<S, P: Planting> PlantedSource<S, P> {
         out.retain(|p| {
             let [lo, hi] = xy_box(items, p);
             (0..2).all(|k| lo[k] < xy_max[k] && hi[k] >= xy_min[k])
+        });
+        out.sort_unstable_by_key(Plant::order_key);
+        out.dedup();
+        out
+    }
+
+    /// Like [`PlantedSource::plants`], narrowed to plants that can write into clip `level`.
+    fn plants_at_level(&self, level: u8, xy_min: [i32; 2], xy_max: [i32; 2]) -> Vec<Plant> {
+        let mut out = Vec::new();
+        self.planting
+            .plants_near_level(level, xy_min, xy_max, &mut out);
+        let items = self.planting.items();
+        out.retain(|p| {
+            items[p.item as usize].writes_at_level(level) && {
+                let [lo, hi] = xy_box(items, p);
+                (0..2).all(|k| lo[k] < xy_max[k] && hi[k] >= xy_min[k])
+            }
         });
         out.sort_unstable_by_key(Plant::order_key);
         out.dedup();
@@ -661,12 +741,19 @@ impl<S, P: Planting> PlantedSource<S, P> {
     where
         S: WorldSource,
     {
+        let items = self.planting.items();
+        if !items.iter().any(|item| item.writes_at_level(level)) {
+            return false;
+        }
         let [lo, hi] = sink.bounds();
         let e = 1i32 << level;
         // The voxel box of the cells, grown by a cell: a copy sits within a cell of its plant.
         let vlo = [lo[0], lo[1]].map(|v| (v - 1).saturating_mul(e));
         let vhi = [hi[0], hi[1]].map(|v| (v + 2).saturating_mul(e));
-        let items = self.planting.items();
+        let plants = self.plants_at_level(level, vlo, vhi);
+        if plants.is_empty() {
+            return false;
+        }
         let is_ground = |m| self.planting.is_ground(m);
         let cells = far::LevelOne {
             inner: &self.inner,
@@ -675,7 +762,7 @@ impl<S, P: Planting> PlantedSource<S, P> {
         let mut reader = ColumnReader::new(&cells);
         let mut writes = Vec::new();
         let mut wrote = false;
-        for plant in self.plants(vlo, vhi) {
+        for plant in plants {
             let item = &items[plant.item as usize];
             let pairs = item.remap(plant.remap);
             let at = plant.at.0;
@@ -863,6 +950,10 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
         self.inner.water_tint(chunk_xy)
     }
 
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<crate::source::MacroSurface> {
+        self.inner.macro_surface(xy, cell_voxels)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.inner.chunk(coord, out);
         self.plant_chunk(coord, out);
@@ -874,7 +965,13 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
     /// the level-1 ground of the drapes only.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
         let fill = self.inner.coarse_chunk(at, rule, out);
-        if fill == ClipFill::Unsupported {
+        if fill == ClipFill::Unsupported
+            || !self
+                .planting
+                .items()
+                .iter()
+                .any(|item| item.writes_at_level(at.level))
+        {
             return fill;
         }
         if let ClipFill::Uniform(m) = fill {
@@ -907,7 +1004,13 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
     /// [`PlantedSource`]'s `coarse_chunk` writes them, so every cell is the clip chunk's.
     fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
         let fill = self.inner.coarse_halo(at, rule, out);
-        if fill == ClipFill::Unsupported {
+        if fill == ClipFill::Unsupported
+            || !self
+                .planting
+                .items()
+                .iter()
+                .any(|item| item.writes_at_level(at.level))
+        {
             return fill;
         }
         if let ClipFill::Uniform(m) = fill {

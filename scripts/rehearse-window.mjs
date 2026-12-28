@@ -623,9 +623,13 @@ const PRIMER_DROP = new Map([
   ["--settled-start", 0],
 ]);
 
-/** The binary's flags for one run: its own minus the rehearsal's, then the rehearsal's. */
+// Audio output switches stripped from headless still/primer captures so background rehearsals
+// never emit sound through the workstation speakers while `checkKeys` still validates them.
+const HEADLESS_SILENT_DROP = new Set(["--audio", "--audio-debug"]);
+
+/** The binary's flags for one run: its own minus the rehearsal's and audio output, then the rehearsal's. */
 export function commandOf(run, opts, out) {
-  const args = ownArgs(run);
+  const args = ownArgs(run).filter((a) => !HEADLESS_SILENT_DROP.has(a));
   args.push("--headless", "--adapter", opts.adapter, "--frames", String(opts.frames));
   if (!args.includes("--render")) args.push("--render", opts.render);
   if (opts.warm !== false && !args.includes("--pre-roll")) {
@@ -642,14 +646,15 @@ export function commandOf(run, opts, out) {
 
 /**
  * Builds the lightweight 1-frame warm-primer command for a multi-shot batch from `run`: primes
- * driver pipeline caches once with `--pre-roll near --frames 1` without writing shot outputs or
- * running full far-field settles.
+ * driver pipeline caches once with `--pre-roll near --frames 1` without writing shot outputs,
+ * opening audio output, or running full far-field settles.
  */
 export function primerCommand(run, opts) {
   const args = [];
   const base = ownArgs(run);
   for (let i = 0; i < base.length; i++) {
     const a = base[i];
+    if (HEADLESS_SILENT_DROP.has(a)) continue;
     if (PRIMER_DROP.has(a)) {
       i += PRIMER_DROP.get(a);
       continue;

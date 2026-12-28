@@ -8,8 +8,8 @@ use flythrough::castle;
 use flythrough::cave::CaveSource;
 use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::path::{
-    CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe, OUTDOOR,
-    PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TAKES, TesterAction,
+    CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe, NOTRE_DAME,
+    OUTDOOR, PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TAKES, TesterAction,
     TesterInput, WOODS, far_wait_over, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
@@ -338,6 +338,7 @@ fn every_take_flies_in_air() {
             ("entities-hills", 14.0),
             ("castle-close", 10.0),
             ("castle-night", 10.0),
+            ("notre-dame-roses", 14.0),
         ]
     );
     for take in TAKES {
@@ -452,10 +453,78 @@ fn every_take_flies_in_air() {
             }
         });
 
-        for h in [h_show, h_ruins, h_forest, h_castle] {
+        let h_nd = s.spawn(|| {
+            let nd_takes: Vec<&CameraPath> = TAKES
+                .iter()
+                .filter(|t| t.scene == Scene::NotreDame)
+                .collect();
+            if nd_takes.is_empty() {
+                return;
+            }
+            let src = notre_dame::NotreDameSource::standalone(PATH_SEED);
+            for take in nd_takes {
+                let bad = rock_on(take, |p| src.material(p));
+                assert!(
+                    bad.is_empty(),
+                    "take {} meets solid voxels:\n{}",
+                    take.name,
+                    bad.join("\n")
+                );
+            }
+        });
+
+        for h in [h_show, h_ruins, h_forest, h_castle, h_nd] {
             h.join().expect("take air check thread");
         }
     });
+}
+
+/// `--path notre-dame`: deterministic Parvis -> Nave -> Roses -> Choir -> La Foret -> Fleche
+/// -> Quai tour at `PATH_SEED` clears all cathedral masonry, stained glass, sculptures, oak
+/// trusses and grown Square Jean-XXIII / Seine quay trees (`Plan 0179 Phase 3`).
+#[test]
+fn the_notre_dame_path_flies_in_air_and_is_deterministic() {
+    let src = notre_dame::NotreDameSource::standalone(PATH_SEED);
+    let bad = rock_on(&NOTRE_DAME, |p| src.material(p));
+    assert!(
+        bad.is_empty(),
+        "the notre-dame path meets solid voxels:\n{}",
+        bad.join("\n")
+    );
+    // Sampling determinism across keys and quarter-second steps.
+    for step in 0..=240 {
+        let t = step as f32 * 0.25;
+        assert_eq!(NOTRE_DAME.sample(t), NOTRE_DAME.sample(t));
+    }
+    // Grown Ile de la Cite broadleaf & willow trees stand in Square Jean-XXIII and along quays.
+    let trees = notre_dame::island::park_and_quay_tree_placements(PATH_SEED, &src.rows);
+    assert!(
+        trees.len() >= 20,
+        "expected >= 20 grown Ile de la Cite / quay trees (got {})",
+        trees.len()
+    );
+    let mut saw_leaf = false;
+    for (prefab, origin, rot) in trees.iter().take(4) {
+        let sz = rot.apply_size(prefab.size());
+        for dz in (0..sz[2] as i32).step_by(8) {
+            for dy in (0..sz[1] as i32).step_by(8) {
+                for dx in (0..sz[0] as i32).step_by(8) {
+                    let m = src.material([origin.0[0] + dx, origin.0[1] + dy, origin.0[2] + dz]);
+                    if m == src.rows.leaf_1
+                        || m == src.rows.leaf_2
+                        || m == src.rows.willow_1
+                        || m == src.rows.willow_2
+                    {
+                        saw_leaf = true;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        saw_leaf,
+        "grown Square Jean-XXIII park trees missing leaves"
+    );
 }
 
 /// The outdoor path flies 60 to 75 s, the cave path's scale.
@@ -465,7 +534,7 @@ fn the_outdoor_path_is_a_minute_or_more() {
     assert!((60.0..=75.0).contains(&d), "the outdoor path flies {d} s");
 }
 
-/// The tester's scenes are all seven scenes, including `castle-sun`, each once.
+/// The tester's scenes are every scene in `Scene::ALL`, including `castle-sun` and `notre-dame`.
 #[test]
 fn the_tester_offers_every_scene() {
     let names: Vec<&str> = Scene::TESTER.iter().map(|s| s.name()).collect();
@@ -478,7 +547,8 @@ fn the_tester_offers_every_scene() {
             "castle-sun",
             "outdoor",
             "woods",
-            "ruins"
+            "ruins",
+            "notre-dame",
         ]
     );
     for scene in Scene::ALL {

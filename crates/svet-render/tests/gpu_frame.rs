@@ -865,7 +865,7 @@ fn outdoor_temporal_rig(device: &wgpu::Device, queue: &wgpu::Queue) -> (GpuWorld
         &source,
         4,
     );
-    let switch = [96.0, f32::MAX, f32::MAX, 1024.0];
+    let switch = [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1024.0];
     let cfg = svet_render::GpuWorldConfig {
         budget_bytes: 128 << 20,
         clip_window: 6,
@@ -966,7 +966,7 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
     let sky_px = info.iter().filter(|r| r[3] & 1 == 0).count();
     let far_px = info
         .iter()
-        .filter(|r| r[3] & 1 != 0 && ((r[3] >> 7) & 3) > 0)
+        .filter(|r| r[3] & 1 != 0 && ((r[3] >> 7) & 7) > 0)
         .count();
     let near_px = total - sky_px - far_px;
     let (r1, h1) = step(&mut frame, &cam0);

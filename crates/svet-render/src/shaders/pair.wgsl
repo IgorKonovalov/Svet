@@ -405,11 +405,11 @@ fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32, dist: 
         return open_frac;
     }
     var u_ring = 1.0;
-    if (far.levels >= 2u && far.switch_t.y > 0.0) {
-        u_ring += smoothstep(0.75 * far.switch_t.y, far.switch_t.y, dist);
-    }
-    if (far.levels >= 3u && far.switch_t.z > 0.0) {
-        u_ring += smoothstep(0.75 * far.switch_t.z, far.switch_t.z, dist);
+    for (var k = 2u; k <= far.levels; k++) {
+        let sw = far_switch_at(k - 1u);
+        if (sw > 0.0) {
+            u_ring += smoothstep(0.75 * sw, sw, dist);
+        }
     }
     let k_min = clamp(level, 1u, far.levels);
     let u_c = clamp(u_ring, f32(k_min), f32(far.levels));

@@ -22,7 +22,7 @@ fn assert_arch_cliff_shadows(
     let (mut lake_lit, mut under_arch_lit, mut arch_deck_shadow, mut cliff_shadow) =
         (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for ((p, r), g) in pos.iter().zip(&info).zip(&pair) {
-        if r[3] & 1 == 0 || p[2].abs() > 1.5 || ((r[3] >> 7) & 3) != 1 {
+        if r[3] & 1 == 0 || p[2].abs() > 1.5 || ((r[3] >> 7) & 7) != 1 {
             continue;
         }
         let v = g[1];
@@ -108,7 +108,7 @@ fn level1_arch_cliff_3d_shadows_and_portable_half_res() {
         &src,
         2,
     );
-    let switch = [96.0, f32::MAX, f32::MAX, 1.0e9];
+    let switch = [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let eye = [0.5, 16.0, 28.0];
     let cfg = GpuWorldConfig {
         budget_bytes: 96 << 20,

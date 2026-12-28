@@ -15,6 +15,19 @@ use crate::decorate::Halo;
 use crate::material::MaterialId;
 use crate::mips::MipRule;
 
+/// Single-column macro surface description for the 2.5D toroidal heightfield far skirt
+/// (`ADR-0142`, `Plan 0202`): pure integer, zero floating point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MacroSurface {
+    /// Top solid voxel `z` (inclusive).
+    pub solid_z: i32,
+    /// Exposed solid material at `solid_z` (`!= AIR`).
+    pub material: MaterialId,
+    /// Optional `(liquid_top_z, liquid_mat)` when liquid sits above `solid_z`
+    /// (`liquid_top_z > solid_z` and `liquid_mat != AIR`).
+    pub liquid: Option<(i32, MaterialId)>,
+}
+
 /// Produces the voxels of one chunk. Implementations must be pure functions of `coord` (and
 /// their own fields, such as a seed), because chunks are generated in parallel in any order.
 ///
@@ -141,6 +154,16 @@ pub trait WorldSource {
     /// Defaults to neutral `[[255; 4]; 4]`.
     fn water_tint(&self, _chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         [[255; 4]; 4]
+    }
+
+    /// Pure integer single-column macro surface for the Tier 2 toroidal heightfield far skirt
+    /// (`ADR-0142`, `Plan 0202`). Returns `None` by default so bounded and indoor worlds allocate
+    /// `0 B` of skirt textures and record `0` skirt dispatches.
+    ///
+    /// `xy` is the world voxel column coordinate and `cell_voxels` is the ring's cell edge in
+    /// voxels. Pure in `xy` and `cell_voxels`.
+    fn macro_surface(&self, _xy: [i32; 2], _cell_voxels: i32) -> Option<MacroSurface> {
+        None
     }
 }
 

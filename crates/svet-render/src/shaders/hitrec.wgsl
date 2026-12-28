@@ -20,14 +20,14 @@ const HIT_ENTITY: u32 = 32u;
 
 const HIT_INSTANCE_SHIFT: u32 = 6u;
 
-// A world hit's far field level (bits 7..8, far_field.wgsl): 0 near.
+// A world hit's far field level (bits 7..9, 3 bits for L0..L5, far_field.wgsl): 0 near.
 const HIT_LEVEL_SHIFT: u32 = 7u;
 
-// World hit flags for optical liquids (ADR-0029), valid only when `HIT_ENTITY == 0`:
-// bit 9: primary ray bent by Snell refraction at a liquid surface;
-// bit 10: hit lies beneath a liquid span.
-const HIT_REFRACTED: u32 = 512u;
-const HIT_UNDER_LIQUID: u32 = 1024u;
+// World hit flags for optical liquids (ADR-0029, ADR-0142), valid only when `HIT_ENTITY == 0`:
+// bit 10: primary ray bent by Snell refraction at a liquid surface;
+// bit 11: hit lies beneath a liquid span.
+const HIT_REFRACTED: u32 = 1024u;
+const HIT_UNDER_LIQUID: u32 = 2048u;
 
 // Per-pixel liquid record flags stored in the upper 16 bits of `liquid_rec.w` (ADR-0029).
 const LIQ_PRESENT: u32 = 65536u;
@@ -196,7 +196,7 @@ fn hit_entity_instance(flags: u32) -> u32 {
 fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     let flags = info.w;
     let is_ent = (flags & HIT_ENTITY) != 0u;
-    let level = select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, is_ent);
+    let level = select((flags >> HIT_LEVEL_SHIFT) & 7u, 0u, is_ent);
     return HitRecord(
         (flags & HIT_FOUND) != 0u,
         (flags & HIT_TRANSLUCENT) != 0u,

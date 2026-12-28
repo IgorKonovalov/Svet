@@ -828,6 +828,7 @@ fn pending_stamp_appears_in_lod_mips_and_patches_clip_overlay_on_full_promotion(
                 clip: Some(ClipResidency {
                     levels: 1,
                     r_clip: 3,
+                    r_clip_inner: None,
                     hysteresis: 0,
                     rule: MipRule::AnySolid,
                 }),

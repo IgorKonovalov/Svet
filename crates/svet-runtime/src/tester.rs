@@ -31,11 +31,13 @@ pub enum Scene {
     /// The ruins demo world, planted and overgrown, at golden sunset (`--source ruins --time
     /// 16:45`).
     Ruins,
+    /// Pre-April-2019 `5 cm` Notre-Dame de Paris and Ile de la Cite (`--source notre-dame`).
+    NotreDame,
 }
 
 impl Scene {
     /// Every built-in scene in canonical order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Cave,
         Self::Showcase,
         Self::Castle,
@@ -43,10 +45,11 @@ impl Scene {
         Self::Outdoor,
         Self::Woods,
         Self::Ruins,
+        Self::NotreDame,
     ];
 
     /// The scenes the tester launcher offers in its menu order.
-    pub const TESTER: [Self; 7] = Self::ALL;
+    pub const TESTER: [Self; 8] = Self::ALL;
 
     /// Canonical CLI name of this scene (also its primary `--path` name).
     pub fn name(self) -> &'static str {
@@ -58,6 +61,7 @@ impl Scene {
             Self::Outdoor => "outdoor",
             Self::Woods => "woods",
             Self::Ruins => "ruins",
+            Self::NotreDame => "notre-dame",
         }
     }
 
@@ -81,6 +85,7 @@ impl Scene {
                 "--sun", "35,215",
             ],
             Self::Ruins => &["--source", "ruins", "--time", "16:45"],
+            Self::NotreDame => &["--source", "notre-dame"],
         }
     }
 }

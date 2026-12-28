@@ -2826,3 +2826,91 @@ Notes: Early-Z depth seeding (`fs_depth_seed` logarithmic reverse-Z from `hit_po
 both well below `16.6 ms` with `> 8 ms` headroom (`"rubble step"` `0.0195–0.073 ms` well below
 `0.20 ms`, while drawing all `65,536` 12-triangle boxes in-frustum sits ~`0.20–0.48 ms` above the
 pre-implementation sub-pass estimate).
+
+## Notre-Dame `5 cm` stained glass, bespoke sculptures and chandelier polish ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+Post-polish settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
+`--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `b0e85f8c5`,
+unbroken `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS, NVIDIA GeForce RTX
+3080 Laptop GPU 8 GB, P0 `1740–1755 MHz`, 1-min load `4.45–6.69`, loaded: indicative, `pool_full = 0`;
+`live/p5-nfr/*/run.log`, [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+
+| cell (`1920x1080`) | profile | `hit` (ms) | `far` (ms) | `skyA` (ms) | `frox` (ms) | `light` (ms) | `den` (ms) | `comp+` (ms) | `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `parvis 15:00` | Floor | 1.182 | 0.282 | 2.434 | 2.029 | 1.334 | 0.924 | 1.632 | **10.732** (met) | 14.68 | 2.78 |
+| `nave 12:00` | Floor | 1.285 | 0.210 | 2.653 | 1.468 | 1.877 | 2.259 | 1.608 | **12.307** (met) | 15.73 | 2.51 |
+| `south-rose 12:00` | Floor | 1.483 | 0.109 | 3.522 | 2.032 | 1.134 | 1.739 | 1.646 | **12.356** (met) | 15.42 | 1.94 |
+| `choir 22:00` | Floor | 0.962 | 0.164 | 3.305 | 1.388 | 1.680 | 2.254 | 1.621 | **12.388** (met) | 16.09 | 2.52 |
+| `parvis 15:00` | Rich | 1.175 | 0.281 | 2.424 | 3.664 | 2.774 | 0.924 | 1.656 | **13.975** (met) | 17.87 | 2.56 |
+| `nave 12:00` | Rich | 1.275 | 0.210 | 2.638 | 2.618 | 4.345 | 2.262 | 1.640 | **15.991** (met) | 19.41 | 2.52 |
+| `south-rose 12:00` | Rich | 1.486 | 0.109 | 3.522 | 3.739 | 2.422 | 1.742 | 1.664 | **15.497** (met) | 19.02 | 2.45 |
+| `choir 22:00` | Rich | 0.961 | 0.164 | 3.301 | 2.275 | 3.284 | 2.251 | 1.638 | **14.893** (met) | 18.54 | 2.47 |
+
+All 8 settled `Floor` (`10.73–12.39 ms`) and `Rich` (`13.98–15.99 ms`) cells meet `<= 16.6 ms` with
+came-bridged 5-tap stained-glass froxel shafts, exterior glass reflectance, and 8 fixed-slot `BOUNCE`
+nave/choir chandelier lights active.
+
+## Five-level far clipmap (`4.096 km` @ 10 cm, `2.048 km` @ 5 cm) and `MeshPool` eviction ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+2-pair interleaved ABBA (`A = base 51d7f471a` runtime-identical to `main f1a39de76`, 3 clip levels;
+`B = b6e97c2f2`, 5 clip levels with `r_clip = 17` on `L1..L4`, `22` on `L5`, and covered +
+past-`far_limit` `MeshPool` eviction) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped,
+NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver `615.78.08`, `1920x1080` output from
+`960x540` internal FSR 2 scale 2, `--settle-far --frames 120` via `batch-lib.sh`, `--profiler-dump`
+on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to stay under the
+3-lane `6G` cgroup cap, unbroken `exclusive` perf lock, 1-min load `2.48–14.16`, loaded: indicative;
+`live/p4-abba/`, [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+
+| scene & profile (`1920x1080`) | base A1 / A2 `gpu` (ms) | tip B1 / B2 `gpu` (ms) | tip `far raster` (ms) | tip `hit` (ms) | tip `far + hit` (ms) | tip `sky aerial` (ms) | tip `light` (ms) | tip `liquid` (ms) | standing |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `outdoor 08:00` Floor | 11.306 / 11.287 | **10.440 / 10.441** (`-0.86`) | 1.112 / 1.112 | 1.002 / 1.002 | **2.114 / 2.114** | 2.349 / 2.349 | 1.017 / 1.016 | 0.000 / 0.000 | **met** (`<= 16.6`, `f+h <= 3.0`) |
+| `outdoor 08:00` Rich | 13.326 / 13.315 | **12.448 / 12.457** (`-0.87`) | 1.108 / 1.111 | 1.001 / 1.001 | 2.109 / 2.112 | 2.348 / 2.363 | 1.476 / 1.482 | 0.000 / 0.000 | **met** (`<= 16.6`) |
+| `ruins lake 12:00` Floor | 10.590 / 10.616 | **11.061 / 11.091** (`+0.47`) | 1.093 / 1.095 | 1.112 / 1.115 | **2.205 / 2.210** | 2.252 / 2.259 | 1.580 / 1.588 | 0.254 / 0.251 | **met** (`<= 16.6`, `f+h <= 3.0`) |
+| `ruins lake 12:00` Rich | 12.278 / 12.324 | **12.845 / 12.853** (`+0.55`) | 1.108 / 1.102 | 1.126 / 1.126 | 2.234 / 2.228 | 2.268 / 2.274 | 2.157 / 2.157 | 0.358 / 0.354 | **met** (`<= 16.6`) |
+| `notre-dame parvis` Floor | 9.846 / 9.473 | **9.710 / 9.748** (`+0.07`) | 0.259 / 0.260 | 1.100 / 1.108 | **1.359 / 1.368** | 2.452 / 2.456 | 0.819 / 0.824 | 0.136 / 0.137 | **met** (`<= 16.6`, `f+h <= 3.0`) |
+| `notre-dame parvis` Rich | 11.288 / 11.490 | **11.598 / 11.619** (`+0.22`) | 0.259 / 0.263 | 1.100 / 1.107 | 1.359 / 1.370 | 2.454 / 2.455 | 1.145 / 1.152 | 0.226 / 0.228 | **met** (`<= 16.6`) |
+| `mountains lake 12:00` Floor | 16.807 / 15.720 | 17.643 / **16.422** (`+0.77`) | 2.076 / 1.907 | 3.181 / 2.925 | 5.257 / 4.832 | 2.104 / 1.971 | 2.606 / 2.402 | 2.631 / 2.422 | **met** on cool pair 2 (`<= 16.6`; pair 1 at 96 C load 13–14) |
+| `mountains lake 12:00` Rich | 19.469 / 19.425 | 20.466 / 20.406 (`+0.99`) | 1.900 / 1.917 | 2.949 / 2.936 | 4.849 / 4.853 | 1.977 / 1.969 | 3.687 / 3.661 | 3.610 / 3.584 | pre-existing over `16.6` on base (`19.45 ms`) |
+
+## Toroidal heightfield far skirt to 20 km ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+2-pair interleaved ABBA (`A = base b6e97c2f2` Plan 0201 5-level clipmap without Tier 2 skirt;
+`B = plan-0202` tip with 4-ring `320^2` toroidal heightfield skirt + cloud depth clipping) on ROG
+Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at
+`1740 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540` internal FSR 2 scale 2,
+`--settle-far --frames 120 --profiler-dump` via `batch-lib.sh`, unbroken `exclusive` perf lock,
+1-min load `5.20–18.72`, loaded: indicative; `live/p3-abba/`, [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
+
+| scene & profile (`1920x1080`) | base A1 / A2 `gpu` (ms) | tip B1 / B2 `gpu` (ms) | tip `far skirt` (ms) | tip `cloud march` (ms) | tip `cloud recon` (ms) | tip `composite` (ms) | standing |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `mountains lake 12:00` Floor | 18.833 (96 C) / 16.450 | 16.640 / **16.516** | **0.047 / 0.046** | 0.196 / 0.194 | 0.114 / 0.114 | 0.432 / 0.428 | **met** (`skirt < 0.30`, Floor `<= 16.6` on pair 2) |
+| `mountains lake 12:00` Rich | 20.522 / 20.499 | 20.602 / 20.549 (`+0.065`) | **0.046 / 0.046** | 0.261 / 0.259 | 0.114 / 0.113 | 0.467 / 0.466 | **met** (`skirt < 0.30`; Rich pre-existing `> 16.6` on base) |
+| `ruins lake 12:00` Floor | 11.104 / 11.037 | **11.126 / 11.144** (`+0.065`) | **0.046 / 0.046** | 0.136 / 0.136 | 0.112 / 0.112 | 0.451 / 0.451 | **met** (`skirt < 0.30`, `<= 16.6`) |
+| `ruins lake 12:00` Rich | 12.889 / 12.934 | **13.046 / 12.997** (`+0.110`) | **0.046 / 0.046** | 0.170 / 0.169 | 0.114 / 0.113 | 0.462 / 0.460 | **met** (`skirt < 0.30`, `<= 16.6`) |
+| `cave` Floor (indoor `None`) | 2.671 | **2.678** (`+0.007`) | **0.000** (`0` dispatches) | 0.000 | 0.000 | 0.197 | **met** (`0.000 ms`, `+0 B`) |
+
+## Nepal Himalayas public-domain DEM world (`5.2 km` Khumbu relief + `20 km` skirt, [Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `f7849e913`, 2026-12-28)
+
+Settled 1080p readings (2-pair ABBA on `tarn` and `amadablam` plus paired Floor/Rich on `glacier`
+and `summit`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080
+Laptop GPU 8 GB at `1740–1755 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--source nepal --time 14:00 --settle-far --frames 180 --profiler-dump`
+via `batch-lib.sh`, `perf-lock.sh exclusive`, 1-min load `4.10–7.33`, loaded: indicative;
+`live/p4-rtx-abba/`, [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+
+| shot & profile (`1920x1080`) | `gpu frame` (ms) | wall p50 (ms) | `far raster` (ms) | `hit` (ms) | `far skirt` (ms) | `light` (ms) | `liquid` (ms) | `sky aerial` (ms) | `froxel scatter` (ms) | standing |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `tarn` Floor (pair 1 / 2) | **11.170 / 10.681** | 14.481 / 13.504 | 1.028 / 0.972 | 0.979 / 0.925 | 0.681 / 0.649 | 1.006 / 0.962 | 1.201 / 1.138 | 2.017 / 1.909 | 1.111 / 1.047 | **met** `<= 16.6` (skirt note below) |
+| `tarn` Rich (pair 1 / 2) | **12.764 / 12.898** | 15.717 / 15.858 | 0.968 / 0.983 | 0.930 / 0.942 | 0.649 / 0.653 | 1.271 / 1.292 | 1.541 / 1.555 | 1.937 / 1.975 | 2.255 / 2.291 | **met** `<= 16.6` |
+| `amadablam` Floor (pair 1 / 2) | **9.890 / 9.807** | 12.820 / 12.983 | 0.999 / 1.008 | 0.746 / 0.743 | 0.643 / 0.638 | 0.920 / 0.909 | 0.039 / 0.039 | 2.376 / 2.351 | 1.066 / 1.050 | **met** `<= 16.6` |
+| `amadablam` Rich (pair 1 / 2) | **11.171 / 11.262** | 13.965 / 14.010 | 0.998 / 1.016 | 0.742 / 0.750 | 0.636 / 0.646 | 0.995 / 1.001 | 0.039 / 0.039 | 2.363 / 2.380 | 2.279 / 2.302 | **met** `<= 16.6` |
+| `glacier` Floor | **10.743** | 13.976 | 1.079 | 0.825 | 0.422 | 1.495 | 0.039 | 2.405 | 1.055 | **met** `<= 16.6` |
+| `glacier` Rich | **12.677** | 16.050 | 1.100 | 0.840 | 0.425 | 1.990 | 0.039 | 2.441 | 2.318 | **met** `<= 16.6` |
+| `summit` Floor | **7.541** | 10.025 | 0.343 | 0.472 | 0.738 | 0.351 | 0.000 | 1.764 | 1.069 | **met** `<= 16.6` |
+| `summit` Rich | **8.840** | 11.551 | 0.343 | 0.469 | 0.736 | 0.362 | 0.000 | 1.755 | 2.330 | **met** `<= 16.6` |
+
+Note on `gpu:far skirt` (`0.422–0.738 ms` vs Plan 0202's `0.046 ms` on `mountains`/`ruins`): on `nepal`'s
+`5.2 km` relief (`max_z = 48,000` vs `cam_z = 2,900` -> `dz_top = 45,100` voxels), `far_skirt.wgsl`'s
+single global `max_z` early-skip cone reads `max_sin = 0.75` (`48.5 deg`), so open sky rays below
+`48.5 deg` march `4..20 km` before missing. All Floor and Rich frames remain `3.7–9.1 ms` below `16.6 ms`;
+per-sector horizon-angle culling in `far_skirt.wgsl` is logged as a Plan 0203 / Plan 0202 follow-up.

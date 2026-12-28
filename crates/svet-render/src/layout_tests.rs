@@ -169,6 +169,12 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             "frame::far_field::FarUniform",
             size_of::<crate::frame::far_field::FarUniform>(),
         ),
+        (_, "FarSkirtUniform") => mirror!(crate::frame::far_skirt::FarSkirtUniform {
+            rings,
+            range,
+            bounds,
+            flags
+        }),
         (_, "Raster") => raw(
             "frame::far_field::RasterUniform",
             size_of::<crate::frame::far_field::RasterUniform>(),

@@ -45,7 +45,7 @@ impl Read {
 
     /// Whether pixel `i`'s hit is a far record past level 1's start (no store read).
     fn far(&self, i: usize) -> bool {
-        self.hit(i) && (self.info[i][3] >> 7) & 3 >= 1 && self.pos[i][3] >= SWITCH_1
+        self.hit(i) && (self.info[i][3] >> 7) & 7 >= 1 && self.pos[i][3] >= SWITCH_1
     }
 
     /// Whether pixel `i` cast a ray this frame, as the light pass's visibility samples say: the

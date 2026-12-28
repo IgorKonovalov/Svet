@@ -248,50 +248,16 @@ pub(super) fn find_hanging_fringe_lips(
         if !valid || total_solid == 0 {
             continue;
         }
-        let seam = if support_cells.is_empty() {
-            // Completely unattached mid-air `< solid_min` island (`0` touching load-bearing
-            // neighbors and `0` solid below): always detach.
-            let lo = comp[0].min_voxel().0;
-            let hi = lo.map(|v| v + 1);
-            EditOp::box_(
-                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
-                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
-                Mode::Carve,
-            )
-        } else {
-            if total_solid < FRINGE_LIP_MIN_VOXELS {
-                continue;
-            }
-            // Must attach to a single contiguous support patch (spares 2-ended arches/ribs).
-            if connected_cell_patches_26(&support_cells, &support_set).len() > 1 {
-                continue;
-            }
-            // Detach downward pendant lips (`min_comp_z < min_sup_z`) and long unbraced horizontal
-            // brittle cantilevers (`>= 3` bricks = `>= 2.4 m` out into open air with `0` vertical
-            // support beneath any cell), sparing 1–2 brick eaves/cornices.
-            let min_comp_z = comp.iter().map(|c| c.0[2]).min().unwrap_or(i32::MAX);
-            let min_sup_z = support_cells
-                .iter()
-                .map(|s| s.0[2])
-                .min()
-                .unwrap_or(i32::MIN);
-            let is_pendant = min_comp_z < min_sup_z;
-            let is_long_cantilever = !is_pendant
-                && max_bfs_dist_from_attach(&comp_set, &attach_cells) >= FRINGE_CANTILEVER_MIN_DIST
-                && max_horiz_dist_from_support(&comp, &support_cells) >= FRINGE_CANTILEVER_MIN_DIST;
-            if !is_pendant && !is_long_cantilever {
-                continue;
-            }
-            let (lo, hi) = if seam_lo[0] <= seam_hi[0] {
-                (seam_lo, seam_hi.map(|v| v + 1))
-            } else {
-                bounds_voxels(&attach_cells)
-            };
-            EditOp::box_(
-                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
-                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
-                Mode::Carve,
-            )
+        let Some(seam) = fringe_lip_seam(
+            &comp,
+            &comp_set,
+            total_solid,
+            &support_cells,
+            &support_set,
+            &attach_cells,
+            (seam_lo, seam_hi),
+        ) else {
+            continue;
         };
 
         comp.sort_unstable();
@@ -304,6 +270,59 @@ pub(super) fn find_hanging_fringe_lips(
             wood_prop: false,
         });
     }
+}
+
+fn fringe_lip_seam(
+    comp: &[CellCoord],
+    comp_set: &CellSet,
+    total_solid: u32,
+    support_cells: &[CellCoord],
+    support_set: &CellSet,
+    attach_cells: &[CellCoord],
+    (seam_lo, seam_hi): ([i32; 3], [i32; 3]),
+) -> Option<EditOp> {
+    if support_cells.is_empty() {
+        // Completely unattached mid-air `< solid_min` island (`0` touching load-bearing
+        // neighbors and `0` solid below): always detach.
+        let lo = comp[0].min_voxel().0;
+        let hi = lo.map(|v| v + 1);
+        return Some(EditOp::box_(
+            Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+            Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+            Mode::Carve,
+        ));
+    }
+    if total_solid < FRINGE_LIP_MIN_VOXELS
+        || connected_cell_patches_26(support_cells, support_set).len() > 1
+    {
+        return None;
+    }
+    // Detach downward pendant lips (`min_comp_z < min_sup_z`) and long unbraced horizontal
+    // brittle cantilevers (`>= 3` bricks = `>= 2.4 m` out into open air with `0` vertical
+    // support beneath any cell), sparing 1–2 brick eaves/cornices.
+    let min_comp_z = comp.iter().map(|c| c.0[2]).min().unwrap_or(i32::MAX);
+    let min_sup_z = support_cells
+        .iter()
+        .map(|s| s.0[2])
+        .min()
+        .unwrap_or(i32::MIN);
+    let is_pendant = min_comp_z < min_sup_z;
+    let is_long_cantilever = !is_pendant
+        && max_bfs_dist_from_attach(comp_set, attach_cells) >= FRINGE_CANTILEVER_MIN_DIST
+        && max_horiz_dist_from_support(comp, support_cells) >= FRINGE_CANTILEVER_MIN_DIST;
+    if !is_pendant && !is_long_cantilever {
+        return None;
+    }
+    let (lo, hi) = if seam_lo[0] <= seam_hi[0] {
+        (seam_lo, seam_hi.map(|v| v + 1))
+    } else {
+        bounds_voxels(attach_cells)
+    };
+    Some(EditOp::box_(
+        Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+        Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+        Mode::Carve,
+    ))
 }
 
 fn max_bfs_dist_from_attach(comp_set: &CellSet, attach_cells: &[CellCoord]) -> u32 {
@@ -336,7 +355,11 @@ fn max_horiz_dist_from_support(comp: &[CellCoord], support_cells: &[CellCoord]) 
         .map(|c| {
             support_cells
                 .iter()
-                .map(|s| c.0[0].abs_diff(s.0[0]).saturating_add(c.0[1].abs_diff(s.0[1])))
+                .map(|s| {
+                    c.0[0]
+                        .abs_diff(s.0[0])
+                        .saturating_add(c.0[1].abs_diff(s.0[1]))
+                })
                 .min()
                 .unwrap_or(0)
         })

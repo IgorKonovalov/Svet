@@ -135,14 +135,14 @@ fn settings_and_tree_share_meters_and_source_annotations() {
         "{res_line}"
     );
     let far_line = find_line("build.far_draw");
-    assert!(far_line.contains("[1024 m far limit]"), "{far_line}");
+    assert!(far_line.contains("[4096 m far limit]"), "{far_line}");
     assert!(find_line("bloom_levels").contains("[file]"));
     assert!(find_line("aerial").contains("[flag]"));
 
     // Plain `settings_lines(&floor)` also carries metric annotations.
     let plain = settings_lines(&floor);
     assert!(plain.contains("[102 m full, 154 m lod]"), "{plain}");
-    assert!(plain.contains("[1024 m far limit]"), "{plain}");
+    assert!(plain.contains("[4096 m far limit]"), "{plain}");
 
     // `inspect::tree` reads the exact same table, layers, and metric distances.
     let rows = tree::setting_rows(&s, &layers, vs);
@@ -159,12 +159,12 @@ fn settings_and_tree_share_meters_and_source_annotations() {
         .iter()
         .find(|r| r.starts_with("setting\tbuild.far_draw\t"))
         .expect("build.far_draw row");
-    assert!(tree_far.contains("\t[1024 m far limit]"), "{tree_far}");
+    assert!(tree_far.contains("\t[4096 m far limit]"), "{tree_far}");
     assert_eq!(tree::entry_source("bloom", &layers), Some(Source::File));
     assert_eq!(tree::entry_source("aerial", &layers), Some(Source::Flag));
     assert_eq!(
         tree::entry_meters("far field", &s, Profile::Floor, vs).as_deref(),
-        Some("1024 m far limit")
+        Some("4096 m far limit")
     );
 
     // `entry_row_with_layers` keeps `col[0..=8]` untouched (exact `words` for editor widget

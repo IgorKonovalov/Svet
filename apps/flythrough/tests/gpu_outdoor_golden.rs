@@ -641,7 +641,7 @@ fn mountains_golden() {
     let Some((device, queue)) = software_device(pool.max(128 << 20)) else {
         return;
     };
-    let switch_t = [128.0_f32, 256.0, 512.0, 10_240.0];
+    let switch_t = [128.0_f32, 256.0, 512.0, f32::MAX, f32::MAX, 10_240.0];
     let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     cfg.budget_bytes = (256 << 20).max(pool);
     cfg.clip_window = 6;

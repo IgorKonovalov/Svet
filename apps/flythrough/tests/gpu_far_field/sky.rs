@@ -41,7 +41,7 @@ fn far_fluted_vertical_cliff_and_set_far_sun_reset() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
-    let switch2 = [64.0, 512.0, f32::MAX, 1.0e9];
+    let switch2 = [64.0, 512.0, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         clip_window: 8,
@@ -88,7 +88,7 @@ fn far_fluted_vertical_cliff_and_set_far_sun_reset() {
     let pair = read_rgba16f(&device, &queue, visibility_pair(&frame));
     let mut wall_sky = Vec::new();
     for ((p, r), g) in pos.iter().zip(&info).zip(&pair) {
-        if r[3] & 1 == 0 || (r[3] >> 7) & 3 == 0 || p[3] < switch2[0] + 64.0 {
+        if r[3] & 1 == 0 || (r[3] >> 7) & 7 == 0 || p[3] < switch2[0] + 64.0 {
             continue;
         }
         let n = svet_render::test_support::octa16_normal(r[0], r[1]);
@@ -135,7 +135,7 @@ fn far_fluted_vertical_cliff_and_set_far_sun_reset() {
     assert_eq!(sun_term_books(&gpu)[1], 0, "all tiles computed after drain");
     let before_causes = sun_term_causes(&gpu);
 
-    let switch1 = [64.0, f32::MAX, f32::MAX, 1.0e9];
+    let switch1 = [64.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     gpu.set_far(1, switch1);
     let [stale_after, uncomp_after, _] = sun_term_books(&gpu);
     assert!(

@@ -394,19 +394,23 @@ fn sexpartite_33m_vaults_are_unbroken_with_zero_sky_leaks_and_shots_stand_in_air
     }
 }
 
-#[test]
-fn open_12_9m_rose_tracery_intact_15m_flying_buttresses_and_69m_towers_across_clip_1_to_3() {
-    let src = NotreDameSource::standalone(1);
-    let rows = src.rows;
-
-    // 1. Open circular `12.9 m` (`258`-voxel diameter, `ROSE_RADIUS = 129`) West, North and
-    // South Rose Window apertures with radiating `rows.trim` stone bar tracery.
-    assert_eq!(ROSE_RADIUS * 2, 258);
-
-    // Check unobstructed horizontal rays straight through open outer petals near the `r = 124`
-    // circular perimeter (`20 deg` off spoke axes so rays clear the 24 spokes!) and central oculus
-    // across all three `12.9 m` Rose Windows:
-    // `(du = 114, dv = 48)` has `r = sqrt(12996 + 2304) = 123.7 < 129`, angle `22.8 deg` (mid-petal!).
+fn assert_rose_petal_glazing(
+    src: &NotreDameSource,
+    rows: &notre_dame::Rows,
+    table: &svet_world::MaterialTable,
+) {
+    let is_light_or_glass = |m: svet_world::MaterialId| -> bool {
+        m == AIR
+            || m == rows.lead_came
+            || table
+                .flags(m)
+                .contains(svet_world::MaterialFlags::TRANSLUCENT)
+    };
+    let is_glass = |m: svet_world::MaterialId| -> bool {
+        table
+            .flags(m)
+            .contains(svet_world::MaterialFlags::TRANSLUCENT)
+    };
     let petal_offsets = [
         (0, 0),
         (114, 48),
@@ -416,31 +420,44 @@ fn open_12_9m_rose_tracery_intact_15m_flying_buttresses_and_69m_towers_across_cl
         (48, 114),
     ];
     for (du, dv) in petal_offsets {
-        // West Rose (`x` ray from Parvis `-10` into Nave `+90` at `(y = du, z = 490 + dv)`):
+        let mut west_glass = 0usize;
         for x in -10..=90 {
-            assert_eq!(
-                src.material([x, du, ROSE_CENTER_Z + dv]),
-                AIR,
-                "West Rose petal ({du}, {dv}) blocked at x={x}"
+            let m = src.material([x, du, ROSE_CENTER_Z + dv]);
+            assert!(
+                is_light_or_glass(m),
+                "West Rose petal ({du}, {dv}) blocked by opaque masonry ({m}) at x={x}"
             );
+            if is_glass(m) {
+                west_glass += 1;
+            }
         }
-        // North Transept Rose (`y` ray from `+545` into North Transept `+450` at `(x = 1416 + du, z = 490 + dv)`):
-        for y in 450..=545 {
-            assert_eq!(
-                src.material([CROSSING_MID_X + du, y, ROSE_CENTER_Z + dv]),
-                AIR,
-                "North Rose petal ({du}, {dv}) blocked at y={y}"
-            );
-        }
-        // South Transept Rose (`y` ray from `-545` into South Transept `-450`):
-        for y in -545..=-450 {
-            assert_eq!(
-                src.material([CROSSING_MID_X + du, y, ROSE_CENTER_Z + dv]),
-                AIR,
-                "South Rose petal ({du}, {dv}) blocked at y={y}"
-            );
+        assert_eq!(west_glass, 2, "West Rose petal ({du}, {dv}) glass pane");
+        for (label, ys) in [("North", 450..=545), ("South", -545..=-450)] {
+            let mut glass = 0usize;
+            for y in ys {
+                let m = src.material([CROSSING_MID_X + du, y, ROSE_CENTER_Z + dv]);
+                assert!(
+                    is_light_or_glass(m),
+                    "{label} Rose petal ({du}, {dv}) blocked by opaque masonry ({m}) at y={y}"
+                );
+                if is_glass(m) {
+                    glass += 1;
+                }
+            }
+            assert_eq!(glass, 2, "{label} Rose petal ({du}, {dv}) glass pane");
         }
     }
+}
+
+#[test]
+fn open_12_9m_rose_tracery_intact_15m_flying_buttresses_and_69m_towers_across_clip_1_to_3() {
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // 1. Glazed circular `12.9 m` (`258`-voxel diameter, `ROSE_RADIUS = 129`) West, North and
+    // South Rose Window apertures with radiating `rows.trim` stone bar tracery.
+    assert_eq!(ROSE_RADIUS * 2, 258);
+    assert_rose_petal_glazing(&src, &rows, &notre_dame::materials());
     // Outer circular stone hood-mold right outside `r = 129` (`du = 132, dv = 0`) and vertical
     // spoke bar (`du = 0, dv = 72`) are dressed `rows.trim`:
     assert_eq!(src.material([20, 132, ROSE_CENTER_Z]), rows.trim);

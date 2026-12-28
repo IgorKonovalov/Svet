@@ -503,6 +503,7 @@ impl Args {
         base.mountain_shot = self.mountain_shot;
         base.notre_dame_shot = self.notre_dame_shot;
         base.specimens_shot = self.specimens_shot;
+        base.nepal_shot = self.nepal_shot;
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
         base.settle_source(false, false, false);
@@ -975,6 +976,7 @@ mod tests {
                 crate::cli::RunMode::Mountains => terrain::MOUNTAIN_SHOT_NAMES.to_vec(),
                 crate::cli::RunMode::NotreDame => ::notre_dame::SHOT_NAMES.to_vec(),
                 crate::cli::RunMode::Specimens => flora::SHOT_NAMES.to_vec(),
+                crate::cli::RunMode::Nepal => nepal::SHOT_NAMES.to_vec(),
                 _ => vec![],
             }
         };

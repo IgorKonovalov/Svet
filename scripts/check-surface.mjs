@@ -64,20 +64,20 @@ const SHARED_ALLOWED = new Set([]);
 const PINS = {
   // 0 (feature-gated umbrella facade; ADR-0145)
   "svet": [],
-  // 96
+  // 97
   "svet-world": [
     "AIR", "Anchors", "BRICK_EDGE", "BodyStepResult", "CHUNK_EDGE", "CarveBodyResult",
     "CellChange", "CellCoord", "ChunkCoord", "ChunkExtent", "CoarseCell", "CoarseGrid",
     "DetachResult", "DropResult", "Dynamics", "EditError", "EditOp", "EditResult", "FIXED_ONE",
     "Face", "Field", "Fixed3", "FnSource", "Hit", "InputLog", "LiquidOptics", "LoadCell",
-    "LoadGraph", "LogFile", "MAX_HYDROSTATIC_FLOOD", "MAX_MATERIALS", "Material", "MaterialFlags",
-    "MaterialId", "MaterialTable", "Mode", "Op", "OpLog", "OpResult", "PileResult", "Prefab",
-    "PrefabRegistry", "QueryStats", "Region", "RemoveResult", "Residency", "Rot", "Run",
-    "SettleResult", "Shape", "ShearFailure", "SpawnBodyResult", "StampPolicy", "StampedSource",
-    "StreamConfig", "StreamError", "StreamEvents", "Streamer", "StressSettings", "SupportSettings",
-    "UniformSource", "VoxelCoord", "WalkableMap", "WalkableSettings", "WalkableStats", "World",
-    "WorldLimits", "WorldSource", "WorldStats", "WorldWriter", "center_of_voxel",
-    "compute_load_graph", "curve", "decorate", "demolish", "find_overstressed",
+    "LoadGraph", "LogFile", "MAX_HYDROSTATIC_FLOOD", "MAX_MATERIALS", "MacroSurface", "Material",
+    "MaterialFlags", "MaterialId", "MaterialTable", "Mode", "Op", "OpLog", "OpResult",
+    "PileResult", "Prefab", "PrefabRegistry", "QueryStats", "Region", "RemoveResult", "Residency",
+    "Rot", "Run", "SettleResult", "Shape", "ShearFailure", "SpawnBodyResult", "StampPolicy",
+    "StampedSource", "StreamConfig", "StreamError", "StreamEvents", "Streamer", "StressSettings",
+    "SupportSettings", "UniformSource", "VoxelCoord", "WalkableMap", "WalkableSettings",
+    "WalkableStats", "World", "WorldLimits", "WorldSource", "WorldStats", "WorldWriter",
+    "center_of_voxel", "compute_load_graph", "curve", "decorate", "demolish", "find_overstressed",
     "find_overstressed_with_stats", "find_unsupported", "find_unsupported_with_stats", "fixed",
     "grow", "hash", "layout", "lod", "log", "noise", "persist", "plant", "prefab", "regions",
     "reveal", "scatter", "shape", "stamp", "stream", "wire",

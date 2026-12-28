@@ -32,6 +32,7 @@ pub mod lights;
 mod look;
 pub mod materials;
 pub mod mountains;
+pub(crate) mod nepal;
 pub mod night;
 pub mod notre_dame;
 pub mod outdoor;

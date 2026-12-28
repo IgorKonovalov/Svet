@@ -169,7 +169,7 @@ impl Run {
         let eye = voxel_of(self.fly.camera.position).chunk();
         if let (Some(p), Some(stream)) = (self.pilot.as_mut(), self.stream.as_mut()) {
             let res = stream.streamer.config().residency;
-            let r_clip = res.clip.map_or(0, |c| c.r_clip);
+            let r_clip = res.clip.map_or(0, |c| c.inner_r_clip());
             stream.clip_awaiting.get_or_insert_with(Default::default);
             for (at, inserted, mirrored) in stream.clip_latency_ms.drain(..) {
                 let k = usize::from(at.level - 1);
@@ -432,7 +432,7 @@ fn far_lines(
         per * 262_144.0
     );
     // The clip chunks still waiting for the mirror join its latencies at their age now.
-    let mut waiting = [0usize; 3];
+    let mut waiting = [0usize; svet_world::lod::CLIP_LEVELS as usize];
     let now_ms = stream.tick_ms.last().copied().unwrap_or(0.0);
     for (&at, &(wanted, _)) in stream.clip_awaiting.iter().flatten() {
         let k = usize::from(at.level - 1);
@@ -443,7 +443,7 @@ fn far_lines(
             .unwrap_or(now_ms);
         waiting[k] += 1;
         p.clip_ms[k][1].push(now_ms - from);
-        if past_switch(at, eye, r_full, clip.r_clip) {
+        if past_switch(at, eye, r_full, clip.inner_r_clip()) {
             p.ring_ms[k][1].push(now_ms - from);
         }
     }

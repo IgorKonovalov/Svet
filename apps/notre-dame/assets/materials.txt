@@ -173,3 +173,1056 @@ material nd-gilt
   restitution 36
   compressive_strength 4200
   tensile_strength 4000
+
+# Dark oxidized lead glazing cames separating stained-glass quarries (Plan 0179 Phase 1).
+material nd-lead-came
+  albedo 0.08 0.08 0.09
+  roughness 0.55
+  metallic 0.72
+
+# 192 TRANSLUCENT pot-metal stained-glass rows (16 cathedral hue families x 12 shades,
+# ADR-0121 / ADR-0131, Plan 0179 Phase 1). Zero emission; metric Beer-Lambert transmittance.
+material nd-glass-000
+  albedo 0.030 0.099 0.858
+  roughness 0.14
+  flags translucent
+  opacity 0.760
+material nd-glass-001
+  albedo 0.030 0.099 0.862
+  roughness 0.14
+  flags translucent
+  opacity 0.753
+material nd-glass-002
+  albedo 0.042 0.099 0.866
+  roughness 0.14
+  flags translucent
+  opacity 0.745
+material nd-glass-003
+  albedo 0.030 0.126 0.923
+  roughness 0.14
+  flags translucent
+  opacity 0.738
+material nd-glass-004
+  albedo 0.030 0.126 0.927
+  roughness 0.14
+  flags translucent
+  opacity 0.731
+material nd-glass-005
+  albedo 0.047 0.126 0.931
+  roughness 0.14
+  flags translucent
+  opacity 0.724
+material nd-glass-006
+  albedo 0.030 0.156 0.980
+  roughness 0.14
+  flags translucent
+  opacity 0.716
+material nd-glass-007
+  albedo 0.035 0.162 0.965
+  roughness 0.14
+  flags translucent
+  opacity 0.709
+material nd-glass-008
+  albedo 0.057 0.167 0.951
+  roughness 0.14
+  flags translucent
+  opacity 0.702
+material nd-glass-009
+  albedo 0.030 0.200 0.980
+  roughness 0.14
+  flags translucent
+  opacity 0.695
+material nd-glass-010
+  albedo 0.046 0.205 0.976
+  roughness 0.14
+  flags translucent
+  opacity 0.687
+material nd-glass-011
+  albedo 0.068 0.211 0.962
+  roughness 0.14
+  flags translucent
+  opacity 0.680
+material nd-glass-012
+  albedo 0.030 0.119 0.868
+  roughness 0.14
+  flags translucent
+  opacity 0.740
+material nd-glass-013
+  albedo 0.030 0.123 0.870
+  roughness 0.14
+  flags translucent
+  opacity 0.733
+material nd-glass-014
+  albedo 0.045 0.126 0.872
+  roughness 0.14
+  flags translucent
+  opacity 0.725
+material nd-glass-015
+  albedo 0.030 0.157 0.928
+  roughness 0.14
+  flags translucent
+  opacity 0.718
+material nd-glass-016
+  albedo 0.035 0.161 0.930
+  roughness 0.14
+  flags translucent
+  opacity 0.711
+material nd-glass-017
+  albedo 0.056 0.165 0.932
+  roughness 0.14
+  flags translucent
+  opacity 0.704
+material nd-glass-018
+  albedo 0.030 0.198 0.980
+  roughness 0.14
+  flags translucent
+  opacity 0.696
+material nd-glass-019
+  albedo 0.048 0.207 0.965
+  roughness 0.14
+  flags translucent
+  opacity 0.689
+material nd-glass-020
+  albedo 0.072 0.216 0.951
+  roughness 0.14
+  flags translucent
+  opacity 0.682
+material nd-glass-021
+  albedo 0.041 0.253 0.980
+  roughness 0.14
+  flags translucent
+  opacity 0.675
+material nd-glass-022
+  albedo 0.065 0.262 0.976
+  roughness 0.14
+  flags translucent
+  opacity 0.667
+material nd-glass-023
+  albedo 0.088 0.271 0.962
+  roughness 0.14
+  flags translucent
+  opacity 0.660
+material nd-glass-024
+  albedo 0.030 0.069 0.778
+  roughness 0.14
+  flags translucent
+  opacity 0.760
+material nd-glass-025
+  albedo 0.034 0.065 0.785
+  roughness 0.14
+  flags translucent
+  opacity 0.753
+material nd-glass-026
+  albedo 0.055 0.062 0.793
+  roughness 0.14
+  flags translucent
+  opacity 0.745
+material nd-glass-027
+  albedo 0.030 0.085 0.854
+  roughness 0.14
+  flags translucent
+  opacity 0.738
+material nd-glass-028
+  albedo 0.045 0.082 0.862
+  roughness 0.14
+  flags translucent
+  opacity 0.731
+material nd-glass-029
+  albedo 0.066 0.078 0.869
+  roughness 0.14
+  flags translucent
+  opacity 0.724
+material nd-glass-030
+  albedo 0.035 0.104 0.923
+  roughness 0.14
+  flags translucent
+  opacity 0.716
+material nd-glass-031
+  albedo 0.058 0.104 0.914
+  roughness 0.14
+  flags translucent
+  opacity 0.709
+material nd-glass-032
+  albedo 0.082 0.104 0.905
+  roughness 0.14
+  flags translucent
+  opacity 0.702
+material nd-glass-033
+  albedo 0.051 0.131 0.950
+  roughness 0.14
+  flags translucent
+  opacity 0.695
+material nd-glass-034
+  albedo 0.075 0.131 0.941
+  roughness 0.14
+  flags translucent
+  opacity 0.687
+material nd-glass-035
+  albedo 0.098 0.131 0.932
+  roughness 0.14
+  flags translucent
+  opacity 0.680
+material nd-glass-036
+  albedo 0.822 0.049 0.038
+  roughness 0.14
+  flags translucent
+  opacity 0.760
+material nd-glass-037
+  albedo 0.862 0.044 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.753
+material nd-glass-038
+  albedo 0.902 0.038 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.745
+material nd-glass-039
+  albedo 0.887 0.060 0.043
+  roughness 0.14
+  flags translucent
+  opacity 0.738
+material nd-glass-040
+  albedo 0.927 0.055 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.731
+material nd-glass-041
+  albedo 0.967 0.049 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.724
+material nd-glass-042
+  albedo 0.944 0.074 0.050
+  roughness 0.14
+  flags translucent
+  opacity 0.716
+material nd-glass-043
+  albedo 0.965 0.074 0.035
+  roughness 0.14
+  flags translucent
+  opacity 0.709
+material nd-glass-044
+  albedo 0.980 0.074 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.702
+material nd-glass-045
+  albedo 0.955 0.101 0.061
+  roughness 0.14
+  flags translucent
+  opacity 0.695
+material nd-glass-046
+  albedo 0.976 0.101 0.046
+  roughness 0.14
+  flags translucent
+  opacity 0.687
+material nd-glass-047
+  albedo 0.980 0.101 0.032
+  roughness 0.14
+  flags translucent
+  opacity 0.680
+material nd-glass-048
+  albedo 0.832 0.069 0.048
+  roughness 0.14
+  flags translucent
+  opacity 0.720
+material nd-glass-049
+  albedo 0.870 0.067 0.034
+  roughness 0.14
+  flags translucent
+  opacity 0.713
+material nd-glass-050
+  albedo 0.908 0.066 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.705
+material nd-glass-051
+  albedo 0.892 0.091 0.059
+  roughness 0.14
+  flags translucent
+  opacity 0.698
+material nd-glass-052
+  albedo 0.930 0.089 0.045
+  roughness 0.14
+  flags translucent
+  opacity 0.691
+material nd-glass-053
+  albedo 0.968 0.087 0.030
+  roughness 0.14
+  flags translucent
+  opacity 0.684
+material nd-glass-054
+  albedo 0.944 0.114 0.071
+  roughness 0.14
+  flags translucent
+  opacity 0.676
+material nd-glass-055
+  albedo 0.965 0.116 0.058
+  roughness 0.14
+  flags translucent
+  opacity 0.669
+material nd-glass-056
+  albedo 0.980 0.118 0.046
+  roughness 0.14
+  flags translucent
+  opacity 0.662
+material nd-glass-057
+  albedo 0.955 0.147 0.087
+  roughness 0.14
+  flags translucent
+  opacity 0.655
+material nd-glass-058
+  albedo 0.976 0.149 0.075
+  roughness 0.14
+  flags translucent
+  opacity 0.647
+material nd-glass-059
+  albedo 0.980 0.151 0.062
+  roughness 0.14
+  flags translucent
+  opacity 0.640
+material nd-glass-060
+  albedo 0.802 0.209 0.068
+  roughness 0.14
+  flags translucent
+  opacity 0.660
+material nd-glass-061
+  albedo 0.844 0.218 0.055
+  roughness 0.14
+  flags translucent
+  opacity 0.653
+material nd-glass-062
+  albedo 0.885 0.227 0.043
+  roughness 0.14
+  flags translucent
+  opacity 0.645
+material nd-glass-063
+  albedo 0.873 0.264 0.084
+  roughness 0.14
+  flags translucent
+  opacity 0.638
+material nd-glass-064
+  albedo 0.915 0.273 0.072
+  roughness 0.14
+  flags translucent
+  opacity 0.631
+material nd-glass-065
+  albedo 0.956 0.282 0.059
+  roughness 0.14
+  flags translucent
+  opacity 0.624
+material nd-glass-066
+  albedo 0.935 0.322 0.103
+  roughness 0.14
+  flags translucent
+  opacity 0.616
+material nd-glass-067
+  albedo 0.958 0.338 0.094
+  roughness 0.14
+  flags translucent
+  opacity 0.609
+material nd-glass-068
+  albedo 0.980 0.355 0.085
+  roughness 0.14
+  flags translucent
+  opacity 0.602
+material nd-glass-069
+  albedo 0.951 0.398 0.130
+  roughness 0.14
+  flags translucent
+  opacity 0.595
+material nd-glass-070
+  albedo 0.975 0.415 0.121
+  roughness 0.14
+  flags translucent
+  opacity 0.587
+material nd-glass-071
+  albedo 0.980 0.431 0.112
+  roughness 0.14
+  flags translucent
+  opacity 0.580
+material nd-glass-072
+  albedo 0.822 0.549 0.098
+  roughness 0.14
+  flags translucent
+  opacity 0.620
+material nd-glass-073
+  albedo 0.860 0.565 0.087
+  roughness 0.14
+  flags translucent
+  opacity 0.613
+material nd-glass-074
+  albedo 0.898 0.582 0.077
+  roughness 0.14
+  flags translucent
+  opacity 0.605
+material nd-glass-075
+  albedo 0.882 0.625 0.120
+  roughness 0.14
+  flags translucent
+  opacity 0.598
+material nd-glass-076
+  albedo 0.920 0.642 0.109
+  roughness 0.14
+  flags translucent
+  opacity 0.591
+material nd-glass-077
+  albedo 0.958 0.658 0.098
+  roughness 0.14
+  flags translucent
+  opacity 0.584
+material nd-glass-078
+  albedo 0.935 0.698 0.145
+  roughness 0.14
+  flags translucent
+  opacity 0.576
+material nd-glass-079
+  albedo 0.958 0.707 0.142
+  roughness 0.14
+  flags translucent
+  opacity 0.569
+material nd-glass-080
+  albedo 0.980 0.716 0.138
+  roughness 0.14
+  flags translucent
+  opacity 0.562
+material nd-glass-081
+  albedo 0.951 0.753 0.189
+  roughness 0.14
+  flags translucent
+  opacity 0.555
+material nd-glass-082
+  albedo 0.975 0.762 0.185
+  roughness 0.14
+  flags translucent
+  opacity 0.547
+material nd-glass-083
+  albedo 0.980 0.771 0.182
+  roughness 0.14
+  flags translucent
+  opacity 0.540
+material nd-glass-084
+  albedo 0.862 0.729 0.158
+  roughness 0.14
+  flags translucent
+  opacity 0.560
+material nd-glass-085
+  albedo 0.895 0.742 0.155
+  roughness 0.14
+  flags translucent
+  opacity 0.553
+material nd-glass-086
+  albedo 0.927 0.755 0.151
+  roughness 0.14
+  flags translucent
+  opacity 0.545
+material nd-glass-087
+  albedo 0.906 0.794 0.202
+  roughness 0.14
+  flags translucent
+  opacity 0.538
+material nd-glass-088
+  albedo 0.938 0.807 0.198
+  roughness 0.14
+  flags translucent
+  opacity 0.531
+material nd-glass-089
+  albedo 0.971 0.820 0.195
+  roughness 0.14
+  flags translucent
+  opacity 0.524
+material nd-glass-090
+  albedo 0.944 0.855 0.251
+  roughness 0.14
+  flags translucent
+  opacity 0.516
+material nd-glass-091
+  albedo 0.965 0.859 0.258
+  roughness 0.14
+  flags translucent
+  opacity 0.509
+material nd-glass-092
+  albedo 0.980 0.863 0.266
+  roughness 0.14
+  flags translucent
+  opacity 0.502
+material nd-glass-093
+  albedo 0.955 0.894 0.327
+  roughness 0.14
+  flags translucent
+  opacity 0.495
+material nd-glass-094
+  albedo 0.976 0.897 0.335
+  roughness 0.14
+  flags translucent
+  opacity 0.487
+material nd-glass-095
+  albedo 0.980 0.901 0.342
+  roughness 0.14
+  flags translucent
+  opacity 0.480
+material nd-glass-096
+  albedo 0.052 0.649 0.178
+  roughness 0.14
+  flags translucent
+  opacity 0.680
+material nd-glass-097
+  albedo 0.079 0.669 0.175
+  roughness 0.14
+  flags translucent
+  opacity 0.673
+material nd-glass-098
+  albedo 0.106 0.689 0.171
+  roughness 0.14
+  flags translucent
+  opacity 0.665
+material nd-glass-099
+  albedo 0.079 0.736 0.222
+  roughness 0.14
+  flags translucent
+  opacity 0.658
+material nd-glass-100
+  albedo 0.106 0.756 0.218
+  roughness 0.14
+  flags translucent
+  opacity 0.651
+material nd-glass-101
+  albedo 0.133 0.776 0.215
+  roughness 0.14
+  flags translucent
+  opacity 0.644
+material nd-glass-102
+  albedo 0.109 0.818 0.267
+  roughness 0.14
+  flags translucent
+  opacity 0.636
+material nd-glass-103
+  albedo 0.142 0.827 0.267
+  roughness 0.14
+  flags translucent
+  opacity 0.629
+material nd-glass-104
+  albedo 0.174 0.836 0.267
+  roughness 0.14
+  flags translucent
+  opacity 0.622
+material nd-glass-105
+  albedo 0.153 0.873 0.322
+  roughness 0.14
+  flags translucent
+  opacity 0.615
+material nd-glass-106
+  albedo 0.185 0.882 0.322
+  roughness 0.14
+  flags translucent
+  opacity 0.607
+material nd-glass-107
+  albedo 0.218 0.891 0.322
+  roughness 0.14
+  flags translucent
+  opacity 0.600
+material nd-glass-108
+  albedo 0.042 0.509 0.438
+  roughness 0.14
+  flags translucent
+  opacity 0.660
+material nd-glass-109
+  albedo 0.067 0.529 0.445
+  roughness 0.14
+  flags translucent
+  opacity 0.653
+material nd-glass-110
+  albedo 0.093 0.549 0.453
+  roughness 0.14
+  flags translucent
+  opacity 0.645
+material nd-glass-111
+  albedo 0.064 0.596 0.514
+  roughness 0.14
+  flags translucent
+  opacity 0.638
+material nd-glass-112
+  albedo 0.089 0.616 0.522
+  roughness 0.14
+  flags translucent
+  opacity 0.631
+material nd-glass-113
+  albedo 0.114 0.636 0.529
+  roughness 0.14
+  flags translucent
+  opacity 0.624
+material nd-glass-114
+  albedo 0.089 0.680 0.589
+  roughness 0.14
+  flags translucent
+  opacity 0.616
+material nd-glass-115
+  albedo 0.122 0.693 0.593
+  roughness 0.14
+  flags translucent
+  opacity 0.609
+material nd-glass-116
+  albedo 0.154 0.706 0.597
+  roughness 0.14
+  flags translucent
+  opacity 0.602
+material nd-glass-117
+  albedo 0.133 0.745 0.654
+  roughness 0.14
+  flags translucent
+  opacity 0.595
+material nd-glass-118
+  albedo 0.165 0.758 0.658
+  roughness 0.14
+  flags translucent
+  opacity 0.587
+material nd-glass-119
+  albedo 0.198 0.771 0.662
+  roughness 0.14
+  flags translucent
+  opacity 0.580
+material nd-glass-120
+  albedo 0.072 0.489 0.818
+  roughness 0.14
+  flags translucent
+  opacity 0.620
+material nd-glass-121
+  albedo 0.099 0.505 0.822
+  roughness 0.14
+  flags translucent
+  opacity 0.613
+material nd-glass-122
+  albedo 0.126 0.522 0.826
+  roughness 0.14
+  flags translucent
+  opacity 0.605
+material nd-glass-123
+  albedo 0.099 0.565 0.883
+  roughness 0.14
+  flags translucent
+  opacity 0.598
+material nd-glass-124
+  albedo 0.126 0.582 0.887
+  roughness 0.14
+  flags translucent
+  opacity 0.591
+material nd-glass-125
+  albedo 0.153 0.598 0.891
+  roughness 0.14
+  flags translucent
+  opacity 0.584
+material nd-glass-126
+  albedo 0.131 0.642 0.942
+  roughness 0.14
+  flags translucent
+  opacity 0.576
+material nd-glass-127
+  albedo 0.167 0.658 0.931
+  roughness 0.14
+  flags translucent
+  opacity 0.569
+material nd-glass-128
+  albedo 0.203 0.675 0.920
+  roughness 0.14
+  flags translucent
+  opacity 0.562
+material nd-glass-129
+  albedo 0.186 0.718 0.963
+  roughness 0.14
+  flags translucent
+  opacity 0.555
+material nd-glass-130
+  albedo 0.222 0.735 0.953
+  roughness 0.14
+  flags translucent
+  opacity 0.547
+material nd-glass-131
+  albedo 0.258 0.751 0.942
+  roughness 0.14
+  flags translucent
+  opacity 0.540
+material nd-glass-132
+  albedo 0.422 0.099 0.738
+  roughness 0.14
+  flags translucent
+  opacity 0.700
+material nd-glass-133
+  albedo 0.465 0.099 0.745
+  roughness 0.14
+  flags translucent
+  opacity 0.693
+material nd-glass-134
+  albedo 0.509 0.099 0.753
+  roughness 0.14
+  flags translucent
+  opacity 0.685
+material nd-glass-135
+  albedo 0.498 0.126 0.814
+  roughness 0.14
+  flags translucent
+  opacity 0.678
+material nd-glass-136
+  albedo 0.542 0.126 0.822
+  roughness 0.14
+  flags translucent
+  opacity 0.671
+material nd-glass-137
+  albedo 0.585 0.126 0.829
+  roughness 0.14
+  flags translucent
+  opacity 0.664
+material nd-glass-138
+  albedo 0.575 0.158 0.885
+  roughness 0.14
+  flags translucent
+  opacity 0.656
+material nd-glass-139
+  albedo 0.618 0.167 0.882
+  roughness 0.14
+  flags translucent
+  opacity 0.649
+material nd-glass-140
+  albedo 0.662 0.176 0.878
+  roughness 0.14
+  flags translucent
+  opacity 0.642
+material nd-glass-141
+  albedo 0.651 0.213 0.929
+  roughness 0.14
+  flags translucent
+  opacity 0.635
+material nd-glass-142
+  albedo 0.695 0.222 0.925
+  roughness 0.14
+  flags translucent
+  opacity 0.627
+material nd-glass-143
+  albedo 0.738 0.231 0.922
+  roughness 0.14
+  flags translucent
+  opacity 0.620
+material nd-glass-144
+  albedo 0.542 0.099 0.378
+  roughness 0.14
+  flags translucent
+  opacity 0.700
+material nd-glass-145
+  albedo 0.585 0.099 0.382
+  roughness 0.14
+  flags translucent
+  opacity 0.693
+material nd-glass-146
+  albedo 0.629 0.099 0.386
+  roughness 0.14
+  flags translucent
+  opacity 0.685
+material nd-glass-147
+  albedo 0.618 0.126 0.443
+  roughness 0.14
+  flags translucent
+  opacity 0.678
+material nd-glass-148
+  albedo 0.662 0.126 0.447
+  roughness 0.14
+  flags translucent
+  opacity 0.671
+material nd-glass-149
+  albedo 0.705 0.126 0.451
+  roughness 0.14
+  flags translucent
+  opacity 0.664
+material nd-glass-150
+  albedo 0.693 0.156 0.509
+  roughness 0.14
+  flags translucent
+  opacity 0.656
+material nd-glass-151
+  albedo 0.733 0.162 0.513
+  roughness 0.14
+  flags translucent
+  opacity 0.649
+material nd-glass-152
+  albedo 0.773 0.167 0.517
+  roughness 0.14
+  flags translucent
+  opacity 0.642
+material nd-glass-153
+  albedo 0.758 0.200 0.574
+  roughness 0.14
+  flags translucent
+  opacity 0.635
+material nd-glass-154
+  albedo 0.798 0.205 0.578
+  roughness 0.14
+  flags translucent
+  opacity 0.627
+material nd-glass-155
+  albedo 0.838 0.211 0.582
+  roughness 0.14
+  flags translucent
+  opacity 0.620
+material nd-glass-156
+  albedo 0.782 0.329 0.418
+  roughness 0.14
+  flags translucent
+  opacity 0.580
+material nd-glass-157
+  albedo 0.822 0.342 0.422
+  roughness 0.14
+  flags translucent
+  opacity 0.573
+material nd-glass-158
+  albedo 0.862 0.355 0.426
+  roughness 0.14
+  flags translucent
+  opacity 0.565
+material nd-glass-159
+  albedo 0.847 0.394 0.483
+  roughness 0.14
+  flags translucent
+  opacity 0.558
+material nd-glass-160
+  albedo 0.887 0.407 0.487
+  roughness 0.14
+  flags translucent
+  opacity 0.551
+material nd-glass-161
+  albedo 0.927 0.420 0.491
+  roughness 0.14
+  flags translucent
+  opacity 0.544
+material nd-glass-162
+  albedo 0.906 0.462 0.549
+  roughness 0.14
+  flags translucent
+  opacity 0.536
+material nd-glass-163
+  albedo 0.931 0.478 0.553
+  roughness 0.14
+  flags translucent
+  opacity 0.529
+material nd-glass-164
+  albedo 0.956 0.495 0.557
+  roughness 0.14
+  flags translucent
+  opacity 0.522
+material nd-glass-165
+  albedo 0.927 0.538 0.614
+  roughness 0.14
+  flags translucent
+  opacity 0.515
+material nd-glass-166
+  albedo 0.953 0.555 0.618
+  roughness 0.14
+  flags translucent
+  opacity 0.507
+material nd-glass-167
+  albedo 0.978 0.571 0.622
+  roughness 0.14
+  flags translucent
+  opacity 0.500
+material nd-glass-168
+  albedo 0.762 0.739 0.638
+  roughness 0.14
+  flags translucent
+  opacity 0.440
+material nd-glass-169
+  albedo 0.798 0.750 0.642
+  roughness 0.14
+  flags translucent
+  opacity 0.433
+material nd-glass-170
+  albedo 0.834 0.761 0.646
+  roughness 0.14
+  flags translucent
+  opacity 0.425
+material nd-glass-171
+  albedo 0.817 0.799 0.703
+  roughness 0.14
+  flags translucent
+  opacity 0.418
+material nd-glass-172
+  albedo 0.853 0.810 0.707
+  roughness 0.14
+  flags translucent
+  opacity 0.411
+material nd-glass-173
+  albedo 0.889 0.821 0.711
+  roughness 0.14
+  flags translucent
+  opacity 0.404
+material nd-glass-174
+  albedo 0.867 0.855 0.766
+  roughness 0.14
+  flags translucent
+  opacity 0.396
+material nd-glass-175
+  albedo 0.896 0.859 0.765
+  roughness 0.14
+  flags translucent
+  opacity 0.389
+material nd-glass-176
+  albedo 0.925 0.863 0.763
+  roughness 0.14
+  flags translucent
+  opacity 0.382
+material nd-glass-177
+  albedo 0.900 0.894 0.815
+  roughness 0.14
+  flags translucent
+  opacity 0.375
+material nd-glass-178
+  albedo 0.929 0.897 0.814
+  roughness 0.14
+  flags translucent
+  opacity 0.367
+material nd-glass-179
+  albedo 0.958 0.901 0.812
+  roughness 0.14
+  flags translucent
+  opacity 0.360
+material nd-glass-180
+  albedo 0.622 0.729 0.838
+  roughness 0.14
+  flags translucent
+  opacity 0.460
+material nd-glass-181
+  albedo 0.662 0.738 0.835
+  roughness 0.14
+  flags translucent
+  opacity 0.453
+material nd-glass-182
+  albedo 0.702 0.747 0.831
+  roughness 0.14
+  flags translucent
+  opacity 0.445
+material nd-glass-183
+  albedo 0.687 0.784 0.882
+  roughness 0.14
+  flags translucent
+  opacity 0.438
+material nd-glass-184
+  albedo 0.727 0.793 0.878
+  roughness 0.14
+  flags translucent
+  opacity 0.431
+material nd-glass-185
+  albedo 0.767 0.802 0.875
+  roughness 0.14
+  flags translucent
+  opacity 0.424
+material nd-glass-186
+  albedo 0.751 0.836 0.923
+  roughness 0.14
+  flags translucent
+  opacity 0.416
+material nd-glass-187
+  albedo 0.787 0.842 0.914
+  roughness 0.14
+  flags translucent
+  opacity 0.409
+material nd-glass-188
+  albedo 0.823 0.847 0.905
+  roughness 0.14
+  flags translucent
+  opacity 0.402
+material nd-glass-189
+  albedo 0.806 0.880 0.950
+  roughness 0.14
+  flags translucent
+  opacity 0.395
+material nd-glass-190
+  albedo 0.842 0.885 0.941
+  roughness 0.14
+  flags translucent
+  opacity 0.387
+material nd-glass-191
+  albedo 0.878 0.891 0.932
+  roughness 0.14
+  flags translucent
+  opacity 0.380
+
+# Oxidized verdigris-copper patina for Viollet-le-Duc's 16 fleche apostles and evangelists
+# (metallic GGX shading, Plan 0179 Phase 2).
+material nd-verdigris
+  albedo 0.24 0.56 0.44
+  roughness 0.40
+  metallic 0.86
+
+# Sheltered dark verdigris-copper drapery recesses on the 16 fleche statues.
+material nd-verdigris-dark
+  albedo 0.15 0.38 0.30
+  roughness 0.50
+  metallic 0.82
+
+# Dark patinated bronze and wrought iron for nave chandeliers, votive racks and altar base.
+material nd-bronze
+  albedo 0.22 0.18 0.13
+  roughness 0.36
+  metallic 0.88
+
+# Burnished tin-lead Cavaille-Coll Grand Organ show pipes.
+material nd-organ-pipe
+  albedo 0.76 0.78 0.80
+  roughness 0.24
+  metallic 0.94
+
+# Dark waxed carved French oak/walnut for the organ case and Stalles du Choeur (choir stalls).
+material nd-choir-oak
+  albedo 0.18 0.11 0.06
+  roughness 0.66
+
+# Warm white Carrara marble for Nicolas Coustou's high altar Pieta and sanctuary steps.
+material nd-marble
+  albedo 0.88 0.85 0.80
+  roughness 0.30
+
+# Unlit beeswax candle tapers on chandeliers, altar candlesticks and votive racks.
+material nd-wax
+  albedo 0.90 0.85 0.72
+  roughness 0.58
+
+# Emissive ~1850 K beeswax-candle flames illuminating the nave chandeliers, choir and high altar at night.
+material nd-candle-flame
+  albedo 1.00 0.72 0.32
+  emission 19.0 6.8 1.05
+
+# Deep liturgical crimson velvet altar frontal and choir stall cushions.
+material nd-velvet
+  albedo 0.48 0.07 0.08
+  roughness 0.90
+
+# Parisian park broadleaf and Seine quay weeping-willow bark & foliage rows (Plan 0179 Phase 3,
+# reusing apps/flora broadleaf/willow recipes at 5 cm scale).
+material nd-bark
+  albedo 0.28 0.22 0.17
+  roughness 0.90
+
+material nd-bark-dark
+  albedo 0.18 0.14 0.10
+  roughness 0.92
+
+material nd-leaf-1
+  albedo 0.17 0.34 0.11
+  roughness 0.78
+
+material nd-leaf-2
+  albedo 0.12 0.26 0.09
+  roughness 0.82
+
+material nd-leaf-3
+  albedo 0.08 0.18 0.06
+  roughness 0.86
+
+material nd-willow-1
+  albedo 0.24 0.38 0.14
+  roughness 0.76
+
+material nd-willow-2
+  albedo 0.17 0.30 0.11
+  roughness 0.80
+
+material nd-willow-3
+  albedo 0.11 0.21 0.08
+  roughness 0.84

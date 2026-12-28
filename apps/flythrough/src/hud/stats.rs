@@ -246,9 +246,9 @@ pub struct WorldSample {
 pub struct FarSample {
     /// Levels streamed, and each level's resident clip chunks.
     pub levels: u8,
-    pub resident: [u32; 3],
-    /// Clip chunks in a level's ball (`svet_world::stream::chunks_in_ball`).
-    pub ball: u32,
+    pub resident: [u32; svet_world::lod::CLIP_LEVELS as usize],
+    /// Clip chunks in each level's ball (`svet_world::stream::chunks_in_ball`).
+    pub ball: [u32; svet_world::lod::CLIP_LEVELS as usize],
     /// Clip chunks in view, over the levels drawn, not mirrored yet; `None` while the mirror
     /// draws no far field.
     pub waiting: Option<u32>,
@@ -261,11 +261,19 @@ pub struct FarSample {
 impl fmt::Display for FarSample {
     /// `far levels 2023 2023 2023 of 2023, 310 in view waiting, 94 MiB live, overlay 0 (0 B)`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let n = usize::from(self.levels.min(svet_world::lod::CLIP_LEVELS));
         f.write_str("far levels")?;
-        for r in &self.resident[..usize::from(self.levels.min(3))] {
+        for r in &self.resident[..n] {
             write!(f, " {r}")?;
         }
-        write!(f, " of {}", self.ball)?;
+        let balls = &self.ball[..n];
+        let b0 = balls.first().copied().unwrap_or(self.ball[0]);
+        let b_last = balls.last().copied().unwrap_or(b0);
+        if !balls.is_empty() && b0 != b_last {
+            write!(f, " of {b0}/{b_last}")?;
+        } else {
+            write!(f, " of {b0}")?;
+        }
         if let Some(n) = self.waiting {
             write!(f, ", {n} in view waiting")?;
         }
@@ -893,9 +901,11 @@ impl HudStats {
             )?,
         }
         if let Some(far) = w.far {
-            let short = far.resident[..usize::from(far.levels.min(3))]
+            let n = usize::from(far.levels.min(svet_world::lod::CLIP_LEVELS));
+            let short = far.resident[..n]
                 .iter()
-                .any(|&r| r < far.ball);
+                .zip(&far.ball[..n])
+                .any(|(&r, &b)| r < b);
             let color = if short {
                 HudColor::Yellow
             } else {

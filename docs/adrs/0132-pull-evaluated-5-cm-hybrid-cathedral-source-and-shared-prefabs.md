@@ -2,7 +2,7 @@
 
 > **Status:** accepted
 > **Date:** 2026-12-26
-> **Related plan(s):** [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)
+> **Related plan(s):** [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md), [Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md), [Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)
 
 ## Context
 
@@ -44,8 +44,13 @@ Widen `CLIP_LEVELS` (`3 -> 4`), `hit_info` level bits and `far.switch_t` before 
 
 ## Outcome
 
-Accepted 2026-12-26 at [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md) close (Slice 1: `5 cm` Île de la Cité basin and Gothic limestone shell, commit `f8e04275` / [`docs/plans/logs/0177.md`](../plans/logs/0177.md); Slices 2 and 3 continue in [Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md) and [Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)):
+Accepted 2026-12-26 at [Plan 0177](../plans/done/0177-notre-dame-5-cm-site-and-gothic-masonry.md) close (Slice 1: `5 cm` Île de la Cité basin and Gothic limestone shell, commit `f8e04275` / [`docs/plans/logs/0177.md`](../plans/logs/0177.md); Slices 2 and 3 continue in [Plan 0178](../plans/done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md) and [Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)):
 
 - **Measured `r_full = 32` budgets on RTX 3080 Laptop / Ryzen 9 5900HS (`137,065` full near chunks + `3 x 44,473` clip chunks out to `512 m` / `1.024 km`, `1920x1080` FSR 2 scale `2`):** warm `Floor` time-to-first-frame read **`1.39 s < 3.0 s`** (`1,391 ms`), settled near mirror live VRAM **`0.47–0.48 GB <= 3.0 GB`** (`467.5–484.2 MB`, `812k–916k` full bricks, pressure `0.603`), reserved far-field clipmap VRAM **`0.655 GB <= 0.72 GB`** (`654.5 MB`, `104–107 MiB` live), `World` resident store **`1.21–1.22 GB`** ladder (`1.96–2.06 GB` `cpu bytes`), and warm `Floor` process RSS **`3.09 GB <= 4.0 GB`** (`5.50 ms` `Floor` / `6.10–6.55 ms` `Rich` settled 1080p GPU frame `<= 16.6 ms`).
 - **Full-ball `BakeQueue` settled RSS observation:** while `World` residency and warm `Floor` rendering stay at `3.09 GB <= 4.0 GB` RSS, listing and draining `svet-render`'s `BakeQueue` across all `12,596` unsealed surface chunks in the `r_full = 32` ball (`--settled-start`) plus NVIDIA's `light (rich)` SPIR-V compile raises settled process RSS to `6.81 GB` (`Floor`) / `8.06–8.29 GB` (`Rich`); capping or evicting `BakeQueue`'s full-ball unsealed-chunk CPU/staging footprint is tracked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md).
 - **Software-adapter storage-binding clamp:** on software/floor adapters whose `max_storage_buffer_binding_size` is `128 MiB` (`63,550` chunk records on lavapipe vs `150,533` chunks in `r_full = 32`'s ball), `Run::clamp_radii_to_mirror` clamps live `(r_full, r_lod)` from `32` to `22` (`50,965` chunks), keeping discrete `2 GiB`-binding GPUs at `r_full = 32`.
+
+Completed 2026-12-28 across all three hybrid layers at [Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) Phase 5 (Slice 3: `192`-row `TRANSLUCENT` stained glass, shared `.vox` sculptures/furnishings, grown `apps/flora` quay trees and `--path notre-dame`, commit `b0e85f8c5` / [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+
+- **Repository & runtime asset budgets met:** `4` RLE stained-glass maps total **`126,500 B` (`123.5 KiB < 128 KiB`)** and `13` unique `.vox` prefabs reused across `89` `(Arc<Prefab>, Rot)` placements total **`2.09 MiB < 5 MiB`** (`226 <= 256` standalone materials; `PackedClass::Wide` stained-glass bricks stay at **`0.04–0.29 % < 3.0 %`** of cathedral full bricks).
+- **Post-polish RTX 3080 Laptop / Ryzen 9 5900HS standings (`r_full = 32, r_lod = 34`, `1920x1080` FSR 2 scale `2`, after Plan 0204 active-ring `BakeQueue`):** settled GPU p50 reads **`10.73–12.39 ms`** (`Floor`) and **`13.98–15.99 ms`** (`Rich`, all `<= 16.6 ms`), near mirror live VRAM **`538.1–569.5 MB <= 3.0 GB`**, far clipmap **`110–118 MiB`** live (`654.6 MB <= 0.72 GB` reserved), frame targets **`619.7–637.7 MB <= 1.5 GB`**, settled `VmHWM` peak RSS **`3.29–3.45 GB <= 4.0 GB`** (`1.17–1.18 GiB` World ladder), and warm time-to-first-frame **`1.80–2.11 s < 3.0 s`**.

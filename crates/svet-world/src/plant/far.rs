@@ -20,7 +20,7 @@ use std::sync::Arc;
 use super::drape::{Drape, DrapeProfile};
 use super::rotate_local;
 use crate::chunk::Chunk;
-use crate::clip::{ClipCoord, ClipFill};
+use crate::clip::{CLIP_LEVELS, ClipCoord, ClipFill};
 use crate::coords::ChunkCoord;
 use crate::grow::{Skeleton, SparseBricks};
 use crate::material::{AIR, MaterialId};
@@ -40,13 +40,17 @@ pub struct FarCopy {
 }
 
 impl FarCopy {
-    /// Levels 1 to 3 of `prefab` anchored at local voxel `anchor`, under `rule`
+    /// Levels 1 to [`CLIP_LEVELS`] of `prefab` anchored at local voxel `anchor`, under `rule`
     /// ([`Prefab::levels`]); `None` where the rule leaves a level empty.
     ///
-    /// Under [`MipRule::Porous`], levels 2 and 3 apply a deterministic crown-retention floor
-    /// (ADR-0141, Plan 0199) so thin `1..=2`-voxel horizontal crowns and palm fronds keep
+    /// Under [`MipRule::Porous`], levels `2..=CLIP_LEVELS` apply a deterministic crown-retention
+    /// floor (ADR-0141, Plan 0199) so thin `1..=2`-voxel horizontal crowns and palm fronds keep
     /// `>= 1` solid crown cell where raw stochastic downsampling would drop them to zero.
-    pub fn build(prefab: &Prefab, anchor: [i32; 3], rule: MipRule) -> [Option<FarCopy>; 3] {
+    pub fn build(
+        prefab: &Prefab,
+        anchor: [i32; 3],
+        rule: MipRule,
+    ) -> [Option<FarCopy>; CLIP_LEVELS as usize] {
         let mut copies = prefab
             .levels(anchor, rule)
             .map(|l| l.map(|(p, origin)| FarCopy::new(Arc::new(p), origin)));
@@ -144,15 +148,24 @@ pub fn level_one_drape(d: &Drape) -> Drape {
     }
 }
 
-/// Deterministic crown-retention floor for [`MipRule::Porous`] at clip levels `2..=3`
+/// Deterministic crown-retention floor for [`MipRule::Porous`] at clip levels `2..=CLIP_LEVELS`
 /// (ADR-0141, Plan 0199): leaves thick crowns that already survive untouched, and rescues
 /// thin `1..=2`-voxel crowns/plates that stochastically downsampled to zero solid cells in the
 /// upper half of the prefab's written Z span.
-fn retain_porous_crown(prefab: &Prefab, anchor: [i32; 3], copies: &mut [Option<FarCopy>; 3]) {
+fn retain_porous_crown(
+    prefab: &Prefab,
+    anchor: [i32; 3],
+    copies: &mut [Option<FarCopy>; CLIP_LEVELS as usize],
+) {
     let approx_mid = (prefab.size()[2] as i32) / 2;
-    if copy_has_crown(copies[1].as_ref(), anchor[2], 2, approx_mid)
-        && copy_has_crown(copies[2].as_ref(), anchor[2], 3, approx_mid)
-    {
+    if (2..=CLIP_LEVELS).all(|level| {
+        copy_has_crown(
+            copies[usize::from(level - 1)].as_ref(),
+            anchor[2],
+            level,
+            approx_mid,
+        )
+    }) {
         return;
     }
     let mut z_lo = i32::MAX;
@@ -169,7 +182,14 @@ fn retain_porous_crown(prefab: &Prefab, anchor: [i32; 3], copies: &mut [Option<F
     }
     let crown_z_lo = z_lo + (z_hi - z_lo) / 2;
 
-    for level in [2u8, 3u8] {
+    for level in 2..=CLIP_LEVELS {
+        // L2..L3 (40 cm / 80 cm) always apply the thin-crown rescue (Plan 0199); at L4..L5
+        // (1.6 m / 3.2 m cells), only rescue canopies spanning >= 3 cells in height (>= 4.8 m at
+        // L4, >= 9.6 m at L5) so small shrubs/pinyons neither inflate into 3.2 m blocks nor force
+        // full-basin L5 scatter scans (Plan 0201).
+        if level >= 4 && (z_hi - z_lo + 1) < (3 << level) {
+            continue;
+        }
         let slot = usize::from(level - 1);
         if copy_has_crown(copies[slot].as_ref(), anchor[2], level, crown_z_lo) {
             continue;
@@ -226,10 +246,11 @@ fn rescue_crown_level(
     existing: Option<&FarCopy>,
 ) -> Option<FarCopy> {
     let e = 1i32 << level;
+    let align = e.max(8);
     let o = [
-        (e / 2 - anchor[0]).rem_euclid(8),
-        (e / 2 - anchor[1]).rem_euclid(8),
-        (-anchor[2]).rem_euclid(8),
+        (e / 2 - anchor[0]).rem_euclid(align),
+        (e / 2 - anchor[1]).rem_euclid(align),
+        (-anchor[2]).rem_euclid(align),
     ];
     let mut bins: BTreeMap<[i32; 3], Vec<MaterialId>> = BTreeMap::new();
     prefab.for_each_written(|l, m| {

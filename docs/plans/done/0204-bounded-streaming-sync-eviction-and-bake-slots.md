@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Eliminate `3–6 fps` (`297–1,269 ms`) main-thread stalls, `58%` worker `SlotImage` cap refusals, `1,443 / 1,524` `"no table slot free"` black-chunk bake stalls, and `6.81–8.29 GB` `r_full = 32` CPU RSS surges during `Shift+Ctrl` `32x` (`96 m/s`) turbo flight and live `--time` sunset scrubbing ([ADR-0143](../../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), `+0` knobs, zero WGSL edits, sized as 5 tight phases in one 2-day lane ahead of [Plans 0201](../0201-five-level-far-clipmap-and-mesh-pool-eviction.md)–[0203](../0203-nepal-himalayas-public-domain-dem-world.md)). Phase 1 is immediately observable in headless `96 m/s` synthetic flight tests and paired `GpuWorld::sync` benchmarks: `select` replaces `O(W^3)` window-slab sorts and full `pending` heap rebuilds with `O(1)` distance-ring buckets and strict `sync_budget_time` cutoffs while `PoolAlloc` switches to `u64` page bitsets.
+Eliminate `3–6 fps` (`297–1,269 ms`) main-thread stalls, `58%` worker `SlotImage` cap refusals, `1,443 / 1,524` `"no table slot free"` black-chunk bake stalls, and `6.81–8.29 GB` `r_full = 32` CPU RSS surges during `Shift+Ctrl` `32x` (`96 m/s`) turbo flight and live `--time` sunset scrubbing ([ADR-0143](../../adrs/0143-bounded-streaming-sync-evicting-image-pool-and-active-ring-bake-store.md), `+0` knobs, zero WGSL edits, sized as 5 tight phases in one 2-day lane ahead of [Plans 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)–[0203](0203-nepal-himalayas-public-domain-dem-world.md)). Phase 1 is immediately observable in headless `96 m/s` synthetic flight tests and paired `GpuWorld::sync` benchmarks: `select` replaces `O(W^3)` window-slab sorts and full `pending` heap rebuilds with `O(1)` distance-ring buckets and strict `sync_budget_time` cutoffs while `PoolAlloc` switches to `u64` page bitsets.
 
 ## Context & decision
 
@@ -105,8 +105,8 @@ pub struct ChunkFaces {
 
 ## What this plan does NOT do
 
-- **Widening `CLIP_LEVELS` from `3` to `5` (`4.1 km` / `2.05 km`) or covered `MeshPool` quad eviction:** Scheduled immediately next in [Plan 0201](../0201-five-level-far-clipmap-and-mesh-pool-eviction.md), which builds directly on Phase 2's budgeted `FarState::scroll` and `ViewEpoch` machinery.
-- **`4..20 km` 2.5D toroidal heightfield skirt and `--source nepal`:** Built in [Plans 0202](../0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) and [0203](../0203-nepal-himalayas-public-domain-dem-world.md).
+- **Widening `CLIP_LEVELS` from `3` to `5` (`4.1 km` / `2.05 km`) or covered `MeshPool` quad eviction:** Scheduled immediately next in [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md), which builds directly on Phase 2's budgeted `FarState::scroll` and `ViewEpoch` machinery.
+- **`4..20 km` 2.5D toroidal heightfield skirt and `--source nepal`:** Built in [Plans 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) and [0203](0203-nepal-himalayas-public-domain-dem-world.md).
 - **Multi-hundred dynamic entity BVH and off-thread physics tick:** Tracked separately in `docs/backlog/performance-and-frame.md` (`300+ rigid-body / entity scaling`).
 
 ## What this removes
@@ -160,4 +160,4 @@ pub struct ChunkFaces {
 
 ## Followups
 
-- [Plan 0201](../0201-five-level-far-clipmap-and-mesh-pool-eviction.md) widens `CLIP_LEVELS` from `3` to `5` on top of Phase 2's time/byte-budgeted `FarState::scroll` and off-thread `ViewEpoch` queue ordering.
+- [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) widens `CLIP_LEVELS` from `3` to `5` on top of Phase 2's time/byte-budgeted `FarState::scroll` and off-thread `ViewEpoch` queue ordering.

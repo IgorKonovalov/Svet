@@ -43,11 +43,13 @@ struct Raster {
     row_y: vec4<f32>,
     row_w: vec4<f32>,
     origin: vec4<f32>,
-    // Where the raster draws levels 1, 2 and 3 from (voxels from the camera; each from its
-    // start less the overlap), and the far limit.
-    switch_t: vec4<f32>,
+    // Where the raster draws levels 1..=5 from (voxels from the camera; each from its start
+    // less the overlap), and the far limit in `switch_t1.y`.
+    switch_t0: vec4<f32>,
+    switch_t1: vec4<f32>,
     // Where it draws them to: the next level's start, the last level's the far limit.
-    end_t: vec4<f32>,
+    end_t0: vec4<f32>,
+    end_t1: vec4<f32>,
     // Near mirror window minimum and size in `64^3` level-0 chunks (`xyz`), for atomic
     // level-1/coarser parent-hold inside `switch_t[0]` (Plan 0161 Phase 2).
     near_min: vec4<i32>,
@@ -73,7 +75,10 @@ struct FarField {
     min1: vec4<i32>,
     min2: vec4<i32>,
     min3: vec4<i32>,
-    switch_t: vec4<f32>,
+    min4: vec4<i32>,
+    min5: vec4<i32>,
+    switch_t0: vec4<f32>,
+    switch_t1: vec4<f32>,
 };
 
 @group(0) @binding(5) var<uniform> far: FarField;
@@ -102,12 +107,14 @@ struct FClipOut {
     @location(1) rec: vec4<u32>,
 };
 
-// Level `k`'s window minimum in its own clip chunks.
+// Level `k`'s (`1..=5`) window minimum in its own clip chunks.
 fn level_min(k: u32) -> vec3<i32> {
     switch k {
         case 1u: { return far.min1.xyz; }
         case 2u: { return far.min2.xyz; }
-        default: { return far.min3.xyz; }
+        case 3u: { return far.min3.xyz; }
+        case 4u: { return far.min4.xyz; }
+        default: { return far.min5.xyz; }
     }
 }
 
@@ -124,7 +131,39 @@ fn level_min_mod(k: u32) -> vec3<i32> {
     switch k {
         case 1u: { return raster_unpack_mod3(u32(far.min1.w)); }
         case 2u: { return raster_unpack_mod3(u32(far.min2.w)); }
-        default: { return raster_unpack_mod3(u32(far.min3.w)); }
+        case 3u: { return raster_unpack_mod3(u32(far.min3.w)); }
+        case 4u: { return raster_unpack_mod3(u32(far.min4.w)); }
+        default: { return raster_unpack_mod3(u32(far.min5.w)); }
+    }
+}
+
+fn raster_far_switch_at(idx: u32) -> f32 {
+    switch idx {
+        case 0u: { return far.switch_t0.x; }
+        case 1u: { return far.switch_t0.y; }
+        case 2u: { return far.switch_t0.z; }
+        case 3u: { return far.switch_t0.w; }
+        default: { return far.switch_t1.x; }
+    }
+}
+
+fn raster_switch_at(idx: u32) -> f32 {
+    switch idx {
+        case 0u: { return raster.switch_t0.x; }
+        case 1u: { return raster.switch_t0.y; }
+        case 2u: { return raster.switch_t0.z; }
+        case 3u: { return raster.switch_t0.w; }
+        default: { return raster.switch_t1.x; }
+    }
+}
+
+fn raster_end_at(idx: u32) -> f32 {
+    switch idx {
+        case 0u: { return raster.end_t0.x; }
+        case 1u: { return raster.end_t0.y; }
+        case 2u: { return raster.end_t0.z; }
+        case 3u: { return raster.end_t0.w; }
+        default: { return raster.end_t1.x; }
     }
 }
 
@@ -221,14 +260,14 @@ fn raster_cell_hash(c: vec3<i32>) -> f32 {
     return f32(raster_hash_u32(u.x ^ raster_hash_u32(u.y ^ raster_hash_u32(u.z))) >> 8u) / 16777216.0;
 }
 
-// Dissolve band width (voxels) between clip level `hi_k - 1` and `hi_k` (`hi_k` in `2..=3`).
+// Dissolve band width (voxels) between clip level `hi_k - 1` and `hi_k` (`hi_k` in `2..=5`).
 fn raster_dissolve_band(hi_k: u32) -> f32 {
     let band = raster.origin.w;
     if (band <= 0.0 || hi_k < 2u || hi_k > far.levels) {
         return 0.0;
     }
-    let scale = select(1.5, 3.0, hi_k == 3u);
-    let span = max(far.switch_t[hi_k - 1u] - far.switch_t[hi_k - 2u], 0.0);
+    let scale = 1.5 * f32(1u << (hi_k - 2u));
+    let span = max(raster_far_switch_at(hi_k - 1u) - raster_far_switch_at(hi_k - 2u), 0.0);
     return min(scale * band, 0.25 * span);
 }
 
@@ -250,13 +289,13 @@ fn fs(in: VOut) -> FOut {
     return shade_fragment(in);
 }
 
-// Ring-boundary fragment entry point: clips against `[raster.switch_t[k - 1], raster.end_t[k - 1])`
-// and dissolves across `far.switch_t[1]` / `far.switch_t[2]` by world-space coarser-cell hash.
+// Ring-boundary fragment entry point: clips against `[raster_switch_at(k - 1), raster_end_at(k - 1))`
+// and dissolves across `raster_far_switch_at(1..=4)` by world-space coarser-cell hash.
 @fragment
 fn fs_clip(in: VOut) -> FClipOut {
-    let k = (in.rec >> 19u) & 3u;
+    let k = (in.rec >> 19u) & 7u;
     let dist = length(in.world - raster.origin.xyz);
-    if (dist >= raster.end_t[k - 1u]) {
+    if (dist >= raster_end_at(k - 1u)) {
         discard;
     }
     let face = (in.rec >> 16u) & 7u;
@@ -272,7 +311,7 @@ fn fs_clip(in: VOut) -> FClipOut {
     }
     var recess = 0.0;
 
-    if (dist < raster.switch_t[k - 1u]) {
+    if (dist < raster_switch_at(k - 1u)) {
         // Inside the start, the finer level's chunk under the face (half a cell into the
         // solid side, off the chunk's boundary) covers it unless it has not arrived. For
         // level 1 (and coarser levels inside level 1's start), gate strictly on the `64^3`
@@ -284,12 +323,12 @@ fn fs_clip(in: VOut) -> FClipOut {
                 discard;
             }
         } else if (clip_mirrored(k - 1u, sample_p)
-            || (dist < raster.switch_t.x && near_chunk_mirrored(chunk0))) {
+            || (dist < raster.switch_t0.x && near_chunk_mirrored(chunk0))) {
             discard;
         }
     } else if (k >= 2u) {
-        // World-space coarser-cell hash dissolve at the inner boundary of level `k` (`2` or
-        // `3`) across `[raster.switch_t[k - 1], far.switch_t[k - 1])`: cells with `w > 0` and
+        // World-space coarser-cell hash dissolve at the inner boundary of level `k` (`2..=5`)
+        // across `[raster_switch_at(k - 1), raster_far_switch_at(k - 1))`: cells with `w > 0` and
         // `h < w` keep their true reverse-Z `in.pos.z`, while cells owned by level `k - 1`
         // (`w <= 0` or `h >= w`) stay alive as a recessed-depth standby fallback (`frag_depth`
         // pushed `4 * cell_hi` behind `in.pos.z` in reverse-Z) so stepped staircase rays that
@@ -298,7 +337,7 @@ fn fs_clip(in: VOut) -> FClipOut {
         // across the transition margin so underground rock-cut faces cannot overtake recessed
         // front faces in the chunk ahead (Plan 0166).
         let b_in = raster_dissolve_band(k);
-        let s_in = far.switch_t[k - 1u];
+        let s_in = raster_far_switch_at(k - 1u);
         let cell_hi = f32(1u << k);
         if (b_in > 0.0 && dist < s_in) {
             let c_hi = vec3<i32>(floor(sample_p / cell_hi));
@@ -314,12 +353,12 @@ fn fs_clip(in: VOut) -> FClipOut {
     }
 
     if (k < far.levels) {
-        // Matching outer dissolve of level `k` (`1` or `2`) into level `k + 1`: discards the
+        // Matching outer dissolve of level `k` (`1..=4`) into level `k + 1`: discards the
         // exact complementary set of level `k + 1` cells (`h < w`) that level `k + 1` keeps,
         // and recesses chunk-border side quads facing a `Cells` neighbor chunk inside the
         // dissolve band so underground rock-cut faces cannot poke through discarded outer cells.
         let b_out = raster_dissolve_band(k + 1u);
-        let s_out = far.switch_t[k];
+        let s_out = raster_far_switch_at(k);
         let cell_hi = f32(1u << (k + 1u));
         if (b_out > 0.0 && dist >= s_out - b_out - cell_hi) {
             let c_hi = vec3<i32>(floor(sample_p / cell_hi));

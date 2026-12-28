@@ -886,8 +886,8 @@ fn the_far_row_names_the_clip_chunks_in_view_still_waiting() {
     let mut s = HudStats::fixed();
     let mut far = FarSample {
         levels: 3,
-        resident: [44_228, 43_491, 24_127],
-        ball: 44_473,
+        resident: [44_228, 43_491, 24_127, 0, 0],
+        ball: [44_473; 5],
         waiting: Some(310),
         live_bytes: 94 << 20,
         overlay: (0, 0),
@@ -913,13 +913,66 @@ fn the_far_row_names_the_clip_chunks_in_view_still_waiting() {
             HudColor::Yellow
         )
     );
-    far.resident = [44_473; 3];
+    far.resident = [44_473; 5];
     far.waiting = None;
     s.world.far = Some(far);
     assert_eq!(
         row(&s),
         (
             "far levels 44473 44473 44473 of 44473, 94 MiB live, overlay 0 (0 B)".to_owned(),
+            HudColor::White
+        )
+    );
+}
+
+/// Plan 0201: when the outer clip level uses a larger ball (`r_clip_outer = 22` -> `44,473`
+/// beside `r_clip = 17` -> `20,479`), the far row prints `of 20479/44473`, stays yellow while
+/// L5 is still filling past `20,479`, and turns white once every level reaches its own ball.
+#[test]
+fn the_far_row_formats_and_highlights_split_outer_ball() {
+    let mut s = HudStats::fixed();
+    let ball = [20_479, 20_479, 20_479, 20_479, 44_473];
+    let row = |s: &HudStats| {
+        let (mut out, mut colors) = (String::new(), Vec::new());
+        s.write_page(pages::Page::Memory, &mut out, &mut colors);
+        let i = out
+            .lines()
+            .position(|r| r.starts_with("far levels"))
+            .unwrap_or_else(|| panic!("no far row in {out}"));
+        (
+            out.lines().nth(i).expect("found above").to_owned(),
+            colors[i],
+        )
+    };
+    s.world.far = Some(FarSample {
+        levels: 5,
+        resident: [20_479, 20_479, 20_479, 20_479, 20_479],
+        ball,
+        waiting: Some(42),
+        live_bytes: 120 << 20,
+        overlay: (0, 0),
+    });
+    assert_eq!(
+        row(&s),
+        (
+            "far levels 20479 20479 20479 20479 20479 of 20479/44473, 42 in view waiting, 120 MiB live, overlay 0 (0 B)"
+                .to_owned(),
+            HudColor::Yellow
+        )
+    );
+    s.world.far = Some(FarSample {
+        levels: 5,
+        resident: [20_479, 20_479, 20_479, 20_479, 44_473],
+        ball,
+        waiting: None,
+        live_bytes: 120 << 20,
+        overlay: (0, 0),
+    });
+    assert_eq!(
+        row(&s),
+        (
+            "far levels 20479 20479 20479 20479 44473 of 20479/44473, 120 MiB live, overlay 0 (0 B)"
+                .to_owned(),
             HudColor::White
         )
     );

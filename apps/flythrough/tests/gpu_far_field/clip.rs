@@ -116,7 +116,12 @@ fn a_held_back_neighbor_shows_no_side() {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+    let Some(mut rig) = rig_at(
+        &world,
+        true,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+    ) else {
         return;
     };
     rig.frame.drain_sun_terms(&rig.gpu, EYE);
@@ -191,7 +196,12 @@ fn haze_rig(world: &World, focus: [f32; 3], limit: f32) -> Option<FarRig> {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let mut rig = rig_at(world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, limit])?;
+    let mut rig = rig_at(
+        world,
+        true,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, limit],
+    )?;
     rig.frame.set_lighting(Lighting {
         lamp: false,
         exposure: svet_render::exposure::Exposure::Manual(HAZE_EX),
@@ -252,7 +262,7 @@ fn marked(r: &[u16; 4]) -> bool {
 
 /// Whether record `r` is a near hit: found, no entity, level 0.
 fn near_hit(r: &[u16; 4]) -> bool {
-    r[3] & 1 != 0 && r[3] & 32 == 0 && (r[3] >> 7) & 3 == 0
+    r[3] & 1 != 0 && r[3] & 32 == 0 && (r[3] >> 7) & 7 == 0
 }
 
 /// The unit ray of pixel `i` under `c` (the hit pass's `pixel_ray` with no jitter).
@@ -723,7 +733,12 @@ fn the_raster_draws_the_directions_toward_the_eye() {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+    let Some(mut rig) = rig_at(
+        &world,
+        true,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+    ) else {
         return;
     };
     let mut look = rig.frame.look();
@@ -753,9 +768,17 @@ fn the_raster_draws_the_directions_toward_the_eye() {
         let (all, all_hash) = raster_of(&rig, &camera);
         println!("eye {eye:?}: facing {facing:?}, all {all:?}, hash {facing_hash:#018x}");
         let want: u64 = faces.iter().map(|&f| by_face[f as usize]).sum();
-        assert_eq!(facing.chunks, [1, 0, 0]);
-        assert_eq!(facing.quads, [want, 0, 0], "eye {eye:?}: faces {faces:?}");
-        assert_eq!(all.quads, [words.len() as u64, 0, 0], "the whole mesh");
+        assert_eq!(facing.chunks, [1, 0, 0, 0, 0]);
+        assert_eq!(
+            facing.quads,
+            [want, 0, 0, 0, 0],
+            "eye {eye:?}: faces {faces:?}"
+        );
+        assert_eq!(
+            all.quads,
+            [words.len() as u64, 0, 0, 0, 0],
+            "the whole mesh"
+        );
         assert_eq!(facing_hash, all_hash, "eye {eye:?}: the targets");
         assert_eq!(facing.fragments, all.fragments, "eye {eye:?}");
         assert!(facing.fragments > 500, "{} fragments", facing.fragments);
@@ -933,7 +956,7 @@ fn outdoor_clip_records_drop_pool_units_by_over_half() {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(eye);
-    gpu.set_far(3, [96.0, 192.0, 384.0, 1024.0]);
+    gpu.set_far(3, [96.0, 192.0, 384.0, f32::MAX, f32::MAX, 1024.0]);
     while svet_render::test_support::sync_now(&mut gpu, &world)
         .expect("outdoor clip records fit")
         .pending_chunks
@@ -1145,7 +1168,7 @@ fn tally_parent_hold_frame(
         if r[2] == STONE {
             out.stone_px += 1;
         }
-        let level = (r[3] >> 7) & 3;
+        let level = (r[3] >> 7) & 7;
         let on_top = r[2] == GROUND && (p[2] - 32.0).abs() < 0.5;
         let in_held_xy = p[0] >= 65.0 && p[0] <= 127.0 && p[1] >= 1.0 && p[1] <= 63.0;
         let in_next_xy = p[0] >= 129.0 && p[0] <= 191.0 && p[1] >= 1.0 && p[1] <= 63.0;
@@ -1189,7 +1212,7 @@ fn a_withheld_near_chunk_holds_level1_terrain_until_it_mirrors() {
         pitch: -0.45,
         vfov: 60.0_f32.to_radians(),
     };
-    let switch = [320.0, f32::MAX, f32::MAX, 1024.0];
+    let switch = [320.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1024.0];
 
     let source = Arc::new(TwoLayerGround::new(Some(held_chunk)));
     let (_, mut res) = World::new(&cave_table()).into_writer();
@@ -1204,6 +1227,7 @@ fn a_withheld_near_chunk_holds_level1_terrain_until_it_mirrors() {
                 clip: Some(ClipResidency {
                     levels: 1,
                     r_clip: 4,
+                    r_clip_inner: None,
                     hysteresis: 1,
                     rule: MipRule::Half,
                 }),
@@ -1351,7 +1375,7 @@ fn level_one_to_two_transition_is_smooth_across_switch_t1() {
         clip_records: 1024,
         budget: 128 << 20,
     };
-    let switch = [64.0, 320.0, 768.0, 1536.0];
+    let switch = [64.0, 320.0, 768.0, f32::MAX, f32::MAX, 1536.0];
     let Some(mut rig) = rig_at(&world, true, &place, switch) else {
         return;
     };
@@ -1408,7 +1432,7 @@ fn level_one_to_two_transition_is_smooth_across_switch_t1() {
         if !hit {
             continue;
         }
-        let level = (r[3] >> 7) & 3;
+        let level = (r[3] >> 7) & 7;
         let t = p[3];
         let n = svet_render::test_support::octa16_normal(r[0], r[1]);
         if (220.0..256.0).contains(&t) && level == 1 {
@@ -1507,7 +1531,7 @@ fn budgeted_far_scroll_and_sun_step_bounds_per_sync_work() {
         );
     }
 
-    let switch = [192.0, 512.0, 1024.0, 2048.0];
+    let switch = [192.0, 512.0, 1024.0, f32::MAX, f32::MAX, 2048.0];
     let make_gpu = |budget_time: Option<Duration>, budget_bytes: u64| {
         let mut gpu = GpuWorld::with_config(
             &device,
@@ -1705,7 +1729,7 @@ mod reading {
             }
         }
 
-        let switch = [192.0, 768.0, 1536.0, 4096.0];
+        let switch = [192.0, 768.0, 1536.0, f32::MAX, f32::MAX, 4096.0];
         let mut gpu = GpuWorld::with_config(
             &device,
             &queue,

@@ -749,6 +749,11 @@ pub const NAMES: &[Name] = &[
         "the aerial perspective's volume over the view",
     ),
     scope(
+        "gpu:far skirt",
+        Gpu,
+        "Tier 2 toroidal 2.5D heightfield far skirt from far_limit to 20 km",
+    ),
+    scope(
         "gpu:froxel depth",
         Gpu,
         "froxel XY depth bounds from current and previous hit buffers",

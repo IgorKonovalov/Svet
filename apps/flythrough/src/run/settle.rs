@@ -117,16 +117,18 @@ impl Run {
         let stream = self.stream.as_ref()?;
         let clip = stream.streamer.config().residency.clip?;
         let st = stream.streamer.stats();
-        let ball = svet_world::stream::chunks_in_ball(clip.r_clip) as usize;
+        let balls: Vec<usize> = (1..=clip.levels)
+            .map(|k| svet_world::stream::chunks_in_ball(clip.radius_for(k)) as usize)
+            .collect();
         let resident = &st.resident_clip[..usize::from(clip.levels)];
-        let short = resident.iter().any(|&n| n < ball);
+        let short = resident.iter().zip(&balls).any(|(&n, &b)| n < b);
         let state = match far_stalled {
             Some(n) => format!("unsettled, {n} deferred (pool full), "),
             None if short => "unsettled, ".to_owned(),
             None => String::new(),
         };
         Some(format!(
-            "settled far: {state}levels {resident:?} of {ball}, mirror {:?}",
+            "settled far: {state}levels {resident:?} of {balls:?}, mirror {:?}",
             self.gfx
                 .as_ref()
                 .and_then(|g| g.mirror.far_stats())

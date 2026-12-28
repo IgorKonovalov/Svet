@@ -358,10 +358,10 @@ impl Prefab {
         }
     }
 
-    /// Structural coarse mip levels `1..=3` in the prefab's own local frame (level `n` covers
-    /// `2^n` voxels per cell, preserving 1-2 voxel roofs and battlements via any-solid
-    /// coverage), for [`crate::StampedSource`]'s intersecting far-field path.
-    pub(crate) fn structural_levels(&self) -> [Prefab; 3] {
+    /// Structural coarse mip levels `1..=CLIP_LEVELS` in the prefab's own local frame (level
+    /// `n` covers `2^n` voxels per cell, preserving 1-2 voxel roofs and battlements via
+    /// any-solid coverage), for [`crate::StampedSource`]'s intersecting far-field path.
+    pub(crate) fn structural_levels(&self) -> [Prefab; crate::clip::CLIP_LEVELS as usize] {
         structural_levels(self)
     }
 
@@ -389,36 +389,47 @@ impl Prefab {
     /// whose region holds no written brick of the prefab is skipped, and the cells kept go to
     /// a [`crate::grow::SparseBricks`]. So the build holds one tile and the cells kept, not the
     /// cube, and the copies equal [`Prefab::levels_cube`]'s byte for byte.
-    pub fn levels(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
+    pub fn levels(
+        &self,
+        anchor: [i32; 3],
+        rule: MipRule,
+    ) -> [Option<(Prefab, [i32; 3])>; crate::clip::CLIP_LEVELS as usize] {
         levels_tiled(self, anchor, rule)
     }
 
     /// [`Prefab::levels`] through one dense cube per level (2 bytes a voxel of the cube): the
     /// reference the tiled build equals.
-    pub fn levels_cube(&self, anchor: [i32; 3], rule: MipRule) -> [Option<(Prefab, [i32; 3])>; 3] {
-        [1u8, 2, 3].map(|n| self.level(anchor, rule, n))
+    pub fn levels_cube(
+        &self,
+        anchor: [i32; 3],
+        rule: MipRule,
+    ) -> [Option<(Prefab, [i32; 3])>; crate::clip::CLIP_LEVELS as usize] {
+        [1u8, 2, 3, 4, 5].map(|n| self.level(anchor, rule, n))
     }
 
     /// Level `n` of [`Prefab::levels_cube`].
     fn level(&self, anchor: [i32; 3], rule: MipRule, n: u8) -> Option<(Prefab, [i32; 3])> {
         let (o, edge) = level_cube(self.size, anchor, n);
         let idx = |c: [i32; 3], e: i32| (c[0] + e * (c[1] + e * c[2])) as usize;
-        let mut l0 = vec![AIR; (edge * edge * edge) as usize];
-        for z in 0..edge {
-            for y in 0..edge {
-                for x in 0..edge {
-                    let l = [x - o[0], y - o[1], z - o[2]];
-                    let m = match self.get(l) {
-                        Some(m) => m,
-                        None if l[2] <= anchor[2] => GROUND,
-                        None => AIR,
-                    };
-                    l0[idx([x, y, z], edge)] = m;
+        let eu = edge as usize;
+        let mut l0 = vec![AIR; eu * eu * eu];
+        let ground_planes = (anchor[2] + o[2] + 1).clamp(0, edge) as usize;
+        if ground_planes > 0 {
+            l0[..ground_planes * eu * eu].fill(GROUND);
+        }
+        for lz in 0..self.size[2] as i32 {
+            let z = lz + o[2];
+            for ly in 0..self.size[1] as i32 {
+                let y = ly + o[1];
+                let row = ((z as usize) * eu + (y as usize)) * eu;
+                for lx in 0..self.size[0] as i32 {
+                    if let Some(m) = self.get([lx, ly, lz]) {
+                        l0[row + (lx + o[0]) as usize] = m;
+                    }
                 }
             }
         }
-        let [l1, l2, l3] = crate::mips::cube_levels(&l0, edge, rule);
-        let cells = [l1, l2, l3].into_iter().nth(usize::from(n - 1))?;
+        let cells = crate::mips::cube_level_at(&l0, edge, rule, [0; 3], n);
         let c_edge = edge >> n;
         let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
         for z in 0..c_edge {

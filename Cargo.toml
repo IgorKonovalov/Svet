@@ -27,6 +27,7 @@ default-members = [
     "apps/flora",
     "apps/flythrough",
     "apps/flythrough/logic",
+    "apps/nepal",
     "apps/notre-dame",
     "apps/ruins",
     "apps/terrain",
@@ -219,6 +220,10 @@ opt-level = 2
 
 # Notre-Dame evaluates 5 cm Gothic masonry, vaults, tracery and walk courses across many chunks.
 [profile.dev.package.notre-dame]
+opt-level = 2
+
+# Nepal evaluates Catmull-Rom bicubic DEM columns and sub-30 m Himalayan crag/glacier detail.
+[profile.dev.package.nepal]
 opt-level = 2
 
 # The terrain recipes' tests sum noise octaves over hundreds of thousands of columns.

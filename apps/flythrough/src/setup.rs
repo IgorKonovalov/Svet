@@ -136,6 +136,9 @@ pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
     if args.mode.is_notre_dame() {
         crate::notre_dame::append_materials(&mut t);
     }
+    if args.mode.is_nepal() {
+        crate::materials::append_named(&mut t, &nepal::material_file(), nepal::ROW_NAMES);
+    }
     Ok(t)
 }
 
@@ -350,6 +353,8 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
         crate::notre_dame::camera(args)
     } else if args.mode.is_specimens() {
         crate::specimens::camera(args)
+    } else if args.mode.is_nepal() {
+        crate::nepal::nepal_camera(args)
     } else {
         Camera {
             position: spawn.0.map(|v| v as f32 + 0.5).into(),
@@ -673,6 +678,8 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
         crate::notre_dame::world(args)
     } else if args.mode.is_specimens() {
         crate::specimens::world(args)
+    } else if args.mode.is_nepal() {
+        crate::nepal::nepal_world(args)
     } else {
         streamed_world(args)
     }

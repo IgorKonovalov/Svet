@@ -17,6 +17,7 @@ cargo run --release -p flythrough -- --source showcase  # the showcase cavern
 cargo run --release -p flythrough -- --source outdoor --time 12:00
 cargo run --release -p flythrough -- --source beach --shot shore
 cargo run --release -p flythrough -- --source mountains --shot lake --time 08:00
+cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00
 cargo run --release -p flythrough -- --help             # every flag and default
 ```
 
@@ -207,10 +208,10 @@ Only movement, look, left-click dig, `F1` (help panel), `T` (resume tour) and `E
 active; the stats overlay and placement belt are off. The banner adds a wall-frame row
 (`fps ... frame ... ms p99 ...` over the last 240 frames).
 
-Benchmarks over a far field (`castle-sun`, `outdoor`, `woods`, `ruins`) pause at the first pose
+Benchmarks over a far field (`castle-sun`, `outdoor`, `woods`, `ruins`, `notre-dame`) pause at the first pose
 until every far level's ball is generated and mirrored (up to 300 s, recorded in `run.json` as
 `far_fill`), then begin timing the flight. Tours and non-`--tester` benchmarks start immediately.
-The launcher (`svet-tester`) exposes `Scene::TESTER` (all seven scenes).
+The launcher (`svet-tester`) exposes `Scene::TESTER`.
 
 Packaged builds resolve `materials.txt`, `entities/` and `structures/` from `assets/` next to the
 executable; dev builds fall back to `apps/flythrough/assets`. `--materials`, `--library-dir` and
@@ -253,6 +254,10 @@ cargo run --release -p flythrough -- --source showcase \
 # Benchmark a camera path on a named adapter
 cargo run --release -p flythrough -- --path ruins --path-mode bench \
   --profile floor --render 1920x1080 --adapter RTX --report target/run
+
+# Fly the 5 cm Notre-Dame de Paris showcase tour (Parvis, Nave, Roses, La Foret, Fleche, Quai)
+cargo run --release -p flythrough -- --source notre-dame --path notre-dame --path-mode tour \
+  --profile rich --render 1920x1080
 
 # Render an offline 60 fps path take with every frame settled (ADR-0120)
 cargo run --release -p flythrough -- --headless --source ruins --path ruins-canyon \
