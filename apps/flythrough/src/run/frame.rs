@@ -29,7 +29,7 @@ impl Run {
     /// frame's `enc`, timed together.
     pub(crate) fn stream_step(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), String> {
         let waits = self.far_waits();
-        let reach = (self.args.top_span(), self.live_switch()[3]);
+        let reach = (self.args.top_span(), self.live_switch()[5]);
         let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
             return Ok(());
         };
@@ -905,6 +905,7 @@ impl Run {
                 || self.modes.pulse
                 || self.modes.walkers.walking
                 || self.modes.walkers.bodies.awake > 0
+                || self.modes.walkers.bodies.rubble_active_frames > 0
                 || !self.modes.walkers.placed.is_empty()
                 || !self.modes.walkers.stamping.is_empty()
                 || self.modes.lights.lights.iter().any(|l| l.flight.is_some())

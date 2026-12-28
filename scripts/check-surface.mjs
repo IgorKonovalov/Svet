@@ -64,31 +64,31 @@ const SHARED_ALLOWED = new Set([]);
 const PINS = {
   // 0 (feature-gated umbrella facade; ADR-0145)
   "svet": [],
-  // 93
+  // 101
   "svet-world": [
     "AIR", "Anchors", "BRICK_EDGE", "BodyStepResult", "CHUNK_EDGE", "CarveBodyResult",
     "CellChange", "CellCoord", "ChunkCoord", "ChunkExtent", "CoarseCell", "CoarseGrid",
     "DetachResult", "DropResult", "Dynamics", "EditError", "EditOp", "EditResult", "FIXED_ONE",
-    "Face", "Field", "Fixed3", "FnSource", "Hit", "InputLog", "LiquidOptics", "LogFile",
-    "MAX_HYDROSTATIC_FLOOD", "MAX_MATERIALS", "Material", "MaterialFlags", "MaterialId",
-    "MaterialTable", "Mode", "Op", "OpLog", "OpResult", "PileResult", "Prefab", "PrefabRegistry",
-    "QueryStats", "Region", "RemoveResult", "Residency", "Rot", "Run", "SettleResult", "Shape",
-    "ShearFailure", "SpawnBodyResult", "StampPolicy", "StampedSource", "StreamConfig",
-    "StreamError", "StreamEvents", "Streamer", "StressSettings", "SupportSettings",
-    "UniformSource", "VoxelCoord", "WalkableMap", "WalkableSettings", "WalkableStats", "World",
-    "WorldLimits", "WorldSource", "WorldStats", "WorldWriter", "center_of_voxel", "curve",
-    "decorate", "demolish", "find_overstressed", "find_overstressed_with_stats",
-    "find_unsupported", "find_unsupported_with_stats", "fixed", "grow", "hash", "layout", "lod",
-    "log", "noise", "persist", "plant", "prefab", "regions", "reveal", "scatter", "shape", "stamp",
-    "stream", "wire",
+    "Face", "Field", "Fixed3", "FnSource", "Hit", "InputLog", "LiquidOptics", "LoadCell",
+    "LoadGraph", "LogFile", "MAX_HYDROSTATIC_FLOOD", "MAX_MATERIALS", "MacroSurface", "Material",
+    "MaterialFlags", "MaterialId", "MaterialTable", "Mode", "Op", "OpLog", "OpResult",
+    "PileResult", "Prefab", "PrefabRegistry", "QueryStats", "Region", "RemoveResult", "Residency",
+    "Rot", "Run", "SettleResult", "Shape", "ShearFailure", "SpawnBodyResult", "StampPolicy",
+    "StampedSource", "StreamConfig", "StreamError", "StreamEvents", "Streamer", "StressSettings",
+    "SupportSettings", "UniformSource", "VoxelCoord", "WalkableMap", "WalkableSettings",
+    "WalkableStats", "World", "WorldLimits", "WorldSource", "WorldStats", "WorldWriter",
+    "center_of_voxel", "compute_load_graph", "curve", "decorate", "demolish", "find_overstressed",
+    "find_overstressed_with_stats", "find_unsupported", "find_unsupported_with_stats", "fixed",
+    "grow", "hash", "layout", "lod", "log", "noise", "persist", "plant", "prefab", "regions",
+    "reveal", "scatter", "shape", "stamp", "stream", "wire",
   ],
-  // 92
+  // 93
   "svet-render": [
     "BakeError", "BakeSettings", "BodyLook", "Camera", "CloudQuality", "Clouds", "DeviceError",
     "DevicePreference", "DirectedStrike", "DisplayPose", "EntityMirror", "EntityUploadError",
-    "FRAME_PASSES", "FarStats", "Frame", "FrameInput", "GpuWorld", "GpuWorldConfig",
-    "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats", "Light", "LightSettings",
-    "LightStore", "LightStoreMut", "LimitsError", "LiquidParams", "MAX_LIGHTS",
+    "FRAME_PASSES", "FarStats", "Frame", "FrameInput", "GpuRubbleSpawn", "GpuWorld",
+    "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats", "Light",
+    "LightSettings", "LightStore", "LightStoreMut", "LimitsError", "LiquidParams", "MAX_LIGHTS",
     "MAX_MEDIA_VOLUMES", "MAX_SKY_BODIES", "MAX_WATER_IMPULSES", "MAX_WEATHER_ZONES", "Mark",
     "MediaVolume", "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night",
     "NightTint", "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded",

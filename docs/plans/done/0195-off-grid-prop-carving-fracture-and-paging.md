@@ -117,7 +117,7 @@ pub struct ContactEvent {
 
 - **Sub-voxel (`5 cm` / `2.5 cm` `detail: 2 | 4`) authoring on off-grid `Prop`s:** Tracked separately in `docs/backlog/world-and-streaming.md` until `.vox` prop assets author multi-grain physical props.
 - **Static world overhang tensile/shear load collapse (bridges/cantilevers failing under gravity or falling-debris overload):** Remains Physics Slice 3 in `docs/backlog/world-and-streaming.md`.
-- **GPU rendering of `RubbleBurst` chips or `svet-audio` foley synthesis from `ContactEvent`:** `0195` populates and tests the deterministic-source `RubbleBurst` and `ContactEvent` buffers; [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md) renders the GPU micro-rubble piles.
+- **GPU rendering of `RubbleBurst` chips or `svet-audio` foley synthesis from `ContactEvent`:** `0195` populates and tests the deterministic-source `RubbleBurst` and `ContactEvent` buffers; [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md) renders the GPU micro-rubble piles.
 
 ## What this removes
 
@@ -157,4 +157,4 @@ pub struct ContactEvent {
 
 ## Followups
 
-- [Plan 0196](../0196-gpu-micro-rubble-litter-and-contact-events.md) drains `RubbleBurst` into the `64K` GPU micro-rubble ring, and `svet-audio` can drain `ContactEvent` for material-pair impact/scrape foley (`docs/backlog/world-and-streaming.md`).
+- [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md) drains `RubbleBurst` into the `64K` GPU micro-rubble ring, and `svet-audio` can drain `ContactEvent` for material-pair impact/scrape foley (`docs/backlog/world-and-streaming.md`).

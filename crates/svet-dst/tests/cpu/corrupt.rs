@@ -178,7 +178,7 @@ const SAMPLE_MATERIALS: &str = "\
 material rock
   color #807870
   roughness 0.8
-  hardness 2.0
+  hardness 200
   acoustic 0.3 0.5 0.7
   payload 42
   flags indestructible

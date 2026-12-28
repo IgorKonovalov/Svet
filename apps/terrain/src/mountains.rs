@@ -10,6 +10,9 @@
 use std::cell::RefCell;
 
 pub mod planting;
+mod shots;
+
+pub use shots::{MOUNTAIN_SHOT_NAMES, MountainShot};
 
 use svet_world::curve::{Curve, CurveKind};
 use svet_world::hash::hash3;
@@ -39,22 +42,6 @@ pub const TIMBERLINE_MAX_Z: i32 = 2_800;
 
 /// Main alpine snowline elevation on open faces, in voxels; concave couloirs hold snow lower.
 pub const SNOWLINE_BASE_Z: i32 = 3_800;
-
-/// Named camera shots on [`MountainSource`]: `lake` (glacial lake shore looking down the U-valley
-/// toward the distant sunlit cirque massif), `ridge` (high-altitude overlook spanning kilometre
-/// peak-to-valley relief), and `valley` (mid-wall flight near the conifer timberline).
-pub const MOUNTAIN_SHOT_NAMES: [&str; 3] = ["lake", "ridge", "valley"];
-
-/// A named camera pose: eye voxel and look-at target voxel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MountainShot {
-    /// Shot name from [`MOUNTAIN_SHOT_NAMES`].
-    pub name: &'static str,
-    /// Camera eye voxel coordinate.
-    pub eye: [i32; 3],
-    /// Camera look-at target voxel coordinate.
-    pub target: [i32; 3],
-}
 
 /// Material IDs written by [`MountainSource`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,6 +165,13 @@ const TIMBER_NOISE_SALT: u64 = 0xA109_0000_0000_0001;
 const COBBLE_NOISE_SALT: u64 = 0xA10A_0000_0000_0001;
 const DITHER_SALT: u64 = 0xA10B_0000_0000_0001;
 const MASSIF_SALT: u64 = 0xA10C_0000_0000_0001;
+const OUTER_RANGE_SALT: u64 = 0xA10D_0000_0000_0001;
+
+/// Inner radius (`4.5 km` at `10 cm`) inside which outer 20 km massif modulation is exactly `0`
+/// so all near chunks, `L1..L5` from origin, and existing tests stay bit-identical.
+const OUTER_RANGE_START: i64 = 45_000;
+const OUTER_RANGE_SPAN: i64 = 30_000;
+const OUTER_RANGE_AMP: i64 = 3_400;
 
 const WARP_CELL_LOG2: u32 = 13;
 const WARP_AMOUNT: i32 = 1_100;
@@ -342,8 +336,12 @@ impl MountainSource {
         let massif_n = GradientNoise::new(self.seed ^ MASSIF_SALT, 14).sample2(p);
         let massif_boost = ((i64::from(massif_n.value) + 32_768) * 1_650) >> 16; // 0..1650
         let massif_grad = massif_n.grad.map(|g| (g * 1_650) >> 16);
-        let raw_alpine = (ridged + massif_boost).min(16_384);
-        let raw_alpine_grad = [r_grad[0] + massif_grad[0], r_grad[1] + massif_grad[1]];
+        let (outer_boost, outer_grad) = self.outer_range_relief(p);
+        let raw_alpine = (ridged + massif_boost + outer_boost).clamp(0, 16_384);
+        let raw_alpine_grad = [
+            r_grad[0] + massif_grad[0] + outer_grad[0],
+            r_grad[1] + massif_grad[1] + outer_grad[1],
+        ];
 
         // Lakebed gentle undulation (0..180 raw units) so deep lakebed and beaches vary naturally.
         let bed_n = GradientNoise::new(self.seed ^ FLOOR_SALT, 10).sample2(p);
@@ -422,12 +420,49 @@ impl MountainSource {
         let du = ddx.map(|d| (d * u_slope) >> 16);
 
         let (lake_i, lake_slope) = self.lake_curve.eval(p[1]);
-        let lake = i64::from(lake_i);
+        // Smooth C1 outer-basin closure past the central valley (`y > 16,000` or `y < -6,000`,
+        // Plan 0201 Phase 3): leaves `y in [-6,000, +16,000]` bit-identical while closing the
+        // valley into full 1.0-1.5 km outer alpine massifs across +-45,000 voxels (4.5 km).
+        let (lake, d_lake_dy) = outer_lake_taper(p[1], i64::from(lake_i), lake_slope);
         // open = 4096 - (lake * (4096 - u)) / 4096
         let open = 4_096 - ((lake * (4_096 - u)) >> 12);
         let dopen_dx = (lake * du[0]) >> 12;
-        let dopen_dy = ((lake * du[1]) - ((4_096 - u) * lake_slope)) >> 12;
+        let dopen_dy = ((lake * du[1]) - ((4_096 - u) * d_lake_dy)) >> 12;
         (open.clamp(0, 4_096), [dopen_dx, dopen_dy])
+    }
+
+    /// Sweeping `6.55 km` (`cell_log2 = 16`) outer alpine range undulation across `4.5..20 km`
+    /// (`Plan 0202 Phase 3`): strictly `0` inside `max(|x|, |y|) <= 45,000` (`4.5 km`), ramping
+    /// C1-smoothly across `4.5..7.5 km` so distant 20 km horizons carry multi-range peaks and
+    /// broad intermontane basins while keeping all inner `L1..L5` chunks bit-identical.
+    fn outer_range_relief(&self, p: [i32; 2]) -> (i64, [i64; 2]) {
+        let ax = i64::from(p[0]).abs();
+        let ay = i64::from(p[1]).abs();
+        let r = ax.max(ay);
+        if r <= OUTER_RANGE_START {
+            return (0, [0, 0]);
+        }
+        let s = GradientNoise::new(self.seed ^ OUTER_RANGE_SALT, 16).sample2(p);
+        let raw_val = (i64::from(s.value) * OUTER_RANGE_AMP) >> 15;
+        let raw_grad = s.grad.map(|g| (g * OUTER_RANGE_AMP) >> 15);
+        let dist = r - OUTER_RANGE_START;
+        if dist >= OUTER_RANGE_SPAN {
+            return (raw_val, raw_grad);
+        }
+        let t = (dist << 16) / OUTER_RANGE_SPAN;
+        let t2 = (t * t) >> 16;
+        let w = 3 * t2 - ((2 * t2 * t) >> 16);
+        let dw_dr = ((6 * t * ((1i64 << 16) - t)) >> 16) / OUTER_RANGE_SPAN;
+        let val = (raw_val * w) >> 16;
+        let mut grad = raw_grad.map(|g| (g * w) >> 16);
+        if ax >= ay {
+            let sgn = if p[0] >= 0 { 1i64 } else { -1i64 };
+            grad[0] += (raw_val * dw_dr * sgn) >> 16;
+        } else {
+            let sgn = if p[1] >= 0 { 1i64 } else { -1i64 };
+            grad[1] += (raw_val * dw_dr * sgn) >> 16;
+        }
+        (val, grad)
     }
 
     /// Evaluates one column with a caller-supplied erosion [`Pivots`] cache.
@@ -747,8 +782,19 @@ impl MountainSource {
             >> 16;
         let massif_reach =
             1_650i64.min(((1_650 * GradientNoise::MAX_SLOPE * radius) >> (16 + 14)) + 4);
-        let alpine_lo = (ridged_lo + (massif_c - massif_reach).max(0)).clamp(0, 16_384);
-        let alpine_hi = (ridged_hi + (massif_c + massif_reach).min(1_650)).clamp(0, 16_384);
+        let max_coord = i64::from(origin[0])
+            .abs()
+            .max(i64::from(origin[0]).saturating_add(i64::from(span)).abs())
+            .max(i64::from(origin[1]).abs())
+            .max(i64::from(origin[1]).saturating_add(i64::from(span)).abs());
+        let outer_pad = if max_coord > OUTER_RANGE_START {
+            OUTER_RANGE_AMP
+        } else {
+            0
+        };
+        let alpine_lo = (ridged_lo + (massif_c - massif_reach).max(0) - outer_pad).clamp(0, 16_384);
+        let alpine_hi =
+            (ridged_hi + (massif_c + massif_reach).min(1_650) + outer_pad).clamp(0, 16_384);
 
         // 4. Bound `valley_open` via exact `u_curve.range` and `lake_curve.range`.
         let vx_c = i64::from(self.valley_x(center[1]));
@@ -775,12 +821,16 @@ impl MountainSource {
             .min(i64::from(i32::MAX)) as i32;
         let dx_hi = (signed_dx_c.abs() + dx_reach).min(i64::from(i32::MAX)) as i32;
         let (u_lo, u_hi) = self.u_curve.range(dx_lo, dx_hi);
-        let (lake_lo, lake_hi) = self.lake_curve.range(origin[1], origin[1] + span);
+        let (raw_lake_lo, raw_lake_hi) = self.lake_curve.range(origin[1], origin[1] + span);
+        let (lake_lo, lake_hi) = outer_lake_range(
+            origin[1],
+            origin[1].saturating_add(span),
+            i64::from(raw_lake_lo),
+            i64::from(raw_lake_hi),
+        );
         // open = 4096 - lake * (4096 - u) / 4096: minimized at (lake_hi, u_lo), maximized at (lake_lo, u_hi).
-        let open_lo =
-            (4_096 - ((i64::from(lake_hi) * (4_096 - i64::from(u_lo))) >> 12)).clamp(0, 4_096);
-        let open_hi =
-            (4_096 - ((i64::from(lake_lo) * (4_096 - i64::from(u_hi))) >> 12)).clamp(0, 4_096);
+        let open_lo = (4_096 - ((lake_hi * (4_096 - i64::from(u_lo))) >> 12)).clamp(0, 4_096);
+        let open_hi = (4_096 - ((lake_lo * (4_096 - i64::from(u_hi))) >> 12)).clamp(0, 4_096);
 
         // 5. Bound `bed_raw` (`[20, 160]`) and combine into `raw_i` range.
         let raw_lo =
@@ -918,70 +968,20 @@ impl MountainSource {
     fn fill_deep_rock(&self, _lo: [i32; 3], out: &mut Chunk) {
         *out = Chunk::uniform(self.materials.bedrock);
     }
-
-    /// Named camera shots on this seed's alpine valley and peaks.
-    pub fn shot(&self, name: &str) -> Option<MountainShot> {
-        let name = MOUNTAIN_SHOT_NAMES.into_iter().find(|&n| n == name)?;
-        Some(match name {
-            "lake" => {
-                // Standing at human eye height on the cobble-strewn southern lakeshore looking
-                // north down the calm glacial lake between conifer-clothed U-shaped valley walls
-                // toward open alpine sky.
-                let y = -60;
-                let x = self.valley_x(y);
-                let g = self.height(x, y).max(LAKE_LEVEL);
-                let tx = self.valley_x(6_000);
-                MountainShot {
-                    name,
-                    eye: [x, y, g + 18],
-                    target: [tx, 6_000, g + 720],
-                }
-            }
-            "ridge" => {
-                // High-altitude alpine ridge overlook perched in open air on the west flank of
-                // the glacial valley, framing the highest sunlit granite spire massif across the
-                // valley at ~550-750 m (squarely inside the 1.024 km level-3 clip horizon) with
-                // the forested valley floor and glacial lake below.
-                let mut spire = (self.valley_x(3_800) + 4_200, 3_800, 0);
-                for cy in (2_600..=5_400).step_by(200) {
-                    let vx = self.valley_x(cy);
-                    for dx in (3_000..=5_600).step_by(200) {
-                        let cx = vx + dx;
-                        let h = self.height(cx, cy);
-                        if h > spire.2 {
-                            spire = (cx, cy, h);
-                        }
-                    }
-                }
-                let (sx, sy, sh) = spire;
-                let eye_y = sy - 3_200;
-                let eye_x = sx - 4_600;
-                let ground = self.height(eye_x, eye_y).max(LAKE_LEVEL);
-                let eye_z = (ground + 600).max((sh * 58) / 100);
-                MountainShot {
-                    name,
-                    eye: [eye_x, eye_y, eye_z],
-                    target: [sx, sy, (sh * 76) / 100],
-                }
-            }
-            _ => {
-                // Mid-elevation valley flight near the subalpine conifer timberline looking along
-                // the carved couloirs, snow pockets and open alpine sky gap.
-                let y = 1_400;
-                let x = self.valley_x(y) - 1_950;
-                let g = self.height(x, y);
-                let tx = self.valley_x(6_200) + 400;
-                MountainShot {
-                    name,
-                    eye: [x, y, g + 160],
-                    target: [tx, 6_200, g + 950],
-                }
-            }
-        })
-    }
 }
 
 impl WorldSource for MountainSource {
+    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        let col = self.column(xy[0], xy[1]);
+        let material = self.material_at(&col, xy[0], xy[1], col.terrain);
+        let liquid = (col.water > col.terrain).then_some((col.water, self.materials.water));
+        Some(svet_world::MacroSurface {
+            solid_z: col.terrain,
+            material,
+            liquid,
+        })
+    }
+
     fn direct_column(&self) -> bool {
         true
     }
@@ -1106,7 +1106,7 @@ impl WorldSource for MountainSource {
                     let col = &cols[((by0 + dy) * CHUNK_EDGE + bx0 + dx) as usize];
                     // Ensure the top solid cell in every column evaluates the surface material
                     // (`z = col.terrain`) so snow, scree, meadow and cobble stay consistent
-                    // across clip levels 1..=3.
+                    // across clip levels 1..=5.
                     let sample_z = if tz <= col.terrain && tz + e > col.terrain {
                         col.terrain
                     } else {
@@ -1125,6 +1125,45 @@ impl WorldSource for MountainSource {
 fn raw_valley_x(seed: u64, y: i32) -> i32 {
     let s = GradientNoise::new(seed ^ VALLEY_X_SALT, VALLEY_MEANDER_CELL_LOG2).sample2([0, y]);
     ((i64::from(s.value) * VALLEY_MEANDER_AMP) >> 15) as i32
+}
+
+/// Smooth C1 outer-basin closure on `lake_curve` past `[-6_000, +16_000]` (Plan 0201 Phase 3).
+#[inline]
+fn outer_lake_taper(y: i32, lake: i64, lake_slope: i64) -> (i64, i64) {
+    const SPAN: i64 = 14_000;
+    let yi = i64::from(y);
+    let (dist, sign) = match yi {
+        16_001.. => (yi - 16_000, 1i64),
+        ..=-6_001 => (-6_000 - yi, -1i64),
+        _ => return (lake, lake_slope),
+    };
+    if dist >= SPAN {
+        return (0, 0);
+    }
+    let t = (dist << 16) / SPAN;
+    let t2 = (t * t) >> 16;
+    let w = (1i64 << 16) - (3 * t2 - ((2 * t2 * t) >> 16));
+    let dw_dy = (-sign * ((6 * t * ((1i64 << 16) - t)) >> 16)) / SPAN;
+    ((lake * w) >> 16, (lake * dw_dy) >> 16)
+}
+
+/// Conservative `(lake_lo, lake_hi)` bounds over `[y0, y1]` under [`outer_lake_taper`].
+#[inline]
+fn outer_lake_range(y0: i32, y1: i32, raw_lo: i64, raw_hi: i64) -> (i64, i64) {
+    let (a, b) = (y0.min(y1), y0.max(y1));
+    if a >= -6_000 && b <= 16_000 {
+        return (raw_lo, raw_hi);
+    }
+    let s = |y, v| outer_lake_taper(y, v, 0).0;
+    let hi = if a <= 16_000 && b >= -6_000 {
+        raw_hi
+    } else {
+        s(a, raw_hi).max(s(b, raw_hi))
+    };
+    (
+        s(a, raw_lo).min(s(b, raw_lo)).clamp(0, 4_096),
+        hi.clamp(0, 4_096),
+    )
 }
 
 /// Samples a `GradientNoise` octave with optional exact `(3, 4) / (-4, 3)` integer rotation.

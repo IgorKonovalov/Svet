@@ -26,7 +26,7 @@ pub const GROWTH_SOURCES: &[&str] = &[
 ];
 
 /// The codec's version, in the key: a change to the encoding below moves every key.
-const CODEC: u64 = 2;
+const CODEC: u64 = 3;
 
 fn key(parts: &[u64]) -> u64 {
     let mut h = svet_world::hash::Fnv1a::default();
@@ -170,7 +170,7 @@ fn encode_item(item: &Item, out: &mut Vec<u8>) {
             }
         }
     }
-    for level in 1..=3 {
+    for level in 1..=svet_world::lod::CLIP_LEVELS {
         match item.far_copy(level, Rot::IDENTITY) {
             None => Writer::new(out).u8(0),
             Some(c) => {
@@ -252,7 +252,7 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
             profile,
         });
     }
-    let mut far: [Option<FarCopy>; 3] = Default::default();
+    let mut far: [Option<FarCopy>; svet_world::lod::CLIP_LEVELS as usize] = Default::default();
     for slot in &mut far {
         if r.u8()? == 1 {
             let cells = Prefab::decode(r)?;
@@ -270,7 +270,7 @@ fn decode_item(r: &mut Reader<'_>) -> Result<Item, WireError> {
 /// footings, remaps and far copies (cells' ids, origins, turns).
 pub fn same_item(a: &Item, b: &Item) -> bool {
     let far = |i: &Item| {
-        (1..=3)
+        (1..=svet_world::lod::CLIP_LEVELS)
             .map(|l| {
                 i.far_copy(l, Rot::IDENTITY)
                     .map(|c| (c.cells.id(), c.origin, c.rot.index()))

@@ -1186,6 +1186,7 @@ dependencies = [
  "gilrs",
  "libc",
  "log",
+ "nepal",
  "notre-dame",
  "png",
  "pollster",
@@ -2136,6 +2137,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "nepal"
+version = "0.102.0"
+dependencies = [
+ "flora",
+ "nepal",
+ "png",
+ "svet-assets",
+ "svet-world",
+ "terrain",
+]
+
+[[package]]
 name = "nix"
 version = "0.31.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2166,6 +2179,7 @@ dependencies = [
 name = "notre-dame"
 version = "0.102.0"
 dependencies = [
+ "flora",
  "svet-assets",
  "svet-sim",
  "svet-world",

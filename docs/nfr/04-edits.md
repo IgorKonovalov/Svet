@@ -533,3 +533,24 @@ at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
   median **`477.23 µs`** (`[476.09, 478.63] µs`, **met** `< 1.0 ms` with `52.3 %` headroom).
 - **Combined `find_unsupported + find_overstressed`:** **`858.84 µs`** (`0.859 ms`, **met**
   `< 1.50 ms` with `42.7 %` headroom).
+
+## Constitutive load-path DAG and breach-lip detachment ([Plan 0205](../plans/done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), 2026-12-28)
+
+`cargo bench -p svet-world --bench collapse -- 'find_unsupported|find_overstressed|compute_load_graph'`
+on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `4043 -> 4042 MHz`, CPU `90 -> 93 C`,
+exclusive perf lock, 1-minute load `7.93 -> 7.37` loaded: indicative, Plan 0205 Phase 5 over
+`cdc2cb1e4`; [`docs/plans/logs/0205.md`](../plans/logs/0205.md)):
+
+- **`find_unsupported` (`r = 1 m` sphere carve, solid `4^3` chunks, `32` changed cells):** median
+  **`399.38 µs`** (`[395.19, 403.94] µs`, **met** `< 1.0 ms`).
+- **`compute_load_graph` (same carve, edit-seeded bounded local DAG + opposing arch thrust +
+  top-down conserved tributary weight routing):** median **`323.13 µs`** (`[321.91, 324.52] µs`).
+- **`find_overstressed` (same carve, full constitutive load-graph + pier/arch/hinge + hanging
+  breach-lip checks):** median **`569.46 µs`** (`[568.87, 570.19] µs`, **met** `< 1.0 ms`; even
+  the non-overlapping sum `compute_load_graph + find_overstressed = 892.59 µs < 1.0 ms`).
+- **Combined `find_unsupported + find_overstressed`:** **`968.84 µs`** (`0.969 ms`, **met**
+  `< 1.50 ms` with `35.4 %` headroom).
+- **`LOG_FORMAT = 7` material append payload (`crates/svet-world/tests/cpu/log.rs`):** `78 B`
+  fixed tail per appended material row (`+2 B` vs V6 `76 B`, replacing unused float `hardness`
+  with `hardness: u16`, `compressive_strength: u16`, `tensile_strength: u16`; backward decode
+  verified for formats `1..=6`).

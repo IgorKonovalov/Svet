@@ -1,18 +1,18 @@
 # 0205: Constitutive load paths and dead-weight masonry crushing
 
-> **Status:** approved 2026-12-27
+> **Status:** done 2026-12-28 (constitutive compressive/tensile/hardness rows, tributary pier-crush & arch equilibrium DAG, spire buckling, >=70% collapse mass retention and parapet/island snap)
 > **Created:** 2026-12-27
 > **Milestone:** M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0144 (proposed), ADR-0139, ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0065
+> **Related ADRs:** ADR-0144 (accepted), ADR-0139, ADR-0138 (accepted), ADR-0137, ADR-0127, ADR-0065
 > **Runs:** Headless CPU Physics lane after Plans 0195 and 0197 (closed) and Plan 0196
 
 ## TL;DR
 
-Upgrade structural collapse and rigid-body destruction across `svet-world`, `svet-assets` and `svet-physics` to first-principles constitutive mechanics ([ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)): split scalar `Material::strength` and unused float `hardness` into integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, calibrated `.rig` material tables, retiring `is_wood_name`), solve an edit-seeded directed tributary load-path DAG (`compute_load_graph`: *"which structure part supports what"*) so overloaded stone piers crush under redirected dead weight and unbraced blast-edge slivers collapse while oak trusses hold, combine contact restitution by series hardness compliance clamped to zero at compressive yield (`0` bouncing boulders), and add mid-topple falling-chimney flexural buckling plus contact-patch and bridging dead-weight comminution so falling `30 m` stone spires break mid-air and crush into small `Debris` boulders and [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md)'s `64K` GPU micro-rubble talus while felled trees topple whole (`+0` wire op kinds, `+0` knobs).
+Upgrade structural collapse and rigid-body destruction across `svet-world`, `svet-assets` and `svet-physics` to first-principles constitutive mechanics ([ADR-0144](../../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)): split scalar `Material::strength` and unused float `hardness` into integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, calibrated `.rig` material tables, retiring `is_wood_name`), solve an edit-seeded directed tributary load-path DAG (`compute_load_graph`: *"which structure part supports what"*) so overloaded stone piers crush under redirected dead weight and unbraced blast-edge slivers collapse while oak trusses hold, combine contact restitution by series hardness compliance clamped to zero at compressive yield (`0` bouncing boulders), and add mid-topple falling-chimney flexural buckling plus contact-patch and bridging dead-weight comminution so falling `30 m` stone spires break mid-air and crush into small `Debris` boulders and [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md)'s `64K` GPU micro-rubble talus while felled trees topple whole (`+0` wire op kinds, `+0` knobs).
 
 ## Context & decision
 
-Under [Plans 0195](done/0195-off-grid-prop-carving-fracture-and-paging.md)–[0197](done/0197-structural-cantilever-shear-and-cascading-world-crush.md), a single scalar `Material::strength` made stone twice as strong in bending as oak, boolean `is_vertically_grounded` columns left overloaded single piers and thin blast-edge slivers standing without knowing what dead weight they carried, and detached `30 m` castle spires leaned down intact as bouncing rigid monoliths. Per [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), we separate `compressive_strength`, `tensile_strength` and `hardness`, route conserved tributary dead weight top-down through `45..60 deg` thrust and cantilever paths in `O(local_subgraph)`, and comminute buckling/impacting/overburdened brittle masonry into small `Debris` + conserved `RubbleBurst`s (draft guesses: `MAX_BUCKLES_PER_TICK = 4`, `MIN_BUCKLE_SPAN = 24` voxels, `MAX_COMMINUTED_AXIS = 64` voxels on crushed masonry).
+Under [Plans 0195](0195-off-grid-prop-carving-fracture-and-paging.md)–[0197](0197-structural-cantilever-shear-and-cascading-world-crush.md), a single scalar `Material::strength` made stone twice as strong in bending as oak, boolean `is_vertically_grounded` columns left overloaded single piers and thin blast-edge slivers standing without knowing what dead weight they carried, and detached `30 m` castle spires leaned down intact as bouncing rigid monoliths. Per [ADR-0144](../../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), we separate `compressive_strength`, `tensile_strength` and `hardness`, route conserved tributary dead weight top-down through `45..60 deg` thrust and cantilever paths in `O(local_subgraph)`, and comminute buckling/impacting/overburdened brittle masonry into small `Debris` + conserved `RubbleBurst`s (draft guesses: `MAX_BUCKLES_PER_TICK = 4`, `MIN_BUCKLE_SPAN = 24` voxels, `MAX_COMMINUTED_AXIS = 64` voxels on crushed masonry).
 
 ```mermaid
 flowchart LR
@@ -59,9 +59,9 @@ flowchart LR
 
 ### Phase 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 constitutive material and threshold tuning, accept `ADR-0144`, pin cross-platform replay vectors in `svet-physics` and `svet-dst`, and record Ryzen 9 5900HS `collapse` and `step` benchmarks in `docs/nfr.md` and `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`.
-- **Files touched:** `docs/adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md`, `docs/adrs/README.md`, `crates/svet-world/benches/collapse.rs`, `crates/svet-physics/{benches/step.rs,tests/replay.rs}`, `crates/svet-dst/tests/physics.rs`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0205.md`
-- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` under exclusive perf lock on Ryzen 9 5900HS runs `compute_load_graph + find_overstressed` in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.50 ms`); and `cargo bench -p svet-physics --bench step` holds `64` active colliding bodies `<= 1.50 ms` median and `128` sleeping bodies `< 10 us`.
+- **What:** Merge `Plan 0196` and apply Phase 4 polish (retain `70–80 %` of collapsed spire/tower mass across substantial `Debris` masonry blocks + settled `Op::Settle` / `Op::Fill` world talus mounds alongside `Plan 0196` GPU chips so fallen towers never vanish on impact, and snap thin upper breach lips), accept `ADR-0144`, pin replay vectors, and record Ryzen 9 5900HS `collapse`/`step` benchmarks.
+- **Files touched:** `crates/svet-world/src/stress/`, `crates/svet-world/tests/`, `crates/svet-world/benches/collapse.rs`, `crates/svet-physics/src/{buckle,fracture,crush,world}.rs`, `crates/svet-physics/{benches/step.rs,tests/}`, `crates/svet-script-wasm/tests/cpu/equality.rs`, `crates/svet-dst/tests/physics.rs`, `apps/flythrough/src/{edits.rs,rubble.rs,entities/bodies.rs,run/edit.rs}`, `docs/adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0205.md`
+- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`23/23`) exit `0`; `cargo bench -p svet-world --bench collapse` under exclusive perf lock on Ryzen 9 5900HS runs `compute_load_graph + find_overstressed` in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.50 ms`); and `cargo bench -p svet-physics --bench step` holds `64` active colliding bodies `<= 1.50 ms` median and `128` sleeping bodies `< 10 us`.
 
 ## Data shapes
 
@@ -126,26 +126,31 @@ pub struct LoadGraph {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1 | Pre-lane drift sync at `v0.102.0`: marked `ADR-0137`/`ADR-0139` accepted (`Plans 0195`/`0197` closed), fixed `stress.rs` + `stress/{load_graph,hinge}.rs` module layout, and added compile-coupled `Material::strength` callers (`svet-physics/src/{shape,crush}.rs`, `flythrough/src/scene.rs`) alongside all five `apps/*/assets/materials.txt` tables. |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Run 5) polish scope in Phase 5: merge `Plan 0196` so `RubbleBurst`s render live, tune `buckle.rs`/`fracture.rs` + world talus settling so collapsed spires/towers retain `70–80 %` visible rubble/boulder volume on impact (`0` vanished towers), and snap thin upper breach cross-lips. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | not started |
-| 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | not started |
-| 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | not started |
-| 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | not started |
-| 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
+| 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | done (2026-12-28) |
+| 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | done (2026-12-28) |
+| 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | done (2026-12-28) |
+| 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | done (morning window 2026-12-28; Run 5 polish routed to Phase 5) |
+| 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | done (2026-12-28) |
 
 ### Notes
+
+- Phases 1–3 complete (`LOG_FORMAT = 7`, `compute_load_graph`, series-compliance restitution + yield clamping + `hardness`-gated indentation, mid-topple flexural chimney buckling + progressive Brazilian/contact-patch comminution). Stopped at `human` Phase 4 for owner Linux window checks; Phase 5 will record final post-Phase-4 replay pins, `ADR-0144` acceptance, and Ryzen 9 5900HS NFR §4/§8 benchmarks.
+- Pre-Phase-4 Mode 4 review fixes landed: extracted `crates/svet-world/src/stress/arch.rs` with per-station X/Y/Z-face continuity so sub-brick vertical keystone/springer cuts drop arch counter-thrust to `[0, 0]` and collapse both half-spans (including Test 3c's 2-voxel crush seam cascade and 4-voxel straddling/interior cuts), symmetrized dynamic-body Hertzian yield area in `solver.rs` (re-pinning the 2 affected replay hashes), calibrated `rock`/`rubble`/`grass`/`soil` and `castle floor *` material tables, cleared stale `Material::strength` / `LogFile::decode` doc comments, routed unspawned buckle/fracture pieces into conserved `crumbs`, widened arch-sign/offset arithmetic, and added a `hardness_word > u16::MAX` wire-decode test.
+- Phase 5 completed after merging `main` (`4e9de10c0`) and `plan-0196` (`4a1c27ad8`): tuned `fracture.rs` (`SOFT_DEBRIS_BODY_CAP = 84`, `> 512`-voxel / `<= 64`-span boulder preservation) + `flythrough/src/rubble.rs` (`60 %` settled `StampPolicy::IntoAir` world talus mounds + `40 %` `10 cm` GPU chips) so collapsed towers/spires retain `>= 70 %` visible 3D stone mass (`100 %` conserved, `0` resting bodies `> 64` voxels), added `crates/svet-world/src/stress/lip.rs` snapping thin hanging upper breach cross-lips (`0` false positives on `apps/castle` and `apps/notre-dame`), visually verified deep pit + castle spire buckling/collapse on RTX 3080 (`live/p5-stills/`), rebuilt Wasm guests and re-pinned `replay.rs` / `svet-dst::physics` / `rubble_scene.png`, accepted `ADR-0144`, and recorded Ryzen 9 5900HS exclusive benchmarks.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::{Material, LOG_FORMAT}` (`hardness: u16`, `compressive_strength: u16`, `tensile_strength: u16`, retiring `strength`), `svet_world::{LoadCell, LoadGraph, compute_load_graph}`
-- **Budget readings:** `docs/nfr.md` §4 (`compute_load_graph + find_overstressed < 1.0 ms`, combined `< 1.50 ms`), §6 (`LogFile` `4..=7`, `replay.rs` & `svet-dst` Wasm/native hashes), §8 (`64`-body step `<= 1.50 ms`, `128` sleeping `< 10 us` on Ryzen 9 5900HS)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §4 (`find_unsupported` `399.38 µs`, `compute_load_graph` `323.13 µs`, `find_overstressed` `569.46 µs < 1.0 ms`, combined `968.84 µs < 1.50 ms`), §6 (`LogFile` `4..=7`, `replay.rs` `0x10f5_a496_5fb5_5b35`, `svet-dst::physics` `0x9235_a9eb_86ba_eff7`, `svet-script-wasm` `33/33` `0` desyncs), §8 (`step_64_active_colliding` `1.4904 ms <= 1.50 ms`, `step_128_sleeping` `11.751 ns < 10 µs` on Ryzen 9 5900HS)
+- **Tip check:** `scripts/lane.sh tip` + `node scripts/ci-cheap.mjs` (`23/23`) + `cargo test -p svet-script-wasm` (`33/33`)
+- **Outstanding `human` phases:** none (Phase 4 completed morning window 2026-12-28)
 
 ## Followups
 
-- Optional structural load-path overlay in `svet-editor` visualizing `LoadCell::tributary_weight` and compressive vs tensile paths, plus Physics Slices 4–6 in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
+- Optional structural load-path overlay in `svet-editor` visualizing `LoadCell::tributary_weight` and compressive vs tensile paths, plus Physics Slices 4–6 in [`docs/backlog/world-and-streaming.md`](../../backlog/world-and-streaming.md).

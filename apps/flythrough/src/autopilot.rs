@@ -111,9 +111,9 @@ pub(crate) struct Autopilot {
     /// wanted-to-mirrored latencies in milliseconds, all and the ring's ([`past_switch`], at
     /// the mirroring); the least resident clip chunks per level; the peak of the mirror's far
     /// bytes live and of its far pending count; the clip chunks generated at takeoff.
-    pub(crate) clip_ms: [[Vec<f64>; 2]; 3],
-    pub(crate) ring_ms: [[Vec<f64>; 2]; 3],
-    pub(crate) far_least: [usize; 3],
+    pub(crate) clip_ms: [[Vec<f64>; 2]; svet_world::lod::CLIP_LEVELS as usize],
+    pub(crate) ring_ms: [[Vec<f64>; 2]; svet_world::lod::CLIP_LEVELS as usize],
+    pub(crate) far_least: [usize; svet_world::lod::CLIP_LEVELS as usize],
     pub(crate) far_peak_live: u64,
     pub(crate) far_peak_pending: u64,
     pub(crate) clip_at_takeoff: u64,
@@ -162,7 +162,7 @@ impl Autopilot {
             generated_at_takeoff: 0,
             clip_ms: Default::default(),
             ring_ms: Default::default(),
-            far_least: [usize::MAX; 3],
+            far_least: [usize::MAX; svet_world::lod::CLIP_LEVELS as usize],
             far_peak_live: 0,
             far_peak_pending: 0,
             clip_at_takeoff: 0,

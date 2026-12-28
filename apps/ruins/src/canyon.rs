@@ -719,6 +719,19 @@ impl Canyon {
         self.column_in(x, y, self.lake(region_of(x, y)).as_ref())
     }
 
+    /// Fast single-column canyon + lake evaluation for `WorldSource::macro_surface` (`ADR-0142`):
+    /// checks the O(1) lake footprint hash before consulting `LAKE_CACHE`, avoiding `SITE_CACHE`
+    /// thrash across 20 km toroidal skirt rings.
+    pub fn macro_column(&self, x: i32, y: i32) -> Column {
+        let r = region_of(x, y);
+        let lake = self.lake_site(r).and_then(|(center, radius)| {
+            let d2 = i64::from(x - center[0]).pow(2) + i64::from(y - center[1]).pow(2);
+            let reach = i64::from(radius + BERM);
+            (d2 < reach * reach).then(|| self.lake_cached(r)).flatten()
+        });
+        self.column_in_basin(self.basin(), x, y, lake.as_ref())
+    }
+
     /// Shallow-turquoise (shore) to deep-teal (basin centre) water tint `[r, g, b, clarity]`
     /// at world voxel corner `(vx, vy)` under its region's `lake`, in pure integer arithmetic
     /// so adjacent chunks sharing a corner always agree bit-for-bit (ADR-0029).

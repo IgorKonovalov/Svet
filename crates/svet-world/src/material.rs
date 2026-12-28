@@ -92,8 +92,9 @@ pub struct Material {
     pub metallic: f32,
     /// Emitted light, RGB, read by the renderer.
     pub emission: [f32; 3],
-    /// Carried for the consumer; nothing in the engine reads it.
-    pub hardness: f32,
+    /// Integer surface indentation resistance read by contact restitution and impact gouging
+    /// (ADR-0144); default `200`.
+    pub hardness: u16,
     /// Behaviour bits; the only field edits read.
     pub flags: MaterialFlags,
     /// The acoustic triple `[A, T, R]`. `A` is absorption per metre of path: a sound crossing
@@ -108,14 +109,20 @@ pub struct Material {
     /// The alpha the renderer composites a `TRANSLUCENT` voxel at, in `[0, 1]`; ignored
     /// without the flag.
     pub opacity: f32,
-    /// Integer mass per solid voxel read by rigid-body dynamics (ADR-0127); default `1000`.
+    /// Integer mass per solid voxel read by static dead weight and rigid-body dynamics
+    /// (ADR-0127, ADR-0144); default `1000`.
     pub density: u16,
     /// Coulomb friction coefficient in `1/256` units (`0..=255`); default `128` (`0.5`).
     pub friction: u8,
-    /// Coefficient of restitution in `1/256` units (`0..=255`); default `25` (`~0.1`).
+    /// Coefficient of restitution in `1/256` units (`0..=255`) below compressive yield
+    /// (ADR-0144); default `12` (earth `0..2`, stone `4..10`, timber `18..28`, metal `36..56`).
     pub restitution: u8,
-    /// Integer structural strength for overhang and impact fracture (ADR-0127); default `1000`.
-    pub strength: u16,
+    /// Integer compressive bearing, arch-thrust and impact-crushing capacity in `10 kPa` units
+    /// (ADR-0144); default `1000`.
+    pub compressive_strength: u16,
+    /// Integer tensile bending, arch-opening, hinge and shaft-buckling capacity in `10 kPa`
+    /// units (ADR-0144); default `250`.
+    pub tensile_strength: u16,
     /// Material id spawned as rubble/debris when voxels of this row break; [`AIR`] means none.
     pub debris: MaterialId,
     /// Metric optical properties when [`MaterialFlags::LIQUID`] is set; `None` for non-liquid
@@ -124,9 +131,9 @@ pub struct Material {
 }
 
 impl Material {
-    /// A grey, rough, non-emissive row with no flags, opacity 1 and default integer physics
-    /// fields (`density = 1000`, `friction = 128`, `restitution = 25`, `strength = 1000`,
-    /// `debris = AIR`).
+    /// A grey, rough, non-emissive row with no flags, opacity 1 and default integer constitutive
+    /// mechanics (`density = 1000`, `hardness = 200`, `friction = 128`, `restitution = 12`,
+    /// `compressive_strength = 1000`, `tensile_strength = 250`, `debris = AIR`).
     pub fn named(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -134,15 +141,16 @@ impl Material {
             roughness: 1.0,
             metallic: 0.0,
             emission: [0.0; 3],
-            hardness: 1.0,
+            hardness: 200,
             flags: MaterialFlags::empty(),
             acoustic: [0.0; 3],
             payload: 0,
             opacity: 1.0,
             density: 1000,
             friction: 128,
-            restitution: 25,
-            strength: 1000,
+            restitution: 12,
+            compressive_strength: 1000,
+            tensile_strength: 250,
             debris: AIR,
             liquid: None,
         }
@@ -188,14 +196,23 @@ impl Material {
 
     /// Fixed byte payload of one format-6 encoded material row excluding its UTF-8 name bytes
     /// and optional [`LiquidOptics`] words: 72 + 4 = 76 bytes.
-    pub(crate) const ENCODED_FIXED_BYTES: usize =
+    pub(crate) const ENCODED_FIXED_BYTES_V6: usize =
         Self::ENCODED_FIXED_BYTES_V5 + Self::ENCODED_METALLIC_BYTES;
+
+    /// Constitutive bytes appended per material row in format 7 (`tensile_strength: u16`,
+    /// ADR-0144) = 2 bytes.
+    pub(crate) const ENCODED_CONSTITUTIVE_BYTES: usize = 2;
+
+    /// Fixed byte payload of one format-7 encoded material row excluding its UTF-8 name bytes
+    /// and optional [`LiquidOptics`] words: 76 + 2 = 78 bytes.
+    pub(crate) const ENCODED_FIXED_BYTES: usize =
+        Self::ENCODED_FIXED_BYTES_V6 + Self::ENCODED_CONSTITUTIVE_BYTES;
 
     /// Additional bytes appended for a `LIQUID` row: 6 `f32` bit words (`absorption_m`,
     /// `scattering_m`, `ior`, `wave_scale`) = 24 bytes.
     pub(crate) const ENCODED_LIQUID_BYTES: usize = 6 * 4;
 
-    /// Encoded byte length of this row in a format-6 [`crate::LogFile`].
+    /// Encoded byte length of this row in a format-7 [`crate::LogFile`].
     pub(crate) fn encoded_len(&self) -> usize {
         Self::ENCODED_FIXED_BYTES
             + self.name.len()
@@ -206,10 +223,11 @@ impl Material {
             }
     }
 
-    /// Appends this row to `out` in format-6 layout with bit-exact `f32::to_bits` encoding
-    /// (ADR-0125, ADR-0127, ADR-0128). `LIQUID` rows include the 6 metric [`LiquidOptics`]
-    /// words before the 8-byte integer physics tail (`density`, `friction`, `restitution`,
-    /// `strength`, `debris`) and the 4-byte `metallic` tail.
+    /// Appends this row to `out` in format-7 layout with bit-exact `f32::to_bits` encoding for
+    /// optical/acoustic fields and integer constitutive mechanics (ADR-0125, ADR-0127, ADR-0128,
+    /// ADR-0144). `LIQUID` rows include the 6 metric [`LiquidOptics`] words before the physics
+    /// tail (`density`, `friction`, `restitution`, `compressive_strength`, `debris`), `metallic`
+    /// and `tensile_strength`; `hardness: u16` occupies the V4 hardness word as a `u32`.
     pub(crate) fn encode(&self, out: &mut Vec<u8>) {
         let mut w = crate::wire::Writer::new(out);
         let name = self.name.as_bytes();
@@ -223,7 +241,7 @@ impl Material {
         for c in self.emission {
             w.u32(c.to_bits());
         }
-        w.u32(self.hardness.to_bits());
+        w.u32(u32::from(self.hardness));
         w.u32(self.flags.0);
         for c in self.acoustic {
             w.u32(c.to_bits());
@@ -242,14 +260,17 @@ impl Material {
         w.u16(self.density);
         w.u8(self.friction);
         w.u8(self.restitution);
-        w.u16(self.strength);
+        w.u16(self.compressive_strength);
         w.u16(self.debris);
         w.u32(self.metallic.to_bits());
+        w.u16(self.tensile_strength);
     }
 
-    /// Reads one material row written under log `format` (`4`, `5`, or `>= 6`). Format 4 rows
-    /// lack the 8-byte integer physics tail and 4-byte `metallic` tail; format 5 rows lack the
-    /// 4-byte `metallic` tail (`0.0` default).
+    /// Reads one material row written under log `format` (`4`, `5`, `6`, or `>= 7`). Formats
+    /// `4..=6` ignore their unused legacy float `hardness` word (`defaults.hardness = 200`);
+    /// format 4 defaults all physics fields and `metallic = 0.0`; formats 5 and 6 read scalar
+    /// strength into `compressive_strength` with deterministic `tensile_strength =
+    /// compressive_strength / 4` (and format 5 defaults `metallic = 0.0`).
     pub(crate) fn decode_format(
         r: &mut crate::wire::Reader<'_>,
         format: u32,
@@ -272,7 +293,7 @@ impl Material {
             f32::from_bits(r.u32()?),
             f32::from_bits(r.u32()?),
         ];
-        let hardness = f32::from_bits(r.u32()?);
+        let hardness_word = r.u32()?;
         let flags = MaterialFlags(r.u32()?);
         let acoustic = [
             f32::from_bits(r.u32()?),
@@ -296,14 +317,20 @@ impl Material {
             None
         };
         let defaults = Self::named(name);
-        let (density, friction, restitution, strength, debris) = if format >= 5 {
+        let hardness = if format >= 7 {
+            u16::try_from(hardness_word)
+                .map_err(|_| crate::wire::WireError::InvalidMaterial { at })?
+        } else {
+            defaults.hardness
+        };
+        let (density, friction, restitution, compressive_strength, debris) = if format >= 5 {
             (r.u16()?, r.u8()?, r.u8()?, r.u16()?, r.u16()?)
         } else {
             (
                 defaults.density,
                 defaults.friction,
                 defaults.restitution,
-                defaults.strength,
+                defaults.compressive_strength,
                 defaults.debris,
             )
         };
@@ -315,6 +342,13 @@ impl Material {
             if v == 0.0 { 0.0 } else { v }
         } else {
             0.0
+        };
+        let tensile_strength = if format >= 7 {
+            r.u16()?
+        } else if format >= 5 {
+            compressive_strength / 4
+        } else {
+            defaults.tensile_strength
         };
         Ok(Self {
             albedo,
@@ -329,7 +363,8 @@ impl Material {
             density,
             friction,
             restitution,
-            strength,
+            compressive_strength,
+            tensile_strength,
             debris,
             liquid,
             ..defaults

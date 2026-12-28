@@ -14,7 +14,7 @@ const R_CLIP: i32 = 8;
 const LEVELS: u8 = 2;
 /// `far.rs`'s switch at those radii: level 1 from `3 x 64 - 32`, level 2 from
 /// `6 x 128 - 64`, the far limit `6 x 256`.
-const SWITCH: [f32; 4] = [160.0, 704.0, f32::MAX, 1536.0];
+const SWITCH: [f32; 6] = [160.0, 704.0, f32::MAX, f32::MAX, f32::MAX, 1536.0];
 /// The near chunks the start waits for first: the priority footprint, 5 chunks cubed.
 const NEAR_FIRST: Footprint = Footprint { half: 1, reach: 1 };
 /// The wall across the view, min and max exclusive: its face 800 voxels ahead of the eye,

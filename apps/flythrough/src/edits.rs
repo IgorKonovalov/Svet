@@ -623,15 +623,15 @@ mod tests {
     }
 
     /// [`ledge_world`] with the pillar's top cell cut to a 32-voxel sliver
-    /// `[32, 32, 39]..[36, 40, 40]` of `sliver` (the pillar stays full below z = 32), and an
-    /// 8-voxel rock lump `[18, 36, 42]..[20, 38, 44]` in cell `(2, 4, 5)`, beside the ledge
-    /// without touching it.
+    /// `[32, 32, 32]..[34, 34, 40]` of `sliver` resting on the pillar below (the pillar stays full
+    /// below z = 32), and an 8-voxel rock lump `[18, 36, 42]..[20, 38, 44]` in cell `(2, 4, 5)`,
+    /// beside the ledge without touching it.
     fn sliver_ledge_world(sliver: MaterialId) -> WorldWriter {
         let mut writer = ledge_world();
         let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
         for (lo, hi, mode) in [
             ([32, 32, 32], [40, 40, 40], Mode::Carve),
-            ([32, 32, 39], [36, 40, 40], Mode::Fill(sliver)),
+            ([32, 32, 32], [34, 34, 40], Mode::Fill(sliver)),
             ([18, 36, 42], [20, 38, 44], Mode::Fill(ROCK)),
         ] {
             writer.apply(&EditOp::box_(f(lo), f(hi), mode)).unwrap();
@@ -679,7 +679,7 @@ mod tests {
             .expect("detached body exists")
             .pos
             .0[2];
-        // The ledge's COM sits right over the asymmetric [32..36] sliver edge, so under gravity
+        // The ledge's COM sits right over the asymmetric [32..34] sliver edge, so under gravity
         // it tips off the sliver and drops downward.
         for _ in 0..80 {
             let _ = net_tick(&mut net, &[]);

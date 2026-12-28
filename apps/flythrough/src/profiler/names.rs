@@ -749,6 +749,11 @@ pub const NAMES: &[Name] = &[
         "the aerial perspective's volume over the view",
     ),
     scope(
+        "gpu:far skirt",
+        Gpu,
+        "Tier 2 toroidal 2.5D heightfield far skirt from far_limit to 20 km",
+    ),
+    scope(
         "gpu:froxel depth",
         Gpu,
         "froxel XY depth bounds from current and previous hit buffers",
@@ -809,6 +814,11 @@ pub const NAMES: &[Name] = &[
         "optical liquid Fresnel reflection, absorption and in-scatter",
     ),
     scope(
+        "gpu:rubble step",
+        Gpu,
+        "Tier 3 GPU micro-rubble ballistic step, mirror bitmask bounce and sleep",
+    ),
+    scope(
         "gpu:composite",
         Gpu,
         "the frame's colour composed from albedo, light and sky",
@@ -840,6 +850,11 @@ pub const NAMES: &[Name] = &[
     scope("gpu:bloom up", Gpu, "bloom: the levels summed and added"),
     scope("gpu:fsr2 rcas", Gpu, "FSR 2: the sharpening"),
     scope("gpu:fsr2 tone", Gpu, "FSR 2: the output's tone"),
+    scope(
+        "gpu:rubble draw",
+        Gpu,
+        "post-FSR 2 depth-buffered instanced 3D micro-rubble boxes",
+    ),
     scope(
         "gpu:lightning",
         Gpu,

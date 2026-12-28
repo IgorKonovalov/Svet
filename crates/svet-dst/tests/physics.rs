@@ -34,9 +34,9 @@ fn eight_seeded_128_tick_runs_conserve_census_replay_and_sync() {
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, bumped to
-    // LOG_FORMAT 6 in Plan 0173 Phase 1 — voxel_hash, body_hash and op bytes unchanged).
-    assert_eq!(batch_hash, 0xf84c_2b80_4653_c35f);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, updated for
+    // Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x70e1_8274_acc0_8bab);
 }
 
 #[test]
@@ -88,9 +88,9 @@ fn eight_seeded_128_tick_liquid_runs_replay_sync_and_match_vector_pin() {
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform liquid buoyancy determinism vector pin (docs/nfr.md §6, Plan 0184 Phase 5:
-    // plunge-gated 32-slot radial wave-packet coupling preventing wave-bobbing feedback loops).
-    assert_eq!(batch_hash, 0xb2c7_42e0_dcb0_dc1d);
+    // Cross-platform liquid buoyancy determinism vector pin (docs/nfr.md §6, Plan 0184 Phase 5,
+    // updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x6226_c9ea_6aee_9fcd);
 }
 
 #[test]
@@ -122,8 +122,9 @@ fn eight_seeded_carve_fracture_step_scenarios_conserve_voxels_with_zero_desync()
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform carve/fracture/paging determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5).
-    assert_eq!(batch_hash, 0x2045_3547_d755_304e);
+    // Cross-platform carve/fracture/paging determinism vector pin (docs/nfr.md §6, Plan 0195
+    // Phase 5, updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x6456_9106_b703_2600);
 }
 
 #[test]
@@ -150,6 +151,7 @@ fn eight_seeded_shear_crush_cascade_runs_replay_with_zero_desync_and_sync_coarse
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform shear/crush/cascade determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5).
-    assert_eq!(batch_hash, 0x0a21_238b_b6dc_81f1);
+    // Cross-platform shear/crush/cascade determinism vector pin (docs/nfr.md §6, Plan 0197
+    // Phase 5, updated for Plan 0205 Phase 5 masonry boulder preservation and fracture cooldown).
+    assert_eq!(batch_hash, 0x9235_a9eb_86ba_eff7);
 }

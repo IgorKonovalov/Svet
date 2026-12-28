@@ -286,6 +286,10 @@ impl GpuWorld {
             if t != ABSENT && t & RECORD_MASK == rec {
                 self.window.table[i as usize] = ABSENT;
                 self.window.table_changed.push(i);
+                if let Some(far) = self.far.as_mut() {
+                    far.restore_check
+                        .insert(svet_world::lod::ClipCoord::new(1, coord.0.map(|v| v >> 1)));
+                }
             }
         }
     }

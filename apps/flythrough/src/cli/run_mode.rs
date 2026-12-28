@@ -22,6 +22,8 @@ pub enum RunMode {
     NotreDame,
     /// The streamed flora & coral specimens plinth studio (`flora`, ADR-0141).
     Specimens,
+    /// The streamed 1:1 Upper Khumbu Nepal Himalayas DEM world (`nepal`, Plan 0203).
+    Nepal,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
 }
@@ -59,6 +61,10 @@ impl RunMode {
         self == RunMode::Specimens
     }
 
+    pub(crate) fn is_nepal(self) -> bool {
+        self == RunMode::Nepal
+    }
+
     /// The world lies under an open sky: the outdoor hills, the ruins, the atoll beach, the
     /// mountains, Notre-Dame and the specimens studio. A sky is set and the exposure starts
     /// from the sun's unless a flag says otherwise.
@@ -71,11 +77,12 @@ impl RunMode {
                 | RunMode::Mountains
                 | RunMode::NotreDame
                 | RunMode::Specimens
+                | RunMode::Nepal
         )
     }
 
     /// The world streams around the camera: the cave, the outdoor hills, the ruins, the atoll
-    /// beach, the mountains, Notre-Dame and the specimens studio.
+    /// beach, the mountains, Notre-Dame, the specimens studio and the Nepal Himalayas.
     pub(crate) fn streams(self) -> bool {
         matches!(
             self,
@@ -86,6 +93,7 @@ impl RunMode {
                 | RunMode::Mountains
                 | RunMode::NotreDame
                 | RunMode::Specimens
+                | RunMode::Nepal
         )
     }
 
@@ -101,6 +109,7 @@ impl RunMode {
             RunMode::Mountains => Some("mountains"),
             RunMode::NotreDame => Some("notre-dame"),
             RunMode::Specimens => Some("specimens"),
+            RunMode::Nepal => Some("nepal"),
             RunMode::Room(_) => None,
         }
     }

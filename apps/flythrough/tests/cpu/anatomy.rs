@@ -51,10 +51,19 @@ fn interior_anatomy_materials_and_wood_rings() {
     let mut ruins_t = Selection::cave_and(&[], true).compose(&file).unwrap();
     append_named(&mut ruins_t, &ruins::material_file(), ruins::ROW_NAMES);
 
+    let weaker = |a: &svet_world::Material, b: &svet_world::Material| {
+        a.compressive_strength < b.compressive_strength && a.tensile_strength < b.tensile_strength
+    };
     let self_debris = |t: &svet_world::MaterialTable, names: &[&str]| {
         for &name in names {
             let (id, m) = material_row(t, name);
-            assert!(m.density > 0 && m.strength > 0 && m.debris == id, "{name}");
+            assert!(
+                m.density > 0
+                    && m.compressive_strength > 0
+                    && m.tensile_strength > 0
+                    && m.debris == id,
+                "{name}"
+            );
         }
     };
     let wood_names = [
@@ -70,14 +79,14 @@ fn interior_anatomy_materials_and_wood_rings() {
     ];
     for t in [&outdoor_t, &outdoor_castle_t] {
         self_debris(t, &wood_names);
-        assert!(
-            material_row(t, "wood sapwood").1.strength
-                < material_row(t, "wood heartwood").1.strength
-        );
-        assert!(
-            material_row(t, "wood conifer sapwood").1.strength
-                < material_row(t, "wood conifer heartwood").1.strength
-        );
+        assert!(weaker(
+            material_row(t, "wood sapwood").1,
+            material_row(t, "wood heartwood").1
+        ));
+        assert!(weaker(
+            material_row(t, "wood conifer sapwood").1,
+            material_row(t, "wood conifer heartwood").1
+        ));
     }
     let masonry = [
         "castle stone",
@@ -89,11 +98,16 @@ fn interior_anatomy_materials_and_wood_rings() {
     ];
     for t in [&cave_castle_t, &outdoor_castle_t] {
         let (rid, rubble) = material_row(t, "castle rubble");
-        assert!(rubble.density > 0 && rubble.strength > 0 && rubble.debris == rid);
+        assert!(
+            rubble.density > 0
+                && rubble.compressive_strength > 0
+                && rubble.tensile_strength > 0
+                && rubble.debris == rid
+        );
         for name in masonry {
             let (_, m) = material_row(t, name);
             assert!(
-                m.density > 0 && rubble.strength < m.strength && m.debris == rid,
+                m.density > 0 && weaker(rubble, m) && m.debris == rid,
                 "{name}"
             );
         }
@@ -107,14 +121,9 @@ fn interior_anatomy_materials_and_wood_rings() {
         material_row(&ruins_t, "sapwood"),
         material_row(&ruins_t, "heartwood"),
     );
+    assert!(rc.density > 0 && weaker(rc, st) && st.debris == rc_id && rc.debris == rc_id);
     assert!(
-        rc.density > 0 && rc.strength < st.strength && st.debris == rc_id && rc.debris == rc_id
-    );
-    assert!(
-        sap.density > 0
-            && sap.strength < heart.strength
-            && sap.debris == sap_id
-            && heart.debris == heart_id
+        sap.density > 0 && weaker(sap, heart) && sap.debris == sap_id && heart.debris == heart_id
     );
 
     for (idx, wb, ws, wh) in [

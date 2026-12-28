@@ -34,7 +34,7 @@ const LEVELS: u8 = 3;
 /// The fly-through's switch at those radii (`run::far::switch_t`): level 1 from
 /// `7 x 64 - 32`, level 2 from `6 x 128 - 64`, level 3 from `6 x 256 - 128`, the far limit
 /// `6 x 64 x 8`. The dissolve's band is the 128 voxels before level 1's start, from 288.
-const SWITCH: [f32; 4] = [416.0, 704.0, 1408.0, 3072.0];
+const SWITCH: [f32; 6] = [416.0, 704.0, 1408.0, f32::MAX, f32::MAX, 3072.0];
 /// The eye's lifts over the ground at the vista's column (`outdoor::FOREST`), tried from the
 /// lowest: at the highest the held column's far corner is 290 voxels from the eye, where the
 /// dissolve's band starts.
@@ -264,7 +264,7 @@ impl Rig {
         (0..hits.len())
             .map(|i| Px {
                 p: hits[i],
-                level: ((info[i][3] >> 7) & 3) as u8,
+                level: ((info[i][3] >> 7) & 7) as u8,
                 cos: svet_render::test_support::octa16_normal(info[i][0], info[i][1])
                     .iter()
                     .zip(self.sun)
@@ -1312,7 +1312,7 @@ impl WorldSource for Plateau {
 /// 35 degrees up toward `+x`: shadows `z` 512 behind [`Plateau`]'s wall at `x` 512 (`512 + 512
 /// tan 35° = 870 < 960`), and lights `z` 960 (`sin 35° = 0.574`).
 const PLATEAU_SUN: [f32; 3] = [0.819_152, 0.0, 0.573_576];
-const PLATEAU_SWITCH: [f32; 4] = [416.0, 704.0, 1000.0, 1200.0];
+const PLATEAU_SWITCH: [f32; 6] = [416.0, 704.0, 1000.0, f32::MAX, f32::MAX, 1200.0];
 
 /// [`Plateau`]'s clip chunks over the column `(0..128, 512..640)` in levels `1..=max_level`
 /// whose chunk `z` is in the top part (`>= SPLIT`, `top`) or the lower part (`!top`).
@@ -1389,7 +1389,7 @@ fn landed_level_column(
     let mut lit = 0usize;
     for i in 0..held_hits.len() {
         let p = held_hits[i];
-        let level = ((held_info[i][3] >> 7) & 3) as u8;
+        let level = ((held_info[i][3] >> 7) & 7) as u8;
         // Inset past the 16-voxel level-3 rim cell (whose settled store bevels toward +x).
         let on_top = level == 1
             && (20.0..108.0).contains(&p[0])

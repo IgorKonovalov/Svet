@@ -147,3 +147,6 @@ What it needs
 
 Licences: the engine is MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE); the libraries it
 uses are listed with their licences in THIRD-PARTY-NOTICES.txt.
+Elevation data: the Upper Khumbu DEM tile (`apps/nepal/assets/khumbu_dem.bin`) is derived
+from NASA JPL / USGS NASADEM_HGT v001 (1-arcsecond SRTM), a US Government work in the
+Public Domain (17 U.S.C. § 105).

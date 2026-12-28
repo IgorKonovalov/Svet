@@ -146,6 +146,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             params,
             tiles,
         }),
+        (_, "RubbleStepUniform" | "RubbleDrawUniform") => rubble_mirror(name),
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
@@ -153,6 +154,12 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             "frame::far_field::FarUniform",
             size_of::<crate::frame::far_field::FarUniform>(),
         ),
+        (_, "FarSkirtUniform") => mirror!(crate::frame::far_skirt::FarSkirtUniform {
+            rings,
+            range,
+            bounds,
+            flags
+        }),
         (_, "Raster") => raw(
             "frame::far_field::RasterUniform",
             size_of::<crate::frame::far_field::RasterUniform>(),
@@ -160,6 +167,35 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),
         _ => return None,
     })
+}
+
+fn rubble_mirror(name: &str) -> Mirror {
+    match name {
+        "RubbleStepUniform" => mirror!(crate::rubble::RubbleStepUniform {
+            sim,
+            ring,
+            wake_meta,
+            wake_boxes,
+        }),
+        _ => mirror!(crate::rubble::RubbleDrawUniform {
+            cam_origin,
+            cam_right,
+            cam_up,
+            cam_fwd,
+            cam_misc,
+            cam_misc2,
+            key_dir,
+            key_e,
+            lamp_pos,
+            lamp_dir,
+            lamp_col,
+            window_min,
+            window_size,
+            store_origin,
+            store_size,
+            draw_info,
+        }),
+    }
 }
 
 fn liquid_mirror(name: &str) -> Mirror {

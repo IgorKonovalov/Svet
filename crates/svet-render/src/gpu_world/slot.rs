@@ -15,6 +15,10 @@ pub(crate) struct MaterialFlags {
     pub(super) emit_lum: Vec<f32>,
     /// Whether each material is opaque (neither air nor `TRANSLUCENT`).
     pub(super) opaque: Vec<bool>,
+    /// Each material's coefficient of restitution in `1/256` units (`Material::restitution`).
+    pub(super) restitution: Vec<u8>,
+    /// Each material's Coulomb friction in `1/256` units (`Material::friction`).
+    pub(super) friction: Vec<u8>,
     /// Whether any material row in the table carries [`svet_world::MaterialFlags::LIQUID`].
     pub(super) has_liquid: bool,
     /// Whether the rows are written, how many are on the GPU (`mirror_bytes`), and how many rows
@@ -85,6 +89,8 @@ impl MaterialFlags {
             emissive: vec![false; 1 << 16],
             emit_lum: vec![0.0; 1 << 16],
             opaque: vec![false; 1 << 16],
+            restitution: vec![25; 1 << 16],
+            friction: vec![128; 1 << 16],
             has_liquid: false,
             written: false,
             rows: 0,
@@ -136,6 +142,8 @@ impl MaterialFlags {
             self.emit_lum[id] =
                 0.2126 * m.emission[0] + 0.7152 * m.emission[1] + 0.0722 * m.emission[2];
             self.opaque[id] = id != usize::from(AIR) && !m.is_translucent();
+            self.restitution[id] = m.restitution;
+            self.friction[id] = m.friction;
             if m.is_liquid() {
                 self.has_liquid = true;
             }
@@ -555,9 +563,17 @@ impl GpuWorld {
         // A re-synced record can turn empty or stop being so: its table entry follows it.
         let t = crate::debug::table_index(self, coord) as usize;
         let want = rec | if lod { LOD_BIT } else { 0 } | if empty { EMPTY_BIT } else { 0 };
+        let was_absent = self.window.table[t] == ABSENT;
         if new || self.window.table[t] != want {
             self.window.table[t] = want;
             self.window.table_changed.push(t as u32);
+        }
+        if was_absent
+            && want != ABSENT
+            && let Some(far) = self.far.as_mut()
+        {
+            far.evict_check
+                .insert(svet_world::lod::ClipCoord::new(1, coord.0.map(|v| v >> 1)));
         }
     }
 

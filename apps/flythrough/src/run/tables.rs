@@ -98,10 +98,15 @@ pub(crate) fn set_sky_and_styles(
     tables: &mut Option<TableKey>,
 ) {
     let mut sky = modes.sky.then(|| {
-        modes.media.on_at(
-            modes.clock.sky(crate::outdoor::BASE_Z as f32),
-            modes.voxel_size,
-        )
+        let mut s = modes.clock.sky(if mode.is_nepal() {
+            0.0
+        } else {
+            crate::outdoor::BASE_Z as f32
+        });
+        if mode.is_nepal() {
+            s.base_altitude_m = nepal::DATUM_ASL_M as f32;
+        }
+        modes.media.on_at(s, modes.voxel_size)
     });
     let mut night_catalog = tables.as_ref().is_some_and(|k| k.night_catalog);
     let mut night_bodies = tables

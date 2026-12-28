@@ -43,6 +43,7 @@ mod precip;
 mod present;
 mod probes;
 mod readback;
+mod rubble;
 pub mod settings;
 pub mod sky;
 #[cfg(feature = "test-support")]
@@ -74,6 +75,9 @@ pub mod debug {
         StepHistogram, THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap,
         read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f, read_rgba16u, read_rgba32f,
         read_texels4,
+    };
+    pub use crate::rubble::{
+        CHIP_ALIVE, CHIP_SLEEPING, RUBBLE_CAPACITY_FULL, RUBBLE_CAPACITY_PORTABLE, RubbleChip,
     };
 }
 
@@ -125,6 +129,7 @@ pub mod internals {
             "far raster" => far_raster_pipeline(device),
             "lightning" => crate::lightning::lightning_pipeline(device),
             "precip" => crate::precip::precip_pipeline(device),
+            "rubble draw" => crate::rubble::rubble_draw_pipeline(device),
             other => panic!(
                 "{other}: unknown render pass label; wire its builder in internals::render_pipeline"
             ),
@@ -176,6 +181,7 @@ pub use night::{
     phase_angle,
 };
 pub use present::Presenter;
+pub use rubble::GpuRubbleSpawn;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;
 pub use weather::{

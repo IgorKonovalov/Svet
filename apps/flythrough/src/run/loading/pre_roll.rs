@@ -178,7 +178,7 @@ impl Run {
         let camera = p.camera;
         let frame = &mut gfx.frame;
         let mirror = &mut gfx.mirror;
-        let reach = (self.args.top_span(), self.live_switch()[3]);
+        let reach = (self.args.top_span(), self.live_switch()[5]);
         if let Some(stream) = self.stream.as_mut() {
             let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
             stream.streamer.set_view(Some(view));
@@ -322,7 +322,7 @@ impl Run {
             .stream
             .as_ref()
             .and_then(|s| s.streamer.config().residency.clip)
-            .map_or(crate::run::far::R_CLIP, |c| c.r_clip);
+            .map_or(crate::run::far::R_CLIP, |c| c.radius_for(level));
         let view = crate::run::far::stream_view(&camera, gfx.frame.output_size(), 0.0);
         let waiting = startup::far_ground(level, r_clip, voxel_of(camera.position), &view);
         l.progress.set(0, Some(waiting.len() as u64));
@@ -355,7 +355,7 @@ impl Run {
         let camera = f.camera;
         let (frame, mirror) = (&mut gfx.frame, &mut gfx.mirror);
         let mut busy = false;
-        let reach = (self.args.top_span(), self.live_switch()[3]);
+        let reach = (self.args.top_span(), self.live_switch()[5]);
         if let Some(stream) = self.stream.as_mut() {
             let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
             stream.streamer.set_view(Some(view));

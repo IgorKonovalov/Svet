@@ -11,8 +11,8 @@ use super::columns::COLUMN_NONE;
 /// Tiles the far-normal pass computes at most per frame.
 pub(crate) const FAR_SUN_TILES: usize = 128;
 
-/// Clip levels tracked (`1..=3`, stored at indices `0..3`).
-const LAYERS: usize = 3;
+/// Clip levels tracked (`1..=5`, stored at indices `0..5`).
+const LAYERS: usize = svet_world::lod::CLIP_LEVELS as usize;
 
 /// One clip-level tile: `layer` in `1..=3` and its column in clip chunks of that layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -159,7 +159,7 @@ impl SunTerms {
     pub(crate) fn new(level_edge: i32) -> Self {
         let e = [level_edge; 2];
         Self {
-            layers: [Layer::new(e), Layer::new(e), Layer::new(e)],
+            layers: std::array::from_fn(|_| Layer::new(e)),
             pending: BTreeSet::new(),
             causes: SunTermCauses::default(),
             held: false,

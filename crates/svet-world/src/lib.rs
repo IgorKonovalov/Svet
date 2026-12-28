@@ -95,8 +95,8 @@ pub mod layout {
 pub mod lod {
     pub use crate::census::ClipCensus;
     pub use crate::clip::{
-        CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource,
-        downsample_clip, write_mips, write_uniform,
+        CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource, R_CLIP_INNER,
+        R_CLIP_OUTER, downsample_clip, write_mips, write_uniform,
     };
     pub use crate::mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, cube_levels, majority};
 }
@@ -128,14 +128,17 @@ pub use prefab::{Prefab, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
 pub use shape::Shape;
-pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
+pub use source::{FnSource, MacroSurface, StampedSource, UniformSource, WorldSource};
 pub use stamp::{StampPolicy, demolish, reveal};
 pub use store::{World, WorldStats};
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};
 pub use stream::{StreamConfig, StreamError, StreamEvents, Streamer};
-pub use stress::{ShearFailure, StressSettings, find_overstressed, find_overstressed_with_stats};
+pub use stress::{
+    LoadCell, LoadGraph, ShearFailure, StressSettings, compute_load_graph, find_overstressed,
+    find_overstressed_with_stats,
+};
 pub use support::{
     Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
 };

@@ -299,7 +299,7 @@ impl EditStepRig {
                 ..GpuWorldConfig::new(MirrorWindow::Follow { side: 7 })
             },
         );
-        gpu.set_far(1, [64.0, 256.0, 512.0, 512.0]);
+        gpu.set_far(1, [64.0, 256.0, 512.0, f32::MAX, f32::MAX, 512.0]);
         let mut frame = Frame::new(&device, &queue, 64, 36);
         frame.apply_settings(&svet_render::RenderSettings::profile(
             svet_render::Profile::Floor,

@@ -1,0 +1,26 @@
+[package]
+name = "nepal"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "1:1 Upper Khumbu (Ama Dablam - Lhotse - Imja Tsho) Nepal Himalayas public-domain DEM world"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# CPU preview PNG helpers for tests and GPU-free inspection.
+test-support = ["dep:png"]
+
+[dependencies]
+svet-world.workspace = true
+svet-assets.workspace = true
+flora = { path = "../flora" }
+terrain = { path = "../terrain" }
+png = { workspace = true, optional = true }
+
+[dev-dependencies]
+nepal = { path = ".", features = ["test-support"] }

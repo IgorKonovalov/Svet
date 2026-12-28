@@ -817,9 +817,10 @@ fn wood_detail_concentric_rings_mip_safety_footing_and_open_ends() {
     // `>= 95 %` bark majority (and `0` exposed pale sapwood) so far-field trunks never pale.
     let far = svet_world::plant::FarCopy::build(&g.prefab, g.root, MipRule::Porous);
     for (li, copy) in far.iter().enumerate() {
-        let c = copy
-            .as_ref()
-            .unwrap_or_else(|| panic!("level {} far copy missing", li + 1));
+        let Some(c) = copy.as_ref() else {
+            assert!(li >= 3, "level {} far copy missing", li + 1);
+            continue;
+        };
         let s = c.cells.size().map(|v| v as i32);
         let (mut exposed, mut bark_exposed, mut sap_exposed) = (0usize, 0usize, 0usize);
         for z in 0..s[2] {

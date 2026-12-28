@@ -325,3 +325,50 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
   - **Residency latency p95 (`after the first frame`):** `path-outdoor` **`178 ms`** (base `166 ms`), `path-ruins` **`314 ms`** (base `347 ms`, **met** `< 500 ms`); `96 m/s` glides: `ruins` **`375–550 ms`** (base `557–595 ms`), `mountains` `815–845 ms` (base `733–870 ms`), `beach` `1,470–1,477 ms` Floor (base `1,703–1,768 ms`), `notre-dame` (`--glide 1920`, `r_full = 32`) `8,863–9,674 ms`.
   - **Multi-chunk incremental steps (`MAX_INCREMENTAL_STEP = 8`):** cut `stream: request chunks` p50 on `notre-dame --glide 1920` from **`35.25 ms` -> `3.04 ms`** (`-91%`), and 32-shard `ImagePool` cut `mirror sync: take image` p50 from **`6.60 ms` -> `0.000 ms`** (`alloc` p50 `7.24 -> 0.02 ms`).
   - **Interactive owner window (`live/session1.log`, `51d7f471a`):** `notre-dame`, `mountains` (32x cloud climb + sunset scrub) and `beach` (`18,186` frames: `update + poll + sync` p50 **`0.018 ms`**, `frame CPU` p50 **`2.259 ms`**, `0` black `3.2 m` squares) all passed Phase 5.
+
+## Notre-Dame `5 cm` `--path notre-dame` flight streaming ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+- **`--source notre-dame --path notre-dame --path-mode bench` (`59.0 s`, `3,420` measured frames +
+  `120` warmup, `r_full = 32, r_lod = 34`, `Floor` `1920x1080`, ROG Zephyrus G15 GA503QS, RTX 3080
+  Laptop P0 `1740 MHz`, `perf-lock.sh exclusive`, load `2.46 -> 3.55`, loaded: indicative;
+  `live/p3-nfr/path-floor/{run.log,run.json}`, [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):**
+  - `gpu_ms` p50 / p95 / p99 / max: **`11.581` / `13.972` / `14.560` / `16.777 ms`** (`<= 16.6 ms` p99).
+  - `streaming.sync_us` p50 / p95 / p99 / max: **`7.727` / `17.918` / `24.581` / `123.769 ms`**
+    (`select` `0.720 / 14.009`, `copy` `1.653 / 13.700`, `alloc` `3.484 / 4.997`, `far` `0.002 /
+    8.356 ms`), `pool_full = 0`; post-Plan-0204 settled `--settle-far` residency (`b0e85f8c5`) mirrors
+    all `137,065` near chunks in `p95 6.29–6.42 s` (`max 6.49–6.61 s`) with `0` blocking reads and
+    steady-state `update + poll + sync` p50 `0.013–0.015 ms`.
+
+## Five-level split inner/outer clip rings and `PlantedSource` level pruning ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `b6e97c2f2`, 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--release`,
+`perf-lock.sh exclusive`, `live/p4-abba/`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+
+- **Split 5-level clip ball (`r_clip = 17` on `L1..L4`, `r_clip = 22` on `L5`):** total settled
+  clip-chunk residency is **`126,389`** (`4 * 20,479 + 44,473`, `-5.3%` below 3-level `133,419`)
+  while extending the horizon `4x` to `40,960` voxels (`4.096 km` at `10 cm`, `2.048 km` at `5 cm`).
+- **`PlantedSource::plants_near_level` & `retain_porous_crown` height guard (`svet-world`):**
+  skipping scatter layers whose items write nothing at clip `level` (bit-identical via `Scatter::judge`'s
+  lazy cross-layer memo) and gating `L4..L5` porous crown rescue to canopies spanning `>= 3` cells
+  in height (`>= 4.8 m` at L4, `>= 9.6 m` at L5) keeps `L5` `far ground` settle times under `<= 3 s`
+  on **`outdoor`** (`0.52–1.05 s`), **`notre-dame`** (`0.69–0.79 s`), and **`mountains`**
+  (`1.12–1.39 s`). On **`ruins`**, `L5` `far ground` reads `47.0–47.2 s` (`11,137` L5 chunks,
+  down from `106.5 s` pre-fix) because `apps/ruins/src/lib.rs`'s 16-entry `SITE_CACHE_LIMIT`
+  (`4 x 4` regions = `1 km^2`) thrashes across `1,024` regions over the `8.2 km` L5 footprint
+  (outside Plan 0201's touched crates; `cb45e751d` on `main` subsequently sharded `SITE_CACHE` to
+  `8,192` regions).
+
+## Nepal Himalayas `5.2 km` Khumbu DEM streaming and uniform early-out ([Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--release --features
+profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+
+- **Analytical `footprint_z_bounds` early-out & `z`-band scatter cull (`apps/nepal/tests/cpu.rs`):**
+  early-outs **`> 90 %`** of air and deep-crust chunks across the `49,000`-voxel vertical column as
+  `Brick::Uniform` / `ClipFill::Uniform` with `0` amplified column evaluations, and skips
+  `PlantedSource` scatter entirely on chunks above `PLANT_MAX_Z = 8,500` (`~4,850 m` ASL).
+- **`L5` `far ground` settle (`--source nepal --settle-far`, 8 workers, 12 cells):** **`637–688 ms`**
+  (`tarn`), **`640–821 ms`** (`amadablam`), **`808–809 ms`** (`glacier`), **`1,299–1,394 ms`**
+  (`summit`) — all **met `<= 3.0 s`**, settling all `[20479, 20479, 20479, 20479, 44473]` clip
+  chunks with `0` refused quads, `0` deferred syncs, `0` blocking reads, and steady-state
+  `update + poll + sync` p50 **`0.017–0.022 ms`**.

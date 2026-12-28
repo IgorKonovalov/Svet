@@ -46,6 +46,11 @@ pub fn voxels_to_meters(voxels: f32, voxel_size: f32) -> String {
 /// Computes the far-field limit in rounded metres for `r_full`, `profile` clip levels, and `voxel_size`.
 pub fn far_limit_m(r_full: i32, profile: svet_render::Profile, voxel_size: f32) -> u32 {
     let levels = svet_runtime::far::far_levels(profile);
-    let voxels = svet_runtime::far::switch_t(r_full, svet_runtime::far::R_CLIP, levels)[3];
+    let voxels = svet_runtime::far::switch_t(
+        r_full,
+        svet_runtime::far::R_CLIP_INNER,
+        svet_runtime::far::R_CLIP_OUTER,
+        levels,
+    )[5];
     (f64::from(voxels) * f64::from(voxel_size)).round().max(0.0) as u32
 }

@@ -263,6 +263,7 @@ impl Flythrough {
             samples: None,
             far_placed: false,
             far_step: Default::default(),
+            far_skirt_step: Default::default(),
             stream,
             pilot,
             walk,

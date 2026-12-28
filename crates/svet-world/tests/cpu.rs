@@ -28,6 +28,8 @@ mod errors;
 mod feed;
 #[path = "cpu/grow.rs"]
 mod grow;
+#[path = "cpu/load_graph.rs"]
+mod load_graph;
 #[path = "cpu/log.rs"]
 mod log;
 #[path = "cpu/mip_vectors.rs"]

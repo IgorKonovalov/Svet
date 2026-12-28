@@ -133,6 +133,20 @@ pub const CASTLE_NIGHT: CameraPath = CameraPath {
     ],
 };
 
+/// Notre-Dame de Paris Crossing & Transept Roses take: gliding northward inside the Crossing
+/// toward the sunless cobalt North Rose and pivoting south toward the backlit South Rose
+/// (`--source notre-dame --time 12:00`, `Plan 0179 Phase 3`).
+pub const NOTRE_DAME_ROSES: CameraPath = CameraPath {
+    name: "notre-dame-roses",
+    scene: Scene::NotreDame,
+    keys: &[
+        key(0.0, [1416.5, -140.5, 180.5], 90.0, 22.0),
+        key(5.0, [1416.5, 120.5, 260.5], 90.0, 24.0),
+        key(10.0, [1416.5, 60.5, 240.5], -90.0, 22.0),
+        key(14.0, [1416.5, -120.5, 220.5], -90.0, 24.0),
+    ],
+};
+
 /// Every showcase take path, also accepted by `--path NAME`.
 pub const TAKES: &[CameraPath] = &[
     RUINS_CANYON,
@@ -144,4 +158,5 @@ pub const TAKES: &[CameraPath] = &[
     ENTITIES_HILLS,
     CASTLE_CLOSE,
     CASTLE_NIGHT,
+    NOTRE_DAME_ROSES,
 ];

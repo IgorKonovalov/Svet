@@ -341,6 +341,10 @@ impl<S> Bounded<S> {
 }
 
 impl<S: WorldSource> WorldSource for Bounded<S> {
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        self.stack.macro_surface(xy, cell_voxels)
+    }
+
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         self.stack.water_tint(chunk_xy)
     }

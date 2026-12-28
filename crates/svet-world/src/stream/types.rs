@@ -142,11 +142,14 @@ pub struct StreamEvents {
     pub clip_patched: Vec<ClipCoord>,
     /// The view the clip jobs' order is keyed for ([`super::Streamer::set_view`]): a mirror's order.
     pub view: Option<StreamView>,
-    /// The clip levels' ball radius in clip chunks of each level ([`ClipResidency::r_clip`]),
-    /// `None` with no clip level streamed: a mirror's set of the clip chunks each level holds
-    /// at rest, the ball about the level's focus chunk (a focus full chunk shifted right by
-    /// the level).
+    /// The coarsest clip level's ball radius in clip chunks ([`ClipResidency::r_clip`]), `None`
+    /// with no clip level streamed: a mirror's set of clip chunks the coarsest level holds at
+    /// rest, the ball about the level's focus chunk.
     pub clip_ball: Option<i32>,
+    /// Inner clip levels' (`L1..L(levels - 1)`) ball radius in clip chunks
+    /// ([`ClipResidency::inner_r_clip`]), `None` when uniform with [`Self::clip_ball`] or when
+    /// no clip level is streamed (ADR-0142).
+    pub clip_ball_inner: Option<i32>,
 }
 
 impl StreamEvents {
@@ -166,6 +169,7 @@ impl StreamEvents {
         self.clip_patched.append(&mut other.clip_patched);
         self.view = other.view;
         self.clip_ball = other.clip_ball;
+        self.clip_ball_inner = other.clip_ball_inner;
     }
 
     /// Whether nothing changed.
@@ -325,7 +329,9 @@ fn unpack_focus_coord(raw: u64) -> Option<ChunkCoord> {
 pub(super) struct SharedFocus {
     packed_focus: AtomicU64,
     keep_lod_r2: AtomicI32,
-    keep_clip_r2: AtomicI32,
+    clip_levels: AtomicI32,
+    keep_clip_inner_r2: AtomicI32,
+    keep_clip_outer_r2: AtomicI32,
     view_epoch: AtomicU64,
 }
 
@@ -334,21 +340,38 @@ impl SharedFocus {
         Self {
             packed_focus: AtomicU64::new(0),
             keep_lod_r2: AtomicI32::new(-1),
-            keep_clip_r2: AtomicI32::new(-1),
+            clip_levels: AtomicI32::new(0),
+            keep_clip_inner_r2: AtomicI32::new(-1),
+            keep_clip_outer_r2: AtomicI32::new(-1),
             view_epoch: AtomicU64::new(0),
         }
     }
 
-    /// Publishes the live focus and retention radii. Multi-focus or out-of-range coordinates
-    /// clear the valid bit so workers never falsely cancel a chunk wanted by another focus.
-    pub(super) fn publish(&self, focus: &[ChunkCoord], keep_lod2: i64, keep_clip2: Option<i64>) {
+    /// Publishes the live focus and retention radii (`keep_clip` holds `(levels, inner_r2,
+    /// outer_r2)` per ADR-0142). Multi-focus or out-of-range coordinates clear the valid bit so
+    /// workers never falsely cancel a chunk wanted by another focus.
+    pub(super) fn publish(
+        &self,
+        focus: &[ChunkCoord],
+        keep_lod2: i64,
+        keep_clip: Option<(u8, i64, i64)>,
+    ) {
         if let [single] = focus
             && let Some(packed) = pack_focus_coord(*single)
             && let Ok(lod_r2) = i32::try_from(keep_lod2)
         {
-            let clip_r2 = keep_clip2.and_then(|v| i32::try_from(v).ok()).unwrap_or(-1);
+            let (levels, inner_r2, outer_r2) = match keep_clip {
+                Some((l, i, o)) => (
+                    i32::from(l),
+                    i32::try_from(i).unwrap_or(-1),
+                    i32::try_from(o).unwrap_or(-1),
+                ),
+                None => (0, -1, -1),
+            };
             self.keep_lod_r2.store(lod_r2, Ordering::Relaxed);
-            self.keep_clip_r2.store(clip_r2, Ordering::Relaxed);
+            self.clip_levels.store(levels, Ordering::Relaxed);
+            self.keep_clip_inner_r2.store(inner_r2, Ordering::Relaxed);
+            self.keep_clip_outer_r2.store(outer_r2, Ordering::Relaxed);
             self.packed_focus.store(packed, Ordering::Release);
         } else {
             self.packed_focus.store(0, Ordering::Release);
@@ -364,12 +387,19 @@ impl SharedFocus {
         keep >= 0 && coord.distance2(focus) > i64::from(keep)
     }
 
-    /// Whether clip chunk `at` is outside its level's live single-focus retention ball.
+    /// Whether clip chunk `at` is outside its level's live single-focus retention ball
+    /// (`keep_clip_inner_r2` for inner levels `at.level < clip_levels`, `keep_clip_outer_r2`
+    /// for the coarsest level).
     pub(super) fn is_stale_clip(&self, at: ClipCoord) -> bool {
         let Some(focus) = unpack_focus_coord(self.packed_focus.load(Ordering::Acquire)) else {
             return false;
         };
-        let keep = self.keep_clip_r2.load(Ordering::Relaxed);
+        let levels = self.clip_levels.load(Ordering::Relaxed);
+        let keep = if i32::from(at.level) < levels {
+            self.keep_clip_inner_r2.load(Ordering::Relaxed)
+        } else {
+            self.keep_clip_outer_r2.load(Ordering::Relaxed)
+        };
         if keep < 0 {
             return false;
         }

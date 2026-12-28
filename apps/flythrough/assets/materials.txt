@@ -17,6 +17,13 @@
 # The cave.
 material rock
   albedo 0.42 0.38 0.34
+  hardness 580
+  density 2450
+  friction 184
+  restitution 8
+  compressive_strength 2600
+  tensile_strength 190
+  debris "rubble"
 material ore
   albedo 0.72 0.45 0.2
   emission 1.6 0.9 0.35
@@ -25,6 +32,13 @@ material shell
   flags indestructible
 material rubble
   albedo 0.36 0.33 0.3
+  hardness 300
+  density 2100
+  friction 198
+  restitution 4
+  compressive_strength 1350
+  tensile_strength 100
+  debris "rubble"
 
 # The showcase's glowing rows: the crystal clusters take crystal, jade, citrine, rose and
 # sapphire, the west veins the showcase ore, the east veins amethyst, the chasm ember.
@@ -44,14 +58,30 @@ material ember
 # The outdoor hills (--source outdoor).
 material grass
   albedo 0.18 0.32 0.1
+  hardness 40
+  density 1550
+  friction 205
+  restitution 0
+  compressive_strength 400
+  tensile_strength 45
+  debris "soil"
 material soil
   albedo 0.3 0.22 0.15
+  hardness 45
+  density 1650
+  friction 205
+  restitution 0
+  compressive_strength 450
+  tensile_strength 50
+  debris "soil"
 material bark
   albedo 0.25 0.17 0.11
+  hardness 140
   density 540
   friction 190
-  restitution 20
-  strength 600
+  restitution 18
+  compressive_strength 600
+  tensile_strength 800
   debris "bark"
 material leaf
   albedo 0.12 0.26 0.08
@@ -122,31 +152,39 @@ material giant conifer leaf 3
   albedo 0.06 0.15 0.06
 material bark dark
   albedo 0.18 0.14 0.11
+  hardness 145
   density 560
   friction 192
-  restitution 20
-  strength 640
+  restitution 18
+  compressive_strength 640
+  tensile_strength 840
   debris "bark dark"
 material bark pale
   albedo 0.62 0.6 0.55
+  hardness 135
   density 520
   friction 178
-  restitution 22
-  strength 560
+  restitution 18
+  compressive_strength 560
+  tensile_strength 740
   debris "bark pale"
 material bark grey
   albedo 0.3 0.27 0.22
+  hardness 150
   density 580
   friction 194
-  restitution 20
-  strength 680
+  restitution 18
+  compressive_strength 680
+  tensile_strength 880
   debris "bark grey"
 material bark red
   albedo 0.38 0.18 0.1
+  hardness 140
   density 520
   friction 186
-  restitution 22
-  strength 580
+  restitution 18
+  compressive_strength 580
+  tensile_strength 760
   debris "bark red"
 
 # The region kinds' ground rows (--woods biomes): needle litter, moss, dry grass.
@@ -211,34 +249,42 @@ material blue spruce leaf 3
 material wood sapwood
   albedo 0.68 0.54 0.34
   roughness 0.85
+  hardness 185
   density 620
   friction 154
-  restitution 32
-  strength 900
+  restitution 22
+  compressive_strength 900
+  tensile_strength 1350
   debris "wood sapwood"
 material wood heartwood
   albedo 0.34 0.19 0.09
   roughness 0.85
+  hardness 220
   density 780
   friction 160
-  restitution 38
-  strength 1400
+  restitution 24
+  compressive_strength 1400
+  tensile_strength 1900
   debris "wood heartwood"
 material wood conifer sapwood
   albedo 0.74 0.62 0.40
   roughness 0.85
+  hardness 160
   density 500
   friction 150
-  restitution 30
-  strength 750
+  restitution 20
+  compressive_strength 750
+  tensile_strength 1100
   debris "wood conifer sapwood"
 material wood conifer heartwood
   albedo 0.44 0.24 0.11
   roughness 0.85
+  hardness 180
   density 620
   friction 156
-  restitution 34
-  strength 1150
+  restitution 22
+  compressive_strength 1150
+  tensile_strength 1600
   debris "wood conifer heartwood"
 
 # Fungal biome and woodland/giant mushroom rows (Plan 0200 Phases 3 & 5: earthy Vvardenfell

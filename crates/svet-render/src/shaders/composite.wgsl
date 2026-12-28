@@ -52,6 +52,8 @@
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 //  18  texture_2d<f32>   spec_in         light-pass pre-exposed view-dependent GGX specular
 //                                        and reflection radiance (`shade.wgsl`, ADR-0128)
+//  19  texture_2d<f32>   skirt_in        Tier 2 far skirt (`far_skirt.wgsl`, ADR-0142;
+//                                        pre-exposed rgb + `t_km` in a, 1x1 zero sentinel off)
 //
 // Per view: `shaded` is the Lambertian `albedo * tint * E / PI` of a hit (E the direct
 // irradiance plus, with Params.lighting bit 12, the probes' indirect irradiance) plus its
@@ -94,6 +96,7 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
 @group(2) @binding(16) var froxel_in: texture_3d<f32>;
 @group(2) @binding(18) var spec_in: texture_2d<f32>;
+@group(2) @binding(19) var skirt_in: texture_2d<f32>;
 
 // A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..10 and
 // MARK_LIVE, so `& MARK_OWNER` is 0 for no entity and differs between two entities.
@@ -150,7 +153,7 @@ fn composite(
     @builtin(num_workgroups) groups: vec3<u32>,
 ) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     var m = vec4<f32>(0.0, 0.0, 0.0, -16.0);
@@ -702,13 +705,15 @@ fn far_haze(px: vec2<i32>, r: Ray, ex: f32) -> vec3<f32> {
 }
 
 // Depth-gated 3D cumulus compositing over pre-exposed scene radiance `c` at primary hit
-// distance `t_scene_m` (metres). Skips foreground surfaces in front of the cloud shell entry
-// and enforces a physical Beer-Lambert transmittance floor along `t_scene_m - t_enter` so
-// quarter-res silhouettes against sky never bleed onto near geometry (`Plan 0187 Phase 5`).
+// distance `t_scene_m` (metres). Skips foreground surfaces in front of the cloud shell entry,
+// rejects quarter-res sky/behind-terrain cloud taps when `is_solid` holds so quarter-res
+// silhouettes against sky never bleed onto mountain ridges, and enforces a physical Beer-Lambert
+// transmittance floor along `t_scene_m - t_enter` (`Plan 0187 Phase 5`, `Plan 0202`).
 fn composite_cumulus_over_scene(
     px: vec2<i32>,
     ray: Ray,
     t_scene_m: f32,
+    is_solid: bool,
     c: vec3<f32>,
     ex: f32,
 ) -> vec3<f32> {
@@ -727,7 +732,36 @@ fn composite_cumulus_over_scene(
         return c;
     }
     let c_uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
-    let cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
+    var cum = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if (!is_solid) {
+        cum = cloud_sample_2d_clamped(cloud_frame_in, c_uv);
+    } else {
+        let dims = vec2<i32>(textureDimensions(cloud_frame_in));
+        let p = clamp(c_uv, vec2<f32>(0.0), vec2<f32>(1.0)) * vec2<f32>(dims) - 0.5;
+        let i0 = vec2<i32>(floor(p));
+        let f = p - floor(p);
+        let max_q = dims - vec2<i32>(1);
+        let vox_m = froxel_voxel_size_m();
+        let max_t_m = t_scene_m + max(t_scene_m * 0.25, 25.0);
+        var acc = vec4<f32>(0.0);
+        var w_sum = 0.0;
+        for (var dy = 0; dy < 2; dy++) {
+            let wy = select(1.0 - f.y, f.y, dy == 1);
+            for (var dx = 0; dx < 2; dx++) {
+                let wx = select(1.0 - f.x, f.x, dx == 1);
+                let q = clamp(i0 + vec2<i32>(dx, dy), vec2<i32>(0), max_q);
+                let t_q = cloud_quarter_hit_range_m(hit_pos_in, skirt_in, q, vox_m).y;
+                if (t_q < 5.0e8 && t_q <= max_t_m) {
+                    let w = wx * wy;
+                    acc += textureLoad(cloud_frame_in, q, 0) * w;
+                    w_sum += w;
+                }
+            }
+        }
+        if (w_sum > 1e-4) {
+            cum = acc / w_sum;
+        }
+    }
     let path_in_shell = max(t_scene_m - t_enter, 0.0);
     let t_min = exp(-path_in_shell * clouds.shell.y * 1.15);
     var cum_t = clamp(cum.a, 0.0, 1.0);
@@ -738,6 +772,37 @@ fn composite_cumulus_over_scene(
         cum_t = t_min;
     }
     return c * cum_t + cum_rgb * ex;
+}
+
+// Applies distant storm rain curtains and antisolar double rainbow (`ADR-0134`) over pre-exposed
+// (`ex`) or unexposed (`ex = 1.0`) radiance `c_in` out to distance `t_m` metres.
+fn apply_storm_curtain_and_bow(
+    cam_m: vec3<f32>,
+    d: vec3<f32>,
+    t_m: f32,
+    is_hit: bool,
+    open_w: f32,
+    ex: f32,
+    c_in: vec3<f32>,
+) -> vec3<f32> {
+    var c = c_in;
+    let cam_alt_m = sky.camera_alt * 1000.0;
+    let key_on = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.01;
+    let key_l = select(
+        vec3<f32>(0.0),
+        sky.key_e * transmittance(max(cam_alt_m, 100.0), max(sky.key_dir.z, 0.04)),
+        key_on,
+    );
+    if (weather_storm_front_active()) {
+        let base_m = select(1500.0, clouds.shell.z, clouds_active());
+        let hz_l = sky_radiance(normalize(vec3<f32>(d.x, d.y, max(d.z, 0.02))));
+        let curt = weather_rain_curtain(cam_m, cam_alt_m, d, t_m, base_m, sky.key_dir, key_l, hz_l);
+        c = c * mix(1.0, curt.a, open_w) + curt.rgb * (ex * open_w);
+    }
+    if (key_on && weather.curtain_bow.y > 0.001) {
+        c += weather_rainbow(cam_m, d, t_m, is_hit, sky.key_dir, key_l) * (ex * open_w);
+    }
+    return c;
 }
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
@@ -786,8 +851,18 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     }
     let is_liq = use_liquid && l_mul.a >= 0.0;
     let vox_m = froxel_voxel_size_m();
+    let skirt_dims = vec2<i32>(textureDimensions(skirt_in));
+    let skirt_px = min(px, max(skirt_dims - vec2<i32>(1), vec2<i32>(0)));
+    let skirt_val = select(
+        vec4<f32>(0.0),
+        textureLoad(skirt_in, skirt_px, 0),
+        skirt_dims.x > 1 && view == VIEW_SHADED && (params.flags & FLAG_CUTAWAY) == 0u,
+    );
+    let skirt_hit = skirt_val.a > 0.0;
+    let t_skirt_m = skirt_val.a * 1000.0;
     var c = vec3<f32>(0.0);
     var sky_cumulus_done = false;
+    var sky_weather_done = false;
     var t_haze_m = 0.0;
     var do_aerial = false;
     var do_froxel = false;
@@ -796,6 +871,12 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     var media_rec = rec;
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
+    } else if (!rec.found && !is_liq && skirt_hit) {
+        c = skirt_val.rgb;
+        t_haze_m = t_skirt_m;
+        do_froxel = true;
+        froxel_solid = true;
+        froxel_t_m = t_skirt_m;
     } else if (!rec.found && !is_liq) {
         var t_miss_m = FROXEL_FAR_M;
         if (sky_on() || night_on()) {
@@ -839,33 +920,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 }
                 if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u
                     && (weather_storm_front_active() || weather.curtain_bow.y > 0.001)) {
-                    let cam_m = ray.o * vox_m;
-                    let cam_alt_m = sky.camera_alt * 1000.0;
-                    let key_on = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.01;
-                    let key_l = select(
-                        vec3<f32>(0.0),
-                        sky.key_e * transmittance(max(cam_alt_m, 100.0), max(sky.key_dir.z, 0.04)),
-                        key_on,
-                    );
-                    if (weather_storm_front_active()) {
-                        let base_m = select(1500.0, clouds.shell.z, clouds_active());
-                        let hz_l = sky_radiance(normalize(vec3<f32>(d.x, d.y, max(d.z, 0.02))));
-                        let curt = weather_rain_curtain(
-                            cam_m,
-                            cam_alt_m,
-                            d,
-                            3350.0,
-                            base_m,
-                            sky.key_dir,
-                            key_l,
-                            hz_l,
-                        );
-                        sky_l = sky_l * curt.a + curt.rgb;
-                    }
-                    if (key_on && weather.curtain_bow.y > 0.001) {
-                        sky_l += weather_rainbow(cam_m, d, 3350.0, false, sky.key_dir, key_l);
-                    }
+                    sky_l = apply_storm_curtain_and_bow(ray.o * vox_m, d, 3350.0, false, 1.0, 1.0, sky_l);
                 }
+                sky_weather_done = true;
                 c = sky_l * ex;
                 do_aerial = true;
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
@@ -979,7 +1036,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         froxel_solid = true;
         froxel_t_m = t_s * vox_m;
     }
-    let need_curt_open = !sky_cumulus_done && (params.flags & FLAG_CUTAWAY) == 0u
+    let need_curt_open = !sky_weather_done && (params.flags & FLAG_CUTAWAY) == 0u
         && view == VIEW_SHADED && sky_on() && (sky.flags & SKY_UNIFORM) == 0u
         && (weather_storm_front_active() || weather.curtain_bow.y > 0.001);
     var curt_open = 1.0;
@@ -996,6 +1053,36 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             let w_a = select(1.0, max(hit_open, cam_w), media_rec.found);
             c = media_at_w(px, media_rec, ray, c, ex, w_a);
         }
+        if (skirt_hit && (rec.found || is_liq) && params.far_seam.w > 0.0) {
+            let t_prim_vox = select(rec.t, l_mul.a, is_liq);
+            let far_lim_vox = params.far_seam.w;
+            let overlap_vox = min(256.0 / vox_m, far_lim_vox * 0.5);
+            let band_start = far_lim_vox - overlap_vox;
+            if (t_prim_vox > band_start) {
+                let t_prim_m = t_prim_vox * vox_m;
+                let agree = abs(t_skirt_m - t_prim_m) < max(350.0, 0.25 * t_prim_m);
+                let w_skirt = select(
+                    smoothstep(far_lim_vox - min(32.0 / vox_m, overlap_vox), far_lim_vox, t_prim_vox),
+                    smoothstep(band_start, far_lim_vox, t_prim_vox),
+                    agree,
+                );
+                c = mix(c, skirt_val.rgb, w_skirt);
+                froxel_t_m = mix(froxel_t_m, t_skirt_m, w_skirt);
+            }
+        }
+        // Composite scene cumulus BEFORE froxel/weather haze so clouds over mountain ridges get
+        // the exact same Koschmieder rain-haze extinction as adjacent sky clouds (`Plan 0202`).
+        if (!sky_cumulus_done && (params.flags & FLAG_CUTAWAY) == 0u && view == VIEW_SHADED) {
+            let t_scene_m = select(
+                select(t_haze_m, froxel_t_m, do_froxel),
+                froxel_t_m,
+                froxel_solid,
+            );
+            if (t_scene_m > 0.0) {
+                c = composite_cumulus_over_scene(px, ray, t_scene_m, froxel_solid, c, ex);
+                sky_cumulus_done = true;
+            }
+        }
         if (do_froxel) {
             let w_h = select(0.0, select(cam_w, max(hit_open, cam_w), media_rec.found), weather_haze_sigma_m() > 0.0);
             c = apply_froxel_and_weather(px, froxel_t_m, froxel_solid, w_h, c, ex);
@@ -1004,59 +1091,29 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             curt_open = select(cam_w, max(hit_open, cam_w), media_rec.found);
         }
     }
-    // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
+    // The far field's `levels` view: L1..L5 tinted red, green, blue, yellow, magenta.
     if (rec.found && !is_liq && (params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
-        c *= select(vec3<f32>(0.45), vec3<f32>(1.0), vec3<u32>(1u, 2u, 3u) == vec3<u32>(rec.level));
+        var tint = vec3<f32>(0.45);
+        switch rec.level {
+            case 1u: { tint = vec3<f32>(1.0, 0.45, 0.45); }
+            case 2u: { tint = vec3<f32>(0.45, 1.0, 0.45); }
+            case 3u: { tint = vec3<f32>(0.45, 0.45, 1.0); }
+            case 4u: { tint = vec3<f32>(1.0, 1.0, 0.45); }
+            default: { tint = vec3<f32>(1.0, 0.45, 1.0); }
+        }
+        c *= tint;
     }
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
-    if (!sky_cumulus_done && (params.flags & FLAG_CUTAWAY) == 0u && view == VIEW_SHADED) {
-        let t_scene_m = select(
-            select(t_haze_m, rec.t * vox_m, rec.found),
-            l_mul.a * vox_m,
-            is_liq,
-        );
-        if (t_scene_m > 0.0) {
-            c = composite_cumulus_over_scene(px, ray, t_scene_m, c, ex);
-            if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u && t_scene_m > 64.0
-                && (weather_storm_front_active() || weather.curtain_bow.y > 0.001)) {
-                let open_curt = curt_open;
-                if (open_curt > 0.0) {
-                    let cam_m = ray.o * vox_m;
-                    let cam_alt_m = sky.camera_alt * 1000.0;
-                    let key_on = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.01;
-                    let key_l = select(
-                        vec3<f32>(0.0),
-                        sky.key_e * transmittance(max(cam_alt_m, 100.0), max(sky.key_dir.z, 0.04)),
-                        key_on,
-                    );
-                    if (weather_storm_front_active()) {
-                        let base_m = select(1500.0, clouds.shell.z, clouds_active());
-                        let hz_l = sky_radiance(normalize(vec3<f32>(ray.d.x, ray.d.y, max(ray.d.z, 0.02))));
-                        let curt = weather_rain_curtain(
-                            cam_m,
-                            cam_alt_m,
-                            ray.d,
-                            t_scene_m,
-                            base_m,
-                            sky.key_dir,
-                            key_l,
-                            hz_l,
-                        );
-                        let tr_eff = mix(1.0, curt.a, open_curt);
-                        c = c * tr_eff + curt.rgb * (ex * open_curt);
-                    }
-                    if (key_on && weather.curtain_bow.y > 0.001) {
-                        c += weather_rainbow(cam_m, ray.d, t_scene_m, true, sky.key_dir, key_l)
-                            * (ex * open_curt);
-                    }
-                }
-            }
+    if (need_curt_open && curt_open > 0.0) {
+        let t_scene_m = select(select(t_haze_m, froxel_t_m, do_froxel), froxel_t_m, froxel_solid);
+        if (t_scene_m > 64.0) {
+            c = apply_storm_curtain_and_bow(ray.o * vox_m, ray.d, t_scene_m, true, curt_open, ex, c);
         }
     }
-    let meter = meter_of(c / ex, !rec.found && !is_liq);
+    let meter = meter_of(c / ex, !rec.found && !is_liq && !skirt_hit);
     // Post-meter lightning flash (`ADR-0031`, `ADR-0134`): added strictly after `meter_of` so
     // `meter_tiles` and `AutoExposure` stay bit-identical. Forced sky flashes illuminate open
     // surfaces; 5-stage 3D bolts add localized inverse-square ground-contact `impact` radiance.

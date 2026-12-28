@@ -23,35 +23,40 @@ fn crush_materials() -> Mats {
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3_000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let tower_stone = table.push(Material {
         density: 2_600,
         friction: 170,
         restitution: 20,
-        strength: 1_800,
+        compressive_strength: 1_800,
+        tensile_strength: 180,
         ..Material::named("tower stone")
     });
     let foundation_stone = table.push(Material {
         density: 2_600,
         friction: 170,
         restitution: 20,
-        strength: 2_600,
+        compressive_strength: 2_600,
+        tensile_strength: 190,
         ..Material::named("foundation stone")
     });
     let roof_wood = table.push(Material {
         density: 650,
         friction: 150,
         restitution: 25,
-        strength: 220,
+        compressive_strength: 220,
+        tensile_strength: 300,
         ..Material::named("roof wood")
     });
     let weak_bridge = table.push(Material {
         density: 1_400,
         friction: 160,
         restitution: 20,
-        strength: 350,
+        compressive_strength: 350,
+        tensile_strength: 120,
         ..Material::named("weak bridge")
     });
     Mats {
@@ -350,28 +355,32 @@ fn build_30m_tree_world() -> World {
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3_000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let bark = table.push(Material {
         density: 650,
         friction: 160,
         restitution: 20,
-        strength: 280,
+        compressive_strength: 280,
+        tensile_strength: 340,
         ..Material::named("bark")
     });
     let heartwood = table.push(Material {
         density: 780,
         friction: 160,
         restitution: 20,
-        strength: 340,
+        compressive_strength: 340,
+        tensile_strength: 420,
         ..Material::named("heartwood")
     });
     let leaves = table.push(Material {
         density: 220,
         friction: 140,
         restitution: 15,
-        strength: 80,
+        compressive_strength: 80,
+        tensile_strength: 60,
         ..Material::named("leaves")
     });
     let extent = ChunkExtent::new([0, 0, 0], [4, 4, 6]);

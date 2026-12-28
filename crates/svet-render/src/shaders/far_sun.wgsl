@@ -169,7 +169,7 @@ fn store_mean(at: vec2<i32>, n: i32) -> Store {
     for (var y = 0; y < n; y++) {
         for (var x = 0; x < n; x++) {
             let t = at + vec2<i32>(x, y);
-            let s = store_unpack(textureLoad(mip_src, t, 2, 0).xy);
+            let s = store_unpack(textureLoad(mip_src, t, 4, 0).xy);
             m.found = m.found || s.found;
             if (!s.nonempty) {
                 continue;
@@ -192,7 +192,7 @@ fn store_mean(at: vec2<i32>, n: i32) -> Store {
 @compute @workgroup_size(8, 8, 1)
 fn far_sun_mips(@builtin(global_invocation_id) gid: vec3<u32>) {
     let tile = sun_tiles[gid.z];
-    if (tile.x != 3) {
+    if (tile.x != 5) {
         return;
     }
     let w = vec2<i32>(far.window);

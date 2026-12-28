@@ -1,0 +1,81 @@
+# Upper Khumbu Nepal Himalayas material table in the .rig line grammar (Plan 0203).
+# Looked up by name (`nepal::Rows`) so any consumer can append these rows after its own table.
+
+# Dark high-grade Himalayan gneiss bedrock and steep shadowed cliff faces.
+material khumbu-gneiss
+  color #3e434c
+  roughness 0.90
+
+# Pale buff-silver Miocene leucogranite veins and sharp summit arêtes.
+material khumbu-granite
+  color #8f8b82
+  roughness 0.86
+
+# Angular glacial moraine boulders and coarse talus aprons.
+material khumbu-moraine
+  color #726f69
+  roughness 0.90
+
+# Finer subalpine talus gravel, scree chutes and tarn shore cobble.
+material khumbu-scree
+  color #837c71
+  roughness 0.88
+
+# Fresh wind-sculpted high-altitude Himalayan snow on couloirs, ledges and cornices.
+material khumbu-snow
+  color #e6edf4
+  roughness 0.82
+
+# Compacted granular glacier firn and neve transition zones.
+material khumbu-firn
+  color #c6d5e3
+  roughness 0.72
+
+# Compressed hanging-glacier blue ice in serac faces and tensile crevasse walls.
+material khumbu-ice
+  color #82aec9
+  roughness 0.34
+
+# Rock-flour turquoise Himalayan glacial tarn water with metric Beer-Lambert optics (ADR-0029).
+material khumbu-water
+  color #36a8b8
+  flags translucent liquid
+  ior 1.333
+  absorption 0.42 0.055 0.032
+  scattering 0.055
+  wave_scale 0.65
+
+# High-altitude subalpine dry meadow turf and tussock benches below the snowline.
+material khumbu-turf
+  color #6e6f44
+  roughness 0.90
+
+# Wind-sheared subalpine Himalayan juniper krummholz bark and two needle tones.
+material khumbu-juniper-bark
+  color #6a5240
+  roughness 0.92
+material khumbu-juniper-leaf
+  color #3b533e
+  roughness 0.80
+material khumbu-juniper-sun
+  color #4f6747
+  roughness 0.78
+
+# Dwarf Himalayan rhododendron scrub bark, dark leathery foliage and muted rose blossoms.
+material khumbu-rhodo-bark
+  color #5c4738
+  roughness 0.90
+material khumbu-rhodo-leaf
+  color #3f5737
+  roughness 0.76
+material khumbu-rhodo-bloom
+  color #9e4b5b
+  roughness 0.72
+
+# Low alpine cushion plants, saxifrage moss and pale alpine blossom flecks.
+material khumbu-cushion
+  color #576942
+  roughness 0.84
+material khumbu-cushion-bloom
+  color #cfc398
+  roughness 0.80

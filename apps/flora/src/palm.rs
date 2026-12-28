@@ -354,15 +354,15 @@ fn rasterize_palm(spec: &PalmSpec, rows: PalmRows) -> (Prefab, [i32; 3]) {
     (prefab, [-ox, -oy, 2])
 }
 
-/// Builds direct analytical `L1`, `L2` and `L3` [`FarCopy`] prefabs for a standing coconut palm
-/// (Plan 0199 Phase 5): guarantees a 6-connected unbroken curved trunk from base to crown collar
-/// and a cohesive arching frond-umbrella dome + dry-skirt collar with `0` floating confetti dots.
-fn build_palm_far_copies(spec: &PalmSpec, rows: PalmRows) -> [Option<FarCopy>; 3] {
-    [
-        Some(build_palm_far_level(spec, rows, 1)),
-        Some(build_palm_far_level(spec, rows, 2)),
-        Some(build_palm_far_level(spec, rows, 3)),
-    ]
+/// Builds direct analytical `L1..=L5` [`FarCopy`] prefabs for a standing coconut palm
+/// (Plan 0199 Phase 5, Plan 0201 Phase 1): guarantees a 6-connected unbroken curved trunk from
+/// base to crown collar and a cohesive arching frond-umbrella dome + dry-skirt collar with `0`
+/// floating confetti dots.
+fn build_palm_far_copies(
+    spec: &PalmSpec,
+    rows: PalmRows,
+) -> [Option<FarCopy>; svet_world::lod::CLIP_LEVELS as usize] {
+    [1u8, 2, 3, 4, 5].map(|level| Some(build_palm_far_level(spec, rows, level)))
 }
 
 fn put_far_cell(
@@ -498,7 +498,9 @@ fn add_palm_far_crown(
     let hub_r = match level {
         1 => (spec.frond_len * 36 / 100 / e).clamp(5, 9),
         2 => (spec.frond_len * 52 / 100 / e).clamp(4, 6),
-        _ => (spec.frond_len * 60 / 100 / e).clamp(2, 4),
+        3 => (spec.frond_len * 60 / 100 / e).clamp(2, 4),
+        4 => (spec.frond_len * 60 / 100 / e).clamp(1, 2),
+        _ => 1,
     };
     let hub_r2 = hub_r * hub_r;
     put_far_cell(

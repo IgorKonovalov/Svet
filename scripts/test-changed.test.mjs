@@ -139,8 +139,10 @@ test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
   assert.ok(!args.includes("--examples") && !args.includes("--all-targets"));
   const tests = testFlags(args);
   assert.deepEqual(tests, [
+    "buckle",
     "buoyancy",
     "carve",
+    "constitutive",
     "cpu",
     "crush",
     "fracture",

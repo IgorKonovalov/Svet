@@ -380,12 +380,16 @@ impl ClipPlan {
         jobs.sort_unstable_by(|a, b| b.cmp(a));
     }
 
-    fn want2(&self) -> i64 {
-        i64::from(self.cfg.r_clip).pow(2)
+    fn r_for(&self, level: u8) -> i32 {
+        self.cfg.radius_for(level)
     }
 
-    fn keep2(&self) -> i64 {
-        i64::from(self.cfg.r_clip + self.cfg.hysteresis).pow(2)
+    fn want2(&self, level: u8) -> i64 {
+        i64::from(self.r_for(level)).pow(2)
+    }
+
+    fn keep2(&self, level: u8) -> i64 {
+        i64::from(self.r_for(level) + self.cfg.hysteresis).pow(2)
     }
 
     fn shell(&mut self, r2: i64, d: [i32; 3], entering: bool) -> Arc<Vec<[i32; 3]>> {
@@ -474,7 +478,7 @@ impl ClipPlan {
     /// per axis): the queued jobs whose clip chunk left the ball dropped, the entering shell(s)
     /// queued where they need a job. The jobs queued.
     fn shift_level(&mut self, level: u8, d: [i32; 3], tick: u64, jobs: &mut Vec<ClipKey>) -> u64 {
-        let want2 = self.want2();
+        let want2 = self.want2(level);
         let f = self.levels[usize::from(level) - 1].focus[0];
         let old_f = ChunkCoord([0, 1, 2].map(|k| f.0[k] - d[k]));
         {
@@ -523,7 +527,7 @@ impl ClipPlan {
     /// Level `level`'s jobs rebuilt: its queued jobs forgotten, then every clip chunk of its
     /// ball that is neither resident nor running queued. The jobs queued.
     fn rebuild_level(&mut self, level: u8, tick: u64, jobs: &mut Vec<ClipKey>) -> u64 {
-        let (r, want2) = (self.cfg.r_clip, self.want2());
+        let (r, want2) = (self.r_for(level), self.want2(level));
         let l = &mut self.levels[usize::from(level) - 1];
         jobs.retain(|k| {
             if k.at.level != level {
@@ -572,7 +576,7 @@ impl ClipPlan {
             focus,
             r_full,
             self.levels.len() as u8,
-            self.cfg.r_clip,
+            self.cfg.inner_r_clip(),
             self.view,
         )
     }
@@ -587,7 +591,7 @@ impl ClipPlan {
         r_full: i32,
         tick: u64,
     ) -> Option<ClipKey> {
-        let want2 = self.want2();
+        let want2 = self.want2(at.level);
         let idx = usize::from(at.level).checked_sub(1)?;
         let wanted = {
             let l = self.levels.get_mut(idx)?;
@@ -604,15 +608,18 @@ impl ClipPlan {
         wanted.then(|| self.key(at, focus, r_full))
     }
 
-    /// The squared clip keep radius `(r_clip + h)^2`.
-    pub(super) fn keep_r2(&self) -> i64 {
-        self.keep2()
+    /// Active clip level count and squared keep radii `(levels, inner_r2, outer_r2)`.
+    pub(super) fn keep_r2(&self) -> (u8, i64, i64) {
+        let n = self.levels.len() as u8;
+        let inner = i64::from(self.cfg.inner_r_clip() + self.cfg.hysteresis).pow(2);
+        let outer = i64::from(self.cfg.r_clip + self.cfg.hysteresis).pow(2);
+        (n, inner, outer)
     }
 
     /// A finished coarse call for `at`: whether to insert it, with its latency in ticks. A clip
     /// chunk that left the keep ball while it ran, or is already resident, is dropped.
     pub(super) fn arrived(&mut self, at: ClipCoord, tick: u64) -> Option<u32> {
-        let keep2 = self.keep2();
+        let keep2 = self.keep2(at.level);
         let l = self.levels.get_mut(usize::from(at.level) - 1)?;
         l.in_flight.remove(&at.chunk);
         let since = l.wanted_since.remove(&at.chunk);
@@ -625,16 +632,16 @@ impl ClipPlan {
     }
 
     /// The clip chunks the sweep evicts, ascending, removed from residency here: of each level
-    /// whose focus changed since its last sweep, those past `r_clip + h`.
+    /// whose focus changed since its last sweep, those past `radius_for(level) + h`.
     pub(super) fn sweep(&mut self, oracle: bool) -> Vec<ClipCoord> {
         let _ = oracle;
-        let keep2 = self.keep2();
         let mut evict = Vec::new();
         for i in 0..self.levels.len() {
             if !self.levels[i].sweep {
                 continue;
             }
             let level = i as u8 + 1;
+            let keep2 = self.keep2(level);
             let l = &self.levels[i];
             let step = match (l.focus.as_slice(), l.swept_focus) {
                 ([f], Some(g)) if !l.sweep_full => {
@@ -773,7 +780,7 @@ impl Streamer {
                 if clip.unsupported {
                     (0, 0)
                 } else {
-                    (clip.levels.len() as u8, clip.cfg.r_clip)
+                    (clip.levels.len() as u8, clip.cfg.inner_r_clip())
                 }
             }
             None => (0, 0),

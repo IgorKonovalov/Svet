@@ -56,6 +56,8 @@ terrain = { path = "../terrain" }
 notre-dame = { path = "../notre-dame" }
 # `--source specimens`: shared tree, habit, palm, coral and plinth-studio recipes (ADR-0141).
 flora = { path = "../flora" }
+# `--source nepal`: 1:1 Upper Khumbu Nepal Himalayas public-domain DEM world (Plan 0203).
+nepal = { path = "../nepal" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }
 svet-audio.workspace = true
 svet-assets.workspace = true

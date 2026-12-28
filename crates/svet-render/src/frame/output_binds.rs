@@ -56,7 +56,12 @@ impl Frame {
     }
 
     /// The bind group of the composite (and its pipeline, FSR 2's variant in FSR mode).
-    pub(super) fn output_binds(&self, filtering: bool, liquid_active: bool) -> OutputBinds<'_> {
+    pub(super) fn output_binds(
+        &self,
+        filtering: bool,
+        liquid_active: bool,
+        skirt_tex: &wgpu::Texture,
+    ) -> OutputBinds<'_> {
         let device = &self.device;
         let t = &self.targets;
         let c = self.cur;
@@ -107,6 +112,7 @@ impl Frame {
                 Res::Tex(self.media.bound_acc()),
                 Res::Buf(self.night.data_buffer()),
                 Res::Tex(&t.spec),
+                Res::Tex(skirt_tex),
             ],
         );
         OutputBinds {

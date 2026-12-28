@@ -72,7 +72,7 @@ pub struct BaySpec {
 ## What this plan does NOT do
 
 - Does not build *"La Forêt"* 13th-century oak roof trusses, the metallic lead roof or Viollet-le-Duc's 1859 *flèche* ([Plan 0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md); Slice 1 caps the stone extrados cleanly above the vaults).
-- Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](../0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
+- Does not project polychrome rose/lancet stained-glass palettes or stamp bespoke `.vox` sculptures and liturgical furnishings ([Plan 0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)).
 - Does not widen `CLIP_LEVELS` past `3` (`docs/backlog/world-and-streaming.md`).
 
 ## What this removes

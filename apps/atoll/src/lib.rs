@@ -253,6 +253,24 @@ fn surface_water_brick(water: MaterialId) -> Brick {
 const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for AtollSource {
+    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        let col = self.atoll.column(xy[0], xy[1]);
+        let solid_z = self.karst.solid_top(xy[0], xy[1], col.bed_z, &self.rows);
+        let base_mat = col.material(solid_z, &self.rows);
+        let material = if solid_z > col.bed_z {
+            self.karst
+                .resolve([xy[0], xy[1], solid_z], base_mat, &self.rows)
+        } else {
+            base_mat
+        };
+        let liquid = (solid_z < SEA_LEVEL_Z).then_some((SEA_LEVEL_Z, self.rows.water));
+        Some(svet_world::MacroSurface {
+            solid_z,
+            material,
+            liquid,
+        })
+    }
+
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         let [cx, cy] = chunk_xy;
         [
@@ -858,6 +876,10 @@ fn box_within_radius(lo: [i32; 2], hi: [i32; 2], r: i32) -> bool {
 }
 
 impl WorldSource for PlantedAtoll {
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        self.base.macro_surface(xy, cell_voxels)
+    }
+
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         self.base.water_tint(chunk_xy)
     }

@@ -2,7 +2,7 @@
 
 > **Status:** accepted
 > **Date:** 2026-12-20
-> **Related plan(s):** [Plan 0176](../plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), [Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)
+> **Related plan(s):** [Plan 0176](../plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), [Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)
 
 ## Context
 

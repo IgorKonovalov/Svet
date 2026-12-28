@@ -776,6 +776,14 @@ impl OutdoorSource {
 }
 
 impl WorldSource for OutdoorSource {
+    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        Some(svet_world::MacroSurface {
+            solid_z: self.height(xy[0], xy[1]),
+            material: self.top(xy),
+            liquid: None,
+        })
+    }
+
     /// The far field's coarse path, centre-sampled: [`OutdoorSource::rock_bound`]'s
     /// `Uniform(ROCK)` deep under every surface the noise can make, else
     /// [`OutdoorSource::coarse_scan`]. The caverns are left out: they open only more than
@@ -1049,5 +1057,27 @@ mod tests {
                 });
             }
         });
+    }
+
+    /// Plan 0202 Phase 1: `OutdoorSource` returns `Some(MacroSurface)` and forwards cleanly
+    /// through `Vined`/`ClearedSource`/`ForestSource`, while bounded/indoor `CaveSource`,
+    /// `HallSource` and `RoomSource` return `None`.
+    #[test]
+    fn outdoor_macro_surface_and_cave_none() {
+        let hills = OutdoorSource::new(1);
+        let vined = vines::vined(hills, 1);
+        let ms = vined
+            .macro_surface([640, -1280], 160)
+            .expect("OutdoorSource returns Some(MacroSurface)");
+        assert_eq!(ms.solid_z, hills.height(640, -1280));
+        assert_eq!(ms.material, hills.top([640, -1280]));
+        assert_eq!(ms.liquid, None);
+
+        let cave = CaveSource::unbounded(1);
+        assert_eq!(cave.macro_surface([0, 0], 160), None);
+        let hall = crate::cave::HallSource::new(1);
+        assert_eq!(hall.macro_surface([0, 0], 160), None);
+        let room = crate::cave::RoomSource::new(64);
+        assert_eq!(room.macro_surface([0, 0], 160), None);
     }
 }

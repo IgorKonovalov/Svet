@@ -225,10 +225,20 @@ fn cloud_sample_3d_lod(tex: texture_3d<f32>, uvw: vec3<f32>, mip_f: f32) -> vec4
 }
 
 // Returns `vec2(t_min_m, t_max_m)` across the 2x2 full-res pixels covered by quarter-res
-// texel `qpx`. Sky misses (`hit_pos.w >= 1e20`) map to `1e9` metres.
-fn cloud_quarter_hit_range_m(hit_pos: texture_2d<f32>, qpx: vec2<i32>, vox_m: f32) -> vec2<f32> {
+// texel `qpx`, taking `min(primary_t, skirt_t)` per pixel so 4..20 km far-skirt peaks occlude
+// clouds behind them while foreground clouds composite over lower slopes (`ADR-0142`).
+// Sky misses (`hit_pos.w >= 1e20` and `skirt.a <= 0`) map to `1e9` metres.
+fn cloud_quarter_hit_range_m(
+    hit_pos: texture_2d<f32>,
+    skirt_in: texture_2d<f32>,
+    qpx: vec2<i32>,
+    vox_m: f32,
+) -> vec2<f32> {
     let full_dims = vec2<i32>(textureDimensions(hit_pos));
     let max_p = full_dims - vec2<i32>(1);
+    let skirt_dims = vec2<i32>(textureDimensions(skirt_in));
+    let skirt_on = skirt_dims.x > 1;
+    let max_s = max(skirt_dims - vec2<i32>(1), vec2<i32>(0));
     let p0 = clamp(qpx * 2, vec2<i32>(0), max_p);
     let p1 = min(p0 + vec2<i32>(1, 0), max_p);
     let p2 = min(p0 + vec2<i32>(0, 1), max_p);
@@ -238,10 +248,20 @@ fn cloud_quarter_hit_range_m(hit_pos: texture_2d<f32>, qpx: vec2<i32>, vox_m: f3
     let w1 = textureLoad(hit_pos, p1, 0).w;
     let w2 = textureLoad(hit_pos, p2, 0).w;
     let w3 = textureLoad(hit_pos, p3, 0).w;
-    let t0 = select(w0 * s, 1.0e9, w0 >= 1.0e20);
-    let t1 = select(w1 * s, 1.0e9, w1 >= 1.0e20);
-    let t2 = select(w2 * s, 1.0e9, w2 >= 1.0e20);
-    let t3 = select(w3 * s, 1.0e9, w3 >= 1.0e20);
+    var t0 = select(w0 * s, 1.0e9, w0 >= 1.0e20);
+    var t1 = select(w1 * s, 1.0e9, w1 >= 1.0e20);
+    var t2 = select(w2 * s, 1.0e9, w2 >= 1.0e20);
+    var t3 = select(w3 * s, 1.0e9, w3 >= 1.0e20);
+    if (skirt_on) {
+        let sk0 = textureLoad(skirt_in, min(p0, max_s), 0).a;
+        let sk1 = textureLoad(skirt_in, min(p1, max_s), 0).a;
+        let sk2 = textureLoad(skirt_in, min(p2, max_s), 0).a;
+        let sk3 = textureLoad(skirt_in, min(p3, max_s), 0).a;
+        t0 = min(t0, select(1.0e9, sk0 * 1000.0, sk0 > 0.0));
+        t1 = min(t1, select(1.0e9, sk1 * 1000.0, sk1 > 0.0));
+        t2 = min(t2, select(1.0e9, sk2 * 1000.0, sk2 > 0.0));
+        t3 = min(t3, select(1.0e9, sk3 * 1000.0, sk3 > 0.0));
+    }
     return vec2<f32>(min(min(t0, t1), min(t2, t3)), max(max(t0, t1), max(t2, t3)));
 }
 

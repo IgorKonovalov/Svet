@@ -1,7 +1,8 @@
 //! Momentum-conserving `RigidBody`-into-world impact crushing (ADR-0139, Plan 0197 Phase 2).
 //!
 //! When an awake rigid body strikes destructible static world voxels (`body_a == None`) with
-//! solved `normal_impulse` exceeding the struck surface's `Material::strength * contact_area`,
+//! solved `normal_impulse` exceeding the struck surface's `Material::compressive_strength *
+//! contact_area`,
 //! up to [`MAX_CRUSHES_PER_TICK`] craters are carved deterministically through [`WorldWriter`],
 //! excess post-fracture momentum `(J_stop - J_break)` is refunded onto the body's velocity,
 //! conserved [`RubbleBurst`]s are emitted, and the modified world extent is returned for
@@ -124,7 +125,7 @@ struct ManifoldGroup {
 }
 
 /// Inspects solved world manifolds (`body_a == None`) for impacts exceeding static voxel
-/// `Material::strength * contact_area`, carves up to [`MAX_CRUSHES_PER_TICK`] ragged craters in
+/// `Material::compressive_strength * contact_area`, carves up to [`MAX_CRUSHES_PER_TICK`] ragged craters in
 /// `writer`, refunds excess post-fracture momentum `(J_stop - J_break)` onto the impacting body,
 /// clears crushed manifolds so the body does not falsely self-shatter or warm-start off broken
 /// voxels, and emits conserved [`RubbleBurst`]s.
@@ -138,20 +139,20 @@ pub(crate) fn evaluate_world_crushes(
         return outcome;
     }
 
-    // Fast pre-filter: minimum breakable strength across all non-air rows (single pass over a
-    // tiny material table; skips all gentle resting/bouncing manifolds in O(1)).
+    // Fast pre-filter: minimum hardness-adjusted breakable strength across all non-air rows
+    // (single pass over a tiny material table; skips all gentle resting/bouncing manifolds).
     let min_strength = {
         let mats = writer.world().materials();
-        mats.rows()
-            .iter()
-            .skip(1)
-            .filter(|m| {
-                !m.flags.contains(svet_world::MaterialFlags::INDESTRUCTIBLE) && !m.is_liquid()
-            })
-            .map(|m| m.strength)
-            .filter(|&s| s > 0)
-            .min()
-            .unwrap_or(1000)
+        let mut ms = u16::MAX;
+        for m in mats.rows().iter().skip(1) {
+            if !m.flags.contains(svet_world::MaterialFlags::INDESTRUCTIBLE)
+                && !m.is_liquid()
+                && m.compressive_strength > 0
+            {
+                ms = ms.min(m.compressive_strength);
+            }
+        }
+        if ms == u16::MAX { 1000 } else { ms }
     };
     let fast_floor = i128::from(FIXED_ONE) * i128::from(min_strength) * CRUSH_STRESS_SCALE;
 
@@ -239,7 +240,7 @@ fn apply_world_crush(
     cand: &CrushCandidate,
     outcome: &mut WorldCrushOutcome,
 ) -> bool {
-    let (body_aabb, body_pos, body_mass, body_inv_i, body_rot, body_mat) = {
+    let (body_aabb, body_pos, body_mass, body_inv_i, body_rot, body_mat, body_hardness) = {
         let Some(b) = bw.get(cand.body_id) else {
             return false;
         };
@@ -253,6 +254,7 @@ fn apply_world_crush(
             b.inv_inertia_local,
             b.rotation_matrix(),
             b.dominant_material,
+            b.hardness.max(1),
         )
     };
 
@@ -287,20 +289,33 @@ fn apply_world_crush(
         }
     }
 
-    // Measure struck surface columns' `Material::strength` and reject indestructible surfaces.
+    // Measure struck surface columns' `Material::compressive_strength` and `hardness`; reject
+    // indestructible surfaces and soft strikers (`2 * H_striker < H_target`) that cannot indent
+    // a harder surface (ADR-0144).
     let scan = {
         let world = writer.world();
         let mats = world.materials();
         scan_crush_footprint(world, &mats, sample_lo, sample_hi, axis, sign)
     };
-    if scan.breakable_voxels == 0 || scan.indestructible_voxels * 2 > scan.breakable_voxels {
+    if scan.breakable_voxels == 0
+        || scan.indestructible_voxels * 2 > scan.breakable_voxels
+        || u32::from(body_hardness) * 2 < u32::from(scan.avg_hardness)
+    {
         return false;
     }
 
-    let j_break = scan
-        .col_strength_sum
-        .saturating_mul(i128::from(FIXED_ONE))
-        .saturating_mul(CRUSH_STRESS_SCALE);
+    // When the target is harder than the striker (within the `2x` hardness gate), indentation
+    // resistance scales up by `H_target / H_striker`; harder strikers indent at the target's
+    // baseline `compressive_strength` without double-discounting soft materials (ADR-0144).
+    let eff_target_h = scan.avg_hardness.max(body_hardness).max(1);
+    let j_break = div_round(
+        scan.col_strength_sum
+            .saturating_mul(i128::from(FIXED_ONE))
+            .saturating_mul(CRUSH_STRESS_SCALE)
+            .saturating_mul(i128::from(eff_target_h)),
+        i128::from(body_hardness),
+    )
+    .max(1);
     if cand.j_stop <= j_break {
         return false;
     }
@@ -452,6 +467,7 @@ struct FootprintScan {
     breakable_voxels: u32,
     indestructible_voxels: u32,
     col_strength_sum: i128,
+    avg_hardness: u16,
     dominant_mat: MaterialId,
     outer_vox: i32,
 }
@@ -469,6 +485,8 @@ fn scan_crush_footprint(
     let mut breakable_voxels = 0u32;
     let mut indestructible_voxels = 0u32;
     let mut col_strength_sum = 0i128;
+    let mut col_hardness_sum = 0u64;
+    let mut col_count = 0u32;
     let mut dominant_mat = AIR;
     let mut outer_vox = if sign > 0 { i32::MIN } else { i32::MAX };
 
@@ -502,8 +520,12 @@ fn scan_crush_footprint(
                 n -= sign;
             }
             if let Some(m) = col_first {
-                let s = mats.get(m).map_or(1000u16, |r| r.strength).max(1);
+                let row = mats.get(m);
+                let s = row.map_or(1000u16, |r| r.compressive_strength).max(1);
+                let h = row.map_or(200u16, |r| r.hardness).max(1);
                 col_strength_sum = col_strength_sum.saturating_add(i128::from(s));
+                col_hardness_sum += u64::from(h);
+                col_count += 1;
                 if dominant_mat == AIR {
                     dominant_mat = m;
                 }
@@ -511,10 +533,17 @@ fn scan_crush_footprint(
         }
     }
 
+    let avg_hardness = if col_count > 0 {
+        (col_hardness_sum / u64::from(col_count)).clamp(1, u64::from(u16::MAX)) as u16
+    } else {
+        200
+    };
+
     FootprintScan {
         breakable_voxels,
         indestructible_voxels,
         col_strength_sum,
+        avg_hardness,
         dominant_mat,
         outer_vox,
     }

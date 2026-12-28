@@ -16,8 +16,9 @@
 //!
 //! A `material` line opens a row; the statements under it, until the next `material`, set its
 //! fields: `color #rrggbb` or `albedo r g b`, `roughness`, `metallic`, `emission r g b`, `opacity`,
-//! `hardness`, `acoustic A T R`, `payload <u64>`, `density <u16>`, `friction <u8>`,
-//! `restitution <u8>`, `strength <u16>`, `debris <u16 | "<row name>">` and `flags` with any of
+//! `hardness <u16>`, `acoustic A T R`, `payload <u64>`, `density <u16>`, `friction <u8>`,
+//! `restitution <u8>`, `compressive_strength <u16>`, `tensile_strength <u16>`,
+//! `debris <u16 | "<row name>">` and `flags` with any of
 //! `indestructible` and `translucent`. A field left out keeps `Material::named`'s default. Rows take
 //! ids in file order from 1; air is row 0 and is not written. Every error names its line.
 
@@ -175,13 +176,14 @@ impl MaterialFile {
                 }
                 "emission" => m.emission = floats(line, kw, args)?,
                 "opacity" => [m.opacity] = floats(line, kw, args)?,
-                "hardness" => [m.hardness] = floats(line, kw, args)?,
+                "hardness" => m.hardness = parse_uint(line, kw, args)?,
                 "acoustic" => m.acoustic = floats(line, kw, args)?,
                 "payload" => m.payload = parse_uint(line, kw, args)?,
                 "density" => m.density = parse_uint(line, kw, args)?,
                 "friction" => m.friction = parse_uint(line, kw, args)?,
                 "restitution" => m.restitution = parse_uint(line, kw, args)?,
-                "strength" => m.strength = parse_uint(line, kw, args)?,
+                "compressive_strength" => m.compressive_strength = parse_uint(line, kw, args)?,
+                "tensile_strength" => m.tensile_strength = parse_uint(line, kw, args)?,
                 "debris" => {
                     let rest = body
                         .trim_start()
@@ -345,7 +347,7 @@ impl MaterialFile {
                 three(&mut o, "emission", m.emission);
             }
             if m.hardness != d.hardness {
-                let _ = writeln!(o, "  hardness {:?}", m.hardness);
+                let _ = writeln!(o, "  hardness {}", m.hardness);
             }
             if m.flags != d.flags {
                 let names: Vec<&str> = FLAGS
@@ -373,8 +375,11 @@ impl MaterialFile {
             if m.restitution != d.restitution {
                 let _ = writeln!(o, "  restitution {}", m.restitution);
             }
-            if m.strength != d.strength {
-                let _ = writeln!(o, "  strength {}", m.strength);
+            if m.compressive_strength != d.compressive_strength {
+                let _ = writeln!(o, "  compressive_strength {}", m.compressive_strength);
+            }
+            if m.tensile_strength != d.tensile_strength {
+                let _ = writeln!(o, "  tensile_strength {}", m.tensile_strength);
             }
             if m.debris != d.debris {
                 let _ = writeln!(o, "  debris {}", m.debris);
@@ -411,11 +416,15 @@ mod tests {
         let a_text = "\
 material ashlar
   density 2400
-  strength 2500
+  hardness 550
+  compressive_strength 2500
+  tensile_strength 180
   debris \"rubble core\"
 material rubble core
   density 2100
-  strength 1350
+  hardness 300
+  compressive_strength 1350
+  tensile_strength 100
   debris \"rubble core\"
 material numeric_ref
   debris 2

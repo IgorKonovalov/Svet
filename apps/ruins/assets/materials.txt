@@ -5,17 +5,21 @@
 # The canyon's weathered sandstone masonry and desert wash sand.
 material stone
   color #a0856d
+  hardness 520
   density 2350
   friction 186
-  restitution 20
-  strength 2400
+  restitution 8
+  compressive_strength 2400
+  tensile_strength 175
   debris "rubble-core"
 material sand
   color #c4956a
+  hardness 35
   density 1600
   friction 210
-  restitution 8
-  strength 350
+  restitution 0
+  compressive_strength 350
+  tensile_strength 30
   debris "sand"
 
 # The overgrowth's rows: sparse arid olive-sage desert scrub, desert varnish stain, juniper foliage.
@@ -40,45 +44,57 @@ material water
 # pale cream-buff caprock, Hermit deep iron-oxide maroon shale, Bright Angel warm talus tan.
 material rock-red
   color #b54830
+  hardness 600
   density 2480
   friction 184
-  restitution 20
-  strength 2650
+  restitution 8
+  compressive_strength 2650
+  tensile_strength 195
   debris "rubble-core"
 material rock-orange
   color #cf6d3b
+  hardness 580
   density 2440
   friction 184
-  restitution 20
-  strength 2600
+  restitution 8
+  compressive_strength 2600
+  tensile_strength 190
   debris "rubble-core"
 material rock-buff
   color #cfa474
+  hardness 560
   density 2400
   friction 184
-  restitution 20
-  strength 2550
+  restitution 8
+  compressive_strength 2550
+  tensile_strength 185
   debris "rubble-core"
 material rock-cream
   color #d9bd90
+  hardness 540
   density 2380
   friction 184
-  restitution 20
-  strength 2500
+  restitution 8
+  compressive_strength 2500
+  tensile_strength 180
   debris "rubble-core"
 material rock-maroon
   color #782c24
+  hardness 640
   density 2550
   friction 186
-  restitution 20
-  strength 2700
+  restitution 8
+  compressive_strength 2700
+  tensile_strength 200
   debris "rubble-core"
 material rock-tan
   color #ae7a56
+  hardness 560
   density 2420
   friction 184
-  restitution 20
-  strength 2550
+  restitution 8
+  compressive_strength 2550
+  tensile_strength 185
   debris "rubble-core"
 
 # The vegetation's desert brush blooms (ruins::vegetation).
@@ -88,10 +104,12 @@ material flower
 # Canyon tree bark, pinyon pine needles and lakeside reeds (ruins::vegetation).
 material bark
   color #6e4736
+  hardness 140
   density 540
   friction 190
-  restitution 20
-  strength 600
+  restitution 18
+  compressive_strength 600
+  tensile_strength 800
   debris "bark"
 material pine
   color #31483b
@@ -102,24 +120,30 @@ material reed
 material rubble-core
   color #8a735e
   roughness 0.96
+  hardness 290
   density 2050
   friction 200
-  restitution 14
-  strength 1250
+  restitution 4
+  compressive_strength 1250
+  tensile_strength 95
   debris "rubble-core"
 material sapwood
   color #d2b48c
   roughness 0.85
+  hardness 165
   density 520
   friction 152
-  restitution 30
-  strength 780
+  restitution 20
+  compressive_strength 780
+  tensile_strength 1150
   debris "sapwood"
 material heartwood
   color #854930
   roughness 0.85
+  hardness 195
   density 660
   friction 158
-  restitution 34
-  strength 1220
+  restitution 22
+  compressive_strength 1220
+  tensile_strength 1700
   debris "heartwood"
