@@ -5,7 +5,8 @@ use crate::hud::menu::Group;
 use crate::hud::{HudRow, Modes};
 use crate::toggles::{Needs, Number, Press, Toggle};
 use svet_render::{
-    StormFront, SurfaceMoisture, Weather, WeatherCycle, WeatherQuality, WeatherState,
+    StormFront, SurfaceMoisture, Weather, WeatherCycle, WeatherQuality, WeatherState, WeatherZone,
+    WeatherZoneKind,
 };
 
 /// Named starting weather preset accepted by `--weather` and the `weather preset` menu entry.
@@ -19,10 +20,13 @@ pub enum WeatherPreset {
     Fog,
     Cycle,
     Front,
+    Drip,
+    Spores,
+    Arcs,
 }
 
 impl WeatherPreset {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 10] = [
         Self::Clear,
         Self::Rain,
         Self::Storm,
@@ -30,6 +34,9 @@ impl WeatherPreset {
         Self::Fog,
         Self::Cycle,
         Self::Front,
+        Self::Drip,
+        Self::Spores,
+        Self::Arcs,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -41,6 +48,9 @@ impl WeatherPreset {
             Self::Fog => "fog",
             Self::Cycle => "cycle",
             Self::Front => "front",
+            Self::Drip => "drip",
+            Self::Spores => "spores",
+            Self::Arcs => "arcs",
         }
     }
 
@@ -55,11 +65,24 @@ impl WeatherPreset {
 
     pub const fn state(self) -> WeatherState {
         match self {
-            Self::Clear | Self::Cycle | Self::Front => WeatherState::clear(),
+            Self::Clear | Self::Cycle | Self::Front | Self::Drip | Self::Spores | Self::Arcs => {
+                WeatherState::clear()
+            }
             Self::Rain => WeatherState::rain(),
             Self::Storm => WeatherState::storm(),
             Self::Snow => WeatherState::snow(),
             Self::Fog => WeatherState::fog(),
+        }
+    }
+
+    /// Subterranean [`WeatherZoneKind`] associated with this preset in caves/caverns, if any.
+    pub const fn zone_kind(self) -> Option<WeatherZoneKind> {
+        match self {
+            Self::Drip => Some(WeatherZoneKind::Drip),
+            Self::Snow => Some(WeatherZoneKind::Snow),
+            Self::Spores => Some(WeatherZoneKind::Spores),
+            Self::Arcs => Some(WeatherZoneKind::Arcs),
+            _ => None,
         }
     }
 }
@@ -153,7 +176,10 @@ impl WeatherModes {
                     WeatherPreset::Clear
                     | WeatherPreset::Fog
                     | WeatherPreset::Cycle
-                    | WeatherPreset::Front => SurfaceMoisture::default(),
+                    | WeatherPreset::Front
+                    | WeatherPreset::Drip
+                    | WeatherPreset::Spores
+                    | WeatherPreset::Arcs => SurfaceMoisture::default(),
                     WeatherPreset::Rain => SurfaceMoisture {
                         wetness: 0.85,
                         leaf_water: 0.90,
@@ -243,6 +269,47 @@ impl WeatherModes {
                 self.sync_wind_polar_from_sim();
             }
         }
+    }
+
+    /// Builds subterranean [`WeatherZone`] volumes for cave/showcase presets (`drip`, `snow`,
+    /// `spores`, `arcs`; empty outdoors or on clear presets).
+    pub fn active_zones(
+        &self,
+        mode: crate::cli::RunMode,
+        quality: WeatherQuality,
+        cam_vox: [f32; 3],
+        voxel_size: f32,
+    ) -> Vec<WeatherZone> {
+        if quality == WeatherQuality::Off {
+            return Vec::new();
+        }
+        let Some(kind) = self.preset.zone_kind() else {
+            return Vec::new();
+        };
+        let is_subterranean = matches!(
+            mode,
+            crate::cli::RunMode::Cave | crate::cli::RunMode::Showcase
+        );
+        if !is_subterranean && self.preset == WeatherPreset::Snow {
+            // Outdoor `--weather snow` runs open-sky snowfall, not a cave zone.
+            return Vec::new();
+        }
+        let cx = ((cam_vox[0] * voxel_size) / 32.0).round() * 32.0;
+        let cy = ((cam_vox[1] * voxel_size) / 32.0).round() * 32.0;
+        let cz = cam_vox[2] * voxel_size;
+        let ceiling_z_m = if mode == crate::cli::RunMode::Showcase {
+            (cz + 18.0).max(24.0)
+        } else {
+            cz + 14.0
+        };
+        vec![WeatherZone {
+            aabb_min_m: [cx - 48.0, cy - 48.0, cz - 24.0],
+            ceiling_z_m,
+            aabb_max_m: [cx + 48.0, cy + 48.0, ceiling_z_m + 2.0],
+            intensity: 0.90,
+            wind_m_s: [0.5, 0.2],
+            kind,
+        }]
     }
 
     /// True when weather should drive coupled cloud coverage/wind (`Plan 0187` stacking):
@@ -346,12 +413,12 @@ pub const WEATHER_QUALITY: Toggle = Toggle {
     flip: |m, _| m.weather = m.weather.next(),
 };
 
-/// Named weather preset cycle (`clear | rain | storm | snow | fog | cycle`).
+/// Named weather preset cycle (`clear | rain | storm | snow | fog | cycle | front | drip | spores | arcs`).
 pub const WEATHER_PRESET: Toggle = Toggle {
     press: Press::Menu,
     name: "preset",
     group: Group::Weather,
-    needs: Some(Needs::Sky),
+    needs: None,
     number: None,
     row: HudRow::Lighting,
     get: |m| format!("preset {}", m.weather_modes.preset.name()),
@@ -675,10 +742,9 @@ mod tests {
             .start_modes(0.0);
         assert!(storm.weather_modes.couples_clouds(storm.weather));
         assert!(storm.weather_modes.sim.state().cloud_coverage > 0.9);
-        assert_eq!(
-            storm.weather_modes.sim.state().lightning_per_minute,
-            0.0,
-            "storm preset defaults to 0 auto-lightning until Plan 0182 ships 3D bolts"
+        assert!(
+            storm.weather_modes.sim.state().lightning_per_minute > 0.0,
+            "storm preset drives 5-stage 3D forked and sheet lightning (Plan 0182)"
         );
     }
 }

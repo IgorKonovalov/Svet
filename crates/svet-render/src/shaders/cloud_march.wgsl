@@ -206,6 +206,21 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (weather_storm_front_active()) {
                 s_in *= cloud_storm_belly_tint(h_frac, tau_sun, weather.storm_timing.y);
             }
+            if (weather_lightning_pocket_active()) {
+                let pocket_scale = max(
+                    max(max(sky.key_e.x, sky.key_e.y), sky.key_e.z) * 0.22,
+                    max(max(amb_top.x, amb_top.y), amb_top.z) * 4.5 + 3.2,
+                );
+                s_in += cloud_lightning_pocket(
+                    p_m,
+                    sigma,
+                    h_frac,
+                    weather.pocket_pos.xyz,
+                    weather.discharge,
+                    weather.impact_pos.w,
+                    pocket_scale,
+                );
+            }
             // Analytical segment integral `S * (1 - exp(-sigma dt)) / sigma` -> `S * (1 - step_tr)`
             // with cloud albedo ~0.96.
             let step_l = s_in * 0.96 * (1.0 - step_tr);

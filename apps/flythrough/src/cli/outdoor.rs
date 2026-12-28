@@ -204,11 +204,11 @@ fn media_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--weather"],
-            "off|low|medium|high|clear|rain|storm|snow|fog|cycle|front",
+            "off|low|medium|high|clear|rain|storm|snow|fog|cycle|front|drip|spores|arcs",
             "cosmetic weather quality tier or starting preset (ADR-0031, ADR-0134): quality \
              off|low|medium|high [the profile's: medium, low at portable, high at rich], or \
-             preset clear|rain|storm|snow|fog|cycle|front; live sliders and moisture readout sit \
-             in the weather menu group",
+             preset clear|rain|storm|snow|fog|cycle|front|drip|spores|arcs; live sliders and \
+             moisture readout sit in the weather menu group",
             |p: &mut Parsing, v| {
                 if let Some(q) = svet_render::WeatherQuality::from_name(v.text) {
                     p.args.look.weather = q;
@@ -225,8 +225,9 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                     p.args.look.weather_given = true;
                     return Ok(());
                 }
-                Err(v
-                    .takes("off, low, medium, high, clear, rain, storm, snow, fog, cycle or front"))
+                Err(v.takes(
+                    "off, low, medium, high, clear, rain, storm, snow, fog, cycle, front, drip, spores or arcs",
+                ))
             },
         ),
     ]

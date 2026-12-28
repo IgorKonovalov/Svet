@@ -137,7 +137,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — Z-up `StormFront`, pre-rain wind wave, rain curtain and rainbow | dev | done (`gpu_storm_front` 7.57 s lavapipe; see `### Notes`) |
-| 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s | dev | not started |
+| 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s | dev | done (`gpu_weather_zones` 8.28 s lavapipe, `pipeline_times` ok; see `### Notes`) |
 | 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio` | dev | not started |
 | 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves | human | not started |
 | 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings | dev | not started |
@@ -145,6 +145,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 ### Notes
 
 - Phase 1 minor same-crate file notes: updated `crates/svet-render/src/{frame/compose.rs,frame/pass_specs.rs,layout_tests.rs,settings.rs}` for `WEATHER_FLAG_STORM_FRONT`, `WeatherUniform` mirror, `cloud_sky`/`cloud_march` `WEATHER_WGSL` joins, and `RenderSettings::NOT_SETTINGS`, and `apps/flythrough/src/run/frame_prepare.rs` to feed camera XY into `StormFront` (`configure_frame` refactored to stay within clippy's 150-line cap).
+- Phase 2 minor same-crate file notes: updated `crates/svet-render/src/{frame/compose.rs,frame/encode_binds.rs,frame/reload.rs,layout_tests.rs,settings.rs}` and `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 70 -> 71 for `Frame::set_weather_zones`), plus `apps/flythrough/src/{profiler/names.rs,run/tables.rs}` (`gpu:lightning` scope and cave/showcase `WeatherZone` wiring). Kept `cloud_lightning_pocket` strictly in `cloud_march.wgsl` (omitted from `cloud_sky.wgsl`) so sky irradiance and lake reflections stay shimmer-free and ground `meter_tiles` stays unchanged.
 - Owner night-storm visual reference (`2026-12-23`, `@BrandynShips` `https://x.com/BrandynShips/status/2135783885677944887`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-clouds-weather-brandynships-2026-12-23-f4.jpg`): support pure **intra-cloud ("sheet") lightning** as a first-class strike kind in Phase 2—firing Schneider's analytic 3D cloud-pocket multi-scatter glow inside moonlit storm towers without requiring a ground-strike ribbon—so distant/night storms pulse organically between ground bolts.
 
 ### Close triggers

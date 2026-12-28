@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 36] = [
+pub const FRAME_PASSES: [&str; 37] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -47,6 +47,7 @@ pub const FRAME_PASSES: [&str; 36] = [
     "bloom up",
     "fsr2 rcas",
     "fsr2 tone",
+    "lightning",
     "precip",
     "exposure",
 ];
@@ -110,6 +111,7 @@ pub(super) struct Binds<'a> {
     pub(super) world_bind: wgpu::BindGroup,
     pub(super) world_bind_no_fall: Option<wgpu::BindGroup>,
     pub(super) fall_map: Option<crate::fall_map::FallMapPlan>,
+    pub(super) lightning: Option<crate::lightning::LightningPlan>,
     pub(super) precip: Option<crate::precip::PrecipPlan>,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
@@ -691,6 +693,47 @@ impl Frame {
         [liquid, composite]
     }
 
+    fn build_probe_dispatches<'a>(
+        &'a self,
+        world: &'a wgpu::BindGroup,
+        probe_bind: Option<&'a wgpu::BindGroup>,
+        gather_bind: Option<&'a wgpu::BindGroup>,
+        full: [u32; 2],
+        updates: u32,
+    ) -> (Dispatches<'a>, Dispatches<'a>) {
+        let mut gather = Dispatches::default();
+        let mut probes = Dispatches::default();
+        if let (Some(b), Some(g)) = (probe_bind, gather_bind) {
+            gather.push(Dispatch {
+                pipeline: self.pipes.pipeline(&self.device, P_GATHER),
+                groups: [Some(world), None, Some(g), Some(b)],
+                workgroups: [full[0], full[1], 1],
+                indirect: None,
+            });
+            if updates > 0 {
+                probes.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(&self.device, P_PROBE_TRACE),
+                    b,
+                    3,
+                    [updates, 1],
+                ));
+                probes.push(frame_pass(
+                    world,
+                    self.pipes.pipeline(&self.device, P_PROBE_BLEND),
+                    b,
+                    3,
+                    [updates, 1],
+                ));
+            }
+        }
+        self.probe.dispatches.store(
+            (gather.len() + probes.len()) as u32,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        (gather, probes)
+    }
+
     /// The encode's record stage: FSR 2's inputs, the dispatches of every pass, the frame's
     /// parameters written, each pass recorded in [`FRAME_PASSES`] order, and the exposure.
     fn record(
@@ -701,7 +744,6 @@ impl Frame {
         timer: Option<&PassTimer>,
         keep: Keep,
     ) {
-        let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
         let c = self.cur;
@@ -729,50 +771,28 @@ impl Frame {
         let water_wave = self.water_wave_dispatches(binds);
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
-        let mut gather = Dispatches::default();
-        let mut probes = Dispatches::default();
         let (probe_bind, gather_bind, updates) = self.probe_binds(encoder, uni, &mut p);
-        if let (Some(b), Some(g)) = (&probe_bind, &gather_bind) {
-            gather.push(Dispatch {
-                pipeline: self.pipes.pipeline(device, P_GATHER),
-                groups: [Some(world), None, Some(g), Some(b)],
-                workgroups: [full[0], full[1], 1],
-                indirect: None,
-            });
-            if updates > 0 {
-                probes.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_PROBE_TRACE),
-                    b,
-                    3,
-                    [updates, 1],
-                ));
-                probes.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_PROBE_BLEND),
-                    b,
-                    3,
-                    [updates, 1],
-                ));
-            }
-        }
-        self.probe.dispatches.store(
-            (gather.len() + probes.len()) as u32,
-            std::sync::atomic::Ordering::Relaxed,
+        let (gather, probes) = self.build_probe_dispatches(
+            world,
+            probe_bind.as_ref(),
+            gather_bind.as_ref(),
+            full,
+            updates,
         );
+        let froxel_binds = self.froxel_binds();
         p.cam_chunk = cam_chunk(&p.views[0]);
         p.voxel_size = binds.voxel_size;
-        if binds.liquid_active {
-            p.lighting2 |= LIGHTING2_LIQUID;
-        } else {
-            p.lighting2 &= !LIGHTING2_LIQUID;
-        }
-        let froxel_binds = self.froxel_binds();
-        if froxel_binds.is_some() {
-            p.lighting2 |= LIGHTING2_FROXEL;
-        } else {
-            p.lighting2 &= !LIGHTING2_FROXEL;
-        }
+        p.lighting2 = (p.lighting2 & !(LIGHTING2_LIQUID | LIGHTING2_FROXEL))
+            | if binds.liquid_active {
+                LIGHTING2_LIQUID
+            } else {
+                0
+            }
+            | if froxel_binds.is_some() {
+                LIGHTING2_FROXEL
+            } else {
+                0
+            };
         let [froxel_depth, froxel_scatter, froxel_integrate] = self.froxel_dispatches(
             world,
             &binds.clouds_bsm_bind,
@@ -846,7 +866,14 @@ impl Frame {
         .chain(fsr_head)
         .chain(bloom)
         .chain([rcas, tone]);
-        self.record_passes(encoder, passes, &p, binds.precip.as_ref(), timer);
+        self.record_passes(
+            encoder,
+            passes,
+            &p,
+            binds.lightning.as_ref(),
+            binds.precip.as_ref(),
+            timer,
+        );
     }
 
     /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
@@ -945,12 +972,14 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
+        lightning: Option<&crate::lightning::LightningPlan>,
         precip: Option<&crate::precip::PrecipPlan>,
         timer: Option<&PassTimer>,
     ) {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
+        let lightning_pass = FRAME_PASSES.len() as u32 - 3;
         let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
         let mut pass_count = 0u32;
@@ -985,6 +1014,14 @@ impl Frame {
                         capture.size(),
                     );
                 }
+            }
+            if let Some(plan) = lightning {
+                self.encode_lightning(
+                    encoder,
+                    plan,
+                    (timer.passes() > lightning_pass)
+                        .then(|| timer.render_writes_at(lightning_pass)),
+                );
             }
             if let Some(plan) = precip {
                 self.encode_precip(
@@ -1064,6 +1101,9 @@ impl Frame {
                 }
             }
             self.exposure.finish(encoder);
+            if let Some(plan) = lightning {
+                self.encode_lightning(encoder, plan, None);
+            }
             if let Some(plan) = precip {
                 self.encode_precip(encoder, plan, None);
             }

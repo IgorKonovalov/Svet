@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
-use crate::weather::WeatherQuality;
+use crate::weather::{WeatherQuality, WeatherZone, zones::zones_fingerprint};
 
 /// Resolution along each edge of the `FallMap` (`1024 x 1024` texels).
 pub const FALL_MAP_RES: u32 = 1024;
@@ -276,6 +276,7 @@ struct FallMapInner {
     world_id: u64,
     chunk_xy_seq: u64,
     voxel_size_bits: u32,
+    zones_hash: u64,
     dirty_edits: TileMask,
     dirty_scroll: TileMask,
     dirty_chunks: TileMask,
@@ -502,6 +503,7 @@ pub(crate) struct FallMapPrepare<'a> {
     pub(crate) cam_origin_vox: [f32; 3],
     pub(crate) boxes: &'a [[[i32; 3]; 2]],
     pub(crate) wind_m_s: [f32; 2],
+    pub(crate) zones: &'a [WeatherZone],
     pub(crate) quality: WeatherQuality,
     pub(crate) active: bool,
 }
@@ -514,15 +516,20 @@ impl FallMapInner {
         boxes: &[[[i32; 3]; 2]],
         target_slant: [f32; 2],
         ceiling_z_m: f32,
+        zones: &[WeatherZone],
     ) {
         let vox_m = world.voxel_size();
         let (now_seq, uploaded_cols) = world.chunk_xy_uploads_since(self.chunk_xy_seq);
-        let world_changed = self.world_id != world.id() || self.voxel_size_bits != vox_m.to_bits();
+        let z_hash = zones_fingerprint(zones);
+        let world_changed = self.world_id != world.id()
+            || self.voxel_size_bits != vox_m.to_bits()
+            || self.zones_hash != z_hash;
 
         if !self.initialized || world_changed {
             self.initialized = true;
             self.world_id = world.id();
             self.voxel_size_bits = vox_m.to_bits();
+            self.zones_hash = z_hash;
             self.chunk_xy_seq = now_seq;
             self.active_slant = target_slant;
             self.active_origin = FallMapState::origin_for(cam_m, target_slant);
@@ -728,7 +735,14 @@ impl FallMapState {
         let cam_m = args.cam_origin_vox.map(|c| c * vox_m);
         let target_slant = quantize_fall_slant(args.wind_m_s);
         let ceiling_z_m = Self::ceiling_for(args.world);
-        g.ingest_updates(args.world, cam_m, args.boxes, target_slant, ceiling_z_m);
+        g.ingest_updates(
+            args.world,
+            cam_m,
+            args.boxes,
+            target_slant,
+            ceiling_z_m,
+            args.zones,
+        );
 
         let budget = (args.quality.tiles_per_frame() as usize).min(FALL_MAX_TILES_PER_FRAME);
         let (target_idx, target_origin, batch_slant, swapped) = g.choose_batch(budget);

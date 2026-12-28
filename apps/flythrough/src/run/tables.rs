@@ -132,6 +132,10 @@ pub(crate) fn set_sky_and_styles(
     }
     frame.set_clouds(clouds);
     frame.set_weather(&modes.weather_modes.sim);
+    let zones = modes
+        .weather_modes
+        .active_zones(mode, modes.weather, cam_vox, modes.voxel_size);
+    frame.set_weather_zones(&zones);
     if mode == crate::cli::RunMode::Cave {
         if let Some((_, mist)) = modes
             .media

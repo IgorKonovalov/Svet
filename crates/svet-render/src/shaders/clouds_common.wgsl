@@ -487,6 +487,47 @@ fn cloud_storm_belly_tint(h_frac: f32, tau_sun: f32, storm_weight: f32) -> vec3<
     return mix(vec3<f32>(1.0), vec3<f32>(0.42, 0.52, 0.68), heavy);
 }
 
+// Schneider's static world-space 3D charge-pocket multi-scatter glow (`+0 B` extra 3D volume;
+// Horizon Forbidden West GDC 2022 slide 93, `ADR-0134`, `Plan 0182` Phase 2).
+// Illuminates only the cloud pocket around `pocket_m` during return strokes, afterglow, and
+// pure intra-cloud sheet lightning without washing out the rest of the sky.
+fn cloud_lightning_pocket(
+    p_m: vec3<f32>,
+    rho: f32,
+    h_frac: f32,
+    pocket_m: vec3<f32>,
+    discharge: vec4<f32>,
+    charge: f32,
+    light_scale: f32,
+) -> vec3<f32> {
+    if (charge <= 0.001) {
+        return vec3<f32>(0.0);
+    }
+    let delta = p_m - pocket_m;
+    let q = delta * vec3<f32>(0.0022, 0.0022, 0.0028);
+    let nearby = dot(q, q);
+    if (nearby > 11.5) {
+        return vec3<f32>(0.0);
+    }
+    let age = max(0.0, discharge.w);
+    let ret = discharge.x;
+    let afterglow = discharge.z;
+    let grain = cloud_value2d(delta.xy * 0.0024 + vec2<f32>(delta.z * 0.0017 + 0.53, 0.53), clouds.info.w ^ 0x71E3u);
+    let depth = 0.22 + 0.78 * smoothstep(0.16, 0.74, grain);
+    let arc = exp(-nearby * 4.8);
+    let spread = exp(-nearby * (1.85 - 0.75 * smoothstep(0.0, 0.47, age)));
+    let branch = q - vec3<f32>(0.72, -0.23, 0.30);
+    let lobe = q + vec3<f32>(0.60, -0.09, -0.22);
+    let reach = exp(-dot(branch, branch) * 3.4);
+    let fork = exp(-dot(lobe, lobe) * 4.8);
+    let scattered = (0.14 + 0.86 * clamp(rho * 28.0, 0.0, 1.0)) * depth;
+    let energy = charge * (0.04 + 1.15 * spread + 3.6 * arc) + ret * (0.40 + 5.8 * arc) * spread;
+    let flicker = (2.1 * fork + reach) * ret;
+    let glow = vec3<f32>(0.36, 0.42, 1.0) * afterglow * (1.45 * spread + reach * 1.65 + fork * 0.82);
+    let base_col = vec3<f32>(0.52, 0.62, 1.0) * (energy + flicker) + glow;
+    return base_col * (scattered * (1.0 + 0.32 * h_frac) * light_scale);
+}
+
 // Analytic upper-troposphere cirrus sheet (`9-11 km`, centred at `CIRRUS_ALT_M`): wispy
 // domain-warped mares'-tails streaks advected by upper-level wind. Returns
 // `vec4(inscatter_rgb, transmittance)` in un-exposed linear sky radiance units.

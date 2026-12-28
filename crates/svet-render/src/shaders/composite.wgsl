@@ -263,7 +263,12 @@ fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> W
         }
     }
     let excluded = weather_surface_excluded(rec.material, rec.entity, rec.under_liquid);
-    if (weather.moisture.w > 0.0 && ws.snow_open > 0.0 && !excluded && rec.level == 0u) {
+    var has_snow = weather.moisture.w > 0.0;
+    if (!has_snow && weather_zones_active()) {
+        let z = weather_zone_at(rec.p * weather_voxel_size_m());
+        has_snow = z.w > 0.5 && abs(z.x - 1.0) < 0.25;
+    }
+    if (has_snow && ws.snow_open > 0.0 && !excluded && rec.level == 0u) {
         let nf = shadow_normal_of(rec, ray_d);
         let v = store_voxel(rec.p, nf);
         ws.n_slope = gradient27_normal(Hit(true, v, 0, 0.0, 0u), rec.n);
@@ -271,6 +276,7 @@ fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> W
     let snow_w = weather_snow_weight(rec.p, ws.n_slope, ws.snow_open);
     ws.puddle_mask = weather_puddle_mask(
         rec.material,
+        rec.p,
         rec.n,
         rec.entity,
         rec.under_liquid,
@@ -1022,8 +1028,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         }
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);
-    // Post-meter lightning flash (`ADR-0031`): added after `meter_of` so `meter_tiles` and
-    // `AutoExposure` stay bit-identical while open ground and sky brighten on return strokes.
+    // Post-meter lightning flash (`ADR-0031`, `ADR-0134`): added strictly after `meter_of` so
+    // `meter_tiles` and `AutoExposure` stay bit-identical. Forced sky flashes illuminate open
+    // surfaces; 5-stage 3D bolts add localized inverse-square ground-contact `impact` radiance.
     if ((weather.info.x & WEATHER_FLAG_FLASH) != 0u && (params.flags & FLAG_CUTAWAY) == 0u) {
         let flash_rgb = weather.flash.rgb;
         if (any(flash_rgb > vec3<f32>(0.0))) {
@@ -1040,6 +1047,16 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 rec.found,
             );
             c += flash_term * ex;
+        }
+        let imp = weather.discharge.y;
+        if (imp > 0.001 && rec.found) {
+            let p_hit_m = rec.p * vox_m;
+            let dist_m = length(p_hit_m - weather.impact_pos.xyz);
+            let r_inv = dist_m / 45.0;
+            let atten = 1.0 / (1.0 + r_inv * r_inv);
+            let facing = max(rec.n.z, 0.22);
+            let imp_rgb = vec3<f32>(0.92, 0.95, 1.0) * (imp * 6.5 * atten * facing);
+            c += imp_rgb * ex;
         }
     }
     c = apply_night_tint(c, ex);

@@ -7,9 +7,17 @@
 //! visual range (`150 m` floor at `haze = 1.0`, `aerosol_washout = 0.0`) is independent of
 //! [`svet_world::World::voxel_size`].
 
+pub(crate) mod channel;
+pub(crate) mod lightning;
 mod storm_front;
+pub(crate) mod zones;
 
+pub use channel::DirectedStrike;
 pub use storm_front::{StormFront, StormSample};
+pub use zones::{MAX_WEATHER_ZONES, WeatherZone, WeatherZoneKind};
+
+use lightning::{AFTERGLOW_END_S, ActiveStrike, LEADER_TIME_S, StrikeKind, stroke_at};
+use zones::WeatherZoneGpu;
 
 /// Default simulation tick rate (`60 Hz`).
 const DEFAULT_TICK_HZ: u32 = 60;
@@ -24,6 +32,10 @@ pub(crate) const WEATHER_FLAG_FLASH: u32 = 1 << 2;
 pub(crate) const WEATHER_FLAG_PRECIP: u32 = 1 << 3;
 /// `WeatherUniform::info[0]` bit: spatial Z-up `StormFront` active (`Plan 0182` Phase 1).
 pub(crate) const WEATHER_FLAG_STORM_FRONT: u32 = 1 << 4;
+/// `WeatherUniform::info[0]` bit: 3D cloud-pocket lightning afterglow active (`Plan 0182` Phase 2).
+pub(crate) const WEATHER_FLAG_POCKET: u32 = 1 << 5;
+/// `WeatherUniform::info[0]` bit: one or more subterranean `WeatherZone`s active (`Plan 0182` Phase 2).
+pub(crate) const WEATHER_FLAG_ZONES: u32 = 1 << 6;
 
 /// Background `sky_aerial` aerosol scrub fraction at `aerosol_washout = 1.0`.
 const AEROSOL_SCRUB_FRACTION: f32 = 0.65;
@@ -134,7 +146,8 @@ impl WeatherState {
         }
     }
 
-    /// Heavy storm preset with wind and rain (`lightning_per_minute = 0.0`; 3D bolts: `Plan 0182`).
+    /// Heavy storm preset with wind, rain, and seeded 5-stage 3D forked + intra-cloud sheet
+    /// lightning (`ADR-0134`, `Plan 0182` Phase 2).
     pub const fn storm() -> Self {
         Self {
             rain: 1.0,
@@ -142,7 +155,7 @@ impl WeatherState {
             wind_m_s: [11.0, 3.5],
             cloud_coverage: 0.96,
             haze: 0.65,
-            lightning_per_minute: 0.0,
+            lightning_per_minute: 6.0,
         }
     }
 
@@ -352,6 +365,20 @@ fn approach(x: f32, target: f32, dt: f32, tau: f32) -> f32 {
     }
 }
 
+/// Scheduled cloud-to-ground or intra-cloud sheet strike retained on [`Weather`] until
+/// `age_s >= 2.4 s`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ScheduledStrike {
+    kind: StrikeKind,
+    tick: u64,
+    from_m: [f32; 3],
+    to_m: [f32; 3],
+    pocket_m: [f32; 3],
+    seed: u32,
+    index: u32,
+    strength: f32,
+}
+
 /// Clock-free tick-stepped cosmetic weather simulator handed to [`crate::Frame::set_weather`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Weather {
@@ -364,10 +391,13 @@ pub struct Weather {
     cycle: WeatherCycle,
     flash_intensity: f32,
     last_strike_tick: Option<u64>,
+    strike_counter: u32,
     wind_advect_m: [f32; 2],
     storm_front: Option<StormFront>,
     front_observer_xy_m: [f32; 2],
     rainbow_override: f32,
+    scheduled_strike: Option<ScheduledStrike>,
+    directed_strikes: Vec<DirectedStrike>,
 }
 
 impl Default for Weather {
@@ -397,11 +427,190 @@ impl Weather {
             cycle: WeatherCycle::default(),
             flash_intensity: 0.0,
             last_strike_tick: None,
+            strike_counter: 0,
             wind_advect_m: [0.0, 0.0],
             storm_front: None,
             front_observer_xy_m: [0.0, 0.0],
             rainbow_override: 0.0,
+            scheduled_strike: None,
+            directed_strikes: Vec::new(),
         }
+    }
+
+    /// Schedules a consumer-placed point-to-point [`DirectedStrike`] arc (`ADR-0134`, `Plan 0182`
+    /// Phase 2). Plays through its 5-stage discharge around `strike.tick` (`[-0.116 s, 2.4 s)`).
+    pub fn add_directed_strike(&mut self, strike: DirectedStrike) {
+        let s = strike.sanitize();
+        if s.strength > 0.0 {
+            self.directed_strikes.push(s);
+            if self.directed_strikes.len() > 8 {
+                let excess = self.directed_strikes.len() - 8;
+                self.directed_strikes.drain(0..excess);
+            }
+        }
+    }
+
+    /// Clears all queued [`DirectedStrike`] arcs.
+    pub fn clear_directed_strikes(&mut self) {
+        self.directed_strikes.clear();
+    }
+
+    /// Triggers a 5-stage 3D cloud-to-ground forked lightning bolt contacting at `contact_tick`
+    /// (current tick when `contact_tick == self.tick()`) with cloud charge pocket `pocket_m`.
+    pub fn trigger_bolt(
+        &mut self,
+        contact_tick: u64,
+        from_m: [f32; 3],
+        to_m: [f32; 3],
+        pocket_m: [f32; 3],
+        strength: f32,
+    ) -> WeatherEvent {
+        let s = if strength.is_finite() {
+            strength.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        let idx = self.strike_counter;
+        self.strike_counter = self.strike_counter.wrapping_add(1);
+        let seed = (self.seed as u32)
+            .wrapping_mul(0x9E37_79B9)
+            .wrapping_add(idx.wrapping_mul(0x85EB_CA6B))
+            ^ (contact_tick as u32);
+        self.scheduled_strike = Some(ScheduledStrike {
+            kind: StrikeKind::CloudToGround,
+            tick: contact_tick,
+            from_m,
+            to_m,
+            pocket_m,
+            seed,
+            index: idx,
+            strength: s,
+        });
+        self.last_strike_tick = Some(contact_tick);
+        let az = (to_m[1] - self.front_observer_xy_m[1])
+            .atan2(to_m[0] - self.front_observer_xy_m[0])
+            .rem_euclid(std::f32::consts::TAU);
+        WeatherEvent::LightningFlash {
+            tick: contact_tick,
+            intensity: s,
+            azimuth_rad: az,
+        }
+    }
+
+    /// Triggers pure intra-cloud ("sheet") lightning illuminating Schneider's 3D cloud charge
+    /// pocket at `pocket_m` (`[x_m, y_m, alt_m]`) without a ground-strike ribbon or ground impact
+    /// (`Plan 0182` Phase 2 `### Notes`).
+    pub fn trigger_sheet_lightning(
+        &mut self,
+        contact_tick: u64,
+        pocket_m: [f32; 3],
+        strength: f32,
+    ) -> WeatherEvent {
+        let s = if strength.is_finite() {
+            strength.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        let idx = self.strike_counter;
+        self.strike_counter = self.strike_counter.wrapping_add(1);
+        let seed = (self.seed as u32)
+            .wrapping_mul(0x9E37_79B9)
+            .wrapping_add(idx.wrapping_mul(0x85EB_CA6B))
+            ^ 0x517C_C1B7;
+        self.scheduled_strike = Some(ScheduledStrike {
+            kind: StrikeKind::Sheet,
+            tick: contact_tick,
+            from_m: pocket_m,
+            to_m: pocket_m,
+            pocket_m,
+            seed,
+            index: idx,
+            strength: s,
+        });
+        self.last_strike_tick = Some(contact_tick);
+        let az = (pocket_m[1] - self.front_observer_xy_m[1])
+            .atan2(pocket_m[0] - self.front_observer_xy_m[0])
+            .rem_euclid(std::f32::consts::TAU);
+        WeatherEvent::LightningFlash {
+            tick: contact_tick,
+            intensity: s,
+            azimuth_rad: az,
+        }
+    }
+
+    /// Resolves the live 5-stage 3D lightning or intra-cloud sheet strike at `self.tick()`.
+    pub(crate) fn active_discharge(&self) -> Option<ActiveStrike> {
+        let hz = self.tick_hz.max(1) as f32;
+        // 1. Consumer-placed DirectedStrikes take highest priority (newest live wins).
+        for (i, ds) in self.directed_strikes.iter().enumerate().rev() {
+            let age_s = (self.tick as i64 - ds.tick as i64) as f32 / hz;
+            let stage = stroke_at(age_s, ds.strength, i as u32, StrikeKind::Directed);
+            if stage.is_live() {
+                return Some(ActiveStrike {
+                    kind: StrikeKind::Directed,
+                    from_m: ds.from_m,
+                    to_m: ds.to_m,
+                    pocket_m: ds.from_m,
+                    seed: ds.seed,
+                    index: i as u32,
+                    forks: ds.forks,
+                    stage,
+                });
+            }
+        }
+        // 2. Explicit bolt/sheet strike or seeded storm strike.
+        if let Some(sc) = self.scheduled_strike {
+            let age_s = (self.tick as i64 - sc.tick as i64) as f32 / hz;
+            let stage = stroke_at(age_s, sc.strength, sc.index, sc.kind);
+            if stage.is_live() {
+                return Some(ActiveStrike {
+                    kind: sc.kind,
+                    from_m: sc.from_m,
+                    to_m: sc.to_m,
+                    pocket_m: sc.pocket_m,
+                    seed: sc.seed,
+                    index: sc.index,
+                    forks: 5,
+                    stage,
+                });
+            }
+        }
+        // 3. Scheduled StormFront strike.
+        if let Some(s) = self.storm_sample()
+            && let Some(idx) = s.strike_index
+            && s.strike_strength > 0.0
+        {
+            let stage = stroke_at(
+                s.strike_age_s,
+                s.strike_strength,
+                u32::from(idx),
+                StrikeKind::CloudToGround,
+            );
+            if stage.is_live() {
+                let from_m = [
+                    s.strike_cloud_xy_m[0],
+                    s.strike_cloud_xy_m[1],
+                    s.strike_pos_m[2],
+                ];
+                let to_m = [s.strike_pos_m[0], s.strike_pos_m[1], 0.0];
+                let pocket_m = [
+                    s.strike_cloud_xy_m[0],
+                    s.strike_cloud_xy_m[1],
+                    s.strike_pos_m[2].max(1650.0),
+                ];
+                return Some(ActiveStrike {
+                    kind: StrikeKind::CloudToGround,
+                    from_m,
+                    to_m,
+                    pocket_m,
+                    seed: s.strike_seed,
+                    index: u32::from(idx),
+                    forks: 5,
+                    stage,
+                });
+            }
+        }
+        None
     }
 
     /// Attaches or clears a moving Z-up [`StormFront`] (`ADR-0134`). Immediately syncs the
@@ -595,8 +804,8 @@ impl Weather {
         effective_sky_haze_for(base_sky_haze, self.moisture.aerosol_washout)
     }
 
-    /// True when no precipitation, haze, surface cover, aerosol washout, flash, storm front
-    /// or rainbow is active.
+    /// True when no precipitation, haze, surface cover, aerosol washout, flash, storm front,
+    /// active 3D discharge or rainbow is active.
     pub fn is_clear(&self) -> bool {
         let front_active = self
             .storm_sample()
@@ -607,6 +816,7 @@ impl Weather {
             && self.flash_intensity <= 0.0
             && self.rainbow_override <= 0.0
             && !front_active
+            && self.active_discharge().is_none()
     }
 
     /// Advances the weather simulation by `ticks` integer ticks, returning any emitted
@@ -731,36 +941,85 @@ impl Weather {
             self.moisture.aerosol_washout =
                 approach(self.moisture.aerosol_washout, r, dt, wash_tau);
 
-            // Lightning flash decay and seeded SplitMix64 strike draw.
-            self.flash_intensity *= flash_decay;
-            if self.flash_intensity < 1e-4 {
-                self.flash_intensity = 0.0;
-            }
-            if self.state.lightning_per_minute > 0.0 {
-                let cooled = self
-                    .last_strike_tick
-                    .is_none_or(|prev| self.tick.saturating_sub(prev) >= refractory_ticks);
-                if cooled {
-                    let p_tick = (self.state.lightning_per_minute / (60.0 * self.tick_hz as f32))
-                        .clamp(0.0, 1.0);
-                    let h = splitmix64(self.seed ^ self.tick.wrapping_mul(0xD1B5_4A32_D192_ED03));
-                    if hash_unit_f32(h) < p_tick {
-                        let h2 = splitmix64(h);
-                        let intensity = 0.6 + 0.8 * hash_unit_f32(h2);
-                        let azimuth_rad = (((h2 >> 16) & 0xFF_FFFF) as f32)
-                            * (std::f32::consts::TAU / 16_777_216.0);
-                        self.flash_intensity = self.flash_intensity.max(intensity);
-                        self.last_strike_tick = Some(self.tick);
-                        events.push(WeatherEvent::LightningFlash {
-                            tick: self.tick,
-                            intensity,
-                            azimuth_rad,
-                        });
-                    }
-                }
-            }
+            self.step_lightning_tick(refractory_ticks, flash_decay, &mut events);
         }
         events
+    }
+
+    fn step_lightning_tick(
+        &mut self,
+        refractory_ticks: u64,
+        flash_decay: f32,
+        events: &mut Vec<WeatherEvent>,
+    ) {
+        // Lightning flash decay and seeded SplitMix64 5-stage 3D bolt / sheet draw.
+        self.flash_intensity *= flash_decay;
+        if self.flash_intensity < 1e-4 {
+            self.flash_intensity = 0.0;
+        }
+        if let Some(sc) = self.scheduled_strike {
+            let age_s = (self.tick as i64 - sc.tick as i64) as f32 / (self.tick_hz.max(1) as f32);
+            if age_s >= AFTERGLOW_END_S {
+                self.scheduled_strike = None;
+            }
+        }
+        if self.state.lightning_per_minute <= 0.0 {
+            return;
+        }
+        let cooled = self
+            .last_strike_tick
+            .is_none_or(|prev| self.tick.saturating_sub(prev) >= refractory_ticks);
+        if !cooled {
+            return;
+        }
+        let p_tick =
+            (self.state.lightning_per_minute / (60.0 * self.tick_hz as f32)).clamp(0.0, 1.0);
+        let h = splitmix64(self.seed ^ self.tick.wrapping_mul(0xD1B5_4A32_D192_ED03));
+        if hash_unit_f32(h) >= p_tick {
+            return;
+        }
+        let h2 = splitmix64(h);
+        let h3 = splitmix64(h2);
+        let intensity = 0.6 + 0.8 * hash_unit_f32(h2);
+        let azimuth_rad =
+            (((h2 >> 16) & 0xFF_FFFF) as f32) * (std::f32::consts::TAU / 16_777_216.0);
+        let dist_m = 220.0 + 620.0 * hash_unit_f32(h3);
+        let obs = self.front_observer_xy_m;
+        let tx = obs[0] + dist_m * azimuth_rad.cos();
+        let ty = obs[1] + dist_m * azimuth_rad.sin();
+        let lean_a = hash_unit_f32(h3 >> 12) * std::f32::consts::TAU;
+        let lean_r = 45.0 + 110.0 * hash_unit_f32(h3 >> 24);
+        let cx = tx + lean_r * lean_a.cos();
+        let cy = ty + lean_r * lean_a.sin();
+        let cloud_top_m = 420.0 + 180.0 * hash_unit_f32(h >> 12);
+        let pocket_alt_m = 1850.0 + 450.0 * hash_unit_f32(h2 >> 8);
+        // Alternate ~65 % 3D forked ground bolts and ~35 % pure intra-cloud sheet lightning so
+        // distant/night storm towers pulse organically between bolts.
+        let is_sheet = (h3 & 7) < 3;
+        let lead_ticks = (f64::from(LEADER_TIME_S) * f64::from(self.tick_hz)).round() as u64;
+        let contact_tick = self.tick.saturating_add(lead_ticks);
+        let idx = self.strike_counter;
+        self.strike_counter = self.strike_counter.wrapping_add(1);
+        self.scheduled_strike = Some(ScheduledStrike {
+            kind: if is_sheet {
+                StrikeKind::Sheet
+            } else {
+                StrikeKind::CloudToGround
+            },
+            tick: contact_tick,
+            from_m: [cx, cy, cloud_top_m],
+            to_m: [tx, ty, 0.0],
+            pocket_m: [cx, cy, pocket_alt_m],
+            seed: (h2 as u32) ^ 0xA5A5_5A5A,
+            index: idx,
+            strength: intensity,
+        });
+        self.last_strike_tick = Some(self.tick);
+        events.push(WeatherEvent::LightningFlash {
+            tick: self.tick,
+            intensity,
+            azimuth_rad,
+        });
     }
 }
 
@@ -775,8 +1034,8 @@ pub(crate) fn effective_sky_haze_for(base_sky_haze: f32, aerosol_washout: f32) -
     (base_sky_haze * scrub).max(0.35)
 }
 
-/// GPU uniform block bound at `@group(0) @binding(26)` by all frame passes (`176 B <= 256 B`,
-/// `Pod`, `Zeroable`; `ADR-0031`, `ADR-0134`).
+/// GPU uniform block bound at `@group(0) @binding(26)` by all frame passes (`1008 B`,
+/// `Pod`, `Zeroable`; `ADR-0031`, `ADR-0134`, `+0` `world_layout` slots).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct WeatherUniform {
@@ -802,10 +1061,20 @@ pub(crate) struct WeatherUniform {
     pub(crate) storm_timing: [f32; 4],
     /// `[curtain_weight, bow_weight, gust, cloud_travel_m]` (`ADR-0134`).
     pub(crate) curtain_bow: [f32; 4],
+    /// `[return_stroke, impact, afterglow, age_s]` (`ADR-0134` 5-stage discharge).
+    pub(crate) discharge: [f32; 4],
+    /// `[impact_x_m, impact_y_m, impact_z_m, charge]` (`ADR-0134` contact + pocket excitation).
+    pub(crate) impact_pos: [f32; 4],
+    /// `[pocket_x_m, pocket_y_m, pocket_alt_m, pocket_scale]` (`ADR-0134` Schneider pocket).
+    pub(crate) pocket_pos: [f32; 4],
+    /// `[zone_count, 0, 0, 0]` (`ADR-0134` subterranean weather zones).
+    pub(crate) zone_info: [u32; 4],
+    /// Up to `MAX_WEATHER_ZONES = 16` bounded subterranean micro-climate volumes (`768 B`).
+    pub(crate) zones: [WeatherZoneGpu; MAX_WEATHER_ZONES],
 }
 
-const _: () = assert!(size_of::<WeatherUniform>() == 176);
-const _: () = assert!(size_of::<WeatherUniform>() <= 256);
+const _: () = assert!(size_of::<WeatherUniform>() == 1008);
+const _: () = assert!(size_of::<WeatherUniform>() <= 1024);
 const _: () = assert!(size_of::<WeatherUniform>().is_multiple_of(16));
 const _: () = assert!(align_of::<WeatherUniform>() == 4);
 
@@ -815,13 +1084,13 @@ mod tests {
     use crate::settings::{ApplyClass, Profile, RenderSettings};
 
     #[test]
-    fn weather_uniform_is_pod_aligned_and_within_256_bytes() {
-        assert_eq!(size_of::<WeatherUniform>(), 176);
-        assert!(size_of::<WeatherUniform>() <= 256);
+    fn weather_uniform_is_pod_aligned_and_within_1024_bytes() {
+        assert_eq!(size_of::<WeatherUniform>(), 1008);
+        assert!(size_of::<WeatherUniform>() <= 1024);
         assert_eq!(align_of::<WeatherUniform>(), 4);
         let u = WeatherUniform {
             info: [
-                WEATHER_FLAG_ACTIVE | WEATHER_FLAG_STORM_FRONT,
+                WEATHER_FLAG_ACTIVE | WEATHER_FLAG_STORM_FRONT | WEATHER_FLAG_ZONES,
                 WeatherQuality::High as u32,
                 7,
                 123,
@@ -836,9 +1105,14 @@ mod tests {
             storm_axis: [1.0, 0.0, 0.0, 0.0],
             storm_timing: [6.5, 1.0, 0.5, 30.0 / 3300.0],
             curtain_bow: [1.0, 0.4, 0.7, 45.0],
+            discharge: [0.8, 0.9, 0.4, 0.02],
+            impact_pos: [100.0, 50.0, 0.0, 0.85],
+            pocket_pos: [120.0, 60.0, 1800.0, 1.0],
+            zone_info: [1, 0, 0, 0],
+            zones: [WeatherZoneGpu::default(); MAX_WEATHER_ZONES],
         };
         let bytes = bytemuck::bytes_of(&u);
-        assert_eq!(bytes.len(), 176);
+        assert_eq!(bytes.len(), 1008);
         let round: WeatherUniform = *bytemuck::from_bytes(bytes);
         assert_eq!(round, u);
     }
@@ -1065,15 +1339,16 @@ mod tests {
     }
 
     #[test]
-    fn storm_preset_mutes_auto_lightning_while_forced_flash_stays_intact() {
-        assert_eq!(WeatherState::storm().lightning_per_minute, 0.0);
+    fn storm_preset_emits_3d_bolts_without_uniform_flash_while_forced_flash_stays_intact() {
+        assert!(WeatherState::storm().lightning_per_minute > 0.0);
         let mut storm = Weather::new(99);
         storm.set_state_immediate(WeatherState::storm());
         let events = storm.step(36_000);
         assert!(
-            events.is_empty(),
-            "storm preset must emit 0 automatic lightning flashes until Plan 0182 ships 3D bolts"
+            !events.is_empty(),
+            "storm preset must emit deterministic 3D forked / sheet lightning strikes"
         );
+        // Uniform full-screen flash stays 0 on automatic storm strikes (replaced by 3D bolts).
         assert_eq!(storm.flash_intensity(), 0.0);
 
         let forced = storm.trigger_flash(1.2);

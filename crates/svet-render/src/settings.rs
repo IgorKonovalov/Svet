@@ -599,6 +599,10 @@ impl RenderSettings {
             "a per-frame input: cosmetic client weather state (ADR-0031)",
         ),
         (
+            "set_weather_zones",
+            "a per-frame input: bounded subterranean WeatherZone micro-climates (ADR-0134)",
+        ),
+        (
             "set_target",
             "Weather's own method: sets the target meteorological state",
         ),

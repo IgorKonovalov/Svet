@@ -8,6 +8,15 @@
 // Compiled after `common.wgsl` by `composite`, `froxel_scatter`, `sky_aerial`,
 // `probe_update`, `fsr2/input`, `fall_map`, `cloud_sky`, `cloud_march` and `precip`.
 
+struct WeatherZoneGpu {
+    // [aabb_min.x, aabb_min.y, aabb_min.z, ceiling_z_m]
+    min_ceil: vec4<f32>,
+    // [aabb_max.x, aabb_max.y, aabb_max.z, intensity]
+    max_inten: vec4<f32>,
+    // [wind_x, wind_y, kind_code (0=Drip,1=Snow,2=Spores,3=Arcs), active]
+    wind_kind: vec4<f32>,
+};
+
 struct WeatherUniform {
     // [flags, quality (0..3), seed_lo, tick_lo]
     info: vec4<u32>,
@@ -31,6 +40,16 @@ struct WeatherUniform {
     storm_timing: vec4<f32>,
     // [curtain_weight, bow_weight, gust, cloud_travel_m] (ADR-0134)
     curtain_bow: vec4<f32>,
+    // [return_stroke, impact, afterglow, age_s] (ADR-0134 5-stage discharge)
+    discharge: vec4<f32>,
+    // [impact_x_m, impact_y_m, impact_z_m, charge] (ADR-0134 contact + pocket excitation)
+    impact_pos: vec4<f32>,
+    // [pocket_x_m, pocket_y_m, pocket_alt_m, pocket_scale] (ADR-0134 Schneider pocket)
+    pocket_pos: vec4<f32>,
+    // [zone_count, 0, 0, 0] (ADR-0134 subterranean weather zones)
+    zone_info: vec4<u32>,
+    // Up to MAX_WEATHER_ZONES (16) subterranean micro-climate volumes.
+    zones: array<WeatherZoneGpu, MAX_WEATHER_ZONES>,
 };
 
 @group(0) @binding(23) var fall_map: texture_2d<f32>;
@@ -57,6 +76,75 @@ fn weather_fall_map_active() -> bool {
 
 fn weather_storm_front_active() -> bool {
     return (weather.info.x & WEATHER_FLAG_STORM_FRONT) != 0u;
+}
+
+fn weather_lightning_pocket_active() -> bool {
+    return (weather.info.x & WEATHER_FLAG_POCKET) != 0u;
+}
+
+fn weather_zones_active() -> bool {
+    return (weather.info.x & WEATHER_FLAG_ZONES) != 0u && weather.zone_info.x > 0u;
+}
+
+// Resolves the active subterranean `WeatherZone` enclosing world-metre `p_m`, picking the
+// lowest `ceiling_z_m` deterministically when zones overlap (`ADR-0134`).
+// Returns `vec4(kind_code, intensity, ceiling_z_m, found_0_or_1)`.
+fn weather_zone_at(p_m: vec3<f32>) -> vec4<f32> {
+    if (!weather_zones_active()) {
+        return vec4<f32>(0.0);
+    }
+    let count = min(weather.zone_info.x, MAX_WEATHER_ZONES);
+    var best_ceil = 1.0e30;
+    var out = vec4<f32>(0.0);
+    for (var i = 0u; i < count; i++) {
+        let z = weather.zones[i];
+        if (z.wind_kind.w < 0.5) {
+            continue;
+        }
+        let lo = z.min_ceil.xyz;
+        let hi = z.max_inten.xyz;
+        let ceil_z = min(z.min_ceil.w, hi.z);
+        if (p_m.x >= lo.x && p_m.x <= hi.x
+            && p_m.y >= lo.y && p_m.y <= hi.y
+            && p_m.z >= lo.z && p_m.z <= ceil_z) {
+            if (ceil_z < best_ceil) {
+                best_ceil = ceil_z;
+                out = vec4<f32>(z.wind_kind.z, z.max_inten.w, ceil_z, 1.0);
+            }
+        }
+    }
+    return out;
+}
+
+// Returns `vec2(ceiling_z_m, found_0_or_1)` for `fall_map.wgsl` when `u_xy_m` sits inside any
+// active `Drip` or `Snow` subterranean `WeatherZone` footprint (picking lowest `ceiling_z_m`).
+fn weather_zone_trace_ceiling(u_xy_m: vec2<f32>) -> vec2<f32> {
+    if (!weather_zones_active()) {
+        return vec2<f32>(0.0, 0.0);
+    }
+    let count = min(weather.zone_info.x, MAX_WEATHER_ZONES);
+    var best_ceil = 1.0e30;
+    var found = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let z = weather.zones[i];
+        if (z.wind_kind.w < 0.5) {
+            continue;
+        }
+        let kind = z.wind_kind.z;
+        // Only Drip (0) and Snow (1) trace FallMap from ceiling_z_m.
+        if (kind > 1.5) {
+            continue;
+        }
+        if (u_xy_m.x >= z.min_ceil.x && u_xy_m.x <= z.max_inten.x
+            && u_xy_m.y >= z.min_ceil.y && u_xy_m.y <= z.max_inten.y) {
+            let ceil_z = min(z.min_ceil.w, z.max_inten.z);
+            if (ceil_z < best_ceil) {
+                best_ceil = ceil_z;
+                found = 1.0;
+            }
+        }
+    }
+    return vec2<f32>(best_ceil, found);
 }
 
 fn weather_voxel_size_m() -> f32 {
@@ -175,13 +263,19 @@ fn weather_value_noise_2d(p_m: vec2<f32>) -> f32 {
 
 // Slope- and noise-gated snow cover weight in `[0, 1]` using the `27`-count voxel gradient
 // normal `n_slope`: blankets `15`-deg voxel stairs smoothly while leaving `>= 63`-deg cliffs
-// (`70`-deg test cliffs have `n_g.z ~ 0.316`) bare.
+// (`70`-deg test cliffs have `n_g.z ~ 0.316`) bare. Includes subterranean `Snow` `WeatherZone`s.
 fn weather_snow_weight(p_vox: vec3<f32>, n_slope: vec3<f32>, snow_open: f32) -> f32 {
-    let sc = clamp(weather.moisture.w, 0.0, 1.0);
+    let p_m = p_vox * weather_voxel_size_m();
+    var sc = clamp(weather.moisture.w, 0.0, 1.0);
+    if (weather_zones_active()) {
+        let z = weather_zone_at(p_m);
+        if (z.w > 0.5 && abs(z.x - 1.0) < 0.25) {
+            sc = max(sc, clamp(z.y, 0.0, 1.0));
+        }
+    }
     if (sc <= 0.0 || snow_open <= 0.0) {
         return 0.0;
     }
-    let p_m = p_vox * weather_voxel_size_m();
     let n_off = (weather_value_noise_2d(p_m.xy) - 0.5) * 0.14;
     let slope_w = smoothstep(WEATHER_SNOW_CLIFF_COS, 0.72, n_slope.z + n_off);
     return clamp(sc * slope_w * snow_open, 0.0, 1.0);
@@ -205,9 +299,11 @@ fn weather_dielectric_fresnel(cos_i_in: f32, eta_i: f32, eta_t: f32) -> f32 {
 
 // Closed-basin standing-puddle coverage weight in `[0, 1]`: requires near-horizontal rock/soil
 // (`n.z > 0.9`), exposed `sky_open`, `close_z - z_top` above basin threshold (`>= 0.03 m`),
-// and active wetness (`wetness > 0.55` or lingering `puddles` reservoir), suppressed under snow.
+// and active wetness (`wetness > 0.55`, lingering `puddles`, or `Drip` `WeatherZone`),
+// suppressed under snow.
 fn weather_puddle_mask(
     m: u32,
+    p_vox: vec3<f32>,
     n: vec3<f32>,
     is_entity: bool,
     under_liquid: bool,
@@ -221,7 +317,13 @@ fn weather_puddle_mask(
     if (weather_surface_excluded(m, is_entity, under_liquid) || weather_is_foliage(m)) {
         return 0.0;
     }
-    let w_puddle = max(weather.moisture.z, smoothstep(0.55, 0.90, weather.moisture.x));
+    var w_puddle = max(weather.moisture.z, smoothstep(0.55, 0.90, weather.moisture.x));
+    if (weather_zones_active()) {
+        let z = weather_zone_at(p_vox * weather_voxel_size_m());
+        if (z.w > 0.5 && z.x < 0.5) {
+            w_puddle = max(w_puddle, smoothstep(0.20, 0.70, z.y));
+        }
+    }
     if (w_puddle <= 0.0) {
         return 0.0;
     }
@@ -283,7 +385,14 @@ fn weather_shade_albedo(
         return base_albedo;
     }
     let porosity = material_roughness(m);
-    let w = select(weather.moisture.x, weather.moisture.y, weather_is_foliage(m)) * sky_open;
+    var w_base = select(weather.moisture.x, weather.moisture.y, weather_is_foliage(m));
+    if (weather_zones_active()) {
+        let z = weather_zone_at(p_vox * weather_voxel_size_m());
+        if (z.w > 0.5 && z.x < 0.5) {
+            w_base = max(w_base, clamp(z.y, 0.0, 1.0));
+        }
+    }
+    let w = w_base * sky_open;
     var out = base_albedo * (1.0 - 0.45 * clamp(w, 0.0, 1.0) * porosity);
     if (puddle_mask > 0.0) {
         out = mix(out, base_albedo * 0.30, puddle_mask);
