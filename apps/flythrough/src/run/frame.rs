@@ -616,6 +616,27 @@ impl Run {
                 audio.discarded_run = 0;
             }
         }
+        // Feed live procedural storm audio and delayed thunder (`ADR-0134`, Plan 0182 Phase 3).
+        let cam_vox = self.fly.camera.position.to_array();
+        let (_, right, _) = self.fly.camera.basis();
+        let right_len = right.x.hypot(right.y).max(1e-4);
+        let right_xy = [right.x / right_len, right.y / right_len];
+        let shelter = crate::audio::weather_shelter(&self.world, cam_vox);
+        let wa = crate::audio::weather_audio_target(&self.modes, self.args.mode, shelter, right_xy);
+        let _ = audio.output.send(Command::SetWeatherAudio(wa));
+        let vs = audio.voxel_size;
+        let cam_m = [cam_vox[0] * vs, cam_vox[1] * vs, cam_vox[2] * vs];
+        for strike in self.modes.weather_modes.drain_pending_thunder() {
+            let th = crate::audio::thunder_from_world(
+                cam_m,
+                right_xy,
+                strike.pos_m,
+                strike.strength,
+                strike.seed,
+            );
+            let _ = audio.output.send(Command::TriggerThunder(th));
+        }
+
         if completed
             && (audio.room_line || audio.debug)
             && let Some(r) = audio.acoustics.room()

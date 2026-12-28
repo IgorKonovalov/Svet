@@ -195,11 +195,12 @@ fn mixer_block(c: &mut Criterion) {
     println!(
         "audio RAM: pack {pack_bytes} B; delay line {delay_line} B per voice, {} B for the \
          {MAX_VOICES}-voice pool; buses {buses} B; tap slots {slots} B per voice, {} B for the \
-         pool; tail lines {} B (two networks); pre-delay line {} B",
+         pool; tail lines {} B (two networks); pre-delay line {} B; weather synth {} B",
         delay_line * MAX_VOICES,
         slots * MAX_VOICES,
         mixer.reverb_bytes(),
-        mixer.predelay_bytes()
+        mixer.predelay_bytes(),
+        mixer.weather_bytes()
     );
     let mut out = vec![0.0f32; 2 * BLOCK];
     let mut rooms = Rooms(1);
@@ -326,10 +327,101 @@ fn mixer_block_silent(c: &mut Criterion) {
     );
 }
 
+/// Paired `WeatherSynth` cost (ADR-0134): idle 256-frame block vs full storm + drips + 2
+/// overlapping thunder strikes, alone and stacked on 32 turning HRTF voices.
+fn mixer_block_weather(c: &mut Criterion) {
+    let mut out = vec![0.0f32; 2 * BLOCK];
+    let mut idle = Mixer::panning(MPV);
+    c.bench_function("weather: one 256-frame block, idle", |b| {
+        b.iter(|| {
+            idle.render(&mut out, BLOCK);
+            black_box(&out);
+        })
+    });
+
+    let storm_audio = WeatherAudio {
+        rain: 1.0,
+        wind: 0.9,
+        snow: 0.0,
+        storm: 1.0,
+        gust: 0.85,
+        wind_pan: 0.4,
+        shelter: 0.25,
+    };
+    let mut storm = Mixer::panning(MPV);
+    storm.apply(Command::SetWeatherAudio(storm_audio));
+    for _ in 0..60 {
+        storm.render(&mut out, BLOCK);
+    }
+    let mut step = 0u32;
+    c.bench_function(
+        "weather: one 256-frame block, full storm + drips + 2 overlapping thunders",
+        |b| {
+            b.iter(|| {
+                if step.is_multiple_of(120) {
+                    storm.apply(Command::TriggerThunder(ThunderStrike {
+                        distance_m: 120.0,
+                        pan: -0.5,
+                        strength: 1.0,
+                        seed: step.wrapping_add(1),
+                    }));
+                    storm.apply(Command::TriggerThunder(ThunderStrike {
+                        distance_m: 380.0,
+                        pan: 0.6,
+                        strength: 0.9,
+                        seed: step.wrapping_add(2),
+                    }));
+                }
+                step = step.wrapping_add(1);
+                storm.render(&mut out, BLOCK);
+                black_box(&out);
+            })
+        },
+    );
+
+    let mut turning = loaded_mixer(false);
+    turning.apply(Command::SetWeatherAudio(storm_audio));
+    for _ in 0..60 {
+        turning.render(&mut out, BLOCK);
+    }
+    let mut rooms = Rooms(1);
+    let mut k = 0usize;
+    let steps = (360.0 / YAW_STEP_DEG) as usize;
+    let mut tstep = 0u32;
+    c.bench_function(
+        "mixer: one 256-frame block, 32 HRTF voices turning + full storm + 2 thunders",
+        |b| {
+            b.iter(|| {
+                rooms.step(&mut turning);
+                k = (k + 1) % steps;
+                turning.apply(Command::SetListener(facing(k as f32 * YAW_STEP_DEG)));
+                if tstep.is_multiple_of(120) {
+                    turning.apply(Command::TriggerThunder(ThunderStrike {
+                        distance_m: 120.0,
+                        pan: -0.5,
+                        strength: 1.0,
+                        seed: tstep.wrapping_add(1),
+                    }));
+                    turning.apply(Command::TriggerThunder(ThunderStrike {
+                        distance_m: 380.0,
+                        pan: 0.6,
+                        strength: 0.9,
+                        seed: tstep.wrapping_add(2),
+                    }));
+                }
+                tstep = tstep.wrapping_add(1);
+                turning.render(&mut out, BLOCK);
+                black_box(&out);
+            })
+        },
+    );
+}
+
 criterion_group!(
     benches,
     mixer_block,
     mixer_block_turning,
-    mixer_block_silent
+    mixer_block_silent,
+    mixer_block_weather
 );
 criterion_main!(benches);

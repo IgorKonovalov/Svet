@@ -35,6 +35,7 @@ mod reverb;
 mod room_curve;
 mod stream;
 mod voice;
+mod weather;
 
 pub use acoustics::{
     Acoustics, BlockClock, Occlusion, Reflection, RoomEstimate, occlusion, occlusion_with,
@@ -55,6 +56,7 @@ pub use reverb::{ReverbSettings, TailLines};
 pub use room_curve::RoomCurve;
 pub use stream::{StreamMonitor, StreamReader, StreamWriter, VoiceStream};
 pub use voice::{AcousticTargets, PlaySettings, Sound, Tap, VoiceId};
+pub use weather::{ThunderStrike, WeatherAudio};
 
 /// The mixer's, the tail's and the probes' tuning: capacities, ray counts, ranges, cadences and
 /// slews. Each is the value the crate runs with; none is a setting.

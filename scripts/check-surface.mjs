@@ -135,14 +135,14 @@ const PINS = {
     "VoxMap", "VoxModel", "VoxScene", "VoxText", "VoxTextError", "encode", "palette_row",
     "resolve_existing", "rig", "srgb_to_linear", "vox", "voxtext",
   ],
-  // 34
+  // 36
   "svet-audio": [
     "AcousticTargets", "Acoustics", "AudioError", "BLOCK", "BlockClock", "Command", "Hrtf",
     "Listener", "Microphone", "MixSettings", "Mixer", "Occlusion", "Output", "OutputStats",
     "PlaySettings", "RATE", "Recycler", "Reflection", "ReverbSettings", "RoomCurve",
     "RoomEstimate", "RoomTargets", "Sound", "StreamMonitor", "StreamReader", "StreamWriter",
-    "TailLines", "Tap", "VoiceId", "VoiceStream", "occlusion", "occlusion_with", "reflections",
-    "tuning",
+    "TailLines", "Tap", "ThunderStrike", "VoiceId", "VoiceStream", "WeatherAudio", "occlusion",
+    "occlusion_with", "reflections", "tuning",
   ],
   // 19
   "svet-net": [

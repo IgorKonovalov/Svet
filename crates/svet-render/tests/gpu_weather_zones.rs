@@ -293,6 +293,26 @@ fn check_five_stage_bolt_and_cloud_pocket(rig: &mut WorldRig) {
 
     // 3. Enable clouds (`Low`, 16 x 16 quarter-res) to verify t = 0.6 s 3D cloud-pocket afterglow
     //    and pure intra-cloud ("sheet") lightning with +0 B extra 3D light texture.
+    check_cloud_pocket_and_sheet(
+        rig,
+        &light,
+        contact_tick,
+        bolt_from,
+        bolt_to,
+        pocket_m,
+        floor_base,
+    );
+}
+
+fn check_cloud_pocket_and_sheet(
+    rig: &mut WorldRig,
+    light: &LightSettings,
+    contact_tick: u64,
+    bolt_from: [f32; 3],
+    bolt_to: [f32; 3],
+    pocket_m: [f32; 3],
+    floor_base: f32,
+) {
     rig.frame.set_clouds_quality(CloudQuality::Low);
     set_clouds_every_pixel(&mut rig.frame, true);
     rig.frame.set_clouds(Some(Clouds {
@@ -304,7 +324,7 @@ fn check_five_stage_bolt_and_cloud_pocket(rig: &mut WorldRig) {
     }));
     rig.frame.set_weather(&Weather::default());
     rig.frame.restart_as_new();
-    rig.step(&light);
+    rig.step(light);
     let cloud_base_img = rig.frame.read_rgba8();
     let base_sky_b = max_sky_blue(&cloud_base_img, W, 16);
     let bytes_with_clouds = rig.frame.frame_bytes();
@@ -314,7 +334,7 @@ fn check_five_stage_bolt_and_cloud_pocket(rig: &mut WorldRig) {
     w_glow.trigger_bolt(contact_tick, bolt_from, bolt_to, pocket_m, 1.0);
     rig.frame.set_weather(&w_glow);
     rig.frame.restart_as_new();
-    rig.step(&light);
+    rig.step(light);
     let glow_img = rig.frame.read_rgba8();
     let floor_glow = pixel_luma(&glow_img, W, 26, 30);
     assert!(
@@ -332,7 +352,7 @@ fn check_five_stage_bolt_and_cloud_pocket(rig: &mut WorldRig) {
     w_sheet.trigger_sheet_lightning(contact_tick, pocket_m, 1.0);
     rig.frame.set_weather(&w_sheet);
     rig.frame.restart_as_new();
-    rig.step(&light);
+    rig.step(light);
     let sheet_img = rig.frame.read_rgba8();
     let floor_sheet = pixel_luma(&sheet_img, W, 26, 30);
     assert!(
@@ -492,6 +512,10 @@ fn check_sealed_60m_cavern_zones(rig: &mut WorldRig) {
     );
 
     // 3. Shaded view: Spores bioluminescence + Arcs vault 3D lightning inside the cavern.
+    check_cavern_spores_and_arcs(rig, &light, drip_zone);
+}
+
+fn check_cavern_spores_and_arcs(rig: &mut WorldRig, light: &LightSettings, drip_zone: WeatherZone) {
     rig.frame.set_look(LookSettings {
         view: ViewMode::Shaded,
         ..LookSettings::default()
@@ -503,14 +527,14 @@ fn check_sealed_60m_cavern_zones(rig: &mut WorldRig) {
         vfov: 70f32.to_radians(),
     };
     rig.frame.set_weather_zones(&[]);
-    rig.step(&light);
+    rig.step(light);
     let shaded_base = rig.frame.read_rgba8();
 
     rig.frame.set_weather_zones(&[WeatherZone {
         kind: WeatherZoneKind::Spores,
         ..drip_zone
     }]);
-    rig.step(&light);
+    rig.step(light);
     let spore_img = rig.frame.read_rgba8();
     let spore_px = (0..(W * W))
         .filter(|&i| f32::from(spore_img[4 * i + 1]) - f32::from(shaded_base[4 * i + 1]) > 18.0)
@@ -527,7 +551,7 @@ fn check_sealed_60m_cavern_zones(rig: &mut WorldRig) {
         kind: WeatherZoneKind::Arcs,
         ..drip_zone
     }]);
-    rig.step(&light);
+    rig.step(light);
     let arc_img = rig.frame.read_rgba8();
     let arc_px = (0..(W * W))
         .filter(|&i| f32::from(arc_img[4 * i + 2]) - f32::from(shaded_base[4 * i + 2]) > 40.0)

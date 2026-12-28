@@ -5,8 +5,8 @@ use crate::hud::menu::Group;
 use crate::hud::{HudRow, Modes};
 use crate::toggles::{Needs, Number, Press, Toggle};
 use svet_render::{
-    StormFront, SurfaceMoisture, Weather, WeatherCycle, WeatherQuality, WeatherState, WeatherZone,
-    WeatherZoneKind,
+    StormFront, SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality, WeatherState,
+    WeatherZone, WeatherZoneKind,
 };
 
 /// Named starting weather preset accepted by `--weather` and the `weather preset` menu entry.
@@ -87,6 +87,17 @@ impl WeatherPreset {
     }
 }
 
+/// Pending lightning strike queued for `svet-audio`'s delayed thunder synthesizer (`ADR-0134`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PendingThunder {
+    /// World-metre contact point of the strike.
+    pub pos_m: [f32; 3],
+    /// Strike intensity (`~0.6..1.4`).
+    pub strength: f32,
+    /// Deterministic seed shaping crack and pressure-rumble envelopes.
+    pub seed: u32,
+}
+
 /// Per-session live cosmetic weather state held on [`Modes`] and stepped by the frame loop,
 /// `Tab` menu and Inspector `tree`.
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +112,12 @@ pub struct WeatherModes {
     pub wind_dir_deg: f32,
     /// Sub-tick accumulator in seconds for stepping `sim` at `sim.tick_hz()`.
     tick_accum_s: f32,
+    /// Strikes emitted since the last audio drain (consumed by `--audio`).
+    pending_thunder: Vec<PendingThunder>,
+    /// Last `StormFront` strike index forwarded to thunder audio (deduplicates per bolt).
+    last_front_strike: Option<u8>,
+    /// Last subterranean `Arcs` window forwarded to close-range cavern thunder.
+    last_arc_window: Option<u64>,
 }
 
 impl Default for WeatherModes {
@@ -111,6 +128,9 @@ impl Default for WeatherModes {
             wind_speed: 0.0,
             wind_dir_deg: 20.0,
             tick_accum_s: 0.0,
+            pending_thunder: Vec::new(),
+            last_front_strike: None,
+            last_arc_window: None,
         }
     }
 }
@@ -124,6 +144,9 @@ impl WeatherModes {
             wind_speed: 0.0,
             wind_dir_deg: 20.0,
             tick_accum_s: 0.0,
+            pending_thunder: Vec::new(),
+            last_front_strike: None,
+            last_arc_window: None,
         };
         m.apply_preset(preset, true);
         m
@@ -255,7 +278,64 @@ impl WeatherModes {
         let ticks = (self.tick_accum_s * hz).floor() as u64;
         if ticks > 0 {
             self.tick_accum_s -= (ticks as f32) / hz;
-            let _ = self.sim.step(ticks.min(600));
+            let events = self.sim.step(ticks.min(600));
+            let obs = self.sim.front_observer_xy_m();
+            for ev in events {
+                let WeatherEvent::LightningFlash {
+                    tick,
+                    intensity,
+                    azimuth_rad,
+                } = ev;
+                let h = (tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.sim.seed()) as u32;
+                let dist_m = 220.0 + 620.0 * ((h & 0xFFFF) as f32 / 65536.0);
+                self.pending_thunder.push(PendingThunder {
+                    pos_m: [
+                        obs[0] + dist_m * azimuth_rad.cos(),
+                        obs[1] + dist_m * azimuth_rad.sin(),
+                        0.0,
+                    ],
+                    strength: intensity,
+                    seed: h,
+                });
+            }
+            if let Some(s) = self.sim.storm_sample() {
+                if let Some(idx) = s.strike_index
+                    && s.strike_age_s >= 0.0
+                    && s.strike_strength > 0.0
+                    && self.last_front_strike != Some(idx)
+                {
+                    self.last_front_strike = Some(idx);
+                    self.pending_thunder.push(PendingThunder {
+                        pos_m: s.strike_pos_m,
+                        strength: s.strike_strength,
+                        seed: s.strike_seed,
+                    });
+                }
+            } else {
+                self.last_front_strike = None;
+            }
+            if self.preset == WeatherPreset::Arcs {
+                let period = (u64::from(self.sim.tick_hz()) * 7 / 2).max(1);
+                let win = self.sim.tick() / period;
+                if self.last_arc_window != Some(win) {
+                    self.last_arc_window = Some(win);
+                    let h = (win.wrapping_mul(0xBF58_476D_1CE4_E5B9) ^ self.sim.seed()) as u32;
+                    let ang = ((h & 0xFFFF) as f32 / 65536.0) * std::f32::consts::TAU;
+                    let r = 18.0 + 24.0 * (((h >> 16) & 0xFFFF) as f32 / 65536.0);
+                    self.pending_thunder.push(PendingThunder {
+                        pos_m: [obs[0] + r * ang.cos(), obs[1] + r * ang.sin(), 0.0],
+                        strength: 0.65,
+                        seed: h,
+                    });
+                }
+            } else {
+                self.last_arc_window = None;
+            }
+            // Cap queue when `--audio` is not active so it never grows unbounded.
+            if self.pending_thunder.len() > 8 {
+                let drop_n = self.pending_thunder.len() - 8;
+                self.pending_thunder.drain(0..drop_n);
+            }
             if self.preset == WeatherPreset::Front
                 && let Some(mut front) = self.sim.storm_front()
                 && self.sim.tick() >= front.duration_ticks
@@ -263,12 +343,18 @@ impl WeatherModes {
                 front.seed = front.seed.wrapping_add(1);
                 front.origin_xy_m = self.sim.front_observer_xy_m();
                 self.sim.set_tick(0);
+                self.last_front_strike = None;
                 self.sim.set_storm_front(Some(front));
             }
             if self.sim.cycle().enabled || self.sim.storm_front().is_some() {
                 self.sync_wind_polar_from_sim();
             }
         }
+    }
+
+    /// Drains queued lightning strike contacts for `svet-audio`'s delayed thunder synthesizer.
+    pub fn drain_pending_thunder(&mut self) -> Vec<PendingThunder> {
+        std::mem::take(&mut self.pending_thunder)
     }
 
     /// Builds subterranean [`WeatherZone`] volumes for cave/showcase presets (`drip`, `snow`,
