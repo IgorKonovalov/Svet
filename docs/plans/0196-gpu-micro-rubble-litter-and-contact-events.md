@@ -57,9 +57,9 @@ flowchart LR
 
 ### Phase 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 bounce/friction/scale tuning, accept `ADR-0138`, bless lavapipe `gpu_rubble_scene` goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), and record 2-pair RTX 3080 (`Floor` and `Rich` 1080p) `"rubble step"` + `"rubble draw"` ABBA timings (active burst vs `64K` sleeping pile) and lazy VRAM in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory}.md`.
-- **Files touched:** `docs/adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md`, `docs/adrs/README.md`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/plans/logs/0196.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` (unedited scene goldens stay byte-identical); workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and 2-pair RTX 3080 ABBA (`Floor` and `Rich` 1080p `castle`) holds `"rubble step" + "rubble draw"` `<= 0.45 ms` during active `4,096`-chip bursts and `<= 0.15 ms` with `65,536` sleeping courtyard chips (total `march GPU <= 16.6 ms`), with lazy VRAM `+0 B` idle / `<= 8.0 MiB` active at 1080p.
+- **What:** Apply Phase 4 polish (fix dark-pit `rubble_draw.wgsl` lighting/sky-occlusion, dial down tool-carve chip counts, and coalesce resting rubble mass into settled surface voxels so `bake::Store` recalculates light), accept `ADR-0138`, bless lavapipe `gpu_rubble_scene` goldens, and record 2-pair RTX 3080 (`Floor`, `Rich` 1080p) ABBA timings and lazy VRAM in `docs/nfr.md`.
+- **Files touched:** `crates/svet-render/src/{rubble.rs,shaders/rubble_draw.wgsl,shaders/rubble_step.wgsl}`, `crates/svet-render/tests/gpu_rubble.rs`, `apps/flythrough/src/{rubble.rs,entities/bodies.rs,run/edit.rs,run/frame_prepare.rs}`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `apps/flythrough/tests/golden/`, `docs/adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/plans/logs/0196.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` (unedited scene goldens stay byte-identical); workspace gate and `ci-cheap.mjs` (`23/23`) exit `0`; and 2-pair RTX 3080 ABBA (`Floor` and `Rich` 1080p `castle`) holds `"rubble step" + "rubble draw"` `<= 0.45 ms` during active `4,096`-chip bursts and `<= 0.15 ms` with `65,536` sleeping courtyard chips (total `march GPU <= 16.6 ms`), with lazy VRAM `+0 B` idle / `<= 8.0 MiB` active at 1080p.
 
 ## Data shapes
 
@@ -107,6 +107,7 @@ pub struct GpuRubbleSpawn {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1, 2, 3 | Pre-lane drift sync at `v0.102.0`: replaced `scripts/surface/svet-render.txt` with `scripts/check-surface.mjs`, fixed `hud/stats.rs` path, marked `ADR-0137` and `Plans 0180`/`0187`/`0036` landed, and ordered `"rubble draw"` after `"fsr2 tone"` and before `Plan 0036`'s `"precip"` and `"exposure"` (`FRAME_PASSES` `36 -> 38 <= 64`). |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Run 7) polish scope in Phase 5: fix `rubble_draw.wgsl` dark-pit solid-floor `bake::Store` / horizon sky occlusion, dial down tool-carve chip spawn density, and settle resting rubble piles into world surface voxels so light recalculates. |
 
 ## Implementation log
 
@@ -115,7 +116,7 @@ pub struct GpuRubbleSpawn {
 | 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep | dev | done |
 | 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity | dev | done |
 | 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | done |
-| 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | not started |
+| 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | done (morning window 2026-12-28; Run 7 polish routed to Phase 5) |
 | 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | not started |
 
 ### Notes
