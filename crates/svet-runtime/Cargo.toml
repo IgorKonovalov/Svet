@@ -4,8 +4,18 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+documentation = "https://docs.rs/svet-runtime"
 description = "The engine's run-time policy as parts a game calls from its own loop: the streaming radius, the light queue's step, the start-up stages, the entity pool's recovery, a fixed-step tick"
+keywords = ["voxel", "runtime", "streaming", "game-engine", "wgpu"]
+categories = ["game-engines", "rendering::engine"]
+exclude = ["tests/**", "guests/**", "assets/*.py", "live/**"]
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -25,4 +35,4 @@ svet-entity.workspace = true
 
 [dev-dependencies]
 # `tests/gpu_runtime_example.rs` reads whether the software adapter is required.
-svet-render = { workspace = true, features = ["test-support"] }
+svet-render = { path = "../svet-render", features = ["test-support"] }

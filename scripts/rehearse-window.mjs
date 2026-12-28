@@ -63,7 +63,7 @@ export const PERF_LOCK_HELPER = "/home/igor/Work/voxel-engine/.agents/plugins/vo
 export function exclusiveLock(lock, helper = fs.existsSync(PERF_LOCK_HELPER) ? PERF_LOCK_HELPER : null) {
   return helper ? ["env", `LOCK=${lock}`, helper, "exclusive"] : ["flock", "-x", lock];
 }
-export const RUNNER_PATTERN = "^bash .*live/session[0-9]+[a-z]?\\.sh";
+export const RUNNER_PATTERN = "^bash [^;&|]*live/session[0-9]+[a-z]?\\.sh$";
 
 // Flags whose sections are not render modes: the run, the session, the world, the model viewer,
 // audio, loading and diagnostics. Their flags are never asked of the mode text.

@@ -1,0 +1,60 @@
+[package]
+name = "svet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+rust-version.workspace = true
+documentation = "https://docs.rs/svet"
+description = "Native Rust voxel engine: deterministic brick-map worlds, WGSL compute ray marching, physics and spatial audio"
+keywords = ["voxel", "game-engine", "wgpu", "ray-marching", "physics"]
+categories = ["game-engines", "rendering::engine", "simulation"]
+exclude = ["tests/**", "guests/**", "assets/*.py", "live/**"]
+
+[package.metadata.docs.rs]
+all-features = true
+targets = ["x86_64-unknown-linux-gnu"]
+
+[lints]
+workspace = true
+
+[features]
+default = [
+    "world",
+    "sim",
+    "entity",
+    "physics",
+    "assets",
+    "audio",
+    "net",
+    "render",
+    "app",
+    "runtime",
+]
+world = ["dep:svet-world"]
+sim = ["dep:svet-sim"]
+entity = ["dep:svet-entity"]
+physics = ["dep:svet-physics"]
+assets = ["dep:svet-assets"]
+audio = ["dep:svet-audio"]
+net = ["dep:svet-net"]
+render = ["dep:svet-render"]
+app = ["dep:svet-app"]
+runtime = ["dep:svet-runtime"]
+script-wasm = ["dep:svet-script-wasm", "svet-script-wasm/host"]
+profiler = ["runtime", "svet-runtime/profiler"]
+
+[dependencies]
+svet-world = { workspace = true, optional = true }
+svet-sim = { workspace = true, optional = true }
+svet-entity = { workspace = true, optional = true }
+svet-physics = { workspace = true, optional = true }
+svet-assets = { workspace = true, optional = true }
+svet-audio = { workspace = true, optional = true }
+svet-net = { workspace = true, optional = true }
+svet-render = { workspace = true, optional = true }
+svet-app = { workspace = true, optional = true }
+svet-runtime = { workspace = true, optional = true }
+svet-script-wasm = { workspace = true, optional = true }
