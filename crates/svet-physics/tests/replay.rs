@@ -1180,6 +1180,6 @@ fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
     h.write(&bytes);
     let pin = h.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139,
-    // updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
-    assert_eq!(pin, 0x0525_2ba5_1520_5c08);
+    // updated for Plan 0205 Phase 3 mid-topple buckling and Brazilian/overburden comminution).
+    assert_eq!(pin, 0x5b4b_fba2_a973_7ae4);
 }

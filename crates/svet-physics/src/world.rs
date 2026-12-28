@@ -14,6 +14,7 @@ use svet_world::{
 };
 
 use crate::broadphase::{SleepX, aabb_overlaps, find_pairs_active};
+use crate::buckle::evaluate_buckling_and_overburden;
 use crate::carve::RubbleBurst;
 use crate::crush::{WorldCrushOutcome, evaluate_world_crushes};
 use crate::dynamics::prefab_voxel_counts;
@@ -407,6 +408,8 @@ impl BodyWorld {
         b.tensile_strength = shape.tensile_strength;
         b.hardness = shape.hardness;
         b.cross_section_voxels = shape.cross_section_voxels;
+        b.solid_voxels = shape.solid_voxels;
+        b.local_spans = shape.local_spans;
         b.sleeping = false;
         b.sleep_ticks = 0;
         self.aabbs[idx] = b.world_aabb();
@@ -774,8 +777,9 @@ impl BodyWorld {
         self.awake_indices.len()
     }
 
-    /// Emits `ContactEvent`s and runs capped impact fracture on solved manifolds; returns
-    /// `Some(SolverStats)` to finish the tick early when at least one body fractured.
+    /// Emits `ContactEvent`s and runs capped impact fracture plus mid-topple flexural shaft
+    /// buckling and bridging/overburden comminution (ADR-0137, ADR-0144); returns
+    /// `Some(SolverStats)` to finish the tick early when at least one body split.
     fn run_post_solve_fracture(
         &mut self,
         world: &World,
@@ -783,8 +787,9 @@ impl BodyWorld {
     ) -> Option<SolverStats> {
         let solved = std::mem::take(&mut self.scratch.next_manifolds);
         let fractured = evaluate_contacts_and_fracture(self, world, &solved);
+        let buckled = evaluate_buckling_and_overburden(self, world, &solved);
         self.scratch.next_manifolds = solved;
-        if fractured == 0 {
+        if fractured == 0 && buckled == 0 {
             return None;
         }
         let bodies = &self.bodies;

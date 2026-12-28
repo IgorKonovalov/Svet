@@ -23,9 +23,9 @@ use crate::world::BodyWorld;
 /// pieces with `1..=4` voxels route to [`RubbleBurst`] (ADR-0137).
 pub(crate) const MIN_BODY_VOXELS: usize = 5;
 
-/// Dense-grid BFS threshold: bodies with bounding volume `<= 65_536` (`<= 40^3`) use a flat
-/// L1-friendly array instead of a `BTreeMap`.
-const DENSE_BFS_LIMIT: usize = 65_536;
+/// Dense-grid BFS threshold: bodies with bounding volume `<= 262_144` (`<= 64^3` or `24x24x300`)
+/// use a flat cache-friendly array instead of a `BTreeMap`.
+const DENSE_BFS_LIMIT: usize = 262_144;
 
 const RAGGED_SALT: u64 = 0x5241_4747_4544_0001;
 const HASH_X: u64 = 0x9e37_79b9_7f4a_7c15;

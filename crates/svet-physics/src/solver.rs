@@ -74,6 +74,10 @@ pub struct RigidBody {
     pub(crate) hardness: u16,
     /// Cached cross-section area in voxels (`cbrt(solid_voxels^2)`).
     pub(crate) cross_section_voxels: u32,
+    /// Cached solid voxel count of this body's prefab.
+    pub(crate) solid_voxels: u32,
+    /// Cached tight local solid spans `[sx, sy, sz]` in voxels.
+    pub(crate) local_spans: [u32; 3],
 }
 
 impl RigidBody {
@@ -110,6 +114,8 @@ impl RigidBody {
             tensile_strength: shape.tensile_strength,
             hardness: shape.hardness,
             cross_section_voxels: shape.cross_section_voxels,
+            solid_voxels: shape.solid_voxels,
+            local_spans: shape.local_spans,
         }
     }
 

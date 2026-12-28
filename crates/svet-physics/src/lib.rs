@@ -10,6 +10,7 @@
 #![deny(clippy::iter_over_hash_type)]
 
 mod broadphase;
+mod buckle;
 mod carve;
 mod crush;
 mod dynamics;

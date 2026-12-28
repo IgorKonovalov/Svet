@@ -100,6 +100,8 @@ pub struct BodyShape {
     pub(crate) hardness: u16,
     /// Approximate cross-section area in voxels (`cbrt(solid_voxels^2)`), for impact stress.
     pub(crate) cross_section_voxels: u32,
+    /// Tight local axis-aligned solid voxel spans `[sx, sy, sz]` for `O(1)` slenderness checks.
+    pub(crate) local_spans: [u32; 3],
 }
 
 /// Single-pass accumulator for [`BodyShape`] mass properties, exact integer parallel-axis
@@ -414,7 +416,13 @@ impl<'a> ShapeAccum<'a> {
 
         let mut boxes = Vec::with_capacity(voxel_boxes.len());
         let mut max_r2: u128 = 0;
+        let mut span_lo = [u32::MAX; 3];
+        let mut span_hi = [0u32; 3];
         for [lo, hi] in voxel_boxes {
+            for k in 0..3 {
+                span_lo[k] = span_lo[k].min(lo[k]);
+                span_hi[k] = span_hi[k].max(hi[k]);
+            }
             let min_f = [0, 1, 2].map(|k| i64::from(lo[k]) * FIXED_ONE - com_local[k]);
             let max_f = [0, 1, 2].map(|k| i64::from(hi[k]) * FIXED_ONE - com_local[k]);
             let half = [0, 1, 2].map(|k| ((max_f[k] - min_f[k]) / 2) as i32);
@@ -424,6 +432,7 @@ impl<'a> ShapeAccum<'a> {
             boxes.push(LocalBox { center, half });
         }
         let bound_radius = isqrt(max_r2) as i64 + 1;
+        let local_spans = [0, 1, 2].map(|k| span_hi[k].saturating_sub(span_lo[k]).max(1));
 
         Some(BodyShape {
             boxes,
@@ -440,6 +449,7 @@ impl<'a> ShapeAccum<'a> {
             tensile_strength,
             hardness,
             cross_section_voxels,
+            local_spans,
         })
     }
 }

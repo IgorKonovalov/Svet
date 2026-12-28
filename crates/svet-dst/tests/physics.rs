@@ -152,6 +152,6 @@ fn eight_seeded_shear_crush_cascade_runs_replay_with_zero_desync_and_sync_coarse
     }
     let batch_hash = batch.finish();
     // Cross-platform shear/crush/cascade determinism vector pin (docs/nfr.md §6, Plan 0197
-    // Phase 5, updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
-    assert_eq!(batch_hash, 0xa332_ac6f_d34d_e6d7);
+    // Phase 5, updated for Plan 0205 Phase 3 mid-topple buckling and comminution).
+    assert_eq!(batch_hash, 0x41f6_fd77_aa35_bacd);
 }

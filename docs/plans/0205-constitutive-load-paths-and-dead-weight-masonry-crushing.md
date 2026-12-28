@@ -133,11 +133,13 @@ pub struct LoadGraph {
 |---|---|---|
 | 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | done (2026-12-28) |
 | 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | done (2026-12-28) |
-| 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | not started |
+| 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | done (2026-12-28) |
 | 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | not started |
 | 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
 
 ### Notes
+
+- Phases 1–3 complete (`LOG_FORMAT = 7`, `compute_load_graph`, series-compliance restitution + yield clamping + `hardness`-gated indentation, mid-topple flexural chimney buckling + progressive Brazilian/contact-patch comminution). Stopped at `human` Phase 4 for owner Linux window checks; Phase 5 will record final post-Phase-4 replay pins, `ADR-0144` acceptance, and Ryzen 9 5900HS NFR §4/§8 benchmarks.
 
 ### Close triggers
 
