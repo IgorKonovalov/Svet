@@ -302,6 +302,7 @@ pub(crate) fn scene_title(args: &Args) -> String {
         RunMode::Mountains => format!("mountains {}", args.mountain_shot),
         RunMode::NotreDame => format!("notre-dame {}", args.notre_dame_shot),
         RunMode::Specimens => format!("specimens {}", args.specimens_shot),
+        RunMode::Nepal => format!("nepal {}", args.nepal_shot),
         RunMode::Room(edge) => format!("room of {edge} voxels"),
     }
 }

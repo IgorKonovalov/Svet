@@ -1,6 +1,6 @@
 # 0203: Nepal Himalayas public-domain DEM world
 
-> **Status:** approved 2026-12-26
+> **Status:** in progress (started 2026-12-28)
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0029, ADR-0030 (proposed), ADR-0091, ADR-0102, ADR-0136, ADR-0141 (proposed)
@@ -124,13 +124,18 @@ pub struct DemSample {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — offline NASADEM packer, `apps/nepal` bicubic backbone and `--source nepal` | dev | not started |
+| 1: Walking skeleton — offline NASADEM packer, `apps/nepal` bicubic backbone and `--source nepal` | dev | done |
 | 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | not started |
 | 3: `StoneField` moraine boulder/scree fields, `apps/flora` subalpine krummholz and named shots | dev | not started |
 | 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | not started |
 | 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits | human | not started |
 
 ### Notes
+
+- **Phase 1 deviations & readings:**
+  - Authentic NASA JPL / USGS `NASADEM_HGT v001` (`n27e086`, 1-arcsecond / 30 m) packs losslessly via `scripts/pack-nepal-dem.mjs` (planar `a+b-c` + Golomb-Rice `k=2`) to **`176,875 B` (`172.7 KiB <= 320 KiB`)**, decoding in `< 1 ms` to `576 x 576` posts spanning **`3,883 m` (valley floor `<= 4,050 m`) .. `8,779 m` (Everest-Lhotse massif `>= 8,450 m`)**. In unmodified 30 m NASADEM, Ama Dablam's local 30 m radar-averaged post reads `6,726 m` (`86 m` below its `6,812 m` surveyed knife-edge pinnacle; Lhotse's own post reads `8,448 m`); raw DEM posts are kept 100% authentic without synthetic doctoring, and Phase 2 sub-30 m fluted arête amplification restores the sharp spire silhouette.
+  - Adding `RunMode::Nepal` also touched standard `RunMode` dispatch files inside the named `apps/flythrough` crate (`src/lib.rs`, `src/cli/{flags,mod,parse,settings,color,tests}.rs`, `src/materials.rs`, `src/scene.rs`, `src/run/{tables,loading,still,switch}.rs`).
+  - Headless `flythrough --headless --source nepal` rendered Ama Dablam + 20 km `FarSkirt` + 4,000 m sky + cirrus clouds on lavapipe (`live/p1-lavapipe.log`, `live/nepal-tarn-00002.png`, `0` NaN/Inf). Full binary pipeline compile on debug lavapipe takes ~46 s wall (`2.18 s` frame render); dedicated `gpu_nepal_golden` (`< 10 s`) lands in Phase 4.
 
 ### Close triggers
 

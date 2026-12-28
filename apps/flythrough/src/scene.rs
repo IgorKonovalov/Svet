@@ -682,6 +682,23 @@ pub fn color_preset(
             ],
             Err(_) => Vec::new(),
         },
+        RunMode::Nepal => match nepal::Rows::from_table(table) {
+            Ok(r) => vec![
+                r.gneiss,
+                r.granite,
+                r.moraine,
+                r.scree,
+                r.snow,
+                r.firn,
+                r.ice,
+                r.turf,
+                r.juniper_leaf,
+                r.juniper_sun,
+                r.rhodo_leaf,
+                r.cushion,
+            ],
+            Err(_) => Vec::new(),
+        },
         _ => Vec::new(),
     };
     let fine = |m: MaterialId| {
@@ -695,6 +712,20 @@ pub fn color_preset(
                 || crate::outdoor::is_leaf(m)
                 || crate::outdoor::is_ground(m)))
             || (mode == RunMode::NotreDame && table.get(m).is_some_and(|row| row.name == "nd-park"))
+            || (mode == RunMode::Nepal
+                && nepal::Rows::from_table(table).is_ok_and(|r| {
+                    [
+                        r.snow,
+                        r.firn,
+                        r.ice,
+                        r.turf,
+                        r.juniper_leaf,
+                        r.juniper_sun,
+                        r.rhodo_leaf,
+                        r.cushion,
+                    ]
+                    .contains(&m)
+                }))
     };
     ids.into_iter()
         .map(|m| {

@@ -466,6 +466,7 @@ pub fn watch(args: &crate::cli::Args) -> Option<Watch> {
         || args.mode.is_mountains()
         || args.mode.is_notre_dame()
         || args.mode.is_specimens()
+        || args.mode.is_nepal()
     {
         return None;
     }
