@@ -35,13 +35,13 @@ const RICE_K = 2;
 const MAX_BYTES = 327680; // 320 KiB
 const VOID_VAL = -32768;
 
-// Upper Khumbu sector centered at 27.914 deg N, 86.882 deg E:
-//   lat 27.836..27.992 deg N, lon 86.794..86.970 deg E (17.28 x 17.28 km)
-// Covers Pangboche/Imja Khola (~3,890 m), Dingboche (4,320 m), Chhukung (4,730 m),
-// Imja Tsho (5,004 m), Imja Tse (6,133 m), Ama Dablam (6,726 m raw / 6,812 m surveyed),
-// Nuptse (7,815 m), Lhotse (8,448 m) and Mount Everest (8,781 m).
-const CENTER_LAT = 27.914;
-const CENTER_LON = 86.882;
+// Upper Khumbu sector centered at 27.918 deg N, 86.850 deg E:
+//   lat 27.840..27.996 deg N, lon 86.762..86.938 deg E (17.28 x 17.28 km)
+// Covers deep Imja Khola / Pangboche gorge (3,574 m), Dingboche (4,320 m), Chhukung (4,730 m),
+// Imja Tsho (5,004 m), Cholatse (6,440 m), Taboche (6,495 m), Ama Dablam (6,726 m raw / 6,812 m
+// surveyed), Nuptse (7,815 m), Lhotse (8,448 m) and Mount Everest (8,781 m) = 5,207 m real relief.
+const CENTER_LAT = 27.918;
+const CENTER_LON = 86.850;
 const M_PER_DEG_LAT = 110815.0;
 const M_PER_DEG_LON = 111320.0 * Math.cos((CENTER_LAT * Math.PI) / 180.0);
 

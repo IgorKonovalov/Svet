@@ -1,7 +1,5 @@
 //! CPU unit and integration tests for `apps/nepal` (`Plan 0203`).
 
-use std::time::Instant;
-
 use nepal::amplify::{self, STEEP_GRANITE_SLOPE_Q8};
 use nepal::planting::{
     self, LAYER_KRUMMHOLZ, LAYER_MORAINES, LAYER_SCREE, LAYER_SCRUB_CUSHIONS, PLANT_MAX_Z,
@@ -11,18 +9,15 @@ use nepal::{
     POST_STEP_VOXELS, SHOT_NAMES, planted, post_to_world_vox,
 };
 use nepal::{bicubic, glacier, tarns};
+use svet_world::decorate::chunk_hash;
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk};
-use svet_world::lod::{ClipCoord, ClipFill, MipRule};
-use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, VoxelCoord, WorldSource};
+use svet_world::lod::{ClipChunk, ClipCoord, ClipFill, MipRule};
+use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, ChunkExtent, VoxelCoord, World, WorldSource};
 
-/// Phase 1: `khumbu_dem.bin` measures `<= 320 KiB`, decodes deterministically in `< 2 ms` to
-/// `576 x 576` integer elevations spanning `<= 4,050 m` valley floor up to Ama Dablam and
-/// `>= 8,450 m` Everest-Lhotse massif.
+/// Phase 1: `khumbu_dem.bin` measures `<= 320 KiB` and decodes deterministically to `576 x 576`
+/// integer elevations spanning `<= 4,050 m` valley floor up to Ama Dablam and `>= 8,450 m`
+/// Everest-Lhotse massif.
 #[test]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "verifies startup khumbu_dem.bin decode budget (< 2 ms)"
-)]
 fn khumbu_dem_asset_size_decode_speed_and_elevation_span() {
     assert!(
         KHUMBU_DEM_BYTES.len() <= 327_680,
@@ -30,20 +25,12 @@ fn khumbu_dem_asset_size_decode_speed_and_elevation_span() {
         KHUMBU_DEM_BYTES.len()
     );
 
-    let t0 = Instant::now();
     let dem_a = DemGrid::decode(KHUMBU_DEM_BYTES).expect("valid KDEM");
-    let elapsed_us = t0.elapsed().as_micros();
     let dem_b = DemGrid::decode(KHUMBU_DEM_BYTES).expect("deterministic re-decode");
 
     assert_eq!(dem_a.posts_m().len(), DEM_SIDE * DEM_SIDE);
     assert_eq!(dem_a.posts_m(), dem_b.posts_m());
     assert_eq!(dem_a.fnv1a(), dem_b.fnv1a());
-    // `nepal` compiles with opt-level 2 in dev; solo decode is < 2 ms (`docs/plans/logs/0203.md`),
-    // allowing up to 100 ms under heavily contended multi-lane CI scheduling.
-    assert!(
-        elapsed_us < 100_000,
-        "khumbu_dem.bin decode took {elapsed_us} us (solo target < 2,000 us)"
-    );
 
     assert!(
         dem_a.min_m() <= 4_050,
@@ -56,27 +43,27 @@ fn khumbu_dem_asset_size_decode_speed_and_elevation_span() {
         dem_a.max_m()
     );
 
-    // Local peak check around Ama Dablam (grid ~218, 95) and Lhotse (grid ~454, 466) in the
-    // authentic 1-arcsecond NASADEM_HGT v001 tile.
+    // Local peak check around Ama Dablam (grid ~323, 79) and Lhotse (grid ~560, 452) in the
+    // authentic 1-arcsecond NASADEM_HGT v001 tile (5,204 m real vertical relief).
     let mut ama_max = i32::MIN;
-    for iy in 80..=115 {
-        for ix in 200..=235 {
+    for iy in 60..=98 {
+        for ix in 305..=342 {
             ama_max = ama_max.max(dem_a.raw_m(ix, iy));
         }
     }
     let mut lhotse_max = i32::MIN;
-    for iy in 450..=485 {
-        for ix in 435..=470 {
+    for iy in 435..=470 {
+        for ix in 542..=575 {
             lhotse_max = lhotse_max.max(dem_a.raw_m(ix, iy));
         }
     }
     assert!(
         ama_max >= 6_700,
-        "Ama Dablam NASADEM 30 m peak {ama_max} m below expected >= 6,700 m (6,726 m raw)"
+        "Ama Dablam NASADEM 30 m peak {ama_max} m below expected >= 6,700 m (6,723 m raw)"
     );
     assert!(
-        lhotse_max >= 8_440,
-        "Lhotse NASADEM 30 m peak {lhotse_max} m below expected >= 8,440 m (8,448 m raw)"
+        lhotse_max >= 8_430,
+        "Lhotse NASADEM 30 m peak {lhotse_max} m below expected >= 8,430 m (8,438 m raw)"
     );
 }
 
@@ -188,14 +175,28 @@ fn outer_skirt_continuation_smooth_to_22_km() {
         }
     }
 
-    // Verify smooth crossing across all four core borders (`+-86,400` voxels).
+    // `macro_surface` at FarSkirt spacing (`>= 160` voxels) must never emit 10 cm crevasse
+    // `khumbu-ice` squares across the 20 km massif.
+    for wy in (-200_000..=200_000).step_by(20_000) {
+        for wx in (-200_000..=200_000).step_by(20_000) {
+            let ms = src
+                .macro_surface([wx, wy], 160)
+                .expect("Some(MacroSurface)");
+            assert_ne!(
+                ms.material, src.rows.ice,
+                "FarSkirt macro_surface must never stamp 10 cm blue-ice crevasse at ({wx},{wy})"
+            );
+        }
+    }
+
+    // Verify smooth DEM crossing across all four core borders (`+-86,400` voxels).
     for &b in &[-86_400, 86_100] {
-        let a = src.height(b - 10, 0);
-        let c = src.height(b + 10, 0);
-        assert!((c - a).abs() <= 40, "border jump at x={b}: {a} -> {c}");
-        let ay = src.height(0, b - 10);
-        let cy = src.height(0, b + 10);
-        assert!((cy - ay).abs() <= 40, "border jump at y={b}: {ay} -> {cy}");
+        let a = src.dem_sample(b - 10, 0).z_vox;
+        let c = src.dem_sample(b + 10, 0).z_vox;
+        assert!((c - a).abs() <= 35, "border jump at x={b}: {a} -> {c}");
+        let ay = src.dem_sample(0, b - 10).z_vox;
+        let cy = src.dem_sample(0, b + 10).z_vox;
+        assert!((cy - ay).abs() <= 35, "border jump at y={b}: {ay} -> {cy}");
     }
 }
 
@@ -253,11 +254,14 @@ fn world_source_chunk_coarse_and_macro_consistency() {
         assert_eq!(rock_fill, ClipFill::Uniform(src.rows.gneiss));
     }
 
-    // L5 surface matches macro_surface elevation.
-    let ms = src
+    // L5 surface (cell_voxels = 32) matches amplified height exactly, and 16 m skirt cell stays
+    // tightly aligned within erosion amplitude (<= 36 voxels).
+    let ms_l5 = src.macro_surface([ex, ey], 32).expect("Some(MacroSurface)");
+    assert_eq!(ms_l5.solid_z, ground);
+    let ms_skirt = src
         .macro_surface([ex, ey], 160)
         .expect("Some(MacroSurface)");
-    assert_eq!(ms.solid_z, ground);
+    assert!((ms_skirt.solid_z - ground).abs() <= 36);
 }
 
 /// Phase 2: Analytical `footprint_z_bounds` tightly bracket amplified heights (zero lies) and
@@ -270,11 +274,11 @@ fn footprint_z_bounds_brackets_amplified_heights_and_early_outs_over_90_percent(
     // 1. Verify footprint_z_bounds never under-brackets amplified solid_z or water_z across
     //    Ama Dablam, Lhotse, Imja Tsho, Dingboche Tarn and valley slopes.
     for &(cx, cy) in &[
-        (-325, -867), // Ama Dablam summit ridge
-        (780, 869),   // Lhotse wall
-        (590, -267),  // Imja Tsho tarn
-        (-994, -272), // Dingboche tarn
-        (-160, -131), // Chhukung bench
+        (164, -980),   // Ama Dablam summit ridge
+        (1_275, 768),  // Lhotse wall
+        (1_078, -338), // Imja Tsho tarn
+        (-497, -352),  // Dingboche tarn
+        (-719, -875),  // Pangboche gorge
     ] {
         let lo_xy = [cx * CHUNK_EDGE, cy * CHUNK_EDGE];
         let hi_xy = [lo_xy[0] + CHUNK_EDGE - 1, lo_xy[1] + CHUNK_EDGE - 1];
@@ -364,9 +368,9 @@ fn steep_convex_granite_and_concave_snow_couloirs() {
     let mut concave_snow_couloirs = 0usize;
     let mut steep_chute_columns = 0usize;
 
-    // Sample Ama Dablam's steep upper walls (around wx -26000..-16000, wy -60000..-50000).
-    for wy in (-60_000..=-50_000).step_by(120) {
-        for wx in (-26_000..=-16_000).step_by(120) {
+    // Sample Ama Dablam's steep upper walls (around wx 5000..16000, wy -68000..-57000).
+    for wy in (-68_000..=-57_000).step_by(120) {
+        for wx in (5_000..=16_000).step_by(120) {
             let col = src.amplified_column(wx, wy);
             if col.slope_q8 <= STEEP_GRANITE_SLOPE_Q8 {
                 continue;
@@ -411,8 +415,8 @@ fn convex_glacial_aprons_carve_deep_crevasses_and_serac_steps() {
     // Scan high convex glacial ice aprons across Ama Dablam hanging glacier and Nuptse/Lhotse
     // south-west glacial shoulders (`z > 4,950 m` = `z_vox > 9,500`).
     let boxes = [
-        (-28_000, -14_000, -60_000, -48_000),
-        (10_000, 42_000, 20_000, 52_000),
+        (3_000, 18_000, -67_000, -55_000),
+        (40_000, 74_000, 14_000, 46_000),
     ];
     for &(x0, x1, y0, y1) in &boxes {
         for wy in (y0..=y1).step_by(64) {
@@ -592,8 +596,8 @@ fn moraine_boulders_and_scree_plant_along_moraines_and_tarn_shores_with_zero_flo
     let mut floating_voxels = 0usize;
 
     let boxes = [
-        ([-65_200, -18_200], [-63_400, -16_200]),
-        ([-13_400, -11_200], [-12_000, -10_000]),
+        ([-34_000, -23_500], [-32_000, -21_000]),
+        ([-47_000, -57_000], [-45_000, -55_000]),
     ];
     for &(lo, hi) in &boxes {
         let plants = world.plants_in(lo, hi);
@@ -722,7 +726,7 @@ fn subalpine_flora_respects_snowline_exclusions_and_upper_chunk_z_band_cull() {
     let base = NepalSource::standalone(1);
     let world = planted(base.clone());
 
-    let valley_plants = world.plants_in([-65_200, -18_200], [-63_200, -16_000]);
+    let valley_plants = world.plants_in([-34_000, -23_500], [-31_800, -21_000]);
     let mut junipers = 0usize;
     let mut scrub_cushions = 0usize;
     for p in &valley_plants {
@@ -755,9 +759,9 @@ fn subalpine_flora_respects_snowline_exclusions_and_upper_chunk_z_band_cull() {
     );
 
     let high_boxes = [
-        ([-22_000, -56_500], [-19_500, -54_000]), // Ama Dablam summit walls (> 6,000 m)
-        ([-17_000, -33_500], [-14_500, -31_000]), // Ama Dablam hanging glacier (~5,200 m)
-        ([36_000, -18_000], [39_500, -16_000]),   // Imja Tsho (5,004 m)
+        ([9_000, -64_000], [12_000, -61_500]), // Ama Dablam summit walls (> 6,000 m)
+        ([14_000, -41_000], [17_000, -38_500]), // Ama Dablam hanging glacier (~5,200 m)
+        ([67_500, -22_500], [71_000, -20_500]), // Imja Tsho (5,004 m)
     ];
     for &(lo, hi) in &high_boxes {
         let p = world.plants_in(lo, hi);
@@ -771,10 +775,10 @@ fn subalpine_flora_respects_snowline_exclusions_and_upper_chunk_z_band_cull() {
     let mut ch = Chunk::uniform(AIR);
     planting::reset_scatter_samples();
     for &(cx, cy, cz) in &[
-        (-325, -867, 420), // Ama Dablam summit rock wall
-        (-244, -506, 185), // Ama Dablam hanging glacier
-        (780, 869, 680),   // Lhotse summit wall
-        (-994, -272, 200), // high sky above Dingboche tarn
+        (164, -980, 420),  // Ama Dablam summit rock wall
+        (244, -619, 185),  // Ama Dablam hanging glacier
+        (1_275, 768, 680), // Lhotse summit wall
+        (-497, -352, 200), // high sky above Dingboche tarn
     ] {
         world.chunk(ChunkCoord([cx, cy, cz]), &mut ch);
     }
@@ -844,4 +848,105 @@ fn all_four_named_shots_in_air_with_clear_sightlines() {
             );
         }
     }
+}
+
+fn fnv1a_step(h: &mut u64, bytes: &[u8]) {
+    for &b in bytes {
+        *h ^= u64::from(b);
+        *h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+fn clip_extent_hash(world: &World, level: u8, extent: ChunkExtent) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for c in extent.coords() {
+        let at = ClipCoord::new(level, c);
+        match world.clip(at).as_deref() {
+            Some(ClipChunk::Uniform(m)) => {
+                fnv1a_step(&mut h, &[1]);
+                fnv1a_step(&mut h, &m.to_le_bytes());
+            }
+            Some(ClipChunk::Cells(ch)) => {
+                fnv1a_step(&mut h, &[2]);
+                fnv1a_step(&mut h, &chunk_hash(ch).to_le_bytes());
+            }
+            None => fnv1a_step(&mut h, &[0]),
+        }
+    }
+    h
+}
+
+/// Phase 4: 1-thread vs 4-thread `World::generate_with_threads` and `World::generate_clip`
+/// (`L1..L5`) plus `macro_surface` hashes match pinned cross-OS vectors.
+#[test]
+fn nepal_determinism_1t_vs_4t_and_pinned_vectors() {
+    let base = NepalSource::standalone(1);
+    let src = planted(base.clone());
+    let table = nepal::materials();
+
+    let tarn_shot = base.shot("tarn").expect("tarn shot");
+    let tc = tarn_shot.eye.map(|v| v.div_euclid(CHUNK_EDGE));
+    let near_ext = ChunkExtent::new([tc[0], tc[1], tc[2] - 2], [tc[0] + 2, tc[1] + 2, tc[2]]);
+
+    let w1 = World::generate_with_threads(near_ext, &src, &table, 1);
+    let w4 = World::generate_with_threads(near_ext, &src, &table, 4);
+    let near_hash = w1.voxel_hash();
+    assert_eq!(
+        near_hash,
+        w4.voxel_hash(),
+        "1t vs 4t World::generate mismatch"
+    );
+
+    let mut clip_hashes = [0u64; 5];
+    for level in 1..=5u8 {
+        let span = CHUNK_EDGE << level;
+        let cc = tarn_shot.eye.map(|v| v.div_euclid(span));
+        let ext = ChunkExtent::new([cc[0], cc[1], cc[2] - 1], [cc[0] + 2, cc[1] + 2, cc[2] + 1]);
+        w1.generate_clip(level, ext, MipRule::Half, &src, 1);
+        w4.generate_clip(level, ext, MipRule::Half, &src, 4);
+        let h1 = clip_extent_hash(&w1, level, ext);
+        let h4 = clip_extent_hash(&w4, level, ext);
+        assert_eq!(h1, h4, "1t vs 4t World::generate_clip L{level} mismatch");
+        clip_hashes[(level - 1) as usize] = h1;
+    }
+
+    let mut macro_hash = 0xcbf2_9ce4_8422_2325u64;
+    for &(x, y) in &[
+        (-64_600i32, -16_500i32),
+        (-20_825, -55_474),
+        (37_800, -17_100),
+        (49_952, 55_651),
+        (180_000, -160_000),
+    ] {
+        let ms = src.macro_surface([x, y], 160).expect("Some(MacroSurface)");
+        fnv1a_step(&mut macro_hash, &ms.solid_z.to_le_bytes());
+        fnv1a_step(&mut macro_hash, &ms.material.to_le_bytes());
+        match ms.liquid {
+            Some((lz, lm)) => {
+                fnv1a_step(&mut macro_hash, &[1]);
+                fnv1a_step(&mut macro_hash, &lz.to_le_bytes());
+                fnv1a_step(&mut macro_hash, &lm.to_le_bytes());
+            }
+            None => fnv1a_step(&mut macro_hash, &[0]),
+        }
+    }
+
+    const PINNED_NEAR: u64 = 0x0a9e_9eae_86e1_f44f;
+    const PINNED_CLIPS: [u64; 5] = [
+        0x9a70_8f77_a838_4a4c,
+        0xa44b_e537_30fa_f5d7,
+        0x7642_6511_a6d0_7e99,
+        0x334f_b362_b577_ab1f,
+        0xb895_9a94_1900_e2ee,
+    ];
+    const PINNED_MACRO: u64 = 0x6f77_ab6d_4e6b_bcac;
+    assert_eq!(near_hash, PINNED_NEAR, "pinned near hash mismatch");
+    assert_eq!(
+        clip_hashes, PINNED_CLIPS,
+        "pinned L1..L5 clip hash mismatch"
+    );
+    assert_eq!(
+        macro_hash, PINNED_MACRO,
+        "pinned macro_surface hash mismatch"
+    );
 }

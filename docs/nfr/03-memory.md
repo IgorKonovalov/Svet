@@ -1020,3 +1020,17 @@ Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `
   - `mountains` / `ruins` Floor: `614,694,108 B` -> **`618,841,308 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
   - `mountains` / `ruins` Rich: `632,480,988 B` -> **`636,628,188 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
   - `cave` Floor (`macro_surface = None`): `551,931,892 B` -> **`551,931,892 B`** (**`+0 B`** exact, `0` dispatches).
+
+## Nepal Himalayas public-domain DEM asset and VRAM/RAM ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), 2026-12-28)
+
+Measured across all 12 RTX 3080 Laptop 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
+[`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+
+- **Committed DEM asset (`<= 320 KiB` budget):** `apps/nepal/assets/khumbu_dem.bin` = **`177,726 B`
+  (`173.6 KiB`, met)** (`576 x 576` planar-predicted Golomb-Rice `k=2` US Public-Domain
+  `NASADEM_HGT v001` Upper Khumbu `3,575..8,779 m` ASL); decoded `Arc<[i16]>` RAM = `~664 KiB`.
+- **Settled VRAM (`--source nepal --time 14:00 --settle-far`):**
+  - Near `mirror` live (`<= 3.0 GB`): **`138.9 MB`** (`summit`), **`205.1 MB`** (`tarn`), **`220.9 MB`** (`amadablam`), **`245.8 MB`** (`glacier`).
+  - 5-level far clipmap reserved (`<= 0.72 GB`): **`647.1 MB`** across all 12 cells (`10.43–27.39 M` live quads of `60.0 M` pool, `refused = [0, 0, 0]`, `deferred_syncs = 0`).
+  - `frame targets` (`<= 1.5 GB`): **`602.3–618.8 MB`** Floor / **`620.0–636.6 MB`** Rich (including `3.125 MiB` `FarSkirt` rings + `3.955 MiB` skirt target).
+- **Peak RSS (`VmHWM`, `--release --features profiler --profiler-dump`):** **`2.68–3.92 GB <= 4.0 GB`** across `summit` (`2.68 / 3.15 GB`), `tarn` (`3.57–3.64 GB`), and `amadablam` (`3.79–3.92 GB`); `glacier` reads `4.01 / 4.04 GB` with `--profiler-dump` active.

@@ -1,14 +1,14 @@
 # Upper Khumbu Nepal Himalayas material table in the .rig line grammar (Plan 0203).
 # Looked up by name (`nepal::Rows`) so any consumer can append these rows after its own table.
 
-# Dark high-grade Himalayan gneiss bedrock and steep shadowed cliff strata.
+# Dark high-grade Himalayan gneiss bedrock and steep shadowed cliff faces.
 material khumbu-gneiss
-  color #464b54
+  color #3e434c
   roughness 0.90
 
-# Pale buff-silver Miocene leucogranite exposed on fluted ridges and knife-edge aretes.
+# Pale buff-silver Miocene leucogranite veins and sharp summit arêtes.
 material khumbu-granite
-  color #9a968c
+  color #8f8b82
   roughness 0.86
 
 # Angular glacial moraine boulders and coarse talus aprons.
@@ -33,7 +33,7 @@ material khumbu-firn
 
 # Compressed hanging-glacier blue ice in serac faces and tensile crevasse walls.
 material khumbu-ice
-  color #6ba9cf
+  color #82aec9
   roughness 0.34
 
 # Rock-flour turquoise Himalayan glacial tarn water with metric Beer-Lambert optics (ADR-0029).

@@ -2839,3 +2839,29 @@ Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Lapto
 | `ruins lake 12:00` Floor | 11.104 / 11.037 | **11.126 / 11.144** (`+0.065`) | **0.046 / 0.046** | 0.136 / 0.136 | 0.112 / 0.112 | 0.451 / 0.451 | **met** (`skirt < 0.30`, `<= 16.6`) |
 | `ruins lake 12:00` Rich | 12.889 / 12.934 | **13.046 / 12.997** (`+0.110`) | **0.046 / 0.046** | 0.170 / 0.169 | 0.114 / 0.113 | 0.462 / 0.460 | **met** (`skirt < 0.30`, `<= 16.6`) |
 | `cave` Floor (indoor `None`) | 2.671 | **2.678** (`+0.007`) | **0.000** (`0` dispatches) | 0.000 | 0.000 | 0.197 | **met** (`0.000 ms`, `+0 B`) |
+
+## Nepal Himalayas public-domain DEM world (`5.2 km` Khumbu relief + `20 km` skirt, [Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+Settled 1080p readings (2-pair ABBA on `tarn` and `amadablam` plus paired Floor/Rich on `glacier`
+and `summit`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080
+Laptop GPU 8 GB at `1740–1755 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `--source nepal --time 14:00 --settle-far --frames 180 --profiler-dump`
+via `batch-lib.sh`, `perf-lock.sh exclusive`, 1-min load `4.10–7.33`, loaded: indicative;
+`live/p4-rtx-abba/`, [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+
+| shot & profile (`1920x1080`) | `gpu frame` (ms) | wall p50 (ms) | `far raster` (ms) | `hit` (ms) | `far skirt` (ms) | `light` (ms) | `liquid` (ms) | `sky aerial` (ms) | `froxel scatter` (ms) | standing |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `tarn` Floor (pair 1 / 2) | **11.170 / 10.681** | 14.481 / 13.504 | 1.028 / 0.972 | 0.979 / 0.925 | 0.681 / 0.649 | 1.006 / 0.962 | 1.201 / 1.138 | 2.017 / 1.909 | 1.111 / 1.047 | **met** `<= 16.6` (skirt note below) |
+| `tarn` Rich (pair 1 / 2) | **12.764 / 12.898** | 15.717 / 15.858 | 0.968 / 0.983 | 0.930 / 0.942 | 0.649 / 0.653 | 1.271 / 1.292 | 1.541 / 1.555 | 1.937 / 1.975 | 2.255 / 2.291 | **met** `<= 16.6` |
+| `amadablam` Floor (pair 1 / 2) | **9.890 / 9.807** | 12.820 / 12.983 | 0.999 / 1.008 | 0.746 / 0.743 | 0.643 / 0.638 | 0.920 / 0.909 | 0.039 / 0.039 | 2.376 / 2.351 | 1.066 / 1.050 | **met** `<= 16.6` |
+| `amadablam` Rich (pair 1 / 2) | **11.171 / 11.262** | 13.965 / 14.010 | 0.998 / 1.016 | 0.742 / 0.750 | 0.636 / 0.646 | 0.995 / 1.001 | 0.039 / 0.039 | 2.363 / 2.380 | 2.279 / 2.302 | **met** `<= 16.6` |
+| `glacier` Floor | **10.743** | 13.976 | 1.079 | 0.825 | 0.422 | 1.495 | 0.039 | 2.405 | 1.055 | **met** `<= 16.6` |
+| `glacier` Rich | **12.677** | 16.050 | 1.100 | 0.840 | 0.425 | 1.990 | 0.039 | 2.441 | 2.318 | **met** `<= 16.6` |
+| `summit` Floor | **7.541** | 10.025 | 0.343 | 0.472 | 0.738 | 0.351 | 0.000 | 1.764 | 1.069 | **met** `<= 16.6` |
+| `summit` Rich | **8.840** | 11.551 | 0.343 | 0.469 | 0.736 | 0.362 | 0.000 | 1.755 | 2.330 | **met** `<= 16.6` |
+
+Note on `gpu:far skirt` (`0.422–0.738 ms` vs Plan 0202's `0.046 ms` on `mountains`/`ruins`): on `nepal`'s
+`5.2 km` relief (`max_z = 48,000` vs `cam_z = 2,900` -> `dz_top = 45,100` voxels), `far_skirt.wgsl`'s
+single global `max_z` early-skip cone reads `max_sin = 0.75` (`48.5 deg`), so open sky rays below
+`48.5 deg` march `4..20 km` before missing. All Floor and Rich frames remain `3.7–9.1 ms` below `16.6 ms`;
+per-sector horizon-angle culling in `far_skirt.wgsl` is logged as a Plan 0203 / Plan 0202 follow-up.

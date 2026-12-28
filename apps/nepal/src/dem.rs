@@ -214,23 +214,47 @@ impl DemGrid {
         let dist = d2.isqrt() as i32;
         let proj = edge_m + (sx * dx.abs().min(24) + sy * dy.abs().min(24)) / (1 + dist / 16);
 
-        // Outer Himalayan mountain field: ridged integer GradientNoise at ~3.8 km & ~960 m,
-        // higher on the Tibetan/Makalu north-east flank and lower down the Dudh Kosi south-west.
-        let n_big = GradientNoise::new(OUTER_BIG_SALT, 7)
+        // Dramatic outer Himalayan massif field: domain-warped pyramidal massifs (`7.7 km`
+        // primary + `3.8 km` secondary arêtes, `40-52 deg` natural peak slopes) separated by
+        // deep glacial valleys (`3,300..8,350 m` ASL) — monumental relief with zero spiky needles.
+        let wx = GradientNoise::new(OUTER_BIG_SALT ^ 0x11, 8)
             .sample2([ix, iy])
             .value;
-        let n_med = GradientNoise::new(OUTER_MED_SALT, 5)
-            .sample2([ix, iy])
+        let wy = GradientNoise::new(OUTER_BIG_SALT ^ 0x22, 8)
+            .sample2([ix + 409, iy - 271])
             .value;
-        let ridge_big = 32_768 - n_big.abs();
-        let ridge_med = 32_768 - n_med.abs();
-        let regional = 4_550
-            + ((iy - GRID_ORIGIN_POST).clamp(-600, 600) * 5) / 4
-            + ((ix - GRID_ORIGIN_POST).clamp(-600, 600) * 3) / 4;
-        let outer_m = (regional + ((ridge_big * 1_650) >> 15) + ((ridge_med * 550) >> 15))
-            .clamp(3_500, 7_600);
+        let qx = ix + ((wx * 56) >> 15);
+        let qy = iy + ((wy * 56) >> 15);
 
-        // Smooth rational blend: 0% at border, 50% at 32 posts (~960 m), >96% by 5 km.
+        let n_big = GradientNoise::new(OUTER_BIG_SALT, 8)
+            .sample2([qx, qy])
+            .value;
+        let n_med = GradientNoise::new(OUTER_MED_SALT, 7)
+            .sample2([qx + (qy >> 2), qy - (qx >> 2)])
+            .value;
+        let n_shoulder = GradientNoise::new(OUTER_MED_SALT ^ 0x33, 6)
+            .sample2([qx, qy])
+            .value;
+
+        // Ridged folding on broad Himalayan wavelengths yields steep concave glacial troughs
+        // and clean pyramidal peaks matching Ama Dablam and Lhotse silhouettes.
+        let r_big = 32_768 - n_big.abs();
+        let sharp_big = (i64::from(r_big) * i64::from(r_big)) >> 15;
+        let r_med = 32_768 - n_med.abs();
+        let sharp_med = (i64::from(r_med) * i64::from(r_med)) >> 15;
+        let r_shoulder = 32_768 - n_shoulder.abs();
+
+        // Regional macro massif envelope: towering 7,500-8,350 m Makalu/Everest/Cho Oyu flanks on
+        // the north/east and deep 3,400 m Dudh Koshi gorge cutting south-west.
+        let regional = 3_750
+            + ((iy - GRID_ORIGIN_POST).clamp(-600, 600) * 7) / 4
+            + ((ix - GRID_ORIGIN_POST).clamp(-600, 600) * 4) / 4;
+        let ridge_m = ((sharp_big * 2_650) >> 15) as i32
+            + ((sharp_med * 1_050) >> 15) as i32
+            + ((r_shoulder * 280) >> 15);
+        let outer_m = (regional + ridge_m).clamp(3_300, 8_350);
+
+        // Smooth rational blend: 0% at border, 50% at 32 posts (~960 m), >95% by 4.5 km.
         let w_q12 = (d2 * 4_096) / (d2 + 1_024);
         let blended = (i64::from(proj) * (4_096 - w_q12) + i64::from(outer_m) * w_q12) >> 12;
         (blended as i32).clamp(OUTER_MIN_M, OUTER_MAX_M)

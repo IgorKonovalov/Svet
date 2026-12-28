@@ -343,3 +343,18 @@ Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--r
   down from `106.5 s` pre-fix) because `apps/ruins/src/lib.rs`'s 16-entry `SITE_CACHE_LIMIT`
   (`4 x 4` regions = `1 km^2`) thrashes across `1,024` regions over the `8.2 km` L5 footprint
   (outside Plan 0201's touched crates; logged for a follow-up chore).
+
+## Nepal Himalayas `5.2 km` Khumbu DEM streaming and uniform early-out ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--release --features
+profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
+
+- **Analytical `footprint_z_bounds` early-out & `z`-band scatter cull (`apps/nepal/tests/cpu.rs`):**
+  early-outs **`> 90 %`** of air and deep-crust chunks across the `49,000`-voxel vertical column as
+  `Brick::Uniform` / `ClipFill::Uniform` with `0` amplified column evaluations, and skips
+  `PlantedSource` scatter entirely on chunks above `PLANT_MAX_Z = 8,500` (`~4,850 m` ASL).
+- **`L5` `far ground` settle (`--source nepal --settle-far`, 8 workers, 12 cells):** **`637–688 ms`**
+  (`tarn`), **`640–821 ms`** (`amadablam`), **`808–809 ms`** (`glacier`), **`1,299–1,394 ms`**
+  (`summit`) — all **met `<= 3.0 s`**, settling all `[20479, 20479, 20479, 20479, 44473]` clip
+  chunks with `0` refused quads, `0` deferred syncs, `0` blocking reads, and steady-state
+  `update + poll + sync` p50 **`0.017–0.022 ms`**.

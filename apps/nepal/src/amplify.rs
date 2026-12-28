@@ -127,6 +127,96 @@ impl AmplifiedColumn {
     }
 }
 
+/// Fast Nyquist-safe single-column macro evaluation for `WorldSource::macro_surface` at
+/// `FarSkirt` cell sizes (`cell_voxels >= 160`, i.e., `16..128 m` rings `4..20 km` away):
+/// evaluates smooth bicubic height, ridge-crest sharpening and hydrostatic tarns only —
+/// skipping `10 cm`-scale crevasse/serac blue-ice hits and sub-Nyquist `terrain::Erosion` so
+/// `4..20 km` mountains stay crisp and coherent with zero `64 m` cyan/grey squares.
+pub fn macro_column(seed: u64, dem: &DemGrid, x: i32, y: i32) -> AmplifiedColumn {
+    let base = bicubic::sample(dem, x, y);
+    let slope_q8 =
+        (i64::from(base.grad_q8[0]).pow(2) + i64::from(base.grad_q8[1]).pow(2)).isqrt() as i32;
+    let tarn_hit = tarns::sample(seed, x, y, base.z_vox);
+    let in_tarn_water = tarn_hit.is_some_and(|(bed, lvl)| bed < lvl);
+    // Smooth spire sharpening on high convex ridges (`curv_q8 > 14`, `z > 5,400 m`) without
+    // high-frequency 1.6-6.4 m crag noise or 10 cm blue-ice crevasses.
+    let spire_z = if !in_tarn_water && base.z_vox > 14_000 && base.curv_q8 > 14 {
+        let alt_w = ((base.z_vox - 14_000) * 256 / 10_000).clamp(0, 256);
+        let curv_w = ((base.curv_q8 - 14) * 6).clamp(0, 256);
+        ((((48 * alt_w) >> 8) * curv_w) >> 8).min(48)
+    } else {
+        0
+    };
+    let glacier = GlacierSample::default();
+    let (solid_z, water_z) = if let Some((bed_z, level_z)) = tarn_hit {
+        let dry_z = base.z_vox + spire_z;
+        if bed_z < level_z {
+            (bed_z, level_z)
+        } else {
+            let blend_q8 = ((bed_z - level_z) * 256 / 40).clamp(0, 256);
+            let s = bed_z + (((dry_z - bed_z) * blend_q8) >> 8);
+            (s, s)
+        }
+    } else {
+        let s = base.z_vox + spire_z;
+        (s, s)
+    };
+    let (snow_q8, turf_q8, moraine_q8) = surface_weights(
+        seed,
+        x,
+        y,
+        solid_z,
+        slope_q8,
+        base.grad_q8[1],
+        base.curv_q8,
+        0,
+        &glacier,
+    );
+    AmplifiedColumn {
+        solid_z,
+        water_z,
+        base_z: base.z_vox,
+        slope_q8,
+        curv_q8: base.curv_q8,
+        erode_vox: 0,
+        glacier,
+        snow_q8,
+        turf_q8,
+        moraine_q8,
+    }
+}
+
+/// Nyquist-safe coherent material classification for `4..20 km` `FarSkirt` cells
+/// (`cell_voxels >= 160`): zero per-voxel random dither, zero `10 cm` crevasse blue-ice, and
+/// smooth snow -> firn -> granite/gneiss alpine transitions on far walls.
+#[inline]
+pub fn macro_material(rows: &Rows, col: &AmplifiedColumn) -> MaterialId {
+    if col.water_z > col.solid_z {
+        return rows.scree;
+    }
+    if col.snow_q8 >= 150 {
+        return rows.snow;
+    }
+    if col.snow_q8 >= 64 && col.solid_z >= 9_000 {
+        return rows.firn;
+    }
+    if col.slope_q8 >= 235 || col.solid_z > 9_200 {
+        return if col.curv_q8 > 10 && col.solid_z > 14_500 {
+            rows.granite
+        } else {
+            rows.gneiss
+        };
+    }
+    if col.turf_q8 >= 128 {
+        return rows.turf;
+    }
+    if col.moraine_q8 >= 140 {
+        rows.moraine
+    } else {
+        rows.scree
+    }
+}
+
 /// Evaluates an [`AmplifiedColumn`] at `(x, y)` using the thread-local erosion pivot cache.
 pub fn column(seed: u64, dem: &DemGrid, erosion: &Erosion, x: i32, y: i32) -> AmplifiedColumn {
     EROSION_CACHE.with_borrow_mut(|cache| {
@@ -286,7 +376,7 @@ pub fn footprint_z_bounds(dem: &DemGrid, lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i
     (z_lo, z_hi)
 }
 
-/// Resolves voxel material at `(x, y, z)` for amplified column `col`.
+/// Resolves voxel material at `(x, y, z)` for amplified column `col` at full detail.
 #[inline]
 pub fn material_at(
     seed: u64,
@@ -295,6 +385,22 @@ pub fn material_at(
     x: i32,
     y: i32,
     z: i32,
+) -> MaterialId {
+    material_at_lod(seed, rows, col, x, y, z, false)
+}
+
+/// Resolves voxel material at `(x, y, z)` for amplified column `col`. When `coarse_far` is true
+/// (`L3..L5`, cell edge `>= 0.8 m`), narrow sub-cell crevasse/serac blue-ice hits map to `firn`
+/// so far snowfields stay clean without isolated cyan speckle.
+#[inline]
+pub fn material_at_lod(
+    seed: u64,
+    rows: &Rows,
+    col: &AmplifiedColumn,
+    x: i32,
+    y: i32,
+    z: i32,
+    coarse_far: bool,
 ) -> MaterialId {
     if z > col.solid_z {
         if z <= col.water_z {
@@ -317,12 +423,13 @@ pub fn material_at(
         };
     }
 
-    // Exposed hanging-glacier blue ice in tensile crevasse walls/floors and steep serac faces.
+    // Exposed hanging-glacier blue ice in tensile crevasse walls/floors and steep serac faces
+    // (suppressed to pale firn on coarse `L3..L5` clips where cells exceed serac face width).
     if col.glacier.exposed_ice && z >= col.solid_z - 28 {
-        return rows.ice;
+        return if coarse_far { rows.firn } else { rows.ice };
     }
     if col.glacier.crevasse_depth >= 12 && z >= col.solid_z - 36 {
-        return rows.ice;
+        return if coarse_far { rows.firn } else { rows.ice };
     }
 
     // Sculpted leeward snow cornices and snow/firn mantle.
@@ -362,18 +469,30 @@ pub fn material_at(
     }
 }
 
-/// Dipping Himalayan banded gneiss and Miocene leucogranite strata on steep rock walls.
+/// Irregular steep-dipping (`~65 deg`) Miocene leucogranite pluton intrusions, fractured veins
+/// and vertical couloir streaks over dark Himalayan gneiss (zero periodic horizontal zebra bands).
 #[inline]
 fn granite_strata(seed: u64, rows: &Rows, x: i32, y: i32, z: i32, curv_q8: i32) -> MaterialId {
-    let warp = GradientNoise::new(seed ^ STRATA_WARP_SALT, 8)
+    // Broad 3D irregular leucogranite pluton patches tilted steeply (~63 deg) along the wall.
+    let n_patch = GradientNoise::new(seed ^ STRATA_WARP_SALT, 8)
+        .sample2([x + (z >> 1), y - (z / 3)])
+        .value;
+    // Steeply dipping narrow pale granite veins & fracture dikes (~68 deg dip).
+    let n_vein = GradientNoise::new(seed ^ STRATA_WARP_SALT ^ 0x5A, 6)
+        .sample2([x * 2 + z, y * 2 - (z >> 1)])
+        .value;
+    // Vertical downslope couloir / weathering streak modulation (`(x, y)` only, no `z` striping).
+    let n_streak = GradientNoise::new(seed ^ STRATA_WARP_SALT ^ 0xA5, 5)
         .sample2([x, y])
         .value;
-    // Gently dipping metamorphic foliation (~15 deg dip across Khumbu + wavy intrusion warp).
-    let dip = (x >> 4) - (y >> 5) + ((warp * 120) >> 15);
-    let band = (z + dip).rem_euclid(140);
-    // Convex arêtes expose wider pale leucogranite sills; recessed bands show dark gneiss.
-    let granite_width = if curv_q8 > 8 { 76 } else { 52 };
-    if band < granite_width {
+
+    let vein_ridge = 32_768 - n_vein.abs();
+    // Convex arêtes expose more pale leucogranite; shaded concave faces read darker gneiss.
+    let score = (n_patch >> 1)
+        + ((vein_ridge - 16_384) >> 1)
+        + (n_streak >> 2)
+        + if curv_q8 > 6 { 3_600 } else { -1_800 };
+    if score >= 1_200 {
         rows.granite
     } else {
         rows.gneiss

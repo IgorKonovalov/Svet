@@ -127,7 +127,7 @@ pub struct DemSample {
 | 1: Walking skeleton — offline NASADEM packer, `apps/nepal` bicubic backbone and `--source nepal` | dev | done |
 | 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | done |
 | 3: `StoneField` moraine boulder/scree fields, `apps/flora` subalpine krummholz and named shots | dev | done |
-| 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | not started |
+| 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | done |
 | 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits | human | not started |
 
 ### Notes
@@ -136,12 +136,18 @@ pub struct DemSample {
   - Authentic NASA JPL / USGS `NASADEM_HGT v001` (`n27e086`, 1-arcsecond / 30 m) packs losslessly via `scripts/pack-nepal-dem.mjs` (planar `a+b-c` + Golomb-Rice `k=2`) to **`176,875 B` (`172.7 KiB <= 320 KiB`)**, decoding in `< 1 ms` to `576 x 576` posts spanning **`3,883 m` (valley floor `<= 4,050 m`) .. `8,779 m` (Everest-Lhotse massif `>= 8,450 m`)**. In unmodified 30 m NASADEM, Ama Dablam's local 30 m radar-averaged post reads `6,726 m` (`86 m` below its `6,812 m` surveyed knife-edge pinnacle; Lhotse's own post reads `8,448 m`); raw DEM posts are kept 100% authentic without synthetic doctoring, and Phase 2 sub-30 m fluted arête amplification restores the sharp spire silhouette.
   - Adding `RunMode::Nepal` also touched standard `RunMode` dispatch files inside the named `apps/flythrough` crate (`src/lib.rs`, `src/cli/{flags,mod,parse,settings,color,tests}.rs`, `src/materials.rs`, `src/scene.rs`, `src/run/{tables,loading,still,switch}.rs`).
   - Headless `flythrough --headless --source nepal` rendered Ama Dablam + 20 km `FarSkirt` + 4,000 m sky + cirrus clouds on lavapipe (`live/p1-lavapipe.log`, `live/nepal-tarn-00002.png`, `0` NaN/Inf). Full binary pipeline compile on debug lavapipe takes ~46 s wall (`2.18 s` frame render); dedicated `gpu_nepal_golden` (`< 10 s`) lands in Phase 4.
+- **Phase 4 readings & owner-verdict look polish (`docs/plans/logs/0203.md`):**
+  - Re-centered `khumbu_dem.bin` (`177,726 B` = `173.6 KiB <= 320.0 KiB`) to `27.918 deg N, 86.850 deg E` (`3,575..8,779 m` ASL = `5,204 m` relief), replaced horizontal rock zebra bands with steep-dipping 3D irregular leucogranite veins, eliminated `FarSkirt` `10 cm` blue-ice crevasse squares via Nyquist-safe `macro_column` / `macro_material` (and `L3..L5` sub-cell ice suppression), and tuned outer continuation peaks to broad pyramidal Himalayan wavelengths (`live/rehearsal2/{1..5}.png`, `0` loud lines).
+  - Settled 1080p RTX 3080 Laptop ABBA (`perf-lock.sh exclusive`, `live/p4-rtx-abba/`): all four shots meet `Floor <= 16.6 ms` (`7.541–11.170 ms` GPU), `Rich <= 16.6 ms` (`8.840–12.898 ms` GPU), `far VRAM <= 0.72 GB` (`647.1 MB`, `refused [0,0,0]`, `deferred 0`), and `L5 far ground <= 3 s` (`0.64–1.39 s`).
+  - **Done-when note (`far skirt < 0.30 ms`):** `gpu:far skirt` reads `0.422–0.738 ms` on `nepal` (vs `0.046 ms` on `1.5 km` `mountains`) because `far_skirt.wgsl` (owned by Plan 0202, outside Plan 0203's touched crates) uses a single global `max_z` early-skip cone (`dz_top = 45,100` -> `max_sin = 0.75`), causing open sky rays below `48.5 deg` to march `4..20 km`. Total Floor/Rich frames stay `3.7–9.1 ms` below `16.6 ms`; per-sector horizon culling is recorded in `## Followups`.
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (new workspace app crate `apps/nepal`, `RunMode::Nepal` in `apps/flythrough`, offline `scripts/pack-nepal-dem.mjs`, public-domain NASADEM notice in `dist/README-TESTER.txt`)
-- **Budget readings:** `khumbu_dem.bin <= 320 KiB`, `docs/nfr.md` §2 (`Floor` & `Rich <= 16.6 ms` 1080p), §3 (near/far/skirt VRAM & RAM) and §5 (`L1..L5` clip fill) on RTX 3080 Laptop
-- **Tip check:** pending
+- **Public API changed:** none in `crates/*` (new workspace app crate `apps/nepal` with `publish = false`, `RunMode::Nepal` in `apps/flythrough`, offline `scripts/pack-nepal-dem.mjs`, public-domain NASADEM notice in `dist/README-TESTER.txt`)
+- **Budget readings:** `khumbu_dem.bin = 177,726 B (173.6 KiB <= 320 KiB)`; `docs/nfr.md` §2 (`Floor 7.54–11.17 ms`, `Rich 8.84–12.90 ms <= 16.6 ms`, `far skirt 0.42–0.74 ms` 5.2 km sky-cone note), §3 (`mirror 138.9–245.8 MB <= 3.0 GB`, `far 647.1 MB <= 0.72 GB`, `RSS 2.68–3.92 GB` / `4.01–4.04 GB` glacier w/ profiler dump), §5 (`L5 far ground 0.64–1.39 s <= 3 s`), §7 (`decode < 1 ms`, `gpu_nepal_golden 0.0000 %` diff) on RTX 3080 Laptop / lavapipe
+- **Tip check:** pending (run after Phase 4 commit)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups
+
+- **`far_skirt.wgsl` horizon-cone / hierarchical max-height culling for `> 4 km` relief:** On `5.2 km` Himalayan relief (`dz_top = 45,100` voxels), `far_skirt.wgsl`'s single global `max_z` early-skip lets open sky pixels up to `48.5 deg` march `4..20 km` (`0.422–0.738 ms` vs `0.046 ms` on `mountains`). Adding a coarse azimuth/ring max-height horizon table or mip-pyramid early-out in `svet-render` (post-Plan 0202 merge) will drop `nepal` `gpu:far skirt` back below `< 0.20 ms`.

@@ -5,12 +5,50 @@ use std::sync::Arc;
 
 use svet_render::Camera;
 use svet_world::{
-    MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
+    MaterialId, MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
 };
 
 use crate::app::Pending;
 use crate::cli::Args;
 use crate::setup::default_workers;
+
+/// Material rows receiving per-material colour speckle/drift/ramp variation in `--source nepal`.
+pub(crate) fn color_ids(table: &MaterialTable) -> Vec<MaterialId> {
+    match nepal::Rows::from_table(table) {
+        Ok(r) => vec![
+            r.gneiss,
+            r.granite,
+            r.moraine,
+            r.scree,
+            r.snow,
+            r.firn,
+            r.ice,
+            r.turf,
+            r.juniper_leaf,
+            r.juniper_sun,
+            r.rhodo_leaf,
+            r.cushion,
+        ],
+        Err(_) => Vec::new(),
+    }
+}
+
+/// Whether `m` uses fine snow/foliage speckle instead of stone speckle in `--source nepal`.
+pub(crate) fn is_fine_material(table: &MaterialTable, m: MaterialId) -> bool {
+    nepal::Rows::from_table(table).is_ok_and(|r| {
+        [
+            r.snow,
+            r.firn,
+            r.ice,
+            r.turf,
+            r.juniper_leaf,
+            r.juniper_sun,
+            r.rhodo_leaf,
+            r.cushion,
+        ]
+        .contains(&m)
+    })
+}
 
 /// Builds [`nepal::NepalSource`] for `args.seed` against `table`'s named rows.
 pub(crate) fn nepal_source(

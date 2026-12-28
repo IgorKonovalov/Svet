@@ -672,6 +672,110 @@ fn atoll_vector() {
     assert_eq!(seeds_out, ATOLL_VECTOR);
 }
 
+/// Plan 0203 Phase 4: `--source nepal` sets `Args::top_span() == 49_000.0`,
+/// `Args::mist_level_z() == 0.0`, accepts `--shot tarn|amadablam|glacier|summit` and adds zero
+/// profile edits.
+#[test]
+fn nepal_cli_top_span_mist_and_shots() {
+    use flythrough::cli::{RunMode, parse_args_from};
+
+    for shot in nepal::SHOT_NAMES {
+        let argv = ["--source", "nepal", "--shot", shot, "--check-args"].map(String::from);
+        let args = parse_args_from(argv).expect("--source nepal --shot parses");
+        assert!(args.check_args);
+        assert_eq!(args.top_span(), nepal::TOP_SPAN as f32);
+        assert_eq!(args.mist_level_z(), 0.0);
+        assert_eq!(RunMode::Nepal.source_name(), Some("nepal"));
+    }
+}
+
+/// Plan 0203 Phase 4: cross-seed determinism vector for `--source nepal`
+/// (`nepal::planted(NepalSource::standalone(seed))`) across seeds 1 and 2: verifies 1-thread vs
+/// 4-thread `World::generate_with_threads` and `World::generate_clip` (`L1..L5`) plus
+/// `macro_surface` equality against pinned cross-OS vectors.
+#[test]
+fn nepal_vector() {
+    use svet_world::decorate::chunk_hash;
+    use svet_world::lod::{ClipChunk, MipRule};
+
+    let table = nepal::materials();
+    let mut seeds_out = Vec::new();
+    for seed in [1u64, 2] {
+        let base = nepal::NepalSource::standalone(seed);
+        let tarn = base.shot("tarn").expect("tarn shot");
+        let glacier = base.shot("glacier").expect("glacier shot");
+        let src = nepal::planted(base);
+
+        let tc = tarn.eye.map(|v| v.div_euclid(CHUNK_EDGE));
+        let ext = ChunkExtent::new([tc[0], tc[1], tc[2] - 2], [tc[0] + 2, tc[1] + 2, tc[2]]);
+        let w1 = World::generate_with_threads(ext, &src, &table, 1);
+        let w4 = World::generate_with_threads(ext, &src, &table, 4);
+        assert_eq!(
+            w1.voxel_hash(),
+            w4.voxel_hash(),
+            "nepal seed {seed}: 1t vs 4t World::generate mismatch"
+        );
+
+        let mut h = Fnv1a::default();
+        h.write(&w1.voxel_hash().to_le_bytes());
+
+        for level in 1..=5u8 {
+            let span = CHUNK_EDGE << level;
+            let c = glacier.eye.map(|v| v.div_euclid(span));
+            let cext = ChunkExtent::new([c[0], c[1], c[2] - 1], [c[0] + 2, c[1] + 2, c[2] + 1]);
+            w1.generate_clip(level, cext, MipRule::Half, &src, 1);
+            w4.generate_clip(level, cext, MipRule::Half, &src, 4);
+            for coord in cext.coords() {
+                let at = ClipCoord::new(level, coord);
+                let a = w1.clip(at);
+                let b = w4.clip(at);
+                match (a.as_deref(), b.as_deref()) {
+                    (Some(ClipChunk::Uniform(ma)), Some(ClipChunk::Uniform(mb))) => {
+                        assert_eq!(ma, mb, "seed {seed} L{level} uniform mismatch");
+                        h.write(&[1]);
+                        h.write(&ma.to_le_bytes());
+                    }
+                    (Some(ClipChunk::Cells(ca)), Some(ClipChunk::Cells(cb))) => {
+                        let ha = chunk_hash(ca);
+                        let hb = chunk_hash(cb);
+                        assert_eq!(ha, hb, "seed {seed} L{level} cells mismatch");
+                        h.write(&[2]);
+                        h.write(&ha.to_le_bytes());
+                    }
+                    (None, None) => h.write(&[0]),
+                    _ => panic!("seed {seed} L{level} clip kind mismatch at {coord:?}"),
+                }
+            }
+        }
+
+        for &(x, y) in &[
+            (-64_600i32, -16_500i32),
+            (-20_825, -55_474),
+            (37_800, -17_100),
+            (49_952, 55_651),
+            (180_000, -160_000),
+        ] {
+            let ms = src.macro_surface([x, y], 160).expect("Some(MacroSurface)");
+            h.write(&ms.solid_z.to_le_bytes());
+            h.write(&ms.material.to_le_bytes());
+            if let Some((lz, lm)) = ms.liquid {
+                h.write(&[1]);
+                h.write(&lz.to_le_bytes());
+                h.write(&lm.to_le_bytes());
+            } else {
+                h.write(&[0]);
+            }
+        }
+        seeds_out.push(h.finish());
+    }
+    println!(
+        "nepal_vector: seed 1 = {:#018x}, seed 2 = {:#018x}",
+        seeds_out[0], seeds_out[1]
+    );
+    assert_ne!(seeds_out[0], seeds_out[1], "seeds 1 and 2 must differ");
+    assert_eq!(seeds_out, NEPAL_VECTOR);
+}
+
 /// Plan 0183 Phase 3: a shoreline capsule dig across a dry sandbar (`z` spanning
 /// `SEA_LEVEL_Z - 6 ..= SEA_LEVEL_Z + 4`) steps past surface `water`, carves sand, and
 /// hydrostatically floods every carved voxel at `z <= SEA_LEVEL_Z` with `water` while leaving
@@ -932,6 +1036,7 @@ fn verify_beach_logfile_round_trip(
 }
 
 const ATOLL_VECTOR: [u64; 2] = [0xd278_6fe5_552c_23f3, 0x494c_9d54_d47b_8e6d];
+const NEPAL_VECTOR: [u64; 2] = [0xddd3_e0d1_2f92_e4b1, 0xe706_b7b5_0d93_6dab];
 const RUINS_VECTOR: [u64; 2] = [0x78c9_312b_211d_3886, 0x3789_ec4c_7568_b5b6];
 
 const BIOMES_VECTOR: [u64; 11] = [

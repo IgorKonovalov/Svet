@@ -168,7 +168,9 @@ pub fn sample(seed: u64, x: i32, y: i32, dem: &DemSample, slope_q8: i32) -> Glac
 
     let delta_z =
         (serac_step + cornice_z - crevasse_depth).clamp(-MAX_GLACIER_DOWN, MAX_GLACIER_UP);
-    let exposed_ice = crevasse_depth >= 14 || on_serac_face || (ice_q8 >= 195 && slope_q8 >= 230);
+    // Expose blue glacial ice strictly inside carved crevasse slots and steep fractured serac
+    // faces (never scattered across smooth snowfields).
+    let exposed_ice = crevasse_depth >= 18 || on_serac_face;
 
     GlacierSample {
         delta_z,

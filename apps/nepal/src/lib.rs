@@ -291,7 +291,7 @@ impl NepalSource {
             } else {
                 tz
             };
-            self.material_at(col, tx, ty, sample_z)
+            amplify::material_at_lod(self.seed, &self.rows, col, tx, ty, sample_z, e >= 8)
         })
     }
 }
@@ -303,9 +303,16 @@ impl WorldSource for NepalSource {
         tarns::water_tint_chunk(self.seed, chunk_xy)
     }
 
-    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<MacroSurface> {
-        let col = self.amplified_column(xy[0], xy[1]);
-        let material = self.material_at(&col, xy[0], xy[1], col.solid_z);
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<MacroSurface> {
+        let (col, material) = if cell_voxels >= 160 {
+            let col = amplify::macro_column(self.seed, &self.dem, xy[0], xy[1]);
+            let mat = amplify::macro_material(&self.rows, &col);
+            (col, mat)
+        } else {
+            let col = self.amplified_column(xy[0], xy[1]);
+            let mat = self.material_at(&col, xy[0], xy[1], col.solid_z);
+            (col, mat)
+        };
         let liquid = (col.water_z > col.solid_z).then_some((col.water_z, self.rows.water));
         Some(MacroSurface {
             solid_z: col.solid_z,
@@ -514,7 +521,7 @@ impl WorldSource for NepalSource {
             } else {
                 tz
             };
-            let m = self.material_at(col, tx, ty, sample_z);
+            let m = amplify::material_at_lod(self.seed, &self.rows, col, tx, ty, sample_z, e >= 8);
             match one {
                 None => one = Some(m),
                 Some(o) if o != m => uniform = false,

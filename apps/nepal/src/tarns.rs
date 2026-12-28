@@ -24,37 +24,38 @@ pub struct Tarn {
     pub max_depth: i32,
 }
 
-/// Real Upper Khumbu glacial lakes and moraine tarns located on flat NASADEM depressions:
+/// Real Upper Khumbu glacial lakes and moraine tarns located on flat NASADEM depressions
+/// (in the `27.918 deg N, 86.850 deg E` `5,204 m`-relief Khumbu sector):
 /// - **Imja Tsho** (`5,004 m`): real `1.4 km` glacial lake below Lhotse and Imja Tse.
-/// - **Dingboche Tarn** (`4,276 m`): subalpine moraine tarn surrounded by krummholz & boulders
-///   looking toward Ama Dablam and Lhotse.
+/// - **Dingboche / Pheriche Tarn** (`4,274 m`): subalpine moraine tarn surrounded by krummholz &
+///   boulders looking straight up `+2,450 m` at Ama Dablam and flanking sheer granite ridges.
 /// - **Ama Dablam Tarn** (`4,681 m`): moraine bench tarn directly beneath Ama Dablam's west wall.
 /// - **Chhukung Tarn** (`4,833 m`): upper moraine tarn facing Ama Dablam's hanging glacier.
 pub const TARNS: [Tarn; 4] = [
     Tarn {
         name: "imja-tsho",
-        center: [37_800, -17_100],
+        center: [69_000, -21_600],
         radii: [7_200, 2_500],
         level_z: 10_045,
         max_depth: 170,
     },
     Tarn {
         name: "dingboche-tarn",
-        center: [-63_600, -17_400],
+        center: [-31_800, -22_500],
         radii: [1_350, 1_050],
         level_z: 2_765,
         max_depth: 90,
     },
     Tarn {
         name: "amadablam-tarn",
-        center: [-37_800, -28_800],
+        center: [-6_600, -36_000],
         radii: [1_050, 850],
         level_z: 6_815,
         max_depth: 85,
     },
     Tarn {
         name: "chhukung-tarn",
-        center: [-6_300, -23_100],
+        center: [24_900, -30_300],
         radii: [1_000, 820],
         level_z: 8_335,
         max_depth: 80,
