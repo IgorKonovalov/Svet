@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 39] = [
+pub const FRAME_PASSES: [&str; 40] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -50,6 +50,7 @@ pub const FRAME_PASSES: [&str; 39] = [
     "fsr2 rcas",
     "fsr2 tone",
     "rubble draw",
+    "lightning",
     "precip",
     "exposure",
 ];
@@ -114,6 +115,7 @@ pub(super) struct Binds<'a> {
     pub(super) world_bind: wgpu::BindGroup,
     pub(super) world_bind_no_fall: Option<wgpu::BindGroup>,
     pub(super) fall_map: Option<crate::fall_map::FallMapPlan>,
+    pub(super) lightning: Option<crate::lightning::LightningPlan>,
     pub(super) precip: Option<crate::precip::PrecipPlan>,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
@@ -774,19 +776,20 @@ impl Frame {
             updates,
             full,
         );
+        let froxel_binds = self.froxel_binds();
         p.cam_chunk = cam_chunk(&p.views[0]);
         p.voxel_size = binds.voxel_size;
-        if binds.liquid_active {
-            p.lighting2 |= LIGHTING2_LIQUID;
-        } else {
-            p.lighting2 &= !LIGHTING2_LIQUID;
-        }
-        let froxel_binds = self.froxel_binds();
-        if froxel_binds.is_some() {
-            p.lighting2 |= LIGHTING2_FROXEL;
-        } else {
-            p.lighting2 &= !LIGHTING2_FROXEL;
-        }
+        p.lighting2 = (p.lighting2 & !(LIGHTING2_LIQUID | LIGHTING2_FROXEL))
+            | if binds.liquid_active {
+                LIGHTING2_LIQUID
+            } else {
+                0
+            }
+            | if froxel_binds.is_some() {
+                LIGHTING2_FROXEL
+            } else {
+                0
+            };
         let [froxel_depth, froxel_scatter, froxel_integrate] = self.froxel_dispatches(
             world,
             &binds.clouds_bsm_bind,
@@ -859,14 +862,7 @@ impl Frame {
         .chain(fsr_head)
         .chain(bloom)
         .chain([rcas, tone]);
-        self.record_passes(
-            encoder,
-            passes,
-            &p,
-            binds.rubble_draw.as_ref(),
-            binds.precip.as_ref(),
-            timer,
-        );
+        self.record_passes(encoder, passes, &p, binds, timer);
     }
 
     /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
@@ -956,25 +952,25 @@ impl Frame {
     }
 
     /// Records each pass of `passes` in [`FRAME_PASSES`] order, the composite's capture after
-    /// the composite, post-FSR 2 render passes (`"rubble draw"`, `"precip"`), and the exposure
-    /// pass last. Untimed encodes coalesce consecutive compute dispatches (including exposure
-    /// when `"rubble draw"` is absent) into one `ComputePass`, splitting around encoder-level
-    /// texture copies and before `"rubble draw"` so `"rubble draw"` reads this frame's exposure
-    /// state before `"exposure"` updates it; timed encodes skip 0-dispatch passes so
-    /// `PassTimer::resolve` resolves only written timestamp pairs (Plan 0151 Phase 5).
+    /// the composite, post-FSR 2 render passes (`"rubble draw"`, `"lightning"`, `"precip"`), and
+    /// the exposure pass last. Untimed encodes coalesce consecutive compute dispatches (including
+    /// exposure when `"rubble draw"` and `"lightning"` are absent) into one `ComputePass`,
+    /// splitting around encoder-level texture copies and before `"rubble draw"`/`"lightning"` so
+    /// both read this frame's exposure state before `"exposure"` updates it; timed encodes skip
+    /// 0-dispatch passes so `PassTimer::resolve` resolves only written timestamp pairs (Plan 0151
+    /// Phase 5).
     fn record_passes<'a>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
-        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
-        precip: Option<&crate::precip::PrecipPlan>,
+        binds: &Binds<'_>,
         timer: Option<&PassTimer>,
     ) {
         let pass_count = if let Some(timer) = timer {
-            self.record_passes_timed(encoder, passes, p, rubble_draw, precip, timer)
+            self.record_passes_timed(encoder, passes, p, binds, timer)
         } else {
-            self.record_passes_untimed(encoder, passes, p, rubble_draw, precip)
+            self.record_passes_untimed(encoder, passes, p, binds)
         };
         self.state
             .compute_passes
@@ -986,14 +982,14 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
-        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
-        precip: Option<&crate::precip::PrecipPlan>,
+        binds: &Binds<'_>,
         timer: &PassTimer,
     ) -> u32 {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
-        let rubble_draw_pass = FRAME_PASSES.len() as u32 - 3;
+        let rubble_draw_pass = FRAME_PASSES.len() as u32 - 4;
+        let lightning_pass = FRAME_PASSES.len() as u32 - 3;
         let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
         let mut pass_count = 0u32;
@@ -1028,7 +1024,7 @@ impl Frame {
                 );
             }
         }
-        if let Some(plan) = rubble_draw {
+        if let Some(plan) = binds.rubble_draw.as_ref() {
             self.rubble.encode_draw(
                 device,
                 encoder,
@@ -1038,7 +1034,14 @@ impl Frame {
                     .then(|| timer.render_writes_at(rubble_draw_pass)),
             );
         }
-        if let Some(plan) = precip {
+        if let Some(plan) = binds.lightning.as_ref() {
+            self.encode_lightning(
+                encoder,
+                plan,
+                (timer.passes() > lightning_pass).then(|| timer.render_writes_at(lightning_pass)),
+            );
+        }
+        if let Some(plan) = binds.precip.as_ref() {
             self.encode_precip(
                 encoder,
                 plan,
@@ -1062,8 +1065,7 @@ impl Frame {
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
-        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
-        precip: Option<&crate::precip::PrecipPlan>,
+        binds: &Binds<'_>,
     ) -> u32 {
         let device = &self.device;
         let queue = &self.queue;
@@ -1078,7 +1080,7 @@ impl Frame {
         let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
         let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
         let mut tone_copied = false;
-        let split_for_rubble = rubble_draw.is_some();
+        let defer_exposure = binds.rubble_draw.is_some() || binds.lightning.is_some();
         let mut iter = passes.enumerate().peekable();
         loop {
             let mut do_tone_copy = false;
@@ -1092,7 +1094,7 @@ impl Frame {
                 });
                 loop {
                     let Some(&(i, _)) = iter.peek() else {
-                        if !split_for_rubble {
+                        if !defer_exposure {
                             self.exposure.dispatch(&mut pass, &exp_bind);
                         }
                         done = true;
@@ -1132,10 +1134,15 @@ impl Frame {
                 break;
             }
         }
-        if let Some(plan) = rubble_draw {
-            self.rubble
-                .encode_draw(device, encoder, &t.output_view, plan, None);
-            if let Some(plan) = precip {
+        if defer_exposure {
+            if let Some(plan) = binds.rubble_draw.as_ref() {
+                self.rubble
+                    .encode_draw(device, encoder, &t.output_view, plan, None);
+            }
+            if let Some(plan) = binds.lightning.as_ref() {
+                self.encode_lightning(encoder, plan, None);
+            }
+            if let Some(plan) = binds.precip.as_ref() {
                 self.encode_precip(encoder, plan, None);
             }
             pass_count += 1;
@@ -1149,7 +1156,7 @@ impl Frame {
             self.exposure.finish(encoder);
         } else {
             self.exposure.finish(encoder);
-            if let Some(plan) = precip {
+            if let Some(plan) = binds.precip.as_ref() {
                 self.encode_precip(encoder, plan, None);
             }
         }

@@ -35,6 +35,7 @@ pub mod hud;
 #[cfg(test)]
 mod layout_tests;
 mod light;
+mod lightning;
 pub mod loading;
 mod media;
 mod night;
@@ -126,6 +127,7 @@ pub mod internals {
     pub fn render_pipeline(device: &wgpu::Device, label: &str) -> wgpu::RenderPipeline {
         match label {
             "far raster" => far_raster_pipeline(device),
+            "lightning" => crate::lightning::lightning_pipeline(device),
             "precip" => crate::precip::precip_pipeline(device),
             "rubble draw" => crate::rubble::rubble_draw_pipeline(device),
             other => panic!(
@@ -183,6 +185,7 @@ pub use rubble::GpuRubbleSpawn;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;
 pub use weather::{
-    SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality, WeatherState,
+    DirectedStrike, MAX_WEATHER_ZONES, StormFront, StormSample, SurfaceMoisture, Weather,
+    WeatherCycle, WeatherEvent, WeatherQuality, WeatherState, WeatherZone, WeatherZoneKind,
 };
 pub use {glam, wgpu};

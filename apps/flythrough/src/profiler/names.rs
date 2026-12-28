@@ -856,6 +856,11 @@ pub const NAMES: &[Name] = &[
         "post-FSR 2 depth-buffered instanced 3D micro-rubble boxes",
     ),
     scope(
+        "gpu:lightning",
+        Gpu,
+        "post-FSR 2 depth-tested 3D forked lightning and vault arcs",
+    ),
+    scope(
         "gpu:precip",
         Gpu,
         "post-FSR 2 stateless rain streaks, drifting snow, ground splashes and LIQUID rings",

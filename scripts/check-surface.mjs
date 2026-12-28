@@ -64,7 +64,7 @@ const SHARED_ALLOWED = new Set([]);
 const PINS = {
   // 0 (feature-gated umbrella facade; ADR-0145)
   "svet": [],
-  // 97
+  // 101
   "svet-world": [
     "AIR", "Anchors", "BRICK_EDGE", "BodyStepResult", "CHUNK_EDGE", "CarveBodyResult",
     "CellChange", "CellCoord", "ChunkCoord", "ChunkExtent", "CoarseCell", "CoarseGrid",
@@ -82,20 +82,21 @@ const PINS = {
     "grow", "hash", "layout", "lod", "log", "noise", "persist", "plant", "prefab", "regions",
     "reveal", "scatter", "shape", "stamp", "stream", "wire",
   ],
-  // 87
+  // 93
   "svet-render": [
     "BakeError", "BakeSettings", "BodyLook", "Camera", "CloudQuality", "Clouds", "DeviceError",
-    "DevicePreference", "DisplayPose", "EntityMirror", "EntityUploadError", "FRAME_PASSES",
-    "FarStats", "Frame", "FrameInput", "GpuRubbleSpawn", "GpuWorld", "GpuWorldConfig",
-    "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats", "Light", "LightSettings",
-    "LightStore", "LightStoreMut", "LimitsError", "LiquidParams", "MAX_LIGHTS",
-    "MAX_MEDIA_VOLUMES", "MAX_SKY_BODIES", "MAX_WATER_IMPULSES", "Mark", "MediaVolume",
-    "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night", "NightTint",
-    "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings",
-    "SHADER_MODULES", "ShaderError", "SkyBodiesFull", "SkyBody", "Star", "StarBand", "StarCatalog",
-    "StarParams", "SunTermRun", "SurfaceMoisture", "SyncStats", "Tail", "TailAxis", "ThreadPlan",
-    "View", "VolumetricQuality", "WATER_WAVE_RES", "WATER_WAVE_TEXEL_M", "Wave", "WaveImpulse",
-    "Weather", "WeatherCycle", "WeatherEvent", "WeatherQuality", "WeatherState", "bake",
+    "DevicePreference", "DirectedStrike", "DisplayPose", "EntityMirror", "EntityUploadError",
+    "FRAME_PASSES", "FarStats", "Frame", "FrameInput", "GpuRubbleSpawn", "GpuWorld",
+    "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook", "ImageHookStats", "Light",
+    "LightSettings", "LightStore", "LightStoreMut", "LimitsError", "LiquidParams", "MAX_LIGHTS",
+    "MAX_MEDIA_VOLUMES", "MAX_SKY_BODIES", "MAX_WATER_IMPULSES", "MAX_WEATHER_ZONES", "Mark",
+    "MediaVolume", "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night",
+    "NightTint", "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded",
+    "RenderSettings", "SHADER_MODULES", "ShaderError", "SkyBodiesFull", "SkyBody", "Star",
+    "StarBand", "StarCatalog", "StarParams", "StormFront", "StormSample", "SunTermRun",
+    "SurfaceMoisture", "SyncStats", "Tail", "TailAxis", "ThreadPlan", "View", "VolumetricQuality",
+    "WATER_WAVE_RES", "WATER_WAVE_TEXEL_M", "Wave", "WaveImpulse", "Weather", "WeatherCycle",
+    "WeatherEvent", "WeatherQuality", "WeatherState", "WeatherZone", "WeatherZoneKind", "bake",
     "celestial_to_world", "debug", "entities", "exposure", "glam", "headless_device", "hud",
     "loading", "moon_phase_illuminance", "phase_angle", "settings", "sky", "threads", "wgpu",
   ],
@@ -137,14 +138,14 @@ const PINS = {
     "VoxMap", "VoxModel", "VoxScene", "VoxText", "VoxTextError", "encode", "palette_row",
     "resolve_existing", "rig", "srgb_to_linear", "vox", "voxtext",
   ],
-  // 34
+  // 36
   "svet-audio": [
     "AcousticTargets", "Acoustics", "AudioError", "BLOCK", "BlockClock", "Command", "Hrtf",
     "Listener", "Microphone", "MixSettings", "Mixer", "Occlusion", "Output", "OutputStats",
     "PlaySettings", "RATE", "Recycler", "Reflection", "ReverbSettings", "RoomCurve",
     "RoomEstimate", "RoomTargets", "Sound", "StreamMonitor", "StreamReader", "StreamWriter",
-    "TailLines", "Tap", "VoiceId", "VoiceStream", "occlusion", "occlusion_with", "reflections",
-    "tuning",
+    "TailLines", "Tap", "ThunderStrike", "VoiceId", "VoiceStream", "WeatherAudio", "occlusion",
+    "occlusion_with", "reflections", "tuning",
   ],
   // 19
   "svet-net": [

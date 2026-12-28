@@ -121,6 +121,7 @@ impl Mixer {
         }
         self.render_buses(&frame, out);
         let sends = &mut self.sends[..n];
+        self.weather.render_block(out, sends);
         self.reverb.render(sends, out);
         sends.fill(0.0);
         self.flush_held();

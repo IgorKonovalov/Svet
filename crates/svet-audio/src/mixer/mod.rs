@@ -81,6 +81,7 @@ use crate::voice::Tap;
 use crate::voice::{
     MAX_DELAY_FRAMES, MAX_TAPS, PlaySettings, Source, TapState, Voice, VoiceBuffers, VoiceId,
 };
+use crate::weather::WeatherSynth;
 use crate::{BLOCK, Listener, RATE};
 
 mod render;
@@ -235,6 +236,8 @@ pub struct Mixer {
     bus_dirs: [[f32; 3]; MAX_TAPS],
     /// The late tail every voice sends into.
     reverb: Reverb,
+    /// Pre-allocated procedural storm and delayed-thunder synthesizer (`ADR-0134`).
+    weather: WeatherSynth,
     /// One block of the voices' summed sends.
     sends: Vec<f32>,
     /// Voices that ended since the last [`Mixer::drain_finished`].
@@ -292,6 +295,7 @@ impl Mixer {
             buses: std::array::from_fn(|_| Bus::new(taps)),
             bus_dirs: reflection_directions(),
             reverb: Reverb::new(),
+            weather: WeatherSynth::new(),
             sends: vec![0.0; BLOCK],
             finished: Vec::with_capacity(MAX_VOICES),
             smooth_k: 1.0 - (-1.0 / (SMOOTHING_SECONDS * RATE as f32)).exp(),
@@ -408,6 +412,11 @@ impl Mixer {
         Reverb::predelay_bytes()
     }
 
+    /// Bytes the pre-allocated procedural weather and thunder synthesizer holds.
+    pub fn weather_bytes(&self) -> usize {
+        self.weather.heap_bytes()
+    }
+
     /// Whether `id` is still playing.
     pub fn is_playing(&self, id: VoiceId) -> bool {
         self.voices.iter().any(|v| v.id == id)
@@ -447,6 +456,8 @@ impl Mixer {
                 self.reverb.set_room(room);
             }
             Command::SetMix(mix) => self.set_mix(mix),
+            Command::SetWeatherAudio(weather) => self.weather.set_weather(weather),
+            Command::TriggerThunder(strike) => self.weather.trigger_thunder(strike),
             Command::SetAcoustics(id, targets) => {
                 if let Some(v) = self.voice_mut(id) {
                     v.acoustic = targets;

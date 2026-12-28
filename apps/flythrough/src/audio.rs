@@ -7,10 +7,10 @@ use crate::now;
 use std::time::Instant;
 use svet_audio::{
     Acoustics, BlockClock, Command, Hrtf, MixSettings, Mixer, Output, PlaySettings, ReverbSettings,
-    RoomEstimate, RoomTargets, Sound, TailLines, VoiceId,
+    RoomEstimate, RoomTargets, Sound, TailLines, ThunderStrike, VoiceId, WeatherAudio,
 };
-use svet_world::MaterialTable;
 use svet_world::hash::SplitMix64;
+use svet_world::{FIXED_ONE, Fixed3, MaterialTable, World};
 
 /// The knock: 50 ms of seeded noise under an exponential decay of 10 ms time constant.
 pub(crate) const KNOCK_SEED: u64 = 0x0006_0001;
@@ -497,6 +497,135 @@ impl Audio {
     }
 }
 
+/// Estimates overhead shelter in `[0, 1]` (`0` open sky, `1` deep cave/overhang) from five
+/// short upward/angled voxel raycasts above `eye_vox`.
+pub(crate) fn weather_shelter(world: &World, eye_vox: [f32; 3]) -> f32 {
+    let origin = Fixed3([
+        (eye_vox[0] * FIXED_ONE as f32).round() as i64,
+        (eye_vox[1] * FIXED_ONE as f32).round() as i64,
+        (eye_vox[2] * FIXED_ONE as f32).round() as i64,
+    ]);
+    let max_t = (60.0 / world.voxel_size().max(1e-3)).clamp(16.0, 600.0) as i64 * FIXED_ONE;
+    const RAYS: [[i64; 3]; 5] = [
+        [0, 0, 256],
+        [90, 0, 240],
+        [-90, 0, 240],
+        [0, 90, 240],
+        [0, -90, 240],
+    ];
+    let mut hits = 0u32;
+    for dir in RAYS {
+        if world.raycast(origin, dir, max_t).ok().flatten().is_some() {
+            hits += 1;
+        }
+    }
+    hits as f32 * 0.2
+}
+
+/// Maps live fly-through weather and subterranean `WeatherZone` state onto `svet-audio`'s
+/// continuous [`WeatherAudio`] target.
+pub(crate) fn weather_audio_target(
+    modes: &crate::hud::Modes,
+    mode: crate::cli::RunMode,
+    shelter: f32,
+    right_xy: [f32; 2],
+) -> WeatherAudio {
+    if modes.weather == svet_render::WeatherQuality::Off {
+        return WeatherAudio::default();
+    }
+    let is_cave = matches!(
+        mode,
+        crate::cli::RunMode::Cave | crate::cli::RunMode::Showcase
+    );
+    if is_cave {
+        return match modes.weather_modes.preset {
+            crate::hud::weather::WeatherPreset::Drip => WeatherAudio {
+                rain: 0.48,
+                wind: 0.08,
+                shelter: shelter.max(0.84),
+                ..WeatherAudio::default()
+            },
+            crate::hud::weather::WeatherPreset::Snow => WeatherAudio {
+                wind: 0.24,
+                snow: 0.90,
+                shelter: shelter.max(0.80),
+                ..WeatherAudio::default()
+            },
+            crate::hud::weather::WeatherPreset::Spores => WeatherAudio {
+                wind: 0.14,
+                shelter: shelter.max(0.90),
+                ..WeatherAudio::default()
+            },
+            crate::hud::weather::WeatherPreset::Arcs => WeatherAudio {
+                wind: 0.20,
+                storm: 0.32,
+                shelter: shelter.max(0.88),
+                ..WeatherAudio::default()
+            },
+            _ => WeatherAudio::default(),
+        };
+    }
+    let st = modes.weather_modes.sim.state();
+    let front = modes.weather_modes.sim.storm_sample();
+    let [wx, wy] = st.wind_m_s;
+    let speed = wx.hypot(wy);
+    let active_storm_preset = front.is_some()
+        || matches!(
+            modes.weather_modes.preset,
+            crate::hud::weather::WeatherPreset::Front
+                | crate::hud::weather::WeatherPreset::Rain
+                | crate::hud::weather::WeatherPreset::Storm
+        );
+    // Keep a continuous living base airflow bed (`>= 0.24`) throughout active storm/rain/front
+    // presets so stage transitions and front wraparound never dip into wind silence.
+    let base_wind = if active_storm_preset { 0.24 } else { 0.0 };
+    let wind = (speed / 16.0).clamp(0.0, 1.0).max(base_wind);
+    let wind_pan = if speed > 1e-3 {
+        ((wx * right_xy[0] + wy * right_xy[1]) / speed).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let gust = front.map_or(0.0, |s| s.gust);
+    let storm = front.map_or((st.lightning_per_minute / 8.0).clamp(0.0, 1.0), |s| {
+        s.front.max(0.18)
+    });
+    WeatherAudio {
+        rain: st.rain,
+        wind,
+        snow: st.snow,
+        storm,
+        gust,
+        wind_pan,
+        shelter,
+    }
+}
+
+/// Converts a world-metre strike contact into a listener-relative delayed [`ThunderStrike`].
+pub(crate) fn thunder_from_world(
+    cam_m: [f32; 3],
+    right_xy: [f32; 2],
+    pos_m: [f32; 3],
+    strength: f32,
+    seed: u32,
+) -> ThunderStrike {
+    let dx = pos_m[0] - cam_m[0];
+    let dy = pos_m[1] - cam_m[1];
+    let dz = pos_m[2] - cam_m[2];
+    let dist_m = (dx * dx + dy * dy + dz * dz).sqrt();
+    let horiz = dx.hypot(dy);
+    let pan = if horiz > 1e-3 {
+        ((dx * right_xy[0] + dy * right_xy[1]) / horiz).clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    ThunderStrike {
+        distance_m: dist_m,
+        pan,
+        strength,
+        seed,
+    }
+}
+
 /// Opens the default input device into a stream played at the listener with its direct path
 /// off; prints the device, or why it could not.
 pub(crate) fn open_mic(output: &Output) -> Option<Mic> {
@@ -640,5 +769,38 @@ mod tests {
         };
         assert!(!flat.take_room(2.666));
         assert_eq!(flat.room, Some(2.666));
+    }
+
+    /// `StormFront` + `weather_audio_target` keeps continuous living airflow (`wind >= 0.22`)
+    /// across the entire `0..duration_ticks` cycle including stage transitions and wraparound.
+    #[test]
+    fn storm_front_audio_wind_has_no_silence_gaps_across_full_cycle() {
+        let mut modes = parse_args_from(argv(&["--source", "ruins", "--weather", "front"]))
+            .expect("parses")
+            .start_modes(0.0);
+        let front = modes
+            .weather_modes
+            .sim
+            .storm_front()
+            .expect("front preset attaches StormFront");
+        let dur = front.duration_ticks;
+        modes.weather_modes.sim.set_tick(0);
+        let mut min_wind = f32::INFINITY;
+        let mut max_wind = 0.0_f32;
+        for step in (0..=dur).step_by(6) {
+            modes.weather_modes.sim.set_tick(step);
+            modes.weather_modes.sim.set_storm_front(Some(front));
+            let wa = weather_audio_target(&modes, crate::cli::RunMode::Ruins, 0.0, [1.0, 0.0]);
+            min_wind = min_wind.min(wa.wind);
+            max_wind = max_wind.max(wa.wind);
+        }
+        assert!(
+            min_wind >= 0.22,
+            "StormFront wind must never drop below 0.22 across 0..duration_ticks (min={min_wind:.4})"
+        );
+        assert!(
+            max_wind > 0.60,
+            "StormFront wind must swell strongly in gusts/squalls (max={max_wind:.4})"
+        );
     }
 }

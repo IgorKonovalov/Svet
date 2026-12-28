@@ -16,7 +16,7 @@ use crate::frame::{
 };
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
-use crate::weather::{Weather, WeatherQuality};
+use crate::weather::{Weather, WeatherQuality, WeatherZone, WeatherZoneKind};
 
 /// WGSL source of the post-FSR 2 precipitation render pass.
 pub(crate) const PRECIP_WGSL: &str = include_str!("shaders/precip.wgsl");
@@ -61,6 +61,8 @@ pub(crate) struct PrecipUniform {
     pub(crate) sky_lit: [f32; 4],
     /// `[rain_count, snow_count, contact_count, seed_lo]`
     pub(crate) counts: [u32; 4],
+    /// `[spore_count, drip_zone_only, snow_zone_only, zone_count]` (`ADR-0134`)
+    pub(crate) zone_counts: [u32; 4],
     /// `[window_min_x, y, z, window_min_mod]`
     pub(crate) window_min: [i32; 4],
     /// `[window_size_x, y, z, units_per_shard]`
@@ -83,6 +85,8 @@ pub(crate) struct PrecipPrepare<'a> {
     pub(crate) world: &'a GpuWorld,
     pub(crate) params: &'a Params,
     pub(crate) weather: &'a Weather,
+    pub(crate) weather_uniform: &'a wgpu::Buffer,
+    pub(crate) zones: &'a [WeatherZone],
     pub(crate) quality: WeatherQuality,
     pub(crate) fall_map: Option<&'a FallMapPlan>,
     pub(crate) fall_sentinel: &'a wgpu::Texture,
@@ -148,6 +152,16 @@ fn precip_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             storage(8),
             storage(9),
             storage(10),
+            wgpu::BindGroupLayoutEntry {
+                binding: 11,
+                visibility: vf,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
         ],
     })
 }
@@ -205,6 +219,23 @@ fn build_precip_pipeline(
 /// no depth), for a pipeline-creation reading outside the frame.
 pub(crate) fn precip_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
     build_precip_pipeline(device, &precip_layout(device), &precip_source())
+}
+
+/// Peak intensities for active `(Drip, Snow, Spores)` weather zones.
+fn zone_precip_peaks(zones: &[WeatherZone]) -> (f32, f32, f32) {
+    let (mut drip, mut snow, mut spores) = (0.0_f32, 0.0_f32, 0.0_f32);
+    for z in zones {
+        if !z.is_active() {
+            continue;
+        }
+        match z.kind {
+            WeatherZoneKind::Drip => drip = drip.max(z.intensity),
+            WeatherZoneKind::Snow => snow = snow.max(z.intensity),
+            WeatherZoneKind::Spores => spores = spores.max(z.intensity),
+            WeatherZoneKind::Arcs => {}
+        }
+    }
+    (drip, snow, spores)
 }
 
 /// Computes `(rain_count, snow_count, contact_edge)` for one frame's precipitation pass.
@@ -301,14 +332,22 @@ impl PrecipState {
             return None;
         }
         let st = args.weather.state();
-        if st.rain <= 0.0 && st.snow <= 0.0 {
+        let (zone_drip, zone_snow, zone_spores) = zone_precip_peaks(args.zones);
+        let eff_rain = st.rain.max(zone_drip);
+        let eff_snow = st.snow.max(zone_snow);
+        if eff_rain <= 0.0 && eff_snow <= 0.0 && zone_spores <= 0.0 {
             return None;
         }
         let scale = args.quality.particle_scale();
         let (rain_count, snow_count, contact_edge) =
-            precip_instance_counts(args.quality, st.rain, st.snow);
+            precip_instance_counts(args.quality, eff_rain, eff_snow);
+        let spore_count = if zone_spores > 0.0 {
+            ((6_000.0 * scale * zone_spores).round() as u32).clamp(128, 12_000)
+        } else {
+            0
+        };
         let contact_count = contact_edge * contact_edge;
-        let total_instances = rain_count + snow_count + contact_count;
+        let total_instances = rain_count + snow_count + contact_count + spore_count;
         if total_instances == 0 {
             return None;
         }
@@ -356,7 +395,12 @@ impl PrecipState {
                 args.weather.time_s(),
                 scale,
             ],
-            weather_rates: [st.rain, st.snow, m.wetness, m.snow_cover],
+            weather_rates: [
+                eff_rain,
+                eff_snow,
+                m.wetness.max(zone_drip),
+                m.snow_cover.max(zone_snow),
+            ],
             wind_advect: [st.wind_m_s[0], st.wind_m_s[1], adv[0], adv[1]],
             fall_origin: [
                 fall_origin_m[0],
@@ -376,6 +420,12 @@ impl PrecipState {
                 snow_count,
                 contact_count,
                 args.weather.seed() as u32,
+            ],
+            zone_counts: [
+                spore_count,
+                u32::from(zone_drip > 0.0 && st.rain <= 0.0),
+                u32::from(zone_snow > 0.0 && st.snow <= 0.0),
+                args.zones.len() as u32,
             ],
             window_min: [
                 args.params.window_min[0],
@@ -402,7 +452,7 @@ impl PrecipState {
         let bind = args.binds.io_at(
             args.device,
             &self.layout,
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
             &[
                 Res::Buf(&self.uniform),
                 Res::Tex(fall_tex),
@@ -415,6 +465,7 @@ impl PrecipState {
                 Res::Buf(args.world.pool_shard(1)),
                 Res::Buf(args.world.pool_shard(2)),
                 Res::Buf(args.world.pool_shard(3)),
+                Res::Buf(args.weather_uniform),
             ],
         );
         Some(PrecipPlan {

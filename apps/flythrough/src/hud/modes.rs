@@ -790,7 +790,6 @@ impl Modes {
             out.push_str(", ");
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             clouds::write_lighting_words(out, &self.cloud_modes);
-            weather::write_lighting_words(out, &self.weather_modes);
             out.push_str(self.leaf_shadow.words());
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
@@ -799,6 +798,7 @@ impl Modes {
                 out.push_str("vines on, ");
             }
         }
+        weather::write_lighting_words(out, &self.weather_modes);
         if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
             if a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S {
                 let _ = write!(out, "exposure rate {} EV/s, ", a.rate_ev_s);

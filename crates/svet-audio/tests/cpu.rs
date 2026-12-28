@@ -26,3 +26,5 @@ mod room;
 mod stream;
 #[path = "cpu/walking.rs"]
 mod walking;
+#[path = "cpu/weather_rain.rs"]
+mod weather_rain;

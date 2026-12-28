@@ -652,7 +652,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
         ],
         lazy: true,
     },
-    // Low-res 192 x 64 upper-hemisphere cloud + cirrus LUT (`cloud_sky.wgsl`, ADR-0030).
+    // Low-res 192 x 64 upper-hemisphere cloud + cirrus LUT (`cloud_sky.wgsl`, ADR-0030, ADR-0134).
     PassSpec {
         label: "cloud sky",
         modules: &[
@@ -660,6 +660,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             CLOUDS_COMMON_WGSL,
+            WEATHER_WGSL,
             CLOUD_SKY_WGSL,
         ],
         entry: "cloud_sky",
@@ -671,7 +672,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
         ],
         lazy: true,
     },
-    // Quarter-res 2x2 amortised volumetric cumulus march (`cloud_march.wgsl`, ADR-0030).
+    // Quarter-res 2x2 amortised volumetric cumulus march (`cloud_march.wgsl`, ADR-0030, ADR-0134).
     PassSpec {
         label: "cloud march",
         modules: &[
@@ -679,6 +680,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             CLOUDS_COMMON_WGSL,
+            WEATHER_WGSL,
             CLOUD_MARCH_WGSL,
         ],
         entry: "cloud_march",

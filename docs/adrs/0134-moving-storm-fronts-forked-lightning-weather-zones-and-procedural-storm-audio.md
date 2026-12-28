@@ -1,6 +1,6 @@
 # ADR-0134: Moving storm fronts, 5-stage forked lightning, subterranean weather zones and procedural storm audio
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-21
 > **Related plan(s):** [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)
 
@@ -112,5 +112,8 @@ Alternatives A–B: `FallMap` from `ceiling_z_m` handles `32k` particles on the 
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the
-body.)_
+Accepted 2026-12-28 on [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md):
+
+- **3D lightning and cloud-pocket afterglow:** `LightningMesh` allocates a lazy `72,000 B` (`70.3 KiB <= 216 KiB`) segment buffer on first bolt (`+0 B` while idle or clear) and `+0 B` extra 3D light volume; `gpu:lightning` peaks at `0.006 ms` RTX 3080 `Floor` 1080p (`0.000 ms` between strikes), while `StormFront` rain curtains/rainbow + storm-cloud tint add `+0.10–0.12 ms` (`Floor`/`Rich`, well within the `<= 0.45 ms` combined bar) and post-meter material-tinted canyon flashes keep `meter_tiles` bit-identical (`0` `AutoExposure` pumping). Pure intra-cloud ("sheet") lightning also shipped as a first-class discharge kind driving Schneider's cloud-pocket multi-scatter without a ground ribbon.
+- **Subterranean `WeatherZone`s:** `Frame::set_weather_zones` (`MAX_WEATHER_ZONES = 16`, `1,008 B` in existing `WeatherUniform`, `+0` `world_layout` bindings) traces `FallMap` downward from `ceiling_z_m` inside bounded cavern AABBs for `Drip`, `Snow`, `Spores` and `Arcs`, keeping bridge shadows and outside caves byte-identical to clear/dry baselines.
+- **Procedural `WeatherSynth` refinement:** Morning-window listening replaced the initial white-noise rain wash and regular bubble-ping clock with a decorrelated stereo pink-tilted + sparse velvet-noise sheet plus a `24`-slot Poisson-timed multi-timbre drop pool (soft stone/soil thuds, mid-band foliage patter, subtle wet-puddle / `2.4 s` eaves-runoff bubbles), gapless continuous storm-front wind airflow across stage transitions and wraparound, and `3` seed-/distance-varied thunder archetypes (`1.1–1.8 s` close whip-crack, `2.5–4.5 s` multi-peaked crooked-channel roll, `4.6–7.2 s` long rolling intra-cloud rumble). Total fixed RAM settled at `1,254,448 B` (`1.196 MiB`), `0` callback allocations, and `0.0157 ms` per `256`-frame `48 kHz` block on Ryzen 9 5900HS (`0.468 ms` stacked on `32` turning HRTF voices, `<= 1.0 ms` met).

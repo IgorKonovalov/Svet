@@ -42,7 +42,8 @@ use crate::rubble::{
 };
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use crate::weather::{
-    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP,
+    MAX_WEATHER_ZONES, WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH,
+    WEATHER_FLAG_POCKET, WEATHER_FLAG_PRECIP, WEATHER_FLAG_STORM_FRONT, WEATHER_FLAG_ZONES,
 };
 use svet_world::MaterialFlags;
 
@@ -256,11 +257,15 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("CLOUD_FLAG_BSM", CLOUD_FLAG_BSM),
     ("CLOUD_FLAG_SKY_LUT", CLOUD_FLAG_SKY_LUT),
     ("CLOUD_FLAG_EVERY_PIXEL", CLOUD_FLAG_EVERY_PIXEL),
-    // Cosmetic weather (`weather.rs`, ADR-0031).
+    // Cosmetic weather (`weather.rs`, ADR-0031, ADR-0134).
     ("WEATHER_FLAG_ACTIVE", WEATHER_FLAG_ACTIVE),
     ("WEATHER_FLAG_FALL_MAP", WEATHER_FLAG_FALL_MAP),
     ("WEATHER_FLAG_FLASH", WEATHER_FLAG_FLASH),
     ("WEATHER_FLAG_PRECIP", WEATHER_FLAG_PRECIP),
+    ("WEATHER_FLAG_STORM_FRONT", WEATHER_FLAG_STORM_FRONT),
+    ("WEATHER_FLAG_POCKET", WEATHER_FLAG_POCKET),
+    ("WEATHER_FLAG_ZONES", WEATHER_FLAG_ZONES),
+    ("MAX_WEATHER_ZONES", MAX_WEATHER_ZONES as u32),
     // Tier 3 GPU micro-rubble (`rubble.rs`, ADR-0138).
     ("CHIP_ALIVE", CHIP_ALIVE),
     ("CHIP_SLEEPING", CHIP_SLEEPING),
@@ -406,6 +411,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("cloud_bsm.wgsl", include_str!("../shaders/cloud_bsm.wgsl")),
     ("weather.wgsl", include_str!("../shaders/weather.wgsl")),
     ("fall_map.wgsl", include_str!("../shaders/fall_map.wgsl")),
+    ("lightning.wgsl", include_str!("../shaders/lightning.wgsl")),
     ("precip.wgsl", include_str!("../shaders/precip.wgsl")),
     (
         "rubble_step.wgsl",
@@ -615,6 +621,11 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         "exposure",
     ));
     out.push(s("far raster", super::far_field::raster_source(), "fs"));
+    out.push(s(
+        "lightning",
+        crate::lightning::lightning_source(),
+        "fs_lightning",
+    ));
     out.push(s("precip", crate::precip::precip_source(), "fs_precip"));
     out.push(s(
         "rubble draw",

@@ -204,7 +204,25 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
             // Energy-conserving sky ambient modulated by height & cloud interior depth.
             let amb_vis = mix(0.42, 1.0, h_frac) * exp(-sigma * 18.0);
             let amb_l = mix(amb_bot, amb_top, h_frac) * amb_vis;
-            let s_in = key_l * (ms * 1.15) + amb_l;
+            var s_in = key_l * (ms * 1.15) + amb_l;
+            if (weather_storm_front_active()) {
+                s_in *= cloud_storm_belly_tint(h_frac, tau_sun, weather.storm_timing.y);
+            }
+            if (weather_lightning_pocket_active()) {
+                let pocket_scale = max(
+                    max(max(sky.key_e.x, sky.key_e.y), sky.key_e.z) * 0.58,
+                    max(max(amb_top.x, amb_top.y), amb_top.z) * 9.0 + 6.8,
+                );
+                s_in += cloud_lightning_pocket(
+                    p_m,
+                    sigma,
+                    h_frac,
+                    weather.pocket_pos.xyz,
+                    weather.discharge,
+                    weather.impact_pos.w,
+                    pocket_scale,
+                );
+            }
             // Analytical segment integral `S * (1 - exp(-sigma dt)) / sigma` -> `S * (1 - step_tr)`
             // with cloud albedo ~0.96.
             let step_l = s_in * 0.96 * (1.0 - step_tr);

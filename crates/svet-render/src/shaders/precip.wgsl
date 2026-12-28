@@ -32,6 +32,7 @@ const KIND_RAIN: u32 = 0u;
 const KIND_SNOW: u32 = 1u;
 const KIND_SPLASH: u32 = 2u;
 const KIND_RING: u32 = 3u;
+const KIND_SPORE: u32 = 4u;
 
 struct PrecipUniform {
     cam_origin: vec4<f32>,
@@ -46,9 +47,35 @@ struct PrecipUniform {
     fall_slant: vec4<f32>,
     sky_lit: vec4<f32>,
     counts: vec4<u32>,
+    zone_counts: vec4<u32>,
     window_min: vec4<i32>,
     window_size: vec4<i32>,
     mirror_info: vec4<u32>,
+};
+
+struct WeatherZoneGpu {
+    min_ceil: vec4<f32>,
+    max_inten: vec4<f32>,
+    wind_kind: vec4<f32>,
+};
+
+struct WeatherUniform {
+    info: vec4<u32>,
+    precip: vec4<f32>,
+    moisture: vec4<f32>,
+    wind_wash: vec4<f32>,
+    flash: vec4<f32>,
+    fall_origin: vec4<f32>,
+    fall_slant: vec4<f32>,
+    precip_params: vec4<f32>,
+    storm_axis: vec4<f32>,
+    storm_timing: vec4<f32>,
+    curtain_bow: vec4<f32>,
+    discharge: vec4<f32>,
+    impact_pos: vec4<f32>,
+    pocket_pos: vec4<f32>,
+    zone_info: vec4<u32>,
+    zones: array<WeatherZoneGpu, MAX_WEATHER_ZONES>,
 };
 
 @group(0) @binding(0) var<uniform> precip: PrecipUniform;
@@ -62,6 +89,36 @@ struct PrecipUniform {
 @group(0) @binding(8) var<storage, read> brick_pool1: array<u32>;
 @group(0) @binding(9) var<storage, read> brick_pool2: array<u32>;
 @group(0) @binding(10) var<storage, read> brick_pool3: array<u32>;
+@group(0) @binding(11) var<uniform> weather_z: WeatherUniform;
+
+// Returns `vec2(intensity, ceiling_z_m)` if `p_m` sits inside an active subterranean zone of
+// `want_kind` (`0 = Drip`, `1 = Snow`, `2 = Spores`), else `vec2(0.0)`.
+fn precip_in_zone_kind(p_m: vec3<f32>, want_kind: f32) -> vec2<f32> {
+    let count = min(weather_z.zone_info.x, MAX_WEATHER_ZONES);
+    if (count == 0u) {
+        return vec2<f32>(0.0);
+    }
+    var best_ceil = 1.0e30;
+    var best_inten = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let z = weather_z.zones[i];
+        if (z.wind_kind.w < 0.5 || abs(z.wind_kind.z - want_kind) > 0.25) {
+            continue;
+        }
+        let lo = z.min_ceil.xyz;
+        let hi = z.max_inten.xyz;
+        let ceil_z = min(z.min_ceil.w, hi.z);
+        if (p_m.x >= lo.x && p_m.x <= hi.x
+            && p_m.y >= lo.y && p_m.y <= hi.y
+            && p_m.z >= lo.z && p_m.z <= ceil_z) {
+            if (ceil_z < best_ceil) {
+                best_ceil = ceil_z;
+                best_inten = z.max_inten.w;
+            }
+        }
+    }
+    return vec2<f32>(best_inten, best_ceil);
+}
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -256,6 +313,12 @@ fn emit_rain(ii: u32, corner: vec2<f32>) -> VOut {
     let offset = vec3<f32>(adv.x * drag, adv.y * drag, -v_fall * time_s);
     let base = vec3<f32>(h0, h1, h2) * box_sz;
     var p_head = box_min + fract((base + offset - box_min) / box_sz) * box_sz;
+    if (precip.zone_counts.y != 0u) {
+        let z_drip = precip_in_zone_kind(p_head, 0.0);
+        if (z_drip.x <= 0.0) {
+            return collapsed_out();
+        }
+    }
     let p_tail = p_head - vel * 0.015;
 
     // Shelter culling against slanted `FallMap` `.r` (`ADR-0031`).
@@ -339,6 +402,12 @@ fn emit_snow(ii: u32, corner: vec2<f32>) -> VOut {
     let offset = vec3<f32>(adv.x * drag, adv.y * drag, -v_fall * time_s) + flutter;
     let base = vec3<f32>(h0, h1, h2) * box_sz;
     let p_m = box_min + fract((base + offset - box_min) / box_sz) * box_sz;
+    if (precip.zone_counts.z != 0u) {
+        let z_snow = precip_in_zone_kind(p_m, 1.0);
+        if (z_snow.x <= 0.0) {
+            return collapsed_out();
+        }
+    }
 
     let slant = precip.fall_slant.xy;
     let z_top = precip_fall_z(p_m.xy + slant * p_m.z);
@@ -427,26 +496,27 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
     let rate_j = p_rand(cell_seed + 2u);
     let variant = p_rand(cell_seed + 3u);
 
-    // Cycle life per world cell; pick lifetime after classifying surface below.
-    let base_rate = mix(2.2, 4.0, rate_j);
+    // Cycle life per world cell; surface-specific duty cycles & impact windows applied below.
+    let base_rate = mix(2.0, 3.8, rate_j);
     let cyc = time_s * base_rate + phase0;
     let gen = bitcast<u32>(i32(floor(cyc)));
     let age = fract(cyc);
     let g_seed = cell_seed ^ p_hash(gen * 0x27D4EB2Du + 17u);
 
-    // Gate density proportionally to active rain rate.
-    if (p_rand(g_seed + 4u) > clamp(rain * 1.15, 0.0, 1.0)) {
-        return collapsed_out();
-    }
-
-    let jx = 0.15 + 0.70 * p_rand(g_seed + 5u);
-    let jy = 0.15 + 0.70 * p_rand(g_seed + 6u);
+    let jx = 0.12 + 0.76 * p_rand(g_seed + 5u);
+    let jy = 0.12 + 0.76 * p_rand(g_seed + 6u);
     let u_xy = (vec2<f32>(cell) + vec2<f32>(jx, jy)) * PRECIP_CONTACT_CELL_M;
     let z_top_m = precip_fall_z(u_xy);
     if (z_top_m <= PRECIP_VOID_Z) {
         return collapsed_out();
     }
     let p_hit = vec3<f32>(u_xy.x - slant.x * z_top_m, u_xy.y - slant.y * z_top_m, z_top_m);
+    if (precip.zone_counts.y != 0u) {
+        let z_drip = precip_in_zone_kind(p_hit + vec3<f32>(0.0, 0.0, 0.05), 0.0);
+        if (z_drip.x <= 0.0) {
+            return collapsed_out();
+        }
+    }
     let dist_m = length(p_hit - cam_m);
     if (dist_m < 0.35 || dist_m > 26.0) {
         return collapsed_out();
@@ -460,12 +530,16 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
     );
     let is_liq = precip_is_liquid_voxel(v_c);
 
-    // 1. Concentric ripple ring strictly on `MaterialFlags::LIQUID` with 8-point octagon check.
+    // 1. Concentric ripple ring strictly on `MaterialFlags::LIQUID` with 8-point octagon check
+    //    and natural `~35 %` cell duty cycle + varied max radius.
     if (is_liq) {
         if (rain <= 0.0 || (precip.mirror_info.w & PF_LIQUID_ACTIVE) == 0u) {
             return collapsed_out();
         }
-        let r_max = mix(0.20, 0.36, variant);
+        if (p_rand(g_seed + 4u) > clamp(rain * 0.36, 0.0, 0.38)) {
+            return collapsed_out();
+        }
+        let r_max = mix(0.14, 0.36, p_rand(g_seed + 7u));
         if (!liquid_octagon_clear(p_hit.xy, z_top_m, v_c.z, r_max)) {
             return collapsed_out();
         }
@@ -479,7 +553,8 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
         if (prj.z <= 0.15) {
             return collapsed_out();
         }
-        let alpha = (1.0 - age) * smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(14.0, 24.0, dist_m)) * 0.72;
+        let a_var = mix(0.42, 0.68, variant);
+        let alpha = (1.0 - age) * smoothstep(0.0, 0.08, age) * (1.0 - smoothstep(14.0, 24.0, dist_m)) * a_var;
         return VOut(
             vec4<f32>(prj.xy, 0.0, 1.0),
             corner,
@@ -495,34 +570,100 @@ fn emit_contact(ci: u32, corner: vec2<f32>) -> VOut {
         return collapsed_out();
     }
 
-    // 3. Upward splash jet on open non-snow solid ground during rain.
-    if (rain <= 0.0) {
+    // 3. Sparse, organic micro-droplet ground splash on open non-snow solid ground:
+    //    modulated by 2D low-frequency world-XY rain-sheet patchiness (`~16–28 %` active cells),
+    //    firing only during the brief impact window `age < 0.24`, fading out cleanly by `9 m`.
+    if (rain <= 0.0 || dist_m > 9.5 || age >= 0.24) {
         return collapsed_out();
     }
-    let jet_h = mix(0.05, 0.14, variant) * (4.0 * age * (1.0 - age));
-    let jet_w = mix(0.04, 0.09, variant) * (0.45 + 0.55 * age);
-    if (jet_h < 0.01) {
+    let px = p_hit.xy * 0.21;
+    let patch_n = 0.5
+        + 0.5
+            * sin(px.x + 0.65 * sin(px.y * 1.37 + time_s * 0.14))
+            * cos(px.y * 0.91 - 0.55 * cos(px.x * 1.13 - time_s * 0.11));
+    let spawn_prob = clamp(rain * mix(0.16, 0.28, patch_n), 0.0, 0.28);
+    if (p_rand(g_seed + 4u) > spawn_prob) {
         return collapsed_out();
     }
-    let drift = precip.wind_advect.xy * (0.008 * age);
+    let s_age = age / 0.24;
+    let sz_r = p_rand(g_seed + 7u);
+    let jet_h = mix(0.018, 0.045, sz_r) * (4.0 * s_age * (1.0 - s_age));
+    let jet_w = mix(0.016, 0.038, p_rand(g_seed + 8u)) * (0.42 + 0.58 * s_age);
+    if (jet_h < 0.004) {
+        return collapsed_out();
+    }
+    let drift = precip.wind_advect.xy * (0.004 * s_age);
     let to_cam_xy = vec2<f32>(cam_m.x - p_hit.x, cam_m.y - p_hit.y);
     let len_xy = max(length(to_cam_xy), 1e-4);
     let side = vec3<f32>(-to_cam_xy.y / len_xy, to_cam_xy.x / len_xy, 0.0);
     let v_up = corner.y * 0.5 + 0.5;
-    let world_p = vec3<f32>(p_hit.x + drift.x, p_hit.y + drift.y, z_top_m + 0.005)
-        + side * (corner.x * jet_w)
+    let tilt = (p_rand(g_seed + 9u) - 0.5) * 0.018 * v_up;
+    let world_p = vec3<f32>(p_hit.x + drift.x, p_hit.y + drift.y, z_top_m + 0.004)
+        + side * (corner.x * jet_w + tilt)
         + vec3<f32>(0.0, 0.0, v_up * jet_h);
     let prj = project_world_m(world_p);
     if (prj.z <= 0.15) {
         return collapsed_out();
     }
-    let alpha = (1.0 - age) * smoothstep(0.0, 0.10, age) * (1.0 - smoothstep(10.0, 20.0, dist_m)) * 0.65;
+    let a_jit = mix(0.14, 0.26, p_rand(g_seed + 10u));
+    let alpha = (1.0 - s_age) * smoothstep(0.0, 0.14, s_age) * (1.0 - smoothstep(4.5, 9.0, dist_m)) * a_jit;
     return VOut(
         vec4<f32>(prj.xy, 0.0, 1.0),
         vec2<f32>(corner.x, v_up),
         world_p,
-        vec2<f32>(alpha, age),
+        vec2<f32>(alpha, s_age),
         vec2<u32>(KIND_SPLASH, g_seed),
+    );
+}
+
+fn emit_spore(ii: u32, corner: vec2<f32>) -> VOut {
+    let seed = precip.counts.w ^ (ii * 0x27D4EB2Du + 0x517CC1B7u);
+    let h0 = p_rand(seed);
+    let h1 = p_rand(seed + 1u);
+    let h2 = p_rand(seed + 2u);
+    let h3 = p_rand(seed + 3u);
+    let h4 = p_rand(seed + 4u);
+    let box_sz = vec3<f32>(28.0, 28.0, 20.0);
+    let cam_m = precip.cam_origin.xyz * precip.cam_origin.w;
+    let box_min = cam_m - 0.5 * box_sz;
+    let time_s = precip.cam_misc2.z;
+    let phi = time_s * (0.7 + 0.8 * h4) + h0 * (2.0 * PRECIP_PI);
+    let drift = vec3<f32>(
+        0.35 * cos(phi) + precip.wind_advect.x * 0.15 * time_s,
+        0.35 * sin(phi * 1.17) + precip.wind_advect.y * 0.15 * time_s,
+        0.22 * sin(phi * 0.65) + (0.08 + 0.12 * h3) * time_s,
+    );
+    let base = vec3<f32>(h0, h1, h2) * box_sz;
+    let p_m = box_min + fract((base + drift - box_min) / box_sz) * box_sz;
+    let z_sp = precip_in_zone_kind(p_m, 2.0);
+    if (z_sp.x <= 0.0) {
+        return collapsed_out();
+    }
+    let prj = project_world_m(p_m);
+    if (prj.z <= 0.30) {
+        return collapsed_out();
+    }
+    let out_sz = precip.cam_misc.yz;
+    let mote_d_m = mix(0.032, 0.068, h3);
+    let tan_v = precip.cam_fwd.w + precip.cam_misc.x;
+    let px_per_m = out_sz.y / max(prj.z * tan_v, 1e-4);
+    let size_px = clamp(mote_d_m * px_per_m, 2.5, 11.0);
+    let pulse = 0.60 + 0.40 * sin(time_s * (1.8 + 1.6 * h4) + h1 * (2.0 * PRECIP_PI));
+    let near_fade = smoothstep(0.30, 1.0, prj.z);
+    let dist_fade = 1.0 - smoothstep(10.0, 26.0, prj.z);
+    let alpha = clamp(0.88 * pulse * near_fade * dist_fade * z_sp.x, 0.0, 0.92);
+    if (alpha < 0.01) {
+        return collapsed_out();
+    }
+    let px_center = (prj.xy * 0.5 + 0.5) * out_sz;
+    let px_pos = px_center + corner * (0.5 * size_px);
+    let ndc = (px_pos / out_sz) * 2.0 - 1.0;
+    return VOut(
+        vec4<f32>(ndc, 0.0, 1.0),
+        corner,
+        p_m,
+        vec2<f32>(alpha, pulse),
+        vec2<u32>(KIND_SPORE, seed),
     );
 }
 
@@ -531,13 +672,17 @@ fn vs_precip(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
     let corner = quad_corner(vi);
     let rain_n = precip.counts.x;
     let snow_n = precip.counts.y;
+    let contact_n = precip.counts.z;
     if (ii < rain_n) {
         return emit_rain(ii, corner);
     }
     if (ii < rain_n + snow_n) {
         return emit_snow(ii - rain_n, corner);
     }
-    return emit_contact(ii - rain_n - snow_n, corner);
+    if (ii < rain_n + snow_n + contact_n) {
+        return emit_contact(ii - rain_n - snow_n, corner);
+    }
+    return emit_spore(ii - rain_n - snow_n - contact_n, corner);
 }
 
 fn precip_display(x: vec3<f32>) -> vec3<f32> {
@@ -576,7 +721,7 @@ fn fs_precip(in: VOut) -> @location(0) vec4<f32> {
     let cam_m = precip.cam_origin.xyz * vox_m;
     let t_part_m = length(in.world_m - cam_m);
 
-    if (kind == KIND_RAIN || kind == KIND_SNOW) {
+    if (kind == KIND_RAIN || kind == KIND_SNOW || kind == KIND_SPORE) {
         if (t_part_m >= t_scene_m - 0.05) {
             discard;
         }
@@ -605,15 +750,43 @@ fn fs_precip(in: VOut) -> @location(0) vec4<f32> {
         shape = exp(-r2 * 2.4) * soft * soft;
         tint = vec3<f32>(0.92, 0.94, 0.98);
     } else if (kind == KIND_SPLASH) {
-        // Multi-crown upward bell jet (`uv.x in [-1, 1]`, `uv.y in [0, 1]`).
+        // Asymmetric micro-droplet spray (`uv.x in [-1, 1]`, `uv.y in [0, 1]`): soft impact mist
+        // plus 3 seed-varied micro-droplets arcing asymmetrically instead of uniform `\|/` forks.
+        let s = in.kind_seed.y;
         let h = in.uv.y;
-        let crown_r = 0.25 + 0.65 * sqrt(max(h, 0.0));
-        let dx = abs(in.uv.x);
-        let center_jet = exp(-dx * dx * 18.0) * (1.0 - 0.5 * h);
-        let rim_d = (dx - crown_r) * 5.5;
-        let rim = exp(-rim_d * rim_d) * smoothstep(0.05, 0.45, h);
-        shape = clamp(center_jet + 0.8 * rim, 0.0, 1.0) * (1.0 - smoothstep(0.75, 1.0, h));
-        tint = vec3<f32>(0.88, 0.92, 0.98);
+        let x = in.uv.x;
+        let sh = sqrt(max(h, 0.02));
+        let b0_x = (p_rand(s + 11u) - 0.5) * 0.42 + (p_rand(s + 12u) - 0.5) * 0.36 * h;
+        let b0_h = mix(0.42, 0.88, p_rand(s + 13u));
+        let b1_x = -mix(0.20, 0.76, p_rand(s + 14u)) * sh;
+        let b1_h = mix(0.28, 0.76, p_rand(s + 15u));
+        let b2_x = mix(0.18, 0.78, p_rand(s + 16u)) * sh;
+        let b2_h = mix(0.24, 0.72, p_rand(s + 17u));
+        let d0 = vec2<f32>((x - b0_x) * 4.4, (h - b0_h * 0.72) * 2.9);
+        let d1 = vec2<f32>((x - b1_x) * 5.0, (h - b1_h * 0.66) * 3.4);
+        let d2 = vec2<f32>((x - b2_x) * 5.0, (h - b2_h * 0.66) * 3.4);
+        let base_mist = exp(-(x * x * 3.0 + h * h * 8.0)) * 0.50;
+        let beads = exp(-dot(d0, d0)) * 0.85
+            + exp(-dot(d1, d1)) * 0.68
+            + exp(-dot(d2, d2)) * 0.62;
+        shape = clamp(base_mist + beads, 0.0, 1.0)
+            * smoothstep(0.0, 0.12, h)
+            * (1.0 - smoothstep(0.76, 1.0, h));
+        tint = vec3<f32>(0.84, 0.88, 0.94);
+    } else if (kind == KIND_SPORE) {
+        let r2 = dot(in.uv, in.uv);
+        if (r2 > 1.0) {
+            discard;
+        }
+        let soft = 1.0 - r2;
+        shape = exp(-r2 * 2.8) * soft;
+        let a = clamp(alpha_base * shape, 0.0, 1.0);
+        if (a <= 0.004) {
+            discard;
+        }
+        // Soft bioluminescent cyan-emerald glow independent of outdoor sky radiance.
+        let glow = vec3<f32>(0.34, 0.92, 0.74) * (0.85 + 0.55 * in.alpha_age.y);
+        return vec4<f32>(precip_display(glow), a);
     } else {
         // Concentric expanding damped ripple ring (`uv in [-1, 1]^2`).
         let r = length(in.uv);

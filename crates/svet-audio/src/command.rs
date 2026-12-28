@@ -9,6 +9,7 @@ use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
 use crate::mixer::MixSettings;
 use crate::stream::StreamReader;
 use crate::voice::{AcousticTargets, PlaySettings, Sound, VoiceId};
+use crate::weather::{ThunderStrike, WeatherAudio};
 use crate::{AudioError, Listener};
 
 /// Slots in the command channel.
@@ -46,6 +47,10 @@ pub enum Command {
     SetRoom(RoomTargets),
     /// The balance: echo gain, direct delay, the tail's settings.
     SetMix(MixSettings),
+    /// Continuous procedural storm/rain/wind/snow/shelter audio targets (`ADR-0134`).
+    SetWeatherAudio(WeatherAudio),
+    /// Triggers a delayed, air-absorbed stereo thunder strike (`ADR-0134`).
+    TriggerThunder(ThunderStrike),
 }
 
 pub(crate) struct CommandSender(SyncSender<Command>);

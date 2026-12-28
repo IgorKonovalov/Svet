@@ -317,12 +317,12 @@ mod tests {
         assert_eq!(Fsr2Stage::decode(16_777_216.0), None);
     }
 
-    /// FSR's passes sit right after `composite`, followed by `rubble draw`, `precip` and
-    /// `exposure`, with the bloom's slots between the accumulate pass and RCAS.
+    /// FSR's passes sit right after `composite`, followed by `rubble draw`, `lightning`, `precip`
+    /// and `exposure`, with the bloom's slots between the accumulate pass and RCAS.
     #[test]
     fn fsrs_passes_close_the_frame_passes() {
         let bloom = crate::frame::BLOOM_PASSES.len();
-        let n = crate::FRAME_PASSES.len() - 3 - FSR2_PASSES.len() - bloom;
+        let n = crate::FRAME_PASSES.len() - 4 - FSR2_PASSES.len() - bloom;
         let acc = FSR2_PASSES.len() - 2;
         assert_eq!(crate::FRAME_PASSES[n..n + acc], FSR2_PASSES[..acc]);
         assert_eq!(
@@ -335,8 +335,12 @@ mod tests {
         );
         assert_eq!(FSR2_PASSES[acc - 1], "fsr2 accumulate");
         assert_eq!(
-            crate::FRAME_PASSES[crate::FRAME_PASSES.len() - 3],
+            crate::FRAME_PASSES[crate::FRAME_PASSES.len() - 4],
             "rubble draw"
+        );
+        assert_eq!(
+            crate::FRAME_PASSES[crate::FRAME_PASSES.len() - 3],
+            "lightning"
         );
         assert_eq!(crate::FRAME_PASSES[crate::FRAME_PASSES.len() - 2], "precip");
         assert_eq!(crate::FRAME_PASSES.last(), Some(&"exposure"));

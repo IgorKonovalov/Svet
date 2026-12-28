@@ -94,6 +94,10 @@ impl Frame {
             .exposure
             .rebuild(&self.device, &changed, &next)
             .map_err(&err)?;
+        let lightning = self
+            .weather
+            .lightning
+            .rebuild(&self.device, &changed, &next)?;
         let precip = self
             .weather
             .precip
@@ -117,6 +121,9 @@ impl Frame {
         if exposure.is_some() {
             passes.push("exposure");
         }
+        if lightning.is_some() {
+            passes.push("lightning");
+        }
         if precip.is_some() {
             passes.push("precip");
         }
@@ -138,6 +145,7 @@ impl Frame {
         if let Some(pipe) = exposure {
             self.exposure.swap(pipe);
         }
+        self.weather.lightning.swap(lightning, &next);
         self.weather.precip.swap(precip, &next);
         self.rubble.swap_draw(rubble_draw, &next);
         Ok(Reloaded {

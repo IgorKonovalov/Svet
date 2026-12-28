@@ -136,8 +136,11 @@ fn fall_map_trace(
     let vox_m = select(0.10, params.voxel_size, params.voxel_size > 0.0);
 
     let u_xy_m = (vec2<f32>(f32(gx), f32(gy)) + 0.5) * cell_m;
+    let zone_ceil = weather_zone_trace_ceiling(u_xy_m, slant);
+    let in_zone = zone_ceil.y > 0.5;
+    let trace_ceil_m = select(z_ceil_m, zone_ceil.x - 0.05, in_zone);
     let d = normalize(vec3<f32>(slant.x, slant.y, -1.0));
-    let o = vec3<f32>((u_xy_m - slant * z_ceil_m) / vox_m, z_ceil_m / vox_m);
+    let o = vec3<f32>((u_xy_m - slant * trace_ceil_m) / vox_m, trace_ceil_m / vox_m);
 
     march_material = false;
     let h = march(o, d, BIG, false);
@@ -148,8 +151,8 @@ fn fall_map_trace(
     var z_top_m = FALL_VOID_Z;
     if (t_hit < BIG) {
         z_top_m = (o.z + d.z * t_hit) * vox_m;
-    } else {
-        z_top_m = fall_far_z_m(u_xy_m, slant, z_ceil_m, vox_m);
+    } else if (!in_zone) {
+        z_top_m = fall_far_z_m(u_xy_m, slant, trace_ceil_m, vox_m);
     }
     textureStore(fall_out, tc, vec4<f32>(z_top_m, z_top_m, 0.0, 0.0));
 }

@@ -4,7 +4,10 @@
 use crate::hud::menu::Group;
 use crate::hud::{HudRow, Modes};
 use crate::toggles::{Needs, Number, Press, Toggle};
-use svet_render::{SurfaceMoisture, Weather, WeatherCycle, WeatherQuality, WeatherState};
+use svet_render::{
+    StormFront, SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality, WeatherState,
+    WeatherZone, WeatherZoneKind,
+};
 
 /// Named starting weather preset accepted by `--weather` and the `weather preset` menu entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,16 +19,24 @@ pub enum WeatherPreset {
     Snow,
     Fog,
     Cycle,
+    Front,
+    Drip,
+    Spores,
+    Arcs,
 }
 
 impl WeatherPreset {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Clear,
         Self::Rain,
         Self::Storm,
         Self::Snow,
         Self::Fog,
         Self::Cycle,
+        Self::Front,
+        Self::Drip,
+        Self::Spores,
+        Self::Arcs,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -36,6 +47,10 @@ impl WeatherPreset {
             Self::Snow => "snow",
             Self::Fog => "fog",
             Self::Cycle => "cycle",
+            Self::Front => "front",
+            Self::Drip => "drip",
+            Self::Spores => "spores",
+            Self::Arcs => "arcs",
         }
     }
 
@@ -50,13 +65,37 @@ impl WeatherPreset {
 
     pub const fn state(self) -> WeatherState {
         match self {
-            Self::Clear | Self::Cycle => WeatherState::clear(),
+            Self::Clear | Self::Cycle | Self::Front | Self::Drip | Self::Spores | Self::Arcs => {
+                WeatherState::clear()
+            }
             Self::Rain => WeatherState::rain(),
             Self::Storm => WeatherState::storm(),
             Self::Snow => WeatherState::snow(),
             Self::Fog => WeatherState::fog(),
         }
     }
+
+    /// Subterranean [`WeatherZoneKind`] associated with this preset in caves/caverns, if any.
+    pub const fn zone_kind(self) -> Option<WeatherZoneKind> {
+        match self {
+            Self::Drip => Some(WeatherZoneKind::Drip),
+            Self::Snow => Some(WeatherZoneKind::Snow),
+            Self::Spores => Some(WeatherZoneKind::Spores),
+            Self::Arcs => Some(WeatherZoneKind::Arcs),
+            _ => None,
+        }
+    }
+}
+
+/// Pending lightning strike queued for `svet-audio`'s delayed thunder synthesizer (`ADR-0134`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PendingThunder {
+    /// World-metre contact point of the strike.
+    pub pos_m: [f32; 3],
+    /// Strike intensity (`~0.6..1.4`).
+    pub strength: f32,
+    /// Deterministic seed shaping crack and pressure-rumble envelopes.
+    pub seed: u32,
 }
 
 /// Per-session live cosmetic weather state held on [`Modes`] and stepped by the frame loop,
@@ -73,6 +112,12 @@ pub struct WeatherModes {
     pub wind_dir_deg: f32,
     /// Sub-tick accumulator in seconds for stepping `sim` at `sim.tick_hz()`.
     tick_accum_s: f32,
+    /// Strikes emitted since the last audio drain (consumed by `--audio`).
+    pending_thunder: Vec<PendingThunder>,
+    /// Last `StormFront` strike index forwarded to thunder audio (deduplicates per bolt).
+    last_front_strike: Option<u8>,
+    /// Last subterranean `Arcs` window forwarded to close-range cavern thunder.
+    last_arc_window: Option<u64>,
 }
 
 impl Default for WeatherModes {
@@ -83,6 +128,9 @@ impl Default for WeatherModes {
             wind_speed: 0.0,
             wind_dir_deg: 20.0,
             tick_accum_s: 0.0,
+            pending_thunder: Vec::new(),
+            last_front_strike: None,
+            last_arc_window: None,
         }
     }
 }
@@ -96,16 +144,37 @@ impl WeatherModes {
             wind_speed: 0.0,
             wind_dir_deg: 20.0,
             tick_accum_s: 0.0,
+            pending_thunder: Vec::new(),
+            last_front_strike: None,
+            last_arc_window: None,
         };
         m.apply_preset(preset, true);
         m
     }
 
     /// Applies `preset` to the simulator; when `immediate` is true, snaps state and equilibrium
-    /// moisture so starting with `--weather storm|rain|snow|fog` shows the look on Frame 0.
+    /// moisture so starting with `--weather storm|rain|snow|fog|front` shows the look on Frame 0.
     pub fn apply_preset(&mut self, preset: WeatherPreset, immediate: bool) {
         self.preset = preset;
-        if preset == WeatherPreset::Cycle {
+        if preset == WeatherPreset::Front {
+            self.sim.set_cycle(WeatherCycle {
+                enabled: false,
+                ..self.sim.cycle()
+            });
+            let front = StormFront {
+                origin_xy_m: self.sim.front_observer_xy_m(),
+                bearing_rad: 2.65,
+                span_m: 3300.0,
+                duration_ticks: 3_600,
+                seed: self.sim.seed(),
+            };
+            self.sim.set_tick(if immediate { 420 } else { 0 });
+            self.sim.set_storm_front(Some(front));
+            if immediate {
+                self.sim.set_moisture(SurfaceMoisture::default());
+            }
+        } else if preset == WeatherPreset::Cycle {
+            self.sim.set_storm_front(None);
             let cycle = WeatherCycle {
                 enabled: true,
                 ..WeatherCycle::default()
@@ -118,6 +187,7 @@ impl WeatherModes {
                 self.sim.set_target(st);
             }
         } else {
+            self.sim.set_storm_front(None);
             self.sim.set_cycle(WeatherCycle {
                 enabled: false,
                 ..self.sim.cycle()
@@ -126,9 +196,13 @@ impl WeatherModes {
             if immediate {
                 self.sim.set_state_immediate(st);
                 let eq = match preset {
-                    WeatherPreset::Clear | WeatherPreset::Fog | WeatherPreset::Cycle => {
-                        SurfaceMoisture::default()
-                    }
+                    WeatherPreset::Clear
+                    | WeatherPreset::Fog
+                    | WeatherPreset::Cycle
+                    | WeatherPreset::Front
+                    | WeatherPreset::Drip
+                    | WeatherPreset::Spores
+                    | WeatherPreset::Arcs => SurfaceMoisture::default(),
                     WeatherPreset::Rain => SurfaceMoisture {
                         wetness: 0.85,
                         leaf_water: 0.90,
@@ -159,6 +233,20 @@ impl WeatherModes {
         self.sync_wind_polar_from_sim();
     }
 
+    /// Updates the horizontal Z-up observer position `(x_m, y_m)` used by [`StormFront`].
+    pub fn set_observer_xy_m(&mut self, xy_m: [f32; 2]) {
+        self.sim.set_front_observer_xy_m(xy_m);
+        if self.preset == WeatherPreset::Front
+            && let Some(mut front) = self.sim.storm_front()
+            && self.sim.tick() <= 420
+            && front.origin_xy_m == [0.0, 0.0]
+            && (xy_m[0] != 0.0 || xy_m[1] != 0.0)
+        {
+            front.origin_xy_m = xy_m;
+            self.sim.set_storm_front(Some(front));
+        }
+    }
+
     fn sync_wind_polar_from_sim(&mut self) {
         let [wx, wy] = self.sim.target().wind_m_s;
         self.wind_speed = wx.hypot(wy);
@@ -174,6 +262,12 @@ impl WeatherModes {
         self.sim.set_state_immediate(st);
     }
 
+    /// Steps the weather simulator at the camera's voxel position and voxel size.
+    pub fn step_at(&mut self, dt_s: f32, cam_vox: [f32; 3], voxel_size: f32) {
+        self.set_observer_xy_m([cam_vox[0] * voxel_size, cam_vox[1] * voxel_size]);
+        self.step_dt(dt_s);
+    }
+
     /// Steps the weather simulator by `dt_s` seconds (accumulating whole integer ticks).
     pub fn step_dt(&mut self, dt_s: f32) {
         if !dt_s.is_finite() || dt_s <= 0.0 {
@@ -184,11 +278,124 @@ impl WeatherModes {
         let ticks = (self.tick_accum_s * hz).floor() as u64;
         if ticks > 0 {
             self.tick_accum_s -= (ticks as f32) / hz;
-            let _ = self.sim.step(ticks.min(600));
-            if self.sim.cycle().enabled {
+            let events = self.sim.step(ticks.min(600));
+            let obs = self.sim.front_observer_xy_m();
+            for ev in events {
+                let WeatherEvent::LightningFlash {
+                    tick,
+                    intensity,
+                    azimuth_rad,
+                } = ev;
+                let h = (tick.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ self.sim.seed()) as u32;
+                let dist_m = 220.0 + 620.0 * ((h & 0xFFFF) as f32 / 65536.0);
+                self.pending_thunder.push(PendingThunder {
+                    pos_m: [
+                        obs[0] + dist_m * azimuth_rad.cos(),
+                        obs[1] + dist_m * azimuth_rad.sin(),
+                        0.0,
+                    ],
+                    strength: intensity,
+                    seed: h,
+                });
+            }
+            if let Some(s) = self.sim.storm_sample() {
+                if let Some(idx) = s.strike_index
+                    && s.strike_age_s >= 0.0
+                    && s.strike_strength > 0.0
+                    && self.last_front_strike != Some(idx)
+                {
+                    self.last_front_strike = Some(idx);
+                    self.pending_thunder.push(PendingThunder {
+                        pos_m: s.strike_pos_m,
+                        strength: s.strike_strength,
+                        seed: s.strike_seed,
+                    });
+                }
+            } else {
+                self.last_front_strike = None;
+            }
+            if self.preset == WeatherPreset::Arcs {
+                let period = (u64::from(self.sim.tick_hz()) * 7 / 2).max(1);
+                let win = self.sim.tick() / period;
+                if self.last_arc_window != Some(win) {
+                    self.last_arc_window = Some(win);
+                    let h = (win.wrapping_mul(0xBF58_476D_1CE4_E5B9) ^ self.sim.seed()) as u32;
+                    let ang = ((h & 0xFFFF) as f32 / 65536.0) * std::f32::consts::TAU;
+                    let r = 18.0 + 24.0 * (((h >> 16) & 0xFFFF) as f32 / 65536.0);
+                    self.pending_thunder.push(PendingThunder {
+                        pos_m: [obs[0] + r * ang.cos(), obs[1] + r * ang.sin(), 0.0],
+                        strength: 0.65,
+                        seed: h,
+                    });
+                }
+            } else {
+                self.last_arc_window = None;
+            }
+            // Cap queue when `--audio` is not active so it never grows unbounded.
+            if self.pending_thunder.len() > 8 {
+                let drop_n = self.pending_thunder.len() - 8;
+                self.pending_thunder.drain(0..drop_n);
+            }
+            if self.preset == WeatherPreset::Front
+                && let Some(mut front) = self.sim.storm_front()
+                && self.sim.tick() >= front.duration_ticks
+            {
+                front.seed = front.seed.wrapping_add(1);
+                front.origin_xy_m = self.sim.front_observer_xy_m();
+                self.sim.set_tick(0);
+                self.last_front_strike = None;
+                self.sim.set_storm_front(Some(front));
+            }
+            if self.sim.cycle().enabled || self.sim.storm_front().is_some() {
                 self.sync_wind_polar_from_sim();
             }
         }
+    }
+
+    /// Drains queued lightning strike contacts for `svet-audio`'s delayed thunder synthesizer.
+    pub fn drain_pending_thunder(&mut self) -> Vec<PendingThunder> {
+        std::mem::take(&mut self.pending_thunder)
+    }
+
+    /// Builds subterranean [`WeatherZone`] volumes for cave/showcase presets (`drip`, `snow`,
+    /// `spores`, `arcs`; empty outdoors or on clear presets).
+    pub fn active_zones(
+        &self,
+        mode: crate::cli::RunMode,
+        quality: WeatherQuality,
+        cam_vox: [f32; 3],
+        voxel_size: f32,
+    ) -> Vec<WeatherZone> {
+        if quality == WeatherQuality::Off {
+            return Vec::new();
+        }
+        let Some(kind) = self.preset.zone_kind() else {
+            return Vec::new();
+        };
+        let is_subterranean = matches!(
+            mode,
+            crate::cli::RunMode::Cave | crate::cli::RunMode::Showcase
+        );
+        if !is_subterranean && self.preset == WeatherPreset::Snow {
+            // Outdoor `--weather snow` runs open-sky snowfall, not a cave zone.
+            return Vec::new();
+        }
+        let cx = ((cam_vox[0] * voxel_size) / 32.0).round() * 32.0;
+        let cy = ((cam_vox[1] * voxel_size) / 32.0).round() * 32.0;
+        let cz = cam_vox[2] * voxel_size;
+        let ceiling_z_m = if mode == crate::cli::RunMode::Showcase {
+            (cz + 18.0).max(24.0)
+        } else {
+            cz + 14.0
+        };
+        vec![WeatherZone {
+            aabb_min_m: [cx - 48.0, cy - 48.0, cz - 24.0],
+            ceiling_z_m,
+            aabb_max_m: [cx + 48.0, cy + 48.0, ceiling_z_m + 2.0],
+            intensity: 0.90,
+            wind_m_s: [0.5, 0.2],
+            kind,
+        }]
     }
 
     /// True when weather should drive coupled cloud coverage/wind (`Plan 0187` stacking):
@@ -199,6 +406,7 @@ impl WeatherModes {
         }
         let st = self.sim.state();
         self.sim.cycle().enabled
+            || self.sim.storm_front().is_some()
             || !self.sim.is_clear()
             || st.cloud_coverage > 0.0
             || st.wind_m_s[0] != 0.0
@@ -227,6 +435,7 @@ fn edit_target_immediate(m: &mut Modes, f: impl FnOnce(&mut WeatherState)) {
     let mut cycle = m.weather_modes.sim.cycle();
     cycle.enabled = false;
     m.weather_modes.sim.set_cycle(cycle);
+    m.weather_modes.sim.set_storm_front(None);
     let mut st = m.weather_modes.sim.state();
     f(&mut st);
     m.weather_modes.sim.set_state_immediate(st);
@@ -290,15 +499,15 @@ pub const WEATHER_QUALITY: Toggle = Toggle {
     flip: |m, _| m.weather = m.weather.next(),
 };
 
-/// Named weather preset cycle (`clear | rain | storm | snow | fog | cycle`).
+/// Named weather preset cycle (`clear | rain | storm | snow | fog | cycle | front | drip | spores | arcs`).
 pub const WEATHER_PRESET: Toggle = Toggle {
     press: Press::Menu,
     name: "preset",
     group: Group::Weather,
-    needs: Some(Needs::Sky),
+    needs: None,
     number: None,
     row: HudRow::Lighting,
-    get: |m| format!("preset {}", m.weather_modes.preset.name()),
+    get: |m| format!("weather {}", m.weather_modes.preset.name()),
     flip: |m, _| {
         ensure_weather_on(m);
         let next = m.weather_modes.preset.next();
@@ -488,7 +697,7 @@ pub fn write_lighting_words(out: &mut String, modes: &WeatherModes) {
     let st = modes.sim.state();
     let m = modes.sim.moisture();
     if modes.preset != def.preset {
-        let _ = write!(out, "preset {}, ", modes.preset.name());
+        let _ = write!(out, "weather {}, ", modes.preset.name());
     }
     if modes.sim.cycle().enabled {
         out.push_str("weather cycle on, ");
@@ -619,10 +828,9 @@ mod tests {
             .start_modes(0.0);
         assert!(storm.weather_modes.couples_clouds(storm.weather));
         assert!(storm.weather_modes.sim.state().cloud_coverage > 0.9);
-        assert_eq!(
-            storm.weather_modes.sim.state().lightning_per_minute,
-            0.0,
-            "storm preset defaults to 0 auto-lightning until Plan 0182 ships 3D bolts"
+        assert!(
+            storm.weather_modes.sim.state().lightning_per_minute > 0.0,
+            "storm preset drives 5-stage 3D forked and sheet lightning (Plan 0182)"
         );
     }
 }

@@ -161,12 +161,14 @@ impl Frame {
             self.prepare_clouds(encoder, &uni.p, skirt_tex, keep);
         let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
         let (rubble_step, rubble_draw) = self.prepare_rubble(world, uni);
+        let lightning = self.prepare_lightning(world, &uni.p, liquid_active);
         let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
         let out = self.output_binds(filtering, liquid_active, skirt_tex);
         Binds {
             world_bind,
             world_bind_no_fall,
             fall_map,
+            lightning,
             precip,
             voxel_size: world.voxel_size(),
             hit_bind,

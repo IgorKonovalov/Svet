@@ -138,28 +138,13 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         }
         (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
         (_, "CloudUniform") => cloud_mirror(),
-        (_, "WeatherUniform") => weather_mirror(),
+        (_, "WeatherUniform" | "WeatherZoneGpu" | "LightningUniform" | "PrecipUniform") => {
+            weather_mirror(name)
+        }
         (_, "FallTiles") => mirror!(crate::fall_map::FallTilesUniform {
             header,
             params,
             tiles,
-        }),
-        (_, "PrecipUniform") => mirror!(crate::precip::PrecipUniform {
-            cam_origin,
-            cam_right,
-            cam_up,
-            cam_fwd,
-            cam_misc,
-            cam_misc2,
-            weather_rates,
-            wind_advect,
-            fall_origin,
-            fall_slant,
-            sky_lit,
-            counts,
-            window_min,
-            window_size,
-            mirror_info,
         }),
         (_, "RubbleStepUniform" | "RubbleDrawUniform") => rubble_mirror(name),
         (_, "NightUniform") => night_mirror(),
@@ -260,18 +245,61 @@ fn cloud_mirror() -> Mirror {
     })
 }
 
-/// `WeatherUniform` in `weather.wgsl`.
-fn weather_mirror() -> Mirror {
-    mirror!(crate::weather::WeatherUniform {
-        info,
-        precip,
-        moisture,
-        wind_wash,
-        flash,
-        fall_origin,
-        fall_slant,
-        precip_params
-    })
+/// `WeatherUniform`, `WeatherZoneGpu`, `LightningUniform`, and `PrecipUniform`.
+fn weather_mirror(name: &str) -> Mirror {
+    match name {
+        "WeatherZoneGpu" => mirror!(crate::weather::zones::WeatherZoneGpu {
+            min_ceil,
+            max_inten,
+            wind_kind
+        }),
+        "LightningUniform" => mirror!(crate::lightning::LightningUniform {
+            cam_origin,
+            cam_right,
+            cam_up,
+            cam_fwd,
+            cam_misc,
+            cam_misc2,
+            stage,
+            counts,
+        }),
+        "PrecipUniform" => mirror!(crate::precip::PrecipUniform {
+            cam_origin,
+            cam_right,
+            cam_up,
+            cam_fwd,
+            cam_misc,
+            cam_misc2,
+            weather_rates,
+            wind_advect,
+            fall_origin,
+            fall_slant,
+            sky_lit,
+            counts,
+            zone_counts,
+            window_min,
+            window_size,
+            mirror_info,
+        }),
+        _ => mirror!(crate::weather::WeatherUniform {
+            info,
+            precip,
+            moisture,
+            wind_wash,
+            flash,
+            fall_origin,
+            fall_slant,
+            precip_params,
+            storm_axis,
+            storm_timing,
+            curtain_bow,
+            discharge,
+            impact_pos,
+            pocket_pos,
+            zone_info,
+            zones
+        }),
+    }
 }
 
 /// `NightUniform` in `night.wgsl`.

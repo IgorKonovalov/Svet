@@ -266,7 +266,12 @@ fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> W
         }
     }
     let excluded = weather_surface_excluded(rec.material, rec.entity, rec.under_liquid);
-    if (weather.moisture.w > 0.0 && ws.snow_open > 0.0 && !excluded && rec.level == 0u) {
+    var has_snow = weather.moisture.w > 0.0;
+    if (!has_snow && weather_zones_active()) {
+        let z = weather_zone_at(rec.p * weather_voxel_size_m());
+        has_snow = z.w > 0.5 && abs(z.x - 1.0) < 0.25;
+    }
+    if (has_snow && ws.snow_open > 0.0 && !excluded && rec.level == 0u) {
         let nf = shadow_normal_of(rec, ray_d);
         let v = store_voxel(rec.p, nf);
         ws.n_slope = gradient27_normal(Hit(true, v, 0, 0.0, 0u), rec.n);
@@ -274,6 +279,7 @@ fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> W
     let snow_w = weather_snow_weight(rec.p, ws.n_slope, ws.snow_open);
     ws.puddle_mask = weather_puddle_mask(
         rec.material,
+        rec.p,
         rec.n,
         rec.entity,
         rec.under_liquid,
@@ -768,6 +774,37 @@ fn composite_cumulus_over_scene(
     return c * cum_t + cum_rgb * ex;
 }
 
+// Applies distant storm rain curtains and antisolar double rainbow (`ADR-0134`) over pre-exposed
+// (`ex`) or unexposed (`ex = 1.0`) radiance `c_in` out to distance `t_m` metres.
+fn apply_storm_curtain_and_bow(
+    cam_m: vec3<f32>,
+    d: vec3<f32>,
+    t_m: f32,
+    is_hit: bool,
+    open_w: f32,
+    ex: f32,
+    c_in: vec3<f32>,
+) -> vec3<f32> {
+    var c = c_in;
+    let cam_alt_m = sky.camera_alt * 1000.0;
+    let key_on = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.01;
+    let key_l = select(
+        vec3<f32>(0.0),
+        sky.key_e * transmittance(max(cam_alt_m, 100.0), max(sky.key_dir.z, 0.04)),
+        key_on,
+    );
+    if (weather_storm_front_active()) {
+        let base_m = select(1500.0, clouds.shell.z, clouds_active());
+        let hz_l = sky_radiance(normalize(vec3<f32>(d.x, d.y, max(d.z, 0.02))));
+        let curt = weather_rain_curtain(cam_m, cam_alt_m, d, t_m, base_m, sky.key_dir, key_l, hz_l);
+        c = c * mix(1.0, curt.a, open_w) + curt.rgb * (ex * open_w);
+    }
+    if (key_on && weather.curtain_bow.y > 0.001) {
+        c += weather_rainbow(cam_m, d, t_m, is_hit, sky.key_dir, key_l) * (ex * open_w);
+    }
+    return c;
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let hit_info = textureLoad(hit_info_in, px, 0);
@@ -825,6 +862,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let t_skirt_m = skirt_val.a * 1000.0;
     var c = vec3<f32>(0.0);
     var sky_cumulus_done = false;
+    var sky_weather_done = false;
     var t_haze_m = 0.0;
     var do_aerial = false;
     var do_froxel = false;
@@ -880,6 +918,11 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                     sky_l = sky_l * cum.a + cum.rgb;
                     sky_cumulus_done = true;
                 }
+                if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u
+                    && (weather_storm_front_active() || weather.curtain_bow.y > 0.001)) {
+                    sky_l = apply_storm_curtain_and_bow(ray.o * vox_m, d, 3350.0, false, 1.0, 1.0, sky_l);
+                }
+                sky_weather_done = true;
                 c = sky_l * ex;
                 do_aerial = true;
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
@@ -993,13 +1036,17 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         froxel_solid = true;
         froxel_t_m = t_s * vox_m;
     }
-    if (do_aerial || do_froxel) {
+    let need_curt_open = !sky_weather_done && (params.flags & FLAG_CUTAWAY) == 0u
+        && view == VIEW_SHADED && sky_on() && (sky.flags & SKY_UNIFORM) == 0u
+        && (weather_storm_front_active() || weather.curtain_bow.y > 0.001);
+    var curt_open = 1.0;
+    if (do_aerial || do_froxel || need_curt_open) {
         let vi = view_of(vec2<u32>(px));
         let cam_w = smoothstep(0.5, 0.9, select(params.open_cam_0, params.open_cam_1, vi != 0u));
         let need_aerial_open = do_aerial && sky_on() && (sky.flags & SKY_AERIAL) != 0u && media_rec.found;
         let need_haze_open = do_froxel && weather_haze_sigma_m() > 0.0 && media_rec.found;
         var hit_open = 1.0;
-        if (need_aerial_open || need_haze_open) {
+        if (need_aerial_open || need_haze_open || (need_curt_open && media_rec.found)) {
             hit_open = hit_open_weight(px, media_rec);
         }
         if (do_aerial) {
@@ -1040,6 +1087,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             let w_h = select(0.0, select(cam_w, max(hit_open, cam_w), media_rec.found), weather_haze_sigma_m() > 0.0);
             c = apply_froxel_and_weather(px, froxel_t_m, froxel_solid, w_h, c, ex);
         }
+        if (need_curt_open) {
+            curt_open = select(cam_w, max(hit_open, cam_w), media_rec.found);
+        }
     }
     // The far field's `levels` view: L1..L5 tinted red, green, blue, yellow, magenta.
     if (rec.found && !is_liq && (params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
@@ -1057,9 +1107,16 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         let layer = textureLoad(layer_in, px, 0);
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
+    if (need_curt_open && curt_open > 0.0) {
+        let t_scene_m = select(select(t_haze_m, froxel_t_m, do_froxel), froxel_t_m, froxel_solid);
+        if (t_scene_m > 64.0) {
+            c = apply_storm_curtain_and_bow(ray.o * vox_m, ray.d, t_scene_m, true, curt_open, ex, c);
+        }
+    }
     let meter = meter_of(c / ex, !rec.found && !is_liq && !skirt_hit);
-    // Post-meter lightning flash (`ADR-0031`): added after `meter_of` so `meter_tiles` and
-    // `AutoExposure` stay bit-identical while open ground and sky brighten on return strokes.
+    // Post-meter lightning flash (`ADR-0031`, `ADR-0134`): added strictly after `meter_of` so
+    // `meter_tiles` and `AutoExposure` stay bit-identical. Forced sky flashes illuminate open
+    // surfaces; 5-stage 3D bolts add localized inverse-square ground-contact `impact` radiance.
     if ((weather.info.x & WEATHER_FLAG_FLASH) != 0u && (params.flags & FLAG_CUTAWAY) == 0u) {
         let flash_rgb = weather.flash.rgb;
         if (any(flash_rgb > vec3<f32>(0.0))) {
@@ -1076,6 +1133,37 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 rec.found,
             );
             c += flash_term * ex;
+        }
+        let imp = weather.discharge.y;
+        if (imp > 0.001 && rec.found) {
+            let p_hit_m = rec.p * vox_m;
+            let in_arcs = weather_in_arcs_zone(weather.impact_pos.xyz);
+            var imp_gate = ws.sky_open;
+            if (in_arcs) {
+                imp_gate = select(0.0, 1.0, weather_in_arcs_zone(p_hit_m));
+            }
+            if (imp_gate > 0.001) {
+                let outdoor_bolt = sky_on() && !in_arcs;
+                let key_max = select(
+                    0.0,
+                    max(max(sky.key_e.x, sky.key_e.y), sky.key_e.z)
+                        * (0.18 + 0.82 * clamp(sky.key_dir.z, 0.0, 1.0)),
+                    outdoor_bolt,
+                );
+                let flash_scale = 1.0 + key_max * 0.036;
+                let dist_m = length(p_hit_m - weather.impact_pos.xyz);
+                let local_radius = select(14.0, 85.0, outdoor_bolt);
+                let r_local = dist_m / local_radius;
+                let atten_local = 1.0 / (1.0 + r_local * r_local);
+                let r_broad = dist_m / 950.0;
+                let atten_broad = select(0.0, 1.0 / (1.0 + r_broad * r_broad), outdoor_bolt);
+                let facing = max(rec.n.z, 0.25);
+                let local_gain = select(8.5, 22.0, outdoor_bolt);
+                let flash_irr =
+                    (local_gain * atten_local + 7.5 * atten_broad) * imp * flash_scale * facing * imp_gate;
+                let imp_rgb = hit_alb * (vec3<f32>(0.84, 0.92, 1.0) * (flash_irr * (1.0 / PI)));
+                c += imp_rgb * ex;
+            }
         }
     }
     c = apply_night_tint(c, ex);

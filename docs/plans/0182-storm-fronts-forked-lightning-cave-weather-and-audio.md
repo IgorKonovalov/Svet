@@ -1,9 +1,9 @@
 # 0182: Storm fronts, forked lightning, cave weather and audio
 
-> **Status:** approved 2026-12-21
+> **Status:** in progress
 > **Created:** 2026-12-21
 > **Milestone:** M4, M8 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0134 (proposed), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133, ADR-0136
+> **Related ADRs:** ADR-0134 (accepted), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133, ADR-0136
 > **Runs:** after Plan 0036 (Weather 1, closed) and Plan 0187 (Clouds 1, ADR-0030, closed)
 
 ## TL;DR
@@ -63,9 +63,9 @@ flowchart LR
 
 ### Phase 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 visual and DSP tuning, bless `gpu_storm_front`, `gpu_weather_zones` and `apps/flythrough/tests/gpu_weather2_golden.rs` goldens (`storm_curtain_bolt`, `storm_rainbow`, `cave_zone_drip_arcs`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) and Ryzen 9 5900HS `svet-audio` readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`.
-- **Files touched:** `crates/svet-render/tests/{gpu_storm_front,gpu_weather_zones}.rs`, `apps/flythrough/tests/gpu_weather2_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`, `docs/plans/logs/0182.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` while clear/dry cave goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; RTX 3080 `Floor` 1080p holds `<= 16.6 ms` (curtain/bow + active bolt `<= 0.45 ms`, `Rich <= 16.6 ms`), and `WeatherSynth` adds `<= 0.05 ms` per `256`-frame `48 kHz` callback block (32-voice turning + storm `<= 1.0 ms`).
+- **What:** Apply Phase 4 visual and DSP polish (natural layered velvet-noise/patter rain audio, continuous gapless storm wind bed, brighter HDR 3D forked bolt & return-stroke flash, and varied close-crack / mid-roll / far-rumble thunder archetypes per seed & distance), accept `ADR-0134`, bless `gpu_storm_front`, `gpu_weather_zones` and `gpu_weather2_golden` on lavapipe, and file RTX 3080 and Ryzen 9 5900HS readings in `docs/nfr.md`.
+- **Files touched:** `crates/svet-audio/src/weather.rs`, `crates/svet-audio/src/weather/`, `crates/svet-audio/tests/`, `crates/svet-audio/benches/mixer.rs`, `crates/svet-render/src/{weather.rs,weather/,shaders/lightning.wgsl,shaders/cloud_march.wgsl}`, `crates/svet-render/tests/{gpu_storm_front,gpu_weather_zones}.rs`, `apps/flythrough/src/{audio.rs,hud/modes/weather.rs}`, `apps/flythrough/tests/gpu_weather2_golden.rs`, `apps/flythrough/tests/golden/`, `docs/adrs/0134-storm-front-kinematics-forked-3d-lightning-cave-weather-zones-and-procedural-storm-audio.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`, `docs/plans/logs/0182.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` while clear/dry cave goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`23/23`) exit `0`; RTX 3080 `Floor` 1080p holds `<= 16.6 ms` (curtain/bow + active bolt `<= 0.45 ms`, `Rich <= 16.6 ms`), and `WeatherSynth` adds `<= 0.05 ms` per `256`-frame `48 kHz` callback block (32-voice turning + storm `<= 1.0 ms`).
 
 ## Data shapes
 
@@ -131,27 +131,33 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1, 2, 3 | Pre-lane drift sync at `v0.102.0`: updated cloud/weather paths to shipped `Plan 0187`/`0036` files (`weather.rs` + `weather/*`, `precip.rs`, `hud/modes/weather.rs`, `clouds_common`/`cloud_march`/`cloud_sky.wgsl`, `check-surface.mjs`), and pinned post-`"fsr2 tone"` `"lightning"` ordering (`FRAME_PASSES` `36 -> 37 <= 64`) with `+0` `world_layout` bindings. |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Runs 8 & 9) polish scope in Phase 5: natural layered velvet-noise/patter rain DSP, gapless storm-stage wind bed, brighter HDR 3D forked bolt & return-stroke flash, and varied per-bolt thunder duration/character archetypes (`ADR-0134` accepted). |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — Z-up `StormFront`, pre-rain wind wave, rain curtain and rainbow | dev | not started |
-| 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s | dev | not started |
-| 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio` | dev | not started |
-| 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves | human | not started |
-| 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings | dev | not started |
+| 1: Walking skeleton — Z-up `StormFront`, pre-rain wind wave, rain curtain and rainbow | dev | done (`gpu_storm_front` 7.57 s lavapipe; see `### Notes`) |
+| 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s | dev | done (`gpu_weather_zones` 8.28 s lavapipe, `pipeline_times` ok; see `### Notes`) |
+| 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio` | dev | done (5/5 `weather_rain` 0.18 s; full storm+2 thunders `+0.0169 ms`/block, `1.16 MiB` RAM) |
+| 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves | human | done (morning window 2026-12-28; Run 8 polish routed to Phase 5, Run 9 Spores approved) |
+| 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings | dev | done (4 Run 8 polish fixes + 3 lavapipe goldens `0.0000 %` + `WeatherSynth` `0.0157 ms` + RTX 3080 `Floor`/`Rich` `<= 16.6 ms`; `ADR-0134` accepted) |
 
 ### Notes
 
+- Phase 1 minor same-crate file notes: updated `crates/svet-render/src/{frame/compose.rs,frame/pass_specs.rs,layout_tests.rs,settings.rs}` for `WEATHER_FLAG_STORM_FRONT`, `WeatherUniform` mirror, `cloud_sky`/`cloud_march` `WEATHER_WGSL` joins, and `RenderSettings::NOT_SETTINGS`, and `apps/flythrough/src/run/frame_prepare.rs` to feed camera XY into `StormFront` (`configure_frame` refactored to stay within clippy's 150-line cap).
+- Phase 2 minor same-crate file notes: updated `crates/svet-render/src/{frame/compose.rs,frame/encode_binds.rs,frame/reload.rs,layout_tests.rs,settings.rs}` and `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 70 -> 71 for `Frame::set_weather_zones`), plus `apps/flythrough/src/{profiler/names.rs,run/tables.rs}` (`gpu:lightning` scope and cave/showcase `WeatherZone` wiring). Kept `cloud_lightning_pocket` strictly in `cloud_march.wgsl` (omitted from `cloud_sky.wgsl`) so sky irradiance and lake reflections stay shimmer-free and ground `meter_tiles` stays unchanged.
+- Phase 3 minor same-crate file notes: updated `apps/flythrough/src/hud/modes/weather.rs` to queue `PendingThunder` strike contacts for `apps/flythrough/src/run/frame.rs::audio_step` (`apps/flythrough/src/audio.rs` computes 5-ray `weather_shelter`, `weather_audio_target` and listener-relative `thunder_from_world`), and split two test helper functions in `crates/svet-render/tests/gpu_weather_zones.rs` under clippy's 150-line cap.
 - Owner night-storm visual reference (`2026-12-23`, `@BrandynShips` `https://x.com/BrandynShips/status/2135783885677944887`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-clouds-weather-brandynships-2026-12-23-f4.jpg`): support pure **intra-cloud ("sheet") lightning** as a first-class strike kind in Phase 2—firing Schneider's analytic 3D cloud-pocket multi-scatter glow inside moonlit storm towers without requiring a ground-strike ribbon—so distant/night storms pulse organically between ground bolts.
 - Localized supercell & inspector UX reference (`2026-12-28`, IDEDARY *Realmdive 07* `6VC9N1TmyU0`, [`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md) §3, stills `ref-realmdive07-idedary-2026-12-28-f{1,4}*.jpg`): (a) drive local `anvil_top_m` lift and rain-base lowering in `cloud_march.wgsl`/`cloud_bsm.wgsl` from a bounded 2D convective cell envelope (not global `clouds.shell.x` alone) plus low froxel scud when a storm core intersects mountain slopes; and (b) expose `Here` (overhead) vs `Coming` (upwind-spawned) triggers and an `over you:` local `StormSample` readout in `Tab::Weather` (`+0` `RenderSettings` rows).
+
+- Phase 5 minor same-crate file notes: split `crates/svet-audio/src/weather.rs` into `weather/{rain,thunder}.rs` (staying well under `1,200` lines), updated `crates/svet-render/src/{lightning.rs,frame/weather.rs,shaders/composite.wgsl}` for physical sky-scaled bolt radiance, overlap-normalized corona halo, and material-tinted post-meter canyon return-stroke flashes, and visually verified RTX 3080 canyon stills (`live/stills/ruins-canyon-{00010,00617,01040}.png`) plus all 3 lavapipe golden fixtures (`storm_curtain_bolt.png`, `storm_rainbow.png`, `cave_zone_drip_arcs.png`).
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::{StormFront, StormSample, DirectedStrike, WeatherZone, WeatherZoneKind, MAX_WEATHER_ZONES}`, `Frame::set_weather_zones`, `svet_audio::{WeatherAudio, ThunderStrike, Command::SetWeatherAudio, Command::TriggerThunder}`
-- **Budget readings:** `docs/nfr.md` §2 (curtain/rainbow, `lightning`, `fall_map` zones), §3 (`LightningMesh` VRAM) and §9 (`WeatherSynth` RAM and paired `256`-frame mixer callback ms)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §2 (`StormFront` curtain/bow `+0.10–0.12 ms`, `gpu:lightning` `0.006 ms` peak / `+0.16–0.17 ms` combined `<= 0.45 ms`, RTX 3080 `Floor` `10.32–11.91 ms` / `Rich` `13.23 ms <= 16.6 ms`), §3 (`LightningMesh` lazy `70.3 KiB <= 216 KiB`, `WeatherUniform` `1,008 B`, `+0 B` 3D light volume, `frame targets` `637.1 MB` `42.5 %` of `1.5 GB`) and §9 (`WeatherSynth` `1.20 MiB` fixed RAM, `0` allocs, `0.0157 ms` / `256`-frame block `<= 0.05 ms`, 32 turning HRTF voices + storm `0.468 ms <= 1.0 ms`)
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `d8eab895c` (`7/7` sole gate tests on lavapipe + `23/23` `ci-cheap.mjs`)
+- **Outstanding `human` phases:** none
 
 ## Followups

@@ -599,6 +599,10 @@ impl RenderSettings {
             "a per-frame input: cosmetic client weather state (ADR-0031)",
         ),
         (
+            "set_weather_zones",
+            "a per-frame input: bounded subterranean WeatherZone micro-climates (ADR-0134)",
+        ),
+        (
             "set_target",
             "Weather's own method: sets the target meteorological state",
         ),
@@ -613,6 +617,22 @@ impl RenderSettings {
         (
             "set_cycle",
             "Weather's own method: configures the autonomous weather cycle",
+        ),
+        (
+            "set_storm_front",
+            "Weather's own method: attaches or clears a moving Z-up StormFront (ADR-0134)",
+        ),
+        (
+            "set_front_observer_xy_m",
+            "Weather's own method: sets horizontal Z-up observer coordinates sampled by StormFront",
+        ),
+        (
+            "set_rainbow",
+            "Weather's own method: sets antisolar primary rainbow intensity floor",
+        ),
+        (
+            "set_tick",
+            "Weather's own method: seeks integer simulation tick for deterministic StormFront replay",
         ),
         (
             "set_clouds_every_pixel",

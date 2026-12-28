@@ -1067,3 +1067,21 @@ across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
   - 5-level far clipmap reserved (`<= 0.72 GB`): **`647.1 MB`** across all 12 cells (`10.43–27.39 M` live quads of `60.0 M` pool, `refused = [0, 0, 0]`, `deferred_syncs = 0`).
   - `frame targets` (`<= 1.5 GB`): **`602.3–618.8 MB`** Floor / **`620.0–636.6 MB`** Rich (including `3.125 MiB` `FarSkirt` rings + `3.955 MiB` skirt target).
 - **Peak RSS (`VmHWM`, `--release --features profiler --profiler-dump`):** **`2.68–3.92 GB <= 4.0 GB`** across `summit` (`2.68 / 3.15 GB`), `tarn` (`3.57–3.64 GB`), and `amadablam` (`3.79–3.92 GB`); `glacier` reads `4.01 / 4.04 GB` with `--profiler-dump` active.
+
+## Weather 2 `LightningMesh` and subterranean `WeatherZone`s ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-rtx/`,
+[`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+
+- **Clear weather / idle between bolts / dry caves:** `frame targets` `614,694,108 B` Floor /
+  `632,480,988 B` Rich -> **`+0 B` exact** (lazy `LightningMesh` unallocated; empty `WeatherZone`s
+  leave dry caves byte-identical to `WeatherQuality::Off` with `+0 B`).
+- **Active 3D lightning bolt + `StormFront` + `FallMap` (`floor-bolt`, `ruins canyon` 1080p):**
+  - `LightningMesh` segment buffer (`<= 1,500` segments x `48 B`): **`72,000 B` (`70.3 KiB <= 216 KiB`)**,
+    lazily allocated on first bolt and released on `WeatherQuality::Off`.
+  - `WeatherUniform` (`MAX_WEATHER_ZONES = 16` packed in existing `@group(0)` binding `26`):
+    **`1,008 B` (`<= 1 KiB`)**, `+0` `world_layout` bindings (`SAMPLED_TEXTURES_NEEDED = 24`,
+    `STORAGE_BUFFERS_NEEDED = 13` unchanged).
+  - Schneider 3D cloud-pocket lightning glow: **`+0 B`** extra 3D light volume.
+  - Total `frame targets` during active storm-front + 3D bolt (`floor-bolt`, `1920x1080`):
+    **`637,083,212 B`** (`637.1 MB`, `42.5 %` of `1.5 GB` misc VRAM ceiling).
