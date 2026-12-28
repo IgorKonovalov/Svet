@@ -149,6 +149,7 @@ impl SkirtRing {
     fn update(
         &mut self,
         focus_xy: [i32; 2],
+        scratch: &mut Vec<[u32; 2]>,
         sample: &mut impl FnMut([i32; 2], i32) -> Option<MacroSurface>,
         upload: &mut impl FnMut(u32, u32, u32, u32, &[[u32; 2]]),
     ) -> u64 {
@@ -217,20 +218,19 @@ impl SkirtRing {
         self.origin = new_origin;
 
         if !x_range.is_empty() {
-            let mut strip = Vec::new();
             for (tx0, tw) in wrapped_spans(x_range, res) {
                 if tw == 0 {
                     continue;
                 }
-                strip.clear();
-                strip.reserve((tw * SKIRT_RES) as usize);
+                scratch.clear();
+                scratch.reserve((tw * SKIRT_RES) as usize);
                 for ty in 0..SKIRT_RES {
                     let row = (ty * SKIRT_RES) as usize;
-                    strip.extend_from_slice(
+                    scratch.extend_from_slice(
                         &self.texels[row + tx0 as usize..row + (tx0 + tw) as usize],
                     );
                 }
-                upload(tx0, 0, tw, SKIRT_RES, &strip);
+                upload(tx0, 0, tw, SKIRT_RES, scratch);
             }
         }
         if !y_range.is_empty() {
@@ -248,17 +248,30 @@ impl SkirtRing {
 }
 
 /// Four nested camera-centered toroidal heightfield rings (`320^2` each).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct SkirtRings {
     pub(crate) base_cell: i32,
     pub(crate) rings: [SkirtRing; SKIRT_RINGS],
+    scratch: Vec<[u32; 2]>,
 }
+
+impl PartialEq for SkirtRings {
+    fn eq(&self, other: &Self) -> bool {
+        self.base_cell == other.base_cell && self.rings == other.rings
+    }
+}
+
+impl Eq for SkirtRings {}
 
 impl SkirtRings {
     pub(crate) fn new(base_cell: i32) -> Self {
         let base_cell = base_cell.max(16);
         let rings = std::array::from_fn(|r| SkirtRing::new(base_cell << r));
-        Self { base_cell, rings }
+        Self {
+            base_cell,
+            rings,
+            scratch: Vec::with_capacity(SKIRT_RES as usize),
+        }
     }
 
     pub(crate) fn update(
@@ -268,8 +281,9 @@ impl SkirtRings {
         mut upload: impl FnMut(u32, u32, u32, u32, u32, &[[u32; 2]]),
     ) -> u64 {
         let mut total = 0u64;
+        let scratch = &mut self.scratch;
         for (r, ring) in self.rings.iter_mut().enumerate() {
-            total += ring.update(focus_xy, sample, &mut |tx, ty, w, h, data| {
+            total += ring.update(focus_xy, scratch, sample, &mut |tx, ty, w, h, data| {
                 upload(r as u32, tx, ty, w, h, data);
             });
         }

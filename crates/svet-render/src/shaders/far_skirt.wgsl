@@ -232,12 +232,7 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
     let max_z = skirt.bounds.x + 1.0;
     if (d.z > 0.0) {
         let dz_top = max_z - cam_z;
-        if (dz_top <= 0.0) {
-            textureStore(skirt_out, px, vec4<f32>(0.0));
-            return;
-        }
-        let max_sin = dz_top / sqrt(dz_top * dz_top + t_start * t_start);
-        if (d.z > max_sin + 0.01) {
+        if (d.z * t_start > dz_top) {
             textureStore(skirt_out, px, vec4<f32>(0.0));
             return;
         }
@@ -248,7 +243,6 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
     var t_prev = t_start;
     var hit = false;
     var hit_t = 0.0;
-    var hit_ring = 0;
 
     // Coarse adaptive march across rings 0..3 with curvature drop `-d^2 / (2 R_earth)`.
     for (var step = 0u; step < 128u; step++) {
@@ -269,7 +263,6 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
         let h_curved = skirt_height(r, p_xy) - drop;
         if (ray_z <= h_curved) {
             hit = true;
-            hit_ring = r;
             if (step == 0u) {
                 hit_t = t;
             } else {
@@ -289,7 +282,6 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let m_h = skirt_height(rm, m_xy) - m_drop;
                     if (cam_z + d.z * mid <= m_h) {
                         hi = mid;
-                        hit_ring = rm;
                     } else {
                         lo = mid;
                     }

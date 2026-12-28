@@ -137,6 +137,8 @@ pub trait WorldSource {
 
 - **Phase 3 deviations:** Split `MountainShot` / `MOUNTAIN_SHOT_NAMES` into `apps/terrain/src/mountains/shots.rs` (`1191/1200` lines, `check-file-size.mjs` clean, zero API change) and moved `macro_surface` CPU tests into `apps/terrain/tests/cpu/mountains.rs`. No `apps/flythrough/tests/golden/` updates were needed (`mountains_golden`, `outdoor_forest_afternoon_golden`, `ruins_lake_golden`, `gpu_clouds_golden`, and `gpu_far_field` all passed unchanged).
 
+- **Mode 4 review fixes:** Replaced `far_skirt.wgsl` upper-sky early-skip with exact 3D slant `d.z * t_start > dz_top` + steep-peak regression, reused `SkirtRings::scratch` across X-axis scrolls, added `World::macro_surface_sampler` to drop the `RwLock` read guard before evaluation and snapshot once per `sync_far_skirt`, exercised `epoch >= 1` -> `None` in indoor tests, removed stale `#[allow(dead_code)]` and unused `hit_ring`, and split `gpu_far_skirt` into 10 tests (`5.19–8.47 s` solo on lavapipe).
+
 ### Close triggers
 
 - **Public API changed:** `svet_world::{MacroSurface, WorldSource::macro_surface}`, `svet_runtime::far::FarSkirtStep`, `svet_render::GpuWorld::{sync_far_skirt, far_skirt_bytes}`, internal `svet-render` `FarSkirt` resources and `"far skirt"` pass

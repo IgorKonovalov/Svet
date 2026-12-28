@@ -657,7 +657,6 @@ impl GpuWorld {
             .map_or(0, far::skirt::FarSkirt::bytes)
     }
 
-    #[allow(dead_code, reason = "bound by far_skirt pass in Plan 0202 Phase 2")]
     pub(crate) fn far_skirt(&self) -> Option<&far::skirt::FarSkirt> {
         self.far_skirt.as_ref()
     }
@@ -678,6 +677,9 @@ impl GpuWorld {
         if self.far_skirt_none {
             return 0;
         }
+        let Some(sample) = world.macro_surface_sampler() else {
+            return 0;
+        };
         let voxel_size = world.voxel_size();
         let want_base = far::skirt::base_cell_voxels(voxel_size);
         if self
@@ -688,16 +690,14 @@ impl GpuWorld {
             self.far_skirt = None;
         }
         if self.far_skirt.is_none() {
-            if world.macro_surface(focus_xy, want_base).is_none() {
+            if sample(focus_xy, want_base).is_none() {
                 self.far_skirt_none = true;
                 return 0;
             }
             self.far_skirt = Some(far::skirt::FarSkirt::new(&self.device, voxel_size));
         }
         let skirt = self.far_skirt.as_mut().expect("allocated above");
-        skirt.update(&self.queue, focus_xy, |xy, cell| {
-            world.macro_surface(xy, cell)
-        })
+        skirt.update(&self.queue, focus_xy, sample)
     }
 
     /// The chunks the mirror can hold now: the window's minimum corner and size.
