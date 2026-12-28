@@ -88,6 +88,7 @@ pub(super) const P_CLOUD_BSM: usize = 31;
 pub(super) const P_FALL_MAP_TRACE: usize = 32;
 pub(super) const P_FALL_MAP_CLOSE: usize = 33;
 pub(super) const P_FALL_MAP_SCATTER: usize = 34;
+pub(super) const P_FAR_SKIRT: usize = 35;
 
 /// Dirty-tile 0.2 m weather `FallMap` trace, `17 x 17` closing and scatter modules
 /// (`fall_map.wgsl`, ADR-0031, Plan 0036 Phase 2).
@@ -178,7 +179,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 35] = [
+pub(crate) const PASSES: [PassSpec; 36] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -363,6 +364,7 @@ pub(crate) const PASSES: [PassSpec; 35] = [
                 Io::Float,
                 Io::Float3d,
                 Io::ReadStorage,
+                Io::Float,
                 Io::Float,
             ]),
         ],
@@ -673,7 +675,15 @@ pub(crate) const PASSES: [PassSpec; 35] = [
         groups: &[
             W,
             Group::CloudsUniform,
-            Group::Own(&[Io::Float3d, Io::Float3d, Io::Uniform, F16, R32, Io::Float]),
+            Group::Own(&[
+                Io::Float3d,
+                Io::Float3d,
+                Io::Uniform,
+                F16,
+                R32,
+                Io::Float,
+                Io::Float,
+            ]),
         ],
         lazy: true,
     },
@@ -698,6 +708,7 @@ pub(crate) const PASSES: [PassSpec; 35] = [
                 Io::Float,
                 F16,
                 R32,
+                Io::Float,
                 Io::Float,
             ]),
         ],
@@ -748,6 +759,35 @@ pub(crate) const PASSES: [PassSpec; 35] = [
             W,
             E,
             Group::OwnAt(&[(0, RG32), (1, Io::Uniform), (4, Io::ReadStorage)]),
+        ],
+        lazy: true,
+    },
+    // Tier 2 toroidal 2.5D heightfield far skirt (`far_skirt.wgsl`, ADR-0142, Plan 0202).
+    PassSpec {
+        label: "far skirt",
+        modules: &[
+            COMMON_WGSL,
+            HITREC_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            CLOUDS_COMMON_WGSL,
+            WEATHER_WGSL,
+            FAR_SKIRT_WGSL,
+        ],
+        entry: "far_skirt",
+        constants: &[],
+        groups: &[
+            W,
+            Group::CloudsBsm,
+            Group::Own(&[
+                Io::UintArray,
+                Io::Uniform,
+                Io::Float,
+                Io::Uint,
+                Io::Float,
+                Io::Uniform,
+                F16,
+            ]),
         ],
         lazy: true,
     },

@@ -313,6 +313,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         "far_raster.wgsl",
         include_str!("../shaders/far_raster.wgsl"),
     ),
+    ("far_skirt.wgsl", include_str!("../shaders/far_skirt.wgsl")),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
     ("liquid.wgsl", include_str!("../shaders/liquid.wgsl")),
     (

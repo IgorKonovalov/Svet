@@ -52,6 +52,8 @@
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 //  18  texture_2d<f32>   spec_in         light-pass pre-exposed view-dependent GGX specular
 //                                        and reflection radiance (`shade.wgsl`, ADR-0128)
+//  19  texture_2d<f32>   skirt_in        Tier 2 far skirt (`far_skirt.wgsl`, ADR-0142;
+//                                        pre-exposed rgb + `t_km` in a, 1x1 zero sentinel off)
 //
 // Per view: `shaded` is the Lambertian `albedo * tint * E / PI` of a hit (E the direct
 // irradiance plus, with Params.lighting bit 12, the probes' indirect irradiance) plus its
@@ -94,6 +96,7 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
 @group(2) @binding(16) var froxel_in: texture_3d<f32>;
 @group(2) @binding(18) var spec_in: texture_2d<f32>;
+@group(2) @binding(19) var skirt_in: texture_2d<f32>;
 
 // A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..10 and
 // MARK_LIVE, so `& MARK_OWNER` is 0 for no entity and differs between two entities.
@@ -780,11 +783,25 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let is_liq = use_liquid && l_mul.a >= 0.0;
     let ray = pixel_ray(vec2<u32>(px));
     let vox_m = froxel_voxel_size_m();
+    let skirt_dims = vec2<i32>(textureDimensions(skirt_in));
+    let skirt_px = min(px, max(skirt_dims - vec2<i32>(1), vec2<i32>(0)));
+    let skirt_val = select(
+        vec4<f32>(0.0),
+        textureLoad(skirt_in, skirt_px, 0),
+        skirt_dims.x > 1 && view == VIEW_SHADED && (params.flags & FLAG_CUTAWAY) == 0u,
+    );
+    let skirt_hit = skirt_val.a > 0.0;
+    let t_skirt_m = skirt_val.a * 1000.0;
     var c = vec3<f32>(0.0);
     var sky_cumulus_done = false;
     var t_haze_m = 0.0;
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
+    } else if (!rec.found && !is_liq && skirt_hit) {
+        c = skirt_val.rgb;
+        t_haze_m = t_skirt_m;
+        let w_open = select(0.0, weather_open_for_haze(px, rec), weather_haze_sigma_m() > 0.0);
+        c = apply_froxel_and_weather(px, t_skirt_m, true, w_open, c, ex);
     } else if (!rec.found && !is_liq) {
         var t_miss_m = FROXEL_FAR_M;
         if (sky_on() || night_on()) {
@@ -952,6 +969,24 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         let w_open = select(0.0, weather_open_for_haze(px, srec), weather_haze_sigma_m() > 0.0);
         c = apply_froxel_and_weather(px, t_s * vox_m, true, w_open, c, ex);
     }
+    if (skirt_hit && (rec.found || is_liq) && params.far_seam.w > 0.0) {
+        let t_prim_vox = select(rec.t, l_mul.a, is_liq);
+        let far_lim_vox = params.far_seam.w;
+        let overlap_vox = min(256.0 / vox_m, far_lim_vox * 0.5);
+        let band_start = far_lim_vox - overlap_vox;
+        if (t_prim_vox > band_start) {
+            let t_prim_m = t_prim_vox * vox_m;
+            let agree = abs(t_skirt_m - t_prim_m) < max(350.0, 0.25 * t_prim_m);
+            let w_skirt = select(
+                smoothstep(far_lim_vox - min(32.0 / vox_m, overlap_vox), far_lim_vox, t_prim_vox),
+                smoothstep(band_start, far_lim_vox, t_prim_vox),
+                agree,
+            );
+            let w_open = select(0.0, weather_open_for_haze(px, rec), weather_haze_sigma_m() > 0.0);
+            let skirt_c = apply_froxel_and_weather(px, t_skirt_m, true, w_open, skirt_val.rgb, ex);
+            c = mix(c, skirt_c, w_skirt);
+        }
+    }
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
@@ -966,7 +1001,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             c = composite_cumulus_over_scene(px, ray, t_scene_m, c, ex);
         }
     }
-    let meter = meter_of(c / ex, !rec.found && !is_liq);
+    let meter = meter_of(c / ex, !rec.found && !is_liq && !skirt_hit);
     // Post-meter lightning flash (`ADR-0031`): added after `meter_of` so `meter_tiles` and
     // `AutoExposure` stay bit-identical while open ground and sky brighten on return strokes.
     if ((weather.info.x & WEATHER_FLAG_FLASH) != 0u && (params.flags & FLAG_CUTAWAY) == 0u) {

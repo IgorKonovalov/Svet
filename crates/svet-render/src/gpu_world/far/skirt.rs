@@ -288,13 +288,19 @@ impl SkirtRings {
             ]
         })
     }
+    /// Maximum valid interior radius of the outermost ring, in voxels (`157.5 * ring3_cell`).
+    pub(crate) fn max_radius_voxels(&self) -> f32 {
+        let outer_cell = self.rings[SKIRT_RINGS - 1].cell_voxels as f32;
+        (SKIRT_RES as f32 * 0.5 - 2.5) * outer_cell
+    }
 }
 
 /// GPU-backed four-ring toroidal heightfield far skirt (`4 x 320 x 320` `Rg32Uint` = `3.125 MiB`).
 pub(crate) struct FarSkirt {
     texture: wgpu::Texture,
-    view: wgpu::TextureView,
     rings: SkirtRings,
+    min_z: i32,
+    max_z: i32,
 }
 
 impl FarSkirt {
@@ -313,15 +319,11 @@ impl FarSkirt {
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("far skirt rings view"),
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
         Self {
             texture,
-            view,
             rings: SkirtRings::new(base_cell_voxels(voxel_size)),
+            min_z: i32::MAX,
+            max_z: i32::MIN,
         }
     }
 
@@ -333,22 +335,24 @@ impl FarSkirt {
         SKIRT_TEXTURE_BYTES
     }
 
-    #[allow(dead_code, reason = "bound by far_skirt pass in Plan 0202 Phase 2")]
     pub(crate) fn texture(&self) -> &wgpu::Texture {
         &self.texture
     }
 
-    #[allow(dead_code, reason = "bound by far_skirt pass in Plan 0202 Phase 2")]
-    pub(crate) fn view(&self) -> &wgpu::TextureView {
-        &self.view
-    }
-
-    #[allow(
-        dead_code,
-        reason = "uploaded into FarSkirtUniform in Plan 0202 Phase 2"
-    )]
     pub(crate) fn meta(&self) -> [[i32; 4]; SKIRT_RINGS] {
         self.rings.meta()
+    }
+
+    pub(crate) fn bounds_z(&self) -> [i32; 2] {
+        if self.min_z > self.max_z {
+            [0, 0]
+        } else {
+            [self.min_z, self.max_z]
+        }
+    }
+
+    pub(crate) fn max_radius_voxels(&self) -> f32 {
+        self.rings.max_radius_voxels()
     }
 
     pub(crate) fn update(
@@ -358,8 +362,15 @@ impl FarSkirt {
         mut sample: impl FnMut([i32; 2], i32) -> Option<MacroSurface>,
     ) -> u64 {
         let texture = &self.texture;
+        let min_z = &mut self.min_z;
+        let max_z = &mut self.max_z;
         self.rings
             .update(focus_xy, &mut sample, |layer, tx, ty, w, h, data| {
+                for &[z_bits, _] in data {
+                    let z = z_bits as i32;
+                    *min_z = (*min_z).min(z);
+                    *max_z = (*max_z).max(z);
+                }
                 queue.write_texture(
                     wgpu::TexelCopyTextureInfo {
                         texture,

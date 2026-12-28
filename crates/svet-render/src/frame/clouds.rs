@@ -516,6 +516,7 @@ impl Frame {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         p: &Params,
+        skirt_tex: &wgpu::Texture,
         keep: Keep,
     ) -> (wgpu::BindGroup, wgpu::BindGroup, Option<CloudPassBinds>) {
         let device = &self.device;
@@ -586,6 +587,7 @@ impl Frame {
                         Res::Tex(&ct.march_color),
                         Res::Tex(&ct.march_depth),
                         Res::Tex(&self.targets.hit_pos[c]),
+                        Res::Tex(skirt_tex),
                     ],
                 );
                 let r = self.binds.io(
@@ -599,6 +601,7 @@ impl Frame {
                         Res::Tex(&ct.hist_color[c]),
                         Res::Tex(&ct.hist_depth[c]),
                         Res::Tex(&self.targets.hit_pos[c]),
+                        Res::Tex(skirt_tex),
                     ],
                 );
                 (Some(m), Some(r))
