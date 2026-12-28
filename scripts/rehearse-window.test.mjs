@@ -173,6 +173,20 @@ test("a run's command keeps its flags, drops the rehearsal's own and forwards --
   assert.throws(() => commandOf({ name: "c", args: ["--dig-at", "3"], dig: "4" }, opts, "o"), /dig=/);
 });
 
+test("headless rehearsals strip --audio and --audio-debug from still and primer commands", () => {
+  const opts = { adapter: "llvmpipe", frames: 30, render: "320x180", warm: true };
+  const run = { name: "storm", args: ["--source", "mountains", "--weather", "rain", "--audio", "--audio-debug", "--hud"], dig: null };
+  const cmd = commandOf(run, opts, "out");
+  assert.equal(cmd.includes("--audio"), false, "commandOf must mute headless rehearsal");
+  assert.equal(cmd.includes("--audio-debug"), false, "commandOf must drop --audio-debug");
+  assert.equal(cmd.includes("--weather"), true);
+  const prime = primerCommand(run, opts);
+  assert.equal(prime.includes("--audio"), false, "primerCommand must mute headless primer");
+  assert.equal(prime.includes("--audio-debug"), false, "primerCommand must drop --audio-debug");
+  // Original run.args stays untouched so `checkKeys` still validates `--audio` key hints.
+  assert.equal(run.args.includes("--audio"), true);
+});
+
 // A far-field window's still is of a settled world: `--settle` ends each run's start on state,
 // and a run that names its own settle flag keeps it alone.
 test("--settle ends each run's start on state unless the run settles itself", () => {
