@@ -2,12 +2,13 @@
 
 use std::time::Instant;
 
-use nepal::bicubic;
+use nepal::amplify::{self, STEEP_GRANITE_SLOPE_Q8};
 use nepal::{
     DATUM_ASL_M, DEM_SIDE, DemGrid, KHUMBU_DEM_BYTES, NepalSource, OUTER_MAX_M, OUTER_MIN_M,
     POST_STEP_VOXELS, post_to_world_vox,
 };
-use svet_world::layout::Chunk;
+use nepal::{bicubic, glacier, tarns};
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk};
 use svet_world::lod::{ClipCoord, ClipFill, MipRule};
 use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, VoxelCoord, WorldSource};
 
@@ -254,4 +255,317 @@ fn world_source_chunk_coarse_and_macro_consistency() {
         .macro_surface([ex, ey], 160)
         .expect("Some(MacroSurface)");
     assert_eq!(ms.solid_z, ground);
+}
+
+/// Phase 2: Analytical `footprint_z_bounds` tightly bracket amplified heights (zero lies) and
+/// early-out `> 90 %` of high-air and deep-crust chunks across the `45,000`-voxel vertical span
+/// as `Brick::Uniform` / `ClipFill::Uniform` with zero per-voxel noise evaluation.
+#[test]
+fn footprint_z_bounds_brackets_amplified_heights_and_early_outs_over_90_percent() {
+    let src = NepalSource::standalone(1);
+
+    // 1. Verify footprint_z_bounds never under-brackets amplified solid_z or water_z across
+    //    Ama Dablam, Lhotse, Imja Tsho, Dingboche Tarn and valley slopes.
+    for &(cx, cy) in &[
+        (-325, -867), // Ama Dablam summit ridge
+        (780, 869),   // Lhotse wall
+        (590, -267),  // Imja Tsho tarn
+        (-994, -272), // Dingboche tarn
+        (-160, -131), // Chhukung bench
+    ] {
+        let lo_xy = [cx * CHUNK_EDGE, cy * CHUNK_EDGE];
+        let hi_xy = [lo_xy[0] + CHUNK_EDGE - 1, lo_xy[1] + CHUNK_EDGE - 1];
+        let (fz_lo, fz_hi) = src.footprint_z_bounds(lo_xy, hi_xy);
+        for dy in (0..CHUNK_EDGE).step_by(4) {
+            for dx in (0..CHUNK_EDGE).step_by(4) {
+                let col = src.amplified_column(lo_xy[0] + dx, lo_xy[1] + dy);
+                assert!(
+                    col.solid_z >= fz_lo && col.top_z() <= fz_hi,
+                    "footprint_z_bounds [{fz_lo}, {fz_hi}] missed ({}, {}) solid={} top={}",
+                    lo_xy[0] + dx,
+                    lo_xy[1] + dy,
+                    col.solid_z,
+                    col.top_z()
+                );
+            }
+        }
+    }
+
+    // 2. Near-chunk vertical column spanning 49,920 voxels (cz = -20..760 = 780 chunks).
+    //    Prove > 90 % early-out as uniform with 0 column/noise evaluations.
+    let mut chunk = Chunk::uniform(AIR);
+    let mut total_near = 0usize;
+    let mut early_near = 0usize;
+    for &(cx, cy) in &[(-325, -867), (590, -267), (-994, -272)] {
+        for cz in -20..760 {
+            total_near += 1;
+            let before = amplify::column_evals();
+            src.chunk(ChunkCoord([cx, cy, cz]), &mut chunk);
+            let evals = amplify::column_evals() - before;
+            let all_uniform =
+                (0..CHUNK_BRICKS).all(|slot| matches!(chunk.brick(slot), Brick::Uniform(_)));
+            if evals == 0 && all_uniform {
+                early_near += 1;
+            }
+        }
+    }
+    let near_pct = (early_near * 100) / total_near;
+    assert!(
+        near_pct > 90,
+        "near chunk early-out {near_pct}% ({early_near}/{total_near}) must exceed 90%"
+    );
+
+    // 3. Clip levels L1..L5 across the 45,000-voxel vertical span also early-out > 90 % as
+    //    ClipFill::Uniform with 0 column/noise evaluations.
+    let mut total_clip = 0usize;
+    let mut early_clip = 0usize;
+    for level in 1..=5u8 {
+        let span = CHUNK_EDGE << level;
+        let cz_lo = (-4_000i32).div_euclid(span) - 1;
+        let cz_hi = 48_000i32.div_euclid(span) + 2;
+        for &(wx, wy) in &[(-20_800i32, -55_400i32), (37_800, -17_100)] {
+            let cx = wx.div_euclid(span);
+            let cy = wy.div_euclid(span);
+            for cz in cz_lo..=cz_hi {
+                total_clip += 1;
+                let before = amplify::column_evals();
+                let fill = src.coarse_chunk(
+                    ClipCoord {
+                        level,
+                        chunk: ChunkCoord([cx, cy, cz]),
+                    },
+                    MipRule::Half,
+                    &mut chunk,
+                );
+                let evals = amplify::column_evals() - before;
+                if evals == 0 && matches!(fill, ClipFill::Uniform(_)) {
+                    early_clip += 1;
+                }
+            }
+        }
+    }
+    let clip_pct = (early_clip * 100) / total_clip;
+    assert!(
+        clip_pct > 90,
+        "clip chunk early-out {clip_pct}% ({early_clip}/{total_clip}) must exceed 90%"
+    );
+}
+
+/// Phase 2: Steep convex granite ridges (`slope > 50 deg`) expose fluted dark gneiss / pale
+/// leucogranite strata while concave eroded chutes hold snow couloirs.
+#[test]
+fn steep_convex_granite_and_concave_snow_couloirs() {
+    let src = NepalSource::standalone(1);
+    let mut convex_gneiss = 0usize;
+    let mut convex_granite = 0usize;
+    let mut concave_snow_couloirs = 0usize;
+    let mut steep_chute_columns = 0usize;
+
+    // Sample Ama Dablam's steep upper walls (around wx -26000..-16000, wy -60000..-50000).
+    for wy in (-60_000..=-50_000).step_by(120) {
+        for wx in (-26_000..=-16_000).step_by(120) {
+            let col = src.amplified_column(wx, wy);
+            if col.slope_q8 <= STEEP_GRANITE_SLOPE_Q8 {
+                continue;
+            }
+            let surf = src.material_at(&col, wx, wy, col.solid_z);
+            if col.curv_q8 > 6 && col.erode_vox >= 0 {
+                if surf == src.rows.gneiss {
+                    convex_gneiss += 1;
+                } else if surf == src.rows.granite {
+                    convex_granite += 1;
+                }
+            } else if col.erode_vox <= -5 || col.curv_q8 <= -10 {
+                steep_chute_columns += 1;
+                if surf == src.rows.snow {
+                    concave_snow_couloirs += 1;
+                }
+            }
+        }
+    }
+
+    assert!(
+        convex_gneiss > 20 && convex_granite > 20,
+        "steep convex ridges (>50 deg) must expose both gneiss ({convex_gneiss}) and leucogranite ({convex_granite})"
+    );
+    assert!(
+        steep_chute_columns > 20 && concave_snow_couloirs * 100 / steep_chute_columns >= 50,
+        "concave steep chutes must hold snow couloirs ({concave_snow_couloirs}/{steep_chute_columns})"
+    );
+}
+
+/// Phase 2: Convex glacial ice aprons (`z > 4,950 m`) carve `>= 60`-voxel (`6 m`) deep blue-ice
+/// crevasse slots and `>= 30`-voxel (`3 m`) stepped serac blocks.
+#[test]
+fn convex_glacial_aprons_carve_deep_crevasses_and_serac_steps() {
+    let src = NepalSource::standalone(1);
+    let mut max_crevasse = 0i32;
+    let mut deep_blue_crevasses = 0usize;
+    let mut max_serac = 0i32;
+    let mut tall_serac_blocks = 0usize;
+    let mut exposed_ice_voxels = 0usize;
+
+    // Scan high convex glacial ice aprons across Ama Dablam hanging glacier and Nuptse/Lhotse
+    // south-west glacial shoulders (`z > 4,950 m` = `z_vox > 9,500`).
+    let boxes = [
+        (-28_000, -14_000, -60_000, -48_000),
+        (10_000, 42_000, 20_000, 52_000),
+    ];
+    for &(x0, x1, y0, y1) in &boxes {
+        for wy in (y0..=y1).step_by(64) {
+            for wx in (x0..=x1).step_by(64) {
+                let dem = src.dem_sample(wx, wy);
+                if dem.z_vox <= glacier::GLACIER_MIN_Z || dem.curv_q8 <= 8 {
+                    continue;
+                }
+                let col = src.amplified_column(wx, wy);
+                max_crevasse = max_crevasse.max(col.glacier.crevasse_depth);
+                max_serac = max_serac.max(col.glacier.serac_step);
+                let surf = src.material_at(&col, wx, wy, col.solid_z);
+                if col.glacier.crevasse_depth >= 60 && surf == src.rows.ice {
+                    deep_blue_crevasses += 1;
+                }
+                if col.glacier.serac_step >= 30 {
+                    tall_serac_blocks += 1;
+                }
+                if surf == src.rows.ice {
+                    exposed_ice_voxels += 1;
+                }
+            }
+        }
+    }
+
+    assert!(
+        max_crevasse >= 60 && deep_blue_crevasses >= 5,
+        "convex glacier aprons (>4,950 m) must carve >=60-voxel blue-ice crevasses (max={max_crevasse}, count={deep_blue_crevasses})"
+    );
+    assert!(
+        max_serac >= 30 && tall_serac_blocks >= 20,
+        "convex glacier aprons (>4,950 m) must form >=30-voxel stepped serac blocks (max={max_serac}, count={tall_serac_blocks})"
+    );
+    assert!(
+        exposed_ice_voxels >= 20,
+        "hanging glaciers must expose blue glacial ice ({exposed_ice_voxels})"
+    );
+}
+
+/// Phase 2: Glacial tarn basins fill hydrostatically with `LIQUID` water, 4-corner `water_tint`
+/// agrees identically at all shared chunk corners, and `chunk`, `column`, `coarse_chunk` `1..=5`
+/// and `macro_surface` agree consistently.
+#[test]
+fn glacial_tarns_hydrostatic_liquid_water_tint_and_multi_tier_consistency() {
+    let src = NepalSource::standalone(1);
+    let table = nepal::materials();
+    assert!(
+        table.is_liquid(src.rows.water),
+        "khumbu-water must carry LIQUID flag"
+    );
+
+    for tarn in &tarns::TARNS {
+        let [cx_vox, cy_vox] = tarn.center;
+        let col = src.amplified_column(cx_vox, cy_vox);
+        assert!(
+            col.water_z > col.solid_z + 20,
+            "tarn {} center must hold >=2 m hydrostatic water (solid={} water={})",
+            tarn.name,
+            col.solid_z,
+            col.water_z
+        );
+        assert_eq!(col.water_z, tarn.level_z);
+
+        // `column` matches hydrostatic water between solid_z and water_z.
+        let z0 = col.solid_z - 4;
+        let z1 = col.water_z + 4;
+        let mut buf = vec![AIR; (z1 - z0) as usize];
+        src.column([cx_vox, cy_vox], z0..z1, &mut buf);
+        assert_ne!(buf[4], AIR);
+        assert_ne!(buf[4], src.rows.water);
+        assert_eq!(buf[(col.water_z - z0) as usize], src.rows.water);
+        assert_eq!(buf[(col.water_z + 1 - z0) as usize], AIR);
+
+        // `chunk` at water surface matches `column`.
+        let cc = ChunkCoord([
+            cx_vox.div_euclid(CHUNK_EDGE),
+            cy_vox.div_euclid(CHUNK_EDGE),
+            col.water_z.div_euclid(CHUNK_EDGE),
+        ]);
+        let mut ch = Chunk::uniform(AIR);
+        src.chunk(cc, &mut ch);
+        let vw = VoxelCoord([cx_vox, cy_vox, col.water_z]);
+        assert_eq!(
+            ch.brick(vw.brick_slot()).get(vw.index_in_brick()),
+            src.rows.water,
+            "chunk water surface mismatch on {}",
+            tarn.name
+        );
+
+        // `macro_surface` agrees on solid_z and liquid surface.
+        let ms = src
+            .macro_surface([cx_vox, cy_vox], 160)
+            .expect("macro_surface Some");
+        assert_eq!(ms.solid_z, col.solid_z);
+        assert_eq!(ms.liquid, Some((col.water_z, src.rows.water)));
+
+        // `coarse_chunk` L1..L5 at tarn center contains water at the water surface cell.
+        for level in 1..=5u8 {
+            let e = 1i32 << level;
+            let half = e / 2 - 1;
+            let cell_x = (cx_vox - half).div_euclid(e);
+            let cell_y = (cy_vox - half).div_euclid(e);
+            let tx = cell_x * e + half;
+            let ty = cell_y * e + half;
+            let tc = src.amplified_column(tx, ty);
+            assert!(
+                tc.water_z > tc.solid_z,
+                "L{level} test column ({tx},{ty}) inside {} must be wet",
+                tarn.name
+            );
+            let cell_z = (tc.water_z - half).div_euclid(e);
+            let at = ClipCoord {
+                level,
+                chunk: ChunkCoord([
+                    cell_x.div_euclid(CHUNK_EDGE),
+                    cell_y.div_euclid(CHUNK_EDGE),
+                    cell_z.div_euclid(CHUNK_EDGE),
+                ]),
+            };
+            let mut clip = Chunk::uniform(AIR);
+            let fill = src.coarse_chunk(at, MipRule::Half, &mut clip);
+            let lx = cell_x.rem_euclid(CHUNK_EDGE);
+            let ly = cell_y.rem_euclid(CHUNK_EDGE);
+            let lz = cell_z.rem_euclid(CHUNK_EDGE);
+            let got = match fill {
+                ClipFill::Uniform(m) => m,
+                ClipFill::Cells => {
+                    let v = VoxelCoord([lx, ly, lz]);
+                    clip.brick(v.brick_slot()).get(v.index_in_brick())
+                }
+                ClipFill::Unsupported => unreachable!(),
+            };
+            assert_eq!(
+                got, src.rows.water,
+                "coarse_chunk L{level} water mismatch on {} at ({tx},{ty})",
+                tarn.name
+            );
+        }
+
+        // 4-corner `water_tint` agrees identically at every shared chunk corner over a 5x5 grid.
+        let base_cx = cx_vox.div_euclid(CHUNK_EDGE) - 2;
+        let base_cy = cy_vox.div_euclid(CHUNK_EDGE) - 2;
+        for dy in 0..4 {
+            for dx in 0..4 {
+                let c00 = src.water_tint([base_cx + dx, base_cy + dy]);
+                let c10 = src.water_tint([base_cx + dx + 1, base_cy + dy]);
+                let c01 = src.water_tint([base_cx + dx, base_cy + dy + 1]);
+                let c11 = src.water_tint([base_cx + dx + 1, base_cy + dy + 1]);
+                assert_eq!(c00[1], c10[0], "shared E corner mismatch");
+                assert_eq!(c00[2], c01[0], "shared N corner mismatch");
+                assert_eq!(c00[3], c11[0], "shared NE corner mismatch");
+                assert_eq!(c10[2], c11[0], "shared E-N corner mismatch");
+                assert_eq!(c10[3], c11[1], "shared E-NE corner mismatch");
+                assert_eq!(c01[1], c11[0], "shared N-E corner mismatch");
+                assert_eq!(c01[3], c11[2], "shared N-NE corner mismatch");
+            }
+        }
+    }
 }

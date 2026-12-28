@@ -125,7 +125,7 @@ pub struct DemSample {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — offline NASADEM packer, `apps/nepal` bicubic backbone and `--source nepal` | dev | done |
-| 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | not started |
+| 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | done |
 | 3: `StoneField` moraine boulder/scree fields, `apps/flora` subalpine krummholz and named shots | dev | not started |
 | 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | not started |
 | 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits | human | not started |

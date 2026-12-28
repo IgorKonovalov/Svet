@@ -83,34 +83,46 @@ impl DemGrid {
         for y in 0..side {
             let row = y * side;
             let prev_row = y.saturating_sub(1) * side;
-            for x in 0..side {
+            // x = 0
+            {
                 let u = reader.read_rice(k)?;
-                let d = if (u & 1) == 0 {
-                    (u >> 1) as i32
-                } else {
-                    -((u >> 1) as i32) - 1
-                };
-                let a = if x > 0 {
-                    i32::from(grid[row + x - 1])
-                } else if y > 0 {
-                    i32::from(grid[prev_row + x])
+                let d = ((u >> 1) as i32) ^ -((u & 1) as i32);
+                let pred = if y > 0 {
+                    i32::from(grid[prev_row])
                 } else {
                     datum
                 };
-                let b = if y > 0 {
-                    i32::from(grid[prev_row + x])
-                } else {
-                    a
-                };
-                let c = if x > 0 && y > 0 {
-                    i32::from(grid[prev_row + x - 1])
-                } else {
-                    a
-                };
-                let val = (a + b - c + d) as i16;
-                grid[row + x] = val;
+                let val = (pred + d) as i16;
+                grid[row] = val;
                 min_m = min_m.min(val);
                 max_m = max_m.max(val);
+            }
+            if y == 0 {
+                let mut left = i32::from(grid[0]);
+                for slot in &mut grid[1..side] {
+                    let u = reader.read_rice(k)?;
+                    let d = ((u >> 1) as i32) ^ -((u & 1) as i32);
+                    left += d;
+                    let val = left as i16;
+                    *slot = val;
+                    min_m = min_m.min(val);
+                    max_m = max_m.max(val);
+                }
+            } else {
+                let mut left = i32::from(grid[row]);
+                let mut top_left = i32::from(grid[prev_row]);
+                for x in 1..side {
+                    let u = reader.read_rice(k)?;
+                    let d = ((u >> 1) as i32) ^ -((u & 1) as i32);
+                    let top = i32::from(grid[prev_row + x]);
+                    let val_i32 = left + top - top_left + d;
+                    let val = val_i32 as i16;
+                    grid[row + x] = val;
+                    left = val_i32;
+                    top_left = top;
+                    min_m = min_m.min(val);
+                    max_m = max_m.max(val);
+                }
             }
         }
 
@@ -362,6 +374,18 @@ impl<'a> BitReader<'a> {
 
     #[inline]
     fn refill(&mut self) {
+        if self.pos + 8 <= self.bytes.len() && self.bits < 56 {
+            let word = u64::from_le_bytes(
+                self.bytes[self.pos..self.pos + 8]
+                    .try_into()
+                    .expect("8 bytes checked"),
+            );
+            self.buf |= word << self.bits;
+            let bytes_added = ((64 - self.bits) >> 3) as usize;
+            self.pos += bytes_added;
+            self.bits += (bytes_added as u32) << 3;
+            return;
+        }
         while self.bits <= 56 && self.pos < self.bytes.len() {
             self.buf |= u64::from(self.bytes[self.pos]) << self.bits;
             self.pos += 1;

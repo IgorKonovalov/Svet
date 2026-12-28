@@ -9,11 +9,15 @@
     reason = "an application of the engine, not a library a consumer builds on"
 )]
 
+pub mod amplify;
 pub mod bicubic;
 pub mod dem;
+pub mod glacier;
 #[cfg(any(test, feature = "test-support"))]
 pub mod preview;
+pub mod tarns;
 
+pub use amplify::AmplifiedColumn;
 pub use bicubic::DemSample;
 pub use dem::{
     DATUM_ASL_M, DEM_SIDE, DemGrid, GRID_ORIGIN_POST, KHUMBU_DEM_BYTES, OUTER_MAX_M, OUTER_MIN_M,
@@ -27,6 +31,7 @@ use svet_world::lod::{ClipCoord, ClipFill, MipRule};
 use svet_world::{
     AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MacroSurface, MaterialId, MaterialTable, WorldSource,
 };
+use terrain::erosion::Erosion;
 
 /// The Nepal Himalayas demo's material file, in the `.rig` line grammar.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
@@ -37,7 +42,7 @@ pub const TOP_SPAN: i32 = 49_000;
 /// Rock surface crust depth in voxels below which chunks are uniform deep gneiss bedrock.
 pub const ROCK_SKIN_DEPTH: i32 = 48;
 
-/// Named material rows appended for `--source nepal` (`Materials::from_table`).
+/// Named material rows appended for `--source nepal` (`Rows::from_table`).
 pub const ROW_NAMES: [&str; 17] = [
     "khumbu-gneiss",
     "khumbu-granite",
@@ -59,7 +64,7 @@ pub const ROW_NAMES: [&str; 17] = [
 ];
 
 /// Material row IDs resolved from a consumer's [`MaterialTable`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rows {
     pub gneiss: MaterialId,
     pub granite: MaterialId,
@@ -131,11 +136,13 @@ pub struct Shot {
     pub target: [i32; 3],
 }
 
-/// Pull-evaluated Upper Khumbu Himalayan [`WorldSource`] driven by public-domain NASADEM_HGT v001.
+/// Pull-evaluated Upper Khumbu Himalayan [`WorldSource`] driven by public-domain NASADEM_HGT v001
+/// and amplified below `30 m` with fluted granite crags, hanging glaciers and turquoise tarns.
 #[derive(Clone, Debug)]
 pub struct NepalSource {
     pub seed: u64,
     pub dem: DemGrid,
+    pub erosion: Erosion,
     pub rows: Rows,
 }
 
@@ -145,6 +152,7 @@ impl NepalSource {
         Self {
             seed,
             dem: DemGrid::shared(),
+            erosion: amplify::build_erosion(seed),
             rows,
         }
     }
@@ -155,29 +163,41 @@ impl NepalSource {
         Self::new(seed, rows)
     }
 
-    /// Evaluates the monotonic Catmull-Rom bicubic DEM at world voxel `(x, y)`.
+    /// Evaluates the raw monotonic Catmull-Rom bicubic DEM at world voxel `(x, y)`.
     #[inline]
     pub fn dem_sample(&self, x: i32, y: i32) -> DemSample {
         bicubic::sample(&self.dem, x, y)
     }
 
-    /// Terrain top solid voxel `z` at `(x, y)` (relative to [`DATUM_ASL_M`] = `4,000 m`).
+    /// Evaluates the full sub-`30 m` amplified column at world voxel `(x, y)`.
     #[inline]
-    pub fn height(&self, x: i32, y: i32) -> i32 {
-        self.dem_sample(x, y).z_vox
+    pub fn amplified_column(&self, x: i32, y: i32) -> AmplifiedColumn {
+        amplify::column(self.seed, &self.dem, &self.erosion, x, y)
     }
 
-    /// Conservative `(z_lo, z_hi)` solid bounds over world voxel rectangle `lo_xy..=hi_xy`.
+    /// Solid surface voxel `z` at `(x, y)` (relative to [`DATUM_ASL_M`] = `4,000 m`).
+    #[inline]
+    pub fn height(&self, x: i32, y: i32) -> i32 {
+        self.amplified_column(x, y).solid_z
+    }
+
+    /// Top non-air voxel `z` (max of solid ground and hydrostatic tarn water) at `(x, y)`.
+    #[inline]
+    pub fn surface_z(&self, x: i32, y: i32) -> i32 {
+        self.amplified_column(x, y).top_z()
+    }
+
+    /// Conservative analytical `(z_lo, z_hi)` bounds over world voxel rectangle `lo_xy..=hi_xy`.
     #[inline]
     pub fn footprint_z_bounds(&self, lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i32, i32) {
-        self.dem.footprint_z_bounds(lo_xy, hi_xy)
+        amplify::footprint_z_bounds(&self.dem, lo_xy, hi_xy)
     }
 
     /// Default camera framing overlooking Ama Dablam and the Upper Khumbu massif from Chhukung
     /// ridge (Phase 3 wires all four named shots `tarn|amadablam|glacier|summit`).
     pub fn default_shot(&self) -> Shot {
         let eye_xy = [-10_200, -8_400];
-        let ground_z = self.height(eye_xy[0], eye_xy[1]);
+        let ground_z = self.surface_z(eye_xy[0], eye_xy[1]);
         let peak_xy = [-20_825, -55_474];
         let peak_z = self.height(peak_xy[0], peak_xy[1]);
         Shot {
@@ -187,60 +207,37 @@ impl NepalSource {
         }
     }
 
-    /// Resolves surface material at column `sample` and voxel `z`.
+    /// Resolves voxel material at `(x, y, z)` for pre-evaluated `col`.
     #[inline]
-    pub fn material_at(&self, s: &DemSample, _x: i32, _y: i32, z: i32) -> MaterialId {
-        if z > s.z_vox {
-            return AIR;
-        }
-        if z < s.z_vox - ROCK_SKIN_DEPTH {
-            return self.rows.gneiss;
-        }
-        let gx = i64::from(s.grad_q8[0]);
-        let gy = i64::from(s.grad_q8[1]);
-        let slope_q8 = (gx * gx + gy * gy).isqrt() as i32;
-        if z < s.z_vox - 12 {
-            return if slope_q8 > 220 {
-                self.rows.granite
-            } else {
-                self.rows.gneiss
-            };
-        }
-        // High-altitude snow & firn above ~5,250 m (`z > 12_500`), shedding off steep cliffs.
-        let north_bonus = (-s.grad_q8[1]).clamp(-256, 256) * 4;
-        let eff_z = s.z_vox + north_bonus;
-        if eff_z >= 12_500 && slope_q8 < 340 {
-            return self.rows.snow;
-        }
-        if eff_z >= 10_000 && slope_q8 < 260 {
-            return self.rows.firn;
-        }
-        if slope_q8 >= 240 {
-            return if s.curv_q8 >= 0 {
-                self.rows.granite
-            } else {
-                self.rows.gneiss
-            };
-        }
-        if s.z_vox <= 6_500 && slope_q8 < 140 {
-            return self.rows.turf;
-        }
-        self.rows.scree
+    pub fn material_at(&self, col: &AmplifiedColumn, x: i32, y: i32, z: i32) -> MaterialId {
+        amplify::material_at(self.seed, &self.rows, col, x, y, z)
     }
 
-    fn fill_brick(&self, b: [i32; 3], cols: &[DemSample; 64]) -> Brick {
+    fn fill_brick(&self, b: [i32; 3], cols: &[AmplifiedColumn; 64]) -> Brick {
         let bz0 = b[2];
         let bz1 = bz0 + BRICK_EDGE - 1;
-        let mut lo = i32::MAX;
-        let mut hi = i32::MIN;
+        let mut lo_solid = i32::MAX;
+        let mut hi_solid = i32::MIN;
+        let mut hi_top = i32::MIN;
+        let mut min_water = i32::MAX;
+        let mut all_wet = true;
         for c in cols {
-            lo = lo.min(c.z_vox);
-            hi = hi.max(c.z_vox);
+            lo_solid = lo_solid.min(c.solid_z);
+            hi_solid = hi_solid.max(c.solid_z);
+            hi_top = hi_top.max(c.top_z());
+            if c.water_z > c.solid_z {
+                min_water = min_water.min(c.water_z);
+            } else {
+                all_wet = false;
+            }
         }
-        if bz0 > hi {
+        if bz0 > hi_top {
             return Brick::Uniform(AIR);
         }
-        if bz1 < lo - ROCK_SKIN_DEPTH {
+        if all_wet && bz0 > hi_solid && bz1 <= min_water {
+            return Brick::Uniform(self.rows.water);
+        }
+        if bz1 < lo_solid - ROCK_SKIN_DEPTH {
             return Brick::Uniform(self.rows.gneiss);
         }
         Brick::from_fn(|l| {
@@ -249,20 +246,38 @@ impl NepalSource {
         })
     }
 
-    fn fill_far_brick(&self, cols: &[DemSample; 64], lo_xy: [i32; 2], cz0: i32, e: i32) -> Brick {
+    fn fill_far_brick(
+        &self,
+        cols: &[AmplifiedColumn; 64],
+        lo_xy: [i32; 2],
+        cz0: i32,
+        e: i32,
+    ) -> Brick {
         let half = e / 2 - 1;
         let wz_lo = cz0 * e + half;
         let wz_hi = (cz0 + BRICK_EDGE - 1) * e + half;
-        let mut lo = i32::MAX;
-        let mut hi = i32::MIN;
+        let mut lo_solid = i32::MAX;
+        let mut hi_solid = i32::MIN;
+        let mut hi_top = i32::MIN;
+        let mut min_water = i32::MAX;
+        let mut all_wet = true;
         for c in cols {
-            lo = lo.min(c.z_vox);
-            hi = hi.max(c.z_vox);
+            lo_solid = lo_solid.min(c.solid_z);
+            hi_solid = hi_solid.max(c.solid_z);
+            hi_top = hi_top.max(c.top_z());
+            if c.water_z > c.solid_z {
+                min_water = min_water.min(c.water_z);
+            } else {
+                all_wet = false;
+            }
         }
-        if wz_lo > hi {
+        if wz_lo > hi_top {
             return Brick::Uniform(AIR);
         }
-        if wz_hi < lo - ROCK_SKIN_DEPTH - e {
+        if all_wet && wz_lo > hi_solid && wz_hi <= min_water {
+            return Brick::Uniform(self.rows.water);
+        }
+        if wz_hi < lo_solid - ROCK_SKIN_DEPTH - e {
             return Brick::Uniform(self.rows.gneiss);
         }
         Brick::from_fn(|l| {
@@ -270,8 +285,10 @@ impl NepalSource {
             let ty = lo_xy[1] + l[1] * e + half;
             let tz = (cz0 + l[2]) * e + half;
             let col = &cols[(l[0] + BRICK_EDGE * l[1]) as usize];
-            let sample_z = if tz <= col.z_vox && tz + e > col.z_vox {
-                col.z_vox
+            let sample_z = if tz <= col.solid_z && tz + e > col.solid_z {
+                col.solid_z
+            } else if col.water_z > col.solid_z && tz <= col.water_z && tz + e > col.water_z {
+                col.water_z
             } else {
                 tz
             };
@@ -283,13 +300,18 @@ impl NepalSource {
 const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for NepalSource {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        tarns::water_tint_chunk(self.seed, chunk_xy)
+    }
+
     fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<MacroSurface> {
-        let s = self.dem_sample(xy[0], xy[1]);
-        let material = self.material_at(&s, xy[0], xy[1], s.z_vox);
+        let col = self.amplified_column(xy[0], xy[1]);
+        let material = self.material_at(&col, xy[0], xy[1], col.solid_z);
+        let liquid = (col.water_z > col.solid_z).then_some((col.water_z, self.rows.water));
         Some(MacroSurface {
-            solid_z: s.z_vox,
+            solid_z: col.solid_z,
             material,
-            liquid: None,
+            liquid,
         })
     }
 
@@ -298,9 +320,18 @@ impl WorldSource for NepalSource {
     }
 
     fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
-        let s = self.dem_sample(xy[0], xy[1]);
+        let (fz_lo, fz_hi) = self.footprint_z_bounds(xy, xy);
+        if z.start > fz_hi {
+            out.fill(AIR);
+            return;
+        }
+        if z.end <= fz_lo - ROCK_SKIN_DEPTH {
+            out.fill(self.rows.gneiss);
+            return;
+        }
+        let col = self.amplified_column(xy[0], xy[1]);
         for (slot, zz) in out.iter_mut().zip(z) {
-            *slot = self.material_at(&s, xy[0], xy[1], zz);
+            *slot = self.material_at(&col, xy[0], xy[1], zz);
         }
     }
 
@@ -322,13 +353,16 @@ impl WorldSource for NepalSource {
             return;
         }
         let w = size[0] as usize;
-        let h = size[1] as usize;
-        let mut cols = Vec::with_capacity(w * h);
-        for dy in 0..size[1] {
-            for dx in 0..size[0] {
-                cols.push(self.dem_sample(min[0] + dx, min[1] + dy));
-            }
-        }
+        let mut cols = Vec::new();
+        amplify::fill_columns(
+            self.seed,
+            &self.dem,
+            &self.erosion,
+            [min[0], min[1]],
+            [size[0], size[1]],
+            1,
+            &mut cols,
+        );
         out.fill_with(|p| {
             let col = &cols[(p[0] - min[0]) as usize + w * (p[1] - min[1]) as usize];
             self.material_at(col, p[0], p[1], p[2])
@@ -350,26 +384,16 @@ impl WorldSource for NepalSource {
         }
 
         let edge = CHUNK_EDGE as usize;
-        let mut cols = vec![
-            DemSample {
-                z_vox: 0,
-                grad_q8: [0; 2],
-                curv_q8: 0,
-            };
-            edge * edge
-        ];
-        let mut col_lo = i32::MAX;
-        let mut col_hi = i32::MIN;
-        for ly in 0..CHUNK_EDGE {
-            let wy = base[1] + ly;
-            let row = (ly * CHUNK_EDGE) as usize;
-            for lx in 0..CHUNK_EDGE {
-                let s = self.dem_sample(base[0] + lx, wy);
-                col_lo = col_lo.min(s.z_vox);
-                col_hi = col_hi.max(s.z_vox);
-                cols[row + lx as usize] = s;
-            }
-        }
+        let mut cols = Vec::new();
+        let (col_lo, col_hi) = amplify::fill_columns(
+            self.seed,
+            &self.dem,
+            &self.erosion,
+            [base[0], base[1]],
+            [CHUNK_EDGE, CHUNK_EDGE],
+            1,
+            &mut cols,
+        );
         if base[2] > col_hi {
             *out = Chunk::uniform(AIR);
             return;
@@ -382,7 +406,7 @@ impl WorldSource for NepalSource {
         for slot in 0..CHUNK_BRICKS {
             let bc = brick_of_slot(slot);
             let o = [0, 1].map(|k| (bc[k] * BRICK_EDGE) as usize);
-            let under: [DemSample; 64] = std::array::from_fn(|i| {
+            let under: [AmplifiedColumn; 64] = std::array::from_fn(|i| {
                 let (lx, ly) = (i % 8, i / 8);
                 cols[(o[0] + lx) + edge * (o[1] + ly)]
             });
@@ -408,26 +432,16 @@ impl WorldSource for NepalSource {
         }
 
         let edge = CHUNK_EDGE as usize;
-        let mut cols = vec![
-            DemSample {
-                z_vox: 0,
-                grad_q8: [0; 2],
-                curv_q8: 0,
-            };
-            edge * edge
-        ];
-        let mut col_lo = i32::MAX;
-        let mut col_hi = i32::MIN;
-        for cy in 0..CHUNK_EDGE {
-            let ty = lo[1] + cy * e + half;
-            let row = (cy * CHUNK_EDGE) as usize;
-            for cx in 0..CHUNK_EDGE {
-                let s = self.dem_sample(lo[0] + cx * e + half, ty);
-                col_lo = col_lo.min(s.z_vox);
-                col_hi = col_hi.max(s.z_vox);
-                cols[row + cx as usize] = s;
-            }
-        }
+        let mut cols = Vec::new();
+        let (col_lo, col_hi) = amplify::fill_columns(
+            self.seed,
+            &self.dem,
+            &self.erosion,
+            foot_lo,
+            [CHUNK_EDGE, CHUNK_EDGE],
+            e,
+            &mut cols,
+        );
         if lo[2] + half > col_hi {
             return ClipFill::Uniform(AIR);
         }
@@ -438,7 +452,7 @@ impl WorldSource for NepalSource {
         for slot in 0..CHUNK_BRICKS {
             let bc = brick_of_slot(slot);
             let o = [0, 1].map(|k| (bc[k] * BRICK_EDGE) as usize);
-            let under: [DemSample; 64] = std::array::from_fn(|i| {
+            let under: [AmplifiedColumn; 64] = std::array::from_fn(|i| {
                 let (lx, ly) = (i % 8, i / 8);
                 cols[(o[0] + lx) + edge * (o[1] + ly)]
             });
@@ -477,13 +491,16 @@ impl WorldSource for NepalSource {
             return ClipFill::Uniform(self.rows.gneiss);
         }
         let w = size[0] as usize;
-        let h = size[1] as usize;
-        let mut cols = Vec::with_capacity(w * h);
-        for cy in 0..size[1] {
-            for cx in 0..size[0] {
-                cols.push(self.dem_sample((min[0] + cx) * e + half, (min[1] + cy) * e + half));
-            }
-        }
+        let mut cols = Vec::new();
+        amplify::fill_columns(
+            self.seed,
+            &self.dem,
+            &self.erosion,
+            foot_lo,
+            [size[0], size[1]],
+            e,
+            &mut cols,
+        );
         let mut one = None;
         let mut uniform = true;
         out.fill_with(|c| {
@@ -491,8 +508,10 @@ impl WorldSource for NepalSource {
             let tx = c[0] * e + half;
             let ty = c[1] * e + half;
             let tz = c[2] * e + half;
-            let sample_z = if tz <= col.z_vox && tz + e > col.z_vox {
-                col.z_vox
+            let sample_z = if tz <= col.solid_z && tz + e > col.solid_z {
+                col.solid_z
+            } else if col.water_z > col.solid_z && tz <= col.water_z && tz + e > col.water_z {
+                col.water_z
             } else {
                 tz
             };
