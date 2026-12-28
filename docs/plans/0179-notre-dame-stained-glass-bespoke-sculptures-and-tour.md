@@ -1,6 +1,6 @@
 # 0179: Notre-Dame stained glass, bespoke sculptures and tour
 
-> **Status:** approved 2026-12-20
+> **Status:** in-progress
 > **Created:** 2026-12-20
 > **Milestone:** M6, M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0131, ADR-0141, ADR-0121, ADR-0125, ADR-0128
@@ -88,13 +88,19 @@ pub struct RosePlate {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows) | dev | not started |
+| 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows) | dev | done (deviations: updated `masonry.rs` rose ray test, `determinism.rs` pins, `facade.rs`/`vaults.rs` glazing call sites) |
 | 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | not started |
 | 3: Grown Île de la Cité trees (`apps/flora`), `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | not started |
 | 4: Owner flagship showcase window across day, golden hour and candlelit night | human | not started |
 | 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings | dev | not started |
 
 ### Notes
+
+- **Phase 1 (`apps/notre-dame`, `apps/flythrough`):**
+  - Updated `apps/notre-dame/src/{facade,vaults}.rs` (inside named crate) to pass `RoseKind` to `rose_tracery_at` and glaze transept triforium and apse clerestory lancets behind stone bar tracery.
+  - Updated `apps/notre-dame/tests/cpu/masonry.rs` (rose petal ray check now expects the `2`-voxel `10 cm` `TRANSLUCENT` glass pane inside each aperture per "What this removes") and `apps/notre-dame/tests/cpu/determinism.rs` (re-pinned near and clip hashes after glazing; 1-thread == 4-thread invariant intact).
+  - Appended `nd-lead-came` + `192` contiguous `nd-glass-000`..`nd-glass-191` rows at the end of `apps/notre-dame/assets/materials.txt` without touching existing rows `1..91`.
+  - In `gpu_notre_dame.rs`, the bounded `south-rose` floor projection check disables open-boundary live sky rays (`sky_rays_off: true`) and holds `Exposure::Manual(0.25)` so missing Nave/Choir chunks do not leak outdoor sky or drive `AutoExposure` into ACES white-shoulder clipping on the 80%-shadowed floor; `north-rose` restores default lighting/hooks and bakes + renders `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
 
 ### Close triggers
 

@@ -103,11 +103,11 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "1-thread vs 4-thread clip L1..3 hash mismatch"
     );
     assert_eq!(
-        near_1, 0x49b3_e4b1_230a_a62e,
+        near_1, 0x45e2_25ee_76c5_89aa,
         "pinned near chunk hash drifted"
     );
     assert_eq!(
-        clip_1, 0x1d40_5928_c757_6498,
+        clip_1, 0xd6dc_b617_bdce_2238,
         "pinned clip L1..3 hash drifted"
     );
 
@@ -215,7 +215,7 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
         "pinned fleche near hash drifted"
     );
     assert_eq!(
-        fl_clip_1, 0xe233_23a4_2221_09f3,
+        fl_clip_1, 0xc86c_1d0f_92a7_305f,
         "pinned fleche clip L1..3 hash drifted"
     );
 }

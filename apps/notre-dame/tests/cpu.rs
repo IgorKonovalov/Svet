@@ -4,6 +4,8 @@
 mod carpentry;
 #[path = "cpu/determinism.rs"]
 mod determinism;
+#[path = "cpu/glass.rs"]
+mod glass;
 #[path = "cpu/masonry.rs"]
 mod masonry;
 #[path = "cpu/walk.rs"]

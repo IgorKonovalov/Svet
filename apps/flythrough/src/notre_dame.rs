@@ -44,13 +44,12 @@ pub const fn default_residency(profile: Profile) -> Residency {
     }
 }
 
-/// Appends the `notre_dame` crate's material rows to `table`.
+/// Appends all rows of the `notre_dame` crate's material file (masonry, timber, lead,
+/// lead cames and `192` contiguous `TRANSLUCENT` stained-glass rows) to `table`.
 pub(crate) fn append_materials(table: &mut MaterialTable) {
-    crate::materials::append_named(
-        table,
-        &::notre_dame::material_file(),
-        ::notre_dame::ROW_NAMES,
-    );
+    let file = ::notre_dame::material_file();
+    let names: Vec<&str> = file.rows.iter().map(|m| m.name.as_str()).collect();
+    crate::materials::append_named(table, &file, names);
 }
 
 /// Start camera for `--source notre-dame` (`--eye` when set, else `--shot`).

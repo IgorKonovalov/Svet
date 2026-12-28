@@ -7,8 +7,18 @@
 //! (`PARVIS_Z = -6` on the Parvis, `SEINE_WATER_Z = -110` on the Seine).
 
 /// Named shots available on `--source notre-dame`.
-pub const SHOT_NAMES: [&str; 9] = [
-    "parvis", "quai", "skyline", "nave", "crossing", "tribune", "towers", "forest", "fleche",
+pub const SHOT_NAMES: [&str; 11] = [
+    "parvis",
+    "quai",
+    "skyline",
+    "nave",
+    "crossing",
+    "tribune",
+    "towers",
+    "forest",
+    "fleche",
+    "north-rose",
+    "south-rose",
 ];
 
 /// A named camera viewpoint in `5 cm` integer voxels: eye position and look-at target.
@@ -86,6 +96,20 @@ pub fn shot(name: &str) -> Option<Shot> {
             name,
             eye: [720, -680, 1260],
             target: [1416, 0, 1340],
+        },
+        // Inside the North Transept looking north-upward at the sunless 12.9 m cobalt North
+        // Rose Window, glazed triforium and cobalt-tinted north-transept stone reveals.
+        "north-rose" => Shot {
+            name,
+            eye: [1416, 180, 320],
+            target: [1416, 518, 480],
+        },
+        // Inside the South Transept looking south-upward at the sunlit 12.9 m ruby and
+        // sapphire South Rose Window and Rayonnant limestone bar tracery.
+        "south-rose" => Shot {
+            name,
+            eye: [1416, -180, 320],
+            target: [1416, -518, 480],
         },
         _ => return None,
     })

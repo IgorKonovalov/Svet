@@ -18,6 +18,7 @@ pub mod carpentry;
 pub mod chapels;
 pub mod facade;
 pub mod fleche;
+pub mod glass;
 pub mod island;
 pub mod piers;
 pub mod plan;
@@ -27,6 +28,7 @@ pub mod tracery;
 pub mod vaults;
 
 pub use chapels::{CHAPEL_COUNT, ChapelGroup, ChapelSpec, chapels};
+pub use glass::{GLASS_ROW_COUNT, RoseKind, RosePlate};
 pub use island::{
     BANK_MAX_Z, GRAND_BRAS_WIDTH, GroundKind, LOWER_QUAY_Z, PARVIS_Z, PETIT_BRAS_WIDTH,
     QUAY_PARAPET_Z, SEINE_BED_MIN_Z, SEINE_WATER_Z, SUBSURFACE_UNIFORM_Z, SiteColumn, bank_quay_y,
@@ -56,8 +58,9 @@ pub const TOP_SPAN: i32 = 1920;
 /// Built-in `.rig` material definitions for Notre-Dame and Ile de la Cite.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
-/// Canonical row names in [`MATERIALS`] order.
-pub const ROW_NAMES: [&str; 15] = [
+/// Canonical named non-glass row names in [`MATERIALS`] order (followed by `192`
+/// contiguous `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows).
+pub const ROW_NAMES: [&str; 16] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -73,6 +76,7 @@ pub const ROW_NAMES: [&str; 15] = [
     "nd-lead-batten",
     "nd-lead-crest",
     "nd-gilt",
+    "nd-lead-came",
 ];
 
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
@@ -80,7 +84,7 @@ pub fn material_file() -> MaterialFile {
     MaterialFile::parse(MATERIALS).unwrap_or_else(|e| panic!("notre-dame materials: {e}"))
 }
 
-/// Builds a standalone [`MaterialTable`] containing `AIR` followed by [`ROW_NAMES`].
+/// Builds a standalone [`MaterialTable`] containing `AIR` followed by every row in [`MATERIALS`].
 pub fn materials() -> MaterialTable {
     material_file().table()
 }
@@ -103,10 +107,19 @@ pub struct Rows {
     pub lead_batten: MaterialId,
     pub lead_crest: MaterialId,
     pub gilt: MaterialId,
+    pub lead_came: MaterialId,
+    /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
+    pub glass_base: MaterialId,
 }
 
 impl Rows {
-    /// Resolves every row of [`ROW_NAMES`] by name in `table`.
+    /// Returns the [`MaterialId`] for stained-glass palette index `idx` (`0..192`).
+    #[inline]
+    pub const fn glass(self, idx: u8) -> MaterialId {
+        self.glass_base + idx as MaterialId
+    }
+
+    /// Resolves every row of [`ROW_NAMES`] and all `192` contiguous `nd-glass-NNN` rows in `table`.
     pub fn from_table(table: &MaterialTable) -> Result<Self, String> {
         let find = |name: &str| -> Result<MaterialId, String> {
             (1..table.len())
@@ -114,6 +127,17 @@ impl Rows {
                 .find(|&id| table.get(id).is_some_and(|m| m.name == name))
                 .ok_or_else(|| format!("notre-dame: missing material row `{name}`"))
         };
+        let glass_base = find("nd-glass-000")?;
+        for idx in 1..GLASS_ROW_COUNT {
+            let expected = format!("nd-glass-{idx:03}");
+            let id = glass_base + idx as MaterialId;
+            let got = table.get(id).map(|m| m.name.as_str());
+            if got != Some(expected.as_str()) {
+                return Err(format!(
+                    "notre-dame: stained-glass rows must be contiguous (`{expected}` expected at id {id}, found {got:?})"
+                ));
+            }
+        }
         Ok(Self {
             ashlar: find("nd-ashlar")?,
             trim: find("nd-trim")?,
@@ -130,6 +154,8 @@ impl Rows {
             lead_batten: find("nd-lead-batten")?,
             lead_crest: find("nd-lead-crest")?,
             gilt: find("nd-gilt")?,
+            lead_came: find("nd-lead-came")?,
+            glass_base,
         })
     }
 }

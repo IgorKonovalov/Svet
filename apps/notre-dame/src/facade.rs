@@ -4,6 +4,7 @@
 //! the O(1) walkable North Tower helical staircase (`z = 0..920`, `Plan 0177 Phase 3`).
 
 use crate::Rows;
+use crate::glass::{LANCET_GRID_H, LANCET_GRID_W, RoseKind, lancet_glass_at};
 use crate::plan::{
     CHIMERA_GALLERY_Z, CROSSING_END_X, CROSSING_MID_X, CROSSING_START_X, GROUND_STORY_TOP_Z,
     NORTH_TOWER_Y_HI, NORTH_TOWER_Y_LO, SOUTH_TOWER_Y_HI, SOUTH_TOWER_Y_LO, TOWER_TOP_Z,
@@ -354,7 +355,15 @@ pub fn west_facade_upper_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Op
     // 3. `12.9 m` (`258`-voxel diameter, `r = 129`) West Rose Window centered at `(y = 0, z = 490)`
     // open all the way through the West Front wall (`x in [0, 48)`), untouched by flanking towers!
     if x < WEST_INNER_X + 8
-        && let Some(m) = rose_tracery_at(y, z - ROSE_CENTER_Z, x, WEST_INNER_X, pad, rows)
+        && let Some(m) = rose_tracery_at(
+            RoseKind::West,
+            y,
+            z - ROSE_CENTER_Z,
+            x,
+            WEST_INNER_X,
+            pad,
+            rows,
+        )
     {
         return Some(m);
     }
@@ -519,7 +528,13 @@ pub fn transept_rose_facade_at(
     // `12.9 m` (`258`-voxel diameter, `r = 129`) North & South Transept Rose Windows!
     let depth = ay - TRANSEPT_INNER_Y;
     let wall_t = TRANSEPT_OUTER_Y - TRANSEPT_INNER_Y;
+    let rose_kind = if y >= 0 {
+        RoseKind::North
+    } else {
+        RoseKind::South
+    };
     if let Some(m) = rose_tracery_at(
+        rose_kind,
         x - CROSSING_MID_X,
         z - ROSE_CENTER_Z,
         depth,
@@ -530,14 +545,21 @@ pub fn transept_rose_facade_at(
         return Some(m);
     }
 
-    // Glazed glazed-triforium lancet gallery (`z in [264, 344)`) beneath the great Transept Roses!
+    // Glazed triforium lancet gallery (`z in [264, 344)`) beneath the great Transept Roses!
     if (264..344).contains(&z) && ux < 124 {
-        let bay_u = ((x - CROSSING_START_X) % 36 - 18).abs();
-        if bay_u >= 3 + pad && z < 336 - bay_u - pad && (depth - wall_t / 2).abs() > 4 {
+        let mid = wall_t / 2;
+        let local_u = (x - CROSSING_START_X) % 36;
+        let bay_u = (local_u - 18).abs();
+        if bay_u >= 3 + pad && z < 336 - bay_u - pad && (depth - mid).abs() > 4 {
             return Some(AIR);
         }
         if bay_u < 4 + pad || z >= 332 {
             return Some(rows.trim);
+        }
+        if depth == mid || depth == mid + 1 || (pad > 0 && (depth - mid).abs() <= pad) {
+            let u_px = (local_u * i32::from(LANCET_GRID_W)) / 36;
+            let v_px = ((z - 264) * i32::from(LANCET_GRID_H)) / 76;
+            return Some(lancet_glass_at(u_px, v_px, y >= 0, rows));
         }
         return Some(AIR);
     }

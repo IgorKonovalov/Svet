@@ -40,6 +40,16 @@ const FLECHE_NEAR_EXTENT: ([i32; 3], [i32; 3]) = ([21, -1, 14], [24, 1, 31]);
 /// zero pitch-black stone squares (`Plan 0178 Phase 6`).
 const TOWERS_EXTENT: ([i32; 3], [i32; 3]) = ([0, 2, 20], [1, 6, 22]);
 
+/// Compact South Transept + Crossing floor slice (`[20, -9, -1] .. [24, 1, 10]`, `440` mostly
+/// uniform-air chunks) enclosing the `12.9 m` South Rose (`y = -518, z = 361..619`) and the
+/// Crossing/South Transept stone floor (`z = 0`) receiving noon south-sun RGB patches (`Plan 0179 Phase 1`).
+const SOUTH_ROSE_EXTENT: ([i32; 3], [i32; 3]) = ([20, -9, -1], [24, 1, 10]);
+
+/// Compact North Transept + North Rose slice (`[20, 5, 5] .. [24, 9, 11]`, `96` chunks)
+/// enclosing the `12.9 m` sunless cobalt North Rose (`y = +518`), its north-transept stone
+/// reveals and the sealing `33 m` transept vault (`Plan 0179 Phase 1`).
+const NORTH_ROSE_EXTENT: ([i32; 3], [i32; 3]) = ([20, 5, 5], [24, 9, 11]);
+
 fn read_spire_hits(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -452,6 +462,280 @@ fn verify_west_towers_settled_bake_headroom(
     );
 }
 
+/// Phase 1 (`Plan 0179`, `ADR-0131`): verifies noon south sun through `south-rose` projects
+/// multi-hue RGB patches (`R > 2.0 * B` on ruby petals, `B > 2.0 * R` on sapphire medallions)
+/// onto the Crossing/South Transept stone floor, while sunless `north-rose` under the same
+/// noon south sun bakes `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
+fn verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    s: &svet_render::RenderSettings,
+    source: &notre_dame::NotreDameSource,
+) {
+    let table = notre_dame::materials();
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+
+    // Exact 12:00 noon equinox sun: 45 deg due south (`direction = [0, -0.707, +0.707]`),
+    // beaming straight through the `12.9 m` South Rose onto the Crossing floor while leaving
+    // the North Rose 100% sunless (diffuse northern sky only).
+    let noon = flythrough::daylight::Clock {
+        minutes: 12.0 * 60.0,
+        ..flythrough::daylight::Clock::default()
+    };
+    let media = flythrough::hud::Media {
+        level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
+        ..flythrough::hud::Media::default()
+    };
+    let noon_sky = media.on(noon.sky(notre_dame::PARVIS_Z as f32));
+
+    // 1. `south-rose` direct noon RGB projection onto the limestone Crossing/South Transept floor.
+    let south_world = World::generate(
+        ChunkExtent::new(SOUTH_ROSE_EXTENT.0, SOUTH_ROSE_EXTENT.1),
+        source,
+        &table,
+    )
+    .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+    let south_pool =
+        flythrough::level_pool_units(&south_world) * svet_render::internals::UNIT_BYTES;
+    let south_cfg = GpuWorldConfig {
+        budget_bytes: s.build.mirror_budget_bytes.max(south_pool),
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(south_world.extent()))
+    };
+    let mut south_gpu = GpuWorld::with_config(device, queue, south_cfg);
+    south_gpu.set_focus(VoxelCoord([1416, -240, 180]));
+    sync_world(&mut south_gpu, &south_world, "south-rose");
+
+    frame.apply_settings(s);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
+    frame.set_far_field(false, [f32::MAX; 4]);
+    frame.set_sky(Some(noon_sky));
+    frame.set_dt(1.0 / 60.0);
+    frame.reset_history();
+    frame.reset_exposure();
+
+    // Look down onto the Crossing / South Transept limestone floor (`y in [-160, +100], z = 0`)
+    // where the 45 deg noon south sun projects the `12.9 m` South Rose ruby petals & sapphire
+    // medallions. Disable live open-boundary sky rays on this bounded slice (missing Nave/Choir
+    // chunks would otherwise leak fake outdoor sky) and hold daylight exposure so 80% shadowed
+    // floor does not drive AutoExposure into ACES white-shoulder clipping on ruby beams.
+    let south_shot = source.shot("south-rose").expect("south-rose shot exists");
+    assert_eq!(source.material(south_shot.eye), svet_world::AIR);
+    frame.set_lighting(svet_render::settings::Lighting {
+        exposure: Exposure::Manual(0.25),
+        ..s.lighting
+    });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
+    let floor_cam =
+        flythrough::camera_looking_at(center([1416, -150, 200]), center([1416, -28, 0]));
+    frame.render_once(&south_gpu, &floor_cam, &LightSettings::default());
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let floor_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let floor_pos =
+        svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(frame));
+    let floor_info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+
+    let [iw, ih] = frame.internal_size();
+    let sx = (OUT_W / iw.max(1)).max(1) as usize;
+    let sy = (OUT_H / ih.max(1)).max(1) as usize;
+    let mut ruby_floor_px = 0usize;
+    let mut sapphire_floor_px = 0usize;
+    let mut total_floor_px = 0usize;
+    let mut best_rb = (0.0f32, [0u8; 3], [0.0f32; 3]);
+    let mut best_br = (0.0f32, [0u8; 3], [0.0f32; 3]);
+    for iy in 0..ih as usize {
+        for ix in 0..iw as usize {
+            let hi = iy * iw as usize + ix;
+            let found = (floor_info[hi][3] & 1) != 0;
+            let p = floor_pos[hi];
+            if found
+                && p[2].abs() <= 2.5
+                && (1284.0..1548.0).contains(&p[0])
+                && (-180.0..120.0).contains(&p[1])
+            {
+                let ox = (ix * sx).min(OUT_W as usize - 1);
+                let oy = (iy * sy).min(OUT_H as usize - 1);
+                let pi = (oy * OUT_W as usize + ox) * 4;
+                let (r, g, b) = (floor_rgba[pi], floor_rgba[pi + 1], floor_rgba[pi + 2]);
+                total_floor_px += 1;
+                if r >= 40 {
+                    let rb = f32::from(r) / f32::from(b).max(1.0);
+                    if rb > best_rb.0 {
+                        best_rb = (rb, [r, g, b], [p[0], p[1], p[2]]);
+                    }
+                    if f32::from(r) > 2.0 * f32::from(b) {
+                        ruby_floor_px += 1;
+                    }
+                }
+                if b >= 40 {
+                    let br = f32::from(b) / f32::from(r).max(1.0);
+                    if br > best_br.0 {
+                        best_br = (br, [r, g, b], [p[0], p[1], p[2]]);
+                    }
+                    if f32::from(b) > 2.0 * f32::from(r) {
+                        sapphire_floor_px += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        total_floor_px >= 200 && ruby_floor_px >= 12 && sapphire_floor_px >= 12,
+        "noon south sun through south-rose missed multi-hue RGB floor patches (total={total_floor_px}, ruby[R>2B]={ruby_floor_px}, sapphire[B>2R]={sapphire_floor_px}, best_rb={best_rb:?}, best_br={best_br:?})"
+    );
+    drop(south_gpu);
+    drop(south_world);
+
+    verify_north_rose_cobalt_bleed(device, queue, frame, s, source, &table, noon_sky);
+}
+
+fn verify_north_rose_cobalt_bleed(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    s: &svet_render::RenderSettings,
+    source: &notre_dame::NotreDameSource,
+    table: &svet_world::MaterialTable,
+    noon_sky: svet_render::sky::Sky,
+) {
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let [iw, ih] = frame.internal_size();
+    let sx = (OUT_W / iw.max(1)).max(1) as usize;
+    let sy = (OUT_H / ih.max(1)).max(1) as usize;
+
+    // 2. Sunless `north-rose` cobalt sky bleed baked onto north-transept stone reveals (`ADR-0131`).
+    frame.set_lighting(s.lighting);
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks::default());
+    let north_world = World::generate(
+        ChunkExtent::new(NORTH_ROSE_EXTENT.0, NORTH_ROSE_EXTENT.1),
+        source,
+        table,
+    )
+    .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+    let north_pool =
+        flythrough::level_pool_units(&north_world) * svet_render::internals::UNIT_BYTES;
+    let north_cfg = GpuWorldConfig {
+        budget_bytes: s.build.mirror_budget_bytes.max(north_pool),
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(north_world.extent()))
+    };
+    let mut north_gpu = GpuWorld::with_config(device, queue, north_cfg);
+    let north_shot = source.shot("north-rose").expect("north-rose shot exists");
+    north_gpu.set_focus(VoxelCoord(north_shot.eye));
+    sync_world(&mut north_gpu, &north_world, "north-rose");
+
+    frame.reset_history();
+    frame.reset_exposure();
+    frame.set_sky(Some(noon_sky));
+
+    // Bake the North Rose & north-transept stone reveal chunks under noon south sun (zero direct
+    // sun on North Rose) so `TINT_WORD` records directional cobalt sky bleed onto reveals.
+    let reveal_ext = ChunkExtent::new([21, 7, 6], [24, 9, 9]);
+    frame
+        .light_mut()
+        .bake_until(
+            &mut north_gpu,
+            &north_world,
+            reveal_ext,
+            &BakeSettings {
+                brick_samples: 16,
+                ..BakeSettings::default()
+            },
+            &mut |_| {},
+        )
+        .expect("north-rose reveal bake runs");
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+
+    let mut cobalt_baked_bricks = 0usize;
+    let mut max_baked_br = 0.0f32;
+    for cz in 6..9 {
+        for cy in 7..9 {
+            for cx in 21..24 {
+                let Some(block) = frame
+                    .light()
+                    .store()
+                    .block_words(svet_world::ChunkCoord([cx, cy, cz]))
+                else {
+                    continue;
+                };
+                for &dir in &block[..512] {
+                    if dir == 0 {
+                        continue;
+                    }
+                    let run = (dir >> 11) as usize;
+                    if run < svet_render::internals::BRICK_WORDS || run > block.len() {
+                        continue;
+                    }
+                    let rec = &block[run - svet_render::internals::BRICK_WORDS..run];
+                    if !svet_render::internals::record_sky_tint_baked(rec) {
+                        continue;
+                    }
+                    for face in 0..6 {
+                        let tint = svet_render::internals::record_sky_tint(rec, face);
+                        if tint[2] > 0.5 && tint[2] > 1.8 * tint[0] {
+                            cobalt_baked_bricks += 1;
+                            max_baked_br = max_baked_br.max(tint[2] / tint[0].max(1e-4));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        cobalt_baked_bricks >= 12,
+        "sunless north-rose failed to bake B > 1.8 * R cobalt sky bleed onto north-transept stone reveals (bricks={cobalt_baked_bricks}, max_B/R={max_baked_br:.2})"
+    );
+
+    // Also verify `--shot north-rose` renders cobalt-tinted north-transept stone reveals.
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
+    let north_cam =
+        flythrough::camera_looking_at(center([1416, 360, 440]), center(north_shot.target));
+    frame.render_once(&north_gpu, &north_cam, &LightSettings::default());
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let north_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let north_pos =
+        svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(frame));
+    let north_info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+
+    let mut cobalt_reveal_px = 0usize;
+    for iy in 0..ih as usize {
+        for ix in 0..iw as usize {
+            let hi = iy * iw as usize + ix;
+            let found = (north_info[hi][3] & 1) != 0;
+            let translucent = (north_info[hi][3] & 4) != 0;
+            let p = north_pos[hi];
+            // Opaque limestone reveal/mullion/surround masonry around the North Rose (`y in 496..522`).
+            if found && !translucent && (496.0..522.0).contains(&p[1]) {
+                let ox = (ix * sx).min(OUT_W as usize - 1);
+                let oy = (iy * sy).min(OUT_H as usize - 1);
+                let pi = (oy * OUT_W as usize + ox) * 4;
+                let (r, b) = (north_rgba[pi], north_rgba[pi + 2]);
+                if b >= 24 && f32::from(b) > 1.8 * f32::from(r) {
+                    cobalt_reveal_px += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        cobalt_reveal_px >= 10,
+        "north-rose rendered frame missed B > 1.8 * R cobalt sky bleed on north-transept stone reveals (px={cobalt_reveal_px})"
+    );
+}
+
 #[test]
 fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     let argv = [
@@ -598,4 +882,11 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     // 5. Verify nonzero `96 m` crossing *fleche* silhouette hits from `parvis` (`near`, L0)
     // and `quai` (`~260 m`, clip level 3).
     verify_fleche_silhouette_from_quai_l3_and_parvis_near(&device, &queue, &mut frame, &s, &source);
+
+    // 6. Verify Plan 0179 Phase 1: noon south sun through `south-rose` projects multi-hue RGB
+    // patches (`R > 2.0 * B` ruby, `B > 2.0 * R` sapphire) while sunless `north-rose` bakes
+    // `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
+    verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
+        &device, &queue, &mut frame, &s, &source,
+    );
 }
