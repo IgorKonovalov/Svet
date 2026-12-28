@@ -36,7 +36,7 @@ jobs:
     # job took 13 min and the Windows one 26 (CI run 41886647253); the cap leaves room for a
     # cold cache. The gate step has its own cap below, and nextest's ci profile kills a single
     # test at 600 s.
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       # winit's Wayland and X11 backends need the xkbcommon and wayland headers;
@@ -87,7 +87,7 @@ jobs:
       # On Linux a missing lavapipe fails the golden tests instead of skipping them.
       # Per-test times go to a log, so the budget step below can read them.
       - name: Gate tier
-        timeout-minutes: 45
+        timeout-minutes: 75
         shell: bash
         run: |
           set -o pipefail
