@@ -177,17 +177,20 @@ ingress:
 |---|---|---|
 | 1: Walking skeleton — `sync-site.mjs`, `llms-full.txt` digest and Astro 5 scaffold | dev | done (added `site/.nvmrc` per Risks; `sharp` 0.34.5 pinned for DO container `og-card.jpg`) |
 | 2: Landing page sections — hero, downloads, `cargo add svet` quickstart, gallery and crate map | dev | done |
-| 3: DigitalOcean `.do/app.yaml` spec, `check-site.mjs` cheap gate and isolated `ci.yml` job | dev | not started |
-| 4: Visual browser review and live DigitalOcean App Platform + DNS launch | human | not started |
+| 3: DigitalOcean `.do/app.yaml` spec, `check-site.mjs` cheap gate and isolated `ci.yml` job | dev | done |
+| 4: Visual browser review and live DigitalOcean App Platform + DNS launch | human | pending (dev stopped at Phase 4 handoff) |
 
 ### Notes
+
+- Phase 1 deviation: added `site/.nvmrc` (`22`, per Risks section) and pinned `sharp@0.34.5` (matching `astro@5.17.3`) plus `prebuild`/`predev` hooks in `site/package.json` so `og-card.jpg` renders cleanly inside DigitalOcean's `node-js` buildpack without requiring `ffmpeg` (with `ffmpeg` and pure-Node baseline JPEG fallbacks when `site/node_modules` is absent).
+- Zero changes under `crates/`, `apps/`, `Cargo.toml` or `Cargo.lock`; `+0` knobs.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `check-site.mjs` wall time (`< 200 ms`), `sync-site.mjs` wall time (`< 1.0 s`), `site/dist/` initial payload & `0` `.js` files in `site/dist/_astro/`
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4 (visual review + DigitalOcean App Platform & DNS launch)
+- **Budget readings:** `check-site.mjs` `165 ms` cold / `116 ms` warm (`< 200 ms`); `sync-site.mjs` `244 ms` (`< 1000 ms`); `site/dist/_astro/` `0` `.js` files; inline copy `<script>` `619 B` (`<= 2 KiB`); CSS `12,203 B` (`11.9 KiB <= 24 KiB`); initial above-the-fold payload `197,696 B` (`193.1 KiB <= 360 KiB`); `og-card.jpg` `114,420 B` (`111.7 KiB <= 250 KiB`, `1200x630`); `llms.txt` `3,739 B` (`<= 16 KiB`); `llms-full.txt` `260,087 B`
+- **Tip check:** `ci-cheap.mjs` 24/24 passed (final `scripts/lane.sh tip` to run on Phase 3 commit)
+- **Outstanding `human` phases:** Phase 4 (visual browser review at 1440px & 390px + DigitalOcean App Platform & DNS launch)
 
 ## Followups
 

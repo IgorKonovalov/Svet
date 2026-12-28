@@ -245,6 +245,8 @@ jobs:
         run: node scripts/check-budgets.mjs
       - name: Publish hygiene
         run: node scripts/check-publish-hygiene.mjs
+      - name: Site hygiene
+        run: node scripts/check-site.mjs
       - name: Surface
         run: node scripts/check-surface.mjs
       - name: Surface self-test
@@ -259,3 +261,34 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: yarn
+          cache-dependency-path: site/yarn.lock
+      - name: Sync, check and build site
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/sync-site.mjs
+          yarn --cwd site install --frozen-lockfile
+          yarn --cwd site lint
+          yarn --cwd site format
+          yarn --cwd site typecheck
+          yarn --cwd site build
+          node scripts/check-site.mjs
+          test -f site/dist/index.html
+          test -f site/dist/404.html
+          test -f site/dist/llms.txt
+          test -f site/dist/llms-full.txt
+          test -f site/dist/robots.txt
+          test -f site/dist/sitemap-index.xml
+          test -f site/dist/media/og-card.jpg
+          js_count=$(find site/dist/_astro -maxdepth 1 -type f \( -name '*.js' -o -name '*.mjs' \) 2>/dev/null | wc -l)
+          test "$js_count" -eq 0
