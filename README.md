@@ -5,9 +5,9 @@
 **A native Rust voxel engine for worlds you dig, ray-marched on the GPU.**
 
 [![CI](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml/badge.svg)](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml)
-[![Crates.io](https://img.shields.io/crates/v/svet.svg)](https://crates.io/crates/svet)
-[![Release](https://img.shields.io/github/v/release/IgorKonovalov/Svet)](https://github.com/IgorKonovalov/Svet/releases)
-[![itch.io](https://img.shields.io/badge/itch.io-svetengine-FA5C5C.svg?logo=itchdotio&logoColor=white)](https://svetengine.itch.io/svet)
+[![Crates.io](https://img.shields.io/crates/v/svet.svg?color=blue)](https://crates.io/crates/svet)
+[![Release](https://img.shields.io/github/v/release/IgorKonovalov/Svet?color=blue)](https://github.com/IgorKonovalov/Svet/releases)
+[![itch.io](https://img.shields.io/badge/itch.io-svetengine-6f42c1.svg?logo=itchdotio&logoColor=white)](https://svetengine.itch.io/svet)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![X: @svet_voxel](https://img.shields.io/badge/X-@svet__voxel-black.svg?logo=x)](https://x.com/svet_voxel)
 
