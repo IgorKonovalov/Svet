@@ -77,7 +77,7 @@ Sibling-repository consumer prototype (keeping `crates/` game-agnostic) bringing
 
 ## Public website Stage 2: architecture guides and standalone WebGPU showcase demo (owner, 2026-12-25, updated 2026-12-28)
 
-Stage 1 (`svetengine.com` Astro 5 static landing page, `svetengine.org` `301` redirect, `/llms.txt` + `/llms-full.txt` crate API digests and DigitalOcean App Platform `.do/app.yaml`) is taken by [Plan 0208](../plans/0208-public-website-llms-digest-and-digitalocean-deploy.md) ([ADR-0147](../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)). Stage 2 expands `site/` with unified architecture/consumer guide collections and an embedded standalone browser WebGPU + Wasm interactive demo island (`voxel.tsx.md` playable-card takeaway), keeping the web demo strictly separate so native `flythrough` and `crates/` never trade desktop performance or headless/CLI ergonomics for browser constraints.
+Stage 1 (`svetengine.com` Astro 5 static landing page, `svetengine.org` `301` redirect, `/llms.txt` + `/llms-full.txt` crate API digests and DigitalOcean App Platform `.do/app.yaml`) is taken by [Plan 0208](../plans/done/0208-public-website-llms-digest-and-digitalocean-deploy.md) ([ADR-0147](../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)). Stage 2 expands `site/` with unified architecture/consumer guide collections and an embedded standalone browser WebGPU + Wasm interactive demo island (`voxel.tsx.md` playable-card takeaway), keeping the web demo strictly separate so native `flythrough` and `crates/` never trade desktop performance or headless/CLI ergonomics for browser constraints.
 **Pick up:** once M8/M10 core features and Stage 1 (`Plan 0208`) stabilise.
 
 

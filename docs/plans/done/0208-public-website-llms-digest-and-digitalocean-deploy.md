@@ -1,6 +1,6 @@
 # 0208: Public website, llms digest and DigitalOcean deploy
 
-> **Status:** in-progress 2026-12-28
+> **Status:** done 2026-12-28 (svetengine.com live on DigitalOcean CDN with HTTP/2 200 TLS, 301 redirects on svetengine.org and www.*, and /llms-full.txt across all 12 v0.103.0 crates)
 > **Created:** 2026-12-28
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0147, ADR-0001, ADR-0071, ADR-0145
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Launch Stage 1 of `https://svetengine.com` (with `301` redirects from `svetengine.org` and `www.*`) on DigitalOcean App Platform from an in-tree Astro 5 static site under `site/` ([ADR-0147](../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)), resolving the `homepage` URL already published across all 12 `crates.io` packages ([Plan 0206](done/0206-crates-io-packaging-umbrella-crate-and-itch-distribution.md)): add pure-Node `scripts/sync-site.mjs` staging `docs/images/*.webp` + a `1200x630` `og-card.jpg`, syncing `[workspace.package].version` and generating deterministic `/llms.txt` + `/llms-full.txt` crate API digests; build a zero-client-framework-JS dark-first landing page (`svet-tester` downloads on `itch.io` & GitHub Releases, `cargo add svet` quickstart, verified `nfr.md` capability pillars, reproducible WebP gallery, 12-crate `docs.rs` map, agent workflow); wire `.do/app.yaml`, cheap gate `scripts/check-site.mjs` and an isolated `site` CI job (`+0` knobs).
+Launch Stage 1 of `https://svetengine.com` (with `301` redirects from `svetengine.org` and `www.*`) on DigitalOcean App Platform from an in-tree Astro 5 static site under `site/` ([ADR-0147](../../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)), resolving the `homepage` URL already published across all 12 `crates.io` packages ([Plan 0206](0206-crates-io-packaging-umbrella-crate-and-itch-distribution.md)): add pure-Node `scripts/sync-site.mjs` staging `docs/images/*.webp` + a `1200x630` `og-card.jpg`, syncing `[workspace.package].version` and generating deterministic `/llms.txt` + `/llms-full.txt` crate API digests; build a zero-client-framework-JS dark-first landing page (`svet-tester` downloads on `itch.io` & GitHub Releases, `cargo add svet` quickstart, verified `nfr.md` capability pillars, reproducible WebP gallery, 12-crate `docs.rs` map, agent workflow); wire `.do/app.yaml`, cheap gate `scripts/check-site.mjs` and an isolated `site` CI job (`+0` knobs).
 
 ## Context & decision
 
-All 12 `svet*` crates on `crates.io` and `README.md` already link `https://svetengine.com`, while both `svetengine.com` and `svetengine.org` sit unhosted and external human/AI consumers lack a generated `/llms-full.txt` public API digest. Per [ADR-0147](../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md), we build `site/` in-tree with Astro 5 (`output: 'static'`, exact Yarn semver pins, `0` client framework JS bundles), stage existing `docs/images/*.webp` media and generate `llms.txt` / `llms-full.txt` from `Cargo.toml`, `crates/*/src/` and `docs/consumer-guide.md` via `scripts/sync-site.mjs`, gate manifest/config hygiene in `ci-cheap.mjs`, and deploy `site/dist` to DigitalOcean App Platform via `.do/app.yaml`.
+All 12 `svet*` crates on `crates.io` and `README.md` already link `https://svetengine.com`, while both `svetengine.com` and `svetengine.org` sit unhosted and external human/AI consumers lack a generated `/llms-full.txt` public API digest. Per [ADR-0147](../../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md), we build `site/` in-tree with Astro 5 (`output: 'static'`, exact Yarn semver pins, `0` client framework JS bundles), stage existing `docs/images/*.webp` media and generate `llms.txt` / `llms-full.txt` from `Cargo.toml`, `crates/*/src/` and `docs/consumer-guide.md` via `scripts/sync-site.mjs`, gate manifest/config hygiene in `ci-cheap.mjs`, and deploy `site/dist` to DigitalOcean App Platform via `.do/app.yaml`.
 
 ```mermaid
 flowchart LR
@@ -179,7 +179,7 @@ ingress:
 | 1: Walking skeleton — `sync-site.mjs`, `llms-full.txt` digest and Astro 5 scaffold | dev | done (added `site/.nvmrc` per Risks; `sharp` 0.34.5 pinned for DO container `og-card.jpg`) |
 | 2: Landing page sections — hero, downloads, `cargo add svet` quickstart, gallery and crate map | dev | done |
 | 3: DigitalOcean `.do/app.yaml` spec, `check-site.mjs` cheap gate and isolated `ci.yml` job | dev | done |
-| 4: Visual browser review and live DigitalOcean App Platform + DNS launch | human | pending (dev stopped at Phase 4 handoff) |
+| 4: Visual browser review and live DigitalOcean App Platform + DNS launch | human | done (2026-12-28; App ID `bafd1bb5-a374-4a5f-9984-7c1afb12684a`, all 7 HTTPS/301/asset URLs verified) |
 
 ### Notes
 
@@ -191,7 +191,7 @@ ingress:
 - **Public API changed:** none
 - **Budget readings:** `check-site.mjs` `165 ms` cold / `116 ms` warm (`< 200 ms`); `sync-site.mjs` `244 ms` (`< 1000 ms`); `site/dist/_astro/` `0` `.js` files; inline copy `<script>` `619 B` (`<= 2 KiB`); CSS `12,203 B` (`11.9 KiB <= 24 KiB`); initial above-the-fold payload `197,696 B` (`193.1 KiB <= 360 KiB`); `og-card.jpg` `114,420 B` (`111.7 KiB <= 250 KiB`, `1200x630`); `llms.txt` `3,739 B` (`<= 16 KiB`); `llms-full.txt` `260,087 B`
 - **Tip check:** `scripts/lane.sh tip` exit `0` at `165ec86bd` (`7/7` sole tests on lavapipe + `24/24` `ci-cheap.mjs` steps in `2.3s`)
-- **Outstanding `human` phases:** Phase 4 (visual browser review at 1440px & 390px + DigitalOcean App Platform & DNS launch)
+- **Outstanding `human` phases:** none
 
 ## Followups
 

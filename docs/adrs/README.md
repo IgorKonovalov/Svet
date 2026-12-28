@@ -165,7 +165,7 @@ the status.
 | [0144](0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md) | Constitutive material mechanics, directed tributary load paths and dead-weight masonry crushing | accepted 2026-12-28 (Plan 0205), Outcome |
 | [0145](0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md) | Crates.io workspace packaging, svet umbrella crate and itch.io butler distribution | accepted 2026-12-28 (Plan 0206), Outcome |
 | [0146](0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md) | Coastal surf foam, gentle-slope beach swash, seabed caustics and submerged sun shafts evaluate statelessly inline in liquid.wgsl | proposed (Plan 0207) |
-| [0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md) | In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy | proposed (Plan 0208) |
+| [0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md) | In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy | accepted 2026-12-28 (Plan 0208), Outcome |
 | [0148](0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md) | Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance | proposed (Plan 0209); amends ADR-0032 |
 <!-- roster:end -->
 

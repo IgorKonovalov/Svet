@@ -1,8 +1,8 @@
 # ADR-0147: In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-28
-> **Related plan(s):** [Plan 0208](../plans/0208-public-website-llms-digest-and-digitalocean-deploy.md). **Extends:** [ADR-0001](0001-rust-library-workspace-wgpu-compute-ray-marching.md), [ADR-0071](0071-the-engine-takes-a-name-one-word-for-the-project-the-crate-prefix-the-repository-and-the-archive.md), [ADR-0145](0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md).
+> **Related plan(s):** [Plan 0208](../plans/done/0208-public-website-llms-digest-and-digitalocean-deploy.md). **Extends:** [ADR-0001](0001-rust-library-workspace-wgpu-compute-ray-marching.md), [ADR-0071](0071-the-engine-takes-a-name-one-word-for-the-project-the-crate-prefix-the-repository-and-the-archive.md), [ADR-0145](0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md).
 
 ## Context
 
@@ -45,3 +45,7 @@ Ship `@astrojs/starlight` alongside the landing page right now so a subset of `d
 
 ### Alternative C: Hand-written static HTML or bare Vite without Astro
 Serve a single raw `index.html` or bare Vite bundle with zero framework compiler. Rejected because Astro 5 already matches the owner's established site toolchain (`IgorKonovalov.github.io`), compiles away to `0 KB` client JS on static pages just like hand-written HTML, and avoids rewriting templates when Stage 2 adds multi-page Markdown guides and an isolated interactive WebGPU showcase island.
+
+## Outcome
+
+**2026-12-28, Plan 0208 close.** Launched `https://svetengine.com` (`HTTP/2 200`, managed Let's Encrypt TLS + CDN) with `301` authority redirects from `www.svetengine.com`, `svetengine.org` and `www.svetengine.org` on DigitalOcean App Platform (`bafd1bb5-a374-4a5f-9984-7c1afb12684a`, free Static Site tier). Because App Platform's Cloud Native Buildpack detector sees `Cargo.toml` at `source_dir: /` and selects `digitalocean/rust-appdetect` rather than Node.js when `package.json` lives under `site/`, `.do/app.yaml` uses `dockerfile_path: site/Dockerfile` (`node:22-bookworm-slim`, `site/Dockerfile.dockerignore`, `output_dir: /app/site/dist`) on the same `static_sites` CDN resource without adding a root `package.json`. `scripts/sync-site.mjs` (`197 ms`) and `scripts/check-site.mjs` (`116–165 ms` inside `ci-cheap.mjs`) sync `v0.103.0`, stage 17 WebP shots + `1200x630` `og-card.jpg` (`112 KiB`), and publish `/llms.txt` (`3.7 KiB`) and `/llms-full.txt` (`256 KiB` across all 12 crates + `consumer-guide.md`) with `0` client framework `.js` bundles and `194.3 KiB <= 360 KiB` initial above-the-fold transfer.
