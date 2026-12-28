@@ -145,7 +145,7 @@ pub struct DemSample {
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/nepal` with `publish = false`, `RunMode::Nepal` in `apps/flythrough`, offline `scripts/pack-nepal-dem.mjs`, public-domain NASADEM notice in `dist/README-TESTER.txt`)
 - **Budget readings:** `khumbu_dem.bin = 177,726 B (173.6 KiB <= 320 KiB)`; `docs/nfr.md` §2 (`Floor 7.54–11.17 ms`, `Rich 8.84–12.90 ms <= 16.6 ms`, `far skirt 0.42–0.74 ms` 5.2 km sky-cone note), §3 (`mirror 138.9–245.8 MB <= 3.0 GB`, `far 647.1 MB <= 0.72 GB`, `RSS 2.68–3.92 GB` / `4.01–4.04 GB` glacier w/ profiler dump), §5 (`L5 far ground 0.64–1.39 s <= 3 s`), §7 (`decode < 1 ms`, `gpu_nepal_golden 0.0000 %` diff) on RTX 3080 Laptop / lavapipe
-- **Tip check:** pending (run after Phase 4 commit)
+- **Tip check:** `f7849e913` (`scripts/lane.sh tip`: 7/7 sole lavapipe GPU tests + 22/22 `ci-cheap.mjs`; `gpu_nepal_golden`: 3/3 `0.0000 %` diff on lavapipe; `cargo deny check`: ok)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups
