@@ -63,9 +63,9 @@ flowchart LR
 
 ### Phase 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 visual and DSP tuning, bless `gpu_storm_front`, `gpu_weather_zones` and `apps/flythrough/tests/gpu_weather2_golden.rs` goldens (`storm_curtain_bolt`, `storm_rainbow`, `cave_zone_drip_arcs`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) and Ryzen 9 5900HS `svet-audio` readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`.
-- **Files touched:** `crates/svet-render/tests/{gpu_storm_front,gpu_weather_zones}.rs`, `apps/flythrough/tests/gpu_weather2_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`, `docs/plans/logs/0182.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` while clear/dry cave goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; RTX 3080 `Floor` 1080p holds `<= 16.6 ms` (curtain/bow + active bolt `<= 0.45 ms`, `Rich <= 16.6 ms`), and `WeatherSynth` adds `<= 0.05 ms` per `256`-frame `48 kHz` callback block (32-voice turning + storm `<= 1.0 ms`).
+- **What:** Apply Phase 4 visual and DSP polish (natural layered velvet-noise/patter rain audio, continuous gapless storm wind bed, brighter HDR 3D forked bolt & return-stroke flash, and varied close-crack / mid-roll / far-rumble thunder archetypes per seed & distance), accept `ADR-0134`, bless `gpu_storm_front`, `gpu_weather_zones` and `gpu_weather2_golden` on lavapipe, and file RTX 3080 and Ryzen 9 5900HS readings in `docs/nfr.md`.
+- **Files touched:** `crates/svet-audio/src/weather.rs`, `crates/svet-audio/src/weather/`, `crates/svet-audio/tests/`, `crates/svet-audio/benches/mixer.rs`, `crates/svet-render/src/{weather.rs,weather/,shaders/lightning.wgsl,shaders/cloud_march.wgsl}`, `crates/svet-render/tests/{gpu_storm_front,gpu_weather_zones}.rs`, `apps/flythrough/src/{audio.rs,hud/modes/weather.rs}`, `apps/flythrough/tests/gpu_weather2_golden.rs`, `apps/flythrough/tests/golden/`, `docs/adrs/0134-storm-front-kinematics-forked-3d-lightning-cave-weather-zones-and-procedural-storm-audio.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`, `docs/plans/logs/0182.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` while clear/dry cave goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`23/23`) exit `0`; RTX 3080 `Floor` 1080p holds `<= 16.6 ms` (curtain/bow + active bolt `<= 0.45 ms`, `Rich <= 16.6 ms`), and `WeatherSynth` adds `<= 0.05 ms` per `256`-frame `48 kHz` callback block (32-voice turning + storm `<= 1.0 ms`).
 
 ## Data shapes
 
@@ -131,6 +131,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1, 2, 3 | Pre-lane drift sync at `v0.102.0`: updated cloud/weather paths to shipped `Plan 0187`/`0036` files (`weather.rs` + `weather/*`, `precip.rs`, `hud/modes/weather.rs`, `clouds_common`/`cloud_march`/`cloud_sky.wgsl`, `check-surface.mjs`), and pinned post-`"fsr2 tone"` `"lightning"` ordering (`FRAME_PASSES` `36 -> 37 <= 64`) with `+0` `world_layout` bindings. |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Runs 8 & 9) polish scope in Phase 5: natural layered velvet-noise/patter rain DSP, gapless storm-stage wind bed, brighter HDR 3D forked bolt & return-stroke flash, and varied per-bolt thunder duration/character archetypes (`ADR-0134` accepted). |
 
 ## Implementation log
 
@@ -139,7 +140,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 | 1: Walking skeleton — Z-up `StormFront`, pre-rain wind wave, rain curtain and rainbow | dev | done (`gpu_storm_front` 7.57 s lavapipe; see `### Notes`) |
 | 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s | dev | done (`gpu_weather_zones` 8.28 s lavapipe, `pipeline_times` ok; see `### Notes`) |
 | 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio` | dev | done (5/5 `weather_rain` 0.18 s; full storm+2 thunders `+0.0169 ms`/block, `1.16 MiB` RAM) |
-| 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves | human | not started |
+| 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves | human | done (morning window 2026-12-28; Run 8 polish routed to Phase 5, Run 9 Spores approved) |
 | 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings | dev | not started |
 
 ### Notes
