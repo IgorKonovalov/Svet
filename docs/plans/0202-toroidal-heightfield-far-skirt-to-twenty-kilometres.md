@@ -126,7 +126,7 @@ pub trait WorldSource {
 |---|---|---|
 | 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings | dev | done |
 | 2: Curved WGSL heightfield skirt pass, `0..32 km` `sky_aerial` and BSM hook | dev | done |
-| 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading | dev | not started |
+| 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading | dev | done |
 | 4: Owner Linux review window across `20 km` mountain and Paris horizons | human | not started |
 
 ### Notes
@@ -135,12 +135,14 @@ pub trait WorldSource {
 
 - **Phase 2 deviations:** Touched unlisted files inside named crates (`crates/svet-render/src/{layout_tests,gpu_world/far/skirt,frame/{compose,mod,readings,upscale}}.rs`) plus profiler pass-name tables (`crates/svet-runtime/src/profiler/mod.rs`, `apps/flythrough/src/profiler/names.rs`) so `"far skirt"` (`FRAME_PASSES` `36 -> 37`), `FarSkirtUniform` layout verification, `composite_hdr_layout` (`upscale.rs`), and `svet_render::debug::far_skirt_*` readings stay synchronized; `far_skirt.wgsl` packs pre-exposed `rgb` + `t_km` (`0.0` miss sentinel) in `Rgba16Float` (`SAMPLED_TEXTURES_NEEDED` `24 -> 25`, `0 B` lazy allocation when `None`).
 
+- **Phase 3 deviations:** Split `MountainShot` / `MOUNTAIN_SHOT_NAMES` into `apps/terrain/src/mountains/shots.rs` (`1191/1200` lines, `check-file-size.mjs` clean, zero API change) and moved `macro_surface` CPU tests into `apps/terrain/tests/cpu/mountains.rs`. No `apps/flythrough/tests/golden/` updates were needed (`mountains_golden`, `outdoor_forest_afternoon_golden`, `ruins_lake_golden`, `gpu_clouds_golden`, and `gpu_far_field` all passed unchanged).
+
 ### Close triggers
 
-- **Public API changed:** `svet_world::{MacroSurface, WorldSource::macro_surface}`, `svet_runtime::far::FarSkirtStep`, internal `svet-render` `FarSkirt` resources and `far_skirt` pass
-- **Budget readings:** `docs/nfr.md` §2 (`gpu:far_skirt < 0.30 ms`, `Floor`/`Rich <= 16.6 ms`) and §3 (`< 4.0 MiB` active skirt VRAM, `+0 B` indoors) on RTX 3080 Laptop
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_world::{MacroSurface, WorldSource::macro_surface}`, `svet_runtime::far::FarSkirtStep`, `svet_render::GpuWorld::{sync_far_skirt, far_skirt_bytes}`, internal `svet-render` `FarSkirt` resources and `"far skirt"` pass
+- **Budget readings:** RTX 3080 Laptop 1080p 2-pair ABBA (`live/p3-abba/`, `perf-lock.sh exclusive`, uncapped, 1740 MHz P0, load `5.20–18.72`, loaded: indicative): `gpu:far skirt` **`0.046–0.047 ms < 0.30 ms`** on `mountains lake` & `ruins lake` Floor/Rich (`ruins` Floor `11.126–11.144 ms <= 16.6`, Rich `12.997–13.046 ms <= 16.6`, `mountains` Floor pair 2 `16.516 ms <= 16.6`, `cave` **`0.000 ms`** / **`+0 B`**); `skirt_rings` **`3.125 MiB < 4.0 MiB`** (`+3.955 MiB` lazy `960x540` output target in `frame targets`, `0 B` indoors); updated `docs/nfr.md` (`5309/5500`) and `docs/nfr/{02-frame-budget,03-memory}.md`
+- **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole gate tests on lavapipe + `22/22` `ci-cheap.mjs` in `10.0 s`; `live/phase3-tip.log`)
+- **Outstanding `human` phases:** Phase 4 (`live/session1.sh`, rehearsed headless in `live/rehearsal1/index.md` with `0` loud lines)
 
 ## Followups
 

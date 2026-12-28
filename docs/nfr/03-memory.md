@@ -1006,3 +1006,17 @@ vs `plan-0201` tip, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/
 - **Settled Floor `VmHWM` (`10 cm` scenes `<= 4.0 GB`):** `mountains` **`2.81–2.83 GB`**,
   `outdoor` **`2.97–3.03 GB`**, `ruins` **`3.48–3.49 GB`** (all **met `<= 4.0 GB`**); `5 cm`
   `notre-dame` (`r_full = 32`) `6.78–6.79 GB` (base `6.53–6.78 GB`).
+
+## Toroidal heightfield far skirt VRAM ([Plan 0202](../plans/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `b6e97c2f2` vs
+`plan-0202` tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
+
+- **Toroidal heightfield ring array (`< 4.0 MiB` budget):** **`3,276,800 B` (`3.125 MiB`)** for
+  `4 x 320 x 320` `Rg32Uint` rings (`16/32/64/128 m` cells spanning `+-20.48 km`) + `112 B`
+  `FarSkirtUniform` on active `macro_surface = Some` worlds (`mountains`, `ruins`, `outdoor`,
+  `notre-dame`); **`0 B`** on `macro_surface = None` worlds (`cave`, `showcase`, `room`, `level`).
+- **Lazy `"far skirt"` output target (`frame targets` delta at `960x540` internal FSR 2 scale 2):**
+  - `mountains` / `ruins` Floor: `614,694,108 B` -> **`618,841,308 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
+  - `mountains` / `ruins` Rich: `632,480,988 B` -> **`636,628,188 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
+  - `cave` Floor (`macro_surface = None`): `551,931,892 B` -> **`551,931,892 B`** (**`+0 B`** exact, `0` dispatches).

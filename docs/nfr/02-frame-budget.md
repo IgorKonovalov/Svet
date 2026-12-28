@@ -2822,3 +2822,20 @@ on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to s
 | `notre-dame parvis` Rich | 11.288 / 11.490 | **11.598 / 11.619** (`+0.22`) | 0.259 / 0.263 | 1.100 / 1.107 | 1.359 / 1.370 | 2.454 / 2.455 | 1.145 / 1.152 | 0.226 / 0.228 | **met** (`<= 16.6`) |
 | `mountains lake 12:00` Floor | 16.807 / 15.720 | 17.643 / **16.422** (`+0.77`) | 2.076 / 1.907 | 3.181 / 2.925 | 5.257 / 4.832 | 2.104 / 1.971 | 2.606 / 2.402 | 2.631 / 2.422 | **met** on cool pair 2 (`<= 16.6`; pair 1 at 96 C load 13–14) |
 | `mountains lake 12:00` Rich | 19.469 / 19.425 | 20.466 / 20.406 (`+0.99`) | 1.900 / 1.917 | 2.949 / 2.936 | 4.849 / 4.853 | 1.977 / 1.969 | 3.687 / 3.661 | 3.610 / 3.584 | pre-existing over `16.6` on base (`19.45 ms`) |
+
+## Toroidal heightfield far skirt to 20 km ([Plan 0202](../plans/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+2-pair interleaved ABBA (`A = base b6e97c2f2` Plan 0201 5-level clipmap without Tier 2 skirt;
+`B = plan-0202` tip with 4-ring `320^2` toroidal heightfield skirt + cloud depth clipping) on ROG
+Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB at
+`1740 MHz` P0, Vulkan driver `615.78.08`, `1920x1080` output from `960x540` internal FSR 2 scale 2,
+`--settle-far --frames 120 --profiler-dump` via `batch-lib.sh`, unbroken `exclusive` perf lock,
+1-min load `5.20–18.72`, loaded: indicative; `live/p3-abba/`, [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
+
+| scene & profile (`1920x1080`) | base A1 / A2 `gpu` (ms) | tip B1 / B2 `gpu` (ms) | tip `far skirt` (ms) | tip `cloud march` (ms) | tip `cloud recon` (ms) | tip `composite` (ms) | standing |
+|---|---:|---:|---:|---:|---:|---:|---|
+| `mountains lake 12:00` Floor | 18.833 (96 C) / 16.450 | 16.640 / **16.516** | **0.047 / 0.046** | 0.196 / 0.194 | 0.114 / 0.114 | 0.432 / 0.428 | **met** (`skirt < 0.30`, Floor `<= 16.6` on pair 2) |
+| `mountains lake 12:00` Rich | 20.522 / 20.499 | 20.602 / 20.549 (`+0.065`) | **0.046 / 0.046** | 0.261 / 0.259 | 0.114 / 0.113 | 0.467 / 0.466 | **met** (`skirt < 0.30`; Rich pre-existing `> 16.6` on base) |
+| `ruins lake 12:00` Floor | 11.104 / 11.037 | **11.126 / 11.144** (`+0.065`) | **0.046 / 0.046** | 0.136 / 0.136 | 0.112 / 0.112 | 0.451 / 0.451 | **met** (`skirt < 0.30`, `<= 16.6`) |
+| `ruins lake 12:00` Rich | 12.889 / 12.934 | **13.046 / 12.997** (`+0.110`) | **0.046 / 0.046** | 0.170 / 0.169 | 0.114 / 0.113 | 0.462 / 0.460 | **met** (`skirt < 0.30`, `<= 16.6`) |
+| `cave` Floor (indoor `None`) | 2.671 | **2.678** (`+0.007`) | **0.000** (`0` dispatches) | 0.000 | 0.000 | 0.197 | **met** (`0.000 ms`, `+0 B`) |

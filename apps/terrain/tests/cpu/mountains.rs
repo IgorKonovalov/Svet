@@ -564,3 +564,120 @@ fn outer_45km_massifs_and_five_level_consistency() {
         }
     }
 }
+
+/// Plan 0202 Phase 1: `MountainSource::macro_surface` is deterministic and matches `L5`
+/// `coarse_chunk` elevations (both land and glacial lake `LIQUID` columns) within half an
+/// `L5` cell (`<= 16` voxels).
+#[test]
+fn macro_surface_matches_l5_coarse_chunk_on_land_and_lake() {
+    let src = MountainSource::standalone(1);
+    let e: i32 = 32; // L5 cell edge
+    let half = e / 2 - 1;
+    let mut saw_land = false;
+    let mut saw_lake = false;
+
+    let samples: [[i32; 2]; 6] = [
+        [0, 2_000],
+        [200, 3_200],
+        [2_500, 2_000],
+        [5_000, 4_000],
+        [-4_000, 3_000],
+        [12_000, 12_000],
+    ];
+    for [sx, sy] in samples {
+        let cx_global = sx.div_euclid(e);
+        let cy_global = sy.div_euclid(e);
+        let vx = cx_global * e + half;
+        let vy = cy_global * e + half;
+        let ms = src
+            .macro_surface([vx, vy], 160)
+            .expect("MountainSource returns Some(MacroSurface)");
+        assert_eq!(
+            src.macro_surface([vx, vy], 160),
+            Some(ms),
+            "deterministic at ({vx}, {vy})"
+        );
+        assert_ne!(ms.material, AIR);
+
+        let top_z = ms.liquid.map_or(ms.solid_z, |(lz, _)| lz.max(ms.solid_z));
+        let chunk_x = cx_global.div_euclid(CHUNK_EDGE);
+        let chunk_y = cy_global.div_euclid(CHUNK_EDGE);
+        let lx = cx_global.rem_euclid(CHUNK_EDGE);
+        let ly = cy_global.rem_euclid(CHUNK_EDGE);
+        let cz_global = top_z.div_euclid(e);
+        let chunk_z = cz_global.div_euclid(CHUNK_EDGE);
+
+        let mut highest_non_air = i32::MIN;
+        let mut highest_mat = AIR;
+        for dz in -1..=1 {
+            let at = ClipCoord::new(5, [chunk_x, chunk_y, chunk_z + dz]);
+            let mut chunk = Chunk::default();
+            let fill = src.coarse_chunk(at, MipRule::Half, &mut chunk);
+            let clip = match fill {
+                ClipFill::Cells => svet_world::lod::ClipChunk::Cells(Box::new(chunk)),
+                ClipFill::Uniform(m) => svet_world::lod::ClipChunk::Uniform(m),
+                ClipFill::Unsupported => panic!("L5 must be supported"),
+            };
+            for lz in 0..CHUNK_EDGE {
+                let m = clip.cell([lx, ly, lz]);
+                if m != AIR {
+                    let cell_top = ((chunk_z + dz) * CHUNK_EDGE + lz + 1) * e - 1;
+                    if cell_top > highest_non_air {
+                        highest_non_air = cell_top;
+                        highest_mat = m;
+                    }
+                }
+            }
+        }
+        assert!(
+            (top_z - highest_non_air).abs() <= e / 2,
+            "at ({vx},{vy}): macro top_z={top_z}, L5 highest={highest_non_air}"
+        );
+        if let Some((lz, lm)) = ms.liquid {
+            assert_eq!(lm, src.materials.water);
+            assert_eq!(lz, terrain::mountains::LAKE_LEVEL);
+            assert_eq!(highest_mat, src.materials.water);
+            saw_lake = true;
+        } else {
+            saw_land = true;
+        }
+    }
+    assert!(saw_land && saw_lake, "land={saw_land}, lake={saw_lake}");
+}
+
+/// Plan 0202 Phase 3: `MountainSource::macro_surface` extends cleanly to `+-20 km`
+/// (`+-200,000` voxels) with broad multi-kilometre outer-range relief inside `[20, MAX_PEAK_Z]`.
+#[test]
+fn macro_surface_outer_relief_spans_twenty_kilometers() {
+    let src = MountainSource::standalone(1);
+    let mut min_z = i32::MAX;
+    let mut max_z = i32::MIN;
+    for gy in -10..=10 {
+        for gx in -10..=10 {
+            let x: i32 = gx * 20_000;
+            let y: i32 = gy * 20_000;
+            if x.abs().max(y.abs()) < 60_000 {
+                continue;
+            }
+            let ms = src
+                .macro_surface([x, y], 1280)
+                .expect("outer 20 km column must return Some(MacroSurface)");
+            assert_eq!(
+                src.macro_surface([x, y], 1280),
+                Some(ms),
+                "20 km macro_surface must be deterministic"
+            );
+            assert!(
+                (20..=terrain::mountains::MAX_PEAK_Z).contains(&ms.solid_z),
+                "20 km solid_z out of bounds at ({x}, {y}): {}",
+                ms.solid_z
+            );
+            min_z = min_z.min(ms.solid_z);
+            max_z = max_z.max(ms.solid_z);
+        }
+    }
+    assert!(
+        max_z - min_z >= 8_000,
+        "outer 6..20 km mountain ranges must span >= 800 m relief (min={min_z}, max={max_z})"
+    );
+}

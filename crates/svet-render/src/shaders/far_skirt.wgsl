@@ -87,7 +87,7 @@ fn skirt_load_cell(r: i32, g: vec2<i32>) -> vec2<u32> {
     return textureLoad(skirt_rings, vec2<i32>(tx, ty), r, 0).xy;
 }
 
-// Bilinear surface height (voxels) in ring `r` at world voxel `xy`.
+// Bilinear surface top-face height (voxels, `surface_z + 1` matching L5 voxel tops) in ring `r`.
 fn skirt_height(r: i32, xy: vec2<f32>) -> f32 {
     let cell = f32(skirt.rings[r].z);
     let cell_f = xy / cell - 0.5;
@@ -97,7 +97,7 @@ fn skirt_height(r: i32, xy: vec2<f32>) -> f32 {
     let h10 = f32(bitcast<i32>(skirt_load_cell(r, g0 + vec2<i32>(1, 0)).x));
     let h01 = f32(bitcast<i32>(skirt_load_cell(r, g0 + vec2<i32>(0, 1)).x));
     let h11 = f32(bitcast<i32>(skirt_load_cell(r, g0 + vec2<i32>(1, 1)).x));
-    return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
+    return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y) + 1.0;
 }
 
 // Nearest packed texel in ring `r` at world voxel `xy`.
@@ -228,8 +228,8 @@ fn far_skirt(@builtin(global_invocation_id) gid: vec3<u32>) {
     let cam_xy = ray.o.xy;
     let cam_z = ray.o.z;
 
-    // Early-skip open upper sky guaranteed above the highest surface texel in all 4 rings.
-    let max_z = skirt.bounds.x;
+    // Early-skip open upper sky guaranteed above the highest surface top face in all 4 rings.
+    let max_z = skirt.bounds.x + 1.0;
     if (d.z > 0.0) {
         let dz_top = max_z - cam_z;
         if (dz_top <= 0.0) {

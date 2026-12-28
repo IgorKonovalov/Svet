@@ -10,21 +10,25 @@ mod support;
 use std::f32::consts::FRAC_PI_2;
 use std::sync::Arc;
 use support::{device, small, sync_now};
-use svet_render::debug::{far_skirt_bytes, far_skirt_dispatches, far_skirt_output, read_rgba16f};
+use svet_render::debug::{
+    far_skirt_bytes, far_skirt_dispatches, far_skirt_output, hit_positions, read_rgba16f,
+    read_rgba32f,
+};
 use svet_render::sky::{Atmosphere, Body, Sky};
 use svet_render::test_support::FrameOnce;
 use svet_render::{
-    Camera, CloudQuality, Clouds, Frame, GpuWorld, LightSettings, MirrorWindow, RenderSettings,
-    VolumetricQuality,
+    Camera, CloudQuality, Clouds, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
+    RenderSettings, VolumetricQuality,
     exposure::Exposure,
     glam::Vec3,
     settings::{Lighting, RenderScale, ToneMap, UpscalerChoice},
     wgpu,
 };
-use svet_world::layout::Chunk;
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
+use svet_world::lod::{ClipChunk, ClipCoord};
 use svet_world::{
-    ChunkCoord, ChunkExtent, LiquidOptics, MacroSurface, Material, MaterialFlags, MaterialId,
-    MaterialTable, World, WorldSource,
+    AIR, ChunkCoord, ChunkExtent, FnSource, LiquidOptics, MacroSurface, Material, MaterialFlags,
+    MaterialId, MaterialTable, UniformSource, VoxelCoord, World, WorldSource,
 };
 
 const W: u32 = 64;
@@ -703,6 +707,284 @@ fn check_cloud_bsm_hook(
     );
 }
 
+/// Plan 0202 Phase 3: bounded/indoor worlds whose `WorldSource::macro_surface` returns `None`
+/// (`cave`-like `UniformSource` and `showcase`-like `FnSource`) allocate `0 B` of GPU skirt
+/// textures/targets and record `0` `"far skirt"` dispatches. Must run first on a fresh `Frame`
+/// before any outdoor `macro_surface = Some` world triggers lazy output allocation.
+fn check_zero_cost_indoor_worlds(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    table: &MaterialTable,
+    rock: MaterialId,
+) {
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 40.0),
+        yaw: FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.6,
+    };
+    let light = LightSettings::at_eye();
+    frame.set_far_field(true, FAR_SWITCH_10CM);
+    frame.apply_settings(&skirt_settings(true, CloudQuality::Off));
+    frame.set_clouds(None);
+    frame.set_sky(Some(sky_with([0.35, -0.45, 0.82], 6360.0)));
+
+    // 1. Cave-like source (`UniformSource`, `macro_surface` returns `None`).
+    let cave_world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(rock),
+        table,
+    );
+    assert!(cave_world.macro_surface([0, 0], 160).is_none());
+    let mut cave_gpu = GpuWorld::with_config(
+        device,
+        queue,
+        small(MirrorWindow::Fixed(cave_world.extent())),
+    );
+    sync_now(&mut cave_gpu, &cave_world).expect("sync cave world");
+    cave_gpu.sync_far_skirt(&cave_world, [32, 32]);
+    frame.render(&cave_gpu, &cam, &light);
+    assert_eq!(
+        cave_gpu.far_skirt_bytes(),
+        0,
+        "cave world (macro_surface None) must allocate 0 B of skirt rings"
+    );
+    assert_eq!(
+        far_skirt_bytes(frame),
+        0,
+        "cave world must allocate 0 B of frame skirt output"
+    );
+    assert_eq!(
+        far_skirt_dispatches(frame),
+        0,
+        "cave world must record 0 far_skirt dispatches"
+    );
+    assert!(far_skirt_output(frame).is_none());
+
+    // 2. Showcase-like bounded floor (`FnSource`, default `macro_surface` returns `None`).
+    let showcase_src = FnSource(move |[_, _, z]: [i32; 3]| if z < 8 { rock } else { AIR });
+    let showcase_world =
+        World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &showcase_src, table);
+    assert!(showcase_world.macro_surface([0, 0], 160).is_none());
+    let mut showcase_gpu = GpuWorld::with_config(
+        device,
+        queue,
+        small(MirrorWindow::Fixed(showcase_world.extent())),
+    );
+    sync_now(&mut showcase_gpu, &showcase_world).expect("sync showcase world");
+    showcase_gpu.sync_far_skirt(&showcase_world, [32, 32]);
+    frame.render(&showcase_gpu, &cam, &light);
+    assert_eq!(
+        showcase_gpu.far_skirt_bytes(),
+        0,
+        "showcase world (macro_surface None) must allocate 0 B of skirt rings"
+    );
+    assert_eq!(
+        far_skirt_bytes(frame),
+        0,
+        "showcase world must allocate 0 B of frame skirt output"
+    );
+    assert_eq!(
+        far_skirt_dispatches(frame),
+        0,
+        "showcase world must record 0 far_skirt dispatches"
+    );
+    assert!(far_skirt_output(frame).is_none());
+}
+
+/// Builds a flat `L5` clip chunk (`level 5`, `32`-voxel cells -> `z in [0, 2048)`):
+/// solid `mat` over `b[2] == 0` (`z in [0, 256)`, top face `z = 256.0`), or when `water` is
+/// `Some`, `mat` bed over `b[2] == 0` (`z in [0, 256)`) and `water` over `b[2] == 1`
+/// (`z in [256, 512)`, depth `256` voxels — exact `depth_code = 200`, top face `z = 512.0`).
+/// Uses `Brick::Uniform` bricks so lavapipe debug builds mesh `L5` slabs in microseconds.
+fn make_l5_slab_clip(mat: MaterialId, water: Option<MaterialId>) -> Arc<ClipChunk> {
+    let mut chunk = Chunk::uniform(AIR);
+    for slot in 0..CHUNK_BRICKS {
+        let b = brick_of_slot(slot);
+        if b[2] == 0 {
+            chunk.set_brick(slot, Brick::Uniform(mat));
+        } else if b[2] == 1
+            && let Some(w) = water
+        {
+            chunk.set_brick(slot, Brick::Uniform(w));
+        }
+    }
+    Arc::new(ClipChunk::Cells(Box::new(chunk)))
+}
+
+struct ContinuityCase {
+    label: &'static str,
+    voxel_size: f32,
+    solid_mat: MaterialId,
+    water_mat: Option<MaterialId>,
+}
+
+/// Plan 0202 Phase 3: verifies `0` sky-gap pixels and `<= 0.025` linear luma step across the
+/// real `L5 -> skirt` join at `far_limit` (`4.096 km` at `10 cm`, `2.048 km` at `5 cm`) on both
+/// land and `LIQUID` water horizons.
+fn check_l5_to_skirt_continuity(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    table: &MaterialTable,
+    case: ContinuityCase,
+) {
+    let ContinuityCase {
+        label,
+        voxel_size,
+        solid_mat,
+        water_mat,
+    } = case;
+    let (surface, surf_top_z) = match water_mat {
+        Some(w) => (
+            MacroSurface {
+                solid_z: 255,
+                material: solid_mat,
+                liquid: Some((511, w)),
+            },
+            512.0_f32,
+        ),
+        None => (
+            MacroSurface {
+                solid_z: 255,
+                material: solid_mat,
+                liquid: None,
+            },
+            256.0_f32,
+        ),
+    };
+    let src = Arc::new(SkirtOnlySource {
+        f: move |_| surface,
+    });
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), src.as_ref(), table)
+        .with_voxel_size(voxel_size)
+        .with_macro_surface_source(src);
+
+    // Populate a narrow frustum strip of real L5 clip chunks (`2048`-voxel stride) straddling
+    // `far_limit = 40,960` (`cy = 16..=20`, `cx = -2..=1` covers `x in [-4096, +4096)` across
+    // `W/4..3W/4`), plus `Uniform(AIR)` along the sightline above/in front so `far_haze_walk` sees
+    // resident air rather than absent chunks.
+    let slab = make_l5_slab_clip(solid_mat, water_mat);
+    let air_clip = Arc::new(ClipChunk::Uniform(AIR));
+    for cz in 0..=4 {
+        for cy in 0..=20 {
+            for cx in -2..=1 {
+                let c = if cz == 0 && cy >= 16 {
+                    Arc::clone(&slab)
+                } else {
+                    Arc::clone(&air_clip)
+                };
+                world.insert_clip(ClipCoord::new(5, [cx, cy, cz]), c);
+            }
+        }
+    }
+
+    let switch_t = [256.0_f32, 512.0, 1024.0, 2048.0, 32_000.0, 40_960.0];
+    let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
+    cfg.budget_bytes = 8 << 20;
+    cfg.clip_window = 21;
+    cfg.clip_records = 128;
+    cfg.clip_quads = 8_192;
+    cfg.sync_budget_time = None;
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    gpu.set_focus(VoxelCoord([0, 0, 0]));
+    gpu.set_far(5, switch_t);
+    sync_now(&mut gpu, &world).expect("sync L5 continuity world");
+    gpu.sync_far_skirt(&world, [32, 32]);
+
+    // Camera elevated `8,000` voxels above the surface (`800 m` at `10 cm`, `400 m` at `5 cm`)
+    // looking north at `pitch = -0.195 rad` so `far_limit = 40,960` falls right across the middle
+    // rows of the viewport (`L5` in lower rows, `FarSkirt` in upper rows).
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, surf_top_z + 8_000.0),
+        yaw: FRAC_PI_2,
+        pitch: -0.195,
+        vfov: 0.24,
+    };
+    let light = LightSettings::at_eye();
+
+    frame.set_far_field(true, switch_t);
+    frame.apply_settings(&skirt_settings(true, CloudQuality::Off));
+    frame.set_clouds(None);
+    frame.set_sky(Some(sky_with([0.35, -0.45, 0.82], 6360.0)));
+    frame.render(&gpu, &cam, &light);
+
+    let hits = read_rgba32f(device, queue, hit_positions(frame));
+    let skirt = read_rgba16f(
+        device,
+        queue,
+        far_skirt_output(frame).expect("far skirt output allocated"),
+    );
+    let rgba = frame.read_rgba8();
+
+    let linear_luma = |x: u32, y: u32| -> f32 {
+        let off = ((y * W + x) as usize) * 4;
+        let r = (f32::from(rgba[off]) / 255.0).powf(2.2);
+        let g = (f32::from(rgba[off + 1]) / 255.0).powf(2.2);
+        let b = (f32::from(rgba[off + 2]) / 255.0).powf(2.2);
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+
+    let mut joins = 0u32;
+    let mut sky_gaps = 0u32;
+    let mut max_step = 0.0f32;
+    for x in (W / 4)..(W * 3 / 4) {
+        let mut first_skirt: Option<u32> = None;
+        let mut last_l5: Option<u32> = None;
+        let mut join_y: Option<u32> = None;
+        for y in 0..H {
+            let idx = (y * W + x) as usize;
+            let is_l5 = hits[idx][3] < 1.0e30;
+            let is_skirt = !is_l5 && skirt[idx][3] > 0.0;
+            if is_skirt && first_skirt.is_none() {
+                first_skirt = Some(y);
+            }
+            if is_l5 {
+                last_l5 = Some(y);
+            }
+            if y > 0 && is_l5 {
+                let prev = ((y - 1) * W + x) as usize;
+                let prev_l5 = hits[prev][3] < 1.0e30;
+                let prev_skirt = !prev_l5 && skirt[prev][3] > 0.0;
+                if prev_skirt && join_y.is_none() {
+                    join_y = Some(y);
+                }
+            }
+        }
+        if let (Some(y0), Some(y1)) = (first_skirt, last_l5) {
+            for y in y0..=y1 {
+                let idx = (y * W + x) as usize;
+                if hits[idx][3] >= 1.0e30 && skirt[idx][3] <= 0.0 {
+                    sky_gaps += 1;
+                }
+            }
+        }
+        if let Some(jy) = join_y {
+            let l_skirt = linear_luma(x, jy - 1);
+            let l_l5 = linear_luma(x, jy);
+            max_step = max_step.max((l_l5 - l_skirt).abs());
+            joins += 1;
+        }
+    }
+
+    let l5_total = hits.iter().filter(|h| h[3] < 1.0e30).count();
+    let skirt_total = skirt.iter().filter(|s| s[3] > 0.0).count();
+    let drawn = frame.far_raster_reading();
+    assert!(
+        joins >= W / 4,
+        "{label}: expected L5 -> skirt join across center columns (found {joins}, l5_total={l5_total}, skirt_total={skirt_total}, drawn={drawn:?})"
+    );
+    assert_eq!(
+        sky_gaps, 0,
+        "{label}: found {sky_gaps} sky-gap pixels across L5 -> skirt join"
+    );
+    assert!(
+        max_step <= 0.025,
+        "{label}: linear luma step across L5 -> skirt join exceeded 0.025 (max_step={max_step:.4})"
+    );
+}
+
 #[test]
 fn far_skirt_curvature_shadow_water_aerial_and_bsm() {
     let Some((device, queue)) = device() else {
@@ -710,9 +992,38 @@ fn far_skirt_curvature_shadow_water_aerial_and_bsm() {
     };
     let (table, rock, sand, water) = skirt_materials();
     let mut frame = Frame::new(&device, &queue, W, H);
+    check_zero_cost_indoor_worlds(&device, &queue, &mut frame, &table, rock);
     check_distant_ridge_finite_and_curvature(&device, &queue, &mut frame, &table, rock);
     check_self_shadow_anti_sun_slope(&device, &queue, &mut frame, &table, rock);
     check_water_beer_lambert_and_fresnel(&device, &queue, &mut frame, &table, sand, water);
     check_aerial_monotone_convergence(&device, &queue, &mut frame, &table, rock);
     check_cloud_bsm_hook(&device, &queue, &mut frame, &table, sand);
+    for case in [
+        ContinuityCase {
+            label: "land 10cm",
+            voxel_size: 0.10,
+            solid_mat: rock,
+            water_mat: None,
+        },
+        ContinuityCase {
+            label: "land 5cm",
+            voxel_size: 0.05,
+            solid_mat: rock,
+            water_mat: None,
+        },
+        ContinuityCase {
+            label: "water 10cm",
+            voxel_size: 0.10,
+            solid_mat: sand,
+            water_mat: Some(water),
+        },
+        ContinuityCase {
+            label: "water 5cm",
+            voxel_size: 0.05,
+            solid_mat: sand,
+            water_mat: Some(water),
+        },
+    ] {
+        check_l5_to_skirt_continuity(&device, &queue, &mut frame, &table, case);
+    }
 }
