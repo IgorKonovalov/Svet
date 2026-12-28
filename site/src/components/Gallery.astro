@@ -45,15 +45,6 @@ const groups = [
                   loading="lazy"
                   decoding="async"
                 />
-                <span
-                  class:list={[
-                    "badge",
-                    "shot-kind",
-                    shot.kind === "loop" ? "badge-accent" : "badge-cyan",
-                  ]}
-                >
-                  {shot.kind === "loop" ? "WebP Loop" : "Still"}
-                </span>
               </div>
               <figcaption class="shot-body">
                 <div class="shot-title-row">
@@ -101,7 +92,6 @@ const groups = [
   }
 
   .shot-media {
-    position: relative;
     background: var(--bg-code);
     border-bottom: 1px solid var(--border);
   }
@@ -110,13 +100,6 @@ const groups = [
     width: 100%;
     aspect-ratio: 16 / 9;
     object-fit: cover;
-  }
-
-  .shot-kind {
-    position: absolute;
-    top: 0.6rem;
-    right: 0.6rem;
-    background: rgba(8, 11, 16, 0.86);
   }
 
   .shot-body {

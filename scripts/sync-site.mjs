@@ -926,7 +926,7 @@ function buildLlmsTxt(meta) {
   return [
     "# Svet",
     "",
-    `> A native Rust voxel engine (v${meta.version}, Rust ${meta.rustVersion}+, MIT OR Apache-2.0) for worlds you dig, ray-marched in WGSL compute shaders via \`wgpu\`. Library workspace, not a framework: games pick crates and own their loop and entity model.`,
+    `> A native Rust voxel engine (v${meta.version}, Rust ${meta.rustVersion}+, MIT OR Apache-2.0), ray-marched in WGSL compute shaders via \`wgpu\`. Pick the crates you need and own your loop and entity model.`,
     "",
     "## Key Links",
     "",
