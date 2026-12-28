@@ -1,0 +1,111 @@
+---
+const inspectSnippet = `# Drive a live or headless run over the tab-separated --inspect protocol
+cargo run --release -p flythrough -- --headless --settled-start --settle-far \\
+  --source ruins --inspect 127.0.0.1:8586 &
+printf 'rows\\tperf\\n' | nc -q 1 127.0.0.1 8586
+printf 'watch\\tglance\\n' | nc -q 1 127.0.0.1 8586`;
+
+const digestSnippet = `# Fetch machine-readable crate index or complete public API + recipes
+curl -sS https://svetengine.com/llms.txt
+curl -sS https://svetengine.com/llms-full.txt`;
+---
+
+<section id="agents" class="section">
+  <div class="container">
+    <p class="eyebrow">Headless, Editor &amp; Agent Workflow</p>
+    <h2 class="section-title">First-class ergonomics for humans and AI coding agents</h2>
+    <p class="section-lead">
+      Svet renders headlessly on Vulkan, DX12, Metal or software Lavapipe/WARP, exposes a live
+      loopback <code>--inspect</code> control protocol shared with <code>svet-editor</code>, and
+      publishes deterministic API digests generated directly from the Rust workspace on every build.
+    </p>
+
+    <div class="agent-grid">
+      <div class="card agent-card">
+        <h3>Generated LLM API Digests</h3>
+        <p class="agent-text">
+          Point coding agents at <code>/llms.txt</code> for a compact overview of all 12 crates and
+          budgets, or feed <code>/llms-full.txt</code> for every published crate's extracted public
+          Rust API signatures alongside compiled <code>docs/consumer-guide.md</code> recipes.
+        </p>
+        <div class="agent-actions">
+          <a class="btn btn-primary" href="/llms.txt">
+            Open /llms.txt
+          </a>
+          <a class="btn" href="/llms-full.txt">
+            Open /llms-full.txt
+          </a>
+        </div>
+        <div class="code-frame">
+          <div class="code-bar">
+            <span>Fetch digests</span>
+            <button class="copy-btn" type="button" data-copy={digestSnippet}>
+              Copy
+            </button>
+          </div>
+          <pre><code>{digestSnippet}</code></pre>
+        </div>
+      </div>
+
+      <div class="card agent-card">
+        <h3>
+          Headless CLI, Profiling &amp; <code>--inspect</code>
+        </h3>
+        <p class="agent-text">
+          Automate visual regressions with <code>--headless --settled-start --still-at F</code>,
+          capture puffin trees via <code>--features profiler --profiler-dump DIR</code>, or drive
+          live scenes over TCP with <code>--inspect 127.0.0.1:8586</code> (<code>tree</code>,
+          <code>scene</code>, <code>set</code>, <code>rows perf</code>, <code>watch glance</code>).
+        </p>
+        <div class="code-frame">
+          <div class="code-bar">
+            <span>Inspect protocol over loopback</span>
+            <button class="copy-btn" type="button" data-copy={inspectSnippet}>
+              Copy
+            </button>
+          </div>
+          <pre><code>{inspectSnippet}</code></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .agent-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .agent-card {
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+  }
+
+  .agent-card h3 {
+    margin: 0;
+    font-size: 1.08rem;
+  }
+
+  .agent-text {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--fg-muted);
+    line-height: 1.55;
+  }
+
+  .agent-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  @media (max-width: 860px) {
+    .agent-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

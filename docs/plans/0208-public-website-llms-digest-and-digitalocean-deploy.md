@@ -176,7 +176,7 @@ ingress:
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `sync-site.mjs`, `llms-full.txt` digest and Astro 5 scaffold | dev | done (added `site/.nvmrc` per Risks; `sharp` 0.34.5 pinned for DO container `og-card.jpg`) |
-| 2: Landing page sections — hero, downloads, `cargo add svet` quickstart, gallery and crate map | dev | not started |
+| 2: Landing page sections — hero, downloads, `cargo add svet` quickstart, gallery and crate map | dev | done |
 | 3: DigitalOcean `.do/app.yaml` spec, `check-site.mjs` cheap gate and isolated `ci.yml` job | dev | not started |
 | 4: Visual browser review and live DigitalOcean App Platform + DNS launch | human | not started |
 

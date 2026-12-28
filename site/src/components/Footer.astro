@@ -1,0 +1,85 @@
+---
+import meta from "../generated/engine-meta.json";
+---
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div class="footer-brand">
+      <div class="footer-title-row">
+        <img src="/favicon.svg" alt="" width="20" height="20" />
+        <strong>Svet</strong>
+        <span class="mono footer-ver">v{meta.version}</span>
+      </div>
+      <p class="footer-note">
+        <em>Svet</em> is Slavic for "light" and "the world". Dual-licensed under MIT OR Apache-2.0.
+        Built with Rust {meta.rustVersion}+ and WGSL compute via <code>wgpu</code>.
+      </p>
+    </div>
+
+    <div class="footer-links">
+      <a href={meta.repository}>GitHub</a>
+      <a href="https://crates.io/crates/svet">crates.io</a>
+      <a href="https://docs.rs/svet">docs.rs</a>
+      <a href={meta.itchUrl}>itch.io</a>
+      <a href={meta.releasesUrl}>Releases</a>
+      <a href={meta.xUrl}>@svet_voxel</a>
+      <a href="/llms.txt">/llms.txt</a>
+      <a href="/llms-full.txt">/llms-full.txt</a>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    border-top: 1px solid var(--border);
+    padding-block: 2.5rem;
+    background: var(--bg-elevated);
+  }
+
+  .footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.5rem 2rem;
+  }
+
+  .footer-brand {
+    max-width: 48ch;
+  }
+
+  .footer-title-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+  }
+
+  .footer-ver {
+    font-size: 0.78rem;
+    color: var(--fg-dim);
+  }
+
+  .footer-note {
+    margin: 0;
+    font-size: 0.84rem;
+    color: var(--fg-muted);
+    line-height: 1.55;
+  }
+
+  .footer-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem 1.15rem;
+    font-family: var(--font-mono);
+    font-size: 0.82rem;
+  }
+
+  .footer-links a {
+    color: var(--fg-muted);
+  }
+
+  .footer-links a:hover {
+    color: var(--fg);
+  }
+</style>

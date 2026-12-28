@@ -3,26 +3,29 @@
 
   /* Surfaces */
   --bg: #080b10;
-  --bg-elevated: #0e131b;
-  --bg-card: #111722;
+  --bg-elevated: #0d121a;
+  --bg-card: #111824;
   --bg-code: #0a0e15;
+  --bg-chip: #151e2c;
 
   /* Borders */
-  --border: #1d2635;
-  --border-strong: #2c3a50;
+  --border: #1c2534;
+  --border-strong: #2c3b52;
 
   /* Ink */
-  --fg: #e7edf6;
-  --fg-muted: #9aa7bc;
-  --fg-dim: #74829a;
+  --fg: #e8eef7;
+  --fg-muted: #9aa8be;
+  --fg-dim: #73829b;
 
   /* Accents: Svet ("light" + "the world") */
   --accent: #f2b44b;
   --accent-strong: #ffca6b;
-  --accent-ink: #0a0d12;
-  --cyan: #56ccf2;
-  --cyan-soft: rgba(86, 204, 242, 0.14);
-  --amber-soft: rgba(242, 180, 75, 0.14);
+  --accent-ink: #090c11;
+  --cyan: #58c7f3;
+  --cyan-soft: rgba(88, 199, 243, 0.12);
+  --amber-soft: rgba(242, 180, 75, 0.12);
+  --emerald: #6ee7b7;
+  --emerald-soft: rgba(110, 231, 183, 0.11);
 
   /* Typography */
   --font-sans:
