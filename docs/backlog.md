@@ -36,6 +36,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Next up
 
+- [Showcase Cavern 2.0: bold Vvardenfell/Blackreach bioluminescent megacave rebuild](backlog/next-up.md#showcase-cavern-20-bold-vvardenfellblackreach-bioluminescent-megacave-rebuild-owner-2026-12-28-morning-window-run-9) (12-28) — replace legacy `--source showcase` hall with towering bioluminescent giant fungi, `TRANSLUCENT`/`metallic` crystal geodes, underground lake, 3D froxel beams & `Spores`/`Drip` zones (ripe once `0182` closes)
 - [Diegetic spatial audio: underwater listener filter, portal ambience, footsteps, `ContactEvent` foley & bioacoustics](backlog/next-up.md#diegetic-spatial-audio-underwater-listener-filter-portal-ambience-footsteps-contactevent-foley-and-bioacoustics-owner-2026-12-19-promoted-2026-12-27) (12-19, promoted 12-27) — underwater hydrophone low-pass, doorway-occluded day/night ambience, material footsteps & Plan 0195 `ContactEvent` foley (ripe now)
 - [Read-only chunk handle](backlog/next-up.md#a-read-only-chunk-handle-the-last-write-path-past-the-worlds-writer-plan-0132-close-2026-12-05) (12-05) — right after Plans `0189`–`0191` merge
 - [Tileable world-position colour per voxel](backlog/next-up.md#colour-from-a-picture-one-colour-per-voxel-by-world-position-archreon-2026-12-01) (12-01) — Rich trial on stone & bark
@@ -43,6 +44,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Biome-, latitude- and altitude-aware cloud formation regimes and `cloud cover = 0` cirrus coupling](backlog/look-and-light.md#biome--latitude--and-altitude-aware-cloud-formation-regimes-and-cloud-cover--0-cirrus-coupling-owner-2026-12-28-morning-window-run-3) (12-28) — tropical marine `500–900 m` trade-wind *cumulus humilis* streets, fibrous wind-sheared cirrus & `cloud cover = 0` clearing cirrus
 - [Near-camera sub-voxel procedural micro-relief inside hit voxel faces](backlog/look-and-light.md#near-camera-sub-voxel-procedural-micro-relief-inside-hit-voxel-faces-owner-2026-12-27) (12-27) — inward-bounded `<= 2.5 cm` procedural triplanar height/self-shadow march inside near hit voxel faces (`+0 B` world storage, zero `SilPOM` edge swimming)
 - [Indoor small-aperture cathedral and cavern `bake::Store` Monte-Carlo variance and portal guidance](backlog/look-and-light.md#indoor-small-aperture-cathedral-and-cavern-bakestore-monte-carlo-variance-and-portal-guidance-owner-2026-12-27-session-4-run-7) (12-27) — portal-guided hemisphere sampling / variance-clamped smoothing for dark vaults lit by small bright window apertures
 - [Grazing-foreshortened ocean wave Nyquist filtering, finite-crest wind chop and nadir near-vs-L1 water transition](backlog/look-and-light.md#grazing-foreshortened-ocean-wave-nyquist-filtering-finite-crest-wind-chop-and-nadir-near-vs-l1-water-transition-owner-2026-12-27-session-3-runs-5--7) (12-27, updated 12-28) — `1 / |d.z|` grazing wave Nyquist filter, swell-warped finite-crest wind chop, `liquid.wgsl` `cloud_bsm` body/glint shadows & smooth nadir `switch_t[0]` water transition
