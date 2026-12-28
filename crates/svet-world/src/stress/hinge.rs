@@ -13,7 +13,7 @@ use crate::store::ChunkReader;
 use crate::support::{CellKey, CellSet, Seen, neighbors};
 
 use super::{
-    MAX_HINGE_WINDOW_AXIS, STRESS_DENOM, ShearFailure, StressCtx, is_wood_name, seam_seed,
+    MAX_HINGE_WINDOW_AXIS, STRESS_DENOM, ShearFailure, StressCtx, is_ductile_material, seam_seed,
     sweep_fringe_cells,
 };
 
@@ -42,8 +42,10 @@ impl StressCtx<'_> {
         max_shears: usize,
         out: &mut Vec<ShearFailure>,
     ) {
+        let mut changed_set = CellSet::default();
         let mut partial_by_z: Vec<(i32, CellCoord)> = Vec::new();
         for &c in changed {
+            changed_set.insert(CellKey(c));
             let Seen::Cell(cc) = self.cells.get(c, 1, self.mats, &mut self.reader) else {
                 continue;
             };
@@ -51,7 +53,25 @@ impl StressCtx<'_> {
                 partial_by_z.push((c.0[2], c));
             }
         }
-        if partial_by_z.is_empty() {
+        // Also collect adjacent thin-sliver partial bricks (`solid <= 128`, e.g. a `3 x 3` stone
+        // needle left beside a blast box) separately so they never bloat a trunk group's XY span.
+        let mut adj_slivers: Vec<CellCoord> = Vec::new();
+        for &c in changed {
+            for nb in neighbors(c) {
+                if changed_set.contains(&CellKey(nb)) {
+                    continue;
+                }
+                let Seen::Cell(cc) = self.cells.get(nb, 1, self.mats, &mut self.reader) else {
+                    continue;
+                };
+                if cc.solid > 0 && cc.solid <= 128 && !self.mats.is_indestructible(cc.dominant) {
+                    adj_slivers.push(nb);
+                }
+            }
+        }
+        adj_slivers.sort_unstable();
+        adj_slivers.dedup();
+        if partial_by_z.is_empty() && adj_slivers.is_empty() {
             return;
         }
         partial_by_z.sort_unstable();
@@ -88,6 +108,21 @@ impl StressCtx<'_> {
                     }
                     out.push(failure);
                 }
+            }
+        }
+
+        for c in adj_slivers {
+            if out.len() >= max_shears {
+                break;
+            }
+            if claimed.contains(&CellKey(c)) {
+                continue;
+            }
+            if let Some(failure) = self.check_hinge_group(c.0[2], &[c]) {
+                for &fc in &failure.cells {
+                    claimed.insert(CellKey(fc));
+                }
+                out.push(failure);
             }
         }
     }
@@ -173,9 +208,14 @@ impl StressCtx<'_> {
         if candidates.is_empty() {
             return None;
         }
-        // Pick the upper-middle slice among minimum-area ties so a box notch at `z = 4..6` or
-        // `4..=6` snaps cleanly at `z = 5` and leaves `z = 0..4` untouched.
-        let hinge = candidates[candidates.len() / 2].clone();
+        // For a uniform-width slender sliver starting at the base of the brick (`lz == 0`), snap
+        // flush at its base (`candidates[0]`) so no stub remains; for a carved felling notch, pick
+        // the upper-middle slice so `z = 4..6` snaps at `z = 5` and leaves `z = 0..4` untouched.
+        let hinge = if candidates[0].lz == 0 && candidates.len() >= 6 && candidates[0].area <= 16 {
+            candidates[0].clone()
+        } else {
+            candidates[candidates.len() / 2].clone()
+        };
         let z_h = vz0 + hinge.lz as i32;
 
         // Trace 6-connected upper voxels inside `cz`..=`cz+1` strictly at `z > z_h` starting from
@@ -217,11 +257,13 @@ impl StressCtx<'_> {
             blocked_below.insert(CellKey(sc));
         }
 
+        let min_solid = if hinge.area <= 16 { 1 } else { solid_min };
         for seed in upper_seeds {
-            let Seen::Cell(sc) = self.cell(seed) else {
+            let Seen::Cell(sc) = self.cells.get(seed, min_solid, self.mats, &mut self.reader)
+            else {
                 return None;
             };
-            if sc.solid < solid_min {
+            if sc.solid < min_solid {
                 continue;
             }
             if self.rules.holds(seed, sc) {
@@ -239,10 +281,11 @@ impl StressCtx<'_> {
                 if upper_set.contains(&key) || blocked_below.contains(&key) {
                     continue;
                 }
-                let Seen::Cell(nc) = self.cell(n) else {
+                let Seen::Cell(nc) = self.cells.get(n, min_solid, self.mats, &mut self.reader)
+                else {
                     return None;
                 };
-                if nc.solid < solid_min {
+                if nc.solid < min_solid {
                     continue;
                 }
                 if self.rules.holds(n, nc) {
@@ -309,7 +352,16 @@ impl StressCtx<'_> {
         let ecc = ((com_x - i128::from(hinge.cx)).abs() + (com_y - i128::from(hinge.cy)).abs())
             .clamp(0, 1024) as u128;
         let height_above = u128::from((max_z - z_h).max(1) as u32);
-        let e_eff = ecc.max(1) + height_above / 32;
+        let wood_prop = hinge.wood_voxels * 2 >= hinge.area;
+        let slender_brittle_sliver =
+            !wood_prop && hinge.area <= 16 && height_above >= 4 * u128::from(hinge.thickness);
+        let e_eff = if slender_brittle_sliver {
+            ecc.max(1).saturating_add(
+                height_above.saturating_mul(height_above) / u128::from(hinge.thickness).max(1),
+            )
+        } else {
+            ecc.max(1) + height_above / 32
+        };
         let m_hinge = total_w.saturating_mul(e_eff);
         let r_hinge = hinge
             .strength_sum
@@ -350,7 +402,7 @@ impl StressCtx<'_> {
         Some(ShearFailure {
             seam,
             cells: upper_cells,
-            wood_prop: hinge.wood_voxels * 2 >= hinge.area,
+            wood_prop,
         })
     }
 }
@@ -438,9 +490,9 @@ fn analyze_hinge_slice(
                     has_indestructible = true;
                 }
                 let row = mats.get(m);
-                let s = row.map_or(1000u16, |r| r.strength).max(1);
+                let s = row.map_or(250u16, |r| r.tensile_strength).max(1);
                 strength_sum = strength_sum.saturating_add(u128::from(s));
-                if row.is_some_and(|r| is_wood_name(&r.name)) {
+                if row.is_some_and(is_ductile_material) {
                     wood_voxels += 1;
                 }
                 let gcx = (vx0 + ux as i32).div_euclid(BRICK_EDGE);
@@ -694,4 +746,49 @@ fn cluster_xy_cells(cells: &[CellCoord]) -> Vec<Vec<CellCoord>> {
         groups.push(group);
     }
     groups
+}
+
+/// Minimum cross-sectional solid voxel count across the `8` planes perpendicular to `axis` inside
+/// brick `cell`.
+pub(super) fn brick_min_slice_area(
+    reader: &mut ChunkReader<'_>,
+    mats: &MaterialTable,
+    cell: CellCoord,
+    axis: usize,
+) -> u32 {
+    let Ok(brick) = reader.brick(cell) else {
+        return 0;
+    };
+    match brick {
+        Brick::Uniform(AIR) => 0,
+        Brick::Uniform(m) => {
+            if mats.is_liquid(*m) {
+                0
+            } else {
+                64
+            }
+        }
+        Brick::Full(p) => {
+            let mut v = [AIR; BRICK_VOXELS];
+            p.decode(&mut v);
+            let mut counts = [0u32; 8];
+            for (idx, &m) in v.iter().enumerate() {
+                if m == AIR || mats.is_liquid(m) {
+                    continue;
+                }
+                let coord = match axis {
+                    0 => idx & 7,
+                    1 => (idx >> 3) & 7,
+                    _ => idx >> 6,
+                };
+                counts[coord] += 1;
+            }
+            let min_all = counts.into_iter().min().unwrap_or(0);
+            if min_all > 0 || axis < 2 {
+                min_all
+            } else {
+                counts.into_iter().filter(|&c| c > 0).min().unwrap_or(0)
+            }
+        }
+    }
 }

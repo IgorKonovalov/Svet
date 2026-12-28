@@ -58,11 +58,12 @@ use crate::writer::WorldWriter;
 pub const LOG_MAGIC: [u8; 4] = *b"VXEL";
 /// The log file format this build writes. It also reads format 1 (no prefab table), format 2
 /// (dense prefabs), format 3 (brick prefabs, no appended material rows), format 4 (appended
-/// material rows without the 8-byte integer physics tail or 4-byte `metallic` tail), and
-/// format 5 (with physics tail, without `metallic`, decoded with `metallic = 0.0`). Format 6
-/// appends `Material::metallic` (`f32` bits) on every appended material row (ADR-0125,
-/// ADR-0127, ADR-0128).
-pub const LOG_FORMAT: u32 = 6;
+/// material rows without the physics/metallic/constitutive tails), format 5 (with physics tail,
+/// without `metallic` or `tensile_strength`), and format 6 (with `metallic`, without integer
+/// `hardness` or `tensile_strength`). Format 7 stores integer `Material::hardness` (`u16`) and
+/// splits `compressive_strength` and `tensile_strength` on every appended material row
+/// (ADR-0125, ADR-0127, ADR-0128, ADR-0144).
+pub const LOG_FORMAT: u32 = 7;
 /// Bytes in a log file header's fixed part; from format 2 the prefab table follows it.
 pub const LOG_HEADER_BYTES: usize = 60;
 
@@ -978,8 +979,10 @@ impl LogFile {
             if count > MAX_MATERIALS {
                 return Err(WireError::InvalidMaterial { at });
             }
-            let min_row = if format >= 6 {
+            let min_row = if format >= 7 {
                 Material::ENCODED_FIXED_BYTES
+            } else if format >= 6 {
+                Material::ENCODED_FIXED_BYTES_V6
             } else if format >= 5 {
                 Material::ENCODED_FIXED_BYTES_V5
             } else {

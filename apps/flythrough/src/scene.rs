@@ -224,10 +224,12 @@ pub fn outdoor_materials() -> MaterialTable {
         crate::outdoor::SOIL
     );
     let mut bark = row("bark", [0.25, 0.17, 0.11]);
+    bark.hardness = 140;
     bark.density = 540;
     bark.friction = 190;
-    bark.restitution = 20;
-    bark.strength = 600;
+    bark.restitution = 18;
+    bark.compressive_strength = 600;
+    bark.tensile_strength = 800;
     bark.debris = crate::outdoor::BARK;
     assert_eq!(t.push(bark), crate::outdoor::BARK);
     assert_eq!(
@@ -250,71 +252,74 @@ pub fn outdoor_materials() -> MaterialTable {
     {
         let id = (usize::from(crate::outdoor::LEAF_3) + 1 + i) as MaterialId;
         let mut m = row(name, *albedo);
-        if let Some((density, friction, restitution, strength)) = match *name {
-            "bark dark" => Some((560, 192, 20, 640)),
-            "bark pale" => Some((520, 178, 22, 560)),
-            "bark grey" => Some((580, 194, 20, 680)),
-            "bark red" => Some((520, 186, 22, 580)),
+        if let Some((hardness, density, friction, restitution, comp, tens)) = match *name {
+            "bark dark" => Some((145, 560, 192, 18, 640, 840)),
+            "bark pale" => Some((135, 520, 178, 18, 560, 740)),
+            "bark grey" => Some((150, 580, 194, 18, 680, 880)),
+            "bark red" => Some((140, 520, 186, 18, 580, 760)),
             _ => None,
         } {
+            m.hardness = hardness;
             m.density = density;
             m.friction = friction;
             m.restitution = restitution;
-            m.strength = strength;
+            m.compressive_strength = comp;
+            m.tensile_strength = tens;
             m.debris = id;
         }
         assert_eq!(t.push(m), id);
     }
-    for (name, albedo, density, friction, restitution, strength, id) in [
-        (
-            "wood sapwood",
-            [0.68, 0.54, 0.34],
-            620,
-            154,
-            32,
-            900,
-            crate::outdoor::SAPWOOD,
-        ),
-        (
-            "wood heartwood",
-            [0.34, 0.19, 0.09],
-            780,
-            160,
-            38,
-            1400,
-            crate::outdoor::HEARTWOOD,
-        ),
-        (
-            "wood conifer sapwood",
-            [0.74, 0.62, 0.40],
-            500,
-            150,
-            30,
-            750,
-            crate::outdoor::CONIFER_SAPWOOD,
-        ),
-        (
-            "wood conifer heartwood",
-            [0.44, 0.24, 0.11],
-            620,
-            156,
-            34,
-            1150,
-            crate::outdoor::CONIFER_HEARTWOOD,
-        ),
-    ] {
-        let m = Material {
-            albedo,
-            roughness: 0.85,
-            density,
-            friction,
-            restitution,
-            strength,
-            debris: id,
-            ..Material::named(name)
-        };
+    let mut push_wood = |name, albedo, h, d, f, r, sc, st, id| {
+        let mut m = row(name, albedo);
+        m.roughness = 0.85;
+        (m.hardness, m.density, m.friction, m.restitution) = (h, d, f, r);
+        (m.compressive_strength, m.tensile_strength, m.debris) = (sc, st, id);
         assert_eq!(t.push(m), id);
-    }
+    };
+    push_wood(
+        "wood sapwood",
+        [0.68, 0.54, 0.34],
+        185,
+        620,
+        154,
+        22,
+        900,
+        1350,
+        crate::outdoor::SAPWOOD,
+    );
+    push_wood(
+        "wood heartwood",
+        [0.34, 0.19, 0.09],
+        220,
+        780,
+        160,
+        24,
+        1400,
+        1900,
+        crate::outdoor::HEARTWOOD,
+    );
+    push_wood(
+        "wood conifer sapwood",
+        [0.74, 0.62, 0.40],
+        160,
+        500,
+        150,
+        20,
+        750,
+        1100,
+        crate::outdoor::CONIFER_SAPWOOD,
+    );
+    push_wood(
+        "wood conifer heartwood",
+        [0.44, 0.24, 0.11],
+        180,
+        620,
+        156,
+        22,
+        1150,
+        1600,
+        crate::outdoor::CONIFER_HEARTWOOD,
+    );
     push_fungal_materials(&mut t);
     t
 }

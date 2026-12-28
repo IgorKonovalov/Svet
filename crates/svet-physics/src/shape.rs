@@ -90,7 +90,8 @@ pub struct BodyShape {
     pub dominant_material: MaterialId,
     /// Bounding sphere radius around [`Self::com_local`], in `1/256` voxel.
     pub bound_radius: i64,
-    /// Mass-weighted average `Material::strength` across breakable voxels (`0` = unbreakable).
+    /// Mass-weighted average `Material::compressive_strength` across breakable voxels (`0` =
+    /// unbreakable).
     pub(crate) fracture_strength: u16,
     /// Approximate cross-section area in voxels (`cbrt(solid_voxels^2)`), for impact stress.
     pub(crate) cross_section_voxels: u32,
@@ -192,7 +193,7 @@ impl<'a> ShapeAccum<'a> {
             self.last_strength = if self.materials.is_indestructible(mat) {
                 0
             } else {
-                i64::from(row.map_or(1000u16, |m| m.strength))
+                i64::from(row.map_or(1000u16, |m| m.compressive_strength))
             };
             self.last_mat_slot = if let Some(i) = self.inline_mats[..self.inline_mat_len]
                 .iter()

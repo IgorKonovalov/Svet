@@ -1,6 +1,6 @@
 # 0205: Constitutive load paths and dead-weight masonry crushing
 
-> **Status:** approved 2026-12-27
+> **Status:** in-progress 2026-12-28
 > **Created:** 2026-12-27
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0144 (proposed), ADR-0139, ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0065
@@ -131,7 +131,7 @@ pub struct LoadGraph {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | not started |
+| 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | done (2026-12-28) |
 | 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | not started |
 | 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | not started |
 | 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | not started |

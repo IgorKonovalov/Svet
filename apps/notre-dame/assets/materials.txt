@@ -7,37 +7,79 @@
 material nd-ashlar
   albedo 0.72 0.66 0.54
   roughness 0.72
+  hardness 600
+  density 2450
+  friction 184
+  restitution 8
+  compressive_strength 2600
+  tensile_strength 190
 
 # Finer pale-dressed Lutetian stone for vault ribs, capitals, bar tracery, portal splays,
 # arcade moldings, pinnacles and facade cornices.
 material nd-trim
   albedo 0.80 0.75 0.64
   roughness 0.64
+  hardness 650
+  density 2500
+  friction 180
+  restitution 8
+  compressive_strength 2800
+  tensile_strength 210
 
 # Weathered lower-course limestone for plinths, buttress weatherings, foundations and paving.
 material nd-plinth
   albedo 0.56 0.52 0.44
   roughness 0.78
+  hardness 620
+  density 2500
+  friction 186
+  restitution 8
+  compressive_strength 2700
+  tensile_strength 200
 
 # Parisian granite and sandstone cobblestones for the Parvis, bridges, quays and avenues.
 material nd-cobble
   albedo 0.43 0.41 0.39
   roughness 0.82
+  hardness 750
+  density 2600
+  friction 182
+  restitution 10
+  compressive_strength 3000
+  tensile_strength 230
 
 # Weathered Seine quay masonry, cutwater bridge piers and river parapets.
 material nd-quay
   albedo 0.50 0.47 0.40
   roughness 0.82
+  hardness 580
+  density 2450
+  friction 186
+  restitution 8
+  compressive_strength 2550
+  tensile_strength 185
 
 # Blue-gray Parisian Mansard slate roofs and bell-chamber louver slats.
 material nd-slate
   albedo 0.21 0.24 0.28
   roughness 0.50
+  hardness 520
+  density 2750
+  friction 168
+  restitution 10
+  compressive_strength 2200
+  tensile_strength 220
 
 # Ile de la Cite garden turf (Square Jean-XXIII east of the chevet).
 material nd-park
   albedo 0.19 0.30 0.13
   roughness 0.88
+  hardness 45
+  density 1600
+  friction 205
+  restitution 0
+  compressive_strength 420
+  tensile_strength 45
 
 # Optical liquid Seine river water with Beer-Lambert emerald-olive absorption (ADR-0029).
 material nd-water
@@ -53,29 +95,59 @@ material nd-water
 material nd-oak-beam
   albedo 0.24 0.17 0.11
   roughness 0.84
+  hardness 220
+  density 740
+  friction 160
+  restitution 24
+  compressive_strength 1350
+  tensile_strength 1850
 
 # Weathered medieval oak for La Foret secondary rafters, collar beams, purlins and
 # Saint-Andrew wind braces (10-20 cm timbers).
 material nd-oak-timber
   albedo 0.31 0.22 0.14
   roughness 0.80
+  hardness 210
+  density 720
+  friction 160
+  restitution 24
+  compressive_strength 1300
+  tensile_strength 1800
 
 # Sun-worn oak decking and handrails along the longitudinal La Foret inspection catwalk.
 material nd-oak-plank
   albedo 0.38 0.28 0.18
   roughness 0.78
+  hardness 200
+  density 680
+  friction 158
+  restitution 22
+  compressive_strength 1200
+  tensile_strength 1650
 
 # Weathered cast-lead 55 deg roof tables over La Foret (Plan 0173 metallic GGX shading).
 material nd-lead-plate
   albedo 0.37 0.40 0.43
   roughness 0.44
   metallic 0.85
+  hardness 120
+  density 11340
+  friction 150
+  restitution 16
+  compressive_strength 1800
+  tensile_strength 1500
 
 # Raised cast-lead batten seams (tasseaux), dormer cheeks/hoods and lead-lined parapet gutters.
 material nd-lead-batten
   albedo 0.45 0.48 0.51
   roughness 0.36
   metallic 0.90
+  hardness 120
+  density 11340
+  friction 150
+  restitution 16
+  compressive_strength 1800
+  tensile_strength 1500
 
 # Ornate pierced lead ridge cresting (faitage) and finials; paired with far_normal [2, 6]
 # and footprint-widened GGX roughness (alpha_eff) to prevent sub-pixel shimmer in motion.
@@ -83,9 +155,21 @@ material nd-lead-crest
   albedo 0.50 0.52 0.54
   roughness 0.48
   metallic 0.88
+  hardness 120
+  density 11340
+  friction 150
+  restitution 16
+  compressive_strength 1800
+  tensile_strength 1500
 
 # Gilded copper finial cross, crown ornaments and 96 m fleche rooster (coq dore).
 material nd-gilt
   albedo 0.88 0.72 0.28
   roughness 0.26
   metallic 0.96
+  hardness 450
+  density 8960
+  friction 120
+  restitution 36
+  compressive_strength 4200
+  tensile_strength 4000

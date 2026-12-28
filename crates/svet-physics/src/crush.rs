@@ -124,7 +124,7 @@ struct ManifoldGroup {
 }
 
 /// Inspects solved world manifolds (`body_a == None`) for impacts exceeding static voxel
-/// `Material::strength * contact_area`, carves up to [`MAX_CRUSHES_PER_TICK`] ragged craters in
+/// `Material::compressive_strength * contact_area`, carves up to [`MAX_CRUSHES_PER_TICK`] ragged craters in
 /// `writer`, refunds excess post-fracture momentum `(J_stop - J_break)` onto the impacting body,
 /// clears crushed manifolds so the body does not falsely self-shatter or warm-start off broken
 /// voxels, and emits conserved [`RubbleBurst`]s.
@@ -148,7 +148,7 @@ pub(crate) fn evaluate_world_crushes(
             .filter(|m| {
                 !m.flags.contains(svet_world::MaterialFlags::INDESTRUCTIBLE) && !m.is_liquid()
             })
-            .map(|m| m.strength)
+            .map(|m| m.compressive_strength)
             .filter(|&s| s > 0)
             .min()
             .unwrap_or(1000)
@@ -502,7 +502,10 @@ fn scan_crush_footprint(
                 n -= sign;
             }
             if let Some(m) = col_first {
-                let s = mats.get(m).map_or(1000u16, |r| r.strength).max(1);
+                let s = mats
+                    .get(m)
+                    .map_or(1000u16, |r| r.compressive_strength)
+                    .max(1);
                 col_strength_sum = col_strength_sum.saturating_add(i128::from(s));
                 if dominant_mat == AIR {
                     dominant_mat = m;

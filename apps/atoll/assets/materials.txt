@@ -7,15 +7,33 @@
 material coral-sand
   color #eadbc2
   roughness 0.88
+  hardness 35
+  density 1580
+  friction 210
+  restitution 0
+  compressive_strength 340
+  tensile_strength 30
 material wet-sand
   color #c7ae88
   roughness 0.36
+  hardness 45
+  density 1750
+  friction 205
+  restitution 0
+  compressive_strength 420
+  tensile_strength 45
 
 # Weathered tropical karst reef limestone and warm sun-baked coastal granite headlands:
 # sea-stacks, Seychelles-scale coastal massifs, volcanic ridges, reef arches and subsea bedrock.
 material limestone
   color #aea28d
   roughness 0.84
+  hardness 540
+  density 2380
+  friction 186
+  restitution 8
+  compressive_strength 2450
+  tensile_strength 175
 
 # Oligotrophic tropical sea-water with metric Beer-Lambert optics (ADR-0029): selective red
 # absorption turns 1-5 m white-sand carbonate shallows luminous turquoise while 20-40 m
@@ -33,6 +51,12 @@ material water
 material palm-bark
   color #7d6b58
   roughness 0.88
+  hardness 145
+  density 540
+  friction 192
+  restitution 18
+  compressive_strength 620
+  tensile_strength 820
 material frond-sun
   color #5f8736
   roughness 0.68

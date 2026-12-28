@@ -275,8 +275,8 @@ fn eight_seeded_runs_replay_and_sync_bit_identically() {
     }
     let batch_hash = batch.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, bumped to
-    // LOG_FORMAT 6 in Plan 0173 Phase 1 — voxel_hash, body_hash and op bytes unchanged).
-    assert_eq!(batch_hash, 0x8fc3_d42d_2c83_0dca);
+    // LOG_FORMAT 7 in Plan 0205 Phase 1).
+    assert_eq!(batch_hash, 0x9d3f_404a_8c50_c9d2);
 }
 
 /// Detaching a shoreline cell containing both solid rock/wood and `MaterialFlags::LIQUID`
@@ -628,7 +628,8 @@ fn format_5_custom_physics_materials_round_trip_and_replay_via_both_entry_points
         density: 7800,
         friction: 220,
         restitution: 95,
-        strength: 5000,
+        compressive_strength: 5000,
+        tensile_strength: 4500,
         debris: 1,
         ..Material::named("iron")
     };
@@ -772,21 +773,24 @@ fn build_carve_fracture_scenario() -> (ChunkExtent, MaterialTable, PrefabRegistr
     let _bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let rubble = table.push(Material {
         density: 1800,
         friction: 160,
         restitution: 15,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 80,
         ..Material::named("rubble_core")
     });
     let ashlar = table.push(Material {
         density: 2200,
         friction: 160,
         restitution: 20,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 100,
         debris: rubble,
         ..Material::named("ashlar")
     });
@@ -794,7 +798,8 @@ fn build_carve_fracture_scenario() -> (ChunkExtent, MaterialTable, PrefabRegistr
         density: 800,
         friction: 150,
         restitution: 30,
-        strength: 2_400,
+        compressive_strength: 2_400,
+        tensile_strength: 2_800,
         ..Material::named("oak")
     });
 
@@ -995,8 +1000,9 @@ fn carve_fracture_and_vxp_paging_replay_and_sync_bit_identically() {
     h.write(&bytes);
     h.write(&vxp_bytes);
     let pin = h.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5, ADR-0137).
-    assert_eq!(pin, 0x119f_97e6_9ccc_43c8);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5, ADR-0137,
+    // bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
+    assert_eq!(pin, 0x6f01_fd97_ff14_d9c1);
 }
 
 fn build_shear_cascade_world(extent: ChunkExtent, table: &MaterialTable) -> World {
@@ -1031,21 +1037,24 @@ fn build_shear_cascade_table() -> MaterialTable {
     table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3_000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     table.push(Material {
         density: 2_600,
         friction: 170,
         restitution: 20,
-        strength: 1_800,
+        compressive_strength: 1_800,
+        tensile_strength: 180,
         ..Material::named("tower stone")
     });
     table.push(Material {
         density: 650,
         friction: 150,
         restitution: 20,
-        strength: 220,
+        compressive_strength: 220,
+        tensile_strength: 300,
         ..Material::named("roof wood")
     });
     table
@@ -1170,6 +1179,7 @@ fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
     h.write(&body_hash.to_le_bytes());
     h.write(&bytes);
     let pin = h.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139).
-    assert_eq!(pin, 0xd148_2e33_ff55_1ac6);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139,
+    // bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
+    assert_eq!(pin, 0xbb01_99ff_151a_b37d);
 }

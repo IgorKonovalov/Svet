@@ -106,13 +106,14 @@ material a b  # a comment
   metallic 0.75
   emission 1 2 3
   opacity 0.5
-  hardness 4
+  hardness 450
   acoustic 0.1 0.6 0
   payload 18446744073709551615
   density 2500
   friction 200
   restitution 64
-  strength 4000
+  compressive_strength 4000
+  tensile_strength 900
   debris 4
   flags indestructible translucent
 material plain
@@ -123,13 +124,20 @@ material plain
     assert_eq!(a.albedo, [srgb_to_linear(128); 3]);
     assert_eq!(
         (a.roughness, a.metallic, a.emission, a.opacity, a.hardness),
-        (0.25, 0.75, [1.0, 2.0, 3.0], 0.5, 4.0)
+        (0.25, 0.75, [1.0, 2.0, 3.0], 0.5, 450)
     );
     assert_eq!(a.acoustic, [0.1, 0.6, 0.0]);
     assert_eq!(a.payload, u64::MAX);
     assert_eq!(
-        (a.density, a.friction, a.restitution, a.strength, a.debris),
-        (2500, 200, 64, 4000, 4)
+        (
+            a.density,
+            a.friction,
+            a.restitution,
+            a.compressive_strength,
+            a.tensile_strength,
+            a.debris
+        ),
+        (2500, 200, 64, 4000, 900, 4)
     );
     assert_eq!(a.flags, MaterialFlags(3));
     assert_eq!(file.rows[1], Material::named("plain"));

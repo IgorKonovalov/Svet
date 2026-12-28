@@ -1036,7 +1036,7 @@ fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identica
             ],
             roughness: 0.25 + 0.05 * i as f32,
             emission: if i == 3 { [0.0, 2.5, 0.5] } else { [0.0; 3] },
-            hardness: 1.5 + i as f32,
+            hardness: 150 + i as u16 * 25,
             flags: if i == 7 {
                 MaterialFlags::TRANSLUCENT
             } else {

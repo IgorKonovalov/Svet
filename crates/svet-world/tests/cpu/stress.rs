@@ -19,23 +19,31 @@ fn castle_material_table() -> (
 ) {
     let mut table = MaterialTable::new();
     let stone = table.push(Material {
+        hardness: 600,
         density: 2450,
-        strength: 2600,
+        compressive_strength: 2600,
+        tensile_strength: 190,
         ..Material::named("castle stone")
     });
     let trim = table.push(Material {
+        hardness: 650,
         density: 2500,
-        strength: 2800,
+        compressive_strength: 2800,
+        tensile_strength: 210,
         ..Material::named("castle trim")
     });
     let wood = table.push(Material {
+        hardness: 220,
         density: 720,
-        strength: 1100,
+        compressive_strength: 1300,
+        tensile_strength: 1800,
         ..Material::named("wood heartwood")
     });
     let leaf = table.push(Material {
+        hardness: 40,
         density: 320,
-        strength: 200,
+        compressive_strength: 200,
+        tensile_strength: 150,
         ..Material::named("oak leaf 1")
     });
     (table, stone, trim, wood, leaf)
