@@ -93,7 +93,7 @@ pub struct RosePlate {
 | 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | done (deviations: updated `determinism.rs` pins, `SOURCES.md`, added `--time 22:00` candlelit choir check in `gpu_notre_dame.rs`) |
 | 3: Grown Île de la Cité trees (`apps/flora`), `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | done (deviations: appended 8 flora rows in `materials.txt`, updated `Cargo.lock`) |
 | 4: Owner flagship showcase window across day, golden hour and candlelit night | human | done (morning window 2026-12-28; Run 1 polish routed to Phase 5) |
-| 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings | dev | not started |
+| 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings | dev | done (deviations: updated `frame_prepare.rs` and `determinism.rs` pins, blessed `belt_holstered.png` alongside `notre_dame_north_rose.png`) |
 
 ### Notes
 
@@ -109,12 +109,15 @@ pub struct RosePlate {
   - Appended `8` flora tree material rows (`nd-bark`, `nd-bark-dark`, `nd-leaf-1..3`, `nd-willow-1..3`) at the end of `apps/notre-dame/assets/materials.txt` (`226 <= 256` total standalone rows; existing rows `1..91` untouched) and kept Square Jean-XXIII & Seine quay tree planting localized at the end of `apps/notre-dame/src/island.rs`.
   - Updated `Cargo.lock` for the workspace path dependency `notre-dame -> flora`.
   - Logged full RTX 3080 Laptop (`Floor`, `High`, `Rich`) settled frame/VRAM/RAM, warm startup and `--path notre-dame --path-mode bench` flight-sync p99 readings in `docs/plans/logs/0179.md`.
+- **Phase 5 (`crates/svet-render`, `apps/notre-dame`, `apps/flythrough`, `docs/`):**
+  - Merged `main` (`4e9de10c0`), implemented all 4 morning-window polish fixes (`froxel.wgsl`, `hit.wgsl`, `facade.rs`, `notre_dame.rs`, `frame_prepare.rs`, `belt.rs`), re-pinned `determinism.rs` (`1T == 4T`), and blessed `notre_dame_north_rose.png` and `belt_holstered.png` on lavapipe (`0.0000 %` unblessed).
+  - Appended Slice 3 `## Outcome` on `ADR-0132`, filed post-polish RTX 3080 Laptop `Floor` (`10.73–12.39 ms`) and `Rich` (`13.98–15.99 ms`) plus `3.29–3.45 GB <= 4.0 GB` settled RSS standings in `docs/nfr.md` and `docs/nfr/{02,03,05,07}-*.md`, and noted `notre-dame` stills under `docs/backlog.md`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_runtime::tester::Scene::NotreDame` (`--path notre-dame` and new `--shot` names in `apps/flythrough` / `apps/notre-dame`)
-- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `High`, `Rich`), §3 (`r_full = 32, r_lod = 34` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop and Ryzen 9 5900HS
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `Rich`), §3 (`r_full = 32, r_lod = 34` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop and Ryzen 9 5900HS (`b0e85f8c5`)
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `b0e85f8c5` (`7/7` sole tests on lavapipe in `116.7 s`, `ci-cheap.mjs` `23/23` in `2.7 s`)
+- **Outstanding `human` phases:** none (Phase 4 completed; Phase 5 re-check binary staged at `live/bin/flythrough-p5`)
 
 ## Followups

@@ -987,3 +987,21 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
   - `10 cm` settled Floor: `beach` **`3.37 GB`**, `mountains` **`3.60 GB`**, `ruins` **`3.86 GB`**, `--path ruins` **`3.23 GB`** (all **met** `<= 4.0 GB`; `--path outdoor` `4.12 GB` vs base `4.27 GB`, Rich settled `4.23–5.02 GB`).
   - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
 - **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).
+
+## Notre-Dame `5 cm` stained glass, shared prefabs and post-Plan-0204 settled RSS ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+`--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `1920x1080`,
+`b0e85f8c5`, `perf-lock.sh exclusive`, `live/p5-nfr/*/run.log`,
+[`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+
+- **Committed assets & `PackedClass::Wide` share:** `4` RLE stained-glass maps total **`126,500 B`
+  (`123.5 KiB < 128 KiB`)**; `13` unique `.vox` prefabs (`89` `(Arc<Prefab>, Rot)` placements) total
+  **`2.09 MiB < 5 MiB`** (`< 16 MiB` runtime `Prefab` RAM); `Wide` bricks hold **`369` (`0.04 %`)** on
+  `parvis` and **`2,699` (`0.27–0.29 % << 3.0 %`)** inside `nave` / `south-rose` / `choir`.
+- **VRAM (`Floor` & `Rich` 1080p):** settled near mirror live **`538.1–569.5 MB <= 3.0 GB`**, far
+  clipmap live **`110–118 MiB`** (`654.6 MB <= 0.72 GB` reserved), frame targets **`619.7–619.9 MB`**
+  `Floor` / **`637.5–637.7 MB`** `Rich` (`<= 1.5 GB`).
+- **RAM (`VmHWM`, after Plan 0204 active-ring `BakeQueue`):** World ladder holds **`1,195.9–1,211.9 MiB`**
+  and full-RTX settled process peak RSS reads **`3.29–3.45 GB <= 4.0 GB`** across all 8 `Floor` and
+  `Rich` cells (down from `6.19–6.79 GB` pre-Plan-0204 in Phase 3).

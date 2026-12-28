@@ -325,3 +325,16 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
   - **Residency latency p95 (`after the first frame`):** `path-outdoor` **`178 ms`** (base `166 ms`), `path-ruins` **`314 ms`** (base `347 ms`, **met** `< 500 ms`); `96 m/s` glides: `ruins` **`375–550 ms`** (base `557–595 ms`), `mountains` `815–845 ms` (base `733–870 ms`), `beach` `1,470–1,477 ms` Floor (base `1,703–1,768 ms`), `notre-dame` (`--glide 1920`, `r_full = 32`) `8,863–9,674 ms`.
   - **Multi-chunk incremental steps (`MAX_INCREMENTAL_STEP = 8`):** cut `stream: request chunks` p50 on `notre-dame --glide 1920` from **`35.25 ms` -> `3.04 ms`** (`-91%`), and 32-shard `ImagePool` cut `mirror sync: take image` p50 from **`6.60 ms` -> `0.000 ms`** (`alloc` p50 `7.24 -> 0.02 ms`).
   - **Interactive owner window (`live/session1.log`, `51d7f471a`):** `notre-dame`, `mountains` (32x cloud climb + sunset scrub) and `beach` (`18,186` frames: `update + poll + sync` p50 **`0.018 ms`**, `frame CPU` p50 **`2.259 ms`**, `0` black `3.2 m` squares) all passed Phase 5.
+
+## Notre-Dame `5 cm` `--path notre-dame` flight streaming ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+- **`--source notre-dame --path notre-dame --path-mode bench` (`59.0 s`, `3,420` measured frames +
+  `120` warmup, `r_full = 32, r_lod = 34`, `Floor` `1920x1080`, ROG Zephyrus G15 GA503QS, RTX 3080
+  Laptop P0 `1740 MHz`, `perf-lock.sh exclusive`, load `2.46 -> 3.55`, loaded: indicative;
+  `live/p3-nfr/path-floor/{run.log,run.json}`, [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):**
+  - `gpu_ms` p50 / p95 / p99 / max: **`11.581` / `13.972` / `14.560` / `16.777 ms`** (`<= 16.6 ms` p99).
+  - `streaming.sync_us` p50 / p95 / p99 / max: **`7.727` / `17.918` / `24.581` / `123.769 ms`**
+    (`select` `0.720 / 14.009`, `copy` `1.653 / 13.700`, `alloc` `3.484 / 4.997`, `far` `0.002 /
+    8.356 ms`), `pool_full = 0`; post-Plan-0204 settled `--settle-far` residency (`b0e85f8c5`) mirrors
+    all `137,065` near chunks in `p95 6.29–6.42 s` (`max 6.49–6.61 s`) with `0` blocking reads and
+    steady-state `update + poll + sync` p50 `0.013–0.015 ms`.
