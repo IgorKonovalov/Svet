@@ -114,7 +114,7 @@ pub struct GpuRubbleSpawn {
 |---|---|---|
 | 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep | dev | done |
 | 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity | dev | done |
-| 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | not started |
+| 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | done |
 | 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | not started |
 | 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | not started |
 
@@ -123,6 +123,8 @@ pub struct GpuRubbleSpawn {
 - **Phase 1 same-crate deviations:** Cached per-material `(restitution, friction)` on CPU in `GpuWorld`'s `MaterialFlags` (`crates/svet-render/src/gpu_world/{mod,slot,stage}.rs`) and uploaded newly spawned `RubbleChip`s directly into the circular `chips` storage buffer via `queue.write_buffer` instead of allocating a separate `256 KiB` spawn staging buffer (saving `192–256 KiB` VRAM and 1 storage binding: `11/13` storage buffers, `STORAGE_BUFFERS_NEEDED` and `SAMPLED_TEXTURES_NEEDED` unchanged). Registered `"gpu:rubble step"` in `apps/flythrough/src/profiler/names.rs` and classified `"rubble "` under `GpuPassGroup::MarchFar` in `crates/svet-runtime/src/profiler/mod.rs` so existing profiler and editor timing-HUD checks stay green; updated `FRAME_PUB_FNS` (`70 -> 71`) in `crates/svet-render/tests/cpu/surface.rs` for `Frame::push_rubble` and `RubbleStepUniform` in `crates/svet-render/src/layout_tests.rs`. `NOT_SETTINGS` only covers `pub fn set_*`, so `Frame::push_rubble` is not listed there.
 
 - **Phase 2 same-crate deviations:** Evaluated per-face lighting (`MaterialTable`, `bake::Store` irradiance, `column_map` + dynamic-bound 3D sun DDA, headlamp, `exposure_now()`) in `vs_rubble` (constant across `5–10 cm` cube faces) while keeping `fs_rubble` as a lean `2x2` conservative `hit_pos[cur].w` depth discard; also wired `"rubble draw"` into `internals::render_pipeline` (`crates/svet-render/src/lib.rs`), `reload.rs`, `layout_tests.rs`, `compose.rs`, and `apps/flythrough/src/profiler/names.rs`.
+
+- **Phase 3 same-crate deviations:** Placed pure spawn generation and largest-remainder proportional capping (`4,096`/frame with `>= 1` minority floor) in `apps/flythrough/src/rubble.rs` instead of bloating `edits.rs`; queued spawns and `rubble_active_frames` on `BodyVisuals` (`apps/flythrough/src/entities/bodies.rs`, flushed via `sync_bodies_and_rubble` in `run/frame_prepare.rs` and checked by `Run::is_settled` in `run/frame.rs`), so both `flythrough` and `svet-editor` (which delegates frames and `is_settled` directly to `Flythrough` in `apps/editor/src/app.rs`) emit and animate micro-rubble smoothly without needing changes in `apps/editor/src/app.rs` or `hud/stats.rs` (`+0` flags/settings; `rubble <N>` appears on the entities HUD suffix only after chips are submitted).
 
 ### Close triggers
 

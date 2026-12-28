@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_entity::{EntityId, MAX_EDGE, MAX_PARTS, Model, Part, Pose};
 use svet_physics::{BodyId, BodyWorld, WaterImpulse};
-use svet_render::{MAX_WATER_IMPULSES, ModelHandle, WaveImpulse};
+use svet_render::{GpuRubbleSpawn, MAX_WATER_IMPULSES, ModelHandle, WaveImpulse};
 use svet_world::{
     AIR, BodyStepResult, CellCoord, DetachResult, Dynamics, EditError, FIXED_ONE, Fixed3, Material,
     MaterialId, MaterialTable, Prefab, PrefabRegistry, SettleResult, SpawnBodyResult, VoxelCoord,
@@ -402,6 +402,16 @@ pub struct BodyVisuals {
     /// Client-side surface wave impulses queued this frame from rigid bodies, character wading /
     /// swimming, and shoreline carve/fill edits (Plan 0184 Phase 3).
     pub wave_impulses: Vec<WaveImpulse>,
+    /// Tier 3 GPU micro-rubble chips queued this frame from world carves, off-grid body carves,
+    /// and `BodyWorld::drain_rubble_bursts` (ADR-0138, Plan 0196 Phase 3).
+    pub rubble_spawns: Vec<GpuRubbleSpawn>,
+    /// Cumulative micro-rubble chips submitted to the GPU ring in this session.
+    pub rubble_submitted: u64,
+    /// Frames remaining before newly spawned or woken chips settle (keeps `svet-editor`
+    /// redrawing smoothly while rubble is airborne/bouncing, then releases to `IDLE_HEARTBEAT`).
+    pub rubble_active_frames: u16,
+    /// Deterministic scatter counter for client-side carve chip bursts.
+    pub rubble_seed: u32,
 }
 
 impl BodyVisuals {
@@ -410,6 +420,48 @@ impl BodyVisuals {
         if self.wave_impulses.len() < MAX_WATER_IMPULSES {
             self.wave_impulses.push(impulse);
         }
+    }
+
+    /// Queues micro-rubble spawns for the current frame, keeping `rubble_active_frames` awake.
+    pub fn push_rubble_spawns(&mut self, spawns: impl IntoIterator<Item = GpuRubbleSpawn>) {
+        let before = self.rubble_spawns.len();
+        self.rubble_spawns.extend(spawns);
+        if self.rubble_spawns.len() > before {
+            self.rubble_active_frames = crate::rubble::RUBBLE_ACTIVE_FRAMES;
+        }
+    }
+
+    /// Marks resting micro-rubble as woken by a nearby world carve so `svet-editor` keeps
+    /// stepping frames until undermined chips cascade and resettle.
+    pub fn note_rubble_wake(&mut self) {
+        if self.rubble_submitted > 0 {
+            self.rubble_active_frames = crate::rubble::RUBBLE_ACTIVE_FRAMES;
+        }
+    }
+
+    /// Proportionally caps queued micro-rubble spawns to [`crate::rubble::RUBBLE_FRAME_CAP`],
+    /// updates `rubble_submitted`, and returns the frame's batch.
+    pub fn take_rubble_spawns(&mut self) -> Vec<GpuRubbleSpawn> {
+        if self.rubble_spawns.is_empty() {
+            return Vec::new();
+        }
+        crate::rubble::cap_rubble_spawns(&mut self.rubble_spawns, crate::rubble::RUBBLE_FRAME_CAP);
+        let batch = std::mem::take(&mut self.rubble_spawns);
+        self.rubble_submitted = self.rubble_submitted.saturating_add(batch.len() as u64);
+        self.rubble_active_frames = crate::rubble::RUBBLE_ACTIVE_FRAMES;
+        batch
+    }
+
+    /// Advances the active-rubble countdown by one rendered unpaused frame.
+    pub fn step_rubble_active(&mut self) {
+        self.rubble_active_frames = self.rubble_active_frames.saturating_sub(1);
+    }
+
+    /// Next deterministic scatter seed for client-side carve chip bursts.
+    pub fn next_rubble_seed(&mut self) -> u32 {
+        let s = self.rubble_seed;
+        self.rubble_seed = self.rubble_seed.wrapping_add(1);
+        s
     }
     /// Whether no live or settling rigid body visuals exist.
     pub fn is_empty(&self) -> bool {
@@ -482,7 +534,7 @@ impl BodyVisuals {
         }
     }
 
-    /// Appends rigid-body summary to the entities HUD row when any body is live.
+    /// Appends rigid-body and micro-rubble summary to the entities HUD row when active.
     pub fn write_hud_suffix(&self, out: &mut String) {
         if self.total > 0 {
             let next = next_prop_spec(self.next_prop).hud_label;
@@ -491,6 +543,9 @@ impl BodyVisuals {
                 " bodies {} ({} awake, {} debris, next {next})",
                 self.total, self.awake, self.sleeping_debris
             );
+        }
+        if self.rubble_submitted > 0 {
+            let _ = write!(out, " rubble {}", self.rubble_submitted);
         }
     }
 }
