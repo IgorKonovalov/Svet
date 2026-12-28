@@ -189,7 +189,7 @@ ingress:
 
 - **Public API changed:** none
 - **Budget readings:** `check-site.mjs` `165 ms` cold / `116 ms` warm (`< 200 ms`); `sync-site.mjs` `244 ms` (`< 1000 ms`); `site/dist/_astro/` `0` `.js` files; inline copy `<script>` `619 B` (`<= 2 KiB`); CSS `12,203 B` (`11.9 KiB <= 24 KiB`); initial above-the-fold payload `197,696 B` (`193.1 KiB <= 360 KiB`); `og-card.jpg` `114,420 B` (`111.7 KiB <= 250 KiB`, `1200x630`); `llms.txt` `3,739 B` (`<= 16 KiB`); `llms-full.txt` `260,087 B`
-- **Tip check:** `ci-cheap.mjs` 24/24 passed (final `scripts/lane.sh tip` to run on Phase 3 commit)
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `165ec86bd` (`7/7` sole tests on lavapipe + `24/24` `ci-cheap.mjs` steps in `2.3s`)
 - **Outstanding `human` phases:** Phase 4 (visual browser review at 1440px & 390px + DigitalOcean App Platform & DNS launch)
 
 ## Followups
