@@ -477,6 +477,16 @@ fn cloud_multi_scatter(tau_sun: f32, cos_theta: f32, h_frac: f32) -> f32 {
     return ((ms0 + ms1) * mix(1.0, base_shade, 0.5 * deep_w) + ms2) * powder + front_bounce;
 }
 
+// Storm-front under-deck darkening tint for heavy anvil/squall bellies (`ADR-0134`, `Plan 0182`).
+fn cloud_storm_belly_tint(h_frac: f32, tau_sun: f32, storm_weight: f32) -> vec3<f32> {
+    if (storm_weight <= 0.001) {
+        return vec3<f32>(1.0);
+    }
+    let belly = (1.0 - smoothstep(0.09, 0.62, h_frac)) * clamp(storm_weight, 0.0, 1.0);
+    let heavy = belly * smoothstep(0.15, 2.2, tau_sun);
+    return mix(vec3<f32>(1.0), vec3<f32>(0.42, 0.52, 0.68), heavy);
+}
+
 // Analytic upper-troposphere cirrus sheet (`9-11 km`, centred at `CIRRUS_ALT_M`): wispy
 // domain-warped mares'-tails streaks advected by upper-level wind. Returns
 // `vec4(inscatter_rgb, transmittance)` in un-exposed linear sky radiance units.

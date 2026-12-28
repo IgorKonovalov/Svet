@@ -8,8 +8,8 @@ use crate::fall_map::{
 };
 use crate::precip::{PrecipPlan, PrecipPrepare, PrecipState};
 use crate::weather::{
-    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP, Weather,
-    WeatherQuality, WeatherUniform,
+    WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH, WEATHER_FLAG_PRECIP,
+    WEATHER_FLAG_STORM_FRONT, Weather, WeatherQuality, WeatherUniform,
 };
 
 pub(crate) const WEATHER_WGSL: &str = include_str!("../shaders/weather.wgsl");
@@ -51,6 +51,15 @@ impl WeatherStateGpu {
 
     pub(super) fn is_active(&self) -> bool {
         self.quality != WeatherQuality::Off && !self.weather.is_clear()
+    }
+
+    pub(super) fn needs_fall_map(&self) -> bool {
+        if self.quality == WeatherQuality::Off {
+            return false;
+        }
+        let st = self.weather.state();
+        let m = self.weather.moisture();
+        st.rain > 0.0 || st.snow > 0.0 || !m.is_dry() || self.weather.flash_intensity() > 0.0
     }
 
     pub(super) fn has_haze(&self) -> bool {
@@ -100,7 +109,7 @@ impl Frame {
         cam_origin_vox: [f32; 3],
         boxes: &[[[i32; 3]; 2]],
     ) -> Option<FallMapPlan> {
-        let active = self.weather.is_active() && !self.state.look.cutaway;
+        let active = self.weather.needs_fall_map() && !self.state.look.cutaway;
         self.weather.fall_map.prepare(FallMapPrepare {
             device: &self.device,
             queue: &self.queue,
@@ -266,6 +275,26 @@ impl Frame {
         if st.rain > 0.0 || st.snow > 0.0 {
             flags |= WEATHER_FLAG_PRECIP;
         }
+        let front_sample = w.storm_sample();
+        let (storm_axis, storm_timing, curtain_weight, gust, cloud_travel_m) = match front_sample {
+            Some(s) if s.weight > 0.0 || s.front > 0.0 => {
+                flags |= WEATHER_FLAG_STORM_FRONT;
+                (
+                    [
+                        s.axis_xy[0],
+                        s.axis_xy[1],
+                        s.origin_xy_m[0],
+                        s.origin_xy_m[1],
+                    ],
+                    [s.phase, s.weight, s.twist, s.scale],
+                    s.front,
+                    s.gust,
+                    s.cloud_travel_m,
+                )
+            }
+            _ => ([0.0; 4], [0.0; 4], 0.0, 0.0, 0.0),
+        };
+        let bow_weight = w.rainbow();
         let (origin_m, slant, ceiling_z_m) = match fall {
             Some(f) => (f.active_origin_m, f.active_slant, f.ceiling_z_m),
             None => ([0.0, 0.0], [0.0, 0.0], 64.0),
@@ -295,6 +324,9 @@ impl Frame {
                 adv[0],
                 adv[1],
             ],
+            storm_axis,
+            storm_timing,
+            curtain_bow: [curtain_weight, bow_weight, gust, cloud_travel_m],
         };
         self.queue
             .write_buffer(&self.weather.uniform, 0, bytemuck::bytes_of(&u));

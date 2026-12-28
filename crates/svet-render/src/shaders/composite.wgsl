@@ -826,6 +826,35 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                     sky_l = sky_l * cum.a + cum.rgb;
                     sky_cumulus_done = true;
                 }
+                if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u
+                    && (weather_storm_front_active() || weather.curtain_bow.y > 0.001)) {
+                    let cam_m = ray.o * vox_m;
+                    let cam_alt_m = sky.camera_alt * 1000.0;
+                    let key_on = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.01;
+                    let key_l = select(
+                        vec3<f32>(0.0),
+                        sky.key_e * transmittance(max(cam_alt_m, 100.0), max(sky.key_dir.z, 0.04)),
+                        key_on,
+                    );
+                    if (weather_storm_front_active()) {
+                        let base_m = select(1500.0, clouds.shell.z, clouds_active());
+                        let hz_l = sky_radiance(normalize(vec3<f32>(d.x, d.y, max(d.z, 0.02))));
+                        let curt = weather_rain_curtain(
+                            cam_m,
+                            cam_alt_m,
+                            d,
+                            3350.0,
+                            base_m,
+                            sky.key_dir,
+                            key_l,
+                            hz_l,
+                        );
+                        sky_l = sky_l * curt.a + curt.rgb;
+                    }
+                    if (key_on && weather.curtain_bow.y > 0.001) {
+                        sky_l += weather_rainbow(cam_m, d, 3350.0, false, sky.key_dir, key_l);
+                    }
+                }
                 c = media_at(px, rec, ray, sky_l * ex, ex);
                 if ((params.lighting2 & LIGHTING2_FROXEL_SKY_MISS) == 0u) {
                     let h = sky_altitude(ray.o);
@@ -956,6 +985,40 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         );
         if (t_scene_m > 0.0) {
             c = composite_cumulus_over_scene(px, ray, t_scene_m, c, ex);
+            if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u && t_scene_m > 64.0
+                && (weather_storm_front_active() || weather.curtain_bow.y > 0.001)) {
+                let open_curt = weather_open_for_haze(px, rec);
+                if (open_curt > 0.0) {
+                    let cam_m = ray.o * vox_m;
+                    let cam_alt_m = sky.camera_alt * 1000.0;
+                    let key_on = (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.01;
+                    let key_l = select(
+                        vec3<f32>(0.0),
+                        sky.key_e * transmittance(max(cam_alt_m, 100.0), max(sky.key_dir.z, 0.04)),
+                        key_on,
+                    );
+                    if (weather_storm_front_active()) {
+                        let base_m = select(1500.0, clouds.shell.z, clouds_active());
+                        let hz_l = sky_radiance(normalize(vec3<f32>(ray.d.x, ray.d.y, max(ray.d.z, 0.02))));
+                        let curt = weather_rain_curtain(
+                            cam_m,
+                            cam_alt_m,
+                            ray.d,
+                            t_scene_m,
+                            base_m,
+                            sky.key_dir,
+                            key_l,
+                            hz_l,
+                        );
+                        let tr_eff = mix(1.0, curt.a, open_curt);
+                        c = c * tr_eff + curt.rgb * (ex * open_curt);
+                    }
+                    if (key_on && weather.curtain_bow.y > 0.001) {
+                        c += weather_rainbow(cam_m, ray.d, t_scene_m, true, sky.key_dir, key_l)
+                            * (ex * open_curt);
+                    }
+                }
+            }
         }
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);

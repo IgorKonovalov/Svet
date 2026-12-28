@@ -6,7 +6,7 @@
 //  26  uniform          weather   WeatherUniform (`weather.rs`)
 //
 // Compiled after `common.wgsl` by `composite`, `froxel_scatter`, `sky_aerial`,
-// `probe_update`, `fsr2/input`, `fall_map` and (Phase 3) `precip`.
+// `probe_update`, `fsr2/input`, `fall_map`, `cloud_sky`, `cloud_march` and `precip`.
 
 struct WeatherUniform {
     // [flags, quality (0..3), seed_lo, tick_lo]
@@ -25,6 +25,12 @@ struct WeatherUniform {
     fall_slant: vec4<f32>,
     // [particle_scale, flash_now_luma, wind_advect_x_m, wind_advect_y_m]
     precip_params: vec4<f32>,
+    // [axis_x, axis_y, origin_x_m, origin_y_m] (ADR-0134 Z-up storm front)
+    storm_axis: vec4<f32>,
+    // [phase, weight, twist, scale] (ADR-0134 Z-up storm front)
+    storm_timing: vec4<f32>,
+    // [curtain_weight, bow_weight, gust, cloud_travel_m] (ADR-0134)
+    curtain_bow: vec4<f32>,
 };
 
 @group(0) @binding(23) var fall_map: texture_2d<f32>;
@@ -47,6 +53,10 @@ fn weather_active() -> bool {
 
 fn weather_fall_map_active() -> bool {
     return (weather.info.x & WEATHER_FLAG_FALL_MAP) != 0u;
+}
+
+fn weather_storm_front_active() -> bool {
+    return (weather.info.x & WEATHER_FLAG_STORM_FRONT) != 0u;
 }
 
 fn weather_voxel_size_m() -> f32 {
@@ -283,4 +293,146 @@ fn weather_shade_albedo(
         out = mix(out, WEATHER_SNOW_ALBEDO, snow_w);
     }
     return out;
+}
+
+// Z-up storm-front cell evaluation mirroring `StormFront::sample` (`ADR-0134`, `Plan 0182`).
+// Returns `vec2(local_phase, cross_coord)` at horizontal world-metre position `xy_m`.
+fn weather_storm_cell(xy_m: vec2<f32>) -> vec2<f32> {
+    let rel = (xy_m - weather.storm_axis.zw) * weather.storm_timing.w;
+    let axis = weather.storm_axis.xy;
+    let cross_axis = vec2<f32>(-axis.y, axis.x);
+    let side = dot(rel, cross_axis);
+    let along = dot(rel, axis);
+    let twist = weather.storm_timing.z;
+    let local_phase = weather.storm_timing.x - along
+        + 0.61 * sin(side * 0.68 + twist)
+        + 0.24 * sin(side * 2.08 - twist);
+    return vec2<f32>(local_phase, side);
+}
+
+// Local undulating storm-front precipitation core in `[0, 1]` at horizontal `xy_m`.
+fn weather_storm_rain(xy_m: vec2<f32>) -> f32 {
+    let age = weather_storm_cell(xy_m).x;
+    return clamp(smoothstep(9.0, 11.8, age) - smoothstep(18.1, 22.4, age), 0.0, 1.0);
+}
+
+// Pre-rain outflow gust and squall horizontal bend fraction at `xy_m` (`ADR-0129` hook).
+fn weather_storm_bend(xy_m: vec2<f32>) -> vec2<f32> {
+    if (!weather_storm_front_active() || weather.storm_timing.y <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let cell = weather_storm_cell(xy_m);
+    let t = cell.x;
+    let side = cell.y;
+    let twist = weather.storm_timing.z;
+    let pre_gust = smoothstep(3.1, 5.0, t) - smoothstep(5.6, 7.45, t);
+    let blast = smoothstep(8.35, 10.7, t) - smoothstep(19.5, 23.0, t);
+    let curl = sin(t * 2.38 + side * 1.41 + twist) + 0.46 * sin(t * 4.8 - side * 3.1);
+    let shove = (0.125 * pre_gust + blast * (0.122 + 0.045 * curl)) * weather.storm_timing.y;
+    let axis = weather.storm_axis.xy;
+    let cross_axis = vec2<f32>(-axis.y, axis.x);
+    return shove * (axis + cross_axis * (0.37 * sin(t * 1.51 - side * 2.2 + twist)));
+}
+
+// 6-tap Beer-Lambert distant rain curtain beneath storm cells (`64..3350 m`, wind-slanted in
+// Z-up; `ADR-0134`, `Plan 0182` Phase 1). Returns `vec4(inscatter_l, transmittance)` in
+// un-exposed linear sky radiance units (`(0, 0, 0, 1)` when inactive or occluded `< 64 m`).
+fn weather_rain_curtain(
+    cam_m: vec3<f32>,
+    cam_alt_m: f32,
+    d: vec3<f32>,
+    t_scene_m: f32,
+    base_m: f32,
+    key_dir: vec3<f32>,
+    key_l: vec3<f32>,
+    hz_l: vec3<f32>,
+) -> vec4<f32> {
+    let curtain_w = weather.curtain_bow.x;
+    if (!weather_storm_front_active() || curtain_w <= 0.001 || cam_alt_m >= base_m) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let t_cloud = select(3350.0, (base_m - cam_alt_m) / max(d.z, 1e-4), d.z > 0.001);
+    let t_ground = select(3350.0, max(cam_alt_m, 10.0) / max(-d.z, 1e-4), d.z < -0.001);
+    let reach = min(3350.0, min(t_scene_m, min(t_cloud, t_ground)));
+    if (reach <= 64.0) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+
+    let stride = (reach - 64.0) / 6.0;
+    let sweep_xy = weather.wind_wash.xy * 25.0;
+    let inv_base = 1.0 / max(base_m, 100.0);
+    var thickness = 0.0;
+    var edge_acc = 0.0;
+    var far_acc = 0.0;
+    for (var j = 0u; j < 6u; j++) {
+        let dist = 64.0 + (f32(j) + 0.5) * stride;
+        let alt = cam_alt_m + d.z * dist;
+        let fallen = clamp((base_m - alt) * inv_base, 0.0, 1.0);
+        let foot_xy = cam_m.xy + d.xy * dist - sweep_xy * (1.0 - fallen);
+        let water = weather_storm_rain(foot_xy);
+        if (water > 0.001) {
+            let fade = smoothstep(64.0, 220.0, dist) * (1.0 - smoothstep(2400.0, 3350.0, dist));
+            let wisp_p = foot_xy * 0.0045 + vec2<f32>(0.0, fallen * 0.35);
+            let wisp = 0.45 + 0.55 * weather_value_noise_2d(wisp_p);
+            let evap = smoothstep(0.05, 0.40, water + 0.30 - 0.35 * fallen);
+            let slice = water * evap * wisp * fade;
+            thickness += slice;
+            edge_acc += slice * (1.0 - water);
+            far_acc += slice * smoothstep(250.0, 1700.0, dist);
+        }
+    }
+    if (thickness <= 1e-5) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+
+    let tau = curtain_w * thickness * stride * 0.00125;
+    let tr = exp(-tau);
+    let edge_frac = edge_acc / thickness;
+    let far_frac = far_acc / thickness;
+    var mist_l = hz_l * (vec3<f32>(0.24, 0.28, 0.35) + 0.18 * far_frac + 0.16 * edge_frac);
+    let mu = max(dot(d, key_dir), 0.0);
+    let daylight = smoothstep(0.0, 0.35, key_dir.z);
+    let silver = pow(mu, 14.0) * daylight * (1.0 - 0.65 * smoothstep(0.05, 0.35, d.z));
+    mist_l += key_l * (0.045 * silver * (0.65 + 0.35 * edge_frac)) * vec3<f32>(0.27, 0.24, 0.18);
+    return vec4<f32>(mist_l * (1.0 - tr), tr);
+}
+
+// Antisolar primary rainbow (`~40.2..42.2 deg` RGB dispersion + Alexander's inner band;
+// `ADR-0134`, `Plan 0182` Phase 1). Returns additive un-exposed linear radiance (`0` unless
+// `sun_cos < -0.69`, sun is above horizon, and geometry sits behind foreground rock).
+fn weather_rainbow(
+    cam_m: vec3<f32>,
+    d: vec3<f32>,
+    t_scene_m: f32,
+    solid_hit: bool,
+    key_dir: vec3<f32>,
+    key_l: vec3<f32>,
+) -> vec3<f32> {
+    let bow = weather.curtain_bow.y;
+    if (!weather_active() || bow <= 0.001 || key_dir.z <= 0.01) {
+        return vec3<f32>(0.0);
+    }
+    let sun_cos = dot(d, key_dir);
+    if (sun_cos >= -0.69) {
+        return vec3<f32>(0.0);
+    }
+    // Strictly behind foreground rock: opaque hits closer than 250 m take 0 rainbow.
+    let depth_gate = select(1.0, smoothstep(250.0, 900.0, t_scene_m), solid_hit);
+    if (depth_gate <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let elev_gate = smoothstep(-0.02, 0.06, d.z);
+    if (elev_gate <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let theta = acos(clamp(-sun_cos, 0.0, 1.0));
+    let channel = (vec3<f32>(0.736, 0.719, 0.701) - vec3<f32>(theta)) * 69.0;
+    let spectrum = exp(-(channel * channel));
+    let inner = 1.0 - smoothstep(0.684, 0.734, theta);
+    let drop_xy = cam_m.xy + d.xy * 900.0;
+    let col_noise = 0.65 + 0.35 * weather_value_noise_2d(drop_xy * 0.0015);
+    let sun_gate = smoothstep(0.01, 0.12, key_dir.z);
+    let visible = bow * depth_gate * elev_gate * sun_gate * col_noise;
+    return key_l * (0.065 * visible)
+        * (spectrum * vec3<f32>(0.42, 0.32, 0.36) + vec3<f32>(0.045, 0.045, 0.050) * inner);
 }

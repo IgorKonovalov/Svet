@@ -112,7 +112,11 @@ fn cloud_sky(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let ms = select(0.0, cloud_multi_scatter(tau_sun, cos_sun, h_frac), has_key);
                     let amb_vis = mix(0.42, 1.0, h_frac) * exp(-sigma * 18.0);
                     let amb_l = mix(amb_bot, amb_top, h_frac) * amb_vis;
-                    let step_l = (key_l * (ms * 1.15) + amb_l) * 0.96 * (1.0 - step_tr);
+                    var s_in = key_l * (ms * 1.15) + amb_l;
+                    if (weather_storm_front_active()) {
+                        s_in *= cloud_storm_belly_tint(h_frac, tau_sun, weather.storm_timing.y);
+                    }
+                    let step_l = s_in * 0.96 * (1.0 - step_tr);
                     l_cum += tr_cum * step_l;
                     tr_cum *= step_tr;
                     if (tr_cum < 0.02) {
@@ -124,6 +128,28 @@ fn cloud_sky(@builtin(global_invocation_id) gid: vec3<u32>) {
             l_total = l_cum + tr_cum * l_total;
             tr_total *= tr_cum;
         }
+    }
+
+    if (weather_storm_front_active() && (sky.flags & SKY_UNIFORM) == 0u) {
+        let base_m = select(1500.0, clouds.shell.z, clouds_active());
+        let key_curt = select(
+            vec3<f32>(0.0),
+            sky.key_e * transmittance(max(cam_alt_m, 100.0), max(key_dir.z, 0.04)),
+            has_key,
+        );
+        let hz_l = sky_radiance(normalize(vec3<f32>(d.x, d.y, max(d.z, 0.02))));
+        let curt = weather_rain_curtain(
+            vec3<f32>(cam_xy_m, cam_alt_m),
+            cam_alt_m,
+            d,
+            3350.0,
+            base_m,
+            key_dir,
+            key_curt,
+            hz_l,
+        );
+        l_total = l_total * curt.a + curt.rgb;
+        tr_total *= curt.a;
     }
 
     textureStore(

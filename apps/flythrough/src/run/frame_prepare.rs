@@ -318,9 +318,12 @@ impl Run {
         // The testbed's clock moves by the loop's step (none while held); the engine holds none.
         let period = self.tick_step.period_us();
         let clock_dt = self.held.clock_s(step, period);
+        let cam_vox = self.fly.camera.position.to_array();
         self.modes.clock.advance(clock_dt);
         self.modes.cloud_modes.advance(clock_dt);
-        self.modes.weather_modes.step_dt(clock_dt);
+        self.modes
+            .weather_modes
+            .step_at(clock_dt, cam_vox, self.modes.voxel_size);
         let castle_stone = self
             .args
             .castle
@@ -331,11 +334,20 @@ impl Run {
             self.args.mode,
             castle_stone,
             self.args.profile,
-            self.fly.camera.position.to_array(),
+            cam_vox,
             &mut gfx.frame,
             &mut gfx.tables,
         );
-        // The bloom's four `Live` fields are the menu's and a profile cycle's.
+        self.apply_live_frame_settings(hud);
+        // The frame's preparation ends here; the encode starts.
+        #[cfg(feature = "flight-trace")]
+        self.hud.run.slow.mark(Mark::Encode);
+    }
+
+    fn apply_live_frame_settings(&mut self, hud: bool) {
+        let Some(gfx) = self.gfx.as_mut() else {
+            return;
+        };
         let (m, b) = (&self.modes, self.modes.bloom);
         let streamed = self.stream.is_some();
         let lod_r_full = self.args.lod_r_full();
@@ -372,9 +384,6 @@ impl Run {
         for id in self.pulse_ids {
             gfx.frame.set_emission_scales(id, scale, ORE_PULSE_MEAN);
         }
-        // The frame's preparation ends here; the encode starts.
-        #[cfg(feature = "flight-trace")]
-        self.hud.run.slow.mark(Mark::Encode);
     }
 
     /// `--frames`' readings at the exit: the walk's foot, the coarse grid, the steps

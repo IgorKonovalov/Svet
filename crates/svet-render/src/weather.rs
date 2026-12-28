@@ -1,10 +1,15 @@
-//! Cosmetic client weather state, multi-rate surface moisture reservoirs, seeded lightning
-//! strikes, and optional autonomous weather cycling (`ADR-0031`, `Plan 0036`).
+//! Cosmetic client weather state, multi-rate surface moisture reservoirs, moving Z-up storm
+//! fronts, seeded lightning strikes, and optional autonomous weather cycling (`ADR-0031`,
+//! `ADR-0134`, `Plan 0036`, `Plan 0182`).
 //!
 //! All simulation is clock-free and driven strictly by integer ticks (`Weather::step`). Wind
 //! velocities are Z-up horizontal `(x, y)` in physical metres per second, and Koschmieder haze
 //! visual range (`150 m` floor at `haze = 1.0`, `aerosol_washout = 0.0`) is independent of
 //! [`svet_world::World::voxel_size`].
+
+mod storm_front;
+
+pub use storm_front::{StormFront, StormSample};
 
 /// Default simulation tick rate (`60 Hz`).
 const DEFAULT_TICK_HZ: u32 = 60;
@@ -17,6 +22,8 @@ pub(crate) const WEATHER_FLAG_FALL_MAP: u32 = 1 << 1;
 pub(crate) const WEATHER_FLAG_FLASH: u32 = 1 << 2;
 /// `WeatherUniform::info[0]` bit: post-FSR 2 precipitation particles active (Phase 3).
 pub(crate) const WEATHER_FLAG_PRECIP: u32 = 1 << 3;
+/// `WeatherUniform::info[0]` bit: spatial Z-up `StormFront` active (`Plan 0182` Phase 1).
+pub(crate) const WEATHER_FLAG_STORM_FRONT: u32 = 1 << 4;
 
 /// Background `sky_aerial` aerosol scrub fraction at `aerosol_washout = 1.0`.
 const AEROSOL_SCRUB_FRACTION: f32 = 0.65;
@@ -358,6 +365,9 @@ pub struct Weather {
     flash_intensity: f32,
     last_strike_tick: Option<u64>,
     wind_advect_m: [f32; 2],
+    storm_front: Option<StormFront>,
+    front_observer_xy_m: [f32; 2],
+    rainbow_override: f32,
 }
 
 impl Default for Weather {
@@ -388,6 +398,94 @@ impl Weather {
             flash_intensity: 0.0,
             last_strike_tick: None,
             wind_advect_m: [0.0, 0.0],
+            storm_front: None,
+            front_observer_xy_m: [0.0, 0.0],
+            rainbow_override: 0.0,
+        }
+    }
+
+    /// Attaches or clears a moving Z-up [`StormFront`] (`ADR-0134`). Immediately syncs the
+    /// front's instantaneous state at the current tick and observer position so single-frame
+    /// snapshots match [`StormFront::sample`].
+    pub fn set_storm_front(&mut self, front: Option<StormFront>) {
+        self.storm_front = front.map(StormFront::sanitize);
+        if let Some(s) = self.storm_sample() {
+            let st = WeatherState {
+                rain: s.rain,
+                snow: 0.0,
+                wind_m_s: s.wind_m_s,
+                cloud_coverage: s.cloud_coverage,
+                haze: s.haze,
+                lightning_per_minute: 0.0,
+            }
+            .sanitize();
+            self.target = st;
+            self.state = st;
+        }
+    }
+
+    /// Active moving [`StormFront`], if any.
+    pub fn storm_front(&self) -> Option<StormFront> {
+        self.storm_front
+    }
+
+    /// Sets the horizontal Z-up observer position `(x_m, y_m)` sampled against
+    /// [`Weather::storm_front`].
+    pub fn set_front_observer_xy_m(&mut self, xy_m: [f32; 2]) {
+        self.front_observer_xy_m = [
+            if xy_m[0].is_finite() { xy_m[0] } else { 0.0 },
+            if xy_m[1].is_finite() { xy_m[1] } else { 0.0 },
+        ];
+    }
+
+    /// Current horizontal Z-up observer position `(x_m, y_m)` sampled by [`Weather::storm_front`].
+    pub fn front_observer_xy_m(&self) -> [f32; 2] {
+        self.front_observer_xy_m
+    }
+
+    /// Evaluates the active [`StormFront`] at `(self.tick(), self.front_observer_xy_m())`.
+    pub fn storm_sample(&self) -> Option<StormSample> {
+        self.storm_front.map(|f| {
+            f.sample_at_hz(
+                self.tick,
+                self.tick_hz,
+                self.front_observer_xy_m[0],
+                self.front_observer_xy_m[1],
+            )
+        })
+    }
+
+    /// Sets an explicit antisolar primary rainbow intensity floor in `[0, 1]` (combined via
+    /// `max` with any active [`StormFront`]'s receding-shower rainbow weight).
+    pub fn set_rainbow(&mut self, weight: f32) {
+        self.rainbow_override = if weight.is_finite() {
+            weight.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+    }
+
+    /// Effective antisolar primary rainbow weight in `[0, 1]`.
+    pub fn rainbow(&self) -> f32 {
+        let front_bow = self.storm_sample().map_or(0.0, |s| s.rainbow);
+        self.rainbow_override.max(front_bow)
+    }
+
+    /// Sets the integer simulation tick directly (for deterministic front seeking/replay).
+    pub fn set_tick(&mut self, tick: u64) {
+        self.tick = tick;
+        if let Some(s) = self.storm_sample() {
+            let st = WeatherState {
+                rain: s.rain,
+                snow: 0.0,
+                wind_m_s: s.wind_m_s,
+                cloud_coverage: s.cloud_coverage,
+                haze: s.haze,
+                lightning_per_minute: 0.0,
+            }
+            .sanitize();
+            self.target = st;
+            self.state = st;
         }
     }
 
@@ -497,12 +595,18 @@ impl Weather {
         effective_sky_haze_for(base_sky_haze, self.moisture.aerosol_washout)
     }
 
-    /// True when no precipitation, haze, surface cover, aerosol washout or flash is active.
+    /// True when no precipitation, haze, surface cover, aerosol washout, flash, storm front
+    /// or rainbow is active.
     pub fn is_clear(&self) -> bool {
+        let front_active = self
+            .storm_sample()
+            .is_some_and(|s| s.weight > 0.0 || s.front > 0.0 || s.rainbow > 0.0);
         self.state.is_clear()
             && self.moisture.is_dry()
             && self.moisture.aerosol_washout <= 0.0
             && self.flash_intensity <= 0.0
+            && self.rainbow_override <= 0.0
+            && !front_active
     }
 
     /// Advances the weather simulation by `ticks` integer ticks, returning any emitted
@@ -517,27 +621,47 @@ impl Weather {
 
         for _ in 0..ticks {
             self.tick = self.tick.wrapping_add(1);
-            if self.cycle.enabled {
-                self.target = self.cycle.state_at(self.seed, self.tick);
+            if let Some(front) = self.storm_front {
+                let s = front.sample_at_hz(
+                    self.tick,
+                    self.tick_hz,
+                    self.front_observer_xy_m[0],
+                    self.front_observer_xy_m[1],
+                );
+                let front_state = WeatherState {
+                    rain: s.rain,
+                    snow: 0.0,
+                    wind_m_s: s.wind_m_s,
+                    cloud_coverage: s.cloud_coverage,
+                    haze: s.haze,
+                    lightning_per_minute: 0.0,
+                }
+                .sanitize();
+                self.target = front_state;
+                self.state = front_state;
+            } else {
+                if self.cycle.enabled {
+                    self.target = self.cycle.state_at(self.seed, self.tick);
+                }
+                // Smooth instantaneous weather state toward target.
+                self.state.rain = lerp_f32(self.state.rain, self.target.rain, state_alpha);
+                self.state.snow = lerp_f32(self.state.snow, self.target.snow, state_alpha);
+                self.state.wind_m_s[0] =
+                    lerp_f32(self.state.wind_m_s[0], self.target.wind_m_s[0], state_alpha);
+                self.state.wind_m_s[1] =
+                    lerp_f32(self.state.wind_m_s[1], self.target.wind_m_s[1], state_alpha);
+                self.state.cloud_coverage = lerp_f32(
+                    self.state.cloud_coverage,
+                    self.target.cloud_coverage,
+                    state_alpha,
+                );
+                self.state.haze = lerp_f32(self.state.haze, self.target.haze, state_alpha);
+                self.state.lightning_per_minute = lerp_f32(
+                    self.state.lightning_per_minute,
+                    self.target.lightning_per_minute,
+                    state_alpha,
+                );
             }
-            // Smooth instantaneous weather state toward target.
-            self.state.rain = lerp_f32(self.state.rain, self.target.rain, state_alpha);
-            self.state.snow = lerp_f32(self.state.snow, self.target.snow, state_alpha);
-            self.state.wind_m_s[0] =
-                lerp_f32(self.state.wind_m_s[0], self.target.wind_m_s[0], state_alpha);
-            self.state.wind_m_s[1] =
-                lerp_f32(self.state.wind_m_s[1], self.target.wind_m_s[1], state_alpha);
-            self.state.cloud_coverage = lerp_f32(
-                self.state.cloud_coverage,
-                self.target.cloud_coverage,
-                state_alpha,
-            );
-            self.state.haze = lerp_f32(self.state.haze, self.target.haze, state_alpha);
-            self.state.lightning_per_minute = lerp_f32(
-                self.state.lightning_per_minute,
-                self.target.lightning_per_minute,
-                state_alpha,
-            );
             // Snap tiny decaying tails cleanly to 0 when target is 0.
             if self.target.rain == 0.0 && self.state.rain < 1e-5 {
                 self.state.rain = 0.0;
@@ -651,8 +775,8 @@ pub(crate) fn effective_sky_haze_for(base_sky_haze: f32, aerosol_washout: f32) -
     (base_sky_haze * scrub).max(0.35)
 }
 
-/// GPU uniform block bound at `@group(0) @binding(26)` by all frame passes (`128 B <= 256 B`,
-/// `Pod`, `Zeroable`; `ADR-0031`).
+/// GPU uniform block bound at `@group(0) @binding(26)` by all frame passes (`176 B <= 256 B`,
+/// `Pod`, `Zeroable`; `ADR-0031`, `ADR-0134`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct WeatherUniform {
@@ -672,9 +796,15 @@ pub(crate) struct WeatherUniform {
     pub(crate) fall_slant: [f32; 4],
     /// `[particle_scale, flash_now_luma, wind_advect_x_m, wind_advect_y_m]`.
     pub(crate) precip_params: [f32; 4],
+    /// `[axis_x, axis_y, origin_x_m, origin_y_m]` (`ADR-0134` Z-up storm front).
+    pub(crate) storm_axis: [f32; 4],
+    /// `[phase, weight, twist, scale]` (`ADR-0134` Z-up storm front).
+    pub(crate) storm_timing: [f32; 4],
+    /// `[curtain_weight, bow_weight, gust, cloud_travel_m]` (`ADR-0134`).
+    pub(crate) curtain_bow: [f32; 4],
 }
 
-const _: () = assert!(size_of::<WeatherUniform>() == 128);
+const _: () = assert!(size_of::<WeatherUniform>() == 176);
 const _: () = assert!(size_of::<WeatherUniform>() <= 256);
 const _: () = assert!(size_of::<WeatherUniform>().is_multiple_of(16));
 const _: () = assert!(align_of::<WeatherUniform>() == 4);
@@ -686,11 +816,16 @@ mod tests {
 
     #[test]
     fn weather_uniform_is_pod_aligned_and_within_256_bytes() {
-        assert_eq!(size_of::<WeatherUniform>(), 128);
+        assert_eq!(size_of::<WeatherUniform>(), 176);
         assert!(size_of::<WeatherUniform>() <= 256);
         assert_eq!(align_of::<WeatherUniform>(), 4);
         let u = WeatherUniform {
-            info: [WEATHER_FLAG_ACTIVE, WeatherQuality::High as u32, 7, 123],
+            info: [
+                WEATHER_FLAG_ACTIVE | WEATHER_FLAG_STORM_FRONT,
+                WeatherQuality::High as u32,
+                7,
+                123,
+            ],
             precip: [0.8, 0.0, 0.9, 0.5],
             moisture: [0.7, 0.4, 0.6, 0.0],
             wind_wash: [5.0, -2.0, 0.3, 2.05],
@@ -698,9 +833,12 @@ mod tests {
             fall_origin: [10.0, -20.0, 0.2, 1024.0],
             fall_slant: [0.25, 0.0, 250.0, 1.0 / 204.8],
             precip_params: [1.6, 0.9, 12.0, 4.0],
+            storm_axis: [1.0, 0.0, 0.0, 0.0],
+            storm_timing: [6.5, 1.0, 0.5, 30.0 / 3300.0],
+            curtain_bow: [1.0, 0.4, 0.7, 45.0],
         };
         let bytes = bytemuck::bytes_of(&u);
-        assert_eq!(bytes.len(), 128);
+        assert_eq!(bytes.len(), 176);
         let round: WeatherUniform = *bytemuck::from_bytes(bytes);
         assert_eq!(round, u);
     }

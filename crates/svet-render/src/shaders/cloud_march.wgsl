@@ -202,7 +202,10 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
             // Energy-conserving sky ambient modulated by height & cloud interior depth.
             let amb_vis = mix(0.42, 1.0, h_frac) * exp(-sigma * 18.0);
             let amb_l = mix(amb_bot, amb_top, h_frac) * amb_vis;
-            let s_in = key_l * (ms * 1.15) + amb_l;
+            var s_in = key_l * (ms * 1.15) + amb_l;
+            if (weather_storm_front_active()) {
+                s_in *= cloud_storm_belly_tint(h_frac, tau_sun, weather.storm_timing.y);
+            }
             // Analytical segment integral `S * (1 - exp(-sigma dt)) / sigma` -> `S * (1 - step_tr)`
             // with cloud albedo ~0.96.
             let step_l = s_in * 0.96 * (1.0 - step_tr);

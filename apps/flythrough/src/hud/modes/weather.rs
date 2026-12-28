@@ -4,7 +4,9 @@
 use crate::hud::menu::Group;
 use crate::hud::{HudRow, Modes};
 use crate::toggles::{Needs, Number, Press, Toggle};
-use svet_render::{SurfaceMoisture, Weather, WeatherCycle, WeatherQuality, WeatherState};
+use svet_render::{
+    StormFront, SurfaceMoisture, Weather, WeatherCycle, WeatherQuality, WeatherState,
+};
 
 /// Named starting weather preset accepted by `--weather` and the `weather preset` menu entry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -16,16 +18,18 @@ pub enum WeatherPreset {
     Snow,
     Fog,
     Cycle,
+    Front,
 }
 
 impl WeatherPreset {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Clear,
         Self::Rain,
         Self::Storm,
         Self::Snow,
         Self::Fog,
         Self::Cycle,
+        Self::Front,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -36,6 +40,7 @@ impl WeatherPreset {
             Self::Snow => "snow",
             Self::Fog => "fog",
             Self::Cycle => "cycle",
+            Self::Front => "front",
         }
     }
 
@@ -50,7 +55,7 @@ impl WeatherPreset {
 
     pub const fn state(self) -> WeatherState {
         match self {
-            Self::Clear | Self::Cycle => WeatherState::clear(),
+            Self::Clear | Self::Cycle | Self::Front => WeatherState::clear(),
             Self::Rain => WeatherState::rain(),
             Self::Storm => WeatherState::storm(),
             Self::Snow => WeatherState::snow(),
@@ -102,10 +107,28 @@ impl WeatherModes {
     }
 
     /// Applies `preset` to the simulator; when `immediate` is true, snaps state and equilibrium
-    /// moisture so starting with `--weather storm|rain|snow|fog` shows the look on Frame 0.
+    /// moisture so starting with `--weather storm|rain|snow|fog|front` shows the look on Frame 0.
     pub fn apply_preset(&mut self, preset: WeatherPreset, immediate: bool) {
         self.preset = preset;
-        if preset == WeatherPreset::Cycle {
+        if preset == WeatherPreset::Front {
+            self.sim.set_cycle(WeatherCycle {
+                enabled: false,
+                ..self.sim.cycle()
+            });
+            let front = StormFront {
+                origin_xy_m: self.sim.front_observer_xy_m(),
+                bearing_rad: 2.65,
+                span_m: 3300.0,
+                duration_ticks: 3_600,
+                seed: self.sim.seed(),
+            };
+            self.sim.set_tick(if immediate { 420 } else { 0 });
+            self.sim.set_storm_front(Some(front));
+            if immediate {
+                self.sim.set_moisture(SurfaceMoisture::default());
+            }
+        } else if preset == WeatherPreset::Cycle {
+            self.sim.set_storm_front(None);
             let cycle = WeatherCycle {
                 enabled: true,
                 ..WeatherCycle::default()
@@ -118,6 +141,7 @@ impl WeatherModes {
                 self.sim.set_target(st);
             }
         } else {
+            self.sim.set_storm_front(None);
             self.sim.set_cycle(WeatherCycle {
                 enabled: false,
                 ..self.sim.cycle()
@@ -126,9 +150,10 @@ impl WeatherModes {
             if immediate {
                 self.sim.set_state_immediate(st);
                 let eq = match preset {
-                    WeatherPreset::Clear | WeatherPreset::Fog | WeatherPreset::Cycle => {
-                        SurfaceMoisture::default()
-                    }
+                    WeatherPreset::Clear
+                    | WeatherPreset::Fog
+                    | WeatherPreset::Cycle
+                    | WeatherPreset::Front => SurfaceMoisture::default(),
                     WeatherPreset::Rain => SurfaceMoisture {
                         wetness: 0.85,
                         leaf_water: 0.90,
@@ -159,6 +184,20 @@ impl WeatherModes {
         self.sync_wind_polar_from_sim();
     }
 
+    /// Updates the horizontal Z-up observer position `(x_m, y_m)` used by [`StormFront`].
+    pub fn set_observer_xy_m(&mut self, xy_m: [f32; 2]) {
+        self.sim.set_front_observer_xy_m(xy_m);
+        if self.preset == WeatherPreset::Front
+            && let Some(mut front) = self.sim.storm_front()
+            && self.sim.tick() <= 420
+            && front.origin_xy_m == [0.0, 0.0]
+            && (xy_m[0] != 0.0 || xy_m[1] != 0.0)
+        {
+            front.origin_xy_m = xy_m;
+            self.sim.set_storm_front(Some(front));
+        }
+    }
+
     fn sync_wind_polar_from_sim(&mut self) {
         let [wx, wy] = self.sim.target().wind_m_s;
         self.wind_speed = wx.hypot(wy);
@@ -174,6 +213,12 @@ impl WeatherModes {
         self.sim.set_state_immediate(st);
     }
 
+    /// Steps the weather simulator at the camera's voxel position and voxel size.
+    pub fn step_at(&mut self, dt_s: f32, cam_vox: [f32; 3], voxel_size: f32) {
+        self.set_observer_xy_m([cam_vox[0] * voxel_size, cam_vox[1] * voxel_size]);
+        self.step_dt(dt_s);
+    }
+
     /// Steps the weather simulator by `dt_s` seconds (accumulating whole integer ticks).
     pub fn step_dt(&mut self, dt_s: f32) {
         if !dt_s.is_finite() || dt_s <= 0.0 {
@@ -185,7 +230,16 @@ impl WeatherModes {
         if ticks > 0 {
             self.tick_accum_s -= (ticks as f32) / hz;
             let _ = self.sim.step(ticks.min(600));
-            if self.sim.cycle().enabled {
+            if self.preset == WeatherPreset::Front
+                && let Some(mut front) = self.sim.storm_front()
+                && self.sim.tick() >= front.duration_ticks
+            {
+                front.seed = front.seed.wrapping_add(1);
+                front.origin_xy_m = self.sim.front_observer_xy_m();
+                self.sim.set_tick(0);
+                self.sim.set_storm_front(Some(front));
+            }
+            if self.sim.cycle().enabled || self.sim.storm_front().is_some() {
                 self.sync_wind_polar_from_sim();
             }
         }
@@ -199,6 +253,7 @@ impl WeatherModes {
         }
         let st = self.sim.state();
         self.sim.cycle().enabled
+            || self.sim.storm_front().is_some()
             || !self.sim.is_clear()
             || st.cloud_coverage > 0.0
             || st.wind_m_s[0] != 0.0
@@ -227,6 +282,7 @@ fn edit_target_immediate(m: &mut Modes, f: impl FnOnce(&mut WeatherState)) {
     let mut cycle = m.weather_modes.sim.cycle();
     cycle.enabled = false;
     m.weather_modes.sim.set_cycle(cycle);
+    m.weather_modes.sim.set_storm_front(None);
     let mut st = m.weather_modes.sim.state();
     f(&mut st);
     m.weather_modes.sim.set_state_immediate(st);

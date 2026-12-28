@@ -234,7 +234,10 @@ fn weather_mirror() -> Mirror {
         flash,
         fall_origin,
         fall_slant,
-        precip_params
+        precip_params,
+        storm_axis,
+        storm_timing,
+        curtain_bow
     })
 }
 

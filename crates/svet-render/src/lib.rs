@@ -177,6 +177,7 @@ pub use present::Presenter;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;
 pub use weather::{
-    SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality, WeatherState,
+    StormFront, StormSample, SurfaceMoisture, Weather, WeatherCycle, WeatherEvent, WeatherQuality,
+    WeatherState,
 };
 pub use {glam, wgpu};
