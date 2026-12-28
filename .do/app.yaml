@@ -16,9 +16,8 @@ static_sites:
       branch: main
       deploy_on_push: true
     source_dir: /
-    environment_slug: node-js
-    build_command: node scripts/sync-site.mjs && yarn --cwd site install --frozen-lockfile && yarn --cwd site build
-    output_dir: site/dist
+    dockerfile_path: site/Dockerfile
+    output_dir: /app/site/dist
     error_document: 404.html
 ingress:
   rules:

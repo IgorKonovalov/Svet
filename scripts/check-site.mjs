@@ -167,18 +167,33 @@ function checkAppYaml(root, findings) {
   const requiredSnippets = [
     ["name: svet-website", "missing static site name `svet-website`"],
     ["source_dir: /", "missing `source_dir: /`"],
-    ["environment_slug: node-js", "missing `environment_slug: node-js`"],
-    ["output_dir: site/dist", "missing `output_dir: site/dist`"],
-    ["node scripts/sync-site.mjs", "build_command must run `node scripts/sync-site.mjs`"],
-    ["yarn --cwd site install --frozen-lockfile", "build_command must run `yarn --cwd site install --frozen-lockfile`"],
-    ["yarn --cwd site build", "build_command must run `yarn --cwd site build`"],
+    ["dockerfile_path: site/Dockerfile", "missing `dockerfile_path: site/Dockerfile`"],
+    ["output_dir: /app/site/dist", "missing `output_dir: /app/site/dist`"],
     ["domain: svetengine.com", "missing primary domain `svetengine.com`"],
   ];
   for (const [needle, msg] of requiredSnippets) {
     if (!text.includes(needle)) findings.push(`.do/app.yaml: ${msg}`);
   }
-  if (!/(?:error_document|catchall_document):\s*404\.html/.test(text)) {
-    findings.push(".do/app.yaml: missing `error_document: 404.html` (or `catchall_document: 404.html`)");
+  if (!/error_document:\s*404\.html/.test(text)) {
+    findings.push(".do/app.yaml: missing `error_document: 404.html`");
+  }
+
+  const dockerfilePath = join(root, "site", "Dockerfile");
+  if (!existsSync(dockerfilePath)) {
+    findings.push("site/Dockerfile: missing Dockerfile referenced by .do/app.yaml");
+  } else {
+    const dockerText = readFileSync(dockerfilePath, "utf8").replace(/\r\n/g, "\n");
+    const dockerSnippets = [
+      [
+        "yarn --cwd site install --frozen-lockfile",
+        "must run `yarn --cwd site install --frozen-lockfile`",
+      ],
+      ["node scripts/sync-site.mjs", "must run `node scripts/sync-site.mjs`"],
+      ["yarn --cwd site build", "must run `yarn --cwd site build`"],
+    ];
+    for (const [needle, msg] of dockerSnippets) {
+      if (!dockerText.includes(needle)) findings.push(`site/Dockerfile: ${msg}`);
+    }
   }
   if (!/domain:\s*svetengine\.com\s*\n\s*type:\s*PRIMARY/.test(text)) {
     findings.push(".do/app.yaml: `svetengine.com` must be declared with `type: PRIMARY`");

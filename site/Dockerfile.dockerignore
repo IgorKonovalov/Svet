@@ -1,0 +1,7 @@
+.git
+.agents
+target
+site/node_modules
+site/dist
+site/.astro
+apps

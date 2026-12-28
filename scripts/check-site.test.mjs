@@ -23,6 +23,7 @@ function makeSiteFixture() {
   mkdirSync(join(dir, "site", "public"), { recursive: true });
   cpSync(join(REPO_ROOT, "site", "package.json"), join(dir, "site", "package.json"));
   cpSync(join(REPO_ROOT, "site", "yarn.lock"), join(dir, "site", "yarn.lock"));
+  cpSync(join(REPO_ROOT, "site", "Dockerfile"), join(dir, "site", "Dockerfile"));
   cpSync(join(REPO_ROOT, "site", "src"), join(dir, "site", "src"), {
     recursive: true,
     filter: (src) => !src.includes("/generated"),
@@ -110,6 +111,27 @@ test("checkSite fails when an existing generated llms.txt on disk drifts", async
     const res = await checkSite(dir);
     assert.equal(res.ok, false);
     assert.ok(res.findings.some((f) => f.includes("site/public/llms.txt: out of date")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite rejects missing or incomplete site/Dockerfile", async () => {
+  const dir = makeSiteFixture();
+  try {
+    writeFileSync(join(dir, "site", "Dockerfile"), "FROM node:22-bookworm-slim\n");
+    const incomplete = await checkSite(dir);
+    assert.equal(incomplete.ok, false);
+    assert.ok(
+      incomplete.findings.some(
+        (f) => f.includes("site/Dockerfile") && f.includes("sync-site.mjs"),
+      ),
+    );
+
+    rmSync(join(dir, "site", "Dockerfile"));
+    const missing = await checkSite(dir);
+    assert.equal(missing.ok, false);
+    assert.ok(missing.findings.some((f) => f.includes("site/Dockerfile: missing")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

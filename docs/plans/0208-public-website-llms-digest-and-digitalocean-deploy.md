@@ -170,6 +170,7 @@ ingress:
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-28 | architect | 3, 4 | Switch .do/app.yaml static_sites builder from node-js buildpack to dockerfile_path: site/Dockerfile (output_dir: /app/site/dist) because App Platform Cloud Native Buildpacks fail detection at source_dir: / without a root package.json. |
 
 ## Implementation log
 
