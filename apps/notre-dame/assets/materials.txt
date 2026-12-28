@@ -1099,10 +1099,10 @@ material nd-wax
   albedo 0.90 0.85 0.72
   roughness 0.58
 
-# Emissive golden wax-candle flames illuminating the nave chandeliers, choir and high altar at night.
+# Emissive ~1850 K beeswax-candle flames illuminating the nave chandeliers, choir and high altar at night.
 material nd-candle-flame
-  albedo 1.00 0.88 0.52
-  emission 16.0 9.5 2.6
+  albedo 1.00 0.72 0.32
+  emission 19.0 6.8 1.05
 
 # Deep liturgical crimson velvet altar frontal and choir stall cushions.
 material nd-velvet

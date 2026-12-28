@@ -214,8 +214,17 @@ impl Run {
         let mut lights = self.modes.lights.list();
         if self.args.mode == crate::cli::RunMode::NotreDame {
             let free = cap.saturating_sub(lights.len());
+            let sun_z = if self.modes.sky {
+                self.modes
+                    .clock
+                    .sky(crate::outdoor::BASE_Z as f32)
+                    .sun
+                    .direction[2]
+            } else {
+                -1.0
+            };
             lights.extend(
-                crate::notre_dame::chandelier_lights()
+                crate::notre_dame::interior_lights(sun_z)
                     .into_iter()
                     .take(free),
             );
@@ -350,6 +359,16 @@ impl Run {
             &mut gfx.frame,
             &mut gfx.tables,
         );
+        if self.args.mode == crate::cli::RunMode::NotreDame && self.modes.sky {
+            let sun_z = self
+                .modes
+                .clock
+                .sky(crate::outdoor::BASE_Z as f32)
+                .sun
+                .direction[2];
+            gfx.frame
+                .set_night_tint(crate::notre_dame::night_tint(sun_z));
+        }
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         let streamed = self.stream.is_some();
