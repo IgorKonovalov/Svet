@@ -150,7 +150,7 @@ fn composite(
     @builtin(num_workgroups) groups: vec3<u32>,
 ) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     var m = vec4<f32>(0.0, 0.0, 0.0, -16.0);
@@ -925,9 +925,17 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
                 c = apply_froxel_and_weather(px, rec.t * vox_m, true, w_open, c, ex);
             }
         }
-        // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
+        // The far field's `levels` view: L1..L5 tinted red, green, blue, yellow, magenta.
         if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
-            c *= select(vec3<f32>(0.45), vec3<f32>(1.0), vec3<u32>(1u, 2u, 3u) == vec3<u32>(rec.level));
+            var tint = vec3<f32>(0.45);
+            switch rec.level {
+                case 1u: { tint = vec3<f32>(1.0, 0.45, 0.45); }
+                case 2u: { tint = vec3<f32>(0.45, 1.0, 0.45); }
+                case 3u: { tint = vec3<f32>(0.45, 0.45, 1.0); }
+                case 4u: { tint = vec3<f32>(1.0, 1.0, 0.45); }
+                default: { tint = vec3<f32>(1.0, 0.45, 1.0); }
+            }
+            c *= tint;
         }
     }
     if (is_liq) {

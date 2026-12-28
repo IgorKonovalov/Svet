@@ -60,11 +60,12 @@ fn determinism_vector() {
     // Blessed on Linux x86_64. Never loosened to make another arm pass.
     assert_eq!(h.finish(), 0x2b6b_6a0d_1f9b_8d75);
 
-    // The mips of every chunk of the edited world (`World::mips_hash`), the LOD-only tier's
-    // contents. Blessed on Linux x86_64, asserted on every arm.
+    // The mips of every chunk of the edited world (`World::mips_hash`, 5 mip levels per
+    // Plan 0201 Phase 1), the LOD-only tier's contents. Blessed on Linux x86_64, asserted on
+    // every arm.
     let mips = world.mips_hash();
     println!("mips hash {mips:#018x}");
-    assert_eq!(mips, 0x6cc1_4fda_4b7f_5188);
+    assert_eq!(mips, 0x2093_5d84_fe9d_0e65);
 }
 
 /// The vector's ops pushed to an op log (one per tick), the log's bytes.

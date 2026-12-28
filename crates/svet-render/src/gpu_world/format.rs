@@ -76,7 +76,7 @@ pub const EMPTY_BIT: u32 = 1 << 29;
 /// The record index in a chunk table entry that is not `ABSENT`.
 pub const RECORD_MASK: u32 = EMPTY_BIT - 1;
 /// First entry of each mip level in a LOD record, level 1 first.
-pub const LOD_LEVEL_ENTRY: [usize; MIP_LEVELS] = [0, 64, 72];
+pub const LOD_LEVEL_ENTRY: [usize; MIP_LEVELS] = [0, 64, 72, 73, 74];
 /// `f32`s per material row: `[albedo.rgb, roughness]`, `[emission.rgb, flags]`,
 /// `[metallic, ior, opacity, wave_scale]`, `[absorption_m.rgb, scattering_m]`
 /// (ADR-0125, ADR-0029, ADR-0128).

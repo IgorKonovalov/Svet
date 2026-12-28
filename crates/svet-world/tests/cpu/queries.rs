@@ -714,13 +714,17 @@ fn out_of_range_local_coords_panic_instead_of_aliasing() {
     let mips = ChunkMips::build(&Chunk::uniform(3));
     for (level, bad) in [
         (0, [0, 0, 0]),
-        (4, [0, 0, 0]),
+        (6, [0, 0, 0]),
         (1, [-1, 1, 0]),
         (1, [32, 0, 0]),
         (2, [-1, 1, 0]),
         (2, [16, 0, 0]),
         (3, [-1, 1, 0]),
         (3, [8, 0, 0]),
+        (4, [-1, 1, 0]),
+        (4, [4, 0, 0]),
+        (5, [-1, 1, 0]),
+        (5, [2, 0, 0]),
     ] {
         assert!(
             catch_unwind(|| mips.cell(level, bad)).is_err(),

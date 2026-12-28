@@ -99,7 +99,7 @@ impl Run {
     }
 
     /// The switch the frame takes now: [`switch_t`] at the live radii and live clip levels.
-    pub(crate) fn live_switch(&self) -> [f32; 4] {
+    pub(crate) fn live_switch(&self) -> [f32; 6] {
         let (r_full, r_clip, levels) = self.live_far_residency();
         switch_t(r_full, r_clip, levels)
     }
@@ -308,8 +308,12 @@ mod tests {
         let on = run.mirror_config(base);
         assert_eq!(on.budget_bytes, budget + FAR_BUDGET);
         assert_eq!(on.clip_window, R_CLIP + 1);
-        assert_eq!(on.clip_records, 3 * CLIP_RECORDS);
-        assert_eq!(on.clip_quads, 69_000_000, "the porous peak and a quarter");
+        assert_eq!(on.clip_records, u32::from(CLIP_LEVELS) * CLIP_RECORDS);
+        assert_eq!(
+            on.clip_quads,
+            u32::from(CLIP_LEVELS) * svet_runtime::far::CLIP_QUADS,
+            "the porous peak and a quarter"
+        );
     }
 
     /// The look row names the placed far field's levels and reach; no `far footprint` or
@@ -331,7 +335,7 @@ mod tests {
             far_levels(run.args.profile),
         );
         assert!(
-            look(&run).contains("far field on, 3 levels to 1024 m, view "),
+            look(&run).contains("far field on, 5 levels to 4096 m, view "),
             "{}",
             look(&run)
         );
@@ -421,9 +425,9 @@ mod tests {
                 .unwrap_or_else(|| panic!("{banner}"))
         };
         run.far_live_step();
-        let on = "far field on, 3 levels to 1024 m";
+        let on = "far field on, 5 levels to 4096 m";
         assert_eq!(far_row(&run), on);
-        for want in ["far field levels, 3 levels to 1024 m", "far field off", on] {
+        for want in ["far field levels, 5 levels to 4096 m", "far field off", on] {
             run.modes.banner_at = -1.0e9;
             enter(&mut run, "far field");
             assert!(run.modes.banner_at > -1.0e9, "shown from the activation");
@@ -535,7 +539,7 @@ mod tests {
         use svet_world::stream::{Residency, StreamConfig, Streamer};
 
         for (start_profile, want_levels, r_full) in [
-            (Profile::Floor, 3u8, 16i32),
+            (Profile::Floor, CLIP_LEVELS, 16i32),
             (Profile::Portable, 2u8, 12i32),
         ] {
             let mut run = bare_run(carved_rock());

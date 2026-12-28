@@ -533,7 +533,8 @@ impl GpuWorld {
         // The levels' entries, then a level tile's absent mark per clip chunk column.
         let clip_entries = if cfg.clip_window > 0 {
             let w = far::clip_edge(&cfg) as usize;
-            3 * w.pow(3) + 3 * w.pow(2)
+            let levels = usize::from(svet_world::lod::CLIP_LEVELS);
+            levels * w.pow(3) + levels * w.pow(2)
         } else {
             0
         };

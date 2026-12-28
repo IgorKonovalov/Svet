@@ -274,7 +274,7 @@ fn a_released_pool_serves_another_size() {
 #[test]
 fn the_upload_order_is_in_view_then_coarsest_then_ring() {
     let view = StreamView::new([16384, 0, 0], 8192);
-    let switch = [192.0f32, 480.0, 960.0, 2560.0].map(f32::to_bits);
+    let switch = [192.0f32, 480.0, 960.0, f32::MAX, f32::MAX, 2560.0].map(f32::to_bits);
     let at: OrderAt = ([0; 3], switch, Some(view), 3);
     let key = |level, chunk: [i32; 3], at| order_key(ClipCoord::new(level, chunk), at);
     // Ahead: level 3's chunk at the focus (inside its start) and four chunks out; level 1's

@@ -19,7 +19,7 @@ use crate::source::WorldSource;
 use crate::store::World;
 
 /// Clip levels the far field has: levels 1 to `CLIP_LEVELS`, as many as a chunk has mips.
-pub const CLIP_LEVELS: u8 = 3;
+pub const CLIP_LEVELS: u8 = 5;
 
 /// A clip chunk's place: its level (1 to [`CLIP_LEVELS`]) and its coordinate in that level's
 /// grid of `64 << level`-voxel chunks. Ordered by level, then chunk.
@@ -90,7 +90,7 @@ pub struct ClipResidency {
 }
 
 impl Default for ClipResidency {
-    /// Three levels of radius 22, hysteresis 1, the level-by-level half rule.
+    /// Five levels of radius 22, hysteresis 1, the level-by-level half rule.
     fn default() -> Self {
         Self {
             levels: CLIP_LEVELS,
@@ -164,15 +164,58 @@ fn sub_of(at: ClipCoord, full: ChunkCoord) -> [i32; 3] {
 }
 
 /// Writes `bricks`, full chunk `full`'s share of `at` (one level's mip-bricks, x-fastest),
-/// into the clip chunk's cells `out`.
+/// into the clip chunk's cells `out`. Levels `1..=3` write whole `8^3` bricks (`4^3`, `2^3` or
+/// `1^3`); levels `4..=5` patch only the disjoint `4^3` (L4) or `2^3` (L5) sub-brick box inside
+/// the target brick and re-encode it.
 fn write_bricks(out: &mut Chunk, at: ClipCoord, full: ChunkCoord, brick: impl Fn(usize) -> Brick) {
     let sub = sub_of(at, full);
-    // Mip-bricks along an edge of one full chunk at this level: 4, 2 or 1.
-    let e = 8 >> at.level;
-    for i in 0..(e * e * e) as usize {
-        let b = [i as i32 % e, i as i32 / e % e, i as i32 / (e * e)];
-        out.set_brick(brick_slot([0, 1, 2].map(|k| sub[k] * e + b[k])), brick(i));
+    let cells = CHUNK_EDGE >> at.level;
+    if cells >= BRICK_EDGE {
+        // Mip-bricks along an edge of one full chunk at this level: 4, 2 or 1.
+        let e = cells / BRICK_EDGE;
+        for i in 0..(e * e * e) as usize {
+            let b = [i as i32 % e, i as i32 / e % e, i as i32 / (e * e)];
+            out.set_brick(brick_slot([0, 1, 2].map(|k| sub[k] * e + b[k])), brick(i));
+        }
+        return;
     }
+    let sub_per_brick = BRICK_EDGE / cells;
+    let b = sub.map(|s| s / sub_per_brick);
+    let off = sub.map(|s| (s % sub_per_brick) * cells);
+    let slot = brick_slot(b);
+    let src_brick = brick(0);
+    if let (Brick::Uniform(dst_m), Brick::Uniform(src_m)) = (out.brick(slot), &src_brick)
+        && dst_m == src_m
+    {
+        return;
+    }
+    let mut dst = [AIR; crate::coords::BRICK_VOXELS];
+    out.brick(slot).decode(&mut dst);
+    match src_brick {
+        Brick::Uniform(m) => {
+            for z in 0..cells {
+                for y in 0..cells {
+                    for x in 0..cells {
+                        dst[crate::coords::index_in_brick([off[0] + x, off[1] + y, off[2] + z])] =
+                            m;
+                    }
+                }
+            }
+        }
+        Brick::Full(p) => {
+            let mut src = [AIR; crate::coords::BRICK_VOXELS];
+            p.decode(&mut src);
+            for z in 0..cells {
+                for y in 0..cells {
+                    for x in 0..cells {
+                        dst[crate::coords::index_in_brick([off[0] + x, off[1] + y, off[2] + z])] =
+                            src[crate::coords::index_in_brick([x, y, z])];
+                    }
+                }
+            }
+        }
+    }
+    out.set_brick(slot, Brick::encode(&dst));
 }
 
 /// Writes full chunk `full`'s level-`at.level` mips into `out`, the cells of clip chunk `at`,

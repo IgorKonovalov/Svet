@@ -203,7 +203,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // first read sits deep in the key horizon's walk (`key_horizon_at` at the pair's far
     // estimate), the descriptor is held per lane, and a lane that never took that branch
     // reads it null (a SIGSEGV in lavapipe's JIT code).
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     let px = vec2<i32>(gid.xy);

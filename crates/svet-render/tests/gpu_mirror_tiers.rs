@@ -781,7 +781,7 @@ fn the_level_tables_follow_the_focus() {
             ..small(MirrorWindow::Fixed(world.extent()))
         },
     );
-    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     let mut readings = Vec::new();
     for x in [0, 20 * 128] {
         gpu.set_focus(VoxelCoord([x, 0, 20]));
@@ -799,7 +799,7 @@ fn the_level_tables_follow_the_focus() {
         println!("focus x {x}: entries absent, air, solid, cells {kinds:?}; {s:?}");
         readings.push(s);
     }
-    assert_eq!(readings[1].moves, [1, 0, 0]);
+    assert_eq!(readings[1].moves, [1, 0, 0, 0, 0]);
     assert!(readings[1].quads[0] > 0);
 }
 
@@ -841,7 +841,7 @@ fn the_far_fields_meshing_stops_at_the_syncs_time_budget() {
     let mut split = GpuWorld::with_config(&device, &queue, cfg(Some(step)));
     split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
     for gpu in [&mut whole, &mut split] {
-        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     }
     for x in [0, 20 * 128] {
         let focus = VoxelCoord([x, 0, 20]);
@@ -927,7 +927,7 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_cells() {
             ..small(MirrorWindow::Fixed(world.extent()))
         },
     );
-    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     gpu.set_focus(VoxelCoord([0, 0, 20]));
     let step = |gpu: &mut GpuWorld, hold: bool| {
         svet_render::debug::hold_clip(gpu, over, hold);
@@ -1005,7 +1005,7 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_translucent() {
             ..small(MirrorWindow::Fixed(world.extent()))
         },
     );
-    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     gpu.set_focus(VoxelCoord([0, 0, 20]));
     let step = |gpu: &mut GpuWorld, hold: bool| {
         svet_render::debug::hold_clip(gpu, over, hold);
@@ -1078,7 +1078,7 @@ fn the_far_fields_column_tiles_stop_at_the_syncs_time_budget() {
     let mut split = GpuWorld::with_config(&device, &queue, cfg(Some(step)));
     split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
     for gpu in [&mut whole, &mut split] {
-        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     }
     for x in [0, 20 * 128] {
         let focus = VoxelCoord([x, 0, 20]);
@@ -1181,7 +1181,7 @@ fn clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes() {
     gpu.apply_events(&ev);
     gpu.set_focus(focus);
     sync_now(&mut gpu, &world).expect("fits");
-    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     sync_now(&mut gpu, &world).expect("fits");
     let st = svet_render::debug::far_stats(&gpu).expect("the far field is set");
     assert_eq!(st.pending, 0);
@@ -1242,7 +1242,7 @@ fn the_mirror_uploads_what_the_events_view_holds_first() {
             sync_now(&mut gpu, &world).expect("fits");
         }
         assert_eq!(gpu.pending_chunks(), 0);
-        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
         gpu.apply_events(&StreamEvents {
             view,
             ..StreamEvents::default()
@@ -1299,7 +1299,7 @@ fn uniform_air_entries_take_none_of_a_syncs_time_budget() {
         assert_eq!(gpu.pending_chunks(), 0);
         gpu.set_sync_budget_time(Some(5 * step));
         gpu.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
-        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
         gpu
     };
     let (mut bare, mut full) = (mirror(&row), mirror(&window));
@@ -1371,13 +1371,13 @@ fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
     );
     let focus = VoxelCoord([32, 32, 32]);
     gpu.set_focus(focus);
-    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     for at in [c1, c2] {
         svet_render::debug::hold_clip(&mut gpu, at, true);
     }
     sync_now(&mut gpu, &world).expect("initial sync fits");
     let mut frame = Frame::new(&device, &queue, 16, 16);
-    frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
     frame.set_sky(Some(Sky::new(
         Body::sun([0.2, -0.3, 0.93]),
         Body::moon([0.0, 0.0, -1.0]),
@@ -1522,7 +1522,7 @@ fn clip_records_use_1_unit_masks_and_0_unit_solid_sentinels_and_report_far_us() 
         },
     );
     gpu.set_focus(VoxelCoord([64, 64, 64]));
-    gpu.set_far(1, [64.0, f32::MAX, f32::MAX, 1.0e9]);
+    gpu.set_far(1, [64.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
 
     let stats = sync_now(&mut gpu, &world).expect("clip sync fits");
     assert_eq!(svet_render::debug::far_pending(&gpu), 0);

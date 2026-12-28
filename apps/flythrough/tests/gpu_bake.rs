@@ -108,7 +108,10 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.set_focus(svet_world::VoxelCoord([x as i32, 28, 70]));
-        gpu.set_far(levels, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        gpu.set_far(
+            levels,
+            [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+        );
         for _ in 0..2 {
             sync_now(&mut gpu, &world).expect("the mirror fits");
         }
@@ -118,7 +121,7 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
             .is_some_and(|s| s.cells[0] > 0 && s.pending == 0);
         assert!(levels == 0 || held, "{far:?}");
         let mut frame = new_frame(&device, &queue, [16, 16]);
-        frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9]);
         frame.render(&gpu, &camera, &LightSettings::at_eye());
         let report = frame
             .light_mut()

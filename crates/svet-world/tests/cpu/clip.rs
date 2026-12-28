@@ -22,23 +22,23 @@ fn chunk_of(source: &impl WorldSource, c: [i32; 3]) -> Chunk {
     out
 }
 
-/// The plane with two boxes whose faces lie on multiples of 8 voxels, so every cell boundary
-/// of levels 1 to 3 is aligned with every surface.
+/// The plane with two boxes whose faces lie on multiples of 32 voxels, so every cell boundary
+/// of levels 1 to 5 is aligned with every surface.
 fn aligned_source() -> PlaneBoxSource {
     PlaneBoxSource::new(3)
-        .with_box([40, -24, 0], [136, 56, 80], 5)
+        .with_box([32, -32, 0], [128, 64, 96], 5)
         .with_box([96, 0, 64], [160, 32, 96], 7)
 }
 
 /// The half rule and any-solid agree where every cell is wholly one material: on
-/// full chunks' mips (a plane at local z = 24 and the boxed source's chunks), and on the clip
-/// chunks the boxed source's coarse path gives at levels 1 to 3, where every cell holds the
+/// full chunks' mips (a plane at local z = 32 and the boxed source's chunks), and on the clip
+/// chunks the boxed source's coarse path gives at levels 1 to 5, where every cell holds the
 /// material of its voxels.
 #[test]
 fn half_rule_matches_on_aligned_planes() {
-    let plane24 = FnSource(|v: [i32; 3]| if v[2] < 24 { 3 } else { AIR });
+    let plane32 = FnSource(|v: [i32; 3]| if v[2] < 32 { 3 } else { AIR });
     let boxed = aligned_source();
-    let mut chunks = vec![chunk_of(&plane24, [0, 0, 0])];
+    let mut chunks = vec![chunk_of(&plane32, [0, 0, 0])];
     for c in [[0, -1, 0], [0, 0, 0], [1, 0, 0], [2, 0, 1], [0, 0, -1]] {
         chunks.push(chunk_of(&boxed, c));
     }
@@ -52,9 +52,9 @@ fn half_rule_matches_on_aligned_planes() {
         );
     }
     let plane_mips = ChunkMips::build_with(&chunks[0], MipRule::Half);
-    for n in 1..=3 {
+    for n in 1..=usize::from(CLIP_LEVELS) {
         for c in cells(n) {
-            let want = if c[2] < 24 >> n { 3 } else { AIR };
+            let want = if c[2] < 32 >> n { 3 } else { AIR };
             assert_eq!(plane_mips.cell(n, c), want, "level {n} cell {c:?}");
         }
     }
@@ -68,7 +68,7 @@ fn half_rule_matches_on_aligned_planes() {
         w
     });
     let coords = worlds[0].clip_coords();
-    assert_eq!(coords.len(), 24);
+    assert_eq!(coords.len(), usize::from(CLIP_LEVELS) * 8);
     let mut kinds = [0usize; 2];
     for &at in &coords {
         let a = worlds[0].clip(at).unwrap();
@@ -94,7 +94,7 @@ fn half_rule_matches_on_aligned_planes() {
     }
     // At each level the boxes meet the clip chunks (0, -1, 0) and (0, 0, 0) above the plane
     // and no other: 2 a level with cells.
-    assert_eq!(kinds, [18, 6]);
+    assert_eq!(kinds, [30, 10]);
 }
 
 /// A chunk of air above local z = 32, material 9 in the layer z = 31 and material 2 below:
@@ -191,7 +191,7 @@ fn the_plane_box_coarse_path_is_the_downsample() {
         }
     }
     // [-1, 0, 0] meets no box at any level; the other four meet one at every level.
-    assert_eq!(checked, 2 * 3 * 4);
+    assert_eq!(checked, 2 * usize::from(CLIP_LEVELS) * 4);
 }
 
 /// The cells a rule gives differ from another rule's where a cell is partly filled: one
@@ -295,7 +295,7 @@ fn the_clip_census_counts_kinds_and_bricks() {
     let w = World::new(&MaterialTable::new());
     let extent = ChunkExtent::new([-1, -1, -1], [1, 1, 1]);
     assert_eq!(w.generate_clip(1, extent, MipRule::Half, &s, 2), 8);
-    let [l1, l2, l3] = w.clip_census();
+    let [l1, l2, l3, l4, l5] = w.clip_census();
     assert_eq!((l1.uniform_air, l1.uniform_solid, l1.cells), (3, 4, 1));
     assert_eq!(l1.chunks(), 8);
     assert_eq!(l1.bricks.slots, 512);
@@ -303,15 +303,17 @@ fn the_clip_census_counts_kinds_and_bricks() {
     assert_eq!(l1.bricks.full_by_materials, [0, 1, 0, 0, 0, 0]);
     assert_eq!(l2, ClipCensus::default());
     assert_eq!(l3, ClipCensus::default());
+    assert_eq!(l4, ClipCensus::default());
+    assert_eq!(l5, ClipCensus::default());
     let mut both = l1;
     both.merge(&l1);
     assert_eq!((both.cells, both.bricks.slots), (2, 1024));
 }
 
 #[test]
-#[should_panic(expected = "clip level 4")]
+#[should_panic(expected = "clip level 6")]
 fn a_clip_level_past_the_mips_panics() {
-    ClipCoord::new(4, [0, 0, 0]);
+    ClipCoord::new(6, [0, 0, 0]);
 }
 
 /// The solid cells of each level 1 to 3 of `chunk`'s mips under `rule`, after asserting every
@@ -410,4 +412,134 @@ fn the_porous_rule_keeps_the_share() {
     assert!((1376..=1696).contains(&n[0]), "{n:?}");
     assert!((135..=249).contains(&n[1]), "{n:?}");
     assert!((4..=44).contains(&n[2]), "{n:?}");
+}
+
+/// Plan 0201 Phase 1: `ChunkMips` reduces `64^3` chunks across levels `1..=5` (`32^3..2^3`
+/// cells), `ClipChunk::patch` writes disjoint `4^3` (L4) and `2^3` (L5) sub-brick regions
+/// byte-identically to `downsample_clip`, and `FarCopy::build` + `StampedSource` populate all
+/// 5 coarse levels.
+#[test]
+fn five_level_mips_sub_brick_patch_far_copy_and_stamped_source() {
+    use svet_world::plant::FarCopy;
+
+    // 1. ChunkMips reduces a 64^3 chunk across levels 1..=5 (`32^3..2^3`).
+    let s = PlaneBoxSource::new(3)
+        .with_box([0, 0, 0], [32, 32, 32], 5)
+        .with_box([32, 0, 0], [64, 64, 64], 6);
+    let mut full_ch = Chunk::default();
+    s.chunk(ChunkCoord([0, 0, 0]), &mut full_ch);
+    for rule in [MipRule::AnySolid, MipRule::Half, MipRule::Porous] {
+        let mips = ChunkMips::build_with(&full_ch, rule);
+        for level in 1..=5usize {
+            let expected_bricks = lod::MIP_BRICKS[level - 1];
+            assert_eq!(
+                mips.level(level).len(),
+                expected_bricks,
+                "{rule:?} level {level}"
+            );
+            let edge = CHUNK_EDGE >> level;
+            let mut non_air = 0usize;
+            for z in 0..edge {
+                for y in 0..edge {
+                    for x in 0..edge {
+                        if mips.cell(level, [x, y, z]) != AIR {
+                            non_air += 1;
+                        }
+                    }
+                }
+            }
+            assert!(
+                non_air > 0,
+                "{rule:?} level {level} should have solid cells"
+            );
+        }
+        // Uniform chunks collapse cleanly at L4 and L5 too.
+        let uni = ChunkMips::build_with(&Chunk::uniform(7), rule);
+        for level in 1..=5usize {
+            let edge = CHUNK_EDGE >> level;
+            assert_eq!(uni.cell(level, [0, 0, 0]), 7);
+            assert_eq!(uni.cell(level, [edge - 1, edge - 1, edge - 1]), 7);
+        }
+    }
+
+    // 2. Disjoint sub-brick `ClipChunk::patch` at L4 (`4^3`) and L5 (`2^3`) matches
+    //    `PlaneBoxSource::coarse_chunk` (exact `downsample_clip` over full chunks) byte-for-byte.
+    let box_src = PlaneBoxSource::new(2)
+        .with_box([0, 0, 0], [64, 64, 48], 5)
+        .with_box([64, 0, 0], [128, 64, 32], 6)
+        .with_box([0, 64, 0], [64, 128, 64], 7)
+        .with_box([128, 128, 0], [192, 192, 48], 8);
+    let patched_fulls = [
+        ChunkCoord([0, 0, 0]),
+        ChunkCoord([1, 0, 0]),
+        ChunkCoord([0, 1, 0]),
+        ChunkCoord([2, 2, 0]),
+    ];
+    for level in [4u8, 5u8] {
+        let at = ClipCoord::new(level, [0, 0, 0]);
+        let mut expected = Chunk::default();
+        assert_eq!(
+            box_src.coarse_chunk(at, MipRule::Half, &mut expected),
+            ClipFill::Cells
+        );
+        let mut patched = ClipChunk::Uniform(AIR);
+        for full in patched_fulls {
+            let mut ch = Chunk::default();
+            box_src.chunk(full, &mut ch);
+            let mips = ChunkMips::build_with(&ch, MipRule::Half);
+            patched.patch(at, full, &mips);
+        }
+        let ClipChunk::Cells(got) = patched else {
+            panic!("patched L{level} clip chunk must be Cells");
+        };
+        assert_eq!(
+            *got, expected,
+            "L{level} disjoint sub-brick ClipChunk::patch must equal coarse_chunk/downsample_clip"
+        );
+    }
+
+    // 3. `FarCopy::build` populates all 5 levels on a 64^3 solid prefab under `Porous` and `Half`.
+    let big = Prefab::from_fn([48, 48, 64], |[x, y, z]| {
+        if (x as i32 - 24).abs() <= 16 && (y as i32 - 24).abs() <= 16 && z < 60 {
+            Some(9)
+        } else {
+            None
+        }
+    });
+    for rule in [MipRule::Half, MipRule::Porous] {
+        let copies = FarCopy::build(&big, [24, 24, 0], rule);
+        for (i, c) in copies.iter().enumerate() {
+            assert!(
+                c.is_some(),
+                "FarCopy::build({rule:?}) missing level {}",
+                i + 1
+            );
+        }
+    }
+
+    // 4. `StampedSource` populates all 5 coarse levels cleanly.
+    let stamped = StampedSource::new(
+        PlaneBoxSource::new(1),
+        vec![(
+            std::sync::Arc::new(big),
+            VoxelCoord([0, 0, 0]),
+            Rot::IDENTITY,
+        )],
+    );
+    for level in 1..=CLIP_LEVELS {
+        let at = ClipCoord::new(level, [0, 0, 0]);
+        let mut out = Chunk::default();
+        assert_eq!(
+            stamped.coarse_chunk(at, MipRule::Half, &mut out),
+            ClipFill::Cells,
+            "StampedSource level {level} must produce Cells"
+        );
+        let clip = ClipChunk::Cells(Box::new(out));
+        let core = [24 >> level, 24 >> level, 16 >> level];
+        assert_eq!(
+            clip.cell(core),
+            9,
+            "StampedSource level {level} cell {core:?} must hold stamped material"
+        );
+    }
 }

@@ -769,7 +769,7 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
         }
     }
 
-    let switch_t = [100.0_f32, 400.0, 800.0, 1600.0];
+    let switch_t = [100.0_f32, 400.0, 800.0, f32::MAX, f32::MAX, 1600.0];
     let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1])));
     cfg.clip_window = 1;
     cfg.clip_records = 8;
@@ -867,7 +867,7 @@ fn assert_deep_far_lake_reflects_pure_sky(
     queue: &wgpu::Queue,
     frame: &mut Frame,
     cfg: GpuWorldConfig,
-    switch_t: [f32; 4],
+    switch_t: [f32; 6],
     sigma_a: [f32; 3],
     air_clip: &Arc<ClipChunk>,
     center: usize,
@@ -1704,7 +1704,7 @@ fn deep_lake_nadir_view_has_no_sky_seam_across_switch_t0() {
     let near_extent = ChunkExtent::new([-3, -3, 2], [3, 3, 5]);
     let world = deep_nadir_lake_world(near_extent);
 
-    let switch_t = [130.0_f32, 512.0, 1024.0, 2048.0];
+    let switch_t = [130.0_f32, 512.0, 1024.0, f32::MAX, f32::MAX, 2048.0];
     let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
     cfg.clip_window = 6;
     cfg.clip_records = 256;

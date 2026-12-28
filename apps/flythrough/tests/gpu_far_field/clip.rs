@@ -116,7 +116,12 @@ fn a_held_back_neighbor_shows_no_side() {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+    let Some(mut rig) = rig_at(
+        &world,
+        true,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+    ) else {
         return;
     };
     rig.frame.drain_sun_terms(&rig.gpu, EYE);
@@ -191,7 +196,12 @@ fn haze_rig(world: &World, focus: [f32; 3], limit: f32) -> Option<FarRig> {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let mut rig = rig_at(world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, limit])?;
+    let mut rig = rig_at(
+        world,
+        true,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, limit],
+    )?;
     rig.frame.set_lighting(Lighting {
         lamp: false,
         exposure: svet_render::exposure::Exposure::Manual(HAZE_EX),
@@ -252,7 +262,7 @@ fn marked(r: &[u16; 4]) -> bool {
 
 /// Whether record `r` is a near hit: found, no entity, level 0.
 fn near_hit(r: &[u16; 4]) -> bool {
-    r[3] & 1 != 0 && r[3] & 32 == 0 && (r[3] >> 7) & 3 == 0
+    r[3] & 1 != 0 && r[3] & 32 == 0 && (r[3] >> 7) & 7 == 0
 }
 
 /// The unit ray of pixel `i` under `c` (the hit pass's `pixel_ray` with no jitter).
@@ -723,7 +733,12 @@ fn the_raster_draws_the_directions_toward_the_eye() {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+    let Some(mut rig) = rig_at(
+        &world,
+        true,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+    ) else {
         return;
     };
     let mut look = rig.frame.look();
@@ -753,9 +768,17 @@ fn the_raster_draws_the_directions_toward_the_eye() {
         let (all, all_hash) = raster_of(&rig, &camera);
         println!("eye {eye:?}: facing {facing:?}, all {all:?}, hash {facing_hash:#018x}");
         let want: u64 = faces.iter().map(|&f| by_face[f as usize]).sum();
-        assert_eq!(facing.chunks, [1, 0, 0]);
-        assert_eq!(facing.quads, [want, 0, 0], "eye {eye:?}: faces {faces:?}");
-        assert_eq!(all.quads, [words.len() as u64, 0, 0], "the whole mesh");
+        assert_eq!(facing.chunks, [1, 0, 0, 0, 0]);
+        assert_eq!(
+            facing.quads,
+            [want, 0, 0, 0, 0],
+            "eye {eye:?}: faces {faces:?}"
+        );
+        assert_eq!(
+            all.quads,
+            [words.len() as u64, 0, 0, 0, 0],
+            "the whole mesh"
+        );
         assert_eq!(facing_hash, all_hash, "eye {eye:?}: the targets");
         assert_eq!(facing.fragments, all.fragments, "eye {eye:?}");
         assert!(facing.fragments > 500, "{} fragments", facing.fragments);
@@ -933,7 +956,7 @@ fn outdoor_clip_records_drop_pool_units_by_over_half() {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(eye);
-    gpu.set_far(3, [96.0, 192.0, 384.0, 1024.0]);
+    gpu.set_far(3, [96.0, 192.0, 384.0, f32::MAX, f32::MAX, 1024.0]);
     while svet_render::test_support::sync_now(&mut gpu, &world)
         .expect("outdoor clip records fit")
         .pending_chunks
@@ -1145,7 +1168,7 @@ fn tally_parent_hold_frame(
         if r[2] == STONE {
             out.stone_px += 1;
         }
-        let level = (r[3] >> 7) & 3;
+        let level = (r[3] >> 7) & 7;
         let on_top = r[2] == GROUND && (p[2] - 32.0).abs() < 0.5;
         let in_held_xy = p[0] >= 65.0 && p[0] <= 127.0 && p[1] >= 1.0 && p[1] <= 63.0;
         let in_next_xy = p[0] >= 129.0 && p[0] <= 191.0 && p[1] >= 1.0 && p[1] <= 63.0;
@@ -1189,7 +1212,7 @@ fn a_withheld_near_chunk_holds_level1_terrain_until_it_mirrors() {
         pitch: -0.45,
         vfov: 60.0_f32.to_radians(),
     };
-    let switch = [320.0, f32::MAX, f32::MAX, 1024.0];
+    let switch = [320.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1024.0];
 
     let source = Arc::new(TwoLayerGround::new(Some(held_chunk)));
     let (_, mut res) = World::new(&cave_table()).into_writer();
@@ -1351,7 +1374,7 @@ fn level_one_to_two_transition_is_smooth_across_switch_t1() {
         clip_records: 1024,
         budget: 128 << 20,
     };
-    let switch = [64.0, 320.0, 768.0, 1536.0];
+    let switch = [64.0, 320.0, 768.0, f32::MAX, f32::MAX, 1536.0];
     let Some(mut rig) = rig_at(&world, true, &place, switch) else {
         return;
     };
@@ -1408,7 +1431,7 @@ fn level_one_to_two_transition_is_smooth_across_switch_t1() {
         if !hit {
             continue;
         }
-        let level = (r[3] >> 7) & 3;
+        let level = (r[3] >> 7) & 7;
         let t = p[3];
         let n = svet_render::test_support::octa16_normal(r[0], r[1]);
         if (220.0..256.0).contains(&t) && level == 1 {
@@ -1507,7 +1530,7 @@ fn budgeted_far_scroll_and_sun_step_bounds_per_sync_work() {
         );
     }
 
-    let switch = [192.0, 512.0, 1024.0, 2048.0];
+    let switch = [192.0, 512.0, 1024.0, f32::MAX, f32::MAX, 2048.0];
     let make_gpu = |budget_time: Option<Duration>, budget_bytes: u64| {
         let mut gpu = GpuWorld::with_config(
             &device,
@@ -1705,7 +1728,7 @@ mod reading {
             }
         }
 
-        let switch = [192.0, 768.0, 1536.0, 4096.0];
+        let switch = [192.0, 768.0, 1536.0, f32::MAX, f32::MAX, 4096.0];
         let mut gpu = GpuWorld::with_config(
             &device,
             &queue,
@@ -1804,4 +1827,167 @@ mod reading {
             st.pending,
         );
     }
+}
+
+/// Plan 0201 Phase 1: a 5-level `PlaneBoxSource` world renders finite (`0` `NaN`/`Inf`) hits
+/// across all 5 `FLAG_FAR_LEVELS` tint bands out to `far_limit`, while `Profile::Portable`
+/// continues drawing 2 levels.
+#[test]
+fn five_levels_tint_bands_and_portable_two_levels() {
+    assert_eq!(
+        svet_runtime::far::far_levels(svet_render::Profile::Portable),
+        2,
+        "Portable keeps 2 clip levels"
+    );
+    assert_eq!(
+        svet_runtime::far::far_levels(svet_render::Profile::Floor),
+        5,
+        "Floor uses 5 clip levels"
+    );
+
+    let source = PlaneBoxSource::new(GROUND);
+    let world = World::generate(
+        ChunkExtent::new([-2, -3, -1], [4, 3, 1]),
+        &source,
+        &cave_table(),
+    );
+    for level in 1..=svet_world::lod::CLIP_LEVELS {
+        world.generate_clip(
+            level,
+            ChunkExtent::new([-1, -3, -1], [4, 3, 1]),
+            MipRule::Half,
+            &source,
+            4,
+        );
+    }
+
+    let eye = [0.5, 0.5, 160.5];
+    let cam = svet_render::Camera {
+        pitch: -0.35,
+        ..camera_looking_x(eye)
+    };
+    let switch = [240.0, 460.0, 920.0, 1850.0, 3700.0, 7200.0];
+    let Some((device, queue)) = software_device(128 << 20) else {
+        return;
+    };
+    let cfg = GpuWorldConfig {
+        budget_bytes: 128 << 20,
+        clip_window: 4,
+        clip_records: 256,
+        clip_quads: 1 << 18,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord(eye.map(|v| v as i32)));
+    gpu.set_far(5, switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("5-level mirror fits")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+    let mut frame = Frame::new(&device, &queue, 160, 90);
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+    frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
+    svet_render::debug::set_far_levels_view(&mut frame, true);
+    frame.reset_history();
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+
+    let pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    let info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    let mut by_level = [0usize; 6];
+    let mut rgb_sum = [[0u64; 3]; 6];
+    for (i, (p, r)) in pos.iter().zip(&info).enumerate() {
+        assert!(
+            p.iter().all(|v| v.is_finite()),
+            "pixel {i}: non-finite hit_pos {p:?}"
+        );
+        if r[3] & 1 == 0 {
+            continue;
+        }
+        let level = usize::from((r[3] >> 7) & 7);
+        assert!(level <= 5, "pixel {i}: invalid level {level}");
+        assert!(
+            p[3] <= switch[5] + 64.0,
+            "pixel {i}: hit t={} past far_limit={}",
+            p[3],
+            switch[5]
+        );
+        by_level[level] += 1;
+        let px = &rgba[i * 4..i * 4 + 3];
+        for c in 0..3 {
+            rgb_sum[level][c] += u64::from(px[c]);
+        }
+    }
+    println!("5-level hits by level: {by_level:?}");
+    for level in 0..=5 {
+        assert!(
+            by_level[level] >= 25,
+            "expected >= 25 hits at L{level}, got {by_level:?}"
+        );
+    }
+    // Check FLAG_FAR_LEVELS tint signatures: L1 red, L2 green, L3 blue, L4 yellow, L5 magenta.
+    let mean = |l: usize| -> [f64; 3] {
+        let n = by_level[l] as f64;
+        [
+            rgb_sum[l][0] as f64 / n,
+            rgb_sum[l][1] as f64 / n,
+            rgb_sum[l][2] as f64 / n,
+        ]
+    };
+    let [r1, g1, b1] = mean(1);
+    let [r2, g2, b2] = mean(2);
+    let [r3, g3, b3] = mean(3);
+    let [r4, g4, b4] = mean(4);
+    let [r5, g5, b5] = mean(5);
+    println!(
+        "FLAG_FAR_LEVELS mean RGB: L1=({r1:.1},{g1:.1},{b1:.1}) L2=({r2:.1},{g2:.1},{b2:.1}) L3=({r3:.1},{g3:.1},{b3:.1}) L4=({r4:.1},{g4:.1},{b4:.1}) L5=({r5:.1},{g5:.1},{b5:.1})"
+    );
+    assert!(r1 > g1 + 5.0 && r1 > b1 + 5.0, "L1 red tint");
+    assert!(g2 > r2 + 5.0 && g2 > b2 + 5.0, "L2 green tint");
+    assert!(b3 > r3 + 5.0 && b3 > g3 + 5.0, "L3 blue tint");
+    assert!(r4 > b4 + 5.0 && g4 > b4 + 5.0, "L4 yellow tint");
+    assert!(r5 > g5 + 5.0 && b5 > g5 + 5.0, "L5 magenta tint");
+
+    // Profile::Portable draws 2 levels only (reusing the same device/frame).
+    let p_levels = svet_runtime::far::far_levels(svet_render::Profile::Portable);
+    let p_switch = [240.0, 460.0, f32::MAX, f32::MAX, f32::MAX, 920.0];
+    gpu.set_far(p_levels, p_switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("portable mirror fits")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+    frame.set_far_field(true, p_switch);
+    frame.reset_history();
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let p_pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    let p_info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let mut p_by_level = [0usize; 6];
+    for (i, (p, r)) in p_pos.iter().zip(&p_info).enumerate() {
+        assert!(
+            p.iter().all(|v| v.is_finite()),
+            "portable pixel {i}: non-finite {p:?}"
+        );
+        if r[3] & 1 != 0 {
+            p_by_level[usize::from((r[3] >> 7) & 7)] += 1;
+        }
+    }
+    println!("Portable 2-level hits by level: {p_by_level:?}");
+    assert!(p_by_level[0] >= 25 && p_by_level[1] >= 25 && p_by_level[2] >= 25);
+    assert_eq!(&p_by_level[3..], &[0, 0, 0], "Portable draws only 2 levels");
 }

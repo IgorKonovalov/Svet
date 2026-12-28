@@ -211,7 +211,7 @@ fn settle_and_step<S: WorldSource + Send + Sync + 'static>(
         s.update(&[VoxelCoord(at)]);
         let ev = s.wait_idle(&mut res);
         let st = s.stats();
-        assert_eq!(st.resident_clip, [925; 3], "{name}");
+        assert_eq!(st.resident_clip, [925, 925, 925, 0, 0], "{name}");
         assert_eq!(ev.clip_loaded.len(), 3 * 925, "{name}");
         assert!(ev.clip_latency_ticks.iter().all(|&t| t == 0), "{name}");
         assert!(!st.far_field_unsupported, "{name}");
@@ -961,7 +961,7 @@ fn the_hills_clip_hash_is_the_same_at_1_and_7_workers() {
             );
             s.update(&[VoxelCoord([-100, 200, 40])]);
             s.wait_idle(&mut res);
-            assert_eq!(s.stats().resident_clip, [925; 3]);
+            assert_eq!(s.stats().resident_clip, [925, 925, 925, 0, 0]);
             clip_hash(&world)
         })
         .collect();
@@ -986,7 +986,7 @@ fn an_unsupported_source_has_no_far_field() {
     let ev2 = s.wait_idle(&mut res);
     let st = s.stats();
     assert!(st.far_field_unsupported);
-    assert_eq!(st.resident_clip, [0; 3]);
+    assert_eq!(st.resident_clip, [0; 5]);
     assert_eq!((st.queued_clip, st.clip_in_flight), (0, 0));
     assert!(world.clip_coords().is_empty());
     assert!(ev2.clip_loaded.is_empty());

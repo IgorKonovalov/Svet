@@ -46,16 +46,16 @@ pub fn clip_residency(profile: Profile) -> ClipResidency {
     }
 }
 
-/// Where levels 1 to 3 start along a ray and the far limit, in voxels: `s_k - w_k / 2` with
-/// `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_clip - 2) * CHUNK_EDGE * 2^(k - 1)` and
+/// Where levels 1 to 5 start along a ray and the far limit (index 5), in voxels: `s_k - w_k / 2`
+/// with `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_clip - 2) * CHUNK_EDGE * 2^(k - 1)` and
 /// `w_k = CHUNK_EDGE * 2^(k - 1)`, clamped to stay strictly monotonic (`s_k >= s_{k-1} + w_{k-1}`)
 /// when `r_full` grows large (Plan 0176); the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`
 /// (clamped past `s_last + w_last`), past which level `levels` is not guaranteed.
-pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
+pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 6] {
     let half = CHUNK_EDGE / 2;
     let s =
         |k: u32, r: i32| ((r - 2) * CHUNK_EDGE * (1 << (k - 1))) as f32 - (half << (k - 1)) as f32;
-    let mut out = [f32::MAX; 4];
+    let mut out = [f32::MAX; 6];
     let n = u32::from(levels.min(CLIP_LEVELS));
     out[0] = s(1, r_full);
     for k in 2..=n {
@@ -63,7 +63,7 @@ pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
         out[k as usize - 1] = s(k, r_clip).max(out[k as usize - 2] + prev_w);
     }
     let raw_limit = ((r_clip - 2) * CHUNK_EDGE * (1 << n)) as f32;
-    out[3] = if n > 0 {
+    out[5] = if n > 0 {
         let last_w = (CHUNK_EDGE << (n - 1)) as f32;
         raw_limit.max(out[n as usize - 1] + last_w)
     } else {
@@ -126,12 +126,12 @@ pub fn far_mirror_config(cfg: GpuWorldConfig, profile: Profile) -> GpuWorldConfi
     }
 }
 
-/// Per-level fill completion timestamps in milliseconds after the first frame (Plan 0161 Phase 3):
-/// index `0` is level 1 (`L1`), `1` is level 2 (`L2`), and `2` is level 3 (`L3`).
+/// Per-level fill completion timestamps in milliseconds after the first frame (Plan 0161 Phase 3,
+/// Plan 0201 Phase 1): indices `0..5` correspond to clip levels `L1..=L5`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FarFillTimes {
-    /// Completion timestamp in milliseconds for clip levels 1, 2 and 3, or `None` while still filling.
-    pub level_ms: [Option<u64>; 3],
+    /// Completion timestamp in milliseconds for clip levels 1 to 5, or `None` while still filling.
+    pub level_ms: [Option<u64>; CLIP_LEVELS as usize],
 }
 
 impl FarFillTimes {
@@ -142,12 +142,12 @@ impl FarFillTimes {
         &mut self,
         levels: u8,
         ball: usize,
-        resident_clip: [usize; 3],
-        pending_by_level: [u64; 3],
+        resident_clip: [usize; CLIP_LEVELS as usize],
+        pending_by_level: [u64; CLIP_LEVELS as usize],
         elapsed_ms: u64,
-    ) -> [Option<u64>; 3] {
-        let mut newly = [None; 3];
-        let count = usize::from(levels).min(3);
+    ) -> [Option<u64>; CLIP_LEVELS as usize] {
+        let mut newly = [None; CLIP_LEVELS as usize];
+        let count = usize::from(levels.min(CLIP_LEVELS));
         for l in 0..count {
             if self.level_ms[l].is_none() && resident_clip[l] >= ball && pending_by_level[l] == 0 {
                 self.level_ms[l] = Some(elapsed_ms);
@@ -157,9 +157,9 @@ impl FarFillTimes {
         newly
     }
 
-    /// Formats the active levels' timestamps for logging (`L1=… ms, L2=… ms, L3=… ms`).
+    /// Formats the active levels' timestamps for logging (`L1=… ms, …, L5=… ms`).
     pub fn format_levels(&self, levels: u8) -> String {
-        let count = usize::from(levels).min(3);
+        let count = usize::from(levels.min(CLIP_LEVELS));
         (0..count)
             .map(|l| match self.level_ms[l] {
                 Some(ms) => format!("L{}={ms} ms", l + 1),
@@ -176,7 +176,7 @@ pub struct FarStepDelta {
     /// `Some(on)` when `Frame::set_far_field`'s on/off flag changed this frame.
     pub toggled: Option<bool>,
     /// `Some(switch)` when the switch distances changed and were handed to `Frame`.
-    pub switch_changed: Option<[f32; 4]>,
+    pub switch_changed: Option<[f32; 6]>,
     /// `Some(ball)` on the frame every clip level's ball first became resident and mirrored.
     pub just_filled: Option<usize>,
 }
@@ -186,14 +186,14 @@ pub struct FarStepDelta {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FarStep {
     applied: bool,
-    switch: [f32; 4],
+    switch: [f32; 6],
     filled: bool,
     fill_times: FarFillTimes,
 }
 
 impl FarStep {
     /// Records initial placement (`on = true` at `switch`) when the far field turns on.
-    pub fn place(&mut self, switch: [f32; 4]) {
+    pub fn place(&mut self, switch: [f32; 6]) {
         self.applied = true;
         self.switch = switch;
     }
@@ -209,7 +209,7 @@ impl FarStep {
     }
 
     /// The last switch distances handed to the frame.
-    pub fn switch(&self) -> [f32; 4] {
+    pub fn switch(&self) -> [f32; 6] {
         self.switch
     }
 
@@ -220,12 +220,12 @@ impl FarStep {
         streamer: &Streamer,
         mirror: &GpuWorld,
         elapsed_ms: u64,
-    ) -> [Option<u64>; 3] {
+    ) -> [Option<u64>; CLIP_LEVELS as usize] {
         let Some(clip) = streamer.config().residency.clip else {
-            return [None; 3];
+            return [None; CLIP_LEVELS as usize];
         };
         let Some(pending) = mirror.far_pending_by_level() else {
-            return [None; 3];
+            return [None; CLIP_LEVELS as usize];
         };
         let st = streamer.stats();
         let ball = chunks_in_ball(clip.r_clip) as usize;
@@ -260,7 +260,7 @@ impl FarStep {
         &mut self,
         on: bool,
         levels: u8,
-        switch: [f32; 4],
+        switch: [f32; 6],
         streamer: Option<&Streamer>,
         mirror: &mut GpuWorld,
         frame: &mut Frame,
@@ -292,32 +292,48 @@ mod tests {
     #[test]
     fn switch_t_computes_level_starts_and_far_limit_over_chunk_edge() {
         assert_eq!(CHUNK_EDGE, 64);
-        // r_full=16, r_clip=22, 3 levels:
-        // s_1 = (16 - 2) * 64 - 32 = 864
-        // s_2 = (22 - 2) * 128 - 64 = 2496
-        // s_3 = (22 - 2) * 256 - 128 = 4992
-        // limit = (22 - 2) * 64 * 8 = 10240
-        assert_eq!(switch_t(16, 22, 3), [864.0, 2496.0, 4992.0, 10240.0]);
-        // 2 levels (Portable): slot 2 stays f32::MAX, limit = (22 - 2) * 64 * 4 = 5120.
-        assert_eq!(switch_t(16, 22, 2), [864.0, 2496.0, f32::MAX, 5120.0]);
+        assert_eq!(
+            switch_t(16, 22, 5),
+            [864.0, 2496.0, 4992.0, 9984.0, 19968.0, 40960.0]
+        );
+        // 3 levels: slots 3..5 stay f32::MAX, limit = (22 - 2) * 64 * 8 = 10240.
+        assert_eq!(
+            switch_t(16, 22, 3),
+            [864.0, 2496.0, 4992.0, f32::MAX, f32::MAX, 10240.0]
+        );
+        // 2 levels (Portable): slots 2..5 stay f32::MAX, limit = (22 - 2) * 64 * 4 = 5120.
+        assert_eq!(
+            switch_t(16, 22, 2),
+            [864.0, 2496.0, f32::MAX, f32::MAX, f32::MAX, 5120.0]
+        );
         // Lowered full radius shifts level 1 inward while leaving coarser levels unchanged.
-        assert_eq!(switch_t(12, 22, 3), [608.0, 2496.0, 4992.0, 10240.0]);
+        assert_eq!(
+            switch_t(12, 22, 5),
+            [608.0, 2496.0, 4992.0, 9984.0, 19968.0, 40960.0]
+        );
         // Large full radii (5 cm worlds with wider r_full) stay strictly monotonic with at least
         // one blend width w_{k-1} between consecutive switch distances.
         for r_full in [32, 48, 100, 200] {
-            let t = switch_t(r_full, 22, 3);
-            assert!(t[1] >= t[0] + CHUNK_EDGE as f32, "r_full={r_full}: {t:?}");
+            let t = switch_t(r_full, 22, 5);
+            for k in 1..5 {
+                assert!(
+                    t[k] >= t[k - 1] + (CHUNK_EDGE << (k - 1)) as f32,
+                    "r_full={r_full} k={k}: {t:?}"
+                );
+            }
             assert!(
-                t[2] >= t[1] + (CHUNK_EDGE * 2) as f32,
-                "r_full={r_full}: {t:?}"
-            );
-            assert!(
-                t[3] >= t[2] + (CHUNK_EDGE * 4) as f32,
+                t[5] >= t[4] + (CHUNK_EDGE << 4) as f32,
                 "r_full={r_full}: {t:?}"
             );
         }
-        assert_eq!(switch_t(32, 22, 3), [1888.0, 2496.0, 4992.0, 10240.0]);
-        assert_eq!(switch_t(48, 22, 3), [2912.0, 2976.0, 4992.0, 10240.0]);
+        assert_eq!(
+            switch_t(32, 22, 3),
+            [1888.0, 2496.0, 4992.0, f32::MAX, f32::MAX, 10240.0]
+        );
+        assert_eq!(
+            switch_t(48, 22, 3),
+            [2912.0, 2976.0, 4992.0, f32::MAX, f32::MAX, 10240.0]
+        );
     }
 
     /// `far_levels`, `clip_residency` and `far_mirror_config` scale records and quads by the
@@ -336,8 +352,8 @@ mod tests {
         let high = far_mirror_config(base, Profile::High);
         assert_eq!(high.budget_bytes, base.budget_bytes + FAR_BUDGET);
         assert_eq!(high.clip_window, R_CLIP + 1);
-        assert_eq!(high.clip_records, 3 * CLIP_RECORDS);
-        assert_eq!(high.clip_quads, 3 * CLIP_QUADS);
+        assert_eq!(high.clip_records, u32::from(CLIP_LEVELS) * CLIP_RECORDS);
+        assert_eq!(high.clip_quads, u32::from(CLIP_LEVELS) * CLIP_QUADS);
 
         let portable = far_mirror_config(base, Profile::Portable);
         assert_eq!(portable.clip_records, 2 * CLIP_RECORDS);
@@ -405,36 +421,42 @@ mod tests {
         );
     }
 
-    /// Plan 0161 Phase 3: `FarFillTimes` records each clip level's completion independently once
-    /// its ball is resident and mirror-pending reaches zero, preserves the earliest timestamp,
-    /// and formats active levels (`L1`, `L2`, `L3`) for `flythrough` logs.
+    /// Plan 0161 Phase 3, Plan 0201 Phase 1: `FarFillTimes` records each clip level's completion
+    /// independently once its ball is resident and mirror-pending reaches zero, preserves the
+    /// earliest timestamp, and formats active levels (`L1..=L5`) for `flythrough` logs.
     #[test]
     fn far_fill_times_records_each_level_once_and_formats() {
         let mut t = FarFillTimes::default();
         assert_eq!(t.format_levels(3), "L1=-, L2=-, L3=-");
 
         // L3 reaches ball=100 but still has 2 mirror-pending tiles -> not recorded yet.
-        assert_eq!(t.record(3, 100, [10, 40, 100], [5, 3, 2], 800), [None; 3]);
-        assert_eq!(t.level_ms, [None, None, None]);
+        assert_eq!(
+            t.record(3, 100, [10, 40, 100, 0, 0], [5, 3, 2, 0, 0], 800),
+            [None; 5]
+        );
+        assert_eq!(t.level_ms, [None; 5]);
 
         // L3 drains to 0 pending -> recorded at 1200 ms.
         assert_eq!(
-            t.record(3, 100, [30, 80, 100], [5, 1, 0], 1200),
-            [None, None, Some(1200)]
+            t.record(3, 100, [30, 80, 100, 0, 0], [5, 1, 0, 0, 0], 1200),
+            [None, None, Some(1200), None, None]
         );
         assert_eq!(t.format_levels(3), "L1=-, L2=-, L3=1200 ms");
 
         // L2 finishes at 4500 ms; L3 timestamp stays pinned at 1200 ms.
         assert_eq!(
-            t.record(3, 100, [80, 100, 100], [2, 0, 0], 4500),
-            [None, Some(4500), None]
+            t.record(3, 100, [80, 100, 100, 0, 0], [2, 0, 0, 0, 0], 4500),
+            [None, Some(4500), None, None, None]
         );
         // L1 finishes at 11200 ms.
         assert_eq!(
-            t.record(3, 100, [100, 100, 100], [0, 0, 0], 11200),
-            [Some(11200), None, None]
+            t.record(3, 100, [100, 100, 100, 0, 0], [0, 0, 0, 0, 0], 11200),
+            [Some(11200), None, None, None, None]
         );
-        assert_eq!(t.level_ms, [Some(11200), Some(4500), Some(1200)]);
+        assert_eq!(
+            t.level_ms,
+            [Some(11200), Some(4500), Some(1200), None, None]
+        );
         assert_eq!(t.format_levels(3), "L1=11200 ms, L2=4500 ms, L3=1200 ms");
         assert_eq!(t.format_levels(2), "L1=11200 ms, L2=4500 ms");
     }

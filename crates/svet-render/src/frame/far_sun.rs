@@ -343,7 +343,10 @@ impl Frame {
         pass.set_bind_group(1, &g1, &[]);
         pass.dispatch_workgroups(GROUPS_PER_TILE, GROUPS_PER_TILE, tiles.len() as u32);
         drop(pass);
-        if !tiles.iter().any(|t| t.layer == 3) {
+        if !tiles
+            .iter()
+            .any(|t| t.layer == svet_world::lod::CLIP_LEVELS)
+        {
             return;
         }
         let (m1, m2) = (mip(store_mips, 0), mip(store_mips, 1));

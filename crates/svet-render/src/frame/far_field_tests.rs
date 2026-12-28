@@ -140,10 +140,10 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
         jitter: [0.0, 0.0],
         ..View::default()
     };
-    let far_switch = [100.0, 450.0, 900.0, 2000.0];
+    let far_switch = [100.0, 450.0, 900.0, f32::MAX, f32::MAX, 2000.0];
     let bounds = (
-        [100.0, 400.0, 800.0, 2000.0],
-        [450.0, 900.0, 2000.0, 2000.0],
+        [100.0, 400.0, 800.0, f32::MAX, f32::MAX, 2000.0],
+        [450.0, 900.0, 2000.0, 2000.0, 2000.0, 2000.0],
     );
     let ru = raster_uniform(&v, [64, 64], bounds, 0.0, [-8, -8, -8], [16, 16, 16]);
     let mk = |slot: u32, x0: f32, x1: f32| DrawChunk {

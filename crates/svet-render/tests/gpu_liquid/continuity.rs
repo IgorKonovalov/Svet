@@ -268,7 +268,7 @@ fn steep_alpine_valley_lake_has_zero_seam_across_switch_t0_oblique_and_nadir() {
     let near_extent = ChunkExtent::new([-2, -2, 0], [8, 2, 9]);
     let world = alpine_valley_lake_world(near_extent);
 
-    let switch_t = [160.0_f32, 640.0, 1600.0, 4000.0];
+    let switch_t = [160.0_f32, 640.0, 1600.0, f32::MAX, f32::MAX, 4000.0];
     let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
     cfg.clip_window = 18;
     cfg.clip_records = 512;
@@ -444,7 +444,7 @@ fn open_ocean_dropoff_has_zero_seam_across_switch_t0() {
         }
     }
 
-    let switch_t = [160.0_f32, 640.0, 1280.0, 2560.0];
+    let switch_t = [160.0_f32, 640.0, 1280.0, f32::MAX, f32::MAX, 2560.0];
     let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
     cfg.clip_window = 10;
     cfg.clip_records = 256;

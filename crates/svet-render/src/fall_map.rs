@@ -422,7 +422,7 @@ impl FallMapState {
         let mut top_vox = ext.max.0[2] * 64;
         if let Some(far) = world.far() {
             let edge = world.clip_window_edge();
-            for k in 0..usize::from(far.levels).min(3) {
+            for k in 0..usize::from(far.levels).min(usize::from(svet_world::lod::CLIP_LEVELS)) {
                 let shift = 6 + (k as u32 + 1);
                 let top_k = (far.min[k][2] + edge) << shift;
                 top_vox = top_vox.max(top_k);

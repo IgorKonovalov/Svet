@@ -432,7 +432,7 @@ fn far_lines(
         per * 262_144.0
     );
     // The clip chunks still waiting for the mirror join its latencies at their age now.
-    let mut waiting = [0usize; 3];
+    let mut waiting = [0usize; svet_world::lod::CLIP_LEVELS as usize];
     let now_ms = stream.tick_ms.last().copied().unwrap_or(0.0);
     for (&at, &(wanted, _)) in stream.clip_awaiting.iter().flatten() {
         let k = usize::from(at.level - 1);

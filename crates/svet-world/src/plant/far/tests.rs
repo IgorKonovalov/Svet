@@ -171,6 +171,8 @@ fn a_supplied_far_copy_is_written_as_given() {
         None,
         Some(supplied.clone()),
         None,
+        None,
+        None,
     ]);
     for k in 0..4u8 {
         let plant = Plant {

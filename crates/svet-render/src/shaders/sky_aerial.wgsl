@@ -415,7 +415,7 @@ fn aerial_r() -> f32 {
 
 @compute @workgroup_size(8, 8, 1)
 fn sky_aerial(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (far.levels > 3u || any(gid.xy >= vec2<u32>(AERIAL_XY))) {
+    if (far.levels > 5u || any(gid.xy >= vec2<u32>(AERIAL_XY))) {
         return;
     }
     let eye = params.views[0].origin;
@@ -434,7 +434,7 @@ fn sky_aerial(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @compute @workgroup_size(8, 8, 1)
 fn sky_aerial_brute(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (far.levels > 3u || any(gid.xy >= params.size)) {
+    if (far.levels > 5u || any(gid.xy >= params.size)) {
         return;
     }
     let pos = textureLoad(aerial_hit_pos, vec2<i32>(gid.xy), 0);

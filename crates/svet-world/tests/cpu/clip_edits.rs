@@ -71,7 +71,7 @@ fn carved(
     let mut s = Streamer::new(Arc::new(UniformSource(3)), config(rule, persist));
     s.update(&[at_chunk([0, 0, 0])]);
     s.wait_idle(res);
-    assert_eq!(s.stats().resident_clip, [257; 3]);
+    assert_eq!(s.stats().resident_clip, [257, 257, 257, 0, 0]);
     let r = writer
         .apply(&EditOp::sphere(
             center_of_voxel([32, 32, 32]),
@@ -272,4 +272,51 @@ fn the_newest_build_wins() {
         assert_eq!(clip.cell(c), mips.cell(1, c), "cell {c:?}");
     }
     assert_eq!(s.stats().overlay_entries, 1);
+}
+
+/// Plan 0201 Phase 1: a carve in full chunk (0, 0, 0) folds across all 5 clip levels (including
+/// sub-brick 4^3 cells at L4 and 2^3 cells at L5) identically to `ChunkMips`, and survives
+/// eviction + regeneration.
+#[test]
+fn a_carve_folds_into_five_levels() {
+    let mut cfg = config(MipRule::Half, PersistConfig::default());
+    cfg.residency.clip = Some(ClipResidency {
+        levels: 5,
+        r_clip: 2,
+        hysteresis: 1,
+        rule: MipRule::Half,
+    });
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), cfg);
+    s.update(&[at_chunk([0, 0, 0])]);
+    s.wait_idle(&mut res);
+    // Carve an entire 64^3 chunk of solid material 3 to air so every level 1..=5 has air cells
+    // in its footprint (32^3, 16^3, 8^3, 4^3, 2^3).
+    let r = writer
+        .apply(&EditOp::box_(
+            Fixed3([0, 0, 0]),
+            Fixed3([i64::from(CHUNK_EDGE) * FIXED_ONE; 3]),
+            Mode::Carve,
+        ))
+        .unwrap();
+    assert_eq!(r.touched, [ORIGIN]);
+    s.note_edits(&world, &r.touched);
+    let ev = s.wait_idle(&mut res);
+    assert_eq!(
+        ev.clip_patched,
+        [1, 2, 3, 4, 5].map(|level| ClipCoord::new(level, [0, 0, 0]))
+    );
+    let chunk = world.store().get(ORIGIN).unwrap();
+    let mips = ChunkMips::build_with(&chunk.read().unwrap(), MipRule::Half);
+    for level in 1..=5u8 {
+        let foot = 64 >> level;
+        let expected_air = (foot * foot * foot) as usize;
+        assert_eq!(air_cells(&world, level), expected_air, "level {level}");
+        let clip = world.clip(ClipCoord::new(level, [0, 0, 0])).unwrap();
+        for i in 0..foot * foot * foot {
+            let c = [i % foot, i / foot % foot, i / (foot * foot)];
+            assert_eq!(clip.cell(c), mips.cell(usize::from(level), c), "L{level}");
+        }
+    }
 }

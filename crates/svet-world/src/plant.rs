@@ -86,9 +86,9 @@ pub struct Item {
     /// material with its second wherever the plant writes it, near and far; remap 0 is the
     /// item as built. A [`Scattered`] plant's pick hash chooses one ([`Plant::remap`]).
     pub remaps: Vec<Arc<[(MaterialId, MaterialId)]>>,
-    /// Per clip level 1 to 3, the far copy as built ([`far`]); none until [`Item::with_far`]
-    /// or [`Item::with_far_copies`].
-    far: [Option<FarCopy>; 3],
+    /// Per clip level 1 to [`crate::clip::CLIP_LEVELS`], the far copy as built ([`far`]); none
+    /// until [`Item::with_far`] or [`Item::with_far_copies`].
+    far: [Option<FarCopy>; crate::clip::CLIP_LEVELS as usize],
     /// The columns the fill writes under, in the prefab's frame, built on first use.
     fill: OnceLock<Arc<[FillColumn]>>,
     /// The same for the level-1 far copy's cells.
@@ -132,9 +132,12 @@ impl Item {
         self.with_far_copies(copies)
     }
 
-    /// This item with the far copies `copies` at levels 1 to 3, supplied as given (a level of
-    /// `None` writes nothing there).
-    pub fn with_far_copies(mut self, copies: [Option<FarCopy>; 3]) -> Self {
+    /// This item with the far copies `copies` at levels 1 to [`crate::clip::CLIP_LEVELS`],
+    /// supplied as given (a level of `None` writes nothing there).
+    pub fn with_far_copies(
+        mut self,
+        copies: [Option<FarCopy>; crate::clip::CLIP_LEVELS as usize],
+    ) -> Self {
         self.far = copies;
         self.fill_far = OnceLock::new();
         self

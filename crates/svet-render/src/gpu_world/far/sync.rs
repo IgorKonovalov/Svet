@@ -5,10 +5,10 @@ use super::*;
 impl GpuWorld {
     /// Draws levels 1 to `levels` of the far field from the next sync on, their windows around
     /// the focus ([`GpuWorld::set_focus`]); 0 drops the far field. `switch` is where levels 1 to
-    /// 3 start along a ray and the far limit, voxels (the frame's `clip_switch`): the queue
-    /// uploads the clip chunks each level draws before those the finer level covers. A change
-    /// of the levels drops what the far field held and places it again.
-    pub fn set_far(&mut self, levels: u8, switch: [f32; 4]) {
+    /// 5 start along a ray and the far limit (index 5), voxels (the frame's `clip_switch`): the
+    /// queue uploads the clip chunks each level draws before those the finer level covers. A
+    /// change of the levels drops what the far field held and places it again.
+    pub fn set_far(&mut self, levels: u8, switch: [f32; SWITCH_LEN]) {
         let levels = levels.min(svet_world::lod::CLIP_LEVELS);
         if self.cfg.clip_window == 0 {
             return;
@@ -16,7 +16,7 @@ impl GpuWorld {
         if let Some(f) = self.far.as_mut()
             && f.levels == levels
         {
-            f.absent_stale |= f.switch[3] != switch[3];
+            f.absent_stale |= f.switch[N_LEVELS] != switch[N_LEVELS];
             f.switch = switch;
             return;
         }
@@ -37,17 +37,17 @@ impl GpuWorld {
         self.level_materials = None;
         self.level_store = columns::level_store_textures(&self.device, w as u32);
         let square = (w * w) as usize;
-        let mut table = vec![ABSENT; 3 * cube];
+        let mut table = vec![ABSENT; N_LEVELS * cube];
         table.truncate(usize::from(levels) * cube);
         let table_dirty = (0..table.len() as u32).collect();
         self.far = Some(FarState {
             levels,
-            min: [[0; 3]; 3],
-            placed: [false; 3],
+            min: [[0; 3]; N_LEVELS],
+            placed: [false; N_LEVELS],
             mesh: Some(MeshPool::new(
                 &self.device,
                 self.cfg.clip_quads,
-                (3 * cube) as u32,
+                (N_LEVELS * cube) as u32,
             )),
             switch,
             view: None,
@@ -58,10 +58,10 @@ impl GpuWorld {
             arrived: Vec::new(),
             held_back: HashSet::new(),
             prepared: {
-                let mut by_level: [ClipMeshes; 3] = Default::default();
+                let mut by_level: [ClipMeshes; N_LEVELS] = Default::default();
                 for (at, m) in std::mem::take(&mut self.clip_meshes) {
                     let l = usize::from(at.level).saturating_sub(1);
-                    if l < 3 {
+                    if l < N_LEVELS {
                         by_level[l].insert(at, m);
                     }
                 }
@@ -81,11 +81,11 @@ impl GpuWorld {
             scroll_deferred: false,
             radius: self.cfg.clip_window,
             ball: None,
-            marks: vec![1; 3 * square],
+            marks: vec![1; N_LEVELS * square],
             marks_dirty: Vec::new(),
             marks_all: true,
-            marks_stale: [true; 3],
-            marks_cursor: [0; 3],
+            marks_stale: [true; N_LEVELS],
+            marks_cursor: [0; N_LEVELS],
             flushed_uploaded_this_sync: false,
             liquid_chunks: HashSet::new(),
             stats: FarStats::default(),
@@ -122,14 +122,14 @@ impl GpuWorld {
         far.view = events.view;
         if far.ball != events.clip_ball {
             far.ball = events.clip_ball;
-            for l in 0..3 {
+            for l in 0..N_LEVELS {
                 far.mark_level_stale(l);
             }
         }
         for (at, p) in &events.clip_prepared {
             if let Ok(m) = p.0.clone().downcast::<ClipMesh>() {
                 let l = usize::from(at.level).saturating_sub(1);
-                if l < 3 {
+                if l < N_LEVELS {
                     far.prepared[l].insert(*at, m);
                 }
             }
@@ -137,7 +137,7 @@ impl GpuWorld {
         for &at in events.clip_loaded.iter().chain(&events.clip_patched) {
             if events.clip_patched.contains(&at) {
                 let l = usize::from(at.level).saturating_sub(1);
-                if l < 3 {
+                if l < N_LEVELS {
                     far.prepared[l].remove(&at);
                 }
             }
@@ -147,7 +147,7 @@ impl GpuWorld {
         }
         for &at in &events.clip_evicted {
             let l = usize::from(at.level).saturating_sub(1);
-            if l < 3 {
+            if l < N_LEVELS {
                 far.prepared[l].remove(&at);
             }
             far.unpend(at);
@@ -376,11 +376,7 @@ impl GpuWorld {
             return;
         }
         profiling::scope!("mirror sync: far upload");
-        let pending_lens = [
-            far.pending[0].len(),
-            far.pending[1].len(),
-            far.pending[2].len(),
-        ];
+        let pending_lens = std::array::from_fn(|l| far.pending[l].len());
         far.order.sync_params(
             self.window.focus.0,
             far.switch.map(f32::to_bits),

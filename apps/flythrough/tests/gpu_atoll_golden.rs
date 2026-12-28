@@ -191,7 +191,7 @@ fn render_far_shot(
     golden_name: &str,
     manual_ev: f32,
     near_rel: ([i32; 3], [i32; 3]),
-    switch_t: [f32; 4],
+    switch_t: [f32; 6],
     clip_specs: &[(u8, i32, i32, i32, f32, f32)],
 ) {
     let base = atoll::AtollSource::standalone(1);
@@ -266,7 +266,7 @@ fn atoll_shore_golden() {
         "atoll_shore.png",
         -9.59,
         ([-1, -1, -1], [2, 2, 5]),
-        [128.0, 256.0, 640.0, 5_600.0],
+        [128.0, 256.0, 640.0, f32::MAX, f32::MAX, 5_600.0],
         &[
             (1, 2, -1, 2, -128.0, 320.0),
             (2, 2, -1, 2, -256.0, 740.0),
@@ -284,7 +284,7 @@ fn atoll_overlook_golden() {
         "atoll_overlook.png",
         -9.83,
         ([-1, -1, 2], [1, 1, 6]),
-        [128.0, 256.0, 640.0, 5_000.0],
+        [128.0, 256.0, 640.0, f32::MAX, f32::MAX, 5_000.0],
         &[
             (1, 1, -1, 2, -128.0, 260.0),
             (2, 2, -1, 2, -256.0, 660.0),

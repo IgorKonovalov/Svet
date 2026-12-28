@@ -543,7 +543,7 @@ impl Run {
         mut r: Residency,
         l: &mut Loading,
     ) -> Stage {
-        let reach = (self.args.top_span(), self.live_switch()[3]);
+        let reach = (self.args.top_span(), self.live_switch()[5]);
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };

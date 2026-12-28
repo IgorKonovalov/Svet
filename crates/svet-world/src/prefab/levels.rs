@@ -2,6 +2,7 @@
 //! [`LEVEL_TILE`] voxels with an apron of [`LEVEL_APRON`], the cells kept in a sparse builder.
 
 use super::{BrickRef, PREFAB_BRICK_EDGE, Prefab};
+use crate::clip::CLIP_LEVELS;
 use crate::grow::SparseBricks;
 use crate::material::{AIR, MaterialId};
 use crate::mips::{MipRule, cube_level_at, majority};
@@ -10,8 +11,9 @@ use crate::mips::{MipRule, cube_level_at, majority};
 pub const LEVEL_TILE: i32 = 64;
 
 /// The voxels read around a tile's core: the half rule's exposure reads one cell further at
-/// each of three levels (1 + 2 + 4 voxels), rounded up to a brick so the tile stays aligned.
-pub const LEVEL_APRON: i32 = 8;
+/// each of five levels (`1 + 2 + 4 + 8 + 16 = 31` voxels), rounded up to a brick so the tile
+/// stays aligned across all five clip levels.
+pub const LEVEL_APRON: i32 = 32;
 
 /// The stand-in ground: the highest id, so a tie goes to the prefab's material.
 pub(super) const GROUND: MaterialId = MaterialId::MAX;
@@ -21,17 +23,18 @@ pub(super) const GROUND: MaterialId = MaterialId::MAX;
 const OUTSIDE: MaterialId = MaterialId::MAX - 1;
 
 /// The lattice offset of level `n` (the anchor in the middle of a cell in x and y and on a
-/// cell's floor in z), the per-axis box `[sx, sy, sz]` rounded up to 8 holding the offset
-/// prefab, and the enclosing cube's edge (`max(sx, sy, sz)`).
+/// cell's floor in z), the per-axis box `[sx, sy, sz]` rounded up to `max(8, 2^n)` holding the
+/// offset prefab, and the enclosing cube's edge (`max(sx, sy, sz)`).
 fn level_box(size: [u32; 3], anchor: [i32; 3], n: u8) -> ([i32; 3], [i32; 3], i32) {
     let e = 1i32 << n;
+    let align = e.max(8);
     let o = [
-        (e / 2 - anchor[0]).rem_euclid(8),
-        (e / 2 - anchor[1]).rem_euclid(8),
-        (-anchor[2]).rem_euclid(8),
+        (e / 2 - anchor[0]).rem_euclid(align),
+        (e / 2 - anchor[1]).rem_euclid(align),
+        (-anchor[2]).rem_euclid(align),
     ];
     let s = size.map(|v| v as i32);
-    let bound = [0, 1, 2].map(|k| ((s[k] + o[k]).max(1) + 7) / 8 * 8);
+    let bound = [0, 1, 2].map(|k| ((s[k] + o[k]).max(1) + align - 1) / align * align);
     let edge = bound[0].max(bound[1]).max(bound[2]);
     (o, bound, edge)
 }
@@ -276,35 +279,45 @@ fn downsample_structural(src: &Prefab) -> Prefab {
     super::Prefab::from_parts(dst_size, dst_grid, bricks, full_words, full_count)
 }
 
-/// Structural coarse mip levels `1..=3` of `p` in `p`'s local frame: level `n` covers `2^n`
-/// local voxels per cell with any-solid surface retention so thin architectural slabs stay
-/// watertight across every clip level.
-pub(super) fn structural_levels(p: &Prefab) -> [Prefab; 3] {
+/// Structural coarse mip levels `1..=CLIP_LEVELS` of `p` in `p`'s local frame: level `n`
+/// covers `2^n` local voxels per cell with any-solid surface retention so thin architectural
+/// slabs stay watertight across every clip level.
+pub(super) fn structural_levels(p: &Prefab) -> [Prefab; CLIP_LEVELS as usize] {
     let l1 = downsample_structural(p);
     let l2 = downsample_structural(&l1);
     let l3 = downsample_structural(&l2);
-    [l1, l2, l3]
+    let l4 = downsample_structural(&l3);
+    let l5 = downsample_structural(&l4);
+    [l1, l2, l3, l4, l5]
 }
 
 /// [`Prefab::levels`]: one tiled pass over each level's non-cubic `[sx, sy, sz]` box.
 ///
 /// Each level's lattice offset differs in x and y (`2^(n-1)` of the anchor), so each level
-/// reduces its own box; the three passes share the tile buffer and stop `cube_level_at` at
+/// reduces its own box; the five passes share the tile buffer and stop `cube_level_at` at
 /// depth `n`. Only [`MipRule::Half`] reads neighbour exposure across the tile edge, so
 /// [`MipRule::AnySolid`] and [`MipRule::Porous`] run with zero apron.
 pub(super) fn levels_tiled(
     p: &Prefab,
     anchor: [i32; 3],
     rule: MipRule,
-) -> [Option<(Prefab, [i32; 3])>; 3] {
-    let apron = if rule == MipRule::Half {
+) -> [Option<(Prefab, [i32; 3])>; CLIP_LEVELS as usize] {
+    let max_apron = if rule == MipRule::Half {
         LEVEL_APRON
     } else {
         0
     };
-    let r = LEVEL_TILE + 2 * apron;
-    let mut buf = vec![AIR; (r * r * r) as usize];
-    [1u8, 2, 3].map(|n| level_tiled(p, anchor, rule, n, apron, &mut buf))
+    let max_r = LEVEL_TILE + 2 * max_apron;
+    let mut buf = vec![AIR; (max_r * max_r * max_r) as usize];
+    [1u8, 2, 3, 4, 5].map(|n| {
+        let apron = if rule == MipRule::Half {
+            (1i32 << n).max(8)
+        } else {
+            0
+        };
+        let r = LEVEL_TILE + 2 * apron;
+        level_tiled(p, anchor, rule, n, apron, &mut buf[..(r * r * r) as usize])
+    })
 }
 
 fn level_tiled(
@@ -498,16 +511,28 @@ mod tests {
         }
     }
 
-    /// Reference cubic-tiled implementation over `[0..edge]^3` with `LEVEL_APRON` and full
-    /// `cube_levels_at`.
+    /// Reference cubic-tiled implementation over `[0..edge]^3` with per-level `Half` apron
+    /// (up to `LEVEL_APRON = 32` at L5) and `cube_level_at` across levels `1..=5`.
     fn levels_tiled_cubic_ref(
         p: &Prefab,
         anchor: [i32; 3],
         rule: MipRule,
-    ) -> [Option<(Prefab, [i32; 3])>; 3] {
-        let r = LEVEL_TILE + 2 * LEVEL_APRON;
-        let mut buf = vec![AIR; (r * r * r) as usize];
-        [1u8, 2, 3].map(|n| {
+    ) -> [Option<(Prefab, [i32; 3])>; CLIP_LEVELS as usize] {
+        let max_apron = if rule == MipRule::Half {
+            LEVEL_APRON
+        } else {
+            0
+        };
+        let max_r = LEVEL_TILE + 2 * max_apron;
+        let mut buf = vec![AIR; (max_r * max_r * max_r) as usize];
+        [1u8, 2, 3, 4, 5].map(|n| {
+            let apron = if rule == MipRule::Half {
+                (1i32 << n).max(8)
+            } else {
+                0
+            };
+            let r = LEVEL_TILE + 2 * apron;
+            let buf = &mut buf[..(r * r * r) as usize];
             let (o, edge) = level_cube(p.size(), anchor, n);
             let c_edge = edge >> n;
             let mut cells = SparseBricks::new([0; 3], [c_edge as u32; 3]);
@@ -517,17 +542,16 @@ mod tests {
                 for ty in 0..tiles {
                     for tx in 0..tiles {
                         let core = [tx, ty, tz].map(|t| t * LEVEL_TILE);
-                        let r0 = core.map(|c| c - LEVEL_APRON);
+                        let r0 = core.map(|c| c - apron);
                         let la = [0, 1, 2].map(|k| r0[k] - o[k]);
                         let lb = [0, 1, 2].map(|k| la[k] + r - 1);
                         if !writes_in(p, la, lb) {
                             continue;
                         }
-                        fill_tile(p, anchor, o, edge, r0, r, &mut buf);
-                        let levels = crate::mips::cube_levels_at(&buf, r, rule, r0);
-                        let level = &levels[usize::from(n - 1)];
+                        fill_tile(p, anchor, o, edge, r0, r, buf);
+                        let level = cube_level_at(buf, r, rule, r0, n);
                         let le = r >> n;
-                        let a = LEVEL_APRON >> n;
+                        let a = apron >> n;
                         let c0 = core.map(|c| c >> n);
                         let span = [0, 1, 2].map(|k| (LEVEL_TILE.min(edge - core[k])) >> n);
                         for z in 0..span[2] {

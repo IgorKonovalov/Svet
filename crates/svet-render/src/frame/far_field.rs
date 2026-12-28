@@ -13,6 +13,11 @@ pub(crate) fn raster_source() -> String {
     super::compose::compose(FAR_RASTER_MODULES)
 }
 
+/// Number of clip levels (`1..=CLIP_LEVELS`).
+const N_LEVELS: usize = svet_world::lod::CLIP_LEVELS as usize;
+/// Switch array length: one start per clip level plus the outer `far_limit` at index `5`.
+const SWITCH_LEN: usize = N_LEVELS + 1;
+
 /// The far uniform, as `common.wgsl` declares it.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
@@ -23,12 +28,13 @@ pub(crate) struct FarUniform {
     /// 1 while the coarsest level has an absent entry inside the far limit's ball
     /// (`GpuWorld::far_absent`): the hit pass's haze walk runs only then.
     absent: u32,
-    min: [[i32; 4]; 3],
-    switch_t: [f32; 4],
+    min: [[i32; 4]; N_LEVELS],
+    switch_t0: [f32; 4],
+    switch_t1: [f32; 4],
 }
 
 /// A raster pass's view and its ring's starts and ends ([`raster_switch`]).
-pub(crate) type RasterView = (RasterUniform, ([f32; 4], [f32; 4]));
+pub(crate) type RasterView = (RasterUniform, ([f32; SWITCH_LEN], [f32; SWITCH_LEN]));
 
 /// The raster uniform, as `far_raster.wgsl` declares it.
 #[repr(C)]
@@ -38,8 +44,10 @@ pub(crate) struct RasterUniform {
     row_y: [f32; 4],
     row_w: [f32; 4],
     origin: [f32; 4],
-    switch_t: [f32; 4],
-    end_t: [f32; 4],
+    switch_t0: [f32; 4],
+    switch_t1: [f32; 4],
+    end_t0: [f32; 4],
+    end_t1: [f32; 4],
     /// Near mirror window minimum in `64^3` level-0 chunks (`xyz`), for atomic parent-hold
     /// chunk-presence lookups inside `switch_t[0]` (Plan 0161 Phase 2).
     near_min: [i32; 4],
@@ -63,10 +71,10 @@ struct RasterTargets {
 /// directions that can face the eye (`facing_runs`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RasterDrawn {
-    /// Clip chunks drawn, levels 1 to 3.
-    pub chunks: [u32; 3],
-    /// Quads drawn, levels 1 to 3.
-    pub quads: [u64; 3],
+    /// Clip chunks drawn, levels 1 to 5.
+    pub chunks: [u32; N_LEVELS],
+    /// Quads drawn, levels 1 to 5.
+    pub quads: [u64; N_LEVELS],
     /// Fragments shaded under the steps view (`Frame::far_raster_reading`).
     pub fragments: u64,
 }
@@ -75,8 +83,8 @@ pub struct RasterDrawn {
 pub(crate) struct FarField {
     /// Whether the far field is drawn.
     pub(crate) on: bool,
-    /// Where levels 1 to 3 start along a ray and the far limit, voxels.
-    pub(crate) switch_t: [f32; 4],
+    /// Where levels 1 to 5 start along a ray and the far limit (index 5), voxels.
+    pub(crate) switch_t: [f32; SWITCH_LEN],
     pub(crate) uniform: wgpu::Buffer,
     raster_uniform: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
@@ -116,47 +124,47 @@ const OVERLAP: f32 = 16.0;
 pub(crate) const SEAM: [f32; 2] = [128.0, 128.0];
 
 /// Width of the world-space cell-hash dissolve band between clip level `k` and `k + 1`
-/// (`k = 1` -> `1.5 * band`, `k = 2` -> `3.0 * band`, capped at 25% of the inner ring span).
-fn ring_dissolve_band(switch_t: [f32; 4], band: f32, k: usize) -> f32 {
-    if band <= 0.0 {
+/// (`k = 1..=4` -> `1.5 * 2^(k - 1) * band`, capped at 25% of the inner ring span).
+fn ring_dissolve_band(switch_t: [f32; SWITCH_LEN], band: f32, k: usize) -> f32 {
+    if band <= 0.0 || k == 0 || k >= N_LEVELS {
         return 0.0;
     }
-    let scale = if k == 1 { 1.5 } else { 3.0 };
+    let scale = 1.5 * (1u32 << (k - 1)) as f32;
     let span = (switch_t[k] - switch_t[k - 1]).max(0.0);
     (scale * band).min(0.25 * span)
 }
 
-/// The ring rule (ADR-0095): where the raster draws each of `levels` levels along a ray, from
-/// the hit pass's `switch_t`. Level `k` starts at its start less [`OVERLAP`] times its cell in
-/// voxels (`2^(k - 1)`) and less its dissolve band (`band` for level 1, [`ring_dissolve_band`]
-/// for levels 2 and 3), so its surface reaches in front of the finer level's last fragments at a
-/// grazing angle and dissolves cleanly across `switch_t[1]` / `switch_t[2]`, ending at the next
-/// level's start (the last level at the far limit). Returns the starts with the far limit last,
-/// and the ends.
-fn raster_switch(switch_t: [f32; 4], band: f32, levels: u8) -> ([f32; 4], [f32; 4]) {
-    let limit = switch_t[3];
-    let b1 = if levels >= 2 {
-        ring_dissolve_band(switch_t, band, 1)
-    } else {
-        0.0
-    };
-    let b2 = if levels >= 3 {
-        ring_dissolve_band(switch_t, band, 2)
-    } else {
-        0.0
-    };
-    let start = |k: usize| switch_t[k] - OVERLAP * (1u32 << k) as f32;
-    let end = |k: usize| {
-        if k + 1 < usize::from(levels) {
+/// The ring rule (ADR-0095, ADR-0142): where the raster draws each of `levels` levels along a
+/// ray, from the hit pass's `switch_t`. Level `k` starts at its start less [`OVERLAP`] times
+/// its cell in voxels (`2^(k - 1)`) and less its dissolve band (`band` for level 1,
+/// [`ring_dissolve_band`] for levels `2..=5`), so its surface reaches in front of the finer
+/// level's last fragments at a grazing angle and dissolves cleanly across `switch_t[1..5]`,
+/// ending at the next level's start (the last level at the far limit). Returns the starts with
+/// the far limit last, and the ends.
+fn raster_switch(
+    switch_t: [f32; SWITCH_LEN],
+    band: f32,
+    levels: u8,
+) -> ([f32; SWITCH_LEN], [f32; SWITCH_LEN]) {
+    let limit = switch_t[N_LEVELS];
+    let mut starts = [limit; SWITCH_LEN];
+    let mut ends = [limit; SWITCH_LEN];
+    for k in 0..N_LEVELS {
+        let b = if k == 0 {
+            band
+        } else if k < usize::from(levels) {
+            ring_dissolve_band(switch_t, band, k)
+        } else {
+            0.0
+        };
+        starts[k] = switch_t[k] - OVERLAP * (1u32 << k) as f32 - b;
+        ends[k] = if k + 1 < usize::from(levels) {
             switch_t[k + 1]
         } else {
             limit
-        }
-    };
-    (
-        [start(0) - band, start(1) - b1, start(2) - b2, limit],
-        [end(0), end(1), end(2), limit],
-    )
+        };
+    }
+    (starts, ends)
 }
 
 const PLANE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
@@ -209,7 +217,7 @@ impl FarField {
         let layout = raster_layout(device);
         Self {
             on: false,
-            switch_t: [0.0; 4],
+            switch_t: [0.0; SWITCH_LEN],
             seam: SEAM,
             levels_view: false,
             all_faces: false,
@@ -337,7 +345,13 @@ impl FarField {
     /// level otherwise, and the switch distances.
     pub(crate) fn uniform_for(&self, world: &GpuWorld) -> FarUniform {
         let mut u = FarUniform {
-            switch_t: self.switch_t,
+            switch_t0: [
+                self.switch_t[0],
+                self.switch_t[1],
+                self.switch_t[2],
+                self.switch_t[3],
+            ],
+            switch_t1: [self.switch_t[4], self.switch_t[5], 0.0, 0.0],
             ..FarUniform::default()
         };
         if let Some(f) = world.far()
@@ -369,7 +383,7 @@ impl FarField {
             self.switch_t[0],
             self.seam[0],
             self.seam[1],
-            self.switch_t[3],
+            self.switch_t[N_LEVELS],
         ]
     }
 
@@ -486,10 +500,10 @@ impl FarField {
                 drawn.chunks[l] += u32::from(drawn.quads[l] > before);
             }
         };
-        // Draw level 1 -> 2 -> 3 so exact depth ties in ring overlaps keep the finer level;
-        // within each level draw strictly interior chunks front-to-back with `RING_CLIP = false`
-        // (Early-Z on) before boundary chunks with `RING_CLIP = true`.
-        for l in 0..3 {
+        // Draw level 1 -> 2 -> 3 -> 4 -> 5 so exact depth ties in ring overlaps keep the finer
+        // level; within each level draw strictly interior chunks front-to-back with
+        // `RING_CLIP = false` (Early-Z on) before boundary chunks with `RING_CLIP = true`.
+        for l in 0..N_LEVELS {
             draw_list(false, &draws.interior[l]);
             draw_list(true, &draws.boundary[l]);
         }
@@ -728,7 +742,7 @@ fn raster_pipeline_over(
 fn raster_uniform(
     v: &View,
     size: [u32; 2],
-    (switch_t, end_t): ([f32; 4], [f32; 4]),
+    (switch_t, end_t): ([f32; SWITCH_LEN], [f32; SWITCH_LEN]),
     dissolve_band: f32,
     near_min: [i32; 3],
     near_size: [i32; 3],
@@ -753,8 +767,10 @@ fn raster_uniform(
         row_y: row(ay, v.up, by),
         row_w: [v.fwd[0], v.fwd[1], v.fwd[2], 0.0],
         origin: [v.origin[0], v.origin[1], v.origin[2], dissolve_band],
-        switch_t,
-        end_t,
+        switch_t0: [switch_t[0], switch_t[1], switch_t[2], switch_t[3]],
+        switch_t1: [switch_t[4], switch_t[5], 0.0, 0.0],
+        end_t0: [end_t[0], end_t[1], end_t[2], end_t[3]],
+        end_t1: [end_t[4], end_t[5], 0.0, 0.0],
         near_min: [near_min[0], near_min[1], near_min[2], near_mod as i32],
         near_size: [near_size[0], near_size[1], near_size[2], 0],
     }
@@ -791,50 +807,43 @@ fn box_in_view(u: &RasterUniform, min: [f32; 3], max: [f32; 3]) -> (f32, f32, bo
 /// true`, sorted front-to-back by `near`).
 #[derive(Default)]
 struct VisibleDraws {
-    interior: [Vec<DrawChunk>; 3],
-    boundary: [Vec<DrawChunk>; 3],
+    interior: [Vec<DrawChunk>; N_LEVELS],
+    boundary: [Vec<DrawChunk>; N_LEVELS],
 }
 
 /// Partitions `chunks` into per-level interior and boundary lists sorted front-to-back by `near`.
 fn partition_visible(
     chunks: impl Iterator<Item = DrawChunk>,
     u: &RasterUniform,
-    (start, end): ([f32; 4], [f32; 4]),
-    far_switch: [f32; 4],
+    (start, end): ([f32; SWITCH_LEN], [f32; SWITCH_LEN]),
+    far_switch: [f32; SWITCH_LEN],
     band: f32,
     levels: u8,
     finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
 ) -> VisibleDraws {
-    let mut interior: [Vec<(f32, DrawChunk)>; 3] = Default::default();
-    let mut boundary: [Vec<(f32, DrawChunk)>; 3] = Default::default();
-    let b1 = if levels >= 2 {
-        ring_dissolve_band(far_switch, band, 1)
-    } else {
-        0.0
-    };
-    let b2 = if levels >= 3 {
-        ring_dissolve_band(far_switch, band, 2)
-    } else {
-        0.0
-    };
-    let inner_safe = [
-        start[0],
-        if b1 > 0.0 {
-            far_switch[1] + 32.0
+    let mut interior: [Vec<(f32, DrawChunk)>; N_LEVELS] = Default::default();
+    let mut boundary: [Vec<(f32, DrawChunk)>; N_LEVELS] = Default::default();
+    let bands: [f32; N_LEVELS] = std::array::from_fn(|k| {
+        if k > 0 && k < usize::from(levels) {
+            ring_dissolve_band(far_switch, band, k)
         } else {
-            start[1]
-        },
-        if b2 > 0.0 {
-            far_switch[2] + 64.0
+            0.0
+        }
+    });
+    let inner_safe: [f32; N_LEVELS] = std::array::from_fn(|k| {
+        if k > 0 && bands[k] > 0.0 {
+            far_switch[k] + 16.0 * (1u32 << k) as f32
         } else {
-            start[2]
-        },
-    ];
-    let outer_safe = [
-        end[0] - if b1 > 0.0 { b1 + 32.0 } else { 0.0 },
-        end[1] - if b2 > 0.0 { b2 + 64.0 } else { 0.0 },
-        end[2],
-    ];
+            start[k]
+        }
+    });
+    let outer_safe: [f32; N_LEVELS] = std::array::from_fn(|k| {
+        if k + 1 < N_LEVELS && bands[k + 1] > 0.0 {
+            end[k] - (bands[k + 1] + 16.0 * (1u32 << (k + 1)) as f32)
+        } else {
+            end[k]
+        }
+    });
     for d in chunks {
         let k = usize::from(d.level);
         let (near, far, inside) = box_in_view(u, d.min, d.max);
@@ -867,12 +876,12 @@ fn partition_visible(
 /// sorted front-to-back by `near`: those inside the view's frustum whose faces' box comes nearer
 /// than their level's end and reaches past its raster start ([`raster_switch`]), or lies inside
 /// the start over a finer chunk not mirrored (`finer_mirrored` false: level 0 for level 1,
-/// level `k - 1` for levels 2 and 3), which the chunk is drawn in place of (Plan 0161 Phase 2).
+/// level `k - 1` for levels `2..=5`), which the chunk is drawn in place of (Plan 0161 Phase 2).
 fn visible(
     pool: &MeshPool,
     u: &RasterUniform,
-    bounds: ([f32; 4], [f32; 4]),
-    far_switch: [f32; 4],
+    bounds: ([f32; SWITCH_LEN], [f32; SWITCH_LEN]),
+    far_switch: [f32; SWITCH_LEN],
     band: f32,
     levels: u8,
     finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,

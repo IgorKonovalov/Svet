@@ -1,6 +1,6 @@
 # 0201: Five-level far clipmap and MeshPool eviction
 
-> **Status:** approved 2026-12-26
+> **Status:** in-progress 2026-12-27
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0028, ADR-0095, ADR-0116, ADR-0119, ADR-0122, ADR-0132, ADR-0136, ADR-0143
@@ -107,13 +107,19 @@ pub(crate) struct FarUniform {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `CLIP_LEVELS = 5`, sub-brick edit mips and 5-ring shaders | dev | not started |
+| 1: Walking skeleton — `CLIP_LEVELS = 5`, sub-brick edit mips and 5-ring shaders | dev | done (`apps/flora/src/palm.rs` mechanical `FarCopy` array update; `determinism.rs` 5-level `mips_hash`) |
 | 2: Pixel-footprint `r_clip` sizing and `MeshPool` covered/far-limit eviction | dev | not started |
 | 3: Watertight L1..L5 `fs_clip` stitch, liquid/aerial continuity and `4 km` scene horizons | dev | not started |
 | 4: RTX 3080 ABBA frame/VRAM readings and lavapipe gate verification | dev | not started |
 | 5: Owner Linux review window across `4.1 km` mountains and `2.05 km` Notre-Dame | human | not started |
 
 ### Notes
+
+- **Phase 1 deviations:**
+  - `apps/flora/src/palm.rs`: mechanical update to `build_palm_far_copies` (`[Option<FarCopy>; 5]`) for the widened `Item::with_far_copies` signature.
+  - `apps/flythrough/tests/cpu/determinism.rs`: updated `World::mips_hash` constant (`0x6cc1_4fda_4b7f_5188` -> `0x2093_5d84_fe9d_0e65`) for 5 mip levels (`MIP_LEVELS = 5`, `75` mip bricks); `voxel_hash` + edit ops vector (`0x2b6b_6a0d_1f9b_8d75`) and `mip_vectors` L1..L3 hashes remain bit-identical.
+  - `apps/flythrough/tests/cpu/settings_file.rs`: updated expected floor far limit annotation `[1024 m far limit]` -> `[4096 m far limit]` for 5 levels.
+  - Observed pre-existing failure on base SHA `2fc068801` in `svet-render::gpu_frame::composite_precomputed_open_cam_and_flag_any_marks` (`composite.wgsl` already has two `open_cam_0` call sites at lines 538 and 648); left untouched outside Plan 0201 scope.
 
 ### Close triggers
 

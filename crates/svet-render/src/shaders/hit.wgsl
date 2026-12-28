@@ -610,7 +610,7 @@ fn main(
     @builtin(workgroup_id) wgid: vec3<u32>,
 ) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     let in_bounds = gid.x < params.size.x && gid.y < params.size.y;

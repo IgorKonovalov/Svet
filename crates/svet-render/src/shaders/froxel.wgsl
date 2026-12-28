@@ -494,7 +494,7 @@ fn froxel_temporal_blend(
 
 @compute @workgroup_size(4, 4, 4)
 fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     let grid = froxel_u.grid_count.xyz;

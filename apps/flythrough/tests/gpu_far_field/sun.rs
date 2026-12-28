@@ -10,7 +10,7 @@ const FAR_WALL: ([i32; 3], [i32; 3]) = ([4000, -2000, 0], [4200, 2000, 1000]);
 
 /// `r_full` 4 and `r_clip` 22: level 1 from 128 voxels (the hard switch at 96), `s_2` 2560,
 /// `s_3` 5120 and the far limit `(22 - 2) 64 8` = 10 240.
-const WALL_SWITCH: [f32; 4] = [SWITCH_1, 2560.0, 5120.0, 10240.0];
+const WALL_SWITCH: [f32; 6] = [SWITCH_1, 2560.0, 5120.0, f32::MAX, f32::MAX, 10240.0];
 
 /// The plane with [`FAR_WALL`], the near store over [`NEAR`] and the three levels generated
 /// over what the views and the horizon toward +x cross: |y| under 1024 voxels, x from the eye
@@ -122,7 +122,7 @@ fn key_frame(rig: &mut FarRig, camera: &svet_render::Camera, frames: usize) -> V
         .map(|((p, r), g)| KeyPx {
             p: *p,
             n: svet_render::test_support::octa16_normal(r[0], r[1]),
-            level: (r[3] >> 7) & 3,
+            level: (r[3] >> 7) & 7,
             found: r[3] & 1 != 0,
             slot: g[1],
         })
@@ -393,7 +393,7 @@ fn a_caster_past_512_voxels_shadows_inside_the_window() {
         ..camera_looking_x([-40.5, 0.5, 40.5])
     };
     for (el, shadowed) in [(45.0, true), (55.0, false)] {
-        let Some(mut rig) = rig_at(&world, false, &place, [f32::MAX; 4]) else {
+        let Some(mut rig) = rig_at(&world, false, &place, [f32::MAX; 6]) else {
             return;
         };
         set_sun(&mut rig, el);
@@ -464,7 +464,7 @@ fn far_canyon_reads_lower_sky_visibility_than_open_plateau() {
     let Some((device, queue)) = software_device(64 << 20) else {
         return;
     };
-    let switch = [64.0, f32::MAX, f32::MAX, 1.0e9];
+    let switch = [64.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         clip_window: 8,
@@ -507,7 +507,7 @@ fn far_canyon_reads_lower_sky_visibility_than_open_plateau() {
         let pair = read_rgba16f(&device, &queue, visibility_pair(frame));
         let (mut floor, mut wall) = (Vec::new(), Vec::new());
         for ((p, r), g) in pos.iter().zip(&info).zip(&pair) {
-            if r[3] & 1 == 0 || (r[3] >> 7) & 3 == 0 || p[3] < switch[0] + 64.0 {
+            if r[3] & 1 == 0 || (r[3] >> 7) & 7 == 0 || p[3] < switch[0] + 64.0 {
                 continue;
             }
             let n = svet_render::test_support::octa16_normal(r[0], r[1]);

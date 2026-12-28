@@ -72,7 +72,12 @@ fn far_rig(world: &World, on: bool, levels: u8) -> Option<FarRig> {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    rig_at(world, on, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9])
+    rig_at(
+        world,
+        on,
+        &place,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+    )
 }
 
 /// Where and how large the far field is placed.
@@ -86,7 +91,7 @@ struct Place {
 
 /// `world` mirrored with levels 1 to `place.levels` placed around `place.focus`, drawn when
 /// `on` with the switch distances `switch`.
-fn rig_at(world: &World, on: bool, place: &Place, switch: [f32; 4]) -> Option<FarRig> {
+fn rig_at(world: &World, on: bool, place: &Place, switch: [f32; 6]) -> Option<FarRig> {
     let (device, queue) = software_device(place.budget)?;
     Some(rig_with(device, queue, world, on, place, switch))
 }
@@ -98,7 +103,7 @@ fn rig_with(
     world: &World,
     on: bool,
     place: &Place,
-    switch: [f32; 4],
+    switch: [f32; 6],
 ) -> FarRig {
     let budget = place.budget;
     let cfg = GpuWorldConfig {
@@ -165,7 +170,7 @@ impl FarRig {
             .map(|(p, r)| Px {
                 p: *p,
                 n: svet_render::test_support::octa16_normal(r[0], r[1]),
-                level: (r[3] >> 7) & 3,
+                level: (r[3] >> 7) & 7,
                 found: r[3] & 1 != 0,
             })
             .collect()
@@ -261,7 +266,7 @@ fn an_unmirrored_finer_clip_chunk_shows_the_coarser_level() {
         clip_records: 2048,
         budget: 192 << 20,
     };
-    let switch = [THREE[0], THREE[1], f32::MAX, 1024.0];
+    let switch = [THREE[0], THREE[1], f32::MAX, f32::MAX, f32::MAX, 1024.0];
     let Some(mut rig) = rig_at(&world, true, &place, switch) else {
         return;
     };
@@ -358,7 +363,7 @@ fn the_far_field_follows_the_focus() {
     let Some((device, queue)) = software_device(192 << 20) else {
         return;
     };
-    let switch = [SWITCH_1, f32::MAX, f32::MAX, 1.0e9];
+    let switch = [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let cfg = GpuWorldConfig {
         budget_bytes: 192 << 20,
         clip_window: CLIP_WINDOW,
@@ -385,7 +390,7 @@ fn the_far_field_follows_the_focus() {
     sync_all(&mut rig.gpu, &world);
     let far = svet_render::debug::far_stats(&rig.gpu).expect("the far field is set");
     println!("after the move: {far:?}");
-    assert_eq!(far.moves, [1, 0, 0]);
+    assert_eq!(far.moves, [1, 0, 0, 0, 0]);
     let hits = rig.hits_from(&camera_looking_x(eye));
     let b = &hits[px_index(BOX_PX)];
     assert!(b.found, "the moved box pixel hits");
@@ -546,7 +551,7 @@ fn a_still_camera_gets_the_same_far_hits_every_frame() {
         (pos, info)
     };
     let (a, b) = (read(), read());
-    let far = a.1.iter().filter(|r| (r[3] >> 7) & 3 == 1).count();
+    let far = a.1.iter().filter(|r| (r[3] >> 7) & 7 == 1).count();
     assert!(far > 1000, "{far} level-1 pixels");
     let pos_differ =
         a.0.iter()
@@ -599,7 +604,7 @@ fn the_canyon_has_a_far_field() {
     };
     // Level 1 from 64 voxels (`s_1 - w_1 / 2` at a near radius of 1.5 chunks), level 2 from
     // 768, the far limit 1800: inside each level's 8 clip chunks around the eye.
-    let switch = [64.0, 768.0, f32::MAX, 1800.0];
+    let switch = [64.0, 768.0, f32::MAX, f32::MAX, f32::MAX, 1800.0];
     let camera = flythrough::camera_looking_at(
         shot.eye.map(|v| v as f32 + 0.5),
         shot.target.map(|v| v as f32 + 0.5),
@@ -660,7 +665,7 @@ fn stamped_castle_fills_all_three_clip_levels() {
         clip_records: 8192,
         budget: 256 << 20,
     };
-    let switch = [64.0, 512.0, 1024.0, 4096.0];
+    let switch = [64.0, 512.0, 1024.0, f32::MAX, f32::MAX, 4096.0];
     let camera = svet_render::Camera {
         position: eye.into(),
         yaw: (yaw_deg as f32).to_radians(),
@@ -956,7 +961,7 @@ fn lit_pixels(rig: &FarRig, frame: &Frame, size: [u32; 2], light: [u32; 2]) -> V
             LitPx {
                 p,
                 n: svet_render::test_support::octa16_normal(info[f][0], info[f][1]),
-                level: (info[f][3] >> 7) & 3,
+                level: (info[f][3] >> 7) & 7,
                 acc: [a[0], a[1], a[2]],
                 direct: [dr[0], dr[1], dr[2]],
                 filtered: lum3([fl[0], fl[1], fl[2]]),
@@ -1101,7 +1106,10 @@ fn pass_frame(
     use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
     let high = svet_render::RenderSettings::profile(svet_render::Profile::High);
     let mut frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
-    frame.set_far_field(true, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]);
+    frame.set_far_field(
+        true,
+        [SWITCH_1, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9],
+    );
     svet_render::debug::set_far_seam(&mut frame, 0.0, ramp);
     frame.set_look(LookSettings {
         far_normal: LookSettings::DEFAULT_FAR_NORMAL,
@@ -1610,7 +1618,7 @@ fn a_far_rest_is_still_under_the_jitter() {
 /// Brief 4b's three levels: `r_full` 4 and `r_clip` 6, so `s_1` 128, `s_2` 512, `s_3` 1024 and
 /// the far limit 2048 voxels; the hit pass's starts are `s_k - w_k / 2` (the fly-through's
 /// `switch_t`).
-const THREE: [f32; 4] = [96.0, 448.0, 896.0, 2048.0];
+const THREE: [f32; 6] = [96.0, 448.0, 896.0, f32::MAX, f32::MAX, 2048.0];
 
 /// The plane with the near store over [`NEAR`] and levels 1 to 3 generated over each level's
 /// ball of `r_clip` 6 around the eye (two clip chunks deep about z 0).
@@ -1630,7 +1638,7 @@ fn three_world() -> World {
 }
 
 /// [`three_world`] mirrored with levels 1 to 3 around the eye, drawn at `switch`.
-fn three_rig(world: &World, switch: [f32; 4]) -> Option<FarRig> {
+fn three_rig(world: &World, switch: [f32; 6]) -> Option<FarRig> {
     let place = Place {
         focus: VoxelCoord(EYE.map(|v| v as i32)),
         levels: 3,
@@ -1655,7 +1663,7 @@ fn assert_three_levels(hits: &[Px], s1: f32) -> [usize; 4] {
         assert!(h.p[2].abs() < 1e-3, "pixel {i}: a hit at z {}", h.p[2]);
         assert!(near(h.n, [0.0, 0.0, 1.0]), "pixel {i}: normal {:?}", h.n);
         assert!(
-            t <= THREE[3],
+            t <= THREE[5],
             "pixel {i}: a hit at t {t} past the far limit"
         );
         let want = match t {
@@ -1697,7 +1705,7 @@ fn the_first_switch_follows_the_live_r_full() {
     let Some(mut rig) = three_rig(&world, THREE) else {
         return;
     };
-    let r3 = [32.0, THREE[1], THREE[2], THREE[3]];
+    let r3 = [32.0, THREE[1], THREE[2], THREE[3], THREE[4], THREE[5]];
     for (switch, s1) in [(r3, 32.0), (THREE, THREE[0])] {
         rig.gpu.set_far(3, switch);
         rig.frame.set_far_field(true, switch);
@@ -1782,7 +1790,7 @@ fn level_columns_and_far_field_preserve_exact_heights_at_z_15000() {
         clip_records: 4096,
         budget: 192 << 20,
     };
-    let switch = [64.0, 512.0, 1024.0, 4096.0];
+    let switch = [64.0, 512.0, 1024.0, f32::MAX, f32::MAX, 4096.0];
     let Some(mut rig) = rig_at(&world, true, &place, switch) else {
         return;
     };
@@ -1844,7 +1852,7 @@ fn level_columns_and_far_field_preserve_exact_heights_at_z_15000() {
         if r[3] & 1 == 0 {
             continue;
         }
-        let level = (r[3] >> 7) & 3;
+        let level = (r[3] >> 7) & 7;
         if level == 0 {
             continue;
         }

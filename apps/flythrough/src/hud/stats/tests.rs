@@ -886,7 +886,7 @@ fn the_far_row_names_the_clip_chunks_in_view_still_waiting() {
     let mut s = HudStats::fixed();
     let mut far = FarSample {
         levels: 3,
-        resident: [44_228, 43_491, 24_127],
+        resident: [44_228, 43_491, 24_127, 0, 0],
         ball: 44_473,
         waiting: Some(310),
         live_bytes: 94 << 20,
@@ -913,7 +913,7 @@ fn the_far_row_names_the_clip_chunks_in_view_still_waiting() {
             HudColor::Yellow
         )
     );
-    far.resident = [44_473; 3];
+    far.resident = [44_473; 5];
     far.waiting = None;
     s.world.far = Some(far);
     assert_eq!(

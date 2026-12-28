@@ -820,7 +820,7 @@ fn liquid_trace_world_hit(
         var t_far = 0.0;
 
         if (run_near) {
-            let near_end = select(select(BIG, far.switch_t.x, far.levels > 0u), 1.0e6, is_shadow);
+            let near_end = select(select(BIG, far.switch_t0.x, far.levels > 0u), 1.0e6, is_shadow);
             march_material = want_mat;
             sky_rule = is_shadow;
             brick_coarse_t = select(
@@ -912,7 +912,7 @@ fn liquid_trace_world_hit(
 @compute @workgroup_size(8, 8, 1)
 fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     if (gid.x >= params.size.x || gid.y >= params.size.y) {

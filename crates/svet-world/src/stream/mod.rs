@@ -1051,7 +1051,10 @@ impl Streamer {
             persisted_ram_bytes: p.ram_bytes,
             spilled_chunks: p.spilled.len(),
             persist_over_cap: p.ram_bytes > self.cfg.persist.ram_cap_bytes,
-            resident_clip: self.clip.as_ref().map_or([0; 3], ClipPlan::resident),
+            resident_clip: self
+                .clip
+                .as_ref()
+                .map_or([0; CLIP_LEVELS as usize], ClipPlan::resident),
             queued_clip,
             clip_in_flight: self.clip.as_ref().map_or(0, ClipPlan::in_flight),
             generated_clip: self.generated_clip,

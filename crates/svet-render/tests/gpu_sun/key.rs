@@ -360,7 +360,7 @@ fn sun_3d_overhang_arch_and_switch_t_parity() {
         &src,
         2,
     );
-    let switch = [72.0, f32::MAX, f32::MAX, 1.0e9];
+    let switch = [72.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let cfg = GpuWorldConfig {
         budget_bytes: 64 << 20,
         clip_window: 4,
@@ -469,7 +469,7 @@ fn sun_3d_overhang_arch_and_switch_t_parity() {
         if r[3] & 1 == 0 || p[2].abs() > 0.5 {
             continue;
         }
-        let lvl = (r[3] >> 7) & 3;
+        let lvl = (r[3] >> 7) & 7;
         let lum = 0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2];
         if lvl == 0 && (54.0..70.0).contains(&p[3]) {
             near_luma.push(lum);
@@ -516,7 +516,7 @@ fn moving_sun_across_60_degrees_triggers_zero_far_normal_dispatches() {
         &src,
         1,
     );
-    let switch = [64.0, f32::MAX, f32::MAX, 1.0e9];
+    let switch = [64.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let cfg = GpuWorldConfig {
         budget_bytes: 32 << 20,
         clip_window: 1,

@@ -368,7 +368,7 @@ pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
         size: wgpu::Extent3d {
             width: side,
             height: side,
-            depth_or_array_layers: 3,
+            depth_or_array_layers: u32::from(svet_world::lod::CLIP_LEVELS),
         },
         mip_level_count: if edge > 0 { COLUMN_MIPS } else { 1 },
         sample_count: 1,
@@ -425,8 +425,8 @@ pub(super) fn store_texture(
     })
 }
 
-/// The clip levels' static normal store ([`store_texture`]): three layers of [`level_texture`]'s
-/// mip 0's size and addressing, and the two mips over level 3.
+/// The clip levels' static normal store ([`store_texture`]): `CLIP_LEVELS` layers of
+/// [`level_texture`]'s mip 0's size and addressing, and the two mips over the coarsest level.
 pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::Texture; 2] {
     let side = if edge > 0 {
         edge * COLUMN_CELLS as u32
@@ -434,7 +434,13 @@ pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::T
         4
     };
     [
-        store_texture(device, "level normal store", [side, side], 3, 1),
+        store_texture(
+            device,
+            "level normal store",
+            [side, side],
+            u32::from(svet_world::lod::CLIP_LEVELS),
+            1,
+        ),
         store_texture(
             device,
             "level normal store mips",
@@ -488,8 +494,8 @@ fn clear_store_tile(queue: &wgpu::Queue, store: &wgpu::Texture, origin: [u32; 2]
 }
 
 /// Clears a level tile's store texels at column `col`'s wrapped place in layer `layer` of
-/// [`level_store_textures`] of edge `edge`, and for level 3 (`layer` 2) its two store mips,
-/// to not computed.
+/// [`level_store_textures`] of edge `edge`, and for the coarsest level (`layer` 4) its two
+/// store mips, to not computed.
 pub(super) fn clear_level_store_tile(
     queue: &wgpu::Queue,
     store: &[wgpu::Texture; 2],
@@ -499,7 +505,7 @@ pub(super) fn clear_level_store_tile(
 ) {
     let origin = col.map(|c| (c.rem_euclid(edge) * COLUMN_CELLS) as u32);
     clear_store_tile(queue, &store[0], origin, layer);
-    if layer == 2 {
+    if layer == u32::from(svet_world::lod::CLIP_LEVELS) - 1 {
         let per = COLUMN_CELLS as u32;
         for m in 1..=2u32 {
             clear_store_rect(queue, &store[1], origin.map(|v| v >> m), 0, m - 1, per >> m);
@@ -683,7 +689,7 @@ pub(super) struct LevelColumnCache {
 impl LevelColumnCache {
     pub(super) fn new(edge: i32) -> Self {
         let e = edge.max(0) as usize;
-        let n = 3 * e * e;
+        let n = usize::from(svet_world::lod::CLIP_LEVELS) * e * e;
         Self {
             edge,
             slot_version: vec![0; n],

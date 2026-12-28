@@ -527,9 +527,10 @@ impl Frame {
     }
 
     /// Draws the far field the mirror holds ([`GpuWorld::set_far`]) when `on`, rasterised,
-    /// its levels starting at `switch_t`'s first three distances along a ray (voxels) and ending
-    /// at its fourth (ADR-0028, ADR-0095). The raster keeps its targets at the internal size.
-    pub fn set_far_field(&mut self, on: bool, switch_t: [f32; 4]) {
+    /// its levels starting at `switch_t`'s first five distances along a ray (voxels) and ending
+    /// at its sixth (ADR-0028, ADR-0095, ADR-0142). The raster keeps its targets at the internal
+    /// size.
+    pub fn set_far_field(&mut self, on: bool, switch_t: [f32; 6]) {
         self.far.on = on;
         self.far.switch_t = switch_t;
         let size = [self.targets.width, self.targets.height];

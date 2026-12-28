@@ -122,14 +122,10 @@ impl GpuWorld {
     }
 
     /// Pending far-field clip uploads plus dirty far-field column tiles per clip level
-    /// (`[L1, L2, L3]`); `None` when the far field is not set.
-    pub fn far_pending_by_level(&self) -> Option<[u64; 3]> {
+    /// (`[L1..=L5]`); `None` when the far field is not set.
+    pub fn far_pending_by_level(&self) -> Option<[u64; N_LEVELS]> {
         let f = self.far.as_ref()?;
-        let mut out = [
-            f.pending[0].len() as u64,
-            f.pending[1].len() as u64,
-            f.pending[2].len() as u64,
-        ];
+        let mut out = std::array::from_fn(|l| f.pending[l].len() as u64);
         for &(k, _) in f
             .dirty_columns
             .iter()
@@ -158,9 +154,9 @@ impl GpuWorld {
         let mut s = f.stats.clone();
         s.levels = f.levels;
         s.pending = f.total_pending();
-        s.cells = [0; 3];
-        s.solid = [0; 3];
-        s.air = [0; 3];
+        s.cells = [0; N_LEVELS];
+        s.solid = [0; N_LEVELS];
+        s.air = [0; N_LEVELS];
         for (at, h) in &f.held {
             let l = usize::from(at.level) - 1;
             if h.entry == EMPTY_BIT {
@@ -171,7 +167,7 @@ impl GpuWorld {
                 s.cells[l] += 1;
             }
         }
-        s.quads = [0; 3];
+        s.quads = [0; N_LEVELS];
         if let Some(p) = &f.mesh {
             for d in p.draws.values() {
                 s.quads[usize::from(d.level) - 1] += u64::from(d.ends[5]);
@@ -183,7 +179,8 @@ impl GpuWorld {
         }
         s.table_bytes = (f.table.len() + f.marks.len()) as u64 * 4;
         s.column_bytes =
-            columns::mip_bytes(self.level_columns.width(), self.level_columns.height()) * 3
+            columns::mip_bytes(self.level_columns.width(), self.level_columns.height())
+                * u64::from(self.level_columns.depth_or_array_layers())
                 + self
                     .level_store
                     .iter()
@@ -194,8 +191,8 @@ impl GpuWorld {
 
     /// Per level, the `Cells` clip chunks held, their quads meshed alone (as drawn) and meshed
     /// against their neighbours as `world` holds them: what meshing alone costs.
-    pub(crate) fn far_mesh_alone_cost(&self, world: &World) -> [[u64; 3]; 3] {
-        let mut out = [[0; 3]; 3];
+    pub(crate) fn far_mesh_alone_cost(&self, world: &World) -> [[u64; 3]; N_LEVELS] {
+        let mut out = [[0; 3]; N_LEVELS];
         let Some(f) = self.far.as_ref() else {
             return out;
         };
