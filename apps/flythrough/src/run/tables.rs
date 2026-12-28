@@ -126,7 +126,10 @@ pub(crate) fn set_sky_and_styles(
         if ws.cloud_coverage > 0.0 {
             c.coverage = c.coverage.max(ws.cloud_coverage);
         }
-        if ws.wind_m_s[0] != 0.0 || ws.wind_m_s[1] != 0.0 {
+        if let Some(s) = modes.weather_modes.sim.storm_sample() {
+            c.wind_m_s = s.axis_xy;
+            c.time_s = s.cloud_travel_m;
+        } else if ws.wind_m_s[0] != 0.0 || ws.wind_m_s[1] != 0.0 {
             c.wind_m_s = ws.wind_m_s;
         }
     }

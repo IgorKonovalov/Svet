@@ -2,8 +2,10 @@
 //! Schneider's 3D cloud-pocket afterglow, and subterranean `WeatherZone` micro-climates
 //! (`ADR-0134`, `Plan 0182` Phase 2).
 
-use svet_render::debug::{exposure_tiles, fall_map, read_buffer, set_clouds_every_pixel};
-use svet_render::exposure::Exposure;
+use svet_render::debug::{
+    compute_passes, exposure_tiles, fall_map, read_buffer, set_clouds_every_pixel,
+};
+use svet_render::exposure::{AutoExposure, Exposure};
 use svet_render::settings::{
     Lighting, LookSettings, RenderScale, ToneMap, UpscalerChoice, ViewMode, WaterReflection,
 };
@@ -11,7 +13,7 @@ use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::test_support::{FrameSetters, WorldRig};
 use svet_render::{
     Camera, CloudQuality, Clouds, DirectedStrike, GpuWorld, LightSettings, RenderSettings,
-    VolumetricQuality, Weather, WeatherQuality, WeatherZone, WeatherZoneKind, wgpu,
+    VolumetricQuality, Weather, WeatherQuality, WeatherState, WeatherZone, WeatherZoneKind, wgpu,
 };
 use svet_world::{AIR, ChunkExtent, FnSource, Material, MaterialFlags, MaterialTable, World};
 
@@ -291,8 +293,20 @@ fn check_five_stage_bolt_and_cloud_pocket(rig: &mut WorldRig) {
         "DirectedStrike bolt and impact must leave meter_tiles bit-identical"
     );
 
-    // 3. Enable clouds (`Low`, 16 x 16 quarter-res) to verify t = 0.6 s 3D cloud-pocket afterglow
-    //    and pure intra-cloud ("sheet") lightning with +0 B extra 3D light texture.
+    // 3. Verify bolt occlusion behind the foreground rock pillar, uniform near-plane clipping
+    //    (0 rogue pixels), and untimed AutoExposure `"lightning"` pass-order parity.
+    check_bolt_occlusion_near_plane_and_auto_exposure(
+        rig,
+        &light,
+        contact_tick,
+        bolt_from,
+        bolt_to,
+        pocket_m,
+        &base_img,
+    );
+
+    // 4. Enable clouds (`Low`, 16 x 16 quarter-res) to verify t = 0.6 s 3D cloud-pocket afterglow,
+    //    non-pocket sky invariance, and pure intra-cloud ("sheet") lightning with +0 B light volume.
     check_cloud_pocket_and_sheet(
         rig,
         &light,
@@ -302,6 +316,165 @@ fn check_five_stage_bolt_and_cloud_pocket(rig: &mut WorldRig) {
         pocket_m,
         floor_base,
     );
+}
+
+fn check_bolt_occlusion_near_plane_and_auto_exposure(
+    rig: &mut WorldRig,
+    light: &LightSettings,
+    contact_tick: u64,
+    bolt_from: [f32; 3],
+    bolt_to: [f32; 3],
+    pocket_m: [f32; 3],
+    base_img: &[u8],
+) {
+    // (a) Horizontal bolt crossing strictly behind the foreground rock pillar (`x = 2.8..3.4 m`,
+    //     `y = 3.0..3.5 m`, `z < 5.6 m`) at `t = -1/60 s` (`impact = 0`, `leader ~ 0.85`):
+    //     open sky on both sides lights up while the foreground pillar stays completely occluded.
+    let mut w_occ = Weather::new(7);
+    w_occ.set_tick(contact_tick - 1);
+    w_occ.add_directed_strike(DirectedStrike {
+        tick: contact_tick,
+        from_m: [300.0, -90.0, 75.0],
+        to_m: [300.0, 120.0, 75.0],
+        seed: 13,
+        strength: 1.0,
+        forks: 0,
+    });
+    rig.frame.set_weather(&w_occ);
+    rig.frame.restart_as_new();
+    rig.step(light);
+    let occ_img = rig.frame.read_rgba8();
+    let left_lit = (0..18)
+        .flat_map(|y| (0..10).map(move |x| (x, y)))
+        .filter(|&(x, y)| pixel_luma(&occ_img, W, x, y) > pixel_luma(base_img, W, x, y) + 0.25)
+        .count();
+    let right_lit = (0..18)
+        .flat_map(|y| (22..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| pixel_luma(&occ_img, W, x, y) > pixel_luma(base_img, W, x, y) + 0.25)
+        .count();
+    let pillar_delta = (0..20)
+        .flat_map(|y| (15..=16).map(move |x| (x, y)))
+        .map(|(x, y)| (pixel_luma(&occ_img, W, x, y) - pixel_luma(base_img, W, x, y)).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        left_lit >= 3 && right_lit >= 3,
+        "bolt behind pillar must remain bright in open sky on both sides (left={left_lit}, right={right_lit})"
+    );
+    assert!(
+        pillar_delta < 0.01,
+        "foreground rock pillar must occlude bolt behind it (max pillar delta={pillar_delta:.4})"
+    );
+
+    // (d1) Near-plane straddling off-frustum segment (`z_a = -200.4 m`, `z_b = +499.6 m`, `y = 1000 m`):
+    //      uniform spine clip produces 0 rogue stretched triangles across the viewport at full peak.
+    let mut w_straddle = Weather::new(7);
+    w_straddle.set_tick(contact_tick);
+    w_straddle.add_directed_strike(DirectedStrike {
+        tick: contact_tick,
+        from_m: [-200.0, 1000.0, 1.2],
+        to_m: [500.0, 1000.0, 1.2],
+        seed: 29,
+        strength: 1.0,
+        forks: 0,
+    });
+    rig.frame.set_weather(&w_straddle);
+    rig.frame.restart_as_new();
+    rig.step(light);
+    let straddle_img = rig.frame.read_rgba8();
+    let rogue_sky_px = (0..18)
+        .flat_map(|y| (0..12).chain(20..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| {
+            (pixel_luma(&straddle_img, W, x, y) - pixel_luma(base_img, W, x, y)).abs() > 0.01
+        })
+        .count();
+    assert_eq!(
+        rogue_sky_px, 0,
+        "near-plane straddling off-frustum segment must produce 0 rogue sky pixels at peak stroke (got {rogue_sky_px})"
+    );
+    w_straddle.set_tick(contact_tick - 1);
+    rig.frame.set_weather(&w_straddle);
+    rig.frame.restart_as_new();
+    rig.step(light);
+    let straddle_lead = rig.frame.read_rgba8();
+    assert_eq!(
+        straddle_lead, base_img,
+        "near-plane straddling off-frustum segment must produce 0 rogue pixels across full viewport"
+    );
+
+    // (d2) Untimed AutoExposure `"lightning"` pass-order parity and exposure_now scaling:
+    //      frame 0 latches `ex = 0.03`, frame 1 transitions `"exposure"` to `2.0` AFTER `"lightning"`,
+    //      so untimed frame 1 must match `Manual(0.03)` byte-identically (and open 2 compute passes,
+    //      while idle clear weather keeps the 1-pass coalesced path).
+    let make_auto = |val: f32| {
+        Exposure::Auto(AutoExposure {
+            min: val,
+            max: val,
+            tau_light: 0.0,
+            tau_cone: 0.0,
+            rate_ev_s: 0.0,
+            ..AutoExposure::default()
+        })
+    };
+    let set_exp = |frame: &mut svet_render::Frame, exposure: Exposure| {
+        let mut s = frame.settings();
+        s.lighting.exposure = exposure;
+        frame.apply_settings(&s);
+    };
+    let mut w_bolt = Weather::new(7);
+    w_bolt.set_tick(contact_tick);
+    w_bolt.trigger_bolt(contact_tick, bolt_from, bolt_to, pocket_m, 1.0);
+
+    set_exp(&mut rig.frame, Exposure::Manual(0.03));
+    rig.frame.set_weather(&w_bolt);
+    rig.frame.restart_as_new();
+    rig.step(light);
+    let manual_lo = rig.frame.read_rgba8();
+
+    set_exp(&mut rig.frame, make_auto(0.03));
+    rig.frame.set_weather(&Weather::default());
+    rig.frame.restart_as_new();
+    rig.step(light);
+    assert_eq!(
+        compute_passes(&rig.frame),
+        1,
+        "idle untimed encode must keep 1 coalesced ComputePass"
+    );
+    set_exp(&mut rig.frame, make_auto(2.0));
+    rig.frame.set_weather(&w_bolt);
+    rig.step(light);
+    let auto_transition = rig.frame.read_rgba8();
+    assert_eq!(
+        compute_passes(&rig.frame),
+        2,
+        "untimed encode with lightning must split before exposure (2 ComputePasses)"
+    );
+    let sky_bolt_diff = (0..18)
+        .flat_map(|y| (0..12).chain(20..W).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            (pixel_luma(&auto_transition, W, x, y) - pixel_luma(&manual_lo, W, x, y)).abs()
+        })
+        .fold(0.0_f32, f32::max);
+    assert!(
+        sky_bolt_diff < 0.01,
+        "untimed AutoExposure lightning must run before exposure and match Manual(0.03) (max diff={sky_bolt_diff:.4})"
+    );
+
+    // Next frame reads the `2.0` exposure written by the previous frame's `"exposure"` pass.
+    rig.step(light);
+    let auto_hi = rig.frame.read_rgba8();
+    let lo_sl: &[u8] = &auto_transition;
+    let hi_sl: &[u8] = &auto_hi;
+    let sum_lo: f32 = (0..20)
+        .flat_map(|y| (0..W).map(move |x| pixel_luma(lo_sl, W, x, y)))
+        .sum();
+    let sum_hi: f32 = (0..20)
+        .flat_map(|y| (0..W).map(move |x| pixel_luma(hi_sl, W, x, y)))
+        .sum();
+    assert!(
+        sum_hi > sum_lo * 1.5,
+        "lightning HDR radiance must scale with exposure_state.current (lo={sum_lo:.2}, hi={sum_hi:.2})"
+    );
+    set_exp(&mut rig.frame, Exposure::Manual(1.0));
 }
 
 fn check_cloud_pocket_and_sheet(
@@ -345,6 +518,17 @@ fn check_cloud_pocket_and_sheet(
     assert!(
         glow_sky_b > base_sky_b + 0.15,
         "t=0.6 s afterglow must illuminate cloud's 3D charge pocket (base_b={base_sky_b:.4}, glow_b={glow_sky_b:.4})"
+    );
+    // (b) Non-pocket sky far from `pocket_m` (right edge `x in 26..W`, > 3 km off-axis) stays invariant.
+    let non_pocket_delta = (0..16)
+        .flat_map(|y| (26..W).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            (pixel_rgb(&glow_img, W, x, y)[2] - pixel_rgb(&cloud_base_img, W, x, y)[2]).abs()
+        })
+        .fold(0.0_f32, f32::max);
+    assert!(
+        non_pocket_delta < 0.015,
+        "t=0.6 s cloud-pocket afterglow must leave distant non-pocket sky invariant (max delta={non_pocket_delta:.4})"
     );
 
     let mut w_sheet = Weather::new(7);
@@ -498,7 +682,10 @@ fn check_sealed_60m_cavern_zones(rig: &mut WorldRig) {
         "outside tunnel must stay 100 % dry when Drip zone is active"
     );
 
-    // 2. Snow zone: cavern floor frosts white (`~0.90`).
+    // 2. Wind-slanted (`slant = [0.5, 0.0]`) 60 m WeatherZone ceiling trace.
+    check_slanted_cavern_zone(rig, &light, drip_zone);
+
+    // 3. Snow zone: cavern floor frosts white (`~0.90`).
     rig.camera = basin_cam;
     rig.frame.set_weather_zones(&[WeatherZone {
         kind: WeatherZoneKind::Snow,
@@ -511,8 +698,42 @@ fn check_sealed_60m_cavern_zones(rig: &mut WorldRig) {
         "Snow zone cavern floor must coat with frost albedo (~0.90, got {frost_alb:.3})"
     );
 
-    // 3. Shaded view: Spores bioluminescence + Arcs vault 3D lightning inside the cavern.
+    // 4. Shaded view: cavern lake Drip rings, Spores bioluminescence, and Arcs vault 3D lightning.
     check_cavern_spores_and_arcs(rig, &light, drip_zone);
+}
+
+fn check_slanted_cavern_zone(rig: &mut WorldRig, light: &LightSettings, drip_zone: WeatherZone) {
+    // `u_x = 61.0 m` sits past `aabb_max_m.x = 60.0` in slanted coords, yet its world ceiling
+    // start `p_xy = (61 - 0.5*58, 56) = (32, 56)` sits inside the cavern and lands at z = 5 m;
+    // conversely `(53, 62)` sits outside `y <= 60` and hits the solid roof (`z > 59 m`).
+    let mut w_slant = Weather::new(7);
+    w_slant.set_state_immediate(WeatherState {
+        wind_m_s: [6.0, 0.0],
+        ..WeatherState::clear()
+    });
+    rig.frame.set_weather(&w_slant);
+    rig.camera = Camera {
+        position: [48.0, 56.0, 10.0].into(),
+        yaw: 0.0,
+        pitch: -0.45,
+        vfov: 60f32.to_radians(),
+    };
+    rig.frame.set_weather_zones(&[drip_zone]);
+    rig.frame.restart_as_new();
+    rig.step(light);
+    let fm_slant = fall_map(&rig.frame).expect("slanted zone fall map");
+    let slanted_in = read_fall_texel(&rig.device, &rig.queue, &fm_slant, 61.0, 56.0);
+    let slanted_out = read_fall_texel(&rig.device, &rig.queue, &fm_slant, 53.0, 62.0);
+    assert!(
+        (slanted_in[0] - 5.0).abs() < 0.35,
+        "wind-slanted 60 m WeatherZone ceiling trace must reach cavern floor at z=5 m (got {slanted_in:?})"
+    );
+    assert!(
+        slanted_out[0] > 59.0,
+        "wind-slanted ray starting outside zone ceiling must not enter cavern (got {slanted_out:?})"
+    );
+    rig.frame.set_weather(&Weather::default());
+    rig.frame.restart_as_new();
 }
 
 fn check_cavern_spores_and_arcs(rig: &mut WorldRig, light: &LightSettings, drip_zone: WeatherZone) {
@@ -520,6 +741,38 @@ fn check_cavern_spores_and_arcs(rig: &mut WorldRig, light: &LightSettings, drip_
         view: ViewMode::Shaded,
         ..LookSettings::default()
     });
+    // (c) Shaded cavern underground LIQUID lake (`x in 28..38, y in 36..44, z = 5 m`) Drip rings.
+    let dim_lake_light = LightSettings {
+        intensity: 2.0,
+        ..*light
+    };
+    rig.camera = Camera {
+        position: [33.0, 38.0, 9.5].into(),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: -1.30,
+        vfov: 60f32.to_radians(),
+    };
+    rig.frame.set_weather(&Weather::default());
+    rig.frame.set_weather_zones(&[]);
+    rig.step(&dim_lake_light);
+    let lake_dry = rig.frame.read_rgba8();
+
+    let mut w_drip = Weather::new(7);
+    w_drip.set_tick(24);
+    rig.frame.set_weather(&w_drip);
+    rig.frame.set_weather_zones(&[drip_zone]);
+    rig.step(&dim_lake_light);
+    let lake_drip = rig.frame.read_rgba8();
+    let ring_px = (0..W)
+        .flat_map(|y| (0..W).map(move |x| (x, y)))
+        .filter(|&(x, y)| pixel_luma(&lake_drip, W, x, y) > pixel_luma(&lake_dry, W, x, y) + 0.04)
+        .count();
+    assert!(
+        ring_px >= 4,
+        "shaded cavern Drip zone must draw concentric ripple rings on underground LIQUID lake (got {ring_px} px)"
+    );
+    rig.frame.set_weather(&Weather::default());
+
     rig.camera = Camera {
         position: [10.0, 32.0, 28.0].into(),
         yaw: 0.0,

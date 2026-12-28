@@ -136,7 +136,7 @@ fn fall_map_trace(
     let vox_m = select(0.10, params.voxel_size, params.voxel_size > 0.0);
 
     let u_xy_m = (vec2<f32>(f32(gx), f32(gy)) + 0.5) * cell_m;
-    let zone_ceil = weather_zone_trace_ceiling(u_xy_m);
+    let zone_ceil = weather_zone_trace_ceiling(u_xy_m, slant);
     let in_zone = zone_ceil.y > 0.5;
     let trace_ceil_m = select(z_ceil_m, zone_ceil.x - 0.05, in_zone);
     let d = normalize(vec3<f32>(slant.x, slant.y, -1.0));

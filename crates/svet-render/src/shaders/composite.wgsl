@@ -1051,12 +1051,19 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         let imp = weather.discharge.y;
         if (imp > 0.001 && rec.found) {
             let p_hit_m = rec.p * vox_m;
-            let dist_m = length(p_hit_m - weather.impact_pos.xyz);
-            let r_inv = dist_m / 45.0;
-            let atten = 1.0 / (1.0 + r_inv * r_inv);
-            let facing = max(rec.n.z, 0.22);
-            let imp_rgb = vec3<f32>(0.92, 0.95, 1.0) * (imp * 6.5 * atten * facing);
-            c += imp_rgb * ex;
+            var imp_gate = ws.sky_open;
+            if (weather_in_arcs_zone(weather.impact_pos.xyz)) {
+                imp_gate = select(0.0, 1.0, weather_in_arcs_zone(p_hit_m));
+            }
+            if (imp_gate > 0.001) {
+                let dist_m = length(p_hit_m - weather.impact_pos.xyz);
+                let r_inv = dist_m / 45.0;
+                let atten = 1.0 / (1.0 + r_inv * r_inv);
+                let facing = max(rec.n.z, 0.22);
+                let imp_rgb =
+                    vec3<f32>(0.92, 0.95, 1.0) * (imp * 6.5 * atten * facing * imp_gate);
+                c += imp_rgb * ex;
+            }
         }
     }
     c = apply_night_tint(c, ex);

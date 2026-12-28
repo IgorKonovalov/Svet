@@ -305,6 +305,7 @@ impl Frame {
             strike,
             hit_pos: &self.targets.hit_pos[self.cur],
             liquid_mul: self.liquid.composite_inputs(liquid_active)[1],
+            exposure_state: self.exposure.state_uniform(),
             liquid_active,
             output_size,
             internal_size,

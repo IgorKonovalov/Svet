@@ -31,6 +31,8 @@ pub(crate) const LIGHTNING_SEGMENTS_BYTES: u64 =
 const LIGHTNING_FLAG_LIQUID_ACTIVE: u32 = 1 << 0;
 /// `LightningUniform::counts[1]` bit: frame uses `ToneMap::Identity` rather than ACES.
 const LIGHTNING_FLAG_IDENTITY_TONE: u32 = 1 << 1;
+/// `LightningUniform::counts[1]` bit: frame uses `Exposure::Auto` (`exposure_state.current`).
+const LIGHTNING_FLAG_AUTO_EXPOSURE: u32 = 1 << 2;
 
 /// One 3D lightning channel segment uploaded to `lightning.wgsl` (`48 B`, `Pod`, `Zeroable`).
 #[repr(C)]
@@ -112,7 +114,7 @@ fn lightning_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     };
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("lightning"),
-        entries: &[uniform(0), storage_ro(1), tex_2d(2), tex_2d(3)],
+        entries: &[uniform(0), storage_ro(1), tex_2d(2), tex_2d(3), uniform(4)],
     })
 }
 
@@ -227,6 +229,7 @@ pub(crate) struct LightningPrepare<'a> {
     pub(crate) strike: Option<ActiveStrike>,
     pub(crate) hit_pos: &'a wgpu::Texture,
     pub(crate) liquid_mul: &'a wgpu::Texture,
+    pub(crate) exposure_state: &'a wgpu::Buffer,
     pub(crate) liquid_active: bool,
     pub(crate) output_size: [u32; 2],
     pub(crate) internal_size: [u32; 2],
@@ -404,6 +407,9 @@ impl LightningState {
         if (args.params.lighting & crate::frame::LIGHTING_IDENTITY_TONE_MAP) != 0 {
             flags |= LIGHTNING_FLAG_IDENTITY_TONE;
         }
+        if (args.params.lighting & crate::frame::LIGHTING_AUTO_EXPOSURE) != 0 {
+            flags |= LIGHTNING_FLAG_AUTO_EXPOSURE;
+        }
         let branch_fade = 0.14 + 0.86 * (-st.age_s.max(0.0) * 7.5).exp();
         let u = LightningUniform {
             cam_origin: [v.origin[0], v.origin[1], v.origin[2], vox_m],
@@ -436,6 +442,7 @@ impl LightningState {
                 Res::Buf(&buf),
                 Res::Tex(args.hit_pos),
                 Res::Tex(args.liquid_mul),
+                Res::Buf(args.exposure_state),
             ],
         );
         // 2 instanced ribbons per segment: even = hot core filament, odd = wide ionised halo.

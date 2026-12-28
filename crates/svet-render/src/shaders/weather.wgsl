@@ -116,9 +116,33 @@ fn weather_zone_at(p_m: vec3<f32>) -> vec4<f32> {
     return out;
 }
 
-// Returns `vec2(ceiling_z_m, found_0_or_1)` for `fall_map.wgsl` when `u_xy_m` sits inside any
-// active `Drip` or `Snow` subterranean `WeatherZone` footprint (picking lowest `ceiling_z_m`).
-fn weather_zone_trace_ceiling(u_xy_m: vec2<f32>) -> vec2<f32> {
+// Returns true when world-metre `p_m` sits inside any active subterranean `Arcs` zone AABB.
+fn weather_in_arcs_zone(p_m: vec3<f32>) -> bool {
+    if (!weather_zones_active()) {
+        return false;
+    }
+    let count = min(weather.zone_info.x, MAX_WEATHER_ZONES);
+    for (var i = 0u; i < count; i++) {
+        let z = weather.zones[i];
+        if (z.wind_kind.w < 0.5 || abs(z.wind_kind.z - 3.0) > 0.25) {
+            continue;
+        }
+        let lo = z.min_ceil.xyz;
+        let hi = z.max_inten.xyz;
+        let ceil_z = min(z.min_ceil.w, hi.z);
+        if (p_m.x >= lo.x && p_m.x <= hi.x
+            && p_m.y >= lo.y && p_m.y <= hi.y
+            && p_m.z >= lo.z && p_m.z <= ceil_z) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Returns `vec2(ceiling_z_m, found_0_or_1)` for `fall_map.wgsl` when the wind-slanted ray at
+// `u_xy_m` enters any active `Drip` or `Snow` subterranean `WeatherZone` ceiling footprint
+// (`p_xy = u_xy_m - slant * ceil_z`, picking lowest `ceiling_z_m`).
+fn weather_zone_trace_ceiling(u_xy_m: vec2<f32>, slant: vec2<f32>) -> vec2<f32> {
     if (!weather_zones_active()) {
         return vec2<f32>(0.0, 0.0);
     }
@@ -135,9 +159,10 @@ fn weather_zone_trace_ceiling(u_xy_m: vec2<f32>) -> vec2<f32> {
         if (kind > 1.5) {
             continue;
         }
-        if (u_xy_m.x >= z.min_ceil.x && u_xy_m.x <= z.max_inten.x
-            && u_xy_m.y >= z.min_ceil.y && u_xy_m.y <= z.max_inten.y) {
-            let ceil_z = min(z.min_ceil.w, z.max_inten.z);
+        let ceil_z = min(z.min_ceil.w, z.max_inten.z);
+        let p_xy = u_xy_m - slant * ceil_z;
+        if (p_xy.x >= z.min_ceil.x && p_xy.x <= z.max_inten.x
+            && p_xy.y >= z.min_ceil.y && p_xy.y <= z.max_inten.y) {
             if (ceil_z < best_ceil) {
                 best_ceil = ceil_z;
                 found = 1.0;

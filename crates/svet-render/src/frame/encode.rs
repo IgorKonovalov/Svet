@@ -1048,6 +1048,7 @@ impl Frame {
             );
             let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
             let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
+            let defer_exposure = lightning.is_some() || precip.is_some();
             let mut tone_copied = false;
             let mut iter = passes.enumerate().peekable();
             loop {
@@ -1062,7 +1063,9 @@ impl Frame {
                     });
                     loop {
                         let Some(&(i, _)) = iter.peek() else {
-                            self.exposure.dispatch(&mut pass, &exp_bind);
+                            if !defer_exposure {
+                                self.exposure.dispatch(&mut pass, &exp_bind);
+                            }
                             done = true;
                             break;
                         };
@@ -1100,13 +1103,21 @@ impl Frame {
                     break;
                 }
             }
+            if defer_exposure {
+                if let Some(plan) = lightning {
+                    self.encode_lightning(encoder, plan, None);
+                }
+                if let Some(plan) = precip {
+                    self.encode_precip(encoder, plan, None);
+                }
+                pass_count += 1;
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("exposure"),
+                    timestamp_writes: None,
+                });
+                self.exposure.dispatch(&mut pass, &exp_bind);
+            }
             self.exposure.finish(encoder);
-            if let Some(plan) = lightning {
-                self.encode_lightning(encoder, plan, None);
-            }
-            if let Some(plan) = precip {
-                self.encode_precip(encoder, plan, None);
-            }
         }
         self.state
             .compute_passes

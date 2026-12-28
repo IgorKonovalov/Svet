@@ -5,14 +5,17 @@
 // `meter_tiles` so `AutoExposure` never pumps.
 //
 // Bindings, group 0 (VERTEX_FRAGMENT):
-//   0  uniform        lightning   `LightningUniform` (`lightning.rs`)
-//   1  storage, read  segments    `array<LightningSegment>` (<= 1,500 segments, <= 72 KiB)
-//   2  texture_2d     hit_pos     internal-res primary hit positions (`Rgba32Float`, `t` in `.w`)
-//   3  texture_2d     liquid_mul  optical liquid surface depth (`Rgba16Float`, `t_s` in `.a`)
+//   0  uniform        lightning       `LightningUniform` (`lightning.rs`)
+//   1  storage, read  segments        `array<LightningSegment>` (<= 1,500 segments, <= 72 KiB)
+//   2  texture_2d     hit_pos         internal-res primary hit positions (`Rgba32Float`, `t` in `.w`)
+//   3  texture_2d     liquid_mul      optical liquid surface depth (`Rgba16Float`, `t_s` in `.a`)
+//   4  uniform        exposure_state  frame's `ExposureState` (`current` in `.current`)
 
 const LIGHTNING_BIG: f32 = 1.0e20;
+const LIGHTNING_Z_NEAR: f32 = 0.20;
 const LF_LIQUID_ACTIVE: u32 = 1u;
 const LF_IDENTITY_TONE: u32 = 2u;
+const LF_AUTO_EXPOSURE: u32 = 4u;
 
 struct LightningUniform {
     cam_origin: vec4<f32>,
@@ -31,10 +34,26 @@ struct LightningSegment {
     style: vec4<f32>,
 };
 
+struct ExposureState {
+    current: f32,
+    previous: f32,
+    adapted_log2: f32,
+    metered_log2: f32,
+    frame: u32,
+    flags: u32,
+    sky: f32,
+};
+
 @group(0) @binding(0) var<uniform> lightning: LightningUniform;
 @group(0) @binding(1) var<storage, read> segments: array<LightningSegment>;
 @group(0) @binding(2) var hit_pos: texture_2d<f32>;
 @group(0) @binding(3) var liquid_mul: texture_2d<f32>;
+@group(0) @binding(4) var<uniform> exposure_state: ExposureState;
+
+fn l_exposure_now() -> f32 {
+    let auto_ex = (lightning.counts.y & LF_AUTO_EXPOSURE) != 0u;
+    return max(select(lightning.cam_misc2.y, exposure_state.current, auto_ex), 1e-4);
+}
 
 struct VOut {
     @builtin(position) pos: vec4<f32>,
@@ -105,11 +124,18 @@ fn vs_lightning(
 
     let vox_m = lightning.cam_origin.w;
     let cam_m = lightning.cam_origin.xyz * vox_m;
-    let mid_m = 0.5 * (a_m + b_m);
-    let mid_rel = mid_m - cam_m;
-    let z_mid = dot(mid_rel, lightning.cam_fwd.xyz);
-    if (z_mid < 0.25) {
+    let fwd = lightning.cam_fwd.xyz;
+    let z_a0 = dot(a_m - cam_m, fwd);
+    let z_b0 = dot(b_m - cam_m, fwd);
+    if (z_a0 <= LIGHTNING_Z_NEAR && z_b0 <= LIGHTNING_Z_NEAR) {
         return l_collapse();
+    }
+    if (z_a0 < LIGHTNING_Z_NEAR) {
+        let frac = (LIGHTNING_Z_NEAR - z_a0) / max(z_b0 - z_a0, 1e-5);
+        a_m = mix(a_m, b_m, frac);
+    } else if (z_b0 < LIGHTNING_Z_NEAR) {
+        let frac = (LIGHTNING_Z_NEAR - z_b0) / max(z_a0 - z_b0, 1e-5);
+        b_m = mix(b_m, a_m, frac);
     }
 
     let seg_vec = b_m - a_m;
@@ -117,6 +143,9 @@ fn vs_lightning(
     if (seg_len < 1e-4) {
         return l_collapse();
     }
+    let mid_m = 0.5 * (a_m + b_m);
+    let mid_rel = mid_m - cam_m;
+    let z_mid = max(dot(mid_rel, fwd), LIGHTNING_Z_NEAR);
     let tangent = seg_vec / seg_len;
     let view_dir = normalize(mid_rel);
     var side = cross(tangent, view_dir);
@@ -136,10 +165,30 @@ fn vs_lightning(
     let halo_mul = select(5.8, 4.4, is_fork);
     let half_w = select(core_half, core_half * halo_mul, is_halo);
 
-    // Extend ends slightly to close sharp elbows without bright seams.
+    // Extend ends slightly to close sharp elbows without bright seams, then clip the spine
+    // uniformly against `z_clip` so all 4 ribbon corners stay strictly in front of `0.15 m`.
     let cap_ext = select(core_half * 0.45, half_w * 0.45, is_halo);
-    let a_ext = a_m - tangent * cap_ext;
-    let b_ext = b_m + tangent * cap_ext;
+    var a_ext = a_m - tangent * cap_ext;
+    var b_ext = b_m + tangent * cap_ext;
+    let side_z = abs(dot(side, fwd)) * half_w;
+    let z_clip = LIGHTNING_Z_NEAR + side_z;
+    let za = dot(a_ext - cam_m, fwd);
+    let zb = dot(b_ext - cam_m, fwd);
+    if (za <= z_clip && zb <= z_clip) {
+        return l_collapse();
+    }
+    if (za < z_clip) {
+        let frac = (z_clip - za) / max(zb - za, 1e-5);
+        a_ext = mix(a_ext, b_ext, frac);
+    } else if (zb < z_clip) {
+        let frac = (z_clip - zb) / max(za - zb, 1e-5);
+        b_ext = mix(b_ext, a_ext, frac);
+    }
+    let za_c = dot(a_ext - cam_m, fwd);
+    let zb_c = dot(b_ext - cam_m, fwd);
+    if (min(za_c, zb_c) - side_z <= 0.15) {
+        return l_collapse();
+    }
 
     // 6 vertices -> 2 triangles forming the ribbon quad.
     var u_along = 0.0;
@@ -156,9 +205,6 @@ fn vs_lightning(
     let spine_m = mix(a_ext, b_ext, u_along);
     let world_m = spine_m + side * (v_side * half_w);
     let proj = l_project(world_m);
-    if (proj.z <= 0.1) {
-        return l_collapse();
-    }
 
     let age_s = lightning.cam_misc2.z;
     let bolt = lightning.stage.x;
@@ -238,7 +284,7 @@ fn fs_lightning(in: VOut) -> @location(0) vec4<f32> {
     } else {
         prof = exp(-5.8 * v2) * clamp(2.8 * (1.0 - v2), 0.0, 1.0);
     }
-    let hdr = in.color_rgb * prof;
+    let hdr = in.color_rgb * (prof * l_exposure_now());
     if (max(hdr.x, max(hdr.y, hdr.z)) < 1e-4) {
         discard;
     }
