@@ -90,6 +90,25 @@ gitignored `docs/references/local/AllWeatherJS`). Numbers are the sources' own u
   around the primary caustic (`[0.736, 0.719, 0.701]` rad, `~40.2..42.2 deg`, Gaussian width `~58..69`)
   plus Alexander's inner brightening (`theta < 0.71` rad) draws a physically placed rainbow gated
   by sunlight and falling droplets behind opaque terrain.
+- **Radially bounded 2D convective `Supercell` envelopes, `Here`/`Coming` triggers and terrain-warp
+  traps** (IDEDARY, *Realmdive development 07*, YouTube `6VC9N1TmyU0`, 2026-12-28 teardown; stills
+  at `~/Work/svet-live-archive/owner-stills/references/ref-realmdive07-idedary-2026-12-28-f{1..4}*.jpg`):
+  - **Local 2D convective anvil envelope:** Lifting `anvil_top_m` globally from a scalar coverage
+    value flattens clear-sky contrast; modulating local ceiling (`fair_top -> anvil_top_m`) and
+    dark rain-pedestal base lowering by a bounded 2D convective cell mask lets an isolated
+    cumulonimbus supercell tower over a mountain massif or island while `5–15 km` surroundings stay
+    sunny (`Over you: clear`). Inside mountain storm cores (`13:50–14:30`), coupling local storm
+    contact into near-ground froxel scud bridges the cloud base and wet forest canopy.
+  - **`Here` vs upwind `Coming` inspector UX + `Over you:` readout:** Exposing instant `Here`
+    (cell overhead now) and `Coming` (cell spawned upwind to observe pre-rain gusts, approaching
+    rain curtains and shadow arrival) triggers alongside a physical observer line
+    (`over you: clear | gust | shower | storm`, local rain rate, wind, next-change ETA) makes
+    localized moving weather reproducible for humans and `--inspect` agents with `+0` settings rows.
+  - **Orographic coordinate-warp trap (`09:35–09:50`):** Subtracting raw terrain height directly
+    from 3D cloud noise coordinates (`q.z -= h_ground(x, y)`) shears 3D Worley cells where
+    `|grad_h|` is steep, exposing polygonal height-grid facets and vertical curtain pillars under
+    ridge spillovers. Keep 3D noise coordinates un-sheared in world metres and feed pre-smoothed
+    elevation + `dot(wind_xy, grad_h)` into the condensation threshold / LCL floor instead.
 
 ## 4. Five-stage forked lightning and storm-cloud pocket afterglow
 
