@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 36] = [
+pub const FRAME_PASSES: [&str; 37] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -35,6 +35,7 @@ pub const FRAME_PASSES: [&str; 36] = [
     "probes",
     "gather",
     "liquid",
+    "rubble step",
     "composite",
     "fsr2 input",
     "fsr2 spd",
@@ -94,6 +95,7 @@ pub(super) enum Keep {
 pub(super) struct Uniforms<'a> {
     pub(super) p: Params,
     pub(super) boxes: Vec<[[i32; 3]; 2]>,
+    pub(super) edit_overflow: bool,
     pub(super) volume: Option<&'a ProbeVolume>,
     pub(super) probe_update: bool,
     pub(super) probe_restart: bool,
@@ -121,6 +123,7 @@ pub(super) struct Binds<'a> {
     pub(super) atrous_binds: Vec<wgpu::BindGroup>,
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
+    pub(super) rubble_step: Option<crate::rubble::RubbleStepPlan>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) clouds_bind: wgpu::BindGroup,
     pub(super) clouds_bsm_bind: wgpu::BindGroup,
@@ -483,8 +486,7 @@ impl Frame {
             .swap(probe_update, std::sync::atomic::Ordering::Relaxed);
         let mut probe_restart = probe_update && !channel_was;
         let mut light_window = false;
-        let mut moves = Vec::new();
-        let mut boxes: Vec<[[i32; 3]; 2]> = Vec::new();
+        let (mut moves, mut boxes, mut edit_overflow) = (Vec::new(), Vec::new(), false);
         let mut edits: EditsUniform = bytemuck::Zeroable::zeroed();
         if keep == Keep::History {
             let mut h = self
@@ -515,6 +517,7 @@ impl Frame {
             self.hold_digs(&mut h, &mut edits);
             p.history |= 1 << 5;
             boxes = std::mem::take(&mut h.edits);
+            edit_overflow = h.overflow;
             h.overflow = false;
             h.last_views = params.views;
             h.encoded = true;
@@ -596,6 +599,7 @@ impl Frame {
         Uniforms {
             p,
             boxes,
+            edit_overflow,
             volume,
             probe_update,
             probe_restart,
@@ -659,6 +663,20 @@ impl Frame {
             }
         }
         out
+    }
+
+    /// Builds the `"rubble step"` compute dispatch for the active frame (empty while idle).
+    fn rubble_step_dispatches<'a>(&'a self, binds: &'a Binds<'_>) -> Dispatches<'a> {
+        let Some(plan) = &binds.rubble_step else {
+            return Dispatches::default();
+        };
+        Dispatches::one(frame_pass(
+            &binds.world_bind,
+            self.pipes.pipeline(&self.device, P_RUBBLE_STEP),
+            &plan.bind,
+            2,
+            [plan.workgroups, 1],
+        ))
     }
 
     /// Builds the `liquid` and `composite` dispatches that read `@group(1)` `Group::Clouds`.
@@ -811,6 +829,7 @@ impl Frame {
             indirect: None,
         });
         let [liquid, composite] = self.liquid_and_composite(binds, full);
+        let rubble_step = self.rubble_step_dispatches(binds);
         let passes = [
             sky_t,
             sky_ms,
@@ -840,6 +859,7 @@ impl Frame {
             probes,
             gather,
             liquid,
+            rubble_step,
             composite,
         ]
         .into_iter()

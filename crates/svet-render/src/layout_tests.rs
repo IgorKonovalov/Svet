@@ -161,6 +161,12 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             window_size,
             mirror_info,
         }),
+        (_, "RubbleStepUniform") => mirror!(crate::rubble::RubbleStepUniform {
+            sim,
+            ring,
+            wake_meta,
+            wake_boxes,
+        }),
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),

@@ -117,6 +117,17 @@ impl Frame {
             &t.accum[c]
         };
         let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
+        let rubble_step = self.rubble.prepare_step(crate::rubble::RubbleStepArgs {
+            device,
+            queue: &self.queue,
+            binds: &self.binds,
+            step_layout: self.pipes.layout(P_RUBBLE_STEP),
+            world,
+            dt: self.dt,
+            frame: uni.p.frame,
+            wake_boxes: &uni.boxes,
+            wake_overflow: uni.edit_overflow,
+        });
         let (clouds_bind, clouds_bsm_bind, cloud_passes) =
             self.prepare_clouds(encoder, &uni.p, keep);
         let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
@@ -135,6 +146,7 @@ impl Frame {
             atrous_binds,
             liquid_active,
             liquid_bind,
+            rubble_step,
             water_wave,
             clouds_bind,
             clouds_bsm_bind,

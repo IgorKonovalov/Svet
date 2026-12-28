@@ -809,6 +809,11 @@ pub const NAMES: &[Name] = &[
         "optical liquid Fresnel reflection, absorption and in-scatter",
     ),
     scope(
+        "gpu:rubble step",
+        Gpu,
+        "Tier 3 GPU micro-rubble ballistic step, mirror bitmask bounce and sleep",
+    ),
+    scope(
         "gpu:composite",
         Gpu,
         "the frame's colour composed from albedo, light and sky",

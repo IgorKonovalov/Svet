@@ -142,6 +142,10 @@ impl Frame {
         if any("weather") {
             self.set_weather_quality(s.weather);
         }
+        if any("volumetrics") || any("clouds") || any("weather") {
+            let cap = self.rubble_capacity();
+            self.rubble.sync_capacity(cap);
+        }
         if any("bake.") {
             let b = s.bake;
             self.light_mut().set_bake_slice(b.slice);
