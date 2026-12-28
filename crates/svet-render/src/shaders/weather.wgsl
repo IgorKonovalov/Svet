@@ -358,34 +358,94 @@ fn weather_puddle_mask(
     return clamp(w_puddle * depth_w * flat_w * sky_open * no_snow, 0.0, 1.0);
 }
 
-// Analytic concentric rain-ripple normal perturbation on standing puddles when `rain > 0`.
+// Evaluates one rotated, generation-hashed rain-ripple layer on standing puddles using a single
+// flat 9-tap loop (1 loop node in Metal's inlined call graph).
+fn weather_puddle_layer(
+    p_rot: vec2<f32>,
+    time_s: f32,
+    rain: f32,
+    duty: f32,
+    rate_lo: f32,
+    rate_hi: f32,
+    ring_max: f32,
+    wave_k: f32,
+    band_k: f32,
+    seed_off: vec2<i32>,
+) -> vec2<f32> {
+    let cell = vec2<i32>(floor(p_rot));
+    let local = fract(p_rot);
+    var grad = vec2<f32>(0.0);
+    let gate = clamp(rain * 1.15, 0.0, 1.0) * duty;
+    for (var k = 0; k < 9; k++) {
+        let dx = (k % 3) - 1;
+        let dy = (k / 3) - 1;
+        let c = cell + vec2<i32>(dx, dy);
+        let h_phase = weather_hash2(c + seed_off);
+        let h_rate = weather_hash2(c + seed_off + vec2<i32>(73, 13));
+        let rate = mix(rate_lo, rate_hi, h_rate);
+        let cyc = time_s * rate + h_phase;
+        let gen = i32(floor(cyc));
+        let phase = fract(cyc);
+        let gc = c + seed_off + vec2<i32>(gen * 37, gen * 91);
+        let h_on = weather_hash2(gc + vec2<i32>(11, 29));
+        if (h_on > gate) {
+            continue;
+        }
+        let h0 = weather_hash2(gc + vec2<i32>(5, 17));
+        let h1 = weather_hash2(gc + vec2<i32>(19, 47));
+        let h_amp = weather_hash2(gc + vec2<i32>(61, 83));
+        let center = vec2<f32>(f32(dx) + 0.14 + 0.72 * h0, f32(dy) + 0.14 + 0.72 * h1);
+        let dv = local - center;
+        let r = length(dv);
+        let ring_r = phase * ring_max * (0.75 + 0.25 * h_amp);
+        let dr = r - ring_r;
+        let env = exp(-dr * dr * band_k)
+            * (1.0 - phase) * (1.0 - phase)
+            * smoothstep(0.0, 0.08, phase)
+            * (0.55 + 0.45 * h_amp);
+        let wave = sin(dr * wave_k) * env;
+        if (r > 1e-4) {
+            grad += (dv / r) * wave;
+        }
+    }
+    return grad;
+}
+
+// Analytic multi-scale rain-ripple normal perturbation on standing puddles when `rain > 0`:
+// combines fine `~20 cm` lively raindrop dimples with sparse `~45 cm` occasional heavy-drop
+// rings on two incommensurate rotated grids so puddles never show tiled bullseye patterns.
 fn weather_puddle_normal(p_xy_m: vec2<f32>, time_s: f32, rain: f32) -> vec3<f32> {
     if (rain <= 0.001) {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
-    let cell = vec2<i32>(floor(p_xy_m * 1.25));
-    let local = fract(p_xy_m * 1.25);
-    var grad = vec2<f32>(0.0);
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            let c = cell + vec2<i32>(dx, dy);
-            let h0 = weather_hash2(c);
-            let h1 = weather_hash2(c + vec2<i32>(19, 47));
-            let h2 = weather_hash2(c + vec2<i32>(73, 13));
-            let center = vec2<f32>(f32(dx) + 0.15 + 0.70 * h0, f32(dy) + 0.15 + 0.70 * h1);
-            let dv = local - center;
-            let r = length(dv);
-            let phase = fract(time_s * (1.1 + 0.6 * h2) + h0);
-            let ring_r = phase * 0.65;
-            let dr = r - ring_r;
-            let env = exp(-dr * dr * 55.0) * (1.0 - phase) * smoothstep(0.0, 0.08, phase);
-            let wave = sin(dr * 36.0) * env;
-            if (r > 1e-4) {
-                grad += (dv / r) * wave;
-            }
-        }
-    }
-    let amp = 0.075 * clamp(rain, 0.0, 1.0);
+    // Layer 1: fine ~20 cm lively raindrop dimples (4.9 m^-1, rotated +22.5 deg).
+    let r1 = vec2<f32>(
+        0.92388 * p_xy_m.x - 0.38268 * p_xy_m.y,
+        0.38268 * p_xy_m.x + 0.92388 * p_xy_m.y,
+    ) * 4.9;
+    let g1_rot = weather_puddle_layer(
+        r1, time_s, rain, 0.46, 1.8, 2.9, 0.50, 26.0, 38.0, vec2<i32>(0, 0),
+    );
+    let g1 = vec2<f32>(
+        0.92388 * g1_rot.x + 0.38268 * g1_rot.y,
+        -0.38268 * g1_rot.x + 0.92388 * g1_rot.y,
+    );
+
+    // Layer 2: sparse ~45 cm occasional heavy-drop rings (2.2 m^-1, rotated -55 deg, ~30 % duty).
+    let r2 = vec2<f32>(
+        0.57358 * p_xy_m.x + 0.81915 * p_xy_m.y,
+        -0.81915 * p_xy_m.x + 0.57358 * p_xy_m.y,
+    ) * 2.2;
+    let g2_rot = weather_puddle_layer(
+        r2, time_s, rain, 0.30, 0.95, 1.55, 0.54, 22.0, 32.0, vec2<i32>(131, 257),
+    );
+    let g2 = vec2<f32>(
+        0.57358 * g2_rot.x - 0.81915 * g2_rot.y,
+        0.81915 * g2_rot.x + 0.57358 * g2_rot.y,
+    );
+
+    let grad = g1 * 0.62 + g2 * 0.78;
+    let amp = 0.062 * clamp(rain, 0.0, 1.0);
     return normalize(vec3<f32>(-grad.x * amp, -grad.y * amp, 1.0));
 }
 

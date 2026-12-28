@@ -1,14 +1,14 @@
 //! Natural multi-layered rainfall and post-rain drip DSP (`ADR-0134`, `Plan 0182` Phase 5).
 //!
-//! Combines three zero-allocation layers:
-//! 1. Decorrelated stereo pink-tilted diffuse rain wash with slow independent atmospheric breath
-//!    so distant and mid-range rain curtains never sound like flat static white noise.
-//! 2. Sparse velvet-noise micro-impulse texture shaped by rain intensity and shelter muffling,
-//!    giving natural silky rain-sheet granularity.
-//! 3. A pre-allocated `24`-slot Poisson-timed stochastic impact pool with power-law drop
-//!    amplitudes across three physical surface timbres: soft damped stone/soil thuds
-//!    (`4..10 ms`), mid-band foliage patter (`6..15 ms`), and subtle wet-puddle / eaves-runoff
-//!    swept-bubble pings (`10..22 ms` in rain, longer for sheltered `2.4 s` runoff drips).
+//! Combines two real physical rainfall layers plus post-rain sheltered drips (all zero-allocation):
+//! 1. Warm, non-hissy `320 Hz .. 3.2 kHz` bandlimited stereo rain-curtain wash (2-pole LP
+//!    trimming harsh `> 5.5 kHz` static hiss, blended with gentle velvet-noise water-sheet
+//!    granularity and slow decorrelated atmospheric breath).
+//! 2. Dense (`180–340` drops/s across `32` pre-allocated slots), ultra-short (`1.2..5.5 ms`
+//!    exponential decay) un-pitched broadband bandpass-filtered (`1.1..6.2 kHz`) wet
+//!    water-splatter micro-transients with `u^3` power-law amplitude dynamics and L/R stereo
+//!    micro-panning. Pitched swept-bubble 2-pole resonators are reserved strictly for `<= 6 %`
+//!    standing-puddle drops and sheltered `2.4 s` eaves/cave `RunoffDrip`s.
 
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -17,14 +17,14 @@ use crate::reverb::flush;
 use super::{INV_SR, Rng, SR, lp_coeff};
 
 /// Pre-allocated stochastic drop/drip impact voice slots (`0` callback allocations).
-const DROP_SLOTS: usize = 24;
+const DROP_SLOTS: usize = 32;
 /// Post-rain runoff / eaves drip decay time constant (`2.4 s`).
 const RUNOFF_TAU_OFF_S: f32 = 2.4;
 /// Fast runoff wet-up time constant (`0.35 s`).
 const RUNOFF_TAU_ON_S: f32 = 0.35;
 
 /// Lightweight 3-stage pink-tilted filter (`~ -3 dB/oct` roll-off over `200 Hz..12 kHz`),
-/// replacing flat white hiss with warm natural rainfall broadband wash.
+/// giving a warm natural rainfall broadband sheet without flat white hiss.
 struct PinkTilt {
     b0: f32,
     b1: f32,
@@ -86,7 +86,7 @@ impl VelvetChannel {
             self.countdown = next;
             let sign = if (rng.next_u32() & 1) == 0 { 1.0 } else { -1.0 };
             // Power-law amplitude scaling across micro-droplets.
-            let mag = 0.35 + 0.65 * u * u;
+            let mag = 0.30 + 0.70 * u * u;
             sign * mag
         } else {
             self.countdown -= 1;
@@ -103,26 +103,28 @@ impl VelvetChannel {
     }
 }
 
-/// Physical surface timbre for a stochastic raindrop micro-impact.
+/// Physical surface timbre for a swept-bubble raindrop / eaves-drip resonator.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DropTimbre {
-    /// Soft damped stone/soil thud (`4..10 ms`, `240..750 Hz`).
-    StoneThud,
-    /// Mid-band foliage/canopy patter (`6..15 ms`, `900..2,600 Hz`).
-    FoliagePatter,
-    /// Subtle open-rain wet-puddle swept-bubble ping (`10..22 ms`).
+enum BubbleTimbre {
+    /// Rare open-rain standing-puddle swept-bubble ping (`<= 6 %` of rain drops, `10..20 ms`).
     PuddleBubble,
     /// Post-rain eaves or cave stalactite runoff drip (`18..34 ms`).
     RunoffDrip,
 }
 
-/// One pre-allocated stochastic raindrop / eaves-drip resonator voice (`0` heap allocs).
+/// One pre-allocated stochastic raindrop splatter / eaves-drip voice (`0` heap allocs).
 #[derive(Clone, Copy, Default)]
 struct DropVoice {
     active: bool,
+    /// `true` for 2-pole swept-bubble resonator (`PuddleBubble`/`RunoffDrip`),
+    /// `false` for un-pitched broadband bandpass `WaterSplatter`.
+    is_bubble: bool,
     age: u32,
     len: u32,
-    /// Short `2..4` sample soft excitation burst (eliminates synthetic unit-impulse clicks).
+    /// Broadband splatter exponential amplitude envelope & per-sample decay multiplier.
+    env: f32,
+    env_decay: f32,
+    /// Short `2..4` sample soft excitation burst for bubble drips.
     excite_left: u8,
     excite_amp: f32,
     y1: f32,
@@ -132,66 +134,96 @@ struct DropVoice {
     dc1: f32,
     pan_l: f32,
     pan_r: f32,
-    /// Extra HF damping state so sheltered impacts warm naturally.
+    /// Bandpass / shelter damping one-pole filter states.
     lp: f32,
     lp_a: f32,
+    hp: f32,
+    hp_a: f32,
 }
 
 impl DropVoice {
-    fn trigger(
+    /// Triggers an un-pitched ultra-short (`1.2..5.5 ms`) broadband bandpass-filtered
+    /// (`1.1..6.2 kHz`) wet water-splatter micro-transient.
+    fn trigger_splatter(&mut self, amp: f32, pan: f32, shelter: f32, rng: &mut Rng) {
+        let dur_ms = 1.2 + 4.3 * rng.unit();
+        let dur_frames = ((dur_ms * 0.001) * SR).round().clamp(58.0, 264.0) as u32;
+        // Exponential decay reaching ~5 % at `dur_frames` (`tau ~ dur / 3.0`).
+        let tau_frames = (dur_frames as f32 / 3.0).max(16.0);
+        let env_decay = (-1.0 / tau_frames).exp();
+
+        // Broadband wet splatter passband (`1.1..6.2 kHz` open; strongly darkened under shelter).
+        let u_band = rng.unit();
+        let hp_open = 1_100.0 + 1_200.0 * u_band;
+        let lp_open = (hp_open + 1_400.0 + 2_500.0 * rng.unit()).clamp(2_200.0, 6_200.0);
+        let lp_fc = lp_open * (1.0 - shelter) + 520.0 * shelter;
+        let hp_fc = hp_open * (1.0 - shelter) + 220.0 * shelter;
+        let angle = (pan.clamp(-1.0, 1.0) * 0.5 + 0.5) * FRAC_PI_2;
+
+        self.active = true;
+        self.is_bubble = false;
+        self.age = 0;
+        self.len = dur_frames;
+        self.env = amp;
+        self.env_decay = env_decay;
+        self.excite_left = 0;
+        self.excite_amp = 0.0;
+        self.y1 = 0.0;
+        self.y2 = 0.0;
+        self.c1 = 0.0;
+        self.c2 = 0.0;
+        self.dc1 = 0.0;
+        self.pan_l = angle.cos();
+        self.pan_r = angle.sin();
+        self.lp = 0.0;
+        self.lp_a = lp_coeff(lp_fc);
+        self.hp = 0.0;
+        self.hp_a = lp_coeff(hp_fc.min(lp_fc * 0.72));
+    }
+
+    /// Triggers a swept-bubble 2-pole resonator strictly for rare standing-puddle drops (`<= 6 %`)
+    /// or sheltered post-rain eaves/cave `RunoffDrip`s.
+    fn trigger_bubble(
         &mut self,
-        timbre: DropTimbre,
+        timbre: BubbleTimbre,
         freq_hz: f32,
         amp: f32,
         pan: f32,
         shelter: f32,
         rng: &mut Rng,
     ) {
-        let is_runoff_drip = timbre == DropTimbre::RunoffDrip;
-        let (r, dur_ms, sweep, excite_n) = match timbre {
-            DropTimbre::StoneThud => {
-                // Heavily damped earthy thud: `4..10 ms`, no upward pitch chirp.
-                let dur = 4.0 + 6.0 * rng.unit();
-                let r = 0.915 + 0.040 * rng.unit();
-                (r, dur, 0.96, 4u8)
-            }
-            DropTimbre::FoliagePatter => {
-                // Organic mid-band leaf/rock patter: `6..15 ms`, slight downward relaxation.
-                let dur = 6.0 + 9.0 * rng.unit();
-                let r = 0.935 + 0.032 * rng.unit();
-                (r, dur, 0.98, 3u8)
-            }
-            DropTimbre::PuddleBubble => {
-                let dur = 10.0 + 12.0 * rng.unit();
-                let r = 0.985 + 0.006 * rng.unit();
-                let sweep = 1.10 + 0.08 * rng.unit();
-                (r, dur, sweep, 3u8)
-            }
-            DropTimbre::RunoffDrip => {
-                let dur = 18.0 + 16.0 * rng.unit();
-                let r = 0.9945 + 0.0020 * rng.unit();
-                let sweep = 1.18 + 0.08 * rng.unit();
-                (r, dur, sweep, 3u8)
-            }
+        let is_runoff_drip = timbre == BubbleTimbre::RunoffDrip;
+        let (r, dur_ms, sweep, excite_n) = if is_runoff_drip {
+            let dur = 18.0 + 16.0 * rng.unit();
+            let r = 0.9945 + 0.0020 * rng.unit();
+            let sweep = 1.18 + 0.08 * rng.unit();
+            (r, dur, sweep, 3u8)
+        } else {
+            let dur = 10.0 + 10.0 * rng.unit();
+            let r = 0.985 + 0.005 * rng.unit();
+            let sweep = 1.10 + 0.07 * rng.unit();
+            (r, dur, sweep, 3u8)
         };
 
         let dur_frames = ((dur_ms * 0.001) * SR).round().clamp(160.0, 1_800.0) as u32;
-        let w0 = TAU * freq_hz.clamp(220.0, 3_400.0) * INV_SR;
-        let w1 = (w0 * sweep).clamp(TAU * 180.0 * INV_SR, PI * 0.85);
+        let w0 = TAU * freq_hz.clamp(280.0, 2_200.0) * INV_SR;
+        let w1 = (w0 * sweep).clamp(TAU * 240.0 * INV_SR, PI * 0.85);
         let c1_0 = 2.0 * r * w0.cos();
         let c1_1 = 2.0 * r * w1.cos();
         let angle = (pan.clamp(-1.0, 1.0) * 0.5 + 0.5) * FRAC_PI_2;
 
-        // Under shelter, low-pass raindrop impacts more heavily while keeping eaves drips clear.
+        // Under shelter, low-pass drips cleanly below 2.5 kHz while keeping warm cave clarity.
         let lp_fc = if is_runoff_drip {
-            3_600.0 - 1_600.0 * shelter
+            2_200.0 * (1.0 - shelter) + 900.0 * shelter
         } else {
-            4_200.0 * (1.0 - 0.72 * shelter) + 520.0
+            3_600.0 * (1.0 - shelter) + 460.0 * shelter
         };
 
         self.active = true;
+        self.is_bubble = true;
         self.age = 0;
         self.len = dur_frames;
+        self.env = 0.0;
+        self.env_decay = 0.0;
         self.excite_left = excite_n;
         self.excite_amp = amp / f32::from(excite_n);
         self.y1 = 0.0;
@@ -203,36 +235,63 @@ impl DropVoice {
         self.pan_r = angle.sin();
         self.lp = 0.0;
         self.lp_a = lp_coeff(lp_fc);
+        self.hp = 0.0;
+        self.hp_a = 0.0;
     }
 
     #[inline]
     fn step(&mut self, rng: &mut Rng) -> (f32, f32) {
-        let drive = if self.excite_left > 0 {
-            self.excite_left -= 1;
-            // Soft half-sine / noise-textured onset avoids sharp metallic clicks.
-            self.excite_amp * (0.55 + 0.45 * rng.bipolar())
+        let out = if self.is_bubble {
+            let drive = if self.excite_left > 0 {
+                self.excite_left -= 1;
+                self.excite_amp * (0.55 + 0.45 * rng.bipolar())
+            } else {
+                0.0
+            };
+            let y = drive + self.c1 * self.y1 + self.c2 * self.y2;
+            self.y2 = self.y1;
+            self.y1 = y;
+            self.c1 += self.dc1;
+            self.lp += self.lp_a * (y - self.lp);
+            self.age += 1;
+            if self.age >= self.len
+                || (self.age > 32 && self.y1.abs() < 1e-6 && self.y2.abs() < 1e-6)
+            {
+                self.active = false;
+                self.y1 = 0.0;
+                self.y2 = 0.0;
+                self.lp = 0.0;
+            }
+            self.lp
         } else {
-            0.0
+            // Soft 4-sample onset avoids harsh click while preserving crisp wet splatter attack.
+            let rise = if self.age < 4 {
+                (self.age + 1) as f32 * 0.25
+            } else {
+                1.0
+            };
+            let x = rng.bipolar() * self.env * rise;
+            self.env *= self.env_decay;
+            self.lp += self.lp_a * (x - self.lp);
+            self.hp += self.hp_a * (self.lp - self.hp);
+            let y = self.lp - self.hp;
+            self.age += 1;
+            if self.age >= self.len || self.env < 1e-5 {
+                self.active = false;
+                self.env = 0.0;
+                self.lp = 0.0;
+                self.hp = 0.0;
+            }
+            y
         };
-        let y = drive + self.c1 * self.y1 + self.c2 * self.y2;
-        self.y2 = self.y1;
-        self.y1 = y;
-        self.c1 += self.dc1;
-        self.lp += self.lp_a * (y - self.lp);
-        self.age += 1;
-        if self.age >= self.len || (self.age > 32 && self.y1.abs() < 1e-6 && self.y2.abs() < 1e-6) {
-            self.active = false;
-            self.y1 = 0.0;
-            self.y2 = 0.0;
-            self.lp = 0.0;
-        }
-        (self.lp * self.pan_l, self.lp * self.pan_r)
+        (out * self.pan_l, out * self.pan_r)
     }
 
     fn flush_state(&mut self) {
         self.y1 = flush(self.y1);
         self.y2 = flush(self.y2);
         self.lp = flush(self.lp);
+        self.hp = flush(self.hp);
     }
 }
 
@@ -247,16 +306,20 @@ pub(super) struct RainLayer {
     breath_r: f32,
     /// Slow asymmetric post-rain runoff/eaves drip reservoir (`tau_off = 2.4 s`).
     runoff: f32,
-    /// Pre-allocated stochastic drop impact / drip pool.
+    /// Pre-allocated stochastic drop splatter / drip pool (`32` slots).
     drops: [DropVoice; DROP_SLOTS],
     next_drop: usize,
     /// Poisson exponential inter-arrival timer in seconds until the next raindrop impact.
     next_drop_s: f32,
     /// Poisson exponential inter-arrival timer in seconds until the next eaves/cave runoff drip.
     next_drip_s: f32,
-    /// Shelter-muffled rain wash LP states (`L`, `R`) for smooth natural roll-off.
-    wash_lp_l: f32,
-    wash_lp_r: f32,
+    /// Cascaded 2-pole low-pass + 320 Hz high-pass wash states (`L`, `R`) for warm non-hissy
+    /// `320 Hz .. 3.2 kHz` falling-water rain curtain (trims harsh `> 5.5 kHz` static).
+    wash_lp1_l: f32,
+    wash_lp1_r: f32,
+    wash_lp2_l: f32,
+    wash_lp2_r: f32,
+    wash_lp2_a: f32,
     wash_hp_l: f32,
     wash_hp_r: f32,
     wash_hp_a: f32,
@@ -267,8 +330,8 @@ impl RainLayer {
         Self {
             pink_l: PinkTilt::new(),
             pink_r: PinkTilt::new(),
-            velvet_l: VelvetChannel::new(3_900.0, 1_150.0, 7),
-            velvet_r: VelvetChannel::new(4_250.0, 1_040.0, 19),
+            velvet_l: VelvetChannel::new(3_400.0, 1_120.0, 7),
+            velvet_r: VelvetChannel::new(3_750.0, 1_020.0, 19),
             breath_l: 0.3,
             breath_r: 2.1,
             runoff: 0.0,
@@ -276,11 +339,14 @@ impl RainLayer {
             next_drop: 0,
             next_drop_s: 0.0,
             next_drip_s: 0.0,
-            wash_lp_l: 0.0,
-            wash_lp_r: 0.0,
+            wash_lp1_l: 0.0,
+            wash_lp1_r: 0.0,
+            wash_lp2_l: 0.0,
+            wash_lp2_r: 0.0,
+            wash_lp2_a: lp_coeff(5_200.0),
             wash_hp_l: 0.0,
             wash_hp_r: 0.0,
-            wash_hp_a: lp_coeff(145.0),
+            wash_hp_a: lp_coeff(320.0),
         }
     }
 
@@ -312,20 +378,23 @@ impl RainLayer {
         // Slow, non-harmonic stereo sheet undulation so rain breathes naturally across the valley.
         self.breath_l = (self.breath_l + dt_block * 0.23 * TAU) % TAU;
         self.breath_r = (self.breath_r + dt_block * 0.31 * TAU) % TAU;
-        let breath_gain_l = 1.0 + 0.11 * self.breath_l.sin();
-        let breath_gain_r = 1.0 + 0.11 * self.breath_r.sin();
+        let breath_gain_l = 1.0 + 0.10 * self.breath_l.sin();
+        let breath_gain_r = 1.0 + 0.10 * self.breath_r.sin();
 
         // Spawn natural Poisson-timed stochastic raindrops (active rain) and eaves/cave drips.
         self.spawn_poisson_impacts(rain, shelter, snow, dt_block, rng);
 
-        // Shelter smoothly lowers the rain-sheet cutoff (`~6.2 kHz` open -> `~680 Hz` deep cover),
-        // giving `>= 15 dB` attenuation above `2.5 kHz` without sounding hollow or metallic.
-        let open_fc = 3_600.0 + 2_800.0 * rain;
-        let wash_fc = (open_fc * (1.0 - 0.87 * shelter) + 520.0 * shelter) * (1.0 - 0.50 * snow);
-        let wash_lp_a = lp_coeff(wash_fc.clamp(420.0, 7_200.0));
+        // Warm 320 Hz .. 3.2 kHz open rain-curtain wash (paired with second pole at 5.2 kHz to
+        // trim harsh > 5.5 kHz white-noise static); both poles lower smoothly under shelter for
+        // >= 15 dB attenuation above 2.5 kHz.
+        let open_fc = 2_300.0 + 1_100.0 * rain;
+        let wash_fc = (open_fc * (1.0 - shelter) + 480.0 * shelter) * (1.0 - 0.50 * snow);
+        let wash_lp_a = lp_coeff(wash_fc.clamp(360.0, 4_200.0));
+        let lp2_fc = (5_200.0 * (1.0 - shelter) + 680.0 * shelter) * (1.0 - 0.40 * snow);
+        self.wash_lp2_a = lp_coeff(lp2_fc.clamp(500.0, 5_500.0));
 
-        // Velvet impulse density scales smoothly with rain intensity (`~105..28` samples/pulse).
-        let velvet_grid = (112.0 - 82.0 * rain.sqrt()).clamp(24.0, 120.0);
+        // Velvet impulse density scales smoothly with rain intensity (`~108..26` samples/pulse).
+        let velvet_grid = (108.0 - 80.0 * rain.sqrt()).clamp(24.0, 116.0);
         let any_drops = self.drops.iter().any(|d| d.active);
         (
             wash_lp_a,
@@ -344,44 +413,50 @@ impl RainLayer {
         dt_block: f32,
         rng: &mut Rng,
     ) {
-        // 1. Open/mid-field raindrop micro-impacts: Poisson exponential inter-arrival times
-        //    (never a regular clock!) with power-law amplitudes and natural surface timbres.
+        // 1. Dense un-pitched broadband wet water-splatter micro-transients (`180–340 drops/s`
+        //    across moderate..heavy rain) with wide `u^3` power-law amplitude dynamics and L/R
+        //    stereo micro-panning; `<= 6 %` rare standing-puddle swept bubbles.
         if rain > 0.01 {
-            let rate_hz = (28.0 + 135.0 * rain * rain) * (1.0 - 0.65 * snow);
+            let rate_hz = (180.0 + 160.0 * rain) * rain.powf(0.45) * (1.0 - 0.65 * snow);
             self.next_drop_s -= dt_block;
-            let mut budget = 4usize;
+            let mut budget = 8usize;
             while self.next_drop_s <= 0.0 && budget > 0 {
                 budget -= 1;
                 let u_wait = (1.0 - rng.unit()).max(1e-4);
                 self.next_drop_s += (-u_wait.ln()) / rate_hz;
 
                 let sel = rng.unit();
-                let (timbre, freq_hz) = if sel < 0.46 {
-                    // Soft damped stone / soil thud (`240..760 Hz`).
-                    (DropTimbre::StoneThud, 240.0 + 520.0 * rng.unit())
-                } else if sel < 0.86 {
-                    // Mid-band foliage / rock patter (`880..2,550 Hz`).
-                    (DropTimbre::FoliagePatter, 880.0 + 1_670.0 * rng.unit())
-                } else {
-                    // Occasional subtle wet-puddle bubble ping (`580..1,650 Hz`).
-                    (DropTimbre::PuddleBubble, 580.0 + 1_070.0 * rng.unit())
-                };
-
-                // Power-law amplitude distribution (`u^2.3`): mostly subtle soft drops, rare bold drops.
+                // Wide `u^3` power-law amplitude dynamics: mostly soft subtle patters, occasional
+                // close bold wet splatters.
                 let u_sz = rng.unit();
-                let sz = 0.22 + 0.78 * u_sz * u_sz * u_sz.sqrt();
-                let base_gain = match timbre {
-                    DropTimbre::StoneThud => 0.070,
-                    DropTimbre::FoliagePatter => 0.056,
-                    DropTimbre::PuddleBubble | DropTimbre::RunoffDrip => 0.026,
-                };
-                let shelter_atten = 1.0 - 0.82 * shelter;
-                let amp = base_gain * sz * rain.sqrt() * shelter_atten;
-                if amp > 5e-4 {
-                    let pan = rng.bipolar() * 0.90;
-                    let idx = self.next_drop;
-                    self.next_drop = (self.next_drop + 1) % DROP_SLOTS;
-                    self.drops[idx].trigger(timbre, freq_hz, amp, pan, shelter, rng);
+                let sz = 0.08 + 0.92 * u_sz * u_sz * u_sz;
+                let shelter_atten = 1.0 - 0.90 * shelter;
+                let pan = rng.bipolar() * 0.92;
+
+                if sel < 0.055 {
+                    // `<= 6 %` rare standing-puddle swept-bubble ping.
+                    let freq_hz = 560.0 + 1_050.0 * rng.unit();
+                    let amp = 0.018 * (0.25 + 0.75 * sz) * rain.sqrt() * shelter_atten;
+                    if amp > 5e-4 {
+                        let idx = self.next_drop;
+                        self.next_drop = (self.next_drop + 1) % DROP_SLOTS;
+                        self.drops[idx].trigger_bubble(
+                            BubbleTimbre::PuddleBubble,
+                            freq_hz,
+                            amp,
+                            pan,
+                            shelter,
+                            rng,
+                        );
+                    }
+                } else {
+                    // `94.5 %` un-pitched broadband wet water-splatter micro-transient.
+                    let amp = 0.085 * sz * rain.sqrt() * shelter_atten;
+                    if amp > 5e-4 {
+                        let idx = self.next_drop;
+                        self.next_drop = (self.next_drop + 1) % DROP_SLOTS;
+                        self.drops[idx].trigger_splatter(amp, pan, shelter, rng);
+                    }
                 }
             }
             if self.next_drop_s < 0.0 {
@@ -412,12 +487,19 @@ impl RainLayer {
                 self.next_drip_s += (-u_wait.ln()) / drip_rate_hz;
 
                 let u_sz = rng.unit();
-                let freq = 480.0 + 1_220.0 * rng.unit();
+                let freq = 480.0 + 1_120.0 * rng.unit();
                 let amp = (0.042 + 0.068 * u_sz * u_sz) * drip_drive.sqrt();
                 let pan = rng.bipolar() * 0.85;
                 let idx = self.next_drop;
                 self.next_drop = (self.next_drop + 1) % DROP_SLOTS;
-                self.drops[idx].trigger(DropTimbre::RunoffDrip, freq, amp, pan, shelter, rng);
+                self.drops[idx].trigger_bubble(
+                    BubbleTimbre::RunoffDrip,
+                    freq,
+                    amp,
+                    pan,
+                    shelter,
+                    rng,
+                );
             }
             if self.next_drip_s < 0.0 {
                 self.next_drip_s = 0.0;
@@ -427,7 +509,8 @@ impl RainLayer {
         }
     }
 
-    /// Synthesizes one stereo sample of the diffuse pink + velvet rain sheet (`bed_l`, `bed_r`).
+    /// Synthesizes one stereo sample of the warm `320 Hz .. 3.2 kHz` bandlimited rain-curtain
+    /// wash (`bed_l`, `bed_r`).
     #[inline]
     #[allow(
         clippy::too_many_arguments,
@@ -450,32 +533,31 @@ impl RainLayer {
         if rain <= 0.0 {
             return (0.0, 0.0);
         }
-        // Layer 1: Smooth decorrelated stereo pink-tilted distant rain sheet.
+        // Decorrelated stereo pink-tilted falling-water curtain + gentle velvet sheet granularity.
         let pl = self.pink_l.step(wl);
         let pr = self.pink_r.step(wr);
-        // Layer 2: Sparse velvet-noise micro-granularity (organic droplet sheet texture).
         let (vl_hi, vl_mid) = self.velvet_l.step(velvet_grid, rng_l);
         let (vr_hi, vr_mid) = self.velvet_r.step(velvet_grid, rng_r);
 
-        // Blend velvety diffuse rain wash (`~65 %` pink sheet + `~35 %` velvet texture),
-        // shaping upper hiss smoothly by `hf_mul` (shelter + snow damping).
-        let raw_l = pl * (0.48 + 0.14 * rain) + vl_mid * 0.34 + (vl_hi - vl_mid) * (0.36 * hf_mul);
-        let raw_r = pr * (0.48 + 0.14 * rain) + vr_mid * 0.34 + (vr_hi - vr_mid) * (0.36 * hf_mul);
+        let raw_l = pl * (0.56 + 0.14 * rain) + vl_mid * 0.30 + (vl_hi - vl_mid) * (0.26 * hf_mul);
+        let raw_r = pr * (0.56 + 0.14 * rain) + vr_mid * 0.30 + (vr_hi - vr_mid) * (0.26 * hf_mul);
 
-        // Shelter low-pass + gentle 145 Hz high-pass so rain wash never turns muddy/boomy.
-        self.wash_lp_l += wash_lp_a * (raw_l - self.wash_lp_l);
-        self.wash_lp_r += wash_lp_a * (raw_r - self.wash_lp_r);
-        self.wash_hp_l += self.wash_hp_a * (self.wash_lp_l - self.wash_hp_l);
-        self.wash_hp_r += self.wash_hp_a * (self.wash_lp_r - self.wash_hp_r);
+        // 2-pole LP (rolling off harsh > 5.5 kHz static) + 320 Hz HP for warm falling-water body.
+        self.wash_lp1_l += wash_lp_a * (raw_l - self.wash_lp1_l);
+        self.wash_lp1_r += wash_lp_a * (raw_r - self.wash_lp1_r);
+        self.wash_lp2_l += self.wash_lp2_a * (self.wash_lp1_l - self.wash_lp2_l);
+        self.wash_lp2_r += self.wash_lp2_a * (self.wash_lp1_r - self.wash_lp2_r);
+        self.wash_hp_l += self.wash_hp_a * (self.wash_lp2_l - self.wash_hp_l);
+        self.wash_hp_r += self.wash_hp_a * (self.wash_lp2_r - self.wash_hp_r);
 
-        let level = (0.34 * rain.powf(0.85)) * (1.0 - 0.38 * shelter);
+        let level = (0.38 * rain.powf(0.85)) * (1.0 - 0.38 * shelter);
         (
-            (self.wash_lp_l - self.wash_hp_l) * level * breath_l,
-            (self.wash_lp_r - self.wash_hp_r) * level * breath_r,
+            (self.wash_lp2_l - self.wash_hp_l) * level * breath_l,
+            (self.wash_lp2_r - self.wash_hp_r) * level * breath_r,
         )
     }
 
-    /// Advances all active stochastic raindrop / eaves-drip impact voices by one stereo sample.
+    /// Advances all active stochastic raindrop splatter / eaves-drip voices by one stereo sample.
     #[inline]
     pub(super) fn step_drops(&mut self, rng: &mut Rng) -> (f32, f32) {
         let mut l = 0.0_f32;
@@ -496,8 +578,10 @@ impl RainLayer {
         self.pink_r.flush_state();
         self.velvet_l.flush_state();
         self.velvet_r.flush_state();
-        self.wash_lp_l = flush(self.wash_lp_l);
-        self.wash_lp_r = flush(self.wash_lp_r);
+        self.wash_lp1_l = flush(self.wash_lp1_l);
+        self.wash_lp1_r = flush(self.wash_lp1_r);
+        self.wash_lp2_l = flush(self.wash_lp2_l);
+        self.wash_lp2_r = flush(self.wash_lp2_r);
         self.wash_hp_l = flush(self.wash_hp_l);
         self.wash_hp_r = flush(self.wash_hp_r);
         for d in &mut self.drops {

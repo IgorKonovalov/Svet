@@ -3,7 +3,7 @@
 //!
 //! All state (`~1.20 MiB` fixed RAM: shared `3.0 s` stereo valley-echo ring plus `4`
 //! pre-allocated thunder slots with subsampled `8 kHz` crack and `256 Hz` body/duck envelopes
-//! supporting up to `7.2 s` rolling thunder, plus a `24`-slot Poisson raindrop/drip impact pool)
+//! supporting up to `7.2 s` rolling thunder, plus a `32`-slot Poisson raindrop/drip impact pool)
 //! is allocated once in [`WeatherSynth::new`]. [`WeatherSynth::set_weather`],
 //! [`WeatherSynth::trigger_thunder`] and [`WeatherSynth::render_block`] never allocate, never
 //! free, emit exact `0.0` when idle, and flush/settle all filter states to prevent subnormal
@@ -389,11 +389,11 @@ impl WeatherSynth {
                     (0.0, 0.0)
                 };
 
-                bed_l = (rain_l + wind_l) * duck_mul;
-                bed_r = (rain_r + wind_r) * duck_mul;
+                bed_l = rain_l * duck_mul + wind_l;
+                bed_r = rain_r * duck_mul + wind_r;
             }
 
-            // 24-slot Poisson stochastic raindrop patter & sheltered eaves/cave drips.
+            // 32-slot Poisson stochastic raindrop splatters & sheltered eaves/cave drips.
             let (drip_l, drip_r) = if any_drops {
                 self.rain.step_drops(&mut self.rng_fx)
             } else {

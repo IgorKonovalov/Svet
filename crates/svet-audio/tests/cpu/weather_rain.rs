@@ -456,3 +456,69 @@ fn natural_rain_layer_is_decorrelated_non_periodic_and_sheltered() {
         "rain layer must avoid harsh click spikes (crest={crest:.2}, peak={peak:.4}, rms={level:.4})"
     );
 }
+
+#[test]
+fn pure_wind_suffers_zero_rms_drop_when_thunder_fires() {
+    let strike = ThunderStrike {
+        distance_m: 1_029.0,
+        pan: 0.25,
+        strength: 1.0,
+        seed: 7,
+    };
+    let delay_frames = 3 * RATE as usize; // 3.00 s arrival delay
+    let win = RATE as usize / 2; // 500 ms spanning peak thunder duck envelope
+    let wind = WeatherAudio {
+        rain: 0.0,
+        wind: 0.8,
+        shelter: 0.0,
+        ..WeatherAudio::default()
+    };
+
+    let mut m_wind = mixer();
+    m_wind.apply(Command::SetWeatherAudio(wind));
+
+    let mut m_thunder = mixer();
+    m_thunder.apply(Command::TriggerThunder(strike));
+
+    let mut m_both = mixer();
+    m_both.apply(Command::SetWeatherAudio(wind));
+    m_both.apply(Command::TriggerThunder(strike));
+
+    let mut skip_w = vec![0.0_f32; 2 * delay_frames];
+    let mut skip_t = vec![0.0_f32; 2 * delay_frames];
+    let mut skip_b = vec![0.0_f32; 2 * delay_frames];
+    m_wind.render(&mut skip_w, delay_frames);
+    m_thunder.render(&mut skip_t, delay_frames);
+    m_both.render(&mut skip_b, delay_frames);
+
+    let mut post_w = vec![0.0_f32; 2 * win];
+    let mut post_t = vec![0.0_f32; 2 * win];
+    let mut post_b = vec![0.0_f32; 2 * win];
+    m_wind.render(&mut post_w, win);
+    m_thunder.render(&mut post_t, win);
+    m_both.render(&mut post_b, win);
+
+    // Isolate the wind contribution inside `m_both` by subtracting the exact deterministic
+    // thunder-only render; wind must experience 0 % RMS drop when thunder arrives.
+    let isolated_wind: Vec<f32> = post_b.iter().zip(&post_t).map(|(&b, &t)| b - t).collect();
+    let wind_rms = rms(&post_w);
+    let iso_rms = rms(&isolated_wind);
+    assert!(
+        wind_rms > 0.005,
+        "pure wind baseline must be audible (rms={wind_rms:.5})"
+    );
+    let drop_frac = (1.0 - iso_rms / wind_rms).abs();
+    assert!(
+        drop_frac < 1e-4,
+        "pure wind must suffer 0 % RMS drop during thunder (wind={wind_rms:.6}, isolated={iso_rms:.6}, diff={:.4} %)",
+        drop_frac * 100.0
+    );
+
+    // Also verify high-frequency wind air (> 4 kHz) does not dip during thunder onset.
+    let hf_wind = highpass_rms(&post_w, 4_000.0);
+    let hf_both = highpass_rms(&post_b, 4_000.0);
+    assert!(
+        hf_both >= hf_wind * 0.99,
+        "HF wind must not drop during thunder (wind={hf_wind:.6}, with_thunder={hf_both:.6})"
+    );
+}

@@ -4,14 +4,15 @@
 //! Pre-allocates `4` concurrent thunder slots plus a shared `3.0 s` stereo 8-tap valley-echo
 //! ring (`1,254,448 B` = `1.196 MiB` total fixed RAM, `0` callback allocations). Each strike
 //! deterministically selects an acoustic archetype from `(seed, distance_m, strength)`:
-//! - **WhipCrack (`1.1–1.8 s`):** fast electric N-wave snap + crisp tearing `400–2,400 Hz`
-//!   leader crackle + punchy short low-end impact (favored for close strikes).
+//! - **WhipCrack (`1.1–1.8 s`):** fast electric N-wave snap + crisp staccato `400–2,400 Hz`
+//!   leader crackle + full-bodied `90–420 Hz` punchy turbulent impact (favored for close strikes).
 //! - **CrookedRoll (`2.5–4.5 s`):** `2–4` distinct staggered arrival peaks modeling acoustic
-//!   delay differences along a `2–4 km` jagged/forked 3D bolt channel with warm `40–160 Hz` growl.
-//! - **LongRolling (`4.6–7.2 s`):** slow-building deep `28–95 Hz` intra-cloud / distant-front
-//!   sub-bass swell with extended stereo valley-echo tail.
+//!   delay differences along a `2–4 km` jagged/forked 3D bolt channel with chest-punching
+//!   `90–380 Hz` turbulent roar sweeping down toward `80–105 Hz`.
+//! - **LongRolling (`4.6–7.2 s`):** slow-building deep rolling atmospheric roar sweeping from
+//!   `190–310 Hz` onset down into `75–95 Hz` valley sub-bass swell with extended stereo echo tail.
 
-use std::f32::consts::FRAC_PI_2;
+use std::f32::consts::{FRAC_PI_2, TAU};
 
 use crate::RATE;
 use crate::reverb::flush;
@@ -80,12 +81,21 @@ impl ThunderArchetype {
     }
 }
 
+/// Fast Padé `tanh` approximation for warm acoustic air-compression saturation on thunder roar.
+#[inline]
+fn fast_tanh(x: f32) -> f32 {
+    let xc = x.clamp(-3.0, 3.0);
+    let x2 = xc * xc;
+    xc * (27.0 + x2) / (27.0 + 9.0 * x2)
+}
+
 /// Pre-allocated delayed thunder strike slot (`25.6 KiB` fixed envelopes, `0` allocs on trigger).
 struct ThunderSlot {
     active: bool,
     delay_remaining: u32,
     sample_idx: u32,
     total_frames: u32,
+    inv_total_frames: f32,
     pan_l: f32,
     pan_r: f32,
     crack_gain: f32,
@@ -93,8 +103,18 @@ struct ThunderSlot {
     echo_send: f32,
     crack_lp_a: f32,
     crack_hp_a: f32,
-    body_lp_a: f32,
+    body_lp_a_start: f32,
+    body_lp_a_end: f32,
     body_hp_a: f32,
+    /// Dual-rate `5..14 Hz` complex-phasor oscillators for turbulent channel-interference flutter.
+    flut1_re: f32,
+    flut1_im: f32,
+    flut1_dr: f32,
+    flut1_di: f32,
+    flut2_re: f32,
+    flut2_im: f32,
+    flut2_dr: f32,
+    flut2_di: f32,
     crack_lp: [f32; 2],
     crack_hp: [f32; 2],
     body_lp1: [f32; 2],
@@ -112,6 +132,7 @@ impl ThunderSlot {
             delay_remaining: 0,
             sample_idx: 0,
             total_frames: 0,
+            inv_total_frames: 0.0,
             pan_l: 0.707_106_77,
             pan_r: 0.707_106_77,
             crack_gain: 0.0,
@@ -119,8 +140,17 @@ impl ThunderSlot {
             echo_send: 1.0,
             crack_lp_a: 0.2,
             crack_hp_a: 0.02,
-            body_lp_a: 0.03,
+            body_lp_a_start: 0.04,
+            body_lp_a_end: 0.012,
             body_hp_a: 0.004,
+            flut1_re: 1.0,
+            flut1_im: 0.0,
+            flut1_dr: 1.0,
+            flut1_di: 0.0,
+            flut2_re: 1.0,
+            flut2_im: 0.0,
+            flut2_dr: 1.0,
+            flut2_di: 0.0,
             crack_lp: [0.0; 2],
             crack_hp: [0.0; 2],
             body_lp1: [0.0; 2],
@@ -172,39 +202,71 @@ impl ThunderSlot {
         let archetype = ThunderArchetype::pick(d, &mut rng);
 
         // Configure archetype-specific filter bands, gains, active duration and valley-echo send.
-        let (dur_s, crack_mul, body_mul, crack_hp_hz, crack_lp_hz, body_hp_hz, body_lp_hz, echo) =
-            match archetype {
-                ThunderArchetype::WhipCrack => {
-                    let dur = 1.10 + 0.70 * rng.unit();
-                    let c_lp = 420.0 + 4_400.0 * air.powf(1.35);
-                    let b_lp = 145.0 + 105.0 * air;
-                    (dur, 1.38, 0.98, 360.0, c_lp, 44.0, b_lp, 0.45)
-                }
-                ThunderArchetype::CrookedRoll => {
-                    let dur = 2.55 + 1.95 * rng.unit();
-                    let c_lp = 260.0 + 3_600.0 * air.powf(1.60);
-                    let b_lp = 115.0 + 75.0 * air;
-                    (dur, 0.92, 1.15, 220.0, c_lp, 36.0, b_lp, 0.95)
-                }
-                ThunderArchetype::LongRolling => {
-                    let dur = 4.65 + 2.55 * rng.unit();
-                    let c_lp = 190.0 + 2_200.0 * air.powf(1.85);
-                    let b_lp = 68.0 + 48.0 * air;
-                    (dur, 0.48, 1.28, 150.0, c_lp, 26.0, b_lp, 1.35)
-                }
-            };
+        // Body LP opens at `190..420 Hz` for full-bodied atmospheric roar and sweeps smoothly
+        // down toward `75..110 Hz` across the tail.
+        let (
+            dur_s,
+            crack_mul,
+            body_mul,
+            crack_hp_hz,
+            crack_lp_hz,
+            body_hp_hz,
+            body_lp_start_hz,
+            body_lp_end_hz,
+            echo,
+        ) = match archetype {
+            ThunderArchetype::WhipCrack => {
+                let dur = 1.10 + 0.70 * rng.unit();
+                let c_lp = 460.0 + 4_400.0 * air.powf(1.30);
+                let b_lp0 = 285.0 + 135.0 * air;
+                let b_lp1 = 90.0 + 20.0 * air;
+                (dur, 1.42, 1.06, 360.0, c_lp, 44.0, b_lp0, b_lp1, 0.48)
+            }
+            ThunderArchetype::CrookedRoll => {
+                let dur = 2.55 + 1.95 * rng.unit();
+                let c_lp = 280.0 + 3_700.0 * air.powf(1.55);
+                let b_lp0 = 235.0 + 145.0 * air;
+                let b_lp1 = 80.0 + 22.0 * air;
+                (dur, 1.02, 1.22, 230.0, c_lp, 36.0, b_lp0, b_lp1, 0.96)
+            }
+            ThunderArchetype::LongRolling => {
+                let dur = 4.65 + 2.55 * rng.unit();
+                let c_lp = 190.0 + 2_100.0 * air.powf(1.85);
+                let b_lp0 = 190.0 + 115.0 * air;
+                let b_lp1 = 75.0 + 18.0 * air;
+                (dur, 0.46, 1.32, 150.0, c_lp, 26.0, b_lp0, b_lp1, 1.35)
+            }
+        };
 
         let max_dur_s = (BODY_LEN - 1) as f32 / BODY_RATE;
         let active_dur_s = dur_s.min(max_dur_s);
         self.total_frames = (active_dur_s * SR).round() as u32;
+        self.inv_total_frames = 1.0 / (self.total_frames.max(1) as f32);
         self.crack_gain = strength * crack_mul * air.powf(0.78);
         self.body_gain = strength * body_mul * air.powf(0.32);
         self.echo_send = echo;
 
         self.crack_lp_a = lp_coeff(crack_lp_hz);
         self.crack_hp_a = lp_coeff(crack_hp_hz);
-        self.body_lp_a = lp_coeff(body_lp_hz);
+        self.body_lp_a_start = lp_coeff(body_lp_start_hz);
+        self.body_lp_a_end = lp_coeff(body_lp_end_hz);
         self.body_hp_a = lp_coeff(body_hp_hz);
+
+        // Two incommensurate turbulent flutter rates in `5..14 Hz` (complex phasors, 0 trig/sample).
+        let f1 = 5.2 + 3.8 * rng.unit();
+        let f2 = 9.4 + 4.4 * rng.unit();
+        let w1 = TAU * f1 * INV_SR;
+        let w2 = TAU * f2 * INV_SR;
+        let p1 = TAU * rng.unit();
+        let p2 = TAU * rng.unit();
+        self.flut1_re = p1.cos();
+        self.flut1_im = p1.sin();
+        self.flut1_dr = w1.cos();
+        self.flut1_di = w1.sin();
+        self.flut2_re = p2.cos();
+        self.flut2_im = p2.sin();
+        self.flut2_dr = w2.cos();
+        self.flut2_di = w2.sin();
 
         self.crack_lp = [0.0; 2];
         self.crack_hp = [0.0; 2];
@@ -231,13 +293,17 @@ impl ThunderSlot {
     fn bake_crack_env(&mut self, archetype: ThunderArchetype, air: f32, rng: &mut Rng) {
         match archetype {
             ThunderArchetype::WhipCrack => {
-                // Fast electric N-wave snap (< 2 ms) + crisp tearing leader crackle.
-                let c1_t = 0.0005 + 0.002 * rng.unit();
-                let c2_t = 0.022 + 0.028 * rng.unit();
-                let c3_t = 0.068 + 0.045 * rng.unit();
-                let c2_w = 0.55 + 0.35 * rng.unit();
-                let c3_w = 0.28 + 0.28 * rng.unit();
-                let tau = 0.014 + 0.018 * (1.0 - air);
+                // Fast electric N-wave snap (< 2 ms) + crisp staccato opening leader crackle.
+                let c0_t = 0.0004 + 0.0015 * rng.unit();
+                let c1_t = 0.011 + 0.014 * rng.unit();
+                let c2_t = 0.032 + 0.024 * rng.unit();
+                let c3_t = 0.072 + 0.042 * rng.unit();
+                let c4_t = 0.130 + 0.055 * rng.unit();
+                let c1_w = 0.78 + 0.28 * rng.unit();
+                let c2_w = 0.62 + 0.30 * rng.unit();
+                let c3_w = 0.36 + 0.24 * rng.unit();
+                let tau_snap = 0.009 + 0.010 * (1.0 - air);
+                let tau = 0.016 + 0.018 * (1.0 - air);
                 for (i, dst) in self.crack_env.iter_mut().enumerate() {
                     let t = i as f32 / CRACK_RATE;
                     let burst = |t0: f32, d: f32| -> f32 {
@@ -245,22 +311,27 @@ impl ThunderSlot {
                             0.0
                         } else {
                             let dt = t - t0;
-                            (1.0 - (-dt * 1_400.0).exp()) * (-dt / d).exp()
+                            (1.0 - (-dt * 1_600.0).exp()) * (-dt / d).exp()
                         }
                     };
-                    let v = 1.25 * burst(c1_t, tau)
-                        + c2_w * burst(c2_t, tau * 1.35)
-                        + c3_w * burst(c3_t, tau * 1.8);
-                    *dst = v.clamp(0.0, 1.6);
+                    let v = 1.30 * burst(c0_t, tau_snap)
+                        + c1_w * burst(c1_t, tau_snap * 1.15)
+                        + c2_w * burst(c2_t, tau)
+                        + c3_w * burst(c3_t, tau * 1.4)
+                        + 0.24 * burst(c4_t, tau * 1.6);
+                    *dst = v.clamp(0.0, 1.7);
                 }
             }
             ThunderArchetype::CrookedRoll => {
-                // Tearing multi-burst crackle across the opening 0.35 s of a jagged channel.
-                let c1_t = 0.004 + 0.012 * rng.unit();
-                let c2_t = 0.055 + 0.055 * rng.unit();
-                let c3_t = 0.145 + 0.095 * rng.unit();
-                let c4_t = 0.255 + 0.075 * rng.unit();
-                let tau = 0.024 + 0.032 * (1.0 - air);
+                // Crisp staccato multi-burst leader crackle across the opening 0.36 s of a jagged
+                // bolt channel before the turbulent body roar swells.
+                let c0_t = 0.002 + 0.008 * rng.unit();
+                let c1_t = 0.024 + 0.022 * rng.unit();
+                let c2_t = 0.068 + 0.048 * rng.unit();
+                let c3_t = 0.145 + 0.075 * rng.unit();
+                let c4_t = 0.245 + 0.075 * rng.unit();
+                let tau_stac = 0.012 + 0.014 * (1.0 - air);
+                let tau = 0.024 + 0.028 * (1.0 - air);
                 for (i, dst) in self.crack_env.iter_mut().enumerate() {
                     let t = i as f32 / CRACK_RATE;
                     let burst = |t0: f32, d: f32| -> f32 {
@@ -268,14 +339,15 @@ impl ThunderSlot {
                             0.0
                         } else {
                             let dt = t - t0;
-                            (1.0 - (-dt * 520.0).exp()) * (-dt / d).exp()
+                            (1.0 - (-dt * 820.0).exp()) * (-dt / d).exp()
                         }
                     };
-                    let v = burst(c1_t, tau)
-                        + 0.72 * burst(c2_t, tau * 1.15)
-                        + 0.52 * burst(c3_t, tau * 1.35)
-                        + 0.32 * burst(c4_t, tau * 1.4);
-                    *dst = v.clamp(0.0, 1.5);
+                    let v = 1.10 * burst(c0_t, tau_stac)
+                        + 0.85 * burst(c1_t, tau_stac * 1.25)
+                        + 0.72 * burst(c2_t, tau)
+                        + 0.54 * burst(c3_t, tau * 1.3)
+                        + 0.34 * burst(c4_t, tau * 1.4);
+                    *dst = v.clamp(0.0, 1.6);
                 }
             }
             ThunderArchetype::LongRolling => {
@@ -491,7 +563,7 @@ impl ThunderBank {
             echo_tail_frames: 0,
             echo_lp_l: 0.0,
             echo_lp_r: 0.0,
-            echo_lp_a: lp_coeff(460.0),
+            echo_lp_a: lp_coeff(520.0),
         }
     }
 
@@ -577,15 +649,32 @@ impl ThunderBank {
                 let mut bl = 0.0_f32;
                 let mut br = 0.0_f32;
                 if b_env > 1e-5 {
+                    // Sweep body LP smoothly from `190..420 Hz` onset down to `75..110 Hz` tail.
+                    let remain = (1.0 - sidx as f32 * slot.inv_total_frames).clamp(0.0, 1.0);
+                    let b_lp_a = slot.body_lp_a_end
+                        + (slot.body_lp_a_start - slot.body_lp_a_end) * (remain * remain);
+
+                    // Advance `5..14 Hz` turbulent channel-interference flutter phasors.
+                    let f1_re = slot.flut1_re * slot.flut1_dr - slot.flut1_im * slot.flut1_di;
+                    let f1_im = slot.flut1_re * slot.flut1_di + slot.flut1_im * slot.flut1_dr;
+                    slot.flut1_re = f1_re;
+                    slot.flut1_im = f1_im;
+                    let f2_re = slot.flut2_re * slot.flut2_dr - slot.flut2_im * slot.flut2_di;
+                    let f2_im = slot.flut2_re * slot.flut2_di + slot.flut2_im * slot.flut2_dr;
+                    slot.flut2_re = f2_re;
+                    slot.flut2_im = f2_im;
+                    let flutter = 0.80 + 0.13 * f1_re + 0.07 * f2_re;
+
                     for (ch, &x) in [n_l, n_r].iter().enumerate() {
-                        slot.body_lp1[ch] += slot.body_lp_a * (x - slot.body_lp1[ch]);
-                        slot.body_lp2[ch] +=
-                            slot.body_lp_a * (slot.body_lp1[ch] - slot.body_lp2[ch]);
+                        slot.body_lp1[ch] += b_lp_a * (x - slot.body_lp1[ch]);
+                        slot.body_lp2[ch] += b_lp_a * (slot.body_lp1[ch] - slot.body_lp2[ch]);
                         slot.body_hp[ch] += slot.body_hp_a * (slot.body_lp2[ch] - slot.body_hp[ch]);
                     }
-                    let scale = b_env * slot.body_gain * 2.85;
-                    bl = (slot.body_lp2[0] - slot.body_hp[0]) * scale;
-                    br = (slot.body_lp2[1] - slot.body_hp[1]) * scale;
+                    // Soft `tanh` air-compression saturation adds chest-punching harmonics and
+                    // natural acoustic N-wave weight without harsh clipping.
+                    let scale = b_env * slot.body_gain * flutter * 3.10;
+                    bl = fast_tanh((slot.body_lp2[0] - slot.body_hp[0]) * scale) * 0.72;
+                    br = fast_tanh((slot.body_lp2[1] - slot.body_hp[1]) * scale) * 0.72;
                 }
 
                 let sl = (cl + bl) * slot.pan_l;
