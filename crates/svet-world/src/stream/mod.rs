@@ -127,6 +127,8 @@ pub struct Streamer {
     last_update: UpdateCounts,
     /// Pure `WorldSource::water_tint` evaluator attached to the streamed world on first poll.
     water_tint: crate::store::WaterTintFn,
+    /// Pure `WorldSource::macro_surface` evaluator attached to the streamed world on first poll.
+    macro_surface: crate::store::MacroSurfaceFn,
 }
 
 /// A chunk and its coordinate, held outside the store: loaded, or leaving it.
@@ -172,6 +174,10 @@ impl Streamer {
             let source = Arc::clone(&source);
             Arc::new(move |xy| source.water_tint(xy))
         };
+        let macro_surface: crate::store::MacroSurfaceFn = {
+            let source = Arc::clone(&source);
+            Arc::new(move |xy, cell| source.macro_surface(xy, cell))
+        };
         let (tx, results) = mpsc::channel();
         let workers = (0..cfg.workers.max(1))
             .map(|k| {
@@ -213,6 +219,7 @@ impl Streamer {
             overlay_seq: 0,
             last_update: UpdateCounts::default(),
             water_tint,
+            macro_surface,
         }
     }
 
@@ -454,6 +461,7 @@ impl Streamer {
 
     fn poll_world(&mut self, world: &World) -> StreamEvents {
         world.ensure_water_tint_source(&self.water_tint);
+        world.ensure_macro_surface_source(&self.macro_surface);
         self.run_lockstep();
         let mut done = Vec::new();
         while let Ok(d) = self.results.try_recv() {

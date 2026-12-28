@@ -1,6 +1,6 @@
 # 0202: Toroidal heightfield far skirt to twenty kilometres
 
-> **Status:** approved 2026-12-26
+> **Status:** in progress
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0026, ADR-0028, ADR-0029, ADR-0030, ADR-0031, ADR-0095, ADR-0136
@@ -124,12 +124,14 @@ pub trait WorldSource {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings | dev | not started |
+| 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings | dev | done |
 | 2: Curved WGSL heightfield skirt pass, `0..32 km` `sky_aerial` and BSM hook | dev | not started |
 | 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading | dev | not started |
 | 4: Owner Linux review window across `20 km` mountain and Paris horizons | human | not started |
 
 ### Notes
+
+- **Phase 1 deviations:** Touched unlisted files inside named crates to wire `World::macro_surface` (`crates/svet-world/src/{store,stream/mod}.rs`), canyon `macro_column` and `Bounded<S>` forwarding (`apps/ruins/src/{canyon,vegetation}.rs`), `flythrough` wrapper forwarding + `FarSkirtStep` wiring (`apps/flythrough/src/{app,mountains,outdoor/vines,structures/mod,trees,run/{mod,far},test_support/{settings,streamed,unit}}.rs`), and `GpuWorld` public-method ratchet (`crates/svet-render/tests/cpu/surface.rs`, `57 -> 59` for `sync_far_skirt` and `far_skirt_bytes`). Stored `surface_z = max(solid_z, liq_z)` in `texel.x` (exact water plane at any depth, zero shoreline height trench) with exact 1..192-voxel liquid depth + quadratic tail to 4,161 voxels in `texel.y[24..32]`.
 
 ### Close triggers
 

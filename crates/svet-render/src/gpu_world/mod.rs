@@ -467,6 +467,13 @@ pub struct GpuWorld {
     feed: feed::FeedReader,
     /// The far field set by [`GpuWorld::set_far`].
     far: Option<FarState>,
+    /// Lazy 4-ring toroidal heightfield far skirt (`ADR-0142`, `Plan 0202`): `None` (`0 B`)
+    /// until `WorldSource::macro_surface` answers `Some`.
+    far_skirt: Option<far::skirt::FarSkirt>,
+    /// `World::macro_surface_epoch` last observed when probing `far_skirt`.
+    far_skirt_epoch: u64,
+    /// Cached `true` when the attached source answered `None` at `far_skirt_epoch`.
+    far_skirt_none: bool,
     /// The stream workers' clip chunk meshes taken while no far state exists (before
     /// [`GpuWorld::set_far`], or after it dropped the far field), handed to the next one.
     clip_meshes: far::ClipMeshes,
@@ -569,6 +576,9 @@ impl GpuWorld {
             images: Images::default(),
             feed: Default::default(),
             far: None,
+            far_skirt: None,
+            far_skirt_epoch: 0,
+            far_skirt_none: false,
             clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
             level_materials: None,
@@ -637,6 +647,57 @@ impl GpuWorld {
     /// `16 * W_x * W_y` once allocated on liquid worlds).
     pub fn water_tint_bytes(&self) -> u64 {
         self.water_tints.as_ref().map_or(0, WaterTints::bytes)
+    }
+
+    /// Bytes occupied by the lazy 4-ring toroidal heightfield far-skirt texture (`0` when
+    /// `WorldSource::macro_surface` is `None`, `3,276,800` B = `3.125 MiB` when active).
+    pub fn far_skirt_bytes(&self) -> u64 {
+        self.far_skirt
+            .as_ref()
+            .map_or(0, far::skirt::FarSkirt::bytes)
+    }
+
+    #[allow(dead_code, reason = "bound by far_skirt pass in Plan 0202 Phase 2")]
+    pub(crate) fn far_skirt(&self) -> Option<&far::skirt::FarSkirt> {
+        self.far_skirt.as_ref()
+    }
+
+    /// Streams entering toroidal heightfield skirt strips for `focus_xy` from `world`'s attached
+    /// [`svet_world::WorldSource::macro_surface`] provider (`ADR-0142`, `Plan 0202`). Allocates
+    /// `0 B` and returns `0` when no provider is attached or it answers `None`.
+    pub fn sync_far_skirt(&mut self, world: &World, focus_xy: [i32; 2]) -> u64 {
+        let epoch = world.macro_surface_epoch();
+        if epoch == 0 {
+            return 0;
+        }
+        if epoch != self.far_skirt_epoch {
+            self.far_skirt_epoch = epoch;
+            self.far_skirt_none = false;
+            self.far_skirt = None;
+        }
+        if self.far_skirt_none {
+            return 0;
+        }
+        let voxel_size = world.voxel_size();
+        let want_base = far::skirt::base_cell_voxels(voxel_size);
+        if self
+            .far_skirt
+            .as_ref()
+            .is_some_and(|s| s.base_cell() != want_base)
+        {
+            self.far_skirt = None;
+        }
+        if self.far_skirt.is_none() {
+            if world.macro_surface(focus_xy, want_base).is_none() {
+                self.far_skirt_none = true;
+                return 0;
+            }
+            self.far_skirt = Some(far::skirt::FarSkirt::new(&self.device, voxel_size));
+        }
+        let skirt = self.far_skirt.as_mut().expect("allocated above");
+        skirt.update(&self.queue, focus_xy, |xy, cell| {
+            world.macro_surface(xy, cell)
+        })
     }
 
     /// The chunks the mirror can hold now: the window's minimum corner and size.

@@ -537,6 +537,28 @@ fn meets(s: &Structure, min: [i32; 3], edge: i32) -> bool {
 const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for RuinsSource {
+    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        let col = self.canyon.macro_column(xy[0], xy[1]);
+        let base_mat = col.material(col.ground, &self.rows);
+        let material = if base_mat == self.rows.stone {
+            Canyon::rock_in_skin(
+                self.canyon.basin().beds(),
+                xy[0],
+                xy[1],
+                col.ground,
+                &self.rows,
+            )
+        } else {
+            base_mat
+        };
+        let liquid = (col.water > col.ground).then_some((col.water, self.rows.water));
+        Some(svet_world::MacroSurface {
+            solid_z: col.ground,
+            material,
+            liquid,
+        })
+    }
+
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         let [cx, cy] = chunk_xy;
         [
@@ -841,5 +863,41 @@ mod tests {
         let mut again = RuinsSource::standalone(1);
         again.canyon.cells = 256;
         assert_eq!(again.water_tint(lc), src.water_tint(lc));
+    }
+
+    /// Plan 0202 Phase 1: `RuinsSource::macro_surface` returns deterministic canyon + lake
+    /// columns, forwards identically through `ruins::vegetated` (`Bounded<Stack<...>>`), and
+    /// does not touch `SITE_CACHE`.
+    #[test]
+    fn ruins_macro_surface_forwards_through_vegetated_without_site_cache_thrash() {
+        let mut src = RuinsSource::standalone(1);
+        src.canyon.cells = 256;
+        let veg = vegetated(src);
+        let lake = src.canyon.first_lake().expect("seed 1 has a lake");
+
+        // Clear SITE_CACHE then sample across 64 distinct regions spanning +-20 km.
+        SITE_CACHE.with_borrow_mut(|c| c.entries.clear());
+        let lake_ms = veg
+            .macro_surface(lake.center, 160)
+            .expect("vegetated forwards Some(MacroSurface)");
+        assert_eq!(src.macro_surface(lake.center, 160), Some(lake_ms));
+        assert_eq!(
+            lake_ms.liquid,
+            Some((lake.level, src.rows.water)),
+            "lake centre must report LIQUID water"
+        );
+        for ry in -4..4 {
+            for rx in -4..4 {
+                let p = [rx * canyon::REGION + 500, ry * canyon::REGION + 500];
+                let ms = veg.macro_surface(p, 1280).expect("Some(MacroSurface)");
+                assert_ne!(ms.material, AIR);
+                assert_eq!(src.macro_surface(p, 1280), Some(ms));
+            }
+        }
+        let cached = SITE_CACHE.with_borrow(|c| c.entries.len());
+        assert_eq!(
+            cached, 0,
+            "macro_surface must not populate or thrash SITE_CACHE"
+        );
     }
 }

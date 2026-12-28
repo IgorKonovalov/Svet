@@ -296,6 +296,52 @@ impl FarStep {
     }
 }
 
+/// Per-frame toroidal heightfield far-skirt controller (`ADR-0142`, `Plan 0202`): tracks camera
+/// XY movement and streams entering `1 x 320` toroidal strips into [`GpuWorld`] whenever the
+/// camera crosses a ring cell boundary. Allocates `0 B` and performs `0` queries when `on` is
+/// `false` or the world's source answers `None` to `WorldSource::macro_surface`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarSkirtStep {
+    last_focus_xy: Option<[i32; 2]>,
+    total_queries: u64,
+}
+
+impl FarSkirtStep {
+    /// Streams entering toroidal skirt strips for `focus_xy` from `world`'s attached
+    /// `WorldSource::macro_surface` provider, returning the number of column queries performed
+    /// this frame.
+    pub fn step(
+        &mut self,
+        on: bool,
+        focus_xy: [i32; 2],
+        world: &svet_world::World,
+        mirror: &mut GpuWorld,
+    ) -> u64 {
+        if !on {
+            return 0;
+        }
+        let queries = mirror.sync_far_skirt(world, focus_xy);
+        self.last_focus_xy = Some(focus_xy);
+        self.total_queries = self.total_queries.saturating_add(queries);
+        queries
+    }
+
+    /// Cumulative `WorldSource::macro_surface` column queries executed across all steps.
+    pub fn total_queries(&self) -> u64 {
+        self.total_queries
+    }
+
+    /// Last camera XY focus passed to [`FarSkirtStep::step`].
+    pub fn last_focus_xy(&self) -> Option<[i32; 2]> {
+        self.last_focus_xy
+    }
+
+    /// Resets tracked focus and query counters (for example on a world switch).
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

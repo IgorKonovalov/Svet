@@ -154,6 +154,12 @@ impl Run {
             &mut gfx.mirror,
             &mut gfx.frame,
         );
+        let cam_xy = [
+            self.fly.camera.position.x.floor() as i32,
+            self.fly.camera.position.y.floor() as i32,
+        ];
+        self.far_skirt_step
+            .step(on, cam_xy, &self.world, &mut gfx.mirror);
         svet_render::debug::set_far_levels_view(&mut gfx.frame, levels_view);
         if let (Some(ball), Some(first)) = (delta.just_filled, first_ms) {
             println!(
@@ -242,6 +248,12 @@ impl Run {
         self.far_placed = true;
         let switch = self.live_switch();
         self.far_step.place(switch);
+        let cam_xy = [
+            self.fly.camera.position.x.floor() as i32,
+            self.fly.camera.position.y.floor() as i32,
+        ];
+        self.far_skirt_step
+            .step(true, cam_xy, &self.world, &mut gfx.mirror);
         gfx.frame.set_far_field(true, switch);
         // The sun term (ADR-0112) run to empty under the clock's sun, so the first frame reads
         // every tile: the frame takes its sky here, before the loop's first frame sets it.

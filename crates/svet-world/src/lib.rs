@@ -128,7 +128,7 @@ pub use prefab::{Prefab, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
 pub use shape::Shape;
-pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
+pub use source::{FnSource, MacroSurface, StampedSource, UniformSource, WorldSource};
 pub use stamp::{StampPolicy, demolish, reveal};
 pub use store::{World, WorldStats};
 #[cfg(feature = "bench-internals")]

@@ -989,6 +989,17 @@ impl MountainSource {
 }
 
 impl WorldSource for MountainSource {
+    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        let col = self.column(xy[0], xy[1]);
+        let material = self.material_at(&col, xy[0], xy[1], col.terrain);
+        let liquid = (col.water > col.terrain).then_some((col.water, self.materials.water));
+        Some(svet_world::MacroSurface {
+            solid_z: col.terrain,
+            material,
+            liquid,
+        })
+    }
+
     fn direct_column(&self) -> bool {
         true
     }
@@ -1194,5 +1205,95 @@ fn sample_octave(
     svet_world::noise::Sample2 {
         value: s.value,
         grad: [3 * a - 4 * b, 4 * a + 3 * b],
+    }
+}
+
+#[cfg(test)]
+mod macro_surface_tests {
+    use super::*;
+    use svet_world::lod::ClipChunk;
+
+    /// Plan 0202 Phase 1: `MountainSource::macro_surface` is deterministic and matches `L5`
+    /// `coarse_chunk` elevations (both land and glacial lake `LIQUID` columns) within half an
+    /// `L5` cell (`<= 16` voxels).
+    #[test]
+    fn macro_surface_matches_l5_coarse_chunk_on_land_and_lake() {
+        let src = MountainSource::standalone(1);
+        let e: i32 = 32; // L5 cell edge
+        let half = e / 2 - 1;
+        let mut saw_land = false;
+        let mut saw_lake = false;
+
+        // Sample L5 clip chunk columns spanning the glacial lake (x~0, y~2000) and surrounding
+        // high valley walls (x~2000..6000).
+        let samples: [[i32; 2]; 6] = [
+            [0, 2_000],
+            [200, 3_200],
+            [2_500, 2_000],
+            [5_000, 4_000],
+            [-4_000, 3_000],
+            [12_000, 12_000],
+        ];
+        for [sx, sy] in samples {
+            // Align to an L5 cell's test column `lo + c * e + half`.
+            let cx_global = sx.div_euclid(e);
+            let cy_global = sy.div_euclid(e);
+            let vx = cx_global * e + half;
+            let vy = cy_global * e + half;
+            let ms = src
+                .macro_surface([vx, vy], 160)
+                .expect("MountainSource returns Some(MacroSurface)");
+            assert_eq!(
+                src.macro_surface([vx, vy], 160),
+                Some(ms),
+                "deterministic at ({vx}, {vy})"
+            );
+            assert_ne!(ms.material, AIR);
+
+            // Inspect L5 coarse_chunk column at (cx_global, cy_global) across z chunks covering ms.
+            let top_z = ms.liquid.map_or(ms.solid_z, |(lz, _)| lz.max(ms.solid_z));
+            let chunk_x = cx_global.div_euclid(CHUNK_EDGE);
+            let chunk_y = cy_global.div_euclid(CHUNK_EDGE);
+            let lx = cx_global.rem_euclid(CHUNK_EDGE);
+            let ly = cy_global.rem_euclid(CHUNK_EDGE);
+            let cz_global = top_z.div_euclid(e);
+            let chunk_z = cz_global.div_euclid(CHUNK_EDGE);
+
+            let mut highest_non_air = i32::MIN;
+            let mut highest_mat = AIR;
+            for dz in -1..=1 {
+                let at = ClipCoord::new(5, [chunk_x, chunk_y, chunk_z + dz]);
+                let mut chunk = Chunk::default();
+                let fill = src.coarse_chunk(at, MipRule::Half, &mut chunk);
+                let clip = match fill {
+                    ClipFill::Cells => ClipChunk::Cells(Box::new(chunk)),
+                    ClipFill::Uniform(m) => ClipChunk::Uniform(m),
+                    ClipFill::Unsupported => panic!("L5 must be supported"),
+                };
+                for lz in 0..CHUNK_EDGE {
+                    let m = clip.cell([lx, ly, lz]);
+                    if m != AIR {
+                        let cell_top = ((chunk_z + dz) * CHUNK_EDGE + lz + 1) * e - 1;
+                        if cell_top > highest_non_air {
+                            highest_non_air = cell_top;
+                            highest_mat = m;
+                        }
+                    }
+                }
+            }
+            assert!(
+                (top_z - highest_non_air).abs() <= e / 2,
+                "at ({vx},{vy}): macro top_z={top_z}, L5 highest={highest_non_air}"
+            );
+            if let Some((lz, lm)) = ms.liquid {
+                assert_eq!(lm, src.materials.water);
+                assert_eq!(lz, LAKE_LEVEL);
+                assert_eq!(highest_mat, src.materials.water);
+                saw_lake = true;
+            } else {
+                saw_land = true;
+            }
+        }
+        assert!(saw_land && saw_lake, "land={saw_land}, lake={saw_lake}");
     }
 }

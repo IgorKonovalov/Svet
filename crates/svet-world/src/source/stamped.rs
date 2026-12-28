@@ -454,6 +454,10 @@ impl<S: WorldSource> WorldSource for StampedSource<S> {
         self.base.water_tint(chunk_xy)
     }
 
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<super::MacroSurface> {
+        self.base.macro_surface(xy, cell_voxels)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
         for &i in self.by_chunk.get(&coord).into_iter().flatten() {

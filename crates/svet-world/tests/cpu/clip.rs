@@ -543,3 +543,82 @@ fn five_level_mips_sub_brick_patch_far_copy_and_stamped_source() {
         );
     }
 }
+
+/// Plan 0202 Phase 1: `WorldSource::macro_surface` defaults to `None` on bounded/uniform sources
+/// (`UniformSource`, `FnSource`), forwards through `StampedSource`, `PlantedSource` and
+/// `DecoratedSource`, and attaches cleanly to `World` via `Streamer::poll`.
+#[test]
+fn macro_surface_defaults_to_none_and_forwards_through_wrappers() {
+    use svet_world::decorate::{DecoratedSource, Decoration, Neighborhood};
+    use svet_world::plant::{Item, Plant, PlantedSource, Planting};
+
+    assert_eq!(UniformSource(1).macro_surface([0, 0], 160), None);
+    let fn_src = FnSource(|v: [i32; 3]| if v[2] < 0 { 1 } else { AIR });
+    assert_eq!(fn_src.macro_surface([0, 0], 160), None);
+
+    #[derive(Clone, Copy)]
+    struct MacroRidge;
+    impl WorldSource for MacroRidge {
+        fn chunk(&self, _coord: ChunkCoord, _out: &mut Chunk) {}
+        fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<MacroSurface> {
+            let z = 120 + (xy[0] / 32) - (xy[1] / 64);
+            let liquid = (z < 100).then_some((100, 9));
+            Some(MacroSurface {
+                solid_z: z,
+                material: 3,
+                liquid,
+            })
+        }
+    }
+
+    struct EmptyPlanting;
+    impl Planting for EmptyPlanting {
+        fn items(&self) -> &[Item] {
+            &[]
+        }
+        fn plants_near(&self, _xy_min: [i32; 2], _xy_max: [i32; 2], _out: &mut Vec<Plant>) {}
+    }
+
+    struct IdentityDeco;
+    impl Decoration for IdentityDeco {
+        const REACH: u8 = 1;
+        const ANCHORS: bool = false;
+        fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
+            n.material()
+        }
+    }
+
+    let stamped = StampedSource::new(MacroRidge, Vec::new());
+    let planted = PlantedSource::new(stamped, EmptyPlanting);
+    let decorated = DecoratedSource::new(planted, IdentityDeco, 7);
+
+    for xy in [[0, 0], [320, -640], [-1024, 2048]] {
+        let want = MacroRidge.macro_surface(xy, 160);
+        assert!(want.is_some());
+        assert_eq!(decorated.macro_surface(xy, 160), want);
+    }
+
+    // Streamer attaches `macro_surface` to `World` on poll.
+    let mut table = MaterialTable::new();
+    table.push(Material::named("rock"));
+    let world = World::new(&table);
+    let (_writer, mut residency) = world.into_writer();
+    assert_eq!(residency.world().macro_surface([0, 0], 160), None);
+    let cfg = StreamConfig {
+        residency: stream::Residency {
+            r_full: 1,
+            r_lod: 1,
+            hysteresis: 0,
+            clip: None,
+        },
+        workers: 1,
+        persist: persist::PersistConfig::default(),
+    };
+    let mut streamer = Streamer::new(std::sync::Arc::new(decorated), cfg);
+    let _ = streamer.poll(&mut residency);
+    assert_eq!(
+        residency.world().macro_surface([-1024, 2048], 160),
+        MacroRidge.macro_surface([-1024, 2048], 160)
+    );
+    assert!(residency.world().macro_surface_epoch() >= 1);
+}

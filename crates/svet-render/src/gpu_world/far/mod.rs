@@ -621,6 +621,7 @@ mod order;
 mod pool;
 mod ranges;
 mod readings;
+pub(crate) mod skirt;
 mod sync;
 pub(crate) use pool::MeshPool;
 #[cfg(test)]

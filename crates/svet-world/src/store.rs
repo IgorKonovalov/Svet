@@ -320,6 +320,18 @@ const NEUTRAL_WATER_TINT: [[u8; 4]; 4] = [[255; 4]; 4];
 /// [`crate::Streamer`] for unbounded streaming worlds.
 pub(crate) type WaterTintFn = Arc<dyn Fn([i32; 2]) -> [[u8; 4]; 4] + Send + Sync>;
 
+/// Pure integer single-column macro surface provider attached by [`crate::Streamer`] (ADR-0142).
+pub(crate) type MacroSurfaceFn =
+    Arc<dyn Fn([i32; 2], i32) -> Option<crate::MacroSurface> + Send + Sync>;
+
+struct MacroSurfaceStore(Option<MacroSurfaceFn>);
+
+impl std::fmt::Debug for MacroSurfaceStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.is_some() { "Live(..)" } else { "None" })
+    }
+}
+
 enum WaterTintStore {
     Table(HashMap<[i32; 2], [[u8; 4]; 4]>),
     Live(WaterTintFn),
@@ -360,6 +372,10 @@ pub struct World {
     water_tints: RwLock<WaterTintStore>,
     /// Bumped whenever [`World::set_water_tint_source`] attaches a live source.
     water_tint_epoch: AtomicU64,
+    /// Pure integer single-column macro surface provider (`WorldSource::macro_surface`, ADR-0142).
+    macro_surface: RwLock<MacroSurfaceStore>,
+    /// Bumped whenever a live [`WorldSource::macro_surface`] provider is attached.
+    macro_surface_epoch: AtomicU64,
 }
 
 impl World {
@@ -395,6 +411,8 @@ impl World {
             scale: WorldScale::DEFAULT,
             water_tints: RwLock::new(WaterTintStore::Table(HashMap::new())),
             water_tint_epoch: AtomicU64::new(0),
+            macro_surface: RwLock::new(MacroSurfaceStore(None)),
+            macro_surface_epoch: AtomicU64::new(0),
         }
     }
 
@@ -476,6 +494,8 @@ impl World {
             scale: WorldScale::DEFAULT,
             water_tints: RwLock::new(WaterTintStore::Table(tints)),
             water_tint_epoch: AtomicU64::new(0),
+            macro_surface: RwLock::new(MacroSurfaceStore(None)),
+            macro_surface_epoch: AtomicU64::new(0),
         }
     }
 
@@ -505,6 +525,44 @@ impl World {
             *guard = WaterTintStore::Live(Arc::clone(f));
             self.water_tint_epoch.fetch_add(1, Ordering::Release);
         }
+    }
+
+    /// Evaluates the attached [`WorldSource::macro_surface`] provider at column `xy` for ring
+    /// cell width `cell_voxels`, returning `None` when none is attached or the source returns
+    /// `None` (`ADR-0142`, `Plan 0202`).
+    pub fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<crate::MacroSurface> {
+        let guard = read(&self.macro_surface);
+        guard.0.as_ref().and_then(|f| f(xy, cell_voxels))
+    }
+
+    /// Monotonic epoch incremented when a live [`WorldSource::macro_surface`] provider is
+    /// attached by [`crate::Streamer`].
+    pub fn macro_surface_epoch(&self) -> u64 {
+        self.macro_surface_epoch.load(Ordering::Acquire)
+    }
+
+    /// Attaches a live [`WorldSource::macro_surface`] evaluator once when streaming into an
+    /// unbounded world.
+    pub(crate) fn ensure_macro_surface_source(&self, f: &MacroSurfaceFn) {
+        if read(&self.macro_surface).0.is_some() {
+            return;
+        }
+        let mut guard = write(&self.macro_surface);
+        if guard.0.is_none() {
+            guard.0 = Some(Arc::clone(f));
+            self.macro_surface_epoch.fetch_add(1, Ordering::Release);
+        }
+    }
+
+    /// Attaches `source`'s [`crate::WorldSource::macro_surface`] evaluator directly to this
+    /// world (for callers and tests that do not drive the world through [`crate::Streamer`]).
+    pub fn with_macro_surface_source<S: crate::WorldSource + Send + Sync + 'static>(
+        self,
+        source: Arc<S>,
+    ) -> Self {
+        let f: MacroSurfaceFn = Arc::new(move |xy, cell| source.macro_surface(xy, cell));
+        self.ensure_macro_surface_source(&f);
+        self
     }
 
     /// The range of parameters this world's edits, rays, box queries and region ops accept;

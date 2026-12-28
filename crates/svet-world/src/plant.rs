@@ -950,6 +950,10 @@ impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
         self.inner.water_tint(chunk_xy)
     }
 
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<crate::source::MacroSurface> {
+        self.inner.macro_surface(xy, cell_voxels)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.inner.chunk(coord, out);
         self.plant_chunk(coord, out);

@@ -107,6 +107,40 @@ impl SiteColumn {
         hi
     }
 
+    /// Pure integer single-column macro surface for `WorldSource::macro_surface` (`ADR-0142`).
+    #[inline]
+    pub fn macro_surface(&self, rows: &Rows) -> svet_world::MacroSurface {
+        if self.bldg_roof_z > self.ground_z {
+            let top = self.bldg_roof_z - 1;
+            return svet_world::MacroSurface {
+                solid_z: top,
+                material: self.building_material(top, rows),
+                liquid: None,
+            };
+        }
+        if self.bridge_hi_z > self.bridge_lo_z {
+            let top = self.bridge_hi_z - 1;
+            let material = if self.bridge_parapet {
+                rows.trim
+            } else {
+                rows.cobble
+            };
+            return svet_world::MacroSurface {
+                solid_z: top,
+                material,
+                liquid: None,
+            };
+        }
+        let solid_z = self.ground_z - 1;
+        let material = self.ground_material(solid_z, rows);
+        let liquid = (self.water_z > self.ground_z).then(|| (self.water_z - 1, rows.water));
+        svet_world::MacroSurface {
+            solid_z,
+            material,
+            liquid,
+        }
+    }
+
     /// Evaluates the exact `5 cm` voxel material at `(x, y, z)`.
     #[inline]
     pub fn material_at(&self, _x: i32, _y: i32, z: i32, rows: &Rows) -> MaterialId {

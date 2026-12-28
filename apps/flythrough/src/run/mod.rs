@@ -120,6 +120,8 @@ pub(crate) struct Run {
     pub(crate) far_placed: bool,
     /// Per-frame far-field state: applied on/off flag, live switch distances and first fill.
     pub(crate) far_step: svet_runtime::far::FarStep,
+    /// Per-frame toroidal heightfield far-skirt controller (`ADR-0142`, `Plan 0202`).
+    pub(crate) far_skirt_step: svet_runtime::far::FarSkirtStep,
     pub(crate) stream: Option<Stream>,
     pub(crate) pilot: Option<Autopilot>,
     /// Walk mode's body, `None` in fly mode.
