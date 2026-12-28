@@ -88,8 +88,6 @@ pub(super) struct BakeLink {
     /// The bake half's shadow of the mirror, and the window of its last notes (ADR-0083).
     pub(super) shadow: crate::bake::Shadow,
     pub(super) shadow_seen: Option<svet_world::ChunkExtent>,
-    /// The live queue's world group and the buffers it binds ([`Frame::queue_world_bind`]).
-    pub(super) world_bind: Option<(Vec<wgpu::Buffer>, wgpu::BindGroup)>,
     /// The live queue's knobs, kept while no queue runs and handed to the next one.
     pub(super) knobs: crate::settings::QueueSettings,
     /// Whether the temporal pass counts the store's reads ([`LightStoreMut::set_count_store`]).
@@ -171,7 +169,6 @@ impl BakeLink {
             issuer: crate::bake::Issuer::timed(),
             shadow: crate::bake::Shadow::default(),
             shadow_seen: None,
-            world_bind: None,
             knobs: crate::settings::QueueSettings::default(),
             count_store: false,
             counters_dirty: std::sync::atomic::AtomicBool::new(false),
@@ -202,33 +199,6 @@ impl BakeLink {
 }
 
 impl Frame {
-    /// Group 0 of the frame's shaders over `world`.
-    /// [`Frame::world_bind`] for the live queue's step, made again only when one of the buffers
-    /// it binds was replaced (a mirror shard or the light-sample buffer grown, say).
-    pub(super) fn queue_world_bind(&mut self, world: &GpuWorld) -> wgpu::BindGroup {
-        let key = vec![
-            self.state.params.clone(),
-            world.pool_shard(0).clone(),
-            world.pool_shard(1).clone(),
-            world.pool_shard(2).clone(),
-            world.pool_shard(3).clone(),
-            world.records().clone(),
-            world.table().clone(),
-            world.materials().clone(),
-            world.light_buffer().clone(),
-            self.state.emission_scale.clone(),
-            self.exposure.state_uniform().clone(),
-        ];
-        match &self.baked.world_bind {
-            Some((k, bind)) if *k == key => bind.clone(),
-            _ => {
-                let bind = self.world_bind(world);
-                self.baked.world_bind = Some((key, bind.clone()));
-                bind
-            }
-        }
-    }
-
     /// [`LightStoreMut::bake_queue_step`]'s body, after a panic read outside a step.
     fn bake_queue_frame(
         &mut self,
@@ -271,8 +241,12 @@ impl Frame {
             };
             let world_bind = {
                 profiling::scope!("light queue: world bind");
-                // The bind group is a `wgpu` call: the render thread's share of the step's setup.
-                let world_bind = crate::bake::wgpu_call(|| self.queue_world_bind(gpu));
+                // Keep group 0's `far` uniform and `level_columns` texture synchronized with
+                // `gpu` across `GpuWorld::set_far` and clip-window scrolls via `BindCache`.
+                let world_bind = crate::bake::wgpu_call(|| {
+                    self.far.write_uniform(queue, gpu);
+                    self.world_bind(gpu)
+                });
                 if self.baked.pipeline.is_none() {
                     self.baked.pipeline = Some(crate::bake::BakePipeline::new(
                         device,
@@ -682,6 +656,7 @@ impl<'a> LightStoreMut<'a> {
         hold_reach(device, queue, gpu, world, extent)?;
         self.frame.baked.dig_boxes.clear();
         let params = self.frame.bake_params(gpu, settings);
+        self.frame.far.write_uniform(queue, gpu);
         let world_bind = self.frame.world_bind(gpu);
         if self.frame.baked.pipeline.is_none() {
             self.frame.baked.pipeline = Some(crate::bake::BakePipeline::new(
@@ -927,6 +902,7 @@ impl<'a> LightStoreMut<'a> {
             return Some(Err(e));
         }
         let params = self.frame.bake_params(gpu, settings);
+        self.frame.far.write_uniform(queue, gpu);
         let world_bind = self.frame.world_bind(gpu);
         if self.frame.baked.pipeline.is_none() {
             self.frame.baked.pipeline = Some(crate::bake::BakePipeline::new(

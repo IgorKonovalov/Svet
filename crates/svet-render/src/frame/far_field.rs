@@ -312,14 +312,19 @@ impl FarField {
             .map_or(0, |t| u64::from(t.size[0]) * u64::from(t.size[1]) * 12)
     }
 
-    /// Writes the far uniform for `world` and the raster uniform for view `v` of a target
-    /// `size` pixels.
-    pub(crate) fn write(&self, queue: &wgpu::Queue, world: &GpuWorld, v: &View, size: [u32; 2]) {
+    /// Writes the far uniform (`common.wgsl`'s `far`, group 0 binding 20) for `world`.
+    pub(crate) fn write_uniform(&self, queue: &wgpu::Queue, world: &GpuWorld) {
         queue.write_buffer(
             &self.uniform,
             0,
             bytemuck::bytes_of(&self.uniform_for(world)),
         );
+    }
+
+    /// Writes the far uniform for `world` and the raster uniform for view `v` of a target
+    /// `size` pixels.
+    pub(crate) fn write(&self, queue: &wgpu::Queue, world: &GpuWorld, v: &View, size: [u32; 2]) {
+        self.write_uniform(queue, world);
         if self.on {
             let ext = world.window();
             queue.write_buffer(

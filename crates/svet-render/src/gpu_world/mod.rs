@@ -572,7 +572,7 @@ impl GpuWorld {
             recs: Records::new(layout.reserved_records),
             up: Uploader::new(device, layout, table),
             mats: MaterialFlags::new(),
-            columns: ColumnMap::new(device, window_size),
+            columns: ColumnMap::new(device, queue, window_size),
             images: Images::default(),
             feed: Default::default(),
             far: None,
@@ -580,7 +580,7 @@ impl GpuWorld {
             far_skirt_epoch: 0,
             far_skirt_none: false,
             clip_meshes: Default::default(),
-            level_columns: columns::level_texture(device, 0),
+            level_columns: columns::level_texture(device, queue, 0),
             level_materials: None,
             level_store: columns::level_store_textures(device, 0),
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(if cfg_clip_window > 0 {

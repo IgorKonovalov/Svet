@@ -66,7 +66,7 @@ pub(super) struct ColumnSheets {
 }
 
 impl ColumnMap {
-    pub(super) fn new(device: &wgpu::Device, window_size: [i32; 3]) -> Self {
+    pub(super) fn new(device: &wgpu::Device, queue: &wgpu::Queue, window_size: [i32; 3]) -> Self {
         let tiles = [window_size[0].max(1), window_size[1].max(1)];
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("column map"),
@@ -84,6 +84,7 @@ impl ColumnMap {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
+        clear_r32sint_none(queue, &texture);
         Self {
             texture,
             sheets: ColumnSheets::new(tiles),
@@ -351,24 +352,51 @@ impl ColumnSheets {
     }
 }
 
+/// Fills every layer and mip of an `r32sint` column-height texture with [`COLUMN_NONE`] so no
+/// unwritten or sentinel texel reads as a `z = 0` roof over negative-`z` worlds.
+fn clear_r32sint_none(queue: &wgpu::Queue, texture: &wgpu::Texture) {
+    let w0 = texture.width();
+    let h0 = texture.height();
+    let fill = vec![COLUMN_NONE; (w0 * h0) as usize];
+    for layer in 0..texture.depth_or_array_layers() {
+        for mip in 0..texture.mip_level_count() {
+            let mw = (w0 >> mip).max(1);
+            let mh = (h0 >> mip).max(1);
+            write_texels(
+                queue,
+                texture,
+                [0, 0],
+                layer,
+                mip,
+                [mw, mh],
+                &fill[..(mw * mh) as usize],
+            );
+        }
+    }
+}
+
 /// The clip levels' column tiles (Plan 0033 Phase 6): an `r32sint` array texture of three
 /// layers, level `k`'s in layer `k - 1`, each `W 32` texels an edge (`W` the level windows'
 /// edge in clip chunks) with [`COLUMN_MIPS`] mips. A texel is the highest opaque level cell's
 /// top voxel's z over a map cell of two level-`k` cells an edge, [`COLUMN_NONE`] for none; a
 /// clip chunk column's tile sits at its coordinate wrapped by `W`, as the level's table entries
 /// do. With no far field placed it is one texel a layer, never read.
-pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
+pub(super) fn level_texture(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    edge: u32,
+) -> wgpu::Texture {
     let side = if edge > 0 {
         edge * COLUMN_CELLS as u32
     } else {
         1
     };
-    device.create_texture(&wgpu::TextureDescriptor {
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("level column tiles"),
         size: wgpu::Extent3d {
             width: side,
             height: side,
-            depth_or_array_layers: u32::from(svet_world::lod::CLIP_LEVELS),
+            depth_or_array_layers: 3,
         },
         mip_level_count: if edge > 0 { COLUMN_MIPS } else { 1 },
         sample_count: 1,
@@ -379,7 +407,9 @@ pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-    })
+    });
+    clear_r32sint_none(queue, &texture);
+    texture
 }
 
 /// The bytes of a texture of four bytes a texel (`r32uint`, `r32sint`), eight bytes (`rg32uint`),
@@ -425,8 +455,8 @@ pub(super) fn store_texture(
     })
 }
 
-/// The clip levels' static normal store ([`store_texture`]): `CLIP_LEVELS` layers of
-/// [`level_texture`]'s mip 0's size and addressing, and the two mips over the coarsest level.
+/// The clip levels' static normal store ([`store_texture`]): three layers of [`level_texture`]'s
+/// mip 0's size and addressing, and the two mips over level 3.
 pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::Texture; 2] {
     let side = if edge > 0 {
         edge * COLUMN_CELLS as u32
@@ -434,13 +464,7 @@ pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::T
         4
     };
     [
-        store_texture(
-            device,
-            "level normal store",
-            [side, side],
-            u32::from(svet_world::lod::CLIP_LEVELS),
-            1,
-        ),
+        store_texture(device, "level normal store", [side, side], 3, 1),
         store_texture(
             device,
             "level normal store mips",
@@ -494,8 +518,8 @@ fn clear_store_tile(queue: &wgpu::Queue, store: &wgpu::Texture, origin: [u32; 2]
 }
 
 /// Clears a level tile's store texels at column `col`'s wrapped place in layer `layer` of
-/// [`level_store_textures`] of edge `edge`, and for the coarsest level (`layer` 4) its two
-/// store mips, to not computed.
+/// [`level_store_textures`] of edge `edge`, and for level 3 (`layer` 2) its two store mips,
+/// to not computed.
 pub(super) fn clear_level_store_tile(
     queue: &wgpu::Queue,
     store: &[wgpu::Texture; 2],
@@ -505,7 +529,7 @@ pub(super) fn clear_level_store_tile(
 ) {
     let origin = col.map(|c| (c.rem_euclid(edge) * COLUMN_CELLS) as u32);
     clear_store_tile(queue, &store[0], origin, layer);
-    if layer == u32::from(svet_world::lod::CLIP_LEVELS) - 1 {
+    if layer == 2 {
         let per = COLUMN_CELLS as u32;
         for m in 1..=2u32 {
             clear_store_rect(queue, &store[1], origin.map(|v| v >> m), 0, m - 1, per >> m);
@@ -689,7 +713,7 @@ pub(super) struct LevelColumnCache {
 impl LevelColumnCache {
     pub(super) fn new(edge: i32) -> Self {
         let e = edge.max(0) as usize;
-        let n = usize::from(svet_world::lod::CLIP_LEVELS) * e * e;
+        let n = 3 * e * e;
         Self {
             edge,
             slot_version: vec![0; n],
@@ -1034,162 +1058,10 @@ pub(crate) fn column_unfinal_at(
         .find(|&c| pending(c) || wanted.is_some_and(|w| w(c) && !mirrored(c)))
 }
 
-/// A chunk's sheet from `e`^3 bricks of `cell`-voxel cells (`e` 8 and `cell` 1 for a full
-/// chunk, 4 and 2 for level 1's mips), each brick's opaque layers from `layers`; `None` when
-/// no voxel is opaque. A cell of `cell` voxels counts as solid up to its top voxel.
-/// A full chunk's sheet from its 512 bricks under the opaque and translucent flags, as
-/// [`ColumnMap::set_sheet`] makes it at the upload; `None` when no voxel is opaque.
-pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -> Option<Sheet> {
-    sheet_of(8, 1, |i| &bricks[i], flags)
-}
-
-/// Like [`full_sheet`], also recording the `MaterialId` of the highest opaque cell per map
-/// cell (used on liquid worlds for far-field lakebed and cliff-reflection material lookups).
-fn full_sheet_with_mat(
-    bricks: &[Brick],
-    flags: &super::slot::MaterialFlags,
-) -> Option<(Sheet, Box<[u16; SHEET_CELLS]>)> {
-    let mut out: Option<(Sheet, Box<[u16; SHEET_CELLS]>)> = None;
-    for by in 0..8usize {
-        for bx in 0..8usize {
-            let mut covered = 0u64;
-            for bz in (0..8usize).rev() {
-                if covered == u64::MAX {
-                    break;
-                }
-                let b = &bricks[bx + 8 * (by + 8 * bz)];
-                if let Brick::Uniform(m) = b {
-                    if !flags.opaque[usize::from(*m)] {
-                        continue;
-                    }
-                    let (sheet, mats) = out.get_or_insert_with(|| {
-                        (
-                            Box::new([SHEET_NONE; SHEET_CELLS]),
-                            Box::new([0u16; SHEET_CELLS]),
-                        )
-                    });
-                    let t = (bz * 8 + 7) as u8;
-                    for dy in 0..4usize {
-                        let row = (by * 4 + dy) * COLUMN_CELLS as usize + bx * 4;
-                        for dx in 0..4usize {
-                            let k = row + dx;
-                            if sheet[k] == SHEET_NONE || sheet[k] < t {
-                                sheet[k] = t;
-                                mats[k] = *m;
-                            }
-                        }
-                    }
-                    break;
-                }
-                let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
-                for z in (0..8usize).rev() {
-                    let mut new = l[z] & !covered;
-                    if new == 0 {
-                        continue;
-                    }
-                    covered |= new;
-                    let (sheet, mats) = out.get_or_insert_with(|| {
-                        (
-                            Box::new([SHEET_NONE; SHEET_CELLS]),
-                            Box::new([0u16; SHEET_CELLS]),
-                        )
-                    });
-                    let t = (bz * 8 + z) as u8;
-                    while new != 0 {
-                        let bit = new.trailing_zeros() as usize;
-                        new &= new - 1;
-                        let (x, y) = (bx * 8 + bit % 8, by * 8 + bit / 8);
-                        let (mx, my) = (x as i32 / COLUMN_CELL, y as i32 / COLUMN_CELL);
-                        let k = (mx + COLUMN_CELLS * my) as usize;
-                        if sheet[k] == SHEET_NONE || sheet[k] < t {
-                            sheet[k] = t;
-                            mats[k] = b.get(bit + 64 * z);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-fn sheet_of<'a>(
-    e: usize,
-    cell: i32,
-    bricks: impl Fn(usize) -> &'a Brick,
-    flags: &super::slot::MaterialFlags,
-) -> Option<Sheet> {
-    let mut sheet: Option<Sheet> = None;
-    let span = (8 * cell / COLUMN_CELL) as usize;
-    for by in 0..e {
-        for bx in 0..e {
-            // The brick column's cells already topped, bit x + 8 y.
-            let mut covered = 0u64;
-            for bz in (0..e).rev() {
-                if covered == u64::MAX {
-                    break;
-                }
-                let b = bricks(bx + e * (by + e * bz));
-                if let Brick::Uniform(m) = b {
-                    if !flags.opaque[usize::from(*m)] {
-                        continue;
-                    }
-                    let s = sheet.get_or_insert_with(|| Box::new([SHEET_NONE; SHEET_CELLS]));
-                    let t = (((bz * 8 + 7) as i32 + 1) * cell - 1) as u8;
-                    for dy in 0..span {
-                        let row = (by * span + dy) * COLUMN_CELLS as usize + bx * span;
-                        for dx in 0..span {
-                            let k = row + dx;
-                            if s[k] == SHEET_NONE || s[k] < t {
-                                s[k] = t;
-                            }
-                        }
-                    }
-                    break;
-                }
-                let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
-                for z in (0..8).rev() {
-                    let mut new = l[z] & !covered;
-                    if new == 0 {
-                        continue;
-                    }
-                    covered |= new;
-                    let s = sheet.get_or_insert_with(|| Box::new([SHEET_NONE; SHEET_CELLS]));
-                    let top = (((bz * 8 + z) as i32 + 1) * cell - 1) as u8;
-                    while new != 0 {
-                        let bit = new.trailing_zeros() as usize;
-                        new &= new - 1;
-                        let (x, y) = (bx * 8 + bit % 8, by * 8 + bit / 8);
-                        // Brick cell x spans voxels x cell..(x + 1) cell, inside one map cell.
-                        let (mx, my) =
-                            (x as i32 * cell / COLUMN_CELL, y as i32 * cell / COLUMN_CELL);
-                        let k = (mx + COLUMN_CELLS * my) as usize;
-                        if s[k] == SHEET_NONE || s[k] < top {
-                            s[k] = top;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    sheet
-}
-
-/// A brick's opaque layers: a uniform brick's whole or nothing by `opaque`, a full brick's
-/// packed mask less its translucent voxels (`glass`).
-pub(super) fn opaque_layers(
-    b: &Brick,
-    opaque: &[bool],
-    glass: impl Fn(&svet_world::packed::Packed) -> [u64; 8],
-) -> [u64; 8] {
-    match b {
-        Brick::Uniform(m) => [if opaque[usize::from(*m)] { u64::MAX } else { 0 }; 8],
-        Brick::Full(p) => {
-            let (g, m) = (glass(p), p.mask());
-            [0, 1, 2, 3, 4, 5, 6, 7].map(|z| m[z] & !g[z])
-        }
-    }
-}
+#[path = "columns_sheets.rs"]
+mod sheets;
+pub(super) use sheets::full_sheet;
+use sheets::{full_sheet_with_mat, sheet_of};
 
 #[cfg(test)]
 #[path = "columns_tests.rs"]

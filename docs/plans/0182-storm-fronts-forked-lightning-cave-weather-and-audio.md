@@ -145,6 +145,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 ### Notes
 
 - Owner night-storm visual reference (`2026-12-23`, `@BrandynShips` `https://x.com/BrandynShips/status/2135783885677944887`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-clouds-weather-brandynships-2026-12-23-f4.jpg`): support pure **intra-cloud ("sheet") lightning** as a first-class strike kind in Phase 2—firing Schneider's analytic 3D cloud-pocket multi-scatter glow inside moonlit storm towers without requiring a ground-strike ribbon—so distant/night storms pulse organically between ground bolts.
+- Localized supercell & inspector UX reference (`2026-12-28`, IDEDARY *Realmdive 07* `6VC9N1TmyU0`, [`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md) §3, stills `ref-realmdive07-idedary-2026-12-28-f{1,4}*.jpg`): (a) drive local `anvil_top_m` lift and rain-base lowering in `cloud_march.wgsl`/`cloud_bsm.wgsl` from a bounded 2D convective cell envelope (not global `clouds.shell.x` alone) plus low froxel scud when a storm core intersects mountain slopes; and (b) expose `Here` (overhead) vs `Coming` (upwind-spawned) triggers and an `over you:` local `StormSample` readout in `Tab::Weather` (`+0` `RenderSettings` rows).
 
 ### Close triggers
 
