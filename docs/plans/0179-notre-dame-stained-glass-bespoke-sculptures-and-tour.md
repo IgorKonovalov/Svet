@@ -89,7 +89,7 @@ pub struct RosePlate {
 | phase | owner | state |
 |---|---|---|
 | 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows) | dev | done (deviations: updated `masonry.rs` rose ray test, `determinism.rs` pins, `facade.rs`/`vaults.rs` glazing call sites) |
-| 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | not started |
+| 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | done (deviations: updated `determinism.rs` pins, `SOURCES.md`, added `--time 22:00` candlelit choir check in `gpu_notre_dame.rs`) |
 | 3: Grown Île de la Cité trees (`apps/flora`), `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | not started |
 | 4: Owner flagship showcase window across day, golden hour and candlelit night | human | not started |
 | 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings | dev | not started |
@@ -101,6 +101,9 @@ pub struct RosePlate {
   - Updated `apps/notre-dame/tests/cpu/masonry.rs` (rose petal ray check now expects the `2`-voxel `10 cm` `TRANSLUCENT` glass pane inside each aperture per "What this removes") and `apps/notre-dame/tests/cpu/determinism.rs` (re-pinned near and clip hashes after glazing; 1-thread == 4-thread invariant intact).
   - Appended `nd-lead-came` + `192` contiguous `nd-glass-000`..`nd-glass-191` rows at the end of `apps/notre-dame/assets/materials.txt` without touching existing rows `1..91`.
   - In `gpu_notre_dame.rs`, the bounded `south-rose` floor projection check disables open-boundary live sky rays (`sky_rays_off: true`) and holds `Exposure::Manual(0.25)` so missing Nave/Choir chunks do not leak outdoor sky or drive `AutoExposure` into ACES white-shoulder clipping on the 80%-shadowed floor; `north-rose` restores default lighting/hooks and bakes + renders `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
+- **Phase 2 (`apps/notre-dame`, `apps/flythrough`):**
+  - Appended `9` sculpture/furnishing material rows (`nd-verdigris`, `nd-verdigris-dark`, `nd-bronze`, `nd-organ-pipe`, `nd-choir-oak`, `nd-marble`, `nd-wax`, `nd-candle-flame`, `nd-velvet`) at the end of `apps/notre-dame/assets/materials.txt` (`218 <= 256` total standalone rows).
+  - Updated `apps/notre-dame/assets/SOURCES.md` for the `13` clean-room `.vox` prefabs (`2.09 MiB < 5 MiB`), re-pinned `determinism.rs` hashes (1-thread == 4-thread intact), and added a bounded `--time 22:00` candlelit Choir GPU proof in `apps/flythrough/tests/gpu_notre_dame.rs`.
 
 ### Close triggers
 

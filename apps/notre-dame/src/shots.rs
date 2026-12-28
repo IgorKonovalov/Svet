@@ -7,7 +7,7 @@
 //! (`PARVIS_Z = -6` on the Parvis, `SEINE_WATER_Z = -110` on the Seine).
 
 /// Named shots available on `--source notre-dame`.
-pub const SHOT_NAMES: [&str; 11] = [
+pub const SHOT_NAMES: [&str; 14] = [
     "parvis",
     "quai",
     "skyline",
@@ -19,6 +19,9 @@ pub const SHOT_NAMES: [&str; 11] = [
     "fleche",
     "north-rose",
     "south-rose",
+    "organ",
+    "chimeras",
+    "choir",
 ];
 
 /// A named camera viewpoint in `5 cm` integer voxels: eye position and look-at target.
@@ -110,6 +113,27 @@ pub fn shot(name: &str) -> Option<Shot> {
             name,
             eye: [1416, -180, 320],
             target: [1416, -518, 480],
+        },
+        // Central Nave looking west-upward toward the monumental Cavaille-Coll Grand Organ
+        // pipe towers and the glowing 12.9 m West Rose Window framed directly above it.
+        "organ" => Shot {
+            name,
+            eye: [480, 0, 120],
+            target: [80, 0, 340],
+        },
+        // Walkable 46 m Galerie des Chimeres sky-bridge framing the perched Stryx and
+        // projecting gargoyles along the western balustrade overlooking the Parvis.
+        "chimeras" => Shot {
+            name,
+            eye: [52, 110, 962],
+            target: [-6, -24, 962],
+        },
+        // West Choir axis looking east down the carved oak Stalles du Choeur, hanging
+        // candlelit chandeliers, sanctuary votive racks, High Altar and marble Pieta.
+        "choir" => Shot {
+            name,
+            eye: [1640, 12, 56],
+            target: [2160, 34, 64],
         },
         _ => return None,
     })

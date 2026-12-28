@@ -50,6 +50,11 @@ const SOUTH_ROSE_EXTENT: ([i32; 3], [i32; 3]) = ([20, -9, -1], [24, 1, 10]);
 /// reveals and the sealing `33 m` transept vault (`Plan 0179 Phase 1`).
 const NORTH_ROSE_EXTENT: ([i32; 3], [i32; 3]) = ([20, 5, 5], [24, 9, 11]);
 
+/// Compact eastern Choir & High Altar slice (`[31, -2, -1] .. [35, 3, 4]`, `100` chunks)
+/// enclosing carved oak choir stalls, suspended Choir chandelier, sanctuary votive candle racks
+/// and High Altar *Pieta* verified at `--time 22:00` night (`Plan 0179 Phase 2`).
+const CHOIR_NIGHT_EXTENT: ([i32; 3], [i32; 3]) = ([31, -2, -1], [35, 3, 4]);
+
 fn read_spire_hits(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -736,6 +741,89 @@ fn verify_north_rose_cobalt_bleed(
     );
 }
 
+/// Phase 2 (`Plan 0179`): verifies emissive `nd-candle-flame` wax-flame rows on chandeliers,
+/// votive racks and High Altar candlesticks illuminate `choir` with warm golden light at
+/// `--time 22:00` night (zero sunlight).
+fn verify_choir_candlelit_night_22_00(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    s: &svet_render::RenderSettings,
+    source: &notre_dame::NotreDameSource,
+) {
+    let table = notre_dame::materials();
+    let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
+    let choir_world = World::generate(
+        ChunkExtent::new(CHOIR_NIGHT_EXTENT.0, CHOIR_NIGHT_EXTENT.1),
+        source,
+        &table,
+    )
+    .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
+    let pool = flythrough::level_pool_units(&choir_world) * svet_render::internals::UNIT_BYTES;
+    let cfg = GpuWorldConfig {
+        budget_bytes: s.build.mirror_budget_bytes.max(pool),
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(choir_world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    gpu.set_focus(VoxelCoord([2100, 34, 48]));
+    sync_world(&mut gpu, &choir_world, "choir-night");
+
+    frame.apply_settings(s);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
+    frame.set_far_field(false, [f32::MAX; 4]);
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
+    let night = flythrough::daylight::Clock {
+        minutes: 22.0 * 60.0,
+        ..flythrough::daylight::Clock::default()
+    };
+    let media = flythrough::hud::Media {
+        level_z: (notre_dame::SEINE_WATER_Z + 1) as f32,
+        ..flythrough::hud::Media::default()
+    };
+    frame.set_sky(Some(media.on(night.sky(notre_dame::PARVIS_Z as f32))));
+    frame.set_dt(1.0 / 60.0);
+    frame.reset_history();
+    frame.reset_exposure();
+
+    // Bake the Choir sanctuary chunks so chandelier, votive and High Altar wax flames light
+    // the surrounding oak stalls, limestone floor and marble Pieta via `bake::Store`.
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu,
+            &choir_world,
+            ChunkExtent::new([32, -1, 0], [35, 2, 2]),
+            &BakeSettings {
+                brick_samples: 8,
+                ..BakeSettings::default()
+            },
+            &mut |_| {},
+        )
+        .expect("choir night bake runs");
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+
+    let choir_cam = flythrough::camera_looking_at(center([2000, 30, 52]), center([2160, 34, 48]));
+    for _ in 0..2 {
+        frame.render_once(&gpu, &choir_cam, &LightSettings::default());
+    }
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
+    let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let luma = mean_luma(&rgba);
+    let warm_candle_px = rgba
+        .chunks_exact(4)
+        .filter(|p| p[0] >= 40 && p[0] > p[2].saturating_add(12))
+        .count();
+    assert!(
+        luma > 10.0 && warm_candle_px >= 120,
+        "choir at --time 22:00 missing warm candlelit illumination (luma={luma:.1}, warm_px={warm_candle_px})"
+    );
+}
+
 #[test]
 fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     let argv = [
@@ -889,4 +977,8 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
         &device, &queue, &mut frame, &s, &source,
     );
+
+    // 7. Verify Plan 0179 Phase 2: candlelit Choir stalls, votive racks and High Altar Pieta
+    // illuminated by warm emissive wax-flame rows at `--time 22:00` night.
+    verify_choir_candlelit_night_22_00(&device, &queue, &mut frame, &s, &source);
 }

@@ -18,11 +18,13 @@ pub mod carpentry;
 pub mod chapels;
 pub mod facade;
 pub mod fleche;
+pub mod furnishings;
 pub mod glass;
 pub mod island;
 pub mod piers;
 pub mod plan;
 pub mod roof;
+pub mod sculptures;
 pub mod shots;
 pub mod tracery;
 pub mod vaults;
@@ -38,11 +40,15 @@ pub use plan::{
     APSE_CX, APSE_CY, BAYS, BaySpec, BayZone, INTERIOR_LENGTH_VOXELS, NAVE_CLEAR_SPAN,
     NORTH_TOWER_WIDTH, SOUTH_TOWER_WIDTH, centerline_y,
 };
+pub use sculptures::{PrefabLibrary, RAW_PREFAB_ASSETS, SculptureManifest};
 pub use shots::{SHOT_NAMES, Shot, shot};
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use svet_assets::MaterialFile;
 use svet_world::{
-    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, MaterialTable, WorldSource,
+    AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, MaterialId, MaterialTable, StampedSource, WorldSource,
     decorate::Halo, layout::Brick, layout::CHUNK_BRICKS, layout::Chunk, layout::brick_slot,
     lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
@@ -58,9 +64,10 @@ pub const TOP_SPAN: i32 = 1920;
 /// Built-in `.rig` material definitions for Notre-Dame and Ile de la Cite.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
-/// Canonical named non-glass row names in [`MATERIALS`] order (followed by `192`
-/// contiguous `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows).
-pub const ROW_NAMES: [&str; 16] = [
+/// Canonical named non-glass row names in [`MATERIALS`] order (`192` contiguous
+/// `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows sit between `nd-lead-came`
+/// and the Phase 2 sculpture/furnishing rows).
+pub const ROW_NAMES: [&str; 25] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -77,6 +84,15 @@ pub const ROW_NAMES: [&str; 16] = [
     "nd-lead-crest",
     "nd-gilt",
     "nd-lead-came",
+    "nd-verdigris",
+    "nd-verdigris-dark",
+    "nd-bronze",
+    "nd-organ-pipe",
+    "nd-choir-oak",
+    "nd-marble",
+    "nd-wax",
+    "nd-candle-flame",
+    "nd-velvet",
 ];
 
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
@@ -108,6 +124,15 @@ pub struct Rows {
     pub lead_crest: MaterialId,
     pub gilt: MaterialId,
     pub lead_came: MaterialId,
+    pub verdigris: MaterialId,
+    pub verdigris_dark: MaterialId,
+    pub bronze: MaterialId,
+    pub organ_pipe: MaterialId,
+    pub choir_oak: MaterialId,
+    pub marble: MaterialId,
+    pub wax: MaterialId,
+    pub candle_flame: MaterialId,
+    pub velvet: MaterialId,
     /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
     pub glass_base: MaterialId,
 }
@@ -155,6 +180,15 @@ impl Rows {
             lead_crest: find("nd-lead-crest")?,
             gilt: find("nd-gilt")?,
             lead_came: find("nd-lead-came")?,
+            verdigris: find("nd-verdigris")?,
+            verdigris_dark: find("nd-verdigris-dark")?,
+            bronze: find("nd-bronze")?,
+            organ_pipe: find("nd-organ-pipe")?,
+            choir_oak: find("nd-choir-oak")?,
+            marble: find("nd-marble")?,
+            wax: find("nd-wax")?,
+            candle_flame: find("nd-candle-flame")?,
+            velvet: find("nd-velvet")?,
             glass_base,
         })
     }
@@ -191,11 +225,22 @@ fn note_chunk_call() {
     CHUNK_CALL_COUNT.with(|c| c.set(c.get() + 1));
 }
 
-/// Pull-evaluated `5 cm` Notre-Dame de Paris and Ile de la Cite [`WorldSource`].
+/// Pure parametric pull-evaluated base source beneath [`StampedSource`].
 #[derive(Clone, Copy, Debug)]
+struct NotreDameBase {
+    rows: Rows,
+}
+
+/// Pull-evaluated `5 cm` Notre-Dame de Paris and Ile de la Cite [`WorldSource`], composing the
+/// parametric Gothic shell, stained glass and island basin with shared `(Arc<Prefab>, Rot)`
+/// `.vox` sculptures and liturgical furnishings via [`StampedSource`] (`ADR-0132`).
+#[derive(Clone, Debug)]
 pub struct NotreDameSource {
     pub seed: u64,
     pub rows: Rows,
+    stamped: Arc<StampedSource<NotreDameBase>>,
+    manifest: Arc<SculptureManifest>,
+    stamped_chunks: Arc<BTreeSet<ChunkCoord>>,
 }
 
 #[derive(Clone, Copy)]
@@ -263,9 +308,35 @@ impl FarColSummary {
 }
 
 impl NotreDameSource {
-    /// Creates a [`NotreDameSource`] writing `rows`.
+    /// Creates a [`NotreDameSource`] writing `rows` with all bespoke `.vox` sculptures and
+    /// liturgical furnishings stamped via shared `(Arc<Prefab>, Rot)` placements.
     pub fn new(seed: u64, rows: Rows) -> Self {
-        Self { seed, rows }
+        let manifest = Arc::new(sculptures::manifest(&rows));
+        let placements = manifest.all_placements();
+        let mut stamped_chunks = BTreeSet::new();
+        for (prefab, origin, rot) in &placements {
+            let sz = rot.apply_size(prefab.size());
+            if sz.contains(&0) {
+                continue;
+            }
+            let clo = origin.0.map(|v| v.div_euclid(CHUNK_EDGE));
+            let chi = [0, 1, 2].map(|k| (origin.0[k] + sz[k] as i32 - 1).div_euclid(CHUNK_EDGE));
+            for cz in clo[2]..=chi[2] {
+                for cy in clo[1]..=chi[1] {
+                    for cx in clo[0]..=chi[0] {
+                        stamped_chunks.insert(ChunkCoord([cx, cy, cz]));
+                    }
+                }
+            }
+        }
+        let stamped = Arc::new(StampedSource::new(NotreDameBase { rows }, placements));
+        Self {
+            seed,
+            rows,
+            stamped,
+            manifest,
+            stamped_chunks: Arc::new(stamped_chunks),
+        }
     }
 
     /// Creates a standalone [`NotreDameSource`] over [`materials`].
@@ -274,20 +345,46 @@ impl NotreDameSource {
         Self::new(seed, rows)
     }
 
+    /// Returns the categorized sculpture & furnishing placement manifest for inspection/testing.
+    pub fn sculpture_manifest(&self) -> &SculptureManifest {
+        &self.manifest
+    }
+
     /// Named viewpoint `name` ([`SHOT_NAMES`]).
     pub fn shot(&self, name: &str) -> Option<Shot> {
         shots::shot(name)
     }
 
-    /// Evaluates the exact `5 cm` voxel at `p = [x, y, z]`.
+    /// Evaluates the exact `5 cm` voxel at `p = [x, y, z]` (including stamped sculptures and
+    /// furnishings).
     #[inline]
     pub fn material(&self, p: [i32; 3]) -> MaterialId {
-        if let Some(m) = bays::cathedral_at(p[0], p[1], p[2], 0, &self.rows) {
-            return m;
-        }
-        site_column(p[0], p[1]).material_at(p[0], p[1], p[2], &self.rows)
+        let mut out = [AIR; 1];
+        self.stamped.column([p[0], p[1]], p[2]..p[2] + 1, &mut out);
+        out[0]
     }
 
+    /// Evaluates `coord` into `out` and reports O(1) `Brick::Uniform` early-out counts.
+    pub fn chunk_with_stats(&self, coord: ChunkCoord, out: &mut Chunk) -> ChunkStats {
+        let base = NotreDameBase { rows: self.rows };
+        if !self.stamped_chunks.contains(&coord) {
+            return base.chunk_with_stats(coord, out);
+        }
+        self.stamped.chunk(coord, out);
+        let uniform = out
+            .bricks()
+            .iter()
+            .filter(|b| matches!(b, Brick::Uniform(_)))
+            .count() as u32;
+        ChunkStats {
+            early_out_bricks: uniform,
+            uniform_bricks: uniform,
+            total_bricks: CHUNK_BRICKS as u32,
+        }
+    }
+}
+
+impl NotreDameBase {
     #[inline]
     fn coarse_cell(&self, col: &SiteColumn, vx: i32, vy: i32, cz: i32, e: i32) -> MaterialId {
         let zc = cz * e + e / 2 - 1;
@@ -445,6 +542,36 @@ impl NotreDameSource {
 const _: () = assert!(BRICK_EDGE == 8, "bricks are 8 x 8 x 8");
 
 impl WorldSource for NotreDameSource {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.stamped.water_tint(chunk_xy)
+    }
+
+    fn direct_column(&self) -> bool {
+        self.stamped.direct_column()
+    }
+
+    fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
+        self.stamped.column(xy, z, out);
+    }
+
+    fn halo(&self, out: &mut Halo) {
+        self.stamped.halo(out);
+    }
+
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        self.stamped.coarse_chunk(at, rule, out)
+    }
+
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.stamped.coarse_halo(at, rule, out)
+    }
+
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.stamped.chunk(coord, out);
+    }
+}
+
+impl WorldSource for NotreDameBase {
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         let [cx, cy] = chunk_xy;
         [
