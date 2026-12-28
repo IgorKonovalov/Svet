@@ -835,3 +835,116 @@ fn thin_hanging_upper_breach_cross_lip_snaps_cleanly() {
         "0 hanging cross-lip voxels may remain after snapping: {rem:?}"
     );
 }
+
+#[test]
+fn zero_support_floating_sub_brick_island_detaches_cleanly() {
+    let mats = constitutive_table();
+    let settings = StressSettings::default();
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let (mut writer, _res) =
+        World::generate(extent, &UniformSource(AIR), &mats.table).into_writer();
+    let world = Arc::clone(writer.world());
+    // Ground floor + adjacent solid wall at `x = 16..24, y = 16..48, z = 8..48`.
+    writer
+        .apply(&box_op([0, 0, 0], [64, 64, 8], Mode::Fill(mats.bedrock)))
+        .unwrap();
+    writer
+        .apply(&box_op([16, 16, 8], [24, 48, 48], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    // 24-voxel (`2 x 3 x 4`) stone island floating in brick `(3, 3, 3)` (`x = 26..28, y = 26..29,
+    // z = 26..30`) with a 2-voxel air gap from the wall at `x = 24`: `find_unsupported` ignores
+    // it because brick `(2, 3, 3)` is `>= solid_min`, so `lip.rs` must detach it!
+    writer
+        .apply(&box_op([26, 26, 26], [28, 29, 30], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    let grid = CoarseGrid::build(&world);
+    let changed = [CellCoord([3, 3, 2]), CellCoord([3, 3, 3])];
+    let failures = find_overstressed(&world, &grid, &settings, &Anchors::default(), &changed);
+    assert_eq!(
+        failures.len(),
+        1,
+        "0-support floating 24-voxel stone island must emit 1 ShearFailure: {failures:?}"
+    );
+    assert!(!failures[0].wood_prop);
+    assert!(failures[0].cells.contains(&CellCoord([3, 3, 3])));
+}
+
+#[test]
+fn cantilevered_curved_crenellated_parapet_ring_snaps_without_clipping_curtain_wall() {
+    let mats = constitutive_table();
+    let settings = StressSettings::default();
+    let extent = ChunkExtent::new([0, 0, 0], [2, 2, 1]);
+    let (mut writer, _res) =
+        World::generate(extent, &UniformSource(AIR), &mats.table).into_writer();
+    let world = Arc::clone(writer.world());
+    // Ground floor + grounded curtain wall at `x = 16..32, y = 32..96, z = 8..48` (solid bricks).
+    writer
+        .apply(&box_op([0, 0, 0], [128, 128, 8], Mode::Fill(mats.bedrock)))
+        .unwrap();
+    writer
+        .apply(&box_op([16, 32, 8], [32, 96, 48], Mode::Fill(mats.ashlar)))
+        .unwrap();
+    // Curved 20-brick horizontal crenellated stone parapet ring (~40 voxels per brick, `< 64`)
+    // projecting eastward (`+X`) from the curtain wall at `z = 40..48` (`cz = 5`) after the
+    // supporting tower at `z = 8..40` collapsed!
+    // Ring perimeter cells around `(cx = 4..=10, cy = 5..=10)` at `cz = 5` (20 cells, 1-end attach
+    // at `(4, 5, 5)` touching curtain wall `(3, 5, 5)` only).
+    let mut ring_cells = Vec::new();
+    for cx in 4..=10 {
+        ring_cells.push(CellCoord([cx, 5, 5]));
+    }
+    for cy in 6..=10 {
+        ring_cells.push(CellCoord([10, cy, 5]));
+    }
+    for cx in (5..=9).rev() {
+        ring_cells.push(CellCoord([cx, 10, 5]));
+    }
+    for cy in (7..=9).rev() {
+        ring_cells.push(CellCoord([5, cy, 5]));
+    }
+    assert_eq!(ring_cells.len(), 20);
+    // Fill a thin crenellated parapet band (`5` voxels tall x `8` voxels long x `1` voxel thick =
+    // `40` voxels/brick, touching across brick faces) along the ring.
+    for &c in &ring_cells {
+        let lo = c.min_voxel().0;
+        writer
+            .apply(&box_op(
+                [lo[0], lo[1], lo[2]],
+                [lo[0] + 8, lo[1] + 8, lo[2] + 1],
+                Mode::Fill(mats.ashlar),
+            ))
+            .unwrap();
+        // Carve 24 interior voxels so each brick has exactly `40` solid voxels (`< solid_min = 64`)
+        // while keeping full 1-voxel-thick face connectivity around its perimeter.
+        writer
+            .apply(&box_op(
+                [lo[0] + 2, lo[1] + 2, lo[2]],
+                [lo[0] + 6, lo[1] + 8, lo[2] + 1],
+                Mode::Carve,
+            ))
+            .unwrap();
+    }
+    let grid = CoarseGrid::build(&world);
+    let wall_before = world.count_in_box([16, 32, 8], [31, 95, 47]).unwrap();
+    // Seed with the collapsed tower's upper boundary cell `(4, 5, 4)` directly below the parapet.
+    let changed = [CellCoord([4, 5, 4])];
+    let failures = find_overstressed(&world, &grid, &settings, &Anchors::default(), &changed);
+    assert_eq!(
+        failures.len(),
+        1,
+        "20-brick curved cantilevered stone parapet ring must emit 1 ShearFailure: {failures:?}"
+    );
+    assert!(!failures[0].wood_prop);
+    assert_eq!(
+        failures[0].cells.len(),
+        20,
+        "all 20 parapet ring bricks must detach together"
+    );
+    // Applying `seam` must NOT clip any voxel of the intact curtain wall!
+    writer.apply(&failures[0].seam).unwrap();
+    let wall_after = world.count_in_box([16, 32, 8], [31, 95, 47]).unwrap();
+    assert_eq!(
+        wall_after, wall_before,
+        "parapet snap seam must not carve into the intact curtain wall"
+    );
+}

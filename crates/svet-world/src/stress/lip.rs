@@ -14,7 +14,7 @@ use crate::edit::{EditOp, Mode};
 use crate::fixed::{FIXED_ONE, Fixed3};
 use crate::material::Material;
 use crate::store::ChunkReader;
-use crate::support::{CellKey, CellSet, Seen, neighbors};
+use crate::support::{CellKey, CellMap, CellSet, Seen, neighbors};
 
 use super::hinge::brick_min_slice_area;
 use super::load_graph::LoadAnalysis;
@@ -27,12 +27,18 @@ const THIN_LIP_MAX_SLICE_AREA: u32 = 24;
 /// Maximum cell count of an isolated coarse breach lip snapped by the thin-neck check.
 const THIN_LIP_MAX_CELLS: usize = 16;
 
-/// Maximum cell count of a connected sub-`solid_min` hanging masonry fringe component.
-const FRINGE_LIP_MAX_CELLS: usize = 12;
+/// Maximum cell count of a connected sub-`solid_min` hanging masonry fringe component (large
+/// enough to span a full curved crenellated tower bastion parapet ring).
+const FRINGE_LIP_MAX_CELLS: usize = 96;
 
-/// Minimum solid voxels in a sub-`solid_min` hanging fringe component before snapping (avoids
-/// over-carving 1–7 voxel surface roughness corners).
+/// Minimum solid voxels in a supported sub-`solid_min` hanging fringe component before snapping
+/// (avoids over-carving 1–7 voxel surface roughness corners).
 const FRINGE_LIP_MIN_VOXELS: u32 = 8;
+
+/// Minimum brick reach (`>= 3` bricks = `>= 2.4 m`) both in BFS hops through the fringe and in
+/// horizontal Manhattan distance from `support_cells` before snapping a single-attachment
+/// horizontal unbraced brittle cantilever (sparing 1–2 brick eaves/cornices).
+const FRINGE_CANTILEVER_MIN_DIST: u32 = 3;
 
 /// Whether `m` is brittle masonry/stone (`compressive_strength >= 4 * tensile_strength` and
 /// non-ductile; ADR-0144).
@@ -177,6 +183,10 @@ pub(super) fn find_hanging_fringe_lips(
         let mut valid = true;
         let mut support_cells = Vec::new();
         let mut support_set = CellSet::default();
+        let mut attach_cells = Vec::new();
+        let mut attach_set = CellSet::default();
+        let mut seam_lo = [i32::MAX; 3];
+        let mut seam_hi = [i32::MIN; 3];
 
         'bfs: while let Some(u) = q.pop_front() {
             ctx.steps += 1;
@@ -190,10 +200,8 @@ pub(super) fn find_hanging_fringe_lips(
                     continue;
                 }
                 let Seen::Cell(nc) = ctx.cells.get(nb, 1, ctx.mats, &mut ctx.reader) else {
-                    if support_set.insert(nk) {
-                        support_cells.push(nb);
-                    }
-                    continue;
+                    valid = false;
+                    break 'bfs;
                 };
                 if nc.solid == 0 {
                     continue;
@@ -202,15 +210,23 @@ pub(super) fn find_hanging_fringe_lips(
                     // Only treat `nb` as an actual physical support if voxels in `u` and `nb`
                     // genuinely touch across their shared 8x8 brick face (not separated by an
                     // air gap inside `u`).
-                    if !bricks_touch_face(ctx.map, ctx.mats, u, nb) {
+                    let Some((flo, fhi)) = touching_face_voxel_bounds(ctx.map, ctx.mats, u, nb)
+                    else {
                         continue;
-                    }
+                    };
                     if nb.0[2] < u.0[2] {
                         valid = false;
                         break 'bfs;
                     }
                     if support_set.insert(nk) {
                         support_cells.push(nb);
+                    }
+                    if attach_set.insert(CellKey(u)) {
+                        attach_cells.push(u);
+                    }
+                    for k in 0..3 {
+                        seam_lo[k] = seam_lo[k].min(flo[k]);
+                        seam_hi[k] = seam_hi[k].max(fhi[k]);
                     }
                     continue;
                 }
@@ -229,33 +245,56 @@ pub(super) fn find_hanging_fringe_lips(
             }
         }
 
-        if !valid || total_solid < FRINGE_LIP_MIN_VOXELS || support_cells.is_empty() {
+        if !valid || total_solid == 0 {
             continue;
         }
-        // Only snap genuinely downward-hanging pendant lips (`min_comp_z < min_support_z`,
-        // spanning `>= 2` vertical bricks or suspended strictly below its support), sparing
-        // horizontal eaves/cornices and 45-degree Gothic rib vaults & flying buttresses.
-        let min_comp_z = comp.iter().map(|c| c.0[2]).min().unwrap_or(i32::MAX);
-        let min_sup_z = support_cells
-            .iter()
-            .map(|s| s.0[2])
-            .min()
-            .unwrap_or(i32::MIN);
-        if min_comp_z >= min_sup_z {
-            continue;
-        }
-        // Must hang from a single contiguous overhead support patch (spares bridged arches).
-        if connected_cell_patches_26(&support_cells, &support_set).len() > 1 {
-            continue;
-        }
+        let seam = if support_cells.is_empty() {
+            // Completely unattached mid-air `< solid_min` island (`0` touching load-bearing
+            // neighbors and `0` solid below): always detach.
+            let lo = comp[0].min_voxel().0;
+            let hi = lo.map(|v| v + 1);
+            EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            )
+        } else {
+            if total_solid < FRINGE_LIP_MIN_VOXELS {
+                continue;
+            }
+            // Must attach to a single contiguous support patch (spares 2-ended arches/ribs).
+            if connected_cell_patches_26(&support_cells, &support_set).len() > 1 {
+                continue;
+            }
+            // Detach downward pendant lips (`min_comp_z < min_sup_z`) and long unbraced horizontal
+            // brittle cantilevers (`>= 3` bricks = `>= 2.4 m` out into open air with `0` vertical
+            // support beneath any cell), sparing 1–2 brick eaves/cornices.
+            let min_comp_z = comp.iter().map(|c| c.0[2]).min().unwrap_or(i32::MAX);
+            let min_sup_z = support_cells
+                .iter()
+                .map(|s| s.0[2])
+                .min()
+                .unwrap_or(i32::MIN);
+            let is_pendant = min_comp_z < min_sup_z;
+            let is_long_cantilever = !is_pendant
+                && max_bfs_dist_from_attach(&comp_set, &attach_cells) >= FRINGE_CANTILEVER_MIN_DIST
+                && max_horiz_dist_from_support(&comp, &support_cells) >= FRINGE_CANTILEVER_MIN_DIST;
+            if !is_pendant && !is_long_cantilever {
+                continue;
+            }
+            let (lo, hi) = if seam_lo[0] <= seam_hi[0] {
+                (seam_lo, seam_hi.map(|v| v + 1))
+            } else {
+                bounds_voxels(&attach_cells)
+            };
+            EditOp::box_(
+                Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
+                Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
+                Mode::Carve,
+            )
+        };
 
         comp.sort_unstable();
-        let (lo, hi) = bounds_voxels(&comp);
-        let seam = EditOp::box_(
-            Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE)),
-            Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE)),
-            Mode::Carve,
-        );
         for &c in &comp {
             claimed.insert(CellKey(c));
         }
@@ -267,6 +306,44 @@ pub(super) fn find_hanging_fringe_lips(
     }
 }
 
+fn max_bfs_dist_from_attach(comp_set: &CellSet, attach_cells: &[CellCoord]) -> u32 {
+    let mut dist: CellMap<u32> = CellMap::default();
+    let mut q = VecDeque::new();
+    let mut max_d = 0u32;
+    for &c in attach_cells {
+        if dist.insert(CellKey(c), 1).is_none() {
+            q.push_back(c);
+            max_d = 1;
+        }
+    }
+    while let Some(u) = q.pop_front() {
+        let d = dist[&CellKey(u)];
+        for nb in neighbors(u) {
+            let nk = CellKey(nb);
+            if comp_set.contains(&nk) && !dist.contains_key(&nk) {
+                let nd = d.saturating_add(1);
+                dist.insert(nk, nd);
+                max_d = max_d.max(nd);
+                q.push_back(nb);
+            }
+        }
+    }
+    max_d
+}
+
+fn max_horiz_dist_from_support(comp: &[CellCoord], support_cells: &[CellCoord]) -> u32 {
+    comp.iter()
+        .map(|c| {
+            support_cells
+                .iter()
+                .map(|s| c.0[0].abs_diff(s.0[0]).saturating_add(c.0[1].abs_diff(s.0[1])))
+                .min()
+                .unwrap_or(0)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
 fn has_solid_below(ctx: &mut StressCtx<'_>, c: CellCoord, solid_min: u16) -> bool {
     let Some(bz) = c.0[2].checked_sub(1) else {
         return true;
@@ -276,19 +353,20 @@ fn has_solid_below(ctx: &mut StressCtx<'_>, c: CellCoord, solid_min: u16) -> boo
         Seen::Unknown => true,
         Seen::Cell(bc) => {
             (bc.solid >= solid_min || ctx.rules.holds(below, bc))
-                && bricks_touch_face(ctx.map, ctx.mats, c, below)
+                && touching_face_voxel_bounds(ctx.map, ctx.mats, c, below).is_some()
         }
     }
 }
 
-/// Whether 6-adjacent coarse bricks `a` and `b` share at least one touching pair of solid
-/// non-liquid voxels across their common 8x8 boundary plane.
-fn bricks_touch_face(
+/// If 6-adjacent coarse bricks `a` and `b` share at least one touching pair of solid non-liquid
+/// voxels across their common 8x8 boundary plane, returns the inclusive world-voxel `(lo, hi)`
+/// bounds of those touching voxels on `a`'s face.
+fn touching_face_voxel_bounds(
     map: &crate::store::ChunkMap,
     mats: &crate::material::MaterialTable,
     a: CellCoord,
     b: CellCoord,
-) -> bool {
+) -> Option<([i32; 3], [i32; 3])> {
     let d = [b.0[0] - a.0[0], b.0[1] - a.0[1], b.0[2] - a.0[2]];
     let (ax, dir) = if d[0] != 0 {
         (0, d[0])
@@ -301,15 +379,21 @@ fn bricks_touch_face(
     let mut buf_a = [crate::material::AIR; crate::coords::BRICK_VOXELS];
     let mut buf_b = [crate::material::AIR; crate::coords::BRICK_VOXELS];
     let Ok(ba) = reader.brick(a) else {
-        return true;
+        let lo = a.min_voxel().0;
+        return Some((lo, lo.map(|v| v + BRICK_EDGE - 1)));
     };
     ba.decode(&mut buf_a);
     let Ok(bb) = reader.brick(b) else {
-        return true;
+        let lo = a.min_voxel().0;
+        return Some((lo, lo.map(|v| v + BRICK_EDGE - 1)));
     };
     bb.decode(&mut buf_b);
     let solid = |m| m != crate::material::AIR && !mats.is_liquid(m);
     let (fa, fb) = if dir > 0 { (7usize, 0usize) } else { (0, 7) };
+    let amin = a.min_voxel().0;
+    let mut lo = [i32::MAX; 3];
+    let mut hi = [i32::MIN; 3];
+    let mut found = false;
     for u in 0..8usize {
         for v in 0..8usize {
             let (pa, pb) = match ax {
@@ -320,11 +404,16 @@ fn bricks_touch_face(
             let ia = pa[0] + pa[1] * 8 + pa[2] * 64;
             let ib = pb[0] + pb[1] * 8 + pb[2] * 64;
             if solid(buf_a[ia]) && solid(buf_b[ib]) {
-                return true;
+                found = true;
+                for k in 0..3 {
+                    let w = amin[k] + pa[k] as i32;
+                    lo[k] = lo[k].min(w);
+                    hi[k] = hi[k].max(w);
+                }
             }
         }
     }
-    false
+    found.then_some((lo, hi))
 }
 
 fn bounds_voxels(cells: &[CellCoord]) -> ([i32; 3], [i32; 3]) {

@@ -721,21 +721,30 @@ impl DigLogic {
 
     /// Emits `Op::Remove` in chunks of at most [`WorldLimits::DEFAULT.region_cells_max`] (`4096`)
     /// cells so mega-structure fallbacks never exceed `World::remove_region`'s per-op cell cap.
+    /// Appends removed chunks with non-empty `aabb` to `sweep_seeds` so upper fringes/parapets
+    /// above a removed tower are checked in the same collapse cascade.
     fn emit_chunked_remove(
         &mut self,
         host: &mut dyn Host,
         cells: &[CellCoord],
         lines: &mut Vec<String>,
+        sweep_seeds: &mut Vec<CellCoord>,
     ) {
         let max_cells = WorldLimits::DEFAULT.region_cells_max as usize;
         for chunk in cells.chunks(max_cells) {
-            let _ = host.apply(Op::Remove {
+            let r = host.apply(Op::Remove {
                 cells: chunk.to_vec(),
                 rubble: RUBBLE,
                 fraction: RUBBLE_FRACTION,
                 max_depth: RUBBLE_DEPTH,
             });
             self.announce(OpVerb::Removed, lines);
+            if !self.crumble
+                && let Ok(OpResult::Remove(rem)) = r
+                && rem.aabb.is_some()
+            {
+                sweep_seeds.extend_from_slice(chunk);
+            }
         }
     }
 
@@ -743,8 +752,8 @@ impl DigLogic {
     /// [`MAX_PART_CELL_SPAN`], or hinge-last bounded sub-bodies up to [`MAX_PARTITION_CELLS`] /
     /// [`MAX_PARTITION_BODIES`]), falling back to chunked `Op::Remove` in crumble mode or past
     /// the mega-structure cap (ADR-0139). Appends detached cells with non-empty `aabb` to
-    /// `sweep_seeds` so `collapse` can sweep any residual `< 64`-voxel fringe or secondary
-    /// fragment in the same tick.
+    /// `sweep_seeds` so `collapse` can sweep any residual `< 64`-voxel fringe, floating island,
+    /// or newly cantilevered upper parapet in the same tick.
     #[allow(
         clippy::too_many_arguments,
         reason = "helper coordinates region cells, counts, hinge boundary, kind, broadcast and sweep seeds"
@@ -756,21 +765,19 @@ impl DigLogic {
         counts: &[(MaterialId, u32)],
         hinge_cells: &[CellCoord],
         kind: u8,
-        sweep_always: bool,
         lines: &mut Vec<String>,
         sweep_seeds: &mut Vec<CellCoord>,
     ) {
         if self.crumble || cells.len() > MAX_PARTITION_CELLS {
-            self.emit_chunked_remove(host, &cells, lines);
+            self.emit_chunked_remove(host, &cells, lines, sweep_seeds);
             return;
         }
         let parts = partition_detach_cells(&cells, hinge_cells);
         if parts.len() > MAX_PARTITION_BODIES {
-            self.emit_chunked_remove(host, &cells, lines);
+            self.emit_chunked_remove(host, &cells, lines, sweep_seeds);
             return;
         }
         let mut any_refused = false;
-        let record_sweep = parts.len() > 1 || sweep_always;
         for part in parts {
             let r = host.apply(Op::Detach {
                 cells: part.clone(),
@@ -782,7 +789,7 @@ impl DigLogic {
                     if d.body_id != 0 {
                         self.bodies_live = self.bodies_live.saturating_add(1);
                         self.step_needed = true;
-                        if record_sweep && d.aabb.is_some() {
+                        if d.aabb.is_some() {
                             sweep_seeds.extend(part);
                         }
                     }
@@ -805,12 +812,40 @@ impl DigLogic {
         }
     }
 
+    /// Returns the outer boundary cells of a sorted, deduplicated cell set (cells that have at
+    /// least one 6-neighbor outside `cells`), avoiding wasted sweeps over interior cleared cells
+    /// of a large detached tower.
+    fn boundary_cells(cells: &[CellCoord]) -> Vec<CellCoord> {
+        const DIRS: [[i32; 3]; 6] = [
+            [-1, 0, 0],
+            [1, 0, 0],
+            [0, -1, 0],
+            [0, 1, 0],
+            [0, 0, -1],
+            [0, 0, 1],
+        ];
+        cells
+            .iter()
+            .copied()
+            .filter(|&c| {
+                DIRS.iter().any(|&[dx, dy, dz]| {
+                    let nb = CellCoord([
+                        c.0[0].saturating_add(dx),
+                        c.0[1].saturating_add(dy),
+                        c.0[2].saturating_add(dz),
+                    ]);
+                    cells.binary_search(&nb).is_err()
+                })
+            })
+            .collect()
+    }
+
     /// After a dig or terrain crush that changed the voxels in `aabb`: detaches newly
     /// unsupported regions (`Host::unsupported`), checks edit-triggered structural cantilevers
     /// and voxel hinges (`Host::overstressed`), snaps each overloaded seam and detaches its
-    /// region, then runs a same-tick `Host::unsupported` sweep across the detached cells'
-    /// 1-cell boundary so `0` floating leaf/filigree fringe or secondary fragments remain
-    /// (ADR-0139).
+    /// region, then runs a same-tick `Host::unsupported` + `Host::overstressed` sweep across the
+    /// detached cells' outer boundary so `0` floating leaf/filigree fringe, `< 64`-voxel
+    /// islands, or cantilevered upper tower parapets remain (ADR-0139, ADR-0144).
     fn collapse(
         &mut self,
         host: &mut dyn Host,
@@ -836,7 +871,6 @@ impl DigLogic {
                 &region.counts,
                 &changed,
                 1,
-                false,
                 lines,
                 &mut sweep_seeds,
             );
@@ -861,7 +895,6 @@ impl DigLogic {
                     &[],
                     hinge,
                     kind,
-                    true,
                     lines,
                     &mut sweep_seeds,
                 );
@@ -870,9 +903,10 @@ impl DigLogic {
         if !sweep_seeds.is_empty() {
             sweep_seeds.sort_unstable();
             sweep_seeds.dedup();
-            if sweep_seeds.len() <= MAX_PARTITION_CELLS {
-                let mut ignored = Vec::new();
-                for region in host.unsupported(&sweep_seeds) {
+            let boundary = Self::boundary_cells(&sweep_seeds);
+            if !boundary.is_empty() && boundary.len() <= MAX_PARTITION_CELLS {
+                let mut secondary = Vec::new();
+                for region in host.unsupported(&boundary) {
                     if self
                         .stuck
                         .contains(&stuck_key(&region.cells, &region.counts))
@@ -884,12 +918,45 @@ impl DigLogic {
                         host,
                         region.cells,
                         &region.counts,
-                        &sweep_seeds,
+                        &boundary,
                         1,
-                        false,
                         lines,
-                        &mut ignored,
+                        &mut secondary,
                     );
+                }
+                let stress_seeds = if secondary.is_empty() {
+                    boundary
+                } else {
+                    let mut merged = boundary;
+                    merged.extend(secondary);
+                    merged.sort_unstable();
+                    merged.dedup();
+                    Self::boundary_cells(&merged)
+                };
+                if !stress_seeds.is_empty() && stress_seeds.len() <= MAX_PARTITION_CELLS {
+                    let mut ignored = Vec::new();
+                    for failure in host.overstressed(&stress_seeds) {
+                        let seam_res = host.apply(Op::Edit(failure.seam));
+                        self.announce(OpVerb::Carved, lines);
+                        if let Ok(sr) = seam_res {
+                            let seam_cells = cells_in(sr.aabb());
+                            let hinge = if seam_cells.is_empty() {
+                                &stress_seeds
+                            } else {
+                                &seam_cells
+                            };
+                            let kind = u8::from(!failure.wood_prop);
+                            self.detach_or_remove(
+                                host,
+                                failure.cells,
+                                &[],
+                                hinge,
+                                kind,
+                                lines,
+                                &mut ignored,
+                            );
+                        }
+                    }
                 }
             }
         }
