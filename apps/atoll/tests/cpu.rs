@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use atoll::{
-    AtollSource, CORAL_ROWS, LAYER_PALMS, LAYER_SCRUB, LAYER_SHORE, LAYER_TALL_CORALS, ROW_NAMES,
-    Rows, SEA_LEVEL_Z, SHOT_NAMES, material_file, materials, planted, preview, shared_layers,
+    AtollSource, CORAL_ROWS, LAYER_PALMS, LAYER_SCRUB, LAYER_SHORE, LAYER_TALL_CORALS, MIN_BED_Z,
+    PELAGIC_MAX_Z, ROW_NAMES, Rows, SEA_LEVEL_Z, SHOT_NAMES, material_file, materials, planted,
+    preview, shared_layers,
 };
 use svet_world::decorate::{Halo, chunk_hash};
 use svet_world::hash::Fnv1a;
@@ -897,6 +898,85 @@ fn atoll_one_thread_matches_four_threads_and_pins_hash_vector() {
 
     println!("atoll planted vector: {digest:#018x}");
     assert_eq!(digest, ATOLL_PLANTED_VECTOR);
+}
+
+#[test]
+fn macro_surface_matches_l5_on_island_lagoon_and_pelagic_ocean() {
+    let base = AtollSource::standalone(1);
+    let full = planted(base);
+
+    // 1. Dry motu island center: dry (`liquid == None`), solid_z > SEA_LEVEL_Z, non-AIR sand/rock.
+    let motu_xy = base.atoll.unwarped_xy(base.atoll.motus[0].a);
+    let island = full
+        .macro_surface(motu_xy, 160)
+        .expect("PlantedAtoll forwards Some(MacroSurface)");
+    assert_eq!(base.macro_surface(motu_xy, 160), Some(island));
+    assert!(
+        island.solid_z > SEA_LEVEL_Z,
+        "motu center {:?} must rise above sea level, got {island:?}",
+        motu_xy
+    );
+    assert_eq!(island.liquid, None, "dry motu must report no liquid");
+    assert_ne!(island.material, AIR);
+    assert_ne!(island.material, base.rows.water);
+
+    // 2. Shallow lagoon center (`[0, 0]`): submerged (`liquid == Some((SEA_LEVEL_Z, water))`).
+    let lagoon = full
+        .macro_surface([0, 0], 160)
+        .expect("lagoon returns Some(MacroSurface)");
+    assert_eq!(base.macro_surface([0, 0], 160), Some(lagoon));
+    assert!(
+        (-60..0).contains(&lagoon.solid_z),
+        "lagoon bed should be shallow, got {lagoon:?}"
+    );
+    assert_eq!(lagoon.liquid, Some((SEA_LEVEL_Z, base.rows.water)));
+    assert_ne!(lagoon.material, AIR);
+    assert_ne!(lagoon.material, base.rows.water);
+
+    // 3. Open pelagic ocean spanning L5 (4.1 km) to 20 km: matches L5 coarse_chunk sea surface
+    //    and reports exact SEA_LEVEL_Z water over deep pelagic seabed.
+    let l5 = ClipCoord::new(5, [2, 0, 0]);
+    let mut clip = Chunk::default();
+    let fill = full.coarse_chunk(l5, MipRule::Half, &mut clip);
+    let e = l5.cell_edge();
+    let off = e / 2 - 1;
+    let cmin = l5.chunk.0.map(|c| c * CHUNK_EDGE);
+    let vx = (cmin[0] + 4) * e + off;
+    let vy = (cmin[1] + 4) * e + off;
+    assert_eq!(fill, ClipFill::Cells);
+    assert_eq!(
+        clip.brick(0).get(index_in_brick([4, 4, 0])),
+        base.rows.water,
+        "L5 open ocean z=0 cell must be water"
+    );
+    assert_eq!(
+        clip.brick(0).get(index_in_brick([4, 4, 1])),
+        AIR,
+        "L5 open ocean z=1 cell must be AIR"
+    );
+    let pel_l5 = full
+        .macro_surface([vx, vy], 160)
+        .expect("L5 pelagic returns Some(MacroSurface)");
+    assert_eq!(pel_l5.liquid, Some((SEA_LEVEL_Z, base.rows.water)));
+    assert!(
+        (MIN_BED_Z..=PELAGIC_MAX_Z).contains(&pel_l5.solid_z),
+        "pelagic bed out of range: {pel_l5:?}"
+    );
+
+    // 4. Deterministic across +-20 km (`+-200_000` voxels) in all four quadrants.
+    for [x, y] in [
+        [200_000, 0],
+        [-200_000, 120_000],
+        [80_000, -190_000],
+        [-160_000, -160_000],
+    ] {
+        let a = full.macro_surface([x, y], 1280).expect("20 km pelagic");
+        let b = base.macro_surface([x, y], 1280).expect("20 km pelagic");
+        assert_eq!(a, b);
+        assert_eq!(a.liquid, Some((SEA_LEVEL_Z, base.rows.water)));
+        assert!((MIN_BED_Z..=PELAGIC_MAX_Z).contains(&a.solid_z));
+        assert_ne!(a.material, AIR);
+    }
 }
 
 const ATOLL_PLANTED_VECTOR: u64 = 0xba25_db99_0f5f_ced1;

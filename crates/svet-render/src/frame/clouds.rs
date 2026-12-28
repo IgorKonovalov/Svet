@@ -263,6 +263,10 @@ impl CloudState {
         self.targets.get().map(|t| &t.bsm[cur])
     }
 
+    pub(super) fn bsm_tex_or_placeholder(&self, cur: usize) -> &wgpu::Texture {
+        self.bsm_tex(cur).unwrap_or(&self.placeholder_frame)
+    }
+
     pub(super) fn reset_temporal(&self) {
         self.history_ready.store(false, Ordering::Relaxed);
         *self

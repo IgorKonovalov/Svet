@@ -57,6 +57,7 @@ fn level_column_top(x: vec2<i32>) -> i32 {
     if (far.levels == 0u || w <= 0) {
         return -2147483647 - 1;
     }
+    var best = -2147483647 - 1;
     for (var k = 1u; k <= far.levels; k++) {
         let s = 6u + k;
         let chunk = vec2<i32>(x.x >> s, x.y >> s);
@@ -68,9 +69,17 @@ fn level_column_top(x: vec2<i32>) -> i32 {
         let base = vec2<i32>(chunk.x << s, chunk.y << s);
         let cs = k + 1u;
         let local = vec2<i32>((x.x - base.x) >> cs, (x.y - base.y) >> cs);
-        return textureLoad(level_columns, tile * COLUMN_CELLS + local, i32(k - 1u), 0).x;
+        let top = textureLoad(level_columns, tile * COLUMN_CELLS + local, i32(k - 1u), 0).x;
+        best = max(best, top);
+        // Stop at level `k` once `top` sits strictly below `k`'s vertical ceiling so flat/moderate
+        // terrain pays 1 texture load, while tall alpine walls rising past `L1`'s Z window climb
+        // into coarser levels that cover the peak.
+        let z_hi = (clip_min(k).z + w) << s;
+        if (top != -2147483647 - 1 && top + (1 << s) < z_hi) {
+            return best;
+        }
     }
-    return -2147483647 - 1;
+    return best;
 }
 
 // Conservative mip-5 maximum of `level_columns` across `[q_min, q_max]` for the finest clip
@@ -116,17 +125,17 @@ fn column_top_if_loaded(p: vec3<f32>) -> i32 {
     let lo = params.window_min.xy * 64;
     let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
     let raw = vec2<i32>(floor(p.xy));
+    var top = COLUMN_NONE_I;
     if (all(raw >= lo) && all(raw <= hi)) {
         let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
         let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
         let local = (raw - c * 64) / COLUMN_CELL;
-        let near_top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
-        if (far.levels > 0u) {
-            return max(near_top, level_column_top(raw));
-        }
-        return near_top;
+        top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
     }
-    return level_column_top(raw);
+    if (far.levels > 0u) {
+        top = max(top, level_column_top(raw));
+    }
+    return top;
 }
 
 // The column map's top at `p`'s voxel column: inside the near window takes the max of near
@@ -137,18 +146,19 @@ fn column_top(p: vec3<f32>) -> i32 {
     let lo = params.window_min.xy * 64;
     let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
     let raw = vec2<i32>(floor(p.xy));
-    if ((any(raw < lo) || any(raw > hi)) && far.levels > 0u) {
-        return level_column_top(raw);
+    let in_near = all(raw >= lo) && all(raw <= hi);
+    var top = COLUMN_NONE_I;
+    if (in_near || far.levels == 0u) {
+        let x = clamp(raw, lo, hi);
+        let c = vec2<i32>(x.x >> 6u, x.y >> 6u);
+        let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
+        let local = (x - c * 64) / COLUMN_CELL;
+        top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
     }
-    let x = clamp(raw, lo, hi);
-    let c = vec2<i32>(x.x >> 6u, x.y >> 6u);
-    let tile = wrap_rel2(c - params.window_min.xy, window_min_mod().xy, params.window_size.xy);
-    let local = (x - c * 64) / COLUMN_CELL;
-    let near_top = textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
     if (far.levels > 0u) {
-        return max(near_top, level_column_top(x));
+        top = max(top, level_column_top(raw));
     }
-    return near_top;
+    return top;
 }
 
 // ADR-0070's amendment: a sky ray that ended without a hit at `p` reached the sky iff `p` lies

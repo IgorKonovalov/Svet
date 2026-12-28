@@ -241,6 +241,73 @@ fn check_distant_ridge_finite_and_curvature(
     );
 }
 
+/// Regression check for the exact 3D slant upper-sky early-skip (`d.z * t_start > dz_top`):
+/// a steep 3.5 km peak at horizontal distance ~2.7..3.1 km (`t ~ 4.1..4.5 km > far_limit =
+/// 4.096 km`, `d.z ~ 0.75..0.80`) must render rather than being clipped by a horizontal-distance
+/// `max_sin` bound (`0.684`).
+fn check_steep_tall_peak_at_far_limit(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    table: &MaterialTable,
+    rock: MaterialId,
+) {
+    let gpu = build_gpu(
+        device,
+        queue,
+        table,
+        move |[_x, y]| {
+            let peak = if (27_000..=31_000).contains(&y) {
+                35_000
+            } else if y < 27_000 {
+                (35_000 - (27_000 - y) * 10).max(0)
+            } else {
+                (35_000 - (y - 31_000) * 10).max(0)
+            };
+            MacroSurface {
+                solid_z: peak,
+                material: rock,
+                liquid: None,
+            }
+        },
+        [32, 32],
+    );
+
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 0.0),
+        yaw: FRAC_PI_2,
+        pitch: 0.85,
+        vfov: 0.50,
+    };
+    let light = LightSettings::at_eye();
+
+    frame.set_far_field(true, FAR_SWITCH_10CM);
+    frame.apply_settings(&skirt_settings(false, CloudQuality::Off));
+    frame.set_clouds(None);
+    frame.set_sky(Some(sky_with([0.35, -0.45, 0.82], 6360.0)));
+    frame.render(&gpu, &cam, &light);
+
+    let tex = read_rgba16f(
+        device,
+        queue,
+        far_skirt_output(frame).expect("far skirt output allocated"),
+    );
+
+    // Center rays near pitch 0.85 (d.z ~ 0.75..0.80) must hit the upper peak at t ~ 4.0..4.6 km.
+    let mut steep_hits = 0u32;
+    let cx = W / 2;
+    for y in 0..H {
+        let p = tex[(y * W + cx) as usize];
+        if p[3] >= 3.9 && p[3] <= 4.8 {
+            steep_hits += 1;
+        }
+    }
+    assert!(
+        steep_hits >= 4,
+        "steep tall peak near far_limit must not be clipped by upper-sky early-skip (steep_hits={steep_hits})"
+    );
+}
+
 fn check_self_shadow_anti_sun_slope(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -730,11 +797,19 @@ fn check_zero_cost_indoor_worlds(
     frame.set_clouds(None);
     frame.set_sky(Some(sky_with([0.35, -0.45, 0.82], 6360.0)));
 
-    // 1. Cave-like source (`UniformSource`, `macro_surface` returns `None`).
+    // 1. Cave-like source (`UniformSource`, `macro_surface` returns `None`) attached through
+    // `with_macro_surface_source` so `macro_surface_epoch() >= 1` exercises the live `None`
+    // probe and `far_skirt_none` fast-path cache.
+    let cave_src = Arc::new(UniformSource(rock));
     let cave_world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
-        &UniformSource(rock),
+        cave_src.as_ref(),
         table,
+    )
+    .with_macro_surface_source(cave_src);
+    assert!(
+        cave_world.macro_surface_epoch() >= 1,
+        "attached None source must bump macro_surface_epoch"
     );
     assert!(cave_world.macro_surface([0, 0], 160).is_none());
     let mut cave_gpu = GpuWorld::with_config(
@@ -743,7 +818,9 @@ fn check_zero_cost_indoor_worlds(
         small(MirrorWindow::Fixed(cave_world.extent())),
     );
     sync_now(&mut cave_gpu, &cave_world).expect("sync cave world");
-    cave_gpu.sync_far_skirt(&cave_world, [32, 32]);
+    assert_eq!(cave_gpu.sync_far_skirt(&cave_world, [32, 32]), 0);
+    // Second sync exercises the cached `far_skirt_none` early return.
+    assert_eq!(cave_gpu.sync_far_skirt(&cave_world, [192, 32]), 0);
     frame.render(&cave_gpu, &cam, &light);
     assert_eq!(
         cave_gpu.far_skirt_bytes(),
@@ -762,10 +839,11 @@ fn check_zero_cost_indoor_worlds(
     );
     assert!(far_skirt_output(frame).is_none());
 
-    // 2. Showcase-like bounded floor (`FnSource`, default `macro_surface` returns `None`).
+    // 2. Showcase-like bounded floor (`FnSource`, default unattached `epoch == 0` path).
     let showcase_src = FnSource(move |[_, _, z]: [i32; 3]| if z < 8 { rock } else { AIR });
     let showcase_world =
         World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &showcase_src, table);
+    assert_eq!(showcase_world.macro_surface_epoch(), 0);
     assert!(showcase_world.macro_surface([0, 0], 160).is_none());
     let mut showcase_gpu = GpuWorld::with_config(
         device,
@@ -986,44 +1064,146 @@ fn check_l5_to_skirt_continuity(
 }
 
 #[test]
-fn far_skirt_curvature_shadow_water_aerial_and_bsm() {
+fn far_skirt_indoor_and_steep_peak() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let (table, rock, sand, water) = skirt_materials();
+    let (table, rock, _sand, _water) = skirt_materials();
     let mut frame = Frame::new(&device, &queue, W, H);
     check_zero_cost_indoor_worlds(&device, &queue, &mut frame, &table, rock);
+    check_steep_tall_peak_at_far_limit(&device, &queue, &mut frame, &table, rock);
+}
+
+#[test]
+fn far_skirt_curvature() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, rock, _sand, _water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
     check_distant_ridge_finite_and_curvature(&device, &queue, &mut frame, &table, rock);
+}
+
+#[test]
+fn far_skirt_self_shadow() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, rock, _sand, _water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
     check_self_shadow_anti_sun_slope(&device, &queue, &mut frame, &table, rock);
+}
+
+#[test]
+fn far_skirt_water_optics() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, _rock, sand, water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
     check_water_beer_lambert_and_fresnel(&device, &queue, &mut frame, &table, sand, water);
+}
+
+#[test]
+fn far_skirt_aerial() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, rock, _sand, _water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
     check_aerial_monotone_convergence(&device, &queue, &mut frame, &table, rock);
+}
+
+#[test]
+fn far_skirt_cloud_bsm() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, _rock, sand, _water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
     check_cloud_bsm_hook(&device, &queue, &mut frame, &table, sand);
-    for case in [
+}
+
+#[test]
+fn far_skirt_l5_land_10cm() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, rock, _sand, _water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
+    check_l5_to_skirt_continuity(
+        &device,
+        &queue,
+        &mut frame,
+        &table,
         ContinuityCase {
             label: "land 10cm",
             voxel_size: 0.10,
             solid_mat: rock,
             water_mat: None,
         },
-        ContinuityCase {
-            label: "land 5cm",
-            voxel_size: 0.05,
-            solid_mat: rock,
-            water_mat: None,
-        },
+    );
+}
+
+#[test]
+fn far_skirt_l5_water_10cm() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, _rock, sand, water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
+    check_l5_to_skirt_continuity(
+        &device,
+        &queue,
+        &mut frame,
+        &table,
         ContinuityCase {
             label: "water 10cm",
             voxel_size: 0.10,
             solid_mat: sand,
             water_mat: Some(water),
         },
+    );
+}
+
+#[test]
+fn far_skirt_l5_land_5cm() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, rock, _sand, _water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
+    check_l5_to_skirt_continuity(
+        &device,
+        &queue,
+        &mut frame,
+        &table,
+        ContinuityCase {
+            label: "land 5cm",
+            voxel_size: 0.05,
+            solid_mat: rock,
+            water_mat: None,
+        },
+    );
+}
+
+#[test]
+fn far_skirt_l5_water_5cm() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (table, _rock, sand, water) = skirt_materials();
+    let mut frame = Frame::new(&device, &queue, W, H);
+    check_l5_to_skirt_continuity(
+        &device,
+        &queue,
+        &mut frame,
+        &table,
         ContinuityCase {
             label: "water 5cm",
             voxel_size: 0.05,
             solid_mat: sand,
             water_mat: Some(water),
         },
-    ] {
-        check_l5_to_skirt_continuity(&device, &queue, &mut frame, &table, case);
-    }
+    );
 }

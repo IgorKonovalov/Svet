@@ -572,7 +572,7 @@ impl GpuWorld {
             recs: Records::new(layout.reserved_records),
             up: Uploader::new(device, layout, table),
             mats: MaterialFlags::new(),
-            columns: ColumnMap::new(device, window_size),
+            columns: ColumnMap::new(device, queue, window_size),
             images: Images::default(),
             feed: Default::default(),
             far: None,
@@ -580,7 +580,7 @@ impl GpuWorld {
             far_skirt_epoch: 0,
             far_skirt_none: false,
             clip_meshes: Default::default(),
-            level_columns: columns::level_texture(device, 0),
+            level_columns: columns::level_texture(device, queue, 0),
             level_materials: None,
             level_store: columns::level_store_textures(device, 0),
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(if cfg_clip_window > 0 {
@@ -657,7 +657,6 @@ impl GpuWorld {
             .map_or(0, far::skirt::FarSkirt::bytes)
     }
 
-    #[allow(dead_code, reason = "bound by far_skirt pass in Plan 0202 Phase 2")]
     pub(crate) fn far_skirt(&self) -> Option<&far::skirt::FarSkirt> {
         self.far_skirt.as_ref()
     }
@@ -678,6 +677,9 @@ impl GpuWorld {
         if self.far_skirt_none {
             return 0;
         }
+        let Some(sample) = world.macro_surface_sampler() else {
+            return 0;
+        };
         let voxel_size = world.voxel_size();
         let want_base = far::skirt::base_cell_voxels(voxel_size);
         if self
@@ -688,16 +690,14 @@ impl GpuWorld {
             self.far_skirt = None;
         }
         if self.far_skirt.is_none() {
-            if world.macro_surface(focus_xy, want_base).is_none() {
+            if sample(focus_xy, want_base).is_none() {
                 self.far_skirt_none = true;
                 return 0;
             }
             self.far_skirt = Some(far::skirt::FarSkirt::new(&self.device, voxel_size));
         }
         let skirt = self.far_skirt.as_mut().expect("allocated above");
-        skirt.update(&self.queue, focus_xy, |xy, cell| {
-            world.macro_surface(xy, cell)
-        })
+        skirt.update(&self.queue, focus_xy, sample)
     }
 
     /// The chunks the mirror can hold now: the window's minimum corner and size.

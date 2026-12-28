@@ -531,8 +531,21 @@ impl World {
     /// cell width `cell_voxels`, returning `None` when none is attached or the source returns
     /// `None` (`ADR-0142`, `Plan 0202`).
     pub fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<crate::MacroSurface> {
-        let guard = read(&self.macro_surface);
-        guard.0.as_ref().and_then(|f| f(xy, cell_voxels))
+        let f = self.macro_surface_fn()?;
+        f(xy, cell_voxels)
+    }
+
+    /// Snapshots the attached [`WorldSource::macro_surface`] provider as an owned closure,
+    /// releasing the internal lock before any column evaluation (`ADR-0142`, `Plan 0202`).
+    pub fn macro_surface_sampler(
+        &self,
+    ) -> Option<impl Fn([i32; 2], i32) -> Option<crate::MacroSurface> + Send + Sync + 'static> {
+        let f = self.macro_surface_fn()?;
+        Some(move |xy, cell| f(xy, cell))
+    }
+
+    fn macro_surface_fn(&self) -> Option<MacroSurfaceFn> {
+        read(&self.macro_surface).0.as_ref().map(Arc::clone)
     }
 
     /// Monotonic epoch incremented when a live [`WorldSource::macro_surface`] provider is

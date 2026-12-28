@@ -4,8 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+documentation = "https://docs.rs/svet-world"
 description = "Headless, deterministic voxel storage: a brick map, material table, edit ops that report what they changed, spatial queries and chunk streaming"
+keywords = ["voxel", "brick-map", "game-engine", "deterministic", "streaming"]
+categories = ["game-engines", "data-structures", "simulation"]
+exclude = ["tests/**", "guests/**", "assets/*.py", "live/**"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -34,8 +43,9 @@ test-support = []
 
 [dev-dependencies]
 criterion.workspace = true
-# This crate's tests and benches build it with its test features on.
-svet-world = { workspace = true, features = ["bench-internals", "stream-oracle"] }
+# This crate's tests and benches build it with its test features on (versionless path so Cargo
+# strips it from packaged manifests, ADR-0145).
+svet-world = { path = ".", features = ["bench-internals", "stream-oracle"] }
 
 [[bench]]
 name = "edits"

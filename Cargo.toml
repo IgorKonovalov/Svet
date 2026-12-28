@@ -10,6 +10,7 @@ members = [
 # guests (`scripts/build-guests.sh` builds them for `wasm32-wasip2`, ADR-0010), and the egui
 # editor (`apps/editor`, selected via `-p svet-editor` or `--workspace`).
 default-members = [
+    "crates/svet",
     "crates/svet-app",
     "crates/svet-assets",
     "crates/svet-audio",
@@ -40,6 +41,8 @@ version = "0.102.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/IgorKonovalov/Svet"
+homepage = "https://svetengine.com"
+readme = "README.md"
 rust-version = "1.97"
 
 # Baseline lints shared by every workspace member (opted in with
@@ -58,40 +61,41 @@ todo = "warn"
 unimplemented = "warn"
 
 [workspace.dependencies]
-# Versions are pinned exactly and live here, once. A crate takes a dependency
-# with `foo.workspace = true`. Nothing is listed until a plan needs it.
-bytemuck = { version = "=1.25.2", features = ["derive"] }
+# Three-component semver caret floors live here, once; Cargo.lock pins exact resolved versions
+# in-repo (ADR-0145). A crate takes a dependency with `foo.workspace = true`. Nothing is listed
+# until a plan needs it.
+bytemuck = { version = "1.25.2", features = ["derive"] }
 # The audio output stream (ADR-0006): ALSA on Linux, WASAPI on Windows.
-cpal = "=0.18.2"
+cpal = "0.18.2"
 # The tester's zip writer's CRC-32 per entry, at the version the lockfile already carries.
-crc32fast = "=1.5.2"
-criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+crc32fast = "1.5.2"
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 # The editor's panels (ADR-0115): egui without eframe and without default features, so no
 # `wgpu` or `winit` feature joins the engine's (`egui-wgpu` asks `wgpu` for `std` and `wgsl`,
 # `egui-winit` for `winit`'s `x11` and `wayland`, all already in the set). Only `apps/editor`
 # depends on them; a `wgpu` bump ahead of egui takes the editor out of `default-members`.
-egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
-egui-wgpu = { version = "=0.37.0", default-features = false }
-egui-winit = { version = "=0.37.0", default-features = false, features = ["wayland", "x11"] }
-env_logger = { version = "=0.11.11", default-features = false }
+egui = { version = "0.37.0", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "0.37.0", default-features = false }
+egui-winit = { version = "0.37.0", default-features = false, features = ["wayland", "x11"] }
+env_logger = { version = "0.11.11", default-features = false }
 # The probe component's entropy source: what a logic crate reaching for randomness would use.
-getrandom = { version = "=0.4.3", default-features = false }
+getrandom = { version = "0.4.3", default-features = false }
 # The testbed's gamepad (ADR-0019): evdev through udev on Linux (links the system libudev),
 # Windows Gaming Input on Windows. Defaults kept: without them gilrs-core 0.6.8 does not compile.
-gilrs = "=0.11.2"
-glam = { version = "=0.34.1", features = ["bytemuck"] }
+gilrs = "0.11.2"
+glam = { version = "0.34.1", features = ["bytemuck"] }
 # macOS OS/CPU/RAM sysctl and Mach/rusage memory readers (ADR-0130), at the lockfile's version.
-libc = "=0.2.190"
-log = "=0.4.34"
+libc = "0.2.190"
+log = "0.4.34"
 # Offline WGSL-to-MSL and HLSL portability checks in `svet-render` tests/examples (ADR-0130), matching `wgpu`'s version.
-naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "msl-out", "hlsl-out"] }
-png = "=0.18.1"
-pollster = "=1.0.1"
+naga = { version = "30.0.1", default-features = false, features = ["wgsl-in", "msl-out", "hlsl-out"] }
+png = "0.18.1"
+pollster = "1.0.1"
 # The frame profiler's scope facade (ADR-0077): its macros expand to nothing unless a collector
 # feature is on, which only the fly-through's `profiler` feature turns on (puffin below).
-profiling = { version = "=1.0.18", default-features = false }
+profiling = { version = "1.0.18", default-features = false }
 # The fly-through's collector under its `profiler` feature (ADR-0077).
-puffin = { version = "=0.20.0", default-features = false }
+puffin = { version = "0.20.0", default-features = false }
 # Tracy, the frame profiler's deep view, under the fly-through's `profiler-tracy` feature
 # (ADR-0099). `profiling` 1.0.18 takes `tracy-client ^0.18` with its default features
 # (sampling, system tracing, the crash handler, broadcast), which this table cannot turn off; it adds `only-localhost`, `manual-lifetime`
@@ -100,33 +104,34 @@ puffin = { version = "=0.20.0", default-features = false }
 # demangled; `rustc-demangle` is in the lockfile already). The sys crate vendors Tracy's
 # client: 0.29.0 is Tracy v0.14.0 (protocol 82), the version `scripts/install-tracy.sh`
 # installs the viewer at.
-tracy-client = { version = "=0.18.5", default-features = false, features = ["enable", "only-localhost", "manual-lifetime", "demangle"] }
-tracy-client-sys = { version = "=0.29.0", default-features = false }
+tracy-client = { version = "0.18.5", default-features = false, features = ["enable", "only-localhost", "manual-lifetime", "demangle"] }
+tracy-client-sys = { version = "0.29.0", default-features = false }
 # The HRIR packer example reads SOFA with it (ADR-0006); a dev-dependency only, reading
 # needs neither its renderer nor its resampler.
-sofar = { version = "=0.4.0", default-features = false }
+sofar = { version = "0.4.0", default-features = false }
 # App-only TOML settings file serialization (ADR-0058): pinned in apps/flythrough only, never in crates/*.
-serde = { version = "=1.0.229", default-features = false, features = ["std"] }
-toml = { version = "=1.1.8", default-features = false, features = ["std", "parse", "display", "serde"] }
-# Engine crates other engine crates depend on. The exact version tracks
-# [workspace.package].version above; bump both together.
-svet-app = { path = "crates/svet-app", version = "=0.102.0" }
-svet-assets = { path = "crates/svet-assets", version = "=0.102.0" }
-svet-audio = { path = "crates/svet-audio", version = "=0.102.0" }
-svet-dst = { path = "crates/svet-dst", version = "=0.102.0" }
-svet-entity = { path = "crates/svet-entity", version = "=0.102.0" }
-svet-net = { path = "crates/svet-net", version = "=0.102.0" }
-svet-physics = { path = "crates/svet-physics", version = "=0.102.0" }
-svet-render = { path = "crates/svet-render", version = "=0.102.0" }
-svet-runtime = { path = "crates/svet-runtime", version = "=0.102.0" }
-svet-sim = { path = "crates/svet-sim", version = "=0.102.0" }
+serde = { version = "1.0.229", default-features = false, features = ["std"] }
+toml = { version = "1.1.8", default-features = false, features = ["std", "parse", "display", "serde"] }
+# Engine crates other engine crates depend on. Versions track [workspace.package].version above;
+# bump all together. Unpublished `svet-dst` carries no version so Cargo strips it from packaged
+# dev-dependencies (ADR-0145).
+svet-app = { path = "crates/svet-app", version = "0.102.0" }
+svet-assets = { path = "crates/svet-assets", version = "0.102.0" }
+svet-audio = { path = "crates/svet-audio", version = "0.102.0" }
+svet-dst = { path = "crates/svet-dst" }
+svet-entity = { path = "crates/svet-entity", version = "0.102.0" }
+svet-net = { path = "crates/svet-net", version = "0.102.0" }
+svet-physics = { path = "crates/svet-physics", version = "0.102.0" }
+svet-render = { path = "crates/svet-render", version = "0.102.0" }
+svet-runtime = { path = "crates/svet-runtime", version = "0.102.0" }
+svet-sim = { path = "crates/svet-sim", version = "0.102.0" }
 # Without its default `host` feature, so a guest takes only the bindings (`guest`).
-svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.102.0", default-features = false }
-svet-world = { path = "crates/svet-world", version = "=0.102.0" }
+svet-script-wasm = { path = "crates/svet-script-wasm", version = "0.102.0", default-features = false }
+svet-world = { path = "crates/svet-world", version = "0.102.0" }
 # The Windows readers of the tester's system report and the fly-through's peak memory: the OS
 # version, the processor and memory facts, the registry and the process's memory counters. A
 # Windows-only dependency, at the version the lockfile already carries.
-windows-sys = { version = "=0.61.2", features = [
+windows-sys = { version = "0.61.2", features = [
     "Wdk_System_SystemServices",
     "Win32_Foundation",
     "Win32_System_ProcessStatus",
@@ -139,23 +144,23 @@ windows-sys = { version = "=0.61.2", features = [
 # its own commit, gated by the native-versus-component equality test. wasmtime 50 is on
 # wasm-tools 0.261, which no wit-bindgen release takes (0.61 is on 0.258, 0.62 on 0.259), so
 # wit-bindgen stays at 0.61 and the lockfile carries both wasm-tools lines.
-wasmtime = { version = "=50.0.5", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
-wasmtime-wasi = { version = "=50.0.5", default-features = false }
+wasmtime = { version = "50.0.5", default-features = false, features = ["runtime", "cranelift", "component-model", "std"] }
+wasmtime-wasi = { version = "50.0.5", default-features = false }
 # The trait the WASI random interfaces take, at wasmtime-wasi's version.
-rand_core = { version = "=0.10.1", default-features = false }
-wit-bindgen = { version = "=0.61.1", default-features = false, features = ["macros", "realloc"] }
+rand_core = { version = "0.10.1", default-features = false }
+wit-bindgen = { version = "0.61.1", default-features = false, features = ["macros", "realloc"] }
 # The `timer` guest's direct `wasi:clocks` calls, at the version getrandom already pulls in.
-wasip2 = { version = "=1.0.4", default-features = false, features = ["std"] }
+wasip2 = { version = "1.0.4", default-features = false, features = ["std"] }
 # The names wasmtime-wasi's stream traits take (`Bytes`, tokio's `AsyncWrite`), at its versions.
-bytes = { version = "=1.12.1", default-features = false }
-tokio = { version = "=1.53.3", default-features = false }
+bytes = { version = "1.12.1", default-features = false }
+tokio = { version = "1.53.3", default-features = false }
 # Only the backends we ship (ADR-0001, ADR-0130): Vulkan on Linux and Windows, DX12 on Windows,
 # Metal on macOS. `static-dxc` links DXC into the DX12 backend so it never falls back to FXC
 # (ADR-0035). It is inert off x86_64/i686 Windows MSVC: wgpu-hal pulls mach-dxcompiler-rs only
 # there, whose build script downloads the prebuilt static library.
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "metal", "wgsl", "static-dxc"] }
+wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "metal", "wgsl", "static-dxc"] }
 # Wayland and X11 on Linux without client-side decorations (the window manager draws them).
-winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 
 [profile.release]
 # The world and the ray marcher are the hot paths; LTO and a single codegen

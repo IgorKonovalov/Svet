@@ -1156,7 +1156,7 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
         open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
     }
     let cam_w = smoothstep(0.5, 0.9, open / 16.0);"#;
-    let ref_src = builtin.replacen(fast_open, per_pixel_open, 1);
+    let ref_src = builtin.replace(fast_open, per_pixel_open);
     frame
         .reload_shaders(&ModuleOverrides::from([(
             "composite.wgsl".to_string(),
