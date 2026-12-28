@@ -5,6 +5,79 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.103.0] - 2026-12-28
+
+Everything merged since 0.102.0, one entry for the release: 12-crate `crates.io` and `docs.rs`
+workspace packaging, the `crates/svet` umbrella facade and four-channel `itch.io` `butler`
+distribution (Plan 0206), `5 cm` Notre-Dame stained glass, bespoke shared `.vox` sculptures,
+candlelit night lighting and the `--path notre-dame` showcase tour (Plan 0179), the 5-level
+`4.1 km` (`2.05 km` at `5 cm`) far-field clipmap and `MeshPool` eviction inside the existing
+`0.72 GB` VRAM cap (Plan 0201), the `4-20 km` `< 4 MiB` 2.5D toroidal `FarSkirt` heightfield
+and seamless `20 km` ocean/mountain horizon (Plan 0202), the `apps/nepal` (`--source nepal`)
+1:1 public-domain NASADEM Khumbu Himalayas world (Plan 0203), Tier 3 sleeping `64K`-slot GPU
+micro-rubble litter (Plan 0196), constitutive `compressive`/`tensile`/`hardness` material
+mechanics, tributary pier/arch load paths, mid-topple spire buckling and collapse mass
+retention (Plan 0205), moving Z-up `StormFront`s, rain curtains, primary rainbows, 5-stage 3D
+forked lightning, subterranean `WeatherZone`s and zero-allocation procedural storm/thunder
+synthesis in `svet-audio` (Plan 0182), negative-`z` shadow-bake fixes, and refreshed
+`docs/images/` gallery stills.
+
+- **Added (`svet`, workspace manifests & scripts, ADR-0145, Plan 0206):** published `crates/svet`
+  umbrella facade re-exporting all 11 engine library crates behind composable Cargo features
+  (`default = ["world", "render", "app", "sim", "assets", "audio", "entity", "physics",
+  "runtime", "net"]`, optional `script-wasm` and `profiler`, `default-features = false`
+  headless subsets); three-component semver caret manifest metadata across all 12 published
+  packages (`check-publish-hygiene.mjs`, `scripts/publish-crates.sh`); and four-channel
+  `itch.io` `butler` packaging (`scripts/publish-itch.sh`, `dist/ITCH-PAGE.md`) for
+  `svet-tester` across `linux-x86_64`, `windows-x86_64`, `macos-aarch64` and `macos-x86_64`.
+- **Added (`svet-world`, `svet-render`, `apps/nepal`, `apps/atoll`, ADR-0142, Plans 0201, 0202,
+  0203):** 5-level far-field clipmap (`lod::CLIP_LEVELS = 5`: `20 / 40 / 80 / 160 / 320 cm`
+  cells out to `4.1 km` at `10 cm` and `2.05 km` at `5 cm`, `lod::{R_CLIP_INNER,
+  R_CLIP_OUTER}`) with pixel-footprint ring radii and distance-evicting `MeshPool` keeping far
+  VRAM inside `0.72 GB`; `< 4 MiB` 4-ring (`8 / 16 / 32 / 64 m` posts) 2.5D toroidal
+  heightfield skirt (`WorldSource::{has_macro_surface, macro_surface}`, `MacroSurface`,
+  `Frame::{set_far_skirt, clear_far_skirt}`, `"far skirt"` prepass) extending terrain and
+  `apps/atoll` pelagic ocean horizons from `4 km` to `20 km` with continuous unified 3D water
+  reflections and `sky_aerial` haze; and `apps/nepal` (`--source nepal`), a 1:1 metric (`10 cm`
+  voxel) 1-arcsecond public-domain NASADEM Khumbu / Sagarmatha Himalayas world (`3,575..8,779 m`
+  ASL across Everest, Lhotse, Nuptse and Ama Dablam) with Catmull-Rom bicubic integer DEM
+  interpolation, `C^0`-continuous bilinear curvature snow/glacier strata, Khumbu icefall
+  seracs, moraine-enclosed glacial tarns and subalpine rhododendron/juniper valleys.
+- **Added (`svet-render`, `svet-audio`, ADR-0134, Plan 0182):** renderer-free Z-up moving
+  squall fronts (`StormFront`, `StormSample`) with pre-rain wind-gust waves, 6-tap Beer-Lambert
+  distant rain curtains and antisolar primary rainbows; seeded 5-stage 3D forked lightning and
+  point-to-point arcs (`DirectedStrike`, post-FSR 2 depth-tested `"lightning"` core+halo
+  ribbons, analytic 3D storm-cloud pocket afterglow, `+0 B` extra 3D light textures); explicit
+  subterranean megacave micro-climate volumes (`WeatherZone`, `WeatherZoneKind::{Drip, Snow,
+  Spores, Arcs}`, `MAX_WEATHER_ZONES = 16`, `Frame::set_weather_zones`) tracing `FallMap`
+  downward from `ceiling_z_m` while keeping bridges and tall interiors dry; and pre-allocated,
+  zero-allocation procedural storm and `343 m/s` distance-delayed stereo thunder synthesis
+  (`WeatherAudio`, `ThunderStrike`, `Command::{SetWeatherAudio, TriggerThunder}`) on
+  `svet-audio::Mixer`.
+- **Added (`svet-world`, `svet-physics`, `svet-render`, `svet-net`, `svet-script-wasm`,
+  `svet-assets`, ADR-0138, ADR-0144, Plans 0196, 0205):** Tier 3 client-only sleeping
+  `65,536`-slot (`1.00 MiB` lazy) WGSL micro-rubble LRU ring (`GpuRubbleSpawn`,
+  `Frame::{push_rubble_spawns, clear_rubble}`, `"rubble step"` occupancy-bitmask bounce/settle,
+  post-FSR 2 instanced 3D box `"rubble draw"`); constitutive physical material columns
+  `Material::{compressive, tensile, hardness}` (`MaterialFile` `compressive` / `tensile` /
+  `hardness` clauses), directed `0.8 m` tributary vertical + `45 deg` arch-thrust load DAG
+  (`LoadCell`, `LoadGraph`, `compute_load_graph`, `CrushFailure`, `find_crushed`,
+  `find_crushed_with_stats`, `svet_net::Host::{crushed, crushed_with_steps}`, `logic.wit`
+  `crushed`), mid-topple bending-moment spire buckling, mass-retaining debris-pile fallback,
+  and `0`-support sub-brick island / cantilevered parapet detachment; plus `apps/notre-dame`
+  Slice 3 (`ADR-0132`, Plan 0179) `5 cm` CC0 stained-glass rosettes and lancets, shared `.vox`
+  portal/gallery/apse/altar/chandelier sculptures, warm candlelit night illumination, daytime
+  vault bounce and the `--path notre-dame` tour.
+- **Breaking (`svet-world`, `svet-render`, `svet-physics`, `svet-net`, `svet-script-wasm`,
+  ADR-0138, ADR-0142, ADR-0144, ADR-0145, Plans 0182, 0196, 0201, 0202, 0205, 0206):**
+  workspace dependency pins use three-component semver caret requirements (`"0.103.0"`, no
+  `"="` exact pins in `Cargo.toml`); `lod::CLIP_LEVELS` rises from `3` to `5` (`Frame::set_far_field`
+  takes `[f32; 6]` switch distances); `FRAME_PASSES` grows to `40` (`"far skirt"`,
+  `"rubble step"`, `"rubble draw"`, `"lightning"`); `Material` adds `compressive`, `tensile`
+  and `hardness` (`OpLog` `LOG_FORMAT` advances from `6` to `7`); `svet_net::Host` and
+  `logic.wit` add `crushed` / `crushed_with_steps`; and `svet_audio::Command` adds
+  `SetWeatherAudio` and `TriggerThunder`.
+
 ## [0.102.0] - 2026-12-27
 
 Everything merged since 0.101.0, one entry for the release: volumetric 3D fly-through clouds,
