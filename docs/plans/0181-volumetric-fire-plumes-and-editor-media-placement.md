@@ -1,6 +1,6 @@
 # 0181: Volumetric fire plumes and editor media placement
 
-> **Status:** approved, 2026-12-20
+> **Status:** in-progress, 2026-12-29
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0133, ADR-0044, ADR-0107, ADR-0115, ADR-0124, ADR-0125, ADR-0136
@@ -97,7 +97,7 @@ pub struct ThermalEmitter {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Planck blackbody fire emission, rising smoke advection and ceiling deflection | dev | not started |
+| 1: Planck blackbody fire emission, rising smoke advection and ceiling deflection | dev | done |
 | 2: `svet-runtime` coupled thermal light driver and castle/cave showcase integration | dev | not started |
 | 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | not started |
 | 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | not started |

@@ -97,9 +97,10 @@ pub struct MediaVolume {
     pub velocity_m_s: [f32; 3],
     /// 3D turbulence wavelength in metres.
     pub noise_scale_m: f32,
-    /// Thermal curve parameters (`peak_temp_k`, `smoke_ratio`, `cooling`).
+    /// Thermal curve parameters (`peak_temp_k`, `smoke_ratio`, `buoyancy_m_s`).
     pub params: [f32; 3],
-    /// Shape and self-shadow bitmask (`SHAPE_BOX | SHAPE_SPHERE | SHAPE_PLUME | NO_SELF_SHADOW`).
+    /// Shape and behavior bitmask (`SHAPE_BOX | SHAPE_SPHERE | SHAPE_PLUME | NO_SELF_SHADOW |
+    /// THERMAL_BLACKBODY`).
     pub flags: u32,
 }
 
@@ -118,6 +119,14 @@ impl MediaVolume {
     pub const SHAPE_PLUME: u32 = 2;
     /// Disables analytic volume self-extinction along incoming light directions.
     pub const NO_SELF_SHADOW: u32 = 1 << 2;
+    /// Enables Planck blackbody thermal fire emission, rising soot smoke and `solid_at` ceiling
+    /// deflection on `SHAPE_PLUME` volumes (ADR-0133, Plan 0181).
+    pub const THERMAL_BLACKBODY: u32 = 1 << 3;
+
+    /// Maximum supported blackbody peak flame temperature in Kelvin.
+    pub const MAX_TEMP_K: f32 = 4500.0;
+    /// Maximum supported buoyant upward plume advection speed in `m/s`.
+    pub const MAX_BUOYANCY_M_S: f32 = 12.0;
 
     /// An axis-aligned box medium centered at `center_m` with `half_extents_m` and peak
     /// extinction `density` (`m^-1`), neutral white scattering albedo and `0.20 m` edge fade.
@@ -148,6 +157,44 @@ impl MediaVolume {
             ..Self::default()
         }
     }
+
+    /// A rising volumetric fire/smoke plume anchored at `base_m` (bottom center in physical
+    /// metres) of nominal radius `radius_m`, height `height_m`, peak smoke extinction `density`
+    /// (`m^-1`), blackbody core temperature `peak_temp_k` (clamped to `[0, 4500]` K; `<= 900 K`
+    /// produces pure rising smoke), soot fraction `smoke_ratio` (`[0, 1]`) and upward advection
+    /// speed `buoyancy_m_s` (`[0, 12]` m/s; ADR-0133, Plan 0181).
+    pub fn thermal_plume(
+        base_m: [f32; 3],
+        radius_m: f32,
+        height_m: f32,
+        density: f32,
+        peak_temp_k: f32,
+        smoke_ratio: f32,
+        buoyancy_m_s: f32,
+    ) -> Self {
+        let finite = |x: f32| if x.is_finite() { x } else { 0.0 };
+        let base_m = base_m.map(finite);
+        let radius_m = finite(radius_m).clamp(0.05, 64.0);
+        let height_m = finite(height_m).clamp(0.10, 64.0);
+        let density = finite(density).max(0.0);
+        let peak_temp_k = finite(peak_temp_k).clamp(0.0, Self::MAX_TEMP_K);
+        let smoke_ratio = finite(smoke_ratio).clamp(0.0, 1.0);
+        let buoyancy_m_s = finite(buoyancy_m_s).clamp(0.0, Self::MAX_BUOYANCY_M_S);
+        Self {
+            center_m: [base_m[0], base_m[1], base_m[2] + 0.5 * height_m],
+            density,
+            half_extents_m: [radius_m, radius_m, 0.5 * height_m],
+            phase_g: 0.35,
+            albedo: [0.16, 0.15, 0.14],
+            falloff_m: (radius_m * 0.45).clamp(0.08, 0.60),
+            emission: [0.0; 3],
+            noise_amp: 0.75,
+            velocity_m_s: [0.0, 0.0, buoyancy_m_s],
+            noise_scale_m: (radius_m * 0.90).clamp(0.25, 1.50),
+            params: [peak_temp_k, smoke_ratio, buoyancy_m_s],
+            flags: Self::SHAPE_PLUME | Self::THERMAL_BLACKBODY,
+        }
+    }
 }
 
 /// Sanitizes a consumer [`MediaVolume`] so non-finite or negative inputs cannot introduce `NaN`
@@ -165,6 +212,11 @@ pub(crate) fn sanitize_volume(mut v: MediaVolume) -> MediaVolume {
     v.velocity_m_s = v.velocity_m_s.map(finite);
     v.noise_scale_m = finite(v.noise_scale_m).max(0.0);
     v.params = v.params.map(finite);
+    if (v.flags & MediaVolume::THERMAL_BLACKBODY) != 0 {
+        v.params[0] = v.params[0].clamp(0.0, MediaVolume::MAX_TEMP_K);
+        v.params[1] = v.params[1].clamp(0.0, 1.0);
+        v.params[2] = v.params[2].clamp(0.0, MediaVolume::MAX_BUOYANCY_M_S);
+    }
     v
 }
 
@@ -183,6 +235,64 @@ mod tests {
         assert_eq!(bytes.len(), 96);
         let round: MediaVolume = *bytemuck::from_bytes(bytes);
         assert_eq!(round, vol);
+    }
+
+    #[test]
+    fn thermal_plume_clamps_params_and_packs_exact_bytemuck() {
+        let normal = MediaVolume::thermal_plume([1.0, 2.0, 0.5], 0.45, 2.8, 1.2, 3000.0, 0.65, 1.9);
+        assert_eq!(normal.center_m, [1.0, 2.0, 1.9]);
+        assert_eq!(normal.half_extents_m, [0.45, 0.45, 1.4]);
+        assert_eq!(normal.params, [3000.0, 0.65, 1.9]);
+        assert_eq!(normal.velocity_m_s, [0.0, 0.0, 1.9]);
+        assert_eq!(
+            normal.flags,
+            MediaVolume::SHAPE_PLUME | MediaVolume::THERMAL_BLACKBODY
+        );
+        let bytes = bytemuck::bytes_of(&normal);
+        assert_eq!(bytes.len(), 96);
+        // Verify exact byte offsets of `params` (80..92) and `flags` (92..96) for GPU layout.
+        assert_eq!(
+            f32::from_ne_bytes(bytes[80..84].try_into().unwrap()),
+            3000.0
+        );
+        assert_eq!(f32::from_ne_bytes(bytes[84..88].try_into().unwrap()), 0.65);
+        assert_eq!(f32::from_ne_bytes(bytes[88..92].try_into().unwrap()), 1.9);
+        assert_eq!(
+            u32::from_ne_bytes(bytes[92..96].try_into().unwrap()),
+            MediaVolume::SHAPE_PLUME | MediaVolume::THERMAL_BLACKBODY
+        );
+        assert_eq!(*bytemuck::from_bytes::<MediaVolume>(bytes), normal);
+
+        let hi = MediaVolume::thermal_plume([0.0; 3], 100.0, 120.0, 5.0, 9999.0, 2.5, 42.0);
+        assert_eq!(hi.half_extents_m, [64.0, 64.0, 32.0]);
+        assert_eq!(
+            hi.params,
+            [MediaVolume::MAX_TEMP_K, 1.0, MediaVolume::MAX_BUOYANCY_M_S]
+        );
+        assert_eq!(hi.velocity_m_s[2], MediaVolume::MAX_BUOYANCY_M_S);
+
+        let lo = MediaVolume::thermal_plume(
+            [f32::NAN, f32::INFINITY, -1.0],
+            -2.0,
+            f32::NAN,
+            -3.0,
+            -500.0,
+            -0.5,
+            -4.0,
+        );
+        assert_eq!(lo.center_m, [0.0, 0.0, -0.95]);
+        assert_eq!(lo.half_extents_m, [0.05, 0.05, 0.05]);
+        assert_eq!(lo.density, 0.0);
+        assert_eq!(lo.params, [0.0, 0.0, 0.0]);
+        assert_eq!(lo.velocity_m_s, [0.0, 0.0, 0.0]);
+
+        let mut manual = MediaVolume {
+            flags: MediaVolume::SHAPE_PLUME | MediaVolume::THERMAL_BLACKBODY,
+            params: [f32::INFINITY, 3.0, -1.0],
+            ..MediaVolume::default()
+        };
+        manual = sanitize_volume(manual);
+        assert_eq!(manual.params, [0.0, 1.0, 0.0]);
     }
 
     #[test]

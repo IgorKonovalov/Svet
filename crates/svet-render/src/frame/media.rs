@@ -199,24 +199,54 @@ pub(super) struct FroxelBinds {
     pub(super) integrate: wgpu::BindGroup,
 }
 
+/// Returns `true` when replacing `prev` with `next` should invalidate froxel temporal history;
+/// small smooth thermal flicker (`<= 15%` peak-temperature modulation on an otherwise unchanged
+/// `THERMAL_BLACKBODY` plume) blends temporally instead of strobing the whole froxel volume.
+fn volume_history_jump(prev: &MediaVolume, next: &MediaVolume) -> bool {
+    if prev == next {
+        return false;
+    }
+    let thermal = (prev.flags & MediaVolume::THERMAL_BLACKBODY) != 0
+        && prev.flags == next.flags
+        && prev.center_m == next.center_m
+        && prev.half_extents_m == next.half_extents_m
+        && prev.density == next.density
+        && prev.albedo == next.albedo
+        && prev.phase_g == next.phase_g
+        && prev.falloff_m == next.falloff_m
+        && prev.emission == next.emission
+        && prev.noise_amp == next.noise_amp
+        && prev.velocity_m_s == next.velocity_m_s
+        && prev.noise_scale_m == next.noise_scale_m
+        && prev.params[1] == next.params[1]
+        && prev.params[2] == next.params[2];
+    if thermal {
+        let base = prev.params[0].max(next.params[0]).max(1.0);
+        return (prev.params[0] - next.params[0]).abs() > 0.15 * base;
+    }
+    true
+}
+
 impl Frame {
     /// Sets the per-frame list of bounded local participating-media emitters (up to
     /// [`MAX_MEDIA_VOLUMES`], excess truncated; ADR-0133). Passing `&[]` clears all local volumes.
     pub fn set_media(&mut self, volumes: &[MediaVolume]) {
         let cap = volumes.len().min(MAX_MEDIA_VOLUMES);
-        let mut changed = cap != self.media.volume_count;
+        let mut reset_hist = cap != self.media.volume_count;
         for (dst, &src) in self.media.volumes[..cap].iter_mut().zip(&volumes[..cap]) {
             let clean = sanitize_volume(src);
             if *dst != clean {
+                if volume_history_jump(dst, &clean) {
+                    reset_hist = true;
+                }
                 *dst = clean;
-                changed = true;
             }
         }
         if cap < self.media.volume_count {
             self.media.volumes[cap..self.media.volume_count].fill(MediaVolume::default());
         }
-        if changed {
-            self.media.volume_count = cap;
+        self.media.volume_count = cap;
+        if reset_hist {
             self.media.volumes_changed.store(true, Ordering::Relaxed);
         }
     }

@@ -638,10 +638,144 @@ fn check_temporal_convergence_and_sun_jump_reset(
     }
 }
 
+/// Plan 0181 Phase 1: A `3000 K` thermal plume renders an incandescent base (`R > G > B` and
+/// luminance `> 4x` upper column), darkens a white back wall behind its upper smoke column
+/// (`T < 0.75`), and under a `2 m`-high stone ceiling produces `0` smoke emission or extinction
+/// (`delta < 1/255`) in the closed room above the ceiling.
+fn check_thermal_plume_blackbody_smoke_and_ceiling(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+) {
+    let mut table = MaterialTable::new();
+    let white_stone = table.push(Material {
+        albedo: [0.88, 0.88, 0.88],
+        ..Material::named("white_stone")
+    });
+    assert_eq!(white_stone, 1);
+
+    let luma = |rgb: [f32; 3]| 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+
+    // Part A: open room with a uniformly lit white back wall behind a `3000 K` thermal plume.
+    let open_world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if (4..124).contains(&x) && (4..124).contains(&y) && (4..60).contains(&z) {
+                AIR
+            } else {
+                1
+            }
+        }),
+        &table,
+    );
+    let gpu_open = small_gpu(device, queue, &open_world);
+
+    reset_frame(frame, &base_settings(0.14, ToneMap::Aces, false), true);
+    // Short-reach lights near the back wall (`x = 11.6 m`, reach = 1.22 m) illuminate the white
+    // back wall at `x = 12.4 m` across both base and upper-smoke heights without reaching the
+    // plume at `x = 5.0 m` or saturating ACES behind the upper smoke column.
+    frame.set_lights(&[
+        Light::point([116.0, 64.0, 14.0], 280.0),
+        Light::point([116.0, 64.0, 32.0], 280.0),
+        Light::point([116.0, 64.0, 48.0], 280.0),
+    ]);
+    let cam_open = Camera {
+        position: Vec3::new(12.0, 64.0, 24.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+
+    frame.set_media(&[]);
+    frame.render(&gpu_open, &cam_open, &LightSettings::at_eye());
+    let clear_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let plume = MediaVolume::thermal_plume([5.0, 6.4, 0.9], 0.55, 3.2, 1.4, 3000.0, 0.70, 1.8);
+    frame.set_media(&[plume]);
+    frame.render(&gpu_open, &cam_open, &LightSettings::at_eye());
+    let plume_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let base_rgb = patch_linear_rgb(&plume_rgba, W, [45, 51], [37, 42]);
+    let upper_clear = patch_linear_rgb(&clear_rgba, W, [45, 51], [15, 21]);
+    let upper_plume = patch_linear_rgb(&plume_rgba, W, [45, 51], [15, 21]);
+    let base_y = luma(base_rgb);
+    let upper_clear_y = luma(upper_clear);
+    let upper_plume_y = luma(upper_plume);
+    let upper_t = upper_plume_y / upper_clear_y.max(1e-6);
+    println!(
+        "thermal 3000K plume linear: base={base_rgb:?} (Y={base_y:.4}), upper_clear={upper_clear:?} (Y={upper_clear_y:.4}), upper_plume={upper_plume:?} (Y={upper_plume_y:.4}), T={upper_t:.4}, base/upper={:.2}x",
+        base_y / upper_plume_y.max(1e-6)
+    );
+    assert!(
+        base_rgb[0] > base_rgb[1] && base_rgb[1] > base_rgb[2],
+        "3000 K plume incandescent base must satisfy R > G > B, got {base_rgb:?}"
+    );
+    assert!(
+        base_y > 4.0 * upper_plume_y,
+        "3000 K plume base luminance ({base_y:.4}) must exceed 4x upper smoke column ({upper_plume_y:.4})"
+    );
+    assert!(
+        upper_clear_y > 0.05 && upper_t < 0.75,
+        "upper smoke column must darken white back wall to T < 0.75, got clear={upper_clear_y:.4}, plume={upper_plume_y:.4}, T={upper_t:.4}"
+    );
+
+    // Part B: 2 m-high stone ceiling slab (`vz in 26..28`, `z = 2.6..2.8 m`) above the plume base
+    // at `z = 0.6 m` seals the closed upper room (`z = 2.8..6.0 m`) from a `4.6 m`-tall plume.
+    let ceil_world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if !(4..124).contains(&x) || !(4..124).contains(&y) || !(4..60).contains(&z) {
+                return 1;
+            }
+            if (26..28).contains(&z) {
+                return 1;
+            }
+            AIR
+        }),
+        &table,
+    );
+    let gpu_ceil = small_gpu(device, queue, &ceil_world);
+
+    reset_frame(frame, &base_settings(0.25, ToneMap::Identity, false), true);
+    frame.set_lights(&[Light::point([112.0, 64.0, 42.0], 800.0)]);
+    let cam_upper = Camera {
+        position: Vec3::new(15.0, 64.0, 40.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+
+    frame.set_media(&[]);
+    frame.render(&gpu_ceil, &cam_upper, &LightSettings::at_eye());
+    let upper_room_clear = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let tall_plume = MediaVolume::thermal_plume([5.0, 6.4, 0.6], 0.60, 4.6, 1.6, 3000.0, 0.75, 2.0);
+    frame.set_media(&[tall_plume]);
+    frame.render(&gpu_ceil, &cam_upper, &LightSettings::at_eye());
+    let upper_room_plume = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+    let mut max_delta = 0u8;
+    for (a, b) in upper_room_clear
+        .chunks_exact(4)
+        .zip(upper_room_plume.chunks_exact(4))
+    {
+        for k in 0..3 {
+            max_delta = max_delta.max(a[k].abs_diff(b[k]));
+        }
+    }
+    println!("closed room above 2 m stone ceiling max delta: {max_delta}/255");
+    assert!(
+        max_delta < 1,
+        "2 m stone ceiling must block all smoke emission and extinction in closed room above (delta < 1/255), got {max_delta}/255"
+    );
+}
+
 /// Phases 1 & 2 (`< 9 s` on lavapipe): bounded smoke attenuation (`T < 0.70`), stained-glass red
 /// shaft invariance at `0.10 m` and `0.05 m` (`R > 2.2 * G`, `<= 2/255`), analytic point-light
 /// halo with `10 cm` pillar shadow (`< 15%`), `5 cm` wall anti-leak bilateral lookup (`< 2/255`),
-/// and 16-frame static convergence (`p99 < 1/255`) with 1-frame `90`-degree sun-jump reset.
+/// 16-frame static convergence (`p99 < 1/255`) with 1-frame `90`-degree sun-jump reset, and
+/// Plan 0181 Phase 1 `3000 K` blackbody fire plume, upper-column smoke extinction and `2 m`
+/// stone ceiling isolation.
 #[test]
 fn froxel_media_smoke_stained_glass_point_halo_five_cm_wall_and_temporal() {
     let Some((device, queue)) = device() else {
@@ -652,6 +786,7 @@ fn froxel_media_smoke_stained_glass_point_halo_five_cm_wall_and_temporal() {
     check_point_light_pillar_shadow_halo(&device, &queue, &mut frame);
     check_five_cm_wall_zero_bleed(&device, &queue, &mut frame);
     check_temporal_convergence_and_sun_jump_reset(&device, &queue, &mut frame);
+    check_thermal_plume_blackbody_smoke_and_ceiling(&device, &queue, &mut frame);
 }
 
 /// Regression (`Plan 0187` Fix 2): a column inside the near XY `mirror_window` whose floor
