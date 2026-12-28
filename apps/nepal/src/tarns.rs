@@ -132,7 +132,11 @@ pub fn footprint_bounds(lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i32, i32) {
         let min_y = tarn.center[1] - tarn.radii[1] - WARP_PAD;
         let max_y = tarn.center[1] + tarn.radii[1] + WARP_PAD;
         if hi_xy[0] >= min_x && lo_xy[0] <= max_x && hi_xy[1] >= min_y && lo_xy[1] <= max_y {
-            extra_down = extra_down.max(tarn.max_depth + 32);
+            // `tarns::sample` activates up to `base_z <= level_z + 240` and clamps
+            // `floor_ref = base_z.min(level_z + 18)`, lowering `bed_z` by up to `222 + max_depth`
+            // below `base_z` on steep shorelines; `max_depth + 240` conservatively brackets both
+            // flat basins and steep shoreline walls.
+            extra_down = extra_down.max(tarn.max_depth + 240);
             max_water = max_water.max(tarn.level_z);
         }
     }

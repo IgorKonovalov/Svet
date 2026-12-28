@@ -1021,9 +1021,10 @@ Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `
   - `mountains` / `ruins` Rich: `632,480,988 B` -> **`636,628,188 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
   - `cave` Floor (`macro_surface = None`): `551,931,892 B` -> **`551,931,892 B`** (**`+0 B`** exact, `0` dispatches).
 
-## Nepal Himalayas public-domain DEM asset and VRAM/RAM ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), 2026-12-28)
+## Nepal Himalayas public-domain DEM asset and VRAM/RAM ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
 
-Measured across all 12 RTX 3080 Laptop 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB)
+across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
 [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):
 
 - **Committed DEM asset (`<= 320 KiB` budget):** `apps/nepal/assets/khumbu_dem.bin` = **`177,726 B`

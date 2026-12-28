@@ -345,7 +345,7 @@ Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--r
   (outside Plan 0201's touched crates; `cb45e751d` on `main` subsequently sharded `SITE_CACHE` to
   `8,192` regions).
 
-## Nepal Himalayas `5.2 km` Khumbu DEM streaming and uniform early-out ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), 2026-12-28)
+## Nepal Himalayas `5.2 km` Khumbu DEM streaming and uniform early-out ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `--release --features
 profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203.md`](../plans/logs/0203.md)):

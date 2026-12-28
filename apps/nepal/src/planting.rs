@@ -94,10 +94,19 @@ pub fn shared_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
         }
     }
 
-    let moraines = build_moraine_boulders(seed, rows);
-    let scree = build_talus_scree(seed, rows);
-    let krummholz = build_krummholz_junipers(seed, rows);
-    let scrub_cushions = build_rhododendron_and_cushions(seed, rows);
+    // determinism: results independent of thread order, asserted by tests/cpu.rs::nepal_determinism_1t_vs_4t_and_pinned_vectors
+    let (moraines, scree, krummholz, scrub_cushions) = std::thread::scope(|s| {
+        let h_moraines = s.spawn(|| build_moraine_boulders(seed, rows));
+        let h_scree = s.spawn(|| build_talus_scree(seed, rows));
+        let h_krummholz = s.spawn(|| build_krummholz_junipers(seed, rows));
+        let scrub_cushions = build_rhododendron_and_cushions(seed, rows);
+        (
+            h_moraines.join().expect("moraine boulder builder"),
+            h_scree.join().expect("talus scree builder"),
+            h_krummholz.join().expect("krummholz juniper builder"),
+            scrub_cushions,
+        )
+    });
 
     let built: Arc<[Layer]> = Arc::from(vec![
         // Layer 0: Angular granite moraine boulders & tarn shore boulders.

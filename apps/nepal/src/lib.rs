@@ -39,8 +39,8 @@ use terrain::erosion::Erosion;
 /// The Nepal Himalayas demo's material file, in the `.rig` line grammar.
 pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 
-/// Conservative total vertical relief span in voxels (`3,883..8,779 m` ASL -> ~`49,000` voxels).
-pub const TOP_SPAN: i32 = 49_000;
+/// Conservative total vertical relief span in voxels (`3,575..8,779 m` ASL -> `52,040` voxels).
+pub const TOP_SPAN: i32 = 52_500;
 
 /// Rock surface crust depth in voxels below which chunks are uniform deep gneiss bedrock.
 pub const ROCK_SKIN_DEPTH: i32 = 48;

@@ -67,6 +67,19 @@ fn khumbu_dem_asset_size_decode_speed_and_elevation_span() {
     );
 }
 
+/// Mode 4 hardening: crafted all-zero Golomb-Rice residual payload returns `Err` instead of
+/// shifting/overflowing `q << k` or panicking on residual accumulation.
+#[test]
+fn khumbu_dem_decode_rejects_corrupt_all_zero_residual_without_panicking() {
+    let mut crafted = Vec::with_capacity(20 + 9_000);
+    crafted.extend_from_slice(&KHUMBU_DEM_BYTES[..20]);
+    crafted.resize(20 + 9_000, 0u8);
+    assert_eq!(
+        DemGrid::decode(&crafted).unwrap_err(),
+        "corrupt KDEM residual"
+    );
+}
+
 /// Phase 1: Monotonic Catmull-Rom bicubic interpolation is exact at posts, strictly `C^1`
 /// continuous across `30 m` grid lines (`0` first-derivative steps), and overshoot-free.
 #[test]
@@ -294,6 +307,39 @@ fn footprint_z_bounds_brackets_amplified_heights_and_early_outs_over_90_percent(
                     col.solid_z,
                     col.top_z()
                 );
+            }
+        }
+    }
+
+    // 1b. Verify footprint_z_bounds never under-brackets steep shoreline chunks around ALL
+    //     four glacial tarns (including amadablam-tarn and chhukung-tarn).
+    for tarn in &tarns::TARNS {
+        let pad_x = tarn.radii[0] + 420;
+        let pad_y = tarn.radii[1] + 420;
+        let cx0 = (tarn.center[0] - pad_x).div_euclid(CHUNK_EDGE);
+        let cx1 = (tarn.center[0] + pad_x).div_euclid(CHUNK_EDGE);
+        let cy0 = (tarn.center[1] - pad_y).div_euclid(CHUNK_EDGE);
+        let cy1 = (tarn.center[1] + pad_y).div_euclid(CHUNK_EDGE);
+        let step_c = if tarn.radii[0] > 2_000 { 12 } else { 3 };
+        for cy in (cy0..=cy1).step_by(step_c) {
+            for cx in (cx0..=cx1).step_by(step_c) {
+                let lo_xy = [cx * CHUNK_EDGE, cy * CHUNK_EDGE];
+                let hi_xy = [lo_xy[0] + CHUNK_EDGE - 1, lo_xy[1] + CHUNK_EDGE - 1];
+                let (fz_lo, fz_hi) = src.footprint_z_bounds(lo_xy, hi_xy);
+                for dy in (0..CHUNK_EDGE).step_by(16) {
+                    for dx in (0..CHUNK_EDGE).step_by(16) {
+                        let col = src.amplified_column(lo_xy[0] + dx, lo_xy[1] + dy);
+                        assert!(
+                            col.solid_z >= fz_lo && col.top_z() <= fz_hi,
+                            "tarn {} shoreline chunk ({cx},{cy}) footprint_z_bounds [{fz_lo}, {fz_hi}] missed ({}, {}) solid={} top={}",
+                            tarn.name,
+                            lo_xy[0] + dx,
+                            lo_xy[1] + dy,
+                            col.solid_z,
+                            col.top_z()
+                        );
+                    }
+                }
             }
         }
     }

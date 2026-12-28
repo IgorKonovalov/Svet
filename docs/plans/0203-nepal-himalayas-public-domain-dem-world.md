@@ -61,7 +61,7 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** Pin single- vs multi-thread `NepalSource` chunk/clip/macro hashes in `apps/nepal/tests/cpu.rs` and `determinism.rs`, bless `gpu_nepal_golden` (`< 10 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), record 2-pair RTX 3080 1080p `Floor`/`Rich` (`<= 16.6 ms`) and `<= 320 KiB` asset readings, and rehearse `live/session1.sh`.
 - **Files touched:** `apps/nepal/tests/cpu.rs`, `apps/flythrough/tests/cpu/determinism.rs`, `apps/flythrough/tests/gpu_nepal_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,05-streaming,07-startup-and-build}.md`, `docs/plans/logs/0203.md`
-- **Done when:** 1-thread vs 4-thread `World::generate` and `World::generate_clip` (`L1..L5`) hashes match pinned cross-OS vectors in `apps/nepal/tests/cpu.rs` and `apps/flythrough/tests/cpu/determinism.rs`; `gpu_nepal_golden` (`tarn`, `amadablam`, `glacier`) runs `< 10 s` per test at `0.0000 %` diff on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe; `ci-cheap.mjs` (`22/22`) and `cargo deny check` exit `0`; and settled 2-pair ABBA readings on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`) hold `Floor <= 16.6 ms`, `Rich <= 16.6 ms`, far VRAM `<= 0.72 GB`, and skirt `< 0.30 ms`; `rehearse-window.mjs` writes `live/session1.sh`.
+- **Done when:** 1-thread vs 4-thread `World::generate` and `World::generate_clip` (`L1..L5`) hashes match pinned cross-OS vectors in `apps/nepal/tests/cpu.rs` and `apps/flythrough/tests/cpu/determinism.rs`; `gpu_nepal_golden` (`tarn`, `amadablam`, `glacier`) runs `< 10 s` per test at `0.0000 %` diff on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe; `ci-cheap.mjs` (`23/23`) and `cargo deny check` exit `0`; and settled 2-pair ABBA readings on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`) hold `Floor <= 16.6 ms`, `Rich <= 16.6 ms`, far VRAM `<= 0.72 GB`, and skirt `< 0.30 ms`; `rehearse-window.mjs` writes `live/session1.sh`.
 
 ### Phase 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits
 - **Owner skill:** human
@@ -145,7 +145,7 @@ pub struct DemSample {
 
 - **Public API changed:** none in `crates/*` (new workspace app crate `apps/nepal` with `publish = false`, `RunMode::Nepal` in `apps/flythrough`, offline `scripts/pack-nepal-dem.mjs`, public-domain NASADEM notice in `dist/README-TESTER.txt`)
 - **Budget readings:** `khumbu_dem.bin = 177,726 B (173.6 KiB <= 320 KiB)`; `docs/nfr.md` §2 (`Floor 7.54–11.17 ms`, `Rich 8.84–12.90 ms <= 16.6 ms`, `far skirt 0.42–0.74 ms` 5.2 km sky-cone note), §3 (`mirror 138.9–245.8 MB <= 3.0 GB`, `far 647.1 MB <= 0.72 GB`, `RSS 2.68–3.92 GB` / `4.01–4.04 GB` glacier w/ profiler dump), §5 (`L5 far ground 0.64–1.39 s <= 3 s`), §7 (`decode < 1 ms`, `gpu_nepal_golden 0.0000 %` diff) on RTX 3080 Laptop / lavapipe
-- **Tip check:** `f7849e913` (`scripts/lane.sh tip`: 7/7 sole lavapipe GPU tests + 22/22 `ci-cheap.mjs`; `gpu_nepal_golden`: 3/3 `0.0000 %` diff on lavapipe; `cargo deny check`: ok)
+- **Tip check:** `f7849e913` (`scripts/lane.sh tip`: 7/7 sole lavapipe GPU tests + 23/23 `ci-cheap.mjs`; `gpu_nepal_golden`: 3/3 `0.0000 %` diff on lavapipe; `cargo deny check`: ok)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups

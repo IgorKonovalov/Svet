@@ -92,7 +92,7 @@ impl DemGrid {
                 } else {
                     datum
                 };
-                let val = (pred + d) as i16;
+                let val = pred.wrapping_add(d) as i16;
                 grid[row] = val;
                 min_m = min_m.min(val);
                 max_m = max_m.max(val);
@@ -102,7 +102,7 @@ impl DemGrid {
                 for slot in &mut grid[1..side] {
                     let u = reader.read_rice(k)?;
                     let d = ((u >> 1) as i32) ^ -((u & 1) as i32);
-                    left += d;
+                    left = left.wrapping_add(d);
                     let val = left as i16;
                     *slot = val;
                     min_m = min_m.min(val);
@@ -115,7 +115,10 @@ impl DemGrid {
                     let u = reader.read_rice(k)?;
                     let d = ((u >> 1) as i32) ^ -((u & 1) as i32);
                     let top = i32::from(grid[prev_row + x]);
-                    let val_i32 = left + top - top_left + d;
+                    let val_i32 = left
+                        .wrapping_add(top)
+                        .wrapping_sub(top_left)
+                        .wrapping_add(d);
                     let val = val_i32 as i16;
                     grid[row + x] = val;
                     left = val_i32;
@@ -430,12 +433,18 @@ impl<'a> BitReader<'a> {
             let tz = self.buf.trailing_zeros().min(self.bits);
             if tz < self.bits {
                 q += tz;
+                if q > 65_536 {
+                    return Err("corrupt KDEM residual");
+                }
                 let take = tz + 1;
                 self.buf >>= take;
                 self.bits -= take;
                 break;
             }
             q += self.bits;
+            if q > 65_536 {
+                return Err("corrupt KDEM residual");
+            }
             self.buf = 0;
             self.bits = 0;
         }

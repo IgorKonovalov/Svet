@@ -672,7 +672,7 @@ fn atoll_vector() {
     assert_eq!(seeds_out, ATOLL_VECTOR);
 }
 
-/// Plan 0203 Phase 4: `--source nepal` sets `Args::top_span() == 49_000.0`,
+/// Plan 0203 Phase 4: `--source nepal` sets `Args::top_span() == 52_500.0`,
 /// `Args::mist_level_z() == 0.0`, accepts `--shot tarn|amadablam|glacier|summit` and adds zero
 /// profile edits.
 #[test]

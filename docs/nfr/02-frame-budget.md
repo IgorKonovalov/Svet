@@ -2840,7 +2840,7 @@ Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Lapto
 | `ruins lake 12:00` Rich | 12.889 / 12.934 | **13.046 / 12.997** (`+0.110`) | **0.046 / 0.046** | 0.170 / 0.169 | 0.114 / 0.113 | 0.462 / 0.460 | **met** (`skirt < 0.30`, `<= 16.6`) |
 | `cave` Floor (indoor `None`) | 2.671 | **2.678** (`+0.007`) | **0.000** (`0` dispatches) | 0.000 | 0.000 | 0.197 | **met** (`0.000 ms`, `+0 B`) |
 
-## Nepal Himalayas public-domain DEM world (`5.2 km` Khumbu relief + `20 km` skirt, [Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+## Nepal Himalayas public-domain DEM world (`5.2 km` Khumbu relief + `20 km` skirt, [Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `f7849e913`, 2026-12-28)
 
 Settled 1080p readings (2-pair ABBA on `tarn` and `amadablam` plus paired Floor/Rich on `glacier`
 and `summit`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080

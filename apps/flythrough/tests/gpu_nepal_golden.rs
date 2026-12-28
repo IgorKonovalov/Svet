@@ -1,6 +1,6 @@
 //! `gpu_nepal_golden`: lavapipe `320 x 180` goldens for `--source nepal` (`apps/nepal`,
 //! Plan 0203 Phase 4): `nepal_tarn.png`, `nepal_amadablam.png` and `nepal_glacier.png` at
-//! `09:00` morning Himalayan sun under `Profile::Floor` (`base_altitude_m = 4000.0`, 5-level
+//! `14:00` afternoon Himalayan sun under `Profile::Floor` (`base_altitude_m = 4000.0`, 5-level
 //! clipmap + `20 km` toroidal `FarSkirt`). `SVET_BLESS=1` rewrites them on lavapipe.
 
 use std::sync::Arc;
@@ -187,7 +187,6 @@ fn render_nepal_shot(shot_name: &str, golden_name: &str) {
     let shot = base
         .shot(shot_name)
         .unwrap_or_else(|| panic!("nepal shot `{shot_name}` resolves"));
-    let planted = Arc::new(nepal::planted(base));
     let fwd_xy = forward_xy(shot);
 
     let ec = shot.eye.map(|v| v.div_euclid(CHUNK_EDGE));
@@ -204,45 +203,59 @@ fn render_nepal_shot(shot_name: &str, golden_name: &str) {
         shot.eye[1] + (fwd_xy[1] * 512.0) as i32,
         shot.eye[2],
     ];
-    let world = World::generate(near_ext, &*planted, &nepal::materials());
-    populate_frustum_clips(
-        &world,
-        &planted,
-        shot.eye,
-        clip_focus,
-        5,
-        fwd_xy,
-        &[
-            (1, 1, -128.0, 260.0),
-            (2, 1, -256.0, 540.0),
-            (3, 2, -512.0, 1_200.0),
-            (4, 2, -1_024.0, 2_500.0),
-            (5, 2, -2_048.0, 4_400.0),
-        ],
-    );
-    let world = attach_live_sources(world, Arc::clone(&planted));
 
-    let pool =
-        (flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES).max(128 << 20);
-    let Some((device, queue)) = software_device(pool) else {
+    // Overlap CPU world/clip generation with lavapipe pipeline compilation (`GpuWorld` + `Frame`).
+    let pool = 128 << 20;
+    let switch_t = [96.0, 220.0, 480.0, 1_100.0, 2_400.0, 4_200.0];
+    let (world, gpu_setup) = std::thread::scope(|s| {
+        let world_handle = s.spawn(move || {
+            let planted = Arc::new(nepal::planted(base));
+            let world = World::generate(near_ext, &*planted, &nepal::materials());
+            populate_frustum_clips(
+                &world,
+                &planted,
+                shot.eye,
+                clip_focus,
+                5,
+                fwd_xy,
+                &[
+                    (1, 1, -128.0, 260.0),
+                    (2, 1, -256.0, 540.0),
+                    (3, 2, -512.0, 1_200.0),
+                    (4, 2, -1_024.0, 2_500.0),
+                    (5, 2, -2_048.0, 4_400.0),
+                ],
+            );
+            attach_live_sources(world, planted)
+        });
+        let gpu_setup = software_device(pool).map(|(device, queue)| {
+            let cfg = GpuWorldConfig {
+                budget_bytes: pool,
+                clip_window: 12,
+                clip_records: 1_024,
+                clip_quads: 1 << 20,
+                ..GpuWorldConfig::new(MirrorWindow::Fixed(near_ext))
+            };
+            let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+            gpu.set_focus(VoxelCoord(clip_focus));
+            gpu.set_far(5, switch_t);
+            let frame = nepal_frame(&device, &queue, shot_name, -9.85);
+            (device, queue, gpu, frame)
+        });
+        (world_handle.join().expect("world setup"), gpu_setup)
+    });
+
+    let Some((device, queue, mut gpu, mut frame)) = gpu_setup else {
         return;
     };
+    assert!(
+        flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES <= pool,
+        "{shot_name}: near world exceeds 128 MiB test pool"
+    );
 
-    let switch_t = [96.0, 220.0, 480.0, 1_100.0, 2_400.0, 4_200.0];
-    let cfg = GpuWorldConfig {
-        budget_bytes: pool,
-        clip_window: 12,
-        clip_records: 1_024,
-        clip_quads: 1 << 20,
-        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
-    };
-    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-    gpu.set_focus(VoxelCoord(clip_focus));
-    gpu.set_far(5, switch_t);
     sync_bounded(&mut gpu, &world, shot_name);
     gpu.sync_far_skirt(&world, [shot.eye[0], shot.eye[1]]);
 
-    let mut frame = nepal_frame(&device, &queue, shot_name, -9.85);
     frame.set_far_field(true, switch_t);
     svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
     frame.set_liquid(&svet_render::LiquidParams::default());

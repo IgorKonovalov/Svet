@@ -868,7 +868,9 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43
   `menu.png` (stale pre-Plan-0201 golden missing Plan 0036's `Weather` settings tab) re-blessed
   and re-verified at `0.0000 %` diff (`<= 10 s` solo).
 
-## Nepal Himalayas DEM decode and lavapipe goldens ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), 2026-12-28)
+## Nepal Himalayas DEM decode and lavapipe goldens ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, lavapipe software adapter, commit `f7849e913`):
 
 - **DEM startup decode (`apps/nepal/tests/cpu.rs`, `64`-bit `BitReader::refill`):** `177,726 B`
   `khumbu_dem.bin` (`576 x 576` posts) decodes deterministically in **`< 1 ms`** (`<= 2 ms` budget
