@@ -157,7 +157,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 
 - **Public API changed:** `svet_render::{StormFront, StormSample, DirectedStrike, WeatherZone, WeatherZoneKind, MAX_WEATHER_ZONES}`, `Frame::set_weather_zones`, `svet_audio::{WeatherAudio, ThunderStrike, Command::SetWeatherAudio, Command::TriggerThunder}`
 - **Budget readings:** `docs/nfr.md` §2 (`StormFront` curtain/bow `+0.10–0.12 ms`, `gpu:lightning` `0.006 ms` peak / `+0.16–0.17 ms` combined `<= 0.45 ms`, RTX 3080 `Floor` `10.32–11.91 ms` / `Rich` `13.23 ms <= 16.6 ms`), §3 (`LightningMesh` lazy `70.3 KiB <= 216 KiB`, `WeatherUniform` `1,008 B`, `+0 B` 3D light volume, `frame targets` `637.1 MB` `42.5 %` of `1.5 GB`) and §9 (`WeatherSynth` `1.20 MiB` fixed RAM, `0` allocs, `0.0157 ms` / `256`-frame block `<= 0.05 ms`, 32 turning HRTF voices + storm `0.468 ms <= 1.0 ms`)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `d8eab895c` (`7/7` sole gate tests on lavapipe + `23/23` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none
 
 ## Followups
