@@ -41,7 +41,9 @@ impl Run {
         Some(hud::FarSample {
             levels: clip.levels,
             resident: st.resident_clip.map(|n| n as u32),
-            ball: svet_world::stream::chunks_in_ball(clip.r_clip) as u32,
+            ball: std::array::from_fn(|i| {
+                svet_world::stream::chunks_in_ball(clip.radius_for((i + 1) as u8)) as u32
+            }),
             waiting,
             live_bytes: live,
             overlay: (st.overlay_entries as u32, st.overlay_bytes),

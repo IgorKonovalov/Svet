@@ -991,7 +991,7 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
 ## Five-level far clipmap VRAM and `MeshPool` covered/far-limit eviction ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 Measured across all 32 settled 1080p RTX 3080 Laptop ABBA cells (`live/p4-abba/`, base `51d7f471a`
-vs `plan-0201` tip, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
 
 - **Reserved 5-level far-field VRAM (`<= 0.72 GB` / `720 MB`):** **`647.0–647.2 MB`** across all
   four worlds (`column_bytes = 156.44 MB` across 5 layers of `level_columns` + `level_store` +
