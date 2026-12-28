@@ -99,12 +99,33 @@ material castle mosaic red
 material castle floor white
   albedo 0.85 0.83 0.78
   roughness 0.24
+  hardness 720
+  density 2650
+  friction 150
+  restitution 10
+  compressive_strength 3000
+  tensile_strength 230
+  debris "castle rubble"
 material castle floor green
   albedo 0.15 0.4 0.25
   roughness 0.24
+  hardness 780
+  density 2700
+  friction 150
+  restitution 10
+  compressive_strength 3100
+  tensile_strength 240
+  debris "castle rubble"
 material castle floor red
   albedo 0.55 0.15 0.12
   roughness 0.24
+  hardness 780
+  density 2700
+  friction 150
+  restitution 10
+  compressive_strength 3100
+  tensile_strength 240
+  debris "castle rubble"
 # The crusader fortress (Plan 0120 Phase 6): warm limestone, basalt for the ablaq courses,
 # and the palms.
 material castle limestone

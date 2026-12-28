@@ -1,5 +1,5 @@
 //! Plan 0195 Phase 3 DST scenarios: seeded `Op::CarveBody` (smooth + ragged), brittle
-//! `Material::strength` impact fracture during `Op::BodyStep`, `Op::Settle`, and `.vxp`
+//! constitutive impact fracture during `Op::BodyStep`, `Op::Settle`, and `.vxp`
 //! `PagedProps` paging across `Server`, `OwnedClient`, `SharedClient` and `LogFile` replay.
 
 use std::collections::BTreeMap;

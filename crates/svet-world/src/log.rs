@@ -937,7 +937,7 @@ impl LogFile {
         out
     }
 
-    /// Reads a whole file's bytes, of format 1, 2, 3 or [`LOG_FORMAT`]. Bytes after the last
+    /// Reads a whole file's bytes, of formats `1..=LOG_FORMAT`. Bytes after the last
     /// counted entry are an error; a table entry whose content does not hash to its id is
     /// [`WireError::PrefabMismatch`].
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {

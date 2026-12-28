@@ -897,7 +897,7 @@ fn verify_replay_vxp_round_trip(bw: &mut BodyWorld, world: &World) -> (u64, Vec<
 }
 
 /// Plan 0195 Phase 5: cross-platform deterministic replay pin for `Op::CarveBody` (smooth +
-/// ragged), seeded `Material::strength` impact-plane fracture, `LogFile` byte round-trip,
+/// ragged), seeded constitutive impact-plane fracture, `LogFile` byte round-trip,
 /// `svet_net::mem_pair()` lockstep (`Server` + `OwnedClient` + `SharedClient`), and `.vxp`
 /// `PagedProps` sidecar paging (`docs/nfr.md` §6, ADR-0137).
 #[test]
@@ -1180,6 +1180,6 @@ fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
     h.write(&bytes);
     let pin = h.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139,
-    // updated for Plan 0205 Phase 3 mid-topple buckling and Brazilian/overburden comminution).
-    assert_eq!(pin, 0x5b4b_fba2_a973_7ae4);
+    // updated for Plan 0205 Mode 4 review fix: symmetric dynamic-body Hertzian yield area).
+    assert_eq!(pin, 0xbf0e_c85a_4b48_a382);
 }

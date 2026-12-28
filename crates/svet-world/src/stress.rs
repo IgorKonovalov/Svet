@@ -4,6 +4,7 @@
 
 use std::collections::VecDeque;
 
+mod arch;
 mod hinge;
 mod load_graph;
 
@@ -896,7 +897,8 @@ fn emit_cantilever_failures(
         }
     }
 
-    for comp in connected_cell_patches(&non_vert_cells, &non_vert_set) {
+    let mut reader = ChunkReader::new(ctx.map);
+    for comp in analysis.connected_cell_patches(&non_vert_cells, &non_vert_set) {
         if out.len() >= max_shears {
             break;
         }
@@ -909,8 +911,10 @@ fn emit_cantilever_failures(
         let mut abut = Vec::new();
         let mut abut_set = CellSet::default();
         for &u in &comp {
-            if neighbors(u).any(|nb| grounded_core.contains(&CellKey(nb)))
-                && abut_set.insert(CellKey(u))
+            if neighbors(u).any(|nb| {
+                grounded_core.contains(&CellKey(nb))
+                    && analysis.can_step_to_neighbor(&mut reader, ctx.mats, u, nb)
+            }) && abut_set.insert(CellKey(u))
             {
                 abut.push(u);
             }
@@ -962,16 +966,17 @@ fn emit_cantilever_failures(
                 core0.insert(CellKey(c));
             }
         }
-        for wing in connected_cell_patches(&cant_cells, &cant_set) {
+        for wing in analysis.connected_cell_patches(&cant_cells, &cant_set) {
             if out.len() >= max_shears {
                 break;
             }
             let mut neck = Vec::new();
             let mut neck_set = CellSet::default();
             for &u in &wing {
-                if neighbors(u)
-                    .any(|nb| grounded_core.contains(&CellKey(nb)) || core0.contains(&CellKey(nb)))
-                    && neck_set.insert(CellKey(u))
+                if neighbors(u).any(|nb| {
+                    (grounded_core.contains(&CellKey(nb)) || core0.contains(&CellKey(nb)))
+                        && analysis.can_step_to_neighbor(&mut reader, ctx.mats, u, nb)
+                }) && neck_set.insert(CellKey(u))
                 {
                     neck.push(u);
                 }

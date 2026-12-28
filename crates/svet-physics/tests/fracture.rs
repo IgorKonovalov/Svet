@@ -1,4 +1,5 @@
-//! Integration tests for Plan 0195 Phase 2: seeded impact-plane fracture (`Material::strength`),
+//! Integration tests for Plan 0195 Phase 2: seeded impact-plane fracture
+//! (`Material::compressive_strength` / `Material::tensile_strength`),
 //! `2..=4`-body `Debris` splitting with `100 %` voxel conservation, per-tick fracture cap and
 //! cooldown, non-authoritative `ContactEvent` telemetry outside `state_hash()`, and bit-identical
 //! two-`OwnedClient` replay.

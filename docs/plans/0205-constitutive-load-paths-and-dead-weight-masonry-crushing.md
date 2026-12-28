@@ -140,6 +140,7 @@ pub struct LoadGraph {
 ### Notes
 
 - Phases 1–3 complete (`LOG_FORMAT = 7`, `compute_load_graph`, series-compliance restitution + yield clamping + `hardness`-gated indentation, mid-topple flexural chimney buckling + progressive Brazilian/contact-patch comminution). Stopped at `human` Phase 4 for owner Linux window checks; Phase 5 will record final post-Phase-4 replay pins, `ADR-0144` acceptance, and Ryzen 9 5900HS NFR §4/§8 benchmarks.
+- Pre-Phase-4 Mode 4 review fixes landed: extracted `crates/svet-world/src/stress/arch.rs` with per-station X/Y/Z-face continuity so sub-brick vertical keystone/springer cuts drop arch counter-thrust to `[0, 0]` and collapse both half-spans (including Test 3c's 2-voxel crush seam cascade and 4-voxel straddling/interior cuts), symmetrized dynamic-body Hertzian yield area in `solver.rs` (re-pinning the 2 affected replay hashes), calibrated `rock`/`rubble`/`grass`/`soil` and `castle floor *` material tables, cleared stale `Material::strength` / `LogFile::decode` doc comments, routed unspawned buckle/fracture pieces into conserved `crumbs`, widened arch-sign/offset arithmetic, and added a `hardness_word > u16::MAX` wire-decode test.
 
 ### Close triggers
 

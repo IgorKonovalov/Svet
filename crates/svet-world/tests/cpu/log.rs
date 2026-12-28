@@ -1480,6 +1480,21 @@ fn formats_4_5_6_decode_with_constitutive_defaults_and_validate_metallic() {
         (defaults.compressive_strength, defaults.tensile_strength)
     );
 
+    // Format-7 decode rejects `hardness_word > u16::MAX` as `InvalidMaterial`.
+    {
+        let mut bad_hardness = bytes_single.clone();
+        let n = bad_hardness.len();
+        assert_eq!(&bad_hardness[n - 46..n - 42], &420u32.to_le_bytes());
+        bad_hardness[n - 46..n - 42].copy_from_slice(&65_536u32.to_le_bytes());
+        assert!(
+            matches!(
+                LogFile::decode(&bad_hardness),
+                Err(WireError::InvalidMaterial { .. })
+            ),
+            "expected InvalidMaterial for hardness_word = 65536"
+        );
+    }
+
     // Format-7 decode rejects non-finite or out-of-range `metallic` values and normalizes -0.0.
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
         let mut corrupt = bytes_single.clone();

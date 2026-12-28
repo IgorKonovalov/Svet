@@ -1,5 +1,6 @@
-//! Deterministic seeded impact-plane fracture (`Material::strength`) and non-authoritative
-//! [`ContactEvent`] telemetry (ADR-0137, Plan 0195 Phase 2).
+//! Deterministic seeded impact-plane fracture (`Material::compressive_strength` /
+//! `Material::tensile_strength`) and non-authoritative [`ContactEvent`] telemetry
+//! (ADR-0137, ADR-0144).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -101,9 +102,10 @@ struct FractureCandidate {
 }
 
 /// Evaluates solved active manifolds from the current tick: records non-authoritative
-/// [`ContactEvent`]s, identifies bodies whose peak `normal_impulse` exceeds their
-/// `Material::strength` stress threshold, and executes up to [`MAX_FRACTURES_PER_TICK`]
-/// deterministic staggered-tooth impact-plane fractures. Returns the number of bodies fractured.
+/// [`ContactEvent`]s, identifies bodies whose peak `normal_impulse` exceeds their constitutive
+/// (`Material::compressive_strength` / `Material::tensile_strength`) stress threshold, and
+/// executes up to [`MAX_FRACTURES_PER_TICK`] deterministic staggered-tooth impact-plane
+/// fractures. Returns the number of bodies fractured.
 pub(crate) fn evaluate_contacts_and_fracture(
     bw: &mut BodyWorld,
     world: &World,
@@ -728,7 +730,8 @@ fn spawn_fracture_pieces(
             bw.next_id = next;
             id
         }) else {
-            break;
+            crumbs.push(piece.clone());
+            continue;
         };
         if bw.spawn_with_shape(
             cid,
@@ -739,6 +742,8 @@ fn spawn_fracture_pieces(
             (pvel, pang),
         ) {
             bw.set_fracture_cooldown(cid, FRACTURE_COOLDOWN_TICKS);
+        } else {
+            crumbs.push(piece.clone());
         }
     }
 }

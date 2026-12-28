@@ -656,11 +656,20 @@ fn prepare_manifold(
         // compressive yield so falling masonry thuds dead without bouncing (ADR-0144).
         let yielded = if m.yield_strength > 0 && v_n < -rest_thresh_hi {
             let v_abs = (-i128::from(v_n)) >> VEL_SUB_SHIFT;
-            let eff_mass = match body_a {
-                Some(ba) => i128::from(ba.mass.min(body_b.mass)),
-                None => i128::from(body_b.mass),
+            let (eff_mass, area) = match body_a {
+                Some(ba) => (
+                    i128::from(ba.mass.min(body_b.mass)),
+                    i128::from(
+                        ba.cross_section_voxels
+                            .min(body_b.cross_section_voxels)
+                            .max(1),
+                    ),
+                ),
+                None => (
+                    i128::from(body_b.mass),
+                    i128::from(body_b.cross_section_voxels.max(1)),
+                ),
             };
-            let area = i128::from(body_b.cross_section_voxels.max(1));
             let stress_hertz =
                 ((eff_mass / area) * v_abs * i128::from(m.eff_hardness.max(1))) / (256 * 200);
             stress_hertz >= i128::from(m.yield_strength) * 12

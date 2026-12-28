@@ -354,6 +354,37 @@ fn build_32m_arch_bridge(mats: &Mats) -> (WorldWriter, Arc<World>, CoarseGrid) {
     (writer, world, grid)
 }
 
+fn assert_keystone_cut_collapses_both_halves(
+    mats: &Mats,
+    settings: &StressSettings,
+    label: &str,
+    x0: i32,
+    x1: i32,
+) {
+    let (mut writer, world, mut grid) = build_32m_arch_bridge(mats);
+    let res = writer
+        .apply(&box_op([x0, 16, 76], [x1, 48, 108], Mode::Carve))
+        .unwrap();
+    let changed: Vec<CellCoord> = grid.update(&world, &res).iter().map(|c| c.cell()).collect();
+    let graph = compute_load_graph(&world, &grid, settings, &Anchors::default(), &changed);
+    assert!(
+        graph.cells.iter().all(|c| c.lateral_thrust == [0, 0]),
+        "{label} keystone cut must drop lateral_thrust to [0, 0]"
+    );
+    let failures = find_overstressed(&world, &grid, settings, &Anchors::default(), &changed);
+    assert_eq!(
+        failures.len(),
+        2,
+        "{label} keystone cut must collapse both half-spans, got {}",
+        failures.len()
+    );
+    assert!(
+        failures.iter().any(|f| f.cells.iter().any(|c| c.0[0] < 20))
+            && failures.iter().any(|f| f.cells.iter().any(|c| c.0[0] > 28)),
+        "{label} keystone cut failures must cover both left and right half-bridges"
+    );
+}
+
 /// Done-when (3): A `32 m` (`320`-voxel) shallow stone arch bridge (`rise = 64` voxels, slope
 /// `< 45 deg` across central `160` voxels) stands with `0` failures intact or with a `20`-voxel
 /// parapet hole above the deck, crushes its crown keystone neck when thinned by `80 %` (`|H| >
@@ -374,14 +405,10 @@ fn shallow_32m_stone_arch_bridge_parapet_safe_keystone_thinning_and_breach_colla
         .iter()
         .find(|c| c.cell == CellCoord([24, 3, 11]))
         .expect("crown cell in load graph");
-    assert_ne!(
-        crown_cell.lateral_thrust[0], 0,
-        "intact shallow arch crown must carry non-zero horizontal thrust Hx"
-    );
+    assert_ne!(crown_cell.lateral_thrust[0], 0);
     assert_eq!(
         find_overstressed(&world, &grid, &settings, &Anchors::default(), &crown_probe),
-        [],
-        "intact 32 m shallow stone arch bridge must stand with 0 failures"
+        []
     );
 
     // 3b. Carve a 20-voxel parapet hole above the deck (x = 182..202, y = 16..19, z = 96..106) ->
@@ -396,13 +423,12 @@ fn shallow_32m_stone_arch_bridge_parapet_safe_keystone_thinning_and_breach_colla
         .collect();
     assert_eq!(
         find_overstressed(&world, &grid, &settings, &Anchors::default(), &para_cells),
-        [],
-        "20-voxel parapet hole above bridge deck must trigger 0 failures"
+        []
     );
 
-    // 3c. Thin the crown keystone by ~81% (remove 13 of 16 vertical voxels at x = 188..196,
-    // z = 80..93, leaving only 3 vertical voxels z = 93..96 across the crown neck) -> crushes
-    // under concentrated horizontal thrust `|H| > sigma_c * area`!
+    // 3c. Thin crown keystone by ~81% (leave 3 vertical voxels z = 93..96 at x = 188..196) ->
+    // crushes under concentrated thrust; applying the emitted 2-voxel crush seam (`x = 191..193`)
+    // then collapses BOTH half-spans on the follow-up cascade (`0` floating half-bridges).
     let (mut writer_thin, world_thin, mut grid_thin) = build_32m_arch_bridge(&mats);
     let thin_res = writer_thin
         .apply(&box_op([188, 16, 80], [196, 48, 93], Mode::Carve))
@@ -439,45 +465,47 @@ fn shallow_32m_stone_arch_bridge_parapet_safe_keystone_thinning_and_breach_colla
     );
     assert!(!thin_failures.is_empty() && !thin_failures[0].wood_prop);
 
-    // 3d. Sever crown keystone -> counter-thrust drops to 0 and BOTH half-spans collapse.
-    let (mut writer_cut, world_cut, mut grid_cut) = build_32m_arch_bridge(&mats);
-    let cut_res = writer_cut
-        .apply(&box_op([184, 16, 76], [200, 48, 108], Mode::Carve))
-        .unwrap();
-    let cut_cells: Vec<CellCoord> = grid_cut
-        .update(&world_cut, &cut_res)
+    let seam_res = writer_thin.apply(&thin_failures[0].seam).unwrap();
+    let seam_cells: Vec<CellCoord> = grid_thin
+        .update(&world_thin, &seam_res)
         .iter()
         .map(|c| c.cell())
         .collect();
-    let graph_cut = compute_load_graph(
-        &world_cut,
-        &grid_cut,
+    let graph_cascade = compute_load_graph(
+        &world_thin,
+        &grid_thin,
         &settings,
         &Anchors::default(),
-        &cut_cells,
-    );
-    assert!(graph_cut.cells.iter().all(|c| c.lateral_thrust == [0, 0]));
-    let cut_failures = find_overstressed(
-        &world_cut,
-        &grid_cut,
-        &settings,
-        &Anchors::default(),
-        &cut_cells,
-    );
-    assert_eq!(
-        cut_failures.len(),
-        2,
-        "expected 2 half-span collapses, got {}",
-        cut_failures.len()
+        &seam_cells,
     );
     assert!(
-        cut_failures
+        graph_cascade
+            .cells
+            .iter()
+            .all(|c| c.lateral_thrust == [0, 0])
+    );
+    let cascade_failures = find_overstressed(
+        &world_thin,
+        &grid_thin,
+        &settings,
+        &Anchors::default(),
+        &seam_cells,
+    );
+    assert_eq!(cascade_failures.len(), 2);
+    assert!(
+        cascade_failures
             .iter()
             .any(|f| f.cells.iter().any(|c| c.0[0] < 20))
-            && cut_failures
+            && cascade_failures
                 .iter()
                 .any(|f| f.cells.iter().any(|c| c.0[0] > 28))
     );
+
+    // 3d. Full-brick (`184..200`), 4-voxel straddling (`190..194`), and 4-voxel interior
+    // (`194..198`) vertical keystone cuts all drop counter-thrust to 0 and collapse BOTH halves.
+    assert_keystone_cut_collapses_both_halves(&mats, &settings, "full-brick", 184, 200);
+    assert_keystone_cut_collapses_both_halves(&mats, &settings, "4-vox straddling", 190, 194);
+    assert_keystone_cut_collapses_both_halves(&mats, &settings, "4-vox interior", 194, 198);
 
     // 3e. Sever right bank's springer abutment -> counter-thrust drops to 0 and full span collapses.
     let (mut writer_abut, world_abut, mut grid_abut) = build_32m_arch_bridge(&mats);

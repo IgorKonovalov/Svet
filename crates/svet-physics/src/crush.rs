@@ -1,7 +1,8 @@
 //! Momentum-conserving `RigidBody`-into-world impact crushing (ADR-0139, Plan 0197 Phase 2).
 //!
 //! When an awake rigid body strikes destructible static world voxels (`body_a == None`) with
-//! solved `normal_impulse` exceeding the struck surface's `Material::strength * contact_area`,
+//! solved `normal_impulse` exceeding the struck surface's `Material::compressive_strength *
+//! contact_area`,
 //! up to [`MAX_CRUSHES_PER_TICK`] craters are carved deterministically through [`WorldWriter`],
 //! excess post-fracture momentum `(J_stop - J_break)` is refunded onto the body's velocity,
 //! conserved [`RubbleBurst`]s are emitted, and the modified world extent is returned for

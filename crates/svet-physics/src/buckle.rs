@@ -532,7 +532,8 @@ fn buckle_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: BuckleCandid
             bw.next_id = next;
             id
         }) else {
-            break;
+            crumbs.push(piece.clone());
+            continue;
         };
         if bw.spawn_with_shape(
             cid,
@@ -543,6 +544,8 @@ fn buckle_body(bw: &mut BodyWorld, materials: &MaterialTable, cand: BuckleCandid
             (pvel, pang),
         ) {
             bw.set_fracture_cooldown(cid, FRACTURE_COOLDOWN_TICKS);
+        } else {
+            crumbs.push(piece.clone());
         }
     }
 

@@ -30,13 +30,31 @@ fn showcase_rows() -> Vec<Material> {
         ..Material::named(name)
     };
     vec![
-        row("rock", [0.42, 0.38, 0.34], 1.0, [0.0; 3]),
+        Material {
+            hardness: 580,
+            density: 2450,
+            friction: 184,
+            restitution: 8,
+            compressive_strength: 2600,
+            tensile_strength: 190,
+            debris: 4,
+            ..row("rock", [0.42, 0.38, 0.34], 1.0, [0.0; 3])
+        },
         row("ore", [0.72, 0.45, 0.20], 1.0, [1.6, 0.9, 0.35]),
         Material {
             flags: MaterialFlags::INDESTRUCTIBLE,
             ..row("shell", [0.12, 0.12, 0.14], 1.0, [0.0; 3])
         },
-        row("rubble", [0.36, 0.33, 0.30], 1.0, [0.0; 3]),
+        Material {
+            hardness: 300,
+            density: 2100,
+            friction: 198,
+            restitution: 4,
+            compressive_strength: 1350,
+            tensile_strength: 100,
+            debris: 4,
+            ..row("rubble", [0.36, 0.33, 0.30], 1.0, [0.0; 3])
+        },
         row("crystal", [0.35, 0.75, 0.85], 0.16, [0.14, 0.64, 0.8]),
         row("amethyst", [0.45, 0.25, 0.60], 0.16, [0.3, 0.1, 0.55]),
         row("ember", [0.60, 0.22, 0.10], 0.55, [1.0, 0.12, 0.03]),

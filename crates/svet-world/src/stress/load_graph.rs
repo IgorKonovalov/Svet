@@ -9,10 +9,13 @@ use crate::coords::BRICK_EDGE;
 use crate::store::{ChunkMap, ChunkReader, World, read};
 use crate::support::{AnchorRules, Anchors, CellKey, CellMap, CellSet, Cells, Seen, neighbors};
 
-use super::hinge::brick_min_slice_area;
-use super::{
-    STRESS_DENOM, StressCtx, StressSettings, connected_cell_patches, connected_cell_patches_26,
+use super::arch::{
+    ArchCellInfo, StationContinuity, anchor_face_solid, can_cross_horiz,
+    compute_station_continuity, connected_cell_patches_continuous, detect_arch_bracing,
+    evaluate_arch_thrust, faces_touch_horiz,
 };
+use super::hinge::brick_min_slice_area;
+use super::{STRESS_DENOM, StressCtx, StressSettings, connected_cell_patches_26};
 
 /// Maximum cells included in one edit-seeded local load-graph subgraph (`docs/nfr.md` §4).
 const MAX_LOAD_SUBGRAPH: usize = 4096;
@@ -24,7 +27,7 @@ const COMP_UNIT: u128 = 1200;
 
 /// Peak triangular edge-stress factor for masonry arch horizontal thrust (`sigma_max = 2 * H / A`
 /// at the Heyman middle-third boundary -> `COMP_UNIT / 2`).
-const THRUST_COMP_UNIT: u128 = COMP_UNIT / 2;
+pub(super) const THRUST_COMP_UNIT: u128 = COMP_UNIT / 2;
 
 /// Flat-span voussoir + tensile bending capacity factor (`(sigma_t + sigma_c / 8) * FLAT_UNIT`).
 const FLAT_UNIT: u128 = 1000;
@@ -97,25 +100,6 @@ pub fn compute_load_graph(
     analyze_load_graph(&mut ctx, changed).graph
 }
 
-#[derive(Clone, Copy, Debug)]
-struct ArchReach {
-    abut_pos: i32,
-    abut_z: i32,
-    hops: u32,
-}
-
-impl ArchReach {
-    fn better_than(self, other: Self) -> bool {
-        (self.abut_z, self.hops, self.abut_pos) < (other.abut_z, other.hops, other.abut_pos)
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct ArchCellInfo {
-    /// For each axis `0 = X, 1 = Y`: `Some((pos_L, pos_R, rise_cells))` when mutually braced.
-    braced: [Option<(i32, i32, u32)>; 2],
-}
-
 /// Internal solved load-graph state reused by both [`compute_load_graph`] and
 /// [`super::find_overstressed_with_stats`].
 pub(super) struct LoadAnalysis {
@@ -124,11 +108,56 @@ pub(super) struct LoadAnalysis {
     pub(super) cell_data: Vec<CoarseCell>,
     pub(super) anchors: CellSet,
     pub(super) vert_dist: Vec<u32>,
+    pub(super) continuity: Vec<StationContinuity>,
     pub(super) pier_util: Vec<u16>,
     pub(super) thrust_util: Vec<u16>,
     pub(super) thrust_axis: Vec<u8>,
     pub(super) flat_util: Vec<u16>,
     pub(super) flat_axis: Vec<u8>,
+}
+
+impl LoadAnalysis {
+    /// Groups `cells` into 6-connected patches without crossing sub-brick horizontal cuts.
+    pub(super) fn connected_cell_patches(
+        &self,
+        cells: &[CellCoord],
+        set: &CellSet,
+    ) -> Vec<Vec<CellCoord>> {
+        connected_cell_patches_continuous(cells, set, &self.cell_index, &self.continuity)
+    }
+
+    /// Whether node `u` physically touches adjacent cell `nb` (another node or anchor) across
+    /// their shared face without crossing a sub-brick horizontal cut.
+    pub(super) fn can_step_to_neighbor(
+        &self,
+        reader: &mut ChunkReader<'_>,
+        mats: &crate::material::MaterialTable,
+        u: CellCoord,
+        nb: CellCoord,
+    ) -> bool {
+        if nb.0[2] != u.0[2] {
+            return true;
+        }
+        let Some(&ui) = self.cell_index.get(&CellKey(u)) else {
+            return true;
+        };
+        let (ax, dir) = if nb.0[0] != u.0[0] {
+            (0, nb.0[0] - u.0[0])
+        } else {
+            (1, nb.0[1] - u.0[1])
+        };
+        if let Some(&ni) = self.cell_index.get(&CellKey(nb)) {
+            return can_cross_horiz(&self.continuity, ui, ni, ax, dir);
+        }
+        let u_faces = if dir > 0 {
+            self.continuity[ui].face_pos[ax]
+        } else {
+            self.continuity[ui].face_neg[ax]
+        };
+        u_faces
+            && !self.continuity[ui].internally_severed(ax)
+            && anchor_face_solid(reader, mats, nb, ax, dir < 0)
+    }
 }
 
 /// Extracts the bounded local subgraph around `changed`, solves opposing-arch balance, routes
@@ -143,6 +172,7 @@ pub(super) fn analyze_load_graph(ctx: &mut StressCtx<'_>, changed: &[CellCoord])
             cell_data: Vec::new(),
             anchors: anchor_set,
             vert_dist: Vec::new(),
+            continuity: Vec::new(),
             pier_util: Vec::new(),
             thrust_util: Vec::new(),
             thrust_axis: Vec::new(),
@@ -163,10 +193,26 @@ pub(super) fn analyze_load_graph(ctx: &mut StressCtx<'_>, changed: &[CellCoord])
     }
 
     let vert_dist = compute_vertical_dists(&nodes, &cell_index, &anchor_set);
-    let arch_info = detect_arch_bracing(&nodes, &cell_index, &anchor_set, &vert_dist);
-    let lever = compute_corbel_levers(&nodes, &cell_index, &anchor_set, &vert_dist, &arch_info);
+    let continuity = compute_station_continuity(ctx, &nodes);
+    let arch_info = detect_arch_bracing(
+        ctx,
+        &nodes,
+        &cell_index,
+        &anchor_set,
+        &vert_dist,
+        &continuity,
+    );
+    let lever = compute_corbel_levers(
+        ctx,
+        &nodes,
+        &cell_index,
+        &anchor_set,
+        &vert_dist,
+        &continuity,
+        &arch_info,
+    );
     let (trib, supporters, anchor_loads) =
-        route_tributary_loads(&nodes, &cell_index, &anchor_set, &self_weights);
+        route_tributary_loads(&nodes, &cell_index, &anchor_set, &continuity, &self_weights);
 
     let mut util = vec![0u16; n];
     let mut pier_util = vec![0u16; n];
@@ -206,6 +252,7 @@ pub(super) fn analyze_load_graph(ctx: &mut StressCtx<'_>, changed: &[CellCoord])
         &cell_index,
         &cell_data,
         &anchor_set,
+        &continuity,
         &lever,
         &self_weights,
         &mut bending_moment,
@@ -234,6 +281,7 @@ pub(super) fn analyze_load_graph(ctx: &mut StressCtx<'_>, changed: &[CellCoord])
         cell_data,
         anchors: anchor_set,
         vert_dist,
+        continuity,
         pier_util,
         thrust_util,
         thrust_axis,
@@ -355,184 +403,24 @@ fn compute_vertical_dists(
     dist
 }
 
-fn compute_arch_reach(
-    nodes: &[(CellCoord, CoarseCell)],
-    cell_index: &CellMap<usize>,
-    anchors: &CellSet,
-    vert_dist: &[u32],
-    ortho_braced: &[bool],
-    axis: usize,
-    dir: i32,
-) -> Vec<Option<ArchReach>> {
-    let n = nodes.len();
-    let other = 1 - axis;
-    let mut order: Vec<usize> = (0..n).collect();
-    order.sort_unstable_by_key(|&i| {
-        let c = nodes[i].0.0;
-        (c[2], if dir < 0 { c[axis] } else { -c[axis] }, c[other])
-    });
-
-    let mut reach: Vec<Option<ArchReach>> = vec![None; n];
-    for i in order {
-        let c = nodes[i].0;
-        let mut best = (vert_dist[i] < u32::MAX || ortho_braced[i]).then_some(ArchReach {
-            abut_pos: c.0[axis],
-            abut_z: c.0[2],
-            hops: 0,
-        });
-        let mut try_cand = |cand: ArchReach| {
-            if best.is_none_or(|b| cand.better_than(b)) {
-                best = Some(cand);
-            }
-        };
-
-        if let Some(nx) = c.0[axis].checked_add(dir) {
-            for dz in [0i32, -1i32] {
-                let Some(nz) = c.0[2].checked_add(dz) else {
-                    continue;
-                };
-                let mut nb = c.0;
-                nb[axis] = nx;
-                nb[2] = nz;
-                let nb_c = CellCoord(nb);
-                if anchors.contains(&CellKey(nb_c)) {
-                    try_cand(ArchReach {
-                        abut_pos: nb[axis],
-                        abut_z: nb[2],
-                        hops: 1,
-                    });
-                } else if let Some(&ni) = cell_index.get(&CellKey(nb_c))
-                    && let Some(r) = reach[ni]
-                {
-                    try_cand(ArchReach {
-                        abut_pos: r.abut_pos,
-                        abut_z: r.abut_z,
-                        hops: r.hops.saturating_add(1),
-                    });
-                }
-            }
-        }
-        if let Some(bz) = c.0[2].checked_sub(1)
-            && let Some(&bi) = cell_index.get(&CellKey(CellCoord([c.0[0], c.0[1], bz])))
-            && let Some(r) = reach[bi]
-            && ((dir < 0 && r.abut_pos < c.0[axis]) || (dir > 0 && r.abut_pos > c.0[axis]))
-        {
-            try_cand(ArchReach {
-                abut_pos: r.abut_pos,
-                abut_z: r.abut_z,
-                hops: r.hops.saturating_add(1),
-            });
-        }
-        reach[i] = best;
-    }
-    reach
-}
-
-fn detect_arch_bracing(
-    nodes: &[(CellCoord, CoarseCell)],
-    cell_index: &CellMap<usize>,
-    anchors: &CellSet,
-    vert_dist: &[u32],
-) -> Vec<ArchCellInfo> {
-    let n = nodes.len();
-    let mut arch_info = vec![ArchCellInfo::default(); n];
-
-    // Two-pass opposing-arch detection: pass 0 finds arches springing from vertical piers/anchors,
-    // pass 1 allows perpendicular vaults (e.g. transverse nave vaults over longitudinal arcades).
-    for pass in 0..2 {
-        let ortho = [
-            (0..n)
-                .map(|i| pass > 0 && arch_info[i].braced[1].is_some())
-                .collect::<Vec<bool>>(),
-            (0..n)
-                .map(|i| pass > 0 && arch_info[i].braced[0].is_some())
-                .collect::<Vec<bool>>(),
-        ];
-        let reach_neg = [
-            compute_arch_reach(nodes, cell_index, anchors, vert_dist, &ortho[0], 0, -1),
-            compute_arch_reach(nodes, cell_index, anchors, vert_dist, &ortho[1], 1, -1),
-        ];
-        let reach_pos = [
-            compute_arch_reach(nodes, cell_index, anchors, vert_dist, &ortho[0], 0, 1),
-            compute_arch_reach(nodes, cell_index, anchors, vert_dist, &ortho[1], 1, 1),
-        ];
-
-        for i in 0..n {
-            let c = nodes[i].0;
-            if vert_dist[i] == u32::MAX {
-                for ax in [0usize, 1] {
-                    if arch_info[i].braced[ax].is_some() {
-                        continue;
-                    }
-                    if let (Some(rl), Some(rr)) = (reach_neg[ax][i], reach_pos[ax][i])
-                        && rl.abut_pos < c.0[ax]
-                        && c.0[ax] < rr.abut_pos
-                    {
-                        let rise = (c.0[2] - rl.abut_z.max(rr.abut_z)).max(0) as u32;
-                        arch_info[i].braced[ax] = Some((rl.abut_pos, rr.abut_pos, rise));
-                    }
-                }
-            }
-        }
-
-        // Propagate curved-arch compression (`rise >= 1`) downward from crowns into haunches.
-        let mut down_q: VecDeque<(usize, usize)> = VecDeque::new();
-        for (i, info) in arch_info.iter().enumerate() {
-            for ax in [0usize, 1] {
-                if info.braced[ax].is_some_and(|(_, _, r)| r >= 1) {
-                    down_q.push_back((i, ax));
-                }
-            }
-        }
-        while let Some((ui, ax)) = down_q.pop_front() {
-            let Some((pos_l, pos_r, rise)) = arch_info[ui].braced[ax] else {
-                continue;
-            };
-            let u = nodes[ui].0;
-            for dz in [-1i32, 0i32] {
-                let Some(nz) = u.0[2].checked_add(dz) else {
-                    continue;
-                };
-                for d_ax in [-1i32, 0i32, 1i32] {
-                    if dz == 0 && d_ax == 0 {
-                        continue;
-                    }
-                    let Some(n_ax) = u.0[ax].checked_add(d_ax) else {
-                        continue;
-                    };
-                    if !(pos_l < n_ax && n_ax < pos_r) {
-                        continue;
-                    }
-                    let mut nb = u.0;
-                    nb[ax] = n_ax;
-                    nb[2] = nz;
-                    let Some(&vi) = cell_index.get(&CellKey(CellCoord(nb))) else {
-                        continue;
-                    };
-                    if vert_dist[vi] == u32::MAX
-                        && arch_info[vi].braced[ax].is_none()
-                        && (reach_neg[ax][vi].is_some() || reach_pos[ax][vi].is_some())
-                    {
-                        arch_info[vi].braced[ax] = Some((pos_l, pos_r, rise));
-                        down_q.push_back((vi, ax));
-                    }
-                }
-            }
-        }
-    }
-    arch_info
-}
-
 fn compute_corbel_levers(
+    ctx: &StressCtx<'_>,
     nodes: &[(CellCoord, CoarseCell)],
     cell_index: &CellMap<usize>,
     anchors: &CellSet,
     vert_dist: &[u32],
+    continuity: &[StationContinuity],
     arch_info: &[ArchCellInfo],
 ) -> Vec<u32> {
     let n = nodes.len();
     let mut lever = vec![u32::MAX; n];
     let mut dq: VecDeque<usize> = VecDeque::new();
+    let mut reader = ChunkReader::new(ctx.map);
+
+    let diag_clear = |ui: usize, vi: usize, dx: i32, dy: i32| -> bool {
+        (dx == 0 || faces_touch_horiz(continuity, ui, vi, 0, dx))
+            && (dy == 0 || faces_touch_horiz(continuity, ui, vi, 1, dy))
+    };
 
     for i in 0..n {
         let c = nodes[i].0;
@@ -548,10 +436,26 @@ fn compute_corbel_levers(
                         continue;
                     };
                     let below = CellCoord([bx, by, bz]);
-                    if anchors.contains(&CellKey(below))
-                        || cell_index
-                            .get(&CellKey(below))
-                            .is_some_and(|&bi| vert_dist[bi] < u32::MAX)
+                    if anchors.contains(&CellKey(below)) {
+                        let x_ok = dx == 0
+                            || ((if dx > 0 {
+                                continuity[i].face_pos[0]
+                            } else {
+                                continuity[i].face_neg[0]
+                            }) && anchor_face_solid(&mut reader, ctx.mats, below, 0, dx < 0));
+                        let y_ok = dy == 0
+                            || ((if dy > 0 {
+                                continuity[i].face_pos[1]
+                            } else {
+                                continuity[i].face_neg[1]
+                            }) && anchor_face_solid(&mut reader, ctx.mats, below, 1, dy < 0));
+                        if x_ok && y_ok {
+                            in_corbel = true;
+                            break 'cone;
+                        }
+                    } else if let Some(&bi) = cell_index.get(&CellKey(below))
+                        && vert_dist[bi] < u32::MAX
+                        && diag_clear(i, bi, dx, dy)
                     {
                         in_corbel = true;
                         break 'cone;
@@ -562,7 +466,25 @@ fn compute_corbel_levers(
         if in_corbel {
             lever[i] = 0;
             dq.push_front(i);
-        } else if neighbors(c).any(|nb| anchors.contains(&CellKey(nb))) {
+        } else if neighbors(c).any(|nb| {
+            if !anchors.contains(&CellKey(nb)) {
+                return false;
+            }
+            if nb.0[2] != c.0[2] {
+                return true;
+            }
+            let (ax, dir) = if nb.0[0] != c.0[0] {
+                (0, nb.0[0] - c.0[0])
+            } else {
+                (1, nb.0[1] - c.0[1])
+            };
+            let u_faces = if dir > 0 {
+                continuity[i].face_pos[ax]
+            } else {
+                continuity[i].face_neg[ax]
+            };
+            u_faces && anchor_face_solid(&mut reader, ctx.mats, nb, ax, dir < 0)
+        }) {
             lever[i] = 1;
             dq.push_back(i);
         }
@@ -584,6 +506,7 @@ fn compute_corbel_levers(
                     };
                     if let Some(&qi) = cell_index.get(&CellKey(CellCoord([ux, uy, uz])))
                         && lever[qi] > 0
+                        && diag_clear(ui, qi, dx, dy)
                     {
                         lever[qi] = 0;
                         dq.push_front(qi);
@@ -595,6 +518,16 @@ fn compute_corbel_levers(
             let Some(&qi) = cell_index.get(&CellKey(q)) else {
                 continue;
             };
+            if q.0[2] == u.0[2] {
+                let (ax, dir) = if q.0[0] != u.0[0] {
+                    (0, q.0[0] - u.0[0])
+                } else {
+                    (1, q.0[1] - u.0[1])
+                };
+                if !can_cross_horiz(continuity, ui, qi, ax, dir) {
+                    continue;
+                }
+            }
             let step = if lu == 0 {
                 u32::from(q.0[2] <= u.0[2])
             } else {
@@ -631,8 +564,19 @@ fn route_tributary_loads(
     nodes: &[(CellCoord, CoarseCell)],
     cell_index: &CellMap<usize>,
     anchors: &CellSet,
+    continuity: &[StationContinuity],
     self_weights: &[u64],
 ) -> RoutedLoads {
+    let edge_ok = |ui: usize, vi: usize, d: [i32; 3]| -> bool {
+        if d[2] != 0 {
+            return true;
+        }
+        if d[0] != 0 {
+            faces_touch_horiz(continuity, ui, vi, 0, d[0])
+        } else {
+            faces_touch_horiz(continuity, ui, vi, 1, d[1])
+        }
+    };
     let n = nodes.len();
     let mut hop = vec![u32::MAX; n];
     let mut heap: BinaryHeap<Reverse<(u32, usize)>> = BinaryHeap::new();
@@ -660,6 +604,7 @@ fn route_tributary_loads(
         for (d, cost, _) in SUPPORT_DIRS {
             if let Some(u) = offset_cell(v, [-d[0], -d[1], -d[2]])
                 && let Some(&ui) = cell_index.get(&CellKey(u))
+                && edge_ok(ui, vi, d)
             {
                 let nh = dv.saturating_add(cost);
                 if nh < hop[ui] {
@@ -696,6 +641,7 @@ fn route_tributary_loads(
                 cands.push((stiff * 512, 0, v, None));
             } else if let Some(&vi) = cell_index.get(&CellKey(v))
                 && hop[vi] < hu
+                && edge_ok(ui, vi, d)
             {
                 let eff_stiff = stiff.saturating_mul(u32::from(nodes[vi].1.solid.max(1)));
                 cands.push((eff_stiff, hop[vi], v, Some(vi)));
@@ -781,7 +727,11 @@ fn evaluate_pier_compression(
                 let cur = nodes[section[head]].0;
                 head += 1;
                 for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                    let nk = (cur.0[0] + dx, cur.0[1] + dy);
+                    let (Some(nx), Some(ny)) = (cur.0[0].checked_add(dx), cur.0[1].checked_add(dy))
+                    else {
+                        continue;
+                    };
+                    let nk = (nx, ny);
                     if let Some(&ni) = xy_map.get(&nk)
                         && !visited.get(&nk).copied().unwrap_or(false)
                     {
@@ -833,99 +783,6 @@ fn evaluate_pier_compression(
             for &i in &section {
                 pier_util[i] = u_comp;
                 util[i] = util[i].max(u_comp);
-            }
-        }
-    }
-}
-
-#[allow(
-    clippy::too_many_arguments,
-    reason = "internal load-graph evaluator writes thrust, utilization and axis slices in one pass"
-)]
-fn evaluate_arch_thrust(
-    ctx: &StressCtx<'_>,
-    nodes: &[(CellCoord, CoarseCell)],
-    arch_info: &[ArchCellInfo],
-    self_weights: &[u64],
-    lateral_thrust: &mut [[i64; 2]],
-    thrust_util: &mut [u16],
-    thrust_axis: &mut [u8],
-    util: &mut [u16],
-) {
-    let mut reader = ChunkReader::new(ctx.map);
-    for ax in [0usize, 1] {
-        let other = 1 - ax;
-        let mut strip_weight: BTreeMap<(i32, i32, i32), (u128, u32)> = BTreeMap::new();
-        let mut stations: BTreeMap<(i32, i32, i32, i32), Vec<usize>> = BTreeMap::new();
-
-        for (i, &(c, _)) in nodes.iter().enumerate() {
-            let Some((pos_l, pos_r, rise)) = arch_info[i].braced[ax] else {
-                continue;
-            };
-            if rise == 0 {
-                continue;
-            }
-            let entry = strip_weight
-                .entry((c.0[other], pos_l, pos_r))
-                .or_insert((0, 0));
-            entry.0 = entry.0.saturating_add(u128::from(self_weights[i]));
-            entry.1 = entry.1.max(rise);
-            stations
-                .entry((c.0[other], pos_l, pos_r, c.0[ax]))
-                .or_default()
-                .push(i);
-        }
-
-        for ((other_c, pos_l, pos_r, x_pos), col_indices) in stations {
-            let Some(&(w_strip, max_rise)) = strip_weight.get(&(other_c, pos_l, pos_r)) else {
-                continue;
-            };
-            if max_rise == 0 || w_strip == 0 {
-                continue;
-            }
-            let span_cells = u128::from((pos_r - pos_l).max(1) as u32);
-            let h_thrust = w_strip.saturating_mul(span_cells) / (8 * u128::from(max_rise));
-            let sign: i64 = if x_pos * 2 < pos_l + pos_r { -1 } else { 1 };
-
-            let mut total_area: u128 = 0;
-            let mut total_cap: u128 = 0;
-            let mut cell_areas: Vec<(usize, u32)> = Vec::with_capacity(col_indices.len());
-            for &i in &col_indices {
-                let (c, cc) = nodes[i];
-                let area = if cc.solid == 512 {
-                    64
-                } else {
-                    brick_min_slice_area(&mut reader, ctx.mats, c, ax)
-                };
-                if area == 0 {
-                    continue;
-                }
-                let sigma_c = if ctx.mats.is_indestructible(cc.dominant) {
-                    u16::MAX
-                } else {
-                    ctx.mats
-                        .get(cc.dominant)
-                        .map_or(1000u16, |m| m.compressive_strength)
-                        .max(1)
-                };
-                total_area += u128::from(area);
-                total_cap = total_cap
-                    .saturating_add(u128::from(area) * u128::from(sigma_c) * THRUST_COMP_UNIT);
-                cell_areas.push((i, area));
-            }
-            if total_area == 0 || total_cap == 0 {
-                continue;
-            }
-            let u_th = (h_thrust.saturating_mul(1000) / total_cap).min(65535) as u16;
-            for (i, area) in cell_areas {
-                let share =
-                    ((h_thrust * u128::from(area)) / total_area).min(i64::MAX as u128) as i64;
-                lateral_thrust[i][ax] = share.saturating_mul(sign);
-                if u_th > thrust_util[i] {
-                    thrust_util[i] = u_th;
-                    thrust_axis[i] = ax as u8;
-                }
-                util[i] = util[i].max(u_th);
             }
         }
     }
@@ -987,9 +844,12 @@ fn evaluate_flat_spans(
     while let Some((x, y)) = q.pop_front() {
         let d = d_sup[&(x, y)];
         for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-            let nk = (x + dx, y + dy);
+            let (Some(nx), Some(ny)) = (x.checked_add(dx), y.checked_add(dy)) else {
+                continue;
+            };
+            let nk = (nx, ny);
             if flat_cols.contains_key(&nk) && !d_sup.contains_key(&nk) {
-                d_sup.insert(nk, d + 1);
+                d_sup.insert(nk, d.saturating_add(1));
                 q.push_back(nk);
             }
         }
@@ -1010,7 +870,10 @@ fn evaluate_flat_spans(
             head += 1;
             d_max = d_max.max(d_sup.get(&(x, y)).copied().unwrap_or(1));
             for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
-                let nk = (x + dx, y + dy);
+                let (Some(nx), Some(ny)) = (x.checked_add(dx), y.checked_add(dy)) else {
+                    continue;
+                };
+                let nk = (nx, ny);
                 if flat_cols.contains_key(&nk) && !visited_xy.get(&nk).copied().unwrap_or(false) {
                     visited_xy.insert(nk, true);
                     patch.push(nk);
@@ -1040,7 +903,8 @@ fn evaluate_flat_spans(
                     .saturating_add(u128::from(cc.solid) * (u128::from(st) + u128::from(sc) / 8));
                 for ax in 0..2 {
                     if let Some((pl, pr, 0)) = arch_info[i].braced[ax] {
-                        let sp = (pr - pl - 1).max(1) as u32;
+                        let sp = (i64::from(pr) - i64::from(pl) - 1).clamp(1, i64::from(u32::MAX))
+                            as u32;
                         if sp < span_cells {
                             span_cells = sp;
                             best_ax = ax as u8;
@@ -1079,6 +943,7 @@ fn evaluate_cantilever_moments(
     cell_index: &CellMap<usize>,
     cell_data: &[CoarseCell],
     anchors: &CellSet,
+    continuity: &[StationContinuity],
     lever: &[u32],
     self_weights: &[u64],
     bending_moment: &mut [u64],
@@ -1099,12 +964,37 @@ fn evaluate_cantilever_moments(
     if cant_cells.is_empty() {
         return;
     }
-    for wing in connected_cell_patches(&cant_cells, &cant_set) {
+    let mut reader = ChunkReader::new(ctx.map);
+    for wing in connected_cell_patches_continuous(&cant_cells, &cant_set, cell_index, continuity) {
         let mut neck = Vec::new();
         let mut neck_set = CellSet::default();
         for &u in &wing {
-            let touches = neighbors(u)
-                .any(|nb| anchors.contains(&CellKey(nb)) || core0.contains(&CellKey(nb)));
+            let ui = cell_index[&CellKey(u)];
+            let touches = neighbors(u).any(|nb| {
+                if !(anchors.contains(&CellKey(nb)) || core0.contains(&CellKey(nb))) {
+                    return false;
+                }
+                if nb.0[2] != u.0[2] {
+                    return true;
+                }
+                let (ax, dir) = if nb.0[0] != u.0[0] {
+                    (0, nb.0[0] - u.0[0])
+                } else {
+                    (1, nb.0[1] - u.0[1])
+                };
+                if let Some(&ni) = cell_index.get(&CellKey(nb)) {
+                    can_cross_horiz(continuity, ui, ni, ax, dir)
+                } else {
+                    let u_faces = if dir > 0 {
+                        continuity[ui].face_pos[ax]
+                    } else {
+                        continuity[ui].face_neg[ax]
+                    };
+                    u_faces
+                        && !continuity[ui].internally_severed(ax)
+                        && anchor_face_solid(&mut reader, ctx.mats, nb, ax, dir < 0)
+                }
+            });
             if touches && neck_set.insert(CellKey(u)) {
                 neck.push(u);
             }
