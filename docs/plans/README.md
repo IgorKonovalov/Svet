@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0208.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0209.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -27,6 +27,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0203](0203-nepal-himalayas-public-domain-dem-world.md) | Nepal Himalayas public-domain DEM world | approved 12-26 | M7/M10, ADR-0142 (proposed) & 0141. After 0187, 0200 & 0202: `apps/nepal` (`--source nepal`), `<= 320 KiB` NASADEM Khumbu tile, `10 cm` crags/tarns & `20 km` peaks. +0 knobs. |
 | [0205](0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) | Constitutive load paths and dead-weight masonry crushing | approved 12-27 | M8, ADR-0144 (proposed). After 0195-0197: `compressive`/`tensile`/`hardness` rows, keystone arch & pier-crush DAG, spire buckling & rubble. +0 knobs. |
 | [0207](0207-coastal-surf-foam-caustics-and-underwater-shafts.md) | Coastal surf foam, caustics and underwater shafts | approved 12-28 | M10, ADR-0146 (proposed). `1/|d.z|` wave Nyquist, `cloud_bsm` water, surf foam & swash, caustics, shafts & Snell motion; retires `WaterReflection::Off`. +2 flags, +2 rows. |
+| [0208](0208-public-website-llms-digest-and-digitalocean-deploy.md) | Public website, llms digest and DigitalOcean deploy | approved 12-28 | M7, ADR-0147 (proposed). Astro 5 `site/` (`svetengine.com`), `llms-full.txt` digest & DO `.do/app.yaml`. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -49,7 +50,7 @@ Current post-`v0.100.0` order as of 2026-12-25 (following [the 2026-12-25 weekly
 4. **Notre-Dame `5 cm` Flagship (`apps/notre-dame`):**
    - [`0177`](done/0177-notre-dame-5-cm-site-and-gothic-masonry.md) (Slice 1: Île de la Cité site & Gothic stone shell, closed) → [`0178`](done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (Slice 2: *"La Forêt"* oak trusses, `metallic` lead roof & `96 m` *flèche*, closed) → [`0179`](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (Slice 3: CC0 stained glass, `.vox` sculptures & `--path notre-dame`; ready).
 5. **Tools, Editor & Config:**
-   - [`0186`](done/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD & tabular readouts) → [`0193`](done/0193-profiler-timeline-viewport-replay-and-log-retention.md) (after `0186`: `Profiler` `320x180` thumbnail ring, `Jump viewport to frame`, `live/profiles/latest/` & purge chip) → [`0073`](done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` joined to `inspect/tree.rs`, closed) → [`0198`](done/0198-unified-creative-belt-asset-palette-and-chrome.md) (unified 9-slot creative belt, `Cursor::Free` drag-to-slot asset palette, `MMB` eyedropper, free-fly `Tab` drawer & `svet-editor` belt parity) and [`0206`](done/0206-crates-io-packaging-umbrella-crate-and-itch-distribution.md) (`crates.io` 12-crate packaging + `crates/svet` facade & `itch.io` `butler` `svet-tester` distribution, [ADR-0145](../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md)).
+   - [`0186`](done/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD & tabular readouts) → [`0193`](done/0193-profiler-timeline-viewport-replay-and-log-retention.md) (after `0186`: `Profiler` `320x180` thumbnail ring, `Jump viewport to frame`, `live/profiles/latest/` & purge chip) → [`0073`](done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` joined to `inspect/tree.rs`, closed) → [`0198`](done/0198-unified-creative-belt-asset-palette-and-chrome.md) (unified 9-slot creative belt, `Cursor::Free` drag-to-slot asset palette, `MMB` eyedropper, free-fly `Tab` drawer & `svet-editor` belt parity) and [`0206`](done/0206-crates-io-packaging-umbrella-crate-and-itch-distribution.md) (`crates.io` 12-crate packaging + `crates/svet` facade & `itch.io` `butler` `svet-tester` distribution, [ADR-0145](../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md)) → [`0208`](0208-public-website-llms-digest-and-digitalocean-deploy.md) (`svetengine.com` Astro 5 static site, `llms-full.txt` crate digest & DigitalOcean App Platform deploy, [ADR-0147](../adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)).
 
 ## Conventions
 

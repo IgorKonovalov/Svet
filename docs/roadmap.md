@@ -222,6 +222,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), [`0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)).
 - **Open:**
   [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame CC0 stained glass, shared `.vox` sculptures & `--path notre-dame`, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
+  [`Plan 0208`](plans/0208-public-website-llms-digest-and-digitalocean-deploy.md) (`svetengine.com` Astro 5 static site, `llms-full.txt` crate digest & DigitalOcean App Platform deploy, [ADR-0147](adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)),
   [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
   ([ADR-0088](adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)), and world-space debug lines (`docs/backlog/tooling-and-process.md`).
 
