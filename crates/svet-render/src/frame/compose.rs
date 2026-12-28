@@ -38,7 +38,7 @@ use crate::night::{
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::rubble::{
     CHIP_ALIVE, CHIP_SLEEPING, RD_AUTO_EXPOSURE, RD_IDENTITY_TONE, RD_LAMP_ON, RD_SHADOWS,
-    RD_SKY_UNIFORM, RUBBLE_MAX_WAKE_BOXES,
+    RUBBLE_MAX_WAKE_BOXES,
 };
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use crate::weather::{
@@ -269,7 +269,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("RD_IDENTITY_TONE", RD_IDENTITY_TONE),
     ("RD_LAMP_ON", RD_LAMP_ON),
     ("RD_SHADOWS", RD_SHADOWS),
-    ("RD_SKY_UNIFORM", RD_SKY_UNIFORM),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.

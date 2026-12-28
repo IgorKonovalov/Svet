@@ -126,6 +126,8 @@ pub struct GpuRubbleSpawn {
 
 - **Phase 3 same-crate deviations:** Placed pure spawn generation and largest-remainder proportional capping (`4,096`/frame with `>= 1` minority floor) in `apps/flythrough/src/rubble.rs` instead of bloating `edits.rs`; queued spawns and `rubble_active_frames` on `BodyVisuals` (`apps/flythrough/src/entities/bodies.rs`, flushed via `sync_bodies_and_rubble` in `run/frame_prepare.rs` and checked by `Run::is_settled` in `run/frame.rs`), so both `flythrough` and `svet-editor` (which delegates frames and `is_settled` directly to `Flythrough` in `apps/editor/src/app.rs`) emit and animate micro-rubble smoothly without needing changes in `apps/editor/src/app.rs` or `hud/stats.rs` (`+0` flags/settings; `rubble <N>` appears on the entities HUD suffix only after chips are submitted).
 
+- **Mode 4 pre-Phase-4 review fix pass:** Ordered untimed `"rubble draw"` before `"exposure"` in `Frame::record_passes` (splitting only when `rubble_draw.is_some()` so idle untimed frames stay coalesced), tightened `vs_rubble` near-plane culling to `z_c - rad <= near_z` to eliminate partial-face near-plane triangles, preserved `>= 1` minority-material floor in `rubble.rs::cap_spawns_proportionally`, guarded `build_chip` against non-finite positions/velocities, removed dead `RD_SKY_UNIFORM`, and added lavapipe regression coverage for `Exposure::Auto` untimed/timed parity, near-plane straddling chips, and `UpscalerChoice::Fsr2` + `RenderScale::Two` pillar occlusion in `gpu_rubble`.
+
 ### Close triggers
 
 - **Public API changed:** `svet_render::{GpuRubbleSpawn, Frame::push_rubble, FRAME_PASSES}` (`"rubble step"`, `"rubble draw"`)

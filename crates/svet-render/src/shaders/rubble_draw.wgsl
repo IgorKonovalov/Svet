@@ -467,11 +467,12 @@ fn vs_rubble(
     let near_z = rubble.cam_misc2.z;
     let max_dist = rubble.cam_misc2.w;
 
-    // Coarse bounding-sphere frustum cull.
+    // Coarse bounding-sphere frustum cull: reject any chip touching or crossing `near_z`
+    // uniformly across all 36 vertices so partial faces never collapse to rogue triangles.
     let rel_c = chip.pos - cam_o;
     let z_c = dot(rel_c, cam_f);
     let rad = chip.half * 1.7320508;
-    if (z_c + rad < near_z || z_c - rad > max_dist) {
+    if (z_c - rad <= near_z || z_c - rad > max_dist) {
         return rd_collapsed();
     }
     let x_c = dot(rel_c, cam_r);

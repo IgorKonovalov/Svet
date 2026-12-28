@@ -12,10 +12,11 @@ use svet_render::debug::{
 use svet_render::sky::{Body as SkyBody, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, Frame, GpuRubbleSpawn, GpuWorld, LightSettings, Profile, RenderSettings, ThreadPlan,
-    exposure::Exposure,
+    Camera, FRAME_PASSES, Frame, GpuRubbleSpawn, GpuWorld, LightSettings, PassTimer, Profile,
+    RenderSettings, ThreadPlan,
+    exposure::{AutoExposure, Exposure},
     glam::Vec3,
-    settings::{Lighting, ToneMap, UpscalerChoice},
+    settings::{Lighting, RenderScale, ToneMap, UpscalerChoice},
     wgpu,
 };
 use svet_world::*;
@@ -663,11 +664,80 @@ fn check_five_cm_vs_ten_cm_footprint(
     );
 }
 
+fn check_near_plane_straddling_chip_no_rogue_triangles(
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    red: MaterialId,
+    w: u32,
+    h: u32,
+) {
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
+    });
+    let cam = Camera {
+        position: Vec3::new(26.0, 12.0, 20.0),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.9,
+    };
+    let light = LightSettings::default();
+
+    frame.restart_as_new();
+    frame.render_once(gpu, &cam, &light);
+    let baseline = frame.read_rgba8();
+
+    // Place bright red chips straddling the near plane (`z_c = 0.25` and `z_c = 0.55`,
+    // `half = 0.50`, `rad = 0.866`): every vertex must collapse uniformly so no face
+    // stretches a giant depth-winning triangle to the upper-right NDC corner `(2, 2)`.
+    for (label, z_c, seed) in [
+        ("straddle-z0.25", 0.25f32, 0u32),
+        ("straddle-z0.55-rot", 0.55f32, 7u32),
+    ] {
+        frame.restart_as_new();
+        frame.push_rubble(&[GpuRubbleSpawn {
+            pos_voxels: [26.0, 12.0 + z_c, 20.0],
+            half_voxels: 0.50,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(red) | (seed << 16),
+        }]);
+        frame.render_once(gpu, &cam, &light);
+        let img = frame.read_rgba8();
+
+        let diff_px = baseline
+            .chunks_exact(4)
+            .zip(img.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        let mut upper_right_red = 0usize;
+        for y in 0..(h / 2) {
+            for x in (w / 2)..w {
+                let rgb = rgb_at(&img, w, x, y);
+                if rgb[0] > 100 && rgb[0] > rgb[2].saturating_add(60) {
+                    upper_right_red += 1;
+                }
+            }
+        }
+        assert_eq!(
+            upper_right_red, 0,
+            "{label}: near-plane straddling chip drew {upper_right_red} upper-right rogue pixels"
+        );
+        assert_eq!(
+            diff_px, 0,
+            "{label}: chip crossing near_z must cull uniformly with 0 rogue pixels, drew {diff_px}"
+        );
+    }
+}
+
 /// Phase 2 post-FSR 2 `"rubble draw"` checks sharing one `Frame` (`< 9 s` on lavapipe):
 /// 1. Foreground red chip occludes further blue chip via `Depth16Unorm` regardless of ring order.
 /// 2. Chip behind solid stone pillar draws `0` pixels (`hit_pos[cur].w` occlusion).
 /// 3. Sunlit vs roof-shadowed chips have `>= 3x` luminance ratio and `0` `AutoExposure` meter change.
 /// 4. `5 cm` carve chips render at half the linear screen footprint of `10 cm` fracture bricks.
+/// 5. Chips straddling `near_z = 0.25` cull uniformly with `0` rogue artifact triangles.
 #[test]
 fn rubble_draw_depth_occlusion_lighting_and_footprint() {
     let Some((device, queue)) = device() else {
@@ -690,4 +760,208 @@ fn rubble_draw_depth_occlusion_lighting_and_footprint() {
     check_pillar_occlusion(&mut frame, &gpu, red);
     check_sun_vs_roof_shadow_and_zero_exposure_pump(&device, &queue, &mut frame, &gpu, chalk, w, h);
     check_five_cm_vs_ten_cm_footprint(&mut frame, &gpu, red, w, h);
+    check_near_plane_straddling_chip_no_rogue_triangles(&mut frame, &gpu, red, w, h);
+}
+
+fn timed_device() -> Option<(wgpu::Device, wgpu::Queue)> {
+    svet_render::test_support::any_device(16 << 20, wgpu::Features::TIMESTAMP_QUERY)
+}
+
+/// Untimed `"rubble draw"` must run before `"exposure"` so it shades chips with this frame's
+/// `exposure_state.current` and matches timed `"rubble draw"` bit-for-bit under `Exposure::Auto`
+/// on frame 0 (`EX_RESET`) and across a brightness step.
+#[test]
+fn untimed_rubble_draw_matches_timed_under_auto_exposure() {
+    let Some((device, queue)) = timed_device() else {
+        return;
+    };
+    let Some(timer) = PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32) else {
+        return;
+    };
+    let (w, h) = (64, 64);
+    let (world, _stone, _red, _blue, chalk) = render_test_world();
+    let gpu = sync_world(&device, &queue, &world);
+    let mut frame = Frame::with_threads(&device, &queue, [w, h], [w, h], ThreadPlan::here(None));
+    let auto = AutoExposure {
+        strength: 1.0,
+        ..AutoExposure::instant()
+    };
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Aces,
+        exposure: Exposure::Auto(auto),
+        ..Lighting::default()
+    });
+    frame.set_dt(1.0 / 60.0);
+
+    let make_sky = |illum: f32| {
+        let sun = SkyBody {
+            direction: Vec3::new(0.15, -0.35, 0.924).normalize().to_array(),
+            illuminance: [illum; 3],
+            angular_radius: SUN_ANGULAR_RADIUS,
+        };
+        let moon = SkyBody {
+            direction: [0.0, 0.0, -1.0],
+            illuminance: [0.0; 3],
+            angular_radius: SUN_ANGULAR_RADIUS,
+        };
+        Sky::new(sun, moon)
+    };
+    let bright_sky = make_sky(10.0);
+    let dim_sky = make_sky(0.5);
+    let cam = Camera {
+        position: Vec3::new(26.0, 24.0, 19.5),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: -0.75,
+        vfov: 0.9,
+    };
+    let light = LightSettings::default();
+    let chip = GpuRubbleSpawn {
+        pos_voxels: [26.0, 27.5, 16.5],
+        half_voxels: 0.5,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(chalk),
+    };
+
+    let encode_step = |frame: &mut Frame, t: Option<&PassTimer>| -> Vec<u8> {
+        let input = frame.params(&gpu, &cam, &light);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        frame.encode(&mut enc, &gpu, &input, t);
+        if let Some(tm) = t {
+            tm.resolve(&mut enc);
+        }
+        queue.submit([enc.finish()]);
+        frame.advance();
+        frame.read_rgba8()
+    };
+
+    // Baseline frame 0 with no chip so we confirm the chip itself covers the center pixel.
+    frame.restart_as_new();
+    frame.set_sky(Some(bright_sky));
+    let baseline0 = encode_step(&mut frame, None);
+
+    let run_sequence = |frame: &mut Frame, t: Option<&PassTimer>| -> Vec<Vec<u8>> {
+        frame.restart_as_new();
+        frame.set_sky(Some(bright_sky));
+        frame.push_rubble(&[chip]);
+        let f0 = encode_step(frame, t); // EX_RESET: shades with initial 1.0, adapts down
+        let f1 = encode_step(frame, t); // shades with adapted low exposure
+        frame.set_sky(Some(dim_sky));
+        let f2 = encode_step(frame, t); // brightness step: still low exposure, adapts up
+        let f3 = encode_step(frame, t); // shades with adapted higher exposure
+        vec![f0, f1, f2, f3]
+    };
+
+    let untimed = run_sequence(&mut frame, None);
+    let timed = run_sequence(&mut frame, Some(&timer));
+
+    let c_base = rgb_at(&baseline0, w, w / 2, h / 2);
+    let c0 = rgb_at(&untimed[0], w, w / 2, h / 2);
+    let c1 = rgb_at(&untimed[1], w, w / 2, h / 2);
+    let c2 = rgb_at(&untimed[2], w, w / 2, h / 2);
+    let c3 = rgb_at(&untimed[3], w, w / 2, h / 2);
+    assert_ne!(
+        c0, c_base,
+        "center pixel must be covered by the chalk rubble chip (got {c0:?} vs base {c_base:?})"
+    );
+    assert!(
+        linear_luma(c0) > linear_luma(c1) + 0.05,
+        "EX_RESET on frame 0 must lower exposure for frame 1: c0={c0:?}, c1={c1:?}"
+    );
+    assert!(
+        linear_luma(c3) > linear_luma(c2) + 0.05,
+        "brightness step on frame 2 must raise exposure for frame 3: c2={c2:?}, c3={c3:?}"
+    );
+    for (idx, (u_img, t_img)) in untimed.iter().zip(timed.iter()).enumerate() {
+        assert_eq!(
+            u_img, t_img,
+            "frame {idx}: untimed rubble draw must match timed rubble draw bit-for-bit under Exposure::Auto"
+        );
+    }
+}
+
+/// Post-FSR 2 `"rubble draw"` pillar occlusion at `UpscalerChoice::Fsr2` + `RenderScale::Two`:
+/// occluded chips behind the stone pillar center and silhouette edge draw `0` pixels while a
+/// foreground chip in front of the pillar renders cleanly at full output resolution.
+#[test]
+fn rubble_draw_fsr2_render_scale_two_pillar_occlusion() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let out_size = [128, 96];
+    let int_size = RenderScale::Two.internal(out_size);
+    let (world, _stone, red, _blue, _chalk) = render_test_world();
+    let gpu = sync_world(&device, &queue, &world);
+    let mut frame =
+        Frame::with_threads(&device, &queue, int_size, out_size, ThreadPlan::here(None));
+    let mut settings = RenderSettings::profile(Profile::Floor);
+    settings.upscaler = UpscalerChoice::Fsr2;
+    settings.scale = RenderScale::Two;
+    settings.lighting.lamp = false;
+    settings.lighting.filter = false;
+    settings.lighting.tone_map = ToneMap::Identity;
+    settings.lighting.exposure = Exposure::Manual(1.0);
+    frame.apply_settings(&settings);
+    frame.set_dt(0.0);
+
+    let cam = Camera {
+        position: Vec3::new(16.0, 18.0, 21.0),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.9,
+    };
+    let light = LightSettings::default();
+
+    frame.restart_as_new();
+    frame.render_once(&gpu, &cam, &light);
+    let baseline = frame.read_rgba8();
+
+    // Two bright emissive red chips behind the pillar (y in 26..=30, x in 14..=18):
+    // one centered behind the pillar, one tight behind its right silhouette edge.
+    frame.restart_as_new();
+    frame.push_rubble(&[
+        GpuRubbleSpawn {
+            pos_voxels: [16.0, 34.0, 21.0],
+            half_voxels: 0.5,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(red),
+        },
+        GpuRubbleSpawn {
+            pos_voxels: [20.5, 32.0, 21.0],
+            half_voxels: 0.5,
+            vel_voxels_s: [0.0; 3],
+            material_id: u32::from(red),
+        },
+    ]);
+    frame.render_once(&gpu, &cam, &light);
+    let with_occluded = frame.read_rgba8();
+    let diff_px = baseline
+        .chunks_exact(4)
+        .zip(with_occluded.chunks_exact(4))
+        .filter(|(a, b)| a != b)
+        .count();
+    assert_eq!(
+        diff_px, 0,
+        "Fsr2 + RenderScale::Two: chips behind pillar must draw 0 pixels, drew {diff_px}"
+    );
+
+    // Foreground control chip in front of the pillar must visibly draw red pixels.
+    frame.restart_as_new();
+    frame.push_rubble(&[GpuRubbleSpawn {
+        pos_voxels: [16.0, 22.0, 21.0],
+        half_voxels: 0.5,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(red),
+    }]);
+    frame.render_once(&gpu, &cam, &light);
+    let with_front = frame.read_rgba8();
+    let red_px = with_front
+        .chunks_exact(4)
+        .filter(|px| px[0] > 100 && px[0] > px[2].saturating_add(60))
+        .count();
+    assert!(
+        red_px >= 16,
+        "Fsr2 + RenderScale::Two: foreground chip must draw >= 16 red pixels, drew {red_px}"
+    );
 }

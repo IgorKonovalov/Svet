@@ -7,6 +7,7 @@
 //! wake-up, and rendered post-FSR 2 by `rubble_draw.wgsl` as hardware-depth-buffered
 //! (`Depth16Unorm`) instanced 3D oriented boxes onto `Targets::output`.
 
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -48,7 +49,6 @@ pub(crate) const RD_AUTO_EXPOSURE: u32 = 1 << 0;
 pub(crate) const RD_IDENTITY_TONE: u32 = 1 << 1;
 pub(crate) const RD_LAMP_ON: u32 = 1 << 2;
 pub(crate) const RD_SHADOWS: u32 = 1 << 3;
-pub(crate) const RD_SKY_UNIFORM: u32 = 1 << 4;
 
 /// Reverse-Z near plane for `rubble_draw.wgsl` in voxels (`2.5 cm` at `0.10 m` scale).
 const RUBBLE_NEAR_Z: f32 = 0.25;
@@ -143,7 +143,7 @@ pub(crate) struct RubbleDrawUniform {
     pub(crate) store_origin: [i32; 4],
     /// `[store_size_x, y, z, shard_magic]`
     pub(crate) store_size: [i32; 4],
-    /// `[flags, frame, populated, _pad]`
+    /// `[flags, frame, populated, sun_steps]`
     pub(crate) draw_info: [u32; 4],
 }
 
@@ -584,7 +584,15 @@ impl RubbleState {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if inner.pending.is_empty() && inner.populated == 0 {
+        let drained: Vec<GpuRubbleSpawn> = if inner.pending.is_empty() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut inner.pending)
+                .into_iter()
+                .filter(|s| s.pos_voxels.iter().all(|c| c.is_finite()))
+                .collect()
+        };
+        if drained.is_empty() && inner.populated == 0 {
             self.last_step_dispatches.store(0, Ordering::Relaxed);
             return None;
         }
@@ -620,31 +628,34 @@ impl RubbleState {
             });
         }
 
-        if !inner.pending.is_empty() {
-            let drained = std::mem::take(&mut inner.pending);
+        if !drained.is_empty() {
             let selected = cap_spawns_proportionally(drained, RUBBLE_MAX_SPAWNS_PER_FRAME);
             let start = inner.cursor;
             let mut staged = Vec::with_capacity(selected.len());
-            for (i, s) in selected.iter().enumerate() {
-                let slot = (start + i as u32) % capacity;
+            for s in selected {
+                let slot = (start + staged.len() as u32) % capacity;
                 let mat_id = (s.material_id & 0xFFFF) as u16;
                 let (restitution, friction) = world.material_physics(mat_id);
-                staged.push(build_chip(*s, slot, restitution, friction));
+                if let Some(chip) = build_chip(s, slot, restitution, friction) {
+                    staged.push(chip);
+                }
             }
-            let gpu = inner.gpu.as_ref().expect("allocated above");
-            let count = staged.len() as u32;
-            let first = count.min(capacity - start) as usize;
-            let stride = size_of::<RubbleChip>() as u64;
-            queue.write_buffer(
-                &gpu.chips,
-                u64::from(start) * stride,
-                bytemuck::cast_slice(&staged[..first]),
-            );
-            if first < staged.len() {
-                queue.write_buffer(&gpu.chips, 0, bytemuck::cast_slice(&staged[first..]));
+            if !staged.is_empty() {
+                let gpu = inner.gpu.as_ref().expect("allocated above");
+                let count = staged.len() as u32;
+                let first = count.min(capacity - start) as usize;
+                let stride = size_of::<RubbleChip>() as u64;
+                queue.write_buffer(
+                    &gpu.chips,
+                    u64::from(start) * stride,
+                    bytemuck::cast_slice(&staged[..first]),
+                );
+                if first < staged.len() {
+                    queue.write_buffer(&gpu.chips, 0, bytemuck::cast_slice(&staged[first..]));
+                }
+                inner.cursor = (start + count) % capacity;
+                inner.populated = inner.populated.saturating_add(count).min(capacity);
             }
-            inner.cursor = (start + count) % capacity;
-            inner.populated = inner.populated.saturating_add(count).min(capacity);
         }
 
         let populated = inner.populated;
@@ -716,7 +727,7 @@ impl RubbleState {
 
         let v = &args.params.views[0];
         let vox_m = args.world.voxel_size();
-        let (key_dir, key_e, sky_on, sky_uniform) = match args.sky {
+        let (key_dir, key_e) = match args.sky {
             Some(s) => match s.key_light() {
                 Some((_, b)) => {
                     let tr = sky_sun_transmittance(s, v.origin[2], vox_m, b.direction[2]);
@@ -728,13 +739,11 @@ impl RubbleState {
                             b.illuminance[2] * tr[2],
                             1.0,
                         ],
-                        true,
-                        false,
                     )
                 }
-                None => ([0.0; 4], [0.0, 0.0, 0.0, 1.0], true, s.uniform.is_some()),
+                None => ([0.0; 4], [0.0, 0.0, 0.0, 1.0]),
             },
-            None => ([0.0; 4], [0.0; 4], false, false),
+            None => ([0.0; 4], [0.0; 4]),
         };
         let mut flags = 0u32;
         if (args.params.lighting & LIGHTING_AUTO_EXPOSURE) != 0 {
@@ -748,9 +757,6 @@ impl RubbleState {
         }
         if (args.params.flags & FLAG_SHADOWS) != 0 {
             flags |= RD_SHADOWS;
-        }
-        if sky_on && sky_uniform {
-            flags |= RD_SKY_UNIFORM;
         }
         let lamp = &args.params.lamp;
         let u = RubbleDrawUniform {
@@ -878,7 +884,13 @@ fn hash_unit(h: u32) -> f32 {
 }
 
 /// Converts a [`GpuRubbleSpawn`] + material `(restitution, friction)` into a `64 B` GPU chip.
-fn build_chip(s: GpuRubbleSpawn, slot: u32, restitution: u8, friction: u8) -> RubbleChip {
+/// Returns `None` if `pos_voxels` has any non-finite component, and zeros any non-finite
+/// `vel_voxels_s` component so `NaN` never enters `vel`, `spin_amp` or `ang_vel`.
+fn build_chip(s: GpuRubbleSpawn, slot: u32, restitution: u8, friction: u8) -> Option<RubbleChip> {
+    if !s.pos_voxels.iter().all(|c| c.is_finite()) {
+        return None;
+    }
+    let vel = s.vel_voxels_s.map(|c| if c.is_finite() { c } else { 0.0 });
     let mat_id = s.material_id & 0xFFFF;
     let seed = s.material_id >> 16;
     let h0 = hash_u32(seed ^ mat_id.wrapping_mul(0x9E37_79B9) ^ slot.wrapping_mul(0x85EB_CA6B));
@@ -897,14 +909,14 @@ fn build_chip(s: GpuRubbleSpawn, slot: u32, restitution: u8, friction: u8) -> Ru
         [r1 * u2.sin(), r1 * u2.cos(), r2 * u3.sin(), r2 * u3.cos()]
     };
 
-    let speed = (s.vel_voxels_s[0] * s.vel_voxels_s[0]
-        + s.vel_voxels_s[1] * s.vel_voxels_s[1]
-        + s.vel_voxels_s[2] * s.vel_voxels_s[2])
-        .sqrt();
+    let speed = (f64::from(vel[0]).powi(2) + f64::from(vel[1]).powi(2) + f64::from(vel[2]).powi(2))
+        .sqrt() as f32;
     let spin_amp = if seed == 0 && speed == 0.0 {
         0.0
-    } else {
+    } else if speed.is_finite() {
         (speed * 0.25).clamp(1.5, 9.0)
+    } else {
+        9.0
     };
     let ang_vel = [
         (hash_unit(h3) * 2.0 - 1.0) * spin_amp,
@@ -918,18 +930,20 @@ fn build_chip(s: GpuRubbleSpawn, slot: u32, restitution: u8, friction: u8) -> Ru
         0.25
     };
     let flags = CHIP_ALIVE | (u32::from(restitution) << 8) | (u32::from(friction) << 16);
-    RubbleChip {
+    Some(RubbleChip {
         pos: s.pos_voxels,
         half,
-        vel: s.vel_voxels_s,
+        vel,
         flags,
         rot_q,
         ang_vel,
         mat_and_age: mat_id,
-    }
+    })
 }
 
-/// Caps `spawns` to `cap` entries while preserving proportional representation across materials.
+/// Caps `spawns` to `cap` entries while preserving proportional representation across materials
+/// and keeping a `>= 1` floor per present `MaterialId` (up to `cap` distinct materials) via
+/// largest-remainder rounding, matching `apps/flythrough/src/rubble.rs`.
 fn cap_spawns_proportionally(spawns: Vec<GpuRubbleSpawn>, cap: usize) -> Vec<GpuRubbleSpawn> {
     if spawns.len() <= cap {
         return spawns;
@@ -937,13 +951,75 @@ fn cap_spawns_proportionally(spawns: Vec<GpuRubbleSpawn>, cap: usize) -> Vec<Gpu
     if cap == 0 {
         return Vec::new();
     }
-    let total = spawns.len();
-    let mut out = Vec::with_capacity(cap);
-    for i in 0..cap {
-        let idx = (i * total) / cap;
-        out.push(spawns[idx]);
+    let mut by_mat: BTreeMap<u16, Vec<usize>> = BTreeMap::new();
+    for (idx, s) in spawns.iter().enumerate() {
+        by_mat
+            .entry((s.material_id & 0xFFFF) as u16)
+            .or_default()
+            .push(idx);
     }
-    out
+    let mut active: Vec<(u16, usize)> = by_mat
+        .iter()
+        .map(|(&mat, idxs)| (mat, idxs.len()))
+        .collect();
+    let scaled: Vec<(u16, usize)> = if active.len() >= cap {
+        active.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        active.truncate(cap);
+        active.sort_by_key(|&(m, _)| m);
+        active.into_iter().map(|(m, _)| (m, 1)).collect()
+    } else {
+        let k = active.len();
+        let rem = (cap - k) as u128;
+        let total_excess: u128 = active.iter().map(|&(_, n)| (n - 1) as u128).sum();
+        let mut alloc = Vec::with_capacity(k);
+        let mut remainders = Vec::with_capacity(k);
+        let mut used = k;
+        for (idx, &(mat, count)) in active.iter().enumerate() {
+            let excess = (count - 1) as u128;
+            let num = rem * excess;
+            let extra = (num / total_excess) as usize;
+            let frac = num % total_excess;
+            let a = 1 + extra;
+            alloc.push(a);
+            used += extra;
+            if a < count {
+                remainders.push((frac, count, mat, idx));
+            }
+        }
+        let mut leftover = cap.saturating_sub(used);
+        remainders.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| b.1.cmp(&a.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        for &(_, _, _, idx) in &remainders {
+            if leftover == 0 {
+                break;
+            }
+            alloc[idx] += 1;
+            leftover -= 1;
+        }
+        active
+            .into_iter()
+            .zip(alloc)
+            .map(|((m, _), n)| (m, n))
+            .collect()
+    };
+
+    let mut keep_indices = Vec::with_capacity(cap);
+    for (mat, want) in scaled {
+        let idxs = &by_mat[&mat];
+        let have = idxs.len();
+        if want >= have {
+            keep_indices.extend_from_slice(idxs);
+        } else {
+            for i in 0..want {
+                keep_indices.push(idxs[(i * have) / want]);
+            }
+        }
+    }
+    keep_indices.sort_unstable();
+    keep_indices.into_iter().map(|i| spawns[i]).collect()
 }
 
 #[cfg(test)]
@@ -976,7 +1052,8 @@ mod tests {
             3,
             120,
             180,
-        );
+        )
+        .expect("finite spawn builds chip");
         assert_eq!(c.flags & CHIP_ALIVE, CHIP_ALIVE);
         assert_eq!(c.flags & CHIP_SLEEPING, 0);
         assert_eq!((c.flags >> 8) & 0xFF, 120);
@@ -986,5 +1063,78 @@ mod tests {
             (c.rot_q[0].powi(2) + c.rot_q[1].powi(2) + c.rot_q[2].powi(2) + c.rot_q[3].powi(2))
                 .sqrt();
         assert!((qlen - 1.0).abs() < 1e-5, "unit quaternion: {qlen}");
+    }
+
+    #[test]
+    fn build_chip_skips_non_finite_pos_and_sanitizes_velocity() {
+        let bad_pos = GpuRubbleSpawn {
+            pos_voxels: [1.0, f32::NAN, 3.0],
+            half_voxels: 0.25,
+            vel_voxels_s: [1.0, 2.0, 3.0],
+            material_id: 1,
+        };
+        assert!(build_chip(bad_pos, 0, 50, 100).is_none());
+
+        let inf_pos = GpuRubbleSpawn {
+            pos_voxels: [f32::INFINITY, 0.0, 0.0],
+            ..bad_pos
+        };
+        assert!(build_chip(inf_pos, 0, 50, 100).is_none());
+
+        let bad_vel = GpuRubbleSpawn {
+            pos_voxels: [1.0, 2.0, 3.0],
+            half_voxels: f32::NAN,
+            vel_voxels_s: [f32::NAN, f32::NEG_INFINITY, 4.0],
+            material_id: 2 | (9 << 16),
+        };
+        let chip = build_chip(bad_vel, 1, 50, 100).expect("finite pos builds chip");
+        assert_eq!(chip.vel, [0.0, 0.0, 4.0]);
+        assert_eq!(chip.half, 0.25);
+        assert!(chip.ang_vel.iter().all(|c| c.is_finite()));
+        assert!(chip.rot_q.iter().all(|c| c.is_finite()));
+    }
+
+    #[test]
+    fn cap_spawns_proportionally_preserves_minority_materials() {
+        let mut spawns = Vec::new();
+        for i in 0..5000u32 {
+            spawns.push(GpuRubbleSpawn {
+                pos_voxels: [i as f32, 0.0, 0.0],
+                half_voxels: 0.25,
+                vel_voxels_s: [0.0; 3],
+                material_id: 1,
+            });
+        }
+        spawns.push(GpuRubbleSpawn {
+            pos_voxels: [1.0, 1.0, 1.0],
+            half_voxels: 0.25,
+            vel_voxels_s: [0.0; 3],
+            material_id: 2,
+        });
+        for i in 0..3u32 {
+            spawns.push(GpuRubbleSpawn {
+                pos_voxels: [2.0, i as f32, 2.0],
+                half_voxels: 0.25,
+                vel_voxels_s: [0.0; 3],
+                material_id: 3,
+            });
+        }
+        let capped = cap_spawns_proportionally(spawns, 64);
+        assert_eq!(capped.len(), 64);
+        let c1 = capped
+            .iter()
+            .filter(|s| (s.material_id & 0xFFFF) == 1)
+            .count();
+        let c2 = capped
+            .iter()
+            .filter(|s| (s.material_id & 0xFFFF) == 2)
+            .count();
+        let c3 = capped
+            .iter()
+            .filter(|s| (s.material_id & 0xFFFF) == 3)
+            .count();
+        assert_eq!(c2, 1, "single-chip minority material must be preserved");
+        assert!(c3 >= 1, "small minority material must be preserved");
+        assert_eq!(c1 + c2 + c3, 64);
     }
 }
