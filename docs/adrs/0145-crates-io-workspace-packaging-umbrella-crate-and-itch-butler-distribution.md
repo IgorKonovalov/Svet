@@ -1,8 +1,8 @@
 # ADR-0145: Crates.io workspace packaging, svet umbrella crate and itch.io butler distribution
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-28, Plan 0206 close); see Outcome
 > **Date:** 2026-12-27
-> **Related plan(s):** [Plan 0206](../plans/0206-crates-io-packaging-umbrella-crate-and-itch-distribution.md). **Extends:** [ADR-0001](0001-rust-library-workspace-wgpu-compute-ray-marching.md), [ADR-0054](0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md), [ADR-0071](0071-the-engine-takes-a-name-one-word-for-the-project-the-crate-prefix-the-repository-and-the-archive.md), [ADR-0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md).
+> **Related plan(s):** [Plan 0206](../plans/done/0206-crates-io-packaging-umbrella-crate-and-itch-distribution.md). **Extends:** [ADR-0001](0001-rust-library-workspace-wgpu-compute-ray-marching.md), [ADR-0054](0054-the-tester-build-is-a-launcher-that-runs-the-flythrough-per-scene.md), [ADR-0071](0071-the-engine-takes-a-name-one-word-for-the-project-the-crate-prefix-the-repository-and-the-archive.md), [ADR-0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md).
 
 ## Context
 
@@ -45,3 +45,7 @@ Upload twelve minimal empty `0.0.0` crates from a throwaway directory solely to 
 
 ### Alternative C: Publish `svet-dst` and `apps/*` to `crates.io`, and run `butler` / `cargo publish` inside GitHub Actions `release.yml`
 Publish the entire workspace to `crates.io` and push to `crates.io` and `itch.io` automatically inside `release.yml`. Rejected because `svet-dst` and `apps/*` (`flythrough`, `svet-editor`, `svet-tester`, and unprefixed demo crates `atoll`, `castle`, `flora`, `notre-dame`, `ruins`, `terrain`) are internal test harnesses, demo worlds and desktop binaries rather than consumer library contracts, while embedding long-lived `CARGO_REGISTRY_TOKEN` and `BUTLER_API_KEY` secrets in GitHub Actions widens supply-chain exposure and couples release builds to external registry uptime.
+
+## Outcome
+
+**2026-12-28, Plan 0206 close.** All 12 workspace library crates (`svet-world`, `svet-app`, `svet-sim`, `svet-entity`, `svet-audio`, `svet-net`, `svet-assets`, `svet-physics`, `svet-script-wasm`, `svet-render`, `svet-runtime`, and the `svet` umbrella facade) are live on `crates.io` and `docs.rs` at `0.102.0` (`homepage = "https://svetengine.com"`, max `.crate` archive `svet-audio` `2.5 MiB < 10 MiB`, `0` external `Cargo.lock` version changes). `scripts/publish-crates.sh --live`'s sparse-index skip check resumed cleanly across `crates.io`'s initial `NewCrates` token-bucket burst limit (`5` initial crates + `1` token per `10 min`), and `cargo add svet` in a fresh scratch crate resolved `svet v0.102.0` and `255` transitive packages cleanly. All four `v0.102.0` `svet-tester` archives (`linux-x86_64`, `windows-x86_64`, `macos-aarch64`, `macos-x86_64`) are pushed and processed on `itch.io` under `svetengine/svet` (`https://svetengine.itch.io/svet`) via `scripts/publish-itch.sh --live`.

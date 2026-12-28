@@ -1,18 +1,18 @@
 # 0206: Crates.io packaging, umbrella crate and itch.io distribution
 
-> **Status:** in-progress
+> **Status:** done 2026-12-28 (12 crates published on crates.io at 0.102.0; 4-channel svet-tester builds pushed to svetengine.itch.io/svet)
 > **Created:** 2026-12-27
 > **Milestone:** M7 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0145 (proposed), ADR-0001, ADR-0054, ADR-0071, ADR-0130
+> **Related ADRs:** ADR-0145, ADR-0001, ADR-0054, ADR-0071, ADR-0130
 > **Runs:** Tools / Release packaging lane right after `v0.102.0`, independent of GPU look lanes
 
 ## TL;DR
 
-Prepare all 12 unclaimed `crates.io` library packages (`svet` plus the 11 `svet-*` engine crates) and four-platform `itch.io` `svet-tester` distribution right after `v0.102.0` ([ADR-0145](../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md)): relax `"=X.Y.Z"` manifest pins to semver carets without changing `Cargo.lock`, break `svet-render -> svet-dst` and self-referential `[dev-dependencies]` cycles via versionless path dev-dependencies, add `crates.io` metadata and `< 4 MiB` tarball `exclude` rules, add a thin feature-gated `crates/svet` umbrella crate (`cargo add svet`) plus `scripts/publish-crates.sh` and CI gate `scripts/check-publish-hygiene.mjs`, and add `scripts/publish-itch.sh` (`butler push --userversion` across Linux, Windows, Apple Silicon and Intel macOS) with `dist/ITCH-PAGE.md` (`+0` knobs).
+Prepare all 12 unclaimed `crates.io` library packages (`svet` plus the 11 `svet-*` engine crates) and four-platform `itch.io` `svet-tester` distribution right after `v0.102.0` ([ADR-0145](../../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md)): relax `"=X.Y.Z"` manifest pins to semver carets without changing `Cargo.lock`, break `svet-render -> svet-dst` and self-referential `[dev-dependencies]` cycles via versionless path dev-dependencies, add `crates.io` metadata and `< 4 MiB` tarball `exclude` rules, add a thin feature-gated `crates/svet` umbrella crate (`cargo add svet`) plus `scripts/publish-crates.sh` and CI gate `scripts/check-publish-hygiene.mjs`, and add `scripts/publish-itch.sh` (`butler push --userversion` across Linux, Windows, Apple Silicon and Intel macOS) with `dist/ITCH-PAGE.md` (`+0` knobs).
 
 ## Context & decision
 
-Workspace crates are git-only today, `"=X.Y.Z"` pins in `[workspace.dependencies]` would cause downstream Cargo solver conflicts, versioned self/workspace `[dev-dependencies]` (`svet-dst` and self `test-support` entries) block topological `cargo publish`, bare `svet` has no facade crate, and `svet-tester` release archives ship only on GitHub Releases while `svet-voxel.itch.io` and `svet-engine.itch.io` sit unclaimed. Per [ADR-0145](../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md), we publish the 11 library `crates/*` plus a thin `crates/svet` umbrella crate using semver caret floors and stripped path-only `[dev-dependencies]`, enforce manifest hygiene in `ci-cheap.mjs`, and push unpacked `release.yml` `svet-tester` archives to `itch.io` via an idempotent `butler` script.
+Workspace crates are git-only today, `"=X.Y.Z"` pins in `[workspace.dependencies]` would cause downstream Cargo solver conflicts, versioned self/workspace `[dev-dependencies]` (`svet-dst` and self `test-support` entries) block topological `cargo publish`, bare `svet` has no facade crate, and `svet-tester` release archives ship only on GitHub Releases while `svet-voxel.itch.io` and `svet-engine.itch.io` sit unclaimed. Per [ADR-0145](../../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md), we publish the 11 library `crates/*` plus a thin `crates/svet` umbrella crate using semver caret floors and stripped path-only `[dev-dependencies]`, enforce manifest hygiene in `ci-cheap.mjs`, and push unpacked `release.yml` `svet-tester` archives to `itch.io` via an idempotent `butler` script.
 
 ```mermaid
 flowchart LR
@@ -113,8 +113,8 @@ macos-x86_64   <- svet-tester-<ver>-macos-x86_64.tar.gz   (unpacked inner folder
 ## What this plan does NOT do
 
 - Does not publish `crates/svet-dst`, Wasm test `guests/*`, or any `apps/*` crate (`flythrough`, `svet-editor`, `svet-tester`, `atoll`, `castle`, `flora`, `notre-dame`, `ruins`, `terrain`) to `crates.io`.
-- Does not store `CARGO_REGISTRY_TOKEN` or `BUTLER_API_KEY` in GitHub Actions or auto-publish from `release.yml` on tag push ([ADR-0145](../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md) Alternative C).
-- Does not freeze `0.x` public APIs or add Apple Developer ID notarization / Windows EV Authenticode signing ([ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
+- Does not store `CARGO_REGISTRY_TOKEN` or `BUTLER_API_KEY` in GitHub Actions or auto-publish from `release.yml` on tag push ([ADR-0145](../../adrs/0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md) Alternative C).
+- Does not freeze `0.x` public APIs or add Apple Developer ID notarization / Windows EV Authenticode signing ([ADR-0130](../../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
 
 ## What this removes
 
@@ -136,7 +136,7 @@ macos-x86_64   <- svet-tester-<ver>-macos-x86_64.tar.gz   (unpacked inner folder
 | 1: Walking skeleton — semver caret manifests, dev-dependency cycle break and 11-crate packaging | dev | done |
 | 2: `crates/svet` umbrella crate, topological `publish-crates.sh` and `check-publish-hygiene.mjs` CI gate | dev | done |
 | 3: Idempotent `publish-itch.sh` (`butler push`) and `dist/ITCH-PAGE.md` showcase copy | dev | done |
-| 4: Owner `crates.io` publication and `itch.io` project page launch | human | not started |
+| 4: Owner `crates.io` publication and `itch.io` project page launch | human | done |
 
 ### Notes
 
@@ -147,8 +147,8 @@ macos-x86_64   <- svet-tester-<ver>-macos-x86_64.tar.gz   (unpacked inner folder
 - **Public API changed:** new `svet` umbrella facade crate (`crates/svet`) re-exporting `world`, `sim`, `entity`, `physics`, `assets`, `audio`, `net`, `render`, `app`, `runtime` behind default features and opt-in `script_wasm` / `profiler`
 - **Budget readings:** all 12 `.crate` tarballs `< 4 MiB` compressed (max `svet-audio` `2.5 MiB`, `svet-render` `1.2 MiB`, `svet-world` `411 KiB`, `svet` `7 KiB`, all `< 10 MiB` `crates.io` cap); `check-publish-hygiene.mjs` `16.5 ms` (`< 200 ms`); `Cargo.lock` `0` external version changes
 - **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole tests on lavapipe + `23/23` `ci-cheap.mjs` steps, `live/phase3-tip.log`) on Phase 3 tree
-- **Outstanding `human` phases:** Phase 4 (owner `crates.io` publication and `itch.io` project page launch)
+- **Outstanding `human` phases:** none
 
 ## Followups
 
-- Optional offline generated crate API digest (`llms-full.txt`) and `CONTRIBUTING.md` onboarding guide in [`docs/backlog/tooling-and-process.md`](../backlog/tooling-and-process.md).
+- Optional offline generated crate API digest (`llms-full.txt`) and `CONTRIBUTING.md` onboarding guide in [`docs/backlog/tooling-and-process.md`](../../backlog/tooling-and-process.md).
