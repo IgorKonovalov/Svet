@@ -2915,7 +2915,7 @@ single global `max_z` early-skip cone reads `max_sin = 0.75` (`48.5 deg`), so op
 `48.5 deg` march `4..20 km` before missing. All Floor and Rich frames remain `3.7–9.1 ms` below `16.6 ms`;
 per-sector horizon-angle culling in `far_skirt.wgsl` is logged as a Plan 0203 / Plan 0202 follow-up.
 
-## Weather 2: moving storm fronts, 3D forked lightning and subterranean zones ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
+## Weather 2: moving storm fronts, 3D forked lightning and subterranean zones ([Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
 
 2-pair interleaved ABBA (`A = --weather clear`, `B = --weather front`) on `ruins lake 09:30` plus
 an active 3D forked-bolt capture (`ruins canyon 09:30 --weather front --frames 1045

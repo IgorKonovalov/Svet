@@ -2,7 +2,7 @@
 
 > **Status:** accepted 2026-12-27 (Plan 0036; redrafted 2026-12-21 against ADR-0029, ADR-0086, ADR-0095, ADR-0113, ADR-0122, ADR-0129, ADR-0133)
 > **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
+> **Related plan(s):** [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
 
 ## Context
 
@@ -78,7 +78,7 @@ contacts and surface states against a camera-centered **`0.2 m` GPU `FallMap`**:
    previous-frame `flash` radiance added in `composite.wgsl` after `meter_of` (preventing
    `AutoExposure` pumping) and marks open pixels in `fsr2/input.wgsl`'s reactive mask while keeping
    sheltered pixels untouched. [ADR-0134](0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md)
-   ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)) extends
+   ([Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)) extends
    this base with Z-up moving storm fronts, 5-stage 3D forked lightning, explicit subterranean
    `WeatherZone` ceiling overrides on `FallMap`, and procedural `svet-audio` storm synthesis.
 

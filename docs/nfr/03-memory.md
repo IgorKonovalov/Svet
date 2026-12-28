@@ -1068,7 +1068,7 @@ across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;
   - `frame targets` (`<= 1.5 GB`): **`602.3–618.8 MB`** Floor / **`620.0–636.6 MB`** Rich (including `3.125 MiB` `FarSkirt` rings + `3.955 MiB` skirt target).
 - **Peak RSS (`VmHWM`, `--release --features profiler --profiler-dump`):** **`2.68–3.92 GB <= 4.0 GB`** across `summit` (`2.68 / 3.15 GB`), `tarn` (`3.57–3.64 GB`), and `amadablam` (`3.79–3.92 GB`); `glacier` reads `4.01 / 4.04 GB` with `--profiler-dump` active.
 
-## Weather 2 `LightningMesh` and subterranean `WeatherZone`s ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
+## Weather 2 `LightningMesh` and subterranean `WeatherZone`s ([Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
 
 Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-rtx/`,
 [`docs/plans/logs/0182.md`](../plans/logs/0182.md)):

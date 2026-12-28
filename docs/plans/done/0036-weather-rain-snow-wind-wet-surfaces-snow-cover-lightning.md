@@ -12,7 +12,7 @@ Build Weather 1 ([ADR-0031](../../adrs/0031-weather-is-cosmetic-client-state-ren
 
 ## Context & decision
 
-Outdoor scenes (`outdoor`, `ruins`, `castle`) have sky, water, stars and froxel fog planned or landed, yet no precipitation, wet stone, snow cover or dynamic shelter test ensuring caves and dug roofs stay dry. Per [ADR-0031](../../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), weather stays cosmetic client state in `svet-render` (`0` voxel writes, `0` `bake::Store` invalidations): one lazy `2 x 1024^2` `Rg32Float` `FallMap` (`world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` bumped by `+1` over pre-plan `device.rs`, `+0` storage buffers, `PassTimer` `64`-pass bitmask) gates surface shading in `composite.wgsl` and stateless post-FSR 2 streaks and ground/lake contacts in `precip.wgsl`, while moving storm fronts, 5-stage 3D forked lightning, cave `WeatherZone`s and procedural `svet-audio` synth follow in [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md).
+Outdoor scenes (`outdoor`, `ruins`, `castle`) have sky, water, stars and froxel fog planned or landed, yet no precipitation, wet stone, snow cover or dynamic shelter test ensuring caves and dug roofs stay dry. Per [ADR-0031](../../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), weather stays cosmetic client state in `svet-render` (`0` voxel writes, `0` `bake::Store` invalidations): one lazy `2 x 1024^2` `Rg32Float` `FallMap` (`world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` bumped by `+1` over pre-plan `device.rs`, `+0` storage buffers, `PassTimer` `64`-pass bitmask) gates surface shading in `composite.wgsl` and stateless post-FSR 2 streaks and ground/lake contacts in `precip.wgsl`, while moving storm fronts, 5-stage 3D forked lightning, cave `WeatherZone`s and procedural `svet-audio` synth follow in [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md).
 
 ## Architecture diagram
 
@@ -110,7 +110,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 ## What this plan does NOT do
 
-- **Weather 2 ([Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)):** Moving world-space `StormFront` cells, pre-rain wind-gust waves, distant rain curtains, antisolar rainbows, 5-stage 3D forked lightning & `DirectedStrike` arcs, cloud pocket afterglow, subterranean megacave `WeatherZone`s, and procedural `svet-audio` storm/thunder DSP follow in Plan 0182.
+- **Weather 2 ([Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)):** Moving world-space `StormFront` cells, pre-rain wind-gust waves, distant rain curtains, antisolar rainbows, 5-stage 3D forked lightning & `DirectedStrike` arcs, cloud pocket afterglow, subterranean megacave `WeatherZone`s, and procedural `svet-audio` storm/thunder DSP follow in Plan 0182.
 - **Physical snowdrifts or cellular water pooling:** `svet-world` voxels remain untouched (`ADR-0094` cellular fluids live on the Physics track).
 
 ## What this removes
@@ -156,4 +156,4 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 ## Followups
 
-- [Plan 0182](../0182-storm-fronts-forked-lightning-cave-weather-and-audio.md): Weather 2 — moving world-space `StormFront`s, 5-stage 3D forked lightning & `DirectedStrike` arcs, subterranean `WeatherZone` micro-climates and procedural `svet-audio` storm/thunder DSP.
+- [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md): Weather 2 — moving world-space `StormFront`s, 5-stage 3D forked lightning & `DirectedStrike` arcs, subterranean `WeatherZone` micro-climates and procedural `svet-audio` storm/thunder DSP.

@@ -3,7 +3,7 @@
 Annotated external sources and distilled physical approximations for Weather 1
 ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md),
 [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md)) and
-Weather 2 ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md),
+Weather 2 ([Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md),
 [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md)),
 collected 2026-12-21. Primary code and math cross-checked against Max Liebscher's MIT reference
 implementation **AllWeatherJS** (`https://github.com/maxliebscher/AllWeatherJS`, local copy in

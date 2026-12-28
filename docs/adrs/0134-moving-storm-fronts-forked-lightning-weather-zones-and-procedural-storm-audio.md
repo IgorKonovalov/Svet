@@ -2,7 +2,7 @@
 
 > **Status:** accepted
 > **Date:** 2026-12-21
-> **Related plan(s):** [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)
+> **Related plan(s):** [Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)
 
 ## Context
 
@@ -112,7 +112,7 @@ Alternatives A–B: `FallMap` from `ceiling_z_m` handles `32k` particles on the 
 
 ## Outcome
 
-Accepted 2026-12-28 on [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md):
+Accepted 2026-12-28 on [Plan 0182](../plans/done/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md):
 
 - **3D lightning and cloud-pocket afterglow:** `LightningMesh` allocates a lazy `72,000 B` (`70.3 KiB <= 216 KiB`) segment buffer on first bolt (`+0 B` while idle or clear) and `+0 B` extra 3D light volume; `gpu:lightning` peaks at `0.006 ms` RTX 3080 `Floor` 1080p (`0.000 ms` between strikes), while `StormFront` rain curtains/rainbow + storm-cloud tint add `+0.10–0.12 ms` (`Floor`/`Rich`, well within the `<= 0.45 ms` combined bar) and post-meter material-tinted canyon flashes keep `meter_tiles` bit-identical (`0` `AutoExposure` pumping). Pure intra-cloud ("sheet") lightning also shipped as a first-class discharge kind driving Schneider's cloud-pocket multi-scatter without a ground ribbon.
 - **Subterranean `WeatherZone`s:** `Frame::set_weather_zones` (`MAX_WEATHER_ZONES = 16`, `1,008 B` in existing `WeatherUniform`, `+0` `world_layout` bindings) traces `FallMap` downward from `ceiling_z_m` inside bounded cavern AABBs for `Drip`, `Snow`, `Spores` and `Arcs`, keeping bridge shadows and outside caves byte-identical to clear/dry baselines.
