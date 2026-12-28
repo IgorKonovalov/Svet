@@ -4,19 +4,19 @@
 //! The instance and adapter honour `WGPU_BACKEND`, `WGPU_ADAPTER_NAME` and
 //! `WGPU_DX12_COMPILER`, so one binary reads Vulkan on Linux and DX12 under FXC or DXC on
 //! Windows. A compute pass is a shader module plus a compute pipeline with an automatic
-//! layout, built from the same composed source and entry point the renderer uses; the far
-//! raster pass, the one render pass in the list, is built by the renderer's own builder
-//! (`internals::far_raster_pipeline`: its layout, targets and depth). The timed span runs from
-//! `create_shader_module` through the pipeline's creation and a `device.poll` wait. Each pass
-//! is created three times on one fresh device: `cold` is the first creation, `min` the
-//! fastest of the three (a driver-side pipeline cache can make the later two cheap).
+//! layout, built from the same composed source and entry point the renderer uses; each render
+//! pass in the list (such as `"far raster"` and `"precip"`) is built by the renderer's own
+//! builder (`internals::render_pipeline`: its layout, targets and depth state). The timed span
+//! runs from `create_shader_module` through the pipeline's creation and a `device.poll` wait.
+//! Each pass is created three times on one fresh device: `cold` is the first creation, `min`
+//! the fastest of the three (a driver-side pipeline cache can make the later two cheap).
 //!
 //! `--hlsl <dir>` also writes naga's HLSL of each entry point for Shader Model 5.1 (what FXC
 //! compiles) and 6.0 (what DXC compiles) as `<stem>.sm51.hlsl` and `<stem>.sm60.hlsl`, and
 //! `entries.txt` with one `<stem> <stage> <hlsl entry point>` line each (`cs`, `vs` or `ps`,
 //! the compilers' profile prefix), so the Microsoft compilers can be timed outside wgpu. A
-//! compute pass's stem is its name; the render pass writes its vertex and fragment entries
-//! as `<pass>.vs` and `<pass>.ps`. Overrides take their declared defaults.
+//! compute pass's stem is its name; each render pass writes its vertex and fragment entries as
+//! `<pass>.vs` and `<pass>.ps`. Overrides take their declared defaults.
 //!
 //! ```text
 //! cargo run -p svet-render --release --example pipeline_times [-- --hlsl <dir>]
@@ -27,7 +27,7 @@ use std::time::Instant;
 use svet_render::wgpu::{self, naga};
 
 /// One pipeline the renderer creates: its source as compiled and its entry point (the
-/// fragment entry for the render pass).
+/// fragment entry for a render pass).
 struct Pass {
     name: &'static str,
     source: String,
@@ -44,7 +44,7 @@ fn passes() -> Vec<Pass> {
         .map(|s| {
             let render = match stage_of(s.label, &s.source, s.entry) {
                 naga::ShaderStage::Compute => false,
-                naga::ShaderStage::Fragment if s.label == RENDER_PASS => true,
+                naga::ShaderStage::Fragment => true,
                 other => panic!("{}: a {other:?} entry this example cannot build", s.label),
             };
             Pass {
@@ -126,9 +126,6 @@ fn main() {
     );
 }
 
-/// The far raster pass, the list's one render pass, whose entry is its fragment stage.
-const RENDER_PASS: &str = "far raster";
-
 /// The stage of `source`'s entry point `entry`.
 fn stage_of(name: &str, source: &str, entry: &str) -> naga::ShaderStage {
     let module = naga::front::wgsl::parse_str(source)
@@ -150,9 +147,9 @@ fn stage_of(name: &str, source: &str, entry: &str) -> naga::ShaderStage {
 fn create_once(device: &wgpu::Device, pass: &Pass) -> f64 {
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let start = Instant::now();
-    // The renderer's builder makes the render pass's module itself.
+    // The renderer's builder makes a render pass's module itself.
     let pipeline: Box<dyn std::any::Any> = if pass.render {
-        Box::new(svet_render::internals::far_raster_pipeline(device))
+        Box::new(svet_render::internals::render_pipeline(device, pass.name))
     } else {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(pass.name),
@@ -195,7 +192,7 @@ fn write_hlsl(passes: &[Pass], dir: &std::path::Path) {
         )
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}: {e:?}", pass.name));
-        // A compute pass is its one entry; the render pass is its vertex and fragment entries.
+        // A compute pass is its one entry; a render pass is its vertex and fragment entries.
         let stages: Vec<(String, Stage, String)> = if pass.render {
             [Stage::Vertex, Stage::Fragment]
                 .into_iter()

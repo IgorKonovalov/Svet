@@ -117,6 +117,18 @@ pub mod internals {
     pub use crate::media::{froxel_slice, froxel_z_m};
     pub use crate::probes::{MAX_AGE, ProbeUniform, TestProbe, WINDOW_FRAMES};
 
+    /// Builds one render pass's pipeline as the renderer builds it (its layout, targets and
+    /// depth state), for a pipeline-creation reading outside the frame.
+    pub fn render_pipeline(device: &wgpu::Device, label: &str) -> wgpu::RenderPipeline {
+        match label {
+            "far raster" => far_raster_pipeline(device),
+            "precip" => crate::precip::precip_pipeline(device),
+            other => panic!(
+                "{other}: unknown render pass label; wire its builder in internals::render_pipeline"
+            ),
+        }
+    }
+
     /// The light pass, compiled after the walk's modules and before `emissive.wgsl`.
     pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");
     /// The visibility pair's functions, compiled before `temporal.wgsl`.

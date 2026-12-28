@@ -201,6 +201,12 @@ fn build_precip_pipeline(
     })
 }
 
+/// The precipitation pass's render pipeline as the renderer builds it (its layout, targets and
+/// no depth), for a pipeline-creation reading outside the frame.
+pub(crate) fn precip_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
+    build_precip_pipeline(device, &precip_layout(device), &precip_source())
+}
+
 /// Computes `(rain_count, snow_count, contact_edge)` for one frame's precipitation pass.
 /// Ground contact instances (splashes and `LIQUID` rings) are dispatched strictly during rain;
 /// pure snowfall emits `0` ground contact particles.
