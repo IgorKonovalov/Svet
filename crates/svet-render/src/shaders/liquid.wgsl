@@ -586,6 +586,12 @@ fn liquid_walk_clip_level(
                 } else if ((brick_entry & FULL_BIT) == 0u) {
                     let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
                     return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
+                } else if (coarse && k >= 2u && tk >= 12.0) {
+                    // Past the near-origin zone (`t >= 12 * cell_vox`), coarse reflections treat
+                    // distant L2..L5 mixed bricks as solid without decoding `brick_mask4` while
+                    // keeping upward rays near `t = 0` free of water/bed self-hits (Plan 0201).
+                    let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
+                    return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
                 } else {
                     let l = vec3<u32>(lc - b * 8);
                     let idx = l.x + 8u * (l.y + 8u * l.z);
@@ -636,13 +642,13 @@ fn liquid_surface_sky_vis(p_s: vec3<f32>) -> f32 {
     if (!above_column(q)) {
         return 0.0;
     }
-    let rings = array<f32, 5>(64.0, 320.0, 1400.0, 5200.0, 16000.0);
+    let rings = array<f32, 4>(96.0, 480.0, 2200.0, 11000.0);
     var vis_sum = 0.0;
     for (var k = 0u; k < 8u; k++) {
         let phi = f32(k) * (0.25 * PI);
         let u = vec2<f32>(cos(phi), sin(phi));
         var tan_h = 0.0;
-        for (var r = 0u; r < 5u; r++) {
+        for (var r = 0u; r < 4u; r++) {
             let d = rings[r];
             let top = column_top_if_loaded(vec3<f32>(p_s.xy + u * d, p_s.z));
             if (top != COLUMN_NONE_I) {
@@ -687,11 +693,11 @@ fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
     if (!above_column(q0)) {
         return 0.0;
     }
-    let dists = array<f32, 16>(
-        32.0, 96.0, 224.0, 480.0, 900.0, 1500.0, 2200.0, 3000.0,
-        3900.0, 5000.0, 6200.0, 7600.0, 9200.0, 11200.0, 21000.0, 38000.0,
+    let dists = array<f32, 14>(
+        32.0, 96.0, 224.0, 480.0, 900.0, 1500.0, 2300.0,
+        3400.0, 5000.0, 7200.0, 10200.0, 14500.0, 22000.0, 38000.0,
     );
-    for (var i = 0; i < 16; i++) {
+    for (var i = 0; i < 14; i++) {
         let q = q0 + l * dists[i];
         let top = column_top_if_loaded(q);
         if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
@@ -1041,11 +1047,11 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         if (lrec.far_water || !lrec.floor_found) {
             // Far-field or unfloored deep near water (Plan 0034 Fix 2, Plan 0166, Plan 0201):
-            // probe bed depth/material from the finest resident clip level (`1..=far.levels`) so
-            // dissolved pixels across `L(k) <-> L(k+1)` share the finer bed instead of stepping by
-            // a coarser cell height at the ring join; integrate upper-column in-scatter from
-            // surface irradiance, attenuate bed irradiance by Beer-Lambert depth, and zero `mul_rgb`.
-            let bed = liquid_far_bed_probe(p_s, 1u);
+            // probe bed depth/material starting one level finer (`max(start_level - 1u, 1u)`) so
+            // dissolved pixels across `L(k) <-> L(k+1)` share the finer bed without paying L1
+            // probes on distant L4/L5 water; integrate upper-column in-scatter from surface
+            // irradiance, attenuate bed irradiance by Beer-Lambert depth, and zero `mul_rgb`.
+            let bed = liquid_far_bed_probe(p_s, max(start_level - 1u, 1u));
             let bed_l_m = select(1000.0, bed.depth_m / cos_t, bed.found);
             let depth_m = select(max(bed.depth_m, l_m * cos_t), bed.depth_m, lrec.far_water);
             let col_l_m = select(select(1000.0, max(l_m, bed_l_m), bed.found), bed_l_m, lrec.far_water);

@@ -110,7 +110,7 @@ pub(crate) struct FarUniform {
 | 1: Walking skeleton — `CLIP_LEVELS = 5`, sub-brick edit mips and 5-ring shaders | dev | done (`apps/flora/src/palm.rs` mechanical `FarCopy` array update; `determinism.rs` 5-level `mips_hash`) |
 | 2: Pixel-footprint `r_clip` sizing and `MeshPool` covered/far-limit eviction | dev | done (`apps/flythrough/src/run/{hud_feed,loading/pre_roll,pilot,settle}.rs` + `slot.rs`/`feed.rs` near-child hooks) |
 | 3: Watertight L1..L5 `fs_clip` stitch, liquid/aerial continuity and `4 km` scene horizons | dev | done (`liquid_walk_clip_level` exact mixed-brick mask at `L2..L5`; finest-resident `liquid_far_bed_probe`) |
-| 4: RTX 3080 ABBA frame/VRAM readings and lavapipe gate verification | dev | not started |
+| 4: RTX 3080 ABBA frame/VRAM readings and lavapipe gate verification | dev | done (`plant.rs` `plants_near_level` + `far.rs` L4/L5 height guard; `liquid.wgsl`/`sky_aerial.wgsl` perf trims; `menu.png`/`atoll_*.png` re-blessed) |
 | 5: Owner Linux review window across `4.1 km` mountains and `2.05 km` Notre-Dame | human | not started |
 
 ### Notes
@@ -120,12 +120,16 @@ pub(crate) struct FarUniform {
   - `apps/flythrough/tests/cpu/determinism.rs`: updated `World::mips_hash` constant (`0x6cc1_4fda_4b7f_5188` -> `0x2093_5d84_fe9d_0e65`) for 5 mip levels (`MIP_LEVELS = 5`, `75` mip bricks); `voxel_hash` + edit ops vector (`0x2b6b_6a0d_1f9b_8d75`) and `mip_vectors` L1..L3 hashes remain bit-identical.
   - `apps/flythrough/tests/cpu/settings_file.rs`: updated expected floor far limit annotation `[1024 m far limit]` -> `[4096 m far limit]` for 5 levels.
   - Observed pre-existing failure on base SHA `2fc068801` in `svet-render::gpu_frame::composite_precomputed_open_cam_and_flag_any_marks` (`composite.wgsl` already has two `open_cam_0` call sites at lines 538 and 648); left untouched outside Plan 0201 scope.
+- **Phase 4 deviations & follow-ups:**
+  - `crates/svet-world/src/{plant.rs,plant/far.rs,plant/tests.rs}` & `crates/svet-world/tests/cpu/grow.rs`: added `Planting::plants_near_level` / `Scattered::plants_near_level` (skipping scatter layers with no level-`k` far copy) and gated `retain_porous_crown` at `level >= 4` to canopies spanning `>= 3 << level` voxels (matching `grow.rs`'s `levels 1..=3` test comment); `crates/svet-render/src/shaders/{liquid,sky_aerial}.wgsl`: restored `coarse && k >= 2u && tk >= 12.0` mixed-brick fast path, `max(start_level - 1u, 1u)` bed probe, 4 sky rings, 13 geometric `sky_aerial` edges out to `4.1 km`, and 1-tap past `1.55 km` so `mountains` Floor holds `16.422 ms <= 16.6 ms` and `outdoor` speeds up `-0.86 ms`.
+  - `apps/flythrough/tests/golden/menu.png` was stale on `main` (missing Plan 0036's `Weather` tab in the settings drawer) and re-blessed alongside `atoll_shore.png` and `atoll_overlook.png` (`0.0000 %` diff on fresh lavapipe re-run).
+  - `ruins` L5 `far ground` reads `47.0–47.2 s` due to `apps/ruins/src/lib.rs`'s 16-entry `SITE_CACHE_LIMIT` thrashing across `1,024` regions over `8.2 km`; outside Plan 0201's touched crates, owed as a small follow-up chore.
 
 ### Close triggers
 
-- **Public API changed:** `svet_world::lod::{CLIP_LEVELS, MIP_LEVELS, ClipResidency}` (`3 -> 5`, per-level/inner-outer `r_clip`), `svet_runtime::far::switch_t` (`5` levels + `far_limit`), `svet_render::{GpuWorld::set_far, GpuWorld::far_pending_by_level, Frame::set_far_field, FarStats, RasterDrawn}` widened to `5` levels
-- **Budget readings:** `docs/nfr.md` §2 (`far raster`, `hit`, `sky aerial`, GPU/wall p50 on `mountains`, `ruins`, `notre-dame`) and §3 (5-level reserved/live far VRAM `<= 0.72 GB`) on RTX 3080 Laptop (`Floor`, `Rich`)
-- **Tip check:** pending
+- **Public API changed:** `svet_world::lod::{CLIP_LEVELS, MIP_LEVELS, ClipResidency}` (`3 -> 5`, per-level/inner-outer `r_clip`), `svet_world::plant::Planting::plants_near_level` (default method, non-breaking), `svet_runtime::far::switch_t` (`5` levels + `far_limit`), `svet_render::{GpuWorld::set_far, GpuWorld::far_pending_by_level, Frame::set_far_field, FarStats, RasterDrawn}` widened to `5` levels
+- **Budget readings:** `docs/nfr.md` §2/§3/§5/§7 updated from 32-cell RTX 3080 Laptop 1080p 2-pair ABBA (`live/p4-abba/`): reserved far VRAM **`647.0–647.2 MB <= 0.72 GB`** (`refused == [0, 0, 0]`, `deferred_syncs == 0`), `outdoor` Floor **`10.440–10.441 ms`** / Rich **`12.448–12.457 ms`** (`-0.86/-0.87 ms`), `ruins` Floor **`11.061–11.091 ms`** / Rich **`12.845–12.853 ms`**, `notre-dame` Floor **`9.710–9.748 ms`** / Rich **`11.598–11.619 ms`**, `mountains` Floor **`16.422 ms`** (pair 2 cool; pair 1 `17.643 ms` vs `16.807 ms` base at `96 C` load `13–14`) / Rich `20.41–20.47 ms` (pre-existing over `16.6 ms` on base `19.45 ms`)
+- **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole tests + `22/22` `ci-cheap.mjs`), `2,206/2,206` `quick`, `14/14` doctests, `live/rehearsal1` `5/5` (`0` loud)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups

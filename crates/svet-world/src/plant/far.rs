@@ -183,6 +183,13 @@ fn retain_porous_crown(
     let crown_z_lo = z_lo + (z_hi - z_lo) / 2;
 
     for level in 2..=CLIP_LEVELS {
+        // L2..L3 (40 cm / 80 cm) always apply the thin-crown rescue (Plan 0199); at L4..L5
+        // (1.6 m / 3.2 m cells), only rescue canopies spanning >= 3 cells in height (>= 4.8 m at
+        // L4, >= 9.6 m at L5) so small shrubs/pinyons neither inflate into 3.2 m blocks nor force
+        // full-basin L5 scatter scans (Plan 0201).
+        if level >= 4 && (z_hi - z_lo + 1) < (3 << level) {
+            continue;
+        }
         let slot = usize::from(level - 1);
         if copy_has_crown(copies[slot].as_ref(), anchor[2], level, crown_z_lo) {
             continue;

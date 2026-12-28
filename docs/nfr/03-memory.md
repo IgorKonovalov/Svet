@@ -987,3 +987,22 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
   - `10 cm` settled Floor: `beach` **`3.37 GB`**, `mountains` **`3.60 GB`**, `ruins` **`3.86 GB`**, `--path ruins` **`3.23 GB`** (all **met** `<= 4.0 GB`; `--path outdoor` `4.12 GB` vs base `4.27 GB`, Rich settled `4.23–5.02 GB`).
   - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
 - **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).
+
+## Five-level far clipmap VRAM and `MeshPool` covered/far-limit eviction ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+Measured across all 32 settled 1080p RTX 3080 Laptop ABBA cells (`live/p4-abba/`, base `51d7f471a`
+vs `plan-0201` tip, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+
+- **Reserved 5-level far-field VRAM (`<= 0.72 GB` / `720 MB`):** **`647.0–647.2 MB`** across all
+  four worlds (`column_bytes = 156.44 MB` across 5 layers of `level_columns` + `level_store` +
+  2 mips, `table_bytes = 2.12 MB`, `mesh_bytes = 488.45–488.63 MB` for `60.0 M` `MeshPool` quads),
+  **`-7.7 MB` below 3-level `main` (`654.6–655.0 MB`)** with **`refused == [0, 0, 0]`** and
+  **`deferred_syncs == 0`** across all 32 cells.
+- **Settled live `MeshPool` quads (base 3-level -> tip 5-level with `r_clip = 17/22` and covered + past-`far_limit` eviction):**
+  - `outdoor 08:00`: `18.07 M` -> **`15.53 M`** (`-14.1%`)
+  - `ruins lake`: `21.73 M` -> **`19.81 M`** (`-8.8%`)
+  - `notre-dame parvis` (`5 cm`, `2.048 km`): `1.97 M` -> **`1.78 M`** (`-9.6%`)
+  - `mountains lake` (`4.096 km` alpine massifs): `52.64 M` -> **`53.63 M`** (`+1.9%`, `58.90 M` top of `60.0 M` cap)
+- **Settled Floor `VmHWM` (`10 cm` scenes `<= 4.0 GB`):** `mountains` **`2.81–2.83 GB`**,
+  `outdoor` **`2.97–3.03 GB`**, `ruins` **`3.48–3.49 GB`** (all **met `<= 4.0 GB`**); `5 cm`
+  `notre-dame` (`r_full = 32`) `6.78–6.79 GB` (base `6.53–6.78 GB`).

@@ -2800,3 +2800,25 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
   - `outdoor`: `GPU p50` **`10.68 ms`** (base `10.89`), `slotless_stops` **`92 -> 0`**, `ups` p50/p99 `0.02 / 18.69 ms` (`max 52.76 ms < 100 ms`, base `20.13`), `run.json` `sync_us` p99 **`14.68 ms`** (base `16.23`), `alloc_us` p99 `4.62 ms` (base `4.53`, bounded by `sync_budget_time = 6 ms`), `far_us` p99 **`6.12 ms`** (base `6.63`, max `10.19` vs `13.30`).
   - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
 - **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
+
+## Five-level far clipmap (`4.096 km` @ 10 cm, `2.048 km` @ 5 cm) and `MeshPool` eviction ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+
+2-pair interleaved ABBA (`A = base 51d7f471a` runtime-identical to `main f1a39de76`, 3 clip levels;
+`B = plan-0201` tip, 5 clip levels with `r_clip = 17` on `L1..L4`, `22` on `L5`, and covered +
+past-`far_limit` `MeshPool` eviction) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped,
+NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, Vulkan driver `615.78.08`, `1920x1080` output from
+`960x540` internal FSR 2 scale 2, `--settle-far --frames 120` via `batch-lib.sh`, `--profiler-dump`
+on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to stay under the
+3-lane `6G` cgroup cap, unbroken `exclusive` perf lock, 1-min load `2.48–14.16`, loaded: indicative;
+`live/p4-abba/`, [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
+
+| scene & profile (`1920x1080`) | base A1 / A2 `gpu` (ms) | tip B1 / B2 `gpu` (ms) | tip `far raster` (ms) | tip `hit` (ms) | tip `far + hit` (ms) | tip `sky aerial` (ms) | tip `light` (ms) | tip `liquid` (ms) | standing |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `outdoor 08:00` Floor | 11.306 / 11.287 | **10.440 / 10.441** (`-0.86`) | 1.112 / 1.112 | 1.002 / 1.002 | **2.114 / 2.114** | 2.349 / 2.349 | 1.017 / 1.016 | 0.000 / 0.000 | **met** (`<= 16.6`, `f+h <= 3.0`) |
+| `outdoor 08:00` Rich | 13.326 / 13.315 | **12.448 / 12.457** (`-0.87`) | 1.108 / 1.111 | 1.001 / 1.001 | 2.109 / 2.112 | 2.348 / 2.363 | 1.476 / 1.482 | 0.000 / 0.000 | **met** (`<= 16.6`) |
+| `ruins lake 12:00` Floor | 10.590 / 10.616 | **11.061 / 11.091** (`+0.47`) | 1.093 / 1.095 | 1.112 / 1.115 | **2.205 / 2.210** | 2.252 / 2.259 | 1.580 / 1.588 | 0.254 / 0.251 | **met** (`<= 16.6`, `f+h <= 3.0`) |
+| `ruins lake 12:00` Rich | 12.278 / 12.324 | **12.845 / 12.853** (`+0.55`) | 1.108 / 1.102 | 1.126 / 1.126 | 2.234 / 2.228 | 2.268 / 2.274 | 2.157 / 2.157 | 0.358 / 0.354 | **met** (`<= 16.6`) |
+| `notre-dame parvis` Floor | 9.846 / 9.473 | **9.710 / 9.748** (`+0.07`) | 0.259 / 0.260 | 1.100 / 1.108 | **1.359 / 1.368** | 2.452 / 2.456 | 0.819 / 0.824 | 0.136 / 0.137 | **met** (`<= 16.6`, `f+h <= 3.0`) |
+| `notre-dame parvis` Rich | 11.288 / 11.490 | **11.598 / 11.619** (`+0.22`) | 0.259 / 0.263 | 1.100 / 1.107 | 1.359 / 1.370 | 2.454 / 2.455 | 1.145 / 1.152 | 0.226 / 0.228 | **met** (`<= 16.6`) |
+| `mountains lake 12:00` Floor | 16.807 / 15.720 | 17.643 / **16.422** (`+0.77`) | 2.076 / 1.907 | 3.181 / 2.925 | 5.257 / 4.832 | 2.104 / 1.971 | 2.606 / 2.402 | 2.631 / 2.422 | **met** on cool pair 2 (`<= 16.6`; pair 1 at 96 C load 13–14) |
+| `mountains lake 12:00` Rich | 19.469 / 19.425 | 20.466 / 20.406 (`+0.99`) | 1.900 / 1.917 | 2.949 / 2.936 | 4.849 / 4.853 | 1.977 / 1.969 | 3.687 / 3.661 | 3.610 / 3.584 | pre-existing over `16.6` on base (`19.45 ms`) |
