@@ -90,7 +90,7 @@ pub struct RosePlate {
 |---|---|---|
 | 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows) | dev | done (deviations: updated `masonry.rs` rose ray test, `determinism.rs` pins, `facade.rs`/`vaults.rs` glazing call sites) |
 | 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | done (deviations: updated `determinism.rs` pins, `SOURCES.md`, added `--time 22:00` candlelit choir check in `gpu_notre_dame.rs`) |
-| 3: Grown Île de la Cité trees (`apps/flora`), `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | not started |
+| 3: Grown Île de la Cité trees (`apps/flora`), `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | done (deviations: appended 8 flora rows in `materials.txt`, updated `Cargo.lock`) |
 | 4: Owner flagship showcase window across day, golden hour and candlelit night | human | not started |
 | 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings | dev | not started |
 
@@ -104,6 +104,10 @@ pub struct RosePlate {
 - **Phase 2 (`apps/notre-dame`, `apps/flythrough`):**
   - Appended `9` sculpture/furnishing material rows (`nd-verdigris`, `nd-verdigris-dark`, `nd-bronze`, `nd-organ-pipe`, `nd-choir-oak`, `nd-marble`, `nd-wax`, `nd-candle-flame`, `nd-velvet`) at the end of `apps/notre-dame/assets/materials.txt` (`218 <= 256` total standalone rows).
   - Updated `apps/notre-dame/assets/SOURCES.md` for the `13` clean-room `.vox` prefabs (`2.09 MiB < 5 MiB`), re-pinned `determinism.rs` hashes (1-thread == 4-thread intact), and added a bounded `--time 22:00` candlelit Choir GPU proof in `apps/flythrough/tests/gpu_notre_dame.rs`.
+- **Phase 3 (`apps/notre-dame`, `crates/svet-runtime`, `apps/flythrough`, `apps/tester`, `docs/flythrough.md`):**
+  - Appended `8` flora tree material rows (`nd-bark`, `nd-bark-dark`, `nd-leaf-1..3`, `nd-willow-1..3`) at the end of `apps/notre-dame/assets/materials.txt` (`226 <= 256` total standalone rows; existing rows `1..91` untouched) and kept Square Jean-XXIII & Seine quay tree planting localized at the end of `apps/notre-dame/src/island.rs`.
+  - Updated `Cargo.lock` for the workspace path dependency `notre-dame -> flora`.
+  - Logged full RTX 3080 Laptop (`Floor`, `High`, `Rich`) settled frame/VRAM/RAM, warm startup and `--path notre-dame --path-mode bench` flight-sync p99 readings in `docs/plans/logs/0179.md`.
 
 ### Close triggers
 

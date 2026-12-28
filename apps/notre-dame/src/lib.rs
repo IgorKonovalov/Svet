@@ -67,7 +67,7 @@ pub const MATERIALS: &str = include_str!("../assets/materials.txt");
 /// Canonical named non-glass row names in [`MATERIALS`] order (`192` contiguous
 /// `nd-glass-000`..`nd-glass-191` `TRANSLUCENT` stained-glass rows sit between `nd-lead-came`
 /// and the Phase 2 sculpture/furnishing rows).
-pub const ROW_NAMES: [&str; 25] = [
+pub const ROW_NAMES: [&str; 33] = [
     "nd-ashlar",
     "nd-trim",
     "nd-plinth",
@@ -93,6 +93,14 @@ pub const ROW_NAMES: [&str; 25] = [
     "nd-wax",
     "nd-candle-flame",
     "nd-velvet",
+    "nd-bark",
+    "nd-bark-dark",
+    "nd-leaf-1",
+    "nd-leaf-2",
+    "nd-leaf-3",
+    "nd-willow-1",
+    "nd-willow-2",
+    "nd-willow-3",
 ];
 
 /// Parses [`MATERIALS`] into a [`MaterialFile`].
@@ -133,6 +141,14 @@ pub struct Rows {
     pub wax: MaterialId,
     pub candle_flame: MaterialId,
     pub velvet: MaterialId,
+    pub bark: MaterialId,
+    pub bark_dark: MaterialId,
+    pub leaf_1: MaterialId,
+    pub leaf_2: MaterialId,
+    pub leaf_3: MaterialId,
+    pub willow_1: MaterialId,
+    pub willow_2: MaterialId,
+    pub willow_3: MaterialId,
     /// First [`MaterialId`] of `192` contiguous `TRANSLUCENT` stained-glass rows (`nd-glass-000`..`nd-glass-191`).
     pub glass_base: MaterialId,
 }
@@ -189,6 +205,14 @@ impl Rows {
             wax: find("nd-wax")?,
             candle_flame: find("nd-candle-flame")?,
             velvet: find("nd-velvet")?,
+            bark: find("nd-bark")?,
+            bark_dark: find("nd-bark-dark")?,
+            leaf_1: find("nd-leaf-1")?,
+            leaf_2: find("nd-leaf-2")?,
+            leaf_3: find("nd-leaf-3")?,
+            willow_1: find("nd-willow-1")?,
+            willow_2: find("nd-willow-2")?,
+            willow_3: find("nd-willow-3")?,
             glass_base,
         })
     }
@@ -308,11 +332,13 @@ impl FarColSummary {
 }
 
 impl NotreDameSource {
-    /// Creates a [`NotreDameSource`] writing `rows` with all bespoke `.vox` sculptures and
-    /// liturgical furnishings stamped via shared `(Arc<Prefab>, Rot)` placements.
+    /// Creates a [`NotreDameSource`] writing `rows` with all bespoke `.vox` sculptures,
+    /// liturgical furnishings and grown Ile de la Cite broadleaf/willow trees stamped via
+    /// shared `(Arc<Prefab>, Rot)` placements.
     pub fn new(seed: u64, rows: Rows) -> Self {
         let manifest = Arc::new(sculptures::manifest(&rows));
-        let placements = manifest.all_placements();
+        let mut placements = manifest.all_placements();
+        placements.extend(island::park_and_quay_tree_placements(seed, &rows));
         let mut stamped_chunks = BTreeSet::new();
         for (prefab, origin, rot) in &placements {
             let sz = rot.apply_size(prefab.size());

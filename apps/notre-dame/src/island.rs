@@ -714,3 +714,171 @@ pub fn water_tint_corner(gx: i32, gy: i32) -> [u8; 4] {
     let t = (depth * 256) / 100;
     std::array::from_fn(|k| ((SHALLOW[k] * (256 - t) + DEEP[k] * t + 128) >> 8) as u8)
 }
+
+/// Grown broadleaf and weeping-willow tree placements across Square Jean-XXIII (east and
+/// south-east of the cathedral chevet) and along the Seine quays, reusing `apps/flora`
+/// recipes (`ADR-0141`, `Plan 0199`, `Plan 0179 Phase 3`) scaled to `5 cm` voxels.
+///
+/// Four unique grown [`svet_world::Prefab`] specimens (`2` broadleaf park trees + `2` Seine
+/// weeping willows) are cached per `(seed, rows)` and stamped across `28` sites using rotated
+/// shared `(Arc<Prefab>, VoxelCoord, Rot)` placements.
+pub fn park_and_quay_tree_placements(
+    seed: u64,
+    rows: &Rows,
+) -> Vec<(
+    std::sync::Arc<svet_world::Prefab>,
+    svet_world::VoxelCoord,
+    svet_world::Rot,
+)> {
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    use flora::broadleaf::{BroadleafOverrides, beech_recipe, grow_broadleaf_near, willow_recipe};
+    use flora::{FloraPalette, Habit};
+    use svet_world::{Prefab, Rot, VoxelCoord};
+
+    type TreeSpec = (Arc<Prefab>, [i32; 3]);
+    type TreeCache = Vec<(u64, Rows, [TreeSpec; 4])>;
+    static CACHE: OnceLock<Mutex<TreeCache>> = OnceLock::new();
+
+    let mutex = CACHE.get_or_init(|| Mutex::new(Vec::new()));
+    let specs: [TreeSpec; 4] = {
+        let mut guard = mutex
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((_, _, cached)) = guard.iter().find(|(s, r, _)| *s == seed && r == rows) {
+            cached.clone()
+        } else {
+            let leaves = [rows.leaf_1, rows.leaf_2, rows.leaf_3];
+            let willows = [rows.willow_1, rows.willow_2, rows.willow_3];
+            let pal = FloraPalette {
+                bark: rows.bark,
+                bark_dark: rows.bark_dark,
+                bark_pale: rows.bark,
+                bark_gray: rows.bark,
+                sapwood: rows.oak_plank,
+                heartwood: rows.oak_beam,
+                beech_leaves: leaves,
+                willow_leaves: willows,
+                ..FloraPalette::test_palette()
+            };
+
+            let mut broad_r = beech_recipe(&pal);
+            broad_r.height = (200, 240); // 10-12 m Parisian park broadleaf at 5 cm
+            broad_r.radius = (62, 76);
+            broad_r.trunk_cap = (7, 9);
+            broad_r.plate_radius_xy = 10;
+            broad_r.plate_thickness_z = 4;
+
+            let mut willow_r = willow_recipe(&pal);
+            willow_r.height = (176, 208); // 8.8-10.4 m Seine weeping willow at 5 cm
+            willow_r.radius = (58, 72);
+            willow_r.trunk_cap = (6, 8);
+            willow_r.plate_radius_xy = 9;
+            willow_r.plate_thickness_z = 7;
+
+            let g0 = grow_broadleaf_near(
+                &broad_r,
+                seed ^ 0x1790_0001,
+                Habit::Natural,
+                BroadleafOverrides::default(),
+            );
+            let g1 = grow_broadleaf_near(
+                &broad_r,
+                seed ^ 0x1790_0002,
+                Habit::Natural,
+                BroadleafOverrides::default(),
+            );
+            let w0 = grow_broadleaf_near(
+                &willow_r,
+                seed ^ 0x1790_0003,
+                Habit::Natural,
+                BroadleafOverrides::default(),
+            );
+            let w1 = grow_broadleaf_near(
+                &willow_r,
+                seed ^ 0x1790_0004,
+                Habit::Natural,
+                BroadleafOverrides::default(),
+            );
+            let built: [TreeSpec; 4] = [
+                (Arc::new(g0.prefab), g0.anchor),
+                (Arc::new(g1.prefab), g1.anchor),
+                (Arc::new(w0.prefab), w0.anchor),
+                (Arc::new(w1.prefab), w1.anchor),
+            ];
+            guard.push((seed, *rows, built.clone()));
+            built
+        }
+    };
+
+    let rots = [
+        Rot::IDENTITY,
+        crate::sculptures::rot_90(),
+        crate::sculptures::rot_180(),
+        crate::sculptures::rot_270(),
+    ];
+
+    // `(x, y, spec_idx 0..4)` planted across Square Jean-XXIII (`GroundKind::Park`) and
+    // along the Seine quays (clear of bridges, cathedral chevet and `--shot quai` / `--path`).
+    let sites: &[(i32, i32, usize)] = &[
+        // Square Jean-XXIII broadleaf grove east of the cathedral chevet (`x in 2860..3920`)
+        (2920, 420, 0),
+        (2940, -180, 1),
+        (3080, 620, 1),
+        (3120, 260, 0),
+        (3140, -140, 0),
+        (3340, 480, 1),
+        (3360, 260, 0),
+        (3380, -120, 1),
+        (3560, 380, 0),
+        (3580, -20, 1),
+        (3740, 280, 0),
+        (3760, 40, 1),
+        // South-east chevet lawn (`x in 1960..2700`, `y in -860..-740`)
+        (2060, -790, 0),
+        (2360, -790, 1),
+        (2640, -770, 0),
+        // Eastern Square Jean-XXIII prow weeping willows overlooking the Seine confluence
+        (3880, 240, 2),
+        (3940, 160, 3),
+        (3660, -220, 2),
+        (3480, 680, 3),
+        // Left Bank Quai de Montebello & Quai de la Tournelle riverside willows & plane trees
+        // (east and west of `--shot quai`'s `[-680, -1820]` sightline, clear of bridges)
+        (-1360, -1880, 2),
+        (-1080, -1870, 0),
+        (-120, -1840, 3),
+        (320, -1830, 2),
+        (760, -1820, 1),
+        (1240, -1810, 3),
+        (1720, -1810, 2),
+        (2280, -1810, 0),
+        (3560, -1820, 3),
+    ];
+
+    let mut out = Vec::with_capacity(sites.len());
+    for (idx, &(wx, wy, spec_i)) in sites.iter().enumerate() {
+        let col = site_column(wx, wy);
+        let rot = rots[idx % 4];
+        let (ref prefab, anchor) = specs[spec_i];
+        let sz = prefab.size();
+        // Rotate local anchor inside the prefab's `[0..sz]` box so trunk meets `(wx, wy, ground_z)`.
+        let ra = rot.apply(anchor);
+        let mut rmin = [0i32; 3];
+        for c0 in [0, sz[0] as i32 - 1] {
+            for c1 in [0, sz[1] as i32 - 1] {
+                let p = rot.apply([c0, c1, 0]);
+                rmin[0] = rmin[0].min(p[0]);
+                rmin[1] = rmin[1].min(p[1]);
+            }
+        }
+        let anchor_rot = [ra[0] - rmin[0], ra[1] - rmin[1], anchor[2]];
+        let origin = VoxelCoord([
+            wx - anchor_rot[0],
+            wy - anchor_rot[1],
+            col.ground_z - anchor_rot[2],
+        ]);
+        out.push((Arc::clone(prefab), origin, rot));
+    }
+    out
+}

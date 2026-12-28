@@ -655,11 +655,12 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
+    } else if args.mode.is_notre_dame() {
+        Some(Scene::NotreDame)
     } else if args.mode.is_beach()
         || args.mode.is_mountains()
         || args.mode.is_level()
         || args.mode.room().is_some()
-        || args.mode.is_notre_dame()
         || args.mode.is_specimens()
     {
         None

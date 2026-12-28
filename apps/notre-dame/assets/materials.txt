@@ -1108,3 +1108,37 @@ material nd-candle-flame
 material nd-velvet
   albedo 0.48 0.07 0.08
   roughness 0.90
+
+# Parisian park broadleaf and Seine quay weeping-willow bark & foliage rows (Plan 0179 Phase 3,
+# reusing apps/flora broadleaf/willow recipes at 5 cm scale).
+material nd-bark
+  albedo 0.28 0.22 0.17
+  roughness 0.90
+
+material nd-bark-dark
+  albedo 0.18 0.14 0.10
+  roughness 0.92
+
+material nd-leaf-1
+  albedo 0.17 0.34 0.11
+  roughness 0.78
+
+material nd-leaf-2
+  albedo 0.12 0.26 0.09
+  roughness 0.82
+
+material nd-leaf-3
+  albedo 0.08 0.18 0.06
+  roughness 0.86
+
+material nd-willow-1
+  albedo 0.24 0.38 0.14
+  roughness 0.76
+
+material nd-willow-2
+  albedo 0.17 0.30 0.11
+  roughness 0.80
+
+material nd-willow-3
+  albedo 0.11 0.21 0.08
+  roughness 0.84
