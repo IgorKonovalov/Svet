@@ -93,6 +93,11 @@ pub struct BodyShape {
     /// Mass-weighted average `Material::compressive_strength` across breakable voxels (`0` =
     /// unbreakable).
     pub(crate) fracture_strength: u16,
+    /// Mass-weighted average `Material::tensile_strength` across breakable voxels (`0` =
+    /// unbreakable).
+    pub(crate) tensile_strength: u16,
+    /// Mass-weighted average surface `Material::hardness` (`1..=65535`).
+    pub(crate) hardness: u16,
     /// Approximate cross-section area in voxels (`cbrt(solid_voxels^2)`), for impact stress.
     pub(crate) cross_section_voxels: u32,
 }
@@ -104,6 +109,8 @@ struct ShapeAccum<'a> {
     mass_sum: i128,
     breakable_mass: i128,
     strength_num: i128,
+    tensile_num: i128,
+    hardness_num: i128,
     com_num: [i128; 3],
     s_xx: i128,
     s_yy: i128,
@@ -122,6 +129,8 @@ struct ShapeAccum<'a> {
     last_fric: i64,
     last_rest: i64,
     last_strength: i64,
+    last_tensile: i64,
+    last_hardness: i64,
     last_mat_slot: usize,
     fast_i64: bool,
     grid: [u32; 3],
@@ -150,6 +159,8 @@ impl<'a> ShapeAccum<'a> {
             mass_sum: 0,
             breakable_mass: 0,
             strength_num: 0,
+            tensile_num: 0,
+            hardness_num: 0,
             com_num: [0; 3],
             s_xx: 0,
             s_yy: 0,
@@ -168,6 +179,8 @@ impl<'a> ShapeAccum<'a> {
             last_fric: 0,
             last_rest: 0,
             last_strength: 0,
+            last_tensile: 0,
+            last_hardness: 200,
             last_mat_slot: usize::MAX,
             fast_i64,
             grid,
@@ -189,12 +202,15 @@ impl<'a> ShapeAccum<'a> {
             let row = self.materials.get(mat);
             self.last_density = i64::from(row.map_or(1000u16, |m| m.density).max(1));
             self.last_fric = i64::from(row.map_or(128u8, |m| m.friction));
-            self.last_rest = i64::from(row.map_or(25u8, |m| m.restitution));
-            self.last_strength = if self.materials.is_indestructible(mat) {
-                0
+            self.last_rest = i64::from(row.map_or(12u8, |m| m.restitution));
+            self.last_hardness = i64::from(row.map_or(200u16, |m| m.hardness).max(1));
+            if self.materials.is_indestructible(mat) {
+                self.last_strength = 0;
+                self.last_tensile = 0;
             } else {
-                i64::from(row.map_or(1000u16, |m| m.compressive_strength))
-            };
+                self.last_strength = i64::from(row.map_or(1000u16, |m| m.compressive_strength));
+                self.last_tensile = i64::from(row.map_or(250u16, |m| m.tensile_strength));
+            }
             self.last_mat_slot = if let Some(i) = self.inline_mats[..self.inline_mat_len]
                 .iter()
                 .position(|&(m, _)| m == mat)
@@ -224,7 +240,9 @@ impl<'a> ShapeAccum<'a> {
         if self.last_strength > 0 {
             self.breakable_mass += i128::from(d);
             self.strength_num += i128::from(d * self.last_strength);
+            self.tensile_num += i128::from(d * self.last_tensile);
         }
+        self.hardness_num += i128::from(d * self.last_hardness);
         self.fric_num += i128::from(d * self.last_fric);
         self.rest_num += i128::from(d * self.last_rest);
 
@@ -287,6 +305,13 @@ impl<'a> ShapeAccum<'a> {
         } else {
             0
         };
+        let tensile_strength = if self.breakable_mass > 0 && self.solid_voxels >= 10 {
+            div_round(self.tensile_num, self.breakable_mass).clamp(1, i128::from(u16::MAX)) as u16
+        } else {
+            0
+        };
+        let hardness =
+            div_round(self.hardness_num, self.mass_sum).clamp(1, i128::from(u16::MAX)) as u16;
         let cross_section_voxels =
             cbrt_u64(u64::from(self.solid_voxels).saturating_mul(u64::from(self.solid_voxels)))
                 .max(1) as u32;
@@ -412,6 +437,8 @@ impl<'a> ShapeAccum<'a> {
             dominant_material,
             bound_radius,
             fracture_strength,
+            tensile_strength,
+            hardness,
             cross_section_voxels,
         })
     }

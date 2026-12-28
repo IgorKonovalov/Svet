@@ -34,9 +34,9 @@ fn eight_seeded_128_tick_runs_conserve_census_replay_and_sync() {
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, bumped to
-    // LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(batch_hash, 0x2e22_c3dd_27f3_50d1);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, updated for
+    // Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x70e1_8274_acc0_8bab);
 }
 
 #[test]
@@ -89,8 +89,8 @@ fn eight_seeded_128_tick_liquid_runs_replay_sync_and_match_vector_pin() {
     }
     let batch_hash = batch.finish();
     // Cross-platform liquid buoyancy determinism vector pin (docs/nfr.md §6, Plan 0184 Phase 5,
-    // bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(batch_hash, 0x1278_6e10_b5a2_a9e0);
+    // updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x6226_c9ea_6aee_9fcd);
 }
 
 #[test]
@@ -123,8 +123,8 @@ fn eight_seeded_carve_fracture_step_scenarios_conserve_voxels_with_zero_desync()
     }
     let batch_hash = batch.finish();
     // Cross-platform carve/fracture/paging determinism vector pin (docs/nfr.md §6, Plan 0195
-    // Phase 5, bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(batch_hash, 0xaf44_c9b3_a32a_e357);
+    // Phase 5, updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x6456_9106_b703_2600);
 }
 
 #[test]
@@ -152,6 +152,6 @@ fn eight_seeded_shear_crush_cascade_runs_replay_with_zero_desync_and_sync_coarse
     }
     let batch_hash = batch.finish();
     // Cross-platform shear/crush/cascade determinism vector pin (docs/nfr.md §6, Plan 0197
-    // Phase 5, bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(batch_hash, 0x3154_78cd_b32f_f056);
+    // Phase 5, updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0xa332_ac6f_d34d_e6d7);
 }

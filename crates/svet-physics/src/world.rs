@@ -404,6 +404,8 @@ impl BodyWorld {
         b.dominant_material = shape.dominant_material;
         b.prefab_id = prefab.id();
         b.fracture_strength = shape.fracture_strength;
+        b.tensile_strength = shape.tensile_strength;
+        b.hardness = shape.hardness;
         b.cross_section_voxels = shape.cross_section_voxels;
         b.sleeping = false;
         b.sleep_ticks = 0;

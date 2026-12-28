@@ -64,8 +64,14 @@ pub struct RigidBody {
     pub sleep_ticks: u16,
     /// Cached `Q30` rotation matrix corresponding to `rot_q30` (updated on spawn and integration).
     pub(crate) rot_mat: Mat3Q30,
-    /// Cached mass-weighted `Material::strength` across breakable voxels (`0` = unbreakable).
+    /// Cached mass-weighted `Material::compressive_strength` across breakable voxels (`0` =
+    /// unbreakable).
     pub(crate) fracture_strength: u16,
+    /// Cached mass-weighted `Material::tensile_strength` across breakable voxels (`0` =
+    /// unbreakable).
+    pub(crate) tensile_strength: u16,
+    /// Cached mass-weighted surface `Material::hardness` (`1..=65535`).
+    pub(crate) hardness: u16,
     /// Cached cross-section area in voxels (`cbrt(solid_voxels^2)`).
     pub(crate) cross_section_voxels: u32,
 }
@@ -101,6 +107,8 @@ impl RigidBody {
             sleep_ticks: 0,
             rot_mat: quat_q30_matrix(rot_q30),
             fracture_strength: shape.fracture_strength,
+            tensile_strength: shape.tensile_strength,
+            hardness: shape.hardness,
             cross_section_voxels: shape.cross_section_voxels,
         }
     }
@@ -178,7 +186,7 @@ impl Default for SolverSettings {
             gravity: -8,
             velocity_iterations: 10,
             position_iterations: 4,
-            linear_damping: 2,
+            linear_damping: 1,
             angular_damping: 4,
             max_linear_speed: 16 * FIXED_ONE,
             max_angular_speed: ANG_ONE as i32,
@@ -187,7 +195,7 @@ impl Default for SolverSettings {
             position_baumgarte: 128,
             sleep_linear_threshold: 4,
             sleep_angular_threshold: 256,
-            sleep_ticks: 24,
+            sleep_ticks: 10,
         }
     }
 }
@@ -365,8 +373,14 @@ pub(crate) fn apply_gravity_and_damping(b: &mut RigidBody, settings: &SolverSett
     let lin_keep = i128::from(1024u16.saturating_sub(settings.linear_damping));
     let ang_keep = i64::from(1024u16.saturating_sub(settings.angular_damping));
     for k in 0..3 {
-        // Truncate toward zero so small residual motion dies out cleanly.
-        let lv = (i128::from(b.lin_vel.0[k]) * lin_keep) / 1024;
+        // Round moving velocities unbiasedly so fixed-point damping does not bias gravity;
+        // truncate calm velocities toward zero so residual resting motion dies out cleanly.
+        let raw_lv = i128::from(b.lin_vel.0[k]) * lin_keep;
+        let lv = if b.lin_vel.0[k].abs() > settings.sleep_linear_threshold {
+            shr_round(raw_lv, 10)
+        } else {
+            raw_lv / 1024
+        };
         b.lin_vel.0[k] = lv.clamp(
             -i128::from(settings.max_linear_speed),
             i128::from(settings.max_linear_speed),
@@ -495,6 +509,37 @@ pub(crate) fn solve_manifolds_active(
             solve_velocity_manifold(&mut scratch.work, pm, &mut manifolds[pm.manifold_idx]);
         }
     }
+    // 2b. LCP complementarity convergence for inelastic multi-point impacts (ADR-0144): when
+    // `restitution_bias == 0`, multi-corner Gauss-Seidel can leave a tiny `+v_n` overshoot on
+    // high-speed flat impacts (`j_n > 0 && v_n > 0`). Converge normal impulses cleanly to zero.
+    for pm in &scratch.prepared {
+        if pm.len <= 1 || (0..pm.len).any(|pi| pm.points[pi].restitution_bias > 0) {
+            continue;
+        }
+        let m = &mut manifolds[pm.manifold_idx];
+        for _ in 0..16 {
+            let mut overshoot = false;
+            for pi in 0..pm.len {
+                let p = &pm.points[pi];
+                let c = &mut m.points[pi];
+                let v_rel = rel_vel_work(&scratch.work, pm.idx_a, pm.idx_b, p.r_a, p.r_b);
+                let v_n = shr_round(dot64(v_rel, pm.axes[0]), Q30_SHIFT) as i64;
+                if c.normal_impulse > 0 && v_n > (1 << (VEL_SUB_SHIFT - 2)) {
+                    overshoot = true;
+                }
+                let dj = shr_round(i128::from(-v_n) * p.eff_m[0], EFF_MASS_SHIFT);
+                let new_jn = (c.normal_impulse + dj).max(0);
+                let delta_jn = new_jn - c.normal_impulse;
+                c.normal_impulse = new_jn;
+                if delta_jn != 0 {
+                    pm.apply_axis(&mut scratch.work, pi, 0, delta_jn, false);
+                }
+            }
+            if !overshoot {
+                break;
+            }
+        }
+    }
 
     // 3. Split-impulse position stabilization iterations (zero energy injection into lin/ang vel).
     for _ in 0..settings.position_iterations {
@@ -601,7 +646,22 @@ fn prepare_manifold(
         let v_rel = rel_vel_work(work, slot_a, slot_b, r_a, r_b);
         let v_n = shr_round(dot64(v_rel, m.normal), Q30_SHIFT) as i64;
         let rest_thresh_hi = settings.restitution_threshold << VEL_SUB_SHIFT;
-        let restitution_bias = if v_n < -rest_thresh_hi {
+        // Clamp elastic restitution to zero when Hertzian normal impact stress reaches
+        // compressive yield so falling masonry thuds dead without bouncing (ADR-0144).
+        let yielded = if m.yield_strength > 0 && v_n < -rest_thresh_hi {
+            let v_abs = (-i128::from(v_n)) >> VEL_SUB_SHIFT;
+            let eff_mass = match body_a {
+                Some(ba) => i128::from(ba.mass.min(body_b.mass)),
+                None => i128::from(body_b.mass),
+            };
+            let area = i128::from(body_b.cross_section_voxels.max(1));
+            let stress_hertz =
+                ((eff_mass / area) * v_abs * i128::from(m.eff_hardness.max(1))) / (256 * 200);
+            stress_hertz >= i128::from(m.yield_strength) * 12
+        } else {
+            false
+        };
+        let restitution_bias = if v_n < -rest_thresh_hi && !yielded && m.restitution > 0 {
             shr_round((-i128::from(v_n)) * i128::from(m.restitution), 8) as i64
         } else {
             0

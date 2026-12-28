@@ -141,6 +141,7 @@ test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
   assert.deepEqual(tests, [
     "buoyancy",
     "carve",
+    "constitutive",
     "cpu",
     "crush",
     "fracture",

@@ -274,9 +274,9 @@ fn eight_seeded_runs_replay_and_sync_bit_identically() {
         batch.write(&ch.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, bumped to
-    // LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(batch_hash, 0x9d3f_404a_8c50_c9d2);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, updated for
+    // Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(batch_hash, 0x641f_79d0_b4fb_89af);
 }
 
 /// Detaching a shoreline cell containing both solid rock/wood and `MaterialFlags::LIQUID`
@@ -1001,8 +1001,8 @@ fn carve_fracture_and_vxp_paging_replay_and_sync_bit_identically() {
     h.write(&vxp_bytes);
     let pin = h.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0195 Phase 5, ADR-0137,
-    // bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(pin, 0x6f01_fd97_ff14_d9c1);
+    // updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(pin, 0x7f72_7588_c27f_38e0);
 }
 
 fn build_shear_cascade_world(extent: ChunkExtent, table: &MaterialTable) -> World {
@@ -1180,6 +1180,6 @@ fn shear_crush_and_cascade_replay_and_sync_bit_identically() {
     h.write(&bytes);
     let pin = h.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0197 Phase 5, ADR-0139,
-    // bumped to LOG_FORMAT 7 in Plan 0205 Phase 1).
-    assert_eq!(pin, 0xbb01_99ff_151a_b37d);
+    // updated for Plan 0205 Phase 2 series-compliance restitution and yield clamping).
+    assert_eq!(pin, 0x0525_2ba5_1520_5c08);
 }
