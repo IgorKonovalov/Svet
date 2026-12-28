@@ -1,0 +1,101 @@
+---
+import meta from "../generated/engine-meta.json";
+
+const minorVersion = meta.version.split(".").slice(0, 2).join(".");
+
+const cargoSnippet = `[dependencies]
+# Umbrella facade: world, sim, entity, physics, assets, audio, net, render, app, runtime
+svet = "${minorVersion}"
+
+# Headless server / simulation subset (zero GPU dependencies):
+svet = { version = "${minorVersion}", default-features = false, features = ["world", "sim", "physics", "net"] }`;
+
+const rustSnippet = `use svet::world::{
+    AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, MaterialTable, Mode, World,
+};
+
+let mut table = MaterialTable::new();
+let stone = table.push(Material::named("stone"));
+let ore = table.push(Material::named("ore"));
+
+let ground = FnSource(move |v: [i32; 3]| match v[2] {
+    20 => ore,
+    z if z < 32 => stone,
+    _ => AIR,
+});
+let world = World::generate(ChunkExtent::new([0; 3], [1; 3]), &ground, &table);
+let (mut writer, _residency) = world.into_writer();
+
+let dug = writer
+    .apply(&EditOp::sphere(Fixed3::voxels([32, 32, 24]), 8 * FIXED_ONE, Mode::Carve))
+    .unwrap();
+assert_eq!(dug.changed_from, [(stone, 2012), (ore, 164)]);`;
+
+const flySnippet = `# 1.5 km alpine mountains · 5 cm Notre-Dame · eroded canyon · 1 km woods · egui editor
+cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30
+cargo run --release -p flythrough -- --source notre-dame --shot parvis --time 16:45
+cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00
+cargo run --release -p svet-editor -- --source ruins`;
+---
+
+<section id="quickstart" class="section">
+  <div class="container">
+    <p class="eyebrow">Quickstart</p>
+    <h2 class="section-title">Drop in the umbrella crate or compile headless</h2>
+    <p class="section-lead">
+      Depend on <code>svet</code> for the full engine stack, or opt out with
+      <code>default-features = false</code> for a pure-CPU deterministic server, physics or edit
+      pipeline. Every edit returns exact per-material voxel counts and touched chunk bounds.
+    </p>
+
+    <div class="qs-grid">
+      <div class="code-frame">
+        <div class="code-bar">
+          <span>Cargo.toml · crates.io v{meta.version}</span>
+          <button class="copy-btn" type="button" data-copy={cargoSnippet}>
+            Copy
+          </button>
+        </div>
+        <pre><code>{cargoSnippet}</code></pre>
+      </div>
+
+      <div class="code-frame">
+        <div class="code-bar">
+          <span>Build scenes from source · Rust {meta.rustVersion}+</span>
+          <button class="copy-btn" type="button" data-copy={flySnippet}>
+            Copy
+          </button>
+        </div>
+        <pre><code>{flySnippet}</code></pre>
+      </div>
+
+      <div class="code-frame qs-wide">
+        <div class="code-bar">
+          <span>Headless deterministic sphere carve · svet::world</span>
+          <button class="copy-btn" type="button" data-copy={rustSnippet}>
+            Copy
+          </button>
+        </div>
+        <pre><code>{rustSnippet}</code></pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+  .qs-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .qs-wide {
+    grid-column: 1 / -1;
+  }
+
+  @media (max-width: 860px) {
+    .qs-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

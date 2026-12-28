@@ -1,0 +1,55 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import meta from "../generated/engine-meta.json";
+
+const title = "404 — Svet Voxel Engine";
+const description = "The requested page was not found on svetengine.com.";
+---
+
+<BaseLayout title={title} description={description} pathname="/404.html" noindex={true}>
+  <main id="main-content" class="container not-found">
+    <p class="eyebrow">HTTP 404 · svet v{meta.version}</p>
+    <h1 class="not-found-title">Page not found</h1>
+    <p class="section-lead">
+      That route does not exist on <code>svetengine.com</code>. Head back to the main overview, read
+      the API docs on <code>docs.rs</code>, or inspect the generated LLM digest.
+    </p>
+    <div class="not-found-actions">
+      <a class="btn btn-primary" href="/">
+        Back to svetengine.com
+      </a>
+      <a class="btn" href="https://docs.rs/svet">
+        docs.rs/svet
+      </a>
+      <a class="btn" href="/llms.txt">
+        /llms.txt
+      </a>
+      <a class="btn" href={meta.repository}>
+        GitHub
+      </a>
+    </div>
+  </main>
+</BaseLayout>
+
+<style>
+  .not-found {
+    min-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-block: 4rem;
+  }
+
+  .not-found-title {
+    margin: 0 0 0.75rem;
+    font-size: clamp(2rem, 5vw, 3rem);
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+  }
+
+  .not-found-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+  }
+</style>

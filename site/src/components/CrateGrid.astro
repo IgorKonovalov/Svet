@@ -1,0 +1,101 @@
+---
+import meta from "../generated/engine-meta.json";
+
+const tierMeta: Record<string, { label: string; cls: string }> = {
+  umbrella: { label: "Umbrella", cls: "badge-accent" },
+  headless: { label: "Headless · Deterministic", cls: "badge-emerald" },
+  "gpu-shell": { label: "GPU · Shell · Audio", cls: "badge-cyan" },
+  "runtime-scripting": { label: "Runtime · Wasm", cls: "" },
+};
+---
+
+<section id="crates" class="section">
+  <div class="container">
+    <p class="eyebrow">Modular Workspace · v{meta.version}</p>
+    <h2 class="section-title">{meta.crates.length} published crates on crates.io</h2>
+    <p class="section-lead">
+      Every subsystem compiles standalone with explicit boundaries: headless crates never pull in
+      <code>wgpu</code> or a windowing stack, and nothing under <code>crates/</code> hardcodes
+      gameplay rules.
+    </p>
+
+    <div class="crate-grid">
+      {meta.crates.map((crate) => {
+        const badge = tierMeta[crate.tier] ?? { label: crate.tier, cls: "" };
+        return (
+          <article class="card crate-card">
+            <div class="crate-top">
+              <h3 class="crate-name mono">{crate.name}</h3>
+              <span class:list={["badge", badge.cls]}>{badge.label}</span>
+            </div>
+            <p class="crate-desc">{crate.description}</p>
+            <div class="crate-links">
+              <a href={crate.docsRsUrl}>docs.rs</a>
+              <span aria-hidden="true">·</span>
+              <a href={crate.cratesIoUrl}>crates.io</a>
+            </div>
+          </article>
+        );
+      })}
+    </div>
+  </div>
+</section>
+
+<style>
+  .crate-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+
+  .crate-card {
+    padding: 1.1rem 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .crate-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+  }
+
+  .crate-name {
+    margin: 0;
+    font-size: 0.98rem;
+    color: var(--fg);
+  }
+
+  .crate-desc {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--fg-muted);
+    line-height: 1.5;
+    flex: 1;
+  }
+
+  .crate-links {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    color: var(--fg-dim);
+    padding-top: 0.25rem;
+  }
+
+  @media (max-width: 980px) {
+    .crate-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 640px) {
+    .crate-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

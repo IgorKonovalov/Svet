@@ -1,0 +1,150 @@
+---
+import meta from "../generated/engine-meta.json";
+
+const groups = [
+  {
+    id: "outdoors",
+    label: "Outdoors, Alpine Relief & Ruins",
+    shots: meta.shots.filter((s) => s.category === "outdoors"),
+  },
+  {
+    id: "architecture-light",
+    label: "Cathedrals, Stained Glass, Castles & Night Sky",
+    shots: meta.shots.filter((s) => s.category === "architecture-light"),
+  },
+  {
+    id: "edits-entities",
+    label: "Runtime Edits, Surface Entities & Stats HUD",
+    shots: meta.shots.filter((s) => s.category === "edits-entities"),
+  },
+];
+---
+
+<section id="gallery" class="section">
+  <div class="container">
+    <p class="eyebrow">Reproducible Gallery</p>
+    <h2 class="section-title">Captured straight from the engine, reproducible by flag</h2>
+    <p class="section-lead">
+      Every still and animated WebP loop below is declared in <code>docs/images/shots.json</code>
+      and generated headlessly from <code>flythrough</code>. Copy any command to open the exact
+      scene locally.
+    </p>
+
+    {groups.map((group) => (
+      <div class="gallery-group">
+        <h3 class="gallery-heading">{group.label}</h3>
+        <div class="gallery-grid">
+          {group.shots.map((shot) => (
+            <figure class="card shot-card">
+              <div class="shot-media">
+                <img
+                  src={shot.src}
+                  alt={shot.shows}
+                  width={shot.width}
+                  height={shot.height}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </div>
+              <figcaption class="shot-body">
+                <div class="shot-title-row">
+                  <strong>{shot.title}</strong>
+                </div>
+                <p class="shot-shows">{shot.shows}</p>
+                <div class="shot-cli">
+                  <code class="mono">{shot.cli}</code>
+                  <button class="copy-btn" type="button" data-copy={shot.cli}>
+                    Copy
+                  </button>
+                </div>
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    ))}
+  </div>
+</section>
+
+<style>
+  .gallery-group + .gallery-group {
+    margin-top: 2.5rem;
+  }
+
+  .gallery-heading {
+    margin: 0 0 1rem;
+    font-size: 1.15rem;
+    color: var(--fg);
+    letter-spacing: -0.01em;
+  }
+
+  .gallery-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .shot-card {
+    margin: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .shot-media {
+    background: var(--bg-code);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .shot-media img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+
+  .shot-body {
+    padding: 0.95rem 1rem 1rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    flex: 1;
+  }
+
+  .shot-title-row strong {
+    font-size: 0.96rem;
+    line-height: 1.3;
+  }
+
+  .shot-shows {
+    margin: 0;
+    font-size: 0.84rem;
+    color: var(--fg-muted);
+    line-height: 1.5;
+    flex: 1;
+  }
+
+  .shot-cli {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.4rem 0.55rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-code);
+    margin-top: 0.25rem;
+  }
+
+  .shot-cli code {
+    font-size: 0.72rem;
+    color: var(--fg-dim);
+    overflow-x: auto;
+    white-space: nowrap;
+  }
+
+  @media (max-width: 820px) {
+    .gallery-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

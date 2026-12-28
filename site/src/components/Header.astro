@@ -1,0 +1,78 @@
+---
+import meta from "../generated/engine-meta.json";
+---
+
+<header class="site-header">
+  <div class="container header-inner">
+    <a class="brand" href="/">
+      <img src="/favicon.svg" alt="" width="24" height="24" />
+      <span class="brand-name">Svet</span>
+      <span class="badge badge-accent">v{meta.version}</span>
+    </a>
+    <nav class="site-nav" aria-label="Primary">
+      <a href="#quickstart">Quickstart</a>
+      <a href="#capabilities">Capabilities</a>
+      <a href="#gallery">Gallery</a>
+      <a href="#crates">Crates ({meta.crates.length})</a>
+      <a href="#agents">Agents &amp; LLMs</a>
+      <a href="https://docs.rs/svet">docs.rs</a>
+      <a href={meta.repository}>GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    background: rgba(8, 11, 16, 0.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .header-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1.25rem;
+    padding-block: 0.75rem;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    color: var(--fg);
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    text-decoration: none;
+  }
+
+  .brand:hover {
+    text-decoration: none;
+  }
+
+  .brand-name {
+    font-size: 1.05rem;
+  }
+
+  .site-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem 1.05rem;
+    font-size: 0.88rem;
+  }
+
+  .site-nav a {
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+
+  .site-nav a:hover {
+    color: var(--fg);
+    text-decoration: none;
+  }
+</style>

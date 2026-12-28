@@ -1,0 +1,49 @@
+name: svet-website
+region: fra
+domains:
+  - domain: svetengine.com
+    type: PRIMARY
+  - domain: www.svetengine.com
+    type: ALIAS
+  - domain: svetengine.org
+    type: ALIAS
+  - domain: www.svetengine.org
+    type: ALIAS
+static_sites:
+  - name: svet-website
+    github:
+      repo: IgorKonovalov/Svet
+      branch: main
+      deploy_on_push: true
+    source_dir: /
+    environment_slug: node-js
+    build_command: node scripts/sync-site.mjs && yarn --cwd site install --frozen-lockfile && yarn --cwd site build
+    output_dir: site/dist
+    error_document: 404.html
+ingress:
+  rules:
+    - match:
+        authority:
+          exact: www.svetengine.com
+      redirect:
+        authority: svetengine.com
+        redirect_code: 301
+    - match:
+        authority:
+          exact: svetengine.org
+      redirect:
+        authority: svetengine.com
+        redirect_code: 301
+    - match:
+        authority:
+          exact: www.svetengine.org
+      redirect:
+        authority: svetengine.com
+        redirect_code: 301
+    - match:
+        authority:
+          exact: svetengine.com
+        path:
+          prefix: /
+      component:
+        name: svet-website

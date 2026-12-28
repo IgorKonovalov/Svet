@@ -1,0 +1,47 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Header from "../components/Header.astro";
+import Hero from "../components/Hero.astro";
+import Quickstart from "../components/Quickstart.astro";
+import Pillars from "../components/Pillars.astro";
+import Gallery from "../components/Gallery.astro";
+import CrateGrid from "../components/CrateGrid.astro";
+import AgentWorkflow from "../components/AgentWorkflow.astro";
+import Footer from "../components/Footer.astro";
+
+const title = "Svet — Native Rust Voxel Engine";
+const description =
+  "A native Rust voxel engine, ray-marched in WGSL compute shaders via wgpu. 12 published crates on crates.io, deterministic integer edits, baked GI, physics and HRTF audio.";
+---
+
+<BaseLayout title={title} description={description} pathname="/">
+  <Header />
+  <main id="main-content">
+    <Hero />
+    <Quickstart />
+    <Pillars />
+    <Gallery />
+    <CrateGrid />
+    <AgentWorkflow />
+  </main>
+  <Footer />
+
+  <script is:inline>
+    document.addEventListener("click", (event) => {
+      const btn =
+        event.target instanceof Element ? event.target.closest("button[data-copy]") : null;
+      if (!btn || !navigator.clipboard) return;
+      const text = btn.getAttribute("data-copy");
+      if (!text) return;
+      navigator.clipboard.writeText(text).then(() => {
+        const prev = btn.textContent;
+        btn.textContent = "Copied";
+        btn.setAttribute("data-copied", "true");
+        setTimeout(() => {
+          btn.textContent = prev || "Copy";
+          btn.removeAttribute("data-copied");
+        }, 1600);
+      });
+    });
+  </script>
+</BaseLayout>

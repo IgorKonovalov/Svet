@@ -1,0 +1,63 @@
+---
+import meta from "../generated/engine-meta.json";
+
+export interface Props {
+  title: string;
+  description: string;
+  pathname?: string;
+  noindex?: boolean;
+}
+
+const { title, description, pathname = "/", noindex = false } = Astro.props;
+const siteOrigin = meta.homepage.replace(/\/$/, "");
+const canonical = new URL(pathname, `${siteOrigin}/`).toString();
+const ogImage = `${siteOrigin}/media/og-card.jpg`;
+
+const jsonLd = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  name: "Svet",
+  description,
+  version: meta.version,
+  url: siteOrigin,
+  codeRepository: meta.repository,
+  programmingLanguage: ["Rust", "WGSL"],
+  operatingSystem: ["Linux", "Windows", "macOS"],
+  license: ["https://opensource.org/licenses/MIT", "https://www.apache.org/licenses/LICENSE-2.0"],
+  sameAs: [
+    meta.repository,
+    "https://crates.io/crates/svet",
+    "https://docs.rs/svet",
+    meta.itchUrl,
+    meta.xUrl,
+  ],
+};
+---
+
+<title>{title}</title>
+<meta name="description" content={description} />
+<link rel="canonical" href={canonical} />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+{noindex && <meta name="robots" content="noindex, follow" />}
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Svet" />
+<meta property="og:title" content={title} />
+<meta property="og:description" content={description} />
+<meta property="og:url" content={canonical} />
+<meta property="og:image" content={ogImage} />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta
+  property="og:image:alt"
+  content="Svet native Rust voxel engine: morning panorama over grown woods, conifer spires, valley mist and distant hills"
+/>
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:site" content="@svet_voxel" />
+<meta name="twitter:title" content={title} />
+<meta name="twitter:description" content={description} />
+<meta name="twitter:image" content={ogImage} />
+
+<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />

@@ -26,3 +26,12 @@ docs/references/local/
 
 # Large .vox assets kept locally; each folder's README says how to regenerate them.
 assets/**/*.vox
+
+# Website build outputs and generated sync-site.mjs artifacts (ADR-0147, Plan 0208)
+site/node_modules/
+site/dist/
+site/.astro/
+site/public/media/
+site/public/llms.txt
+site/public/llms-full.txt
+site/src/generated/

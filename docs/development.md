@@ -28,7 +28,8 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), and the relief example (a hillshade PNG, no GPU). |
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries, plus [`ITCH-PAGE.md`](../dist/ITCH-PAGE.md) showcase copy. |
-| [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
+| [`site/`](../site) | Static Astro 5 website (`https://svetengine.com`, ADR-0147) and DigitalOcean App Platform spec in [`.do/app.yaml`](../.do/app.yaml). |
+| [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), `sync-site.mjs`, the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
 | [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [showcase script](showcase-script.md), [architecture reviews](reviews/), [annotated references](references/). |
 
 Further crates (Lua scripting, the network transport) are added one plan at a time; the
@@ -214,6 +215,10 @@ report. The doc and tree gates are `scripts/check-*.mjs`; a `v*` tag builds the 
 
 ```sh
 node scripts/check-publish-hygiene.mjs           # crates.io/docs.rs manifest hygiene across all workspace crates
+node scripts/check-site.mjs                      # website pins, .astro line caps, .do/app.yaml and llms digest drift
+node scripts/sync-site.mjs                       # regenerate site/ engine-meta.json, media/, og-card.jpg, llms*.txt
+yarn --cwd site dev                              # preview https://svetengine.com locally (runs sync-site.mjs first)
+yarn --cwd site lint && yarn --cwd site format && yarn --cwd site typecheck && yarn --cwd site build
 scripts/publish-crates.sh --dry-run              # verify all 12 .crate tarballs (< 4 MiB) and topological publish
 scripts/publish-itch.sh --dry-run --dir <DIR>    # verify 4 unpacked svet-tester archives and itch.io butler channels
 node scripts/check-surface.mjs                   # each consumer crate's root names against its pin
