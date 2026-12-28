@@ -60,7 +60,7 @@ test("an_env_expression_it_cannot_read_is_an_error_not_a_guess", () => {
 test("the_repository_ci_runs_its_docs_and_node_steps_and_leaves_the_builds", () => {
   const linux = plan(workflow(REPO_ROOT), "Linux");
   const names = linux.run.map((s) => s.name);
-  for (const n of ["Engine crates' docs", "Script tests", "Surface", "Spelling", "Doc links"]) {
+  for (const n of ["Engine crates' docs", "Script tests", "Publish hygiene", "Surface", "Spelling", "Doc links"]) {
     assert.ok(names.includes(n), `${n} not run`);
   }
   assert.ok(names.length >= 15, `${names.length} steps`);
@@ -68,6 +68,7 @@ test("the_repository_ci_runs_its_docs_and_node_steps_and_leaves_the_builds", () 
   const docs = linux.run.find((s) => s.name === "Engine crates' docs");
   assert.equal(docs.env.RUSTDOCFLAGS, "-D warnings");
   for (const crate of [
+    "svet",
     "svet-app",
     "svet-assets",
     "svet-audio",
