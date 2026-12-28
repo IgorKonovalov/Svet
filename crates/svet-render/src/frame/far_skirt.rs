@@ -167,6 +167,9 @@ impl Frame {
         self.queue
             .write_buffer(&self.far_skirt.uniform, 0, bytemuck::bytes_of(&u));
 
+        let tints = world
+            .water_tints()
+            .unwrap_or_else(|| self.liquid.placeholder_tints());
         let bind = self.binds.io(
             &self.device,
             self.pipes.layout(P_FAR_SKIRT),
@@ -178,6 +181,7 @@ impl Frame {
                 Res::Tex(self.sky.bound_aerial()),
                 Res::Buf(&self.sky.irradiance),
                 Res::Tex(out_tex),
+                Res::Tex(tints),
             ],
         );
         self.far_skirt.set_dispatches(1);

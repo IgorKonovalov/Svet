@@ -23,6 +23,7 @@
 //                                        reflections (`CoarseTrace` / `FullTrace`)
 //  13  texture_2d_array<u32> level_materials clip levels' top opaque material ids (`R16Uint`,
 //                                        `(W*32)x(W*32)x5`, matching `level_columns`)
+//  14  texture_2d<f32>   cloud_bsm_in    512 x 512 world-snapped Beer Shadow Map (ADR-0030)
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 
 @group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
@@ -41,6 +42,7 @@
 @group(2) @binding(11) var water_tints: texture_2d<u32>;
 @group(2) @binding(12) var<storage, read> liquid_store: array<u32>;
 @group(2) @binding(13) var level_materials: texture_2d_array<u32>;
+@group(2) @binding(14) var cloud_bsm_in: texture_2d<f32>;
 
 const LIQ_COARSE_ESCALATE_T: f32 = 64.0;
 const LIQ_SHADOW_ESCALATE_T: f32 = 32.0;
@@ -48,26 +50,26 @@ const FAR_BED_MAX_M: f32 = 48.0;
 
 // Bilinearly samples the wrapped 4-corner chunk water tint (`[r, g, b, clarity]` in `[0, 1]`)
 // at world voxel XY `p_xy` inside the centered `water_tints` table (covering up to `256 x 256`
-// chunk columns = 1.64 km across the far-field clipmap), returning neutral `(1, 1, 1, 1)`
-// outside.
+// chunk columns = 1.64 km across the far-field clipmap), clamping smoothly to the outer border
+// past `+-819 m` so pelagic oceans and distant rivers carry their outer tint seamlessly into
+// `L4..L5` and `far_skirt.wgsl` without a square tint cutoff.
 fn sample_water_tint(p_xy: vec2<f32>) -> vec4<f32> {
     let g = p_xy / 64.0;
-    let c = vec2<i32>(floor(g));
     let dims = vec2<i32>(textureDimensions(water_tints));
     if (any(dims <= vec2<i32>(0))) {
         return vec4<f32>(1.0);
     }
     let tmin = params.window_min.xy + (params.window_size.xy / 2) - (dims / 2);
-    if (any(c < tmin) || any(c >= tmin + dims)) {
-        return vec4<f32>(1.0);
-    }
+    let tmax = tmin + dims - vec2<i32>(1);
+    let gc = clamp(g, vec2<f32>(tmin), vec2<f32>(tmax) + vec2<f32>(0.9999));
+    let c = clamp(vec2<i32>(floor(gc)), tmin, tmax);
     let wr = ((c % dims) + dims) % dims;
     let packed = textureLoad(water_tints, wr, 0);
     let c00 = unpack4x8unorm(packed.x);
     let c10 = unpack4x8unorm(packed.y);
     let c01 = unpack4x8unorm(packed.z);
     let c11 = unpack4x8unorm(packed.w);
-    let f = clamp(g - vec2<f32>(c), vec2<f32>(0.0), vec2<f32>(1.0));
+    let f = clamp(gc - vec2<f32>(c), vec2<f32>(0.0), vec2<f32>(1.0));
     return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
 }
 
@@ -694,8 +696,8 @@ fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
         return 0.0;
     }
     let dists = array<f32, 14>(
-        32.0, 96.0, 224.0, 480.0, 900.0, 1500.0, 2300.0,
-        3400.0, 5000.0, 7200.0, 10200.0, 14500.0, 22000.0, 38000.0,
+        16.0, 48.0, 112.0, 240.0, 500.0, 960.0, 1700.0,
+        2800.0, 4400.0, 6800.0, 10200.0, 15000.0, 23000.0, 38000.0,
     );
     for (var i = 0; i < 14; i++) {
         let q = q0 + l * dists[i];
@@ -703,6 +705,10 @@ fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
         if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
             return 0.0;
         }
+    }
+    if (clouds_bsm_active()) {
+        let p_m = cloud_world_m_from_voxel(p_r, params.voxel_size, clouds.bsm_right.w);
+        return cloud_bsm_transmittance(cloud_bsm_in, p_m);
     }
     return 1.0;
 }
@@ -775,8 +781,9 @@ fn liquid_shade_hit(
     return alb * (e_tot * (1.0 / PI)) + em;
 }
 
-// Result of one deterministic world reflection ray (`liquid_trace_world_hit`), shared by both
-// above-water reflections and submerged TIR / Snell's window internal reflections.
+// Result of deterministic world reflection and surface sun-shadow traces (`liquid_trace_world_hit`),
+// shared by above-water reflections, submerged TIR / Snell's window internal reflections, and
+// exact 3D surface sun visibility across `switch_t[0]`.
 struct LiquidTraceHit {
     found: bool,
     t: f32,
@@ -786,17 +793,21 @@ struct LiquidTraceHit {
     material: u32,
     level: u32,
     kv: f32,
+    surf_kv: f32,
 };
 
-// Traces one reflection ray from `r_o` along `r_dir` through the near window and resident clip
-// levels `1..=far.levels` (ADR-0029). Uses a single 2-pass loop so `march` and
-// `liquid_walk_clip_level` share one call site for both the reflection ray (pass 0) and
-// `FullTrace`'s exact 3D key shadow (pass 1), keeping NVIDIA Vulkan pipeline builds fast.
+// Traces reflection (pass 0), `FullTrace` reflection-hit 3D sun shadow (pass 1), and water
+// surface 3D sun shadow (pass 2) through the near window and resident clip levels `1..=far.levels`
+// (ADR-0029). Keeps `march` and `liquid_walk_clip_level` at one call site so NVIDIA Vulkan
+// pipeline builds stay fast while near and far water share identical 3D sun shadows.
+fn liquid_cloud_bsm(p: vec3<f32>) -> f32 {
+    if (!clouds_bsm_active()) { return 1.0; }
+    return cloud_bsm_transmittance(cloud_bsm_in, cloud_world_m_from_voxel(p, params.voxel_size, clouds.bsm_right.w));
+}
+
 fn liquid_trace_world_hit(
-    r_o: vec3<f32>,
-    r_dir: vec3<f32>,
-    full_trace: bool,
-    submerged: bool,
+    r_o: vec3<f32>, r_dir: vec3<f32>, need_refl: bool, full_trace: bool, submerged: bool,
+    surf_p: vec3<f32>, surf_level: u32, need_surf_sun: bool,
 ) -> LiquidTraceHit {
     var ro = r_o;
     var rd = r_dir;
@@ -808,11 +819,23 @@ fn liquid_trace_world_hit(
     var hit_mat = 0u;
     var hit_level = 0u;
     var kv = 0.0;
+    var surf_kv = 0.0;
+    var need_refl_sun = false;
 
-    for (var pass_idx = 0u; pass_idx < 2u; pass_idx++) {
-        let is_shadow = pass_idx == 1u;
+    // State-machine loop (`0` = reflection, `1` = FullTrace reflection shadow, `2` = surface
+    // sun shadow): dynamic `stage` transitions prevent SPIR-V / Mesa NIR from unrolling
+    // `march` + `liquid_walk_clip_level`, compiling a single shared copy of the walker.
+    var stage = select(select(3u, 2u, need_surf_sun), 0u, need_refl);
+    while (stage < 3u) {
+        let is_shadow = stage > 0u;
+        let is_surf_sun = stage == 2u;
+        if (is_surf_sun) {
+            ro = surf_p + vec3<f32>(0.0, 0.0, 1.0);
+            rd = sky.key_dir;
+        }
         let want_mat = !is_shadow;
-        let run_near = !is_shadow || hit_level == 0u;
+        let shadow_level = select(hit_level, surf_level, is_surf_sun);
+        let run_near = !is_shadow || shadow_level == 0u;
         var found = false;
         var t_h = 0.0;
         var p_h = vec3<f32>(0.0);
@@ -825,7 +848,9 @@ fn liquid_trace_world_hit(
         if (run_near) {
             let near_end = select(select(BIG, far.switch_t0.x, far.levels > 0u), 1.0e6, is_shadow);
             march_material = want_mat;
-            sky_rule = is_shadow;
+            // Stop at the first absent near chunk when clip levels are active so near reflection
+            // rays hand off immediately to `L1..L5` instead of skipping past distant cliffs.
+            sky_rule = is_shadow || far.levels > 0u;
             brick_coarse_t = select(
                 select(LIQ_COARSE_ESCALATE_T, BIG, full_trace),
                 LIQ_SHADOW_ESCALATE_T,
@@ -849,13 +874,15 @@ fn liquid_trace_world_hit(
         }
         if (!found && far.levels > 0u) {
             let inv = select(vec3<f32>(BIG), 1.0 / rd, rd != vec3<f32>(0.0));
-            let start_k = select(1u, max(hit_level, 1u), is_shadow);
+            let start_k = select(1u, max(shadow_level, 1u), is_shadow);
             let clip_coarse = !is_shadow && !full_trace;
+            let shadow_p = select(hit_p, surf_p, is_surf_sun);
+            let shadow_n = select(hit_n, vec3<f32>(0.0, 0.0, 1.0), is_surf_sun);
             for (var k = start_k; k <= far.levels; k++) {
                 var ok = ro;
                 if (is_shadow) {
                     let cell_vox = f32(1u << k);
-                    ok = hit_p + hit_n * max(1.0, cell_vox);
+                    ok = shadow_p + shadow_n * max(1.0, cell_vox);
                 }
                 let ch = liquid_walk_clip_level(ok, rd, inv, t_far, k, clip_coarse, want_mat);
                 if (ch.found) {
@@ -877,39 +904,42 @@ fn liquid_trace_world_hit(
                 t_far = ch.t;
             }
         }
-        if (!is_shadow) {
-            if (!found) {
-                return LiquidTraceHit(false, 0.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), -1, 0u, 0u, 0.0);
-            }
-            hit_found = true;
-            hit_t = t_h;
-            hit_p = p_h;
-            hit_n = n_h;
-            hit_axis = ax_h;
-            hit_mat = mat_h;
-            hit_level = lvl_h;
-            let key_n = select(
-                hit_n,
-                normalize(mix(hit_n, vec3<f32>(0.0, 0.0, 1.0), 0.85)),
-                submerged && hit_n.z >= -0.5,
-            );
-            if (sky_on() && (sky.flags & SKY_KEY) != 0u && any(key_light_at(hit_p, key_n) > vec3<f32>(0.0))) {
-                let lift_n = select(hit_n, vec3<f32>(0.0, 0.0, 1.0), submerged && hit_n.z >= -0.5);
-                if (full_trace && sky.key_dir.z > 0.0) {
-                    ro = hit_p + hit_n * SHADOW_OFFSET + select(vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), submerged && hit_n.z >= -0.5 && hit_n.z < 0.5);
-                    rd = sky.key_dir;
-                    continue;
-                } else {
-                    kv = liquid_key_vis_coarse(hit_p, lift_n, hit_level);
+        if (stage == 0u) {
+            need_refl_sun = false;
+            if (found) {
+                hit_found = true;
+                hit_t = t_h;
+                hit_p = p_h;
+                hit_n = n_h;
+                hit_axis = ax_h;
+                hit_mat = mat_h;
+                hit_level = lvl_h;
+                let key_n = select(
+                    hit_n,
+                    normalize(mix(hit_n, vec3<f32>(0.0, 0.0, 1.0), 0.85)),
+                    submerged && hit_n.z >= -0.5,
+                );
+                if (sky_on() && (sky.flags & SKY_KEY) != 0u && any(key_light_at(hit_p, key_n) > vec3<f32>(0.0))) {
+                    let lift_n = select(hit_n, vec3<f32>(0.0, 0.0, 1.0), submerged && hit_n.z >= -0.5);
+                    if (full_trace && sky.key_dir.z > 0.0) {
+                        ro = hit_p + hit_n * SHADOW_OFFSET + select(vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), submerged && hit_n.z >= -0.5 && hit_n.z < 0.5);
+                        rd = sky.key_dir;
+                        need_refl_sun = true;
+                    } else {
+                        kv = liquid_key_vis_coarse(hit_p, lift_n, hit_level);
+                    }
                 }
             }
-            break;
+            stage = select(select(3u, 2u, need_surf_sun), 1u, need_refl_sun);
+        } else if (stage == 1u) {
+            kv = select(liquid_cloud_bsm(hit_p), 0.0, found);
+            stage = select(3u, 2u, need_surf_sun);
         } else {
-            kv = select(1.0, 0.0, found);
-            break;
+            surf_kv = select(liquid_cloud_bsm(surf_p), 0.0, found);
+            stage = 3u;
         }
     }
-    return LiquidTraceHit(hit_found, hit_t, hit_p, hit_n, hit_axis, hit_mat, hit_level, kv);
+    return LiquidTraceHit(hit_found, hit_t, hit_p, hit_n, hit_axis, hit_mat, hit_level, kv, surf_kv);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -987,9 +1017,25 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    var trace_res = LiquidTraceHit(false, 0.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), -1, 0u, 0u, 0.0);
-    if (need_trace) {
-        trace_res = liquid_trace_world_hit(trace_ro, trace_rd, refl_mode == WATER_REFL_FULL, lrec.submerged);
+    var start_level = 1u;
+    var far_vis = vec4<f32>(0.0);
+    if (!lrec.submerged && lrec.far_water) {
+        let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
+        start_level = max(rec.level, 1u);
+        far_vis = textureLoad(vis_in, px, 0);
+    }
+    let key_active = sky_on() && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.0
+        && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u;
+    let have_far_vis = lrec.far_water && far_vis.z > 0.5 * KEY_FROM_STORE;
+    let need_surf_sun = !lrec.submerged && key_active && !have_far_vis;
+    let surf_level = select(0u, start_level, lrec.far_water);
+
+    var trace_res = LiquidTraceHit(false, 0.0, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), -1, 0u, 0u, 0.0, 0.0);
+    if (need_trace || need_surf_sun) {
+        trace_res = liquid_trace_world_hit(
+            trace_ro, trace_rd, need_trace, refl_mode == WATER_REFL_FULL,
+            lrec.submerged, p_s, surf_level, need_surf_sun,
+        );
     }
 
     var add_rgb = vec3<f32>(0.0);
@@ -1003,14 +1049,8 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else if (refl_mode != WATER_REFL_OFF) {
             if (trace_res.found) {
                 l_refl = liquid_shade_hit(
-                    trace_res.p,
-                    trace_res.n,
-                    trace_res.axis,
-                    trace_res.material,
-                    trace_res.level,
-                    trace_res.kv,
-                    vec3<f32>(0.0),
-                    0.0,
+                    trace_res.p, trace_res.n, trace_res.axis, trace_res.material,
+                    trace_res.level, trace_res.kv, vec3<f32>(0.0), 0.0,
                 );
             } else {
                 l_refl = liquid_sky_and_glint(trace_rd, m, gid.xy);
@@ -1018,30 +1058,17 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         let sin2_t = (1.0 / (ior * ior)) * max(1.0 - cos_i * cos_i, 0.0);
         let cos_t = sqrt(max(1.0 - sin2_t, 0.05));
-        var start_level = 1u;
         var sky_vis = 0.0;
         var kv_surf = 0.0;
         var e_surf_sky = vec3<f32>(0.0);
         var e_surf_sun = vec3<f32>(0.0);
         if (sky_on()) {
             sky_vis = liquid_surface_sky_vis(p_s);
-            if (lrec.far_water) {
-                let rec = unpack_hit(
-                    textureLoad(hit_pos_in, px, 0),
-                    textureLoad(hit_info_in, px, 0),
-                );
-                start_level = max(rec.level, 1u);
-                let vis = textureLoad(vis_in, px, 0);
-                kv_surf = select(
-                    liquid_key_vis_coarse(p_s, vec3<f32>(0.0, 0.0, 1.0), start_level),
-                    vis.y,
-                    vis.z > 0.5 * KEY_FROM_STORE,
-                );
-            } else {
-                kv_surf = liquid_key_vis_coarse(p_s, vec3<f32>(0.0, 0.0, 1.0), 1u);
+            if (key_active) {
+                kv_surf = select(trace_res.surf_kv, far_vis.y, have_far_vis);
             }
             e_surf_sky = sky_vis * sky_open_irradiance_in(sky_e, 5u) * ex;
-            if ((sky.flags & SKY_KEY) != 0u && kv_surf > 0.0 && sky.key_dir.z > 0.0) {
+            if (key_active && kv_surf > 0.0) {
                 e_surf_sun = kv_surf * key_light_at(p_s, vec3<f32>(0.0, 0.0, 1.0)) * ex;
             }
         }

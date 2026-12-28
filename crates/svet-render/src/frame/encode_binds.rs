@@ -116,10 +116,10 @@ impl Frame {
         } else {
             &t.accum[c]
         };
-        let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
         let (far_skirt_bind, skirt_tex) = self.prepare_far_skirt(world);
         let (clouds_bind, clouds_bsm_bind, cloud_passes) =
             self.prepare_clouds(encoder, &uni.p, skirt_tex, keep);
+        let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
         let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
         let out = self.output_binds(filtering, liquid_active, skirt_tex);
         Binds {
@@ -176,7 +176,7 @@ impl Frame {
         self.binds.io_at(
             &self.device,
             self.pipes.layout(P_LIQUID),
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(&t.hit_info[c]),
@@ -192,6 +192,7 @@ impl Frame {
                 Res::Tex(tints),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(level_mats),
+                Res::Tex(self.clouds.bsm_tex_or_placeholder(c)),
                 Res::Buf(self.night.data_buffer()),
             ],
         )

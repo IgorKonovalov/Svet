@@ -808,3 +808,169 @@ fn five_level_far_water_continuity_on_mountains_and_notre_dame() {
         assert_five_level_far_water_joins(c.name, w as usize, h as usize, &rgba, &recs, &info);
     }
 }
+
+/// Distant `L1` cliff reflection continuity across `switch_t[0]`: when a reflection ray from
+/// near water (`!far_water`) exits resident near chunks into an absent gap before a distant
+/// `L1` cliff, `liquid_trace_world_hit` hands off immediately at the absent boundary so near
+/// and far water reflect the cliff identically (`<= 0.015` linear RGB / luma step).
+#[test]
+fn distant_l1_cliff_reflection_stays_seamless_across_switch_t0() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let near_extent = ChunkExtent::new([-2, -2, 0], [8, 2, 9]);
+    let world = alpine_valley_lake_world(near_extent);
+    let table = world.materials();
+    let rock = table
+        .rows()
+        .iter()
+        .position(|m| m.name == "alpine_rock")
+        .expect("alpine_rock") as MaterialId;
+    let rock_clip = Arc::new(ClipChunk::Uniform(rock));
+    // Place a bright distant cliff wall along `+X` in `L1` (`cx = 4..=5`, `x = 512..768` voxels,
+    // outside `near_extent`) directly across the lake so oblique reflection rays from both sides
+    // of `switch_t[0]` must walk into `L1` to reflect it.
+    for cz in 3..=6 {
+        for cy in -3..=3 {
+            for cx in 4..=5 {
+                world.insert_clip(ClipCoord::new(1, [cx, cy, cz]), Arc::clone(&rock_clip));
+            }
+        }
+    }
+
+    let switch_t = [160.0_f32, 640.0, 1600.0, f32::MAX, f32::MAX, 4000.0];
+    let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
+    cfg.clip_window = 18;
+    cfg.clip_records = 512;
+    cfg.clip_quads = 65_536;
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([0, 0, 400]));
+    gpu.set_far(3, switch_t);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let (w, h) = (36u32, 36u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sky = Sky::new(Body::sun([-0.6, 0.1, 0.793]), Body::moon([0.0, 0.0, -1.0]));
+    frame.set_sky(Some(sky));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.004),
+        ..Lighting::default()
+    });
+    frame.set_far_field(true, switch_t);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+
+    let oblique_cam = Camera {
+        position: Vec3::new(-64.0, 0.5, 448.0),
+        yaw: 0.0,
+        pitch: -24.0_f32.to_radians(),
+        vfov: 28.0_f32.to_radians(),
+    };
+    frame.render(&gpu, &oblique_cam, &LightSettings::at_eye());
+    let oblique_rgba = read_rgba8(&device, &queue, frame.target());
+    let oblique_recs = read_all_liquid_recs(&device, &queue, &frame, (w * h) as usize);
+    assert_switch_t0_water_continuity(
+        "distant L1 cliff oblique",
+        w as usize,
+        h as usize,
+        &oblique_rgba,
+        &oblique_recs,
+        false,
+        0.015,
+    );
+
+    // Also place the sun behind the tall `L3` valley wall (`cy = 2, cz = 8`, `z = 4096..4608`)
+    // so both near and far water must take the same 3D hierarchical sun shadow across
+    // `switch_t[0]` without a bright sunlit near disc.
+    frame.set_sky(Some(Sky::new(
+        Body::sun([0.0, 0.30, 0.954]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    frame.reset_history();
+    frame.render(&gpu, &oblique_cam, &LightSettings::at_eye());
+    let shadow_rgba = read_rgba8(&device, &queue, frame.target());
+    let shadow_recs = read_all_liquid_recs(&device, &queue, &frame, (w * h) as usize);
+    assert_switch_t0_water_continuity(
+        "distant L3 valley shadow oblique",
+        w as usize,
+        h as usize,
+        &shadow_rgba,
+        &shadow_recs,
+        false,
+        0.015,
+    );
+}
+
+/// Overcast cloud BSM continuity across `switch_t[0]`: near water (`!far_water`) must apply
+/// `cloud_bsm_transmittance` identically to `far_water` so overcast / stormy skies never paint
+/// a bright sunlit circular disc inside `switch_t[0]`.
+#[test]
+#[ignore = "soak"]
+fn overcast_cloud_bsm_stays_seamless_across_switch_t0() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let near_extent = ChunkExtent::new([-2, -2, 0], [8, 2, 9]);
+    let world = alpine_valley_lake_world(near_extent);
+
+    let switch_t = [160.0_f32, 640.0, 1600.0, f32::MAX, f32::MAX, 4000.0];
+    let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
+    cfg.clip_window = 18;
+    cfg.clip_records = 512;
+    cfg.clip_quads = 65_536;
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([0, 0, 400]));
+    gpu.set_far(3, switch_t);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let (w, h) = (32u32, 32u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sky = Sky::new(Body::sun([-0.6, 0.1, 0.793]), Body::moon([0.0, 0.0, -1.0]));
+    frame.set_sky(Some(sky));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.004),
+        ..Lighting::default()
+    });
+    let mut st = frame.settings();
+    st.clouds = svet_render::CloudQuality::Medium;
+    // Disable sky/cloud reflections so the test isolates water-body `cloud_bsm_transmittance`
+    // continuity across `switch_t[0]` without per-pixel cumulus-edge variance in `cloud_sky_in`.
+    st.water_reflection = svet_render::settings::WaterReflection::Off;
+    frame.apply_settings(&st);
+    frame.set_clouds(Some(svet_render::Clouds {
+        coverage: 1.0,
+        density: 0.08,
+        cirrus_coverage: 0.0,
+        ..svet_render::Clouds::default()
+    }));
+    frame.set_far_field(true, switch_t);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+
+    let oblique_cam = Camera {
+        position: Vec3::new(-64.0, 0.5, 448.0),
+        yaw: 0.0,
+        pitch: -24.0_f32.to_radians(),
+        vfov: 28.0_f32.to_radians(),
+    };
+    frame.render(&gpu, &oblique_cam, &LightSettings::at_eye());
+    let oblique_rgba = read_rgba8(&device, &queue, frame.target());
+    let oblique_recs = read_all_liquid_recs(&device, &queue, &frame, (w * h) as usize);
+    assert_switch_t0_water_continuity(
+        "overcast oblique",
+        w as usize,
+        h as usize,
+        &oblique_rgba,
+        &oblique_recs,
+        false,
+        0.015,
+    );
+}

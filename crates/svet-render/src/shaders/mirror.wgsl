@@ -57,6 +57,7 @@ fn level_column_top(x: vec2<i32>) -> i32 {
     if (far.levels == 0u || w <= 0) {
         return -2147483647 - 1;
     }
+    var best = -2147483647 - 1;
     for (var k = 1u; k <= far.levels; k++) {
         let s = 6u + k;
         let chunk = vec2<i32>(x.x >> s, x.y >> s);
@@ -68,9 +69,17 @@ fn level_column_top(x: vec2<i32>) -> i32 {
         let base = vec2<i32>(chunk.x << s, chunk.y << s);
         let cs = k + 1u;
         let local = vec2<i32>((x.x - base.x) >> cs, (x.y - base.y) >> cs);
-        return textureLoad(level_columns, tile * COLUMN_CELLS + local, i32(k - 1u), 0).x;
+        let top = textureLoad(level_columns, tile * COLUMN_CELLS + local, i32(k - 1u), 0).x;
+        best = max(best, top);
+        // Stop at level `k` once `top` sits strictly below `k`'s vertical ceiling so flat/moderate
+        // terrain pays 1 texture load, while tall alpine walls rising past `L1`'s Z window climb
+        // into coarser levels that cover the peak.
+        let z_hi = (clip_min(k).z + w) << s;
+        if (top != -2147483647 - 1 && top + (1 << s) < z_hi) {
+            return best;
+        }
     }
-    return -2147483647 - 1;
+    return best;
 }
 
 // Conservative mip-5 maximum of `level_columns` across `[q_min, q_max]` for the finest clip

@@ -805,8 +805,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     } else if (!rec.found && !is_liq && skirt_hit) {
         c = skirt_val.rgb;
         t_haze_m = t_skirt_m;
-        let w_open = select(0.0, weather_open_for_haze(px, rec), weather_haze_sigma_m() > 0.0);
-        c = apply_froxel_and_weather(px, t_skirt_m, true, w_open, c, ex);
+        do_froxel = true;
+        froxel_solid = true;
+        froxel_t_m = t_skirt_m;
     } else if (!rec.found && !is_liq) {
         var t_miss_m = FROXEL_FAR_M;
         if (sky_on() || night_on()) {
@@ -974,6 +975,23 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             let w_a = select(1.0, max(hit_open, cam_w), media_rec.found);
             c = media_at_w(px, media_rec, ray, c, ex, w_a);
         }
+        if (skirt_hit && (rec.found || is_liq) && params.far_seam.w > 0.0) {
+            let t_prim_vox = select(rec.t, l_mul.a, is_liq);
+            let far_lim_vox = params.far_seam.w;
+            let overlap_vox = min(256.0 / vox_m, far_lim_vox * 0.5);
+            let band_start = far_lim_vox - overlap_vox;
+            if (t_prim_vox > band_start) {
+                let t_prim_m = t_prim_vox * vox_m;
+                let agree = abs(t_skirt_m - t_prim_m) < max(350.0, 0.25 * t_prim_m);
+                let w_skirt = select(
+                    smoothstep(far_lim_vox - min(32.0 / vox_m, overlap_vox), far_lim_vox, t_prim_vox),
+                    smoothstep(band_start, far_lim_vox, t_prim_vox),
+                    agree,
+                );
+                c = mix(c, skirt_val.rgb, w_skirt);
+                froxel_t_m = mix(froxel_t_m, t_skirt_m, w_skirt);
+            }
+        }
         if (do_froxel) {
             let w_h = select(0.0, select(cam_w, max(hit_open, cam_w), media_rec.found), weather_haze_sigma_m() > 0.0);
             c = apply_froxel_and_weather(px, froxel_t_m, froxel_solid, w_h, c, ex);
@@ -990,24 +1008,6 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             default: { tint = vec3<f32>(1.0, 0.45, 1.0); }
         }
         c *= tint;
-    }
-    if (skirt_hit && (rec.found || is_liq) && params.far_seam.w > 0.0) {
-        let t_prim_vox = select(rec.t, l_mul.a, is_liq);
-        let far_lim_vox = params.far_seam.w;
-        let overlap_vox = min(256.0 / vox_m, far_lim_vox * 0.5);
-        let band_start = far_lim_vox - overlap_vox;
-        if (t_prim_vox > band_start) {
-            let t_prim_m = t_prim_vox * vox_m;
-            let agree = abs(t_skirt_m - t_prim_m) < max(350.0, 0.25 * t_prim_m);
-            let w_skirt = select(
-                smoothstep(far_lim_vox - min(32.0 / vox_m, overlap_vox), far_lim_vox, t_prim_vox),
-                smoothstep(band_start, far_lim_vox, t_prim_vox),
-                agree,
-            );
-            let w_open = select(0.0, weather_open_for_haze(px, rec), weather_haze_sigma_m() > 0.0);
-            let skirt_c = apply_froxel_and_weather(px, t_skirt_m, true, w_open, skirt_val.rgb, ex);
-            c = mix(c, skirt_c, w_skirt);
-        }
     }
     if (rec.translucent) {
         let layer = textureLoad(layer_in, px, 0);
