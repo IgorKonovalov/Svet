@@ -397,16 +397,33 @@ pub fn west_facade_upper_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Op
     // 5. Rose Story (`z in [336, 652)`): Gallery of Kings open parapet + flanking tower lancet arcades.
     if z < 652 {
         if x < WEST_INNER_X {
-            // Flanking tower facade twin blind/louvered lancets (`|y| >= 146`).
+            // Flanking tower facade twin pointed stained-glass lancets (`|y| >= 148`,
+            // `z in [372, 616)`): recessed stone archivolt, slender central bar mullion, and
+            // `2`-voxel `TRANSLUCENT` stained-glass glazing (`Plan 0179 Phase 5`).
             let tower_mid = if y < 0 { -256 } else { 272 };
             let tu = (y - tower_mid).abs();
-            if y.abs() >= 148 && (372..616).contains(&z) && (10..86).contains(&tu) && x < 18 {
-                let lu = (tu - 48).abs();
+            if y.abs() >= 148 && (372..616).contains(&z) && (10..86).contains(&tu) {
+                let lu_signed = tu - 48;
+                let lu = lu_signed.abs();
                 let arch = 612 - (lu * 24) / 38;
                 if z < arch {
-                    return Some(if x < 10 && pad == 0 { AIR } else { rows.slate });
+                    if x < 10 {
+                        return Some(if pad > 0 { rows.trim } else { AIR });
+                    }
+                    if x < 16 && (lu <= 2 + pad || z < 378 + pad || z >= arch - 4 - pad) {
+                        return Some(rows.trim);
+                    }
+                    let on_glass = x == 12 || x == 13 || (pad > 0 && (x - 12).abs() <= pad);
+                    if on_glass {
+                        let u_px = ((lu_signed + 38) * i32::from(LANCET_GRID_W)) / 76;
+                        let v_px = ((z - 372) * i32::from(LANCET_GRID_H)) / 240;
+                        return Some(lancet_glass_at(u_px, v_px, false, rows));
+                    }
+                    return Some(if pad > 0 { rows.ashlar } else { AIR });
                 }
-                return Some(rows.trim);
+                if x < 18 {
+                    return Some(rows.trim);
+                }
             }
             return Some(if !(352..644).contains(&z) {
                 rows.trim

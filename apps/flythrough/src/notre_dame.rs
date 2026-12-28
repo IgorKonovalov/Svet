@@ -9,11 +9,68 @@ use crate::setup::{
     default_workers, eye_camera, eye_voxel, far_config, materials, start_streaming, world_table,
 };
 use std::sync::Arc;
-use svet_render::{Camera, Profile};
+use svet_render::{Camera, Light, Profile};
 use svet_world::{
     MaterialTable, StreamConfig, Streamer, VoxelCoord, World, persist::PersistConfig,
     stream::Residency,
 };
+
+/// Warm beeswax candlelight linear chromaticity shared by Notre-Dame's analytic chandelier
+/// clusters, scaled against physical `intensity` (`reach = sqrt(intensity / 0.1)`) so `22:00`
+/// night auto-exposure (`+3..+4 EV`) lands cleanly in warm golden-amber midtones while noon
+/// sunbeams stay unwashed.
+const CHANDELIER_COLOR: [f32; 3] = [1.0, 0.62, 0.16];
+
+/// Fixed-order analytic chandelier and sanctuary cluster lights (`8 <= MAX_LIGHTS = 16`)
+/// distributed along the `127.5 m` Nave, Crossing, Choir and High Altar (`Plan 0179 Phase 5`).
+///
+/// Positioned directly below the bronze chandelier pendants in open air (inside `lamp_reach`
+/// from the floor so [`Light::BOUNCE`] probe indirect light warms the aisles and `33 m`
+/// sexpartite vaults with zero wheel shadows on the floor) so frame 1 at `--time 22:00` is
+/// immediately warm and legible before `bake::Store` settles while settled frames blend
+/// smoothly with baked `nd-candle-flame` emitters without restarting probe bounce keys.
+pub fn chandelier_lights() -> [Light; 8] {
+    let candle = |pos: [f32; 3], reach_intensity: f32, gain: f32| Light {
+        color: CHANDELIER_COLOR.map(|c| c * gain),
+        flags: Light::ON | Light::SHADOWS | Light::BOUNCE,
+        ..Light::point(pos, reach_intensity)
+    };
+    let nave_x = |bay: i32| {
+        (::notre_dame::plan::NAVE_START_X
+            + bay * ::notre_dame::plan::NAVE_BAY_LEN
+            + ::notre_dame::plan::NAVE_BAY_LEN / 2) as f32
+            + 0.5
+    };
+    let choir_pt = |bay: i32| {
+        let x = ::notre_dame::plan::CHOIR_START_X
+            + bay * ::notre_dame::plan::CHOIR_BAY_LEN
+            + ::notre_dame::plan::CHOIR_BAY_LEN / 2;
+        let y = ::notre_dame::centerline_y(x);
+        [x as f32 + 0.5, y as f32 + 0.5, 144.5]
+    };
+    [
+        // 4 Nave chandelier clusters (bays 0, 2, 4, 6; reach 20.0 m = 400 vox).
+        candle([nave_x(0), 0.5, 152.5], 16_000.0, 0.068),
+        candle([nave_x(2), 0.5, 152.5], 16_000.0, 0.068),
+        candle([nave_x(4), 0.5, 152.5], 16_000.0, 0.068),
+        candle([nave_x(6), 0.5, 152.5], 16_000.0, 0.068),
+        // Crossing sanctuary cluster (reach 23.5 m = 470 vox).
+        candle(
+            [::notre_dame::plan::CROSSING_MID_X as f32 + 0.5, 0.5, 184.5],
+            22_000.0,
+            0.060,
+        ),
+        // 2 Choir chandelier clusters (bays 1, 3; reach 20.0 m).
+        candle(choir_pt(1), 16_000.0, 0.056),
+        candle(choir_pt(3), 16_000.0, 0.056),
+        // High Altar & Carrara marble Pieta sanctuary accent (reach 15.8 m).
+        candle(
+            [2096.5, ::notre_dame::APSE_CY as f32 + 0.5, 108.5],
+            10_000.0,
+            0.030,
+        ),
+    ]
+}
 
 /// Metric edge of one voxel on `--source notre-dame` (`5 cm`).
 pub const VOXEL_SIZE_M: f32 = 0.05;
@@ -101,4 +158,29 @@ pub(crate) fn world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
             (args.mirror_pack, args.footprint()),
         ))),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chandelier_lights_sit_in_air_with_bounce_within_max_lights() {
+        let lights = chandelier_lights();
+        assert!(lights.len() < svet_render::MAX_LIGHTS);
+        let src = ::notre_dame::NotreDameSource::standalone(1);
+        for (i, l) in lights.iter().enumerate() {
+            assert_eq!(
+                l.flags,
+                Light::ON | Light::SHADOWS | Light::BOUNCE,
+                "chandelier light {i} flags"
+            );
+            let v = l.pos.map(|c| c.floor() as i32);
+            assert_eq!(
+                src.material(v),
+                svet_world::AIR,
+                "chandelier light {i} at {v:?} is obstructed"
+            );
+        }
+    }
 }

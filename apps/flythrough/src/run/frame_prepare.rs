@@ -207,6 +207,30 @@ impl Run {
         }
     }
 
+    /// Collects the frame's analytic point/spot lights: scene lights, Notre-Dame's fixed-slot
+    /// chandelier clusters, any preview emitter light, and entity eye lights in free slots.
+    fn frame_lights(&self) -> Vec<svet_render::Light> {
+        let cap = crate::lights::TestLights::cap(self.modes.lighting.lamp);
+        let mut lights = self.modes.lights.list();
+        if self.args.mode == crate::cli::RunMode::NotreDame {
+            let free = cap.saturating_sub(lights.len());
+            lights.extend(
+                crate::notre_dame::chandelier_lights()
+                    .into_iter()
+                    .take(free),
+            );
+        }
+        if let Some(preview_light) = self.light_preview_point()
+            && lights.len() < cap
+        {
+            lights.push(preview_light);
+        }
+        // The walkers' eye lights take the list's free slots, newest walkers last.
+        let free = cap.saturating_sub(lights.len());
+        lights.extend(self.modes.walkers.eye_lights().into_iter().take(free));
+        lights
+    }
+
     /// The frame's settings ahead of its `params`: an upscaler or sharpening change, the
     /// lighting modes, the exposure's step, the look, the store's read count,
     /// the missing light and the ore's emission pulse; then marks the encode's start for the
@@ -237,16 +261,7 @@ impl Run {
             self.modes.walkers.tick_movers(step, &self.world)
         );
         self.step_beacons();
-        let mut lights = self.modes.lights.list();
-        if let Some(preview_light) = self.light_preview_point()
-            && lights.len() < crate::lights::TestLights::cap(self.modes.lighting.lamp)
-        {
-            lights.push(preview_light);
-        }
-        // The walkers' eye lights take the list's free slots, newest walkers last.
-        let free =
-            crate::lights::TestLights::cap(self.modes.lighting.lamp).saturating_sub(lights.len());
-        lights.extend(self.modes.walkers.eye_lights().into_iter().take(free));
+        let lights = self.frame_lights();
         if let Some(net) = &self.net {
             let mirror_synced = self
                 .gfx

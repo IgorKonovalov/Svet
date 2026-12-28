@@ -103,11 +103,11 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "1-thread vs 4-thread clip L1..3 hash mismatch"
     );
     assert_eq!(
-        near_1, 0x2961_bd48_a19c_361b,
+        near_1, 0xd8be_740f_9cce_03db,
         "pinned near chunk hash drifted"
     );
     assert_eq!(
-        clip_1, 0xf9c6_fdda_3c60_de60,
+        clip_1, 0xac66_f4a7_879d_fc5c,
         "pinned clip L1..3 hash drifted"
     );
 
