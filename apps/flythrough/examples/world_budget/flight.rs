@@ -139,6 +139,7 @@ pub fn run<S: WorldSource + Send + Sync + 'static>(
             clip: Some(ClipResidency {
                 levels: f.levels,
                 r_clip: f.r,
+                r_clip_inner: None,
                 hysteresis: 1,
                 rule: f.rule,
             }),

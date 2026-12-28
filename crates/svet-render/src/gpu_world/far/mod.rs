@@ -233,9 +233,27 @@ pub(crate) struct FarState {
     scroll_deferred: bool,
     /// The level windows' radius in clip chunks (`GpuWorldConfig::clip_window`).
     radius: i32,
-    /// The streamer's clip ball radius ([`StreamEvents::clip_ball`]): the clip chunks a level
-    /// holds at rest are its ball about the window's centre and those the world holds.
+    /// The streamer's coarsest clip ball radius ([`StreamEvents::clip_ball`]): the clip chunks
+    /// the coarsest level holds at rest about the window's centre.
     ball: Option<i32>,
+    /// The streamer's inner clip ball radius ([`StreamEvents::clip_ball_inner`]): the clip
+    /// chunks levels `1..levels` hold at rest (`None` falls back to `ball`, ADR-0142).
+    ball_inner: Option<i32>,
+    /// Held clip chunks that carry drawable geometry (`Cells` or exposed uniform solid) whose
+    /// `MeshPool` draw was evicted because they lie past `far_limit` or wholly inside a finer
+    /// level's mirrored ring (ADR-0142).
+    pub(super) suppressed: HashSet<ClipCoord>,
+    /// Parent clip chunks whose finer child just became mirrored (`ABSENT -> PRESENT`) and may
+    /// now release their `MeshPool` draw.
+    pub(in crate::gpu_world) evict_check: HashSet<ClipCoord>,
+    /// Parent clip chunks whose finer child just became `ABSENT` and may need their suppressed
+    /// `MeshPool` draw restored before `flush_far`.
+    pub(in crate::gpu_world) restore_check: HashSet<ClipCoord>,
+    /// Focus chunk, switch bits and near-window minimum at the last full `MeshPool` eviction
+    /// reconciliation pass.
+    last_draw_focus: [i32; 3],
+    last_draw_switch: [u32; SWITCH_LEN],
+    last_near_min: [i32; 3],
     /// Per level tile (level `k`'s at `(k - 1) W^2` plus its wrapped column), its absent mark
     /// as the GPU holds it after the next flush: 1 while a clip chunk of its column that the
     /// level holds at rest is absent ([`GpuWorld::column_marked`]).
@@ -335,10 +353,20 @@ impl FarState {
         }
     }
 
-    /// Whether clip chunk `at` lies in its level's ball at rest ([`FarState::ball`]) about
+    /// Effective ball radius for clip level `k`: inner levels (`k < levels`) use `ball_inner`
+    /// when set, coarsest level uses `ball` (ADR-0142).
+    pub(super) fn ball_for(&self, k: u8) -> Option<i32> {
+        if k < self.levels {
+            self.ball_inner.or(self.ball)
+        } else {
+            self.ball
+        }
+    }
+
+    /// Whether clip chunk `at` lies in its level's ball at rest ([`FarState::ball_for`]) about
     /// the level window's centre; false with no ball.
     fn in_ball(&self, at: ClipCoord) -> bool {
-        let Some(r) = self.ball else {
+        let Some(r) = self.ball_for(at.level) else {
             return false;
         };
         let min = self.min[usize::from(at.level) - 1];

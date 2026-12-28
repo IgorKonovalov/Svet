@@ -27,6 +27,7 @@ fn config(rule: MipRule, persist: PersistConfig) -> StreamConfig {
             clip: Some(ClipResidency {
                 levels: 3,
                 r_clip: 4,
+                r_clip_inner: None,
                 hysteresis: 1,
                 rule,
             }),
@@ -283,6 +284,7 @@ fn a_carve_folds_into_five_levels() {
     cfg.residency.clip = Some(ClipResidency {
         levels: 5,
         r_clip: 2,
+        r_clip_inner: None,
         hysteresis: 1,
         rule: MipRule::Half,
     });

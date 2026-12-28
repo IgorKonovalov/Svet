@@ -593,6 +593,11 @@ impl Streamer {
                 .as_ref()
                 .filter(|c| !c.unsupported)
                 .map(|c| c.cfg.r_clip),
+            clip_ball_inner: self
+                .clip
+                .as_ref()
+                .filter(|c| !c.unsupported)
+                .map(|c| c.cfg.inner_r_clip()),
             ..Default::default()
         };
         let mut absorbed = self.absorb_done(world, done, &mut ev);

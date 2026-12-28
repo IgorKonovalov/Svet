@@ -322,7 +322,7 @@ impl Run {
             .stream
             .as_ref()
             .and_then(|s| s.streamer.config().residency.clip)
-            .map_or(crate::run::far::R_CLIP, |c| c.r_clip);
+            .map_or(crate::run::far::R_CLIP, |c| c.radius_for(level));
         let view = crate::run::far::stream_view(&camera, gfx.frame.output_size(), 0.0);
         let waiting = startup::far_ground(level, r_clip, voxel_of(camera.position), &view);
         l.progress.set(0, Some(waiting.len() as u64));

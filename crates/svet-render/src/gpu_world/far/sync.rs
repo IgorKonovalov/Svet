@@ -81,6 +81,13 @@ impl GpuWorld {
             scroll_deferred: false,
             radius: self.cfg.clip_window,
             ball: None,
+            ball_inner: None,
+            suppressed: HashSet::new(),
+            evict_check: HashSet::new(),
+            restore_check: HashSet::new(),
+            last_draw_focus: self.window.focus.0,
+            last_draw_switch: switch.map(f32::to_bits),
+            last_near_min: self.window.min,
             marks: vec![1; N_LEVELS * square],
             marks_dirty: Vec::new(),
             marks_all: true,
@@ -120,8 +127,9 @@ impl GpuWorld {
             return;
         };
         far.view = events.view;
-        if far.ball != events.clip_ball {
+        if far.ball != events.clip_ball || far.ball_inner != events.clip_ball_inner {
             far.ball = events.clip_ball;
+            far.ball_inner = events.clip_ball_inner;
             for l in 0..N_LEVELS {
                 far.mark_level_stale(l);
             }
@@ -177,6 +185,9 @@ impl GpuWorld {
 
     /// Frees clip chunk `at`'s record, quads and sheet and writes its entry absent.
     pub(super) fn free_clip(&mut self, far: &mut FarState, at: ClipCoord) {
+        far.suppressed.remove(&at);
+        far.evict_check.remove(&at);
+        far.restore_check.remove(&at);
         let Some(h) = far.held.remove(&at) else {
             return;
         };
@@ -193,6 +204,10 @@ impl GpuWorld {
         if far.table[slot as usize] != ABSENT {
             far.table[slot as usize] = ABSENT;
             far.table_dirty.push(slot);
+            if at.level < far.levels {
+                far.restore_check
+                    .insert(ClipCoord::new(at.level + 1, at.chunk.0.map(|v| v >> 1)));
+            }
         }
         let l = usize::from(at.level) - 1;
         let col = [at.chunk.0[0], at.chunk.0[1]];
@@ -227,7 +242,9 @@ impl GpuWorld {
         let from = (self.clock.read)(SyncPoint::Start);
         self.scroll(&mut far, world, from);
         self.place_arrived(&mut far, world, from);
+        self.reconcile_evictions(&mut far);
         self.upload_queue(&mut far, world, enc, st, from);
+        self.reconcile_draws(&mut far, world);
         self.flush_far(&mut far, from);
         self.far = Some(far);
     }
@@ -504,24 +521,45 @@ impl GpuWorld {
             Uniform([[u32; 2]; 6]),
             Empty,
         }
+        let suppress = self.clip_draw_suppressed(far, at);
+        let mut suppressed_draw = false;
         let quads_holder = match &*chunk {
-            ClipChunk::Cells(_) => match prepared {
-                Some(m) => ClipQuads::Prepared(m),
-                None => {
-                    far.stats.meshed += 1;
-                    ClipQuads::Owned(mesh_alone(world, &chunk))
+            ClipChunk::Cells(_) => {
+                if suppress {
+                    suppressed_draw = entry & EMPTY_BIT == 0;
+                    match prepared {
+                        Some(m) => ClipQuads::Prepared(m),
+                        None => ClipQuads::Empty,
+                    }
+                } else {
+                    match prepared {
+                        Some(m) => ClipQuads::Prepared(m),
+                        None => {
+                            far.stats.meshed += 1;
+                            ClipQuads::Owned(mesh_alone(world, &chunk))
+                        }
+                    }
                 }
-            },
+            }
             ClipChunk::Uniform(m) if !shows_a_side(entry) && uniform_drawn(far, at, w) => {
-                ClipQuads::Uniform(uniform_quads(*m))
+                if suppress {
+                    suppressed_draw = true;
+                    ClipQuads::Empty
+                } else {
+                    ClipQuads::Uniform(uniform_quads(*m))
+                }
             }
             ClipChunk::Uniform(_) => ClipQuads::Empty,
         };
-        let quads: &[[u32; 2]] = match &quads_holder {
-            ClipQuads::Prepared(m) => &m.quads,
-            ClipQuads::Owned(v) => v,
-            ClipQuads::Uniform(u) => u,
-            ClipQuads::Empty => &[],
+        let quads: &[[u32; 2]] = if suppress {
+            &[]
+        } else {
+            match &quads_holder {
+                ClipQuads::Prepared(m) => &m.quads,
+                ClipQuads::Owned(v) => v,
+                ClipQuads::Uniform(u) => u,
+                ClipQuads::Empty => &[],
+            }
         };
         let slot = slot_of(at, w);
         let draws = !quads.is_empty();
@@ -537,7 +575,11 @@ impl GpuWorld {
         let prep_entry = match quads_holder {
             ClipQuads::Prepared(m) => {
                 far.prepared[l].remove(&at);
-                far.stats.worker_meshes += 1;
+                if !suppress {
+                    far.stats.worker_meshes += 1;
+                } else {
+                    suppressed_draw = !m.quads.is_empty();
+                }
                 let has_liquid = m.has_liquid;
                 let sheet = match std::sync::Arc::try_unwrap(m) {
                     Ok(owned) => owned.sheet,
@@ -548,6 +590,11 @@ impl GpuWorld {
             _ => None,
         };
         self.hold_clip_entry(far, at, &chunk, entry, draws, prep_entry);
+        if suppressed_draw {
+            far.suppressed.insert(at);
+        } else {
+            far.suppressed.remove(&at);
+        }
         far.stats.uploaded += 1;
         st.bytes += quad_bytes + CHUNK_ENTRY_BYTES + 4;
         Ok(())
@@ -586,8 +633,13 @@ impl GpuWorld {
                 far.liquid_chunks.remove(&at);
             }
         }
+        let was_absent = far.table[slot as usize] == ABSENT;
         far.table[slot as usize] = entry;
         far.table_dirty.push(slot);
+        if was_absent && entry != ABSENT && at.level < far.levels {
+            far.evict_check
+                .insert(ClipCoord::new(at.level + 1, at.chunk.0.map(|v| v >> 1)));
+        }
         let col = [at.chunk.0[0], at.chunk.0[1]];
         let sheet = match prep_sheet {
             Some(s) => s,
@@ -695,19 +747,28 @@ impl GpuWorld {
                 continue;
             }
             let want = uniform_drawn(far, n, w);
-            if want == h.draws {
+            if want == (h.draws || far.suppressed.contains(&n)) {
                 continue;
             }
             let slot = slot_of(n, w);
             let draws = if want {
-                let m = (h.entry & MATERIAL_MASK) as MaterialId;
-                let drawn = self.write_draw(far, n, slot, &uniform_quads(m));
-                far.stats.refused[2] += u64::from(!drawn);
-                drawn
+                if self.clip_draw_suppressed(far, n) {
+                    far.suppressed.insert(n);
+                    false
+                } else {
+                    far.suppressed.remove(&n);
+                    let m = (h.entry & MATERIAL_MASK) as MaterialId;
+                    let drawn = self.write_draw(far, n, slot, &uniform_quads(m));
+                    far.stats.refused[2] += u64::from(!drawn);
+                    drawn
+                }
             } else {
-                let pool = far.mesh.as_mut().expect("set_far makes the pool");
-                if let Some(d) = pool.draws.remove(&slot) {
-                    pool.release(&d);
+                far.suppressed.remove(&n);
+                if h.draws {
+                    let pool = far.mesh.as_mut().expect("set_far makes the pool");
+                    if let Some(d) = pool.draws.remove(&slot) {
+                        pool.release(&d);
+                    }
                 }
                 false
             };
@@ -787,4 +848,250 @@ impl GpuWorld {
         st.bytes += RECORD_BYTES;
         Ok(rec | if empty { EMPTY_BIT } else { 0 })
     }
+
+    /// Whether clip chunk `at`'s `MeshPool` draw should currently be suppressed/evicted
+    /// (ADR-0142): either its nearest corner lies strictly past `far_limit` (`switch[5]`), or
+    /// its farthest corner lies strictly inside level `k`'s conservative raster start AND every
+    /// covering finer chunk (`level - 1` clip or level-0 near) is mirrored.
+    pub(super) fn clip_draw_suppressed(&self, far: &FarState, at: ClipCoord) -> bool {
+        let focus = self.window.focus.0;
+        if clip_past_far_limit(at, focus, &far.switch) {
+            return true;
+        }
+        clip_inside_finer_ring(at, focus, &far.switch, far.levels)
+            && self.finer_mirrored_with(far, at.level, at.chunk.0)
+    }
+
+    /// Releases `MeshPool` draws for newly covered or past-`far_limit` clip chunks ahead of
+    /// `upload_queue` so freed quad ranges are immediately reusable within the same sync.
+    fn reconcile_evictions(&self, far: &mut FarState) {
+        let full_check = self.window.focus.0 != far.last_draw_focus
+            || far.switch.map(f32::to_bits) != far.last_draw_switch
+            || self.window.min != far.last_near_min;
+        let candidates: Vec<ClipCoord> = if full_check {
+            far.mesh
+                .as_ref()
+                .map(|p| {
+                    p.draws
+                        .values()
+                        .map(|d| ClipCoord::new(d.level, d.chunk))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            far.evict_check.drain().collect()
+        };
+        let w = clip_edge(&self.cfg);
+        for at in candidates {
+            let Some(&h) = far.held.get(&at) else {
+                continue;
+            };
+            if !h.draws || !self.clip_draw_suppressed(far, at) {
+                continue;
+            }
+            let slot = slot_of(at, w);
+            if let Some(pool) = far.mesh.as_mut()
+                && let Some(d) = pool.draws.remove(&slot)
+            {
+                pool.release(&d);
+            }
+            far.held.insert(at, Held { draws: false, ..h });
+            far.suppressed.insert(at);
+        }
+    }
+
+    /// Reconciles `MeshPool` evictions and restorations before `flush_far` writes `table_dirty`
+    /// to the GPU (ADR-0142): evicts any chunk whose finer children just completed during
+    /// `upload_queue`, and synchronously restores any suppressed chunk that became uncovered or
+    /// moved inside `far_limit` so `fs_clip` never observes an uncovered sky hole.
+    fn reconcile_draws(&self, far: &mut FarState, world: &World) {
+        let focus = self.window.focus.0;
+        let sw_bits = far.switch.map(f32::to_bits);
+        let full_check = focus != far.last_draw_focus
+            || sw_bits != far.last_draw_switch
+            || self.window.min != far.last_near_min;
+        if full_check {
+            far.last_draw_focus = focus;
+            far.last_draw_switch = sw_bits;
+            far.last_near_min = self.window.min;
+            far.evict_check.clear();
+            far.restore_check.clear();
+        }
+        let w = clip_edge(&self.cfg);
+        // 1. Evict newly suppressed draws first to maximize free MeshPool space.
+        let evict_list: Vec<ClipCoord> = if full_check {
+            far.mesh
+                .as_ref()
+                .map(|p| {
+                    p.draws
+                        .values()
+                        .map(|d| ClipCoord::new(d.level, d.chunk))
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            far.evict_check.drain().collect()
+        };
+        for at in evict_list {
+            let Some(&h) = far.held.get(&at) else {
+                continue;
+            };
+            if !h.draws || !self.clip_draw_suppressed(far, at) {
+                continue;
+            }
+            let slot = slot_of(at, w);
+            if let Some(pool) = far.mesh.as_mut()
+                && let Some(d) = pool.draws.remove(&slot)
+            {
+                pool.release(&d);
+            }
+            far.held.insert(at, Held { draws: false, ..h });
+            far.suppressed.insert(at);
+        }
+        // 2. Restore suppressed draws that are no longer past far_limit or covered by finer.
+        let restore_list: Vec<ClipCoord> = if full_check {
+            far.suppressed.iter().copied().collect()
+        } else {
+            far.restore_check.drain().collect()
+        };
+        for at in restore_list {
+            if !far.suppressed.contains(&at) {
+                continue;
+            }
+            let Some(&h) = far.held.get(&at) else {
+                far.suppressed.remove(&at);
+                continue;
+            };
+            if h.draws {
+                far.suppressed.remove(&at);
+                continue;
+            }
+            if self.clip_draw_suppressed(far, at) {
+                continue;
+            }
+            let slot = slot_of(at, w);
+            let restored = if h.entry == EMPTY_BIT {
+                far.suppressed.remove(&at);
+                true
+            } else if h.entry & CLIP_UNIFORM_BIT != 0 {
+                if !shows_a_side(h.entry) && uniform_drawn(far, at, w) {
+                    let m = (h.entry & MATERIAL_MASK) as MaterialId;
+                    let drawn = self.write_draw(far, at, slot, &uniform_quads(m));
+                    if drawn {
+                        far.held.insert(at, Held { draws: true, ..h });
+                        far.suppressed.remove(&at);
+                        far.uploaded_columns
+                            .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
+                    }
+                    drawn
+                } else {
+                    far.suppressed.remove(&at);
+                    true
+                }
+            } else if let Some(chunk) = world.clip(at) {
+                let quads = mesh_alone(world, &chunk);
+                if quads.is_empty() {
+                    far.suppressed.remove(&at);
+                    true
+                } else {
+                    let drawn = self.write_draw(far, at, slot, &quads);
+                    if drawn {
+                        far.stats.meshed += 1;
+                        far.held.insert(at, Held { draws: true, ..h });
+                        far.suppressed.remove(&at);
+                        far.uploaded_columns
+                            .insert((at.level, [at.chunk.0[0], at.chunk.0[1]]));
+                    }
+                    drawn
+                }
+            } else {
+                far.suppressed.remove(&at);
+                true
+            };
+            if !restored {
+                far.stats.refused[Refusal::Quads as usize] += 1;
+                far.pend(at);
+            }
+        }
+    }
+}
+
+/// Conservative dissolve band (`frame::far_field::SEAM[0]`) and overlap (`OVERLAP`) subtracted
+/// from `switch_t[k - 1]` before evicting covered draws so chunks overlapping any dissolve or
+/// grazing band are never prematurely evicted.
+const EVICT_SEAM_BAND: f32 = 128.0;
+const EVICT_OVERLAP: f32 = 16.0;
+
+/// Nearest Euclidean distance (voxels) from any point in the `64^3` focus chunk to clip chunk
+/// `at`'s bounding box.
+pub(super) fn clip_nearest_from_focus(at: ClipCoord, focus: [i32; 3]) -> f64 {
+    let lo = at.min_voxel();
+    let span = at.span() as f64;
+    let d2: f64 = (0..3)
+        .map(|a| {
+            let f_lo = f64::from(focus[a]) * 64.0;
+            let f_hi = f_lo + 64.0;
+            let c_lo = lo[a] as f64;
+            let c_hi = c_lo + span;
+            (c_lo - f_hi).max(f_lo - c_hi).max(0.0).powi(2)
+        })
+        .sum();
+    d2.sqrt()
+}
+
+/// Farthest Euclidean distance (voxels) from any point in the `64^3` focus chunk to clip chunk
+/// `at`'s bounding box.
+pub(super) fn clip_farthest_from_focus(at: ClipCoord, focus: [i32; 3]) -> f64 {
+    let lo = at.min_voxel();
+    let span = at.span() as f64;
+    let d2: f64 = (0..3)
+        .map(|a| {
+            let f_lo = f64::from(focus[a]) * 64.0;
+            let f_hi = f_lo + 64.0;
+            let c_lo = lo[a] as f64;
+            let c_hi = c_lo + span;
+            (c_hi - f_lo).abs().max((f_hi - c_lo).abs()).powi(2)
+        })
+        .sum();
+    d2.sqrt()
+}
+
+/// Whether clip chunk `at`'s nearest point from anywhere in the focus chunk strictly exceeds
+/// `far_limit` (`switch[5]`).
+pub(super) fn clip_past_far_limit(
+    at: ClipCoord,
+    focus: [i32; 3],
+    switch: &[f32; SWITCH_LEN],
+) -> bool {
+    let limit = f64::from(switch[N_LEVELS]);
+    limit.is_finite() && clip_nearest_from_focus(at, focus) > limit
+}
+
+/// Whether clip chunk `at`'s farthest point from anywhere in the focus chunk lies strictly
+/// inside level `at.level`'s conservative raster start (before any dissolve band or grazing
+/// overlap).
+pub(super) fn clip_inside_finer_ring(
+    at: ClipCoord,
+    focus: [i32; 3],
+    switch: &[f32; SWITCH_LEN],
+    levels: u8,
+) -> bool {
+    let k = usize::from(at.level);
+    if k == 0 || k > usize::from(levels) || k > N_LEVELS {
+        return false;
+    }
+    let s_k = switch[k - 1];
+    if !s_k.is_finite() || s_k <= 0.0 {
+        return false;
+    }
+    let band = if k == 1 {
+        EVICT_SEAM_BAND
+    } else {
+        let scale = 1.5 * (1u32 << (k - 2)) as f32;
+        let span = (s_k - switch[k - 2]).max(0.0);
+        (scale * EVICT_SEAM_BAND).min(0.25 * span)
+    };
+    let start =
+        f64::from(s_k) - f64::from(EVICT_OVERLAP) * f64::from(1u32 << (k - 1)) - f64::from(band);
+    start > 0.0 && clip_farthest_from_focus(at, focus) < start
 }

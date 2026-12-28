@@ -108,7 +108,7 @@ pub(crate) struct FarUniform {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `CLIP_LEVELS = 5`, sub-brick edit mips and 5-ring shaders | dev | done (`apps/flora/src/palm.rs` mechanical `FarCopy` array update; `determinism.rs` 5-level `mips_hash`) |
-| 2: Pixel-footprint `r_clip` sizing and `MeshPool` covered/far-limit eviction | dev | not started |
+| 2: Pixel-footprint `r_clip` sizing and `MeshPool` covered/far-limit eviction | dev | done (`apps/flythrough/src/run/{hud_feed,loading/pre_roll,pilot,settle}.rs` + `slot.rs`/`feed.rs` near-child hooks) |
 | 3: Watertight L1..L5 `fs_clip` stitch, liquid/aerial continuity and `4 km` scene horizons | dev | not started |
 | 4: RTX 3080 ABBA frame/VRAM readings and lavapipe gate verification | dev | not started |
 | 5: Owner Linux review window across `4.1 km` mountains and `2.05 km` Notre-Dame | human | not started |

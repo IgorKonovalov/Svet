@@ -14,7 +14,8 @@ use crate::setup::Gfx;
 #[cfg(test)]
 use svet_runtime::far::{CLIP_RECORDS, FAR_BUDGET};
 pub(crate) use svet_runtime::far::{
-    R_CLIP, VIEW_MARGIN_DEG, clip_residency, far_levels, stream_view, swept_view, switch_t,
+    R_CLIP, R_CLIP_INNER, R_CLIP_OUTER, VIEW_MARGIN_DEG, clip_residency, far_levels, stream_view,
+    swept_view, switch_t,
 };
 #[cfg(test)]
 use svet_world::lod::CLIP_LEVELS;
@@ -78,9 +79,10 @@ impl Run {
         svet_runtime::far::far_mirror_config(cfg, self.args.profile)
     }
 
-    /// The streamer's live `r_full`, `r_clip` and clip `levels`: the `Rebuild` residency set at
-    /// start-up (ADR-0055). Live `F4` profile cycling never changes them while running.
-    fn live_far_residency(&self) -> (i32, i32, u8) {
+    /// The streamer's live `r_full`, `(r_clip_inner, r_clip_outer)` and clip `levels`: the
+    /// `Rebuild` residency set at start-up (ADR-0055). Live `F4` profile cycling never changes
+    /// them while running.
+    fn live_far_residency(&self) -> (i32, i32, i32, u8) {
         let r = self
             .stream
             .as_ref()
@@ -90,18 +92,21 @@ impl Run {
             .map(|c| c.levels)
             .or_else(|| self.modes.far.as_ref().map(|f| f.levels))
             .unwrap_or_else(|| far_levels(self.args.profile));
-        (r.r_full, r.clip.map_or(R_CLIP, |c| c.r_clip), levels)
+        let (r_inner, r_outer) = r.clip.map_or((R_CLIP_INNER, R_CLIP_OUTER), |c| {
+            (c.inner_r_clip(), c.r_clip)
+        });
+        (r.r_full, r_inner, r_outer, levels)
     }
 
     /// The live clip levels held by the streamer (or start-up far mode), untouched by `F4`.
     pub(crate) fn live_levels(&self) -> u8 {
-        self.live_far_residency().2
+        self.live_far_residency().3
     }
 
     /// The switch the frame takes now: [`switch_t`] at the live radii and live clip levels.
     pub(crate) fn live_switch(&self) -> [f32; 6] {
-        let (r_full, r_clip, levels) = self.live_far_residency();
-        switch_t(r_full, r_clip, levels)
+        let (r_full, r_inner, r_outer, levels) = self.live_far_residency();
+        switch_t(r_full, r_inner, r_outer, levels)
     }
 
     /// The switch at the live radii handed to the mirror before each sync (the order of its
@@ -331,7 +336,8 @@ mod tests {
         run.modes.far = a.start_modes(0.0).far;
         let base = switch_t(
             run.args.residency.r_full,
-            R_CLIP,
+            R_CLIP_INNER,
+            R_CLIP_OUTER,
             far_levels(run.args.profile),
         );
         assert!(
@@ -572,7 +578,7 @@ mod tests {
                 svet_render::ImageHook::new(&table, svet_render::Packing::Inline, 0),
             ));
 
-            let want_switch = switch_t(r_full, clip.r_clip, want_levels);
+            let want_switch = switch_t(r_full, clip.inner_r_clip(), clip.r_clip, want_levels);
             assert_eq!(run.live_levels(), want_levels);
             assert_eq!(run.live_switch(), want_switch);
 

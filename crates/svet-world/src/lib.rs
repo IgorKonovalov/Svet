@@ -95,8 +95,8 @@ pub mod layout {
 pub mod lod {
     pub use crate::census::ClipCensus;
     pub use crate::clip::{
-        CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource,
-        downsample_clip, write_mips, write_uniform,
+        CLIP_LEVELS, ClipChunk, ClipCoord, ClipFill, ClipResidency, PlaneBoxSource, R_CLIP_INNER,
+        R_CLIP_OUTER, downsample_clip, write_mips, write_uniform,
     };
     pub use crate::mips::{ChunkMips, MIP_BRICKS, MIP_LEVELS, MipRule, cube_levels, majority};
 }

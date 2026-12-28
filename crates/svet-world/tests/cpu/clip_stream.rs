@@ -126,6 +126,7 @@ fn clip(levels: u8, r_clip: i32) -> ClipResidency {
     ClipResidency {
         levels,
         r_clip,
+        r_clip_inner: None,
         hysteresis: 1,
         rule: MipRule::Half,
     }
@@ -1390,4 +1391,55 @@ fn rebuild_queue_rekeys_pending_clip_jobs_before_advancing_view_epoch() {
         Some(fp),
         "rebuild_queue rekeyed clip jobs for turned view b",
     );
+}
+
+/// Plan 0201 Phase 2: split inner (`r_clip_inner`) vs outer (`r_clip`) clip residency sizes
+/// inner rings `L1..L4` smaller than coarsest `L5`, totals `< 130,000` clip chunks at
+/// `(17, 22)`, and maintains exact per-level ball residency across focus steps.
+#[test]
+fn split_inner_and_outer_clip_residency_sizes_rings_independently() {
+    let default_clip = ClipResidency::default();
+    assert_eq!(default_clip.levels, 5);
+    assert_eq!(default_clip.inner_r_clip(), 17);
+    assert_eq!(default_clip.r_clip, 22);
+    assert_eq!(default_clip.radius_for(1), 17);
+    assert_eq!(default_clip.radius_for(4), 17);
+    assert_eq!(default_clip.radius_for(5), 22);
+    let total = default_clip.total_ball_chunks();
+    assert!(
+        total < 130_000 && total < 3 * chunks_in_ball(22),
+        "expected 5-level split residency < 130,000, got {total}"
+    );
+
+    let (world, mut res) = resident(World::new(&test_table()));
+    let cfg = config(
+        1,
+        Some(ClipResidency {
+            levels: 5,
+            r_clip: 3,
+            r_clip_inner: Some(1),
+            hysteresis: 1,
+            rule: MipRule::Half,
+        }),
+        4,
+    );
+    let mut s = Streamer::new(Arc::new(PlaneBoxSource::new(3)), cfg);
+    s.update(&[VoxelCoord([0, 0, 0])]);
+    s.wait_idle(&mut res);
+    let inner_ball = chunks_in_ball(1) as usize;
+    let outer_ball = chunks_in_ball(3) as usize;
+    assert_eq!(
+        s.stats().resident_clip,
+        [inner_ball, inner_ball, inner_ball, inner_ball, outer_ball],
+        "L1..L4 use r_clip_inner=1, L5 uses r_clip=3"
+    );
+    assert_eq!(world.clip_coords().len(), 4 * inner_ball + outer_ball);
+
+    // Stepping focus shifts each ring cleanly under its own radius.
+    s.update(&[VoxelCoord([128, 0, 0])]);
+    let ev = s.wait_idle(&mut res);
+    assert_eq!(ev.clip_ball, Some(3));
+    assert_eq!(ev.clip_ball_inner, Some(1));
+    assert!(s.stats().resident_clip[0] >= inner_ball);
+    assert_eq!(s.stats().resident_clip[4], outer_ball);
 }

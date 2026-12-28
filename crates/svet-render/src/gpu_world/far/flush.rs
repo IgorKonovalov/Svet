@@ -330,7 +330,7 @@ impl GpuWorld {
         let w = clip_edge(&self.cfg);
         let l = usize::from(k) - 1;
         let min = far.min[l];
-        if let Some(r) = far.ball {
+        if let Some(r) = far.ball_for(k) {
             let dx = i64::from(col[0] - (min[0] + far.radius));
             let dy = i64::from(col[1] - (min[1] + far.radius));
             let rem = i64::from(r) * i64::from(r) - dx * dx - dy * dy;

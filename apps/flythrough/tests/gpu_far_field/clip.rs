@@ -1227,6 +1227,7 @@ fn a_withheld_near_chunk_holds_level1_terrain_until_it_mirrors() {
                 clip: Some(ClipResidency {
                     levels: 1,
                     r_clip: 4,
+                    r_clip_inner: None,
                     hysteresis: 1,
                     rule: MipRule::Half,
                 }),
@@ -1990,4 +1991,202 @@ fn five_levels_tint_bands_and_portable_two_levels() {
     println!("Portable 2-level hits by level: {p_by_level:?}");
     assert!(p_by_level[0] >= 25 && p_by_level[1] >= 25 && p_by_level[2] >= 25);
     assert_eq!(&p_by_level[3..], &[0, 0, 0], "Portable draws only 2 levels");
+}
+
+/// Plan 0201 Phase 2: `MeshPool` holds `0` live draws for `L5` chunks whose nearest point
+/// exceeds `far_limit`, releases a level-`k` chunk's quads once every covering level-`(k-1)`
+/// (or level-`0` near) chunk is mirrored, restores the parent draw with `0` sky holes if a
+/// finer chunk evicts, and keeps reserved 5-level far VRAM `<= 680 MB` (`<= 0.72 GB`).
+#[test]
+fn mesh_pool_evicts_past_far_limit_and_covered_chunks_with_zero_sky_holes() {
+    let source = PlaneBoxSource::new(GROUND);
+    // Near world covers `[0..2, 0..2, -2..2)` (`2x2x2` children of L1 `(0, 0, -1)` and `(0, 0, 0)`).
+    let world = World::generate(
+        ChunkExtent::new([0, 0, -2], [2, 2, 2]),
+        &source,
+        &cave_table(),
+    );
+    // Generate L5 chunks strictly past `far_limit = 12_000`: x = 6 starts at 12,288 > 12,000 + 64,
+    // plus air `L5 (0, 0, 0)` at the camera origin so `far_haze_walk` sees the coarsest level
+    // present around the eye without adding any L5 quads.
+    world.generate_clip(
+        5,
+        ChunkExtent::new([6, 0, -1], [8, 1, 1]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    world.generate_clip(
+        5,
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    // Generate L2 `(0, 0, -1)` (covered footprint `[0..256, 0..256, -256..0]`) plus air above it
+    // so its top face is exposed (`uniform_drawn == true`).
+    world.generate_clip(
+        2,
+        ChunkExtent::new([0, 0, -1], [1, 1, 1]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+
+    let switch = [640.0, 1400.0, 2800.0, 5600.0, 11200.0, 12000.0];
+    let Some((device, queue)) = software_device(128 << 20) else {
+        return;
+    };
+    let cfg = GpuWorldConfig {
+        budget_bytes: 128 << 20,
+        clip_window: 8,
+        clip_records: 256,
+        clip_quads: 1 << 18,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([32, 32, 32]));
+    gpu.set_far(5, switch);
+    let drain = |g: &mut GpuWorld, w: &World| {
+        while svet_render::test_support::sync_now(g, w)
+            .expect("mirror fits")
+            .pending_chunks
+            > 0
+            || svet_render::debug::far_stats(g).is_some_and(|s| s.pending > 0)
+        {}
+    };
+    drain(&mut gpu, &world);
+
+    // 1. L5 chunks strictly past far_limit are held in chunk_table but take 0 MeshPool quads;
+    //    L2 `(0, 0, -1)` holds live quads while its L1 children are absent.
+    let s1 = svet_render::debug::far_stats(&gpu).expect("far stats");
+    assert!(s1.solid[4] >= 2, "past-limit L5 solid chunks held: {s1:?}");
+    assert_eq!(
+        s1.quads[4], 0,
+        "L5 chunks strictly past far_limit must hold 0 live draws: {s1:?}"
+    );
+    assert!(
+        s1.quads[1] > 0,
+        "uncovered L2 chunk must hold live draws: {s1:?}"
+    );
+
+    // 2. Load all 8 covering L1 children (`[0..2, 0..2, -2..0]`, plus air `[0..2, 0..2, 0..1]`):
+    //    L2 `(0, 0, -1)` becomes fully covered -> releases its MeshPool quads (`quads[1] == 0`);
+    //    L1 `(0, 0, -1)` is covered by 8 mirrored L0 near chunks -> releases its own quads while
+    //    the 3 outer L1 solid chunks (`(1,0,-1)`, `(0,1,-1)`, `(1,1,-1)`) keep theirs (18 quads).
+    world.generate_clip(
+        1,
+        ChunkExtent::new([0, 0, -2], [2, 2, 1]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let mut loaded = Vec::new();
+    for z in -2..1 {
+        for y in 0..2 {
+            for x in 0..2 {
+                loaded.push(ClipCoord::new(1, [x, y, z]));
+            }
+        }
+    }
+    gpu.apply_events(&svet_world::stream::StreamEvents {
+        clip_loaded: loaded,
+        ..Default::default()
+    });
+    drain(&mut gpu, &world);
+    let s2 = svet_render::debug::far_stats(&gpu).expect("far stats");
+    assert_eq!(
+        s2.quads[1], 0,
+        "fully covered L2 chunk must release its MeshPool quads: {s2:?}"
+    );
+    // 4 solid L1 chunks at z=-1 have 6 quads each = 24; `(0, 0, -1)` is covered by 8 mirrored
+    // L0 near chunks, so only the 3 uncovered L1 solid chunks remain drawn (18 quads).
+    assert_eq!(
+        s2.quads[0], 18,
+        "covered L1 `(0,0,-1)` must release its 6 quads leaving 18 live L1 quads: {s2:?}"
+    );
+
+    // 3. Evict/hold back one covering L1 child `(1, 1, -1)` (`[128..256, 128..256, -128..0]`):
+    //    L2 `(0, 0, -1)` immediately re-allocates its draw before flush and renders 0 sky holes!
+    //    (Note: `hold_clip(..., true)` keeps the held child in `pending`, so sync once.)
+    let held_child = ClipCoord::new(1, [1, 1, -1]);
+    svet_render::debug::hold_clip(&mut gpu, held_child, true);
+    svet_render::test_support::sync_now(&mut gpu, &world).expect("mirror fits");
+    let s3 = svet_render::debug::far_stats(&gpu).expect("far stats");
+    assert!(
+        s3.quads[1] > 0,
+        "parent L2 chunk must restore its MeshPool draw when L1 child evicts: {s3:?}"
+    );
+
+    let mut frame = Frame::new(&device, &queue, 160, 90);
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+    frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
+    let mut cam = flythrough::camera_looking_at([184.0, 184.0, 24.0], [196.0, 196.0, 0.0]);
+    cam.vfov = 45.0_f32.to_radians();
+    frame.reset_history();
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
+    let info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let mut holes = 0usize;
+    let mut l2_hits = 0usize;
+    for (p, r) in pos.iter().zip(&info) {
+        if r[3] & 1 == 0 {
+            holes += 1;
+            continue;
+        }
+        assert!(p[2].abs() < 1e-2, "ground hit z={} off plane", p[2]);
+        if ((r[3] >> 7) & 7) == 2 {
+            l2_hits += 1;
+        }
+    }
+    println!("uncovered L1 child fallback: l2_hits={l2_hits}, holes={holes}");
+    assert_eq!(holes, 0, "0 sky holes when finer L1 child evicts");
+    assert!(
+        l2_hits >= 1000,
+        "restored L2 parent must cover the evicted L1 child footprint, got {l2_hits}"
+    );
+
+    // 4. Release the L1 child -> L2 releases its quads again.
+    svet_render::debug::hold_clip(&mut gpu, held_child, false);
+    drain(&mut gpu, &world);
+    let s4 = svet_render::debug::far_stats(&gpu).expect("far stats");
+    assert_eq!(
+        s4.quads[1], 0,
+        "re-covered L2 chunk must release its MeshPool quads again: {s4:?}"
+    );
+    assert_five_level_far_vram_under_680mb();
+}
+
+/// Asserts that 5-level reserved far VRAM at `Profile::Floor` stays `<= 680 MB` (`<= 0.72 GB`).
+fn assert_five_level_far_vram_under_680mb() {
+    let floor_cfg = svet_runtime::far::far_mirror_config(
+        GpuWorldConfig::default(),
+        svet_render::Profile::Floor,
+    );
+    assert_eq!(floor_cfg.clip_quads, 60_000_000);
+    assert_eq!(floor_cfg.clip_window, 23);
+    let w = (2 * floor_cfg.clip_window + 1) as u64;
+    let side = w * 32;
+    let levels = u64::from(svet_world::lod::CLIP_LEVELS);
+    let level_col_bytes = (side * side * 4 * 4 / 3) * levels;
+    let level_store_bytes = (side * side * levels + (side / 2).pow(2) + (side / 4).pow(2)) * 8;
+    let table_bytes = (levels * w.pow(3) + levels * w.pow(2)) * 4;
+    let chunks_bytes = levels * w.pow(3) * 16;
+    let pool_bytes = u64::from(floor_cfg.clip_quads) * 8;
+    let reserved_far =
+        level_col_bytes + level_store_bytes + table_bytes + chunks_bytes + pool_bytes;
+    println!(
+        "5-level reserved far VRAM: {:.1} MB (cap 680.0 MB <= 720.0 MB)",
+        reserved_far as f64 / 1_000_000.0
+    );
+    assert!(
+        reserved_far <= 680_000_000,
+        "reserved far VRAM {reserved_far} B exceeds 680 MB"
+    );
 }

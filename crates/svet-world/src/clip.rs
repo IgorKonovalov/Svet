@@ -21,6 +21,13 @@ use crate::store::World;
 /// Clip levels the far field has: levels 1 to `CLIP_LEVELS`, as many as a chunk has mips.
 pub const CLIP_LEVELS: u8 = 5;
 
+/// Default pixel-footprint ball radius for inner clip rings (`L1..L4`, ADR-0142).
+pub const R_CLIP_INNER: i32 = 17;
+
+/// Default ball radius for the coarsest clip ring (`L5`, ADR-0142): reaches `40,960` voxels
+/// (`4.096 km` at `10 cm`, `2.048 km` at `5 cm`).
+pub const R_CLIP_OUTER: i32 = 22;
+
 /// A clip chunk's place: its level (1 to [`CLIP_LEVELS`]) and its coordinate in that level's
 /// grid of `64 << level`-voxel chunks. Ordered by level, then chunk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -74,27 +81,63 @@ impl ClipCoord {
     }
 }
 
-/// The far field's residency (ADR-0028): levels 1 to `levels`, each a ball of `r_clip` clip
-/// chunks of its own level around the focus's clip chunk, kept to `r_clip + hysteresis` by
-/// ADR-0003's integer rule; the streamer passes `rule` to [`WorldSource::coarse_chunk`].
+/// The far field's residency (ADR-0028, ADR-0142): levels 1 to `levels`, each a ball of clip
+/// chunks of its own level around the focus's clip chunk, kept to `radius + hysteresis` by
+/// ADR-0003's integer rule; inner rings (`L1..L(levels - 1)`) may use a tighter pixel-footprint
+/// radius ([`Self::r_clip_inner`], defaulting to [`R_CLIP_INNER`]) while the coarsest ring keeps
+/// [`Self::r_clip`] ([`R_CLIP_OUTER`]). The streamer passes `rule` to
+/// [`WorldSource::coarse_chunk`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClipResidency {
     /// Clip levels streamed, 0 to [`CLIP_LEVELS`]; 0 streams none.
     pub levels: u8,
-    /// Each level's ball radius, in clip chunks of that level.
+    /// Coarsest level's ball radius (and fallback for inner levels when [`Self::r_clip_inner`]
+    /// is `None`), in clip chunks of that level.
     pub r_clip: i32,
-    /// Clip chunks past `r_clip` a resident clip chunk is kept to.
+    /// Optional tighter ball radius for inner clip levels (`L1..L(levels - 1)`), clamped to
+    /// `<= r_clip`; `None` sizes all levels uniformly to `r_clip`.
+    pub r_clip_inner: Option<i32>,
+    /// Clip chunks past each level's radius a resident clip chunk is kept to.
     pub hysteresis: i32,
     /// The mip rule passed to [`WorldSource::coarse_chunk`].
     pub rule: MipRule,
 }
 
+impl ClipResidency {
+    /// Effective inner-ring ball radius (`L1..L(levels - 1)`), clamped to `<= r_clip`.
+    pub const fn inner_r_clip(&self) -> i32 {
+        match self.r_clip_inner {
+            Some(inner) if inner < self.r_clip => inner,
+            _ => self.r_clip,
+        }
+    }
+
+    /// Ball radius for clip level `level` (`1..=self.levels`): inner levels (`level < levels`)
+    /// use [`Self::inner_r_clip`] and the coarsest level (`level >= levels`) uses [`Self::r_clip`].
+    pub const fn radius_for(&self, level: u8) -> i32 {
+        if level < self.levels {
+            self.inner_r_clip()
+        } else {
+            self.r_clip
+        }
+    }
+
+    /// Total resident clip chunks across all active levels at rest (`levels` balls).
+    pub fn total_ball_chunks(&self) -> u64 {
+        (1..=self.levels.min(CLIP_LEVELS))
+            .map(|level| crate::stream::chunks_in_ball(self.radius_for(level)))
+            .sum()
+    }
+}
+
 impl Default for ClipResidency {
-    /// Five levels of radius 22, hysteresis 1, the level-by-level half rule.
+    /// Five levels: inner rings `L1..L4` at [`R_CLIP_INNER`] (17), coarsest `L5` at
+    /// [`R_CLIP_OUTER`] (22), hysteresis 1, the level-by-level half rule.
     fn default() -> Self {
         Self {
             levels: CLIP_LEVELS,
-            r_clip: 22,
+            r_clip: R_CLIP_OUTER,
+            r_clip_inner: Some(R_CLIP_INNER),
             hysteresis: 1,
             rule: MipRule::Half,
         }

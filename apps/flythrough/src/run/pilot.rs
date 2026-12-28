@@ -169,7 +169,7 @@ impl Run {
         let eye = voxel_of(self.fly.camera.position).chunk();
         if let (Some(p), Some(stream)) = (self.pilot.as_mut(), self.stream.as_mut()) {
             let res = stream.streamer.config().residency;
-            let r_clip = res.clip.map_or(0, |c| c.r_clip);
+            let r_clip = res.clip.map_or(0, |c| c.inner_r_clip());
             stream.clip_awaiting.get_or_insert_with(Default::default);
             for (at, inserted, mirrored) in stream.clip_latency_ms.drain(..) {
                 let k = usize::from(at.level - 1);
@@ -443,7 +443,7 @@ fn far_lines(
             .unwrap_or(now_ms);
         waiting[k] += 1;
         p.clip_ms[k][1].push(now_ms - from);
-        if past_switch(at, eye, r_full, clip.r_clip) {
+        if past_switch(at, eye, r_full, clip.inner_r_clip()) {
             p.ring_ms[k][1].push(now_ms - from);
         }
     }

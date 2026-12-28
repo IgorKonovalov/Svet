@@ -124,6 +124,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
                 clip: Some(ClipResidency {
                     levels: 3,
                     r_clip: 2,
+                    r_clip_inner: None,
                     hysteresis: 1,
                     rule: MipRule::AnySolid,
                 }),

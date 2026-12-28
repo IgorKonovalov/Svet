@@ -1152,6 +1152,7 @@ fn clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes() {
                 clip: Some(ClipResidency {
                     levels: 1,
                     r_clip,
+                    r_clip_inner: None,
                     hysteresis: 1,
                     rule: MipRule::Half,
                 }),

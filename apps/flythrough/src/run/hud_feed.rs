@@ -32,7 +32,9 @@ impl Run {
                 super::far::stream_view(camera, g.frame.output_size(), super::far::VIEW_MARGIN_DEG);
             let focus = crate::edits::voxel_of(camera.position);
             (1..=self.live_levels().min(clip.levels))
-                .flat_map(|k| svet_runtime::startup::far_ground(k, clip.r_clip, focus, &view))
+                .flat_map(|k| {
+                    svet_runtime::startup::far_ground(k, clip.radius_for(k), focus, &view)
+                })
                 .filter(|&at| !g.mirror.clip_mirrored(at))
                 .count() as u32
         });

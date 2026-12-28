@@ -8,9 +8,15 @@ use svet_world::CHUNK_EDGE;
 use svet_world::lod::{CLIP_LEVELS, ClipResidency};
 use svet_world::stream::{StreamView, Streamer, chunks_in_ball};
 
-/// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
-/// distances' and the far limit's.
-pub const R_CLIP: i32 = 22;
+/// Inner clip rings' (`L1..L4`) pixel-footprint ball radius (ADR-0142).
+pub const R_CLIP_INNER: i32 = svet_world::lod::R_CLIP_INNER;
+
+/// Coarsest clip ring's (`L5`) ball radius (ADR-0142): reaches `40,960` voxels (`4.096 km` at
+/// `10 cm`, `2.048 km` at `5 cm`).
+pub const R_CLIP_OUTER: i32 = svet_world::lod::R_CLIP_OUTER;
+
+/// Default coarsest clip-ring ball radius (`ClipResidency::default`'s).
+pub const R_CLIP: i32 = R_CLIP_OUTER;
 
 /// The turn the frame loop's fill order is widened by past the frame's corner, degrees: over
 /// the step a turn keys the order again at (`StreamView`'s 8 degrees).
@@ -20,9 +26,10 @@ pub const VIEW_MARGIN_DEG: f32 = 10.0;
 /// quad pool is reserved apart ([`CLIP_QUADS`]).
 pub const FAR_BUDGET: u64 = 256 << 20;
 
-/// Quads the mirror's pool reserves per level, shared across all levels (three levels hold 69M
-/// quads; adapters with smaller storage bindings clamp to their limit).
-pub const CLIP_QUADS: u32 = 23_000_000;
+/// Quads the mirror's pool reserves per level, shared across all levels (5 levels hold 60 M
+/// quads = 480 MB, holding total 5-level far VRAM `<= 680 MB <= 0.72 GB` per ADR-0142;
+/// adapters with smaller storage bindings clamp to their limit).
+pub const CLIP_QUADS: u32 = 12_000_000;
 
 /// `Cells` clip chunks the mirror's records hold per level.
 pub const CLIP_RECORDS: u32 = 4096;
@@ -36,33 +43,37 @@ pub fn far_levels(profile: Profile) -> u8 {
     }
 }
 
-/// The streamer's far field under `profile`: [`far_levels`] levels of radius [`R_CLIP`], under
-/// `ClipResidency`'s default rule (`MipRule::Half`).
+/// The streamer's far field under `profile`: [`far_levels`] levels with inner rings at
+/// [`R_CLIP_INNER`] (17) and coarsest ring at [`R_CLIP_OUTER`] (22), under `ClipResidency`'s
+/// default rule (`MipRule::Half`).
 pub fn clip_residency(profile: Profile) -> ClipResidency {
     ClipResidency {
         levels: far_levels(profile),
-        r_clip: R_CLIP,
+        r_clip: R_CLIP_OUTER,
+        r_clip_inner: Some(R_CLIP_INNER),
         ..ClipResidency::default()
     }
 }
 
 /// Where levels 1 to 5 start along a ray and the far limit (index 5), in voxels: `s_k - w_k / 2`
-/// with `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_clip - 2) * CHUNK_EDGE * 2^(k - 1)` and
-/// `w_k = CHUNK_EDGE * 2^(k - 1)`, clamped to stay strictly monotonic (`s_k >= s_{k-1} + w_{k-1}`)
-/// when `r_full` grows large (Plan 0176); the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`
-/// (clamped past `s_last + w_last`), past which level `levels` is not guaranteed.
-pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 6] {
+/// with `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_inner - 2) * CHUNK_EDGE * 2^(k - 1)` for
+/// `k = 2..=levels` and `w_k = CHUNK_EDGE * 2^(k - 1)`, clamped to stay strictly monotonic
+/// (`s_k >= s_{k-1} + w_{k-1}`) when `r_full` grows large (Plan 0176); the far limit uses the
+/// coarsest ring radius `r_outer` as `(r_outer - 2) * CHUNK_EDGE * 2^levels` (clamped past
+/// `s_last + w_last`), past which level `levels` is not guaranteed (ADR-0142).
+pub fn switch_t(r_full: i32, r_inner: i32, r_outer: i32, levels: u8) -> [f32; 6] {
     let half = CHUNK_EDGE / 2;
     let s =
         |k: u32, r: i32| ((r - 2) * CHUNK_EDGE * (1 << (k - 1))) as f32 - (half << (k - 1)) as f32;
     let mut out = [f32::MAX; 6];
     let n = u32::from(levels.min(CLIP_LEVELS));
+    let inner = r_inner.min(r_outer);
     out[0] = s(1, r_full);
     for k in 2..=n {
         let prev_w = (CHUNK_EDGE << (k - 2)) as f32;
-        out[k as usize - 1] = s(k, r_clip).max(out[k as usize - 2] + prev_w);
+        out[k as usize - 1] = s(k, inner).max(out[k as usize - 2] + prev_w);
     }
-    let raw_limit = ((r_clip - 2) * CHUNK_EDGE * (1 << n)) as f32;
+    let raw_limit = ((r_outer - 2) * CHUNK_EDGE * (1 << n)) as f32;
     out[5] = if n > 0 {
         let last_w = (CHUNK_EDGE << (n - 1)) as f32;
         raw_limit.max(out[n as usize - 1] + last_w)
@@ -135,13 +146,13 @@ pub struct FarFillTimes {
 }
 
 impl FarFillTimes {
-    /// Records `elapsed_ms` for each active clip level (`0..levels`) whose ball is resident
-    /// (`resident_clip[l] >= ball`) and has zero mirror-pending uploads or column flushes
-    /// (`pending_by_level[l] == 0`). Returns the levels that completed on this call.
+    /// Records `elapsed_ms` for each active clip level (`0..levels`) whose per-level ball is
+    /// resident (`resident_clip[l] >= balls[l]`) and has zero mirror-pending uploads or column
+    /// flushes (`pending_by_level[l] == 0`). Returns the levels that completed on this call.
     pub fn record(
         &mut self,
         levels: u8,
-        ball: usize,
+        balls: [usize; CLIP_LEVELS as usize],
         resident_clip: [usize; CLIP_LEVELS as usize],
         pending_by_level: [u64; CLIP_LEVELS as usize],
         elapsed_ms: u64,
@@ -149,7 +160,10 @@ impl FarFillTimes {
         let mut newly = [None; CLIP_LEVELS as usize];
         let count = usize::from(levels.min(CLIP_LEVELS));
         for l in 0..count {
-            if self.level_ms[l].is_none() && resident_clip[l] >= ball && pending_by_level[l] == 0 {
+            if self.level_ms[l].is_none()
+                && resident_clip[l] >= balls[l]
+                && pending_by_level[l] == 0
+            {
                 self.level_ms[l] = Some(elapsed_ms);
                 newly[l] = Some(elapsed_ms);
             }
@@ -228,26 +242,26 @@ impl FarStep {
             return [None; CLIP_LEVELS as usize];
         };
         let st = streamer.stats();
-        let ball = chunks_in_ball(clip.r_clip) as usize;
+        let balls = std::array::from_fn(|l| chunks_in_ball(clip.radius_for(l as u8 + 1)) as usize);
         self.fill_times
-            .record(clip.levels, ball, st.resident_clip, pending, elapsed_ms)
+            .record(clip.levels, balls, st.resident_clip, pending, elapsed_ms)
     }
 
     /// Checks whether `streamer`'s clip levels and `mirror`'s far uploads are all filled for
-    /// the first time; returns `Some(ball)` once when it transitions to filled.
+    /// the first time; returns `Some(total_ball)` once when it transitions to filled.
     pub fn check_filled(&mut self, streamer: &Streamer, mirror: &GpuWorld) -> Option<usize> {
         if self.filled {
             return None;
         }
         let clip = streamer.config().residency.clip?;
         let st = streamer.stats();
-        let ball = chunks_in_ball(clip.r_clip) as usize;
-        let whole = st.resident_clip[..usize::from(clip.levels)]
-            .iter()
-            .all(|&n| n >= ball);
+        let whole = (0..usize::from(clip.levels)).all(|l| {
+            let need = chunks_in_ball(clip.radius_for(l as u8 + 1)) as usize;
+            st.resident_clip[l] >= need
+        });
         if whole && st.queued_clip == 0 && st.clip_in_flight == 0 && mirror.far_pending() == 0 {
             self.filled = true;
-            Some(ball)
+            Some(clip.total_ball_chunks() as usize)
         } else {
             None
         }
@@ -287,34 +301,44 @@ mod tests {
     use super::*;
     use svet_render::glam::Vec3;
 
-    /// `switch_t` computes exact level start distances and far limit over `CHUNK_EDGE` (64),
-    /// leaving unused level slots at `f32::MAX` for 2-level profiles.
+    /// `switch_t` computes exact level start distances and far limit over `CHUNK_EDGE` (64)
+    /// with inner `r_clip = 17` and outer `r_clip = 22`, placing 5-level switches monotonically
+    /// out to `40,960` voxels (`4,096 m` at 10 cm, `2,048 m` at 5 cm) while keeping total
+    /// 5-level ball residency below `130,000` clip chunks (Plan 0201 Phase 2).
     #[test]
     fn switch_t_computes_level_starts_and_far_limit_over_chunk_edge() {
         assert_eq!(CHUNK_EDGE, 64);
         assert_eq!(
-            switch_t(16, 22, 5),
-            [864.0, 2496.0, 4992.0, 9984.0, 19968.0, 40960.0]
+            switch_t(16, R_CLIP_INNER, R_CLIP_OUTER, 5),
+            [864.0, 1856.0, 3712.0, 7424.0, 14848.0, 40960.0]
         );
-        // 3 levels: slots 3..5 stay f32::MAX, limit = (22 - 2) * 64 * 8 = 10240.
+        // Total 5-level residency with inner r_clip=17 and outer r_clip=22 stays under 130,000
+        // (< 3 * chunks_in_ball(22) = 133,419).
+        let default_res = clip_residency(Profile::Floor);
+        let total = default_res.total_ball_chunks();
+        assert!(
+            total < 130_000 && total < 3 * chunks_in_ball(R_CLIP_OUTER),
+            "5-level split residency total={total}"
+        );
+        // 3 levels uniform r_clip=22: slots 3..5 stay f32::MAX, limit = (22 - 2) * 64 * 8 = 10240.
         assert_eq!(
-            switch_t(16, 22, 3),
+            switch_t(16, 22, 22, 3),
             [864.0, 2496.0, 4992.0, f32::MAX, f32::MAX, 10240.0]
         );
         // 2 levels (Portable): slots 2..5 stay f32::MAX, limit = (22 - 2) * 64 * 4 = 5120.
         assert_eq!(
-            switch_t(16, 22, 2),
-            [864.0, 2496.0, f32::MAX, f32::MAX, f32::MAX, 5120.0]
+            switch_t(16, R_CLIP_INNER, R_CLIP_OUTER, 2),
+            [864.0, 1856.0, f32::MAX, f32::MAX, f32::MAX, 5120.0]
         );
         // Lowered full radius shifts level 1 inward while leaving coarser levels unchanged.
         assert_eq!(
-            switch_t(12, 22, 5),
-            [608.0, 2496.0, 4992.0, 9984.0, 19968.0, 40960.0]
+            switch_t(12, R_CLIP_INNER, R_CLIP_OUTER, 5),
+            [608.0, 1856.0, 3712.0, 7424.0, 14848.0, 40960.0]
         );
         // Large full radii (5 cm worlds with wider r_full) stay strictly monotonic with at least
         // one blend width w_{k-1} between consecutive switch distances.
         for r_full in [32, 48, 100, 200] {
-            let t = switch_t(r_full, 22, 5);
+            let t = switch_t(r_full, R_CLIP_INNER, R_CLIP_OUTER, 5);
             for k in 1..5 {
                 assert!(
                     t[k] >= t[k - 1] + (CHUNK_EDGE << (k - 1)) as f32,
@@ -327,11 +351,11 @@ mod tests {
             );
         }
         assert_eq!(
-            switch_t(32, 22, 3),
+            switch_t(32, 22, 22, 3),
             [1888.0, 2496.0, 4992.0, f32::MAX, f32::MAX, 10240.0]
         );
         assert_eq!(
-            switch_t(48, 22, 3),
+            switch_t(48, 22, 22, 3),
             [2912.0, 2976.0, 4992.0, f32::MAX, f32::MAX, 10240.0]
         );
     }
@@ -431,26 +455,26 @@ mod tests {
 
         // L3 reaches ball=100 but still has 2 mirror-pending tiles -> not recorded yet.
         assert_eq!(
-            t.record(3, 100, [10, 40, 100, 0, 0], [5, 3, 2, 0, 0], 800),
+            t.record(3, [100; 5], [10, 40, 100, 0, 0], [5, 3, 2, 0, 0], 800),
             [None; 5]
         );
         assert_eq!(t.level_ms, [None; 5]);
 
         // L3 drains to 0 pending -> recorded at 1200 ms.
         assert_eq!(
-            t.record(3, 100, [30, 80, 100, 0, 0], [5, 1, 0, 0, 0], 1200),
+            t.record(3, [100; 5], [30, 80, 100, 0, 0], [5, 1, 0, 0, 0], 1200),
             [None, None, Some(1200), None, None]
         );
         assert_eq!(t.format_levels(3), "L1=-, L2=-, L3=1200 ms");
 
         // L2 finishes at 4500 ms; L3 timestamp stays pinned at 1200 ms.
         assert_eq!(
-            t.record(3, 100, [80, 100, 100, 0, 0], [2, 0, 0, 0, 0], 4500),
+            t.record(3, [100; 5], [80, 100, 100, 0, 0], [2, 0, 0, 0, 0], 4500),
             [None, Some(4500), None, None, None]
         );
         // L1 finishes at 11200 ms.
         assert_eq!(
-            t.record(3, 100, [100, 100, 100, 0, 0], [0, 0, 0, 0, 0], 11200),
+            t.record(3, [100; 5], [100, 100, 100, 0, 0], [0, 0, 0, 0, 0], 11200),
             [Some(11200), None, None, None, None]
         );
         assert_eq!(
