@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0207.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0208.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -26,6 +26,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) | Toroidal heightfield far skirt to twenty kilometres | approved 12-26 | M5/M10, ADR-0142 (proposed). After 0201: `4..20 km` 2.5D toroidal skirt (`< 4 MiB`, `< 0.30 ms` RTX), `sky_aerial` `0..32 km`, deep water & `0187` BSM. +0 knobs. |
 | [0203](0203-nepal-himalayas-public-domain-dem-world.md) | Nepal Himalayas public-domain DEM world | approved 12-26 | M7/M10, ADR-0142 (proposed) & 0141. After 0187, 0200 & 0202: `apps/nepal` (`--source nepal`), `<= 320 KiB` NASADEM Khumbu tile, `10 cm` crags/tarns & `20 km` peaks. +0 knobs. |
 | [0205](0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) | Constitutive load paths and dead-weight masonry crushing | approved 12-27 | M8, ADR-0144 (proposed). After 0195-0197: `compressive`/`tensile`/`hardness` rows, keystone arch & pier-crush DAG, spire buckling & rubble. +0 knobs. |
+| [0207](0207-coastal-surf-foam-caustics-and-underwater-shafts.md) | Coastal surf foam, caustics and underwater shafts | approved 12-28 | M10, ADR-0146 (proposed). `1/|d.z|` wave Nyquist, `cloud_bsm` water, surf foam & swash, caustics, shafts & Snell motion; retires `WaterReflection::Off`. +2 flags, +2 rows. |
 <!-- roster:end -->
 
 ## Sequence
@@ -33,7 +34,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Current post-`v0.100.0` order as of 2026-12-25 (following [the 2026-12-25 weekly and lean audit](../reviews/2026-12-25-weekly.md), [ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md), and closed Wave-2 lean plans [`0189`](done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)–[`0191`](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)). Closed foundation plans live in [`done/`](done/). Active work runs across five disjoint feature tracks; plans sharing `composite.wgsl`, `shade.wgsl`, `RenderSettings`, `apps/editor/src/app.rs` or `apps/flythrough/src/cli/` serialize within their track while independent CPU/World/Editor lanes run concurrently:
 
 1. **Look, Atmosphere & Sub-Voxel (GPU track — serialize on shaders, `RenderSettings` & GPU lock):**
-   - [`0173`](done/0173-opaque-metallic-and-ggx-specular-shading.md) (metallic & GGX specular; unblocks `0178`) → [`0180`](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (temporal 3D froxels, retires `SkyLuts::shaft` & `wide_open_air`; unblocks `0181` & `0036`) → [`0187`](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) (Clouds 1: quarter-res `2x2` depth-clipped 3D cumulus, cirrus, `cloud_sky` & `512^2` BSM, closed; unblocks `0182`) → [`0036`](done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) (Weather 1: `0.2 m` `FallMap`, rain/snow, puddles, wetness, splashes & haze, closed; unblocks `0182`) → [`0182`](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (Weather 2: storm fronts, 3D forked lightning, cave `WeatherZone`s & `svet-audio` `WeatherSynth`; ready) and [`0181`](0181-volumetric-fire-plumes-and-editor-media-placement.md) (volumetric fire plumes & editor media placement).
+   - [`0182`](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (Weather 2: storm fronts, 3D forked lightning, cave `WeatherZone`s & `svet-audio` `WeatherSynth`; ready), [`0181`](0181-volumetric-fire-plumes-and-editor-media-placement.md) (volumetric fire plumes & editor media placement) and [`0207`](0207-coastal-surf-foam-caustics-and-underwater-shafts.md) (Water 1.5: grazing Nyquist & finite-crest ocean waves, `cloud_bsm` water shadows, sea-stack surf foam & beach swash, caustics, submerged sun shafts & Snell motion fix).
    - [`0167`](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) (`--source crystals` & hue-keeping tone map) and [`0127`](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) → [`0174`](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) (sub-voxel meadow grass, wildflowers, wind & foliage fringes; shares `RenderSettings::wind` with `0036`/`0182`).
    - Tail shader pass once M10 Look settles: [`0110`](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`override TABLE_FADING`, `f32` hot-path algebra & capability `SHADER_F16` evaluation, `+0` knobs).
 2. **Headless CPU World, Flora & Biomes:**
