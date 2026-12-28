@@ -4,8 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+documentation = "https://docs.rs/svet-physics"
 description = "Headless, deterministic fixed-point rigid-body solver over svet-world bricks"
+keywords = ["voxel", "physics", "rigid-body", "game-engine", "deterministic"]
+categories = ["game-engines", "simulation"]
+exclude = ["tests/**", "guests/**", "assets/*.py", "live/**"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -17,8 +26,8 @@ svet-world.workspace = true
 
 [dev-dependencies]
 criterion.workspace = true
-svet-audio.workspace = true
-svet-net.workspace = true
+svet-audio = { path = "../svet-audio" }
+svet-net = { path = "../svet-net" }
 
 [[bench]]
 name = "step"

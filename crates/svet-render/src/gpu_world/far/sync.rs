@@ -33,7 +33,7 @@ impl GpuWorld {
         }
         let w = clip_edge(&self.cfg);
         let cube = (w * w * w) as usize;
-        self.level_columns = columns::level_texture(&self.device, w as u32);
+        self.level_columns = columns::level_texture(&self.device, &self.queue, w as u32);
         self.level_materials = None;
         self.level_store = columns::level_store_textures(&self.device, w as u32);
         let square = (w * w) as usize;

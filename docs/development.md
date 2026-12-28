@@ -7,6 +7,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 
 | Path | Owns |
 |------|------|
+| [`crates/svet`](../crates/svet) | Thin umbrella facade crate re-exporting the 10 core `svet-*` crates behind opt-out default features plus opt-in `script-wasm` and `profiler` (ADR-0145). |
 | [`crates/svet-world`](../crates/svet-world) | Voxel storage, materials, edit ops and their results, queries, prefabs, collapse, streaming with the far field's clip levels, the op log, integer noise and curves, the decoration pass. Headless and deterministic: no GPU, no wall clock, no unseeded RNG. |
 | [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the far field's raster, the baked light and its live queue, lights, sky and aerial perspective, optical liquid surfaces, denoise, FSR 2, exposure, bloom, entities, the overlay, render settings and profiles. All WGSL lives here. |
 | [`crates/svet-app`](../crates/svet-app) | Thin, optional `winit` shell: window, input, surface, frame loop, a splash before the world loads. `examples/minimal_window.rs` is the README's window. |
@@ -26,7 +27,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`apps/ruins`](../apps/ruins) | The ruins demo world: a seeded canyon carved by erosion, with lakes, as a `WorldSource`, its material file, named shots, and the preview example (height, slope and a material slice as PNGs, no GPU). The fly-through opens it as `--source ruins`. |
 | [`apps/terrain`](../apps/terrain) | Terrain recipes on the engine's noise (ADR-0102): fBm sums with their gradients, warp, an erosion filter, the basin the ruins canyon samples (ADR-0110), and the relief example (a hillshade PNG, no GPU). |
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
-| [`dist/`](../dist) | What the tester archives ship beside the binaries. |
+| [`dist/`](../dist) | What the tester archives ship beside the binaries, plus [`ITCH-PAGE.md`](../dist/ITCH-PAGE.md) showcase copy. |
 | [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
 | [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [showcase script](showcase-script.md), [architecture reviews](reviews/), [annotated references](references/). |
 
@@ -212,6 +213,9 @@ report. The doc and tree gates are `scripts/check-*.mjs`; a `v*` tag builds the 
 ([`release.yml`](../.github/workflows/release.yml)). Two of them hold the API's shape:
 
 ```sh
+node scripts/check-publish-hygiene.mjs           # crates.io/docs.rs manifest hygiene across all workspace crates
+scripts/publish-crates.sh --dry-run              # verify all 12 .crate tarballs (< 4 MiB) and topological publish
+scripts/publish-itch.sh --dry-run --dir <DIR>    # verify 4 unpacked svet-tester archives and itch.io butler channels
 node scripts/check-surface.mjs                   # each consumer crate's root names against its pin
 node scripts/check-surface.mjs --against <rev>   # the root names added and removed since <rev>
 node scripts/check-spelling.mjs                  # identifiers, files, flags and values in American

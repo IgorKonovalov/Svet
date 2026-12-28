@@ -16,11 +16,15 @@ compiles against today's API.
 | [Server, client and logic](#server-client-and-logic) | `svet-net`, `svet-script-wasm` | `solo_server` | `cargo run -p svet-net --example solo_server` |
 | [The runtime's parts](#the-runtimes-parts) | `svet-runtime` | `streamed` | `cargo run -p svet-runtime --example streamed` |
 
-The crates are not on crates.io yet; depend on the repository, as the
-[README](../README.md#use-it-as-a-library) shows. For a visual map of how the crates, threads,
-GPU passes and runtime flows fit together, see [the architecture guide](architecture.md). The
-API is 0.x: any minor may break it, and the [CHANGELOG](../CHANGELOG.md) lists every break
-with the call that takes its place.
+Depend on the [`svet`](https://docs.rs/svet) umbrella facade (`cargo add svet`, with opt-out
+default features `world`, `sim`, `entity`, `physics`, `assets`, `audio`, `net`, `render`,
+`app`, `runtime` plus opt-in `script-wasm` and `profiler`), or add individual `svet-*` crates
+from `crates.io` as the [README](../README.md#use-it-as-a-library) shows. Headless games or
+servers can take `svet = { version = "0.102", default-features = false, features = ["world",
+"sim", "physics", "net"] }`. For a visual map of how the crates, threads, GPU passes and
+runtime flows fit together, see [the architecture guide](architecture.md). The API is 0.x: any
+minor may break it, and the [CHANGELOG](../CHANGELOG.md) lists every break with the call that
+takes its place.
 
 ## The scale
 
