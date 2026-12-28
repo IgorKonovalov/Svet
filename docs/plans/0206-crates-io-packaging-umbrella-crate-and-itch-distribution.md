@@ -1,6 +1,6 @@
 # 0206: Crates.io packaging, umbrella crate and itch.io distribution
 
-> **Status:** approved 2026-12-27
+> **Status:** in-progress
 > **Created:** 2026-12-27
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0145 (proposed), ADR-0001, ADR-0054, ADR-0071, ADR-0130
@@ -132,12 +132,14 @@ macos-x86_64   <- svet-tester-<ver>-macos-x86_64.tar.gz   (unpacked inner folder
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — semver caret manifests, dev-dependency cycle break and 11-crate packaging | dev | not started |
+| 1: Walking skeleton — semver caret manifests, dev-dependency cycle break and 11-crate packaging | dev | done |
 | 2: `crates/svet` umbrella crate, topological `publish-crates.sh` and `check-publish-hygiene.mjs` CI gate | dev | not started |
 | 3: Idempotent `publish-itch.sh` (`butler push`) and `dist/ITCH-PAGE.md` showcase copy | dev | not started |
 | 4: Owner `crates.io` publication and `itch.io` project page launch | human | not started |
 
 ### Notes
+
+- Phase 1: `cargo package --workspace` in Cargo 1.97 visits `publish = false` `apps/*` crates (which use versionless workspace path deps like `atoll -> flora`), so `.crate` tarball verification passes the published library packages explicitly (and `scripts/publish-crates.sh` in Phase 2 does the same).
 
 ### Close triggers
 
