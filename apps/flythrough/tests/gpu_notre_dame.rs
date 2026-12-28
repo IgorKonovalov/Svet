@@ -1,9 +1,11 @@
 //! Headless GPU verification of `--source notre-dame` (`0.05 m` voxels, `Plan 0177 Phase 3`,
-//! `Plan 0178 Phases 2, 3 and 6`): verifies default `r_full = 32` (`r_lod = 34`), renders
-//! `parvis`, `nave`, `--shot forest`, settled upper West Tower `BakeQueue` headroom (`pool_full == 0`,
-//! `in_view waiting == 0`, zero pitch-black sunlit tower stone) and `96 m` *fleche* silhouette
-//! views (`parvis` near + `quai` `~260 m` clip level 3) on one shared software/test device +
-//! `Frame` so lavapipe completes inside `< 9 s`.
+//! `Plan 0178 Phases 2, 3 and 6`, `Plan 0179 Phases 1 and 2`): verifies default `r_full = 32`
+//! (`r_lod = 34`), renders `parvis`, `nave`, `--shot forest`, settled upper West Tower
+//! `BakeQueue` headroom (`pool_full == 0`, `in_view waiting == 0`, zero pitch-black sunlit tower
+//! stone), `96 m` *fleche* silhouette views (`parvis` near + `quai` `~260 m` clip level 3),
+//! `south-rose` RGB projection + `north-rose` cobalt sky bleed, and `--time 22:00` candlelit
+//! `choir`, split across standalone `#[test]` functions so each completes inside `< 10 s` on
+//! lavapipe.
 
 use flythrough::test_support as support;
 use support::{software_device, sync_now};
@@ -471,13 +473,10 @@ fn verify_west_towers_settled_bake_headroom(
 /// multi-hue RGB patches (`R > 2.0 * B` on ruby petals, `B > 2.0 * R` on sapphire medallions)
 /// onto the Crossing/South Transept stone floor, while sunless `north-rose` under the same
 /// noon south sun bakes `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
-fn verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    frame: &mut Frame,
-    s: &svet_render::RenderSettings,
-    source: &notre_dame::NotreDameSource,
-) {
+#[test]
+fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
+    let s = notre_dame_render_settings();
+    let source = notre_dame::NotreDameSource::standalone(1);
     let table = notre_dame::materials();
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
 
@@ -497,21 +496,27 @@ fn verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
     // 1. `south-rose` direct noon RGB projection onto the limestone Crossing/South Transept floor.
     let south_world = World::generate(
         ChunkExtent::new(SOUTH_ROSE_EXTENT.0, SOUTH_ROSE_EXTENT.1),
-        source,
+        &source,
         &table,
     )
     .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
     let south_pool =
         flythrough::level_pool_units(&south_world) * svet_render::internals::UNIT_BYTES;
+    let Some((device, queue)) = software_device(south_pool) else {
+        return;
+    };
+    let output = [OUT_W, OUT_H];
+    let mut frame = Frame::with_sizes(&device, &queue, s.scale.internal(output), output);
+
     let south_cfg = GpuWorldConfig {
         budget_bytes: s.build.mirror_budget_bytes.max(south_pool),
         ..GpuWorldConfig::new(MirrorWindow::Fixed(south_world.extent()))
     };
-    let mut south_gpu = GpuWorld::with_config(device, queue, south_cfg);
+    let mut south_gpu = GpuWorld::with_config(&device, &queue, south_cfg);
     south_gpu.set_focus(VoxelCoord([1416, -240, 180]));
     sync_world(&mut south_gpu, &south_world, "south-rose");
 
-    frame.apply_settings(s);
+    frame.apply_settings(&s);
     frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
     frame.set_far_field(false, [f32::MAX; 4]);
     frame.set_sky(Some(noon_sky));
@@ -540,11 +545,14 @@ fn verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
         flythrough::camera_looking_at(center([1416, -150, 200]), center([1416, -28, 0]));
     frame.render_once(&south_gpu, &floor_cam, &LightSettings::default());
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    let floor_rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
-    let floor_pos =
-        svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(frame));
+    let floor_rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let floor_pos = svet_render::debug::read_rgba32f(
+        &device,
+        &queue,
+        svet_render::debug::hit_positions(&frame),
+    );
     let floor_info =
-        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
 
     let [iw, ih] = frame.internal_size();
     let sx = (OUT_W / iw.max(1)).max(1) as usize;
@@ -597,7 +605,7 @@ fn verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
     drop(south_gpu);
     drop(south_world);
 
-    verify_north_rose_cobalt_bleed(device, queue, frame, s, source, &table, noon_sky);
+    verify_north_rose_cobalt_bleed(&device, &queue, &mut frame, &s, &source, &table, noon_sky);
 }
 
 fn verify_north_rose_cobalt_bleed(
@@ -744,31 +752,34 @@ fn verify_north_rose_cobalt_bleed(
 /// Phase 2 (`Plan 0179`): verifies emissive `nd-candle-flame` wax-flame rows on chandeliers,
 /// votive racks and High Altar candlesticks illuminate `choir` with warm golden light at
 /// `--time 22:00` night (zero sunlight).
-fn verify_choir_candlelit_night_22_00(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    frame: &mut Frame,
-    s: &svet_render::RenderSettings,
-    source: &notre_dame::NotreDameSource,
-) {
+#[test]
+fn choir_candlelit_night_22_00() {
+    let s = notre_dame_render_settings();
+    let source = notre_dame::NotreDameSource::standalone(1);
     let table = notre_dame::materials();
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     let choir_world = World::generate(
         ChunkExtent::new(CHOIR_NIGHT_EXTENT.0, CHOIR_NIGHT_EXTENT.1),
-        source,
+        &source,
         &table,
     )
     .with_voxel_size(notre_dame::VOXELS_PER_METER as f32 / 400.0);
     let pool = flythrough::level_pool_units(&choir_world) * svet_render::internals::UNIT_BYTES;
+    let Some((device, queue)) = software_device(pool) else {
+        return;
+    };
+    let output = [OUT_W, OUT_H];
+    let mut frame = Frame::with_sizes(&device, &queue, s.scale.internal(output), output);
+
     let cfg = GpuWorldConfig {
         budget_bytes: s.build.mirror_budget_bytes.max(pool),
         ..GpuWorldConfig::new(MirrorWindow::Fixed(choir_world.extent()))
     };
-    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord([2100, 34, 48]));
     sync_world(&mut gpu, &choir_world, "choir-night");
 
-    frame.apply_settings(s);
+    frame.apply_settings(&s);
     frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
     frame.set_far_field(false, [f32::MAX; 4]);
     frame
@@ -812,7 +823,7 @@ fn verify_choir_candlelit_night_22_00(
         frame.render_once(&gpu, &choir_cam, &LightSettings::default());
     }
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
-    let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
     let luma = mean_luma(&rgba);
     let warm_candle_px = rgba
         .chunks_exact(4)
@@ -824,8 +835,7 @@ fn verify_choir_candlelit_night_22_00(
     );
 }
 
-#[test]
-fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
+fn notre_dame_render_settings() -> svet_render::RenderSettings {
     let argv = [
         "--source",
         "notre-dame",
@@ -854,6 +864,32 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
         max: auto.max,
         ..AutoExposure::instant()
     });
+    s
+}
+
+/// Phase 6 (`Plan 0178`): verifies settled upper North West Tower `BakeQueue` headroom
+/// (`pool_full == 0`, `drain_waiting == 0`, `unbaked == 0`, zero pitch-black sunlit tower stone)
+/// and `96 m` crossing *fleche* silhouette hits from `parvis` (`near`, L0) and `quai` (`~260 m`,
+/// clip level 3).
+#[test]
+fn west_towers_bake_headroom_and_fleche_silhouette() {
+    let s = notre_dame_render_settings();
+    let source = notre_dame::NotreDameSource::standalone(1);
+    let Some((device, queue)) = software_device(s.build.mirror_budget_bytes) else {
+        return;
+    };
+    let output = [OUT_W, OUT_H];
+    let mut frame = Frame::with_sizes(&device, &queue, s.scale.internal(output), output);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
+    frame.apply_settings(&s);
+
+    verify_west_towers_settled_bake_headroom(&device, &queue, &mut frame, &s, &source);
+    verify_fleche_silhouette_from_quai_l3_and_parvis_near(&device, &queue, &mut frame, &s, &source);
+}
+
+#[test]
+fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
+    let s = notre_dame_render_settings();
 
     let source = notre_dame::NotreDameSource::standalone(1);
     let world = World::generate(
@@ -962,23 +998,4 @@ fn parvis_nave_and_forest_render_daylight_shafts_and_enclosed_attic() {
     drop(gpu);
     drop(world);
     verify_forest_dormer_shafts(&device, &queue, &mut frame, &s, &source);
-
-    // 4. Settle the upper North West Tower through the live `BakeQueue` at `r_full = 32`
-    // and assert `pool_full == 0`, `drain_waiting == 0`, `unbaked == 0` and `0` pitch-black stone.
-    verify_west_towers_settled_bake_headroom(&device, &queue, &mut frame, &s, &source);
-
-    // 5. Verify nonzero `96 m` crossing *fleche* silhouette hits from `parvis` (`near`, L0)
-    // and `quai` (`~260 m`, clip level 3).
-    verify_fleche_silhouette_from_quai_l3_and_parvis_near(&device, &queue, &mut frame, &s, &source);
-
-    // 6. Verify Plan 0179 Phase 1: noon south sun through `south-rose` projects multi-hue RGB
-    // patches (`R > 2.0 * B` ruby, `B > 2.0 * R` sapphire) while sunless `north-rose` bakes
-    // `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
-    verify_south_rose_rgb_projection_and_north_rose_cobalt_bleed(
-        &device, &queue, &mut frame, &s, &source,
-    );
-
-    // 7. Verify Plan 0179 Phase 2: candlelit Choir stalls, votive racks and High Altar Pieta
-    // illuminated by warm emissive wax-flame rows at `--time 22:00` night.
-    verify_choir_candlelit_night_22_00(&device, &queue, &mut frame, &s, &source);
 }
