@@ -10,6 +10,7 @@ members = [
 # guests (`scripts/build-guests.sh` builds them for `wasm32-wasip2`, ADR-0010), and the egui
 # editor (`apps/editor`, selected via `-p svet-editor` or `--workspace`).
 default-members = [
+    "crates/svet",
     "crates/svet-app",
     "crates/svet-assets",
     "crates/svet-audio",
