@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 37] = [
+pub const FRAME_PASSES: [&str; 39] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -36,6 +36,7 @@ pub const FRAME_PASSES: [&str; 37] = [
     "probes",
     "gather",
     "liquid",
+    "rubble step",
     "composite",
     "fsr2 input",
     "fsr2 spd",
@@ -48,6 +49,7 @@ pub const FRAME_PASSES: [&str; 37] = [
     "bloom up",
     "fsr2 rcas",
     "fsr2 tone",
+    "rubble draw",
     "precip",
     "exposure",
 ];
@@ -95,6 +97,7 @@ pub(super) enum Keep {
 pub(super) struct Uniforms<'a> {
     pub(super) p: Params,
     pub(super) boxes: Vec<[[i32; 3]; 2]>,
+    pub(super) edit_overflow: bool,
     pub(super) volume: Option<&'a ProbeVolume>,
     pub(super) probe_update: bool,
     pub(super) probe_restart: bool,
@@ -123,6 +126,8 @@ pub(super) struct Binds<'a> {
     pub(super) atrous_binds: Vec<wgpu::BindGroup>,
     pub(super) liquid_active: bool,
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
+    pub(super) rubble_step: Option<crate::rubble::RubbleStepPlan>,
+    pub(super) rubble_draw: Option<crate::rubble::RubbleDrawPlan>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) clouds_bind: wgpu::BindGroup,
     pub(super) clouds_bsm_bind: wgpu::BindGroup,
@@ -485,8 +490,7 @@ impl Frame {
             .swap(probe_update, std::sync::atomic::Ordering::Relaxed);
         let mut probe_restart = probe_update && !channel_was;
         let mut light_window = false;
-        let mut moves = Vec::new();
-        let mut boxes: Vec<[[i32; 3]; 2]> = Vec::new();
+        let (mut moves, mut boxes, mut edit_overflow) = (Vec::new(), Vec::new(), false);
         let mut edits: EditsUniform = bytemuck::Zeroable::zeroed();
         if keep == Keep::History {
             let mut h = self
@@ -517,6 +521,7 @@ impl Frame {
             self.hold_digs(&mut h, &mut edits);
             p.history |= 1 << 5;
             boxes = std::mem::take(&mut h.edits);
+            edit_overflow = h.overflow;
             h.overflow = false;
             h.last_views = params.views;
             h.encoded = true;
@@ -598,6 +603,7 @@ impl Frame {
         Uniforms {
             p,
             boxes,
+            edit_overflow,
             volume,
             probe_update,
             probe_restart,
@@ -636,31 +642,19 @@ impl Frame {
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
     }
 
-    /// Builds the `"water wave"` pass dispatches for the active frame (empty on dry worlds).
-    fn water_wave_dispatches<'a>(&'a self, binds: &'a Binds<'a>) -> Dispatches<'a> {
-        let mut out = Dispatches::default();
-        if let Some(plan) = &binds.water_wave {
-            let device = &self.device;
-            let world = &binds.world_bind;
-            let wave_wgs = [
-                WATER_WAVE_RES.div_ceil(WORKGROUP),
-                WATER_WAVE_RES.div_ceil(WORKGROUP),
-            ];
-            if let Some(b) = &plan.bathy_bind {
-                out.push(frame_pass(
-                    world,
-                    self.pipes.pipeline(device, P_WATER_BATHY),
-                    b,
-                    2,
-                    wave_wgs,
-                ));
-            }
-            let step_pipe = self.pipes.pipeline(device, P_WATER_WAVE);
-            for b in &plan.step_binds {
-                out.push(frame_pass(world, step_pipe, b, 2, wave_wgs));
-            }
-        }
-        out
+    /// Builds the `"light"` compute dispatch for the active frame.
+    fn light_dispatch<'a>(&'a self, binds: &'a Binds<'_>, full: [u32; 2]) -> Dispatches<'a> {
+        Dispatches::one(Dispatch {
+            pipeline: self.light_pipeline(),
+            groups: [
+                Some(&binds.world_bind),
+                Some(&binds.clouds_bsm_bind),
+                Some(&binds.light_bind),
+                None,
+            ],
+            workgroups: [full[0], full[1], 1],
+            indirect: None,
+        })
     }
 
     /// Builds the `liquid` and `composite` dispatches that read `@group(1)` `Group::Clouds`.
@@ -825,18 +819,9 @@ impl Frame {
         );
         let [cloud_sky, cloud_bsm, cloud_march, cloud_reconstruct] =
             self.cloud_dispatches(world, binds.cloud_passes.as_ref());
-        let light = Dispatches::one(Dispatch {
-            pipeline: self.light_pipeline(),
-            groups: [
-                Some(world),
-                Some(&binds.clouds_bsm_bind),
-                Some(&binds.light_bind),
-                None,
-            ],
-            workgroups: [full[0], full[1], 1],
-            indirect: None,
-        });
+        let light = self.light_dispatch(binds, full);
         let [liquid, composite] = self.liquid_and_composite(binds, full);
+        let rubble_step = self.rubble_step_dispatches(binds);
         let passes = [
             sky_t,
             sky_ms,
@@ -867,13 +852,21 @@ impl Frame {
             probes,
             gather,
             liquid,
+            rubble_step,
             composite,
         ]
         .into_iter()
         .chain(fsr_head)
         .chain(bloom)
         .chain([rcas, tone]);
-        self.record_passes(encoder, passes, &p, binds.precip.as_ref(), timer);
+        self.record_passes(
+            encoder,
+            passes,
+            &p,
+            binds.rubble_draw.as_ref(),
+            binds.precip.as_ref(),
+            timer,
+        );
     }
 
     /// FSR 2's bind groups for the frame `p` over voxels `voxel_size` metres on an edge, its
@@ -963,141 +956,204 @@ impl Frame {
     }
 
     /// Records each pass of `passes` in [`FRAME_PASSES`] order, the composite's capture after
-    /// the composite, and the exposure pass last. Untimed encodes coalesce consecutive compute
-    /// dispatches (including exposure) into one `ComputePass`, splitting only around encoder-level
-    /// texture copies; timed encodes skip 0-dispatch passes so `PassTimer::resolve` resolves only
-    /// written timestamp pairs (Plan 0151 Phase 5).
+    /// the composite, post-FSR 2 render passes (`"rubble draw"`, `"precip"`), and the exposure
+    /// pass last. Untimed encodes coalesce consecutive compute dispatches (including exposure
+    /// when `"rubble draw"` is absent) into one `ComputePass`, splitting around encoder-level
+    /// texture copies and before `"rubble draw"` so `"rubble draw"` reads this frame's exposure
+    /// state before `"exposure"` updates it; timed encodes skip 0-dispatch passes so
+    /// `PassTimer::resolve` resolves only written timestamp pairs (Plan 0151 Phase 5).
     fn record_passes<'a>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         passes: impl Iterator<Item = Dispatches<'a>>,
         p: &Params,
+        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
         precip: Option<&crate::precip::PrecipPlan>,
         timer: Option<&PassTimer>,
     ) {
+        let pass_count = if let Some(timer) = timer {
+            self.record_passes_timed(encoder, passes, p, rubble_draw, precip, timer)
+        } else {
+            self.record_passes_untimed(encoder, passes, p, rubble_draw, precip)
+        };
+        self.state
+            .compute_passes
+            .store(pass_count, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    fn record_passes_timed<'a>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        passes: impl Iterator<Item = Dispatches<'a>>,
+        p: &Params,
+        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
+        precip: Option<&crate::precip::PrecipPlan>,
+        timer: &PassTimer,
+    ) -> u32 {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
+        let rubble_draw_pass = FRAME_PASSES.len() as u32 - 3;
         let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
         let mut pass_count = 0u32;
-        if let Some(timer) = timer {
-            for (i, dispatches) in passes.enumerate() {
-                if FRAME_PASSES[i] == BLOOM_PASSES[0] {
-                    self.copy_tone_input(encoder);
-                }
-                if dispatches.is_empty() {
-                    continue;
-                }
-                // The far raster pass wrote its own timestamps when it drew.
-                if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
-                    continue;
-                }
-                pass_count += 1;
-                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                    label: Some(FRAME_PASSES[i]),
-                    timestamp_writes: Some(timer.writes_at(i as u32)),
-                });
-                for d in dispatches.iter() {
-                    d.record(&mut pass);
-                }
-                drop(pass);
-                if FRAME_PASSES[i] == "composite"
-                    && self.up.fsr.is_none()
-                    && let Some(capture) = &self.composite_capture
-                {
-                    encoder.copy_texture_to_texture(
-                        t.output.as_image_copy(),
-                        capture.as_image_copy(),
-                        capture.size(),
-                    );
-                }
+        for (i, dispatches) in passes.enumerate() {
+            if FRAME_PASSES[i] == BLOOM_PASSES[0] {
+                self.copy_tone_input(encoder);
             }
-            if let Some(plan) = precip {
-                self.encode_precip(
-                    encoder,
-                    plan,
-                    (timer.passes() > precip_pass).then(|| timer.render_writes_at(precip_pass)),
-                );
+            if dispatches.is_empty() {
+                continue;
+            }
+            // The far raster pass wrote its own timestamps when it drew.
+            if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
+                continue;
             }
             pass_count += 1;
-            self.exposure.encode(
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some(FRAME_PASSES[i]),
+                timestamp_writes: Some(timer.writes_at(i as u32)),
+            });
+            for d in dispatches.iter() {
+                d.record(&mut pass);
+            }
+            drop(pass);
+            if FRAME_PASSES[i] == "composite"
+                && self.up.fsr.is_none()
+                && let Some(capture) = &self.composite_capture
+            {
+                encoder.copy_texture_to_texture(
+                    t.output.as_image_copy(),
+                    capture.as_image_copy(),
+                    capture.size(),
+                );
+            }
+        }
+        if let Some(plan) = rubble_draw {
+            self.rubble.encode_draw(
                 device,
-                queue,
                 encoder,
-                [&t.tiles, &self.sky.irradiance],
-                &self.exposure_uniform(p),
-                (timer.passes() > exposure_pass).then(|| timer.writes_at(exposure_pass)),
+                &t.output_view,
+                plan,
+                (timer.passes() > rubble_draw_pass)
+                    .then(|| timer.render_writes_at(rubble_draw_pass)),
             );
-        } else {
-            let exp_bind = self.exposure.prepare(
-                device,
-                queue,
-                [&t.tiles, &self.sky.irradiance],
-                &self.exposure_uniform(p),
+        }
+        if let Some(plan) = precip {
+            self.encode_precip(
+                encoder,
+                plan,
+                (timer.passes() > precip_pass).then(|| timer.render_writes_at(precip_pass)),
             );
-            let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
-            let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
-            let mut tone_copied = false;
-            let mut iter = passes.enumerate().peekable();
-            loop {
-                let mut do_tone_copy = false;
-                let mut do_capture = false;
-                let mut done = false;
-                {
-                    pass_count += 1;
-                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                        label: Some("frame compute"),
-                        timestamp_writes: None,
-                    });
-                    loop {
-                        let Some(&(i, _)) = iter.peek() else {
+        }
+        pass_count += 1;
+        self.exposure.encode(
+            device,
+            queue,
+            encoder,
+            [&t.tiles, &self.sky.irradiance],
+            &self.exposure_uniform(p),
+            (timer.passes() > exposure_pass).then(|| timer.writes_at(exposure_pass)),
+        );
+        pass_count
+    }
+
+    fn record_passes_untimed<'a>(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        passes: impl Iterator<Item = Dispatches<'a>>,
+        p: &Params,
+        rubble_draw: Option<&crate::rubble::RubbleDrawPlan>,
+        precip: Option<&crate::precip::PrecipPlan>,
+    ) -> u32 {
+        let device = &self.device;
+        let queue = &self.queue;
+        let t = &self.targets;
+        let mut pass_count = 0u32;
+        let exp_bind = self.exposure.prepare(
+            device,
+            queue,
+            [&t.tiles, &self.sky.irradiance],
+            &self.exposure_uniform(p),
+        );
+        let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
+        let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
+        let mut tone_copied = false;
+        let split_for_rubble = rubble_draw.is_some();
+        let mut iter = passes.enumerate().peekable();
+        loop {
+            let mut do_tone_copy = false;
+            let mut do_capture = false;
+            let mut done = false;
+            {
+                pass_count += 1;
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("frame compute"),
+                    timestamp_writes: None,
+                });
+                loop {
+                    let Some(&(i, _)) = iter.peek() else {
+                        if !split_for_rubble {
                             self.exposure.dispatch(&mut pass, &exp_bind);
-                            done = true;
-                            break;
-                        };
-                        if want_tone_copy && !tone_copied && FRAME_PASSES[i] == BLOOM_PASSES[0] {
-                            do_tone_copy = true;
-                            tone_copied = true;
-                            break;
                         }
-                        let (i, dispatches) = iter.next().expect("peeked above");
-                        if dispatches.is_empty()
-                            || (FRAME_PASSES[i] == "far raster" && self.far.recorded())
-                        {
-                            continue;
-                        }
-                        for d in dispatches.iter() {
-                            d.record(&mut pass);
-                        }
-                        if want_capture && FRAME_PASSES[i] == "composite" {
-                            do_capture = true;
-                            break;
-                        }
+                        done = true;
+                        break;
+                    };
+                    if want_tone_copy && !tone_copied && FRAME_PASSES[i] == BLOOM_PASSES[0] {
+                        do_tone_copy = true;
+                        tone_copied = true;
+                        break;
+                    }
+                    let (i, dispatches) = iter.next().expect("peeked above");
+                    if dispatches.is_empty()
+                        || (FRAME_PASSES[i] == "far raster" && self.far.recorded())
+                    {
+                        continue;
+                    }
+                    for d in dispatches.iter() {
+                        d.record(&mut pass);
+                    }
+                    if want_capture && FRAME_PASSES[i] == "composite" {
+                        do_capture = true;
+                        break;
                     }
                 }
-                if do_tone_copy {
-                    self.copy_tone_input(encoder);
-                }
-                if do_capture && let Some(capture) = &self.composite_capture {
-                    encoder.copy_texture_to_texture(
-                        t.output.as_image_copy(),
-                        capture.as_image_copy(),
-                        capture.size(),
-                    );
-                }
-                if done {
-                    break;
-                }
             }
+            if do_tone_copy {
+                self.copy_tone_input(encoder);
+            }
+            if do_capture && let Some(capture) = &self.composite_capture {
+                encoder.copy_texture_to_texture(
+                    t.output.as_image_copy(),
+                    capture.as_image_copy(),
+                    capture.size(),
+                );
+            }
+            if done {
+                break;
+            }
+        }
+        if let Some(plan) = rubble_draw {
+            self.rubble
+                .encode_draw(device, encoder, &t.output_view, plan, None);
+            if let Some(plan) = precip {
+                self.encode_precip(encoder, plan, None);
+            }
+            pass_count += 1;
+            {
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some("exposure"),
+                    timestamp_writes: None,
+                });
+                self.exposure.dispatch(&mut pass, &exp_bind);
+            }
+            self.exposure.finish(encoder);
+        } else {
             self.exposure.finish(encoder);
             if let Some(plan) = precip {
                 self.encode_precip(encoder, plan, None);
             }
         }
-        self.state
-            .compute_passes
-            .store(pass_count, std::sync::atomic::Ordering::Relaxed);
+        pass_count
     }
 
     /// Encodes the frame `input` describes over `world` alone, with no history, and submits

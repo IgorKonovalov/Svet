@@ -64,8 +64,8 @@ pub const TARNS: [Tarn; 4] = [
 
 /// Maximum organic shoreline warp amplitude around a tarn perimeter, in voxels.
 pub const WARP_PAD: i32 = 420;
-/// Inner `r^2` (Q16) where the terminal-moraine embankment begins rising (`0.82 * 65_536`).
-const BERM_INNER_R2: i64 = 53_740;
+/// Inner `r^2` (Q16) where the terminal-moraine embankment begins rising (`0.64 * 65_536`).
+const BERM_INNER_R2: i64 = 41_943;
 /// Shoreline `r^2` (Q16) where the terminal-moraine embankment reaches its crest (`1.00 * 65_536`).
 const SHORE_R2: i64 = 65_536;
 /// Outer `r^2` (Q16) where the terminal-moraine embankment tapers back to natural terrain
@@ -141,10 +141,11 @@ pub fn sample(seed: u64, x: i32, y: i32, base_z: i32) -> Option<TarnSample> {
         let warp_x = ((i64::from(w_big) * 260 + i64::from(w_fine) * 90) >> 15) as i32;
         let warp_y = ((i64::from(w_big) * 220 - i64::from(w_fine) * 85) >> 15) as i32;
 
-        // Normalized squared distance in Q16 (`65_536` = shoreline crest).
-        let nx = (i64::from(dx + warp_x) << 8) / i64::from(tarn.radii[0]);
-        let ny = (i64::from(dy + warp_y) << 8) / i64::from(tarn.radii[1]);
-        let r2_q16 = nx * nx + ny * ny;
+        // Normalized squared distance in Q16 (`65_536` = shoreline crest); compute `nx, ny`
+        // in Q12 before squaring so `r2_q16` increments smoothly every voxel without Q8 steps.
+        let nx = (i64::from(dx + warp_x) << 12) / i64::from(tarn.radii[0]);
+        let ny = (i64::from(dy + warp_y) << 12) / i64::from(tarn.radii[1]);
+        let r2_q16 = (nx * nx + ny * ny) >> 8;
         if r2_q16 >= BERM_OUTER_R2 {
             continue;
         }
@@ -161,13 +162,15 @@ pub fn sample(seed: u64, x: i32, y: i32, base_z: i32) -> Option<TarnSample> {
         let terrain_z = base_z + berm_add;
 
         if r2_q16 >= SHORE_R2 {
-            if berm_add == 0 {
+            let start_amp = ((terrain_z - tarn.level_z) * 256 / 40).clamp(0, 256);
+            if berm_add == 0 && start_amp >= 256 {
                 continue;
             }
-            // Match inner shoreline blend (`18 * 256 / 40 = 115`) at crest and ramp to `256`
+            // Match inner shoreline blend continuously across `SHORE_R2` and ramp to `256`
             // at the outer toe so the embankment meets natural amplified terrain seamlessly.
-            let t_out_q8 = (((r2_q16 - SHORE_R2) << 8) / (BERM_OUTER_R2 - SHORE_R2)).clamp(0, 256);
-            let outer_amp_q8 = (115 + (((256 - 115) * t_out_q8) >> 8)) as i32;
+            let t_out_q8 =
+                (((r2_q16 - SHORE_R2) << 8) / (BERM_OUTER_R2 - SHORE_R2)).clamp(0, 256) as i32;
+            let outer_amp_q8 = start_amp + (((256 - start_amp) * t_out_q8) >> 8);
             return Some(TarnSample {
                 bed_z: terrain_z,
                 water_z: terrain_z,
@@ -177,20 +180,19 @@ pub fn sample(seed: u64, x: i32, y: i32, base_z: i32) -> Option<TarnSample> {
             });
         }
 
-        // Smooth C1 bowl factor `(1 - r^2)^2` in Q16.
-        let one_minus = SHORE_R2 - r2_q16;
-        let bowl_q16 = (one_minus * one_minus) >> 16;
-        // Fade basin excavation cleanly as natural terrain rises above `level_z + 90` so
-        // surrounding moraine slopes meet the shore naturally without vertical cuts.
-        let wall_excess = (terrain_z - (tarn.level_z + 40)).max(0);
-        let wall_keep_q8 = ((200 - wall_excess) * 256 / 200).clamp(0, 256);
-        let depth = ((((i64::from(tarn.max_depth) * bowl_q16) >> 16) * i64::from(wall_keep_q8))
-            >> 8) as i32;
-
-        // Carve smooth bowl below `min(terrain_z, level_z + 18)` so shallow margins grade gently
-        // from damp cobble/moraine shore into turquoise rock-flour water.
-        let floor_ref = terrain_z.min(tarn.level_z + BERM_CREST_CLEARANCE);
-        let bed_z = (floor_ref - depth).min(terrain_z);
+        // Smooth C1 cubic Hermite bowl factor `3u^2 - 2u^3` (`u = 1 - r^2` in Q16): full flat
+        // glacial basin floor near the center and zero-slope tangent at `SHORE_R2`.
+        let u_q12 = ((SHORE_R2 - r2_q16) >> 4).clamp(0, 4096);
+        let bowl_q16 = (u_q12 * u_q12 * (3 * 4096 - 2 * u_q12)) >> 20;
+        // Fade basin excavation cleanly as natural terrain rises from `level_z + 120` to
+        // `level_z + 240` so surrounding moraine slopes grade smoothly into the shore with
+        // zero vertical cuts while keeping bench-perched tarns deep at their center.
+        let wall_excess = (terrain_z - (tarn.level_z + 120)).max(0);
+        let wall_keep_q8 = ((120 - wall_excess) * 256 / 120).clamp(0, 256);
+        let excavate_q16 = (bowl_q16 * i64::from(wall_keep_q8)) >> 8;
+        let target_bed_z = tarn.level_z - tarn.max_depth;
+        let drop = (terrain_z - target_bed_z).max(0);
+        let bed_z = terrain_z - (((i64::from(drop) * excavate_q16) >> 16) as i32);
         let water_z = if bed_z < tarn.level_z {
             tarn.level_z
         } else {
@@ -220,10 +222,9 @@ pub fn footprint_bounds(lo_xy: [i32; 2], hi_xy: [i32; 2]) -> (i32, i32) {
         let min_y = tarn.center[1] - pad_y;
         let max_y = tarn.center[1] + pad_y;
         if hi_xy[0] >= min_x && lo_xy[0] <= max_x && hi_xy[1] >= min_y && lo_xy[1] <= max_y {
-            // `tarns::sample` activates up to `base_z <= level_z + 240` and clamps
-            // `floor_ref = terrain_z.min(level_z + 18)`, lowering `bed_z` by up to
-            // `222 + max_depth` below `base_z` on steep shorelines; `max_depth + 240`
-            // conservatively brackets both flat basins and steep shoreline walls.
+            // `tarns::sample` activates up to `base_z <= level_z + 240` and blends smoothly
+            // toward `level_z - max_depth`, lowering `bed_z` by at most `240 + max_depth`
+            // below `base_z` on steep shorelines.
             extra_down = extra_down.max(tarn.max_depth + 240);
             // Outer terminal-moraine embankment lifts down-valley ground up to
             // `level_z + BERM_CREST_CLEARANCE`.

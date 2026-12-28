@@ -1,5 +1,5 @@
 //! Plan 0195 Phase 3 DST scenarios: seeded `Op::CarveBody` (smooth + ragged), brittle
-//! `Material::strength` impact fracture during `Op::BodyStep`, `Op::Settle`, and `.vxp`
+//! constitutive impact fracture during `Op::BodyStep`, `Op::Settle`, and `.vxp`
 //! `PagedProps` paging across `Server`, `OwnedClient`, `SharedClient` and `LogFile` replay.
 
 use std::collections::BTreeMap;
@@ -75,21 +75,24 @@ fn make_arena() -> (ChunkExtent, MaterialTable, PrefabRegistry, [u64; 2]) {
     let _bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let rubble = table.push(Material {
         density: 1800,
         friction: 160,
         restitution: 15,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 80,
         ..Material::named("rubble_core")
     });
     let ashlar = table.push(Material {
         density: 2200,
         friction: 160,
         restitution: 20,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 100,
         debris: rubble,
         ..Material::named("ashlar")
     });
@@ -97,7 +100,8 @@ fn make_arena() -> (ChunkExtent, MaterialTable, PrefabRegistry, [u64; 2]) {
         density: 800,
         friction: 150,
         restitution: 30,
-        strength: 2_400,
+        compressive_strength: 2_400,
+        tensile_strength: 2_800,
         ..Material::named("oak")
     });
 
@@ -540,21 +544,24 @@ pub fn run_shear_crush_cascade_seed(seed: u64) -> Result<ShearCrushCascadeRun, S
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3_000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let stone = table.push(Material {
         density: 2_600,
         friction: 170,
         restitution: 20,
-        strength: 1_800,
+        compressive_strength: 1_800,
+        tensile_strength: 180,
         ..Material::named("tower stone")
     });
     let wood = table.push(Material {
         density: 650,
         friction: 150,
         restitution: 20,
-        strength: 220,
+        compressive_strength: 220,
+        tensile_strength: 300,
         ..Material::named("roof wood")
     });
 

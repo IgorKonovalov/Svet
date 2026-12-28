@@ -2801,6 +2801,32 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
   - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
 - **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
 
+## Tier 3 GPU micro-rubble (`"rubble step"` + `"rubble draw"`, [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+Vulkan driver `615.78.08`, `--release`, `1920x1080` FSR 2 scale 2 `castle` `CastleShot::Gate`
+courtyard, `perf-lock.sh exclusive`, quiet: 1-min load `3.06 -> 3.18`, GPU `1755 MHz P0`;
+`cargo nextest run --release --no-capture -p flythrough --test gpu_rubble_scene --run-ignored only -E 'test(=reading::rtx_1080p_castle_abba_budget)'`;
+[`docs/plans/logs/0196.md`](../plans/logs/0196.md)):
+
+| profile (`1080p castle`) | state | `"rubble step"` (ms) | `"rubble draw"` (ms) | sum (ms) | total `march GPU` (ms) |
+|---|---|---:|---:|---:|---:|
+| `Floor` (2-pair ABBA) | Idle (`0` chips) | 0.0000 | 0.0000 | **0.0000** | 6.862–7.058 |
+| `Floor` (baked `4.8x4.8 m` pile) | `65,536` sleeping | 0.0195–0.0196 | 0.4147 | **0.4342–0.4343** | 7.624–7.785 |
+| `Floor` (2-pair ABBA `24x24 m` scatter) | `65,536` sleeping | 0.0689–0.0732 | 0.5622–0.5683 | **0.6311–0.6415** | **7.499–7.555** (met `<= 16.6`) |
+| `Floor` (2-pair ABBA) | `4,096` burst + `61,440` sleeping | 0.0589–0.0708 | 0.5847–0.5929 | **0.6518–0.6555** | **7.423–7.638** (met `<= 16.6`) |
+| `Rich` (2-pair ABBA) | Idle (`0` chips) | 0.0000 | 0.0000 | **0.0000** | 7.828–7.945 |
+| `Rich` (2-pair ABBA `24x24 m` scatter) | `65,536` sleeping | 0.0690–0.0733 | 0.5601–0.5652 | **0.6291–0.6386** | **8.443–8.495** (met `<= 16.6`) |
+| `Rich` (2-pair ABBA) | `4,096` burst + `61,440` sleeping | 0.0598–0.0709 | 0.5816–0.5898 | **0.6414–0.6607** | **8.519–8.541** (met `<= 16.6`) |
+
+Notes: Early-Z depth seeding (`fs_depth_seed` logarithmic reverse-Z from `hit_pos.w`), indexed
+24-vertex provoking-vertex face shading, coarse `hit_pos` occlusion culling, and conservative
+`column_map` open-sky DDA reduced `"rubble draw"` from `2.14 ms` to `0.415–0.593 ms` for a full
+`65,536`-chip ring. Total `march GPU` holds `7.42–7.64 ms` (`Floor`) and `8.44–8.54 ms` (`Rich`),
+both well below `16.6 ms` with `> 8 ms` headroom (`"rubble step"` `0.0195–0.073 ms` well below
+`0.20 ms`, while drawing all `65,536` 12-triangle boxes in-frustum sits ~`0.20–0.48 ms` above the
+pre-implementation sub-pass estimate).
+
 ## Notre-Dame `5 cm` stained glass, bespoke sculptures and chandelier polish ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
 
 Post-polish settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,

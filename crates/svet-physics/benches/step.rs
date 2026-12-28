@@ -247,21 +247,24 @@ fn setup_carve_16_split() -> (svet_world::WorldWriter, BodyWorld, Op) {
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let bark = table.push(Material {
         density: 700,
         friction: 150,
         restitution: 25,
-        strength: 2_400,
+        compressive_strength: 2_400,
+        tensile_strength: 2_800,
         ..Material::named("bark")
     });
     let heart = table.push(Material {
         density: 850,
         friction: 150,
         restitution: 25,
-        strength: 2_400,
+        compressive_strength: 2_400,
+        tensile_strength: 2_800,
         ..Material::named("heartwood")
     });
     let world = World::generate(
@@ -318,21 +321,24 @@ fn setup_fracture_16_impact() -> (World, BodyWorld) {
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let rubble = table.push(Material {
         density: 1800,
         friction: 160,
         restitution: 15,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 80,
         ..Material::named("rubble_core")
     });
     let ashlar = table.push(Material {
         density: 2200,
         friction: 160,
         restitution: 20,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 100,
         debris: rubble,
         ..Material::named("ashlar")
     });
@@ -384,21 +390,24 @@ fn setup_world_crush_16() -> (MaterialTable, BodyWorld) {
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3_000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let tower_stone = table.push(Material {
         density: 2_600,
         friction: 170,
         restitution: 20,
-        strength: 1_800,
+        compressive_strength: 1_800,
+        tensile_strength: 180,
         ..Material::named("tower stone")
     });
     let roof_wood = table.push(Material {
         density: 650,
         friction: 150,
         restitution: 25,
-        strength: 220,
+        compressive_strength: 220,
+        tensile_strength: 300,
         ..Material::named("roof wood")
     });
     let make_writer = |t: &MaterialTable| -> WorldWriter {

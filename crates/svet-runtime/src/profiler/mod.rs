@@ -280,6 +280,7 @@ impl GpuPassGroup {
         {
             Self::SkyAtmosphere
         } else if name.starts_with("subvoxel ")
+            || name.starts_with("rubble ")
             || matches!(
                 name,
                 "far raster" | "far skirt" | "hit" | "water wave" | "liquid"

@@ -1,4 +1,5 @@
-//! Integration tests for Plan 0195 Phase 2: seeded impact-plane fracture (`Material::strength`),
+//! Integration tests for Plan 0195 Phase 2: seeded impact-plane fracture
+//! (`Material::compressive_strength` / `Material::tensile_strength`),
 //! `2..=4`-body `Debris` splitting with `100 %` voxel conservation, per-tick fracture cap and
 //! cooldown, non-authoritative `ContactEvent` telemetry outside `state_hash()`, and bit-identical
 //! two-`OwnedClient` replay.
@@ -82,21 +83,24 @@ fn test_materials() -> (
     let bedrock = table.push(Material {
         flags: MaterialFlags::INDESTRUCTIBLE,
         density: 3000,
-        strength: u16::MAX,
+        compressive_strength: u16::MAX,
+        tensile_strength: u16::MAX,
         ..Material::named("bedrock")
     });
     let rubble = table.push(Material {
         density: 1800,
         friction: 160,
         restitution: 15,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 80,
         ..Material::named("rubble_core")
     });
     let ashlar = table.push(Material {
         density: 2200,
         friction: 160,
         restitution: 20,
-        strength: 250,
+        compressive_strength: 250,
+        tensile_strength: 100,
         debris: rubble,
         ..Material::named("ashlar")
     });
@@ -104,7 +108,8 @@ fn test_materials() -> (
         density: 800,
         friction: 150,
         restitution: 30,
-        strength: 2_400,
+        compressive_strength: 2_400,
+        tensile_strength: 2_800,
         ..Material::named("oak")
     });
     (table, bedrock, ashlar, rubble, oak)

@@ -884,6 +884,7 @@ impl Run {
                 || self.modes.pulse
                 || self.modes.walkers.walking
                 || self.modes.walkers.bodies.awake > 0
+                || self.modes.walkers.bodies.rubble_active_frames > 0
                 || !self.modes.walkers.placed.is_empty()
                 || !self.modes.walkers.stamping.is_empty()
                 || self.modes.lights.lights.iter().any(|l| l.flight.is_some())

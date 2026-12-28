@@ -227,6 +227,26 @@ pub fn water_wave_origin(frame: &Frame) -> [i32; 2] {
     frame.liquid.waves.origin_tex()
 }
 
+/// Bytes occupied by lazy Tier 3 GPU micro-rubble buffers on `frame` (`0` while idle).
+pub fn rubble_bytes(frame: &Frame) -> u64 {
+    frame.rubble.bytes()
+}
+
+/// Profile-derived chip ring capacity on `frame` (`65,536` `Floor`/`Rich`, `16,384` `Portable`).
+pub fn rubble_capacity(frame: &Frame) -> u32 {
+    frame.rubble.capacity()
+}
+
+/// Number of `"rubble step"` compute dispatches recorded on the last encode (`0` while idle).
+pub fn rubble_step_dispatches(frame: &Frame) -> u32 {
+    frame.rubble.last_step_dispatches()
+}
+
+/// Reads back the populated slots `[0..populated]` of `frame`'s GPU micro-rubble chip ring.
+pub fn read_rubble_chips(frame: &Frame) -> Vec<crate::rubble::RubbleChip> {
+    frame.rubble.read_chips(&frame.device, &frame.queue)
+}
+
 /// The hit positions the lighting passes read, the next or last encode's: the pixels of
 /// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {

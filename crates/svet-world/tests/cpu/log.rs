@@ -784,7 +784,7 @@ fn a_save_with_a_stamp_carries_its_prefab_in_the_header() {
     assert_eq!(Prefab::vault(16, 4).encoded_len(), 8_724);
     let bytes = f.encode();
     assert_eq!(&bytes[4..8], &LOG_FORMAT.to_le_bytes());
-    assert_eq!(LOG_FORMAT, 6);
+    assert_eq!(LOG_FORMAT, 7);
     assert_eq!(f.header_len(), 60 + 4 + 8 + 8_724 + 4);
     assert_eq!(bytes.len(), 60 + 4 + 8 + 8_724 + 4 + 47 + 34);
     assert_eq!(&bytes[60..64], &1u32.to_le_bytes());
@@ -1313,28 +1313,32 @@ fn carve_body_op_and_result_round_trip_on_wire() {
     );
 }
 
-/// Plan 0191 Phase 2 / Plan 0173 Phase 1: format 6 preserves `Material::metallic` and
-/// `Material::{density, friction, restitution, strength, debris}`, format 5 and format 4 bytes
-/// decode cleanly with `metallic == 0.0` (and format 4 with physics defaults), and
+/// Plan 0191 Phase 2 / Plan 0173 Phase 1 / Plan 0205 Phase 1: format 7 preserves
+/// `Material::metallic`, integer `hardness` (`u16`), `compressive_strength` and
+/// `tensile_strength`, formats 4..=6 decode cleanly with deterministic fallbacks, and
 /// `LogFile::replay` appends `self.materials` before replaying ops.
 #[test]
-fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
+fn format_7_round_trips_constitutive_and_formats_4_5_6_decode_with_defaults() {
     let lead = Material {
         albedo: [0.3, 0.3, 0.35],
         roughness: 0.25,
         metallic: 0.9,
+        hardness: 420,
         density: 11_340,
         friction: 210,
         restitution: 5,
-        strength: 4_500,
+        compressive_strength: 4_500,
+        tensile_strength: 3_600,
         debris: 2,
         ..Material::named("lead")
     };
     let brine = Material {
+        hardness: 0,
         density: 1_025,
         friction: 10,
         restitution: 0,
-        strength: 0,
+        compressive_strength: 0,
+        tensile_strength: 0,
         debris: AIR,
         ..Material::liquid("brine", LiquidOptics::default())
     };
@@ -1348,7 +1352,7 @@ fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
             Mode::Fill(4),
         )),
     );
-    let f6 = LogFile {
+    let f7 = LogFile {
         seed: 7,
         source_version: 1,
         extent: ChunkExtent::new([0; 3], [1; 3]),
@@ -1357,62 +1361,28 @@ fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
         prefabs: PrefabRegistry::new(),
         materials: vec![lead.clone(), brine.clone()],
     };
-    let bytes6 = f6.encode();
-    assert_eq!(&bytes6[4..8], &6u32.to_le_bytes());
-    let decoded6 = LogFile::decode(&bytes6).expect("format 6 decodes");
-    assert_eq!(decoded6, f6);
-    assert_eq!(decoded6.materials[0].metallic, 0.9);
-    assert_eq!(decoded6.materials[0].roughness, 0.25);
-    assert_eq!(decoded6.materials[0].density, 11_340);
-    assert_eq!(decoded6.materials[0].friction, 210);
-    assert_eq!(decoded6.materials[0].restitution, 5);
-    assert_eq!(decoded6.materials[0].strength, 4_500);
-    assert_eq!(decoded6.materials[0].debris, 2);
-    assert_eq!(decoded6.materials[1].metallic, 0.0);
-    assert_eq!(decoded6.materials[1].density, 1_025);
-
-    // Construct authentic format-5 (strip 4-byte metallic tail) and format-4 (strip 8-byte
-    // physics + 4-byte metallic tail) buffers from one single-material log.
-    let single_row = LogFile {
-        seed: 7,
-        source_version: 1,
-        extent: ChunkExtent::new([0; 3], [1; 3]),
-        ops: OpLog::new(),
-        inputs: InputLog::new(),
-        prefabs: PrefabRegistry::new(),
-        materials: vec![lead.clone()],
-    };
-    let bytes_single = single_row.encode();
-
-    let mut bytes5 = bytes_single.clone();
-    bytes5[4..8].copy_from_slice(&5u32.to_le_bytes());
-    bytes5.truncate(bytes_single.len() - 4);
-    let decoded5 = LogFile::decode(&bytes5).expect("format 5 still decodes");
-    assert_eq!(decoded5.materials.len(), 1);
-    let m5 = &decoded5.materials[0];
-    assert_eq!(m5.name, "lead");
-    assert_eq!(m5.metallic, 0.0);
-    assert_eq!(m5.density, 11_340);
-    assert_eq!(m5.friction, 210);
-    assert_eq!(m5.restitution, 5);
-    assert_eq!(m5.strength, 4_500);
-    assert_eq!(m5.debris, 2);
-
-    let mut bytes4 = bytes_single.clone();
-    bytes4[4..8].copy_from_slice(&4u32.to_le_bytes());
-    bytes4.truncate(bytes_single.len() - 12);
-    let decoded4 = LogFile::decode(&bytes4).expect("format 4 still decodes");
-    assert_eq!(decoded4.materials.len(), 1);
-    let m4 = &decoded4.materials[0];
-    assert_eq!(m4.name, "lead");
-    assert_eq!(m4.albedo, [0.3, 0.3, 0.35]);
-    assert_eq!(m4.metallic, 0.0);
-    let defaults = Material::named("lead");
-    assert_eq!(m4.density, defaults.density);
-    assert_eq!(m4.friction, defaults.friction);
-    assert_eq!(m4.restitution, defaults.restitution);
-    assert_eq!(m4.strength, defaults.strength);
-    assert_eq!(m4.debris, defaults.debris);
+    let bytes7 = f7.encode();
+    assert_eq!(&bytes7[4..8], &7u32.to_le_bytes());
+    let decoded7 = LogFile::decode(&bytes7).expect("format 7 decodes");
+    assert_eq!(decoded7, f7);
+    let m7 = &decoded7.materials[0];
+    assert_eq!((m7.metallic, m7.roughness, m7.hardness), (0.9, 0.25, 420));
+    assert_eq!(
+        (m7.density, m7.friction, m7.restitution, m7.debris),
+        (11_340, 210, 5, 2)
+    );
+    assert_eq!(
+        (m7.compressive_strength, m7.tensile_strength),
+        (4_500, 3_600)
+    );
+    assert_eq!(
+        (
+            decoded7.materials[1].metallic,
+            decoded7.materials[1].density,
+            decoded7.materials[1].hardness
+        ),
+        (0.0, 1_025, 0)
+    );
 
     // `LogFile::replay` appends `self.materials` onto the writer's world before applying ops.
     let mut base_table = MaterialTable::new();
@@ -1426,19 +1396,110 @@ fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
     )
     .into_writer();
     assert_eq!(writer.world().materials().len(), 4);
-    let results = decoded6.replay(&mut writer, None);
+    let results = decoded7.replay(&mut writer, None);
     assert_eq!(results.len(), 1);
     assert!(results[0].is_ok());
     assert_eq!(writer.world().materials().len(), 6);
     assert_eq!(writer.world().materials().get(4), Some(&lead));
     assert_eq!(writer.world().materials().get(5), Some(&brine));
     assert_eq!(writer.world().material_at([10, 10, 10]), Some(4));
+}
 
-    // Format-6 decode rejects non-finite or out-of-range `metallic` values and normalizes -0.0.
+#[test]
+fn formats_4_5_6_decode_with_constitutive_defaults_and_validate_metallic() {
+    let lead = Material {
+        albedo: [0.3, 0.3, 0.35],
+        roughness: 0.25,
+        metallic: 0.9,
+        hardness: 420,
+        density: 11_340,
+        friction: 210,
+        restitution: 5,
+        compressive_strength: 4_500,
+        tensile_strength: 3_600,
+        debris: 2,
+        ..Material::named("lead")
+    };
+    let single_row = LogFile {
+        seed: 7,
+        source_version: 1,
+        extent: ChunkExtent::new([0; 3], [1; 3]),
+        ops: OpLog::new(),
+        inputs: InputLog::new(),
+        prefabs: PrefabRegistry::new(),
+        materials: vec![lead],
+    };
+    let bytes_single = single_row.encode();
+    let defaults = Material::named("lead");
+
+    let decode_trunc = |fmt: u32, strip: usize| {
+        let mut buf = bytes_single.clone();
+        buf[4..8].copy_from_slice(&fmt.to_le_bytes());
+        buf.truncate(bytes_single.len() - strip);
+        LogFile::decode(&buf)
+            .expect("legacy format decodes")
+            .materials
+            .remove(0)
+    };
+    let m6 = decode_trunc(6, 2);
+    assert_eq!(
+        (m6.name.as_str(), m6.metallic, m6.hardness),
+        ("lead", 0.9, defaults.hardness)
+    );
+    assert_eq!(
+        (m6.compressive_strength, m6.tensile_strength),
+        (4_500, 4_500 / 4)
+    );
+
+    let m5 = decode_trunc(5, 6);
+    assert_eq!(
+        (m5.name.as_str(), m5.metallic, m5.hardness),
+        ("lead", 0.0, defaults.hardness)
+    );
+    assert_eq!(
+        (m5.density, m5.friction, m5.restitution, m5.debris),
+        (11_340, 210, 5, 2)
+    );
+    assert_eq!(
+        (m5.compressive_strength, m5.tensile_strength),
+        (4_500, 4_500 / 4)
+    );
+
+    let m4 = decode_trunc(4, 14);
+    assert_eq!(
+        (m4.albedo, m4.metallic, m4.hardness),
+        ([0.3, 0.3, 0.35], 0.0, defaults.hardness)
+    );
+    assert_eq!(m4.density, defaults.density);
+    assert_eq!(
+        (m4.friction, m4.restitution, m4.debris),
+        (defaults.friction, defaults.restitution, defaults.debris)
+    );
+    assert_eq!(
+        (m4.compressive_strength, m4.tensile_strength),
+        (defaults.compressive_strength, defaults.tensile_strength)
+    );
+
+    // Format-7 decode rejects `hardness_word > u16::MAX` as `InvalidMaterial`.
+    {
+        let mut bad_hardness = bytes_single.clone();
+        let n = bad_hardness.len();
+        assert_eq!(&bad_hardness[n - 46..n - 42], &420u32.to_le_bytes());
+        bad_hardness[n - 46..n - 42].copy_from_slice(&65_536u32.to_le_bytes());
+        assert!(
+            matches!(
+                LogFile::decode(&bad_hardness),
+                Err(WireError::InvalidMaterial { .. })
+            ),
+            "expected InvalidMaterial for hardness_word = 65536"
+        );
+    }
+
+    // Format-7 decode rejects non-finite or out-of-range `metallic` values and normalizes -0.0.
     for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -0.01, 1.01] {
         let mut corrupt = bytes_single.clone();
         let n = corrupt.len();
-        corrupt[n - 4..n].copy_from_slice(&bad.to_bits().to_le_bytes());
+        corrupt[n - 6..n - 2].copy_from_slice(&bad.to_bits().to_le_bytes());
         assert!(
             matches!(
                 LogFile::decode(&corrupt),
@@ -1447,9 +1508,9 @@ fn format_6_round_trips_metallic_and_formats_4_and_5_decode_with_defaults() {
             "expected InvalidMaterial for metallic={bad:?}"
         );
     }
-    let mut neg_zero = bytes_single.clone();
+    let mut neg_zero = bytes_single;
     let n = neg_zero.len();
-    neg_zero[n - 4..n].copy_from_slice(&(-0.0_f32).to_bits().to_le_bytes());
+    neg_zero[n - 6..n - 2].copy_from_slice(&(-0.0_f32).to_bits().to_le_bytes());
     let decoded_nz = LogFile::decode(&neg_zero).expect("-0.0 metallic normalizes to +0.0");
     assert_eq!(
         decoded_nz.materials[0].metallic.to_bits(),

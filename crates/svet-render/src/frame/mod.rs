@@ -165,6 +165,8 @@ pub struct Frame {
     clouds: CloudState,
     /// Cosmetic weather state, uniform and lazy `FallMap` (ADR-0031).
     weather: WeatherStateGpu,
+    /// Lazy Tier 3 GPU micro-rubble LRU ring (ADR-0138).
+    rubble: crate::rubble::RubbleState,
 }
 
 impl Frame {
@@ -254,6 +256,25 @@ impl Frame {
             media: MediaState::new(device, queue),
             clouds: CloudState::new(device, queue),
             weather: WeatherStateGpu::new(device, queue),
+            rubble: crate::rubble::RubbleState::new(device),
+        }
+    }
+
+    /// Queues Tier 3 GPU micro-rubble spawns to enter the lazy profile-sized chip ring on the
+    /// next encoded frame (`ADR-0138`). Empty slices allocate `0 B` and dispatch `0` passes.
+    pub fn push_rubble(&mut self, spawns: &[crate::GpuRubbleSpawn]) {
+        self.rubble.push(spawns);
+    }
+
+    /// Profile-derived chip ring capacity (`16,384` on `Portable`, `65,536` on `Floor`/`Rich`).
+    pub(super) fn rubble_capacity(&self) -> u32 {
+        if self.weather.quality == crate::WeatherQuality::Low
+            && self.clouds.quality == crate::CloudQuality::Low
+            && self.media.quality == crate::VolumetricQuality::Low
+        {
+            crate::rubble::RUBBLE_CAPACITY_PORTABLE
+        } else {
+            crate::rubble::RUBBLE_CAPACITY_FULL
         }
     }
 
@@ -317,6 +338,7 @@ impl Frame {
         self.media.restore_initial();
         self.clouds.reset_temporal();
         self.weather.reset_temporal();
+        self.rubble.reset();
         self.reset_exposure();
     }
 
@@ -703,6 +725,7 @@ impl Frame {
             + self.media.bytes()
             + self.clouds.bytes()
             + self.weather.bytes()
+            + self.rubble.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {
@@ -738,6 +761,7 @@ impl Frame {
         self.far_skirt.clear_target();
         self.liquid.clear_targets();
         self.clouds.clear_targets();
+        self.rubble.clear_depth();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

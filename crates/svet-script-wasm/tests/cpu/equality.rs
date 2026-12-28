@@ -594,12 +594,14 @@ fn drive_two_tier_cascade(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
     let mut table = MaterialTable::new();
     let stone = table.push(Material {
         density: 2450,
-        strength: 2600,
+        compressive_strength: 2600,
+        tensile_strength: 190,
         ..Material::named("castle stone")
     });
     let wood = table.push(Material {
         density: 650,
-        strength: 220,
+        compressive_strength: 220,
+        tensile_strength: 300,
         ..Material::named("roof wood")
     });
     let extent = ChunkExtent::new([0, 0, 0], [3, 1, 2]);
@@ -677,17 +679,20 @@ fn drive_tree_felling_hinge(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
     let mut table = MaterialTable::new();
     let stone = table.push(Material {
         density: 2450,
-        strength: 2600,
+        compressive_strength: 2600,
+        tensile_strength: 190,
         ..Material::named("castle stone")
     });
     let wood = table.push(Material {
         density: 720,
-        strength: 1100,
+        compressive_strength: 1100,
+        tensile_strength: 1600,
         ..Material::named("wood heartwood")
     });
     let leaf = table.push(Material {
         density: 320,
-        strength: 200,
+        compressive_strength: 200,
+        tensile_strength: 150,
         ..Material::named("oak leaf 1")
     });
     let extent = ChunkExtent::new([0, 0, 0], [2, 2, 4]);

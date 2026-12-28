@@ -188,3 +188,21 @@ at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
   via `Dynamics::body_step` with ragged impact crater carve, `(J_stop - J_break)` velocity refund,
   `RubbleBurst` emission and `BodyStepResult::edit_result()`): median **`46.850 µs`**
   (`[46.535, 47.177] µs`).
+
+## Constitutive restitution, mid-topple buckling and dead-weight comminution ([Plan 0205](../plans/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), 2026-12-28)
+
+`cargo bench -p svet-physics --bench step -- 'step_64_active_colliding|step_128_sleeping'` on ROG
+Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `4043 -> 4042 MHz`, CPU `90 -> 93 C`, exclusive
+perf lock, 1-min load `7.93 -> 7.37` loaded: indicative, Plan 0205 Phase 5 over `cdc2cb1e4`;
+[`docs/plans/logs/0205.md`](../plans/logs/0205.md)):
+
+- `step_64_active_colliding` (`64` active colliding `8^3` bodies with series-hardness restitution,
+  Hertzian compressive-yield clamping and awake slenderness buckle guard): median **`1.4904 ms`**
+  (`[1.4853, 1.4989] ms`, **met** `<= 1.50 ms` even under `load 7.93 -> 7.37 / 93 C`).
+- `step_128_sleeping` (`128` sleeping `Prop`s): median **`11.751 ns`** (`[11.608, 11.903] ns`,
+  **met** `< 10 µs`).
+- `step_128_sleeping_floating` (`128` hydrostatically sleeping floating `Prop`s): median
+  **`19.677 ns`** (`[11.639, 37.116] ns`, **met** `< 25 µs`).
+- **Deterministic replay & DST pins (`crates/svet-physics/tests/replay.rs`, `crates/svet-dst/tests/physics.rs`):**
+  `replay.rs` shear/crush cascade pin `0x10f5_a496_5fb5_5b35`, `svet-dst::physics` pin
+  `0x9235_a9eb_86ba_eff7`, `svet-script-wasm` `33/33` (`0` native/Wasm desyncs).

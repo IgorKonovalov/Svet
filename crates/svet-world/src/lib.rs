@@ -135,7 +135,10 @@ pub use store::{World, WorldStats};
 #[doc(hidden)]
 pub use stream::{ShiftBench, ShiftRun};
 pub use stream::{StreamConfig, StreamError, StreamEvents, Streamer};
-pub use stress::{ShearFailure, StressSettings, find_overstressed, find_overstressed_with_stats};
+pub use stress::{
+    LoadCell, LoadGraph, ShearFailure, StressSettings, compute_load_graph, find_overstressed,
+    find_overstressed_with_stats,
+};
 pub use support::{
     Anchors, Region, SupportSettings, find_unsupported, find_unsupported_with_stats,
 };

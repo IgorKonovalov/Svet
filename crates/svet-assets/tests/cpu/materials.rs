@@ -30,13 +30,31 @@ fn showcase_rows() -> Vec<Material> {
         ..Material::named(name)
     };
     vec![
-        row("rock", [0.42, 0.38, 0.34], 1.0, [0.0; 3]),
+        Material {
+            hardness: 580,
+            density: 2450,
+            friction: 184,
+            restitution: 8,
+            compressive_strength: 2600,
+            tensile_strength: 190,
+            debris: 4,
+            ..row("rock", [0.42, 0.38, 0.34], 1.0, [0.0; 3])
+        },
         row("ore", [0.72, 0.45, 0.20], 1.0, [1.6, 0.9, 0.35]),
         Material {
             flags: MaterialFlags::INDESTRUCTIBLE,
             ..row("shell", [0.12, 0.12, 0.14], 1.0, [0.0; 3])
         },
-        row("rubble", [0.36, 0.33, 0.30], 1.0, [0.0; 3]),
+        Material {
+            hardness: 300,
+            density: 2100,
+            friction: 198,
+            restitution: 4,
+            compressive_strength: 1350,
+            tensile_strength: 100,
+            debris: 4,
+            ..row("rubble", [0.36, 0.33, 0.30], 1.0, [0.0; 3])
+        },
         row("crystal", [0.35, 0.75, 0.85], 0.16, [0.14, 0.64, 0.8]),
         row("amethyst", [0.45, 0.25, 0.60], 0.16, [0.3, 0.1, 0.55]),
         row("ember", [0.60, 0.22, 0.10], 0.55, [1.0, 0.12, 0.03]),
@@ -106,13 +124,14 @@ material a b  # a comment
   metallic 0.75
   emission 1 2 3
   opacity 0.5
-  hardness 4
+  hardness 450
   acoustic 0.1 0.6 0
   payload 18446744073709551615
   density 2500
   friction 200
   restitution 64
-  strength 4000
+  compressive_strength 4000
+  tensile_strength 900
   debris 4
   flags indestructible translucent
 material plain
@@ -123,13 +142,20 @@ material plain
     assert_eq!(a.albedo, [srgb_to_linear(128); 3]);
     assert_eq!(
         (a.roughness, a.metallic, a.emission, a.opacity, a.hardness),
-        (0.25, 0.75, [1.0, 2.0, 3.0], 0.5, 4.0)
+        (0.25, 0.75, [1.0, 2.0, 3.0], 0.5, 450)
     );
     assert_eq!(a.acoustic, [0.1, 0.6, 0.0]);
     assert_eq!(a.payload, u64::MAX);
     assert_eq!(
-        (a.density, a.friction, a.restitution, a.strength, a.debris),
-        (2500, 200, 64, 4000, 4)
+        (
+            a.density,
+            a.friction,
+            a.restitution,
+            a.compressive_strength,
+            a.tensile_strength,
+            a.debris
+        ),
+        (2500, 200, 64, 4000, 900, 4)
     );
     assert_eq!(a.flags, MaterialFlags(3));
     assert_eq!(file.rows[1], Material::named("plain"));

@@ -44,6 +44,7 @@ pub mod profiler;
 compile_error!("the features `profiler` and `profiler-tracy` exclude each other");
 mod replay;
 pub mod report;
+pub mod rubble;
 mod run;
 mod scene;
 pub mod settings_file;

@@ -15,11 +15,10 @@ use svet_world::{
     stream::Residency,
 };
 
-/// Rich `~1850 K` beeswax candlelight linear chromaticity shared by Notre-Dame's analytic
-/// chandelier clusters, scaled against physical `intensity` (`reach = sqrt(intensity / 0.1)`) so
-/// `22:00` night auto-exposure (`+3..+4 EV`) lands cleanly in deep golden-orange candle amber
-/// while noon sunbeams stay unwashed.
-const CHANDELIER_COLOR: [f32; 3] = [1.0, 0.36, 0.055];
+/// Soft warm-ivory / parchment candlelight linear chromaticity shared by Notre-Dame's analytic
+/// chandelier clusters, paired with Lutetian limestone's warm albedo (`~[0.72, 0.66, 0.54]`) so
+/// `22:00` night auto-exposure renders natural warm sandstone/cream without yellow saturation.
+const CHANDELIER_COLOR: [f32; 3] = [1.0, 0.76, 0.52];
 
 /// Soft Lutetian-limestone-warmed bounced skylight chromaticity for Notre-Dame's `8` daytime
 /// clerestory/vault fill lights (`Light::ON | Light::BOUNCE`, no hard point shadows).
@@ -60,24 +59,24 @@ pub fn chandelier_lights() -> [Light; 8] {
     };
     [
         // 4 Nave chandelier clusters (bays 0, 2, 4, 6; reach 20.0 m = 400 vox).
-        candle([nave_x(0), 0.5, 152.5], 16_000.0, 0.080),
-        candle([nave_x(2), 0.5, 152.5], 16_000.0, 0.080),
-        candle([nave_x(4), 0.5, 152.5], 16_000.0, 0.080),
-        candle([nave_x(6), 0.5, 152.5], 16_000.0, 0.080),
+        candle([nave_x(0), 0.5, 152.5], 16_000.0, 0.064),
+        candle([nave_x(2), 0.5, 152.5], 16_000.0, 0.064),
+        candle([nave_x(4), 0.5, 152.5], 16_000.0, 0.064),
+        candle([nave_x(6), 0.5, 152.5], 16_000.0, 0.064),
         // Crossing sanctuary cluster (reach 23.5 m = 470 vox).
         candle(
             [::notre_dame::plan::CROSSING_MID_X as f32 + 0.5, 0.5, 184.5],
             22_000.0,
-            0.071,
+            0.057,
         ),
         // 2 Choir chandelier clusters (bays 1, 3; reach 20.0 m).
-        candle(choir_pt(1), 16_000.0, 0.066),
-        candle(choir_pt(3), 16_000.0, 0.066),
+        candle(choir_pt(1), 16_000.0, 0.053),
+        candle(choir_pt(3), 16_000.0, 0.053),
         // High Altar & Carrara marble Pieta sanctuary accent (reach 15.8 m).
         candle(
             [2096.5, ::notre_dame::APSE_CY as f32 + 0.5, 108.5],
             10_000.0,
-            0.036,
+            0.030,
         ),
     ]
 }
@@ -93,8 +92,8 @@ pub fn night_tint(sun_z: f32) -> Option<NightTint> {
     let base = NightTint::default();
     Some(NightTint {
         strength: base.strength * night_w,
-        full_below: 0.008,
-        none_above: 0.030,
+        full_below: 0.006,
+        none_above: 0.025,
         ..base
     })
 }
@@ -137,17 +136,17 @@ pub fn interior_lights(sun_z: f32) -> [Light; 16] {
         // 3 Nave mid-height bounce fills (bays 1, 3, 5, `2 m` off centerline clear of chandelier
         // chains and just below the `z = 224` side-aisle vault crowns so both aisle undersides
         // and the `33 m` upper vaults catch sky bounce; reach `40.0 m = 800` voxels).
-        vault_fill([nave_x(1), 40.5, 210.5], 64_000.0, 22.0),
-        vault_fill([nave_x(3), -40.5, 210.5], 64_000.0, 22.0),
-        vault_fill([nave_x(5), 40.5, 210.5], 64_000.0, 22.0),
+        vault_fill([nave_x(1), 40.5, 210.5], 64_000.0, 13.5),
+        vault_fill([nave_x(3), -40.5, 210.5], 64_000.0, 13.5),
+        vault_fill([nave_x(5), 40.5, 210.5], 64_000.0, 13.5),
         // Crossing high-vault fill (offset off central chandelier chain).
-        vault_fill([crossing_x, -40.5, 240.5], 64_000.0, 24.0),
+        vault_fill([crossing_x, -40.5, 240.5], 64_000.0, 15.0),
         // South & North Transept rose-window bounce fills.
-        vault_fill([crossing_x, -320.5, 210.5], 64_000.0, 20.0),
-        vault_fill([crossing_x, 320.5, 210.5], 64_000.0, 20.0),
+        vault_fill([crossing_x, -320.5, 210.5], 64_000.0, 12.5),
+        vault_fill([crossing_x, 320.5, 210.5], 64_000.0, 12.5),
         // 2 Choir bounce fills (bays 0, 2, clear of chandelier bays 1, 3).
-        vault_fill(choir_pt(0), 64_000.0, 20.0),
-        vault_fill(choir_pt(2), 64_000.0, 20.0),
+        vault_fill(choir_pt(0), 64_000.0, 12.5),
+        vault_fill(choir_pt(2), 64_000.0, 12.5),
     ];
     [
         c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], b[0], b[1], b[2], b[3], b[4], b[5], b[6],

@@ -118,6 +118,10 @@ pub struct Manifold {
     pub friction: u8,
     /// Combined restitution in `1/256` units (`0..=255`).
     pub restitution: u8,
+    /// Series effective hardness `2 * H_a * H_b / (H_a + H_b)` for Hertzian yield clamping.
+    pub(crate) eff_hardness: u16,
+    /// Minimum compressive yield strength of the two colliding surfaces (`0` = indestructible).
+    pub(crate) yield_strength: u16,
     /// Contact points (`0..self.len` are active).
     pub points: [ContactPoint; 4],
     /// Number of active contact points (`0..=4`).
@@ -136,6 +140,15 @@ impl Manifold {
     }
 }
 
+/// Surface material properties carried by merged static world boxes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct SurfaceProps {
+    pub friction: u8,
+    pub restitution: u8,
+    pub hardness: u16,
+    pub yield_strength: u16,
+}
+
 /// World solid box merged from `svet-world` bricks with its physics surface properties.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct WorldBox {
@@ -143,11 +156,11 @@ pub(crate) struct WorldBox {
     pub min: [i64; 3],
     /// Maximum corner in `Fixed3`.
     pub max: [i64; 3],
-    /// Surface friction in `1/256` units.
-    pub friction: u8,
-    /// Surface restitution in `1/256` units.
-    pub restitution: u8,
+    /// Combined surface mechanics of the merged world box.
+    pub surface: SurfaceProps,
 }
+
+type RawWorldBox = ([i32; 3], [i32; 3], SurfaceProps);
 
 /// Extracts greedy-merged solid boxes from `world` overlapping `[lo, hi]` (`Fixed3`), merged
 /// across brick boundaries for smooth face sliding.
@@ -178,11 +191,25 @@ pub(crate) fn collect_world_boxes(
     }
     let materials = world.materials();
 
-    let mut raw: Vec<([i32; 3], [i32; 3], u8, u8)> = Vec::new();
-    let mat_props = |m: MaterialId| -> (u8, u8) {
-        materials
-            .get(m)
-            .map_or((128, 25), |r| (r.friction, r.restitution))
+    let mut raw: Vec<RawWorldBox> = Vec::new();
+    let mat_props = |m: MaterialId| -> SurfaceProps {
+        let yield_strength = if materials.is_indestructible(m) {
+            0
+        } else {
+            materials
+                .get(m)
+                .map_or(1000, |r| r.compressive_strength)
+                .max(1)
+        };
+        let (friction, restitution, hardness) = materials.get(m).map_or((128, 12, 200), |r| {
+            (r.friction, r.restitution, r.hardness.max(1))
+        });
+        SurfaceProps {
+            friction,
+            restitution,
+            hardness,
+            yield_strength,
+        }
     };
 
     let mut visit_chunk = |cc: ChunkCoord| {
@@ -202,11 +229,10 @@ pub(crate) fn collect_world_boxes(
                         Brick::Uniform(AIR) => {}
                         Brick::Uniform(m) if materials.is_liquid(*m) => {}
                         Brick::Uniform(m) => {
-                            let (f, r) = mat_props(*m);
                             let bmin = [0, 1, 2].map(|k| bv[k].max(vlo[k]) as i32);
                             let bmax = [0, 1, 2].map(|k| (bv[k] + be).min(vhi[k] + 1) as i32);
                             if (0..3).all(|k| bmin[k] < bmax[k]) {
-                                raw.push((bmin, bmax, f, r));
+                                raw.push((bmin, bmax, mat_props(*m)));
                             }
                         }
                         full @ Brick::Full(_) => {
@@ -242,12 +268,11 @@ pub(crate) fn collect_world_boxes(
     }
 
     merge_world_boxes_i32(&mut raw);
-    for (bmin, bmax, friction, restitution) in raw {
+    for (bmin, bmax, surface) in raw {
         out.push(WorldBox {
             min: bmin.map(|v| i64::from(v) * one),
             max: bmax.map(|v| i64::from(v) * one),
-            friction,
-            restitution,
+            surface,
         });
     }
 }
@@ -259,56 +284,57 @@ fn extract_full_brick(
     vlo: [i64; 3],
     vhi: [i64; 3],
     materials: &svet_world::MaterialTable,
-    mat_props: &impl Fn(MaterialId) -> (u8, u8),
-    raw: &mut Vec<([i32; 3], [i32; 3], u8, u8)>,
+    mat_props: &impl Fn(MaterialId) -> SurfaceProps,
+    raw: &mut Vec<RawWorldBox>,
 ) {
     let be = i64::from(BRICK_EDGE);
     let elo = [0, 1, 2].map(|k| (vlo[k].max(bv[k]) - bv[k]) as u8);
     let ehi = [0, 1, 2].map(|k| (vhi[k].min(bv[k] + be - 1) - bv[k]) as u8);
     let mut mask = [0u8; 64];
-    let mut fric_sum: u32 = 0;
-    let mut rest_sum: u32 = 0;
-    let mut count: u32 = 0;
+    let (mut fric_sum, mut rest_sum, mut hard_sum, mut ys_sum, mut ys_cnt, mut count) =
+        (0u32, 0u32, 0u64, 0u64, 0u32, 0u32);
     full.for_each_solid_in(elo, ehi, |i, m| {
         if materials.is_liquid(m) {
             return;
         }
-        let lx = i % 8;
-        let ly = (i / 8) % 8;
-        let lz = i / 64;
+        let (lx, ly, lz) = (i % 8, (i / 8) % 8, i / 64);
         mask[lz * 8 + ly] |= 1u8 << lx;
-        let (f, r) = mat_props(m);
-        fric_sum += u32::from(f);
-        rest_sum += u32::from(r);
+        let sp = mat_props(m);
+        fric_sum += u32::from(sp.friction);
+        rest_sum += u32::from(sp.restitution);
+        hard_sum += u64::from(sp.hardness);
+        if sp.yield_strength > 0 {
+            ys_sum += u64::from(sp.yield_strength);
+            ys_cnt += 1;
+        }
         count += 1;
     });
     if count == 0 {
         return;
     }
-    let fric = (fric_sum / count) as u8;
-    let rest = (rest_sum / count) as u8;
+    let surface = SurfaceProps {
+        friction: (fric_sum / count) as u8,
+        restitution: (rest_sum / count) as u8,
+        hardness: (hard_sum / u64::from(count)).clamp(1, u64::from(u16::MAX)) as u16,
+        yield_strength: if ys_cnt > 0 {
+            (ys_sum / u64::from(ys_cnt)).clamp(1, u64::from(u16::MAX)) as u16
+        } else {
+            0
+        },
+    };
     let mut local_boxes = Vec::new();
     greedy_merge_mask_8(&mut mask, [0, 0, 0], &mut local_boxes);
     for [lo, hi] in local_boxes {
         raw.push((
-            [
-                (bv[0] + i64::from(lo[0])) as i32,
-                (bv[1] + i64::from(lo[1])) as i32,
-                (bv[2] + i64::from(lo[2])) as i32,
-            ],
-            [
-                (bv[0] + i64::from(hi[0])) as i32,
-                (bv[1] + i64::from(hi[1])) as i32,
-                (bv[2] + i64::from(hi[2])) as i32,
-            ],
-            fric,
-            rest,
+            [0, 1, 2].map(|k| (bv[k] + i64::from(lo[k])) as i32),
+            [0, 1, 2].map(|k| (bv[k] + i64::from(hi[k])) as i32),
+            surface,
         ));
     }
 }
 
-/// Merges adjacent world boxes with matching `(friction, restitution)` along X, Y, Z.
-fn merge_world_boxes_i32(boxes: &mut Vec<([i32; 3], [i32; 3], u8, u8)>) {
+/// Merges adjacent world boxes with matching surface properties along X, Y, Z.
+fn merge_world_boxes_i32(boxes: &mut Vec<RawWorldBox>) {
     if boxes.len() <= 1 {
         return;
     }
@@ -316,18 +342,14 @@ fn merge_world_boxes_i32(boxes: &mut Vec<([i32; 3], [i32; 3], u8, u8)>) {
     while changed {
         changed = false;
         for axis in 0..3usize {
-            let a1 = (axis + 1) % 3;
-            let a2 = (axis + 2) % 3;
-            boxes.sort_unstable_by_key(|b| {
-                (b.2, b.3, b.0[a1], b.1[a1], b.0[a2], b.1[a2], b.0[axis])
-            });
+            let (a1, a2) = ((axis + 1) % 3, (axis + 2) % 3);
+            boxes.sort_unstable_by_key(|b| (b.2, b.0[a1], b.1[a1], b.0[a2], b.1[a2], b.0[axis]));
             let mut write = 0usize;
             for read in 0..boxes.len() {
                 let cur = boxes[read];
                 if write > 0 {
                     let prev = &mut boxes[write - 1];
                     if prev.2 == cur.2
-                        && prev.3 == cur.3
                         && prev.0[a1] == cur.0[a1]
                         && prev.1[a1] == cur.1[a1]
                         && prev.0[a2] == cur.0[a2]
@@ -883,10 +905,30 @@ pub(crate) fn combine_friction(a: u8, b: u8) -> u8 {
     isqrt(u128::from(a) * u128::from(b)) as u8
 }
 
-/// Combines two surface restitution values (`max`, standard in Box2D/Jolt).
+/// Combines two surface restitutions by series hardness compliance (ADR-0144):
+/// `(e_a * H_b + e_b * H_a) / (H_a + H_b)`.
 #[inline]
-pub(crate) fn combine_restitution(a: u8, b: u8) -> u8 {
-    a.max(b)
+pub(crate) fn combine_restitution(e_a: u8, h_a: u16, e_b: u8, h_b: u16) -> u8 {
+    let ha = u32::from(h_a).max(1);
+    let hb = u32::from(h_b).max(1);
+    ((u32::from(e_a) * hb + u32::from(e_b) * ha) / (ha + hb)).min(255) as u8
+}
+
+/// Series effective contact hardness `2 * H_a * H_b / (H_a + H_b)` for Hertzian yield checks.
+#[inline]
+pub(crate) fn effective_hardness(h_a: u16, h_b: u16) -> u16 {
+    let ha = u32::from(h_a).max(1);
+    let hb = u32::from(h_b).max(1);
+    ((2 * ha * hb) / (ha + hb)).clamp(1, u32::from(u16::MAX)) as u16
+}
+
+/// Minimum compressive yield capacity of two contacting surfaces (`0` = both indestructible).
+#[inline]
+pub(crate) fn combine_yield(a: u16, b: u16) -> u16 {
+    match (a, b) {
+        (0, y) | (y, 0) => y,
+        (x, y) => x.min(y),
+    }
 }
 
 /// Transfers warm-start impulses from `prev` manifolds into `next` manifolds by matching
@@ -976,6 +1018,8 @@ pub(crate) fn generate_world_manifolds(
         normal: [i64; 3],
         friction: u8,
         restitution: u8,
+        eff_hardness: u16,
+        yield_strength: u16,
         points: Vec<ContactPoint>,
     }
     let mut groups: Vec<Group> = Vec::new();
@@ -991,8 +1035,12 @@ pub(crate) fn generate_world_manifolds(
             let Some(raw) = sat_obb_obb(&wobb, obb, tag) else {
                 continue;
             };
-            let fric = combine_friction(wb.friction, body.friction);
-            let rest = combine_restitution(wb.restitution, body.restitution);
+            let sp = wb.surface;
+            let fric = combine_friction(sp.friction, body.friction);
+            let rest =
+                combine_restitution(sp.restitution, sp.hardness, body.restitution, body.hardness);
+            let eff_h = effective_hardness(sp.hardness, body.hardness);
+            let ys = combine_yield(sp.yield_strength, body.fracture_strength);
             if let Some(g) = groups
                 .iter_mut()
                 .find(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
@@ -1003,6 +1051,8 @@ pub(crate) fn generate_world_manifolds(
                     normal: raw.normal,
                     friction: fric,
                     restitution: rest,
+                    eff_hardness: eff_h,
+                    yield_strength: ys,
                     points: raw.points[..raw.len].to_vec(),
                 });
             }
@@ -1018,6 +1068,8 @@ pub(crate) fn generate_world_manifolds(
                 normal: g.normal,
                 friction: g.friction,
                 restitution: g.restitution,
+                eff_hardness: g.eff_hardness,
+                yield_strength: g.yield_strength,
                 points,
                 len,
             });
@@ -1037,6 +1089,8 @@ pub(crate) fn generate_body_body_manifolds(
     if body_a.boxes.is_empty() || body_b.boxes.is_empty() {
         return;
     }
+    let eff_hardness = effective_hardness(body_a.hardness, body_b.hardness);
+    let yield_strength = combine_yield(body_a.fracture_strength, body_b.fracture_strength);
     // Zero-allocation fast path when both bodies are single-box (cuboids, crates, slabs).
     if body_a.boxes.len() == 1 && body_b.boxes.len() == 1 {
         let oa = Obb::from_local(body_a.pos, rot_a, body_a.boxes[0]);
@@ -1047,7 +1101,14 @@ pub(crate) fn generate_body_body_manifolds(
                 body_b: body_b.id,
                 normal: raw.normal,
                 friction: combine_friction(body_a.friction, body_b.friction),
-                restitution: combine_restitution(body_a.restitution, body_b.restitution),
+                restitution: combine_restitution(
+                    body_a.restitution,
+                    body_a.hardness,
+                    body_b.restitution,
+                    body_b.hardness,
+                ),
+                eff_hardness,
+                yield_strength,
                 points: raw.points,
                 len: raw.len,
             });
@@ -1104,7 +1165,12 @@ pub(crate) fn generate_body_body_manifolds(
     }
 
     let friction = combine_friction(body_a.friction, body_b.friction);
-    let restitution = combine_restitution(body_a.restitution, body_b.restitution);
+    let restitution = combine_restitution(
+        body_a.restitution,
+        body_a.hardness,
+        body_b.restitution,
+        body_b.hardness,
+    );
     for g in groups {
         let (points, len) = reduce_contacts(&g.points, g.normal);
         if len > 0 {
@@ -1114,6 +1180,8 @@ pub(crate) fn generate_body_body_manifolds(
                 normal: g.normal,
                 friction,
                 restitution,
+                eff_hardness,
+                yield_strength,
                 points,
                 len,
             });

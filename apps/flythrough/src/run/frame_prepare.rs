@@ -207,6 +207,74 @@ impl Run {
         }
     }
 
+    /// Syncs rigid-body visuals, water impulses, and Tier 3 micro-rubble bursts from `net.bodies`
+    /// and flushes queued impulses/spawns into `gfx.frame`. Returns `false` when `gfx` is absent.
+    fn sync_bodies_and_rubble(&mut self, step: f32) -> bool {
+        let mut talus_stamps = Vec::new();
+        if let Some(net) = &self.net {
+            let mirror_synced = self
+                .gfx
+                .as_ref()
+                .is_some_and(|g| g.mirror.pending_chunks() == 0);
+            let mut bw = net
+                .bodies
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
+            let vs = self.world.voxel_size();
+            for imp in bw.drain_water_impulses() {
+                let wave = crate::entities::bodies::water_impulse_to_wave(
+                    &imp,
+                    vs,
+                    crate::fly::TICK_HZ,
+                    step,
+                );
+                self.modes.walkers.bodies.push_wave_impulse(wave);
+            }
+            let bursts = bw.drain_rubble_bursts();
+            if !bursts.is_empty() {
+                let mats = self.world.materials();
+                for burst in &bursts {
+                    let (talus, spawns) = crate::rubble::split_rubble_burst_with_talus(
+                        &self.world,
+                        burst,
+                        &mats,
+                        crate::fly::TICK_HZ,
+                        crate::rubble::RUBBLE_FRAME_CAP,
+                        crate::rubble::TalusBudget {
+                            frac: crate::rubble::BURST_TALUS_FRAC,
+                            max_voxels: crate::rubble::BURST_TALUS_MAX_VOXELS,
+                        },
+                    );
+                    if let Some(t) = talus {
+                        talus_stamps.push(t);
+                    }
+                    self.modes.walkers.bodies.push_rubble_spawns(spawns);
+                }
+            }
+        }
+        for (origin, prefab) in talus_stamps {
+            self.submit_talus_stamp(origin, prefab);
+        }
+        let Some(gfx) = self.gfx.as_mut() else {
+            self.modes.walkers.bodies.wave_impulses.clear();
+            self.modes.walkers.bodies.rubble_spawns.clear();
+            return false;
+        };
+        if !self.modes.walkers.bodies.wave_impulses.is_empty() {
+            gfx.frame
+                .push_wave_impulses(&self.modes.walkers.bodies.wave_impulses);
+            self.modes.walkers.bodies.wave_impulses.clear();
+        }
+        let rubble_batch = self.modes.walkers.bodies.take_rubble_spawns();
+        if !rubble_batch.is_empty() {
+            gfx.frame.push_rubble(&rubble_batch);
+        } else if !self.held.paused() {
+            self.modes.walkers.bodies.step_rubble_active();
+        }
+        true
+    }
+
     /// Collects the frame's analytic point/spot lights: scene lights, Notre-Dame's fixed-slot
     /// chandelier clusters, any preview emitter light, and entity eye lights in free slots.
     fn frame_lights(&self) -> Vec<svet_render::Light> {
@@ -271,39 +339,15 @@ impl Run {
         );
         self.step_beacons();
         let lights = self.frame_lights();
-        if let Some(net) = &self.net {
-            let mirror_synced = self
-                .gfx
-                .as_ref()
-                .is_some_and(|g| g.mirror.pending_chunks() == 0);
-            let mut bw = net
-                .bodies
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
-            let vs = self.world.voxel_size();
-            for imp in bw.drain_water_impulses() {
-                let wave = crate::entities::bodies::water_impulse_to_wave(
-                    &imp,
-                    vs,
-                    crate::fly::TICK_HZ,
-                    step,
-                );
-                self.modes.walkers.bodies.push_wave_impulse(wave);
-            }
+        if !self.sync_bodies_and_rubble(step) {
+            return;
         }
         // Streamed `GpuWorld::sync` slices the change feed (`pull_changes`), so while
         // `unread_changes > 0` a stamped chunk may not have entered `mirror` pending yet.
         let unread = self.hud.sync.0.unread_changes > 0;
         let Some(gfx) = self.gfx.as_mut() else {
-            self.modes.walkers.bodies.wave_impulses.clear();
             return;
         };
-        if !self.modes.walkers.bodies.wave_impulses.is_empty() {
-            gfx.frame
-                .push_wave_impulses(&self.modes.walkers.bodies.wave_impulses);
-            self.modes.walkers.bodies.wave_impulses.clear();
-        }
         self.modes
             .walkers
             .retire_synced_stamps(|c| unread || gfx.mirror.is_pending(c));

@@ -105,6 +105,17 @@ fn support(c: &mut Criterion) {
     let stress_params = StressSettings::DEFAULT;
     group.bench_function(
         format!(
+            "compute_load_graph after a radius-10 carve, solid 4^3 chunks, {} changed cells",
+            changes.len()
+        ),
+        |b| {
+            b.iter(|| {
+                compute_load_graph(&world, &grid, &stress_params, &Anchors::default(), &cells)
+            })
+        },
+    );
+    group.bench_function(
+        format!(
             "find_overstressed after a radius-10 carve, solid 4^3 chunks, {} changed cells",
             changes.len()
         ),

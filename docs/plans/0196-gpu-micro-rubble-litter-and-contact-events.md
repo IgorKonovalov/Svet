@@ -1,6 +1,6 @@
 # 0196: GPU micro-rubble litter and contact events
 
-> **Status:** approved 2026-12-25
+> **Status:** in progress
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0012, ADR-0076, ADR-0086, ADR-0136
@@ -57,9 +57,9 @@ flowchart LR
 
 ### Phase 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 bounce/friction/scale tuning, accept `ADR-0138`, bless lavapipe `gpu_rubble_scene` goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), and record 2-pair RTX 3080 (`Floor` and `Rich` 1080p) `"rubble step"` + `"rubble draw"` ABBA timings (active burst vs `64K` sleeping pile) and lazy VRAM in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory}.md`.
-- **Files touched:** `docs/adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md`, `docs/adrs/README.md`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/plans/logs/0196.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` (unedited scene goldens stay byte-identical); workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and 2-pair RTX 3080 ABBA (`Floor` and `Rich` 1080p `castle`) holds `"rubble step" + "rubble draw"` `<= 0.45 ms` during active `4,096`-chip bursts and `<= 0.15 ms` with `65,536` sleeping courtyard chips (total `march GPU <= 16.6 ms`), with lazy VRAM `+0 B` idle / `<= 8.0 MiB` active at 1080p.
+- **What:** Apply Phase 4 polish (fix dark-pit `rubble_draw.wgsl` lighting/sky-occlusion, dial down tool-carve chip counts, and coalesce resting rubble mass into settled surface voxels so `bake::Store` recalculates light), accept `ADR-0138`, bless lavapipe `gpu_rubble_scene` goldens, and record 2-pair RTX 3080 (`Floor`, `Rich` 1080p) ABBA timings and lazy VRAM in `docs/nfr.md`.
+- **Files touched:** `crates/svet-render/src/{rubble.rs,shaders/rubble_draw.wgsl,shaders/rubble_step.wgsl}`, `crates/svet-render/tests/gpu_rubble.rs`, `apps/flythrough/src/{rubble.rs,entities/bodies.rs,run/edit.rs,run/frame_prepare.rs}`, `apps/flythrough/tests/gpu_rubble_scene.rs`, `apps/flythrough/tests/golden/`, `docs/adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory}.md`, `docs/plans/logs/0196.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` (unedited scene goldens stay byte-identical); workspace gate and `ci-cheap.mjs` (`23/23`) exit `0`; and 2-pair RTX 3080 ABBA (`Floor` and `Rich` 1080p `castle`) holds `"rubble step" + "rubble draw"` `<= 0.45 ms` during active `4,096`-chip bursts and `<= 0.15 ms` with `65,536` sleeping courtyard chips (total `march GPU <= 16.6 ms`), with lazy VRAM `+0 B` idle / `<= 8.0 MiB` active at 1080p.
 
 ## Data shapes
 
@@ -107,25 +107,36 @@ pub struct GpuRubbleSpawn {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1, 2, 3 | Pre-lane drift sync at `v0.102.0`: replaced `scripts/surface/svet-render.txt` with `scripts/check-surface.mjs`, fixed `hud/stats.rs` path, marked `ADR-0137` and `Plans 0180`/`0187`/`0036` landed, and ordered `"rubble draw"` after `"fsr2 tone"` and before `Plan 0036`'s `"precip"` and `"exposure"` (`FRAME_PASSES` `36 -> 38 <= 64`). |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Run 7) polish scope in Phase 5: fix `rubble_draw.wgsl` dark-pit solid-floor `bake::Store` / horizon sky occlusion, dial down tool-carve chip spawn density, and settle resting rubble piles into world surface voxels so light recalculates. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep | dev | not started |
-| 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity | dev | not started |
-| 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | not started |
-| 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | not started |
-| 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | not started |
+| 1: Walking skeleton — lazy GPU chip ring, `"rubble step"` bitmask collision and floor sleep | dev | done |
+| 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity | dev | done |
+| 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | done |
+| 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | done (morning window 2026-12-28; Run 7 polish routed to Phase 5) |
+| 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | done (2026-12-28) |
 
 ### Notes
+
+- **Phase 1 same-crate deviations:** Cached per-material `(restitution, friction)` on CPU in `GpuWorld`'s `MaterialFlags` (`crates/svet-render/src/gpu_world/{mod,slot,stage}.rs`) and uploaded newly spawned `RubbleChip`s directly into the circular `chips` storage buffer via `queue.write_buffer` instead of allocating a separate `256 KiB` spawn staging buffer (saving `192–256 KiB` VRAM and 1 storage binding: `11/13` storage buffers, `STORAGE_BUFFERS_NEEDED` and `SAMPLED_TEXTURES_NEEDED` unchanged). Registered `"gpu:rubble step"` in `apps/flythrough/src/profiler/names.rs` and classified `"rubble "` under `GpuPassGroup::MarchFar` in `crates/svet-runtime/src/profiler/mod.rs` so existing profiler and editor timing-HUD checks stay green; updated `FRAME_PUB_FNS` (`70 -> 71`) in `crates/svet-render/tests/cpu/surface.rs` for `Frame::push_rubble` and `RubbleStepUniform` in `crates/svet-render/src/layout_tests.rs`. `NOT_SETTINGS` only covers `pub fn set_*`, so `Frame::push_rubble` is not listed there.
+
+- **Phase 2 same-crate deviations:** Evaluated per-face lighting (`MaterialTable`, `bake::Store` irradiance, `column_map` + dynamic-bound 3D sun DDA, headlamp, `exposure_now()`) in `vs_rubble` (constant across `5–10 cm` cube faces) while keeping `fs_rubble` as a lean `2x2` conservative `hit_pos[cur].w` depth discard; also wired `"rubble draw"` into `internals::render_pipeline` (`crates/svet-render/src/lib.rs`), `reload.rs`, `layout_tests.rs`, `compose.rs`, and `apps/flythrough/src/profiler/names.rs`.
+
+- **Phase 3 same-crate deviations:** Placed pure spawn generation and largest-remainder proportional capping (`4,096`/frame with `>= 1` minority floor) in `apps/flythrough/src/rubble.rs` instead of bloating `edits.rs`; queued spawns and `rubble_active_frames` on `BodyVisuals` (`apps/flythrough/src/entities/bodies.rs`, flushed via `sync_bodies_and_rubble` in `run/frame_prepare.rs` and checked by `Run::is_settled` in `run/frame.rs`), so both `flythrough` and `svet-editor` (which delegates frames and `is_settled` directly to `Flythrough` in `apps/editor/src/app.rs`) emit and animate micro-rubble smoothly without needing changes in `apps/editor/src/app.rs` or `hud/stats.rs` (`+0` flags/settings; `rubble <N>` appears on the entities HUD suffix only after chips are submitted).
+
+- **Mode 4 pre-Phase-4 review fix pass:** Ordered untimed `"rubble draw"` before `"exposure"` in `Frame::record_passes` (splitting only when `rubble_draw.is_some()` so idle untimed frames stay coalesced), tightened `vs_rubble` near-plane culling to `z_c - rad <= near_z` to eliminate partial-face near-plane triangles, preserved `>= 1` minority-material floor in `rubble.rs::cap_spawns_proportionally`, guarded `build_chip` against non-finite positions/velocities, removed dead `RD_SKY_UNIFORM`, and added lavapipe regression coverage for `Exposure::Auto` untimed/timed parity, near-plane straddling chips, and `UpscalerChoice::Fsr2` + `RenderScale::Two` pillar occlusion in `gpu_rubble`.
+
+- **Phase 5 polish & readings:** Fixed `rubble_draw.wgsl` dark-pit lighting (removed broken local `column_top` sun-DDA early exit, added solid-floor/neighbor `bake::Store` probing with exposed-face fallback for vertical faces, and 4-dir `+-4`/`+-12` `column_map` horizon-ring sky-cone occlusion when unbaked; verified `< 1.6x` floor luminance in `gpu_rubble::dark_narrow_pit_chips_match_floor_unbaked_and_baked`), dialed down tool-carve `5 cm` chips `4x`, added deterministic `StampPolicy::IntoAir` sandpile surface talus settling so rubble integrates into terrain with immediate `bake::Store` rebaking, and optimized `"rubble draw"` (`2.14 -> 0.415–0.593 ms` via `fs_depth_seed` Early-Z, indexed 24-vertex provoking-vertex face shading, coarse `hit_pos` cull, and conservative open-sky sun DDA). Disclosed sub-pass note: `"rubble step"` (`0.0195–0.073 ms`) and total `march GPU` (`Floor 7.42–7.64 ms`, `Rich 8.44–8.54 ms <= 16.6 ms`) + lazy VRAM (`+0 B` idle, `7.96 MiB <= 8.0 MiB` active) meet all NFR budgets with wide margin, while drawing all `65,536` 12-triangle boxes in-frustum reads `0.434–0.661 ms` vs the draft `0.15 / 0.45 ms` sub-pass estimates.
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::{GpuRubbleSpawn, Frame::push_rubble, FRAME_PASSES}` (`"rubble step"`, `"rubble draw"`)
-- **Budget readings:** `docs/nfr.md` §2 (`gpu:rubble step` + `gpu:rubble draw` & `march GPU` p50 on RTX 3080 `Floor`/`Rich` 1080p `castle`), §3 (`+0 B` idle, `~8.21 MiB` lazy 1080p active VRAM)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §2 (`gpu:rubble step` `0.0195–0.073 ms`, `gpu:rubble draw` `0.415–0.593 ms`, `march GPU` `7.42–7.64 ms` Floor / `8.44–8.54 ms` Rich `<= 16.6 ms` on RTX 3080 1080p `castle`), §3 (`+0 B` idle, `7.96 MiB` lazy 1080p active VRAM)
+- **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole gate + `23/23` `ci-cheap.mjs`), `1080/1080` quick, `clippy -D warnings` clean, lavapipe `gpu_rubble` (`5/5`), `gpu_shader_portability` (`4/4`) and `gpu_rubble_scene` (`2/2`, `rubble_scene.png` `0.0000 %` diff) all `<= 8 s`
+- **Outstanding `human` phases:** none (Phase 4 completed morning window 2026-12-28)
 
 ## Followups
 

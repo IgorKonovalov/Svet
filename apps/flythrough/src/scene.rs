@@ -188,6 +188,22 @@ pub fn camera_looking_at(eye: [f32; 3], target: [f32; 3]) -> Camera {
     }
 }
 
+/// Constitutive row builder mirroring `materials.txt` (`phys = [hardness, density, friction,
+/// restitution, compressive_strength, tensile_strength]`).
+fn solid_mat(name: &str, albedo: [f32; 3], p: [u16; 6], debris: MaterialId) -> Material {
+    Material {
+        albedo,
+        hardness: p[0],
+        density: p[1],
+        friction: p[2] as u8,
+        restitution: p[3] as u8,
+        compressive_strength: p[4],
+        tensile_strength: p[5],
+        debris,
+        ..Material::named(name)
+    }
+}
+
 /// The cave's table: air, rock, ore, the indestructible shell (at the ids `cave` uses), and
 /// [`RUBBLE`]. It lives here rather than in `cave.rs` so that file stays free of floating point.
 pub fn cave_materials() -> MaterialTable {
@@ -196,12 +212,24 @@ pub fn cave_materials() -> MaterialTable {
         albedo,
         ..Material::named(name)
     };
-    assert_eq!(t.push(row("rock", [0.42, 0.38, 0.34])), cave::ROCK);
-    assert_eq!(t.push(row("ore", [0.72, 0.45, 0.20])), cave::ORE);
+    let rock = solid_mat(
+        "rock",
+        [0.42, 0.38, 0.34],
+        [580, 2450, 184, 8, 2600, 190],
+        RUBBLE,
+    );
+    let rubble = solid_mat(
+        "rubble",
+        [0.36, 0.33, 0.30],
+        [300, 2100, 198, 4, 1350, 100],
+        RUBBLE,
+    );
     let mut shell = row("shell", [0.12, 0.12, 0.14]);
     shell.flags = MaterialFlags::INDESTRUCTIBLE;
+    assert_eq!(t.push(rock), cave::ROCK);
+    assert_eq!(t.push(row("ore", [0.72, 0.45, 0.20])), cave::ORE);
     assert_eq!(t.push(shell), cave::SHELL);
-    assert_eq!(t.push(row("rubble", [0.36, 0.33, 0.30])), RUBBLE);
+    assert_eq!(t.push(rubble), RUBBLE);
     t
 }
 
@@ -210,109 +238,83 @@ pub fn cave_materials() -> MaterialTable {
 /// at `outdoor::BARK` and `outdoor::LEAF`, then `leaf 2` and `leaf 3` at `outdoor::LEAF_2`
 /// and `outdoor::LEAF_3`, so every earlier id keeps its meaning.
 pub fn outdoor_materials() -> MaterialTable {
+    use crate::outdoor::{
+        BARK, CONIFER_HEARTWOOD, CONIFER_SAPWOOD, GRASS, HEARTWOOD, LEAF, LEAF_2, LEAF_3, SAPWOOD,
+        SOIL,
+    };
     let mut t = cave_materials();
     let row = |name: &str, albedo: [f32; 3]| Material {
         albedo,
         ..Material::named(name)
     };
-    assert_eq!(
-        t.push(row("grass", [0.18, 0.32, 0.10])),
-        crate::outdoor::GRASS
+    let grass = solid_mat(
+        "grass",
+        [0.18, 0.32, 0.10],
+        [40, 1550, 205, 0, 400, 45],
+        SOIL,
     );
-    assert_eq!(
-        t.push(row("soil", [0.30, 0.22, 0.15])),
-        crate::outdoor::SOIL
+    let soil_m = solid_mat(
+        "soil",
+        [0.30, 0.22, 0.15],
+        [45, 1650, 205, 0, 450, 50],
+        SOIL,
     );
-    let mut bark = row("bark", [0.25, 0.17, 0.11]);
-    bark.density = 540;
-    bark.friction = 190;
-    bark.restitution = 20;
-    bark.strength = 600;
-    bark.debris = crate::outdoor::BARK;
-    assert_eq!(t.push(bark), crate::outdoor::BARK);
-    assert_eq!(
-        t.push(row("leaf", [0.12, 0.26, 0.08])),
-        crate::outdoor::LEAF
+    let bark = solid_mat(
+        "bark",
+        [0.25, 0.17, 0.11],
+        [140, 540, 190, 18, 600, 800],
+        BARK,
     );
-    assert_eq!(
-        t.push(row("leaf 2", [0.17, 0.30, 0.07])),
-        crate::outdoor::LEAF_2
-    );
-    assert_eq!(
-        t.push(row("leaf 3", [0.09, 0.22, 0.11])),
-        crate::outdoor::LEAF_3
-    );
+    assert_eq!(t.push(grass), GRASS);
+    assert_eq!(t.push(soil_m), SOIL);
+    assert_eq!(t.push(bark), BARK);
+    assert_eq!(t.push(row("leaf", [0.12, 0.26, 0.08])), LEAF);
+    assert_eq!(t.push(row("leaf 2", [0.17, 0.30, 0.07])), LEAF_2);
+    assert_eq!(t.push(row("leaf 3", [0.09, 0.22, 0.11])), LEAF_3);
     for (i, (name, albedo)) in SPECIES_ROWS
         .iter()
         .chain(&GROUND_ROWS)
         .chain(&EXTRA_SPECIES_ROWS)
         .enumerate()
     {
-        let id = (usize::from(crate::outdoor::LEAF_3) + 1 + i) as MaterialId;
-        let mut m = row(name, *albedo);
-        if let Some((density, friction, restitution, strength)) = match *name {
-            "bark dark" => Some((560, 192, 20, 640)),
-            "bark pale" => Some((520, 178, 22, 560)),
-            "bark grey" => Some((580, 194, 20, 680)),
-            "bark red" => Some((520, 186, 22, 580)),
-            _ => None,
-        } {
-            m.density = density;
-            m.friction = friction;
-            m.restitution = restitution;
-            m.strength = strength;
-            m.debris = id;
-        }
+        let id = (usize::from(LEAF_3) + 1 + i) as MaterialId;
+        let m = match *name {
+            "bark dark" => solid_mat(name, *albedo, [145, 560, 192, 18, 640, 840], id),
+            "bark pale" => solid_mat(name, *albedo, [135, 520, 178, 18, 560, 740], id),
+            "bark grey" => solid_mat(name, *albedo, [150, 580, 194, 18, 680, 880], id),
+            "bark red" => solid_mat(name, *albedo, [140, 520, 186, 18, 580, 760], id),
+            _ => row(name, *albedo),
+        };
         assert_eq!(t.push(m), id);
     }
-    for (name, albedo, density, friction, restitution, strength, id) in [
+    for (name, albedo, p, id) in [
         (
             "wood sapwood",
             [0.68, 0.54, 0.34],
-            620,
-            154,
-            32,
-            900,
-            crate::outdoor::SAPWOOD,
+            [185, 620, 154, 22, 900, 1350],
+            SAPWOOD,
         ),
         (
             "wood heartwood",
             [0.34, 0.19, 0.09],
-            780,
-            160,
-            38,
-            1400,
-            crate::outdoor::HEARTWOOD,
+            [220, 780, 160, 24, 1400, 1900],
+            HEARTWOOD,
         ),
         (
             "wood conifer sapwood",
             [0.74, 0.62, 0.40],
-            500,
-            150,
-            30,
-            750,
-            crate::outdoor::CONIFER_SAPWOOD,
+            [160, 500, 150, 20, 750, 1100],
+            CONIFER_SAPWOOD,
         ),
         (
             "wood conifer heartwood",
             [0.44, 0.24, 0.11],
-            620,
-            156,
-            34,
-            1150,
-            crate::outdoor::CONIFER_HEARTWOOD,
+            [180, 620, 156, 22, 1150, 1600],
+            CONIFER_HEARTWOOD,
         ),
     ] {
-        let m = Material {
-            albedo,
-            roughness: 0.85,
-            density,
-            friction,
-            restitution,
-            strength,
-            debris: id,
-            ..Material::named(name)
-        };
+        let mut m = solid_mat(name, albedo, p, id);
+        m.roughness = 0.85;
         assert_eq!(t.push(m), id);
     }
     push_fungal_materials(&mut t);

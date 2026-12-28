@@ -518,7 +518,7 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
 
     frame.apply_settings(&s);
     frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
-    frame.set_far_field(false, [f32::MAX; 4]);
+    frame.set_far_field(false, [f32::MAX; 6]);
     frame.set_sky(Some(noon_sky));
     frame.set_dt(1.0 / 60.0);
     frame.reset_history();
@@ -781,7 +781,7 @@ fn choir_candlelit_night_22_00() {
 
     frame.apply_settings(&s);
     frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(s.fsr2));
-    frame.set_far_field(false, [f32::MAX; 4]);
+    frame.set_far_field(false, [f32::MAX; 6]);
     frame
         .light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {

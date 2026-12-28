@@ -623,6 +623,17 @@ impl GpuWorld {
             bytemuck::cast_slice(&material_rows(table)),
         );
         self.mats.has_liquid = table.rows().iter().any(svet_world::Material::is_liquid);
+        for (id, m) in table.rows().iter().enumerate() {
+            self.mats.restitution[id] = m.restitution;
+            self.mats.friction[id] = m.friction;
+        }
+    }
+
+    /// Returns `(restitution, friction)` in `1/256` units for `id` from the mirrored material
+    /// table (`ADR-0138`).
+    pub(crate) fn material_physics(&self, id: u16) -> (u8, u8) {
+        let i = usize::from(id);
+        (self.mats.restitution[i], self.mats.friction[i])
     }
 
     /// Whether the mirrored world's material table holds any [`svet_world::MaterialFlags::LIQUID`]
