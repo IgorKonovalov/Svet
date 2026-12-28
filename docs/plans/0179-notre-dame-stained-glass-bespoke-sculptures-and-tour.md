@@ -42,9 +42,9 @@ Slices 1–2 ([Plans 0177](done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)
 
 ### Phase 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 palette/glass/candle tuning, append a dated `## Outcome` on accepted `ADR-0132`, bless `gpu_notre_dame_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record `notre-dame` gallery stills under `docs/backlog.md` ("The README's images"), and update `docs/nfr.md` and `docs/nfr/02-frame-budget.md` / `03-memory.md`.
-- **Files touched:** `apps/notre-dame/`, `apps/flythrough/tests/golden/`, `docs/adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0179.md`
-- **Done when:** `gpu_notre_dame` and `gpu_notre_dame_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `docs/nfr.md` §2/§3/§5/§7 record the `5 cm` Notre-Dame flagship standings on RTX 3080 Laptop and Ryzen 9 5900HS.
+- **What:** Apply Phase 4 window polish (came-aware smooth froxel stained-glass shafts, visible stained glass from outside, warm pre-bake and settled `22:00` chandelier lighting, and `H Hide` belt pill hint), append `## Outcome` on `ADR-0132`, bless `gpu_notre_dame_golden` (`gpu_hud_golden` if belt pill moves) on lavapipe, and update `docs/backlog.md` and `docs/nfr.md`.
+- **Files touched:** `apps/notre-dame/`, `crates/svet-render/src/shaders/`, `apps/flythrough/src/{notre_dame.rs,entities/belt.rs}`, `apps/flythrough/tests/`, `docs/adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0179.md`
+- **Done when:** `gpu_notre_dame` and `gpu_notre_dame_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`23/23`) exit 0, and `docs/nfr.md` §2/§3/§5/§7 record the `5 cm` Notre-Dame flagship standings on RTX 3080 Laptop and Ryzen 9 5900HS.
 
 ## Data shapes
 
@@ -83,6 +83,7 @@ pub struct RosePlate {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1, 2, 3, 5 | Pre-lane drift sync at `v0.102.0`: aligned with `Plan 0178` modules (`fleche.rs`, `lib.rs`, `flythrough/src/notre_dame.rs` `RESIDENCY_FULL = (32, 34)`) and accepted `ADR-0132`, reused `apps/flora` broadleaf/willow recipes (`Plan 0199`) in Phase 3, and listed `svet-runtime/src/tester.rs` + `path/{mod,takes}.rs`. |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Run 1) polish scope in Phase 5: smooth came-aware stained-glass froxel shafts (`crates/svet-render/src/shaders/`), exterior rose/lancet stained-glass visibility, warm pre-bake + settled `22:00` chandelier lighting (`apps/flythrough/src/notre_dame.rs`), and `H Hide` belt pill hint (`entities/belt.rs`). |
 
 ## Implementation log
 
@@ -91,7 +92,7 @@ pub struct RosePlate {
 | 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows) | dev | done (deviations: updated `masonry.rs` rose ray test, `determinism.rs` pins, `facade.rs`/`vaults.rs` glazing call sites) |
 | 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | done (deviations: updated `determinism.rs` pins, `SOURCES.md`, added `--time 22:00` candlelit choir check in `gpu_notre_dame.rs`) |
 | 3: Grown Île de la Cité trees (`apps/flora`), `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | done (deviations: appended 8 flora rows in `materials.txt`, updated `Cargo.lock`) |
-| 4: Owner flagship showcase window across day, golden hour and candlelit night | human | not started |
+| 4: Owner flagship showcase window across day, golden hour and candlelit night | human | done (morning window 2026-12-28; Run 1 polish routed to Phase 5) |
 | 5: Apply window polish, record `ADR-0132` outcome, bless goldens and file `nfr.md` standings | dev | not started |
 
 ### Notes
