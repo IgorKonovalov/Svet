@@ -620,6 +620,11 @@ impl GpuWorld {
         {
             self.mats.has_liquid = true;
         }
+        for (offset, m) in table.rows()[start..total].iter().enumerate() {
+            let id = start + offset;
+            self.mats.restitution[id] = m.restitution;
+            self.mats.friction[id] = m.friction;
+        }
         self.mats.rows = total as u64;
         self.mats.written = true;
         if rows.is_empty() {

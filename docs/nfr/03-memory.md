@@ -987,3 +987,17 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
   - `10 cm` settled Floor: `beach` **`3.37 GB`**, `mountains` **`3.60 GB`**, `ruins` **`3.86 GB`**, `--path ruins` **`3.23 GB`** (all **met** `<= 4.0 GB`; `--path outdoor` `4.12 GB` vs base `4.27 GB`, Rich settled `4.23–5.02 GB`).
   - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
 - **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).
+
+## Tier 3 GPU micro-rubble lazy ring & depth attachment ([Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), 2026-12-28)
+
+Measured via `Frame::frame_bytes` and `svet_render::debug::rubble_bytes` on NVIDIA GeForce RTX
+3080 Laptop GPU (`1920x1080` `Floor` and `Rich` `castle`, `gpu_rubble_scene::reading::rtx_1080p_castle_abba_budget`,
+[`docs/plans/logs/0196.md`](../plans/logs/0196.md)) and `gpu_rubble` on lavapipe:
+
+- **Idle (unedited world, `0` chips pushed):** **`+0 B` exact** (`rubble_bytes = 0 B`, `0` dispatches/draws).
+- **Active `Floor` / `Rich` at `1920x1080`:** **`+8,342,392 B` (`+7.96 MiB <= 8.0 MiB` met)** —
+  `4,194,304 B` (`4.00 MiB`) `65,536`-chip ring (`64 B`/chip) + `4,147,200 B` (`3.96 MiB`)
+  `Depth16Unorm` z-buffer + `72 B` cube index buffer + `816 B` step/draw uniforms (`0.53 %` of
+  `1.5 GB` misc VRAM ceiling).
+- **Active `Portable` (`16,384`-chip ring):** `~1.00 MiB` chip ring (`+1.76 MiB` 720p `Depth16Unorm`).
+- `STORAGE_BUFFERS_NEEDED` (`13`) and `SAMPLED_TEXTURES_NEEDED` (`24`) unchanged (`+0`).
