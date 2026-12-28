@@ -241,7 +241,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
 - **Open M8 plans:**
   [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (blackbody volumetric fire/smoke plumes, `ThermalEmitter` & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)), [`Plan 0182`](plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) (subterranean
   megacave `WeatherZone`s, [ADR-0134](adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md)),
-  [`Plan 0196`](plans/0196-gpu-micro-rubble-litter-and-contact-events.md) and [`Plan 0205`](plans/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) (Physics Slices 2b & 3b),
+  [`Plan 0196`](plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md) and [`Plan 0205`](plans/done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) (Physics Slices 2b & 3b),
   followed by Physics Slices 4–6 (player coupling + CCD, joints/ragdolls, [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   cellular dynamics) in [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md).
 

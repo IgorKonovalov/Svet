@@ -2,7 +2,7 @@
 
 > **Status:** accepted
 > **Date:** 2026-12-25 (accepted 2026-12-28)
-> **Related plan(s):** [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0012](0012-mask-first-brick-with-per-brick-palette-planes.md), [ADR-0086](0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md).
+> **Related plan(s):** [Plan 0196](../plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md), [Plan 0195](../plans/done/0195-off-grid-prop-carving-fracture-and-paging.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0012](0012-mask-first-brick-with-per-brick-palette-planes.md), [ADR-0086](0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md), [ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md).
 
 ## Context
 
@@ -46,7 +46,7 @@ Route `5–10 cm` chips through `BodyWorld` as `BodyKind::Debris`. Rejected beca
 
 ## Outcome (2026-12-28, Plan 0196)
 
-Shipped in [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md) across `svet-render` (`rubble.rs`, `rubble_step.wgsl`, `rubble_draw.wgsl`) and `flythrough` (`rubble.rs`, `run/edit.rs`, `run/frame_prepare.rs`):
+Shipped in [Plan 0196](../plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md) across `svet-render` (`rubble.rs`, `rubble_step.wgsl`, `rubble_draw.wgsl`) and `flythrough` (`rubble.rs`, `run/edit.rs`, `run/frame_prepare.rs`):
 
 - **Lazy VRAM & idle cost:** `+0 B` VRAM and `0` GPU dispatches on unedited runs; lazy first-burst allocation on `Floor`/`Rich` 1080p is `8,342,392 B` (`7.96 MiB <= 8.0 MiB`: `4.00 MiB` `65,536`-chip ring, `3.96 MiB` `Depth16Unorm` z-buffer, `72 B` cube index buffer, uniforms) and `~1.00 MiB` (`16,384` slots) on `Portable`, keeping `STORAGE_BUFFERS_NEEDED = 13`, `SAMPLED_TEXTURES_NEEDED = 24`, and `+0` CLI/settings knobs.
 - **Pass ordering & rendering polish:** `"rubble draw"` runs post-`"fsr2 tone"` and before `"precip"` and `"exposure"` (`FRAME_PASSES` `38 <= 64`), seeding `Depth16Unorm` with conservative `2x2` logarithmic reverse-Z world `hit_pos.w` depth so `fs_rubble` runs with hardware Early-Z/Hi-Z and zero `AutoExposure` pumping; indexed 24-vertex cubes evaluate face lighting once per face on provoking vertex `0`, probing solid floor/neighbor `bake::Store` records with a cardinal `column_map` horizon-ring sky-cone fallback when unbaked so chips inside deep narrow pits match the dark floor (`< 1.6x` floor luminance).

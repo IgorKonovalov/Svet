@@ -988,7 +988,7 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
   - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
 - **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).
 
-## Tier 3 GPU micro-rubble lazy ring & depth attachment ([Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), 2026-12-28)
+## Tier 3 GPU micro-rubble lazy ring & depth attachment ([Plan 0196](../plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md), [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), 2026-12-28)
 
 Measured via `Frame::frame_bytes` and `svet_render::debug::rubble_bytes` on NVIDIA GeForce RTX
 3080 Laptop GPU (`1920x1080` `Floor` and `Rich` `castle`, `gpu_rubble_scene::reading::rtx_1080p_castle_abba_budget`,

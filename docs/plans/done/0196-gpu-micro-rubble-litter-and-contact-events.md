@@ -1,6 +1,6 @@
 # 0196: GPU micro-rubble litter and contact events
 
-> **Status:** in progress
+> **Status:** done 2026-12-28 (lazy 64K sleeping GPU micro-rubble ring, mirror.wgsl bitmask bounce, Early-Z dark-pit-occluded post-FSR 2 boxes and settled surface talus)
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0138 (proposed), ADR-0137, ADR-0127, ADR-0012, ADR-0076, ADR-0086, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Implement `ADR-0127` Tier 3 WGSL micro-rubble ([ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)) so destruction is both physically conserved and visually visceral: feed exact removed-material `5 cm` tool-carve chips/sawdust and `10 cm` fracture bricks (`RubbleBurst`s from [Plan 0195](done/0195-off-grid-prop-carving-fracture-and-paging.md) plus world `EditOp::Carve` shells) into a lazy profile-sized GPU storage ring (`65,536` chips = `4.00 MiB` `Floor`/`Rich`, `16,384` = `1.00 MiB` `Portable`, `+0 B` idle), collide chips in `"rubble step"` directly against `mirror.wgsl`'s 64-byte brick occupancy bitmasks with floor sleeping (`CHIP_SLEEPING`, woken when undermined by a new dig), and draw them post-FSR 2 in `"rubble draw"` as hardware-depth-buffered instanced 3D oriented boxes lit by `MaterialTable`, 3D sun shadows and `bake::Store` irradiance (`+0` knobs).
+Implement `ADR-0127` Tier 3 WGSL micro-rubble ([ADR-0138](../../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)) so destruction is both physically conserved and visually visceral: feed exact removed-material `5 cm` tool-carve chips/sawdust and `10 cm` fracture bricks (`RubbleBurst`s from [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) plus world `EditOp::Carve` shells) into a lazy profile-sized GPU storage ring (`65,536` chips = `4.00 MiB` `Floor`/`Rich`, `16,384` = `1.00 MiB` `Portable`, `+0 B` idle), collide chips in `"rubble step"` directly against `mirror.wgsl`'s 64-byte brick occupancy bitmasks with floor sleeping (`CHIP_SLEEPING`, woken when undermined by a new dig), and draw them post-FSR 2 in `"rubble draw"` as hardware-depth-buffered instanced 3D oriented boxes lit by `MaterialTable`, 3D sun shadows and `bake::Store` irradiance (`+0` knobs).
 
 ## Context & decision
 
-Authoritative Tier 2 rigid bodies (`<= 512` slots) handle large severed beams and tumbled multi-brick slabs, whereas human perception of real demolition relies equally on hundreds of fist-sized bricks, mortar fragments and wood chips scattering across floors and remaining there as persistent ground litter without `67 ms` CPU hitches or fake overlapping meshes. Per [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), `svet-render` steps a lazy `64 B`-per-chip GPU LRU ring against `mirror.wgsl` bitmasks (putting resting chips to sleep at near-zero cost until LRU-recycled or undermined) and renders instanced 3D boxes post-FSR 2 onto `targets.output` with a lazy `Depth16Unorm` z-buffer, eliminating FSR 2 ghosting, `AutoExposure` pumping and `composite.wgsl` merge conflicts.
+Authoritative Tier 2 rigid bodies (`<= 512` slots) handle large severed beams and tumbled multi-brick slabs, whereas human perception of real demolition relies equally on hundreds of fist-sized bricks, mortar fragments and wood chips scattering across floors and remaining there as persistent ground litter without `67 ms` CPU hitches or fake overlapping meshes. Per [ADR-0138](../../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), `svet-render` steps a lazy `64 B`-per-chip GPU LRU ring against `mirror.wgsl` bitmasks (putting resting chips to sleep at near-zero cost until LRU-recycled or undermined) and renders instanced 3D boxes post-FSR 2 onto `targets.output` with a lazy `Depth16Unorm` z-buffer, eliminating FSR 2 ghosting, `AutoExposure` pumping and `composite.wgsl` merge conflicts.
 
 ```mermaid
 flowchart LR
@@ -89,12 +89,12 @@ pub struct GpuRubbleSpawn {
 
 - **Internal-res `hit_pos[cur].w` vs output-res `1080p` silhouette edges at `RenderScale::Two`:** Naive nearest-texel `hit_pos` depth sampling can clip or leak 1 pixel of a rubble chip along foreground wall edges; sample the `2 x 2` internal `hit_pos[cur].w` footprint around the pixel ray and compare against the conservative nearest/bilinear ray `t` so foreground pillar silhouettes occlude cleanly without 2-pixel halos.
 - **Chunk scroll / out-of-window chips:** When the camera flies away so a sleeping chip falls outside `params.window_min .. window_min + window_size * 64`, `rubble_step.wgsl` clears `CHIP_ALIVE` cleanly instead of reading wrapped toroidal bricks (`mirror_solid_at` already bounds-checks the window).
-- **Zero conflict with GPU Look plans (`0173`, `0167`) and landed post-FSR 2 passes ([`0180`](done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [`0187`](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [`0036`](done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; `"rubble draw"` runs right before `Plan 0036`'s `"precip"` so translucent rain streaks composite over grounded chips, and large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` via `Plan 0180`'s `Frame::set_media` in `flythrough` with zero shader coupling.
+- **Zero conflict with GPU Look plans (`0173`, `0167`) and landed post-FSR 2 passes ([`0180`](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [`0187`](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [`0036`](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)):** Neither `rubble_step.wgsl` nor `rubble_draw.wgsl` edits `composite.wgsl` or `shade.wgsl`; `"rubble draw"` runs right before `Plan 0036`'s `"precip"` so translucent rain streaks composite over grounded chips, and large masonry fractures can also push a transient `1.5 s` dust `MediaVolume` via `Plan 0180`'s `Frame::set_media` in `flythrough` with zero shader coupling.
 
 ## What this plan does NOT do
 
 - **Secondary water-reflection or shadow-map casting from `5–10 cm` micro-rubble:** Chips read world sun/store shadows and self-occlude via `Depth16Unorm`, while only Tier 2 `svet-physics` `RigidBody` slabs cast dynamic entity sun shadows (`ADR-0117`).
-- **Procedural `svet-audio` impact/scrape foley synthesis:** [Plan 0195](done/0195-off-grid-prop-carving-fracture-and-paging.md) exposes `BodyWorld::drain_contact_events`; wiring audio synthesis hooks stays tracked in `docs/backlog/world-and-streaming.md` for consumer foley.
+- **Procedural `svet-audio` impact/scrape foley synthesis:** [Plan 0195](0195-off-grid-prop-carving-fracture-and-paging.md) exposes `BodyWorld::drain_contact_events`; wiring audio synthesis hooks stays tracked in `docs/backlog/world-and-streaming.md` for consumer foley.
 
 ## What this removes
 
@@ -140,4 +140,4 @@ pub struct GpuRubbleSpawn {
 
 ## Followups
 
-- Optional `svet-audio` foley consumer over `Plan 0195`'s `ContactEvent` sink and Physics Slice 3 structural overhang + cascading kinetic-overload collapse in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
+- Optional `svet-audio` foley consumer over `Plan 0195`'s `ContactEvent` sink and Physics Slice 3 structural overhang + cascading kinetic-overload collapse in [`docs/backlog/world-and-streaming.md`](../../backlog/world-and-streaming.md).

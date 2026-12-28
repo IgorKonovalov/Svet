@@ -2,7 +2,7 @@
 
 > **Status:** accepted (2026-12-28)
 > **Date:** 2026-12-27
-> **Related plan(s):** [Plan 0205](../plans/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0137](0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), [ADR-0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), [ADR-0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), [ADR-0065](0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md).
+> **Related plan(s):** [Plan 0205](../plans/done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md). **Extends:** [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), [ADR-0137](0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md), [ADR-0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), [ADR-0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md), [ADR-0065](0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md).
 
 ## Context
 
@@ -55,7 +55,7 @@ Swap large masonry structures for pre-authored Voronoi rigid-body clusters at br
 
 ## Outcome (2026-12-28, Plan 0205)
 
-Shipped in [Plan 0205](../plans/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) across `svet-world`, `svet-assets`, `svet-physics`, `svet-dst`, `svet-script-wasm` and `flythrough` (integrated with [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md) / [ADR-0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)):
+Shipped in [Plan 0205](../plans/done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md) across `svet-world`, `svet-assets`, `svet-physics`, `svet-dst`, `svet-script-wasm` and `flythrough` (integrated with [Plan 0196](../plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md) / [ADR-0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md)):
 
 - **Constitutive integer materials (`LOG_FORMAT = 7`):** Replaced scalar `Material::strength` and unused float `Material::hardness` with integer `hardness: u16`, `compressive_strength: u16` and `tensile_strength: u16` (`76 -> 78 B` appended row payload with backward decode for formats `1..=6`), calibrated all five `apps/*/assets/materials.txt` tables, and deleted `is_wood_name` in favor of constitutive `tensile_strength >= compressive_strength`.
 - **Directed tributary load-path DAG & breach-lip detachment (`svet_world::stress`):** `compute_load_graph` (`stress/load_graph.rs`), per-station arch continuity (`stress/arch.rs`), and thin/pendant breach-lip snapping (`stress/lip.rs`) conserve `100 %` of dead weight across intact piers and Gothic vaults (`0` false failures on `apps/castle` and `apps/notre-dame`), crush overloaded single piers and thinned arch keystones, collapse both half-spans when a keystone or abutment is severed, and snap isolated thin hanging breach cross-lips cleanly.

@@ -534,7 +534,7 @@ at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
 - **Combined `find_unsupported + find_overstressed`:** **`858.84 µs`** (`0.859 ms`, **met**
   `< 1.50 ms` with `42.7 %` headroom).
 
-## Constitutive load-path DAG and breach-lip detachment ([Plan 0205](../plans/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), 2026-12-28)
+## Constitutive load-path DAG and breach-lip detachment ([Plan 0205](../plans/done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), 2026-12-28)
 
 `cargo bench -p svet-world --bench collapse -- 'find_unsupported|find_overstressed|compute_load_graph'`
 on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `4043 -> 4042 MHz`, CPU `90 -> 93 C`,

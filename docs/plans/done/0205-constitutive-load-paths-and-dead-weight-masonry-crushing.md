@@ -1,6 +1,6 @@
 # 0205: Constitutive load paths and dead-weight masonry crushing
 
-> **Status:** in-progress 2026-12-28
+> **Status:** done 2026-12-28 (constitutive compressive/tensile/hardness rows, tributary pier-crush & arch equilibrium DAG, spire buckling, >=70% collapse mass retention and parapet/island snap)
 > **Created:** 2026-12-27
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0144 (accepted), ADR-0139, ADR-0138 (accepted), ADR-0137, ADR-0127, ADR-0065
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Upgrade structural collapse and rigid-body destruction across `svet-world`, `svet-assets` and `svet-physics` to first-principles constitutive mechanics ([ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)): split scalar `Material::strength` and unused float `hardness` into integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, calibrated `.rig` material tables, retiring `is_wood_name`), solve an edit-seeded directed tributary load-path DAG (`compute_load_graph`: *"which structure part supports what"*) so overloaded stone piers crush under redirected dead weight and unbraced blast-edge slivers collapse while oak trusses hold, combine contact restitution by series hardness compliance clamped to zero at compressive yield (`0` bouncing boulders), and add mid-topple falling-chimney flexural buckling plus contact-patch and bridging dead-weight comminution so falling `30 m` stone spires break mid-air and crush into small `Debris` boulders and [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md)'s `64K` GPU micro-rubble talus while felled trees topple whole (`+0` wire op kinds, `+0` knobs).
+Upgrade structural collapse and rigid-body destruction across `svet-world`, `svet-assets` and `svet-physics` to first-principles constitutive mechanics ([ADR-0144](../../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md)): split scalar `Material::strength` and unused float `hardness` into integer `hardness`, `compressive_strength` and `tensile_strength` (`LOG_FORMAT = 7`, calibrated `.rig` material tables, retiring `is_wood_name`), solve an edit-seeded directed tributary load-path DAG (`compute_load_graph`: *"which structure part supports what"*) so overloaded stone piers crush under redirected dead weight and unbraced blast-edge slivers collapse while oak trusses hold, combine contact restitution by series hardness compliance clamped to zero at compressive yield (`0` bouncing boulders), and add mid-topple falling-chimney flexural buckling plus contact-patch and bridging dead-weight comminution so falling `30 m` stone spires break mid-air and crush into small `Debris` boulders and [Plan 0196](0196-gpu-micro-rubble-litter-and-contact-events.md)'s `64K` GPU micro-rubble talus while felled trees topple whole (`+0` wire op kinds, `+0` knobs).
 
 ## Context & decision
 
-Under [Plans 0195](done/0195-off-grid-prop-carving-fracture-and-paging.md)–[0197](done/0197-structural-cantilever-shear-and-cascading-world-crush.md), a single scalar `Material::strength` made stone twice as strong in bending as oak, boolean `is_vertically_grounded` columns left overloaded single piers and thin blast-edge slivers standing without knowing what dead weight they carried, and detached `30 m` castle spires leaned down intact as bouncing rigid monoliths. Per [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), we separate `compressive_strength`, `tensile_strength` and `hardness`, route conserved tributary dead weight top-down through `45..60 deg` thrust and cantilever paths in `O(local_subgraph)`, and comminute buckling/impacting/overburdened brittle masonry into small `Debris` + conserved `RubbleBurst`s (draft guesses: `MAX_BUCKLES_PER_TICK = 4`, `MIN_BUCKLE_SPAN = 24` voxels, `MAX_COMMINUTED_AXIS = 64` voxels on crushed masonry).
+Under [Plans 0195](0195-off-grid-prop-carving-fracture-and-paging.md)–[0197](0197-structural-cantilever-shear-and-cascading-world-crush.md), a single scalar `Material::strength` made stone twice as strong in bending as oak, boolean `is_vertically_grounded` columns left overloaded single piers and thin blast-edge slivers standing without knowing what dead weight they carried, and detached `30 m` castle spires leaned down intact as bouncing rigid monoliths. Per [ADR-0144](../../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), we separate `compressive_strength`, `tensile_strength` and `hardness`, route conserved tributary dead weight top-down through `45..60 deg` thrust and cantilever paths in `O(local_subgraph)`, and comminute buckling/impacting/overburdened brittle masonry into small `Debris` + conserved `RubbleBurst`s (draft guesses: `MAX_BUCKLES_PER_TICK = 4`, `MIN_BUCKLE_SPAN = 24` voxels, `MAX_COMMINUTED_AXIS = 64` voxels on crushed masonry).
 
 ```mermaid
 flowchart LR
@@ -153,4 +153,4 @@ pub struct LoadGraph {
 
 ## Followups
 
-- Optional structural load-path overlay in `svet-editor` visualizing `LoadCell::tributary_weight` and compressive vs tensile paths, plus Physics Slices 4–6 in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
+- Optional structural load-path overlay in `svet-editor` visualizing `LoadCell::tributary_weight` and compressive vs tensile paths, plus Physics Slices 4–6 in [`docs/backlog/world-and-streaming.md`](../../backlog/world-and-streaming.md).

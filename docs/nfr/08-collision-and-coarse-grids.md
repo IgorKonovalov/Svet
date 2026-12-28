@@ -189,7 +189,7 @@ at `8e7108572`; [`docs/plans/logs/0197.md`](../plans/logs/0197.md)):
   `RubbleBurst` emission and `BodyStepResult::edit_result()`): median **`46.850 µs`**
   (`[46.535, 47.177] µs`).
 
-## Constitutive restitution, mid-topple buckling and dead-weight comminution ([Plan 0205](../plans/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), 2026-12-28)
+## Constitutive restitution, mid-topple buckling and dead-weight comminution ([Plan 0205](../plans/done/0205-constitutive-load-paths-and-dead-weight-masonry-crushing.md), [ADR-0144](../adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md), 2026-12-28)
 
 `cargo bench -p svet-physics --bench step -- 'step_64_active_colliding|step_128_sleeping'` on ROG
 Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped `4043 -> 4042 MHz`, CPU `90 -> 93 C`, exclusive

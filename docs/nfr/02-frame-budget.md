@@ -2801,7 +2801,7 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
   - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
 - **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
 
-## Tier 3 GPU micro-rubble (`"rubble step"` + `"rubble draw"`, [Plan 0196](../plans/0196-gpu-micro-rubble-litter-and-contact-events.md), [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), 2026-12-28)
+## Tier 3 GPU micro-rubble (`"rubble step"` + `"rubble draw"`, [Plan 0196](../plans/done/0196-gpu-micro-rubble-litter-and-contact-events.md), [ADR-0138](../adrs/0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md), 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan driver `615.78.08`, `--release`, `1920x1080` FSR 2 scale 2 `castle` `CastleShot::Gate`
