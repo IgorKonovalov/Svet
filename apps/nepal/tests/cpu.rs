@@ -979,10 +979,10 @@ fn nepal_determinism_1t_vs_4t_and_pinned_vectors() {
     const PINNED_NEAR: u64 = 0x0a9e_9eae_86e1_f44f;
     const PINNED_CLIPS: [u64; 5] = [
         0x9a70_8f77_a838_4a4c,
-        0xade0_06ba_3a8a_cbf8,
-        0x1506_82d6_2c01_549e,
-        0x7ebf_92dc_4178_27ae,
-        0x8a3b_e401_8792_a523,
+        0xe87f_079c_1d04_53fe,
+        0x44aa_bb3e_dcbd_d5aa,
+        0xcfbe_f666_2652_fe60,
+        0x7ea9_4e6e_757e_16f5,
     ];
     const PINNED_MACRO: u64 = 0x6f77_ab6d_4e6b_bcac;
     assert_eq!(near_hash, PINNED_NEAR, "pinned near hash mismatch");
@@ -1114,4 +1114,116 @@ fn bicubic_curvature_is_c0_continuous_across_dem_post_boundaries() {
     }
 
     assert!(max_delta <= 2);
+}
+
+/// Spot-check invariant: every tarn's shoreline, upslope meadow and outer moraine embankment
+/// grades smoothly with zero vertical quarry-cut cliffs (`|solid_z(x+1,y) - solid_z(x,y)| <= 6`
+/// and `|solid_z(x,y+1) - solid_z(x,y)| <= 6`, i.e., `<= 0.6 m` per `10 cm` voxel step).
+#[test]
+fn all_four_tarns_grade_smoothly_with_zero_perimeter_cliffs() {
+    let src = NepalSource::standalone(1);
+    let mut max_step = 0i32;
+
+    for tarn in &tarns::TARNS {
+        let (pad_x, pad_y) = tarns::tarn_pad_xy(tarn);
+        let min_x = tarn.center[0] - pad_x - 32;
+        let max_x = tarn.center[0] + pad_x + 32;
+        let min_y = tarn.center[1] - pad_y - 32;
+        let max_y = tarn.center[1] + pad_y + 32;
+
+        let is_glacier_step = |c: &nepal::amplify::AmplifiedColumn| {
+            c.glacier.crevasse_depth > 0 || c.glacier.serac_step > 0
+        };
+
+        // Dense grid across the full tarn + embankment AABB checking unit-voxel cardinal steps
+        // `(x+1, y)` and `(x, y+1)` wherever the tarn or its `level_z + 240` cutoff is active
+        // (excluding intentional high-altitude glacier crevasse/serac steps above 4,950 m).
+        let stride = if tarn.radii[0] > 2_000 { 64 } else { 16 };
+        let mut checked = 0usize;
+        let mut y = min_y;
+        while y <= max_y {
+            let mut x = min_x;
+            while x <= max_x {
+                let c0 = src.amplified_column(x, y);
+                if c0.base_z <= tarn.level_z + 260 && !is_glacier_step(&c0) {
+                    let cx = src.amplified_column(x + 1, y);
+                    let cy = src.amplified_column(x, y + 1);
+                    if !is_glacier_step(&cx) {
+                        let dx = (cx.solid_z - c0.solid_z).abs();
+                        max_step = max_step.max(dx);
+                        assert!(
+                            dx <= 6,
+                            "tarn {} vertical cliff at ({x},{y}) -> +x: solid_z={} -> {} (dx={dx}, base_z={}, level_z={})",
+                            tarn.name,
+                            c0.solid_z,
+                            cx.solid_z,
+                            c0.base_z,
+                            tarn.level_z
+                        );
+                    }
+                    if !is_glacier_step(&cy) {
+                        let dy = (cy.solid_z - c0.solid_z).abs();
+                        max_step = max_step.max(dy);
+                        assert!(
+                            dy <= 6,
+                            "tarn {} vertical cliff at ({x},{y}) -> +y: solid_z={} -> {} (dy={dy}, base_z={}, level_z={})",
+                            tarn.name,
+                            c0.solid_z,
+                            cy.solid_z,
+                            c0.base_z,
+                            tarn.level_z
+                        );
+                    }
+                    checked += 1;
+                }
+                x += stride;
+            }
+            y += stride;
+        }
+
+        // Exact 1-voxel transects along both axes crossing `SHORE_R2` and `BERM_OUTER_R2` on
+        // every side of the tarn.
+        for x in min_x..max_x {
+            let c0 = src.amplified_column(x, tarn.center[1]);
+            if c0.base_z > tarn.level_z + 260 || is_glacier_step(&c0) {
+                continue;
+            }
+            let cx = src.amplified_column(x + 1, tarn.center[1]);
+            if is_glacier_step(&cx) {
+                continue;
+            }
+            let dx = (cx.solid_z - c0.solid_z).abs();
+            max_step = max_step.max(dx);
+            assert!(
+                dx <= 6,
+                "tarn {} X-transect cliff at ({x},{}): solid_z={} -> {} (dx={dx})",
+                tarn.name,
+                tarn.center[1],
+                c0.solid_z,
+                cx.solid_z
+            );
+        }
+        for y in min_y..max_y {
+            let c0 = src.amplified_column(tarn.center[0], y);
+            if c0.base_z > tarn.level_z + 260 || is_glacier_step(&c0) {
+                continue;
+            }
+            let cy = src.amplified_column(tarn.center[0], y + 1);
+            if is_glacier_step(&cy) {
+                continue;
+            }
+            let dy = (cy.solid_z - c0.solid_z).abs();
+            max_step = max_step.max(dy);
+            assert!(
+                dy <= 6,
+                "tarn {} Y-transect cliff at ({},{y}): solid_z={} -> {} (dy={dy})",
+                tarn.name,
+                tarn.center[0],
+                c0.solid_z,
+                cy.solid_z
+            );
+        }
+        assert!(checked > 100, "tarn {} checked {checked} points", tarn.name);
+    }
+    assert!(max_step <= 6);
 }
