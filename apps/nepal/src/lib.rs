@@ -13,8 +13,10 @@ pub mod amplify;
 pub mod bicubic;
 pub mod dem;
 pub mod glacier;
+pub mod planting;
 #[cfg(any(test, feature = "test-support"))]
 pub mod preview;
+pub mod shots;
 pub mod tarns;
 
 pub use amplify::AmplifiedColumn;
@@ -23,6 +25,7 @@ pub use dem::{
     DATUM_ASL_M, DEM_SIDE, DemGrid, GRID_ORIGIN_POST, KHUMBU_DEM_BYTES, OUTER_MAX_M, OUTER_MIN_M,
     POST_STEP_VOXELS, SHOT_NAMES, post_to_world_vox, world_vox_to_post_floor,
 };
+pub use planting::{PlantedNepal, planted};
 
 use svet_assets::MaterialFile;
 use svet_world::decorate::Halo;
@@ -193,18 +196,14 @@ impl NepalSource {
         amplify::footprint_z_bounds(&self.dem, lo_xy, hi_xy)
     }
 
-    /// Default camera framing overlooking Ama Dablam and the Upper Khumbu massif from Chhukung
-    /// ridge (Phase 3 wires all four named shots `tarn|amadablam|glacier|summit`).
+    /// Resolves named camera shot `name` (`tarn|amadablam|glacier|summit`) on the Khumbu massif.
+    pub fn shot(&self, name: &str) -> Option<Shot> {
+        shots::resolve(self, name)
+    }
+
+    /// Default camera framing (`tarn` shot).
     pub fn default_shot(&self) -> Shot {
-        let eye_xy = [-10_200, -8_400];
-        let ground_z = self.surface_z(eye_xy[0], eye_xy[1]);
-        let peak_xy = [-20_825, -55_474];
-        let peak_z = self.height(peak_xy[0], peak_xy[1]);
-        Shot {
-            name: SHOT_NAMES[0],
-            eye: [eye_xy[0], eye_xy[1], ground_z + 180],
-            target: [peak_xy[0], peak_xy[1], peak_z - 1_200],
-        }
+        self.shot(SHOT_NAMES[0]).expect("tarn shot resolves")
     }
 
     /// Resolves voxel material at `(x, y, z)` for pre-evaluated `col`.

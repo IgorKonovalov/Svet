@@ -21,13 +21,15 @@ pub(crate) fn nepal_source(
     Ok(nepal::NepalSource::new(args.seed, rows))
 }
 
-/// Start camera for `--source nepal`: `--eye` when given, else the default Khumbu framing.
+/// Start camera for `--source nepal`: `--eye` when given, else `--shot`'s resolved [`nepal::Shot`].
 pub(crate) fn nepal_camera(args: &Args) -> Camera {
     if let Some(eye) = args.eye {
         return crate::setup::eye_camera(eye);
     }
     let source = nepal::NepalSource::standalone(args.seed);
-    let s = source.default_shot();
+    let s = source
+        .shot(args.nepal_shot)
+        .unwrap_or_else(|| source.default_shot());
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     crate::camera_looking_at(center(s.eye), center(s.target))
 }
@@ -64,7 +66,10 @@ pub(crate) fn nepal_world(args: &Args) -> Result<(VoxelCoord, Pending), String> 
         args.residency.r_lod,
     );
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
-    let streamer = Streamer::new(Arc::new(source), crate::setup::far_config(args, cfg));
+    let streamer = Streamer::new(
+        Arc::new(nepal::planted(source)),
+        crate::setup::far_config(args, cfg),
+    );
     Ok((
         spawn,
         Pending::Stream(Box::new(crate::setup::start_streaming(
