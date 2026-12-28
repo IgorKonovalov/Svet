@@ -59,9 +59,9 @@ flowchart LR
 
 ### Phase 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 constitutive material and threshold tuning, accept `ADR-0144`, pin cross-platform replay vectors in `svet-physics` and `svet-dst`, and record Ryzen 9 5900HS `collapse` and `step` benchmarks in `docs/nfr.md` and `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`.
-- **Files touched:** `docs/adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md`, `docs/adrs/README.md`, `crates/svet-world/benches/collapse.rs`, `crates/svet-physics/{benches/step.rs,tests/replay.rs}`, `crates/svet-dst/tests/physics.rs`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0205.md`
-- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`22/22`) exit `0`; `cargo bench -p svet-world --bench collapse` under exclusive perf lock on Ryzen 9 5900HS runs `compute_load_graph + find_overstressed` in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.50 ms`); and `cargo bench -p svet-physics --bench step` holds `64` active colliding bodies `<= 1.50 ms` median and `128` sleeping bodies `< 10 us`.
+- **What:** Merge `Plan 0196` and apply Phase 4 polish (retain `70–80 %` of collapsed spire/tower mass across substantial `Debris` masonry blocks + settled `Op::Settle` / `Op::Fill` world talus mounds alongside `Plan 0196` GPU chips so fallen towers never vanish on impact, and snap thin upper breach lips), accept `ADR-0144`, pin replay vectors, and record Ryzen 9 5900HS `collapse`/`step` benchmarks.
+- **Files touched:** `crates/svet-world/src/stress/`, `crates/svet-world/tests/`, `crates/svet-world/benches/collapse.rs`, `crates/svet-physics/src/{buckle,fracture,crush,world}.rs`, `crates/svet-physics/{benches/step.rs,tests/}`, `crates/svet-script-wasm/tests/cpu/equality.rs`, `crates/svet-dst/tests/physics.rs`, `apps/flythrough/src/{edits.rs,rubble.rs,entities/bodies.rs,run/edit.rs}`, `docs/adrs/0144-constitutive-material-mechanics-directed-load-paths-and-dead-weight-crushing.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/{04-edits,08-collision-and-coarse-grids}.md`, `docs/plans/logs/0205.md`
+- **Done when:** Workspace gate, `cargo test -p svet-script-wasm` and `ci-cheap.mjs` (`23/23`) exit `0`; `cargo bench -p svet-world --bench collapse` under exclusive perf lock on Ryzen 9 5900HS runs `compute_load_graph + find_overstressed` in `< 1.0 ms` (`find_unsupported + find_overstressed < 1.50 ms`); and `cargo bench -p svet-physics --bench step` holds `64` active colliding bodies `<= 1.50 ms` median and `128` sleeping bodies `< 10 us`.
 
 ## Data shapes
 
@@ -126,6 +126,7 @@ pub struct LoadGraph {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-28 | architect | 1 | Pre-lane drift sync at `v0.102.0`: marked `ADR-0137`/`ADR-0139` accepted (`Plans 0195`/`0197` closed), fixed `stress.rs` + `stress/{load_graph,hinge}.rs` module layout, and added compile-coupled `Material::strength` callers (`svet-physics/src/{shape,crush}.rs`, `flythrough/src/scene.rs`) alongside all five `apps/*/assets/materials.txt` tables. |
+| 2026-12-28 | architect | 4, 5 | Morning window (`wave3-morning1` Run 5) polish scope in Phase 5: merge `Plan 0196` so `RubbleBurst`s render live, tune `buckle.rs`/`fracture.rs` + world talus settling so collapsed spires/towers retain `70–80 %` visible rubble/boulder volume on impact (`0` vanished towers), and snap thin upper breach cross-lips. |
 
 ## Implementation log
 
@@ -134,7 +135,7 @@ pub struct LoadGraph {
 | 1: Walking skeleton — constitutive `Material` rows (`LOG_FORMAT = 7`, `.rig`), tributary pier-crush and keystone arch equilibrium | dev | done (2026-12-28) |
 | 2: Series-compliance inelastic restitution and `hardness`-gated contact indentation | dev | done (2026-12-28) |
 | 3: Mid-topple self-weight chimney buckling and progressive dead-weight comminution | dev | done (2026-12-28) |
-| 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | not started |
+| 4: Owner Linux window on arch-bridge keystones, spire buckling, pier crushing and rubble talus | human | done (morning window 2026-12-28; Run 5 polish routed to Phase 5) |
 | 5: Threshold tuning, `ADR-0144` acceptance, replay pins and NFR §4, §6 and §8 readings | dev | not started |
 
 ### Notes
