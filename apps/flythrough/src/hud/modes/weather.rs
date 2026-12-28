@@ -507,7 +507,7 @@ pub const WEATHER_PRESET: Toggle = Toggle {
     needs: None,
     number: None,
     row: HudRow::Lighting,
-    get: |m| format!("preset {}", m.weather_modes.preset.name()),
+    get: |m| format!("weather {}", m.weather_modes.preset.name()),
     flip: |m, _| {
         ensure_weather_on(m);
         let next = m.weather_modes.preset.next();
@@ -697,7 +697,7 @@ pub fn write_lighting_words(out: &mut String, modes: &WeatherModes) {
     let st = modes.sim.state();
     let m = modes.sim.moisture();
     if modes.preset != def.preset {
-        let _ = write!(out, "preset {}, ", modes.preset.name());
+        let _ = write!(out, "weather {}, ", modes.preset.name());
     }
     if modes.sim.cycle().enabled {
         out.push_str("weather cycle on, ");
