@@ -210,6 +210,7 @@ impl Run {
     /// Syncs rigid-body visuals, water impulses, and Tier 3 micro-rubble bursts from `net.bodies`
     /// and flushes queued impulses/spawns into `gfx.frame`. Returns `false` when `gfx` is absent.
     fn sync_bodies_and_rubble(&mut self, step: f32) -> bool {
+        let mut talus_stamps = Vec::new();
         if let Some(net) = &self.net {
             let mirror_synced = self
                 .gfx
@@ -234,15 +235,26 @@ impl Run {
             if !bursts.is_empty() {
                 let mats = self.world.materials();
                 for burst in &bursts {
-                    let spawns = crate::rubble::spawns_from_rubble_burst(
+                    let (talus, spawns) = crate::rubble::split_rubble_burst_with_talus(
+                        &self.world,
                         burst,
                         &mats,
                         crate::fly::TICK_HZ,
                         crate::rubble::RUBBLE_FRAME_CAP,
+                        crate::rubble::TalusBudget {
+                            frac: crate::rubble::BURST_TALUS_FRAC,
+                            max_voxels: crate::rubble::BURST_TALUS_MAX_VOXELS,
+                        },
                     );
+                    if let Some(t) = talus {
+                        talus_stamps.push(t);
+                    }
                     self.modes.walkers.bodies.push_rubble_spawns(spawns);
                 }
             }
+        }
+        for (origin, prefab) in talus_stamps {
+            self.submit_talus_stamp(origin, prefab);
         }
         let Some(gfx) = self.gfx.as_mut() else {
             self.modes.walkers.bodies.wave_impulses.clear();

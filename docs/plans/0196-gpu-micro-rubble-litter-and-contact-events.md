@@ -117,7 +117,7 @@ pub struct GpuRubbleSpawn {
 | 2: Post-FSR 2 `"rubble draw"` instanced 3D boxes with `Depth16Unorm` and world-light parity | dev | done |
 | 3: Exact-material carve/fracture burst wiring in `flythrough` and `svet-editor`, and rehearsal | dev | done |
 | 4: Owner Linux window on multi-scale destruction, persistent brick piles and crater collapse | human | done (morning window 2026-12-28; Run 7 polish routed to Phase 5) |
-| 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | not started |
+| 5: Tuning, lavapipe goldens, `ADR-0138` acceptance and NFR §2/§3 readings | dev | done (2026-12-28) |
 
 ### Notes
 
@@ -129,12 +129,14 @@ pub struct GpuRubbleSpawn {
 
 - **Mode 4 pre-Phase-4 review fix pass:** Ordered untimed `"rubble draw"` before `"exposure"` in `Frame::record_passes` (splitting only when `rubble_draw.is_some()` so idle untimed frames stay coalesced), tightened `vs_rubble` near-plane culling to `z_c - rad <= near_z` to eliminate partial-face near-plane triangles, preserved `>= 1` minority-material floor in `rubble.rs::cap_spawns_proportionally`, guarded `build_chip` against non-finite positions/velocities, removed dead `RD_SKY_UNIFORM`, and added lavapipe regression coverage for `Exposure::Auto` untimed/timed parity, near-plane straddling chips, and `UpscalerChoice::Fsr2` + `RenderScale::Two` pillar occlusion in `gpu_rubble`.
 
+- **Phase 5 polish & readings:** Fixed `rubble_draw.wgsl` dark-pit lighting (removed broken local `column_top` sun-DDA early exit, added solid-floor/neighbor `bake::Store` probing with exposed-face fallback for vertical faces, and 4-dir `+-4`/`+-12` `column_map` horizon-ring sky-cone occlusion when unbaked; verified `< 1.6x` floor luminance in `gpu_rubble::dark_narrow_pit_chips_match_floor_unbaked_and_baked`), dialed down tool-carve `5 cm` chips `4x`, added deterministic `StampPolicy::IntoAir` sandpile surface talus settling so rubble integrates into terrain with immediate `bake::Store` rebaking, and optimized `"rubble draw"` (`2.14 -> 0.415–0.593 ms` via `fs_depth_seed` Early-Z, indexed 24-vertex provoking-vertex face shading, coarse `hit_pos` cull, and conservative open-sky sun DDA). Disclosed sub-pass note: `"rubble step"` (`0.0195–0.073 ms`) and total `march GPU` (`Floor 7.42–7.64 ms`, `Rich 8.44–8.54 ms <= 16.6 ms`) + lazy VRAM (`+0 B` idle, `7.96 MiB <= 8.0 MiB` active) meet all NFR budgets with wide margin, while drawing all `65,536` 12-triangle boxes in-frustum reads `0.434–0.661 ms` vs the draft `0.15 / 0.45 ms` sub-pass estimates.
+
 ### Close triggers
 
 - **Public API changed:** `svet_render::{GpuRubbleSpawn, Frame::push_rubble, FRAME_PASSES}` (`"rubble step"`, `"rubble draw"`)
-- **Budget readings:** `docs/nfr.md` §2 (`gpu:rubble step` + `gpu:rubble draw` & `march GPU` p50 on RTX 3080 `Floor`/`Rich` 1080p `castle`), §3 (`+0 B` idle, `~8.21 MiB` lazy 1080p active VRAM)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** `docs/nfr.md` §2 (`gpu:rubble step` `0.0195–0.073 ms`, `gpu:rubble draw` `0.415–0.593 ms`, `march GPU` `7.42–7.64 ms` Floor / `8.44–8.54 ms` Rich `<= 16.6 ms` on RTX 3080 1080p `castle`), §3 (`+0 B` idle, `7.96 MiB` lazy 1080p active VRAM)
+- **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole gate + `23/23` `ci-cheap.mjs`), `1080/1080` quick, `clippy -D warnings` clean, lavapipe `gpu_rubble` (`5/5`), `gpu_shader_portability` (`4/4`) and `gpu_rubble_scene` (`2/2`, `rubble_scene.png` `0.0000 %` diff) all `<= 8 s`
+- **Outstanding `human` phases:** none (Phase 4 completed morning window 2026-12-28)
 
 ## Followups
 

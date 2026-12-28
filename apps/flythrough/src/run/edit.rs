@@ -68,21 +68,43 @@ impl Run {
         self.record_edit_wave_impulse(r);
     }
 
-    /// Emits `5 cm` Tier 3 GPU micro-rubble chips for world carves, erase stamps, and off-grid
-    /// rigid-body carves, mapping each material through `Material::debris` (ADR-0138, Plan 0196).
-    fn record_applied_rubble(&mut self, op: &svet_world::Op, result: &OpResult) {
+    /// Stamps a settled rubble talus prefab into air via the server tick so `GpuWorld` and
+    /// `bake::Store` immediately recalculate surface lighting and shadows over the rubble.
+    pub(crate) fn submit_talus_stamp(
+        &mut self,
+        origin: svet_world::VoxelCoord,
+        prefab: svet_world::Prefab,
+    ) {
+        let Some(net) = self.net.as_mut() else {
+            return;
+        };
+        if let Ok(op) = net.register_into_air_stamp(std::sync::Arc::new(prefab), origin) {
+            self.submit_direct(op);
+        }
+    }
+
+    /// Emits dialed-down `5 cm` Tier 3 GPU micro-rubble chips for world carves, erase stamps, and
+    /// off-grid rigid-body carves, mapping each material through `Material::debris`, and settles a
+    /// modest surface rubble layer onto the terrain below when `settle_surface` is true
+    /// (ADR-0138, Plan 0196).
+    fn record_applied_rubble(
+        &mut self,
+        op: &svet_world::Op,
+        result: &OpResult,
+        settle_surface: bool,
+    ) {
         let seed = self.modes.walkers.bodies.next_rubble_seed() ^ (self.args.seed as u32);
+        let mut talus = None;
         let spawns = match (op, result) {
             (svet_world::Op::Edit(edit), OpResult::Edit(r))
                 if matches!(edit.mode, svet_world::Mode::Carve) =>
             {
                 self.modes.walkers.bodies.note_rubble_wake();
-                crate::rubble::spawns_from_edit(
-                    r,
-                    &self.world.materials(),
-                    seed,
-                    crate::rubble::RUBBLE_FRAME_CAP,
-                )
+                let mats = self.world.materials();
+                if settle_surface {
+                    talus = crate::rubble::talus_from_edit(&self.world, r, &mats, seed);
+                }
+                crate::rubble::spawns_from_edit(r, &mats, seed, crate::rubble::RUBBLE_FRAME_CAP)
             }
             (
                 svet_world::Op::Stamp {
@@ -92,12 +114,11 @@ impl Run {
                 OpResult::Edit(r),
             ) => {
                 self.modes.walkers.bodies.note_rubble_wake();
-                crate::rubble::spawns_from_edit(
-                    r,
-                    &self.world.materials(),
-                    seed,
-                    crate::rubble::RUBBLE_FRAME_CAP,
-                )
+                let mats = self.world.materials();
+                if settle_surface {
+                    talus = crate::rubble::talus_from_edit(&self.world, r, &mats, seed);
+                }
+                crate::rubble::spawns_from_edit(r, &mats, seed, crate::rubble::RUBBLE_FRAME_CAP)
             }
             (_, OpResult::CarveBody(cb)) => crate::rubble::spawns_from_carve_body(
                 cb,
@@ -107,6 +128,9 @@ impl Run {
             ),
             _ => return,
         };
+        if let Some((origin, prefab)) = talus {
+            self.submit_talus_stamp(origin, prefab);
+        }
         self.modes.walkers.bodies.push_rubble_spawns(spawns);
     }
 
@@ -588,7 +612,7 @@ impl Run {
                 if let Ok(r) = &result {
                     self.edited(&r.edit_result());
                     if let Some(op_ref) = &applied_op {
-                        self.record_applied_rubble(op_ref, r);
+                        self.record_applied_rubble(op_ref, r, verb != BENCH_VERB);
                     }
                 }
                 if verb == DIG_VERB
@@ -674,7 +698,7 @@ impl Run {
                         pending_settles.extend(s.pending_settle.iter().copied());
                     }
                     self.edited(&r);
-                    self.record_applied_rubble(&op, &result);
+                    self.record_applied_rubble(&op, &result, true);
                 }
                 Event::Refused { seq, .. } => {
                     self.modes.walkers.note_stamp_refused(seq);

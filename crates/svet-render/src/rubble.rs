@@ -155,9 +155,21 @@ pub(crate) struct RubbleStepPlan {
     pub(crate) workgroups: u32,
 }
 
+/// Static 36-index `u16` list for 6 quad faces sharing 4 vertices per face (`24` vertices total)
+/// so both triangles `(0, 1, 2)` and `(0, 2, 3)` share provoking vertex `0` for flat face shading.
+const CUBE_INDICES: [u16; 36] = [
+    0, 1, 2, 0, 2, 3, // +X
+    4, 5, 6, 4, 6, 7, // -X
+    8, 9, 10, 8, 10, 11, // +Y
+    12, 13, 14, 12, 14, 15, // -Y
+    16, 17, 18, 16, 18, 19, // +Z
+    20, 21, 22, 20, 22, 23, // -Z
+];
+
 /// Prepared draw call for one frame's post-FSR 2 `"rubble draw"` render pass.
 pub(crate) struct RubbleDrawPlan {
     pub(crate) bind: wgpu::BindGroup,
+    pub(crate) indices: wgpu::Buffer,
     pub(crate) depth_view: wgpu::TextureView,
     pub(crate) instances: u32,
 }
@@ -232,6 +244,7 @@ struct RubbleGpu {
     chips: wgpu::Buffer,
     step_uniform: wgpu::Buffer,
     draw_uniform: wgpu::Buffer,
+    indices: wgpu::Buffer,
     depth: Option<RubbleDepth>,
     capacity: u32,
 }
@@ -298,11 +311,11 @@ fn rubble_draw_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-fn build_rubble_draw_pipeline(
+fn build_rubble_draw_pipelines(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     source: &str,
-) -> wgpu::RenderPipeline {
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("rubble draw"),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -312,51 +325,60 @@ fn build_rubble_draw_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("rubble draw"),
-        layout: Some(&pipe_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_rubble"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
-        },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_rubble"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: None,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            strip_index_format: None,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: None,
-            unclipped_depth: false,
-            polygon_mode: wgpu::PolygonMode::Fill,
-            conservative: false,
-        },
-        depth_stencil: Some(wgpu::DepthStencilState {
-            format: wgpu::TextureFormat::Depth16Unorm,
-            depth_write_enabled: Some(true),
-            depth_compare: Some(wgpu::CompareFunction::Greater),
-            stencil: wgpu::StencilState::default(),
-            bias: wgpu::DepthBiasState::default(),
-        }),
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    let make = |label, vs, fs, write_mask, depth_compare| {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
+            layout: Some(&pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some(vs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some(fs),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: None,
+                    write_mask,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: wgpu::TextureFormat::Depth16Unorm,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(depth_compare),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    };
+    (
+        make(
+            "rubble depth seed",
+            "vs_depth_seed",
+            "fs_depth_seed",
+            wgpu::ColorWrites::empty(),
+            wgpu::CompareFunction::Always,
+        ),
+        make(
+            "rubble draw",
+            "vs_rubble",
+            "fs_rubble",
+            wgpu::ColorWrites::ALL,
+            wgpu::CompareFunction::Greater,
+        ),
+    )
 }
 
-/// Builds the `"rubble draw"` render pipeline as the renderer builds it (its layout, targets and
-/// `Depth16Unorm` state), for `internals::render_pipeline` (`examples/pipeline_times.rs`).
+/// Builds the `"rubble draw"` render pipeline (`examples/pipeline_times.rs`).
 pub(crate) fn rubble_draw_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    build_rubble_draw_pipeline(device, &rubble_draw_layout(device), &rubble_draw_source())
+    build_rubble_draw_pipelines(device, &rubble_draw_layout(device), &rubble_draw_source()).1
 }
 
 /// Evaluates Hillaire 2020 atmospheric transmittance along zenith cosine `mu` from `alt_km`
@@ -396,7 +418,7 @@ fn sky_sun_transmittance(sky: &crate::sky::Sky, cam_z: f32, voxel_size: f32, mu:
 pub(crate) struct RubbleState {
     inner: Mutex<RubbleInner>,
     draw_layout: wgpu::BindGroupLayout,
-    draw_pipeline: OnceLock<wgpu::RenderPipeline>,
+    draw_pipelines: OnceLock<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
     overrides: ModuleOverrides,
     last_step_dispatches: AtomicU32,
 }
@@ -412,52 +434,55 @@ impl RubbleState {
                 populated: 0,
             }),
             draw_layout: rubble_draw_layout(device),
-            draw_pipeline: OnceLock::new(),
+            draw_pipelines: OnceLock::new(),
             overrides: ModuleOverrides::new(),
             last_step_dispatches: AtomicU32::new(0),
         }
     }
 
-    fn draw_pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
-        self.draw_pipeline.get_or_init(|| {
+    fn draw_pipelines(
+        &self,
+        device: &wgpu::Device,
+    ) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
+        self.draw_pipelines.get_or_init(|| {
             let src = if touches(&[RUBBLE_DRAW_WGSL], &self.overrides) {
                 compose_over(&[RUBBLE_DRAW_WGSL], &self.overrides).source
             } else {
                 rubble_draw_source()
             };
-            build_rubble_draw_pipeline(device, &self.draw_layout, &src)
+            build_rubble_draw_pipelines(device, &self.draw_layout, &src)
         })
     }
 
-    /// Rebuilds the `"rubble draw"` render pipeline during `Frame::reload_shaders` if already built.
+    /// Rebuilds the `"rubble draw"` render pipelines during `Frame::reload_shaders` if already built.
     pub(crate) fn rebuild_draw(
         &self,
         device: &wgpu::Device,
         changed: &[&'static str],
         overrides: &ModuleOverrides,
-    ) -> Result<Option<wgpu::RenderPipeline>, String> {
-        if self.draw_pipeline.get().is_none() || !joins(&[RUBBLE_DRAW_WGSL], changed) {
+    ) -> Result<Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>, String> {
+        if self.draw_pipelines.get().is_none() || !joins(&[RUBBLE_DRAW_WGSL], changed) {
             return Ok(None);
         }
         let composed = compose_over(&[RUBBLE_DRAW_WGSL], overrides);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        let pipe = build_rubble_draw_pipeline(device, &self.draw_layout, &composed.source);
+        let pipes = build_rubble_draw_pipelines(device, &self.draw_layout, &composed.source);
         match pollster::block_on(scope.pop()) {
-            None => Ok(Some(pipe)),
+            None => Ok(Some(pipes)),
             Some(e) => Err(locate_message(&composed, "rubble draw", &e.to_string())),
         }
     }
 
     pub(crate) fn swap_draw(
         &mut self,
-        pipe: Option<wgpu::RenderPipeline>,
+        pipes: Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>,
         overrides: &ModuleOverrides,
     ) {
         self.overrides = overrides.clone();
-        if let Some(p) = pipe {
+        if let Some(p) = pipes {
             let cell = OnceLock::new();
             let _ = cell.set(p);
-            self.draw_pipeline = cell;
+            self.draw_pipelines = cell;
         }
     }
 
@@ -526,6 +551,7 @@ impl RubbleState {
             g.chips.size()
                 + g.step_uniform.size()
                 + g.draw_uniform.size()
+                + g.indices.size()
                 + g.depth.as_ref().map_or(0, RubbleDepth::bytes)
         })
     }
@@ -619,10 +645,18 @@ impl RubbleState {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            let indices = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("rubble cube indices"),
+                size: size_of_val(&CUBE_INDICES) as u64,
+                usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            queue.write_buffer(&indices, 0, bytemuck::bytes_of(&CUBE_INDICES));
             inner.gpu = Some(RubbleGpu {
                 chips,
                 step_uniform,
                 draw_uniform,
+                indices,
                 depth: None,
                 capacity,
             });
@@ -795,7 +829,7 @@ impl RubbleState {
             ],
             store_origin: args.params.store_origin,
             store_size: args.params.store_size,
-            draw_info: [flags, args.params.frame, populated, 48],
+            draw_info: [flags, args.params.frame, populated, 24],
         };
         args.queue
             .write_buffer(&gpu.draw_uniform, 0, bytemuck::bytes_of(&u));
@@ -824,6 +858,7 @@ impl RubbleState {
         );
         Some(RubbleDrawPlan {
             bind,
+            indices: gpu.indices.clone(),
             depth_view,
             instances: populated,
         })
@@ -839,7 +874,7 @@ impl RubbleState {
         plan: &RubbleDrawPlan,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
-        let pipe = self.draw_pipeline(device);
+        let (depth_seed_pipe, draw_pipe) = self.draw_pipelines(device);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("rubble draw"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -863,9 +898,14 @@ impl RubbleState {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(pipe);
         pass.set_bind_group(0, &plan.bind, &[]);
-        pass.draw(0..36, 0..plan.instances);
+        // Seed `Depth16Unorm` with conservative world `hit_pos.w` logarithmic reverse-Z so
+        // `fs_rubble` needs no `discard` and runs with full hardware Early-Z / Hi-Z rejection.
+        pass.set_pipeline(depth_seed_pipe);
+        pass.draw(0..3, 0..1);
+        pass.set_pipeline(draw_pipe);
+        pass.set_index_buffer(plan.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.draw_indexed(0..36, 0, 0..plan.instances);
     }
 }
 

@@ -12,8 +12,8 @@ use svet_render::debug::{
 use svet_render::sky::{Body as SkyBody, SUN_ANGULAR_RADIUS, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
-    Camera, FRAME_PASSES, Frame, GpuRubbleSpawn, GpuWorld, LightSettings, PassTimer, Profile,
-    RenderSettings, ThreadPlan,
+    BakeSettings, Camera, FRAME_PASSES, Frame, GpuRubbleSpawn, GpuWorld, LightSettings, PassTimer,
+    Profile, RenderSettings, ThreadPlan,
     exposure::{AutoExposure, Exposure},
     glam::Vec3,
     settings::{Lighting, RenderScale, ToneMap, UpscalerChoice},
@@ -964,4 +964,133 @@ fn rubble_draw_fsr2_render_scale_two_pillar_occlusion() {
         red_px >= 16,
         "Fsr2 + RenderScale::Two: foreground chip must draw >= 16 red pixels, drew {red_px}"
     );
+}
+
+/// Phase 5 dark-pit regression: chips resting at the bottom of a deep narrow open-top shadow pit
+/// must match the dark pit floor (`< 1.6x` floor luminance, never glowing white) both before
+/// `bake::Store` finishes (via `column_map` horizon-ring sky-cone occlusion and pit-wall sun DDA)
+/// and after `bake::Store` bakes the pit floor (via solid-floor support probing).
+#[test]
+fn dark_narrow_pit_chips_match_floor_unbaked_and_baked() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut mats = MaterialTable::new();
+    let stone = mats.push(Material {
+        albedo: [0.65, 0.63, 0.58],
+        ..Material::named("stone")
+    });
+    // High solid plateau (`z <= 36`) with a deep narrow open-top pit (`8x8` wide, `27` deep).
+    let src = FnSource(move |v: [i32; 3]| {
+        let in_pit =
+            (28..=35).contains(&v[0]) && (28..=35).contains(&v[1]) && (10..=36).contains(&v[2]);
+        if v[2] <= 36 && !in_pit { stone } else { AIR }
+    });
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &src, &mats);
+    let mut gpu = sync_world(&device, &queue, &world);
+    let (w, h) = (64, 64);
+    let mut frame = Frame::with_threads(&device, &queue, [w, h], [w, h], ThreadPlan::here(None));
+    let sun = SkyBody {
+        direction: Vec3::new(0.55, -0.30, 0.78).normalize().to_array(),
+        illuminance: [80.0, 76.0, 68.0],
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    let moon = SkyBody {
+        direction: [0.0, 0.0, -1.0],
+        illuminance: [0.0; 3],
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    frame.set_sky(Some(Sky::new(sun, moon)));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.06),
+        ..Lighting::default()
+    });
+    frame.set_dt(0.0);
+    let light = LightSettings::default();
+
+    // Camera looking straight down into the bottom of the pit, plus a sunlit rim camera.
+    let pit_cam = Camera {
+        position: Vec3::new(32.0, 32.0, 26.0),
+        yaw: 0.0,
+        pitch: -std::f32::consts::FRAC_PI_2 + 0.01,
+        vfov: 0.85,
+    };
+    let rim_cam = Camera {
+        position: Vec3::new(16.0, 12.0, 41.0),
+        yaw: std::f32::consts::FRAC_PI_2,
+        pitch: -0.75,
+        vfov: 0.85,
+    };
+    let mut pit_spawns = Vec::new();
+    for dy in 0..4 {
+        for dx in 0..4 {
+            pit_spawns.push(GpuRubbleSpawn {
+                pos_voxels: [30.5 + dx as f32, 30.5 + dy as f32, 10.5],
+                half_voxels: 0.5,
+                vel_voxels_s: [0.0; 3],
+                material_id: u32::from(stone),
+            });
+        }
+    }
+    let rim_chip = GpuRubbleSpawn {
+        pos_voxels: [16.0, 16.0, 37.5],
+        half_voxels: 0.5,
+        vel_voxels_s: [0.0; 3],
+        material_id: u32::from(stone),
+    };
+
+    let patch_luma = |img: &[u8]| -> f32 {
+        let mut sum = 0.0f32;
+        for py in (h / 2 - 4)..=(h / 2 + 4) {
+            for px in (w / 2 - 4)..=(w / 2 + 4) {
+                sum += linear_luma(rgb_at(img, w, px, py));
+            }
+        }
+        sum / 81.0
+    };
+
+    for (stage, do_bake) in [("unbaked", false), ("baked", true)] {
+        if do_bake {
+            let bake_cfg = BakeSettings {
+                brick_samples: 2,
+                ..BakeSettings::default()
+            };
+            frame
+                .light_mut()
+                .bake_until(&mut gpu, &world, world.extent(), &bake_cfg, &mut |_| {})
+                .expect("bake pit chunk");
+        }
+        frame.restart_as_new();
+        frame.render_once(&gpu, &pit_cam, &light);
+        let floor_img = frame.read_rgba8();
+        let l_floor = patch_luma(&floor_img);
+
+        let mut all_spawns = pit_spawns.clone();
+        all_spawns.push(rim_chip);
+        frame.restart_as_new();
+        frame.push_rubble(&all_spawns);
+        frame.render_once(&gpu, &pit_cam, &light);
+        let pit_chip_img = frame.read_rgba8();
+        let l_pit = patch_luma(&pit_chip_img);
+
+        frame.render_once(&gpu, &rim_cam, &light);
+        let rim_img = frame.read_rgba8();
+        let l_rim = patch_luma(&rim_img);
+
+        assert!(
+            l_rim > 0.20,
+            "{stage}: sunlit rim chip must be bright, got l_rim={l_rim:.4}"
+        );
+        assert!(
+            l_pit < l_floor.max(1e-3) * 1.6,
+            "{stage}: dark-pit chips ({l_pit:.4}) must match dark pit floor ({l_floor:.4}) within 1.6x, never glowing white"
+        );
+        assert!(
+            l_rim > l_pit.max(1e-4) * 4.0,
+            "{stage}: sunlit rim chip ({l_rim:.4}) must be > 4x brighter than dark-pit chips ({l_pit:.4})"
+        );
+    }
 }

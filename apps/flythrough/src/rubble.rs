@@ -15,11 +15,32 @@ use svet_physics::RubbleBurst;
 use svet_render::GpuRubbleSpawn;
 use svet_world::hash::mix64;
 use svet_world::{
-    AIR, CarveBodyResult, EditResult, FIXED_ONE, MaterialId, MaterialTable, VoxelCoord,
+    AIR, CarveBodyResult, EditResult, FIXED_ONE, MaterialId, MaterialTable, Prefab, VoxelCoord,
+    World,
 };
 
 /// Maximum micro-rubble chips submitted to [`svet_render::Frame::push_rubble`] in a single frame.
 pub const RUBBLE_FRAME_CAP: usize = 4_096;
+
+/// Tool-carve chip spawn divisor (`Plan 0196` Phase 5): dials down loose `5 cm` GPU chip clutter
+/// by `~4x` while keeping proportional per-material representation and a `>= 1` minority floor.
+pub const CARVE_CHIP_DIVISOR: usize = 4;
+
+/// Minimum removed solid voxels in a world carve before settling surface talus voxels below it.
+pub const CARVE_TALUS_MIN_VOXELS: usize = 96;
+
+/// Maximum world surface talus voxels settled from a single tool carve.
+pub const CARVE_TALUS_MAX_VOXELS: usize = 96;
+
+/// Maximum world surface talus voxels settled from a single fracture `RubbleBurst`.
+pub const BURST_TALUS_MAX_VOXELS: usize = 1_024;
+
+/// Default fracture `RubbleBurst` share (`40 %`) settled directly onto solid terrain below so
+/// `bake::Store` recalculates surface light over the rubble mound; the rest spawns as GPU bricks.
+pub const BURST_TALUS_FRAC: (u32, u32) = (2, 5);
+
+/// Maximum downward search distance (voxels) when landing settled talus onto solid terrain.
+const MAX_TALUS_DROP_SEARCH: i32 = 160;
 
 /// Half-extent in voxels for `5 cm` tool-carve chips and sawdust at `0.10 m` voxel scale.
 pub const RUBBLE_CHIP_HALF_VOXELS: f32 = 0.25;
@@ -213,8 +234,8 @@ fn clamp_speed(v: [f32; 3]) -> [f32; 3] {
     }
 }
 
-/// Emits `5 cm` carve chips scattered inside the inscribed ellipsoid of `aabb` from resolved
-/// removed counts.
+/// Emits dialed-down `5 cm` carve chips (`~1 / CARVE_CHIP_DIVISOR`, `>= 1` per distinct material)
+/// scattered inside the inscribed ellipsoid of `aabb` from resolved removed counts.
 fn spawns_in_aabb(
     aabb: ([i32; 3], [i32; 3]),
     counts: &[(MaterialId, u32)],
@@ -223,7 +244,15 @@ fn spawns_in_aabb(
     cap: usize,
 ) -> Vec<GpuRubbleSpawn> {
     let resolved = aggregate_rubble_counts(table, counts);
-    let scaled = scale_rubble_counts(&resolved, cap);
+    if resolved.is_empty() || cap == 0 {
+        return Vec::new();
+    }
+    let total_removed: usize = resolved.iter().map(|&(_, n)| n as usize).sum();
+    let target = total_removed
+        .div_ceil(CARVE_CHIP_DIVISOR)
+        .max(resolved.len())
+        .min(cap);
+    let scaled = scale_rubble_counts(&resolved, target);
     if scaled.is_empty() {
         return Vec::new();
     }
@@ -311,7 +340,17 @@ pub fn spawns_from_rubble_burst(
     cap: usize,
 ) -> Vec<GpuRubbleSpawn> {
     let resolved = aggregate_rubble_counts(table, &burst.counts);
-    let scaled = scale_rubble_counts(&resolved, cap);
+    spawns_from_resolved_burst(burst, &resolved, tick_hz, cap)
+}
+
+/// Emits GPU chips for an already-resolved `(MaterialId, u32)` slice of a [`RubbleBurst`].
+fn spawns_from_resolved_burst(
+    burst: &RubbleBurst,
+    resolved: &[(MaterialId, u32)],
+    tick_hz: f32,
+    cap: usize,
+) -> Vec<GpuRubbleSpawn> {
+    let scaled = scale_rubble_counts(resolved, cap);
     if scaled.is_empty() {
         return Vec::new();
     }
@@ -356,6 +395,281 @@ pub fn spawns_from_rubble_burst(
         }
     }
     out
+}
+
+/// Finds the lowest open air voxel directly above solid (non-liquid) ground at `(x, y)` scanning
+/// downward from `start_z`. Returns `None` if `(x, y, start_z)` is already solid/unloaded (so
+/// cave/tunnel carves never teleport rubble onto roofs) or no solid floor lies within
+/// [`MAX_TALUS_DROP_SEARCH`].
+fn find_surface_air_z(world: &World, x: i32, y: i32, start_z: i32) -> Option<i32> {
+    let mats = world.materials();
+    let mut z_top = start_z;
+    if world.material_at(VoxelCoord([x, y, z_top])) != Some(AIR) {
+        // Allow a small 2-voxel step up if the burst center slightly grazes the floor.
+        let mut found = false;
+        for dz in 1..=2 {
+            if world.material_at(VoxelCoord([x, y, start_z + dz])) == Some(AIR) {
+                z_top = start_z + dz;
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            return None;
+        }
+    }
+    for dz in 1..=MAX_TALUS_DROP_SEARCH {
+        let z = z_top - dz;
+        let m = world.material_at(VoxelCoord([x, y, z]))?;
+        if m == AIR {
+            continue;
+        }
+        if mats.is_liquid(m) {
+            return None;
+        }
+        return Some(z + 1);
+    }
+    None
+}
+
+/// Parameters controlling deterministic surface talus mound deposition onto solid terrain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TalusSpec {
+    pub center_xy: [i32; 2],
+    pub start_z: i32,
+    pub spread_radius: i32,
+    pub seed: u32,
+    pub max_voxels: usize,
+}
+
+/// Settled surface talus mound ready for `StampPolicy::IntoAir` plus exact per-material counts.
+#[derive(Clone, Debug)]
+pub struct SurfaceTalus {
+    pub origin: VoxelCoord,
+    pub prefab: Prefab,
+    pub placed_counts: Vec<(MaterialId, u32)>,
+}
+
+/// Share and per-burst voxel cap for settling fracture `RubbleBurst`s onto solid terrain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TalusBudget {
+    pub frac: (u32, u32),
+    pub max_voxels: usize,
+}
+
+/// Deposits up to `spec.max_voxels` settled rubble voxels from `counts` onto solid terrain directly
+/// beneath `(spec.center_xy, spec.start_z)` using deterministic angle-of-repose sandpile
+/// relaxation.
+pub fn build_surface_talus_prefab(
+    world: &World,
+    spec: TalusSpec,
+    counts: &[(MaterialId, u32)],
+    table: &MaterialTable,
+) -> Option<SurfaceTalus> {
+    if spec.max_voxels == 0 {
+        return None;
+    }
+    let resolved = aggregate_rubble_counts(table, counts);
+    let scaled = scale_rubble_counts(&resolved, spec.max_voxels);
+    if scaled.is_empty() {
+        return None;
+    }
+
+    // Build deterministic per-grain material queue distributed evenly across all materials.
+    let total: usize = scaled.iter().map(|&(_, n)| n as usize).sum();
+    let mut grain_mats = Vec::with_capacity(total);
+    for &(mat, n) in &scaled {
+        grain_mats.extend(std::iter::repeat_n(mat, n as usize));
+    }
+    let base_seed = u64::from(spec.seed) ^ 0xD6E8_FEB8_6659_FD93;
+    for i in (1..grain_mats.len()).rev() {
+        let j = (mix64(base_seed ^ (i as u64)) as usize) % (i + 1);
+        grain_mats.swap(i, j);
+    }
+
+    let center_xy = spec.center_xy;
+    let start_z = spec.start_z;
+    let r = spec.spread_radius.clamp(2, 24);
+    let max_pile_h = (r / 2 + 1).clamp(2, 16);
+    let mut base_surface: BTreeMap<(i32, i32), Option<i32>> = BTreeMap::new();
+    let mut top_z: BTreeMap<(i32, i32), i32> = BTreeMap::new();
+    let mut placed: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
+    let mut placed_counts: BTreeMap<MaterialId, u32> = BTreeMap::new();
+
+    let lookup_col = |base_surface: &mut BTreeMap<(i32, i32), Option<i32>>,
+                      top_z: &mut BTreeMap<(i32, i32), i32>,
+                      x: i32,
+                      y: i32|
+     -> Option<(i32, i32)> {
+        let base = *base_surface
+            .entry((x, y))
+            .or_insert_with(|| find_surface_air_z(world, x, y, start_z));
+        let base = base?;
+        let cur = *top_z.entry((x, y)).or_insert(base);
+        Some((base, cur))
+    };
+
+    for (i, mat) in grain_mats.into_iter().enumerate() {
+        let mut chosen = None;
+        for attempt in 0u64..4 {
+            let h0 = mix64(base_seed ^ ((i as u64) << 4) ^ attempt.wrapping_mul(0x9E37_79B9));
+            let h1 = mix64(h0 ^ 0xBF58_476D_1CE4_E5B9);
+            // Triangular (tent) distribution peaks near center and tapers naturally to `r`.
+            let shrink = if attempt == 0 { 1.0 } else { 0.55 };
+            let rf = (r as f32) * shrink;
+            let dx = ((unit01(h0) + unit01(h0 >> 24) - 1.0) * rf).round() as i32;
+            let dy = ((unit01(h1) + unit01(h1 >> 24) - 1.0) * rf).round() as i32;
+            let (cx, cy) = (center_xy[0] + dx, center_xy[1] + dy);
+            if lookup_col(&mut base_surface, &mut top_z, cx, cy).is_some() {
+                chosen = Some((cx, cy));
+                break;
+            }
+        }
+        let Some((mut x, mut y)) = chosen else {
+            continue;
+        };
+
+        // Angle-of-repose relaxation: slide onto a lower neighbor if steepness >= 2 voxels.
+        for _ in 0..6 {
+            let Some((_, cur_z)) = lookup_col(&mut base_surface, &mut top_z, x, y) else {
+                break;
+            };
+            let mut best = (x, y, cur_z);
+            for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                if (nx - center_xy[0]).abs() > r + 2 || (ny - center_xy[1]).abs() > r + 2 {
+                    continue;
+                }
+                if let Some((_, nz)) = lookup_col(&mut base_surface, &mut top_z, nx, ny)
+                    && nz + 2 <= cur_z
+                    && nz < best.2
+                {
+                    best = (nx, ny, nz);
+                }
+            }
+            if (best.0, best.1) == (x, y) {
+                break;
+            }
+            x = best.0;
+            y = best.1;
+        }
+
+        let Some((base_z, cur_z)) = lookup_col(&mut base_surface, &mut top_z, x, y) else {
+            continue;
+        };
+        if cur_z - base_z >= max_pile_h {
+            continue;
+        }
+        if world.material_at(VoxelCoord([x, y, cur_z])) != Some(AIR) {
+            continue;
+        }
+        placed.insert([x, y, cur_z], mat);
+        top_z.insert((x, y), cur_z + 1);
+        *placed_counts.entry(mat).or_insert(0) += 1;
+    }
+
+    if placed.is_empty() {
+        return None;
+    }
+    let mut lo = [i32::MAX; 3];
+    let mut hi = [i32::MIN; 3];
+    for &p in placed.keys() {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let size = [0, 1, 2].map(|k| (hi[k] - lo[k] + 1) as u32);
+    let prefab = Prefab::from_fn(size, |[lx, ly, lz]| {
+        placed
+            .get(&[lo[0] + lx as i32, lo[1] + ly as i32, lo[2] + lz as i32])
+            .copied()
+    });
+    Some(SurfaceTalus {
+        origin: VoxelCoord(lo),
+        prefab,
+        placed_counts: placed_counts.into_iter().collect(),
+    })
+}
+
+/// Builds a modest settled surface talus prefab (`~12.5 %` of carved volume, `6..=96` voxels when
+/// `>= CARVE_TALUS_MIN_VOXELS` removed) directly beneath a world carve so rubble integrates into
+/// the world surface with immediate `bake::Store` light recalculation.
+pub fn talus_from_edit(
+    world: &World,
+    r: &EditResult,
+    table: &MaterialTable,
+    seed: u32,
+) -> Option<(VoxelCoord, Prefab)> {
+    let (VoxelCoord(lo), VoxelCoord(hi)) = r.aabb?;
+    let resolved = aggregate_rubble_counts(table, &r.changed_from);
+    let total: usize = resolved.iter().map(|&(_, n)| n as usize).sum();
+    if total < CARVE_TALUS_MIN_VOXELS {
+        return None;
+    }
+    let spec = TalusSpec {
+        center_xy: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2],
+        start_z: (lo[2] + hi[2]) / 2,
+        spread_radius: ((hi[0] - lo[0]).max(hi[1] - lo[1]) / 2 + 2).clamp(3, 12),
+        seed,
+        max_voxels: (total / 8).clamp(6, CARVE_TALUS_MAX_VOXELS),
+    };
+    build_surface_talus_prefab(world, spec, &resolved, table).map(|t| (t.origin, t.prefab))
+}
+
+/// Splits a `svet-physics` [`RubbleBurst`] conservatively into:
+/// - an optional settled world surface talus mound (`budget.frac.0 / budget.frac.1` of full-voxel
+///   bursts with `>= 8` voxels, capped at `budget.max_voxels`) stamped via `StampPolicy::IntoAir`
+///   so `bake::Store` recalculates lighting immediately, and
+/// - exact remaining `GpuRubbleSpawn` chips so `(settled_talus + gpu_chips)` conserves `100 %`
+///   of per-material burst voxels (up to `cap`).
+pub fn split_rubble_burst_with_talus(
+    world: &World,
+    burst: &RubbleBurst,
+    table: &MaterialTable,
+    tick_hz: f32,
+    cap: usize,
+    budget: TalusBudget,
+) -> (Option<(VoxelCoord, Prefab)>, Vec<GpuRubbleSpawn>) {
+    let resolved = aggregate_rubble_counts(table, &burst.counts);
+    if resolved.is_empty() {
+        return (None, Vec::new());
+    }
+    let total: usize = resolved.iter().map(|&(_, n)| n as usize).sum();
+    let mut talus_out = None;
+    let mut remaining: BTreeMap<MaterialId, u32> = resolved.iter().copied().collect();
+
+    if burst.full_voxel
+        && total >= 8
+        && budget.frac.0 > 0
+        && budget.frac.1 > 0
+        && budget.max_voxels > 0
+    {
+        let want = ((total as u64 * u64::from(budget.frac.0)) / u64::from(budget.frac.1))
+            .clamp(1, budget.max_voxels as u64) as usize;
+        let inv_fixed = 1.0 / (FIXED_ONE as f32);
+        let spec = TalusSpec {
+            center_xy: [
+                (burst.pos.0[0] as f32 * inv_fixed).floor() as i32,
+                (burst.pos.0[1] as f32 * inv_fixed).floor() as i32,
+            ],
+            start_z: (burst.pos.0[2] as f32 * inv_fixed).floor() as i32,
+            spread_radius: ((burst.radius_fixed as f32 * inv_fixed).ceil() as i32 + 3).clamp(4, 20),
+            seed: burst.seed,
+            max_voxels: want,
+        };
+        if let Some(talus) = build_surface_talus_prefab(world, spec, &resolved, table) {
+            for (m, n) in talus.placed_counts {
+                if let Some(rem) = remaining.get_mut(&m) {
+                    *rem = rem.saturating_sub(n);
+                }
+            }
+            talus_out = Some((talus.origin, talus.prefab));
+        }
+    }
+
+    let rem_vec: Vec<(MaterialId, u32)> = remaining.into_iter().filter(|&(_, n)| n > 0).collect();
+    let spawns = spawns_from_resolved_burst(burst, &rem_vec, tick_hz, cap);
+    (talus_out, spawns)
 }
 
 #[cfg(test)]
@@ -422,7 +736,10 @@ mod tests {
             skipped: 0,
         };
         let chips = spawns_from_edit(&trunk_edit, &t, 7, RUBBLE_FRAME_CAP);
-        assert_eq!(chips.len(), 42 + 31 + 19);
+        assert_eq!(
+            chips.len(),
+            (42 + 31 + 19usize).div_ceil(CARVE_CHIP_DIVISOR)
+        );
         assert!(
             chips
                 .iter()
@@ -434,9 +751,9 @@ mod tests {
                 .entry((c.material_id & 0xFFFF) as MaterialId)
                 .or_insert(0u32) += 1;
         }
-        assert_eq!(counts.get(&bark), Some(&42));
-        assert_eq!(counts.get(&sapwood), Some(&31));
-        assert_eq!(counts.get(&heartwood), Some(&19));
+        assert!(*counts.get(&bark).unwrap_or(&0) > *counts.get(&sapwood).unwrap_or(&0));
+        assert!(*counts.get(&sapwood).unwrap_or(&0) > *counts.get(&heartwood).unwrap_or(&0));
+        assert!(*counts.get(&heartwood).unwrap_or(&0) >= 1);
 
         let wall_edit = EditResult {
             changed_from: vec![(ashlar, 60), (rubble_core, 25)],
@@ -445,7 +762,7 @@ mod tests {
             skipped: 0,
         };
         let wall_chips = spawns_from_edit(&wall_edit, &t, 11, RUBBLE_FRAME_CAP);
-        assert_eq!(wall_chips.len(), 85);
+        assert_eq!(wall_chips.len(), 85usize.div_ceil(CARVE_CHIP_DIVISOR));
         assert!(
             wall_chips
                 .iter()
@@ -458,7 +775,7 @@ mod tests {
         let (t, _, rubble_core, bark, sapwood, heartwood) = test_table();
         let mega = EditResult {
             changed_from: vec![
-                (rubble_core, 12_000),
+                (rubble_core, 20_000),
                 (bark, 20),
                 (sapwood, 5),
                 (heartwood, 1),
@@ -490,6 +807,45 @@ mod tests {
             "1-voxel minority must never be dropped or over-allocated"
         );
         assert_eq!(n_rubble + n_bark + n_sap + n_heart, RUBBLE_FRAME_CAP as u32);
+    }
+
+    #[test]
+    fn surface_talus_settles_on_floor_and_conserves_burst_voxels() {
+        let (t, ashlar, rubble_core, bark, _, _) = test_table();
+        let src = svet_world::FnSource(move |v: [i32; 3]| if v[2] <= 8 { ashlar } else { AIR });
+        let world = World::generate(svet_world::ChunkExtent::new([0, 0, 0], [1, 1, 1]), &src, &t);
+        let burst = RubbleBurst {
+            pos: Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 16 * FIXED_ONE]),
+            base_vel: Fixed3([0; 3]),
+            radius_fixed: (3 * FIXED_ONE) as i32,
+            full_voxel: true,
+            seed: 19,
+            counts: vec![(ashlar, 80), (bark, 20)],
+        };
+        let (talus, spawns) = split_rubble_burst_with_talus(
+            &world,
+            &burst,
+            &t,
+            60.0,
+            RUBBLE_FRAME_CAP,
+            TalusBudget {
+                frac: BURST_TALUS_FRAC,
+                max_voxels: BURST_TALUS_MAX_VOXELS,
+            },
+        );
+        let (origin, prefab) = talus.expect("full-voxel burst deposits surface talus on floor");
+        assert_eq!(origin.0[2], 9, "talus lands directly on solid floor z = 8");
+        let settled = prefab.written_count();
+        assert_eq!(settled, 40, "40% of 100 burst voxels settle as world talus");
+        assert_eq!(
+            settled + spawns.len(),
+            100,
+            "settled talus + GPU chips conserve 100% of burst voxels"
+        );
+        assert!(spawns.iter().all(|s| {
+            let m = (s.material_id & 0xFFFF) as MaterialId;
+            m == rubble_core || m == bark
+        }));
     }
 
     #[test]

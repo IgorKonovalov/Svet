@@ -100,9 +100,15 @@ struct RubbleDrawUniform {
 
 struct VOut {
     @builtin(position) clip: vec4<f32>,
-    @location(0) world_pos: vec3<f32>,
-    @location(1) @interpolate(flat) lit_color: vec3<f32>,
+    @location(0) @interpolate(flat) lit_color: vec3<f32>,
 };
+
+fn rd_log_depth(zv: f32) -> f32 {
+    let near_z = rubble.cam_misc2.z;
+    let max_dist = rubble.cam_misc2.w;
+    let z_clamped = clamp(zv, near_z, max_dist);
+    return 1.0 - log2(z_clamped / near_z) / log2(max_dist / near_z);
+}
 
 fn rd_quat_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
     let t = 2.0 * cross(q.xyz, v);
@@ -112,7 +118,6 @@ fn rd_quat_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {
 fn rd_collapsed() -> VOut {
     return VOut(
         vec4<f32>(2.0, 2.0, 2.0, 1.0),
-        vec3<f32>(0.0),
         vec3<f32>(0.0),
     );
 }
@@ -133,8 +138,6 @@ fn rd_quad_corner(corner_idx: u32) -> vec2<f32> {
         case 0u: { return vec2<f32>(-1.0, -1.0); }
         case 1u: { return vec2<f32>(1.0, -1.0); }
         case 2u: { return vec2<f32>(1.0, 1.0); }
-        case 3u: { return vec2<f32>(-1.0, -1.0); }
-        case 4u: { return vec2<f32>(1.0, 1.0); }
         default: { return vec2<f32>(-1.0, 1.0); }
     }
 }
@@ -213,14 +216,29 @@ fn rd_column_top(p: vec3<f32>) -> i32 {
     return textureLoad(column_map, tile * RUBBLE_COL_CELLS + local, 0).x;
 }
 
-// 3D voxel DDA toward the key light (dynamic step count in `rubble.draw_info.w`, early-exiting
-// above `column_map` top), followed by coarse column checks for tall distant structures.
+// 3D voxel DDA toward the key light (dynamic step count in `rubble.draw_info.w`) with a
+// conservative `column_map` open-sky check: on open sunlit courtyards where `origin` and far
+// ray taps stay strictly above `column_top`, a 6-step local DDA suffices; near walls, roofs,
+// or deep pits, the full 3D voxel DDA traces exact shadows.
 fn rd_sun_visibility(origin: vec3<f32>, dir: vec3<f32>) -> f32 {
     if ((rubble.draw_info.x & RD_SHADOWS) == 0u) {
         return 1.0;
     }
     if (dir.z <= 0.001) {
         return 0.0;
+    }
+    let top0 = rd_column_top(origin);
+    var open_sky = top0 == RUBBLE_COL_NONE || origin.z >= f32(top0);
+    if (open_sky) {
+        var check_offs = array<f32, 4>(4.0, 12.0, 28.0, 64.0);
+        for (var k = 0u; k < 4u; k++) {
+            let q = origin + dir * check_offs[k];
+            let top = rd_column_top(q);
+            if (top != RUBBLE_COL_NONE && q.z <= f32(top + 1)) {
+                open_sky = false;
+                break;
+            }
+        }
     }
     var v = vec3<i32>(floor(origin));
     let step_i = vec3<i32>(
@@ -240,9 +258,13 @@ fn rd_sun_visibility(origin: vec3<f32>, dir: vec3<f32>) -> f32 {
     );
     var t_max = abs(next_b - origin) * inv;
     var t = 0.0;
-    let max_steps = rubble.draw_info.w;
+    let max_steps = select(rubble.draw_info.w, min(rubble.draw_info.w, 4u), open_sky);
+    let win_max_z = (rubble.window_min.z + rubble.window_size.z) * 64;
 
     for (var s = 0u; s < max_steps; s++) {
+        if (v.z >= win_max_z) {
+            return 1.0;
+        }
         if (rd_solid_at(v)) {
             return 0.0;
         }
@@ -259,13 +281,9 @@ fn rd_sun_visibility(origin: vec3<f32>, dir: vec3<f32>) -> f32 {
             t_max.z += inv.z;
             v.z += step_i.z;
         }
-        if ((s & 7u) == 7u) {
-            let cur = origin + dir * t;
-            let top = rd_column_top(cur);
-            if (top != RUBBLE_COL_NONE && cur.z > f32(top + 1)) {
-                return 1.0;
-            }
-        }
+    }
+    if (open_sky) {
+        return 1.0;
     }
     var far_offs = array<f32, 4>(8.0, 20.0, 44.0, 96.0);
     for (var k = 0u; k < 4u; k++) {
@@ -322,7 +340,82 @@ fn rd_sky_open_dir(dir: u32) -> vec3<f32> {
     return a[dir].xyz * select(2.0, 1.0, dir == 5u);
 }
 
-fn rd_sky_and_store_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// Estimates cosine-weighted sky visibility from `column_map` cardinal horizon rings (`+-4`, `+-12`
+// voxels) around `p` when no fresh `bake::Store` record is available (freshly carved pits or
+// unbaked chunks). Loop count is bounded by `rubble.draw_info.w` so llvmpipe does not unroll
+// `rd_column_top` into straight-line IR.
+fn rd_column_sky_vis(p: vec3<f32>) -> f32 {
+    let top_here = rd_column_top(p);
+    let under_roof = top_here != RUBBLE_COL_NONE && p.z < f32(top_here);
+    var dirs = array<vec2<f32>, 4>(
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(-1.0, 0.0),
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(0.0, -1.0),
+    );
+    let n_dirs = min(rubble.draw_info.w, 4u);
+    var vis_sum = 0.0;
+    for (var d = 0u; d < n_dirs; d++) {
+        var max_tan = 0.0;
+        let q4 = vec3<f32>(p.xy + dirs[d] * 4.0, p.z);
+        let t4 = rd_column_top(q4);
+        if (t4 != RUBBLE_COL_NONE) {
+            max_tan = max(max_tan, max(f32(t4 + 1) - p.z, 0.0) * 0.25);
+        }
+        let q12 = vec3<f32>(p.xy + dirs[d] * 12.0, p.z);
+        let t12 = rd_column_top(q12);
+        if (t12 != RUBBLE_COL_NONE) {
+            max_tan = max(max_tan, max(f32(t12 + 1) - p.z, 0.0) * (1.0 / 12.0));
+        }
+        vis_sum += 1.0 / (1.0 + max_tan * max_tan);
+    }
+    let open_vis = vis_sum / f32(max(n_dirs, 1u));
+    return select(open_vis, min(open_vis, 0.15) * 0.5 + 0.05, under_roof);
+}
+
+// Probes solid support/neighbor voxels around a chip for a `bake::Store` record: `bake::Store`
+// only records exposed solid voxels, so air-cell lookups at `sample_p` miss at fine bands.
+// Dynamic loop bound (`draw_info.w`) avoids LLVM unrolling `rd_store_rec_at` 7x.
+fn rd_find_support_store(chip_pos: vec3<f32>, half: f32, sample_p: vec3<f32>, sky_on: bool) -> u32 {
+    if (rubble.store_size.x <= 0 || rubble.store_size.y <= 0 || rubble.store_size.z <= 0) {
+        return 0u;
+    }
+    let d = half + 0.55;
+    var probes = array<vec3<f32>, 7>(
+        chip_pos - vec3<f32>(0.0, 0.0, d),
+        chip_pos - vec3<f32>(0.0, 0.0, d + 1.0),
+        sample_p,
+        chip_pos + vec3<f32>(d, 0.0, 0.0),
+        chip_pos - vec3<f32>(d, 0.0, 0.0),
+        chip_pos + vec3<f32>(0.0, d, 0.0),
+        chip_pos - vec3<f32>(0.0, d, 0.0),
+    );
+    let n_probes = min(rubble.draw_info.w, 7u);
+    var fallback = 0u;
+    for (var i = 0u; i < n_probes; i++) {
+        let rec = rd_store_rec_at(probes[i]);
+        if (rec == 0u) {
+            continue;
+        }
+        let mask = store[rec + 6u] >> 16u;
+        if (mask == 0u) {
+            continue;
+        }
+        if (fallback == 0u) {
+            fallback = rec;
+        }
+        if (!sky_on) {
+            return rec;
+        }
+        let vis_w = store[rec + VIS_WORD + 1u];
+        if ((vis_w & VIS_BAKED) != 0u && (vis_w & SKY_STALE) == 0u) {
+            return rec;
+        }
+    }
+    return fallback;
+}
+
+fn rd_sky_and_store_irradiance(chip_pos: vec3<f32>, half: f32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let sky_on = rubble.key_e.w > 0.5;
     let wx = n.x * n.x;
     let wy = n.y * n.y;
@@ -330,7 +423,12 @@ fn rd_sky_and_store_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let fx = select(0u, 1u, n.x > 0.0);
     let fy = select(2u, 3u, n.y > 0.0);
     let fz = select(4u, 5u, n.z > 0.0);
-    let rec = rd_store_rec_at(p);
+    var a = sky_e;
+    let mean_h = 0.25 * (a[0].xyz + a[1].xyz + a[2].xyz + a[3].xyz);
+    let ez = select(RUBBLE_GROUND_BOUNCE * mean_h, a[5].xyz, n.z >= 0.0);
+    let e_open = a[fx].xyz * wx + a[fy].xyz * wy + ez * wz;
+
+    let rec = rd_find_support_store(chip_pos, half, p, sky_on);
 
     var emissive_gi = vec3<f32>(0.0);
     var have_store_sky = false;
@@ -340,7 +438,8 @@ fn rd_sky_and_store_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         let tail = store[rec + 6u];
         let scale = emission_scale[tail & 0xFFFFu];
         let mask = tail >> 16u;
-        let vis_baked = (store[rec + VIS_WORD + 1u] & VIS_BAKED) != 0u;
+        let vis_w = store[rec + VIS_WORD + 1u];
+        let vis_fresh = (vis_w & VIS_BAKED) != 0u && (vis_w & SKY_STALE) == 0u;
         var faces = array<u32, 3>(fx, fy, fz);
         var weights = array<f32, 3>(wx, wy, wz);
         var w_em = 0.0;
@@ -351,7 +450,7 @@ fn rd_sky_and_store_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
             if (((mask >> f) & 1u) != 0u) {
                 emissive_gi += rd_rgb9e5_decode(store[rec + f]) * (scale * wk);
                 w_em += wk;
-                if (sky_on && vis_baked) {
+                if (sky_on && vis_fresh) {
                     let b = f32((store[rec + VIS_WORD + f / 4u] >> (8u * (f % 4u))) & 255u) / 255.0;
                     let v_lin = b * b;
                     sky_from_store += rd_sky_open_dir(f) * (v_lin * wk);
@@ -361,10 +460,41 @@ fn rd_sky_and_store_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         }
         if (w_em > 0.0) {
             emissive_gi /= w_em;
+        } else {
+            // Side/bottom chip faces resting on a floor whose only exposed face is `+Z` still
+            // inherit the floor record's baked emissive GI.
+            var em_all = vec3<f32>(0.0);
+            var em_n = 0.0;
+            for (var f = 0u; f < 6u; f++) {
+                if (((mask >> f) & 1u) != 0u) {
+                    em_all += rd_rgb9e5_decode(store[rec + f]) * scale;
+                    em_n += 1.0;
+                }
+            }
+            if (em_n > 0.0) {
+                emissive_gi = em_all / em_n;
+            }
         }
         if (w_sky > 0.15) {
             sky_from_store /= w_sky;
             have_store_sky = true;
+        } else if (sky_on && vis_fresh) {
+            // Inherit normalized baked sky visibility from the support voxel's exposed faces
+            // (e.g., `+Z` pit floor) so vertical chip faces inside a dark pit stay dark too.
+            var vis_all = 0.0;
+            var vis_n = 0.0;
+            for (var f = 0u; f < 6u; f++) {
+                if (f != 4u && ((mask >> f) & 1u) != 0u) {
+                    let b = f32((store[rec + VIS_WORD + f / 4u] >> (8u * (f % 4u))) & 255u) / 255.0;
+                    let v_norm = min(b * b * select(2.0, 1.0, f == 5u), 1.0);
+                    vis_all += v_norm;
+                    vis_n += 1.0;
+                }
+            }
+            if (vis_n > 0.0) {
+                sky_from_store = e_open * (vis_all / vis_n);
+                have_store_sky = true;
+            }
         }
     }
 
@@ -373,13 +503,7 @@ fn rd_sky_and_store_irradiance(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
         if (have_store_sky) {
             sky_term = sky_from_store;
         } else {
-            let top = rd_column_top(p);
-            let open = top == RUBBLE_COL_NONE || p.z >= f32(top + 1);
-            let vis = select(0.15, 1.0, open);
-            var a = sky_e;
-            let mean_h = 0.25 * (a[0].xyz + a[1].xyz + a[2].xyz + a[3].xyz);
-            let ez = select(RUBBLE_GROUND_BOUNCE * mean_h, a[5].xyz, n.z >= 0.0);
-            let e_open = a[fx].xyz * wx + a[fy].xyz * wy + ez * wz;
+            let vis = rd_column_sky_vis(p);
             sky_term = e_open * vis;
         }
     }
@@ -425,12 +549,19 @@ fn rd_display(x: vec3<f32>) -> vec3<f32> {
     return pow(m, vec3<f32>(1.0 / 2.2));
 }
 
-fn rd_shade_face(face_p: vec3<f32>, n: vec3<f32>, mat_id: u32) -> vec3<f32> {
+fn rd_shade_face(
+    chip_pos: vec3<f32>,
+    half: f32,
+    face_p: vec3<f32>,
+    n: vec3<f32>,
+    mat_id: u32,
+) -> vec3<f32> {
     let sample_p = face_p + n * 0.15;
     let albedo = materials[mat_id * 4u].xyz;
     let emission = materials[mat_id * 4u + 1u].xyz * emission_scale[mat_id];
 
-    var irr = rd_sky_and_store_irradiance(sample_p, n) + rd_lamp_irradiance(sample_p, n);
+    var irr = rd_sky_and_store_irradiance(chip_pos, half, sample_p, n)
+        + rd_lamp_irradiance(sample_p, n);
     if (rubble.key_dir.w > 0.5) {
         let ndl = max(dot(n, rubble.key_dir.xyz), 0.0);
         if (ndl > 0.0) {
@@ -483,8 +614,27 @@ fn vs_rubble(
         return rd_collapsed();
     }
 
-    let face = vi / 6u;
-    let corner = rd_quad_corner(vi % 6u);
+    // Coarse world-depth occlusion cull: skip lighting and rasterization for chips buried
+    // behind solid walls or terrain (checking center + horizontal +/-1 internal texel to
+    // stay conservative across foreground silhouette edges).
+    let inv_lr = 2.0 / max(tan_l + tan_r, 1e-5);
+    let inv_ud = 2.0 / max(tan_u + tan_d, 1e-5);
+    let u_c = 0.5 * (((x_c + tan_l * z_c) * inv_lr) / z_c);
+    let v_c = 1.0 - 0.5 * (((y_c + tan_d * z_c) * inv_ud) / z_c);
+    let int_sz = vec2<f32>(rubble.cam_misc.w, rubble.cam_misc2.x);
+    let int_max = vec2<i32>(int_sz) - vec2<i32>(1);
+    let pc = clamp(vec2<i32>(vec2<f32>(u_c, v_c) * int_sz), vec2<i32>(0), int_max);
+    let t0 = textureLoad(hit_pos, pc, 0).w;
+    let t1 = textureLoad(hit_pos, clamp(pc + vec2<i32>(1, 0), vec2<i32>(0), int_max), 0).w;
+    let t2 = textureLoad(hit_pos, clamp(pc - vec2<i32>(1, 0), vec2<i32>(0), int_max), 0).w;
+    let t_occ = max(t0, max(t1, t2));
+    if (t_occ > 0.0 && length(rel_c) - rad > t_occ + 1.5) {
+        return rd_collapsed();
+    }
+
+    let face = vi / 4u;
+    let corner_idx = vi % 4u;
+    let corner = rd_quad_corner(corner_idx);
     let basis = rd_face_basis(face);
     let n_w = rd_quat_rotate(chip.rot_q, basis[0]);
     let u_w = rd_quat_rotate(chip.rot_q, basis[1]);
@@ -504,28 +654,47 @@ fn vs_rubble(
     }
     let xv = dot(rel, cam_r);
     let yv = dot(rel, cam_u);
-    let inv_lr = 2.0 / max(tan_l + tan_r, 1e-5);
-    let inv_ud = 2.0 / max(tan_u + tan_d, 1e-5);
     let x_clip = (xv + tan_l * zv) * inv_lr - zv;
     let y_clip = (yv + tan_d * zv) * inv_ud - zv;
-    // Perspective-correct reverse-Z: z_ndc = near_z / zv in (0, 1].
-    let z_clip = min(near_z, zv);
-    let lit = rd_shade_face(face_center, normalize(n_w), chip.mat_and_age & 0xFFFFu);
+    // Logarithmic reverse-Z in `Depth16Unorm` gives uniform ~0.01% relative precision across
+    // `[near_z, max_dist]` matching `fs_depth_seed`.
+    let z_clip = rd_log_depth(zv) * zv;
+    // Both triangles `(0, 1, 2)` and `(0, 2, 3)` share provoking vertex `0`, so only vertex `0`
+    // evaluates lighting for `@interpolate(flat) lit_color` (6x fewer shading calls per chip).
+    var lit = vec3<f32>(0.0);
+    if (corner_idx == 0u) {
+        lit = rd_shade_face(
+            chip.pos,
+            chip.half,
+            face_center,
+            normalize(n_w),
+            chip.mat_and_age & 0xFFFFu,
+        );
+    }
     return VOut(
         vec4<f32>(x_clip, y_clip, z_clip, zv),
-        wp,
         lit,
     );
 }
 
+@vertex
+fn vs_depth_seed(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+    var pos = array<vec2<f32>, 3>(
+        vec2<f32>(-1.0, -1.0),
+        vec2<f32>(3.0, -1.0),
+        vec2<f32>(-1.0, 3.0),
+    );
+    return vec4<f32>(pos[vi], 0.0, 1.0);
+}
+
 @fragment
-fn fs_rubble(in: VOut) -> @location(0) vec4<f32> {
-    // 2x2 conservative depth occlusion against internal-resolution `hit_pos[cur].w` so
-    // foreground walls and pillars clip cleanly at RenderScale::Two without 2-pixel halos.
+fn fs_depth_seed(@builtin(position) clip: vec4<f32>) -> @builtin(frag_depth) f32 {
+    // 2x2 conservative depth seed from internal-resolution `hit_pos[cur].w` so foreground
+    // walls and pillars clip cleanly at RenderScale::Two without 2-pixel halos.
     let out_sz = vec2<f32>(rubble.cam_misc.y, rubble.cam_misc.z);
     let int_sz = vec2<f32>(rubble.cam_misc.w, rubble.cam_misc2.x);
     let int_max = vec2<i32>(int_sz) - vec2<i32>(1);
-    let uv_int = in.clip.xy * (int_sz / max(out_sz, vec2<f32>(1.0)));
+    let uv_int = clip.xy * (int_sz / max(out_sz, vec2<f32>(1.0)));
     let nearest_px = clamp(vec2<i32>(floor(uv_int)), vec2<i32>(0), int_max);
     let t_nearest = textureLoad(hit_pos, nearest_px, 0).w;
 
@@ -543,16 +712,21 @@ fn fs_rubble(in: VOut) -> @location(0) vec4<f32> {
     let t_min = min(min(t00, t10), min(t01, t11));
     let t_max = max(max(t00, t10), max(t01, t11));
 
-    let t_chip = length(in.world_pos - rubble.cam_origin.xyz);
     var t_scene = mix(mix(t00, t10, frac.x), mix(t01, t11, frac.x), frac.y);
     if (t_max - t_min > 1.5) {
-        // Across a foreground silhouette discontinuity, clip behind the closer surface so
-        // occluded chips never leak a 1-2 px halo past pillar or wall edges.
-        t_scene = select(t_nearest, min(t_nearest, t_min), t_chip > t_min + 0.5);
+        t_scene = min(t_nearest, t_min);
     }
-    if (t_chip > t_scene + 0.02) {
-        discard;
+    if (t_scene <= 0.0 || t_scene >= rubble.cam_misc2.w) {
+        return 0.0;
     }
+    let u = clip.xy / max(out_sz, vec2<f32>(1.0));
+    let sx = mix(-rubble.cam_right.w, rubble.cam_up.w, u.x);
+    let sy = mix(rubble.cam_fwd.w, -rubble.cam_misc.x, u.y);
+    let zv_scene = (t_scene + 0.02) * inverseSqrt(1.0 + sx * sx + sy * sy);
+    return rd_log_depth(zv_scene);
+}
 
+@fragment
+fn fs_rubble(in: VOut) -> @location(0) vec4<f32> {
     return vec4<f32>(in.lit_color, 1.0);
 }
