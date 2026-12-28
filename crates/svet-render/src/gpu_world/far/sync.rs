@@ -948,7 +948,7 @@ impl GpuWorld {
             far.held.insert(at, Held { draws: false, ..h });
             far.suppressed.insert(at);
         }
-        // 2. Restore suppressed draws that are no longer past far_limit or covered by finer.
+        // 2. Restore suppressed draws that sit inside far_limit and lack full finer cover.
         let restore_list: Vec<ClipCoord> = if full_check {
             far.suppressed.iter().copied().collect()
         } else {

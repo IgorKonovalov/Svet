@@ -422,11 +422,14 @@ impl MountainSource {
         let du = ddx.map(|d| (d * u_slope) >> 16);
 
         let (lake_i, lake_slope) = self.lake_curve.eval(p[1]);
-        let lake = i64::from(lake_i);
+        // Smooth C1 outer-basin closure past the central valley (`y > 16,000` or `y < -6,000`,
+        // Plan 0201 Phase 3): leaves `y in [-6,000, +16,000]` bit-identical while closing the
+        // valley into full 1.0-1.5 km outer alpine massifs across +-45,000 voxels (4.5 km).
+        let (lake, d_lake_dy) = outer_lake_taper(p[1], i64::from(lake_i), lake_slope);
         // open = 4096 - (lake * (4096 - u)) / 4096
         let open = 4_096 - ((lake * (4_096 - u)) >> 12);
         let dopen_dx = (lake * du[0]) >> 12;
-        let dopen_dy = ((lake * du[1]) - ((4_096 - u) * lake_slope)) >> 12;
+        let dopen_dy = ((lake * du[1]) - ((4_096 - u) * d_lake_dy)) >> 12;
         (open.clamp(0, 4_096), [dopen_dx, dopen_dy])
     }
 
@@ -775,12 +778,16 @@ impl MountainSource {
             .min(i64::from(i32::MAX)) as i32;
         let dx_hi = (signed_dx_c.abs() + dx_reach).min(i64::from(i32::MAX)) as i32;
         let (u_lo, u_hi) = self.u_curve.range(dx_lo, dx_hi);
-        let (lake_lo, lake_hi) = self.lake_curve.range(origin[1], origin[1] + span);
+        let (raw_lake_lo, raw_lake_hi) = self.lake_curve.range(origin[1], origin[1] + span);
+        let (lake_lo, lake_hi) = outer_lake_range(
+            origin[1],
+            origin[1].saturating_add(span),
+            i64::from(raw_lake_lo),
+            i64::from(raw_lake_hi),
+        );
         // open = 4096 - lake * (4096 - u) / 4096: minimized at (lake_hi, u_lo), maximized at (lake_lo, u_hi).
-        let open_lo =
-            (4_096 - ((i64::from(lake_hi) * (4_096 - i64::from(u_lo))) >> 12)).clamp(0, 4_096);
-        let open_hi =
-            (4_096 - ((i64::from(lake_lo) * (4_096 - i64::from(u_hi))) >> 12)).clamp(0, 4_096);
+        let open_lo = (4_096 - ((lake_hi * (4_096 - i64::from(u_lo))) >> 12)).clamp(0, 4_096);
+        let open_hi = (4_096 - ((lake_lo * (4_096 - i64::from(u_hi))) >> 12)).clamp(0, 4_096);
 
         // 5. Bound `bed_raw` (`[20, 160]`) and combine into `raw_i` range.
         let raw_lo =
@@ -1106,7 +1113,7 @@ impl WorldSource for MountainSource {
                     let col = &cols[((by0 + dy) * CHUNK_EDGE + bx0 + dx) as usize];
                     // Ensure the top solid cell in every column evaluates the surface material
                     // (`z = col.terrain`) so snow, scree, meadow and cobble stay consistent
-                    // across clip levels 1..=3.
+                    // across clip levels 1..=5.
                     let sample_z = if tz <= col.terrain && tz + e > col.terrain {
                         col.terrain
                     } else {
@@ -1125,6 +1132,45 @@ impl WorldSource for MountainSource {
 fn raw_valley_x(seed: u64, y: i32) -> i32 {
     let s = GradientNoise::new(seed ^ VALLEY_X_SALT, VALLEY_MEANDER_CELL_LOG2).sample2([0, y]);
     ((i64::from(s.value) * VALLEY_MEANDER_AMP) >> 15) as i32
+}
+
+/// Smooth C1 outer-basin closure on `lake_curve` past `[-6_000, +16_000]` (Plan 0201 Phase 3).
+#[inline]
+fn outer_lake_taper(y: i32, lake: i64, lake_slope: i64) -> (i64, i64) {
+    const SPAN: i64 = 14_000;
+    let yi = i64::from(y);
+    let (dist, sign) = match yi {
+        16_001.. => (yi - 16_000, 1i64),
+        ..=-6_001 => (-6_000 - yi, -1i64),
+        _ => return (lake, lake_slope),
+    };
+    if dist >= SPAN {
+        return (0, 0);
+    }
+    let t = (dist << 16) / SPAN;
+    let t2 = (t * t) >> 16;
+    let w = (1i64 << 16) - (3 * t2 - ((2 * t2 * t) >> 16));
+    let dw_dy = (-sign * ((6 * t * ((1i64 << 16) - t)) >> 16)) / SPAN;
+    ((lake * w) >> 16, (lake * dw_dy) >> 16)
+}
+
+/// Conservative `(lake_lo, lake_hi)` bounds over `[y0, y1]` under [`outer_lake_taper`].
+#[inline]
+fn outer_lake_range(y0: i32, y1: i32, raw_lo: i64, raw_hi: i64) -> (i64, i64) {
+    let (a, b) = (y0.min(y1), y0.max(y1));
+    if a >= -6_000 && b <= 16_000 {
+        return (raw_lo, raw_hi);
+    }
+    let s = |y, v| outer_lake_taper(y, v, 0).0;
+    let hi = if a <= 16_000 && b >= -6_000 {
+        raw_hi
+    } else {
+        s(a, raw_hi).max(s(b, raw_hi))
+    };
+    (
+        s(a, raw_lo).min(s(b, raw_lo)).clamp(0, 4_096),
+        hi.clamp(0, 4_096),
+    )
 }
 
 /// Samples a `GradientNoise` octave with optional exact `(3, 4) / (-4, 3)` integer rotation.

@@ -5,9 +5,9 @@
 //   full 0..32 km range, and shadowed direct key scatter plus shadowed far ground mist beyond
 //   `FROXEL_FAR_KM` (`0.096 km` = `96 m`) when `LIGHTING2_FROXEL` is active (or over `0..32 km`
 //   when `VolumetricQuality::Off`). Column shadow visibility is multi-sampled across each
-//   `1/32` cell's angular footprint out to `1.22 km` (`~12,200` voxels at `0.10 m`) across
-//   `column_map` and `level_columns` so distant canyon walls and mountains never hop across
-//   `32 x 32` texel blocks under camera rotation.
+//   `1/32` cell's angular footprint out to `4.1 km` (`41,000` voxels at `0.10 m`, covering
+//   clip levels `L1..L5` per ADR-0142) across `column_map` and `level_columns` so distant
+//   canyon walls and mountains never hop across `32 x 32` texel blocks under camera rotation.
 // - `sky_aerial_brute` (SKY_AERIAL_BRUTE) integrates the full shadowed ray per internal pixel.
 // Compiled after the prelude, `common.wgsl`, `mirror.wgsl`, `lod_origin_camera.wgsl`,
 // `walk.wgsl`, `sky_atmosphere.wgsl` and `sky.wgsl`.
@@ -51,10 +51,11 @@ fn column_clearance_vis(q: vec3<f32>) -> f32 {
     return clamp((clearance + 0.5) * 0.5, 0.0, 1.0);
 }
 
-// Metric 12-interval stratified column shadow check out to 1.22 km (~12,200 voxels at 0.10 m)
-// along `d_sun` beyond `p` (covering both near mirror and far clip levels without clamping
-// past loaded bounds, Plan 0166 / Plan 0180), using a runtime-opaque trip count so SPIR-V /
-// Mesa NIR / llvmpipe do not unroll nested `column_top_if_loaded` loops into massive IR blocks.
+// Metric 16-interval stratified column shadow check out to 4.1 km (41,000 voxels at 0.10 m)
+// along `d_sun` beyond `p` (covering near mirror and all 5 far clip levels without clamping
+// past loaded bounds, Plan 0166 / Plan 0180 / Plan 0201), using a runtime-opaque trip count so
+// SPIR-V / Mesa NIR / llvmpipe do not unroll nested `column_top_if_loaded` loops into massive
+// IR blocks.
 fn far_sun_vis_with_wall(
     p: vec3<f32>,
     d_sun: vec3<f32>,
@@ -66,10 +67,11 @@ fn far_sun_vis_with_wall(
         return 0.0;
     }
     let inv_vox_m = 1.0 / max(sky.voxel_size, 1e-4);
-    let edges_m = array<f32, 13>(
-        1.5, 5.0, 11.0, 22.0, 38.0, 62.0, 96.0, 155.0, 250.0, 405.0, 635.0, 910.0, 1220.0,
+    let edges_m = array<f32, 17>(
+        1.5, 5.0, 11.0, 22.0, 38.0, 62.0, 96.0, 155.0, 250.0, 405.0,
+        635.0, 910.0, 1280.0, 1800.0, 2450.0, 3250.0, 4100.0,
     );
-    let total_steps = select(0, 13, sky.voxel_size > 0.0);
+    let total_steps = select(0, 17, sky.voxel_size > 0.0);
     var step = select(1, 0, has_wall_tap);
     var vis = 1.0;
     while (step < total_steps) {
@@ -149,7 +151,7 @@ fn aerial_cell_max_hit_km(gid_xy: vec2<u32>) -> f32 {
 // Tent-filtered sub-cell multi-sample of `(outdoors, far_sun_vis_column)` across cell `gid_xy`'s
 // 2.3-texel bilinear footprint and depth interval `[s0, s1]` km: full 16-rooks across
 // `[31.25 m, 1.15 km]` where canyon cliff edges and 30..150 m walls sit, 4-rooks across
-// `[1.15 km, 2.60 km]`, and 1 center tap beyond `2.60 km` past the far-field column window.
+// `[1.15 km, 4.20 km]` covering `L3..L5`, and 1 center tap beyond `4.20 km` past `far_limit`.
 fn aerial_cell_vis(
     eye: vec3<f32>,
     center_d: vec3<f32>,
@@ -164,7 +166,7 @@ fn aerial_cell_vis(
     let inv_n = 1.0 / f32(AERIAL_XY);
     let inv_vox = 1000.0 / max(sky.voxel_size, 1e-4);
     let vox_km = max(sky.voxel_size, 1e-4) * 0.001;
-    if (s0 >= 2.60 && !(need_sun && dot(center_d, d_sun) > 0.7)) {
+    if (s0 >= 4.20 && !(need_sun && dot(center_d, d_sun) > 0.7)) {
         let w_far = eye + center_d * (0.5 * (s0 + s1) * inv_vox);
         if (!aerial_point_outdoors(w_far)) {
             return vec2<f32>(0.0);

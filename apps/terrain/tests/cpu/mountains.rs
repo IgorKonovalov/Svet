@@ -454,3 +454,113 @@ fn assert_ridge_coarse_matches_fill(src: &MountainSource) -> u64 {
     }
     level1_hash
 }
+
+/// Plan 0201 Phase 3: `MountainSource` evaluates non-flat `1.0-1.5 km` outer massifs across
+/// `+-45,000` voxels (`4.5 km`) in every quadrant with `chunk`/`column`/`coarse_chunk` (`1..=5`)
+/// and `footprint_z_bounds` consistency.
+#[test]
+fn outer_45km_massifs_and_five_level_consistency() {
+    let src = MountainSource::standalone(1);
+
+    // Sample all 4 outer quadrants (`max(|x|, |y|) in [24_000, 45_000]`) plus north cirque
+    // (`y in [28_000, 45_000], |x| <= 12_000`) to confirm non-flat 1.0-1.5 km outer massifs.
+    let quadrants = [
+        ("north-east", 24_000..=45_000, 24_000..=45_000),
+        ("north-west", -45_000..=-24_000, 24_000..=45_000),
+        ("south-east", 24_000..=45_000, -45_000..=-24_000),
+        ("south-west", -45_000..=-24_000, -45_000..=-24_000),
+        ("north-cirque", -12_000..=12_000, 28_000..=45_000),
+    ];
+    for (name, xr, yr) in quadrants {
+        let (mut min_z, mut max_z) = (i32::MAX, i32::MIN);
+        for y in yr.step_by(1_500) {
+            for x in xr.clone().step_by(1_500) {
+                let c = src.column(x, y);
+                min_z = min_z.min(c.terrain);
+                max_z = max_z.max(c.terrain);
+            }
+        }
+        println!(
+            "outer massif {name}: min_z={min_z}, max_z={max_z}, relief={}",
+            max_z - min_z
+        );
+        assert!(
+            (10_000..=MOUNTAIN_MAX_PEAK_Z).contains(&max_z),
+            "{name}: expected 1.0-1.5 km outer massif peaks, got max_z={max_z}"
+        );
+        assert!(
+            max_z - min_z >= 3_500,
+            "{name}: outer massif too flat ({min_z}..={max_z})"
+        );
+    }
+
+    // Verify `footprint_z_bounds` and `chunk`/`column`/`coarse_chunk` (`1..=5`) consistency
+    // across outer `4.5 km` probes (`[32_000, 32_000]`, `[-38_000, 24_000]`, `[0, 40_000]`).
+    let mut full = Chunk::default();
+    let mut col_buf = [AIR; CHUNK_EDGE as usize];
+    for [px, py] in [[32_000, 32_000], [-38_000, 24_000], [0, 40_000]] {
+        let h = src.height(px, py);
+        let fc = ChunkCoord([
+            px.div_euclid(CHUNK_EDGE),
+            py.div_euclid(CHUNK_EDGE),
+            h.div_euclid(CHUNK_EDGE),
+        ]);
+        src.chunk(fc, &mut full);
+        let flo = fc.min_voxel().0;
+        for ly in (0..CHUNK_EDGE).step_by(16) {
+            for lx in (0..CHUNK_EDGE).step_by(16) {
+                WorldSource::column(
+                    &src,
+                    [flo[0] + lx, flo[1] + ly],
+                    flo[2]..flo[2] + CHUNK_EDGE,
+                    &mut col_buf,
+                );
+                for lz in 0..CHUNK_EDGE {
+                    assert_eq!(
+                        col_buf[lz as usize],
+                        chunk_get(&full, [lx, ly, lz]),
+                        "chunk vs column mismatch at ({px},{py})"
+                    );
+                }
+            }
+        }
+        for level in 1..=5u8 {
+            let e = 1i32 << level;
+            let half = e / 2 - 1;
+            let span = CHUNK_EDGE * e;
+            let (fz_lo, fz_hi) = src.footprint_z_bounds([px, py], span);
+            assert!(
+                h >= fz_lo && h <= fz_hi,
+                "level {level} bound ({fz_lo},{fz_hi}) missed h={h} at ({px},{py})"
+            );
+            let at = ClipCoord::new(
+                level,
+                [px.div_euclid(span), py.div_euclid(span), h.div_euclid(span)],
+            );
+            let mut clip = Chunk::default();
+            assert_eq!(
+                src.coarse_chunk(at, MipRule::Half, &mut clip),
+                ClipFill::Cells,
+                "level {level} outer massif at ({px},{py}) must produce Cells"
+            );
+            let r_lo = at.min_voxel().map(|v| v as i32);
+            let cells_per = CHUNK_EDGE / e;
+            let cx0 = (flo[0] - r_lo[0]) / e;
+            let cy0 = (flo[1] - r_lo[1]) / e;
+            let cz0 = (flo[2] - r_lo[2]) / e;
+            for lz in 0..cells_per {
+                for ly in 0..cells_per {
+                    for lx in 0..cells_per {
+                        let got = chunk_get(&clip, [cx0 + lx, cy0 + ly, cz0 + lz]);
+                        let fine = chunk_get(&full, [lx * e + half, ly * e + half, lz * e + half]);
+                        assert_eq!(
+                            got == AIR,
+                            fine == AIR,
+                            "level {level} coarse vs full mismatch at ({px},{py}) cell ({lx},{ly},{lz})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

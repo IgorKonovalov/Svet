@@ -1183,16 +1183,9 @@ pub(super) fn opaque_layers(
     glass: impl Fn(&svet_world::packed::Packed) -> [u64; 8],
 ) -> [u64; 8] {
     match b {
-        Brick::Uniform(m) => {
-            if opaque[usize::from(*m)] {
-                [u64::MAX; 8]
-            } else {
-                [0; 8]
-            }
-        }
+        Brick::Uniform(m) => [if opaque[usize::from(*m)] { u64::MAX } else { 0 }; 8],
         Brick::Full(p) => {
-            let g = glass(p);
-            let m = p.mask();
+            let (g, m) = (glass(p), p.mask());
             [0, 1, 2, 3, 4, 5, 6, 7].map(|z| m[z] & !g[z])
         }
     }

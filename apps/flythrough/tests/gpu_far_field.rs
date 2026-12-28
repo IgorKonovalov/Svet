@@ -12,6 +12,8 @@
 mod clip;
 #[path = "gpu_far_field/filter.rs"]
 mod filter;
+#[path = "gpu_far_field/five_levels.rs"]
+mod five_levels;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
 #[path = "gpu_far_field/sky.rs"]

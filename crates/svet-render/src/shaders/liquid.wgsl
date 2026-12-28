@@ -22,7 +22,7 @@
 //  12  storage, read     liquid_store    the light store (`bake::Store`), read by traced
 //                                        reflections (`CoarseTrace` / `FullTrace`)
 //  13  texture_2d_array<u32> level_materials clip levels' top opaque material ids (`R16Uint`,
-//                                        `(W*32)x(W*32)x3`, matching `level_columns`)
+//                                        `(W*32)x(W*32)x5`, matching `level_columns`)
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 
 @group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
@@ -347,8 +347,8 @@ struct LiquidClipHit {
     level: u32,
 };
 
-// Top opaque material id at clip level `k` (`1..=3`) and clip-cell coordinate `v` from
-// `level_materials` (`R16Uint`, `(W*32)x(W*32)x3`). Clip records store 1-unit opaque masks and
+// Top opaque material id at clip level `k` (`1..=5`) and clip-cell coordinate `v` from
+// `level_materials` (`R16Uint`, `(W*32)x(W*32)x5`). Clip records store 1-unit opaque masks and
 // sentinel `1` for all-opaque bricks (`upload_clip_record`), so material lookup reads the
 // column material tiles instead of touching slot headers.
 fn liquid_clip_level_material(k: u32, v: vec3<i32>) -> u32 {
@@ -482,7 +482,7 @@ fn liquid_far_bed_probe(p_s: vec3<f32>, start_level: u32) -> LiquidFarBed {
     return LiquidFarBed(false, FAR_BED_MAX_M, 0u);
 }
 
-// Walks resident clip level `k` (`1..=3`) along `o + d * t` from world distance `t_in`.
+// Walks resident clip level `k` (`1..=5`) along `o + d * t` from world distance `t_in`.
 // Returns `found = true` on an opaque hit (resolving material when `resolve_mat` is true), or
 // `found = false` with `t` at the level's exit distance so the caller escalates to `k + 1`.
 fn liquid_walk_clip_level(
@@ -586,9 +586,6 @@ fn liquid_walk_clip_level(
                 } else if ((brick_entry & FULL_BIT) == 0u) {
                     let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
                     return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
-                } else if (coarse && k >= 2u) {
-                    let mat = select(0u, liquid_clip_level_material(k, v), resolve_mat);
-                    return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
                 } else {
                     let l = vec3<u32>(lc - b * 8);
                     let idx = l.x + 8u * (l.y + 8u * l.z);
@@ -627,10 +624,10 @@ fn liquid_walk_clip_level(
     return LiquidClipHit(false, tk * cell_vox, axis, 0u, k);
 }
 
-// Unified world-space horizon sky visibility at water surface point `p_s` (Plan 0166):
-// evaluates overhead cover plus 8-azimuth, 4-ring column-horizon occlusion across both the
-// near `column_map` and far `level_columns` identically for near, deep unfloored, and
-// far-field water so steep canyons and alpine valleys have zero `switch_t[0]` discontinuity.
+// Unified world-space horizon sky visibility at water surface point `p_s` (Plan 0166, Plan 0201):
+// evaluates overhead cover plus 8-azimuth, 5-ring column-horizon occlusion across both the
+// near `column_map` and far `level_columns` (`L1..L5`) identically for near, deep unfloored,
+// and far-field water so steep canyons and alpine valleys have zero ring discontinuity.
 fn liquid_surface_sky_vis(p_s: vec3<f32>) -> f32 {
     if ((params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
         return 1.0;
@@ -639,13 +636,13 @@ fn liquid_surface_sky_vis(p_s: vec3<f32>) -> f32 {
     if (!above_column(q)) {
         return 0.0;
     }
-    let rings = array<f32, 4>(64.0, 320.0, 1400.0, 5200.0);
+    let rings = array<f32, 5>(64.0, 320.0, 1400.0, 5200.0, 16000.0);
     var vis_sum = 0.0;
     for (var k = 0u; k < 8u; k++) {
         let phi = f32(k) * (0.25 * PI);
         let u = vec2<f32>(cos(phi), sin(phi));
         var tan_h = 0.0;
-        for (var r = 0u; r < 4u; r++) {
+        for (var r = 0u; r < 5u; r++) {
             let d = rings[r];
             let top = column_top_if_loaded(vec3<f32>(p_s.xy + u * d, p_s.z));
             if (top != COLUMN_NONE_I) {
@@ -678,8 +675,8 @@ fn liquid_inscatter(
 
 // Fast column-gated key light visibility for `CoarseTrace` (`Floor`/`High`) reflections:
 // zero extra 3D shadow march, checking local column clearance and exponential horizon taps out
-// to ~1.12 km toward `sky.key_dir` via `column_top_if_loaded` (covering clip levels 1..=3 so
-// kilometre-scale mountain ridges shadow distant water reflections accurately).
+// to ~3.8 km toward `sky.key_dir` via `column_top_if_loaded` (covering clip levels 1..=5 so
+// 4 km mountain ridges shadow distant water reflections and `LIQ_FAR_WATER` accurately).
 fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
     let l = sky.key_dir;
     if (l.z <= 0.0) {
@@ -690,11 +687,11 @@ fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
     if (!above_column(q0)) {
         return 0.0;
     }
-    let dists = array<f32, 14>(
-        32.0, 96.0, 224.0, 480.0, 900.0, 1500.0, 2200.0,
-        3000.0, 3900.0, 5000.0, 6200.0, 7600.0, 9200.0, 11200.0,
+    let dists = array<f32, 16>(
+        32.0, 96.0, 224.0, 480.0, 900.0, 1500.0, 2200.0, 3000.0,
+        3900.0, 5000.0, 6200.0, 7600.0, 9200.0, 11200.0, 21000.0, 38000.0,
     );
-    for (var i = 0; i < 14; i++) {
+    for (var i = 0; i < 16; i++) {
         let q = q0 + l * dists[i];
         let top = column_top_if_loaded(q);
         if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
@@ -1043,10 +1040,12 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         }
         if (lrec.far_water || !lrec.floor_found) {
-            // Far-field or unfloored deep near water (Plan 0034 Fix 2, Plan 0166): probe bed
-            // depth/material through clip levels, integrate upper-column in-scatter from surface
-            // irradiance, attenuate bed irradiance by Beer-Lambert depth, and zero `mul_rgb`.
-            let bed = liquid_far_bed_probe(p_s, start_level);
+            // Far-field or unfloored deep near water (Plan 0034 Fix 2, Plan 0166, Plan 0201):
+            // probe bed depth/material from the finest resident clip level (`1..=far.levels`) so
+            // dissolved pixels across `L(k) <-> L(k+1)` share the finer bed instead of stepping by
+            // a coarser cell height at the ring join; integrate upper-column in-scatter from
+            // surface irradiance, attenuate bed irradiance by Beer-Lambert depth, and zero `mul_rgb`.
+            let bed = liquid_far_bed_probe(p_s, 1u);
             let bed_l_m = select(1000.0, bed.depth_m / cos_t, bed.found);
             let depth_m = select(max(bed.depth_m, l_m * cos_t), bed.depth_m, lrec.far_water);
             let col_l_m = select(select(1000.0, max(l_m, bed_l_m), bed.found), bed_l_m, lrec.far_water);
