@@ -103,11 +103,11 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
         "1-thread vs 4-thread clip L1..3 hash mismatch"
     );
     assert_eq!(
-        near_1, 0x49b3_e4b1_230a_a62e,
+        near_1, 0xd8be_740f_9cce_03db,
         "pinned near chunk hash drifted"
     );
     assert_eq!(
-        clip_1, 0x1d40_5928_c757_6498,
+        clip_1, 0xac66_f4a7_879d_fc5c,
         "pinned clip L1..3 hash drifted"
     );
 
@@ -131,7 +131,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
             workers,
             persist: PersistConfig::default(),
         };
-        let mut streamer = Streamer::new(Arc::new(src), cfg);
+        let mut streamer = Streamer::new(Arc::new(src.clone()), cfg);
         let focus = VoxelCoord([480, 0, 120]);
         streamer.update(&[focus]);
         let _ = streamer.wait_idle(&mut residency);
@@ -211,11 +211,11 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
         "pinned carpentry/roof hash drifted"
     );
     assert_eq!(
-        fl_near_1, 0x8b4e_ee57_d24f_6cdd,
+        fl_near_1, 0x4f96_7ff0_013c_059a,
         "pinned fleche near hash drifted"
     );
     assert_eq!(
-        fl_clip_1, 0xe233_23a4_2221_09f3,
+        fl_clip_1, 0x4f0a_9fd9_38af_9af6,
         "pinned fleche clip L1..3 hash drifted"
     );
 }

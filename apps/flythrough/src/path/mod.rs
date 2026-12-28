@@ -20,8 +20,8 @@ pub use svet_runtime::tester::{PathMode, Scene};
 
 mod takes;
 pub use takes::{
-    CASTLE_CLOSE, CASTLE_NAVE, CASTLE_NIGHT, ENTITIES_HILLS, RUINS_CANYON, RUINS_NIGHT,
-    RUINS_OVERLOOK, SHOWCASE_CRYSTALS, TAKES, WOODS_EDGE,
+    CASTLE_CLOSE, CASTLE_NAVE, CASTLE_NIGHT, ENTITIES_HILLS, NOTRE_DAME_ROSES, RUINS_CANYON,
+    RUINS_NIGHT, RUINS_OVERLOOK, SHOWCASE_CRYSTALS, TAKES, WOODS_EDGE,
 };
 
 /// The world seed every path is laid against: the fly-through's default `--seed`.
@@ -340,8 +340,43 @@ const RUINS_KEYS: &[Keyframe] = &[
     key(111.0, [1313.5, 1253.5, -497.5], 270.0, -20.0),
 ];
 
+/// Pre-April-2019 `5 cm` Notre-Dame de Paris (`--source notre-dame`): from the Parvis
+/// looking up at the triple portals, Gallery of Kings, West Rose and unequal `69 m` West
+/// Towers; cut into the `12 m` Nave sweeping past the Cavaillé-Coll Organ, Crossing,
+/// `12.9 m` North and South Roses and candlelit Choir stalls; cut into *"La Forêt"* oak
+/// trusses along the inspection catwalk; cut outside to the `96 m` crossing *flèche* and
+/// copper apostles, sweeping past Square Jean-XXIII grown trees down to the Left Bank Quai
+/// (`Plan 0179 Phase 3`).
+pub const NOTRE_DAME: CameraPath = CameraPath {
+    name: "notre-dame",
+    scene: Scene::NotreDame,
+    keys: NOTRE_DAME_KEYS,
+};
+
+const NOTRE_DAME_KEYS: &[Keyframe] = &[
+    // Leg 1: Parvis approach framing triple portals, Gallery of Kings, West Rose and twin towers.
+    key(0.0, [-1180.5, -420.5, 124.5], 16.0, 18.0),
+    key(6.0, [-680.5, -180.5, 220.5], 12.0, 14.0),
+    key(11.0, [-360.5, 0.5, 340.5], 0.0, 12.0),
+    // Leg 2: Nave -> Crossing -> North & South Roses -> candlelit Choir & High Altar Pieta.
+    cut(12.5, [280.5, 0.5, 68.5], 0.0, 14.0),
+    key(18.0, [740.5, 0.5, 84.5], 0.0, 16.0),
+    key(23.5, [1380.5, -40.5, 110.5], 82.0, 26.0),
+    key(28.0, [1416.5, 80.5, 140.5], -90.0, 24.0),
+    key(33.5, [1720.5, 12.5, 68.5], 4.0, 6.0),
+    // Leg 3: Inside "La Foret" medieval oak trusses along the longitudinal catwalk.
+    cut(35.0, [420.5, 22.5, 718.5], 0.0, 2.0),
+    key(42.5, [1040.5, 22.5, 718.5], 0.0, 2.0),
+    // Leg 4: 96 m crossing fleche, copper apostles, Square Jean-XXIII trees & Seine Quai.
+    cut(44.0, [720.5, -680.5, 1260.5], 44.0, 5.0),
+    key(51.0, [1680.5, -960.5, 1080.5], 106.0, -8.0),
+    key(59.0, [-680.5, -1820.5, 86.5], 42.0, 12.0),
+];
+
 /// Every benchmark path, one per scene, by name.
-pub const PATHS: [CameraPath; 7] = [CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, WOODS, RUINS];
+pub const PATHS: [CameraPath; 8] = [
+    CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, WOODS, RUINS, NOTRE_DAME,
+];
 
 impl CameraPath {
     /// The path named `name`, across benchmark paths and take paths.

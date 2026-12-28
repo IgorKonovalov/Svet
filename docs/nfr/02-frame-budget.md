@@ -2800,3 +2800,26 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
   - `outdoor`: `GPU p50` **`10.68 ms`** (base `10.89`), `slotless_stops` **`92 -> 0`**, `ups` p50/p99 `0.02 / 18.69 ms` (`max 52.76 ms < 100 ms`, base `20.13`), `run.json` `sync_us` p99 **`14.68 ms`** (base `16.23`), `alloc_us` p99 `4.62 ms` (base `4.53`, bounded by `sync_budget_time = 6 ms`), `far_us` p99 **`6.12 ms`** (base `6.63`, max `10.19` vs `13.30`).
   - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
 - **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
+
+## Notre-Dame `5 cm` stained glass, bespoke sculptures and chandelier polish ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+Post-polish settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
+`--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `b0e85f8c5`,
+unbroken `exclusive` perf lock, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS, NVIDIA GeForce RTX
+3080 Laptop GPU 8 GB, P0 `1740–1755 MHz`, 1-min load `4.45–6.69`, loaded: indicative, `pool_full = 0`;
+`live/p5-nfr/*/run.log`, [`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+
+| cell (`1920x1080`) | profile | `hit` (ms) | `far` (ms) | `skyA` (ms) | `frox` (ms) | `light` (ms) | `den` (ms) | `comp+` (ms) | `gpu frame` (ms) | `wall` p50 (ms) | `frame CPU` p50 (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `parvis 15:00` | Floor | 1.182 | 0.282 | 2.434 | 2.029 | 1.334 | 0.924 | 1.632 | **10.732** (met) | 14.68 | 2.78 |
+| `nave 12:00` | Floor | 1.285 | 0.210 | 2.653 | 1.468 | 1.877 | 2.259 | 1.608 | **12.307** (met) | 15.73 | 2.51 |
+| `south-rose 12:00` | Floor | 1.483 | 0.109 | 3.522 | 2.032 | 1.134 | 1.739 | 1.646 | **12.356** (met) | 15.42 | 1.94 |
+| `choir 22:00` | Floor | 0.962 | 0.164 | 3.305 | 1.388 | 1.680 | 2.254 | 1.621 | **12.388** (met) | 16.09 | 2.52 |
+| `parvis 15:00` | Rich | 1.175 | 0.281 | 2.424 | 3.664 | 2.774 | 0.924 | 1.656 | **13.975** (met) | 17.87 | 2.56 |
+| `nave 12:00` | Rich | 1.275 | 0.210 | 2.638 | 2.618 | 4.345 | 2.262 | 1.640 | **15.991** (met) | 19.41 | 2.52 |
+| `south-rose 12:00` | Rich | 1.486 | 0.109 | 3.522 | 3.739 | 2.422 | 1.742 | 1.664 | **15.497** (met) | 19.02 | 2.45 |
+| `choir 22:00` | Rich | 0.961 | 0.164 | 3.301 | 2.275 | 3.284 | 2.251 | 1.638 | **14.893** (met) | 18.54 | 2.47 |
+
+All 8 settled `Floor` (`10.73–12.39 ms`) and `Rich` (`13.98–15.99 ms`) cells meet `<= 16.6 ms` with
+came-bridged 5-tap stained-glass froxel shafts, exterior glass reflectance, and 8 fixed-slot `BOUNCE`
+nave/choir chandelier lights active.

@@ -2166,6 +2166,7 @@ dependencies = [
 name = "notre-dame"
 version = "0.102.0"
 dependencies = [
+ "flora",
  "svet-assets",
  "svet-sim",
  "svet-world",

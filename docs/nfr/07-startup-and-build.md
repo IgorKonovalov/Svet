@@ -854,3 +854,17 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43
 - **All 4 worlds (`planted::reading::phase3_all_worlds_build_and_ram`):** `outdoor = 1,390.6 ms`
   (`18.63 MB`), `mountains = 491.6 ms` (`2.08 MB`), `ruins = 279.3 ms` (`0.12 MB`; `shared_layers`
   median `278.95 ms`), `atoll = 222.5 ms` (`1.07 MB`), combined **`21.89 MB <= 40 MB`**.
+
+## Notre-Dame `5 cm` warm startup and lavapipe goldens ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+`Floor` `1920x1080`, `r_full = 32, r_lod = 34`, `perf-lock.sh exclusive`,
+[`docs/plans/logs/0179.md`](../plans/logs/0179.md)):
+
+- **Warm startup (`< 3.0 s` met):** `warm-parvis-floor` first frame **`2,110 ms`** (`path-floor`
+  **`1,803 ms`**, `load_ms = 1,286 ms`: pipelines `43.4 ms`, near chunks `149.6 ms`, near light
+  `37.2 ms`, coarse pass `94.0 ms`, far ground `485.9 ms`; `0.83 GB` RSS over 30 frames).
+- **Lavapipe goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `b0e85f8c5`, `perf-lock.sh shared`):**
+  `gpu_notre_dame_golden::north_rose_bounded_rig_golden` (`0.0000 %` diff, `7.58 s < 9.0 s` solo;
+  `13.59 s` under shared load), `gpu_hud_golden` (`5/5`, `0.0000 %` diff, `5.26–7.14 s` each), and
+  `gpu_shader_portability` (`4/4` including Metal call-graph inlining budget).

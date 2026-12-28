@@ -34,7 +34,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `WaterReflection::Off` expires `2026-12-28` (`--water-reflection off` dropped in [Plan 0189](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), enum variant taken by [Plan 0207](plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) Phase 1); `EntitySunShadow::Off` is permanent.
 - **Sunday soak baseline (`2026-12-27`, `e951b1c4`)** ([full entry](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27)) — 8 of 169 failed (`cpu` castle rubble-core check, 2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far); baseline exclusion list for Mode 4 area soaks.
-- **The README's images** — `0` stale shots (`all 18 refreshed for v0.102.0 on 2026-12-27`; `SVET_SHOOT_MEMORY=16G node scripts/shoot-images.mjs --no-build --check` passes `18` of `18` within tolerance).
+- **The README's images** — `0` stale shots (`all 18 refreshed for v0.102.0 on 2026-12-27`; `SVET_SHOOT_MEMORY=16G node scripts/shoot-images.mjs --no-build --check` passes `18` of `18` within tolerance); `notre-dame` flagship stills (`parvis`, `nave`, `south-rose`, `choir 22:00`) are ready candidates for the next `shots.json` gallery pass.
 
 ## Next up
 

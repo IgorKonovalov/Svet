@@ -242,15 +242,15 @@ fn froxel_fbm3(p: vec3<f32>) -> f32 {
     return 0.65 * froxel_noise3(p) + 0.35 * froxel_noise3(p * 2.07 + vec3<f32>(17.3, -9.1, 5.7));
 }
 
-// Slowly drifting 3D indoor dust wisps (`[0.15, 2.25]`, mean ~1.0) across 2.4 m and 0.85 m
-// 3D convection octaves so 2..4 m cathedral sunbeams show clear air structure without washing out.
+// Slowly drifting 3D indoor dust wisps (`[0.45, 1.60]`, mean ~1.02) across 2.4 m and 0.85 m
+// 3D convection octaves so 2..4 m cathedral sunbeams show silky air structure without blotches.
 fn froxel_indoor_wisp(w_m: vec3<f32>, time_s: f32) -> f32 {
     let drift1 = vec3<f32>(0.045, -0.028, 0.022) * time_s;
     let drift2 = vec3<f32>(-0.026, 0.034, 0.038) * time_s;
     let n1 = froxel_fbm3((w_m - drift1) / 2.40);
     let n2 = froxel_noise3((w_m - drift2) / 0.85 + vec3<f32>(11.7, 5.3, -8.9));
     let wisp = clamp(0.72 * n1 + 0.28 * n2, 0.0, 1.0);
-    return 0.15 + 2.10 * smoothstep(0.24, 0.76, wisp);
+    return 0.45 + 1.15 * smoothstep(0.22, 0.78, wisp);
 }
 
 // Metric 8-tap column shadow check out to 1.22 km (~12,200 voxels at 0.10 m) along `d_sun`
@@ -285,17 +285,50 @@ fn froxel_shadow_march(
     coarse_end: f32,
     brick_t: f32,
     use_sky_rule: bool,
-) -> bool {
+) -> Hit {
     march_material = false;
     coarse_span = vec2<f32>(coarse_start, coarse_end);
     brick_coarse_t = brick_t;
     sky_rule = use_sky_rule;
-    let hit = march(o, d, t_max, false).found;
+    let hit = march(o, d, t_max, false);
     sky_rule = false;
     brick_coarse_t = BIG;
     coarse_span = vec2<f32>(BIG, -BIG);
     march_material = true;
     return hit;
+}
+
+// Deterministic metric tangent-plane filter over a stained-glass window at `p_glass`
+// (Plan 0179 Phase 5): integrates a 5-tap (center + 4-ring checkerboard-rotated cross)
+// physical-metre footprint around the glass crossing point so high-frequency `5 cm`
+// stained-glass quarries and `<= 15 cm` lead cames produce silky, continuous jewel-toned
+// volumetric shafts instead of RGB froxel confetti, while keeping `0.10 m`/`0.05 m`
+// invariance and sharp stone pier/mullion shadows at half the cost of an 8-ring filter.
+fn froxel_filter_glass(
+    p_glass: vec3<f32>,
+    ray_dir: vec3<f32>,
+    center_vis: vec3<f32>,
+    has_center: bool,
+    t_sample_m: f32,
+    inv_vox_m: f32,
+    parity: u32,
+) -> vec3<f32> {
+    let a_ref = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(ray_dir.x) > 0.9);
+    let tx = normalize(cross(a_ref, ray_dir));
+    let ty = cross(ray_dir, tx);
+    let r_vox = clamp(0.24 + 0.012 * t_sample_m, 0.26, 0.58) * inv_vox_m;
+    let ang0 = select(0.0, 0.25 * PI, (parity & 1u) != 0u);
+    var sum = select(vec3<f32>(0.0), clamp(center_vis, vec3<f32>(0.0), vec3<f32>(1.0)) * 0.28, has_center);
+    for (var k = 0u; k < 4u; k++) {
+        let ang = ang0 + f32(k) * (0.5 * PI);
+        let p_k = p_glass + (tx * cos(ang) + ty * sin(ang)) * r_vox;
+        let back = r_vox * 1.35 + 0.25 * inv_vox_m;
+        let gt_k = translucent_transmit_dist(p_k - ray_dir * back, ray_dir, 2.0 * back);
+        if (gt_k.w >= 0.0) {
+            sum += 0.18 * clamp(gt_k.xyz, vec3<f32>(0.0), vec3<f32>(1.0));
+        }
+    }
+    return clamp(sum, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
 // Analytic self-shadow distance (in metres) from `w_m` toward unit direction `l_dir` inside `vol`.
@@ -728,6 +761,9 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     let soft_core_vox = 0.22 * inv_vox_m;
     let soft_core2 = soft_core_vox * soft_core_vox;
     var ray_i = select(1u, 0u, run_sun);
+    var sun_origin = w;
+    var came_bridged = false;
+    var came_p = vec3<f32>(0.0);
     while (ray_i < total_rays) {
         let is_sun = ray_i == 0u;
         let li_idx = ray_i - 1u;
@@ -743,12 +779,12 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         var li_color = vec3<f32>(0.0);
         var dist_vox = 0.0;
 
-        var sun_exit_w = w;
+        var sun_exit_w = sun_origin;
         if (is_sun) {
-            if (in_win) {
-                let t_exit = froxel_window_exit_t(w, ray_dir);
-                if (outdoors && froxel_sun_clears_window_mip5(w, ray_dir, t_exit)) {
-                    sun_exit_w = w + ray_dir * t_exit;
+            if (froxel_point_in_window(sun_origin)) {
+                let t_exit = froxel_window_exit_t(sun_origin, ray_dir);
+                if (outdoors && !came_bridged && froxel_sun_clears_window_mip5(sun_origin, ray_dir, t_exit)) {
+                    sun_exit_w = sun_origin + ray_dir * t_exit;
                     need_walk = false;
                 } else {
                     need_walk = true;
@@ -799,7 +835,30 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
 
         var blocked = false;
         if (need_walk) {
-            blocked = froxel_shadow_march(w, ray_dir, t_max, c_start, c_end, b_t, is_sun);
+            let walk_o = select(w, sun_origin, is_sun);
+            let hit = froxel_shadow_march(walk_o, ray_dir, t_max, c_start, c_end, b_t, is_sun);
+            blocked = hit.found;
+            // Thin lead-came bridging (Plan 0179 Phase 5): if a sun ray stops on a `<= 15 cm`
+            // opaque lead came inside a glazed window brick (`TRANSLUCENT_BIT && !LIQUID_ONLY_BIT`),
+            // step past the thin came and reuse the same `froxel_shadow_march` call site to verify
+            // nothing outside (buttress, tower, eave) occludes the sun, then filter the window plane.
+            if (blocked
+                && is_sun
+                && !came_bridged
+                && params.translucent_layers > 0u
+                && (walk.brick_entry & TRANSLUCENT_BIT) != 0u
+                && (walk.brick_entry & LIQUID_ONLY_BIT) == 0u) {
+                let p_hit = sun_origin + ray_dir * hit.t;
+                let p_past = p_hit + ray_dir * (0.20 * inv_vox_m);
+                if (!froxel_point_in_window(p_past)
+                    || !mirror_solid_at(vec3<i32>(floor(p_past)))) {
+                    came_bridged = true;
+                    came_p = p_hit;
+                    sun_origin = p_past;
+                    ray_i -= 1u;
+                    continue;
+                }
+            }
         }
 
         if (is_sun) {
@@ -815,12 +874,35 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if (far_v <= 0.0) {
                     continue;
                 }
-                if (saw_g && params.translucent_layers > 0u) {
-                    vis = clamp(
-                        translucent_transmit(w, ray_dir, end0),
-                        vec3<f32>(0.0),
-                        vec3<f32>(1.0),
-                    ) * far_v;
+                if ((saw_g || came_bridged) && params.translucent_layers > 0u) {
+                    let parity = gid.x + gid.y + gid.z;
+                    if (came_bridged) {
+                        vis = froxel_filter_glass(
+                            came_p,
+                            ray_dir,
+                            vec3<f32>(0.0),
+                            false,
+                            t_sample_m,
+                            inv_vox_m,
+                            parity,
+                        ) * far_v;
+                    } else {
+                        let gt0 = translucent_transmit_dist(w, ray_dir, end0);
+                        if (gt0.w >= 0.0) {
+                            let p_glass = w + ray_dir * gt0.w;
+                            vis = froxel_filter_glass(
+                                p_glass,
+                                ray_dir,
+                                gt0.xyz,
+                                true,
+                                t_sample_m,
+                                inv_vox_m,
+                                parity,
+                            ) * far_v;
+                        } else {
+                            vis = vec3<f32>(far_v);
+                        }
+                    }
                 } else {
                     vis = vec3<f32>(far_v);
                 }
@@ -829,7 +911,19 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if (far_v <= 0.0) {
                     continue;
                 }
-                vis = vec3<f32>(far_v);
+                if (came_bridged && params.translucent_layers > 0u) {
+                    vis = froxel_filter_glass(
+                        came_p,
+                        ray_dir,
+                        vec3<f32>(0.0),
+                        false,
+                        t_sample_m,
+                        inv_vox_m,
+                        gid.x + gid.y + gid.z,
+                    ) * far_v;
+                } else {
+                    vis = vec3<f32>(far_v);
+                }
             }
             if (any(vis > vec3<f32>(0.0))) {
                 if (clouds_bsm_active()) {
@@ -842,7 +936,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
                     let chroma = clamp((peak - trough) / max(peak, 1e-4), 0.0, 1.0);
                     let glass_boost = 1.0 + 0.35 * chroma;
                     let shaft_vis = select(
-                        mix(vec3<f32>(luminance(vis)), vis, 0.80) * glass_boost,
+                        mix(vec3<f32>(luminance(vis)), vis, 0.92) * glass_boost,
                         vis,
                         outdoors,
                     );

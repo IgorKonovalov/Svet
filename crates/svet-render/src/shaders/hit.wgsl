@@ -264,6 +264,7 @@ fn glass_reflected(
     let gs = glass_store_value_and_sky(v, face, has_sky);
     var e_local = gs.value.xyz + lights_on_glass(p, nf);
     var e_sky = vec3<f32>(0.0);
+    var e_sun_front = vec3<f32>(0.0);
     if (has_sky) {
         var sv = gs.sky.x;
         if (gs.sky.y <= 0.0) {
@@ -271,11 +272,30 @@ fn glass_reflected(
             sv = select(0.0, select(0.5, 1.0, nf.z > 0.5), open);
         }
         e_sky = sv * sky_open_irradiance_in(glass_sky_e, face);
+        if ((sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02 && sv > 0.05) {
+            let front_cos = dot(nf, sky.key_dir);
+            if (front_cos > 0.0) {
+                let q_sun = p + nf * (f32(COLUMN_CELL) + 0.5)
+                    + sky.key_dir * (2.5 / glass_dm_per_voxel());
+                if (above_column(q_sun)) {
+                    let key_i = sky.key_e * transmittance(sky_altitude(p), sky.key_dir.z);
+                    e_sun_front = key_i * front_cos;
+                }
+            }
+        }
     }
-    let spec = r * (e_local + e_sky) * (1.0 / PI);
+    let spec = r * (e_local + e_sky + 0.35 * e_sun_front) * (1.0 / PI);
     let m_albedo = materials[m * 4u].xyz;
     let m_opacity = clamp(materials[m * 4u + 2u].z, 0.0, 1.0);
-    let scatter = (1.0 - r) * (0.28 * m_opacity) * m_albedo * e_local * (1.0 / PI);
+    // Diffuse/backscatter pigment reflectance on stained-glass faces (ADR-0121, Plan 0179 Phase 5):
+    // local interior candlelight (`e_local`) plus exterior sky/sun irradiance (`e_sky + e_sun_front`)
+    // so weathered pot-metal stained glass displays its jewel pigment tones and came patterns from
+    // sunlit/skylit exteriors against dark cathedral interiors while staying dark at midnight.
+    let scatter = (1.0 - r) * m_albedo * (
+        (0.28 * m_opacity) * e_local
+            + (0.20 + 0.34 * m_opacity) * e_sky
+            + (0.12 + 0.20 * m_opacity) * e_sun_front
+    ) * (1.0 / PI);
     // Backlit cathedral-glass forward sun scatter (Plan 0155 Phase 4b): when looking from inside
     // out through sunlit stained glass (`above_column` open on the far side of the pane and sun
     // behind the glass), diffuse sunlight adds warm directional glow toward the sun while

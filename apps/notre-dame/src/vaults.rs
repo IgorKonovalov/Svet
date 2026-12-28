@@ -8,6 +8,7 @@
 //! zero vertical sky leaks through any vault web at both `5 cm` and clip levels `1..3`.
 
 use crate::Rows;
+use crate::glass::{LANCET_GRID_H, LANCET_GRID_W, lancet_glass_at};
 use crate::piers::{APSE_INTER_PIERS, APSE_MAIN_PIERS, arcade_span_at_x, pointed_arcade_z};
 use crate::plan::{
     APSE_CX, APSE_CY, CHOIR_END_X, CROSSING_END_X, CROSSING_MID_X, CROSSING_START_X,
@@ -418,6 +419,13 @@ fn apse_tribune_and_clerestory_at(
         if !near_pier && (446..592).contains(&z) && u < 18 - pad {
             let arch_z = pointed_arcade_z(u, 18, 554, 590) - pad;
             if z < arch_z {
+                let on_glass =
+                    (260..=264).contains(&two_r) || (pad > 0 && (two_r - 262).abs() <= p2);
+                if on_glass {
+                    let u_px = ((u + 18) * i32::from(LANCET_GRID_W)) / 36;
+                    let v_px = ((z - 446) * i32::from(LANCET_GRID_H)) / 146;
+                    return Some(lancet_glass_at(u_px, v_px, false, rows));
+                }
                 return Some(AIR);
             }
             return Some(rows.trim);

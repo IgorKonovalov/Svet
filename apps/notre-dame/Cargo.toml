@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
+flora = { path = "../flora" }
 svet-world.workspace = true
 svet-assets.workspace = true
 

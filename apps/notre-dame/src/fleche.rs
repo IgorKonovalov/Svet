@@ -5,13 +5,16 @@
 //! (*coq dore*), plus analytical `coarse_chunk` spire preservation across clip levels `1..3`
 //! (`ADR-0132`, `Plan 0178 Phase 3`).
 
+use std::sync::Arc;
+
 use crate::Rows;
 use crate::carpentry::{
     CATWALK_DECK_Z, CATWALK_DY_CENTER, CATWALK_HALF_W, LOWER_COLLAR_Z, ROOF_RIDGE_Z, WALL_PLATE_Z,
     roof_slope_z, transept_slope_z,
 };
 use crate::plan::CROSSING_MID_X;
-use svet_world::MaterialId;
+use crate::sculptures::{PrefabLibrary, rot_90, rot_180, rot_270};
+use svet_world::{MaterialId, Prefab, Rot, VoxelCoord};
 
 /// Exact apex elevation of the gilded copper rooster atop the 1859 *fleche* (`96.00 m`).
 pub const FLECHE_TOP_Z: i32 = 1920;
@@ -423,4 +426,41 @@ pub fn fleche_at(x: i32, y: i32, z: i32, pad: i32, rows: &Rows) -> Option<Materi
     }
 
     None
+}
+
+/// Builds shared `(Arc<Prefab>, VoxelCoord, Rot)` placements for Viollet-le-Duc's `16`
+/// oxidized verdigris-copper *fleche* statues (`12` Apostles + `4` winged Evangelist
+/// tetramorphs) stepping down the four diagonal apostle ridges (`NE`, `NW`, `SW`, `SE`)
+/// around `(CROSSING_MID_X, 0)` (`Plan 0179 Phase 2`).
+pub fn apostle_placements(lib: &PrefabLibrary) -> Vec<(Arc<Prefab>, VoxelCoord, Rot)> {
+    let mut out = Vec::with_capacity(16);
+    // Four diagonal quadrants `(sx, sy, rot)` around the crossing spire center `(1416, 0)`.
+    let quads = [
+        (1, 1, Rot::IDENTITY),
+        (-1, 1, rot_90()),
+        (-1, -1, rot_180()),
+        (1, -1, rot_270()),
+    ];
+    // Three ascending Apostle tiers per diagonal ridge, seated solidly into the lead ridge.
+    let apostle_steps = [(34, 938), (41, 914), (48, 890)];
+    for (sx, sy, rot) in quads {
+        for (d, z) in apostle_steps {
+            let cx = CROSSING_MID_X + sx * d;
+            let cy = sy * d;
+            out.push((
+                Arc::clone(&lib.apostle),
+                VoxelCoord([cx - 8, cy - 8, z]),
+                rot,
+            ));
+        }
+        // Winged Evangelist tetramorph symbol at the foot of each diagonal ridge (`d = 50, z = 866`).
+        let ex = CROSSING_MID_X + sx * 50;
+        let ey = sy * 50;
+        out.push((
+            Arc::clone(&lib.evangelist),
+            VoxelCoord([ex - 9, ey - 9, 866]),
+            rot,
+        ));
+    }
+    out
 }
