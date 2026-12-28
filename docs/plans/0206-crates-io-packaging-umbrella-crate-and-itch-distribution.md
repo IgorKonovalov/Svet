@@ -1,6 +1,6 @@
 # 0206: Crates.io packaging, umbrella crate and itch.io distribution
 
-> **Status:** approved 2026-12-27
+> **Status:** in-progress
 > **Created:** 2026-12-27
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0145 (proposed), ADR-0001, ADR-0054, ADR-0071, ADR-0130
@@ -132,19 +132,21 @@ macos-x86_64   <- svet-tester-<ver>-macos-x86_64.tar.gz   (unpacked inner folder
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — semver caret manifests, dev-dependency cycle break and 11-crate packaging | dev | not started |
-| 2: `crates/svet` umbrella crate, topological `publish-crates.sh` and `check-publish-hygiene.mjs` CI gate | dev | not started |
-| 3: Idempotent `publish-itch.sh` (`butler push`) and `dist/ITCH-PAGE.md` showcase copy | dev | not started |
+| 1: Walking skeleton — semver caret manifests, dev-dependency cycle break and 11-crate packaging | dev | done |
+| 2: `crates/svet` umbrella crate, topological `publish-crates.sh` and `check-publish-hygiene.mjs` CI gate | dev | done |
+| 3: Idempotent `publish-itch.sh` (`butler push`) and `dist/ITCH-PAGE.md` showcase copy | dev | done |
 | 4: Owner `crates.io` publication and `itch.io` project page launch | human | not started |
 
 ### Notes
 
+- Phase 1: `cargo package --workspace` in Cargo 1.97 visits `publish = false` `apps/*` crates (which use versionless workspace path deps like `atoll -> flora`), so `.crate` tarball verification passes the published library packages explicitly (and `scripts/publish-crates.sh` in Phase 2 does the same).
+
 ### Close triggers
 
-- **Public API changed:** new `svet` umbrella facade crate (`crates/svet`) re-exporting `world`, `sim`, `entity`, `physics`, `assets`, `audio`, `net`, `render`, `app`, `runtime` and opt-in `script_wasm`
-- **Budget readings:** all 12 `.crate` tarballs `< 4 MiB` (`< 10 MiB` `crates.io` cap); `check-publish-hygiene.mjs < 0.2 s`
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** new `svet` umbrella facade crate (`crates/svet`) re-exporting `world`, `sim`, `entity`, `physics`, `assets`, `audio`, `net`, `render`, `app`, `runtime` behind default features and opt-in `script_wasm` / `profiler`
+- **Budget readings:** all 12 `.crate` tarballs `< 4 MiB` compressed (max `svet-audio` `2.5 MiB`, `svet-render` `1.2 MiB`, `svet-world` `411 KiB`, `svet` `7 KiB`, all `< 10 MiB` `crates.io` cap); `check-publish-hygiene.mjs` `16.5 ms` (`< 200 ms`); `Cargo.lock` `0` external version changes
+- **Tip check:** `scripts/lane.sh tip` exit 0 (`7/7` sole tests on lavapipe + `23/23` `ci-cheap.mjs` steps, `live/phase3-tip.log`) on Phase 3 tree
+- **Outstanding `human` phases:** Phase 4 (owner `crates.io` publication and `itch.io` project page launch)
 
 ## Followups
 

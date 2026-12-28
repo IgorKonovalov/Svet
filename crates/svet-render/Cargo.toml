@@ -4,8 +4,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
 rust-version.workspace = true
+documentation = "https://docs.rs/svet-render"
 description = "The voxel engine's wgpu renderer: a GPU mirror of the world, compute ray marching in WGSL, baked light and FSR 2"
+keywords = ["voxel", "wgpu", "ray-marching", "rendering", "game-engine"]
+categories = ["game-engines", "rendering::engine", "graphics"]
+exclude = ["tests/**", "guests/**", "assets/*.py", "live/**"]
+
+[package.metadata.docs.rs]
+targets = ["x86_64-unknown-linux-gnu"]
 
 [lints]
 workspace = true
@@ -32,11 +41,11 @@ log.workspace = true
 naga.workspace = true
 # The `one_frame` example writes its image as a PNG.
 png.workspace = true
-svet-render = { workspace = true, features = ["test-support"] }
+svet-render = { path = ".", features = ["test-support"] }
 # The store's writers, for the tests and examples that build a world by hand.
-svet-world = { workspace = true, features = ["test-support"] }
+svet-world = { path = "../svet-world", features = ["test-support"] }
 # The seeded schedule the mirror oracle drives; it links no GPU API.
-svet-dst.workspace = true
+svet-dst = { path = "../svet-dst" }
 # Rigid-body splash -> shallow-water Fresnel wave integration test in `gpu_water_waves`.
-svet-physics.workspace = true
+svet-physics = { path = "../svet-physics" }
 criterion.workspace = true

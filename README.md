@@ -9,7 +9,7 @@
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![X: @svet_voxel](https://img.shields.io/badge/X-@svet__voxel-black.svg?logo=x)](https://x.com/svet_voxel)
 
-[Download](#try-it-now) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
+[Website](https://svetengine.com) · [Download](#try-it-now) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
 
 <img src="docs/images/banner.webp" alt="Morning panorama over grown voxel woods, conifer spires, valley mist and 1 km hills" width="100%">
 
@@ -157,11 +157,16 @@ Built first-class for humans and automated agents:
 
 ## Use it as a library
 
-Crates are not on crates.io yet; depend on git and pick what you need ([docs/consumer-guide.md](docs/consumer-guide.md)):
+Add the [`svet`](https://docs.rs/svet) umbrella crate (`cargo add svet`) or depend on individual `svet-*` crates ([docs/consumer-guide.md](docs/consumer-guide.md)):
 
 ```toml
 [dependencies]
-svet-world = { git = "https://github.com/IgorKonovalov/Svet" }
+# Umbrella facade re-exporting world, sim, entity, physics, assets, audio, net, render, app, runtime
+svet = "0.102"
+
+# Or pick a single headless crate (or opt out with `default-features = false` on `svet`):
+# svet-world = "0.102"
+# svet = { version = "0.102", default-features = false, features = ["world", "sim", "physics", "net"] }
 ```
 
 Headless deterministic carve returning exact per-material counts:
