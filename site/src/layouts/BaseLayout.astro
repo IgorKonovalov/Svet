@@ -1,0 +1,30 @@
+---
+import "../styles/tokens.css";
+import "../styles/global.css";
+import SEO from "../components/SEO.astro";
+
+export interface Props {
+  title: string;
+  description: string;
+  pathname?: string;
+  noindex?: boolean;
+}
+
+const { title, description, pathname = "/", noindex = false } = Astro.props;
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#080b10" />
+    <SEO title={title} description={description} pathname={pathname} noindex={noindex} />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">
+      Skip to content
+    </a>
+    <slot />
+  </body>
+</html>

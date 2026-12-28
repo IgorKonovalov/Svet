@@ -1,0 +1,23 @@
+---
+import BaseLayout from "../layouts/BaseLayout.astro";
+import meta from "../generated/engine-meta.json";
+
+const title = "Svet — Native Rust Voxel Engine";
+const description =
+  "A native Rust voxel engine for worlds you dig, ray-marched in WGSL compute shaders via wgpu. Library workspace of 12 crates on crates.io.";
+---
+
+<BaseLayout title={title} description={description} pathname="/">
+  <main id="main-content" class="container" style="padding-block: 4rem;">
+    <p class="eyebrow">
+      svet v{meta.version} · Rust {meta.rustVersion}+ · MIT OR Apache-2.0
+    </p>
+    <h1 class="section-title">Svet — Native Rust Voxel Engine</h1>
+    <p class="section-lead">{description}</p>
+    <p>
+      <a href="/llms.txt">llms.txt</a> · <a href="/llms-full.txt">llms-full.txt</a> ·
+      <a href="https://crates.io/crates/svet">crates.io</a> ·
+      <a href="https://docs.rs/svet">docs.rs</a> ({meta.crates.length} published crates)
+    </p>
+  </main>
+</BaseLayout>

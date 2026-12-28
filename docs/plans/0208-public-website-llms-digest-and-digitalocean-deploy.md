@@ -1,6 +1,6 @@
 # 0208: Public website, llms digest and DigitalOcean deploy
 
-> **Status:** approved 2026-12-28
+> **Status:** in-progress 2026-12-28
 > **Created:** 2026-12-28
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0147, ADR-0001, ADR-0071, ADR-0145
@@ -175,7 +175,7 @@ ingress:
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `sync-site.mjs`, `llms-full.txt` digest and Astro 5 scaffold | dev | not started |
+| 1: Walking skeleton — `sync-site.mjs`, `llms-full.txt` digest and Astro 5 scaffold | dev | done (added `site/.nvmrc` per Risks; `sharp` 0.34.5 pinned for DO container `og-card.jpg`) |
 | 2: Landing page sections — hero, downloads, `cargo add svet` quickstart, gallery and crate map | dev | not started |
 | 3: DigitalOcean `.do/app.yaml` spec, `check-site.mjs` cheap gate and isolated `ci.yml` job | dev | not started |
 | 4: Visual browser review and live DigitalOcean App Platform + DNS launch | human | not started |

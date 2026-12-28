@@ -1,0 +1,136 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { PUBLISHED_CRATES, parseCargoToml } from "./check-publish-hygiene.mjs";
+import {
+  buildSiteData,
+  generateMinimalJpeg,
+  inspectJpeg,
+  LLMS_TXT_MAX_BYTES,
+  OG_CARD_MAX_BYTES,
+  OG_HEIGHT,
+  OG_WIDTH,
+  REPO_ROOT,
+  syncSite,
+} from "./sync-site.mjs";
+
+/** Create an isolated temp repo root symlinking read-only repo inputs and fresh `site/`. */
+function makeIsolatedRoot() {
+  const dir = mkdtempSync(join(tmpdir(), "svet-sync-site-"));
+  symlinkSync(join(REPO_ROOT, "Cargo.toml"), join(dir, "Cargo.toml"));
+  symlinkSync(join(REPO_ROOT, "crates"), join(dir, "crates"));
+  symlinkSync(join(REPO_ROOT, "docs"), join(dir, "docs"));
+  mkdirSync(join(dir, "site"), { recursive: true });
+  // Link package.json / node_modules if present so sharp path is exercised when installed.
+  if (existsSync(join(REPO_ROOT, "site", "package.json"))) {
+    cpSync(join(REPO_ROOT, "site", "package.json"), join(dir, "site", "package.json"));
+  }
+  if (existsSync(join(REPO_ROOT, "site", "node_modules"))) {
+    symlinkSync(join(REPO_ROOT, "site", "node_modules"), join(dir, "site", "node_modules"));
+  }
+  return dir;
+}
+
+test("buildSiteData matches Cargo.toml version and extracts non-empty API for all 12 crates", () => {
+  const rootToml = parseCargoToml(readFileSync(join(REPO_ROOT, "Cargo.toml"), "utf8"));
+  const expectedVersion = rootToml["workspace.package"].version;
+
+  const data = buildSiteData(REPO_ROOT);
+  assert.equal(data.engineMeta.version, expectedVersion);
+  assert.equal(data.engineMeta.crates.length, PUBLISHED_CRATES.length);
+
+  const names = data.engineMeta.crates.map((c) => c.name).sort();
+  assert.deepEqual(names, [...PUBLISHED_CRATES].sort());
+
+  for (const name of PUBLISHED_CRATES) {
+    const api = data.apiByCrate.get(name);
+    assert.ok(api, `missing API extraction for ${name}`);
+    assert.ok(api.totalItems > 0, `expected non-empty public API items for ${name}`);
+    assert.ok(
+      data.llmsFullTxt.includes(`### \`${name}\``),
+      `llms-full.txt must contain section for ${name}`,
+    );
+  }
+
+  assert.ok(
+    Buffer.byteLength(data.llmsTxt, "utf8") <= LLMS_TXT_MAX_BYTES,
+    "llms.txt must stay <= 16 KiB",
+  );
+  assert.ok(data.llmsFullTxt.includes("## Consumer Guide & Verified Recipes"));
+});
+
+test("generateMinimalJpeg emits a valid 1200x630 baseline JPEG under budget", () => {
+  const buf = generateMinimalJpeg(OG_WIDTH, OG_HEIGHT);
+  const info = inspectJpeg(buf);
+  assert.equal(info.valid, true, info.reason);
+  assert.equal(info.width, OG_WIDTH);
+  assert.equal(info.height, OG_HEIGHT);
+  assert.ok(buf.length <= OG_CARD_MAX_BYTES);
+  assert.equal(buf[0], 0xff);
+  assert.equal(buf[1], 0xd8);
+  assert.equal(buf[2], 0xff);
+});
+
+test("syncSite is byte-identical across back-to-back runs and --check detects disk drift", async () => {
+  const root = makeIsolatedRoot();
+  try {
+    // Fresh checkout (no gitignored generated files on disk yet): --check passes in memory.
+    const freshCheck = await syncSite(root, { checkOnly: true });
+    assert.equal(freshCheck.ok, true, `fresh check failed: ${freshCheck.drifts.join("; ")}`);
+
+    // First write.
+    const run1 = await syncSite(root, { checkOnly: false });
+    assert.equal(run1.ok, true);
+    assert.ok(run1.ogCardBytes <= OG_CARD_MAX_BYTES);
+
+    const files = [
+      join(root, "site", "src", "generated", "engine-meta.json"),
+      join(root, "site", "public", "llms.txt"),
+      join(root, "site", "public", "llms-full.txt"),
+      join(root, "site", "public", "media", "og-card.jpg"),
+    ];
+    const snap1 = files.map((f) => readFileSync(f));
+
+    // Validate og-card.jpg bytes directly.
+    const ogInfo = inspectJpeg(snap1[3]);
+    assert.equal(ogInfo.valid, true, ogInfo.reason);
+    assert.equal(ogInfo.width, OG_WIDTH);
+    assert.equal(ogInfo.height, OG_HEIGHT);
+
+    // Second write must be byte-identical.
+    const run2 = await syncSite(root, { checkOnly: false });
+    assert.equal(run2.ok, true);
+    const snap2 = files.map((f) => readFileSync(f));
+    for (let i = 0; i < files.length; i++) {
+      assert.ok(snap1[i].equals(snap2[i]), `back-to-back mismatch in ${files[i]}`);
+    }
+
+    // --check passes after sync.
+    const cleanCheck = await syncSite(root, { checkOnly: true });
+    assert.equal(cleanCheck.ok, true);
+
+    // Mutate generated llms.txt on disk -> CLI --check must exit 1.
+    writeFileSync(files[1], `${readFileSync(files[1], "utf8")}\n# drifted\n`);
+    const cli = spawnSync(
+      process.execPath,
+      [join(REPO_ROOT, "scripts", "sync-site.mjs"), "--check", root],
+      { encoding: "utf8" },
+    );
+    assert.equal(cli.status, 1, `expected exit 1 on drifted llms.txt, got ${cli.status}`);
+    assert.match(cli.stderr, /llms\.txt: out of date/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
