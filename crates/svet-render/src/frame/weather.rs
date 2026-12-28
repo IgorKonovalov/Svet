@@ -296,6 +296,14 @@ impl Frame {
         let strike = self.weather.resolved_discharge();
         let output_size = [self.targets.output.width(), self.targets.output.height()];
         let internal_size = [self.targets.width, self.targets.height];
+        let sky_scale = match self.sky.sky.as_ref().and_then(crate::sky::Sky::key_light) {
+            Some((_, b)) => {
+                let key_max = b.illuminance[0].max(b.illuminance[1]).max(b.illuminance[2]);
+                let elev = b.direction[2].clamp(0.0, 1.0);
+                1.0 + key_max * (0.18 + 0.82 * elev) * 0.055
+            }
+            None => 1.0,
+        };
         self.weather.lightning.prepare(LightningPrepare {
             device: &self.device,
             queue: &self.queue,
@@ -307,6 +315,7 @@ impl Frame {
             liquid_mul: self.liquid.composite_inputs(liquid_active)[1],
             exposure_state: self.exposure.state_uniform(),
             liquid_active,
+            sky_scale,
             output_size,
             internal_size,
             active,

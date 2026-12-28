@@ -3,7 +3,7 @@
 > **Status:** in progress
 > **Created:** 2026-12-21
 > **Milestone:** M4, M8 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0134 (proposed), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133, ADR-0136
+> **Related ADRs:** ADR-0134 (accepted), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133, ADR-0136
 > **Runs:** after Plan 0036 (Weather 1, closed) and Plan 0187 (Clouds 1, ADR-0030, closed)
 
 ## TL;DR
@@ -141,7 +141,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 | 2: 5-stage 3D forked lightning, `DirectedStrike` arcs and subterranean `WeatherZone`s | dev | done (`gpu_weather_zones` 8.28 s lavapipe, `pipeline_times` ok; see `### Notes`) |
 | 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio` | dev | done (5/5 `weather_rain` 0.18 s; full storm+2 thunders `+0.0169 ms`/block, `1.16 MiB` RAM) |
 | 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves | human | done (morning window 2026-12-28; Run 8 polish routed to Phase 5, Run 9 Spores approved) |
-| 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings | dev | not started |
+| 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings | dev | done (4 Run 8 polish fixes + 3 lavapipe goldens `0.0000 %` + `WeatherSynth` `0.0157 ms` + RTX 3080 `Floor`/`Rich` `<= 16.6 ms`; `ADR-0134` accepted) |
 
 ### Notes
 
@@ -151,11 +151,13 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 - Owner night-storm visual reference (`2026-12-23`, `@BrandynShips` `https://x.com/BrandynShips/status/2135783885677944887`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-clouds-weather-brandynships-2026-12-23-f4.jpg`): support pure **intra-cloud ("sheet") lightning** as a first-class strike kind in Phase 2—firing Schneider's analytic 3D cloud-pocket multi-scatter glow inside moonlit storm towers without requiring a ground-strike ribbon—so distant/night storms pulse organically between ground bolts.
 - Localized supercell & inspector UX reference (`2026-12-28`, IDEDARY *Realmdive 07* `6VC9N1TmyU0`, [`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md) §3, stills `ref-realmdive07-idedary-2026-12-28-f{1,4}*.jpg`): (a) drive local `anvil_top_m` lift and rain-base lowering in `cloud_march.wgsl`/`cloud_bsm.wgsl` from a bounded 2D convective cell envelope (not global `clouds.shell.x` alone) plus low froxel scud when a storm core intersects mountain slopes; and (b) expose `Here` (overhead) vs `Coming` (upwind-spawned) triggers and an `over you:` local `StormSample` readout in `Tab::Weather` (`+0` `RenderSettings` rows).
 
+- Phase 5 minor same-crate file notes: split `crates/svet-audio/src/weather.rs` into `weather/{rain,thunder}.rs` (staying well under `1,200` lines), updated `crates/svet-render/src/{lightning.rs,frame/weather.rs,shaders/composite.wgsl}` for physical sky-scaled bolt radiance, overlap-normalized corona halo, and material-tinted post-meter canyon return-stroke flashes, and visually verified RTX 3080 canyon stills (`live/stills/ruins-canyon-{00010,00617,01040}.png`) plus all 3 lavapipe golden fixtures (`storm_curtain_bolt.png`, `storm_rainbow.png`, `cave_zone_drip_arcs.png`).
+
 ### Close triggers
 
 - **Public API changed:** `svet_render::{StormFront, StormSample, DirectedStrike, WeatherZone, WeatherZoneKind, MAX_WEATHER_ZONES}`, `Frame::set_weather_zones`, `svet_audio::{WeatherAudio, ThunderStrike, Command::SetWeatherAudio, Command::TriggerThunder}`
-- **Budget readings:** `docs/nfr.md` §2 (curtain/rainbow, `lightning`, `fall_map` zones), §3 (`LightningMesh` VRAM) and §9 (`WeatherSynth` RAM and paired `256`-frame mixer callback ms)
+- **Budget readings:** `docs/nfr.md` §2 (`StormFront` curtain/bow `+0.10–0.12 ms`, `gpu:lightning` `0.006 ms` peak / `+0.16–0.17 ms` combined `<= 0.45 ms`, RTX 3080 `Floor` `10.32–11.91 ms` / `Rich` `13.23 ms <= 16.6 ms`), §3 (`LightningMesh` lazy `70.3 KiB <= 216 KiB`, `WeatherUniform` `1,008 B`, `+0 B` 3D light volume, `frame targets` `637.1 MB` `42.5 %` of `1.5 GB`) and §9 (`WeatherSynth` `1.20 MiB` fixed RAM, `0` allocs, `0.0157 ms` / `256`-frame block `<= 0.05 ms`, 32 turning HRTF voices + storm `0.468 ms <= 1.0 ms`)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none
 
 ## Followups

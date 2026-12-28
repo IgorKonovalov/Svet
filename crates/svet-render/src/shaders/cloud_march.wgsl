@@ -208,8 +208,8 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             if (weather_lightning_pocket_active()) {
                 let pocket_scale = max(
-                    max(max(sky.key_e.x, sky.key_e.y), sky.key_e.z) * 0.22,
-                    max(max(amb_top.x, amb_top.y), amb_top.z) * 4.5 + 3.2,
+                    max(max(sky.key_e.x, sky.key_e.y), sky.key_e.z) * 0.58,
+                    max(max(amb_top.x, amb_top.y), amb_top.z) * 9.0 + 6.8,
                 );
                 s_in += cloud_lightning_pocket(
                     p_m,

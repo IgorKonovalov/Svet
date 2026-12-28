@@ -2800,3 +2800,30 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
   - `outdoor`: `GPU p50` **`10.68 ms`** (base `10.89`), `slotless_stops` **`92 -> 0`**, `ups` p50/p99 `0.02 / 18.69 ms` (`max 52.76 ms < 100 ms`, base `20.13`), `run.json` `sync_us` p99 **`14.68 ms`** (base `16.23`), `alloc_us` p99 `4.62 ms` (base `4.53`, bounded by `sync_budget_time = 6 ms`), `far_us` p99 **`6.12 ms`** (base `6.63`, max `10.19` vs `13.30`).
   - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
 - **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
+
+## Weather 2: moving storm fronts, 3D forked lightning and subterranean zones ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
+
+2-pair interleaved ABBA (`A = --weather clear`, `B = --weather front`) on `ruins lake 09:30` plus
+an active 3D forked-bolt capture (`ruins canyon 09:30 --weather front --frames 1045
+--profiler-freeze-at 1040`, Strike 1 contact `t = 0.0 s`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9
+5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0`,
+`1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf
+lock + 30-frame P0 warmup, 1-min load `7.62–9.38` loaded: indicative; `live/p5-rtx/`,
+[`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+
+| cell (`1920x1080`) | profile | `cloud sky` (ms) | `cloud march` (ms) | `composite` (ms) | `lightning` med / peak (ms) | `precip` (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `floor-clear-1` | Floor (`Clear`) | 0.047 | 0.129 | 0.242 | 0.000 / 0.000 | 0.000 | 10.585 | 614,694,108 |
+| `floor-front-1` | Floor (`Front`, curtain/bow) | 0.057 | 0.182 | 0.280 | 0.000 / 0.000 | 0.000 | **10.409** (met) | 614,694,108 |
+| `floor-front-2` | Floor (`Front`, curtain/bow) | 0.056 | 0.181 | 0.278 | 0.000 / 0.000 | 0.000 | **10.319** (met) | 614,694,108 |
+| `floor-clear-2` | Floor (`Clear`) | 0.048 | 0.131 | 0.239 | 0.000 / 0.000 | 0.000 | 10.079 | 614,694,108 |
+| `floor-bolt` (`canyon`) | Floor (`Front`, active bolt) | 0.057 | 0.181 | 0.344 | 0.000 / **0.006** | 0.016 | **11.910** (met) | 637,083,212 |
+| `rich-clear-1` | Rich (`Clear`) | 0.048 | 0.162 | 0.244 | 0.000 / 0.000 | 0.000 | 12.990 | 632,480,988 |
+| `rich-front-1` | Rich (`Front`, curtain/bow) | 0.057 | 0.237 | 0.282 | 0.000 / 0.000 | 0.000 | **13.232** (met) | 632,480,988 |
+
+Distant rain curtains + antisolar rainbow + storm-cloud belly tint add **`+0.098..+0.102 ms`** on
+`Floor` (`+0.122 ms` on `Rich`, well under `<= 0.20 ms`). Active 3D forked lightning (`lightning.wgsl`)
+peaks at **`0.006 ms`** (`0.004 ms` p99, `0.000 ms` between strikes, `<= 0.25 ms` met), giving a
+combined curtain/bow + cloud-pocket + active bolt + composite flash delta of **`+0.16–0.17 ms`**
+(**met** `<= 0.45 ms`, 2.6x under budget) with total `gpu frame` **`10.32–11.91 ms`** `Floor` and
+**`13.23 ms`** `Rich` (**met** `<= 16.6 ms`).

@@ -987,3 +987,21 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
   - `10 cm` settled Floor: `beach` **`3.37 GB`**, `mountains` **`3.60 GB`**, `ruins` **`3.86 GB`**, `--path ruins` **`3.23 GB`** (all **met** `<= 4.0 GB`; `--path outdoor` `4.12 GB` vs base `4.27 GB`, Rich settled `4.23–5.02 GB`).
   - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
 - **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).
+
+## Weather 2 `LightningMesh` and subterranean `WeatherZone`s ([Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md), [ADR-0134](../adrs/0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md), 2026-12-28)
+
+Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-rtx/`,
+[`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+
+- **Clear weather / idle between bolts / dry caves:** `frame targets` `614,694,108 B` Floor /
+  `632,480,988 B` Rich -> **`+0 B` exact** (lazy `LightningMesh` unallocated; empty `WeatherZone`s
+  leave dry caves byte-identical to `WeatherQuality::Off` with `+0 B`).
+- **Active 3D lightning bolt + `StormFront` + `FallMap` (`floor-bolt`, `ruins canyon` 1080p):**
+  - `LightningMesh` segment buffer (`<= 1,500` segments x `48 B`): **`72,000 B` (`70.3 KiB <= 216 KiB`)**,
+    lazily allocated on first bolt and released on `WeatherQuality::Off`.
+  - `WeatherUniform` (`MAX_WEATHER_ZONES = 16` packed in existing `@group(0)` binding `26`):
+    **`1,008 B` (`<= 1 KiB`)**, `+0` `world_layout` bindings (`SAMPLED_TEXTURES_NEEDED = 24`,
+    `STORAGE_BUFFERS_NEEDED = 13` unchanged).
+  - Schneider 3D cloud-pocket lightning glow: **`+0 B`** extra 3D light volume.
+  - Total `frame targets` during active storm-front + 3D bolt (`floor-bolt`, `1920x1080`):
+    **`637,083,212 B`** (`637.1 MB`, `42.5 %` of `1.5 GB` misc VRAM ceiling).

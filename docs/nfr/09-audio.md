@@ -128,3 +128,20 @@ protocol above. Other benches keep default-flag paired readings unless their pla
   - Audio RAM printed: `pack 3,194,204 B; delay line 116,224 B/voice (7,438,336 B for 64-voice
     pool); buses 24,512 B; tap slots 128 B/voice (8,192 B); tail lines 5,425,152 B (two networks);
     pre-delay line 39,424 B`.
+- **Plan 0182 Phase 5 procedural `WeatherSynth` (`ADR-0134`, 2026-12-28):** `cargo bench -p
+  svet-audio --bench mixer -- "weather:|32 HRTF voices.*turning"`, release build, ROG Zephyrus G15
+  GA503QS, AMD Ryzen 9 5900HS **uncapped** (exclusive perf lock, 1-minute load `7.82 -> 3.83`, CPU
+  `89 -> 84 C`, `3861 -> 3387 MHz`; `live/p5-audio-bench.log`,
+  [`docs/plans/logs/0182.md`](../plans/logs/0182.md)):
+  - `weather: one 256-frame block, idle`: **`0.00075 ms`** (`747.15 ns`, 95 % CI
+    `[746.09, 748.29] ns`; exact `0.0` output).
+  - `weather: one 256-frame block, full storm + drips + 2 overlapping thunders` (layered stereo
+    pink/velvet rain wash + `24`-slot Poisson stone/foliage/puddle drop pool + gapless wind bed +
+    seed-/distance-varied thunder archetypes up to `7.2 s`): **`0.0157 ms`** (`15.725 µs`, 95 % CI
+    `[15.681, 15.770] µs`, **met** `<= 0.050 ms`, 3.2x under budget).
+  - `mixer: one 256-frame block, 32 HRTF voices turning + full storm + 2 thunders`: **`0.4677 ms`**
+    (`467.65 µs`, 95 % CI `[465.52, 470.80] µs`, **met** `<= 1.000 ms`, 2.1x under budget; baseline
+    32 voices turning `492.17 µs` / with direct delay `637.04 µs`).
+  - `WeatherSynth` fixed RAM printed: **`1,254,448 B` (`1.196 MiB`)** (`3.0 s` stereo valley-echo
+    ring + `4` thunder slots supporting `7.5 s` body envelopes, `0 B` WAV assets, `0` callback
+    allocations).

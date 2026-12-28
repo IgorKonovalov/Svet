@@ -231,6 +231,7 @@ pub(crate) struct LightningPrepare<'a> {
     pub(crate) liquid_mul: &'a wgpu::Texture,
     pub(crate) exposure_state: &'a wgpu::Buffer,
     pub(crate) liquid_active: bool,
+    pub(crate) sky_scale: f32,
     pub(crate) output_size: [u32; 2],
     pub(crate) internal_size: [u32; 2],
     pub(crate) active: bool,
@@ -428,7 +429,12 @@ impl LightningState {
                 st.age_s,
                 st.leader,
             ],
-            stage: [st.bolt, st.return_stroke, st.impact, branch_fade],
+            stage: [
+                st.bolt,
+                st.return_stroke,
+                args.sky_scale.max(1.0),
+                branch_fade,
+            ],
             counts: [seg_count, flags, 0, 0],
         };
         args.queue
@@ -494,9 +500,9 @@ fn pack_segments(
     kind: StrikeKind,
 ) -> Vec<LightningSegmentGpu> {
     let base_w = if kind == StrikeKind::Directed && span_m < 120.0 {
-        (span_m * 0.0045).clamp(0.06, 0.35)
+        (span_m * 0.0032).clamp(0.05, 0.24)
     } else {
-        (dist_m * 0.0022).clamp(0.55, 3.2)
+        (dist_m * 0.0014).clamp(0.38, 1.85)
     };
     raw.iter()
         .take(MAX_CHANNEL_SEGMENTS)

@@ -160,9 +160,9 @@ fn vs_lightning(
     let tan_v = 0.5 * (lightning.cam_fwd.w + lightning.cam_misc.x);
     let px_world = (2.0 * z_mid * tan_v) / max(lightning.cam_misc.z, 1.0);
     let is_fork = seg.style.z > 0.5;
-    let min_px = select(1.25, 0.85, is_fork);
+    let min_px = select(1.20, 0.80, is_fork);
     let core_half = max(seg.style.x, px_world * min_px);
-    let halo_mul = select(5.8, 4.4, is_fork);
+    let halo_mul = select(4.8, 3.8, is_fork);
     let half_w = select(core_half, core_half * halo_mul, is_halo);
 
     // Extend ends slightly to close sharp elbows without bright seams, then clip the spine
@@ -209,6 +209,7 @@ fn vs_lightning(
     let age_s = lightning.cam_misc2.z;
     let bolt = lightning.stage.x;
     let ret = lightning.stage.y;
+    let sky_scale = max(lightning.stage.z, 1.0);
     let branch_fade = lightning.stage.w;
     let fade = select(1.0, branch_fade, is_fork);
     let energy = seg.style.w;
@@ -220,20 +221,22 @@ fn vs_lightning(
         age_s < 0.0,
     );
     let leader_gain = select(
-        0.04 * (1.0 - rising),
-        bolt * select(3.2, 2.0, is_fork),
+        0.08 * (1.0 - rising),
+        bolt * select(4.8, 3.0, is_fork),
         age_s < 0.0,
     );
-    let stroke_gain = fade * rising * (1.4 * bolt + 7.5 * ret);
-    let rad = energy * seg_frac * (leader_gain + stroke_gain);
+    let stroke_gain = fade * rising * (2.6 * bolt + 14.5 * ret);
+    let rad = energy * seg_frac * (leader_gain + stroke_gain) * sky_scale;
     if (rad <= 1e-4) {
         return l_collapse();
     }
 
-    let scatter_w = seg_len / (seg_len + half_w * 0.65);
+    // Normalize additive overlap across short jagged segments so the halo stays a translucent
+    // electric blue-violet corona around a razor-sharp white-hot core instead of blooming flat white.
+    let scatter_w = seg_len / (seg_len + half_w * 2.2);
     let rgb = select(
-        vec3<f32>(0.88, 0.93, 1.0) * rad,
-        vec3<f32>(0.34, 0.48, 1.0) * (rad * scatter_w * select(0.24, 0.18, is_fork)),
+        vec3<f32>(0.94, 0.97, 1.0) * rad,
+        vec3<f32>(0.24, 0.44, 1.0) * (rad * scatter_w * select(0.18, 0.14, is_fork)),
         is_halo,
     );
 
@@ -280,9 +283,9 @@ fn fs_lightning(in: VOut) -> @location(0) vec4<f32> {
     var prof = 0.0;
     if (in.is_halo > 0.5) {
         let end_fade = smoothstep(0.0, 0.15, in.uv.x) * smoothstep(1.0, 0.85, in.uv.x);
-        prof = exp(-4.8 * v2) * clamp(2.2 * (1.0 - v2), 0.0, 1.0) * (0.45 + 0.55 * end_fade);
+        prof = exp(-4.2 * v2) * clamp(2.0 * (1.0 - v2), 0.0, 1.0) * (0.45 + 0.55 * end_fade);
     } else {
-        prof = exp(-5.8 * v2) * clamp(2.8 * (1.0 - v2), 0.0, 1.0);
+        prof = exp(-6.8 * v2) * clamp(2.8 * (1.0 - v2), 0.0, 1.0);
     }
     let hdr = in.color_rgb * (prof * l_exposure_now());
     if (max(hdr.x, max(hdr.y, hdr.z)) < 1e-4) {

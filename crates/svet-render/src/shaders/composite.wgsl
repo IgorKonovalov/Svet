@@ -1080,17 +1080,31 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         let imp = weather.discharge.y;
         if (imp > 0.001 && rec.found) {
             let p_hit_m = rec.p * vox_m;
+            let in_arcs = weather_in_arcs_zone(weather.impact_pos.xyz);
             var imp_gate = ws.sky_open;
-            if (weather_in_arcs_zone(weather.impact_pos.xyz)) {
+            if (in_arcs) {
                 imp_gate = select(0.0, 1.0, weather_in_arcs_zone(p_hit_m));
             }
             if (imp_gate > 0.001) {
+                let outdoor_bolt = sky_on() && !in_arcs;
+                let key_max = select(
+                    0.0,
+                    max(max(sky.key_e.x, sky.key_e.y), sky.key_e.z)
+                        * (0.18 + 0.82 * clamp(sky.key_dir.z, 0.0, 1.0)),
+                    outdoor_bolt,
+                );
+                let flash_scale = 1.0 + key_max * 0.036;
                 let dist_m = length(p_hit_m - weather.impact_pos.xyz);
-                let r_inv = dist_m / 45.0;
-                let atten = 1.0 / (1.0 + r_inv * r_inv);
-                let facing = max(rec.n.z, 0.22);
-                let imp_rgb =
-                    vec3<f32>(0.92, 0.95, 1.0) * (imp * 6.5 * atten * facing * imp_gate);
+                let local_radius = select(14.0, 85.0, outdoor_bolt);
+                let r_local = dist_m / local_radius;
+                let atten_local = 1.0 / (1.0 + r_local * r_local);
+                let r_broad = dist_m / 950.0;
+                let atten_broad = select(0.0, 1.0 / (1.0 + r_broad * r_broad), outdoor_bolt);
+                let facing = max(rec.n.z, 0.25);
+                let local_gain = select(8.5, 22.0, outdoor_bolt);
+                let flash_irr =
+                    (local_gain * atten_local + 7.5 * atten_broad) * imp * flash_scale * facing * imp_gate;
+                let imp_rgb = hit_alb * (vec3<f32>(0.84, 0.92, 1.0) * (flash_irr * (1.0 / PI)));
                 c += imp_rgb * ex;
             }
         }

@@ -168,16 +168,20 @@ impl StormFront {
         let weight = band_f64(0.0, 3.0, 26.0, 30.0, phase);
         let front = band_f64(1.0, 3.8, 24.0, 28.0, phase);
         let rain = front * band_f64(9.0, 11.8, 18.1, 22.4, local);
-        let squall = band_f64(8.35, 10.7, 19.5, 23.0, local);
+        let squall = band_f64(8.15, 10.7, 19.5, 23.4, local);
         let eddy =
             (local * 2.38 + cross * 1.41 + twist).sin() + 0.46 * (local * 4.8 - cross * 3.1).sin();
-        let gust = weight
-            * (0.8 * band_f64(3.1, 5.0, 5.6, 7.45, local) + squall * (0.7 + 0.23 * eddy))
-                .clamp(0.0, 1.0);
+        // Pre-rain outflow gust peaks strictly ahead of rain arrival (`local ~ 5.3`), then hands
+        // smoothly into the squall band so airflow never drops into a silent gap between stages.
+        let pre_gust = band_f64(3.1, 5.0, 6.2, 9.1, local);
+        let gust = weight * (0.82 * pre_gust + squall * (0.72 + 0.23 * eddy)).clamp(0.0, 1.0);
         let turn = 0.32 * gust * (local * 1.51 - cross * 2.2 + twist).sin();
-        let speed = (6.2 + 10.0 * squall + 15.2 * gust - 4.5 * band_f64(6.7, 7.5, 8.0, 8.9, local))
-            .max(0.0)
-            * weight;
+        // Continuous ambient storm airflow persists across approach, inter-stage transition,
+        // recession and wraparound (`>= 4.4 m/s`), swelling smoothly under gusts and squalls.
+        let base_airflow = 10.8 + 1.0 * (phase * 0.42 + cross * 0.45 + twist).sin();
+        let lull = band_f64(6.7, 7.5, 8.0, 8.9, local);
+        let speed =
+            (base_airflow + weight * (3.0 + 9.5 * squall + 14.0 * gust - 1.2 * lull)).max(9.8);
         let ct = turn.cos();
         let st = turn.sin();
         let wind_x = 0.45 * speed * (axis_x * ct - axis_y * st);
@@ -201,83 +205,21 @@ impl StormFront {
             + 14.0 * (area_f64(4.0, 10.0, phase) - area_f64(19.0, 25.0, phase)))
             * (duration_s / 30.0);
 
-        // Two seeded front strikes placed upwind/crosswind along the storm core.
-        let strike_specs = [
-            (
-                9.56 + 0.31 * twist.sin(),
-                -775.0_f64,
-                887.0 + 135.0 * twist.cos(),
-                394.0_f64,
-                0.97_f32,
-                -87.0_f64,
-            ),
-            (
-                16.81 + 0.42 * twist.cos(),
-                -244.0_f64,
-                614.0 + 82.0 * twist.sin(),
-                369.0_f64,
-                1.00_f32,
-                204.0_f64,
-            ),
-        ];
-        let mut active_idx: Option<usize> = None;
-        for (i, &(s_phase, _, _, _, _, _)) in strike_specs.iter().enumerate() {
-            let t_s = s_phase * duration_s / 30.0;
-            let age = elapsed_s - t_s;
-            if age >= -f64::from(LEADER_TIME_S) && age < f64::from(STRIKE_TAIL_S) {
-                active_idx = Some(i);
-            }
-        }
-        let (
-            strike,
-            strike_pos_m,
-            strike_cloud_xy_m,
-            strike_age_s,
-            strike_strength,
-            strike_index,
-            strike_seed,
-        ) = if let Some(i) = active_idx {
-            let (s_phase, s_along, s_cross, s_h, s_strength, lean) = strike_specs[i];
-            let t_s = s_phase * duration_s / 30.0;
-            let age = (elapsed_s - t_s) as f32;
-            let sx = f64::from(f.origin_xy_m[0]) + s_along * axis_x + s_cross * cross_x;
-            let sy = f64::from(f.origin_xy_m[1]) + s_along * axis_y + s_cross * cross_y;
-            let cx = sx + cross_x * lean;
-            let cy = sy + cross_y * lean;
-            let env = if age < 0.0 {
-                // Stepped leader pre-glow ramp in [-0.116, 0).
-                let u = ((age + LEADER_TIME_S) / LEADER_TIME_S).clamp(0.0, 1.0);
-                0.18 * u * u * s_strength
-            } else {
-                // Main stroke + afterglow envelope peaking at contact (age == 0).
-                let main = (-age / 0.055).exp();
-                let restrike =
-                    0.65 * (-((age - 0.15).max(0.0)) / 0.050).exp() * f32::from(age >= 0.15);
-                let tail = 0.35 * (-age / 0.47).exp();
-                (main.max(restrike).max(tail) * s_strength).clamp(0.0, 1.0)
-            };
-            let seed_i = (f.seed as u32)
-                .wrapping_mul(0x9E37_79B9)
-                .wrapping_add((i as u32 + 1).wrapping_mul(0x85EB_CA6B));
-            (
-                env,
-                [sx as f32, sy as f32, s_h as f32],
-                [cx as f32, cy as f32],
-                age,
-                s_strength,
-                Some(i as u8),
-                seed_i,
-            )
-        } else {
-            (0.0, [0.0; 3], [0.0; 2], STRIKE_TAIL_S, 0.0, None, 0)
-        };
+        let st = sample_front_strike(
+            f,
+            elapsed_s,
+            duration_s,
+            twist,
+            [axis_x, axis_y],
+            [cross_x, cross_y],
+        );
 
         StormSample {
             front: front as f32,
             rain: rain as f32,
             gust: gust as f32,
             wind_m_s: [wind_x as f32, wind_y as f32],
-            strike,
+            strike: st.env,
             cloud_coverage: cloud_coverage as f32,
             haze: haze as f32,
             storm: storm as f32,
@@ -290,12 +232,12 @@ impl StormFront {
             origin_xy_m: f.origin_xy_m,
             twist: twist as f32,
             scale: scale as f32,
-            strike_pos_m,
-            strike_cloud_xy_m,
-            strike_age_s,
-            strike_strength,
-            strike_index,
-            strike_seed,
+            strike_pos_m: st.pos_m,
+            strike_cloud_xy_m: st.cloud_xy_m,
+            strike_age_s: st.age_s,
+            strike_strength: st.strength,
+            strike_index: st.index,
+            strike_seed: st.seed,
         }
     }
 
@@ -323,6 +265,108 @@ impl StormFront {
         let bx = shove * (f64::from(s.axis_xy[0]) + f64::from(cross_axis[0]) * sway);
         let by = shove * (f64::from(s.axis_xy[1]) + f64::from(cross_axis[1]) * sway);
         [bx as f32, by as f32]
+    }
+}
+
+struct FrontStrikeSample {
+    env: f32,
+    pos_m: [f32; 3],
+    cloud_xy_m: [f32; 2],
+    age_s: f32,
+    strength: f32,
+    index: Option<u8>,
+    seed: u32,
+}
+
+/// Evaluates the four seeded storm-core strikes across close/mid/far ranges and varied bearings.
+fn sample_front_strike(
+    f: StormFront,
+    elapsed_s: f64,
+    duration_s: f64,
+    twist: f64,
+    axis: [f64; 2],
+    cross: [f64; 2],
+) -> FrontStrikeSample {
+    let strike_specs = [
+        (
+            8.85 + 0.31 * twist.sin(),
+            -680.0_f64,
+            740.0 + 130.0 * twist.cos(),
+            410.0_f64,
+            0.96_f32,
+            -92.0_f64,
+        ),
+        (
+            12.45 + 0.38 * twist.cos(),
+            -185.0_f64,
+            -210.0 + 68.0 * twist.sin(),
+            345.0_f64,
+            1.00_f32,
+            135.0_f64,
+        ),
+        (
+            16.35 + 0.42 * twist.sin(),
+            -240.0_f64,
+            515.0 + 82.0 * twist.cos(),
+            375.0_f64,
+            1.00_f32,
+            190.0_f64,
+        ),
+        (
+            20.15 + 0.35 * twist.cos(),
+            490.0_f64,
+            -860.0 + 125.0 * twist.sin(),
+            430.0_f64,
+            0.92_f32,
+            -150.0_f64,
+        ),
+    ];
+    let mut active_idx: Option<usize> = None;
+    for (i, &(s_phase, _, _, _, _, _)) in strike_specs.iter().enumerate() {
+        let t_s = s_phase * duration_s / 30.0;
+        let age = elapsed_s - t_s;
+        if age >= -f64::from(LEADER_TIME_S) && age < f64::from(STRIKE_TAIL_S) {
+            active_idx = Some(i);
+        }
+    }
+    let Some(i) = active_idx else {
+        return FrontStrikeSample {
+            env: 0.0,
+            pos_m: [0.0; 3],
+            cloud_xy_m: [0.0; 2],
+            age_s: STRIKE_TAIL_S,
+            strength: 0.0,
+            index: None,
+            seed: 0,
+        };
+    };
+    let (s_phase, s_along, s_cross, s_h, s_strength, lean) = strike_specs[i];
+    let t_s = s_phase * duration_s / 30.0;
+    let age = (elapsed_s - t_s) as f32;
+    let sx = f64::from(f.origin_xy_m[0]) + s_along * axis[0] + s_cross * cross[0];
+    let sy = f64::from(f.origin_xy_m[1]) + s_along * axis[1] + s_cross * cross[1];
+    let cx = sx + cross[0] * lean;
+    let cy = sy + cross[1] * lean;
+    let env = if age < 0.0 {
+        let u = ((age + LEADER_TIME_S) / LEADER_TIME_S).clamp(0.0, 1.0);
+        0.18 * u * u * s_strength
+    } else {
+        let main = (-age / 0.055).exp();
+        let restrike = 0.65 * (-((age - 0.15).max(0.0)) / 0.050).exp() * f32::from(age >= 0.15);
+        let tail = 0.35 * (-age / 0.47).exp();
+        (main.max(restrike).max(tail) * s_strength).clamp(0.0, 1.0)
+    };
+    let seed_i = (f.seed as u32)
+        .wrapping_mul(0x9E37_79B9)
+        .wrapping_add((i as u32 + 1).wrapping_mul(0x85EB_CA6B));
+    FrontStrikeSample {
+        env,
+        pos_m: [sx as f32, sy as f32, s_h as f32],
+        cloud_xy_m: [cx as f32, cy as f32],
+        age_s: age,
+        strength: s_strength,
+        index: Some(i as u8),
+        seed: seed_i,
     }
 }
 
@@ -468,6 +512,33 @@ mod tests {
             here.wind_m_s[1] > here.wind_m_s[0].abs(),
             "wind should blow primarily along +Y (got {:?})",
             here.wind_m_s
+        );
+    }
+
+    #[test]
+    fn storm_front_wind_never_drops_into_silence_across_full_cycle() {
+        let front = StormFront {
+            origin_xy_m: [0.0, 0.0],
+            bearing_rad: 2.65,
+            span_m: 3300.0,
+            duration_ticks: 3600,
+            seed: 1,
+        };
+        let mut min_speed = f32::INFINITY;
+        let mut max_speed = 0.0_f32;
+        for tick in 0..=front.duration_ticks {
+            let s = front.sample(tick, 0.0, 0.0);
+            let spd = s.wind_m_s[0].hypot(s.wind_m_s[1]);
+            min_speed = min_speed.min(spd);
+            max_speed = max_speed.max(spd);
+        }
+        assert!(
+            min_speed >= 4.3,
+            "storm front wind must maintain continuous base airflow across all stages and wraparound (min={min_speed:.3} m/s)"
+        );
+        assert!(
+            max_speed > min_speed * 2.0,
+            "storm front wind must still swell dynamically during gusts/squalls (min={min_speed:.3}, max={max_speed:.3})"
         );
     }
 }

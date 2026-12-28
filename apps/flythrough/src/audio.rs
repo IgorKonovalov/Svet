@@ -569,14 +569,26 @@ pub(crate) fn weather_audio_target(
     let front = modes.weather_modes.sim.storm_sample();
     let [wx, wy] = st.wind_m_s;
     let speed = wx.hypot(wy);
-    let wind = (speed / 18.0).clamp(0.0, 1.0);
+    let active_storm_preset = front.is_some()
+        || matches!(
+            modes.weather_modes.preset,
+            crate::hud::weather::WeatherPreset::Front
+                | crate::hud::weather::WeatherPreset::Rain
+                | crate::hud::weather::WeatherPreset::Storm
+        );
+    // Keep a continuous living base airflow bed (`>= 0.24`) throughout active storm/rain/front
+    // presets so stage transitions and front wraparound never dip into wind silence.
+    let base_wind = if active_storm_preset { 0.24 } else { 0.0 };
+    let wind = (speed / 16.0).clamp(0.0, 1.0).max(base_wind);
     let wind_pan = if speed > 1e-3 {
         ((wx * right_xy[0] + wy * right_xy[1]) / speed).clamp(-1.0, 1.0)
     } else {
         0.0
     };
     let gust = front.map_or(0.0, |s| s.gust);
-    let storm = front.map_or((st.lightning_per_minute / 8.0).clamp(0.0, 1.0), |s| s.front);
+    let storm = front.map_or((st.lightning_per_minute / 8.0).clamp(0.0, 1.0), |s| {
+        s.front.max(0.18)
+    });
     WeatherAudio {
         rain: st.rain,
         wind,
@@ -757,5 +769,38 @@ mod tests {
         };
         assert!(!flat.take_room(2.666));
         assert_eq!(flat.room, Some(2.666));
+    }
+
+    /// `StormFront` + `weather_audio_target` keeps continuous living airflow (`wind >= 0.22`)
+    /// across the entire `0..duration_ticks` cycle including stage transitions and wraparound.
+    #[test]
+    fn storm_front_audio_wind_has_no_silence_gaps_across_full_cycle() {
+        let mut modes = parse_args_from(argv(&["--source", "ruins", "--weather", "front"]))
+            .expect("parses")
+            .start_modes(0.0);
+        let front = modes
+            .weather_modes
+            .sim
+            .storm_front()
+            .expect("front preset attaches StormFront");
+        let dur = front.duration_ticks;
+        modes.weather_modes.sim.set_tick(0);
+        let mut min_wind = f32::INFINITY;
+        let mut max_wind = 0.0_f32;
+        for step in (0..=dur).step_by(6) {
+            modes.weather_modes.sim.set_tick(step);
+            modes.weather_modes.sim.set_storm_front(Some(front));
+            let wa = weather_audio_target(&modes, crate::cli::RunMode::Ruins, 0.0, [1.0, 0.0]);
+            min_wind = min_wind.min(wa.wind);
+            max_wind = max_wind.max(wa.wind);
+        }
+        assert!(
+            min_wind >= 0.22,
+            "StormFront wind must never drop below 0.22 across 0..duration_ticks (min={min_wind:.4})"
+        );
+        assert!(
+            max_wind > 0.60,
+            "StormFront wind must swell strongly in gusts/squalls (max={max_wind:.4})"
+        );
     }
 }
