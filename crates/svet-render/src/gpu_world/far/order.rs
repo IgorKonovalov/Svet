@@ -32,15 +32,15 @@ struct RingBucket {
 
 /// Per-level, coarse ring-bucketed upload scheduler replacing `BTreeSet<(OrderKey, ClipCoord)>`.
 pub(super) struct FarOrder {
-    level_at: [Option<OrderAt>; 3],
-    needs_rebucket: [bool; 3],
-    unclassified: [Vec<ClipCoord>; 3],
+    level_at: [Option<OrderAt>; N_LEVELS],
+    needs_rebucket: [bool; N_LEVELS],
+    unclassified: [Vec<ClipCoord>; N_LEVELS],
     /// Out-of-cone coarsest-level chunks whose `sweeps_clip` caster test is deferred until
     /// higher-priority in-frustum (`0`) and turn-margin (`1`) buckets drain (ADR-0143).
     untested_casters: Vec<(u64, ClipCoord)>,
-    buckets: [Vec<RingBucket>; 3],
+    buckets: [Vec<RingBucket>; N_LEVELS],
     /// Bit `r` is set when `buckets[l][g * FAR_RINGS + r].items` is non-empty.
-    non_empty: [[u32; FAR_GROUPS]; 3],
+    non_empty: [[u32; FAR_GROUPS]; N_LEVELS],
     radius: i32,
 }
 
@@ -52,12 +52,12 @@ impl FarOrder {
                 .collect::<Vec<_>>()
         };
         Self {
-            level_at: [None; 3],
-            needs_rebucket: [false; 3],
+            level_at: [None; N_LEVELS],
+            needs_rebucket: [false; N_LEVELS],
             unclassified: Default::default(),
             untested_casters: Vec::new(),
-            buckets: [make_level(), make_level(), make_level()],
-            non_empty: [[0; FAR_GROUPS]; 3],
+            buckets: std::array::from_fn(|_| make_level()),
+            non_empty: [[0; FAR_GROUPS]; N_LEVELS],
             radius,
         }
     }
@@ -65,7 +65,7 @@ impl FarOrder {
     /// Queues a newly arrived (or released) pending clip chunk for lazy classification.
     pub(super) fn push(&mut self, at: ClipCoord) {
         let l = usize::from(at.level).saturating_sub(1);
-        if l < 3 && !self.needs_rebucket[l] {
+        if l < N_LEVELS && !self.needs_rebucket[l] {
             self.unclassified[l].push(at);
         }
     }
@@ -76,16 +76,16 @@ impl FarOrder {
     pub(super) fn sync_params(
         &mut self,
         focus: [i32; 3],
-        switch: [u32; 4],
+        switch: [u32; SWITCH_LEN],
         view: Option<StreamView>,
         levels: u8,
-        pending_lens: [usize; 3],
+        pending_lens: [usize; N_LEVELS],
     ) {
         let target: OrderAt = (focus, switch, view, levels);
         for (l, &pending_len) in pending_lens
             .iter()
             .enumerate()
-            .take(usize::from(levels).min(3))
+            .take(usize::from(levels).min(N_LEVELS))
         {
             let rebucket = match self.level_at[l] {
                 None => true,
@@ -123,11 +123,11 @@ impl FarOrder {
     pub(super) fn pop_next(
         &mut self,
         levels: u8,
-        pending: &[HashSet<ClipCoord>; 3],
+        pending: &[HashSet<ClipCoord>; N_LEVELS],
         held_back: &HashSet<ClipCoord>,
         mut over_budget: impl FnMut() -> bool,
     ) -> Option<ClipCoord> {
-        let lv = usize::from(levels).min(3);
+        let lv = usize::from(levels).min(N_LEVELS);
         // Pass 1: in-view and caster groups (0..4), coarsest level first (ADR-0116).
         for l in (0..lv).rev() {
             if pending[l].is_empty() {

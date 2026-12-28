@@ -519,7 +519,7 @@ fn sky_chained(probe: SkyStoreProbe, face: u32, p: vec3<f32>, nf: vec3<f32>, dra
 @compute @workgroup_size(8, 8, 1)
 fn shade(@builtin(global_invocation_id) gid: vec3<u32>) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     shade_px(gid);

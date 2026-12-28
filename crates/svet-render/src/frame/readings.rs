@@ -60,6 +60,23 @@ pub fn far_raster_plane(frame: &Frame) -> Option<&wgpu::Texture> {
     frame.far.plane_target()
 }
 
+/// Number of `"far skirt"` compute dispatches recorded in the last encoded frame (`0` when
+/// inactive or when `WorldSource::macro_surface` returned `None`).
+pub fn far_skirt_dispatches(frame: &Frame) -> u32 {
+    frame.far_skirt.dispatches()
+}
+
+/// Frame-side GPU bytes occupied by the lazy `"far skirt"` output target (`0` when inactive).
+pub fn far_skirt_bytes(frame: &Frame) -> u64 {
+    frame.far_skirt.bytes()
+}
+
+/// The `"far skirt"` pass's output target (`rgba16float`: pre-exposed rgb + `t_km` in a), or
+/// `None` before it is lazily allocated.
+pub fn far_skirt_output(frame: &Frame) -> Option<&wgpu::Texture> {
+    (frame.far_skirt.bytes() > 0).then(|| frame.far_skirt.bound_tex(true))
+}
+
 /// The shader's frame of the frame being encoded (`Params.frame`): the clock a landing's fade
 /// is stamped in, one more than this at the frame its list is applied in.
 pub fn shader_frame(frame: &Frame) -> u32 {

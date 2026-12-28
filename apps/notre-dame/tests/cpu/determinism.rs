@@ -124,6 +124,7 @@ fn one_thread_and_four_thread_chunk_and_clip_hashes_match_and_pin_vector() {
                 clip: Some(ClipResidency {
                     levels: 3,
                     r_clip: 2,
+                    r_clip_inner: None,
                     hysteresis: 1,
                     rule: MipRule::AnySolid,
                 }),
@@ -218,4 +219,134 @@ fn one_thread_and_four_thread_carpentry_roof_and_fleche_hashes_match_and_pin() {
         fl_clip_1, 0x4f0a_9fd9_38af_9af6,
         "pinned fleche clip L1..3 hash drifted"
     );
+}
+
+/// Plan 0201 Phase 3: `NotreDameSource` evaluates continuous Seine water
+/// (`SEINE_WATER_Z = -110`), quays and Left/Right Bank Parisian massing out to `+-42,000`
+/// `5 cm` voxels (`2.1 km`) across `column`, `chunk` and `coarse_chunk` (`1..=5`).
+#[test]
+fn paris_basin_21km_seine_quays_and_five_level_coarse_consistency() {
+    use notre_dame::{
+        PARVIS_Z, QUAY_PARAPET_Z, SEINE_WATER_Z, bank_quay_y, island_y_bounds, site_column,
+    };
+    use svet_world::WorldSource;
+    let src = NotreDameSource::standalone(1);
+    let rows = src.rows;
+
+    // Open Seine river channel extends continuously west (`-42,000`) and east past Ile
+    // Saint-Louis (`+24,000`, `+42,000`), bordered by stone quay parapets and Parisian bank
+    // Mansard blocks across the full `+-42,000` (`2.1 km`) basin.
+    for x in [-42_000, -24_000, 24_000, 42_000] {
+        assert!(
+            island_y_bounds(x).is_none(),
+            "open Seine channel expected at x={x}"
+        );
+        let (y_left, y_right) = bank_quay_y(x);
+        assert!(y_right - y_left >= 4_000, "Seine channel width at x={x}");
+
+        let river = site_column(x, (y_left + y_right) / 2);
+        assert_eq!(river.water_z, SEINE_WATER_Z, "Seine water_z at x={x}");
+        assert!(
+            river.ground_z < SEINE_WATER_Z,
+            "Seine bed below water at x={x}"
+        );
+        assert_eq!(
+            src.material([x, (y_left + y_right) / 2, SEINE_WATER_Z - 1]),
+            rows.water
+        );
+        assert_eq!(
+            src.material([x, (y_left + y_right) / 2, SEINE_WATER_Z]),
+            svet_world::AIR
+        );
+
+        // Quay parapets border both Left and Right Banks.
+        assert_eq!(site_column(x, y_left - 4).ground_z, QUAY_PARAPET_Z);
+        assert_eq!(site_column(x, y_right + 4).ground_z, QUAY_PARAPET_Z);
+
+        // Left Bank (`y <= -40,000`) and Right Bank (`y >= +40,000`) hold Parisian courtyard blocks.
+        let mut saw_left_bldg = false;
+        let mut saw_right_bldg = false;
+        for dy in (0..1_200).step_by(80) {
+            for dx in (0..1_200).step_by(80) {
+                let lc = site_column(x + dx, -40_000 - dy);
+                if lc.bldg_roof_z > PARVIS_Z + 300 {
+                    saw_left_bldg = true;
+                }
+                let rc = site_column(x + dx, 40_000 + dy);
+                if rc.bldg_roof_z > PARVIS_Z + 300 {
+                    saw_right_bldg = true;
+                }
+            }
+        }
+        assert!(
+            saw_left_bldg,
+            "Left Bank Parisian massing missing near x={x}"
+        );
+        assert!(
+            saw_right_bldg,
+            "Right Bank Parisian massing missing near x={x}"
+        );
+    }
+
+    // `coarse_chunk` fills clip levels `1..=5` across the `+-42,000` span with Seine water,
+    // quays and bank roofs.
+    let find_roof = |x0: i32, y0: i32| -> [i32; 3] {
+        for dy in (0..1_200).step_by(32) {
+            for dx in (0..1_200).step_by(32) {
+                let c = site_column(x0 + dx, y0 + dy);
+                if c.bldg_roof_z > PARVIS_Z + 300 {
+                    return [x0 + dx, y0 + dy, c.bldg_roof_z - 8];
+                }
+            }
+        }
+        panic!("no Parisian roof near ({x0}, {y0})");
+    };
+    let left_roof = find_roof(-36_000, -36_000);
+    let right_roof = find_roof(36_000, 36_000);
+    let mut out = svet_world::layout::Chunk::uniform(svet_world::AIR);
+    for level in 1..=svet_world::lod::CLIP_LEVELS {
+        let e = 1i32 << level;
+        let span = svet_world::CHUNK_EDGE * e;
+        let mut saw_water = false;
+        let mut saw_slate = false;
+        for vp in [
+            [-40_000, 500, SEINE_WATER_Z - e],
+            [40_000, 500, SEINE_WATER_Z - e],
+            left_roof,
+            right_roof,
+        ] {
+            let cc = vp.map(|v| v.div_euclid(span));
+            let fill = src.coarse_chunk(
+                svet_world::lod::ClipCoord::new(level, cc),
+                MipRule::AnySolid,
+                &mut out,
+            );
+            match fill {
+                svet_world::lod::ClipFill::Uniform(m) => {
+                    saw_water |= m == rows.water;
+                    saw_slate |= m == rows.slate;
+                }
+                svet_world::lod::ClipFill::Cells => {
+                    for b in out.bricks() {
+                        match b {
+                            &svet_world::layout::Brick::Uniform(m) => {
+                                saw_water |= m == rows.water;
+                                saw_slate |= m == rows.slate;
+                            }
+                            svet_world::layout::Brick::Full(_) => {
+                                for i in 0..512 {
+                                    let m = b.get(i);
+                                    saw_water |= m == rows.water;
+                                    saw_slate |= m == rows.slate;
+                                }
+                            }
+                        }
+                    }
+                }
+                svet_world::lod::ClipFill::Unsupported => panic!("coarse_chunk unsupported"),
+            }
+        }
+        assert!(saw_water, "L{level} missing 2.1 km Seine water");
+        assert!(saw_slate, "L{level} missing 2.1 km Paris bank slate roofs");
+    }
 }

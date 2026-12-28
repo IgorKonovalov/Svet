@@ -431,6 +431,7 @@ mod tests {
                 "source notre-dame",
                 "source mountains",
                 "source specimens",
+                "source nepal",
                 "source cave"
             ]
         );

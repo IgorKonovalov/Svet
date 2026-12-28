@@ -1,6 +1,6 @@
 //! Integer landform, Seine river channels, quay walls, four historic bridges and Parisian
-//! Left/Right Bank massing across the `1.024 km` (`20,480 x 20,480`-voxel) Ile de la Cite
-//! basin (`5 cm` voxels, `20` voxels = `1.00 m`, zero floating point).
+//! Left/Right Bank massing across the `4.2 km` (`+-42,000`-voxel) Ile de la Cite / Paris
+//! basin (`5 cm` voxels, `20` voxels = `1.00 m`, zero floating point; Plan 0177, Plan 0201).
 
 use crate::Rows;
 use svet_world::{AIR, MaterialId};
@@ -107,6 +107,40 @@ impl SiteColumn {
         hi
     }
 
+    /// Pure integer single-column macro surface for `WorldSource::macro_surface` (`ADR-0142`).
+    #[inline]
+    pub fn macro_surface(&self, rows: &Rows) -> svet_world::MacroSurface {
+        if self.bldg_roof_z > self.ground_z {
+            let top = self.bldg_roof_z - 1;
+            return svet_world::MacroSurface {
+                solid_z: top,
+                material: self.building_material(top, rows),
+                liquid: None,
+            };
+        }
+        if self.bridge_hi_z > self.bridge_lo_z {
+            let top = self.bridge_hi_z - 1;
+            let material = if self.bridge_parapet {
+                rows.trim
+            } else {
+                rows.cobble
+            };
+            return svet_world::MacroSurface {
+                solid_z: top,
+                material,
+                liquid: None,
+            };
+        }
+        let solid_z = self.ground_z - 1;
+        let material = self.ground_material(solid_z, rows);
+        let liquid = (self.water_z > self.ground_z).then(|| (self.water_z - 1, rows.water));
+        svet_world::MacroSurface {
+            solid_z,
+            material,
+            liquid,
+        }
+    }
+
     /// Evaluates the exact `5 cm` voxel material at `(x, y, z)`.
     #[inline]
     pub fn material_at(&self, _x: i32, _y: i32, z: i32, rows: &Rows) -> MaterialId {
@@ -136,9 +170,9 @@ impl SiteColumn {
         AIR
     }
 
-    /// Evaluates a coarse clip cell `[zl, zl + e)` at cell scale `e` (`2, 4, 8`) without
+    /// Evaluates a coarse clip cell `[zl, zl + e)` at cell scale `e` (`2, 4, 8, 16, 32`) without
     /// calling `chunk`. Thin bridge arches and parapets use interval intersection so no
-    /// bridge deck or river surface ever punctures at clip levels `1..3`.
+    /// bridge deck or river surface ever punctures at clip levels `1..=5`.
     #[inline]
     pub fn coarse_at(&self, cz: i32, e: i32, rows: &Rows) -> MaterialId {
         let zl = cz * e;
@@ -296,16 +330,23 @@ pub fn island_envelope_y(x: i32) -> (i32, i32) {
 }
 
 /// Active `(y_south, y_north)` shore bounds of Ile de la Cite (`x` in `[-9_200, +4_200]`) or
-/// the western tip of Ile Saint-Louis (`x >= +5_200`), or `None` in the open Seine confluence.
+/// Ile Saint-Louis (`x` in `[+5_200, +19_200]`), or `None` in the open Seine east/west channels
+/// extending past `+-42,000` `5 cm` voxels (`+-2.1 km`, Plan 0201 Phase 3).
 #[inline]
 pub fn island_y_bounds(x: i32) -> Option<(i32, i32)> {
     if (-9200..=4200).contains(&x) {
         let (y_s, y_n) = island_envelope_y(x);
         return (y_n > y_s + 24).then_some((y_s, y_n));
     }
-    if x >= 5200 {
-        // Western prow of Ile Saint-Louis rising across the 50 m channel east of Square Jean-XXIII.
-        let dx = (x - 5200).min(3600);
+    if (5200..=19200).contains(&x) {
+        // Western prow (`5200..8800`), body (`8800..15600`), and eastern Pont de Sully prow
+        // (`15600..19200`) of Ile Saint-Louis; past `x > 19200` the Seine rejoins into one
+        // continuous channel out to `+42,000` (`+2.1 km`).
+        let dx = if x <= 15600 {
+            (x - 5200).min(3600)
+        } else {
+            (19200 - x).max(0)
+        };
         let half_s = 36 + (dx * 980) / 3600;
         let half_n = 36 + (dx * 1240) / 3600;
         return Some((180 - half_s, 180 + half_n));

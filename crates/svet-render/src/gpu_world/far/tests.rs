@@ -274,7 +274,7 @@ fn a_released_pool_serves_another_size() {
 #[test]
 fn the_upload_order_is_in_view_then_coarsest_then_ring() {
     let view = StreamView::new([16384, 0, 0], 8192);
-    let switch = [192.0f32, 480.0, 960.0, 2560.0].map(f32::to_bits);
+    let switch = [192.0f32, 480.0, 960.0, f32::MAX, f32::MAX, 2560.0].map(f32::to_bits);
     let at: OrderAt = ([0; 3], switch, Some(view), 3);
     let key = |level, chunk: [i32; 3], at| order_key(ClipCoord::new(level, chunk), at);
     // Ahead: level 3's chunk at the focus (inside its start) and four chunks out; level 1's
@@ -340,4 +340,81 @@ fn the_upload_order_is_in_view_then_coarsest_then_ring() {
     let two: OrderAt = ([0; 3], switch, Some(view), 2);
     assert!(!key(2, [0, 0, 0], two).3, "level 2 is the coarsest of two");
     assert!(key(2, [0, 0, 0], at).3, "and a fallback under level 3");
+}
+
+/// Plan 0201 Phase 2: `clip_past_far_limit` flags L5 chunks strictly beyond `far_limit`
+/// (`40,960` voxels) while keeping chunks crossing `far_limit`; `clip_inside_finer_ring`
+/// flags chunks strictly inside the conservative raster start while preserving chunks that
+/// overlap the inter-level dissolve band; and 5-level far VRAM reservation stays `<= 680 MB`.
+#[test]
+fn eviction_bounds_and_five_level_far_vram_budget() {
+    let focus = [0, 0, 0];
+    let switch = [864.0, 1856.0, 3712.0, 7424.0, 14848.0, 40960.0];
+
+    // L5 chunk at x = 21 starts at 21 * 2048 = 43,008 -> nearest from focus box [0, 64] is
+    // 43,008 - 64 = 42,944 > 40,960 -> strictly past far_limit.
+    assert!(sync::clip_past_far_limit(
+        ClipCoord::new(5, [21, 0, 0]),
+        focus,
+        &switch
+    ));
+    // L5 chunk at x = 19 spans [38,912, 40,960] -> nearest < 40,960 -> inside far_limit.
+    assert!(!sync::clip_past_far_limit(
+        ClipCoord::new(5, [19, 0, 0]),
+        focus,
+        &switch
+    ));
+
+    // Inner chunks strictly inside conservative raster_start are eligible for covered eviction,
+    // while chunks overlapping the dissolve band `[raster_start, switch[k - 1]]` are never
+    // suppressed.
+    assert!(sync::clip_inside_finer_ring(
+        ClipCoord::new(1, [0, 0, 0]),
+        focus,
+        &switch,
+        5
+    ));
+    assert!(!sync::clip_inside_finer_ring(
+        ClipCoord::new(1, [5, 0, 0]),
+        focus,
+        &switch,
+        5
+    ));
+    assert!(sync::clip_inside_finer_ring(
+        ClipCoord::new(2, [0, 0, 0]),
+        focus,
+        &switch,
+        5
+    ));
+    assert!(sync::clip_inside_finer_ring(
+        ClipCoord::new(5, [0, 0, 0]),
+        focus,
+        &switch,
+        5
+    ));
+    assert!(!sync::clip_inside_finer_ring(
+        ClipCoord::new(5, [7, 0, 0]),
+        focus,
+        &switch,
+        5
+    ));
+
+    // 5-level reserved far VRAM at clip_window = 23 (W = 47, 1504^2 columns/store) and 60 M
+    // MeshPool quads stays <= 680 MB (<= 0.72 GB, docs/nfr.md §3).
+    let w = 2 * 23 + 1; // 47
+    let side = (w * columns::COLUMN_CELLS) as u32; // 1504
+    let col_bytes = columns::mip_bytes(side, side) * N_LEVELS as u64;
+    let store_base = u64::from(side) * u64::from(side) * 8 * N_LEVELS as u64;
+    let store_mips =
+        (u64::from(side / 2) * u64::from(side / 2) + u64::from(side / 4) * u64::from(side / 4)) * 8;
+    let table_bytes =
+        (N_LEVELS as u64 * (w as u64).pow(3) + N_LEVELS as u64 * (w as u64).pow(2)) * 4;
+    let chunks_bytes = N_LEVELS as u64 * (w as u64).pow(3) * CHUNK_ENTRY_BYTES;
+    let pool_bytes = 60_000_000u64 * QUAD_BYTES;
+    let total = col_bytes + store_base + store_mips + table_bytes + chunks_bytes + pool_bytes;
+    let total_mb = total as f64 / 1_000_000.0;
+    assert!(
+        total <= 680_000_000,
+        "reserved 5-level far VRAM {total_mb:.1} MB exceeds 680 MB cap"
+    );
 }

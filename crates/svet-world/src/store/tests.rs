@@ -57,8 +57,8 @@ fn mip_bricks_are_counted_apart_from_bricks() {
     let c = world.brick_census();
     assert_eq!(c.bricks, BrickCensus::default());
     let m = c.mip_bricks;
-    assert_eq!(m.slots, 73);
-    assert_eq!(m.uniform + m.full(), 73);
+    assert_eq!(m.slots, 75);
+    assert_eq!(m.uniform + m.full(), 75);
     assert!(m.full() > 0);
 }
 

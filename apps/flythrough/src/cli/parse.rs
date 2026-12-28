@@ -143,6 +143,7 @@ fn parse_args_with_layers(
     base.mountain_shot = p.args.mountain_shot;
     base.notre_dame_shot = p.args.notre_dame_shot;
     base.specimens_shot = p.args.specimens_shot;
+    base.nepal_shot = p.args.nepal_shot;
     (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
     base.vox.clone_from(&p.args.vox);
     base.settle_source(pre_cli_exposure, false, pre_cli_residency);
@@ -203,6 +204,7 @@ impl Args {
                 | RunMode::Mountains
                 | RunMode::NotreDame
                 | RunMode::Specimens
+                | RunMode::Nepal
         )
     }
 
@@ -226,6 +228,7 @@ impl Args {
             mountain_shot: terrain::MOUNTAIN_SHOT_NAMES[0],
             notre_dame_shot: ::notre_dame::SHOT_NAMES[0],
             specimens_shot: flora::SHOT_NAMES[0],
+            nepal_shot: nepal::SHOT_NAMES[0],
             pose: None,
             eye: None,
             autopilot: false,
@@ -386,6 +389,9 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.specimens && (g.level || g.room.is_some()) {
         return Err(SPECIMENS_REFUSES.to_owned());
     }
+    if g.nepal && (g.level || g.room.is_some()) {
+        return Err(NEPAL_REFUSES.to_owned());
+    }
     Ok(if let Some(edge) = g.room {
         RunMode::Room(edge)
     } else if g.showcase {
@@ -402,6 +408,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
         RunMode::NotreDame
     } else if g.specimens {
         RunMode::Specimens
+    } else if g.nepal {
+        RunMode::Nepal
     } else if g.level {
         RunMode::Level
     } else {
@@ -418,6 +426,8 @@ const MOUNTAINS_REFUSES: &str = "--source mountains builds its own alpine range;
 const NOTRE_DAME_REFUSES: &str = "--source notre-dame builds its own 5 cm site; it does not take \
      --level, --castle, --vault, --room, --save or --replay";
 const SPECIMENS_REFUSES: &str = "--source specimens builds its own plinth studio; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
+const NEPAL_REFUSES: &str = "--source nepal builds its own Himalayan massif; it does not take \
      --level, --castle, --vault, --room, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
      --save, --replay, --vault, --autopilot, --room or --castle";
@@ -497,10 +507,17 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
                 .find(|&n| n == name)
                 .ok_or_else(|| takes(&flora::SHOT_NAMES))?;
         }
+        RunMode::Nepal => {
+            args.nepal_shot = nepal::SHOT_NAMES
+                .into_iter()
+                .find(|&n| n == name)
+                .ok_or_else(|| takes(&nepal::SHOT_NAMES))?;
+        }
         _ => {
             return Err(
                 "--shot frames a source with shots; it needs --source showcase, --source ruins, \
-                 --source beach, --source mountains, --source notre-dame or --source specimens"
+                 --source beach, --source mountains, --source notre-dame, --source specimens or \
+                 --source nepal"
                     .to_owned(),
             );
         }
@@ -551,6 +568,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if mode.is_specimens() && (saves || args.vault || args.castle) {
         return Err(SPECIMENS_REFUSES.to_owned());
+    }
+    if mode.is_nepal() && (saves || args.vault || args.castle) {
+        return Err(NEPAL_REFUSES.to_owned());
     }
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
@@ -662,6 +682,7 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         || args.mode.is_level()
         || args.mode.room().is_some()
         || args.mode.is_specimens()
+        || args.mode.is_nepal()
     {
         None
     } else {

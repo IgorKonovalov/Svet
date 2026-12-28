@@ -17,6 +17,7 @@ cargo run --release -p flythrough -- --source showcase  # the showcase cavern
 cargo run --release -p flythrough -- --source outdoor --time 12:00
 cargo run --release -p flythrough -- --source beach --shot shore
 cargo run --release -p flythrough -- --source mountains --shot lake --time 08:00
+cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00
 cargo run --release -p flythrough -- --help             # every flag and default
 ```
 

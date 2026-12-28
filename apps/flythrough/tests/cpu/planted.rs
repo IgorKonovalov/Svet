@@ -759,7 +759,7 @@ fn turned_copy(item: &svet_world::plant::Item, rot: svet_world::Rot) -> svet_wor
     use svet_world::Rot;
     let (view, anchor) = item.turned(rot);
     let mut copy = svet_world::plant::Item::new(std::sync::Arc::new(view.materialize()), anchor, 1)
-        .with_far_copies([1u8, 2, 3].map(|l| {
+        .with_far_copies([1u8, 2, 3, 4, 5].map(|l| {
             item.far_copy(l, Rot::IDENTITY)
                 .map(|c| c.turned_copy(l, rot))
         }));

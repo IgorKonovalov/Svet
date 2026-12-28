@@ -183,7 +183,7 @@ struct NormalTap {
 
 fn normal_tap(x: vec2<i32>, layer: u32) -> NormalTap {
     var out = NormalTap(false, false, vec4<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), vec2<u32>(0u));
-    let k = min(layer, 3u);
+    let k = min(layer, 5u);
     if (k == 0u || k > far.levels) {
         return out;
     }
@@ -192,11 +192,11 @@ fn normal_tap(x: vec2<i32>, layer: u32) -> NormalTap {
         return out;
     }
     var raw = vec2<u32>(0u);
-    if (layer <= 3u) {
+    if (layer <= 5u) {
         raw = textureLoad(level_store, c, i32(k - 1u), 0).xy;
     } else {
-        let sh = layer - 3u;
-        raw = textureLoad(level_store_mips, vec2<i32>(c.x >> sh, c.y >> sh), i32(layer - 4u)).xy;
+        let sh = layer - 5u;
+        raw = textureLoad(level_store_mips, vec2<i32>(c.x >> sh, c.y >> sh), i32(layer - 6u)).xy;
     }
     out.raw = raw;
     out.found = (raw.x & 1u) != 0u;
@@ -243,7 +243,7 @@ fn normal_layer(
     at_hit: bool,
 ) -> NormalRead {
     let e = f32(COLUMN_CELL << layer);
-    let back = select(0.5 * f32(1u << min(layer, 3u)), 0.0, at_hit);
+    let back = select(0.5 * f32(1u << min(layer, 5u)), 0.0, at_hit);
     let x = (p - nf * back).xy / e;
     let q = x - 0.5;
     let b = vec2<i32>(floor(q));
@@ -316,13 +316,13 @@ fn far_normal_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: 
     let face = f32(COLUMN_CELL);
     let u = log2(fp / f32(COLUMN_CELL));
     var u_ring = 1.0;
-    if (far.levels >= 2u && far.switch_t.y > 0.0) {
-        u_ring += smoothstep(0.75 * far.switch_t.y, far.switch_t.y, dist);
+    for (var k = 2u; k <= far.levels; k++) {
+        let sw = far_switch_at(k - 1u);
+        if (sw > 0.0) {
+            u_ring += smoothstep(0.75 * sw, sw, dist);
+        }
     }
-    if (far.levels >= 3u && far.switch_t.z > 0.0) {
-        u_ring += smoothstep(0.75 * far.switch_t.z, far.switch_t.z, dist);
-    }
-    let top = select(first, 5u, far.levels >= 3u);
+    let top = select(max(first, far.levels), 7u, far.levels >= 5u);
     let u_c = clamp(max(u + 1.0, max(u_ring, f32(first))), f32(first), f32(top));
     var l = min(u32(floor(u_c)), top);
     let w = select(clamp(u_c - f32(l), 0.0, 1.0), 0.0, l >= top);

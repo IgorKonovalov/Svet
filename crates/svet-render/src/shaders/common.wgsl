@@ -203,20 +203,24 @@ struct Lights {
 // levels' cells (far_field.wgsl) and the key light's horizon for their column tiles
 // (key_horizon.wgsl).
 struct FarField {
-    // Clip levels drawn (0: no far field), the level windows' edge W, and the table's first
-    // level entry.
+    // Clip levels drawn (0: no far field, up to 5), the level windows' edge W, and the table's
+    // first level entry.
     levels: u32,
     window: i32,
     table_base: u32,
     // 1 while the coarsest level has an absent entry inside the far limit's ball
     // (`GpuWorld::far_absent`): the hit pass's haze walk (far_field.wgsl) runs only then.
     absent: u32,
-    // Each level's window minimum in its own clip chunks (xyz).
+    // Each level's window minimum in its own clip chunks (xyz) and packed mod3 in w.
     min1: vec4<i32>,
     min2: vec4<i32>,
     min3: vec4<i32>,
-    // Where levels 1, 2 and 3 start along a ray (voxels from the camera), and the far limit.
-    switch_t: vec4<f32>,
+    min4: vec4<i32>,
+    min5: vec4<i32>,
+    // Where levels 1..=4 start along a ray (voxels from the camera).
+    switch_t0: vec4<f32>,
+    // [level 5 start, far_limit, 0.0, 0.0].
+    switch_t1: vec4<f32>,
 };
 
 @group(0) @binding(20) var<uniform> far: FarField;
@@ -243,13 +247,31 @@ fn column_height(top: i32) -> f32 {
 
 @group(0) @binding(24) var level_store_mips: texture_2d<u32>;
 
-// Level `k`'s window minimum in its own clip chunks.
+// Level `k`'s (`1..=5`) window minimum in its own clip chunks.
 fn clip_min(k: u32) -> vec3<i32> {
     switch k {
         case 1u: { return far.min1.xyz; }
         case 2u: { return far.min2.xyz; }
-        default: { return far.min3.xyz; }
+        case 3u: { return far.min3.xyz; }
+        case 4u: { return far.min4.xyz; }
+        default: { return far.min5.xyz; }
     }
+}
+
+// Start distance (voxels) of clip level `idx + 1` (`idx` in `0..5`).
+fn far_switch_at(idx: u32) -> f32 {
+    switch idx {
+        case 0u: { return far.switch_t0.x; }
+        case 1u: { return far.switch_t0.y; }
+        case 2u: { return far.switch_t0.z; }
+        case 3u: { return far.switch_t0.w; }
+        default: { return far.switch_t1.x; }
+    }
+}
+
+// Outer far-field distance limit in voxels (`switch_t[5]`).
+fn far_limit_t() -> f32 {
+    return far.switch_t1.y;
 }
 
 // Unpacks three 10-bit `min.rem_euclid(w)` coordinates packed on the CPU.
@@ -265,7 +287,9 @@ fn clip_min_mod(k: u32) -> vec3<i32> {
     switch k {
         case 1u: { return unpack_mod3(u32(far.min1.w)); }
         case 2u: { return unpack_mod3(u32(far.min2.w)); }
-        default: { return unpack_mod3(u32(far.min3.w)); }
+        case 3u: { return unpack_mod3(u32(far.min3.w)); }
+        case 4u: { return unpack_mod3(u32(far.min4.w)); }
+        default: { return unpack_mod3(u32(far.min5.w)); }
     }
 }
 

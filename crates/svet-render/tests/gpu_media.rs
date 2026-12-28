@@ -703,7 +703,7 @@ fn froxel_indoor_under_far_l1_roof_suppresses_outdoor_mist() {
         }
     }
 
-    let far_switch = [128.0, f32::MAX, f32::MAX, 1.0e9];
+    let far_switch = [128.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1.0e9];
     let make_gpu = |far_on: bool| -> GpuWorld {
         let mut gpu = GpuWorld::with_config(
             &device,

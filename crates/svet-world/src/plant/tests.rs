@@ -545,3 +545,117 @@ fn a_mix_changes_the_pick_not_the_spacing() {
     }
     assert!(sides.iter().flatten().all(|&n| n > 0), "{sides:?}");
 }
+
+/// Counting `PlantSurface` that tracks `sample` calls per scatter layer.
+struct CountingSurface {
+    calls: std::sync::Arc<[std::sync::atomic::AtomicUsize; 2]>,
+}
+
+impl PlantSurface for CountingSurface {
+    fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+        self.calls[usize::from(layer)].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Some((ground(xy[0], xy[1]), u16::MAX))
+    }
+}
+
+/// Wrapper delegating only `plants_near` (no `plants_near_level` override) to serve as the
+/// full-layer bit-identity oracle.
+struct AllLayers<P>(P);
+
+impl<P: Planting> Planting for AllLayers<P> {
+    fn items(&self) -> &[Item] {
+        self.0.items()
+    }
+
+    fn plants_near(&self, xy_min: [i32; 2], xy_max: [i32; 2], out: &mut Vec<Plant>) {
+        self.0.plants_near(xy_min, xy_max, out);
+    }
+
+    fn is_ground(&self, m: MaterialId) -> bool {
+        self.0.is_ground(m)
+    }
+}
+
+/// Plan 0201: `PlantedSource::coarse_chunk` at `level = 1..=5` must be bit-identical to querying
+/// every scatter layer while making `0` `PlantSurface::sample` calls on undergrowth layers whose
+/// items have `far_copy(level) == None` (and `0` calls on all layers once no item writes at
+/// `level`).
+#[test]
+fn coarse_chunk_skips_empty_far_layers_bit_identically() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    // Layer 0: tall 8x8x16 solid canopy (produces L1..L3 far copies under MipRule::Half,
+    // None at L4..L5). Layer 1: tiny 2x2x2 shrub (produces L1 only, None at L2..L5), with a
+    // cross-radius against layer 0 to verify lazy memo dependency preservation.
+    let tall = Prefab::from_fn([8, 8, 16], |_| Some(LEAF));
+    let shrub = Prefab::from_fn([2, 2, 2], |_| Some(WOOD));
+    let tall_item = Item::new(Arc::new(tall), [4, 4, 0], 1).with_far(MipRule::Half);
+    let shrub_item = Item::new(Arc::new(shrub), [1, 1, 0], 1).with_far(MipRule::Half);
+    assert!(tall_item.far_copy(1, Rot::IDENTITY).is_some());
+    assert!(tall_item.far_copy(2, Rot::IDENTITY).is_some());
+    assert!(tall_item.far_copy(3, Rot::IDENTITY).is_some());
+    assert!(tall_item.far_copy(4, Rot::IDENTITY).is_none());
+    assert!(tall_item.far_copy(5, Rot::IDENTITY).is_none());
+    assert!(shrub_item.far_copy(1, Rot::IDENTITY).is_some());
+    assert!(shrub_item.far_copy(2, Rot::IDENTITY).is_none());
+
+    let make_layers = || {
+        vec![
+            Layer {
+                cell_log2: 5,
+                radius: 20,
+                cross: vec![],
+                items: vec![tall_item.clone()],
+                mixes: vec![],
+            },
+            Layer {
+                cell_log2: 4,
+                radius: 8,
+                cross: vec![(0, 12)],
+                items: vec![shrub_item.clone()],
+                mixes: vec![],
+            },
+        ]
+    };
+    let fast_calls = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+    let ref_calls = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
+    let fast_sc = Scattered::new(
+        7,
+        make_layers(),
+        CountingSurface {
+            calls: Arc::clone(&fast_calls),
+        },
+    )
+    .expect("fast scatter");
+    let ref_sc = Scattered::new(
+        7,
+        make_layers(),
+        CountingSurface {
+            calls: Arc::clone(&ref_calls),
+        },
+    )
+    .expect("ref scatter");
+    let fast = PlantedSource::new(hills(), fast_sc);
+    let reference = PlantedSource::new(hills(), AllLayers(ref_sc));
+
+    for level in 1..=crate::clip::CLIP_LEVELS {
+        fast_calls[0].store(0, Ordering::Relaxed);
+        fast_calls[1].store(0, Ordering::Relaxed);
+        let at = ClipCoord::new(level, ChunkCoord([0, 0, 0]));
+        let (mut a, mut b) = (Chunk::default(), Chunk::default());
+        let fa = fast.coarse_chunk(at, MipRule::Half, &mut a);
+        let fb = reference.coarse_chunk(at, MipRule::Half, &mut b);
+        assert_eq!(fa, fb, "fill mismatch at level {level}");
+        assert_eq!(a, b, "chunk mismatch at level {level}");
+        let c0 = fast_calls[0].load(Ordering::Relaxed);
+        let c1 = fast_calls[1].load(Ordering::Relaxed);
+        if level >= 2 {
+            assert_eq!(c1, 0, "shrub layer sampled at level {level}");
+        }
+        if level >= 4 {
+            assert_eq!(
+                c0, 0,
+                "tall layer sampled at level {level} with no far copy"
+            );
+        }
+    }
+}

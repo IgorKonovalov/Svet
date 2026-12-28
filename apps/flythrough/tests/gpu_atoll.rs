@@ -25,8 +25,8 @@ const LIQ_SUBMERGED: u32 = 131_072;
 const LIQ_TIR: u32 = 262_144;
 const LIQ_FAR_WATER: u32 = 524_288;
 const HIT_FOUND: u16 = 1;
-const HIT_REFRACTED: u16 = 512;
-const HIT_UNDER_LIQUID: u16 = 1_024;
+const HIT_REFRACTED: u16 = 1_024;
+const HIT_UNDER_LIQUID: u16 = 2_048;
 
 fn center(v: [i32; 3]) -> [f32; 3] {
     v.map(|c| c as f32 + 0.5)
@@ -195,9 +195,16 @@ fn measure_switch0_seam(
     gpu: &GpuWorld,
     cam: &Camera,
     (rgba_near, near_band_indices): (&[u8], &[usize]),
-    switch_t: [f32; 4],
+    switch_t: [f32; 6],
 ) -> (usize, f32, f32) {
-    let seam_switch = [115.0_f32, switch_t[1], switch_t[2], switch_t[3]];
+    let seam_switch = [
+        115.0_f32,
+        switch_t[1],
+        switch_t[2],
+        switch_t[3],
+        switch_t[4],
+        switch_t[5],
+    ];
     frame.set_far_field(true, seam_switch);
     svet_render::debug::set_far_seam(frame, 0.0, 0.0);
     frame.render(gpu, cam, &LightSettings::at_eye());
@@ -251,7 +258,7 @@ fn sample_1km_horizon(
     let mut refl_sum = 0.0f64;
     let mut max_t = 0.0f32;
     for i in 0..(W * H) as usize {
-        let level = usize::from((h_info[i][3] >> 7) & 3);
+        let level = usize::from((h_info[i][3] >> 7) & 7);
         let lflags = h_lrec[i][3] & 0xFFFF_0000;
         let refl = luma_linear([h_add[i][0], h_add[i][1], h_add[i][2]]);
         if level == 3
@@ -288,7 +295,7 @@ fn shore_renders_palms_turquoise_lagoon_1km_ocean_and_seamless_waterline() {
         return;
     };
 
-    let switch_t = [165.0_f32, 360.0, 860.0, 11_500.0];
+    let switch_t = [165.0_f32, 360.0, 860.0, f32::MAX, f32::MAX, 11_500.0];
     let cfg = GpuWorldConfig {
         budget_bytes: pool,
         clip_window: 36,
@@ -344,7 +351,7 @@ fn shore_renders_palms_turquoise_lagoon_1km_ocean_and_seamless_waterline() {
         let mat = hit_info[i][2];
         let flags = hit_info[i][3];
         let found = (flags & HIT_FOUND) != 0;
-        let level = usize::from((flags >> 7) & 3);
+        let level = usize::from((flags >> 7) & 7);
         let lflags = liq_recs[i][3] & 0xFFFF_0000;
         let t_s = f32::from_bits(liq_recs[i][0]);
         let px = &rgba[i * 4..i * 4 + 4];

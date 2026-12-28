@@ -25,17 +25,19 @@ struct Hills {
     gpu: GpuWorld,
     world: World,
     eye: VoxelCoord,
-    switch: [f32; 4],
+    switch: [f32; 6],
 }
 
 /// The fly-through's `switch_t`: level `k` from `s_k - w_k / 2` voxels, `s_1 = (r_full - 2) 64`,
 /// `s_k = (r_clip - 2) 64 2^(k - 1)`, `w_k = 64 2^(k - 1)`; the far limit `(r_clip - 2) 64 8`.
-fn switch_t(r_full: i32, r_clip: i32) -> [f32; 4] {
+fn switch_t(r_full: i32, r_clip: i32) -> [f32; 6] {
     let s = |k: u32, r: i32| ((r - 2) * 64 * (1 << (k - 1)) - (32 << (k - 1))) as f32;
     [
         s(1, r_full),
         s(2, r_clip),
         s(3, r_clip),
+        f32::MAX,
+        f32::MAX,
         ((r_clip - 2) * 64 * 8) as f32,
     ]
 }
@@ -178,7 +180,7 @@ impl Hills {
         let mut far = 0f32;
         for (p, r) in pos.iter().zip(&info) {
             if r[3] & 1 != 0 {
-                by[usize::from((r[3] >> 7) & 3)] += 1;
+                by[usize::from((r[3] >> 7) & 7)] += 1;
                 far = far.max(p[3]);
             }
         }
@@ -197,7 +199,7 @@ fn assert_far_goldens(r_full: i32, r_clip: i32, frames: u32, shaded: &str, level
     println!("hits by level {by:?}, the farthest at t {far}");
     assert!(by.iter().all(|&n| n > 0), "every level hit: {by:?}");
     assert!(
-        far <= hills.switch[3],
+        far <= hills.switch[5],
         "a hit at t {far} past the far limit"
     );
     assert_golden(shaded, &hills.image(&frame));
@@ -236,7 +238,7 @@ fn the_hills_far_field_hits_every_level() {
     println!("hits by level {by:?}, the farthest at t {far}");
     assert_eq!(by, [18_086, 8_568, 10_711, 4_845], "hits by level");
     assert!(
-        far <= hills.switch[3],
+        far <= hills.switch[5],
         "a hit at t {far} past the far limit"
     );
 }

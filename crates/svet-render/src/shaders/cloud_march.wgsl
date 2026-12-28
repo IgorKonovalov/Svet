@@ -14,6 +14,7 @@
 //   3  storage texture 2d   march_color_out  rgba16float: un-exposed cloud radiance + T
 //   4  storage texture 2d   march_depth_out  r32float: transmittance-weighted cloud depth (m)
 //   5  texture_2d<f32>      hit_pos_in       primary hit buffer (`w = t` in voxels, `BIG` miss)
+//   6  texture_2d<f32>      skirt_in         Tier 2 far skirt (`a = t_km`, `0` on miss/sentinel)
 
 @group(2) @binding(0) var base_noise_in: texture_3d<f32>;
 @group(2) @binding(1) var detail_noise_in: texture_3d<f32>;
@@ -21,6 +22,7 @@
 @group(2) @binding(3) var march_color_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(4) var march_depth_out: texture_storage_2d<r32float, write>;
 @group(2) @binding(5) var hit_pos_in: texture_2d<f32>;
+@group(2) @binding(6) var skirt_in: texture_2d<f32>;
 
 // Near-concentrated monotonic step warp `u in [0, 1] -> [0, 1]`: uniform (`w = 0`) for short
 // paths and progressively denser near `t_start` (`w -> 0.90`) for long low-cloud horizon spans.
@@ -77,7 +79,7 @@ fn cloud_march(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let vox_m = max(params.voxel_size, 1e-4);
-    let hit_range = cloud_quarter_hit_range_m(hit_pos_in, px, vox_m);
+    let hit_range = cloud_quarter_hit_range_m(hit_pos_in, skirt_in, px, vox_m);
     let t_hit_m = hit_range.y;
     let depth_edge = cloud_depth_is_edge(hit_range);
 

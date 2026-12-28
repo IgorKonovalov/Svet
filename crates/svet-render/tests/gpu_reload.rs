@@ -493,7 +493,7 @@ fn far_raster_reloads_and_keeps_old_on_error() {
         &source,
         4,
     );
-    let switch = [96.0, f32::MAX, f32::MAX, 1024.0];
+    let switch = [96.0, f32::MAX, f32::MAX, f32::MAX, f32::MAX, 1024.0];
     let cfg = GpuWorldConfig {
         budget_bytes: 128 << 20,
         clip_window: 6,

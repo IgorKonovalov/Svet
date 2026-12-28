@@ -302,6 +302,7 @@ pub(crate) fn scene_title(args: &Args) -> String {
         RunMode::Mountains => format!("mountains {}", args.mountain_shot),
         RunMode::NotreDame => format!("notre-dame {}", args.notre_dame_shot),
         RunMode::Specimens => format!("specimens {}", args.specimens_shot),
+        RunMode::Nepal => format!("nepal {}", args.nepal_shot),
         RunMode::Room(edge) => format!("room of {edge} voxels"),
     }
 }
@@ -543,7 +544,7 @@ impl Run {
         mut r: Residency,
         l: &mut Loading,
     ) -> Stage {
-        let reach = (self.args.top_span(), self.live_switch()[3]);
+        let reach = (self.args.top_span(), self.live_switch()[5]);
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };

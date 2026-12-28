@@ -20,7 +20,7 @@ fn level_material_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
         size: wgpu::Extent3d {
             width: side,
             height: side,
-            depth_or_array_layers: 3,
+            depth_or_array_layers: u32::from(svet_world::lod::CLIP_LEVELS),
         },
         mip_level_count: 1,
         sample_count: 1,
@@ -94,7 +94,7 @@ impl GpuWorld {
         let l = usize::from(k) - 1;
         let min = far.min[l];
         let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
-        let r = f64::from(far.switch[3]) + 32.0 * 3f64.sqrt();
+        let r = f64::from(far.switch[N_LEVELS]) + 32.0 * 3f64.sqrt();
         let r2 = r * r;
         let stale = far.absent_stale || far.absent_focus != focus;
         if far.absent
@@ -154,8 +154,8 @@ impl GpuWorld {
 
     /// The marked level tiles as the GPU holds them after the last flush
     /// (`debug::far_marked_tiles`); a level not placed reads none.
-    pub(crate) fn far_marked_tiles(&self) -> [Vec<[i32; 2]>; 3] {
-        let mut out: [Vec<[i32; 2]>; 3] = Default::default();
+    pub(crate) fn far_marked_tiles(&self) -> [Vec<[i32; 2]>; N_LEVELS] {
+        let mut out: [Vec<[i32; 2]>; N_LEVELS] = Default::default();
         let Some(f) = self.far.as_ref() else {
             return out;
         };
@@ -330,7 +330,7 @@ impl GpuWorld {
         let w = clip_edge(&self.cfg);
         let l = usize::from(k) - 1;
         let min = far.min[l];
-        if let Some(r) = far.ball {
+        if let Some(r) = far.ball_for(k) {
             let dx = i64::from(col[0] - (min[0] + far.radius));
             let dy = i64::from(col[1] - (min[1] + far.radius));
             let rem = i64::from(r) * i64::from(r) - dx * dx - dy * dy;
@@ -397,7 +397,8 @@ impl GpuWorld {
     /// Writes the changed marks into the chunk table after the levels' entries, in runs
     /// (every mark after [`GpuWorld::set_far`]).
     fn write_marks(&self, far: &mut FarState) {
-        let base = u64::from(self.clip_table_base()) + 3 * (clip_edge(&self.cfg) as u64).pow(3);
+        let base = u64::from(self.clip_table_base())
+            + N_LEVELS as u64 * (clip_edge(&self.cfg) as u64).pow(3);
         if std::mem::take(&mut far.marks_all) {
             far.marks_dirty.clear();
             self.queue

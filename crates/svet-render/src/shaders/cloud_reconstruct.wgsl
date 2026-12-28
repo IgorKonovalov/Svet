@@ -12,6 +12,7 @@
 //   4  storage texture 2d   out_color        current frame's reconstructed colour + T
 //   5  storage texture 2d   out_depth        current frame's reconstructed depth (m)
 //   6  texture_2d<f32>      hit_pos_in       primary hit buffer (`w = t` in voxels, `BIG` miss)
+//   7  texture_2d<f32>      skirt_in         Tier 2 far skirt (`a = t_km`, `0` on miss/sentinel)
 
 @group(2) @binding(0) var march_color_in: texture_2d<f32>;
 @group(2) @binding(1) var march_depth_in: texture_2d<f32>;
@@ -20,6 +21,7 @@
 @group(2) @binding(4) var out_color: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(5) var out_depth: texture_storage_2d<r32float, write>;
 @group(2) @binding(6) var hit_pos_in: texture_2d<f32>;
+@group(2) @binding(7) var skirt_in: texture_2d<f32>;
 
 fn cloud_recon_offset(frame_idx: u32) -> vec2<u32> {
     let m = frame_idx & 3u;
@@ -57,7 +59,7 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let vox_m = max(params.voxel_size, 1e-4);
-    let hit_range = cloud_quarter_hit_range_m(hit_pos_in, px, vox_m);
+    let hit_range = cloud_quarter_hit_range_m(hit_pos_in, skirt_in, px, vox_m);
     let t_cur = hit_range.y;
     let depth_edge = cloud_depth_is_edge(hit_range);
 
@@ -96,7 +98,7 @@ fn cloud_reconstruct(@builtin(global_invocation_id) gid: vec3<u32>) {
                 continue;
             }
             let nb = raw_nb;
-            let nb_t = cloud_quarter_hit_range_m(hit_pos_in, nb, vox_m).y;
+            let nb_t = cloud_quarter_hit_range_m(hit_pos_in, skirt_in, nb, vox_m).y;
             let dw = cloud_bilateral_depth_w(t_cur, nb_t);
             if (dw < 0.05) {
                 continue;

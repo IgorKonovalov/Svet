@@ -347,6 +347,10 @@ impl MountainForest {
 }
 
 impl svet_world::WorldSource for MountainForest {
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        self.base.macro_surface(xy, cell_voxels)
+    }
+
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         self.base.water_tint(chunk_xy)
     }

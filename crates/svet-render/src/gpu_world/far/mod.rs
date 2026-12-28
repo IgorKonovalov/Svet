@@ -54,6 +54,11 @@ use svet_world::stream::StreamView;
 /// The table entry bit of a uniform solid clip chunk; its material is under `MATERIAL_MASK`.
 pub const CLIP_UNIFORM_BIT: u32 = 1 << 31;
 
+/// Number of clip levels (`1..=CLIP_LEVELS`).
+pub(super) const N_LEVELS: usize = svet_world::lod::CLIP_LEVELS as usize;
+/// Switch array length: one start per clip level plus the outer `far_limit` at index `5`.
+pub(super) const SWITCH_LEN: usize = N_LEVELS + 1;
+
 /// The smallest quad bin's range, quads.
 const QUAD_BIN_MIN: u32 = 8;
 /// Quad bins a doubling of the range: bin `4 o + s` holds ranges of `(QUAD_BIN_MIN << o) (4 +
@@ -131,7 +136,7 @@ type OrderKey = (bool, std::cmp::Reverse<u8>, u8, bool, u64);
 
 /// What the upload order was keyed against: the focus chunk, the switch's bits, the view and
 /// the levels drawn.
-type OrderAt = ([i32; 3], [u32; 4], Option<StreamView>, u8);
+type OrderAt = ([i32; 3], [u32; SWITCH_LEN], Option<StreamView>, u8);
 
 /// Clip chunk `at`'s [`OrderKey`]: outside the view by the streamer's own test (in view
 /// with no view set), unless it is a caster (the coarsest level inside the view's sweep, the
@@ -178,21 +183,21 @@ type ColumnSheets = HashMap<[i32; 2], BTreeMap<i32, ClipSheet>>;
 pub(crate) struct FarState {
     pub(crate) levels: u8,
     /// Each level's window minimum, in that level's clip chunks.
-    pub(crate) min: [[i32; 3]; 3],
+    pub(crate) min: [[i32; 3]; N_LEVELS],
     /// Whether each level's window has been placed.
-    placed: [bool; 3],
+    placed: [bool; N_LEVELS],
     pub(crate) mesh: Option<MeshPool>,
-    /// Where levels 1 to 3 start along a ray and the far limit, voxels: the queue's order.
-    switch: [f32; 4],
+    /// Where levels 1 to 5 start along a ray and the far limit (index 5), voxels: the queue's order.
+    switch: [f32; SWITCH_LEN],
     /// The view the queue's order is keyed for: the streamer's own, as its last events gave
     /// it ([`StreamEvents::view`]), so both sides fill in one order (ADR-0116).
     view: Option<StreamView>,
     held: HashMap<ClipCoord, Held>,
-    /// Pending clip chunks partitioned per clip level (`[L1, L2, L3]`).
-    pending: [HashSet<ClipCoord>; 3],
+    /// Pending clip chunks partitioned per clip level (`[L1..=L5]`).
+    pending: [HashSet<ClipCoord>; N_LEVELS],
     /// Per level, count of pending clip chunks in each `[x, y]` column for `O(1)` empty-column
     /// skips in `column_marked` / `restale_marks`.
-    pending_cols: [HashMap<[i32; 2], u32>; 3],
+    pending_cols: [HashMap<[i32; 2], u32>; N_LEVELS],
     /// Coarse level/distance ring-bucketed upload order replacing `BTreeSet` rebuilds (ADR-0143).
     order: order::FarOrder,
     /// The clip chunks queued since the last sync, in `pending` and not yet in `order`: the
@@ -200,11 +205,11 @@ pub(crate) struct FarState {
     arrived: Vec<ClipCoord>,
     /// Clip chunks a test holds out of the mirror (`debug::hold_clip`): pending, never uploaded.
     held_back: HashSet<ClipCoord>,
-    /// Worker-precomputed `Cells` clip meshes partitioned per clip level (`[L1, L2, L3]`).
-    prepared: [ClipMeshes; 3],
+    /// Worker-precomputed `Cells` clip meshes partitioned per clip level (`[L1..=L5]`).
+    prepared: [ClipMeshes; N_LEVELS],
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
-    sheets: [ColumnSheets; 3],
-    /// Per wrapped tile slot across all three levels: last uploaded `level_columns` version
+    sheets: [ColumnSheets; N_LEVELS],
+    /// Per wrapped tile slot across all five levels: last uploaded `level_columns` version
     /// and column identity so unchanged arrivals skip GPU tile writes (Plan 0161 Phase 3).
     column_cache: LevelColumnCache,
     dirty_columns: BTreeSet<(u8, [i32; 2])>,
@@ -228,9 +233,27 @@ pub(crate) struct FarState {
     scroll_deferred: bool,
     /// The level windows' radius in clip chunks (`GpuWorldConfig::clip_window`).
     radius: i32,
-    /// The streamer's clip ball radius ([`StreamEvents::clip_ball`]): the clip chunks a level
-    /// holds at rest are its ball about the window's centre and those the world holds.
+    /// The streamer's coarsest clip ball radius ([`StreamEvents::clip_ball`]): the clip chunks
+    /// the coarsest level holds at rest about the window's centre.
     ball: Option<i32>,
+    /// The streamer's inner clip ball radius ([`StreamEvents::clip_ball_inner`]): the clip
+    /// chunks levels `1..levels` hold at rest (`None` falls back to `ball`, ADR-0142).
+    ball_inner: Option<i32>,
+    /// Held clip chunks that carry drawable geometry (`Cells` or exposed uniform solid) whose
+    /// `MeshPool` draw was evicted because they lie past `far_limit` or wholly inside a finer
+    /// level's mirrored ring (ADR-0142).
+    pub(super) suppressed: HashSet<ClipCoord>,
+    /// Parent clip chunks whose finer child just became mirrored (`ABSENT -> PRESENT`) and may
+    /// now release their `MeshPool` draw.
+    pub(in crate::gpu_world) evict_check: HashSet<ClipCoord>,
+    /// Parent clip chunks whose finer child just became `ABSENT` and may need their suppressed
+    /// `MeshPool` draw restored before `flush_far`.
+    pub(in crate::gpu_world) restore_check: HashSet<ClipCoord>,
+    /// Focus chunk, switch bits and near-window minimum at the last full `MeshPool` eviction
+    /// reconciliation pass.
+    last_draw_focus: [i32; 3],
+    last_draw_switch: [u32; SWITCH_LEN],
+    last_near_min: [i32; 3],
     /// Per level tile (level `k`'s at `(k - 1) W^2` plus its wrapped column), its absent mark
     /// as the GPU holds it after the next flush: 1 while a clip chunk of its column that the
     /// level holds at rest is absent ([`GpuWorld::column_marked`]).
@@ -240,9 +263,9 @@ pub(crate) struct FarState {
     marks_all: bool,
     /// Per level, whether every column's mark is read again at the next flush: the window
     /// moved or the ball changed.
-    marks_stale: [bool; 3],
+    marks_stale: [bool; N_LEVELS],
     /// Per-level resumable column cursor inside `restale_marks` when sliced by `sync_budget_time`.
-    marks_cursor: [usize; 3],
+    marks_cursor: [usize; N_LEVELS],
     /// Whether `upload_queue` already flushed a drawn clip chunk's column in this sync.
     flushed_uploaded_this_sync: bool,
     /// Resident far clip chunks holding at least one `LIQUID` material (Plan 0190 Phase 2).
@@ -306,7 +329,7 @@ impl FarState {
     /// Whether clip chunk `at` is currently pending an upload.
     pub(super) fn pending_contains(&self, at: ClipCoord) -> bool {
         let l = usize::from(at.level).saturating_sub(1);
-        l < 3 && self.pending[l].contains(&at)
+        l < N_LEVELS && self.pending[l].contains(&at)
     }
 
     /// Iterates every pending clip chunk across all levels.
@@ -317,7 +340,7 @@ impl FarState {
     /// Queues clip chunk `at` for an upload; the next sync places it (`far/free.rs`).
     fn pend(&mut self, at: ClipCoord) {
         let l = usize::from(at.level).saturating_sub(1);
-        if l >= 3 {
+        if l >= N_LEVELS {
             return;
         }
         if self.pending[l].insert(at) {
@@ -330,10 +353,20 @@ impl FarState {
         }
     }
 
-    /// Whether clip chunk `at` lies in its level's ball at rest ([`FarState::ball`]) about
+    /// Effective ball radius for clip level `k`: inner levels (`k < levels`) use `ball_inner`
+    /// when set, coarsest level uses `ball` (ADR-0142).
+    pub(super) fn ball_for(&self, k: u8) -> Option<i32> {
+        if k < self.levels {
+            self.ball_inner.or(self.ball)
+        } else {
+            self.ball
+        }
+    }
+
+    /// Whether clip chunk `at` lies in its level's ball at rest ([`FarState::ball_for`]) about
     /// the level window's centre; false with no ball.
     fn in_ball(&self, at: ClipCoord) -> bool {
-        let Some(r) = self.ball else {
+        let Some(r) = self.ball_for(at.level) else {
             return false;
         };
         let min = self.min[usize::from(at.level) - 1];
@@ -346,7 +379,7 @@ impl FarState {
     /// Takes clip chunk `at` off the upload queue; stale bucket entries skip lazily on pop.
     fn unpend(&mut self, at: ClipCoord) {
         let l = usize::from(at.level).saturating_sub(1);
-        if l < 3 && self.pending[l].remove(&at) {
+        if l < N_LEVELS && self.pending[l].remove(&at) {
             let col = [at.chunk.0[0], at.chunk.0[1]];
             if let std::collections::hash_map::Entry::Occupied(mut e) =
                 self.pending_cols[l].entry(col)
@@ -373,11 +406,11 @@ pub struct FarStats {
     /// Clip levels drawn.
     pub levels: u8,
     /// Per level: `Cells` clip chunks held (a record each).
-    pub cells: [u32; 3],
+    pub cells: [u32; N_LEVELS],
     /// Per level: uniform solid clip chunks held.
-    pub solid: [u32; 3],
+    pub solid: [u32; N_LEVELS],
     /// Per level: uniform air clip chunks held.
-    pub air: [u32; 3],
+    pub air: [u32; N_LEVELS],
     /// Clip chunks waiting for an upload and column tiles waiting for a write.
     pub pending: u64,
     /// Clip chunks uploaded from the queue since the mirror started.
@@ -404,10 +437,10 @@ pub struct FarStats {
     /// Syncs whose clip uploads stopped with chunks still queued because the far field's
     /// part had spent the sync's time budget, and because the sync's byte budget was spent.
     pub stopped: [u64; 2],
-    /// Window moves, levels 1 to 3.
-    pub moves: [u64; 3],
+    /// Window moves, levels 1 to 5.
+    pub moves: [u64; N_LEVELS],
     /// Quads drawn per level.
-    pub quads: [u64; 3],
+    pub quads: [u64; N_LEVELS],
     /// Quads the pool holds live, the quads its ranges took (live, the bins' rounding and the
     /// free ranges), and its reserved capacity.
     pub pool_quads: [u64; 3],
@@ -588,6 +621,7 @@ mod order;
 mod pool;
 mod ranges;
 mod readings;
+pub(crate) mod skirt;
 mod sync;
 pub(crate) use pool::MeshPool;
 #[cfg(test)]

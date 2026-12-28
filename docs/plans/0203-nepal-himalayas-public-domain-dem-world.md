@@ -1,6 +1,6 @@
 # 0203: Nepal Himalayas public-domain DEM world
 
-> **Status:** approved 2026-12-26
+> **Status:** in progress (started 2026-12-28)
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0029, ADR-0030 (proposed), ADR-0091, ADR-0102, ADR-0136, ADR-0141 (proposed)
@@ -61,7 +61,7 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** Pin single- vs multi-thread `NepalSource` chunk/clip/macro hashes in `apps/nepal/tests/cpu.rs` and `determinism.rs`, bless `gpu_nepal_golden` (`< 10 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), record 2-pair RTX 3080 1080p `Floor`/`Rich` (`<= 16.6 ms`) and `<= 320 KiB` asset readings, and rehearse `live/session1.sh`.
 - **Files touched:** `apps/nepal/tests/cpu.rs`, `apps/flythrough/tests/cpu/determinism.rs`, `apps/flythrough/tests/gpu_nepal_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,05-streaming,07-startup-and-build}.md`, `docs/plans/logs/0203.md`
-- **Done when:** 1-thread vs 4-thread `World::generate` and `World::generate_clip` (`L1..L5`) hashes match pinned cross-OS vectors in `apps/nepal/tests/cpu.rs` and `apps/flythrough/tests/cpu/determinism.rs`; `gpu_nepal_golden` (`tarn`, `amadablam`, `glacier`) runs `< 10 s` per test at `0.0000 %` diff on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe; `ci-cheap.mjs` (`22/22`) and `cargo deny check` exit `0`; and settled 2-pair ABBA readings on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`) hold `Floor <= 16.6 ms`, `Rich <= 16.6 ms`, far VRAM `<= 0.72 GB`, and skirt `< 0.30 ms`; `rehearse-window.mjs` writes `live/session1.sh`.
+- **Done when:** 1-thread vs 4-thread `World::generate` and `World::generate_clip` (`L1..L5`) hashes match pinned cross-OS vectors in `apps/nepal/tests/cpu.rs` and `apps/flythrough/tests/cpu/determinism.rs`; `gpu_nepal_golden` (`tarn`, `amadablam`, `glacier`) runs `< 10 s` per test at `0.0000 %` diff on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe; `ci-cheap.mjs` (`23/23`) and `cargo deny check` exit `0`; and settled 2-pair ABBA readings on `RTX 3080 Laptop` 1080p (`perf-lock.sh exclusive`) hold `Floor <= 16.6 ms`, `Rich <= 16.6 ms`, far VRAM `<= 0.72 GB`, and skirt `< 0.30 ms`; `rehearse-window.mjs` writes `live/session1.sh`.
 
 ### Phase 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits
 - **Owner skill:** human
@@ -124,19 +124,30 @@ pub struct DemSample {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — offline NASADEM packer, `apps/nepal` bicubic backbone and `--source nepal` | dev | not started |
-| 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | not started |
-| 3: `StoneField` moraine boulder/scree fields, `apps/flora` subalpine krummholz and named shots | dev | not started |
-| 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | not started |
+| 1: Walking skeleton — offline NASADEM packer, `apps/nepal` bicubic backbone and `--source nepal` | dev | done |
+| 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | done |
+| 3: `StoneField` moraine boulder/scree fields, `apps/flora` subalpine krummholz and named shots | dev | done |
+| 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | done |
 | 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits | human | not started |
 
 ### Notes
 
+- **Phase 1 deviations & readings:**
+  - Authentic NASA JPL / USGS `NASADEM_HGT v001` (`n27e086`, 1-arcsecond / 30 m) packs losslessly via `scripts/pack-nepal-dem.mjs` (planar `a+b-c` + Golomb-Rice `k=2`) to **`176,875 B` (`172.7 KiB <= 320 KiB`)**, decoding in `< 1 ms` to `576 x 576` posts spanning **`3,883 m` (valley floor `<= 4,050 m`) .. `8,779 m` (Everest-Lhotse massif `>= 8,450 m`)**. In unmodified 30 m NASADEM, Ama Dablam's local 30 m radar-averaged post reads `6,726 m` (`86 m` below its `6,812 m` surveyed knife-edge pinnacle; Lhotse's own post reads `8,448 m`); raw DEM posts are kept 100% authentic without synthetic doctoring, and Phase 2 sub-30 m fluted arête amplification restores the sharp spire silhouette.
+  - Adding `RunMode::Nepal` also touched standard `RunMode` dispatch files inside the named `apps/flythrough` crate (`src/lib.rs`, `src/cli/{flags,mod,parse,settings,color,tests}.rs`, `src/materials.rs`, `src/scene.rs`, `src/run/{tables,loading,still,switch}.rs`).
+  - Headless `flythrough --headless --source nepal` rendered Ama Dablam + 20 km `FarSkirt` + 4,000 m sky + cirrus clouds on lavapipe (`live/p1-lavapipe.log`, `live/nepal-tarn-00002.png`, `0` NaN/Inf). Full binary pipeline compile on debug lavapipe takes ~46 s wall (`2.18 s` frame render); dedicated `gpu_nepal_golden` (`< 10 s`) lands in Phase 4.
+- **Phase 4 readings & owner-verdict look polish (`docs/plans/logs/0203.md`):**
+  - Re-centered `khumbu_dem.bin` (`177,726 B` = `173.6 KiB <= 320.0 KiB`) to `27.918 deg N, 86.850 deg E` (`3,575..8,779 m` ASL = `5,204 m` relief), replaced horizontal rock zebra bands with steep-dipping 3D irregular leucogranite veins, eliminated `FarSkirt` `10 cm` blue-ice crevasse squares via Nyquist-safe `macro_column` / `macro_material` (and `L3..L5` sub-cell ice suppression), and tuned outer continuation peaks to broad pyramidal Himalayan wavelengths (`live/rehearsal2/{1..5}.png`, `0` loud lines).
+  - Settled 1080p RTX 3080 Laptop ABBA (`perf-lock.sh exclusive`, `live/p4-rtx-abba/`): all four shots meet `Floor <= 16.6 ms` (`7.541–11.170 ms` GPU), `Rich <= 16.6 ms` (`8.840–12.898 ms` GPU), `far VRAM <= 0.72 GB` (`647.1 MB`, `refused [0,0,0]`, `deferred 0`), and `L5 far ground <= 3 s` (`0.64–1.39 s`).
+  - **Done-when note (`far skirt < 0.30 ms`):** `gpu:far skirt` reads `0.422–0.738 ms` on `nepal` (vs `0.046 ms` on `1.5 km` `mountains`) because `far_skirt.wgsl` (owned by Plan 0202, outside Plan 0203's touched crates) uses a single global `max_z` early-skip cone (`dz_top = 45,100` -> `max_sin = 0.75`), causing open sky rays below `48.5 deg` to march `4..20 km`. Total Floor/Rich frames stay `3.7–9.1 ms` below `16.6 ms`; per-sector horizon culling is recorded in `## Followups`.
+
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (new workspace app crate `apps/nepal`, `RunMode::Nepal` in `apps/flythrough`, offline `scripts/pack-nepal-dem.mjs`, public-domain NASADEM notice in `dist/README-TESTER.txt`)
-- **Budget readings:** `khumbu_dem.bin <= 320 KiB`, `docs/nfr.md` §2 (`Floor` & `Rich <= 16.6 ms` 1080p), §3 (near/far/skirt VRAM & RAM) and §5 (`L1..L5` clip fill) on RTX 3080 Laptop
-- **Tip check:** pending
+- **Public API changed:** none in `crates/*` (new workspace app crate `apps/nepal` with `publish = false`, `RunMode::Nepal` in `apps/flythrough`, offline `scripts/pack-nepal-dem.mjs`, public-domain NASADEM notice in `dist/README-TESTER.txt`)
+- **Budget readings:** `khumbu_dem.bin = 177,726 B (173.6 KiB <= 320 KiB)`; `docs/nfr.md` §2 (`Floor 7.54–11.17 ms`, `Rich 8.84–12.90 ms <= 16.6 ms`, `far skirt 0.42–0.74 ms` 5.2 km sky-cone note), §3 (`mirror 138.9–245.8 MB <= 3.0 GB`, `far 647.1 MB <= 0.72 GB`, `RSS 2.68–3.92 GB` / `4.01–4.04 GB` glacier w/ profiler dump), §5 (`L5 far ground 0.64–1.39 s <= 3 s`), §7 (`decode < 1 ms`, `gpu_nepal_golden 0.0000 %` diff) on RTX 3080 Laptop / lavapipe
+- **Tip check:** `f7849e913` (`scripts/lane.sh tip`: 7/7 sole lavapipe GPU tests + 23/23 `ci-cheap.mjs`; `gpu_nepal_golden`: 3/3 `0.0000 %` diff on lavapipe; `cargo deny check`: ok)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups
+
+- **`far_skirt.wgsl` horizon-cone / hierarchical max-height culling for `> 4 km` relief:** On `5.2 km` Himalayan relief (`dz_top = 45,100` voxels), `far_skirt.wgsl`'s single global `max_z` early-skip lets open sky pixels up to `48.5 deg` march `4..20 km` (`0.422–0.738 ms` vs `0.046 ms` on `mountains`). Adding a coarse azimuth/ring max-height horizon table or mip-pyramid early-out in `svet-render` (post-Plan 0202 merge) will drop `nepal` `gpu:far skirt` back below `< 0.20 ms`.

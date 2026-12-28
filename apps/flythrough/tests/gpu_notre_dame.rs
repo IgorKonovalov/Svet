@@ -71,7 +71,7 @@ fn read_spire_hits(
     let mut upper_needle_hits = 0usize;
     for (p, r) in pos.iter().zip(&info) {
         let found = (r[3] & 1) != 0;
-        let level = (r[3] >> 7) & 3;
+        let level = (r[3] >> 7) & 7;
         let on_crossing_spire =
             (p[0] - 1416.0).abs() < 120.0 && p[1].abs() < 120.0 && p[2] > 920.0 && p[2] <= 1940.0;
         if found && level == want_level && on_crossing_spire {
@@ -115,7 +115,7 @@ fn verify_fleche_silhouette_from_quai_l3_and_parvis_near(
     // far raster); skip sky and FSR2 post-passes on these hit-buffer frames.
     frame.set_sky(None);
     frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Off);
-    frame.set_far_field(false, [f32::MAX; 4]);
+    frame.set_far_field(false, [f32::MAX; 6]);
     frame.reset_history();
     let parvis_spire_cam =
         flythrough::camera_looking_at(center([-400, -680, 124]), center([1416, 0, 1380]));
@@ -148,7 +148,7 @@ fn verify_fleche_silhouette_from_quai_l3_and_parvis_near(
         clip_quads: 256 << 10,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1])))
     };
-    let switch = [100.0, 200.0, 400.0, 1.0e9];
+    let switch = [100.0, 200.0, 400.0, f32::MAX, f32::MAX, 1.0e9];
     let mut far_gpu = GpuWorld::with_config(device, queue, far_cfg);
     far_gpu.set_focus(VoxelCoord([1416, 0, 1400]));
     far_gpu.set_far(3, switch);

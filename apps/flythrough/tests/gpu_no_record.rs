@@ -815,7 +815,7 @@ fn a_negative_z_open_canyon_keeps_sky_after_far_field_enables() {
 
     // Phase 2: enable far field after pre-roll (replaces `level_columns`) and verify the unbaked
     // sun-shadowed open floor inside `switch_t[0]` receives sky light even before tiles flush.
-    let switch_t = [200.0, 400.0, 800.0, 1600.0];
+    let switch_t = [200.0, 400.0, 800.0, f32::MAX, f32::MAX, 1600.0];
     q.gpu.set_far(1, switch_t);
     q.frame.set_far_field(true, switch_t);
     q.frame.reset_history();

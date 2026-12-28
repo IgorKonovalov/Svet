@@ -868,3 +868,28 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 308
   `gpu_notre_dame_golden::north_rose_bounded_rig_golden` (`0.0000 %` diff, `7.58 s < 9.0 s` solo;
   `13.59 s` under shared load), `gpu_hud_golden` (`5/5`, `0.0000 %` diff, `5.26–7.14 s` each), and
   `gpu_shader_portability` (`4/4` including Metal call-graph inlining budget).
+
+## Five-level far clipmap startup `far ground` and lavapipe gate ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `b6e97c2f2`, 2026-12-28)
+
+- **Coarsest `L5` `far ground` settle (`--settle-far`, RTX 3080 Laptop, 8 workers, `live/p4-abba/`):**
+  `outdoor` **`524–1,052 ms`** (base L3 `395–504 ms`), `notre-dame` **`685–794 ms`** (base L3
+  `461–462 ms`), `mountains` **`1,116–1,387 ms`** (base L3 `547–993 ms`) — all **met `<= 3 s`**.
+  `ruins` reads `47.0–47.2 s` due to `apps/ruins/src/lib.rs`'s 16-entry `SITE_CACHE_LIMIT` across
+  `1,024` regions over `8.2 km` (outside Plan 0201 scope; `cb45e751d` on `main` subsequently
+  sharded `SITE_CACHE` to `8,192` regions).
+- **Lavapipe goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `perf-lock.sh shared`):** `atoll_shore.png`,
+  `atoll_overlook.png` (Plan 0201 `liquid.wgsl` `L2..L5` reflection & bed-probe updates) and
+  `menu.png` (stale pre-Plan-0201 golden missing Plan 0036's `Weather` settings tab) re-blessed
+  and re-verified at `0.0000 %` diff (`<= 10 s` solo).
+
+## Nepal Himalayas DEM decode and lavapipe goldens ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, lavapipe software adapter, commit `f7849e913`):
+
+- **DEM startup decode (`apps/nepal/tests/cpu.rs`, `64`-bit `BitReader::refill`):** `177,726 B`
+  `khumbu_dem.bin` (`576 x 576` posts) decodes deterministically in **`< 1 ms`** (`<= 2 ms` budget
+  **met**, zero external crates).
+- **Lavapipe goldens (`apps/flythrough/tests/gpu_nepal_golden.rs`, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`,
+  `320x180`, 5 clip levels + `FarSkirt` + `4,000 m` sky, `perf-lock.sh shared`):** `nepal_tarn.png`,
+  `nepal_amadablam.png`, and `nepal_glacier.png` blessed and verified at **`0.0000 %`** diff (`8.0–9.8 s`
+  each on quiet lavapipe; `20.9–25.4 s` under 3-lane load `6+`).

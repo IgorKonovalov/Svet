@@ -45,7 +45,7 @@ fn far_on() -> bool {
 // Ends the near walk at level 1's start under the far field.
 fn far_begin() {
     if (far_on()) {
-        near_limit = far.switch_t.x;
+        near_limit = far.switch_t0.x;
     }
 }
 
@@ -94,17 +94,17 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     // Static sun-invariant prefiltered shading normal (ADR-0122) at the pixel's footprint.
     let p = o + d * h.t;
     let nf = face_normal(d, h);
-    // A record of level 2 or 3 nearer than its level's raster start stands in for a finer
+    // A record of level `2..=5` nearer than its level's raster start stands in for a finer
     // level that has not arrived: its read's footprint is its own cell at least.
     let cell = f32(1u << f.level);
     let seam_band = params.far_seam.y;
     var band_lead = 0.0;
     if (seam_band > 0.0 && f.level >= 2u) {
-        let scale = select(1.5, 3.0, f.level == 3u);
-        let span = max(far.switch_t[f.level - 1u] - far.switch_t[f.level - 2u], 0.0);
+        let scale = 1.5 * f32(1u << (f.level - 2u));
+        let span = max(far_switch_at(f.level - 1u) - far_switch_at(f.level - 2u), 0.0);
         band_lead = min(scale * seam_band, 0.25 * span);
     }
-    let stand_in = f.level >= 2u && h.t < far.switch_t[f.level - 1u] - FAR_LEAD_CELLS * cell - band_lead;
+    let stand_in = f.level >= 2u && h.t < far_switch_at(f.level - 1u) - FAR_LEAD_CELLS * cell - band_lead;
     var n = nf;
     if (!is_liquid(h.material)) {
         n = far_normal_read(p, nf, d, f.level, h.t, select(0.0, cell, stand_in));
@@ -145,7 +145,7 @@ fn far_haze_walk(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> bool {
     let span = f32(64u << k);
     let lo = clip_min(k);
     let w = far.window;
-    let t_stop = min(t_end, far.switch_t.w);
+    let t_stop = min(t_end, far_limit_t());
     var c = vec3<i32>(floor(o / span));
     let up = d > vec3<f32>(0.0);
     let step = select(vec3<i32>(-1), vec3<i32>(1), up);
@@ -192,5 +192,5 @@ fn far_raster_hit(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarHit {
     }
     let t = (plane - o[axis]) / d[axis];
     let p = select(o + d * t, vec3<f32>(plane), vec3<i32>(0, 1, 2) == vec3<i32>(axis));
-    return FarHit(Hit(true, voxel_at(p, d), axis, t, r & 0xFFFFu), (r >> 19u) & 3u);
+    return FarHit(Hit(true, voxel_at(p, d), axis, t, r & 0xFFFFu), (r >> 19u) & 7u);
 }

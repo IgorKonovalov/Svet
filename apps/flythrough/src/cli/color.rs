@@ -60,6 +60,8 @@ impl Args {
     ) -> Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)> {
         let table = if self.mode.is_mountains() {
             crate::mountain_materials().0
+        } else if self.mode.is_nepal() {
+            crate::setup::materials(self).unwrap_or_default()
         } else {
             crate::materials::load(self.materials.as_deref())
                 .and_then(|(file, _)| crate::materials::selection(self).compose(&file))

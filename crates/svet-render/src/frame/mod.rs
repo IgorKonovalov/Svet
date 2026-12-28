@@ -28,6 +28,7 @@ mod dispatch;
 mod encode;
 mod encode_binds;
 pub(crate) mod far_field;
+pub(crate) mod far_skirt;
 pub(crate) mod far_sun;
 pub use self::far_sun::SunTermRun;
 mod light_store;
@@ -65,6 +66,7 @@ use self::clouds::{
 pub use self::compose::*;
 pub(crate) use self::dispatch::*;
 pub use self::encode::*;
+use self::far_skirt::{FAR_SKIRT_WGSL, FarSkirtState};
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 use self::liquid::*;
@@ -151,6 +153,8 @@ pub struct Frame {
     threads: crate::ThreadPlan,
     /// The far field's uniform and raster pass ([`Frame::set_far_field`]).
     far: far_field::FarField,
+    /// Lazy Tier 2 toroidal heightfield far-skirt pass (`ADR-0142`, `Plan 0202`).
+    far_skirt: FarSkirtState,
     /// The sun term's pass (ADR-0112, [`Frame::drain_sun_terms`]).
     far_sun: far_sun::FarSun,
     /// Lazy optical liquid targets and dry-world placeholders (ADR-0029).
@@ -244,6 +248,7 @@ impl Frame {
             night: NightState::new(device),
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
+            far_skirt: FarSkirtState::new(device, queue),
             far_sun: far_sun::FarSun::new(device),
             liquid: LiquidState::new(device, queue),
             media: MediaState::new(device, queue),
@@ -527,9 +532,10 @@ impl Frame {
     }
 
     /// Draws the far field the mirror holds ([`GpuWorld::set_far`]) when `on`, rasterised,
-    /// its levels starting at `switch_t`'s first three distances along a ray (voxels) and ending
-    /// at its fourth (ADR-0028, ADR-0095). The raster keeps its targets at the internal size.
-    pub fn set_far_field(&mut self, on: bool, switch_t: [f32; 4]) {
+    /// its levels starting at `switch_t`'s first five distances along a ray (voxels) and ending
+    /// at its sixth (ADR-0028, ADR-0095, ADR-0142). The raster keeps its targets at the internal
+    /// size.
+    pub fn set_far_field(&mut self, on: bool, switch_t: [f32; 6]) {
         self.far.on = on;
         self.far.switch_t = switch_t;
         let size = [self.targets.width, self.targets.height];
@@ -686,6 +692,7 @@ impl Frame {
     pub fn frame_bytes(&self) -> u64 {
         self.targets.bytes()
             + self.far.bytes()
+            + self.far_skirt.bytes()
             + self.entities.bytes()
             + crate::entities::MARK_BUFFER_BYTES
             + self.probe.volume.get().map_or(0, ProbeVolume::bytes)
@@ -728,6 +735,7 @@ impl Frame {
         }
         self.sync_bloom();
         self.far.fit(device, [w, h]);
+        self.far_skirt.clear_target();
         self.liquid.clear_targets();
         self.clouds.clear_targets();
         if self.composite_capture.is_some() {

@@ -532,6 +532,10 @@ impl ForestSource {
 }
 
 impl WorldSource for ForestSource {
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        self.planted.macro_surface(xy, cell_voxels)
+    }
+
     /// The planted source's chunk; under the profiler its scope holds the hills' own
     /// (`source: hills chunk`), so the planting (stamping, drape, footing) is the difference.
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {

@@ -13,6 +13,9 @@ pub struct CloudModes {
     pub enabled: bool,
     /// Active cloud configuration handed to [`svet_render::Frame::set_clouds`].
     pub config: Clouds,
+    /// Set once the user explicitly edits a cirrus slider; while `false`, dragging `cloud cover`
+    /// (`config.coverage`) to `0.00` clears the profile's default upper cirrus too.
+    pub cirrus_explicit: bool,
     /// Wind speed in `m/s` (paired with `wind_dir_deg` to form `config.wind_m_s`).
     pub wind_speed: f32,
     /// Horizontal wind direction in degrees (`0..360`, `+X` east, `+Y` north).
@@ -27,6 +30,7 @@ impl Default for CloudModes {
         let mut m = Self {
             enabled: false,
             config: Clouds::default(),
+            cirrus_explicit: false,
             wind_speed: 8.0,
             wind_dir_deg: 20.0,
             elapsed_s: 0.0,
@@ -50,12 +54,24 @@ impl CloudModes {
         }
     }
 
+    /// Effective cirrus coverage sent to the renderer: tracks `config.cirrus_coverage` directly
+    /// once edited, and smoothly zeroes default upper cirrus when `cloud cover` reaches `0.00`.
+    pub fn effective_cirrus_coverage(&self) -> f32 {
+        if self.cirrus_explicit {
+            return self.config.cirrus_coverage;
+        }
+        let t = (self.config.coverage / 0.05).clamp(0.0, 1.0);
+        let s = t * t * (3.0 - 2.0 * t);
+        self.config.cirrus_coverage * s
+    }
+
     /// Cloud input for the current frame at simulation clock `time_s`, or `None` when disabled.
     pub fn clouds_at(&self, sky_on: bool, quality: CloudQuality, time_s: f32) -> Option<Clouds> {
         if !sky_on || !self.enabled || quality == CloudQuality::Off {
             return None;
         }
         Some(Clouds {
+            cirrus_coverage: self.effective_cirrus_coverage(),
             time_s,
             ..self.config
         })
@@ -111,9 +127,10 @@ fn step_wind_dir(m: &mut Modes, d: i32) {
 
 fn step_cirrus_coverage(m: &mut Modes, d: i32) {
     ensure_enabled(m);
-    let next = (((m.cloud_modes.config.cirrus_coverage + 0.05 * d as f32) * 20.0).round() / 20.0)
-        .clamp(0.0, 1.0);
+    let base = m.cloud_modes.effective_cirrus_coverage();
+    let next = (((base + 0.05 * d as f32) * 20.0).round() / 20.0).clamp(0.0, 1.0);
     m.cloud_modes.config.cirrus_coverage = next;
+    m.cloud_modes.cirrus_explicit = true;
 }
 
 fn step_cirrus_optical_depth(m: &mut Modes, d: i32) {
@@ -122,6 +139,7 @@ fn step_cirrus_optical_depth(m: &mut Modes, d: i32) {
         / 20.0)
         .clamp(0.0, 1.50);
     m.cloud_modes.config.cirrus_optical_depth = next;
+    m.cloud_modes.cirrus_explicit = true;
 }
 
 /// Quality tier toggle (`RenderSettings::clouds`: `off | low | medium | high`).
@@ -242,7 +260,12 @@ pub const CLOUD_CIRRUS_COVERAGE: Toggle = Toggle {
         range: |_, _| "0.00..1.00, 0.05 a step".to_owned(),
     }),
     row: HudRow::Lighting,
-    get: |m| format!("cirrus cover {:.2}", m.cloud_modes.config.cirrus_coverage),
+    get: |m| {
+        format!(
+            "cirrus cover {:.2}",
+            m.cloud_modes.effective_cirrus_coverage()
+        )
+    },
     flip: |m, _| step_cirrus_coverage(m, 1),
 };
 
@@ -437,5 +460,34 @@ mod tests {
                 .clouds_at(off.sky, off.clouds, 0.0)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn cloud_cover_zero_clears_default_cirrus_until_cirrus_is_explicitly_set() {
+        let mut m = parse_args_from(argv(&["--source", "beach"]))
+            .expect("parses")
+            .start_modes(0.0);
+        // Step `cloud cover` down from 0.45 to 0.00 (9 steps of 0.05).
+        step_coverage(&mut m, -9);
+        assert_eq!(m.cloud_modes.config.coverage, 0.0);
+        let clear = m
+            .cloud_modes
+            .clouds_at(m.sky, m.clouds, 0.0)
+            .expect("clouds still enabled");
+        assert_eq!(clear.coverage, 0.0);
+        assert_eq!(
+            clear.cirrus_coverage, 0.0,
+            "cloud cover 0.00 must clear default upper cirrus"
+        );
+        // Stepping cloud cover back up restores default upper cirrus automatically.
+        step_coverage(&mut m, 1);
+        let back = m.cloud_modes.clouds_at(m.sky, m.clouds, 0.0).expect("on");
+        assert!((back.cirrus_coverage - 0.30).abs() < 1e-5);
+        // Explicitly dialing cirrus while cloud cover is 0.00 allows cirrus-only skies.
+        step_coverage(&mut m, -1);
+        step_cirrus_coverage(&mut m, 3);
+        let cirrus_only = m.cloud_modes.clouds_at(m.sky, m.clouds, 0.0).expect("on");
+        assert_eq!(cirrus_only.coverage, 0.0);
+        assert!((cirrus_only.cirrus_coverage - 0.15).abs() < 1e-5);
     }
 }

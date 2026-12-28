@@ -379,9 +379,9 @@ pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
 
 /// The level tiles whose absent mark the GPU holds set after the last sync (a clip chunk
 /// of the column that the level holds at rest is not mirrored; the horizon walk reads the
-/// next coarser level there): per level 1 to 3, the marked columns in clip chunks of that
+/// next coarser level there): per level 1 to 5, the marked columns in clip chunks of that
 /// level, ascending. Empty with no far field set.
-pub fn far_marked_tiles(gpu: &GpuWorld) -> [Vec<[i32; 2]>; 3] {
+pub fn far_marked_tiles(gpu: &GpuWorld) -> [Vec<[i32; 2]>; svet_world::lod::CLIP_LEVELS as usize] {
     gpu.far_marked_tiles()
 }
 
@@ -458,7 +458,10 @@ pub fn far_column_texels(gpu: &GpuWorld, level: u8) -> Vec<i32> {
 /// stream workers mesh them (and as the pool draws them), and their quads meshed against their
 /// neighbours as `world` holds them. A reading: it meshes every chunk twice on the caller's
 /// thread.
-pub fn far_mesh_alone_cost(gpu: &GpuWorld, world: &svet_world::World) -> [[u64; 3]; 3] {
+pub fn far_mesh_alone_cost(
+    gpu: &GpuWorld,
+    world: &svet_world::World,
+) -> [[u64; 3]; svet_world::lod::CLIP_LEVELS as usize] {
     gpu.far_mesh_alone_cost(world)
 }
 

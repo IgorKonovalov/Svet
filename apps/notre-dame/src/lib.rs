@@ -568,6 +568,10 @@ impl NotreDameBase {
 const _: () = assert!(BRICK_EDGE == 8, "bricks are 8 x 8 x 8");
 
 impl WorldSource for NotreDameSource {
+    fn macro_surface(&self, xy: [i32; 2], _cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        Some(site_column(xy[0], xy[1]).macro_surface(&self.rows))
+    }
+
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
         self.stamped.water_tint(chunk_xy)
     }
@@ -933,5 +937,83 @@ mod tests {
                 "clip L{level} missing Paris bank slate roofs"
             );
         }
+    }
+
+    /// Plan 0202 Phase 1: `NotreDameSource::macro_surface` is deterministic and matches `L5`
+    /// `coarse_chunk` elevations across Seine `LIQUID` channels and Parisian Left/Right Bank
+    /// blocks within half an `L5` cell (`<= 16` voxels).
+    #[test]
+    fn macro_surface_matches_l5_coarse_chunk_on_banks_and_seine() {
+        let src = NotreDameSource::standalone(1);
+        let e: i32 = 32; // L5 cell edge (1.6 m at 5 cm voxels)
+        let half = e / 2 - 1;
+        let mut saw_land = false;
+        let mut saw_seine = false;
+
+        // Columns outside the cathedral footprint: Seine mid-channel (east & west), Left Bank,
+        // Right Bank, and 15 km outer Paris basin.
+        let samples: [[i32; 2]; 6] = [
+            [-4_000, -1_500],   // Petit Bras Seine water
+            [8_000, 1_800],     // Grand Bras Seine water
+            [25_000, 0],        // Open eastern Seine
+            [-5_000, -4_000],   // Left Bank urban block / street
+            [6_000, 6_000],     // Right Bank urban block / street
+            [300_000, 200_000], // 15 km outer Paris basin
+        ];
+        for [sx, sy] in samples {
+            let cx_global = sx.div_euclid(e);
+            let cy_global = sy.div_euclid(e);
+            let vx = cx_global * e + half;
+            let vy = cy_global * e + half;
+            let ms = src
+                .macro_surface([vx, vy], 320)
+                .expect("NotreDameSource returns Some(MacroSurface)");
+            assert_eq!(src.macro_surface([vx, vy], 320), Some(ms));
+            assert_ne!(ms.material, AIR);
+
+            let top_z = ms.liquid.map_or(ms.solid_z, |(lz, _)| lz.max(ms.solid_z));
+            let chunk_x = cx_global.div_euclid(CHUNK_EDGE);
+            let chunk_y = cy_global.div_euclid(CHUNK_EDGE);
+            let lx = cx_global.rem_euclid(CHUNK_EDGE);
+            let ly = cy_global.rem_euclid(CHUNK_EDGE);
+            let cz_global = top_z.div_euclid(e);
+            let chunk_z = cz_global.div_euclid(CHUNK_EDGE);
+
+            let mut highest_non_air = i32::MIN;
+            let mut highest_mat = AIR;
+            for dz in -1..=1 {
+                let at = ClipCoord::new(5, [chunk_x, chunk_y, chunk_z + dz]);
+                let mut chunk = Chunk::default();
+                let fill = src.coarse_chunk(at, MipRule::Half, &mut chunk);
+                let clip = match fill {
+                    ClipFill::Cells => svet_world::lod::ClipChunk::Cells(Box::new(chunk)),
+                    ClipFill::Uniform(m) => svet_world::lod::ClipChunk::Uniform(m),
+                    ClipFill::Unsupported => panic!("L5 must be supported"),
+                };
+                for lz in 0..CHUNK_EDGE {
+                    let m = clip.cell([lx, ly, lz]);
+                    if m != AIR {
+                        let cell_top = ((chunk_z + dz) * CHUNK_EDGE + lz + 1) * e - 1;
+                        if cell_top > highest_non_air {
+                            highest_non_air = cell_top;
+                            highest_mat = m;
+                        }
+                    }
+                }
+            }
+            assert!(
+                (top_z - highest_non_air).abs() <= e / 2,
+                "at ({vx},{vy}): macro top_z={top_z}, L5 highest={highest_non_air}"
+            );
+            if let Some((lz, lm)) = ms.liquid {
+                assert_eq!(lm, src.rows.water);
+                assert_eq!(lz, SEINE_WATER_Z - 1);
+                assert_eq!(highest_mat, src.rows.water);
+                saw_seine = true;
+            } else {
+                saw_land = true;
+            }
+        }
+        assert!(saw_land && saw_seine, "land={saw_land}, seine={saw_seine}");
     }
 }

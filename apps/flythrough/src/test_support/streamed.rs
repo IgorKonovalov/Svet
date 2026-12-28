@@ -344,6 +344,10 @@ fn unbaked(
 struct DynSource(std::sync::Arc<dyn svet_world::WorldSource + Send + Sync>);
 
 impl svet_world::WorldSource for DynSource {
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        self.0.macro_surface(xy, cell_voxels)
+    }
+
     fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
         self.0.chunk(coord, out);
     }

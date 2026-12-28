@@ -110,6 +110,10 @@ impl<S> Vined<S> {
 }
 
 impl<S: WorldSource> WorldSource for Vined<S> {
+    fn macro_surface(&self, xy: [i32; 2], cell_voxels: i32) -> Option<svet_world::MacroSurface> {
+        self.0.macro_surface(xy, cell_voxels)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.0.chunk(coord, out);
     }

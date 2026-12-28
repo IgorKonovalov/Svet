@@ -133,7 +133,7 @@ fn bake_round(
     @builtin(local_invocation_index) lane: u32,
 ) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
-    if (far.levels > 3u) {
+    if (far.levels > 5u) {
         return;
     }
     let at = wid.y * BAKE_ROW + wid.x;

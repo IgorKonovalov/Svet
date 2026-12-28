@@ -555,9 +555,17 @@ impl GpuWorld {
         // A re-synced record can turn empty or stop being so: its table entry follows it.
         let t = crate::debug::table_index(self, coord) as usize;
         let want = rec | if lod { LOD_BIT } else { 0 } | if empty { EMPTY_BIT } else { 0 };
+        let was_absent = self.window.table[t] == ABSENT;
         if new || self.window.table[t] != want {
             self.window.table[t] = want;
             self.window.table_changed.push(t as u32);
+        }
+        if was_absent
+            && want != ABSENT
+            && let Some(far) = self.far.as_mut()
+        {
+            far.evict_check
+                .insert(svet_world::lod::ClipCoord::new(1, coord.0.map(|v| v >> 1)));
         }
     }
 
