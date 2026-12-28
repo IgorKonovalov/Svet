@@ -80,13 +80,13 @@
       "quality": 80,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--woods", "biomes", "--time", "11:30", "--entities", "3", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--eye", "240,400,648,90,-22", "--render", "1280x720", "--frames", "660"],
-      "still_at": "540..657/3",
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes", "--time", "11:30", "--entities", "1", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--eye", "-143.5,408.5,684,76.5,-17", "--render", "1280x720", "--frames", "738"],
+      "still_at": "594..735/3",
       "tolerance": 0.08,
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Voxel spider crawling smoothly in 3/4 side-front profile over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
-      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-27): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
+      "note": "refreshed for v0.102.0 after Plans 0187, 0199 and 0200 (RTX 3080 Laptop, 2026-12-28): centered hero spider cresting sunlit wildflower-glade hillcrest (--eye -143.5,408.5,684,76.5,-17, --entities 1, --settle-far, 48 frames at 20 fps over 594..735/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
     },
     "walker-walk": {
       "kind": "loop",
