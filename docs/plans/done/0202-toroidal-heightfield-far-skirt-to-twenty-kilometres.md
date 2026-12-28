@@ -1,6 +1,6 @@
 # 0202: Toroidal heightfield far skirt to twenty kilometres
 
-> **Status:** in progress
+> **Status:** done 2026-12-28 (4..20 km 2.5D toroidal heightfield far skirt in 3.13 MiB / 0.046 ms RTX, L5 seam blend, ocean/lake macro surfaces and rain-ridge cloud gating)
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0026, ADR-0028, ADR-0029, ADR-0030, ADR-0031, ADR-0095, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build Tier 2 of the multi-kilometre horizon ([ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)) behind [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)'s `L5` clipmap out to `20 km` (`+0` CLI flags, `+0` `RenderSettings` rows, `< 4 MiB` VRAM, `< 0.30 ms` GPU pass on RTX 3080 Laptop): add an optional pure integer `WorldSource::macro_surface` query (`None` default so caves and bounded rooms pay `0 B` and `0.00 ms`); stream four nested camera-centered toroidal `320^2` `Rg32Uint` height-and-material rings (`~16`, `32`, `64` and `128 m` steps spanning `2..20.5 km`) incrementally on camera movement; and composite a planetary-curved WGSL skirt behind `L5` with macro normals, 6-tap heightfield sun self-shadowing, `E_sky` skylight, Beer-Lambert deep water, `0..32 km` `sky_aerial` transmittance/inscatter, and [Plan 0187](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s `512^2` Beer Shadow Map hook.
+Build Tier 2 of the multi-kilometre horizon ([ADR-0142](../../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)) behind [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)'s `L5` clipmap out to `20 km` (`+0` CLI flags, `+0` `RenderSettings` rows, `< 4 MiB` VRAM, `< 0.30 ms` GPU pass on RTX 3080 Laptop): add an optional pure integer `WorldSource::macro_surface` query (`None` default so caves and bounded rooms pay `0 B` and `0.00 ms`); stream four nested camera-centered toroidal `320^2` `Rg32Uint` height-and-material rings (`~16`, `32`, `64` and `128 m` steps spanning `2..20.5 km`) incrementally on camera movement; and composite a planetary-curved WGSL skirt behind `L5` with macro normals, 6-tap heightfield sun self-shadowing, `E_sky` skylight, Beer-Lambert deep water, `0..32 km` `sky_aerial` transmittance/inscatter, and [Plan 0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s `512^2` Beer Shadow Map hook.
 
 ## Context & decision
 
-After [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) reaches `4.096 km` at `10 cm` (`2.048 km` at `5 cm`), outer `4..20 km` mountain ranges ([Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md)) and wide river/ocean basins still terminate at `L5`'s `far_limit` where voxel overhangs subtend `< 1 px`. Per [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), we hand off `far_limit..20 km` to a lazy 4-ring toroidal 2.5D heightfield skirt fed by `WorldSource::macro_surface` and shaded through `svet-render`'s existing `0..32 km` `sky_aerial` volume, Beer-Lambert water model and `cloud_bsm` hook.
+After [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md) reaches `4.096 km` at `10 cm` (`2.048 km` at `5 cm`), outer `4..20 km` mountain ranges ([Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md)) and wide river/ocean basins still terminate at `L5`'s `far_limit` where voxel overhangs subtend `< 1 px`. Per [ADR-0142](../../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), we hand off `far_limit..20 km` to a lazy 4-ring toroidal 2.5D heightfield skirt fed by `WorldSource::macro_surface` and shaded through `svet-render`'s existing `0..32 km` `sky_aerial` volume, Beer-Lambert water model and `cloud_bsm` hook.
 
 ## Architecture diagram
 
@@ -105,7 +105,7 @@ pub trait WorldSource {
 
 ## What this plan does NOT do
 
-- **3D caves, arches or voxel edits past `far_limit` (`4.1 km` / `2.05 km`):** Tier 2 is strictly a 2.5D solid + liquid macro horizon ([ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)); 3D edits and overhangs live in near chunks + Tier 1 (`L1..L5`).
+- **3D caves, arches or voxel edits past `far_limit` (`4.1 km` / `2.05 km`):** Tier 2 is strictly a 2.5D solid + liquid macro horizon ([ADR-0142](../../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)); 3D edits and overhangs live in near chunks + Tier 1 (`L1..L5`).
 - **Real-world DEM loading or Himalayan glacier/moraine recipes:** Built in [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) on top of `macro_surface` and Tier 2.
 
 ## What this removes
@@ -127,7 +127,7 @@ pub trait WorldSource {
 | 1: Walking skeleton — `WorldSource::macro_surface` and incremental toroidal `FarSkirt` rings | dev | done |
 | 2: Curved WGSL heightfield skirt pass, `0..32 km` `sky_aerial` and BSM hook | dev | done |
 | 3: Seamless `L5 -> skirt` join, lavapipe continuity tests and RTX `< 0.30 ms` reading | dev | done |
-| 4: Owner Linux review window across `20 km` mountain and Paris horizons | human | not started |
+| 4: Owner Linux review window across `20 km` mountain and Paris horizons | human | done (2026-12-28 window approved; 20 km atoll ocean skirt, L5 blend & rain-ridge cloud gating landed) |
 
 ### Notes
 

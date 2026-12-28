@@ -191,7 +191,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   world-AABB culling and acyclic `Socket` attachments ([ADR-0123](adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md),
   [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md)), `Plan 0172`'s widened `MAX_ENTITIES = 512` / `MAX_ENTITY_PARTS = 2048` sparse `4^3`-block `32 MiB`
   `EntityMirror` with near-entity sky occlusion and `-Z` soffit bounce, [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `0.873 ms` 64-spider locomotion & zero-alloc posing, per-axis fixed-point part scale (`PartPose::s`, `.rig` `scale` keys & `slime.rig`; [ADR-0064](adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md), [Plan 0082](plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)), `.rig` `variant` hide/swap/remap recipes with sparse word-`28` GPU variant palettes, `Playback::ended` holding clips & `spider` `damaged`/`dead`/`death` ([ADR-0068](adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md), [Plan 0085](plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)), and deterministic integer posed-entity world baking (`svet_entity::bake_pose`) + sync-gated `StampPolicy::IntoAir` world-stamp handoff ([ADR-0069](adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md), [Plan 0192](plans/done/0192-posed-entity-baked-and-stamped-into-world.md)).
-- **Open:** [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (shared `.vox` cathedral sculptures).
+- **Open:** [`Plan 0179`](plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (shared `.vox` cathedral sculptures).
 
 ### M7: Tooling (in progress)
 
@@ -221,7 +221,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), [`0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)).
 - **Open:**
-  [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame CC0 stained glass, shared `.vox` sculptures & `--path notre-dame`, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
+  [`Plan 0179`](plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame CC0 stained glass, shared `.vox` sculptures & `--path notre-dame`, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
   [`Plan 0208`](plans/0208-public-website-llms-digest-and-digitalocean-deploy.md) (`svetengine.com` Astro 5 static site, `llms-full.txt` crate digest & DigitalOcean App Platform deploy, [ADR-0147](adrs/0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md)),
   [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
   ([ADR-0088](adrs/0088-half-precision-shader-math-from-one-source-built-per-adapter.md)), and world-space debug lines (`docs/backlog/tooling-and-process.md`).
@@ -306,7 +306,7 @@ General open-sky engine mechanisms driven explicitly by the game (zero wall-cloc
     toroidal GPU sub-brick meadow grass, wildflowers, hanging vines & crown wind).
   - **Landscapes, liquids, media & flagships:** [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (volumetric fire/smoke plumes
     & editor media placement, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
-    [`Plan 0179`](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame CC0 stained glass, shared `.vox` sculptures & `--path notre-dame`, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
+    [`Plan 0179`](plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`5 cm` Notre-Dame CC0 stained glass, shared `.vox` sculptures & `--path notre-dame`, [ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)),
     and [`Plan 0110`](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md)
     (post-M10 shader math & `SHADER_F16`); Water 2 rivers/waterfalls and [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids follow in `docs/backlog/`.
 

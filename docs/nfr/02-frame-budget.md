@@ -2801,7 +2801,7 @@ Vulkan driver `615.78.08`, `--release --features profiler`, `1920x1080`, `perf-l
   - `ruins`: `GPU p50` **`11.10 ms`** (base `11.16`), `slotless_stops = 0`, `ups` p50/p99 `1.24 / 27.04 ms` (`max 72.12 ms < 100 ms`), `run.json` `sync_us` p99 **`17.87 ms`** (base `18.85`), `alloc_us` p99 `4.71 ms` (base `4.72`), `far_us` p99 **`6.31 ms`** (base `7.56`, p95 `3.82` vs `6.06` `-37%`, max `12.64` vs `21.42`).
 - **Interactive owner window (`live/session1.log`, `51d7f471a`, `beach` `Rich` `18,186` frames):** `frame CPU` p50 **`2.259 ms`**, `update + poll + sync` p50 **`0.018 ms`**, `p99 27.349 ms`, `max 98.677 ms` (`0` frames `> 100 ms`).
 
-## Notre-Dame `5 cm` stained glass, bespoke sculptures and chandelier polish ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+## Notre-Dame `5 cm` stained glass, bespoke sculptures and chandelier polish ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
 
 Post-polish settled RTX 3080 Laptop `Floor` and `Rich` `1920x1080` (`960x540` internal FSR 2 scale 2,
 `--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `b0e85f8c5`,
@@ -2824,7 +2824,7 @@ All 8 settled `Floor` (`10.73–12.39 ms`) and `Rich` (`13.98–15.99 ms`) cells
 came-bridged 5-tap stained-glass froxel shafts, exterior glass reflectance, and 8 fixed-slot `BOUNCE`
 nave/choir chandelier lights active.
 
-## Five-level far clipmap (`4.096 km` @ 10 cm, `2.048 km` @ 5 cm) and `MeshPool` eviction ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+## Five-level far clipmap (`4.096 km` @ 10 cm, `2.048 km` @ 5 cm) and `MeshPool` eviction ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 2-pair interleaved ABBA (`A = base 51d7f471a` runtime-identical to `main f1a39de76`, 3 clip levels;
 `B = b6e97c2f2`, 5 clip levels with `r_clip = 17` on `L1..L4`, `22` on `L5`, and covered +
@@ -2846,7 +2846,7 @@ on `mountains`/`ruins`/`outdoor` and PassTimer + `FarStats` on `notre-dame` to s
 | `mountains lake 12:00` Floor | 16.807 / 15.720 | 17.643 / **16.422** (`+0.77`) | 2.076 / 1.907 | 3.181 / 2.925 | 5.257 / 4.832 | 2.104 / 1.971 | 2.606 / 2.402 | 2.631 / 2.422 | **met** on cool pair 2 (`<= 16.6`; pair 1 at 96 C load 13–14) |
 | `mountains lake 12:00` Rich | 19.469 / 19.425 | 20.466 / 20.406 (`+0.99`) | 1.900 / 1.917 | 2.949 / 2.936 | 4.849 / 4.853 | 1.977 / 1.969 | 3.687 / 3.661 | 3.610 / 3.584 | pre-existing over `16.6` on base (`19.45 ms`) |
 
-## Toroidal heightfield far skirt to 20 km ([Plan 0202](../plans/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+## Toroidal heightfield far skirt to 20 km ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 2-pair interleaved ABBA (`A = base b6e97c2f2` Plan 0201 5-level clipmap without Tier 2 skirt;
 `B = plan-0202` tip with 4-ring `320^2` toroidal heightfield skirt + cloud depth clipping) on ROG
@@ -2863,7 +2863,7 @@ Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Lapto
 | `ruins lake 12:00` Rich | 12.889 / 12.934 | **13.046 / 12.997** (`+0.110`) | **0.046 / 0.046** | 0.170 / 0.169 | 0.114 / 0.113 | 0.462 / 0.460 | **met** (`skirt < 0.30`, `<= 16.6`) |
 | `cave` Floor (indoor `None`) | 2.671 | **2.678** (`+0.007`) | **0.000** (`0` dispatches) | 0.000 | 0.000 | 0.197 | **met** (`0.000 ms`, `+0 B`) |
 
-## Nepal Himalayas public-domain DEM world (`5.2 km` Khumbu relief + `20 km` skirt, [Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `f7849e913`, 2026-12-28)
+## Nepal Himalayas public-domain DEM world (`5.2 km` Khumbu relief + `20 km` skirt, [Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `f7849e913`, 2026-12-28)
 
 Settled 1080p readings (2-pair ABBA on `tarn` and `amadablam` plus paired Floor/Rich on `glacier`
 and `summit`) on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080

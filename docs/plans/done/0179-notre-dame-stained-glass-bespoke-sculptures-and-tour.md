@@ -1,6 +1,6 @@
 # 0179: Notre-Dame stained glass, bespoke sculptures and tour
 
-> **Status:** in-progress
+> **Status:** done 2026-12-28 (CC0 rose/lancet stained glass, shared .vox sculptures, 1850 K candlelit night, daytime vault bounce and --path notre-dame)
 > **Created:** 2026-12-20
 > **Milestone:** M6, M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0131, ADR-0141, ADR-0121, ADR-0125, ADR-0128
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Complete the pre-April-2019 `5 cm` Notre-Dame flagship showcase ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): project rectified public-domain/CC0 orthophotos of the `12.9 m` West, North and South Rose Windows and *grisaille*/coloured lancets into a `192`-row `TRANSLUCENT` stained-glass palette (`PackedClass::Wide` bricks casting both direct RGB sun beams and [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) sunless North Rose cobalt sky bleed), stamp compact in-repo `.vox` sculptures and liturgical furnishings via [Plan 0160](done/0160-stamped-castle-far-field-and-shared-prefabs.md) shared `(Arc<Prefab>, Rot)` placements, plant grown Île de la Cité trees, and ship `--path notre-dame` (`+0` knobs).
+Complete the pre-April-2019 `5 cm` Notre-Dame flagship showcase ([ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): project rectified public-domain/CC0 orthophotos of the `12.9 m` West, North and South Rose Windows and *grisaille*/coloured lancets into a `192`-row `TRANSLUCENT` stained-glass palette (`PackedClass::Wide` bricks casting both direct RGB sun beams and [ADR-0131](../../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) sunless North Rose cobalt sky bleed), stamp compact in-repo `.vox` sculptures and liturgical furnishings via [Plan 0160](0160-stamped-castle-far-field-and-shared-prefabs.md) shared `(Arc<Prefab>, Rot)` placements, plant grown Île de la Cité trees, and ship `--path notre-dame` (`+0` knobs).
 
 ## Context & decision
 
-Slices 1–2 ([Plans 0177](done/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](done/0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) establish the `5 cm` Gothic stone shell, *"La Forêt"* trusses (`carpentry.rs`), lead roof (`roof.rs`) and `96 m` *flèche* (`fleche.rs`) at `RESIDENCY_FULL = (32, 34)`. Slice 3 adds the two remaining hybrid layers from [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)—CC0/public-domain orthophoto-projected `TRANSLUCENT` stained glass (`PackedClass::Wide` over `Plan 0170`'s `4,096`-row material capacity) and compact bespoke `.vox` sculptures/furnishings (`< 5 MiB` total)—plus grown park trees reusing `apps/flora` ([ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), [Plan 0199](done/0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md)), deterministic `--path notre-dame` benchmarks/takes, and lavapipe goldens.
+Slices 1–2 ([Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) establish the `5 cm` Gothic stone shell, *"La Forêt"* trusses (`carpentry.rs`), lead roof (`roof.rs`) and `96 m` *flèche* (`fleche.rs`) at `RESIDENCY_FULL = (32, 34)`. Slice 3 adds the two remaining hybrid layers from [ADR-0132](../../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)—CC0/public-domain orthophoto-projected `TRANSLUCENT` stained glass (`PackedClass::Wide` over `Plan 0170`'s `4,096`-row material capacity) and compact bespoke `.vox` sculptures/furnishings (`< 5 MiB` total)—plus grown park trees reusing `apps/flora` ([ADR-0141](../../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md), [Plan 0199](0199-tree-habits-broadleaf-scaffolds-and-specimens-inspector.md)), deterministic `--path notre-dame` benchmarks/takes, and lavapipe goldens.
 
 ## Implementation phases
 

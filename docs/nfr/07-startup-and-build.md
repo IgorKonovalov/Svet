@@ -855,7 +855,7 @@ Release CPU readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, commit `43
   (`18.63 MB`), `mountains = 491.6 ms` (`2.08 MB`), `ruins = 279.3 ms` (`0.12 MB`; `shared_layers`
   median `278.95 ms`), `atoll = 222.5 ms` (`1.07 MB`), combined **`21.89 MB <= 40 MB`**.
 
-## Notre-Dame `5 cm` warm startup and lavapipe goldens ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+## Notre-Dame `5 cm` warm startup and lavapipe goldens ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 `Floor` `1920x1080`, `r_full = 32, r_lod = 34`, `perf-lock.sh exclusive`,
@@ -869,7 +869,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 308
   `13.59 s` under shared load), `gpu_hud_golden` (`5/5`, `0.0000 %` diff, `5.26–7.14 s` each), and
   `gpu_shader_portability` (`4/4` including Metal call-graph inlining budget).
 
-## Five-level far clipmap startup `far ground` and lavapipe gate ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `b6e97c2f2`, 2026-12-28)
+## Five-level far clipmap startup `far ground` and lavapipe gate ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), `b6e97c2f2`, 2026-12-28)
 
 - **Coarsest `L5` `far ground` settle (`--settle-far`, RTX 3080 Laptop, 8 workers, `live/p4-abba/`):**
   `outdoor` **`524–1,052 ms`** (base L3 `395–504 ms`), `notre-dame` **`685–794 ms`** (base L3
@@ -882,7 +882,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 308
   `menu.png` (stale pre-Plan-0201 golden missing Plan 0036's `Weather` settings tab) re-blessed
   and re-verified at `0.0000 %` diff (`<= 10 s` solo).
 
-## Nepal Himalayas DEM decode and lavapipe goldens ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
+## Nepal Himalayas DEM decode and lavapipe goldens ([Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, lavapipe software adapter, commit `f7849e913`):
 

@@ -1,6 +1,6 @@
 # 0203: Nepal Himalayas public-domain DEM world
 
-> **Status:** in progress (started 2026-12-28)
+> **Status:** done 2026-12-28 (173.6 KiB NASADEM Khumbu 5.2 km relief, enclosed glacial tarns, C0 snow/crag continuity and 20 km Himalayan horizons)
 > **Created:** 2026-12-26
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0029, ADR-0030 (proposed), ADR-0091, ADR-0102, ADR-0136, ADR-0141 (proposed)
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build a `1:1` real-scale Himalayan showcase crate `apps/nepal` (`default-members`, exposed via `flythrough --source nepal` and `--shot tarn|amadablam|glacier|summit` with `+0` CLI flags and `+0` `RenderSettings` rows): commit an offline US Public-Domain **NASADEM / USGS SRTM 1-arcsecond (`30 m`)** delta-packed `i16` elevation tile (`<= 320 KiB`, zero ODbL OpenStreetMap data, `MIT OR Apache-2.0`-clean with `scripts/pack-nepal-dem.mjs` and `dist/` public-domain credit) covering the `17.28 x 17.28 km` **Upper Khumbu (Ama Dablam – Lhotse – Imja Tse – Imja Tsho)** massif (`~3,950 m` subalpine valley to `6,812 m` Ama Dablam and `8,516 m` Lhotse = `4.5 km` vertical relief, `SkyUniform::base_altitude_m = 4000.0`); evaluate a deterministic integer Catmull-Rom bicubic backbone feeding `10 cm` near chunks, [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)'s `4.1 km` `L1..L5` clipmap and [Plan 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md)'s `20 km` far skirt; and amplify below the `30 m` DEM Nyquist limit with fluted leucogranite crags, hanging blue-ice seracs, tensile crevasse bands, snow cornices, rock-flour turquoise `LIQUID` glacial tarns, [Plan 0200](done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) `StoneField` moraine boulder/scree aprons, and `apps/flora` subalpine krummholz juniper and dwarf rhododendron scrub.
+Build a `1:1` real-scale Himalayan showcase crate `apps/nepal` (`default-members`, exposed via `flythrough --source nepal` and `--shot tarn|amadablam|glacier|summit` with `+0` CLI flags and `+0` `RenderSettings` rows): commit an offline US Public-Domain **NASADEM / USGS SRTM 1-arcsecond (`30 m`)** delta-packed `i16` elevation tile (`<= 320 KiB`, zero ODbL OpenStreetMap data, `MIT OR Apache-2.0`-clean with `scripts/pack-nepal-dem.mjs` and `dist/` public-domain credit) covering the `17.28 x 17.28 km` **Upper Khumbu (Ama Dablam – Lhotse – Imja Tse – Imja Tsho)** massif (`~3,950 m` subalpine valley to `6,812 m` Ama Dablam and `8,516 m` Lhotse = `4.5 km` vertical relief, `SkyUniform::base_altitude_m = 4000.0`); evaluate a deterministic integer Catmull-Rom bicubic backbone feeding `10 cm` near chunks, [Plan 0201](0201-five-level-far-clipmap-and-mesh-pool-eviction.md)'s `4.1 km` `L1..L5` clipmap and [Plan 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md)'s `20 km` far skirt; and amplify below the `30 m` DEM Nyquist limit with fluted leucogranite crags, hanging blue-ice seracs, tensile crevasse bands, snow cornices, rock-flour turquoise `LIQUID` glacial tarns, [Plan 0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) `StoneField` moraine boulder/scree aprons, and `apps/flora` subalpine krummholz juniper and dwarf rhododendron scrub.
 
 ## Context & decision
 
-Synthetic procedural ridges ([Plan 0166](done/0166-mountains-with-kilometre-relief.md), capped at `1.5 km`) cannot reproduce the geographic proportions of `4.5 km`-relief Himalayan glacial troughs, knife-edge granite arêtes and `12–18 km` amphitheatre walls, which immediately showcase [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)'s `20 km` two-tier horizon, [Plan 0187](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s altitude-aware Beer Shadow Map, and [ADR-0141](../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md)'s alpine rocks and scrub. We choose the Upper Khumbu sector (`27.81°..27.97° N, 86.80°..86.98° E`, `576 x 576` posts at `30.0 m` = `300` `10 cm` voxels/post) from US Government Public-Domain NASADEM_HGT v001 (`17 U.S.C. § 105`), rejecting ODbL OpenStreetMap masks (viral attribution conflict with `MIT OR Apache-2.0`), bilinear `30 m` height interpolation (visible `30 m` planar facets on `10 cm` slopes), and multi-megabyte uncompressed GeoTIFF dependencies (`khumbu_dem.bin` decodes in `< 1 ms` with zero external crates).
+Synthetic procedural ridges ([Plan 0166](0166-mountains-with-kilometre-relief.md), capped at `1.5 km`) cannot reproduce the geographic proportions of `4.5 km`-relief Himalayan glacial troughs, knife-edge granite arêtes and `12–18 km` amphitheatre walls, which immediately showcase [ADR-0142](../../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)'s `20 km` two-tier horizon, [Plan 0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)'s altitude-aware Beer Shadow Map, and [ADR-0141](../../adrs/0141-shared-flora-recipe-crate-habit-transforms-and-protocol-driven-specimens-inspector.md)'s alpine rocks and scrub. We choose the Upper Khumbu sector (`27.81°..27.97° N, 86.80°..86.98° E`, `576 x 576` posts at `30.0 m` = `300` `10 cm` voxels/post) from US Government Public-Domain NASADEM_HGT v001 (`17 U.S.C. § 105`), rejecting ODbL OpenStreetMap masks (viral attribution conflict with `MIT OR Apache-2.0`), bilinear `30 m` height interpolation (visible `30 m` planar facets on `10 cm` slopes), and multi-megabyte uncompressed GeoTIFF dependencies (`khumbu_dem.bin` decodes in `< 1 ms` with zero external crates).
 
 ## Architecture diagram
 
@@ -91,7 +91,7 @@ pub struct DemSample {
 - **Repository & Asset Size (`<= 320 KiB` committed binary, `0` new external crates):**
   - `apps/nepal/assets/khumbu_dem.bin` (`576^2` planar-predicted Rice/varint delta-packed `i16` elevations) <= **`320 KiB`** (`~664 KiB` decoded `Arc<[i16]>` in RAM, `< 2 ms` startup decode).
 - **`docs/nfr.md` §2 Frame (`Floor` 1080p `<= 16.6 ms`, `Rich` 1080p `<= 16.6 ms` on RTX 3080 Laptop under `ADR-0136`):**
-  - `4.5 km` vertical relief exercises `far_raster` (`L1..L5`), `far_skirt` (`4..20 km`, `< 0.30 ms`), `sky_aerial` (`base_altitude_m = 4000.0`), `cloud_bsm` ([Plan 0187](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)) and `liquid.wgsl` (tarn shots); verified via 2-pair ABBA `PassTimer` runs under `perf-lock.sh exclusive`.
+  - `4.5 km` vertical relief exercises `far_raster` (`L1..L5`), `far_skirt` (`4..20 km`, `< 0.30 ms`), `sky_aerial` (`base_altitude_m = 4000.0`), `cloud_bsm` ([Plan 0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md)) and `liquid.wgsl` (tarn shots); verified via 2-pair ABBA `PassTimer` runs under `perf-lock.sh exclusive`.
 - **`docs/nfr.md` §3 Memory (`<= 3.0 GB` near VRAM, `<= 0.72 GB` far VRAM, `<= 4.0 GB` RAM) & §5 Streaming:**
   - Reuses `apps/flora` shared `(Arc<Prefab>, Rot)` moraine boulder and subalpine scrub tables (`<= 8 MiB` incremental `Prefab` RAM inside `Plan 0200`'s `40 MB` budget), while `footprint_z_bounds` early-outs `> 90 %` of air/crust chunks across the `45,000`-voxel vertical column span.
 - **`docs/nfr.md` §6 Determinism & §7 Gate (`< 10 s` lavapipe per golden):**
@@ -106,7 +106,7 @@ pub struct DemSample {
 ## What this plan does NOT do
 
 - **Sherpa villages, monasteries, suspension bridges or mountaineering gear/entities:** Kept out so `apps/nepal` ships as a pure natural high-alpine geological and atmospheric showcase (`0` bespoke `.vox` buildings).
-- **Dynamic avalanche rigid-body slides or active glacier calving physics:** Belongs to future Physics / [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular snow/ice dynamics.
+- **Dynamic avalanche rigid-body slides or active glacier calving physics:** Belongs to future Physics / [ADR-0094](../../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular snow/ice dynamics.
 - **Runtime `.hgt` / GeoTIFF file import UI:** General heightmap import/export in `svet-assets` remains tracked in `docs/backlog/later-apps.md`.
 
 ## What this removes
@@ -128,7 +128,7 @@ pub struct DemSample {
 | 2: Sub-`30 m` fluted granite crags, hanging glacier seracs, crevasses, cornices and glacial tarns | dev | done |
 | 3: `StoneField` moraine boulder/scree fields, `apps/flora` subalpine krummholz and named shots | dev | done |
 | 4: Cross-OS determinism, lavapipe goldens (`< 10 s`) and RTX 3080 `<= 16.6 ms` readings | dev | done |
-| 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits | human | not started |
+| 5: Owner Linux review window across Khumbu tarns, Ama Dablam, glaciers and `20 km` summits | human | done (2026-12-28 window approved; down-valley tarn moraine banks & C0 snow continuity landed) |
 
 ### Notes
 

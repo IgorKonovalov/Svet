@@ -988,7 +988,7 @@ Vulkan driver `615.78.08`, `--release`, tip `51d7f471a` vs `main` base `5c7ca68e
   - `5 cm` `notre-dame --settled-start` (`r_full = 32`, non-profiler `nd-settled-floor-rss-clean`): **`10.74 GB`** (vs `11.31 GB` on `main` `5c7ca68ef`, `-0.57 GB`; `--glide 1920` `10.60–10.73 GB` vs base `--glide 1000` `10.96–11.04 GB`). Above `4.0 GB` solely due to non-`BakeQueue` allocations: `~5.01 GB` of Vulkan buffers/targets (`3.49 GB` mirror + `0.66 GB` far + `0.61 GB` frame targets + `0.25 GB` bake pool) with NVIDIA Linux host-side backing pages plus `133,419` resident CPU `ClipChunk`s (`3 * 44,473` across `L1/L2/L3`) alongside `1.39 GB` near `World + BakeQueue`.
 - **Worker `ImagePool` (`32` shards):** held peak strictly **`<= 67,108,864 B` (`64 MiB`)** across all 41 Phase 4 cells (`+0 B` VRAM).
 
-## Notre-Dame `5 cm` stained glass, shared prefabs and post-Plan-0204 settled RSS ([Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
+## Notre-Dame `5 cm` stained glass, shared prefabs and post-Plan-0204 settled RSS ([Plan 0179](../plans/done/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md), [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md), 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 `--source notre-dame --settle-far --census --frames 60`, `r_full = 32, r_lod = 34`, `1920x1080`,
@@ -1006,7 +1006,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 308
   and full-RTX settled process peak RSS reads **`3.29–3.45 GB <= 4.0 GB`** across all 8 `Floor` and
   `Rich` cells (down from `6.19–6.79 GB` pre-Plan-0204 in Phase 3).
 
-## Five-level far clipmap VRAM and `MeshPool` covered/far-limit eviction ([Plan 0201](../plans/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+## Five-level far clipmap VRAM and `MeshPool` covered/far-limit eviction ([Plan 0201](../plans/done/0201-five-level-far-clipmap-and-mesh-pool-eviction.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 Measured across all 32 settled 1080p RTX 3080 Laptop ABBA cells (`live/p4-abba/`, base `51d7f471a`
 vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201.md`](../plans/logs/0201.md)):
@@ -1025,7 +1025,7 @@ vs `b6e97c2f2`, `--settle-far`, `perf-lock.sh exclusive`; [`docs/plans/logs/0201
   `outdoor` **`2.97–3.03 GB`**, `ruins` **`3.48–3.49 GB`** (all **met `<= 4.0 GB`**); `5 cm`
   `notre-dame` (`r_full = 32`) `6.78–6.79 GB` (base `6.53–6.78 GB`).
 
-## Toroidal heightfield far skirt VRAM ([Plan 0202](../plans/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
+## Toroidal heightfield far skirt VRAM ([Plan 0202](../plans/done/0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md), [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), 2026-12-28)
 
 Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `b6e97c2f2` vs
 `plan-0202` tip, `perf-lock.sh exclusive`; [`docs/plans/logs/0202.md`](../plans/logs/0202.md)):
@@ -1039,7 +1039,7 @@ Measured across all 18 RTX 3080 Laptop 1080p ABBA cells (`live/p3-abba/`, base `
   - `mountains` / `ruins` Rich: `632,480,988 B` -> **`636,628,188 B`** (`+4,147,200 B` / **`+3.955 MiB`**)
   - `cave` Floor (`macro_surface = None`): `551,931,892 B` -> **`551,931,892 B`** (**`+0 B`** exact, `0` dispatches).
 
-## Nepal Himalayas public-domain DEM asset and VRAM/RAM ([Plan 0203](../plans/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
+## Nepal Himalayas public-domain DEM asset and VRAM/RAM ([Plan 0203](../plans/done/0203-nepal-himalayas-public-domain-dem-world.md), `f7849e913`, 2026-12-28)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB)
 across all 12 1080p cells (`live/p4-rtx-abba/`, `perf-lock.sh exclusive`;

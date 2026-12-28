@@ -1,6 +1,6 @@
 # 0201: Five-level far clipmap and MeshPool eviction
 
-> **Status:** in-progress 2026-12-27
+> **Status:** done 2026-12-28 (5-level 4.1 km / 2.05 km far clipmap, pixel-footprint r_clip = 17/22 and MeshPool covered/far-limit eviction inside 647 MB <= 0.72 GB)
 > **Created:** 2026-12-26
 > **Milestone:** M5 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0142 (proposed), ADR-0028, ADR-0095, ADR-0116, ADR-0119, ADR-0122, ADR-0132, ADR-0136, ADR-0143
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build Tier 1 of the multi-kilometre horizon ([ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)) with `+0` CLI flags and `+0` `RenderSettings` rows: widen `CLIP_LEVELS` and `MIP_LEVELS` from `3` (`80 cm` at `10 cm`) to `5` (`1.6 m` L4 and `3.2 m` L5 cells, reaching `4.096 km` at `10 cm` and `2.048 km` at `5 cm`); hold far-field VRAM inside `docs/nfr.md` §3's `0.72 GB` cap by sizing inner rings `L1..L4` to pixel-footprint `r_clip = 17` (`L5` at `r_clip = 22`) and evicting `MeshPool` draws outside `far_limit` or wholly beneath mirrored finer-level chunks; keep `fs_clip` dissolves, `LIQ_FAR_WATER` Beer-Lambert water and `sky_aerial` shadows watertight across `L1..L5`; and extend `--source mountains` (`4.5 km` alpine ridges) and `--source notre-dame` (`2.1 km` Seine/Paris basin) to fill the `4.1 km` / `2.05 km` rings.
+Build Tier 1 of the multi-kilometre horizon ([ADR-0142](../../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md)) with `+0` CLI flags and `+0` `RenderSettings` rows: widen `CLIP_LEVELS` and `MIP_LEVELS` from `3` (`80 cm` at `10 cm`) to `5` (`1.6 m` L4 and `3.2 m` L5 cells, reaching `4.096 km` at `10 cm` and `2.048 km` at `5 cm`); hold far-field VRAM inside `docs/nfr.md` §3's `0.72 GB` cap by sizing inner rings `L1..L4` to pixel-footprint `r_clip = 17` (`L5` at `r_clip = 22`) and evicting `MeshPool` draws outside `far_limit` or wholly beneath mirrored finer-level chunks; keep `fs_clip` dissolves, `LIQ_FAR_WATER` Beer-Lambert water and `sky_aerial` shadows watertight across `L1..L5`; and extend `--source mountains` (`4.5 km` alpine ridges) and `--source notre-dame` (`2.1 km` Seine/Paris basin) to fill the `4.1 km` / `2.05 km` rings.
 
 ## Context & decision
 
-`CLIP_LEVELS = 3` truncates `10 cm` outdoor worlds at `1.024 km` and `5 cm` `apps/notre-dame` at `512 m`, while naively multiplying uniform `r_clip = 22` across `5` rings breaches `docs/nfr.md` §3's `0.72 GB` far VRAM budget. Per [ADR-0142](../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), we widen the 3D porous voxel clipmap to `5` levels (`2` on `Profile::Portable`), match angular pixel density across inner rings via `r_clip = 17` (`L5` `r_clip = 22`), and evict covered and past-`far_limit` `MeshPool` draws before [Plan 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) adds the `4..20 km` 2.5D macro skirt.
+`CLIP_LEVELS = 3` truncates `10 cm` outdoor worlds at `1.024 km` and `5 cm` `apps/notre-dame` at `512 m`, while naively multiplying uniform `r_clip = 22` across `5` rings breaches `docs/nfr.md` §3's `0.72 GB` far VRAM budget. Per [ADR-0142](../../adrs/0142-two-tier-far-horizon-five-clip-levels-and-toroidal-heightfield-skirt.md), we widen the 3D porous voxel clipmap to `5` levels (`2` on `Profile::Portable`), match angular pixel density across inner rings via `r_clip = 17` (`L5` `r_clip = 22`), and evict covered and past-`far_limit` `MeshPool` draws before [Plan 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) adds the `4..20 km` 2.5D macro skirt.
 
 ## Implementation phases
 
@@ -88,7 +88,7 @@ pub(crate) struct FarUniform {
 ## What this plan does NOT do
 
 - **Macro horizons past `4.1 km` (`4..20 km` 2.5D toroidal heightfield skirt):** Built immediately next in [Plan 0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md).
-- **`1:1` Nepal Public-Domain DEM Himalayas (`apps/nepal`, `--source nepal`):** Built in [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) once [Plans 0187](done/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [0200](done/0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) land.
+- **`1:1` Nepal Public-Domain DEM Himalayas (`apps/nepal`, `--source nepal`):** Built in [Plan 0203](0203-nepal-himalayas-public-domain-dem-world.md) once [Plans 0187](0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [0200](0200-undergrowth-boulders-driftwood-and-fungal-biomes.md) and [0202](0202-toroidal-heightfield-far-skirt-to-twenty-kilometres.md) land.
 - **Transmittance-matched porous foliage quad merging:** Tracked in `docs/backlog/performance-and-frame.md` (`Outdoor porous far-raster quad count past 1 km`) only if `far raster` exceeds §2's `3.0 ms` primary budget.
 
 ## What this removes
@@ -111,7 +111,7 @@ pub(crate) struct FarUniform {
 | 2: Pixel-footprint `r_clip` sizing and `MeshPool` covered/far-limit eviction | dev | done (`apps/flythrough/src/run/{hud_feed,loading/pre_roll,pilot,settle}.rs` + `slot.rs`/`feed.rs` near-child hooks) |
 | 3: Watertight L1..L5 `fs_clip` stitch, liquid/aerial continuity and `4 km` scene horizons | dev | done (`liquid_walk_clip_level` exact mixed-brick mask at `L2..L5`; finest-resident `liquid_far_bed_probe`) |
 | 4: RTX 3080 ABBA frame/VRAM readings and lavapipe gate verification | dev | done (`plant.rs` `plants_near_level` + `far.rs` L4/L5 height guard; `liquid.wgsl`/`sky_aerial.wgsl` perf trims; `menu.png`/`atoll_*.png` re-blessed) |
-| 5: Owner Linux review window across `4.1 km` mountains and `2.05 km` Notre-Dame | human | not started |
+| 5: Owner Linux review window across `4.1 km` mountains and `2.05 km` Notre-Dame | human | done (2026-12-28 window approved; L1..L5 liquid reflection/shadow continuity landed) |
 
 ### Notes
 
