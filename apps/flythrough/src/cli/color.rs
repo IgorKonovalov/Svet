@@ -40,6 +40,8 @@ impl Args {
         m.weather = self.look.weather;
         m.weather_modes =
             crate::hud::WeatherModes::from_preset(self.seed, self.look.weather_preset);
+        m.grass = self.look.grass;
+        m.wind = self.look.wind;
         m.color = self.color_layers();
         m.color_rows = self.color_rows();
         m.speckle = self.look.color.speckle_amount;

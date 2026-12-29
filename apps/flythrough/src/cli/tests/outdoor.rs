@@ -762,6 +762,133 @@ fn water_caustics_flag_clamps_round_trips_and_water_group_steps() {
     );
 }
 
+#[test]
+fn grass_flag_spawn_meadow_banner_and_settings_round_trip() {
+    use crate::hud::HudRow;
+    use crate::outdoor::Spawn;
+    use crate::settings_file::{field, format_settings_toml, load_str};
+    use svet_render::{Profile, RenderSettings, settings::Grass};
+
+    let def = parse_args_from(argv(&["--source", "outdoor", "--spawn", "meadow"])).unwrap();
+    assert_eq!(def.outdoor.spawn, Spawn::Meadow);
+    assert_eq!(def.render_settings().grass, Grass::On);
+
+    let portable = parse_args_from(argv(&["--profile", "portable"])).unwrap();
+    assert_eq!(portable.render_settings().grass, Grass::Off);
+
+    for (arg, want) in [("off", Grass::Off), ("on", Grass::On), ("2.5cm", Grass::On)] {
+        let a = parse_args_from(argv(&[
+            "--source", "outdoor", "--spawn", "meadow", "--grass", arg,
+        ]))
+        .unwrap();
+        assert_eq!(a.render_settings().grass, want);
+        let m = a.start_modes(0.0);
+        if want != Grass::default() {
+            let banner = m.banner(0.0).expect("banner shows non-default grass");
+            assert!(
+                banner.contains(&format!("grass {}", want.name())),
+                "banner `{banner}` missing `grass {}`",
+                want.name()
+            );
+            assert!(
+                m.row(HudRow::Look)
+                    .contains(&format!("grass {}", want.name())),
+                "look row missing `grass {}`",
+                want.name()
+            );
+        }
+    }
+    assert!(parse_args_from(argv(&["--grass", "5cm"])).is_err());
+    assert!(parse_args_from(argv(&["--grass", "10cm"])).is_err());
+
+    let toggle = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "grass")
+        .expect("grass menu toggle");
+    let mut m = def.start_modes(0.0);
+    assert_eq!(m.grass, Grass::On);
+    (toggle.flip)(&mut m, 100.0);
+    assert_eq!(m.grass, Grass::Off);
+    (toggle.flip)(&mut m, 200.0);
+    assert_eq!(m.grass, Grass::On);
+
+    let row = field("grass").expect("grass settings_file row");
+    let mut rt = RenderSettings::default();
+    (row.set)(&mut rt, "off").expect("accepts off");
+    assert_eq!(rt.grass, Grass::Off);
+    assert!((row.set)(&mut rt, "5cm").is_err());
+    assert!((row.set)(&mut rt, "bogus").is_err());
+    let toml_text = format_settings_toml(Profile::Floor, &rt, false).expect("formats toml");
+    let loaded = load_str(&toml_text);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let mut parsed = RenderSettings::default();
+    for (name, val) in &loaded.edits {
+        let r = field(name).expect("known field");
+        (r.set)(&mut parsed, val).expect("valid toml value");
+    }
+    assert_eq!(parsed.grass, Grass::Off);
+}
+
+#[test]
+fn wind_flag_menu_toggle_hud_and_settings_round_trip() {
+    use crate::hud::HudRow;
+    use crate::settings_file::{field, format_settings_toml, load_str};
+    use svet_render::{Profile, RenderSettings, settings::Wind};
+
+    let def = parse_args_from(argv(&["--source", "outdoor", "--spawn", "meadow"])).unwrap();
+    assert_eq!(def.render_settings().wind, Wind::default());
+
+    let off = parse_args_from(argv(&["--wind", "off"])).unwrap();
+    assert_eq!(off.render_settings().wind.strength, 0.0);
+    let m_off = off.start_modes(0.0);
+    assert!(m_off.row(HudRow::Look).contains("grass wind off"));
+    assert!(m_off.banner(0.0).unwrap().contains("grass wind off"));
+
+    let full = parse_args_from(argv(&["--wind", "8,120,22,6.5"])).unwrap();
+    let w = full.render_settings().wind;
+    assert_eq!(w.strength, 8.0);
+    assert_eq!(w.direction_deg, 120.0);
+    assert_eq!(w.gust_scale_m, 22.0);
+    assert_eq!(w.gust_speed, 6.5);
+    assert!(parse_args_from(argv(&["--wind", "99"])).is_err());
+    assert!(parse_args_from(argv(&["--wind", "3,0,2"])).is_err());
+
+    let toggle = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "grass wind")
+        .expect("grass wind menu toggle");
+    let mut m = off.start_modes(0.0);
+    assert_eq!(m.wind.strength, 0.0);
+    (toggle.flip)(&mut m, 100.0);
+    assert_eq!(m.wind.strength, 3.0);
+    (toggle.flip)(&mut m, 200.0);
+    assert_eq!(m.wind.strength, 6.0);
+    (toggle.flip)(&mut m, 300.0);
+    assert_eq!(m.wind.strength, 8.0);
+    (toggle.flip)(&mut m, 400.0);
+    assert_eq!(m.wind.strength, 0.0);
+
+    let mut rt = RenderSettings::default();
+    for (name, val) in [
+        ("wind.strength", "8"),
+        ("wind.direction_deg", "120"),
+        ("wind.gust_scale_m", "24"),
+        ("wind.gust_speed", "6.5"),
+    ] {
+        let row = field(name).expect("wind settings_file row");
+        (row.set)(&mut rt, val).expect("valid wind setting");
+    }
+    let toml_text = format_settings_toml(Profile::Floor, &rt, false).expect("formats toml");
+    let loaded = load_str(&toml_text);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let mut parsed = RenderSettings::default();
+    for (name, val) in &loaded.edits {
+        let r = field(name).expect("known field");
+        (r.set)(&mut parsed, val).expect("valid toml value");
+    }
+    assert_eq!(parsed.wind, rt.wind);
+}
+
 /// `--eye`: the outdoor camera starts at the named point and view in place of the spawn's;
 /// unset, the spawn's camera; a wrong count or a pitch past 89 degrees is refused.
 #[test]

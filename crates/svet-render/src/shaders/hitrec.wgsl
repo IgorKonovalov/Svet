@@ -28,6 +28,10 @@ const HIT_LEVEL_SHIFT: u32 = 7u;
 // bit 11: hit lies beneath a liquid span.
 const HIT_REFRACTED: u32 = 1024u;
 const HIT_UNDER_LIQUID: u32 = 2048u;
+// Cosmetic sub-voxel vegetation variant in bits 12..15 on world hits (`0` = none, `1..=5` =
+// meadow grass root/mid/tip/tones, `6` = wildflower stalk, `7..=11` = 5-hue blossoms, `ADR-0129`).
+const HIT_SUBVOXEL_SHIFT: u32 = 12u;
+const HIT_SUBVOXEL_MASK: u32 = 15u;
 
 // Per-pixel liquid record flags stored in the upper 16 bits of `liquid_rec.w` (ADR-0029).
 const LIQ_PRESENT: u32 = 65536u;
@@ -179,6 +183,8 @@ struct HitRecord {
     refracted: bool,
     // World hit lying under a liquid span (`HIT_UNDER_LIQUID`).
     under_liquid: bool,
+    // Cosmetic sub-voxel vegetation variant (`0` none, `1..=15` active, `ADR-0129`).
+    subvoxel: u32,
 };
 
 // Entry face axis from hit flags (`-1` when started inside rock or on an entity hit, whose
@@ -210,6 +216,7 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
         level,
         !is_ent && (flags & HIT_REFRACTED) != 0u,
         !is_ent && (flags & HIT_UNDER_LIQUID) != 0u,
+        select((flags >> HIT_SUBVOXEL_SHIFT) & HIT_SUBVOXEL_MASK, 0u, is_ent),
     );
 }
 
@@ -266,6 +273,9 @@ fn unpack_liquid_rec(raw: vec4<u32>) -> LiquidRec {
 fn shadow_normal_of(rec: HitRecord, d: vec3<f32>) -> vec3<f32> {
     if (rec.entity) {
         return rec.n;
+    }
+    if (rec.subvoxel != 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
     }
     if (rec.axis < 0) {
         return -d;
@@ -365,6 +375,9 @@ fn store_face(axis: i32, nf: vec3<f32>) -> u32 {
 fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
     if (rec.axis < 0) {
         return rec.n;
+    }
+    if (rec.subvoxel != 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
     }
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);
     return select(vec3<f32>(0.0), vec3<f32>(s), axis_mask(rec.axis));

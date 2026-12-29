@@ -6,6 +6,7 @@
 /// inputs match builds neither.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TableKey {
+    mode: crate::cli::RunMode,
     outdoor: bool,
     castle_stone: Option<svet_world::MaterialId>,
     leaf_shadow: crate::LeafShadow,
@@ -21,11 +22,13 @@ pub(crate) struct TableKey {
 impl TableKey {
     fn of(
         modes: &crate::hud::Modes,
+        mode: crate::cli::RunMode,
         outdoor: bool,
         castle_stone: Option<svet_world::MaterialId>,
         profile: svet_render::Profile,
     ) -> Self {
         Self {
+            mode,
             outdoor,
             castle_stone,
             leaf_shadow: modes.leaf_shadow,
@@ -39,16 +42,18 @@ impl TableKey {
         }
     }
 
-    /// Whether `modes`, `outdoor`, `castle_stone` and `profile` are the inputs this key was made
-    /// of, read in place.
+    /// Whether `modes`, `mode`, `outdoor`, `castle_stone` and `profile` are the inputs this key
+    /// was made of, read in place.
     fn matches(
         &self,
         modes: &crate::hud::Modes,
+        mode: crate::cli::RunMode,
         outdoor: bool,
         castle_stone: Option<svet_world::MaterialId>,
         profile: svet_render::Profile,
     ) -> bool {
-        self.outdoor == outdoor
+        self.mode == mode
+            && self.outdoor == outdoor
             && self.castle_stone == castle_stone
             && self.leaf_shadow == modes.leaf_shadow
             && self.smooth_foliage == (profile == svet_render::Profile::Rich)
@@ -77,6 +82,30 @@ pub(crate) fn styles_for(
             Some(stone) => crate::outdoor_castle_styles_for(leaf, smooth, stone),
             None => crate::outdoor_styles_for(leaf, smooth),
         }
+    } else {
+        Vec::new()
+    }
+}
+
+/// Host `MaterialId`s that sprout cosmetic sub-voxel grass on exposed top faces (`ADR-0129`,
+/// `Plan 0127`): grass/dry-grass/flower rows on outdoor hills, alpine meadow on mountains, and
+/// moss on `--source ruins`.
+pub(crate) fn grass_materials_for(mode: crate::cli::RunMode) -> Vec<svet_world::MaterialId> {
+    if mode.is_outdoor() {
+        vec![crate::outdoor::GRASS, crate::outdoor::DRY_GRASS]
+    } else if mode.is_mountains() {
+        vec![
+            crate::outdoor::GRASS,
+            crate::outdoor::DRY_GRASS,
+            crate::mountain_materials().1.meadow,
+        ]
+    } else if mode.is_ruins() {
+        ruins::ROW_NAMES
+            .iter()
+            .position(|&n| n == "moss")
+            .map(|i| (crate::materials::CAVE_ROWS.len() + 1 + i) as svet_world::MaterialId)
+            .into_iter()
+            .collect()
     } else {
         Vec::new()
     }
@@ -204,16 +233,17 @@ pub(crate) fn set_sky_and_styles(
     ));
     let outdoor = mode.is_outdoor() || mode.is_mountains();
     if let Some(k) = tables.as_mut()
-        && k.matches(modes, outdoor, castle_stone, profile)
+        && k.matches(modes, mode, outdoor, castle_stone, profile)
     {
         k.night_catalog = night_catalog;
         k.night_bodies = night_bodies;
         return;
     }
-    let mut next = TableKey::of(modes, outdoor, castle_stone, profile);
+    let mut next = TableKey::of(modes, mode, outdoor, castle_stone, profile);
     next.night_catalog = night_catalog;
     next.night_bodies = night_bodies;
     *tables = Some(next);
+    frame.set_grass_materials(&grass_materials_for(mode));
     let styles = styles_for(mode, castle_stone, modes.leaf_shadow, profile);
     frame.set_material_styles(&styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
@@ -235,19 +265,27 @@ mod tests {
     /// into/out of `Profile::Rich`; then the tables are built again.
     #[test]
     fn the_tables_rebuild_only_when_an_input_changes() {
+        use crate::cli::RunMode;
         use svet_render::Profile;
         let args = crate::cli::parse_args_from(crate::test_support::argv(&[]));
         let mut m = args.expect("parses").start_modes(0.0);
-        let key = TableKey::of(&m, true, None, Profile::Floor);
-        assert!(key.matches(&m, true, None, Profile::Floor));
-        assert!(key.matches(&m, true, None, Profile::High));
+        let key = TableKey::of(&m, RunMode::Outdoor, true, None, Profile::Floor);
+        assert!(key.matches(&m, RunMode::Outdoor, true, None, Profile::Floor));
+        assert!(key.matches(&m, RunMode::Outdoor, true, None, Profile::High));
         assert!(
-            !key.matches(&m, true, None, Profile::Rich),
+            !key.matches(&m, RunMode::Outdoor, true, None, Profile::Rich),
             "rich flips smooth"
         );
-        assert!(!key.matches(&m, false, None, Profile::Floor), "the source");
         assert!(
-            !key.matches(&m, true, Some(52), Profile::Floor),
+            !key.matches(&m, RunMode::Mountains, true, None, Profile::Floor),
+            "run mode changes grass materials"
+        );
+        assert!(
+            !key.matches(&m, RunMode::Cave, false, None, Profile::Floor),
+            "the source"
+        );
+        assert!(
+            !key.matches(&m, RunMode::Outdoor, true, Some(52), Profile::Floor),
             "castle foliage"
         );
         let changes: [&dyn Fn(&mut crate::hud::Modes); 4] = [
@@ -260,19 +298,22 @@ mod tests {
             let mut changed = m.clone();
             change(&mut changed);
             assert!(
-                !key.matches(&changed, true, None, Profile::Floor),
+                !key.matches(&changed, RunMode::Outdoor, true, None, Profile::Floor),
                 "{changed:?}"
             );
-            assert!(TableKey::of(&changed, true, None, Profile::Floor).matches(
-                &changed,
-                true,
-                None,
-                Profile::Floor
-            ));
+            assert!(
+                TableKey::of(&changed, RunMode::Outdoor, true, None, Profile::Floor).matches(
+                    &changed,
+                    RunMode::Outdoor,
+                    true,
+                    None,
+                    Profile::Floor
+                )
+            );
         }
         m.sky = !m.sky;
         assert!(
-            key.matches(&m, true, None, Profile::Floor),
+            key.matches(&m, RunMode::Outdoor, true, None, Profile::Floor),
             "the sky is set every frame, not keyed"
         );
     }

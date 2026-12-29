@@ -170,6 +170,10 @@ pub struct Modes {
     pub weather: svet_render::WeatherQuality,
     /// Live weather sliders, presets, cycle and derived moisture readout (`hud/modes/weather.rs`, ADR-0031).
     pub weather_modes: WeatherModes,
+    /// Cosmetic near-camera sub-voxel meadow grass (`--grass` and its menu entry, ADR-0129).
+    pub grass: svet_render::settings::Grass,
+    /// Stateless directional gust wind (`--wind` and `grass wind` menu entry, ADR-0129).
+    pub wind: svet_render::settings::Wind,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
@@ -406,6 +410,8 @@ impl Modes {
             cloud_modes: CloudModes::default(),
             weather: svet_render::RenderSettings::default().weather,
             weather_modes: WeatherModes::default(),
+            grass: svet_render::RenderSettings::default().grass,
+            wind: svet_render::RenderSettings::default().wind,
             media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
@@ -587,6 +593,7 @@ impl Modes {
                 }
                 clouds::write_look_words(out, self.clouds);
                 weather::write_look_words(out, self.weather);
+                grass::write_look_words(out, self.grass, self.wind);
                 if !self.show_belt {
                     out.push_str(", show belt off");
                 }
@@ -934,6 +941,15 @@ impl Modes {
             start_row(out);
             out.push_str(w);
         }
+        if self.grass != svet_render::settings::Grass::default() {
+            start_row(out);
+            out.push_str("grass ");
+            out.push_str(self.grass.name());
+        }
+        if self.wind != svet_render::settings::Wind::default() {
+            start_row(out);
+            out.push_str(&grass::format_wind_label(self.wind));
+        }
         start_row(out);
         let from = out.len();
         self.write_line(out);
@@ -1055,6 +1071,7 @@ impl std::fmt::Display for LampWords {
 
 pub mod clouds;
 pub use clouds::CloudModes;
+pub mod grass;
 pub mod water;
 pub mod weather;
 pub use weather::WeatherModes;
