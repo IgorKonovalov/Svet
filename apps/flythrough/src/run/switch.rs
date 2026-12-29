@@ -432,6 +432,7 @@ mod tests {
                 "source mountains",
                 "source specimens",
                 "source nepal",
+                "source crystals",
                 "source cave"
             ]
         );

@@ -664,6 +664,8 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
             Ok(world)
         });
         Ok((args.shot.eye, Pending::Level(generation)))
+    } else if args.mode.is_crystals() {
+        crystals_world(args)
     } else if args.mode.is_level() {
         level_world(args)
     } else if args.mode.is_outdoor() {
@@ -774,6 +776,45 @@ fn level_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
         Ok(world)
     });
     Ok((source.spawn(), Pending::Level(generation)))
+}
+
+/// The endless seven-hue crystal cavern (`--source crystals`, Plan 0167), streamed around the
+/// camera as the unbounded cave is.
+fn crystals_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
+    let seed = args.seed;
+    let scene = materials(args)?;
+    let source = crate::crystals::CrystalCaveSource::new(seed);
+    let placed_at = source.spawn();
+    let spawn = eye_voxel(args).unwrap_or(placed_at);
+    let workers = args.workers.unwrap_or_else(default_workers);
+    let pack = (args.mirror_pack, args.footprint());
+    let table = world_table(args, &scene);
+    let world = World::new(&table);
+    let cfg = StreamConfig {
+        residency: args.residency,
+        workers,
+        persist: PersistConfig::default(),
+    };
+    println!(
+        "streaming the crystal cave, seed {seed}: spawn at {:?}, r_full {}, r_lod {}, h {}, {workers} workers, window {}",
+        spawn.0,
+        args.residency.r_full,
+        args.residency.r_lod,
+        args.residency.hysteresis,
+        crate::window_side(args.residency)
+    );
+    println!("{}", crate::hud::mirror_sync_row(args.sync_time));
+    let streamer = if args.vox.is_some() && !args.vox_op {
+        Streamer::new(Arc::new(vox_source(args, &table, placed_at, source)?), cfg)
+    } else {
+        Streamer::new(Arc::new(source), cfg)
+    };
+    Ok((
+        spawn,
+        Pending::Stream(Box::new(start_streaming(
+            world, streamer, workers, spawn, pack,
+        ))),
+    ))
 }
 
 /// The unbounded cave, streamed around the camera: an empty world and a streamer whose workers

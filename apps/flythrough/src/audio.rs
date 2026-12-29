@@ -535,7 +535,7 @@ pub(crate) fn weather_audio_target(
     }
     let is_cave = matches!(
         mode,
-        crate::cli::RunMode::Cave | crate::cli::RunMode::Showcase
+        crate::cli::RunMode::Cave | crate::cli::RunMode::Crystals | crate::cli::RunMode::Showcase
     );
     if is_cave {
         return match modes.weather_modes.preset {

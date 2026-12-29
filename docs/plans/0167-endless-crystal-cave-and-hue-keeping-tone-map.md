@@ -1,6 +1,6 @@
 # 0167: Endless crystal cave and hue-keeping tone map
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-29
 > **Created:** 2026-12-19
 > **Milestone:** M2 and M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0025, ADR-0033, ADR-0046, ADR-0083, ADR-0096
@@ -75,7 +75,7 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 
 | phase | owner | state |
 |---|---|---|
-| 1: Streamed 7-hue `--source crystals` scene, flight path and emitter stress reading | dev | not started |
+| 1: Streamed 7-hue `--source crystals` scene, flight path and emitter stress reading | dev | done (deviations: `scripts/check-determinism.mjs`, `audio.rs`, `hud/modes/weather.rs`, `cli/tests.rs` updated for `RunMode::Crystals`) |
 | 2: Hue-keeping tone-map shoulder trial arm | dev | not started |
 | 3: Owner window on `--source crystals` and hue-keeping tone map | human | not started |
 | 4: Lock picked tone map, remove losing arm and re-bless goldens | dev | not started |

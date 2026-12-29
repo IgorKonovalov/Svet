@@ -21,6 +21,7 @@ pub use castle;
 pub mod cave;
 mod census;
 pub mod cli;
+pub mod crystals;
 pub mod daylight;
 pub(crate) mod edits;
 pub mod entities;

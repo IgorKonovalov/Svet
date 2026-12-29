@@ -27,6 +27,7 @@ pub(crate) struct Parsing {
 /// after every flag is read.
 #[derive(Default)]
 pub(crate) struct Given {
+    pub(crate) crystals: bool,
     pub(crate) level: bool,
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,

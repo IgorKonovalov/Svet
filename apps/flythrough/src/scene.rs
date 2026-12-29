@@ -642,7 +642,7 @@ pub fn color_preset(
 ) -> Vec<(MaterialId, svet_render::settings::MaterialColor)> {
     use crate::cli::RunMode;
     let ids: Vec<MaterialId> = match mode {
-        RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
+        RunMode::Showcase | RunMode::Crystals => (1..=showcase::SAPPHIRE).collect(),
         RunMode::Outdoor => {
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
             let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len() + 12;

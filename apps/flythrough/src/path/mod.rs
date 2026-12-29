@@ -373,15 +373,49 @@ const NOTRE_DAME_KEYS: &[Keyframe] = &[
     key(59.0, [-680.5, -1820.5, 86.5], 42.0, 12.0),
 ];
 
+/// The endless seven-hue crystal cavern (`--source crystals`, Plan 0167), starting across the
+/// seven-hue spawn atrium and winding ~135 m along +x across 21+ chunks of multi-hue crystal
+/// chambers.
+pub const CRYSTALS: CameraPath = CameraPath {
+    name: "crystals",
+    scene: Scene::Cave,
+    keys: CRYSTALS_KEYS,
+};
+
+const CRYSTALS_KEYS: &[Keyframe] = &[
+    key(0.0, [32.5, 32.5, 32.5], 0.0, -4.0),
+    key(1.5, [56.5, 32.5, 32.5], -6.0, 12.0),
+    key(4.6, [144.5, 16.5, 88.5], -45.0, -25.0),
+    key(5.0, [152.5, 8.5, 80.5], -90.0, -25.0),
+    key(5.5, [152.5, -7.5, 72.5], -10.0, 0.0),
+    key(10.8, [336.5, -39.5, 72.5], 0.0, 25.0),
+    key(11.5, [352.5, -39.5, 88.5], 0.0, 16.0),
+    key(13.2, [408.5, -39.5, 104.5], 0.0, -12.0),
+    key(17.0, [546.5, -48.5, 78.5], 4.0, -10.0),
+    key(19.9, [640.5, -39.5, 56.5], 0.0, 0.0),
+    key(20.6, [660.5, -36.5, 56.5], 70.0, 0.0),
+    key(21.1, [664.5, -28.5, 56.5], 12.0, 0.0),
+    key(22.7, [728.5, -23.5, 56.5], 2.0, 7.0),
+    key(30.7, [1008.5, -15.5, 88.5], 45.0, 25.0),
+    key(31.1, [1016.5, -7.5, 96.5], 5.0, -25.0),
+    key(40.3, [1296.5, 16.5, -55.5], 63.0, -25.0),
+    key(41.0, [1304.5, 32.5, -71.5], 36.0, 0.0),
+    key(42.9, [1360.5, 72.5, -71.5], 36.0, 0.0),
+];
+
 /// Every benchmark path, one per scene, by name.
 pub const PATHS: [CameraPath; 8] = [
     CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, WOODS, RUINS, NOTRE_DAME,
 ];
 
 impl CameraPath {
-    /// The path named `name`, across benchmark paths and take paths.
+    /// The path named `name`, across benchmark paths, take paths and `--source crystals`.
     pub fn named(name: &str) -> Option<&'static CameraPath> {
-        PATHS.iter().chain(TAKES.iter()).find(|p| p.name == name)
+        PATHS
+            .iter()
+            .chain(TAKES.iter())
+            .chain(std::iter::once(&CRYSTALS))
+            .find(|p| p.name == name)
     }
 
     /// Every path's name, comma-separated, for an error message.
@@ -389,6 +423,7 @@ impl CameraPath {
         PATHS
             .iter()
             .chain(TAKES.iter())
+            .chain(std::iter::once(&CRYSTALS))
             .map(|p| p.name)
             .collect::<Vec<_>>()
             .join(", ")

@@ -389,11 +389,16 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     if g.specimens && (g.level || g.room.is_some()) {
         return Err(SPECIMENS_REFUSES.to_owned());
     }
+    if g.crystals && (g.level || g.room.is_some()) {
+        return Err(CRYSTALS_REFUSES.to_owned());
+    }
     if g.nepal && (g.level || g.room.is_some()) {
         return Err(NEPAL_REFUSES.to_owned());
     }
     Ok(if let Some(edge) = g.room {
         RunMode::Room(edge)
+    } else if g.crystals {
+        RunMode::Crystals
     } else if g.showcase {
         RunMode::Showcase
     } else if g.outdoor {
@@ -417,6 +422,8 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
     })
 }
 
+const CRYSTALS_REFUSES: &str = "--source crystals builds its own crystal cavern; it does not take \
+     --level, --castle, --vault, --room, --save or --replay";
 const RUINS_REFUSES: &str = "--source ruins builds its own canyon; it does not take --level, \
      --castle, --vault, --room, --save or --replay";
 const BEACH_REFUSES: &str = "--source beach builds its own atoll; it does not take --level, \
@@ -569,6 +576,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.is_specimens() && (saves || args.vault || args.castle) {
         return Err(SPECIMENS_REFUSES.to_owned());
     }
+    if mode.is_crystals() && (saves || args.vault || args.castle) {
+        return Err(CRYSTALS_REFUSES.to_owned());
+    }
     if mode.is_nepal() && (saves || args.vault || args.castle) {
         return Err(NEPAL_REFUSES.to_owned());
     }
@@ -677,6 +687,20 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         Some(Scene::Ruins)
     } else if args.mode.is_notre_dame() {
         Some(Scene::NotreDame)
+    } else if args.mode.is_crystals() {
+        if path.name != "crystals" {
+            return Err(format!(
+                "--path {} flies the {} scene; it needs {}",
+                path.name,
+                path.scene.name(),
+                needed_flags(path.scene)
+            ));
+        }
+        Some(path.scene)
+    } else if path.name == "crystals" {
+        return Err(
+            "--path crystals flies the crystals scene; it needs --source crystals".to_owned(),
+        );
     } else if args.mode.is_beach()
         || args.mode.is_mountains()
         || args.mode.is_level()

@@ -6,6 +6,8 @@
 pub enum RunMode {
     /// The streamed cave (the default), with the castle or the vault if asked.
     Cave,
+    /// The endless streamed seven-hue crystal cavern (`flythrough::crystals`, Plan 0167).
+    Crystals,
     /// The bounded level.
     Level,
     /// The bounded showcase cavern.
@@ -29,6 +31,10 @@ pub enum RunMode {
 }
 
 impl RunMode {
+    pub(crate) fn is_crystals(self) -> bool {
+        self == RunMode::Crystals
+    }
+
     pub(crate) fn is_level(self) -> bool {
         self == RunMode::Level
     }
@@ -87,6 +93,7 @@ impl RunMode {
         matches!(
             self,
             RunMode::Cave
+                | RunMode::Crystals
                 | RunMode::Outdoor
                 | RunMode::Ruins
                 | RunMode::Beach
@@ -101,6 +108,7 @@ impl RunMode {
     pub fn source_name(self) -> Option<&'static str> {
         match self {
             RunMode::Cave => Some("cave"),
+            RunMode::Crystals => Some("crystals"),
             RunMode::Level => Some("level"),
             RunMode::Showcase => Some("showcase"),
             RunMode::Outdoor => Some("outdoor"),
