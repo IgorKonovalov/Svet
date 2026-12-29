@@ -183,9 +183,9 @@ Worker priority classes in `Queue::take` (`crates/svet-world/src/stream/{residen
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::{ShaderCache, CacheStatus, ColdReason, FrameWarmup}`, `Frame::prepare_startup`, `svet_render::debug::render_pipelines_created`, `svet_world::decorate::Decoration::MAX_COARSE_LEVEL`
-- **Budget readings:** pending Phase 4 (`docs/nfr.md` §5 and §7 on RTX 3080 Laptop + Ryzen 9 5900HS)
-- **Tip check:** pending
+- **Public API changed:** `svet_render::{ShaderCache, CacheStatus, ColdReason, FrameWarmup}`, `Frame::prepare_startup`, `svet_render::debug::{render_pipelines_created, pipelines_finished, startup_pipeline_count}`, `svet_world::decorate::Decoration::MAX_COARSE_LEVEL`
+- **Budget readings:** recorded in `docs/nfr.md` (§5, §7), `docs/nfr/{05-streaming,07-startup-and-build}.md`, and `docs/plans/logs/0212.md` (RTX 3080 Laptop + Ryzen 9 5900HS, exclusive perf lock): warm Rich pipelines `160.6 ms` vs `31,910.4 ms` cold (`0.0050x <= 0.10x`, `<= 2.0 s`), Frame-0 handoff `32 ms` (`--loading-screen on`) / `191–222 ms <= 250 ms` headless (`0` Frame-0/1 compiles), `ruins` L5 `far ground` `324–1,244 ms` (stage `396.6–1,426.3 ms <= 3.0 s`), `+6,676` `Tier::Full` chunks across Frames `1..=180` (`0` rekeys), `+0 B` steady VRAM (`636.6 MB` targets, `3,489 MB` mirror)
+- **Tip check:** `tip check exit 0 at 9e8aabb24` (`scripts/lane.sh tip`: 7/7 sole tests pass on lavapipe in `64.5 s`, `node scripts/ci-cheap.mjs` `24/24` passed, `cargo deny check` ok; full workspace `quick` `2,301/2,301` + doctests pass)
 - **Outstanding `human` phases:** none
 
 ## Followups
