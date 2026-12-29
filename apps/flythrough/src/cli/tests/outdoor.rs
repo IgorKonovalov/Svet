@@ -509,6 +509,165 @@ fn water_reflection_flag_follows_profile_and_cycles_in_menu() {
 }
 
 #[test]
+fn water_foam_defaults_to_open_sea_only_and_survives_profile_and_source_switches() {
+    use crate::hud::HudRow;
+    use crate::settings_file::Layer;
+    use svet_render::Profile;
+
+    // Open sea (`--source beach`) defaults to `water_foam = 1.0` across profiles.
+    for extra in [
+        &["--source", "beach"][..],
+        &["--source", "beach", "--profile", "rich"][..],
+    ] {
+        let a = parse_args_from(argv(extra)).unwrap();
+        assert_eq!(a.render_settings().water_foam, 1.0, "{extra:?}");
+        let m = a.start_modes(0.0);
+        assert_eq!(m.water_foam, 1.0, "{extra:?}");
+        assert!(
+            !m.row(HudRow::Look).contains("water foam"),
+            "untouched beach banner must omit default water foam: {}",
+            m.row(HudRow::Look)
+        );
+    }
+
+    // Calm inland / river / sheltered sources default to `water_foam = 0.0` (including under
+    // `--profile rich`), with `0` off-profile edits and no HUD banner spam.
+    for src in [
+        "ruins",
+        "mountains",
+        "nepal",
+        "notre-dame",
+        "outdoor",
+        "cave",
+        "showcase",
+    ] {
+        for prof in [None, Some("rich")] {
+            let mut flags = vec!["--source", src];
+            if let Some(p) = prof {
+                flags.extend(["--profile", p]);
+            }
+            let a = parse_args_from(argv(&flags)).unwrap();
+            let s = a.render_settings();
+            assert_eq!(s.water_foam, 0.0, "{flags:?}");
+            assert_eq!(a.profile_edits(&s), Vec::<&str>::new(), "{flags:?}");
+        }
+    }
+    for src in ["ruins", "cave"] {
+        let m = parse_args_from(argv(&["--source", src]))
+            .unwrap()
+            .start_modes(0.0);
+        assert_eq!(m.water_foam, 0.0, "{src}");
+        assert!(
+            !m.row(HudRow::Look).contains("water foam"),
+            "untouched {src} banner must omit water foam 0.00: {}",
+            m.row(HudRow::Look)
+        );
+    }
+
+    // Explicit `--water-foam` overrides both inland and open-sea sources and shows on HUD.
+    let ruins_custom =
+        parse_args_from(argv(&["--source", "ruins", "--water-foam", "1.2"])).unwrap();
+    assert_eq!(ruins_custom.render_settings().water_foam, 1.2);
+    assert!(
+        ruins_custom
+            .start_modes(0.0)
+            .row(HudRow::Look)
+            .contains("water foam 1.20")
+    );
+    let beach_off = parse_args_from(argv(&["--source", "beach", "--water-foam", "0"])).unwrap();
+    assert_eq!(beach_off.render_settings().water_foam, 0.0);
+    assert!(
+        beach_off
+            .start_modes(0.0)
+            .row(HudRow::Look)
+            .contains("water foam 0.00")
+    );
+
+    // `settings.toml` (`Layer::File`) override wins over the inland `0.0` default.
+    let cfg_path =
+        std::env::temp_dir().join(format!("svet-water-foam-file-{}.toml", std::process::id()));
+    std::fs::write(
+        &cfg_path,
+        "profile = \"floor\"\n\n[render]\nwater_foam = 0.8\n",
+    )
+    .unwrap();
+    let cfg_str = cfg_path.to_string_lossy().into_owned();
+    let from_file = crate::cli::parse_args_with_env(
+        argv(&["--source", "ruins"]),
+        crate::settings_file::Os::Linux,
+        |k| (k == crate::settings_file::ENV_CONFIG).then(|| cfg_str.clone()),
+    )
+    .unwrap();
+    let _ = std::fs::remove_file(&cfg_path);
+    assert!((from_file.render_settings().water_foam - 0.8).abs() < 1e-6);
+
+    // Live profile cycling on `--source ruins` must never clobber `water_foam` back to `1.0`.
+    let mut run = crate::test_support::bare_run(crate::test_support::carved_rock());
+    let ruins_args = parse_args_from(argv(&["--source", "ruins"])).unwrap();
+    run.modes = ruins_args.start_modes(0.0);
+    run.args = ruins_args;
+    for _ in Profile::ALL {
+        run.cycle_profile();
+        assert_eq!(
+            run.live_settings().water_foam,
+            0.0,
+            "profile switch to {:?} must not clobber ruins water_foam",
+            run.args.profile
+        );
+        assert_eq!(run.args.look.water_foam, 0.0);
+        assert_eq!(run.modes.water_foam, 0.0);
+        assert_eq!(
+            run.gfx_plan_for(
+                svet_render::wgpu::TextureFormat::Bgra8UnormSrgb,
+                [1280, 720]
+            )
+            .water_foam,
+            0.0
+        );
+    }
+
+    // Live source switching updates unpinned `water_foam` (`ruins 0.0 <-> beach 1.0`) while
+    // preserving explicit CLI `--water-foam` and in-window `Layer::Window` overrides.
+    let ruins_to_beach = crate::run::switch::switched_args(
+        &parse_args_from(argv(&["--source", "ruins"])).unwrap(),
+        0,
+    )
+    .expect("ruins switches to beach");
+    assert_eq!(ruins_to_beach.mode, crate::cli::RunMode::Beach);
+    assert_eq!(ruins_to_beach.render_settings().water_foam, 1.0);
+    let beach_to_ruins = crate::run::switch::switched_args(
+        &parse_args_from(argv(&["--source", "beach", "--switch-to", "ruins"])).unwrap(),
+        0,
+    )
+    .expect("beach switches to ruins");
+    assert_eq!(beach_to_ruins.mode, crate::cli::RunMode::Ruins);
+    assert_eq!(beach_to_ruins.render_settings().water_foam, 0.0);
+    let pinned_cli = crate::run::switch::switched_args(
+        &parse_args_from(argv(&[
+            "--source",
+            "beach",
+            "--water-foam",
+            "1.2",
+            "--switch-to",
+            "ruins",
+        ]))
+        .unwrap(),
+        0,
+    )
+    .expect("pinned cli switches to ruins");
+    assert_eq!(pinned_cli.render_settings().water_foam, 1.2);
+    let mut pinned_win_src =
+        parse_args_from(argv(&["--source", "beach", "--switch-to", "ruins"])).unwrap();
+    pinned_win_src
+        .settings_layers
+        .set_edit(Layer::Window, "water_foam", "0.6")
+        .unwrap();
+    let pinned_win = crate::run::switch::switched_args(&pinned_win_src, 0)
+        .expect("window-edited foam switches to ruins");
+    assert!((pinned_win.render_settings().water_foam - 0.6).abs() < 1e-6);
+}
+
+#[test]
 fn water_foam_flag_clamps_and_round_trips_settings_toml() {
     use crate::settings_file::{field, format_settings_toml, load_str};
     use svet_render::RenderSettings;

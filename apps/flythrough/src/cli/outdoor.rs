@@ -193,12 +193,14 @@ fn media_flags() -> Vec<Flag<Parsing>> {
             &["--water-foam"],
             "0..2",
             "coastal surf foam, storm whitecap and gentle-slope beach swash intensity multiplier \
-             (ADR-0146): 0 disables foam and swash, 1 default, up to 2 [1]",
+             (ADR-0146): 0 disables foam and swash, 1 open-sea default, up to 2 \
+             [1 on --source beach, else 0]",
             |p: &mut Parsing, v| {
                 p.args.look.water_foam = v.parse_if::<f32>(
                     |x| x.is_finite() && (0.0..=2.0).contains(x),
                     "a number in 0..=2",
                 )?;
+                p.given.water_foam = true;
                 Ok(())
             },
         ),

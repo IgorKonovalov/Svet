@@ -12,7 +12,7 @@ on:
   push:
     # Run on every branch push while excluding tag pushes (release tags trigger `release.yml`).
     branches: ["**"]
-  pull_request:
+  # External PRs are auto-closed by `pr-policy.yml` (CONTRIBUTING.md) and do not run CI.
   # A manual run adds Windows' FXC pipeline times, and with `fingerprint` set logs why cargo
   # rebuilds each unit after the cache restore (cargo's fingerprint log, into the job's log).
   workflow_dispatch:
@@ -48,7 +48,7 @@ jobs:
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ github.event.before }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -75,7 +75,7 @@ jobs:
             echo "empty diff -> rust=true"
             exit 0
           fi
-          if grep -vqE '^(docs/|site/|README\.md$|CHANGELOG\.md$|LICENSE)' <<< "$changed"; then
+          if grep -vqE '^(docs/|site/|README\.md$|CONTRIBUTING\.md$|CHANGELOG\.md$|LICENSE|\.github/ISSUE_TEMPLATE/|\.github/workflows/pr-policy\.yml$)' <<< "$changed"; then
             echo "rust=true" >> "$GITHUB_OUTPUT"
             echo "non-doc changes detected -> rust=true"
           else

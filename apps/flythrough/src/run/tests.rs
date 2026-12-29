@@ -548,6 +548,8 @@ fn profile_rich_prewarms_rich_light_pipeline_in_gfx_plan() {
         focus: None,
         arms: false,
         water_reflection,
+        water_foam: 0.0,
+        water_caustics: 1.0,
         aerial: true,
         volumetrics: svet_render::VolumetricQuality::Medium,
         clouds: svet_render::CloudQuality::Medium,

@@ -552,3 +552,246 @@ fn submerged_snell_window_horizontal_pan_writes_virtual_parallax_motion() {
         "Snell's-window motion vector error must be <= 0.5 px of virtual refracted parallax, got {max_err_px:.4} px"
     );
 }
+
+fn inland_lake_world(voxel_size: f32) -> (World, u16) {
+    let mut table = MaterialTable::new();
+    let sand = table.push(Material {
+        albedo: [0.62, 0.56, 0.42],
+        ..Material::named("lake_sand")
+    });
+    let water = table.push(Material {
+        albedo: [0.08, 0.28, 0.34],
+        ..Material::liquid(
+            "inland_lake",
+            LiquidOptics {
+                absorption_m: [0.24, 0.09, 0.05],
+                scattering_m: 0.05,
+                ior: 1.333,
+                wave_scale: 1.0,
+            },
+        )
+    });
+    // `z_surf = 30` (`3.0 m`), `2.2 m` deep lake (`z_bed = 8`) for `x < 34`, rising along a
+    // `12 deg` gentle sand shore for `x >= 34` (dry swash band `3.08..=3.22 m` at `x = 38..44`).
+    let tan12 = 12.0_f32.to_radians().tan();
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[0] >= 34 {
+                let h = 30 + ((v[0] - 34) as f32 * tan12).floor() as i32;
+                if v[2] < h { sand } else { AIR }
+            } else if v[2] < 8 {
+                sand
+            } else if v[2] < 30 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(voxel_size);
+    (world, sand)
+}
+
+fn measure_inland_submerged_shafts(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    frame: &mut Frame,
+    n_px: usize,
+) -> (f32, usize) {
+    let sub_cam = Camera {
+        position: Vec3::new(12.0, 32.0, 16.0),
+        yaw: 0.0,
+        pitch: 20.0_f32.to_radians(),
+        vfov: 60.0_f32.to_radians(),
+    };
+    let mut st = frame.settings();
+    st.lighting.exposure = Exposure::Manual(0.004);
+    st.water_foam = 0.0;
+    st.water_caustics = 0.0;
+    frame.apply_settings(&st);
+    frame.render(gpu, &sub_cam, &LightSettings::at_eye());
+    let sub_add_off = read_rgba16f(device, queue, liquid_add(frame).expect("liquid_add"));
+    let sub_recs = read_all_liquid_recs(device, queue, frame, n_px);
+
+    st.water_caustics = 1.0;
+    frame.apply_settings(&st);
+    frame.render(gpu, &sub_cam, &LightSettings::at_eye());
+    let sub_add_on = read_rgba16f(device, queue, liquid_add(frame).expect("liquid_add"));
+
+    let mut sub_n = 0usize;
+    let mut non_finite = 0usize;
+    let mut min_dl = f32::INFINITY;
+    let mut max_dl = f32::NEG_INFINITY;
+    for idx in 0..n_px {
+        let p = sub_add_on[idx];
+        if !p.iter().all(|c| c.is_finite()) {
+            non_finite += 1;
+        }
+        if (sub_recs[idx][3] & (LIQ_PRESENT | LIQ_SUBMERGED)) != (LIQ_PRESENT | LIQ_SUBMERGED) {
+            continue;
+        }
+        sub_n += 1;
+        let dl = luma([
+            (p[0] - sub_add_off[idx][0]).max(0.0),
+            (p[1] - sub_add_off[idx][1]).max(0.0),
+            (p[2] - sub_add_off[idx][2]).max(0.0),
+        ]);
+        min_dl = min_dl.min(dl);
+        max_dl = max_dl.max(dl);
+    }
+    assert_eq!(non_finite, 0, "submerged shafts must produce 0 NaN/Inf");
+    (max_dl - min_dl, sub_n)
+}
+
+/// Plan 0207 Phase 5: on an inland lake shoreline (`water_foam = 0.0`, `water_caustics = 1.0`,
+/// matching `--source ruins` default), gentle-slope dry-shore swash and shallow shore surf foam
+/// add `0` foam lift while sunlit shallow seabed caustics and submerged wave-focused sunbeams
+/// remain active.
+#[test]
+fn inland_lake_zero_foam_keeps_shore_clean_and_caustics_sunbeams_active() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let voxel_size = 0.10_f32;
+    let (world, sand) = inland_lake_world(voxel_size);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let (w, h) = (16u32, 16u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sky = Sky::new(
+        Body::sun([0.50, 0.12, 0.85767]),
+        Body::moon([0.0, 0.0, -1.0]),
+    );
+    frame.set_sky(Some(sky));
+    let mut st = frame.settings();
+    st.lighting.exposure = Exposure::Manual(0.0014);
+    st.water_reflection = WaterReflection::Sky;
+    st.water_foam = 0.0;
+    st.water_caustics = 0.0;
+    frame.apply_settings(&st);
+    frame.light_mut().set_light_hooks(LightHooks {
+        sky_rays_off: true,
+        ..Default::default()
+    });
+    let t_crest = FRAC_PI_2 / 1.6_f32;
+    frame.set_liquid(&LiquidParams::wind_waves(t_crest, [1.0, 0.2], 5.0));
+
+    let shore_cam = Camera {
+        position: Vec3::new(16.0, 32.0, 44.0),
+        yaw: 0.0,
+        pitch: -32.0_f32.to_radians(),
+        vfov: 56.0_f32.to_radians(),
+    };
+    frame.render(&gpu, &shore_cam, &LightSettings::at_eye());
+    let shore_base = read_rgba8(&device, &queue, frame.target());
+    let shore_add_base = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+    let shore_pos = read_rgba32f(&device, &queue, hit_positions(&frame));
+    let shore_rec = read_rgba16u(&device, &queue, hit_records(&frame));
+    let shore_lrec = read_all_liquid_recs(&device, &queue, &frame, (w * h) as usize);
+
+    st.water_caustics = 1.0;
+    frame.apply_settings(&st);
+    frame.render(&gpu, &shore_cam, &LightSettings::at_eye());
+    let shore_inland = read_rgba8(&device, &queue, frame.target());
+    let shore_add_inland = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+    let shore_mul_inland = read_rgba16f(&device, &queue, liquid_mul(&frame).expect("liquid_mul"));
+
+    st.water_foam = 1.0;
+    frame.apply_settings(&st);
+    frame.render(&gpu, &shore_cam, &LightSettings::at_eye());
+    let shore_sea = read_rgba8(&device, &queue, frame.target());
+    let shore_add_sea = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+
+    let (mut dry_n, mut dry_changed, mut dry_base, mut dry_sea) =
+        (0usize, 0usize, 0.0_f32, 0.0_f32);
+    let (mut water_n, mut max_inland_delta, mut sea_lift) = (0usize, 0.0_f32, 0.0_f32);
+    let mut caustic_muls = Vec::new();
+    for idx in 0..(w * h) as usize {
+        let [nx_u, ny_u, mat, flags] = shore_rec[idx];
+        let lflags = shore_lrec[idx][3];
+        if (lflags & LIQ_PRESENT) == 0 && (flags & 1) != 0 {
+            let n = decode_octa16_u32(u32::from(nx_u) | (u32::from(ny_u) << 16));
+            let z_m = shore_pos[idx][2] * voxel_size;
+            if mat == sand && n[2] > 0.95 && (3.08..=3.24).contains(&z_m) {
+                dry_n += 1;
+                dry_changed += usize::from(
+                    shore_inland[idx * 4..idx * 4 + 4] != shore_base[idx * 4..idx * 4 + 4],
+                );
+                dry_base += luma(srgb_pixel_to_linear(&shore_base, idx));
+                dry_sea += luma(srgb_pixel_to_linear(&shore_sea, idx));
+            }
+        } else if (lflags & LIQ_PRESENT) != 0 {
+            water_n += 1;
+            let a0 = luma([
+                shore_add_base[idx][0],
+                shore_add_base[idx][1],
+                shore_add_base[idx][2],
+            ]);
+            let a1 = luma([
+                shore_add_inland[idx][0],
+                shore_add_inland[idx][1],
+                shore_add_inland[idx][2],
+            ]);
+            let a2 = luma([
+                shore_add_sea[idx][0],
+                shore_add_sea[idx][1],
+                shore_add_sea[idx][2],
+            ]);
+            max_inland_delta = max_inland_delta.max((a1 - a0).abs());
+            if shore_pos[idx][0] >= 26.0 {
+                sea_lift = sea_lift.max(a2 - a0);
+            }
+            if (lflags & LIQ_FLOOR_FOUND) != 0 {
+                caustic_muls.push(luma([
+                    shore_mul_inland[idx][0],
+                    shore_mul_inland[idx][1],
+                    shore_mul_inland[idx][2],
+                ]));
+            }
+        }
+    }
+
+    assert!(
+        dry_n >= 12,
+        "expected >= 12 gentle dry-shore pixels, got {dry_n}"
+    );
+    assert_eq!(
+        dry_changed, 0,
+        "inland lake must add 0 dry-shore swash changes ({dry_changed}/{dry_n})"
+    );
+    let sea_dry_ratio = dry_sea / dry_base.max(1e-6);
+    assert!(
+        sea_dry_ratio > 1.15,
+        "open-sea control dry swash {sea_dry_ratio:.3}x <= 1.15x"
+    );
+    assert!(
+        water_n >= 24 && max_inland_delta < 1e-4,
+        "inland shore water must add 0 surf lift (water_n={water_n}, max_delta={max_inland_delta:.6})"
+    );
+    assert!(
+        sea_lift > 0.02,
+        "open-sea shore control surf lift {sea_lift:.4} <= 0.02"
+    );
+    caustic_muls.sort_by(f32::total_cmp);
+    let c_ratio = caustic_muls[(caustic_muls.len() * 95) / 100]
+        / caustic_muls[caustic_muls.len() / 2].max(1e-6);
+    assert!(
+        caustic_muls.len() >= 20 && c_ratio > 1.25,
+        "inland lake must keep seabed caustics active (n={}, p95/p50={c_ratio:.3})",
+        caustic_muls.len()
+    );
+
+    let (shaft_contrast, sub_n) =
+        measure_inland_submerged_shafts(&device, &queue, &gpu, &mut frame, (w * h) as usize);
+    println!(
+        "Inland lake (water_foam=0, caustics=1): dry_changed={dry_changed}/{dry_n}, sea_dry={sea_dry_ratio:.3}x, surf_add_delta={max_inland_delta:.6}, caustics_p95/p50={c_ratio:.3}, sub_shafts={shaft_contrast:.4} (n={sub_n})"
+    );
+    assert!(sub_n >= 64, "expected >= 64 submerged pixels, got {sub_n}");
+    assert!(
+        shaft_contrast > 0.04,
+        "inland lake must keep submerged sunbeams > 0.04, got {shaft_contrast:.4}"
+    );
+}

@@ -251,6 +251,10 @@ pub(crate) struct GfxPlan {
     /// (`Profile::Rich`) pre-warms `P_LIGHT_RICH*` on the start-up worker so Frame 0 never
     /// stalls compiling them on the UI thread (ADR-0128).
     pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// Coastal surf foam, storm whitecap and beach swash multiplier at start (`ADR-0146`).
+    pub(crate) water_foam: f32,
+    /// Seabed caustics and submerged volumetric sun-shaft multiplier at start (`ADR-0146`).
+    pub(crate) water_caustics: f32,
     /// Aerial perspective flag at start: combined with `volumetrics` to pre-warm froxel pipelines.
     pub(crate) aerial: bool,
     /// The 3D froxel volumetrics tier at start (`ADR-0133`): allocates froxel targets and
@@ -483,6 +487,8 @@ pub(crate) fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
         s.lighting = plan.lighting;
         s.aerial = plan.aerial;
         s.water_reflection = plan.water_reflection;
+        s.water_foam = plan.water_foam;
+        s.water_caustics = plan.water_caustics;
         s.volumetrics = plan.volumetrics;
         s.clouds = plan.clouds;
         s.weather = plan.weather;
@@ -741,6 +747,8 @@ impl Run {
             focus: (!streamed).then_some(self.spawn),
             arms: self.light_arms_at_start(),
             water_reflection: self.modes.water_reflection,
+            water_foam: self.modes.water_foam,
+            water_caustics: self.modes.water_caustics,
             aerial: self.modes.aerial,
             volumetrics: self.modes.volumetrics,
             clouds: self.modes.clouds,

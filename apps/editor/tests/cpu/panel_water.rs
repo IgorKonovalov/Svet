@@ -37,15 +37,15 @@ fn water_group_sliders_and_reflection_cycle_mutate_live_tree() {
     let _ = model.click("water reflection", &mut link);
     assert_eq!(words(&model, "water reflection"), "water reflection sky");
 
-    assert_eq!(words(&model, "water foam"), "water foam 1.00");
+    assert_eq!(words(&model, "water foam"), "water foam 0.00");
     let r = model.send("step\twater foam\t+1", &mut link);
     assert_eq!(
         r,
-        ["ok\twater foam\twater foam 1.10\t0.00..2.00, 0.10 a step"]
+        ["ok\twater foam\twater foam 0.10\t0.00..2.00, 0.10 a step"]
     );
-    assert_eq!(words(&model, "water foam"), "water foam 1.10");
-    let _ = model.type_number("water foam", "0.00", &mut link);
-    assert_eq!(words(&model, "water foam"), "water foam 0.00");
+    assert_eq!(words(&model, "water foam"), "water foam 0.10");
+    let _ = model.type_number("water foam", "1.50", &mut link);
+    assert_eq!(words(&model, "water foam"), "water foam 1.50");
 
     assert_eq!(words(&model, "water caustics"), "water caustics 1.00");
     let r = model.send("step\twater caustics\t-1", &mut link);
