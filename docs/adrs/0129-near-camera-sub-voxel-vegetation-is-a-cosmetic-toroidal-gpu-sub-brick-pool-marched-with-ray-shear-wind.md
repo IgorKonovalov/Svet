@@ -1,6 +1,6 @@
 # ADR-0129: Near-camera sub-voxel vegetation is a cosmetic toroidal GPU sub-brick pool marched with ray-shear wind
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-29)
 > **Date:** 2026-12-19
 > **Related plan(s):** [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md). **Supersedes:** [ADR-0063](0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md) (proposed, never accepted; Plan 0081 dropped 2026-12-03).
 
@@ -43,4 +43,8 @@ Stream sub-voxel grass and vine prefabs into `EntityMirror`. Rejected because th
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted `2026-12-29` ([Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), owner-approved at Phases 2 & 5):
+
+- **Grain, ring & fixed pool (`<= 26 MiB`):** The Phase 2 window picked `2.5 cm` (`4x`, `32^3`/brick) over `5 cm` (`2x`, deleted in Phase 3). To reach `R = 32.0 m` (`[26.0, 32.0 m]` taper) inside `<= 26 MiB` with `overflow = 0`, the toroidal directory flattened from `64^3` to `128 x 128 x 32` (`2 MiB`, `102.4 m x 102.4 m x 25.6 m` span), each `4,400 B` slot packs `1`-bit `32^3` occupancy + `64`-word `2`-bit column variant map + `12`-word header (`5,630` slots in `23.625 MiB`), and `subvoxel_fill.wgsl` builds occupancy in workgroup shared memory before allocating so empty bricks write `SUBVOXEL_DIR_EMPTY` with `0` pool slots. Total fixed reservation is `27,099,392 B` (`25.84 MiB <= 26 MiB`, including `128 KiB` work lists and `64 KiB` entity push texture; `0 B` while `Grass::Off` or no grass materials registered).
+- **Host-face lighting & shadow seam:** Anchoring `bake::Store` `+Z` lookup (`HIT_AXIS = 2`) and `colored_albedo` to the host `GRASS` floor voxel (`subvoxel_host_voxel`) eliminated the tree-shadow ring seam across `R` and reclaimed `+0.88 ms` of unbaked `gpu:atrous` cost.
+- **Wind, FSR 2 & entity trails:** Locked defaults are `Grass::On` (`Floor..Rich`; `Grass::Off` on `Portable`), `Wind { direction_deg: 35.0, strength: 3.0, gust_scale_m: 14.0, gust_speed: 3.5 }` (`0` pixel delta at `strength = 0.0`) with previous-frame wind hit offset in `fsr2/input.wgsl`, and a `128 x 128` `Rg16Float` (`64 KiB`, `0.5 m`/cell, `PUSH_RECOVERY_S = 2.2 s`) entity push texture fed automatically from `EntityMirror::drawn_entity_boxes`.

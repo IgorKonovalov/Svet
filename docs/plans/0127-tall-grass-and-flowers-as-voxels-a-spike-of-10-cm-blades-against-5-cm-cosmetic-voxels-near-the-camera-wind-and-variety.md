@@ -104,18 +104,19 @@ pub struct Wind {
 | 3: Lock `2.5 cm` grain, `32 m` sparse tuft ring, host-face shadow seam fix and wildflowers | dev | done |
 | 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | done |
 | 5: Owner window — wind gusts, wildflower mix and entity trails | human | done (approved `"1 meadow is amazing, pass"`, `"2 pass"` at defaults `Wind { strength: 3.0, gust_scale_m: 14.0, gust_speed: 3.5 }`, `PUSH_RECOVERY_S = 2.2 s`) |
-| 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | not started |
+| 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | done |
 
 ### Notes
 
 - **Phase 1 deviations & findings:** Packed `2.5 cm` (`4x`) slots as `1`-bit `32^3` occupancy + `64`-word `2`-bit column variant map + `12`-word header (`4,400 B`/slot -> `5,719` slots in `24 MiB`) rather than raw `2`-bit `32^3` (`3,054` slots) so `3,912` occupied bricks on hilly `R = 20 m` meadows run with `overflow = 0` inside `<= 26 MiB` (`25.23 MiB` reserved). Changed `hit.wgsl` binding 9 (`glass_sky_e`) from `ReadStorage` to `Uniform` so adding unified `subvoxel_data` keeps `hit.wgsl` at `13` storage buffers (`device.rs` limits unchanged). Noted `+0.88 ms` `gpu:atrous` cost on sub-voxel hits (`hit_axis = -1`) for Phase 3 baked-face fast-path cleanup.
 - **Phase 3 deviations & findings:** Sized the `2.5 cm` slot pool to `23.625 MiB` (`5,630` slots) inside `25.78 MiB` (`25.84 MiB <= 26 MiB` with Phase 4 push texture) and moved `32^3` occupancy generation into workgroup shared memory before slot allocation so `R = 32 m` meadows run at `overflow = 0` (`5,199 / 5,630` peak on `--spawn meadow`, `1,942` on `ruins`). Added `subvoxel_host_voxel` in `mirror.wgsl` and set `HIT_AXIS = 2` + host-terrain `gradient27_normal` blend in `hit.wgsl`, eliminating the tree-shadow seam and reclaiming 100% of Phase 1's `+0.88 ms` `gpu:atrous` cost (`1.155 -> 0.267 ms`).
 - **Phase 4 deviations & findings:** Fed `EntityPushField` automatically from `EntityMirror::drawn_entity_boxes` (`128 x 128` `Rg16Float` `64 KiB` texture at `0.5 m`/cell = `64 m` span, total reservation `25.84 MiB <= 26 MiB`) with zero new consumer API. Kept `Frame::set_wind` crate-private (`FRAME_PUB_FNS = 75` unchanged) and named the Look menu toggle `grass wind` to avoid colliding with `Group::Weather`'s `wind` slider.
+- **Phase 6 deviations & findings:** Clamped `RingTracker::step` `FullRebuild` dispatch bounds to the resident full chunks' brick AABB (`+1` brick in `+z` for top-face blades) so bounded scenes and early streaming frames skip empty unmirrored space, bringing `gpu_subvoxel_grass` to `6.85 s < 8 s` on lavapipe. Synced `plan-0207`'s `main` merge (`407b9b7f8`) before verifying `34/34` lavapipe goldens cleanly with zero unrelated re-blesses.
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`
-- **Budget readings:** `docs/nfr.md` §2 `gpu:hit` / Rich forms and §3 misc VRAM on RTX 3080 Laptop
+- **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`, `Frame::set_grass_materials`, `svet_render::debug::{set_grass_ring_radius_m, subvoxel_reserved_bytes, subvoxel_stats}`
+- **Budget readings:** `docs/nfr.md` §2 (`gpu:hit` `+0.771 / +0.772 ms` meadow, `+0.488 / +0.497 ms` ruins, Floor `12.66–13.27 ms` / Rich `14.89–15.55 ms <= 16.6 ms` on RTX 3080 Laptop) and §3 (`25.84 MiB <= 26 MiB` fixed reservation, `overflow = 0`, `+0 B` `cave`/`Off`/`Portable`)
 - **Tip check:** pending
 - **Outstanding `human` phases:** none
 

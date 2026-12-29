@@ -677,3 +677,88 @@ fn mountains_golden() {
     let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
     support::assert_golden_ssim("mountains_golden.png", &img, 0.98);
 }
+
+/// Plan 0127 Phase 6 (`ADR-0129`): `meadow.png` (`Profile::Floor`, noon `12:00`, `wind = 0`)
+/// and `meadow_flowers_rich.png` (`Profile::Rich`, afternoon `15:00`, `wind = 0`) over
+/// `--spawn meadow` (`OutdoorSource` seed 1 glade, `GRASS` + `DRY_GRASS`), proving `2.5 cm`
+/// sparse meadow tufts, `5`-hue wildflowers, host-face shadow/albedo match and `<= 26 MiB`
+/// `overflow = 0` pool residency on lavapipe (`<= 10 s`).
+#[test]
+fn meadow_subvoxel_grass_and_flowers_goldens() {
+    use flythrough::outdoor::DRY_GRASS;
+    use svet_render::Profile;
+    use svet_render::settings::{
+        CloudQuality, Grass, RenderScale, RenderSettings, UpscalerChoice, VolumetricQuality, Wind,
+    };
+
+    let base = OutdoorSource::new(1).with_regions(flythrough::trees::biomes::regions(1));
+    let Some(h) = Hills::over(&base, &base, Spawn::Meadow, [-2, 0, -1], [1, 2, 1]) else {
+        return;
+    };
+    let mut camera = h.camera();
+    // Aim toward the rising sunlit meadow hillside so the compact 4x3x3 chunk window frames
+    // foreground tufts, wildflower drifts and the hillside skyline cleanly against the sky
+    // while staying <= 10 s solo on lavapipe.
+    camera.yaw += 0.65;
+    camera.pitch -= 0.06;
+
+    let mut frame = Frame::new(&h.device, &h.queue, WIDTH, HEIGHT);
+    frame.set_grass_materials(&[GRASS, DRY_GRASS]);
+    frame.set_dt(1.0 / 60.0);
+
+    let mut render_meadow = |profile: Profile, clock: Clock| -> Vec<u8> {
+        let mut s = RenderSettings::profile(profile);
+        s.grass = Grass::On;
+        s.wind = Wind::STILL;
+        s.upscaler = UpscalerChoice::Off;
+        s.scale = RenderScale::One;
+        s.clouds = CloudQuality::Off;
+        s.volumetrics = VolumetricQuality::Off;
+        s.bloom_levels = 0;
+        s.lighting.lamp = false;
+        s.lighting.filter = false;
+        s.lighting.exposure = Exposure::Auto(AutoExposure {
+            min: flythrough::cli::OUTDOOR_MIN,
+            ..AutoExposure::instant()
+        });
+        frame.apply_settings(&s);
+        frame.set_sky(Some(clock.sky(BASE_Z as f32)));
+        frame.reset_history();
+        for _ in 0..2 {
+            frame.render_once(&h.gpu, &camera, &LightSettings::default());
+        }
+        let stats = svet_render::debug::subvoxel_stats(&frame);
+        assert!(
+            stats.live_slots > 0 && stats.overflow_count == 0,
+            "{profile:?} meadow expected live sub-voxel slots with zero overflow, got {stats:?}"
+        );
+        let rec = svet_render::debug::read_rgba16u(
+            &h.device,
+            &h.queue,
+            svet_render::debug::hit_records(&frame),
+        );
+        let mut grass_px = 0usize;
+        let mut flower_px = 0usize;
+        for r in &rec {
+            if (r[3] & 1) != 0 {
+                let sv = (r[3] >> 12) & 15;
+                if (1..=3).contains(&sv) {
+                    grass_px += 1;
+                } else if sv >= 4 {
+                    flower_px += 1;
+                }
+            }
+        }
+        assert!(
+            grass_px > 500 && flower_px > 10,
+            "{profile:?} meadow must render both grass tufts ({grass_px} px) and wildflowers ({flower_px} px)"
+        );
+        svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target())
+    };
+
+    let floor_img = render_meadow(Profile::Floor, at([12, 0]));
+    assert_golden("meadow.png", &floor_img);
+
+    let rich_img = render_meadow(Profile::Rich, at([15, 0]));
+    assert_golden("meadow_flowers_rich.png", &rich_img);
+}

@@ -205,17 +205,12 @@ impl RingTracker {
             self.dirty_all = false;
             self.initialized = true;
             self.resident_chunks = collect_full_chunks(cam_brick, r_bricks, &mut is_full_chunk);
-            let box_min = [
-                cam_brick[0] - r_bricks,
-                cam_brick[1] - r_bricks,
-                cam_brick[2] - FULL_REBUILD_Z_HALF,
-            ];
-            let xy = (2 * r_bricks + 1) as u32;
-            let z = (2 * FULL_REBUILD_Z_HALF + 1) as u32;
+            let (box_min, box_size) =
+                resident_rebuild_box(cam_brick, r_bricks, &self.resident_chunks);
             return RingWork::FullRebuild {
                 origin,
                 box_min,
-                box_size: [xy, xy, z],
+                box_size,
             };
         }
 
@@ -256,7 +251,7 @@ impl RingTracker {
         let now_chunks = collect_full_chunks(cam_brick, r_bricks, &mut is_full_chunk);
         for &c in &now_chunks {
             if !self.resident_chunks.contains(&c) {
-                for lz in 0..8 {
+                for lz in 0..=8 {
                     for ly in 0..8 {
                         for lx in 0..8 {
                             let b = [c.0[0] * 8 + lx, c.0[1] * 8 + ly, c.0[2] * 8 + lz];
@@ -288,17 +283,12 @@ impl RingTracker {
         if clear_set.len() > SUBVOXEL_WORK_CAP as usize
             || fill_set.len() > SUBVOXEL_WORK_CAP as usize
         {
-            let box_min = [
-                cam_brick[0] - r_bricks,
-                cam_brick[1] - r_bricks,
-                cam_brick[2] - FULL_REBUILD_Z_HALF,
-            ];
-            let xy = (2 * r_bricks + 1) as u32;
-            let z = (2 * FULL_REBUILD_Z_HALF + 1) as u32;
+            let (box_min, box_size) =
+                resident_rebuild_box(cam_brick, r_bricks, &self.resident_chunks);
             return RingWork::FullRebuild {
                 origin,
                 box_min,
-                box_size: [xy, xy, z],
+                box_size,
             };
         }
 
@@ -326,6 +316,59 @@ impl RingTracker {
             fill_bricks,
         }
     }
+}
+
+fn resident_rebuild_box(
+    cam_brick: [i32; 3],
+    r_bricks: i32,
+    resident_chunks: &HashSet<ChunkCoord>,
+) -> ([i32; 3], [u32; 3]) {
+    let ring_lo = [
+        cam_brick[0] - r_bricks,
+        cam_brick[1] - r_bricks,
+        cam_brick[2] - FULL_REBUILD_Z_HALF,
+    ];
+    let ring_hi = [
+        cam_brick[0] + r_bricks,
+        cam_brick[1] + r_bricks,
+        cam_brick[2] + FULL_REBUILD_Z_HALF,
+    ];
+    if resident_chunks.is_empty() {
+        return (ring_lo, [0, 0, 0]);
+    }
+    let mut lo = [i32::MAX; 3];
+    let mut hi = [i32::MIN; 3];
+    for c in resident_chunks {
+        lo[0] = lo[0].min(c.0[0] * 8);
+        lo[1] = lo[1].min(c.0[1] * 8);
+        lo[2] = lo[2].min(c.0[2] * 8);
+        hi[0] = hi[0].max(c.0[0] * 8 + 7);
+        hi[1] = hi[1].max(c.0[1] * 8 + 7);
+        // Include +1 brick above each resident chunk's top layer (`z = 63`) so blades rooted
+        // on the top face populate the air brick directly above it.
+        hi[2] = hi[2].max(c.0[2] * 8 + 8);
+    }
+    let min = [
+        lo[0].max(ring_lo[0]),
+        lo[1].max(ring_lo[1]),
+        lo[2].max(ring_lo[2]),
+    ];
+    let max = [
+        hi[0].min(ring_hi[0]),
+        hi[1].min(ring_hi[1]),
+        hi[2].min(ring_hi[2]),
+    ];
+    if min[0] > max[0] || min[1] > max[1] || min[2] > max[2] {
+        return (ring_lo, [0, 0, 0]);
+    }
+    (
+        min,
+        [
+            (max[0] - min[0] + 1) as u32,
+            (max[1] - min[1] + 1) as u32,
+            (max[2] - min[2] + 1) as u32,
+        ],
+    )
 }
 
 fn collect_full_chunks(
