@@ -2,7 +2,7 @@
 
 > **Status:** accepted (2026-12-29)
 > **Date:** 2026-12-28
-> **Related plan(s):** [Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md); extends [ADR-0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)) and [ADR-0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md))
+> **Related plan(s):** [Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md); extends [ADR-0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)) and [ADR-0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md))
 
 ## Context
 
@@ -45,7 +45,7 @@ Bind `water_bathy_tex` and `water_wave_tex` directly in `composite.wgsl` to appl
 
 ## Outcome
 
-Accepted 2026-12-29 ([Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md)): shipped stateless `liquid_waves.wgsl` + `liquid_optics.wgsl` inline in `liquid.wgsl` (`SAMPLED_TEXTURES_NEEDED == 25` unchanged, `+0` `FRAME_PASSES`), retiring `WaterReflection::Off` and adding `RenderSettings::{water_foam, water_caustics}` (`ApplyClass::Live`, `0.0..=2.0`) and `Group::Water` in `Tab`/Inspector. Three implementation refinements landed during Phases 1–5:
+Accepted 2026-12-29 ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md)): shipped stateless `liquid_waves.wgsl` + `liquid_optics.wgsl` inline in `liquid.wgsl` (`SAMPLED_TEXTURES_NEEDED == 25` unchanged, `+0` `FRAME_PASSES`), retiring `WaterReflection::Off` and adding `RenderSettings::{water_foam, water_caustics}` (`ApplyClass::Live`, `0.0..=2.0`) and `Group::Water` in `Tab`/Inspector. Three implementation refinements landed during Phases 1–5:
 
 1. **Open-sea-only default shore foam in `apps/flythrough`:** `RenderSettings::default().water_foam` stays `1.0` in `svet-render`, while `flythrough` settles unpinned `water_foam` to `1.0` on `--source beach` (open sea) and `0.0` on calm inland lakes, rivers and dry worlds (`ruins`, `mountains`, `nepal`, `notre-dame`, `outdoor`, `cave`, `showcase`), surviving profile cycles and updating across live source switches unless pinned via `--water-foam`, `settings.toml` or `Layer::Window`.
 2. **Solid-terrain vs mirror-boundary bathymetry tagging (`water_wave.wgsl`) and cave-pool `sky_on()` guard:** `ww_scan_bathy` tags emergent solid terrain via `column_top_if_loaded` as `(top_m, -1.0)` and out-of-window / unloaded air as `(0.0, -2.0)`, preventing mirror edges and bounded chunk borders from drawing fake surf lines; `liquid.wgsl` skips surface foam and dry-shore swash when `!sky_on()`.

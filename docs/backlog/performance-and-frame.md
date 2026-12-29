@@ -46,7 +46,7 @@ Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`)
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
-- **Never expires:** `EntitySunShadow::Off` (explicit shadow-off preset, Plan 0140 answer 4a). (`WaterReflection::Off` retired in [Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) Phase 1.)
+- **Never expires:** `EntitySunShadow::Off` (explicit shadow-off preset, Plan 0140 answer 4a); `0` dated arms pending.
 
 ## GPU device-lost and uncaptured-error handling (owner, 2026-12-20)
 

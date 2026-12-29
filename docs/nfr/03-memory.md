@@ -1100,7 +1100,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-
   - Total `frame targets` during active storm-front + 3D bolt (`floor-bolt`, `1920x1080`):
     **`637,083,212 B`** (`637.1 MB`, `42.5 %` of `1.5 GB` misc VRAM ceiling).
 
-## Water 1.5 stateless coastal foam, swash, caustics and submerged shafts ([Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
+## Water 1.5 stateless coastal foam, swash, caustics and submerged shafts ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
 
 Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` vs `05148cffb`,
 `live/p5-abba/`, [`docs/plans/logs/0207.md`](../plans/logs/0207.md)):

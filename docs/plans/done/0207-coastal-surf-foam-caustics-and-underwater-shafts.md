@@ -1,6 +1,6 @@
 # 0207: Coastal surf foam, caustics and underwater shafts
 
-> **Status:** in-progress 2026-12-28
+> **Status:** done 2026-12-29 (shipped Water 1.5 stateless coastal surf foam, gentle-slope beach swash, seabed caustics, submerged sun shafts and Snell's-window motion fix within +0 B VRAM and Floor <= 14.97 ms <= 16.6 ms; retired WaterReflection::Off)
 > **Created:** 2026-12-28
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0146 (accepted), ADR-0029, ADR-0030, ADR-0055, ADR-0076, ADR-0090, ADR-0135, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build Water 1.5 ([ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md)): cure `--source beach` grazing-foreshortened (`1 / |d.z|`) ocean wave Nyquist moiré, infinite-crest washboard stripes, `--source mountains` `-90 deg` nadir `switch_t[0]` circles, missing `cloud_bsm` cloud shadows on water, and submerged Snell's-window FSR 2 pan smear; add stateless `water_bathy`-driven sea-stack/reef wraparound surf foam, storm whitecaps, gentle-slope (`< 25 deg`, `<= 0.30 m`) wet-sand beach swash, analytic wave-Jacobian seabed caustics (`1`-layer `Floor`, `2`-layer chromatic `Rich`) and submerged-only `4`/`6`-tap wave-focused volumetric sun shafts (`+0 B` VRAM, `+0` passes, `+0` texture-limit raises); expose `water_foam` and `water_caustics` (`0.0..=2.0`, `Live`) in a `Water` `Tab`/Inspector group; and retire expired `WaterReflection::Off`.
+Build Water 1.5 ([ADR-0146](../../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md)): cure `--source beach` grazing-foreshortened (`1 / |d.z|`) ocean wave Nyquist moiré, infinite-crest washboard stripes, `--source mountains` `-90 deg` nadir `switch_t[0]` circles, missing `cloud_bsm` cloud shadows on water, and submerged Snell's-window FSR 2 pan smear; add stateless `water_bathy`-driven sea-stack/reef wraparound surf foam, storm whitecaps, gentle-slope (`< 25 deg`, `<= 0.30 m`) wet-sand beach swash, analytic wave-Jacobian seabed caustics (`1`-layer `Floor`, `2`-layer chromatic `Rich`) and submerged-only `4`/`6`-tap wave-focused volumetric sun shafts (`+0 B` VRAM, `+0` passes, `+0` texture-limit raises); expose `water_foam` and `water_caustics` (`0.0..=2.0`, `Live`) in a `Water` `Tab`/Inspector group; and retire expired `WaterReflection::Off`.
 
 ## Context & decision
 
-Live coastal and alpine runs (`--source beach`, `--source mountains --shot lake`, `--source ruins --shot lake`) exposed grazing horizon wave moiré, parallel plane-wave washboard lines, a nadir near-to-`L1` brightness step, unshadowed water glints under volumetric clouds, and flat foamless shorelines and underwater columns. Per [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), we modularize `liquid_waves.wgsl` and `liquid_optics.wgsl`, apply `liquid.wgsl`'s existing `@group(2) @binding(14)` `cloud_bsm_in` across surface sun glint and underwater terms while binding `water_bathy_tex` and `water_wave_tex` inside `liquid.wgsl` (`22 <= 25` sampled textures), composite gentle-slope dry-shore swash through existing `liquid_add`/`liquid_mul` targets (`+0` `composite` bindings), and fix virtual-depth Snell's-window motion vectors in `fsr2/input.wgsl`.
+Live coastal and alpine runs (`--source beach`, `--source mountains --shot lake`, `--source ruins --shot lake`) exposed grazing horizon wave moiré, parallel plane-wave washboard lines, a nadir near-to-`L1` brightness step, unshadowed water glints under volumetric clouds, and flat foamless shorelines and underwater columns. Per [ADR-0146](../../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), we modularize `liquid_waves.wgsl` and `liquid_optics.wgsl`, apply `liquid.wgsl`'s existing `@group(2) @binding(14)` `cloud_bsm_in` across surface sun glint and underwater terms while binding `water_bathy_tex` and `water_wave_tex` inside `liquid.wgsl` (`22 <= 25` sampled textures), composite gentle-slope dry-shore swash through existing `liquid_add`/`liquid_mul` targets (`+0` `composite` bindings), and fix virtual-depth Snell's-window motion vectors in `fsr2/input.wgsl`.
 
 ## Implementation phases
 
@@ -75,8 +75,8 @@ pub water_caustics: f32, // CLI: `--water-caustics <0..2>`, settings.toml: `wate
 
 ## What this plan does NOT do
 
-- **Sloped river flow vectors, waterfalls and multi-tick cellular fluids:** Advecting waves along river drainage vectors, vertical waterfall risers and chunk-scale cellular spreading/levelling remain in Water 2 (`docs/backlog/look-and-light.md`) and Physics 6 ([ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
-- **3D displaced breaking-wave voxel geometry or airborne spray particles:** Water surfaces remain flat `LIQUID` faces ([ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)); airborne waterfall/surf spray droplets share the client GPU VFX particle kernel (`docs/backlog/look-and-light.md`).
+- **Sloped river flow vectors, waterfalls and multi-tick cellular fluids:** Advecting waves along river drainage vectors, vertical waterfall risers and chunk-scale cellular spreading/levelling remain in Water 2 (`docs/backlog/look-and-light.md`) and Physics 6 ([ADR-0094](../../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
+- **3D displaced breaking-wave voxel geometry or airborne spray particles:** Water surfaces remain flat `LIQUID` faces ([ADR-0029](../../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)); airborne waterfall/surf spray droplets share the client GPU VFX particle kernel (`docs/backlog/look-and-light.md`).
 - **Underwater hydrophone audio low-pass or surf ambience:** Tracked in `Diegetic spatial audio` (`docs/backlog/next-up.md`).
 
 ## What this removes

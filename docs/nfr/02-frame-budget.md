@@ -2964,7 +2964,7 @@ lock + 30-frame P0 warmup, 1-min load `8.03–17.74` loaded: indicative; `live/p
 `Rich` (**met** `<= 16.6 ms`), and `cave` (`551,931,892 B`) and `ruins lake 12:00`
 (`618,841,308 B`) hold **`+0 B`** exact.
 
-## Water 1.5: coastal surf foam, beach swash, caustics and submerged sun shafts ([Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
+## Water 1.5: coastal surf foam, beach swash, caustics and submerged sun shafts ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
 
 2-pair interleaved ABBA (`A = main 8777576e5`, `B = 05148cffb`) on `beach shore`, `ruins lake`,
 submerged `beach reef` and submerged `ruins lake` (`--eye 1448.0,1406.0,-685.0,0.0,20.0`, all at
