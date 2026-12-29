@@ -1,7 +1,7 @@
 # 0081: A surface detail layer: blades, caps and pebbles marched above styled faces, lit as hits, faded by size on screen, swayed by a wind the game sets
 
 > **Status:** dropped (owner, 2026-12-03: the drawn blades looked bad); moved to `done/` 2026-12-07 (weekly review of 2026-12-07, answer 9)
-> **Replaced by:** [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (grass as voxels). Branch `plan-0081` was tagged `archive/plan-0081` (local tag, at `8e8198f4`) and deleted 2026-12-03 (backlog review Q6 (a)); its log is read at the tag.
+> **Replaced by:** [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (grass as voxels). Branch `plan-0081` was tagged `archive/plan-0081` (local tag, at `8e8198f4`) and deleted 2026-12-03 (backlog review Q6 (a)); its log is read at the tag.
 > **History:** approved 2026-11-16 (the owner's go with every recommended answer); parked 2026-11-29. The sections "Amended 2026-11-17 (re-read)" and "Re-read 2026-11-26 (architect)" are the phases' errata, the later over the earlier; the re-read splits the phases into one brief each.
 > **Created:** 2026-11-16
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md); the cave presets serve M6's consumer

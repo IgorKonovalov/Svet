@@ -2993,7 +2993,7 @@ thanks to retiring `WaterReflection::Off` and keeping foam/caustic temporaries d
 **`+0.032..+0.161 ms`** `Rich` in `gpu:liquid`; dry `cave` (`551,931,892 B`) and every wet cell hold
 **`+0 B` exact** VRAM.
 
-## Sub-voxel meadow grass, wildflowers, gust wind and entity bending ([Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
+## Sub-voxel meadow grass, wildflowers, gust wind and entity bending ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
 
 2-pair interleaved ABBA (`A = --grass off`, `B = --grass on` at locked defaults: `2.5 cm` `4x`,
 `R = 32.0 m`, `[26.0, 32.0 m]` taper, `Wind { direction_deg: 35.0, strength: 3.0, gust_scale_m:

@@ -1113,7 +1113,7 @@ Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` 
 - **Dry `cave` (`Floor`, `perf-lock.sh rtx`):** `551,931,892 B` base vs **`551,931,892 B`** tip
   (**`+0 B` exact**).
 
-## Toroidal near-camera sub-voxel grass pool ([Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
+## Toroidal near-camera sub-voxel grass pool ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
 
 Measured across all 13 RTX 3080 Laptop 1080p ABBA + control cells (`b8095820f`, `live/p6-abba/`,
 [`docs/plans/logs/0127.md`](../plans/logs/0127.md)):

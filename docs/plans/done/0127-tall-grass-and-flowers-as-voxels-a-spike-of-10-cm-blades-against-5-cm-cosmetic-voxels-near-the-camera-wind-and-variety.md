@@ -1,6 +1,6 @@
 # 0127: Sub-voxel meadow grass, wildflowers, wind and bending
 
-> **Status:** in-progress, 2026-12-29
+> **Status:** done 2026-12-29 (2.5 cm 32 m toroidal grass, wildflowers, wind and entity push within <= 26 MiB; 2,910/2,910 lavapipe gate)
 > **Created:** 2026-12-03
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0129, ADR-0013, ADR-0076, ADR-0090, ADR-0101, ADR-0136
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build `svet-render`'s cosmetic near-camera sub-voxel vegetation ring ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) for meadow grass and wildflowers with zero `svet-world` memory, collision or network cost: Phase 1 spikes `5 cm` (`2x`, `16^3`/brick) against `2.5 cm` (`4x`, `32^3`/brick) sub-bricks inside a `64^3`-brick toroidal GPU directory with smooth distance taper over `[R - 2 m, R]`, the owner picks the grain and radius in Phase 2, and Phases 3–6 add patch variety, five-hue wildflowers, directional gust wind (`settings::Wind`) with FSR 2 motion vectors, and entity push-bending trails. The first thing seen is `flythrough --source outdoor --spawn meadow --grass 5cm` and `--grass 2.5cm` toggled live in the window.
+Build `svet-render`'s cosmetic near-camera sub-voxel vegetation ring ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) for meadow grass and wildflowers with zero `svet-world` memory, collision or network cost: Phase 1 spikes `5 cm` (`2x`, `16^3`/brick) against `2.5 cm` (`4x`, `32^3`/brick) sub-bricks inside a `64^3`-brick toroidal GPU directory with smooth distance taper over `[R - 2 m, R]`, the owner picks the grain and radius in Phase 2, and Phases 3–6 add patch variety, five-hue wildflowers, directional gust wind (`settings::Wind`) with FSR 2 motion vectors, and entity push-bending trails. The first thing seen is `flythrough --source outdoor --spawn meadow --grass 5cm` and `--grass 2.5cm` toggled live in the window.
 
 ## Context & decision
 
-Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` world-voxel columns read blocky at arm's length and require a passable collision class across `svet-world` and `svet-sim`. Per [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) (owner interview, 2026-12-19), we drop the `10 cm` world-blade arm, populate a fixed-reservation sparse sub-brick bitmask pool lazily on the GPU around the camera, march occupied bricks inline in `hit.wgsl` with local ray wind/entity shear, and leave 3D canopy fringes and hanging vines to follow-on [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
+Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` world-voxel columns read blocky at arm's length and require a passable collision class across `svet-world` and `svet-sim`. Per [ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) (owner interview, 2026-12-19), we drop the `10 cm` world-blade arm, populate a fixed-reservation sparse sub-brick bitmask pool lazily on the GPU around the camera, march occupied bricks inline in `hit.wgsl` with local ray wind/entity shear, and leave 3D canopy fringes and hanging vines to follow-on [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 
 ## Implementation phases
 
@@ -78,7 +78,7 @@ pub struct Wind {
 
 ## What this plan does NOT do
 
-- Does not add 3D tree-crown leaf fringes, hanging vines/moss strands or canopy wind sway (follow-on [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md)).
+- Does not add 3D tree-crown leaf fringes, hanging vines/moss strands or canopy wind sway (follow-on [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md)).
 - Does not make individual grass blades physical, burnable or harvestable per blade (`ADR-0094` cellular fire operates on `10 cm` host bricks).
 
 ## What this removes
@@ -122,4 +122,4 @@ pub struct Wind {
 
 ## Followups
 
-- [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md): 3D sub-voxel canopy leaf fringes, hanging vines/moss and tree-crown wind sway over the same `ADR-0129` pool and `Wind` field.
+- [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md): 3D sub-voxel canopy leaf fringes, hanging vines/moss and tree-crown wind sway over the same `ADR-0129` pool and `Wind` field.
