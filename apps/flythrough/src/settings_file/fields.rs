@@ -1091,7 +1091,7 @@ pub static FIELDS: &[FieldRow] = &[
     choice_row!(
         "water_reflection",
         Live,
-        &["off", "sky", "coarse", "full"],
+        &["sky", "coarse", "full"],
         WaterReflection::name,
         WaterReflection::from_name,
         water_reflection

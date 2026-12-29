@@ -477,6 +477,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
             SKY_WGSL,
             NIGHT_WGSL,
             CLOUDS_COMMON_WGSL,
+            LIQUID_OPTICS_WGSL,
             LIQUID_WGSL,
         ],
         entry: "liquid",

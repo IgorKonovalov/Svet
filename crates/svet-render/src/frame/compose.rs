@@ -59,6 +59,8 @@ pub(crate) const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgs
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const LIQUID_WAVES_WGSL: &str = include_str!("../shaders/liquid_waves.wgsl");
+pub(crate) const LIQUID_OPTICS_WGSL: &str = include_str!("../shaders/liquid_optics.wgsl");
 pub(crate) const LIQUID_WGSL: &str = include_str!("../shaders/liquid.wgsl");
 pub(crate) const WATER_WAVE_WGSL: &str = include_str!("../shaders/water_wave.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
@@ -82,6 +84,7 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     SKY_WGSL,
     SUN_TERM_WGSL,
     FAR_FIELD_WGSL,
+    LIQUID_WAVES_WGSL,
     HIT_WGSL,
 ];
 
@@ -143,7 +146,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING2_FROXEL", LIGHTING2_FROXEL),
     ("LIGHTING2_FROXEL_SKY_MISS", LIGHTING2_FROXEL_SKY_MISS),
     ("LIGHTING2_WATER_REFL_SHIFT", LIGHTING2_WATER_REFL_SHIFT),
-    ("WATER_REFL_OFF", WATER_REFL_OFF),
     ("WATER_REFL_SKY", WATER_REFL_SKY),
     ("WATER_REFL_COARSE", WATER_REFL_COARSE),
     ("WATER_REFL_FULL", WATER_REFL_FULL),
@@ -332,6 +334,14 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("far_skirt.wgsl", include_str!("../shaders/far_skirt.wgsl")),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
+    (
+        "liquid_waves.wgsl",
+        include_str!("../shaders/liquid_waves.wgsl"),
+    ),
+    (
+        "liquid_optics.wgsl",
+        include_str!("../shaders/liquid_optics.wgsl"),
+    ),
     ("liquid.wgsl", include_str!("../shaders/liquid.wgsl")),
     (
         "water_wave.wgsl",

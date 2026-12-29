@@ -503,9 +503,9 @@ fn water_reflection_flag_follows_profile_and_cycles_in_menu() {
     (toggle.flip)(&mut m, 0.0);
     assert_eq!((toggle.get)(&m), "water reflection full");
     (toggle.flip)(&mut m, 0.0);
-    assert_eq!((toggle.get)(&m), "water reflection off");
-    (toggle.flip)(&mut m, 0.0);
     assert_eq!((toggle.get)(&m), "water reflection sky");
+    (toggle.flip)(&mut m, 0.0);
+    assert_eq!((toggle.get)(&m), "water reflection coarse");
 }
 
 /// `--eye`: the outdoor camera starts at the named point and view in place of the spawn's;

@@ -1,6 +1,6 @@
 # 0207: Coastal surf foam, caustics and underwater shafts
 
-> **Status:** approved 2026-12-28
+> **Status:** in-progress 2026-12-28
 > **Created:** 2026-12-28
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0146 (proposed), ADR-0029, ADR-0030, ADR-0055, ADR-0076, ADR-0090, ADR-0135, ADR-0136
@@ -96,13 +96,15 @@ pub water_caustics: f32, // CLI: `--water-caustics <0..2>`, settings.toml: `wate
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — grazing Nyquist filter, finite-crest chop, `cloud_bsm` water shadows, nadir blend and `WaterReflection::Off` removal | dev | not started |
+| 1: Walking skeleton — grazing Nyquist filter, finite-crest chop, `cloud_bsm` water shadows, nadir blend and `WaterReflection::Off` removal | dev | done (see `docs/plans/logs/0207.md`; rig update in `continuity.rs` uses `ior = 1.0` in place of retired `WaterReflection::Off`, plus `cli/tests/outdoor.rs` 3-arm cycle) |
 | 2: `water_foam`, storm whitecaps, `water_bathy` sea-stack wraparound surf foam and gentle-slope beach swash | dev | not started |
 | 3: `water_caustics`, wave-Jacobian seabed caustics, submerged sun shafts, Snell motion fix and `Group::Water` Inspector | dev | not started |
 | 4: Owner Linux look window across `beach`, `mountains` lake and `ruins` underwater dive | human | not started |
 | 5: Tuning, accept `ADR-0146`, lavapipe goldens and RTX 3080 NFR §2/§3 readings | dev | not started |
 
 ### Notes
+
+- Phase 1: `overcast_cloud_bsm_stays_seamless_across_switch_t0` in `crates/svet-render/tests/gpu_liquid/continuity.rs` switched from retired `WaterReflection::Off` to `WaterReflection::Sky` with `ior = 1.0` (`F = 0`) on its test lake material so the test keeps its exact oblique camera and `0.015` continuity bar without `cloud_sky_in` cumulus-edge variance; `apps/flythrough/src/cli/tests/outdoor.rs` updated its menu cycle assertion for 3-variant `WaterReflection` (`coarse -> full -> sky -> coarse`).
 
 ### Close triggers
 
