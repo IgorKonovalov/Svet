@@ -76,11 +76,18 @@ impl Frame {
         );
         self.liquid
             .sync_wave_uniform(&self.queue, water_wave.as_ref());
+        let subvoxel = self.prepare_subvoxel(
+            encoder,
+            world,
+            views[0].origin,
+            &uni.boxes,
+            uni.edit_overflow,
+        );
         let hit_waves = self.liquid.hit_wave_inputs(water_wave.as_ref());
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
@@ -94,6 +101,9 @@ impl Frame {
                 Res::Buf(&self.sky.irradiance),
                 Res::Tex(hit_waves[0]),
                 Res::Tex(hit_waves[1]),
+                Res::Buf(&self.subvoxel.hit_uniform),
+                Res::Buf(self.subvoxel.hit_data_buffer()),
+                Res::Tex(self.subvoxel.hit_push_texture()),
             ],
         );
         // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.
@@ -186,6 +196,7 @@ impl Frame {
             rubble_draw,
             thermal_draw,
             water_wave,
+            subvoxel,
             clouds_bind,
             clouds_bsm_bind,
             cloud_passes,

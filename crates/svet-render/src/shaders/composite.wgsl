@@ -273,7 +273,7 @@ fn resolve_weather_surface(rec: HitRecord, px: vec2<i32>, ray_d: vec3<f32>) -> W
     }
     if (has_snow && ws.snow_open > 0.0 && !excluded && rec.level == 0u) {
         let nf = shadow_normal_of(rec, ray_d);
-        let v = store_voxel(rec.p, nf);
+        let v = select(store_voxel(rec.p, nf), subvoxel_host_voxel(rec.p), rec.subvoxel != 0u);
         ws.n_slope = gradient27_normal(Hit(true, v, 0, 0.0, 0u), rec.n);
     }
     let snow_w = weather_snow_weight(rec.p, ws.n_slope, ws.snow_open);
@@ -298,15 +298,12 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>, ws: WeatherSurface) -> vec3<f32> {
     var a = base;
     if (!rec.entity && color_on(rec.material)) {
         let nf = shadow_normal_of(rec, pixel_ray(vec2<u32>(px)).d);
-        a = colored_albedo(
-            base,
-            rec.material,
-            store_voxel(rec.p, nf),
-            rec.p,
-            nf,
-            voxel_output_px(vec2<u32>(px), rec.t),
-            rec.t,
-        );
+        let v_col = select(store_voxel(rec.p, nf), subvoxel_host_voxel(rec.p), rec.subvoxel != 0u);
+        let p_col = select(rec.p, vec3<f32>(rec.p.x, rec.p.y, f32(v_col.z + 1)), rec.subvoxel != 0u);
+        a = colored_albedo(base, rec.material, v_col, p_col, nf, voxel_output_px(vec2<u32>(px), rec.t), rec.t);
+    }
+    if (rec.subvoxel != 0u) {
+        a = subvoxel_shade_albedo(a, rec.subvoxel);
     }
     if (weather_active()) {
         a = weather_shade_albedo(

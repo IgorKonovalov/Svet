@@ -208,6 +208,15 @@ impl EntityInstances {
         self.any_marks
     }
 
+    /// World-voxel AABBs `[lo, hi]` of all currently drawn non-ghost entities (used by the
+    /// sub-voxel vegetation entity-push trail field, `ADR-0129`, `Plan 0127 Phase 4`).
+    pub(crate) fn drawn_entity_boxes(&self) -> impl Iterator<Item = [[f32; 3]; 2]> + '_ {
+        self.runs
+            .values()
+            .filter(|r| !r.is_ghost && r.count > 0)
+            .map(|r| r.bx)
+    }
+
     /// [`EntityInstances::write`] with each entity's parts placed and variant-selected as `set`
     /// holds them.
     pub fn set_entities(

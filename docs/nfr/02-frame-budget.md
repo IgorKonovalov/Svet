@@ -3023,3 +3023,33 @@ thanks to retiring `WaterReflection::Off` and keeping foam/caustic temporaries d
 `liquid_trace_world_hit`; submerged `4`/`6`-tap shafts add **`+0.026..+0.117 ms`** `Floor` and
 **`+0.032..+0.161 ms`** `Rich` in `gpu:liquid`; dry `cave` (`551,931,892 B`) and every wet cell hold
 **`+0 B` exact** VRAM.
+
+## Sub-voxel meadow grass, wildflowers, gust wind and entity bending ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
+
+2-pair interleaved ABBA (`A = --grass off`, `B = --grass on` at locked defaults: `2.5 cm` `4x`,
+`R = 32.0 m`, `[26.0, 32.0 m]` taper, `Wind { direction_deg: 35.0, strength: 3.0, gust_scale_m:
+14.0, gust_speed: 3.5 }`, `PUSH_RECOVERY_S = 2.2 s`) on `outdoor --spawn meadow --woods biomes
+--time 15:30` plus `ruins` (`Floor` & `Rich`) and `cave` `+0 B` control (`--settled-start
+--frames 150 --render 1920x1080 --profiler-dump`, built over `b8095820f`), ROG Zephyrus G15
+GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`,
+`1740 MHz P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken
+`exclusive` perf lock + 30-frame P0 warmup, 1-min load `7.87–9.35` loaded: indicative;
+`live/p6-abba/`, [`docs/plans/logs/0127.md`](../plans/logs/0127.md)):
+
+| cell (`1920x1080`) | profile | `hit` (ms) | `far raster` (ms) | `subvoxel fill` (ms) | `atrous` (ms) | `fsr2 input` (ms) | `gpu frame` med30 (ms) | `march GPU` p50 (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| `meadow` `off` (pair 1 / 2) | Floor | 1.006 / 1.004 | 1.589 / 1.586 | 0.000 | 0.267 / 0.267 | 0.062 / 0.062 | 12.227 / 12.192 | 12.239 / 12.294 |
+| `meadow` `on` (pair 1 / 2) | Floor | **1.775 / 1.777** (`+0.771`) | 1.608 / 1.620 | **0.000** | 0.267 / 0.268 | 0.063 / 0.064 | **13.151 / 13.271** (met) | **13.125 / 13.006** |
+| `meadow` `off` (pair 1 / 2) | Rich | 1.039 / 1.049 | 1.646 / 1.665 | 0.000 | 0.269 / 0.268 | 0.062 / 0.063 | 14.626 / 14.695 | 14.365 / 14.276 |
+| `meadow` `on` (pair 1 / 2) | Rich | **1.826 / 1.805** (`+0.772`) | 1.672 / 1.631 | **0.000** | 0.268 / 0.290 | 0.063 / 0.067 | **15.552 / 15.511** (met) | **15.119 / 15.367** |
+| `ruins` `off` / `on` | Floor | 1.146 / **1.634** (`+0.488`) | 1.054 / 1.066 | **0.000** | 0.273 / 0.273 | 0.084 / 0.084 | 12.140 / **12.662** (met) | 12.017 / **12.549** |
+| `ruins` `off` / `on` | Rich | 1.178 / **1.675** (`+0.497`) | 1.085 / 1.089 | **0.000** | 0.274 / 0.274 | 0.084 / 0.084 | 14.316 / **14.889** (met) | 14.184 / **14.631** |
+| `cave` `on` (no grass mats) | Floor | **0.534** | 0.000 | **0.000** | 0.275 | 0.062 | **2.687** (met) | **2.683** |
+
+At locked defaults (`R = 32.0 m`, `wind = 3.0`), inline `2.5 cm` bitmask DDA + wind ray shear adds
+**`+0.771 ms`** (`Floor`) / **`+0.772 ms`** (`Rich`) in `gpu:hit` on grazing meadow hills and
+**`+0.488 ms`** / **`+0.497 ms`** on `ruins` (`far raster + hit` **`2.700 ms <= 3.0 ms`** met on
+`ruins`; `3.390 ms` on `meadow` with `far raster 1.614 ms`), `0.000 ms` steady-state `subvoxel
+fill`, `0.000 ms` `atrous` delta (host-face `+Z` `bake::Store` anchoring), and `+0.001 ms` `fsr2
+input`. All settled `Floor` (`12.66–13.27 ms`) and `Rich` (`14.89–15.55 ms`) frames hold **met
+`<= 16.6 ms`**.

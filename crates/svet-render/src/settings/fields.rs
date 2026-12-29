@@ -1,6 +1,8 @@
 //! [`RenderSettings`]'s field types, re-exported into `settings`, and the defaults the settings
 //! structs' `Default` gives, as associated constants by name.
 
+pub use super::grass::Grass;
+pub use super::wind::Wind;
 pub use crate::bake::summary::MissingLight;
 pub use crate::clouds::CloudQuality;
 pub use crate::color::{

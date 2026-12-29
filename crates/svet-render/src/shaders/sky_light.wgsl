@@ -298,7 +298,7 @@ var<private> ray_lift: vec3<f32> = vec3<f32>(0.0);
 // shading normal times LIFT and the far normal's weight, where the weight is over one half.
 fn set_ray_lift(rec: HitRecord, v: View) {
     ray_lift = vec3<f32>(0.0);
-    if (rec.entity || rec.axis < 0 || normal_mode() != NORMAL_FACE
+    if (rec.entity || rec.subvoxel != 0u || rec.axis < 0 || normal_mode() != NORMAL_FACE
         || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
         return;
     }
@@ -344,7 +344,8 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     if (rec.level > 0u) {
         return vec4<f32>(rec.n, LIFT);
     }
-    let h = Hit(true, store_voxel(rec.p, ns), rec.axis, rec.t, rec.material);
+    let v_sky = select(store_voxel(rec.p, ns), subvoxel_host_voxel(rec.p), rec.subvoxel != 0u);
+    let h = Hit(true, v_sky, rec.axis, rec.t, rec.material);
     return vec4<f32>(gradient27_normal(h, ns), LIFT);
 }
 

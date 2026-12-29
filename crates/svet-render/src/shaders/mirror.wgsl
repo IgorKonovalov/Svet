@@ -317,6 +317,21 @@ fn mirror_solid_at(v: vec3<i32>) -> bool {
     return ((slot_word(unit, i >> 5u) >> (i & 31u)) & 1u) != 0u;
 }
 
+// Walks downward from a cosmetic sub-voxel hit `p` (up to `SUBVOXEL_MAX_BLADE_VOX` world voxels
+// above the ground) to locate the host solid ground voxel directly beneath the blade so
+// `bake::Store` `+Z` lighting and `colored_albedo` match `10 cm` `GRASS` (`ADR-0129`, `Plan 0127`).
+fn subvoxel_host_voxel(p: vec3<f32>) -> vec3<i32> {
+    let base = vec3<i32>(floor(p));
+    let max_d = i32(SUBVOXEL_MAX_BLADE_VOX) + 1;
+    for (var dz = 0; dz <= max_d; dz++) {
+        let v = vec3<i32>(base.x, base.y, base.z - dz);
+        if (mirror_solid_at(v)) {
+            return v;
+        }
+    }
+    return vec3<i32>(base.x, base.y, base.z - 1);
+}
+
 // The 26-lookup central-difference fallback used when masks/skips are disabled or a touched
 // brick lies in a LOD-only chunk.
 fn gradient27_lookup(v: vec3<i32>, fallback: vec3<f32>) -> vec3<f32> {

@@ -137,24 +137,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             liquid_mirror(name)
         }
         (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
-        (_, "ThermalEmitterGpu") => mirror!(crate::frame::thermal::ThermalEmitterGpu {
-            base_r,
-            params,
-            wind_seed,
-        }),
-        (_, "ThermalDrawUniform") => mirror!(crate::frame::thermal::ThermalDrawUniform {
-            cam_origin,
-            cam_right,
-            cam_up,
-            cam_fwd,
-            cam_misc,
-            cam_misc2,
-            time_info,
-            window_min,
-            window_size,
-            draw_info,
-            emitters,
-        }),
+        (_, "ThermalEmitterGpu" | "ThermalDrawUniform") => thermal_mirror(name),
         (_, "CloudUniform") => cloud_mirror(),
         (_, "WeatherUniform" | "WeatherZoneGpu" | "LightningUniform" | "PrecipUniform") => {
             weather_mirror(name)
@@ -165,6 +148,7 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             tiles,
         }),
         (_, "RubbleStepUniform" | "RubbleDrawUniform") => rubble_mirror(name),
+        (_, "SvFillUniform" | "SvWalkUniform" | "SvWindUniform") => subvoxel_mirror(),
         (_, "NightUniform") => night_mirror(),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
@@ -184,6 +168,43 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
         ),
         (_, "BakeJob") => raw("bake::JOB_BYTES", crate::bake::JOB_BYTES as usize),
         _ => return None,
+    })
+}
+
+fn thermal_mirror(name: &str) -> Mirror {
+    match name {
+        "ThermalEmitterGpu" => mirror!(crate::frame::thermal::ThermalEmitterGpu {
+            base_r,
+            params,
+            wind_seed,
+        }),
+        _ => mirror!(crate::frame::thermal::ThermalDrawUniform {
+            cam_origin,
+            cam_right,
+            cam_up,
+            cam_fwd,
+            cam_misc,
+            cam_misc2,
+            time_info,
+            window_min,
+            window_size,
+            draw_info,
+            emitters,
+        }),
+    }
+}
+
+fn subvoxel_mirror() -> Mirror {
+    mirror!(crate::subvoxel::SubvoxelUniform {
+        origin_mode,
+        cam_radius,
+        taper,
+        pool_info,
+        box_min,
+        cam_brick,
+        wind_params,
+        wind_time,
+        push_origin,
     })
 }
 

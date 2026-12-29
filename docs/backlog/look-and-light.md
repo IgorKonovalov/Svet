@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0182`, `0187`, `0207`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0167`, `0174`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -14,7 +14,7 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
-With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)) shipped and wildflower accents ([Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) plus humidity haze ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) taken, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
+With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)), canyon haze (`HAZE_PEAK = 50.0`, [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md)), per-crown foliage variation ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)) shipped and wildflower accents ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)) plus humidity haze ([Plan 0036](../plans/done/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)) taken, what remains is per-scene TOML atmosphere/look preset files layered over `ADR-0055` profiles and an optional `4x` angular sun disc for golden-hour aerial backlight.
 **Pick up:** owner look window (ripe now; [Plan 0073](../plans/done/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) closed).
 
 ## A narrow far-normal band stalls the bake queue (architect, 2026-12-06)

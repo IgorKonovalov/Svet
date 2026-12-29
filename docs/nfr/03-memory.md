@@ -1112,3 +1112,20 @@ Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` 
 - **Wet `Rich` (same 4 scenes):** `636,628,188 B` base vs **`636,628,188 B`** tip (**`+0 B` exact**).
 - **Dry `cave` (`Floor`, `perf-lock.sh rtx`):** `551,931,892 B` base vs **`551,931,892 B`** tip
   (**`+0 B` exact**).
+
+## Toroidal near-camera sub-voxel grass pool ([Plan 0127](../plans/done/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md), [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md), 2026-12-29)
+
+Measured across all 13 RTX 3080 Laptop 1080p ABBA + control cells (`b8095820f`, `live/p6-abba/`,
+[`docs/plans/logs/0127.md`](../plans/logs/0127.md)):
+
+- **Fixed up-front VRAM reservation (`<= 26.00 MiB`, `ADR-0013` / `ADR-0129`):**
+  **`27,099,392 B` (`25.84 MiB`, met)** when active (`Grass::On` + grass materials registered):
+  `25.66 MiB` unified `subvoxel_data` (`2 MiB` `128 x 128 x 32` toroidal directory + `23.625 MiB`
+  `5,630`-slot `2.5 cm` pool at `4,400 B`/slot + `8 KiB` 65,536-bit material mask + `24 KiB`
+  free stack) + `128 KiB` clear/fill work lists + `64 KiB` `128 x 128` `Rg16Float` entity push
+  texture (`64 m` span, `0.5 m`/cell). Never reallocates in-frame.
+- **Live slot occupancy (`R = 32.0 m`, shared-memory empty-brick skip, `overflow = 0`):**
+  - `outdoor --spawn meadow` (`Floor` & `Rich`): **`5,199 / 5,630` slots (`92.3%`, `21.82 MiB` live)**, `overflow = 0`.
+  - `ruins` (`Floor` & `Rich`): **`1,942 / 5,630` slots (`34.5%`, `8.15 MiB` live)**, `overflow = 0`.
+- **Zero-cost inactive scenes (`cave`, `Grass::Off`, `Profile::Portable`):** **`+0 B` exact**
+  (`551,931,892 B` `cave` `frame targets`, pool unallocated; `+0 B` `svet-world` RAM/VRAM).

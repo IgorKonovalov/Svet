@@ -214,6 +214,8 @@ pub const OUTSIDE_LIFT: i32 = 20;
 pub const FOREST: [i32; 2] = [0, 640];
 /// `--spawn forest`: over the ground there (2 m).
 pub const FOREST_LIFT: i32 = 20;
+/// `--spawn meadow`: standing eye height over the open glade grass (1.6 m, Plan 0127).
+pub const MEADOW_LIFT: i32 = 16;
 /// `--spawn vista`, `south` and `far-south`: over the ground at their columns (30 m, over the
 /// canopy tops' 11.8 m).
 pub const VISTA_LIFT: i32 = 300;
@@ -241,6 +243,9 @@ pub enum Spawn {
     /// On the border between a giant grove and a glade nearest [`FOREST`]
     /// ([`crate::trees::biomes::edge_column`]), facing north, pitched 10 degrees down.
     Edge,
+    /// In the core of the open grassy glade nearest [`FOREST`] on the seed's region map
+    /// ([`crate::trees::biomes::meadow_column`]), facing north, pitched 12 degrees down (`Plan 0127`).
+    Meadow,
     /// [`VISTA_LIFT`] over [`FOREST`], facing north, level: the far field's forest view.
     Vista,
     /// [`VISTA_LIFT`] over [`SOUTH`], facing north, level: the forest at levels 1 and 2.
@@ -250,12 +255,13 @@ pub enum Spawn {
 }
 
 impl Spawn {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Outside,
         Self::Inside,
         Self::Forest,
         Self::Grove,
         Self::Edge,
+        Self::Meadow,
         Self::Vista,
         Self::South,
         Self::FarSouth,
@@ -268,6 +274,7 @@ impl Spawn {
             Self::Forest => "forest",
             Self::Grove => "grove",
             Self::Edge => "edge",
+            Self::Meadow => "meadow",
             Self::Vista => "vista",
             Self::South => "south",
             Self::FarSouth => "far-south",
@@ -369,17 +376,23 @@ impl OutdoorSource {
                 let eye = VoxelCoord([x, y, self.height(x, y) + FOREST_LIFT]);
                 (eye, [0, 10_000, -1_763])
             }
+            Spawn::Meadow => {
+                let [x, y] = self.region_spawn(spawn).unwrap_or(FOREST);
+                let eye = VoxelCoord([x, y, self.height(x, y) + MEADOW_LIFT]);
+                (eye, [0, 10_000, -2_125])
+            }
         }
     }
 
-    /// The column of [`Spawn::Grove`] or [`Spawn::Edge`] on the seed's region map
-    /// ([`crate::trees::biomes::regions`]), or `None` for another spawn or when no such place
-    /// lies within its search ([`crate::trees::biomes::grove_column`], `edge_column`).
+    /// The column of [`Spawn::Grove`], [`Spawn::Edge`] or [`Spawn::Meadow`] on the seed's region
+    /// map ([`crate::trees::biomes::regions`]), or `None` for another spawn or when no such place
+    /// lies within its search ([`crate::trees::biomes::grove_column`], `edge_column`, `meadow_column`).
     pub fn region_spawn(&self, spawn: Spawn) -> Option<[i32; 2]> {
         let map = crate::trees::biomes::regions(self.seed);
         match spawn {
             Spawn::Grove => crate::trees::biomes::grove_column(&map, FOREST),
             Spawn::Edge => crate::trees::biomes::edge_column(&map, FOREST),
+            Spawn::Meadow => crate::trees::biomes::meadow_column(&map, FOREST),
             _ => None,
         }
     }
