@@ -1,18 +1,20 @@
 ---
 import meta from "../generated/engine-meta.json";
+import BrandMark from "./BrandMark.astro";
 ---
 
 <header class="site-header">
   <div class="container header-inner">
     <a class="brand" href="/">
-      <img src="/favicon.svg" alt="" width="24" height="24" />
+      <BrandMark size={26} />
       <span class="brand-name">Svet</span>
       <span class="badge badge-accent">v{meta.version}</span>
     </a>
     <nav class="site-nav" aria-label="Primary">
-      <a href="#quickstart">Quickstart</a>
-      <a href="#capabilities">Capabilities</a>
+      <a href="#designers">For Designers</a>
+      <a href="#under-the-hood">Under the Hood</a>
       <a href="#gallery">Gallery</a>
+      <a href="#quickstart">Quickstart</a>
       <a href="#crates">Crates ({meta.crates.length})</a>
       <a href="#agents">Agents &amp; LLMs</a>
       <a href="https://docs.rs/svet">docs.rs</a>
@@ -26,8 +28,8 @@ import meta from "../generated/engine-meta.json";
     position: sticky;
     top: 0;
     z-index: 40;
-    background: rgba(8, 11, 16, 0.92);
-    backdrop-filter: blur(8px);
+    background: var(--surface-header-glass);
+    backdrop-filter: blur(10px);
     border-bottom: 1px solid var(--border);
   }
 
@@ -37,7 +39,7 @@ import meta from "../generated/engine-meta.json";
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem 1.25rem;
-    padding-block: 0.75rem;
+    padding-block: 0.72rem;
   }
 
   .brand {
@@ -45,8 +47,9 @@ import meta from "../generated/engine-meta.json";
     align-items: center;
     gap: 0.55rem;
     color: var(--fg);
+    font-family: var(--font-display);
     font-weight: 700;
-    letter-spacing: -0.01em;
+    letter-spacing: -0.02em;
     text-decoration: none;
   }
 
@@ -55,7 +58,7 @@ import meta from "../generated/engine-meta.json";
   }
 
   .brand-name {
-    font-size: 1.05rem;
+    font-size: 1.08rem;
   }
 
   .site-nav {
@@ -63,12 +66,13 @@ import meta from "../generated/engine-meta.json";
     flex-wrap: wrap;
     align-items: center;
     gap: 0.45rem 1.05rem;
-    font-size: 0.88rem;
+    font-size: 0.86rem;
   }
 
   .site-nav a {
     color: var(--fg-muted);
     white-space: nowrap;
+    transition: color 140ms ease;
   }
 
   .site-nav a:hover {

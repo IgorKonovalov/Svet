@@ -113,7 +113,7 @@ Stage 1 ([Plan 0208](done/0208-public-website-llms-digest-and-digitalocean-deplo
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `v0.103.0` world shots, Alpine X-ray plates and `showcase.json` gate | dev | done |
-| 2: Swappable `tokens.css` theme contract, self-hosted fonts, emblem and Shiki `<Code />` | dev | not started |
+| 2: Swappable `tokens.css` theme contract, self-hosted fonts, emblem and Shiki `<Code />` | dev | done |
 | 3: Alpine X-Ray Hero Curtain, Game-Designer showcase, `u64` carve sandbox and Bento gallery | dev | not started |
 | 4: Desktop/mobile visual review and live `svetengine.com` verify | human | not started |
 

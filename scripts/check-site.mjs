@@ -357,12 +357,110 @@ function checkAppYaml(root, findings) {
   }
 }
 
+const TOKEN_EXEMPT_FILES = new Set([
+  "site/src/styles/tokens.css",
+  "site/src/styles/fonts.css",
+]);
+const HEX_COLOR_RE =
+  /(?:^|[:,\s(])#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![A-Za-z0-9_-])/;
+const FUNC_COLOR_RE = /\b(?:rgba?|hsla?)\s*\(/i;
+const FONT_FAMILY_RE = /\bfont-family\s*:\s*([^;}\n]+)/gi;
+const LITERAL_TYPEFACE_RE =
+  /\b(?:Space Grotesk|Inter Variable|Inter|JetBrains Mono|Helvetica Neue|Segoe UI|Roboto|Arial|Fira Code|Cascadia Code|Consolas|Menlo)\b/i;
+const ATTR_COLOR_RE =
+  /\b(?:fill|stroke|stop-color|flood-color|lighting-color|color|bgcolor|content)\s*=\s*["']\s*(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|(?:rgba?|hsla?)\s*\()/i;
+
+function hasLiteralFontFamily(line) {
+  for (const m of line.matchAll(FONT_FAMILY_RE)) {
+    const val = m[1].trim();
+    if (!val.startsWith("var(--") && val !== "inherit" && val !== "unset") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Strip CSS block comments while preserving line count. */
+function stripCssComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+}
+
+/** Reject hardcoded #hex, rgb(, hsl( or literal typeface names outside tokens.css and fonts.css. */
+function checkThemeTokens(root, findings) {
+  const srcDir = join(root, "site", "src");
+  if (!existsSync(srcDir)) return;
+  const files = walkFiles(srcDir, (name) => /\.(astro|css)$/.test(name));
+
+  const scanCssChunk = (rel, cssText, baseLine) => {
+    const cleaned = stripCssComments(cssText);
+    const lines = cleaned.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const lineNo = baseLine + i;
+      if (HEX_COLOR_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: hardcoded #hex color outside tokens.css`);
+      }
+      if (FUNC_COLOR_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: hardcoded rgb()/hsl() color outside tokens.css`);
+      }
+      if (hasLiteralFontFamily(line)) {
+        findings.push(
+          `${rel}:${lineNo}: literal font-family declaration outside tokens.css/fonts.css (use var(--font-*))`,
+        );
+      } else if (LITERAL_TYPEFACE_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: literal typeface name outside tokens.css/fonts.css`);
+      }
+    }
+  };
+
+  for (const abs of files) {
+    const rel = relative(root, abs).split("\\").join("/");
+    if (TOKEN_EXEMPT_FILES.has(rel) || rel.startsWith("site/src/generated/")) continue;
+    const text = readFileSync(abs, "utf8");
+    if (rel.endsWith(".css")) {
+      scanCssChunk(rel, text, 1);
+      continue;
+    }
+
+    // In .astro files: check <style> blocks, inline style="..." attributes, and HTML/SVG color attrs.
+    for (const m of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      const before = text.slice(0, m.index ?? 0);
+      const startLine = before.split(/\r?\n/).length;
+      scanCssChunk(rel, m[1], startLine);
+    }
+
+    // Strip frontmatter and <style>/<script> blocks to inspect markup attributes cleanly.
+    const markup = text
+      .replace(/^---[\s\S]*?---/, (m) => m.replace(/[^\n]/g, " "))
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (m) => m.replace(/[^\n]/g, " "))
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (m) => m.replace(/[^\n]/g, " "));
+    const lines = markup.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const lineNo = i + 1;
+      if (ATTR_COLOR_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: hardcoded color attribute outside tokens.css`);
+      }
+      for (const sm of line.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+        const inlineCss = sm[1] ?? sm[2] ?? "";
+        if (HEX_COLOR_RE.test(inlineCss) || FUNC_COLOR_RE.test(inlineCss)) {
+          findings.push(`${rel}:${lineNo}: hardcoded color in inline style outside tokens.css`);
+        }
+        if (hasLiteralFontFamily(inlineCss) || LITERAL_TYPEFACE_RE.test(inlineCss)) {
+          findings.push(`${rel}:${lineNo}: literal font in inline style outside tokens.css`);
+        }
+      }
+    }
+  }
+}
+
 /** Run all website hygiene checks against `root`. */
 export async function checkSite(root = REPO_ROOT) {
   const t0 = performance.now();
   const findings = [];
   checkPackageJson(root, findings);
   checkSiteSources(root, findings);
+  checkThemeTokens(root, findings);
   const shotsJson = checkShots(root, findings);
   checkShowcase(root, shotsJson, findings);
   checkAppYaml(root, findings);
