@@ -28,10 +28,10 @@ mod plants;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use svet_world::decorate::{DecoratedSource, Decoration, Halo, Reads};
+use svet_world::decorate::{DecoratedSource, Decoration, Halo};
 use svet_world::hash::{ValueNoise, mix64};
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk};
-use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+use svet_world::lod::{CLIP_LEVELS, ClipCoord, ClipFill, MipRule};
 use svet_world::plant::{Item, Layer, PlantedSource, Scattered, drape::DRAPE_WINDOW};
 use svet_world::prefab::build::{blob, sprinkle};
 use svet_world::scatter::PlantSurface;
@@ -232,23 +232,35 @@ impl Growth {
             let m = if m == 0 { 0 } else { (m >> level).max(1) };
             if c < 0 { -m } else { m }
         };
-        let sum = |a: [i8; 3], b: [i8; 3]| [0, 1, 2].map(|k| cells(a[k]) + cells(b[k]));
-        let (r1, r2): (Reads, Reads) = (Moss::READS, Stain::READS);
+        let add = |acc: [i32; 3], b: [i8; 3]| [0, 1, 2].map(|k| acc[k] + cells(b[k]));
+        let (mut lo, mut hi) = ([0; 3], [0; 3]);
+        if level <= Moss::MAX_COARSE_LEVEL {
+            lo = add(lo, Moss::READS.lo);
+            hi = add(hi, Moss::READS.hi);
+        }
+        if level <= Stain::MAX_COARSE_LEVEL {
+            lo = add(lo, Stain::READS.lo);
+            hi = add(hi, Stain::READS.hi);
+        }
         let mut g = Growth {
-            lo: sum(r1.lo, r2.lo),
-            hi: sum(r1.hi, r2.hi),
+            lo,
+            hi,
             ..Growth::default()
         };
         let mut widest = 0;
         for item in layers.iter().flat_map(|l| &l.items) {
-            let s = item.prefab.size().map(|v| v as i32);
-            widest = widest.max(s[0]).max(s[1]);
+            let has_drape = level == 1 && item.drape.is_some();
             if let Some(c) = item.far_copy(level, Rot::IDENTITY) {
+                let s = item.prefab.size().map(|v| v as i32);
+                widest = widest.max(s[0]).max(s[1]);
                 g.up = g.up.max(c.size()[2] as i32 * e - c.origin[2]);
                 g.down = g.down.max(c.origin[2] + e - 1);
+            } else if has_drape {
+                let s = item.prefab.size().map(|v| v as i32);
+                widest = widest.max(s[0]).max(s[1]);
             }
         }
-        g.across = 2 * e + 2 * widest;
+        g.across = if widest > 0 { 2 * e + 2 * widest } else { 0 };
         g
     }
 }
@@ -260,7 +272,7 @@ pub struct Bounded<S> {
     source: RuinsSource,
     stack: S,
     growth0: Growth,
-    growth: [Growth; 3],
+    growth: [Growth; CLIP_LEVELS as usize],
 }
 
 impl<S> Bounded<S> {
@@ -271,7 +283,7 @@ impl<S> Bounded<S> {
             source,
             stack,
             growth0: Growth::level0(&source, &layers),
-            growth: [1, 2, 3].map(|n| Growth::of(n, &layers)),
+            growth: std::array::from_fn(|i| Growth::of((i + 1) as u8, &layers)),
         }
     }
 

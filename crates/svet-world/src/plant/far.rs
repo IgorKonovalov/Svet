@@ -46,6 +46,10 @@ impl FarCopy {
     /// Under [`MipRule::Porous`], levels `2..=CLIP_LEVELS` apply a deterministic crown-retention
     /// floor (ADR-0141, Plan 0199) so thin `1..=2`-voxel horizontal crowns and palm fronds keep
     /// `>= 1` solid crown cell where raw stochastic downsampling would drop them to zero.
+    ///
+    /// At clip levels `>= 4` (ADR-0150), a prefab whose largest voxel extent is below two coarse
+    /// cells (`< 2 << level`: `< 32` voxels at L4, `< 64` voxels at L5) returns `None`, leaving
+    /// levels `1..=3` untouched.
     pub fn build(
         prefab: &Prefab,
         anchor: [i32; 3],
@@ -56,6 +60,12 @@ impl FarCopy {
             .map(|l| l.map(|(p, origin)| FarCopy::new(Arc::new(p), origin)));
         if rule == MipRule::Porous {
             retain_porous_crown(prefab, anchor, &mut copies);
+        }
+        let max_dim = prefab.size().into_iter().max().unwrap_or(0);
+        for level in 4..=CLIP_LEVELS {
+            if max_dim < (2u32 << level) {
+                copies[usize::from(level - 1)] = None;
+            }
         }
         copies
     }

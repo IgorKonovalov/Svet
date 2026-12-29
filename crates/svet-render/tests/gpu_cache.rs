@@ -256,8 +256,8 @@ fn prepare_startup_cave_compiles_zero_unused_and_zero_frame0_pipelines() {
     );
 }
 
-/// Shared helper for `ruins`-equivalent (`Profile::Floor` / `Profile::Rich`, wet + sky + clouds
-/// + far + skirt + `count_store`): verifies `(compute_pipelines_created(),
+/// Shared helper for `ruins`-equivalent (`Profile::Floor` / `Profile::Rich`, wet, sky, clouds,
+/// far, skirt and `count_store`): verifies `(compute_pipelines_created(),
 /// render_pipelines_created())` increases by `(0, 0)` across `drain_sun_terms` (`place_far`)
 /// and Frame 0 + Frame 1 `Frame::render_once`.
 fn assert_ruins_zero_frame0_compiles(profile: Profile) {

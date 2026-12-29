@@ -171,13 +171,14 @@ Worker priority classes in `Queue::take` (`crates/svet-world/src/stream/{residen
 |---|---|---|
 | 1: Device-scoped `ShaderCache` and atomic OS cache persistence | dev | done (warm `building the pipelines` `96.5 ms` vs `30,547.3 ms` cold, `0.0032x`, RTX 3080 Laptop; `gpu_cache` pass RTX + lavapipe) |
 | 2: Capability-driven background warm-up, per-pipeline loading progress and non-blocking main thread | dev | done (`gpu_cache` 5/5 pass RTX+lavapipe `(0, 0)` Frame-0/1 compiles; RTX cold/warm handoff `212/231 ms <= 250 ms`, `--loading-screen on` `p95 27.4 ms <= 40 ms`, `40 ms` `100% done -> Frame 0`) |
-| 3: `L4..L5` `Bounded` early-out, `Decoration::MAX_COARSE_LEVEL` and cell-scale `FarCopy` cutoff | dev | not started |
+| 3: `L4..L5` `Bounded` early-out, `Decoration::MAX_COARSE_LEVEL` and cell-scale `FarCopy` cutoff | dev | done (`ruins` L5 `far ground` `637 ms` / stage `795.8 ms <= 3.0 s` on RTX 3080 Laptop + Ryzen 9 5900HS; `decorate/mod.rs` `1,164` lines) |
 | 4: Frustum-first clip priority, steady startup `StreamView` and `docs/nfr.md` readings | dev | not started |
 
 ### Notes
 
 - Phase 1: touched additional files inside named crate `apps/flythrough` (`src/setup.rs`, `src/run/loading.rs`, `src/run/tour.rs`, `src/test_support/{settings.rs,unit.rs}`, `src/report/tests.rs`, `tests/{profiler.rs,cpu/path.rs}`) to wire `pipeline_cache` into `Flythrough`/`Run`/`Build::spawn` and `pipeline_cache_status` into `RunReport` + tests; ran the `--report` RTX check with `--source ruins --path ruins` because `--report` requires `--path`.
 - Phase 2: touched additional files inside named crates `crates/svet-render` (`src/{gpu_util.rs,precip.rs,lightning.rs}`, `src/frame/{marcher.rs,readings.rs}`) and `apps/flythrough` (`src/{setup.rs,run/tests.rs}`) to expose `debug::{pipelines_finished, startup_pipeline_count}`, `Precip`/`Lightning`/`Marcher` warm-up hooks and `GfxPlan`/`Flythrough` struct fields.
+- Phase 3: touched additional files inside named crate `crates/svet-world` (`src/source/mod.rs` for `pub(crate) fn default_coarse_halo`, `src/decorate/sites.rs` to move `find_anchors` keeping `decorate/mod.rs` at `1,164 <= 1,200` lines, and `src/plant/far/tests.rs`); fixed a clippy `doc_lazy_continuation` warning in `crates/svet-render/tests/gpu_cache.rs`.
 
 ### Close triggers
 

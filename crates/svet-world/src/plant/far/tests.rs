@@ -263,3 +263,34 @@ fn far_copy_retains_thin_one_voxel_crown_at_level_3() {
         "expected raw MipRule::Porous to drop level 3 to None for at least one anchor"
     );
 }
+
+/// ADR-0150 / Plan 0212 Phase 3: `FarCopy::build` drops levels `>= 4` when `max_dim < (2 << level)`
+/// (`< 32` voxels at L4, `< 64` voxels at L5) across `Half`, `Porous`, and `AnySolid` while
+/// keeping `L1..=L3` untouched and retaining L4/L5 for large prefabs.
+#[test]
+fn far_copy_cell_scale_cutoff_at_l4_and_l5() {
+    let small = Prefab::uniform([24, 24, 31], LEAF);
+    let mid = Prefab::uniform([32, 32, 48], LEAF);
+    let tall = Prefab::uniform([64, 64, 64], LEAF);
+    for rule in [MipRule::Half, MipRule::Porous, MipRule::AnySolid] {
+        let s = FarCopy::build(&small, [12, 12, 0], rule);
+        assert!(
+            s[0].is_some() && s[1].is_some() && s[2].is_some(),
+            "{rule:?}: small keeps L1..L3"
+        );
+        assert!(s[3].is_none(), "{rule:?}: < 32 voxels drops L4");
+        assert!(s[4].is_none(), "{rule:?}: < 64 voxels drops L5");
+
+        let m = FarCopy::build(&mid, [16, 16, 0], rule);
+        assert!(
+            m[0].is_some() && m[1].is_some() && m[2].is_some(),
+            "{rule:?}: mid keeps L1..L3"
+        );
+        assert!(m[3].is_some(), "{rule:?}: >= 32 voxels keeps L4");
+        assert!(m[4].is_none(), "{rule:?}: < 64 voxels drops L5");
+
+        let t = FarCopy::build(&tall, [32, 32, 0], rule);
+        assert!(t[3].is_some(), "{rule:?}: >= 32 voxels keeps L4");
+        assert!(t[4].is_some(), "{rule:?}: >= 64 voxels keeps L5");
+    }
+}
