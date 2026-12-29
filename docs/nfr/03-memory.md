@@ -685,6 +685,20 @@ Read via `Frame::frame_bytes()` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 G
 - **Render targets & skybox cube maps:** **`+0 B`** (procedural Milky Way and lunar maria;
   `STORAGE_BUFFERS_NEEDED == 13` and `SAMPLED_TEXTURES_NEEDED == 20` unchanged).
 
+## LRO moon albedo-height pyramid VRAM (Plan 0209, ADR-0148)
+
+Read via `frame targets` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, `1920x1080`,
+`b764a93a2`, `live/p2-abba/`, 2026-12-29) and `svet-render::gpu_night::lro_moon_albedo_relief_and_fsr2_stability`:
+
+- **Active `MoonMap::earth()` (`256 x 256`, 5 mips `256..16` = `43,648` `u32` words in `night_data`):**
+  `ruins lake 00:00` Floor `619,012,560 -> 619,187,168 B` and Rich `636,799,440 -> 636,974,048 B`
+  (**`+174,608 B` / `+0.17 MiB`** exact: `174,592 B` mip pyramid + `16 B` `NightUniform` growth
+  `112 -> 128 B`; total active `NightState` vs `12:00` is **`345,860 B` / `~0.33 MiB`**).
+- **`cave` and daylight (`ruins lake 12:00`):** **`+0 B`** (`551,931,892 B` and `618,841,308 B`
+  identical to `main b654498eb`; `set_moon_map(None)` drops the allocation cleanly).
+- **Bindings:** `+0` new bindings (`STORAGE_BUFFERS_NEEDED == 13`, `SAMPLED_TEXTURES_NEEDED == 25`,
+  `gpu_shader_portability` MSL 2.4 clean).
+
 ## Quarter-res `SkyLuts::shaft` (Plan 0155), `-Targets::strata` (Plan 0158) and `JOB_BYTES` (Plan 0176)
 
 Moved from `docs/nfr.md` section 3 (2026-12-25):
