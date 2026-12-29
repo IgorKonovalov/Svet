@@ -258,6 +258,18 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 ))
             },
         ),
+        Flag::value(
+            &["--grass"],
+            "off|5cm|2.5cm",
+            "near-camera cosmetic sub-voxel meadow grass grain (ADR-0129, Plan 0127): off \
+             (disabled, 0 B), 5cm (2x, 16^3/brick) or 2.5cm (4x, 32^3/brick) [off]",
+            |p: &mut Parsing, v| {
+                p.args.look.grass =
+                    v.named(svet_render::settings::Grass::from_name, "off, 5cm or 2.5cm")?;
+                p.args.look.grass_given = true;
+                Ok(())
+            },
+        ),
     ]
 }
 
@@ -326,19 +338,19 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     let mut flags = vec![
         Flag::value(
             &["--spawn"],
-            "outside|inside|forest|grove|edge|vista|south|far-south",
+            "outside|inside|forest|grove|edge|meadow|vista|south|far-south",
             "where --source outdoor starts: 30 m before the cave mouth facing it, 2 m up, \
                  3 m inside the tunnel facing out, 64 m north of the mouth facing north, \
                  2 m up, 10 degrees down, the same in the core of the giant grove nearest the \
-                 forest spawn on the seed's region map, or on the border between a grove and \
-                 a glade nearest it; or 30 m over the ground facing north, level, at the \
-                 forest spawn, 262 m south of the mouth or 557 m south of it (the far \
-                 field's forest views) [outside]",
+                 forest spawn on the seed's region map, on the border between a grove and \
+                 a glade nearest it, or in the core of the open grassy glade (meadow); or 30 m \
+                 over the ground facing north, level, at the forest spawn, 262 m south of the \
+                 mouth or 557 m south of it (the far field's forest views) [outside]",
             |p: &mut Parsing, v| {
                 let names = Spawn::ALL.map(|s| (s.name(), s));
                 p.args.outdoor.spawn = v.word(
                     &names,
-                    "outside, inside, forest, grove, edge, vista, south or far-south",
+                    "outside, inside, forest, grove, edge, meadow, vista, south or far-south",
                 )?;
                 Ok(())
             },

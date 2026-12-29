@@ -308,6 +308,14 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>, ws: WeatherSurface) -> vec3<f32> {
             rec.t,
         );
     }
+    if (rec.subvoxel != 0u) {
+        // Subtle root-to-tip self-occlusion and sunlit-tip warmth (`ADR-0129`, `Plan 0127 Phase 1`).
+        switch rec.subvoxel {
+            case 1u: { a *= vec3<f32>(0.70, 0.74, 0.66); }
+            case 2u: { a *= vec3<f32>(0.97, 1.00, 0.94); }
+            default: { a *= vec3<f32>(1.14, 1.15, 0.90); }
+        }
+    }
     if (weather_active()) {
         a = weather_shade_albedo(
             a,

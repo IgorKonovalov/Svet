@@ -364,6 +364,8 @@ impl Args {
             weather: floor.weather,
             weather_preset: crate::hud::weather::WeatherPreset::Clear,
             weather_given: false,
+            grass: floor.grass,
+            grass_given: false,
         }
     }
 }

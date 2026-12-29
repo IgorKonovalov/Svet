@@ -235,6 +235,7 @@ pub static TOGGLES: &[Toggle] = &[
     hud::weather::WEATHER_HAZE,
     hud::weather::WEATHER_LIGHTNING,
     hud::weather::WEATHER_MOISTURE,
+    hud::grass::GRASS,
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",

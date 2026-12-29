@@ -82,6 +82,30 @@ pub(crate) fn styles_for(
     }
 }
 
+/// Host `MaterialId`s that sprout cosmetic sub-voxel grass on exposed top faces (`ADR-0129`,
+/// `Plan 0127`): grass/dry-grass/flower rows on outdoor hills, alpine meadow on mountains, and
+/// moss on `--source ruins`.
+pub(crate) fn grass_materials_for(mode: crate::cli::RunMode) -> Vec<svet_world::MaterialId> {
+    if mode.is_outdoor() {
+        vec![crate::outdoor::GRASS, crate::outdoor::DRY_GRASS]
+    } else if mode.is_mountains() {
+        vec![
+            crate::outdoor::GRASS,
+            crate::outdoor::DRY_GRASS,
+            crate::mountain_materials().1.meadow,
+        ]
+    } else if mode.is_ruins() {
+        ruins::ROW_NAMES
+            .iter()
+            .position(|&n| n == "moss")
+            .map(|i| (crate::materials::CAVE_ROWS.len() + 1 + i) as svet_world::MaterialId)
+            .into_iter()
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
 /// The testbed's sky at `modes`' clock time (none with the sky off) and, on the outdoor hills
 /// and alpine mountains (`RunMode::Outdoor` and `RunMode::Mountains`, never `--source ruins`),
 /// its canopy's style (`--leaf-shadow`, castle foliage rows when `castle_stone` is present, plus
@@ -202,6 +226,7 @@ pub(crate) fn set_sky_and_styles(
         wave_dir,
         wave_speed,
     ));
+    frame.set_grass_materials(&grass_materials_for(mode));
     let outdoor = mode.is_outdoor() || mode.is_mountains();
     if let Some(k) = tables.as_mut()
         && k.matches(modes, outdoor, castle_stone, profile)

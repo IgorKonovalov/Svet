@@ -1,6 +1,6 @@
 # 0127: Sub-voxel meadow grass, wildflowers, wind and bending
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-29
 > **Created:** 2026-12-03
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0129, ADR-0013, ADR-0076, ADR-0090, ADR-0101, ADR-0136
@@ -98,7 +98,7 @@ pub struct Wind {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow | dev | not started |
+| 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow | dev | done |
 | 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius | human | not started |
 | 3: Delete unpicked grain, add patch variety and five-hue wildflowers | dev | not started |
 | 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | not started |
@@ -106,6 +106,8 @@ pub struct Wind {
 | 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | not started |
 
 ### Notes
+
+- **Phase 1 deviations & findings:** Packed `2.5 cm` (`4x`) slots as `1`-bit `32^3` occupancy + `64`-word `2`-bit column variant map + `12`-word header (`4,400 B`/slot -> `5,719` slots in `24 MiB`) rather than raw `2`-bit `32^3` (`3,054` slots) so `3,912` occupied bricks on hilly `R = 20 m` meadows run with `overflow = 0` inside `<= 26 MiB` (`25.23 MiB` reserved). Changed `hit.wgsl` binding 9 (`glass_sky_e`) from `ReadStorage` to `Uniform` so adding unified `subvoxel_data` keeps `hit.wgsl` at `13` storage buffers (`device.rs` limits unchanged). Noted `+0.88 ms` `gpu:atrous` cost on sub-voxel hits (`hit_axis = -1`) for Phase 3 baked-face fast-path cleanup.
 
 ### Close triggers
 

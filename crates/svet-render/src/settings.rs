@@ -265,6 +265,8 @@ pub struct RenderSettings {
     /// ADR-0031); `Live`. `Portable` uses `Low`, `Floor`/`Performance`/`High` use `Medium`, and
     /// `Rich` uses `High`.
     pub weather: WeatherQuality,
+    /// Cosmetic near-camera sub-voxel meadow grass grain (`ADR-0129`, `Plan 0127`); `Live`.
+    pub grass: Grass,
 }
 
 impl Default for RenderSettings {
@@ -382,6 +384,7 @@ impl RenderSettings {
             volumetrics: VolumetricQuality::Medium,
             clouds: CloudQuality::Medium,
             weather: WeatherQuality::Medium,
+            grass: Grass::Off,
         };
         match p {
             Profile::Floor => floor,
@@ -508,6 +511,7 @@ impl RenderSettings {
         ("volumetrics", Settle),
         ("clouds", Live),
         ("weather", Live),
+        ("grass", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -545,6 +549,7 @@ impl RenderSettings {
         ("set_volumetrics", &["volumetrics"]),
         ("set_clouds_quality", &["clouds"]),
         ("set_weather_quality", &["weather"]),
+        ("set_grass", &["grass"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -613,6 +618,14 @@ impl RenderSettings {
         (
             "set_weather_zones",
             "a per-frame input: bounded subterranean WeatherZone micro-climates (ADR-0134)",
+        ),
+        (
+            "set_grass_materials",
+            "a per-world input: host MaterialIds that sprout cosmetic sub-voxel grass (ADR-0129)",
+        ),
+        (
+            "set_grass_ring_radius_m",
+            "debug tuning hook: outer sub-voxel ring radius in metres (ADR-0129, Plan 0127)",
         ),
         (
             "set_target",
@@ -939,6 +952,7 @@ impl RenderSettings {
             ),
             "clouds" => other(&mut s.clouds, CloudQuality::Medium, CloudQuality::Off),
             "weather" => other(&mut s.weather, WeatherQuality::Medium, WeatherQuality::Off),
+            "grass" => other(&mut s.grass, Grass::Off, Grass::Cm5),
             _ => return None,
         }
         Some(s)
@@ -1146,6 +1160,7 @@ impl SettingsChange {
 }
 
 mod fields;
+mod grass;
 mod picks;
 #[cfg(test)]
 mod tests;

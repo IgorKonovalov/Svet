@@ -145,6 +145,10 @@ impl Run {
                 out.push_str(self.modes.weather.name());
             }
         }
+        if self.args.look.grass_given || self.modes.grass != svet_render::settings::Grass::Off {
+            out.push_str(", grass ");
+            out.push_str(self.modes.grass.name());
+        }
         out.push_str("  ");
         out.push_str(super::hud_feed::KEYS_BANNER);
     }

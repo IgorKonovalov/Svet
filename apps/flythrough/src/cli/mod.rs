@@ -421,6 +421,11 @@ pub struct LookArgs {
     pub(crate) weather_preset: crate::hud::weather::WeatherPreset,
     /// Whether `--weather` was explicitly given on the command line (shown in start notice).
     pub(crate) weather_given: bool,
+    /// `--grass off|5cm|2.5cm`: near-camera cosmetic sub-voxel meadow grass grain
+    /// (`RenderSettings::grass`, ADR-0129, Plan 0127).
+    pub(crate) grass: svet_render::settings::Grass,
+    /// Whether `--grass` was explicitly given on the command line (shown in start notice).
+    pub(crate) grass_given: bool,
 }
 
 /// The light store's and the live queue's flags.

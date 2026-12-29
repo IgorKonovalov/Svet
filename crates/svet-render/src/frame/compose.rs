@@ -41,6 +41,10 @@ use crate::rubble::{
     RUBBLE_MAX_WAKE_BOXES,
 };
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
+use crate::subvoxel::{
+    SUBVOXEL_DIR_BASE, SUBVOXEL_FREE_STACK_LEN, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_POOL_BASE,
+    SUBVOXEL_SLOT_HEADER_WORDS,
+};
 use crate::weather::{
     MAX_WEATHER_ZONES, WEATHER_FLAG_ACTIVE, WEATHER_FLAG_FALL_MAP, WEATHER_FLAG_FLASH,
     WEATHER_FLAG_POCKET, WEATHER_FLAG_PRECIP, WEATHER_FLAG_STORM_FRONT, WEATHER_FLAG_ZONES,
@@ -85,6 +89,7 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     SUN_TERM_WGSL,
     FAR_FIELD_WGSL,
     LIQUID_WAVES_WGSL,
+    crate::subvoxel::SUBVOXEL_WALK_WGSL,
     HIT_WGSL,
 ];
 
@@ -276,6 +281,12 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("RD_IDENTITY_TONE", RD_IDENTITY_TONE),
     ("RD_LAMP_ON", RD_LAMP_ON),
     ("RD_SHADOWS", RD_SHADOWS),
+    // Toroidal sub-voxel vegetation ring (`subvoxel`, ADR-0129).
+    ("SUBVOXEL_DIR_BASE", SUBVOXEL_DIR_BASE),
+    ("SUBVOXEL_POOL_BASE", SUBVOXEL_POOL_BASE),
+    ("SUBVOXEL_SLOT_HEADER_WORDS", SUBVOXEL_SLOT_HEADER_WORDS),
+    ("SUBVOXEL_FREE_STACK_LEN", SUBVOXEL_FREE_STACK_LEN),
+    ("SUBVOXEL_MAX_BLADE_VOX", SUBVOXEL_MAX_BLADE_VOX),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -430,6 +441,14 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     (
         "rubble_draw.wgsl",
         include_str!("../shaders/rubble_draw.wgsl"),
+    ),
+    (
+        "subvoxel_fill.wgsl",
+        include_str!("../shaders/subvoxel_fill.wgsl"),
+    ),
+    (
+        "subvoxel_walk.wgsl",
+        include_str!("../shaders/subvoxel_walk.wgsl"),
     ),
     ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
     ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),

@@ -448,6 +448,7 @@ impl Run {
             s.volumetrics = m.volumetrics;
             s.clouds = m.clouds;
             s.weather = m.weather;
+            s.grass = m.grass;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row and `--pre-roll-drain`'s closing line.

@@ -49,7 +49,7 @@
 
 @group(1) @binding(6) var<storage, read> glass_store: array<u32>;
 
-@group(1) @binding(9) var<storage, read> glass_sky_e: array<vec4<f32>, 6>;
+@group(1) @binding(9) var<uniform> glass_sky_e: array<vec4<f32>, 6>;
 
 @group(1) @binding(10) var water_wave_tex: texture_2d<f32>;
 
@@ -488,6 +488,7 @@ fn main(
     var ro = o;
     var rd = d;
     var h = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
+    var sh = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u);
     var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
     var haze = false;
     var e = EntityHit(false, BIG, 0u, vec3<f32>(0.0), 0u);
@@ -593,6 +594,13 @@ fn main(
             haze = false;
         }
         world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
+        if (!submerged_start && !cutaway && !COUNT_STEPS && view != VIEW_STEPS
+            && subvoxel.origin_mode.w != 0) {
+            sh = svw_march(ro, rd, world_t);
+            if (sh.found) {
+                world_t = sh.t;
+            }
+        }
     }
 
     // Pass 0 entities: cooperative 8x8 tile-frustum cull + front-to-back lockstep part trace
@@ -821,6 +829,7 @@ fn main(
                 refracted = true;
                 near_limit = BIG;
                 // Pass 1: march the Snell-refracted ray to the underwater floor and entities.
+                sh.found = false;
                 h = march(ro, rd, BIG, cutaway);
                 far_rec.found = false;
                 haze = false;
@@ -830,7 +839,15 @@ fn main(
         }
     }
 
-    let t_hit = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
+    let t_hit = select(
+        select(
+            select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found),
+            sh.t,
+            sh.found,
+        ),
+        e.t,
+        e.found,
+    );
     let t_surf_off = select(glass.liquid_t, sub_exit_t, submerged_exit);
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
     var info = vec4<u32>(0u, 0u, 0u, select(0u, HIT_HAZE, haze));
@@ -840,6 +857,10 @@ fn main(
             pos.w = t_surf_off + e.t;
         }
         info = entity_info(e);
+    } else if (sh.found) {
+        let flags = HIT_FOUND | ((sh.variant & HIT_SUBVOXEL_MASK) << HIT_SUBVOXEL_SHIFT);
+        pos = vec4<f32>(sh.p, sh.t);
+        info = vec4<u32>(octa16_encode(sh.n), sh.host_mat, flags);
     } else if (far_rec.found) {
         pos = far_rec.pos;
         info = far_rec.info;

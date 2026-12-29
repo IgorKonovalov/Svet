@@ -153,6 +153,10 @@ const INERT: &[(&str, Why)] = &[
         "weather",
         Why::Absent("active weather state (Frame::set_weather)"),
     ),
+    (
+        "grass",
+        Why::Absent("grass host materials (Frame::set_grass_materials)"),
+    ),
 ];
 
 /// Settings set on the defaults before a row's flip.

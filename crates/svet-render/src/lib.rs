@@ -46,6 +46,7 @@ mod readback;
 mod rubble;
 pub mod settings;
 pub mod sky;
+mod subvoxel;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 pub mod threads;
@@ -79,6 +80,7 @@ pub mod debug {
     pub use crate::rubble::{
         CHIP_ALIVE, CHIP_SLEEPING, RUBBLE_CAPACITY_FULL, RUBBLE_CAPACITY_PORTABLE, RubbleChip,
     };
+    pub use crate::subvoxel::SubvoxelStats;
 }
 
 /// Not API, and no semver promise: the GPU contract (the mirror's record and slot layout, the

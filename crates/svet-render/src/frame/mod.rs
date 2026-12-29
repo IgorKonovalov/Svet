@@ -47,6 +47,7 @@ mod reload;
 mod settings;
 mod sky;
 mod state;
+mod subvoxel;
 mod targets;
 mod timer;
 pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
@@ -167,6 +168,8 @@ pub struct Frame {
     weather: WeatherStateGpu,
     /// Lazy Tier 3 GPU micro-rubble LRU ring (ADR-0138).
     rubble: crate::rubble::RubbleState,
+    /// Near-camera toroidal sub-voxel vegetation ring (ADR-0129, Plan 0127).
+    subvoxel: crate::subvoxel::SubvoxelState,
 }
 
 impl Frame {
@@ -257,6 +260,7 @@ impl Frame {
             clouds: CloudState::new(device, queue),
             weather: WeatherStateGpu::new(device, queue),
             rubble: crate::rubble::RubbleState::new(device),
+            subvoxel: crate::subvoxel::SubvoxelState::new(device),
         }
     }
 

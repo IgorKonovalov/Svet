@@ -731,6 +731,18 @@ impl Drop for Run {
             if let Some(line) = queue::landings_line(self.queue.stats.as_ref()) {
                 println!("frames: {line}");
             }
+            if svet_render::debug::subvoxel_reserved_bytes(&g.frame) > 0 {
+                let st = svet_render::debug::subvoxel_stats(&g.frame);
+                println!(
+                    "subvoxel: live_slots={} max_slots={} live_bytes={} reserved_bytes={} alloc_cursor={} overflow={}",
+                    st.live_slots,
+                    st.max_slots,
+                    st.live_bytes,
+                    st.reserved_bytes,
+                    st.alloc_cursor,
+                    st.overflow_count,
+                );
+            }
         }
         if let Some(line) = self.hud.run.line() {
             println!("{line}");

@@ -59,6 +59,7 @@ impl Run {
         s.volumetrics = m.volumetrics;
         s.clouds = m.clouds;
         s.weather = m.weather;
+        s.grass = m.grass;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
         s.fsr2.sharpness = m.upscaler.sharpen;
@@ -269,6 +270,7 @@ impl Run {
             (target.volumetrics, target.volumetrics);
         (self.args.look.clouds, self.modes.clouds) = (target.clouds, target.clouds);
         (self.args.look.weather, self.modes.weather) = (target.weather, target.weather);
+        (self.args.look.grass, self.modes.grass) = (target.grass, target.grass);
         self.args.extra.lod_r_full =
             (target.lod.r_full != self.args.residency.r_full).then_some(target.lod.r_full);
     }
@@ -335,7 +337,16 @@ impl Run {
             let (missing_light, mark_colors) =
                 (self.args.bake.missing_light, self.args.extra.mark_colors);
             let (lighting, look, color) = (self.modes.lighting, self.modes.look, self.modes.color);
-            let (bloom, aerial, water_reflection, water_foam, water_caustics, clouds, weather) = (
+            let (
+                bloom,
+                aerial,
+                water_reflection,
+                water_foam,
+                water_caustics,
+                clouds,
+                weather,
+                grass,
+            ) = (
                 self.modes.bloom,
                 self.modes.aerial,
                 self.modes.water_reflection,
@@ -343,6 +354,7 @@ impl Run {
                 self.modes.water_caustics,
                 self.modes.clouds,
                 self.modes.weather,
+                self.modes.grass,
             );
             let (bake, bake_thread) = (target.bake, target.bake_thread);
             g.apply(|s| {
@@ -362,6 +374,7 @@ impl Run {
                     s.water_caustics,
                     s.clouds,
                     s.weather,
+                    s.grass,
                 ) = (
                     aerial,
                     water_reflection,
@@ -369,6 +382,7 @@ impl Run {
                     water_caustics,
                     clouds,
                     weather,
+                    grass,
                 );
             });
         }

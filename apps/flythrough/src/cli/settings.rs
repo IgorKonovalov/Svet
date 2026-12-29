@@ -280,6 +280,7 @@ impl Args {
         self.look.volumetrics = s.volumetrics;
         self.look.clouds = s.clouds;
         self.look.weather = s.weather;
+        self.look.grass = s.grass;
         self.output_hint = s.output_hint;
         self.outdoor.entity_sun_shadow = s.lighting.entity_sun_shadow;
         self.extra = super::ExtraSettings {
@@ -435,6 +436,7 @@ impl Args {
                 "volumetrics" => self.look.volumetrics = s.volumetrics,
                 "clouds" => self.look.clouds = s.clouds,
                 "weather" => self.look.weather = s.weather,
+                "grass" => self.look.grass = s.grass,
                 _ => {}
             }
         }
@@ -629,6 +631,7 @@ impl Args {
             volumetrics: self.look.volumetrics,
             clouds: self.look.clouds,
             weather: self.look.weather,
+            grass: self.look.grass,
         };
         self.settings_layers.apply_file_under_flags(&mut s);
         s
