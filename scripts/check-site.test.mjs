@@ -24,6 +24,12 @@ function makeSiteFixture() {
   cpSync(join(REPO_ROOT, "site", "package.json"), join(dir, "site", "package.json"));
   cpSync(join(REPO_ROOT, "site", "yarn.lock"), join(dir, "site", "yarn.lock"));
   cpSync(join(REPO_ROOT, "site", "Dockerfile"), join(dir, "site", "Dockerfile"));
+  cpSync(join(REPO_ROOT, "site", "showcase.json"), join(dir, "site", "showcase.json"));
+  cpSync(
+    join(REPO_ROOT, "site", "public", "showcase"),
+    join(dir, "site", "public", "showcase"),
+    { recursive: true },
+  );
   cpSync(join(REPO_ROOT, "site", "src"), join(dir, "site", "src"), {
     recursive: true,
     filter: (src) => !src.includes("/generated"),
@@ -132,6 +138,35 @@ test("checkSite rejects missing or incomplete site/Dockerfile", async () => {
     const missing = await checkSite(dir);
     assert.equal(missing.ok, false);
     assert.ok(missing.findings.some((f) => f.includes("site/Dockerfile: missing")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite validates site/showcase.json dimension parity, byte caps and undeclared files", async () => {
+  const dir = makeSiteFixture();
+  try {
+    // 1. Dimension mismatch against declared width/height.
+    const showcasePath = join(dir, "site", "showcase.json");
+    const parsed = JSON.parse(readFileSync(showcasePath, "utf8"));
+    parsed.plates["svet-editor-specimens"].width = 1280;
+    writeFileSync(showcasePath, JSON.stringify(parsed, null, 2));
+    const dimRes = await checkSite(dir);
+    assert.equal(dimRes.ok, false);
+    assert.ok(
+      dimRes.findings.some((f) => f.includes("svet-editor-specimens.webp") && f.includes("dimensions")),
+      `expected dimension mismatch finding, got:\n${dimRes.findings.join("\n")}`,
+    );
+
+    // 2. Restore manifest, add an undeclared stray file and blow a byte cap.
+    parsed.plates["svet-editor-specimens"].width = 1600;
+    parsed.plates["mountains-lake-steps"].cap_bytes = 100;
+    writeFileSync(showcasePath, JSON.stringify(parsed, null, 2));
+    writeFileSync(join(dir, "site", "public", "showcase", "stray.webp"), Buffer.alloc(64));
+    const capRes = await checkSite(dir);
+    assert.equal(capRes.ok, false);
+    assert.ok(capRes.findings.some((f) => f.includes("mountains-lake-steps.webp") && f.includes("exceeds cap")));
+    assert.ok(capRes.findings.some((f) => f.includes("stray.webp") && f.includes("undeclared")));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

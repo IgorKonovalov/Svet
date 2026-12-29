@@ -36,14 +36,15 @@ Download the Linux, Windows or macOS build from **[itch.io](https://svetengine.i
 Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)), **Windows** (Vulkan/DX12 + MSVC) and **macOS 13+** (Metal on Apple Silicon and Intel). Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ```sh
-# 1.5 km alpine mountains · 5 cm Notre-Dame · eroded canyon · 1 km woods · Gothic fortress · egui editor
+# 1:1 Nepal Himalayas · 1.5 km alpine mountains · 5 cm Notre-Dame · tropical atoll · 1 km woods · egui editor
+cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00
 cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30
+cargo run --release -p flythrough -- --source beach --shot overlook
 cargo run --release -p flythrough -- --source notre-dame --shot parvis --time 16:45
-cargo run --release -p flythrough -- --source ruins --shot canyon --time 09:00
+cargo run --release -p flythrough -- --source ruins --shot lake --time 09:00
 cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes
 cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00
-cargo run --release -p flythrough -- --source showcase --shot hall
-cargo run --release -p svet-editor -- --source ruins
+cargo run --release -p svet-editor -- --source specimens
 ```
 
 Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Right click dig/fill · `Tab` searchable settings · `F2` stats HUD · `F7` headlamp · `G` walk/fly · `F1` help ([docs/flythrough.md](docs/flythrough.md)).
@@ -52,19 +53,25 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 
 ## Gallery
 
-### Outdoors, 1.5 km Mountains & Ruins
+### Outdoors, Himalayas, Tropical Atoll & Alpine Relief
 
 <table>
+<tr>
+<td colspan="2"><img src="docs/images/nepal-tarn.webp" alt="1:1 Khumbu Himalayas Dingboche turquoise glacial tarn with moraine boulders, krummholz junipers and snow-draped Ama Dablam rising behind" width="100%"><br><sub><b>1:1 Khumbu Himalayas &amp; Ama Dablam</b> — public-domain NASADEM relief spanning 5.2 km with 20 km toroidal far skirt, moraine boulders, krummholz junipers and turquoise tarn water (<code>--source nepal --shot tarn</code>).</sub></td>
+</tr>
 <tr>
 <td colspan="2"><img src="docs/images/mountains-lake.webp" alt="U-shaped alpine glacial valley at 09:30 with 1.5 km granite spires, couloir snow pockets, whorled subalpine conifer timberline and turquoise-to-sapphire lake reflections" width="100%"><br><sub><b>1.5 km alpine mountains &amp; glacial lake</b> — deterministic integer ridged peaks, couloir snow pockets, whorled subalpine conifer timberline and deep <code>LIQUID</code> lake reflections (<code>--source mountains --shot lake --time 09:30</code>).</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/ruins-canyon.webp" alt="Eroded canyon at 09:00 with stratified red rock walls, canyon pines and stone ruins" width="100%"><br><sub><b>Eroded canyon &amp; strata</b> — basin erosion, layered rock beds and gnarled canyon pinyons (<code>--source ruins --shot canyon</code>).</sub></td>
-<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines, reeds and 3D froxel valley haze (<code>--source ruins --shot lake</code>).</sub></td>
+<td width="50%"><img src="docs/images/atoll-lagoon.webp" alt="Tropical turquoise coral lagoon with palm-crowned motus, Seychelles granite karst outcrops, cumulus clouds and 20 km open ocean horizon" width="100%"><br><sub><b>Tropical coral lagoon &amp; karst</b> — shallow turquoise carbonate reef, Seychelles granite sea-stacks, coconut palms and 20 km ocean skirt (<code>--source beach --shot overlook</code>).</sub></td>
+<td width="50%"><img src="docs/images/fungal-grove.webp" alt="Giant voxel mushrooms backlit by golden 3D froxel sun shafts and morning mist in a rare fungal grove biome" width="100%"><br><sub><b>Giant fungal grove &amp; god-rays</b> — rare procedural mushroom biome backlit by 3D temporal froxel volumetric shafts (<code>--source outdoor --trees forest --woods biomes</code>).</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
-<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — whorled conifers, space-colonisation broadleaves and 3D froxel dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
+<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep stratified red cliffs" width="100%"><br><sub><b>Canyon basin lake &amp; ruins</b> — stratified red rock beds, rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines and ruined tower (<code>--source ruins --shot lake</code>).</sub></td>
+<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across five clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — whorled conifers, space-colonisation broadleaves and 3D froxel dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
 </tr>
 </table>
 
@@ -72,10 +79,12 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 
 <table>
 <tr>
-<td colspan="2"><img src="docs/images/notre-dame.webp" alt="Notre-Dame de Paris at 5 cm voxel scale showing unequal 69 m West Bell Towers, 12.9 m West Rose bar tracery, two-tier 15 m flying buttresses, Parvis and rippled Petit Bras Seine" width="100%"><br><sub><b>5 cm Notre-Dame de Paris</b> — pull-evaluated Gothic limestone shell on Île de la Cité: unequal 69 m bell-louvered West Towers, 12.9 m West &amp; South Rose bar tracery, two-tier 15 m flying buttresses, walkable tower stairs and Petit Bras Seine (<code>--source notre-dame --shot parvis --time 16:45</code>).</sub></td>
+<td width="50%"><img src="docs/images/notre-dame.webp" alt="Notre-Dame de Paris 5 cm voxel West Front showing the 12.9 m stained-glass West Rose bar tracery, twin glazed lancets, Grande Galerie colonnade and unequal 69 m bell-louvered West Towers" width="100%"><br><sub><b>5 cm Notre-Dame West Front</b> — pull-evaluated Gothic limestone facade, 12.9 m West Rose bar tracery, Chimera Gallery and 69 m West Towers (<code>--source notre-dame --time 16:45</code>).</sub></td>
+<td width="50%"><img src="docs/images/notre-dame-nave.webp" alt="Inside 5 cm Notre-Dame de Paris nave with symmetrical clerestory sun shafts slanting through 3D froxel mist toward the backlit West Rose" width="100%"><br><sub><b>5 cm cathedral nave &amp; clerestory shafts</b> — sunlit volumetric shafts streaming from clerestory lancets toward the West Rose (<code>--source notre-dame --shot nave</code>).</sub></td>
 </tr>
 <tr>
-<td colspan="2"><img src="docs/images/ruins-night.webp" alt="Midnight canyon lake reflecting 9,096 BSC5 J2000 stars and the Great Rift Milky Way between canyon cliffs and pine silhouettes" width="100%"><br><sub><b>Night sky &amp; Milky Way reflections</b> — 9,096 BSC5 J2000 stars, Great Rift Milky Way, phased moon &amp; Purkinje night tint reflected across rippled canyon water (<code>--source ruins --time 00:00 --moon-phase 180</code>).</sub></td>
+<td width="50%"><img src="docs/images/nepal-night.webp" alt="Moonlit Khumbu Himalayan snow ridges beneath a glowing full moon, starry sky and swirling high night cirrus" width="100%"><br><sub><b>Moonlit Himalayas &amp; night cirrus</b> — snow-draped Khumbu massif lit by phased moonlight and swirling night clouds (<code>--source nepal --time 00:00</code>).</sub></td>
+<td width="50%"><img src="docs/images/ruins-night.webp" alt="Midnight canyon lake reflecting 9,096 BSC5 J2000 stars and the Great Rift Milky Way between canyon cliffs and pine silhouettes" width="100%"><br><sub><b>Night sky &amp; Milky Way reflections</b> — 9,096 BSC5 J2000 stars, Great Rift Milky Way, phased moon &amp; Purkinje tint reflected across rippled water (<code>--source ruins --time 00:00 --moon-phase 180</code>).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/castle-portal.webp" alt="Castle church nave at 17:56 with golden sunset shaft through west portal below rose window" width="100%"><br><sub><b>Sunset portal shaft &amp; rose window</b> — daylight-transmitting stained glass and shafts (<code>--source outdoor --castle-shot nave --time 17:56</code>).</sub></td>
@@ -91,9 +100,12 @@ Keys: `WASD` + mouse fly (`Shift` 4x faster, `Shift+Ctrl` 32x turbo) · Left/Rig
 </tr>
 </table>
 
-### Runtime Edits & Smooth Entities
+### Runtime Edits, Structural Collapse & Smooth Entities
 
 <table>
+<tr>
+<td colspan="2"><img src="docs/images/castle-collapse.webp" alt="Breached crusader fortress Gothic church spire detaching and buckling mid-air as a rigid body over the rose window facade" width="100%"><br><sub><b>Structural collapse &amp; rigid-body physics</b> — unsupported masonry detaches into a fixed-point compound rigid body tumbling under <code>svet-physics</code> (<code>--source outdoor --castle-shot skyline</code>).</sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/dig.webp" alt="Three spheres carved into a stepped cave wall under the headlamp" width="100%"><br><sub><b>Deterministic digging</b> — sphere carves reporting exact per-material voxel counts and live re-lighting (<code>--dig-at 40,48,56</code>).</sub></td>
 <td width="50%"><img src="docs/images/spider-walk.webp" alt="Voxel spiders crawling smoothly over sunlit grassy rolling hills with cast sun shadows" width="100%"><br><sub><b>Surface-crawling entities</b> — fixed-point surface mover gliding smoothly across terraced hills (<a href="docs/entities.md">docs/entities.md</a>).</sub></td>

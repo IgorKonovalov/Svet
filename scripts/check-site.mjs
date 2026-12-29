@@ -13,14 +13,21 @@
 // Usage: node scripts/check-site.mjs [root]
 // Exit:  0 = clean, 1 = findings printed one per line.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CURATED_SHOTS, HERO_SHOT_ID, syncSite } from "./sync-site.mjs";
+import { CURATED_SHOTS, HERO_SHOT_ID, readWebpDimensions, syncSite } from "./sync-site.mjs";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const MAX_ASTRO_LINES = 300;
+export const SHOWCASE_CAP_BYTES = 220_000;
 const EXACT_SEMVER = /^\d+\.\d+\.\d+$/;
+const REQUIRED_SHOWCASE_PLATES = [
+  "mountains-lake-steps",
+  "mountains-lake-normals",
+  "castle-portal-steps",
+  "svet-editor-specimens",
+];
 
 const REQUIRED_ALIAS_DOMAINS = [
   "www.svetengine.com",
@@ -132,25 +139,152 @@ function checkShots(root, findings) {
   const shotsPath = join(root, "docs", "images", "shots.json");
   if (!existsSync(shotsPath)) {
     findings.push("docs/images/shots.json: missing");
-    return;
+    return null;
   }
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(shotsPath, "utf8"));
   } catch (err) {
     findings.push(`docs/images/shots.json: invalid JSON (${err.message})`);
-    return;
+    return null;
   }
   const shots = parsed.shots ?? {};
-  for (const id of [HERO_SHOT_ID, ...CURATED_SHOTS.map((s) => s.id)]) {
-    const row = shots[id];
+  const frozen = parsed.frozen ?? {};
+  const heroRow = shots[HERO_SHOT_ID];
+  if (!heroRow || typeof heroRow.file !== "string") {
+    findings.push(`docs/images/shots.json: missing referenced shot key "${HERO_SHOT_ID}"`);
+  } else if (!existsSync(join(root, "docs", "images", heroRow.file))) {
+    findings.push(`docs/images/${heroRow.file}: missing image file for shot "${HERO_SHOT_ID}"`);
+  }
+
+  for (const spec of CURATED_SHOTS) {
+    if (spec.frozen) {
+      if (typeof spec.file !== "string" || frozen[spec.file] === undefined) {
+        findings.push(
+          `docs/images/shots.json: frozen curated shot "${spec.id}" (${spec.file}) missing from frozen map`,
+        );
+        continue;
+      }
+      if (typeof spec.cli !== "string" || !spec.cli.includes("cargo run")) {
+        findings.push(`scripts/sync-site.mjs: frozen curated shot "${spec.id}" missing CLI metadata`);
+      }
+      const imgPath = join(root, "docs", "images", spec.file);
+      if (!existsSync(imgPath)) {
+        findings.push(`docs/images/${spec.file}: missing frozen image file for shot "${spec.id}"`);
+      }
+      continue;
+    }
+    const row = shots[spec.id];
     if (!row || typeof row.file !== "string") {
-      findings.push(`docs/images/shots.json: missing referenced shot key "${id}"`);
+      findings.push(`docs/images/shots.json: missing referenced shot key "${spec.id}"`);
       continue;
     }
     const imgPath = join(root, "docs", "images", row.file);
     if (!existsSync(imgPath)) {
-      findings.push(`docs/images/${row.file}: missing image file for shot "${id}"`);
+      findings.push(`docs/images/${row.file}: missing image file for shot "${spec.id}"`);
+    }
+  }
+  return parsed;
+}
+
+/** Verify site/showcase.json plates, byte caps, reproduce commands and paired shot dimensions. */
+function checkShowcase(root, shotsJson, findings) {
+  const showcasePath = join(root, "site", "showcase.json");
+  if (!existsSync(showcasePath)) {
+    findings.push("site/showcase.json: missing showcase plate manifest");
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(showcasePath, "utf8"));
+  } catch (err) {
+    findings.push(`site/showcase.json: invalid JSON (${err.message})`);
+    return;
+  }
+  const plates = parsed.plates;
+  if (!plates || typeof plates !== "object" || Array.isArray(plates)) {
+    findings.push("site/showcase.json: missing `plates` object");
+    return;
+  }
+
+  for (const reqId of REQUIRED_SHOWCASE_PLATES) {
+    if (!plates[reqId]) {
+      findings.push(`site/showcase.json: missing required plate "${reqId}"`);
+    }
+  }
+
+  const declaredFiles = new Set();
+  const shots = shotsJson?.shots ?? {};
+  const showcaseDir = join(root, "site", "public", "showcase");
+
+  for (const [id, plate] of Object.entries(plates)) {
+    if (!plate || typeof plate.file !== "string" || !/^[a-z0-9-]+\.webp$/.test(plate.file)) {
+      findings.push(`site/showcase.json [${id}]: invalid file name ${JSON.stringify(plate?.file)}`);
+      continue;
+    }
+    declaredFiles.add(plate.file);
+    if (typeof plate.reproduce !== "string" || plate.reproduce.trim().length === 0) {
+      findings.push(`site/showcase.json [${id}]: missing non-empty \`reproduce\` command`);
+    }
+    const cap = Number.isInteger(plate.cap_bytes) ? plate.cap_bytes : SHOWCASE_CAP_BYTES;
+    if (cap > SHOWCASE_CAP_BYTES) {
+      findings.push(
+        `site/showcase.json [${id}]: cap_bytes ${cap} exceeds showcase limit ${SHOWCASE_CAP_BYTES}`,
+      );
+    }
+    const filePath = join(showcaseDir, plate.file);
+    if (!existsSync(filePath)) {
+      findings.push(`site/public/showcase/${plate.file}: missing showcase plate for "${id}"`);
+      continue;
+    }
+    const size = statSync(filePath).size;
+    if (size > Math.min(cap, SHOWCASE_CAP_BYTES)) {
+      findings.push(
+        `site/public/showcase/${plate.file}: ${size} bytes exceeds cap of ${Math.min(cap, SHOWCASE_CAP_BYTES)}`,
+      );
+    }
+    const plateDims = readWebpDimensions(readFileSync(filePath));
+    if (typeof plate.matches_shot === "string") {
+      const baseShot = shots[plate.matches_shot];
+      if (!baseShot || typeof baseShot.file !== "string") {
+        findings.push(
+          `site/showcase.json [${id}]: matches_shot "${plate.matches_shot}" not found in docs/images/shots.json`,
+        );
+      } else {
+        const basePath = join(root, "docs", "images", baseShot.file);
+        if (!existsSync(basePath)) {
+          findings.push(
+            `site/showcase.json [${id}]: paired shot image docs/images/${baseShot.file} missing`,
+          );
+        } else {
+          const baseDims = readWebpDimensions(readFileSync(basePath));
+          if (plateDims.width !== baseDims.width || plateDims.height !== baseDims.height) {
+            findings.push(
+              `site/public/showcase/${plate.file}: dimensions ${plateDims.width}x${plateDims.height} do not match paired docs/images/${baseShot.file} (${baseDims.width}x${baseDims.height})`,
+            );
+          }
+        }
+      }
+    } else if (Number.isInteger(plate.width) && Number.isInteger(plate.height)) {
+      if (plateDims.width !== plate.width || plateDims.height !== plate.height) {
+        findings.push(
+          `site/public/showcase/${plate.file}: dimensions ${plateDims.width}x${plateDims.height} do not match declared ${plate.width}x${plate.height}`,
+        );
+      }
+    } else {
+      findings.push(
+        `site/showcase.json [${id}]: must declare either \`matches_shot\` or \`width\`/\`height\``,
+      );
+    }
+  }
+
+  if (existsSync(showcaseDir)) {
+    for (const entry of readdirSync(showcaseDir, { withFileTypes: true })) {
+      if (entry.isFile() && /\.(webp|png|jpe?g)$/i.test(entry.name) && !declaredFiles.has(entry.name)) {
+        findings.push(
+          `site/public/showcase/${entry.name}: undeclared showcase image (add to site/showcase.json or delete)`,
+        );
+      }
     }
   }
 }
@@ -229,7 +363,8 @@ export async function checkSite(root = REPO_ROOT) {
   const findings = [];
   checkPackageJson(root, findings);
   checkSiteSources(root, findings);
-  checkShots(root, findings);
+  const shotsJson = checkShots(root, findings);
+  checkShowcase(root, shotsJson, findings);
   checkAppYaml(root, findings);
 
   try {

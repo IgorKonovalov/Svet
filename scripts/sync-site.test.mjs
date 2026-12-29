@@ -95,6 +95,23 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   assert.ok(notreDame, "missing notre-dame shot");
   assert.match(notreDame.cli, /--eye\s+/);
 
+  // Frozen curated v0.103.0 worlds stage with explicit CLI metadata; retired/duplicate shots dropped.
+  const nepalTarn = data.engineMeta.shots.find((s) => s.id === "nepal-tarn");
+  const nepalNight = data.engineMeta.shots.find((s) => s.id === "nepal-night");
+  assert.ok(nepalTarn, "missing frozen nepal-tarn shot");
+  assert.ok(nepalNight, "missing frozen nepal-night shot");
+  assert.match(nepalTarn.cli, /--source nepal/);
+  assert.match(nepalNight.cli, /--source nepal/);
+  assert.equal(nepalTarn.width, 1600);
+  assert.equal(nepalTarn.height, 900);
+  assert.equal(nepalNight.width, 1600);
+  assert.equal(nepalNight.height, 900);
+  assert.equal(
+    data.engineMeta.shots.some((s) => s.id === "ruins-canyon" || s.id === "hud"),
+    false,
+    "retired ruins-canyon and duplicate hud must not be in CURATED_SHOTS",
+  );
+
   assert.ok(
     Buffer.byteLength(data.llmsTxt, "utf8") <= LLMS_TXT_MAX_BYTES,
     "llms.txt must stay <= 16 KiB",
