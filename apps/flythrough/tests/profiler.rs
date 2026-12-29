@@ -603,6 +603,7 @@ fn report() -> RunReport {
         streaming: None,
         load_ms: None,
         load_stages: Vec::new(),
+        pipeline_cache_status: None,
         far_fill: None,
         queue: None,
         ended: "completed",

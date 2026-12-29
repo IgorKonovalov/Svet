@@ -265,10 +265,11 @@ pub fn near_chunks(spawn: ChunkCoord) -> Vec<ChunkCoord> {
 }
 
 /// The clip chunks of `level` a streamer keeps within `r_clip` of the focus voxel `focus`
-/// that `view` holds, x outermost: with `level` the coarsest one streamed, the far ground a
-/// streamed start waits for after its pre-roll ([`Stage::Far`]), generated and mirrored, so
-/// the first frame has ground wherever the full tier has not landed. The set is the
-/// streamer's own: its ball around the focus's clip chunk, its view test.
+/// that `view`'s exact frustum holds ([`StreamView::frustum_holds_clip`], falling back to
+/// [`StreamView::holds_clip`] when no frustum planes are set; ADR-0150), x outermost: with
+/// `level` the coarsest one streamed, the far ground a streamed start waits for after its
+/// pre-roll ([`Stage::Far`]), generated and mirrored, so the first frame has ground wherever
+/// the full tier has not landed.
 pub fn far_ground(level: u8, r_clip: i32, focus: VoxelCoord, view: &StreamView) -> Vec<ClipCoord> {
     let chunk = focus.chunk();
     let f = chunk.0.map(|c| c >> level);
@@ -277,7 +278,7 @@ pub fn far_ground(level: u8, r_clip: i32, focus: VoxelCoord, view: &StreamView) 
         for y in -r_clip..=r_clip {
             for z in -r_clip..=r_clip {
                 let at = ClipCoord::new(level, [f[0] + x, f[1] + y, f[2] + z]);
-                if x * x + y * y + z * z <= r_clip * r_clip && view.holds_clip(chunk, at) {
+                if x * x + y * y + z * z <= r_clip * r_clip && view.frustum_holds_clip(chunk, at) {
                     v.push(at);
                 }
             }
@@ -648,6 +649,26 @@ mod tests {
         assert!(seen.len() < whole.len() / 2, "{} of 123", seen.len());
         assert!(seen.contains(&ClipCoord::new(level, [f[0] + 3, f[1], f[2]])));
         assert!(!seen.contains(&ClipCoord::new(level, [f[0] - 3, f[1], f[2]])));
+
+        // When frustum planes are attached, `far_ground` filters by `frustum_holds_clip`
+        // rather than the widened turn-margin cone (`holds_clip`) (ADR-0150).
+        let q = |v: f64| (v * 16384.0).round() as i32;
+        let a = 20.0_f64.to_radians();
+        let (s, c) = (q(a.sin()), q(a.cos()));
+        let frustum = view.with_frustum([[s, c, 0], [s, -c, 0], [s, 0, c], [s, 0, -c]]);
+        let tight = far_ground(level, r, focus, &frustum);
+        let want_tight: Vec<ClipCoord> = whole
+            .iter()
+            .copied()
+            .filter(|&at| frustum.frustum_holds_clip(focus.chunk(), at))
+            .collect();
+        assert_eq!(tight, want_tight);
+        assert!(
+            tight.len() < seen.len(),
+            "frustum {} < cone {}",
+            tight.len(),
+            seen.len()
+        );
     }
 
     /// The pre-roll's limits: stepped, unbounded; with the coarse pass, the 5 s box and the

@@ -168,7 +168,7 @@ the status.
 | [0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md) | In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy | accepted 2026-12-28 (Plan 0208), Outcome |
 | [0148](0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md) | Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance | accepted 2026-12-29 (Plan 0209); amends ADR-0032 |
 | [0149](0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md) | Token-themed dual-audience site, zero-egress interactive explainers and guide routes | accepted 2026-12-29 (Plans 0210, 0211); extends ADR-0147 |
-| [0150](0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md) | Device-scoped pipeline cache, Frame-0 pass warm-up and frustum-first clip priority | proposed (Plan 0212); reopens ADR-0087; refines ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119 |
+| [0150](0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md) | Device-scoped pipeline cache, Frame-0 pass warm-up and frustum-first clip priority | accepted 2026-12-29 (Plan 0212); reopens ADR-0087; refines ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119 |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

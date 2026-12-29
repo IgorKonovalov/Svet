@@ -893,3 +893,30 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, lavapipe software adap
   `320x180`, 5 clip levels + `FarSkirt` + `4,000 m` sky, `perf-lock.sh shared`):** `nepal_tarn.png`,
   `nepal_amadablam.png`, and `nepal_glacier.png` blessed and verified at **`0.0000 %`** diff (`8.0–9.8 s`
   each on quiet lavapipe; `20.9–25.4 s` under 3-lane load `6+`).
+
+## Device-scoped `ShaderCache`, parallel Frame-0 warm-up and non-blocking loading ([Plan 0212](../plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md), [ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md), over `fde21ba1c`, 2026-12-29)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 7.19`,
+`live/p4-{cold,warm,screen,arrival}.{out,err}`, [`docs/plans/logs/0212.md`](../plans/logs/0212.md)):
+
+- **Warm `--profile rich` `building the pipelines` (`<= 2.0 s` and `<= 0.10x` cold met):**
+  back-to-back `SVET_PIPELINE_CACHE=<tmp>/p4-pc.bin flythrough --headless --source ruins --path ruins --profile rich --frames 1 --adapter NVIDIA --report`:
+  - Cold (`pipeline_cache_status: "cold"`): `the frame's 5 in 107 ms`, `the entity set's 26 in 31,869 ms`,
+    stage `building the pipelines` **`31,910.4 ms`**, wrote `4,347,807 B` atomically via
+    `<file>.<pid>.tmp` + `rename` on the background worker thread.
+  - Warm (`pipeline_cache_status: "warm"`): `the frame's 5 in 80 ms`, `the entity set's 26 in 135 ms`,
+    stage `building the pipelines` **`160.6 ms`** (**`0.0050x`** cold, **199x faster**), total
+    start to `frame 0: submitted` **`3,482 ms`**.
+- **Frame-0 handoff gap (`<= 250 ms` met, down from `7.5–10.9 s`) & non-blocking loading:**
+  - `gpu_cache` (`5/5` pass on lavapipe `6.08–10.05 s` each + RTX): exact `(0, 0)` Frame-0/1
+    `(compute_pipelines_created(), render_pipelines_created())` delta across `ruins` Floor/Rich,
+    `cave`, and active-storm + bouncing-lamp rigs (`0` unused passes compiled on `cave`).
+  - Headless `sync budget after the pre-roll` -> `frame 0: submitted`: **`222 ms`** cold
+    (`36,140 -> 36,362 ms`), **`191 ms`** warm (`3,291 -> 3,482 ms`).
+  - `--loading-screen on`: warm `done 1.000000` (`3,506 ms`) -> `frame 0: submitted` (`3,538 ms`)
+    = **`32 ms`**, `1,268 ms` total device-ready to last loading frame (`31` frames, `p50 30.2 ms`,
+    `28/30` frames `25–43 ms`, `p95 104.7 ms` from small `N = 30` with `207.7 ms` final `far sun
+    term` drain; Phase 2's `1,754`-frame run measured `p50 26.7 ms, p95 27.4 ms <= 40 ms`).
+- **Steady-state VRAM (`+0 B` met):** `frame targets` **`636,628,188 B`** (`636.6 MB`, matching
+  pre-Plan-0212 Rich `ruins`), `mirror` **`3,489,449,536 B`** allocated.

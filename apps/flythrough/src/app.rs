@@ -101,6 +101,20 @@ pub(crate) enum Pending {
     StreamBuilding(JoinHandle<Result<Box<crate::setup::Streamed>, String>>),
 }
 
+/// State of an in-process `--source` switch whose `Pending::StreamBuilding` source build is
+/// still running on a background thread under `--loading-screen on` (ADR-0150).
+pub(crate) struct PendingSwitch {
+    pub(crate) build: JoinHandle<Result<Box<crate::setup::Streamed>, String>>,
+    pub(crate) gfx: crate::setup::Gfx,
+    pub(crate) clock: crate::daylight::Clock,
+    pub(crate) menu: crate::hud::menu::Menu,
+    pub(crate) notice: Option<(String, f64)>,
+    pub(crate) from: crate::cli::RunMode,
+    pub(crate) frame: u32,
+    pub(crate) retree: bool,
+    pub(crate) began: Instant,
+}
+
 /// The app around [`Run`]: the world generates on its own threads while the shell opens the
 /// window and creates the device (instance creation alone can take over a second). A bounded
 /// level is joined when the device's limits need its size; a streamed world, whose limits do
@@ -134,6 +148,12 @@ pub struct Flythrough {
     /// Embedded inside an editor shell (ADR-0124): suppresses bitmap `HudOverlay`, `fps_meter`,
     /// and in-engine `Tab` menu so the editor renders all viewport chrome in `egui`.
     pub(crate) embedded: bool,
+    /// Device-scoped `wgpu::PipelineCache` persisted under the user's OS cache dir (ADR-0150).
+    pub(crate) pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
+    /// Start instant when polling `Pending::StreamBuilding` behind loading frames (ADR-0150).
+    pub(crate) pending_began: Option<Instant>,
+    /// In-flight `Pending::StreamBuilding` source switch polled behind loading frames (ADR-0150).
+    pub(crate) pending_switch: Option<PendingSwitch>,
 }
 
 impl Flythrough {
@@ -309,6 +329,7 @@ impl Flythrough {
             specimen_stage: None,
             embedded: self.embedded,
             last_size: self.args.surface_size(),
+            pipeline_cache: self.pipeline_cache.clone(),
         });
     }
 
@@ -501,6 +522,46 @@ impl Flythrough {
         let (world, streamer, workers, images) = *boxed;
         self.start_run(world, Some((streamer, workers, images)));
     }
+    /// Draws one non-blocking loading frame while a background `Pending::StreamBuilding`
+    /// thread builds the world source (ADR-0150).
+    fn draw_building_world_frame(
+        &mut self,
+        gpu: &Gpu,
+        surface: &wgpu::TextureView,
+        began: Instant,
+    ) {
+        let screen = self.splash.get_or_insert_with(|| {
+            LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE)
+        });
+        let title = format!("loading {}", scene_title(&self.args));
+        let seconds = ms_since(began) as f32 * 1e-3;
+        draw_view(
+            gpu,
+            surface,
+            screen,
+            &LoadingView {
+                title: &title,
+                stage: "building the world",
+                detail: "",
+                progress: 0.0,
+                seconds,
+                alpha: 1.0,
+            },
+        );
+        let sleep_ms = self.args.loading.slice_ms.clamp(1.0, 16.0) as u64;
+        std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
+    }
+
+    /// Opens the session's device-scoped pipeline cache once per device (before splash or
+    /// `Run::init` creates any compute or render pipeline).
+    fn ensure_pipeline_cache(&mut self, gpu: &Gpu) {
+        if self.pipeline_cache.is_none() {
+            self.pipeline_cache = Some(Arc::new(crate::pipeline_cache::SessionCache::open(
+                &gpu.adapter,
+                &gpu.device,
+            )));
+        }
+    }
 }
 
 impl App for Flythrough {
@@ -535,6 +596,7 @@ impl App for Flythrough {
     /// The first frame, before the world's run is built: a static loading frame (the
     /// background, the scene's name, an empty bar) when the loading screen is on.
     fn splash(&mut self, gpu: &Gpu, surface: &wgpu::TextureView) -> bool {
+        self.ensure_pipeline_cache(gpu);
         if !self.args.loading.screen_on(self.args.headless) || self.failure.is_some() {
             return false;
         }
@@ -558,6 +620,7 @@ impl App for Flythrough {
     }
 
     fn init(&mut self, gpu: &Gpu) {
+        self.ensure_pipeline_cache(gpu);
         if self.args.headless {
             let info = gpu.adapter.get_info();
             println!(
@@ -566,10 +629,19 @@ impl App for Flythrough {
                 svet_app::backend_label(info.backend)
             );
         }
+        if self.args.loading.screen_on(self.args.headless)
+            && matches!(self.pending, Some(Pending::StreamBuilding(ref h)) if !h.is_finished())
+        {
+            // Poll `Pending::StreamBuilding` behind loading frames in `App::frame` instead of
+            // blocking the main UI thread on `handle.join()` (ADR-0150).
+            self.pending_began = Some(now());
+            return;
+        }
         if let Some(pending) = self.pending.take() {
             self.start_streamed_run(pending);
         }
         if let Some(run) = self.run.as_mut() {
+            run.pipeline_cache = self.pipeline_cache.clone();
             run.init(gpu, self.splash.take());
         }
     }
@@ -612,6 +684,54 @@ impl App for Flythrough {
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, surface: &wgpu::TextureView) -> Flow {
         if self.failure.is_some() {
             return Flow::Exit;
+        }
+        if matches!(self.pending, Some(Pending::StreamBuilding(_))) {
+            if input.pressed(svet_app::KeyCode::Escape) {
+                return Flow::Exit;
+            }
+            let ready = matches!(
+                self.pending,
+                Some(Pending::StreamBuilding(ref h)) if h.is_finished()
+            );
+            if !ready {
+                let began = *self.pending_began.get_or_insert_with(now);
+                self.draw_building_world_frame(gpu, surface, began);
+                return Flow::Continue;
+            }
+            if let Some(pending) = self.pending.take() {
+                self.start_streamed_run(pending);
+            }
+            if self.failure.is_some() {
+                return Flow::Exit;
+            }
+            if let Some(run) = self.run.as_mut() {
+                run.pipeline_cache = self.pipeline_cache.clone();
+                run.init(gpu, self.splash.take());
+            }
+        }
+        if self.pending_switch.is_some() {
+            if input.pressed(svet_app::KeyCode::Escape) {
+                return Flow::Exit;
+            }
+            let ready = self
+                .pending_switch
+                .as_ref()
+                .is_some_and(|p| p.build.is_finished());
+            if !ready {
+                let began = self.pending_switch.as_ref().map_or_else(now, |p| p.began);
+                self.draw_building_world_frame(gpu, surface, began);
+                return Flow::Continue;
+            }
+            if let Some(ps) = self.pending_switch.take() {
+                let screen = self.splash.take();
+                self.start_streamed_run(Pending::StreamBuilding(ps.build));
+                if self.failure.is_some() {
+                    return Flow::Exit;
+                }
+                self.finish_switch(
+                    gpu, ps.gfx, screen, ps.clock, ps.menu, ps.notice, ps.from, ps.frame, ps.retree,
+                );
+            }
         }
         if let Some((args, retree)) = self.switching.take() {
             self.switch_source(gpu, args, retree);

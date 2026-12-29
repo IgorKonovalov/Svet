@@ -16,6 +16,7 @@
 #![deny(unreachable_pub, unnameable_types)]
 
 pub mod bake;
+mod cache;
 mod camera;
 mod clouds;
 mod color;
@@ -66,7 +67,10 @@ pub mod debug {
     };
     pub use crate::frame::input_views;
     pub use crate::frame::readings::*;
-    pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data};
+    pub use crate::gpu_util::{
+        compute_pipelines_created, pipeline_cache_data, pipelines_finished,
+        render_pipelines_created,
+    };
     pub use crate::gpu_world::readings::*;
     pub use crate::gpu_world::sun_term::{SunTermCauses, SunTileState};
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
@@ -159,14 +163,15 @@ pub mod internals {
 }
 
 pub use bake::{BakeError, BakeSettings};
+pub use cache::{CacheStatus, ColdReason, ShaderCache};
 pub use camera::{Camera, View};
 pub use clouds::{CloudQuality, Clouds};
 pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
-    FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, LiquidParams, MAX_LIGHTS,
-    MAX_WATER_IMPULSES, ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES,
-    ShaderError, SunTermRun, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, Wave, WaveImpulse,
+    FRAME_PASSES, Frame, FrameInput, FrameWarmup, Light, LightStore, LightStoreMut, LiquidParams,
+    MAX_LIGHTS, MAX_WATER_IMPULSES, ModuleOverrides, PassTimer, RasterDrawn, Reloaded,
+    SHADER_MODULES, ShaderError, SunTermRun, WATER_WAVE_RES, WATER_WAVE_TEXEL_M, Wave, WaveImpulse,
 };
 pub use gpu_world::{
     FarStats, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,

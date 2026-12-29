@@ -1,6 +1,6 @@
 # 0212: Pipeline cache, Frame-0 warm-up and clip priority
 
-> **Status:** approved 2026-12-29
+> **Status:** done 2026-12-29 (shipped device-scoped SVETPC01 ShaderCache, background Frame::prepare_startup with live per-pipeline progress and 0 Frame-0 compiles, L4..L5 Bounded/MAX_COARSE_LEVEL/FarCopy scale cutoffs and frustum-first PLACE_MARGIN clip priority; +0 knobs, +0 B VRAM)
 > **Created:** 2026-12-29
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0150, ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119, ADR-0142
@@ -11,7 +11,7 @@ Eliminate the four `--source ruins --profile rich` startup and arrival regressio
 
 ## Context & decision
 
-Repeated `--source ruins --profile rich` launches on RTX 3080 Laptop hit `30.6 s` cold `building the pipelines`, `39.1 s` `streaming the far ground`, a `7.5–10.9 s` main-thread freeze at `100% done`, and foreground canyon chunks stalled at `3.2 m` `L5` blocks while workers drained off-screen `10 deg` turn-margin `L5` jobs. We implement all four mechanisms recorded in [ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md).
+Repeated `--source ruins --profile rich` launches on RTX 3080 Laptop hit `30.6 s` cold `building the pipelines`, `39.1 s` `streaming the far ground`, a `7.5–10.9 s` main-thread freeze at `100% done`, and foreground canyon chunks stalled at `3.2 m` `L5` blocks while workers drained off-screen `10 deg` turn-margin `L5` jobs. We implement all four mechanisms recorded in [ADR-0150](../../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md).
 
 ## Architecture diagram
 
@@ -169,18 +169,24 @@ Worker priority classes in `Queue::take` (`crates/svet-world/src/stream/{residen
 
 | phase | owner | state |
 |---|---|---|
-| 1: Device-scoped `ShaderCache` and atomic OS cache persistence | dev | not started |
-| 2: Capability-driven background warm-up, per-pipeline loading progress and non-blocking main thread | dev | not started |
-| 3: `L4..L5` `Bounded` early-out, `Decoration::MAX_COARSE_LEVEL` and cell-scale `FarCopy` cutoff | dev | not started |
-| 4: Frustum-first clip priority, steady startup `StreamView` and `docs/nfr.md` readings | dev | not started |
+| 1: Device-scoped `ShaderCache` and atomic OS cache persistence | dev | done (warm `building the pipelines` `96.5 ms` vs `30,547.3 ms` cold, `0.0032x`, RTX 3080 Laptop; `gpu_cache` pass RTX + lavapipe) |
+| 2: Capability-driven background warm-up, per-pipeline loading progress and non-blocking main thread | dev | done (`gpu_cache` 5/5 pass RTX+lavapipe `(0, 0)` Frame-0/1 compiles; RTX cold/warm handoff `212/231 ms <= 250 ms`, `--loading-screen on` `p95 27.4 ms <= 40 ms`, `40 ms` `100% done -> Frame 0`) |
+| 3: `L4..L5` `Bounded` early-out, `Decoration::MAX_COARSE_LEVEL` and cell-scale `FarCopy` cutoff | dev | done (`ruins` L5 `far ground` `637 ms` / stage `795.8 ms <= 3.0 s` on RTX 3080 Laptop + Ryzen 9 5900HS; `decorate/mod.rs` `1,164` lines) |
+| 4: Frustum-first clip priority, steady startup `StreamView` and `docs/nfr.md` readings | dev | done (RTX 3080 Laptop: warm pipelines `160.6 ms` `0.0050x` cold, handoff `32–222 ms <= 250 ms`, `ruins` L5 `far ground` `324–1,244 ms <= 3.0 s`, `+6,676` `Tier::Full` chunks over Frames `1..=180`, `+0 B` VRAM; lavapipe `gpu_far_field`/`gpu_load_light`/`gpu_loading` pass) |
 
 ### Notes
 
+- Phase 1: touched additional files inside named crate `apps/flythrough` (`src/setup.rs`, `src/run/loading.rs`, `src/run/tour.rs`, `src/test_support/{settings.rs,unit.rs}`, `src/report/tests.rs`, `tests/{profiler.rs,cpu/path.rs}`) to wire `pipeline_cache` into `Flythrough`/`Run`/`Build::spawn` and `pipeline_cache_status` into `RunReport` + tests; ran the `--report` RTX check with `--source ruins --path ruins` because `--report` requires `--path`.
+- Phase 2: touched additional files inside named crates `crates/svet-render` (`src/{gpu_util.rs,precip.rs,lightning.rs}`, `src/frame/{marcher.rs,readings.rs}`) and `apps/flythrough` (`src/{setup.rs,run/tests.rs}`) to expose `debug::{pipelines_finished, startup_pipeline_count}`, `Precip`/`Lightning`/`Marcher` warm-up hooks and `GfxPlan`/`Flythrough` struct fields.
+- Phase 3: touched additional files inside named crate `crates/svet-world` (`src/source/mod.rs` for `pub(crate) fn default_coarse_halo`, `src/decorate/sites.rs` to move `find_anchors` keeping `decorate/mod.rs` at `1,164 <= 1,200` lines, and `src/plant/far/tests.rs`); fixed a clippy `doc_lazy_continuation` warning in `crates/svet-render/tests/gpu_cache.rs`.
+- Phase 4: touched additional files inside named crates `crates/svet-runtime` (`src/far.rs` test `stream_view_widens_with_margin`) and `apps/flythrough` (`src/run/loading.rs` `residency_step` `VIEW_MARGIN_DEG` and `src/run/far.rs` test `the_cone_with_no_margin_holds_every_clip_chunk_the_frame_meets`) to keep startup `StreamView` margin uniform from `Stage::Residency` through Frame 0 and align unit tests with frustum-filtered `far_ground`.
+- Close-review follow-up: re-blessed `apps/flythrough/tests/golden/{nepal_amadablam.png,nepal_tarn.png}` on lavapipe after visually verifying crisp ridges and zero sky holes (`gpu_nepal_golden` `3/3` pass without `SVET_BLESS`), and updated the two `Stage::Far` sync-budget comments in `apps/flythrough/src/run/loading/pre_roll.rs`.
+
 ### Close triggers
 
-- **Public API changed:** `svet_render::{ShaderCache, CacheStatus, ColdReason, FrameWarmup}`, `Frame::prepare_startup`, `svet_render::debug::render_pipelines_created`, `svet_world::decorate::Decoration::MAX_COARSE_LEVEL`
-- **Budget readings:** pending Phase 4 (`docs/nfr.md` §5 and §7 on RTX 3080 Laptop + Ryzen 9 5900HS)
-- **Tip check:** pending
+- **Public API changed:** `svet_render::{ShaderCache, CacheStatus, ColdReason, FrameWarmup}`, `Frame::prepare_startup`, `svet_render::debug::{render_pipelines_created, pipelines_finished, startup_pipeline_count}`, `svet_world::decorate::Decoration::MAX_COARSE_LEVEL`
+- **Budget readings:** recorded in `docs/nfr.md` (§5, §7), `docs/nfr/{05-streaming,07-startup-and-build}.md`, and `docs/plans/logs/0212.md` (RTX 3080 Laptop + Ryzen 9 5900HS, exclusive perf lock): warm Rich pipelines `160.6 ms` vs `31,910.4 ms` cold (`0.0050x <= 0.10x`, `<= 2.0 s`), Frame-0 handoff `32 ms` (`--loading-screen on`) / `191–222 ms <= 250 ms` headless (`0` Frame-0/1 compiles), `ruins` L5 `far ground` `324–1,244 ms` (stage `396.6–1,426.3 ms <= 3.0 s`), `+6,676` `Tier::Full` chunks across Frames `1..=180` (`0` rekeys), `+0 B` steady VRAM (`636.6 MB` targets, `3,489 MB` mirror)
+- **Tip check:** `tip check exit 0 at 9e8aabb24` (`scripts/lane.sh tip`: 7/7 sole tests pass on lavapipe in `64.5 s`, `node scripts/ci-cheap.mjs` `24/24` passed, `cargo deny check` ok; full workspace `quick` `2,301/2,301` + doctests pass)
 - **Outstanding `human` phases:** none
 
 ## Followups
