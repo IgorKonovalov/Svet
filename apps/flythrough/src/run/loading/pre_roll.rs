@@ -283,7 +283,8 @@ impl Run {
                 l.progress.enter(Startup::Coarse);
                 l.progress.next();
                 if let Some(level) = self.far_ground_level() {
-                    // The far ground's syncs keep the pre-roll's: no time budget.
+                    // Unscreened runs keep no time budget through `Stage::Far`; under
+                    // `--loading-screen on`, `enter_far_ground` time-slices syncs to `slice_ms`.
                     self.end_pre_roll(frame, &p, &s);
                     return self.enter_far_ground(gfx, level, p.camera, l);
                 }
@@ -354,7 +355,8 @@ impl Run {
     }
 
     /// One tick of the far ground: the stream updated toward the start's view, polled into
-    /// the mirror, and the mirror synced with no time budget; it ends once every listed clip
+    /// the mirror, and the mirror synced (time-sliced to `slice_ms` under `--loading-screen on`,
+    /// or with no time budget on unscreened runs); it ends once every listed clip
     /// chunk is mirrored. Then the run's own sync budget is back and the far field is placed
     /// (`Run::place_far`), so the first world frame draws the coarsest level wherever the
     /// full tier and the finer levels have not landed. A start whose chunks cannot arrive
