@@ -260,12 +260,12 @@ fn media_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--grass"],
-            "off|5cm|2.5cm",
-            "near-camera cosmetic sub-voxel meadow grass grain (ADR-0129, Plan 0127): off \
-             (disabled, 0 B), 5cm (2x, 16^3/brick) or 2.5cm (4x, 32^3/brick) [off]",
+            "off|on",
+            "near-camera cosmetic 2.5 cm sub-voxel meadow grass and wildflowers (ADR-0129, \
+             Plan 0127): off (disabled, 0 B) or on (2.5 cm, 32^3/brick) [profile default]",
             |p: &mut Parsing, v| {
                 p.args.look.grass =
-                    v.named(svet_render::settings::Grass::from_name, "off, 5cm or 2.5cm")?;
+                    v.named(svet_render::settings::Grass::from_name, "off or on")?;
                 p.args.look.grass_given = true;
                 Ok(())
             },

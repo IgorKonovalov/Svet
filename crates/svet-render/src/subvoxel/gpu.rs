@@ -1,5 +1,5 @@
 //! GPU resources and per-frame dispatch preparation for the toroidal sub-voxel vegetation ring
-//! (`ADR-0129`, `Plan 0127 Phase 1`).
+//! (`ADR-0129`, `Plan 0127`).
 
 use std::sync::{Mutex, OnceLock};
 
@@ -12,13 +12,13 @@ use crate::settings::Grass;
 use super::ring::{DEFAULT_RING_RADIUS_M, RingTracker, RingWork, TAPER_SPAN_M};
 use super::{
     SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_BASE, SUBVOXEL_DIR_LEN, SUBVOXEL_MAT_MASK_BASE,
-    SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS_2X, SUBVOXEL_MAX_SLOTS_4X,
-    SUBVOXEL_SLOT_WORDS_2X, SUBVOXEL_SLOT_WORDS_4X, SUBVOXEL_WORK_BYTES, SubvoxelStats,
-    SubvoxelUniform,
+    SUBVOXEL_MAT_MASK_WORDS, SUBVOXEL_MAX_BLADE_VOX, SUBVOXEL_MAX_SLOTS, SUBVOXEL_SLOT_WORDS,
+    SUBVOXEL_WORK_BYTES, SubvoxelStats, SubvoxelUniform,
 };
 
 /// Lazily allocated fixed-budget GPU buffers for active sub-voxel vegetation (`<= 26 MiB`,
-/// `ADR-0013` / `ADR-0129`), created once on the first frame `grass != Grass::Off`.
+/// `ADR-0013` / `ADR-0129`), created once on the first frame `grass == Grass::On` with host
+/// materials registered.
 struct SubvoxelPoolGpu {
     data: wgpu::Buffer,
     work_clear: wgpu::Buffer,
@@ -57,7 +57,7 @@ pub(crate) struct SubvoxelState {
     has_grass_materials: bool,
     /// Uniform read by `hit.wgsl` (`subvoxel_walk.wgsl`) every frame.
     pub(crate) hit_uniform: wgpu::Buffer,
-    /// `16`-byte sentinel bound by `hit.wgsl` while `grass == Grass::Off` (`0 B` pool VRAM).
+    /// `16`-byte sentinel bound by `hit.wgsl` while inactive (`0 B` pool VRAM).
     placeholder: wgpu::Buffer,
     /// Fixed `<= 26 MiB` pool allocated once on the first active frame.
     pool: OnceLock<SubvoxelPoolGpu>,
@@ -83,7 +83,7 @@ impl SubvoxelState {
             },
         );
         Self {
-            grass: Grass::Off,
+            grass: Grass::default(),
             ring_radius_m: DEFAULT_RING_RADIUS_M,
             mat_mask: vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize],
             mat_mask_dirty: std::sync::atomic::AtomicBool::new(false),
@@ -107,7 +107,7 @@ impl SubvoxelState {
 
     pub(crate) fn set_ring_radius_m(&mut self, radius_m: f32) {
         let r = if radius_m.is_finite() {
-            radius_m.clamp(4.0, 24.0)
+            radius_m.clamp(4.0, 44.0)
         } else {
             DEFAULT_RING_RADIUS_M
         };
@@ -184,9 +184,9 @@ impl SubvoxelState {
         })
     }
 
-    /// Storage buffer bound by `hit.wgsl`: the `25.11 MiB` pool when active, else `16 B` sentinel.
+    /// Storage buffer bound by `hit.wgsl`: the `25.03 MiB` pool when active, else `16 B` sentinel.
     pub(crate) fn hit_data_buffer(&self) -> &wgpu::Buffer {
-        if self.grass != Grass::Off
+        if self.grass.enabled()
             && self.has_grass_materials
             && let Some(p) = self.pool.get()
         {
@@ -198,7 +198,7 @@ impl SubvoxelState {
     /// Fixed up-front VRAM bytes reserved for sub-voxel buffers (`0` while never activated).
     pub(crate) fn reserved_bytes(&self) -> u64 {
         if self.pool.get().is_some() {
-            // `data` (`25.11 MiB`) + two `64 KiB` work lists (`128 KiB`).
+            // `data` (`25.03 MiB`) + two `64 KiB` work lists (`128 KiB`).
             SUBVOXEL_DATA_BYTES + 2 * SUBVOXEL_WORK_BYTES
         } else {
             0
@@ -206,14 +206,13 @@ impl SubvoxelState {
     }
 
     /// Reads back the `16`-byte allocator header (`alloc_cursor`, `free_top`, `live_slots`,
-    /// `overflow_count`) for instrumentation and Phase 1 readings.
+    /// `overflow_count`) for instrumentation and readings.
     pub(crate) fn read_stats(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> SubvoxelStats {
-        let (slot_words, max_slots) = slot_layout(self.grass);
         let reserved_bytes = self.reserved_bytes();
         let Some(pool) = self.pool.get() else {
             return SubvoxelStats {
                 reserved_bytes,
-                max_slots,
+                max_slots: SUBVOXEL_MAX_SLOTS,
                 ..SubvoxelStats::default()
             };
         };
@@ -246,8 +245,8 @@ impl SubvoxelState {
         SubvoxelStats {
             reserved_bytes,
             live_slots,
-            max_slots,
-            live_bytes: u64::from(live_slots) * u64::from(slot_words) * 4,
+            max_slots: SUBVOXEL_MAX_SLOTS,
+            live_bytes: u64::from(live_slots) * u64::from(SUBVOXEL_SLOT_WORDS) * 4,
             alloc_cursor: header[0],
             overflow_count: header[3],
         }
@@ -270,7 +269,7 @@ impl SubvoxelState {
             boxes,
             edit_overflow,
         } = args;
-        let active = self.grass != Grass::Off && self.has_grass_materials;
+        let active = self.grass.enabled() && self.has_grass_materials;
         if !active {
             queue.write_buffer(
                 &self.hit_uniform,
@@ -294,8 +293,6 @@ impl SubvoxelState {
 
         let voxel_size = world.voxel_size();
         let radius_m = self.ring_radius_m;
-        let (slot_words, max_slots) = slot_layout(self.grass);
-        let sub_per_voxel = self.grass.subdivisions();
 
         let (work, origin, cam_brick, r_bricks) = {
             let mut tr = self
@@ -326,7 +323,7 @@ impl SubvoxelState {
                 SUBVOXEL_MAX_BLADE_VOX as f32,
                 0.0,
             ],
-            pool_info: [slot_words, max_slots, sub_per_voxel, 0],
+            pool_info: [SUBVOXEL_SLOT_WORDS, SUBVOXEL_MAX_SLOTS, 4, 0],
             box_min: [0, 0, 0, r_bricks],
             cam_brick: [cam_brick[0], cam_brick[1], cam_brick[2], 0],
         };
@@ -339,7 +336,7 @@ impl SubvoxelState {
                 box_min,
                 box_size,
             } => {
-                // Zero the 16-word allocator header (`0..64 B`) and the 1 MiB directory cleanly,
+                // Zero the 16-word allocator header (`0..64 B`) and the 2 MiB directory cleanly,
                 // leaving `mat_mask` untouched.
                 encoder.clear_buffer(&pool.data, 0, Some(16 * 4));
                 encoder.clear_buffer(
@@ -417,13 +414,5 @@ impl SubvoxelState {
                 })
             }
         }
-    }
-}
-
-#[inline]
-const fn slot_layout(grass: Grass) -> (u32, u32) {
-    match grass {
-        Grass::Cm2_5 => (SUBVOXEL_SLOT_WORDS_4X, SUBVOXEL_MAX_SLOTS_4X),
-        Grass::Off | Grass::Cm5 => (SUBVOXEL_SLOT_WORDS_2X, SUBVOXEL_MAX_SLOTS_2X),
     }
 }

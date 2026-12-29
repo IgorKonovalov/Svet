@@ -608,35 +608,38 @@ fn grass_flag_spawn_meadow_banner_and_settings_round_trip() {
     use crate::hud::HudRow;
     use crate::outdoor::Spawn;
     use crate::settings_file::{field, format_settings_toml, load_str};
-    use svet_render::{RenderSettings, settings::Grass};
+    use svet_render::{Profile, RenderSettings, settings::Grass};
 
     let def = parse_args_from(argv(&["--source", "outdoor", "--spawn", "meadow"])).unwrap();
     assert_eq!(def.outdoor.spawn, Spawn::Meadow);
-    assert_eq!(def.render_settings().grass, Grass::Off);
+    assert_eq!(def.render_settings().grass, Grass::On);
 
-    for (arg, want) in [
-        ("off", Grass::Off),
-        ("5cm", Grass::Cm5),
-        ("2.5cm", Grass::Cm2_5),
-    ] {
+    let portable = parse_args_from(argv(&["--profile", "portable"])).unwrap();
+    assert_eq!(portable.render_settings().grass, Grass::Off);
+
+    for (arg, want) in [("off", Grass::Off), ("on", Grass::On), ("2.5cm", Grass::On)] {
         let a = parse_args_from(argv(&[
             "--source", "outdoor", "--spawn", "meadow", "--grass", arg,
         ]))
         .unwrap();
         assert_eq!(a.render_settings().grass, want);
         let m = a.start_modes(0.0);
-        if want != Grass::Off {
-            let banner = m.banner(0.0).expect("banner shows active grass arm");
+        if want != Grass::default() {
+            let banner = m.banner(0.0).expect("banner shows non-default grass");
             assert!(
-                banner.contains(&format!("grass {arg}")),
-                "banner `{banner}` missing `grass {arg}`"
+                banner.contains(&format!("grass {}", want.name())),
+                "banner `{banner}` missing `grass {}`",
+                want.name()
             );
             assert!(
-                m.row(HudRow::Look).contains(&format!("grass {arg}")),
-                "look row missing `grass {arg}`"
+                m.row(HudRow::Look)
+                    .contains(&format!("grass {}", want.name())),
+                "look row missing `grass {}`",
+                want.name()
             );
         }
     }
+    assert!(parse_args_from(argv(&["--grass", "5cm"])).is_err());
     assert!(parse_args_from(argv(&["--grass", "10cm"])).is_err());
 
     let toggle = crate::toggles::TOGGLES
@@ -644,21 +647,19 @@ fn grass_flag_spawn_meadow_banner_and_settings_round_trip() {
         .find(|t| t.name == "grass")
         .expect("grass menu toggle");
     let mut m = def.start_modes(0.0);
-    assert_eq!(m.grass, Grass::Off);
+    assert_eq!(m.grass, Grass::On);
     (toggle.flip)(&mut m, 100.0);
-    assert_eq!(m.grass, Grass::Cm5);
-    (toggle.flip)(&mut m, 200.0);
-    assert_eq!(m.grass, Grass::Cm2_5);
-    (toggle.flip)(&mut m, 300.0);
     assert_eq!(m.grass, Grass::Off);
+    (toggle.flip)(&mut m, 200.0);
+    assert_eq!(m.grass, Grass::On);
 
     let row = field("grass").expect("grass settings_file row");
     let mut rt = RenderSettings::default();
-    (row.set)(&mut rt, "2.5cm").expect("accepts 2.5cm");
-    assert_eq!(rt.grass, Grass::Cm2_5);
+    (row.set)(&mut rt, "off").expect("accepts off");
+    assert_eq!(rt.grass, Grass::Off);
+    assert!((row.set)(&mut rt, "5cm").is_err());
     assert!((row.set)(&mut rt, "bogus").is_err());
-    let toml_text =
-        format_settings_toml(svet_render::Profile::Floor, &rt, false).expect("formats toml");
+    let toml_text = format_settings_toml(Profile::Floor, &rt, false).expect("formats toml");
     let loaded = load_str(&toml_text);
     assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
     let mut parsed = RenderSettings::default();
@@ -666,7 +667,7 @@ fn grass_flag_spawn_meadow_banner_and_settings_round_trip() {
         let r = field(name).expect("known field");
         (r.set)(&mut parsed, val).expect("valid toml value");
     }
-    assert_eq!(parsed.grass, Grass::Cm2_5);
+    assert_eq!(parsed.grass, Grass::Off);
 }
 
 /// `--eye`: the outdoor camera starts at the named point and view in place of the spawn's;

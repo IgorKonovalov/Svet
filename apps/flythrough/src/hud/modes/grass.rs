@@ -1,4 +1,4 @@
-//! Live sub-voxel meadow grass toggle (`ADR-0129`, `Plan 0127 Phase 1`).
+//! Live sub-voxel meadow grass toggle (`ADR-0129`, `Plan 0127`).
 
 use std::fmt::Write as _;
 
@@ -8,7 +8,7 @@ use crate::hud::HudRow;
 use crate::hud::menu::Group;
 use crate::toggles::{Press, Toggle};
 
-/// Cycles cosmetic near-camera sub-voxel meadow grass (`off -> 5cm -> 2.5cm -> off`).
+/// Toggles cosmetic near-camera `2.5 cm` sub-voxel meadow grass and wildflowers (`on`/`off`).
 pub const GRASS: Toggle = Toggle {
     press: Press::Menu,
     name: "grass",
@@ -23,9 +23,9 @@ pub const GRASS: Toggle = Toggle {
     },
 };
 
-/// Appends `, grass <arm>` to the look HUD row whenever sub-voxel grass is active.
+/// Appends `, grass <state>` to the look HUD row whenever sub-voxel grass differs from default.
 pub fn write_look_words(out: &mut String, grass: Grass) {
-    if grass != Grass::Off {
+    if grass != Grass::default() {
         let _ = write!(out, ", grass {}", grass.name());
     }
 }

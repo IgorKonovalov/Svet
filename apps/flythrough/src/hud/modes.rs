@@ -934,7 +934,7 @@ impl Modes {
             start_row(out);
             out.push_str(w);
         }
-        if self.grass != svet_render::settings::Grass::Off {
+        if self.grass != svet_render::settings::Grass::default() {
             start_row(out);
             out.push_str("grass ");
             out.push_str(self.grass.name());

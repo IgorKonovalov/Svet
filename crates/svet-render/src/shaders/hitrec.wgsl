@@ -28,8 +28,8 @@ const HIT_LEVEL_SHIFT: u32 = 7u;
 // bit 11: hit lies beneath a liquid span.
 const HIT_REFRACTED: u32 = 1024u;
 const HIT_UNDER_LIQUID: u32 = 2048u;
-// Cosmetic sub-voxel vegetation variant in bits 12..15 on world hits (`0` = none, `1..=3` =
-// meadow grass root/mid/tip variants, `ADR-0129`, `Plan 0127`).
+// Cosmetic sub-voxel vegetation variant in bits 12..15 on world hits (`0` = none, `1..=5` =
+// meadow grass root/mid/tip/tones, `6` = wildflower stalk, `7..=11` = 5-hue blossoms, `ADR-0129`).
 const HIT_SUBVOXEL_SHIFT: u32 = 12u;
 const HIT_SUBVOXEL_MASK: u32 = 15u;
 
@@ -375,6 +375,9 @@ fn store_face(axis: i32, nf: vec3<f32>) -> u32 {
 fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
     if (rec.axis < 0) {
         return rec.n;
+    }
+    if (rec.subvoxel != 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
     }
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);
     return select(vec3<f32>(0.0), vec3<f32>(s), axis_mask(rec.axis));

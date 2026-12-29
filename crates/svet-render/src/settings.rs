@@ -384,7 +384,7 @@ impl RenderSettings {
             volumetrics: VolumetricQuality::Medium,
             clouds: CloudQuality::Medium,
             weather: WeatherQuality::Medium,
-            grass: Grass::Off,
+            grass: Grass::On,
         };
         match p {
             Profile::Floor => floor,
@@ -402,6 +402,7 @@ impl RenderSettings {
                 s.volumetrics = VolumetricQuality::Low;
                 s.clouds = CloudQuality::Low;
                 s.weather = WeatherQuality::Low;
+                s.grass = Grass::Off;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -956,7 +957,7 @@ impl RenderSettings {
             ),
             "clouds" => other(&mut s.clouds, CloudQuality::Medium, CloudQuality::Off),
             "weather" => other(&mut s.weather, WeatherQuality::Medium, WeatherQuality::Off),
-            "grass" => other(&mut s.grass, Grass::Off, Grass::Cm5),
+            "grass" => other(&mut s.grass, Grass::On, Grass::Off),
             _ => return None,
         }
         Some(s)

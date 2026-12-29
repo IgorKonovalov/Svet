@@ -1,5 +1,5 @@
-//! Pure CPU toroidal brick-directory tracker, edit-box brick expander and deterministic
-//! blade reference model (`ADR-0129`, `Plan 0127 Phase 1`).
+//! Pure CPU toroidal `128 x 128 x 32` brick-directory tracker, edit-box brick expander and
+//! deterministic `2.5 cm` meadow tuft & wildflower reference model (`ADR-0129`, `Plan 0127`).
 
 use std::collections::HashSet;
 
@@ -7,37 +7,40 @@ use svet_world::ChunkCoord;
 
 use crate::settings::Grass;
 
-use super::{SUBVOXEL_DIR_EDGE, SUBVOXEL_WORK_CAP};
+use super::{SUBVOXEL_DIR_XY, SUBVOXEL_DIR_Z, SUBVOXEL_WORK_CAP};
 
-/// Default outer ring radius `R` in metres for the Phase 1–2 window spike (`ADR-0129`: `16..24 m`).
-pub(crate) const DEFAULT_RING_RADIUS_M: f32 = 20.0;
+/// Default outer ring radius `R` in metres (`32.0 m`, Phase 2 owner pick).
+pub(crate) const DEFAULT_RING_RADIUS_M: f32 = 32.0;
 /// Distance band width in metres over which blade height tapers smoothly from full to `0`
-/// (`[R - 2 m, R]`, `ADR-0076` rule 3).
-pub(crate) const TAPER_SPAN_M: f32 = 2.0;
-/// Vertical half-span of bricks around the camera brick scanned on a full rebuild (`+-10` bricks
-/// = `+-8 m` vertical relief around the camera, sufficient for rolling hills and canyon floors;
-/// clamped cleanly to the `64^3` directory).
-pub(crate) const FULL_REBUILD_Z_HALF: i32 = 12;
+/// (`[26.0 m, 32.0 m]`, `ADR-0076` rule 3).
+pub(crate) const TAPER_SPAN_M: f32 = 6.0;
+/// Vertical half-span of bricks around the camera brick scanned on a full rebuild (`+-14` bricks
+/// = `+-11.2 m` vertical relief around the camera, strictly `< SUBVOXEL_DIR_Z / 2 = 16`).
+pub(crate) const FULL_REBUILD_Z_HALF: i32 = 14;
 
-/// Toroidal directory slot index of world brick `b` in `[0, 64^3)`.
+/// Toroidal directory slot index of world brick `b` in `[0, 128 * 128 * 32)`.
 #[cfg(test)]
 #[inline]
 pub(crate) const fn toroidal_index(b: [i32; 3]) -> usize {
-    let m = (SUBVOXEL_DIR_EDGE - 1) as i32;
-    let x = (b[0] & m) as usize;
-    let y = (b[1] & m) as usize;
-    let z = (b[2] & m) as usize;
-    x + 64 * (y + 64 * z)
+    let mxy = (SUBVOXEL_DIR_XY - 1) as i32;
+    let mz = (SUBVOXEL_DIR_Z - 1) as i32;
+    let x = (b[0] & mxy) as usize;
+    let y = (b[1] & mxy) as usize;
+    let z = (b[2] & mz) as usize;
+    x + (SUBVOXEL_DIR_XY as usize) * (y + (SUBVOXEL_DIR_XY as usize) * z)
 }
 
-/// Packs relative brick offset `b - origin` (`0..64` per axis) into one `u32` (`18` bits).
+/// Packs relative brick offset `b - origin` (`0..128` x/y, `0..32` z) into one `u32` (`19` bits).
 #[inline]
 pub(crate) fn pack_rel_brick(b: [i32; 3], origin: [i32; 3]) -> Option<u32> {
     let rx = b[0] - origin[0];
     let ry = b[1] - origin[1];
     let rz = b[2] - origin[2];
-    if (0..64).contains(&rx) && (0..64).contains(&ry) && (0..64).contains(&rz) {
-        Some((rx as u32) | ((ry as u32) << 6) | ((rz as u32) << 12))
+    if (0..SUBVOXEL_DIR_XY as i32).contains(&rx)
+        && (0..SUBVOXEL_DIR_XY as i32).contains(&ry)
+        && (0..SUBVOXEL_DIR_Z as i32).contains(&rz)
+    {
+        Some((rx as u32) | ((ry as u32) << 7) | ((rz as u32) << 14))
     } else {
         None
     }
@@ -63,7 +66,7 @@ pub(crate) const fn brick_in_ring(b: [i32; 3], cam_brick: [i32; 3], r_bricks: i3
     dz.abs() <= FULL_REBUILD_Z_HALF && dx * dx + dy * dy <= r_bricks * r_bricks
 }
 
-/// Monotonic height taper factor in `[0.0, 1.0]` across `[R - 2 m, R]` (`ADR-0076` rule 3).
+/// Monotonic height taper factor in `[0.0, 1.0]` across `[R - 6 m, R]` (`ADR-0076` rule 3).
 #[cfg(test)]
 #[inline]
 pub(crate) fn height_taper(dist_m: f32, radius_m: f32) -> f32 {
@@ -107,7 +110,7 @@ pub(crate) fn edit_box_bricks(
 pub(crate) enum RingWork {
     /// Nothing changed in the ring (`0` compute dispatches).
     Idle,
-    /// Clear the whole `1 MiB` directory and allocator state, then scan `[box_min, box_min + box_size)`.
+    /// Clear the whole `2 MiB` directory and allocator state, then scan `[box_min, box_min + box_size)`.
     FullRebuild {
         origin: [i32; 3],
         box_min: [i32; 3],
@@ -174,10 +177,14 @@ impl RingTracker {
             return RingWork::Idle;
         }
         let brick_m = (voxel_size * 8.0).max(0.05);
-        // Add +1 brick margin so the outer taper edge `[R - 2 m, R]` is always fully populated.
-        let r_bricks = ((radius_m / brick_m).ceil() as i32 + 1).clamp(2, 30);
+        // Add +1 brick margin so the outer taper edge `[R - 6 m, R]` is always fully populated.
+        let r_bricks = ((radius_m / brick_m).ceil() as i32 + 1).clamp(2, 60);
         let cam_brick = eye_to_brick(eye_vox);
-        let origin = cam_brick.map(|c| c - (SUBVOXEL_DIR_EDGE as i32 / 2));
+        let origin = [
+            cam_brick[0] - (SUBVOXEL_DIR_XY as i32 / 2),
+            cam_brick[1] - (SUBVOXEL_DIR_XY as i32 / 2),
+            cam_brick[2] - (SUBVOXEL_DIR_Z as i32 / 2),
+        ];
 
         let need_full = !self.initialized
             || self.dirty_all
@@ -185,7 +192,9 @@ impl RingTracker {
             || self.world_id != Some(world_id)
             || self.r_bricks != r_bricks
             || edit_overflow
-            || (0..3).any(|k| (cam_brick[k] - self.cam_brick[k]).abs() >= r_bricks);
+            || (cam_brick[0] - self.cam_brick[0]).abs() >= r_bricks
+            || (cam_brick[1] - self.cam_brick[1]).abs() >= r_bricks
+            || (cam_brick[2] - self.cam_brick[2]).abs() >= FULL_REBUILD_Z_HALF;
 
         if need_full {
             self.mode = mode;
@@ -211,13 +220,11 @@ impl RingTracker {
         }
 
         let old_cam = self.cam_brick;
-        let old_origin = self.origin;
         let moved = cam_brick != old_cam;
         let mut clear_set: HashSet<[i32; 3]> = HashSet::new();
         let mut fill_set: HashSet<[i32; 3]> = HashSet::new();
 
         if moved {
-            // Bricks leaving old ring -> clear (returning slots to the free stack).
             for bz in (old_cam[2] - FULL_REBUILD_Z_HALF)..=(old_cam[2] + FULL_REBUILD_Z_HALF) {
                 for by in (old_cam[1] - r_bricks)..=(old_cam[1] + r_bricks) {
                     for bx in (old_cam[0] - r_bricks)..=(old_cam[0] + r_bricks) {
@@ -230,7 +237,6 @@ impl RingTracker {
                     }
                 }
             }
-            // Bricks entering new ring -> clear any stale wrapped entry & fill.
             for bz in (cam_brick[2] - FULL_REBUILD_Z_HALF)..=(cam_brick[2] + FULL_REBUILD_Z_HALF) {
                 for by in (cam_brick[1] - r_bricks)..=(cam_brick[1] + r_bricks) {
                     for bx in (cam_brick[0] - r_bricks)..=(cam_brick[0] + r_bricks) {
@@ -296,23 +302,17 @@ impl RingTracker {
             };
         }
 
-        // Pack clear_bricks against `origin`? Wait: bricks that left `old_cam` might lie outside
-        // `[origin, origin + 64)` only on a huge jump (handled by `need_full`), whereas for small
-        // moves `toroidal_index(b)` is identical regardless of `origin`, so packing `(b & 63)`
-        // directly works for EVERY clear brick! For `fill_bricks`, every brick is strictly inside
-        // `[origin, origin + 64)` because `r_bricks <= 30 < 32`.
         let mut clear_bricks: Vec<u32> = clear_set
             .into_iter()
             .map(|b| {
-                let x = (b[0] & 63) as u32;
-                let y = (b[1] & 63) as u32;
-                let z = (b[2] & 63) as u32;
-                x | (y << 6) | (z << 12)
+                let x = (b[0] & 127) as u32;
+                let y = (b[1] & 127) as u32;
+                let z = (b[2] & 31) as u32;
+                x | (y << 7) | (z << 14)
             })
             .collect();
         clear_bricks.sort_unstable();
         clear_bricks.dedup();
-        let _ = old_origin;
 
         let mut fill_bricks: Vec<u32> = fill_set
             .into_iter()
@@ -368,125 +368,113 @@ pub(crate) const fn hash_u32(mut x: u32) -> u32 {
     x ^ (x >> 16)
 }
 
-/// CPU reference grass-blade cell evaluator matching `subvoxel_fill.wgsl::sv_blade_cell`:
-/// pure function of world sub-voxel coordinate `(sx, sy, sz)` and host grass anchor `z_base`,
-/// completely independent of camera position (`0` = air, `1` = root, `2` = mid, `3` = tip).
+/// Smooth 2D world-space value noise in `[0, 1]` matching `subvoxel_fill.wgsl::svf_noise2d`.
 #[cfg(test)]
-pub(crate) fn cpu_blade_cell(
-    sub_coord: [i32; 3],
-    z_base_vox: i32,
-    sub_per_voxel: i32,
-    neighbor_z_bases: [i32; 4],
-) -> u8 {
-    let h_self = sub_coord[2] - z_base_vox * sub_per_voxel;
-    if h_self < 0 || h_self >= 4 * sub_per_voxel {
-        return 0;
-    }
-    if let Some(v) = stem_variant(
-        sub_coord[0],
-        sub_coord[1],
-        z_base_vox,
-        h_self,
-        sub_per_voxel,
-    ) {
-        return v;
-    }
-    let dirs: [[i32; 2]; 4] = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-    for (i, [dx, dy]) in dirs.into_iter().enumerate() {
-        let nb_z = neighbor_z_bases[i];
-        if nb_z == i32::MIN {
-            continue;
-        }
-        let h_nb = sub_coord[2] - nb_z * sub_per_voxel;
-        if let Some(v) = lean_variant(
-            sub_coord[0] - dx,
-            sub_coord[1] - dy,
-            nb_z,
-            h_nb,
-            sub_per_voxel,
-            dx,
-            dy,
-        ) {
-            return v;
-        }
-    }
-    0
+pub(crate) fn noise2d(sx: i32, sy: i32, shift: u32, seed: u32) -> f32 {
+    let cx = sx >> shift;
+    let cy = sy >> shift;
+    let mask = (1i32 << shift) - 1;
+    let inv = 1.0 / (1u32 << shift) as f32;
+    let fx = (sx & mask) as f32 * inv;
+    let fy = (sy & mask) as f32 * inv;
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+    let corner = |ix: i32, iy: i32| -> f32 {
+        let h = hash_u32(
+            (ix as u32).wrapping_mul(0x9E37_79B1) ^ (iy as u32).wrapping_mul(0x85EB_CA77) ^ seed,
+        );
+        (h >> 8) as f32 * (1.0 / 16_777_216.0)
+    };
+    let x0 = corner(cx, cy) * (1.0 - ux) + corner(cx + 1, cy) * ux;
+    let x1 = corner(cx, cy + 1) * (1.0 - ux) + corner(cx + 1, cy + 1) * ux;
+    x0 * (1.0 - uy) + x1 * uy
 }
 
+/// Clumped meadow tuft density matching `subvoxel_fill.wgsl::svf_tuft_density`:
+/// `3.2 m` (`shift = 7`) meadow drifts combined with `0.8 m` (`shift = 5`) tussock clumps so
+/// open bare-ground lanes leave empty bricks skipped cleanly from the `23 MiB` pool.
 #[cfg(test)]
-fn blade_params(sx: i32, sy: i32, z_base_vox: i32, sub_per_voxel: i32) -> Option<(i32, i32, i32)> {
-    let clump = hash_u32(
-        ((sx >> 3) as u32).wrapping_mul(0x9E37_79B1) ^ ((sy >> 3) as u32).wrapping_mul(0x85EB_CA77),
-    );
+pub(crate) fn tuft_density(sx: i32, sy: i32) -> f32 {
+    let m = noise2d(sx, sy, 7, 0x2C1B_3C6D);
+    let c = noise2d(sx, sy, 5, 0x517C_C1B7);
+    0.58 * m + 0.42 * c
+}
+
+/// Deterministic `2.5 cm` arched meadow blade parameters matching
+/// `subvoxel_fill.wgsl::svf_blade_params`: `(height, tip1, tip2, lean_dir)`.
+#[cfg(test)]
+pub(crate) fn cpu_blade_params(sx: i32, sy: i32, z_base_vox: i32) -> Option<(i32, i32, i32, i32)> {
+    let d = tuft_density(sx, sy);
+    if d <= 0.605 {
+        return None;
+    }
+    let tuft = ((d - 0.605) / 0.20).clamp(0.0, 1.0);
     let h =
         hash_u32((sx as u32) ^ hash_u32((sy as u32) ^ hash_u32((z_base_vox as u32) ^ 0x517C_C1B7)));
-    // Density: ~41% at 5 cm (`sub = 2`), ~27% at 2.5 cm (`sub = 4`), modulated by clump noise.
-    let thresh = if sub_per_voxel == 2 { 104u32 } else { 68u32 };
-    let clump_bias = ((clump & 63) as i32) - 32;
-    if ((h & 255) as i32) >= (thresh as i32 + clump_bias) {
+    let thresh = (38.0 + 108.0 * tuft) as i32;
+    if ((h & 255) as i32) >= thresh {
         return None;
     }
-    let min_h = if sub_per_voxel == 2 { 2 } else { 5 };
-    let span_h = if sub_per_voxel == 2 { 5 } else { 10 };
-    let height =
-        (min_h + ((h >> 8) as i32 % (span_h + 1)) + (clump_bias >> 5)).clamp(1, 4 * sub_per_voxel);
+    let min_h = 10 + (tuft * 5.0) as i32;
+    let span_h = 5 + (tuft * 3.0) as i32;
+    let height = (min_h + ((h >> 8) as i32 % (span_h + 1))).clamp(10, 22);
+    let tip1 = ((height * 5) / 10).max(1);
+    let tip2 = ((height * 8) / 10).max(tip1 + 1);
     let lean_dir = ((h >> 16) & 3) as i32;
-    let tip_start = (height * 2) / 3;
-    Some((height, tip_start, lean_dir))
+    Some((height, tip1, tip2, lean_dir))
 }
 
+/// Deterministic `5`-hue wildflower species in `0..5` matching `subvoxel_walk.wgsl::svw_flower_species`.
 #[cfg(test)]
-fn stem_variant(sx: i32, sy: i32, z_base_vox: i32, h_sub: i32, sub_per_voxel: i32) -> Option<u8> {
-    let (height, tip_start, _) = blade_params(sx, sy, z_base_vox, sub_per_voxel)?;
-    if h_sub < 0 || h_sub >= tip_start.max(1) || h_sub >= height {
-        return None;
-    }
-    Some(variant_for_height(h_sub, height))
-}
-
-#[cfg(test)]
-fn lean_variant(
-    sx: i32,
-    sy: i32,
-    z_base_vox: i32,
-    h_sub: i32,
-    sub_per_voxel: i32,
-    want_dx: i32,
-    want_dy: i32,
-) -> Option<u8> {
-    let (height, tip_start, lean_dir) = blade_params(sx, sy, z_base_vox, sub_per_voxel)?;
-    let (ldx, ldy) = match lean_dir {
-        0 => (1, 0),
-        1 => (-1, 0),
-        2 => (0, 1),
-        _ => (0, -1),
-    };
-    if ldx != want_dx || ldy != want_dy {
-        return None;
-    }
-    if h_sub < tip_start.max(1) || h_sub >= height {
-        return None;
-    }
-    Some(variant_for_height(h_sub, height))
-}
-
-#[cfg(test)]
-#[inline]
-const fn variant_for_height(h_sub: i32, height: i32) -> u8 {
-    if h_sub * 3 < height {
-        1
-    } else if h_sub * 3 < height * 2 {
-        2
+pub(crate) fn cpu_flower_species(sx: i32, sy: i32) -> u8 {
+    let fx = sx >> 3;
+    let fy = sy >> 3;
+    let dx = fx >> 4;
+    let dy = fy >> 4;
+    let drift_h = hash_u32(
+        (dx as u32).wrapping_mul(0x9E37_79B1) ^ (dy as u32).wrapping_mul(0x85EB_CA77) ^ 0x6A09_E667,
+    );
+    let cell_h = hash_u32(
+        (fx as u32).wrapping_mul(0x85EB_CA77) ^ (fy as u32).wrapping_mul(0xC2B2_AE35) ^ 0xBB67_AE85,
+    );
+    if (cell_h & 3) == 0 {
+        ((cell_h >> 8) % 5) as u8
     } else {
-        3
+        ((drift_h >> 8) % 5) as u8
     }
+}
+
+/// Whether `8 x 8` sub-voxel cell `(fx, fy)` hosts a wildflower stalk + `+` blossom matching
+/// `subvoxel_fill.wgsl::svf_flower_cell` (clustered inside active meadow tuft drifts).
+#[cfg(test)]
+pub(crate) fn cpu_flower_cell(fx: i32, fy: i32) -> Option<(i32, i32, i32)> {
+    let cx = fx * 8 + 4;
+    let cy = fy * 8 + 4;
+    if tuft_density(cx, cy) <= 0.605 {
+        return None;
+    }
+    let fp = noise2d(cx, cy, 7, 0x7F4A_7C15);
+    if fp <= 0.50 {
+        return None;
+    }
+    let fh = hash_u32(
+        (fx as u32).wrapping_mul(0x9E37_79B1) ^ (fy as u32).wrapping_mul(0x85EB_CA77) ^ 0x3C6E_F372,
+    );
+    if (fh & 255) >= 104 {
+        return None;
+    }
+    let ox = 1 + (((fh >> 8) & 3) as i32) + (((fh >> 10) & 1) as i32);
+    let oy = 1 + (((fh >> 12) & 3) as i32) + (((fh >> 14) & 1) as i32);
+    let height = 13 + (((fh >> 16) % 9) as i32);
+    Some((fx * 8 + ox, fy * 8 + oy, height))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::subvoxel::{
-        SUBVOXEL_DATA_BYTES, SUBVOXEL_MAX_SLOTS_2X, SUBVOXEL_MAX_SLOTS_4X, SUBVOXEL_WORK_BYTES,
+        SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_LEN, SUBVOXEL_MAX_SLOTS, SUBVOXEL_PUSH_TEX_BYTES,
+        SUBVOXEL_WORK_BYTES,
     };
 
     /// Brick-coordinate invariance across camera moves: moving the camera leaves every retained
@@ -500,8 +488,8 @@ mod tests {
         let w0 = tracker.step(
             RingStep {
                 eye_vox: [0.0, 0.0, 512.0],
-                mode: Grass::Cm5,
-                radius_m: 20.0,
+                mode: Grass::On,
+                radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
                 boxes: &[],
@@ -516,8 +504,8 @@ mod tests {
         let w_still = tracker.step(
             RingStep {
                 eye_vox: [0.5, 0.5, 512.0],
-                mode: Grass::Cm5,
-                radius_m: 20.0,
+                mode: Grass::On,
+                radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
                 boxes: &[],
@@ -531,8 +519,8 @@ mod tests {
         let w1 = tracker.step(
             RingStep {
                 eye_vox: [16.0, 0.0, 512.0],
-                mode: Grass::Cm5,
-                radius_m: 20.0,
+                mode: Grass::On,
+                radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
                 boxes: &[],
@@ -552,8 +540,6 @@ mod tests {
         assert!(!clear_bricks.is_empty());
         assert!(!fill_bricks.is_empty());
 
-        // Brick right under the camera stayed in the ring, kept the exact same toroidal_index,
-        // and was NOT cleared or refilled.
         let retained = [1, 0, 64];
         assert_eq!(toroidal_index(retained), toroidal_index(retained));
         let packed_retained = pack_rel_brick(retained, origin1).expect("in window");
@@ -561,34 +547,6 @@ mod tests {
             !fill_bricks.contains(&packed_retained),
             "retained brick should not be needlessly refilled"
         );
-
-        // CPU blade cells depend solely on world sub-voxel coordinates, never camera position.
-        for sub_per_voxel in [2, 4] {
-            let mut a = Vec::new();
-            let mut b = Vec::new();
-            for sz in 0..(4 * sub_per_voxel) {
-                for sy in 0..(8 * sub_per_voxel) {
-                    for sx in 0..(8 * sub_per_voxel) {
-                        let sc = [
-                            retained[0] * 8 * sub_per_voxel + sx,
-                            retained[1] * 8 * sub_per_voxel + sy,
-                            retained[2] * 8 * sub_per_voxel + sz,
-                        ];
-                        a.push(cpu_blade_cell(sc, 512, sub_per_voxel, [512; 4]));
-                        b.push(cpu_blade_cell(sc, 512, sub_per_voxel, [512; 4]));
-                    }
-                }
-            }
-            assert_eq!(a, b);
-            assert!(
-                a.iter().any(|&v| v != 0),
-                "grain {sub_per_voxel}x must sprout blades"
-            );
-            assert!(
-                a.contains(&0),
-                "grain {sub_per_voxel}x must leave open air gaps between blades"
-            );
-        }
     }
 
     /// Edit-box slot clearing: carving a grass voxel at `z = 519` (top voxel `lz = 7` of brick
@@ -601,8 +559,8 @@ mod tests {
         let _ = tracker.step(
             RingStep {
                 eye_vox: [4.0, 4.0, 520.0],
-                mode: Grass::Cm2_5,
-                radius_m: 20.0,
+                mode: Grass::On,
+                radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
                 boxes: &[],
@@ -614,8 +572,8 @@ mod tests {
         let work = tracker.step(
             RingStep {
                 eye_vox: [4.0, 4.0, 520.0],
-                mode: Grass::Cm2_5,
-                radius_m: 20.0,
+                mode: Grass::On,
+                radius_m: DEFAULT_RING_RADIUS_M,
                 voxel_size: 0.1,
                 world_id: 1,
                 boxes: &[dig],
@@ -634,7 +592,7 @@ mod tests {
         for bz in [64, 65] {
             let b = [0, 0, bz];
             let clear_word =
-                ((b[0] & 63) as u32) | (((b[1] & 63) as u32) << 6) | (((b[2] & 63) as u32) << 12);
+                ((b[0] & 127) as u32) | (((b[1] & 127) as u32) << 7) | (((b[2] & 31) as u32) << 14);
             let fill_word = pack_rel_brick(b, origin).expect("in window");
             assert!(
                 clear_bricks.contains(&clear_word),
@@ -647,24 +605,28 @@ mod tests {
         }
     }
 
-    /// Fixed VRAM reservation fits under `26 MiB` (`ADR-0013` / `ADR-0129`) and both grains
-    /// reserve enough slots for a `20 m` meadow ring.
+    /// Fixed VRAM reservation fits under `26 MiB` (`ADR-0013` / `ADR-0129`) including the `2 MiB`
+    /// `128 x 128 x 32` directory, `23 MiB` pool, work lists and `64 KiB` entity-push texture,
+    /// and the `[26 m, 32 m]` height taper is monotonic.
     #[test]
     fn pool_reservation_fits_budget_and_taper_is_monotonic() {
         const {
-            assert!(SUBVOXEL_DATA_BYTES + SUBVOXEL_WORK_BYTES <= 26 * 1024 * 1024);
-            assert!(SUBVOXEL_MAX_SLOTS_2X >= 20_000);
-            assert!(SUBVOXEL_MAX_SLOTS_4X >= 5_000);
+            assert!(
+                SUBVOXEL_DATA_BYTES + 2 * SUBVOXEL_WORK_BYTES + SUBVOXEL_PUSH_TEX_BYTES
+                    <= 26 * 1024 * 1024
+            );
+            assert!(SUBVOXEL_MAX_SLOTS >= 5_400);
         }
 
         let r = DEFAULT_RING_RADIUS_M;
+        assert_eq!(r, 32.0);
         assert_eq!(height_taper(0.0, r), 1.0);
         assert_eq!(height_taper(r - TAPER_SPAN_M, r), 1.0);
         assert_eq!(height_taper(r, r), 0.0);
         assert_eq!(height_taper(r + 5.0, r), 0.0);
         let mut prev = 1.0f32;
-        for step in 1..=20 {
-            let d = (r - TAPER_SPAN_M) + TAPER_SPAN_M * (step as f32 / 20.0);
+        for step in 1..=24 {
+            let d = (r - TAPER_SPAN_M) + TAPER_SPAN_M * (step as f32 / 24.0);
             let t = height_taper(d, r);
             assert!(t <= prev, "taper not monotonic at d={d}: {t} > {prev}");
             prev = t;
@@ -673,14 +635,14 @@ mod tests {
     }
 
     /// Toroidal addressing wraps negative and positive world brick coordinates identically into
-    /// `[0, 64^3)` with zero collisions inside any `64^3` window.
+    /// `[0, 128 * 128 * 32)` with zero collisions inside any `128 x 128 x 32` window.
     #[test]
-    fn toroidal_index_is_bijective_over_any_64_cube_window() {
-        let mut seen = vec![false; (SUBVOXEL_DIR_EDGE as usize).pow(3)];
-        let origin = [-37, 19, -128];
-        for dz in 0..64 {
-            for dy in 0..64 {
-                for dx in 0..64 {
+    fn toroidal_index_is_bijective_over_any_128x128x32_window() {
+        let mut seen = vec![false; SUBVOXEL_DIR_LEN as usize];
+        let origin = [-73, 41, -19];
+        for dz in 0..32 {
+            for dy in 0..128 {
+                for dx in 0..128 {
                     let idx = toroidal_index([origin[0] + dx, origin[1] + dy, origin[2] + dz]);
                     assert!(!seen[idx], "collision at {dx},{dy},{dz}");
                     seen[idx] = true;
@@ -688,5 +650,95 @@ mod tests {
             }
         }
         assert!(seen.into_iter().all(|v| v));
+    }
+
+    /// Empty-brick slot skip at `R = 32 m` on a rolling grass meadow stays well under
+    /// `SUBVOXEL_MAX_SLOTS` (`overflow == 0`), and deterministic patch/wildflower hashes cover
+    /// all 5 botanical hues with sparse clumped coverage.
+    #[test]
+    fn sparse_tufts_empty_brick_skip_and_five_wildflower_hues_fit_32m_ring() {
+        let r_bricks: i32 = 41;
+        let mut total_cols = 0u32;
+        let mut non_empty_bricks = 0u32;
+        let mut empty_bricks = 0u32;
+        let mut stem_cells = 0u64;
+        let mut total_cells = 0u64;
+        let mut flower_count = 0u32;
+        let mut hues_seen = [0u32; 5];
+
+        for by in -r_bricks..=r_bricks {
+            for bx in -r_bricks..=r_bricks {
+                if bx * bx + by * by > r_bricks * r_bricks {
+                    continue;
+                }
+                total_cols += 1;
+                // Gentle rolling hillside height in `z_base = 512..520` across bricks.
+                let z_base = 512 + (bx + by).rem_euclid(8);
+                let mut brick_has_lower = false;
+                let mut brick_has_upper = false;
+                let base_sx = bx * 32;
+                let base_sy = by * 32;
+                for cy in 0..32 {
+                    for cx in 0..32 {
+                        let sx = base_sx + cx;
+                        let sy = base_sy + cy;
+                        total_cells += 1;
+                        if let Some((h, _, _, _)) = cpu_blade_params(sx, sy, z_base) {
+                            stem_cells += 1;
+                            let top_sub = (z_base & 7) * 4 + h;
+                            brick_has_lower = true;
+                            if top_sub > 32 {
+                                brick_has_upper = true;
+                            }
+                        }
+                    }
+                }
+                for fy in (by * 4)..((by + 1) * 4) {
+                    for fx in (bx * 4)..((bx + 1) * 4) {
+                        if let Some((fsx, fsy, fh)) = cpu_flower_cell(fx, fy) {
+                            flower_count += 1;
+                            hues_seen[usize::from(cpu_flower_species(fsx, fsy))] += 1;
+                            brick_has_lower = true;
+                            if (z_base & 7) * 4 + fh > 32 {
+                                brick_has_upper = true;
+                            }
+                        }
+                    }
+                }
+                if brick_has_lower {
+                    non_empty_bricks += 1;
+                } else {
+                    empty_bricks += 1;
+                }
+                if brick_has_upper {
+                    non_empty_bricks += 1;
+                }
+            }
+        }
+
+        assert!(total_cols >= 5_000, "R=32 m spans {total_cols} columns");
+        assert!(
+            empty_bricks > 0,
+            "sparse clumps must leave bare-ground empty bricks skipped from the pool"
+        );
+        assert!(
+            non_empty_bricks <= SUBVOXEL_MAX_SLOTS,
+            "R=32 m rolling meadow used {non_empty_bricks} > {SUBVOXEL_MAX_SLOTS} slots (overflow!)"
+        );
+        let stem_share = stem_cells as f64 / total_cells as f64;
+        assert!(
+            (0.04..=0.28).contains(&stem_share),
+            "expected sparse clumped stem share in [4%, 28%], got {:.1}%",
+            stem_share * 100.0
+        );
+        assert!(
+            flower_count > 100,
+            "expected wildflowers across 32 m meadow"
+        );
+        for (hue, count) in hues_seen.into_iter().enumerate() {
+            assert!(count > 0, "wildflower hue {hue} never appeared");
+        }
+        // Deterministic repeatability: same coordinates yield identical species.
+        assert_eq!(cpu_flower_species(123, -456), cpu_flower_species(123, -456));
     }
 }

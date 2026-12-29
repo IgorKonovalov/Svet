@@ -1,12 +1,12 @@
-// Inline hierarchical bitmask DDA for the cosmetic near-camera sub-voxel vegetation ring
-// (`ADR-0129`, `Plan 0127 Phase 1`). Compiled into `HIT_MODULES` right before `hit.wgsl`.
+// Inline hierarchical bitmask DDA for the cosmetic near-camera `2.5 cm` (`4x`) sub-voxel
+// vegetation ring (`ADR-0129`, `Plan 0127`). Compiled into `HIT_MODULES` right before `hit.wgsl`.
 //
 // Bindings, group 1 (appended to `Marcher::layout`):
-//  12  uniform        subvoxel       `SvWalkUniform`: directory origin, grain mode, camera eye +
+//  12  uniform        subvoxel       `SvWalkUniform`: directory origin, active mode, camera eye +
 //                                    radius R, taper constants, slot stride
-//  13  storage, read  subvoxel_data  unified fixed-reservation sub-voxel buffer (`SV_DIR_BASE`
-//                                    64^3 toroidal directory + `SV_POOL_BASE` 24 MiB pool, or
-//                                    16-byte zero sentinel while `grass == Off`)
+//  13  storage, read  subvoxel_data  unified fixed-reservation sub-voxel buffer (`SUBVOXEL_DIR_BASE`
+//                                    128x128x32 toroidal directory + `SUBVOXEL_POOL_BASE` 23 MiB
+//                                    pool, or 16-byte zero sentinel while `grass == Off`)
 
 struct SvWalkUniform {
     origin_mode: vec4<i32>,
@@ -27,13 +27,14 @@ struct SvHit {
     n: vec3<f32>,
     host_mat: u32,
     variant: u32,
+    host_vox: vec3<i32>,
 };
 
 fn svw_dir_idx(b: vec3<i32>) -> u32 {
-    let x = u32(b.x & 63);
-    let y = u32(b.y & 63);
-    let z = u32(b.z & 63);
-    return x + 64u * (y + 64u * z);
+    let x = u32(b.x & 127);
+    let y = u32(b.y & 127);
+    let z = u32(b.z & 31);
+    return x + 128u * (y + 128u * z);
 }
 
 fn svw_z_base_local(slot_base: u32, lx: u32, ly: u32) -> i32 {
@@ -42,30 +43,84 @@ fn svw_z_base_local(slot_base: u32, lx: u32, ly: u32) -> i32 {
     return i32((w >> ((col & 7u) * 4u)) & 15u) - 7;
 }
 
-fn svw_read_cell(payload_base: u32, c: vec3<u32>, is_4x: bool) -> u32 {
-    if (is_4x) {
-        let w_idx = c.y + 32u * c.z;
-        let word = subvoxel_data[payload_base + w_idx];
-        return (word >> c.x) & 1u;
-    }
-    let w_idx = c.y + 16u * c.z;
+fn svw_read_cell(payload_base: u32, c: vec3<u32>) -> u32 {
+    let w_idx = c.y + 32u * c.z;
     let word = subvoxel_data[payload_base + w_idx];
-    return (word >> (2u * c.x)) & 3u;
+    return (word >> c.x) & 1u;
+}
+
+fn svw_read_col_tag(payload_base: u32, cx: u32, cy: u32) -> u32 {
+    let col_linear = cx + 32u * cy;
+    let word = subvoxel_data[payload_base + 1024u + (col_linear >> 4u)];
+    return (word >> ((col_linear & 15u) * 2u)) & 3u;
+}
+
+// Deterministic `5`-hue wildflower species in `0u..5u` matching `subvoxel/ring.rs::cpu_flower_species`.
+fn svw_flower_species(sx: i32, sy: i32) -> u32 {
+    let fx = sx >> 3u;
+    let fy = sy >> 3u;
+    let dx = fx >> 4u;
+    let dy = fy >> 4u;
+    let drift_h = hash_u32(
+        bitcast<u32>(dx) * 0x9E3779B1u ^ bitcast<u32>(dy) * 0x85EBCA77u ^ 0x6A09E667u,
+    );
+    let cell_h = hash_u32(
+        bitcast<u32>(fx) * 0x85EBCA77u ^ bitcast<u32>(fy) * 0xC2B2AE35u ^ 0xBB67AE85u,
+    );
+    if ((cell_h & 3u) == 0u) {
+        return (cell_h >> 8u) % 5u;
+    }
+    return (drift_h >> 8u) % 5u;
+}
+
+// Resolves `rec.subvoxel` variant (`1u..=11u`) from column tag, cell height and neighbors:
+//   1u: grass root AO
+//   2u: grass mid (neutral)
+//   3u: grass tip (subtle warm)
+//   4u: lush deep meadow grass tone
+//   5u: warm olive-golden grass tone
+//   6u: wildflower green stalk
+//   7u..=11u: 5-hue wildflower blossom petals (daisy, buttercup, cornflower, poppy, clover)
+fn svw_variant(payload_base: u32, b: vec3<i32>, c: vec3<u32>, h_vox: f32) -> u32 {
+    let tag = svw_read_col_tag(payload_base, c.x, c.y);
+    if (tag == 3u) {
+        let below_air = c.z > 0u && svw_read_cell(payload_base, vec3<u32>(c.x, c.y, c.z - 1u)) == 0u;
+        let above_air = c.z >= 31u || svw_read_cell(payload_base, vec3<u32>(c.x, c.y, c.z + 1u)) == 0u;
+        let above2_air = c.z >= 30u || svw_read_cell(payload_base, vec3<u32>(c.x, c.y, c.z + 2u)) == 0u;
+        if (below_air || (above_air && h_vox >= 2.25) || (above2_air && h_vox >= 2.75)) {
+            let sx = b.x * 32 + i32(c.x);
+            let sy = b.y * 32 + i32(c.y);
+            let sp = svw_flower_species(sx, sy);
+            // White daisy (`sp == 0u`): golden center disc on the stem crown, white petals around it.
+            if (sp == 0u && !below_air && above_air) {
+                return 8u;
+            }
+            return 7u + sp;
+        }
+        return 6u;
+    }
+    if (h_vox < 1.1) {
+        return 1u;
+    }
+    if (tag == 1u) {
+        return 4u;
+    }
+    if (tag == 2u) {
+        return 5u;
+    }
+    return select(3u, 2u, h_vox < 2.8);
 }
 
 fn svw_face_normal(d: vec3<f32>, axis: i32) -> vec3<f32> {
     if (axis < 0) {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
-    let fn_v = select(vec3<f32>(0.0), vec3<f32>(-sign(d[axis])), axis_mask(axis));
-    // Bias blade shading normal upward so thin vertical stalks catch warm sky & sun hemisphere
-    // lighting cleanly while keeping directional 3D relief between sunlit and shaded sides.
-    return normalize(mix(fn_v, vec3<f32>(0.0, 0.0, 1.0), 0.68));
+    return select(vec3<f32>(0.0), vec3<f32>(-sign(d[axis])), axis_mask(axis));
 }
 
-// Walks one occupied sub-brick slot along `o + d * t` for `t in [t_enter, t_exit]`:
+// Walks one occupied `2.5 cm` (`4x`) sub-brick slot along `o + d * t` for `t in [t_enter, t_exit]`:
 // middle `4^3` macro-occupancy DDA (`20 cm` cells) skips empty upper air, descending into
-// `4^3` (`5 cm`) or `8^3` (`2.5 cm`) fine 2-bit cells only for set macro bits.
+// `8^3` fine 1-bit cells only for set macro bits.
 fn svw_march_brick(
     slot: u32,
     b: vec3<i32>,
@@ -76,7 +131,7 @@ fn svw_march_brick(
     t_exit: f32,
     enter_axis: i32,
 ) -> SvHit {
-    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u);
+    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0));
     let slot_words = subvoxel.pool_info.x;
     let slot_base = SUBVOXEL_POOL_BASE + slot * slot_words;
     let macro_lo = subvoxel_data[slot_base + 0u];
@@ -86,10 +141,6 @@ fn svw_march_brick(
     }
     let host_mat = subvoxel_data[slot_base + 2u] & 0xFFFFu;
     let payload_base = slot_base + SUBVOXEL_SLOT_HEADER_WORDS;
-    let is_4x = subvoxel.origin_mode.w == 2;
-    let spm = select(4, 8, is_4x);
-    let sub_edge = select(0.5, 0.25, is_4x);
-    let shift_s = select(1u, 2u, is_4x);
     let b_org = vec3<f32>(b * 8);
     let up = d > vec3<f32>(0.0);
     let moving = d != vec3<f32>(0.0);
@@ -115,32 +166,29 @@ fn svw_march_brick(
         let has_m = select((macro_hi >> (mb - 32u)) & 1u, (macro_lo >> mb) & 1u, mb < 32u) != 0u;
 
         if (has_m) {
-            let f_lo = mc * spm;
-            let f_hi = f_lo + vec3<i32>(spm - 1);
+            let f_lo = mc * 8;
+            let f_hi = f_lo + vec3<i32>(7);
             let t_f_end = min(t_next_m, t_exit);
-            let p_f0 = (o + d * t_m - b_org) / sub_edge;
+            let p_f0 = (o + d * t_m - b_org) * 4.0;
             var fc = clamp(vec3<i32>(floor(p_f0)), f_lo, f_hi);
-            let f_bound = b_org + vec3<f32>(fc + select(vec3<i32>(0), vec3<i32>(1), up)) * sub_edge;
+            let f_bound = b_org + vec3<f32>(fc + select(vec3<i32>(0), vec3<i32>(1), up)) * 0.25;
             var t_max_f = select(vec3<f32>(BIG), (f_bound - o) * inv, moving);
-            let t_delta_f = select(vec3<f32>(BIG), abs(sub_edge * inv), moving);
+            let t_delta_f = select(vec3<f32>(BIG), abs(0.25 * inv), moving);
             var t_f = t_m;
             var f_axis = m_axis;
-            let max_f_steps = select(12, 24, is_4x);
 
-            for (var f_step = 0; f_step < max_f_steps; f_step++) {
+            for (var f_step = 0; f_step < 24; f_step++) {
                 if (t_f >= t_f_end || any(fc < f_lo) || any(fc > f_hi)) {
                     break;
                 }
-                let val = svw_read_cell(payload_base, vec3<u32>(fc), is_4x);
+                let val = svw_read_cell(payload_base, vec3<u32>(fc));
                 if (val != 0u) {
                     let dist_m = t_f * params.voxel_size;
                     if (dist_m < subvoxel.cam_radius.w) {
-                        let zb = svw_z_base_local(
-                            slot_base,
-                            u32(fc.x) >> shift_s,
-                            u32(fc.y) >> shift_s,
-                        );
-                        let h_vox = (f32(fc.z) + 0.5) * sub_edge - f32(zb);
+                        let lx = u32(fc.x) >> 2u;
+                        let ly = u32(fc.y) >> 2u;
+                        let zb = svw_z_base_local(slot_base, lx, ly);
+                        let h_vox = (f32(fc.z) + 0.5) * 0.25 - f32(zb);
                         var keep = true;
                         if (dist_m > subvoxel.taper.x) {
                             let taper = clamp(
@@ -153,12 +201,13 @@ fn svw_march_brick(
                         if (keep) {
                             let p_hit = o + d * t_f;
                             let n_hit = svw_face_normal(d, f_axis);
-                            let out_var = select(
-                                val,
-                                select(select(3u, 2u, h_vox < 2.2), 1u, h_vox < 1.0),
-                                is_4x,
+                            let out_var = svw_variant(payload_base, b, vec3<u32>(fc), h_vox);
+                            let host_vox = vec3<i32>(
+                                b.x * 8 + i32(lx),
+                                b.y * 8 + i32(ly),
+                                b.z * 8 + zb - 1,
                             );
-                            return SvHit(true, t_f, p_hit, n_hit, host_mat, out_var);
+                            return SvHit(true, t_f, p_hit, n_hit, host_mat, out_var, host_vox);
                         }
                     }
                 }
@@ -181,9 +230,9 @@ fn svw_march_brick(
     return miss;
 }
 
-// Primary-ray outer brick DDA over the toroidal `64^3` directory within `[0, min(t_limit, R)]`.
+// Primary-ray outer brick DDA over the toroidal `128 x 128 x 32` directory within `[0, min(t_limit, R)]`.
 fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
-    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u);
+    var miss = SvHit(false, BIG, vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), 0u, 0u, vec3<i32>(0));
     if (subvoxel.origin_mode.w == 0) {
         return miss;
     }
@@ -195,8 +244,9 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
     }
 
     let orig = subvoxel.origin_mode.xyz;
+    let dims = vec3<i32>(128, 128, 32);
     let bmin = vec3<f32>(orig * 8);
-    let bmax = vec3<f32>((orig + vec3<i32>(64)) * 8);
+    let bmax = vec3<f32>((orig + dims) * 8);
     let moving = d != vec3<f32>(0.0);
     let inv = select(vec3<f32>(BIG), 1.0 / d, moving);
     let ta = (bmin - o) * inv;
@@ -216,14 +266,14 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
         b_axis = select(select(2, 1, tmin.y == t0), 0, tmin.x == t0);
     }
     let p0 = o + d * t0;
-    var b = clamp(vec3<i32>(floor(p0 * 0.125)), orig, orig + vec3<i32>(63));
+    var b = clamp(vec3<i32>(floor(p0 * 0.125)), orig, orig + dims - vec3<i32>(1));
     let b_bound = vec3<f32>(b + select(vec3<i32>(0), vec3<i32>(1), up)) * 8.0;
     var t_max_b = select(vec3<f32>(BIG), (b_bound - o) * inv, moving);
     let t_delta_b = select(vec3<f32>(BIG), abs(8.0 * inv), moving);
     var t_b = t0;
 
-    for (var step = 0; step < 96; step++) {
-        if (t_b >= t1 || any(b < orig) || any(b >= orig + vec3<i32>(64))) {
+    for (var step = 0; step < 128; step++) {
+        if (t_b >= t1 || any(b < orig) || any(b >= orig + dims)) {
             break;
         }
         let bx = t_max_b.x <= t_max_b.y && t_max_b.x <= t_max_b.z;
@@ -231,7 +281,7 @@ fn svw_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> SvHit {
         let t_next_b = select(select(t_max_b.z, t_max_b.y, by), t_max_b.x, bx);
 
         let entry = subvoxel_data[SUBVOXEL_DIR_BASE + svw_dir_idx(b)];
-        if (entry != 0u) {
+        if (entry != 0u && entry != SUBVOXEL_DIR_EMPTY) {
             let h = svw_march_brick(entry - 1u, b, o, d, inv, t_b, min(t_next_b, t1), b_axis);
             if (h.found) {
                 return h;

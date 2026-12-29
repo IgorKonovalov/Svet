@@ -381,3 +381,21 @@ fn colored_albedo(
     }
     return c;
 }
+
+// Energy-neutral grass root/mid/tip/tone shading anchored to the host `GRASS` voxel's evaluated
+// albedo, plus 5 botanical wildflower blossom hues (`ADR-0129`, `Plan 0127`).
+fn subvoxel_shade_albedo(base: vec3<f32>, variant: u32) -> vec3<f32> {
+    switch variant {
+        case 1u: { return base * vec3<f32>(0.82, 0.84, 0.80); }
+        case 2u: { return base * vec3<f32>(0.97, 0.99, 0.96); }
+        case 3u: { return base * vec3<f32>(1.04, 1.05, 0.96); }
+        case 4u: { return base * vec3<f32>(0.88, 0.96, 0.88); }
+        case 5u: { return base * vec3<f32>(1.06, 1.01, 0.86); }
+        case 6u: { return base * vec3<f32>(0.84, 0.94, 0.80); }
+        case 7u: { return vec3<f32>(0.82, 0.80, 0.72); }  // white daisy
+        case 8u: { return vec3<f32>(0.82, 0.64, 0.14); }  // golden buttercup / daisy center
+        case 9u: { return vec3<f32>(0.30, 0.42, 0.78); }  // violet-blue cornflower
+        case 10u: { return vec3<f32>(0.74, 0.20, 0.18); } // warm poppy / wild rose
+        default: { return vec3<f32>(0.74, 0.56, 0.68); }  // pale clover / lavender-pink
+    }
+}

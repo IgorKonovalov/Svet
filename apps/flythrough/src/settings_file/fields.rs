@@ -706,7 +706,7 @@ pub static FIELDS: &[FieldRow] = &[
     choice_row!(
         "grass",
         Live,
-        &["off", "5cm", "2.5cm"],
+        &["off", "on"],
         Grass::name,
         Grass::from_name,
         grass
