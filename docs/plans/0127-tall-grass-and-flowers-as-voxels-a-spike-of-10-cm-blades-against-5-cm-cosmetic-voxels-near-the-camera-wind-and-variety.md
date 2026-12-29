@@ -28,11 +28,11 @@ Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` wo
 - **Files touched:** `docs/plans/logs/0127.md`
 - **Done when:** The owner's grain, radius and profile picks are recorded in `docs/plans/logs/0127.md`.
 
-### Phase 3: Delete unpicked grain, add patch variety and five-hue wildflowers
+### Phase 3: Lock `2.5 cm` grain, `32 m` sparse tuft ring, host-face shadow seam fix and wildflowers
 - **Owner skill:** dev
-- **What:** Remove the unpicked grain arm, add seeded patch-density/bare-ground noise, `2–3` grass hues per patch and `5`-hue wildflower stalks driven by `ADR-0101` region kinds on hills and `ruins`, and log updated RTX `Floor`/`Rich` readings in `docs/plans/logs/0127.md`.
-- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `apps/flythrough/src/{outdoor.rs,trees/biomes.rs}`, `apps/ruins/src/{vegetation.rs,vegetation/}`, `docs/plans/logs/0127.md`
-- **Done when:** Only the picked grain remains in `svet-render`; CPU hash tests pin flower/patch variety determinism (`< 1 s`); `the_rich_profile_differs_from_floor_only_in_its_listed_fields` passes; and hills + `ruins` readings are logged (exploration).
+- **What:** Delete `5 cm` (`Grass::Off | On` at `2.5 cm`), widen toroidal directory to `128x128x32` (`R = 32 m`, `[26, 32 m]` taper, `<= 26 MiB` skipping empty-brick slots), grow sparser taller (`25–55 cm`) clumped tufts + `5`-hue wildflowers, and anchor `bake::Store` `+Z` lighting and base `colored_albedo` to the host `GRASS` voxel.
+- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/{subvoxel_fill,subvoxel_walk,hit,light,composite}.wgsl`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/{fields,picks,tests}.rs`, `apps/flythrough/src/{outdoor.rs,trees/biomes.rs,toggles.rs}`, `apps/flythrough/src/{cli/,hud/modes.rs,hud/modes/,settings_file/}`, `apps/ruins/src/{vegetation.rs,vegetation/}`, `docs/plans/logs/0127.md`
+- **Done when:** Only `2.5 cm` (`Grass::Off | On`, `Portable = Off`, `Floor..Rich = On`) remains; CPU tests (`< 1 s`) pin `128x128x32` wrapping, empty-brick slot skip (`overflow == 0` at `R = 32 m` within `<= 26 MiB`), and deterministic patch/wildflower hashes; `the_rich_profile_differs_from_floor_only_in_its_listed_fields` passes; and `docs/plans/logs/0127.md` logs RTX readings and tree-shadow seam stills showing shadowed grass matching shadowed `10 cm` `GRASS` across `R` (exploration).
 
 ### Phase 4: Directional gust wind, FSR 2 motion vectors and entity push-bending
 - **Owner skill:** dev
@@ -68,7 +68,7 @@ pub struct Wind {
 ## Budgets
 
 - **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` Floor `hit + far raster`) & Rich forms (`<= 6.0 ms` Rich):** Measured via quiet RTX 3080 ABBA (`Floor` & `Rich` 1080p under `ADR-0136`) on `meadow`, `outdoor` forest and `ruins`.
-- **`docs/nfr.md` §3 Memory (`<= 1.5 GB` misc VRAM, `+0 B` world RAM/VRAM):** Fixed up-front reservation `<= 26 MiB` (`1 MiB` `64^3` toroidal directory + `<= 24 MiB` sub-brick pool + `64 KiB` entity-push texture), never reallocating in the frame (`ADR-0013`).
+- **`docs/nfr.md` §3 Memory (`<= 1.5 GB` misc VRAM, `+0 B` world RAM/VRAM):** Fixed up-front reservation `<= 26 MiB` (`2 MiB` `128x128x32` toroidal directory + `<= 23 MiB` sub-brick pool + `64 KiB` entity-push texture), never reallocating in the frame (`ADR-0013`).
 - **`docs/nfr.md` §5 Streaming & §6 Determinism:** `0.00 ms` chunk generation impact and `0` world hash changes (`svet-world` untouched).
 
 ## Risks & open questions
@@ -93,14 +93,15 @@ pub struct Wind {
 |---|---|---|---|
 | 2026-12-19 | architect | all | Drop `10 cm` world-blade arm per owner interview; commit to `ADR-0129` toroidal GPU sub-brick ring (`5 cm` vs `2.5 cm` spike) and split 3D foliage/vines into Plan 0174. |
 | 2026-12-29 | architect | 1, 3, 4, 6 | Pre-lane drift refresh against `main` (`2e28b648c`, stacking off `plan-0207` Phase 3): name exact `frame/{apply,marcher,encode_binds}`, `fsr2/input.wgsl`, `settings_file/`, `gpu_settings_rows.rs` and `ruins/src/vegetation*` paths, guard `<= 1,200`-line files (`settings_file/fields.rs`, `frame/encode.rs`, `settings.rs`, `outdoor.rs`, `hud/modes.rs`, `cli/mod.rs`), and drop hardcoded `ci-cheap.mjs` step count. |
+| 2026-12-29 | architect | 2, 3 | Owner Phase 2 window picked `2.5 cm` (`4x`), requested wider `R = 32 m` (`128x128x32` directory inside `<= 26 MiB` via empty-brick slot skip), sparser taller (`25–55 cm`) clumped tufts, and seamless sunlit + tree-shadowed color matching to `10 cm` `GRASS` by anchoring `bake::Store` `+Z` face lighting and base `colored_albedo` to the host floor voxel. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
 | 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow | dev | done |
-| 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius | human | not started |
-| 3: Delete unpicked grain, add patch variety and five-hue wildflowers | dev | not started |
+| 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius | human | done (picked `2.5 cm`; requested `R = 32 m`, sparser taller tufts, and host-face shadow/albedo match) |
+| 3: Lock `2.5 cm` grain, `32 m` sparse tuft ring, host-face shadow seam fix and wildflowers | dev | not started |
 | 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | not started |
 | 5: Owner window — wind gusts, wildflower mix and entity trails | human | not started |
 | 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | not started |
@@ -114,7 +115,7 @@ pub struct Wind {
 - **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`
 - **Budget readings:** `docs/nfr.md` §2 `gpu:hit` / Rich forms and §3 misc VRAM on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 2, Phase 5
+- **Outstanding `human` phases:** Phase 5
 
 ## Followups
 
