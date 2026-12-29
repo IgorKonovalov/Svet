@@ -477,7 +477,8 @@ impl Default for LodSettings {
 /// How the composite maps HDR radiance to the display.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ToneMap {
-    /// The ACES filmic fit (Narkowicz 2015), then `pow(c, 1 / 2.2)`.
+    /// Hue-keeping luminance-shoulder operator (Plan 0167): peak-channel Narkowicz ACES curve
+    /// with constant-hue highlight white desaturation (`tone_map.wgsl`), then `pow(c, 1 / 2.2)`.
     #[default]
     Aces,
     /// Clamp to `[0, 1]`, then `pow(c, 1 / 2.2)`: the march's display encoding before the

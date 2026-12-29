@@ -26,9 +26,10 @@ const THERMAL_NEAR_Z: f32 = 0.25;
 /// Maximum draw distance in voxels (`96 m` at `0.10 m`, matching `FROXEL_FAR_M`).
 const THERMAL_MAX_DRAW_DIST: f32 = 960.0;
 
-/// Composed WGSL source (`prelude` + `thermal_draw.wgsl`) for `shader_sources()` and portability.
+/// Composed WGSL source (`prelude` + `tone_map.wgsl` + `thermal_draw.wgsl`) for `shader_sources()`
+/// and portability.
 pub(crate) fn thermal_draw_source() -> String {
-    compose_over(&[THERMAL_DRAW_WGSL], &NO_OVERRIDES).source
+    compose_over(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &NO_OVERRIDES).source
 }
 
 /// One active `SHAPE_PLUME | THERMAL_BLACKBODY` emitter packed for `thermal_draw.wgsl` (`48 B`).
@@ -235,8 +236,8 @@ impl ThermalState {
 
     fn pipelines(&self, device: &wgpu::Device) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
         self.pipelines.get_or_init(|| {
-            let src = if touches(&[THERMAL_DRAW_WGSL], &self.overrides) {
-                compose_over(&[THERMAL_DRAW_WGSL], &self.overrides).source
+            let src = if touches(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &self.overrides) {
+                compose_over(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], &self.overrides).source
             } else {
                 thermal_draw_source()
             };
@@ -261,10 +262,10 @@ impl ThermalState {
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>, String> {
-        if self.pipelines.get().is_none() || !joins(&[THERMAL_DRAW_WGSL], changed) {
+        if self.pipelines.get().is_none() || !joins(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], changed) {
             return Ok(None);
         }
-        let composed = compose_over(&[THERMAL_DRAW_WGSL], overrides);
+        let composed = compose_over(&[TONE_MAP_WGSL, THERMAL_DRAW_WGSL], overrides);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipes = build_thermal_draw_pipelines(device, &self.layout, &composed.source);
         match pollster::block_on(scope.pop()) {

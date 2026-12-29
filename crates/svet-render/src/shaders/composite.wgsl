@@ -63,7 +63,8 @@
 // `reflected * exposure + T * c` (ADR-0047), all
 // pre-exposed (ADR-0033: the irradiance arrives pre-exposed, and the absolute terms, emission,
 // the layers, the sky and the probes' indirect irradiance, are multiplied by `exposure_now()`
-// where they join it), tone mapped (`Lighting::tone_map`: ACES or the identity clamp) and
+// where they join it), tone mapped (`Lighting::tone_map`: hue-keeping luminance-shoulder
+// operator in `tone_map.wgsl`, Plan 0167, or the identity clamp) and
 // display-encoded by `pow(c, 1 / 2.2)`; `normals` writes a hit's shading normal as
 // `n * 0.5 + 0.5`, linear, and a miss as `shaded` does; `hitmask` white on a hit;
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its

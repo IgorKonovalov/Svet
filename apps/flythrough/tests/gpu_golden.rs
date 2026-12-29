@@ -1124,19 +1124,21 @@ type History16 = Vec<[f32; 4]>;
 const UPSCALED_INTERNAL: [u32; 2] = [256, 144];
 const UPSCALED_OUTPUT: [u32; 2] = [384, 216];
 
-/// The hue class of a pixel brighter than 24/255: amber, ember, cyan or violet.
+/// The hue class of a pixel brighter than 24/255: amber, ember, cyan or violet, classified in
+/// linearized RGB so hue-keeping tone mapping + gamma `1/2.2` does not compress `EMBER_EMISSION`
+/// (`R/G = 8.33` linear) below the red/orange split.
 fn hue_class(p: &[u8]) -> Option<usize> {
-    let [r, g, b] = [p[0], p[1], p[2]].map(f32::from);
-    if r.max(g).max(b) <= 24.0 {
+    if p[0].max(p[1]).max(p[2]) <= 24 {
         return None;
     }
-    if r >= 3.0 * g {
+    let [r, g, b] = [p[0], p[1], p[2]].map(|c| (f32::from(c) / 255.0).powf(2.2));
+    if r >= 3.5 * g {
         Some(1)
-    } else if r >= g && g >= b && r >= 1.5 * b {
+    } else if r >= g && g >= b && r >= 2.2 * b {
         Some(0)
-    } else if g >= 1.3 * r && b >= 1.3 * r {
+    } else if g >= 1.8 * r && b >= 1.8 * r {
         Some(2)
-    } else if b >= 1.5 * g && r >= 1.2 * g {
+    } else if b >= 2.4 * g && r >= 1.5 * g {
         Some(3)
     } else {
         None

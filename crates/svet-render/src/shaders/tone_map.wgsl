@@ -1,6 +1,6 @@
 // Shared hue-preserving display tone-mapping operator (Plan 0167), shared identically across
-// `composite.wgsl`, `fsr2/tone.wgsl`, `fsr2/rcas.wgsl`, `lightning.wgsl`, `precip.wgsl` and
-// `rubble_draw.wgsl`. Pure functions with no bindings of their own.
+// `composite.wgsl`, `fsr2/tone.wgsl`, `fsr2/rcas.wgsl`, `lightning.wgsl`, `precip.wgsl`,
+// `rubble_draw.wgsl` and `thermal_draw.wgsl`. Pure functions with no bindings of their own.
 
 // Scalar Narkowicz (2015) ACES filmic curve, clamped to [0, 1].
 fn tone_map_aces_scalar(v: f32) -> f32 {

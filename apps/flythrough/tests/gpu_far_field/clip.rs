@@ -812,12 +812,12 @@ fn split_hashes(rig: &FarRig, camera: &Camera) -> (u64, u64, u64) {
 /// verify sign-major run order and the Early-Z interior/boundary split are bit-identical
 /// (Plan 0149 Phase 1).
 const THREE_SPLIT_HASHES: (u64, u64, u64) = (
-    0xfad7_c3ab_98aa_7721,
+    0x7938_5faa_7b62_2dc9,
     0x4f2d_73c4_0b29_56a3,
     0x7c3a_8bd3_4146_592d,
 );
 const SLOPE_SPLIT_HASHES: (u64, u64, u64) = (
-    0xae5e_8501_58e4_8ce8,
+    0xd3ac_99df_bc83_a9a9,
     0x2ba2_50dd_d594_d3c3,
     0xaebb_188a_d437_8499,
 );

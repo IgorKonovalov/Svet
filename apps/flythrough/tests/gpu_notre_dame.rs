@@ -261,6 +261,10 @@ fn verify_forest_dormer_shafts(
     }
     let _ = device.poll(wgpu::PollType::wait_indefinitely());
     let rgba = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let info =
+        svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(frame));
+    let [ow, oh] = frame.output_size();
+    let [iw, ih] = frame.internal_size();
 
     let mut lumas: Vec<f32> = rgba
         .chunks_exact(4)
@@ -286,7 +290,16 @@ fn verify_forest_dormer_shafts(
         .count();
     let sky_haze_px = rgba
         .chunks_exact(4)
-        .filter(|p| p[2] > p[0].saturating_add(25) && p[2] > 140)
+        .enumerate()
+        .filter(|&(idx, p)| {
+            let ox = idx % ow as usize;
+            let oy = idx / ow as usize;
+            let ix = (ox * iw as usize) / ow as usize;
+            let iy = (oy * ih as usize) / oh as usize;
+            let hi = iy * iw as usize + ix;
+            let hit = (info[hi][3] & 1) != 0;
+            hit && p[2] > p[0].saturating_add(25) && p[2] > 140
+        })
         .count();
 
     assert!(
@@ -528,7 +541,7 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
     // where the 45 deg noon south sun projects the `12.9 m` South Rose ruby petals & sapphire
     // medallions. Disable live open-boundary sky rays on this bounded slice (missing Nave/Choir
     // chunks would otherwise leak fake outdoor sky) and hold daylight exposure so 80% shadowed
-    // floor does not drive AutoExposure into ACES white-shoulder clipping on ruby beams.
+    // floor does not drive AutoExposure into white-shoulder highlight desaturation.
     let south_shot = source.shot("south-rose").expect("south-rose shot exists");
     assert_eq!(source.material(south_shot.eye), svet_world::AIR);
     frame.set_lighting(svet_render::settings::Lighting {
@@ -557,6 +570,7 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
     let [iw, ih] = frame.internal_size();
     let sx = (OUT_W / iw.max(1)).max(1) as usize;
     let sy = (OUT_H / ih.max(1)).max(1) as usize;
+    let lin = |u: u8| (f32::from(u) / 255.0).powf(2.2);
     let mut ruby_floor_px = 0usize;
     let mut sapphire_floor_px = 0usize;
     let mut total_floor_px = 0usize;
@@ -576,22 +590,23 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
                 let oy = (iy * sy).min(OUT_H as usize - 1);
                 let pi = (oy * OUT_W as usize + ox) * 4;
                 let (r, g, b) = (floor_rgba[pi], floor_rgba[pi + 1], floor_rgba[pi + 2]);
+                let (rl, bl) = (lin(r), lin(b));
                 total_floor_px += 1;
                 if r >= 40 {
-                    let rb = f32::from(r) / f32::from(b).max(1.0);
+                    let rb = rl / bl.max(1e-4);
                     if rb > best_rb.0 {
                         best_rb = (rb, [r, g, b], [p[0], p[1], p[2]]);
                     }
-                    if f32::from(r) > 2.0 * f32::from(b) {
+                    if rl > 2.0 * bl {
                         ruby_floor_px += 1;
                     }
                 }
                 if b >= 40 {
-                    let br = f32::from(b) / f32::from(r).max(1.0);
+                    let br = bl / rl.max(1e-4);
                     if br > best_br.0 {
                         best_br = (br, [r, g, b], [p[0], p[1], p[2]]);
                     }
-                    if f32::from(b) > 2.0 * f32::from(r) {
+                    if bl > 2.0 * rl {
                         sapphire_floor_px += 1;
                     }
                 }
@@ -600,7 +615,7 @@ fn south_rose_rgb_projection_and_north_rose_cobalt_bleed() {
     }
     assert!(
         total_floor_px >= 200 && ruby_floor_px >= 12 && sapphire_floor_px >= 12,
-        "noon south sun through south-rose missed multi-hue RGB floor patches (total={total_floor_px}, ruby[R>2B]={ruby_floor_px}, sapphire[B>2R]={sapphire_floor_px}, best_rb={best_rb:?}, best_br={best_br:?})"
+        "noon south sun through south-rose missed multi-hue RGB floor patches (total={total_floor_px}, ruby[R_lin>2B_lin]={ruby_floor_px}, sapphire[B_lin>2R_lin]={sapphire_floor_px}, best_rb={best_rb:?}, best_br={best_br:?})"
     );
     drop(south_gpu);
     drop(south_world);
