@@ -113,7 +113,7 @@ function checkSiteSources(root, findings) {
   if (astroFiles.length === 0) {
     findings.push("site/src: no .astro files found");
   }
-  let inlineScriptBytes = 0;
+  const scriptBytesByRel = new Map();
   for (const abs of astroFiles) {
     const rel = relative(root, abs).split("\\").join("/");
     const text = readFileSync(abs, "utf8");
@@ -129,23 +129,45 @@ function checkSiteSources(root, findings) {
     let fileScriptBytes = 0;
     for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
       if (/application\/ld\+json/i.test(m[1])) continue;
-      const bytes = Buffer.byteLength(m[2], "utf8");
-      fileScriptBytes += bytes;
-      inlineScriptBytes += bytes;
+      fileScriptBytes += Buffer.byteLength(m[2], "utf8");
     }
-    if (
-      fileScriptBytes > MAX_GUIDE_ROUTE_SCRIPT_BYTES &&
-      rel !== "site/src/pages/index.astro"
-    ) {
-      findings.push(
-        `${rel}: inline <script> ${fileScriptBytes} B exceeds per-route guide cap of ${MAX_GUIDE_ROUTE_SCRIPT_BYTES} B`,
-      );
+    scriptBytesByRel.set(rel, fileScriptBytes);
+  }
+
+  // Enforce inline <script> byte caps per route rather than summing unrelated pages together:
+  //   - `/` landing route: BaseLayout + index.astro + top-level landing components <= 12 KiB
+  //   - each guide route `/<slug>`: GuideLayout + pages/<slug>.astro + components/<slug>/* <= 8 KiB
+  const baseLayoutBytes = scriptBytesByRel.get("site/src/layouts/BaseLayout.astro") ?? 0;
+  const guideLayoutBytes = scriptBytesByRel.get("site/src/layouts/GuideLayout.astro") ?? 0;
+  let landingBytes = baseLayoutBytes + (scriptBytesByRel.get("site/src/pages/index.astro") ?? 0);
+  for (const [rel, bytes] of scriptBytesByRel.entries()) {
+    if (/^site\/src\/components\/[^/]+\.astro$/.test(rel)) {
+      landingBytes += bytes;
     }
   }
-  if (inlineScriptBytes > MAX_INLINE_SCRIPT_BYTES) {
+  if (landingBytes > MAX_INLINE_SCRIPT_BYTES) {
     findings.push(
-      `site/src: inline <script> total ${inlineScriptBytes} B exceeds cap of ${MAX_INLINE_SCRIPT_BYTES} B`,
+      `site/src (route /): inline <script> total ${landingBytes} B exceeds cap of ${MAX_INLINE_SCRIPT_BYTES} B`,
     );
+  }
+
+  const guidePages = [...scriptBytesByRel.keys()]
+    .map((rel) => /^site\/src\/pages\/([^/]+)\.astro$/.exec(rel)?.[1])
+    .filter((slug) => slug && slug !== "index" && slug !== "404");
+  for (const slug of guidePages) {
+    let routeBytes =
+      baseLayoutBytes +
+      guideLayoutBytes +
+      (scriptBytesByRel.get(`site/src/pages/${slug}.astro`) ?? 0);
+    const prefix = `site/src/components/${slug}/`;
+    for (const [rel, bytes] of scriptBytesByRel.entries()) {
+      if (rel.startsWith(prefix)) routeBytes += bytes;
+    }
+    if (routeBytes > MAX_GUIDE_ROUTE_SCRIPT_BYTES) {
+      findings.push(
+        `site/src (route /${slug}): inline <script> total ${routeBytes} B exceeds guide route cap of ${MAX_GUIDE_ROUTE_SCRIPT_BYTES} B`,
+      );
+    }
   }
 
   const textFiles = walkFiles(srcDir, (name) => /\.(astro|ts|js|mjs|css)$/.test(name));

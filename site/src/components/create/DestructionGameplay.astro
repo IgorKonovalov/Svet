@@ -41,7 +41,7 @@ const hookRows = [
 ];
 
 const destructionSnippet = `use svet::world::{
-    Anchors, CoarseGrid, EditOp, FIXED_ONE, Fixed3, MaterialFlags, Mode, StressSettings,
+    Anchors, CellChange, CoarseGrid, EditOp, FIXED_ONE, Fixed3, Mode, StressSettings,
     SupportSettings, find_overstressed, find_unsupported,
 };
 
@@ -55,7 +55,7 @@ for (mat_id, voxel_count) in &dug.changed_from {
 }
 
 // 2. Check both detached islands and overstressed masonry abutments (< 1 ms CPU):
-let changed_cells = coarse_grid.update(&world, &dug);
+let changed_cells: Vec<_> = coarse_grid.update(&world, &dug).iter().map(CellChange::cell).collect();
 let floating = find_unsupported(&world, &coarse_grid, &SupportSettings::DEFAULT, &anchors, &changed_cells);
 let shears = find_overstressed(&world, &coarse_grid, &StressSettings::DEFAULT, &anchors, &changed_cells);`;
 ---
@@ -93,8 +93,8 @@ let shears = find_overstressed(&world, &coarse_grid, &StressSettings::DEFAULT, &
       <img
         src="/media/dig.webp"
         alt="Animated loop of deterministic runtime voxel carving inside a cave with live bounced GI re-lighting"
-        width="960"
-        height="540"
+        width="800"
+        height="450"
         loading="lazy"
         decoding="async"
       />

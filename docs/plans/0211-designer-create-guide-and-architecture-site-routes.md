@@ -97,6 +97,7 @@ export interface NfrDigest {
 - Added dedicated `site/src/styles/guides.css` (`750` lines, 100% `var(--*)` tokens) imported by `GuideLayout.astro` so `site/src/styles/global.css` stays untouched at `1,101` lines and `/` does not ship guide-route CSS.
 - `scripts/check-site.mjs` keeps the existing `12 KiB` total inline `<script>` cap intact while also enforcing a `<= 8 KiB` per-file cap on guide routes; `/create` and `/architecture` share a `2,709 B` progressive script in `GuideLayout.astro` (`0` `.js` files in `site/dist/_astro/`).
 - `docs/nfr.md` readings on `/architecture` explicitly display `NVIDIA RTX 3080 Laptop, 8 GB · AMD Ryzen 9 5900HS (16 threads)` and quote `docs/nfr.md` §1 that the 6 GB discrete baseline card is unacquired (zero unmeasured GTX 1660 claims).
+- Mode 4 fix pass: aligned all four `/create` Rust snippets and `WeatherAudio` table row with `v0.103.0` crate APIs, joined wrapped `portableVramNote` and prioritized `drawn-on` in `sync-site.mjs`, clarified unsigned portable `svet-tester` vs `flythrough` keymaps, switched `check-site.mjs` to per-route `<script>` byte budgets (`<= 12 KiB` `/`, `<= 8 KiB` guide routes), fixed `svet-net` DAG wire, and set exact intrinsic WebP dimensions on `/create` loops.
 
 ### Close triggers
 

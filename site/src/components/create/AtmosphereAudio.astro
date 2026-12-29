@@ -21,10 +21,10 @@ const acousticRows = [
       "Blends dry open-air hills into resonant subterranean cathedrals seamlessly as players step through a doorway or dig deeper underground.",
   },
   {
-    layer: "WeatherSynth",
-    probe: "Overhang shelter + 343 m/s",
+    layer: "WeatherAudio",
+    probe: "Command::{SetWeatherAudio, TriggerThunder}",
     effect:
-      "0 B WAVs: procedural 5-band rain, wind and snow muffled under overhangs, 2.4 s post-rain eaves drips and distance-delayed thunder.",
+      "0 B WAVs: procedural 5-band rain, wind and snow muffled under overhangs, 2.4 s post-rain eaves drips and 343 m/s distance-delayed thunder.",
   },
   {
     layer: "WeatherZone volumes",
@@ -34,17 +34,18 @@ const acousticRows = [
   },
 ];
 
-const atmosSnippet = `use svet::audio::{Acoustics, Listener, Mixer, PlaySettings};
+const atmosSnippet = `use svet::audio::{Acoustics, Listener, Mixer};
 use svet::render::{Weather, WeatherState};
 
-// 1. Dial dynamic sky & storm state without wall-clock drift:
-let mut weather = Weather::new(WeatherState::storm());
-weather.step(dt_secs);
-frame.set_weather(weather.snapshot());
+// 1. Dial dynamic sky & storm state without wall-clock drift (integer ticks):
+let mut weather = Weather::new(7);
+weather.set_target(WeatherState::storm());
+weather.step(1);
+frame.set_weather(&weather);
 
 // 2. Probe the live voxel world for occlusion, echoes & cave reverb (0.74 ms / 32 voices):
 let mut acoustics = Acoustics::new(mixer.clock());
-acoustics.update(&world, &listener, &mut mixer);`;
+acoustics.update(&world, &world.materials(), &listener, &voices, &mut |cmd| mixer.apply(cmd));`;
 ---
 
 <section id="atmosphere-audio" class="guide-section">
@@ -132,7 +133,7 @@ acoustics.update(&world, &listener, &mut mixer);`;
       <p>
         <code>svet-audio</code> runs lock-free on the <code>cpal</code> callback (
         <code>0.43 ms</code>
-        for 32 turning HRTF voices; <code>0.016 ms</code> full storm <code>WeatherSynth</code>). See
+        for 32 turning HRTF voices; <code>0.016 ms</code> full storm <code>WeatherAudio</code>). See
         <a href="https://docs.rs/svet-audio">docs.rs/svet-audio</a> and
         <a href="https://docs.rs/svet-render">docs.rs/svet-render</a>.
       </p>

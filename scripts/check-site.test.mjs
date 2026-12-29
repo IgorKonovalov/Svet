@@ -254,3 +254,23 @@ test("checkSite rejects eager YouTube iframes and oversized inline scripts", asy
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("checkSite rejects guide route inline <script> totals over 8 KiB", async () => {
+  const dir = makeSiteFixture();
+  try {
+    writeFileSync(
+      join(dir, "site", "src", "components", "create", "HeavyGuideScript.astro"),
+      `---\n---\n<script is:inline>${"x".repeat(9000)}</script>\n`,
+    );
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.includes("route /create") && f.includes("guide route cap"),
+      ),
+      `expected guide route script cap finding, got:\n${res.findings.join("\n")}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

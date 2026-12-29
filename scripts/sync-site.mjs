@@ -852,6 +852,7 @@ function cleanMdInline(text) {
 
 /** Classify a raw markdown standing cell into a concise status token. */
 function classifyStanding(raw) {
+  if (/^\s*drawn on\b/i.test(raw)) return "drawn-on";
   const hasMet = /\*\*met\*\*/i.test(raw);
   const hasMissed = /\*\*missed\*\*/i.test(raw);
   const hasOver = /\*\*over\*\*/i.test(raw);
@@ -1044,10 +1045,19 @@ export function parseNfrStandings(nfrText, label = "docs/nfr.md") {
       summary: summarizeCell(cleanMdInline(rawStanding), 300),
     };
   });
-  const portableLine = sec3.lines.find((l) => l.includes("Profile::Portable"));
-  const portableVramNote = portableLine
-    ? summarizeCell(cleanMdInline(portableLine), 220)
-    : "Profile::Portable reserves ~1.26 GiB total VRAM (720p, FSR 2 2x).";
+  const portableIdx = sec3.lines.findIndex((l) => l.includes("Profile::Portable"));
+  let portableVramNote = "Profile::Portable reserves ~1.26 GiB total VRAM (720p, FSR 2 2x).";
+  if (portableIdx !== -1) {
+    const paraLines = [];
+    for (let j = portableIdx; j < sec3.lines.length; j++) {
+      const trimmed = sec3.lines[j].trim();
+      if (trimmed === "") break;
+      paraLines.push(trimmed);
+    }
+    const cleaned = cleanMdInline(paraLines.join(" "));
+    const sentenceMatch = /^[\s\S]*?\.(?=\s|$)/.exec(cleaned);
+    portableVramNote = summarizeCell(sentenceMatch ? sentenceMatch[0] : cleaned, 220);
+  }
 
   // §4. Edits
   const sec4 = requireSection("4. Edits");

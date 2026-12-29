@@ -24,27 +24,33 @@ const assetFormats = [
   },
 ];
 
-const stampSnippet = `use svet::assets::{load_vox_prefab, MaterialPalette};
-use svet::world::{EditOp, Fixed3, WritePolicy};
+const stampSnippet = `use svet::assets::{DEFAULT_EMISSION_FACTOR, PaletteRows, VoxFile, VoxMap};
+use svet::world::{Rot, StampPolicy};
 
 // Import a MagicaVoxel asset once, then stamp with deterministic rotation & policy:
-let prefab = load_vox_prefab("assets/pillar.vox", &mut table)?;
-let stamped = writer.apply(&EditOp::stamp_with_policy(
-    Fixed3::voxels([128, 96, 32]),
-    prefab.id(),
-    WritePolicy::IntoAir, // never overwrites existing masonry
-))?;`;
+let vox = VoxFile::parse(&bytes)?;
+let map = PaletteRows::new(&mut table, DEFAULT_EMISSION_FACTOR)
+    .resolve(&vox, &VoxMap::new());
+let prefab = map.to_prefab(&vox.models[0])?;
+let stamped = writer.stamp_with(
+    &prefab,
+    [128, 96, 32],
+    Rot::IDENTITY,
+    StampPolicy::IntoAir, // never overwrites existing masonry
+    None,
+)?;`;
 
 const bakePoseSnippet = `use svet::entity::{Coverage, bake_pose};
 use svet::sim::{SurfaceMover, SurfaceSettings};
+use svet::world::{Rot, StampPolicy};
 
 // Wall- and ceiling-crawling creature (scales automatically to world voxel_size):
 let settings = SurfaceSettings::for_voxel_size(world.voxel_size());
 let mut crawler = SurfaceMover::new(settings);
 
 // Turn a defeated posed creature permanently into destructible terrain voxels:
-let baked = bake_pose(&spider_model, &final_pose, dead_variant, Coverage::Majority)?;
-writer.apply(&EditOp::stamp_into_air(baked.origin, baked.prefab_id))?;`;
+let baked = bake_pose(&spider_model, &final_pose, dead_variant, Coverage::Half)?;
+writer.stamp_with(&baked.prefab, baked.origin, Rot::IDENTITY, StampPolicy::IntoAir, None)?;`;
 ---
 
 <section id="editor-vox" class="guide-section">
@@ -157,8 +163,8 @@ writer.apply(&EditOp::stamp_into_air(baked.origin, baked.prefab_id))?;`;
       <img
         src="/media/spider-walk.webp"
         alt="Animated loop of a multi-part articulated voxel spider crawling across sloped terrain"
-        width="960"
-        height="540"
+        width="768"
+        height="432"
         loading="lazy"
         decoding="async"
       />

@@ -140,6 +140,7 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   assert.ok(nfr.memory.length >= 3, "expected >= 3 Memory rows");
   assert.ok(nfr.edits.length >= 8, "expected >= 8 Edits standings");
   assert.ok(nfr.openMisses.length >= 2, "expected non-empty openMisses");
+  assert.match(nfr.portableVramNote, /ADR-0136\)\./);
 });
 
 test("parseNfrStandings is deterministic and fails loudly on missing or emptied tables", () => {
