@@ -549,6 +549,7 @@ impl RubbleState {
         inner.capacity = capacity;
         if inner.gpu.as_ref().is_some_and(|g| g.capacity != capacity) {
             inner.gpu = None;
+            inner.depth = None;
             inner.cursor = 0;
             inner.populated = 0;
         }

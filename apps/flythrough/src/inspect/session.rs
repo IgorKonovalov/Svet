@@ -587,8 +587,11 @@ pub(crate) fn apply_media_add(
         ("coupled_light", 9),
     ];
     for &(key, idx) in pairs {
-        if let Some(val) = args.get(idx).copied().filter(|s| !s.is_empty()) {
-            list.set_field(id, key, val)?;
+        if let Some(val) = args.get(idx).copied().filter(|s| !s.is_empty())
+            && let Err(why) = list.set_field(id, key, val)
+        {
+            let _ = list.remove(id);
+            return Err(why);
         }
     }
     let final_vol = list

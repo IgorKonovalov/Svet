@@ -1116,4 +1116,21 @@ fn media_verb_mutates_live_run_and_refuses_past_max_volumes() {
         svet_render::MAX_MEDIA_VOLUMES - 1
     );
     assert!(!run.switch);
+
+    // Malformed trailing args roll back the inserted volume, leaving zero partial volumes.
+    let count_before = run.modes.lights.media.items.len();
+    let bad = ask(
+        &mut s,
+        &mut run,
+        "media\tadd\tfire\t1.0\t2.0\t3.0\tnot_a_num",
+    );
+    assert!(
+        bad[0].starts_with("err\t"),
+        "malformed trailing arg must error, got {bad:?}"
+    );
+    assert_eq!(
+        run.modes.lights.media.items.len(),
+        count_before,
+        "failed trailing arg must roll back the inserted volume"
+    );
 }
