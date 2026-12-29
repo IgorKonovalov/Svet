@@ -1,7 +1,7 @@
 //! `--castle`: the generated castle goes through the `.vox` writer, the parser, the palette
 //! map and `StampedSource` over the hall, and the world it makes holds the castle's parts.
 
-use flythrough::castle::{self, IRON, ORIGIN, STONE, TORCH, TRIM};
+use flythrough::castle::{self, IRON, ORIGIN, RUBBLE_CORE, STONE, TORCH, TRIM};
 use flythrough::cave::{HallSource, ROCK};
 use svet_world::{
     AIR, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource, layout::BRICK_VOXELS,
@@ -49,17 +49,29 @@ fn castle_chunks() -> Vec<ChunkCoord> {
     out
 }
 
-/// Voxels of `m` over `chunks`.
-fn count(src: &impl WorldSource, chunks: &[ChunkCoord], m: MaterialId) -> u64 {
-    let mut n = 0;
+/// Voxels of `a` and `b` over `chunks`, counted in one pass.
+fn count_pair(
+    src: &impl WorldSource,
+    chunks: &[ChunkCoord],
+    a: MaterialId,
+    b: MaterialId,
+) -> (u64, u64) {
+    let (mut na, mut nb) = (0, 0);
     for &coord in chunks {
         let mut c = Chunk::default();
         src.chunk(coord, &mut c);
-        for b in c.bricks() {
-            n += (0..BRICK_VOXELS).filter(|&i| b.get(i) == m).count() as u64;
+        for brick in c.bricks() {
+            for i in 0..BRICK_VOXELS {
+                let m = brick.get(i);
+                if m == a {
+                    na += 1;
+                } else if m == b {
+                    nb += 1;
+                }
+            }
         }
     }
-    n
+    (na, nb)
 }
 
 #[test]
@@ -91,28 +103,39 @@ fn the_hall_gate_is_the_cave_spawn() {
     );
 }
 
-/// The gate, the wall beside it, the spawn's air and the rock under the floor, and every
-/// stone voxel the generator lists lands in the world as castle stone.
+/// The gate, the wall beside it (outer/inner dressed ashlar faces over the Plan 0194 rubble
+/// core), the spawn's air and the rock under the floor, and every stone and rubble-core voxel
+/// the generator lists land in the world with matching counts.
 #[test]
 #[ignore = "soak"]
 fn the_castle_stands_in_the_hall_with_its_gate_facing_the_spawn() {
     let file = castle::castle_vox();
     let src = source(&file);
     let stone = castle::material(STONE);
+    let rubble = castle::material(RUBBLE_CORE);
     // The gate arch's centre: 10 voxels into the wall, 3 m up.
     assert_eq!(at(&src, [132 + 60 + 10, 32, 12 + 30]), AIR);
     assert_eq!(world([70, 300, 30]), [202, 32, 42]);
-    // The curtain wall 120 voxels to the side of the gate, clear of its towers.
-    assert_eq!(at(&src, [202, 152, 42]), stone);
+    // The curtain wall 120 voxels to the side of the gate, clear of its towers (Plan 0194:
+    // 2-voxel dressed ashlar faces at u = 60..62 and u = 78..80 over interior rubble core).
+    assert_eq!(at(&src, world([60, 420, 30])), stone, "outer ashlar face");
+    assert_eq!(at(&src, [202, 152, 42]), rubble, "interior rubble core");
+    assert_eq!(at(&src, world([79, 420, 30])), stone, "inner ashlar face");
     assert_eq!(at(&src, [32, 32, 32]), AIR, "the spawn");
     assert_eq!(at(&src, [32, 32, 0]), ROCK, "under the hall floor");
     // A torch on each side of the arch.
     for v in castle::GATE_TORCH_V {
         assert_eq!(at(&src, world([44, v + 1, 41])), castle::material(TORCH));
     }
-    let listed = castle::index_counts(&file)[usize::from(STONE)];
-    assert!(listed > 0);
-    assert_eq!(count(&src, &castle_chunks(), stone), listed);
+    let counts = castle::index_counts(&file);
+    let listed_stone = counts[usize::from(STONE)];
+    let listed_rubble = counts[usize::from(RUBBLE_CORE)];
+    assert!(listed_stone > 0);
+    assert!(listed_rubble > 0);
+    assert_eq!(
+        count_pair(&src, &castle_chunks(), stone, rubble),
+        (listed_stone, listed_rubble)
+    );
 }
 
 /// `--source outdoor --castle` at seed 1 (Plan 0120 Phases 1 and 6, the crusader fortress),

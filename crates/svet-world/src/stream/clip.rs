@@ -265,13 +265,14 @@ impl StreamView {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct ClipKey {
     /// Where the job stands by the view: [`PLACE_COARSEST`], [`PLACE_CASTER`],
-    /// [`PLACE_FINER`] or [`PLACE_OUTSIDE`]. With no view set every job is in view.
+    /// [`PLACE_FINER`], [`PLACE_MARGIN`] or [`PLACE_OUTSIDE`]. With no view set every job is in
+    /// view.
     pub(super) place: u8,
     /// Levels under the coarsest one streamed: 0 at the coarsest.
     pub(super) finer: u8,
     /// `true` when inside the widened view cone (`holds_clip`) but outside the exact camera
-    /// frustum (`frustum_holds_clip`), so exact-frustum jobs pop before turn-margin jobs at
-    /// every in-view level (Plan 0161 Phase 1).
+    /// frustum (`frustum_holds_clip`), placed in [`PLACE_MARGIN`] (class 4, ADR-0150) behind
+    /// `Tier::Full` (class 2) and casters / exact-frustum finer rings (class 3).
     pub(super) margin: bool,
     /// Wholly inside its finer level's switch distance; false at the coarsest level.
     pub(super) fallback: bool,
@@ -280,24 +281,28 @@ pub(super) struct ClipKey {
     pub(super) at: ClipCoord,
 }
 
-/// A [`ClipKey::place`]: the coarsest level in view.
+/// A [`ClipKey::place`]: the coarsest level in the exact camera frustum.
 const PLACE_COARSEST: u8 = 0;
 /// The coarsest level out of view and inside the view's sweep (ADR-0119).
 const PLACE_CASTER: u8 = 1;
-/// A finer level in view.
+/// A finer level in the exact camera frustum.
 const PLACE_FINER: u8 = 2;
+/// Inside the widened turn-margin cone (`holds_clip`) but outside the exact camera frustum
+/// (`frustum_holds_clip`), ordered coarsest (`L5`) then finer (`L1..L4`) (ADR-0150).
+const PLACE_MARGIN: u8 = 3;
 /// Out of view, and no caster.
-const PLACE_OUTSIDE: u8 = 3;
+const PLACE_OUTSIDE: u8 = 4;
 
 impl ClipKey {
-    /// The job's class in the workers' order (`Queue::take`): the coarsest level in view; a
-    /// caster or a finer level in view (the casters first, by the key's own order); out of
-    /// view.
+    /// The job's class in the workers' order (`Queue::take`, ADR-0150):
+    /// `1` exact-frustum coarsest, `3` casters and exact-frustum finer rings (casters first by
+    /// `place`), `4` turn-margin coarsest then finer rings, `6` out of view.
     pub(super) fn class(&self) -> u8 {
         match self.place {
             PLACE_COARSEST => 1,
             PLACE_CASTER | PLACE_FINER => 3,
-            _ => 5,
+            PLACE_MARGIN => 4,
+            _ => 6,
         }
     }
 }
@@ -840,10 +845,12 @@ pub(super) fn key_of(
                 } else {
                     (PLACE_OUTSIDE, false)
                 }
+            } else if !in_frustum {
+                (PLACE_MARGIN, true)
             } else if finer == 0 {
-                (PLACE_COARSEST, !in_frustum)
+                (PLACE_COARSEST, false)
             } else {
-                (PLACE_FINER, !in_frustum)
+                (PLACE_FINER, false)
             }
         }
         None if finer == 0 => (PLACE_COARSEST, false),

@@ -1,6 +1,6 @@
 # 0210: Dual-audience flagship site and interactive explainers
 
-> **Status:** approved 2026-12-28
+> **Status:** done 2026-12-29 (shipped token-swappable dual-audience flagship /, self-hosted @fontsource fonts, Shiki Code, Alpine X-Ray Curtain, u64 carve sandbox, Bento gallery and v0.103.0 shots; 0 framework JS, +0 knobs)
 > **Created:** 2026-12-28
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0149, ADR-0147, ADR-0145
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Transform `https://svetengine.com` (`/`) from Stage 1's crate-directory layout into a visually striking dual-audience flagship ([ADR-0149](../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md)): refresh `docs/images/shots.json` with shipped `v0.103.0` worlds (`nepal-tarn`, `nepal-night`, `atoll-lagoon`, `fungal-grove`, `notre-dame-nave`, `castle-collapse`, reframed `notre-dame`) plus pixel-registered Alpine `--view steps` / `--view normals` X-ray and `svet-editor` plates under `site/public/showcase/`; establish a single-file swappable theme & self-hosted `@fontsource` typography system (`tokens.css` + build-time Shiki `<Code />`, mechanically gated against hardcoded component colors/fonts); and ship an **Alpine Shaded <-> GPU X-Ray Hero Curtain**, a **For Game Designers & `svet-editor` Showcase**, an interactive **`8x8` `u64` Bitwise Carve Sandbox + `16.6 ms` GPU Pass Timeline + Lite Episode 01 Theater**, an editorial Bento gallery with `<dialog>` lightbox, and a 2-tier crate/agent section (`0` framework JS, `0` hosted `.mp4` egress, `+0` knobs).
+Transform `https://svetengine.com` (`/`) from Stage 1's crate-directory layout into a visually striking dual-audience flagship ([ADR-0149](../../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md)): refresh `docs/images/shots.json` with shipped `v0.103.0` worlds (`nepal-tarn`, `nepal-night`, `atoll-lagoon`, `fungal-grove`, `notre-dame-nave`, `castle-collapse`, reframed `notre-dame`) plus pixel-registered Alpine `--view steps` / `--view normals` X-ray and `svet-editor` plates under `site/public/showcase/`; establish a single-file swappable theme & self-hosted `@fontsource` typography system (`tokens.css` + build-time Shiki `<Code />`, mechanically gated against hardcoded component colors/fonts); and ship an **Alpine Shaded <-> GPU X-Ray Hero Curtain**, a **For Game Designers & `svet-editor` Showcase**, an interactive **`8x8` `u64` Bitwise Carve Sandbox + `16.6 ms` GPU Pass Timeline + Lite Episode 01 Theater**, an editorial Bento gallery with `<dialog>` lightbox, and a 2-tier crate/agent section (`0` framework JS, `0` hosted `.mp4` egress, `+0` knobs).
 
 ## Context & decision
 
-Stage 1 ([Plan 0208](done/0208-public-website-llms-digest-and-digitalocean-deploy.md)) wired the Astro 5 + DigitalOcean pipeline and `/llms-full.txt` digest, but leads with systems jargon and monochrome code blocks, omits `svet-editor` and recent `v0.103.0` worlds, and relies on static text cards instead of visual proof. Per [ADR-0149](../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md), we isolate all visual identity into one swappable `tokens.css` contract, pair shared `shots.json` world captures with pixel-registered `site/public/showcase/` X-ray and editor plates, and build progressive-enhancement interactive explainers on `/` ahead of [Plan 0211](0211-designer-create-guide-and-architecture-site-routes.md)'s `/create` and `/architecture` routes.
+Stage 1 ([Plan 0208](0208-public-website-llms-digest-and-digitalocean-deploy.md)) wired the Astro 5 + DigitalOcean pipeline and `/llms-full.txt` digest, but leads with systems jargon and monochrome code blocks, omits `svet-editor` and recent `v0.103.0` worlds, and relies on static text cards instead of visual proof. Per [ADR-0149](../../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md), we isolate all visual identity into one swappable `tokens.css` contract, pair shared `shots.json` world captures with pixel-registered `site/public/showcase/` X-ray and editor plates, and build progressive-enhancement interactive explainers on `/` ahead of [Plan 0211](0211-designer-create-guide-and-architecture-site-routes.md)'s `/create` and `/architecture` routes.
 
 ## Implementation phases
 
@@ -112,19 +112,24 @@ Stage 1 ([Plan 0208](done/0208-public-website-llms-digest-and-digitalocean-deplo
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `v0.103.0` world shots, Alpine X-ray plates and `showcase.json` gate | dev | not started |
-| 2: Swappable `tokens.css` theme contract, self-hosted fonts, emblem and Shiki `<Code />` | dev | not started |
-| 3: Alpine X-Ray Hero Curtain, Game-Designer showcase, `u64` carve sandbox and Bento gallery | dev | not started |
-| 4: Desktop/mobile visual review and live `svetengine.com` verify | human | not started |
+| 1: Walking skeleton — `v0.103.0` world shots, Alpine X-ray plates and `showcase.json` gate | dev | done |
+| 2: Swappable `tokens.css` theme contract, self-hosted fonts, emblem and Shiki `<Code />` | dev | done |
+| 3: Alpine X-Ray Hero Curtain, Game-Designer showcase, `u64` carve sandbox and Bento gallery | dev | done |
+| 4: Desktop/mobile visual review and live `svetengine.com` verify | human | done (approved in browser preview; live CDN verify queued for next push) |
 
 ### Notes
 
+- **Phase 1 archived stills:** Cropped `nepal-tarn`, `nepal-night` (`26 px` top/bottom) and `atoll-lagoon`, `fungal-grove`, `notre-dame-nave`, `castle-collapse` (`26 px` top, `136 px` bottom to clear the `SCULPT` belt text strip) from `/home/igor/Work/svet-live-archive/owner-stills/v0.103.0-showcase/` to `1600x900` Lanczos WebP and declared them in `shots.json` `frozen` + `CURATED_SHOTS` with explicit CLI metadata so `shoot-images.mjs` never overwrites them. Added `castle-portal-normals.webp` (`81 KiB`) alongside `castle-portal-steps.webp` (`30 KiB`) in `site/showcase.json` so the Hero Curtain's `Cathedral Nave` preset supports all three X-ray modes (`Shaded`, `Surface Normals`, `Ray Steps`). Captured `svet-editor-specimens.webp` (`82 KiB`) headlessly via an ephemeral offscreen `Editor::new` helper (deleted immediately; `0` tracked changes under `crates/` or `apps/`).
+- **Phase 2 font subsetting:** Scoped `site/src/styles/fonts.css` to Latin + Latin-ext `@fontsource-variable` `.woff2` subsets (`font-display: swap`), cutting dist CSS from `35.37 KiB` to `27.84 KiB` and keeping `site/dist/_astro/` to `9` assets (`0` `.js`).
+- **Phase 3 progressive explainers:** All interactive widgets (`Hero` X-Ray Curtain, `8x8` `u64` Bitwise Carve Sandbox, click-to-load `youtube-nocookie.com` Episode 01 facade, `<dialog>` lightbox and clipboard copy) run in `9.30 KiB` of vanilla inline JS with clean no-JS defaults (`58%` curtain split, pre-populated stone/ore brick, direct YouTube fallback link).
+- **Mode 4 close-review fixes:** Kept `Surface Normals` active when switching the Hero Curtain to `Cathedral Nave` and added `"castle-portal-normals"` to `REQUIRED_SHOWCASE_PLATES`, packed every desktop Bento row to `12/12` (`+mountains-lake`, `-castle-collapse` in `featuredSpanIds`), and replaced empty lightbox `<img src="">` with lazy `/media/nepal-tarn.webp`.
+
 ### Close triggers
 
-- **Public API changed:** none
-- **Budget readings:** `check-site.mjs` ms (`< 200 ms`), `sync-site.mjs` ms (`< 1000 ms`), inline `<script>` bytes (`<= 12 KiB`), CSS bytes (`<= 36 KiB`), eager above-the-fold transfer (`<= 420 KiB`), `README.md` image bytes (`<= 5,000,000 B`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** none (`0` files touched under `crates/` or `apps/`, `Cargo.lock` untouched)
+- **Budget readings:** `check-site.mjs` `182 ms` (`< 200 ms`), `sync-site.mjs` `213 ms` (`< 1000 ms`), inline `<script>` `9.30 KiB` (`9,527 B <= 12 KiB`, `0` framework `.js` bundles in `site/dist/_astro/`), uncompressed CSS `27.84 KiB` (`28,508 B <= 36 KiB`), eager above-the-fold transfer `398.3 KiB` (`407,888 B <= 420 KiB`), `README.md` image bytes `2,528,718 B` (`<= 5,000,000 B`)
+- **Tip check:** `yarn --cwd site lint && format && typecheck && build` exit `0`, `node scripts/ci-cheap.mjs` exit `0` (Phase 3 commit)
+- **Outstanding `human` phases:** none
 
 ## Followups
 

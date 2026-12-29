@@ -20,10 +20,12 @@ pub const DEFAULT_DAY_LENGTH_S: f32 = 1200.0;
 /// `--time` by default: 12:00, in minutes after midnight.
 pub const DEFAULT_TIME_MIN: f64 = 720.0;
 const DAY_MIN: f64 = 1440.0;
-/// `--sun-radius` and `--moon-radius` by default, in degrees: the testbed draws both bodies
-/// wider than the real ones (`svet_render::sky::SUN_ANGULAR_RADIUS`, the engine's default) so
-/// their discs read on screen and their shadows are soft.
+/// `--sun-radius` by default (and pre-Plan-0209 body radius), in degrees: wider than the real
+/// sun (`svet_render::sky::SUN_ANGULAR_RADIUS`) so its disc reads on screen and shadows are soft.
 pub const BODY_RADIUS_DEG: f32 = 3.0;
+/// `--moon-radius` by default, in degrees: balanced in-flight scale for the LRO lunar disc
+/// (Plan 0209 Phase 2).
+pub const DEFAULT_MOON_RADIUS_DEG: f32 = 2.0;
 
 /// The time of day and whether it runs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -55,7 +57,7 @@ impl Default for Clock {
             running: false,
             day_length_s: DEFAULT_DAY_LENGTH_S,
             sun_radius: BODY_RADIUS_DEG.to_radians(),
-            moon_radius: BODY_RADIUS_DEG.to_radians(),
+            moon_radius: DEFAULT_MOON_RADIUS_DEG.to_radians(),
             moon_phase_deg: 0.0,
             fixed_sun: None,
             elapsed_s: 0.0,

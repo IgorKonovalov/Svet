@@ -136,6 +136,9 @@ pub struct RunReport {
     pub load_ms: Option<f64>,
     /// The loading stages in order and the step time each took, in ms (schema 2).
     pub load_stages: Vec<(&'static str, f64)>,
+    /// Device pipeline cache status (`"warm"`, `"cold"`, `"disabled"`, `"unsupported"`), or
+    /// `None` before the device exists (ADR-0150).
+    pub pipeline_cache_status: Option<&'static str>,
     /// A tester benchmark's wait for the far field ahead of its flight (schema 3); `None`
     /// (`null`) for a run that waited for none.
     pub far_fill: Option<FarFill>,
@@ -600,6 +603,8 @@ impl RunReport {
             o.push('}');
         }
         o.push(']');
+        field(&mut o, "pipeline_cache_status");
+        write_or_null(&mut o, self.pipeline_cache_status, write_json_string);
         field(&mut o, "far_fill");
         write_or_null(&mut o, self.far_fill, |o, f| f.write_json(o));
         field(&mut o, "queue");

@@ -4,8 +4,8 @@
 //! - `overlays_pin_ab_split_and_top_down_contour_on_lavapipe` (Plan 0164 Phase 3, `< 25 s` on
 //!   lavapipe): verifies pinning reference frame A, splitting at `0.5` (left = A, right = live B),
 //!   and toggling the top-down elevation/contour map view.
-//! - `streamed_ruins_editor_settles_and_throttles_idle_redraws` (Plan 0164 Phase 4b, `< 15 s` on
-//!   lavapipe): drives a real streamed `Flythrough` (`--source ruins`) wrapped in `Editor`,
+//! - `streamed_ruins_editor_settles_and_throttles_idle_redraws` (Plan 0164 Phase 4b, soak):
+//!   drives a real streamed `Flythrough` (`--source ruins`) wrapped in `Editor`,
 //!   verifying `is_settled` and `is_idle_throttled` engage once residency and bake queue drain
 //!   (even while far/mid-band chunks hold coarse records), `plan_redraw` drops to `<= 2` redraws
 //!   per `1.5 s` of simulated idle time, and input / inspect commands wake immediately.
@@ -799,9 +799,10 @@ fn assert_idle_throttle_and_wakes(
 /// stays unthrottled while streaming/baking, transitions `is_settled() == true` and
 /// `is_idle_throttled() == true` once residency and bake queue drain (even while mid/far-band
 /// chunks keep `coarse > 0` at their band's target tier), drops to `<= 2` redraws over `1.5 s`
-/// of simulated idle time, and wakes immediately on input or inspect commands (`< 15 s` on
+/// of simulated idle time, and wakes immediately on input or inspect commands (soak on
 /// lavapipe).
 #[test]
+#[ignore = "soak"]
 fn streamed_ruins_editor_settles_and_throttles_idle_redraws() {
     let Some(adapter) = svet_render::test_support::software_adapter() else {
         return;

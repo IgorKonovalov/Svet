@@ -5,8 +5,8 @@
 
 use super::*;
 use crate::night::{
-    NIGHT_OFFSETS_BASE, Night, NightTint, NightUniform, SkyBodiesFull, SkyBody, StarCatalog,
-    pack_sky_bodies,
+    MoonMap, NIGHT_OFFSETS_BASE, Night, NightTint, NightUniform, SkyBodiesFull, SkyBody,
+    StarCatalog, pack_sky_bodies,
 };
 
 pub(crate) const NIGHT_WGSL: &str = include_str!("../shaders/night.wgsl");
@@ -16,18 +16,23 @@ pub(super) struct NightState {
     pub(super) night: Option<Night>,
     pub(super) tint: Option<NightTint>,
     pub(super) uniform: wgpu::Buffer,
-    /// Lazily allocated `night_data: array<u32>` holding sky bodies, cube-cell offsets and packed
-    /// stars; `None` until the first `set_star_catalog(Some(..))` or non-empty sky bodies.
+    /// Lazily allocated `night_data: array<u32>` holding sky bodies, cube-cell offsets, packed
+    /// stars and `MoonMap` mips; `None` until the first `set_star_catalog(Some(..))`, non-empty
+    /// sky bodies, or `set_moon_map(Some(..))`.
     data: Option<wgpu::Buffer>,
     /// 16-byte placeholder bound while `data` is `None` (not counted in [`NightState::bytes`]).
     placeholder: wgpu::Buffer,
     data_bytes: u64,
     star_count: u32,
     body_count: u32,
+    moon_map_res: u32,
+    moon_map_offset: u32,
     /// Cached body words (`256 u32` = `16 * 64 B`) so catalog updates preserve active bodies.
     body_words: Vec<u32>,
     /// Cached star offsets + packed stars so body updates preserve the active catalog.
     catalog_words: Vec<u32>,
+    /// Cached packed `MoonMap` mip pyramid words appended into `night_data` (ADR-0148).
+    moon_map_words: Vec<u32>,
 }
 
 impl NightState {
@@ -56,8 +61,11 @@ impl NightState {
             data_bytes: 0,
             star_count: 0,
             body_count: 0,
+            moon_map_res: 0,
+            moon_map_offset: 0,
             body_words: vec![0u32; NIGHT_OFFSETS_BASE as usize],
             catalog_words: Vec::new(),
+            moon_map_words: Vec::new(),
         }
     }
 
@@ -71,8 +79,8 @@ impl NightState {
         self.night.map_or([0.0; 3], |n| n.background)
     }
 
-    /// Bytes occupied by night-sky GPU allocations (`0` while `Night` is `None` and no catalogue
-    /// or sky bodies are allocated).
+    /// Bytes occupied by night-sky GPU allocations (`0` while `Night` and `NightTint` are `None`
+    /// and no catalogue, sky bodies, or `MoonMap` mips are allocated).
     pub(super) fn bytes(&self) -> u64 {
         let uni = if self.night.is_some() || self.tint.is_some() || self.data.is_some() {
             size_of::<NightUniform>() as u64
@@ -88,29 +96,45 @@ impl NightState {
             self.tint.as_ref(),
             self.star_count,
             self.body_count,
+            self.moon_map_offset,
+            self.moon_map_res,
         );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
-    /// Rebuilds or updates `self.data` from `self.body_words` and `self.catalog_words`. Drops
-    /// `self.data` when both are empty so `bytes()` returns to `0`.
+    /// Rebuilds or updates `self.data` from `self.body_words`, `self.catalog_words` and
+    /// `self.moon_map_words`. Drops `self.data` when all three are empty so `bytes()` returns `0`.
     fn sync_data(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
-        if self.star_count == 0 && self.body_count == 0 {
+        if self.star_count == 0 && self.body_count == 0 && self.moon_map_res == 0 {
             self.data = None;
             self.data_bytes = 0;
+            self.moon_map_offset = 0;
             return;
         }
-        let words_len = if self.star_count > 0 {
+        let prefix_words = if self.star_count > 0 {
             NIGHT_OFFSETS_BASE as usize + self.catalog_words.len()
-        } else {
+        } else if self.body_count > 0 {
             NIGHT_OFFSETS_BASE as usize
+        } else {
+            0
         };
+        self.moon_map_offset = if self.moon_map_res > 0 {
+            prefix_words as u32
+        } else {
+            0
+        };
+        let words_len = prefix_words + self.moon_map_words.len();
         let bytes = (words_len * 4) as u64;
         if self.data.is_none() || self.data_bytes != bytes {
             let mut full = Vec::with_capacity(words_len);
-            full.extend_from_slice(&self.body_words);
-            if self.star_count > 0 {
-                full.extend_from_slice(&self.catalog_words);
+            if prefix_words > 0 {
+                full.extend_from_slice(&self.body_words);
+                if self.star_count > 0 {
+                    full.extend_from_slice(&self.catalog_words);
+                }
+            }
+            if self.moon_map_res > 0 {
+                full.extend_from_slice(&self.moon_map_words);
             }
             self.data = Some(wgpu::util::DeviceExt::create_buffer_init(
                 device,
@@ -122,12 +146,21 @@ impl NightState {
             ));
             self.data_bytes = bytes;
         } else if let Some(buf) = &self.data {
-            queue.write_buffer(buf, 0, bytemuck::cast_slice(&self.body_words));
-            if self.star_count > 0 {
+            if prefix_words > 0 {
+                queue.write_buffer(buf, 0, bytemuck::cast_slice(&self.body_words));
+                if self.star_count > 0 {
+                    queue.write_buffer(
+                        buf,
+                        u64::from(NIGHT_OFFSETS_BASE) * 4,
+                        bytemuck::cast_slice(&self.catalog_words),
+                    );
+                }
+            }
+            if self.moon_map_res > 0 {
                 queue.write_buffer(
                     buf,
-                    u64::from(NIGHT_OFFSETS_BASE) * 4,
-                    bytemuck::cast_slice(&self.catalog_words),
+                    u64::from(self.moon_map_offset) * 4,
+                    bytemuck::cast_slice(&self.moon_map_words),
                 );
             }
         }
@@ -181,5 +214,27 @@ impl Frame {
     pub fn set_night_tint(&mut self, tint: Option<NightTint>) {
         self.night.tint = tint;
         self.night.write_uniform(&self.queue);
+    }
+
+    /// Uploads a mipmapped orthographic [`MoonMap`] into `night_data` (`+0` bindings, ADR-0148),
+    /// or `None` to release its storage (`+0 B` while cleared).
+    pub fn set_moon_map(&mut self, map: Option<&MoonMap>) {
+        let device = self.device.clone();
+        let queue = self.queue.clone();
+        match map {
+            Some(m) => {
+                self.night.moon_map_res = m.resolution();
+                self.night.moon_map_words.clear();
+                self.night
+                    .moon_map_words
+                    .extend_from_slice(m.packed_words());
+            }
+            None => {
+                self.night.moon_map_res = 0;
+                self.night.moon_map_words.clear();
+            }
+        }
+        self.night.sync_data(&device, &queue);
+        self.night.write_uniform(&queue);
     }
 }

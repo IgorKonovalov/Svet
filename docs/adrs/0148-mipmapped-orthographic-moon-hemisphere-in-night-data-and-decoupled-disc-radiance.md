@@ -1,8 +1,8 @@
 # ADR-0148: Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-28
-> **Related plan(s):** [Plan 0209](../plans/0209-lro-moon-albedo-relief-and-disc-exposure.md); amends Clause 2 of [ADR-0032](0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md)
+> **Related plan(s):** [Plan 0209](../plans/done/0209-lro-moon-albedo-relief-and-disc-exposure.md); amends Clause 2 of [ADR-0032](0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md)
 
 ## Context
 

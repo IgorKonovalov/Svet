@@ -1,0 +1,35 @@
+{
+  "plates": {
+    "mountains-lake-steps": {
+      "file": "mountains-lake-steps.webp",
+      "matches_shot": "mountains-lake",
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p flythrough -- --headless --settled-start --settle-far --source mountains --shot lake --time 09:30 --lamp off --view steps --render 1920x1080 --frames 1200 --seed 1 --still-at 1199"
+    },
+    "mountains-lake-normals": {
+      "file": "mountains-lake-normals.webp",
+      "matches_shot": "mountains-lake",
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p flythrough -- --headless --settled-start --settle-far --source mountains --shot lake --time 09:30 --lamp off --view normals --render 1920x1080 --frames 1200 --seed 1 --still-at 1199"
+    },
+    "castle-portal-steps": {
+      "file": "castle-portal-steps.webp",
+      "matches_shot": "castle-portal",
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p flythrough -- --headless --settled-start --source outdoor --castle-shot nave --time 17:56 --lamp off --eye 55,1004,555,191,15 --view steps --render 1920x1080 --frames 2000 --seed 1 --still-at 1999"
+    },
+    "castle-portal-normals": {
+      "file": "castle-portal-normals.webp",
+      "matches_shot": "castle-portal",
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p flythrough -- --headless --settled-start --source outdoor --castle-shot nave --time 17:56 --lamp off --eye 55,1004,555,191,15 --view normals --render 1920x1080 --frames 2000 --seed 1 --still-at 1999"
+    },
+    "svet-editor-specimens": {
+      "file": "svet-editor-specimens.webp",
+      "width": 1600,
+      "height": 900,
+      "cap_bytes": 220000,
+      "reproduce": "cargo run --release -p svet-editor -- --source specimens"
+    }
+  }
+}

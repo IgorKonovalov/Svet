@@ -1,0 +1,33 @@
+---
+import GuideLayout from "../layouts/GuideLayout.astro";
+import CreatorHero from "../components/create/CreatorHero.astro";
+import EditorWorkflow from "../components/create/EditorWorkflow.astro";
+import DestructionGameplay from "../components/create/DestructionGameplay.astro";
+import AtmosphereAudio from "../components/create/AtmosphereAudio.astro";
+import TesterPlaybook from "../components/create/TesterPlaybook.astro";
+
+const sections = [
+  { id: "editor-vox", label: "Editor & .vox Workflow" },
+  { id: "specimens-rigs", label: "Specimens & .rig Creatures" },
+  { id: "destruction-collapse", label: "Destruction & Collapse" },
+  { id: "atmosphere-audio", label: "Atmosphere & Acoustics" },
+  { id: "tester-playbook", label: "Zero-Code svet-tester Guide" },
+];
+---
+
+<GuideLayout
+  title="Create with Svet — Game Designer & svet-editor Guide"
+  description="Illustrated workflow guide for game designers and world builders using svet-editor, .vox and .rig pipelines, structural collapse, weather, spatial audio and svet-tester."
+  pathname="/create"
+  crumbLabel="create"
+  accent="world"
+  sections={sections}
+  siblingHref="/architecture"
+  siblingLabel="Architecture & Verified Budgets"
+>
+  <CreatorHero />
+  <EditorWorkflow />
+  <DestructionGameplay />
+  <AtmosphereAudio />
+  <TesterPlaybook />
+</GuideLayout>

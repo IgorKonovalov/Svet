@@ -1,5 +1,17 @@
 ---
 import meta from "../generated/engine-meta.json";
+
+const alpineShot = meta.shots.find((s) => s.id === "mountains-lake");
+const castleShot = meta.shots.find((s) => s.id === "castle-portal");
+
+const alpineSrc = alpineShot?.src ?? "/media/mountains-lake.webp";
+const alpineCli =
+  alpineShot?.cli ??
+  "cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30 --lamp off";
+const castleSrc = castleShot?.src ?? "/media/castle-portal.webp";
+const castleCli =
+  castleShot?.cli ??
+  "cargo run --release -p flythrough -- --source outdoor --castle-shot nave --time 17:56 --lamp off";
 ---
 
 <section class="hero">
@@ -7,161 +19,133 @@ import meta from "../generated/engine-meta.json";
     <div class="hero-copy">
       <div class="hero-badges">
         <span class="badge badge-accent">v{meta.version} · pre-alpha</span>
-        <span class="badge">Rust {meta.rustVersion}+ · WGSL compute</span>
-        <span class="badge">MIT OR Apache-2.0</span>
+        <span class="badge badge-cyan">5–10 cm voxels · 20 km horizons</span>
+        <span class="badge">Rust {meta.rustVersion}+ · MIT OR Apache-2.0</span>
       </div>
-      <h1 class="hero-title">A native Rust voxel engine, ray-marched on the GPU.</h1>
+      <h1 class="hero-title">Sculptable voxel worlds, ray-marched directly on the GPU.</h1>
       <p class="hero-lead">
-        Svet streams 5 cm and 10 cm voxel worlds across a 5-level 4.1 km clipmap and 4–20 km
-        toroidal horizon, with deterministic fixed-point edits, background-baked GI, optical water
-        and rigid-body physics. Pick the crates you need and own your loop.
+        Build destructible 5 cm cathedrals, 1:1 Himalayan peaks and sunlit coral lagoons without
+        triangle meshes or baking pipelines — powered by a deterministic Rust core you can drop into
+        any game loop.
       </p>
 
-      <div class="hero-actions">
-        <a class="btn btn-primary" href={meta.itchUrl}>
-          {" "}
-          Download svet-tester on itch.io{" "}
-        </a>
-        <a class="btn" href={meta.releasesUrl}>
-          {" "}
-          GitHub Releases (Linux · Windows · macOS){" "}
-        </a>
-        <a class="btn" href="https://docs.rs/svet">
-          docs.rs/svet
-        </a>
-        <a class="btn" href="/llms-full.txt">
-          /llms-full.txt
-        </a>
-      </div>
+      <div class="hero-fork">
+        <div class="fork-card fork-creator">
+          <span class="fork-tag">Explore &amp; Design · No Rust needed</span>
+          <div class="fork-actions">
+            <a class="btn btn-primary" href={meta.itchUrl} data-os-cta="itch">
+              Download svet-tester
+            </a>
+            <a class="btn" href="/create">
+              Designer Guide &rarr;
+            </a>
+          </div>
+          <p class="fork-meta">
+            <span data-os-hint>
+              Pre-built for Linux (Vulkan), Windows (Vulkan/DX12) and macOS (Metal).
+            </span>
+            <a href={meta.releasesUrl}>GitHub Releases</a>
+          </p>
+        </div>
 
-      <p class="hero-platforms">
-        Pre-built <code>svet-tester</code> binaries run interactively or benchmark camera paths on
-        <strong>Linux</strong> (Vulkan), <strong>Windows</strong> (Vulkan / DX12) and
-        <strong>macOS</strong> (Metal) with no Rust toolchain required.
-      </p>
-
-      <div class="hero-cmd" role="group" aria-label="Install crate command">
-        <code class="hero-cmd-text">$ cargo add svet</code>
-        <button class="copy-btn" type="button" data-copy="cargo add svet">
-          Copy
-        </button>
+        <div class="fork-card fork-engineer">
+          <span class="fork-tag fork-tag-tech">Build in Rust · 12 modular crates</span>
+          <div class="hero-cmd" role="group" aria-label="Install crate command">
+            <code class="hero-cmd-text">$ cargo add svet</code>
+            <button class="copy-btn" type="button" data-copy="cargo add svet">
+              Copy
+            </button>
+          </div>
+          <p class="fork-meta">
+            <a href="https://docs.rs/svet">docs.rs/svet</a> ·
+            <a href="/architecture">Architecture</a> ·<a href="/llms-full.txt">/llms-full.txt</a>
+          </p>
+        </div>
       </div>
     </div>
 
-    <figure class="hero-media">
-      <img
-        src={meta.hero.src}
-        alt={meta.hero.shows}
-        width={meta.hero.width}
-        height={meta.hero.height}
-        fetchpriority="high"
-        decoding="async"
-      />
-      <figcaption class="hero-caption">
-        <span>{meta.hero.shows}</span>
-        <code class="mono">{meta.hero.cli}</code>
+    <figure
+      class="curtain-shell"
+      data-curtain
+      data-alpine-base={alpineSrc}
+      data-alpine-normals="/showcase/mountains-lake-normals.webp"
+      data-alpine-steps="/showcase/mountains-lake-steps.webp"
+      data-alpine-cli={alpineCli}
+      data-castle-base={castleSrc}
+      data-castle-normals="/showcase/castle-portal-normals.webp"
+      data-castle-steps="/showcase/castle-portal-steps.webp"
+      data-castle-cli={castleCli}
+    >
+      <div class="curtain-toolbar">
+        <div class="pill-group" role="group" aria-label="Hero scene preset">
+          <button class="pill is-active" type="button" data-curtain-scene="alpine">
+            Alpine Lake
+          </button>
+          <button class="pill" type="button" data-curtain-scene="castle">
+            Cathedral Nave
+          </button>
+        </div>
+        <div class="pill-group" role="group" aria-label="GPU buffer X-ray view">
+          <button class="pill" type="button" data-curtain-mode="shaded">
+            Shaded
+          </button>
+          <button class="pill is-active" type="button" data-curtain-mode="normals">
+            Surface Normals
+          </button>
+          <button class="pill" type="button" data-curtain-mode="steps">
+            Ray Steps
+          </button>
+        </div>
+      </div>
+
+      <div class="curtain-stage" data-curtain-stage>
+        <img
+          class="curtain-img"
+          src={alpineSrc}
+          alt="1.5 km alpine glacial valley rendered in Svet with shaded granite peaks, timberline conifers and reflective lake"
+          width="1600"
+          height="900"
+          fetchpriority="high"
+          decoding="async"
+          data-curtain-base-img
+        />
+        <img
+          class="curtain-img curtain-overlay"
+          src="/showcase/mountains-lake-normals.webp"
+          alt="Pixel-registered GPU surface normals buffer for the same alpine glacial valley frame"
+          width="1600"
+          height="900"
+          loading="lazy"
+          decoding="async"
+          data-curtain-xray-img
+        />
+        <span class="curtain-tag curtain-tag-left">Shaded Render</span>
+        <span class="curtain-tag curtain-tag-right" data-curtain-mode-label>
+          GPU X-Ray · Surface Normals
+        </span>
+        <div class="curtain-divider" aria-hidden="true">
+          <span class="curtain-knob">&larr;&rarr;</span>
+        </div>
+        <input
+          class="curtain-range"
+          type="range"
+          min="4"
+          max="96"
+          value="58"
+          aria-label="Drag to wipe between shaded render and GPU X-ray buffer"
+          data-curtain-range
+        />
+      </div>
+
+      <figcaption class="curtain-caption">
+        <span data-curtain-caption-text>
+          Drag across pixel-registered 1600&times;900 frames from <code>flythrough</code> — shaded
+          lighting on the left, live compute normals and 8&sup3; brick-skip steps on the right.
+        </span>
+        <code class="mono" data-curtain-cli-text>
+          {alpineCli}
+        </code>
       </figcaption>
     </figure>
   </div>
 </section>
-
-<style>
-  .hero {
-    padding-block: clamp(2.25rem, 5vw, 3.75rem) clamp(2.75rem, 5vw, 4rem);
-  }
-
-  .hero-copy {
-    max-width: 860px;
-  }
-
-  .hero-badges {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
-    margin-bottom: 1.15rem;
-  }
-
-  .hero-title {
-    margin: 0 0 1rem;
-    font-size: clamp(2rem, 4.4vw, 3.35rem);
-    line-height: 1.09;
-    letter-spacing: -0.03em;
-  }
-
-  .hero-lead {
-    margin: 0 0 1.5rem;
-    font-size: clamp(1rem, 1.5vw, 1.12rem);
-    color: var(--fg-muted);
-    max-width: 70ch;
-  }
-
-  .hero-lead strong {
-    color: var(--fg);
-  }
-
-  .hero-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.65rem;
-    margin-bottom: 1rem;
-  }
-
-  .hero-platforms {
-    margin: 0 0 1.25rem;
-    font-size: 0.86rem;
-    color: var(--fg-dim);
-  }
-
-  .hero-platforms strong {
-    color: var(--fg-muted);
-  }
-
-  .hero-cmd {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.85rem;
-    max-width: 100%;
-    padding: 0.45rem 0.6rem 0.45rem 0.9rem;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-sm);
-    background: var(--bg-code);
-  }
-
-  .hero-cmd-text {
-    font-size: 0.88rem;
-    color: var(--accent-strong);
-    overflow-x: auto;
-  }
-
-  .hero-media {
-    margin: 2rem 0 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    overflow: hidden;
-    background: var(--bg-elevated);
-  }
-
-  .hero-media img {
-    width: 100%;
-    aspect-ratio: 2 / 1;
-    object-fit: cover;
-  }
-
-  .hero-caption {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem 1rem;
-    padding: 0.7rem 1rem;
-    border-top: 1px solid var(--border);
-    font-size: 0.8rem;
-    color: var(--fg-muted);
-  }
-
-  .hero-caption code {
-    font-size: 0.75rem;
-    color: var(--fg-dim);
-    word-break: break-word;
-  }
-</style>

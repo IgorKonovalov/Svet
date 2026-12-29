@@ -1,0 +1,35 @@
+---
+import GuideLayout from "../layouts/GuideLayout.astro";
+import ArchHero from "../components/architecture/ArchHero.astro";
+import ZoomCrateDag from "../components/architecture/ZoomCrateDag.astro";
+import ZoomStorageHorizon from "../components/architecture/ZoomStorageHorizon.astro";
+import ZoomGpuPipeline from "../components/architecture/ZoomGpuPipeline.astro";
+import ZoomThreadsInspect from "../components/architecture/ZoomThreadsInspect.astro";
+import VerifiedBudgets from "../components/architecture/VerifiedBudgets.astro";
+
+const sections = [
+  { id: "crate-dag", label: "Crate DAG & Determinism" },
+  { id: "storage-horizon", label: "8^3 Bricks & 20 km Horizon" },
+  { id: "gpu-pipeline", label: "WGSL Passes & BakeThread" },
+  { id: "threads-inspect", label: "Threads, Wasm & --inspect" },
+  { id: "verified-budgets", label: "Verified docs/nfr.md Budgets" },
+];
+---
+
+<GuideLayout
+  title="Svet Architecture — Crate DAG, Storage, GPU Passes & Verified NFRs"
+  description="Interactive token-styled SVG architecture tour of Svet: determinism boundary, 8^3 u64 bit-plane bricks, 20 km horizon, WGSL compute passes, BakeThread and verified docs/nfr.md benchmarks."
+  pathname="/architecture"
+  crumbLabel="architecture"
+  accent="tech"
+  sections={sections}
+  siblingHref="/create"
+  siblingLabel="Game Designer Create Guide"
+>
+  <ArchHero />
+  <ZoomCrateDag />
+  <ZoomStorageHorizon />
+  <ZoomGpuPipeline />
+  <ZoomThreadsInspect />
+  <VerifiedBudgets />
+</GuideLayout>

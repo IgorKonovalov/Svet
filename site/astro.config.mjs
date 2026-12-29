@@ -5,6 +5,11 @@ export default defineConfig({
   site: "https://svetengine.com",
   output: "static",
   integrations: [sitemap()],
+  markdown: {
+    shikiConfig: {
+      theme: "css-variables",
+    },
+  },
   build: {
     inlineStylesheets: "never",
   },

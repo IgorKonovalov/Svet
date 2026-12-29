@@ -430,8 +430,9 @@ mod tests {
         assert_eq!(portable.clip_quads, 2 * CLIP_QUADS);
     }
 
-    /// `stream_view` widens the cone when given `VIEW_MARGIN_DEG`, so more chunks of a level
-    /// ball fall inside the view than with `0.0` margin.
+    /// `stream_view` widens the turn-margin cone (`holds_clip`) when given `VIEW_MARGIN_DEG`,
+    /// while `startup::far_ground` stays invariant because it filters by the exact camera
+    /// frustum (`frustum_holds_clip`, ADR-0150).
     #[test]
     fn stream_view_widens_with_margin() {
         let camera = Camera {
@@ -445,7 +446,30 @@ mod tests {
         let wide = stream_view(&camera, [1920, 1080], VIEW_MARGIN_DEG);
         let n_tight = crate::startup::far_ground(2, 6, focus, &tight).len();
         let n_wide = crate::startup::far_ground(2, 6, focus, &wide).len();
-        assert!(n_tight > 0 && n_wide > n_tight, "{n_tight} vs {n_wide}");
+        assert!(n_tight > 0 && n_tight == n_wide, "{n_tight} vs {n_wide}");
+        let focus_chunk = focus.chunk();
+        let base = focus_chunk.0.map(|c| c >> 2);
+        let count_cone = |v: &StreamView| -> usize {
+            (-6..=6)
+                .flat_map(|x| (-6..=6).flat_map(move |y| (-6..=6).map(move |z| [x, y, z])))
+                .filter(|&[x, y, z]| {
+                    x * x + y * y + z * z <= 36
+                        && v.holds_clip(
+                            focus_chunk,
+                            svet_world::lod::ClipCoord::new(
+                                2,
+                                [base[0] + x, base[1] + y, base[2] + z],
+                            ),
+                        )
+                })
+                .count()
+        };
+        let cone_tight = count_cone(&tight);
+        let cone_wide = count_cone(&wide);
+        assert!(
+            cone_tight >= n_tight && cone_wide > cone_tight,
+            "cone {cone_tight} vs {cone_wide} (frustum {n_tight})"
+        );
     }
 
     /// Plan 0161 Phase 1: `stream_view` attaches the exact camera frustum inside the widened
