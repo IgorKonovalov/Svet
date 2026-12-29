@@ -158,6 +158,10 @@ fn assert_switch_t0_water_continuity(
 }
 
 fn alpine_valley_lake_world(near_extent: ChunkExtent) -> World {
+    alpine_valley_lake_world_with_ior(near_extent, 1.333)
+}
+
+fn alpine_valley_lake_world_with_ior(near_extent: ChunkExtent, ior: f32) -> World {
     let mut table = MaterialTable::new();
     let rock = table.push(Material {
         albedo: [0.16, 0.15, 0.14],
@@ -174,7 +178,7 @@ fn alpine_valley_lake_world(near_extent: ChunkExtent) -> World {
             LiquidOptics {
                 absorption_m: [0.36, 0.13, 0.08],
                 scattering_m: 0.025,
-                ior: 1.333,
+                ior,
                 wave_scale: 0.0,
             },
         )
@@ -915,7 +919,10 @@ fn overcast_cloud_bsm_stays_seamless_across_switch_t0() {
         return;
     };
     let near_extent = ChunkExtent::new([-2, -2, 0], [8, 2, 9]);
-    let world = alpine_valley_lake_world(near_extent);
+    // Set `ior = 1.0` (`F = 0`) so the test isolates water-body `cloud_bsm_transmittance`
+    // continuity across `switch_t[0]` without per-pixel cumulus-edge variance in `cloud_sky_in`
+    // now that `WaterReflection::Off` is retired (Plan 0207 Phase 1).
+    let world = alpine_valley_lake_world_with_ior(near_extent, 1.0);
 
     let switch_t = [160.0_f32, 640.0, 1600.0, f32::MAX, f32::MAX, 4000.0];
     let mut cfg = GpuWorldConfig::new(MirrorWindow::Fixed(near_extent));
@@ -942,9 +949,7 @@ fn overcast_cloud_bsm_stays_seamless_across_switch_t0() {
     });
     let mut st = frame.settings();
     st.clouds = svet_render::CloudQuality::Medium;
-    // Disable sky/cloud reflections so the test isolates water-body `cloud_bsm_transmittance`
-    // continuity across `switch_t[0]` without per-pixel cumulus-edge variance in `cloud_sky_in`.
-    st.water_reflection = svet_render::settings::WaterReflection::Off;
+    st.water_reflection = svet_render::settings::WaterReflection::Sky;
     frame.apply_settings(&st);
     frame.set_clouds(Some(svet_render::Clouds {
         coverage: 1.0,

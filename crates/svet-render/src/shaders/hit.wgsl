@@ -43,23 +43,6 @@
 
 @group(1) @binding(3) var<storage, read_write> liquid_rec_out: array<vec4<u32>>;
 
-struct LiquidWave {
-    dir_len_amp: vec4<f32>,
-    q_k_w_pad: vec4<f32>,
-};
-
-struct LiquidUniform {
-    time_s: f32,
-    gravity_m_s2: f32,
-    wave_count: u32,
-    wave_active: u32,
-    waves: array<LiquidWave, 8>,
-    wave_origin_x: i32,
-    wave_origin_y: i32,
-    _wave_pad0: i32,
-    _wave_pad1: i32,
-};
-
 @group(1) @binding(4) var<uniform> liquid_params: LiquidUniform;
 
 @group(1) @binding(5) var transmit_out: texture_storage_2d<r32uint, write>;
@@ -396,147 +379,6 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool, check_li
     return out;
 }
 
-// Analytic normal of up to eight footprint-faded metric Gerstner waves plus the toroidal 2D
-// shallow-water heightfield `nabla eta` (ADR-0029, ADR-0135) on a `+z` liquid surface at world
-// voxel point `p_s`, ray distance `t_s` voxels, view ray `d` and material `m`.
-const FAR_WATER_DEPTH_M: f32 = 6.0;
-const HIT_WW_TEXEL_M: f32 = 0.15;
-const HIT_WW_INV_2DX: f32 = 1.0 / 0.30;
-const HIT_WW_NORMAL_GAIN: f32 = 1.55;
-const HIT_WW_MAX_SLOPE: f32 = 0.46;
-
-fn hit_ww_eta_at(g: vec2<i32>, origin: vec2<i32>, z_ref: f32, eta_fallback: f32) -> f32 {
-    let rel = g - origin;
-    let res_i = i32(WATER_WAVE_RES);
-    if (rel.x <= 0 || rel.x >= res_i - 1 || rel.y <= 0 || rel.y >= res_i - 1) {
-        return 0.0;
-    }
-    let uv = g & vec2<i32>(res_i - 1);
-    let b = textureLoad(water_bathy_tex, uv, 0);
-    if (b.y <= 0.0 || abs(b.x - z_ref) >= 0.35) {
-        return eta_fallback;
-    }
-    return textureLoad(water_wave_tex, uv, 0).x;
-}
-
-fn hit_ww_grad_corner(c: vec2<i32>, origin: vec2<i32>, z_ref: f32) -> vec2<f32> {
-    let mask = vec2<i32>(i32(WATER_WAVE_RES) - 1);
-    let uv_c = c & mask;
-    let b_c = textureLoad(water_bathy_tex, uv_c, 0);
-    let eta_c = select(
-        0.0,
-        textureLoad(water_wave_tex, uv_c, 0).x,
-        b_c.y > 0.0 && abs(b_c.x - z_ref) < 0.35,
-    );
-    let ex_p = hit_ww_eta_at(c + vec2<i32>(1, 0), origin, z_ref, eta_c);
-    let ex_m = hit_ww_eta_at(c - vec2<i32>(1, 0), origin, z_ref, eta_c);
-    let ey_p = hit_ww_eta_at(c + vec2<i32>(0, 1), origin, z_ref, eta_c);
-    let ey_m = hit_ww_eta_at(c - vec2<i32>(0, 1), origin, z_ref, eta_c);
-    return vec2<f32>(ex_p - ex_m, ey_p - ey_m) * HIT_WW_INV_2DX;
-}
-
-fn hit_ww_sample_grad(p_s: vec3<f32>, fade_lo: f32, fade_hi: f32) -> vec2<f32> {
-    if (liquid_params.wave_active == 0u) {
-        return vec2<f32>(0.0);
-    }
-    let foot_fade = smoothstep(fade_lo, fade_hi, 10.0 * HIT_WW_TEXEL_M);
-    if (foot_fade <= 0.0) {
-        return vec2<f32>(0.0);
-    }
-    let p_m = p_s * params.voxel_size;
-    let origin = vec2<i32>(liquid_params.wave_origin_x, liquid_params.wave_origin_y);
-    let res_f = f32(WATER_WAVE_RES);
-    let half_span_m = 0.5 * res_f * HIT_WW_TEXEL_M;
-    let center_m = (vec2<f32>(origin) + 0.5 * res_f) * HIT_WW_TEXEL_M;
-    let rel_m = abs(p_m.xy - center_m);
-    let max_rel_m = max(rel_m.x, rel_m.y);
-    if (max_rel_m >= half_span_m - 2.0 * HIT_WW_TEXEL_M) {
-        return vec2<f32>(0.0);
-    }
-    let edge_fade =
-        1.0 - smoothstep(half_span_m - 4.0, half_span_m - 2.0 * HIT_WW_TEXEL_M, max_rel_m);
-    let res_i = i32(WATER_WAVE_RES);
-    let near_g = vec2<i32>(floor(p_m.xy / HIT_WW_TEXEL_M));
-    let near_rel = near_g - origin;
-    if (near_rel.x < 2 || near_rel.x >= res_i - 2 || near_rel.y < 2 || near_rel.y >= res_i - 2) {
-        return vec2<f32>(0.0);
-    }
-    let near_b = textureLoad(water_bathy_tex, near_g & vec2<i32>(res_i - 1), 0);
-    if (near_b.y <= 0.0 || abs(p_m.z - near_b.x) >= 0.35) {
-        return vec2<f32>(0.0);
-    }
-    let g = p_m.xy / HIT_WW_TEXEL_M - vec2<f32>(0.5);
-    let c0 = vec2<i32>(floor(g));
-    let f = clamp(g - vec2<f32>(c0), vec2<f32>(0.0), vec2<f32>(1.0));
-    let g00 = hit_ww_grad_corner(c0, origin, near_b.x);
-    let g10 = hit_ww_grad_corner(c0 + vec2<i32>(1, 0), origin, near_b.x);
-    let g01 = hit_ww_grad_corner(c0 + vec2<i32>(0, 1), origin, near_b.x);
-    let g11 = hit_ww_grad_corner(c0 + vec2<i32>(1, 1), origin, near_b.x);
-    let grad = mix(mix(g00, g10, f.x), mix(g01, g11, f.x), f.y)
-        * (HIT_WW_NORMAL_GAIN * foot_fade * edge_fade);
-    // Smooth Stokes slope saturation keeps bold splash crests below ~25 deg so reflected rays
-    // stay well-behaved and never produce dark downward-facing cliff bands.
-    let g2 = dot(grad, grad);
-    let m2 = HIT_WW_MAX_SLOPE * HIT_WW_MAX_SLOPE;
-    return grad * (HIT_WW_MAX_SLOPE * inverseSqrt(m2 + g2));
-}
-
-fn liquid_wave_normal(
-    p_s: vec3<f32>,
-    t_s: f32,
-    d: vec3<f32>,
-    m: u32,
-    px: vec2<u32>,
-) -> vec3<f32> {
-    let ws = liquid_wave_scale(m);
-    let n_waves = min(liquid_params.wave_count, 8u);
-    if (ws <= 0.0 || (n_waves == 0u && liquid_params.wave_active == 0u)) {
-        return vec3<f32>(0.0, 0.0, 1.0);
-    }
-    let v = params.views[view_of(px)];
-    let pixel_angle = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
-    let footprint_m = max(t_s, 1e-3) * pixel_angle * params.voxel_size;
-    let fade_lo = max(2.0 * footprint_m, 1e-6);
-    let fade_hi = max(4.0 * footprint_m, 2e-6);
-    let sw_grad = hit_ww_sample_grad(p_s, fade_lo, fade_hi) * ws;
-    if (n_waves == 0u && all(sw_grad == vec2<f32>(0.0))) {
-        return vec3<f32>(0.0, 0.0, 1.0);
-    }
-    let p_m = p_s.xy * params.voxel_size;
-    var tx = vec3<f32>(1.0, 0.0, sw_grad.x);
-    var ty = vec3<f32>(0.0, 1.0, sw_grad.y);
-    for (var i = 0u; i < n_waves; i++) {
-        let w = liquid_params.waves[i];
-        let dir = w.dir_len_amp.xy;
-        let lambda = w.dir_len_amp.z;
-        let amp = w.dir_len_amp.w * ws;
-        let fade = smoothstep(fade_lo, fade_hi, lambda);
-        let a_eff = amp * fade;
-        if (a_eff <= 0.0) {
-            continue;
-        }
-        let q = w.q_k_w_pad.x;
-        let k = w.q_k_w_pad.y;
-        let omega = w.q_k_w_pad.z;
-        let ka = k * a_eff;
-        let theta = k * dot(dir, p_m) - omega * liquid_params.time_s;
-        let s = sin(theta);
-        let c = cos(theta);
-        let qka_s = q * ka * s;
-        tx += vec3<f32>(-qka_s * dir.x * dir.x, -qka_s * dir.x * dir.y, ka * dir.x * c);
-        ty += vec3<f32>(-qka_s * dir.x * dir.y, -qka_s * dir.y * dir.y, ka * dir.y * c);
-    }
-    var n = cross(tx, ty);
-    n.z = max(n.z, 1e-4);
-    n = normalize(n);
-    // Keep steep grazing wave crests facing the view ray so Fresnel/Snell stay well-behaved.
-    let nd = dot(-d, n);
-    if (nd < 1e-3) {
-        n = normalize(n - d * (1e-3 - nd));
-    }
-    return n;
-}
-
 // Cooperative 8x8 tile-frustum entity culler (Plan 0190 Phase 3): all 64 lanes cull the
 // entity BVH leaves and per-part AABBs against the tile's 4-plane frustum pyramid in parallel,
 // sort surviving parts front-to-back by their conservative `t_min`, and trace them in lockstep
@@ -674,62 +516,26 @@ fn main(
 
     // Early submerged start check (Plan 0034 Fix 1): test `o` at `t = 0` before running the
     // full-window opaque march so submerged rays looking up skip Pass 0's sky walk and TIR
-    // rays skip the opaque march, light, temporal and filter passes completely (shaded
-    // deterministically in `liquid.wgsl` with zero 1-spp temporal rejection noise).
+    // rays skip the opaque march, light, temporal and filter passes completely.
     if (in_bounds && liquid_on && !COUNT_STEPS && view != VIEW_STEPS) {
-        let inv0 = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
-        let ent0 = enter_window(o, d, inv0);
-        if (ent0.found && ent0.t == 0.0 && ent0.axis < 0) {
-            reset_walk();
-            let c0 = tlookup(ent0.v);
-            if (c0.size == 0 && is_liquid(c0.material)) {
-                submerged_start = true;
-                glass.liquid_hit = true;
-                glass.liquid_t = 0.0;
-                glass.liquid_axis = -1;
-                glass.liquid_material = c0.material;
-                glass.liquid_v = ent0.v;
-                let lex = liquid_exit(o, d, BIG);
-                if (lex.found) {
-                    let p_ex = o + d * lex.t;
-                    if (lex.axis == 2 && d.z > 0.0) {
-                        liq_n = -liquid_wave_normal(
-                            p_ex,
-                            lex.t,
-                            -d,
-                            glass.liquid_material,
-                            gid.xy,
-                        );
-                    } else {
-                        liq_n = select(
-                            vec3<f32>(0.0),
-                            vec3<f32>(-sign(d[lex.axis])),
-                            axis_mask(lex.axis),
-                        );
-                    }
-                    let eta = liquid_ior(glass.liquid_material);
-                    let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
-                    let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
-                    sub_exit_t = lex.t;
-                    submerged_exit = true;
-                    if (sin2_t >= 1.0) {
-                        // Total internal reflection: leave `hit_pos` as a miss and let
-                        // `liquid.wgsl` trace the underwater reflection deterministically.
-                        submerged_tir = true;
-                        skip_march = true;
-                    } else {
-                        // Snell's window: refract out into air and march once in the loop.
-                        let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
-                        rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
-                        if (lex.axis == 2 && d.z > 0.0 && rd.z < 1e-4) {
-                            rd = normalize(vec3<f32>(rd.xy, 1e-4));
-                        }
-                        ro = p_ex + rd * 1e-3;
-                        refracted = true;
-                    }
-                } else {
-                    sub_solid_span = lex.t;
-                }
+        let sub = liquid_probe_submerged(o, d, gid.xy);
+        if (sub.submerged) {
+            submerged_start = true;
+            glass.liquid_hit = true;
+            glass.liquid_t = 0.0;
+            glass.liquid_axis = -1;
+            glass.liquid_material = sub.material;
+            submerged_exit = sub.exited;
+            submerged_tir = sub.tir;
+            sub_exit_t = sub.exit_t;
+            sub_solid_span = sub.solid_span;
+            liq_n = sub.n;
+            if (sub.tir) {
+                skip_march = true;
+            } else if (sub.exited) {
+                ro = sub.ro;
+                rd = sub.rd;
+                refracted = true;
             }
         }
     }
@@ -1000,30 +806,18 @@ fn main(
             glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO, liquid_on);
             if (glass.liquid_hit && glass.liquid_axis >= 0) {
                 let p_s = o + d * glass.liquid_t;
-                if (glass.liquid_axis == 2 && d.z < 0.0) {
-                    liq_n = liquid_wave_normal(
-                        p_s,
-                        glass.liquid_t,
-                        d,
-                        glass.liquid_material,
-                        gid.xy,
-                    );
-                } else {
-                    liq_n = select(
-                        vec3<f32>(0.0),
-                        vec3<f32>(-sign(d[glass.liquid_axis])),
-                        axis_mask(glass.liquid_axis),
-                    );
-                }
+                liq_n = liquid_face_normal(
+                    p_s,
+                    glass.liquid_t,
+                    d,
+                    glass.liquid_axis,
+                    glass.liquid_material,
+                    gid.xy,
+                    true,
+                );
                 let eta = 1.0 / liquid_ior(glass.liquid_material);
-                let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
-                let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
-                let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
                 ro = p_s;
-                rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
-                if (glass.liquid_axis == 2 && d.z < 0.0 && rd.z > -1e-4) {
-                    rd = normalize(vec3<f32>(rd.xy, -1e-4));
-                }
+                rd = liquid_refract_dir(d, liq_n, eta, glass.liquid_axis, true);
                 refracted = true;
                 near_limit = BIG;
                 // Pass 1: march the Snell-refracted ray to the underwater floor and entities.

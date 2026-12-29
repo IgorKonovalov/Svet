@@ -159,7 +159,8 @@ impl Frame {
         let (far_skirt_bind, skirt_tex) = self.prepare_far_skirt(world);
         let (clouds_bind, clouds_bsm_bind, cloud_passes) =
             self.prepare_clouds(encoder, &uni.p, skirt_tex, keep);
-        let liquid_bind = liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit));
+        let liquid_bind =
+            liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit, hit_waves));
         let (rubble_step, rubble_draw) = self.prepare_rubble(world, uni);
         let thermal_draw = self.prepare_thermal_draw(world, &uni.p, keep);
         let lightning = self.prepare_lightning(world, &uni.p, liquid_active);
@@ -250,6 +251,7 @@ impl Frame {
         world: &GpuWorld,
         lt: &super::liquid::LiquidTargets,
         lit: &wgpu::Texture,
+        hit_waves: [&wgpu::Texture; 2],
     ) -> wgpu::BindGroup {
         let t = &self.targets;
         let c = self.cur;
@@ -262,7 +264,9 @@ impl Frame {
         self.binds.io_at(
             &self.device,
             self.pipes.layout(P_LIQUID),
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 17],
+            &[
+                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+            ],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(&t.hit_info[c]),
@@ -279,7 +283,10 @@ impl Frame {
                 Res::Buf(&self.baked.pool),
                 Res::Tex(level_mats),
                 Res::Tex(self.clouds.bsm_tex_or_placeholder(c)),
+                Res::Tex(hit_waves[0]),
+                Res::Tex(hit_waves[1]),
                 Res::Buf(self.night.data_buffer()),
+                Res::Buf(self.liquid.uniform()),
             ],
         )
     }

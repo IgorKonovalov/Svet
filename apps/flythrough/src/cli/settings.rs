@@ -275,6 +275,8 @@ impl Args {
         self.look.bloom = BloomArgs::of(&s);
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
+        self.look.water_foam = s.water_foam;
+        self.look.water_caustics = s.water_caustics;
         self.look.volumetrics = s.volumetrics;
         self.look.clouds = s.clouds;
         self.look.weather = s.weather;
@@ -428,6 +430,11 @@ impl Args {
                 "bloom_strength" => self.look.bloom.strength = s.bloom_strength,
                 "aerial" => self.look.aerial = s.aerial,
                 "water_reflection" => self.look.water_reflection = s.water_reflection,
+                "water_foam" => {
+                    self.look.water_foam = s.water_foam;
+                    given.water_foam = true;
+                }
+                "water_caustics" => self.look.water_caustics = s.water_caustics,
                 "volumetrics" => self.look.volumetrics = s.volumetrics,
                 "clouds" => self.look.clouds = s.clouds,
                 "weather" => self.look.weather = s.weather,
@@ -506,7 +513,7 @@ impl Args {
         base.nepal_shot = self.nepal_shot;
         (base.castle, base.vox_op) = (self.castle, self.vox_op);
         base.vox.clone_from(&self.vox);
-        base.settle_source(false, false, false);
+        base.settle_source(false, false, false, false);
         base.far_draw = RenderSettings::profile(profile).build.far_draw && base.coarse_path();
         base
     }
@@ -620,6 +627,8 @@ impl Args {
             bloom_strength: self.look.bloom.strength,
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
+            water_foam: self.look.water_foam,
+            water_caustics: self.look.water_caustics,
             volumetrics: self.look.volumetrics,
             clouds: self.look.clouds,
             weather: self.look.weather,
@@ -730,6 +739,8 @@ mod tests {
         s.build.record_chunks = Some(crate::stream_record_chunks(s.build.residency));
         // The cave has no coarse path: no far field whatever the profile.
         s.build.far_draw = false;
+        // Shore surf/swash foam defaults to 1.0 only on open sea (`--source beach`), 0.0 elsewhere.
+        s.water_foam = 0.0;
         if !hint {
             s.output_hint = None;
         }

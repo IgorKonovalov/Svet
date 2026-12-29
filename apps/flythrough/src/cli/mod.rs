@@ -398,6 +398,12 @@ pub struct LookArgs {
     /// `--water-reflection`: optical liquid reflection tier (`RenderSettings::water_reflection`,
     /// ADR-0029), the profile's by default.
     pub(crate) water_reflection: svet_render::settings::WaterReflection,
+    /// `--water-foam <0..2>`: coastal surf foam, storm whitecaps and gentle-slope wet-sand swash
+    /// intensity multiplier (`RenderSettings::water_foam`, ADR-0146).
+    pub(crate) water_foam: f32,
+    /// `--water-caustics <0..2>`: seabed wave-Jacobian caustics and submerged sun-shaft intensity
+    /// multiplier (`RenderSettings::water_caustics`, ADR-0146).
+    pub(crate) water_caustics: f32,
     /// `--volumetrics`: 3D froxel participating-media quality tier
     /// (`RenderSettings::volumetrics`, ADR-0133), the profile's by default.
     pub(crate) volumetrics: svet_render::VolumetricQuality,

@@ -1885,7 +1885,7 @@ fn every_editor_inspector_entry_is_wired_or_disabled() {
     assert_top_toolbar_and_pickers(&mut editor, surface);
 
     let all_panels = settings::panels(&editor.model().tree.entries, "");
-    assert_eq!(all_panels.len(), 14, "expected all 14 Inspector tabs");
+    assert_eq!(all_panels.len(), 15, "expected all 15 Inspector tabs");
     let entry_labels: Vec<(String, String)> = all_panels
         .iter()
         .flat_map(|p| {
@@ -1986,3 +1986,6 @@ fn every_editor_inspector_entry_is_wired_or_disabled() {
         );
     }
 }
+
+#[path = "panel_water.rs"]
+mod water;

@@ -2994,3 +2994,32 @@ Settled `gpu frame` stays under `16.6 ms` on both profiles (**`13.89–14.18 ms`
 (`3.96 MiB`) for `RubbleState`'s shared lazy `1920x1080 Depth16Unorm` z-buffer (`+0 B` when rubble
 is active or fire is absent) plus `+5,015,600 B` (`4.78 MiB`) for `ProbeVolume` lazily activated by
 brazier `Light::BOUNCE`.
+
+## Water 1.5: coastal surf foam, beach swash, caustics and submerged sun shafts ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
+
+2-pair interleaved ABBA (`A = main 8777576e5`, `B = 05148cffb`) on `beach shore`, `ruins lake`,
+submerged `beach reef` and submerged `ruins lake` (`--eye 1448.0,1406.0,-685.0,0.0,20.0`, all at
+`--time 12:00 --settle-far --frames 120 --profiler-dump`) plus untimed dry `cave` VRAM identity,
+ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+driver `615.78.08`, `1740 MHz P0` across all 32 timed cells, `1920x1080` output from `960x540`
+internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf lock + 30-frame P0 warmup,
+1-min load `6.58–11.94` loaded: indicative; `live/p5-abba/`,
+[`docs/plans/logs/0207.md`](../plans/logs/0207.md)):
+
+| cell (`1920x1080`, `12:00`) | profile | `hit` A / B (ms) | `liquid` A / B (ms) | `hit + liquid` Δ (ms) | `march GPU p50` B1 / B2 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|
+| `beach shore` (open sea, `foam=1`) | Floor | 2.494 / 2.538 | 2.719 / **2.488** | **-0.187** | **14.971 / 14.624** (met) | 618,841,308 (`+0`) |
+| `beach shore` (open sea, `foam=1`) | Rich | 2.498 / 2.580 | 3.055 / **2.870** | **-0.103** | 17.605 / 18.030 (base 17.52/17.84) | 636,628,188 (`+0`) |
+| `ruins lake` (inland, `foam=0`) | Floor | 1.144 / 1.146 | 0.324 / **0.301** | **-0.021** | **12.042 / 11.975** (met) | 618,841,308 (`+0`) |
+| `ruins lake` (inland, `foam=0`) | Rich | 1.180 / 1.166 | 0.443 / **0.416** | **-0.041** | **14.275 / 13.990** (met) | 636,628,188 (`+0`) |
+| `beach reef` (submerged, `4`/`6`-tap) | Floor | 1.622 / 1.548 | 1.116 / **1.142** | **-0.048** | **11.068 / 11.003** (met) | 618,841,308 (`+0`) |
+| `beach reef` (submerged, `4`/`6`-tap) | Rich | 1.635 / 1.551 | 2.131 / **2.163** | **-0.052** | **13.538 / 13.483** (met) | 636,628,188 (`+0`) |
+| `ruins sub` (submerged, `4`/`6`-tap) | Floor | 1.818 / 1.823 | 0.449 / **0.566** | **+0.122** | **13.876 / 13.833** (met) | 618,841,308 (`+0`) |
+| `ruins sub` (submerged, `4`/`6`-tap) | Rich | 1.815 / 1.845 | 1.116 / **1.277** | **+0.191** | 18.047 / 18.014 (base 17.45/17.50) | 636,628,188 (`+0`) |
+
+All `Floor` cells (above-water and submerged) hold `march GPU p50 <= 14.97 ms` (**met `<= 16.6 ms`**);
+above-water `beach shore` and `ruins lake` are **`-0.021..-0.187 ms` net faster** in `hit + liquid`
+thanks to retiring `WaterReflection::Off` and keeping foam/caustic temporaries disjoint from
+`liquid_trace_world_hit`; submerged `4`/`6`-tap shafts add **`+0.026..+0.117 ms`** `Floor` and
+**`+0.032..+0.161 ms`** `Rich` in `gpu:liquid`; dry `cave` (`551,931,892 B`) and every wet cell hold
+**`+0 B` exact** VRAM.

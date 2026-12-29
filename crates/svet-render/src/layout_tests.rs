@@ -229,7 +229,9 @@ fn liquid_mirror(name: &str) -> Mirror {
             wave_active,
             waves,
             wave_origin_x,
-            wave_origin_y
+            wave_origin_y,
+            foam_scale,
+            caustics_scale
         }),
         "WwImpulse" => mirror!(crate::WaveImpulse {
             pos_z_r = pos_xy_m,
