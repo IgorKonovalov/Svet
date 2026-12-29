@@ -99,7 +99,7 @@ pub water_caustics: f32, // CLI: `--water-caustics <0..2>`, settings.toml: `wate
 | 1: Walking skeleton — grazing Nyquist filter, finite-crest chop, `cloud_bsm` water shadows, nadir blend and `WaterReflection::Off` removal | dev | done (see `docs/plans/logs/0207.md`; rig update in `continuity.rs` uses `ior = 1.0` in place of retired `WaterReflection::Off`, plus `cli/tests/outdoor.rs` 3-arm cycle) |
 | 2: `water_foam`, storm whitecaps, `water_bathy` sea-stack wraparound surf foam and gentle-slope beach swash | dev | done (see `docs/plans/logs/0207.md`; split `apps/flythrough/src/settings_file/helpers.rs` out of `fields.rs` to keep `fields.rs` at 733 lines) |
 | 3: `water_caustics`, wave-Jacobian seabed caustics, submerged sun shafts, Snell motion fix and `Group::Water` Inspector | dev | done (see `docs/plans/logs/0207.md`; split `panel_water.rs` and `gpu_liquid_coastal/caustics.rs` to stay within test file-size caps) |
-| 4: Owner Linux look window across `beach`, `mountains` lake and `ruins` underwater dive | human | not started |
+| 4: Owner Linux look window across `beach`, `mountains` lake and `ruins` underwater dive | human | done (approved `beach`, `mountains`, caustics & submerged sunbeams; Phase 5 disables default shore surf/swash foam on non-open-sea inland water bodies) |
 | 5: Tuning, accept `ADR-0146`, lavapipe goldens and RTX 3080 NFR §2/§3 readings | dev | not started |
 
 ### Notes
@@ -113,6 +113,6 @@ pub water_caustics: f32, // CLI: `--water-caustics <0..2>`, settings.toml: `wate
 - **Public API changed:** `svet_render::RenderSettings::{water_foam, water_caustics}`, `svet_render::settings::WaterReflection::Off` removed (`pub(crate)` `Frame::set_water_{foam,caustics}` applied via `Frame::apply_settings`; `scripts/check-surface.mjs` and `FRAME_PUB_FNS` unchanged)
 - **Budget readings:** `docs/nfr.md` §2 (`gpu:hit` + `gpu:liquid` above-water and submerged 2-pair RTX 3080 ABBA on `beach shore` & `ruins lake` Floor/Rich 1080p) and §3 (`+0 B` VRAM delta verified)
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none
 
 ## Followups
