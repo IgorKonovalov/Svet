@@ -88,7 +88,7 @@ export interface NfrDigest {
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `sync-site.mjs` NFR standings extractor, `Dockerfile` sync and multi-route layout | dev | done (added `site/src/styles/guides.css` so `global.css` stays under 1,200 lines) |
-| 2: `/create` — Illustrated Game-Designer & `svet-editor` workflow route | dev | not started |
+| 2: `/create` — Illustrated Game-Designer & `svet-editor` workflow route | dev | done |
 | 3: `/architecture` — Multi-zoom token-SVG engine tour and synced `nfr.md` benchmark tables | dev | not started |
 | 4: Cross-route browser review and live `svetengine.com/{create,architecture}` verify | human | not started |
 

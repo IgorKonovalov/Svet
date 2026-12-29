@@ -103,12 +103,17 @@ const {
           : /Linux/i.test(ua)
             ? "Linux"
             : "";
-      const cta = q("[data-os-cta]");
-      const hint = q("[data-os-hint]");
-      if (os && cta) cta.textContent = `Download svet-tester for ${os}`;
-      if (os && hint) {
+      if (os) {
         const gfx = os === "Windows" ? "Vulkan / DX12" : os === "macOS" ? "Metal" : "Vulkan";
-        hint.textContent = `Detected ${os} (${gfx}) — also available for Linux, Windows and macOS.`;
+        document
+          .querySelectorAll("[data-os-cta]")
+          .forEach((el) => (el.textContent = `Download svet-tester for ${os}`));
+        document
+          .querySelectorAll("[data-os-hint]")
+          .forEach(
+            (el) =>
+              (el.textContent = `Detected ${os} (${gfx}) — also available for Linux, Windows and macOS.`),
+          );
       }
       const links = Array.from(document.querySelectorAll("[data-toc-link]"));
       if (links.length && "IntersectionObserver" in window) {

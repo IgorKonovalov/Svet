@@ -1,0 +1,138 @@
+---
+import meta from "../../generated/engine-meta.json";
+
+const controls = [
+  {
+    keys: ["W", "A", "S", "D"],
+    action: "Fly or walk across the voxel world (G switches Walk / Fly)",
+  },
+  { keys: ["Space", "C"], action: "Rise / sink in flight, or jump & climb 1.2 m ledges on foot" },
+  {
+    keys: ["Shift", "Shift+Ctrl"],
+    action: "4x fast flight, or 32x turbo glide (96 m/s) across 20 km horizons",
+  },
+  {
+    keys: ["LMB", "RMB"],
+    action: "Dig voxel sphere / Fill voxels (in Placement mode: Place / Cancel)",
+  },
+  { keys: ["1..9", "B"], action: "Arm creative belt slot 1..9, or open Unified Asset Palette" },
+  { keys: ["P", "R"], action: "Drop an interactive rigid-body prop / Rotate placement ghost" },
+  {
+    keys: ["Tab"],
+    action: "Open searchable settings drawer (time, weather, audio, collapse, look)",
+  },
+  {
+    keys: ["F4", "F9"],
+    action: "Cycle render profile (Floor / Portable / Rich) or GPU X-ray buffers",
+  },
+  { keys: ["F2", "F1"], action: "Cycle live GPU pass / VRAM telemetry HUD or full Keys overlay" },
+];
+
+const tourScenes = [
+  {
+    name: "1:1 Khumbu Himalayas",
+    badge: "20 km Relief",
+    desc: "Public-domain NASADEM terrain around Ama Dablam (6,812 m) and Dingboche glacial tarn.",
+    cli: "cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00",
+  },
+  {
+    name: "5 cm Notre-Dame de Paris",
+    badge: "5 cm Scale",
+    desc: "Full cathedral nave, backlit West Rose stained glass, clerestory shafts and Ile de la Cite.",
+    cli: "cargo run --release -p flythrough -- --source notre-dame --shot nave",
+  },
+  {
+    name: "Tropical Coral Atoll",
+    badge: "Ocean & Karst",
+    desc: "Turquoise lagoon optics, palm motus, Seychelles granite sea-stacks and open 20 km sea.",
+    cli: "cargo run --release -p flythrough -- --source beach --shot overlook",
+  },
+  {
+    name: "Specimens Studio (Editor)",
+    badge: "svet-editor",
+    desc: "Interactive egui studio plinth for live flora habits, seed scrubbing and sun angles.",
+    cli: "cargo run --release -p svet-editor -- --source specimens",
+  },
+];
+---
+
+<section id="tester-playbook" class="guide-section">
+  <p class="eyebrow">05 · Zero-Code Evaluation</p>
+  <h2 class="guide-h2">
+    Playtest <code>svet-tester</code> in two minutes — no Rust toolchain required
+  </h2>
+  <p class="guide-copy">
+    Want to feel carving, structural collapse, 3D storm fronts and 5 cm scale on your own GPU before
+    writing a line of code? Download the signed-archive <code>svet-tester</code> launcher from
+    itch.io or GitHub Releases, pick a scene preset and fly straight in.
+  </p>
+
+  <div class="guide-card">
+    <div class="guide-badges">
+      <span class="badge badge-accent">Pre-built Binaries · v{meta.version}</span>
+      <span class="badge">Linux · Windows · macOS</span>
+    </div>
+    <h3>Quick-Play Launcher &amp; Hardware Report</h3>
+    <p data-os-hint>
+      Pre-built for Linux (Vulkan), Windows (Vulkan/DX12) and macOS (Metal) — includes interactive
+      free-flight scenes plus one-click automated benchmark runs.
+    </p>
+    <div class="guide-actions">
+      <a class="btn btn-primary" href={meta.itchUrl} data-os-cta="itch">
+        Download svet-tester
+      </a>
+      <a class="btn" href={meta.releasesUrl}>
+        GitHub Releases
+      </a>
+      <a class="btn btn-tech" href="/architecture#verified-budgets">
+        See Verified Benchmarks
+      </a>
+    </div>
+  </div>
+
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Keys</th>
+          <th>
+            Action inside <code>svet-tester</code> / <code>flythrough</code>
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {controls.map((c) => (
+          <tr>
+            <td>
+              {c.keys.map((k, i) => (
+                <>
+                  {i > 0 && " / "}
+                  <kbd class="kbd-key">{k}</kbd>
+                </>
+              ))}
+            </td>
+            <td>{c.action}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="guide-cards-2">
+    {tourScenes.map((scene) => (
+      <article class="guide-card">
+        <div class="guide-badges">
+          <span class="badge badge-cyan">{scene.badge}</span>
+        </div>
+        <h3>{scene.name}</h3>
+        <p>{scene.desc}</p>
+        <div class="cli-strip">
+          <code>{scene.cli}</code>
+          <button class="copy-btn" type="button" data-copy={scene.cli}>
+            Copy
+          </button>
+        </div>
+      </article>
+    ))}
+  </div>
+</section>

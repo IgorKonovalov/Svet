@@ -1,0 +1,142 @@
+---
+import { Code } from "astro:components";
+
+const acousticRows = [
+  {
+    layer: "Direct occlusion",
+    probe: "World::trace_materials",
+    effect:
+      "Steps straight through live voxels between emitter and listener: thick stone walls muffle voices while a single breached murder-hole lets sound rush through.",
+  },
+  {
+    layer: "Early reflections",
+    probe: "16-ray acoustic fan",
+    effect:
+      "Bounces distance-delayed reflections off real canyon cliffs, timber halls and freshly carved corridors without hand-placed reverb boxes.",
+  },
+  {
+    layer: "Cavern FDN reverb",
+    probe: "Live enclosure ratio",
+    effect:
+      "Blends dry open-air hills into resonant subterranean cathedrals seamlessly as players step through a doorway or dig deeper underground.",
+  },
+  {
+    layer: "WeatherSynth",
+    probe: "Overhang shelter + 343 m/s",
+    effect:
+      "0 B WAVs: procedural 5-band rain, wind and snow muffled under overhangs, 2.4 s post-rain eaves drips and distance-delayed thunder.",
+  },
+  {
+    layer: "WeatherZone volumes",
+    probe: "Bounded cave pockets",
+    effect:
+      "Place subterranean water drips, drifting fungal spores or crackling electric arcs inside specific caverns independent of surface sky weather.",
+  },
+];
+
+const atmosSnippet = `use svet::audio::{Acoustics, Listener, Mixer, PlaySettings};
+use svet::render::{Weather, WeatherState};
+
+// 1. Dial dynamic sky & storm state without wall-clock drift:
+let mut weather = Weather::new(WeatherState::storm());
+weather.step(dt_secs);
+frame.set_weather(weather.snapshot());
+
+// 2. Probe the live voxel world for occlusion, echoes & cave reverb (0.74 ms / 32 voices):
+let mut acoustics = Acoustics::new(mixer.clock());
+acoustics.update(&world, &listener, &mut mixer);`;
+---
+
+<section id="atmosphere-audio" class="guide-section">
+  <p class="eyebrow">04 · Light, Weather &amp; Spatial Sound</p>
+  <h2 class="guide-h2">
+    One clock drives sunlit mist, storm fronts, starfields &amp; acoustic reverb
+  </h2>
+  <p class="guide-copy">
+    Designers author mood with high-level knobs instead of manually placing hundreds of fake light
+    cards and audio trigger zones. Scrub time-of-day from golden sunrise mist through midday coral
+    caustics to a moonlit sky with <strong>9,096 BSC5 J2000 stars</strong>, trigger moving rain or
+    snow fronts with 3D forked lightning, and let <code>svet-audio</code> probe the exact voxel
+    geometry for HRTF occlusion and cavern reverb.
+  </p>
+
+  <div class="guide-cards-2">
+    <figure class="guide-plate">
+      <img
+        src="/media/atoll-lagoon.webp"
+        alt="Sunlit turquoise coral lagoon, palm-crowned motus, granite karst stacks, cumulus clouds and 20 km open ocean horizon"
+        width="1600"
+        height="900"
+        loading="lazy"
+        decoding="async"
+      />
+      <figcaption>
+        <span>
+          Physically based liquid absorption, shallow-water wave normals, cumulus clouds and a 20 km
+          horizon.
+        </span>
+        <span class="badge badge-cyan">Water &amp; Clouds</span>
+      </figcaption>
+    </figure>
+
+    <figure class="guide-plate">
+      <img
+        src="/media/nepal-night.webp"
+        alt="Moonlit 1:1 Khumbu Himalayan peaks under full moon, starfield and swirling high night cirrus"
+        width="1600"
+        height="900"
+        loading="lazy"
+        decoding="async"
+      />
+      <figcaption>
+        <span>
+          Full day-to-night cycle: lunar elevation, Milky Way star catalog and high-altitude cirrus.
+        </span>
+        <span class="badge badge-violet">Night Sky</span>
+      </figcaption>
+    </figure>
+  </div>
+
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Acoustic / weather layer</th>
+          <th>Driven by</th>
+          <th>Result when the world changes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {acousticRows.map((r) => (
+          <tr>
+            <td>
+              <strong>{r.layer}</strong>
+            </td>
+            <td>
+              <code>{r.probe}</code>
+            </td>
+            <td>{r.effect}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <details class="prog-callout">
+    <summary>
+      <span>
+        For your programmer · <code>Weather</code> &amp; <code>svet-audio</code> HRTF probing
+      </span>
+    </summary>
+    <div class="prog-body">
+      <p>
+        <code>svet-audio</code> runs lock-free on the <code>cpal</code> callback (
+        <code>0.43 ms</code>
+        for 32 turning HRTF voices; <code>0.016 ms</code> full storm <code>WeatherSynth</code>). See
+        <a href="https://docs.rs/svet-audio">docs.rs/svet-audio</a> and
+        <a href="https://docs.rs/svet-render">docs.rs/svet-render</a>.
+      </p>
+      <Code code={atmosSnippet} lang="rust" theme="css-variables" />
+    </div>
+  </details>
+</section>

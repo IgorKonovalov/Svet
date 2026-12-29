@@ -1,0 +1,150 @@
+---
+import { Code } from "astro:components";
+
+const hookRows = [
+  {
+    hook: "Material::payload",
+    what: "Opaque 64-bit consumer ID on every material row",
+    designUse:
+      "Bind ore seams, timber grades or magical crystal rows directly to your game's loot tables, crafting recipes or faction ownership — zero gameplay hardcoded in the engine.",
+  },
+  {
+    hook: "EditResult::changed_from",
+    what: "Exact [(MaterialId, u32)] count + touched chunk box",
+    designUse:
+      "Every tunnel carve, grenade crater or mining swing returns exact voxel totals synchronously: feed inventories, repair bills and destruction scores straight from real geometry.",
+  },
+  {
+    hook: "MaterialFlags::INDESTRUCTIBLE",
+    what: "Per-material uncarvable flag",
+    designUse:
+      "Protect bedrock floors, boss vault cores or arena borders; Mode::Carve skips flagged voxels automatically without special-casing brush shapes.",
+  },
+  {
+    hook: "Material::hardness",
+    what: "Per-material strength tier (u8)",
+    designUse:
+      "Gate pickaxe tiers, siege rams or explosive radii in your game rules before applying an EditOp or ragged blast mask.",
+  },
+  {
+    hook: "find_unsupported + find_overstressed",
+    what: "Floating-island & cantilever shear queries (< 1.0 ms)",
+    designUse:
+      "Undermine a bridge pier, castle spire or tree trunk and detached geometry hands off to svet-physics as a tumbling compound rigid body plus GPU Tier 3 micro-rubble.",
+  },
+  {
+    hook: "MaterialFlags::LIQUID",
+    what: "Metric optics, buoyancy & deterministic flooding",
+    designUse:
+      "Breach a reservoir wall or subterranean cistern to flood tunnels, float buoyant debris and muffle submerged audio automatically.",
+  },
+];
+
+const destructionSnippet = `use svet::world::{
+    Anchors, CoarseGrid, EditOp, FIXED_ONE, Fixed3, MaterialFlags, Mode, StressSettings,
+    SupportSettings, find_overstressed, find_unsupported,
+};
+
+// 1. Apply a deterministic blast & read exact loot yields synchronously:
+let dug = writer.apply(&EditOp::sphere(
+    Fixed3::voxels([64, 48, 28]), 12 * FIXED_ONE, Mode::Carve,
+))?;
+for (mat_id, voxel_count) in &dug.changed_from {
+    let loot_table_id = world.materials().get(*mat_id).map(|m| m.payload);
+    // grant resources by loot_table_id * voxel_count
+}
+
+// 2. Check both detached islands and overstressed masonry abutments (< 1 ms CPU):
+let changed_cells = coarse_grid.update(&world, &dug);
+let floating = find_unsupported(&world, &coarse_grid, &SupportSettings::DEFAULT, &anchors, &changed_cells);
+let shears = find_overstressed(&world, &coarse_grid, &StressSettings::DEFAULT, &anchors, &changed_cells);`;
+---
+
+<section id="destruction-collapse" class="guide-section">
+  <p class="eyebrow">03 · Destruction as Gameplay</p>
+  <h2 class="guide-h2">Every carve returns exact yields — and unsupported masonry falls</h2>
+  <p class="guide-copy">
+    In Svet, digging is not a cosmetic decal painted over a static collider. Every edit mutates the
+    authoritative integer brick map, returns exact per-material voxel counts, updates coarse
+    navigation and acoustic paths, re-bakes bounced indirect light automatically, and flags floating
+    or overloaded spans to topple under fixed-point rigid-body physics.
+  </p>
+
+  <div class="guide-cards-2">
+    <figure class="guide-plate">
+      <img
+        src="/media/castle-collapse.webp"
+        alt="Breached Gothic castle church spire detaching and buckling mid-air as a fixed-point compound rigid body"
+        width="1600"
+        height="900"
+        loading="lazy"
+        decoding="async"
+      />
+      <figcaption>
+        <span>
+          Constitutive stress &amp; support queries detach breached towers into tumbling{" "}
+          <code>svet-physics</code> bodies.
+        </span>
+        <span class="badge badge-emerald">Compound Rigid Body</span>
+      </figcaption>
+    </figure>
+
+    <figure class="guide-plate">
+      <img
+        src="/media/dig.webp"
+        alt="Animated loop of deterministic runtime voxel carving inside a cave with live bounced GI re-lighting"
+        width="960"
+        height="540"
+        loading="lazy"
+        decoding="async"
+      />
+      <figcaption>
+        <span>
+          Live carving updates collision, bounced GI and acoustic occlusion in the same
+          deterministic loop.
+        </span>
+        <span class="badge badge-accent">Live Re-Lighting</span>
+      </figcaption>
+    </figure>
+  </div>
+
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Engine hook</th>
+          <th>Data returned / stored</th>
+          <th>How designers wire gameplay</th>
+        </tr>
+      </thead>
+      <tbody>
+        {hookRows.map((r) => (
+          <tr>
+            <td>
+              <code>{r.hook}</code>
+            </td>
+            <td>{r.what}</td>
+            <td>{r.designUse}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <details class="prog-callout">
+    <summary>
+      <span>
+        For your programmer · Carve yields, <code>INDESTRUCTIBLE</code> &amp; collapse queries
+      </span>
+    </summary>
+    <div class="prog-body">
+      <p>
+        100 radius-1 m sphere carves complete in <code>0.87 ms</code> CPU on Ryzen 9 5900HS;
+        combined <code>find_unsupported + find_overstressed</code> completes in
+        <code>0.97 ms</code>. See <a href="https://docs.rs/svet-world">docs.rs/svet-world</a> and
+        <a href="https://docs.rs/svet-physics">docs.rs/svet-physics</a>.
+      </p>
+      <Code code={destructionSnippet} lang="rust" theme="css-variables" />
+    </div>
+  </details>
+</section>
