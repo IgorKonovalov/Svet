@@ -108,7 +108,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 ## What this plan does NOT do
 
-- Does not implement Planck blackbody fire emission, buoyant smoke-plume ceiling deflection, coupled flickering thermal lights or `svet-editor` media placement (deferred to [Plan 0181](../0181-volumetric-fire-plumes-and-editor-media-placement.md)).
+- Does not implement Planck blackbody fire emission, buoyant smoke-plume ceiling deflection, coupled flickering thermal lights or `svet-editor` media placement (deferred to [Plan 0181](0181-volumetric-fire-plumes-and-editor-media-placement.md)).
 - Does not add volumetric cloud shells or projected cloud shadow maps ([ADR-0030](../../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md), Clouds 1).
 - Does not add a consumer-writable 3D cellular smoke voxel grid (future optional density input feeding `froxel_scatter` if needed after [ADR-0094](../../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)).
 

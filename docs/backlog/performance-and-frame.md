@@ -61,7 +61,7 @@ Heavy ray-marching and volumetric WGSL compute shaders often sit near a GPU hard
 ## Open-air low-sun far-slice froxel shadow amortization (Plan 0180, 2026-12-26)
 
 On RTX 3080 Laptop 1080p ([Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), `c2b49862`), `froxel_depth + froxel_scatter + froxel_integrate` meets `<= 0.85 / 1.65 ms` on `castle` (`0.734 / 1.251 ms`) and `cave` (`0.376 / 0.517 ms`), while open-air low-sun `ruins` (`1.448 / 2.332 ms`) and `forest` (`1.407 / 2.511 ms`) keep total GPU `9.8–13.0 ms <= 16.6 ms` because surrounding canyon ridges and multi-layer canopy prevent `froxel_sun_clears_window_mip5` from early-accepting. Amortizing far `[24 m, 96 m]` open-air sun-shadow slices across 2 frames (checkerboard temporal update) or switching far slices to coarser mip-level DDA walks should cut open-air `froxel_scatter` under `0.85 / 1.65 ms` without changing indoor shaft sharpness.
-**Pick up:** alongside [Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) or [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`).
+**Pick up:** alongside [Plan 0181](../plans/done/0181-volumetric-fire-plumes-and-editor-media-placement.md) or [Plan 0110](../plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) (`SHADER_F16`).
 
 ## 96 m/s `r_full = 32` `take arrivals` / `world.changes` pull contention and CPU `ClipChunk` retention (Plan 0204 close, 2026-12-27)
 

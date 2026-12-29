@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0181`, `0182`, `0187`, `0207`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0174`, `0182`, `0187`, `0207`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -69,7 +69,7 @@ From the `2026-12-23` `georgevibing/raysynapse` teardown (`docs/body-shade.md`, 
 
 ## Opt-in HDR display output (`Hdr::available`, FP16 scRGB and `paperWhite` HUD, owner, 2026-12-23)
 
-From the `2026-12-23` `georgevibing/raysynapse` teardown (`docs/hdr-display.md`): `svet-render` already shades in linear HDR (`composite_target_hdr.wgsl`, [Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md) hue-keeping tone map, bloom, auto-exposure), yet presents 8-bit SDR only. Add an opt-in `Presenter` output mode (`Hdr::Off | Available | Always`) configuring an FP16 scRGB / extended float surface when the active monitor supports HDR, anchoring diffuse white and the HUD at `paperWhite` (default `203` nits) while bright emissive crystals, fire plumes ([Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md)), stained glass and sunset skies lift into display headroom, with automatic SDR fallback and a readable `reason` when moving between monitors. Keep offline `--take` video exports BT.709 SDR-graded by default via [Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md) so YouTube/X uploads never suffer raw `bt2020/smpte2084` HDR10 washed-out SDR fallback delays (`51U_x3UWURw` lesson).
+From the `2026-12-23` `georgevibing/raysynapse` teardown (`docs/hdr-display.md`): `svet-render` already shades in linear HDR (`composite_target_hdr.wgsl`, [Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md) hue-keeping tone map, bloom, auto-exposure), yet presents 8-bit SDR only. Add an opt-in `Presenter` output mode (`Hdr::Off | Available | Always`) configuring an FP16 scRGB / extended float surface when the active monitor supports HDR, anchoring diffuse white and the HUD at `paperWhite` (default `203` nits) while bright emissive crystals, fire plumes ([Plan 0181](../plans/done/0181-volumetric-fire-plumes-and-editor-media-placement.md)), stained glass and sunset skies lift into display headroom, with automatic SDR fallback and a readable `reason` when moving between monitors. Keep offline `--take` video exports BT.709 SDR-graded by default via [Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md) so YouTube/X uploads never suffer raw `bt2020/smpte2084` HDR10 washed-out SDR fallback delays (`51U_x3UWURw` lesson).
 **Pick up:** after [Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md)'s hue-keeping tone map settles or when verifying HDR panels on Windows/Linux/macOS.
 
 ## World-space multi-bounce colour bleed (SHARC-style non-neural radiance cache, owner, 2026-12-25)
