@@ -112,7 +112,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Gamepad support in window](backlog/tooling-and-process.md#the-menu-with-a-gamepad-in-a-window-2026-11-16) (11-16) — next gamepad session
 - [`svet-dst` storm shrink fails under heavy load](backlog/tooling-and-process.md#svet-dsts-storm-shrink-fails-under-heavy-parallel-load-plan-0129-close-2026-12-05) (12-05) — before next `svet-dst` plan
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views
-- [Contributor onboarding: `CONTRIBUTING.md` and Discussions](backlog/tooling-and-process.md#contributor-onboarding-contributingmd-discussions-and-starter-issues-owner-2026-12-19) (12-19) — community links and starter issues
 - [Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries](backlog/tooling-and-process.md#coverage-guided-fuzzing-cargo-fuzz-on-decoders-and-boundaries-owner-2026-12-20) (12-20) — nocturnal fuzzing + pinned crash corpus in CI
 - [Miri and ThreadSanitizer checks on `unsafe` and concurrent paths](backlog/tooling-and-process.md#miri-and-threadsanitizer-checks-on-unsafe-and-concurrent-paths-owner-2026-12-20) (12-20) — Miri on production `unsafe` sites and weekly TSan in soak
 - [Verify first green macOS CI and release archive run on main](backlog/tooling-and-process.md#verify-first-green-macos-ci-and-release-archive-run-on-main-plan-0175-close-2026-12-21) (12-21) — pending live CI/release check & physical-Mac report zip

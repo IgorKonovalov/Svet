@@ -32,11 +32,6 @@ Headless unit tests cover `gilrs` pad routing (`Plan 0080`, `ADR-0019`); one liv
 A post-composite depth-tested line-segment pass in `svet-render` fed an app-owned segment list each frame to visualize chunk AABBs, cylinder sweeps, `CoarseGrid` / `WalkableMap` cells, light reaches and bake jobs (`M7` debug views).
 **Pick up:** first M7 spatial debug-view plan.
 
-## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
-
-Root `README.md` currently lists no community channel or contribution guide for external visitors. Add a concise `CONTRIBUTING.md` (prerequisites, `scripts/ci-cheap.mjs`, conventional commits, crate ownership), link GitHub Discussions or Discord from `README.md`, and maintain a small set of self-contained starter issues.
-**Pick up:** ready now, ahead of the next public video devlog or `crates.io` push.
-
 ## Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries (owner, 2026-12-20)
 
 Audits (`2026-12-15-weekly.md`, `2026-12-17-deep-audit.md`) showed boundary/corrupt inputs slipping past happy-path unit tests. Add a `fuzz/` harness covering `LogFile::decode`, `Prefab::decode`, `svet_net::Message`, `.vox`/`.rig`/`.voxtext`/`MaterialFile` (`svet-assets`), `Hrtf::load` (`svet-audio`), `WorldLimits` fixed-point edits, and `svet-script-wasm` host calls; run time-boxed nocturnal fuzzing in `scripts/soak-night.sh` and replay pinned crash corpora in CI.
