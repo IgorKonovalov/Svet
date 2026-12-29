@@ -7,7 +7,8 @@
 //   @group(0) @binding(25) uniform  night       NightUniform (night.rs)
 //   @group(2) @binding(17) storage  night_data  array<u32>: 16 sky bodies (words 0..256),
 //                                               6*32*32+1 cell offsets (words 256..6401),
-//                                               packed GpuStar records (4 words/star from 6401)
+//                                               packed GpuStar records (4 words/star from 6401),
+//                                               optional mipmapped orthographic MoonMap (ADR-0148)
 
 struct NightUniform {
     cel_col0: vec3<f32>,
@@ -28,8 +29,10 @@ struct NightUniform {
     tint_strength: f32,
     tint_log_lo: f32,
     tint_log_hi: f32,
-    _pad_tint0: u32,
-    _pad_tint1: u32,
+    moon_map_offset: u32,
+    moon_map_res: u32,
+    moon_disc: vec3<f32>,
+    moon_relief: f32,
 };
 
 @group(0) @binding(25) var<uniform> night: NightUniform;
@@ -73,10 +76,275 @@ fn apply_night_tint(c: vec3<f32>, ex: f32) -> vec3<f32> {
     return mix(c, y_pre * night.tint_hue, w);
 }
 
+// Attenuates Purkinje `apply_night_tint` across moon-disc coverage on open sky miss pixels
+// so cool night tint leaves warm lunar regolith chromaticity untouched (ADR-0148, Plan 0209).
+fn apply_night_tint_sky(
+    c: vec3<f32>,
+    ex: f32,
+    d: vec3<f32>,
+    px: vec2<u32>,
+    is_sky_miss: bool,
+) -> vec3<f32> {
+    if ((night.flags & NIGHT_TINT_ON) == 0u || night.tint_strength <= 0.0) {
+        return c;
+    }
+    var mask = 1.0;
+    let moon_lit = any(sky.moon_e > vec3<f32>(0.0))
+        || ((night.flags & NIGHT_MOON_DISC) != 0u && any(night.moon_disc > vec3<f32>(0.0)));
+    if (is_sky_miss
+        && sky_on()
+        && (sky.flags & SKY_UNIFORM) == 0u
+        && sky.moon_radius > 0.0
+        && moon_lit)
+    {
+        let v = params.views[view_of(px)];
+        let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+        mask = max(1.0 - night_disc_cover(d, sky.moon_dir, sky.moon_radius, pix), 0.0);
+    }
+    if (mask <= 0.0) {
+        return c;
+    }
+    return mix(c, apply_night_tint(c, ex), mask);
+}
+
+// Exact disc-averaged Lommel-Seeliger phase integral `Phi_LS(alpha)` at phase angle `alpha`
+// in `[0, PI]` (`0.5` at full moon `alpha = 0`, `0` at new moon `alpha = PI`).
+fn lommel_seeliger_phase_integral(alpha: f32) -> f32 {
+    if (alpha <= 1e-4) {
+        return 0.5;
+    }
+    if (alpha >= SKY_PI - 1e-4) {
+        return 0.0;
+    }
+    let half_a = 0.5 * alpha;
+    let s = sin(half_a);
+    let t = s / max(cos(half_a), 1e-6);
+    let q = 0.25 * alpha;
+    let cot_q = cos(q) / max(sin(q), 1e-6);
+    return max(0.5 * (1.0 - s * t * log(max(cot_q, 1.0))), 0.0);
+}
+
+// Unpacks one `(albedo_unorm, height_unorm)` texel from `night_data` at mip word offset
+// `mip_off` and edge resolution `res`.
+fn moon_map_texel(mip_off: u32, res: u32, ix: u32, iy: u32) -> vec2<f32> {
+    let cx = min(ix, res - 1u);
+    let cy = min(iy, res - 1u);
+    let idx = cy * res + cx;
+    let word = night_data[night.moon_map_offset + mip_off + (idx >> 1u)];
+    let packed = (word >> ((idx & 1u) * 16u)) & 0xffffu;
+    return vec2<f32>(
+        f32(packed & 0xffu) * (1.0 / 255.0),
+        f32((packed >> 8u) & 0xffu) * (1.0 / 255.0),
+    );
+}
+
+// Bilinear `(albedo, height)` lookup at UV `uv` in `[0, 1]^2` for one mip level.
+fn moon_map_bilinear(mip_off: u32, res: u32, uv: vec2<f32>) -> vec2<f32> {
+    let max_i = i32(res) - 1;
+    let p = uv * f32(res) - 0.5;
+    let ip = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let x0 = u32(clamp(ip.x, 0, max_i));
+    let x1 = u32(clamp(ip.x + 1, 0, max_i));
+    let y0 = u32(clamp(ip.y, 0, max_i));
+    let y1 = u32(clamp(ip.y + 1, 0, max_i));
+    let t00 = moon_map_texel(mip_off, res, x0, y0);
+    let t10 = moon_map_texel(mip_off, res, x1, y0);
+    let t01 = moon_map_texel(mip_off, res, x0, y1);
+    let t11 = moon_map_texel(mip_off, res, x1, y1);
+    return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+}
+
+// Evaluates `(albedo, dh_ddx, dh_ddy)` at one mip level (`need_grad == false` skips the 4
+// central-difference height lookups).
+fn moon_map_mip_eval(mip: u32, uv: vec2<f32>, need_grad: bool) -> vec3<f32> {
+    let base_res = night.moon_map_res;
+    let res = base_res >> mip;
+    let mip_off = (2u * (base_res * base_res - res * res)) / 3u;
+    let center = moon_map_bilinear(mip_off, res, uv);
+    if (!need_grad) {
+        return vec3<f32>(center.x, 0.0, 0.0);
+    }
+    let step = 1.0 / f32(res);
+    let h_px = moon_map_bilinear(mip_off, res, uv + vec2<f32>(step, 0.0)).y;
+    let h_mx = moon_map_bilinear(mip_off, res, uv - vec2<f32>(step, 0.0)).y;
+    let h_py = moon_map_bilinear(mip_off, res, uv + vec2<f32>(0.0, step)).y;
+    let h_my = moon_map_bilinear(mip_off, res, uv - vec2<f32>(0.0, step)).y;
+    // `uv.y` decreases northward (`+dy`), so `dh/d(+dy) = h(uv - step_y) - h(uv + step_y)`.
+    return vec3<f32>(center.x, h_px - h_mx, h_my - h_py);
+}
+
+// Trilinear `(albedo, dh_ddx, dh_ddy)` sample from the mipmapped `MoonMap` pyramid (`base..16`).
+fn moon_map_sample(uv: vec2<f32>, lod: f32, need_grad: bool) -> vec3<f32> {
+    let max_mip = countTrailingZeros(night.moon_map_res) - 4u;
+    let lod_c = clamp(lod, 0.0, f32(max_mip));
+    let m0 = u32(floor(lod_c));
+    let m1 = min(m0 + 1u, max_mip);
+    let fl = lod_c - f32(m0);
+    let s0 = moon_map_mip_eval(m0, uv, need_grad);
+    if (m1 == m0 || fl <= 1e-4) {
+        return s0;
+    }
+    let s1 = moon_map_mip_eval(m1, uv, need_grad);
+    return mix(s0, s1, fl);
+}
+
+// Phased celestial disc shaded in `night.wgsl` (ADR-0148): Lommel-Seeliger phase law,
+// celestial-north tangent frame `(u_east, v_north)`, optional mipmapped `MoonMap` albedo and
+// LOLA height-gradient terminator crater relief (damped near opposition `alpha -> 0`), and
+// optional decoupled eye-adapted `Night::moon_disc` radiance on the primary moon.
+fn disc_of_lit(
+    d: vec3<f32>,
+    l: vec3<f32>,
+    e: vec3<f32>,
+    radius: f32,
+    alt_m: f32,
+    pix: f32,
+    sun_dir: vec3<f32>,
+    lit: bool,
+    earthshine: f32,
+    maria: f32,
+    is_primary_moon: bool,
+) -> vec3<f32> {
+    if (!lit) {
+        return disc_of(d, l, e, radius, alt_m, pix);
+    }
+    let use_disc_rad = is_primary_moon && (night.flags & NIGHT_MOON_DISC) != 0u;
+    if (dot(d, l) <= 0.0 || radius <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    if (use_disc_rad) {
+        if (all(night.moon_disc <= vec3<f32>(0.0))) {
+            return vec3<f32>(0.0);
+        }
+    } else if (all(e <= vec3<f32>(0.0))) {
+        return vec3<f32>(0.0);
+    }
+    let a = asin(min(length(cross(d, l)), 1.0));
+    let cover = clamp((radius - a) / max(pix, 1e-6) + 0.5, 0.0, 1.0);
+    if (cover <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let tr = transmittance(alt_m, l.z);
+    var base = vec3<f32>(0.0);
+    if (use_disc_rad) {
+        base = cover * night.moon_disc * tr;
+    } else {
+        let h = sin(0.5 * radius);
+        let omega = 4.0 * SKY_PI * h * h;
+        base = cover * e * tr / max(omega, 1e-12);
+    }
+
+    // Project celestial north (`night.cel_col2`) onto the moon plane via exact cross products
+    // with `l` so `(u_east, v_north)` stays strictly orthogonal to `l` with natural sky-arc
+    // tilt and zero east-west mirroring.
+    var north_ref = select(vec3<f32>(0.0, 0.0, 1.0), night.cel_col2, night_on());
+    var u_raw = cross(l, north_ref);
+    if (dot(u_raw, u_raw) < 1e-6) {
+        north_ref = select(vec3<f32>(1.0, 0.0, 0.0), night.cel_col0, night_on());
+        u_raw = cross(l, north_ref);
+    }
+    if (!(dot(u_raw, u_raw) >= 1e-6)) {
+        u_raw = cross(l, select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(l.z) > 0.98));
+    }
+    let u_east = normalize(u_raw);
+    let v_north = cross(u_east, l);
+
+    let perp = d - l * dot(d, l);
+    let sin_r = max(sin(radius), 1e-6);
+    var dx_d = dot(perp, u_east) / sin_r;
+    var dy_d = dot(perp, v_north) / sin_r;
+    let r2_raw = dx_d * dx_d + dy_d * dy_d;
+    if (r2_raw > 0.9999) {
+        let sc = sqrt(0.9999 / r2_raw);
+        dx_d *= sc;
+        dy_d *= sc;
+    }
+    let mu_v = sqrt(max(1.0 - (dx_d * dx_d + dy_d * dy_d), 1e-4));
+    let n_world = u_east * dx_d + v_north * dy_d - l * mu_v;
+    let mu_l = dot(n_world, sun_dir);
+
+    let alpha = atan2(length(cross(l, sun_dir)), -dot(l, sun_dir));
+
+    let has_map = is_primary_moon && night.moon_map_res >= 16u;
+    let relief_phase = smoothstep(0.04, 0.32, alpha);
+    let relief_w = select(
+        0.0,
+        night.moon_relief * relief_phase * smoothstep(0.0, 0.12, mu_v),
+        has_map && night.moon_relief > 0.0,
+    );
+    var map_sample = vec3<f32>(0.5, 0.0, 0.0);
+    if (has_map && (maria > 0.0 || relief_w > 0.0)) {
+        let uv = vec2<f32>(0.5 + 0.5 * dx_d, 0.5 - 0.5 * dy_d);
+        let lod = log2(max(0.5 * f32(night.moon_map_res) * pix / sin_r, 1.0));
+        map_sample = moon_map_sample(uv, lod, relief_w > 0.0);
+    }
+
+    var mu_l_eff = max(mu_l, 0.0);
+    if (relief_w > 0.0) {
+        let t_u = normalize(u_east - n_world * dot(u_east, n_world));
+        let t_v = normalize(v_north - n_world * dot(v_north, n_world));
+        var grad = vec2<f32>(map_sample.y, map_sample.z) * (1.85 * relief_w);
+        let g_len = length(grad);
+        if (g_len > 0.55) {
+            grad *= 0.55 / g_len;
+        }
+        let n_crater = normalize(n_world - (t_u * grad.x + t_v * grad.y));
+        let term_gate = smoothstep(-0.04, 0.06, mu_l);
+        mu_l_eff = max(dot(n_crater, sun_dir), 0.0) * term_gate;
+    }
+
+    var lit_factor = 0.0;
+    if (alpha <= 1e-4 && relief_w == 0.0) {
+        lit_factor = 1.0;
+    } else if (mu_l_eff > 0.0) {
+        if (use_disc_rad) {
+            lit_factor = 2.0 * (mu_l_eff / max(mu_l_eff + mu_v, 1e-6));
+        } else {
+            let phi_ls = max(lommel_seeliger_phase_integral(alpha), 1e-4);
+            lit_factor = (mu_l_eff / max(mu_l_eff + mu_v, 1e-6)) / phi_ls;
+        }
+    }
+    var shade = max(lit_factor, earthshine);
+    if (has_map && maria > 0.0) {
+        let alb_factor = map_sample.x * 2.0;
+        let limb = 0.88 + 0.12 * pow(mu_v, 0.35);
+        shade *= mix(1.0, alb_factor * limb, maria);
+    }
+    return base * shade;
+}
+
+// Primary moon disc shaded with `Night::moon_look`, `MoonMap`, and optional `Night::moon_disc`.
+fn night_moon_disc(d: vec3<f32>, alt_m: f32, pix: f32) -> vec3<f32> {
+    if (!sky_on() || (sky.flags & SKY_UNIFORM) != 0u) {
+        return vec3<f32>(0.0);
+    }
+    let moon_lit = night_on() && (night.flags & NIGHT_MOON_LIT) != 0u;
+    return disc_of_lit(
+        d,
+        sky.moon_dir,
+        sky.moon_e,
+        sky.moon_radius,
+        alt_m,
+        pix,
+        sky.sun_dir,
+        moon_lit,
+        night.moon_earthshine,
+        night.moon_maria,
+        true,
+    );
+}
+
 // Sun and moon discs with `Night::moon_look` phase shading when night is active, else flat.
 fn night_body_disc(d: vec3<f32>) -> vec3<f32> {
-    let moon_lit = night_on() && (night.flags & NIGHT_MOON_LIT) != 0u;
-    return body_disc_lit(d, moon_lit, night.moon_earthshine, night.moon_maria);
+    if (!sky_on() || (sky.flags & SKY_UNIFORM) != 0u) {
+        return vec3<f32>(0.0);
+    }
+    let v = params.views[0];
+    let pix = (v.tan_up + v.tan_down) / f32(max(v.rect.w, 1u));
+    let alt = sky.camera_alt * 1000.0;
+    return disc_of(d, sky.sun_dir, sky.sun_e, sky.sun_radius, alt, pix)
+        + night_moon_disc(d, alt, pix);
 }
 
 // Antialiased disc coverage in `[0, 1]` for an opaque celestial body of angular `radius` at
@@ -154,7 +422,7 @@ fn night_sky_bodies(d: vec3<f32>, pix: f32, sigma_wave: f32) -> vec4<f32> {
                     let is_lit = (b_flags & BODY_LIT) != 0u;
                     let es = bitcast<f32>(night_data[base + 14u]);
                     let ma = bitcast<f32>(night_data[base + 15u]);
-                    rad += disc_of_lit(d, b_dir, illum, radius, alt_m, pix, sun_d, is_lit, es, ma);
+                    rad += disc_of_lit(d, b_dir, illum, radius, alt_m, pix, sun_d, is_lit, es, ma, false);
                 } else if (cov > 0.0) {
                     let h = sin(0.5 * radius);
                     let omega = 4.0 * PI * h * h;

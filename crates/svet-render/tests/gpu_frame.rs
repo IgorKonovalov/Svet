@@ -1581,6 +1581,7 @@ fn degenerate_inputs_produce_zero_nan_or_inf_texels() {
         milky_way: 500.0,
         background: [0.0; 3],
         moon_look: svet_render::BodyLook::Flat,
+        ..svet_render::Night::default()
     }));
 
     let assert_all_finite = |frame: &Frame, label: &str| {

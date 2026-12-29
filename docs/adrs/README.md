@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0148.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0150.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -166,7 +166,7 @@ the status.
 | [0145](0145-crates-io-workspace-packaging-umbrella-crate-and-itch-butler-distribution.md) | Crates.io workspace packaging, svet umbrella crate and itch.io butler distribution | accepted 2026-12-28 (Plan 0206), Outcome |
 | [0146](0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md) | Coastal surf foam, gentle-slope beach swash, seabed caustics and submerged sun shafts evaluate statelessly inline in liquid.wgsl | proposed (Plan 0207) |
 | [0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md) | In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy | accepted 2026-12-28 (Plan 0208), Outcome |
-| [0148](0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md) | Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance | proposed (Plan 0209); amends ADR-0032 |
+| [0148](0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md) | Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance | accepted 2026-12-29 (Plan 0209); amends ADR-0032 |
 | [0149](0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md) | Token-themed dual-audience site, zero-egress interactive explainers and guide routes | proposed (Plans 0210, 0211); extends ADR-0147 |
 <!-- roster:end -->
 
