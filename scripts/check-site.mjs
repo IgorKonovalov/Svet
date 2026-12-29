@@ -27,6 +27,7 @@ const REQUIRED_SHOWCASE_PLATES = [
   "mountains-lake-steps",
   "mountains-lake-normals",
   "castle-portal-steps",
+  "castle-portal-normals",
   "svet-editor-specimens",
 ];
 

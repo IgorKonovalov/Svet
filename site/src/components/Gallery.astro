@@ -4,11 +4,11 @@ import meta from "../generated/engine-meta.json";
 const nightIds = new Set(["nepal-night", "ruins-night"]);
 const featuredSpanIds = new Set([
   "nepal-tarn",
+  "mountains-lake",
   "atoll-lagoon",
-  "notre-dame",
   "fungal-grove",
+  "notre-dame",
   "notre-dame-nave",
-  "castle-collapse",
 ]);
 
 const nightShots = meta.shots.filter((s) => nightIds.has(s.id));
@@ -128,7 +128,16 @@ const bentoShots = meta.shots.filter((s) => !nightIds.has(s.id));
           Close (Esc)
         </button>
       </div>
-      <img class="lb-img" src="" alt="" width="1600" height="900" data-lb-img />
+      <img
+        class="lb-img"
+        src="/media/nepal-tarn.webp"
+        alt=""
+        width="1600"
+        height="900"
+        loading="lazy"
+        decoding="async"
+        data-lb-img
+      />
       <p class="lb-shows" data-lb-shows></p>
       <div class="lb-cli">
         <code class="mono" data-lb-cli></code>
