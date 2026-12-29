@@ -38,13 +38,25 @@ Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](
 - **Owner skill:** human
 - **What:** Launch `svet-editor --source outdoor --castle --time 20:30` and `--source cave` on Linux to inspect castle braziers, ceiling-deflected indoor fire/smoke plumes, and live `Fog Box` / `Smoke Plume` / `Fire Plume` placement and Inspector sliders across `Floor` and `Rich`.
 - **Files touched:** `docs/plans/logs/0181.md`
-- **Done when:** The owner approves the volumetric fire core-to-flame-to-smoke gradient, under-lit smoke self-shadowing, ceiling deflection, flickering torchlight coupling, and live `svet-editor` media placement feel.
+- **Done when:** Owner feedback on initial froxel plumes vs Archreon `O-r5DVO7_iE` is recorded in `docs/plans/logs/0181.md`.
 
-### Phase 5: Record `ADR-0133` outcome, bless goldens and file NFR delta readings
+### Phase 5: Crisp `5 cm` voxel flames, rising ember sparks and dark wind-drifting soot smoke
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 blackbody/plume tuning, append Plan 0181's dated `## Outcome` to accepted `ADR-0133`, re-bless `gpu_castle_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) active-fire NFR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md`.
+- **What:** Separate `THERMAL_BLACKBODY` rendering per Archreon (`O-r5DVO7_iE`): draw crisp 3-tier animated `5 cm` voxel flames and seeded rising `2–3.5 cm` ember/ash cube particles in a stateless instanced 3D cube pass (`thermal_draw.wgsl`, `+0 B` buffers), rework `froxel.wgsl` smoke into dark (`0.04..0.07`) detached wind-drifting puffs with zero upper emission and hearth self-shadowing, and drop brazier intensity (`~160–190` warm amber).
+- **Files touched:** `crates/svet-render/src/shaders/{froxel,thermal_draw}.wgsl`, `crates/svet-render/src/frame/{compose,encode,media,pass_specs,pipelines,state}.rs`, `crates/svet-render/tests/gpu_media.rs`, `crates/svet-runtime/src/media.rs`, `apps/flythrough/src/lights.rs`, `docs/plans/logs/0181.md`
+- **Done when:** `scripts/lane.sh phase` passes (`+0` knobs, all `src/` files `<= 1,200` lines, `+0 B` persistent buffers); deterministic `(seed, t_s)` flame/ember cubes occlude against `hit_pos` and stop at `solid_at` ceilings; night `castle 20:30` smoke reads as dark absorbing detached puffs (`0` white-cone blowout) while catching low-sun shafts by day; and exploration stills are logged.
+
+### Phase 6: Owner re-check window on voxel flames, ember sparks and dark drifting smoke
+- **Owner skill:** human
+- **What:** Re-inspect `svet-editor --source outdoor --castle --time 20:30` (and daylight/low-sun toggle) and `--source cave` on Linux to verify crisp `5 cm` voxel flames, rising ember sparks, dark wind-drifting detached smoke puffs, ceiling deflection and live media placement.
+- **Files touched:** `docs/plans/logs/0181.md`
+- **Done when:** The owner approves the voxel flame + ember + dark drifting smoke look and live `svet-editor` placement feel in `docs/plans/logs/0181.md`.
+
+### Phase 7: Record `ADR-0133` outcome, bless goldens and file NFR delta readings
+- **Owner skill:** dev
+- **What:** Apply any Phase 6 tuning, append Plan 0181's dated `## Outcome` to accepted `ADR-0133`, re-bless `gpu_castle_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) active-fire NFR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md`.
 - **Files touched:** `docs/adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md`, `crates/svet-render/tests/gpu_media.rs`, `apps/flythrough/tests/gpu_castle_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/plans/logs/0181.md`
-- **Done when:** `gpu_media` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` exit 0, and `8` simultaneous volumetric fire plumes stay within `+0.25 ms` on RTX 3080 `Floor` (`+0.45 ms` `Rich`).
+- **Done when:** `gpu_media` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe (`<= 10 s` per gate test), workspace gate and `ci-cheap.mjs` exit 0, and `8` simultaneous fire plumes (`froxel_scatter` + `thermal_draw`) stay within `+0.35 ms` on RTX 3080 `Floor` (`+0.55 ms` `Rich`).
 
 ## Data shapes
 
@@ -78,7 +90,7 @@ pub struct ThermalEmitter {
 ## What this plan does NOT do
 
 - Does not run Eulerian/Navier-Stokes fluid grids or cellular fire propagation across `svet-world` wood voxels (cellular voxel combustion belongs to [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) physics/dynamics).
-- Does not add discrete floating spark/ash particle billboards (`docs/backlog/look-and-light.md`, general gameplay VFX particles).
+- Does not build a general-purpose stateful GPU collision particle buffer (`thermal_draw.wgsl` instances stateless deterministic 3D flame/ember cubes directly from `MediaVolume`; stateful gameplay VFX particles remain in `docs/backlog/look-and-light.md`).
 - Does not serialize placed editor media volumes to a custom scene file format (deferred to `svet-editor` scene persistence / [ADR-0072](../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)).
 
 ## What this removes
@@ -92,6 +104,7 @@ pub struct ThermalEmitter {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-29 | architect | 1, 2, 3, 5 | Pre-lane drift refresh against `main`: wired `run/tables.rs` (`set_media`), `svet-runtime::inspect` (`session.rs`) + `flythrough/src/inspect/{mod,session,scene,roles}.rs`, Plan 0189/0198 editor modules (`app_viewport.rs`, `chrome.rs`, `ui/belt.rs`, `tests/cpu/placement.rs` avoiding `panel.rs`'s 1,988/2,000-line cap), accepted `ADR-0133` outcome append, and `ci-cheap.mjs` exit 0. |
+| 2026-12-29 | architect | 4–7 | Owner Phase 4 window rejected blurry white froxel cones against Archreon `O-r5DVO7_iE` (`archreon.com/journal/water-weather-fire-and-a-fox`): added Phase 5 stateless instanced `5 cm` 3-tier voxel flames + rising ember cubes (`thermal_draw.wgsl`), dark detached wind-drifting soot puffs in `froxel.wgsl` with hearth self-shadowing, toned-down warm brazier intensity (`~160–190`), and Phase 6 re-check window ahead of close. |
 
 ## Implementation log
 
@@ -100,16 +113,18 @@ pub struct ThermalEmitter {
 | 1: Planck blackbody fire emission, rising smoke advection and ceiling deflection | dev | done |
 | 2: `svet-runtime` coupled thermal light driver and castle/cave showcase integration | dev | done |
 | 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | done |
-| 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | not started |
-| 5: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
+| 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | done (rejected blurry white froxel smoke cone vs `O-r5DVO7_iE`; requested Archreon-style voxel flames, embers & dark drifting smoke) |
+| 5: Crisp `5 cm` voxel flames, rising ember sparks and dark wind-drifting soot smoke | dev | not started |
+| 6: Owner re-check window on voxel flames, ember sparks and dark drifting smoke | human | not started |
+| 7: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
 
 ### Notes
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::MediaVolume::thermal_plume` / `THERMAL_BLACKBODY`, `svet_runtime::media::ThermalEmitter`
-- **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter`, frame wall p50 with 8 active fire plumes) on RTX 3080 Laptop
+- **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter` + `thermal_draw`, frame wall p50 with 8 active fire plumes) on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** Phase 6
 
 ## Followups
