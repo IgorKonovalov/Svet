@@ -531,21 +531,20 @@ fn the_outdoor_source_and_its_flags_parse() {
         Some("--time takes HH:MM from 00:00 to 23:59, not 25:00")
     );
     assert!(parse_args_from(argv(&["--spawn", "roof"])).is_err());
-    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray (the exposure
-    // preset is pinned below, the trees by `the_trees_and_the_fixed_sun_parse_and_show`).
+    // Sun defaults to 3 deg (Plan 0032), moon defaults to 2 deg (Plan 0209 Phase 2).
     let d = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(
         (d.outdoor.clock.sun_radius, d.outdoor.clock.moon_radius),
-        (3f32.to_radians(), 3f32.to_radians())
+        (3f32.to_radians(), 2f32.to_radians())
     );
     let sky = d.outdoor.clock.sky(0.0);
     assert_eq!(
         (sky.sun.angular_radius, sky.moon.angular_radius),
-        (3f32.to_radians(), 3f32.to_radians())
+        (3f32.to_radians(), 2f32.to_radians())
     );
     let r = parse_args_from(argv(&["--source", "outdoor", "--sun-radius", "1"])).unwrap();
     assert_eq!(r.outdoor.clock.sun_radius, 1f32.to_radians());
-    assert_eq!(r.outdoor.clock.moon_radius, 3f32.to_radians());
+    assert_eq!(r.outdoor.clock.moon_radius, 2f32.to_radians());
     let r = parse_args_from(argv(&["--source", "outdoor", "--moon-radius", "0.5"])).unwrap();
     assert_eq!(r.outdoor.clock.moon_radius, 0.5f32.to_radians());
     assert_eq!(

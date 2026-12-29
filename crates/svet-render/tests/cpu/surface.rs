@@ -17,8 +17,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
-/// the commit (+1 `Frame::set_weather_zones` Plan 0182 Phase 2; +1 `Frame::push_rubble` Plan 0196 Phase 1).
-const FRAME_PUB_FNS: usize = 72;
+/// the commit (+1 `Frame::set_weather_zones` Plan 0182 Phase 2; +1 `Frame::push_rubble` Plan 0196 Phase 1;
+/// +1 `Frame::set_moon_map` Plan 0209 Phase 1).
+const FRAME_PUB_FNS: usize = 73;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
