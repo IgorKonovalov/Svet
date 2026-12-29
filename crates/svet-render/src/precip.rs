@@ -291,7 +291,11 @@ impl PrecipState {
         }
     }
 
-    fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+    pub(crate) fn pipeline_built(&self) -> bool {
+        self.pipeline.get().is_some()
+    }
+
+    pub(crate) fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.pipeline.get_or_init(|| {
             let src = if touches(&[PRECIP_WGSL], &self.overrides) {
                 compose_over(&[PRECIP_WGSL], &self.overrides).source

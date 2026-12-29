@@ -317,6 +317,12 @@ impl Run {
         camera: Camera,
         l: &mut Loading,
     ) -> Stage {
+        // Under `--loading-screen on`, keep `Stage::Far` uploads time-sliced to `slice_ms` so
+        // no single far-ground sync stalls the loading frame loop (`p95 <= 40 ms`, ADR-0150).
+        if l.screen.is_some() {
+            gfx.mirror
+                .set_sync_budget_time(Some(Duration::from_secs_f64(l.slice_ms * 1e-3)));
+        }
         self.set_far(gfx);
         let r_clip = self
             .stream

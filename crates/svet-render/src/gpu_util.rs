@@ -346,6 +346,11 @@ static COMPUTE_PIPELINES: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 /// pipeline of the crate goes through it).
 static RENDER_PIPELINES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Compute and render pipelines whose `device.create_*_pipeline` call has finished returning
+/// in this process (incremented strictly after compilation returns so loading bars advance
+/// per completed pipeline).
+static PIPELINES_FINISHED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// The count of compute pipelines this process has created, for a reading or a test that a
 /// stretch of frames builds none.
 pub fn compute_pipelines_created() -> u64 {
@@ -358,13 +363,20 @@ pub fn render_pipelines_created() -> u64 {
     RENDER_PIPELINES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The count of compute and render pipelines whose creation call has finished returning.
+pub fn pipelines_finished() -> u64 {
+    PIPELINES_FINISHED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Creates a render pipeline on `device` and increments [`render_pipelines_created`].
 pub(crate) fn create_render_pipeline(
     device: &wgpu::Device,
     desc: &wgpu::RenderPipelineDescriptor<'_>,
 ) -> wgpu::RenderPipeline {
     RENDER_PIPELINES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    device.create_render_pipeline(desc)
+    let pipe = device.create_render_pipeline(desc);
+    PIPELINES_FINISHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    pipe
 }
 
 /// One device's pipeline cache entry: keyed by [`wgpu::Device`] identity so multi-device
@@ -457,7 +469,7 @@ pub(crate) fn compute_pipeline_with(
         immediate_size: 0,
     });
     let cache = pipeline_cache(device);
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: Some(&layout),
         module: &module,
@@ -467,5 +479,7 @@ pub(crate) fn compute_pipeline_with(
             ..Default::default()
         },
         cache: cache.as_ref(),
-    })
+    });
+    PIPELINES_FINISHED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    pipe
 }

@@ -521,6 +521,23 @@ impl FarField {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = drawn;
     }
 
+    pub(super) fn pipeline_built(&self, counting: bool, ring_clip: bool) -> bool {
+        self.pipelines[usize::from(counting)][usize::from(ring_clip)]
+            .get()
+            .is_some()
+    }
+
+    pub(super) fn ensure_pipeline(
+        &self,
+        device: &wgpu::Device,
+        counting: bool,
+        ring_clip: bool,
+    ) -> &wgpu::RenderPipeline {
+        self.pipelines[usize::from(counting)][usize::from(ring_clip)].get_or_init(|| {
+            raster_pipeline_over(device, &self.layout, counting, ring_clip, &self.overrides)
+        })
+    }
+
     /// Rebuilds every built far-raster pipeline variant under `overrides` inside a validation
     /// error scope when `changed` touches `far_raster.wgsl`.
     pub(super) fn rebuild(
@@ -571,7 +588,7 @@ impl FarField {
     }
 }
 
-fn raster_label(counting: bool, ring_clip: bool) -> &'static str {
+pub(super) fn raster_label(counting: bool, ring_clip: bool) -> &'static str {
     match (counting, ring_clip) {
         (false, false) => "far raster",
         (false, true) => "far raster clip",

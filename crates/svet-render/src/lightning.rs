@@ -270,6 +270,17 @@ impl LightningState {
         }
     }
 
+    pub(crate) fn pipeline_built(&self) -> bool {
+        self.pipeline.get().is_some()
+    }
+
+    pub(crate) fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+        self.pipeline.get_or_init(|| {
+            build_lightning_pipeline(device, &self.layout, &self.overrides)
+                .expect("lightning.wgsl pipeline builds")
+        })
+    }
+
     /// Bytes currently allocated for the lazy lightning segment buffer (`0 B` until first bolt).
     pub(crate) fn bytes(&self) -> u64 {
         let guard = self
@@ -471,10 +482,7 @@ impl LightningState {
         plan: &LightningPlan,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
-        let pipe = self.pipeline.get_or_init(|| {
-            build_lightning_pipeline(device, &self.layout, &self.overrides)
-                .expect("lightning.wgsl pipeline builds")
-        });
+        let pipe = self.pipeline(device);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("lightning"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
