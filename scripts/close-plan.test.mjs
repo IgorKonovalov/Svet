@@ -177,8 +177,16 @@ test("lane_sh_dry_run_dispatches_phase_soak_one_and_tip", () => {
 
   const tip = run("tip");
   assert.equal(tip.status, 0, tip.stderr);
+  assert.match(tip.stderr, /lane-run\.sh: auto \(\d+ plan lanes -> (12 jobs, 16G|4 jobs, 6G) mem\)/);
   assert.match(tip.stderr, /test-changed\.mjs --profile gate --sole --since main/);
-  assert.match(tip.stderr, /node scripts\/ci-cheap\.mjs/);
+  assert.match(tip.stderr, /node scripts\/ci-cheap\.mjs --no-cargo/);
+
+  const tipOverride = spawnSync("bash", [LANE_SH, "--dry-run", "tip"], {
+    encoding: "utf8",
+    env: { ...process.env, SVET_LANE_COUNT: "3" },
+  });
+  assert.equal(tipOverride.status, 0, tipOverride.stderr);
+  assert.match(tipOverride.stderr, /lane-run\.sh: auto \(3 plan lanes -> 4 jobs, 6G mem\)/);
 
   assert.equal(run("unknown").status, 2);
   assert.equal(run("soak-one", "only-one-arg").status, 2);

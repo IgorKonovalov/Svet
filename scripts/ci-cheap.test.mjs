@@ -91,4 +91,16 @@ test("the_repository_ci_runs_its_docs_and_node_steps_and_leaves_the_builds", () 
   const windows = plan(workflow(REPO_ROOT), "Windows").run.map((s) => s.name);
   assert.ok(!windows.includes("Engine crates' docs"));
   assert.equal(windows.length, names.length - 1);
+
+  const noCargo = plan(workflow(REPO_ROOT), "Linux", { noCargo: true });
+  assert.ok(!noCargo.run.some((s) => s.run.startsWith("cargo ")));
+  assert.ok(
+    noCargo.skipped.some((s) => s.name === "Engine crates' docs" && s.why === "--no-cargo"),
+  );
+  const listed = spawnSync(process.execPath, [SCRIPT, "--no-cargo", "--list", REPO_ROOT], {
+    encoding: "utf8",
+  });
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.match(listed.stdout, /^skip  check: Engine crates' docs \(--no-cargo\)$/m);
+  assert.doesNotMatch(listed.stdout, /^run   check: Engine crates' docs$/m);
 });

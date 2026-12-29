@@ -1,6 +1,6 @@
 # 0213: Lean lane bootstrap, target budget and sparse docs
 
-> **Status:** approved 2026-12-29
+> **Status:** in-progress
 > **Created:** 2026-12-29
 > **Milestone:** M7 build and lane infrastructure in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0001, ADR-0010, ADR-0105
@@ -105,11 +105,13 @@ LANE_TARGET_BUDGET_GB=${LANE_TARGET_BUDGET_GB:-$([ "${SVET_GATE_OK:-0}" = 1 ] &&
 
 | phase | owner | state |
 |---|---|---|
-| 1: Live lane-count banner, capped `tip` docs, `20 GiB` `sccache` config and race-free trash | dev | not started |
+| 1: Live lane-count banner, capped `tip` docs, `20 GiB` `sccache` config and race-free trash | dev | done (rig note: `sccache 0.21.0` config uses `[cache.disk]` `size = 21474836480` since top-level `cache_size` is rejected by `sccache`) |
 | 2: Unpacked Linux DWARF, worktree `CARGO_INCREMENTAL=0` and soft `target/` budget with opt-out | dev | not started |
 | 3: `scripts/lane.sh new` sparse bootstrap, closed-log archiving and conditional pre-lane drift check | dev | not started |
 
 ### Notes
+
+- Phase 1: `sccache 0.21.0` rejects top-level `cache_size = "20G"` (`unknown field cache_size`); writing `[cache.disk]` `size = 21474836480` in `${XDG_CONFIG_HOME:-$HOME/.config}/sccache/config` achieves the required `Max cache size 20 GiB` daemon report. Also updated `hooks/orchestrate-scripts.test.mjs` in `LLM_Skills` alongside `hooks.test.mjs` so `node --test "hooks/*.test.mjs"` covers live `git worktree list` counting, `live/IDLE` exclusion, `.git/svet-lane-count` deletion, and concurrent `archive-live.sh --remove` trash preservation.
 
 ### Close triggers
 
