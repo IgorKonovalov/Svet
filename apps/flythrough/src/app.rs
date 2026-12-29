@@ -134,6 +134,8 @@ pub struct Flythrough {
     /// Embedded inside an editor shell (ADR-0124): suppresses bitmap `HudOverlay`, `fps_meter`,
     /// and in-engine `Tab` menu so the editor renders all viewport chrome in `egui`.
     pub(crate) embedded: bool,
+    /// Device-scoped `wgpu::PipelineCache` persisted under the user's OS cache dir (ADR-0150).
+    pub(crate) pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
 }
 
 impl Flythrough {
@@ -309,6 +311,7 @@ impl Flythrough {
             specimen_stage: None,
             embedded: self.embedded,
             last_size: self.args.surface_size(),
+            pipeline_cache: self.pipeline_cache.clone(),
         });
     }
 
@@ -501,6 +504,16 @@ impl Flythrough {
         let (world, streamer, workers, images) = *boxed;
         self.start_run(world, Some((streamer, workers, images)));
     }
+    /// Opens the session's device-scoped pipeline cache once per device (before splash or
+    /// `Run::init` creates any compute or render pipeline).
+    fn ensure_pipeline_cache(&mut self, gpu: &Gpu) {
+        if self.pipeline_cache.is_none() {
+            self.pipeline_cache = Some(Arc::new(crate::pipeline_cache::SessionCache::open(
+                &gpu.adapter,
+                &gpu.device,
+            )));
+        }
+    }
 }
 
 impl App for Flythrough {
@@ -535,6 +548,7 @@ impl App for Flythrough {
     /// The first frame, before the world's run is built: a static loading frame (the
     /// background, the scene's name, an empty bar) when the loading screen is on.
     fn splash(&mut self, gpu: &Gpu, surface: &wgpu::TextureView) -> bool {
+        self.ensure_pipeline_cache(gpu);
         if !self.args.loading.screen_on(self.args.headless) || self.failure.is_some() {
             return false;
         }
@@ -558,6 +572,7 @@ impl App for Flythrough {
     }
 
     fn init(&mut self, gpu: &Gpu) {
+        self.ensure_pipeline_cache(gpu);
         if self.args.headless {
             let info = gpu.adapter.get_info();
             println!(
@@ -570,6 +585,7 @@ impl App for Flythrough {
             self.start_streamed_run(pending);
         }
         if let Some(run) = self.run.as_mut() {
+            run.pipeline_cache = self.pipeline_cache.clone();
             run.init(gpu, self.splash.take());
         }
     }

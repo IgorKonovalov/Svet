@@ -16,6 +16,7 @@
 #![deny(unreachable_pub, unnameable_types)]
 
 pub mod bake;
+mod cache;
 mod camera;
 mod clouds;
 mod color;
@@ -66,7 +67,9 @@ pub mod debug {
     };
     pub use crate::frame::input_views;
     pub use crate::frame::readings::*;
-    pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data};
+    pub use crate::gpu_util::{
+        compute_pipelines_created, pipeline_cache_data, render_pipelines_created,
+    };
     pub use crate::gpu_world::readings::*;
     pub use crate::gpu_world::sun_term::{SunTermCauses, SunTileState};
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
@@ -159,6 +162,7 @@ pub mod internals {
 }
 
 pub use bake::{BakeError, BakeSettings};
+pub use cache::{CacheStatus, ColdReason, ShaderCache};
 pub use camera::{Camera, View};
 pub use clouds::{CloudQuality, Clouds};
 pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};

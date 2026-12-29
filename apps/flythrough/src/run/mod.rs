@@ -199,6 +199,8 @@ pub(crate) struct Run {
     pub(crate) embedded: bool,
     /// Last known physical viewport size in pixels, used for pointer hit-testing.
     pub(crate) last_size: [u32; 2],
+    /// Device-scoped `ShaderCache` session handle shared with `Flythrough` (ADR-0150).
+    pub(crate) pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
@@ -218,7 +220,11 @@ pub(crate) fn device_request_for(
         eprintln!("flythrough: {e}");
         *e.requested
     });
-    (adapter.features() & wgpu::Features::TIMESTAMP_QUERY, limits)
+    (
+        (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
+            | svet_render::ShaderCache::wanted_features(adapter),
+        limits,
+    )
 }
 
 /// What [`build_gfx`] builds the run's GPU objects from: read from the run on the main thread,
@@ -490,6 +496,13 @@ impl Run {
         device_request_for(adapter, pool)
     }
 
+    /// Flushes fresh pipeline cache bytes atomically to disk when a cache session is open.
+    pub(crate) fn flush_pipeline_cache(&self) {
+        if let Some(cache) = self.pipeline_cache.as_ref() {
+            cache.flush();
+        }
+    }
+
     /// Reads the device, then builds the frame and the mirror and starts loading. With the
     /// loading screen on, the build ([`build_gfx`], the entity pipelines included) runs on a
     /// worker thread and the frame loop draws loading frames with `splash` (the screen the
@@ -507,7 +520,7 @@ impl Run {
         println!("{}", self.modes.line());
         let screen = self.args.loading.screen_on(self.args.headless);
         if screen {
-            let build = loading::Build::spawn(gpu, plan);
+            let build = loading::Build::spawn(gpu, plan, self.pipeline_cache.clone());
             self.loading = Some(self.start_loading(gpu, splash, build));
             return;
         }
@@ -778,6 +791,7 @@ impl Drop for Run {
         if let Some(stream) = self.stream.take() {
             teardown_stage("streamer", || drop(stream));
         }
+        self.flush_pipeline_cache();
         if let Some(gfx) = self.gfx.take() {
             teardown_stage("GPU mirror and passes", || drop(gfx));
         }

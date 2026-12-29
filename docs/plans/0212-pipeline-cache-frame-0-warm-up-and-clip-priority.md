@@ -1,6 +1,6 @@
 # 0212: Pipeline cache, Frame-0 warm-up and clip priority
 
-> **Status:** approved 2026-12-29
+> **Status:** in-progress 2026-12-29
 > **Created:** 2026-12-29
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0150, ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119, ADR-0142
@@ -167,12 +167,14 @@ Worker priority classes in `Queue::take` (`crates/svet-world/src/stream/{residen
 
 | phase | owner | state |
 |---|---|---|
-| 1: Device-scoped `ShaderCache` and atomic OS cache persistence | dev | not started |
+| 1: Device-scoped `ShaderCache` and atomic OS cache persistence | dev | done (warm `building the pipelines` `96.5 ms` vs `30,547.3 ms` cold, `0.0032x`, RTX 3080 Laptop; `gpu_cache` pass RTX + lavapipe) |
 | 2: Capability-driven parallel warm-up for zero Frame-0 lazy compiles | dev | not started |
 | 3: `L4..L5` `Bounded` early-out, `Decoration::MAX_COARSE_LEVEL` and cell-scale `FarCopy` cutoff | dev | not started |
 | 4: Frustum-first clip priority, steady startup `StreamView` and `docs/nfr.md` readings | dev | not started |
 
 ### Notes
+
+- Phase 1: touched additional files inside named crate `apps/flythrough` (`src/setup.rs`, `src/run/loading.rs`, `src/run/tour.rs`, `src/test_support/{settings.rs,unit.rs}`, `src/report/tests.rs`, `tests/{profiler.rs,cpu/path.rs}`) to wire `pipeline_cache` into `Flythrough`/`Run`/`Build::spawn` and `pipeline_cache_status` into `RunReport` + tests; ran the `--report` RTX check with `--source ruins --path ruins` because `--report` requires `--path`.
 
 ### Close triggers
 

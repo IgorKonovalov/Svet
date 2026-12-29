@@ -182,6 +182,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         specimen_stage: None,
         embedded: false,
         last_size: [1280, 720],
+        pipeline_cache: None,
     }
 }
 

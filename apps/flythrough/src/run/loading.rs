@@ -102,13 +102,23 @@ pub(crate) struct Build {
 }
 
 impl Build {
-    /// Starts the build of `plan` on a worker thread over clones of the device and the queue.
-    pub(crate) fn spawn(gpu: &Gpu, plan: GfxPlan) -> Self {
+    /// Starts the build of `plan` on a worker thread over clones of the device and the queue,
+    /// flushing `pipeline_cache` on the same worker thread once all startup pipelines finish so
+    /// the main UI thread never blocks on `cache.bytes()` or disk I/O (ADR-0150).
+    pub(crate) fn spawn(
+        gpu: &Gpu,
+        plan: GfxPlan,
+        pipeline_cache: Option<std::sync::Arc<crate::pipeline_cache::SessionCache>>,
+    ) -> Self {
         let arms = plan.arms;
         let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         let worker = startup::Build::spawn("start-up build", move |done| {
             profiling::scope!("loading: build renderer");
-            build_gfx(&device, &queue, plan, true, done)
+            let gfx = build_gfx(&device, &queue, plan, true, done);
+            if let Some(cache) = pipeline_cache.as_ref() {
+                cache.flush();
+            }
+            gfx
         })
         .expect("the start-up build's thread starts");
         Self {
@@ -459,11 +469,13 @@ impl Run {
                 if self.light_arms_at_start() {
                     Stage::Arms(next)
                 } else {
+                    self.flush_pipeline_cache();
                     *next
                 }
             }
             Stage::Arms(next) => {
                 timed_prepare(&gfx.frame, ARMS_SET, || gfx.frame.prepare_light_arms());
+                self.flush_pipeline_cache();
                 loading.progress.next();
                 *next
             }
