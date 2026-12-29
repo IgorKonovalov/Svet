@@ -16,6 +16,7 @@ const LIGHTNING_Z_NEAR: f32 = 0.20;
 const LF_LIQUID_ACTIVE: u32 = 1u;
 const LF_IDENTITY_TONE: u32 = 2u;
 const LF_AUTO_EXPOSURE: u32 = 4u;
+const LF_HUE_KEEPING: u32 = 8u;
 
 struct LightningUniform {
     cam_origin: vec4<f32>,
@@ -86,14 +87,6 @@ fn l_collapse() -> VOut {
         vec3<f32>(0.0),
         vec3<f32>(0.0),
         0.0,
-    );
-}
-
-fn l_aces(x: vec3<f32>) -> vec3<f32> {
-    return clamp(
-        (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14),
-        vec3<f32>(0.0),
-        vec3<f32>(1.0),
     );
 }
 
@@ -292,10 +285,10 @@ fn fs_lightning(in: VOut) -> @location(0) vec4<f32> {
         discard;
     }
 
-    var mapped = clamp(hdr, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((lightning.counts.y & LF_IDENTITY_TONE) == 0u) {
-        mapped = l_aces(hdr);
-    }
-    let enc = pow(mapped, vec3<f32>(1.0 / 2.2));
+    let enc = tone_map_display(
+        hdr,
+        (lightning.counts.y & LF_IDENTITY_TONE) != 0u,
+        (lightning.counts.y & LF_HUE_KEEPING) != 0u,
+    );
     return vec4<f32>(enc, 1.0);
 }

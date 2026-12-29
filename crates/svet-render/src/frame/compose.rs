@@ -37,8 +37,8 @@ use crate::night::{
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::rubble::{
-    CHIP_ALIVE, CHIP_SLEEPING, RD_AUTO_EXPOSURE, RD_IDENTITY_TONE, RD_LAMP_ON, RD_SHADOWS,
-    RUBBLE_MAX_WAKE_BOXES,
+    CHIP_ALIVE, CHIP_SLEEPING, RD_AUTO_EXPOSURE, RD_HUE_KEEPING, RD_IDENTITY_TONE, RD_LAMP_ON,
+    RD_SHADOWS, RUBBLE_MAX_WAKE_BOXES,
 };
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use crate::weather::{
@@ -48,6 +48,7 @@ use crate::weather::{
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
+pub(crate) const TONE_MAP_WGSL: &str = include_str!("../shaders/tone_map.wgsl");
 pub(crate) const MIRROR_WGSL: &str = include_str!("../shaders/mirror.wgsl");
 pub(crate) const LOD_ORIGIN_CAMERA_WGSL: &str = include_str!("../shaders/lod_origin_camera.wgsl");
 pub(crate) const LIGHT_TABLE_FRAME_WGSL: &str = include_str!("../shaders/light_table_frame.wgsl");
@@ -132,6 +133,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_DIRECT", LIGHTING_DIRECT),
     ("LIGHTING_FILTER_OFF", LIGHTING_FILTER_OFF),
     ("LIGHTING_IDENTITY_TONE_MAP", LIGHTING_IDENTITY_TONE_MAP),
+    ("LIGHTING_HUE_TONE", LIGHTING_HUE_TONE),
     ("LIGHTING_EMISSION_CHANGED", LIGHTING_EMISSION_CHANGED),
     ("LIGHTING_LIGHTS_CHANGED", LIGHTING_LIGHTS_CHANGED),
     ("LIGHTING_SKY_CHANGED", LIGHTING_SKY_CHANGED),
@@ -274,6 +276,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("RD_IDENTITY_TONE", RD_IDENTITY_TONE),
     ("RD_LAMP_ON", RD_LAMP_ON),
     ("RD_SHADOWS", RD_SHADOWS),
+    ("RD_HUE_KEEPING", RD_HUE_KEEPING),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -304,6 +307,7 @@ pub(crate) static NO_OVERRIDES: ModuleOverrides = ModuleOverrides::new();
 /// pass's, the loading screen's and the bloom's sources join no module and are not listed.
 pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("common.wgsl", include_str!("../shaders/common.wgsl")),
+    ("tone_map.wgsl", include_str!("../shaders/tone_map.wgsl")),
     ("mirror.wgsl", include_str!("../shaders/mirror.wgsl")),
     (
         "lod_origin_camera.wgsl",

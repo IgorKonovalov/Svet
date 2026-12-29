@@ -26,6 +26,7 @@ const PRECIP_CONTACT_CELL_M: f32 = 0.65;
 const PF_LIQUID_ACTIVE: u32 = 1u;
 const PF_IDENTITY_TONE: u32 = 2u;
 const PF_FALL_MAP: u32 = 4u;
+const PF_HUE_KEEPING: u32 = 8u;
 
 // Particle kind codes passed from vertex to fragment stage.
 const KIND_RAIN: u32 = 0u;
@@ -686,15 +687,11 @@ fn vs_precip(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
 }
 
 fn precip_display(x: vec3<f32>) -> vec3<f32> {
-    var m = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((precip.mirror_info.w & PF_IDENTITY_TONE) == 0u) {
-        m = clamp(
-            (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14),
-            vec3<f32>(0.0),
-            vec3<f32>(1.0),
-        );
-    }
-    return pow(m, vec3<f32>(1.0 / 2.2));
+    return tone_map_display(
+        x,
+        (precip.mirror_info.w & PF_IDENTITY_TONE) != 0u,
+        (precip.mirror_info.w & PF_HUE_KEEPING) != 0u,
+    );
 }
 
 @fragment

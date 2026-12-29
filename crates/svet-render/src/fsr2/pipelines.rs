@@ -3,8 +3,8 @@
 use super::*;
 use crate::ModuleOverrides;
 use crate::frame::{
-    CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES, WEATHER_WGSL,
-    checked_pipeline, compose_over, join_with_header, joins, touches,
+    CLOUDS_COMMON_WGSL, COMMON_WGSL, Composed, EDITS_WGSL, HITREC_WGSL, NO_OVERRIDES,
+    TONE_MAP_WGSL, WEATHER_WGSL, checked_pipeline, compose_over, join_with_header, joins, touches,
 };
 
 /// One FSR pass: its group-1 layout (group 2 for ours) and pipeline.
@@ -174,7 +174,7 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     },
     FsrPassSpec {
         label: "fsr2 tone",
-        modules: &[COMMON_WGSL, FSR2_TONE_WGSL],
+        modules: &[COMMON_WGSL, TONE_MAP_WGSL, FSR2_TONE_WGSL],
         entry: "tone",
         side: Side::Ours,
         io: &[(0, Io::Float), (1, RGBA8)],
@@ -259,7 +259,7 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     },
     FsrPassSpec {
         label: "fsr2 rcas",
-        modules: &[FSR2_COMMON_WGSL, FSR2_RCAS_WGSL],
+        modules: &[FSR2_COMMON_WGSL, TONE_MAP_WGSL, FSR2_RCAS_WGSL],
         entry: "rcas",
         side: Side::Amd,
         io: &[(0, Io::Float), (1, Io::Float), (2, RGBA8), (3, Io::Float)],

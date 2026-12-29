@@ -281,6 +281,7 @@ pub fn color_probe_source(entry: &str) -> String {
         crate::frame::MIRROR_WGSL,
         crate::frame::LOD_ORIGIN_CAMERA_WGSL,
         crate::frame::HITREC_WGSL,
+        crate::frame::TONE_MAP_WGSL,
         COLOR_WGSL,
         entry,
     ])

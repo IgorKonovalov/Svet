@@ -224,24 +224,25 @@ impl Flythrough {
             args: self.args.clone(),
             fly: Fly::new(self.camera).with_voxel_size(voxel_size),
             light,
-            modes: self
-                .args
-                .start_modes(0.0)
-                .with_voxel_size(voxel_size)
-                .with_lights(crate::lights::TestLights::ring_for(
-                    self.args.light.lights,
-                    self.camera.position.to_array(),
-                    voxel_size,
-                ))
-                .with_walkers(
-                    crate::entities::Walkers::with_ring_walking(
-                        self.args.entities,
-                        self.args.entities_walk,
+            modes: apply_env_tone_map(
+                self.args
+                    .start_modes(0.0)
+                    .with_voxel_size(voxel_size)
+                    .with_lights(crate::lights::TestLights::ring_for(
+                        self.args.light.lights,
+                        self.camera.position.to_array(),
+                        voxel_size,
+                    ))
+                    .with_walkers(
+                        crate::entities::Walkers::with_ring_walking(
+                            self.args.entities,
+                            self.args.entities_walk,
+                        )
+                        .with_library(entities)
+                        .with_seed(self.args.seed),
                     )
-                    .with_library(entities)
-                    .with_seed(self.args.seed),
-                )
-                .with_structures(structures),
+                    .with_structures(structures),
+            ),
             upscaler_changed: false,
             sharpen_changed: false,
             scene: self
@@ -778,4 +779,16 @@ fn init_walk(args: &Args, world: &World, camera: &Camera) -> Option<Walk> {
         println!("walk: no room for the body at the spawn; flying");
     }
     w
+}
+
+/// Applies the temporary Plan 0167 Phase 2-3 `SVET_TONE_MAP=hue` startup switch to `modes`.
+fn apply_env_tone_map(mut modes: hud::Modes) -> hud::Modes {
+    if std::env::var("SVET_TONE_MAP")
+        .ok()
+        .is_some_and(|v| matches!(v.as_str(), "hue" | "hue-keeping" | "1"))
+    {
+        modes.diag.hooks.hue_keeping_tone_map = true;
+        println!("tone map: hue-keeping (Plan 0167 trial)");
+    }
+    modes
 }

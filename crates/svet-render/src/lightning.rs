@@ -12,7 +12,9 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::frame::{ModuleOverrides, Params, ShaderError, compose_over, joins, locate_message};
+use crate::frame::{
+    ModuleOverrides, Params, ShaderError, TONE_MAP_WGSL, compose_over, joins, locate_message,
+};
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
 use crate::weather::channel::{
@@ -33,6 +35,8 @@ const LIGHTNING_FLAG_LIQUID_ACTIVE: u32 = 1 << 0;
 const LIGHTNING_FLAG_IDENTITY_TONE: u32 = 1 << 1;
 /// `LightningUniform::counts[1]` bit: frame uses `Exposure::Auto` (`exposure_state.current`).
 const LIGHTNING_FLAG_AUTO_EXPOSURE: u32 = 1 << 2;
+/// `LightningUniform::counts[1]` bit: hue-keeping luminance-shoulder tone map (Plan 0167).
+const LIGHTNING_FLAG_HUE_KEEPING: u32 = 1 << 3;
 
 /// One 3D lightning channel segment uploaded to `lightning.wgsl` (`48 B`, `Pod`, `Zeroable`).
 #[repr(C)]
@@ -75,9 +79,9 @@ pub(crate) struct LightningUniform {
 const _: () = assert!(size_of::<LightningUniform>() == 128);
 const _: () = assert!(align_of::<LightningUniform>() == 4);
 
-/// Composed WGSL source for `lightning.wgsl` (prelude + module).
+/// Composed WGSL source for `lightning.wgsl` (prelude + tone_map + module).
 pub(crate) fn lightning_source() -> String {
-    compose_over(&[LIGHTNING_WGSL], &ModuleOverrides::new()).source
+    compose_over(&[TONE_MAP_WGSL, LIGHTNING_WGSL], &ModuleOverrides::new()).source
 }
 
 fn lightning_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -123,7 +127,7 @@ fn build_lightning_pipeline(
     layout: &wgpu::BindGroupLayout,
     overrides: &ModuleOverrides,
 ) -> Result<wgpu::RenderPipeline, String> {
-    let composed = compose_over(&[LIGHTNING_WGSL], overrides);
+    let composed = compose_over(&[TONE_MAP_WGSL, LIGHTNING_WGSL], overrides);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("lightning"),
@@ -298,7 +302,7 @@ impl LightningState {
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Option<wgpu::RenderPipeline>, ShaderError> {
-        if self.pipeline.get().is_none() || !joins(&[LIGHTNING_WGSL], changed) {
+        if self.pipeline.get().is_none() || !joins(&[TONE_MAP_WGSL, LIGHTNING_WGSL], changed) {
             return Ok(None);
         }
         build_lightning_pipeline(device, &self.layout, overrides)
@@ -407,6 +411,9 @@ impl LightningState {
         }
         if (args.params.lighting & crate::frame::LIGHTING_IDENTITY_TONE_MAP) != 0 {
             flags |= LIGHTNING_FLAG_IDENTITY_TONE;
+        }
+        if (args.params.lighting & crate::frame::LIGHTING_HUE_TONE) != 0 {
+            flags |= LIGHTNING_FLAG_HUE_KEEPING;
         }
         if (args.params.lighting & crate::frame::LIGHTING_AUTO_EXPOSURE) != 0 {
             flags |= LIGHTNING_FLAG_AUTO_EXPOSURE;

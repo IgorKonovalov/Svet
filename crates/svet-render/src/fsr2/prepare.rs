@@ -136,7 +136,8 @@ impl Fsr2 {
             debug: u32::from(self.debug) << u32::from(self.stages),
             tone: u32::from(params.lighting & crate::frame::LIGHTING_IDENTITY_TONE_MAP != 0)
                 | u32::from((params.flags >> crate::frame::VIEW_SHIFT) & 7 == 0) << 1
-                | u32::from(params.dither != 0) << 2,
+                | u32::from(params.dither != 0) << 2
+                | u32::from(params.lighting & crate::frame::LIGHTING_HUE_TONE != 0) << 3,
         };
         *prev = pre_exposure;
         c

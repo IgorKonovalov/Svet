@@ -542,3 +542,340 @@ fn ao_ramp_fades_smoothly_to_base_across_switch_t0() {
         );
     }
 }
+
+/// Probes `tone_map_hue_keeping` (`w == 0`) or `tone_map_aces` (`w != 0`) in `tone_map.wgsl`:
+/// writes 4 floats `(r, g, b, luma)` per input colour.
+const TONE_MAP_PROBE: &str = "
+@group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= arrayLength(&probe_in)) {
+        return;
+    }
+    let inp = probe_in[i];
+    var out = tone_map_hue_keeping(inp.xyz);
+    if (inp.w > 0.5) {
+        out = tone_map_aces(inp.xyz);
+    }
+    let y = dot(out, vec3<f32>(0.2126, 0.7152, 0.0722));
+    probe_out[4u * i + 0u] = out.x;
+    probe_out[4u * i + 1u] = out.y;
+    probe_out[4u * i + 2u] = out.z;
+    probe_out[4u * i + 3u] = y;
+}
+";
+
+fn rgb_hue_deg(c: [f32; 3]) -> f32 {
+    let hi = c[0].max(c[1]).max(c[2]);
+    let lo = c[0].min(c[1]).min(c[2]);
+    let d = hi - lo;
+    assert!(d > 1e-6, "achromatic colour {c:?} has no hue");
+    let h = if hi == c[0] {
+        60.0 * ((c[1] - c[2]) / d).rem_euclid(6.0)
+    } else if hi == c[1] {
+        60.0 * ((c[2] - c[0]) / d + 2.0)
+    } else {
+        60.0 * ((c[0] - c[1]) / d + 4.0)
+    };
+    h.rem_euclid(360.0)
+}
+
+fn hue_diff_deg(a: f32, b: f32) -> f32 {
+    let d = (a - b).abs() % 360.0;
+    d.min(360.0 - d)
+}
+
+/// Plan 0167 Phase 2: `tone_map_hue_keeping` satisfies monotonic luminance mapping, `< 5` deg
+/// hue-angle skew across `0.1x..32x` exposure on primary, secondary and intermediate RGB mixes,
+/// and exact neutral-grey invariance (`R == G == B`, matching `tone_map_aces`).
+#[test]
+fn hue_keeping_tone_map_preserves_hue_monotonic_luma_and_neutral_gray() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let exposures = [0.1f32, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0];
+    let colors: [(&str, [f32; 3]); 11] = [
+        ("red", [1.0, 0.0, 0.0]),
+        ("green", [0.0, 1.0, 0.0]),
+        ("blue", [0.0, 0.0, 1.0]),
+        ("yellow", [1.0, 1.0, 0.0]),
+        ("cyan", [0.0, 1.0, 1.0]),
+        ("magenta", [1.0, 0.0, 1.0]),
+        ("orange_sunset", [1.0, 0.42, 0.10]),
+        ("crystal_cyan", [0.14, 0.64, 0.80]),
+        ("amethyst", [0.30, 0.10, 0.55]),
+        ("rose", [0.85, 0.14, 0.50]),
+        ("sapphire", [0.12, 0.28, 1.00]),
+    ];
+    let grays = [0.0f32, 0.01, 0.05, 0.18, 0.5, 1.0, 2.0, 4.0, 8.0, 32.0];
+
+    let mut input = Vec::new();
+    for &(_, rgb) in &colors {
+        for &e in &exposures {
+            input.push([rgb[0] * e, rgb[1] * e, rgb[2] * e, 0.0]);
+        }
+    }
+    let aces_orange_start = input.len();
+    for &e in &exposures {
+        input.push([1.0 * e, 0.42 * e, 0.10 * e, 1.0]);
+    }
+    let gray_hue_start = input.len();
+    for &g in &grays {
+        input.push([g, g, g, 0.0]);
+    }
+    let gray_aces_start = input.len();
+    for &g in &grays {
+        input.push([g, g, g, 1.0]);
+    }
+
+    let raw = probe(&device, &queue, TONE_MAP_PROBE, &input, input.len() * 4);
+    let sample = |idx: usize| -> ([f32; 3], f32) {
+        (
+            [raw[4 * idx], raw[4 * idx + 1], raw[4 * idx + 2]],
+            raw[4 * idx + 3],
+        )
+    };
+
+    let mut max_skew = 0.0f32;
+    for (ci, &(name, rgb)) in colors.iter().enumerate() {
+        let base_hue = rgb_hue_deg(rgb);
+        let mut prev_y = -1.0f32;
+        for (ei, &e) in exposures.iter().enumerate() {
+            let (out, y) = sample(ci * exposures.len() + ei);
+            assert!(
+                out.iter().all(|c| c.is_finite() && (0.0..=1.0).contains(c)),
+                "{name} at {e}x out of [0,1]: {out:?}"
+            );
+            assert!(
+                y > prev_y,
+                "{name} luma not strictly monotonic at {e}x: {y} <= {prev_y}"
+            );
+            prev_y = y;
+            let skew = hue_diff_deg(rgb_hue_deg(out), base_hue);
+            max_skew = max_skew.max(skew);
+            assert!(
+                skew < 5.0,
+                "{name} at {e}x skewed hue by {skew:.3} deg (base {base_hue:.2}, out {out:?})"
+            );
+        }
+    }
+    // Sanity check that per-channel ACES exhibits > 5 deg hue skew on bright orange_sunset.
+    let orange_hue = rgb_hue_deg([1.0, 0.42, 0.10]);
+    let aces_max_skew = (0..exposures.len())
+        .map(|ei| {
+            let (out, _) = sample(aces_orange_start + ei);
+            let hi = out[0].max(out[1]).max(out[2]);
+            let lo = out[0].min(out[1]).min(out[2]);
+            if hi - lo > 1e-4 {
+                hue_diff_deg(rgb_hue_deg(out), orange_hue)
+            } else {
+                0.0
+            }
+        })
+        .fold(0.0f32, f32::max);
+    assert!(
+        aces_max_skew > 5.0,
+        "expected per-channel ACES to skew bright orange > 5 deg, got {aces_max_skew:.2}"
+    );
+    println!(
+        "tone_map_hue_keeping max hue skew: {max_skew:.5} deg (ACES orange skew: {aces_max_skew:.2} deg)"
+    );
+
+    // Neutral-gray invariance: R == G == B and identical to ACES scalar curve.
+    let mut prev_g = -1.0f32;
+    for (gi, &g) in grays.iter().enumerate() {
+        let (h, hy) = sample(gray_hue_start + gi);
+        let (a, _) = sample(gray_aces_start + gi);
+        assert!(
+            (h[0] - h[1]).abs() < 1e-6 && (h[1] - h[2]).abs() < 1e-6,
+            "neutral gray {g} broke R==G==B: {h:?}"
+        );
+        assert!(
+            (h[0] - a[0]).abs() < 1e-5,
+            "neutral gray {g} diverged from ACES: hue={h:?} vs aces={a:?}"
+        );
+        assert!(hy >= prev_g, "gray luma regressed at {g}: {hy} < {prev_g}");
+        prev_g = hy;
+    }
+}
+
+fn max_rgb_lsb(a: &[u8], b: &[u8]) -> u8 {
+    a.chunks_exact(4)
+        .zip(b.chunks_exact(4))
+        .map(|(x, y)| {
+            x[0].abs_diff(y[0])
+                .max(x[1].abs_diff(y[1]))
+                .max(x[2].abs_diff(y[2]))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Plan 0167 Phase 2: `UpscalerChoice::Fsr2` (`fsr2/tone.wgsl` at sharpness 0 and
+/// `fsr2/rcas.wgsl::rcas_display` at sharpness 0.5) matches `UpscalerChoice::Off`
+/// (`composite.wgsl::display`) within `<= 1` LSB under the hue-keeping tone map, and preserves
+/// chroma angle on overlapping `600`-intensity coloured point lights.
+#[test]
+fn hue_keeping_tone_map_matches_composite_fsr2_tone_and_rcas_within_1_lsb() {
+    use svet_render::Light;
+    use svet_render::settings::{Lighting, UpscalerChoice};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let wall = table.push(Material {
+        albedo: [0.85, 0.85, 0.85],
+        ..Material::named("wall")
+    });
+    let glow_warm = table.push(Material {
+        albedo: [0.95, 0.40, 0.12],
+        emission: [4.2, 1.6, 0.35],
+        ..Material::named("glow_warm")
+    });
+    let glow_cool = table.push(Material {
+        albedo: [0.14, 0.64, 0.80],
+        emission: [0.35, 1.8, 3.6],
+        ..Material::named("glow_cool")
+    });
+
+    let sync_world = |world: &World| -> GpuWorld {
+        let mut mirror = GpuWorld::new(&device, &queue, world.extent());
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        mirror.sync(world, &mut enc).expect("sync");
+        queue.submit([enc.finish()]);
+        mirror
+    };
+
+    let ext = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let cam = Camera {
+        position: Vec3::new(8.5, 32.5, 32.5),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+    let lighting = Lighting {
+        lamp: false,
+        filter: false,
+        lamp_bounce: false,
+        exposure: svet_render::exposure::Exposure::Manual(2.0),
+        ..Lighting::default()
+    };
+    let lamp = LightSettings::at_eye();
+
+    let mut frame = Frame::with_threads(
+        &device,
+        &queue,
+        [32, 32],
+        [32, 32],
+        svet_render::threads::ThreadPlan::for_logical(16, None),
+    );
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            hue_keeping_tone_map: true,
+            ..Default::default()
+        });
+
+    let mut render_with = |mirror: &GpuWorld,
+                           lights: &[Light],
+                           upscaler: UpscalerChoice,
+                           sharpness: f32|
+     -> Vec<u8> {
+        let mut s = frame.settings();
+        s.lighting = lighting;
+        s.upscaler = upscaler;
+        s.fsr2.sharpness = sharpness;
+        s.fsr2.dither = false;
+        s.bloom_levels = 0;
+        frame.apply_settings(&s);
+        frame.set_lights(lights);
+        frame.reset_history();
+        frame.render(mirror, &cam, &lamp);
+        svet_render::debug::read_rgba8(&device, &queue, frame.target())
+    };
+
+    // Uniform high-intensity warm and cool emissive walls: zero spatial gradient isolates the
+    // tone-map arithmetic from FSR 2 sub-pixel jitter and asserts <= 1 LSB parity across
+    // `composite.wgsl::display`, `fsr2/tone.wgsl` (sharpness 0.0) and `fsr2/rcas.wgsl` (0.5).
+    for (label, mat) in [("warm", glow_warm), ("cool", glow_cool)] {
+        let w = World::generate(
+            ext,
+            &FnSource(|p: [i32; 3]| if p[0] >= 24 { mat } else { AIR }),
+            &table,
+        );
+        let mirror = sync_world(&w);
+        let off = render_with(&mirror, &[], UpscalerChoice::Off, 0.0);
+        let fsr_tone = render_with(&mirror, &[], UpscalerChoice::Fsr2, 0.0);
+        let fsr_rcas = render_with(&mirror, &[], UpscalerChoice::Fsr2, 0.5);
+        let d_tone = max_rgb_lsb(&off, &fsr_tone);
+        let d_rcas = max_rgb_lsb(&off, &fsr_rcas);
+        println!(
+            "hue-keeping parity ({label} emissive): Off vs fsr2/tone = {d_tone} LSB, Off vs fsr2/rcas = {d_rcas} LSB (sample px {:?})",
+            &off[0..3]
+        );
+        assert!(
+            d_tone <= 1,
+            "{label}: Off vs fsr2/tone exceeded 1 LSB: {d_tone}"
+        );
+        assert!(
+            d_rcas <= 1,
+            "{label}: Off vs fsr2/rcas exceeded 1 LSB: {d_rcas}"
+        );
+    }
+
+    // Overlapping 600-intensity coloured point lights on a matte white wall: verifies < 5 deg
+    // linear hue-angle preservation on the bright lit centre across composite, fsr2/tone and
+    // fsr2/rcas (plus verifying per-channel ACES skews the same pixel > 5 deg).
+    let wall_world = World::generate(
+        ext,
+        &FnSource(|p: [i32; 3]| if p[0] >= 28 { wall } else { AIR }),
+        &table,
+    );
+    let wall_mirror = sync_world(&wall_world);
+    let overlapping = [
+        Light {
+            pos: [18.0, 31.5, 32.5],
+            color: [1.0, 0.45, 0.08],
+            intensity: 600.0,
+            cos_inner: -1.0,
+            cos_outer: -1.0,
+            flags: Light::ON,
+            ..Light::default()
+        },
+        Light {
+            pos: [18.0, 33.5, 32.5],
+            color: [1.0, 0.45, 0.08],
+            intensity: 600.0,
+            cos_inner: -1.0,
+            cos_outer: -1.0,
+            flags: Light::ON,
+            ..Light::default()
+        },
+    ];
+    let lit_off = render_with(&wall_mirror, &overlapping, UpscalerChoice::Off, 0.0);
+    let lit_tone = render_with(&wall_mirror, &overlapping, UpscalerChoice::Fsr2, 0.0);
+    let lit_rcas = render_with(&wall_mirror, &overlapping, UpscalerChoice::Fsr2, 0.5);
+    let center = (16 * 32 + 16) * 4;
+    let want_hue = rgb_hue_deg([1.0, 0.45, 0.08]);
+    for (label, img) in [
+        ("composite", &lit_off),
+        ("fsr2/tone", &lit_tone),
+        ("fsr2/rcas", &lit_rcas),
+    ] {
+        let lin = [0, 1, 2].map(|c| (f32::from(img[center + c]) / 255.0).powf(2.2));
+        let got_hue = rgb_hue_deg(lin);
+        let skew = hue_diff_deg(got_hue, want_hue);
+        println!(
+            "overlapping 600-intensity lights ({label}) centre px {:?}, hue {got_hue:.2} vs {want_hue:.2} (skew {skew:.2} deg)",
+            &img[center..center + 3]
+        );
+        assert!(
+            skew < 5.0,
+            "{label} skewed overlapping 600-intensity lights hue by {skew:.2} deg (want {want_hue:.2}, got {got_hue:.2})"
+        );
+    }
+}

@@ -76,7 +76,7 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 | phase | owner | state |
 |---|---|---|
 | 1: Streamed 7-hue `--source crystals` scene, flight path and emitter stress reading | dev | done (deviations: `scripts/check-determinism.mjs`, `audio.rs`, `hud/modes/weather.rs`, `cli/tests.rs` updated for `RunMode::Crystals`) |
-| 2: Hue-keeping tone-map shoulder trial arm | dev | not started |
+| 2: Hue-keeping tone-map shoulder trial arm | dev | done (deviations: zero-knob trial wired via `LightHooks::hue_keeping_tone_map` (`LIGHTING_HUE_TONE = 1 << 24`), `SVET_TONE_MAP=hue` in `app.rs` and `Tab -> tone map` debug toggle in `toggles.rs` / `hud/modes.rs`) |
 | 3: Owner window on `--source crystals` and hue-keeping tone map | human | not started |
 | 4: Lock picked tone map, remove losing arm and re-bless goldens | dev | not started |
 
