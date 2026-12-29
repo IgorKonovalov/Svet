@@ -180,7 +180,12 @@ impl Run {
         let mirror = &mut gfx.mirror;
         let reach = (self.args.top_span(), self.live_switch()[5]);
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
+            let view = crate::run::far::swept_view(
+                &camera,
+                frame,
+                crate::run::far::VIEW_MARGIN_DEG,
+                reach,
+            );
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
@@ -329,7 +334,11 @@ impl Run {
             .as_ref()
             .and_then(|s| s.streamer.config().residency.clip)
             .map_or(crate::run::far::R_CLIP, |c| c.radius_for(level));
-        let view = crate::run::far::stream_view(&camera, gfx.frame.output_size(), 0.0);
+        let view = crate::run::far::stream_view(
+            &camera,
+            gfx.frame.output_size(),
+            crate::run::far::VIEW_MARGIN_DEG,
+        );
         let waiting = startup::far_ground(level, r_clip, voxel_of(camera.position), &view);
         l.progress.set(0, Some(waiting.len() as u64));
         Stage::Far(Box::new(FarGround {
@@ -363,7 +372,12 @@ impl Run {
         let mut busy = false;
         let reach = (self.args.top_span(), self.live_switch()[5]);
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
+            let view = crate::run::far::swept_view(
+                &camera,
+                frame,
+                crate::run::far::VIEW_MARGIN_DEG,
+                reach,
+            );
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             stream.tick_ms.push(ms_since(self.start));

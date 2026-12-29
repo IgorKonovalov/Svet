@@ -153,7 +153,7 @@ Full readings: [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   zero sky holes.
 - **Generation throughput:** 1.25e8 voxels/s/thread in cave (`8440aa9`; `world_budget`); clip
   generation 6.68e7 cells/s/worker (`e32d9012`).
-- **Far-field rings (Plan 0033, Plan 0201 / ADR-0142, Plan 0203):** 5-level clipmap (`r_clip = 17` L1..L4, `22` L5 -> `4.096 km` @ 10 cm, `2.048 km` @ 5 cm) holds `126,389` resident clip chunks (`-5.3%` vs 3-level `133,419`), with `L5` `far ground` settling in **`0.52–1.05 s`** `outdoor`, **`0.69–0.79 s`** `notre-dame`, **`1.12–1.39 s`** `mountains`, and **`0.64–1.39 s`** `nepal` (`f7849e913`, `173.6 KiB` Khumbu DEM, `<= 3 s` **met**; `ruins` `47.0–47.2 s` owed to `apps/ruins` 16-entry `SITE_CACHE_LIMIT` over `1,024` regions). Clip chunks mirrored within one level step at p95 (0.91, 1.75, 2.77 s, `e32d9012`); uniform clip chunks skip render-thread meshing (Plan 0139).
+- **Far-field rings (Plans 0033, 0201 / ADR-0142, 0203, 0212 / ADR-0150):** 5-level clipmap (`r_clip = 17` L1..L4, `22` L5 -> `4.096 / 2.048 km`) holds `126,389` chunks (`-5.3%` vs 3-level); `L5` `far ground` settles in **`0.52–1.05 s`** `outdoor`, **`0.69–0.79 s`** `notre-dame`, **`1.12–1.39 s`** `mountains`, **`0.64–1.39 s`** `nepal` (`f7849e913`), **`0.32–1.24 s`** `ruins` (stage `0.40–1.43 s <= 3 s` **met**, `Plan 0212` over `fde21ba1c`, RTX 3080 Laptop; frustum-first priority streams **`+6,676`** `Tier::Full` chunks over Frames `1..=180`, `0` rekeys). Clip p95 within one level step (0.91, 1.75, 2.77 s, `e32d9012`); uniform clips skip meshing (Plan 0139).
 - **96 m/s (`Shift+Ctrl` `32x`) turbo flight & moving-sun streaming (Plan 0204, ADR-0143, `51d7f471a`, RTX 3080 Laptop + Ryzen 9 5900HS, exclusive):** multi-chunk incremental steps (`<= 8`), 32-shard evicting `64 MiB` `ImagePool`, `O(1)` ring-bucketed `select`, `u64` `PoolAlloc` bitsets, budgeted `FarState::scroll`/`ViewEpoch` and `64`-slot preemptible `JobLoop` cut `far` p99 `-42%..-66%`, worker `SlotImage` refusals `-37%..-61%`, `slotless_stops` `264–268 -> 0` (`notre-dame`), `27 -> 0` (`ruins`), `92 -> 0` (`path-outdoor`), `52–56 -> 1–4` (`mountains`/`beach`), and `stream: request chunks` p50 `35.25 -> 3.04 ms`. Owner Phase 5 window (`live/session1.log`) confirmed smooth `32x` flight, live sunset scrubbing and `0` black `3.2 m` squares (`beach` `18,186` frames: `frame CPU p50 = 2.26 ms`, `ups p50 = 0.018 ms`).
 - **Edit persistence:** evicted and reloaded chunks reproduce edits
   (`crates/svet-world/tests/cpu/persist.rs` and autopilot `hash match`).
@@ -215,10 +215,7 @@ Full readings, gate-wall history and soak logs:
 - **Weekly soak:** `scripts/soak-night.sh` runs Sundays 03:00 under perf lock
   (`~/Work/svet-soak-logs`); all 3 failures from `2026-12-20` (`02ce173b`, `171/174`) re-verified
   **3/3 PASS** on `fdafa4f8` (`2026-12-25`, `0` red soak tests).
-- **Pipelines & shader reload:** `Frame::new` builds **6** startup pipelines (`ee08f1fb`,
-  `PipelineCache` on CPU adapters); cold sum 1396 ms RTX, 299 ms lavapipe (`ce62f0c`), 2508 ms
-  Windows WARP DXC (`f3ed4a3`). `--watch-shaders` reload: `composite.wgsl` ~0.7 s, `light.wgsl`
-  49 ms cached (~26 s cold NVIDIA, `0fb706b1`).
+- **Pipelines, `ShaderCache` & Frame-0 warm-up (ADR-0150, Plan 0212 over `fde21ba1c`, RTX 3080 Laptop):** parallel `Frame::prepare_startup` warms all active Frame-0 passes (`26` on `ruins` Rich; `0` lazy compiles, `0` unused on `cave`) on the worker thread with atomic `SVETPC01` `ShaderCache` (`+0 B` VRAM: `636.6 MB` targets, `3,489 MB` mirror): warm Rich `pipelines` **`160.6 ms`** vs **`31,910.4 ms`** cold (`0.0050x <= 0.10x`, `<= 2.0 s` **met**); `100% done -> Frame 0` **`32 ms`** (`--loading-screen on`, `p50 30.2 ms` / `p95 27.4 ms` over `1,754` frames) and **`191–222 ms <= 250 ms`** headless (**met**). `--watch-shaders`: `composite` ~0.7 s, `light` 49 ms cached (`0fb706b1`).
 
 Open misses: cave and cold-cache time to first frame; lavapipe per-test `> 10 s` audit re-read.
 

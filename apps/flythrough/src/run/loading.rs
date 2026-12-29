@@ -639,7 +639,12 @@ impl Run {
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };
-        let view = super::far::swept_view(&self.fly.camera, &gfx.frame, 0.0, reach);
+        let view = super::far::swept_view(
+            &self.fly.camera,
+            &gfx.frame,
+            super::far::VIEW_MARGIN_DEG,
+            reach,
+        );
         stream.streamer.set_view(Some(view));
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
