@@ -125,6 +125,7 @@ fn parse_args_with_layers(
     let pre_cli_args = args.clone();
     let pre_cli_exposure = given.exposure;
     let pre_cli_residency = given.residency;
+    let pre_cli_water_foam = given.water_foam;
     let pre_cli_far_field = given.far_field;
 
     let mut p = Parsing { args, given };
@@ -146,7 +147,12 @@ fn parse_args_with_layers(
     base.nepal_shot = p.args.nepal_shot;
     (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
     base.vox.clone_from(&p.args.vox);
-    base.settle_source(pre_cli_exposure, false, pre_cli_residency);
+    base.settle_source(
+        pre_cli_exposure,
+        false,
+        pre_cli_residency,
+        pre_cli_water_foam,
+    );
     base.far_draw = pre_cli_far_field.unwrap_or_else(|| {
         svet_render::RenderSettings::profile(effective_profile)
             .build
@@ -449,6 +455,7 @@ impl Args {
         exposure_given: bool,
         adaptation_given: bool,
         residency_given: bool,
+        water_foam_given: bool,
     ) {
         let mode = self.mode;
         // The headlamp starts off on every source unless `--lamp on`: the world's own light is
@@ -469,6 +476,9 @@ impl Args {
         }
         if mode.is_specimens() && !residency_given {
             self.residency = crate::specimens::STUDIO_RESIDENCY;
+        }
+        if !water_foam_given {
+            self.look.water_foam = mode.default_water_foam();
         }
         self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
     }
@@ -544,7 +554,12 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    args.settle_source(given.exposure, given.adaptation, given.residency);
+    args.settle_source(
+        given.exposure,
+        given.adaptation,
+        given.residency,
+        given.water_foam,
+    );
     if args.pose.is_some() && !mode.is_level() {
         let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();
         return Err(format!(

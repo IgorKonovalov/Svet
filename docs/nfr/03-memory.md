@@ -1099,3 +1099,16 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-
   - Schneider 3D cloud-pocket lightning glow: **`+0 B`** extra 3D light volume.
   - Total `frame targets` during active storm-front + 3D bolt (`floor-bolt`, `1920x1080`):
     **`637,083,212 B`** (`637.1 MB`, `42.5 %` of `1.5 GB` misc VRAM ceiling).
+
+## Water 1.5 stateless coastal foam, swash, caustics and submerged shafts ([Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
+
+Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` vs `plan-0207`,
+`live/p5-abba/`, [`docs/plans/logs/0207.md`](../plans/logs/0207.md)):
+
+- **Wet `Floor` (`beach shore`, `beach reef`, `ruins lake`, submerged `ruins lake`):**
+  `618,841,308 B` base vs **`618,841,308 B`** tip (**`+0 B` exact**; reuses `liquid_add`/`liquid_mul`,
+  `water_bathy_tex`/`water_wave_tex` and `cloud_bsm`; `SAMPLED_TEXTURES_NEEDED == 25`,
+  `STORAGE_BUFFERS_NEEDED == 13`, `FRAME_PASSES` unchanged).
+- **Wet `Rich` (same 4 scenes):** `636,628,188 B` base vs **`636,628,188 B`** tip (**`+0 B` exact**).
+- **Dry `cave` (`Floor`, `perf-lock.sh rtx`):** `551,931,892 B` base vs **`551,931,892 B`** tip
+  (**`+0 B` exact**).

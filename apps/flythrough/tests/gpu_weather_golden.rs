@@ -47,6 +47,8 @@ fn weather_settings(weather: WeatherQuality, exposure: f32, aerial: bool) -> Ren
         clouds: CloudQuality::Off,
         weather,
         water_reflection: WaterReflection::Sky,
+        // Sheltered inland rainy lake (not open ocean surf, Plan 0207 Phase 5).
+        water_foam: 0.0,
         lighting: Lighting {
             lamp: false,
             lamp_bounce: false,

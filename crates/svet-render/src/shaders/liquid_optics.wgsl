@@ -467,9 +467,10 @@ fn liquid_surface_foam(
                 let mask = vec2<i32>(res_i - 1);
                 let b0 = textureLoad(water_bathy_tex, g0 & mask, 0);
                 if (b0.y > 0.0 && abs(p_m.z - b0.x) < 0.35) {
-                    // Splash / wake crest boost from local shallow-water heightfield amplitude.
+                    // Splash / wake crest boost from sharp local shallow-water wave peaks.
                     let ww = textureLoad(water_wave_tex, g0 & mask, 0);
-                    fold += (max(ww.x, 0.0) * 1.4 + abs(ww.y) * 0.14) * edge_fade;
+                    fold += (max(ww.x - 0.06, 0.0) * 0.65 + max(abs(ww.y) - 0.35, 0.0) * 0.06)
+                        * edge_fade;
                     let shallow = 1.0 - smoothstep(0.05, 0.35, b0.y);
                     // 8-direction x 2-radius (`0.45 m` and `1.15 m`) sea-stack / shore proximity.
                     let dirs = array<vec2<i32>, 8>(
@@ -484,7 +485,12 @@ fn liquid_surface_foam(
                         let rad = select(3, 8, is_far);
                         let step_xy = select(di * rad, (di * (rad * 7)) / 10, (idx & 7u) >= 4u);
                         let bn = textureLoad(water_bathy_tex, (g0 + step_xy) & mask, 0);
-                        if (bn.y <= 0.0 || abs(bn.x - b0.x) >= 0.35) {
+                        // Count only real emergent solid terrain/rock (`bn.y == -1.0` with top at
+                        // or above the waterline) or a water-level step, never out-of-window /
+                        // unloaded air (`bn.y <= -1.5`) or submerged far beds.
+                        if ((bn.y <= 0.0 && bn.y > -1.5 && bn.x >= b0.x - 0.15)
+                            || (bn.y > 0.0 && abs(bn.x - b0.x) >= 0.35))
+                        {
                             near_hits += select(1.0, 0.0, is_far);
                             far_hits += select(0.0, 1.0, is_far);
                         }
@@ -781,8 +787,8 @@ fn liquid_shaft_beam(q_m: vec2<f32>, time_s: f32, ws: f32) -> f32 {
         let phase = k * dot(dirs[i], q_m) - omega * time_s + f32(i) * 1.1;
         slope_conv += weights[i] * w_scale * sin(phase);
     }
-    let u = clamp(0.5 + 0.55 * slope_conv, 0.0, 1.4);
-    return u * u * u;
+    let b = max(slope_conv - 0.22, 0.0);
+    return min(b * b, 1.5);
 }
 
 // Submerged-only stratified wave-slope volumetric sun shafts (`4` taps `Floor`, `6` taps
@@ -817,7 +823,7 @@ fn liquid_submerged_shafts(
     let sun_horiz = sky.key_dir.xy / cos_w;
     let sun_w = normalize(vec3<f32>(sky.key_dir.xy, cos_w));
     let cos_theta = clamp(dot(d, sun_w), -1.0, 1.0);
-    const G_SHAFT: f32 = 0.62;
+    const G_SHAFT: f32 = 0.68;
     let denom = max(1.0 + G_SHAFT * G_SHAFT - 2.0 * G_SHAFT * cos_theta, 0.06);
     let phase = (1.0 - G_SHAFT * G_SHAFT) / (4.0 * PI * denom * sqrt(denom));
 
@@ -826,18 +832,24 @@ fn liquid_submerged_shafts(
     let ds = seg_m / f32(n_taps);
     let o_m = ray_o * params.voxel_size;
     let mu_sun = max(sky.key_dir.z, 0.15);
+    let inv_vs = 1.0 / max(params.voxel_size, 1e-4);
     var acc = vec3<f32>(0.0);
     for (var t = 0u; t < n_taps; t++) {
         let s_m = (f32(t) + 0.5) * ds;
         let p_tap_m = o_m + d * s_m;
         let depth_tap_m = max(z_surf_m - p_tap_m.z, 0.05);
         let p_entry_m = p_tap_m.xy + sun_horiz * depth_tap_m;
+        let p_entry_vox = vec3<f32>(p_entry_m.x * inv_vs, p_entry_m.y * inv_vs, z_surf_m * inv_vs + 1.0);
+        if (!above_column(p_entry_vox)) {
+            continue;
+        }
         let beam = liquid_shaft_beam(p_entry_m, liquid_params.time_s, ws);
         let tr_sun = exp(-sigma_a_eff * (depth_tap_m / mu_sun));
         let tr_view = exp(-sigma_t * s_m);
         acc += (beam * ds) * tr_sun * tr_view;
     }
     let e_sun = key_light_at(p_s, vec3<f32>(0.0, 0.0, 1.0)) * (bsm * ex);
-    let scatter = max(sigma_s, 0.06) * max(albedo_tint, vec3<f32>(0.15, 0.35, 0.42));
-    return scatter * e_sun * (phase * 1.65 * scale) * acc;
+    let scatter = clamp(sigma_s, 0.015, 0.12)
+        * clamp(albedo_tint, vec3<f32>(0.15, 0.35, 0.42), vec3<f32>(0.25, 0.50, 0.58));
+    return scatter * e_sun * (phase * 0.85 * scale) * acc;
 }

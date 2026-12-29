@@ -647,7 +647,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.y * params.size.x + gid.x;
     let lrec = unpack_liquid_rec(liquid_rec_in[idx]);
     if (!lrec.present) {
-        if (liquid_params.foam_scale > 0.0 && liquid_params.wave_active != 0u) {
+        if (sky_on() && liquid_params.foam_scale > 0.0 && liquid_params.wave_active != 0u) {
             let swash = liquid_dry_shore_swash(px, gid.xy);
             if (swash.applied) {
                 textureStore(
@@ -862,7 +862,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         // Stateless storm whitecaps, sea-stack wraparound surf foam and aerated turquoise scatter
         // (ADR-0146): evaluated after `trace_res` so ray-march registers stay disjoint; skipped
         // completely when `liquid_params.foam_scale <= 0.0`.
-        if (liquid_params.foam_scale > 0.0) {
+        if (sky_on() && liquid_params.foam_scale > 0.0 && any(e_surf_sky + e_surf_sun > vec3<f32>(0.0))) {
             let foam = liquid_surface_foam(p_s, lrec.t_s, d, m, gid.xy);
             if (foam.cov > 0.0 || foam.aerate > 0.0) {
                 let e_foam = e_surf_sky + e_surf_sun;

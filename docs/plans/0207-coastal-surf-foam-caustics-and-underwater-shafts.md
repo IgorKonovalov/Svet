@@ -3,7 +3,7 @@
 > **Status:** in-progress 2026-12-28
 > **Created:** 2026-12-28
 > **Milestone:** M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0146 (proposed), ADR-0029, ADR-0030, ADR-0055, ADR-0076, ADR-0090, ADR-0135, ADR-0136
+> **Related ADRs:** ADR-0146 (accepted), ADR-0029, ADR-0030, ADR-0055, ADR-0076, ADR-0090, ADR-0135, ADR-0136
 > **Runs:** Look lane, after closed Plans 0034 (Water 1), 0036 (Weather 1), 0183 (Atoll), 0184 (Buoyancy & shallow waves) and 0187 (Clouds 1)
 
 ## TL;DR
@@ -100,13 +100,14 @@ pub water_caustics: f32, // CLI: `--water-caustics <0..2>`, settings.toml: `wate
 | 2: `water_foam`, storm whitecaps, `water_bathy` sea-stack wraparound surf foam and gentle-slope beach swash | dev | done (see `docs/plans/logs/0207.md`; split `apps/flythrough/src/settings_file/helpers.rs` out of `fields.rs` to keep `fields.rs` at 733 lines) |
 | 3: `water_caustics`, wave-Jacobian seabed caustics, submerged sun shafts, Snell motion fix and `Group::Water` Inspector | dev | done (see `docs/plans/logs/0207.md`; split `panel_water.rs` and `gpu_liquid_coastal/caustics.rs` to stay within test file-size caps) |
 | 4: Owner Linux look window across `beach`, `mountains` lake and `ruins` underwater dive | human | done (approved `beach`, `mountains`, caustics & submerged sunbeams; Phase 5 disables default shore surf/swash foam on non-open-sea inland water bodies) |
-| 5: Tuning, accept `ADR-0146`, lavapipe goldens and RTX 3080 NFR §2/§3 readings | dev | not started |
+| 5: Tuning, accept `ADR-0146`, lavapipe goldens and RTX 3080 NFR §2/§3 readings | dev | done (see `docs/plans/logs/0207.md`; open-sea-only `water_foam` default in `flythrough`, `sky_on()` cave-pool guard, `water_wave.wgsl` `-1.0/-2.0` solid-vs-unloaded bathy tag, physical `sigma_s` + `above_column` submerged shafts) |
 
 ### Notes
 
 - Phase 1: `overcast_cloud_bsm_stays_seamless_across_switch_t0` in `crates/svet-render/tests/gpu_liquid/continuity.rs` switched from retired `WaterReflection::Off` to `WaterReflection::Sky` with `ior = 1.0` (`F = 0`) on its test lake material so the test keeps its exact oblique camera and `0.015` continuity bar without `cloud_sky_in` cumulus-edge variance; `apps/flythrough/src/cli/tests/outdoor.rs` updated its menu cycle assertion for 3-variant `WaterReflection` (`coarse -> full -> sky -> coarse`).
 - Phase 2: split pure parsing/formatting/metric helpers into `apps/flythrough/src/settings_file/helpers.rs` (`442` lines) so `apps/flythrough/src/settings_file/fields.rs` drops from `1,163` to `733` lines (`check-file-size.mjs` headroom for Plan 0207 Phase 3 and stacked Plan 0127).
 - Phase 3: put `Group::Water` Inspector test in `apps/editor/tests/cpu/panel_water.rs` (`#[path]` module in `panel.rs`, keeping `panel.rs` at `1,991 <= 2,000` lines) and Phase 3 GPU tests in `crates/svet-render/tests/gpu_liquid_coastal/caustics.rs`; updated `every_editor_inspector_entry_is_wired_or_disabled` for `15` Inspector tabs and tightened `liquid_surface_foam`'s open-water `shallow` ramp to `0.05..=0.35 m` while gating caustics/shafts on `wave_scale > 0` so mirror-flat `gpu_liquid` ponds and `L1..L5` Seine continuity stay exact.
+- Phase 5: implemented Phase 4's open-sea-only shore surf/swash foam directive in `apps/flythrough` (`RunMode::default_water_foam()` = `1.0` on `RunMode::Beach`, `0.0` elsewhere unless overridden by `--water-foam`, `settings.toml` or `Layer::Window`, surviving profile cycles and updating on live source switches, plus `GfxPlan` propagation and `Modes::water_foam_default` HUD suppression); fixed three edge bugs found during golden inspection (`sky_on()` guard on surface foam/swash for sealed cave pools, `column_top_if_loaded` solid `-1.0` vs mirror-boundary `-2.0` bathy classification in `water_wave.wgsl`, and physical `sigma_s` + `above_column` occlusion in `liquid_submerged_shafts`); accepted `ADR-0146`, blessed 4 water goldens (`atoll_shore`, `atoll_reef`, `atoll_overlook`, `water_waves_splash`), and recorded 34-cell RTX 3080 1080p ABBA readings (`Floor <= 14.97 ms <= 16.6 ms`, `+0 B` wet & dry VRAM).
 
 ### Close triggers
 
