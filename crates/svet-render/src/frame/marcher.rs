@@ -84,6 +84,20 @@ impl Marcher {
         self.entities.get().is_some()
     }
 
+    /// Whether the `COUNT_STEPS` pipeline is built.
+    pub(super) fn counting_built(&self) -> bool {
+        self.counting.get().is_some()
+    }
+
+    /// Builds the `COUNT_STEPS` pipeline if not already built.
+    pub(super) fn ensure_counting(
+        &self,
+        device: &wgpu::Device,
+        world_layout: &wgpu::BindGroupLayout,
+    ) -> &wgpu::ComputePipeline {
+        self.get(device, world_layout, true, false)
+    }
+
     /// Takes `pipe` (from [`Marcher::build_one`] with `entities`) as the `ENTITIES`-true pipeline
     /// unless one is built.
     pub(super) fn set_entities(&self, pipe: wgpu::ComputePipeline) {

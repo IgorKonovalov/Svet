@@ -165,7 +165,15 @@ impl FarSun {
         }
     }
 
-    fn main_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+    pub(super) fn main_built(&self) -> bool {
+        self.pipeline.get().is_some()
+    }
+
+    pub(super) fn mips_built(&self) -> bool {
+        self.mips.get().is_some()
+    }
+
+    pub(super) fn main_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         self.pipeline.get_or_init(|| {
             pipeline_over(
                 device,
@@ -179,7 +187,7 @@ impl FarSun {
         })
     }
 
-    fn mips_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+    pub(super) fn mips_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         self.mips.get_or_init(|| {
             pipeline_over(
                 device,

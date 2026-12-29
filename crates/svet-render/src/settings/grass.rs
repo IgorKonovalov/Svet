@@ -2,9 +2,8 @@
 
 /// Near-camera cosmetic sub-voxel meadow grass grain (`ADR-0129`).
 ///
-/// During `Plan 0127` Phases 1–2, both `5 cm` (`2x`, `16^3` cells/brick) and `2.5 cm` (`4x`,
-/// `32^3` cells/brick) arms are exposed so the owner can compare grain, stability and cost live
-/// before Phase 3 retires the unpicked arm.
+/// Exposes both `5 cm` (`2x`, `16^3` cells/brick) and `2.5 cm` (`4x`, `32^3` cells/brick) arms
+/// so grain, stability and cost can be compared live (`Plan 0127`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Grass {
     /// Cosmetic sub-voxel grass disabled (`0 B` pool allocated, `0.00 ms` hit cost).

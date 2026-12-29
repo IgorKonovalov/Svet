@@ -99,3 +99,62 @@ pub(super) fn find_from_sites<R: Decoration>(
         }
     }
 }
+
+/// `rule`'s anchors at every voxel of chunk `coord`'s anchor region for extents `e` (the
+/// chunk's box grown on the minus side of each axis by `e - 1`, since a prefab's minimum
+/// corner sits at its anchor), reading `cells`' halo, pushed onto `found` tagged `pass_id`. A
+/// tile of the brick lattice whose voxels' read boxes are one material anchors nothing (the
+/// contract).
+pub(super) fn find_anchors<R: Decoration>(
+    cells: &Cells<'_>,
+    rule: &R,
+    pass: &Pass,
+    (coord, e): (ChunkCoord, [u8; 3]),
+    pass_id: u8,
+    found: &mut Vec<Anchored>,
+    count: &mut PassCount,
+) {
+    let read = cells.halo;
+    let cmin = coord.min_voxel().0;
+    let region = Span::anchors(e);
+    let amin = [0, 1, 2].map(|k| cmin[k] + region.lo[k]);
+    let aend = cmin.map(|c| c + CHUNK_EDGE);
+    let lo = amin.map(|c| c.div_euclid(BRICK_EDGE));
+    let hi = aend.map(|c| (c - 1).div_euclid(BRICK_EDGE));
+    for cz in lo[2]..=hi[2] {
+        for cy in lo[1]..=hi[1] {
+            for cx in lo[0]..=hi[0] {
+                let tile = [cx, cy, cz].map(|v| v * BRICK_EDGE);
+                let a = [0, 1, 2].map(|k| tile[k].max(amin[k]));
+                let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(aend[k]));
+                if pass.uniform(cells, a, b).is_some() {
+                    count.anchor_tiles_uniform += 1;
+                    continue;
+                }
+                if pass.skips(rule, cells, a, b) {
+                    count.anchor_tiles_skipped += 1;
+                    continue;
+                }
+                count.anchor_tiles_searched += 1;
+                for z in a[2]..b[2] {
+                    for y in a[1]..b[1] {
+                        for x in a[0]..b[0] {
+                            let v = [x, y, z];
+                            let n = pass.at(read, v);
+                            count.anchor_calls += 1;
+                            if let Some((id, rot)) = rule.anchors(&n, VoxelCoord(v)) {
+                                count.anchors += 1;
+                                found.push(Anchored {
+                                    pass: pass_id,
+                                    at: v,
+                                    id,
+                                    rot,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

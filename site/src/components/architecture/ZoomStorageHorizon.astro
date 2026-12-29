@@ -1,0 +1,209 @@
+---
+const focusBtns = [
+  {
+    key: "all",
+    label: "Full hierarchy",
+    note: "Near 8^3 packed bricks stream via ChangeCursor into a fixed-cap sharded VRAM pool, surrounded by a 5-level clipmap (4.1 km @ 10 cm) and 4–20 km toroidal FarSkirt.",
+  },
+  {
+    key: "bricks",
+    label: "8^3 u64 Bricks",
+    note: "Every 8^3 brick is either Uniform (1 u16 material ID) or packed Full (64-byte opaque bitmask + up to 16-entry palette + 0/1/2/4 bit-planes or Wide u16) — uploaded without widening.",
+  },
+  {
+    key: "mirror",
+    label: "ChangeCursor & VRAM",
+    note: "GpuWorld reserves its sharded brick pool, chunk table and MeshPool once at startup under budget_bytes (647 MB far clipmap <= 0.72 GB; 186–570 MB near mirror across scenes).",
+  },
+  {
+    key: "horizon",
+    label: "5-Level Clipmap & 20 km Skirt",
+    note: "5 clipmap rings span 4.096 km at 10 cm (2.048 km at 5 cm Notre-Dame) with edit-overlay patching, seamlessly meeting the 3.125 MiB 4-ring toroidal FarSkirt out to 20 km.",
+  },
+];
+---
+
+<section id="storage-horizon" class="guide-section">
+  <p class="eyebrow eyebrow-tech">Zoom 02 · Voxel Storage &amp; 20 km Horizon</p>
+  <h2 class="guide-h2">
+    <code>8&sup3;</code> <code>u64</code> bit-plane bricks, sharded VRAM mirror &amp; 20 km horizons
+  </h2>
+  <p class="guide-copy">
+    World storage serves edits, streaming and determinism first; the GPU keeps an incremental
+    mirror. Near chunks (<code>64&sup3;</code> voxels = <code>8&sup3;</code> bricks) store a
+    mask-first <code>u64</code> layout that lets ray marchers skip empty bricks in one branch, while
+    distant mountains and oceans transition cleanly across 5 clipmap rings and a toroidal
+    <code>FarSkirt</code>.
+  </p>
+
+  <div class="zoom-stage" data-zoom-stage data-focus="all">
+    <div class="zoom-bar">
+      <div class="zoom-pills" role="group" aria-label="Highlight storage tier">
+        {focusBtns.map((b, idx) => (
+          <button
+            type="button"
+            class:list={["pill", idx === 0 && "is-active"]}
+            data-zoom-btn={b.key}
+            data-zoom-note={b.note}
+            aria-pressed={idx === 0 ? "true" : "false"}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+      <span class="zoom-scroll-hint">Swipe horizontally &rarr;</span>
+    </div>
+
+    <div class="zoom-scroll">
+      <svg
+        class="zoom-svg"
+        viewBox="0 0 880 340"
+        role="img"
+        aria-label="Svet voxel storage hierarchy from CPU 64-cubed chunks and 8-cubed u64 bit-plane bricks through ChangeCursor and Staging Belt into the fixed-budget GPU mirror, 5-level far clipmap and 20 km toroidal FarSkirt"
+      >
+        <title>8-cubed u64 Brick Storage, Sharded VRAM Mirror and 20 km Horizon</title>
+
+        <g data-group="bricks" class="is-focused">
+          <rect class="z-panel z-panel-core" x="14" y="16" width="268" height="308" rx="14" />
+          <text class="z-eyebrow z-em" x="30" y="38">
+            CPU WORLD · SVET-WORLD
+          </text>
+
+          <rect class="z-node z-node-em" x="30" y="54" width="236" height="72" rx="9" />
+          <text class="z-title" x="42" y="76">
+            ChunkStore (64^3 Chunks)
+          </text>
+          <text class="z-sub" x="42" y="94">
+            Per-chunk RwLock · 8x8x8 bricks
+          </text>
+          <text class="z-sub" x="42" y="110">
+            Hysteresis: Full &rarr; LodOnly &rarr; Spill
+          </text>
+
+          <rect class="z-node z-node-em" x="30" y="140" width="236" height="86" rx="9" />
+          <text class="z-title" x="42" y="162">
+            8^3 Mask-First Brick
+          </text>
+          <text class="z-sub" x="42" y="180">
+            Uniform: 1x u16 material ID
+          </text>
+          <text class="z-sub" x="42" y="196">
+            Full: 8x u64 occupancy bit-planes
+          </text>
+          <text class="z-sub" x="42" y="212">
+            + palette (1..16) + 0/1/2/4-bit/Wide
+          </text>
+
+          <rect class="z-node z-node-em" x="30" y="240" width="236" height="68" rx="9" />
+          <text class="z-title" x="42" y="262">
+            Derived CPU Views
+          </text>
+          <text class="z-sub" x="42" y="280">
+            CoarseGrid (4 B/brick) · WalkableMap
+          </text>
+          <text class="z-sub" x="42" y="296">
+            ChangeIndex + EditOverlay patches
+          </text>
+        </g>
+
+        <line class="z-wire z-wire-wo" x1="282" y1="114" x2="322" y2="114" />
+        <polygon class="z-arrow-wo" points="322,108 334,114 322,120" />
+        <line class="z-wire z-wire-wo" x1="282" y1="274" x2="322" y2="274" />
+        <polygon class="z-arrow-wo" points="322,268 334,274 322,280" />
+
+        <g data-group="mirror" class="is-focused">
+          <rect class="z-panel z-panel-gpu" x="336" y="16" width="268" height="308" rx="14" />
+          <text class="z-eyebrow z-cy" x="352" y="38">
+            GPU MIRROR · FIXED VRAM CAP
+          </text>
+
+          <rect class="z-node z-node-cy" x="352" y="54" width="236" height="66" rx="9" />
+          <text class="z-title" x="364" y="76">
+            ChangeCursor + Staging Belt
+          </text>
+          <text class="z-sub" x="364" y="94">
+            d^2 priority queue · 6 ms sync budget
+          </text>
+          <text class="z-sub" x="364" y="108">
+            Async copy commands · 0 reallocs
+          </text>
+
+          <rect class="z-node z-node-cy" x="352" y="134" width="236" height="82" rx="9" />
+          <text class="z-title" x="364" y="156">
+            Sharded Brick Pool &amp; Table
+          </text>
+          <text class="z-sub" x="364" y="174">
+            Toroidal ChunkTable · EMPTY/LOD bits
+          </text>
+          <text class="z-sub" x="364" y="190">
+            u64 PoolAlloc bitsets · size-class bins
+          </text>
+          <text class="z-sub" x="364" y="206">
+            186–570 MB live (3 GB budget)
+          </text>
+
+          <rect class="z-node z-node-cy" x="352" y="230" width="236" height="78" rx="9" />
+          <text class="z-title" x="364" y="252">
+            LightSample &amp; ColumnMap
+          </text>
+          <text class="z-sub" x="364" y="270">
+            Exposed emissive faces · sky horizon
+          </text>
+          <text class="z-sub" x="364" y="286">
+            4,096-row material slab (256 KiB)
+          </text>
+        </g>
+
+        <line class="z-wire z-wire-cy" x1="604" y1="168" x2="642" y2="168" />
+        <polygon class="z-arrow-cy" points="642,162 654,168 642,174" />
+
+        <g data-group="horizon" class="is-focused">
+          <rect class="z-panel z-panel-world" x="656" y="16" width="210" height="308" rx="14" />
+          <text class="z-eyebrow z-wo" x="672" y="38">
+            FAR RINGS · 20 KM
+          </text>
+
+          <rect class="z-node z-node-wo" x="672" y="54" width="178" height="72" rx="9" />
+          <text class="z-title" x="684" y="76">
+            Near Detail (L0)
+          </text>
+          <text class="z-sub" x="684" y="94">
+            5 cm or 10 cm full DDA
+          </text>
+          <text class="z-sub" x="684" y="110">
+            ~100 m editable volume
+          </text>
+
+          <rect class="z-node z-node-wo" x="672" y="140" width="178" height="82" rx="9" />
+          <text class="z-title" x="684" y="162">
+            5-Level Clipmap
+          </text>
+          <text class="z-sub" x="684" y="180">
+            4.1 km @ 10 cm (2.05 @ 5)
+          </text>
+          <text class="z-sub" x="684" y="196">
+            60 M quad MeshPool
+          </text>
+          <text class="z-sub" x="684" y="212">
+            647 MB reserved (&lt;= 0.72 GB)
+          </text>
+
+          <rect class="z-node z-node-wo" x="672" y="236" width="178" height="72" rx="9" />
+          <text class="z-title" x="684" y="258">
+            Tier 2 FarSkirt
+          </text>
+          <text class="z-sub" x="684" y="276">
+            4x320^2 toroidal rings
+          </text>
+          <text class="z-sub" x="684" y="292">
+            4–20 km · 3.125 MiB VRAM
+          </text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="zoom-caption" data-zoom-out>
+      {focusBtns[0].note}
+    </div>
+  </div>
+</section>

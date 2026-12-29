@@ -13,12 +13,15 @@ use crate::daylight::LATITUDE_DEG;
 use crate::hud::Modes;
 use svet_render::sky::{MOON_OVER_SUN, SUN_ILLUMINANCE, Sky};
 use svet_render::{
-    BodyLook, Frame, Night, NightTint, SkyBody, StarCatalog, Tail, TailAxis, celestial_to_world,
-    moon_phase_illuminance, phase_angle,
+    BodyLook, Frame, MoonMap, Night, NightTint, SkyBody, StarCatalog, Tail, TailAxis,
+    celestial_to_world, moon_phase_illuminance, phase_angle,
 };
 
 /// Artistic full-moon illuminance in frame units at deep night (clamped by `AutoExposure::max = 16`).
 pub const ARTISTIC_FULL_MOON: f32 = 0.045;
+/// Warm buff-silver top-of-atmosphere mean lit-disc radiance for the lunar disc under night
+/// `AutoExposure::max = 16` (decoupled from cool silver-blue `sky.moon.illuminance`, ADR-0148).
+const MOON_DISC_RADIANCE: [f32; 3] = [0.056, 0.053, 0.049];
 /// Cool silver-blue moonlight tint (near unit Rec. 709 luminance).
 const MOONLIGHT_TINT: [f32; 3] = [0.82, 0.99, 1.39];
 /// Deep indigo-blue night airglow zenith radiance fed through `sky_view` into `E_sky`: keeps
@@ -75,6 +78,13 @@ pub struct NightModes {
 pub fn default_star_catalog() -> &'static StarCatalog {
     static CATALOG: OnceLock<StarCatalog> = OnceLock::new();
     CATALOG.get_or_init(StarCatalog::earth)
+}
+
+/// Cached `256 x 256` NASA LRO near-side lunar albedo/height pyramid (`MoonMap::earth()`) built
+/// once on the first night frame (ADR-0148).
+pub fn default_moon_map() -> &'static MoonMap {
+    static MAP: OnceLock<MoonMap> = OnceLock::new();
+    MAP.get_or_init(MoonMap::earth)
 }
 
 /// Short human label for `--moon-phase` degrees (`0` = full, `90` = waxing, `180` = new,
@@ -213,10 +223,16 @@ pub fn configure_night_frame(
     catalog_uploaded: &mut bool,
     last_bodies: &mut SkyBodiesPreset,
 ) -> bool {
-    // Daytime (`sun_dir.z > 0.0`): leave `sky`, `Night`, and `NightTint` completely untouched.
+    // Daytime (`sun_dir.z > 0.0`): leave `sky`, `Night`, and `NightTint` untouched and release
+    // active GPU night-sky assets (`+0 B` in daytime).
     if sky.sun.direction[2] > 0.0 {
         frame.set_night(None);
         frame.set_night_tint(None);
+        if *catalog_uploaded {
+            frame.set_star_catalog(None);
+            frame.set_moon_map(None);
+            *catalog_uploaded = false;
+        }
         if *last_bodies != SkyBodiesPreset::Off {
             let _ = frame.set_sky_bodies(&[]);
             *last_bodies = SkyBodiesPreset::Off;
@@ -236,6 +252,7 @@ pub fn configure_night_frame(
 
     if !*catalog_uploaded {
         frame.set_star_catalog(Some(default_star_catalog()));
+        frame.set_moon_map(Some(default_moon_map()));
         *catalog_uploaded = true;
     }
     if *last_bodies != bodies {
@@ -254,9 +271,11 @@ pub fn configure_night_frame(
         milky_way: mw_scale,
         background: NIGHT_AIRGLOW.map(|c| c * night_w),
         moon_look: BodyLook::Lit {
-            earthshine: 0.008,
-            maria: 0.50,
+            earthshine: 0.012,
+            maria: 1.0,
         },
+        moon_disc: Some(MOON_DISC_RADIANCE),
+        moon_relief: 1.0,
         ..Night::default()
     }));
 
@@ -283,6 +302,11 @@ pub(crate) fn apply_night(
     let Some(s) = sky.as_mut() else {
         frame.set_night(None);
         frame.set_night_tint(None);
+        if *catalog_uploaded {
+            frame.set_star_catalog(None);
+            frame.set_moon_map(None);
+            *catalog_uploaded = false;
+        }
         if *last_bodies != SkyBodiesPreset::Off {
             let _ = frame.set_sky_bodies(&[]);
             *last_bodies = SkyBodiesPreset::Off;

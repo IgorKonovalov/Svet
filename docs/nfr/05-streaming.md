@@ -372,3 +372,33 @@ profiler`, `perf-lock.sh exclusive`, `live/p4-rtx-abba/`; [`docs/plans/logs/0203
   (`summit`) — all **met `<= 3.0 s`**, settling all `[20479, 20479, 20479, 20479, 44473]` clip
   chunks with `0` refused quads, `0` deferred syncs, `0` blocking reads, and steady-state
   `update + poll + sync` p50 **`0.017–0.022 ms`**.
+
+## `ruins` `L4..L5` coarse bounds and frustum-first clip priority ([Plan 0212](../plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md), [ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md), over `fde21ba1c`, 2026-12-29)
+
+Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
+Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 7.19`,
+`live/p4-{cold,warm,screen,arrival}.{out,err}`, [`docs/plans/logs/0212.md`](../plans/logs/0212.md)):
+
+- **`ruins` 5-level `L5` `far ground` settle (`<= 3.0 s` met, down from `39.1–47.2 s`):**
+  widening `apps/ruins::Bounded` from `3` to `5` levels, setting `Decoration::MAX_COARSE_LEVEL = 3`
+  on `Moss`/`Stain` (`0` `L4..L5` `Halo` allocations), skipping `FarCopy::build` at `level >= 4`
+  when `max_dim < (2 << level)` (`0` `RuinsSurface::sample` calls across all `6` `ruins` scatter
+  layers at `L5`), and filtering `svet_runtime::startup::far_ground` by `frustum_holds_clip` cut
+  `--source ruins --profile rich` `L5` `far ground` to:
+  - Warm headless (`--path ruins`, `7,234 / 7,234` exact-frustum L5 chunks): **`529 ms`** over `8`
+    syncs (`streaming the far ground` stage **`698.6 ms`**).
+  - Warm `--loading-screen on` (`8,018 / 8,018` exact-frustum L5 chunks): **`324 ms`** over `8`
+    syncs (`streaming the far ground` stage **`396.6 ms`**).
+  - Warm headless 180-frame (`8,018 / 8,018` exact-frustum L5 chunks): **`636 ms`** over `10`
+    syncs (`streaming the far ground` stage **`799.9 ms`**).
+  - Cold headless (`--path ruins`, `7,234 / 7,234` exact-frustum L5 chunks): **`1,244 ms`** over
+    `53` syncs (`streaming the far ground` stage **`1,426.3 ms`**).
+- **Frustum-first clip priority & steady `VIEW_MARGIN_DEG` startup view (`--headless --source ruins --profile rich --frames 180 --adapter NVIDIA`):**
+  demoting `margin == true` turn-margin clip jobs to worker class `4` behind `Tier::Full` (class
+  `2`) and `PLACE_CASTER` + exact-frustum `L1..L4` (class `3`), while holding one steady `10 deg`
+  margin frustum view from `residency_step` through Frame 0 (`0` `view_epoch` bumps), streamed
+  **`+6,676`** new `Tier::Full` foreground chunks across Frames `1..=180` (`8,364` total
+  `Tier::Full` chunks, well past the `2,033`-chunk pre-roll footprint; `pulled changes` p50/p99
+  `21 / 165` per frame; `6,828` worker images used, `0` refused; `bake queue depth` `634` at frame
+  `0` -> `1,160` at frame `60` -> `1,628` at frame `120`; `update + poll + sync` p50 `0.683 ms`,
+  `march GPU` p50 `15.060 ms`, `0` blocking reads).

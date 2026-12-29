@@ -23,6 +23,7 @@ import {
   OG_CARD_MAX_BYTES,
   OG_HEIGHT,
   OG_WIDTH,
+  parseNfrStandings,
   REPO_ROOT,
   syncSite,
 } from "./sync-site.mjs";
@@ -95,11 +96,69 @@ test("buildSiteData matches Cargo.toml version and extracts non-empty API for al
   assert.ok(notreDame, "missing notre-dame shot");
   assert.match(notreDame.cli, /--eye\s+/);
 
+  // Frozen curated v0.103.0 worlds stage with explicit CLI metadata; retired/duplicate shots dropped.
+  const nepalTarn = data.engineMeta.shots.find((s) => s.id === "nepal-tarn");
+  const nepalNight = data.engineMeta.shots.find((s) => s.id === "nepal-night");
+  assert.ok(nepalTarn, "missing frozen nepal-tarn shot");
+  assert.ok(nepalNight, "missing frozen nepal-night shot");
+  assert.match(nepalTarn.cli, /--source nepal/);
+  assert.match(nepalNight.cli, /--source nepal/);
+  assert.equal(nepalTarn.width, 1600);
+  assert.equal(nepalTarn.height, 900);
+  assert.equal(nepalNight.width, 1600);
+  assert.equal(nepalNight.height, 900);
+  assert.equal(
+    data.engineMeta.shots.some((s) => s.id === "ruins-canyon" || s.id === "hud"),
+    false,
+    "retired ruins-canyon and duplicate hud must not be in CURATED_SHOTS",
+  );
+
   assert.ok(
     Buffer.byteLength(data.llmsTxt, "utf8") <= LLMS_TXT_MAX_BYTES,
     "llms.txt must stay <= 16 KiB",
   );
+  assert.ok(
+    data.llmsTxt.includes("https://svetengine.com/create"),
+    "llms.txt must list /create route",
+  );
+  assert.ok(
+    data.llmsTxt.includes("https://svetengine.com/architecture"),
+    "llms.txt must list /architecture route",
+  );
   assert.ok(data.llmsFullTxt.includes("## Consumer Guide & Verified Recipes"));
+
+  // Verified NFR standings extracted from docs/nfr.md.
+  const nfr = data.engineMeta.nfr;
+  assert.ok(nfr, "engine-meta.json must include nfr standings");
+  assert.equal(nfr.source, "docs/nfr.md");
+  assert.match(nfr.devHardware, /RTX 3080 Laptop/);
+  assert.match(nfr.devHardware, /Ryzen 9 5900HS/);
+  assert.equal(nfr.baselineUnacquired, true);
+  assert.ok(nfr.hardware.length >= 4, "expected >= 4 hardware rows");
+  assert.ok(nfr.floorFrame.length >= 8, "expected >= 8 Floor frame rows");
+  assert.ok(nfr.richFrame.length >= 4, "expected >= 4 Rich frame rows");
+  assert.ok(nfr.memory.length >= 3, "expected >= 3 Memory rows");
+  assert.ok(nfr.edits.length >= 8, "expected >= 8 Edits standings");
+  assert.ok(nfr.openMisses.length >= 2, "expected non-empty openMisses");
+  assert.match(nfr.portableVramNote, /ADR-0136\)\./);
+});
+
+test("parseNfrStandings is deterministic and fails loudly on missing or emptied tables", () => {
+  const nfrMd = readFileSync(join(REPO_ROOT, "docs", "nfr.md"), "utf8");
+  const a = parseNfrStandings(nfrMd);
+  const b = parseNfrStandings(nfrMd);
+  assert.deepEqual(a, b);
+
+  assert.throws(
+    () => parseNfrStandings("# NFR\n\n## 1. Hardware\n\nno table here\n", "fixture/nfr.md"),
+    /fixture\/nfr\.md:\d+: missing hardware table/,
+  );
+
+  const withoutRich = nfrMd.replace(/\| Rich line \|[\s\S]*?(?=\n## 3\. Memory)/, "\n");
+  assert.throws(
+    () => parseNfrStandings(withoutRich, "fixture/nfr.md"),
+    /fixture\/nfr\.md:\d+: missing or empty Rich table/,
+  );
 });
 
 test("generateMinimalJpeg emits a valid 1200x630 baseline JPEG under budget", async () => {

@@ -180,39 +180,43 @@ fn build_precip_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("precip"),
-        layout: Some(&pipe_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_precip"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    let cache = crate::gpu_util::pipeline_cache(device);
+    crate::gpu_util::create_render_pipeline(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some("precip"),
+            layout: Some(&pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_precip"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_precip"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: cache.as_ref(),
         },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_precip"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            strip_index_format: None,
-            front_face: wgpu::FrontFace::Ccw,
-            cull_mode: None,
-            unclipped_depth: false,
-            polygon_mode: wgpu::PolygonMode::Fill,
-            conservative: false,
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    })
+    )
 }
 
 /// The precipitation pass's render pipeline as the renderer builds it (its layout, targets and
@@ -287,7 +291,11 @@ impl PrecipState {
         }
     }
 
-    fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+    pub(crate) fn pipeline_built(&self) -> bool {
+        self.pipeline.get().is_some()
+    }
+
+    pub(crate) fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.pipeline.get_or_init(|| {
             let src = if touches(&[PRECIP_WGSL], &self.overrides) {
                 compose_over(&[PRECIP_WGSL], &self.overrides).source

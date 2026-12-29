@@ -32,6 +32,69 @@ pub(super) struct Pipelines {
     overrides: ModuleOverrides,
 }
 
+/// Which lazy frame passes [`Frame::prepare_startup`] compiles in parallel ahead of Frame 0
+/// (ADR-0150). Unset capabilities stay lazy so minimal scenes (dry, sky-less caves and rooms)
+/// compile zero sky, cloud, liquid, weather or far-field shaders.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameWarmup {
+    /// Entity hit and light pass variants (`hit entities`, `light` / `light (rich)`).
+    pub entities: bool,
+    /// Optical liquid and shallow-water wave passes (`liquid`, `water bathy`, `water wave`).
+    pub has_liquid: bool,
+    /// Sky atmosphere LUTs (`sky transmittance`, `sky multiscatter`, `sky view`,
+    /// `sky irradiance`) and aerial perspective (`sky aerial`).
+    pub sky: bool,
+    /// Volumetric cloud noise, sky LUT, march, reconstruct and BSM passes (`7` passes).
+    pub clouds: bool,
+    /// Far-field sun term (`far sun`, `far sun mips`) and raster render pipelines.
+    pub far_field: bool,
+    /// Tier 2 toroidal heightfield far-skirt pass (`far skirt`).
+    pub far_skirt: bool,
+    /// 3D froxel participating-media passes (`froxel depth`, `froxel scatter`, `froxel integrate`).
+    pub froxels: bool,
+    /// Cosmetic weather passes (`fall map trace/close/scatter`, `precip`, `lightning`).
+    pub weather: bool,
+    /// Dynamic-light probe passes (`gather`, `probe_trace`, `probe_blend`).
+    pub probes: bool,
+    /// Store-read counting temporal pass (`temporal counting`).
+    pub count_store: bool,
+    /// Ray-step diagnostic view passes (`hit counting`, `light counting`, counting far raster).
+    pub steps_view: bool,
+}
+
+/// One pipeline compiled in parallel by [`Frame::prepare_startup`].
+#[derive(Clone, Copy)]
+pub(super) enum StartupJob {
+    HitEntities,
+    HitCounting,
+    Pass(usize),
+    SkyLut(usize),
+    FarSunMain,
+    FarSunMips,
+    FarRaster { counting: bool, ring_clip: bool },
+    Precip,
+    Lightning,
+}
+
+impl StartupJob {
+    fn label(self) -> &'static str {
+        match self {
+            Self::HitEntities => Marcher::label(true),
+            Self::HitCounting => "hit counting",
+            Self::Pass(p) => PASSES[p].label,
+            Self::SkyLut(i) => SKY_PASSES[i].0,
+            Self::FarSunMain => "far sun",
+            Self::FarSunMips => "far sun mips",
+            Self::FarRaster {
+                counting,
+                ring_clip,
+            } => far_field::raster_label(counting, ring_clip),
+            Self::Precip => "precip",
+            Self::Lightning => "lightning",
+        }
+    }
+}
+
 /// The most threads a start-up build takes.
 pub(super) const MAX_BUILD_THREADS: usize = 8;
 
@@ -190,6 +253,19 @@ impl Pipelines {
             .into_iter()
             .filter(|&p| self.built[p].get().is_none())
             .map(Job::Pass)
+    }
+
+    /// Whether pass `p`'s pipeline is already built.
+    pub(super) fn is_built(&self, p: usize) -> bool {
+        self.built[p].get().is_some()
+    }
+
+    /// Appends arbitrary `(label, ms)` timings to [`Pipelines::times`].
+    pub(super) fn note_labeled(&self, entries: impl IntoIterator<Item = (&'static str, f64)>) {
+        self.times
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .extend(entries);
     }
 
     /// Appends the jobs' times to [`Pipelines::times`].
@@ -544,6 +620,186 @@ pub(super) fn ms_since(t: std::time::Instant) -> f64 {
 }
 
 impl Frame {
+    /// Collects the unbuilt Frame-0 pipeline jobs selected by `warmup` and this frame's
+    /// configured `RenderSettings`.
+    pub(super) fn startup_jobs(&self, warmup: FrameWarmup) -> Vec<StartupJob> {
+        let mut jobs = Vec::new();
+        let push_pass = |jobs: &mut Vec<StartupJob>, p: usize| {
+            if !self.pipes.is_built(p) {
+                jobs.push(StartupJob::Pass(p));
+            }
+        };
+
+        if warmup.entities && !self.pipes.hit.entities_built() {
+            jobs.push(StartupJob::HitEntities);
+        }
+        if warmup.steps_view && !self.pipes.hit.counting_built() {
+            jobs.push(StartupJob::HitCounting);
+        }
+
+        let rich = self.state.water_reflection == settings::WaterReflection::FullTrace;
+        let arms = self.light_arms();
+        let (light_ent, light_bare) = match (rich, arms) {
+            (false, false) => (P_LIGHT, P_LIGHT_BARE),
+            (true, false) => (P_LIGHT_RICH, P_LIGHT_RICH_BARE),
+            (false, true) => (P_LIGHT_ARMS, P_LIGHT_BARE_ARMS),
+            (true, true) => (P_LIGHT_RICH_ARMS, P_LIGHT_RICH_BARE_ARMS),
+        };
+        push_pass(&mut jobs, light_bare);
+        if warmup.entities {
+            push_pass(&mut jobs, light_ent);
+        }
+        if warmup.steps_view {
+            push_pass(&mut jobs, P_LIGHT_STEPS);
+        }
+        if warmup.count_store {
+            push_pass(&mut jobs, P_TEMPORAL_COUNTING);
+        }
+        if warmup.probes || self.state.lighting.lamp {
+            for p in [P_GATHER, P_PROBE_TRACE, P_PROBE_BLEND] {
+                push_pass(&mut jobs, p);
+            }
+        }
+        if warmup.sky {
+            for i in 0..SKY_PASSES.len() {
+                if !self.sky.pipeline_is_built(i) {
+                    jobs.push(StartupJob::SkyLut(i));
+                }
+            }
+            push_pass(&mut jobs, P_SKY_AERIAL);
+            if self.sky.brute.is_some() {
+                push_pass(&mut jobs, P_SKY_AERIAL_BRUTE);
+            }
+        }
+        if warmup.clouds && self.clouds.quality != crate::CloudQuality::Off {
+            for p in [
+                P_CLOUD_NOISE_BASE,
+                P_CLOUD_NOISE_DETAIL,
+                P_CLOUD_NOISE_MIP,
+                P_CLOUD_SKY,
+                P_CLOUD_MARCH,
+                P_CLOUD_RECONSTRUCT,
+                P_CLOUD_BSM,
+            ] {
+                push_pass(&mut jobs, p);
+            }
+        }
+        if warmup.far_field {
+            if !self.far_sun.main_built() {
+                jobs.push(StartupJob::FarSunMain);
+            }
+            if !self.far_sun.mips_built() {
+                jobs.push(StartupJob::FarSunMips);
+            }
+            for ring_clip in [false, true] {
+                if !self.far.pipeline_built(false, ring_clip) {
+                    jobs.push(StartupJob::FarRaster {
+                        counting: false,
+                        ring_clip,
+                    });
+                }
+            }
+            if warmup.steps_view {
+                for ring_clip in [false, true] {
+                    if !self.far.pipeline_built(true, ring_clip) {
+                        jobs.push(StartupJob::FarRaster {
+                            counting: true,
+                            ring_clip,
+                        });
+                    }
+                }
+            }
+        }
+        if warmup.far_skirt {
+            push_pass(&mut jobs, P_FAR_SKIRT);
+        }
+        if warmup.has_liquid {
+            for p in [P_LIQUID, P_WATER_BATHY, P_WATER_WAVE] {
+                push_pass(&mut jobs, p);
+            }
+        }
+        if warmup.froxels && self.media.quality != crate::VolumetricQuality::Off {
+            for p in [P_FROXEL_DEPTH, P_FROXEL_SCATTER, P_FROXEL_INTEGRATE] {
+                push_pass(&mut jobs, p);
+            }
+        }
+        if warmup.weather && self.weather.quality != crate::WeatherQuality::Off {
+            for p in [P_FALL_MAP_TRACE, P_FALL_MAP_CLOSE, P_FALL_MAP_SCATTER] {
+                push_pass(&mut jobs, p);
+            }
+            if !self.weather.precip.pipeline_built() {
+                jobs.push(StartupJob::Precip);
+            }
+            if !self.weather.lightning.pipeline_built() {
+                jobs.push(StartupJob::Lightning);
+            }
+        }
+        jobs
+    }
+
+    /// Compiles every unbuilt Frame-0 compute and render pipeline selected by `warmup` and
+    /// active `RenderSettings` in parallel across `threads` scoped worker threads (clamped to
+    /// `1..=8`), leaving unconfigured passes lazy (ADR-0150). Call during start-up after
+    /// applying start settings and before flushing [`crate::ShaderCache`].
+    pub fn prepare_startup(&self, warmup: FrameWarmup, threads: usize) {
+        let jobs = self.startup_jobs(warmup);
+        if jobs.is_empty() {
+            return;
+        }
+        let ent: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
+        let ms = run_jobs(
+            threads.clamp(1, MAX_BUILD_THREADS),
+            jobs.len(),
+            |j| match jobs[j] {
+                StartupJob::HitEntities => {
+                    let pipe = Marcher::build_one(
+                        &self.device,
+                        &self.pipes.world_layout,
+                        &self.pipes.hit.out_layout,
+                        true,
+                        self.pipes.overrides(),
+                    );
+                    let _ = ent.set(pipe);
+                }
+                StartupJob::HitCounting => {
+                    self.pipes
+                        .hit
+                        .ensure_counting(&self.device, &self.pipes.world_layout);
+                }
+                StartupJob::Pass(p) => {
+                    self.pipes.pipeline(&self.device, p);
+                }
+                StartupJob::SkyLut(i) => {
+                    self.sky
+                        .ensure_pipeline(&self.device, &self.pipes.clouds_layout, i);
+                }
+                StartupJob::FarSunMain => {
+                    self.far_sun.main_pipeline(&self.device);
+                }
+                StartupJob::FarSunMips => {
+                    self.far_sun.mips_pipeline(&self.device);
+                }
+                StartupJob::FarRaster {
+                    counting,
+                    ring_clip,
+                } => {
+                    self.far.ensure_pipeline(&self.device, counting, ring_clip);
+                }
+                StartupJob::Precip => {
+                    self.weather.precip.pipeline(&self.device);
+                }
+                StartupJob::Lightning => {
+                    self.weather.lightning.pipeline(&self.device);
+                }
+            },
+        );
+        if let Some(pipe) = ent.into_inner() {
+            self.pipes.hit.set_entities(pipe);
+        }
+        self.pipes
+            .note_labeled(jobs.iter().map(|j| j.label()).zip(ms));
+    }
+
     /// Group 0 of the frame's shaders over `world`, binding the `1 x 1` fall-map sentinel at
     /// slot 23 (used by bake and producer passes that never sample `FallMap`).
     pub(super) fn world_bind(&self, world: &GpuWorld) -> wgpu::BindGroup {

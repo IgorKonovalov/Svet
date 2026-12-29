@@ -273,6 +273,7 @@ fn voxel_at(n: &Neighborhood<'_>, d: [i32; 3]) -> [i32; 3] {
 
 impl Decoration for Moss {
     const REACH: u8 = MOSS_REACH;
+    const MAX_COARSE_LEVEL: u8 = 3;
     /// One voxel under a top and beside a spill; up, a lip's sky over its spill; across, a
     /// tuft's footprint (`2 * 3 + 1` wide from its corner).
     const READS: Reads = Reads::new([-1, -1, -1], [6, 6, MOSS_REACH as i8]);
@@ -407,6 +408,7 @@ impl Stain {
 
 impl Decoration for Stain {
     const REACH: u8 = STAIN[1];
+    const MAX_COARSE_LEVEL: u8 = 3;
     /// The four sides and the column up to the deepest stain; a vine's box from one voxel
     /// under and beside its anchor up to the voxel over its top ([`VINE_MAX`]) and across
     /// its widest strand.

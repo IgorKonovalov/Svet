@@ -115,34 +115,7 @@ pub trait WorldSource {
     /// copies the box out of them; a cell equals the coarse path's. A source whose coarse path
     /// can answer a cell directly should override it, evaluating only the box.
     fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
-        let (lo, hi) = chunks_met(out);
-        let mut one = None;
-        let mut mixed = false;
-        for cz in lo[2]..=hi[2] {
-            for cy in lo[1]..=hi[1] {
-                for cx in lo[0]..=hi[0] {
-                    let c = ChunkCoord([cx, cy, cz]);
-                    let mut cells = Chunk::default();
-                    let fill = self.coarse_chunk(ClipCoord::new(at.level, c), rule, &mut cells);
-                    match fill {
-                        ClipFill::Unsupported => return ClipFill::Unsupported,
-                        ClipFill::Uniform(m) => {
-                            mixed |= one.is_some_and(|o| o != m);
-                            one = Some(m);
-                            out.copy_chunk(c, &Chunk::uniform(m));
-                        }
-                        ClipFill::Cells => {
-                            mixed = true;
-                            out.copy_chunk(c, &cells);
-                        }
-                    }
-                }
-            }
-        }
-        match one {
-            Some(m) if !mixed => ClipFill::Uniform(m),
-            _ => ClipFill::Cells,
-        }
+        default_coarse_halo(self, at, rule, out)
     }
 
     /// Four-corner water tint (`[c00, c10, c01, c11]`, each `[r, g, b, clarity]` in `0..=255`)
@@ -164,6 +137,44 @@ pub trait WorldSource {
     /// voxels. Pure in `xy` and `cell_voxels`.
     fn macro_surface(&self, _xy: [i32; 2], _cell_voxels: i32) -> Option<MacroSurface> {
         None
+    }
+}
+
+/// The trait's default [`WorldSource::coarse_halo`] implementation: asks
+/// [`WorldSource::coarse_chunk`] of every clip chunk `out`'s box meets.
+pub(crate) fn default_coarse_halo<S: WorldSource + ?Sized>(
+    source: &S,
+    at: ClipCoord,
+    rule: MipRule,
+    out: &mut Halo,
+) -> ClipFill {
+    let (lo, hi) = chunks_met(out);
+    let mut one = None;
+    let mut mixed = false;
+    for cz in lo[2]..=hi[2] {
+        for cy in lo[1]..=hi[1] {
+            for cx in lo[0]..=hi[0] {
+                let c = ChunkCoord([cx, cy, cz]);
+                let mut cells = Chunk::default();
+                let fill = source.coarse_chunk(ClipCoord::new(at.level, c), rule, &mut cells);
+                match fill {
+                    ClipFill::Unsupported => return ClipFill::Unsupported,
+                    ClipFill::Uniform(m) => {
+                        mixed |= one.is_some_and(|o| o != m);
+                        one = Some(m);
+                        out.copy_chunk(c, &Chunk::uniform(m));
+                    }
+                    ClipFill::Cells => {
+                        mixed = true;
+                        out.copy_chunk(c, &cells);
+                    }
+                }
+            }
+        }
+    }
+    match one {
+        Some(m) if !mixed => ClipFill::Uniform(m),
+        _ => ClipFill::Cells,
     }
 }
 

@@ -369,11 +369,17 @@ pub fn last_encoded_flags(frame: &Frame) -> (u32, u32) {
 }
 
 /// Each pipeline the frame's start-up builds have created so far (its creation, then
-/// [`Frame::prepare_entities`] and [`Frame::prepare_light_arms`]), by label, with its wall
-/// time in ms, in build order: a reading of the driver's compile times. A pipeline built
-/// on its first use is not listed.
+/// [`Frame::prepare_startup`], [`Frame::prepare_entities`] and [`Frame::prepare_light_arms`]),
+/// by label, with its wall time in ms, in build order: a reading of the driver's compile times.
+/// A pipeline built on its first use is not listed.
 pub fn pipeline_build_times(frame: &Frame) -> Vec<(&'static str, f64)> {
     frame.pipes.build_times()
+}
+
+/// Number of unbuilt pipelines [`Frame::prepare_startup`] would compile for `warmup` on
+/// `frame` right now, for exact loading-bar denominators.
+pub fn startup_pipeline_count(frame: &Frame, warmup: FrameWarmup) -> u64 {
+    frame.startup_jobs(warmup).len() as u64
 }
 
 /// The exposure state buffer the exposure pass writes (28 bytes, `COPY_SRC`:

@@ -134,42 +134,46 @@ fn build_lightning_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    let pipe = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("lightning"),
-        layout: Some(&pipe_layout),
-        vertex: wgpu::VertexState {
-            module: &module,
-            entry_point: Some("vs_lightning"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            buffers: &[],
+    let cache = crate::gpu_util::pipeline_cache(device);
+    let pipe = crate::gpu_util::create_render_pipeline(
+        device,
+        &wgpu::RenderPipelineDescriptor {
+            label: Some("lightning"),
+            layout: Some(&pipe_layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vs_lightning"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fs_lightning"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    blend: Some(wgpu::BlendState {
+                        color: wgpu::BlendComponent {
+                            src_factor: wgpu::BlendFactor::One,
+                            dst_factor: wgpu::BlendFactor::One,
+                            operation: wgpu::BlendOperation::Add,
+                        },
+                        alpha: wgpu::BlendComponent::OVER,
+                    }),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: cache.as_ref(),
         },
-        fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_lightning"),
-            compilation_options: wgpu::PipelineCompilationOptions::default(),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::One,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
-                    },
-                    alpha: wgpu::BlendComponent::OVER,
-                }),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
-        }),
-        primitive: wgpu::PrimitiveState {
-            topology: wgpu::PrimitiveTopology::TriangleList,
-            cull_mode: None,
-            ..Default::default()
-        },
-        depth_stencil: None,
-        multisample: wgpu::MultisampleState::default(),
-        multiview_mask: None,
-        cache: None,
-    });
+    );
     match pollster::block_on(scope.pop()) {
         None => Ok(pipe),
         Some(err) => Err(locate_message(&composed, "lightning", &err.to_string())),
@@ -264,6 +268,17 @@ impl LightningState {
             uploaded: Mutex::new(None),
             overrides: ModuleOverrides::new(),
         }
+    }
+
+    pub(crate) fn pipeline_built(&self) -> bool {
+        self.pipeline.get().is_some()
+    }
+
+    pub(crate) fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+        self.pipeline.get_or_init(|| {
+            build_lightning_pipeline(device, &self.layout, &self.overrides)
+                .expect("lightning.wgsl pipeline builds")
+        })
     }
 
     /// Bytes currently allocated for the lazy lightning segment buffer (`0 B` until first bolt).
@@ -467,10 +482,7 @@ impl LightningState {
         plan: &LightningPlan,
         timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
-        let pipe = self.pipeline.get_or_init(|| {
-            build_lightning_pipeline(device, &self.layout, &self.overrides)
-                .expect("lightning.wgsl pipeline builds")
-        });
+        let pipe = self.pipeline(device);
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("lightning"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {

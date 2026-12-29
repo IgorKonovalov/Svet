@@ -95,6 +95,10 @@ impl Run {
             streaming: None,
             load_ms: None,
             load_stages: Vec::new(),
+            pipeline_cache_status: self
+                .pipeline_cache
+                .as_deref()
+                .map(crate::pipeline_cache::SessionCache::status),
             far_fill: None,
             queue: self.queue.stats.map(|st| self.queue.drain_of(&st)),
             ended: if self.failure.is_some() {

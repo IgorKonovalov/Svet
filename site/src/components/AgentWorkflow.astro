@@ -1,4 +1,6 @@
 ---
+import { Code } from "astro:components";
+
 const inspectSnippet = `# Drive a live or headless run over the tab-separated --inspect protocol
 cargo run --release -p flythrough -- --headless --settled-start --settle-far \\
   --source ruins --inspect 127.0.0.1:8586 &
@@ -12,7 +14,7 @@ curl -sS https://svetengine.com/llms-full.txt`;
 
 <section id="agents" class="section">
   <div class="container">
-    <p class="eyebrow">Headless, Editor &amp; Agent Workflow</p>
+    <p class="eyebrow eyebrow-tech">Headless, Editor &amp; Agent Workflow</p>
     <h2 class="section-title">First-class ergonomics for humans and AI coding agents</h2>
     <p class="section-lead">
       Svet renders headlessly on Vulkan, DX12, Metal or software Lavapipe/WARP, exposes a live
@@ -43,7 +45,7 @@ curl -sS https://svetengine.com/llms-full.txt`;
               Copy
             </button>
           </div>
-          <pre><code>{digestSnippet}</code></pre>
+          <Code code={digestSnippet} lang="bash" theme="css-variables" />
         </div>
       </div>
 
@@ -64,7 +66,7 @@ curl -sS https://svetengine.com/llms-full.txt`;
               Copy
             </button>
           </div>
-          <pre><code>{inspectSnippet}</code></pre>
+          <Code code={inspectSnippet} lang="bash" theme="css-variables" />
         </div>
       </div>
     </div>
@@ -79,7 +81,7 @@ curl -sS https://svetengine.com/llms-full.txt`;
   }
 
   .agent-card {
-    padding: 1.25rem;
+    padding: 1.3rem;
     display: flex;
     flex-direction: column;
     gap: 0.9rem;
@@ -87,7 +89,7 @@ curl -sS https://svetengine.com/llms-full.txt`;
 
   .agent-card h3 {
     margin: 0;
-    font-size: 1.08rem;
+    font-size: 1.1rem;
   }
 
   .agent-text {

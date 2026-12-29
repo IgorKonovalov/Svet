@@ -199,6 +199,8 @@ pub(crate) struct Run {
     pub(crate) embedded: bool,
     /// Last known physical viewport size in pixels, used for pointer hit-testing.
     pub(crate) last_size: [u32; 2],
+    /// Device-scoped `ShaderCache` session handle shared with `Flythrough` (ADR-0150).
+    pub(crate) pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
@@ -218,7 +220,11 @@ pub(crate) fn device_request_for(
         eprintln!("flythrough: {e}");
         *e.requested
     });
-    (adapter.features() & wgpu::Features::TIMESTAMP_QUERY, limits)
+    (
+        (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
+            | svet_render::ShaderCache::wanted_features(adapter),
+        limits,
+    )
 }
 
 /// What [`build_gfx`] builds the run's GPU objects from: read from the run on the main thread,
@@ -254,9 +260,74 @@ pub(crate) struct GfxPlan {
     pub(crate) clouds: svet_render::CloudQuality,
     /// Cosmetic weather quality tier at start (`ADR-0031`).
     pub(crate) weather: svet_render::WeatherQuality,
+    /// Bloom chain settings at start (`ADR-0096`): pre-builds the bloom pipelines during
+    /// `Stage::Build` so Frame 0 compiles zero bloom shaders.
+    pub(crate) bloom: crate::cli::settings::BloomArgs,
+    /// Whether to pre-build the corner FPS meter overlay in `build_gfx` (`!headless && !embedded`).
+    pub(crate) prebuild_meter: bool,
+    /// Active Frame-0 pass capabilities compiled in parallel by [`Frame::prepare_startup`]
+    /// during start-up (ADR-0150).
+    pub(crate) warmup: svet_render::FrameWarmup,
     /// The run's threads ([`crate::cli::Args::thread_plan`]): the start-up pipelines are created
     /// on its pipeline threads, and the bake lists on its listers.
     pub(crate) threads: svet_render::ThreadPlan,
+}
+
+impl GfxPlan {
+    /// Expected `(non_arm_pipelines, arm_pipelines)` compiled by a fresh [`build_gfx`] with
+    /// `entities = true`, used as the denominator for live `"done / total pipelines"` progress
+    /// during `Stage::Build`.
+    pub(crate) fn expected_pipeline_counts(&self) -> (u64, u64) {
+        let mut total = 6u64; // Frame::with_threads: hit, temporal, variance, atrous, composite, exposure
+        if matches!(self.kind, UpscalerKind::Fsr2(_)) {
+            total += 9; // 8 FSR 2 + composite hdr
+            if self.bloom.levels > 0 {
+                total += 4; // 4 bloom passes
+            }
+        }
+        total += 2; // Presenter + HudOverlay
+        if self.prebuild_meter {
+            total += 1;
+        }
+        let w = self.warmup;
+        total += 1; // bare active light variant
+        if w.entities {
+            total += 2; // hit entities + entity active light variant
+        }
+        if w.steps_view {
+            total += 2; // hit counting + light counting
+        }
+        if w.count_store {
+            total += 1; // temporal counting
+        }
+        if w.probes || self.lighting.lamp {
+            total += 3; // gather, probe_trace, probe_blend
+        }
+        if w.sky {
+            total += 5; // 4 sky LUTs + sky aerial
+        }
+        if w.clouds && self.clouds != svet_render::CloudQuality::Off {
+            total += 7; // 7 cloud passes
+        }
+        if w.far_field {
+            total += if w.steps_view { 6 } else { 4 }; // far sun (2) + far raster (2 or 4)
+        }
+        if w.far_skirt {
+            total += 1; // far skirt
+        }
+        if w.has_liquid {
+            total += 3; // liquid + water bathy + water wave
+        }
+        if w.froxels && self.volumetrics != svet_render::VolumetricQuality::Off {
+            total += 3; // froxel depth/scatter/integrate
+        }
+        if w.weather && self.weather != svet_render::WeatherQuality::Off {
+            total += 5; // 3 fall map + precip + lightning
+        }
+        total += 1; // prepare_bake
+        let arms = if self.arms { 2 } else { 0 };
+        (total, arms)
+    }
 }
 
 #[cfg(test)]
@@ -324,16 +395,26 @@ pub(crate) fn build_gfx(
         timer,
         hud: HudOverlay::new(device, queue, plan.format, HUD_SCALE),
         hud_timer: PassTimer::new(device, queue),
-        meter: None,
+        meter: plan.prebuild_meter.then(|| {
+            HudOverlay::new(
+                device,
+                queue,
+                plan.format,
+                crate::hud::fps_meter::METER_SCALE,
+            )
+        }),
         tables: None,
         thumb_tap: None,
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {
-        // A walker may be placed on any frame, so the entity pipelines (plus `P_LIGHT_RICH*`
-        // when `plan.prewarms_rich_light()` set `WaterReflection::FullTrace` in `set_plan`)
-        // are built on the start-up worker before Frame 0 renders on the UI thread (ADR-0128).
-        timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());
+        // Warm every active Frame-0 pass (entities, active profile light, sky, clouds,
+        // far field/skirt, liquid, froxels, weather, probes, store counter) in parallel on the
+        // start-up worker before Frame 0 renders on the UI thread (ADR-0150).
+        timed_prepare(&gfx.frame, ENTITY_SET, || {
+            gfx.frame
+                .prepare_startup(plan.warmup, plan.threads.pipelines)
+        });
         gfx.frame.light_mut().prepare_bake();
         built.store(BUILD_UNITS, Ordering::Relaxed);
         if plan.arms {
@@ -390,11 +471,15 @@ pub(crate) fn timed_prepare(frame: &Frame, what: &str, build: impl FnOnce()) {
 }
 
 /// `plan`'s settings on `frame`: the probe spacing, the upscaler (FSR 2's sharpening in its
-/// settings), the lighting, and the LOD rule (the default on a level).
-fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
+/// settings), bloom levels, the lighting, and the LOD rule (the default on a level).
+pub(crate) fn set_plan(frame: &mut Frame, plan: &GfxPlan) {
     crate::setup::apply_to(frame, |s| {
         s.probe_spacing = plan.probe_spacing;
         set_upscaler(s, plan.kind, plan.scale);
+        s.bloom_levels = plan.bloom.levels;
+        s.bloom_threshold = plan.bloom.threshold;
+        s.bloom_knee = plan.bloom.knee;
+        s.bloom_strength = plan.bloom.strength;
         s.lighting = plan.lighting;
         s.aerial = plan.aerial;
         s.water_reflection = plan.water_reflection;
@@ -490,6 +575,13 @@ impl Run {
         device_request_for(adapter, pool)
     }
 
+    /// Flushes fresh pipeline cache bytes atomically to disk when a cache session is open.
+    pub(crate) fn flush_pipeline_cache(&self) {
+        if let Some(cache) = self.pipeline_cache.as_ref() {
+            cache.flush();
+        }
+    }
+
     /// Reads the device, then builds the frame and the mirror and starts loading. With the
     /// loading screen on, the build ([`build_gfx`], the entity pipelines included) runs on a
     /// worker thread and the frame loop draws loading frames with `splash` (the screen the
@@ -507,7 +599,7 @@ impl Run {
         println!("{}", self.modes.line());
         let screen = self.args.loading.screen_on(self.args.headless);
         if screen {
-            let build = loading::Build::spawn(gpu, plan);
+            let build = loading::Build::spawn(gpu, plan, self.pipeline_cache.clone());
             self.loading = Some(self.start_loading(gpu, splash, build));
             return;
         }
@@ -588,6 +680,53 @@ impl Run {
                 ..GpuWorldConfig::new(MirrorWindow::Fixed(self.world.extent()))
             }
         };
+        let far_field = self.args.far_draw && streamed;
+        let far_skirt = far_field && self.modes.sky;
+        let clouds = self.modes.sky
+            && self.modes.clouds != svet_render::CloudQuality::Off
+            && self
+                .modes
+                .cloud_modes
+                .clouds_at(self.modes.sky, self.modes.clouds, 0.0)
+                .is_some();
+        let weather = self.modes.weather != svet_render::WeatherQuality::Off
+            && (!self.modes.weather_modes.sim.is_clear()
+                || !self
+                    .modes
+                    .weather_modes
+                    .active_zones(
+                        self.args.mode,
+                        self.modes.weather,
+                        self.fly.camera.position.to_array(),
+                        self.modes.voxel_size,
+                    )
+                    .is_empty());
+        let cave_mist = self.args.mode == crate::cli::RunMode::Cave
+            && !self.modes.sky
+            && self.modes.aerial
+            && self
+                .modes
+                .media
+                .mist
+                .is_some_and(|(_, m)| m.density_per_km > 0.0);
+        let froxels = self.modes.volumetrics != svet_render::VolumetricQuality::Off
+            && (cave_mist
+                || (weather && self.modes.weather_modes.sim.state().haze > 0.0)
+                || (self.modes.sky && self.modes.aerial));
+        let hud_stats = !self.embedded && !self.args.tester && self.hud.visible;
+        let warmup = svet_render::FrameWarmup {
+            entities: true,
+            has_liquid: self.world.materials().has_liquid(),
+            sky: self.modes.sky,
+            clouds,
+            far_field,
+            far_skirt,
+            froxels,
+            weather,
+            probes: settings.lighting.lamp,
+            count_store: hud_stats || self.args.bake.pre_roll_drain.is_some(),
+            steps_view: self.modes.look.view == svet_render::settings::ViewMode::Steps,
+        };
         GfxPlan {
             format,
             output,
@@ -606,6 +745,9 @@ impl Run {
             volumetrics: self.modes.volumetrics,
             clouds: self.modes.clouds,
             weather: self.modes.weather,
+            bloom: self.modes.bloom,
+            prebuild_meter: !self.args.headless && !self.embedded,
+            warmup,
             threads: self.args.thread_plan(),
         }
     }
@@ -790,6 +932,7 @@ impl Drop for Run {
         if let Some(stream) = self.stream.take() {
             teardown_stage("streamer", || drop(stream));
         }
+        self.flush_pipeline_cache();
         if let Some(gfx) = self.gfx.take() {
             teardown_stage("GPU mirror and passes", || drop(gfx));
         }

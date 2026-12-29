@@ -1,0 +1,217 @@
+---
+const pillars = [
+  {
+    badge: "Assets & Studio",
+    cls: "badge-accent",
+    title: ".vox & .rig pipelines with instant reload",
+    body: "Import MagicaVoxel .vox models and readable .rig material, entity and animation files. Inspect procedural flora, habits and lighting live inside svet-editor.",
+  },
+  {
+    badge: "Gameplay Yields",
+    cls: "badge-emerald",
+    title: "Every dig and blast returns exact loot counts",
+    body: "Carving a tunnel, crater or wall returns exact per-material voxel totals and touched chunk bounds — wire mining, crafting and repair straight to real geometry.",
+  },
+  {
+    badge: "Living Skies",
+    cls: "badge-cyan",
+    title: "Storm fronts, lightning, water & starfields",
+    body: "Dial one clock across dawn mist, 3D froxel god-rays, moving rainstorms with puddle splashes, 3D forked lightning and 9,096 BSC5 J2000 stars.",
+  },
+  {
+    badge: "Spatial Acoustics",
+    cls: "badge-violet",
+    title: "Material-probed HRTF audio out of the box",
+    body: "svet-audio traces your live voxel world for stone occlusion, early reflections and cavern reverb automatically as players blow open new passages.",
+  },
+];
+---
+
+<section id="designers" class="section">
+  <div class="container">
+    <p class="eyebrow">For Game Designers &amp; World Builders</p>
+    <h2 class="section-title">Author tactile worlds that break, echo and shift in real time</h2>
+    <p class="section-lead">
+      You do not need triangle-mesh LOD chains or baked lightmap farms to ship rich worlds. Sculpt
+      5–10 cm environments live in <code>svet-editor</code>, watch unsupported masonry topple under
+      rigid-body physics, and tune biomes from stylized mushroom groves to alpine ranges.
+    </p>
+
+    <div class="designer-plates">
+      <figure class="card plate-card">
+        <div class="plate-media">
+          <img
+            src="/showcase/svet-editor-specimens.webp"
+            alt="svet-editor running the Specimens studio with a voxel oak on a plinth, live habit and seed sliders, inline sun presets and 6.3 ms GPU HUD readout"
+            width="1600"
+            height="900"
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+        <figcaption class="plate-body">
+          <div class="plate-head">
+            <span class="badge badge-accent">svet-editor</span>
+            <strong>Live Specimen &amp; Scene Studio</strong>
+          </div>
+          <p>
+            Browse flora, rocks and prefabs, drag height/habit sliders, preview Dawn/Noon/Golden sun
+            angles and inspect frame timings in one native egui shell around the live viewport.
+          </p>
+        </figcaption>
+      </figure>
+
+      <figure class="card plate-card">
+        <div class="plate-media">
+          <img
+            src="/media/castle-collapse.webp"
+            alt="Breached Gothic castle church spire detaching and buckling mid-air as a rigid body over the stained-glass rose facade"
+            width="1600"
+            height="900"
+            loading="lazy"
+            decoding="async"
+          />
+        </div>
+        <figcaption class="plate-body">
+          <div class="plate-head">
+            <span class="badge badge-emerald">svet-physics</span>
+            <strong>Structural Collapse &amp; Debris</strong>
+          </div>
+          <p>
+            Undermine a tower or vault and disconnected masonry detaches automatically into a
+            fixed-point compound rigid body — tumbling, colliding and settling back into the world.
+          </p>
+        </figcaption>
+      </figure>
+    </div>
+
+    <div class="designer-grid">
+      {pillars.map((item) => (
+        <article class="card designer-card">
+          <span class:list={["badge", item.cls]}>{item.badge}</span>
+          <h3>{item.title}</h3>
+          <p>{item.body}</p>
+        </article>
+      ))}
+    </div>
+
+    <div class="designer-cta">
+      <a class="btn btn-primary" href="/create">
+        Explore the Game Designer Guide (/create) &rarr;
+      </a>
+      <span class="designer-cta-note">
+        Full walkthrough of <code>svet-editor</code>, <code>.vox</code>/<code>.rig</code> assets,
+        destruction hooks, spatial acoustics &amp; <code>svet-tester</code> controls.
+      </span>
+    </div>
+  </div>
+</section>
+
+<style>
+  .designer-plates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.1rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .plate-card {
+    margin: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    box-shadow: var(--shadow-card);
+  }
+
+  .plate-media {
+    background: var(--surface-theater);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .plate-media img {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+  }
+
+  .plate-body {
+    padding: 1.1rem 1.2rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .plate-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .plate-head strong {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+  }
+
+  .plate-body p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: var(--fg-muted);
+    line-height: 1.55;
+  }
+
+  .designer-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.95rem;
+  }
+
+  .designer-card {
+    padding: 1.15rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .designer-card h3 {
+    margin: 0.15rem 0 0;
+    font-size: 1rem;
+    line-height: 1.28;
+  }
+
+  .designer-card p {
+    margin: 0;
+    font-size: 0.87rem;
+    color: var(--fg-muted);
+    line-height: 1.52;
+  }
+
+  .designer-cta {
+    margin-top: 1.35rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1.15rem;
+  }
+
+  .designer-cta-note {
+    font-size: 0.86rem;
+    color: var(--fg-muted);
+  }
+
+  @media (max-width: 980px) {
+    .designer-plates {
+      grid-template-columns: 1fr;
+    }
+
+    .designer-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 600px) {
+    .designer-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

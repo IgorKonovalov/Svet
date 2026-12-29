@@ -80,12 +80,13 @@ impl Footprint {
 
 impl Key {
     /// The job's class in the workers' order (`Queue::take`): a full load inside the
-    /// footprint (every full load when none is set), a full load outside it, a LOD load.
+    /// footprint (every full load when none is set), a full load outside it, a LOD load
+    /// (class 5, behind turn-margin clip jobs at class 4; ADR-0150).
     pub(super) fn class(&self) -> u8 {
         match (self.tier, self.outside) {
             (Tier::Full, false) => 0,
             (Tier::Full, true) => 2,
-            (Tier::LodOnly, _) => 4,
+            (Tier::LodOnly, _) => 5,
         }
     }
 }

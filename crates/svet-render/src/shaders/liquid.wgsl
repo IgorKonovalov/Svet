@@ -67,18 +67,7 @@ fn liquid_sky_and_glint(r_dir: vec3<f32>, m: u32, px: vec2<u32>, sun_vis: f32) -
             let alt_m = sky.camera_alt * 1000.0;
             sun_glint = liquid_body_glint(r_dir, sky.sun_dir, sky.sun_e, sky.sun_radius, alt_m, pix, sigma_wave) * sun_vis;
             if (sigma_wave <= 1e-4 && night_on() && (night.flags & NIGHT_MOON_LIT) != 0u) {
-                out += disc_of_lit(
-                    r_dir,
-                    sky.moon_dir,
-                    sky.moon_e,
-                    sky.moon_radius,
-                    alt_m,
-                    pix,
-                    sky.sun_dir,
-                    true,
-                    night.moon_earthshine,
-                    night.moon_maria,
-                );
+                out += night_moon_disc(r_dir, alt_m, pix);
             } else {
                 out += liquid_body_glint(r_dir, sky.moon_dir, sky.moon_e, sky.moon_radius, alt_m, pix, sigma_wave);
             }

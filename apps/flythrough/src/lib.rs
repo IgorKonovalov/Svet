@@ -38,6 +38,7 @@ pub mod notre_dame;
 pub mod outdoor;
 mod pad;
 pub mod path;
+pub mod pipeline_cache;
 pub mod profiler;
 // The `profiling` facade takes one collector: its puffin and Tracy macros cannot both expand.
 #[cfg(all(feature = "profiler", feature = "profiler-tracy"))]

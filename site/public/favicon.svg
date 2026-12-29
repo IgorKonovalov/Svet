@@ -1,7 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#0b0e14"/>
-  <path d="M32 10L52 21.5L32 33L12 21.5L32 10Z" fill="#f5b951"/>
-  <path d="M12 21.5L32 33V54L12 42.5V21.5Z" fill="#233044"/>
-  <path d="M52 21.5L32 33V54L52 42.5V21.5Z" fill="#38bdf8" fill-opacity="0.82"/>
-  <path d="M32 10L52 21.5V42.5L32 54L12 42.5V21.5L32 10Z" stroke="#e6edf7" stroke-opacity="0.22" stroke-width="1.5"/>
+  <defs>
+    <radialGradient id="svet-core" cx="50%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#fff4cc" />
+      <stop offset="48%" stop-color="#f2b44b" />
+      <stop offset="100%" stop-color="#f2b44b" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="svet-top" x1="12" y1="10" x2="52" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffca6b" />
+      <stop offset="100%" stop-color="#f2b44b" />
+    </linearGradient>
+    <linearGradient id="svet-right" x1="32" y1="28" x2="54" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#58c7f3" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#1b3a54" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="#080b10" />
+  <circle cx="32" cy="32" r="22" fill="url(#svet-core)" opacity="0.34" />
+  <path d="M32 8L54 20.5V43.5L32 56L10 43.5V20.5L32 8Z" fill="#0f1520" stroke="#2c3b52" stroke-width="1.5" />
+  <path d="M32 8L54 20.5L32 33L10 20.5L32 8Z" fill="url(#svet-top)" />
+  <path d="M10 20.5L32 33V56L10 43.5V20.5Z" fill="#131c2b" />
+  <path d="M54 20.5L32 33V56L54 43.5V20.5Z" fill="url(#svet-right)" />
+  <path d="M32 21L42 26.8V38.2L32 44L22 38.2V26.8L32 21Z" fill="#05070b" fill-opacity="0.62" />
+  <path d="M32 24.5L39 28.5V36.5L32 40.5L25 36.5V28.5L32 24.5Z" fill="#ffca6b" />
+  <path d="M32 24.5L39 28.5L32 32.5L25 28.5L32 24.5Z" fill="#fff4cc" />
 </svg>

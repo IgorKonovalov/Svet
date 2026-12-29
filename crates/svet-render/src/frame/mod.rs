@@ -82,6 +82,7 @@ pub(crate) use self::media::{FROXEL_INTEGRATE_WGSL, FROXEL_WGSL};
 pub(crate) use self::night::NIGHT_WGSL;
 use self::night::NightState;
 pub(crate) use self::pass_specs::*;
+pub use self::pipelines::FrameWarmup;
 pub(crate) use self::pipelines::*;
 use self::probe_channel::*;
 use self::readback_ring::*;

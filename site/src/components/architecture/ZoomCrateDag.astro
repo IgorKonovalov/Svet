@@ -1,0 +1,203 @@
+---
+import meta from "../../generated/engine-meta.json";
+
+const focusBtns = [
+  {
+    key: "all",
+    label: "All layers",
+    note: "Hard boundary: deterministic integer crates never link wgpu, read wall clocks or depend on HashMap iteration order.",
+  },
+  {
+    key: "core",
+    label: "Deterministic Core",
+    note: "svet-world, svet-sim, svet-entity, svet-physics, svet-assets, svet-net and svet-script-wasm compile headless and replay bit-identically across Linux, Windows and macOS.",
+  },
+  {
+    key: "perceptual",
+    label: "GPU & Perceptual",
+    note: "svet-render (wgpu + WGSL), svet-audio (cpal HRTF), svet-runtime (frame policies) and optional svet-app (winit) mirror the core without dictating world storage.",
+  },
+  {
+    key: "umbrella",
+    label: "Umbrella & Tools",
+    note: "Depend on svet with Cargo features (or opt out with default-features = false for pure-CPU servers). svet-dst shrinks cross-crate invariant failures to .dst files.",
+  },
+];
+---
+
+<section id="crate-dag" class="guide-section">
+  <p class="eyebrow eyebrow-tech">Zoom 01 · Workspace &amp; Determinism Boundary</p>
+  <h2 class="guide-h2">Crate DAG: headless integer core vs. perceptual hardware mirror</h2>
+  <p class="guide-copy">
+    Every one of the {meta.crates.length} published crates sits on one side of a mechanically
+    checked boundary (<code>clippy.toml</code> + <code>check-determinism.mjs</code>). Simulation
+    crates use integer voxel coordinates and <code>1/256</code> fixed-point poses; GPU rendering and
+    audio follow changes incrementally through cursors and lock-free rings.
+  </p>
+
+  <div class="zoom-stage" data-zoom-stage data-focus="all">
+    <div class="zoom-bar">
+      <div class="zoom-pills" role="group" aria-label="Highlight architecture layer">
+        {focusBtns.map((b, idx) => (
+          <button
+            type="button"
+            class:list={["pill", idx === 0 && "is-active"]}
+            data-zoom-btn={b.key}
+            data-zoom-note={b.note}
+            aria-pressed={idx === 0 ? "true" : "false"}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+      <span class="zoom-scroll-hint">Swipe horizontally &rarr;</span>
+    </div>
+
+    <div class="zoom-scroll">
+      <svg
+        class="zoom-svg"
+        viewBox="0 0 880 350"
+        role="img"
+        aria-label="Svet crate dependency graph showing the headless deterministic integer core feeding the GPU, audio and runtime perceptual layer, wrapped by the svet umbrella crate"
+      >
+        <title>Svet Crate DAG and Determinism Boundary</title>
+
+        <g data-group="core" class="is-focused">
+          <rect class="z-panel z-panel-core" x="14" y="16" width="440" height="256" rx="14" />
+          <text class="z-eyebrow z-em" x="30" y="38">
+            DETERMINISTIC CORE · 0 GPU · 0 WALL CLOCK
+          </text>
+
+          <rect class="z-node z-node-em" x="30" y="54" width="194" height="62" rx="9" />
+          <text class="z-title" x="42" y="76">
+            svet-world
+          </text>
+          <text class="z-sub" x="42" y="94">
+            8^3 bricks · EditOp · clipmap
+          </text>
+          <text class="z-sub" x="42" y="108">
+            support/stress · ChangeCursor
+          </text>
+
+          <rect class="z-node z-node-em" x="244" y="54" width="194" height="62" rx="9" />
+          <text class="z-title" x="256" y="76">
+            svet-sim &amp; svet-entity
+          </text>
+          <text class="z-sub" x="256" y="94">
+            cylinder/sphere sweeps · crawlers
+          </text>
+          <text class="z-sub" x="256" y="108">
+            32-part rigs · Q14 poses · bake_pose
+          </text>
+
+          <rect class="z-node z-node-em" x="30" y="130" width="194" height="58" rx="9" />
+          <text class="z-title" x="42" y="152">
+            svet-physics
+          </text>
+          <text class="z-sub" x="42" y="170">
+            fixed-point SAT · Prop/Debris
+          </text>
+
+          <rect class="z-node z-node-em" x="244" y="130" width="194" height="58" rx="9" />
+          <text class="z-title" x="256" y="152">
+            svet-assets
+          </text>
+          <text class="z-sub" x="256" y="170">
+            .vox · .rig · .materials · .voxtext
+          </text>
+
+          <rect class="z-node z-node-em" x="30" y="202" width="194" height="56" rx="9" />
+          <text class="z-title" x="42" y="224">
+            svet-net
+          </text>
+          <text class="z-sub" x="42" y="242">
+            Server tick · OpLog · InputLog
+          </text>
+
+          <rect class="z-node z-node-em" x="244" y="202" width="194" height="56" rx="9" />
+          <text class="z-title" x="256" y="224">
+            svet-script-wasm
+          </text>
+          <text class="z-sub" x="256" y="242">
+            wasmtime · WASI · fuel &amp; mem cap
+          </text>
+
+          <line class="z-wire z-wire-em" x1="224" y1="85" x2="244" y2="85" />
+          <line class="z-wire z-wire-em" x1="127" y1="116" x2="127" y2="130" />
+          <line class="z-wire z-wire-em" x1="341" y1="116" x2="341" y2="130" />
+          <polyline class="z-wire z-wire-em" fill="none" points="30,85 22,85 22,230 30,230" />
+          <line class="z-wire z-wire-em" x1="224" y1="230" x2="244" y2="230" />
+        </g>
+
+        <line class="z-wire z-wire-wo" x1="454" y1="106" x2="514" y2="106" />
+        <polygon class="z-arrow-wo" points="514,100 526,106 514,112" />
+        <text class="z-label z-wo" x="490" y="92" text-anchor="middle">
+          Arc + Cursor
+        </text>
+
+        <line class="z-wire z-wire-cy z-wire-dash" x1="454" y1="202" x2="514" y2="202" />
+        <polygon class="z-arrow-cy" points="514,196 526,202 514,208" />
+        <text class="z-label z-cy" x="490" y="188" text-anchor="middle">
+          Ray / Wire
+        </text>
+
+        <g data-group="perceptual" class="is-focused">
+          <rect class="z-panel z-panel-gpu" x="528" y="16" width="338" height="256" rx="14" />
+          <text class="z-eyebrow z-cy" x="544" y="38">
+            GPU, AUDIO &amp; SHELL · PERCEPTUAL LAYER
+          </text>
+
+          <rect class="z-node z-node-cy" x="544" y="54" width="306" height="62" rx="9" />
+          <text class="z-title" x="556" y="76">
+            svet-render (wgpu + WGSL)
+          </text>
+          <text class="z-sub" x="556" y="94">
+            GpuWorld mirror · compute DDA · far clipmap
+          </text>
+          <text class="z-sub" x="556" y="108">
+            3D sun · BakeThread GI · froxels · FSR 2
+          </text>
+
+          <rect class="z-node z-node-cy" x="544" y="130" width="146" height="58" rx="9" />
+          <text class="z-title" x="556" y="152">
+            svet-runtime
+          </text>
+          <text class="z-sub" x="556" y="170">
+            radius · queues · inspect
+          </text>
+
+          <rect class="z-node z-node-cy" x="704" y="130" width="146" height="58" rx="9" />
+          <text class="z-title" x="716" y="152">
+            svet-audio
+          </text>
+          <text class="z-sub" x="716" y="170">
+            cpal HRTF · FDN reverb
+          </text>
+
+          <rect class="z-node z-node-cy" x="544" y="202" width="306" height="56" rx="9" />
+          <text class="z-title" x="556" y="224">
+            svet-app (optional winit shell)
+          </text>
+          <text class="z-sub" x="556" y="242">
+            Window, input &amp; swapchain — omit in custom loops
+          </text>
+        </g>
+
+        <g data-group="umbrella" class="is-focused">
+          <rect class="z-panel z-panel-world" x="14" y="286" width="852" height="50" rx="10" />
+          <text class="z-title z-wo" x="30" y="316">
+            svet (crates.io umbrella facade)
+          </text>
+          <text class="z-label" x="308" y="316">
+            default-features = false for headless servers · svet-dst (dev fault-injection &amp;
+            ddmin)
+          </text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="zoom-caption" data-zoom-out>
+      {focusBtns[0].note}
+    </div>
+  </div>
+</section>

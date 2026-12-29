@@ -1,14 +1,8 @@
 ---
+import { Code } from "astro:components";
 import meta from "../generated/engine-meta.json";
 
 const minorVersion = meta.version.split(".").slice(0, 2).join(".");
-
-const cargoSnippet = `[dependencies]
-# Umbrella facade: world, sim, entity, physics, assets, audio, net, render, app, runtime
-svet = "${minorVersion}"
-
-# Headless server / simulation subset (zero GPU dependencies):
-svet = { version = "${minorVersion}", default-features = false, features = ["world", "sim", "physics", "net"] }`;
 
 const rustSnippet = `use svet::world::{
     AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, MaterialTable, Mode, World,
@@ -31,16 +25,24 @@ let dug = writer
     .unwrap();
 assert_eq!(dug.changed_from, [(stone, 2012), (ore, 164)]);`;
 
-const flySnippet = `# 1.5 km alpine mountains · 5 cm Notre-Dame · eroded canyon · 1 km woods · egui editor
-cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30
-cargo run --release -p flythrough -- --source notre-dame --shot parvis --time 16:45
+const cargoSnippet = `[dependencies]
+# Umbrella facade: world, sim, entity, physics, assets, audio, net, render, app, runtime
+svet = "${minorVersion}"
+
+# Headless server / simulation subset (zero GPU dependencies):
+svet = { version = "${minorVersion}", default-features = false, features = ["world", "sim", "physics", "net"] }`;
+
+const flySnippet = `# 1:1 Nepal Himalayas · 1.5 km alpine lake · 5 cm Notre-Dame · tropical atoll · egui editor
 cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00
-cargo run --release -p svet-editor -- --source ruins`;
+cargo run --release -p flythrough -- --source mountains --shot lake --time 09:30
+cargo run --release -p flythrough -- --source beach --shot overlook
+cargo run --release -p flythrough -- --source notre-dame --shot parvis --time 16:45
+cargo run --release -p svet-editor -- --source specimens`;
 ---
 
 <section id="quickstart" class="section">
   <div class="container">
-    <p class="eyebrow">Quickstart</p>
+    <p class="eyebrow eyebrow-tech">Quickstart · Build-Time Shiki</p>
     <h2 class="section-title">Drop in the umbrella crate or compile headless</h2>
     <p class="section-lead">
       Depend on <code>svet</code> for the full engine stack, or opt out with
@@ -48,54 +50,115 @@ cargo run --release -p svet-editor -- --source ruins`;
       pipeline. Every edit returns exact per-material voxel counts and touched chunk bounds.
     </p>
 
-    <div class="qs-grid">
-      <div class="code-frame">
-        <div class="code-bar">
-          <span>Cargo.toml · crates.io v{meta.version}</span>
-          <button class="copy-btn" type="button" data-copy={cargoSnippet}>
-            Copy
-          </button>
-        </div>
-        <pre><code>{cargoSnippet}</code></pre>
-      </div>
+    <div class="qs-tabs" role="region" aria-label="Quickstart code snippets">
+      <input class="qs-radio" type="radio" name="qs-tab" id="qs-tab-rust" checked />
+      <label class="qs-label" for="qs-tab-rust">
+        Rust Carve
+      </label>
 
-      <div class="code-frame">
-        <div class="code-bar">
-          <span>Build scenes from source · Rust {meta.rustVersion}+</span>
-          <button class="copy-btn" type="button" data-copy={flySnippet}>
-            Copy
-          </button>
-        </div>
-        <pre><code>{flySnippet}</code></pre>
-      </div>
+      <input class="qs-radio" type="radio" name="qs-tab" id="qs-tab-toml" />
+      <label class="qs-label" for="qs-tab-toml">
+        Cargo.toml
+      </label>
 
-      <div class="code-frame qs-wide">
-        <div class="code-bar">
-          <span>Headless deterministic sphere carve · svet::world</span>
-          <button class="copy-btn" type="button" data-copy={rustSnippet}>
-            Copy
-          </button>
+      <input class="qs-radio" type="radio" name="qs-tab" id="qs-tab-cli" />
+      <label class="qs-label" for="qs-tab-cli">
+        CLI Worlds &amp; Editor
+      </label>
+
+      <div class="qs-panels">
+        <div class="code-frame qs-panel qs-panel-rust">
+          <div class="code-bar">
+            <span>Headless deterministic sphere carve · svet::world</span>
+            <button class="copy-btn" type="button" data-copy={rustSnippet}>
+              Copy
+            </button>
+          </div>
+          <Code code={rustSnippet} lang="rust" theme="css-variables" />
         </div>
-        <pre><code>{rustSnippet}</code></pre>
+
+        <div class="code-frame qs-panel qs-panel-toml">
+          <div class="code-bar">
+            <span>Cargo.toml · crates.io v{meta.version}</span>
+            <button class="copy-btn" type="button" data-copy={cargoSnippet}>
+              Copy
+            </button>
+          </div>
+          <Code code={cargoSnippet} lang="toml" theme="css-variables" />
+        </div>
+
+        <div class="code-frame qs-panel qs-panel-cli">
+          <div class="code-bar">
+            <span>Build worlds &amp; editor from source · Rust {meta.rustVersion}+</span>
+            <button class="copy-btn" type="button" data-copy={flySnippet}>
+              Copy
+            </button>
+          </div>
+          <Code code={flySnippet} lang="bash" theme="css-variables" />
+        </div>
       </div>
     </div>
   </div>
 </section>
 
 <style>
-  .qs-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1rem;
+  .qs-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
   }
 
-  .qs-wide {
-    grid-column: 1 / -1;
+  .qs-radio {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
   }
 
-  @media (max-width: 860px) {
-    .qs-grid {
-      grid-template-columns: 1fr;
-    }
+  .qs-label {
+    padding: 0.48rem 0.9rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface-card);
+    color: var(--fg-muted);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      border-color 140ms ease,
+      color 140ms ease,
+      background-color 140ms ease;
+  }
+
+  .qs-label:hover {
+    color: var(--fg);
+    border-color: var(--fg-dim);
+  }
+
+  .qs-radio:focus-visible + .qs-label {
+    outline: 2px solid var(--accent-world);
+    outline-offset: 2px;
+  }
+
+  .qs-radio:checked + .qs-label {
+    border-color: var(--border-tech);
+    background: var(--accent-tech-soft);
+    color: var(--accent-tech-strong);
+  }
+
+  .qs-panels {
+    width: 100%;
+    margin-top: 0.55rem;
+  }
+
+  .qs-panel {
+    display: none;
+  }
+
+  #qs-tab-rust:checked ~ .qs-panels .qs-panel-rust,
+  #qs-tab-toml:checked ~ .qs-panels .qs-panel-toml,
+  #qs-tab-cli:checked ~ .qs-panels .qs-panel-cli {
+    display: block;
   }
 </style>
