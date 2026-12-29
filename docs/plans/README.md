@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0212.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0214.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -20,6 +20,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) | Sub-voxel foliage fringes, hanging vines and crown wind | approved 12-19 | M10, ADR-0129 (proposed). After 0127: 3D leaf tufts, hanging vines, crown wind & `Rich` dapple. +1 flag. |
 | [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | approved 12-20 | M7/M8, ADR-0133 (proposed). After 0180: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media. +0 knobs. |
 | [0207](0207-coastal-surf-foam-caustics-and-underwater-shafts.md) | Coastal surf foam, caustics and underwater shafts | approved 12-28 | M10, ADR-0146 (proposed). `1/|d.z|` wave Nyquist, `cloud_bsm` water, surf foam & swash, caustics, shafts & Snell motion; retires `WaterReflection::Off`. +2 flags, +2 rows. |
+| [0213](0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md) | Lean lane bootstrap, target budget and sparse docs | approved 12-29 | M7 lane infra. Live lane caps, capped `tip` docs, unpacked DWARF, soft `16 GiB` `target/` budget with opt-out, `lane.sh new` sparse docs & closed logs. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
