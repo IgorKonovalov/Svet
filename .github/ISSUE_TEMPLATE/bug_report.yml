@@ -1,0 +1,47 @@
+name: Bug / Hardware Report
+description: Report a crash, rendering defect, determinism mismatch, or GPU/OS issue
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Svet does not accept external pull requests (`CONTRIBUTING.md`), so a clear reproduction here is the best way to get a bug fixed.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Rendering / WGSL / wgpu (svet-render)
+        - World / Edits / Streaming / Determinism (svet-world)
+        - Physics / Sim / Entities (svet-physics, svet-sim, svet-entity)
+        - Networking / Wasm / DST (svet-net, svet-script-wasm, svet-dst)
+        - Audio / Assets / Runtime / App (svet-audio, svet-assets, svet-runtime, svet-app)
+        - Apps / Editor / Tester (flythrough, svet-editor, svet-tester, scene apps)
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction command, seed, or minimal snippet
+      description: Exact CLI invocation, commit SHA or release tag, seed, `.dst` file, or minimal Rust library snippet.
+      placeholder: |
+        Commit / tag: v0.103.0
+        Command: cargo run --release -p flythrough -- --headless --source ruins --seed 1
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Observed vs. expected behavior
+      description: Include validation errors, panic backtraces, screenshots, or attach a `svet-tester` report zip if applicable.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, GPU, and backend
+      description: e.g. Arch Linux (Wayland) / RTX 3080 Laptop (NVIDIA 565, Vulkan), Windows 11 / RX 6700 XT (DX12), macOS 15 / M2 (Metal).
+      placeholder: "OS / GPU / driver / backend"
+    validations:
+      required: false
