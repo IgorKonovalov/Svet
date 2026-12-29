@@ -1,6 +1,6 @@
 # 0167: Endless crystal cave and hue-keeping tone map
 
-> **Status:** in-progress, 2026-12-29
+> **Status:** done 2026-12-29 (accepted; hue-keeping luminance-shoulder tone map locked across all display passes + endless 7-hue Naica crystal cavern shipped, +0 knobs)
 > **Created:** 2026-12-19
 > **Milestone:** M2 and M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0025, ADR-0033, ADR-0046, ADR-0083, ADR-0096
@@ -98,7 +98,8 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 ### Notes
 
 - Phase 4 touched unlisted same-crate files (`crates/svet-render/src/{frame/compose,fsr2/prepare,lightning,precip,rubble}.rs`, `apps/flythrough/src/hud/modes/tests.rs`) solely to remove the Phase 2-3 `LIGHTING_HUE_TONE` / `Tab -> tone map` trial plumbing cleanly with zero dead constants or test drift.
-- Phase 6 applied the owner's Phase 5 whole-crystal pairing adjustment in `apps/flythrough/src/crystals/` and aligned `test_support/{rigs,settle/mod}.rs` and `gpu_ore_golden.rs` CPU tone-map reference helpers to `tone_map_hue_keeping`. Disclosed soak note: `#[ignore = "soak"]` `gpu_golden::showcase_hall_golden_is_lit_by_its_four_ores` asserts display-space `r >= 3.0 * g` (`ember`) and `>= 288` `violet` pixels calibrated to per-channel ACES's dark shadow-toe green crush (reading `[42409, 0, 148, 238]` under hue-keeping); left unloosened per Rule 2/14 for close review.
+- Phase 6 applied the owner's Phase 5 whole-crystal pairing adjustment in `apps/flythrough/src/crystals/` and aligned `test_support/{rigs,settle/mod}.rs` and `gpu_ore_golden.rs` CPU tone-map reference helpers to `tone_map_hue_keeping`.
+- Mode 4 close review (`c605e21ab`) routed post-merge `thermal_draw.wgsl` (`Plan 0181`) through shared `tone_map.wgsl`, updated lavapipe color hashes (`gpu_one_frame`, `gpu_far_field/clip`), scaled `gpu_reload::sky_reloads_and_keeps_old_on_error` below the white shoulder, and aligned `gpu_atoll`, `gpu_notre_dame`, and soak `gpu_golden::showcase_hall_golden_is_lit_by_its_four_ores` to hue-keeping linear invariants (`2,929/2,929` gate + `7/7` `--sole` + `11/11` area soak green on lavapipe).
 
 ### Close triggers
 

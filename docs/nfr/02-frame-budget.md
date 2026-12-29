@@ -3054,7 +3054,7 @@ fill`, `0.000 ms` `atrous` delta (host-face `+Z` `bake::Store` anchoring), and `
 input`. All settled `Floor` (`12.66–13.27 ms`) and `Rich` (`14.89–15.55 ms`) frames hold **met
 `<= 16.6 ms`**.
 
-## Endless crystal cave emitter stress and hue-keeping tone map ([Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md), 2026-12-29)
+## Endless crystal cave emitter stress and hue-keeping tone map ([Plan 0167](../plans/done/0167-endless-crystal-cave-and-hue-keeping-tone-map.md), 2026-12-29)
 
 Release build (`--features profiler`, tree over `df56f8821` with paired whole glowing + whole
 translucent Naica crystals and locked `tone_map_hue_keeping`), ROG Zephyrus G15 GA503QS (AMD

@@ -195,3 +195,15 @@ owner's window (2026-12-04, eight arms) the owner took 0.5 at the pit and, at th
 - **An artist's metered-to-target curve** (Unreal, Unity HDRP): rejected; a table to
   author where one number answers.
 - **Narrower clamps at full compensation**: full inside the range, a hard stop at its edge.
+
+## Outcome (2026-12-29, Plan 0167)
+
+[Plan 0167](../plans/done/0167-endless-crystal-cave-and-hue-keeping-tone-map.md) replaced the
+per-channel Narkowicz ACES tone map with a hue-preserving luminance-shoulder operator
+(`tone_map_hue_keeping`, shared in `crates/svet-render/src/shaders/tone_map.wgsl` across
+`composite.wgsl`, `fsr2/{tone,rcas}.wgsl`, `lightning.wgsl`, `precip.wgsl`, `rubble_draw.wgsl`
+and `thermal_draw.wgsl`). It evaluates the scalar Narkowicz ACES curve on the peak channel
+`m = max(R, G, B)` — keeping neutral greys (`R == G == B`) identical to scalar ACES — and
+smoothly desaturates highlights (`m > 0.85`) along the constant-hue line toward white.
+Pre-exposure, `AutoExposure` partial compensation, metering and the `+4 EV` ceiling are
+unchanged (`+0` knobs).
