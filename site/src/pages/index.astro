@@ -102,7 +102,6 @@ const description =
           const nextMode = btn.getAttribute("data-curtain-mode");
           if (nextScene) {
             scene = nextScene;
-            if (scene === "castle" && mode === "normals") mode = "steps";
             if (mode === "shaded") setSplit(100);
             else if (Number(range?.value ?? 58) > 90) setSplit(52);
             syncCurtain();
