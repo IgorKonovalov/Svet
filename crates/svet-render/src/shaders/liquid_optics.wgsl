@@ -614,7 +614,7 @@ fn liquid_dry_shore_swash(px: vec2<i32>, gid_xy: vec2<u32>) -> LiquidDrySwash {
     var foam_cov = 0.0;
     if (dz_m <= runup_m + 0.06) {
         let front = exp(-pow((runup_m - dz_m) / 0.075, 2.0));
-        let sheet = smoothstep(runup_m + 0.02, runup_m - 0.05, dz_m) * (0.58 + 0.42 * lace);
+        let sheet = (1.0 - smoothstep(runup_m - 0.05, runup_m + 0.02, dz_m)) * (0.58 + 0.42 * lace);
         foam_cov = clamp((0.55 * front + 0.82 * sheet) * edge_fade * scale, 0.0, 0.92);
     }
     if (foam_cov <= 1e-4 && wet_mask <= 1e-4) {
@@ -742,7 +742,8 @@ fn liquid_seabed_caustics(
     let p_entry_m = p_bed_m.xy + sun_horiz * depth_m;
 
     let n_ch = select(1u, 3u, is_rich);
-    let disp_dir = normalize(sky.key_dir.xy + vec2<f32>(0.35, 0.25));
+    let raw_disp = sky.key_dir.xy + vec2<f32>(0.35, 0.25);
+    let disp_dir = select(vec2<f32>(0.8, 0.6), normalize(raw_disp), dot(raw_disp, raw_disp) > 1e-4);
     let disp_step = disp_dir * (0.055 * clamp(depth_m, 0.3, 2.5));
     var rgb = vec3<f32>(1.0);
     for (var ch = 0u; ch < n_ch; ch++) {

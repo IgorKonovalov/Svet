@@ -1102,7 +1102,7 @@ Measured via `flythrough --headless --adapter RTX --render 1920x1080` (`live/p5-
 
 ## Water 1.5 stateless coastal foam, swash, caustics and submerged shafts ([Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
 
-Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` vs `plan-0207`,
+Measured across all 34 RTX 3080 Laptop 1080p ABBA + dry cells (`main 8777576e5` vs `05148cffb`,
 `live/p5-abba/`, [`docs/plans/logs/0207.md`](../plans/logs/0207.md)):
 
 - **Wet `Floor` (`beach shore`, `beach reef`, `ruins lake`, submerged `ruins lake`):**

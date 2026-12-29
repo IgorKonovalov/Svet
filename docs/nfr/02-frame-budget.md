@@ -2966,7 +2966,7 @@ lock + 30-frame P0 warmup, 1-min load `8.03–17.74` loaded: indicative; `live/p
 
 ## Water 1.5: coastal surf foam, beach swash, caustics and submerged sun shafts ([Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md), [ADR-0146](../adrs/0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md), 2026-12-29)
 
-2-pair interleaved ABBA (`A = main 8777576e5`, `B = plan-0207` tip) on `beach shore`, `ruins lake`,
+2-pair interleaved ABBA (`A = main 8777576e5`, `B = 05148cffb`) on `beach shore`, `ruins lake`,
 submerged `beach reef` and submerged `ruins lake` (`--eye 1448.0,1406.0,-685.0,0.0,20.0`, all at
 `--time 12:00 --settle-far --frames 120 --profiler-dump`) plus untimed dry `cave` VRAM identity,
 ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
