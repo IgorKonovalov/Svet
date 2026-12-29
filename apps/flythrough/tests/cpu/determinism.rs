@@ -782,7 +782,7 @@ fn nepal_vector() {
 #[test]
 fn crystals_vector() {
     use flythrough::cli::{RunMode, parse_args_from};
-    use flythrough::crystals::{CRYSTAL_HUES, CrystalCaveSource};
+    use flythrough::crystals::{CRYSTAL_HUES, CRYSTAL_SHEATHS, CrystalCaveSource};
 
     let args = parse_args_from(
         ["--source", "crystals", "--path", "crystals", "--check-args"].map(String::from),
@@ -791,7 +791,7 @@ fn crystals_vector() {
     assert!(args.check_args);
     assert_eq!(RunMode::Crystals.source_name(), Some("crystals"));
 
-    let table = flythrough::showcase_materials();
+    let table = flythrough::crystals_materials();
     let ext = ChunkExtent::new([0, -1, -1], [3, 2, 2]);
     let mut seeds_out = Vec::new();
     for seed in [1u64, 2] {
@@ -803,8 +803,8 @@ fn crystals_vector() {
             w4.voxel_hash(),
             "crystals seed {seed}: 1t vs 4t World::generate mismatch"
         );
-        // Verify all 7 crystal hues appear in the generated cavern volume.
-        let mut present = [false; 16];
+        // Verify all 7 crystal core hues and all 7 paired translucent sheaths appear.
+        let mut present = [false; 24];
         for coord in ext.coords() {
             let chunk = w1.store().get(coord).expect("chunk resident");
             let guard = chunk.read().expect("read chunk");
@@ -822,7 +822,13 @@ fn crystals_vector() {
         for &hue in &CRYSTAL_HUES {
             assert!(
                 present[usize::from(hue)],
-                "seed {seed} missing crystal hue {hue}"
+                "seed {seed} missing crystal core hue {hue}"
+            );
+        }
+        for &sheath in &CRYSTAL_SHEATHS {
+            assert!(
+                present[usize::from(sheath)],
+                "seed {seed} missing crystal sheath {sheath}"
             );
         }
         seeds_out.push(w1.voxel_hash());
@@ -832,7 +838,7 @@ fn crystals_vector() {
         seeds_out[0], seeds_out[1]
     );
     assert_ne!(seeds_out[0], seeds_out[1], "seeds 1 and 2 must differ");
-    assert_eq!(seeds_out, [0x1ef2_4684_ef5e_9101, 0xc33d_2b01_97e0_84b8]);
+    assert_eq!(seeds_out, [0xa720_a4ff_cba7_8936, 0x6752_c412_1d48_e0e5]);
 }
 
 /// Plan 0183 Phase 3: a shoreline capsule dig across a dry sandbar (`z` spanning

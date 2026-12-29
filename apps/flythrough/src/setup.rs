@@ -126,6 +126,9 @@ pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
     if args.mode.is_mountains() {
         return Ok(crate::mountain_materials().0);
     }
+    if args.mode.is_crystals() {
+        return Ok(crate::crystals_materials());
+    }
     let (file, _) = crate::materials::load(args.materials.as_deref())?;
     let mut t = crate::materials::selection(args).compose(&file)?;
     if args.mode.is_ruins() {

@@ -64,6 +64,7 @@ pub mod viewer;
 pub use flythrough_logic as logic;
 
 pub use census::*;
+pub use crystals::palette::crystals_materials;
 pub use edits::{ScrollSteps, digs_whole_text};
 pub use look::*;
 pub use replay::*;
