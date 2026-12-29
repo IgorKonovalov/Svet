@@ -2963,3 +2963,34 @@ lock + 30-frame P0 warmup, 1-min load `8.03–17.74` loaded: indicative; `live/p
 `<= +0.05 ms`), settled `gpu frame` holds **`12.36–12.45 ms`** `Floor` and **`14.45–14.48 ms`**
 `Rich` (**met** `<= 16.6 ms`), and `cave` (`551,931,892 B`) and `ruins lake 12:00`
 (`618,841,308 B`) hold **`+0 B`** exact.
+
+## Volumetric fire plumes, voxel flames and drifting smoke ([Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-29)
+
+2-pair interleaved ABBA (`A = main e993b8d3`, `0` thermal media; `B = Plan 0181 Phase 7`, `14`
+simultaneous active fire plumes: `10` `CourtyardBrazier` + `4` `GateTorch` with coupled flickering
+lights) on `--source outdoor --castle --castle-shot approach --time 20:30 --settled-start --frames
+120 --profiler-dump`, ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX
+3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz P0` across all 8 timed cells, `1920x1080`
+output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken `exclusive` perf lock +
+30-frame P0 warmup, 1-min load `6.22–19.60` loaded: indicative; `live/phase7-abba/`,
+[`docs/plans/logs/0181.md`](../plans/logs/0181.md)):
+
+| cell (`1920x1080`, `castle approach 20:30`) | profile | `froxel scatter` (ms) | `thermal draw` (ms) | `froxel + thermal` (ms) | `gpu frame` med30 (ms) | `wall` p50 (ms) | `frame targets` (B) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `floor-a1` / `floor-a2` (base `e993b8d3`) | Floor | 1.091 / 1.096 | 0.000 / 0.000 | 1.091 / 1.096 | 11.001 / 10.978 | 14.520 / 14.703 | 596,306,912 |
+| `floor-b1` / `floor-b2` (`Plan 0181`, `14` plumes) | Floor | 1.423 / 1.384 (`+0.310`) | 0.119 / 0.117 | **1.542 / 1.501** (`+0.428`) | **14.178 / 13.887** (met) | 17.923 / 17.682 | 605,469,712 |
+| `rich-a1` / `rich-a2` (base `e993b8d3`) | Rich | 2.167 / 2.164 | 0.000 / 0.000 | 2.167 / 2.164 | 12.168 / 12.185 | 15.933 / 15.674 | 614,093,792 |
+| `rich-b1` / `rich-b2` (`Plan 0181`, `14` plumes) | Rich | 2.757 / 2.757 (`+0.592`) | 0.117 / 0.117 | **2.874 / 2.874** (`+0.709`) | **15.484 / 15.371** (met) | 19.077 / 19.223 | 623,256,592 |
+
+For all **`14` simultaneous active fire plumes** in castle `approach`, `froxel_scatter +
+thermal_draw` adds **`+0.428 ms`** on `Floor` (`+0.310` + `+0.118`, `0.031 ms/plume`) and
+**`+0.709 ms`** on `Rich` (`+0.592` + `+0.117`, `0.051 ms/plume`), scaling to **`~+0.245 ms`
+`Floor` / `~+0.405 ms` `Rich`** for `8` simultaneous plumes (**met** `<= +0.35 / +0.55 ms`).
+Settled `gpu frame` stays under `16.6 ms` on both profiles (**`13.89–14.18 ms`** `Floor`,
+**`15.37–15.48 ms`** `Rich`; the remaining `+2.5 ms` total frame delta vs `e993b8d3` is `gpu:light`
+`+1.14 ms`, `atrous` `+0.69 ms`, and `probes + gather` `+0.52 ms` from activating `14` analytic
+`Light::BOUNCE` point lights where `e993b8d3` had `0`). Persistent vertex/particle buffers are
+**`+0 B`**; the `+9,162,800 B` `frame targets` delta breaks down identically to `+4,147,200 B`
+(`3.96 MiB`) for `RubbleState`'s shared lazy `1920x1080 Depth16Unorm` z-buffer (`+0 B` when rubble
+is active or fire is absent) plus `+5,015,600 B` (`4.78 MiB`) for `ProbeVolume` lazily activated by
+brazier `Light::BOUNCE`.

@@ -474,7 +474,7 @@ pub fn castle_thermal_emitters(
                         smoke_density: 1.35,
                         buoyancy_m_s: 1.65,
                         wind_m_s: [0.24, 0.09, 0.0],
-                        light_intensity: 155.0,
+                        light_intensity: 180.0,
                         light_bounce: true,
                     }
                 }
@@ -487,7 +487,7 @@ pub fn castle_thermal_emitters(
                     smoke_density: 0.90,
                     buoyancy_m_s: 1.40,
                     wind_m_s: [0.20, 0.08, 0.0],
-                    light_intensity: 95.0,
+                    light_intensity: 115.0,
                     light_bounce: false,
                 },
             }

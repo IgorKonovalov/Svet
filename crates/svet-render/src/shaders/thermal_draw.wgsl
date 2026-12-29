@@ -18,12 +18,12 @@
 const TD_TAU: f32 = 6.28318530718;
 // Flag bits in `thermal.draw_info.x` are defined by the prelude (`TD_*`, `frame/thermal.rs`).
 
-const TD_FLAME_NX: u32 = 9u;
-const TD_FLAME_NY: u32 = 9u;
-const TD_FLAME_NZ: u32 = 16u;
-const TD_FLAME_CELLS: u32 = 1296u;
-const TD_SPARKS_PER_EMITTER: u32 = 88u;
-const TD_INSTANCES_PER_EMITTER: u32 = 1384u;
+const TD_FLAME_NX: u32 = 7u;
+const TD_FLAME_NY: u32 = 7u;
+const TD_FLAME_NZ: u32 = 14u;
+const TD_FLAME_CELLS: u32 = 686u;
+const TD_SPARKS_PER_EMITTER: u32 = 64u;
+const TD_INSTANCES_PER_EMITTER: u32 = 750u;
 
 struct ExposureState {
     current: f32,
@@ -195,7 +195,7 @@ fn td_blocked_from_hearth(base_m: vec3<f32>, p_m: vec3<f32>, vox_m: f32, inv_vox
     if (seg_len <= vox_m * 0.5) {
         return false;
     }
-    let steps = clamp(u32(ceil(seg_len / max(vox_m * 0.9, 0.07))), 1u, 64u);
+    let steps = clamp(u32(ceil(seg_len / max(vox_m * 1.4, 0.14))), 1u, 36u);
     let inv_steps = 1.0 / f32(steps);
     for (var s = 1u; s <= steps; s++) {
         if (td_solid_at_m(p0 + seg * (f32(s) * inv_steps), inv_vox_m)) {
@@ -331,7 +331,7 @@ fn td_eval_flame_cell(
         if (r_base > 0.92) {
             return vec4<f32>(0.0);
         }
-        let pulse = 0.55 + 0.45 * sin(time_s * (3.2 + 2.4 * cell_hash) + cell_hash * TD_TAU);
+        let pulse = 0.55 + 0.45 * sin(time_s * (1.2 + 0.9 * cell_hash) + cell_hash * TD_TAU);
         let ember_k = mix(1280.0, 2050.0, pulse * (1.0 - 0.30 * r_base)) * temp_scale;
         if (td_blocked_from_hearth(base_m, p_m, vox_m, inv_vox_m)) {
             return vec4<f32>(0.0);
@@ -340,13 +340,13 @@ fn td_eval_flame_cell(
         return vec4<f32>(rad, cell_m * 0.505);
     }
 
-    // Turbulent upward-advecting multi-octave field (~24-30 Hz cellular licking on the 5 cm grid)
-    // with asymmetric curl sway so flames dance into jagged multi-tongued silhouettes (never a cone).
-    let adv_speed = buoyancy * 1.55;
-    let sway_t = time_s * 3.8 + td_rand(seed + 19u) * TD_TAU;
+    // Calm continuous upward-advecting multi-octave field (~2.8x slower than Phase 5 to eliminate
+    // cellular shimmering) with asymmetric curl sway so flames lick smoothly in multi-tongued shapes.
+    let adv_speed = buoyancy * 0.55;
+    let sway_t = time_s * 1.35 + td_rand(seed + 19u) * TD_TAU;
     let swirl_n = vec2<f32>(
-        td_noise3(vec3<f32>(p_m.z * 3.2 - time_s * 3.4, seed_off.x, seed_off.y)) - 0.5,
-        td_noise3(vec3<f32>(seed_off.y, p_m.z * 3.2 - time_s * 3.1, seed_off.z)) - 0.5,
+        td_noise3(vec3<f32>(p_m.z * 3.2 - time_s * 1.2, seed_off.x, seed_off.y)) - 0.5,
+        td_noise3(vec3<f32>(seed_off.y, p_m.z * 3.2 - time_s * 1.1, seed_off.z)) - 0.5,
     );
     let lean_xy = wind_xy * (z_off_m * 0.30)
         + swirl_n * (bowl_r * (0.20 + 0.95 * h_f) * noise_amp)
@@ -358,7 +358,7 @@ fn td_eval_flame_cell(
     }
 
     let q0 = (p_m - vec3<f32>(wind_xy * 0.45, adv_speed) * time_s) / max(cell_m * 3.6, 0.17) + seed_off;
-    let q1 = (p_m - vec3<f32>(wind_xy * 0.70, adv_speed * 1.65) * time_s) / max(cell_m * 1.85, 0.09)
+    let q1 = (p_m - vec3<f32>(wind_xy * 0.70, adv_speed * 1.30) * time_s) / max(cell_m * 1.85, 0.09)
         + seed_off * 1.7 + vec3<f32>(11.3, -7.9, 5.1);
     let n_lo = td_noise3(q0);
     let n_hi = td_noise3(q1);
@@ -366,7 +366,7 @@ fn td_eval_flame_cell(
 
     // Angular lobe modulation creates 2-3 asymmetric licking flame tongues of varying heights.
     let ang = atan2(rel_xy.y, rel_xy.x);
-    let lobe = 0.5 + 0.5 * sin(ang * 2.0 + time_s * 4.5 + td_rand(seed + 23u) * TD_TAU + h_f * 2.6);
+    let lobe = 0.5 + 0.5 * sin(ang * 2.0 + time_s * 1.55 + td_rand(seed + 23u) * TD_TAU + h_f * 2.6);
     let tongue_h = mix(0.42, 1.05, 0.62 * turb + 0.38 * lobe);
     let crown_r = mix(1.02, 0.24, pow(clamp(h_f / max(tongue_h, 0.25), 0.0, 1.0), 0.75))
         * mix(0.48, 1.42, turb);
@@ -420,7 +420,7 @@ fn td_eval_spark(
     out_spin: ptr<function, f32>,
 ) -> vec4<f32> {
     let s_seed = td_hash(emitter_seed ^ (spark_id * 0x9E3779B9u + 0x517CC1B7u));
-    let life = mix(1.45, 3.60, td_rand(s_seed + 1u));
+    let life = mix(2.40, 5.40, td_rand(s_seed + 1u));
     let phase = td_rand(s_seed + 2u);
     let cyc = time_s / life + phase;
     let gen = u32(max(floor(cyc), 0.0));
@@ -435,15 +435,15 @@ fn td_eval_spark(
     let z0 = 0.10 + td_rand(g_seed + 5u) * 0.35;
     let speed_mul = mix(0.60, 1.38, td_rand(g_seed + 6u));
     let fan_mul = mix(0.35, 1.95, td_rand(g_seed + 7u));
-    let swirl_freq = mix(3.8, 8.8, td_rand(g_seed + 8u));
+    let swirl_freq = mix(2.4, 5.6, td_rand(g_seed + 8u));
     let swirl_phase = td_rand(g_seed + 9u) * TD_TAU;
     let size_r = td_rand(g_seed + 10u);
 
     let buoyancy = max(em.params.w, 0.9);
     let max_rise = clamp(em.params.x * 1.05, 1.6, 4.8);
-    let rise_m = min(z0 + u * buoyancy * life * 0.78 * speed_mul, max_rise);
+    let rise_m = min(z0 + u * buoyancy * life * 0.48 * speed_mul, max_rise);
     let radial_dir = vec2<f32>(cos(ang0), sin(ang0));
-    let wind_drift = em.wind_seed.xy * (u * life * mix(0.65, 1.35, td_rand(g_seed + 11u)));
+    let wind_drift = em.wind_seed.xy * (u * life * mix(0.45, 0.90, td_rand(g_seed + 11u)));
     let fan_xy = radial_dir * (r0 + pow(u, 1.15) * clamp(em.base_r.w * 1.45, 0.25, 1.1) * fan_mul);
     let swirl_a = u * swirl_freq + swirl_phase;
     let swirl_xy = vec2<f32>(cos(swirl_a), sin(swirl_a * 1.23)) * (0.04 + 0.24 * u);
@@ -460,7 +460,7 @@ fn td_eval_spark(
     // Physical cooling along lifetime `u`: hot yellow-white sparks -> orange embers -> dim red
     // cinders -> vanishing charcoal specks.
     let temp_scale = clamp(em.params.y / 2950.0, 0.5, 1.4);
-    let twinkle = 0.74 + 0.26 * sin(time_s * 16.0 + swirl_phase * 3.0);
+    let twinkle = 0.78 + 0.22 * sin(time_s * 5.5 + swirl_phase * 3.0);
     let birth = smoothstep(0.03, 0.10, u);
     let death = 1.0 - smoothstep(0.76, 0.96, u);
     let cool_k = mix(2750.0, 980.0, pow(u, 0.78)) * temp_scale;
@@ -520,8 +520,25 @@ fn vs_thermal(
     var eval = vec4<f32>(0.0);
     let is_spark = local_i >= TD_FLAME_CELLS;
     if (!is_spark) {
-        // Early back-face cull on axis-aligned flame cubes before 3D noise and solid_at checks.
-        if (dot(basis[0], em_mid_vox - cam_o) > em_bound) {
+        // Early exact per-cube back-face and coarse radial/height cull before 3D noise and
+        // `td_blocked_from_hearth` brick-map walks (skips >75% of flame vertices immediately).
+        let ix = i32(local_i % TD_FLAME_NX) - i32(TD_FLAME_NX / 2u);
+        let iy = i32((local_i / TD_FLAME_NX) % TD_FLAME_NY) - i32(TD_FLAME_NY / 2u);
+        let iz = i32(local_i / (TD_FLAME_NX * TD_FLAME_NY));
+        let radius_m = em.base_r.w;
+        let cell_m = clamp(select(0.05, radius_m * 0.125, radius_m > 0.45), 0.045, 0.12);
+        let max_nz = min(f32(TD_FLAME_NZ), max(em.params.x * 0.32 / cell_m, 7.0));
+        if ((f32(iz) + 0.5) / max_nz > 1.05) {
+            return td_collapsed();
+        }
+        let off_xy = vec2<f32>(f32(ix), f32(iy)) * cell_m;
+        let z_off_m = (f32(iz) + 0.5) * cell_m;
+        let bowl_r = clamp(radius_m * 0.56, 0.11, 0.52);
+        if (length(off_xy) > bowl_r * 1.95 + length(em.wind_seed.xy) * (z_off_m * 0.35)) {
+            return td_collapsed();
+        }
+        let est_c_vox = (em.base_r.xyz + vec3<f32>(off_xy.x, off_xy.y, z_off_m)) * inv_vox_m;
+        if (dot(basis[0], est_c_vox + basis[0] * (cell_m * 0.505 * inv_vox_m) - cam_o) >= 0.0) {
             return td_collapsed();
         }
         eval = td_eval_flame_cell(em, local_i, time_s, seed, vox_m, inv_vox_m, &center_m);

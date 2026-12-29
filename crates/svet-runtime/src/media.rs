@@ -94,9 +94,9 @@ fn flicker_factor(seed: u32, t_s: f32) -> f32 {
     let phase =
         |salt: u32| (hash_u32(seed ^ salt) as f32 / u32::MAX as f32) * std::f32::consts::TAU;
     let t = t_s.rem_euclid(3600.0);
-    let wave = 0.50 * (t * 6.3 + phase(0x9E37_79B9)).sin()
-        + 0.32 * (t * 11.7 + phase(0x85EB_CA6B)).sin()
-        + 0.18 * (t * 19.1 + phase(0xC2B2_AE35)).sin();
+    let wave = 0.50 * (t * 2.8 + phase(0x9E37_79B9)).sin()
+        + 0.32 * (t * 5.3 + phase(0x85EB_CA6B)).sin()
+        + 0.18 * (t * 8.7 + phase(0xC2B2_AE35)).sin();
     (1.0 + 0.25 * wave).clamp(0.75, 1.25)
 }
 
@@ -177,9 +177,12 @@ impl ThermalEmitter {
                 flags |= Light::BOUNCE;
             }
             let color = if peak_temp_k > 900.0 {
-                // Warm golden-amber firelight (slightly cooler than peak white core so masonry
-                // reads warm torchlight rather than bleached cream).
-                blackbody_tint((mod_temp_k * 0.78).max(1650.0))
+                // Rich warm yellow-orange / amber-red firelight (~2050-2120 K with strong blue
+                // attenuation -> ~[1.0, 0.35, 0.016]) so courtyard stone and cave rock glow warm
+                // golden-orange without bleaching white or shifting salmon-pink at night.
+                let mut c = blackbody_tint((mod_temp_k * 0.72).max(1600.0));
+                c[2] *= 0.25;
+                c
             } else {
                 [1.0, 1.0, 1.0]
             };

@@ -116,16 +116,17 @@ pub struct ThermalEmitter {
 | 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | done (rejected blurry white froxel smoke cone vs `O-r5DVO7_iE`; requested Archreon-style voxel flames, embers & dark drifting smoke) |
 | 5: Crisp `5 cm` voxel flames, rising ember sparks and dark wind-drifting soot smoke | dev | done |
 | 6: Owner re-check window on voxel flames, ember sparks and dark drifting smoke | human | done (overall pass on `castle` & `cave`; Phase 7 slows flame flicker, smooths froxel smoke IGN/temporal noise, and warms coupled brazier light color toward golden-orange/red) |
-| 7: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
+| 7: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | done |
 
 ### Notes
 
 - **Phase 5 deviations (same-crate wiring & rig):** Added `crates/svet-render/src/frame/thermal.rs` (kept `encode.rs` at `1,193 <= 1,200` lines), shared `RubbleState::ensure_depth` (`rubble.rs`, `1,198` lines, `+0 B` idle / `+0 B` vertex/particle buffers), registered `"thermal draw"` across `compose.rs`, `lib.rs`, `reload.rs`, `fsr2/mod.rs`, `layout_tests.rs`, `svet-runtime::profiler`, and `flythrough::profiler::names`, lowered default soot `albedo` to `[0.05, 0.05, 0.055]` (`media.rs`), and matched `off`/`on` 2-frame settle and `18:24` dusk exposure (`0.75`) in `castle_dusk_courtyard_braziers_fire_smoke_and_bounce` (keeping all assertion bars identical).
+- **Phase 7 deviations (same-crate fix & palette golden):** Added `lights_history_jump` in `crates/svet-render/src/frame/{media,lights}.rs` so smooth coupled firelight flicker preserves 8-stratum IGN froxel temporal accumulation instead of resetting every frame; re-blessed `apps/flythrough/tests/golden/chooser.png` on lavapipe for Phase 3's `Fog Box` / `Smoke Plume` palette entries (all other goldens unchanged at `0.0000 %`).
 
 ### Close triggers
 
 - **Public API changed:** `svet_render::MediaVolume::thermal_plume` / `THERMAL_BLACKBODY`, `svet_runtime::media::ThermalEmitter`
-- **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter` + `thermal_draw`, frame wall p50 with 8 active fire plumes) on RTX 3080 Laptop
+- **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter + thermal_draw`: `+0.428 ms` `Floor` / `+0.709 ms` `Rich` for `14` active fire plumes in `castle 20:30` = `~+0.245 / +0.405 ms` per `8` plumes, `gpu frame` `13.89–14.18` `Floor` / `15.37–15.48 ms` `Rich`, `+0 B` vertex/particle buffers) on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** none
 

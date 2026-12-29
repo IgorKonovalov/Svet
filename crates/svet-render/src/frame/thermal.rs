@@ -15,8 +15,8 @@ use crate::media::{MAX_MEDIA_VOLUMES, MediaVolume};
 /// WGSL source of the post-FSR 2 `"thermal draw"` render pass.
 pub(crate) const THERMAL_DRAW_WGSL: &str = include_str!("../shaders/thermal_draw.wgsl");
 
-/// Total instanced cubes per active fire emitter (`9 x 9 x 16 = 1296` flame cells + `88` sparks).
-const INSTANCES_PER_EMITTER: u32 = 9 * 9 * 16 + 88;
+/// Total instanced cubes per active fire emitter (`7 x 7 x 14 = 686` flame cells + `64` sparks).
+const INSTANCES_PER_EMITTER: u32 = 7 * 7 * 14 + 64;
 
 pub(crate) const TD_AUTO_EXPOSURE: u32 = 1 << 0;
 pub(crate) const TD_IDENTITY_TONE: u32 = 1 << 1;
