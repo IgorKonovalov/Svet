@@ -29,7 +29,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `WaterReflection::Off` expires `2026-12-28` (`--water-reflection off` dropped in [Plan 0189](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), enum variant taken by [Plan 0207](plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md) Phase 1); `EntitySunShadow::Off` is permanent.
-- **Sunday soak baseline (`2026-12-27`, `e951b1c4`)** ([full entry](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27)) — 8 of 169 failed (`cpu` castle rubble-core check, 2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far); baseline exclusion list for Mode 4 area soaks.
+- **Sunday soak baseline (`2026-12-27`, `e951b1c4`)** ([full entry](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27)) — 7 of 169 open (2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far); baseline exclusion list for Mode 4 area soaks.
 - **The README's images** — `0` stale shots (`refreshed for v0.103.0 on 2026-12-28`; `SVET_SHOOT_MEMORY=16G node scripts/shoot-images.mjs --no-build --check` passes `18` of `18` within tolerance); `notre-dame` interior stills (`nave`, `south-rose`, `choir 22:00`) and `nepal` Khumbu vistas are ready candidates for the next `shots.json` gallery pass.
 
 ## Next up
@@ -118,7 +118,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Verify first green macOS CI and release archive run on main](backlog/tooling-and-process.md#verify-first-green-macos-ci-and-release-archive-run-on-main-plan-0175-close-2026-12-21) (12-21) — pending live CI/release check & physical-Mac report zip
 - [Native OS file dialogs, Wayland clipboard paste and `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-wayland-clipboard-paste-and-vox-drag-and-drop-in-svet-editor-owner-2026-12-21-updated-2026-12-22) (12-21, updated 12-22) — `egui-winit` Wayland `Ctrl+V` clipboard, `rfd` / portal pickers & Wayland `.vox` drops
 - [Headless asset, rig and op-log project doctor (`check` subcommand)](backlog/tooling-and-process.md#headless-asset-rig-and-op-log-project-doctor-check-subcommand-owner-2026-12-22) (12-22) — windowless `.vox`/`.rig`/material/log linter with JSON diagnostics
-- [Sunday weekly soak baseline failures on lavapipe (`2026-12-27`, `e951b1c4`)](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27) (12-27) — 8 red soak tests (`cpu` castle rubble-core check, 2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far)
+- [Sunday weekly soak baseline failures on lavapipe (`2026-12-27`, `e951b1c4`)](backlog/tooling-and-process.md#sunday-weekly-soak-baseline-failures-on-lavapipe-e951b1c4-2026-12-27) (12-27) — 7 red soak tests (2 `gpu_far_field` goldens, 3 `gpu_outdoor`, `gpu_still` `2,2` pre-roll cap, `gpu_wobble` rest/far)
 
 ## Close-review leftovers, by plan
 
