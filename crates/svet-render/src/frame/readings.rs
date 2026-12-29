@@ -554,7 +554,7 @@ pub fn fall_map_stats(frame: &Frame) -> crate::fall_map::FallMapStats {
     frame.weather.fall_map_stats()
 }
 
-/// Sets the outer sub-voxel ring radius in metres (`4.0..=24.0 m`, default `20.0 m`, `ADR-0129`).
+/// Sets the outer sub-voxel ring radius in metres (`4.0..=44.0 m`, default `32.0 m`, `ADR-0129`).
 pub fn set_grass_ring_radius_m(frame: &mut Frame, radius_m: f32) {
     frame.subvoxel.set_ring_radius_m(radius_m);
 }

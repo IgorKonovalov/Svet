@@ -63,7 +63,7 @@ impl Wind {
 
     /// CPU reference ray-shear displacement `(dx, dy)` in world voxels at horizontal world
     /// position `world_xy_vox`, blade height `h_vox` above its host face, `voxel_size` metres
-    /// per voxel, and elapsed time `time_s`, matching `subvoxel_walk.wgsl::svw_wind_disp` and
+    /// per voxel, and elapsed time `time_s`, matching `subvoxel_walk.wgsl::svw_wind_base` and
     /// `fsr2/input.wgsl::sv_wind_disp`.
     pub fn displacement_vox(
         self,

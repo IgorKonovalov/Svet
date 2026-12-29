@@ -29,7 +29,6 @@ impl Frame {
         boxes: &[[[i32; 3]; 2]],
         edit_overflow: bool,
     ) -> Option<crate::subvoxel::SubvoxelDispatchPlan> {
-        let entity_boxes: Vec<[[f32; 3]; 2]> = self.entities.drawn_entity_boxes().collect();
         self.subvoxel.prepare(
             crate::subvoxel::SubvoxelPrepareArgs {
                 device: &self.device,
@@ -41,8 +40,8 @@ impl Frame {
                 dt_s: self.dt,
                 boxes,
                 edit_overflow,
-                entity_boxes: &entity_boxes,
             },
+            self.entities.drawn_entity_boxes(),
             encoder,
         )
     }

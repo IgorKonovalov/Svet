@@ -39,7 +39,6 @@ pub(crate) struct SubvoxelPrepareArgs<'a> {
     pub(crate) dt_s: f32,
     pub(crate) boxes: &'a [[[i32; 3]; 2]],
     pub(crate) edit_overflow: bool,
-    pub(crate) entity_boxes: &'a [[[f32; 3]; 2]],
 }
 
 /// GPU dispatches recorded right before `"hit"` when the ring shifted, streamed or took edits.
@@ -62,6 +61,8 @@ pub(crate) struct SubvoxelState {
     pub(crate) grass: Grass,
     pub(crate) wind: Wind,
     pub(crate) ring_radius_m: f32,
+    /// Last material slice passed to [`Self::set_grass_materials`] to short-circuit repeats.
+    grass_materials: Vec<MaterialId>,
     /// `65,536`-bit host-material mask packed into `2,048` `u32` words.
     mat_mask: Vec<u32>,
     mat_mask_dirty: std::sync::atomic::AtomicBool,
@@ -100,6 +101,7 @@ impl SubvoxelState {
             grass: Grass::default(),
             wind: Wind::default(),
             ring_radius_m: DEFAULT_RING_RADIUS_M,
+            grass_materials: Vec::new(),
             mat_mask: vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize],
             mat_mask_dirty: std::sync::atomic::AtomicBool::new(false),
             has_grass_materials: false,
@@ -142,6 +144,11 @@ impl SubvoxelState {
     }
 
     pub(crate) fn set_grass_materials(&mut self, materials: &[MaterialId]) {
+        if self.grass_materials.as_slice() == materials {
+            return;
+        }
+        self.grass_materials.clear();
+        self.grass_materials.extend_from_slice(materials);
         let mut next = vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize];
         let mut any = false;
         for &m in materials {
@@ -283,6 +290,7 @@ impl SubvoxelState {
     pub(crate) fn prepare(
         &self,
         args: SubvoxelPrepareArgs<'_>,
+        entity_boxes: impl IntoIterator<Item = [[f32; 3]; 2]>,
         encoder: &mut wgpu::CommandEncoder,
     ) -> Option<SubvoxelDispatchPlan> {
         let SubvoxelPrepareArgs {
@@ -295,7 +303,6 @@ impl SubvoxelState {
             dt_s,
             boxes,
             edit_overflow,
-            entity_boxes,
         } = args;
         let active = self.grass.enabled() && self.has_grass_materials;
         if !active {
@@ -335,8 +342,7 @@ impl SubvoxelState {
             };
             sim.prev_time_s = sim.time_s;
             sim.time_s += f64::from(dt);
-            sim.push
-                .step(eye_vox, voxel_size, dt, entity_boxes.iter().copied());
+            sim.push.step(eye_vox, voxel_size, dt, entity_boxes);
             let push_origin = sim.push.uniform_origin(voxel_size);
             let push_active = sim.push.is_active();
             if let Some(bytes) = sim.push.take_upload_bytes() {

@@ -126,6 +126,9 @@ impl EntityPushField {
         let ox = self.origin_cell[0] as f32 * cell_vox;
         let oy = self.origin_cell[1] as f32 * cell_vox;
         for [lo, hi] in entity_boxes {
+            if !lo.iter().chain(hi.iter()).all(|x| x.is_finite()) {
+                continue;
+            }
             // Skip high-altitude entities well above the camera's vegetation slice.
             if (lo[2] - eye_vox[2]).abs() > 140.0 && (hi[2] - eye_vox[2]).abs() > 140.0 {
                 continue;
@@ -302,8 +305,12 @@ impl EntityPushGpu {
 }
 
 /// Converts finite `f32` to IEEE-754 binary16 (`u16`) without external dependencies.
+/// Non-finite inputs return `0`, and magnitudes above `65504.0` clamp to `0x7BFF`.
 #[inline]
 fn f32_to_f16(v: f32) -> u16 {
+    if !v.is_finite() {
+        return 0;
+    }
     let bits = v.to_bits();
     let sign = ((bits >> 16) & 0x8000) as u16;
     let exp = ((bits >> 23) & 0xFF) as i32 - 127 + 15;
@@ -315,9 +322,10 @@ fn f32_to_f16(v: f32) -> u16 {
         let m = (mant | 0x0080_0000) >> (1 - exp);
         sign | ((m + 0x1000) >> 13) as u16
     } else if exp >= 31 {
-        sign | 0x7C00
+        sign | 0x7BFF
     } else {
-        sign | ((exp as u16) << 10) | ((mant + 0x1000) >> 13) as u16
+        let mag = ((exp as u16) << 10) + ((mant + 0x1000) >> 13) as u16;
+        sign | mag.min(0x7BFF)
     }
 }
 
@@ -364,5 +372,37 @@ mod tests {
         }
         assert_eq!(prev_mag, 0.0);
         assert!(!field.is_active());
+    }
+
+    #[test]
+    fn f32_to_f16_handles_rounding_carry_clamping_and_non_finite() {
+        assert_eq!(f32_to_f16(0.0), 0x0000);
+        assert_eq!(f32_to_f16(-0.0), 0x8000);
+        // Mantissa rounding carry increments odd exponents cleanly instead of bitwise-ORing.
+        assert_eq!(f32_to_f16(0.4999), 0x3800);
+        assert_eq!(f32_to_f16(0.12498), 0x3000);
+        assert_eq!(f32_to_f16(1.9999), 0x4000);
+        assert_eq!(f32_to_f16(-1.75), 0xBF00);
+        // Subnormal carry into exp = 1 (smallest normal 2^-14 = 0x0400).
+        assert_eq!(f32_to_f16(6.103_5e-5), 0x0400);
+        // Overflow clamps to max finite half 65504.0 (0x7BFF), never Inf.
+        assert_eq!(f32_to_f16(70_000.0), 0x7BFF);
+        assert_eq!(f32_to_f16(-70_000.0), 0xFBFF);
+        assert_eq!(f32_to_f16(65_520.0), 0x7BFF);
+        // Non-finite inputs never emit NaN/Inf into the push texture.
+        assert_eq!(f32_to_f16(f32::NAN), 0);
+        assert_eq!(f32_to_f16(f32::INFINITY), 0);
+        assert_eq!(f32_to_f16(f32::NEG_INFINITY), 0);
+    }
+
+    #[test]
+    fn entity_push_field_skips_non_finite_boxes() {
+        let mut field = EntityPushField::default();
+        let eye = [0.0, 0.0, 50.0];
+        let nan_box = [[f32::NAN, 18.5, 48.0], [26.5, 26.5, 54.0]];
+        let inf_box = [[18.5, 18.5, 48.0], [f32::INFINITY, 26.5, 54.0]];
+        field.step(eye, 0.1, 1.0 / 60.0, [nan_box, inf_box]);
+        assert!(!field.is_active());
+        assert_eq!(field.sample_vox([22.5, 22.5], 0.1), [0.0, 0.0]);
     }
 }

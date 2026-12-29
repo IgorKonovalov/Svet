@@ -742,9 +742,9 @@ fn meadow_subvoxel_grass_and_flowers_goldens() {
         for r in &rec {
             if (r[3] & 1) != 0 {
                 let sv = (r[3] >> 12) & 15;
-                if (1..=3).contains(&sv) {
+                if (1..=6).contains(&sv) {
                     grass_px += 1;
-                } else if sv >= 4 {
+                } else if sv >= 7 {
                     flower_px += 1;
                 }
             }

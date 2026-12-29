@@ -2,8 +2,8 @@
 //!
 //! A fixed-reservation GPU buffer (`<= 26 MiB`, `ADR-0013`) holds a flattened `128 x 128 x 32`
 //! brick (`102.4 m x 102.4 m x 25.6 m`) toroidal directory (`2 MiB`), a `65,536`-bit host-material
-//! mask (`8 KiB`), a slot free-stack (`24 KiB`) and a `23 MiB` `2.5 cm` (`4x`) sub-brick pool
-//! (`5,481` `4,400 B` slots storing a `4^3` macro-occupancy mask, per-column anchor heights,
+//! mask (`8 KiB`), a slot free-stack (`24 KiB`) and a `23.625 MiB` `2.5 cm` (`4x`) sub-brick pool
+//! (`5,630` `4,400 B` slots storing a `4^3` macro-occupancy mask, per-column anchor heights,
 //! `32^3` 1-bit occupancy and `32^2` 2-bit column tags). Completely invisible to `svet-world`,
 //! `svet-sim`, `svet-audio` and `svet-net`.
 
@@ -31,7 +31,7 @@ pub(crate) const SUBVOXEL_FREE_STACK_BASE: u32 = SUBVOXEL_MAT_MASK_BASE + SUBVOX
 pub(crate) const SUBVOXEL_FREE_STACK_LEN: u32 = 6_144;
 /// Word offset of the `128 x 128 x 32` toroidal directory (`8,256` words, 256-byte aligned).
 pub(crate) const SUBVOXEL_DIR_BASE: u32 = 8_256;
-/// Word offset of the fixed `23 MiB` sub-brick pool (`532,544` words).
+/// Word offset of the fixed `23.625 MiB` sub-brick pool (`532,544` words).
 pub(crate) const SUBVOXEL_POOL_BASE: u32 = SUBVOXEL_DIR_BASE + SUBVOXEL_DIR_LEN;
 /// `u32` words in the fixed `23.625 MiB` sub-brick pool (`6,193,152` words = `24,772,608` B).
 pub(crate) const SUBVOXEL_POOL_WORDS: u32 = ((23 * 1024 + 640) * 1024) / 4;
@@ -101,7 +101,7 @@ pub struct SubvoxelStats {
     pub reserved_bytes: u64,
     /// Pool slots currently occupied by non-empty sub-bricks.
     pub live_slots: u32,
-    /// Maximum slots supported at `2.5 cm` (`5,481`).
+    /// Maximum slots supported at `2.5 cm` (`5,630`).
     pub max_slots: u32,
     /// Bytes of the pool currently occupied (`live_slots * slot_words * 4`).
     pub live_bytes: u64,
