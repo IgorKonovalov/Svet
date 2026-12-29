@@ -1,9 +1,13 @@
-//! Plan 0037 Phase 5 night-sky goldens on the software adapter (lavapipe), 320 x 180,
-//! blessed with `SVET_BLESS=1`:
+//! Plan 0037 Phase 5 & Plan 0209 Phase 2 night-sky goldens on the software adapter (lavapipe),
+//! 320 x 180, blessed with `SVET_BLESS=1`:
 //! - `night_stars.png`: dark-sky J2000 Earth constellations (`StarCatalog::earth()`, Orion &
 //!   Taurus/Pleiades) + bold Milky Way arch + Purkinje `NightTint`.
+//! - `night_moon_full.png`: full moon (`--moon-phase 0`, `00:00`) with LRO `MoonMap::earth()`
+//!   Maria/Tycho albedo contrast, decoupled warm `Night::moon_disc` radiance and `NightTint` disc
+//!   mask (ADR-0148).
 //! - `night_moon_quarter.png`: waxing western quarter moon (`--moon-phase 90`, `20:30`) with
-//!   Lommel-Seeliger terminator, procedural lunar maria, earthshine and surrounding stars.
+//!   Lommel-Seeliger terminator, LRO `MoonMap::earth()` albedo + LOLA crater relief, earthshine
+//!   and surrounding stars (ADR-0148).
 //! - `dusk_comet.png`: nautical dusk sky (`18:45`) with `SkyBody` comet (`TailAxis::AwayFromSun`)
 //!   and early stars.
 //! - `ruins_lake_night.png`: ruins-material night canyon lake reflecting real constellations and

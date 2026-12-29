@@ -2944,7 +2944,7 @@ combined curtain/bow + cloud-pocket + active bolt + composite flash delta of **`
 
 ## LRO moon albedo, crater relief and disc exposure ([Plan 0209](../plans/0209-lro-moon-albedo-relief-and-disc-exposure.md), [ADR-0148](../adrs/0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md), 2026-12-29)
 
-2-pair interleaved ABBA (`A = main b654498eb`, `B = plan-0209` Phase 2 tip) on `ruins --shot lake
+2-pair interleaved ABBA (`A = main b654498eb`, `B = b764a93a2` Phase 2 tip) on `ruins --shot lake
 --time 00:00` (`--settled-start --frames 120 --lamp off --profiler-dump`) plus untimed VRAM checks
 on `cave` and `ruins lake 12:00`, ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA
 GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1755 MHz P0` across all 8 timed cells,
@@ -2955,9 +2955,9 @@ lock + 30-frame P0 warmup, 1-min load `8.03–17.74` loaded: indicative; `live/p
 | cell (`1920x1080`, `ruins lake 00:00`) | profile | `liquid` (ms) | `composite` (ms) | `gpu frame` med30 (ms) | `frame targets` (B) |
 |---|---|---:|---:|---:|---:|
 | `floor-a1` / `floor-a2` (base `b654498eb`) | Floor | 0.445 / 0.445 | 0.312 / 0.310 | 12.366 / 12.311 | 619,012,560 |
-| `floor-b1` / `floor-b2` (tip `plan-0209`) | Floor | 0.442 / 0.438 | **0.316 / 0.315** (`+0.0045`) | **12.453 / 12.364** (met) | 619,187,168 (`+174,608`) |
+| `floor-b1` / `floor-b2` (`b764a93a2`) | Floor | 0.442 / 0.438 | **0.316 / 0.315** (`+0.0045`) | **12.453 / 12.364** (met) | 619,187,168 (`+174,608`) |
 | `rich-a1` / `rich-a2` (base `b654498eb`) | Rich | 0.510 / 0.525 | 0.306 / 0.313 | 13.953 / 14.301 | 636,799,440 |
-| `rich-b1` / `rich-b2` (tip `plan-0209`) | Rich | 0.535 / 0.539 | **0.318 / 0.320** (`+0.0095`) | **14.448 / 14.476** (met) | 636,974,048 (`+174,608`) |
+| `rich-b1` / `rich-b2` (`b764a93a2`) | Rich | 0.535 / 0.539 | **0.318 / 0.320** (`+0.0095`) | **14.448 / 14.476** (met) | 636,974,048 (`+174,608`) |
 
 `composite` delta reads **`+0.0045 ms`** on `Floor` and **`+0.0095 ms`** on `Rich` (**met**
 `<= +0.05 ms`), settled `gpu frame` holds **`12.36–12.45 ms`** `Floor` and **`14.45–14.48 ms`**

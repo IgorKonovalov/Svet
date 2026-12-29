@@ -688,7 +688,7 @@ Read via `Frame::frame_bytes()` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 G
 ## LRO moon albedo-height pyramid VRAM (Plan 0209, ADR-0148)
 
 Read via `frame targets` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, `1920x1080`,
-`live/p2-abba/`, 2026-12-29) and `svet-render::gpu_night::lro_moon_albedo_relief_and_fsr2_stability`:
+`b764a93a2`, `live/p2-abba/`, 2026-12-29) and `svet-render::gpu_night::lro_moon_albedo_relief_and_fsr2_stability`:
 
 - **Active `MoonMap::earth()` (`256 x 256`, 5 mips `256..16` = `43,648` `u32` words in `night_data`):**
   `ruins lake 00:00` Floor `619,012,560 -> 619,187,168 B` and Rich `636,799,440 -> 636,974,048 B`

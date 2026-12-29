@@ -89,7 +89,14 @@ fn apply_night_tint_sky(
         return c;
     }
     var mask = 1.0;
-    if (is_sky_miss && sky_on() && (sky.flags & SKY_UNIFORM) == 0u && sky.moon_radius > 0.0) {
+    let moon_lit = any(sky.moon_e > vec3<f32>(0.0))
+        || ((night.flags & NIGHT_MOON_DISC) != 0u && any(night.moon_disc > vec3<f32>(0.0)));
+    if (is_sky_miss
+        && sky_on()
+        && (sky.flags & SKY_UNIFORM) == 0u
+        && sky.moon_radius > 0.0
+        && moon_lit)
+    {
         let v = params.views[view_of(px)];
         let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
         mask = max(1.0 - night_disc_cover(d, sky.moon_dir, sky.moon_radius, pix), 0.0);
@@ -236,6 +243,9 @@ fn disc_of_lit(
     if (dot(u_raw, u_raw) < 1e-6) {
         north_ref = select(vec3<f32>(1.0, 0.0, 0.0), night.cel_col0, night_on());
         u_raw = cross(l, north_ref);
+    }
+    if (!(dot(u_raw, u_raw) >= 1e-6)) {
+        u_raw = cross(l, select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(l.z) > 0.98));
     }
     let u_east = normalize(u_raw);
     let v_north = cross(u_east, l);

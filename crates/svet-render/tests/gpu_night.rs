@@ -1364,24 +1364,48 @@ fn check_moon_map_vram(f: &mut Frame, earth: &MoonMap) {
     f.set_star_catalog(None);
 }
 
-fn check_lro_moon_fsr2_stability(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    gpu: &GpuWorld,
-    earth: &MoonMap,
-    moon_dir: Vec3,
-    cam: &Camera,
-    full_night: Night,
-) {
+/// Plan 0209 Phase 1: 16-phase FSR 2 `RenderScale::Two` jitter stability for `MoonMap::earth()`
+/// (`<= 4.0 %` integrated moon-disc flux spread, `0` `NaN`/`Inf`). Split from
+/// `lro_moon_albedo_relief_and_fsr2_stability` so each lavapipe test builds a single `Frame`.
+#[test]
+fn lro_moon_fsr2_16_phase_jitter_stability() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = empty_world(&device, &queue);
+    let earth = MoonMap::earth();
     let light = LightSettings::at_eye();
-    let mut fsr = Frame::with_sizes(device, queue, [64, 64], [128, 128]);
+    let moon_dir = Vec3::new(0.0, -1.0, 0.7).normalize();
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 10.0),
+        yaw: -FRAC_PI_2,
+        pitch: moon_dir.z.asin(),
+        vfov: 30.0_f32.to_radians(),
+    };
+    let (_, _, cam_up) = cam.basis();
+    let c2 = cam_up.normalize();
+    let c1 = c2.cross(moon_dir).normalize();
+    let c0 = c1.cross(c2).normalize();
+    let full_night = Night {
+        celestial_to_world: [c0.to_array(), c1.to_array(), c2.to_array()],
+        milky_way: 0.0,
+        moon_look: BodyLook::Lit {
+            earthshine: 0.008,
+            maria: 0.85,
+        },
+        moon_disc: Some([0.056, 0.053, 0.049]),
+        moon_relief: 1.0,
+        ..Night::default()
+    };
+
+    let mut fsr = Frame::with_sizes(&device, &queue, [64, 64], [128, 128]);
     fsr.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(16.0),
         ..Lighting::default()
     });
     fsr.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
-    fsr.set_moon_map(Some(earth));
+    fsr.set_moon_map(Some(&earth));
     fsr.set_sky(Some(Sky::new(
         Body {
             direction: (-moon_dir).to_array(),
@@ -1395,16 +1419,12 @@ fn check_lro_moon_fsr2_stability(
         },
     )));
     fsr.set_night(Some(full_night));
-    let fsr_cam = Camera {
-        vfov: 30.0_f32.to_radians(),
-        ..*cam
-    };
     let mut fluxes = Vec::with_capacity(16);
     for phase in 0..16u32 {
         fsr.set_frame_index(phase);
-        fsr.render(gpu, &fsr_cam, &light);
+        fsr.render(&gpu, &cam, &light);
         let hdr =
-            svet_render::debug::read_float(device, queue, fsr.fsr2().expect("fsr2").color_in());
+            svet_render::debug::read_float(&device, &queue, fsr.fsr2().expect("fsr2").color_in());
         let mut sum = 0.0_f64;
         for &p in &hdr {
             assert!(
@@ -1591,9 +1611,6 @@ fn lro_moon_albedo_relief_and_fsr2_stability() {
             rel * 100.0
         );
     }
-
-    // (c2) 16-phase FSR 2 RenderScale::Two jitter stability (`<= 4.0 %`).
-    check_lro_moon_fsr2_stability(&device, &queue, &gpu, &earth, moon_dir, &cam, full_night);
 }
 
 /// Plan 0209 Phase 2: `NightTint` (`strength = 0.42`, `hue = [0.68, 0.92, 1.48]`) preserves warm
@@ -1697,24 +1714,65 @@ fn night_tint_preserves_warm_moon_disc_chromaticity() {
     println!(
         "NightTint moon mask: disc_px={disc_px} min(R/B)={min_rb_disc:.3}, sky_px={sky_px} min(B/R)={min_br_sky:.3}"
     );
-
-    // Calm water (`sigma_wave == 0`) reflects the unclipped LRO disc with `0` `NaN`/`Inf`.
-    check_calm_water_lro_reflection(&device, &queue, &earth, night);
 }
 
-fn check_calm_water_lro_reflection(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    earth: &MoonMap,
-    night: Night,
-) {
+/// Plan 0209 Phase 2: calm water (`sigma_wave == 0`) reflects the unclipped LRO moon disc with
+/// `0` `NaN`/`Inf`. Split from `night_tint_preserves_warm_moon_disc_chromaticity` so each
+/// lavapipe test builds a single `Frame`.
+#[test]
+fn calm_water_reflects_unclipped_lro_moon_disc() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let earth = MoonMap::earth();
     let light = LightSettings::at_eye();
-    let pool = water_pool(device, queue, 0.0);
-    let mut wf = make_frame(device, queue, [96, 64], 16.0);
+    let night = Night {
+        milky_way: 0.0,
+        background: [0.002, 0.002, 0.002],
+        moon_look: BodyLook::Lit {
+            earthshine: 0.012,
+            maria: 0.85,
+        },
+        moon_disc: Some([0.056, 0.053, 0.049]),
+        moon_relief: 1.0,
+        ..Night::default()
+    };
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.05, 0.05, 0.05],
+        ..Material::named("dark_stone")
+    });
+    let water = table.push(Material::liquid(
+        "water",
+        LiquidOptics {
+            absorption_m: [0.35, 0.12, 0.06],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    ));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |p: [i32; 3]| {
+            if p[2] < 4 {
+                stone
+            } else if p[2] < 16 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    let mut pool = GpuWorld::new(&device, &queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    pool.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    let mut wf = make_frame(&device, &queue, [96, 64], 16.0);
     wf.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
     wf.set_water_reflection(WaterReflection::Sky);
     wf.set_liquid(&LiquidParams::default());
-    wf.set_moon_map(Some(earth));
+    wf.set_moon_map(Some(&earth));
     let refl_moon = Vec3::new(0.0, 0.970, 0.242).normalize();
     wf.set_sky(Some(Sky::new(
         Body {
@@ -1731,14 +1789,14 @@ fn check_calm_water_lro_reflection(
     wf.set_night(Some(night));
     wf.set_night_tint(Some(NightTint::default()));
     let wcam = Camera {
-        position: Vec3::new(64.0, 12.0, 22.0),
+        position: Vec3::new(32.0, 12.0, 22.0),
         yaw: FRAC_PI_2,
         pitch: -refl_moon.z.asin(),
         vfov: 30.0_f32.to_radians(),
     };
     wf.set_frame_index(0);
     wf.render(&pool, &wcam, &light);
-    let whdr = svet_render::debug::read_float(device, queue, wf.fsr2().expect("fsr2").color_in());
+    let whdr = svet_render::debug::read_float(&device, &queue, wf.fsr2().expect("fsr2").color_in());
     let mut peak_refl = 0.0_f32;
     let mut bright_refl = 0usize;
     for &p in &whdr {

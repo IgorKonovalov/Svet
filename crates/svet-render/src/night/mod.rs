@@ -70,11 +70,13 @@ pub enum BodyLook {
     #[default]
     Flat,
     /// Lommel-Seeliger phase-shaded sphere lit by `sky.sun_dir`, with optional earthshine on the
-    /// dark limb and procedural lunar maria modulation (`0` = smooth sphere).
+    /// dark limb and `MoonMap` albedo contrast (`0` = uniform Lommel-Seeliger sphere; uniform when
+    /// no `MoonMap` is uploaded, ADR-0148).
     Lit {
         /// Dark-limb radiance as a fraction of the lit side's mean radiance (`0..1`).
         earthshine: f32,
-        /// Procedural lunar maria contrast (`0..1`, `0` = uniform albedo).
+        /// `MoonMap` albedo contrast (`0..1`, `0` = uniform Lommel-Seeliger sphere; uniform when
+        /// no `MoonMap` is uploaded, ADR-0148).
         maria: f32,
     },
 }

@@ -16,8 +16,9 @@ pub(super) struct NightState {
     pub(super) night: Option<Night>,
     pub(super) tint: Option<NightTint>,
     pub(super) uniform: wgpu::Buffer,
-    /// Lazily allocated `night_data: array<u32>` holding sky bodies, cube-cell offsets and packed
-    /// stars; `None` until the first `set_star_catalog(Some(..))` or non-empty sky bodies.
+    /// Lazily allocated `night_data: array<u32>` holding sky bodies, cube-cell offsets, packed
+    /// stars and `MoonMap` mips; `None` until the first `set_star_catalog(Some(..))`, non-empty
+    /// sky bodies, or `set_moon_map(Some(..))`.
     data: Option<wgpu::Buffer>,
     /// 16-byte placeholder bound while `data` is `None` (not counted in [`NightState::bytes`]).
     placeholder: wgpu::Buffer,
@@ -78,8 +79,8 @@ impl NightState {
         self.night.map_or([0.0; 3], |n| n.background)
     }
 
-    /// Bytes occupied by night-sky GPU allocations (`0` while `Night` is `None` and no catalogue
-    /// or sky bodies are allocated).
+    /// Bytes occupied by night-sky GPU allocations (`0` while `Night` and `NightTint` are `None`
+    /// and no catalogue, sky bodies, or `MoonMap` mips are allocated).
     pub(super) fn bytes(&self) -> u64 {
         let uni = if self.night.is_some() || self.tint.is_some() || self.data.is_some() {
             size_of::<NightUniform>() as u64
