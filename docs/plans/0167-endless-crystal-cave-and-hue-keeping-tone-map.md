@@ -92,7 +92,7 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 | 2: Hue-keeping tone-map shoulder trial arm | dev | done (deviations: zero-knob trial wired via `LightHooks::hue_keeping_tone_map` (`LIGHTING_HUE_TONE = 1 << 24`), `SVET_TONE_MAP=hue` in `app.rs` and `Tab -> tone map` debug toggle in `toggles.rs` / `hud/modes.rs`) |
 | 3: Owner window on `--source crystals` and hue-keeping tone map | human | done (picked `tone map hue`; requested Naica mega-beam/rosette/bare-rock non-uniformity in `crystals.rs`) |
 | 4: Lock hue-keeping tone map and rework `crystals.rs` to Naica habits | dev | done (deviations: cleaned up `LIGHTING_HUE_TONE` / trial toggle plumbing in `crates/svet-render/src/{frame/compose,fsr2/prepare,lightning,precip,rubble}.rs` and `apps/flythrough/src/hud/modes/tests.rs`) |
-| 5: Owner re-check window on Naica `--source crystals` morphology | human | not started |
+| 5: Owner re-check window on Naica `--source crystals` morphology | human | done (approved `"much much better"`; Phase 6 switches cored prisms to whole glowing prisms + whole transparent prisms of the same hue growing together in each cluster before blessing goldens) |
 | 6: Re-bless lavapipe goldens and file RTX 3080 NFR §2 readings | dev | not started |
 
 ### Notes
@@ -104,6 +104,6 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 - **Public API changed:** none in `crates/*` (`flythrough --source crystals`)
 - **Budget readings:** `docs/nfr.md` §2 `--source crystals` emitter stress and tone-map ABBA readings on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Outstanding `human` phases:** none
 
 ## Followups
