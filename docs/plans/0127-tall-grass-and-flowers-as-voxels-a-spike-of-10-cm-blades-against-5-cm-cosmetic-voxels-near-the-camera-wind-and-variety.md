@@ -117,7 +117,7 @@ pub struct Wind {
 
 - **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`, `Frame::set_grass_materials`, `svet_render::debug::{set_grass_ring_radius_m, subvoxel_reserved_bytes, subvoxel_stats}`
 - **Budget readings:** `docs/nfr.md` §2 (`gpu:hit` `+0.771 / +0.772 ms` meadow, `+0.488 / +0.497 ms` ruins, Floor `12.66–13.27 ms` / Rich `14.89–15.55 ms <= 16.6 ms` on RTX 3080 Laptop) and §3 (`25.84 MiB <= 26 MiB` fixed reservation, `overflow = 0`, `+0 B` `cave`/`Off`/`Portable`)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `3396abb02` (`7/7` sole gate tests on lavapipe + `24/24` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none
 
 ## Followups
