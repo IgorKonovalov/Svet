@@ -24,7 +24,10 @@
 //  13  texture_2d_array<u32> level_materials clip levels' top opaque material ids (`R16Uint`,
 //                                        `(W*32)x(W*32)x5`, matching `level_columns`)
 //  14  texture_2d<f32>   cloud_bsm_in    512 x 512 world-snapped Beer Shadow Map (ADR-0030)
+//  15  texture_2d<f32>   water_wave_tex  toroidal `512 x 512` shallow-water `(eta_m, v_z_m_s)`
+//  16  texture_2d<f32>   water_bathy_tex toroidal `512 x 512` bathymetry `(z_surf_m, depth_H_m)`
 //  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
+//  18  uniform           liquid_params   Gerstner waves, bathy origin & foam/caustics scales
 
 @group(1) @binding(2) var cloud_sky_in: texture_2d<f32>;
 
@@ -43,6 +46,9 @@
 @group(2) @binding(12) var<storage, read> liquid_store: array<u32>;
 @group(2) @binding(13) var level_materials: texture_2d_array<u32>;
 @group(2) @binding(14) var cloud_bsm_in: texture_2d<f32>;
+@group(2) @binding(15) var water_wave_tex: texture_2d<f32>;
+@group(2) @binding(16) var water_bathy_tex: texture_2d<f32>;
+@group(2) @binding(18) var<uniform> liquid_params: LiquidUniform;
 
 const LIQ_COARSE_ESCALATE_T: f32 = 64.0;
 const LIQ_SHADOW_ESCALATE_T: f32 = 32.0;
@@ -89,73 +95,6 @@ fn liquid_sky_and_glint(r_dir: vec3<f32>, m: u32, px: vec2<u32>, sun_vis: f32) -
         }
     }
     return out + sun_glint;
-}
-
-// Single-cell baked emissive irradiance, sky visibility and chromatic sky tint read from
-// `liquid_store` (`bake::Store`) for a reflection hit voxel `v` and face `face`, honouring
-// `TABLE_FADING` (ADR-0108), `SKY_STALE`, and `TINT_WORD` (ADR-0131). Scalar right-shifts keep
-// NVIDIA codegen safe.
-struct LiquidStoreSample {
-    emissive: vec3<f32>,
-    sky_vis: f32,
-    sky_tint: vec3<f32>,
-    has_sky: bool,
-};
-
-fn liquid_store_from(block: u32, rec: u32, face: u32) -> vec3<f32> {
-    let old = liquid_store[block + STORE_FADE_FROM];
-    if (old != 0u) {
-        return t9e5_unpack(liquid_store[rec - block + old + face]);
-    }
-    let chain = block + STORE_FADE_CHAIN;
-    if (((liquid_store[chain + 6u] >> (16u + face)) & 1u) == 0u) {
-        return vec3<f32>(0.0);
-    }
-    return t9e5_unpack(liquid_store[chain + face]);
-}
-
-fn liquid_store_sky_from(block: u32, rec: u32, face: u32, vis_fade: bool) -> vec2<f32> {
-    if (!vis_fade) {
-        return vec2<f32>(0.0);
-    }
-    let old_block = liquid_store[block + STORE_FADE_FROM];
-    let old = select(block + STORE_FADE_CHAIN, rec - block + old_block, old_block != 0u);
-    let a = liquid_store[old + VIS_WORD + 1u];
-    let b = liquid_store[rec + VIS_WORD + 1u];
-    if ((a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
-        return vec2<f32>(0.0);
-    }
-    let byte = (liquid_store[old + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
-}
-
-fn liquid_decode_tint(rec: u32, face: u32) -> vec3<f32> {
-    let hi = liquid_store[rec + TINT_WORD + 1u];
-    if ((hi & SKY_TINT_BAKED) == 0u) {
-        return vec3<f32>(1.0);
-    }
-    let w = select(liquid_store[rec + TINT_WORD], hi, face >= 3u);
-    let shift = 10u * (face % 3u);
-    let p = (w >> shift) & 0x3FFu;
-    return vec3<f32>(
-        f32(p & 7u) / 7.0,
-        f32((p >> 3u) & 15u) / 15.0,
-        f32((p >> 7u) & 7u) / 7.0,
-    );
-}
-
-fn liquid_store_tint_from(block: u32, rec: u32, face: u32, vis_fade: bool) -> vec4<f32> {
-    if (!vis_fade) {
-        return vec4<f32>(0.0);
-    }
-    let old_block = liquid_store[block + STORE_FADE_FROM];
-    let old = select(block + STORE_FADE_CHAIN, rec - block + old_block, old_block != 0u);
-    let a = liquid_store[old + VIS_WORD + 1u];
-    let b = liquid_store[rec + VIS_WORD + 1u];
-    if ((a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
-        return vec4<f32>(0.0);
-    }
-    return vec4<f32>(liquid_decode_tint(old, face), 1.0);
 }
 
 fn liquid_store_sample(v: vec3<i32>, face: u32, want_sky: bool) -> LiquidStoreSample {
@@ -719,6 +658,18 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
     let idx = gid.y * params.size.x + gid.x;
     let lrec = unpack_liquid_rec(liquid_rec_in[idx]);
     if (!lrec.present) {
+        if (liquid_params.foam_scale > 0.0 && liquid_params.wave_active != 0u) {
+            let swash = liquid_dry_shore_swash(px, gid.xy);
+            if (swash.applied) {
+                textureStore(
+                    liquid_add_out,
+                    px,
+                    vec4<f32>(clamp(swash.add_rgb, vec3<f32>(0.0), vec3<f32>(HDR_MAX)), 0.0),
+                );
+                textureStore(liquid_mul_out, px, vec4<f32>(swash.mul_rgb, swash.surf_t));
+                return;
+            }
+        }
         textureStore(liquid_mul_out, px, vec4<f32>(1.0, 1.0, 1.0, -1.0));
         return;
     }
@@ -884,6 +835,19 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
             let mul_near = (1.0 - fresnel) * tr;
             add_rgb = mix(add_near, add_far, far_blend);
             mul_rgb = mul_near * (1.0 - far_blend);
+        }
+        // Stateless storm whitecaps, sea-stack wraparound surf foam and aerated turquoise scatter
+        // (ADR-0146): evaluated after `trace_res` so ray-march registers stay disjoint; skipped
+        // completely when `liquid_params.foam_scale <= 0.0`.
+        if (liquid_params.foam_scale > 0.0) {
+            let foam = liquid_surface_foam(p_s, lrec.t_s, d, m, gid.xy);
+            if (foam.cov > 0.0 || foam.aerate > 0.0) {
+                let e_foam = e_surf_sky + e_surf_sun;
+                let c_foam = vec3<f32>(0.88, 0.92, 0.94) * (e_foam * (1.0 / PI));
+                let c_aerate = vec3<f32>(0.14, 0.56, 0.54) * (e_foam * (0.22 / PI)) * foam.aerate;
+                add_rgb = mix(add_rgb + c_aerate, c_foam, foam.cov);
+                mul_rgb *= (1.0 - foam.cov);
+            }
         }
     } else if (lrec.tir || lrec.t_s > 0.0) {
         // Submerged Snell's window and total internal reflection (Plan 0034 Fix 1): shade the

@@ -464,7 +464,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
         groups: &[W, Group::CloudsBsm, Group::SharedWith(P_SKY_AERIAL)],
         lazy: true,
     },
-    // Optical liquid shading pass (`liquid.wgsl`, ADR-0029): lazy-built only on liquid worlds.
+    // Optical liquid shading pass (`liquid.wgsl`, ADR-0029, ADR-0146): lazy-built only on liquid worlds.
     PassSpec {
         label: "liquid",
         modules: &[
@@ -477,6 +477,7 @@ pub(crate) const PASSES: [PassSpec; 37] = [
             SKY_WGSL,
             NIGHT_WGSL,
             CLOUDS_COMMON_WGSL,
+            LIQUID_WAVES_WGSL,
             LIQUID_OPTICS_WGSL,
             LIQUID_WGSL,
         ],
@@ -501,7 +502,10 @@ pub(crate) const PASSES: [PassSpec; 37] = [
                 (12, Io::ReadStorage),
                 (13, Io::UintArray),
                 (14, Io::Float),
+                (15, Io::Float),
+                (16, Io::Float),
                 (17, Io::ReadStorage),
+                (18, Io::Uniform),
             ]),
         ],
         lazy: true,

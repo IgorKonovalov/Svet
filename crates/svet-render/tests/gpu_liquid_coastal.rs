@@ -14,7 +14,8 @@ use std::sync::Arc;
 
 use support::device;
 use svet_render::debug::{
-    cloud_bsm, liquid_add, liquid_rec, read_buffer, read_rgba8, read_rgba16f, set_far_seam,
+    cloud_bsm, hit_positions, hit_records, liquid_add, liquid_rec, read_buffer, read_rgba8,
+    read_rgba16f, read_rgba16u, read_rgba32f, set_far_seam,
 };
 use svet_render::test_support::FrameOnce;
 use svet_render::{
@@ -574,4 +575,403 @@ fn nadir_90_deg_straddling_switch_t0_over_4m_lake_holds_luma_step() {
             "{label}: nadir switch_t[0] luma step {max_luma_step:.4} exceeded 0.025"
         );
     }
+}
+
+/// Plan 0207 Phase 2: dry worlds keep `+0 B` VRAM with `water_foam = 1.0`, `water_foam = 0.0`
+/// is deterministic and foam-free, and `water_foam = 1.0` adds lacy wraparound surf foam
+/// within `1.2 m` of an emergent stone sea stack (`luma > 1.35x` deep open water).
+#[test]
+fn water_foam_zero_keeps_dry_vram_and_adds_sea_stack_wraparound_surf() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    // 1. Dry world adds `+0 B` frame VRAM even with `water_foam = 1.0`.
+    let mut dry_table = MaterialTable::new();
+    let dry_stone = dry_table.push(Material {
+        albedo: [0.45, 0.43, 0.40],
+        ..Material::named("dry_stone")
+    });
+    let dry_world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| if v[2] < 8 { dry_stone } else { AIR }),
+        &dry_table,
+    )
+    .with_voxel_size(0.20);
+    let dry_gpu = sync_world(&device, &queue, &dry_world);
+    let dry_frame = linear_frame(&device, &queue, 16, 16);
+    let base_bytes = dry_frame.frame_bytes();
+    let dry_cam = Camera {
+        position: Vec3::new(32.0, 32.0, 24.0),
+        yaw: 0.0,
+        pitch: -FRAC_PI_2,
+        vfov: 1.0,
+    };
+    dry_frame.render(&dry_gpu, &dry_cam, &LightSettings::at_eye());
+    assert_eq!(
+        dry_frame.frame_bytes(),
+        base_bytes,
+        "dry world must keep +0 B VRAM with water_foam = 1.0"
+    );
+
+    // 2. Emergent stone sea stack (radius 1.2 m) rising out of a 3.2 m deep ocean (`0.20 m` vox).
+    let voxel_size = 0.20_f32;
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.35, 0.34, 0.32],
+        ..Material::named("sea_stack_stone")
+    });
+    let water = table.push(Material {
+        albedo: [0.05, 0.16, 0.22],
+        ..Material::liquid(
+            "coastal_ocean",
+            LiquidOptics {
+                absorption_m: [0.42, 0.14, 0.08],
+                scattering_m: 0.025,
+                ior: 1.333,
+                wave_scale: 0.0,
+            },
+        )
+    });
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            let dx = (v[0] as f32 + 0.5) - 32.0;
+            let dy = (v[1] as f32 + 0.5) - 32.0;
+            if (dx * dx + dy * dy <= 6.0 * 6.0 && v[2] < 30) || v[2] < 4 {
+                stone
+            } else if v[2] < 20 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(voxel_size);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let (w, h) = (32u32, 32u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sky = Sky::new(
+        Body::sun([FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2]),
+        Body::moon([0.0, 0.0, -1.0]),
+    );
+    frame.set_sky(Some(sky));
+    let mut st = frame.settings();
+    st.lighting.exposure = Exposure::Manual(0.004);
+    st.water_reflection = WaterReflection::Sky;
+    st.water_foam = 0.0;
+    frame.apply_settings(&st);
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
+    frame.set_liquid(&LiquidParams {
+        time_s: 1.5,
+        ..LiquidParams::default()
+    });
+
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 20.0 + 48.0),
+        yaw: 0.0,
+        pitch: -FRAC_PI_2,
+        vfov: 60.0_f32.to_radians(),
+    };
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let add_off = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let add_off_b = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+    assert_eq!(
+        add_off, add_off_b,
+        "water_foam = 0.0 must be bit-deterministic"
+    );
+
+    st.water_foam = 1.0;
+    frame.apply_settings(&st);
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let add_on = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"));
+    let recs = read_all_liquid_recs(&device, &queue, &frame, (w * h) as usize);
+
+    let half_span_vox = 48.0 * (30.0_f32.to_radians()).tan();
+    let mut ring_lumas = Vec::new();
+    let mut open_lumas = Vec::new();
+    let mut open_off_lumas = Vec::new();
+    for y in 0..h as usize {
+        for x in 0..w as usize {
+            let idx = y * w as usize + x;
+            if (recs[idx][3] & 65536) == 0 {
+                continue;
+            }
+            let u = ((x as f32 + 0.5) / w as f32) * 2.0 - 1.0;
+            let v = ((y as f32 + 0.5) / h as f32) * 2.0 - 1.0;
+            let dist_m = (u * half_span_vox).hypot(v * half_span_vox) * voxel_size - 1.2;
+            let l_on = luma([add_on[idx][0], add_on[idx][1], add_on[idx][2]]);
+            let l_off = luma([add_off[idx][0], add_off[idx][1], add_off[idx][2]]);
+            if (0.10..=1.20).contains(&dist_m) {
+                ring_lumas.push(l_on);
+            } else if (2.20..=3.80).contains(&dist_m) {
+                open_lumas.push(l_on);
+                open_off_lumas.push(l_off);
+            }
+        }
+    }
+    let mean = |xs: &[f32]| xs.iter().copied().sum::<f32>() / xs.len().max(1) as f32;
+    let ring_mean = mean(&ring_lumas);
+    let open_mean = mean(&open_lumas);
+    let open_off_mean = mean(&open_off_lumas);
+    let ratio = ring_mean / open_mean.max(1e-6);
+    println!(
+        "sea stack wraparound surf: ring_n={}, ring_mean={ring_mean:.4}, open_n={}, open_mean={open_mean:.4} (off={open_off_mean:.4}), ratio={ratio:.2}x",
+        ring_lumas.len(),
+        open_lumas.len(),
+    );
+    assert!(ring_lumas.len() >= 24 && open_lumas.len() >= 24);
+    assert!(
+        ratio > 1.35,
+        "sea-stack wraparound surf within 1.2 m must exceed 1.35x deep open water, got {ratio:.2}x"
+    );
+    assert!(
+        (open_mean - open_off_mean).abs() < 1e-4,
+        "deep calm open water away from sea stack must stay foam-free"
+    );
+}
+
+/// Plan 0207 Phase 2: storm crest whitecaps at `wind = 16 m/s` produce `> 2.5x` crest luma
+/// lift over calm `wind = 3 m/s`, and `water_foam = 0.0` removes the lift completely.
+#[test]
+fn storm_crest_whitecaps_lift_16_m_s_crests_over_2_5x_vs_3_m_s() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let world = flat_ocean_world(0.50, 0.025, 1.0);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let (w, h) = (32u32, 32u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sky = Sky::new(
+        Body::sun([FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2]),
+        Body::moon([0.0, 0.0, -1.0]),
+    );
+    frame.set_sky(Some(sky));
+    let mut st = frame.settings();
+    st.lighting.exposure = Exposure::Manual(0.004);
+    st.water_reflection = WaterReflection::Sky;
+    st.water_foam = 1.0;
+    frame.apply_settings(&st);
+
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 20.0 + 28.0),
+        yaw: 0.0,
+        pitch: -FRAC_PI_2,
+        vfov: 60.0_f32.to_radians(),
+    };
+
+    let p95_luma = |frame: &mut Frame| -> f32 {
+        frame.render(&gpu, &cam, &LightSettings::at_eye());
+        let add = read_rgba16f(&device, &queue, liquid_add(frame).expect("liquid_add"));
+        let mut ls: Vec<f32> = add.iter().map(|p| luma([p[0], p[1], p[2]])).collect();
+        ls.sort_by(f32::total_cmp);
+        ls[(ls.len() * 95) / 100]
+    };
+
+    frame.set_liquid(&LiquidParams::wind_waves(2.0, [1.0, 0.2], 3.0));
+    let calm_p95 = p95_luma(&mut frame);
+
+    frame.set_liquid(&LiquidParams::wind_waves(2.0, [1.0, 0.2], 16.0));
+    let storm_p95 = p95_luma(&mut frame);
+
+    st.water_foam = 0.0;
+    frame.apply_settings(&st);
+    let storm_off_p95 = p95_luma(&mut frame);
+
+    let lift = storm_p95 / calm_p95.max(1e-6);
+    println!(
+        "storm whitecaps: calm_3ms_p95={calm_p95:.4}, storm_16ms_p95={storm_p95:.4} (foam_off={storm_off_p95:.4}), lift={lift:.2}x"
+    );
+    assert!(
+        lift > 2.5,
+        "16 m/s storm crest whitecaps must lift crest luma > 2.5x vs 3 m/s, got {lift:.2}x"
+    );
+    assert!(
+        storm_p95 > storm_off_p95 * 2.5,
+        "water_foam = 0.0 must remove storm whitecap lift ({storm_p95:.4} vs {storm_off_p95:.4})"
+    );
+}
+
+/// Plan 0207 Phase 2: a `12 deg` sand slope `0.15 m` above `z_surf_m` shows wave-phased swash
+/// foam at crest and receding wet darkening at trough, while an adjacent `90 deg` vertical
+/// stone pier (`n.z == 0`) changes `0` pixels.
+#[test]
+fn gentle_slope_beach_swash_phases_and_leaves_vertical_pier_unchanged() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let voxel_size = 0.10_f32;
+    let mut table = MaterialTable::new();
+    let sand = table.push(Material {
+        albedo: [0.58, 0.51, 0.37],
+        ..Material::named("beach_sand")
+    });
+    let pier_stone = table.push(Material {
+        albedo: [0.42, 0.41, 0.39],
+        ..Material::named("pier_stone")
+    });
+    let water = table.push(Material {
+        albedo: [0.06, 0.22, 0.28],
+        ..Material::liquid(
+            "surf_water",
+            LiquidOptics {
+                absorption_m: [0.38, 0.12, 0.06],
+                scattering_m: 0.025,
+                ior: 1.333,
+                wave_scale: 0.0,
+            },
+        )
+    });
+
+    // `z_surf = 20` (`2.0 m`). For `y < 36`: `12 deg` sand slope rising onshore past `x = 20`
+    // (`0.10..=0.20 m` above `z_surf` at `x = 25..31`). For `y >= 38, x >= 22`: `90 deg` vertical
+    // stone pier (`z < 36`, vertical `-x` face at `x = 22` with `n.z == 0`).
+    let tan12 = 12.0_f32.to_radians().tan();
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[1] >= 38 && v[0] >= 22 && v[0] < 44 && v[2] < 36 {
+                pier_stone
+            } else if v[1] < 36 && v[0] >= 20 {
+                let h = 20 + ((v[0] - 20) as f32 * tan12).floor() as i32;
+                if v[2] < h { sand } else { AIR }
+            } else if v[2] < 4 {
+                sand
+            } else if v[2] < 20 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(voxel_size);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let (w, h) = (32u32, 32u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let sky = Sky::new(
+        Body::sun([-0.35, 0.15, 0.924]),
+        Body::moon([0.0, 0.0, -1.0]),
+    );
+    frame.set_sky(Some(sky));
+    // Keep sunlit sand in linear midtones (~0.35) under `ToneMap::Identity` so `rgba8` never clips.
+    let mut st = frame.settings();
+    st.lighting.exposure = Exposure::Manual(0.0012);
+    st.water_reflection = WaterReflection::Sky;
+    st.water_foam = 0.0;
+    frame.apply_settings(&st);
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
+
+    let cam = Camera {
+        position: Vec3::new(6.0, 32.0, 34.0),
+        yaw: 0.0,
+        pitch: -28.0_f32.to_radians(),
+        vfov: 52.0_f32.to_radians(),
+    };
+    let omega_s = 1.6_f32;
+    let t_crest = FRAC_PI_2 / omega_s;
+    let t_trough = (3.0 * FRAC_PI_2) / omega_s;
+
+    frame.set_liquid(&LiquidParams {
+        time_s: t_crest,
+        ..LiquidParams::default()
+    });
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let rgba_off = read_rgba8(&device, &queue, frame.target());
+    let pos_buf = read_rgba32f(&device, &queue, hit_positions(&frame));
+    let rec_buf = read_rgba16u(&device, &queue, hit_records(&frame));
+
+    st.water_foam = 1.0;
+    frame.apply_settings(&st);
+    frame.set_liquid(&LiquidParams {
+        time_s: t_crest,
+        ..LiquidParams::default()
+    });
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let rgba_up = read_rgba8(&device, &queue, frame.target());
+
+    frame.set_liquid(&LiquidParams {
+        time_s: t_trough,
+        ..LiquidParams::default()
+    });
+    frame.render(&gpu, &cam, &LightSettings::at_eye());
+    let rgba_down = read_rgba8(&device, &queue, frame.target());
+
+    let lin_luma = |buf: &[u8], idx: usize| -> f32 {
+        let rgb = std::array::from_fn(|c| (f32::from(buf[idx * 4 + c]) / 255.0).powf(2.2));
+        luma(rgb)
+    };
+
+    let mut pier_vertical_px = 0usize;
+    let mut pier_changed_px = 0usize;
+    let mut slope_dry_sum = 0.0_f32;
+    let mut slope_up_sum = 0.0_f32;
+    let mut slope_down_sum = 0.0_f32;
+    let mut slope_px = 0usize;
+
+    for idx in 0..(w * h) as usize {
+        let [nx_u, ny_u, mat, flags] = rec_buf[idx];
+        if (flags & 1) == 0 {
+            continue;
+        }
+        let n = decode_octa16_u32(u32::from(nx_u) | (u32::from(ny_u) << 16));
+        let p_z_m = pos_buf[idx][2] * voxel_size;
+        if mat == pier_stone && n[2].abs() < 0.05 && p_z_m >= 2.0 {
+            pier_vertical_px += 1;
+            let o = &rgba_off[idx * 4..idx * 4 + 4];
+            let u = &rgba_up[idx * 4..idx * 4 + 4];
+            let d = &rgba_down[idx * 4..idx * 4 + 4];
+            if o != u || o != d {
+                pier_changed_px += 1;
+            }
+        } else if mat == sand && n[2] > 0.95 && (2.08..=2.22).contains(&p_z_m) {
+            slope_px += 1;
+            slope_dry_sum += lin_luma(&rgba_off, idx);
+            slope_up_sum += lin_luma(&rgba_up, idx);
+            slope_down_sum += lin_luma(&rgba_down, idx);
+        }
+    }
+
+    assert!(
+        pier_vertical_px >= 24,
+        "expected >= 24 vertical stone pier pixels, got {pier_vertical_px}"
+    );
+    assert_eq!(
+        pier_changed_px, 0,
+        "vertical 90 deg stone pier (n.z == 0) must change 0 pixels, changed {pier_changed_px}/{pier_vertical_px}"
+    );
+    assert!(
+        slope_px >= 12,
+        "expected >= 12 sand slope pixels ~0.15 m above z_surf, got {slope_px}"
+    );
+    let dry_mean = slope_dry_sum / slope_px as f32;
+    let up_mean = slope_up_sum / slope_px as f32;
+    let down_mean = slope_down_sum / slope_px as f32;
+    println!(
+        "beach swash: pier_vertical={pier_vertical_px} (changed={pier_changed_px}), slope_px={slope_px}, dry={dry_mean:.4}, swash_up={up_mean:.4} ({:.2}x), swash_down={down_mean:.4} ({:.2}x)",
+        up_mean / dry_mean.max(1e-6),
+        down_mean / dry_mean.max(1e-6),
+    );
+    assert!(
+        up_mean > dry_mean * 1.15,
+        "swash crest at 0.15 m on 12 deg sand slope must brighten with foam ({up_mean:.4} vs dry {dry_mean:.4})"
+    );
+    assert!(
+        down_mean < dry_mean * 0.85,
+        "receding swash trough at 0.15 m on 12 deg sand slope must darken wet sand ({down_mean:.4} vs dry {dry_mean:.4})"
+    );
 }

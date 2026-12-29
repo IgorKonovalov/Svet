@@ -508,6 +508,48 @@ fn water_reflection_flag_follows_profile_and_cycles_in_menu() {
     assert_eq!((toggle.get)(&m), "water reflection coarse");
 }
 
+#[test]
+fn water_foam_flag_clamps_and_round_trips_settings_toml() {
+    use crate::settings_file::{field, format_settings_toml, load_str};
+    use svet_render::RenderSettings;
+
+    let def = parse_args_from(argv(&["--source", "beach"])).unwrap();
+    assert_eq!(def.render_settings().water_foam, 1.0);
+
+    let custom = parse_args_from(argv(&["--water-foam", "1.5"])).unwrap();
+    assert_eq!(custom.render_settings().water_foam, 1.5);
+    assert!(parse_args_from(argv(&["--water-foam", "0"])).is_ok());
+    assert!(parse_args_from(argv(&["--water-foam", "2.0"])).is_ok());
+    assert!(parse_args_from(argv(&["--water-foam", "-0.1"])).is_err());
+    assert!(parse_args_from(argv(&["--water-foam", "2.5"])).is_err());
+
+    let mut s = RenderSettings {
+        water_foam: -0.5,
+        ..RenderSettings::default()
+    };
+    assert_eq!(s.clamped().water_foam, 0.0);
+    s.water_foam = 3.5;
+    assert_eq!(s.clamped().water_foam, 2.0);
+    s.water_foam = f32::NAN;
+    assert_eq!(s.clamped().water_foam, 1.0);
+
+    let row = field("water_foam").expect("water_foam row");
+    let mut rt = RenderSettings::default();
+    (row.set)(&mut rt, "1.35").expect("accepts 1.35");
+    assert!((rt.water_foam - 1.35).abs() < 1e-6);
+    assert!((row.set)(&mut rt, "2.5").is_err());
+    let toml_text =
+        format_settings_toml(svet_render::Profile::Floor, &rt, false).expect("formats toml");
+    let loaded = load_str(&toml_text);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let mut parsed = RenderSettings::default();
+    for (name, val) in &loaded.edits {
+        let r = field(name).expect("known field");
+        (r.set)(&mut parsed, val).expect("valid toml value");
+    }
+    assert!((parsed.water_foam - 1.35).abs() < 1e-6);
+}
+
 /// `--eye`: the outdoor camera starts at the named point and view in place of the spawn's;
 /// unset, the spawn's camera; a wrong count or a pitch past 89 degrees is refused.
 #[test]

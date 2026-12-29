@@ -275,6 +275,7 @@ impl Args {
         self.look.bloom = BloomArgs::of(&s);
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
+        self.look.water_foam = s.water_foam;
         self.look.volumetrics = s.volumetrics;
         self.look.clouds = s.clouds;
         self.look.weather = s.weather;
@@ -428,6 +429,7 @@ impl Args {
                 "bloom_strength" => self.look.bloom.strength = s.bloom_strength,
                 "aerial" => self.look.aerial = s.aerial,
                 "water_reflection" => self.look.water_reflection = s.water_reflection,
+                "water_foam" => self.look.water_foam = s.water_foam,
                 "volumetrics" => self.look.volumetrics = s.volumetrics,
                 "clouds" => self.look.clouds = s.clouds,
                 "weather" => self.look.weather = s.weather,
@@ -620,6 +622,7 @@ impl Args {
             bloom_strength: self.look.bloom.strength,
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
+            water_foam: self.look.water_foam,
             volumetrics: self.look.volumetrics,
             clouds: self.look.clouds,
             weather: self.look.weather,

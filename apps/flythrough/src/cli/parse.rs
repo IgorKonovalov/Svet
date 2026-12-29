@@ -321,6 +321,7 @@ impl Args {
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
                 water_reflection: floor.water_reflection,
+                water_foam: floor.water_foam,
                 volumetrics: floor.volumetrics,
                 volumetrics_given: false,
                 clouds: floor.clouds,

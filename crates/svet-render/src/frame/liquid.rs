@@ -143,7 +143,8 @@ pub(crate) struct LiquidWaveGpu {
     pub(crate) q_k_w_pad: [f32; 4],
 }
 
-/// GPU uniform block for [`LiquidParams`] (`hit.wgsl`'s `LiquidUniform`, ADR-0029, ADR-0135).
+/// GPU uniform block for [`LiquidParams`] (`liquid_waves.wgsl`'s `LiquidUniform`, ADR-0029,
+/// ADR-0135, ADR-0146).
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct LiquidUniform {
@@ -154,18 +155,21 @@ pub(crate) struct LiquidUniform {
     pub(crate) waves: [LiquidWaveGpu; 8],
     pub(crate) wave_origin_x: i32,
     pub(crate) wave_origin_y: i32,
-    pub(crate) _wave_pad: [i32; 2],
+    pub(crate) foam_scale: f32,
+    pub(crate) caustics_scale: f32,
 }
 
 impl LiquidUniform {
     pub(crate) fn from_params(params: &LiquidParams) -> Self {
-        Self::from_params_with_wave(params, false, [0, 0])
+        Self::from_params_with_wave(params, false, [0, 0], 1.0, 0.0)
     }
 
     pub(crate) fn from_params_with_wave(
         params: &LiquidParams,
         wave_active: bool,
         wave_origin_xy: [i32; 2],
+        foam_scale: f32,
+        caustics_scale: f32,
     ) -> Self {
         let g = if params.gravity_m_s2.is_finite() {
             params.gravity_m_s2.max(0.0)
@@ -218,7 +222,16 @@ impl LiquidUniform {
             waves,
             wave_origin_x: wave_origin_xy[0],
             wave_origin_y: wave_origin_xy[1],
-            _wave_pad: [0, 0],
+            foam_scale: if foam_scale.is_finite() {
+                foam_scale.clamp(0.0, 2.0)
+            } else {
+                1.0
+            },
+            caustics_scale: if caustics_scale.is_finite() {
+                caustics_scale.clamp(0.0, 2.0)
+            } else {
+                0.0
+            },
         }
     }
 }
@@ -288,6 +301,7 @@ pub(super) struct LiquidState {
     placeholder_level_mats: wgpu::Texture,
     uniform: wgpu::Buffer,
     params: LiquidParams,
+    foam_scale: f32,
     last_wave_meta: Mutex<(bool, [i32; 2])>,
 }
 
@@ -374,6 +388,7 @@ impl LiquidState {
             placeholder_level_mats,
             uniform,
             params,
+            foam_scale: 1.0,
             last_wave_meta: Mutex::new((false, [0, 0])),
         }
     }
@@ -388,7 +403,32 @@ impl LiquidState {
             .last_wave_meta
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let u = LiquidUniform::from_params_with_wave(params, active, origin);
+        let u = LiquidUniform::from_params_with_wave(params, active, origin, self.foam_scale, 0.0);
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+    }
+
+    /// Updates the coastal surf foam / whitecap / beach swash scale (`0.0..=2.0`, ADR-0146).
+    pub(super) fn set_foam_scale(&mut self, queue: &wgpu::Queue, scale: f32) {
+        let clamped = if scale.is_finite() {
+            scale.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        if self.foam_scale.to_bits() == clamped.to_bits() {
+            return;
+        }
+        self.foam_scale = clamped;
+        let &mut (active, origin) = self
+            .last_wave_meta
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let u = LiquidUniform::from_params_with_wave(
+            &self.params,
+            active,
+            origin,
+            self.foam_scale,
+            0.0,
+        );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
@@ -409,7 +449,13 @@ impl LiquidState {
             return;
         }
         *meta = next;
-        let u = LiquidUniform::from_params_with_wave(&self.params, next.0, next.1);
+        let u = LiquidUniform::from_params_with_wave(
+            &self.params,
+            next.0,
+            next.1,
+            self.foam_scale,
+            0.0,
+        );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }
 

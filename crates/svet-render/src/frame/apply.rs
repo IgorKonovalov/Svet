@@ -40,6 +40,7 @@ impl Frame {
             bloom_strength: self.up.bloom_knobs.strength,
             aerial: self.sky.aerial,
             water_reflection: self.state.water_reflection,
+            water_foam: self.state.water_foam,
             volumetrics: self.media.quality,
             clouds: self.clouds.quality,
             weather: self.weather.quality,
@@ -132,6 +133,9 @@ impl Frame {
         }
         if any("water_reflection") {
             self.set_water_reflection(s.water_reflection);
+        }
+        if any("water_foam") {
+            self.set_water_foam(s.water_foam);
         }
         if any("volumetrics") {
             self.set_volumetrics(s.volumetrics);

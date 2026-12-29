@@ -17,8 +17,8 @@ struct LiquidUniform {
     waves: array<LiquidWave, 8>,
     wave_origin_x: i32,
     wave_origin_y: i32,
-    _wave_pad0: i32,
-    _wave_pad1: i32,
+    foam_scale: f32,
+    caustics_scale: f32,
 };
 
 const FAR_WATER_DEPTH_M: f32 = 6.0;

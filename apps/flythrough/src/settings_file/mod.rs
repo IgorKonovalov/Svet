@@ -6,6 +6,7 @@
 //! line-numbered TOML loading and serialization.
 
 pub mod fields;
+mod helpers;
 pub mod layers;
 pub mod path;
 pub mod toml_io;

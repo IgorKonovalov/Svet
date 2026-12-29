@@ -27,6 +27,7 @@ impl Args {
         m.bloom = self.look.bloom;
         m.aerial = self.look.aerial;
         m.water_reflection = self.look.water_reflection;
+        m.water_foam = self.look.water_foam;
         m.volumetrics = self.look.volumetrics;
         m.clouds = self.look.clouds;
         if m.clouds != svet_render::CloudQuality::Off

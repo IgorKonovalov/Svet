@@ -190,6 +190,19 @@ fn media_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
+            &["--water-foam"],
+            "0..2",
+            "coastal surf foam, storm whitecap and gentle-slope beach swash intensity multiplier \
+             (ADR-0146): 0 disables foam and swash, 1 default, up to 2 [1]",
+            |p: &mut Parsing, v| {
+                p.args.look.water_foam = v.parse_if::<f32>(
+                    |x| x.is_finite() && (0.0..=2.0).contains(x),
+                    "a number in 0..=2",
+                )?;
+                Ok(())
+            },
+        ),
+        Flag::value(
             &["--clouds"],
             "off|low|medium|high",
             "volumetric cloud quality tier (ADR-0030): off (disabled, 0 B), low (32 steps, \

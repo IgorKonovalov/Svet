@@ -196,6 +196,73 @@ fn liquid_nadir_far_blend(t_bed: f32) -> f32 {
     return smoothstep(start_t, max(end_t, start_t + 1.0), t_bed);
 }
 
+// Single-cell baked emissive irradiance, sky visibility and chromatic sky tint read from
+// `liquid_store` (`bake::Store`) for a reflection hit voxel `v` and face `face`, honouring
+// `TABLE_FADING` (ADR-0108), `SKY_STALE`, and `TINT_WORD` (ADR-0131). Scalar right-shifts keep
+// NVIDIA codegen safe.
+struct LiquidStoreSample {
+    emissive: vec3<f32>,
+    sky_vis: f32,
+    sky_tint: vec3<f32>,
+    has_sky: bool,
+};
+
+fn liquid_store_from(block: u32, rec: u32, face: u32) -> vec3<f32> {
+    let old = liquid_store[block + STORE_FADE_FROM];
+    if (old != 0u) {
+        return t9e5_unpack(liquid_store[rec - block + old + face]);
+    }
+    let chain = block + STORE_FADE_CHAIN;
+    if (((liquid_store[chain + 6u] >> (16u + face)) & 1u) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    return t9e5_unpack(liquid_store[chain + face]);
+}
+
+fn liquid_store_sky_from(block: u32, rec: u32, face: u32, vis_fade: bool) -> vec2<f32> {
+    if (!vis_fade) {
+        return vec2<f32>(0.0);
+    }
+    let old_block = liquid_store[block + STORE_FADE_FROM];
+    let old = select(block + STORE_FADE_CHAIN, rec - block + old_block, old_block != 0u);
+    let a = liquid_store[old + VIS_WORD + 1u];
+    let b = liquid_store[rec + VIS_WORD + 1u];
+    if ((a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
+        return vec2<f32>(0.0);
+    }
+    let byte = (liquid_store[old + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
+    return vec2<f32>(f32(byte) / 255.0, 1.0);
+}
+
+fn liquid_decode_tint(rec: u32, face: u32) -> vec3<f32> {
+    let hi = liquid_store[rec + TINT_WORD + 1u];
+    if ((hi & SKY_TINT_BAKED) == 0u) {
+        return vec3<f32>(1.0);
+    }
+    let w = select(liquid_store[rec + TINT_WORD], hi, face >= 3u);
+    let shift = 10u * (face % 3u);
+    let p = (w >> shift) & 0x3FFu;
+    return vec3<f32>(
+        f32(p & 7u) / 7.0,
+        f32((p >> 3u) & 15u) / 15.0,
+        f32((p >> 7u) & 7u) / 7.0,
+    );
+}
+
+fn liquid_store_tint_from(block: u32, rec: u32, face: u32, vis_fade: bool) -> vec4<f32> {
+    if (!vis_fade) {
+        return vec4<f32>(0.0);
+    }
+    let old_block = liquid_store[block + STORE_FADE_FROM];
+    let old = select(block + STORE_FADE_CHAIN, rec - block + old_block, old_block != 0u);
+    let a = liquid_store[old + VIS_WORD + 1u];
+    let b = liquid_store[rec + VIS_WORD + 1u];
+    if ((a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(liquid_decode_tint(old, face), 1.0);
+}
+
 // Shades a world reflection hit at `(p_r, n_r, axis_r, mat_r, level_r)` using `bake::Store`,
 // `sky_e`, emission and pre-evaluated key visibility `kv`. When `sub_depth_m > 0.0` (an
 // underwater TIR/Snell internal reflection hit), sky and key irradiance arriving at the
@@ -262,4 +329,302 @@ fn liquid_shade_hit(
         }
     }
     return alb * (e_tot * (1.0 / PI)) + em;
+}
+
+// Deterministic 2D integer cell hash in `[0, 1)^2` for stateless lacy Voronoi foam (ADR-0146).
+fn liquid_hash22(c: vec2<i32>) -> vec2<f32> {
+    let ux = bitcast<u32>(c.x);
+    let uy = bitcast<u32>(c.y);
+    let h1 = hash_u32(ux ^ hash_u32(uy * 0x9E3779B1u + 0x85EBCA6Bu));
+    let h2 = hash_u32(h1 ^ 0xC2B2AE35u);
+    return vec2<f32>(f32(h1 >> 8u), f32(h2 >> 8u)) * (1.0 / 16777216.0);
+}
+
+// 3x3 Voronoi cell edge distance `(f1, f2 - f1)` for crisp interconnected lacy foam webs.
+fn liquid_voronoi_edge(p: vec2<f32>) -> vec2<f32> {
+    let base = vec2<i32>(floor(p));
+    let frac = p - vec2<f32>(base);
+    var f1 = 8.0;
+    var f2 = 8.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let off = vec2<i32>(dx, dy);
+            let jitter = liquid_hash22(base + off);
+            let diff = vec2<f32>(off) + jitter - frac;
+            let d2 = dot(diff, diff);
+            if (d2 < f1) {
+                f2 = f1;
+                f1 = d2;
+            } else if (d2 < f2) {
+                f2 = d2;
+            }
+        }
+    }
+    let d1 = sqrt(f1);
+    return vec2<f32>(d1, sqrt(f2) - d1);
+}
+
+// Two-octave Nyquist-filtered lacy foam web in `[0, 1]` (ADR-0146): filters smoothly to its
+// spatial mean as `footprint_m` exceeds cell scale so frozen views hold zero FSR 2 shimmer.
+fn liquid_lacy_foam(p_m: vec2<f32>, footprint_m: f32, advect_m: vec2<f32>) -> f32 {
+    const CELL1_M: f32 = 0.65;
+    const CELL2_M: f32 = 0.28;
+    const MEAN_LACE: f32 = 0.42;
+    let q = p_m - advect_m;
+    let fade1 = smoothstep(2.0 * footprint_m, 4.0 * footprint_m, CELL1_M);
+    var web1 = MEAN_LACE;
+    if (fade1 > 0.0) {
+        let v1 = liquid_voronoi_edge(q / CELL1_M);
+        let raw1 = 1.0 - smoothstep(0.03, 0.26, v1.y);
+        web1 = mix(MEAN_LACE, raw1, fade1);
+    }
+    let fade2 = smoothstep(2.0 * footprint_m, 4.0 * footprint_m, CELL2_M);
+    var web2 = MEAN_LACE;
+    if (fade2 > 0.0) {
+        let v2 = liquid_voronoi_edge((q + vec2<f32>(3.7, -2.1)) / CELL2_M);
+        let raw2 = 1.0 - smoothstep(0.02, 0.22, v2.y);
+        web2 = mix(MEAN_LACE, raw2, fade2);
+    }
+    return clamp(0.65 * web1 + 0.35 * web2, 0.0, 1.0);
+}
+
+// Stateless coastal surf foam, storm whitecap and aerated turquoise scatter result (ADR-0146).
+struct LiquidSurfaceFoam {
+    cov: f32,
+    aerate: f32,
+};
+
+// Evaluates open-ocean storm whitecaps (Gerstner crest convergence + shallow-water wakes) and
+// `water_bathy_tex`-driven shallow-reef / sea-stack wraparound surf foam + aerated turquoise
+// scatter. Returns `(0, 0)` immediately when `liquid_params.foam_scale <= 0.0`.
+fn liquid_surface_foam(
+    p_s: vec3<f32>,
+    t_s: f32,
+    d: vec3<f32>,
+    m: u32,
+    px: vec2<u32>,
+) -> LiquidSurfaceFoam {
+    let scale = liquid_params.foam_scale;
+    if (scale <= 0.0) {
+        return LiquidSurfaceFoam(0.0, 0.0);
+    }
+    let v = params.views[view_of(px)];
+    let pixel_angle = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+    let grazing = max(abs(d.z), 0.06);
+    let footprint_m = (max(t_s, 1e-3) * pixel_angle * params.voxel_size) / grazing;
+    let p_m = p_s * params.voxel_size;
+    let ws = liquid_wave_scale(m);
+    let n_waves = min(liquid_params.wave_count, 8u);
+
+    // 1. Storm crest whitecaps from Gerstner horizontal convergence `sum(Q * k * A_mod * sin)`.
+    // Uses a gentler footprint fade than shading normals so distant storm swell crests retain
+    // their whitecaps without sub-pixel sparkle (`wc_base` stays 0 at calm `<= 3 m/s` wind and
+    // breaks boldly across `>= 10 m/s` storm crests).
+    var fold = 0.0;
+    var advect_m = vec2<f32>(0.0);
+    if (ws > 0.0 && n_waves > 0u) {
+        advect_m = liquid_params.waves[0].dir_len_amp.xy * (0.35 * liquid_params.time_s);
+        let wc_lo = max(0.5 * footprint_m, 1e-6);
+        let wc_hi = max(2.0 * footprint_m, 2e-6);
+        for (var i = 0u; i < n_waves; i++) {
+            let w = liquid_params.waves[i];
+            let dir = w.dir_len_amp.xy;
+            let lambda = w.dir_len_amp.z;
+            let amp = w.dir_len_amp.w * ws;
+            let a_eff = amp * smoothstep(wc_lo, wc_hi, lambda);
+            if (a_eff <= 0.0) {
+                continue;
+            }
+            let q = w.q_k_w_pad.x;
+            let k = w.q_k_w_pad.y;
+            let omega = w.q_k_w_pad.z;
+            let grp = liquid_wave_group(dir, k, omega, p_m.xy, liquid_params.time_s, i);
+            let theta = k * dot(dir, p_m.xy) - omega * liquid_params.time_s;
+            fold += q * k * (a_eff * grp.env) * sin(theta);
+        }
+    }
+
+    // 2. Toroidal `water_bathy_tex` shallow reef + sea-stack wraparound surf & wake crests.
+    var shore_raw = 0.0;
+    var edge_fade = 0.0;
+    if (liquid_params.wave_active != 0u) {
+        let origin = vec2<i32>(liquid_params.wave_origin_x, liquid_params.wave_origin_y);
+        let res_i = i32(WATER_WAVE_RES);
+        let res_f = f32(WATER_WAVE_RES);
+        let half_span_m = 0.5 * res_f * HIT_WW_TEXEL_M;
+        let center_m = (vec2<f32>(origin) + 0.5 * res_f) * HIT_WW_TEXEL_M;
+        let rel_m = abs(p_m.xy - center_m);
+        let max_rel_m = max(rel_m.x, rel_m.y);
+        if (max_rel_m < half_span_m - 2.0 * HIT_WW_TEXEL_M) {
+            edge_fade = 1.0 - smoothstep(
+                half_span_m - 4.0,
+                half_span_m - 2.0 * HIT_WW_TEXEL_M,
+                max_rel_m,
+            );
+            let g0 = vec2<i32>(floor(p_m.xy / HIT_WW_TEXEL_M));
+            let rel0 = g0 - origin;
+            if (rel0.x >= 9 && rel0.x < res_i - 9 && rel0.y >= 9 && rel0.y < res_i - 9) {
+                let mask = vec2<i32>(res_i - 1);
+                let b0 = textureLoad(water_bathy_tex, g0 & mask, 0);
+                if (b0.y > 0.0 && abs(p_m.z - b0.x) < 0.35) {
+                    // Splash / wake crest boost from local shallow-water heightfield amplitude.
+                    let ww = textureLoad(water_wave_tex, g0 & mask, 0);
+                    fold += (max(ww.x, 0.0) * 1.4 + abs(ww.y) * 0.14) * edge_fade;
+                    let shallow = 1.0 - smoothstep(0.12, 1.40, b0.y);
+                    // 8-direction x 2-radius (`0.45 m` and `1.15 m`) sea-stack / shore proximity.
+                    let dirs = array<vec2<i32>, 8>(
+                        vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1),
+                        vec2<i32>(1, 1), vec2<i32>(-1, 1), vec2<i32>(1, -1), vec2<i32>(-1, -1),
+                    );
+                    var near_hits = 0.0;
+                    var far_hits = 0.0;
+                    for (var idx = 0u; idx < 16u; idx++) {
+                        let di = dirs[idx & 7u];
+                        let is_far = idx >= 8u;
+                        let rad = select(3, 8, is_far);
+                        let step_xy = select(di * rad, (di * (rad * 7)) / 10, (idx & 7u) >= 4u);
+                        let bn = textureLoad(water_bathy_tex, (g0 + step_xy) & mask, 0);
+                        if (bn.y <= 0.0 || abs(bn.x - b0.x) >= 0.35) {
+                            near_hits += select(1.0, 0.0, is_far);
+                            far_hits += select(0.0, 1.0, is_far);
+                        }
+                    }
+                    let prox = clamp(near_hits * 0.42 + far_hits * 0.24, 0.0, 1.0);
+                    shore_raw = max(prox, shallow * 0.80) * edge_fade;
+                }
+            }
+        }
+    }
+
+    let wc_base = smoothstep(0.08, 0.21, fold);
+    if (wc_base <= 0.0 && shore_raw <= 0.02) {
+        return LiquidSurfaceFoam(0.0, 0.0);
+    }
+    let lace = liquid_lacy_foam(p_m.xy, footprint_m, advect_m);
+    let wc_foam = wc_base * smoothstep(0.08, 0.62, 0.45 + 0.65 * lace);
+    let surge = 0.76 + 0.24 * sin(
+        liquid_params.time_s * 1.8 - (1.0 - shore_raw) * 4.5 + p_m.x * 0.35 + p_m.y * 0.29,
+    );
+    let shore_foam = smoothstep(0.12, 0.72, shore_raw * surge * (0.58 + 0.65 * lace));
+    let cov = clamp(max(wc_foam, shore_foam) * scale, 0.0, 0.94);
+    let aerate = clamp(smoothstep(0.05, 0.55, shore_raw) * (1.0 - 0.55 * cov) * scale, 0.0, 1.0);
+    return LiquidSurfaceFoam(cov, aerate);
+}
+
+// Gentle-slope dry-shore wet-sand beach swash output written via `liquid_add`/`liquid_mul`
+// (`+0` `composite` bindings, ADR-0146).
+struct LiquidDrySwash {
+    applied: bool,
+    add_rgb: vec3<f32>,
+    mul_rgb: vec3<f32>,
+    surf_t: f32,
+};
+
+// Evaluates wave-phased swash foam and receding wet-sand darkening on dry world surfaces
+// inside the `76.8 m` `water_bathy_tex` ring that face gently upward (`rec.n.z >= 0.906`,
+// `< 25 deg`, strictly masking off vertical walls and risers) and sit `0.0..=0.30 m` above
+// adjacent `depth_H_m > 0` water.
+fn liquid_dry_shore_swash(px: vec2<i32>, gid_xy: vec2<u32>) -> LiquidDrySwash {
+    var none = LiquidDrySwash(false, vec3<f32>(0.0), vec3<f32>(1.0), -1.0);
+    let raw_pos = textureLoad(hit_pos_in, px, 0);
+    if (raw_pos.w >= BIG * 0.5) {
+        return none;
+    }
+    let p_m = raw_pos.xyz * params.voxel_size;
+    let origin = vec2<i32>(liquid_params.wave_origin_x, liquid_params.wave_origin_y);
+    let res_i = i32(WATER_WAVE_RES);
+    let res_f = f32(WATER_WAVE_RES);
+    let half_span_m = 0.5 * res_f * HIT_WW_TEXEL_M;
+    let center_m = (vec2<f32>(origin) + 0.5 * res_f) * HIT_WW_TEXEL_M;
+    let rel_m = abs(p_m.xy - center_m);
+    let max_rel_m = max(rel_m.x, rel_m.y);
+    if (max_rel_m >= half_span_m - 2.0 * HIT_WW_TEXEL_M) {
+        return none;
+    }
+    let rec = unpack_hit(raw_pos, textureLoad(hit_info_in, px, 0));
+    if (!rec.found || rec.entity || rec.under_liquid || rec.n.z < 0.906) {
+        return none;
+    }
+    let g0 = vec2<i32>(floor(p_m.xy / HIT_WW_TEXEL_M));
+    let rel0 = g0 - origin;
+    if (rel0.x < 13 || rel0.x >= res_i - 13 || rel0.y < 13 || rel0.y >= res_i - 13) {
+        return none;
+    }
+    let mask = vec2<i32>(res_i - 1);
+    let dirs = array<vec2<i32>, 8>(
+        vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1),
+        vec2<i32>(1, 1), vec2<i32>(-1, 1), vec2<i32>(1, -1), vec2<i32>(-1, -1),
+    );
+    var found_water = false;
+    var best_z_surf = 0.0;
+    var best_r = 99;
+    for (var idx = 0u; idx < 24u; idx++) {
+        let di = dirs[idx & 7u];
+        let ring = idx >> 3u;
+        let rad = select(select(3, 7, ring == 1u), 12, ring == 2u);
+        if (rad > best_r) {
+            break;
+        }
+        let step_xy = select(di * rad, (di * (rad * 7)) / 10, (idx & 7u) >= 4u);
+        let bn = textureLoad(water_bathy_tex, (g0 + step_xy) & mask, 0);
+        if (bn.y > 0.0) {
+            let dz = p_m.z - bn.x;
+            if (dz >= -0.02 && dz <= 0.30) {
+                found_water = true;
+                best_z_surf = bn.x;
+                best_r = rad;
+            }
+        }
+    }
+    if (!found_water) {
+        return none;
+    }
+    let dz_m = max(p_m.z - best_z_surf, 0.0);
+    let edge_fade = 1.0 - smoothstep(
+        half_span_m - 4.0,
+        half_span_m - 2.0 * HIT_WW_TEXEL_M,
+        max_rel_m,
+    );
+    let scale = liquid_params.foam_scale;
+    let omega_s = select(
+        1.6,
+        clamp(liquid_params.waves[0].q_k_w_pad.z * 0.55, 0.9, 2.8),
+        liquid_params.wave_count > 0u,
+    );
+    let swash_phase = liquid_params.time_s * omega_s + 0.25 * sin(p_m.x * 0.23 + p_m.y * 0.19);
+    let swash_cycle = 0.5 + 0.5 * sin(swash_phase);
+    let runup_m = 0.04 + 0.25 * swash_cycle;
+    let wet_mask = (1.0 - smoothstep(0.20, 0.30, dz_m)) * edge_fade * clamp(scale, 0.0, 1.0);
+
+    let v = params.views[view_of(gid_xy)];
+    let pixel_angle = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+    let footprint_m = max(rec.t, 1e-3) * pixel_angle * params.voxel_size;
+    let advect_m = select(
+        vec2<f32>(0.0),
+        liquid_params.waves[0].dir_len_amp.xy * (0.25 * liquid_params.time_s),
+        liquid_params.wave_count > 0u,
+    );
+    let lace = liquid_lacy_foam(p_m.xy, footprint_m, advect_m);
+    var foam_cov = 0.0;
+    if (dz_m <= runup_m + 0.06) {
+        let front = exp(-pow((runup_m - dz_m) / 0.075, 2.0));
+        let sheet = smoothstep(runup_m + 0.02, runup_m - 0.05, dz_m) * (0.58 + 0.42 * lace);
+        foam_cov = clamp((0.55 * front + 0.82 * sheet) * edge_fade * scale, 0.0, 0.92);
+    }
+    if (foam_cov <= 1e-4 && wet_mask <= 1e-4) {
+        return none;
+    }
+    let ex = exposure_now();
+    let e_shore = liquid_floor_irradiance(px, rec, ex);
+    let c_foam = vec3<f32>(0.88, 0.92, 0.94) * (e_shore * (1.0 / PI));
+    var wet_spec = vec3<f32>(0.0);
+    if (sky_on() && wet_mask > 0.0) {
+        let ray = pixel_ray(gid_xy);
+        let r_dir = normalize(reflect(ray.d, rec.n));
+        let f_wet = liquid_fresnel(clamp(dot(-ray.d, rec.n), 0.0, 1.0), 1.0, 1.333);
+        wet_spec = (0.18 * wet_mask * (1.0 - foam_cov) * f_wet) * sky_radiance(r_dir) * ex;
+    }
+    let add_rgb = foam_cov * c_foam + wet_spec;
+    let mul_rgb = vec3<f32>((1.0 - foam_cov) * mix(1.0, 0.58, wet_mask));
+    return LiquidDrySwash(true, add_rgb, mul_rgb, min(rec.t, 65504.0));
 }
