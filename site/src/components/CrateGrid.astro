@@ -1,63 +1,115 @@
 ---
 import meta from "../generated/engine-meta.json";
 
-const tierMeta: Record<string, { label: string; cls: string }> = {
-  umbrella: { label: "Umbrella", cls: "badge-accent" },
-  headless: { label: "Headless · Deterministic", cls: "badge-emerald" },
-  "gpu-shell": { label: "GPU · Shell · Audio", cls: "badge-cyan" },
-  "runtime-scripting": { label: "Runtime · Wasm", cls: "" },
-};
+const coreTier = meta.crates.filter((c) => c.tier === "umbrella" || c.tier === "headless");
+const engineTier = meta.crates.filter(
+  (c) => c.tier === "gpu-shell" || c.tier === "runtime-scripting",
+);
+
+const tiers = [
+  {
+    id: "tier-core",
+    badge: "Tier 1 · Umbrella & Deterministic Headless Core",
+    badgeCls: "badge-emerald",
+    summary:
+      "Compile pure-CPU world storage, integer edits, rigid-body physics, voxel rigs, asset parsers and rollback-ready networking with zero GPU or window dependencies.",
+    crates: coreTier,
+  },
+  {
+    id: "tier-engine",
+    badge: "Tier 2 · GPU Compute Renderer, Audio, Shell & Wasm Host",
+    badgeCls: "badge-cyan",
+    summary:
+      "Layer on WGSL compute ray marching, background GI baking, material-probed HRTF audio, optional winit windowing, frame glue and sandboxed WASI gameplay hosting.",
+    crates: engineTier,
+  },
+];
 ---
 
 <section id="crates" class="section">
   <div class="container">
-    <p class="eyebrow">Modular Workspace · v{meta.version}</p>
-    <h2 class="section-title">{meta.crates.length} published crates on crates.io</h2>
+    <p class="eyebrow eyebrow-tech">Modular Workspace · v{meta.version}</p>
+    <h2 class="section-title">
+      {meta.crates.length} published crates in two clean architectural tiers
+    </h2>
     <p class="section-lead">
-      Every subsystem compiles standalone with explicit boundaries: headless crates never pull in
-      <code>wgpu</code> or a windowing stack, and nothing under <code>crates/</code> hardcodes
-      gameplay rules.
+      Svet is a library workspace, not a monolithic framework. Nothing under <code>crates/</code>
+      hardcodes gameplay concepts — pick the umbrella crate or assemble only the layers your game
+      needs.
     </p>
 
-    <div class="crate-grid">
-      {meta.crates.map((crate) => {
-        const badge = tierMeta[crate.tier] ?? { label: crate.tier, cls: "" };
-        return (
-          <article class="card crate-card">
-            <div class="crate-top">
-              <h3 class="crate-name mono">{crate.name}</h3>
-              <span class:list={["badge", badge.cls]}>{badge.label}</span>
-            </div>
-            <p class="crate-desc">{crate.description}</p>
-            <div class="crate-links">
-              <a href={crate.docsRsUrl}>docs.rs</a>
-              <span aria-hidden="true">·</span>
-              <a href={crate.cratesIoUrl}>crates.io</a>
-            </div>
-          </article>
-        );
-      })}
+    <div class="tier-stack">
+      {tiers.map((tier) => (
+        <div class="tier-block">
+          <div class="tier-head">
+            <span class:list={["badge", tier.badgeCls]}>{tier.badge}</span>
+            <p class="tier-summary">{tier.summary}</p>
+          </div>
+          <div class="crate-grid">
+            {tier.crates.map((crate) => (
+              <article
+                class:list={["card crate-card", crate.tier === "umbrella" && "crate-umbrella"]}
+              >
+                <div class="crate-top">
+                  <h3 class="crate-name mono">{crate.name}</h3>
+                  {crate.tier === "umbrella" && <span class="badge badge-accent">Facade</span>}
+                </div>
+                <p class="crate-desc">{crate.description}</p>
+                <div class="crate-links">
+                  <a href={crate.docsRsUrl}>docs.rs</a>
+                  <span aria-hidden="true">&middot;</span>
+                  <a href={crate.cratesIoUrl}>crates.io</a>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      ))}
     </div>
   </div>
 </section>
 
 <style>
+  .tier-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 2.1rem;
+  }
+
+  .tier-head {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+    margin-bottom: 0.9rem;
+  }
+
+  .tier-summary {
+    margin: 0;
+    max-width: 74ch;
+    font-size: 0.9rem;
+    color: var(--fg-muted);
+  }
+
   .crate-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.9rem;
+    gap: 0.85rem;
   }
 
   .crate-card {
-    padding: 1.1rem 1.15rem;
+    padding: 1.05rem 1.15rem;
     display: flex;
     flex-direction: column;
-    gap: 0.55rem;
+    gap: 0.5rem;
+  }
+
+  .crate-umbrella {
+    border-color: var(--border-world);
   }
 
   .crate-top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 0.4rem;

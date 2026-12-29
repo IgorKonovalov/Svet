@@ -1166,7 +1166,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             }
         }
     }
-    c = apply_night_tint(c, ex);
+    c = apply_night_tint_sky(c, ex, ray.d, vec2<u32>(px), !rec.found && !is_liq && !skirt_hit);
     if (!HDR_TARGET) {
         c = display(c);
     }

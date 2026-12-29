@@ -324,7 +324,11 @@ fn night_mirror() -> Mirror {
         tint_hue,
         tint_strength,
         tint_log_lo,
-        tint_log_hi
+        tint_log_hi,
+        moon_map_offset,
+        moon_map_res,
+        moon_disc,
+        moon_relief
     })
 }
 

@@ -129,8 +129,9 @@ impl Chain {
 }
 
 impl Bloom {
-    /// The chain's pipelines and its textures for an output of `size` pixels.
-    pub(super) fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+    /// The chain's pipelines and its textures for an output of `size` pixels, compiling the
+    /// four bloom pipelines in parallel across `threads`.
+    pub(super) fn with_threads(device: &wgpu::Device, size: [u32; 2], threads: usize) -> Self {
         let layout = io_layout(
             device,
             "bloom",
@@ -142,15 +143,20 @@ impl Bloom {
                 Io::Uint,
             ],
         );
-        let pipes = ENTRIES.map(|entry| {
-            compute_pipeline(
+        let built: [std::sync::OnceLock<wgpu::ComputePipeline>; 4] =
+            std::array::from_fn(|_| std::sync::OnceLock::new());
+        run_jobs(threads.clamp(1, MAX_BUILD_THREADS), ENTRIES.len(), |i| {
+            let entry = ENTRIES[i];
+            let pipe = compute_pipeline(
                 device,
                 entry,
                 BLOOM_WGSL.to_string(),
                 &[Some(&layout)],
                 entry,
-            )
+            );
+            let _ = built[i].set(pipe);
         });
+        let pipes = built.map(|cell| cell.into_inner().expect("every bloom job ran"));
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("bloom uniform"),
             size: size_of::<BloomUniform>() as u64,
@@ -372,7 +378,7 @@ impl Frame {
         if let Some(b) = self.up.bloom.as_mut() {
             b.fit(device, size);
         } else if let Some(size) = size {
-            self.up.bloom = Some(Bloom::new(device, size));
+            self.up.bloom = Some(Bloom::with_threads(device, size, self.pipes.threads));
         }
     }
 

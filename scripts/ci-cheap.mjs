@@ -9,9 +9,10 @@
 //
 // `root` holds `.github/workflows/ci.yml` and is each step's working directory (default this
 // repository); scripts/fixtures/ci-cheap is the seeded tree its test runs. A step's `if:` is read
-// only in the form `runner.os == '<OS>'`, against this machine's OS; any other condition skips the
-// step. An `env:` value is a literal or `${{ runner.os == '<OS>' && '<a>' || '<b>' }}`; any other
-// expression is an error (exit 2), so a step never runs with an env CI does not give it.
+// in the form `[steps.changes.outputs.rust == 'true' [&& ]]runner.os == '<OS>'` (or the rust-change
+// guard alone, assumed true locally); any other condition skips the step. An `env:` value is a
+// literal or `${{ runner.os == '<OS>' && '<a>' || '<b>' }}`; any other expression is an error
+// (exit 2), so a step never runs with an env CI does not give it.
 //
 // The YAML reader knows only the shapes ci.yml uses: `steps:` lists of `- key: value` items, `|`
 // block scalars and one-level `env:` maps. Each step runs as GitHub's `shell: bash` does
@@ -139,9 +140,12 @@ export function classify(step, os) {
   if (step.run === undefined) return { run: false, why: "no run:" };
   if (step.run.includes("\n") || !CHEAP.test(step.run)) return { run: false, why: "not cheap" };
   if (step.if !== undefined) {
-    const m = step.if.match(/^runner\.os == '([^']*)'$/);
-    if (!m) return { run: false, why: `if: ${step.if}` };
-    if (m[1] !== os) return { run: false, why: `${m[1]} only` };
+    const cond = step.if.replace(/^steps\.changes\.outputs\.rust == 'true'(?: && )?/, "");
+    if (cond !== "") {
+      const m = cond.match(/^runner\.os == '([^']*)'$/);
+      if (!m) return { run: false, why: `if: ${step.if}` };
+      if (m[1] !== os) return { run: false, why: `${m[1]} only` };
+    }
   }
   return { run: true };
 }

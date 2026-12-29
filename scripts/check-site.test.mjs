@@ -24,6 +24,12 @@ function makeSiteFixture() {
   cpSync(join(REPO_ROOT, "site", "package.json"), join(dir, "site", "package.json"));
   cpSync(join(REPO_ROOT, "site", "yarn.lock"), join(dir, "site", "yarn.lock"));
   cpSync(join(REPO_ROOT, "site", "Dockerfile"), join(dir, "site", "Dockerfile"));
+  cpSync(join(REPO_ROOT, "site", "showcase.json"), join(dir, "site", "showcase.json"));
+  cpSync(
+    join(REPO_ROOT, "site", "public", "showcase"),
+    join(dir, "site", "public", "showcase"),
+    { recursive: true },
+  );
   cpSync(join(REPO_ROOT, "site", "src"), join(dir, "site", "src"), {
     recursive: true,
     filter: (src) => !src.includes("/generated"),
@@ -132,6 +138,138 @@ test("checkSite rejects missing or incomplete site/Dockerfile", async () => {
     const missing = await checkSite(dir);
     assert.equal(missing.ok, false);
     assert.ok(missing.findings.some((f) => f.includes("site/Dockerfile: missing")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite verifies site/Dockerfile COPYs every docs/* input read by sync-site.mjs", async () => {
+  const dir = makeSiteFixture();
+  try {
+    const dockerPath = join(dir, "site", "Dockerfile");
+    const withoutNfr = readFileSync(dockerPath, "utf8").replace(
+      /^COPY docs\/nfr\.md[^\n]*\n/m,
+      "",
+    );
+    writeFileSync(dockerPath, withoutNfr);
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.includes("site/Dockerfile") && f.includes("docs/nfr.md") && f.includes("COPY"),
+      ),
+      `expected missing COPY docs/nfr.md finding, got:\n${res.findings.join("\n")}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite validates site/showcase.json dimension parity, byte caps and undeclared files", async () => {
+  const dir = makeSiteFixture();
+  try {
+    // 1. Dimension mismatch against declared width/height.
+    const showcasePath = join(dir, "site", "showcase.json");
+    const parsed = JSON.parse(readFileSync(showcasePath, "utf8"));
+    parsed.plates["svet-editor-specimens"].width = 1280;
+    writeFileSync(showcasePath, JSON.stringify(parsed, null, 2));
+    const dimRes = await checkSite(dir);
+    assert.equal(dimRes.ok, false);
+    assert.ok(
+      dimRes.findings.some((f) => f.includes("svet-editor-specimens.webp") && f.includes("dimensions")),
+      `expected dimension mismatch finding, got:\n${dimRes.findings.join("\n")}`,
+    );
+
+    // 2. Restore manifest, add an undeclared stray file and blow a byte cap.
+    parsed.plates["svet-editor-specimens"].width = 1600;
+    parsed.plates["mountains-lake-steps"].cap_bytes = 100;
+    writeFileSync(showcasePath, JSON.stringify(parsed, null, 2));
+    writeFileSync(join(dir, "site", "public", "showcase", "stray.webp"), Buffer.alloc(64));
+    const capRes = await checkSite(dir);
+    assert.equal(capRes.ok, false);
+    assert.ok(capRes.findings.some((f) => f.includes("mountains-lake-steps.webp") && f.includes("exceeds cap")));
+    assert.ok(capRes.findings.some((f) => f.includes("stray.webp") && f.includes("undeclared")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite rejects hardcoded #hex, rgb(, hsl( and literal font names outside tokens/fonts.css", async () => {
+  const dir = makeSiteFixture();
+  try {
+    writeFileSync(
+      join(dir, "site", "src", "components", "BadTheme.astro"),
+      [
+        "---",
+        "---",
+        '<svg><rect fill="#f2b44b" /></svg>',
+        '<div style="color: rgb(255, 0, 0)">x</div>',
+        "<style>",
+        "  .bad-hex { color: #ff00aa; }",
+        "  .bad-hsl { background: hsl(210, 40%, 10%); }",
+        '  .bad-font { font-family: "Space Grotesk", sans-serif; }',
+        "</style>",
+        "",
+      ].join("\n"),
+    );
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.findings.some((f) => f.includes("BadTheme.astro") && f.includes("color attribute")),
+      `expected SVG fill hex finding, got:\n${res.findings.join("\n")}`,
+    );
+    assert.ok(
+      res.findings.some((f) => f.includes("BadTheme.astro") && f.includes("inline style")),
+      `expected inline rgb() finding, got:\n${res.findings.join("\n")}`,
+    );
+    assert.ok(
+      res.findings.some((f) => f.includes("BadTheme.astro") && f.includes("hardcoded #hex")),
+      `expected style #hex finding, got:\n${res.findings.join("\n")}`,
+    );
+    assert.ok(
+      res.findings.some((f) => f.includes("BadTheme.astro") && f.includes("rgb()/hsl()")),
+      `expected style hsl() finding, got:\n${res.findings.join("\n")}`,
+    );
+    assert.ok(
+      res.findings.some((f) => f.includes("BadTheme.astro") && f.includes("font-family")),
+      `expected literal font-family finding, got:\n${res.findings.join("\n")}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite rejects eager YouTube iframes and oversized inline scripts", async () => {
+  const dir = makeSiteFixture();
+  try {
+    writeFileSync(
+      join(dir, "site", "src", "components", "HeavyEmbed.astro"),
+      `---\n---\n<iframe src="https://www.youtube.com/embed/abc"></iframe>\n<script is:inline>${"x".repeat(13000)}</script>\n`,
+    );
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.findings.some((f) => f.includes("eager YouTube <iframe>")));
+    assert.ok(res.findings.some((f) => f.includes("inline <script> total")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("checkSite rejects guide route inline <script> totals over 8 KiB", async () => {
+  const dir = makeSiteFixture();
+  try {
+    writeFileSync(
+      join(dir, "site", "src", "components", "create", "HeavyGuideScript.astro"),
+      `---\n---\n<script is:inline>${"x".repeat(9000)}</script>\n`,
+    );
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.includes("route /create") && f.includes("guide route cap"),
+      ),
+      `expected guide route script cap finding, got:\n${res.findings.join("\n")}`,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

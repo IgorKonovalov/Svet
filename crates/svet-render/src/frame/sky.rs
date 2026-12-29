@@ -114,12 +114,6 @@ impl SkyLuts {
     }
 }
 
-/// The LUT passes' layouts and pipelines.
-struct SkyPipes {
-    layouts: Vec<wgpu::BindGroupLayout>,
-    pipes: Vec<wgpu::ComputePipeline>,
-}
-
 /// The frame's sky: what was set, the uniform, the LUTs and their passes.
 pub(super) struct SkyState {
     pub(super) sky: Option<Sky>,
@@ -135,7 +129,11 @@ pub(super) struct SkyState {
     dirty: AtomicBool,
     /// The sky-view pass adds the multiple-scattering term ([`Frame::set_sky_multiscatter`]).
     multiscatter: bool,
-    pipes: OnceLock<SkyPipes>,
+    /// Group-0 layouts for each of the four [`SKY_PASSES`].
+    layouts: [wgpu::BindGroupLayout; 4],
+    /// Each sky LUT pipeline, built independently on first use or in parallel via
+    /// [`Frame::prepare_startup`].
+    pipes: [OnceLock<wgpu::ComputePipeline>; 4],
     /// The modules a reload swapped in, which lazy sky pipeline builds join.
     overrides: ModuleOverrides,
     /// The change rule's key: the last encode with history's.
@@ -150,6 +148,13 @@ pub(super) struct SkyState {
 
 impl SkyState {
     pub(super) fn new(device: &wgpu::Device) -> Self {
+        let ios: [&[Io]; 4] = [
+            &[Io::Uniform, Io::Store(F16)],
+            &[Io::Uniform, Io::Float, Io::Store(F16)],
+            &[Io::Uniform, Io::Float, Io::Float, Io::Store(F32)],
+            &[Io::Uniform, Io::Float, Io::Storage, Io::Float],
+        ];
+        let layouts = std::array::from_fn(|i| io_layout(device, SKY_PASSES[i].0, ios[i]));
         Self {
             sky: None,
             uniform: device.create_buffer(&wgpu::BufferDescriptor {
@@ -173,7 +178,8 @@ impl SkyState {
             placeholder: lut(device, "sky lut placeholder", [1, 1]),
             dirty: AtomicBool::new(false),
             multiscatter: true,
-            pipes: OnceLock::new(),
+            layouts,
+            pipes: std::array::from_fn(|_| OnceLock::new()),
             overrides: ModuleOverrides::new(),
             keys: Mutex::new(None),
             changed: AtomicBool::new(false),
@@ -207,33 +213,24 @@ impl SkyState {
         }
     }
 
-    fn pipes(&self, device: &wgpu::Device, clouds_layout: &wgpu::BindGroupLayout) -> &SkyPipes {
-        self.pipes.get_or_init(|| {
-            let ios: [&[Io]; 4] = [
-                &[Io::Uniform, Io::Store(F16)],
-                &[Io::Uniform, Io::Float, Io::Store(F16)],
-                &[Io::Uniform, Io::Float, Io::Float, Io::Store(F32)],
-                &[Io::Uniform, Io::Float, Io::Storage, Io::Float],
-            ];
-            let layouts: Vec<_> = SKY_PASSES
-                .iter()
-                .zip(ios)
-                .map(|((label, ..), io)| io_layout(device, label, io))
-                .collect();
-            let pipes = SKY_PASSES
-                .iter()
-                .zip(&layouts)
-                .enumerate()
-                .map(|(i, ((label, modules, entry), layout))| {
-                    let groups: Vec<Option<&wgpu::BindGroupLayout>> = if i == 3 {
-                        vec![Some(layout), Some(clouds_layout)]
-                    } else {
-                        vec![Some(layout)]
-                    };
-                    pipeline_over(device, label, modules, &self.overrides, &groups, entry, &[])
-                })
-                .collect();
-            SkyPipes { layouts, pipes }
+    pub(super) fn pipeline_is_built(&self, i: usize) -> bool {
+        self.pipes[i].get().is_some()
+    }
+
+    pub(super) fn ensure_pipeline(
+        &self,
+        device: &wgpu::Device,
+        clouds_layout: &wgpu::BindGroupLayout,
+        i: usize,
+    ) -> &wgpu::ComputePipeline {
+        self.pipes[i].get_or_init(|| {
+            let (label, modules, entry) = SKY_PASSES[i];
+            let groups: Vec<Option<&wgpu::BindGroupLayout>> = if i == 3 {
+                vec![Some(&self.layouts[i]), Some(clouds_layout)]
+            } else {
+                vec![Some(&self.layouts[i])]
+            };
+            pipeline_over(device, label, modules, &self.overrides, &groups, entry, &[])
         })
     }
 
@@ -246,16 +243,13 @@ impl SkyState {
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Vec<(usize, &'static str, wgpu::ComputePipeline)>, String> {
-        let Some(p) = self.pipes.get() else {
-            return Ok(Vec::new());
-        };
         let mut out = Vec::new();
         for (i, &(label, modules, entry)) in SKY_PASSES.iter().enumerate() {
-            if joins(modules, changed) {
+            if self.pipes[i].get().is_some() && joins(modules, changed) {
                 let groups: Vec<Option<&wgpu::BindGroupLayout>> = if i == 3 {
-                    vec![Some(&p.layouts[i]), Some(clouds_layout)]
+                    vec![Some(&self.layouts[i]), Some(clouds_layout)]
                 } else {
-                    vec![Some(&p.layouts[i])]
+                    vec![Some(&self.layouts[i])]
                 };
                 let pipe = checked_pipeline(
                     device,
@@ -278,12 +272,10 @@ impl SkyState {
         rebuilt: Vec<(usize, &'static str, wgpu::ComputePipeline)>,
         overrides: &ModuleOverrides,
     ) {
-        if let Some(p) = self.pipes.get_mut() {
-            for (i, _, pipe) in rebuilt {
-                p.pipes[i] = pipe;
-                if i < 2 {
-                    self.dirty.store(true, Ordering::Relaxed);
-                }
+        for (i, _, pipe) in rebuilt {
+            self.pipes[i] = OnceLock::from(pipe);
+            if i < 2 {
+                self.dirty.store(true, Ordering::Relaxed);
             }
         }
         self.overrides.clone_from(overrides);
@@ -330,16 +322,16 @@ impl SkyState {
             .with_airglow(airglow);
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
-        let p = self.pipes(device, clouds_layout);
+        let _ = clouds_layout;
         Some([
             binds.io(
                 device,
-                &p.layouts[0],
+                &self.layouts[0],
                 &[Res::Buf(&self.uniform), Res::Tex(&luts.transmittance)],
             ),
             binds.io(
                 device,
-                &p.layouts[1],
+                &self.layouts[1],
                 &[
                     Res::Buf(&self.uniform),
                     Res::Tex(&luts.transmittance),
@@ -348,7 +340,7 @@ impl SkyState {
             ),
             binds.io(
                 device,
-                &p.layouts[2],
+                &self.layouts[2],
                 &[
                     Res::Buf(&self.uniform),
                     Res::Tex(&luts.transmittance),
@@ -358,7 +350,7 @@ impl SkyState {
             ),
             binds.io(
                 device,
-                &p.layouts[3],
+                &self.layouts[3],
                 &[
                     Res::Buf(&self.uniform),
                     Res::Tex(&luts.view),
@@ -384,7 +376,6 @@ impl SkyState {
         let Some(groups) = groups else {
             return out;
         };
-        let p = self.pipes(device, clouds_layout);
         let sizes = [
             TRANSMITTANCE_SIZE,
             MULTISCATTER_SIZE,
@@ -398,7 +389,7 @@ impl SkyState {
             }
             let w = sizes[i].map(|n| n.div_ceil(WORKGROUP));
             slot.push(Dispatch {
-                pipeline: &p.pipes[i],
+                pipeline: self.ensure_pipeline(device, clouds_layout, i),
                 groups: [
                     Some(&groups[i]),
                     (i == 3).then_some(clouds_bind),

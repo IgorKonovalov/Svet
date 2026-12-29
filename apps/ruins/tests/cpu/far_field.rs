@@ -568,7 +568,7 @@ fn a_bounded_clip_chunk_is_the_stacks() {
         .expect("a structure stands in the regions around the eye")
         .1;
     let mut columns = Vec::new();
-    for level in 1..=3u8 {
+    for level in 1..=svet_world::lod::CLIP_LEVELS {
         let span = 64 << level;
         let focus = EYE.map(|v| v.div_euclid(span));
         for (name, xy) in [("floor", [EYE[0], EYE[1]]), ("ruin", ruin)] {
@@ -629,5 +629,33 @@ fn a_bounded_clip_chunk_is_the_stacks() {
         counted.stack().1.load(std::sync::atomic::Ordering::Relaxed),
         asked,
         "the stack is asked once for a chunk the bound leaves, never for one it answers"
+    );
+
+    // Explicitly verify high-sky (`cz >= 4`) and deep-bedrock (`cz <= -2`) L4 and L5
+    // `coarse_chunk` calls short-circuit in `Bounded` with 0 inner `Stack::coarse_chunk` calls.
+    let before = counted.stack().1.load(std::sync::atomic::Ordering::Relaxed);
+    for level in [4u8, 5] {
+        let span = 64 << level;
+        let cx = EYE[0].div_euclid(span);
+        let cy = EYE[1].div_euclid(span);
+        for (cz, want) in [
+            (-4, source.rows.stone),
+            (-2, source.rows.stone),
+            (4, AIR),
+            (8, AIR),
+        ] {
+            let at = ClipCoord::new(level, [cx, cy, cz]);
+            let mut out = Chunk::default();
+            assert_eq!(
+                counted.coarse_chunk(at, MipRule::Half, &mut out),
+                ClipFill::Uniform(want),
+                "L{level} cz={cz} must be bounded to {want}"
+            );
+        }
+    }
+    assert_eq!(
+        counted.stack().1.load(std::sync::atomic::Ordering::Relaxed),
+        before,
+        "L4/L5 high-sky and deep-bedrock chunks must invoke Stack::coarse_chunk 0 times"
     );
 }

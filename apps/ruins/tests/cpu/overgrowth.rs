@@ -184,12 +184,39 @@ fn the_moss_follows_the_field() {
 
 #[test]
 fn the_rules_answer_every_far_level() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountHalos {
+        inner: RuinsSource,
+        halos: AtomicUsize,
+    }
+    impl WorldSource for CountHalos {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            self.inner.chunk(coord, out);
+        }
+        fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+            self.inner.coarse_chunk(at, rule, out)
+        }
+        fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+            self.halos.fetch_add(1, Ordering::Relaxed);
+            self.inner.coarse_halo(at, rule, out)
+        }
+    }
+
     let source = source();
     let rows = source.rows;
-    let deco = overgrown(source);
+    let deco = ruins::overgrowth::overgrown_over(
+        CountHalos {
+            inner: source,
+            halos: AtomicUsize::new(0),
+        },
+        source.seed(),
+        rows,
+    );
     let lo = EXTENT.0.map(|c| c * 64);
     let hi = EXTENT.1.map(|c| c * 64);
     for level in 1..=CLIP_LEVELS {
+        deco.inner().halos.store(0, Ordering::Relaxed);
         let span = 64 << level;
         let ats: Vec<ClipCoord> = ChunkExtent::new(
             lo.map(|v| v.div_euclid(span)),
@@ -201,7 +228,14 @@ fn the_rules_answer_every_far_level() {
         .collect();
         let counts = par_map(&ats, |&at| {
             let mut out = Chunk::default();
-            match deco.coarse_chunk(at, MipRule::Half, &mut out) {
+            let fill = deco.coarse_chunk(at, MipRule::Half, &mut out);
+            if level > 3 {
+                let mut raw = Chunk::default();
+                let raw_fill = source.coarse_chunk(at, MipRule::Half, &mut raw);
+                assert_eq!(fill, raw_fill, "{at:?}: L4..L5 delegates fill to inner");
+                assert_eq!(out, raw, "{at:?}: L4..L5 delegates cells to inner");
+            }
+            match fill {
                 ClipFill::Unsupported => panic!("{at:?}: no coarse answer"),
                 ClipFill::Uniform(m) => [usize::from(m == rows.moss) * 262_144, 0],
                 ClipFill::Cells => out.bricks().iter().fold([0, 0], |[m, s], b| {
@@ -211,14 +245,27 @@ fn the_rules_answer_every_far_level() {
             }
         });
         let [moss, stain] = counts.iter().fold([0, 0], |[a, b], c| [a + c[0], b + c[1]]);
+        let halos = deco.inner().halos.load(Ordering::Relaxed);
         println!(
-            "level {level}: {} clip chunks, moss cells {moss}, stain cells {stain}",
+            "level {level}: {} clip chunks, moss cells {moss}, stain cells {stain}, halos {halos}",
             ats.len()
         );
-        assert!(
-            moss > 0,
-            "level {level}: the moss rule ran on the coarse grid"
-        );
+        if level <= 3 {
+            assert!(
+                moss > 0,
+                "level {level}: the moss rule ran on the coarse grid"
+            );
+        } else {
+            assert_eq!(
+                moss, 0,
+                "level {level}: Moss skipped above MAX_COARSE_LEVEL"
+            );
+            assert_eq!(
+                stain, 0,
+                "level {level}: Stain skipped above MAX_COARSE_LEVEL"
+            );
+            assert_eq!(halos, 0, "level {level}: 0 Moss/Stain Halo allocations");
+        }
     }
 }
 

@@ -603,6 +603,24 @@ fn palms_and_scrub_plant_dry_only_while_corals_plant_submerged_with_shared_prefa
             }
             if layer_idx == usize::from(LAYER_PALMS) {
                 assert_palm_item(item_idx, item, &rows);
+                for level in [4u8, 5] {
+                    let fc = item
+                        .far_copy(level, svet_world::Rot::IDENTITY)
+                        .unwrap_or_else(|| panic!("palm {item_idx} missing L{level} FarCopy"));
+                    assert!(
+                        fc.cells.written_count() > 0,
+                        "palm {item_idx} L{level} FarCopy wrote 0 cells"
+                    );
+                }
+            } else if item.prefab.size().into_iter().max().unwrap_or(0) < 32 {
+                assert!(
+                    item.far_copy(4, svet_world::Rot::IDENTITY).is_none(),
+                    "layer {layer_idx} item {item_idx} (< 32 voxels) must skip L4"
+                );
+                assert!(
+                    item.far_copy(5, svet_world::Rot::IDENTITY).is_none(),
+                    "layer {layer_idx} item {item_idx} (< 32 voxels) must skip L5"
+                );
             }
             if layer_idx == usize::from(atoll::LAYER_LOW_CORALS) && item_idx < 3 {
                 assert_table_coral_item(item_idx, item, &rows);

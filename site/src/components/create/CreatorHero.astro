@@ -1,0 +1,48 @@
+---
+import meta from "../../generated/engine-meta.json";
+---
+
+<section class="guide-hero">
+  <div class="guide-badges">
+    <span class="badge badge-accent">Game Designer Guide · v{meta.version}</span>
+    <span class="badge">svet-editor · .vox · .rig · svet-tester</span>
+  </div>
+  <h1>Sculpt living voxel worlds — no triangle meshes, no lightmap baking.</h1>
+  <p class="guide-lead">
+    Svet lets art directors, level designers and world builders author 5–10 cm destructible
+    environments live in <code>svet-editor</code>, drop in MagicaVoxel assets, tune procedural
+    biomes and playtest worlds in minutes with zero Rust setup.
+  </p>
+  <div class="guide-actions">
+    <a class="btn btn-primary" href={meta.itchUrl} data-os-cta="itch">
+      Download svet-tester
+    </a>
+    <a class="btn" href="#tester-playbook">
+      Controls &amp; Scene Tour
+    </a>
+    <a class="btn btn-tech" href="/architecture">
+      Under the Hood &rarr;
+    </a>
+  </div>
+  <p class="guide-copy" data-os-hint>
+    Pre-built native binaries for Linux (Vulkan), Windows (Vulkan/DX12) and macOS (Metal).
+  </p>
+
+  <figure class="guide-plate">
+    <img
+      src="/showcase/svet-editor-specimens.webp"
+      alt="svet-editor running the Specimens studio with a voxel oak on a plinth, live habit and seed sliders, inline sun presets and 6.3 ms GPU HUD readout"
+      width="1600"
+      height="900"
+      fetchpriority="high"
+      decoding="async"
+    />
+    <figcaption>
+      <span>
+        <code>svet-editor</code> wraps the live GPU viewport in a single-process egui shell: live
+        specimen sliders, time-of-day presets and real-time GPU budget telemetry.
+      </span>
+      <span class="badge badge-accent">Single-Window Native Editor</span>
+    </figcaption>
+  </figure>
+</section>

@@ -507,7 +507,7 @@ fn moon_flags() -> Vec<Flag<Parsing>> {
             &["--moon-radius"],
             "DEG",
             "the moon's angular radius in degrees, 0.05 to 10: its disc in the sky and its \
-                 shadows' softness [3]",
+                 shadows' softness [2]",
             |p: &mut Parsing, v| {
                 let deg: f32 = v.parse_if(|d: &f32| (0.05..=10.0).contains(d), "0.05 to 10")?;
                 p.args.outdoor.clock.moon_radius = deg.to_radians();
