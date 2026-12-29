@@ -59,19 +59,44 @@ export const CRATE_SPECS = [
 /** Curated gallery shots drawn from docs/images/shots.json (banner is staged as hero). */
 export const CURATED_SHOTS = [
   {
+    id: "nepal-tarn",
+    category: "outdoors",
+    title: "1:1 Khumbu Himalayas & Ama Dablam tarn",
+    frozen: true,
+    file: "nepal-tarn.webp",
+    shows:
+      "1:1 NASADEM Khumbu Himalayas Dingboche turquoise glacial tarn (4,276 m), moraine boulders, krummholz junipers and snow-draped Ama Dablam (6,812 m)",
+    cli: "cargo run --release -p flythrough -- --source nepal --shot tarn --time 09:00",
+  },
+  {
     id: "mountains-lake",
     category: "outdoors",
     title: "1.5 km alpine mountains & glacial lake",
   },
   {
-    id: "ruins-canyon",
+    id: "atoll-lagoon",
     category: "outdoors",
-    title: "Eroded canyon & rock strata",
+    title: "Tropical coral lagoon & Seychelles karst",
+    frozen: true,
+    file: "atoll-lagoon.webp",
+    shows:
+      "Shallow turquoise coral lagoon, palm-crowned motus, weathered Seychelles granite karst sea-stacks, cumulus clouds and 20 km open ocean horizon",
+    cli: "cargo run --release -p flythrough -- --source beach --shot overlook",
+  },
+  {
+    id: "fungal-grove",
+    category: "outdoors",
+    title: "Giant fungal grove & golden god-rays",
+    frozen: true,
+    file: "fungal-grove.webp",
+    shows:
+      "Towering procedural giant mushrooms backlit by dense golden 3D temporal froxel sun shafts and morning mist in a rare fungal grove biome",
+    cli: "cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes --time 07:30",
   },
   {
     id: "ruins-lake",
     category: "outdoors",
-    title: "Basin lake & Fresnel water",
+    title: "Canyon basin lake & Fresnel water",
   },
   {
     id: "hills-sunset",
@@ -86,7 +111,27 @@ export const CURATED_SHOTS = [
   {
     id: "notre-dame",
     category: "architecture-light",
-    title: "5 cm Notre-Dame de Paris",
+    title: "5 cm Notre-Dame West Front & Rose",
+  },
+  {
+    id: "notre-dame-nave",
+    category: "architecture-light",
+    title: "5 cm cathedral nave clerestory shafts",
+    frozen: true,
+    file: "notre-dame-nave.webp",
+    shows:
+      "Symmetrical clerestory 3D froxel sun shafts slanting across 5 cm Notre-Dame de Paris nave piers toward the backlit West Rose",
+    cli: "cargo run --release -p flythrough -- --source notre-dame --shot nave",
+  },
+  {
+    id: "nepal-night",
+    category: "architecture-light",
+    title: "Moonlit Himalayas & night cirrus",
+    frozen: true,
+    file: "nepal-night.webp",
+    shows:
+      "Moonlit Khumbu Himalayan snow ridges beneath a glowing full moon, starry sky and swirling high night cirrus",
+    cli: "cargo run --release -p flythrough -- --source nepal --time 00:00",
   },
   {
     id: "ruins-night",
@@ -124,6 +169,16 @@ export const CURATED_SHOTS = [
     title: "Emissive ores & crystals in 72 m hall",
   },
   {
+    id: "castle-collapse",
+    category: "edits-entities",
+    title: "Rigid-body spire breach & collapse",
+    frozen: true,
+    file: "castle-collapse.webp",
+    shows:
+      "Breached Gothic castle church spire detaching and buckling mid-air as a fixed-point compound rigid body over the rose facade",
+    cli: "cargo run --release -p flythrough -- --source outdoor --castle-shot skyline --time 12:00",
+  },
+  {
     id: "dig",
     category: "edits-entities",
     title: "Deterministic runtime digging & re-lighting",
@@ -132,11 +187,6 @@ export const CURATED_SHOTS = [
     id: "spider-walk",
     category: "edits-entities",
     title: "Surface-crawling voxel entity over hills",
-  },
-  {
-    id: "hud",
-    category: "edits-entities",
-    title: "Live stats overlay & GPU pass timers",
   },
 ];
 
@@ -839,8 +889,36 @@ export function buildSiteData(root = REPO_ROOT) {
   }
   const shotsJson = JSON.parse(readFileSync(shotsPath, "utf8"));
   const allShots = shotsJson.shots ?? {};
+  const allFrozen = shotsJson.frozen ?? {};
 
-  const resolveShot = (id, category, title) => {
+  const resolveShot = (spec) => {
+    const { id, category, title } = spec;
+    if (spec.frozen) {
+      if (typeof spec.file !== "string" || allFrozen[spec.file] === undefined) {
+        throw new Error(
+          `sync-site: frozen curated shot "${id}" (${spec.file}) missing from docs/images/shots.json frozen map`,
+        );
+      }
+      const srcPath = join(root, "docs", "images", spec.file);
+      if (!existsSync(srcPath)) {
+        throw new Error(
+          `sync-site: missing frozen image file docs/images/${spec.file} for shot "${id}"`,
+        );
+      }
+      const dims = readWebpDimensions(readFileSync(srcPath));
+      return {
+        id,
+        file: spec.file,
+        kind: "still",
+        category,
+        title,
+        src: `/media/${spec.file}`,
+        width: dims.width,
+        height: dims.height,
+        shows: spec.shows ?? String(allFrozen[spec.file]),
+        cli: spec.cli ?? "",
+      };
+    }
     const entry = allShots[id];
     if (!entry || typeof entry.file !== "string") {
       throw new Error(`sync-site: shot "${id}" missing from docs/images/shots.json`);
@@ -864,12 +942,12 @@ export function buildSiteData(root = REPO_ROOT) {
     };
   };
 
-  const hero = resolveShot(
-    HERO_SHOT_ID,
-    "outdoors",
-    "Wide morning panorama over grown woods, conifer spires, valley mist and the far field",
-  );
-  const shots = CURATED_SHOTS.map((s) => resolveShot(s.id, s.category, s.title));
+  const hero = resolveShot({
+    id: HERO_SHOT_ID,
+    category: "outdoors",
+    title: "Wide morning panorama over grown woods, conifer spires, valley mist and the far field",
+  });
+  const shots = CURATED_SHOTS.map((s) => resolveShot(s));
   const stagedFiles = [hero.file, ...shots.map((s) => s.file)];
 
   const guidePath = join(root, "docs", "consumer-guide.md");

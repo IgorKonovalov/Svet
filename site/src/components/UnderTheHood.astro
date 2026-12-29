@@ -1,0 +1,291 @@
+---
+const INIT_ORE = 0x00183c1800000000n;
+const INIT_STONE = 0xffffffffffff0000n & ~INIT_ORE;
+
+const cells = Array.from({ length: 64 }, (_, idx) => {
+  const bit = 1n << BigInt(idx);
+  const mat = INIT_ORE & bit ? "ore" : INIT_STONE & bit ? "stone" : "air";
+  return { idx, mat };
+});
+
+const timelinePasses = [
+  {
+    label: "Primary Rays",
+    detail: "Far clipmap raster + 8^3 DDA hit",
+    ms: 2.11,
+    pct: 12.7,
+    cls: "seg-tech",
+  },
+  {
+    label: "Lighting",
+    detail: "3D sun walk, shadows, GGX + GI read",
+    ms: 1.75,
+    pct: 10.5,
+    cls: "seg-world",
+  },
+  {
+    label: "Denoise",
+    detail: "Temporal reproject + a-trous spatial",
+    ms: 0.91,
+    pct: 5.5,
+    cls: "seg-violet",
+  },
+  {
+    label: "GI Bake",
+    detail: "Live background bounce slice (settled)",
+    ms: 0.99,
+    pct: 6.0,
+    cls: "seg-emerald",
+  },
+  {
+    label: "Volumetrics",
+    detail: "3D temporal froxels + volumetric clouds",
+    ms: 1.75,
+    pct: 10.5,
+    cls: "seg-rose",
+  },
+  {
+    label: "Post + FSR 2",
+    detail: "Composite, bloom & 2x FSR 2 upscale",
+    ms: 2.36,
+    pct: 14.2,
+    cls: "seg-tech-dim",
+  },
+  {
+    label: "Sync",
+    detail: "Upload, mirrors & misc overhead",
+    ms: 0.57,
+    pct: 3.4,
+    cls: "seg-muted",
+  },
+];
+
+const sceneTotals = [
+  { name: "Cave", ms: "2.67 ms" },
+  { name: "Castle Nave", ms: "7.25 ms" },
+  { name: "5 cm Notre-Dame", ms: "9.75 ms" },
+  { name: "1 km Forest", ms: "10.44 ms" },
+  { name: "1:1 Nepal Tarn", ms: "10.90 ms" },
+  { name: "Ruins Lake", ms: "11.09 ms" },
+];
+---
+
+<section id="under-the-hood" class="section">
+  <div class="container">
+    <p class="eyebrow eyebrow-tech">Under the Hood · Interactive Proof</p>
+    <h2 class="section-title">No triangle meshes. Bit-planes, compute passes &amp; determinism.</h2>
+    <p class="section-lead">
+      Svet stores worlds as sparse <code>8&sup3;</code> bricks with <code>u64</code> occupancy
+      bit-planes, marches primary rays directly in WGSL compute shaders, and isolates simulation
+      from the GPU. Click cells below to execute real bitwise carve math live.
+    </p>
+
+    <div class="hood-grid">
+      <article class="card hood-card" data-carve-lab>
+        <div class="hood-head">
+          <div>
+            <span class="badge badge-cyan">8&times;8 u64 Bit-Plane Slice</span>
+            <h3>Interactive Bitwise Carve Sandbox</h3>
+          </div>
+          <div class="carve-controls" role="group" aria-label="Carve brush radius">
+            <button class="pill is-active" type="button" data-brush="1">
+              r=1
+            </button>
+            <button class="pill" type="button" data-brush="2">
+              r=2
+            </button>
+            <button class="pill" type="button" data-brush="reset">
+              Reset
+            </button>
+          </div>
+        </div>
+
+        <div class="carve-stage">
+          <div class="carve-grid" role="grid" aria-label="Interactive 8 by 8 voxel brick slice">
+            {cells.map((cell) => (
+              <button
+                type="button"
+                class="voxel-cell"
+                data-cell={cell.idx}
+                data-mat={cell.mat}
+                aria-label={`Voxel bit ${cell.idx}`}
+              />
+            ))}
+          </div>
+
+          <div class="carve-readout mono">
+            <div class="reg-row">
+              <span class="reg-k">stone_u64</span>
+              <code data-reg="stone">0xFFE7C3E7FFFF0000</code>
+            </div>
+            <div class="reg-row">
+              <span class="reg-k">ore_u64</span>
+              <code data-reg="ore">0x00183C1800000000</code>
+            </div>
+            <div class="reg-row">
+              <span class="reg-k">brush_u64</span>
+              <code data-reg="brush">0x0000000000000000</code>
+            </div>
+            <div class="reg-row reg-op">
+              <span class="reg-k">AND / POPCNT</span>
+              <code data-reg="op">click or drag cells to carve</code>
+            </div>
+            <div class="yield-bar">
+              <span class="badge">
+                Stone dug: <strong data-yield="stone">0</strong>
+              </span>
+              <span class="badge badge-accent">
+                Ore dug: <strong data-yield="ore">0</strong>
+              </span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <article class="card hood-card">
+        <div class="hood-head">
+          <div>
+            <span class="badge badge-accent">docs/nfr.md · RTX 3080 Laptop 8 GB</span>
+            <h3>16.6 ms GPU Frame Budget (1080p Floor, FSR 2 2x)</h3>
+          </div>
+          <span class="mono budget-total">10.44 / 16.6 ms</span>
+        </div>
+
+        <div
+          class="timeline-bar"
+          role="img"
+          aria-label="10.44 ms settled GPU pass breakdown out of 16.6 ms 60 fps frame budget"
+        >
+          {timelinePasses.map((p) => (
+            <span
+              class:list={["tl-seg", p.cls]}
+              style={`flex-grow:${p.pct}`}
+              title={`${p.label}: ${p.ms} ms`}
+            />
+          ))}
+          <span class="tl-seg seg-headroom" style="flex-grow:37.1" title="Headroom: 6.16 ms" />
+        </div>
+
+        <ul class="pass-list">
+          {timelinePasses.map((p) => (
+            <li>
+              <span class:list={["pass-dot", p.cls]} aria-hidden="true" />
+              <span class="pass-name">{p.label}</span>
+              <span class="pass-detail">{p.detail}</span>
+              <code class="mono">{p.ms.toFixed(2)} ms</code>
+            </li>
+          ))}
+        </ul>
+
+        <div class="scene-strip mono">
+          {sceneTotals.map((s) => (
+            <span class="scene-chip">
+              {s.name}: <strong>{s.ms}</strong>
+            </span>
+          ))}
+        </div>
+        <p class="hood-note">
+          Measured on NVIDIA RTX 3080 Laptop 8 GB (<code>docs/nfr.md</code> &sect;2). Discrete 6 GB
+          cards (GTX 1660 / RX 5600 class) are the stated 60 fps target floor.
+        </p>
+      </article>
+
+      <article class="card hood-card">
+        <span class="badge badge-emerald">Bit-Identical Boundary</span>
+        <h3>Deterministic Core vs. Incremental GPU Mirror</h3>
+        <svg
+          class="det-svg"
+          viewBox="0 0 560 190"
+          role="img"
+          aria-label="Architecture boundary: deterministic integer svet-world, svet-sim, svet-physics and svet-net feed ChangeCursor and OpLog into svet-render GPU mirror and svet-audio HRTF"
+        >
+          <rect class="svg-box svg-box-core" x="8" y="14" width="244" height="162" rx="12" />
+          <text class="svg-eyebrow svg-em" x="24" y="38">
+            HEADLESS &amp; DETERMINISTIC
+          </text>
+          <text class="svg-title" x="24" y="60">
+            Integer Core (0 GPU, 0 Clock)
+          </text>
+          <text class="svg-item" x="24" y="88">
+            svet-world · 8^3 bricks + EditOp
+          </text>
+          <text class="svg-item" x="24" y="110">
+            svet-sim · cylinder sweeps
+          </text>
+          <text class="svg-item" x="24" y="132">
+            svet-physics · fixed-point SAT
+          </text>
+          <text class="svg-item" x="24" y="154">
+            svet-net · OpLog + WASI guests
+          </text>
+
+          <line class="svg-arrow" x1="258" y1="95" x2="306" y2="95" />
+          <polygon class="svg-arrow-head" points="306,89 318,95 306,101" />
+          <text class="svg-edge" x="285" y="78" text-anchor="middle">
+            Change
+          </text>
+          <text class="svg-edge" x="285" y="116" text-anchor="middle">
+            Cursor
+          </text>
+
+          <rect class="svg-box svg-box-gpu" x="322" y="14" width="230" height="162" rx="12" />
+          <text class="svg-eyebrow svg-cy" x="338" y="38">
+            GPU MIRROR &amp; PRESENTATION
+          </text>
+          <text class="svg-title" x="338" y="60">
+            wgpu Compute &amp; HRTF
+          </text>
+          <text class="svg-item" x="338" y="88">
+            svet-render · WGSL DDA march
+          </text>
+          <text class="svg-item" x="338" y="110">
+            Far clipmap + 20 km FarSkirt
+          </text>
+          <text class="svg-item" x="338" y="132">
+            Baked GI · froxels · FSR 2
+          </text>
+          <text class="svg-item" x="338" y="154">
+            svet-audio · probed HRTF
+          </text>
+        </svg>
+        <p class="hood-note">
+          Every edit runs as a seeded integer op and replays bit-identically across Linux, Windows
+          and macOS before streaming dirty bricks to the GPU mirror.
+        </p>
+      </article>
+
+      <article class="card hood-card">
+        <span class="badge">Devlog · Zero-Egress Embed</span>
+        <h3>Watch Episode 01: Inside the Engine</h3>
+        <div class="yt-facade" data-yt-id="_9E1DMvzIzQ">
+          <img
+            src="/media/nepal-tarn.webp"
+            alt="Poster frame for Svet Episode 01 devlog showing the 1:1 Khumbu Himalayas Dingboche tarn"
+            width="1600"
+            height="900"
+            loading="lazy"
+            decoding="async"
+          />
+          <button
+            class="yt-play"
+            type="button"
+            data-yt-trigger
+            aria-label="Play Svet Episode 01 devlog via privacy-enhanced YouTube embed"
+          >
+            <span class="yt-tri" aria-hidden="true">
+              &#9654;
+            </span>
+            <span>Load Episode 01 (youtube-nocookie.com)</span>
+          </button>
+        </div>
+        <p class="hood-note">
+          Zero third-party requests or cookies until click.
+          <a href="https://www.youtube.com/watch?v=_9E1DMvzIzQ" rel="noopener noreferrer">
+            Open directly on YouTube
+          </a>
+          .
+        </p>
+      </article>
+    </div>
+  </div>
+</section>

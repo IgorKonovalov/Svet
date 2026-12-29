@@ -1,44 +1,125 @@
-:root {
+/* Single-file swappable theme contract (ADR-0149, Plan 0210).
+ * Every color, surface, glow, shadow, Shiki syntax token, font stack and radius
+ * used by components lives here. Swap [data-theme="..."] to re-theme the site. */
+
+:root,
+[data-theme="obsidian-sunlight"] {
   color-scheme: dark;
 
   /* Surfaces */
-  --bg: #080b10;
-  --bg-elevated: #0d121a;
-  --bg-card: #111824;
-  --bg-code: #0a0e15;
-  --bg-chip: #151e2c;
+  --surface-theater: #05070b;
+  --surface-canvas: #080b10;
+  --surface-elevated: #0c111a;
+  --surface-card: #101723;
+  --surface-card-hover: #151f2f;
+  --surface-code: #090d14;
+  --surface-chip: #151e2e;
+  --surface-header-glass: rgba(8, 11, 16, 0.88);
+  --surface-scrim: rgba(5, 7, 11, 0.66);
+  --surface-scrim-strong: rgba(5, 7, 11, 0.86);
+  --surface-backdrop: rgba(5, 7, 11, 0.9);
+  --surface-handle: rgba(232, 238, 247, 0.96);
+
+  /* Compatibility surface aliases */
+  --bg: var(--surface-canvas);
+  --bg-elevated: var(--surface-elevated);
+  --bg-card: var(--surface-card);
+  --bg-code: var(--surface-code);
+  --bg-chip: var(--surface-chip);
 
   /* Borders */
-  --border: #1c2534;
-  --border-strong: #2c3b52;
+  --border: #1b2535;
+  --border-strong: #2d3d56;
+  --border-world: rgba(242, 180, 75, 0.42);
+  --border-tech: rgba(88, 199, 243, 0.38);
+  --border-emerald: rgba(110, 231, 183, 0.34);
+  --border-violet: rgba(167, 139, 250, 0.36);
 
   /* Ink */
-  --fg: #e8eef7;
-  --fg-muted: #9aa8be;
-  --fg-dim: #73829b;
+  --fg: #ecf1f9;
+  --fg-muted: #9eb0c8;
+  --fg-dim: #7386a3;
+  --accent-ink: #080b10;
 
   /* Accents: Svet ("light" + "the world") */
-  --accent: #f2b44b;
-  --accent-strong: #ffca6b;
-  --accent-ink: #090c11;
-  --cyan: #58c7f3;
-  --cyan-soft: rgba(88, 199, 243, 0.12);
-  --amber-soft: rgba(242, 180, 75, 0.12);
-  --emerald: #6ee7b7;
-  --emerald-soft: rgba(110, 231, 183, 0.11);
+  --accent-world: #f2b44b;
+  --accent-world-strong: #ffca6b;
+  --accent-world-soft: rgba(242, 180, 75, 0.13);
+  --accent-tech: #58c7f3;
+  --accent-tech-strong: #82dafc;
+  --accent-tech-soft: rgba(88, 199, 243, 0.13);
+  --accent-emerald: #6ee7b7;
+  --accent-emerald-soft: rgba(110, 231, 183, 0.12);
+  --accent-violet: #a78bfa;
+  --accent-violet-soft: rgba(167, 139, 250, 0.14);
+  --accent-rose: #fb7185;
+  --accent-rose-soft: rgba(251, 113, 133, 0.14);
+
+  /* Compatibility accent aliases */
+  --accent: var(--accent-world);
+  --accent-strong: var(--accent-world-strong);
+  --amber-soft: var(--accent-world-soft);
+  --cyan: var(--accent-tech);
+  --cyan-soft: var(--accent-tech-soft);
+  --emerald: var(--accent-emerald);
+  --emerald-soft: var(--accent-emerald-soft);
+
+  /* Brand emblem facets */
+  --brand-top: #f2b44b;
+  --brand-left: #172334;
+  --brand-right: #3ca9db;
+  --brand-core-hot: #fff4cc;
+  --brand-stroke: rgba(236, 241, 249, 0.22);
+
+  /* Voxel carve sandbox material tokens */
+  --voxel-air: #0a0f18;
+  --voxel-stone: #4b5d78;
+  --voxel-stone-hi: #64799a;
+  --voxel-ore: #f2b44b;
+  --voxel-ore-hi: #ffe09e;
+  --voxel-carved: rgba(88, 199, 243, 0.24);
+  --voxel-brush: rgba(251, 113, 133, 0.45);
+
+  /* Ambient gradients & shadows */
+  --glow-hero: radial-gradient(
+    ellipse 70% 55% at 22% 0%,
+    rgba(242, 180, 75, 0.12),
+    transparent 65%
+  );
+  --glow-tech: radial-gradient(
+    ellipse 60% 50% at 84% 12%,
+    rgba(88, 199, 243, 0.1),
+    transparent 65%
+  );
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.34);
+  --shadow-stage: 0 24px 64px rgba(0, 0, 0, 0.52);
+  --shadow-handle: 0 4px 18px rgba(0, 0, 0, 0.55);
+
+  /* Build-time Shiki CSS-variables syntax theme (0 KB client JS) */
+  --astro-code-foreground: #e6eef9;
+  --astro-code-background: var(--surface-code);
+  --astro-code-token-constant: #ffca6b;
+  --astro-code-token-string: #7ee7ba;
+  --astro-code-token-comment: #6e819f;
+  --astro-code-token-keyword: #64cdf7;
+  --astro-code-token-parameter: #f5b971;
+  --astro-code-token-function: #9ad8ff;
+  --astro-code-token-string-expression: #7ee7ba;
+  --astro-code-token-punctuation: #93a6c2;
+  --astro-code-token-link: #58c7f3;
 
   /* Typography */
-  --font-sans:
-    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
-  --font-mono:
-    ui-monospace, "Cascadia Code", "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, Consolas,
-    monospace;
+  --font-display: "Space Grotesk Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  /* Scale */
-  --container: 1200px;
+  /* Scale & radii */
+  --container: 1220px;
   --gutter: clamp(1rem, 3vw, 2rem);
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-xs: 4px;
+  --radius-sm: 7px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
 }

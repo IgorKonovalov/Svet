@@ -647,6 +647,21 @@
     "@eslint/core" "^0.17.0"
     levn "^0.4.1"
 
+"@fontsource-variable/inter@6.0.1":
+  version "6.0.1"
+  resolved "https://registry.yarnpkg.com/@fontsource-variable/inter/-/inter-6.0.1.tgz#eefe3985e75ee0edb7d2c767b95e3804ccb360c7"
+  integrity sha512-VFakf7imBMTVCdtuReS2pq/Bg7oD+aN6iEl50LgA9Xtw8+IiI94JDRfTNhzbtSrOB5a30GddSB0xLOxqvaa8Hw==
+
+"@fontsource-variable/jetbrains-mono@6.0.1":
+  version "6.0.1"
+  resolved "https://registry.yarnpkg.com/@fontsource-variable/jetbrains-mono/-/jetbrains-mono-6.0.1.tgz#2388732808639cfe07f4b53878a12d69d052d10e"
+  integrity sha512-pEUszzkFWBr/FrxImOcZTdfCiTFD1iZZzgQUfz78UpTJdCBpvJvixxseHjzBzlwPRW31JtKlJ8xT7jCurnUqOg==
+
+"@fontsource-variable/space-grotesk@6.0.1":
+  version "6.0.1"
+  resolved "https://registry.yarnpkg.com/@fontsource-variable/space-grotesk/-/space-grotesk-6.0.1.tgz#e3c823f54a44377df265197f4da7c611effb9cab"
+  integrity sha512-Ao3YgLXRRPgzwOa57VNGdGcLIoc/bIf8AGRt70Tz3+YoWTKUZAY1540aO3QkX5L5Yj345ze+1vh4AkQS8LimxA==
+
 "@humanfs/core@^0.19.2":
   version "0.19.2"
   resolved "https://registry.yarnpkg.com/@humanfs/core/-/core-0.19.2.tgz#a8272ca03b2acf492670222b2320b6c421bfde60"

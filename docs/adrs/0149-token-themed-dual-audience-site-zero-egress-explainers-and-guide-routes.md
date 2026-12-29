@@ -2,7 +2,7 @@
 
 > **Status:** proposed
 > **Date:** 2026-12-28
-> **Related plan(s):** [Plan 0210](../plans/0210-dual-audience-flagship-site-and-interactive-explainers.md), [Plan 0211](../plans/0211-designer-create-guide-and-architecture-site-routes.md). **Extends:** [ADR-0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md).
+> **Related plan(s):** [Plan 0210](../plans/done/0210-dual-audience-flagship-site-and-interactive-explainers.md), [Plan 0211](../plans/0211-designer-create-guide-and-architecture-site-routes.md). **Extends:** [ADR-0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md).
 
 ## Context
 
@@ -17,7 +17,7 @@ Four concrete forces constrain how we evolve `site/` into a visually distinctive
 
 ## Decision
 
-We evolve `site/` across two slices ([Plan 0210](../plans/0210-dual-audience-flagship-site-and-interactive-explainers.md) for the flagship `/` experience and refreshed media; [Plan 0211](../plans/0211-designer-create-guide-and-architecture-site-routes.md) for `/create` and `/architecture` deep-dive routes) under four rules:
+We evolve `site/` across two slices ([Plan 0210](../plans/done/0210-dual-audience-flagship-site-and-interactive-explainers.md) for the flagship `/` experience and refreshed media; [Plan 0211](../plans/0211-designer-create-guide-and-architecture-site-routes.md) for `/create` and `/architecture` deep-dive routes) under four rules:
 
 1. **Single-file swappable CSS token contract + self-hosted `@fontsource` `.woff2` + build-time Shiki:** All colors, surface elevations, ambient glows, border radii and font stacks (`--font-display`, `--font-sans`, `--font-mono`) are defined exclusively as semantic CSS custom properties in `site/src/styles/tokens.css` (keyed on `:root` / `[data-theme="obsidian-sunlight"]`), backed by one font-face sheet (`site/src/styles/fonts.css`) importing exact-semver-pinned `@fontsource` `.woff2` subsets with `<link rel="preload">` and `font-display: swap`. Code snippets render at build time through Astro's `<Code />` (Shiki CSS-variables theme, `0 KB` client JS). `scripts/check-site.mjs` mechanically rejects raw `#hex`, `rgb(`, `hsl(` or literal `font-family` names in `.astro` and non-token `.css` files so re-theming later touches only `tokens.css` (and `fonts.css` when changing typefaces).
 2. **Zero-egress, progressive-enhancement interactive explainers (`0` framework JS, `<= 12 KiB` vanilla JS per page):** Instead of hosted `.mp4` loops or hydrated SPA frameworks, `/` proves Svet's core mechanisms through static HTML/SVG/WebP progressively enhanced by small inline/module vanilla scripts: (a) an above-the-fold **Alpine Shaded <-> GPU X-Ray Curtain** over pixel-registered `1600x900` WebP pairs (`shaded`, `--view steps` `8^3` brick-skip heatmap, `--view normals`), (b) an interactive **`8x8` `u64` Bitwise Carve Sandbox** executing live `AND` / `POPCNT` / `AND NOT` math and tallying per-material loot yields, (c) a proportional **`16.6 ms` GPU Frame-Budget Timeline** sourced from verified `docs/nfr.md` `RTX 3080 Laptop` readings, and (d) a zero-cookie click-to-load `youtube-nocookie.com` devlog facade (`0` DigitalOcean video egress).

@@ -13,14 +13,23 @@
 // Usage: node scripts/check-site.mjs [root]
 // Exit:  0 = clean, 1 = findings printed one per line.
 
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CURATED_SHOTS, HERO_SHOT_ID, syncSite } from "./sync-site.mjs";
+import { CURATED_SHOTS, HERO_SHOT_ID, readWebpDimensions, syncSite } from "./sync-site.mjs";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const MAX_ASTRO_LINES = 300;
+export const MAX_INLINE_SCRIPT_BYTES = 12 * 1024;
+export const SHOWCASE_CAP_BYTES = 220_000;
 const EXACT_SEMVER = /^\d+\.\d+\.\d+$/;
+const REQUIRED_SHOWCASE_PLATES = [
+  "mountains-lake-steps",
+  "mountains-lake-normals",
+  "castle-portal-steps",
+  "castle-portal-normals",
+  "svet-editor-specimens",
+];
 
 const REQUIRED_ALIAS_DOMAINS = [
   "www.svetengine.com",
@@ -97,6 +106,7 @@ function checkSiteSources(root, findings) {
   if (astroFiles.length === 0) {
     findings.push("site/src: no .astro files found");
   }
+  let inlineScriptBytes = 0;
   for (const abs of astroFiles) {
     const rel = relative(root, abs).split("\\").join("/");
     const text = readFileSync(abs, "utf8");
@@ -104,6 +114,20 @@ function checkSiteSources(root, findings) {
     if (lines > MAX_ASTRO_LINES) {
       findings.push(`${rel}: ${lines} lines exceeds cap of ${MAX_ASTRO_LINES}`);
     }
+    if (/<iframe\b[^>]*youtube/i.test(text)) {
+      findings.push(
+        `${rel}: eager YouTube <iframe> forbidden (use click-to-load youtube-nocookie facade)`,
+      );
+    }
+    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/application\/ld\+json/i.test(m[1])) continue;
+      inlineScriptBytes += Buffer.byteLength(m[2], "utf8");
+    }
+  }
+  if (inlineScriptBytes > MAX_INLINE_SCRIPT_BYTES) {
+    findings.push(
+      `site/src: inline <script> total ${inlineScriptBytes} B exceeds cap of ${MAX_INLINE_SCRIPT_BYTES} B`,
+    );
   }
 
   const textFiles = walkFiles(srcDir, (name) => /\.(astro|ts|js|mjs|css)$/.test(name));
@@ -132,25 +156,152 @@ function checkShots(root, findings) {
   const shotsPath = join(root, "docs", "images", "shots.json");
   if (!existsSync(shotsPath)) {
     findings.push("docs/images/shots.json: missing");
-    return;
+    return null;
   }
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(shotsPath, "utf8"));
   } catch (err) {
     findings.push(`docs/images/shots.json: invalid JSON (${err.message})`);
-    return;
+    return null;
   }
   const shots = parsed.shots ?? {};
-  for (const id of [HERO_SHOT_ID, ...CURATED_SHOTS.map((s) => s.id)]) {
-    const row = shots[id];
+  const frozen = parsed.frozen ?? {};
+  const heroRow = shots[HERO_SHOT_ID];
+  if (!heroRow || typeof heroRow.file !== "string") {
+    findings.push(`docs/images/shots.json: missing referenced shot key "${HERO_SHOT_ID}"`);
+  } else if (!existsSync(join(root, "docs", "images", heroRow.file))) {
+    findings.push(`docs/images/${heroRow.file}: missing image file for shot "${HERO_SHOT_ID}"`);
+  }
+
+  for (const spec of CURATED_SHOTS) {
+    if (spec.frozen) {
+      if (typeof spec.file !== "string" || frozen[spec.file] === undefined) {
+        findings.push(
+          `docs/images/shots.json: frozen curated shot "${spec.id}" (${spec.file}) missing from frozen map`,
+        );
+        continue;
+      }
+      if (typeof spec.cli !== "string" || !spec.cli.includes("cargo run")) {
+        findings.push(`scripts/sync-site.mjs: frozen curated shot "${spec.id}" missing CLI metadata`);
+      }
+      const imgPath = join(root, "docs", "images", spec.file);
+      if (!existsSync(imgPath)) {
+        findings.push(`docs/images/${spec.file}: missing frozen image file for shot "${spec.id}"`);
+      }
+      continue;
+    }
+    const row = shots[spec.id];
     if (!row || typeof row.file !== "string") {
-      findings.push(`docs/images/shots.json: missing referenced shot key "${id}"`);
+      findings.push(`docs/images/shots.json: missing referenced shot key "${spec.id}"`);
       continue;
     }
     const imgPath = join(root, "docs", "images", row.file);
     if (!existsSync(imgPath)) {
-      findings.push(`docs/images/${row.file}: missing image file for shot "${id}"`);
+      findings.push(`docs/images/${row.file}: missing image file for shot "${spec.id}"`);
+    }
+  }
+  return parsed;
+}
+
+/** Verify site/showcase.json plates, byte caps, reproduce commands and paired shot dimensions. */
+function checkShowcase(root, shotsJson, findings) {
+  const showcasePath = join(root, "site", "showcase.json");
+  if (!existsSync(showcasePath)) {
+    findings.push("site/showcase.json: missing showcase plate manifest");
+    return;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(readFileSync(showcasePath, "utf8"));
+  } catch (err) {
+    findings.push(`site/showcase.json: invalid JSON (${err.message})`);
+    return;
+  }
+  const plates = parsed.plates;
+  if (!plates || typeof plates !== "object" || Array.isArray(plates)) {
+    findings.push("site/showcase.json: missing `plates` object");
+    return;
+  }
+
+  for (const reqId of REQUIRED_SHOWCASE_PLATES) {
+    if (!plates[reqId]) {
+      findings.push(`site/showcase.json: missing required plate "${reqId}"`);
+    }
+  }
+
+  const declaredFiles = new Set();
+  const shots = shotsJson?.shots ?? {};
+  const showcaseDir = join(root, "site", "public", "showcase");
+
+  for (const [id, plate] of Object.entries(plates)) {
+    if (!plate || typeof plate.file !== "string" || !/^[a-z0-9-]+\.webp$/.test(plate.file)) {
+      findings.push(`site/showcase.json [${id}]: invalid file name ${JSON.stringify(plate?.file)}`);
+      continue;
+    }
+    declaredFiles.add(plate.file);
+    if (typeof plate.reproduce !== "string" || plate.reproduce.trim().length === 0) {
+      findings.push(`site/showcase.json [${id}]: missing non-empty \`reproduce\` command`);
+    }
+    const cap = Number.isInteger(plate.cap_bytes) ? plate.cap_bytes : SHOWCASE_CAP_BYTES;
+    if (cap > SHOWCASE_CAP_BYTES) {
+      findings.push(
+        `site/showcase.json [${id}]: cap_bytes ${cap} exceeds showcase limit ${SHOWCASE_CAP_BYTES}`,
+      );
+    }
+    const filePath = join(showcaseDir, plate.file);
+    if (!existsSync(filePath)) {
+      findings.push(`site/public/showcase/${plate.file}: missing showcase plate for "${id}"`);
+      continue;
+    }
+    const size = statSync(filePath).size;
+    if (size > Math.min(cap, SHOWCASE_CAP_BYTES)) {
+      findings.push(
+        `site/public/showcase/${plate.file}: ${size} bytes exceeds cap of ${Math.min(cap, SHOWCASE_CAP_BYTES)}`,
+      );
+    }
+    const plateDims = readWebpDimensions(readFileSync(filePath));
+    if (typeof plate.matches_shot === "string") {
+      const baseShot = shots[plate.matches_shot];
+      if (!baseShot || typeof baseShot.file !== "string") {
+        findings.push(
+          `site/showcase.json [${id}]: matches_shot "${plate.matches_shot}" not found in docs/images/shots.json`,
+        );
+      } else {
+        const basePath = join(root, "docs", "images", baseShot.file);
+        if (!existsSync(basePath)) {
+          findings.push(
+            `site/showcase.json [${id}]: paired shot image docs/images/${baseShot.file} missing`,
+          );
+        } else {
+          const baseDims = readWebpDimensions(readFileSync(basePath));
+          if (plateDims.width !== baseDims.width || plateDims.height !== baseDims.height) {
+            findings.push(
+              `site/public/showcase/${plate.file}: dimensions ${plateDims.width}x${plateDims.height} do not match paired docs/images/${baseShot.file} (${baseDims.width}x${baseDims.height})`,
+            );
+          }
+        }
+      }
+    } else if (Number.isInteger(plate.width) && Number.isInteger(plate.height)) {
+      if (plateDims.width !== plate.width || plateDims.height !== plate.height) {
+        findings.push(
+          `site/public/showcase/${plate.file}: dimensions ${plateDims.width}x${plateDims.height} do not match declared ${plate.width}x${plate.height}`,
+        );
+      }
+    } else {
+      findings.push(
+        `site/showcase.json [${id}]: must declare either \`matches_shot\` or \`width\`/\`height\``,
+      );
+    }
+  }
+
+  if (existsSync(showcaseDir)) {
+    for (const entry of readdirSync(showcaseDir, { withFileTypes: true })) {
+      if (entry.isFile() && /\.(webp|png|jpe?g)$/i.test(entry.name) && !declaredFiles.has(entry.name)) {
+        findings.push(
+          `site/public/showcase/${entry.name}: undeclared showcase image (add to site/showcase.json or delete)`,
+        );
+      }
     }
   }
 }
@@ -223,13 +374,112 @@ function checkAppYaml(root, findings) {
   }
 }
 
+const TOKEN_EXEMPT_FILES = new Set([
+  "site/src/styles/tokens.css",
+  "site/src/styles/fonts.css",
+]);
+const HEX_COLOR_RE =
+  /(?:^|[:,\s(])#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![A-Za-z0-9_-])/;
+const FUNC_COLOR_RE = /\b(?:rgba?|hsla?)\s*\(/i;
+const FONT_FAMILY_RE = /\bfont-family\s*:\s*([^;}\n]+)/gi;
+const LITERAL_TYPEFACE_RE =
+  /\b(?:Space Grotesk|Inter Variable|Inter|JetBrains Mono|Helvetica Neue|Segoe UI|Roboto|Arial|Fira Code|Cascadia Code|Consolas|Menlo)\b/i;
+const ATTR_COLOR_RE =
+  /\b(?:fill|stroke|stop-color|flood-color|lighting-color|color|bgcolor|content)\s*=\s*["']\s*(?:#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b|(?:rgba?|hsla?)\s*\()/i;
+
+function hasLiteralFontFamily(line) {
+  for (const m of line.matchAll(FONT_FAMILY_RE)) {
+    const val = m[1].trim();
+    if (!val.startsWith("var(--") && val !== "inherit" && val !== "unset") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Strip CSS block comments while preserving line count. */
+function stripCssComments(text) {
+  return text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
+}
+
+/** Reject hardcoded #hex, rgb(, hsl( or literal typeface names outside tokens.css and fonts.css. */
+function checkThemeTokens(root, findings) {
+  const srcDir = join(root, "site", "src");
+  if (!existsSync(srcDir)) return;
+  const files = walkFiles(srcDir, (name) => /\.(astro|css)$/.test(name));
+
+  const scanCssChunk = (rel, cssText, baseLine) => {
+    const cleaned = stripCssComments(cssText);
+    const lines = cleaned.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const lineNo = baseLine + i;
+      if (HEX_COLOR_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: hardcoded #hex color outside tokens.css`);
+      }
+      if (FUNC_COLOR_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: hardcoded rgb()/hsl() color outside tokens.css`);
+      }
+      if (hasLiteralFontFamily(line)) {
+        findings.push(
+          `${rel}:${lineNo}: literal font-family declaration outside tokens.css/fonts.css (use var(--font-*))`,
+        );
+      } else if (LITERAL_TYPEFACE_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: literal typeface name outside tokens.css/fonts.css`);
+      }
+    }
+  };
+
+  for (const abs of files) {
+    const rel = relative(root, abs).split("\\").join("/");
+    if (TOKEN_EXEMPT_FILES.has(rel) || rel.startsWith("site/src/generated/")) continue;
+    const text = readFileSync(abs, "utf8");
+    if (rel.endsWith(".css")) {
+      scanCssChunk(rel, text, 1);
+      continue;
+    }
+
+    // In .astro files: check <style> blocks, inline style="..." attributes, and HTML/SVG color attrs.
+    for (const m of text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)) {
+      const before = text.slice(0, m.index ?? 0);
+      const startLine = before.split(/\r?\n/).length;
+      scanCssChunk(rel, m[1], startLine);
+    }
+
+    // Strip frontmatter and <style>/<script> blocks to inspect markup attributes cleanly.
+    const markup = text
+      .replace(/^---[\s\S]*?---/, (m) => m.replace(/[^\n]/g, " "))
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, (m) => m.replace(/[^\n]/g, " "))
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, (m) => m.replace(/[^\n]/g, " "));
+    const lines = markup.split(/\r?\n/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const lineNo = i + 1;
+      if (ATTR_COLOR_RE.test(line)) {
+        findings.push(`${rel}:${lineNo}: hardcoded color attribute outside tokens.css`);
+      }
+      for (const sm of line.matchAll(/\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+        const inlineCss = sm[1] ?? sm[2] ?? "";
+        if (HEX_COLOR_RE.test(inlineCss) || FUNC_COLOR_RE.test(inlineCss)) {
+          findings.push(`${rel}:${lineNo}: hardcoded color in inline style outside tokens.css`);
+        }
+        if (hasLiteralFontFamily(inlineCss) || LITERAL_TYPEFACE_RE.test(inlineCss)) {
+          findings.push(`${rel}:${lineNo}: literal font in inline style outside tokens.css`);
+        }
+      }
+    }
+  }
+}
+
 /** Run all website hygiene checks against `root`. */
 export async function checkSite(root = REPO_ROOT) {
   const t0 = performance.now();
   const findings = [];
   checkPackageJson(root, findings);
   checkSiteSources(root, findings);
-  checkShots(root, findings);
+  checkThemeTokens(root, findings);
+  const shotsJson = checkShots(root, findings);
+  checkShowcase(root, shotsJson, findings);
   checkAppYaml(root, findings);
 
   try {

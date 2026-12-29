@@ -1,6 +1,10 @@
 ---
+import "../styles/fonts.css";
 import "../styles/tokens.css";
 import "../styles/global.css";
+import spaceGroteskWoff2 from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url";
+import interWoff2 from "@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url";
+import jetbrainsMonoWoff2 from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url";
 import SEO from "../components/SEO.astro";
 
 export interface Props {
@@ -14,11 +18,14 @@ const { title, description, pathname = "/", noindex = false } = Astro.props;
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="obsidian-sunlight">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#080b10" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="preload" href={spaceGroteskWoff2} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={interWoff2} as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href={jetbrainsMonoWoff2} as="font" type="font/woff2" crossorigin />
     <SEO title={title} description={description} pathname={pathname} noindex={noindex} />
   </head>
   <body>

@@ -1,12 +1,13 @@
 ---
 import meta from "../generated/engine-meta.json";
+import BrandMark from "./BrandMark.astro";
 ---
 
 <footer class="site-footer">
   <div class="container footer-inner">
     <div class="footer-brand">
       <div class="footer-title-row">
-        <img src="/favicon.svg" alt="" width="20" height="20" />
+        <BrandMark size={22} />
         <strong>Svet</strong>
         <span class="mono footer-ver">v{meta.version}</span>
       </div>
@@ -32,8 +33,8 @@ import meta from "../generated/engine-meta.json";
 <style>
   .site-footer {
     border-top: 1px solid var(--border);
-    padding-block: 2.5rem;
-    background: var(--bg-elevated);
+    padding-block: 2.6rem;
+    background: var(--surface-elevated);
   }
 
   .footer-inner {
@@ -51,8 +52,9 @@ import meta from "../generated/engine-meta.json";
   .footer-title-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.45rem;
+    gap: 0.55rem;
+    margin-bottom: 0.5rem;
+    font-family: var(--font-display);
   }
 
   .footer-ver {
@@ -62,7 +64,7 @@ import meta from "../generated/engine-meta.json";
 
   .footer-note {
     margin: 0;
-    font-size: 0.84rem;
+    font-size: 0.85rem;
     color: var(--fg-muted);
     line-height: 1.55;
   }

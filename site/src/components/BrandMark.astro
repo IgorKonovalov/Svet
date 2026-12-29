@@ -1,0 +1,72 @@
+---
+export interface Props {
+  size?: number;
+}
+
+const { size = 26 } = Astro.props;
+---
+
+<svg
+  class="brand-mark"
+  width={size}
+  height={size}
+  viewBox="0 0 64 64"
+  fill="none"
+  aria-hidden="true"
+>
+  <rect class="bm-bg" width="64" height="64" rx="14"></rect>
+  <circle class="bm-halo" cx="32" cy="32" r="20"></circle>
+  <path class="bm-top" d="M32 8L54 20.5L32 33L10 20.5L32 8Z"></path>
+  <path class="bm-left" d="M10 20.5L32 33V56L10 43.5V20.5Z"></path>
+  <path class="bm-right" d="M54 20.5L32 33V56L54 43.5V20.5Z"></path>
+  <path class="bm-well" d="M32 21L42 26.8V38.2L32 44L22 38.2V26.8L32 21Z"></path>
+  <path class="bm-core" d="M32 24.5L39 28.5V36.5L32 40.5L25 36.5V28.5L32 24.5Z"></path>
+  <path class="bm-core-top" d="M32 24.5L39 28.5L32 32.5L25 28.5L32 24.5Z"></path>
+  <path class="bm-edge" d="M32 8L54 20.5V43.5L32 56L10 43.5V20.5L32 8Z"></path>
+</svg>
+
+<style>
+  .brand-mark {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .bm-bg {
+    fill: var(--surface-theater);
+  }
+
+  .bm-halo {
+    fill: var(--accent-world);
+    opacity: 0.22;
+  }
+
+  .bm-top {
+    fill: var(--brand-top);
+  }
+
+  .bm-left {
+    fill: var(--brand-left);
+  }
+
+  .bm-right {
+    fill: var(--brand-right);
+  }
+
+  .bm-well {
+    fill: var(--surface-theater);
+    opacity: 0.65;
+  }
+
+  .bm-core {
+    fill: var(--accent-world);
+  }
+
+  .bm-core-top {
+    fill: var(--brand-core-hot);
+  }
+
+  .bm-edge {
+    stroke: var(--brand-stroke);
+    stroke-width: 1.5;
+  }
+</style>
