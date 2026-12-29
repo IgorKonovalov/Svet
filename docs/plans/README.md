@@ -21,7 +21,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | approved 12-20 | M7/M8, ADR-0133 (proposed). After 0180: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media. +0 knobs. |
 | [0207](0207-coastal-surf-foam-caustics-and-underwater-shafts.md) | Coastal surf foam, caustics and underwater shafts | approved 12-28 | M10, ADR-0146 (proposed). `1/|d.z|` wave Nyquist, `cloud_bsm` water, surf foam & swash, caustics, shafts & Snell motion; retires `WaterReflection::Off`. +2 flags, +2 rows. |
 | [0211](0211-designer-create-guide-and-architecture-site-routes.md) | Designer create guide and architecture site routes | approved 12-28 | M7, ADR-0149 (proposed). After 0210: `/create` designer workflow & `/architecture` SVG zoom tour + synced `nfr.md` tables. +0 knobs. |
-| [0213](0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md) | Lean lane bootstrap, target budget and sparse docs | draft 12-29 | M7 lane infra. Live lane caps, capped `tip` docs, unpacked DWARF, soft `16 GiB` `target/` budget with opt-out, `lane.sh new` sparse docs & closed logs. +0 knobs. |
+| [0213](0213-lean-lane-bootstrap-target-budget-and-sparse-docs.md) | Lean lane bootstrap, target budget and sparse docs | approved 12-29 | M7 lane infra. Live lane caps, capped `tip` docs, unpacked DWARF, soft `16 GiB` `target/` budget with opt-out, `lane.sh new` sparse docs & closed logs. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

@@ -1,6 +1,6 @@
 # 0213: Lean lane bootstrap, target budget and sparse docs
 
-> **Status:** draft 2026-12-29
+> **Status:** approved 2026-12-29
 > **Created:** 2026-12-29
 > **Milestone:** M7 build and lane infrastructure in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0001, ADR-0010, ADR-0105
