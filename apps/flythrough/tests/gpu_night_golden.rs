@@ -1,9 +1,13 @@
-//! Plan 0037 Phase 5 night-sky goldens on the software adapter (lavapipe), 320 x 180,
-//! blessed with `SVET_BLESS=1`:
+//! Plan 0037 Phase 5 & Plan 0209 Phase 2 night-sky goldens on the software adapter (lavapipe),
+//! 320 x 180, blessed with `SVET_BLESS=1`:
 //! - `night_stars.png`: dark-sky J2000 Earth constellations (`StarCatalog::earth()`, Orion &
 //!   Taurus/Pleiades) + bold Milky Way arch + Purkinje `NightTint`.
+//! - `night_moon_full.png`: full moon (`--moon-phase 0`, `00:00`) with LRO `MoonMap::earth()`
+//!   Maria/Tycho albedo contrast, decoupled warm `Night::moon_disc` radiance and `NightTint` disc
+//!   mask (ADR-0148).
 //! - `night_moon_quarter.png`: waxing western quarter moon (`--moon-phase 90`, `20:30`) with
-//!   Lommel-Seeliger terminator, procedural lunar maria, earthshine and surrounding stars.
+//!   Lommel-Seeliger terminator, LRO `MoonMap::earth()` albedo + LOLA crater relief, earthshine
+//!   and surrounding stars (ADR-0148).
 //! - `dusk_comet.png`: nautical dusk sky (`18:45`) with `SkyBody` comet (`TailAxis::AwayFromSun`)
 //!   and early stars.
 //! - `ruins_lake_night.png`: ruins-material night canyon lake reflecting real constellations and
@@ -109,9 +113,76 @@ fn night_stars_golden() {
     assert_golden("night_stars.png", &img);
 }
 
-/// Plan 0037 Phase 5: `night_moon_quarter.png` — waxing western quarter moon (`20:30`,
-/// `--moon-phase 90`) showing Lommel-Seeliger terminator, procedural lunar maria, earthshine and
-/// stars.
+/// Plan 0209 Phase 2: `night_moon_full.png` — unclipped full moon (`00:00`, `--moon-phase 0`)
+/// showing NASA LRO WAC Maria, Tycho rays, warm buff-silver regolith untouched by Purkinje
+/// `NightTint`, and surrounding constellations.
+#[test]
+fn night_moon_full_golden() {
+    let clock = Clock {
+        minutes: 0.0,
+        moon_phase_deg: 0.0,
+        ..Clock::default()
+    };
+    let sky = clock.sky(0.0);
+    let cam = camera_toward(sky.moon.direction, 16.0);
+    let Some(img) = render_empty_night(clock, SkyBodiesPreset::Off, &cam) else {
+        return;
+    };
+    let (fwd, right, up) = cam.basis();
+    let hv = (cam.vfov * 0.5).tan();
+    let aspect = WIDTH as f32 / HEIGHT as f32;
+    let moon_dir = Vec3::from(sky.moon.direction).normalize();
+    let sin_r = sky.moon.angular_radius.sin();
+    let mut lumas = Vec::new();
+    let mut clipped = 0usize;
+    for y in 0..HEIGHT {
+        for x in 0..WIDTH {
+            let nx = ((x as f32 + 0.5) / WIDTH as f32) * 2.0 - 1.0;
+            let ny = ((y as f32 + 0.5) / HEIGHT as f32) * 2.0 - 1.0;
+            let d = (fwd + right * (nx * hv * aspect) - up * (ny * hv)).normalize();
+            let perp = d - moon_dir * d.dot(moon_dir);
+            let dx = perp.dot(right) / sin_r;
+            let dy = perp.dot(up) / sin_r;
+            if dx * dx + dy * dy <= 0.85 * 0.85 {
+                let p = &img[((y * WIDTH + x) as usize) * 4..];
+                let y_srgb =
+                    0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2]);
+                lumas.push(y_srgb);
+                if p[0] > 248 || p[1] > 248 || p[2] > 248 {
+                    clipped += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        lumas.len() >= 400,
+        "expected >= 400 lit interior full-moon pixels, got {}",
+        lumas.len()
+    );
+    let clip_frac = clipped as f64 / lumas.len() as f64;
+    let mean = lumas.iter().sum::<f64>() / lumas.len() as f64;
+    let var = lumas.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / lumas.len() as f64;
+    let std_dev = var.sqrt();
+    println!(
+        "night_moon_full_golden: interior={} px, clipped>248={:.2}%, mean={mean:.1}, std_dev={std_dev:.2}",
+        lumas.len(),
+        clip_frac * 100.0
+    );
+    assert!(
+        clip_frac < 0.15,
+        "full-moon clipped fraction {:.2}% >= 15%",
+        clip_frac * 100.0
+    );
+    assert!(
+        std_dev >= 18.0,
+        "full-moon interior sRGB luma std_dev {std_dev:.2} < 18.0"
+    );
+    assert_golden("night_moon_full.png", &img);
+}
+
+/// Plan 0037 Phase 5 / Plan 0209 Phase 2: `night_moon_quarter.png` — waxing western quarter moon
+/// (`20:30`, `--moon-phase 90`) showing Lommel-Seeliger terminator, LRO Maria, LOLA crater relief,
+/// earthshine and stars.
 #[test]
 fn night_moon_quarter_golden() {
     let clock = Clock {
@@ -120,15 +191,15 @@ fn night_moon_quarter_golden() {
         ..Clock::default()
     };
     let sky = clock.sky(0.0);
-    let cam = camera_toward(sky.moon.direction, 36.0);
+    let cam = camera_toward(sky.moon.direction, 18.0);
     let Some(img) = render_empty_night(clock, SkyBodiesPreset::Off, &cam) else {
         return;
     };
     let lit = img
         .chunks_exact(4)
-        .filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180)
+        .filter(|p| p[0] > 140 && p[1] > 130 && p[2] > 110)
         .count();
-    assert!(lit >= 30, "expected lit quarter moon disc, got {lit} px");
+    assert!(lit >= 80, "expected lit quarter moon disc, got {lit} px");
     assert_golden("night_moon_quarter.png", &img);
 }
 

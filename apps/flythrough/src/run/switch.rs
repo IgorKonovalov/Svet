@@ -203,7 +203,12 @@ pub(crate) fn spawn_hash_line(world: &World, spawn: VoxelCoord) -> String {
 
 /// The kept `old` GPU objects under `plan`: the frame with `plan`'s settings, its histories,
 /// exposure and entity mirror started afresh, and a new mirror in place of the old one.
-fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: Gfx) -> Gfx {
+pub(crate) fn rebuild_gfx(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    plan: &GfxPlan,
+    old: Gfx,
+) -> Gfx {
     let Gfx {
         mirror,
         mut frame,
@@ -211,13 +216,13 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         timer,
         hud,
         hud_timer,
-        meter,
+        mut meter,
         tables,
         thumb_tap,
     } = old;
     drop(mirror);
     frame.set_sizes(plan.internal, plan.output);
-    set_plan(&mut frame, &plan);
+    set_plan(&mut frame, plan);
     frame.reset_history();
     frame.reset_exposure();
     frame.set_entity_mirror(svet_render::EntityMirror::new(
@@ -225,6 +230,14 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         queue,
         svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES,
     ));
+    if plan.prebuild_meter && meter.is_none() {
+        meter = Some(svet_render::HudOverlay::new(
+            device,
+            queue,
+            plan.format,
+            crate::hud::fps_meter::METER_SCALE,
+        ));
+    }
     let mut mirror = reserve_mirror(device, queue, plan.mirror);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
@@ -245,24 +258,31 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
 
 impl Run {
     /// Builds the run's GPU objects from `old`'s ([`rebuild_gfx`]) and loads the world. Under
-    /// the loading screen the load steps behind loading frames drawn with `screen` (the one
-    /// [`Flythrough::begin_switch`] drew, else a new one), as start-up's does after its
-    /// pipelines; without it, as `--loading-screen off` does, the frame that switched holds
-    /// until the near residency and the pre-roll end.
-    fn init_switched(&mut self, gpu: &Gpu, old: Gfx, screen: Option<LoadingScreen>) {
+    /// the loading screen the rebuild, Frame-0 warm-up and `ShaderCache` flush run on a
+    /// background worker thread (`Build::spawn_switched`) behind loading frames drawn with
+    /// `screen` so switching e.g. `cave -> ruins` never freezes the UI thread (ADR-0150);
+    /// without it, as `--loading-screen off` does, the frame that switched holds until the
+    /// near residency and the pre-roll end.
+    pub(crate) fn init_switched(&mut self, gpu: &Gpu, old: Gfx, screen: Option<LoadingScreen>) {
         self.adapter = Some(gpu.adapter.get_info());
         self.surface = Some((gpu.surface_format, gpu.surface_color_space));
         let plan = self.gfx_plan(gpu);
         println!("{}", self.modes.line());
-        self.gfx = Some(rebuild_gfx(&gpu.device, &gpu.queue, plan, old));
-        self.clamp_radii_to_mirror();
         if self.args.loading.screen_on(self.args.headless) {
             let screen = screen.unwrap_or_else(|| {
                 LoadingScreen::new(&gpu.device, &gpu.queue, gpu.surface_format, HUD_SCALE)
             });
-            self.loading = Some(self.start_loading_switched(screen));
+            let build = crate::run::loading::Build::spawn_switched(
+                gpu,
+                plan,
+                old,
+                self.pipeline_cache.clone(),
+            );
+            self.loading = Some(self.start_loading_switched(screen, build));
             return;
         }
+        self.gfx = Some(rebuild_gfx(&gpu.device, &gpu.queue, &plan, old));
+        self.clamp_radii_to_mirror();
         let loading = self.start_loading_unscreened();
         self.load_all(gpu, loading);
     }
@@ -351,6 +371,23 @@ impl Flythrough {
         };
         self.camera = start_camera(&self.args, spawn);
         match pending {
+            Pending::StreamBuilding(build)
+                if self.args.loading.screen_on(self.args.headless) && !build.is_finished() =>
+            {
+                self.splash = screen;
+                self.pending_switch = Some(crate::app::PendingSwitch {
+                    build,
+                    gfx,
+                    clock,
+                    menu,
+                    notice,
+                    from,
+                    frame,
+                    retree,
+                    began: crate::now(),
+                });
+                return;
+            }
             Pending::Level(g) => match g.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {
                 Ok(world) => self.start_run(world, None),
                 Err(e) => return self.failure.set(e),
@@ -358,6 +395,25 @@ impl Flythrough {
             Pending::Failed => return,
             streamed => self.start_streamed_run(streamed),
         }
+        self.finish_switch(gpu, gfx, screen, clock, menu, notice, from, frame, retree);
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "forwards kept run state into Run::init_switched"
+    )]
+    pub(crate) fn finish_switch(
+        &mut self,
+        gpu: &Gpu,
+        gfx: Gfx,
+        screen: Option<LoadingScreen>,
+        clock: crate::daylight::Clock,
+        menu: crate::hud::menu::Menu,
+        notice: Option<(String, f64)>,
+        from: crate::cli::RunMode,
+        frame: u32,
+        retree: bool,
+    ) {
         let now = ms_since(self.start);
         let Some(run) = self.run.as_mut() else {
             return;

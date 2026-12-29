@@ -17,10 +17,10 @@ use crate::edits::voxel_of;
 use crate::now;
 use crate::run::hud_feed::HUD_SCALE;
 use crate::run::queue::PRE_ROLL_SAMPLES;
-use crate::run::{
-    ARMS_SET, ARMS_UNITS, BUILD_UNITS, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare,
-};
+use crate::run::{ARMS_SET, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare};
 use crate::setup::{Gfx, castle_banner, start_camera};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use svet_app::{Flow, Gpu, Input, KeyCode};
 use svet_render::{
@@ -88,33 +88,100 @@ pub(crate) struct PreRollRun {
     reach_whole: bool,
 }
 
-/// The run's GPU objects building on a worker thread ([`build_gfx`], the entity pipelines
-/// included): pipeline creation is synchronous on the calling thread and takes seconds when
-/// the driver compiles, so under the loading screen it runs off the event loop. Nothing reads
-/// the frame or the mirror until [`Build::join`] hands them back: `Run::gfx` is `None` until
-/// then, so a resize has nothing to size and the hand-back sizes the frame to the window.
+/// The run's GPU objects building on a worker thread ([`build_gfx`] or switched warm-up):
+/// pipeline creation and `ShaderCache` disk writes are synchronous on the calling thread and
+/// take seconds when the driver compiles, so under the loading screen they run off the event
+/// loop while `svet_render::debug::pipelines_finished()` ticks per completed pipeline
+/// (ADR-0150). Nothing reads the frame or the mirror until [`Build::join`] hands them back.
 pub(crate) struct Build {
     worker: startup::Build<Gfx>,
     /// When the worker started: the stage's time is the worker's wall time.
     began: Instant,
     /// The worker builds the light pass arms after the pipelines ([`ARMS`]).
     arms: bool,
+    /// Process-wide `pipelines_finished()` reading when the worker spawned.
+    base_finished: u64,
+    /// Expected non-arm pipelines for this build (updated dynamically on source switches once
+    /// `set_plan` applies the new profile/settings).
+    pipeline_total: Arc<AtomicU64>,
+    /// Expected arm pipelines (`2` when `arms`, else `0`).
+    arms_total: u64,
 }
 
 impl Build {
-    /// Starts the build of `plan` on a worker thread over clones of the device and the queue.
-    pub(crate) fn spawn(gpu: &Gpu, plan: GfxPlan) -> Self {
+    /// Starts the build of `plan` on a worker thread over clones of the device and the queue,
+    /// flushing `pipeline_cache` on the same worker thread once all startup pipelines finish so
+    /// the main UI thread never blocks on `cache.bytes()` or disk I/O (ADR-0150).
+    pub(crate) fn spawn(
+        gpu: &Gpu,
+        plan: GfxPlan,
+        pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
+    ) -> Self {
         let arms = plan.arms;
+        let (p_total, a_total) = plan.expected_pipeline_counts();
+        let base_finished = svet_render::debug::pipelines_finished();
+        let pipeline_total = Arc::new(AtomicU64::new(p_total));
         let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
         let worker = startup::Build::spawn("start-up build", move |done| {
             profiling::scope!("loading: build renderer");
-            build_gfx(&device, &queue, plan, true, done)
+            let gfx = build_gfx(&device, &queue, plan, true, done);
+            if let Some(cache) = pipeline_cache.as_ref() {
+                cache.flush();
+            }
+            gfx
         })
         .expect("the start-up build's thread starts");
         Self {
             worker,
             began: now(),
             arms,
+            base_finished,
+            pipeline_total,
+            arms_total: a_total,
+        }
+    }
+
+    /// Rebuilds `old` for an in-process `--source` switch on a background worker thread,
+    /// warming every unbuilt Frame-0 pipeline for `plan` and flushing `pipeline_cache` on that
+    /// worker thread so switching e.g. `cave -> ruins` never freezes the UI thread (ADR-0150).
+    pub(crate) fn spawn_switched(
+        gpu: &Gpu,
+        plan: GfxPlan,
+        old: Gfx,
+        pipeline_cache: Option<Arc<crate::pipeline_cache::SessionCache>>,
+    ) -> Self {
+        let arms = plan.arms;
+        let base_finished = svet_render::debug::pipelines_finished();
+        let initial_est = svet_render::debug::startup_pipeline_count(&old.frame, plan.warmup);
+        let pipeline_total = Arc::new(AtomicU64::new(initial_est));
+        let total_ref = Arc::clone(&pipeline_total);
+        let (device, queue) = (gpu.device.clone(), gpu.queue.clone());
+        let worker = startup::Build::spawn("switch build", move |_done| {
+            profiling::scope!("loading: build renderer");
+            let gfx = crate::run::switch::rebuild_gfx(&device, &queue, &plan, old);
+            let after_plan = svet_render::debug::pipelines_finished().saturating_sub(base_finished);
+            let remaining = svet_render::debug::startup_pipeline_count(&gfx.frame, plan.warmup);
+            total_ref.store(after_plan + remaining, Ordering::Relaxed);
+            timed_prepare(&gfx.frame, ENTITY_SET, || {
+                gfx.frame
+                    .prepare_startup(plan.warmup, plan.threads.pipelines)
+            });
+            if plan.arms {
+                timed_prepare(&gfx.frame, ARMS_SET, || gfx.frame.prepare_light_arms());
+            }
+            if let Some(cache) = pipeline_cache.as_ref() {
+                cache.flush();
+            }
+            gfx
+        })
+        .expect("the switch build's thread starts");
+        Self {
+            worker,
+            began: now(),
+            arms,
+            base_finished,
+            pipeline_total,
+            arms_total: if arms { 2 } else { 0 },
         }
     }
 
@@ -131,9 +198,14 @@ impl Build {
         }
     }
 
-    /// The units done so far, of [`BUILD_UNITS`].
-    fn units(&self) -> u64 {
-        self.worker.units()
+    /// Completed pipelines compiled since this build spawned.
+    fn done_count(&self) -> u64 {
+        svet_render::debug::pipelines_finished().saturating_sub(self.base_finished)
+    }
+
+    /// Expected non-arm pipelines for this build.
+    fn pipeline_total(&self) -> u64 {
+        self.pipeline_total.load(Ordering::Relaxed)
     }
 
     /// The worker's objects, blocking until it ends; `None` once taken. A panic on the worker
@@ -222,7 +294,7 @@ impl Loading {
     /// The current stage's name.
     fn stage_name(&self) -> &'static str {
         match &self.stage {
-            Stage::Build(b) if b.arms && b.units() >= BUILD_UNITS => ARMS,
+            Stage::Build(b) if b.arms && b.done_count() >= b.pipeline_total() => ARMS,
             Stage::Build(_) | Stage::Pipelines(_) => PIPELINES,
             Stage::Arms(_) => ARMS,
             Stage::Upload(_) => UPLOAD,
@@ -240,6 +312,19 @@ impl Loading {
     /// The current stage's count for the loading frame's row.
     fn detail(&self) -> String {
         match &self.stage {
+            Stage::Build(b) => {
+                let done = b.done_count();
+                let p_total = b.pipeline_total();
+                if b.arms && done >= p_total {
+                    let a_total = b.arms_total.max(1);
+                    let a_done = (done - p_total).min(a_total);
+                    pipeline_detail(a_done, a_total)
+                } else if p_total > 0 {
+                    pipeline_detail(done.min(p_total), p_total)
+                } else {
+                    String::new()
+                }
+            }
             Stage::Upload(u) => format!("{} chunks", u.stats.chunks),
             Stage::Residency(r) => format!("{} / {} chunks", r.mirrored, r.near.len()),
             Stage::PreRoll(p) => match p.pre.state() {
@@ -253,8 +338,7 @@ impl Loading {
                 PreRollState::Done(s) => format!("{} chunks", s.baked),
             },
             Stage::Far(f) => f.detail(),
-            Stage::Build(_)
-            | Stage::Pipelines(_)
+            Stage::Pipelines(_)
             | Stage::Arms(_)
             | Stage::Settle(_)
             | Stage::Finish
@@ -324,12 +408,14 @@ impl Run {
     }
 
     /// Loading's start under the screen for a run switched in process
-    /// (`run::switch`), its GPU objects rebuilt from the run before's: the entity pipelines
-    /// (built already on the kept frame), then the level's upload or the streamed near
-    /// residency, each stepped behind `screen`'s loading frames.
-    pub(crate) fn start_loading_switched(&mut self, screen: LoadingScreen) -> Loading {
-        let next = self.first_stage(true);
-        let mut loading = self.new_loading(Stage::Pipelines(Box::new(next)), Some(screen));
+    /// (`run::switch`), its GPU objects rebuilt and newly needed Frame-0 passes warmed on a
+    /// background worker thread (`build`) so the UI thread never blocks (ADR-0150).
+    pub(crate) fn start_loading_switched(
+        &mut self,
+        screen: LoadingScreen,
+        build: Build,
+    ) -> Loading {
+        let mut loading = self.new_loading(Stage::Build(Box::new(build)), Some(screen));
         loading.switched = true;
         loading
     }
@@ -451,20 +537,25 @@ impl Run {
             // Handled above, before the run's objects are taken.
             Stage::Build(_) | Stage::Settle(_) => Stage::Done,
             Stage::Pipelines(next) => {
-                // A walker may be placed on any frame, so the entity pipelines (and
-                // `P_LIGHT_RICH*` when `WaterReflection::FullTrace` is active) are built
-                // before the first world frame, and the frame that draws the first part
-                // builds none.
-                timed_prepare(&gfx.frame, ENTITY_SET, || gfx.frame.prepare_entities());
+                // Unscreened headless start-up: warm every active Frame-0 pass in parallel
+                // before flushing `ShaderCache` to disk (ADR-0150).
+                let plan = self.gfx_plan_for(gpu.surface_format, gpu.size);
+                timed_prepare(&gfx.frame, ENTITY_SET, || {
+                    gfx.frame
+                        .prepare_startup(plan.warmup, plan.threads.pipelines)
+                });
+                gfx.frame.light_mut().prepare_bake();
                 loading.progress.next();
                 if self.light_arms_at_start() {
                     Stage::Arms(next)
                 } else {
+                    self.flush_pipeline_cache();
                     *next
                 }
             }
             Stage::Arms(next) => {
                 timed_prepare(&gfx.frame, ARMS_SET, || gfx.frame.prepare_light_arms());
+                self.flush_pipeline_cache();
                 loading.progress.next();
                 *next
             }
@@ -549,7 +640,12 @@ impl Run {
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };
-        let view = super::far::swept_view(&self.fly.camera, &gfx.frame, 0.0, reach);
+        let view = super::far::swept_view(
+            &self.fly.camera,
+            &gfx.frame,
+            super::far::VIEW_MARGIN_DEG,
+            reach,
+        );
         stream.streamer.set_view(Some(view));
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
@@ -690,13 +786,16 @@ impl Run {
                     (loading.slice_ms - ms_since(t0)).max(0.0) * 1e-3,
                 ));
                 if !b.finished() {
-                    if b.arms && b.units() >= BUILD_UNITS {
+                    let done = b.done_count();
+                    let p_total = b.pipeline_total();
+                    if b.arms && done >= p_total {
                         loading.progress.enter(Startup::Arms);
+                        let a_total = b.arms_total.max(1);
                         loading
                             .progress
-                            .set(b.units() - BUILD_UNITS, Some(ARMS_UNITS));
-                    } else {
-                        loading.progress.set(b.units(), Some(BUILD_UNITS));
+                            .set((done - p_total).min(a_total), Some(a_total));
+                    } else if p_total > 0 {
+                        loading.progress.set(done.min(p_total), Some(p_total));
                     }
                     break;
                 }
@@ -759,6 +858,11 @@ pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu
         return;
     }
     draw_loading(gpu, surface, loading, alpha as f32);
+}
+
+/// The pipeline build stage's live per-pipeline progress row (`14 / 38 pipelines`).
+pub(crate) fn pipeline_detail(done: u64, total: u64) -> String {
+    format!("{done} / {total} pipelines")
 }
 
 /// The loading frames' intervals as `interval p50 .. p95 .. max .. ms over n`.
@@ -876,6 +980,7 @@ mod tests {
             super::pre_roll::far_ground_detail(3, 7652, 7902),
             "7 652 / 7 902 clip chunks of level 3 in view"
         );
+        assert_eq!(super::pipeline_detail(14, 38), "14 / 38 pipelines");
     }
 
     /// The near stage's row (`stage: detail`, as the loading screen draws it) names the reach

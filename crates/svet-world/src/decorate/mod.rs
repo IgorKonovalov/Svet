@@ -487,6 +487,10 @@ pub trait Decoration: Sync {
         true
     }
 
+    /// The largest clip level at which this rule runs on the coarse grid (ADR-0150). Clip levels
+    /// above this delegate directly to the inner source without allocating `Halo` buffers.
+    const MAX_COARSE_LEVEL: u8 = crate::clip::CLIP_LEVELS;
+
     /// Set only by [`NoPass`]: the pass is skipped.
     #[doc(hidden)]
     const PASS_THROUGH: bool = false;
@@ -835,12 +839,15 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
                 need
             }
         };
-        let mid = if R2::PASS_THROUGH {
-            Span::CHUNK
-        } else {
-            with_anchors(Span::CHUNK, 1).grow(R2::READS.at_level(level))
-        };
-        (mid, with_anchors(mid, 0).grow(R::READS.at_level(level)))
+        let mut mid = Span::CHUNK;
+        if !R2::PASS_THROUGH && (level == 0 || level <= R2::MAX_COARSE_LEVEL) {
+            mid = with_anchors(mid, 1).grow(R2::READS.at_level(level));
+        }
+        let mut inner = mid;
+        if level == 0 || level <= R::MAX_COARSE_LEVEL {
+            inner = with_anchors(inner, 0).grow(R::READS.at_level(level));
+        }
+        (mid, inner)
     }
 
     /// The box of inner voxels chunk `coord` reads: its minimum voxel and its size.
@@ -930,7 +937,7 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
             let site = Pass::site::<D>(pass.seed, self.pretest);
             sites::find_from_sites(cells, rule, (pass, &site), at, pass_id, found, count);
         } else {
-            find_anchors(cells, rule, pass, at, pass_id, found, count);
+            sites::find_anchors(cells, rule, pass, at, pass_id, found, count);
         }
     }
 
@@ -996,8 +1003,14 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
     /// (the rule's contract), so is one whose decided cells are all one material, and an inner
     /// source without a coarse path has none here either.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
-        let level = at.level;
-        let origin = at.chunk.min_voxel().0;
+        let (level, origin) = (at.level, at.chunk.min_voxel().0);
+        let (run1, run2) = (
+            level <= R::MAX_COARSE_LEVEL,
+            !R2::PASS_THROUGH && level <= R2::MAX_COARSE_LEVEL,
+        );
+        if !run1 && !run2 {
+            return self.inner.coarse_chunk(at, rule, out);
+        }
         let (mid_span, inner_span) = self.spans(level);
         let (min, size) = inner_span.at(origin);
         let mut inner = halo::take(min, size);
@@ -1005,25 +1018,41 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
             ClipFill::Cells => {}
             other => return other,
         }
-        let inner_cells = Cells::new(&inner);
-        let mut unused = PassCount::default();
-        let pass1 = Pass::of::<R>(self.seed, level, self.pretest);
-        if R2::PASS_THROUGH {
+        let (inner_cells, mut unused) = (Cells::new(&inner), PassCount::default());
+        let pass2 = Pass::of::<R2>(mix64(self.seed), level, self.pretest);
+        if !run1 {
             write_chunk(
                 &inner_cells,
-                &self.first,
-                &pass1,
+                &self.second,
+                &pass2,
                 at.chunk,
                 out,
                 &mut unused,
             );
         } else {
-            let (min, size) = mid_span.at(origin);
-            let mut mid = halo::take_unfilled(min, size);
-            decide_into(&inner_cells, &self.first, &pass1, &mut mid, &mut unused);
-            let mid_cells = Cells::new(&mid);
-            let pass2 = Pass::of::<R2>(mix64(self.seed), level, self.pretest);
-            write_chunk(&mid_cells, &self.second, &pass2, at.chunk, out, &mut unused);
+            let pass1 = Pass::of::<R>(self.seed, level, self.pretest);
+            if !run2 {
+                write_chunk(
+                    &inner_cells,
+                    &self.first,
+                    &pass1,
+                    at.chunk,
+                    out,
+                    &mut unused,
+                );
+            } else {
+                let (min, size) = mid_span.at(origin);
+                let mut mid = halo::take_unfilled(min, size);
+                decide_into(&inner_cells, &self.first, &pass1, &mut mid, &mut unused);
+                write_chunk(
+                    &Cells::new(&mid),
+                    &self.second,
+                    &pass2,
+                    at.chunk,
+                    out,
+                    &mut unused,
+                );
+            }
         }
         match out.brick(0) {
             &Brick::Uniform(m) if out.bricks().iter().all(|b| *b == Brick::Uniform(m)) => {
@@ -1031,6 +1060,13 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
             }
             _ => ClipFill::Cells,
         }
+    }
+
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        if at.level > R::MAX_COARSE_LEVEL && (R2::PASS_THROUGH || at.level > R2::MAX_COARSE_LEVEL) {
+            return self.inner.coarse_halo(at, rule, out);
+        }
+        crate::source::default_coarse_halo(self, at, rule, out)
     }
 }
 
@@ -1124,64 +1160,5 @@ fn write_chunk<R: Decoration>(
             }
         };
         out.set_brick(slot, brick);
-    }
-}
-
-/// `rule`'s anchors at every voxel of chunk `coord`'s anchor region for extents `e` (the
-/// chunk's box grown on the minus side of each axis by `e - 1`, since a prefab's minimum
-/// corner sits at its anchor), reading `cells`' halo, pushed onto `found` tagged `pass_id`. A
-/// tile of the brick lattice whose voxels' read boxes are one material anchors nothing (the
-/// contract).
-fn find_anchors<R: Decoration>(
-    cells: &Cells<'_>,
-    rule: &R,
-    pass: &Pass,
-    (coord, e): (ChunkCoord, [u8; 3]),
-    pass_id: u8,
-    found: &mut Vec<Anchored>,
-    count: &mut PassCount,
-) {
-    let read = cells.halo;
-    let cmin = coord.min_voxel().0;
-    let region = Span::anchors(e);
-    let amin = [0, 1, 2].map(|k| cmin[k] + region.lo[k]);
-    let aend = cmin.map(|c| c + CHUNK_EDGE);
-    let lo = amin.map(|c| c.div_euclid(BRICK_EDGE));
-    let hi = aend.map(|c| (c - 1).div_euclid(BRICK_EDGE));
-    for cz in lo[2]..=hi[2] {
-        for cy in lo[1]..=hi[1] {
-            for cx in lo[0]..=hi[0] {
-                let tile = [cx, cy, cz].map(|v| v * BRICK_EDGE);
-                let a = [0, 1, 2].map(|k| tile[k].max(amin[k]));
-                let b = [0, 1, 2].map(|k| (tile[k] + BRICK_EDGE).min(aend[k]));
-                if pass.uniform(cells, a, b).is_some() {
-                    count.anchor_tiles_uniform += 1;
-                    continue;
-                }
-                if pass.skips(rule, cells, a, b) {
-                    count.anchor_tiles_skipped += 1;
-                    continue;
-                }
-                count.anchor_tiles_searched += 1;
-                for z in a[2]..b[2] {
-                    for y in a[1]..b[1] {
-                        for x in a[0]..b[0] {
-                            let v = [x, y, z];
-                            let n = pass.at(read, v);
-                            count.anchor_calls += 1;
-                            if let Some((id, rot)) = rule.anchors(&n, VoxelCoord(v)) {
-                                count.anchors += 1;
-                                found.push(Anchored {
-                                    pass: pass_id,
-                                    at: v,
-                                    id,
-                                    rot,
-                                });
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }

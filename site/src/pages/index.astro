@@ -2,46 +2,261 @@
 import BaseLayout from "../layouts/BaseLayout.astro";
 import Header from "../components/Header.astro";
 import Hero from "../components/Hero.astro";
-import Quickstart from "../components/Quickstart.astro";
-import Pillars from "../components/Pillars.astro";
+import DesignerShowcase from "../components/DesignerShowcase.astro";
+import UnderTheHood from "../components/UnderTheHood.astro";
 import Gallery from "../components/Gallery.astro";
+import Quickstart from "../components/Quickstart.astro";
 import CrateGrid from "../components/CrateGrid.astro";
 import AgentWorkflow from "../components/AgentWorkflow.astro";
 import Footer from "../components/Footer.astro";
 
 const title = "Svet — Native Rust Voxel Engine";
 const description =
-  "A native Rust voxel engine, ray-marched in WGSL compute shaders via wgpu. 12 published crates on crates.io, deterministic integer edits, baked GI, physics and HRTF audio.";
+  "Sculptable 5–10 cm voxel worlds ray-marched directly on the GPU in WGSL compute shaders via wgpu. 12 published Rust crates, svet-editor, deterministic integer edits, baked GI, physics and HRTF audio.";
 ---
 
 <BaseLayout title={title} description={description} pathname="/">
   <Header />
   <main id="main-content">
     <Hero />
-    <Quickstart />
-    <Pillars />
+    <DesignerShowcase />
+    <UnderTheHood />
     <Gallery />
+    <Quickstart />
     <CrateGrid />
     <AgentWorkflow />
   </main>
   <Footer />
 
   <script is:inline>
-    document.addEventListener("click", (event) => {
-      const btn =
-        event.target instanceof Element ? event.target.closest("button[data-copy]") : null;
-      if (!btn || !navigator.clipboard) return;
-      const text = btn.getAttribute("data-copy");
-      if (!text) return;
-      navigator.clipboard.writeText(text).then(() => {
-        const prev = btn.textContent;
-        btn.textContent = "Copied";
-        btn.setAttribute("data-copied", "true");
-        setTimeout(() => {
-          btn.textContent = prev || "Copy";
-          btn.removeAttribute("data-copied");
-        }, 1600);
+    (() => {
+      const q = (root, sel) => root.querySelector(sel);
+
+      // 1. OS-aware download hint
+      const ua = navigator.userAgent || "";
+      const os = /Win/i.test(ua)
+        ? "Windows"
+        : /Mac/i.test(ua)
+          ? "macOS"
+          : /Linux/i.test(ua)
+            ? "Linux"
+            : "";
+      const cta = q(document, "[data-os-cta]");
+      const hint = q(document, "[data-os-hint]");
+      if (os && cta) cta.textContent = `Download svet-tester for ${os}`;
+      if (os && hint) {
+        const gfx = os === "Windows" ? "Vulkan / DX12" : os === "macOS" ? "Metal" : "Vulkan";
+        hint.textContent = `Detected ${os} (${gfx}) — also available for Linux, Windows and macOS.`;
+      }
+
+      // 2. Alpine / Cathedral Shaded <-> GPU X-Ray Curtain
+      const curtain = q(document, "[data-curtain]");
+      if (curtain) {
+        const stage = q(curtain, "[data-curtain-stage]");
+        const range = q(curtain, "[data-curtain-range]");
+        const baseImg = q(curtain, "[data-curtain-base-img]");
+        const xrayImg = q(curtain, "[data-curtain-xray-img]");
+        const modeLabel = q(curtain, "[data-curtain-mode-label]");
+        const cliText = q(curtain, "[data-curtain-cli-text]");
+        let scene = "alpine";
+        let mode = "normals";
+        const setSplit = (pct) => {
+          stage?.style.setProperty("--split", `${pct}%`);
+          if (range) range.value = String(pct);
+        };
+        const syncCurtain = () => {
+          const base = curtain.getAttribute(`data-${scene}-base`);
+          const xray = curtain.getAttribute(
+            `data-${scene}-${mode === "steps" ? "steps" : "normals"}`,
+          );
+          const cli = curtain.getAttribute(`data-${scene}-cli`);
+          if (base && baseImg) baseImg.src = base;
+          if (xray && xrayImg) xrayImg.src = xray;
+          if (cli && cliText) cliText.textContent = cli;
+          if (modeLabel) {
+            modeLabel.textContent =
+              mode === "shaded"
+                ? "Full Shaded Render"
+                : mode === "steps"
+                  ? "GPU X-Ray · Ray Steps"
+                  : "GPU X-Ray · Surface Normals";
+          }
+          curtain.querySelectorAll("[data-curtain-scene]").forEach((b) => {
+            b.classList.toggle("is-active", b.getAttribute("data-curtain-scene") === scene);
+          });
+          curtain.querySelectorAll("[data-curtain-mode]").forEach((b) => {
+            b.classList.toggle("is-active", b.getAttribute("data-curtain-mode") === mode);
+          });
+        };
+        range?.addEventListener("input", () => {
+          setSplit(Number(range.value));
+          if (mode === "shaded") {
+            mode = "normals";
+            syncCurtain();
+          }
+        });
+        curtain.addEventListener("click", (e) => {
+          const btn = e.target instanceof Element ? e.target.closest("button") : null;
+          if (!btn) return;
+          const nextScene = btn.getAttribute("data-curtain-scene");
+          const nextMode = btn.getAttribute("data-curtain-mode");
+          if (nextScene) {
+            scene = nextScene;
+            if (mode === "shaded") setSplit(100);
+            else if (Number(range?.value ?? 58) > 90) setSplit(52);
+            syncCurtain();
+          } else if (nextMode) {
+            mode = nextMode;
+            const cur = Number(range?.value ?? 58);
+            setSplit(mode === "shaded" ? 100 : cur > 90 ? 52 : cur);
+            syncCurtain();
+          }
+        });
+      }
+
+      // 3. 8x8 u64 Bitwise Carve Sandbox
+      const lab = q(document, "[data-carve-lab]");
+      if (lab) {
+        const INIT_ORE = 0x00183c1800000000n;
+        const INIT_STONE = 0xffffffffffff0000n & ~INIT_ORE;
+        const FULL = 0xffffffffffffffffn;
+        let stone = INIT_STONE;
+        let ore = INIT_ORE;
+        let carved = 0n;
+        let brushR = 1;
+        let stoneDug = 0;
+        let oreDug = 0;
+        let dragging = false;
+        const hex = (v) => `0x${(v & FULL).toString(16).toUpperCase().padStart(16, "0")}`;
+        const pop = (v) => {
+          let n = 0;
+          for (let x = v & FULL; x; x &= x - 1n) n++;
+          return n;
+        };
+        const cells = Array.from(lab.querySelectorAll("[data-cell]"));
+        const paint = (mask = 0n, msg = "click or drag cells to carve") => {
+          for (const c of cells) {
+            const bit = 1n << BigInt(Number(c.getAttribute("data-cell")));
+            c.setAttribute(
+              "data-mat",
+              ore & bit ? "ore" : stone & bit ? "stone" : carved & bit ? "carved" : "air",
+            );
+          }
+          q(lab, '[data-reg="stone"]').textContent = hex(stone);
+          q(lab, '[data-reg="ore"]').textContent = hex(ore);
+          q(lab, '[data-reg="brush"]').textContent = hex(mask);
+          q(lab, '[data-reg="op"]').textContent = msg;
+          q(lab, '[data-yield="stone"]').textContent = String(stoneDug);
+          q(lab, '[data-yield="ore"]').textContent = String(oreDug);
+        };
+        const carveAt = (idx) => {
+          const cx = idx % 8;
+          const cy = Math.floor(idx / 8);
+          let mask = 0n;
+          for (let y = 0; y < 8; y++) {
+            for (let x = 0; x < 8; x++) {
+              if ((x - cx) ** 2 + (y - cy) ** 2 <= brushR * brushR) mask |= 1n << BigInt(y * 8 + x);
+            }
+          }
+          const hitS = pop(stone & mask);
+          const hitO = pop(ore & mask);
+          stone &= ~mask;
+          ore &= ~mask;
+          carved |= mask;
+          stoneDug += hitS;
+          oreDug += hitO;
+          paint(mask, `POPCNT(AND) => -${hitS} stone, -${hitO} ore`);
+        };
+        lab.addEventListener("click", (e) => {
+          const b = e.target instanceof Element ? e.target.closest("[data-brush]") : null;
+          if (!b) return;
+          const val = b.getAttribute("data-brush");
+          if (val === "reset") {
+            stone = INIT_STONE;
+            ore = INIT_ORE;
+            carved = 0n;
+            stoneDug = 0;
+            oreDug = 0;
+            paint(0n, "brick restored");
+            return;
+          }
+          brushR = Number(val);
+          lab.querySelectorAll("[data-brush]").forEach((btn) => {
+            if (btn.getAttribute("data-brush") !== "reset") {
+              btn.classList.toggle("is-active", btn === b);
+            }
+          });
+        });
+        lab.addEventListener("pointerdown", (e) => {
+          const c = e.target instanceof Element ? e.target.closest("[data-cell]") : null;
+          if (!c) return;
+          dragging = true;
+          carveAt(Number(c.getAttribute("data-cell")));
+        });
+        lab.addEventListener("pointerover", (e) => {
+          if (!dragging) return;
+          const c = e.target instanceof Element ? e.target.closest("[data-cell]") : null;
+          if (c) carveAt(Number(c.getAttribute("data-cell")));
+        });
+        window.addEventListener("pointerup", () => {
+          dragging = false;
+        });
+      }
+
+      // 4. Lite YouTube facade, <dialog> lightbox & clipboard copy
+      const dlg = document.getElementById("lightbox");
+      document.addEventListener("click", (e) => {
+        const el = e.target instanceof Element ? e.target : null;
+        if (!el) return;
+        const ytBtn = el.closest("[data-yt-trigger]");
+        if (ytBtn) {
+          const wrap = ytBtn.closest("[data-yt-id]");
+          const id = wrap?.getAttribute("data-yt-id");
+          if (wrap && id) {
+            const iframe = document.createElement("iframe");
+            iframe.src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0`;
+            iframe.title = "Svet Episode 01 devlog";
+            iframe.allow =
+              "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture";
+            iframe.allowFullscreen = true;
+            wrap.replaceChildren(iframe);
+          }
+          return;
+        }
+        const zoom = el.closest("[data-lightbox-src]");
+        if (zoom && dlg instanceof HTMLDialogElement) {
+          const img = q(dlg, "[data-lb-img]");
+          const cli = zoom.getAttribute("data-lightbox-cli") || "";
+          if (img instanceof HTMLImageElement) {
+            img.src = zoom.getAttribute("data-lightbox-src") || "";
+            img.alt = zoom.getAttribute("data-lightbox-shows") || "";
+          }
+          q(dlg, "[data-lb-title]").textContent = zoom.getAttribute("data-lightbox-title") || "";
+          q(dlg, "[data-lb-shows]").textContent = zoom.getAttribute("data-lightbox-shows") || "";
+          q(dlg, "[data-lb-cli]").textContent = cli;
+          q(dlg, "[data-lb-copy]").setAttribute("data-copy", cli);
+          dlg.showModal();
+          return;
+        }
+        if ((el.closest("[data-lb-close]") || el === dlg) && dlg instanceof HTMLDialogElement) {
+          dlg.close();
+          return;
+        }
+        const copyBtn = el.closest("button[data-copy]");
+        if (copyBtn && navigator.clipboard) {
+          const text = copyBtn.getAttribute("data-copy");
+          if (!text) return;
+          navigator.clipboard.writeText(text).then(() => {
+            const prev = copyBtn.textContent;
+            copyBtn.textContent = "Copied";
+            copyBtn.setAttribute("data-copied", "true");
+            setTimeout(() => {
+              copyBtn.textContent = prev || "Copy";
+              copyBtn.removeAttribute("data-copied");
+            }, 1600);
+          });
+        }
       });
-    });
+    })();
   </script>
 </BaseLayout>

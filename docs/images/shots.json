@@ -200,20 +200,6 @@
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
       "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): rippled/reflective turquoise-rim LIQUID lake reflecting volumetric cumulus/cirrus, gnarled canyon pinyons, shoreline boulders/driftwood and 3D froxel valley haze (--settle-far --frames 1200); tolerance 0.05 cell share at C 8, L 4"
     },
-    "ruins-canyon": {
-      "kind": "still",
-      "file": "ruins-canyon.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "canyon", "--time", "09:00", "--render", "1920x1080", "--frames", "4800"],
-      "still_at": 4799,
-      "tolerance": 0.05,
-      "cap_bytes": 300000,
-      "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): gnarled canyon pinyon pines, twisted junipers, boulders, desert scrub, volumetric clouds and 3D froxel canyon mist at frame 4799; tolerance 0.05 cell share at C 8, L 4"
-    },
     "ruins-night": {
       "kind": "still",
       "file": "ruins-night.webp",
@@ -249,12 +235,12 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "notre-dame", "--time", "16:45", "--lamp", "off", "--eye", "-740,-1060,200,45,14", "--render", "1920x1080", "--frames", "600"],
-      "still_at": 599,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "notre-dame", "--time", "16:45", "--lamp", "off", "--eye", "-340,-20,360,3,38", "--render", "1920x1080", "--frames", "300"],
+      "still_at": 299,
       "tolerance": 0.04,
       "cap_bytes": 300000,
-      "shows": "Notre-Dame de Paris at 5 cm voxel scale: unequal 69 m West Towers, 12.9 m West Rose bar tracery, two-tier 15 m flying buttresses, Parvis and Petit Bras Seine (Cathedrals)",
-      "note": "refreshed for v0.103.0 after Plans 0201 and 0205 (RTX 3080 Laptop, 2026-12-28): 5 cm pull-evaluated Gothic limestone West Front, 69 m bell-louvered towers, metallic lead roof, 96 m 1859 fleche, 12.9 m West and South Roses, two-tier 15 m flying buttresses, Parvis and Petit Bras Seine (--eye -740,-1060,200,45,14 at 16:45); tolerance 0.04 cell share at C 8, L 4"
+      "shows": "Notre-Dame de Paris at 5 cm voxel scale: 12.9 m stained-glass West Rose bar tracery, twin glazed lancets, Grande Galerie colonnade, Chimera Gallery and unequal 69 m West Towers (Cathedrals)",
+      "note": "reframed for v0.103.0 in Plan 0210 Phase 1 (RTX 3080 Laptop, 2026-12-29): zero graybox Parvis perimeter blocks; tight upward West Front framing (--eye -340,-20,360,3,38 at 16:45, frame 299); tolerance 0.04 cell share at C 8, L 4"
     },
     "take-ruins-canyon": {
       "kind": "take",
@@ -339,6 +325,12 @@
     }
   },
   "frozen": {
+    "nepal-tarn.webp": "v0.103.0 owner-captured Khumbu Himalayas Dingboche tarn & Ama Dablam still (01-nepal-dingboche-tarn-amadablam.png, cropped 26 px top/bottom to 1600x900, Plan 0210 Phase 1)",
+    "nepal-night.webp": "v0.103.0 owner-captured moonlit Khumbu Himalayas night cirrus still (02-nepal-khumbu-moonlit-night.png, cropped 26 px top/bottom to 1600x900, Plan 0210 Phase 1)",
+    "atoll-lagoon.webp": "v0.103.0 owner-captured tropical coral lagoon & Seychelles karst still (05-atoll-lagoon-cumulus-karst.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
+    "fungal-grove.webp": "v0.103.0 owner-captured giant fungal grove & 3D froxel god-rays still (03-flora-fungal-grove-godrays-low.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
+    "notre-dame-nave.webp": "v0.103.0 owner-captured 5 cm Notre-Dame nave clerestory god-rays still (12-notre-dame-clerestory-shafts.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
+    "castle-collapse.webp": "v0.103.0 owner-captured breached Gothic castle spire rigid-body collapse still (14-castle-spire-rigid-body-collapse.png, cropped clean of HUD chrome to 1600x900, Plan 0210 Phase 1)",
     "light/hall-settled-8192-frames.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-64-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-2048-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone"

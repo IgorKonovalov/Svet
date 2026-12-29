@@ -981,8 +981,8 @@ fn nepal_determinism_1t_vs_4t_and_pinned_vectors() {
         0x9a70_8f77_a838_4a4c,
         0xe87f_079c_1d04_53fe,
         0x44aa_bb3e_dcbd_d5aa,
-        0xcfbe_f666_2652_fe60,
-        0x7ea9_4e6e_757e_16f5,
+        0x1f50_c0c2_038f_8fc0,
+        0x3650_8401_c83a_40f7,
     ];
     const PINNED_MACRO: u64 = 0x6f77_ab6d_4e6b_bcac;
     assert_eq!(near_hash, PINNED_NEAR, "pinned near hash mismatch");

@@ -1128,3 +1128,78 @@ fn ruins_3d_box_hashes_match_baseline() {
         assert_eq!(chunk, veg_chunks[&c], "bounded chunk matches baseline");
     }
 }
+
+/// ADR-0150 / Plan 0212 Phase 3: all 6 `ruins` scatter layers have `0` items writing at `L5`
+/// (`far_copy(5) == None` and `0` `RuinsSurface::sample` calls at `L5`), while `TREES` pinyons
+/// and junipers (`38..58` voxels) retain `L4` far copies and sub-`3.2 m` undergrowth skips `L4`.
+#[test]
+fn ruins_far_copy_cutoff_skips_all_six_layers_at_l5() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::lod::{ClipCoord, MipRule};
+    use svet_world::plant::{PlantedSource, Scattered};
+    use svet_world::scatter::PlantSurface;
+
+    struct CountingSurface {
+        inner: ruins::vegetation::RuinsSurface,
+        calls: Arc<AtomicUsize>,
+    }
+
+    impl PlantSurface for CountingSurface {
+        fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            self.inner.sample(layer, xy)
+        }
+    }
+
+    let src = source();
+    let layers = shared_layers(src.seed(), &src.rows);
+    assert_eq!(layers.len(), 6, "expected 6 ruins scatter layers");
+    let mut trees_l4 = 0usize;
+    for (li, layer) in layers.iter().enumerate() {
+        for (ii, item) in layer.items.iter().enumerate() {
+            let max_dim = item.prefab.size().into_iter().max().unwrap_or(0);
+            assert!(
+                item.far_copy(5, svet_world::Rot::IDENTITY).is_none(),
+                "layer {li} item {ii} (max_dim={max_dim}) must skip L5"
+            );
+            if li == usize::from(TREES) {
+                assert!(
+                    (32..64).contains(&max_dim),
+                    "tree item {ii} max_dim={max_dim} expected in 32..64"
+                );
+                if item.far_copy(4, svet_world::Rot::IDENTITY).is_some() {
+                    trees_l4 += 1;
+                }
+            } else if max_dim < 32 {
+                assert!(
+                    item.far_copy(4, svet_world::Rot::IDENTITY).is_none(),
+                    "layer {li} item {ii} (max_dim={max_dim}) must skip L4"
+                );
+            }
+        }
+    }
+    assert!(
+        trees_l4 > 0,
+        "ruins TREES (>= 32 voxels) must retain L4 far copies"
+    );
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let sc = Scattered::new(
+        src.seed(),
+        layers.to_vec(),
+        CountingSurface {
+            inner: ruins::vegetation::RuinsSurface::new(src, &layers),
+            calls: Arc::clone(&calls),
+        },
+    )
+    .expect("scattered");
+    let planted = PlantedSource::new(src, sc);
+    let mut out = Chunk::default();
+    let _ = planted.coarse_chunk(ClipCoord::new(5, [0, 0, 0]), MipRule::Half, &mut out);
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        0,
+        "L5 coarse_chunk must make 0 RuinsSurface::sample calls"
+    );
+}

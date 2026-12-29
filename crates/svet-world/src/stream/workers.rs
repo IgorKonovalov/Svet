@@ -740,12 +740,15 @@ impl Queue {
         }
     }
 
-    /// The next load or clip job in the workers' order (ADR-0116), each queue nearest first
-    /// inside a class: the full loads inside the priority footprint (ADR-0104), the coarsest
-    /// level's clip jobs in view (exact frustum before turn margin, Plan 0161), the other full
-    /// loads (in-frustum surface-adjacent first), the coarsest level's casters under a swept
-    /// view (ADR-0119), the finer levels' clip jobs in view (coarser first, exact frustum
-    /// before turn margin), the LOD-only loads, the clip jobs out of view (coarser first).
+    /// The next load or clip job in the workers' order (ADR-0116, ADR-0150), each queue
+    /// nearest first inside a class:
+    /// `0` full loads inside the priority footprint (ADR-0104),
+    /// `1` exact-frustum coarsest clip jobs,
+    /// `2` remaining full loads (in-frustum surface-adjacent first),
+    /// `3` coarsest sun-sweep casters (ADR-0119) then exact-frustum finer clip jobs (coarser first),
+    /// `4` turn-margin clip jobs (coarsest then finer),
+    /// `5` LOD-only loads,
+    /// `6` outside clip jobs (coarser first).
     fn take(&mut self, focus: &SharedFocus) -> Option<Work> {
         let near = self.peek_near().map(|k| k.class());
         let clip = self.clip.last().map(ClipKey::class);

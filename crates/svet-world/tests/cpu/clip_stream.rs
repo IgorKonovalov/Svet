@@ -1443,3 +1443,158 @@ fn split_inner_and_outer_clip_residency_sizes_rings_independently() {
     assert!(s.stats().resident_clip[0] >= inner_ball);
     assert_eq!(s.stats().resident_clip[4], outer_ball);
 }
+
+/// ADR-0150 / Plan 0212 Phase 4: with a `10 deg` turn-margin frustum view and sun sweep,
+/// lockstep 1-worker ordering separates all seven worker classes strictly:
+/// `0` footprint `Tier::Full` < `1` exact-frustum `L5` < `2` other `Tier::Full`
+/// < `3` `PLACE_CASTER` then exact-frustum `L1..L4` < `4` `margin == true` `L5` then `L1..L4`
+/// < `5` `Tier::LodOnly` < `6` outside clip.
+#[test]
+fn frustum_first_clip_priority_demotes_turn_margin_behind_full_and_visible_finer() {
+    let v = frustum_view(0.0, -5.0, 60.0, 16.0 / 9.0, 10.0).with_sweep(toward(135.0, 25.0), 16_000);
+    let footprint = Footprint { half: 0, reach: 1 };
+    let at = VoxelCoord([224, 224, 224]);
+    let focus_chunk = at.chunk();
+    let r_full = 2i32;
+    let r_full2 = i64::from(r_full * r_full);
+
+    let source = Arc::new(Recording {
+        inner: Hills { seed: 11 },
+        calls: Mutex::new(Vec::new()),
+    });
+    let (world, mut res) = resident(World::new(&test_table()));
+    let mut cfg = config(
+        r_full,
+        Some(ClipResidency {
+            levels: 5,
+            r_clip: 3,
+            r_clip_inner: Some(2),
+            hysteresis: 1,
+            rule: MipRule::Half,
+        }),
+        1,
+    );
+    cfg.residency.r_lod = 3;
+    let mut s = Streamer::new(source.clone(), cfg);
+    s.set_lockstep(true);
+    s.set_priority(Some(footprint));
+    s.set_view(Some(v));
+    s.update(&[at]);
+    s.wait_idle(&mut res);
+
+    // Steady view on a subsequent update with identical view must trigger 0 view_epoch bumps.
+    let (pub_before, q_before) = s.view_epochs_for_test();
+    s.set_view(Some(v));
+    s.update(&[at]);
+    assert_eq!(
+        s.view_epochs_for_test(),
+        (pub_before, q_before),
+        "steady view must trigger 0 view_epoch bumps"
+    );
+    let _ = world.store().coords();
+
+    let calls = source.calls.lock().unwrap().clone();
+    let mut footprint_full = Vec::new();
+    let mut frustum_l5 = Vec::new();
+    let mut other_full = Vec::new();
+    let mut in_frustum_full = Vec::new();
+    let mut caster_l5 = Vec::new();
+    let mut frustum_finer = Vec::new();
+    let mut margin_l5 = Vec::new();
+    let mut margin_finer = Vec::new();
+    let mut lod_only = Vec::new();
+    let mut outside_clip = Vec::new();
+
+    for (i, &call) in calls.iter().enumerate() {
+        match call {
+            Call::Chunk(c) => {
+                if c.distance2(focus_chunk) > r_full2 {
+                    lod_only.push(i);
+                } else {
+                    let o = [0, 1, 2].map(|k| c.0[k] - focus_chunk.0[k]);
+                    if footprint.contains(o) {
+                        footprint_full.push(i);
+                    } else {
+                        other_full.push(i);
+                        if v.frustum_holds_chunk(focus_chunk, c) {
+                            in_frustum_full.push(i);
+                        }
+                    }
+                }
+            }
+            Call::Clip(clip_at) => {
+                let in_frustum = v.frustum_holds_clip(focus_chunk, clip_at);
+                let in_cone = in_frustum || v.holds_clip(focus_chunk, clip_at);
+                if in_frustum {
+                    if clip_at.level == 5 {
+                        frustum_l5.push(i);
+                    } else {
+                        frustum_finer.push(i);
+                    }
+                } else if in_cone {
+                    if clip_at.level == 5 {
+                        margin_l5.push(i);
+                    } else {
+                        margin_finer.push(i);
+                    }
+                } else if clip_at.level == 5 && v.sweeps_clip(focus_chunk, clip_at) {
+                    caster_l5.push(i);
+                } else {
+                    outside_clip.push(i);
+                }
+            }
+        }
+    }
+
+    for (name, bucket) in [
+        ("footprint_full", &footprint_full),
+        ("frustum_l5", &frustum_l5),
+        ("other_full", &other_full),
+        ("in_frustum_full", &in_frustum_full),
+        ("caster_l5", &caster_l5),
+        ("frustum_finer", &frustum_finer),
+        ("margin_l5", &margin_l5),
+        ("margin_finer", &margin_finer),
+        ("lod_only", &lod_only),
+        ("outside_clip", &outside_clip),
+    ] {
+        assert!(!bucket.is_empty(), "bucket {name} must be non-empty");
+    }
+
+    let check_before = |a_name: &str, a: &[usize], b_name: &str, b: &[usize]| {
+        let last_a = *a.last().unwrap();
+        let first_b = *b.first().unwrap();
+        assert!(
+            last_a < first_b,
+            "100% of {a_name} (last at {last_a}) must pop before {b_name} (first at {first_b})"
+        );
+    };
+
+    check_before("footprint_full", &footprint_full, "frustum_l5", &frustum_l5);
+    check_before("frustum_l5", &frustum_l5, "other_full", &other_full);
+    check_before("other_full", &other_full, "caster_l5", &caster_l5);
+    check_before(
+        "in_frustum_full",
+        &in_frustum_full,
+        "frustum_finer",
+        &frustum_finer,
+    );
+    check_before("in_frustum_full", &in_frustum_full, "margin_l5", &margin_l5);
+    check_before(
+        "in_frustum_full",
+        &in_frustum_full,
+        "margin_finer",
+        &margin_finer,
+    );
+    check_before("caster_l5", &caster_l5, "frustum_finer", &frustum_finer);
+    check_before("frustum_finer", &frustum_finer, "margin_l5", &margin_l5);
+    check_before(
+        "frustum_finer",
+        &frustum_finer,
+        "margin_finer",
+        &margin_finer,
+    );
+    check_before("margin_l5", &margin_l5, "margin_finer", &margin_finer);
+    check_before("margin_finer", &margin_finer, "lod_only", &lod_only);
+    check_before("lod_only", &lod_only, "outside_clip", &outside_clip);
+}

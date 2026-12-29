@@ -534,14 +534,30 @@ mod tests {
                 "{met} clip chunks meet the frame at {yaw} {pitch}"
             );
             let wide = ground(VIEW_MARGIN_DEG).len();
-            assert!(
-                bare.len() < wide,
-                "{} and {wide} at {yaw} {pitch}",
+            assert_eq!(
+                bare.len(),
+                wide,
+                "frustum-filtered far_ground is invariant to turn margin ({} vs {wide}) at {yaw} {pitch}",
                 bare.len()
             );
+            let wide_view = stream_view(&camera, size, VIEW_MARGIN_DEG);
+            let focus_chunk = focus.chunk();
+            let cone_wide = (-r..=r)
+                .flat_map(|x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| [x, y, z])))
+                .filter(|&[x, y, z]| {
+                    x * x + y * y + z * z <= r * r
+                        && wide_view.holds_clip(
+                            focus_chunk,
+                            svet_world::lod::ClipCoord::new(level, [c[0] + x, c[1] + y, c[2] + z]),
+                        )
+                })
+                .count();
+            assert!(
+                wide < cone_wide,
+                "exact frustum ({wide}) must stay strictly smaller than widened turn-margin cone ({cone_wide}) at {yaw} {pitch}"
+            );
             println!(
-                "{yaw} {pitch}: {met} meet the frame, {} in the cone, {wide} with the margin",
-                bare.len()
+                "{yaw} {pitch}: {met} meet the frame, {wide} in the frustum, {cone_wide} in the widened cone"
             );
         }
     }

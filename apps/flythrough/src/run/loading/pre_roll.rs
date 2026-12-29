@@ -180,7 +180,12 @@ impl Run {
         let mirror = &mut gfx.mirror;
         let reach = (self.args.top_span(), self.live_switch()[5]);
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
+            let view = crate::run::far::swept_view(
+                &camera,
+                frame,
+                crate::run::far::VIEW_MARGIN_DEG,
+                reach,
+            );
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
@@ -278,7 +283,8 @@ impl Run {
                 l.progress.enter(Startup::Coarse);
                 l.progress.next();
                 if let Some(level) = self.far_ground_level() {
-                    // The far ground's syncs keep the pre-roll's: no time budget.
+                    // Unscreened runs keep no time budget through `Stage::Far`; under
+                    // `--loading-screen on`, `enter_far_ground` time-slices syncs to `slice_ms`.
                     self.end_pre_roll(frame, &p, &s);
                     return self.enter_far_ground(gfx, level, p.camera, l);
                 }
@@ -317,13 +323,23 @@ impl Run {
         camera: Camera,
         l: &mut Loading,
     ) -> Stage {
+        // Under `--loading-screen on`, keep `Stage::Far` uploads time-sliced to `slice_ms` so
+        // no single far-ground sync stalls the loading frame loop (`p95 <= 40 ms`, ADR-0150).
+        if l.screen.is_some() {
+            gfx.mirror
+                .set_sync_budget_time(Some(Duration::from_secs_f64(l.slice_ms * 1e-3)));
+        }
         self.set_far(gfx);
         let r_clip = self
             .stream
             .as_ref()
             .and_then(|s| s.streamer.config().residency.clip)
             .map_or(crate::run::far::R_CLIP, |c| c.radius_for(level));
-        let view = crate::run::far::stream_view(&camera, gfx.frame.output_size(), 0.0);
+        let view = crate::run::far::stream_view(
+            &camera,
+            gfx.frame.output_size(),
+            crate::run::far::VIEW_MARGIN_DEG,
+        );
         let waiting = startup::far_ground(level, r_clip, voxel_of(camera.position), &view);
         l.progress.set(0, Some(waiting.len() as u64));
         Stage::Far(Box::new(FarGround {
@@ -339,7 +355,8 @@ impl Run {
     }
 
     /// One tick of the far ground: the stream updated toward the start's view, polled into
-    /// the mirror, and the mirror synced with no time budget; it ends once every listed clip
+    /// the mirror, and the mirror synced (time-sliced to `slice_ms` under `--loading-screen on`,
+    /// or with no time budget on unscreened runs); it ends once every listed clip
     /// chunk is mirrored. Then the run's own sync budget is back and the far field is placed
     /// (`Run::place_far`), so the first world frame draws the coarsest level wherever the
     /// full tier and the finer levels have not landed. A start whose chunks cannot arrive
@@ -357,7 +374,12 @@ impl Run {
         let mut busy = false;
         let reach = (self.args.top_span(), self.live_switch()[5]);
         if let Some(stream) = self.stream.as_mut() {
-            let view = crate::run::far::swept_view(&camera, frame, 0.0, reach);
+            let view = crate::run::far::swept_view(
+                &camera,
+                frame,
+                crate::run::far::VIEW_MARGIN_DEG,
+                reach,
+            );
             stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             stream.tick_ms.push(ms_since(self.start));

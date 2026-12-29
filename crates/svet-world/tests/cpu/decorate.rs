@@ -916,3 +916,147 @@ fn sites_find_every_anchor() {
     assert!(found > 100, "{found} anchors");
     assert!(calls[0] * 10 < calls[1], "anchor calls {calls:?}");
 }
+
+/// Counting wrapper around an inner source that tracks `coarse_chunk` and `coarse_halo` calls.
+struct CountingCoarse<S> {
+    inner: S,
+    coarse_chunks: std::sync::atomic::AtomicUsize,
+    coarse_halos: std::sync::atomic::AtomicUsize,
+}
+
+impl<S: WorldSource> WorldSource for CountingCoarse<S> {
+    fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+        self.inner.chunk(coord, out);
+    }
+
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        self.coarse_chunks
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.inner.coarse_chunk(at, rule, out)
+    }
+
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        self.coarse_halos
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.inner.coarse_halo(at, rule, out)
+    }
+}
+
+/// Decoration capped at `MAX_COARSE_LEVEL = 3` that counts every `decide` call.
+struct CappedRule(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+impl Decoration for CappedRule {
+    const REACH: u8 = 2;
+    const MAX_COARSE_LEVEL: u8 = 3;
+    const ANCHORS: bool = false;
+
+    fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if n.material() == STONE && n.exposed(Face::PosZ) {
+            MOSS
+        } else {
+            n.material()
+        }
+    }
+}
+
+/// ADR-0150 / Plan 0212 Phase 3: `DecoratedSource::{coarse_chunk, coarse_halo}` delegates
+/// directly to `self.inner` without calling `decide` or allocating `Halo` buffers when
+/// `at.level > MAX_COARSE_LEVEL`.
+#[test]
+fn max_coarse_level_delegates_without_halo_allocation() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let decides1 = Arc::new(AtomicUsize::new(0));
+    let decides2 = Arc::new(AtomicUsize::new(0));
+    let inner = CountingCoarse {
+        inner: PlaneBoxSource::new(STONE).with_box([0, 0, 0], [32, 32, 32], STONE),
+        coarse_chunks: AtomicUsize::new(0),
+        coarse_halos: AtomicUsize::new(0),
+    };
+    let deco = DecoratedSource::new(inner, CappedRule(Arc::clone(&decides1)), 7)
+        .then(CappedRule(Arc::clone(&decides2)));
+
+    // At L3 (`<= MAX_COARSE_LEVEL`): `coarse_chunk` reads `inner.coarse_halo` and runs `decide`.
+    let at3 = ClipCoord::new(3, [0, 0, 0]);
+    let mut out3 = Chunk::default();
+    assert_eq!(
+        deco.coarse_chunk(at3, MipRule::Half, &mut out3),
+        ClipFill::Cells
+    );
+    assert!(decides1.load(Ordering::Relaxed) > 0);
+    assert!(decides2.load(Ordering::Relaxed) > 0);
+    assert_eq!(deco.inner().coarse_halos.load(Ordering::Relaxed), 1);
+
+    // At L4 and L5 (`> MAX_COARSE_LEVEL`): `coarse_chunk` delegates straight to
+    // `inner.coarse_chunk` (0 `inner.coarse_halo` calls, 0 `decide` calls), and `coarse_halo`
+    // delegates straight to `inner.coarse_halo` (0 `decide` calls).
+    for level in 4..=svet_world::lod::CLIP_LEVELS {
+        decides1.store(0, Ordering::Relaxed);
+        decides2.store(0, Ordering::Relaxed);
+        deco.inner().coarse_chunks.store(0, Ordering::Relaxed);
+        deco.inner().coarse_halos.store(0, Ordering::Relaxed);
+        let at = ClipCoord::new(level, [0, 0, 0]);
+        let (mut got, mut want) = (Chunk::default(), Chunk::default());
+        let fg = deco.coarse_chunk(at, MipRule::Half, &mut got);
+        let fw = deco
+            .inner()
+            .inner
+            .coarse_chunk(at, MipRule::Half, &mut want);
+        assert_eq!(fg, fw, "L{level} fill matches inner");
+        assert_eq!(got, want, "L{level} cells match inner");
+        assert_eq!(
+            decides1.load(Ordering::Relaxed),
+            0,
+            "L{level} pass1 skipped"
+        );
+        assert_eq!(
+            decides2.load(Ordering::Relaxed),
+            0,
+            "L{level} pass2 skipped"
+        );
+        assert_eq!(
+            deco.inner().coarse_chunks.load(Ordering::Relaxed),
+            1,
+            "L{level} direct chunk"
+        );
+        assert_eq!(
+            deco.inner().coarse_halos.load(Ordering::Relaxed),
+            0,
+            "L{level} zero halo"
+        );
+
+        let mut got_h = Halo::around(at.chunk, 2);
+        let mut want_h = Halo::around(at.chunk, 2);
+        let fhg = deco.coarse_halo(at, MipRule::Half, &mut got_h);
+        let fhw = deco
+            .inner()
+            .inner
+            .coarse_halo(at, MipRule::Half, &mut want_h);
+        assert_eq!(fhg, fhw, "L{level} halo fill matches inner");
+        for z in 0..8 {
+            for y in 0..8 {
+                for x in 0..8 {
+                    let v = VoxelCoord([x, y, z]);
+                    assert_eq!(got_h.get(v), want_h.get(v), "L{level} halo cell {v:?}");
+                }
+            }
+        }
+        assert_eq!(
+            decides1.load(Ordering::Relaxed),
+            0,
+            "L{level} halo pass1 skipped"
+        );
+        assert_eq!(
+            decides2.load(Ordering::Relaxed),
+            0,
+            "L{level} halo pass2 skipped"
+        );
+        assert_eq!(
+            deco.inner().coarse_halos.load(Ordering::Relaxed),
+            1,
+            "L{level} direct halo"
+        );
+    }
+}
