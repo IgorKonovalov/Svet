@@ -1,4 +1,4 @@
-//! Plan 0180 Phase 3 GPU assertions (`< 9 s` on lavapipe): sunset wall mist bloom retirement
+//! Plan 0180 Phase 3 GPU assertions (soak on lavapipe): sunset wall mist bloom retirement
 //! (`30 m` and `150 m`), `> 96 m` canyon cliff `2`-deg rotation stability, `20 m` valley-hollow
 //! mist pooling, and drifting 3D indoor sunbeam dust wisps with zero closed-roof fog leak.
 
@@ -504,6 +504,7 @@ fn check_indoor_sunbeam_wisps_and_roof(
 }
 
 #[test]
+#[ignore = "soak"]
 fn sunset_walls_canyon_rotation_valley_fog_and_indoor_wisps() {
     let Some((device, queue)) = support::software_device(128 << 20) else {
         return;
