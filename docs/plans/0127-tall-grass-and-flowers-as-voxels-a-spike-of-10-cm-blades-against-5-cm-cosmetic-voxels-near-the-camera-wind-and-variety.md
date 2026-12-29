@@ -103,7 +103,7 @@ pub struct Wind {
 | 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius | human | done (picked `2.5 cm`; requested `R = 32 m`, sparser taller tufts, and host-face shadow/albedo match) |
 | 3: Lock `2.5 cm` grain, `32 m` sparse tuft ring, host-face shadow seam fix and wildflowers | dev | done |
 | 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | done |
-| 5: Owner window — wind gusts, wildflower mix and entity trails | human | not started |
+| 5: Owner window — wind gusts, wildflower mix and entity trails | human | done (approved `"1 meadow is amazing, pass"`, `"2 pass"` at defaults `Wind { strength: 3.0, gust_scale_m: 14.0, gust_speed: 3.5 }`, `PUSH_RECOVERY_S = 2.2 s`) |
 | 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | not started |
 
 ### Notes
@@ -117,7 +117,7 @@ pub struct Wind {
 - **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`
 - **Budget readings:** `docs/nfr.md` §2 `gpu:hit` / Rich forms and §3 misc VRAM on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Outstanding `human` phases:** none
 
 ## Followups
 
