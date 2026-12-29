@@ -426,6 +426,11 @@ pub struct LookArgs {
     pub(crate) grass: svet_render::settings::Grass,
     /// Whether `--grass` was explicitly given on the command line (shown in start notice).
     pub(crate) grass_given: bool,
+    /// `--wind off|STRENGTH[,DIR[,SCALE[,SPEED]]]`: stateless directional gust wind
+    /// (`RenderSettings::wind`, ADR-0129, Plan 0127).
+    pub(crate) wind: svet_render::settings::Wind,
+    /// Whether `--wind` was explicitly given on the command line (shown in start notice).
+    pub(crate) wind_given: bool,
 }
 
 /// The light store's and the live queue's flags.

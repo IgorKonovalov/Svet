@@ -76,24 +76,18 @@ impl Frame {
         );
         self.liquid
             .sync_wave_uniform(&self.queue, water_wave.as_ref());
-        let subvoxel = self.subvoxel.prepare(
-            crate::subvoxel::SubvoxelPrepareArgs {
-                device,
-                queue: &self.queue,
-                binds: &self.binds,
-                fill_layout: self.pipes.layout(P_SUBVOXEL_CLAMP),
-                world,
-                eye_vox: views[0].origin,
-                boxes: &uni.boxes,
-                edit_overflow: uni.edit_overflow,
-            },
+        let subvoxel = self.prepare_subvoxel(
             encoder,
+            world,
+            views[0].origin,
+            &uni.boxes,
+            uni.edit_overflow,
         );
         let hit_waves = self.liquid.hit_wave_inputs(water_wave.as_ref());
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
@@ -109,6 +103,7 @@ impl Frame {
                 Res::Tex(hit_waves[1]),
                 Res::Buf(&self.subvoxel.hit_uniform),
                 Res::Buf(self.subvoxel.hit_data_buffer()),
+                Res::Tex(self.subvoxel.hit_push_texture()),
             ],
         );
         // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.

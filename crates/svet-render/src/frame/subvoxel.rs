@@ -4,16 +4,47 @@ use super::encode::{Binds, frame_pass, frame_pass_3d};
 use super::*;
 
 impl Frame {
-    /// Sets the active cosmetic near-camera sub-voxel meadow grass grain (`ADR-0129`,
-    /// `Plan 0127`).
+    /// Sets the active cosmetic near-camera sub-voxel meadow grass mode (`ADR-0129`, `Plan 0127`).
     pub(crate) fn set_grass(&mut self, grass: crate::settings::Grass) {
         self.subvoxel.set_grass(grass);
+    }
+
+    /// Sets the stateless directional gust wind for cosmetic near-camera vegetation (`ADR-0129`).
+    pub(crate) fn set_wind(&mut self, wind: crate::settings::Wind) {
+        self.subvoxel.set_wind(wind);
     }
 
     /// Registers which `MaterialId`s sprout cosmetic sub-voxel grass on exposed top faces
     /// (`ADR-0129`; empty slice disables sprouting on scenes without grass surfaces).
     pub fn set_grass_materials(&mut self, materials: &[svet_world::MaterialId]) {
         self.subvoxel.set_grass_materials(materials);
+    }
+
+    /// Prepares the per-frame sub-voxel ring dispatch plan and entity push texture upload.
+    pub(super) fn prepare_subvoxel(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        world: &GpuWorld,
+        eye_vox: [f32; 3],
+        boxes: &[[[i32; 3]; 2]],
+        edit_overflow: bool,
+    ) -> Option<crate::subvoxel::SubvoxelDispatchPlan> {
+        let entity_boxes: Vec<[[f32; 3]; 2]> = self.entities.drawn_entity_boxes().collect();
+        self.subvoxel.prepare(
+            crate::subvoxel::SubvoxelPrepareArgs {
+                device: &self.device,
+                queue: &self.queue,
+                binds: &self.binds,
+                fill_layout: self.pipes.layout(P_SUBVOXEL_CLAMP),
+                world,
+                eye_vox,
+                dt_s: self.dt,
+                boxes,
+                edit_overflow,
+                entity_boxes: &entity_boxes,
+            },
+            encoder,
+        )
     }
 
     /// Builds the `"subvoxel fill"` compute dispatches (clamp/clear/fill) for the active frame

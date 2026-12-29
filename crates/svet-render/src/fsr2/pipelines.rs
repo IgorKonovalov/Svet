@@ -170,6 +170,7 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
             (6, RG32F),
             (7, RGBA8),
             (8, Io::ReadStorage),
+            (9, Io::Uniform),
         ],
     },
     FsrPassSpec {

@@ -102,7 +102,7 @@ pub struct Wind {
 | 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow | dev | done |
 | 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius | human | done (picked `2.5 cm`; requested `R = 32 m`, sparser taller tufts, and host-face shadow/albedo match) |
 | 3: Lock `2.5 cm` grain, `32 m` sparse tuft ring, host-face shadow seam fix and wildflowers | dev | done |
-| 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | not started |
+| 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | done |
 | 5: Owner window — wind gusts, wildflower mix and entity trails | human | not started |
 | 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | not started |
 
@@ -110,6 +110,7 @@ pub struct Wind {
 
 - **Phase 1 deviations & findings:** Packed `2.5 cm` (`4x`) slots as `1`-bit `32^3` occupancy + `64`-word `2`-bit column variant map + `12`-word header (`4,400 B`/slot -> `5,719` slots in `24 MiB`) rather than raw `2`-bit `32^3` (`3,054` slots) so `3,912` occupied bricks on hilly `R = 20 m` meadows run with `overflow = 0` inside `<= 26 MiB` (`25.23 MiB` reserved). Changed `hit.wgsl` binding 9 (`glass_sky_e`) from `ReadStorage` to `Uniform` so adding unified `subvoxel_data` keeps `hit.wgsl` at `13` storage buffers (`device.rs` limits unchanged). Noted `+0.88 ms` `gpu:atrous` cost on sub-voxel hits (`hit_axis = -1`) for Phase 3 baked-face fast-path cleanup.
 - **Phase 3 deviations & findings:** Sized the `2.5 cm` slot pool to `23.625 MiB` (`5,630` slots) inside `25.78 MiB` (`25.84 MiB <= 26 MiB` with Phase 4 push texture) and moved `32^3` occupancy generation into workgroup shared memory before slot allocation so `R = 32 m` meadows run at `overflow = 0` (`5,199 / 5,630` peak on `--spawn meadow`, `1,942` on `ruins`). Added `subvoxel_host_voxel` in `mirror.wgsl` and set `HIT_AXIS = 2` + host-terrain `gradient27_normal` blend in `hit.wgsl`, eliminating the tree-shadow seam and reclaiming 100% of Phase 1's `+0.88 ms` `gpu:atrous` cost (`1.155 -> 0.267 ms`).
+- **Phase 4 deviations & findings:** Fed `EntityPushField` automatically from `EntityMirror::drawn_entity_boxes` (`128 x 128` `Rg16Float` `64 KiB` texture at `0.5 m`/cell = `64 m` span, total reservation `25.84 MiB <= 26 MiB`) with zero new consumer API. Kept `Frame::set_wind` crate-private (`FRAME_PUB_FNS = 75` unchanged) and named the Look menu toggle `grass wind` to avoid colliding with `Group::Weather`'s `wind` slider.
 
 ### Close triggers
 

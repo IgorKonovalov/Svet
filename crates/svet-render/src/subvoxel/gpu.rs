@@ -1,5 +1,5 @@
-//! GPU resources and per-frame dispatch preparation for the toroidal sub-voxel vegetation ring
-//! (`ADR-0129`, `Plan 0127`).
+//! GPU resources and per-frame dispatch preparation for the toroidal sub-voxel vegetation ring,
+//! directional gust wind and decaying entity push-bending texture (`ADR-0129`, `Plan 0127`).
 
 use std::sync::{Mutex, OnceLock};
 
@@ -7,8 +7,9 @@ use svet_world::MaterialId;
 
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
-use crate::settings::Grass;
+use crate::settings::{Grass, Wind};
 
+use super::push::{EntityPushField, EntityPushGpu};
 use super::ring::{DEFAULT_RING_RADIUS_M, RingTracker, RingWork, TAPER_SPAN_M};
 use super::{
     SUBVOXEL_DATA_BYTES, SUBVOXEL_DIR_BASE, SUBVOXEL_DIR_LEN, SUBVOXEL_MAT_MASK_BASE,
@@ -35,8 +36,10 @@ pub(crate) struct SubvoxelPrepareArgs<'a> {
     pub(crate) fill_layout: &'a wgpu::BindGroupLayout,
     pub(crate) world: &'a GpuWorld,
     pub(crate) eye_vox: [f32; 3],
+    pub(crate) dt_s: f32,
     pub(crate) boxes: &'a [[[i32; 3]; 2]],
     pub(crate) edit_overflow: bool,
+    pub(crate) entity_boxes: &'a [[[f32; 3]; 2]],
 }
 
 /// GPU dispatches recorded right before `"hit"` when the ring shifted, streamed or took edits.
@@ -47,21 +50,32 @@ pub(crate) struct SubvoxelDispatchPlan {
     pub(crate) need_clamp: bool,
 }
 
+#[derive(Default)]
+struct WindAndPushSim {
+    time_s: f64,
+    prev_time_s: f64,
+    push: EntityPushField,
+}
+
 /// Sub-voxel vegetation state owned by [`crate::Frame`].
 pub(crate) struct SubvoxelState {
     pub(crate) grass: Grass,
+    pub(crate) wind: Wind,
     pub(crate) ring_radius_m: f32,
     /// `65,536`-bit host-material mask packed into `2,048` `u32` words.
     mat_mask: Vec<u32>,
     mat_mask_dirty: std::sync::atomic::AtomicBool,
     has_grass_materials: bool,
-    /// Uniform read by `hit.wgsl` (`subvoxel_walk.wgsl`) every frame.
+    /// Uniform read by `hit.wgsl` (`subvoxel_walk.wgsl`) and `fsr2/input.wgsl` every frame.
     pub(crate) hit_uniform: wgpu::Buffer,
     /// `16`-byte sentinel bound by `hit.wgsl` while inactive (`0 B` pool VRAM).
     placeholder: wgpu::Buffer,
     /// Fixed `<= 26 MiB` pool allocated once on the first active frame.
     pool: OnceLock<SubvoxelPoolGpu>,
+    /// Camera-centered `64 KiB` decaying entity push texture (lazily allocated with the pool).
+    push_gpu: EntityPushGpu,
     tracker: Mutex<RingTracker>,
+    sim: Mutex<WindAndPushSim>,
 }
 
 impl SubvoxelState {
@@ -84,6 +98,7 @@ impl SubvoxelState {
         );
         Self {
             grass: Grass::default(),
+            wind: Wind::default(),
             ring_radius_m: DEFAULT_RING_RADIUS_M,
             mat_mask: vec![0u32; SUBVOXEL_MAT_MASK_WORDS as usize],
             mat_mask_dirty: std::sync::atomic::AtomicBool::new(false),
@@ -91,7 +106,9 @@ impl SubvoxelState {
             hit_uniform,
             placeholder,
             pool: OnceLock::new(),
+            push_gpu: EntityPushGpu::new(device),
             tracker: Mutex::new(RingTracker::default()),
+            sim: Mutex::new(WindAndPushSim::default()),
         }
     }
 
@@ -103,6 +120,10 @@ impl SubvoxelState {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .mark_dirty();
         }
+    }
+
+    pub(crate) fn set_wind(&mut self, wind: Wind) {
+        self.wind = wind.clamped();
     }
 
     pub(crate) fn set_ring_radius_m(&mut self, radius_m: f32) {
@@ -174,6 +195,7 @@ impl SubvoxelState {
             };
             self.mat_mask_dirty
                 .store(true, std::sync::atomic::Ordering::Relaxed);
+            let _ = self.push_gpu.ensure_texture(device);
             SubvoxelPoolGpu {
                 data,
                 work_clear,
@@ -184,7 +206,7 @@ impl SubvoxelState {
         })
     }
 
-    /// Storage buffer bound by `hit.wgsl`: the `25.03 MiB` pool when active, else `16 B` sentinel.
+    /// Storage buffer bound by `hit.wgsl`: the `25.66 MiB` pool when active, else `16 B` sentinel.
     pub(crate) fn hit_data_buffer(&self) -> &wgpu::Buffer {
         if self.grass.enabled()
             && self.has_grass_materials
@@ -195,11 +217,15 @@ impl SubvoxelState {
         &self.placeholder
     }
 
-    /// Fixed up-front VRAM bytes reserved for sub-voxel buffers (`0` while never activated).
+    /// `128 x 128` `Rg16Float` entity push texture (`64 KiB`) when active, else `1x1` placeholder.
+    pub(crate) fn hit_push_texture(&self) -> &wgpu::Texture {
+        self.push_gpu.active_texture()
+    }
+
+    /// Fixed up-front VRAM bytes reserved for sub-voxel buffers + push texture (`<= 26 MiB`).
     pub(crate) fn reserved_bytes(&self) -> u64 {
         if self.pool.get().is_some() {
-            // `data` (`25.03 MiB`) + two `64 KiB` work lists (`128 KiB`).
-            SUBVOXEL_DATA_BYTES + 2 * SUBVOXEL_WORK_BYTES
+            SUBVOXEL_DATA_BYTES + 2 * SUBVOXEL_WORK_BYTES + self.push_gpu.reserved_bytes()
         } else {
             0
         }
@@ -252,8 +278,8 @@ impl SubvoxelState {
         }
     }
 
-    /// Updates uniforms, clears the directory on full rebuilds, and builds the GPU dispatch plan
-    /// for the active frame (returns `None` when disabled or idle).
+    /// Updates uniforms, steps wind time and the entity push texture, clears the directory on
+    /// full rebuilds, and builds the GPU dispatch plan for the active frame.
     pub(crate) fn prepare(
         &self,
         args: SubvoxelPrepareArgs<'_>,
@@ -262,12 +288,14 @@ impl SubvoxelState {
         let SubvoxelPrepareArgs {
             device,
             queue,
-            binds,
-            fill_layout,
+            binds: _,
+            fill_layout: _,
             world,
             eye_vox,
+            dt_s,
             boxes,
             edit_overflow,
+            entity_boxes,
         } = args;
         let active = self.grass.enabled() && self.has_grass_materials;
         if !active {
@@ -294,6 +322,34 @@ impl SubvoxelState {
         let voxel_size = world.voxel_size();
         let radius_m = self.ring_radius_m;
 
+        // Advance wind phase clock and entity push field.
+        let (time_s, prev_time_s, push_origin, push_active) = {
+            let mut sim = self
+                .sim
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let dt = if dt_s.is_finite() {
+                dt_s.clamp(0.0, 0.25)
+            } else {
+                0.0
+            };
+            sim.prev_time_s = sim.time_s;
+            sim.time_s += f64::from(dt);
+            sim.push
+                .step(eye_vox, voxel_size, dt, entity_boxes.iter().copied());
+            let push_origin = sim.push.uniform_origin(voxel_size);
+            let push_active = sim.push.is_active();
+            if let Some(bytes) = sim.push.take_upload_bytes() {
+                self.push_gpu.upload(device, queue, bytes);
+            }
+            (
+                sim.time_s as f32,
+                sim.prev_time_s as f32,
+                push_origin,
+                push_active,
+            )
+        };
+
         let (work, origin, cam_brick, r_bricks) = {
             let mut tr = self
                 .tracker
@@ -314,7 +370,10 @@ impl SubvoxelState {
             (work, tr.origin, tr.cam_brick, tr.r_bricks)
         };
 
-        let mut base_uni = SubvoxelUniform {
+        let w = self.wind.clamped();
+        let [wdx, wdy] = w.dir_xy();
+        let wind_k = std::f32::consts::TAU / w.gust_scale_m.max(1.0);
+        let base_uni = SubvoxelUniform {
             origin_mode: [origin[0], origin[1], origin[2], self.grass.mode_code()],
             cam_radius: [eye_vox[0], eye_vox[1], eye_vox[2], radius_m],
             taper: [
@@ -326,9 +385,30 @@ impl SubvoxelState {
             pool_info: [SUBVOXEL_SLOT_WORDS, SUBVOXEL_MAX_SLOTS, 4, 0],
             box_min: [0, 0, 0, r_bricks],
             cam_brick: [cam_brick[0], cam_brick[1], cam_brick[2], 0],
+            wind_params: [wdx, wdy, w.strength, wind_k],
+            wind_time: [
+                w.gust_speed,
+                time_s,
+                prev_time_s,
+                if push_active { 1.0 } else { 0.0 },
+            ],
+            push_origin,
         };
         queue.write_buffer(&self.hit_uniform, 0, bytemuck::bytes_of(&base_uni));
+        self.build_dispatch_plan(&args, pool, encoder, work, base_uni)
+    }
 
+    fn build_dispatch_plan(
+        &self,
+        args: &SubvoxelPrepareArgs<'_>,
+        pool: &SubvoxelPoolGpu,
+        encoder: &mut wgpu::CommandEncoder,
+        work: RingWork,
+        mut base_uni: SubvoxelUniform,
+    ) -> Option<SubvoxelDispatchPlan> {
+        let (device, queue, binds, fill_layout) =
+            (args.device, args.queue, args.binds, args.fill_layout);
+        let r_bricks = base_uni.box_min[3];
         match work {
             RingWork::Idle => None,
             RingWork::FullRebuild {
@@ -336,8 +416,6 @@ impl SubvoxelState {
                 box_min,
                 box_size,
             } => {
-                // Zero the 16-word allocator header (`0..64 B`) and the 2 MiB directory cleanly,
-                // leaving `mat_mask` untouched.
                 encoder.clear_buffer(&pool.data, 0, Some(16 * 4));
                 encoder.clear_buffer(
                     &pool.data,
@@ -346,7 +424,7 @@ impl SubvoxelState {
                 );
                 base_uni.origin_mode = [origin[0], origin[1], origin[2], self.grass.mode_code()];
                 base_uni.box_min = [box_min[0], box_min[1], box_min[2], r_bricks];
-                base_uni.pool_info[3] = 0; // 0 => 3D full-box rebuild
+                base_uni.pool_info[3] = 0;
                 queue.write_buffer(&pool.fill_uniform, 0, bytemuck::bytes_of(&base_uni));
                 let fill_bind = binds.io(
                     device,

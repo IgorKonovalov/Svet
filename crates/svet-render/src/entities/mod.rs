@@ -263,6 +263,11 @@ impl EntityMirror {
         self.instances.any_marks()
     }
 
+    /// World-voxel AABBs `[lo, hi]` of all currently drawn non-ghost entities (`Plan 0127`).
+    pub(crate) fn drawn_entity_boxes(&self) -> impl Iterator<Item = [[f32; 3]; 2]> + '_ {
+        self.instances.drawn_entity_boxes()
+    }
+
     /// Bytes the mirror's buffer occupies: the tree, the instances and the pool. The marks
     /// buffer is `MARK_BUFFER_BYTES` beside it.
     pub fn bytes(&self) -> u64 {

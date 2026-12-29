@@ -46,6 +46,7 @@ impl Frame {
             clouds: self.clouds.quality,
             weather: self.weather.quality,
             grass: self.subvoxel.grass,
+            wind: self.subvoxel.wind,
         }
     }
 
@@ -153,6 +154,9 @@ impl Frame {
         }
         if any("grass") {
             self.set_grass(s.grass);
+        }
+        if any("wind.") {
+            self.set_wind(s.wind);
         }
         if any("volumetrics") || any("clouds") || any("weather") {
             let cap = self.rubble_capacity();

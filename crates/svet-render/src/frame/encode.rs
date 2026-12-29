@@ -896,6 +896,7 @@ impl Frame {
                         layer: &t.layer,
                         edits: &self.state.edits,
                         liquid_rec: self.liquid.rec_buffer(liquid_active),
+                        subvoxel_uniform: &self.subvoxel.hit_uniform,
                         output: &t.output,
                         blue_noise: &self.state.blue_noise,
                         cur: c,

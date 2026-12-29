@@ -150,6 +150,10 @@ impl Run {
             out.push_str(", grass ");
             out.push_str(self.modes.grass.name());
         }
+        if self.args.look.wind_given || self.modes.wind != svet_render::settings::Wind::default() {
+            out.push_str(", ");
+            out.push_str(&crate::hud::grass::format_wind_label(self.modes.wind));
+        }
         out.push_str("  ");
         out.push_str(super::hud_feed::KEYS_BANNER);
     }

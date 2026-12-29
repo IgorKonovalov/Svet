@@ -23,6 +23,9 @@ struct SvFillUniform {
     pool_info: vec4<u32>,
     box_min: vec4<i32>,
     cam_brick: vec4<i32>,
+    wind_params: vec4<f32>,
+    wind_time: vec4<f32>,
+    push_origin: vec4<f32>,
 };
 
 struct SvBufferRw {

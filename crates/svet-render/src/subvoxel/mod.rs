@@ -8,6 +8,7 @@
 //! `svet-sim`, `svet-audio` and `svet-net`.
 
 mod gpu;
+pub(crate) mod push;
 pub(crate) mod ring;
 
 pub(crate) use self::gpu::{SubvoxelDispatchPlan, SubvoxelPrepareArgs, SubvoxelState};
@@ -83,9 +84,15 @@ pub(crate) struct SubvoxelUniform {
     pub(crate) box_min: [i32; 4],
     /// Camera brick coordinate (`xyz`), plus `fill_count` in `w` (for incremental batching).
     pub(crate) cam_brick: [i32; 4],
+    /// `x`: `cos(dir)`, `y`: `sin(dir)`, `z`: `strength`, `w`: `TAU / gust_scale_m`.
+    pub(crate) wind_params: [f32; 4],
+    /// `x`: `gust_speed`, `y`: `time_s`, `z`: `prev_time_s`, `w`: `push_active` (`0` or `1`).
+    pub(crate) wind_time: [f32; 4],
+    /// `x`: push grid origin x (vox), `y`: origin y (vox), `z`: `inv_cell_vox`, `w`: reserved.
+    pub(crate) push_origin: [f32; 4],
 }
 
-const _: () = assert!(size_of::<SubvoxelUniform>() == 96);
+const _: () = assert!(size_of::<SubvoxelUniform>() == 144);
 
 /// Pool residency and reservation readout (`docs/nfr.md` §3).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

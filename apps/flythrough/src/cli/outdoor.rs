@@ -258,6 +258,12 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 ))
             },
         ),
+    ]
+}
+
+/// Cosmetic near-camera sub-voxel vegetation flags (`ADR-0129`, `Plan 0127`): `--grass`, `--wind`.
+fn vegetation_flags() -> Vec<Flag<Parsing>> {
+    vec![
         Flag::value(
             &["--grass"],
             "off|on",
@@ -270,7 +276,61 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+        Flag::value(
+            &["--wind"],
+            "off|STRENGTH[,DIR[,SCALE[,SPEED]]]",
+            "stateless directional gust wind for sub-voxel grass (ADR-0129, Plan 0127): off \
+             or 0 (bit-still), or strength 0..12 with optional direction_deg, gust_scale_m \
+             and gust_speed [3,35,14,3.5]",
+            |p: &mut Parsing, v| {
+                p.args.look.wind = parse_wind_flag(v)?;
+                p.args.look.wind_given = true;
+                Ok(())
+            },
+        ),
     ]
+}
+
+fn parse_wind_flag(v: &super::table::Val<'_>) -> Result<svet_render::settings::Wind, String> {
+    let raw = v.text.trim();
+    let mut w = svet_render::settings::Wind::default();
+    if raw.eq_ignore_ascii_case("off") {
+        w.strength = 0.0;
+        return Ok(w);
+    }
+    let parts: Vec<&str> = raw.split(',').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return Err(v.takes("off or STRENGTH[,DIR[,SCALE[,SPEED]]]"));
+    }
+    let parse_f = |s: &str| {
+        s.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .ok_or_else(|| v.takes("finite number"))
+    };
+    w.strength = parse_f(parts[0])?;
+    if !(0.0..=12.0).contains(&w.strength) {
+        return Err(v.takes("strength in 0..=12"));
+    }
+    if let Some(&s) = parts.get(1) {
+        w.direction_deg = parse_f(s)?.rem_euclid(360.0);
+    }
+    if let Some(&s) = parts.get(2) {
+        let sc = parse_f(s)?;
+        if !(4.0..=64.0).contains(&sc) {
+            return Err(v.takes("gust_scale_m in 4..=64"));
+        }
+        w.gust_scale_m = sc;
+    }
+    if let Some(&s) = parts.get(3) {
+        let sp = parse_f(s)?;
+        if !(0.0..=20.0).contains(&sp) {
+            return Err(v.takes("gust_speed in 0..=20"));
+        }
+        w.gust_speed = sp;
+    }
+    Ok(w.clamped())
 }
 
 impl super::Args {
@@ -462,6 +522,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(moon_flags());
     flags.extend(tree_flags());
     flags.extend(media_flags());
+    flags.extend(vegetation_flags());
     flags.extend(key_face_flags());
     flags.extend(exposure_flags());
     vec![Section {

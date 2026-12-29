@@ -157,6 +157,22 @@ const INERT: &[(&str, Why)] = &[
         "grass",
         Why::Absent("grass host materials (Frame::set_grass_materials)"),
     ),
+    (
+        "wind.direction_deg",
+        Why::Absent("grass host materials (Frame::set_grass_materials)"),
+    ),
+    (
+        "wind.strength",
+        Why::Absent("grass host materials (Frame::set_grass_materials)"),
+    ),
+    (
+        "wind.gust_scale_m",
+        Why::Absent("grass host materials (Frame::set_grass_materials)"),
+    ),
+    (
+        "wind.gust_speed",
+        Why::Absent("grass host materials (Frame::set_grass_materials)"),
+    ),
 ];
 
 /// Settings set on the defaults before a row's flip.

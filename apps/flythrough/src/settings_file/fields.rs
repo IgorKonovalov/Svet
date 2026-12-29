@@ -713,6 +713,12 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--grass")
     .with_menu("grass"),
+    float_row!("wind.direction_deg", Live, 0.0, 360.0, wind.direction_deg),
+    float_row!("wind.strength", Live, 0.0, 12.0, wind.strength)
+        .with_flag("--wind")
+        .with_menu("grass wind"),
+    float_row!("wind.gust_scale_m", Live, 4.0, 64.0, wind.gust_scale_m),
+    float_row!("wind.gust_speed", Live, 0.0, 20.0, wind.gust_speed),
 ];
 
 #[cfg(test)]

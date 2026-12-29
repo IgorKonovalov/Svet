@@ -265,8 +265,10 @@ pub struct RenderSettings {
     /// ADR-0031); `Live`. `Portable` uses `Low`, `Floor`/`Performance`/`High` use `Medium`, and
     /// `Rich` uses `High`.
     pub weather: WeatherQuality,
-    /// Cosmetic near-camera sub-voxel meadow grass grain (`ADR-0129`, `Plan 0127`); `Live`.
+    /// Cosmetic near-camera sub-voxel meadow grass (`ADR-0129`, `Plan 0127`); `Live`.
     pub grass: Grass,
+    /// Stateless directional gust wind for cosmetic vegetation (`ADR-0129`, `Plan 0127`); `Live`.
+    pub wind: Wind,
 }
 
 impl Default for RenderSettings {
@@ -385,6 +387,7 @@ impl RenderSettings {
             clouds: CloudQuality::Medium,
             weather: WeatherQuality::Medium,
             grass: Grass::On,
+            wind: Wind::default(),
         };
         match p {
             Profile::Floor => floor,
@@ -513,6 +516,10 @@ impl RenderSettings {
         ("clouds", Live),
         ("weather", Live),
         ("grass", Live),
+        ("wind.direction_deg", Live),
+        ("wind.strength", Live),
+        ("wind.gust_scale_m", Live),
+        ("wind.gust_speed", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -551,6 +558,15 @@ impl RenderSettings {
         ("set_clouds_quality", &["clouds"]),
         ("set_weather_quality", &["weather"]),
         ("set_grass", &["grass"]),
+        (
+            "set_wind",
+            &[
+                "wind.direction_deg",
+                "wind.strength",
+                "wind.gust_scale_m",
+                "wind.gust_speed",
+            ],
+        ),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -958,6 +974,10 @@ impl RenderSettings {
             "clouds" => other(&mut s.clouds, CloudQuality::Medium, CloudQuality::Off),
             "weather" => other(&mut s.weather, WeatherQuality::Medium, WeatherQuality::Off),
             "grass" => other(&mut s.grass, Grass::On, Grass::Off),
+            "wind.direction_deg" => other(&mut s.wind.direction_deg, 35.0, 120.0),
+            "wind.strength" => other(&mut s.wind.strength, 3.0, 8.0),
+            "wind.gust_scale_m" => other(&mut s.wind.gust_scale_m, 14.0, 24.0),
+            "wind.gust_speed" => other(&mut s.wind.gust_speed, 3.5, 7.0),
             _ => return None,
         }
         Some(s)
@@ -980,6 +1000,7 @@ impl RenderSettings {
         } else {
             1.0
         };
+        s.wind = s.wind.clamped();
         s
     }
 
@@ -1169,3 +1190,4 @@ mod grass;
 mod picks;
 #[cfg(test)]
 mod tests;
+mod wind;
