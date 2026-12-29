@@ -90,6 +90,17 @@ pub(super) const P_FALL_MAP_CLOSE: usize = 33;
 pub(super) const P_FALL_MAP_SCATTER: usize = 34;
 pub(super) const P_RUBBLE_STEP: usize = 35;
 pub(super) const P_FAR_SKIRT: usize = 36;
+pub(super) const P_SUBVOXEL_CLAMP: usize = 37;
+pub(super) const P_SUBVOXEL_CLEAR: usize = 38;
+pub(super) const P_SUBVOXEL_FILL: usize = 39;
+
+/// Toroidal sub-voxel vegetation fill & clear compute modules (`subvoxel_fill.wgsl`, ADR-0129).
+const SUBVOXEL_FILL_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    crate::subvoxel::SUBVOXEL_FILL_WGSL,
+];
 
 /// Tier 3 GPU micro-rubble collision and floor-sleep compute modules (`rubble_step.wgsl`,
 /// ADR-0138, Plan 0196 Phase 1).
@@ -189,7 +200,7 @@ const LIGHT_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// (`composite_hdr_compose`), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 37] = [
+pub(crate) const PASSES: [PassSpec; 40] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -819,6 +830,36 @@ pub(crate) const PASSES: [PassSpec; 37] = [
                 Io::Uint,
             ]),
         ],
+        lazy: true,
+    },
+    // Toroidal sub-voxel vegetation clamp, clear and fill passes (`subvoxel_fill.wgsl`, ADR-0129):
+    // lazy-built only when `RenderSettings::grass != Grass::Off`.
+    PassSpec {
+        label: "subvoxel clamp",
+        modules: SUBVOXEL_FILL_MODULES,
+        entry: "subvoxel_clamp",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::Own(&[Io::Uniform, Io::Storage, Io::ReadStorage]),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "subvoxel clear",
+        modules: SUBVOXEL_FILL_MODULES,
+        entry: "subvoxel_clear",
+        constants: &[],
+        groups: &[W, E, Group::SharedWith(P_SUBVOXEL_CLAMP)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "subvoxel fill",
+        modules: SUBVOXEL_FILL_MODULES,
+        entry: "subvoxel_fill",
+        constants: &[],
+        groups: &[W, E, Group::SharedWith(P_SUBVOXEL_CLAMP)],
         lazy: true,
     },
 ];

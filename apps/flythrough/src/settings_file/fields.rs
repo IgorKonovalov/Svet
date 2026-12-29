@@ -11,8 +11,8 @@ use svet_render::{
     bake::{ReachMode, Slice},
     exposure::Exposure,
     settings::{
-        ApplyClass, DRIFT_CELL_RANGE_M, EntitySunShadow, GRAIN_CELLS_RANGE, MAX_BLOOM_LEVELS,
-        MissingLight, NormalMode, RenderScale, ViewMode, WaterReflection,
+        ApplyClass, DRIFT_CELL_RANGE_M, EntitySunShadow, GRAIN_CELLS_RANGE, Grass,
+        MAX_BLOOM_LEVELS, MissingLight, NormalMode, RenderScale, ViewMode, WaterReflection,
     },
 };
 
@@ -703,6 +703,22 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--weather")
     .with_menu("weather"),
+    choice_row!(
+        "grass",
+        Live,
+        &["off", "on"],
+        Grass::name,
+        Grass::from_name,
+        grass
+    )
+    .with_flag("--grass")
+    .with_menu("grass"),
+    float_row!("wind.direction_deg", Live, 0.0, 360.0, wind.direction_deg),
+    float_row!("wind.strength", Live, 0.0, 12.0, wind.strength)
+        .with_flag("--wind")
+        .with_menu("grass wind"),
+    float_row!("wind.gust_scale_m", Live, 4.0, 64.0, wind.gust_scale_m),
+    float_row!("wind.gust_speed", Live, 0.0, 20.0, wind.gust_speed),
 ];
 
 #[cfg(test)]

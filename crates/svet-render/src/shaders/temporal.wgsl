@@ -278,7 +278,16 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             nf = shadow_normal_of(rec, ray.d);
         }
         lift_n = nf;
-        var voxel = store_voxel(rec.p, nf);
+        var voxel = select(
+            store_voxel(rec.p, nf),
+            subvoxel_host_voxel(rec.p),
+            !on_entity && rec.subvoxel != 0u,
+        );
+        let p_store = select(
+            rec.p,
+            vec3<f32>(rec.p.x, rec.p.y, f32(voxel.z + 1)),
+            !on_entity && rec.subvoxel != 0u,
+        );
         let face = store_face(axis, nf);
         let head = store_head();
         var c = vec4<f32>(0.0);
@@ -352,17 +361,17 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 estimate = rv.x;
                 rec_face = true;
                 rec_tint = select(shared_sky_tint, vec3<f32>(1.0), dig_held);
-            } else if (!no_record_holds(rec.p, nf, drawn)) {
+            } else if (!no_record_holds(p_store, nf, drawn)) {
                 // The seeded hold, or a covered face under the held one (ADR-0118): the reset
                 // pair's seed is the no-record value.
-                estimate = no_record_value(head, vec3<i32>(rec_voxel.x >> 6u, rec_voxel.y >> 6u, rec_voxel.z >> 6u), face, rec.p, nf).x;
+                estimate = no_record_value(head, vec3<i32>(rec_voxel.x >> 6u, rec_voxel.y >> 6u, rec_voxel.z >> 6u), face, p_store, nf).x;
             }
             var sv = rv;
             if (sv.y == 0.0) {
-                sv = store_sky_fallback(head, voxel, face, rec.p, nf, drawn);
+                sv = store_sky_fallback(head, voxel, face, p_store, nf, drawn);
             }
             if (COUNT_STORE) {
-                source = sky_source(head, voxel, face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
+                source = sky_source(head, voxel, face, p_store, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
                 seed = vec4<f32>(sv.x, 0.0, sv.x, f32(SKY_HISTORY));
@@ -437,7 +446,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         || (sky_cast && stored && !on_entity && !rec_face && (params.history & 1u) != 0u);
     if (rec.found && hist && !in_edit(rec.p)) {
         let vi = view_of(gid.xy);
-        if (!rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE
+        if (!rec.entity && rec.subvoxel == 0u && rec.axis >= 0 && normal_mode() == NORMAL_FACE
             && (params.lighting & LIGHTING_HOOK_NO_STAIR) == 0u) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }

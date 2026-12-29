@@ -266,6 +266,78 @@ fn media_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
+/// Cosmetic near-camera sub-voxel vegetation flags (`ADR-0129`, `Plan 0127`): `--grass`, `--wind`.
+fn vegetation_flags() -> Vec<Flag<Parsing>> {
+    vec![
+        Flag::value(
+            &["--grass"],
+            "off|on",
+            "near-camera cosmetic 2.5 cm sub-voxel meadow grass and wildflowers (ADR-0129, \
+             Plan 0127): off (disabled, 0 B) or on (2.5 cm, 32^3/brick) [profile default]",
+            |p: &mut Parsing, v| {
+                p.args.look.grass =
+                    v.named(svet_render::settings::Grass::from_name, "off or on")?;
+                p.args.look.grass_given = true;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--wind"],
+            "off|STRENGTH[,DIR[,SCALE[,SPEED]]]",
+            "stateless directional gust wind for sub-voxel grass (ADR-0129, Plan 0127): off \
+             or 0 (bit-still), or strength 0..12 with optional direction_deg, gust_scale_m \
+             and gust_speed [3,35,14,3.5]",
+            |p: &mut Parsing, v| {
+                p.args.look.wind = parse_wind_flag(v)?;
+                p.args.look.wind_given = true;
+                Ok(())
+            },
+        ),
+    ]
+}
+
+fn parse_wind_flag(v: &super::table::Val<'_>) -> Result<svet_render::settings::Wind, String> {
+    let raw = v.text.trim();
+    let mut w = svet_render::settings::Wind::default();
+    if raw.eq_ignore_ascii_case("off") {
+        w.strength = 0.0;
+        return Ok(w);
+    }
+    let parts: Vec<&str> = raw.split(',').collect();
+    if parts.is_empty() || parts.len() > 4 {
+        return Err(v.takes("off or STRENGTH[,DIR[,SCALE[,SPEED]]]"));
+    }
+    let parse_f = |s: &str| {
+        s.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|x| x.is_finite())
+            .ok_or_else(|| v.takes("finite number"))
+    };
+    w.strength = parse_f(parts[0])?;
+    if !(0.0..=12.0).contains(&w.strength) {
+        return Err(v.takes("strength in 0..=12"));
+    }
+    if let Some(&s) = parts.get(1) {
+        w.direction_deg = parse_f(s)?.rem_euclid(360.0);
+    }
+    if let Some(&s) = parts.get(2) {
+        let sc = parse_f(s)?;
+        if !(4.0..=64.0).contains(&sc) {
+            return Err(v.takes("gust_scale_m in 4..=64"));
+        }
+        w.gust_scale_m = sc;
+    }
+    if let Some(&s) = parts.get(3) {
+        let sp = parse_f(s)?;
+        if !(0.0..=20.0).contains(&sp) {
+            return Err(v.takes("gust_speed in 0..=20"));
+        }
+        w.gust_speed = sp;
+    }
+    Ok(w.clamped())
+}
+
 impl super::Args {
     /// The media the run starts with: `--mist`'s mist, else the source's, the dawn mist under
     /// `--source outdoor` (the hills, the forest) and none under any other; its base on
@@ -331,19 +403,19 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     let mut flags = vec![
         Flag::value(
             &["--spawn"],
-            "outside|inside|forest|grove|edge|vista|south|far-south",
+            "outside|inside|forest|grove|edge|meadow|vista|south|far-south",
             "where --source outdoor starts: 30 m before the cave mouth facing it, 2 m up, \
                  3 m inside the tunnel facing out, 64 m north of the mouth facing north, \
                  2 m up, 10 degrees down, the same in the core of the giant grove nearest the \
-                 forest spawn on the seed's region map, or on the border between a grove and \
-                 a glade nearest it; or 30 m over the ground facing north, level, at the \
-                 forest spawn, 262 m south of the mouth or 557 m south of it (the far \
-                 field's forest views) [outside]",
+                 forest spawn on the seed's region map, on the border between a grove and \
+                 a glade nearest it, or in the core of the open grassy glade (meadow); or 30 m \
+                 over the ground facing north, level, at the forest spawn, 262 m south of the \
+                 mouth or 557 m south of it (the far field's forest views) [outside]",
             |p: &mut Parsing, v| {
                 let names = Spawn::ALL.map(|s| (s.name(), s));
                 p.args.outdoor.spawn = v.word(
                     &names,
-                    "outside, inside, forest, grove, edge, vista, south or far-south",
+                    "outside, inside, forest, grove, edge, meadow, vista, south or far-south",
                 )?;
                 Ok(())
             },
@@ -455,6 +527,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(moon_flags());
     flags.extend(tree_flags());
     flags.extend(media_flags());
+    flags.extend(vegetation_flags());
     flags.extend(key_face_flags());
     flags.extend(exposure_flags());
     vec![Section {

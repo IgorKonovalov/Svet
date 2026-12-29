@@ -364,6 +364,12 @@ pub fn grove_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
     core_column(map, Kind::GiantGrove, from)
 }
 
+/// `--spawn meadow`'s column: the core of the open grassy glade whose site is nearest `from`
+/// ([`core_column`], `Plan 0127`).
+pub fn meadow_column(map: &Regions, from: [i32; 2]) -> Option<[i32; 2]> {
+    core_column(map, Kind::Glade, from)
+}
+
 /// `--spawn edge`'s column: the first column on square rings of 48 voxels about `from` (out
 /// to 300 rings, 1.44 km) whose nearest two sites are a giant grove's and a glade's and which
 /// lies within 24 voxels of their border. Groves and glades are rarer than the other kinds, so

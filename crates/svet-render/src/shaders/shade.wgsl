@@ -646,7 +646,16 @@ fn shade_px(gid: vec3<u32>) {
             // `direct_out` directly (and its tinted GGX joins `spec_out`) without changing
             // untinted hits.
             let sa = store_cardinal(rec.axis, n, ns);
-            let sv = store_voxel(rec.p, sa.nf);
+            let sv = select(
+                store_voxel(rec.p, sa.nf),
+                subvoxel_host_voxel(rec.p),
+                rec.subvoxel != 0u,
+            );
+            let p_store = select(
+                rec.p,
+                vec3<f32>(rec.p.x, rec.p.y, f32(sv.z + 1)),
+                rec.subvoxel != 0u,
+            );
             let sf = store_face(sa.axis, sa.nf);
             let kv3 = sun_visibility_3d(rec, ns);
             if (kv3.x >= 0.0) {
@@ -670,7 +679,7 @@ fn shade_px(gid: vec3<u32>) {
                 }
                 let drawn = sky_ray_drawn();
                 let baked = use_store
-                    && (probe.face_baked || sky_chained(probe, sf, rec.p, ns, drawn))
+                    && (probe.face_baked || sky_chained(probe, sf, p_store, ns, drawn))
                     && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
                 if (!baked) {
                     var open = 0.0;

@@ -553,3 +553,20 @@ pub fn fall_map(frame: &Frame) -> Option<wgpu::Texture> {
 pub fn fall_map_stats(frame: &Frame) -> crate::fall_map::FallMapStats {
     frame.weather.fall_map_stats()
 }
+
+/// Sets the outer sub-voxel ring radius in metres (`4.0..=44.0 m`, default `32.0 m`, `ADR-0129`).
+pub fn set_grass_ring_radius_m(frame: &mut Frame, radius_m: f32) {
+    frame.subvoxel.set_ring_radius_m(radius_m);
+}
+
+/// Fixed up-front VRAM bytes reserved for the sub-voxel directory, pool and work lists (`0`
+/// while never activated; `<= 26 MiB` once active, `ADR-0129`).
+pub fn subvoxel_reserved_bytes(frame: &Frame) -> u64 {
+    frame.subvoxel.reserved_bytes()
+}
+
+/// Reads back live slot count, pool bytes and overflow count from the GPU sub-voxel allocator
+/// header (`ADR-0129`).
+pub fn subvoxel_stats(frame: &Frame) -> crate::subvoxel::SubvoxelStats {
+    frame.subvoxel.read_stats(&frame.device, &frame.queue)
+}

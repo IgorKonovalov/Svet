@@ -18,6 +18,8 @@
 //                                        one voxel (the depth-clip pass's edit flag)
 //   8  storage, read     liquid_rec_in   per-pixel liquid surface record (ADR-0029), read only
 //                                        when `LIGHTING2_LIQUID` is set
+//   9  uniform           sv_wind         sub-voxel vegetation wind uniform (`SubvoxelUniform`),
+//                                        for previous-frame swaying blade reprojection (ADR-0129)
 //
 // Motion: where the hit of pixel `px` was in the frame before (`prev_world`: a moved entity
 // part's voxel through the part's transform of the frame before, any other hit where it is;
@@ -54,6 +56,63 @@ struct Fsr2InputTuning {
 @group(2) @binding(6) var motion_out: texture_storage_2d<rg32float, write>;
 @group(2) @binding(7) var reactive_out: texture_storage_2d<rgba8unorm, write>;
 @group(2) @binding(8) var<storage, read> liquid_rec_in: array<vec4<u32>>;
+
+struct SvWindUniform {
+    origin_mode: vec4<i32>,
+    cam_radius: vec4<f32>,
+    taper: vec4<f32>,
+    pool_info: vec4<u32>,
+    box_min: vec4<i32>,
+    cam_brick: vec4<i32>,
+    wind_params: vec4<f32>,
+    wind_time: vec4<f32>,
+    push_origin: vec4<f32>,
+};
+
+@group(2) @binding(9) var<uniform> sv_wind: SvWindUniform;
+
+// Stateless wind displacement matching `subvoxel_walk.wgsl::svw_wind_base` so windswept
+// sub-voxel blades reproject cleanly in FSR 2 (`0` at `strength == 0`, ADR-0076 rule 1).
+fn sv_wind_disp(world_xy: vec2<f32>, h_vox: f32, time_s: f32) -> vec2<f32> {
+    let strength = sv_wind.wind_params.z;
+    if (strength <= 0.0 || h_vox <= 0.0) {
+        return vec2<f32>(0.0);
+    }
+    let dir = sv_wind.wind_params.xy;
+    let perp = vec2<f32>(-dir.y, dir.x);
+    let k = sv_wind.wind_params.w;
+    let speed = sv_wind.wind_time.x;
+    let pos_m = world_xy * params.voxel_size;
+    let u = dot(pos_m, dir);
+    let v = dot(pos_m, perp);
+    let phase1 = k * (u - speed * time_s) + 0.55 * sin(0.65 * k * v);
+    let gust1 = 0.5 + 0.5 * sin(phase1);
+    let phase2 = 2.13 * k * (u - 1.25 * speed * time_s) + 1.37 * k * v + 1.7;
+    let gust2 = 0.5 + 0.5 * sin(phase2);
+    let gust = 0.28 + 0.52 * (gust1 * gust1) + 0.20 * gust2;
+    let flutter = sin(2.4 * (pos_m.x * 1.3 + pos_m.y * 0.9) - (2.2 + 0.55 * speed) * time_s);
+    let h_norm = clamp(h_vox / 5.0, 0.0, 1.2);
+    let amp = min(strength * 0.18, 2.2) * (h_norm * h_norm);
+    var disp = dir * (amp * gust) + perp * (amp * 0.16 * flutter);
+    let dlen = length(disp);
+    if (dlen > 1.85) {
+        disp *= 1.85 / dlen;
+    }
+    return disp;
+}
+
+fn sv_est_height_vox(variant: u32) -> f32 {
+    if (variant == 1u) {
+        return 0.8;
+    }
+    if (variant == 2u || variant == 4u || variant == 5u) {
+        return 2.4;
+    }
+    if (variant == 3u || variant == 6u) {
+        return 3.8;
+    }
+    return 4.6;
+}
 
 // A motion that leaves the screen: FSR finds no history there.
 const OFF_SCREEN: vec2<f32> = vec2<f32>(-4.0, -4.0);
@@ -143,8 +202,18 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (rec.found) {
             let z = dot(rec.p - v.origin, v.fwd);
             depth = in_tuning.near / max(z, 1e-6);
-            if (!still || entity_moved(rec)) {
-                let q = reproject_centered(prev, v.jitter, prev_world(rec));
+            let wind_on = rec.subvoxel != 0u && sv_wind.wind_params.z > 0.0;
+            if (!still || entity_moved(rec) || wind_on) {
+                var p_prev = prev_world(rec);
+                if (wind_on) {
+                    let h_est = sv_est_height_vox(rec.subvoxel);
+                    let d_cur = sv_wind_disp(rec.p.xy, h_est, sv_wind.wind_time.y);
+                    let d_prev = sv_wind_disp(rec.p.xy, h_est, sv_wind.wind_time.z);
+                    let delta = d_cur - d_prev;
+                    p_prev = vec3<f32>(p_prev.x - delta.x, p_prev.y - delta.y, p_prev.z);
+                    reactive = max(reactive, min(0.40, length(delta) * 2.5));
+                }
+                let q = reproject_centered(prev, v.jitter, p_prev);
                 motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);
             }
         } else if (!still) {

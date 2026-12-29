@@ -794,6 +794,11 @@ pub const NAMES: &[Name] = &[
         "0.2 m dirty-tile weather FallMap slanted trace and 17x17 morphological closing",
     ),
     scope(
+        "gpu:subvoxel fill",
+        Gpu,
+        "toroidal sub-voxel vegetation ring clear and lazy GPU fill (ADR-0129)",
+    ),
+    scope(
         "gpu:water wave",
         Gpu,
         "the toroidal 2D shallow-water heightfield and bathymetry cache stepped",

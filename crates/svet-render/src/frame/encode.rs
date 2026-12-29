@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 40] = [
+pub const FRAME_PASSES: [&str; 41] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -21,6 +21,7 @@ pub const FRAME_PASSES: [&str; 40] = [
     "cloud bsm",
     "far raster",
     "fall map",
+    "subvoxel fill",
     "water wave",
     "hit",
     "sky aerial",
@@ -131,6 +132,7 @@ pub(super) struct Binds<'a> {
     pub(super) rubble_step: Option<crate::rubble::RubbleStepPlan>,
     pub(super) rubble_draw: Option<crate::rubble::RubbleDrawPlan>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
+    pub(super) subvoxel: Option<crate::subvoxel::SubvoxelDispatchPlan>,
     pub(super) clouds_bind: wgpu::BindGroup,
     pub(super) clouds_bsm_bind: wgpu::BindGroup,
     pub(super) cloud_passes: Option<CloudPassBinds>,
@@ -766,6 +768,7 @@ impl Frame {
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
         let fall_map = self.fall_map_dispatches(binds);
         let water_wave = self.water_wave_dispatches(binds);
+        let subvoxel = self.subvoxel_dispatches(binds);
         let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
         let (probe_bind, gather_bind, updates) = self.probe_binds(encoder, uni, &mut p);
@@ -834,6 +837,7 @@ impl Frame {
             cloud_bsm,
             Dispatches::default(),
             fall_map,
+            subvoxel,
             water_wave,
             hit,
             aerial,
@@ -892,6 +896,7 @@ impl Frame {
                         layer: &t.layer,
                         edits: &self.state.edits,
                         liquid_rec: self.liquid.rec_buffer(liquid_active),
+                        subvoxel_uniform: &self.subvoxel.hit_uniform,
                         output: &t.output,
                         blue_noise: &self.state.blue_noise,
                         cur: c,
