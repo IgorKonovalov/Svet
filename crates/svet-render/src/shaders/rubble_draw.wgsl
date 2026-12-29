@@ -537,16 +537,8 @@ fn rd_exposure_now() -> f32 {
     return rubble.cam_misc2.y;
 }
 
-fn rd_aces(x: vec3<f32>) -> vec3<f32> {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
 fn rd_display(x: vec3<f32>) -> vec3<f32> {
-    var m = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((rubble.draw_info.x & RD_IDENTITY_TONE) == 0u) {
-        m = rd_aces(max(x, vec3<f32>(0.0)));
-    }
-    return pow(m, vec3<f32>(1.0 / 2.2));
+    return tone_map_display(x, (rubble.draw_info.x & RD_IDENTITY_TONE) != 0u);
 }
 
 fn rd_shade_face(

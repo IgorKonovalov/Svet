@@ -79,7 +79,7 @@ impl OutdoorArgs {
 pub const OUTDOOR_MIN: f32 = 1e-4;
 
 /// The `--source` values in the flag's order, which the in-process switch cycles through.
-pub const SOURCES: [RunMode; 10] = [
+pub const SOURCES: [RunMode; 11] = [
     RunMode::Cave,
     RunMode::Level,
     RunMode::Showcase,
@@ -90,6 +90,7 @@ pub const SOURCES: [RunMode; 10] = [
     RunMode::Mountains,
     RunMode::Specimens,
     RunMode::Nepal,
+    RunMode::Crystals,
 ];
 
 /// The source after `mode` in [`SOURCES`], back to the first after the last; a world that is
@@ -103,16 +104,18 @@ pub fn next_source(mode: RunMode) -> RunMode {
 pub(super) fn source_flags() -> Vec<Flag<Parsing>> {
     vec![Flag::value(
         &["--source"],
-        "cave|level|showcase|outdoor|ruins|beach|notre-dame|mountains|specimens|nepal",
+        "cave|level|showcase|outdoor|ruins|beach|notre-dame|mountains|specimens|nepal|crystals",
         "the world: the streamed cave, the level, the showcase, the outdoor hills, the ruins \
          demo's canyon, the tropical atoll beach, 5 cm Notre-Dame de Paris, the kilometre-relief \
-         alpine mountains, the flora specimens studio or the 1:1 Upper Khumbu Nepal Himalayas",
+         alpine mountains, the flora specimens studio, the 1:1 Upper Khumbu Nepal Himalayas or the \
+         endless seven-hue crystal cavern",
         |p: &mut Parsing, v| {
             let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
             let mode = v.word(
                 &names,
-                "cave, level, showcase, outdoor, ruins, beach, notre-dame, mountains, specimens or nepal",
+                "cave, level, showcase, outdoor, ruins, beach, notre-dame, mountains, specimens, nepal or crystals",
             )?;
+            p.given.crystals = mode == RunMode::Crystals;
             p.given.level = mode == RunMode::Level;
             p.given.showcase = mode == RunMode::Showcase;
             p.given.outdoor = mode == RunMode::Outdoor;
@@ -499,14 +502,14 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
         ),
         Flag::value(
             &["--switch-to"],
-            "cave|level|showcase|outdoor|ruins|beach|notre-dame|mountains|specimens|nepal",
+            "cave|level|showcase|outdoor|ruins|beach|notre-dame|mountains|specimens|nepal|crystals",
             "the source every in-process switch (--switch-at, the menu's source entry) goes \
                  to, instead of the next in --source's order (tests)",
             |p: &mut Parsing, v| {
                 let names = SOURCES.map(|m| (m.source_name().unwrap_or(""), m));
                 p.args.switch_to = Some(v.word(
                     &names,
-                    "cave, level, showcase, outdoor, ruins, beach, notre-dame, mountains, specimens or nepal",
+                    "cave, level, showcase, outdoor, ruins, beach, notre-dame, mountains, specimens, nepal or crystals",
                 )?);
                 Ok(())
             },

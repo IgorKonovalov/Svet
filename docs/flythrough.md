@@ -14,6 +14,7 @@ and flag are the code:
 cargo run --release -p flythrough                       # the streamed cave
 cargo run --release -p flythrough -- --level            # the bounded level
 cargo run --release -p flythrough -- --source showcase  # the showcase cavern
+cargo run --release -p flythrough -- --source crystals  # the endless seven-hue crystal cave
 cargo run --release -p flythrough -- --source outdoor --time 12:00
 cargo run --release -p flythrough -- --source beach --shot shore
 cargo run --release -p flythrough -- --source mountains --shot lake --time 08:00
@@ -265,6 +266,10 @@ cargo run --release -p flythrough -- --source showcase \
 # Benchmark a camera path on a named adapter
 cargo run --release -p flythrough -- --path ruins --path-mode bench \
   --profile floor --render 1920x1080 --adapter RTX --report target/run
+
+# Fly the endless seven-hue crystal cavern tour (Naica mega-beams & rosettes, Plan 0167)
+cargo run --release -p flythrough -- --source crystals --path crystals --path-mode tour \
+  --profile floor --render 1920x1080
 
 # Fly the 5 cm Notre-Dame de Paris showcase tour (Parvis, Nave, Roses, La Foret, Fleche, Quai)
 cargo run --release -p flythrough -- --source notre-dame --path notre-dame --path-mode tour \

@@ -776,6 +776,71 @@ fn nepal_vector() {
     assert_eq!(seeds_out, NEPAL_VECTOR);
 }
 
+/// Plan 0167 Phase 1: `--source crystals` (`CrystalCaveSource`) is pure-integer and
+/// deterministic across 1-thread vs 4-thread generation, chunk-order independence, and seeds 1
+/// and 2, populating all seven glowing crystal hues.
+#[test]
+fn crystals_vector() {
+    use flythrough::cli::{RunMode, parse_args_from};
+    use flythrough::crystals::{CRYSTAL_HUES, CRYSTAL_SHEATHS, CrystalCaveSource};
+
+    let args = parse_args_from(
+        ["--source", "crystals", "--path", "crystals", "--check-args"].map(String::from),
+    )
+    .expect("--source crystals --path crystals parses");
+    assert!(args.check_args);
+    assert_eq!(RunMode::Crystals.source_name(), Some("crystals"));
+
+    let table = flythrough::crystals_materials();
+    let ext = ChunkExtent::new([0, -1, -1], [3, 2, 2]);
+    let mut seeds_out = Vec::new();
+    for seed in [1u64, 2] {
+        let src = CrystalCaveSource::new(seed);
+        let w1 = World::generate_with_threads(ext, &src, &table, 1);
+        let w4 = World::generate_with_threads(ext, &src, &table, 4);
+        assert_eq!(
+            w1.voxel_hash(),
+            w4.voxel_hash(),
+            "crystals seed {seed}: 1t vs 4t World::generate mismatch"
+        );
+        // Verify all 7 crystal core hues and all 7 paired translucent sheaths appear.
+        let mut present = [false; 24];
+        for coord in ext.coords() {
+            let chunk = w1.store().get(coord).expect("chunk resident");
+            let guard = chunk.read().expect("read chunk");
+            for b in guard.bricks() {
+                match b {
+                    svet_world::layout::Brick::Uniform(m) => present[usize::from(*m)] = true,
+                    svet_world::layout::Brick::Full(p) => {
+                        for m in p.palette() {
+                            present[usize::from(m)] = true;
+                        }
+                    }
+                }
+            }
+        }
+        for &hue in &CRYSTAL_HUES {
+            assert!(
+                present[usize::from(hue)],
+                "seed {seed} missing crystal core hue {hue}"
+            );
+        }
+        for &sheath in &CRYSTAL_SHEATHS {
+            assert!(
+                present[usize::from(sheath)],
+                "seed {seed} missing crystal sheath {sheath}"
+            );
+        }
+        seeds_out.push(w1.voxel_hash());
+    }
+    println!(
+        "crystals_vector: seed 1 = {:#018x}, seed 2 = {:#018x}",
+        seeds_out[0], seeds_out[1]
+    );
+    assert_ne!(seeds_out[0], seeds_out[1], "seeds 1 and 2 must differ");
+    assert_eq!(seeds_out, [0xbcdb_fb72_3b1a_ad11, 0xdeef_800e_3916_1798]);
+}
+
 /// Plan 0183 Phase 3: a shoreline capsule dig across a dry sandbar (`z` spanning
 /// `SEA_LEVEL_Z - 6 ..= SEA_LEVEL_Z + 4`) steps past surface `water`, carves sand, and
 /// hydrostatically floods every carved voxel at `z <= SEA_LEVEL_Z` with `water` while leaving

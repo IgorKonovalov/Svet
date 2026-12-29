@@ -12,7 +12,9 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::frame::{ModuleOverrides, Params, ShaderError, compose_over, joins, locate_message};
+use crate::frame::{
+    ModuleOverrides, Params, ShaderError, TONE_MAP_WGSL, compose_over, joins, locate_message,
+};
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
 use crate::weather::channel::{
@@ -75,9 +77,9 @@ pub(crate) struct LightningUniform {
 const _: () = assert!(size_of::<LightningUniform>() == 128);
 const _: () = assert!(align_of::<LightningUniform>() == 4);
 
-/// Composed WGSL source for `lightning.wgsl` (prelude + module).
+/// Composed WGSL source for `lightning.wgsl` (prelude + tone_map + module).
 pub(crate) fn lightning_source() -> String {
-    compose_over(&[LIGHTNING_WGSL], &ModuleOverrides::new()).source
+    compose_over(&[TONE_MAP_WGSL, LIGHTNING_WGSL], &ModuleOverrides::new()).source
 }
 
 fn lightning_bind_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
@@ -123,7 +125,7 @@ fn build_lightning_pipeline(
     layout: &wgpu::BindGroupLayout,
     overrides: &ModuleOverrides,
 ) -> Result<wgpu::RenderPipeline, String> {
-    let composed = compose_over(&[LIGHTNING_WGSL], overrides);
+    let composed = compose_over(&[TONE_MAP_WGSL, LIGHTNING_WGSL], overrides);
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("lightning"),
@@ -313,7 +315,7 @@ impl LightningState {
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Option<wgpu::RenderPipeline>, ShaderError> {
-        if self.pipeline.get().is_none() || !joins(&[LIGHTNING_WGSL], changed) {
+        if self.pipeline.get().is_none() || !joins(&[TONE_MAP_WGSL, LIGHTNING_WGSL], changed) {
             return Ok(None);
         }
         build_lightning_pipeline(device, &self.layout, overrides)

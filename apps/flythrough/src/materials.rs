@@ -435,7 +435,7 @@ pub fn ore_kinds_apply(args: &crate::cli::Args) -> bool {
 /// glowing rows. Under the ruins the cave's rows alone: the ruins' own rows follow from their
 /// crate's file (`setup::materials`).
 pub fn selection(args: &crate::cli::Args) -> Selection {
-    if args.mode.is_showcase() {
+    if args.mode.is_showcase() || args.mode.is_crystals() {
         return Selection::base_and(&SHOWCASE_BASE_ROWS, &SHOWCASE_ROWS, args.light.emissive_ore);
     }
     let extra: &[&'static str] = if args.mode.is_outdoor() || args.mode.is_specimens() {
@@ -464,6 +464,7 @@ pub fn watch(args: &crate::cli::Args) -> Option<Watch> {
     if args.mode.is_ruins()
         || args.mode.is_beach()
         || args.mode.is_mountains()
+        || args.mode.is_crystals()
         || args.mode.is_notre_dame()
         || args.mode.is_specimens()
         || args.mode.is_nepal()

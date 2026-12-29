@@ -63,7 +63,8 @@
 // `reflected * exposure + T * c` (ADR-0047), all
 // pre-exposed (ADR-0033: the irradiance arrives pre-exposed, and the absolute terms, emission,
 // the layers, the sky and the probes' indirect irradiance, are multiplied by `exposure_now()`
-// where they join it), tone mapped (`Lighting::tone_map`: ACES or the identity clamp) and
+// where they join it), tone mapped (`Lighting::tone_map`: hue-keeping luminance-shoulder
+// operator in `tone_map.wgsl`, Plan 0167, or the identity clamp) and
 // display-encoded by `pow(c, 1 / 2.2)`; `normals` writes a hit's shading normal as
 // `n * 0.5 + 0.5`, linear, and a miss as `shaded` does; `hitmask` white on a hit;
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its
@@ -131,18 +132,9 @@ fn irradiance_at(q: vec2<i32>, indirect_mul: vec3<f32>) -> vec3<f32> {
     return e;
 }
 
-// The ACES filmic curve fitted by Narkowicz (2015), per channel, clamped to [0, 1].
-fn aces(x: vec3<f32>) -> vec3<f32> {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-// The pre-exposed radiance `x` tone mapped and display-encoded.
+// The pre-exposed radiance `x` tone mapped and display-encoded (`tone_map.wgsl`).
 fn display(x: vec3<f32>) -> vec3<f32> {
-    var m = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((params.lighting & LIGHTING_IDENTITY_TONE_MAP) == 0u) {
-        m = aces(max(x, vec3<f32>(0.0)));
-    }
-    return pow(m, vec3<f32>(1.0 / 2.2));
+    return tone_map_display(x, (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -225,17 +217,9 @@ fn mark_at(px: vec2<i32>) -> vec4<f32> {
     return vec4<f32>(mark_color(w), f32((w.x >> MARK_TINT_SHIFT) & 255u) / 255.0);
 }
 
-// The pre-exposed radiance `display` takes to display colour `d` (in [0, 1)): the encode
-// undone, then the ACES curve's inverse (the root of its quadratic) unless the tone map is the
-// identity. FSR 2's variant mixes a mark in radiance, before its tone pass.
+// The pre-exposed radiance `display` takes to display colour `d` (in [0, 1)): `tone_map.wgsl`.
 fn undisplay(d: vec3<f32>) -> vec3<f32> {
-    let m = pow(clamp(d, vec3<f32>(0.0), vec3<f32>(0.999)), vec3<f32>(2.2));
-    if ((params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u) {
-        return m;
-    }
-    let a = 2.51 - 2.43 * m;
-    let b = 0.03 - 0.59 * m;
-    return (-b + sqrt(b * b + 4.0 * a * 0.14 * m)) / (2.0 * a);
+    return tone_map_undisplay(d, (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u);
 }
 
 // Weather surface parameters resolved once per pixel in `composite.wgsl` (`ADR-0031`).

@@ -686,15 +686,7 @@ fn vs_precip(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -
 }
 
 fn precip_display(x: vec3<f32>) -> vec3<f32> {
-    var m = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((precip.mirror_info.w & PF_IDENTITY_TONE) == 0u) {
-        m = clamp(
-            (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14),
-            vec3<f32>(0.0),
-            vec3<f32>(1.0),
-        );
-    }
-    return pow(m, vec3<f32>(1.0 / 2.2));
+    return tone_map_display(x, (precip.mirror_info.w & PF_IDENTITY_TONE) != 0u);
 }
 
 @fragment

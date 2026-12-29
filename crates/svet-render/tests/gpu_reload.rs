@@ -403,7 +403,7 @@ fn sky_reloads_and_keeps_old_on_error() {
     assert_eq!(builtin.matches(store).count(), 1);
     let green = builtin.replace(
         store,
-        "textureStore(sky_view_out, vec2<i32>(gid.xy), vec4<f32>(0.0, 5.0, 0.0, 1.0));",
+        "textureStore(sky_view_out, vec2<i32>(gid.xy), vec4<f32>(0.0, 0.5 * sky.view_scale, 0.0, 1.0));",
     );
     let ok = rig
         .frame
@@ -419,8 +419,8 @@ fn sky_reloads_and_keeps_old_on_error() {
     );
 
     let broken = green.replacen(
-        "vec4<f32>(0.0, 5.0, 0.0, 1.0));",
-        "vec4<f32>(0.0, 5.0, 0.0, 1.0))",
+        "vec4<f32>(0.0, 0.5 * sky.view_scale, 0.0, 1.0));",
+        "vec4<f32>(0.0, 0.5 * sky.view_scale, 0.0, 1.0))",
         1,
     );
     let err = rig

@@ -19,19 +19,9 @@
 @group(2) @binding(0) var tone_in: texture_2d<f32>;
 @group(2) @binding(1) var tone_out: texture_storage_2d<rgba8unorm, write>;
 
-// composite.wgsl's `aces`.
-fn tone_aces(x: vec3<f32>) -> vec3<f32> {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-// composite.wgsl's `display`: the colour is pre-exposed already.
+// composite.wgsl's `display`: the colour is pre-exposed already (`tone_map.wgsl`).
 fn tone_display(c: vec3<f32>) -> vec3<f32> {
-    let x = c;
-    var m = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((params.lighting & LIGHTING_IDENTITY_TONE_MAP) == 0u) {
-        m = tone_aces(max(x, vec3<f32>(0.0)));
-    }
-    return pow(m, vec3<f32>(1.0 / 2.2));
+    return tone_map_display(c, (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u);
 }
 
 @compute @workgroup_size(8, 8, 1)

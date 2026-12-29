@@ -359,6 +359,7 @@ pub(crate) const PASSES: [PassSpec; 40] = [
             CLOUDS_COMMON_WGSL,
             WEATHER_WGSL,
             COMPOSITE_TARGET_LDR_WGSL,
+            TONE_MAP_WGSL,
             COMPOSITE_WGSL,
         ],
         entry: "composite",

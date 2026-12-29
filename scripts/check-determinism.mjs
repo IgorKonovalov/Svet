@@ -90,6 +90,11 @@ const FLOAT_EXEMPT = [
 // The fly-through's world generation: its vectors are pinned in apps/flythrough/tests/determinism.rs.
 const FLY_GENERATION = [
   "apps/flythrough/src/cave.rs",
+  "apps/flythrough/src/crystals/mod.rs",
+  "apps/flythrough/src/crystals/prism.rs",
+  "apps/flythrough/src/crystals/habits.rs",
+  "apps/flythrough/src/crystals/source.rs",
+  "apps/flythrough/src/crystals/tests.rs",
   "apps/flythrough/src/mountains.rs",
   "apps/flythrough/src/outdoor.rs",
   "apps/flythrough/src/trees.rs",

@@ -13,7 +13,8 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::frame::{
     FLAG_SHADOWS, LIGHTING_AUTO_EXPOSURE, LIGHTING_IDENTITY_TONE_MAP, LIGHTING_LAMP,
-    ModuleOverrides, NO_OVERRIDES, Params, compose_over, joins, locate_message, touches,
+    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over, joins, locate_message,
+    touches,
 };
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
@@ -23,9 +24,9 @@ pub(crate) const RUBBLE_STEP_WGSL: &str = include_str!("shaders/rubble_step.wgsl
 /// WGSL source of the post-FSR 2 `"rubble draw"` instanced 3D-box render pass (`ADR-0138`).
 pub(crate) const RUBBLE_DRAW_WGSL: &str = include_str!("shaders/rubble_draw.wgsl");
 
-/// Composed WGSL source (`prelude` + `rubble_draw.wgsl`) for `shader_sources()` and portability.
+/// Composed WGSL source (`prelude` + `tone_map.wgsl` + `rubble_draw.wgsl`) for `shader_sources()` and portability.
 pub(crate) fn rubble_draw_source() -> String {
-    compose_over(&[RUBBLE_DRAW_WGSL], &NO_OVERRIDES).source
+    compose_over(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &NO_OVERRIDES).source
 }
 
 /// Chip flag bit 0: slot holds a live chip.
@@ -450,8 +451,8 @@ impl RubbleState {
         device: &wgpu::Device,
     ) -> &(wgpu::RenderPipeline, wgpu::RenderPipeline) {
         self.draw_pipelines.get_or_init(|| {
-            let src = if touches(&[RUBBLE_DRAW_WGSL], &self.overrides) {
-                compose_over(&[RUBBLE_DRAW_WGSL], &self.overrides).source
+            let src = if touches(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &self.overrides) {
+                compose_over(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], &self.overrides).source
             } else {
                 rubble_draw_source()
             };
@@ -466,10 +467,12 @@ impl RubbleState {
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Option<(wgpu::RenderPipeline, wgpu::RenderPipeline)>, String> {
-        if self.draw_pipelines.get().is_none() || !joins(&[RUBBLE_DRAW_WGSL], changed) {
+        if self.draw_pipelines.get().is_none()
+            || !joins(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], changed)
+        {
             return Ok(None);
         }
-        let composed = compose_over(&[RUBBLE_DRAW_WGSL], overrides);
+        let composed = compose_over(&[TONE_MAP_WGSL, RUBBLE_DRAW_WGSL], overrides);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipes = build_rubble_draw_pipelines(device, &self.draw_layout, &composed.source);
         match pollster::block_on(scope.pop()) {
@@ -491,16 +494,23 @@ impl RubbleState {
         }
     }
 
+    fn inner_mut(&mut self) -> &mut RubbleInner {
+        self.inner
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, RubbleInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Queues micro-rubble spawns to be ingested on the next encoded frame.
     pub(crate) fn push(&mut self, spawns: &[GpuRubbleSpawn]) {
-        if spawns.is_empty() {
-            return;
+        if !spawns.is_empty() {
+            self.inner_mut().pending.extend_from_slice(spawns);
         }
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inner.pending.extend_from_slice(spawns);
     }
 
     /// Ensures the shared lazy output-sized `Depth16Unorm` z-buffer exists and returns its view.
@@ -509,11 +519,7 @@ impl RubbleState {
         device: &wgpu::Device,
         output_size: [u32; 2],
     ) -> wgpu::TextureView {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        Self::depth_view_locked(&mut inner, device, output_size)
+        Self::depth_view_locked(&mut self.lock(), device, output_size)
     }
 
     fn depth_view_locked(
@@ -529,20 +535,13 @@ impl RubbleState {
 
     /// Releases the lazy `Depth16Unorm` texture on resize so the next active draw recreates it.
     pub(crate) fn clear_depth(&mut self) {
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inner.depth = None;
+        self.inner_mut().depth = None;
     }
 
     /// Updates the profile-derived chip ring capacity; drops any existing ring whose capacity
     /// differs so the next spawn allocates at the new profile's budget.
     pub(crate) fn sync_capacity(&mut self, capacity: u32) {
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let inner = self.inner_mut();
         if inner.capacity == capacity {
             return;
         }
@@ -558,10 +557,7 @@ impl RubbleState {
     /// Drops the lazy GPU ring and clears pending spawns (`Frame::restart_as_new`).
     #[cfg(feature = "test-support")]
     pub(crate) fn reset(&mut self) {
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let inner = self.inner_mut();
         inner.pending.clear();
         inner.gpu = None;
         inner.depth = None;
@@ -572,10 +568,7 @@ impl RubbleState {
 
     /// Bytes occupied by allocated micro-rubble GPU buffers and lazy depth target (`0` while idle).
     pub(crate) fn bytes(&self) -> u64 {
-        let inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let inner = self.lock();
         let depth_bytes = inner.depth.as_ref().map_or(0, RubbleDepth::bytes);
         depth_bytes
             + inner.gpu.as_ref().map_or(0, |g| {
@@ -585,10 +578,7 @@ impl RubbleState {
 
     /// Active ring capacity (slots) derived from the frame's profile.
     pub(crate) fn capacity(&self) -> u32 {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .capacity
+        self.lock().capacity
     }
 
     /// Number of compute dispatches recorded in `"rubble step"` on the last encode (`0` while idle).

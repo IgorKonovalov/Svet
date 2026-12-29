@@ -327,17 +327,15 @@ fn read(level: &VeinLevel, frame: &Frame, camera: Camera, want: Want) -> Pixels 
 }
 
 /// The composite's image as seen: the capture, or under FSR 2 its linear input through
-/// `composite.wgsl`'s ACES tone map and encode.
+/// `tone_map.wgsl`'s hue-keeping tone map and encode.
 fn read_composite(level: &VeinLevel, frame: &Frame) -> Vec<[f32; 3]> {
     let (device, queue) = (&level.device, &level.queue);
     if let Some(fsr) = frame.fsr2() {
-        let aces = |x: f32| {
-            let x = x.max(0.0);
-            ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
-        };
         return svet_render::debug::read_float(device, queue, fsr.color_in())
             .into_iter()
-            .map(|c| [c[0], c[1], c[2]].map(|v| aces(v).powf(1.0 / 2.2)))
+            .map(|c| {
+                super::rigs::tone_map_hue_keeping_rgb([c[0], c[1], c[2]]).map(|v| v.powf(1.0 / 2.2))
+            })
             .collect();
     }
     let capture = svet_render::debug::composite_capture(frame).expect("captured");

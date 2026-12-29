@@ -374,7 +374,9 @@ impl WeatherModes {
         };
         let is_subterranean = matches!(
             mode,
-            crate::cli::RunMode::Cave | crate::cli::RunMode::Showcase
+            crate::cli::RunMode::Cave
+                | crate::cli::RunMode::Crystals
+                | crate::cli::RunMode::Showcase
         );
         if !is_subterranean && self.preset == WeatherPreset::Snow {
             // Outdoor `--weather snow` runs open-sky snowfall, not a cave zone.

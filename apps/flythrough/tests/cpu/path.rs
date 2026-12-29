@@ -6,11 +6,12 @@ use std::collections::HashMap;
 
 use flythrough::castle;
 use flythrough::cave::CaveSource;
+use flythrough::crystals::CrystalCaveSource;
 use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::path::{
-    CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe, NOTRE_DAME,
-    OUTDOOR, PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TAKES, TesterAction,
-    TesterInput, WOODS, far_wait_over, key, tester_action,
+    CASTLE, CASTLE_SUN, CAVE, CRYSTALS, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe,
+    NOTRE_DAME, OUTDOOR, PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TAKES,
+    TesterAction, TesterInput, WOODS, far_wait_over, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
@@ -137,6 +138,29 @@ fn the_cave_path_flies_in_air() {
     assert!(
         bad.is_empty(),
         "the cave path meets rock:\n{}",
+        bad.join("\n")
+    );
+}
+
+/// The endless seven-hue crystal cavern (`--source crystals --path crystals`, Plan 0167) at
+/// `PATH_SEED`: every key and every 0.25 s spline sample holds 1 m clearance in air.
+#[test]
+fn the_crystals_path_flies_in_air() {
+    let src = CrystalCaveSource::new(PATH_SEED);
+    let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+    let bad = rock_on(&CRYSTALS, |p| {
+        let v = VoxelCoord(p);
+        let mut chunks = chunks.borrow_mut();
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            src.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    });
+    assert!(
+        bad.is_empty(),
+        "the crystals path meets solid voxels:\n{}",
         bad.join("\n")
     );
 }

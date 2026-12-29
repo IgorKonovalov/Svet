@@ -378,6 +378,7 @@ pub(crate) fn scene_title(args: &Args) -> String {
     }
     match args.mode {
         RunMode::Cave => "cave".to_owned(),
+        RunMode::Crystals => "crystals".to_owned(),
         RunMode::Level => "level".to_owned(),
         RunMode::Showcase => "showcase".to_owned(),
         RunMode::Outdoor => args.outdoor.source_words().to_owned(),

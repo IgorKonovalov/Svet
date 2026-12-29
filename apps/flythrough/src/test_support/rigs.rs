@@ -569,20 +569,29 @@ pub fn translucent_camera() -> svet_render::Camera {
     camera_looking_x([8.5, 64.5, 64.5])
 }
 
-/// `tone.wgsl`'s arithmetic on the CPU (the shaded view) on pre-exposed colour `c`: ACES unless
-/// the identity tone map, the 2.2 encode, rounded to a byte.
-pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::settings::Lighting) -> [u8; 3] {
-    let identity = lighting.tone_map == svet_render::settings::ToneMap::Identity;
-    [0, 1, 2].map(|k| {
-        let x = c[k];
-        let m = if identity {
-            x.clamp(0.0, 1.0)
-        } else {
-            let x = x.max(0.0);
-            ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
-        };
-        (m.powf(1.0 / 2.2) * 255.0).round() as u8
+/// `tone_map.wgsl`'s hue-keeping luminance-shoulder operator on the CPU (Plan 0167).
+pub fn tone_map_hue_keeping_rgb(c: [f32; 3]) -> [f32; 3] {
+    let c = c.map(|v| v.max(0.0));
+    let m = c[0].max(c[1]).max(c[2]);
+    let mt = ((m * (2.51 * m + 0.03)) / (m * (2.43 * m + 0.59) + 0.14)).clamp(0.0, 1.0);
+    let scale = mt / m.max(1e-6);
+    let ms = (m - 0.85).max(0.0);
+    let w = ms / (ms + 4.5);
+    c.map(|v| {
+        let hue = v * scale;
+        hue + (mt - hue) * w
     })
+}
+
+/// `tone_map.wgsl`'s display arithmetic on the CPU (the shaded view) on pre-exposed colour `c`:
+/// hue-keeping shoulder unless the identity tone map, the 2.2 encode, rounded to a byte.
+pub fn tone_bytes(c: [f32; 4], lighting: &svet_render::settings::Lighting) -> [u8; 3] {
+    let mapped = if lighting.tone_map == svet_render::settings::ToneMap::Identity {
+        [c[0], c[1], c[2]].map(|x| x.clamp(0.0, 1.0))
+    } else {
+        tone_map_hue_keeping_rgb([c[0], c[1], c[2]])
+    };
+    mapped.map(|m| (m.powf(1.0 / 2.2) * 255.0).round() as u8)
 }
 
 /// Puts `frame` under `kind`: FSR 2, or none.

@@ -12,7 +12,8 @@ use std::sync::OnceLock;
 
 use crate::fall_map::{FALL_CELL_M, FALL_MAP_RES, FALL_SPAN_M, FallMapPlan};
 use crate::frame::{
-    ModuleOverrides, NO_OVERRIDES, Params, compose_over, joins, locate_message, touches,
+    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over, joins, locate_message,
+    touches,
 };
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
@@ -28,9 +29,9 @@ pub(crate) const PRECIP_FLAG_IDENTITY_TONE: u32 = 1 << 1;
 /// Flag bit in `PrecipUniform::mirror_info[3]`: `FallMap` is active (else unoccluded fallback).
 pub(crate) const PRECIP_FLAG_FALL_MAP: u32 = 1 << 2;
 
-/// Composed WGSL source (`prelude` + `precip.wgsl`) for `shader_sources()` and portability checks.
+/// Composed WGSL source (`prelude` + `tone_map.wgsl` + `precip.wgsl`) for `shader_sources()` and portability checks.
 pub(crate) fn precip_source() -> String {
-    compose_over(&[PRECIP_WGSL], &NO_OVERRIDES).source
+    compose_over(&[TONE_MAP_WGSL, PRECIP_WGSL], &NO_OVERRIDES).source
 }
 
 /// Uniform block uploaded to `precip.wgsl` (`@group(0) @binding(0)`).
@@ -297,8 +298,8 @@ impl PrecipState {
 
     pub(crate) fn pipeline(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.pipeline.get_or_init(|| {
-            let src = if touches(&[PRECIP_WGSL], &self.overrides) {
-                compose_over(&[PRECIP_WGSL], &self.overrides).source
+            let src = if touches(&[TONE_MAP_WGSL, PRECIP_WGSL], &self.overrides) {
+                compose_over(&[TONE_MAP_WGSL, PRECIP_WGSL], &self.overrides).source
             } else {
                 precip_source()
             };
@@ -313,10 +314,10 @@ impl PrecipState {
         changed: &[&'static str],
         overrides: &ModuleOverrides,
     ) -> Result<Option<wgpu::RenderPipeline>, String> {
-        if self.pipeline.get().is_none() || !joins(&[PRECIP_WGSL], changed) {
+        if self.pipeline.get().is_none() || !joins(&[TONE_MAP_WGSL, PRECIP_WGSL], changed) {
             return Ok(None);
         }
-        let composed = compose_over(&[PRECIP_WGSL], overrides);
+        let composed = compose_over(&[TONE_MAP_WGSL, PRECIP_WGSL], overrides);
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let pipe = build_precip_pipeline(device, &self.layout, &composed.source);
         match pollster::block_on(scope.pop()) {

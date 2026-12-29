@@ -1,5 +1,5 @@
 // Post-FSR 2 stateless instanced 3D voxel flames and rising ember/spark cubes (`ADR-0133`,
-// `Plan 0181` Phase 5). Compiled after the prelude (`frame/compose.rs`).
+// `Plan 0181` Phase 5). Compiled after the prelude (`frame/compose.rs`) and `tone_map.wgsl`.
 //
 // Draws crisp 3-tier animated `5 cm` voxel flames + base glowing char embers and seeded rising
 // `2–3.5 cm` ember/spark cubes for active `SHAPE_PLUME | THERMAL_BLACKBODY` emitters directly
@@ -247,24 +247,16 @@ fn td_exposure_now() -> f32 {
     return thermal.cam_misc2.y;
 }
 
-fn td_aces(x: vec3<f32>) -> vec3<f32> {
-    return clamp(
-        (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14),
-        vec3<f32>(0.0),
-        vec3<f32>(1.0),
-    );
-}
-
 fn td_display(rad: vec3<f32>) -> vec3<f32> {
     let ex = td_exposure_now();
     let is_identity = (thermal.draw_info.x & TD_IDENTITY_TONE) != 0u;
     if (is_identity) {
-        return pow(clamp(rad * ex, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
+        return tone_map_display(rad * ex, true);
     }
     // Tight exposure compression preserves saturated crimson outer tongues, golden mid-body, and
     // incandescent white-yellow cores across both night (20:30) and sunlit morning (08:00).
-    let ex_eff = clamp(ex / (1.0 + 1.45 * ex) + 0.06, 0.08, 0.24);
-    return pow(td_aces(max(rad * ex_eff, vec3<f32>(0.0))), vec3<f32>(1.0 / 2.2));
+    let ex_eff = clamp(ex / (1.0 + 1.15 * ex) + 0.09, 0.10, 0.28);
+    return tone_map_display(rad * ex_eff, false);
 }
 
 // Rational 3-wavelength Planck chromaticity in linear sRGB (`R = 1.0`) for `temp_k` in `[900, 4500]`.

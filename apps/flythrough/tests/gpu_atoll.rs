@@ -547,7 +547,9 @@ fn reef_renders_submerged_coral_arch_and_snells_window_without_nan_or_inf() {
     let mut coral_hits = 0usize;
     let mut arch_lumas = Vec::new();
     let mut snell_lumas = Vec::new();
-    let mut tir_or_fog_lumas = Vec::new();
+    let mut snell_add = [0.0f32; 3];
+    let mut tir_add = [0.0f32; 3];
+    let mut tir_px = 0usize;
 
     for i in 0..(W * H) as usize {
         let mat = hit_info[i][2];
@@ -567,15 +569,20 @@ fn reef_renders_submerged_coral_arch_and_snells_window_without_nan_or_inf() {
         }
         if !found && (lflags & LIQ_TIR) == 0 && t_s > 0.0 {
             snell_lumas.push(px_luma);
+            for c in 0..3 {
+                snell_add[c] += liq_add[i][c];
+            }
         } else if (lflags & LIQ_TIR) != 0 {
-            tir_or_fog_lumas.push(px_luma);
+            tir_px += 1;
+            for c in 0..3 {
+                tir_add[c] += liq_add[i][c];
+            }
         }
     }
 
     println!(
-        "reef: arch_rock={arch_rock_hits}, corals={coral_hits}, snell_px={}, tir_px={}",
+        "reef: arch_rock={arch_rock_hits}, corals={coral_hits}, snell_px={}, tir_px={tir_px}",
         snell_lumas.len(),
-        tir_or_fog_lumas.len()
     );
     assert!(
         arch_rock_hits >= 100,
@@ -596,11 +603,25 @@ fn reef_renders_submerged_coral_arch_and_snells_window_without_nan_or_inf() {
         snell_mean > 0.08 && snell_mean > arch_mean * 1.8,
         "Snell's window ({snell_mean:.4}) must silhouette the submerged coral arch ({arch_mean:.4})"
     );
-    if !tir_or_fog_lumas.is_empty() {
-        let tir_mean = tir_or_fog_lumas.iter().sum::<f32>() / tir_or_fog_lumas.len() as f32;
+    if tir_px > 0 {
+        // Broadband sky transmitted through Snell's window carries un-absorbed red over the short
+        // eye-to-surface column, whereas shallow coral-sand TIR scatter and submerged sun shafts
+        // traverse long water paths that absorb red strongly (`absorption.r = 0.36/m`).
+        let snell_n = snell_lumas.len() as f32;
+        let tir_n = tir_px as f32;
+        let snell_r = snell_add[0] / snell_n;
+        let snell_b = snell_add[2] / snell_n;
+        let tir_r = tir_add[0] / tir_n;
+        let tir_b = tir_add[2] / tir_n;
         assert!(
-            snell_mean > tir_mean,
-            "Snell's window ({snell_mean:.4}) must read brighter than TIR rim ({tir_mean:.4})"
+            snell_r > tir_r * 2.0,
+            "Snell's window broadband sky red radiance ({snell_r:.4}) must exceed 2x red-absorbed TIR rim ({tir_r:.4})"
+        );
+        let snell_rb = snell_r / snell_b.max(1e-6);
+        let tir_rb = tir_r / tir_b.max(1e-6);
+        assert!(
+            snell_rb > tir_rb * 3.0,
+            "Snell's window R/B chromaticity ({snell_rb:.4}) must exceed 3x water-absorbed TIR rim ({tir_rb:.4})"
         );
     }
 }

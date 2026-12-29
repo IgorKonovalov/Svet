@@ -35,19 +35,9 @@ const TONE_IDENTITY: u32 = 1u;
 const TONE_SHADED: u32 = 2u;
 const TONE_DITHER: u32 = 4u;
 
-// tone.wgsl's `tone_aces`.
-fn rcas_aces(x: vec3<f32>) -> vec3<f32> {
-    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
-}
-
-// tone.wgsl's `tone_display`.
+// tone.wgsl's `tone_display` (`tone_map.wgsl`).
 fn rcas_display(c: vec3<f32>) -> vec3<f32> {
-    let x = c;
-    var m = clamp(x, vec3<f32>(0.0), vec3<f32>(1.0));
-    if ((cb.tone & TONE_IDENTITY) == 0u) {
-        m = rcas_aces(max(x, vec3<f32>(0.0)));
-    }
-    return pow(m, vec3<f32>(1.0 / 2.2));
+    return tone_map_display(c, (cb.tone & TONE_IDENTITY) != 0u);
 }
 
 // tone.wgsl's `tone` on colour `c` at display pixel `px`.

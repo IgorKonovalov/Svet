@@ -50,7 +50,7 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
 ## What this plan does NOT do
 
 - Does not add TOML config loading or `--config` (that is Plan 0073, directly unblocked by this plan).
-- Does not retire `WaterReflection::Off` (expires `2026-12-28`, Plan 0034), `EntitySunShadow::Off` (permanent), `NormalMode::Gradient27`, `ViewMode`, or `ToneMap::Identity` ([Plan 0167](../0167-endless-crystal-cave-and-hue-keeping-tone-map.md) owns the tone-map trial).
+- Does not retire `WaterReflection::Off` (expires `2026-12-28`, Plan 0034), `EntitySunShadow::Off` (permanent), `NormalMode::Gradient27`, `ViewMode`, or `ToneMap::Identity` ([Plan 0167](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) owns the tone-map trial).
 - Does not change any default profile's or scene golden's rendered pixels (`gpu_golden`, `gpu_outdoor_golden`, `gpu_castle_golden` and `gpu_night_golden` stay byte-identical).
 
 ## What this removes
