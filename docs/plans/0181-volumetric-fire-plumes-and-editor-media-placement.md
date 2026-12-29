@@ -115,7 +115,7 @@ pub struct ThermalEmitter {
 | 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | done |
 | 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | done (rejected blurry white froxel smoke cone vs `O-r5DVO7_iE`; requested Archreon-style voxel flames, embers & dark drifting smoke) |
 | 5: Crisp `5 cm` voxel flames, rising ember sparks and dark wind-drifting soot smoke | dev | done |
-| 6: Owner re-check window on voxel flames, ember sparks and dark drifting smoke | human | not started |
+| 6: Owner re-check window on voxel flames, ember sparks and dark drifting smoke | human | done (overall pass on `castle` & `cave`; Phase 7 slows flame flicker, smooths froxel smoke IGN/temporal noise, and warms coupled brazier light color toward golden-orange/red) |
 | 7: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
 
 ### Notes
@@ -127,6 +127,6 @@ pub struct ThermalEmitter {
 - **Public API changed:** `svet_render::MediaVolume::thermal_plume` / `THERMAL_BLACKBODY`, `svet_runtime::media::ThermalEmitter`
 - **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter` + `thermal_draw`, frame wall p50 with 8 active fire plumes) on RTX 3080 Laptop
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 6
+- **Outstanding `human` phases:** none
 
 ## Followups
