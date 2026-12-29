@@ -1,0 +1,191 @@
+---
+const focusBtns = [
+  {
+    key: "all",
+    label: "All runtime paths",
+    note: "Heavy chunk generation, GI baking and HRTF audio run off the main thread while Wasm gameplay components, svet-dst and --inspect share the same deterministic protocol.",
+  },
+  {
+    key: "threads",
+    label: "Threads & Lock-Free Rings",
+    note: "Main/Render thread swaps pointers only; Streamer workers generate chunks/clips on a job pool; BakeThread uses a 1-slot coalescing inbox; cpal audio mixes 256-frame blocks with 0 allocs.",
+  },
+  {
+    key: "wasm",
+    label: "wasm32-wasip2 Sandbox",
+    note: "Write svet_net::Logic once and host it either natively or inside wasmtime with deterministic WASI clocks, seeded RNG, fuel + memory caps and 1.56 us host-call overhead.",
+  },
+  {
+    key: "verify",
+    label: "svet-dst & --inspect",
+    note: "svet-editor and external AI agents drive the exact same UTF-8 tab-separated --inspect protocol (127.0.0.1:8586); svet-dst shrinks multi-crate fault failures to minimal .dst files.",
+  },
+];
+---
+
+<section id="threads-inspect" class="guide-section">
+  <p class="eyebrow eyebrow-tech">Zoom 04 · Threads, Sandboxing &amp; Verification</p>
+  <h2 class="guide-h2">
+    Runtime threads, <code>wasm32-wasip2</code> guests, <code>svet-dst</code> &amp;{" "}
+    <code>--inspect</code>
+  </h2>
+  <p class="guide-copy">
+    Svet treats human editors and headless automation as one control surface. The main thread never
+    blocks on world generation, GI baking or audio allocation; optional game logic runs inside a
+    deterministic WebAssembly component sandbox; and <code>--inspect</code> +
+    <code>--profiler-dump</code> let both <code>svet-editor</code> and AI agents inspect and
+    benchmark live scenes headlessly.
+  </p>
+
+  <div class="zoom-stage" data-zoom-stage data-focus="all">
+    <div class="zoom-bar">
+      <div class="zoom-pills" role="group" aria-label="Highlight runtime subsystem">
+        {focusBtns.map((b, idx) => (
+          <button
+            type="button"
+            class:list={["pill", idx === 0 && "is-active"]}
+            data-zoom-btn={b.key}
+            data-zoom-note={b.note}
+            aria-pressed={idx === 0 ? "true" : "false"}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+      <span class="zoom-scroll-hint">Swipe horizontally &rarr;</span>
+    </div>
+
+    <div class="zoom-scroll">
+      <svg
+        class="zoom-svg"
+        viewBox="0 0 880 346"
+        role="img"
+        aria-label="Svet runtime threads showing the main/render thread, Streamer worker pool, BakeThread, lock-free cpal audio thread, optional wasmtime wasm32-wasip2 sandbox, svet-dst simulation harness and shared --inspect TCP protocol"
+      >
+        <title>Runtime Threads, Wasm Sandbox, svet-dst and --inspect Protocol</title>
+
+        <g data-group="threads" class="is-focused">
+          <rect class="z-panel z-panel-gpu" x="14" y="16" width="530" height="206" rx="14" />
+          <text class="z-eyebrow z-cy" x="30" y="38">
+            ENGINE PROCESS · OS THREADS &amp; LOCK BOUNDARIES
+          </text>
+
+          <rect class="z-node z-node-cy" x="30" y="54" width="224" height="152" rx="10" />
+          <text class="z-title" x="42" y="76">
+            Main / Render Thread
+          </text>
+          <text class="z-sub" x="42" y="96">
+            winit or --headless loop
+          </text>
+          <text class="z-sub" x="42" y="114">
+            WorldWriter &amp; Residency
+          </text>
+          <text class="z-sub" x="42" y="132">
+            GpuWorld::sync + Frame::encode
+          </text>
+          <text class="z-sub" x="42" y="150">
+            PassTimer + PuffinCollector
+          </text>
+          <text class="z-sub" x="42" y="176">
+            Never blocks on gen / bake / audio
+          </text>
+
+          <rect class="z-node z-node-em" x="302" y="54" width="226" height="44" rx="8" />
+          <text class="z-title" x="314" y="72">
+            Streamer Worker Pool
+          </text>
+          <text class="z-sub" x="314" y="88">
+            chunks · mips · ClipMeshPrep · spill
+          </text>
+
+          <rect class="z-node z-node-wo" x="302" y="108" width="226" height="44" rx="8" />
+          <text class="z-title" x="314" y="126">
+            BakeThread (GI Queue)
+          </text>
+          <text class="z-sub" x="314" y="142">
+            1-slot inbox · bounded outbox
+          </text>
+
+          <rect class="z-node z-node-vi" x="302" y="162" width="226" height="44" rx="8" />
+          <text class="z-title" x="314" y="180">
+            cpal Real-Time Audio
+          </text>
+          <text class="z-sub" x="314" y="196">
+            256-frame HRTF · 0 alloc · Recycler
+          </text>
+
+          <line class="z-wire z-wire-em" x1="254" y1="76" x2="294" y2="76" />
+          <polygon class="z-arrow-em" points="294,70 302,76 294,82" />
+          <line class="z-wire z-wire-wo" x1="254" y1="130" x2="294" y2="130" />
+          <polygon class="z-arrow-wo" points="294,124 302,130 294,136" />
+          <line class="z-wire z-wire-cy" x1="254" y1="184" x2="294" y2="184" />
+          <polygon class="z-arrow-cy" points="294,178 302,184 294,190" />
+        </g>
+
+        <g data-group="wasm" class="is-focused">
+          <rect class="z-panel z-panel-world" x="14" y="236" width="530" height="94" rx="14" />
+          <text class="z-eyebrow z-wo" x="30" y="258">
+            OPTIONAL SANDBOXED LOGIC · SVET-SCRIPT-WASM
+          </text>
+          <rect class="z-node z-node-wo" x="30" y="268" width="498" height="48" rx="8" />
+          <text class="z-title" x="42" y="288">
+            wasmtime Component (wasm32-wasip2)
+          </text>
+          <text class="z-sub" x="42" y="305">
+            Deterministic WASI tick clock · fuel &amp; memory cap · 1.56 us host call · 1.06x native
+            tick
+          </text>
+          <line class="z-wire z-wire-wo z-wire-dash" x1="142" y1="206" x2="142" y2="260" />
+          <polygon class="z-arrow-wo" points="136,260 142,268 148,260" />
+        </g>
+
+        <g data-group="verify" class="is-focused">
+          <rect class="z-panel z-panel-violet" x="564" y="16" width="302" height="314" rx="14" />
+          <text class="z-eyebrow z-vi" x="580" y="38">
+            CONTROL, TESTING &amp; TELEMETRY
+          </text>
+
+          <rect class="z-node z-node-vi" x="580" y="54" width="270" height="76" rx="9" />
+          <text class="z-title" x="592" y="76">
+            --inspect 127.0.0.1:8586
+          </text>
+          <text class="z-sub" x="592" y="94">
+            UTF-8 tab-separated line protocol
+          </text>
+          <text class="z-sub" x="592" y="110">
+            Shared by svet-editor &amp; agent scripts
+          </text>
+
+          <rect class="z-node z-node-vi" x="580" y="144" width="270" height="76" rx="9" />
+          <text class="z-title" x="592" y="166">
+            Headless CI &amp; Profilers
+          </text>
+          <text class="z-sub" x="592" y="184">
+            Lavapipe / WARP goldens · run.json
+          </text>
+          <text class="z-sub" x="592" y="200">
+            --profiler-dump DIR · Tracy stream
+          </text>
+
+          <rect class="z-node z-node-em" x="580" y="234" width="270" height="80" rx="9" />
+          <text class="z-title" x="592" y="256">
+            svet-dst (Sim Testing)
+          </text>
+          <text class="z-sub" x="592" y="274">
+            Seeded edits + net faults + physics
+          </text>
+          <text class="z-sub" x="592" y="290">
+            Step invariants + ddmin .dst shrinker
+          </text>
+
+          <line class="z-wire z-wire-cy z-wire-dash" x1="544" y1="92" x2="572" y2="92" />
+          <polygon class="z-arrow-cy" points="572,86 580,92 572,98" />
+        </g>
+      </svg>
+    </div>
+
+    <div class="zoom-caption" data-zoom-out>
+      {focusBtns[0].note}
+    </div>
+  </div>
+</section>
