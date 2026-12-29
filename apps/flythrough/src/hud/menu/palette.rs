@@ -208,7 +208,7 @@ pub fn option_buttons(item: Item) -> Vec<(PaletteOption, HudBox)> {
             (PaletteOption::ClearBox, row(25)),
         ],
         Item::Light(_) => vec![(PaletteOption::LightColor, row(16))],
-        Item::Prop(_) => Vec::new(),
+        Item::Prop(_) | Item::Media(_) => Vec::new(),
     }
 }
 
@@ -402,6 +402,7 @@ fn write_palette_cards(
                 Item::Structure(_) => "S",
                 Item::Light(_) => "L",
                 Item::Prop(_) => "P",
+                Item::Media(_) => "M",
             };
             put_str(grid, (cb.row + 1) as usize, cb.col as usize + 2, kind);
             if let Some(slot) = m.walkers.belt.slot_of(item) {
@@ -527,6 +528,7 @@ fn write_inspector(grid: &mut [Vec<u8>], item: Item, m: &Modes, paint: &mut Pain
         Item::Structure(_) => "Structure",
         Item::Light(_) => "Light",
         Item::Prop(_) => "Rigid Prop",
+        Item::Media(_) => "Media Volume",
     };
     put_str(grid, 8, 59, kind_label);
     paint.spans.push((
@@ -634,6 +636,7 @@ pub fn item_display_name(m: &Modes, item: Item) -> String {
             .map_or_else(|| "structure".to_owned(), |e| e.name.clone()),
         Item::Light(k) => k.name().to_owned(),
         Item::Prop(p) => belt::prop_name(p).to_owned(),
+        Item::Media(k) => k.name().to_owned(),
     }
 }
 
@@ -644,7 +647,7 @@ pub fn item_error_msg(m: &Modes, item: Item) -> Option<String> {
         Item::Structure(j) => crate::structures::words::item_error(m, j)
             .map(str::to_owned)
             .or_else(|| crate::structures::words::refusal(m, j)),
-        Item::Light(_) | Item::Prop(_) => None,
+        Item::Light(_) | Item::Prop(_) | Item::Media(_) => None,
     }
 }
 

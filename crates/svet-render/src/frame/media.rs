@@ -106,10 +106,12 @@ pub(super) struct MediaState {
     pub(super) volume_count: usize,
     pub(super) targets: OnceLock<FroxelTargets>,
     pub(super) uniform: wgpu::Buffer,
+    pub(super) thermal: super::thermal::ThermalState,
     placeholder_3d: wgpu::Texture,
     time_bits: AtomicU32,
     pub(super) history_ready: AtomicBool,
     pub(super) volumes_changed: AtomicBool,
+    pub(super) lights_changed: AtomicBool,
     pub(super) still_frames: AtomicU32,
     pub(super) dust_scale: f32,
     pub(super) valley_scale: f32,
@@ -146,10 +148,12 @@ impl MediaState {
             volume_count: 0,
             targets: OnceLock::new(),
             uniform,
+            thermal: super::thermal::ThermalState::new(device),
             placeholder_3d,
             time_bits: AtomicU32::new(0.0f32.to_bits()),
             history_ready: AtomicBool::new(false),
             volumes_changed: AtomicBool::new(false),
+            lights_changed: AtomicBool::new(false),
             still_frames: AtomicU32::new(0),
             dust_scale: 1.0,
             valley_scale: 1.0,
@@ -179,6 +183,12 @@ impl MediaState {
         self.targets.get().map_or(&self.placeholder_3d, |t| &t.acc)
     }
 
+    pub(super) fn peek_time_s(&self, dt: f32, keep: Keep) -> f32 {
+        let prev = f32::from_bits(self.time_bits.load(Ordering::Relaxed));
+        let dt_s = if keep == Keep::History { dt } else { 0.0 };
+        (prev + dt_s) % 3600.0
+    }
+
     pub(super) fn reset_temporal(&self) {
         self.history_ready.store(false, Ordering::Relaxed);
         self.still_frames.store(0, Ordering::Relaxed);
@@ -199,24 +209,82 @@ pub(super) struct FroxelBinds {
     pub(super) integrate: wgpu::BindGroup,
 }
 
+/// Returns `true` when replacing `prev` with `next` analytic lights should invalidate froxel
+/// temporal history; smooth coupled firelight flicker (`<= 15%` intensity and `<= 0.15` RGB
+/// change on identical light positions, directions, cones and flags) blends temporally instead of
+/// resetting the 8-stratum IGN quadrature every frame (`Plan 0181`).
+pub(super) fn lights_history_jump(prev: &[Light], next: &[Light]) -> bool {
+    if prev.len() != next.len() {
+        return true;
+    }
+    for (a, b) in prev.iter().zip(next) {
+        if a.pos != b.pos
+            || a.dir != b.dir
+            || a.cos_inner != b.cos_inner
+            || a.cos_outer != b.cos_outer
+            || a.flags != b.flags
+        {
+            return true;
+        }
+        let base_i = a.intensity.max(b.intensity).max(1e-4);
+        if (a.intensity - b.intensity).abs() > 0.15 * base_i {
+            return true;
+        }
+        if (0..3).any(|k| (a.color[k] - b.color[k]).abs() > 0.15) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Returns `true` when replacing `prev` with `next` should invalidate froxel temporal history;
+/// small smooth thermal flicker (`<= 15%` peak-temperature modulation on an otherwise unchanged
+/// `THERMAL_BLACKBODY` plume) blends temporally instead of strobing the whole froxel volume.
+fn volume_history_jump(prev: &MediaVolume, next: &MediaVolume) -> bool {
+    if prev == next {
+        return false;
+    }
+    let thermal = (prev.flags & MediaVolume::THERMAL_BLACKBODY) != 0
+        && prev.flags == next.flags
+        && prev.center_m == next.center_m
+        && prev.half_extents_m == next.half_extents_m
+        && prev.density == next.density
+        && prev.albedo == next.albedo
+        && prev.phase_g == next.phase_g
+        && prev.falloff_m == next.falloff_m
+        && prev.emission == next.emission
+        && prev.noise_amp == next.noise_amp
+        && prev.velocity_m_s == next.velocity_m_s
+        && prev.noise_scale_m == next.noise_scale_m
+        && prev.params[1] == next.params[1]
+        && prev.params[2] == next.params[2];
+    if thermal {
+        let base = prev.params[0].max(next.params[0]).max(1.0);
+        return (prev.params[0] - next.params[0]).abs() > 0.15 * base;
+    }
+    true
+}
+
 impl Frame {
     /// Sets the per-frame list of bounded local participating-media emitters (up to
     /// [`MAX_MEDIA_VOLUMES`], excess truncated; ADR-0133). Passing `&[]` clears all local volumes.
     pub fn set_media(&mut self, volumes: &[MediaVolume]) {
         let cap = volumes.len().min(MAX_MEDIA_VOLUMES);
-        let mut changed = cap != self.media.volume_count;
+        let mut reset_hist = cap != self.media.volume_count;
         for (dst, &src) in self.media.volumes[..cap].iter_mut().zip(&volumes[..cap]) {
             let clean = sanitize_volume(src);
             if *dst != clean {
+                if volume_history_jump(dst, &clean) {
+                    reset_hist = true;
+                }
                 *dst = clean;
-                changed = true;
             }
         }
         if cap < self.media.volume_count {
             self.media.volumes[cap..self.media.volume_count].fill(MediaVolume::default());
         }
-        if changed {
-            self.media.volume_count = cap;
+        self.media.volume_count = cap;
+        if reset_hist {
             self.media.volumes_changed.store(true, Ordering::Relaxed);
         }
     }
@@ -327,8 +395,11 @@ impl Frame {
 
         let (hist_valid, still) = if keep == Keep::History {
             let vol_changed = self.media.volumes_changed.swap(false, Ordering::Relaxed);
+            let light_jump = self.media.lights_changed.swap(false, Ordering::Relaxed)
+                || self.state.lamp_changed.load(Ordering::Relaxed);
             let frame_hist_ok = (p.history & 1) != 0
-                && (p.lighting & (LIGHTING_SKY_CHANGED | LIGHTING_LIGHTS_CHANGED)) == 0
+                && (p.lighting & LIGHTING_SKY_CHANGED) == 0
+                && !light_jump
                 && !vol_changed
                 && !edits_landed;
             let was_ready = self.media.history_ready.load(Ordering::Relaxed);
@@ -400,5 +471,36 @@ impl Frame {
                 xy_wg,
             )),
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn smooth_thermal_light_flicker_preserves_froxel_history() {
+        let base = Light {
+            color: [1.0, 0.27, 0.03],
+            ..Light::point([10.0, 20.0, 15.0], 155.0)
+        };
+        let gently_flickered = Light {
+            intensity: 158.0,
+            color: [1.0, 0.28, 0.035],
+            ..base
+        };
+        assert!(!lights_history_jump(&[base], &[gently_flickered]));
+
+        let jumped = Light {
+            intensity: 260.0,
+            ..base
+        };
+        let moved = Light {
+            pos: [11.0, 20.0, 15.0],
+            ..base
+        };
+        assert!(lights_history_jump(&[base], &[jumped]));
+        assert!(lights_history_jump(&[base], &[moved]));
+        assert!(lights_history_jump(&[base], &[]));
     }
 }

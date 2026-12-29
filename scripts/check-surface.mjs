@@ -102,10 +102,10 @@ const PINS = {
     "celestial_to_world", "debug", "entities", "exposure", "glam", "headless_device", "hud",
     "loading", "moon_phase_illuminance", "phase_angle", "settings", "sky", "threads", "wgpu",
   ],
-  // 10
+  // 11
   "svet-runtime": [
-    "edit", "entity_pool", "far", "inspect", "light", "profiler", "startup", "streaming", "tester",
-    "tick",
+    "edit", "entity_pool", "far", "inspect", "light", "media", "profiler", "startup", "streaming",
+    "tester", "tick",
   ],
   // 32
   "svet-sim": [

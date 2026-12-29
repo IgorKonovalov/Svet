@@ -49,6 +49,7 @@ mod sky;
 mod state;
 mod subvoxel;
 mod targets;
+pub(crate) mod thermal;
 mod timer;
 pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
 mod upscale;

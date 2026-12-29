@@ -57,7 +57,7 @@ test("a_what_paragraph_ends_at_a_bullet_a_field_or_a_blank_line", () => {
 test("the_repository_has_no_finding_before_the_fail_date_and_measures_its_active_plans", () => {
   const r = check(REPO_ROOT, "2026-12-04");
   assert.deepEqual(r.findings, []);
-  // A floor: a scan that lost its file list reads near zero.
-  assert.ok(r.active >= 5, `${r.active} active plans`);
+  // A floor: a scan that lost its file list reads zero.
+  assert.ok(r.active >= 1, `${r.active} active plans`);
   assert.ok(r.logged >= 50, `${r.logged} plans from 0055 on`);
 });

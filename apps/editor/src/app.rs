@@ -609,6 +609,23 @@ impl<A: InspectApp> Editor<A> {
         self.input_dirty = true;
     }
 
+    /// Sends `media\tadd\t<kind>` into the hosted app, refreshes `tree`/`scene`/`media\tlist`,
+    /// and selects the newly created `media-<id>` Hierarchy node so Inspector sliders appear
+    /// immediately (Plan 0181 Phase 3).
+    pub(super) fn spawn_media_and_select(&mut self, kind: &str) {
+        let replies = self.send_inspect_line(&format!("media\tadd\t{kind}"));
+        if let Some(id) = replies.first().and_then(|r| {
+            let mut cols = r.split('\t');
+            (cols.next() == Some("ok")
+                && cols.next() == Some("media")
+                && cols.next() == Some("add"))
+            .then(|| cols.next().map(str::to_owned))
+            .flatten()
+        }) {
+            self.chrome.model.select(&format!("media-{id}"));
+        }
+    }
+
     /// Sends one `svet-inspect` command line directly into the hosted app and wakes the editor
     /// out of idle throttling so the next frame renders immediately.
     pub fn send_inspect_line(&mut self, line: &str) -> Vec<String> {

@@ -225,11 +225,8 @@ pub fn march(world: &svet_world::World, eye: [f32; 3], dir: [f32; 3], reach: f32
 /// (degrees): the lights as [`crate::lights::TestLights::fire`] sends them.
 pub fn fire_five(rig: &Rig, cam: &Camera, yaws: [f32; 5], down: f32) -> crate::lights::TestLights {
     let mut lights = crate::lights::TestLights {
-        lights: Vec::new(),
-        carry: false,
-        color: 0,
-        beacons: None,
         voxel_size: rig.world.voxel_size(),
+        ..crate::lights::TestLights::default()
     };
     let eye = cam.position.to_array();
     let (fwd, _, _) = cam.basis();

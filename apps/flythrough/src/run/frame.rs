@@ -325,7 +325,9 @@ impl Run {
             self.menu.close();
             self.sync_ghost();
             if input.pressed(KeyCode::Escape)
-                && (self.modes.walkers.belt.on || self.modes.light_place.is_some())
+                && (self.modes.walkers.belt.on
+                    || self.modes.light_place.is_some()
+                    || self.modes.lights.media.placing.is_some())
             {
                 self.end_placement("placement off");
             }
@@ -361,6 +363,7 @@ impl Run {
                 || self.menu.is_open()
                 || self.modes.walkers.belt.on
                 || self.modes.light_place.is_some()
+                || self.modes.lights.media.placing.is_some()
                 || all_keys()
                     .into_iter()
                     .any(|k| k != KeyCode::Escape && input.pressed(k))
@@ -371,7 +374,11 @@ impl Run {
         }) {
             self.quit_asked = None;
         }
-        if esc && (self.modes.walkers.belt.on || self.modes.light_place.is_some()) {
+        if esc
+            && (self.modes.walkers.belt.on
+                || self.modes.light_place.is_some()
+                || self.modes.lights.media.placing.is_some())
+        {
             self.end_placement("placement off");
         } else if esc && self.player.is_none() {
             if self.args.tester || self.quit_asked.is_some() {
@@ -409,7 +416,9 @@ impl Run {
         let armed = self.modes.show_belt
             && !self.args.tester
             && !self.embedded
-            && (self.modes.walkers.belt.on || self.modes.light_place.is_some());
+            && (self.modes.walkers.belt.on
+                || self.modes.light_place.is_some()
+                || self.modes.lights.media.placing.is_some());
         if !self.show_free_fly_belt() && !armed {
             return None;
         }

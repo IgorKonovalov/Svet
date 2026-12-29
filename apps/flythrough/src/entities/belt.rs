@@ -12,10 +12,11 @@ use svet_render::hud::{BORDER_LEFT, BORDER_RIGHT, HudBorder, HudBox, HudColor, H
 
 use super::library::WALKER_NAME;
 use crate::hud::Modes;
-use crate::lights::LightPlaceKind;
+use crate::lights::{LightPlaceKind, MediaPlaceKind};
 
-/// Fixed atlas tile indices reserved for built-in light and rigid-body prop items inside
-/// `svet_render::hud::MAX_TILES = 64` (ADR-0140).
+/// Fixed atlas tile indices reserved for built-in media, light and rigid-body prop items inside
+/// `svet_render::hud::MAX_TILES = 64` (ADR-0140, Plan 0181).
+pub const TILE_MEDIA_BASE: usize = 56;
 pub const TILE_LIGHT_ANALYTIC: usize = 59;
 pub const TILE_LIGHT_VOXEL: usize = 60;
 pub const TILE_PROP_BASE: usize = 61;
@@ -28,14 +29,15 @@ pub fn prop_name(p: usize) -> &'static str {
     PROP_NAMES[p % PROP_NAMES.len()]
 }
 
-/// What a belt slot holds: an entity, a `.vox` structure, a wall/surface light kind, or a
-/// rigid-body physics prop (ADR-0140).
+/// What a belt slot holds: an entity, a `.vox` structure, a wall/surface light kind, a
+/// rigid-body physics prop, or a participating-media volume kind (ADR-0140, Plan 0181).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BeltItem {
     Entity(usize),
     Structure(usize),
     Light(LightPlaceKind),
     Prop(usize),
+    Media(MediaPlaceKind),
 }
 
 /// Alias for [`BeltItem`] kept for internal callers.
@@ -163,7 +165,7 @@ impl Belt {
     pub fn entry(&self) -> Option<usize> {
         match self.item()? {
             Item::Entity(i) => Some(i),
-            Item::Structure(_) | Item::Light(_) | Item::Prop(_) => None,
+            Item::Structure(_) | Item::Light(_) | Item::Prop(_) | Item::Media(_) => None,
         }
     }
 
@@ -171,7 +173,7 @@ impl Belt {
     pub fn structure(&self) -> Option<usize> {
         match self.item()? {
             Item::Structure(j) => Some(j),
-            Item::Entity(_) | Item::Light(_) | Item::Prop(_) => None,
+            Item::Entity(_) | Item::Light(_) | Item::Prop(_) | Item::Media(_) => None,
         }
     }
 
@@ -179,7 +181,7 @@ impl Belt {
     pub fn light(&self) -> Option<LightPlaceKind> {
         match self.item()? {
             Item::Light(k) => Some(k),
-            Item::Entity(_) | Item::Structure(_) | Item::Prop(_) => None,
+            Item::Entity(_) | Item::Structure(_) | Item::Prop(_) | Item::Media(_) => None,
         }
     }
 
@@ -187,7 +189,15 @@ impl Belt {
     pub fn prop(&self) -> Option<usize> {
         match self.item()? {
             Item::Prop(p) => Some(p),
-            Item::Entity(_) | Item::Structure(_) | Item::Light(_) => None,
+            Item::Entity(_) | Item::Structure(_) | Item::Light(_) | Item::Media(_) => None,
+        }
+    }
+
+    /// The selected slot's participating-media kind, when it holds one (Plan 0181).
+    pub fn media(&self) -> Option<MediaPlaceKind> {
+        match self.item()? {
+            Item::Media(k) => Some(k),
+            Item::Entity(_) | Item::Structure(_) | Item::Light(_) | Item::Prop(_) => None,
         }
     }
 
@@ -490,6 +500,9 @@ fn active_pill_info(m: &Modes) -> (String, Option<String>) {
     if let Some(kind) = m.light_place {
         return (kind.name().to_owned(), None);
     }
+    if let Some(kind) = m.lights.media.placing {
+        return (kind.name().to_owned(), None);
+    }
     match belt.item() {
         None => (
             format!("slot {} empty", belt.selected + 1),
@@ -497,6 +510,7 @@ fn active_pill_info(m: &Modes) -> (String, Option<String>) {
         ),
         Some(Item::Light(kind)) => (kind.name().to_owned(), None),
         Some(Item::Prop(p)) => (prop_name(p).to_owned(), None),
+        Some(Item::Media(kind)) => (kind.name().to_owned(), None),
         Some(Item::Structure(j)) => {
             if let Some(why) = crate::structures::words::refusal(m, j) {
                 return (why.clone(), Some(why));
@@ -540,6 +554,9 @@ fn slot_words(m: &Modes, i: Item) -> &str {
         Item::Light(LightPlaceKind::Analytic) => "light",
         Item::Light(LightPlaceKind::VoxelLamp) => "lamp",
         Item::Prop(p) => prop_name(p),
+        Item::Media(MediaPlaceKind::FogBox) => "fog",
+        Item::Media(MediaPlaceKind::SmokePlume) => "smoke",
+        Item::Media(MediaPlaceKind::FirePlume) => "fire",
     };
     match name.char_indices().nth(SLOT_COLS - 2) {
         Some((end, _)) => &name[..end],
@@ -554,15 +571,19 @@ fn slot_badge(i: Item) -> char {
         Item::Structure(_) => 'S',
         Item::Light(_) => 'L',
         Item::Prop(_) => 'P',
+        Item::Media(_) => 'M',
     }
 }
 
 /// The overlay tile an item's icon takes: entities at `0..E`, structures at `E..E+S`, and
-/// built-in lights/props at fixed high atlas indices (`59..64` inside `MAX_TILES = 64`).
+/// built-in media/lights/props at fixed high atlas indices (`56..64` inside `MAX_TILES = 64`).
 pub fn tile_of(m: &Modes, i: Item) -> usize {
     match i {
         Item::Entity(i) => i,
         Item::Structure(j) => m.walkers.library.entries.len().max(1) + j,
+        Item::Media(MediaPlaceKind::FogBox) => TILE_MEDIA_BASE,
+        Item::Media(MediaPlaceKind::SmokePlume) => TILE_MEDIA_BASE + 1,
+        Item::Media(MediaPlaceKind::FirePlume) => TILE_MEDIA_BASE + 2,
         Item::Light(LightPlaceKind::Analytic) => TILE_LIGHT_ANALYTIC,
         Item::Light(LightPlaceKind::VoxelLamp) => TILE_LIGHT_VOXEL,
         Item::Prop(p) => TILE_PROP_BASE + (p % crate::entities::bodies::PROP_COUNT),
@@ -593,7 +614,7 @@ pub fn append_belt(
     banner_ms: f64,
     paint: &mut Paint,
 ) -> HudBox {
-    let mode = if m.walkers.belt.on || m.light_place.is_some() {
+    let mode = if m.walkers.belt.on || m.light_place.is_some() || m.lights.media.placing.is_some() {
         BeltVisualMode::WorldPlacing
     } else {
         BeltVisualMode::SculptHolstered
@@ -633,10 +654,14 @@ fn belt_pill_style(m: &Modes, mode: BeltVisualMode) -> (String, HudColor, HudFil
                         ""
                     };
                     let hint = match belt.item() {
-                        Some(Item::Light(_) | Item::Prop(_)) if m.light_place.is_none() => {
+                        Some(Item::Light(_) | Item::Prop(_) | Item::Media(_))
+                            if m.light_place.is_none() && m.lights.media.placing.is_none() =>
+                        {
                             "LMB/E Place  RMB/Esc Holster"
                         }
-                        _ if m.light_place.is_some() => "LMB/E Place  RMB/Esc Holster",
+                        _ if m.light_place.is_some() || m.lights.media.placing.is_some() => {
+                            "LMB/E Place  RMB/Esc Holster"
+                        }
                         _ => "LMB/E Place  RMB/Esc Holster  R Turn",
                     };
                     (

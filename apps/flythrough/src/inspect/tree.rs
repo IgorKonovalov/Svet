@@ -150,6 +150,12 @@ pub fn choices(e: &Entry, m: &Modes, v: &RunView) -> Vec<String> {
             crate::lights::LightPlaceKind::Analytic.name().to_owned(),
             crate::lights::LightPlaceKind::VoxelLamp.name().to_owned(),
         ],
+        EntryKind::Action(a) if a.act == Act::MediaPicker => vec![
+            "none".to_owned(),
+            crate::lights::MediaPlaceKind::FogBox.name().to_owned(),
+            crate::lights::MediaPlaceKind::SmokePlume.name().to_owned(),
+            crate::lights::MediaPlaceKind::FirePlume.name().to_owned(),
+        ],
         EntryKind::Action(a) if a.act == Act::ClipSelect => {
             let w = &m.walkers;
             w.preview

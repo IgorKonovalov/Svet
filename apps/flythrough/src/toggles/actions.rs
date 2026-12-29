@@ -59,6 +59,7 @@ pub enum Act {
     DropLight,
     /// Enters or switches 3D wall/surface light placement preview (Analytic or VoxelLamp).
     LightPicker,
+    MediaPicker,
     /// Removes the newest light or walker.
     Remove,
     /// Fires a light along the view ray.
@@ -334,6 +335,21 @@ pub static ACTIONS: &[Action] = &[
         group: Group::Lights,
         mode: Some(|m, _| m.light_place.map_or("none", |k| k.name()).to_owned()),
         act: Act::LightPicker,
+        needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "place media",
+        group: Group::Lights,
+        mode: Some(|m, _| {
+            m.lights
+                .media
+                .placing
+                .map_or("none", |k| k.name())
+                .to_owned()
+        }),
+        act: Act::MediaPicker,
         needs: None,
         range: None,
     },

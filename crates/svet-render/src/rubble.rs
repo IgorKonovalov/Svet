@@ -246,13 +246,13 @@ struct RubbleGpu {
     step_uniform: wgpu::Buffer,
     draw_uniform: wgpu::Buffer,
     indices: wgpu::Buffer,
-    depth: Option<RubbleDepth>,
     capacity: u32,
 }
 
 struct RubbleInner {
     pending: Vec<GpuRubbleSpawn>,
     gpu: Option<RubbleGpu>,
+    depth: Option<RubbleDepth>,
     capacity: u32,
     cursor: u32,
     populated: u32,
@@ -434,6 +434,7 @@ impl RubbleState {
             inner: Mutex::new(RubbleInner {
                 pending: Vec::new(),
                 gpu: None,
+                depth: None,
                 capacity: RUBBLE_CAPACITY_FULL,
                 cursor: 0,
                 populated: 0,
@@ -493,42 +494,61 @@ impl RubbleState {
         }
     }
 
+    fn inner_mut(&mut self) -> &mut RubbleInner {
+        self.inner
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, RubbleInner> {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// Queues micro-rubble spawns to be ingested on the next encoded frame.
     pub(crate) fn push(&mut self, spawns: &[GpuRubbleSpawn]) {
-        if spawns.is_empty() {
-            return;
+        if !spawns.is_empty() {
+            self.inner_mut().pending.extend_from_slice(spawns);
         }
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inner.pending.extend_from_slice(spawns);
+    }
+
+    /// Ensures the shared lazy output-sized `Depth16Unorm` z-buffer exists and returns its view.
+    pub(crate) fn ensure_depth(
+        &self,
+        device: &wgpu::Device,
+        output_size: [u32; 2],
+    ) -> wgpu::TextureView {
+        Self::depth_view_locked(&mut self.lock(), device, output_size)
+    }
+
+    fn depth_view_locked(
+        inner: &mut RubbleInner,
+        device: &wgpu::Device,
+        output_size: [u32; 2],
+    ) -> wgpu::TextureView {
+        if inner.depth.as_ref().is_none_or(|d| d.size != output_size) {
+            inner.depth = Some(RubbleDepth::new(device, output_size));
+        }
+        inner.depth.as_ref().expect("depth allocated").view.clone()
     }
 
     /// Releases the lazy `Depth16Unorm` texture on resize so the next active draw recreates it.
     pub(crate) fn clear_depth(&mut self) {
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(g) = inner.gpu.as_mut() {
-            g.depth = None;
-        }
+        self.inner_mut().depth = None;
     }
 
     /// Updates the profile-derived chip ring capacity; drops any existing ring whose capacity
     /// differs so the next spawn allocates at the new profile's budget.
     pub(crate) fn sync_capacity(&mut self, capacity: u32) {
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let inner = self.inner_mut();
         if inner.capacity == capacity {
             return;
         }
         inner.capacity = capacity;
         if inner.gpu.as_ref().is_some_and(|g| g.capacity != capacity) {
             inner.gpu = None;
+            inner.depth = None;
             inner.cursor = 0;
             inner.populated = 0;
         }
@@ -537,12 +557,10 @@ impl RubbleState {
     /// Drops the lazy GPU ring and clears pending spawns (`Frame::restart_as_new`).
     #[cfg(feature = "test-support")]
     pub(crate) fn reset(&mut self) {
-        let inner = self
-            .inner
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let inner = self.inner_mut();
         inner.pending.clear();
         inner.gpu = None;
+        inner.depth = None;
         inner.cursor = 0;
         inner.populated = 0;
         self.last_step_dispatches.store(0, Ordering::Relaxed);
@@ -550,25 +568,17 @@ impl RubbleState {
 
     /// Bytes occupied by allocated micro-rubble GPU buffers and lazy depth target (`0` while idle).
     pub(crate) fn bytes(&self) -> u64 {
-        let inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inner.gpu.as_ref().map_or(0, |g| {
-            g.chips.size()
-                + g.step_uniform.size()
-                + g.draw_uniform.size()
-                + g.indices.size()
-                + g.depth.as_ref().map_or(0, RubbleDepth::bytes)
-        })
+        let inner = self.lock();
+        let depth_bytes = inner.depth.as_ref().map_or(0, RubbleDepth::bytes);
+        depth_bytes
+            + inner.gpu.as_ref().map_or(0, |g| {
+                g.chips.size() + g.step_uniform.size() + g.draw_uniform.size() + g.indices.size()
+            })
     }
 
     /// Active ring capacity (slots) derived from the frame's profile.
     pub(crate) fn capacity(&self) -> u32 {
-        self.inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .capacity
+        self.lock().capacity
     }
 
     /// Number of compute dispatches recorded in `"rubble step"` on the last encode (`0` while idle).
@@ -664,7 +674,6 @@ impl RubbleState {
                 step_uniform,
                 draw_uniform,
                 indices,
-                depth: None,
                 capacity,
             });
         }
@@ -753,18 +762,11 @@ impl RubbleState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let populated = inner.populated;
-        let gpu = inner.gpu.as_mut()?;
-        if populated == 0 {
+        if populated == 0 || inner.gpu.is_none() {
             return None;
         }
-        if gpu
-            .depth
-            .as_ref()
-            .is_none_or(|d| d.size != args.output_size)
-        {
-            gpu.depth = Some(RubbleDepth::new(args.device, args.output_size));
-        }
-        let depth_view = gpu.depth.as_ref().expect("depth allocated").view.clone();
+        let depth_view = Self::depth_view_locked(&mut inner, args.device, args.output_size);
+        let gpu = inner.gpu.as_ref().expect("checked above");
 
         let v = &args.params.views[0];
         let vox_m = args.world.voxel_size();

@@ -331,6 +331,11 @@ impl<A: InspectApp> Editor<A> {
                         button: MouseButton::Left,
                         state: ElementState::Pressed,
                     } if in_scene => {
+                        if let Some(kind) = self.chrome.model.active_media_kind(&self.chrome.roles)
+                        {
+                            self.spawn_media_and_select(kind);
+                            return Some(true);
+                        }
                         self.chrome.view_input = ViewInput::Latched;
                         self.clear_egui_focus();
                         // Consume the focus-entry click so focusing the viewport does not dig.

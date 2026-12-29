@@ -432,6 +432,11 @@ fn draw_controls_strip(
                         send.push(settings::set_choice(picker, choice));
                     }
                 }
+                if let Some(kind) = crate::ui::media_kind_token(&act.value)
+                    && ui.small_button("Spawn").clicked()
+                {
+                    send.push(format!("media\tadd\t{kind}"));
+                }
             } else {
                 for &idx in &control_indices {
                     let e = &entries[idx];
@@ -439,6 +444,15 @@ fn draw_controls_strip(
                     ui.add_enabled_ui(enabled, |ui| draw_placement_control(ui, e, send));
                 }
             }
+        } else if let Some(slot) = armed_belt
+            && let Some(kind) = slot
+                .item_id
+                .as_deref()
+                .and_then(|id| id.strip_prefix("media:"))
+                .and_then(crate::ui::media_kind_token)
+            && ui.small_button("Spawn").clicked()
+        {
+            send.push(format!("media\tadd\t{kind}"));
         }
         if ui.small_button("Exit (None)").clicked() {
             if let Some(act) = active {

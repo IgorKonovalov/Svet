@@ -3,7 +3,7 @@
 //! lines the clicks send, [`click`] the line of an item's plain click.
 
 use super::search::matches;
-use crate::line::{EntryRow, Kind};
+use crate::line::{EntryRow, Kind, MediaRow};
 
 /// How an entry draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -484,4 +484,72 @@ fn draw_number(
             }
         }
     }
+}
+
+/// Formats one `media\tset\t<id>\t<key>\t<val>` command (`Plan 0181` Phase 3).
+pub fn media_set_cmd(id: u32, key: &str, value: f64) -> String {
+    format!("media\tset\t{id}\t{key}\t{}", format_number(value))
+}
+
+/// Draws protocol-driven Inspector sliders for a live participating-media volume (`density`,
+/// `albedo`, `peak_temp_k`, `buoyancy`, `radius`, `height`, `coupled_light`) plus `Remove`,
+/// emitting `media\tset` / `media\tremove` commands without naming any host entries (`ADR-0115`).
+pub fn draw_media_inspector(ui: &mut egui::Ui, vol: &MediaRow, send: &mut Vec<String>) {
+    ui.horizontal(|ui| {
+        ui.strong(format!("Media #{} ({})", vol.id, vol.kind));
+        if ui.small_button("Remove").clicked() {
+            send.push(format!("media\tremove\t{}", vol.id));
+        }
+    });
+    ui.weak(format!(
+        "pos {:.2}, {:.2}, {:.2} m",
+        vol.center_m[0], vol.center_m[1], vol.center_m[2]
+    ));
+    let mut slider_row =
+        |key: &str, label: &str, cur: f32, range: std::ops::RangeInclusive<f32>, unit: &str| {
+            ui.horizontal(|ui| {
+                ui.label(label);
+                let mut v = cur.clamp(*range.start(), *range.end());
+                ui.spacing_mut().slider_width = 110.0;
+                let mut s = egui::Slider::new(&mut v, range).max_decimals(2);
+                if !unit.is_empty() {
+                    s = s.suffix(format!(" {unit}"));
+                }
+                if ui.add(s).changed() && (v - cur).abs() > 1e-4 {
+                    send.push(media_set_cmd(vol.id, key, f64::from(v)));
+                }
+            });
+        };
+    slider_row("density", "density", vol.density, 0.0..=5.0, "m^-1");
+    slider_row(
+        "peak_temp_k",
+        "peak_temp_k",
+        vol.peak_temp_k,
+        0.0..=4500.0,
+        "K",
+    );
+    slider_row("buoyancy", "buoyancy", vol.buoyancy, 0.0..=12.0, "m/s");
+    slider_row("radius", "radius", vol.radius, 0.05..=16.0, "m");
+    slider_row("height", "height", vol.height, 0.10..=24.0, "m");
+    slider_row(
+        "coupled_light",
+        "coupled_light",
+        vol.coupled_light,
+        0.0..=2400.0,
+        "",
+    );
+    ui.horizontal(|ui| {
+        ui.label("albedo");
+        let mut rgb = vol.albedo;
+        if ui.color_edit_button_rgb(&mut rgb).changed() {
+            send.push(format!(
+                "media\tset\t{}\talbedo\t{},{},{}",
+                vol.id,
+                format_number(f64::from(rgb[0])),
+                format_number(f64::from(rgb[1])),
+                format_number(f64::from(rgb[2])),
+            ));
+        }
+    });
+    ui.separator();
 }

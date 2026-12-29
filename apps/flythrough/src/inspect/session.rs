@@ -54,6 +54,30 @@ pub(crate) trait MenuHost {
     fn clear_placement(&mut self) {}
     /// Enters or exits 3D wall/surface light placement preview.
     fn set_light_place(&mut self, _kind: Option<crate::lights::LightPlaceKind>) {}
+    /// Enters or exits 3D participating-media bounds placement preview (Plan 0181 Phase 3).
+    fn set_media_place(&mut self, _kind: Option<crate::lights::MediaPlaceKind>) {}
+    /// Handles `media\tlist`: pushes live `media` rows.
+    fn media_list(&mut self, out: &mut Vec<String>) {
+        for vol in &self.modes().lights.media.items {
+            out.push(vol.protocol_row());
+        }
+    }
+    /// Handles `media\tadd\t<fog|smoke|fire>[\t<x>\t<y>\t<z>[\t...]]`.
+    fn media_add(&mut self, _args: &[&str], out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
+    /// Handles `media\tmove\t<id>\t<x>\t<y>\t<z>`.
+    fn media_move(&mut self, _args: &[&str], out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
+    /// Handles `media\tset\t<id>\t<key>\t<val>`.
+    fn media_set(&mut self, _args: &[&str], out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
+    /// Handles `media\tremove\t<id>`.
+    fn media_remove(&mut self, _id: &str, out: &mut Vec<String>) {
+        out.push(err(1, "media not supported"));
+    }
     /// Selects a named clip on the active entity (ghost, aimed, or newest).
     fn set_clip(&mut self, _name: &str) -> Result<String, String> {
         Err("clip selection not supported".to_owned())
@@ -149,6 +173,7 @@ pub(crate) fn menu_belt(host: &mut dyn MenuHost, out: &mut Vec<String>) {
                     Item::Structure(_) => "S",
                     Item::Light(_) => "L",
                     Item::Prop(_) => "P",
+                    Item::Media(_) => "M",
                 };
                 let tile = belt::tile_of(m, item);
                 let tile_str = if m.walkers.icons.ready(tile) {
@@ -186,6 +211,7 @@ fn belt_item_label(m: &Modes, item: crate::entities::belt::Item) -> &str {
             .map_or("structure", |e| e.name.as_str()),
         Item::Light(k) => k.name(),
         Item::Prop(p) => belt::prop_name(p),
+        Item::Media(k) => k.name(),
     }
 }
 
@@ -198,16 +224,23 @@ pub(crate) fn belt_item_id(m: &Modes, item: crate::entities::belt::Item) -> Stri
         Item::Light(crate::lights::LightPlaceKind::Analytic) => "light:analytic".to_owned(),
         Item::Light(crate::lights::LightPlaceKind::VoxelLamp) => "light:voxel".to_owned(),
         Item::Prop(p) => format!("prop:{}", belt::prop_name(p)),
+        Item::Media(k) => format!("media:{}", k.protocol_kind()),
     }
 }
 
 /// Resolves a protocol belt item token (`entity:<name>`, `structure:<name>`, `light:<kind>`,
-/// `prop:<name>`, file path stem, or bare asset name) against `m`.
+/// `prop:<name>`, `media:<kind>`, file path stem, or bare asset name) against `m`.
 pub(crate) fn resolve_belt_item(m: &Modes, token: &str) -> Option<crate::entities::belt::Item> {
     use crate::entities::belt::{self, Item};
     use crate::entities::bodies::PROP_COUNT;
-    use crate::lights::LightPlaceKind;
+    use crate::lights::{LightPlaceKind, MediaPlaceKind};
     let tok = token.trim();
+    if let Some(kind) = tok.strip_prefix("media:") {
+        return MediaPlaceKind::parse(kind).map(Item::Media);
+    }
+    if let Some(kind) = MediaPlaceKind::parse(tok) {
+        return Some(Item::Media(kind));
+    }
     if let Some(name) = tok.strip_prefix("entity:") {
         return m
             .walkers
@@ -487,10 +520,154 @@ macro_rules! impl_menu_host_as_inspect_host {
             fn specimen_view(&mut self, mode: &str, out: &mut Vec<String>) {
                 $crate::inspect::session::MenuHost::specimen_view(self, mode, out);
             }
+
+            fn media_list(&mut self, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::media_list(self, out);
+            }
+
+            fn media_add(&mut self, args: &[&str], out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::media_add(self, args, out);
+            }
+
+            fn media_move(&mut self, args: &[&str], out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::media_move(self, args, out);
+            }
+
+            fn media_set(&mut self, args: &[&str], out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::media_set(self, args, out);
+            }
+
+            fn media_remove(&mut self, id: &str, out: &mut Vec<String>) {
+                $crate::inspect::session::MenuHost::media_remove(self, id, out);
+            }
         }
     };
 }
 pub(super) use impl_menu_host_as_inspect_host;
+
+/// Shared `media\tadd` parser & applicator used by both [`crate::run::Run`] and [`Sink`].
+pub(crate) fn apply_media_add(
+    list: &mut crate::lights::PlacedMediaList,
+    args: &[&str],
+    default_pos: impl FnOnce(crate::lights::MediaPlaceKind) -> [f32; 3],
+) -> Result<String, String> {
+    let kind_tok = args
+        .first()
+        .copied()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "media add needs a kind (fog, smoke, fire)".to_owned())?;
+    let kind = crate::lights::MediaPlaceKind::parse(kind_tok)
+        .ok_or_else(|| format!("unknown media kind \"{kind_tok}\"; use fog, smoke, fire"))?;
+    let parse_f = |tok: &str, name: &str| {
+        tok.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {name} \"{tok}\""))
+    };
+    let pos_m = if args.len() >= 4 {
+        [
+            parse_f(args[1], "x")?,
+            parse_f(args[2], "y")?,
+            parse_f(args[3], "z")?,
+        ]
+    } else if args.len() == 1 {
+        default_pos(kind)
+    } else {
+        return Err("media add position needs x, y, z in metres".to_owned());
+    };
+    let vol = list.add(kind, pos_m)?;
+    let id = vol.id;
+    let pairs: &[(&str, usize)] = &[
+        ("radius", 4),
+        ("height", 5),
+        ("density", 6),
+        ("peak_temp_k", 7),
+        ("buoyancy", 8),
+        ("coupled_light", 9),
+    ];
+    for &(key, idx) in pairs {
+        if let Some(val) = args.get(idx).copied().filter(|s| !s.is_empty())
+            && let Err(why) = list.set_field(id, key, val)
+        {
+            let _ = list.remove(id);
+            return Err(why);
+        }
+    }
+    let final_vol = list
+        .items
+        .iter()
+        .find(|v| v.id == id)
+        .expect("just inserted");
+    Ok(format!(
+        "ok\tmedia\tadd\t{}\t{}",
+        final_vol.id,
+        final_vol.kind.protocol_kind()
+    ))
+}
+
+/// Shared `media\tmove` parser & applicator.
+pub(crate) fn apply_media_move(
+    list: &mut crate::lights::PlacedMediaList,
+    args: &[&str],
+) -> Result<String, String> {
+    if args.len() < 4 {
+        return Err("media move needs id, x, y, z".to_owned());
+    }
+    let id = parse_media_id(args[0])?;
+    let parse_f = |tok: &str, name: &str| {
+        tok.trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| format!("invalid {name} \"{tok}\""))
+    };
+    let pos = [
+        parse_f(args[1], "x")?,
+        parse_f(args[2], "y")?,
+        parse_f(args[3], "z")?,
+    ];
+    let vol = list.move_id(id, pos)?;
+    Ok(format!(
+        "ok\tmedia\tmove\t{}\t{:.3}\t{:.3}\t{:.3}",
+        vol.id, vol.center_m[0], vol.center_m[1], vol.center_m[2]
+    ))
+}
+
+/// Shared `media\tset` parser & applicator.
+pub(crate) fn apply_media_set(
+    list: &mut crate::lights::PlacedMediaList,
+    args: &[&str],
+) -> Result<String, String> {
+    if args.len() < 3 {
+        return Err("media set needs id, key, value".to_owned());
+    }
+    let id = parse_media_id(args[0])?;
+    let vol = list.set_field(id, args[1], args[2])?;
+    Ok(format!(
+        "ok\tmedia\tset\t{}\t{}\t{}",
+        vol.id,
+        field(args[1]),
+        field(args[2])
+    ))
+}
+
+/// Shared `media\tremove` parser & applicator.
+pub(crate) fn apply_media_remove(
+    list: &mut crate::lights::PlacedMediaList,
+    raw_id: &str,
+) -> Result<String, String> {
+    let id = parse_media_id(raw_id)?;
+    let vol = list.remove(id)?;
+    Ok(format!("ok\tmedia\tremove\t{}", vol.id))
+}
+
+fn parse_media_id(raw: &str) -> Result<u32, String> {
+    let trimmed = raw.trim().strip_prefix("media-").unwrap_or(raw.trim());
+    trimmed
+        .parse::<u32>()
+        .map_err(|_| format!("invalid media id \"{raw}\""))
+}
 
 /// A host over modes alone: a toggle flips and a number steps as the run's would, an action
 /// is kept in [`Sink::acts`] in place of the run's, and the notice is what the session shows.
@@ -583,14 +760,52 @@ impl MenuHost for Sink {
         self.modes.walkers.clear_frame();
         self.modes.walkers.clear_overlay();
         self.modes.light_place = None;
+        self.modes.lights.media.placing = None;
     }
 
     fn set_light_place(&mut self, kind: Option<crate::lights::LightPlaceKind>) {
         if let Some(k) = kind {
             self.modes.walkers.belt.end();
             self.modes.light_kind = k;
+            self.modes.lights.media.placing = None;
         }
         self.modes.light_place = kind;
+    }
+
+    fn set_media_place(&mut self, kind: Option<crate::lights::MediaPlaceKind>) {
+        if kind.is_some() {
+            self.modes.walkers.belt.end();
+            self.modes.light_place = None;
+        }
+        self.modes.lights.media.placing = kind;
+    }
+
+    fn media_add(&mut self, args: &[&str], out: &mut Vec<String>) {
+        match apply_media_add(&mut self.modes.lights.media, args, |_| [0.0, 0.0, 0.0]) {
+            Ok(line) => out.push(line),
+            Err(why) => out.push(err(3, why)),
+        }
+    }
+
+    fn media_move(&mut self, args: &[&str], out: &mut Vec<String>) {
+        match apply_media_move(&mut self.modes.lights.media, args) {
+            Ok(line) => out.push(line),
+            Err(why) => out.push(err(3, why)),
+        }
+    }
+
+    fn media_set(&mut self, args: &[&str], out: &mut Vec<String>) {
+        match apply_media_set(&mut self.modes.lights.media, args) {
+            Ok(line) => out.push(line),
+            Err(why) => out.push(err(3, why)),
+        }
+    }
+
+    fn media_remove(&mut self, id: &str, out: &mut Vec<String>) {
+        match apply_media_remove(&mut self.modes.lights.media, id) {
+            Ok(line) => out.push(line),
+            Err(why) => out.push(err(3, why)),
+        }
     }
 
     fn set_clip(&mut self, name: &str) -> Result<String, String> {

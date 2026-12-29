@@ -55,7 +55,7 @@ and future reactive denoiser/upscaler masks ([`../backlog/look-and-light.md`](..
 ## 2. Local participating media and volumetric fire plumes
 
 Informs [Plan 0180](../plans/done/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and
-[Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md)
+[Plan 0181](../plans/done/0181-volumetric-fire-plumes-and-editor-media-placement.md)
 ([ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)).
 
 ### Exponential froxel slice pitfalls (`Onyro/onyro-tools`, `62c0fc01f383`, MIT)

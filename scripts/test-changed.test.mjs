@@ -146,6 +146,7 @@ test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
     "cpu",
     "crush",
     "fracture",
+    "media",
     "paging",
     "physics",
     "replay",

@@ -17,7 +17,7 @@ pub mod settings;
 pub mod specimens;
 pub mod timing_hud;
 
-use crate::line::{EntryRow, Line, hello_pages, parse};
+use crate::line::{EntryRow, Line, MediaRow, hello_pages, parse};
 use crate::link::Link;
 use crate::tree::Tree;
 use svet_runtime::inspect::Roles;
@@ -93,6 +93,16 @@ impl Model {
         if let Some(page) = self.activated_readings_page(line, &replies) {
             self.bottom.tab = bottom::Tab::Readings;
             self.readings.focus_page = Some(page);
+        }
+        if let Some(id) = replies.first().and_then(|r| {
+            let mut cols = r.split('\t');
+            (cols.next() == Some("ok")
+                && cols.next() == Some("media")
+                && cols.next() == Some("add"))
+            .then(|| cols.next().map(str::to_owned))
+            .flatten()
+        }) {
+            self.selected = Some(format!("media-{id}"));
         }
         replies
     }
@@ -170,6 +180,7 @@ impl Model {
         }
         self.ask("scene", link);
         self.ask("belt", link);
+        self.ask("media\tlist", link);
         true
     }
 
@@ -248,6 +259,44 @@ impl Model {
             }
         }
         None
+    }
+
+    /// Maps an armed belt slot (`media:<kind>`) or active placement choice (`Fog Box`, `Smoke
+    /// Plume`, `Fire Plume`) to its `media\tadd` protocol kind (`"fog"`, `"smoke"`, `"fire"`),
+    /// without naming any host-specific entry labels (`ADR-0115`, `Plan 0181` Phase 3).
+    pub fn active_media_kind(&self, roles: &Roles) -> Option<&'static str> {
+        if let Some(slot) = self.belt.armed_slot()
+            && let Some(item_id) = slot.item_id.as_deref()
+            && let Some(kind) = item_id.strip_prefix("media:")
+        {
+            return media_kind_token(kind);
+        }
+        let active = self.active_placement(roles)?;
+        media_kind_token(&active.value)
+    }
+
+    /// Currently selected live participating-media volume from the Hierarchy (`media-<id>`), if
+    /// any, or the newest live volume while a media node is selected.
+    pub fn selected_media(&self) -> Option<&MediaRow> {
+        let sel = self.selected.as_deref()?;
+        if let Some(id) = sel
+            .strip_prefix("media-")
+            .and_then(|s| s.parse::<u32>().ok())
+        {
+            return self.tree.media.iter().find(|v| v.id == id);
+        }
+        None
+    }
+
+    /// Whether the currently selected Hierarchy node represents media (`node.kind == "media"`).
+    fn media_node_selected(&self) -> bool {
+        self.selected.as_deref().is_some_and(|id| {
+            self.tree
+                .nodes
+                .iter()
+                .find(|n| n.id == id)
+                .is_some_and(|n| n.kind == "media")
+        })
     }
 
     /// Protocol line to exit the currently active placement mode, if any (Plan 0170 Phase 3).
@@ -475,6 +524,9 @@ impl Model {
             }
         }
         ui.separator();
+        let selected_media = self.selected_media().cloned();
+        let media_node = self.media_node_selected();
+        let active_media = self.active_media_kind(roles);
         let entries = &self.tree.entries;
         let shown = &self.panel_cache.shown;
         let edit = &mut self.edit;
@@ -485,6 +537,29 @@ impl Model {
                     .is_some_and(|panel| panel.group.as_str() == sg)
             });
         egui::ScrollArea::vertical().show(ui, |ui| {
+            if !searching && (selected_media.is_some() || media_node || active_media.is_some()) {
+                if media_node || active_media.is_some() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.strong("Media Volumes");
+                        for (label, kind) in [
+                            ("+ Fog Box", "fog"),
+                            ("+ Smoke Plume", "smoke"),
+                            ("+ Fire Plume", "fire"),
+                        ] {
+                            if ui.small_button(label).clicked() {
+                                send.push(format!("media\tadd\t{kind}"));
+                            }
+                        }
+                    });
+                }
+                if let Some(vol) = selected_media.as_ref() {
+                    settings::draw_media_inspector(ui, vol, &mut send);
+                } else if (media_node || active_media.is_some())
+                    && let Some(last) = self.tree.media.last()
+                {
+                    settings::draw_media_inspector(ui, last, &mut send);
+                }
+            }
             if show_sim_clock && let Some((paused, tick)) = held {
                 const SIM_TIP: &str = "Pauses/steps 30 Hz entities, physics and world edits";
                 ui.horizontal_wrapped(|ui| {
@@ -522,6 +597,16 @@ impl Model {
     /// Draws the inspector into `ui` with default roles (see [`Self::draw_with_roles`]).
     pub fn draw(&mut self, ui: &mut egui::Ui) -> Vec<String> {
         self.draw_with_roles(ui, &Roles::default())
+    }
+}
+
+/// Maps a protocol or display media choice to its `media\tadd` kind token (`Plan 0181` Phase 3).
+pub(crate) fn media_kind_token(text: &str) -> Option<&'static str> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "fog" | "fog box" | "fog_box" => Some("fog"),
+        "smoke" | "smoke plume" | "smoke_plume" => Some("smoke"),
+        "fire" | "fire plume" | "fire_plume" => Some("fire"),
+        _ => None,
     }
 }
 

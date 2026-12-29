@@ -172,6 +172,7 @@ impl Frame {
         let liquid_bind =
             liquid_targets.map(|lt| self.build_liquid_bind(world, lt, lit, hit_waves));
         let (rubble_step, rubble_draw) = self.prepare_rubble(world, uni);
+        let thermal_draw = self.prepare_thermal_draw(world, &uni.p, keep);
         let lightning = self.prepare_lightning(world, &uni.p, liquid_active);
         let precip = self.prepare_precip(world, &uni.p, fall_map.as_ref(), liquid_active);
         let out = self.output_binds(filtering, liquid_active, skirt_tex);
@@ -193,6 +194,7 @@ impl Frame {
             liquid_bind,
             rubble_step,
             rubble_draw,
+            thermal_draw,
             water_wave,
             subvoxel,
             clouds_bind,

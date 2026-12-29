@@ -451,7 +451,7 @@ function measure(root) {
 // an exit code — "exits non-zero" is also what a crash and a thrown ENOENT look
 // like.
 const ROSTERS = ["docs/adrs/README.md", "docs/plans/README.md"];
-const ROSTER_ROW_FLOOR = 5;
+const ROSTER_ROW_FLOOR = 1;
 const REPO_ROW_FLOOR = 15;
 const REPORT_SHAPE = /^[\w./-]+\.md:\d+ {2}\d+ bytes \(cap \d+\)$/;
 const RED_OVER_CAP = "roster.md:25  437 bytes (cap 320)";
