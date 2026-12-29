@@ -65,7 +65,7 @@ flowchart LR
 ### Phase 3: `L4..L5` `Bounded` early-out, `Decoration::MAX_COARSE_LEVEL` and cell-scale `FarCopy` cutoff
 - **Owner skill:** dev
 - **What:** Widen `apps/ruins::Bounded::growth` from `3` to `CLIP_LEVELS` (`5`), add `Decoration::MAX_COARSE_LEVEL` (default `CLIP_LEVELS`, set to `3` on sub-meter `Moss` and `Stain`), and skip `FarCopy::build` at `level >= 4` whenever a prefab's max voxel dimension is `< 2 << level` so coarse `L4..L5` chunks skip sub-cell surface halos and undergrowth/coral/boulder scatter.
-- **Files touched:** `crates/svet-world/src/decorate/mod.rs`, `crates/svet-world/src/plant/{far.rs,tests.rs}`, `crates/svet-world/tests/cpu/decorate.rs`, `apps/ruins/src/{vegetation.rs,overgrowth.rs}`, `apps/ruins/tests/cpu/{far_field.rs,overgrowth.rs}`, `apps/atoll/tests/cpu.rs`.
+- **Files touched:** `crates/svet-world/src/decorate/mod.rs`, `crates/svet-world/src/plant/{far.rs,tests.rs}`, `crates/svet-world/tests/cpu/decorate.rs`, `apps/ruins/src/{vegetation.rs,overgrowth.rs}`, `apps/ruins/tests/cpu/{far_field.rs,overgrowth.rs,vegetation.rs}`, `apps/atoll/tests/cpu.rs`, `apps/nepal/tests/cpu.rs`.
 - **Done when:**
   1. `apps/ruins::Bounded` precomputes `[Growth; CLIP_LEVELS as usize]` (with `Moss`/`Stain` halo dilation `0` for `level > 3`), `a_bounded_clip_chunk_is_the_stacks` in `apps/ruins/tests/cpu/far_field.rs` passes across `levels 1..=5`, and high-sky (`cz >= 4`) and deep-bedrock (`cz <= -2`) `ruins` `L4` and `L5` `coarse_chunk` calls invoke inner `Stack::coarse_chunk` **`0`** times (`crates/svet-world/src/decorate/mod.rs` remains `<= 1,200` lines).
   2. `DecoratedSource::{coarse_chunk, coarse_halo}` delegates directly to `self.inner` without allocating `Halo` buffers when `at.level > R::MAX_COARSE_LEVEL`, keeping `L1..L3` `coarse_chunk` hashes bit-identical (`0xcfac3bcefb4c8503` in `apps/ruins/tests/cpu/vegetation.rs` unchanged) while `ruins` `L4` and `L5` allocate `0` `Moss`/`Stain` `Halo`s.
@@ -163,6 +163,7 @@ Worker priority classes in `Queue::take` (`crates/svet-world/src/stream/{residen
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-29 | owner / orchestrator | 2 | Ensure the main UI thread never freezes during startup or in-process `--source` switches: run all pipeline warm-up and `ShaderCache` disk writes on the background `startup::Build` worker with live per-pipeline progress (`"<done> / <total> pipelines"`), poll `Pending::StreamBuilding` behind loading frames instead of blocking `App::init`, and keep `Stage::Far` `mirror.sync` time-sliced under `--loading-screen on`. |
+| 2026-12-29 | orchestrator | 3 | Pre-emptively add `apps/nepal/tests/cpu.rs` (and `apps/ruins/tests/cpu/vegetation.rs`) to Phase 3 `Files touched` (`taken on the recommendation, orchestrator, 2026-12-29`): `FarCopy::build`'s `level >= 4` sub-2-cell cutoff deterministically drops sub-cell alpine boulders/cushions at `L4..L5` while keeping `near`, `L1..L3` and `macro` pinned hashes bit-identical. |
 
 ## Implementation log
 
