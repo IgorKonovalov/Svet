@@ -104,7 +104,7 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 
 - **Public API changed:** none in `crates/*` (`flythrough --source crystals`, `--path crystals`)
 - **Budget readings:** `docs/nfr.md` §2 & `docs/nfr/02-frame-budget.md` RTX 3080 Laptop `--source crystals` emitter stress (`light place` p50/p99 `0.545 / 1.001 ms <= 2.0 ms`, `march GPU` `3.553 ms`, upscale/tone/post `1.682 ms <= 3.0 ms`) and `ruins lake 17:30` tone-map/upscale (`1.721–1.727 ms` Floor, `1.742–1.745 ms` Rich)
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `6fd7f49e9` (`7/7` `--sole` tests + `24/24` `ci-cheap.mjs`; `62/62` non-bless gate goldens + `4/4` `gpu_bloom_golden` passed on lavapipe)
 - **Outstanding `human` phases:** none
 
 ## Followups
