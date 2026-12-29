@@ -1,9 +1,9 @@
-//! Dedicated material table for `--source crystals` (`RunMode::Crystals`, Plan 0167 Phase 4).
+//! Dedicated material table for `--source crystals` (`RunMode::Crystals`, Plan 0167).
 //!
 //! Starts from [`crate::showcase_materials`] rows `1..=11` (darkening `rock` to fractured
 //! limestone host rock for high Naica crystal-to-vault contrast while keeping `CRYSTAL..=SAPPHIRE`
-//! as the seven glowing inner crystal cores) and appends seven paired `MaterialFlags::TRANSLUCENT`
-//! outer crystal sheath rows (`12..=18`). [`crate::showcase_materials`] and `RunMode::Showcase`
+//! as the seven whole glowing crystal rows) and appends seven paired `MaterialFlags::TRANSLUCENT`
+//! whole crystal rows (`12..=18`). [`crate::showcase_materials`] and `RunMode::Showcase`
 //! remain completely untouched.
 
 use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable};

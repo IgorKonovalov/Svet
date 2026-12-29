@@ -80,18 +80,22 @@ fn luma(p: &[u8]) -> f64 {
     0.2126 * f64::from(p[0]) + 0.7152 * f64::from(p[1]) + 0.0722 * f64::from(p[2])
 }
 
-/// The pre-exposed linear value behind a display-encoded channel: the tone pass's
-/// `pow(aces(x), 1 / 2.2)` inverted, Narkowicz's fit solved for `x`. 255 reads the fit's
-/// value at 1 (about 7.2), a lower bound for a clipped channel.
-fn undisplay(c: u8) -> f64 {
-    let m = (f64::from(c) / 255.0).powf(2.2);
-    let (a, b, k) = (2.43 * m - 2.51, 0.59 * m - 0.03, 0.14 * m);
-    (-b - (b * b - 4.0 * a * k).sqrt()) / (2.0 * a)
+/// The pre-exposed linear radiance behind a display-encoded pixel under `tone_map.wgsl`'s
+/// hue-keeping shoulder (`tone_map_undisplay`), solving Narkowicz's scalar fit on the peak
+/// channel. 255 reads the fit's value at 0.999, a lower bound for a clipped channel.
+fn undisplay_rgb(p: &[u8]) -> [f64; 3] {
+    let m = [0, 1, 2].map(|k| (f64::from(p[k]) / 255.0).clamp(0.0, 0.999).powf(2.2));
+    let peak = m[0].max(m[1]).max(m[2]);
+    let (a, b, k) = (2.43 * peak - 2.51, 0.59 * peak - 0.03, 0.14 * peak);
+    let inv_peak = (-b - (b * b - 4.0 * a * k).sqrt()) / (2.0 * a);
+    let scale = inv_peak / peak.max(1e-6);
+    m.map(|v| v * scale)
 }
 
-/// The Rec. 709 luma of an rgba8 pixel's [`undisplay`]ed channels: linear in the exposure.
+/// The Rec. 709 luma of an rgba8 pixel's [`undisplay_rgb`] channels: linear in the exposure.
 fn linear_luma(p: &[u8]) -> f64 {
-    0.2126 * undisplay(p[0]) + 0.7152 * undisplay(p[1]) + 0.0722 * undisplay(p[2])
+    let c = undisplay_rgb(p);
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
 }
 
 /// `ore_beacon.png`: the level at `BEACON_POSE` under the three kinds, the lamp off, after

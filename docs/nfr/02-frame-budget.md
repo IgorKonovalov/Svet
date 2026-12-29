@@ -2992,3 +2992,26 @@ thanks to retiring `WaterReflection::Off` and keeping foam/caustic temporaries d
 `liquid_trace_world_hit`; submerged `4`/`6`-tap shafts add **`+0.026..+0.117 ms`** `Floor` and
 **`+0.032..+0.161 ms`** `Rich` in `gpu:liquid`; dry `cave` (`551,931,892 B`) and every wet cell hold
 **`+0 B` exact** VRAM.
+
+## Endless crystal cave emitter stress and hue-keeping tone map ([Plan 0167](../plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md), 2026-12-29)
+
+Release build (`--features profiler`, tree over `df56f8821` with paired whole glowing + whole
+translucent Naica crystals and locked `tone_map_hue_keeping`), ROG Zephyrus G15 GA503QS (AMD
+Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB, driver `615.78.08`, `1740 MHz
+P0`, `1920x1080` output from `960x540` internal FSR 2 scale 2, `batch-lib.sh` unbroken
+`exclusive` perf lock + 30-frame P0 warmup, 1-min load `7.86–14.53` loaded: indicative;
+`live/p6-rtx-nfr/`, [`docs/plans/logs/0167.md`](../plans/logs/0167.md)):
+
+- **7-hue emitter stress (`--source crystals --path crystals --path-mode tour --bake-thread on
+  --frames 900`, Floor):** `light demand` p50/p99 `2,380,128 / 2,535,655`, `light place` p50/p99
+  **`0.545 / 1.001 ms`** (**met** `<= 2.0 ms`), `light note` `0.000 / 0.094 ms`, `evicted` `0 / 23`,
+  `blocking reads 0`; `wall` p50 `6.820 ms`, `frame CPU` p50 `1.621 ms`, `march GPU` p50
+  **`3.553 ms`** (`p99 5.895 ms`), upscale/tone/post **`1.682 ms`** (`composite 0.153 + fsr2 1.099
+  [rcas 0.096] + bloom 0.410 + exposure 0.020`, **met** `<= 3.0 ms`).
+- **Hue-keeping tone map & upscale (`--source ruins --shot lake --time 17:30 --settle-far --frames
+  120`, 2 repeats each):**
+
+| cell (`1920x1080`, `ruins lake 17:30`) | profile | `composite` (ms) | `fsr2 rcas` (ms) | `fsr2` total (ms) | `bloom` (ms) | `upscale/tone/post` (ms) | `march GPU p50` (ms) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `rtx-ruins-1730-floor-1` / `2` | Floor | 0.282 / 0.282 | 0.093 / 0.092 | 0.992 / 0.989 | 0.434 / 0.431 | **1.727 / 1.721** (met) | **11.069 / 11.033** (met) |
+| `rtx-ruins-1730-rich-1` / `2` | Rich | 0.284 / 0.285 | 0.093 / 0.093 | 0.994 / 0.995 | 0.448 / 0.443 | **1.745 / 1.742** (met) | **12.764 / 12.824** (met) |

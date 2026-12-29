@@ -1,47 +1,62 @@
-//! Pure integer unit tests for [`CrystalCaveSource`], faceted sheath-over-core prisms,
-//! interlocking multi-beam Naica sprays, basal cauliflower rosettes, and bare rock stretches.
+//! Pure integer unit tests for [`CrystalCaveSource`], whole glowing + whole transparent
+//! same-hue prism pairing, interlocking multi-beam Naica sprays, basal rosettes, and bare rock.
 
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::{AIR, BRICK_EDGE, CHUNK_EDGE, MaterialId, WorldSource};
 
 use crate::cave::ROCK;
-use crate::showcase::CRYSTAL;
+use crate::showcase::{AMETHYST, CRYSTAL};
 
+use super::habits::build_rosette;
 use super::prism::{FacetSpec, Prism};
 use super::{
-    CRYSTAL_HUES, CRYSTAL_SHEATH, CRYSTAL_SHEATHS, CrystalCaveSource, is_crystal_material,
+    AMETHYST_SHEATH, CRYSTAL_HUES, CRYSTAL_SHEATH, CRYSTAL_SHEATHS, CrystalCaveSource,
+    is_crystal_core, is_crystal_material, is_crystal_sheath, sheath_of,
 };
 
 #[test]
-fn prism_wraps_glowing_core_in_translucent_sheath_with_pure_translucent_tip() {
-    let pr = Prism::new(
-        [0, 0, 0],
-        [0, 0, 80],
-        FacetSpec::new(6, 1750, 84, 520, 0, 0),
-        CRYSTAL,
-    );
-    // Axis centerline at mid-height (`z = 30`) is glowing inner core.
-    assert_eq!(pr.eval_at([0, 0, 30]), Some(CRYSTAL));
-    // Faceted outer flanks along both wide (`u = +y`) and thin (`v = -x`) axes are paired
-    // translucent sheath.
-    assert_eq!(pr.eval_at([0, 5, 30]), Some(CRYSTAL_SHEATH));
-    assert_eq!(pr.eval_at([3, 0, 30]), Some(CRYSTAL_SHEATH));
-    // Chisel tip (`z = 70..78`, last ~15%) has translucent sheath and zero core voxels.
-    let mut tip_sheath = 0usize;
-    let mut tip_core = 0usize;
+fn whole_glowing_and_whole_translucent_prisms_stay_pure_per_prism() {
+    let spec = FacetSpec::new(6, 1750, 84, 520, 0, 0);
+    let glowing = Prism::new([0, 0, 0], [0, 0, 80], spec, CRYSTAL);
+    let glass = Prism::translucent([0, 0, 0], [0, 0, 80], spec, CRYSTAL);
+
+    // Axis centerline, flanks and chisel tip are 100% pure per prism (no coaxial core/sheath).
+    assert_eq!(glowing.eval_at([0, 0, 30]), Some(CRYSTAL));
+    assert_eq!(glowing.eval_at([0, 5, 30]), Some(CRYSTAL));
+    assert_eq!(glowing.eval_at([3, 0, 30]), Some(CRYSTAL));
+    assert_eq!(glass.eval_at([0, 0, 30]), Some(CRYSTAL_SHEATH));
+    assert_eq!(glass.eval_at([0, 5, 30]), Some(CRYSTAL_SHEATH));
+    assert_eq!(glass.eval_at([3, 0, 30]), Some(CRYSTAL_SHEATH));
+
+    let (mut g_hits, mut t_hits) = (0usize, 0usize);
     for z in 68..=79 {
         for y in -6..=6 {
             for x in -6..=6 {
-                match pr.eval_at([x, y, z]) {
-                    Some(m) if m == CRYSTAL_SHEATH => tip_sheath += 1,
-                    Some(m) if m == CRYSTAL => tip_core += 1,
-                    _ => {}
+                if let Some(m) = glowing.eval_at([x, y, z]) {
+                    assert_eq!(m, CRYSTAL, "glowing prism must stay 100% glowing");
+                    g_hits += 1;
+                }
+                if let Some(m) = glass.eval_at([x, y, z]) {
+                    assert_eq!(m, CRYSTAL_SHEATH, "translucent prism must stay 100% glass");
+                    t_hits += 1;
                 }
             }
         }
     }
-    assert!(tip_sheath > 20, "expected translucent tip sheath voxels");
-    assert_eq!(tip_core, 0, "prism tip must be pure translucent crystal");
+    assert!(g_hits > 20 && g_hits == t_hits, "matched faceted tips");
+
+    // A rosette of hue `AMETHYST` pairs ~40% whole glowing + ~60% whole translucent blades of
+    // the exact same hue (`AMETHYST` and `AMETHYST_SHEATH`, zero mismatched hues).
+    let mut ros = Vec::new();
+    build_rosette([0, 0, 0], [0, 0, 1], AMETHYST, 1, [1, 2, 3], 42, &mut ros);
+    let glowing_n = ros.iter().filter(|p| p.mat == AMETHYST).count();
+    let glass_n = ros.iter().filter(|p| p.mat == AMETHYST_SHEATH).count();
+    let rock_n = ros.iter().filter(|p| p.mat == ROCK).count();
+    assert_eq!(glowing_n + glass_n + rock_n, ros.len());
+    assert!(
+        glowing_n >= 4 && glass_n >= 6,
+        "glow={glowing_n} glass={glass_n}"
+    );
 }
 
 #[test]
@@ -87,22 +102,43 @@ fn naica_habits_span_multi_beam_sprays_rosettes_and_bare_rock_without_lone_stick
     let mut seen_cores = [false; 24];
     let mut seen_sheaths = [false; 24];
 
-    // Check every macro cell in a wide procedural band: zero isolated single mega-beams!
+    // Check every macro cell in a wide procedural band: zero isolated single mega-beams, and
+    // every spray pairs whole glowing and whole translucent beams of the exact same hue.
     for mz in -2..=2 {
         for my in -2..=2 {
             for mx in 2..=10 {
                 let mut cell_prisms = Vec::new();
                 src.mega_cell_prisms([mx, my, mz], &mut cell_prisms);
-                let cell_megas = cell_prisms
+                let cell_megas: Vec<&Prism> = cell_prisms
                     .iter()
                     .filter(|p| p.mat != ROCK && p.len_vox >= 60)
-                    .count();
+                    .collect();
                 assert!(
-                    cell_megas == 0 || cell_megas >= 2,
-                    "isolated single mega-beam in macro cell [{mx}, {my}, {mz}]: {cell_megas}"
+                    cell_megas.is_empty() || cell_megas.len() >= 2,
+                    "isolated single mega-beam in macro cell [{mx}, {my}, {mz}]: {}",
+                    cell_megas.len()
                 );
-                if cell_megas >= 2 {
+                if cell_megas.len() >= 2 {
                     spray_cells += 1;
+                    let glow_beam = cell_megas
+                        .iter()
+                        .find(|p| is_crystal_core(p.mat))
+                        .expect("spray has >= 1 whole glowing mega-beam");
+                    let expected_glass = sheath_of(glow_beam.mat);
+                    assert!(
+                        cell_megas.iter().any(|p| p.mat == expected_glass),
+                        "spray in [{mx}, {my}, {mz}] missing same-hue translucent twin {expected_glass}"
+                    );
+                    for pr in &cell_prisms {
+                        if pr.mat != ROCK {
+                            assert!(
+                                pr.mat == glow_beam.mat || pr.mat == expected_glass,
+                                "spray in [{mx}, {my}, {mz}] mixed hue {} with {}",
+                                pr.mat,
+                                glow_beam.mat
+                            );
+                        }
+                    }
                     let cell_roots = cell_prisms
                         .iter()
                         .filter(|p| p.mat != ROCK && p.len_vox < 45)
@@ -137,8 +173,10 @@ fn naica_habits_span_multi_beam_sprays_rosettes_and_bare_rock_without_lone_stick
             has_air |= m == AIR;
             has_rock |= m == ROCK;
             has_crystal |= is_crystal_material(m);
-            if usize::from(m) < seen_cores.len() {
+            if is_crystal_core(m) {
                 seen_cores[usize::from(m)] = true;
+            }
+            if is_crystal_sheath(m) {
                 seen_sheaths[usize::from(m)] = true;
             }
         };

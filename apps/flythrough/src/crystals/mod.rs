@@ -3,15 +3,17 @@
 //! Pure integer world generation (`i64`/`u128` only, zero floats) across [`prism`], [`habits`]
 //! and [`source`], so every chunk generates identically on any thread, in any order, and on any
 //! platform. Uses the dedicated [`palette::crystals_materials`] table: dark fractured host
-//! rock at [`ROCK`], seven glowing inner crystal core rows ([`CRYSTAL`]..=[`SAPPHIRE`], rows
-//! `5..=11`), and seven paired `TRANSLUCENT` faceted outer crystal sheath rows
+//! rock at [`ROCK`], seven whole glowing crystal rows ([`CRYSTAL`]..=[`SAPPHIRE`], rows
+//! `5..=11`), and seven paired `TRANSLUCENT` whole crystal rows
 //! ([`CRYSTAL_SHEATH`]..=[`SAPPHIRE_SHEATH`], rows `12..=18`).
 //!
 //! Crystal growth follows non-uniform Naica *Cueva de los Cristales* hydrothermal
 //! mineralization: a low-frequency 3D mineralization vein field separates completely bare dark
 //! fractured host-rock fault tunnels (`0` crystals) from rich cathedral chambers holding
-//! interlocking multi-beam sprays (`2–5` crisscrossing mega-beams) anchored in dense basal
+//! interlocking multi-beam sprays (`2–4` crisscrossing mega-beams) anchored in dense basal
 //! cauliflower rosette beds and chunky tabular crust shelves — never isolated single sticks.
+//! Within each cluster of hue `H`, whole glowing prisms (`H`) and whole transparent twin prisms
+//! (`sheath_of(H)`) of the same color grow side-by-side out of shared roots.
 
 mod habits;
 pub mod palette;

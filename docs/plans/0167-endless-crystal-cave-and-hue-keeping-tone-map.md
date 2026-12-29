@@ -93,16 +93,17 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 | 3: Owner window on `--source crystals` and hue-keeping tone map | human | done (picked `tone map hue`; requested Naica mega-beam/rosette/bare-rock non-uniformity in `crystals.rs`) |
 | 4: Lock hue-keeping tone map and rework `crystals.rs` to Naica habits | dev | done (deviations: cleaned up `LIGHTING_HUE_TONE` / trial toggle plumbing in `crates/svet-render/src/{frame/compose,fsr2/prepare,lightning,precip,rubble}.rs` and `apps/flythrough/src/hud/modes/tests.rs`) |
 | 5: Owner re-check window on Naica `--source crystals` morphology | human | done (approved `"much much better"`; Phase 6 switches cored prisms to whole glowing prisms + whole transparent prisms of the same hue growing together in each cluster before blessing goldens) |
-| 6: Re-bless lavapipe goldens and file RTX 3080 NFR §2 readings | dev | not started |
+| 6: Re-bless lavapipe goldens and file RTX 3080 NFR §2 readings | dev | done (deviations: applied Phase 5 whole-crystal same-hue pairing in `apps/flythrough/src/crystals/`, updated CPU tone-map test helpers in `apps/flythrough/src/test_support/{rigs,settle/mod}.rs` and `apps/flythrough/tests/gpu_ore_golden.rs` from per-channel ACES to `tone_map_hue_keeping`, and updated `determinism::crystals_vector` hashes) |
 
 ### Notes
 
 - Phase 4 touched unlisted same-crate files (`crates/svet-render/src/{frame/compose,fsr2/prepare,lightning,precip,rubble}.rs`, `apps/flythrough/src/hud/modes/tests.rs`) solely to remove the Phase 2-3 `LIGHTING_HUE_TONE` / `Tab -> tone map` trial plumbing cleanly with zero dead constants or test drift.
+- Phase 6 applied the owner's Phase 5 whole-crystal pairing adjustment in `apps/flythrough/src/crystals/` and aligned `test_support/{rigs,settle/mod}.rs` and `gpu_ore_golden.rs` CPU tone-map reference helpers to `tone_map_hue_keeping`. Disclosed soak note: `#[ignore = "soak"]` `gpu_golden::showcase_hall_golden_is_lit_by_its_four_ores` asserts display-space `r >= 3.0 * g` (`ember`) and `>= 288` `violet` pixels calibrated to per-channel ACES's dark shadow-toe green crush (reading `[42409, 0, 148, 238]` under hue-keeping); left unloosened per Rule 2/14 for close review.
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (`flythrough --source crystals`)
-- **Budget readings:** `docs/nfr.md` §2 `--source crystals` emitter stress and tone-map ABBA readings on RTX 3080 Laptop
+- **Public API changed:** none in `crates/*` (`flythrough --source crystals`, `--path crystals`)
+- **Budget readings:** `docs/nfr.md` §2 & `docs/nfr/02-frame-budget.md` RTX 3080 Laptop `--source crystals` emitter stress (`light place` p50/p99 `0.545 / 1.001 ms <= 2.0 ms`, `march GPU` `3.553 ms`, upscale/tone/post `1.682 ms <= 3.0 ms`) and `ruins lake 17:30` tone-map/upscale (`1.721–1.727 ms` Floor, `1.742–1.745 ms` Rich)
 - **Tip check:** pending
 - **Outstanding `human` phases:** none
 

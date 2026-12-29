@@ -1,9 +1,9 @@
 //! Pure integer faceted crystal prism SDF and fixed-point 3D vector primitives (zero floats).
 //!
-//! Each crystal [`Prism`] evaluates to a glowing opaque inner core (`CRYSTAL..=SAPPHIRE`,
-//! `~40–45%` of outer radius, stopping `20%` short of the monoclinic chisel/pyramidal tip)
-//! wrapped inside its paired `TRANSLUCENT` faceted outer sheath (`12..=18`). Rocky nucleation
-//! mounds (`ROCK`) remain solid opaque rock.
+//! Each crystal [`Prism`] is either a whole glowing faceted prism (`CRYSTAL..=SAPPHIRE`), a
+//! whole `TRANSLUCENT` faceted crystal prism (`12..=18`, via [`Prism::translucent`]), or a solid
+//! rocky nucleation mound (`ROCK`). Glowing and translucent prisms of the same hue grow
+//! side-by-side inside shared sprays and rosettes.
 
 use svet_world::MaterialId;
 
@@ -138,21 +138,22 @@ pub(super) struct Prism {
     pub(super) chisel_u: i64,
     pub(super) chisel_v: i64,
     pub(super) mat: MaterialId,
-    pub(super) cored: bool,
     pub(super) lo: [i32; 3],
     pub(super) hi: [i32; 3],
 }
 
 impl Prism {
+    /// Whole solid faceted prism (`CRYSTAL..=SAPPHIRE` glowing crystal, or `ROCK` boss).
     pub(super) fn new(a: [i64; 3], b: [i64; 3], spec: FacetSpec, mat: MaterialId) -> Self {
-        Self::with_core(a, b, spec, mat, true)
+        Self::build(a, b, spec, mat)
     }
 
+    /// Whole `TRANSLUCENT` faceted crystal prism paired with glowing hue `mat`.
     pub(super) fn translucent(a: [i64; 3], b: [i64; 3], spec: FacetSpec, mat: MaterialId) -> Self {
-        Self::with_core(a, b, spec, mat, false)
+        Self::build(a, b, spec, sheath_of(mat))
     }
 
-    fn with_core(a: [i64; 3], b: [i64; 3], spec: FacetSpec, mat: MaterialId, cored: bool) -> Self {
+    fn build(a: [i64; 3], b: [i64; 3], spec: FacetSpec, mat: MaterialId) -> Self {
         let d = [0, 1, 2].map(|k| b[k] - a[k]);
         let len_vox = isqrt_u128(u128::try_from(dot3(d, d)).unwrap_or(0)).max(1);
         let d_hat = [d[0] * K / len_vox, d[1] * K / len_vox, d[2] * K / len_vox];
@@ -195,7 +196,6 @@ impl Prism {
             chisel_u: spec.chisel_u.clamp(0, 680),
             chisel_v: spec.chisel_v.clamp(-280, 280),
             mat,
-            cored,
             lo,
             hi,
         }
@@ -205,9 +205,8 @@ impl Prism {
         (0..3).all(|k| self.lo[k] <= hi[k] && self.hi[k] >= lo[k])
     }
 
-    /// Evaluates voxel `p` against this faceted prism: returns `None` outside, `Some(mat)` for
-    /// rocky bosses or the glowing inner core (`~40–45%` radius, stopping `20%` short of the
-    /// faceted tip), and `Some(sheath_of(mat))` for the `TRANSLUCENT` outer crystal sheath.
+    /// Evaluates voxel `p` against this faceted prism: returns `None` outside, or `Some(self.mat)`
+    /// inside (100% whole glowing crystal, 100% whole `TRANSLUCENT` crystal, or solid `ROCK`).
     pub(super) fn eval_at(&self, p: [i32; 3]) -> Option<MaterialId> {
         if (0..3).any(|k| p[k] < self.lo[k] || p[k] > self.hi[k]) {
             return None;
@@ -238,24 +237,7 @@ impl Prism {
         if s > r_eff {
             return None;
         }
-        if !is_crystal_core(self.mat) {
-            return Some(self.mat);
-        }
-        // Glowing inner core: only on `cored` prisms (`mega-beams` and hero rosette blades),
-        // stopping 20% short of the chisel/pyramidal tip so tips and outer collar blades remain
-        // pure translucent crystal catching internal glow from the core spine behind them.
-        let core_len_k = self.len_k * 80 / 100;
-        if self.cored && self.r_k >= 2 * K && t_chisel <= core_len_k && r_eff >= 1650 {
-            let r_core = if self.r_k <= 2 * K {
-                (r_eff * 40 / 100).min(820)
-            } else {
-                (r_eff * 50 / 100).max(820).min(r_eff - 920)
-            };
-            if s <= r_core {
-                return Some(self.mat);
-            }
-        }
-        Some(sheath_of(self.mat))
+        Some(self.mat)
     }
 
     /// True if every point of this prism's AABB stays at least `clear` voxels from `eye`.

@@ -152,10 +152,10 @@ impl CrystalCaveSource {
     /// Regional hydrothermal `(primary, secondary)` hue pair at `p`.
     fn vein_palette_at(&self, p: [i32; 3]) -> (MaterialId, MaterialId) {
         let n = self.hue_n.sample(p);
-        let idx = ((n + 32768) / 3100
-            + i64::from(p[0].div_euclid(192))
-            + i64::from(p[1].div_euclid(192)) * 3
-            + i64::from(p[2].div_euclid(192)) * 5)
+        let idx = (((n + 32768) >> 13)
+            + i64::from(p[0].div_euclid(MEGA_CELL)) * 2
+            + i64::from(p[1].div_euclid(MEGA_CELL)) * 3
+            + i64::from(p[2].div_euclid(MEGA_CELL)) * 5)
             .rem_euclid(VEIN_PALETTES.len() as i64) as usize;
         VEIN_PALETTES[idx]
     }
@@ -284,9 +284,13 @@ impl CrystalCaveSource {
             return;
         };
 
-        // Anchor 2..=5 beams from contrasting surrounding rock walls/floor/ceiling crisscrossing
+        // Unified hydrothermal hue for this multi-beam chamber spray so whole glowing girders,
+        // whole translucent twin girders and their basal rosettes share the exact same color.
+        let (spray_hue, _) = self.pick_hue(hub.map(|v| v as i32), h_cell >> 16);
+
+        // Anchor 2..=4 beams from contrasting surrounding rock walls/floor/ceiling crisscrossing
         // through the shared chamber hub (never a single lone stick).
-        type SprayBeam = (Prism, [i64; 3], [i64; 3], MaterialId, MaterialId);
+        type SprayBeam = ([i64; 3], [i64; 3], FacetSpec, [i64; 3], [i64; 3]);
         let mut spray_beams: Vec<SprayBeam> = Vec::new();
         for slot in 0..12 {
             if spray_beams.len() >= target_beams {
@@ -337,7 +341,6 @@ impl CrystalCaveSource {
             let r_wide = 5 + ((h >> 40) % 4) as i64; // 5..=8 voxels (1.0..1.6 m wide blade)
             let a = [0, 1, 2].map(|k| foot[k] - (dir_k[k] * 6) / K);
             let b = [0, 1, 2].map(|k| foot[k] + (dir_k[k] * len) / K);
-            let (mat, sec) = self.pick_hue(foot_i32, h >> 48);
             let spec = FacetSpec::new(
                 r_wide,
                 1600 + (((h >> 44) % 360) as i64),
@@ -346,24 +349,32 @@ impl CrystalCaveSource {
                 (((h >> 58) % 5) as i64 - 2) * 85,
                 ((h >> 28) & 15) as usize,
             );
-            let beam = Prism::new(a, b, spec, mat);
-            if !beam.clears_point(spawn, SPAWN_EYE_CLEAR)
-                || !beam.within_cell_reach(base, MEGA_CELL, MAX_MEGA_REACH)
+            let probe = Prism::new(a, b, spec, spray_hue);
+            if !probe.clears_point(spawn, SPAWN_EYE_CLEAR)
+                || !probe.within_cell_reach(base, MEGA_CELL, MAX_MEGA_REACH)
             {
                 continue;
             }
-            spray_beams.push((beam, foot, out_dir, mat, sec));
+            spray_beams.push((a, b, spec, foot, out_dir));
         }
 
         // Strict anti-lone-stick rule: never emit a solitary mega-beam!
-        if spray_beams.len() < 2 {
+        let beam_count = spray_beams.len();
+        if beam_count < 2 {
             return;
         }
 
-        for (idx, (beam, foot, out_dir, mat, sec)) in spray_beams.into_iter().enumerate() {
+        for (idx, (a, b, spec, foot, out_dir)) in spray_beams.into_iter().enumerate() {
+            // Pair 33–50% whole glowing mega-beams with 50–67% whole translucent companion
+            // mega-beams of the exact same hue inside the spray (at least 1 of each).
+            let beam = if idx == 0 || (beam_count >= 4 && idx == 2) {
+                Prism::new(a, b, spec, spray_hue)
+            } else {
+                Prism::translucent(a, b, spec, spray_hue)
+            };
             out.push(beam);
             // Anchor every mega-beam spray in dense basal cauliflower rosettes & crust shelves
-            // so beams erupt naturally out of crystal beds rather than bare smooth rock.
+            // of the exact same hue so glowing & transparent blades erupt together from the roots.
             let hk = hash3(
                 self.seed ^ PRISM_SALT,
                 [
@@ -377,7 +388,7 @@ impl CrystalCaveSource {
                 build_rosette(
                     foot,
                     out_dir,
-                    (mat, sec),
+                    spray_hue,
                     self.seed ^ PRISM_SALT,
                     [cell[0].wrapping_mul(32) + idx as i32 + 16, cell[1], cell[2]],
                     hk,
@@ -387,7 +398,7 @@ impl CrystalCaveSource {
                 build_crust_shelf(
                     foot,
                     out_dir,
-                    (mat, sec),
+                    spray_hue,
                     self.seed ^ PRISM_SALT,
                     [cell[0].wrapping_mul(32) + idx as i32 + 24, cell[1], cell[2]],
                     hk,
@@ -456,8 +467,7 @@ impl CrystalCaveSource {
                 continue;
             }
             let (mat_a, mat_b) = self.vein_palette_at(foot_i32);
-            let primary = if ((h >> 36) & 3) == 0 { mat_b } else { mat_a };
-            let secondary = if primary == mat_a { mat_b } else { mat_a };
+            let hue = if ((h >> 36) & 3) == 0 { mat_b } else { mat_a };
 
             let mut buf = Vec::new();
             // 75% dense radiating cauliflower rosettes, 25% chunky tabular crust shelves.
@@ -465,7 +475,7 @@ impl CrystalCaveSource {
                 build_rosette(
                     foot,
                     out_dir,
-                    (primary, secondary),
+                    hue,
                     self.seed ^ PRISM_SALT,
                     [cell[0].wrapping_mul(16) + slot, cell[1], cell[2]],
                     h,
@@ -475,7 +485,7 @@ impl CrystalCaveSource {
                 build_crust_shelf(
                     foot,
                     out_dir,
-                    (primary, secondary),
+                    hue,
                     self.seed ^ PRISM_SALT,
                     [cell[0].wrapping_mul(16) + slot + 8, cell[1], cell[2]],
                     h,
