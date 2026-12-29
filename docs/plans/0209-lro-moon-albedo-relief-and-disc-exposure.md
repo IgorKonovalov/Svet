@@ -110,7 +110,7 @@ impl MoonMap {
 
 - **Public API changed:** `svet_render::{MoonMap, MoonMapError}`, `Frame::set_moon_map`, `Night::{moon_disc, moon_relief}`
 - **Budget readings:** RTX 3080 Laptop 1080p exclusive 2-pair ABBA on `ruins --shot lake --time 00:00` (`P0 1755 MHz`, loaded: indicative, `live/p2-abba/`): `composite` delta **`+0.0045 ms`** Floor (`0.312/0.310 -> 0.316/0.315 ms`) and **`+0.0095 ms`** Rich (`0.306/0.313 -> 0.318/0.320 ms`, **met** `<= +0.05 ms`); settled `gpu frame` **`12.453 / 12.364 ms`** Floor and **`14.448 / 14.476 ms`** Rich (**met** `<= 16.6 ms`); `frame targets` **`+174,608 B` (`+0.17 MiB`)** active `MoonMap` (`~0.33 MiB` total `NightState` vs `12:00`, **`+0 B`** exact in `cave` and `12:00`).
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `b764a93a2` (`7/7` `--sole` lavapipe tests + `24/24` `node scripts/ci-cheap.mjs`; `live/tip-check.log`)
 - **Outstanding `human` phases:** Phase 3
 
 ## Followups
