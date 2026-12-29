@@ -125,6 +125,7 @@ fn parse_args_with_layers(
     let pre_cli_args = args.clone();
     let pre_cli_exposure = given.exposure;
     let pre_cli_residency = given.residency;
+    let pre_cli_water_foam = given.water_foam;
     let pre_cli_far_field = given.far_field;
 
     let mut p = Parsing { args, given };
@@ -146,7 +147,12 @@ fn parse_args_with_layers(
     base.nepal_shot = p.args.nepal_shot;
     (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
     base.vox.clone_from(&p.args.vox);
-    base.settle_source(pre_cli_exposure, false, pre_cli_residency);
+    base.settle_source(
+        pre_cli_exposure,
+        false,
+        pre_cli_residency,
+        pre_cli_water_foam,
+    );
     base.far_draw = pre_cli_far_field.unwrap_or_else(|| {
         svet_render::RenderSettings::profile(effective_profile)
             .build
@@ -213,7 +219,6 @@ impl Args {
         let lighting = svet_render::settings::Lighting::default();
         // The colour layers are the floor profile's, as every other setting is.
         let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
-        let floor_color = floor.color;
         Args {
             seed: 1,
             render: None,
@@ -303,32 +308,7 @@ impl Args {
                     svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
                 )
             },
-            look: LookArgs {
-                preset: LookPreset::DEFAULT,
-                view: ViewMode::Shaded,
-                translucent_layers: LookSettings::default().translucent_layers,
-                cutaway: CutawayMode::Auto,
-                internal_scale: DEFAULT_SCALE,
-                sharpen: DEFAULT_SHARPEN,
-                pan: None,
-                jitter_phases: None,
-                dither: false,
-                upscaler: None,
-                color: super::color::ColorArgs {
-                    layers: floor_color,
-                    speckle_amount: None,
-                },
-                bloom: super::settings::BloomArgs::of(&floor),
-                aerial: floor.aerial,
-                water_reflection: floor.water_reflection,
-                volumetrics: floor.volumetrics,
-                volumetrics_given: false,
-                clouds: floor.clouds,
-                clouds_given: false,
-                weather: floor.weather,
-                weather_preset: crate::hud::weather::WeatherPreset::Clear,
-                weather_given: false,
-            },
+            look: Self::default_look(&floor),
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
                 coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
@@ -359,6 +339,37 @@ impl Args {
             spawn_hash: false,
             spawn_hash_wait: false,
             outdoor: super::OutdoorArgs::default(),
+        }
+    }
+
+    fn default_look(floor: &svet_render::RenderSettings) -> LookArgs {
+        LookArgs {
+            preset: LookPreset::DEFAULT,
+            view: ViewMode::Shaded,
+            translucent_layers: LookSettings::default().translucent_layers,
+            cutaway: CutawayMode::Auto,
+            internal_scale: DEFAULT_SCALE,
+            sharpen: DEFAULT_SHARPEN,
+            pan: None,
+            jitter_phases: None,
+            dither: false,
+            upscaler: None,
+            color: super::color::ColorArgs {
+                layers: floor.color,
+                speckle_amount: None,
+            },
+            bloom: super::settings::BloomArgs::of(floor),
+            aerial: floor.aerial,
+            water_reflection: floor.water_reflection,
+            water_foam: floor.water_foam,
+            water_caustics: floor.water_caustics,
+            volumetrics: floor.volumetrics,
+            volumetrics_given: false,
+            clouds: floor.clouds,
+            clouds_given: false,
+            weather: floor.weather,
+            weather_preset: crate::hud::weather::WeatherPreset::Clear,
+            weather_given: false,
         }
     }
 }
@@ -451,6 +462,7 @@ impl Args {
         exposure_given: bool,
         adaptation_given: bool,
         residency_given: bool,
+        water_foam_given: bool,
     ) {
         let mode = self.mode;
         // The headlamp starts off on every source unless `--lamp on`: the world's own light is
@@ -471,6 +483,9 @@ impl Args {
         }
         if mode.is_specimens() && !residency_given {
             self.residency = crate::specimens::STUDIO_RESIDENCY;
+        }
+        if !water_foam_given {
+            self.look.water_foam = mode.default_water_foam();
         }
         self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
     }
@@ -546,7 +561,12 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    args.settle_source(given.exposure, given.adaptation, given.residency);
+    args.settle_source(
+        given.exposure,
+        given.adaptation,
+        given.residency,
+        given.water_foam,
+    );
     if args.pose.is_some() && !mode.is_level() {
         let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();
         return Err(format!(

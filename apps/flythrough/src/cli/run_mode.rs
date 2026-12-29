@@ -55,6 +55,18 @@ impl RunMode {
         self == RunMode::Beach
     }
 
+    /// Default shore surf, whitecap and beach swash intensity multiplier
+    /// (`RenderSettings::water_foam`, ADR-0146): `1.0` on open sea (`RunMode::Beach`), `0.0` on
+    /// calm inland lakes, rivers and dry worlds unless overridden by `--water-foam` or
+    /// `settings.toml`.
+    pub(crate) fn default_water_foam(self) -> f32 {
+        if self.is_beach() {
+            svet_render::RenderSettings::default().water_foam
+        } else {
+            0.0
+        }
+    }
+
     pub(crate) fn is_mountains(self) -> bool {
         self == RunMode::Mountains
     }

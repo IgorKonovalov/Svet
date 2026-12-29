@@ -1,0 +1,23 @@
+name: Library / API Feedback
+description: Share concrete API friction or a missing boundary when using svet-* crates
+title: "[api]: "
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Svet is a game-agnostic library workspace with strict surface and budget caps (`CONTRIBUTING.md`). Describe the concrete problem you hit rather than attaching a patch.
+  - type: input
+    id: crates
+    attributes:
+      label: Crate(s) and version
+      placeholder: "e.g. svet-world 0.103, svet-render 0.103"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use case and friction hit
+      description: What are you building on top of Svet, and which public boundary blocked or complicated it?
+    validations:
+      required: true

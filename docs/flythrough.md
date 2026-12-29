@@ -112,7 +112,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | debug | `U` | Toggle `mirror pack`: workers (default) or inline (`--mirror-pack`) |
 
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
-presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
+presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water` (`water reflection`, `water foam`, `water caustics`), `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
 variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068), `entity into the world` (also
@@ -229,7 +229,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Run | Help/key/library queries, seed, output size, frame cap, pacing, stills, offline takes, streaming budgets, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--pace`, `--dig-at`, `--sync-ms`, `--workers`, `--mirror-pack`, `--residency`, `--still`, `--still-at`, `--still-dir`, `--settled-start`, `--settle-far`, `--take`, `--profiler-dump` |
 | Session | Headless mode, adapter pick, HUD, save/replay logs, logic host, camera paths, reports, tester mode, gamepad | `--headless`, `--adapter`, `--hud`, `--save`, `--replay`, `--logic`, `--path`, `--path-mode`, `--report`, `--tester`, `--pad` |
 | World | Scene source, bounded level/room, named shots/poses, walk/glide start, vault and castle | `--source`, `--level`, `--room`, `--shot`, `--pose`, `--walk`, `--glide`, `--vault`, `--castle`, `--castle-shot` |
-| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, aerial haze, mist, water reflections, volumetric clouds, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--aerial`, `--mist`, `--water-reflection`, `--clouds`, `--entity-sun-shadow` |
+| Outdoors and the sky | Outdoor spawn, clock, sky, moon, far field, grown trees/woods/vines, aerial haze, mist, water reflections/foam/caustics, volumetric clouds, entity sun shadow | `--spawn`, `--time`, `--day-length`, `--sky`, `--moon-phase`, `--far-field`, `--trees`, `--woods`, `--vines`, `--aerial`, `--mist`, `--water-reflection`, `--water-foam`, `--water-caustics`, `--clouds`, `--entity-sun-shadow` |
 | Look | Look preset, debug views, cutaway, internal scale, upscaler, jitter and voxel colour layers | `--look`, `--far-normal`, `--view`, `--translucent-layers`, `--cutaway`, `--internal-scale`, `--upscaler`, `--sharpen`, `--jitter-phases`, `--color-speckle`, `--color-drift`, `--color-ramp`, `--color-grain` |
 | Lighting | Headlamp, probe bounce, spatial filter, dynamic lights, placed entities/wander and exposure | `--lamp`, `--lamp-bounce`, `--filter`, `--light-floor`, `--lights`, `--entities`, `--entities-walk`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll mode and pre-roll drain | `--bake-slice`, `--bake-thread`, `--pre-roll`, `--pre-roll-drain` |

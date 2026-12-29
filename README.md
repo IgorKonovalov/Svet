@@ -227,6 +227,10 @@ Render one headless frame on Lavapipe or WARP: `cargo run -p svet-render --examp
 
 ---
 
+## Contributing
+
+Svet is **open-source, not open-contribution**: external pull requests are not accepted and are closed automatically ([CONTRIBUTING.md](CONTRIBUTING.md)). Bug reports, deterministic repro commands, and `svet-tester` hardware reports are very welcome via [GitHub Issues](https://github.com/IgorKonovalov/Svet/issues/new/choose).
+
 ## AI Disclosure
 
 Svet is architected, directed and visually verified by its human author, with AI coding agents assisting on plan-driven code, shaders, tests and docs under strict determinism, budget and visual-review gates.

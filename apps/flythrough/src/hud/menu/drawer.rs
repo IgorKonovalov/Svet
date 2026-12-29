@@ -61,7 +61,7 @@ pub const CLOSE_BTN_BOX: HudBox = HudBox {
 };
 
 /// Primary groups shown directly in the left rail.
-pub const PRIMARY_GROUPS: [Group; 11] = [
+pub const PRIMARY_GROUPS: [Group; 12] = [
     Group::Moving,
     Group::Camera,
     Group::World,
@@ -73,6 +73,7 @@ pub const PRIMARY_GROUPS: [Group; 11] = [
     Group::Structures,
     Group::Audio,
     Group::Weather,
+    Group::Water,
 ];
 
 /// Diagnostic groups nested under the collapsible `Diagnostics` header (collapsed by default).
@@ -108,6 +109,7 @@ pub const fn rail_label(g: Group) -> &'static str {
         Group::Camera => "Camera",
         Group::World => "World & Sky",
         Group::Weather => "Weather",
+        Group::Water => "Water",
         Group::Look => "Look",
         Group::Upscaler => "Upscaler",
         Group::Lighting => "Lighting",

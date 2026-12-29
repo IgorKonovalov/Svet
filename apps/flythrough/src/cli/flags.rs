@@ -44,6 +44,7 @@ pub(crate) struct Given {
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
     pub(crate) residency: bool,
+    pub(crate) water_foam: bool,
     pub(crate) path_mode: bool,
     pub(crate) far_normal: Option<[f32; 2]>,
     /// `--far-field on|off`; without it the profile's, on a source with a coarse path.

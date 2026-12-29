@@ -285,6 +285,9 @@ fn ruins_lake_night_golden() {
     sync_now(&mut gpu, &world).expect("the mirror fits");
 
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    let mut settings = frame.settings();
+    settings.water_foam = 0.0;
+    frame.apply_settings(&settings);
     frame.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(16.0),

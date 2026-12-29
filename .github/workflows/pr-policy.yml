@@ -1,0 +1,33 @@
+# Svet is open-source, not open-contribution (CONTRIBUTING.md).
+# Politely comment on and close external pull requests without checking out untrusted code
+# or burning Linux/Windows/macOS build minutes.
+name: PR Policy
+
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close-external-pr:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Comment and close external pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh pr comment "$PR_NUMBER" --repo "$REPO" --body-file - <<'EOF'
+          Thanks for your interest in Svet!
+
+          Svet is **open-source, not open-contribution** ([CONTRIBUTING.md](https://github.com/IgorKonovalov/Svet/blob/main/CONTRIBUTING.md)): anyone is welcome to study, use, or fork the codebase under `MIT OR Apache-2.0`, while external pull requests are not accepted and are closed automatically.
+
+          If you ran into a bug, platform/driver issue, or API gap, please open a [GitHub Issue](https://github.com/IgorKonovalov/Svet/issues/new/choose) with reproduction steps or a `svet-tester` report so it can be investigated directly.
+          EOF
+          gh pr close "$PR_NUMBER" --repo "$REPO"

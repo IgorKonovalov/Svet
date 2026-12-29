@@ -64,7 +64,13 @@ pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
         Some("run"),
         "render",
         "render",
-        &[Group::Look, Group::Upscaler, Group::Lighting, Group::Queue],
+        &[
+            Group::Look,
+            Group::Water,
+            Group::Upscaler,
+            Group::Lighting,
+            Group::Queue,
+        ],
     ));
     out.push(node(
         "lights",
