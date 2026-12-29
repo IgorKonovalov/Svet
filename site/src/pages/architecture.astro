@@ -1,0 +1,44 @@
+---
+import GuideLayout from "../layouts/GuideLayout.astro";
+import meta from "../generated/engine-meta.json";
+
+const sections = [
+  { id: "crate-dag", label: "Crate DAG & Determinism" },
+  { id: "storage-horizon", label: "8^3 Bricks & 20 km Horizon" },
+  { id: "gpu-pipeline", label: "WGSL Passes & BakeThread" },
+  { id: "threads-inspect", label: "Threads, Wasm & --inspect" },
+  { id: "verified-budgets", label: "Verified docs/nfr.md Budgets" },
+];
+---
+
+<GuideLayout
+  title="Svet Architecture — Crate DAG, Storage, GPU Passes & Verified NFRs"
+  description="Interactive token-styled SVG architecture tour of Svet: determinism boundary, 8^3 u64 bit-plane bricks, 20 km horizon, WGSL compute passes, BakeThread and verified docs/nfr.md benchmarks."
+  pathname="/architecture"
+  crumbLabel="architecture"
+  accent="tech"
+  sections={sections}
+  siblingHref="/create"
+  siblingLabel="Game Designer Create Guide"
+>
+  <section class="guide-hero">
+    <div class="guide-badges">
+      <span class="badge badge-cyan">Technical Architecture</span>
+      <span class="badge">
+        v{meta.version} · {meta.nfr.devHardware}
+      </span>
+    </div>
+    <h1>Inside the engine: bit-planes, compute passes and measured budgets.</h1>
+    <p class="guide-lead">
+      Multi-zoom architecture tour backed directly by verified hardware readings synced from
+      <code>docs/nfr.md</code>.
+    </p>
+  </section>
+
+  {sections.map((s) => (
+    <section id={s.id} class="guide-section">
+      <h2 class="guide-h2">{s.label}</h2>
+      <p class="guide-copy">Section scaffold — populated in Phase 3.</p>
+    </section>
+  ))}
+</GuideLayout>

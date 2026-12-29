@@ -1,0 +1,41 @@
+---
+import GuideLayout from "../layouts/GuideLayout.astro";
+
+const sections = [
+  { id: "editor-vox", label: "Editor & .vox Workflow" },
+  { id: "specimens-rigs", label: "Specimens & .rig Creatures" },
+  { id: "destruction-collapse", label: "Destruction & Collapse" },
+  { id: "atmosphere-audio", label: "Atmosphere & Acoustics" },
+  { id: "tester-playbook", label: "Zero-Code svet-tester Guide" },
+];
+---
+
+<GuideLayout
+  title="Create with Svet — Game Designer & svet-editor Guide"
+  description="Illustrated workflow guide for game designers and world builders using svet-editor, .vox and .rig pipelines, structural collapse, weather, spatial audio and svet-tester."
+  pathname="/create"
+  crumbLabel="create"
+  accent="world"
+  sections={sections}
+  siblingHref="/architecture"
+  siblingLabel="Architecture & Verified Budgets"
+>
+  <section class="guide-hero">
+    <div class="guide-badges">
+      <span class="badge badge-accent">Designer Guide</span>
+      <span class="badge">svet-editor · .vox · .rig · svet-tester</span>
+    </div>
+    <h1>Create destructible worlds without triangle-mesh pipelines.</h1>
+    <p class="guide-lead">
+      End-to-end authoring guide for game designers and world builders: live sculpting, MagicaVoxel
+      imports, specimen tuning, destruction yields and zero-code playtesting.
+    </p>
+  </section>
+
+  {sections.map((s) => (
+    <section id={s.id} class="guide-section">
+      <h2 class="guide-h2">{s.label}</h2>
+      <p class="guide-copy">Section scaffold — populated in Phase 2.</p>
+    </section>
+  ))}
+</GuideLayout>

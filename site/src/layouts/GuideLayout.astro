@@ -1,0 +1,161 @@
+---
+import "../styles/guides.css";
+import BaseLayout from "./BaseLayout.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import meta from "../generated/engine-meta.json";
+
+export interface TocItem {
+  id: string;
+  label: string;
+}
+
+export interface Props {
+  title: string;
+  description: string;
+  pathname: string;
+  crumbLabel: string;
+  accent?: "world" | "tech";
+  sections: TocItem[];
+  siblingHref: string;
+  siblingLabel: string;
+}
+
+const {
+  title,
+  description,
+  pathname,
+  crumbLabel,
+  accent = "world",
+  sections,
+  siblingHref,
+  siblingLabel,
+} = Astro.props;
+---
+
+<BaseLayout title={title} description={description} pathname={pathname}>
+  <Header pathname={pathname} />
+  <div class="guide-shell" data-accent={accent}>
+    <div class="container">
+      <div class="guide-crumb">
+        <nav class="guide-crumb-trail" aria-label="Breadcrumb">
+          <a href="/">svetengine.com</a>
+          <span aria-hidden="true">/</span>
+          <span class="guide-crumb-current">{crumbLabel}</span>
+        </nav>
+        <a href={siblingHref}>{siblingLabel} &rarr;</a>
+      </div>
+
+      <details class="guide-toc-mobile">
+        <summary>
+          <span>On this page ({sections.length} sections)</span>
+          <span aria-hidden="true">&#9662;</span>
+        </summary>
+        <ul class="toc-list">
+          {sections.map((s, idx) => (
+            <li>
+              <a href={`#${s.id}`} data-toc-link={s.id}>
+                <span class="toc-num">0{idx + 1}</span>
+                <span>{s.label}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </details>
+
+      <div class="guide-grid">
+        <aside class="guide-toc" aria-label="On this page">
+          <p class="toc-heading">On this page</p>
+          <ul class="toc-list">
+            {sections.map((s, idx) => (
+              <li>
+                <a href={`#${s.id}`} data-toc-link={s.id}>
+                  <span class="toc-num">0{idx + 1}</span>
+                  <span>{s.label}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+          <div class="toc-links">
+            <a href={siblingHref}>{siblingLabel} &rarr;</a>
+            <a href={meta.itchUrl}>Download svet-tester</a>
+            <a href="https://docs.rs/svet">docs.rs/svet</a>
+            <a href="/llms-full.txt">/llms-full.txt</a>
+          </div>
+        </aside>
+
+        <main id="main-content" class="guide-main">
+          <slot />
+        </main>
+      </div>
+    </div>
+  </div>
+  <Footer />
+
+  <script is:inline>
+    (() => {
+      const q = (s, r = document) => r.querySelector(s);
+      const ua = navigator.userAgent || "";
+      const os = /Win/i.test(ua)
+        ? "Windows"
+        : /Mac/i.test(ua)
+          ? "macOS"
+          : /Linux/i.test(ua)
+            ? "Linux"
+            : "";
+      const cta = q("[data-os-cta]");
+      const hint = q("[data-os-hint]");
+      if (os && cta) cta.textContent = `Download svet-tester for ${os}`;
+      if (os && hint) {
+        const gfx = os === "Windows" ? "Vulkan / DX12" : os === "macOS" ? "Metal" : "Vulkan";
+        hint.textContent = `Detected ${os} (${gfx}) — also available for Linux, Windows and macOS.`;
+      }
+      const links = Array.from(document.querySelectorAll("[data-toc-link]"));
+      if (links.length && "IntersectionObserver" in window) {
+        const obs = new IntersectionObserver(
+          (es) =>
+            es.forEach(
+              (e) =>
+                e.isIntersecting &&
+                links.forEach((a) =>
+                  a.classList.toggle("is-active", a.getAttribute("data-toc-link") === e.target.id),
+                ),
+            ),
+          { rootMargin: "-18% 0px -70% 0px" },
+        );
+        document.querySelectorAll("section[id]").forEach((s) => obs.observe(s));
+      }
+      document.addEventListener("click", (e) => {
+        const el = e.target instanceof Element ? e.target : null;
+        if (!el) return;
+        const cp = el.closest("button[data-copy]");
+        if (cp && navigator.clipboard) {
+          const t = cp.getAttribute("data-copy");
+          if (t)
+            navigator.clipboard.writeText(t).then(() => {
+              const p = cp.textContent;
+              cp.textContent = "Copied";
+              setTimeout(() => (cp.textContent = p || "Copy"), 1500);
+            });
+          return;
+        }
+        const zb = el.closest("[data-zoom-btn]");
+        if (!zb) return;
+        const st = zb.closest("[data-zoom-stage]");
+        const k = zb.getAttribute("data-zoom-btn") || "all";
+        if (!st) return;
+        st.setAttribute("data-focus", k);
+        st.querySelectorAll("[data-zoom-btn]").forEach((b) => {
+          b.classList.toggle("is-active", b === zb);
+          b.setAttribute("aria-pressed", String(b === zb));
+        });
+        st.querySelectorAll("[data-group]").forEach((g) =>
+          g.classList.toggle("is-focused", k === "all" || g.getAttribute("data-group") === k),
+        );
+        const out = q("[data-zoom-out]", st);
+        const note = zb.getAttribute("data-zoom-note");
+        if (out && note) out.textContent = note;
+      });
+    })();
+  </script>
+</BaseLayout>

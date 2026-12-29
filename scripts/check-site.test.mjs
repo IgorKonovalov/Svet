@@ -143,6 +143,28 @@ test("checkSite rejects missing or incomplete site/Dockerfile", async () => {
   }
 });
 
+test("checkSite verifies site/Dockerfile COPYs every docs/* input read by sync-site.mjs", async () => {
+  const dir = makeSiteFixture();
+  try {
+    const dockerPath = join(dir, "site", "Dockerfile");
+    const withoutNfr = readFileSync(dockerPath, "utf8").replace(
+      /^COPY docs\/nfr\.md[^\n]*\n/m,
+      "",
+    );
+    writeFileSync(dockerPath, withoutNfr);
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(
+      res.findings.some(
+        (f) => f.includes("site/Dockerfile") && f.includes("docs/nfr.md") && f.includes("COPY"),
+      ),
+      `expected missing COPY docs/nfr.md finding, got:\n${res.findings.join("\n")}`,
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("checkSite validates site/showcase.json dimension parity, byte caps and undeclared files", async () => {
   const dir = makeSiteFixture();
   try {
