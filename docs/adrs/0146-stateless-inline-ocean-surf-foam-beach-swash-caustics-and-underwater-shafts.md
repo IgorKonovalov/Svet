@@ -1,8 +1,8 @@
 # ADR-0146: Coastal surf foam, gentle-slope beach swash, seabed caustics and submerged sun shafts evaluate statelessly inline in liquid.wgsl
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-29)
 > **Date:** 2026-12-28
-> **Related plan(s):** [Plan 0207](../plans/0207-coastal-surf-foam-caustics-and-underwater-shafts.md); extends [ADR-0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)) and [ADR-0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md))
+> **Related plan(s):** [Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md); extends [ADR-0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)) and [ADR-0135](0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md) ([Plan 0184](../plans/done/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md))
 
 ## Context
 
@@ -45,4 +45,10 @@ Bind `water_bathy_tex` and `water_wave_tex` directly in `composite.wgsl` to appl
 
 ## Outcome
 
-_(Appended only at acceptance if implementation falsified something above; dated; never rewrite.)_
+Accepted 2026-12-29 ([Plan 0207](../plans/done/0207-coastal-surf-foam-caustics-and-underwater-shafts.md)): shipped stateless `liquid_waves.wgsl` + `liquid_optics.wgsl` inline in `liquid.wgsl` (`SAMPLED_TEXTURES_NEEDED == 25` unchanged, `+0` `FRAME_PASSES`), retiring `WaterReflection::Off` and adding `RenderSettings::{water_foam, water_caustics}` (`ApplyClass::Live`, `0.0..=2.0`) and `Group::Water` in `Tab`/Inspector. Three implementation refinements landed during Phases 1–5:
+
+1. **Open-sea-only default shore foam in `apps/flythrough`:** `RenderSettings::default().water_foam` stays `1.0` in `svet-render`, while `flythrough` settles unpinned `water_foam` to `1.0` on `--source beach` (open sea) and `0.0` on calm inland lakes, rivers and dry worlds (`ruins`, `mountains`, `nepal`, `notre-dame`, `outdoor`, `cave`, `showcase`), surviving profile cycles and updating across live source switches unless pinned via `--water-foam`, `settings.toml` or `Layer::Window`.
+2. **Solid-terrain vs mirror-boundary bathymetry tagging (`water_wave.wgsl`) and cave-pool `sky_on()` guard:** `ww_scan_bathy` tags emergent solid terrain via `column_top_if_loaded` as `(top_m, -1.0)` and out-of-window / unloaded air as `(0.0, -2.0)`, preventing mirror edges and bounded chunk borders from drawing fake surf lines; `liquid.wgsl` skips surface foam and dry-shore swash when `!sky_on()`.
+3. **Physical `sigma_s` and `above_column`-shadowed submerged shafts:** `liquid_submerged_shafts` scales by physical `clamp(sigma_s, 0.015, 0.12)` with crest-focused beams and `above_column` overhead occlusion so submerged rock arches cast crisp shadows and Snell's window stays brighter than the TIR rim.
+
+2-pair RTX 3080 Laptop 1080p ABBA (`main 8777576e5` vs `plan-0207`, `1740 MHz P0`, `perf-lock.sh exclusive`, `live/p5-abba/`): above-water `beach shore` `hit + liquid` **`-0.187 ms`** Floor (`march GPU 14.62–14.97 ms <= 16.6`) / **`-0.103 ms`** Rich; `ruins lake` `hit + liquid` **`-0.021 ms`** Floor (`11.98–12.04 ms`) / **`-0.041 ms`** Rich (`13.99–14.28 ms`); submerged `beach reef` `hit + liquid` **`-0.048 ms`** Floor (`11.00–11.07 ms`) / **`-0.052 ms`** Rich (`13.48–13.54 ms`); submerged `ruins lake` `liquid` **`+0.117 ms`** Floor (`13.83–13.88 ms`) / **`+0.161 ms`** Rich; VRAM delta **`+0 B`** exact across every wet (`618,841,308 B` Floor / `636,628,188 B` Rich) and dry (`551,931,892 B` `cave`) cell.

@@ -31,8 +31,6 @@ impl EntitySunShadow {
 /// How optical liquid surfaces compute their Fresnel reflection (ADR-0029).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum WaterReflection {
-    /// No surface reflection (pure refracted transmission and absorption).
-    Off,
     /// Analytic sky-view LUT plus footprint-spread sun/moon glint (`0` extra rays, `Portable`).
     Sky,
     /// One coarse-escalated near/far world ray shaded from `bake::Store`, `sky_e`, column-gated
@@ -45,7 +43,6 @@ pub enum WaterReflection {
 }
 
 named_enum!(WaterReflection {
-    Off => "off",
     Sky => "sky",
     CoarseTrace => "coarse",
     FullTrace => "full",
@@ -59,10 +56,9 @@ impl WaterReflection {
     }
 }
 
-/// `Params::lighting2` bit shift for [`WaterReflection`] (2 bits: `0 = Off`, `1 = Sky`,
-/// `2 = CoarseTrace`, `3 = FullTrace`, ADR-0029).
+/// `Params::lighting2` bit shift for [`WaterReflection`] (2 bits: `0 = Sky`, `1 = CoarseTrace`,
+/// `2 = FullTrace`, ADR-0029).
 pub(crate) const LIGHTING2_WATER_REFL_SHIFT: u32 = 17;
-pub(crate) const WATER_REFL_OFF: u32 = WaterReflection::Off as u32;
 pub(crate) const WATER_REFL_SKY: u32 = WaterReflection::Sky as u32;
 pub(crate) const WATER_REFL_COARSE: u32 = WaterReflection::CoarseTrace as u32;
 pub(crate) const WATER_REFL_FULL: u32 = WaterReflection::FullTrace as u32;

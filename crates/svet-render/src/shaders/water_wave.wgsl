@@ -71,8 +71,11 @@ fn ww_in_dirty_boxes(g_xy: vec2<i32>, box_count: u32) -> bool {
 }
 
 // Scans the near mirror column at global `0.15 m` texel `g_xy` from top to bottom for the
-// highest uncapped `LIQUID` surface `(z_surf_m, depth_H_m)`. Columns outside the resident window
-// or holding only solid rock / air return `(0.0, -1.0)` (`H <= 0` = reflective solid boundary).
+// highest uncapped `LIQUID` surface `(z_surf_m, depth_H_m)`. Columns holding solid terrain/rock
+// return `(0.0, -1.0)` (reflective shore/obstacle boundary for both waves and surf foam);
+// columns outside the resident mirror window or pure air return `(0.0, -2.0)` (still `H <= 0`
+// for `water_wave_step`, but ignored by `liquid_surface_foam` so mirror edges never draw fake
+// shoreline foam).
 fn ww_scan_bathy(g_xy: vec2<i32>) -> vec2<f32> {
     let vox_m = max(params.voxel_size, 1e-4);
     let p_xy_vox = ((vec2<f32>(g_xy) + vec2<f32>(0.5)) * WW_TEXEL_M) / vox_m;
@@ -81,7 +84,7 @@ fn ww_scan_bathy(g_xy: vec2<i32>) -> vec2<f32> {
     let bmin = params.window_min * 64;
     let bmax = (params.window_min + params.window_size) * 64;
     if (vx < bmin.x || vx >= bmax.x || vy < bmin.y || vy >= bmax.y) {
-        return vec2<f32>(0.0, -1.0);
+        return vec2<f32>(0.0, -2.0);
     }
     reset_walk();
     let skips = (params.flags & FLAG_SKIPS) != 0u;
@@ -131,7 +134,11 @@ fn ww_scan_bathy(g_xy: vec2<i32>) -> vec2<f32> {
         let depth_m = f32(max(z_top_vox - z_bot_vox, 1)) * vox_m;
         return vec2<f32>(f32(z_top_vox) * vox_m, depth_m);
     }
-    return vec2<f32>(0.0, -1.0);
+    let solid_top = column_top_if_loaded(vec3<f32>(f32(vx) + 0.5, f32(vy) + 0.5, 0.0));
+    if (solid_top != COLUMN_NONE_I) {
+        return vec2<f32>(f32(solid_top + 1) * vox_m, -1.0);
+    }
+    return vec2<f32>(0.0, -2.0);
 }
 
 @compute @workgroup_size(8, 8, 1)

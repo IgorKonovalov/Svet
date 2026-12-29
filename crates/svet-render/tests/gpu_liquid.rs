@@ -488,7 +488,7 @@ fn single_metric_wave_tilts_normal_by_exact_slope_and_fades_past_four_px() {
     });
 
     // Small pixel footprint (`vfov = 0.02`, `t_s = 10` vox -> `footprint_m ~ 0.02 m << lambda/4`):
-    // wave is unattenuated and matches exact analytic Gerstner normal at every phase.
+    // wave is unattenuated and matches exact analytic 2D swell-envelope Gerstner normal at every phase.
     for x_vox in [5.0_f32, 10.0, 20.0, 40.0] {
         let camera = Camera {
             position: Vec3::new(x_vox, 32.5, water_top_z as f32 + 10.0),
@@ -499,11 +499,28 @@ fn single_metric_wave_tilts_normal_by_exact_slope_and_fades_past_four_px() {
         frame.render(&gpu, &camera, &LightSettings::at_eye());
         let rec = read_liquid_rec_px(&device, &queue, &frame, 0);
         let got = decode_octa16_u32(rec[2]);
-        let theta = k * (x_vox * voxel_size);
-        let nx = -k * amp * theta.cos();
-        let nz = 1.0 - 0.5 * k * amp * theta.sin();
-        let len = (nx * nx + nz * nz).sqrt();
-        let want = [nx / len, 0.0, nz / len];
+        let px_m = x_vox * voxel_size;
+        let py_m = 32.5 * voxel_size;
+        let g1x = 0.13 * k;
+        let g1y = 0.27 * k;
+        let g2x = 0.21 * k;
+        let g2y = -0.19 * k;
+        let phi1 = g1x * px_m + g1y * py_m + 0.7;
+        let phi2 = g2x * px_m + g2y * py_m + 1.9;
+        let env = 0.66 + 0.22 * phi1.cos() + 0.12 * phi2.cos();
+        let d_env_x = -0.22 * g1x * phi1.sin() - 0.12 * g2x * phi2.sin();
+        let d_env_y = -0.22 * g1y * phi1.sin() - 0.12 * g2y * phi2.sin();
+        let theta = k * px_m;
+        let (s, c) = theta.sin_cos();
+        let q = 0.5_f32;
+        let ka = k * amp * env;
+        let tx = Vec3::new(
+            1.0 - q * ka * s + d_env_x * q * amp * c,
+            0.0,
+            ka * c + d_env_x * amp * s,
+        );
+        let ty = Vec3::new(d_env_y * q * amp * c, 1.0, d_env_y * amp * s);
+        let want = tx.cross(ty).normalize().to_array();
         for c in 0..3 {
             let err = (got[c] - want[c]).abs();
             assert!(
@@ -1024,16 +1041,14 @@ fn trace_reflects_off_screen_emissive_wall_within_1e_3_while_sky_reads_zero() {
         }
     }
 
-    for mode in [WaterReflection::Sky, WaterReflection::Off] {
-        frame.set_water_reflection(mode);
-        frame.render(&gpu, &camera, &LightSettings::at_eye());
-        let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
-        for (c, &v) in add[..3].iter().enumerate() {
-            assert!(
-                v.abs() < 1e-5,
-                "{mode:?} ch {c}: expected 0 without sky, got {v:.6}",
-            );
-        }
+    frame.set_water_reflection(WaterReflection::Sky);
+    frame.render(&gpu, &camera, &LightSettings::at_eye());
+    let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
+    for (c, &v) in add[..3].iter().enumerate() {
+        assert!(
+            v.abs() < 1e-5,
+            "Sky ch {c}: expected 0 without sky, got {v:.6}",
+        );
     }
 }
 

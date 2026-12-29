@@ -243,6 +243,10 @@ pub(super) struct FrameState {
     pub(super) lighting: Lighting,
     /// Optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
     pub(super) water_reflection: WaterReflection,
+    /// Coastal surf foam, whitecap and beach swash intensity multiplier (`0.0..=2.0`, ADR-0146).
+    pub(super) water_foam: f32,
+    /// Seabed caustics and submerged volumetric sun-shaft intensity multiplier (`0.0..=2.0`, ADR-0146).
+    pub(super) water_caustics: f32,
     /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
     /// The per-material emission scales, 1.0 unless set: an `f32` per material id for the
@@ -333,6 +337,8 @@ impl FrameState {
                 ..Lighting::default()
             },
             water_reflection: WaterReflection::default(),
+            water_foam: 1.0,
+            water_caustics: 1.0,
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(
                 device,

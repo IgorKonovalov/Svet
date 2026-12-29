@@ -143,6 +143,8 @@ const INERT: &[(&str, Why)] = &[
         Why::Absent("a colour row and the grain on"),
     ),
     ("water_reflection", Why::Absent("a liquid material row")),
+    ("water_foam", Why::Absent("a liquid material row")),
+    ("water_caustics", Why::Absent("a liquid material row")),
     (
         "clouds",
         Why::Absent("a cloud configuration (Frame::set_clouds)"),
