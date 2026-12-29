@@ -2966,7 +2966,7 @@ lock + 30-frame P0 warmup, 1-min load `8.03–17.74` loaded: indicative; `live/p
 
 ## Volumetric fire plumes, voxel flames and drifting smoke ([Plan 0181](../plans/0181-volumetric-fire-plumes-and-editor-media-placement.md), [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), 2026-12-29)
 
-2-pair interleaved ABBA (`A = main e993b8d3`, `0` thermal media; `B = Plan 0181 Phase 7`, `14`
+2-pair interleaved ABBA (`A = main e993b8d3`, `0` thermal media; `B = 4fcf740d3` Plan 0181 Phase 7, `14`
 simultaneous active fire plumes: `10` `CourtyardBrazier` + `4` `GateTorch` with coupled flickering
 lights) on `--source outdoor --castle --castle-shot approach --time 20:30 --settled-start --frames
 120 --profiler-dump`, ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS uncapped, NVIDIA GeForce RTX

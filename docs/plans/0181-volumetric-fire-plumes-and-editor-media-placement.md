@@ -127,7 +127,7 @@ pub struct ThermalEmitter {
 
 - **Public API changed:** `svet_render::MediaVolume::thermal_plume` / `THERMAL_BLACKBODY`, `svet_runtime::media::ThermalEmitter`
 - **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter + thermal_draw`: `+0.428 ms` `Floor` / `+0.709 ms` `Rich` for `14` active fire plumes in `castle 20:30` = `~+0.245 / +0.405 ms` per `8` plumes, `gpu frame` `13.89–14.18` `Floor` / `15.37–15.48 ms` `Rich`, `+0 B` vertex/particle buffers) on RTX 3080 Laptop
-- **Tip check:** pending
+- **Tip check:** `scripts/lane.sh tip` exit 0 at `4fcf740d3` (`7/7` sole gate tests + `24/24` cheap gates; solo lavapipe `gpu_media` `5.531 / 6.362 s`, `castle_dusk_courtyard_braziers_fire_smoke_and_bounce` `9.183 s`, all `<= 10 s`)
 - **Outstanding `human` phases:** none
 
 ## Followups
