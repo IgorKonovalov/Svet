@@ -36,12 +36,15 @@ const castleCli =
             <a class="btn btn-primary" href={meta.itchUrl} data-os-cta="itch">
               Download svet-tester
             </a>
-            <a class="btn" href={meta.releasesUrl}>
-              GitHub Releases
+            <a class="btn" href="/create">
+              Designer Guide &rarr;
             </a>
           </div>
-          <p class="fork-meta" data-os-hint>
-            Pre-built for Linux (Vulkan), Windows (Vulkan/DX12) and macOS (Metal).
+          <p class="fork-meta">
+            <span data-os-hint>
+              Pre-built for Linux (Vulkan), Windows (Vulkan/DX12) and macOS (Metal).
+            </span>
+            <a href={meta.releasesUrl}>GitHub Releases</a>
           </p>
         </div>
 
@@ -55,7 +58,7 @@ const castleCli =
           </div>
           <p class="fork-meta">
             <a href="https://docs.rs/svet">docs.rs/svet</a> ·
-            <a href="/llms-full.txt">/llms-full.txt</a> ·<a href="#under-the-hood">How it works</a>
+            <a href="/architecture">Architecture</a> ·<a href="/llms-full.txt">/llms-full.txt</a>
           </p>
         </div>
       </div>

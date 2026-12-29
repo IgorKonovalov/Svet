@@ -12,7 +12,7 @@ Transform `https://svetengine.com` (`/`) from Stage 1's crate-directory layout i
 
 ## Context & decision
 
-Stage 1 ([Plan 0208](0208-public-website-llms-digest-and-digitalocean-deploy.md)) wired the Astro 5 + DigitalOcean pipeline and `/llms-full.txt` digest, but leads with systems jargon and monochrome code blocks, omits `svet-editor` and recent `v0.103.0` worlds, and relies on static text cards instead of visual proof. Per [ADR-0149](../../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md), we isolate all visual identity into one swappable `tokens.css` contract, pair shared `shots.json` world captures with pixel-registered `site/public/showcase/` X-ray and editor plates, and build progressive-enhancement interactive explainers on `/` ahead of [Plan 0211](../0211-designer-create-guide-and-architecture-site-routes.md)'s `/create` and `/architecture` routes.
+Stage 1 ([Plan 0208](0208-public-website-llms-digest-and-digitalocean-deploy.md)) wired the Astro 5 + DigitalOcean pipeline and `/llms-full.txt` digest, but leads with systems jargon and monochrome code blocks, omits `svet-editor` and recent `v0.103.0` worlds, and relies on static text cards instead of visual proof. Per [ADR-0149](../../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md), we isolate all visual identity into one swappable `tokens.css` contract, pair shared `shots.json` world captures with pixel-registered `site/public/showcase/` X-ray and editor plates, and build progressive-enhancement interactive explainers on `/` ahead of [Plan 0211](0211-designer-create-guide-and-architecture-site-routes.md)'s `/create` and `/architecture` routes.
 
 ## Implementation phases
 
@@ -92,7 +92,7 @@ Stage 1 ([Plan 0208](0208-public-website-llms-digest-and-digitalocean-deploy.md)
 
 ## What this plan does NOT do
 
-- Does not add multi-page `/create` or `/architecture` routes or `docs/nfr.md` table parsers (taken immediately next by [Plan 0211](../0211-designer-create-guide-and-architecture-site-routes.md)).
+- Does not add multi-page `/create` or `/architecture` routes or `docs/nfr.md` table parsers (taken immediately next by [Plan 0211](0211-designer-create-guide-and-architecture-site-routes.md)).
 - Does not ship a live browser WebGPU + Wasm `<canvas>` demo (`docs/backlog/later-apps.md`) or host `.mp4` video files on DigitalOcean App Platform.
 - Does not modify `crates/` or `apps/`, or cross-mention personal handles (`@svet_voxel` boundary).
 
@@ -133,4 +133,4 @@ Stage 1 ([Plan 0208](0208-public-website-llms-digest-and-digitalocean-deploy.md)
 
 ## Followups
 
-- [Plan 0211](../0211-designer-create-guide-and-architecture-site-routes.md): `/create` illustrated game-designer workflow route and `/architecture` multi-zoom SVG + synced `docs/nfr.md` benchmark route.
+- [Plan 0211](0211-designer-create-guide-and-architecture-site-routes.md): `/create` illustrated game-designer workflow route and `/architecture` multi-zoom SVG + synced `docs/nfr.md` benchmark route.

@@ -32,6 +32,13 @@ export const OG_CARD_MAX_BYTES = 250 * 1024;
 export const OG_WIDTH = 1200;
 export const OG_HEIGHT = 630;
 
+/** Repository `docs/` inputs read by sync-site.mjs (verified against site/Dockerfile by check-site.mjs). */
+export const SYNC_DOC_INPUTS = [
+  "docs/consumer-guide.md",
+  "docs/images/shots.json",
+  "docs/nfr.md",
+];
+
 export const SITE_URLS = {
   homepage: "https://svetengine.com",
   repository: "https://github.com/IgorKonovalov/Svet",
@@ -833,6 +840,307 @@ export function extractCrateApi(crateDir) {
   return { crateDoc, modules, totalItems };
 }
 
+/** Strip markdown links, emphasis markers and backticks for clean JSON summaries. */
+function cleanMdInline(text) {
+  return text
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Classify a raw markdown standing cell into a concise status token. */
+function classifyStanding(raw) {
+  if (/^\s*drawn on\b/i.test(raw)) return "drawn-on";
+  const hasMet = /\*\*met\*\*/i.test(raw);
+  const hasMissed = /\*\*missed\*\*/i.test(raw);
+  const hasOver = /\*\*over\*\*/i.test(raw);
+  if (hasMissed && hasMet) return "mixed";
+  if (hasMissed) return "missed";
+  if (hasOver && hasMet) return "mixed";
+  if (hasOver) return "missed";
+  if (hasMet) return "met";
+  if (/not read/i.test(raw)) return "not-read";
+  if (/drawn on/i.test(raw)) return "drawn-on";
+  return "info";
+}
+
+/** Trim long NFR table cells at a clean clause or word boundary. */
+function summarizeCell(text, maxLen = 280) {
+  if (text.length <= maxLen) return text;
+  const slice = text.slice(0, maxLen);
+  const semi = slice.lastIndexOf("; ");
+  if (semi >= Math.floor(maxLen * 0.55)) {
+    return `${slice.slice(0, semi).trimEnd()}…`;
+  }
+  const space = slice.lastIndexOf(" ");
+  return `${(space > 40 ? slice.slice(0, space) : slice).trimEnd()}…`;
+}
+
+/** Split a pipe-delimited markdown table row into trimmed cells. */
+function splitPipeRow(line) {
+  const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return trimmed.split("|").map((c) => c.trim());
+}
+
+/** Parse all markdown pipe tables inside a section's lines (with 1-based line numbers). */
+function extractMarkdownTables(sectionLines, startLine) {
+  const tables = [];
+  let i = 0;
+  while (i < sectionLines.length) {
+    const line = sectionLines[i].trim();
+    const next = (sectionLines[i + 1] ?? "").trim();
+    if (line.startsWith("|") && /^\|[\s:|-]+\|$/.test(next)) {
+      const headers = splitPipeRow(line);
+      const tableStartLine = startLine + i;
+      i += 2;
+      const rows = [];
+      while (i < sectionLines.length && sectionLines[i].trim().startsWith("|")) {
+        rows.push({
+          line: startLine + i,
+          cells: splitPipeRow(sectionLines[i]),
+        });
+        i++;
+      }
+      tables.push({ line: tableStartLine, headers, rows });
+      continue;
+    }
+    i++;
+  }
+  return tables;
+}
+
+/**
+ * Parse verified standings from `docs/nfr.md` structurally (ADR-0149, Plan 0211).
+ * Fails loudly with section/line context if a required heading or table empties out.
+ */
+export function parseNfrStandings(nfrText, label = "docs/nfr.md") {
+  const lines = nfrText.replace(/\r\n/g, "\n").split("\n");
+  const sections = new Map();
+  let curHeading = null;
+  let curStart = 1;
+  let curLines = [];
+
+  const flush = () => {
+    if (curHeading !== null) {
+      sections.set(curHeading, { startLine: curStart, lines: curLines });
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^##\s+(.+?)\s*$/.exec(lines[i]);
+    if (m) {
+      flush();
+      curHeading = m[1];
+      curStart = i + 2;
+      curLines = [];
+    } else if (curHeading !== null) {
+      curLines.push(lines[i]);
+    }
+  }
+  flush();
+
+  const requireSection = (prefix) => {
+    for (const [heading, sec] of sections.entries()) {
+      if (heading.startsWith(prefix)) return { heading, ...sec };
+    }
+    throw new Error(`${label}: missing required section heading "## ${prefix}"`);
+  };
+
+  // §1. Hardware
+  const sec1 = requireSection("1. Hardware");
+  const hwTables = extractMarkdownTables(sec1.lines, sec1.startLine);
+  if (hwTables.length === 0 || hwTables[0].rows.length === 0) {
+    throw new Error(`${label}:${sec1.startLine}: missing hardware table in "## ${sec1.heading}"`);
+  }
+  const hardware = hwTables[0].rows.map((r) => {
+    if (r.cells.length < 4) {
+      throw new Error(`${label}:${r.line}: hardware row has fewer than 4 columns`);
+    }
+    return {
+      dimension: cleanMdInline(r.cells[0]),
+      baseline: cleanMdInline(r.cells[1]),
+      devReference: cleanMdInline(r.cells[2]),
+      portable: cleanMdInline(r.cells[3]),
+    };
+  });
+  const gpuRow = hardware.find((h) => h.dimension === "GPU");
+  const cpuRow = hardware.find((h) => h.dimension === "CPU");
+  if (!gpuRow || !cpuRow) {
+    throw new Error(`${label}:${sec1.startLine}: hardware table must contain GPU and CPU rows`);
+  }
+  const baselinePara = sec1.lines
+    .filter((l) => l.trim().length > 0 && !l.trim().startsWith("|"))
+    .join(" ");
+  const baselineUnacquired = /baseline card is not acquired/i.test(baselinePara);
+  const baselineNote = baselineUnacquired
+    ? "The 6 GB discrete baseline card (GTX 1660 / RX 5600 class) is not yet acquired; every measured figure below is read on the NVIDIA RTX 3080 Laptop 8 GB + AMD Ryzen 9 5900HS dev reference."
+    : cleanMdInline(baselinePara);
+
+  // §2. Frame budget (Floor + Rich tables)
+  const sec2 = requireSection("2. Frame budget");
+  const frameTables = extractMarkdownTables(sec2.lines, sec2.startLine);
+  const floorTable = frameTables.find((t) => /^Floor line$/i.test(cleanMdInline(t.headers[0] ?? "")));
+  const richTable = frameTables.find((t) => /^Rich line$/i.test(cleanMdInline(t.headers[0] ?? "")));
+  if (!floorTable || floorTable.rows.length === 0) {
+    throw new Error(`${label}:${sec2.startLine}: missing or empty Floor table in "## ${sec2.heading}"`);
+  }
+  if (!richTable || richTable.rows.length === 0) {
+    throw new Error(`${label}:${sec2.startLine}: missing or empty Rich table in "## ${sec2.heading}"`);
+  }
+
+  let seenFloorTotal = false;
+  const floorFrame = floorTable.rows.map((r) => {
+    if (r.cells.length < 3) {
+      throw new Error(`${label}:${r.line}: Floor row has fewer than 3 columns`);
+    }
+    const scope = cleanMdInline(r.cells[0]);
+    const budgetMs = cleanMdInline(r.cells[1]);
+    const rawStanding = r.cells[2];
+    const isTotal = /^The frame:/i.test(scope);
+    const isPassSplit = !seenFloorTotal && (budgetMs !== "" || isTotal);
+    if (isTotal) seenFloorTotal = true;
+    return {
+      scope,
+      budgetMs,
+      status: classifyStanding(rawStanding),
+      summary: summarizeCell(cleanMdInline(rawStanding), 290),
+      isPassSplit,
+      isTotal,
+    };
+  });
+
+  const richFrame = richTable.rows.map((r) => {
+    if (r.cells.length < 3) {
+      throw new Error(`${label}:${r.line}: Rich row has fewer than 3 columns`);
+    }
+    const scope = cleanMdInline(r.cells[0]);
+    const budgetMs = cleanMdInline(r.cells[1]);
+    const rawStanding = r.cells[2];
+    return {
+      scope,
+      budgetMs,
+      status: classifyStanding(rawStanding),
+      summary: summarizeCell(cleanMdInline(rawStanding), 290),
+      isTotal: /^The Rich frame/i.test(scope),
+    };
+  });
+
+  // §3. Memory
+  const sec3 = requireSection("3. Memory");
+  const memTables = extractMarkdownTables(sec3.lines, sec3.startLine);
+  if (memTables.length === 0 || memTables[0].rows.length === 0) {
+    throw new Error(`${label}:${sec3.startLine}: missing or empty Memory table in "## ${sec3.heading}"`);
+  }
+  const memory = memTables[0].rows.map((r) => {
+    if (r.cells.length < 3) {
+      throw new Error(`${label}:${r.line}: Memory row has fewer than 3 columns`);
+    }
+    const rawStanding = r.cells[2];
+    return {
+      scope: cleanMdInline(r.cells[0]),
+      budget: cleanMdInline(r.cells[1]),
+      status: classifyStanding(rawStanding),
+      summary: summarizeCell(cleanMdInline(rawStanding), 300),
+    };
+  });
+  const portableIdx = sec3.lines.findIndex((l) => l.includes("Profile::Portable"));
+  let portableVramNote = "Profile::Portable reserves ~1.26 GiB total VRAM (720p, FSR 2 2x).";
+  if (portableIdx !== -1) {
+    const paraLines = [];
+    for (let j = portableIdx; j < sec3.lines.length; j++) {
+      const trimmed = sec3.lines[j].trim();
+      if (trimmed === "") break;
+      paraLines.push(trimmed);
+    }
+    const cleaned = cleanMdInline(paraLines.join(" "));
+    const sentenceMatch = /^[\s\S]*?\.(?=\s|$)/.exec(cleaned);
+    portableVramNote = summarizeCell(sentenceMatch ? sentenceMatch[0] : cleaned, 220);
+  }
+
+  // §4. Edits
+  const sec4 = requireSection("4. Edits");
+  const edits = [];
+  for (let i = 0; i < sec4.lines.length; i++) {
+    const m = /^-\s+\*\*([^*]+?):\*\*\s*(.*)$/.exec(sec4.lines[i].trim());
+    if (!m) continue;
+    const itemLabel = cleanMdInline(m[1]);
+    const parts = [m[2].trim()];
+    while (
+      i + 1 < sec4.lines.length &&
+      sec4.lines[i + 1].trim() !== "" &&
+      !sec4.lines[i + 1].trim().startsWith("- ") &&
+      !/^No open miss/i.test(sec4.lines[i + 1].trim())
+    ) {
+      i++;
+      parts.push(sec4.lines[i].trim());
+    }
+    const rawBody = parts.join(" ");
+    edits.push({
+      label: itemLabel,
+      status: classifyStanding(rawBody),
+      summary: summarizeCell(cleanMdInline(rawBody), 280),
+    });
+  }
+  if (edits.length === 0) {
+    throw new Error(`${label}:${sec4.startLine}: extracted 0 edit standings from "## ${sec4.heading}"`);
+  }
+
+  // Open misses across all sections (both bullet lists and inline `Open misses: ...` lines).
+  const openMisses = [];
+  for (const [heading, sec] of sections.entries()) {
+    const sectionTitle = heading.replace(/^\d+\.\s*/, "");
+    for (let i = 0; i < sec.lines.length; i++) {
+      const trimmed = sec.lines[i].trim();
+      if (/^Open misses:\s*$/i.test(trimmed)) {
+        let j = i + 1;
+        while (j < sec.lines.length && sec.lines[j].trim() === "") j++;
+        while (j < sec.lines.length && sec.lines[j].trim().startsWith("- ")) {
+          const itemParts = [sec.lines[j].trim().slice(2).trim()];
+          while (
+            j + 1 < sec.lines.length &&
+            sec.lines[j + 1].trim() !== "" &&
+            !sec.lines[j + 1].trim().startsWith("- ")
+          ) {
+            j++;
+            itemParts.push(sec.lines[j].trim());
+          }
+          openMisses.push({
+            section: sectionTitle,
+            text: cleanMdInline(itemParts.join(" ")),
+          });
+          j++;
+        }
+        i = j - 1;
+      } else {
+        const inlineMatch = /^Open misses:\s+(.+)$/i.exec(trimmed);
+        if (inlineMatch && !/^none\.?$/i.test(inlineMatch[1].trim())) {
+          openMisses.push({
+            section: sectionTitle,
+            text: cleanMdInline(inlineMatch[1]),
+          });
+        }
+      }
+    }
+  }
+
+  return {
+    source: "docs/nfr.md",
+    baselineTarget: `60 fps (<= 16.6 ms) @ 1080p Floor (FSR 2 2x) on 6 GB discrete GPU (${gpuRow.baseline})`,
+    devHardware: `${gpuRow.devReference} · ${cpuRow.devReference}`,
+    baselineUnacquired,
+    baselineNote,
+    portableVramNote,
+    hardware,
+    floorFrame,
+    richFrame,
+    memory,
+    edits,
+    openMisses,
+  };
+}
+
 /** Build all in-memory site data and generated text payloads from `root`. */
 export function buildSiteData(root = REPO_ROOT) {
   const rootCargoPath = join(root, "Cargo.toml");
@@ -956,6 +1264,12 @@ export function buildSiteData(root = REPO_ROOT) {
   }
   const consumerGuide = readFileSync(guidePath, "utf8").replace(/\r\n/g, "\n").trim();
 
+  const nfrPath = join(root, "docs", "nfr.md");
+  if (!existsSync(nfrPath)) {
+    throw new Error(`sync-site: missing ${nfrPath}`);
+  }
+  const nfr = parseNfrStandings(readFileSync(nfrPath, "utf8"), "docs/nfr.md");
+
   const engineMeta = {
     version,
     rustVersion,
@@ -974,6 +1288,7 @@ export function buildSiteData(root = REPO_ROOT) {
     },
     crates,
     shots: shots.map(({ file: _file, ...rest }) => rest),
+    nfr,
   };
 
   const engineMetaText = JSON.stringify(engineMeta, null, 2) + "\n";
@@ -1009,6 +1324,8 @@ function buildLlmsTxt(meta) {
     "## Key Links",
     "",
     `- Website: ${meta.homepage}`,
+    `- Designer & Editor Guide: ${meta.homepage}/create`,
+    `- Architecture & Verified Budgets: ${meta.homepage}/architecture`,
     `- Full Public API & Recipe Digest: ${meta.homepage}/llms-full.txt`,
     `- Umbrella Crate (crates.io): https://crates.io/crates/svet`,
     `- API Documentation (docs.rs): https://docs.rs/svet`,

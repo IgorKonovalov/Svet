@@ -1,0 +1,31 @@
+---
+import meta from "../../generated/engine-meta.json";
+---
+
+<section class="guide-hero">
+  <div class="guide-badges">
+    <span class="badge badge-cyan">Technical Architecture · v{meta.version}</span>
+    <span class="badge">Zero triangle meshes · {meta.crates.length} crates</span>
+  </div>
+  <h1>Bit-planes, WGSL compute passes, determinism &amp; measured budgets.</h1>
+  <p class="guide-lead">
+    Svet is a modular Rust library workspace, not a closed framework. Inspect four interactive zoom
+    layers — from the headless determinism boundary down to <code>8&sup3;</code> packed bricks, WGSL
+    compute passes and async GI bakes — paired with verified standings synced directly from{" "}
+    <code>docs/nfr.md</code>.
+  </p>
+  <div class="guide-actions">
+    <a class="btn btn-tech" href="#verified-budgets">
+      Jump to Verified Budgets
+    </a>
+    <a class="btn" href="/llms-full.txt">
+      Full API Digest (/llms-full.txt)
+    </a>
+    <a class="btn" href="/create">
+      Designer Guide (/create) &rarr;
+    </a>
+  </div>
+  <div class="notice-box">
+    <strong>Hardware transparency ({meta.nfr.source}):</strong> {meta.nfr.baselineNote}
+  </div>
+</section>

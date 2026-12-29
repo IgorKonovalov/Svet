@@ -1,0 +1,216 @@
+---
+const focusBtns = [
+  {
+    key: "all",
+    label: "Full pass graph",
+    note: "All rendering runs in WGSL compute shaders with zero vendor backend branches. Consecutive untimed compute passes coalesce into a single wgpu::ComputePass.",
+  },
+  {
+    key: "vis",
+    label: "Visibility & Far",
+    note: "Sky LUTs and far_sun update dirty tiles; far raster draws clipmap quads first, then hit.wgsl marches near 8^3 bricks + EntityMirror VolumePool and adopts far hits.",
+  },
+  {
+    key: "light",
+    label: "Lighting & Denoise",
+    note: "shade.wgsl walks 3D direct sun through L0..L3 bricks with Beer-Lambert stained-glass tinting, reads baked GI from LightStore, then runs temporal reprojection + a-trous spatial denoise.",
+  },
+  {
+    key: "bake",
+    label: "Async BakeThread",
+    note: "BakeThread runs off the render thread behind a 1-slot coalescing inbox and byte-bounded outbox: submits bake.wgsl workgroups asynchronously and cross-fades landed blocks in temporal.wgsl.",
+  },
+  {
+    key: "post",
+    label: "Volumetrics & FSR 2",
+    note: "Lazy liquid, 3D temporal froxels and volumetric clouds allocate 0 B when off; composite feeds AMD FSR 2 (2x upscale from 960x540 to 1080p Floor), dual-filter bloom, RCAS/tone and present.",
+  },
+];
+---
+
+<section id="gpu-pipeline" class="guide-section">
+  <p class="eyebrow eyebrow-tech">Zoom 03 · WGSL Compute Passes &amp; Async GI</p>
+  <h2 class="guide-h2">
+    GPU frame pipeline &amp; non-blocking <code>BakeThread</code> fades
+  </h2>
+  <p class="guide-copy">
+    Lighting evaluates at internal render resolution (<code>960&times;540</code> for 1080p
+    <code>Floor</code> / <code>Rich</code> with FSR 2 2&times;). Background GI bakes live on a
+    dedicated thread and never stall a dig frame; freshly baked irradiance blocks fade in smoothly
+    across frames inside <code>temporal.wgsl</code>.
+  </p>
+
+  <div class="zoom-stage" data-zoom-stage data-focus="all">
+    <div class="zoom-bar">
+      <div class="zoom-pills" role="group" aria-label="Highlight GPU pipeline stage">
+        {focusBtns.map((b, idx) => (
+          <button
+            type="button"
+            class:list={["pill", idx === 0 && "is-active"]}
+            data-zoom-btn={b.key}
+            data-zoom-note={b.note}
+            aria-pressed={idx === 0 ? "true" : "false"}
+          >
+            {b.label}
+          </button>
+        ))}
+      </div>
+      <span class="zoom-scroll-hint">Swipe horizontally &rarr;</span>
+    </div>
+
+    <div class="zoom-scroll">
+      <svg
+        class="zoom-svg"
+        viewBox="0 0 880 350"
+        role="img"
+        aria-label="Svet WGSL compute GPU frame pipeline from Sky LUTs, far raster and brick hit march through 3D sun shading, temporal/a-trous denoise, lazy liquids/froxels, composite, FSR 2, bloom and present alongside the asynchronous BakeThread GI loop"
+      >
+        <title>WGSL Compute Pass Graph and Asynchronous BakeThread Loop</title>
+
+        <g data-group="vis" class="is-focused">
+          <rect class="z-panel z-panel-gpu" x="14" y="16" width="210" height="196" rx="12" />
+          <text class="z-eyebrow z-cy" x="28" y="38">
+            1. VISIBILITY &amp; FAR
+          </text>
+          <rect class="z-node z-node-cy" x="28" y="50" width="182" height="44" rx="8" />
+          <text class="z-title" x="38" y="69">
+            Sky LUTs + far_sun
+          </text>
+          <text class="z-sub" x="38" y="84">
+            transmittance · far normals
+          </text>
+
+          <rect class="z-node z-node-cy" x="28" y="102" width="182" height="44" rx="8" />
+          <text class="z-title" x="38" y="121">
+            far raster + FarSkirt
+          </text>
+          <text class="z-sub" x="38" y="136">
+            clipmap quads + 20 km ring
+          </text>
+
+          <rect class="z-node z-node-cy" x="28" y="154" width="182" height="46" rx="8" />
+          <text class="z-title" x="38" y="173">
+            hit.wgsl (Primary DDA)
+          </text>
+          <text class="z-sub" x="38" y="188">
+            8^3 bricks · EntityMirror · depth
+          </text>
+        </g>
+
+        <line class="z-wire z-wire-cy" x1="224" y1="114" x2="246" y2="114" />
+        <polygon class="z-arrow-cy" points="246,108 258,114 246,120" />
+
+        <g data-group="light" class="is-focused">
+          <rect class="z-panel z-panel-world" x="260" y="16" width="268" height="196" rx="12" />
+          <text class="z-eyebrow z-wo" x="274" y="38">
+            2. SHADE, GI READ &amp; DENOISE
+          </text>
+
+          <rect class="z-node z-node-wo" x="274" y="50" width="240" height="50" rx="8" />
+          <text class="z-title" x="284" y="69">
+            light (shade.wgsl)
+          </text>
+          <text class="z-sub" x="284" y="84">
+            3D sun L0..L3 · Beer-Lambert glass
+          </text>
+
+          <rect class="z-node z-node-wo" x="274" y="108" width="240" height="44" rx="8" />
+          <text class="z-title" x="284" y="127">
+            temporal + a-trous denoise
+          </text>
+          <text class="z-sub" x="284" y="142">
+            history · sky rays · GI fade boxes
+          </text>
+
+          <rect class="z-node z-node-wo" x="274" y="160" width="240" height="40" rx="8" />
+          <text class="z-title" x="284" y="178">
+            Probes + dynamic lamp gather
+          </text>
+          <text class="z-sub" x="284" y="192">
+            scrolling irradiance volume
+          </text>
+        </g>
+
+        <line class="z-wire z-wire-wo" x1="528" y1="114" x2="550" y2="114" />
+        <polygon class="z-arrow-wo" points="550,108 562,114 550,120" />
+
+        <g data-group="post" class="is-focused">
+          <rect class="z-panel z-panel-violet" x="564" y="16" width="302" height="196" rx="12" />
+          <text class="z-eyebrow z-vi" x="578" y="38">
+            3. VOLUMETRICS, FSR 2 &amp; PRESENT
+          </text>
+
+          <rect class="z-node z-node-vi" x="578" y="50" width="274" height="44" rx="8" />
+          <text class="z-title" x="588" y="69">
+            Lazy Liquid + Froxels + Clouds
+          </text>
+          <text class="z-sub" x="588" y="84">
+            0 B when off · storm &amp; 3D lightning
+          </text>
+
+          <rect class="z-node z-node-vi" x="578" y="102" width="274" height="44" rx="8" />
+          <text class="z-title" x="588" y="121">
+            composite + AMD FSR 2 (2x)
+          </text>
+          <text class="z-sub" x="588" y="136">
+            960x540 &rarr; 1920x1080 · dual bloom
+          </text>
+
+          <rect class="z-node z-node-vi" x="578" y="154" width="274" height="46" rx="8" />
+          <text class="z-title" x="588" y="173">
+            RCAS · Tone · AutoExposure
+          </text>
+          <text class="z-sub" x="588" y="188">
+            present + HUD / svet-editor egui
+          </text>
+        </g>
+
+        <g data-group="bake" class="is-focused">
+          <rect class="z-panel z-panel-core" x="14" y="232" width="852" height="104" rx="12" />
+          <text class="z-eyebrow z-em" x="28" y="254">
+            ASYNC BACKGROUND GI LOOP · NON-BLOCKING (1.0 MS SETTLED SLICE)
+          </text>
+
+          <rect class="z-node z-node-em" x="28" y="266" width="218" height="56" rx="8" />
+          <text class="z-title" x="38" y="287">
+            BakeThread (CPU)
+          </text>
+          <text class="z-sub" x="38" y="303">
+            1-slot inbox · digs first · faces
+          </text>
+
+          <line class="z-wire z-wire-em" x1="246" y1="294" x2="294" y2="294" />
+          <polygon class="z-arrow-em" points="294,288 306,294 294,300" />
+
+          <rect class="z-node z-node-em" x="308" y="266" width="224" height="56" rx="8" />
+          <text class="z-title" x="318" y="287">
+            bake.wgsl (Async Ring)
+          </text>
+          <text class="z-sub" x="318" y="303">
+            outbox submits · async readback
+          </text>
+
+          <line class="z-wire z-wire-em" x1="532" y1="294" x2="580" y2="294" />
+          <polygon class="z-arrow-em" points="580,288 592,294 580,300" />
+
+          <rect class="z-node z-node-em" x="594" y="266" width="256" height="56" rx="8" />
+          <text class="z-title" x="604" y="287">
+            LightStore + Landing Fades
+          </text>
+          <text class="z-sub" x="604" y="303">
+            6-face sky tint · TABLE_FADING
+          </text>
+
+          <line class="z-wire z-wire-em z-wire-dash" x1="722" y1="266" x2="722" y2="218" />
+          <line class="z-wire z-wire-em z-wire-dash" x1="722" y1="218" x2="394" y2="218" />
+          <line class="z-wire z-wire-em z-wire-dash" x1="394" y1="218" x2="394" y2="206" />
+          <polygon class="z-arrow-em" points="388,210 394,198 400,210" />
+        </g>
+      </svg>
+    </div>
+
+    <div class="zoom-caption" data-zoom-out>
+      {focusBtns[0].note}
+    </div>
+  </div>
+</section>

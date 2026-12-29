@@ -16,11 +16,18 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CURATED_SHOTS, HERO_SHOT_ID, readWebpDimensions, syncSite } from "./sync-site.mjs";
+import {
+  CURATED_SHOTS,
+  HERO_SHOT_ID,
+  readWebpDimensions,
+  SYNC_DOC_INPUTS,
+  syncSite,
+} from "./sync-site.mjs";
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const MAX_ASTRO_LINES = 300;
 export const MAX_INLINE_SCRIPT_BYTES = 12 * 1024;
+export const MAX_GUIDE_ROUTE_SCRIPT_BYTES = 8 * 1024;
 export const SHOWCASE_CAP_BYTES = 220_000;
 const EXACT_SEMVER = /^\d+\.\d+\.\d+$/;
 const REQUIRED_SHOWCASE_PLATES = [
@@ -106,7 +113,7 @@ function checkSiteSources(root, findings) {
   if (astroFiles.length === 0) {
     findings.push("site/src: no .astro files found");
   }
-  let inlineScriptBytes = 0;
+  const scriptBytesByRel = new Map();
   for (const abs of astroFiles) {
     const rel = relative(root, abs).split("\\").join("/");
     const text = readFileSync(abs, "utf8");
@@ -119,15 +126,48 @@ function checkSiteSources(root, findings) {
         `${rel}: eager YouTube <iframe> forbidden (use click-to-load youtube-nocookie facade)`,
       );
     }
+    let fileScriptBytes = 0;
     for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
       if (/application\/ld\+json/i.test(m[1])) continue;
-      inlineScriptBytes += Buffer.byteLength(m[2], "utf8");
+      fileScriptBytes += Buffer.byteLength(m[2], "utf8");
+    }
+    scriptBytesByRel.set(rel, fileScriptBytes);
+  }
+
+  // Enforce inline <script> byte caps per route rather than summing unrelated pages together:
+  //   - `/` landing route: BaseLayout + index.astro + top-level landing components <= 12 KiB
+  //   - each guide route `/<slug>`: GuideLayout + pages/<slug>.astro + components/<slug>/* <= 8 KiB
+  const baseLayoutBytes = scriptBytesByRel.get("site/src/layouts/BaseLayout.astro") ?? 0;
+  const guideLayoutBytes = scriptBytesByRel.get("site/src/layouts/GuideLayout.astro") ?? 0;
+  let landingBytes = baseLayoutBytes + (scriptBytesByRel.get("site/src/pages/index.astro") ?? 0);
+  for (const [rel, bytes] of scriptBytesByRel.entries()) {
+    if (/^site\/src\/components\/[^/]+\.astro$/.test(rel)) {
+      landingBytes += bytes;
     }
   }
-  if (inlineScriptBytes > MAX_INLINE_SCRIPT_BYTES) {
+  if (landingBytes > MAX_INLINE_SCRIPT_BYTES) {
     findings.push(
-      `site/src: inline <script> total ${inlineScriptBytes} B exceeds cap of ${MAX_INLINE_SCRIPT_BYTES} B`,
+      `site/src (route /): inline <script> total ${landingBytes} B exceeds cap of ${MAX_INLINE_SCRIPT_BYTES} B`,
     );
+  }
+
+  const guidePages = [...scriptBytesByRel.keys()]
+    .map((rel) => /^site\/src\/pages\/([^/]+)\.astro$/.exec(rel)?.[1])
+    .filter((slug) => slug && slug !== "index" && slug !== "404");
+  for (const slug of guidePages) {
+    let routeBytes =
+      baseLayoutBytes +
+      guideLayoutBytes +
+      (scriptBytesByRel.get(`site/src/pages/${slug}.astro`) ?? 0);
+    const prefix = `site/src/components/${slug}/`;
+    for (const [rel, bytes] of scriptBytesByRel.entries()) {
+      if (rel.startsWith(prefix)) routeBytes += bytes;
+    }
+    if (routeBytes > MAX_GUIDE_ROUTE_SCRIPT_BYTES) {
+      findings.push(
+        `site/src (route /${slug}): inline <script> total ${routeBytes} B exceeds guide route cap of ${MAX_GUIDE_ROUTE_SCRIPT_BYTES} B`,
+      );
+    }
   }
 
   const textFiles = walkFiles(srcDir, (name) => /\.(astro|ts|js|mjs|css)$/.test(name));
@@ -345,6 +385,7 @@ function checkAppYaml(root, findings) {
     for (const [needle, msg] of dockerSnippets) {
       if (!dockerText.includes(needle)) findings.push(`site/Dockerfile: ${msg}`);
     }
+    checkDockerfileDocInputs(root, dockerText, findings);
   }
   if (!/domain:\s*svetengine\.com\s*\n\s*type:\s*PRIMARY/.test(text)) {
     findings.push(".do/app.yaml: `svetengine.com` must be declared with `type: PRIMARY`");
@@ -371,6 +412,49 @@ function checkAppYaml(root, findings) {
     )
   ) {
     findings.push(".do/app.yaml: missing ingress route from `svetengine.com` (`/`) to `svet-website`");
+  }
+}
+
+/** Verify site/Dockerfile COPYs every `docs/*` file referenced by scripts/sync-site.mjs. */
+function checkDockerfileDocInputs(root, dockerText, findings) {
+  const copiedSources = [];
+  for (const rawLine of dockerText.split("\n")) {
+    const line = rawLine.trim();
+    if (!/^COPY\s+/i.test(line)) continue;
+    const tokens = line
+      .replace(/^COPY\s+/i, "")
+      .split(/\s+/)
+      .filter((t) => t && !t.startsWith("--"));
+    if (tokens.length < 2) continue;
+    // Last token is destination; all preceding tokens are copied build-context sources.
+    for (const src of tokens.slice(0, -1)) {
+      const normalized = src.replace(/^\.\//, "").replace(/\/+$/, "");
+      copiedSources.push(normalized);
+    }
+  }
+
+  const requiredDocs = new Set(SYNC_DOC_INPUTS);
+  const syncPath = existsSync(join(root, "scripts", "sync-site.mjs"))
+    ? join(root, "scripts", "sync-site.mjs")
+    : join(REPO_ROOT, "scripts", "sync-site.mjs");
+  if (existsSync(syncPath)) {
+    const syncText = readFileSync(syncPath, "utf8");
+    const joinRe = /join\(\s*root\s*,\s*"docs"\s*((?:,\s*"[^"]+"\s*)+)\)/g;
+    for (const m of syncText.matchAll(joinRe)) {
+      const segs = [...m[1].matchAll(/"([^"]+)"/g)].map((s) => s[1]);
+      if (segs.length > 0) requiredDocs.add(`docs/${segs.join("/")}`);
+    }
+  }
+
+  const isCovered = (docPath) =>
+    copiedSources.some((src) => src === "." || src === docPath || docPath.startsWith(`${src}/`));
+
+  for (const docPath of [...requiredDocs].sort()) {
+    if (!isCovered(docPath)) {
+      findings.push(
+        `site/Dockerfile: missing COPY for \`${docPath}\` read by scripts/sync-site.mjs`,
+      );
+    }
   }
 }
 

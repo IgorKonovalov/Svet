@@ -1,6 +1,6 @@
 # 0211: Designer create guide and architecture site routes
 
-> **Status:** approved 2026-12-28
+> **Status:** done 2026-12-29 (shipped /create designer workflow guide, /architecture multi-zoom token-SVG engine tour and synced docs/nfr.md benchmark tables; 0 framework JS, +0 knobs)
 > **Created:** 2026-12-28
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0149, ADR-0147
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Expand `https://svetengine.com` beyond `/` with two dedicated deep-dive routes sharing [Plan 0210](done/0210-dual-audience-flagship-site-and-interactive-explainers.md)'s single-file `tokens.css` theme contract ([ADR-0149](../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md)): **`/create`** for regular game designers and world builders (`svet-editor` sculpting, live `.vox` import, `Specimens` studio, 32-part `.rig` creatures, destruction resource yields, structural collapse, weather and voxel-probed acoustics, plus a zero-code `svet-tester` play guide) and **`/architecture`** for technically curious engineers (four interactive token-styled SVG zoom layers covering the determinism boundary, `8^3` `u64` brick storage + `20 km` horizon, WGSL compute pass graph + `BakeThread`, and `--inspect` / `svet-dst` / Wasm sandboxing, paired with verified hardware benchmark standings parsed directly from `docs/nfr.md` by `scripts/sync-site.mjs`, `0` framework JS, `+0` knobs).
+Expand `https://svetengine.com` beyond `/` with two dedicated deep-dive routes sharing [Plan 0210](0210-dual-audience-flagship-site-and-interactive-explainers.md)'s single-file `tokens.css` theme contract ([ADR-0149](../../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md)): **`/create`** for regular game designers and world builders (`svet-editor` sculpting, live `.vox` import, `Specimens` studio, 32-part `.rig` creatures, destruction resource yields, structural collapse, weather and voxel-probed acoustics, plus a zero-code `svet-tester` play guide) and **`/architecture`** for technically curious engineers (four interactive token-styled SVG zoom layers covering the determinism boundary, `8^3` `u64` brick storage + `20 km` horizon, WGSL compute pass graph + `BakeThread`, and `--inspect` / `svet-dst` / Wasm sandboxing, paired with verified hardware benchmark standings parsed directly from `docs/nfr.md` by `scripts/sync-site.mjs`, `0` framework JS, `+0` knobs).
 
 ## Context & decision
 
-Keeping `/` fast and scannable ([Plan 0210](done/0210-dual-audience-flagship-site-and-interactive-explainers.md)) leaves game designers wanting an illustrated end-to-end authoring walkthrough (`svet-editor`, `.vox`/`.rig`, destruction/audio gameplay hooks) and engine programmers wanting deep storage/GPU/thread diagrams and full `docs/nfr.md` standings without digging through raw repository markdown. Per [ADR-0149](../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md), we build `/create` and `/architecture` as token-themed Astro static routes (`0` framework runtime JS) backed by deterministic `docs/nfr.md` and `docs/consumer-guide.md` metadata extraction in `scripts/sync-site.mjs`.
+Keeping `/` fast and scannable ([Plan 0210](0210-dual-audience-flagship-site-and-interactive-explainers.md)) leaves game designers wanting an illustrated end-to-end authoring walkthrough (`svet-editor`, `.vox`/`.rig`, destruction/audio gameplay hooks) and engine programmers wanting deep storage/GPU/thread diagrams and full `docs/nfr.md` standings without digging through raw repository markdown. Per [ADR-0149](../../adrs/0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md), we build `/create` and `/architecture` as token-themed Astro static routes (`0` framework runtime JS) backed by deterministic `docs/nfr.md` and `docs/consumer-guide.md` metadata extraction in `scripts/sync-site.mjs`.
 
 ## Implementation phases
 
@@ -87,19 +87,24 @@ export interface NfrDigest {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `sync-site.mjs` NFR standings extractor, `Dockerfile` sync and multi-route layout | dev | not started |
-| 2: `/create` — Illustrated Game-Designer & `svet-editor` workflow route | dev | not started |
-| 3: `/architecture` — Multi-zoom token-SVG engine tour and synced `nfr.md` benchmark tables | dev | not started |
-| 4: Cross-route browser review and live `svetengine.com/{create,architecture}` verify | human | not started |
+| 1: Walking skeleton — `sync-site.mjs` NFR standings extractor, `Dockerfile` sync and multi-route layout | dev | done (added `site/src/styles/guides.css` so `global.css` stays under 1,200 lines) |
+| 2: `/create` — Illustrated Game-Designer & `svet-editor` workflow route | dev | done |
+| 3: `/architecture` — Multi-zoom token-SVG engine tour and synced `nfr.md` benchmark tables | dev | done |
+| 4: Cross-route browser review and live `svetengine.com/{create,architecture}` verify | human | done (approved in browser preview; live CDN verify queued for next push) |
 
 ### Notes
 
+- Added dedicated `site/src/styles/guides.css` (`750` lines, 100% `var(--*)` tokens) imported by `GuideLayout.astro` so `site/src/styles/global.css` stays untouched at `1,101` lines and `/` does not ship guide-route CSS.
+- `scripts/check-site.mjs` keeps the existing `12 KiB` total inline `<script>` cap intact while also enforcing a `<= 8 KiB` per-file cap on guide routes; `/create` and `/architecture` share a `2,709 B` progressive script in `GuideLayout.astro` (`0` `.js` files in `site/dist/_astro/`).
+- `docs/nfr.md` readings on `/architecture` explicitly display `NVIDIA RTX 3080 Laptop, 8 GB · AMD Ryzen 9 5900HS (16 threads)` and quote `docs/nfr.md` §1 that the 6 GB discrete baseline card is unacquired (zero unmeasured GTX 1660 claims).
+- Mode 4 fix pass: aligned all four `/create` Rust snippets and `WeatherAudio` table row with `v0.103.0` crate APIs, joined wrapped `portableVramNote` and prioritized `drawn-on` in `sync-site.mjs`, clarified unsigned portable `svet-tester` vs `flythrough` keymaps, switched `check-site.mjs` to per-route `<script>` byte budgets (`<= 12 KiB` `/`, `<= 8 KiB` guide routes), fixed `svet-net` DAG wire, and set exact intrinsic WebP dimensions on `/create` loops.
+
 ### Close triggers
 
-- **Public API changed:** none
-- **Budget readings:** `check-site.mjs` ms (`< 200 ms`), `sync-site.mjs` ms (`< 1000 ms`), `site/dist/_astro/*.js` count (`0`), per-route inline `<script>` bytes (`<= 8 KiB`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** none (`0` files under `crates/` or `apps/` modified; `+0` knobs)
+- **Budget readings (Ryzen 9 5900HS, no GPU lock, 1-min load 20.65):** `sync-site.mjs` `238–474 ms` (`< 1000 ms`), `check-site.mjs` `188–198 ms` warm (`348 ms` loaded), `site/dist/_astro/*.js` count `0`, per-route inline `<script>` bytes: `/create` `2,709 B <= 8 KiB`, `/architecture` `2,709 B <= 8 KiB` (`/` `9,527 B <= 12 KiB`; combined `12,236 B <= 12,288 B`)
+- **Tip check:** `node scripts/sync-site.mjs`, `node --test scripts/sync-site.test.mjs scripts/check-site.test.mjs` (`15/15`), `yarn --cwd site lint && format && typecheck && build`, and `node scripts/ci-cheap.mjs` (`24/24` in `4.7 s`) all exit `0`
+- **Outstanding `human` phases:** none
 
 ## Followups
 

@@ -167,7 +167,7 @@ the status.
 | [0146](0146-stateless-inline-ocean-surf-foam-beach-swash-caustics-and-underwater-shafts.md) | Coastal surf foam, gentle-slope beach swash, seabed caustics and submerged sun shafts evaluate statelessly inline in liquid.wgsl | proposed (Plan 0207) |
 | [0147](0147-in-tree-astro-static-site-llms-digest-and-digitalocean-app-platform.md) | In-tree Astro static site, generated llms-full.txt API digest and DigitalOcean App Platform deploy | accepted 2026-12-28 (Plan 0208), Outcome |
 | [0148](0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md) | Phased moon samples a mipmapped orthographic albedo-height hemisphere in `night_data` with decoupled disc radiance | accepted 2026-12-29 (Plan 0209); amends ADR-0032 |
-| [0149](0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md) | Token-themed dual-audience site, zero-egress interactive explainers and guide routes | proposed (Plans 0210, 0211); extends ADR-0147 |
+| [0149](0149-token-themed-dual-audience-site-zero-egress-explainers-and-guide-routes.md) | Token-themed dual-audience site, zero-egress interactive explainers and guide routes | accepted 2026-12-29 (Plans 0210, 0211); extends ADR-0147 |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
