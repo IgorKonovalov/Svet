@@ -33,18 +33,61 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     # A hung step fails the job instead of holding the runner for six hours. Warm, the Linux
-    # job took 13 min and the Windows one 26 (CI run 41886647253); the cap leaves room for a
-    # cold cache. The gate step has its own cap below, and nextest's ci profile kills a single
-    # test at 600 s.
-    timeout-minutes: 120
+    # job took 13 min and the Windows one 26 (CI run 41886647253); 180 min leaves room for a
+    # cold Windows static-DXC debug + release build to finish and save Swatinem/rust-cache@v2.
+    # The gate step has its own cap below, and nextest's ci profile kills a single test at 600 s.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      # Skip 1-2 h Rust/Cargo builds on pure docs/site pushes while always running Node script
+      # and hygiene checks. Falls back safely to rust=true on workflow_dispatch or unreachable base.
+      - name: Detect engine / Rust changes
+        id: changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "workflow_dispatch -> rust=true"
+            exit 0
+          fi
+          if [ -z "$BASE_SHA" ] || [[ "$BASE_SHA" =~ ^0+$ ]]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "no base SHA -> rust=true"
+            exit 0
+          fi
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" 2>/dev/null || true
+          fi
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "base SHA unreachable -> rust=true"
+            exit 0
+          fi
+          changed=$(git diff --name-only "$BASE_SHA" HEAD || true)
+          if [ -z "$changed" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "empty diff -> rust=true"
+            exit 0
+          fi
+          if grep -vqE '^(docs/|site/|README\.md$|CHANGELOG\.md$|LICENSE)' <<< "$changed"; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "non-doc changes detected -> rust=true"
+          else
+            echo "rust=false" >> "$GITHUB_OUTPUT"
+            echo "docs/site-only changes -> rust=false"
+          fi
       # winit's Wayland and X11 backends need the xkbcommon and wayland headers;
       # mesa-vulkan-drivers carries lavapipe, without which wgpu finds no adapter;
       # libasound2-dev is the ALSA library cpal's Linux backend links; libudev-dev is the
       # udev library gilrs links for the fly-through's gamepad.
       - name: Install the Linux build packages
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
@@ -52,13 +95,13 @@ jobs:
       # Lavapipe from the pinned Mesa release; the runner's own Mesa 26.0.8 crashes the light
       # pass. The action names the pin and why.
       - name: Build or restore the pinned lavapipe
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         uses: ./.github/actions/lavapipe
       # llvmpipe compiles every shader for the host CPU, and the runners vary (an EPYC 7763
       # has no AVX-512, newer hosts do); the lavapipe action masks AVX-512 off on every host.
       # The model and its vector extensions are printed before any GPU test runs.
       - name: The runner's CPU
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         shell: bash
         run: |
           grep -m1 'model name' /proc/cpuinfo
@@ -66,15 +109,19 @@ jobs:
           echo
       # rustup on the runner auto-installs the toolchain pinned in rust-toolchain.toml.
       - uses: Swatinem/rust-cache@v2
+        if: steps.changes.outputs.rust == 'true'
       - name: Cargo's fingerprint log on a manual run
-        if: inputs.fingerprint
+        if: steps.changes.outputs.rust == 'true' && inputs.fingerprint
         shell: bash
         run: echo "CARGO_LOG=cargo::core::compiler::fingerprint=info" >> "$GITHUB_ENV"
       - uses: taiki-e/install-action@nextest
+        if: steps.changes.outputs.rust == 'true'
       # The logic components (ADR-0010) are built for wasm32-wasip2 before the tests that
       # load them; the host's tests fail, not skip, when one is missing.
-      - run: rustup target add wasm32-wasip2
+      - if: steps.changes.outputs.rust == 'true'
+        run: rustup target add wasm32-wasip2
       - name: Build the logic components
+        if: steps.changes.outputs.rust == 'true'
         shell: bash
         run: scripts/build-guests.sh
       # One compile per profile: no `cargo build --workspace` step. The gate step's nextest
@@ -87,6 +134,7 @@ jobs:
       # On Linux a missing lavapipe fails the golden tests instead of skipping them.
       # Per-test times go to a log, so the budget step below can read them.
       - name: Gate tier
+        if: steps.changes.outputs.rust == 'true'
         timeout-minutes: 75
         shell: bash
         run: |
@@ -105,7 +153,7 @@ jobs:
       # line flips on its neighbours. A test that stays over is marked
       # `#[ignore = "soak"]` by hand. A missing or unreadable log still fails the step.
       - name: Gate test times against the budget
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         shell: bash
         run: |
           status=0
@@ -122,6 +170,7 @@ jobs:
       # the registry, GlobalMemoryStatusEx) and on macOS its readers (sw_vers, sysctlbyname) run
       # on the real OS. The file is printed.
       - name: The tester's system report
+        if: steps.changes.outputs.rust == 'true'
         shell: bash
         run: |
           target/debug/svet-tester --system-json target/system.json > /dev/null
@@ -132,21 +181,21 @@ jobs:
       # adds the FXC pair, forced through WGPU_DX12_COMPILER. The fly-through's size is the gate
       # step's debug binary; the static DXC library's size is what the feature adds to it at most.
       - name: Pipeline times on DX12 under FXC (manual runs)
-        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
         shell: bash
         run: WGPU_DX12_COMPILER=fxc cargo run -p svet-render --release --example pipeline_times
       - name: Pipeline times on DX12 under the default compiler
-        if: runner.os == 'Windows'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Windows'
         shell: bash
         run: |
           cargo run -p svet-render --release --example pipeline_times
           echo "target/debug/flythrough.exe: $(wc -c < target/debug/flythrough.exe) bytes"
           find target/debug/build -path '*mach-dxcompiler-rs-*' -name '*.lib' -exec wc -c {} + || true
       - name: Pipeline times on lavapipe
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         run: cargo run -p svet-render --release --example pipeline_times
       - name: Pipeline times on Metal
-        if: runner.os == 'macOS'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'macOS'
         shell: bash
         run: |
           if grep -q '"backend": "Metal"' target/system.json; then
@@ -157,36 +206,37 @@ jobs:
       # The render API's contract (ADR-0057): the `one_frame` example renders a world headless on
       # the software adapter and writes `one_frame.png`; the gate step built its debug binary.
       - name: The one_frame example on lavapipe
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         run: cargo run -p svet-render --example one_frame
       # The consumer guide's CPU examples (docs/consumer-guide.md): each asserts what it shows
       # (an edit's counts, a walk's end, an occluded knock, a replayed session) and exits
       # non-zero when that breaks. The gate step built their debug binaries.
       - name: The consumer guide's examples
+        if: steps.changes.outputs.rust == 'true'
         shell: bash
         run: |
           cargo run -p svet-world --example edit_and_query
           cargo run -p svet-sim --example walk
           cargo run -p svet-audio --example knock
           cargo run -p svet-net --example solo_server
-      # The fly-through's `wasm` feature (off in the workspace build) hosts its logic
-      # component; its tests (`tests/component.rs`) need the feature and the built component.
-      # Every other fly-through test ran in the workspace step, so only that binary runs here.
-      - run: cargo nextest run -p flythrough --features wasm --profile ci -E 'binary(component)'
+      # The fly-through's optional `wasm` (component host, `tests/component.rs`) and `profiler`
+      # (ADR-0077 puffin scopes, `tests/profiler.rs` and `inspect::tests`) features run in one
+      # nextest invocation so Windows avoids a third debug recompile + static-DXC link.
+      - name: Flythrough feature tests (wasm, profiler)
+        if: steps.changes.outputs.rust == 'true'
+        run: cargo nextest run -p flythrough --features wasm,profiler --profile ci -E 'binary(component) | binary(profiler) | test(/^inspect::tests::/)'
         env:
           SVET_REQUIRE_SOFTWARE_ADAPTER: ${{ runner.os == 'Linux' && '1' || '' }}
-      # The fly-through's `profiler` feature (ADR-0077) turns the `profiling` scopes into puffin
-      # calls; its exporter's test (`tests/profiler.rs`, CPU only) and the inspector session's
-      # dump test (`inspect::tests`) need the feature.
-      - run: cargo nextest run -p flythrough --features profiler --profile ci -E 'binary(profiler) | test(/^inspect::tests::/)'
-      - run: cargo test --workspace --doc
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo test --workspace --doc
       # `svet-world` alone, without the `test-support` that the workspace run unifies on: its
       # `compile_fail` doctest (a chunk-store insert outside the feature, E0624) holds only so.
-      - run: cargo test --doc -p svet-world
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo test --doc -p svet-world
       # Every engine library crate's API docs build without a warning (a link to a private or
       # missing item fails), so broken intra-doc links cannot enter `crates/*`.
       - name: Engine crates' docs
-        if: runner.os == 'Linux'
+        if: steps.changes.outputs.rust == 'true' && runner.os == 'Linux'
         run: cargo doc --no-deps -p svet -p svet-app -p svet-assets -p svet-audio -p svet-dst -p svet-entity -p svet-net -p svet-physics -p svet-render -p svet-runtime -p svet-script-wasm -p svet-sim -p svet-world --features svet/script-wasm,svet/profiler,svet-runtime/profiler,svet-script-wasm/host,svet-script-wasm/guest
         env:
           RUSTDOCFLAGS: -D warnings
@@ -194,11 +244,13 @@ jobs:
       # `flight-trace` features on are the superset of its default set (the component host and
       # its test, the collector and its test, and the gated flight-trace/slow-frames rig), so a
       # single check build covers all; the default set is still compiled by the gate step.
-      - run: cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/flight-trace -- -D warnings
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/flight-trace -- -D warnings
       # The logic components build for wasm32-wasip2 only, which the workspace clippy does
       # not check: every guest crate under crates/svet-script-wasm/guests/, and the
       # fly-through's logic as a component.
       - name: Clippy on the logic components
+        if: steps.changes.outputs.rust == 'true'
         shell: bash
         run: |
           packages=()
@@ -208,7 +260,8 @@ jobs:
           cargo clippy "${packages[@]}" --target wasm32-wasip2 -- -D warnings
           cargo clippy -p flythrough-logic --features component --target wasm32-wasip2 \
             -- -D warnings
-      - run: cargo fmt --all --check
+      - if: steps.changes.outputs.rust == 'true'
+        run: cargo fmt --all --check
       - name: Script tests
         run: node --test "scripts/*.test.mjs"
       - name: Doc links
