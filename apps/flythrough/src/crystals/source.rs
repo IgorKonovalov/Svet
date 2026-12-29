@@ -232,29 +232,8 @@ impl CrystalCaveSource {
         i64::from(z)
     }
 
-    /// Appends an interlocking Naica multi-beam spray (`2..=5` crisscrossing colossal girders
-    /// `6–13 m` long at contrasting angles) anchored in dense basal cauliflower rosettes and
-    /// chunky tabular crust shelves inside mineralized macro cell `cell` (`128`-voxel edge).
-    ///
-    /// Never emits an isolated single beam: if a pocket cannot seat at least `2` crisscrossing
-    /// mega-beams, it emits nothing (leaving rosette cells or bare rock to occupy the space).
-    pub(super) fn mega_cell_prisms(&self, cell: [i32; 3], out: &mut Vec<Prism>) {
-        let base = cell.map(|v| v * MEGA_CELL);
-        let center = base.map(|v| v + MEGA_CELL / 2);
-        if self.mineral_at(center) < MINERAL_CHAMBER {
-            return;
-        }
-        let h_cell = hash3(self.seed ^ MEGA_SALT, [cell[0], cell[1], cell[2] ^ 0x55AA]);
-        // ~67% of mineralized macro cells form mega-beam cathedrals; the rest hold rosette
-        // beds so mineralized chambers vary organically in density.
-        if h_cell.is_multiple_of(3) {
-            return;
-        }
-        let target_beams = 2 + ((h_cell >> 4) % 3) as usize; // 2..=4 crisscrossing beams
-        let spawn = SPAWN.0.map(i64::from);
-
-        // Locate an open cavern hub inside the macro cell away from the spawn atrium.
-        let mut hub: Option<[i64; 3]> = None;
+    /// Locates an open cavern hub inside mineralized macro cell `cell` away from the spawn atrium.
+    fn find_chamber_hub(&self, cell: [i32; 3], base: [i32; 3]) -> Option<[i64; 3]> {
         for probe in 0..12 {
             let hp = hash3(
                 self.seed ^ MEGA_SALT,
@@ -276,11 +255,34 @@ impl CrystalCaveSource {
                 && self.base_air([p[0] + 8, p[1], p[2]])
                 && self.base_air([p[0], p[1], p[2] + 8])
             {
-                hub = Some(p.map(i64::from));
-                break;
+                return Some(p.map(i64::from));
             }
         }
-        let Some(hub) = hub else {
+        None
+    }
+
+    /// Appends an interlocking Naica multi-beam spray (`2..=4` crisscrossing colossal girders
+    /// `6–13 m` long at contrasting angles) anchored in dense basal cauliflower rosettes and
+    /// chunky tabular crust shelves inside mineralized macro cell `cell` (`128`-voxel edge).
+    ///
+    /// Never emits an isolated single beam: if a pocket cannot seat at least `2` crisscrossing
+    /// mega-beams, it emits nothing (leaving rosette cells or bare rock to occupy the space).
+    pub(super) fn mega_cell_prisms(&self, cell: [i32; 3], out: &mut Vec<Prism>) {
+        let base = cell.map(|v| v * MEGA_CELL);
+        let center = base.map(|v| v + MEGA_CELL / 2);
+        if self.mineral_at(center) < MINERAL_CHAMBER {
+            return;
+        }
+        let h_cell = hash3(self.seed ^ MEGA_SALT, [cell[0], cell[1], cell[2] ^ 0x55AA]);
+        // ~67% of mineralized macro cells form mega-beam cathedrals; the rest hold rosette
+        // beds so mineralized chambers vary organically in density.
+        if h_cell.is_multiple_of(3) {
+            return;
+        }
+        let target_beams = 2 + ((h_cell >> 4) % 3) as usize; // 2..=4 crisscrossing beams
+        let spawn = SPAWN.0.map(i64::from);
+
+        let Some(hub) = self.find_chamber_hub(cell, base) else {
             return;
         };
 
