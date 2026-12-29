@@ -1,6 +1,6 @@
 # 0209: LRO moon albedo, crater relief and disc exposure
 
-> **Status:** in-progress 2026-12-28
+> **Status:** done 2026-12-29 (shipped 5-mip 256x256 NASA LRO and procedural MoonMap in night_data, LOLA terminator crater relief, decoupled Night::moon_disc radiance and NightTint disc mask; +0 bindings, +0 knobs)
 > **Created:** 2026-12-28
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0148, ADR-0032
@@ -12,7 +12,7 @@ Replace Svet's `75x`-clipped `#FFFFFF` gyroid moon sticker with a 5-mip `256 x 2
 
 ## Context & decision
 
-Coupling moon-disc radiance to `sky.moon_e / Omega` blows the lit disc to `43..170` linear post-exposure HDR under artistic night exposure, clipping every lit pixel to `#FFFFFF` over a 3-sine gyroid with smooth sphere normals and blue `NightTint` bleed. We pack a mipmapped orthographic `(albedo, height)` `MoonMap` into `@group(2) @binding(17)` `night_data`, move lit-disc shading with LOLA terminator normals and optional `Night::moon_disc` radiance into `night.wgsl`, and mask `apply_night_tint` across the moon disc per [ADR-0148](../adrs/0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md).
+Coupling moon-disc radiance to `sky.moon_e / Omega` blows the lit disc to `43..170` linear post-exposure HDR under artistic night exposure, clipping every lit pixel to `#FFFFFF` over a 3-sine gyroid with smooth sphere normals and blue `NightTint` bleed. We pack a mipmapped orthographic `(albedo, height)` `MoonMap` into `@group(2) @binding(17)` `night_data`, move lit-disc shading with LOLA terminator normals and optional `Night::moon_disc` radiance into `night.wgsl`, and mask `apply_night_tint` across the moon disc per [ADR-0148](../../adrs/0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md).
 
 ## Implementation phases
 
@@ -97,7 +97,7 @@ impl MoonMap {
 |---|---|---|
 | 1: Packed LRO and procedural `MoonMap`, mip chain and terminator-relief shader | dev | done |
 | 2: Testbed warm-regolith moon wiring, `NightTint` disc mask, water reflection and goldens | dev | done |
-| 3: Full-moon and twilight-gibbous live window check | human | not started |
+| 3: Full-moon and twilight-gibbous live window check | human | done (approved in Session 1: full-moon Maria/Tycho contrast, lake reflection, twilight terminator relief & 2.0 deg radius) |
 
 ### Notes
 
@@ -112,6 +112,6 @@ impl MoonMap {
 - **Public API changed:** `svet_render::{MoonMap, MoonMapError}`, `Frame::set_moon_map`, `Night::{moon_disc, moon_relief}`
 - **Budget readings:** RTX 3080 Laptop 1080p exclusive 2-pair ABBA on `ruins --shot lake --time 00:00` (`P0 1755 MHz`, loaded: indicative, `live/p2-abba/`): `composite` delta **`+0.0045 ms`** Floor (`0.312/0.310 -> 0.316/0.315 ms`) and **`+0.0095 ms`** Rich (`0.306/0.313 -> 0.318/0.320 ms`, **met** `<= +0.05 ms`); settled `gpu frame` **`12.453 / 12.364 ms`** Floor and **`14.448 / 14.476 ms`** Rich (**met** `<= 16.6 ms`); `frame targets` **`+174,608 B` (`+0.17 MiB`)** active `MoonMap` (`~0.33 MiB` total `NightState` vs `12:00`, **`+0 B`** exact in `cave` and `12:00`).
 - **Tip check:** `scripts/lane.sh tip` exit 0 at `b764a93a2` (`7/7` `--sole` lavapipe tests + `24/24` `node scripts/ci-cheap.mjs`; `live/tip-check.log`)
-- **Outstanding `human` phases:** Phase 3
+- **Outstanding `human` phases:** none
 
 ## Followups

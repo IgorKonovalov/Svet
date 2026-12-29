@@ -2942,7 +2942,7 @@ combined curtain/bow + cloud-pocket + active bolt + composite flash delta of **`
 (**met** `<= 0.45 ms`, 2.6x under budget) with total `gpu frame` **`10.32–11.91 ms`** `Floor` and
 **`13.23 ms`** `Rich` (**met** `<= 16.6 ms`).
 
-## LRO moon albedo, crater relief and disc exposure ([Plan 0209](../plans/0209-lro-moon-albedo-relief-and-disc-exposure.md), [ADR-0148](../adrs/0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md), 2026-12-29)
+## LRO moon albedo, crater relief and disc exposure ([Plan 0209](../plans/done/0209-lro-moon-albedo-relief-and-disc-exposure.md), [ADR-0148](../adrs/0148-mipmapped-orthographic-moon-hemisphere-in-night-data-and-decoupled-disc-radiance.md), 2026-12-29)
 
 2-pair interleaved ABBA (`A = main b654498eb`, `B = b764a93a2` Phase 2 tip) on `ruins --shot lake
 --time 00:00` (`--settled-start --frames 120 --lamp off --profiler-dump`) plus untimed VRAM checks
