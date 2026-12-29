@@ -894,7 +894,7 @@ Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, lavapipe software adap
   `nepal_amadablam.png`, and `nepal_glacier.png` blessed and verified at **`0.0000 %`** diff (`8.0–9.8 s`
   each on quiet lavapipe; `20.9–25.4 s` under 3-lane load `6+`).
 
-## Device-scoped `ShaderCache`, parallel Frame-0 warm-up and non-blocking loading ([Plan 0212](../plans/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md), [ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md), over `fde21ba1c`, 2026-12-29)
+## Device-scoped `ShaderCache`, parallel Frame-0 warm-up and non-blocking loading ([Plan 0212](../plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md), [ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md), over `fde21ba1c`, 2026-12-29)
 
 Measured on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA GeForce RTX 3080 Laptop GPU 8 GB,
 Vulkan NVIDIA `615.78.08`, `--release`, `perf-lock.sh exclusive`, load `5.59 -> 7.19`,

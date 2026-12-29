@@ -1,6 +1,6 @@
 # 0212: Pipeline cache, Frame-0 warm-up and clip priority
 
-> **Status:** in-progress 2026-12-29
+> **Status:** done 2026-12-29 (shipped device-scoped SVETPC01 ShaderCache, background Frame::prepare_startup with live per-pipeline progress and 0 Frame-0 compiles, L4..L5 Bounded/MAX_COARSE_LEVEL/FarCopy scale cutoffs and frustum-first PLACE_MARGIN clip priority; +0 knobs, +0 B VRAM)
 > **Created:** 2026-12-29
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0150, ADR-0059, ADR-0091, ADR-0097, ADR-0116, ADR-0119, ADR-0142
@@ -11,7 +11,7 @@ Eliminate the four `--source ruins --profile rich` startup and arrival regressio
 
 ## Context & decision
 
-Repeated `--source ruins --profile rich` launches on RTX 3080 Laptop hit `30.6 s` cold `building the pipelines`, `39.1 s` `streaming the far ground`, a `7.5–10.9 s` main-thread freeze at `100% done`, and foreground canyon chunks stalled at `3.2 m` `L5` blocks while workers drained off-screen `10 deg` turn-margin `L5` jobs. We implement all four mechanisms recorded in [ADR-0150](../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md).
+Repeated `--source ruins --profile rich` launches on RTX 3080 Laptop hit `30.6 s` cold `building the pipelines`, `39.1 s` `streaming the far ground`, a `7.5–10.9 s` main-thread freeze at `100% done`, and foreground canyon chunks stalled at `3.2 m` `L5` blocks while workers drained off-screen `10 deg` turn-margin `L5` jobs. We implement all four mechanisms recorded in [ADR-0150](../../adrs/0150-device-pipeline-cache-frame-zero-warmup-and-frustum-first-clip-priority.md).
 
 ## Architecture diagram
 

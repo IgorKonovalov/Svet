@@ -1,8 +1,8 @@
 # ADR-0150: Device-scoped pipeline cache, Frame-0 pass warm-up and frustum-first clip priority
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-29
-> **Related plan(s):** [Plan 0212](../plans/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md); reopens withdrawn [ADR-0087](0087-the-renderers-pipeline-cache-is-the-drivers-through-wgpu-as-bytes-the-consumer-keeps.md) and refines [ADR-0059](0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md), [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md), [ADR-0097](0097-decoration-is-a-seeded-pull-pass-in-a-source-wrapper-over-a-haloed-neighbourhood-with-rules-the-consumer-supplies.md), [ADR-0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) and [ADR-0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md)
+> **Related plan(s):** [Plan 0212](../plans/done/0212-pipeline-cache-frame-0-warm-up-and-clip-priority.md); reopens withdrawn [ADR-0087](0087-the-renderers-pipeline-cache-is-the-drivers-through-wgpu-as-bytes-the-consumer-keeps.md) and refines [ADR-0059](0059-loading-runs-as-time-sliced-steps-on-the-apps-frame-loop-behind-an-engine-loading-frame.md), [ADR-0091](0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md), [ADR-0097](0097-decoration-is-a-seeded-pull-pass-in-a-source-wrapper-over-a-haloed-neighbourhood-with-rules-the-consumer-supplies.md), [ADR-0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) and [ADR-0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md)
 
 ## Context
 
