@@ -378,16 +378,6 @@ fn froxel_plume_curl(p: vec3<f32>) -> vec4<f32> {
     );
 }
 
-// Rational 3-wavelength Planck blackbody radiance in linear sRGB for `[900, 4500]` K (ADR-0133).
-fn froxel_blackbody_rgb(temp_k: f32) -> vec3<f32> {
-    if (temp_k <= 900.0) { return vec3<f32>(0.0); }
-    let t = clamp(temp_k, 900.0, 4500.0);
-    let spec = vec3<f32>(8.6185, 19.8696, 54.1926)
-        / max(exp(vec3<f32>(22135.0, 26160.0, 31973.0) / t) - vec3<f32>(1.0), vec3<f32>(1e-4));
-    let chroma = spec / max(spec.x, 1e-8);
-    return chroma * (smoothstep(900.0, 1280.0, t) * pow(t / 2400.0, 3.0) * 14.0);
-}
-
 // Analytic smoke extinction (`m^-1`) of thermal plume `vol` at `q_m` for 3-tap self-extinction.
 fn froxel_plume_smoke_at(vol: MediaVolumeGpu, q_m: vec3<f32>, buoyancy: f32) -> f32 {
     let base_z = vol.center_m.z - vol.half_extents_m.z;
@@ -395,24 +385,27 @@ fn froxel_plume_smoke_at(vol: MediaVolumeGpu, q_m: vec3<f32>, buoyancy: f32) -> 
     let h_m = q_m.z - base_z;
     if (h_m <= 0.0 || h_m >= height_m) { return 0.0; }
     let h_norm = h_m / height_m;
-    let drift_xy = vol.velocity_m_s.xy * (h_m / max(buoyancy, 1.2));
-    let r_n = length((q_m.xy - vol.center_m.xy - drift_xy) / max(vol.half_extents_m.xy * (1.0 + 0.55 * h_norm), vec2<f32>(0.05)));
+    let drift_xy = vol.velocity_m_s.xy * (pow(max(h_m, 0.0), 1.25) / max(buoyancy, 0.8));
+    let r_scale = 0.75 + 2.6 * pow(h_norm, 0.85);
+    let r_n = length((q_m.xy - vol.center_m.xy - drift_xy) / max(vol.half_extents_m.xy * r_scale, vec2<f32>(0.05)));
     if (r_n >= 1.0) { return 0.0; }
     let has_flame = vol.therm_params.x > 900.0;
-    let rise = select(smoothstep(0.0, 0.08, h_norm), mix(0.28, 1.0, smoothstep(0.10, 0.38, h_norm)), has_flame);
-    let s_str = select(1.0, mix(0.35, 1.0, clamp(vol.therm_params.y, 0.0, 1.0)), has_flame);
-    return vol.density * rise * (1.0 - smoothstep(0.82, 1.0, h_norm)) * (1.0 - smoothstep(0.35, 1.0, r_n)) * s_str;
+    let rise = select(smoothstep(0.0, 0.08, h_norm), smoothstep(0.08, 0.24, h_norm), has_flame);
+    let s_str = select(1.0, mix(0.45, 1.0, clamp(vol.therm_params.y, 0.0, 1.0)), has_flame);
+    return vol.density * rise * pow(1.0 - smoothstep(0.45, 1.0, h_norm), 1.25) * (1.0 - smoothstep(0.30, 1.0, r_n)) * s_str;
 }
 
-struct ThermalSample { sigma_t: f32, emission: vec3<f32>, sun_self_tau: f32 };
+struct ThermalSample { sigma_t: f32, emission: vec3<f32>, sun_self_tau: f32, light_scale: f32 };
 
-// Evaluates `SHAPE_PLUME | THERMAL_BLACKBODY` at `w_m`: AABB cull, `solid_at` ceiling deflection,
-// curl-turbulence Planck emission, soot extinction, and 3-tap sun + core self-extinction.
+// Evaluates `SHAPE_PLUME | THERMAL_BLACKBODY` smoke at `w_m`: AABB cull, `solid_at` ceiling
+// deflection, detached wind-drifting widening soot puffs (0 self-emission in the smoke column),
+// 3-tap sun self-extinction, and vertical hearth point-light self-shadowing (`Plan 0181` Phase 5).
+// Crisp 3-tier `5 cm` voxel flames and rising embers are rendered separately by `thermal_draw.wgsl`.
 fn froxel_eval_thermal_plume(
-    vol: MediaVolumeGpu, w_m: vec3<f32>, d: vec3<f32>, time_s: f32,
+    vol: MediaVolumeGpu, w_m: vec3<f32>, time_s: f32,
     vox_m: f32, inv_vox_m: f32, has_key: bool,
 ) -> ThermalSample {
-    let zero = ThermalSample(0.0, vec3<f32>(0.0), 0.0);
+    let zero = ThermalSample(0.0, vec3<f32>(0.0), 0.0, 0.0);
     let half_h = vol.half_extents_m.z;
     if (abs(w_m.z - vol.center_m.z) >= half_h || half_h <= 0.0) { return zero; }
     let buoyancy = max(vol.therm_params.z, max(vol.velocity_m_s.z, 0.0));
@@ -420,11 +413,12 @@ fn froxel_eval_thermal_plume(
     let height_m = 2.0 * half_h;
     let h_m = w_m.z - base_z;
     let h_norm = clamp(h_m / height_m, 0.0, 1.0);
-    let drift_xy = vol.velocity_m_s.xy * (h_m / max(buoyancy, 1.2));
+    let drift_xy = vol.velocity_m_s.xy * (pow(max(h_m, 0.0), 1.25) / max(buoyancy, 0.8));
     let rel_d_xy = w_m.xy - vol.center_m.xy - drift_xy;
-    if (any(abs(rel_d_xy) >= max(vol.half_extents_m.xy, vec2<f32>(0.05)) * 2.25)) { return zero; }
+    let max_span_xy = max(vol.half_extents_m.xy, vec2<f32>(0.05)) * (3.9 + 1.8 * h_norm);
+    if (any(abs(rel_d_xy) >= max_span_xy)) { return zero; }
 
-    // Barrier check from just above the hearth to `w_m`: blocks smoke/fire past ceilings & walls.
+    // Barrier check from just above the hearth to `w_m`: blocks smoke past ceilings & walls.
     let p0 = vec3<f32>(vol.center_m.x, vol.center_m.y, min(base_z + max(0.15, 1.5 * vox_m), w_m.z));
     let seg = w_m - p0;
     let seg_len = length(seg);
@@ -436,73 +430,67 @@ fn froxel_eval_thermal_plume(
         }
     }
 
-    // Detect solid ceiling within 0.60 m directly above `w_m` so rising smoke deflects outward.
+    // Detect solid ceiling within 0.65 m directly above `w_m` so rising smoke deflects outward.
     var ceil_spread = 0.0;
-    let probe_z = array<f32, 4>(0.12, 0.26, 0.42, 0.60);
+    let probe_z = array<f32, 4>(0.12, 0.28, 0.46, 0.65);
     for (var k = 0; k < 4; k++) {
         if (froxel_solid_at_m(w_m + vec3<f32>(0.0, 0.0, probe_z[k]), inv_vox_m)) {
-            ceil_spread = 1.0 - probe_z[k] / 0.65;
+            ceil_spread = 1.0 - probe_z[k] / 0.70;
             break;
         }
     }
 
     let r_min = max(min(vol.half_extents_m.x, vol.half_extents_m.y), 0.05);
     let r_dir_xy = select(vec2<f32>(0.0), normalize(rel_d_xy), dot(rel_d_xy, rel_d_xy) > 1e-6);
-    let adv_vel = vec3<f32>(vol.velocity_m_s.xy + r_dir_xy * (buoyancy * 0.70 * ceil_spread), buoyancy);
-    let curl = froxel_plume_curl((w_m - adv_vel * time_s) / max(vol.noise_scale_m, 0.15));
-    let p_xy = rel_d_xy + curl.xy * (r_min * (0.28 + 0.48 * h_norm) * vol.noise_amp);
+    let adv_vel = vec3<f32>(vol.velocity_m_s.xy + r_dir_xy * (buoyancy * 0.75 * ceil_spread), max(buoyancy, 0.4));
+    let scale_m = max(vol.noise_scale_m, 0.22);
+    let p_macro = (w_m - adv_vel * time_s) / (scale_m * (1.05 + 0.85 * h_norm));
+    let curl = froxel_plume_curl(p_macro);
+    let p_xy = rel_d_xy + curl.xy * (r_min * (0.32 + 0.85 * h_norm) * vol.noise_amp);
+
     let peak_temp_k = vol.therm_params.x;
+    let has_flame = peak_temp_k > 900.0;
     let smoke_ratio = clamp(vol.therm_params.y, 0.0, 1.0);
-    let base_in = smoothstep(0.0, 0.07, h_norm);
+    let base_in = smoothstep(0.0, 0.06, h_norm);
 
-    var flame_mask = 0.0;
-    var emission = vec3<f32>(0.0);
-    if (peak_temp_k > 900.0) {
-        let tongue = clamp(h_norm / max(mix(0.58, 0.34, smoke_ratio), 0.08) - 0.18 * curl.z * vol.noise_amp, 0.0, 1.5);
-        let r_flame = length(p_xy / max(vol.half_extents_m.xy, vec2<f32>(0.05)))
-            / max(1.0 - 0.50 * clamp(tongue, 0.0, 1.0), 0.22);
-        flame_mask = base_in * (1.0 - smoothstep(0.32, 1.05, r_flame)) * (1.0 - smoothstep(0.42, 1.05, tongue));
-        emission = froxel_blackbody_rgb(peak_temp_k * pow(clamp(flame_mask, 0.0, 1.0), 0.70));
-    }
-
-    let smoke_r_scale = (1.0 + 0.55 * h_norm) * (1.0 + 1.10 * ceil_spread);
+    // Compact above the flame, widening 2.6-3.4x as it rises and deflecting under ceilings.
+    let smoke_r_scale = (0.75 + 2.55 * pow(h_norm, 0.85)) * (1.0 + 1.35 * ceil_spread);
     let r_smoke = length(p_xy / max(vol.half_extents_m.xy * smoke_r_scale, vec2<f32>(0.05)));
-    let smoke_rad = 1.0 - smoothstep(0.35, 1.0, r_smoke);
-    let smoke_rise = select(base_in, mix(0.28, 1.0, smoothstep(0.10, 0.38, h_norm)), peak_temp_k > 900.0);
-    let top_fade = mix(1.0 - smoothstep(0.82, 1.0, h_norm), 1.0, ceil_spread * 0.85);
-    let smoke_str = select(1.0, mix(0.35, 1.0, smoke_ratio), peak_temp_k > 900.0);
-    let smoke_sig = vol.density * base_in * smoke_rise * top_fade * smoke_rad
-        * mix(1.0, 0.58 + 0.88 * curl.w, vol.noise_amp) * smoke_str * (1.0 + 0.45 * ceil_spread);
-    let sigma_t = smoke_sig + 0.30 * vol.density * flame_mask;
-    if (sigma_t <= 0.0 && all(emission <= vec3<f32>(0.0))) { return zero; }
+    if (r_smoke >= 1.05) { return zero; }
+    let smoke_rad = 1.0 - smoothstep(0.28, 1.02, r_smoke);
+
+    // Thresholded multi-octave advected billow puffs: remap 2-octave value noise to full `[0, 1]`
+    // contrast so puffs hit dense rolling cores with true `0.0` clear-air gaps between wisps.
+    let n_macro = froxel_noise3(p_macro + vec3<f32>(3.1, -4.7, 1.9));
+    let n_detail = froxel_noise3((w_m - adv_vel * (time_s * 1.18)) / max(scale_m * 0.48, 0.14) + vec3<f32>(13.7, -5.3, 9.1));
+    let billow = smoothstep(0.22, 0.78, 0.60 * n_macro + 0.40 * n_detail);
+    let erode = mix(0.20, 0.56, smoothstep(0.18, 0.94, h_norm))
+        + 0.30 * r_smoke * r_smoke
+        - 0.14 * ceil_spread;
+    let puff = smoothstep(erode, min(erode + 0.30, 0.98), billow);
+    let noise_mod = mix(1.0, puff * 2.55, vol.noise_amp);
+
+    let smoke_rise = select(base_in, smoothstep(0.08, 0.22, h_norm), has_flame);
+    let top_fade = mix(1.0 - smoothstep(0.62, 1.0, h_norm), 1.0, ceil_spread * 0.80);
+    let smoke_str = select(1.0, mix(0.45, 1.0, smoke_ratio), has_flame);
+    let smoke_sig = vol.density * base_in * smoke_rise * top_fade * smoke_rad * noise_mod
+        * smoke_str * (1.0 + 0.45 * ceil_spread);
+    let em_out = vol.emission * (smoke_rad * base_in);
+    if (smoke_sig <= 1e-4 && all(em_out <= vec3<f32>(0.0))) { return zero; }
 
     let self_shadow = (vol.flags & MEDIA_NO_SELF_SHADOW) == 0u;
     var sun_self_tau = 0.0;
     if (has_key && self_shadow && smoke_sig > 0.0) {
-        let span = min(froxel_volume_self_path_m(vol, w_m, sky.key_dir), 2.5 * r_min);
+        let span = min(froxel_volume_self_path_m(vol, w_m, sky.key_dir), 3.0 * r_min * smoke_r_scale);
         let d0 = froxel_plume_smoke_at(vol, w_m + sky.key_dir * (span * 0.20), buoyancy);
         let d1 = froxel_plume_smoke_at(vol, w_m + sky.key_dir * (span * 0.52), buoyancy);
         let d2 = froxel_plume_smoke_at(vol, w_m + sky.key_dir * (span * 0.88), buoyancy);
         sun_self_tau = span * (d0 + d1 + d2) * (1.0 / 3.0);
     }
-    if (peak_temp_k > 900.0 && smoke_sig > 0.0 && h_norm > 0.14) {
-        let core_m = vec3<f32>(vol.center_m.x, vol.center_m.y, base_z + min(0.20 * height_m, 0.45));
-        let to_core = core_m - w_m;
-        let d_core = length(to_core);
-        if (d_core > 0.05) {
-            var tau_core = 0.0;
-            if (self_shadow) {
-                let c0 = froxel_plume_smoke_at(vol, w_m + to_core * 0.25, buoyancy);
-                let c1 = froxel_plume_smoke_at(vol, w_m + to_core * 0.55, buoyancy);
-                let c2 = froxel_plume_smoke_at(vol, w_m + to_core * 0.85, buoyancy);
-                tau_core = d_core * (c0 + c1 + c2) * (1.0 / 3.0);
-            }
-            let under_atten = exp(-min(tau_core, 6.0)) / (1.0 + 4.0 * d_core * d_core);
-            emission += vol.albedo * smoke_sig * froxel_blackbody_rgb(peak_temp_k * 0.82)
-                * (under_atten * froxel_hg_phase(dot(d, to_core / d_core), vol.phase_g) * 0.55);
-        }
-    }
-    return ThermalSample(sigma_t, emission + vol.emission * max(flame_mask, smoke_rad * base_in), sun_self_tau);
+    // Strong vertical soot self-shadowing from hearth point lights so night smoke stays dark
+    // translucent charcoal puffs rather than glowing into a white cone.
+    let light_scale = select(0.18, mix(0.025, 0.004, smoothstep(0.10, 0.32, h_norm)), has_flame);
+    return ThermalSample(smoke_sig, em_out, sun_self_tau, light_scale);
 }
 
 // Evaluates envelope in `[0, 1]` of `vol` at physical position `w_m`.
@@ -627,7 +615,7 @@ fn froxel_temporal_blend(
             let dt_s = max(froxel_u.env_params.y, 0.0);
             var w_drift = 0.0;
             if (anim_rate > 0.0) {
-                w_drift = clamp(dt_s * anim_rate, 0.0, 0.45);
+                w_drift = clamp(dt_s * anim_rate, 0.0, select(0.45, 0.65, anim_rate > 3.0));
             } else if (has_anim_env) {
                 w_drift = clamp(dt_s * 0.25, 0.0, 0.35);
             }
@@ -672,7 +660,8 @@ fn froxel_temporal_blend(
         clamp(hist.xyz * ex_ratio, vec3<f32>(0.0), vec3<f32>(HDR_MAX)),
         hist.w,
     );
-    return clamp(mix(curr, hist, 0.85), vec4<f32>(0.0), vec4<f32>(HDR_MAX));
+    let hist_w = select(0.85, 0.55, anim_rate > 3.0);
+    return clamp(mix(curr, hist, hist_w), vec4<f32>(0.0), vec4<f32>(HDR_MAX));
 }
 
 @compute @workgroup_size(4, 4, 4)
@@ -738,6 +727,8 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
     // 1. Local game-writable `MediaVolume` density, scattering albedo, phase g and emission.
     var vol_sigma_t = 0.0;
     var vol_sigma_s = vec3<f32>(0.0);
+    var vol_light_sigma_s = vec3<f32>(0.0);
+    var vol_ambient_sigma_s = vec3<f32>(0.0);
     var vol_g_sum = 0.0;
     var vol_emission = vec3<f32>(0.0);
     var vol_sun_self_tau = 0.0;
@@ -747,18 +738,21 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         let is_thermal = (vol.flags & MEDIA_SHAPE_MASK) == MEDIA_SHAPE_PLUME
             && (vol.flags & MEDIA_THERMAL_BLACKBODY) != 0u;
         if (is_thermal) {
-            if (vol.density <= 0.0 && vol.therm_params.x <= 900.0 && all(vol.emission <= vec3<f32>(0.0))) {
+            if (vol.density <= 0.0 && all(vol.emission <= vec3<f32>(0.0))) {
                 continue;
             }
-            let ts = froxel_eval_thermal_plume(vol, w_m, d, time_s, vox_m, inv_vox_m, has_key);
+            let ts = froxel_eval_thermal_plume(vol, w_m, time_s, vox_m, inv_vox_m, has_key);
             if (ts.sigma_t <= 0.0 && all(ts.emission <= vec3<f32>(0.0))) {
                 continue;
             }
             if (vol.noise_amp > 0.0 && (any(vol.velocity_m_s != vec3<f32>(0.0)) || vol.therm_params.z > 0.0)) {
-                vol_anim_rate = max(vol_anim_rate, 6.0);
+                vol_anim_rate = max(vol_anim_rate, 10.0);
             }
+            let sig_s = vol.albedo * ts.sigma_t;
             vol_sigma_t += ts.sigma_t;
-            vol_sigma_s += vol.albedo * ts.sigma_t;
+            vol_sigma_s += sig_s;
+            vol_light_sigma_s += sig_s * ts.light_scale;
+            vol_ambient_sigma_s += sig_s * 0.10;
             vol_g_sum += vol.phase_g * ts.sigma_t;
             vol_emission += ts.emission;
             vol_sun_self_tau += ts.sun_self_tau;
@@ -775,8 +769,11 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
             vol_anim_rate = max(vol_anim_rate, 0.8);
         }
         let sig_t = vol.density * env;
+        let sig_s = vol.albedo * sig_t;
         vol_sigma_t += sig_t;
-        vol_sigma_s += vol.albedo * sig_t;
+        vol_sigma_s += sig_s;
+        vol_light_sigma_s += sig_s;
+        vol_ambient_sigma_s += sig_s;
         vol_g_sum += vol.phase_g * sig_t;
         vol_emission += vol.emission * env;
         if (has_key && sig_t > 0.0) {
@@ -917,7 +914,7 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     var s_abs = vol_emission + mist_ambient;
     if (has_vol_scatter && has_sky && outdoors) {
-        s_abs += vol_sigma_s * (froxel_sky_e[5].xyz * (1.0 / PI));
+        s_abs += vol_ambient_sigma_s * (froxel_sky_e[5].xyz * (1.0 / PI));
     }
 
     // 3. Unified direct-ray loop (ray 0 = sun + stained-glass T(L) when active, rays 1..=count =
@@ -1122,9 +1119,9 @@ fn froxel_scatter(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else if (!blocked) {
             let cos_l = dot(d, ray_dir);
             let e_light = li_color * atten;
-            if (has_vol_scatter) {
+            if (any(vol_light_sigma_s > vec3<f32>(0.0))) {
                 let self_tr = exp(-min(0.35 * vol_sigma_t * min(dist_vox * vox_m, 2.5), 6.0));
-                s_abs += vol_sigma_s * e_light * (froxel_hg_phase(cos_l, g_vol) * self_tr);
+                s_abs += vol_light_sigma_s * e_light * (froxel_hg_phase(cos_l, g_vol) * self_tr);
             }
             if (has_env_light_scatter) {
                 s_abs += env_light_sigma_s * e_light * froxel_hg_phase(cos_l, env_light_g);

@@ -134,6 +134,7 @@ pub mod internals {
             "lightning" => crate::lightning::lightning_pipeline(device),
             "precip" => crate::precip::precip_pipeline(device),
             "rubble draw" => crate::rubble::rubble_draw_pipeline(device),
+            "thermal draw" => crate::frame::thermal::thermal_draw_pipeline(device),
             other => panic!(
                 "{other}: unknown render pass label; wire its builder in internals::render_pipeline"
             ),

@@ -276,7 +276,7 @@ impl GpuPassGroup {
         if name.starts_with("sky ")
             || name.starts_with("cloud ")
             || name.starts_with("froxel ")
-            || matches!(name, "fall map" | "precip" | "lightning")
+            || matches!(name, "fall map" | "precip" | "lightning" | "thermal draw")
         {
             Self::SkyAtmosphere
         } else if name.starts_with("subvoxel ")

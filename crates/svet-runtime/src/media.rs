@@ -44,13 +44,13 @@ impl Default for ThermalEmitter {
         Self {
             seed: 1,
             base_m: [0.0; 3],
-            radius_m: 0.45,
-            height_m: 2.6,
+            radius_m: 0.36,
+            height_m: 4.2,
             peak_temp_k: 2800.0,
-            smoke_density: 1.1,
-            buoyancy_m_s: 1.8,
+            smoke_density: 1.2,
+            buoyancy_m_s: 1.65,
             wind_m_s: [0.0; 3],
-            light_intensity: 600.0,
+            light_intensity: 180.0,
             light_bounce: true,
         }
     }
@@ -170,14 +170,16 @@ impl ThermalEmitter {
         let raw_intensity = finite(self.light_intensity).max(0.0);
         let light = (raw_intensity > 0.0).then(|| {
             let scale = World::DEFAULT_VOXEL_SIZE / vs;
-            let core_z_m = base_m[2] + (0.28 * height_m).clamp(0.20, 0.70);
+            let core_z_m = base_m[2] + (0.15 * height_m).clamp(0.45, 0.65);
             let pos = [base_m[0] / vs, base_m[1] / vs, core_z_m / vs];
             let mut flags = Light::ON | Light::SHADOWS;
             if self.light_bounce {
                 flags |= Light::BOUNCE;
             }
             let color = if peak_temp_k > 900.0 {
-                blackbody_tint(mod_temp_k)
+                // Warm golden-amber firelight (slightly cooler than peak white core so masonry
+                // reads warm torchlight rather than bleached cream).
+                blackbody_tint((mod_temp_k * 0.78).max(1650.0))
             } else {
                 [1.0, 1.0, 1.0]
             };

@@ -107,6 +107,11 @@ impl Frame {
             .rubble
             .rebuild_draw(&self.device, &changed, &next)
             .map_err(&err)?;
+        let thermal_draw = self
+            .media
+            .thermal
+            .rebuild(&self.device, &changed, &next)
+            .map_err(&err)?;
 
         let mut passes = rebuilt.labels();
         passes.extend(fsr.iter().map(|(_, label, _)| *label));
@@ -130,6 +135,9 @@ impl Frame {
         if rubble_draw.is_some() {
             passes.push("rubble draw");
         }
+        if thermal_draw.is_some() {
+            passes.push("thermal draw");
+        }
 
         if let Some(pipe) = self.pipes.swap(rebuilt, next.clone())
             && let Some((_, old)) = self.up.composite_hdr.as_mut()
@@ -148,6 +156,7 @@ impl Frame {
         self.weather.lightning.swap(lightning, &next);
         self.weather.precip.swap(precip, &next);
         self.rubble.swap_draw(rubble_draw, &next);
+        self.media.thermal.swap(thermal_draw, &next);
         Ok(Reloaded {
             passes,
             ms: ms_since(start),

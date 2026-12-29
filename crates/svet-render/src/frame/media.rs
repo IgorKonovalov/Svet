@@ -106,6 +106,7 @@ pub(super) struct MediaState {
     pub(super) volume_count: usize,
     pub(super) targets: OnceLock<FroxelTargets>,
     pub(super) uniform: wgpu::Buffer,
+    pub(super) thermal: super::thermal::ThermalState,
     placeholder_3d: wgpu::Texture,
     time_bits: AtomicU32,
     pub(super) history_ready: AtomicBool,
@@ -146,6 +147,7 @@ impl MediaState {
             volume_count: 0,
             targets: OnceLock::new(),
             uniform,
+            thermal: super::thermal::ThermalState::new(device),
             placeholder_3d,
             time_bits: AtomicU32::new(0.0f32.to_bits()),
             history_ready: AtomicBool::new(false),
@@ -177,6 +179,12 @@ impl MediaState {
     /// Texture bound at group 2 binding 16 of `composite.wgsl`.
     pub(super) fn bound_acc(&self) -> &wgpu::Texture {
         self.targets.get().map_or(&self.placeholder_3d, |t| &t.acc)
+    }
+
+    pub(super) fn peek_time_s(&self, dt: f32, keep: Keep) -> f32 {
+        let prev = f32::from_bits(self.time_bits.load(Ordering::Relaxed));
+        let dt_s = if keep == Keep::History { dt } else { 0.0 };
+        (prev + dt_s) % 3600.0
     }
 
     pub(super) fn reset_temporal(&self) {

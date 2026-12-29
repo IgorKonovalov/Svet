@@ -185,7 +185,7 @@ impl MediaVolume {
             density,
             half_extents_m: [radius_m, radius_m, 0.5 * height_m],
             phase_g: 0.35,
-            albedo: [0.16, 0.15, 0.14],
+            albedo: [0.05, 0.05, 0.055],
             falloff_m: (radius_m * 0.45).clamp(0.08, 0.60),
             emission: [0.0; 3],
             noise_amp: 0.75,

@@ -326,7 +326,7 @@ fn castle_dusk_courtyard_braziers_fire_smoke_and_bounce() {
             lamp: false,
             lamp_bounce: true,
             filter: false,
-            exposure: Exposure::Manual(0.14),
+            exposure: Exposure::Manual(0.75),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         },
@@ -337,10 +337,11 @@ fn castle_dusk_courtyard_braziers_fire_smoke_and_bounce() {
         key_no_jitter: true,
         ..LightHooks::default()
     });
-    // Equinox dusk twilight (`18:10`): twilight sky behind the rising smoke column while
-    // courtyard masonry is dim enough for warm brazier direct light and bounce to stand out.
+    // Equinox dusk twilight (`18:22`): twilight sky remains bright behind the rising dark smoke
+    // column while courtyard limestone is dim enough for toned-down warm amber brazier firelight
+    // (`~155`) and bounce to illuminate adjacent masonry cleanly without night whiteout.
     let dusk = Clock {
-        minutes: 18.0 * 60.0 + 10.0,
+        minutes: 18.0 * 60.0 + 24.0,
         ..Clock::default()
     };
     rig.frame
@@ -360,12 +361,14 @@ fn castle_dusk_courtyard_braziers_fire_smoke_and_bounce() {
     };
     rig.gpu.set_focus(VoxelCoord(eye));
 
-    // Control render: dusk courtyard with braziers extinguished.
+    // Control render: dusk courtyard with braziers extinguished (matched 2-frame settle).
     rig.frame.set_lights(&[]);
     rig.frame.set_media(&[]);
     rig.frame.reset_history();
-    rig.frame
-        .render_once(&rig.gpu, &camera, &svet_render::LightSettings::at_eye());
+    for _ in 0..2 {
+        rig.frame
+            .render_once(&rig.gpu, &camera, &svet_render::LightSettings::at_eye());
+    }
     let off_rgba = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
 
     // Live render: castle courtyard `ThermalEmitter` plumes + coupled flickering `Light::BOUNCE`.

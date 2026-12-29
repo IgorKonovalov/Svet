@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 40] = [
+pub const FRAME_PASSES: [&str; 41] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -50,6 +50,7 @@ pub const FRAME_PASSES: [&str; 40] = [
     "fsr2 rcas",
     "fsr2 tone",
     "rubble draw",
+    "thermal draw",
     "lightning",
     "precip",
     "exposure",
@@ -130,6 +131,7 @@ pub(super) struct Binds<'a> {
     pub(super) liquid_bind: Option<wgpu::BindGroup>,
     pub(super) rubble_step: Option<crate::rubble::RubbleStepPlan>,
     pub(super) rubble_draw: Option<crate::rubble::RubbleDrawPlan>,
+    pub(super) thermal_draw: Option<super::thermal::ThermalDrawPlan>,
     pub(super) water_wave: Option<super::water_wave::WaterWavePlan>,
     pub(super) clouds_bind: wgpu::BindGroup,
     pub(super) clouds_bsm_bind: wgpu::BindGroup,
@@ -988,7 +990,8 @@ impl Frame {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
-        let rubble_draw_pass = FRAME_PASSES.len() as u32 - 4;
+        let rubble_draw_pass = FRAME_PASSES.len() as u32 - 5;
+        let thermal_draw_pass = FRAME_PASSES.len() as u32 - 4;
         let lightning_pass = FRAME_PASSES.len() as u32 - 3;
         let precip_pass = FRAME_PASSES.len() as u32 - 2;
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
@@ -1032,6 +1035,14 @@ impl Frame {
                 plan,
                 (timer.passes() > rubble_draw_pass)
                     .then(|| timer.render_writes_at(rubble_draw_pass)),
+            );
+        }
+        if let Some(plan) = binds.thermal_draw.as_ref() {
+            self.encode_thermal_draw(
+                encoder,
+                plan,
+                (timer.passes() > thermal_draw_pass)
+                    .then(|| timer.render_writes_at(thermal_draw_pass)),
             );
         }
         if let Some(plan) = binds.lightning.as_ref() {
@@ -1080,7 +1091,9 @@ impl Frame {
         let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
         let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
         let mut tone_copied = false;
-        let defer_exposure = binds.rubble_draw.is_some() || binds.lightning.is_some();
+        let defer_exposure = binds.rubble_draw.is_some()
+            || binds.thermal_draw.is_some()
+            || binds.lightning.is_some();
         let mut iter = passes.enumerate().peekable();
         loop {
             let mut do_tone_copy = false;
@@ -1138,6 +1151,9 @@ impl Frame {
             if let Some(plan) = binds.rubble_draw.as_ref() {
                 self.rubble
                     .encode_draw(device, encoder, &t.output_view, plan, None);
+            }
+            if let Some(plan) = binds.thermal_draw.as_ref() {
+                self.encode_thermal_draw(encoder, plan, None);
             }
             if let Some(plan) = binds.lightning.as_ref() {
                 self.encode_lightning(encoder, plan, None);

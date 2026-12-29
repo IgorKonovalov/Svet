@@ -137,6 +137,24 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             liquid_mirror(name)
         }
         (_, "MediaVolumeGpu" | "FroxelUniform") => froxel_mirror(name),
+        (_, "ThermalEmitterGpu") => mirror!(crate::frame::thermal::ThermalEmitterGpu {
+            base_r,
+            params,
+            wind_seed,
+        }),
+        (_, "ThermalDrawUniform") => mirror!(crate::frame::thermal::ThermalDrawUniform {
+            cam_origin,
+            cam_right,
+            cam_up,
+            cam_fwd,
+            cam_misc,
+            cam_misc2,
+            time_info,
+            window_min,
+            window_size,
+            draw_info,
+            emitters,
+        }),
         (_, "CloudUniform") => cloud_mirror(),
         (_, "WeatherUniform" | "WeatherZoneGpu" | "LightningUniform" | "PrecipUniform") => {
             weather_mirror(name)

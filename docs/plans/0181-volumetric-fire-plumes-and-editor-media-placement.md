@@ -114,11 +114,13 @@ pub struct ThermalEmitter {
 | 2: `svet-runtime` coupled thermal light driver and castle/cave showcase integration | dev | done |
 | 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls | dev | done |
 | 4: Owner window on volumetric fire, smoke plumes and live editor placement | human | done (rejected blurry white froxel smoke cone vs `O-r5DVO7_iE`; requested Archreon-style voxel flames, embers & dark drifting smoke) |
-| 5: Crisp `5 cm` voxel flames, rising ember sparks and dark wind-drifting soot smoke | dev | not started |
+| 5: Crisp `5 cm` voxel flames, rising ember sparks and dark wind-drifting soot smoke | dev | done |
 | 6: Owner re-check window on voxel flames, ember sparks and dark drifting smoke | human | not started |
 | 7: Record `ADR-0133` outcome, bless goldens and file NFR delta readings | dev | not started |
 
 ### Notes
+
+- **Phase 5 deviations (same-crate wiring & rig):** Added `crates/svet-render/src/frame/thermal.rs` (kept `encode.rs` at `1,193 <= 1,200` lines), shared `RubbleState::ensure_depth` (`rubble.rs`, `1,198` lines, `+0 B` idle / `+0 B` vertex/particle buffers), registered `"thermal draw"` across `compose.rs`, `lib.rs`, `reload.rs`, `fsr2/mod.rs`, `layout_tests.rs`, `svet-runtime::profiler`, and `flythrough::profiler::names`, lowered default soot `albedo` to `[0.05, 0.05, 0.055]` (`media.rs`), and matched `off`/`on` 2-frame settle and `18:24` dusk exposure (`0.75`) in `castle_dusk_courtyard_braziers_fire_smoke_and_bounce` (keeping all assertion bars identical).
 
 ### Close triggers
 
