@@ -7,6 +7,8 @@
 //! - Phase 3: `water_caustics` wave-Jacobian seabed caustics, submerged wave-slope sun shafts,
 //!   and Snell's-window virtual-depth FSR 2 motion vectors.
 
+#[path = "gpu_liquid_coastal/caustics.rs"]
+mod caustics;
 mod support;
 
 use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
@@ -598,17 +600,18 @@ fn water_foam_zero_keeps_dry_vram_and_adds_sea_stack_wraparound_surf() {
     )
     .with_voxel_size(0.20);
     let dry_gpu = sync_world(&device, &queue, &dry_world);
-    let dry_frame = linear_frame(&device, &queue, 16, 16);
-    let base_bytes = dry_frame.frame_bytes();
+    let (w, h) = (24u32, 24u32);
+    let mut frame = linear_frame(&device, &queue, w, h);
+    let base_bytes = frame.frame_bytes();
     let dry_cam = Camera {
         position: Vec3::new(32.0, 32.0, 24.0),
         yaw: 0.0,
         pitch: -FRAC_PI_2,
         vfov: 1.0,
     };
-    dry_frame.render(&dry_gpu, &dry_cam, &LightSettings::at_eye());
+    frame.render(&dry_gpu, &dry_cam, &LightSettings::at_eye());
     assert_eq!(
-        dry_frame.frame_bytes(),
+        frame.frame_bytes(),
         base_bytes,
         "dry world must keep +0 B VRAM with water_foam = 1.0"
     );
@@ -650,8 +653,6 @@ fn water_foam_zero_keeps_dry_vram_and_adds_sea_stack_wraparound_surf() {
     .with_voxel_size(voxel_size);
     let gpu = sync_world(&device, &queue, &world);
 
-    let (w, h) = (32u32, 32u32);
-    let mut frame = linear_frame(&device, &queue, w, h);
     let sky = Sky::new(
         Body::sun([FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2]),
         Body::moon([0.0, 0.0, -1.0]),
@@ -748,7 +749,7 @@ fn storm_crest_whitecaps_lift_16_m_s_crests_over_2_5x_vs_3_m_s() {
     let world = flat_ocean_world(0.50, 0.025, 1.0);
     let gpu = sync_world(&device, &queue, &world);
 
-    let (w, h) = (32u32, 32u32);
+    let (w, h) = (24u32, 24u32);
     let mut frame = linear_frame(&device, &queue, w, h);
     let sky = Sky::new(
         Body::sun([FRAC_1_SQRT_2, 0.0, FRAC_1_SQRT_2]),
@@ -800,15 +801,7 @@ fn storm_crest_whitecaps_lift_16_m_s_crests_over_2_5x_vs_3_m_s() {
     );
 }
 
-/// Plan 0207 Phase 2: a `12 deg` sand slope `0.15 m` above `z_surf_m` shows wave-phased swash
-/// foam at crest and receding wet darkening at trough, while an adjacent `90 deg` vertical
-/// stone pier (`n.z == 0`) changes `0` pixels.
-#[test]
-fn gentle_slope_beach_swash_phases_and_leaves_vertical_pier_unchanged() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let voxel_size = 0.10_f32;
+fn beach_swash_world(voxel_size: f32) -> (World, u16, u16) {
     let mut table = MaterialTable::new();
     let sand = table.push(Material {
         albedo: [0.58, 0.51, 0.37],
@@ -830,7 +823,6 @@ fn gentle_slope_beach_swash_phases_and_leaves_vertical_pier_unchanged() {
             },
         )
     });
-
     // `z_surf = 20` (`2.0 m`). For `y < 36`: `12 deg` sand slope rising onshore past `x = 20`
     // (`0.10..=0.20 m` above `z_surf` at `x = 25..31`). For `y >= 38, x >= 22`: `90 deg` vertical
     // stone pier (`z < 36`, vertical `-x` face at `x = 22` with `n.z == 0`).
@@ -854,9 +846,22 @@ fn gentle_slope_beach_swash_phases_and_leaves_vertical_pier_unchanged() {
         &table,
     )
     .with_voxel_size(voxel_size);
+    (world, sand, pier_stone)
+}
+
+/// Plan 0207 Phase 2: a `12 deg` sand slope `0.15 m` above `z_surf_m` shows wave-phased swash
+/// foam at crest and receding wet darkening at trough, while an adjacent `90 deg` vertical
+/// stone pier (`n.z == 0`) changes `0` pixels.
+#[test]
+fn gentle_slope_beach_swash_phases_and_leaves_vertical_pier_unchanged() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let voxel_size = 0.10_f32;
+    let (world, sand, pier_stone) = beach_swash_world(voxel_size);
     let gpu = sync_world(&device, &queue, &world);
 
-    let (w, h) = (32u32, 32u32);
+    let (w, h) = (24u32, 24u32);
     let mut frame = linear_frame(&device, &queue, w, h);
     let sky = Sky::new(
         Body::sun([-0.35, 0.15, 0.924]),

@@ -550,6 +550,59 @@ fn water_foam_flag_clamps_and_round_trips_settings_toml() {
     assert!((parsed.water_foam - 1.35).abs() < 1e-6);
 }
 
+#[test]
+fn water_caustics_flag_clamps_round_trips_and_water_group_steps() {
+    use crate::hud::menu::Group;
+    use crate::settings_file::{field, format_settings_toml, load_str};
+    use svet_render::RenderSettings;
+
+    let def = parse_args_from(argv(&["--source", "beach"])).unwrap();
+    assert_eq!(def.render_settings().water_caustics, 1.0);
+
+    let custom = parse_args_from(argv(&["--water-caustics", "1.6"])).unwrap();
+    assert_eq!(custom.render_settings().water_caustics, 1.6);
+    assert!(parse_args_from(argv(&["--water-caustics", "0"])).is_ok());
+    assert!(parse_args_from(argv(&["--water-caustics", "2.0"])).is_ok());
+    assert!(parse_args_from(argv(&["--water-caustics", "-0.1"])).is_err());
+    assert!(parse_args_from(argv(&["--water-caustics", "2.5"])).is_err());
+
+    let mut s = RenderSettings {
+        water_caustics: -0.5,
+        ..RenderSettings::default()
+    };
+    assert_eq!(s.clamped().water_caustics, 0.0);
+    s.water_caustics = 3.5;
+    assert_eq!(s.clamped().water_caustics, 2.0);
+    s.water_caustics = f32::NAN;
+    assert_eq!(s.clamped().water_caustics, 1.0);
+
+    let row = field("water_caustics").expect("water_caustics row");
+    let mut rt = RenderSettings::default();
+    (row.set)(&mut rt, "1.45").expect("accepts 1.45");
+    assert!((rt.water_caustics - 1.45).abs() < 1e-6);
+    assert!((row.set)(&mut rt, "2.5").is_err());
+    let toml_text =
+        format_settings_toml(svet_render::Profile::Floor, &rt, false).expect("formats toml");
+    let loaded = load_str(&toml_text);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    let mut parsed = RenderSettings::default();
+    for (name, val) in &loaded.edits {
+        let r = field(name).expect("known field");
+        (r.set)(&mut parsed, val).expect("valid toml value");
+    }
+    assert!((parsed.water_caustics - 1.45).abs() < 1e-6);
+
+    let water_names: Vec<&str> = crate::toggles::TOGGLES
+        .iter()
+        .filter(|t| t.group == Group::Water)
+        .map(|t| t.name)
+        .collect();
+    assert_eq!(
+        water_names,
+        ["water reflection", "water foam", "water caustics"]
+    );
+}
+
 /// `--eye`: the outdoor camera starts at the named point and view in place of the spawn's;
 /// unset, the spawn's camera; a wrong count or a pitch past 89 degrees is refused.
 #[test]

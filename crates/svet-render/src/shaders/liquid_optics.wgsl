@@ -470,7 +470,7 @@ fn liquid_surface_foam(
                     // Splash / wake crest boost from local shallow-water heightfield amplitude.
                     let ww = textureLoad(water_wave_tex, g0 & mask, 0);
                     fold += (max(ww.x, 0.0) * 1.4 + abs(ww.y) * 0.14) * edge_fade;
-                    let shallow = 1.0 - smoothstep(0.12, 1.40, b0.y);
+                    let shallow = 1.0 - smoothstep(0.05, 0.35, b0.y);
                     // 8-direction x 2-radius (`0.45 m` and `1.15 m`) sea-stack / shore proximity.
                     let dirs = array<vec2<i32>, 8>(
                         vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1),
@@ -625,6 +625,219 @@ fn liquid_dry_shore_swash(px: vec2<i32>, gid_xy: vec2<u32>) -> LiquidDrySwash {
         wet_spec = (0.18 * wet_mask * (1.0 - foam_cov) * f_wet) * sky_radiance(r_dir) * ex;
     }
     let add_rgb = foam_cov * c_foam + wet_spec;
-    let mul_rgb = vec3<f32>((1.0 - foam_cov) * mix(1.0, 0.58, wet_mask));
+    let mul_rgb = vec3<f32>((1.0 - foam_cov) * mix(1.0, 0.52, wet_mask));
     return LiquidDrySwash(true, add_rgb, mul_rgb, min(rec.t, 65504.0));
+}
+
+// Analytic wave-surface Jacobian focusing intensity at water-entry plane coordinate `q_m`
+// (ADR-0146): combines active Gerstner waves with Nyquist-filtered crossed capillary ripples
+// so sunlit shallow beds form sharp interconnected caustic webs that filter smoothly to `1.0`
+// at distance (`footprint_m >> lambda`) for zero FSR 2 shimmer.
+fn liquid_caustic_focus(
+    q_m: vec2<f32>,
+    depth_m: f32,
+    footprint_m: f32,
+    ws: f32,
+    time_s: f32,
+    rich_layer: bool,
+) -> f32 {
+    let nyq_lo = max(1.5 * footprint_m, 1e-6);
+    let nyq_hi = max(3.5 * footprint_m, 2e-6);
+    var hxx = 0.0;
+    var hxy = 0.0;
+    var hyy = 0.0;
+
+    let n_waves = min(liquid_params.wave_count, 4u);
+    for (var i = 0u; i < n_waves; i++) {
+        let w = liquid_params.waves[i];
+        let dir = w.dir_len_amp.xy;
+        let lambda = w.dir_len_amp.z;
+        let amp = w.dir_len_amp.w * ws;
+        let fade = smoothstep(nyq_lo, nyq_hi, lambda);
+        if (amp <= 0.0 || fade <= 0.0) {
+            continue;
+        }
+        let k = w.q_k_w_pad.y;
+        let omega = w.q_k_w_pad.z;
+        let theta = k * dot(dir, q_m) - omega * time_s;
+        let curv = -clamp(k * k * amp * fade, 0.0, 1.2) * sin(theta);
+        hxx += curv * dir.x * dir.x;
+        hxy += curv * dir.x * dir.y;
+        hyy += curv * dir.y * dir.y;
+    }
+
+    // Crossed capillary ripple spectrum (3 primary waves on Floor, +2 fine waves on Rich):
+    // produces crisp shallow-lagoon caustic webs even under light winds while staying
+    // strictly Nyquist-filtered to `H = 0 -> focus = 1.0` at distance.
+    let cap_scale = clamp(ws, 0.0, 2.0);
+    let cap_count = select(3u, 5u, rich_layer);
+    let cap_dirs = array<vec2<f32>, 5>(
+        vec2<f32>(0.860, 0.510),
+        vec2<f32>(-0.415, 0.910),
+        vec2<f32>(0.285, -0.959),
+        vec2<f32>(-0.924, -0.383),
+        vec2<f32>(0.682, -0.731),
+    );
+    let cap_lambdas = array<f32, 5>(1.35, 0.88, 0.62, 0.44, 0.34);
+    let cap_curvs = array<f32, 5>(0.78, 0.86, 0.72, 0.48, 0.42);
+    for (var j = 0u; j < cap_count; j++) {
+        let lambda = cap_lambdas[j];
+        let fade = smoothstep(nyq_lo, nyq_hi, lambda);
+        if (fade <= 0.0) {
+            continue;
+        }
+        let dir = cap_dirs[j];
+        let k = (2.0 * PI) / lambda;
+        let omega = sqrt(9.81 * k);
+        let theta = k * dot(dir, q_m) - omega * time_s + f32(j) * 1.37;
+        let curv = -(cap_curvs[j] * cap_scale * fade) * sin(theta);
+        hxx += curv * dir.x * dir.x;
+        hxy += curv * dir.x * dir.y;
+        hyy += curv * dir.y * dir.y;
+    }
+
+    let c_focus = clamp(depth_m, 0.25, 3.2) * 0.42;
+    let jac = (1.0 - c_focus * hxx) * (1.0 - c_focus * hyy) - (c_focus * hxy) * (c_focus * hxy);
+    return clamp(1.24 / max(abs(jac) + 0.24, 0.24), 0.40, 3.0);
+}
+
+// Profile-tiered seabed caustic RGB multiplier (`1.0` outside sunlit shallow beds):
+// `Floor` evaluates 1-layer monochrome focusing; `Rich` (`WATER_REFL_FULL`) evaluates
+// 2-layer RGB-dispersed chromatic caustics. Collapses cleanly to `vec3(1.0)` under solid or
+// `cloud_bsm` shadow (`kv_bed <= 0.35`) or when `liquid_params.caustics_scale <= 0.0`.
+fn liquid_seabed_caustics(
+    p_bed_m: vec3<f32>,
+    depth_m: f32,
+    t_s_m: f32,
+    footprint_m: f32,
+    ior: f32,
+    ws: f32,
+    kv_bed: f32,
+    is_rich: bool,
+) -> vec3<f32> {
+    let scale = liquid_params.caustics_scale;
+    if (scale <= 0.0 || ws <= 0.0 || depth_m <= 0.04 || depth_m >= 10.0 || t_s_m >= 64.0
+        || sky.key_dir.z <= 0.02) {
+        return vec3<f32>(1.0);
+    }
+    let sun_sharp = smoothstep(0.35, 0.75, kv_bed);
+    if (sun_sharp <= 0.0) {
+        return vec3<f32>(1.0);
+    }
+    let depth_env = smoothstep(0.05, 0.35, depth_m) * (1.0 - smoothstep(4.5, 10.0, depth_m));
+    let dist_env = 1.0 - smoothstep(44.0, 64.0, t_s_m);
+    let strength = sun_sharp * depth_env * dist_env * scale;
+    if (strength <= 1e-4) {
+        return vec3<f32>(1.0);
+    }
+    let sin2_air = max(1.0 - sky.key_dir.z * sky.key_dir.z, 0.0);
+    let cos_w = sqrt(max(ior * ior - sin2_air, 0.25));
+    let sun_horiz = sky.key_dir.xy / cos_w;
+    let p_entry_m = p_bed_m.xy + sun_horiz * depth_m;
+
+    let n_ch = select(1u, 3u, is_rich);
+    let disp_dir = normalize(sky.key_dir.xy + vec2<f32>(0.35, 0.25));
+    let disp_step = disp_dir * (0.055 * clamp(depth_m, 0.3, 2.5));
+    var rgb = vec3<f32>(1.0);
+    for (var ch = 0u; ch < n_ch; ch++) {
+        let sgn = select(0.0, f32(i32(ch) - 1), is_rich);
+        let f = liquid_caustic_focus(
+            p_entry_m + disp_step * sgn,
+            depth_m,
+            footprint_m,
+            ws,
+            liquid_params.time_s,
+            is_rich,
+        );
+        let val = max(1.0 + (f - 1.0) * strength, 0.25);
+        if (!is_rich) {
+            return vec3<f32>(val);
+        }
+        rgb = vec3<f32>(
+            select(rgb.x, val, ch == 0u),
+            select(rgb.y, val, ch == 1u),
+            select(rgb.z, val, ch == 2u),
+        );
+    }
+    return rgb;
+}
+
+// Broad gravity-wave sunbeam convergence factor at overhead water-entry coordinate `q_m`
+// for submerged volumetric sun shafts (ADR-0146): creates distinct diagonal light curtains
+// modulated by surface wave crests and troughs without high-frequency tap aliasing.
+fn liquid_shaft_beam(q_m: vec2<f32>, time_s: f32, ws: f32) -> f32 {
+    let w_scale = clamp(ws, 0.0, 2.0);
+    var slope_conv = 0.0;
+    let dirs = array<vec2<f32>, 3>(
+        vec2<f32>(0.88, 0.47),
+        vec2<f32>(-0.36, 0.93),
+        vec2<f32>(0.41, -0.91),
+    );
+    let lambdas = array<f32, 3>(3.6, 2.4, 1.7);
+    let weights = array<f32, 3>(0.55, 0.45, 0.35);
+    for (var i = 0u; i < 3u; i++) {
+        let k = (2.0 * PI) / lambdas[i];
+        let omega = sqrt(9.81 * k);
+        let phase = k * dot(dirs[i], q_m) - omega * time_s + f32(i) * 1.1;
+        slope_conv += weights[i] * w_scale * sin(phase);
+    }
+    let u = clamp(0.5 + 0.55 * slope_conv, 0.0, 1.4);
+    return u * u * u;
+}
+
+// Submerged-only stratified wave-slope volumetric sun shafts (`4` taps `Floor`, `6` taps
+// `Rich`, ADR-0146): never called on above-water pixels (`0.00 ms` above-water cost).
+fn liquid_submerged_shafts(
+    ray_o: vec3<f32>,
+    d: vec3<f32>,
+    shaft_len_m: f32,
+    z_surf_m: f32,
+    p_s: vec3<f32>,
+    ior: f32,
+    ws: f32,
+    albedo_tint: vec3<f32>,
+    sigma_a_eff: vec3<f32>,
+    sigma_s: f32,
+    sigma_t: vec3<f32>,
+    ex: f32,
+    is_rich: bool,
+) -> vec3<f32> {
+    let scale = liquid_params.caustics_scale;
+    if (scale <= 0.0 || ws <= 0.0 || shaft_len_m <= 0.05 || !sky_on()
+        || (sky.flags & SKY_KEY) == 0u || sky.key_dir.z <= 0.02
+        || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
+        return vec3<f32>(0.0);
+    }
+    let bsm = liquid_cloud_bsm(p_s);
+    if (bsm <= 0.01) {
+        return vec3<f32>(0.0);
+    }
+    let sin2_air = max(1.0 - sky.key_dir.z * sky.key_dir.z, 0.0);
+    let cos_w = sqrt(max(ior * ior - sin2_air, 0.25));
+    let sun_horiz = sky.key_dir.xy / cos_w;
+    let sun_w = normalize(vec3<f32>(sky.key_dir.xy, cos_w));
+    let cos_theta = clamp(dot(d, sun_w), -1.0, 1.0);
+    const G_SHAFT: f32 = 0.62;
+    let denom = max(1.0 + G_SHAFT * G_SHAFT - 2.0 * G_SHAFT * cos_theta, 0.06);
+    let phase = (1.0 - G_SHAFT * G_SHAFT) / (4.0 * PI * denom * sqrt(denom));
+
+    let seg_m = min(shaft_len_m, 24.0);
+    let n_taps = select(4u, 6u, is_rich);
+    let ds = seg_m / f32(n_taps);
+    let o_m = ray_o * params.voxel_size;
+    let mu_sun = max(sky.key_dir.z, 0.15);
+    var acc = vec3<f32>(0.0);
+    for (var t = 0u; t < n_taps; t++) {
+        let s_m = (f32(t) + 0.5) * ds;
+        let p_tap_m = o_m + d * s_m;
+        let depth_tap_m = max(z_surf_m - p_tap_m.z, 0.05);
+        let p_entry_m = p_tap_m.xy + sun_horiz * depth_tap_m;
+        let beam = liquid_shaft_beam(p_entry_m, liquid_params.time_s, ws);
+        let tr_sun = exp(-sigma_a_eff * (depth_tap_m / mu_sun));
+        let tr_view = exp(-sigma_t * s_m);
+        acc += (beam * ds) * tr_sun * tr_view;
+    }
+    let e_sun = key_light_at(p_s, vec3<f32>(0.0, 0.0, 1.0)) * (bsm * ex);
+    let scatter = max(sigma_s, 0.06) * max(albedo_tint, vec3<f32>(0.15, 0.35, 0.42));
+    return scatter * e_sun * (phase * 1.65 * scale) * acc;
 }

@@ -203,6 +203,19 @@ fn media_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
+            &["--water-caustics"],
+            "0..2",
+            "seabed wave-Jacobian caustics and submerged volumetric sun-shaft intensity \
+             multiplier (ADR-0146): 0 disables caustics and shafts, 1 default, up to 2 [1]",
+            |p: &mut Parsing, v| {
+                p.args.look.water_caustics = v.parse_if::<f32>(
+                    |x| x.is_finite() && (0.0..=2.0).contains(x),
+                    "a number in 0..=2",
+                )?;
+                Ok(())
+            },
+        ),
+        Flag::value(
             &["--clouds"],
             "off|low|medium|high",
             "volumetric cloud quality tier (ADR-0030): off (disabled, 0 B), low (32 steps, \

@@ -153,6 +153,9 @@ pub struct Modes {
     /// Coastal surf foam, storm whitecap and beach swash intensity multiplier (`--water-foam`,
     /// `0.0..=2.0`, default `1.0`, ADR-0146).
     pub water_foam: f32,
+    /// Seabed wave-Jacobian caustics and submerged sun-shaft intensity multiplier
+    /// (`--water-caustics`, `0.0..=2.0`, default `1.0`, ADR-0146).
+    pub water_caustics: f32,
     /// 3D froxel participating-media quality tier (`--volumetrics` and its menu entry), on the
     /// look row.
     pub volumetrics: svet_render::VolumetricQuality,
@@ -393,6 +396,7 @@ impl Modes {
             aerial: svet_render::RenderSettings::default().aerial,
             water_reflection: svet_render::RenderSettings::default().water_reflection,
             water_foam: svet_render::RenderSettings::default().water_foam,
+            water_caustics: svet_render::RenderSettings::default().water_caustics,
             volumetrics: svet_render::RenderSettings::default().volumetrics,
             clouds: svet_render::RenderSettings::default().clouds,
             cloud_modes: CloudModes::default(),
@@ -570,6 +574,9 @@ impl Modes {
                 }
                 if (self.water_foam - 1.0).abs() > 1e-3 {
                     let _ = write!(out, ", water foam {:.2}", self.water_foam);
+                }
+                if (self.water_caustics - 1.0).abs() > 1e-3 {
+                    let _ = write!(out, ", water caustics {:.2}", self.water_caustics);
                 }
                 if self.volumetrics != svet_render::VolumetricQuality::default() {
                     let _ = write!(out, ", volumetrics {}", self.volumetrics.name());
@@ -1044,6 +1051,7 @@ impl std::fmt::Display for LampWords {
 
 pub mod clouds;
 pub use clouds::CloudModes;
+pub mod water;
 pub mod weather;
 pub use weather::WeatherModes;
 mod exposure;

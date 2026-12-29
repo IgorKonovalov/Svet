@@ -161,7 +161,7 @@ pub(crate) struct LiquidUniform {
 
 impl LiquidUniform {
     pub(crate) fn from_params(params: &LiquidParams) -> Self {
-        Self::from_params_with_wave(params, false, [0, 0], 1.0, 0.0)
+        Self::from_params_with_wave(params, false, [0, 0], 1.0, 1.0)
     }
 
     pub(crate) fn from_params_with_wave(
@@ -230,7 +230,7 @@ impl LiquidUniform {
             caustics_scale: if caustics_scale.is_finite() {
                 caustics_scale.clamp(0.0, 2.0)
             } else {
-                0.0
+                1.0
             },
         }
     }
@@ -302,6 +302,7 @@ pub(super) struct LiquidState {
     uniform: wgpu::Buffer,
     params: LiquidParams,
     foam_scale: f32,
+    caustics_scale: f32,
     last_wave_meta: Mutex<(bool, [i32; 2])>,
 }
 
@@ -389,6 +390,7 @@ impl LiquidState {
             uniform,
             params,
             foam_scale: 1.0,
+            caustics_scale: 1.0,
             last_wave_meta: Mutex::new((false, [0, 0])),
         }
     }
@@ -403,7 +405,13 @@ impl LiquidState {
             .last_wave_meta
             .get_mut()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let u = LiquidUniform::from_params_with_wave(params, active, origin, self.foam_scale, 0.0);
+        let u = LiquidUniform::from_params_with_wave(
+            params,
+            active,
+            origin,
+            self.foam_scale,
+            self.caustics_scale,
+        );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
@@ -427,7 +435,32 @@ impl LiquidState {
             active,
             origin,
             self.foam_scale,
-            0.0,
+            self.caustics_scale,
+        );
+        queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
+    }
+
+    /// Updates the seabed caustics / submerged sun-shaft scale (`0.0..=2.0`, ADR-0146).
+    pub(super) fn set_caustics_scale(&mut self, queue: &wgpu::Queue, scale: f32) {
+        let clamped = if scale.is_finite() {
+            scale.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        if self.caustics_scale.to_bits() == clamped.to_bits() {
+            return;
+        }
+        self.caustics_scale = clamped;
+        let &mut (active, origin) = self
+            .last_wave_meta
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let u = LiquidUniform::from_params_with_wave(
+            &self.params,
+            active,
+            origin,
+            self.foam_scale,
+            self.caustics_scale,
         );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }
@@ -454,7 +487,7 @@ impl LiquidState {
             next.0,
             next.1,
             self.foam_scale,
-            0.0,
+            self.caustics_scale,
         );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }

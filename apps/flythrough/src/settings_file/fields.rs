@@ -667,7 +667,12 @@ pub static FIELDS: &[FieldRow] = &[
     )
     .with_flag("--water-reflection")
     .with_menu("water reflection"),
-    float_row!("water_foam", Live, 0.0, 2.0, water_foam).with_flag("--water-foam"),
+    float_row!("water_foam", Live, 0.0, 2.0, water_foam)
+        .with_flag("--water-foam")
+        .with_menu("water foam"),
+    float_row!("water_caustics", Live, 0.0, 2.0, water_caustics)
+        .with_flag("--water-caustics")
+        .with_menu("water caustics"),
     choice_row!(
         "volumetrics",
         Settle,

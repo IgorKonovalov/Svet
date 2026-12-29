@@ -95,15 +95,45 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
             liquid_surf = true;
             let ray = pixel_ray(gid.xy);
             p_surf = ray.o + ray.d * lrec.t_s;
-            let z = dot(p_surf - v.origin, v.fwd);
-            depth = in_tuning.near / max(z, 1e-6);
-            if (!still) {
-                let q = reproject_centered(prev, v.jitter, p_surf);
-                motion = select(
-                    (q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size),
-                    OFF_SCREEN,
-                    q.x < 0.0,
-                );
+            if (lrec.submerged && !lrec.tir) {
+                // Non-TIR Snell's window (ADR-0146): reproject by virtual refracted hit depth
+                // (`lrec.t_s + 1.333 * t_air` along the primary ray) on hits, or ray infinity
+                // on sky misses, eliminating pan smear on above-water cliffs seen from underwater.
+                if (rec.found) {
+                    let t_virt = lrec.t_s + 1.333 * max(rec.t - lrec.t_s, 0.0);
+                    let p_virt = ray.o + ray.d * t_virt;
+                    let z = dot(p_virt - v.origin, v.fwd);
+                    depth = in_tuning.near / max(z, 1e-6);
+                    if (!still) {
+                        let q = reproject_centered(prev, v.jitter, p_virt);
+                        motion = select(
+                            (q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size),
+                            OFF_SCREEN,
+                            q.x < 0.0,
+                        );
+                    }
+                } else {
+                    depth = 0.0;
+                    if (!still) {
+                        let q = reproject_centered(prev, v.jitter, prev.origin + ray.d);
+                        motion = select(
+                            (q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size),
+                            OFF_SCREEN,
+                            q.x < 0.0,
+                        );
+                    }
+                }
+            } else {
+                let z = dot(p_surf - v.origin, v.fwd);
+                depth = in_tuning.near / max(z, 1e-6);
+                if (!still) {
+                    let q = reproject_centered(prev, v.jitter, p_surf);
+                    motion = select(
+                        (q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size),
+                        OFF_SCREEN,
+                        q.x < 0.0,
+                    );
+                }
             }
             let liq_react = select(LIQUID_REACTIVE, SUBMERGED_LIQUID_REACTIVE, lrec.submerged);
             reactive = max(reactive, min(1.0, liq_react * in_tuning.reactive_translucent));

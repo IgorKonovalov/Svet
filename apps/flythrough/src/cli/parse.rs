@@ -213,7 +213,6 @@ impl Args {
         let lighting = svet_render::settings::Lighting::default();
         // The colour layers are the floor profile's, as every other setting is.
         let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
-        let floor_color = floor.color;
         Args {
             seed: 1,
             render: None,
@@ -303,33 +302,7 @@ impl Args {
                     svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
                 )
             },
-            look: LookArgs {
-                preset: LookPreset::DEFAULT,
-                view: ViewMode::Shaded,
-                translucent_layers: LookSettings::default().translucent_layers,
-                cutaway: CutawayMode::Auto,
-                internal_scale: DEFAULT_SCALE,
-                sharpen: DEFAULT_SHARPEN,
-                pan: None,
-                jitter_phases: None,
-                dither: false,
-                upscaler: None,
-                color: super::color::ColorArgs {
-                    layers: floor_color,
-                    speckle_amount: None,
-                },
-                bloom: super::settings::BloomArgs::of(&floor),
-                aerial: floor.aerial,
-                water_reflection: floor.water_reflection,
-                water_foam: floor.water_foam,
-                volumetrics: floor.volumetrics,
-                volumetrics_given: false,
-                clouds: floor.clouds,
-                clouds_given: false,
-                weather: floor.weather,
-                weather_preset: crate::hud::weather::WeatherPreset::Clear,
-                weather_given: false,
-            },
+            look: Self::default_look(&floor),
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
                 coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
@@ -360,6 +333,37 @@ impl Args {
             spawn_hash: false,
             spawn_hash_wait: false,
             outdoor: super::OutdoorArgs::default(),
+        }
+    }
+
+    fn default_look(floor: &svet_render::RenderSettings) -> LookArgs {
+        LookArgs {
+            preset: LookPreset::DEFAULT,
+            view: ViewMode::Shaded,
+            translucent_layers: LookSettings::default().translucent_layers,
+            cutaway: CutawayMode::Auto,
+            internal_scale: DEFAULT_SCALE,
+            sharpen: DEFAULT_SHARPEN,
+            pan: None,
+            jitter_phases: None,
+            dither: false,
+            upscaler: None,
+            color: super::color::ColorArgs {
+                layers: floor.color,
+                speckle_amount: None,
+            },
+            bloom: super::settings::BloomArgs::of(floor),
+            aerial: floor.aerial,
+            water_reflection: floor.water_reflection,
+            water_foam: floor.water_foam,
+            water_caustics: floor.water_caustics,
+            volumetrics: floor.volumetrics,
+            volumetrics_given: false,
+            clouds: floor.clouds,
+            clouds_given: false,
+            weather: floor.weather,
+            weather_preset: crate::hud::weather::WeatherPreset::Clear,
+            weather_given: false,
         }
     }
 }

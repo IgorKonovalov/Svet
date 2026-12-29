@@ -39,13 +39,14 @@ pub enum Group {
     Structures,
     Audio,
     Weather,
+    Water,
     Readings,
     Debug,
 }
 
 impl Group {
     /// The groups in the root page's order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Moving,
         Self::Camera,
         Self::World,
@@ -58,6 +59,7 @@ impl Group {
         Self::Structures,
         Self::Audio,
         Self::Weather,
+        Self::Water,
         Self::Readings,
         Self::Debug,
     ];
@@ -69,6 +71,7 @@ impl Group {
             Self::Camera => "camera and paths",
             Self::World => "world and sky",
             Self::Weather => "weather",
+            Self::Water => "water",
             Self::Look => "look",
             Self::Upscaler => "upscaler",
             Self::Lighting => "lighting",

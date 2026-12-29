@@ -134,6 +134,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.look.aerial = s.aerial;
     a.look.water_reflection = s.water_reflection;
     a.look.water_foam = s.water_foam;
+    a.look.water_caustics = s.water_caustics;
     a.look.volumetrics = s.volumetrics;
     a.look.clouds = s.clouds;
     a.look.weather = s.weather;

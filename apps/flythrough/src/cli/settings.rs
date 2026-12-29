@@ -276,6 +276,7 @@ impl Args {
         self.look.aerial = s.aerial;
         self.look.water_reflection = s.water_reflection;
         self.look.water_foam = s.water_foam;
+        self.look.water_caustics = s.water_caustics;
         self.look.volumetrics = s.volumetrics;
         self.look.clouds = s.clouds;
         self.look.weather = s.weather;
@@ -430,6 +431,7 @@ impl Args {
                 "aerial" => self.look.aerial = s.aerial,
                 "water_reflection" => self.look.water_reflection = s.water_reflection,
                 "water_foam" => self.look.water_foam = s.water_foam,
+                "water_caustics" => self.look.water_caustics = s.water_caustics,
                 "volumetrics" => self.look.volumetrics = s.volumetrics,
                 "clouds" => self.look.clouds = s.clouds,
                 "weather" => self.look.weather = s.weather,
@@ -623,6 +625,7 @@ impl Args {
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
             water_foam: self.look.water_foam,
+            water_caustics: self.look.water_caustics,
             volumetrics: self.look.volumetrics,
             clouds: self.look.clouds,
             weather: self.look.weather,

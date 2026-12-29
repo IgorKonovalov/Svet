@@ -444,6 +444,7 @@ impl Run {
             s.aerial = m.aerial;
             s.water_reflection = m.water_reflection;
             s.water_foam = m.water_foam;
+            s.water_caustics = m.water_caustics;
             s.volumetrics = m.volumetrics;
             s.clouds = m.clouds;
             s.weather = m.weather;

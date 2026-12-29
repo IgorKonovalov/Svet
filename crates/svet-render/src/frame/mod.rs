@@ -306,6 +306,17 @@ impl Frame {
         self.liquid.set_foam_scale(&self.queue, v);
     }
 
+    /// Sets the seabed caustics / submerged sun-shaft multiplier (`0.0..=2.0`, ADR-0146).
+    pub(crate) fn set_water_caustics(&mut self, caustics: f32) {
+        let v = if caustics.is_finite() {
+            caustics.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        self.state.water_caustics = v;
+        self.liquid.set_caustics_scale(&self.queue, v);
+    }
+
     /// Sets the frame's step in seconds (1/60 by default): the time the exposure pass's
     /// adapted level moves over in each encoded frame, and FSR 2's `delta_time`. A negative or
     /// non-finite `dt` is 0, which holds the exposure.

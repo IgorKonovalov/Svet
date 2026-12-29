@@ -196,13 +196,15 @@ pub static TOGGLES: &[Toggle] = &[
     Toggle {
         press: Press::Menu,
         name: "water reflection",
-        group: Group::Look,
+        group: Group::Water,
         needs: None,
         number: None,
         row: HudRow::Look,
         get: |m| format!("water reflection {}", m.water_reflection.name()),
         flip: |m, _| m.water_reflection = m.water_reflection.next(),
     },
+    hud::water::WATER_FOAM,
+    hud::water::WATER_CAUSTICS,
     Toggle {
         press: Press::Menu,
         name: "volumetrics",

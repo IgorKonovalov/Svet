@@ -55,6 +55,7 @@ impl Run {
         s.aerial = m.aerial;
         s.water_reflection = m.water_reflection;
         s.water_foam = m.water_foam;
+        s.water_caustics = m.water_caustics;
         s.volumetrics = m.volumetrics;
         s.clouds = m.clouds;
         s.weather = m.weather;
@@ -262,6 +263,8 @@ impl Run {
         (self.args.look.water_reflection, self.modes.water_reflection) =
             (target.water_reflection, target.water_reflection);
         (self.args.look.water_foam, self.modes.water_foam) = (target.water_foam, target.water_foam);
+        (self.args.look.water_caustics, self.modes.water_caustics) =
+            (target.water_caustics, target.water_caustics);
         (self.args.look.volumetrics, self.modes.volumetrics) =
             (target.volumetrics, target.volumetrics);
         (self.args.look.clouds, self.modes.clouds) = (target.clouds, target.clouds);
@@ -332,11 +335,12 @@ impl Run {
             let (missing_light, mark_colors) =
                 (self.args.bake.missing_light, self.args.extra.mark_colors);
             let (lighting, look, color) = (self.modes.lighting, self.modes.look, self.modes.color);
-            let (bloom, aerial, water_reflection, water_foam, clouds, weather) = (
+            let (bloom, aerial, water_reflection, water_foam, water_caustics, clouds, weather) = (
                 self.modes.bloom,
                 self.modes.aerial,
                 self.modes.water_reflection,
                 self.modes.water_foam,
+                self.modes.water_caustics,
                 self.modes.clouds,
                 self.modes.weather,
             );
@@ -355,9 +359,17 @@ impl Run {
                     s.aerial,
                     s.water_reflection,
                     s.water_foam,
+                    s.water_caustics,
                     s.clouds,
                     s.weather,
-                ) = (aerial, water_reflection, water_foam, clouds, weather);
+                ) = (
+                    aerial,
+                    water_reflection,
+                    water_foam,
+                    water_caustics,
+                    clouds,
+                    weather,
+                );
             });
         }
     }

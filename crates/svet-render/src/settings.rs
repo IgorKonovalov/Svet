@@ -249,6 +249,9 @@ pub struct RenderSettings {
     /// Coastal surf foam, storm whitecaps and gentle-slope wet-sand swash intensity multiplier
     /// (`0.0..=2.0`, default `1.0`, ADR-0146); `Live`.
     pub water_foam: f32,
+    /// Seabed wave-Jacobian caustics and submerged volumetric sun-shaft intensity multiplier
+    /// (`0.0..=2.0`, default `1.0`, ADR-0146); `Live`.
+    pub water_caustics: f32,
     /// Quality tier of the 3D froxel participating-media pipeline (ADR-0133); `Settle`.
     /// `Portable` uses `Low` (`96 x 54 x 48`), `Floor`/`Performance`/`High` use `Medium`
     /// (`128 x 72 x 64`), and `Rich` uses `High` (`192 x 108 x 64`). A bare [`crate::Frame`]
@@ -375,6 +378,7 @@ impl RenderSettings {
             aerial: true,
             water_reflection: WaterReflection::CoarseTrace,
             water_foam: 1.0,
+            water_caustics: 1.0,
             volumetrics: VolumetricQuality::Medium,
             clouds: CloudQuality::Medium,
             weather: WeatherQuality::Medium,
@@ -500,6 +504,7 @@ impl RenderSettings {
         ("aerial", Live),
         ("water_reflection", Live),
         ("water_foam", Live),
+        ("water_caustics", Live),
         ("volumetrics", Settle),
         ("clouds", Live),
         ("weather", Live),
@@ -536,6 +541,7 @@ impl RenderSettings {
         ("set_aerial", &["aerial"]),
         ("set_water_reflection", &["water_reflection"]),
         ("set_water_foam", &["water_foam"]),
+        ("set_water_caustics", &["water_caustics"]),
         ("set_volumetrics", &["volumetrics"]),
         ("set_clouds_quality", &["clouds"]),
         ("set_weather_quality", &["weather"]),
@@ -925,6 +931,7 @@ impl RenderSettings {
                 WaterReflection::Sky,
             ),
             "water_foam" => s.water_foam = if s.water_foam == 0.0 { 1.0 } else { 0.0 },
+            "water_caustics" => s.water_caustics = if s.water_caustics == 0.0 { 1.0 } else { 0.0 },
             "volumetrics" => other(
                 &mut s.volumetrics,
                 VolumetricQuality::Medium,
@@ -946,6 +953,11 @@ impl RenderSettings {
         }
         s.water_foam = if s.water_foam.is_finite() {
             s.water_foam.clamp(0.0, 2.0)
+        } else {
+            1.0
+        };
+        s.water_caustics = if s.water_caustics.is_finite() {
+            s.water_caustics.clamp(0.0, 2.0)
         } else {
             1.0
         };

@@ -683,6 +683,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sigma_s = liquid_scattering_m(m);
     let l_m = max(lrec.span_vox * params.voxel_size, 0.0);
     let refl_mode = (params.lighting2 >> LIGHTING2_WATER_REFL_SHIFT) & 3u;
+    let is_rich = refl_mode == WATER_REFL_FULL;
 
     let tint = sample_water_tint(p_s.xy);
     let clarity_scale = mix(2.0, 1.0, tint.a);
@@ -785,6 +786,11 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
         let use_far_only = lrec.far_water || !lrec.floor_found;
         let far_blend = select(liquid_nadir_far_blend(lrec.t_s + lrec.span_vox), 0.0, use_far_only);
+        let v_cam = params.views[view_of(gid.xy)];
+        let pix_ang = (v_cam.tan_up + v_cam.tan_down) / max(f32(v_cam.rect.w), 1.0);
+        let t_s_m = lrec.t_s * params.voxel_size;
+        let bed_footprint_m = max(t_s_m, 1e-3) * pix_ang;
+        let ws_caustic = liquid_wave_scale(m);
         var add_far = vec3<f32>(0.0);
         if (use_far_only || far_blend > 0.0) {
             // Far-field, unfloored deep near water, or near-to-L1 nadir blend (Plan 0034 Fix 2,
@@ -804,7 +810,19 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
                 if (sky_on()) {
                     e_bed += e_surf_sky * exp(-sigma_a_eff * (depth_m / 0.7));
                     if (any(e_surf_sun > vec3<f32>(0.0)) && sky.key_dir.z > 0.0) {
-                        e_bed += e_surf_sun * exp(-sigma_a_eff * (depth_m / max(sky.key_dir.z, 0.15)));
+                        var caust_far = vec3<f32>(1.0);
+                        if (liquid_params.caustics_scale > 0.0) {
+                            let p_bed_far = vec3<f32>(
+                                p_s.xy * params.voxel_size,
+                                p_s.z * params.voxel_size - depth_m,
+                            );
+                            caust_far = liquid_seabed_caustics(
+                                p_bed_far, depth_m, t_s_m, bed_footprint_m, ior,
+                                ws_caustic, kv_surf, is_rich,
+                            );
+                        }
+                        e_bed += e_surf_sun * caust_far
+                            * exp(-sigma_a_eff * (depth_m / max(sky.key_dir.z, 0.15)));
                     }
                 }
                 c_bed = materials[bed.material * 4u].xyz * (e_bed * (1.0 / PI))
@@ -832,7 +850,23 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
                 );
             }
             let add_near = fresnel * l_refl * ex + (1.0 - fresnel) * insc;
-            let mul_near = (1.0 - fresnel) * tr;
+            var mul_near = (1.0 - fresnel) * tr;
+            if (liquid_params.caustics_scale > 0.0 && key_active && kv_surf > 0.0) {
+                let eta_w = 1.0 / max(ior, 1e-4);
+                let t_dir = normalize(eta_w * d + (eta_w * cos_i - cos_t) * lrec.n);
+                let p_bed_m = p_s * params.voxel_size + t_dir * l_m;
+                let depth_near_m = max(p_s.z * params.voxel_size - p_bed_m.z, 0.0);
+                let bed_vis = textureLoad(vis_in, px, 0);
+                let bed_kv = select(kv_surf, min(kv_surf, bed_vis.y), bed_vis.z > 0.01);
+                let caust_near = liquid_seabed_caustics(
+                    p_bed_m, depth_near_m, t_s_m, bed_footprint_m, ior,
+                    ws_caustic, bed_kv, is_rich,
+                );
+                let e_sun_bed = e_surf_sun * exp(-sigma_a_eff * (depth_near_m / max(sky.key_dir.z, 0.15)));
+                let e_sky_bed = e_surf_sky * exp(-sigma_a_eff * (depth_near_m / 0.7));
+                let sun_share = e_sun_bed / max(e_sky_bed + e_sun_bed, vec3<f32>(1e-6));
+                mul_near *= mix(vec3<f32>(1.0), caust_near, sun_share);
+            }
             add_rgb = mix(add_near, add_far, far_blend);
             mul_rgb = mul_near * (1.0 - far_blend);
         }
@@ -924,6 +958,31 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         add_rgb = inscatter;
         mul_rgb = tr;
         surf_t = 0.0;
+    }
+
+    // Submerged-only stratified wave-slope volumetric sun shafts (`4` taps Floor, `6` taps
+    // Rich, ADR-0146): never runs above water (`0.00 ms` above-water cost).
+    if (lrec.submerged && liquid_params.caustics_scale > 0.0) {
+        let hit_ceil = lrec.tir || lrec.t_s > 0.0;
+        let shaft_len_m = select(l_m, max(lrec.t_s * params.voxel_size, 0.0), hit_ceil);
+        var z_surf_m = ray.o.z * params.voxel_size + 1.5;
+        if (hit_ceil) {
+            z_surf_m = p_s.z * params.voxel_size;
+        } else if (liquid_params.wave_active != 0u) {
+            let res_i = i32(WATER_WAVE_RES);
+            let g0 = vec2<i32>(floor((ray.o.xy * params.voxel_size) / HIT_WW_TEXEL_M));
+            let rel0 = g0 - vec2<i32>(liquid_params.wave_origin_x, liquid_params.wave_origin_y);
+            if (rel0.x >= 0 && rel0.x < res_i && rel0.y >= 0 && rel0.y < res_i) {
+                let b0 = textureLoad(water_bathy_tex, g0 & vec2<i32>(res_i - 1), 0);
+                if (b0.y > 0.0) {
+                    z_surf_m = b0.x;
+                }
+            }
+        }
+        add_rgb += liquid_submerged_shafts(
+            ray.o, d, shaft_len_m, z_surf_m, p_s, ior, liquid_wave_scale(m),
+            albedo_tint, sigma_a_eff, sigma_s, sigma_t, ex, is_rich,
+        );
     }
 
     textureStore(
