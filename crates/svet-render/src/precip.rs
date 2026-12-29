@@ -28,8 +28,6 @@ pub(crate) const PRECIP_FLAG_LIQUID_ACTIVE: u32 = 1 << 0;
 pub(crate) const PRECIP_FLAG_IDENTITY_TONE: u32 = 1 << 1;
 /// Flag bit in `PrecipUniform::mirror_info[3]`: `FallMap` is active (else unoccluded fallback).
 pub(crate) const PRECIP_FLAG_FALL_MAP: u32 = 1 << 2;
-/// Flag bit in `PrecipUniform::mirror_info[3]`: hue-keeping luminance-shoulder tone map (Plan 0167).
-pub(crate) const PRECIP_FLAG_HUE_KEEPING: u32 = 1 << 3;
 
 /// Composed WGSL source (`prelude` + `tone_map.wgsl` + `precip.wgsl`) for `shader_sources()` and portability checks.
 pub(crate) fn precip_source() -> String {
@@ -385,9 +383,6 @@ impl PrecipState {
         }
         if (args.params.lighting & crate::frame::LIGHTING_IDENTITY_TONE_MAP) != 0 {
             flags |= PRECIP_FLAG_IDENTITY_TONE;
-        }
-        if (args.params.lighting & crate::frame::LIGHTING_HUE_TONE) != 0 {
-            flags |= PRECIP_FLAG_HUE_KEEPING;
         }
         if has_fall {
             flags |= PRECIP_FLAG_FALL_MAP;

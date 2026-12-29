@@ -470,20 +470,6 @@ pub static TOGGLES: &[Toggle] = &[
             m.diag.queue_frozen = !m.diag.queue_frozen;
         }
     ),
-    diag!(
-        "tone map",
-        |m| format!(
-            "tone map {}",
-            if m.diag.hooks.hue_keeping_tone_map {
-                "hue"
-            } else {
-                "aces"
-            }
-        ),
-        |m| {
-            m.diag.hooks.hue_keeping_tone_map = !m.diag.hooks.hue_keeping_tone_map;
-        }
-    ),
     Toggle {
         press: Press::Key(KeyCode::KeyO, None),
         name: "entity sun shadow",

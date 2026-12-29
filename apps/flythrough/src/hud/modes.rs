@@ -855,9 +855,6 @@ impl Modes {
         if self.diag.queue_frozen {
             out.push_str("queue freeze on, ");
         }
-        if h.hue_keeping_tone_map {
-            out.push_str("tone map hue, ");
-        }
     }
 
     /// The filter in words: `filter <n>` (its a-trous iterations) while it runs, `filter off`.

@@ -35,8 +35,6 @@ const LIGHTNING_FLAG_LIQUID_ACTIVE: u32 = 1 << 0;
 const LIGHTNING_FLAG_IDENTITY_TONE: u32 = 1 << 1;
 /// `LightningUniform::counts[1]` bit: frame uses `Exposure::Auto` (`exposure_state.current`).
 const LIGHTNING_FLAG_AUTO_EXPOSURE: u32 = 1 << 2;
-/// `LightningUniform::counts[1]` bit: hue-keeping luminance-shoulder tone map (Plan 0167).
-const LIGHTNING_FLAG_HUE_KEEPING: u32 = 1 << 3;
 
 /// One 3D lightning channel segment uploaded to `lightning.wgsl` (`48 B`, `Pod`, `Zeroable`).
 #[repr(C)]
@@ -426,9 +424,6 @@ impl LightningState {
         }
         if (args.params.lighting & crate::frame::LIGHTING_IDENTITY_TONE_MAP) != 0 {
             flags |= LIGHTNING_FLAG_IDENTITY_TONE;
-        }
-        if (args.params.lighting & crate::frame::LIGHTING_HUE_TONE) != 0 {
-            flags |= LIGHTNING_FLAG_HUE_KEEPING;
         }
         if (args.params.lighting & crate::frame::LIGHTING_AUTO_EXPOSURE) != 0 {
             flags |= LIGHTNING_FLAG_AUTO_EXPOSURE;

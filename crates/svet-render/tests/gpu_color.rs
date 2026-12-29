@@ -543,8 +543,8 @@ fn ao_ramp_fades_smoothly_to_base_across_switch_t0() {
     }
 }
 
-/// Probes `tone_map_hue_keeping` (`w == 0`) or `tone_map_aces` (`w != 0`) in `tone_map.wgsl`:
-/// writes 4 floats `(r, g, b, luma)` per input colour.
+/// Probes `tone_map_hue_keeping` (`w == 0`) or scalar `tone_map_aces_scalar` (`w != 0`) in
+/// `tone_map.wgsl`: writes 4 floats `(r, g, b, luma)` per input colour.
 const TONE_MAP_PROBE: &str = "
 @group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
 @group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
@@ -558,7 +558,7 @@ fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
     let inp = probe_in[i];
     var out = tone_map_hue_keeping(inp.xyz);
     if (inp.w > 0.5) {
-        out = tone_map_aces(inp.xyz);
+        out = vec3<f32>(tone_map_aces_scalar(inp.x));
     }
     let y = dot(out, vec3<f32>(0.2126, 0.7152, 0.0722));
     probe_out[4u * i + 0u] = out.x;
@@ -588,9 +588,10 @@ fn hue_diff_deg(a: f32, b: f32) -> f32 {
     d.min(360.0 - d)
 }
 
-/// Plan 0167 Phase 2: `tone_map_hue_keeping` satisfies monotonic luminance mapping, `< 5` deg
-/// hue-angle skew across `0.1x..32x` exposure on primary, secondary and intermediate RGB mixes,
-/// and exact neutral-grey invariance (`R == G == B`, matching `tone_map_aces`).
+/// Plan 0167 Phase 4: the shipped `tone_map_hue_keeping` operator satisfies monotonic luminance
+/// mapping, `< 5` deg hue-angle skew across `0.1x..32x` exposure on primary, secondary and
+/// intermediate RGB mixes, and exact neutral-grey invariance (`R == G == B`, matching
+/// `tone_map_aces_scalar`).
 #[test]
 fn hue_keeping_tone_map_preserves_hue_monotonic_luma_and_neutral_gray() {
     let Some((device, queue)) = device() else {
@@ -618,15 +619,11 @@ fn hue_keeping_tone_map_preserves_hue_monotonic_luma_and_neutral_gray() {
             input.push([rgb[0] * e, rgb[1] * e, rgb[2] * e, 0.0]);
         }
     }
-    let aces_orange_start = input.len();
-    for &e in &exposures {
-        input.push([1.0 * e, 0.42 * e, 0.10 * e, 1.0]);
-    }
     let gray_hue_start = input.len();
     for &g in &grays {
         input.push([g, g, g, 0.0]);
     }
-    let gray_aces_start = input.len();
+    let gray_scalar_start = input.len();
     for &g in &grays {
         input.push([g, g, g, 1.0]);
     }
@@ -662,40 +659,20 @@ fn hue_keeping_tone_map_preserves_hue_monotonic_luma_and_neutral_gray() {
             );
         }
     }
-    // Sanity check that per-channel ACES exhibits > 5 deg hue skew on bright orange_sunset.
-    let orange_hue = rgb_hue_deg([1.0, 0.42, 0.10]);
-    let aces_max_skew = (0..exposures.len())
-        .map(|ei| {
-            let (out, _) = sample(aces_orange_start + ei);
-            let hi = out[0].max(out[1]).max(out[2]);
-            let lo = out[0].min(out[1]).min(out[2]);
-            if hi - lo > 1e-4 {
-                hue_diff_deg(rgb_hue_deg(out), orange_hue)
-            } else {
-                0.0
-            }
-        })
-        .fold(0.0f32, f32::max);
-    assert!(
-        aces_max_skew > 5.0,
-        "expected per-channel ACES to skew bright orange > 5 deg, got {aces_max_skew:.2}"
-    );
-    println!(
-        "tone_map_hue_keeping max hue skew: {max_skew:.5} deg (ACES orange skew: {aces_max_skew:.2} deg)"
-    );
+    println!("tone_map_hue_keeping max hue skew across 0.1x..32x: {max_skew:.5} deg");
 
-    // Neutral-gray invariance: R == G == B and identical to ACES scalar curve.
+    // Neutral-gray invariance: R == G == B and identical to scalar ACES curve.
     let mut prev_g = -1.0f32;
     for (gi, &g) in grays.iter().enumerate() {
         let (h, hy) = sample(gray_hue_start + gi);
-        let (a, _) = sample(gray_aces_start + gi);
+        let (s, _) = sample(gray_scalar_start + gi);
         assert!(
             (h[0] - h[1]).abs() < 1e-6 && (h[1] - h[2]).abs() < 1e-6,
             "neutral gray {g} broke R==G==B: {h:?}"
         );
         assert!(
-            (h[0] - a[0]).abs() < 1e-5,
-            "neutral gray {g} diverged from ACES: hue={h:?} vs aces={a:?}"
+            (h[0] - s[0]).abs() < 1e-5,
+            "neutral gray {g} diverged from scalar ACES: hue={h:?} vs scalar={s:?}"
         );
         assert!(hy >= prev_g, "gray luma regressed at {g}: {hy} < {prev_g}");
         prev_g = hy;
@@ -773,12 +750,6 @@ fn hue_keeping_tone_map_matches_composite_fsr2_tone_and_rcas_within_1_lsb() {
         [32, 32],
         svet_render::threads::ThreadPlan::for_logical(16, None),
     );
-    frame
-        .light_mut()
-        .set_light_hooks(svet_render::settings::LightHooks {
-            hue_keeping_tone_map: true,
-            ..Default::default()
-        });
 
     let mut render_with = |mirror: &GpuWorld,
                            lights: &[Light],
@@ -829,7 +800,7 @@ fn hue_keeping_tone_map_matches_composite_fsr2_tone_and_rcas_within_1_lsb() {
 
     // Overlapping 600-intensity coloured point lights on a matte white wall: verifies < 5 deg
     // linear hue-angle preservation on the bright lit centre across composite, fsr2/tone and
-    // fsr2/rcas (plus verifying per-channel ACES skews the same pixel > 5 deg).
+    // fsr2/rcas.
     let wall_world = World::generate(
         ext,
         &FnSource(|p: [i32; 3]| if p[0] >= 28 { wall } else { AIR }),

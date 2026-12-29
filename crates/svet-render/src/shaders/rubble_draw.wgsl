@@ -538,11 +538,7 @@ fn rd_exposure_now() -> f32 {
 }
 
 fn rd_display(x: vec3<f32>) -> vec3<f32> {
-    return tone_map_display(
-        x,
-        (rubble.draw_info.x & RD_IDENTITY_TONE) != 0u,
-        (rubble.draw_info.x & RD_HUE_KEEPING) != 0u,
-    );
+    return tone_map_display(x, (rubble.draw_info.x & RD_IDENTITY_TONE) != 0u);
 }
 
 fn rd_shade_face(

@@ -832,7 +832,7 @@ fn crystals_vector() {
         seeds_out[0], seeds_out[1]
     );
     assert_ne!(seeds_out[0], seeds_out[1], "seeds 1 and 2 must differ");
-    assert_eq!(seeds_out, [0xb0c4_5873_522d_22d3, 0xebae_1318_7add_4b16]);
+    assert_eq!(seeds_out, [0x1ef2_4684_ef5e_9101, 0xc33d_2b01_97e0_84b8]);
 }
 
 /// Plan 0183 Phase 3: a shoreline capsule dig across a dry sandbar (`z` spanning

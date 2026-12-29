@@ -49,9 +49,6 @@ pub struct LightHooks {
     /// A near walk's hit whose far normal weighs in (`mirror.wgsl` `far_normal_weight` over 0)
     /// takes the normal +z: the window's half of the normal held (`far_normal_up` the clip's).
     pub far_window_up: bool,
-    /// Temporary Phase 2-3 trial arm (Plan 0167): use the hue-keeping luminance-shoulder display
-    /// tone map (`tone_map.wgsl`) instead of per-channel ACES.
-    pub hue_keeping_tone_map: bool,
 }
 
 impl LightHooks {
@@ -113,11 +110,6 @@ impl LightHooks {
         } | if self.pool { LIGHTING_HOOK_POOL } else { 0 }
             | if self.seed_stale_f {
                 LIGHTING_HOOK_SEED_STALE_F
-            } else {
-                0
-            }
-            | if self.hue_keeping_tone_map {
-                LIGHTING_HUE_TONE
             } else {
                 0
             }

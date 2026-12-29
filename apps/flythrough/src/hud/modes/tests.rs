@@ -408,7 +408,6 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
         ("key jitter", "key jitter off", "key jitter off, "),
         ("stair rules", "stair rules off", "stair rules off, "),
         ("queue freeze", "queue freeze on", "queue freeze on, "),
-        ("tone map", "tone map hue", "tone map hue, "),
     ] {
         let tog = TOGGLES.iter().find(|x| x.name == name).unwrap();
         assert_eq!(tog.press, Press::Menu, "{name}");

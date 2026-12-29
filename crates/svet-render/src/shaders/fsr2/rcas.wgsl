@@ -34,15 +34,10 @@
 const TONE_IDENTITY: u32 = 1u;
 const TONE_SHADED: u32 = 2u;
 const TONE_DITHER: u32 = 4u;
-const TONE_HUE_KEEPING: u32 = 8u;
 
 // tone.wgsl's `tone_display` (`tone_map.wgsl`).
 fn rcas_display(c: vec3<f32>) -> vec3<f32> {
-    return tone_map_display(
-        c,
-        (cb.tone & TONE_IDENTITY) != 0u,
-        (cb.tone & TONE_HUE_KEEPING) != 0u,
-    );
+    return tone_map_display(c, (cb.tone & TONE_IDENTITY) != 0u);
 }
 
 // tone.wgsl's `tone` on colour `c` at display pixel `px`.

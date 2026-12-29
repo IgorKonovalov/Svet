@@ -133,11 +133,7 @@ fn irradiance_at(q: vec2<i32>, indirect_mul: vec3<f32>) -> vec3<f32> {
 
 // The pre-exposed radiance `x` tone mapped and display-encoded (`tone_map.wgsl`).
 fn display(x: vec3<f32>) -> vec3<f32> {
-    return tone_map_display(
-        x,
-        (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u,
-        (params.lighting & LIGHTING_HUE_TONE) != 0u,
-    );
+    return tone_map_display(x, (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -222,11 +218,7 @@ fn mark_at(px: vec2<i32>) -> vec4<f32> {
 
 // The pre-exposed radiance `display` takes to display colour `d` (in [0, 1)): `tone_map.wgsl`.
 fn undisplay(d: vec3<f32>) -> vec3<f32> {
-    return tone_map_undisplay(
-        d,
-        (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u,
-        (params.lighting & LIGHTING_HUE_TONE) != 0u,
-    );
+    return tone_map_undisplay(d, (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u);
 }
 
 // Weather surface parameters resolved once per pixel in `composite.wgsl` (`ADR-0031`).

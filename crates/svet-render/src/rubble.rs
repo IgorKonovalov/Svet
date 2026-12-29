@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::frame::{
-    FLAG_SHADOWS, LIGHTING_AUTO_EXPOSURE, LIGHTING_HUE_TONE, LIGHTING_IDENTITY_TONE_MAP,
-    LIGHTING_LAMP, ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over, joins,
-    locate_message, touches,
+    FLAG_SHADOWS, LIGHTING_AUTO_EXPOSURE, LIGHTING_IDENTITY_TONE_MAP, LIGHTING_LAMP,
+    ModuleOverrides, NO_OVERRIDES, Params, TONE_MAP_WGSL, compose_over, joins, locate_message,
+    touches,
 };
 use crate::gpu_util::{BindCache, Res};
 use crate::gpu_world::GpuWorld;
@@ -50,7 +50,6 @@ pub(crate) const RD_AUTO_EXPOSURE: u32 = 1 << 0;
 pub(crate) const RD_IDENTITY_TONE: u32 = 1 << 1;
 pub(crate) const RD_LAMP_ON: u32 = 1 << 2;
 pub(crate) const RD_SHADOWS: u32 = 1 << 3;
-pub(crate) const RD_HUE_KEEPING: u32 = 1 << 4;
 
 /// Reverse-Z near plane for `rubble_draw.wgsl` in voxels (`2.5 cm` at `0.10 m` scale).
 const RUBBLE_NEAR_Z: f32 = 0.25;
@@ -793,9 +792,6 @@ impl RubbleState {
         }
         if (args.params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0 {
             flags |= RD_IDENTITY_TONE;
-        }
-        if (args.params.lighting & LIGHTING_HUE_TONE) != 0 {
-            flags |= RD_HUE_KEEPING;
         }
         if (args.params.lighting & LIGHTING_LAMP) != 0 {
             flags |= RD_LAMP_ON;

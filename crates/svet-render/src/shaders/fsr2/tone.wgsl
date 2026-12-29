@@ -21,11 +21,7 @@
 
 // composite.wgsl's `display`: the colour is pre-exposed already (`tone_map.wgsl`).
 fn tone_display(c: vec3<f32>) -> vec3<f32> {
-    return tone_map_display(
-        c,
-        (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u,
-        (params.lighting & LIGHTING_HUE_TONE) != 0u,
-    );
+    return tone_map_display(c, (params.lighting & LIGHTING_IDENTITY_TONE_MAP) != 0u);
 }
 
 @compute @workgroup_size(8, 8, 1)

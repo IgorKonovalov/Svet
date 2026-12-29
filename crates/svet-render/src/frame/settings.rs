@@ -201,10 +201,6 @@ pub(crate) const LIGHTING_FILTER_OFF: u32 = 1 << 5;
 /// `Params::lighting` bit: the composite's tone map is the identity clamp.
 pub(crate) const LIGHTING_IDENTITY_TONE_MAP: u32 = 1 << 6;
 
-/// `Params::lighting` bit (Plan 0167 Phase 2-3 trial arm, [`LightHooks::hue_keeping_tone_map`]):
-/// use the hue-preserving luminance-shoulder tone map (`tone_map.wgsl`) instead of per-channel ACES.
-pub(crate) const LIGHTING_HUE_TONE: u32 = 1 << 24;
-
 /// `Params::lighting` bit: the probe passes ran and the composite adds the gathered indirect
 /// irradiance ([`Lighting::lamp_bounce`]).
 pub(crate) const LIGHTING_INDIRECT: u32 = 1 << 12;
@@ -300,7 +296,7 @@ pub(crate) const LIGHTING_HOOK_POOL: u32 = 1 << 29;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::seed_stale_f`]): a reset pair seeded from
 /// a stale record counts FADE_F samples instead of SEED_AGE (temporal.wgsl). Bits 1, 3, 4, 7, 11,
-/// 14, 15, 26 and 31 are free.
+/// 14, 15, 24, 26 and 31 are free.
 pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 
 /// `Params::flags` bit: trace the shadow ray.

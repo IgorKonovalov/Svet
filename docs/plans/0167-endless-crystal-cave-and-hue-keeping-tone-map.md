@@ -91,11 +91,13 @@ No public `crates/*` structs change; `flythrough`'s `RunMode` enum (`cli::SOURCE
 | 1: Streamed 7-hue `--source crystals` scene, flight path and emitter stress reading | dev | done (deviations: `scripts/check-determinism.mjs`, `audio.rs`, `hud/modes/weather.rs`, `cli/tests.rs` updated for `RunMode::Crystals`) |
 | 2: Hue-keeping tone-map shoulder trial arm | dev | done (deviations: zero-knob trial wired via `LightHooks::hue_keeping_tone_map` (`LIGHTING_HUE_TONE = 1 << 24`), `SVET_TONE_MAP=hue` in `app.rs` and `Tab -> tone map` debug toggle in `toggles.rs` / `hud/modes.rs`) |
 | 3: Owner window on `--source crystals` and hue-keeping tone map | human | done (picked `tone map hue`; requested Naica mega-beam/rosette/bare-rock non-uniformity in `crystals.rs`) |
-| 4: Lock hue-keeping tone map and rework `crystals.rs` to Naica habits | dev | not started |
+| 4: Lock hue-keeping tone map and rework `crystals.rs` to Naica habits | dev | done (deviations: cleaned up `LIGHTING_HUE_TONE` / trial toggle plumbing in `crates/svet-render/src/{frame/compose,fsr2/prepare,lightning,precip,rubble}.rs` and `apps/flythrough/src/hud/modes/tests.rs`) |
 | 5: Owner re-check window on Naica `--source crystals` morphology | human | not started |
 | 6: Re-bless lavapipe goldens and file RTX 3080 NFR §2 readings | dev | not started |
 
 ### Notes
+
+- Phase 4 touched unlisted same-crate files (`crates/svet-render/src/{frame/compose,fsr2/prepare,lightning,precip,rubble}.rs`, `apps/flythrough/src/hud/modes/tests.rs`) solely to remove the Phase 2-3 `LIGHTING_HUE_TONE` / `Tab -> tone map` trial plumbing cleanly with zero dead constants or test drift.
 
 ### Close triggers
 
