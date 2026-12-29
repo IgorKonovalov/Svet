@@ -130,6 +130,91 @@ pub fn carve_ghost_model(radius_fixed: i64, mat: MaterialId) -> (Model, i32) {
     (model, r)
 }
 
+/// Converts `site`'s integer castle brazier/torch anchors into physical-metre
+/// [`svet_runtime::media::ThermalEmitter`] entries (`ADR-0133`, `Plan 0181` Phase 2).
+pub fn castle_thermal_emitters(
+    site: &crate::castle::Site,
+    voxel_size: f32,
+) -> Vec<svet_runtime::media::ThermalEmitter> {
+    let vs = if voxel_size.is_finite() && voxel_size > 0.0 {
+        voxel_size
+    } else {
+        svet_world::World::DEFAULT_VOXEL_SIZE
+    };
+    site.brazier_world_anchors()
+        .into_iter()
+        .map(|(world_vox, kind, seed)| {
+            let base_m = world_vox.map(|v| v as f32 * vs);
+            match kind {
+                crate::castle::BrazierKind::CourtyardBrazier => {
+                    svet_runtime::media::ThermalEmitter {
+                        seed,
+                        base_m,
+                        radius_m: 0.42,
+                        height_m: 2.6,
+                        peak_temp_k: 2950.0,
+                        smoke_density: 1.15,
+                        buoyancy_m_s: 1.85,
+                        wind_m_s: [0.22, 0.08, 0.0],
+                        light_intensity: 720.0,
+                        light_bounce: true,
+                    }
+                }
+                crate::castle::BrazierKind::GateTorch => svet_runtime::media::ThermalEmitter {
+                    seed,
+                    base_m,
+                    radius_m: 0.24,
+                    height_m: 1.5,
+                    peak_temp_k: 2750.0,
+                    smoke_density: 0.75,
+                    buoyancy_m_s: 1.45,
+                    wind_m_s: [0.15, 0.05, 0.0],
+                    light_intensity: 420.0,
+                    light_bounce: false,
+                },
+            }
+        })
+        .collect()
+}
+
+/// Default scene thermal emitters for `mode` and optional `--castle` site: castle courtyard
+/// braziers/torches when `castle_site` is set, or a glowing cave vent in the spawn cavern
+/// pocket under `--source cave` (`Plan 0181` Phase 2).
+pub fn scene_thermal_emitters(
+    mode: crate::cli::RunMode,
+    castle_site: Option<&crate::castle::Site>,
+    voxel_size: f32,
+) -> Vec<svet_runtime::media::ThermalEmitter> {
+    if let Some(site) = castle_site {
+        return castle_thermal_emitters(site, voxel_size);
+    }
+    if mode == crate::cli::RunMode::Cave {
+        let vs = if voxel_size.is_finite() && voxel_size > 0.0 {
+            voxel_size
+        } else {
+            svet_world::World::DEFAULT_VOXEL_SIZE
+        };
+        let s = crate::cave::UNBOUNDED_SPAWN.0;
+        return vec![svet_runtime::media::ThermalEmitter {
+            seed: 301,
+            base_m: [
+                (s[0] as f32 + 20.0) * vs,
+                s[1] as f32 * vs,
+                (s[2] as f32 - 18.0) * vs,
+            ],
+            radius_m: 0.38,
+            height_m: 3.2,
+            peak_temp_k: 2700.0,
+            smoke_density: 1.05,
+            buoyancy_m_s: 1.65,
+            wind_m_s: [0.06, 0.04, 0.0],
+            light_intensity: 520.0,
+            light_bounce: true,
+        }];
+    }
+    Vec::new()
+}
+
 /// A dropped or fired light's intensity (owner, 2026-11-14: half the headlamp's 1200), reaching
 /// 77.5 voxels at the default light floor.
 pub const DROP_INTENSITY: f32 = 600.0;

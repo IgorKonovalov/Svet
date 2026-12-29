@@ -42,6 +42,7 @@ pub use church::{
     ARCADE, CHURCH_HI, CHURCH_LO, CLERESTORY, NAVE_HI, NAVE_LO, Pane, ROSE_W, SPRING, TRIFORIUM,
     conch_cells, vault_underside, window_cells,
 };
+pub use dressing::{BrazierAnchor, BrazierKind, brazier_anchors};
 pub use fortress::{
     INNER, OUTER, OUTER_GATE, RAMP, RAMP_RISE, inner_wall, inside_outer_wall, ramp_top,
 };
@@ -174,6 +175,15 @@ impl Site {
     /// The world voxel of castle-local `l`.
     pub fn world(&self, l: [i32; 3]) -> [i32; 3] {
         [0, 1, 2].map(|k| self.origin[k] + l[k])
+    }
+
+    /// World-voxel anchors for live volumetric fire plumes on this site's fortress
+    /// (`brazier_anchors`, Plan 0181 Phase 2).
+    pub fn brazier_world_anchors(&self) -> Vec<([i32; 3], BrazierKind, u32)> {
+        brazier_anchors(self.fortress)
+            .into_iter()
+            .map(|a| (self.world(a.local), a.kind, a.seed))
+            .collect()
     }
 
     /// The tiles whose box meets the world voxel box `lo..hi` (maximum exclusive).

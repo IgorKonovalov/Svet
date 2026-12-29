@@ -275,9 +275,38 @@ impl Run {
         true
     }
 
+    /// Samples the active scene's thermal emitters (castle braziers/torches or cave thermal vent)
+    /// prioritized by distance to the camera (`svet_runtime::media`, Plan 0181 Phase 2).
+    fn sample_scene_thermal(&self, max_lights: usize) -> svet_runtime::media::SampledMedia {
+        let castle = self
+            .args
+            .castle
+            .then(|| crate::setup::castle_site(&self.args));
+        let emitters = crate::lights::scene_thermal_emitters(
+            self.args.mode,
+            castle.as_ref(),
+            self.modes.voxel_size,
+        );
+        if emitters.is_empty() {
+            return svet_runtime::media::SampledMedia::default();
+        }
+        let vs = self.modes.voxel_size;
+        let cam_m = self.fly.camera.position.to_array().map(|c| c * vs);
+        let t_s = self.modes.clock.elapsed_s as f32;
+        svet_runtime::media::sample_prioritized(
+            &emitters,
+            t_s,
+            cam_m,
+            vs,
+            svet_render::MAX_MEDIA_VOLUMES,
+            max_lights,
+        )
+    }
+
     /// Collects the frame's analytic point/spot lights: scene lights, Notre-Dame's fixed-slot
-    /// chandelier clusters, any preview emitter light, and entity eye lights in free slots.
-    fn frame_lights(&self) -> Vec<svet_render::Light> {
+    /// chandelier clusters, coupled thermal emitter lights, any preview emitter light, and
+    /// entity eye lights in free slots.
+    fn frame_lights(&self, thermal_lights: &[svet_render::Light]) -> Vec<svet_render::Light> {
         let cap = crate::lights::TestLights::cap(self.modes.lighting.lamp);
         let mut lights = self.modes.lights.list();
         if self.args.mode == crate::cli::RunMode::NotreDame {
@@ -297,6 +326,8 @@ impl Run {
                     .take(free),
             );
         }
+        let free = cap.saturating_sub(lights.len());
+        lights.extend(thermal_lights.iter().copied().take(free));
         if let Some(preview_light) = self.light_preview_point()
             && lights.len() < cap
         {
@@ -338,7 +369,9 @@ impl Run {
             self.modes.walkers.tick_movers(step, &self.world)
         );
         self.step_beacons();
-        let lights = self.frame_lights();
+        let light_cap = crate::lights::TestLights::cap(self.modes.lighting.lamp);
+        let thermal = self.sample_scene_thermal(light_cap);
+        let lights = self.frame_lights(&thermal.lights);
         if !self.sync_bodies_and_rubble(step) {
             return;
         }
@@ -405,6 +438,13 @@ impl Run {
             cam_vox,
             &mut gfx.frame,
             &mut gfx.tables,
+        );
+        super::tables::set_media(
+            &self.modes,
+            self.args.mode,
+            cam_vox,
+            &thermal.volumes,
+            &mut gfx.frame,
         );
         self.apply_live_frame_settings(hud);
         // The frame's preparation ends here; the encode starts.

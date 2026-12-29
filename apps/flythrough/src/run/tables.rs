@@ -144,48 +144,6 @@ pub(crate) fn set_sky_and_styles(
         .weather_modes
         .active_zones(mode, modes.weather, cam_vox, modes.voxel_size);
     frame.set_weather_zones(&zones);
-    if mode == crate::cli::RunMode::Cave {
-        if let Some((_, mist)) = modes
-            .media
-            .mist
-            .filter(|(_, m)| !modes.sky && modes.aerial && m.density_per_km > 0.0)
-        {
-            let vox = modes.voxel_size;
-            let snapped_m = cam_vox.map(|c| ((c * vox) / 64.0).round() * 64.0);
-            let spawn_m = crate::cave::UNBOUNDED_SPAWN.0.map(|c| c as f32 * vox);
-            let fog_sigma = (mist.density_per_km * 0.0012).clamp(0.002, 0.25);
-            let ambient_fog = svet_render::MediaVolume {
-                center_m: snapped_m,
-                density: fog_sigma,
-                half_extents_m: [128.0, 0.0, 0.0],
-                phase_g: mist.g,
-                albedo: [0.86, 0.89, 0.95],
-                falloff_m: mist.falloff_m.max(8.0),
-                noise_amp: 0.35,
-                velocity_m_s: [0.08, 0.05, 0.03],
-                noise_scale_m: 2.8,
-                flags: svet_render::MediaVolume::SHAPE_SPHERE
-                    | svet_render::MediaVolume::NO_SELF_SHADOW,
-                ..svet_render::MediaVolume::default()
-            };
-            let smoke_box = svet_render::MediaVolume {
-                center_m: [spawn_m[0] + 2.2, spawn_m[1], spawn_m[2]],
-                density: ((mist.density_per_km / 30.0) * 0.22).clamp(0.02, 0.80),
-                half_extents_m: [1.1, 1.1, 1.3],
-                phase_g: mist.g.clamp(-0.2, 0.85),
-                albedo: [0.82, 0.84, 0.88],
-                falloff_m: 0.45,
-                noise_amp: 0.70,
-                velocity_m_s: [0.04, 0.06, 0.18],
-                noise_scale_m: 0.95,
-                flags: svet_render::MediaVolume::SHAPE_BOX,
-                ..svet_render::MediaVolume::default()
-            };
-            frame.set_media(&[ambient_fog, smoke_box]);
-        } else {
-            frame.set_media(&[]);
-        }
-    }
     let (wave_dir, wave_speed) = if modes.weather_modes.couples_clouds(modes.weather) {
         let w = modes.weather_modes.sim.state().wind_m_s;
         let spd = (w[0] * w[0] + w[1] * w[1]).sqrt();
@@ -224,6 +182,66 @@ pub(crate) fn set_sky_and_styles(
         Vec::new()
     };
     frame.set_material_colors(&rows);
+}
+
+/// Uploads the active local participating-media volumes for `mode`: cave ambient mist/smoke
+/// (when `--mist` is active on a sky-off cave) plus scene/user `extra` volumes (castle
+/// braziers, cave thermal vent, live editor volumes), capped at `MAX_MEDIA_VOLUMES`
+/// (`ADR-0133`, `Plan 0181`).
+pub(crate) fn set_media(
+    modes: &crate::hud::Modes,
+    mode: crate::cli::RunMode,
+    cam_vox: [f32; 3],
+    extra: &[svet_render::MediaVolume],
+    frame: &mut svet_render::Frame,
+) {
+    let mut volumes = Vec::with_capacity(
+        extra
+            .len()
+            .saturating_add(2)
+            .min(svet_render::MAX_MEDIA_VOLUMES),
+    );
+    if mode == crate::cli::RunMode::Cave
+        && let Some((_, mist)) = modes
+            .media
+            .mist
+            .filter(|(_, m)| !modes.sky && modes.aerial && m.density_per_km > 0.0)
+    {
+        let vox = modes.voxel_size;
+        let snapped_m = cam_vox.map(|c| ((c * vox) / 64.0).round() * 64.0);
+        let spawn_m = crate::cave::UNBOUNDED_SPAWN.0.map(|c| c as f32 * vox);
+        let fog_sigma = (mist.density_per_km * 0.0012).clamp(0.002, 0.25);
+        volumes.push(svet_render::MediaVolume {
+            center_m: snapped_m,
+            density: fog_sigma,
+            half_extents_m: [128.0, 0.0, 0.0],
+            phase_g: mist.g,
+            albedo: [0.86, 0.89, 0.95],
+            falloff_m: mist.falloff_m.max(8.0),
+            noise_amp: 0.35,
+            velocity_m_s: [0.08, 0.05, 0.03],
+            noise_scale_m: 2.8,
+            flags: svet_render::MediaVolume::SHAPE_SPHERE
+                | svet_render::MediaVolume::NO_SELF_SHADOW,
+            ..svet_render::MediaVolume::default()
+        });
+        volumes.push(svet_render::MediaVolume {
+            center_m: [spawn_m[0] + 2.2, spawn_m[1], spawn_m[2]],
+            density: ((mist.density_per_km / 30.0) * 0.22).clamp(0.02, 0.80),
+            half_extents_m: [1.1, 1.1, 1.3],
+            phase_g: mist.g.clamp(-0.2, 0.85),
+            albedo: [0.82, 0.84, 0.88],
+            falloff_m: 0.45,
+            noise_amp: 0.70,
+            velocity_m_s: [0.04, 0.06, 0.18],
+            noise_scale_m: 0.95,
+            flags: svet_render::MediaVolume::SHAPE_BOX,
+            ..svet_render::MediaVolume::default()
+        });
+    }
+    let free = svet_render::MAX_MEDIA_VOLUMES.saturating_sub(volumes.len());
+    volumes.extend(extra.iter().copied().take(free));
+    frame.set_media(&volumes);
 }
 
 #[cfg(test)]
