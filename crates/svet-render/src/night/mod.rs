@@ -5,8 +5,10 @@
 //! `+x` = (RA 0h, Dec 0), `+y` = (RA 6h, Dec 0), `+z` = north celestial pole.
 
 mod catalog;
+mod moon;
 
 pub use catalog::{Star, StarBand, StarCatalog, StarParams};
+pub use moon::{MoonMap, MoonMapError};
 
 use bytemuck::{Pod, Zeroable};
 use std::f64::consts::PI;
@@ -34,6 +36,8 @@ pub(crate) const NIGHT_ON: u32 = 1;
 pub(crate) const NIGHT_MOON_LIT: u32 = 2;
 /// [`NightUniform::flags`] bit: luminance-preserving Purkinje [`NightTint`] is active.
 pub(crate) const NIGHT_TINT_ON: u32 = 4;
+/// [`NightUniform::flags`] bit: moon disc uses decoupled [`Night::moon_disc`] surface radiance.
+pub(crate) const NIGHT_MOON_DISC: u32 = 8;
 
 /// Packed `GpuBody` flag: disc uses Lommel-Seeliger phase shading (`BodyLook::Lit`).
 pub(crate) const BODY_LIT: u32 = 1;
@@ -97,6 +101,12 @@ pub struct Night {
     pub background: [f32; 3],
     /// Shading mode for the moon disc (`BodyLook::Lit` for phased moon with maria and earthshine).
     pub moon_look: BodyLook,
+    /// Optional eye-adapted top-of-atmosphere mean lit-disc radiance (`None` = physical
+    /// `E * T / Omega` flux parity with `BodyLook::Flat`, ADR-0148).
+    pub moon_disc: Option<[f32; 3]>,
+    /// Crater height-gradient terminator normal strength (`0` = smooth sphere, `1` = default LOLA
+    /// relief; automatically damped near full-moon opposition, ADR-0148).
+    pub moon_relief: f32,
 }
 
 impl Default for Night {
@@ -114,6 +124,8 @@ impl Default for Night {
                 earthshine: 0.025,
                 maria: 0.35,
             },
+            moon_disc: None,
+            moon_relief: 1.0,
         }
     }
 }
@@ -381,8 +393,10 @@ pub(crate) struct NightUniform {
     pub tint_strength: f32,
     pub tint_log_lo: f32,
     pub tint_log_hi: f32,
-    pub _pad_tint0: u32,
-    pub _pad_tint1: u32,
+    pub moon_map_offset: u32,
+    pub moon_map_res: u32,
+    pub moon_disc: [f32; 3],
+    pub moon_relief: f32,
 }
 
 impl NightUniform {
@@ -391,8 +405,14 @@ impl NightUniform {
         tint: Option<&NightTint>,
         star_count: u32,
         body_count: u32,
+        moon_map_offset: u32,
+        moon_map_res: u32,
     ) -> Self {
-        let mut out = Self::default();
+        let mut out = Self {
+            moon_map_offset,
+            moon_map_res,
+            ..Self::default()
+        };
         if let Some(n) = night {
             let time_s = if n.time_s.is_finite() { n.time_s } else { 0.0 };
             let zero_mag = if n.zero_mag_illuminance.is_finite() {
@@ -450,6 +470,15 @@ impl NightUniform {
             out.body_count = body_count;
             out.moon_earthshine = moon_earthshine;
             out.moon_maria = moon_maria;
+            out.moon_relief = if n.moon_relief.is_finite() {
+                n.moon_relief.clamp(0.0, 4.0)
+            } else {
+                0.0
+            };
+            if let Some(disc) = n.moon_disc {
+                out.flags |= NIGHT_MOON_DISC;
+                out.moon_disc = disc.map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 });
+            }
         }
         if let Some(t) = tint {
             let strength = if t.strength.is_finite() {

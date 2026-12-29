@@ -12,8 +12,8 @@ use svet_render::settings::{Fsr2Settings, Lighting, ToneMap, UpscalerKind, Water
 use svet_render::sky::{Body, Sky, body_direction};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    BodyLook, Camera, Frame, GpuWorld, LightSettings, LiquidParams, Night, NightTint, SkyBody,
-    Star, StarCatalog, StarParams, Tail, TailAxis, wgpu,
+    BodyLook, Camera, Frame, GpuWorld, LightSettings, LiquidParams, MoonMap, Night, NightTint,
+    SkyBody, Star, StarCatalog, StarParams, Tail, TailAxis, wgpu,
 };
 use svet_world::*;
 
@@ -83,6 +83,7 @@ fn star_flux_is_conserved_within_1_pct_across_all_fsr2_jitter_phases() {
         milky_way: 0.0,
         background: [0.0; 3],
         moon_look: BodyLook::Flat,
+        ..Night::default()
     }));
 
     // Exact pixel solid angle at `star_dir`: `dA_plane * dot(star_dir, fwd)^3`.
@@ -166,6 +167,7 @@ fn zenith_twinkle_is_bit_identical_while_low_elevation_twinkles() {
         milky_way: 0.0,
         background: [0.0; 3],
         moon_look: BodyLook::Flat,
+        ..Night::default()
     };
     let light = LightSettings::at_eye();
 
@@ -366,6 +368,7 @@ fn measure_fsr2_spread(
         milky_way: 0.0,
         background: [0.0; 3],
         moon_look: BodyLook::Flat,
+        ..Night::default()
     }));
     let light = LightSettings::at_eye();
 
@@ -1233,4 +1236,362 @@ fn night_tint_keeps_dim_wall_fsr2_chromatic_delta_within_1_25x() {
         on <= off * 1.25,
         "NightTint FSR 2 chromaticity delta {on:.6} exceeded 1.25x tint-off {off:.6}"
     );
+}
+
+fn luma_hdr(p: [f32; 4]) -> f32 {
+    0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]
+}
+
+fn moon_pixel_ray(cam: &Camera, size: [u32; 2], x: usize, y: usize) -> Vec3 {
+    let (fwd, right, up) = cam.basis();
+    let hv = (cam.vfov * 0.5).tan();
+    let aspect = size[0] as f32 / size[1] as f32;
+    let nx = ((x as f32 + 0.5) / size[0] as f32) * 2.0 - 1.0;
+    let ny = ((y as f32 + 0.5) / size[1] as f32) * 2.0 - 1.0;
+    (fwd + right * (nx * hv * aspect) - up * (ny * hv)).normalize()
+}
+
+fn moon_disc_quadrants(
+    img: &[[f32; 4]],
+    size: [u32; 2],
+    cam: &Camera,
+    moon_dir: Vec3,
+    radius: f32,
+) -> (Vec<f32>, [f64; 4]) {
+    let (_, cam_right, cam_up) = cam.basis();
+    let w = size[0] as usize;
+    let h = size[1] as usize;
+    let sin_r = radius.sin();
+    let mut interior = Vec::new();
+    let mut quad_sum = [0.0_f64; 4];
+    let mut quad_cnt = [0u32; 4];
+    for y in 0..h {
+        for x in 0..w {
+            let p = img[y * w + x];
+            assert!(
+                p[0].is_finite() && p[1].is_finite() && p[2].is_finite(),
+                "non-finite pixel at ({x},{y}): {p:?}"
+            );
+            let d = moon_pixel_ray(cam, size, x, y);
+            let perp = d - moon_dir * d.dot(moon_dir);
+            let dx = perp.dot(cam_right) / sin_r;
+            let dy = perp.dot(cam_up) / sin_r;
+            if dx * dx + dy * dy <= 0.85 * 0.85 {
+                let y_lin = luma_hdr(p);
+                interior.push(y_lin);
+                let qi = usize::from(dy < 0.0) * 2 + usize::from(dx >= 0.0);
+                quad_sum[qi] += f64::from(y_lin);
+                quad_cnt[qi] += 1;
+            }
+        }
+    }
+    let q = std::array::from_fn(|i| quad_sum[i] / f64::from(quad_cnt[i].max(1)));
+    (interior, q)
+}
+
+fn moon_disc_high_pass_rms(
+    img: &[[f32; 4]],
+    size: [u32; 2],
+    cam: &Camera,
+    moon_dir: Vec3,
+    radius: f32,
+    sun_d: Vec3,
+    band_only: bool,
+) -> f64 {
+    let (_, cam_right, cam_up) = cam.basis();
+    let w = size[0] as usize;
+    let h = size[1] as usize;
+    let sin_r = radius.sin();
+    let mut sum_sq = 0.0_f64;
+    let mut cnt = 0u64;
+    for y in 2..(h - 2) {
+        for x in 2..(w - 2) {
+            let d = moon_pixel_ray(cam, size, x, y);
+            let perp = d - moon_dir * d.dot(moon_dir);
+            let dx = perp.dot(cam_right) / sin_r;
+            let dy = perp.dot(cam_up) / sin_r;
+            let r2 = dx * dx + dy * dy;
+            if r2 > 0.85 * 0.85 {
+                continue;
+            }
+            let mu_v = (1.0 - r2).sqrt();
+            let n_world = cam_right * dx + cam_up * dy - moon_dir * mu_v;
+            let mu_l = n_world.dot(sun_d);
+            if band_only && !(0.03..=0.28).contains(&mu_l) {
+                continue;
+            }
+            let c = f64::from(luma_hdr(img[y * w + x]));
+            let mut nb = 0.0_f64;
+            for oy in -1isize..=1 {
+                for ox in -1isize..=1 {
+                    let idx = ((y as isize + oy) as usize) * w + ((x as isize + ox) as usize);
+                    nb += f64::from(luma_hdr(img[idx]));
+                }
+            }
+            let hp = c - nb / 9.0;
+            sum_sq += hp * hp;
+            cnt += 1;
+        }
+    }
+    assert!(cnt >= 50, "expected >= 50 band pixels, got {cnt}");
+    (sum_sq / cnt as f64).sqrt()
+}
+
+fn check_moon_map_vram(f: &mut Frame, earth: &MoonMap) {
+    let base_bytes = f.frame_bytes();
+    f.set_moon_map(Some(earth));
+    let map_only_delta = f.frame_bytes() - base_bytes;
+    assert_eq!(
+        map_only_delta,
+        174_592 + 128,
+        "MoonMap::earth() + NightUniform should reserve 174,720 B, got {map_only_delta}"
+    );
+    f.set_moon_map(None);
+    assert_eq!(
+        f.frame_bytes(),
+        base_bytes,
+        "set_moon_map(None) must release all MoonMap storage (+0 B)"
+    );
+    let cat = StarCatalog::earth();
+    f.set_star_catalog(Some(&cat));
+    let with_cat = f.frame_bytes();
+    f.set_moon_map(Some(earth));
+    assert_eq!(
+        f.frame_bytes() - with_cat,
+        174_592,
+        "MoonMap::earth() marginal VRAM delta on top of StarCatalog must be 174,592 B"
+    );
+    f.set_star_catalog(None);
+}
+
+fn check_lro_moon_fsr2_stability(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    earth: &MoonMap,
+    moon_dir: Vec3,
+    cam: &Camera,
+    full_night: Night,
+) {
+    let light = LightSettings::at_eye();
+    let mut fsr = Frame::with_sizes(device, queue, [64, 64], [128, 128]);
+    fsr.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Manual(16.0),
+        ..Lighting::default()
+    });
+    fsr.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    fsr.set_moon_map(Some(earth));
+    fsr.set_sky(Some(Sky::new(
+        Body {
+            direction: (-moon_dir).to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        Body {
+            direction: moon_dir.to_array(),
+            illuminance: [0.045; 3],
+            angular_radius: 2.0_f32.to_radians(),
+        },
+    )));
+    fsr.set_night(Some(full_night));
+    let fsr_cam = Camera {
+        vfov: 30.0_f32.to_radians(),
+        ..*cam
+    };
+    let mut fluxes = Vec::with_capacity(16);
+    for phase in 0..16u32 {
+        fsr.set_frame_index(phase);
+        fsr.render(gpu, &fsr_cam, &light);
+        let hdr =
+            svet_render::debug::read_float(device, queue, fsr.fsr2().expect("fsr2").color_in());
+        let mut sum = 0.0_f64;
+        for &p in &hdr {
+            assert!(
+                p[0].is_finite() && p[1].is_finite() && p[2].is_finite(),
+                "FSR 2 phase {phase} produced non-finite texel: {p:?}"
+            );
+            sum += f64::from(luma_hdr(p));
+        }
+        fluxes.push(sum);
+    }
+    let min_f = fluxes.iter().copied().fold(f64::INFINITY, f64::min);
+    let max_f = fluxes.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let mean_f = fluxes.iter().sum::<f64>() / fluxes.len() as f64;
+    let spread = (max_f - min_f) / mean_f.max(1e-9);
+    println!(
+        "LRO 16-phase FSR 2 RenderScale::Two flux spread: {:.3}% (min={min_f:.4} max={max_f:.4} mean={mean_f:.4})",
+        spread * 100.0
+    );
+    assert!(
+        spread <= 0.04,
+        "16-phase FSR 2 moon flux spread {:.3}% exceeded 4.0 % cap",
+        spread * 100.0
+    );
+}
+
+/// Plan 0209 Phase 1: embedded NASA LRO `MoonMap::earth()` VRAM accounting (`+174,592 B` active,
+/// `+0 B` cleared), full-moon albedo contrast (`p90 / p10 >= 1.9x`) and unclipped post-exposure
+/// peak (`[0.85, 1.45]` at `ex = 16`), quarter-moon terminator crater relief (`>= 1.45x` RMS vs
+/// `relief = 0`, `<= 1.06x` at full moon), celestial-north rotation without east-west mirroring,
+/// and 16-phase FSR 2 `RenderScale::Two` flux spread `<= 4.0 %` (`0` `NaN`/`Inf`).
+#[test]
+fn lro_moon_albedo_relief_and_fsr2_stability() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = empty_world(&device, &queue);
+    let earth = MoonMap::earth();
+    let light = LightSettings::at_eye();
+    let size = [128u32, 128u32];
+    let mut f = make_frame(&device, &queue, size, 16.0);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    check_moon_map_vram(&mut f, &earth);
+
+    let moon_dir = Vec3::new(0.0, -1.0, 0.7).normalize();
+    let radius = 4.0_f32.to_radians();
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 10.0),
+        yaw: -FRAC_PI_2,
+        pitch: moon_dir.z.asin(),
+        vfov: 14.0_f32.to_radians(),
+    };
+    let (_, cam_right, cam_up) = cam.basis();
+    let moon_body = Body {
+        direction: moon_dir.to_array(),
+        illuminance: [0.045; 3],
+        angular_radius: radius,
+    };
+    let make_cel = |north: Vec3| -> [[f32; 3]; 3] {
+        let c2 = north.normalize();
+        let c1 = c2.cross(moon_dir).normalize();
+        let c0 = c1.cross(c2).normalize();
+        [c0.to_array(), c1.to_array(), c2.to_array()]
+    };
+    let full_sky = Sky::new(
+        Body {
+            direction: (-moon_dir).to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        moon_body,
+    );
+    let full_night = Night {
+        celestial_to_world: make_cel(cam_up),
+        milky_way: 0.0,
+        moon_look: BodyLook::Lit {
+            earthshine: 0.008,
+            maria: 0.85,
+        },
+        moon_disc: Some([0.056, 0.053, 0.049]),
+        moon_relief: 1.0,
+        ..Night::default()
+    };
+
+    // (a) Full moon: interior p90/p10 >= 1.9x and peak in [0.85, 1.45] at ex = 16.
+    f.set_sky(Some(full_sky));
+    f.set_night(Some(full_night));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let full_relief =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let (mut interior, q0) = moon_disc_quadrants(&full_relief, size, &cam, moon_dir, radius);
+    interior.sort_by(f32::total_cmp);
+    assert!(interior.len() > 1_000, "got {} px", interior.len());
+    let p10 = interior[interior.len() / 10];
+    let p90 = interior[(interior.len() * 9) / 10];
+    let peak = *interior.last().expect("non-empty");
+    let contrast = p90 / p10.max(1e-6);
+    println!(
+        "LRO full moon (ex=16): interior={} px, p10={p10:.4}, p90={p90:.4}, p90/p10={contrast:.2}x, peak={peak:.4}",
+        interior.len()
+    );
+    assert!(
+        contrast >= 1.9,
+        "full-moon p90/p10 {contrast:.2}x below 1.9x"
+    );
+    assert!(
+        (0.85..=1.45).contains(&peak),
+        "full-moon peak {peak:.4} outside [0.85, 1.45]"
+    );
+
+    // Full-moon opposition relief control (`<= 1.06x`).
+    f.set_night(Some(Night {
+        moon_relief: 0.0,
+        ..full_night
+    }));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let full_flat =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let full_rms_ratio =
+        moon_disc_high_pass_rms(&full_relief, size, &cam, moon_dir, radius, -moon_dir, false)
+            / moon_disc_high_pass_rms(&full_flat, size, &cam, moon_dir, radius, -moon_dir, false)
+                .max(1e-9);
+    println!("LRO full-moon opposition relief RMS ratio={full_rms_ratio:.4}x");
+    assert!(
+        full_rms_ratio <= 1.06,
+        "full-moon relief RMS ratio {full_rms_ratio:.4}x exceeded 1.06x"
+    );
+
+    // (b) Quarter moon (`alpha = PI / 2`): terminator-band RMS `>= 1.45x` vs `relief = 0`.
+    let quarter_sky = Sky::new(
+        Body {
+            direction: cam_right.to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        moon_body,
+    );
+    f.set_sky(Some(quarter_sky));
+    f.set_night(Some(full_night));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let q_relief =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    f.set_night(Some(Night {
+        moon_relief: 0.0,
+        ..full_night
+    }));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let q_flat =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let q_rms_ratio =
+        moon_disc_high_pass_rms(&q_relief, size, &cam, moon_dir, radius, cam_right, true)
+            / moon_disc_high_pass_rms(&q_flat, size, &cam, moon_dir, radius, cam_right, true)
+                .max(1e-9);
+    println!("LRO quarter terminator relief RMS ratio={q_rms_ratio:.3}x");
+    assert!(
+        q_rms_ratio >= 1.45,
+        "quarter terminator relief RMS ratio {q_rms_ratio:.3}x below 1.45x"
+    );
+
+    // (c1) Celestial-north orientation & rotation without east-west mirroring.
+    assert!(
+        q0[0] < q0[1] && q0[1] < q0[2] && q0[2] < q0[3],
+        "upright quadrants must satisfy NW < NE < SW < SE, got {q0:?}"
+    );
+    f.set_sky(Some(full_sky));
+    f.set_night(Some(Night {
+        celestial_to_world: make_cel(cam_right),
+        ..full_night
+    }));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let rot_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let (_, qr) = moon_disc_quadrants(&rot_img, size, &cam, moon_dir, radius);
+    let want = [q0[2], q0[0], q0[3], q0[1]];
+    for i in 0..4 {
+        let rel = (qr[i] - want[i]).abs() / want[i].max(1e-6);
+        assert!(
+            rel < 0.03,
+            "rotated quadrant {i} drifted by {:.2}%: got={qr:?} want={want:?}",
+            rel * 100.0
+        );
+    }
+
+    // (c2) 16-phase FSR 2 RenderScale::Two jitter stability (`<= 4.0 %`).
+    check_lro_moon_fsr2_stability(&device, &queue, &gpu, &earth, moon_dir, &cam, full_night);
 }

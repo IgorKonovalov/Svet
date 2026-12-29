@@ -150,3 +150,6 @@ uses are listed with their licences in THIRD-PARTY-NOTICES.txt.
 Elevation data: the Upper Khumbu DEM tile (`apps/nepal/assets/khumbu_dem.bin`) is derived
 from NASA JPL / USGS NASADEM_HGT v001 (1-arcsecond SRTM), a US Government work in the
 Public Domain (17 U.S.C. § 105).
+Lunar data: the near-side lunar albedo and relief map (`crates/svet-render/assets/moon_lro_256.bin`)
+is derived from NASA GSFC Scientific Visualization Studio CGI Moon Kit (SVS 4720, LRO WAC
+color & LOLA elevation), a US Government work in the Public Domain (17 U.S.C. § 105).

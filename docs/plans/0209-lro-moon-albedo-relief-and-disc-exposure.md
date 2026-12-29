@@ -1,6 +1,6 @@
 # 0209: LRO moon albedo, crater relief and disc exposure
 
-> **Status:** approved 2026-12-28
+> **Status:** in-progress 2026-12-28
 > **Created:** 2026-12-28
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0148, ADR-0032
@@ -95,11 +95,13 @@ impl MoonMap {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Packed LRO and procedural `MoonMap`, mip chain and terminator-relief shader | dev | not started |
+| 1: Packed LRO and procedural `MoonMap`, mip chain and terminator-relief shader | dev | done |
 | 2: Testbed warm-regolith moon wiring, `NightTint` disc mask, water reflection and goldens | dev | not started |
 | 3: Full-moon and twilight-gibbous live window check | human | not started |
 
 ### Notes
+
+- Phase 1 touched two unlisted files inside the already-named `svet-render` crate: `crates/svet-render/src/frame/compose.rs` (exposed `NIGHT_MOON_DISC` in `PRELUDE`) and `crates/svet-render/tests/gpu_frame.rs` (added `..Night::default()` to an existing `Night` struct literal).
 
 ### Close triggers
 
