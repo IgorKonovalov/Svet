@@ -1,6 +1,11 @@
 ---
 import GuideLayout from "../layouts/GuideLayout.astro";
-import meta from "../generated/engine-meta.json";
+import ArchHero from "../components/architecture/ArchHero.astro";
+import ZoomCrateDag from "../components/architecture/ZoomCrateDag.astro";
+import ZoomStorageHorizon from "../components/architecture/ZoomStorageHorizon.astro";
+import ZoomGpuPipeline from "../components/architecture/ZoomGpuPipeline.astro";
+import ZoomThreadsInspect from "../components/architecture/ZoomThreadsInspect.astro";
+import VerifiedBudgets from "../components/architecture/VerifiedBudgets.astro";
 
 const sections = [
   { id: "crate-dag", label: "Crate DAG & Determinism" },
@@ -21,24 +26,10 @@ const sections = [
   siblingHref="/create"
   siblingLabel="Game Designer Create Guide"
 >
-  <section class="guide-hero">
-    <div class="guide-badges">
-      <span class="badge badge-cyan">Technical Architecture</span>
-      <span class="badge">
-        v{meta.version} · {meta.nfr.devHardware}
-      </span>
-    </div>
-    <h1>Inside the engine: bit-planes, compute passes and measured budgets.</h1>
-    <p class="guide-lead">
-      Multi-zoom architecture tour backed directly by verified hardware readings synced from
-      <code>docs/nfr.md</code>.
-    </p>
-  </section>
-
-  {sections.map((s) => (
-    <section id={s.id} class="guide-section">
-      <h2 class="guide-h2">{s.label}</h2>
-      <p class="guide-copy">Section scaffold — populated in Phase 3.</p>
-    </section>
-  ))}
+  <ArchHero />
+  <ZoomCrateDag />
+  <ZoomStorageHorizon />
+  <ZoomGpuPipeline />
+  <ZoomThreadsInspect />
+  <VerifiedBudgets />
 </GuideLayout>

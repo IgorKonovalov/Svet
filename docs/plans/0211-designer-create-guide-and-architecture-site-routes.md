@@ -89,17 +89,21 @@ export interface NfrDigest {
 |---|---|---|
 | 1: Walking skeleton — `sync-site.mjs` NFR standings extractor, `Dockerfile` sync and multi-route layout | dev | done (added `site/src/styles/guides.css` so `global.css` stays under 1,200 lines) |
 | 2: `/create` — Illustrated Game-Designer & `svet-editor` workflow route | dev | done |
-| 3: `/architecture` — Multi-zoom token-SVG engine tour and synced `nfr.md` benchmark tables | dev | not started |
+| 3: `/architecture` — Multi-zoom token-SVG engine tour and synced `nfr.md` benchmark tables | dev | done |
 | 4: Cross-route browser review and live `svetengine.com/{create,architecture}` verify | human | not started |
 
 ### Notes
 
+- Added dedicated `site/src/styles/guides.css` (`750` lines, 100% `var(--*)` tokens) imported by `GuideLayout.astro` so `site/src/styles/global.css` stays untouched at `1,101` lines and `/` does not ship guide-route CSS.
+- `scripts/check-site.mjs` keeps the existing `12 KiB` total inline `<script>` cap intact while also enforcing a `<= 8 KiB` per-file cap on guide routes; `/create` and `/architecture` share a `2,709 B` progressive script in `GuideLayout.astro` (`0` `.js` files in `site/dist/_astro/`).
+- `docs/nfr.md` readings on `/architecture` explicitly display `NVIDIA RTX 3080 Laptop, 8 GB · AMD Ryzen 9 5900HS (16 threads)` and quote `docs/nfr.md` §1 that the 6 GB discrete baseline card is unacquired (zero unmeasured GTX 1660 claims).
+
 ### Close triggers
 
-- **Public API changed:** none
-- **Budget readings:** `check-site.mjs` ms (`< 200 ms`), `sync-site.mjs` ms (`< 1000 ms`), `site/dist/_astro/*.js` count (`0`), per-route inline `<script>` bytes (`<= 8 KiB`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** none (`0` files under `crates/` or `apps/` modified; `+0` knobs)
+- **Budget readings (Ryzen 9 5900HS, no GPU lock, 1-min load 20.65):** `sync-site.mjs` `238–474 ms` (`< 1000 ms`), `check-site.mjs` `188–198 ms` warm (`348 ms` loaded), `site/dist/_astro/*.js` count `0`, per-route inline `<script>` bytes: `/create` `2,709 B <= 8 KiB`, `/architecture` `2,709 B <= 8 KiB` (`/` `9,527 B <= 12 KiB`; combined `12,236 B <= 12,288 B`)
+- **Tip check:** `node scripts/sync-site.mjs`, `node --test scripts/sync-site.test.mjs scripts/check-site.test.mjs` (`15/15`), `yarn --cwd site lint && format && typecheck && build`, and `node scripts/ci-cheap.mjs` (`24/24` in `4.7 s`) all exit `0`
+- **Outstanding `human` phases:** Phase 4 (desktop `1440px` / mobile `390px` browser review, `tokens.css` swap smoke check, and post-merge `svetengine.com/{create,architecture}` `HTTP/2 200` verify)
 
 ## Followups
 

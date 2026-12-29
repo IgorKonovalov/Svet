@@ -1,0 +1,204 @@
+---
+import meta from "../../generated/engine-meta.json";
+
+const { nfr } = meta;
+const floorPasses = nfr.floorFrame.filter((r) => r.isPassSplit);
+const floorOps = nfr.floorFrame.filter((r) => !r.isPassSplit);
+
+const statusClass = (s: string) =>
+  s === "met"
+    ? "status-met"
+    : s === "missed"
+      ? "status-missed"
+      : s === "mixed"
+        ? "status-mixed"
+        : s === "drawn-on"
+          ? "status-drawn-on"
+          : "";
+---
+
+<section id="verified-budgets" class="guide-section">
+  <p class="eyebrow eyebrow-tech">Verified Standings · Synced from {nfr.source}</p>
+  <h2 class="guide-h2">Measured frame, memory &amp; edit budgets (zero synthetic claims)</h2>
+  <p class="guide-copy">
+    Every table below is parsed automatically from <code>docs/nfr.md</code> at build time by
+    <code>scripts/sync-site.mjs</code>. Target floor: <strong>{nfr.baselineTarget}</strong>.
+    Measured dev reference: <strong>{nfr.devHardware}</strong>.
+  </p>
+
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Hardware</th>
+          <th>Baseline target (unacquired)</th>
+          <th>Measured dev reference</th>
+          <th>Portable preset &amp; untimed</th>
+        </tr>
+      </thead>
+      <tbody>
+        {nfr.hardware.map((h) => (
+          <tr>
+            <td>
+              <strong>{h.dimension}</strong>
+            </td>
+            <td>{h.baseline}</td>
+            <td>{h.devReference}</td>
+            <td>{h.portable}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <h3>1080p Floor Profile (FSR 2 2&times;, 16.6 ms pass budget) — RTX 3080 Laptop 8 GB</h3>
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Floor pass / line</th>
+          <th>Budget (ms)</th>
+          <th>Standing</th>
+          <th>Measured on RTX 3080 Laptop 8 GB</th>
+        </tr>
+      </thead>
+      <tbody>
+        {floorPasses.map((r) => (
+          <tr class:list={[r.isTotal && "is-total"]}>
+            <td>{r.scope}</td>
+            <td class="mono">{r.budgetMs || "—"}</td>
+            <td>
+              <span class:list={["status-pill", statusClass(r.status)]}>{r.status}</span>
+            </td>
+            <td>{r.summary}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <details class="prog-callout" data-kind="table">
+    <summary>
+      <span>
+        Operational Floor lines ({floorOps.length} streaming, bake-queue, profiler &amp; editor
+        readings)
+      </span>
+    </summary>
+    <div class="prog-body">
+      <div class="table-wrap">
+        <table class="guide-table">
+          <thead>
+            <tr>
+              <th>Line</th>
+              <th>Budget</th>
+              <th>Standing</th>
+              <th>Measured on RTX 3080 Laptop / Ryzen 9 5900HS</th>
+            </tr>
+          </thead>
+          <tbody>
+            {floorOps.map((r) => (
+              <tr>
+                <td>{r.scope}</td>
+                <td class="mono">{r.budgetMs ? `${r.budgetMs} ms` : "line"}</td>
+                <td>
+                  <span class:list={["status-pill", statusClass(r.status)]}>{r.status}</span>
+                </td>
+                <td>{r.summary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </details>
+
+  <h3>1080p Rich Profile (16.6 ms split) — RTX 3080 Laptop 8 GB</h3>
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Rich line</th>
+          <th>Budget (ms)</th>
+          <th>Standing</th>
+          <th>Measured on RTX 3080 Laptop 8 GB</th>
+        </tr>
+      </thead>
+      <tbody>
+        {nfr.richFrame.map((r) => (
+          <tr class:list={[r.isTotal && "is-total"]}>
+            <td>{r.scope}</td>
+            <td class="mono">{r.budgetMs}</td>
+            <td>
+              <span class:list={["status-pill", statusClass(r.status)]}>{r.status}</span>
+            </td>
+            <td>{r.summary}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Memory Budgets (VRAM &amp; RAM)</h3>
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Pool / scope</th>
+          <th>Budget</th>
+          <th>Standing</th>
+          <th>Measured readings</th>
+        </tr>
+      </thead>
+      <tbody>
+        {nfr.memory.map((r) => (
+          <tr>
+            <td>{r.scope}</td>
+            <td class="mono">{r.budget}</td>
+            <td>
+              <span class:list={["status-pill", statusClass(r.status)]}>{r.status}</span>
+            </td>
+            <td>{r.summary}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p class="guide-copy">{nfr.portableVramNote}</p>
+
+  <h3>Deterministic Edits, Collapse &amp; Wasm Boundary — Ryzen 9 5900HS</h3>
+  <div class="table-wrap">
+    <table class="guide-table">
+      <thead>
+        <tr>
+          <th>Metric</th>
+          <th>Standing</th>
+          <th>Measured on AMD Ryzen 9 5900HS</th>
+        </tr>
+      </thead>
+      <tbody>
+        {nfr.edits.map((e) => (
+          <tr>
+            <td>
+              <strong>{e.label}</strong>
+            </td>
+            <td>
+              <span class:list={["status-pill", statusClass(e.status)]}>{e.status}</span>
+            </td>
+            <td>{e.summary}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="misses-box">
+    <h3>Open Misses Tracked in {nfr.source}</h3>
+    <ul>
+      {nfr.openMisses.map((m) => (
+        <li>
+          <strong>{m.section}:</strong> {m.text}
+        </li>
+      ))}
+    </ul>
+  </div>
+</section>

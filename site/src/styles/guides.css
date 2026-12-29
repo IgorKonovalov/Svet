@@ -408,6 +408,14 @@
   content: "- Hide Rust API";
 }
 
+.prog-callout[data-kind="table"] summary::after {
+  content: "+ Expand rows";
+}
+
+.prog-callout[data-kind="table"][open] summary::after {
+  content: "- Hide rows";
+}
+
 .prog-callout[open] summary {
   border-bottom: 1px solid var(--border);
   background: var(--surface-card);
