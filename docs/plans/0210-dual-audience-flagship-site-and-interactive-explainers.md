@@ -114,16 +114,20 @@ Stage 1 ([Plan 0208](done/0208-public-website-llms-digest-and-digitalocean-deplo
 |---|---|---|
 | 1: Walking skeleton — `v0.103.0` world shots, Alpine X-ray plates and `showcase.json` gate | dev | done |
 | 2: Swappable `tokens.css` theme contract, self-hosted fonts, emblem and Shiki `<Code />` | dev | done |
-| 3: Alpine X-Ray Hero Curtain, Game-Designer showcase, `u64` carve sandbox and Bento gallery | dev | not started |
+| 3: Alpine X-Ray Hero Curtain, Game-Designer showcase, `u64` carve sandbox and Bento gallery | dev | done |
 | 4: Desktop/mobile visual review and live `svetengine.com` verify | human | not started |
 
 ### Notes
 
+- **Phase 1 archived stills:** Cropped `nepal-tarn`, `nepal-night` (`26 px` top/bottom) and `atoll-lagoon`, `fungal-grove`, `notre-dame-nave`, `castle-collapse` (`26 px` top, `136 px` bottom to clear the `SCULPT` belt text strip) from `/home/igor/Work/svet-live-archive/owner-stills/v0.103.0-showcase/` to `1600x900` Lanczos WebP and declared them in `shots.json` `frozen` + `CURATED_SHOTS` with explicit CLI metadata so `shoot-images.mjs` never overwrites them. Added `castle-portal-normals.webp` (`81 KiB`) alongside `castle-portal-steps.webp` (`30 KiB`) in `site/showcase.json` so the Hero Curtain's `Cathedral Nave` preset supports all three X-ray modes (`Shaded`, `Surface Normals`, `Ray Steps`). Captured `svet-editor-specimens.webp` (`82 KiB`) headlessly via an ephemeral offscreen `Editor::new` helper (deleted immediately; `0` tracked changes under `crates/` or `apps/`).
+- **Phase 2 font subsetting:** Scoped `site/src/styles/fonts.css` to Latin + Latin-ext `@fontsource-variable` `.woff2` subsets (`font-display: swap`), cutting dist CSS from `35.37 KiB` to `27.84 KiB` and keeping `site/dist/_astro/` to `9` assets (`0` `.js`).
+- **Phase 3 progressive explainers:** All interactive widgets (`Hero` X-Ray Curtain, `8x8` `u64` Bitwise Carve Sandbox, click-to-load `youtube-nocookie.com` Episode 01 facade, `<dialog>` lightbox and clipboard copy) run in `9.30 KiB` of vanilla inline JS with clean no-JS defaults (`58%` curtain split, pre-populated stone/ore brick, direct YouTube fallback link).
+
 ### Close triggers
 
-- **Public API changed:** none
-- **Budget readings:** `check-site.mjs` ms (`< 200 ms`), `sync-site.mjs` ms (`< 1000 ms`), inline `<script>` bytes (`<= 12 KiB`), CSS bytes (`<= 36 KiB`), eager above-the-fold transfer (`<= 420 KiB`), `README.md` image bytes (`<= 5,000,000 B`)
-- **Tip check:** pending
+- **Public API changed:** none (`0` files touched under `crates/` or `apps/`, `Cargo.lock` untouched)
+- **Budget readings:** `check-site.mjs` `182 ms` (`< 200 ms`), `sync-site.mjs` `213 ms` (`< 1000 ms`), inline `<script>` `9.30 KiB` (`9,527 B <= 12 KiB`, `0` framework `.js` bundles in `site/dist/_astro/`), uncompressed CSS `27.84 KiB` (`28,508 B <= 36 KiB`), eager above-the-fold transfer `398.3 KiB` (`407,888 B <= 420 KiB`), `README.md` image bytes `2,528,718 B` (`<= 5,000,000 B`)
+- **Tip check:** `yarn --cwd site lint && format && typecheck && build` exit `0`, `node scripts/ci-cheap.mjs` exit `0` (Phase 3 commit)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups

@@ -20,6 +20,7 @@ import { CURATED_SHOTS, HERO_SHOT_ID, readWebpDimensions, syncSite } from "./syn
 
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 export const MAX_ASTRO_LINES = 300;
+export const MAX_INLINE_SCRIPT_BYTES = 12 * 1024;
 export const SHOWCASE_CAP_BYTES = 220_000;
 const EXACT_SEMVER = /^\d+\.\d+\.\d+$/;
 const REQUIRED_SHOWCASE_PLATES = [
@@ -104,6 +105,7 @@ function checkSiteSources(root, findings) {
   if (astroFiles.length === 0) {
     findings.push("site/src: no .astro files found");
   }
+  let inlineScriptBytes = 0;
   for (const abs of astroFiles) {
     const rel = relative(root, abs).split("\\").join("/");
     const text = readFileSync(abs, "utf8");
@@ -111,6 +113,20 @@ function checkSiteSources(root, findings) {
     if (lines > MAX_ASTRO_LINES) {
       findings.push(`${rel}: ${lines} lines exceeds cap of ${MAX_ASTRO_LINES}`);
     }
+    if (/<iframe\b[^>]*youtube/i.test(text)) {
+      findings.push(
+        `${rel}: eager YouTube <iframe> forbidden (use click-to-load youtube-nocookie facade)`,
+      );
+    }
+    for (const m of text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)) {
+      if (/application\/ld\+json/i.test(m[1])) continue;
+      inlineScriptBytes += Buffer.byteLength(m[2], "utf8");
+    }
+  }
+  if (inlineScriptBytes > MAX_INLINE_SCRIPT_BYTES) {
+    findings.push(
+      `site/src: inline <script> total ${inlineScriptBytes} B exceeds cap of ${MAX_INLINE_SCRIPT_BYTES} B`,
+    );
   }
 
   const textFiles = walkFiles(srcDir, (name) => /\.(astro|ts|js|mjs|css)$/.test(name));

@@ -216,3 +216,19 @@ test("checkSite rejects hardcoded #hex, rgb(, hsl( and literal font names outsid
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("checkSite rejects eager YouTube iframes and oversized inline scripts", async () => {
+  const dir = makeSiteFixture();
+  try {
+    writeFileSync(
+      join(dir, "site", "src", "components", "HeavyEmbed.astro"),
+      `---\n---\n<iframe src="https://www.youtube.com/embed/abc"></iframe>\n<script is:inline>${"x".repeat(13000)}</script>\n`,
+    );
+    const res = await checkSite(dir);
+    assert.equal(res.ok, false);
+    assert.ok(res.findings.some((f) => f.includes("eager YouTube <iframe>")));
+    assert.ok(res.findings.some((f) => f.includes("inline <script> total")));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
